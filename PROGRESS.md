@@ -18175,3 +18175,41 @@ Regression after the change: `inv2` 18/18, `rv3` 9/9. Gates: `dotnet build -warn
 - The 9 categories that existed before are all top-level; nothing needed converting.
 - A report filtered by a category with the switch on reads the category table once more per request (a small table).
 - Only `inv2`, `rv3` and `cat` were re-run, not the whole suite.
+
+## UOM - the unit is chosen on each movement line; balances per item and unit (2026-11-11)
+
+Owner decisions (2026-11-11):
+- remove «الوحدة» from «صنف جديد» and choose it on each line of «حركات المخزون»;
+- a separate balance per item AND unit, with no conversion;
+- existing data keeps the item's unit as its default;
+- the Kitchen is unchanged (one unit per item = the default).
+
+CLAUDE.md `## UOM` holds the rules. Release together with web UOM.
+
+**What changed:**
+- **Migration `UOM1UnitPerLine`:** adds `UnitOfMeasureId` to `ProductBatches`, `StockEntryItems` and `StockCountItems`, backfilled from the product's unit. The backfill checks itself, then sets the columns NOT NULL. The implicit batch index gains the unit. `Products.UnitOfMeasureId` becomes nullable.
+- **Line rules:** a line's unit is resolved in `StockEntryRules`. FEFO and the preview work per (product, unit). Receipt batches carry the line's unit. A family return draws only batches of the same unit.
+- **Counts:** rows are per unit.
+- **Default-unit-only paths:** purchase orders, kitchen issues, opening loans and the Kitchen's five writes (`Product.DefaultUnitMissing`). The kitchen availability, low-stock report and job, dashboard and overview sums go through `StockUnits.InDefaultUnit`.
+- **Reads:** the read rows carry the unit id. The unit list is now open to stock-entry and count users.
+- **Error codes:** 7 new, with resx entries in ar and en.
+- **Unrelated fix:** `scripts/cloud-fresh-check.sh` had a quoting bug from INV2-S6 (double quotes inside a double-quoted `node -e`). It made the script fail after the bring-up. Fixed.
+
+**Data protection** (dump `uom-pre-20261111-1741.dump`, taken outside the repo):
+- **Dev:** `Stock` and `StockTransactions` row hashes are identical before and after the migration (stock 1489 rows `3a992a6d…`, ledger 2883 rows `83bc2848…`).
+- **Scratch copy of the dump:** Up → Down → Up, with the same hashes at every step and 0 batches without a unit.
+- **Copy of dev after the proofs:** Down refuses («3 products hold batches in another unit than their default»).
+- **Fresh database** (`cloud-fresh-check.sh`): every migration script applies, `/health` 200, catalog 188.
+
+**Proofs:**
+- **`uom` (new runner):** 8/8.
+- **Regression:**
+  - `inv2` (S1-S6): 44/44;
+  - `cat rv3 kw ks1 ks2 se1 se2 fix4 kx`: 113/113.
+- **Found and fixed during the run:**
+  - the dashboard returned 500, because the default-unit filter was called inside an EF lambda;
+  - two raw-SQL inserts in `inv2.mjs` lacked the new NOT NULL column.
+- **Not green, older than UOM:** `tools/proofs/lending/run.mjs` still posts to `/api/inventory/receipts` and `/distributions`, which INV2-S5 removed (404 from the first call). The lending runner was never ported to stock entries. Recorded as a follow-up.
+- **Gates:** build `-warnaserror`, `format-check.sh`, `check-resx` (0 missing) and domain-throws all pass. AMS0002 needed no new pragma.
+
+**Deviation:** no separate `/units-of-measure/lookup` route. The existing `GET /api/inventory/units-of-measure` already admitted `Kitchen.Store.View`, and now also admits `StockEntries.View` and `StockCounts.View`.

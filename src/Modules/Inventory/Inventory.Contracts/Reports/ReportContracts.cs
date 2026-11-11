@@ -15,11 +15,11 @@ namespace Inventory.Contracts.Reports;
 
 /// <summary><paramref name="SupplierId"/>/<paramref name="UnitValue"/> (INV-FIX-2/C5(c)) - see
 /// <c>StockLevelItem</c>'s own identical note.</summary>
-public sealed record CurrentStockRow(Guid ProductId, Guid WarehouseId, Guid BatchId, string BatchNumber, DateOnly? ExpiryDate, decimal Quantity, Guid? SupplierId, decimal? UnitValue);
+public sealed record CurrentStockRow(Guid ProductId, Guid WarehouseId, Guid BatchId, string BatchNumber, DateOnly? ExpiryDate, decimal Quantity, Guid? SupplierId, decimal? UnitValue, Guid? UnitOfMeasureId = null);
 public sealed record CurrentStockListPage(IReadOnlyList<CurrentStockRow> Items, int TotalCount);
 public sealed record GetCurrentStockReportQuery(Guid? WarehouseId, Guid? SupplierId, Guid? CategoryId, Guid? ProductId, bool IncludeZero, int Page, int PageSize, bool Export = false, string? Kind = null, bool IncludeSubcategories = true) : IQuery<CurrentStockListPage>;
 
-public sealed record StockMovementRow(Guid Id, Guid ProductId, Guid WarehouseId, Guid BatchId, decimal Quantity, string TransactionType, DateTime TransactionDate, string SourceDocumentType, Guid SourceDocumentId, Guid EmployeeId);
+public sealed record StockMovementRow(Guid Id, Guid ProductId, Guid WarehouseId, Guid BatchId, decimal Quantity, string TransactionType, DateTime TransactionDate, string SourceDocumentType, Guid SourceDocumentId, Guid EmployeeId, Guid? UnitOfMeasureId = null);
 public sealed record StockMovementListPage(IReadOnlyList<StockMovementRow> Items, int TotalCount);
 public sealed record GetStockMovementReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? WarehouseId, Guid? SupplierId, Guid? ProductId, string? TransactionType, int Page, int PageSize, bool Export = false, string? Kind = null) : IQuery<StockMovementListPage>;
 
@@ -31,19 +31,19 @@ public sealed record LowStockRow(Guid ProductId, Guid WarehouseId, decimal Curre
 public sealed record LowStockListPage(IReadOnlyList<LowStockRow> Items, int TotalCount);
 public sealed record GetLowStockReportQuery(Guid? WarehouseId, Guid? CategoryId, int Page, int PageSize, bool Export = false, string? Kind = null, bool IncludeSubcategories = true) : IQuery<LowStockListPage>;
 
-public sealed record ExpiringStockRow(Guid BatchId, Guid ProductId, Guid WarehouseId, string BatchNumber, DateOnly ExpiryDate, decimal Quantity);
+public sealed record ExpiringStockRow(Guid BatchId, Guid ProductId, Guid WarehouseId, string BatchNumber, DateOnly ExpiryDate, decimal Quantity, Guid? UnitOfMeasureId = null);
 public sealed record ExpiringStockListPage(IReadOnlyList<ExpiringStockRow> Items, int TotalCount);
 public sealed record GetExpiringStockReportQuery(Guid? WarehouseId, Guid? SupplierId, int? DaysAhead, int Page, int PageSize, bool Export = false, string? Kind = null) : IQuery<ExpiringStockListPage>;
 
-public sealed record SupplierHistoryRow(Guid ReceiptId, string ReceiptNumber, Guid SupplierId, Guid WarehouseId, DateOnly ReceiptDate, Guid ProductId, decimal Quantity, decimal? UnitValue);
+public sealed record SupplierHistoryRow(Guid ReceiptId, string ReceiptNumber, Guid SupplierId, Guid WarehouseId, DateOnly ReceiptDate, Guid ProductId, decimal Quantity, decimal? UnitValue, Guid? UnitOfMeasureId = null);
 public sealed record SupplierHistoryListPage(IReadOnlyList<SupplierHistoryRow> Items, int TotalCount);
 public sealed record GetSupplierHistoryReportQuery(Guid? WarehouseId, Guid? SupplierId, string? SupplierType, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export = false, string? Kind = null) : IQuery<SupplierHistoryListPage>;
 
-public sealed record DistributionReportRow(Guid DistributionId, string DistributionNumber, Guid WarehouseId, Guid FamilyId, DateOnly DistributionDate, Guid ProductId, decimal Quantity);
+public sealed record DistributionReportRow(Guid DistributionId, string DistributionNumber, Guid WarehouseId, Guid FamilyId, DateOnly DistributionDate, Guid ProductId, decimal Quantity, Guid? UnitOfMeasureId = null);
 public sealed record DistributionReportListPage(IReadOnlyList<DistributionReportRow> Items, int TotalCount);
 public sealed record GetDistributionReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? WarehouseId, Guid? SupplierId, Guid? ProductId, Guid? FamilyId, int Page, int PageSize, bool Export = false) : IQuery<DistributionReportListPage>;
 
-public sealed record BeneficiaryAssistanceRow(Guid DistributionId, string DistributionNumber, DateOnly DistributionDate, Guid WarehouseId, Guid ProductId, decimal Quantity);
+public sealed record BeneficiaryAssistanceRow(Guid DistributionId, string DistributionNumber, DateOnly DistributionDate, Guid WarehouseId, Guid ProductId, decimal Quantity, Guid? UnitOfMeasureId = null);
 public sealed record BeneficiaryAssistanceListPage(IReadOnlyList<BeneficiaryAssistanceRow> Items, int TotalCount);
 public sealed record GetBeneficiaryAssistanceReportQuery(Guid FamilyId, Guid? WarehouseId, Guid? SupplierId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export = false) : IQuery<BeneficiaryAssistanceListPage>;
 
@@ -75,7 +75,7 @@ public sealed record GetTransferReportQuery(DateOnly? FromDate, DateOnly? ToDate
 // the batch itself already pins the supplier (ProductBatch.SupplierId, in the response), so a
 // second filter on the same axis as the lookup key would be redundant.
 public sealed record BatchTraceRow(DateTime TransactionDate, string TransactionType, Guid WarehouseId, decimal Quantity, string SourceDocumentType, Guid SourceDocumentId, Guid EmployeeId);
-public sealed record BatchTraceReport(Guid BatchId, Guid ProductId, string BatchNumber, DateOnly? ExpiryDate, IReadOnlyList<BatchTraceRow> Transactions);
+public sealed record BatchTraceReport(Guid BatchId, Guid ProductId, string BatchNumber, DateOnly? ExpiryDate, IReadOnlyList<BatchTraceRow> Transactions, Guid? UnitOfMeasureId = null);
 public sealed record GetBatchTraceabilityReportQuery(Guid? BatchId, Guid? ProductId, string? BatchNumber, int? Page = null, int? PageSize = null) : IQuery<BatchTraceReport>;
 
 // No warehouseId - a supplier-product catalogue link has no warehouse of its own (N3's own

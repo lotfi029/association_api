@@ -7,16 +7,18 @@ namespace Inventory.Contracts.StockCounts;
 
 public sealed record StockCountCreated(Guid Id, string Number, string Status);
 
-/// <summary>Create loads the snapshot: every (product, batch) row with a non-zero balance (an untracked product as one row
-/// summed across its implicit batches); an opening count also lists every active product with a zero row.</summary>
+/// <summary>Create loads the snapshot: every (product, batch) row with a non-zero balance (an untracked product as one row per unit,
+/// summed across that unit's implicit batches); an opening count also lists every active product with a zero row.</summary>
 public sealed record CreateStockCountCommand(Guid WarehouseId, DateOnly CountDate, bool IsOpening, string Reason, string? ReasonText, string? Notes)
     : ICommand<StockCountCreated>;
 
 /// <summary>A row to set (<see cref="ItemId"/>) or add (<see cref="ProductId"/>, <see cref="BatchId"/> null for an untracked
 /// product or a new opening batch). <see cref="CountedQuantity"/> null = not counted (left out at submit).</summary>
+/// UOM: <see cref="UnitOfMeasureId"/> on an added row = the unit counted (null = the named batch's unit, else the
+/// product's default); a row is (product, batch, unit).
 public sealed record StockCountLineInput(
     Guid? ItemId, Guid? ProductId, Guid? BatchId, decimal? CountedQuantity, decimal? UnitValue = null, Guid? SupplierId = null,
-    string? BatchNumber = null, DateOnly? ExpiryDate = null);
+    string? BatchNumber = null, DateOnly? ExpiryDate = null, Guid? UnitOfMeasureId = null);
 
 public sealed record UpdateStockCountCommand(
     Guid Id, DateOnly CountDate, string Reason, string? ReasonText, string? Notes, IReadOnlyList<StockCountLineInput> Lines,
@@ -42,7 +44,8 @@ public sealed record GetStockCountQuery(Guid Id) : IQuery<StockCountDetail>;
 
 public sealed record StockCountItemDetail(
     Guid Id, Guid ProductId, Guid? BatchId, string? BatchLabel, DateOnly? BatchExpiry, decimal SystemQuantity, decimal? CountedQuantity,
-    decimal Difference, decimal? UnitValue, Guid? SupplierId, string? BatchNumber, DateOnly? ExpiryDate);
+    decimal Difference, decimal? UnitValue, Guid? SupplierId, string? BatchNumber, DateOnly? ExpiryDate,
+    Guid? UnitOfMeasureId = null, string? UnitNameAr = null, bool? AllowsFractions = null);
 
 public sealed record StockCountLedgerRow(Guid Id, Guid ProductId, Guid BatchId, decimal Quantity, string TransactionType, DateTime TransactionDate);
 

@@ -85,7 +85,7 @@ internal sealed class GetSupplierHistoryReportHandler(InventoryDbContext db, IWa
         List<SupplierHistoryRow> items = await joined
             .OrderByDescending(x => x.r.Number).ThenBy(x => x.i.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(x => new SupplierHistoryRow(x.r.Id, x.r.Number, x.r.SupplierId!.Value, x.r.TargetWarehouseId!.Value, x.r.PostingDate, x.i.ProductId, x.i.Quantity, x.i.UnitValue))
+            .Select(x => new SupplierHistoryRow(x.r.Id, x.r.Number, x.r.SupplierId!.Value, x.r.TargetWarehouseId!.Value, x.r.PostingDate, x.i.ProductId, x.i.Quantity, x.i.UnitValue, x.i.UnitOfMeasureId))
             .ToListAsync(ct);
 
         return Result.Success(new SupplierHistoryListPage(items, totalCount));

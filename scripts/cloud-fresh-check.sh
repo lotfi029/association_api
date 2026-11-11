@@ -52,7 +52,7 @@ AMS_API_URL="$FRESH_URL" node --input-type=module -e "
     const token = await loginAdmin();
     const catalog = await call('GET', '/api/permissions/catalog', { token });
     log('fresh catalog count = ' + catalog.length);
-    if (catalog.length !== 188) fail("fresh catalog count " + catalog.length + " != 188");
+    if (catalog.length !== 188) fail('fresh catalog count ' + catalog.length + ' != 188');
   });
 "
 log "fresh-database bring-up OK"

@@ -29,6 +29,9 @@ public interface IProductDirectory
 /// the stock entry line rules (<c>QuantityRules</c>) make against a direct
 /// <c>Inventory.Domain.Lookups.UnitOfMeasure</c> read (a read Kitchen cannot make itself, since
 /// only <c>Inventory.Contracts</c> types are public).</summary>
+/// <para>UOM: these are the product's DEFAULT unit - the one unit the Kitchen works in. A product with no default unit
+/// has <see cref="HasUnit"/> false (and an empty id, an empty name, no fractions); a Kitchen write refuses it with
+/// <c>Product.DefaultUnitMissing</c>.</para>
 public sealed record ProductRef(
     Guid Id, string Sku, string NameAr, bool IsActive,
-    Guid UnitOfMeasureId, string UnitNameAr, bool AllowsFractions);
+    Guid UnitOfMeasureId, string UnitNameAr, bool AllowsFractions, bool HasUnit = true);

@@ -193,9 +193,14 @@ internal sealed class GetStockEntryHandler(InventoryDbContext db, IWarehouseCont
             .GroupJoin(db.ProductBatches, i => i.BatchId, b => b.Id, (i, b) => new { i, b })
             .SelectMany(x => x.b.DefaultIfEmpty(), (x, b) => new { x.i, BatchNumber = b != null ? b.BatchNumber : null, Expiry = b != null ? b.ExpiryDate : null })
             .ToListAsync(ct);
+        // UOM: each line's own unit.
+        Dictionary<Guid, (string NameAr, bool AllowsFractions)> units = await db.UnitsOfMeasure.AsNoTracking()
+            .ToDictionaryAsync(u => u.Id, u => (u.NameAr, u.AllowsFractions), ct);
         List<StockEntryItemDetail> itemDetails = [.. items.OrderBy(x => x.i.LineNo).ThenBy(x => x.i.CreatedAtUtc).ThenBy(x => x.i.Id).Select(x => new StockEntryItemDetail(
             x.i.Id, x.i.LineNo, x.i.ProductId, x.i.Quantity, x.i.BatchId, x.BatchNumber ?? x.i.BatchNumber, x.Expiry ?? x.i.ExpiryDate, x.i.UnitValue,
-            x.i.IsBatchOverridden, x.i.ReceivedQuantity, x.i.SerialNumbers, x.i.Notes))];
+            x.i.IsBatchOverridden, x.i.ReceivedQuantity, x.i.SerialNumbers, x.i.Notes, x.i.UnitOfMeasureId,
+            x.i.UnitOfMeasureId is { } u && units.TryGetValue(u, out (string NameAr, bool AllowsFractions) unit) ? unit.NameAr : null,
+            x.i.UnitOfMeasureId is { } f && units.TryGetValue(f, out (string NameAr, bool AllowsFractions) fu) ? fu.AllowsFractions : null))];
 
         List<StockEntryLedgerRow> ledger = await db.StockTransactions.AsNoTracking().ApplyWarehouseScope(warehouseContext)
             .Where(t => t.SourceDocumentType == StockEntrySubmitter.SourceDocumentType && t.SourceDocumentId == e.Id)
@@ -323,8 +328,10 @@ internal sealed class GetAllocationPreviewHandler(InventoryDbContext db, IWareho
 
         var rows = await db.Stock.AsNoTracking().ApplyWarehouseScope(warehouseContext)
             .Where(st => st.ProductId == q.ProductId && st.WarehouseId == q.WarehouseId && st.Quantity > 0)
-            .Join(StockEntryAllocation.Candidates(db, purpose, purpose == StockEntryPurpose.Family ? source : null, q.StockSourceSupplierId, q.SupplierId), st => st.BatchId, b => b.Id,
-                (st, b) => new { b.Id, b.BatchNumber, b.ExpiryDate, b.SupplierId, b.CreatedAtUtc, st.Quantity })
+            // UOM: a unit filter keeps FEFO inside that unit (submit groups by (product, unit) the same way).
+            .Join(StockEntryAllocation.Candidates(db, purpose, purpose == StockEntryPurpose.Family ? source : null, q.StockSourceSupplierId, q.SupplierId)
+                    .Where(b => q.UnitOfMeasureId == null || b.UnitOfMeasureId == q.UnitOfMeasureId), st => st.BatchId, b => b.Id,
+                (st, b) => new { b.Id, b.BatchNumber, b.ExpiryDate, b.SupplierId, b.CreatedAtUtc, b.UnitOfMeasureId, st.Quantity })
             .ToListAsync(ct);
 
         AllocationResult allocation = BatchAllocator.Allocate(
@@ -334,6 +341,6 @@ internal sealed class GetAllocationPreviewHandler(InventoryDbContext db, IWareho
         return Result.Success(new AllocationPreview(
             available, allocation.ShortfallQuantity,
             [.. rows.Where(r => take.ContainsKey(r.Id)).OrderBy(r => r.ExpiryDate ?? DateOnly.MaxValue).ThenBy(r => r.CreatedAtUtc).ThenBy(r => r.Id)
-                .Select(r => new AllocationPreviewRow(r.Id, r.BatchNumber, r.ExpiryDate, r.SupplierId, r.Quantity, take[r.Id]))]));
+                .Select(r => new AllocationPreviewRow(r.Id, r.BatchNumber, r.ExpiryDate, r.SupplierId, r.Quantity, take[r.Id], r.UnitOfMeasureId))]));
     }
 }

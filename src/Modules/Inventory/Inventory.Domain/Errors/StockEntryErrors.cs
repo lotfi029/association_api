@@ -36,6 +36,13 @@ internal static class StockEntryErrors
     public static readonly Error ShortfallReasonRequired = Error.BadRequest("StockEntry.ShortfallReasonRequired", "A reason is required when less is received than was sent.");
     public static readonly Error ReceivedQuantityInvalid = Error.BadRequest("StockEntry.ReceivedQuantityInvalid", "A received quantity must be between zero and the quantity sent.");
 
+    // UOM: a line's unit (a balance is per (product, unit)).
+    public static readonly Error UnitRequired = Error.BadRequest("StockEntry.UnitRequired", "Choose the unit of this line - the product has no default unit.");
+    public static readonly Error UnitNotFound = Error.BadRequest("StockEntry.UnitNotFound", "The unit of measure was not found or is inactive.");
+    public static readonly Error UnitMustBeDefault = Error.BadRequest(
+        "StockEntry.UnitMustBeDefault", "A purchase-order receipt or a kitchen issue is in the product's default unit only.");
+    public static readonly Error BatchUnitMismatch = Error.Conflict("StockEntry.BatchUnitMismatch", "The chosen batch is in another unit than this line.");
+
     // Ported gates (plan §2.4; the old document's rule named beside each).
     public static readonly Error SubmitNotPermitted = Error.Forbidden("StockEntry.SubmitNotPermitted", "You do not hold the permission to submit stock entries.");
     public static readonly Error InventoryPermissionRequired = Error.Forbidden("StockEntry.InventoryPermissionRequired", "This kind of stock entry needs the inventory permission itself.");
@@ -107,13 +114,18 @@ internal static class StockCountErrors
     public static readonly Error CannotSubmitOwnCount = Error.Forbidden(
         "StockCount.CannotSubmitOwnCount", "This count exceeds the approval threshold and requires a different user to submit it.");
 
-    public static Error DuplicateLine(Guid productId, Guid? batchId) => Error.Conflict(
+    public static readonly Error UnitRequired = Error.BadRequest("StockCount.UnitRequired", "Choose the unit of this row - the product has no default unit.");
+    public static readonly Error UnitNotFound = Error.BadRequest("StockCount.UnitNotFound", "The unit of measure was not found or is inactive.");
+
+    /// <summary>UOM: a row is (product, batch, unit); Args[2] is the unit id (the template keeps its two slots).</summary>
+    public static Error DuplicateLine(Guid productId, Guid? batchId, Guid? unitOfMeasureId = null) => Error.Conflict(
         "StockCount.DuplicateLine", "This count already has a line for product {0} (batch {1}).")
         with
-    { Args = [productId.ToString(), batchId?.ToString() ?? "-"] };
+    { Args = [productId.ToString(), batchId?.ToString() ?? "-", unitOfMeasureId?.ToString() ?? "-"] };
 
-    public static Error StockChangedSinceCount(Guid productId) => Error.Conflict(
+    /// <summary>UOM: Args[1] is the row's unit id.</summary>
+    public static Error StockChangedSinceCount(Guid productId, Guid? unitOfMeasureId = null) => Error.Conflict(
         "StockCount.StockChangedSinceCount", "Stock for product {0} has changed since this line's count was taken - re-count and resubmit.")
         with
-    { Args = [productId.ToString()] };
+    { Args = [productId.ToString(), unitOfMeasureId?.ToString() ?? "-"] };
 }

@@ -12,8 +12,11 @@ public sealed record StockSourceItem(
 /// <summary>Suppliers first by name, the association's unattributed stock last; only sources with stock above zero.</summary>
 public sealed record GetStockSourcesQuery(Guid WarehouseId) : IQuery<IReadOnlyList<StockSourceItem>>;
 
-/// <summary>One batch row the source allows, FEFO-ordered.</summary>
-public sealed record AvailableStockRow(Guid ProductId, Guid BatchId, string BatchNumber, DateOnly? ExpiryDate, decimal Quantity);
+/// <summary>One batch row the source allows, FEFO-ordered. UOM: with the batch's unit, so the form can offer only units the
+/// product has stock in and never sums two units.</summary>
+public sealed record AvailableStockRow(
+    Guid ProductId, Guid BatchId, string BatchNumber, DateOnly? ExpiryDate, decimal Quantity,
+    Guid? UnitOfMeasureId = null, string? UnitNameAr = null, bool? AllowsFractions = null);
 
 public sealed record GetAvailableStockQuery(Guid WarehouseId, string? Source, Guid? SupplierId, Guid? ProductId)
     : IQuery<IReadOnlyList<AvailableStockRow>>;

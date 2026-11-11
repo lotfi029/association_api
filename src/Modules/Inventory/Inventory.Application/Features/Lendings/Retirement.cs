@@ -109,13 +109,13 @@ internal sealed class CreateRetirementRequestHandler(
                 return RetirementErrors.LendableQuantityLine;
             }
 
-            var batch = await db.ProductBatches.Where(b => b.Id == line.BatchId && b.ProductId == line.ProductId).Select(b => new { b.UnitValue }).FirstOrDefaultAsync(ct);
+            var batch = await db.ProductBatches.Where(b => b.Id == line.BatchId && b.ProductId == line.ProductId).Select(b => new { b.UnitValue, b.UnitOfMeasureId }).FirstOrDefaultAsync(ct);
             if (batch is null)
             {
                 return BatchErrors.NotFound;
             }
 
-            if (!await Features.Products.QuantityRules.IsAllowedAsync(db, line.ProductId, line.Quantity, ct))
+            if (!await Features.Products.QuantityRules.IsAllowedForUnitAsync(db, batch.UnitOfMeasureId, line.Quantity, ct))
             {
                 return LendingLegacyCodes.QuantityMustBeInteger;
             }

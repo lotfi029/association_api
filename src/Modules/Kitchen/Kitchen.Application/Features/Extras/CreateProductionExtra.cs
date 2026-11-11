@@ -101,6 +101,11 @@ internal sealed class CreateProductionExtraHandler(
             return Result.Failure<ProductionExtraCreated>(ExtraErrors.ProductInactive);
         }
 
+        if (product is { HasUnit: false })
+        {
+            return Result.Failure<ProductionExtraCreated>(MealErrors.ProductDefaultUnitMissing);
+        }
+
         if (!product.AllowsFractions && command.Quantity != decimal.Truncate(command.Quantity))
         {
             return Result.Failure<ProductionExtraCreated>(ExtraErrors.FractionNotAllowed);

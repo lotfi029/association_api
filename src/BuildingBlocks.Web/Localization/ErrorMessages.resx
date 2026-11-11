@@ -2104,4 +2104,25 @@
   <data name="StockEntry.FamilyReturnToKitchenStore" xml:space="preserve">
     <value>مرتجع المستفيد يُستلم في مخزن رئيسي، لا في مخزن مطبخ.</value>
   </data>
+  <data name="StockEntry.UnitRequired" xml:space="preserve">
+    <value>اختر وحدة هذا السطر - لا توجد وحدة افتراضية للصنف.</value>
+  </data>
+  <data name="StockEntry.UnitNotFound" xml:space="preserve">
+    <value>وحدة القياس غير موجودة أو غير نشطة.</value>
+  </data>
+  <data name="StockEntry.UnitMustBeDefault" xml:space="preserve">
+    <value>استلام أمر الشراء وصرف المطبخ بالوحدة الافتراضية للصنف فقط.</value>
+  </data>
+  <data name="StockEntry.BatchUnitMismatch" xml:space="preserve">
+    <value>الدفعة المختارة بوحدة غير وحدة هذا السطر.</value>
+  </data>
+  <data name="StockCount.UnitRequired" xml:space="preserve">
+    <value>اختر وحدة هذا السطر - لا توجد وحدة افتراضية للصنف.</value>
+  </data>
+  <data name="StockCount.UnitNotFound" xml:space="preserve">
+    <value>وحدة القياس غير موجودة أو غير نشطة.</value>
+  </data>
+  <data name="Product.DefaultUnitMissing" xml:space="preserve">
+    <value>حدّد الوحدة الافتراضية للصنف أولًا.</value>
+  </data>
 </root>

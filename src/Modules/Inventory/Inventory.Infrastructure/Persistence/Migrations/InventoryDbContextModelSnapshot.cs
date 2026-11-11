@@ -286,6 +286,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("SupplierId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid>("UnitOfMeasureId")
+                        .HasColumnType("uuid");
+
                     b.Property<decimal?>("UnitValue")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
@@ -307,11 +310,13 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("SupplierId");
 
-                    b.HasIndex(new[] { "ProductId", "SupplierId", "UnitValue" }, "UX_ProductBatches_Implicit")
+                    b.HasIndex("UnitOfMeasureId");
+
+                    b.HasIndex(new[] { "ProductId", "SupplierId", "UnitValue", "UnitOfMeasureId" }, "UX_ProductBatches_Implicit")
                         .IsUnique()
                         .HasFilter("\"IsActive\" AND \"BatchNumber\" = '(none)'");
 
-                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex(new[] { "ProductId", "SupplierId", "UnitValue" }, "UX_ProductBatches_Implicit"), false);
+                    NpgsqlIndexBuilderExtensions.AreNullsDistinct(b.HasIndex(new[] { "ProductId", "SupplierId", "UnitValue", "UnitOfMeasureId" }, "UX_ProductBatches_Implicit"), false);
 
                     b.HasIndex(new[] { "ProductId", "BatchNumber" }, "UX_ProductBatches_Tracked")
                         .IsUnique()
@@ -1149,7 +1154,7 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
-                    b.Property<Guid>("UnitOfMeasureId")
+                    b.Property<Guid?>("UnitOfMeasureId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("UpdatedAtUtc")
@@ -1607,6 +1612,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 3)
                         .HasColumnType("numeric(18,3)");
 
+                    b.Property<Guid>("UnitOfMeasureId")
+                        .HasColumnType("uuid");
+
                     b.Property<decimal?>("UnitValue")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
@@ -1627,6 +1635,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.HasIndex("CountId");
 
                     b.HasIndex("ProductId");
+
+                    b.HasIndex("UnitOfMeasureId");
 
                     b.ToTable("StockCountItems", "inv", t =>
                         {
@@ -1870,6 +1880,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.PrimitiveCollection<List<string>>("SerialNumbers")
                         .HasColumnType("text[]");
 
+                    b.Property<Guid>("UnitOfMeasureId")
+                        .HasColumnType("uuid");
+
                     b.Property<decimal?>("UnitValue")
                         .HasPrecision(18, 2)
                         .HasColumnType("numeric(18,2)");
@@ -1888,6 +1901,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.HasIndex("BatchId");
 
                     b.HasIndex("ProductId");
+
+                    b.HasIndex("UnitOfMeasureId");
 
                     b.HasIndex("EntryId", "LineNo");
 
@@ -1999,6 +2014,12 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("SourceEntryId")
                         .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Inventory.Domain.Lookups.UnitOfMeasure", null)
+                        .WithMany()
+                        .HasForeignKey("UnitOfMeasureId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Inventory.Domain.Lending.LendableUnit", b =>
@@ -2160,8 +2181,7 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.HasOne("Inventory.Domain.Lookups.UnitOfMeasure", null)
                         .WithMany()
                         .HasForeignKey("UnitOfMeasureId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Inventory.Domain.Products.ProductStockLevel", b =>
@@ -2277,6 +2297,12 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ProductId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Inventory.Domain.Lookups.UnitOfMeasure", null)
+                        .WithMany()
+                        .HasForeignKey("UnitOfMeasureId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Inventory.Domain.StockEntries.StockEntry", b =>
@@ -2328,6 +2354,12 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.HasOne("Inventory.Domain.Products.Product", null)
                         .WithMany()
                         .HasForeignKey("ProductId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Inventory.Domain.Lookups.UnitOfMeasure", null)
+                        .WithMany()
+                        .HasForeignKey("UnitOfMeasureId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

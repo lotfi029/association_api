@@ -55,7 +55,16 @@ internal sealed class GetKitchenStoreOverviewHandler(
 
         var stock = await db.Stock.ApplyWarehouseScope(warehouseContext)
             .Where(s => storeIds.Contains(s.WarehouseId) && s.Quantity > 0)
-            .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new { s.WarehouseId, s.ProductId, s.BatchId, s.Quantity, b.ExpiryDate })
+            .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new
+            {
+                s.WarehouseId,
+                s.ProductId,
+                s.BatchId,
+                s.Quantity,
+                b.ExpiryDate,
+                // UOM: the minimum is in the product's default unit.
+                DefaultUnit = db.Products.Any(p => p.Id == s.ProductId && p.UnitOfMeasureId == b.UnitOfMeasureId),
+            })
             .ToListAsync(ct);
 
         var levels = await db.ProductStockLevels.AsNoTracking()
@@ -92,7 +101,7 @@ internal sealed class GetKitchenStoreOverviewHandler(
         {
             var rows = stock.Where(s => s.WarehouseId == store.Id).ToList();
             int lowStock = levels.Count(l => l.WarehouseId == store.Id
-                && rows.Where(r => r.ProductId == l.ProductId).Sum(r => r.Quantity) < l.MinimumQuantity);
+                && rows.Where(r => r.ProductId == l.ProductId && r.DefaultUnit).Sum(r => r.Quantity) < l.MinimumQuantity);
             bool inventorySide = warehouseContext.KeptWarehouseIds.Contains(store.Id) || warehouseContext.CanOperateAllWarehouses;
             bool kitchenSide = warehouseContext.KitchenSideOperableStoreIds.Contains(store.Id);
 

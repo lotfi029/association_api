@@ -23,7 +23,9 @@ internal sealed class UnitOfMeasureEndpoints : IEndpoint
         {
             Result<IReadOnlyList<UnitOfMeasureSummary>> result = await handler.HandleAsync(new GetUnitsOfMeasureQuery(includeInactive), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequireAnyPermission(InventoryPermissions.Units.View, KitchenPermissions.Store.View);
+            // UOM: a movement or count line chooses its unit, so whoever writes those reads the unit list too.
+        }).RequireAnyPermission(
+            InventoryPermissions.Units.View, InventoryPermissions.StockEntries.View, InventoryPermissions.StockCounts.View, KitchenPermissions.Store.View);
 
         units.MapPost("/", async (
             CreateUnitOfMeasureCommand command, ICommandHandler<CreateUnitOfMeasureCommand, Guid> handler, CancellationToken ct) =>

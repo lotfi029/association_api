@@ -104,7 +104,7 @@ internal static class StockEntrySubmitter
             Product product = products[item.ProductId];
             Result<ProductBatch> batchResult = product.IsBatchTracked
                 ? await GetOrCreateReceivedBatchAsync(db, entry, item, product, supplierId, ct)
-                : Result.Success(await BatchResolver.GetOrCreateImplicitBatchAsync(db, item.ProductId, supplierId, item.UnitValue, ct));
+                : Result.Success(await BatchResolver.GetOrCreateImplicitBatchAsync(db, item.ProductId, supplierId, item.UnitValue, item.UnitOfMeasureId!.Value, ct));
             if (batchResult.IsFailure)
             {
                 return Result.Failure(batchResult.Error);
@@ -112,6 +112,8 @@ internal static class StockEntrySubmitter
 
             ProductBatch batch = batchResult.Value!;
             item.AssignBatch(batch.Id);
+            // UOM: an item with no default unit takes the unit of its first receipt.
+            product.SetDefaultUnitIfMissing(item.UnitOfMeasureId!.Value);
 
             await StockEngine.IncrementAsync(db, item.ProductId, warehouseId, batch.Id, item.Quantity, ct);
             StockTransactionWriter.Record(
@@ -159,13 +161,15 @@ internal static class StockEntrySubmitter
             bool expiryConflicts = item.ExpiryDate is { } expiry && existing.ExpiryDate is { } existingExpiry && expiry != existingExpiry;
             bool valueConflicts = item.UnitValue is { } value && existing.UnitValue is { } existingValue && value != existingValue;
             bool supplierConflicts = existing.SupplierId != supplierId;
-            return expiryConflicts || valueConflicts || supplierConflicts
+            // UOM: a batch's quantities are in one unit.
+            bool unitConflicts = existing.UnitOfMeasureId != item.UnitOfMeasureId;
+            return expiryConflicts || valueConflicts || supplierConflicts || unitConflicts
                 ? Result.Failure<ProductBatch>(BatchErrors.AttributesConflict)
                 : Result.Success(existing);
         }
 
         DateOnly? expiryDate = item.ExpiryDate ?? (product.ShelfLifeDays is { } days ? entry.PostingDate.AddDays(days) : null);
-        Result<ProductBatch> created = ProductBatch.Create(item.ProductId, number, expiryDate, productionDate: null, supplierId, sourceReceiptId: null, item.UnitValue);
+        Result<ProductBatch> created = ProductBatch.Create(item.ProductId, number, expiryDate, productionDate: null, supplierId, sourceReceiptId: null, item.UnitValue, item.UnitOfMeasureId!.Value);
         if (created.IsFailure)
         {
             return created;

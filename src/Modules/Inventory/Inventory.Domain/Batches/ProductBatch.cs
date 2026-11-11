@@ -15,9 +15,10 @@ internal sealed class ProductBatch : Entity, IAuditable
     {
     }
 
-    private ProductBatch(Guid productId, string batchNumber, DateOnly? expiryDate, DateOnly? productionDate, Guid? supplierId, Guid? sourceReceiptId, decimal? unitValue)
+    private ProductBatch(Guid productId, string batchNumber, DateOnly? expiryDate, DateOnly? productionDate, Guid? supplierId, Guid? sourceReceiptId, decimal? unitValue, Guid unitOfMeasureId)
     {
         ProductId = productId;
+        UnitOfMeasureId = unitOfMeasureId;
         BatchNumber = batchNumber;
         ExpiryDate = expiryDate;
         ProductionDate = productionDate;
@@ -27,6 +28,10 @@ internal sealed class ProductBatch : Entity, IAuditable
     }
 
     public Guid ProductId { get; private set; }
+
+    /// <summary>UOM: the unit this batch's quantities are in. Stock is keyed (product, warehouse, batch), so the unit on
+    /// the batch gives a separate balance per (product, unit) with no change to Stock or the ledger. Never changes.</summary>
+    public Guid UnitOfMeasureId { get; private set; }
     public string BatchNumber { get; private set; } = null!;
     public DateOnly? ExpiryDate { get; private set; }
     public DateOnly? ProductionDate { get; private set; }
@@ -49,9 +54,9 @@ internal sealed class ProductBatch : Entity, IAuditable
     /// (ADR-INV-003).</summary>
     public const string UntrackedBatchNumber = "(none)";
 
-    public static Result<ProductBatch> Create(Guid productId, string batchNumber, DateOnly? expiryDate, DateOnly? productionDate, Guid? supplierId, Guid? sourceReceiptId, decimal? unitValue)
+    public static Result<ProductBatch> Create(Guid productId, string batchNumber, DateOnly? expiryDate, DateOnly? productionDate, Guid? supplierId, Guid? sourceReceiptId, decimal? unitValue, Guid unitOfMeasureId)
     {
-        if (productId == Guid.Empty)
+        if (productId == Guid.Empty || unitOfMeasureId == Guid.Empty)
         {
             return DomainErrors.IdRequired;
         }
@@ -61,7 +66,7 @@ internal sealed class ProductBatch : Entity, IAuditable
             return DomainErrors.NumberRequired;
         }
 
-        return new ProductBatch(productId, batchNumber, expiryDate, productionDate, supplierId, sourceReceiptId, unitValue);
+        return new ProductBatch(productId, batchNumber, expiryDate, productionDate, supplierId, sourceReceiptId, unitValue, unitOfMeasureId);
     }
 
     public void Deactivate() => SetActive(false);

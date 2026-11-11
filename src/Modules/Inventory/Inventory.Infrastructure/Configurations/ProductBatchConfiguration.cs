@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using Inventory.Domain.Batches;
+using Inventory.Domain.Lookups;
 using Inventory.Domain.Products;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -17,6 +18,8 @@ internal sealed class ProductBatchConfiguration : IEntityTypeConfiguration<Produ
         builder.Property(b => b.UnitValue).HasPrecision(18, 2);
 
         builder.HasOne<Product>().WithMany().HasForeignKey(b => b.ProductId).OnDelete(DeleteBehavior.Restrict);
+        // UOM: a batch's quantities are in one unit; a balance is per (product, unit) through it.
+        builder.HasOne<UnitOfMeasure>().WithMany().HasForeignKey(b => b.UnitOfMeasureId).OnDelete(DeleteBehavior.Restrict);
         // INV2-S5: SourceReceiptId keeps the old receipt id (its row lives in inv_legacy); no foreign key any more.
         builder.HasIndex(b => b.SourceReceiptId);
 
@@ -45,7 +48,8 @@ internal sealed class ProductBatchConfiguration : IEntityTypeConfiguration<Produ
             .IsUnique()
             .HasFilter("\"IsActive\" AND \"BatchNumber\" <> '(none)'");
 
-        builder.HasIndex(b => new { b.ProductId, b.SupplierId, b.UnitValue }, "UX_ProductBatches_Implicit")
+        // UOM: the unit is part of the implicit key - one untracked product received in two units is two batches.
+        builder.HasIndex(b => new { b.ProductId, b.SupplierId, b.UnitValue, b.UnitOfMeasureId }, "UX_ProductBatches_Implicit")
             .IsUnique()
             .AreNullsDistinct(false)
             .HasFilter("\"IsActive\" AND \"BatchNumber\" = '(none)'");

@@ -79,15 +79,19 @@ internal static class StockEntryAllocation
             }
         }
 
-        foreach (IGrouping<Guid, StockEntryItem> product in items.Where(i => !i.IsBatchOverridden).GroupBy(i => i.ProductId).ToList())
+        // UOM: FEFO per (product, unit) - a line only ever draws batches of its own unit.
+        foreach (IGrouping<(Guid ProductId, Guid? UnitId), StockEntryItem> product in items.Where(i => !i.IsBatchOverridden)
+                     .GroupBy(i => (i.ProductId, i.UnitOfMeasureId)).ToList())
         {
+            Guid productId = product.Key.ProductId;
+            Guid? unitId = product.Key.UnitId;
             List<BatchAllocationCandidate> candidates = await db.Stock.ApplyWarehouseScope(warehouseContext)
-                .Where(st => st.ProductId == product.Key && st.WarehouseId == warehouseId && st.Quantity > 0)
-                .Join(Candidates(db, entry), st => st.BatchId, b => b.Id,
+                .Where(st => st.ProductId == productId && st.WarehouseId == warehouseId && st.Quantity > 0)
+                .Join(Candidates(db, entry).Where(b => b.UnitOfMeasureId == unitId), st => st.BatchId, b => b.Id,
                     (st, b) => new BatchAllocationCandidate(b.Id, b.ExpiryDate, DateOnly.FromDateTime(b.CreatedAtUtc), st.Quantity))
                 .ToListAsync(ct);
 
-            var consumedByOverrides = items.Where(i => i.IsBatchOverridden && i.ProductId == product.Key)
+            var consumedByOverrides = items.Where(i => i.IsBatchOverridden && i.ProductId == productId)
                 .GroupBy(i => i.BatchId!.Value).ToDictionary(g => g.Key, g => g.Sum(i => i.Quantity));
             List<BatchAllocationCandidate> adjusted = [.. candidates.Select(c => consumedByOverrides.TryGetValue(c.BatchId, out decimal used)
                 ? c with { AvailableQuantity = c.AvailableQuantity - used } : c)];

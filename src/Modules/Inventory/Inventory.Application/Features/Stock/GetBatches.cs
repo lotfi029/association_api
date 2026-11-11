@@ -40,7 +40,7 @@ internal sealed class GetBatchesHandler(InventoryDbContext db, IWarehouseContext
         List<BatchListRow> items = await batches
             .OrderBy(b => b.ProductId).ThenBy(b => b.Id)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(b => new BatchListRow(b.Id, b.ProductId, b.BatchNumber, b.ExpiryDate, b.SupplierId, b.UnitValue))
+            .Select(b => new BatchListRow(b.Id, b.ProductId, b.BatchNumber, b.ExpiryDate, b.SupplierId, b.UnitValue, b.UnitOfMeasureId))
             .ToListAsync(ct);
 
         return Result.Success(new BatchListPage(items, totalCount));

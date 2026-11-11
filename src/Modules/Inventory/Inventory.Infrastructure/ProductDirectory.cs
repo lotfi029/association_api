@@ -8,11 +8,7 @@ namespace Inventory.Infrastructure;
 internal sealed class ProductDirectory(InventoryDbContext db) : IProductDirectory
 {
     public async Task<IReadOnlyList<ProductRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
-        await db.Products.AsNoTracking()
-            .Where(p => ids.Contains(p.Id))
-            .Join(db.UnitsOfMeasure, p => p.UnitOfMeasureId, u => u.Id, (p, u) => new ProductRef(
-                p.Id, p.Sku, p.NameAr, p.IsActive, u.Id, u.NameAr, u.AllowsFractions))
-            .ToListAsync(ct);
+        await WithDefaultUnit(db.Products.AsNoTracking().Where(p => ids.Contains(p.Id))).ToListAsync(ct);
 
     public async Task<IReadOnlyList<ProductRef>> SearchAsync(string? search, int take, bool activeOnly, CancellationToken ct = default)
     {
@@ -30,11 +26,15 @@ internal sealed class ProductDirectory(InventoryDbContext db) : IProductDirector
                 || EF.Functions.ILike(p.NameAr, pattern, LikePattern.EscapeChar));
         }
 
-        return await products
-            .OrderBy(p => p.NameAr).ThenBy(p => p.Id)
-            .Take(take)
-            .Join(db.UnitsOfMeasure, p => p.UnitOfMeasureId, u => u.Id, (p, u) => new ProductRef(
-                p.Id, p.Sku, p.NameAr, p.IsActive, u.Id, u.NameAr, u.AllowsFractions))
-            .ToListAsync(ct);
+        return await WithDefaultUnit(products.OrderBy(p => p.NameAr).ThenBy(p => p.Id).Take(take)).ToListAsync(ct);
     }
+
+    /// <summary>UOM: a LEFT join - a product with no default unit still resolves (HasUnit false), never disappears.</summary>
+    private IQueryable<ProductRef> WithDefaultUnit(IQueryable<Product> products) =>
+        from p in products
+        join u in db.UnitsOfMeasure on p.UnitOfMeasureId equals (Guid?)u.Id into units
+        from u in units.DefaultIfEmpty()
+        select new ProductRef(
+            p.Id, p.Sku, p.NameAr, p.IsActive,
+            u != null ? u.Id : Guid.Empty, u != null ? u.NameAr : string.Empty, u != null && u.AllowsFractions, u != null);
 }

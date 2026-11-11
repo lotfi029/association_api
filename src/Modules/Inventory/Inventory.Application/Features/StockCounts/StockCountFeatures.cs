@@ -38,13 +38,15 @@ internal static class StockCountRules
 
     /// <summary>The snapshot row for a (product, batch): a tracked batch's own stock, or an untracked product's sum over its
     /// implicit batches (INV-FIX-2/C5(b)). Read inside the caller's scope check.</summary>
-    public static async Task<decimal> SystemQuantityAsync(InventoryDbContext db, IWarehouseContext warehouseContext, Guid warehouseId, Guid productId, Guid? batchId, CancellationToken ct) =>
+    /// <summary>UOM: an untracked row sums only the implicit batches of its own unit.</summary>
+    public static async Task<decimal> SystemQuantityAsync(
+        InventoryDbContext db, IWarehouseContext warehouseContext, Guid warehouseId, Guid productId, Guid? batchId, Guid unitOfMeasureId, CancellationToken ct) =>
         batchId is { } b
             ? await db.Stock.ApplyWarehouseScope(warehouseContext).Where(s => s.WarehouseId == warehouseId && s.ProductId == productId && s.BatchId == b)
                 .SumAsync(s => s.Quantity, ct)
             : await db.Stock.ApplyWarehouseScope(warehouseContext)
                 .Where(s => s.WarehouseId == warehouseId && s.ProductId == productId
-                    && db.ProductBatches.Any(pb => pb.Id == s.BatchId && pb.BatchNumber == ProductBatch.UntrackedBatchNumber))
+                    && db.ProductBatches.Any(pb => pb.Id == s.BatchId && pb.BatchNumber == ProductBatch.UntrackedBatchNumber && pb.UnitOfMeasureId == unitOfMeasureId))
                 .SumAsync(s => s.Quantity, ct);
 
     public static async Task LockAsync(InventoryDbContext db, Guid countId, CancellationToken ct) =>
@@ -98,14 +100,17 @@ internal sealed class CreateStockCountHandler(InventoryDbContext db, IWarehouseC
         // Tracked products per batch; untracked as one row summed across their implicit batches; non-zero only.
         var rows = await db.Stock.ApplyWarehouseScope(warehouseContext)
             .Where(s => s.WarehouseId == command.WarehouseId && s.Quantity != 0)
-            .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new { s.ProductId, s.BatchId, s.Quantity, Implicit = b.BatchNumber == ProductBatch.UntrackedBatchNumber })
+            .Join(db.ProductBatches, s => s.BatchId, b => b.Id,
+                (s, b) => new { s.ProductId, s.BatchId, s.Quantity, b.UnitOfMeasureId, Implicit = b.BatchNumber == ProductBatch.UntrackedBatchNumber })
             // Review S3 C-3: a lendable product is counted by its units, never here.
             .Where(r => db.Products.Any(p => p.Id == r.ProductId && !p.IsLendable))
             .ToListAsync(ct);
         List<StockCountItem> items = [];
-        foreach (var group in rows.GroupBy(r => (r.ProductId, BatchId: r.Implicit ? (Guid?)null : r.BatchId)))
+        // UOM: an untracked product gets one row per unit.
+        foreach (var group in rows.GroupBy(r => (r.ProductId, BatchId: r.Implicit ? (Guid?)null : r.BatchId, r.UnitOfMeasureId)))
         {
-            Result<StockCountItem> item = StockCountItem.Create(count.Id, group.Key.ProductId, group.Key.BatchId, group.Sum(r => r.Quantity), null);
+            Result<StockCountItem> item = StockCountItem.Create(
+                count.Id, group.Key.ProductId, group.Key.BatchId, group.Sum(r => r.Quantity), null, group.Key.UnitOfMeasureId);
             if (item.IsFailure)
             {
                 return Result.Failure<StockCountCreated>(item.Error);
@@ -118,10 +123,12 @@ internal sealed class CreateStockCountHandler(InventoryDbContext db, IWarehouseC
         if (command.IsOpening)
         {
             HashSet<Guid> held = [.. items.Select(i => i.ProductId)];
-            List<Guid> others = await db.Products.Where(p => p.IsActive && !p.IsLendable).Select(p => p.Id).ToListAsync(ct);
-            foreach (Guid productId in others.Where(p => !held.Contains(p)))
+            // UOM: in its default unit; an item with no default unit is added by hand with a unit.
+            var others = await db.Products.Where(p => p.IsActive && !p.IsLendable && p.UnitOfMeasureId != null)
+                .Select(p => new { p.Id, UnitId = p.UnitOfMeasureId!.Value }).ToListAsync(ct);
+            foreach (var other in others.Where(p => !held.Contains(p.Id)))
             {
-                Result<StockCountItem> item = StockCountItem.Create(count.Id, productId, null, 0m, null);
+                Result<StockCountItem> item = StockCountItem.Create(count.Id, other.Id, null, 0m, null, other.UnitId);
                 if (item.IsFailure)
                 {
                     return Result.Failure<StockCountCreated>(item.Error);
@@ -208,8 +215,10 @@ internal sealed class UpdateStockCountHandler(
         Guid[] productIds = [.. command.Lines.Where(l => l.ProductId is not null).Select(l => l.ProductId!.Value).Union(items.Select(i => i.ProductId)).Distinct()];
         Dictionary<Guid, Product> products = await db.Products.AsNoTracking().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
         Guid[] batchIds = [.. command.Lines.Where(l => l.BatchId is not null).Select(l => l.BatchId!.Value).Distinct()];
-        HashSet<(Guid BatchId, Guid ProductId)> batches = [.. (await db.ProductBatches.AsNoTracking().Where(b => batchIds.Contains(b.Id))
-            .Select(b => new { b.Id, b.ProductId }).ToListAsync(ct)).Select(b => (b.Id, b.ProductId))];
+        Dictionary<Guid, (Guid ProductId, Guid UnitId)> batches = (await db.ProductBatches.AsNoTracking().Where(b => batchIds.Contains(b.Id))
+            .Select(b => new { b.Id, b.ProductId, b.UnitOfMeasureId }).ToListAsync(ct)).ToDictionary(b => b.Id, b => (b.ProductId, b.UnitOfMeasureId));
+        Guid[] lineUnitIds = [.. command.Lines.Where(l => l.UnitOfMeasureId is not null).Select(l => l.UnitOfMeasureId!.Value).Distinct()];
+        HashSet<Guid> activeUnits = [.. await db.UnitsOfMeasure.Where(u => lineUnitIds.Contains(u.Id) && u.IsActive).Select(u => u.Id).ToListAsync(ct)];
         foreach (Guid removed in command.RemoveItemIds ?? [])
         {
             StockCountItem? row = items.FirstOrDefault(i => i.Id == removed);
@@ -255,18 +264,41 @@ internal sealed class UpdateStockCountHandler(
                     return Result.Failure(StockCountErrors.BatchRequired);
                 }
 
-                if (line.BatchId is { } batchId && !batches.Contains((batchId, product.Id)))
+                Guid? batchUnit = null;
+                if (line.BatchId is { } batchId)
                 {
-                    return Result.Failure(StockCountErrors.BatchNotFound);
+                    if (!batches.TryGetValue(batchId, out (Guid ProductId, Guid UnitId) batchInfo) || batchInfo.ProductId != product.Id)
+                    {
+                        return Result.Failure(StockCountErrors.BatchNotFound);
+                    }
+
+                    batchUnit = batchInfo.UnitId;
                 }
 
-                if (items.Any(i => i.ProductId == product.Id && i.BatchId == line.BatchId))
+                // UOM: the row's unit - the caller's, else the named batch's, else the product's default.
+                if (line.UnitOfMeasureId is { } given && !activeUnits.Contains(given) && given != batchUnit && given != product.UnitOfMeasureId)
                 {
-                    return Result.Failure(StockCountErrors.DuplicateLine(product.Id, line.BatchId));
+                    return Result.Failure(StockCountErrors.UnitNotFound);
                 }
 
-                decimal system = await StockCountRules.SystemQuantityAsync(db, warehouseContext, count.WarehouseId, product.Id, line.BatchId, ct);
-                Result<StockCountItem> added = StockCountItem.Create(count.Id, product.Id, line.BatchId, system, null);
+                Guid? unitId = line.UnitOfMeasureId ?? batchUnit ?? product.UnitOfMeasureId;
+                if (unitId is null)
+                {
+                    return Result.Failure(StockCountErrors.UnitRequired);
+                }
+
+                if (batchUnit is { } own && own != unitId)
+                {
+                    return Result.Failure(StockEntryErrors.BatchUnitMismatch);
+                }
+
+                if (items.Any(i => i.ProductId == product.Id && i.BatchId == line.BatchId && i.UnitOfMeasureId == unitId))
+                {
+                    return Result.Failure(StockCountErrors.DuplicateLine(product.Id, line.BatchId, unitId));
+                }
+
+                decimal system = await StockCountRules.SystemQuantityAsync(db, warehouseContext, count.WarehouseId, product.Id, line.BatchId, unitId.Value, ct);
+                Result<StockCountItem> added = StockCountItem.Create(count.Id, product.Id, line.BatchId, system, null, unitId.Value);
                 if (added.IsFailure)
                 {
                     return Result.Failure(added.Error);
@@ -283,7 +315,7 @@ internal sealed class UpdateStockCountHandler(
                 return Result.Failure(ProductErrors.IsLendable);
             }
 
-            if (line.CountedQuantity is { } counted && !await QuantityRules.IsAllowedAsync(db, row.ProductId, counted, ct))
+            if (line.CountedQuantity is { } counted && !await QuantityRules.IsAllowedForUnitAsync(db, row.UnitOfMeasureId, counted, ct))
             {
                 return Result.Failure(StockCountErrors.QuantityMustBeInteger);
             }
@@ -380,9 +412,9 @@ internal sealed class SubmitStockCountHandler(InventoryDbContext db, IWarehouseC
         }
 
         // INV-FIX-1/B5: a duplicate (product, batch) would apply the same delta twice.
-        if (counted.GroupBy(i => (i.ProductId, i.BatchId)).FirstOrDefault(g => g.Count() > 1) is { } duplicate)
+        if (counted.GroupBy(i => (i.ProductId, i.BatchId, i.UnitOfMeasureId)).FirstOrDefault(g => g.Count() > 1) is { } duplicate)
         {
-            return Result.Failure<StockCountCreated>(StockCountErrors.DuplicateLine(duplicate.Key.ProductId, duplicate.Key.BatchId));
+            return Result.Failure<StockCountCreated>(StockCountErrors.DuplicateLine(duplicate.Key.ProductId, duplicate.Key.BatchId, duplicate.Key.UnitOfMeasureId));
         }
 
         // INV-FIX-7/R1 (owner's M13): threshold 0 = the gate is off.
@@ -396,7 +428,7 @@ internal sealed class SubmitStockCountHandler(InventoryDbContext db, IWarehouseC
 
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         Dictionary<Guid, Product> products = await db.Products.Where(p => counted.Select(i => i.ProductId).Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
-        foreach (StockCountItem item in counted.OrderBy(i => i.ProductId).ThenBy(i => i.BatchId))
+        foreach (StockCountItem item in counted.OrderBy(i => i.ProductId).ThenBy(i => i.BatchId).ThenBy(i => i.UnitOfMeasureId))
         {
             Product product = products[item.ProductId];
             Result applied = item.BatchId is { } batchId
@@ -427,7 +459,7 @@ internal sealed class SubmitStockCountHandler(InventoryDbContext db, IWarehouseC
         decimal countedQuantity = item.CountedQuantity!.Value;
         if (!await StockEngine.TryApplyCountAsync(db, item.ProductId, count.WarehouseId, batchId, item.SystemQuantity, countedQuantity, ct))
         {
-            return Result.Failure(StockCountErrors.StockChangedSinceCount(item.ProductId));
+            return Result.Failure(StockCountErrors.StockChangedSinceCount(item.ProductId, item.UnitOfMeasureId));
         }
 
         if (item.Difference != 0)
@@ -472,7 +504,7 @@ internal sealed class SubmitStockCountHandler(InventoryDbContext db, IWarehouseC
         }
 
         DateOnly? expiry = item.ExpiryDate ?? DateOnly.FromDateTime(now).AddDays(product.ShelfLifeDays!.Value);
-        Result<ProductBatch> batch = ProductBatch.Create(product.Id, number, expiry, null, item.SupplierId, null, item.UnitValue);
+        Result<ProductBatch> batch = ProductBatch.Create(product.Id, number, expiry, null, item.SupplierId, null, item.UnitValue, item.UnitOfMeasureId);
         if (batch.IsFailure)
         {
             return Result.Failure(batch.Error);
@@ -497,6 +529,7 @@ internal sealed class SubmitStockCountHandler(InventoryDbContext db, IWarehouseC
             FROM inv."Stock" s
             JOIN inv."ProductBatches" b ON b."Id" = s."BatchId"
             WHERE s."ProductId" = {item.ProductId} AND s."WarehouseId" = {count.WarehouseId} AND b."BatchNumber" = {ProductBatch.UntrackedBatchNumber}
+              AND b."UnitOfMeasureId" = {item.UnitOfMeasureId}
             ORDER BY s."BatchId"
             FOR UPDATE OF s
             """).ToListAsync(ct);
@@ -509,7 +542,7 @@ internal sealed class SubmitStockCountHandler(InventoryDbContext db, IWarehouseC
                 .ToListAsync(ct);
         if (rows.Sum(r => r.Quantity) != item.SystemQuantity)
         {
-            return Result.Failure(StockCountErrors.StockChangedSinceCount(item.ProductId));
+            return Result.Failure(StockCountErrors.StockChangedSinceCount(item.ProductId, item.UnitOfMeasureId));
         }
 
         decimal difference = item.Difference;
@@ -531,7 +564,7 @@ internal sealed class SubmitStockCountHandler(InventoryDbContext db, IWarehouseC
 
                 if (!await StockEngine.TryDecrementAsync(db, item.ProductId, count.WarehouseId, row.BatchId, take, ct))
                 {
-                    return Result.Failure(StockCountErrors.StockChangedSinceCount(item.ProductId));
+                    return Result.Failure(StockCountErrors.StockChangedSinceCount(item.ProductId, item.UnitOfMeasureId));
                 }
 
                 StockTransactionWriter.Record(db, item.ProductId, count.WarehouseId, row.BatchId, -take, StockTransactionType.Adjustment, now,
@@ -542,8 +575,8 @@ internal sealed class SubmitStockCountHandler(InventoryDbContext db, IWarehouseC
         else if (difference > 0)
         {
             ProductBatch target = count.IsOpening
-                ? await BatchResolver.GetOrCreateImplicitBatchAsync(db, item.ProductId, item.SupplierId, item.UnitValue, ct)
-                : await BatchResolver.GetOrCreateImplicitBatchAsync(db, item.ProductId, supplierId: null, unitValue: null, ct);
+                ? await BatchResolver.GetOrCreateImplicitBatchAsync(db, item.ProductId, item.SupplierId, item.UnitValue, item.UnitOfMeasureId, ct)
+                : await BatchResolver.GetOrCreateImplicitBatchAsync(db, item.ProductId, supplierId: null, unitValue: null, item.UnitOfMeasureId, ct);
             await StockEngine.IncrementAsync(db, item.ProductId, count.WarehouseId, target.Id, difference, ct);
             StockTransactionWriter.Record(db, item.ProductId, count.WarehouseId, target.Id, difference, StockTransactionType.Adjustment, now,
                 StockCountRules.SourceDocumentType, count.Id, employeeId);
@@ -724,8 +757,11 @@ internal sealed class GetStockCountHandler(InventoryDbContext db, IWarehouseCont
         var items = await db.StockCountItems.AsNoTracking().Where(i => i.CountId == count.Id)
             .GroupJoin(db.ProductBatches, i => i.BatchId, b => b.Id, (i, b) => new { i, b })
             .SelectMany(x => x.b.DefaultIfEmpty(), (x, b) => new { x.i, BatchNumber = b != null ? b.BatchNumber : null, Expiry = b != null ? b.ExpiryDate : null })
-            .OrderBy(x => x.i.ProductId).ThenBy(x => x.i.BatchId)
+            .OrderBy(x => x.i.ProductId).ThenBy(x => x.i.BatchId).ThenBy(x => x.i.UnitOfMeasureId)
             .ToListAsync(ct);
+        // UOM: each row's own unit.
+        Dictionary<Guid, (string NameAr, bool AllowsFractions)> units = await db.UnitsOfMeasure.AsNoTracking()
+            .ToDictionaryAsync(u => u.Id, u => (u.NameAr, u.AllowsFractions), ct);
         List<StockTransaction> ledger = await db.StockTransactions.ApplyWarehouseScope(warehouseContext).AsNoTracking()
             .Where(t => t.SourceDocumentType == StockCountRules.SourceDocumentType && t.SourceDocumentId == count.Id)
             .OrderBy(t => t.TransactionDate).ThenBy(t => t.Id).ToListAsync(ct);
@@ -769,7 +805,8 @@ internal sealed class GetStockCountHandler(InventoryDbContext db, IWarehouseCont
             count.CancelReason, needsSecond,
             [.. items.Select(x => new StockCountItemDetail(
                 x.i.Id, x.i.ProductId, x.i.BatchId, x.BatchNumber, x.Expiry, x.i.SystemQuantity, x.i.CountedQuantity, x.i.Difference, x.i.UnitValue,
-                x.i.SupplierId, x.i.BatchNumber, x.i.ExpiryDate))],
+                x.i.SupplierId, x.i.BatchNumber, x.i.ExpiryDate, x.i.UnitOfMeasureId,
+                units.TryGetValue(x.i.UnitOfMeasureId, out (string NameAr, bool AllowsFractions) u) ? u.NameAr : null, units.TryGetValue(x.i.UnitOfMeasureId, out (string NameAr, bool AllowsFractions) f) ? f.AllowsFractions : null))],
             [.. ledger.Select(t => new StockCountLedgerRow(t.Id, t.ProductId, t.BatchId, t.Quantity, t.TransactionType.ToString(), t.TransactionDate))],
             actions));
     }

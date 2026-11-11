@@ -74,7 +74,7 @@ internal static class StockEntryDraft
     public static Result<List<StockEntryItem>> BuildItems(Guid entryId, StockEntryPurpose purpose, IReadOnlyList<StockEntryLineInput> lines) =>
         lines.Select((l, i) => StockEntryItem.Create(
             entryId, i + 1, l.ProductId, l.Quantity, l.BatchId, StockEntryRules.IsOverride(purpose, l.BatchId), l.BatchNumber, l.ExpiryDate,
-            l.UnitValue, l.SerialNumbers, l.Notes)).Collect();
+            l.UnitValue, l.SerialNumbers, l.Notes, l.UnitOfMeasureId)).Collect();
 }
 
 /// <summary>INV2 §2.7 <c>POST stock-entries</c>: the header and every line in one request; D1 <c>submit: true</c> =

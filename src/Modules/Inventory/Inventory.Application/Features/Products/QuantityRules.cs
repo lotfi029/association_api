@@ -13,6 +13,13 @@ namespace Inventory.Application.Features.Products;
 /// </summary>
 internal static class QuantityRules
 {
+    /// <summary>UOM: by the LINE's unit (a balance is per (product, unit)). An unknown unit allows whole numbers only.</summary>
+    public static async Task<bool> IsAllowedForUnitAsync(InventoryDbContext db, Guid unitOfMeasureId, decimal quantity, CancellationToken ct) =>
+        quantity == decimal.Truncate(quantity)
+        || await db.UnitsOfMeasure.Where(u => u.Id == unitOfMeasureId).Select(u => u.AllowsFractions).FirstOrDefaultAsync(ct);
+
+    /// <summary>By the product's DEFAULT unit (purchase-order lines and other one-unit-per-item paths). No default unit =
+    /// whole numbers only.</summary>
     public static async Task<bool> IsAllowedAsync(InventoryDbContext db, Guid productId, decimal quantity, CancellationToken ct)
     {
         if (quantity == decimal.Truncate(quantity))
@@ -22,7 +29,7 @@ internal static class QuantityRules
 
         return await db.Products
             .Where(p => p.Id == productId)
-            .Join(db.UnitsOfMeasure, p => p.UnitOfMeasureId, u => u.Id, (p, u) => u.AllowsFractions)
+            .Join(db.UnitsOfMeasure, p => p.UnitOfMeasureId, u => (Guid?)u.Id, (p, u) => u.AllowsFractions)
             .FirstOrDefaultAsync(ct);
     }
 }

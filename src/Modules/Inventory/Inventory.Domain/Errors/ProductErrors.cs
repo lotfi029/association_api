@@ -6,6 +6,10 @@ internal static class ProductErrors
 {
     public static readonly Error NotFound = Error.NotFound("Product.NotFound", "Product was not found.");
 
+    /// <summary>UOM: the Kitchen and purchase orders work in the product's default unit; an item without one is refused there.</summary>
+    public static readonly Error DefaultUnitMissing = Error.Conflict(
+        "Product.DefaultUnitMissing", "Set the product's default unit first.");
+
     public static readonly Error SkuTaken = Error.Conflict("Product.SkuTaken", "This SKU is already in use.");
 
     public static readonly Error CategoryNotFound = Error.BadRequest("Product.CategoryNotFound", "Category was not found.");

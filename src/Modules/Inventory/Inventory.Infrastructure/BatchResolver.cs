@@ -25,17 +25,19 @@ namespace Inventory.Infrastructure;
 /// </summary>
 internal static class BatchResolver
 {
+    /// <summary>UOM: the implicit batch is keyed (product, supplier, unit value, unit) - the same untracked product received
+    /// in two units is two batches, so two balances.</summary>
     public static async Task<ProductBatch> GetOrCreateImplicitBatchAsync(
-        InventoryDbContext db, Guid productId, Guid? supplierId, decimal? unitValue, CancellationToken ct)
+        InventoryDbContext db, Guid productId, Guid? supplierId, decimal? unitValue, Guid unitOfMeasureId, CancellationToken ct)
     {
-        ProductBatch? existing = await FindImplicitBatchAsync(db, productId, supplierId, unitValue, ct);
+        ProductBatch? existing = await FindImplicitBatchAsync(db, productId, supplierId, unitValue, unitOfMeasureId, ct);
         if (existing is not null)
         {
             return existing;
         }
 
         ProductBatch batch = ProductBatch.Create(
-            productId, ProductBatch.UntrackedBatchNumber, expiryDate: null, productionDate: null, supplierId, sourceReceiptId: null, unitValue).ValueOrThrow();
+            productId, ProductBatch.UntrackedBatchNumber, expiryDate: null, productionDate: null, supplierId, sourceReceiptId: null, unitValue, unitOfMeasureId).ValueOrThrow();
 
         db.ProductBatches.Add(batch);
 
@@ -67,7 +69,7 @@ internal static class BatchResolver
 
             db.Entry(batch).State = EntityState.Detached;
 
-            ProductBatch? retried = await FindImplicitBatchAsync(db, productId, supplierId, unitValue, ct);
+            ProductBatch? retried = await FindImplicitBatchAsync(db, productId, supplierId, unitValue, unitOfMeasureId, ct);
             if (retried is null)
             {
                 throw;
@@ -78,9 +80,9 @@ internal static class BatchResolver
     }
 
     private static Task<ProductBatch?> FindImplicitBatchAsync(
-        InventoryDbContext db, Guid productId, Guid? supplierId, decimal? unitValue, CancellationToken ct) =>
+        InventoryDbContext db, Guid productId, Guid? supplierId, decimal? unitValue, Guid unitOfMeasureId, CancellationToken ct) =>
         db.ProductBatches.FirstOrDefaultAsync(
             b => b.ProductId == productId && b.BatchNumber == ProductBatch.UntrackedBatchNumber
-                && b.SupplierId == supplierId && b.UnitValue == unitValue && b.IsActive,
+                && b.SupplierId == supplierId && b.UnitValue == unitValue && b.UnitOfMeasureId == unitOfMeasureId && b.IsActive,
             ct);
 }

@@ -39,10 +39,10 @@ internal sealed class StockEntryEndpoints : IEndpoint
         entries.MapGet("/allocation-preview", async (
             IQueryHandler<GetAllocationPreviewQuery, AllocationPreview> handler, CancellationToken ct,
             Guid warehouseId, Guid productId, decimal quantity, string? purpose = null, string? stockSource = null,
-            Guid? stockSourceSupplierId = null, Guid? supplierId = null) =>
+            Guid? stockSourceSupplierId = null, Guid? supplierId = null, Guid? unitOfMeasureId = null) =>
         {
             Result<AllocationPreview> result = await handler.HandleAsync(
-                new GetAllocationPreviewQuery(warehouseId, productId, quantity, purpose, stockSource, stockSourceSupplierId, supplierId), ct);
+                new GetAllocationPreviewQuery(warehouseId, productId, quantity, purpose, stockSource, stockSourceSupplierId, supplierId, unitOfMeasureId), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.StockEntries.View, KitchenPermissions.Store.View);
 
