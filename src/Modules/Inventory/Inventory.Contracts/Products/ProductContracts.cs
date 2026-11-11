@@ -8,7 +8,7 @@ public sealed record ProductSummary(
 
 public sealed record MinimumStockLevelItem(Guid ProductId, Guid WarehouseId, decimal MinimumQuantity);
 
-public sealed record GetProductsQuery(bool IncludeInactive, Guid? CategoryId, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<ProductSummary>>;
+public sealed record GetProductsQuery(bool IncludeInactive, Guid? CategoryId, int? Page = null, int? PageSize = null, bool IncludeSubcategories = true) : IQuery<IReadOnlyList<ProductSummary>>;
 
 /// <summary>FR §4: <see cref="Sku"/> is server-generated (<c>SKU_00001</c>) when null/blank, or
 /// entered by hand where the donor's code is meaningful.</summary>

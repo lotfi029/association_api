@@ -17,7 +17,7 @@ namespace Inventory.Contracts.Reports;
 /// <c>StockLevelItem</c>'s own identical note.</summary>
 public sealed record CurrentStockRow(Guid ProductId, Guid WarehouseId, Guid BatchId, string BatchNumber, DateOnly? ExpiryDate, decimal Quantity, Guid? SupplierId, decimal? UnitValue);
 public sealed record CurrentStockListPage(IReadOnlyList<CurrentStockRow> Items, int TotalCount);
-public sealed record GetCurrentStockReportQuery(Guid? WarehouseId, Guid? SupplierId, Guid? CategoryId, Guid? ProductId, bool IncludeZero, int Page, int PageSize, bool Export = false, string? Kind = null) : IQuery<CurrentStockListPage>;
+public sealed record GetCurrentStockReportQuery(Guid? WarehouseId, Guid? SupplierId, Guid? CategoryId, Guid? ProductId, bool IncludeZero, int Page, int PageSize, bool Export = false, string? Kind = null, bool IncludeSubcategories = true) : IQuery<CurrentStockListPage>;
 
 public sealed record StockMovementRow(Guid Id, Guid ProductId, Guid WarehouseId, Guid BatchId, decimal Quantity, string TransactionType, DateTime TransactionDate, string SourceDocumentType, Guid SourceDocumentId, Guid EmployeeId);
 public sealed record StockMovementListPage(IReadOnlyList<StockMovementRow> Items, int TotalCount);
@@ -29,7 +29,7 @@ public sealed record GetStockMovementReportQuery(DateOnly? FromDate, DateOnly? T
 // entities either.
 public sealed record LowStockRow(Guid ProductId, Guid WarehouseId, decimal CurrentQuantity, decimal MinimumQuantity);
 public sealed record LowStockListPage(IReadOnlyList<LowStockRow> Items, int TotalCount);
-public sealed record GetLowStockReportQuery(Guid? WarehouseId, Guid? CategoryId, int Page, int PageSize, bool Export = false, string? Kind = null) : IQuery<LowStockListPage>;
+public sealed record GetLowStockReportQuery(Guid? WarehouseId, Guid? CategoryId, int Page, int PageSize, bool Export = false, string? Kind = null, bool IncludeSubcategories = true) : IQuery<LowStockListPage>;
 
 public sealed record ExpiringStockRow(Guid BatchId, Guid ProductId, Guid WarehouseId, string BatchNumber, DateOnly ExpiryDate, decimal Quantity);
 public sealed record ExpiringStockListPage(IReadOnlyList<ExpiringStockRow> Items, int TotalCount);
@@ -49,7 +49,7 @@ public sealed record GetBeneficiaryAssistanceReportQuery(Guid FamilyId, Guid? Wa
 
 public sealed record AidValueRow(Guid CategoryId, decimal ValuedQuantity, decimal TotalValue, decimal UnvaluedQuantity);
 public sealed record AidValueListPage(IReadOnlyList<AidValueRow> Items, int TotalCount);
-public sealed record GetAidValueReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? CategoryId, Guid? WarehouseId, Guid? SupplierId, int Page, int PageSize, bool Export = false) : IQuery<AidValueListPage>;
+public sealed record GetAidValueReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? CategoryId, Guid? WarehouseId, Guid? SupplierId, int Page, int PageSize, bool Export = false, bool IncludeSubcategories = true) : IQuery<AidValueListPage>;
 
 /// <summary>INV-FIX-7/R11: <paramref name="TotalDifference"/> (sum of every line's own
 /// <c>Counted - System</c>) and <paramref name="LineCount"/> close the gap INV-FIX-3 disclosed and
@@ -82,7 +82,7 @@ public sealed record GetBatchTraceabilityReportQuery(Guid? BatchId, Guid? Produc
 // established master-data-is-unscoped precedent, unchanged by §2.7).
 public sealed record SupplierCatalogueRow(Guid SupplierId, Guid ProductId, string? SupplierSku, bool IsPreferred, decimal? LastKnownUnitValue);
 public sealed record SupplierCatalogueListPage(IReadOnlyList<SupplierCatalogueRow> Items, int TotalCount);
-public sealed record GetSupplierCatalogueReportQuery(Guid? SupplierId, string? SupplierType, Guid? CategoryId, Guid? ProductId, int Page, int PageSize, bool Export = false) : IQuery<SupplierCatalogueListPage>;
+public sealed record GetSupplierCatalogueReportQuery(Guid? SupplierId, string? SupplierType, Guid? CategoryId, Guid? ProductId, int Page, int PageSize, bool Export = false, bool IncludeSubcategories = true) : IQuery<SupplierCatalogueListPage>;
 
 /// <summary>FR-DSH-001. Scope-respecting: every count/value is narrowed to the caller's own
 /// warehouse scope, matching every list endpoint elsewhere (BS-A1: <c>NeedsDueThisPeriod</c>, the one

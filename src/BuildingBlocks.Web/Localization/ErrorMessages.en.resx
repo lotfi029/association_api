@@ -136,8 +136,17 @@
   <data name="Category.ParentNotFound" xml:space="preserve">
     <value>Parent category was not found.</value>
   </data>
-  <data name="Category.ParentMustBeTopLevel" xml:space="preserve">
-    <value>A category's parent must itself be a top-level category.</value>
+  <data name="Category.TooDeep" xml:space="preserve">
+    <value>The category tree can be at most {0} levels deep.</value>
+  </data>
+  <data name="Category.Cycle" xml:space="preserve">
+    <value>A category cannot be moved under one of its own sub-categories.</value>
+  </data>
+  <data name="Category.ParentInactive" xml:space="preserve">
+    <value>The parent category is inactive.</value>
+  </data>
+  <data name="Category.HasActiveChildren" xml:space="preserve">
+    <value>Deactivate the category's sub-categories first.</value>
   </data>
   <data name="Category.CannotBeOwnParent" xml:space="preserve">
     <value>A category cannot be its own parent.</value>

@@ -8,9 +8,18 @@ internal static class ProductCategoryErrors
 
     public static readonly Error ParentNotFound = Error.BadRequest("Category.ParentNotFound", "Parent category was not found.");
 
-    /// <summary>FR-CAT-001: one level of nesting only.</summary>
-    public static readonly Error ParentMustBeTopLevel =
-        Error.BadRequest("Category.ParentMustBeTopLevel", "A category's parent must itself be a top-level category.");
+    /// <summary>CAT: the tree is at most <see cref="Lookups.ProductCategory.MaxDepth"/> levels deep.</summary>
+    public static readonly Error TooDeep =
+        Error.BadRequest("Category.TooDeep", "The category tree can be at most {0} levels deep.") with { Args = [Lookups.ProductCategory.MaxDepth.ToString(System.Globalization.CultureInfo.InvariantCulture)] };
+
+    public static readonly Error Cycle =
+        Error.BadRequest("Category.Cycle", "A category cannot be moved under one of its own sub-categories.");
+
+    public static readonly Error ParentInactive =
+        Error.Conflict("Category.ParentInactive", "The parent category is inactive.");
+
+    public static readonly Error HasActiveChildren =
+        Error.Conflict("Category.HasActiveChildren", "Deactivate the category's sub-categories first.");
 
     public static readonly Error CannotBeOwnParent =
         Error.BadRequest("Category.CannotBeOwnParent", "A category cannot be its own parent.");
