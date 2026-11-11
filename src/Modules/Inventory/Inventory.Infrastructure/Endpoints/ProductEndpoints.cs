@@ -20,9 +20,9 @@ internal sealed class ProductEndpoints : IEndpoint
 
         products.MapGet("/", async (
             IQueryHandler<GetProductsQuery, IReadOnlyList<ProductSummary>> handler, HttpContext http, CancellationToken ct,
-            bool includeInactive = false, Guid? categoryId = null, int? page = null, int? pageSize = null) =>
+            bool includeInactive = false, Guid? categoryId = null, int? page = null, int? pageSize = null, bool includeSubcategories = true) =>
         {
-            Result<IReadOnlyList<ProductSummary>> result = await handler.HandleAsync(new GetProductsQuery(includeInactive, categoryId, page, pageSize), ct);
+            Result<IReadOnlyList<ProductSummary>> result = await handler.HandleAsync(new GetProductsQuery(includeInactive, categoryId, page, pageSize, includeSubcategories), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.Products.View, KitchenPermissions.Store.View);
 

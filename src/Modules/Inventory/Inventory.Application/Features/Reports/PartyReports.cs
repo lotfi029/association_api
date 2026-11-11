@@ -2,6 +2,7 @@ using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Validation;
 using FluentValidation;
+using Inventory.Application.Features.Categories;
 using Inventory.Contracts;
 using Inventory.Contracts.Reports;
 using Inventory.Domain.Enums;
@@ -107,9 +108,9 @@ internal sealed class GetSupplierCatalogueReportHandler(InventoryDbContext db, I
     public async Task<Result<SupplierCatalogueListPage>> HandleAsync(GetSupplierCatalogueReportQuery query, CancellationToken ct = default)
     {
         IReadOnlyCollection<Guid>? productIds = null;
-        if (query.CategoryId is { } categoryId)
+        if (await CategoryTree.FilterIdsAsync(db, query.CategoryId, query.IncludeSubcategories, ct) is { } categoryIds)
         {
-            productIds = await db.Products.AsNoTracking().Where(p => p.CategoryId == categoryId).Select(p => p.Id).ToListAsync(ct);
+            productIds = await db.Products.AsNoTracking().Where(p => categoryIds.Contains(p.CategoryId)).Select(p => p.Id).ToListAsync(ct);
         }
 
         // A ProductId filter narrows further within whatever CategoryId already resolved to -

@@ -2,6 +2,7 @@ using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Validation;
 using FluentValidation;
+using Inventory.Application.Features.Categories;
 using Inventory.Contracts.Products;
 using Inventory.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -19,9 +20,10 @@ internal sealed class GetProductsHandler(InventoryDbContext db) : IQueryHandler<
             products = products.Where(p => p.IsActive);
         }
 
-        if (query.CategoryId is { } categoryId)
+        // CAT: a category filter takes its sub-categories with it unless the caller turns that off.
+        if (await CategoryTree.FilterIdsAsync(db, query.CategoryId, query.IncludeSubcategories, ct) is { } categoryIds)
         {
-            products = products.Where(p => p.CategoryId == categoryId);
+            products = products.Where(p => categoryIds.Contains(p.CategoryId));
         }
 
         PagedList<ProductSummary> summaries = await products

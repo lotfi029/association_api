@@ -4992,3 +4992,23 @@ and `docs/INV2-RUN-PLAN.md` (owner amendments A1–A7, S1–S7). Run state `docs
   (the first boot removed them) or `ams_app`'s write grants on the moved-back tables.
 - **Scratch copies of the dev database:** use `pg_dump | pg_restore`, never `createdb -T ams_modular` while the API is
   connected — that crashed a backend once in Z (Postgres recovered on its own).
+
+## CAT (category tree)
+
+Owner decisions (2026-11-11): up to 5 levels, a product on any level, a sub-category switch on every category filter.
+Proofs in PROGRESS `## CAT`; runner `cat`. Release with the web CAT change.
+
+- **The N3 "one level of nesting" rule is history.** `ProductCategory.MaxDepth = 5`; `ParentCategoryId` is the same self FK
+  (no migration).
+- **One place for tree arithmetic: `Inventory.Application/Features/Categories/CategoryTree`** (reads the whole table once:
+  `LevelOf`, `HeightOf`, `SubtreeIds`, `PathOf`, `FilterIdsAsync`). Never walk the tree with a query per level.
+- **Every tree edit takes `CategoryTree.LockKey`** (`AdvisoryLock.AcquireXactAsync`) before it reads the tree: create with a
+  parent, update, activate / deactivate. A new write that changes a parent or the active flag must too.
+- **Rules:** a parent must exist and be active; a move may not go into the category's own subtree (`Category.Cycle`); level
+  of the parent + height of the moved subtree ≤ 5 (`Category.TooDeep`); an active category never sits under an inactive
+  one (`Category.ParentInactive`, `Category.HasActiveChildren`). The parent rules run only when the parent changes, so a
+  rename never fails on them.
+- **A category filter takes the sub-categories with it by default:** `includeSubcategories` (default true) on the products
+  list and the current-stock, low-stock, aid-value and supplier-catalogue reports, resolved once through
+  `CategoryTree.FilterIdsAsync`. A new query with a `CategoryId` filter follows the same shape.
+- **The unit of measure belongs to the product only** (`Product.UnitOfMeasureId`); a category has no unit.

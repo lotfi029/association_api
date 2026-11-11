@@ -29,14 +29,14 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/current-stock", async (
             IQueryHandler<GetCurrentStockReportQuery, CurrentStockListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? warehouseId = null, Guid? supplierId = null, Guid? categoryId = null, Guid? productId = null, bool includeZero = false, int page = 0, int pageSize = 20, bool export = false, string? kind = null) =>
+            Guid? warehouseId = null, Guid? supplierId = null, Guid? categoryId = null, Guid? productId = null, bool includeZero = false, int page = 0, int pageSize = 20, bool export = false, string? kind = null, bool includeSubcategories = true) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
                 return Result.Failure<CurrentStockListPage>(ReportErrors.ExportNotPermitted).ToProblem();
             }
 
-            Result<CurrentStockListPage> result = await handler.HandleAsync(new GetCurrentStockReportQuery(warehouseId, supplierId, categoryId, productId, includeZero, page, pageSize, export, kind), ct);
+            Result<CurrentStockListPage> result = await handler.HandleAsync(new GetCurrentStockReportQuery(warehouseId, supplierId, categoryId, productId, includeZero, page, pageSize, export, kind, includeSubcategories), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Reports.View);
 
@@ -55,14 +55,14 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/low-stock", async (
             IQueryHandler<GetLowStockReportQuery, LowStockListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? warehouseId = null, Guid? categoryId = null, int page = 0, int pageSize = 20, bool export = false, string? kind = null) =>
+            Guid? warehouseId = null, Guid? categoryId = null, int page = 0, int pageSize = 20, bool export = false, string? kind = null, bool includeSubcategories = true) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
                 return Result.Failure<LowStockListPage>(ReportErrors.ExportNotPermitted).ToProblem();
             }
 
-            Result<LowStockListPage> result = await handler.HandleAsync(new GetLowStockReportQuery(warehouseId, categoryId, page, pageSize, export, kind), ct);
+            Result<LowStockListPage> result = await handler.HandleAsync(new GetLowStockReportQuery(warehouseId, categoryId, page, pageSize, export, kind, includeSubcategories), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Reports.View);
 
@@ -120,14 +120,14 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/aid-value", async (
             IQueryHandler<GetAidValueReportQuery, AidValueListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            DateOnly? fromDate = null, DateOnly? toDate = null, Guid? categoryId = null, Guid? warehouseId = null, Guid? supplierId = null, int page = 0, int pageSize = 20, bool export = false) =>
+            DateOnly? fromDate = null, DateOnly? toDate = null, Guid? categoryId = null, Guid? warehouseId = null, Guid? supplierId = null, int page = 0, int pageSize = 20, bool export = false, bool includeSubcategories = true) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
                 return Result.Failure<AidValueListPage>(ReportErrors.ExportNotPermitted).ToProblem();
             }
 
-            Result<AidValueListPage> result = await handler.HandleAsync(new GetAidValueReportQuery(fromDate, toDate, categoryId, warehouseId, supplierId, page, pageSize, export), ct);
+            Result<AidValueListPage> result = await handler.HandleAsync(new GetAidValueReportQuery(fromDate, toDate, categoryId, warehouseId, supplierId, page, pageSize, export, includeSubcategories), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Reports.View);
 
@@ -173,14 +173,14 @@ internal sealed class ReportEndpoints : IEndpoint
 
         reports.MapGet("/supplier-catalogue", async (
             IQueryHandler<GetSupplierCatalogueReportQuery, SupplierCatalogueListPage> handler, ICurrentUser currentUser, CancellationToken ct,
-            Guid? supplierId = null, string? supplierType = null, Guid? categoryId = null, Guid? productId = null, int page = 0, int pageSize = 20, bool export = false) =>
+            Guid? supplierId = null, string? supplierType = null, Guid? categoryId = null, Guid? productId = null, int page = 0, int pageSize = 20, bool export = false, bool includeSubcategories = true) =>
         {
             if (export && !currentUser.HasPermission(InventoryPermissions.Reports.Export))
             {
                 return Result.Failure<SupplierCatalogueListPage>(ReportErrors.ExportNotPermitted).ToProblem();
             }
 
-            Result<SupplierCatalogueListPage> result = await handler.HandleAsync(new GetSupplierCatalogueReportQuery(supplierId, supplierType, categoryId, productId, page, pageSize, export), ct);
+            Result<SupplierCatalogueListPage> result = await handler.HandleAsync(new GetSupplierCatalogueReportQuery(supplierId, supplierType, categoryId, productId, page, pageSize, export, includeSubcategories), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Reports.View);
 

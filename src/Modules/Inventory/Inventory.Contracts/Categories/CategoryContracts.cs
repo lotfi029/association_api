@@ -2,7 +2,8 @@ using BuildingBlocks.Messaging;
 
 namespace Inventory.Contracts.Categories;
 
-public sealed record CategorySummary(Guid Id, string NameAr, Guid? ParentCategoryId, bool IsActive);
+/// <summary>CAT: <c>Level</c> is 1 for a top-level category; <c>PathAr</c> is «أغذية / حبوب / أرز».</summary>
+public sealed record CategorySummary(Guid Id, string NameAr, Guid? ParentCategoryId, bool IsActive, int Level, string PathAr);
 
 public sealed record GetCategoriesQuery(bool IncludeInactive) : IQuery<IReadOnlyList<CategorySummary>>;
 

@@ -18136,3 +18136,42 @@ one Postgres backend crashed during a `createdb -T` copy and recovered on its ow
 
 **Release pack:** `docs/INV2-RELEASE-RUNBOOK.md`, `docs/INV2-RUN-REPORT.md`, `deploy/INV2-MIGRATION.md` (rollback
 corrected). Both PRs stay draft. **Release API and web together; never merge one alone.**
+
+## CAT - category tree (up to 5 levels) and the sub-category switch on filters
+
+Owner request (2026-11-11): a category hierarchy, and the unit of measure chosen on the product, never on the category.
+Decisions asked and answered: up to 5 levels; a product may sit on any level; every category filter has a switch
+«يشمل التصنيفات الفرعية», on by default; the units get their own page (web) and «+ وحدة جديدة» in the product form.
+Branch `claude/festive-mayer-tn3amq` restarted from master `4dfa4d1` (INV2 merged). Release with the web CAT change.
+
+**What changed**
+- No migration, no new permission (catalog 188). `ParentCategoryId` already was a self FK; only the one-level rule went.
+- `ProductCategory.MaxDepth = 5`. `Features/Categories/CategoryTree.cs` is the one place for tree arithmetic (the whole
+  table is read once; level, height, subtree, path).
+- Create / update / activate take one advisory lock (`CategoryTree.LockKey`) before reading the tree.
+- New refusals: 400 `Category.TooDeep` (Args = 5), 400 `Category.Cycle`, 409 `Category.ParentInactive`,
+  409 `Category.HasActiveChildren`. `Category.ParentMustBeTopLevel` is gone (code and resx).
+- `CategorySummary` appends `Level` and `PathAr`; the list is ordered by path.
+- `includeSubcategories` (default true) on `GET /api/inventory/products` and the reports current-stock, low-stock,
+  aid-value, supplier-catalogue. `false` is the old exact match. Aid value still groups by each product's own category.
+- The unit of measure: nothing to change in the API - `Product.UnitOfMeasureId` was already the only link.
+
+**Proofs** (`scripts/kproof/proofs/cat.mjs`, cloud dev database, fixture MWBS93VK)
+
+```
+PASS cat 1 - a 5-level chain; level and pathAr on the list; a 6th level is refused
+PASS cat 2 - no cycle: not under its own sub-category, not its own parent
+PASS cat 3 - a move past 5 levels is refused; a legal move works; a rename keeps the parent
+PASS cat 4 - active rules: no deactivate over active children; nothing active under an inactive parent
+PASS cat 5 - products: sub-categories by default, the exact category with includeSubcategories=false
+PASS cat 6 - reports accept the switch and narrow with it
+| cat | 6 | 6 | 0 |
+```
+
+Regression after the change: `inv2` 18/18, `rv3` 9/9. Gates: `dotnet build -warnaserror` 0 warnings,
+`scripts/format-check.sh` exit 0 (domain-throws and NameEn gates included), `check-resx.mjs Inventory` 196 codes, 0 missing.
+
+**Not done / to know**
+- The 9 categories that existed before are all top-level; nothing needed converting.
+- A report filtered by a category with the switch on reads the category table once more per request (a small table).
+- Only `inv2`, `rv3` and `cat` were re-run, not the whole suite.

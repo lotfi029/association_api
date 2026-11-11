@@ -3,6 +3,7 @@ using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Validation;
 using FluentValidation;
+using Inventory.Application.Features.Categories;
 using Inventory.Contracts;
 using Inventory.Contracts.Reports;
 using Inventory.Domain.Enums;
@@ -163,11 +164,13 @@ internal sealed class GetAidValueReportHandler(InventoryDbContext db, IWarehouse
         // Order the grouped queryable by g.Key before the final Select - same reason as
         // GetDistributionReportHandler above. The batch is already joined here, so supplierId
         // filters directly against x.b.SupplierId, same as GetCurrentStockReportHandler.
+        // CAT: the filter takes sub-categories with it; rows still group by each product's own category.
+        IReadOnlyList<Guid>? categoryIds = await CategoryTree.FilterIdsAsync(db, query.CategoryId, query.IncludeSubcategories, ct);
         var grouped = distributions
             .Join(db.StockEntryItems.AsNoTracking(), d => d.Id, i => i.EntryId, (d, i) => i)
             .Join(db.ProductBatches.AsNoTracking(), i => i.BatchId!.Value, b => b.Id, (i, b) => new { i, b })
             .Join(db.Products.AsNoTracking(), x => x.i.ProductId, p => p.Id, (x, p) => new { x.i, x.b, p.CategoryId })
-            .Where(x => query.CategoryId == null || x.CategoryId == query.CategoryId)
+            .Where(x => categoryIds == null || categoryIds.Contains(x.CategoryId))
             .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId)
             .GroupBy(x => x.CategoryId);
 

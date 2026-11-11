@@ -3,6 +3,7 @@ using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Validation;
 using FluentValidation;
+using Inventory.Application.Features.Categories;
 using Inventory.Contracts;
 using Inventory.Contracts.Reports;
 using Inventory.Domain.Stock;
@@ -64,15 +65,17 @@ internal sealed class GetCurrentStockReportHandler(InventoryDbContext db, IWareh
         // is already joined here, so supplierId filters directly against x.b.SupplierId rather
         // than through the ApplySupplierFilter extension (which exists for callers with no batch
         // already in scope).
+        // CAT: a category filter takes its sub-categories with it unless the caller turns that off.
+        IReadOnlyList<Guid>? categoryIds = await CategoryTree.FilterIdsAsync(db, query.CategoryId, query.IncludeSubcategories, ct);
         int totalCount = await stock
             .Join(db.ProductBatches.AsNoTracking(), s => s.BatchId, b => b.Id, (s, b) => new { s, b })
-            .Where(x => query.CategoryId == null || db.Products.Any(p => p.Id == x.s.ProductId && p.CategoryId == query.CategoryId))
+            .Where(x => categoryIds == null || db.Products.Any(p => p.Id == x.s.ProductId && categoryIds.Contains(p.CategoryId)))
             .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId)
             .CountAsync(ct);
 
         List<CurrentStockRow> items = await stock
             .Join(db.ProductBatches.AsNoTracking(), s => s.BatchId, b => b.Id, (s, b) => new { s, b })
-            .Where(x => query.CategoryId == null || db.Products.Any(p => p.Id == x.s.ProductId && p.CategoryId == query.CategoryId))
+            .Where(x => categoryIds == null || db.Products.Any(p => p.Id == x.s.ProductId && categoryIds.Contains(p.CategoryId)))
             .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId)
             .OrderBy(x => x.s.ProductId).ThenBy(x => x.s.WarehouseId).ThenBy(x => x.s.BatchId)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
@@ -112,9 +115,9 @@ internal sealed class GetLowStockReportHandler(InventoryDbContext db, IWarehouse
 
         // No SupplierId filter - see GetLowStockReportQuery's own doc comment (no batch, no
         // supplier reference).
-        if (query.CategoryId is { } categoryId)
+        if (await CategoryTree.FilterIdsAsync(db, query.CategoryId, query.IncludeSubcategories, ct) is { } categoryIds)
         {
-            levels = levels.Where(l => db.Products.Any(p => p.Id == l.ProductId && p.CategoryId == categoryId));
+            levels = levels.Where(l => db.Products.Any(p => p.Id == l.ProductId && categoryIds.Contains(p.CategoryId)));
         }
 
         // Materialized here, then filtered/ordered/paged in memory - the result set (products

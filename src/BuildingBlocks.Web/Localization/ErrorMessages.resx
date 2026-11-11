@@ -148,8 +148,17 @@
   <data name="Category.ParentNotFound" xml:space="preserve">
     <value>لم يتم العثور على الفئة الأصل.</value>
   </data>
-  <data name="Category.ParentMustBeTopLevel" xml:space="preserve">
-    <value>يجب أن تكون الفئة الأصل فئة من المستوى الأعلى.</value>
+  <data name="Category.TooDeep" xml:space="preserve">
+    <value>لا يمكن أن تزيد مستويات التصنيفات على {0}.</value>
+  </data>
+  <data name="Category.Cycle" xml:space="preserve">
+    <value>لا يمكن نقل التصنيف إلى أحد تصنيفاته الفرعية.</value>
+  </data>
+  <data name="Category.ParentInactive" xml:space="preserve">
+    <value>التصنيف الرئيسي غير نشط.</value>
+  </data>
+  <data name="Category.HasActiveChildren" xml:space="preserve">
+    <value>أوقف التصنيفات الفرعية أولًا.</value>
   </data>
   <data name="Category.CannotBeOwnParent" xml:space="preserve">
     <value>لا يمكن أن تكون الفئة أصلاً لنفسها.</value>
