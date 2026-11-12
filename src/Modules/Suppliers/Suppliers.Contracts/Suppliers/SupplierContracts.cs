@@ -4,7 +4,10 @@ namespace Suppliers.Contracts;
 
 public sealed record SupplierSummary(
     Guid Id, string NameAr, string SupplierType, string? Phone, string? Email,
-    string? Address, string? ContactPerson, string? TaxNumber, string? Notes, bool IsActive);
+    string? Address, string? ContactPerson, string? TaxNumber, string? Notes, bool IsActive,
+    // RVF: the active catalogue links, counted in the same query (null without SupplierProducts.View) - the list read one
+    // catalogue per supplier before.
+    int? CatalogueCount = null);
 
 public sealed record GetSuppliersQuery(bool IncludeInactive, string? SupplierType, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<SupplierSummary>>;
 
