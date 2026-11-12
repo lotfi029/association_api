@@ -45,6 +45,7 @@ internal sealed class GetSponsorshipsHandler(
             .Where(s => query.FamilyId == null || s.FamilyId == query.FamilyId)
             .Where(s => query.BeneficiaryId == null || s.BeneficiaryId == query.BeneficiaryId) // FAM-A3
             .Where(s => query.Model == null || (int)s.Model == query.Model) // SPM (S2): ?model=1 lists the legacy rows
+            .Where(s => query.FundId == null || s.FundId == query.FundId) // RVF: the header fund (narrows inside the scope)
             .OrderByDescending(s => s.CreatedAtUtc).ThenBy(s => s.Id)
             .ToListAsync(ct);
 
