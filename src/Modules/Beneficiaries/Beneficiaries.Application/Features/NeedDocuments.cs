@@ -17,6 +17,18 @@ using SharedKernel;
 
 namespace Beneficiaries.Application.Features;
 
+/// <summary>RVF: the lengths the columns hold - a longer value is a 400, never a 500 (22001).</summary>
+internal sealed class UploadNeedDocumentValidator : AbstractValidator<UploadNeedDocumentCommand>
+{
+    public UploadNeedDocumentValidator()
+    {
+        RuleFor(c => c.Note).MaximumLength(NeedDocument.NoteMax).WithMessage($"الملاحظة حتى {NeedDocument.NoteMax} حرف.");
+        RuleFor(c => c.Title).MaximumLength(Attachment.MaxTitleLength).WithMessage($"العنوان حتى {Attachment.MaxTitleLength} حرف.");
+        RuleFor(c => c.OriginalFileName).NotEmpty().WithMessage("اسم الملف مطلوب.")
+            .MaximumLength(Attachment.MaxOriginalNameLength).WithMessage($"اسم الملف حتى {Attachment.MaxOriginalNameLength} حرف.");
+    }
+}
+
 /// <summary>Inventory.Beneficiaries.Attachments.Manage. H5: a need's document is an ordinary family <see cref="Attachment"/>
 /// (the same type and content checks, the same 50 cap, the same after-commit move) plus a <see cref="NeedDocument"/> link.</summary>
 internal sealed class UploadNeedDocumentHandler(
@@ -77,8 +89,13 @@ internal sealed class UploadNeedDocumentHandler(
         Attachment attachment = created.Value!;
         attachment.AboutBeneficiary(need.BeneficiaryId); // ERD rule 14: stored with the need's family AND person
         db.Attachments.Add(attachment);
-        var document = NeedDocument.Create(need.Id, command.NeedLineId, attachment.Id, command.DocumentTypeId, command.DocumentDate, command.Note);
-        db.NeedDocuments.Add(document);
+        Result<NeedDocument> document = NeedDocument.Create(need.Id, command.NeedLineId, attachment.Id, command.DocumentTypeId, command.DocumentDate, command.Note);
+        if (document.IsFailure)
+        {
+            return Result.Failure<Guid>(document.Error);
+        }
+
+        db.NeedDocuments.Add(document.Value!);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -90,7 +107,7 @@ internal sealed class UploadNeedDocumentHandler(
         }
 
         uploadState.Pending = pending;
-        return Result.Success(document.Id);
+        return Result.Success(document.Value!.Id);
     }
 }
 

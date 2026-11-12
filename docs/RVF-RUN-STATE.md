@@ -33,3 +33,29 @@ verify every unchecked item before fixing it.
 Proofs: `scripts/kproof/proofs/rvf.mjs` 1.1-1.8 (8/8). Regression: `spm` 17/17, `fin5` 12/12, `fin9` 9/9, `bs` 46/46
 after its twins were aligned (A9.5/A9.6 counted monthly rows' installments; A4.3 expected six probes - LR added a seventh).
 `rd2` 1 (lending facet) and 10 (needs ≥ 2,000 families; dev has 884) fail - checked against the base build in Phase 6.
+
+## Verdicts — Phase 2 (beneficiaries)
+
+| Item | Verdict | Fix |
+|---|---|---|
+| H5 a linked need line can be hard-deleted | CONFIRMED (dev: 3 lendings already point at deleted lines - `tools/proofs/need-line-orphans.sql` lists them; no repair, BR-007) | `INeedLineUsageProbe` (Beneficiaries.Contracts), Finance (sponsorships) + Inventory (lendings); delete → 409 `NeedLine.Linked` naming the documents |
+| H6 need-links leaks medical lines | CONFIRMED (live as `kproof.benviewer`) | `/lendings/need-links` filters `SensitiveNeeds.LineIds` without Members.Health; `SensitiveNeeds` moved to Infrastructure (one rule) |
+| UpdateFamily lock order | CONFIRMED (code) | family key first in UpdateFamily, SetFamilyActive, ChangeFamilyStatus, AddBeneficiary, UpdateBeneficiary (family → national-id order) |
+| AddBeneficiary to a family being merged | CONFIRMED (code) | the family key is taken before `MergedIntoId` is read |
+| Need document upload → 500 | CONFIRMED (code) | validator (note 300, title 150, file name 260); an unparsable date is 400 `NeedDocument.DateInvalid`; `NeedDocument.Create` returns `Result` |
+| Documents left on the old need when a reopened line moves | CONFIRMED (code) | the line's own documents move with it |
+| Attachment delete cascades a need document unaudited | CONFIRMED (code: FK cascade) | removed as a tracked delete first |
+| Last-line delete leaves files on disk | CONFIRMED (code) | the command returns the paths; the endpoint deletes the files after commit |
+| Waiting list has no default page | NOT-A-BUG - RV6's optional paging: no `page` = the whole list, by design |
+| Restructure probe N+1 | LOW, NOT FIXED - one probe call per moved person; a move is a handful of people |
+| Split skips the governorate rule | LOW, NOT FIXED - the new family keeps the source's address; recorded |
+| Net-income filters use stored totals with medical lines | NOT-A-BUG under D-9 (counts and costs may include hidden lines; text never) |
+| Inventory person probe skipped inactive entries | CONFIRMED (code) | counts every entry; discarded drafts reported with the cancelled share |
+| Gap: need-line status vs other modules | DONE | Fulfilled / Cancelled refused while a running sponsorship or lending names the line (409 `NeedLine.HasLiveUsage`); «مكفول» takes back the waiting mark the line set (only when the person's / family's reason is that line's) |
+| `IsSponsorable` switched off on a used root | CONFIRMED | joins the used-root rule lock (409 `NeedCategory.RulesLocked`) |
+| Merge leaves the family's own open needs on the source | CONFIRMED | `CaseDataLifecycle.MergeFamilyNeedsAsync`: they move to the target (into its open need of the same root when one exists) |
+| Housing / research first-save race | CONFIRMED (code) | family key first |
+
+Proofs: `rvf` 2.1-2.7. Regression: `fam` 36/36, `fc2` 8/8, `fc3` 9/9, `fcfix1` 8/8, `fcfix2` 9/9, `ex1` 7/7, `bs` 46/46, `spm`
+17/17 (proof 11 now ends its two sponsorships before cancelling the line - the new gap rule). `fc1` 1.5/1.9 fail as recorded
+in CLAUDE.md (they need rows created before FamilyRenameV1).

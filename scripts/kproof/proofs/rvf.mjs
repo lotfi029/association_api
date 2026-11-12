@@ -12,7 +12,15 @@
 //   1.6  arrears: unpaid earlier months carry forward (month row, dashboard, sponsors list)
 //   1.7  ending a sponsorship cancels the credit of a month it no longer needs; its money is back in the balance
 //   1.8  a last month outside 2000-2100 is a 400, never a 500
-import { api, eq, fail, log, ok, request, sql1, suite } from './lib.mjs';
+//  P2 beneficiaries
+//   2.1  H5: a need line a sponsorship points at can't be deleted (409 NeedLine.Linked naming the SPN_)
+//   2.2  gap: it can't be closed while that sponsorship runs (409 NeedLine.HasLiveUsage)
+//   2.3  H6: /lendings/need-links hides a medical line from a reader without Members.Health
+//   2.4  gap: a Waiting line that becomes «مكفول» takes back the family waiting mark it set
+//   2.5  a need document note over 300 is a 400; an unparsable date is a 400
+//   2.6  a family edit and a need-line add at the same time: both succeed, no 40P01
+//   2.7  a merge moves the source family's own open need into the target
+import { api, eq, fail, familyHead, log, ok, request, sql1, suite, userToken } from './lib.mjs';
 import { createAccount, expectError, apiLogCount } from './finlib.mjs';
 
 const pad = (n) => String(n).padStart(2, '0');
@@ -158,6 +166,104 @@ export default async function rvf(f) {
     const sp = await sponsorship(I, families[1], 100);
     const r = await request('POST', `/api/finance/sponsorships/${sp.id}/cancel?lastMonth=0001-01-01`, { token: admin, body: { reason: 'KPROOF rvf' } });
     eq(r.status, 400, `status ${r.status} ${r.data?.title ?? ''}`);
+  });
+
+  // ── P2 beneficiaries ────────────────────────────────────────────────────────────────────────────────────────────────
+  const gov = sql1(`select "Id" from ben."Governorates" where "Code"='01'`);
+  const caseType = sql1(`select "Id" from ben."CaseTypes" where "IsActive" order by "CreatedAtUtc" limit 1`);
+  const register = async (name) => (await api('POST', '/api/families', admin, {
+    family: { nameAr: name, caseTypeIds: [caseType], governorateId: gov }, head: familyHead(`${name} رب`), beneficiaries: [] }, [201])).id;
+  const root = (await api('POST', '/api/need-categories', admin, { parentId: null, nameAr: `KPROOF-كفالة ${tag}`, target: 'Family', isSensitive: false,
+    minAge: null, socialStatusIds: [], isSelectable: true, defaultUnit: null, defaultUnitCost: null, sortOrder: 950, isSponsorable: true }, [201])).id
+    ?? sql1(`select "Id" from ben."NeedCategories" where "NameAr" = 'KPROOF-كفالة ${tag}'`);
+  const sponsorNeed = async (family, amount = 500) => (await api('POST', `/api/families/${family}/sponsorship-needs`, admin,
+    { categoryId: root, beneficiaryId: null, monthlyAmount: amount, priority: 'Normal' }, [201])).lineId;
+
+  await s.proof('2.1', 'H5: a need line a sponsorship points at can\'t be deleted', async () => {
+    const fam = await register(`KPROOF-RVF حذف بند ${tag}`);
+    const line = await sponsorNeed(fam);
+    await api('POST', `/api/need-lines/${line}/status`, admin, { status: 'Open', note: null }, [204]); // a delete needs an Open line
+    const sp = await sponsorship(await sponsor('LINE'), fam, 500, { needLineId: line });
+    await expectError('DELETE', `/api/need-lines/${line}`, admin, undefined, 409, 'NeedLine.Linked');
+    const r = await request('DELETE', `/api/need-lines/${line}`, { token: admin });
+    ok(r.data.detail.includes(sp.number), `the message names ${sp.number}: «${r.data.detail}»`);
+    eq(sql1(`select count(*) from ben."NeedLines" where "Id" = '${line}'`), '1', 'the line is still there');
+  });
+
+  await s.proof('2.2', 'gap: a line a running sponsorship points at can\'t be closed', async () => {
+    const fam = await register(`KPROOF-RVF إغلاق بند ${tag}`);
+    const line = await sponsorNeed(fam);
+    const sp = await sponsorship(await sponsor('CLOSE'), fam, 500, { needLineId: line });
+    await expectError('POST', `/api/need-lines/${line}/status`, admin, { status: 'Fulfilled', note: null }, 409, 'NeedLine.HasLiveUsage');
+    await api('POST', `/api/finance/sponsorships/${sp.id}/end?lastMonth=${cur}`, admin, { reason: 'KPROOF rvf end' }, [204]);
+    await api('POST', `/api/need-lines/${line}/status`, admin, { status: 'Fulfilled', note: null }, [204]);
+  });
+
+  await s.proof('2.3', 'H6: need-links hides a medical line from a reader without Members.Health', async () => {
+    const row = sql1(`select n."FamilyId" || '|' || l."Id" from inv."Lendings" s join ben."NeedLines" l on l."Id" = s."NeedLineId"
+      join ben."Needs" n on n."Id" = l."NeedId" join ben."NeedCategories" c on c."Id" = n."CategoryId" where c."IsSensitive" limit 1`);
+    if (!row) fail('no lending on a medical need line in this database (run the lending proofs first)');
+    const [fam, line] = row.split('|');
+    const viewerId = sql1(`select "Id" from hr."AspNetUsers" where "UserName" = 'kproof.benviewer'`);
+    if (!viewerId) fail('kproof.benviewer is missing (node tools/proofs/lending/benviewer.mjs)');
+    const token = await userToken(admin, { id: viewerId, userName: 'kproof.benviewer' });
+    const links = await api('GET', `/api/families/${fam}/lendings/need-links`, token);
+    ok(!links.some((l) => l.needLineId === line), 'the medical line is not in the links');
+    const all = await api('GET', `/api/families/${fam}/lendings/need-links`, admin);
+    ok(all.some((l) => l.needLineId === line), 'the admin (Health) still sees it');
+  });
+
+  await s.proof('2.4', 'gap: a Waiting line that becomes «مكفول» takes back the family waiting mark it set', async () => {
+    const fam = await register(`KPROOF-RVF انتظار ${tag}`);
+    const line = await sponsorNeed(fam);
+    await api('POST', `/api/need-lines/${line}/status`, admin, { status: 'Waiting', note: 'لا يوجد كافل', markFamilyWaiting: true }, [204]);
+    eq(sql1(`select "Status" from ben."Families" where "Id" = '${fam}'`), '2', 'the family is waiting');
+    await sponsorship(await sponsor('WAIT'), fam, 500, { needLineId: line, markNeedSponsored: true });
+    let status = '';
+    for (let i = 0; i < 40 && status !== '1'; i++) { await new Promise((r) => setTimeout(r, 500)); status = sql1(`select "Status" from ben."Families" where "Id" = '${fam}'`); }
+    eq(sql1(`select "Status" from ben."NeedLines" where "Id" = '${line}'`), '3', 'the line is «مكفول»');
+    eq(status, '1', 'the family is active again');
+  });
+
+  await s.proof('2.5', 'a need document note over 300 or a bad date is a 400', async () => {
+    const fam = await register(`KPROOF-RVF مستند ${tag}`);
+    const line = await sponsorNeed(fam);
+    const needId = sql1(`select "NeedId" from ben."NeedLines" where "Id" = '${line}'`);
+    const docType = sql1(`select "Id" from ben."DocumentTypes" where "IsActive" order by "CreatedAtUtc" limit 1`);
+    const send = async (fields) => {
+      const form = new FormData();
+      form.append('file', new Blob([Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n')], { type: 'application/pdf' }), 'kproof-rvf.pdf');
+      form.append('documentTypeId', docType);
+      for (const [k, v] of Object.entries(fields)) form.append(k, v);
+      const res = await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}/api/needs/${needId}/documents`, { method: 'POST', headers: { Authorization: `Bearer ${admin}` }, body: form });
+      return res.status;
+    };
+    eq(await send({ note: 'م'.repeat(301) }), 400, 'a 301-character note');
+    eq(await send({ documentDate: 'not-a-date' }), 400, 'an unparsable date');
+    eq(await send({ note: 'KPROOF', documentDate: today }), 200, 'a good one still uploads');
+  });
+
+  await s.proof('2.6', 'a family edit and a need-line add at once: both succeed, no 40P01', async () => {
+    const fam = await register(`KPROOF-RVF تزامن ${tag}`);
+    const before = process.env.AMS_API_LOG ? apiLogCount('40P01') : 0;
+    const put = { nameAr: `KPROOF-RVF تزامن ${tag}`, phone: null, declaredHouseholdSize: null, address: null, notes: 'KPROOF rvf concurrent',
+      caseTypeIds: [caseType], priorityId: null, incomeStatusId: null, monthlyIncome: null, incomeSources: null, governorateId: gov };
+    const [a, b] = await Promise.all([
+      request('PUT', `/api/families/${fam}`, { token: admin, body: put }),
+      request('POST', `/api/families/${fam}/sponsorship-needs`, { token: admin, body: { categoryId: root, beneficiaryId: null, monthlyAmount: 100, priority: 'Normal' } }),
+    ]);
+    ok([200, 204].includes(a.status), `family edit -> ${a.status} ${a.data?.title ?? ''}`);
+    eq(b.status, 201, `need add -> ${b.status} ${b.data?.title ?? ''}`);
+    if (process.env.AMS_API_LOG) eq(apiLogCount('40P01') - before, 0, 'no 40P01');
+  });
+
+  await s.proof('2.7', 'a merge moves the source family\'s own open need into the target', async () => {
+    const target = await register(`KPROOF-RVF دمج أ ${tag}`);
+    const source = await register(`KPROOF-RVF دمج ب ${tag}`);
+    const line = await sponsorNeed(source, 300);
+    const head = (await api('GET', `/api/families/${source}/beneficiaries`, admin)).find((p) => p.isHead).id;
+    await api('POST', `/api/families/${source}/merge`, admin, { intoFamilyId: target, relations: [{ beneficiaryId: head, relation: 'Brother' }], reasonKind: 'Other', reasonText: 'KPROOF rvf merge' }, [204]);
+    eq(sql1(`select n."FamilyId" from ben."NeedLines" l join ben."Needs" n on n."Id" = l."NeedId" where l."Id" = '${line}'`), target, 'the open need is on the target');
   });
 
   return s.results;

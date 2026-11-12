@@ -73,6 +73,49 @@ internal static class FamilyTotalsService
 /// write on an <c>IAuditable</c>). Both families' totals are recomputed.</summary>
 internal static class CaseDataLifecycle
 {
+    /// <summary>RVF (merge gap): the source family's OWN open needs (no person) follow it into the target - a merged family is
+    /// history, and an open need left on it stayed in the waiting list and editable. A need moves whole; when the target
+    /// already has an open need of the same root (one open need per family, person and root), its lines and documents move
+    /// into that need and the emptied need goes (the recorded rule-16 delete, like a reopened line's move). The caller holds
+    /// both families' keys.</summary>
+    public static async Task MergeFamilyNeedsAsync(BeneficiariesDbContext db, Guid fromFamilyId, Guid toFamilyId, CancellationToken ct)
+    {
+        List<Need> sourceNeeds = await db.Needs.Where(n => n.FamilyId == fromFamilyId && n.BeneficiaryId == null
+            && NeedStatuses.Open.Contains(n.Status)).ToListAsync(ct);
+        foreach (Need need in sourceNeeds)
+        {
+            List<Guid> attachmentIds = await db.NeedDocuments.Where(d => d.NeedId == need.Id).Select(d => d.AttachmentId).ToListAsync(ct);
+            foreach (Attachment a in await db.Attachments.Where(a => attachmentIds.Contains(a.Id)).ToListAsync(ct))
+            {
+                a.MoveToFamily(toFamilyId);
+            }
+
+            Need? open = await db.Needs.FirstOrDefaultAsync(n => n.FamilyId == toFamilyId && n.BeneficiaryId == null
+                && n.CategoryId == need.CategoryId && NeedStatuses.Open.Contains(n.Status), ct);
+            if (open is null)
+            {
+                need.MoveToFamily(toFamilyId);
+                continue;
+            }
+
+            foreach (NeedLine line in await db.NeedLines.Where(l => l.NeedId == need.Id).ToListAsync(ct))
+            {
+                line.MoveToNeed(open.Id);
+            }
+
+            foreach (NeedDocument document in await db.NeedDocuments.Where(d => d.NeedId == need.Id).ToListAsync(ct))
+            {
+                document.MoveToNeed(open.Id);
+            }
+
+            await db.SaveChangesAsync(ct);
+            db.Needs.Remove(need);
+            await NeedWrites.RecomputeAsync(db, open, ct);
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
     public static async Task FollowPeopleAsync(
         BeneficiariesDbContext db, IReadOnlyCollection<Guid> people, Guid fromFamilyId, Guid toFamilyId, CancellationToken ct)
     {
@@ -371,24 +414,6 @@ internal sealed class UpdateCaseLookupHandler(BeneficiariesDbContext db) : IComm
 
 // ─── money ───────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// <summary>F4: a need line is SENSITIVE when its need's root category is (medical). Without <c>Members.Health</c>, an income
-/// or expense line tied to one shows its type and amount only.</summary>
-internal static class SensitiveNeeds
-{
-    public static IQueryable<Guid> LineIds(BeneficiariesDbContext db) =>
-        from l in db.NeedLines
-        join n in db.Needs on l.NeedId equals n.Id
-        join c in db.NeedCategories on n.CategoryId equals c.Id
-        where c.IsSensitive
-        select l.Id;
-
-    public static IQueryable<Guid> NeedIds(BeneficiariesDbContext db) =>
-        from n in db.Needs
-        join c in db.NeedCategories on n.CategoryId equals c.Id
-        where c.IsSensitive
-        select n.Id;
-}
-
 internal sealed class GetFamilyMoneyHandler(BeneficiariesDbContext db, ICurrentUser currentUser) : IQueryHandler<GetFamilyMoneyQuery, FamilyMoneyDto>
 {
     public async Task<Result<FamilyMoneyDto>> HandleAsync(GetFamilyMoneyQuery query, CancellationToken ct = default)
@@ -647,6 +672,8 @@ internal sealed class UpdateFamilyHousingHandler(BeneficiariesDbContext db) : IC
 {
     public async Task<Result> HandleAsync(UpdateFamilyHousingCommand command, CancellationToken ct = default)
     {
+        // RVF: the family key first - two first saves can't both insert the 1:1 row (a 23505 became a generic 409).
+        await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(command.FamilyId)], ct);
         if (!await db.Families.AnyAsync(f => f.Id == command.FamilyId, ct))
         {
             return Result.Failure(FamilyErrors.NotFound);
@@ -703,6 +730,8 @@ internal sealed class UpdateFamilyResearchHandler(BeneficiariesDbContext db) : I
 {
     public async Task<Result> HandleAsync(UpdateFamilyResearchCommand command, CancellationToken ct = default)
     {
+        // RVF: the family key first - two first saves can't both insert the 1:1 row (a 23505 became a generic 409).
+        await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(command.FamilyId)], ct);
         if (!await db.Families.AnyAsync(f => f.Id == command.FamilyId, ct))
         {
             return Result.Failure(FamilyErrors.NotFound);

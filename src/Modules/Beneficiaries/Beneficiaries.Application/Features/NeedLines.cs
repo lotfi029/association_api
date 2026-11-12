@@ -347,7 +347,8 @@ internal sealed class ChangeNeedLineStatusValidator : AbstractValidator<ChangeNe
 /// <summary>Inventory.Beneficiaries.Update. H3: the line carries the status (with its date and note); the need's is derived.
 /// Waiting and Cancelled need a reason (3..300). W3: with Waiting, the caller may also mark the need's person waiting and/or
 /// the family «قائمة انتظار» - only when asked, never automatically.</summary>
-internal sealed class ChangeNeedLineStatusHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class ChangeNeedLineStatusHandler(
+    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IEnumerable<INeedLineUsageProbe> usageProbes)
     : ICommandHandler<ChangeNeedLineStatusCommand>
 {
     public async Task<Result> HandleAsync(ChangeNeedLineStatusCommand command, CancellationToken ct = default)
@@ -372,6 +373,16 @@ internal sealed class ChangeNeedLineStatusHandler(BeneficiariesDbContext db, ICu
         }
 
         (NeedLine line, Need need) = loaded.Value;
+        // RVF (gap): a line a running sponsorship or lending points at stays open until that document ends.
+        if (status is NeedLineStatus.Fulfilled or NeedLineStatus.Cancelled && line.Status is not (NeedLineStatus.Fulfilled or NeedLineStatus.Cancelled))
+        {
+            string? live = await NeedLineUsages.DescribeAsync(usageProbes, line.Id, liveOnly: true, ct);
+            if (live is not null)
+            {
+                return Result.Failure(CaseDataErrors.NeedLineHasLiveUsage(live));
+            }
+        }
+
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         if (status is not (NeedLineStatus.Cancelled or NeedLineStatus.Fulfilled) && line.Status is NeedLineStatus.Cancelled or NeedLineStatus.Fulfilled
             && need.BeneficiaryId is Guid owner
@@ -410,6 +421,12 @@ internal sealed class ChangeNeedLineStatusHandler(BeneficiariesDbContext db, ICu
         line.ChangeStatus(status, today, note);
         if (previous is not null)
         {
+            // RVF: the line's own documents move with it (NeedDocument.NeedId must equal its line's need).
+            foreach (NeedDocument own in await db.NeedDocuments.Where(d => d.NeedLineId == line.Id && d.NeedId == previous.Id).ToListAsync(ct))
+            {
+                own.MoveToNeed(need.Id);
+            }
+
             await db.SaveChangesAsync(ct);
             if (!await db.NeedLines.AnyAsync(l => l.NeedId == previous.Id, ct))
             {
@@ -488,15 +505,16 @@ internal static class NeedWaiting
 
 /// <summary>Inventory.Beneficiaries.Update. A data-entry fix (recorded BR-007 exception, ERD rule 16): only an OPEN line nothing refers to;
 /// a need left with no line is removed with it, its documents included (FC-FIX-2).</summary>
-internal sealed class DeleteNeedLineHandler(BeneficiariesDbContext db, ICurrentUser currentUser) : ICommandHandler<DeleteNeedLineCommand>
+internal sealed class DeleteNeedLineHandler(BeneficiariesDbContext db, ICurrentUser currentUser, IEnumerable<INeedLineUsageProbe> usageProbes)
+    : ICommandHandler<DeleteNeedLineCommand, IReadOnlyList<string>>
 {
-    public async Task<Result> HandleAsync(DeleteNeedLineCommand command, CancellationToken ct = default)
+    public async Task<Result<IReadOnlyList<string>>> HandleAsync(DeleteNeedLineCommand command, CancellationToken ct = default)
     {
         bool health = currentUser.HasHealth();
         Result<(NeedLine Line, Need Need)> loaded = await NeedWrites.LoadLineAsync(db, command.LineId, health, ct);
         if (loaded.IsFailure)
         {
-            return loaded;
+            return loaded.Error;
         }
 
         (NeedLine line, Need need) = loaded.Value;
@@ -505,27 +523,38 @@ internal sealed class DeleteNeedLineHandler(BeneficiariesDbContext db, ICurrentU
             || await db.NeedDocuments.AnyAsync(d => d.NeedLineId == line.Id, ct);
         if (used)
         {
-            return Result.Failure(CaseDataErrors.NeedLineInUse);
+            return CaseDataErrors.NeedLineInUse;
         }
 
+        // RVF (H5): no FK crosses the schemas - a sponsorship or lending naming the line (any status) blocks the delete.
+        string? linked = await NeedLineUsages.DescribeAsync(usageProbes, line.Id, liveOnly: false, ct);
+        if (linked is not null)
+        {
+            return CaseDataErrors.NeedLineLinked(linked);
+        }
+
+        List<string> paths = [];
         db.NeedLines.Remove(line);
         await db.SaveChangesAsync(ct);
         if (!await db.NeedLines.AnyAsync(l => l.NeedId == need.Id, ct))
         {
             // FC-FIX-2 (R-M5, ERD rule 16): the need goes with its last line, need-level documents included - their links and
-            // attachment rows are tracked deletes (audited); the files stay on disk (BR-007, like every removed attachment row).
+            // attachment rows are tracked deletes (audited). RVF: their files are deleted by the endpoint after commit, like the
+            // other attachment delete paths (the stored paths are returned).
             List<NeedDocument> documents = await db.NeedDocuments.Where(d => d.NeedId == need.Id).ToListAsync(ct);
             Guid[] attachmentIds = [.. documents.Select(d => d.AttachmentId)];
             db.NeedDocuments.RemoveRange(documents);
-            db.Attachments.RemoveRange(await db.Attachments.Where(a => attachmentIds.Contains(a.Id)).ToListAsync(ct));
+            List<Attachment> removed = await db.Attachments.Where(a => attachmentIds.Contains(a.Id)).ToListAsync(ct);
+            db.Attachments.RemoveRange(removed);
+            paths = [.. removed.Select(a => a.StoragePath)];
             db.Needs.Remove(need);
             await db.SaveChangesAsync(ct);
             await FamilyTotalsService.RecomputeAsync(db, need.FamilyId, ct);
-            return Result.Success();
+            return paths;
         }
 
         await NeedWrites.RecomputeAsync(db, need, ct);
-        return Result.Success();
+        return paths;
     }
 }
 
@@ -590,5 +619,26 @@ internal static class NeedLifecycle
         }
 
         await db.SaveChangesAsync(ct);
+    }
+}
+
+/// <summary>RVF (H5): the other modules' documents naming a need line, as one Arabic sentence («كفالات: SPN_… · إعارات: LND_…»),
+/// or null when none.</summary>
+internal static class NeedLineUsages
+{
+    public static async Task<string?> DescribeAsync(IEnumerable<INeedLineUsageProbe> probes, Guid lineId, bool liveOnly, CancellationToken ct)
+    {
+        List<string> parts = [];
+        foreach (INeedLineUsageProbe probe in probes)
+        {
+            NeedLineUsage usage = await probe.GetAsync(lineId, ct);
+            IReadOnlyList<string> numbers = liveOnly ? usage.LiveNumbers : usage.Numbers;
+            if (numbers.Count > 0)
+            {
+                parts.Add($"{usage.KindAr}: {string.Join("، ", numbers)}");
+            }
+        }
+
+        return parts.Count == 0 ? null : string.Join(" · ", parts);
     }
 }

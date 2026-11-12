@@ -236,7 +236,9 @@ internal sealed class UpdateNeedCategoryHandler(BeneficiariesDbContext db, ICurr
 
         if (parent is null && await db.Needs.AnyAsync(n => n.CategoryId == category.Id, ct)
             && (rules.Value.Target != category.Target || r.IsSensitive != category.IsSensitive || (short?)r.MinAge != category.MinAge
-                || !SameStatuses(rules.Value.Statuses, category.SocialStatusFilter)))
+                || !SameStatuses(rules.Value.Statuses, category.SocialStatusFilter)
+                // RVF: a used root can't stop being sponsorable - its lines would drop out of «بنود الكفالة» under live sponsorships.
+                || category.IsSponsorable && !r.IsSponsorable))
         {
             // FC-FIX-2 (ERD rule 7): a used root keeps its rules - existing needs must not disagree with them.
             return Result.Failure(CaseDataErrors.CategoryRulesLocked);

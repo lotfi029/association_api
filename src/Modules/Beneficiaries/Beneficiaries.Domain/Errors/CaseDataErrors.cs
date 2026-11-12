@@ -49,8 +49,17 @@ internal static class CaseDataErrors
     public static readonly Error NeedSocialStatus = Error.Conflict("Need.SocialStatus", "The person's social status does not fit this need.");
     public static readonly Error NeedLineStatusInvalid = Error.BadRequest("NeedLine.StatusInvalid", "The status is not one of the allowed choices.");
     public static readonly Error NeedLineInUse = Error.Conflict("NeedLine.InUse", "This line has income, expense lines or documents tied to it - cancel it instead.");
+
+    /// <summary>RVF (H5): another module's documents name the line (any status) - it can't be deleted; Args = «كفالات: SPN_…».</summary>
+    public static Error NeedLineLinked(string usages) =>
+        Error.Conflict("NeedLine.Linked", "Other documents point at this line ({0}) - cancel it instead of deleting it.") with { Args = [usages] };
+
+    /// <summary>RVF (gap): a running sponsorship or lending names the line - it can't be closed yet; Args = the numbers.</summary>
+    public static Error NeedLineHasLiveUsage(string usages) =>
+        Error.Conflict("NeedLine.HasLiveUsage", "A running document points at this line ({0}) - end it first.") with { Args = [usages] };
     public static readonly Error NeedLineClosed = Error.Conflict("NeedLine.Closed", "A fulfilled or cancelled line cannot be edited - change its status first.");
     public static readonly Error DocumentTypeNotFound = Error.BadRequest("NeedDocument.TypeNotFound", "The document type was not found.");
+    public static readonly Error DocumentDateInvalid = Error.BadRequest("NeedDocument.DateInvalid", "The document date is not a valid date.");
     public static readonly Error NeedHealthRequired = Error.Forbidden("Need.HealthRequired", "Medical (sensitive) needs need the members' health permission.");
     public static readonly Error NeedNoteRequired = Error.BadRequest("NeedLine.NoteRequired", "Write the reason (3 characters at least) for a waiting or cancelled line.");
     public static readonly Error NeedBeneficiaryNotWaitable = Error.Conflict("NeedLine.BeneficiaryNotWaitable", "This need has no active person to put on the waiting list.");

@@ -2116,4 +2116,13 @@
   <data name="Supplier.HasSponsorships" xml:space="preserve">
     <value>The supplier has open sponsorships ({0}) and can't become a vendor.</value>
   </data>
+  <data name="NeedLine.Linked" xml:space="preserve">
+    <value>Other documents point at this line ({0}) - cancel it instead of deleting it.</value>
+  </data>
+  <data name="NeedLine.HasLiveUsage" xml:space="preserve">
+    <value>A running document points at this line ({0}) - end it first.</value>
+  </data>
+  <data name="NeedDocument.DateInvalid" xml:space="preserve">
+    <value>The document date is not a valid date.</value>
+  </data>
 </root>

@@ -137,10 +137,22 @@ internal sealed class NeedEndpoints : IEndpoint
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
-        lines.MapDelete("/{id:guid}", async (Guid id, ICommandHandler<DeleteNeedLineCommand> handler, CancellationToken ct) =>
+        lines.MapDelete("/{id:guid}", async (
+            Guid id, ICommandHandler<DeleteNeedLineCommand, IReadOnlyList<string>> handler, IFileStorage fileStorage, ILoggerFactory loggers, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new DeleteNeedLineCommand(id), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
+            Result<IReadOnlyList<string>> result = await handler.HandleAsync(new DeleteNeedLineCommand(id), ct);
+            if (result.IsFailure)
+            {
+                return result.ToProblem();
+            }
+
+            // RVF: the documents removed with the need's last line - their files go after the commit, like every attachment delete.
+            foreach (string path in result.Value!)
+            {
+                await AttachmentEndpoints.DeleteFileAsync(fileStorage, loggers.CreateLogger<NeedEndpoints>(), path);
+            }
+
+            return Results.NoContent();
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
         // The same upload flow as the family attachments (read the form here; 413 above 10 MB; the file is moved into place
@@ -171,7 +183,18 @@ internal sealed class NeedEndpoints : IEndpoint
             }
 
             Guid? lineId = Guid.TryParse(form["needLineId"], out Guid l) ? l : null;
-            DateOnly? date = DateOnly.TryParse(form["documentDate"], System.Globalization.CultureInfo.InvariantCulture, out DateOnly d) ? d : null;
+            // RVF: a date that does not parse is a 400 - never silently dropped.
+            string? rawDate = NullIfBlank(form["documentDate"]);
+            DateOnly? date = null;
+            if (rawDate is not null)
+            {
+                if (!DateOnly.TryParse(rawDate, System.Globalization.CultureInfo.InvariantCulture, out DateOnly d))
+                {
+                    return Result.Failure(CaseDataErrors.DocumentDateInvalid).ToProblem();
+                }
+
+                date = d;
+            }
             byte[]? content = await BoundedStreamReader.ReadAsync(file.OpenReadStream(), MaxBytes, ct);
             if (content is null)
             {

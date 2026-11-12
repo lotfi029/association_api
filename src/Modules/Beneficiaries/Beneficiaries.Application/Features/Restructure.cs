@@ -656,6 +656,7 @@ internal sealed class MergeFamilyHandler(
 
         db.Outbox().Enqueue(new FamilyMerged(Guid.CreateVersion7(), timeProvider.GetUtcNow(), sourceEvent.Id, source.Id, target.Id));
         await db.SaveChangesAsync(ct);
+        await CaseDataLifecycle.MergeFamilyNeedsAsync(db, source.Id, target.Id, ct); // RVF: the family's own open needs follow it
         await CaseDataLifecycle.FollowPeopleAsync(db, [.. moved.Select(m => m.Id)], source.Id, target.Id, ct); // FC A3
         return Result.Success();
     }

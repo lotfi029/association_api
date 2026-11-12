@@ -30,3 +30,15 @@ public interface INeedLineDirectory
 
     Task<IReadOnlyList<NeedLineRef>> GetAsync(IReadOnlyCollection<Guid> lineIds, bool includeSensitive, CancellationToken ct = default);
 }
+
+/// <summary>RVF (H5): one module's documents that point at a need line. <see cref="Numbers"/> = every status (a delete is
+/// refused while any exists - no FK crosses the schemas); <see cref="LiveNumbers"/> = the ones still running (a sponsorship
+/// Draft/Active/Suspended, a lending Draft/Active/PartiallyReturned) - the line can't be closed while any exists.</summary>
+public sealed record NeedLineUsage(string ModuleAr, string KindAr, IReadOnlyList<string> Numbers, IReadOnlyList<string> LiveNumbers);
+
+/// <summary>RVF (H5): implemented by every module that stores a need line id (Finance sponsorships, Inventory lendings).
+/// Org-wide, numbers only. <b>A new column holding a need line id needs a probe</b>, or deleting the line strands it.</summary>
+public interface INeedLineUsageProbe
+{
+    Task<NeedLineUsage> GetAsync(Guid lineId, CancellationToken ct = default);
+}

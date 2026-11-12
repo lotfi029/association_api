@@ -2128,4 +2128,13 @@
   <data name="Supplier.HasSponsorships" xml:space="preserve">
     <value>لهذا المورد كفالات مفتوحة ({0})، فلا يمكن جعله تاجرًا. أنهِ الكفالات أو ألغها أولًا.</value>
   </data>
+  <data name="NeedLine.Linked" xml:space="preserve">
+    <value>مستندات أخرى تشير إلى هذا البند ({0}) - ألغِ البند بدل حذفه.</value>
+  </data>
+  <data name="NeedLine.HasLiveUsage" xml:space="preserve">
+    <value>مستند قائم يشير إلى هذا البند ({0}) - أنهِه أولًا.</value>
+  </data>
+  <data name="NeedDocument.DateInvalid" xml:space="preserve">
+    <value>تاريخ المستند غير صحيح.</value>
+  </data>
 </root>
