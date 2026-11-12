@@ -18213,3 +18213,31 @@ CLAUDE.md `## UOM` holds the rules. Release together with web UOM.
 - **Gates:** build `-warnaserror`, `format-check.sh`, `check-resx` (0 missing) and domain-throws all pass. AMS0002 needed no new pragma.
 
 **Deviation:** no separate `/units-of-measure/lookup` route. The existing `GET /api/inventory/units-of-measure` already admitted `Kitchen.Store.View`, and now also admits `StockEntries.View` and `StockCounts.View`.
+
+## LR proofs on stock entries (2026-11-12)
+
+The lending proofs (`tools/proofs/lending/`) still called the document routes INV2 removed (`/api/inventory/receipts`,
+`distributions`, `returns`, `transfers`) and read `inv."StockReceipts"`. That broke `run.mjs` and the web scripts
+`lrfix` / `lrw` / `lrz`, which import `lrlib.mjs`. Test code only; no product change.
+
+- `lrlib.mjs`:
+  - `receipt()` is one Donation receipt stock entry (submitted unless `confirm: false`);
+  - new helpers: `header()` (the `inv2.mjs` `hdr` shape), `entry()`, `discard()` (`DELETE`, a Draft) and `cancel()`
+    (`POST …/cancel`, a submitted entry).
+- **Each old step maps one to one; the rule codes are unchanged on stock entries:**
+  - a distribution is a Family issue;
+  - a ToSupplier return is a SupplierReturn issue;
+  - a FromBeneficiary return is a FamilyReturn receipt with `sourceEntryId`;
+  - a transfer is a Transfer entry, and dispatch is `submit`;
+  - a lendable line is refused at create (l2 2.2).
+- **A Draft is discarded, never cancelled** (`StockEntry.NotCancellable`), so F1/F2 use `discard()`.
+- **F10 and G6 need `kproof.benviewer`:** run `node tools/proofs/lending/benviewer.mjs` once per database (cloud, with
+  `AMS_TEST_PASSWORD`).
+
+**Proof:** `node tools/proofs/lending/run.mjs` → **LR: 58/58 passed** (l2 l3 l4l5 l6b1 l7 fix1 fix2 fix3).
+The D7 and replay checks inside them return 0 rows.
+
+**Left as history:**
+- `tools/proofs/A1*`, `A2*` and `pre-release-1-checks.sql`: one-time families-release checks, run before INV2 moved the
+  old tables.
+- `scripts/kproof/kxf6-problem-capture.mjs`: still names old routes; an old build-compare tool, now stale.

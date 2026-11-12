@@ -67,17 +67,29 @@ export async function world() {
 function helpers(w) {
   const t = w.tokens;
   const h = {
-    /** lines: [productId, quantity, unitValue?, serials?]. Confirms unless told not to. */
+    /** lines: [productId, quantity, unitValue?, serials?]. A Donation receipt stock entry (INV2); submitted unless told not
+     *  to. Returns the entry id. */
     async receipt(warehouseId, supplierId, lines, { confirm = true, token = t.admin } = {}) {
-      const id = (await api('POST', '/api/inventory/receipts', token, {
-        supplierId, warehouseId, contributionKindId: w.ids.goods, receiptDate: today(), referenceNumber: `KPROOF-${w.tag}`, notes: null,
+      return (await api('POST', '/api/inventory/stock-entries', token, {
+        header: h.header({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: warehouseId, supplierId }),
+        lines: lines.map(([productId, quantity, unitValue = 100, serialNumbers = null]) => ({ productId, quantity, unitValue, serialNumbers })),
+        submit: confirm,
       })).id;
-      for (const [productId, quantity, unitValue = 100, serialNumbers = null] of lines) {
-        await api('POST', `/api/inventory/receipts/${id}/items`, token, { productId, quantity, batchNumber: null, expiryDate: null, unitValue, notes: null, serialNumbers });
-      }
-      if (confirm) await api('PUT', `/api/inventory/receipts/${id}/confirm`, token, undefined, [204]);
-      return id;
     },
+    /** A stock entry header with every field null but the given ones (inv2.mjs `hdr`). */
+    header: (fields) => ({
+      entryType: null, purpose: null, postingDate: today(), sourceWarehouseId: null, targetWarehouseId: null, supplierId: null,
+      familyId: null, beneficiaryId: null, kitchenId: null, kitchenRequestId: null, purchaseOrderId: null, sourceEntryId: null,
+      stockSource: null, stockSourceSupplierId: null, reason: null, referenceNumber: `KPROOF-${w.tag}`, notes: 'KPROOF LR', ...fields,
+    }),
+    /** Creates a stock entry (submitted unless `submit: false`) and returns its id. */
+    async entry(fields, lines, { submit = true, token = t.admin } = {}) {
+      return (await api('POST', '/api/inventory/stock-entries', token, { header: h.header(fields), lines, submit })).id;
+    },
+    /** Discards a Draft stock entry (an unsubmitted draft is set inactive, never cancelled). */
+    discard: (id) => api('DELETE', `/api/inventory/stock-entries/${id}`, t.admin, undefined, [204]),
+    /** Cancels a submitted stock entry (its ledger rows are reversed). */
+    cancel: (id, reason = 'KPROOF LR', expected = [204]) => api('POST', `/api/inventory/stock-entries/${id}/cancel`, t.admin, { reason }, expected),
     lendable: (productId, on = true, registerExisting = false, token = t.admin) =>
       api('PUT', `/api/inventory/products/${productId}/lendable`, token, { isLendable: on, defaultLoanDays: null, registerExisting }),
     units: async (productId, warehouseId = null) => (await api('GET',
