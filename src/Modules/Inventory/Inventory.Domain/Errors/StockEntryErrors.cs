@@ -86,6 +86,12 @@ internal static class StockEntryErrors
     public static readonly Error StockSourceNotAllowed = Error.BadRequest("StockEntry.StockSourceNotAllowed", "A stock source applies to an issue to a family only.");
     public static readonly Error StockSourceSupplierMismatch = Error.BadRequest("StockEntry.StockSourceSupplierMismatch", "Choose the supplier exactly when the source is a supplier.");
     public static readonly Error LinkNotAllowed = Error.BadRequest("StockEntry.LinkNotAllowed", "This link does not belong to the entry's purpose.");
+
+    /// <summary>RVF: a party (family, person, kitchen, supplier) the purpose does not use.</summary>
+    /// <summary>RVF: a line for an item the linked purchase order does not have.</summary>
+    public static readonly Error ProductNotOnPurchaseOrder = Error.BadRequest("StockEntry.ProductNotOnPurchaseOrder", "This item is not on the purchase order.");
+
+    public static readonly Error PartyNotAllowed = Error.BadRequest("StockEntry.PartyNotAllowed", "This purpose does not take that party - remove it.");
     public static readonly Error ReceiveOnly = Error.Conflict("StockEntry.ReceiveOnly", "A kitchen return is received, not submitted or deleted.");
     public static readonly Error AlreadyAmended = Error.Conflict("StockEntry.AlreadyAmended", "This entry already has a live amendment.");
     public static readonly Error LinesRequired = Error.BadRequest("StockEntry.LinesRequired", "Add at least one line.");

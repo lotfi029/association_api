@@ -20,6 +20,21 @@
 //   2.5  a need document note over 300 is a 400; an unparsable date is a 400
 //   2.6  a family edit and a need-line add at the same time: both succeed, no 40P01
 //   2.7  a merge moves the source family's own open need into the target
+//  P3 inventory movements
+//   3.1  a family issue dated a month ago never takes a batch expired as of today (FEFO as of today)
+//   3.2  no stock moves into an inactive warehouse (409 Warehouse.Inactive)
+//   3.3  a party the purpose does not use is refused (400 StockEntry.PartyNotAllowed)
+//   3.4  the person who entered a count's quantities can't submit it over the threshold, the creator neither
+//   3.5  an unlinked family return is capped by what the family was issued (409 StockEntry.ExceedsIssuedQuantity)
+//   3.6  a transfer into a kitchen store carries the store's season
+//  P4 inventory master data, lending, purchase orders
+//   4.1  a purchase order into an inactive warehouse is refused (409 Warehouse.Inactive)
+//   4.2  a warehouse with stock can't be deactivated (409 Warehouse.HasOpenItems)
+//   4.3  a contribution kind rename is saved; the last routing kind can't be switched off
+//   4.4  a keeper must be an existing, active employee
+//   4.5  a new item can't go into an inactive category
+//   4.6  an item with stock in a kitchen store can't become lendable (409 Product.LendableKitchenStoreStock)
+//   4.7  an unknown warehouse kind is a 400
 import { api, eq, fail, familyHead, log, ok, request, sql1, suite, userToken } from './lib.mjs';
 import { createAccount, expectError, apiLogCount } from './finlib.mjs';
 
@@ -264,6 +279,132 @@ export default async function rvf(f) {
     const head = (await api('GET', `/api/families/${source}/beneficiaries`, admin)).find((p) => p.isHead).id;
     await api('POST', `/api/families/${source}/merge`, admin, { intoFamilyId: target, relations: [{ beneficiaryId: head, relation: 'Brother' }], reasonKind: 'Other', reasonText: 'KPROOF rvf merge' }, [204]);
     eq(sql1(`select n."FamilyId" from ben."NeedLines" l join ben."Needs" n on n."Id" = l."NeedId" where l."Id" = '${line}'`), target, 'the open need is on the target');
+  });
+
+  // ── P3 inventory movements ──────────────────────────────────────────────────────────────────────────────────────────
+  const daysFrom = (n) => sql1(`select ((now() at time zone 'Africa/Cairo')::date + ${n})::text`);
+  const SE = '/api/inventory/stock-entries';
+
+  await s.proof('3.1', 'a back-dated family issue never takes a batch expired as of today', async () => {
+    const p = await f.product('FEFO', { tracked: true });
+    await f.receipt(f.ids.main, [[p, 5, 1, `RVF-OLD-${tag}`, daysFrom(-5)], [p, 5, 1, `RVF-NEW-${tag}`, daysFrom(60)]], { supplierId: f.ids.donor });
+    const issue = await f.entry({ entryType: 'Issue', purpose: 'Family', postingDate: daysFrom(-30), sourceWarehouseId: f.ids.main, familyId: f.ids.beneficiary, stockSource: 'Any' }, [[p, 3]]);
+    const batches = sql1(`select string_agg(b."BatchNumber", ',') from inv."StockEntryItems" i join inv."ProductBatches" b on b."Id" = i."BatchId" where i."EntryId" = '${issue.id}'`);
+    eq(batches, `RVF-NEW-${tag}`, 'the in-date batch is issued, never the one expired since');
+  });
+
+  await s.proof('3.2', 'no stock moves into an inactive warehouse', async () => {
+    // a fresh KPROOF warehouse, deactivated (kept, BR-007)
+    const inactive = await api('POST', '/api/inventory/warehouses', admin, { code: `RVF${Date.now().toString(36).slice(-5).toUpperCase()}`,
+      nameAr: `KPROOF-مخزن موقوف ${tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF rvf' }, [201]).then((r) => r.id ?? r);
+    await api('PUT', `/api/inventory/warehouses/${inactive}/active`, admin, { isActive: false }, [204]);
+    const p = await f.product('INACTIVE');
+    const r = await f.entry({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: inactive, supplierId: f.ids.donor }, [[p, 1]], { raw: true });
+    eq(r.status, 409, `status (${r.data?.title})`); eq(r.data?.title, 'Warehouse.Inactive', 'code');
+  });
+
+  await s.proof('3.3', 'a party the purpose does not use is refused', async () => {
+    const p = await f.product('PARTY');
+    const r = await f.entry({ entryType: 'Transfer', purpose: 'Transfer', sourceWarehouseId: f.ids.main, targetWarehouseId: f.ids.store, familyId: f.ids.beneficiary }, [[p, 1]], { submit: false, raw: true });
+    eq(r.status, 400, `status (${r.data?.title})`); eq(r.data?.title, 'StockEntry.PartyNotAllowed', 'code');
+  });
+
+  await s.proof('3.4', 'whoever entered a count\'s quantities can\'t submit it over the threshold', async () => {
+    const p = await f.product('COUNT');
+    await f.receipt(f.ids.main, [[p, 5]], { supplierId: f.ids.donor });
+    await api('PUT', '/api/inventory/settings/Inventory.AdjustmentApprovalThreshold', admin, { value: '1' }, [204]);
+    try {
+      const c = await api('POST', '/api/inventory/stock-counts', f.tokens.im, { warehouseId: f.ids.main, countDate: today, isOpening: false, reason: 'Periodic', reasonText: 'KPROOF rvf', notes: null }, [201]);
+      const items = (await api('GET', `/api/inventory/stock-counts/${c.id}`, admin)).items;
+      const it = items.find((i) => i.productId === p);
+      await api('PUT', `/api/inventory/stock-counts/${c.id}`, admin, { countDate: today, reason: 'Periodic', reasonText: 'KPROOF rvf', notes: null,
+        lines: [it ? { itemId: it.id, countedQuantity: 2 } : { productId: p, batchId: null, countedQuantity: 2 }], removeItemIds: null }, [204]);
+      const r = await request('POST', `/api/inventory/stock-counts/${c.id}/submit`, { token: admin });
+      eq(r.data?.title, 'StockCount.CannotSubmitOwnCount', `the admin entered the quantities -> ${r.status} ${r.data?.title}`);
+      const r2 = await request('POST', `/api/inventory/stock-counts/${c.id}/submit`, { token: f.tokens.im });
+      eq(r2.data?.title, 'StockCount.CannotSubmitOwnCount', `the creator -> ${r2.status} ${r2.data?.title}`);
+    } finally {
+      await api('PUT', '/api/inventory/settings/Inventory.AdjustmentApprovalThreshold', admin, { value: '0' }, [204]);
+    }
+  });
+
+  await s.proof('3.5', 'an unlinked family return is capped by what the family was issued', async () => {
+    const fam = await register(`KPROOF-RVF مرتجع ${tag}`);
+    const p = await f.product('RETURN');
+    await f.receipt(f.ids.main, [[p, 10]], { supplierId: f.ids.donor });
+    await f.familyIssue(fam, [[p, 3]]);
+    const r = await f.familyReturn(fam, [[p, 4]], { raw: true });
+    eq(r.status, 409, `4 of 3 issued -> ${r.status} ${r.data?.title}`); eq(r.data?.title, 'StockEntry.ExceedsIssuedQuantity', 'code');
+    await f.familyReturn(fam, [[p, 3]]);
+    const again = await f.familyReturn(fam, [[p, 1]], { raw: true });
+    eq(again.status, 409, `nothing left to return -> ${again.status}`);
+  });
+
+  await s.proof('3.6', 'a transfer into a kitchen store carries the store\'s season', async () => {
+    const p = await f.product('SEASON');
+    await f.receipt(f.ids.main, [[p, 2]], { supplierId: f.ids.donor });
+    const t = await f.entry({ entryType: 'Transfer', purpose: 'Transfer', sourceWarehouseId: f.ids.main, targetWarehouseId: f.ids.store }, [[p, 1]]);
+    eq(sql1(`select coalesce("SeasonId"::text, '') from inv."StockEntries" where "Id" = '${t.id}'`), f.ids.season, 'the store\'s active season');
+  });
+
+  // ── P4 master data, lending, purchase orders ────────────────────────────────────────────────────────────────────────
+  const newWarehouse = async (label, active = true) => {
+    const id = await api('POST', '/api/inventory/warehouses', admin, { code: `RV${Date.now().toString(36).slice(-6).toUpperCase()}`,
+      nameAr: `KPROOF-مخزن ${label} ${tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF rvf' }, [201]).then((r) => r.id ?? r);
+    if (!active) await api('PUT', `/api/inventory/warehouses/${id}/active`, admin, { isActive: false }, [204]);
+    return id;
+  };
+
+  await s.proof('4.1', 'a purchase order into an inactive warehouse is refused', async () => {
+    const off = await newWarehouse('PO', false);
+    await expectError('POST', '/api/inventory/purchase-orders', admin, { warehouseId: off, supplierId: f.ids.vendor, notes: 'KPROOF rvf' }, 409, 'Warehouse.Inactive');
+  });
+
+  await s.proof('4.2', 'a warehouse with stock can\'t be deactivated', async () => {
+    const w = await newWarehouse('STOCK');
+    const p = await f.product('HOLD');
+    await f.receipt(w, [[p, 1]], { supplierId: f.ids.donor });
+    await expectError('PUT', `/api/inventory/warehouses/${w}/active`, admin, { isActive: false }, 409, 'Warehouse.HasOpenItems');
+    const empty = await newWarehouse('EMPTY');
+    await api('PUT', `/api/inventory/warehouses/${empty}/active`, admin, { isActive: false }, [204]);
+  });
+
+  await s.proof('4.3', 'a contribution kind rename is saved; the last routing kind can\'t be switched off', async () => {
+    const id = (await api('POST', '/api/inventory/contribution-kinds', admin, { nameAr: `KPROOF-نوع ${tag}`, routesToInventory: false }, [201])).id;
+    await api('PUT', `/api/inventory/contribution-kinds/${id}`, admin, { nameAr: `KPROOF-نوع معدّل ${tag}`, isActive: true }, [204]);
+    eq(sql1(`select "NameAr" from inv."ContributionKinds" where "Id" = '${id}'`), `KPROOF-نوع معدّل ${tag}`, 'the new name is stored');
+    await api('PUT', `/api/inventory/contribution-kinds/${id}`, admin, { nameAr: `KPROOF-نوع معدّل ${tag}`, isActive: false }, [204]);
+    const routing = sql1(`select string_agg("Id"::text || ':' || "NameAr", ',') from inv."ContributionKinds" where "IsActive" and "RoutesToInventory"`).split(',');
+    if (routing.length === 1) {
+      const [only, name] = routing[0].split(':');
+      await expectError('PUT', `/api/inventory/contribution-kinds/${only}`, admin, { nameAr: name, isActive: false }, 409, 'ContributionKind.LastRouting');
+    } else {
+      log(`  ${routing.length} active routing kinds - the last-kind refusal is not reachable on this database`);
+    }
+  });
+
+  await s.proof('4.4', 'a keeper must be an existing, active employee', async () => {
+    await expectError('POST', `/api/inventory/warehouses/${f.ids.main}/keepers`, admin, { employeeId: '01a10000-0000-7000-8000-000000000000' }, 404, 'Warehouse.KeeperEmployeeNotFound');
+  });
+
+  await s.proof('4.5', 'a new item can\'t go into an inactive category', async () => {
+    const cat = (await api('POST', '/api/inventory/categories', admin, { nameAr: `KPROOF-تصنيف موقوف ${tag}`, parentCategoryId: null }, [201])).id;
+    await api('PUT', `/api/inventory/categories/${cat}/active`, admin, { isActive: false }, [204]);
+    const r = await request('POST', '/api/inventory/products', { token: admin, body: { sku: null, nameAr: `KPROOF-صنف ${tag}`, categoryId: cat,
+      unitOfMeasureId: f.ids.unit, isBatchTracked: false, shelfLifeDays: null, description: null } });
+    ok(r.status >= 400 && r.status < 500 && r.data?.title === 'Product.CategoryNotFound', `refused: ${r.status} ${r.data?.title}`);
+  });
+
+  await s.proof('4.6', 'an item with stock in a kitchen store can\'t become lendable', async () => {
+    const p = await f.product('LENDSTORE');
+    await f.storeReceipt([[p, 2]], { supplierId: f.ids.donor });
+    await expectError('PUT', `/api/inventory/products/${p}/lendable`, admin, { isLendable: true, defaultLoanDays: 30, registerExisting: true }, 409, 'Product.LendableKitchenStoreStock');
+    eq(sql1(`select "IsLendable"::text from inv."Products" where "Id" = '${p}'`), 'false', 'the item stays not lendable');
+  });
+
+  await s.proof('4.7', 'an unknown warehouse kind is a 400', async () => {
+    eq((await request('GET', '/api/inventory/warehouses?kind=Nope', { token: admin })).status, 400, 'warehouses');
+    eq((await request('GET', '/api/inventory/warehouses/mine?kind=Nope', { token: admin })).status, 400, 'mine');
   });
 
   return s.results;

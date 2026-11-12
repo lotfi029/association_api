@@ -320,7 +320,7 @@ internal sealed class UpdateStockCountHandler(
                 return Result.Failure(StockCountErrors.QuantityMustBeInteger);
             }
 
-            Result set = row.SetCounted(line.CountedQuantity);
+            Result set = row.SetCounted(line.CountedQuantity, Guid.Parse(currentUser.UserId!));
             if (set.IsFailure)
             {
                 return set;
@@ -394,6 +394,12 @@ internal sealed class SubmitStockCountHandler(InventoryDbContext db, IWarehouseC
             return Result.Failure<StockCountCreated>(gate.Error);
         }
 
+        Result active = await WarehouseActiveRule.EnsureActiveAsync(db, count.WarehouseId, ct); // RVF
+        if (active.IsFailure)
+        {
+            return Result.Failure<StockCountCreated>(active.Error);
+        }
+
         if (count.Status != StockCountStatus.Draft)
         {
             return Result.Failure<StockCountCreated>(StockCountErrors.NotDraft);
@@ -420,8 +426,10 @@ internal sealed class SubmitStockCountHandler(InventoryDbContext db, IWarehouseC
         // INV-FIX-7/R1 (owner's M13): threshold 0 = the gate is off.
         var employeeId = Guid.Parse(currentUser.UserId!);
         decimal threshold = await InventorySettingsReader.GetDecimalAsync(db, SettingKeys.AdjustmentApprovalThreshold, 0m, ct);
-        decimal totalDifference = counted.Sum(i => Math.Abs(i.Difference));
-        if (threshold > 0 && totalDifference > threshold && count.CreatedByEmployeeId == employeeId)
+        // RVF: compared line by line - a sum would add kilograms to boxes - and the person who entered the quantities is blocked
+        // as well as the creator (FIN-F3's preparer rule).
+        bool overThreshold = counted.Any(i => Math.Abs(i.Difference) > threshold);
+        if (threshold > 0 && overThreshold && (count.CreatedByEmployeeId == employeeId || counted.Any(i => i.EnteredByEmployeeId == employeeId)))
         {
             return Result.Failure<StockCountCreated>(StockCountErrors.CannotSubmitOwnCount);
         }
@@ -431,6 +439,11 @@ internal sealed class SubmitStockCountHandler(InventoryDbContext db, IWarehouseC
         foreach (StockCountItem item in counted.OrderBy(i => i.ProductId).ThenBy(i => i.BatchId).ThenBy(i => i.UnitOfMeasureId))
         {
             Product product = products[item.ProductId];
+            if (count.IsOpening && item.CountedQuantity > 0)
+            {
+                product.SetDefaultUnitIfMissing(item.UnitOfMeasureId); // RVF: like a receipt - the kitchen / PO gates need a default
+            }
+
             Result applied = item.BatchId is { } batchId
                 ? await ApplyBatchCountAsync(db, count, item, batchId, now, employeeId, ct)
                 : product.IsBatchTracked
@@ -492,7 +505,7 @@ internal sealed class SubmitStockCountHandler(InventoryDbContext db, IWarehouseC
             return Result.Failure(StockCountErrors.ExpiryRequired);
         }
 
-        string number = item.BatchNumber ?? $"B-{DateOnly.FromDateTime(now):yyMMdd}-{count.Number[(count.Number.IndexOf('-') + 1)..]}-{item.Id.ToString()[..4]}";
+        string number = item.BatchNumber ?? $"B-{DateOnly.FromDateTime(now):yyMMdd}-{count.Number[(count.Number.IndexOf('-') + 1)..]}-{item.Id.ToString("N")[^8..]}"; // RVF: the id's random tail (the first 4 of a v7 id are a timestamp)
         if (number == ProductBatch.UntrackedBatchNumber)
         {
             return Result.Failure(StockEntryErrors.ReservedBatchNumber);

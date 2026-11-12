@@ -14,7 +14,8 @@ internal static class LendableReceiptLines
     {
         if (!product.IsLendable)
         {
-            return Result.Success();
+            // RVF: serial numbers belong to lendable units only - a plain line kept any number of any length.
+            return serials is { Count: > 0 } ? Result.Failure(StockEntryErrors.SerialCountMismatch) : Result.Success();
         }
 
         if (quantity != Math.Truncate(quantity) || quantity > MaxUnitsPerLine)

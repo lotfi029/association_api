@@ -83,13 +83,18 @@ internal sealed class LowStockJob(
         _lastRunAt = now;
 
         List<ProductStockLevel> levels = await db.ProductStockLevels.ToListAsync(ct);
+        // RVF: one grouped sum for every (product, warehouse) with a minimum - never one query per level.
+        // UOM: the minimum is in the product's default unit.
+        Dictionary<(Guid, Guid), decimal> held = (await db.Stock.InDefaultUnit(db)
+                .Where(st => db.ProductStockLevels.Any(l => l.ProductId == st.ProductId && l.WarehouseId == st.WarehouseId))
+                .GroupBy(st => new { st.ProductId, st.WarehouseId })
+                .Select(g => new { g.Key.ProductId, g.Key.WarehouseId, Quantity = g.Sum(st => st.Quantity) })
+                .ToListAsync(ct))
+            .ToDictionary(x => (x.ProductId, x.WarehouseId), x => x.Quantity);
         int raised = 0;
         foreach (ProductStockLevel level in levels)
         {
-            // UOM: the minimum is in the product's default unit.
-            decimal currentQuantity = await db.Stock.InDefaultUnit(db)
-                .Where(s => s.ProductId == level.ProductId && s.WarehouseId == level.WarehouseId)
-                .SumAsync(s => (decimal?)s.Quantity, ct) ?? 0;
+            decimal currentQuantity = held.GetValueOrDefault((level.ProductId, level.WarehouseId));
 
             if (currentQuantity < level.MinimumQuantity)
             {

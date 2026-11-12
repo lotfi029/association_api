@@ -62,6 +62,12 @@ internal sealed class CreateOpeningLendingHandler(
             return scope.Error;
         }
 
+        Result active = await WarehouseActiveRule.EnsureActiveAsync(db, command.WarehouseId, ct); // RVF: never into an inactive warehouse
+        if (active.IsFailure)
+        {
+            return active.Error;
+        }
+
         if (!LendingWrites.IsManager(currentUser))
         {
             return LendingErrors.HistoricalNotPermitted;

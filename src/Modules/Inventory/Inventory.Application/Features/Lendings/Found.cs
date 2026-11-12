@@ -47,6 +47,12 @@ internal sealed class MarkLendableUnitFoundHandler(
             return scope;
         }
 
+        Result active = await WarehouseActiveRule.EnsureActiveAsync(db, command.WarehouseId, ct); // RVF: never into an inactive warehouse
+        if (active.IsFailure)
+        {
+            return active;
+        }
+
         if (await db.Warehouses.AnyAsync(w => w.Id == command.WarehouseId && w.KitchenId != null, ct))
         {
             return Result.Failure(LendingErrors.NotMainWarehouse);

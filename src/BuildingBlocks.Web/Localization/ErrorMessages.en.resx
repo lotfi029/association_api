@@ -2125,4 +2125,28 @@
   <data name="NeedDocument.DateInvalid" xml:space="preserve">
     <value>The document date is not a valid date.</value>
   </data>
+  <data name="StockEntry.PartyNotAllowed" xml:space="preserve">
+    <value>This purpose does not take that party - remove it.</value>
+  </data>
+  <data name="StockEntry.ProductNotOnPurchaseOrder" xml:space="preserve">
+    <value>This item is not on the purchase order.</value>
+  </data>
+  <data name="Warehouse.Inactive" xml:space="preserve">
+    <value>The warehouse is inactive - no stock can move into or out of it.</value>
+  </data>
+  <data name="Warehouse.HasOpenItems" xml:space="preserve">
+    <value>The warehouse still holds stock, open documents, lendable units or lendings - move or close them first.</value>
+  </data>
+  <data name="ContributionKind.LastRouting" xml:space="preserve">
+    <value>This is the last active kind that brings goods into inventory - receipts need it.</value>
+  </data>
+  <data name="Product.LendableKitchenStoreStock" xml:space="preserve">
+    <value>Some of this item's stock is in a kitchen store - lending is from main warehouses only. Move it first.</value>
+  </data>
+  <data name="Product.LendableTooManyUnits" xml:space="preserve">
+    <value>More than 500 units would be created at once - register them in parts.</value>
+  </data>
+  <data name="Warehouse.KeeperEmployeeNotFound" xml:space="preserve">
+    <value>The employee was not found or is inactive.</value>
+  </data>
 </root>

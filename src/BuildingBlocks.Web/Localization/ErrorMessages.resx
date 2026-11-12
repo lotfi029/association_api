@@ -2137,4 +2137,28 @@
   <data name="NeedDocument.DateInvalid" xml:space="preserve">
     <value>تاريخ المستند غير صحيح.</value>
   </data>
+  <data name="StockEntry.PartyNotAllowed" xml:space="preserve">
+    <value>هذا الغرض لا يأخذ هذا الطرف - احذفه.</value>
+  </data>
+  <data name="StockEntry.ProductNotOnPurchaseOrder" xml:space="preserve">
+    <value>هذا الصنف ليس في أمر الشراء.</value>
+  </data>
+  <data name="Warehouse.Inactive" xml:space="preserve">
+    <value>المخزن موقوف - لا يدخله ولا يخرج منه شيء.</value>
+  </data>
+  <data name="Warehouse.HasOpenItems" xml:space="preserve">
+    <value>في المخزن رصيد أو مستندات مفتوحة أو وحدات إعارة أو إعارات - انقلها أو أغلقها أولًا.</value>
+  </data>
+  <data name="ContributionKind.LastRouting" xml:space="preserve">
+    <value>هذا آخر نوع مساهمة فعّال يُدخل البضاعة إلى المخزون - إيصالات الاستلام تحتاجه.</value>
+  </data>
+  <data name="Product.LendableKitchenStoreStock" xml:space="preserve">
+    <value>جزء من رصيد هذا الصنف في مخزن مطبخ - الإعارة من المخازن الرئيسية فقط. انقله أولًا.</value>
+  </data>
+  <data name="Product.LendableTooManyUnits" xml:space="preserve">
+    <value>سيُنشأ أكثر من 500 وحدة دفعة واحدة - سجّلها على أجزاء.</value>
+  </data>
+  <data name="Warehouse.KeeperEmployeeNotFound" xml:space="preserve">
+    <value>الموظف غير موجود أو غير نشط.</value>
+  </data>
 </root>

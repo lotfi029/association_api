@@ -44,6 +44,18 @@ internal sealed class ContributionKind : Entity, IAuditable
         return new ContributionKind(nameAr, routesToInventory);
     }
 
+    /// <summary>RVF (closes the N3 OPEN row): the name is editable; <see cref="RoutesToInventory"/> never is.</summary>
+    public Result Rename(string nameAr)
+    {
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
+        NameAr = nameAr.Trim();
+        return Result.Success();
+    }
+
     public void Deactivate() => SetActive(false);
 
     public void Activate() => SetActive(true);

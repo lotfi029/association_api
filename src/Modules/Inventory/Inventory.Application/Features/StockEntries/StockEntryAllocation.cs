@@ -35,14 +35,15 @@ internal static class StockEntryAllocation
             _ => db.ProductBatches,
         };
 
-    /// <summary>The FEFO cut-off: the posting date for a family issue (the old distribution date), today for a kitchen
-    /// issue, a transfer and a supplier return (their old add-time FEFO), and no cut-off for a Loss - expired goods are
-    /// exactly what a loss writes off (P8).</summary>
-    public static DateOnly AsOf(StockEntry entry, DateOnly today) => AsOf(entry.Purpose, entry.PostingDate, today);
+    /// <summary>The FEFO cut-off: today for every issue and transfer (RVF: a family issue used its posting date, which let a
+    /// back-dated issue hand out a batch expired since), and no cut-off for a Loss - expired goods are exactly what a loss
+    /// writes off (P8).</summary>
+    public static DateOnly AsOf(StockEntry entry, DateOnly today) => AsOf(entry.Purpose, today);
 
-    public static DateOnly AsOf(StockEntryPurpose purpose, DateOnly postingDate, DateOnly today) => purpose switch
+    public static DateOnly AsOf(StockEntryPurpose purpose, DateOnly today) => purpose switch
     {
-        StockEntryPurpose.Family or StockEntryPurpose.InternalUse => postingDate,
+        // RVF (owner answer 1): a back-dated family issue never takes a batch expired as of TODAY - K0 / FIX-3 C1, and the
+        // preview and the source pickers already use today. The posting date stays the document's own date.
         StockEntryPurpose.Loss => DateOnly.MinValue,
         _ => today,
     };

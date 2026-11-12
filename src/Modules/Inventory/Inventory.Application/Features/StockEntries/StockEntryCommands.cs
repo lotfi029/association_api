@@ -65,11 +65,15 @@ internal static class StockEntryDraft
     }
 
     /// <summary>SE-A1 (E3/N4): a receipt into a kitchen store, or a kitchen issue, carries the kitchen's Active season
-    /// (required - the old receipt create refused without one).</summary>
+    /// (required - the old receipt create refused without one).
+    /// RVF (gap): a transfer INTO a kitchen store carries the store's Active season too (not required - an inactive store
+    /// refuses the transfer anyway, WarehouseActiveRule).</summary>
     public static async Task<Result<Guid?>> SeasonAsync(StockEntryServices s, StockEntryHeader h, CancellationToken ct) =>
         h.EntryType == StockEntryType.Receipt && h.Purpose is StockEntryPurpose.Donation or StockEntryPurpose.Purchase
             ? await KitchenStoreSeason.ResolveAsync(s.Db, s.Seasons, h.TargetWarehouseId!.Value, null, required: true, ct)
-            : Result.Success<Guid?>(null);
+            : h.EntryType == StockEntryType.Transfer && h.TargetWarehouseId is Guid target
+                ? await KitchenStoreSeason.ResolveAsync(s.Db, s.Seasons, target, null, required: false, ct)
+                : Result.Success<Guid?>(null);
 
     public static Result<List<StockEntryItem>> BuildItems(Guid entryId, StockEntryPurpose purpose, IReadOnlyList<StockEntryLineInput> lines) =>
         lines.Select((l, i) => StockEntryItem.Create(
@@ -190,6 +194,7 @@ internal sealed class UpdateStockEntryHandler(
     public async Task<Result> HandleAsync(UpdateStockEntryCommand command, CancellationToken ct = default)
     {
         StockEntryServices s = new(db, warehouseContext, currentUser, timeProvider, suppliers, families, kitchens, requests, seasons);
+        await StockEntryMovements.LockAsync(db, command.Id, ct); // RVF (INV2-S2b rule): the entry row first, like receive / cancel
         StockEntry? entry = await db.StockEntries.FirstOrDefaultAsync(e => e.Id == command.Id && e.IsActive, ct);
         if (entry is null)
         {
@@ -288,6 +293,7 @@ internal sealed class DeleteStockEntryHandler(InventoryDbContext db, IWarehouseC
 {
     public async Task<Result> HandleAsync(DeleteStockEntryCommand command, CancellationToken ct = default)
     {
+        await StockEntryMovements.LockAsync(db, command.Id, ct); // RVF (INV2-S2b rule): the entry row first, like receive / cancel
         StockEntry? entry = await db.StockEntries.FirstOrDefaultAsync(e => e.Id == command.Id && e.IsActive, ct);
         if (entry is null)
         {
@@ -320,6 +326,7 @@ internal sealed class SubmitStockEntryHandler(
     public async Task<Result<StockEntryCreated>> HandleAsync(SubmitStockEntryCommand command, CancellationToken ct = default)
     {
         StockEntryServices s = new(db, warehouseContext, currentUser, timeProvider, suppliers, families, kitchens, requests, seasons);
+        await StockEntryMovements.LockAsync(db, command.Id, ct); // RVF (INV2-S2b rule): the entry row first, like receive / cancel
         StockEntry? entry = await db.StockEntries.FirstOrDefaultAsync(e => e.Id == command.Id && e.IsActive, ct);
         if (entry is null)
         {

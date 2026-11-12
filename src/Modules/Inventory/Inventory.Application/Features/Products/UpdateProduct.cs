@@ -36,12 +36,13 @@ internal sealed class UpdateProductHandler(InventoryDbContext db) : ICommandHand
             return Result.Failure(ProductErrors.NotFound);
         }
 
-        if (!await db.ProductCategories.AnyAsync(c => c.Id == command.CategoryId, ct))
+        // RVF: a NEW category or unit must be active; the item's current one may stay even if it was deactivated since.
+        if (!await db.ProductCategories.AnyAsync(c => c.Id == command.CategoryId && (c.IsActive || c.Id == product.CategoryId), ct))
         {
             return Result.Failure(ProductErrors.CategoryNotFound);
         }
 
-        if (command.UnitOfMeasureId is { } unitId && !await db.UnitsOfMeasure.AnyAsync(u => u.Id == unitId, ct))
+        if (command.UnitOfMeasureId is { } unitId && !await db.UnitsOfMeasure.AnyAsync(u => u.Id == unitId && (u.IsActive || u.Id == product.UnitOfMeasureId), ct))
         {
             return Result.Failure(ProductErrors.UnitOfMeasureNotFound);
         }

@@ -186,7 +186,8 @@ internal sealed class GetLendingHandler(
         }
 
         return Result.Success(new LendingDetail(
-            summary, lending.ReceiverNationalId, lending.PledgeAttachmentId, lending.CreatedByEmployeeId, lending.HandedOverByEmployeeId,
+            summary, lending.ReceiverNationalId, hidden.Count > 0 ? null : lending.PledgeAttachmentId, // RVF: hidden with the pledge
+            lending.CreatedByEmployeeId, lending.HandedOverByEmployeeId,
             lending.CancelReason, lending.Notes, lending.MergedFromFamilyId, items, changes, returns, attachments));
     }
 }

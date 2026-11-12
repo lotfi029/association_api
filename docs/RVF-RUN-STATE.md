@@ -59,3 +59,43 @@ after its twins were aligned (A9.5/A9.6 counted monthly rows' installments; A4.3
 Proofs: `rvf` 2.1-2.7. Regression: `fam` 36/36, `fc2` 8/8, `fc3` 9/9, `fcfix1` 8/8, `fcfix2` 9/9, `ex1` 7/7, `bs` 46/46, `spm`
 17/17 (proof 11 now ends its two sponsorships before cancelling the line - the new gap rule). `fc1` 1.5/1.9 fail as recorded
 in CLAUDE.md (they need rows created before FamilyRenameV1).
+
+## Verdicts — Phases 3-4 (inventory)
+
+Deviation D-5: Phases 3 and 4 are one commit - they share the error classes, the warehouse rule and the proofs.
+
+| Item | Verdict | Fix |
+|---|---|---|
+| Family issue FEFO by posting date | CONFIRMED; owner answer: today | `StockEntryAllocation.AsOf` - today for every issue and transfer, MinValue for a Loss |
+| Stray party ids | CONFIRMED (code; existing data clean) | `ValidateHeader` refuses a party the purpose does not use (400 `StockEntry.PartyNotAllowed`) |
+| Writes into an inactive warehouse | CONFIRMED (code) | `WarehouseActiveRule` (409 `Warehouse.Inactive`): stock entry submit (both sides), receive, count submit, lending create / add item / hand over / return / found / register / opening loan, retirement create, PO create and header change |
+| Submit / update / delete without the entry lock | CONFIRMED (code) | `StockEntryMovements.LockAsync` first in all three |
+| Count second confirmer: creator only, one sum across units | CONFIRMED (code) | `StockCountItems.EnteredByEmployeeId` (migration `RVFCountEnteredBy`); the creator AND whoever entered quantities are blocked; any line over the threshold counts |
+| Opening count never sets the default unit | CONFIRMED (code) | `SetDefaultUnitIfMissing` on a counted opening row |
+| Per-line N+1 in the line rules | LOW, NOT FIXED - ≤ 500 lines, two small queries each; measured not needed at this scale |
+| Generated batch number can match a migrated receipt's | CONFIRMED (code) | the number's letters kept (`IN…` vs `RCV…`) |
+| Opening batch number from the id's first 4 characters | CONFIRMED (v7 timestamp) | the id's random tail (8 characters) |
+| Kitchen-return receive skipped the fraction check | CONFIRMED | the check runs for every receive |
+| Serials on a non-lendable line unbounded | CONFIRMED | refused on a plain line (`StockEntry.SerialCountMismatch`) |
+| Allocation preview mixed units | CONFIRMED | no unit = the item's default unit, as submit does |
+| PO-linked line for an item not on the PO | CONFIRMED (silently ignored) | 400 `StockEntry.ProductNotOnPurchaseOrder`; over-receipt stays allowed (a donor can give more) |
+| Kitchen return inbox handler throws | NOT-A-BUG after RV2 - a throwing row is recorded per row with backoff and never blocks the sweep |
+| Gap: kitchen-return shortfall | DONE | the automatic Loss (no movement) of a short transfer now also records a short kitchen return |
+| Gap: season on a transfer into a kitchen store | DONE | `StockEntryDraft.SeasonAsync` stamps the store's active season |
+| Gap: unlinked family return cap | DONE | per (family, product, unit): issued − returned; the family's issues locked in id order first |
+| Warehouse deactivation unguarded | CONFIRMED | 409 `Warehouse.HasOpenItems` (`WarehouseKitchenLink.HasOpenItemsAsync`: stock, open entries / counts / POs, units, open lendings, pending retirements) |
+| Contribution kind rename dropped; last routing kind | CONFIRMED (closes the N3 OPEN row) | `ContributionKind.Rename`; 409 `ContributionKind.LastRouting` |
+| ExpiryAlertJob unbounded + N+1 | CONFIRMED | one query: in the window, not notified, with stock |
+| LowStockJob one query per level | CONFIRMED | one grouped sum |
+| Lendable toggle creates units in kitchen stores, no cap | CONFIRMED | 409 `Product.LendableKitchenStoreStock`; 409 `Product.LendableTooManyUnits` over 500 |
+| Lending update / register lengths → 500 | CONFIRMED | receiver national id 20, phone 30; each serial 1-100 |
+| English messages | CONFIRMED | `GetEmployeeNames`, warehouse type, 413 «حجم الملف أكبر من المسموح» (title `File.TooLarge`) |
+| `PledgeAttachmentId` shown when the pledge is hidden | CONFIRMED | null with the pledge |
+| New item into an inactive category / unit | CONFIRMED | create needs active ones; an edit may keep the item's current inactive one |
+| PO send doesn't re-check the supplier | CONFIRMED | `Send` re-checks |
+| Warehouse lists don't validate `kind` | CONFIRMED | validators on both |
+| Keeper existence | CONFIRMED | 404 `Warehouse.KeeperEmployeeNotFound` (active employee via `IEmployeeDirectory`) |
+| Unused settings, dead retirement branch, batch trace by an untracked number | LOW, NOT FIXED - recorded; no behaviour depends on them |
+
+Proofs: `rvf` 3.1-3.6, 4.1-4.7. Regression (Phase 3 build): `inv2` 3/3, `uom` 8/8, `cat` 6/6, `rv3` 9/9, `ks1` 8/8, `ks2` 6/6,
+`se1` 5/5, `se2` 5/5.

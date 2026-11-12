@@ -1,6 +1,7 @@
 using FluentValidation;
 using Inventory.Contracts.Reports;
 using Inventory.Contracts.Stock;
+using Inventory.Contracts.Warehouses;
 using Inventory.Infrastructure.Access;
 
 namespace Inventory.Application.Features.Warehouses;
@@ -57,4 +58,15 @@ internal sealed class GetTransferReportKindValidator : AbstractValidator<GetTran
 internal sealed class GetInventoryDashboardKindValidator : AbstractValidator<GetInventoryDashboardQuery>
 {
     public GetInventoryDashboardKindValidator() => RuleFor(q => q.Kind).Must(WarehouseKinds.IsValid).WithMessage(WarehouseKinds.InvalidMessage);
+}
+
+// RVF: the two warehouse lists read `kind` too - an unknown value was read silently as the default.
+internal sealed class GetWarehousesKindValidator : AbstractValidator<GetWarehousesQuery>
+{
+    public GetWarehousesKindValidator() => RuleFor(q => q.Kind).Must(WarehouseKinds.IsValid).WithMessage(WarehouseKinds.InvalidMessage);
+}
+
+internal sealed class GetMyWarehouseScopeKindValidator : AbstractValidator<GetMyWarehouseScopeQuery>
+{
+    public GetMyWarehouseScopeKindValidator() => RuleFor(q => q.Kind).Must(WarehouseKinds.IsValid).WithMessage(WarehouseKinds.InvalidMessage);
 }

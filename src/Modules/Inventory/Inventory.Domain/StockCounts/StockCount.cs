@@ -177,6 +177,10 @@ internal sealed class StockCountItem : Entity, IAuditable
 
     public decimal SystemQuantity { get; private set; }
     public decimal? CountedQuantity { get; private set; }
+
+    /// <summary>RVF: who last entered the counted quantity - the second-confirmer rule blocks them as well as the creator.</summary>
+    public Guid? EnteredByEmployeeId { get; private set; }
+
     public decimal? UnitValue { get; private set; }
     public Guid? SupplierId { get; private set; }
     public string? BatchNumber { get; private set; }
@@ -200,11 +204,16 @@ internal sealed class StockCountItem : Entity, IAuditable
         return new StockCountItem(countId, productId, batchId, systemQuantity, unitOfMeasureId) { CountedQuantity = countedQuantity };
     }
 
-    public Result SetCounted(decimal? countedQuantity)
+    public Result SetCounted(decimal? countedQuantity, Guid? enteredBy = null)
     {
         if (countedQuantity is < 0)
         {
             return DomainErrors.ValueOutOfRange;
+        }
+
+        if (countedQuantity != CountedQuantity && enteredBy is Guid by)
+        {
+            EnteredByEmployeeId = by;
         }
 
         CountedQuantity = countedQuantity;
