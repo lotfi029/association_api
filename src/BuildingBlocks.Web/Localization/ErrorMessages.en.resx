@@ -2113,4 +2113,7 @@
   <data name="Product.DefaultUnitMissing" xml:space="preserve">
     <value>Set the product's default unit first.</value>
   </data>
+  <data name="Supplier.HasSponsorships" xml:space="preserve">
+    <value>The supplier has open sponsorships ({0}) and can't become a vendor.</value>
+  </data>
 </root>

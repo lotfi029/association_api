@@ -15,7 +15,7 @@ internal sealed class CreateSupplierValidator : AbstractValidator<CreateSupplier
     {
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.SupplierType).Must(s => EnumInput.TryParseDefined<SupplierType>(s, out _))
-            .WithMessage("SupplierType must be a valid supplier type.");
+            .WithMessage("اختر نوع المورد.");
         RuleFor(c => c.Phone).MaximumLength(30);
         RuleFor(c => c.Email).MaximumLength(200);
         RuleFor(c => c.Address).MaximumLength(300);

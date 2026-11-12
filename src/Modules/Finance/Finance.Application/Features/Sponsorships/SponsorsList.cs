@@ -63,7 +63,8 @@ internal static class SponsorsList
         SponsorDueResult due = await SponsorDueBuilder.BuildAsync(db, fundContext, suppliers, fundId, SponsorshipRanges.MonthStart(today), today, ct);
         var rows = due.Rows.ToDictionary(r => r.SponsorSupplierId);
         var active = await db.Sponsorships.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(s => s.Status == SponsorshipStatus.Active && (fundId == null || s.FundId == fundId))
+            // RVF (H1): legacy rows only - a monthly row fills Amount/IntervalUnit too, and its figures are added below.
+            .Where(s => s.Model == SponsorshipModel.Legacy && s.Status == SponsorshipStatus.Active && (fundId == null || s.FundId == fundId))
             .Select(s => new { s.SponsorSupplierId, s.Amount, s.IntervalUnit, s.IntervalCount })
             .ToListAsync(ct);
         Dictionary<Guid, (int Count, decimal Monthly)> commitments = active
@@ -87,6 +88,7 @@ internal static class SponsorsList
             decimal paid = monthly.Paid(r.Id, cur);
             decimal rem = SponsorMonthRules.Remaining(req, paid);
             DateOnly? last = monthly.LastPayment(r.Id);
+            decimal arrears = monthly.Arrears(r.Id, cur); // RVF: unpaid earlier months, carried forward
             bool late = SponsorMonthRules.Status(req, paid, cur, today, monthly.Grace(r.Id)) == "Late";
             return r with
             {
@@ -95,10 +97,11 @@ internal static class SponsorsList
                 RequiredThisMonth = (r.RequiredThisMonth ?? 0) + req,
                 PaidThisMonth = (r.PaidThisMonth ?? 0) + paid,
                 RemainingThisMonth = (r.RemainingThisMonth ?? 0) + rem,
-                TotalDue = (r.TotalDue ?? 0) + rem,
+                LateEarlierMonths = (r.LateEarlierMonths ?? 0) + arrears,
+                TotalDue = (r.TotalDue ?? 0) + rem + arrears,
                 Advance = (r.Advance ?? 0) + Math.Max(monthly.Balance(r.Id), 0m),
                 LastPaymentDate = r.LastPaymentDate is DateOnly a && (last is null || a > last) ? a : last,
-                IsLate = (r.IsLate ?? false) || late,
+                IsLate = (r.IsLate ?? false) || late || arrears > 0,
             };
         })];
     }

@@ -2,6 +2,7 @@ using BuildingBlocks;
 using BuildingBlocks.Persistence;
 using Finance.Application.Features.Entries;
 using Finance.Application.Features.Loans;
+using Finance.Application.Features.SponsorMonth;
 using Finance.Application.Features.Sponsorships;
 using Finance.Contracts;
 using Finance.Domain.Enums;
@@ -127,6 +128,15 @@ internal static class TransactionApproval
                     plan = SponsorshipLedger.PlanPayment(sponsorship, doc.Amount);
                 }
             }
+        }
+
+        // RVF (H2/H3): the reversal of a monthly-model sponsor payment takes the sponsor key (document → sponsor key → accounts)
+        // and finds the Balance credits that the lost payment would leave unfunded; they are cancelled once approved.
+        List<Domain.Sponsorships.SponsorMonthCredit> sponsorCreditsToCancel = [];
+        if (doc.Type == TransactionType.Reversal && original is { IsSponsorPayment: true, SourceSupplierId: Guid reversedSponsorId })
+        {
+            await SponsorLock.AcquireAsync(db, reversedSponsorId, ct);
+            sponsorCreditsToCancel = await SponsorPaymentReversal.CreditsToCancelAsync(db, reversedSponsorId, original.Id, tracked: true, ct);
         }
 
         // Rev. 2 (§3.1-3.2): a loan payout or collection, or the reversal of one, locks the loan row and its installments
@@ -258,6 +268,15 @@ internal static class TransactionApproval
             }
         }
 
+
+        foreach (Domain.Sponsorships.SponsorMonthCredit credit in sponsorCreditsToCancel)
+        {
+            Result cancelCreditResult = credit.Cancel(approverId, nowUtc, SponsorPaymentReversal.Note(doc.Number));
+            if (cancelCreditResult.IsFailure)
+            {
+                return cancelCreditResult.Error;
+            }
+        }
 
         if (sponsorship is not null)
         {

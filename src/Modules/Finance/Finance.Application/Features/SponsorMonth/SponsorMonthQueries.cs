@@ -7,8 +7,10 @@ using Finance.Contracts.Sponsorships;
 using Finance.Domain.Errors;
 using Finance.Domain.Sponsorships;
 using Finance.Infrastructure;
+using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Sponsorships;
 using Kitchen.Contracts;
+using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
 
@@ -37,8 +39,8 @@ internal sealed class GetSponsorMonthDashboardHandler(
         DateOnly m = query.Month is DateOnly asked ? SponsorMonthRules.MonthOf(asked) : shown.Month;
         string kind = query.Month is null || m == shown.Month ? shown.Kind.ToString() : "Manual";
 
-        decimal required = 0, paid = 0, remaining = 0, balances = 0, pending = 0;
-        int sponsorCount = 0;
+        decimal required = 0, paid = 0, remaining = 0, balances = 0, pending = 0, arrears = 0;
+        int sponsorCount = 0, withArrears = 0;
         foreach (Guid s in sponsors)
         {
             decimal r = data.Required(s, m);
@@ -49,6 +51,9 @@ internal sealed class GetSponsorMonthDashboardHandler(
             balances += Math.Max(data.Balance(s), 0m);
             pending += data.PendingPayments(s);
             sponsorCount += r > 0 ? 1 : 0;
+            decimal a = data.Arrears(s, m); // RVF: unpaid earlier months, carried forward
+            arrears += a;
+            withArrears += a > 0 ? 1 : 0;
         }
 
         bool health = SponsorMonthAccess.Health(currentUser);
@@ -59,7 +64,7 @@ internal sealed class GetSponsorMonthDashboardHandler(
             m, SponsorMonthRules.MonthAr(m), kind, shown.ReasonAr, shown.Month, SponsorMonthRules.MonthAr(shown.Month), shown.ReasonAr,
             data.SwitchDay, required, paid, balances, paid + balances, remaining, pending,
             required <= 0 ? 0m : Math.Round(paid / required * 100m, 0), sponsorCount, active.Count,
-            withNeeds.Count(f => !active.Contains(f)), waiting, data.LegacyBySponsor.Values.Sum());
+            withNeeds.Count(f => !active.Contains(f)), waiting, data.LegacyBySponsor.Values.Sum(), arrears, withArrears);
     }
 }
 
@@ -269,4 +274,30 @@ internal sealed class GetSponsorshipWaitingCountsHandler(ICurrentUser currentUse
 {
     public async Task<Result<IReadOnlyDictionary<Guid, int>>> HandleAsync(GetSponsorshipWaitingCountsQuery query, CancellationToken ct = default) =>
         Result.Success(await needs.WaitingCountsAsync([.. query.FamilyIds.Take(200)], SponsorMonthAccess.Health(currentUser), ct));
+}
+
+/// <summary>RVF (H2): the preview the reversal form shows. Read-only and unlocked - the approval decides again under the
+/// sponsor key. The payment must be in the caller's funds (404 otherwise, the scope rule).</summary>
+internal sealed class GetSponsorReversalImpactHandler(FinanceDbContext db, IFundContext fundContext)
+    : IQueryHandler<GetSponsorReversalImpactQuery, SponsorReversalImpact>
+{
+    public async Task<Result<SponsorReversalImpact>> HandleAsync(GetSponsorReversalImpactQuery query, CancellationToken ct = default)
+    {
+        var payment = await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(t => t.Id == query.TransactionId)
+            .Select(t => new { t.Id, t.IsSponsorPayment, t.SourceSupplierId })
+            .FirstOrDefaultAsync(ct);
+        if (payment is null)
+        {
+            return TransactionErrors.NotFound;
+        }
+
+        if (!payment.IsSponsorPayment || payment.SourceSupplierId is not Guid supplierId)
+        {
+            return new SponsorReversalImpact(false, []);
+        }
+
+        List<SponsorMonthCredit> credits = await SponsorPaymentReversal.CreditsToCancelAsync(db, supplierId, payment.Id, tracked: false, ct);
+        return new SponsorReversalImpact(true, [.. credits.Select(c => new SponsorReversalCredit(c.Id, c.Month, SponsorMonthRules.MonthAr(c.Month), c.Amount))]);
+    }
 }

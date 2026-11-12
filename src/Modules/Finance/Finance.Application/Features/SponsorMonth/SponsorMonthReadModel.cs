@@ -56,8 +56,9 @@ internal sealed class SponsorMonthData
 
     public ILookup<Guid, PaymentRow> PaymentsBySponsor => field ??= Payments.ToLookup(p => p.SupplierId);
 
-    public IEnumerable<Guid> SponsorIds =>
-        Sponsorships.Select(s => s.SponsorSupplierId).Concat(Credits.Select(c => c.SupplierId)).Concat(Payments.Select(p => p.SupplierId)).Distinct();
+    /// <summary>Computed once (RVF: the sponsors list called it per row - O(n²)).</summary>
+    public IReadOnlySet<Guid> SponsorIds => field ??=
+        Sponsorships.Select(s => s.SponsorSupplierId).Concat(Credits.Select(c => c.SupplierId)).Concat(Payments.Select(p => p.SupplierId)).ToHashSet();
 
     public decimal Required(Guid sponsor, DateOnly month) => BySponsor[sponsor].Sum(s => SponsorMonthRules.AmountIn(s.Terms, month));
 
@@ -74,6 +75,19 @@ internal sealed class SponsorMonthData
     public decimal Balance(Guid sponsor) =>
         PaymentsBySponsor[sponsor].Where(p => p.Counted).Sum(p => p.Amount)
         - CreditsBySponsor[sponsor].Where(c => c.State == CreditState.Counted).Sum(c => c.Amount);
+
+    /// <summary>RVF: the sponsor's unpaid earlier months (<see cref="SponsorMonthRules.Arrears"/>).</summary>
+    public decimal Arrears(Guid sponsor, DateOnly month)
+    {
+        IEnumerable<MonthlyRow> rows = BySponsor[sponsor];
+        if (!rows.Any())
+        {
+            return 0m;
+        }
+
+        DateOnly first = rows.Min(s => s.Terms.StartMonth);
+        return SponsorMonthRules.Arrears(first, month, m => Required(sponsor, m), m => Paid(sponsor, m));
+    }
 
     public decimal PendingPayments(Guid sponsor) => PaymentsBySponsor[sponsor].Where(p => p.Pending).Sum(p => p.Amount);
 
@@ -107,7 +121,7 @@ internal sealed class SponsorMonthData
             required, Households(sponsor, m), paid, pending, SponsorMonthRules.Remaining(required, paid),
             SponsorMonthRules.Available(required, paid, pending), Balance(sponsor), PendingPayments(sponsor), LastPayment(sponsor),
             status, SponsorMonthRules.StatusAr(status), required <= 0 ? 0m : Math.Round(Math.Min(paid, required) / required * 100m, 0),
-            grace, BySponsor[sponsor].Count(), LegacyBySponsor.GetValueOrDefault(sponsor));
+            grace, BySponsor[sponsor].Count(), LegacyBySponsor.GetValueOrDefault(sponsor), Arrears(sponsor, m));
     }
 
     public static async Task<SponsorMonthData> LoadAsync(

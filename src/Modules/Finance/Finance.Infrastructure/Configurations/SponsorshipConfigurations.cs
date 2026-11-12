@@ -109,6 +109,7 @@ internal sealed class SponsorMonthCreditConfiguration : IEntityTypeConfiguration
         builder.HasKey(c => c.Id);
         builder.Property(c => c.Amount).HasPrecision(18, 2);
         builder.Property(c => c.Source).HasConversion<byte>();
+        builder.Property(c => c.CancelReason).HasMaxLength(SponsorMonthCredit.CancelReasonMax);
         builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(c => c.TransactionId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Fund>().WithMany().HasForeignKey(c => c.FundId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(c => new { c.SupplierId, c.Month });

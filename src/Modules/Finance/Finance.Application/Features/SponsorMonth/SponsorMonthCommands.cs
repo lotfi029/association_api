@@ -47,6 +47,7 @@ internal sealed class RecordSponsorPaymentHandler(
 {
     public async Task<Result<SponsorPaymentResult>> HandleAsync(RecordSponsorPaymentCommand command, CancellationToken ct = default)
     {
+        await SponsorLock.AcquireAsync(db, command.SupplierId, ct); // RVF (H3): before the month's available is read
         Result sponsor = await SponsorMonthChecks.SponsorAsync(suppliers, command.SupplierId, ct);
         if (sponsor.IsFailure)
         {
@@ -169,6 +170,7 @@ internal sealed class ApplySponsorBalanceHandler(
 {
     public async Task<Result<Guid>> HandleAsync(ApplySponsorBalanceCommand command, CancellationToken ct = default)
     {
+        await SponsorLock.AcquireAsync(db, command.SupplierId, ct); // RVF (H3): before the balance is read
         Result sponsor = await SponsorMonthChecks.SponsorAsync(suppliers, command.SupplierId, ct);
         if (sponsor.IsFailure)
         {
@@ -176,7 +178,8 @@ internal sealed class ApplySponsorBalanceHandler(
         }
 
         SponsorMonthData data = await SponsorMonthData.LoadAsync(db, fundContext, null, command.SupplierId, ct);
-        if (command.Amount > data.Balance(command.SupplierId))
+        // RVF: the balance across every fund (the scoped read can miss a credit stamped in another fund).
+        if (command.Amount > Math.Min(data.Balance(command.SupplierId), await SponsorPaymentReversal.OrgWideBalanceAsync(db, command.SupplierId, null, ct)))
         {
             return SponsorshipErrors.AmountExceedsBalance;
         }
@@ -222,6 +225,13 @@ internal sealed class CancelSponsorCreditHandler(FinanceDbContext db, IFundConte
 {
     public async Task<Result> HandleAsync(CancelSponsorCreditCommand command, CancellationToken ct = default)
     {
+        // RVF (H3): the sponsor key first (its id from an untracked read), then the tracked credit.
+        Guid? supplierId = await db.SponsorMonthCredits.AsNoTracking().Where(c => c.Id == command.Id).Select(c => (Guid?)c.SupplierId).FirstOrDefaultAsync(ct);
+        if (supplierId is Guid sid)
+        {
+            await SponsorLock.AcquireAsync(db, sid, ct);
+        }
+
         SponsorMonthCredit? credit = await db.SponsorMonthCredits.FirstOrDefaultAsync(c => c.Id == command.Id, ct);
         if (credit is null || !fundContext.CanAccess(credit.FundId))
         {

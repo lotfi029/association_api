@@ -114,7 +114,8 @@ internal sealed class GetSponsorshipHandler(
             needs, SponsorMonth.SponsorMonthAccess.Health(currentUser)))[0];
         int grace = await SponsorshipLedger.GraceDaysForAsync(db, s.SponsorSupplierId, ct);
 
-        List<SponsorshipInstallment> installments = await db.SponsorshipInstallments.AsNoTracking()
+        // RVF (H4): a monthly sponsorship has no schedule; a converted one's old rows are history, never its figures.
+        List<SponsorshipInstallment> installments = s.IsMonthly ? [] : await db.SponsorshipInstallments.AsNoTracking()
             .Where(i => i.SponsorshipId == s.Id).OrderBy(i => i.SeqNo).ToListAsync(ct);
         List<FinancialTransaction> payments = await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
             .Where(t => t.SponsorshipId == s.Id && t.Type == TransactionType.Income)
@@ -172,7 +173,7 @@ internal static class SponsorshipReadModel
         Dictionary<Guid, string> lineNames = needs is null ? []
             : (await needs.GetAsync(lineIds, health, ct)).ToDictionary(l => l.Id, l => l.CategoryNameAr);
 
-        Guid[] ids = [.. rows.Select(s => s.Id)];
+        Guid[] ids = [.. rows.Where(s => !s.IsMonthly).Select(s => s.Id)]; // RVF (H4): legacy rows only
         ILookup<Guid, SponsorshipInstallment> installments = (await db.SponsorshipInstallments.AsNoTracking()
             .Where(i => ids.Contains(i.SponsorshipId)).ToListAsync(ct)).ToLookup(i => i.SponsorshipId);
         Dictionary<Guid, decimal> credit = await db.SponsorshipAllocations.AsNoTracking()

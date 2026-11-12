@@ -13,7 +13,8 @@ namespace Finance.Contracts.Sponsorships;
 public sealed record SponsorMonthDashboard(
     DateOnly Month, string MonthAr, string Kind, string ReasonAr, DateOnly DefaultMonth, string DefaultMonthAr, string DefaultReasonAr,
     int SwitchDay, decimal Required, decimal Paid, decimal Balances, decimal Available, decimal Remaining, decimal PendingPayments,
-    decimal Percent, int Sponsors, int HouseholdsWithSponsors, int HouseholdsWithoutSponsor, int WaitingLines, int LegacyActive);
+    decimal Percent, int Sponsors, int HouseholdsWithSponsors, int HouseholdsWithoutSponsor, int WaitingLines, int LegacyActive,
+    decimal Arrears = 0m, int SponsorsWithArrears = 0);
 
 /// <summary>
 /// SPM (UI spec §3): one sponsor in his month - his own shown month (plan §2) unless a month was asked. <see cref="Status"/>
@@ -26,7 +27,7 @@ public sealed record SponsorMonthRow(
     Guid SupplierId, string NameAr, string SupplierType, string? Phone, bool IsActive, DateOnly Month, string MonthAr, string MonthKind,
     string ReasonAr, string? PaidMonthAr, decimal Required, int Households, decimal Paid, decimal PendingCredits, decimal Remaining,
     decimal Available, decimal Balance, decimal PendingPayments, DateOnly? LastPaymentDate, string Status, string StatusAr, decimal Percent,
-    int GraceDays, int Sponsorships, int LegacySponsorships);
+    int GraceDays, int Sponsorships, int LegacySponsorships, decimal Arrears = 0m);
 
 /// <summary>One household a sponsor covers in the month (UI spec §4). <see cref="NeedCategoryNameAr"/>/<see cref="NeedAmount"/>
 /// are null for «بدون بند» (or a need line the caller may not see - Health).</summary>
@@ -115,3 +116,11 @@ public sealed record GetFamilySponsorshipLinesQuery(Guid FamilyId) : IQuery<IRea
 
 /// <summary>SPM (UI spec §5 wizard step 1): Waiting sponsorship lines per household («n بانتظار كافل»).</summary>
 public sealed record GetSponsorshipWaitingCountsQuery(IReadOnlyList<Guid> FamilyIds) : IQuery<IReadOnlyDictionary<Guid, int>>;
+
+/// <summary>RVF (H2): what reversing a sponsor payment would do - the «خصم من الرصيد» credits its approval cancels (newest month
+/// first) so the sponsor's balance never goes below zero. Empty for any other document, or when the balance stays covered.</summary>
+public sealed record GetSponsorReversalImpactQuery(Guid TransactionId) : IQuery<SponsorReversalImpact>;
+
+public sealed record SponsorReversalImpact(bool IsSponsorPayment, IReadOnlyList<SponsorReversalCredit> CreditsToCancel);
+
+public sealed record SponsorReversalCredit(Guid CreditId, DateOnly Month, string MonthAr, decimal Amount);

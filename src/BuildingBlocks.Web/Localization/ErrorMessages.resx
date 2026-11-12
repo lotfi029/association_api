@@ -2125,4 +2125,7 @@
   <data name="Product.DefaultUnitMissing" xml:space="preserve">
     <value>حدّد الوحدة الافتراضية للصنف أولًا.</value>
   </data>
+  <data name="Supplier.HasSponsorships" xml:space="preserve">
+    <value>لهذا المورد كفالات مفتوحة ({0})، فلا يمكن جعله تاجرًا. أنهِ الكفالات أو ألغها أولًا.</value>
+  </data>
 </root>

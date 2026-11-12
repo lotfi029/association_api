@@ -105,6 +105,29 @@ internal static class SponsorMonthRules
 
     public static decimal Remaining(decimal required, decimal paid) => Math.Max(required - paid, 0m);
 
+    /// <summary>RVF (arrears carry-forward): how far back the arrears look - 20 years of months, a guard, never a rule.</summary>
+    public const int ArrearsMaxMonths = 240;
+
+    /// <summary>RVF: the arrears before <paramref name="month"/> = the remaining of every earlier month from
+    /// <paramref name="firstMonth"/> (a month that needs nothing - paused, before a start, after an end - adds 0).</summary>
+    public static decimal Arrears(DateOnly firstMonth, DateOnly month, Func<DateOnly, decimal> required, Func<DateOnly, decimal> paid)
+    {
+        DateOnly m = MonthOf(firstMonth);
+        DateOnly stop = MonthOf(month);
+        if (stop.AddMonths(-ArrearsMaxMonths) > m)
+        {
+            m = stop.AddMonths(-ArrearsMaxMonths);
+        }
+
+        decimal sum = 0m;
+        for (; m < stop; m = m.AddMonths(1))
+        {
+            sum += Remaining(required(m), paid(m));
+        }
+
+        return sum;
+    }
+
     /// <summary>M3: what the month can still take - required minus counted AND pending credits.</summary>
     public static decimal Available(decimal required, decimal counted, decimal pending) => Math.Max(required - counted - pending, 0m);
 
