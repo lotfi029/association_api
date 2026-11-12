@@ -99,3 +99,36 @@ Deviation D-5: Phases 3 and 4 are one commit - they share the error classes, the
 
 Proofs: `rvf` 3.1-3.6, 4.1-4.7. Regression (Phase 3 build): `inv2` 3/3, `uom` 8/8, `cat` 6/6, `rv3` 9/9, `ks1` 8/8, `ks2` 6/6,
 `se1` 5/5, `se2` 5/5.
+
+## Verdicts — Phase 5 (web; the API parts are in the API commits)
+
+| Item | Verdict | Fix |
+|---|---|---|
+| H7 sponsor page needs `Suppliers.View` | CONFIRMED | route, IA tab and the in-page link accept `Suppliers.View` OR `Finance.Sponsorships.View` |
+| H8 `resource.value()` throws in the error state | CONFIRMED (app-wide, 146 files) | `util/safe-resource.ts` wrappers; `scripts/resource-gate.sh` in CI |
+| Ledger shows Latin transaction types | CONFIRMED | one `stockTransactionType` table (11 values) in `util/enum-labels.ts` |
+| Suppliers list N+1 | CONFIRMED | API `SupplierSummary.CatalogueCount` (null without SupplierProducts.View); one list read |
+| Report names fall back to ids | CONFIRMED | helpers return «—»; reports resolve products / warehouses / suppliers / families |
+| Unit / product dialogs call `invalidateAll()` | CONFIRMED | narrow `invalidateUnits` / `invalidateCategories` / `invalidateProducts` |
+| Sponsorships list ignores the header fund | CONFIRMED | API `fundId` filter (`GetSponsorshipsQuery.FundId`); the page passes `fundIdParam()` |
+| Hand-added PO / kitchen line in another unit | CONFIRMED | `setProduct` locks the line to the default unit on a PO-linked or Kitchen / KitchenReturn entry |
+| Receive dialog fractions by the item, totals mixing units | CONFIRMED | per line's unit; totals per unit |
+| Kitchen store offered for a family return | CONFIRMED | left out of the form and the quick-start window |
+| Form buttons ignore `allowedActions` | CONFIRMED | delete / submit gated on the loaded entry's actions |
+| Kitchen requests show product ids | CONFIRMED | `resolveProducts` for the rows |
+| Kitchen-store stock has no unit column | CONFIRMED | added |
+| List filters lost on return (families, sponsors, waiting) | CONFIRMED | `util/list-state.ts` (sessionStorage) |
+| Family tabs with no error state (members, needs, lendings) | CONFIRMED | error line + «إعادة المحاولة» |
+| Hidden medical count | NOT-A-BUG | `TotalNeedsCount` excludes cancelled needs, as the tab does; a Deceased / Left person's need shown but not counted only lowers the figure (`Math.max(0)`) |
+| Transfer targets differ by role | NOT-A-BUG | the target list is every active warehouse the caller can see; the API refuses one it can't operate (S7) |
+| Lows: view `loadNo` guard, count duplicate message unit, retirement / units paging, grace reset, sponsor page id reset, dashboard paging URL, presets, payment dialog text, chips roving tabindex | LOW, NOT FIXED - recorded; none loses data or blocks a task |
+| Arrears and the reversal warning on screen | DONE | dashboard / sponsor KPIs; the reversal form lists the credits it will cancel |
+
+## Phase 6 — proofs
+
+- `rvf` against the UNFIXED API (`4cf53fe`, worktree on :5281, same database): **27 of 28 fail**, as required. 4.7 (an
+  unknown warehouse `kind` → 400) already passed there - the old code rejected the value through the enum binder; the
+  validator is kept as the explicit rule, and 4.7 stays as a guard.
+- `rvf` on the fix: 28/28; `spm` 17/17.
+- `rd2` 1 (lending facet) and 10 (fewer than 2,000 families) fail on the base build too - pre-existing, data-dependent.
+- Live: `/api/finance/sponsorships` 567 rows, `?fundId=<one fund>` 8 (all that fund), an unknown fund 0.

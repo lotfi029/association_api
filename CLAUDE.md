@@ -2107,7 +2107,7 @@ this only gathers the pointers so a future session doesn't rediscover any of the
 | `Inventory.Reports.Export` is enforced server-side (INV-FIX-5/H6) - the opposite of N9's own original "frontend-only gate" framing, which is now stale and should not be treated as still true | INV-FIX-5, this file |
 | A ~56-code HR resx gap (`Auth`/`Employee`/`Department`/`Role`/`Permission`/`JobTitle`/`ContractType`) is a real, disclosed, DELIBERATELY UNFIXED finding from INV-FIX-5's own resx audit - not missed, not silently ignored | INV-FIX-5, this file |
 | The adjustment report (`GetAdjustmentReportQuery`) still has no quantity/difference column - a real, disclosed gap from INV-FIX-3, not closed by any later phase | INV-FIX-3, this file |
-| **Still OPEN (N3):** `UpdateContributionKindHandler` validates `NameAr`/`NameEn` but never persists them (`ContributionKind` has no `Update(nameAr, nameEn)`); `PUT /api/inventory/contribution-kinds/{id}` silently drops a name change. B1.3 had to repair its one corrupted row by a guarded SQL `UPDATE` (plus a hand-written `shared.audit_logs` row) for exactly this reason - a real gap, not fixed there (data-only session) | N5 corrections section and B1.3, `PROGRESS.md` |
+| ~~**Still OPEN (N3):**~~ **Closed by RVF** (`ContributionKind.Rename`, 409 `ContributionKind.LastRouting`): `UpdateContributionKindHandler` validates `NameAr`/`NameEn` but never persists them (`ContributionKind` has no `Update(nameAr, nameEn)`); `PUT /api/inventory/contribution-kinds/{id}` silently drops a name change. B1.3 had to repair its one corrupted row by a guarded SQL `UPDATE` (plus a hand-written `shared.audit_logs` row) for exactly this reason - a real gap, not fixed there (data-only session) | N5 corrections section and B1.3, `PROGRESS.md` |
 
 ## INV-FIX-7a - must-fix findings from a dedicated implementation review of INV-FIX-0..6
 
@@ -5060,3 +5060,51 @@ Proofs in PROGRESS `## UOM`; runner `uom`. Release with the web UOM change.
   `GET /api/inventory/units-of-measure` also admits `StockEntries.View` and `StockCounts.View` (no new route).
 - **Migration `UOM1UnitPerLine`** backfills from the product's unit and checks itself. Its `Down` refuses once an item has
   batches in another unit than its default (restore the pre-UOM dump instead). Catalog unchanged (188).
+
+## RVF (fixes from the Beneficiaries / Sponsorships / Inventory review)
+
+Run on `claude/festive-mayer-tn3amq` (stacked on PR #44, deviation D-1) from the review «مراجعة: المستفيدون والكفالات
+والمخزون» and the RVF plan. Verdicts and deviations: `docs/RVF-RUN-STATE.md`; proofs PROGRESS `## RVF`; runner `rvf`
+(28 proofs, 27 fail on the unfixed API). Two migrations: `RVFCreditCancelReason` (Finance), `RVFCountEnteredBy` (Inventory).
+
+- **Legacy installment readers read Model 1 only.** `SponsorsList`'s active commitments and `SponsorshipOwed.Query` (R-S1..4,
+  dues, the late facet, overdue-aging) filter `Model == Legacy`; a Model-2 row with an Open installment is never late or
+  owed. A new installment reader filters the same way.
+- **The sponsor key (`SponsorLock`, tag `0x5350`)** is taken before any read of a sponsor's balance or a month's available
+  amount: record payment, «خصم من الرصيد», cancel credit, the approval of a sponsor-payment reversal, and
+  `SponsorCreditTrim`. Lock order: document → sponsorship row → **sponsor key** → accounts (`check-readiness-lock.mjs`
+  ranks it with the sponsorship).
+- **A sponsor-payment reversal cancels the newest Balance credits** it would leave unfunded (latest month first), note
+  «أُلغي بعكس الدفعة …» (`SponsorPaymentReversal`); preview `GET /api/finance/transactions/{id}/sponsor-reversal-impact`
+  (Transactions.Reverse). The balance used by a write is org-wide (`OrgWideBalanceAsync`), never the caller's funds.
+- **Amend down / pause / end / cancel trims over-held months** (`SponsorCreditTrim`, newest credit first) - a credit never
+  stays counted against a month that no longer needs it.
+- **Arrears** = Σ remaining of earlier active months (`SponsorMonthRules.Arrears`); on the month row, the dashboard
+  (`Arrears`, `SponsorsWithArrears`) and the sponsors list (`LateEarlierMonths`, `TotalDue`, `IsLate`). `Status` keeps its
+  current-month meaning (D-3).
+- **A supplier with a live sponsorship can't become a Vendor** (`ISupplierUsageProbe`, 409 `Supplier.HasSponsorships`).
+- **`/api/finance/sponsorships` takes `fundId`** (narrows within the caller's funds).
+- **Need lines and other modules (`INeedLineUsageProbe`, Finance + Inventory):** a linked line can't be deleted (409
+  `NeedLine.Linked`) or closed while a sponsorship / lending is live (409 `NeedLine.HasLiveUsage`). A line that becomes
+  «مكفول» takes back the waiting mark it set. A reopened line's documents move with it. `/lendings/need-links` hides medical
+  lines without Members.Health (one predicate, `SensitiveNeeds`). **A new module linking need lines implements the probe.**
+- **Family key first:** UpdateFamily, SetFamilyActive, ChangeFamilyStatus, AddBeneficiary, UpdateBeneficiary and the housing
+  / research upserts take `FamilyLinkLock` before their first write. A merge moves the source's open needs
+  (`CaseDataLifecycle.MergeFamilyNeedsAsync`).
+- **BR-007 hard deletes in Beneficiaries, recorded:** a need line (unlinked), a need with its last line, a need document,
+  the money-list replace - plus BS-A4's two and FAM's member delete. Files are deleted after commit.
+- **Inactive warehouses (`WarehouseActiveRule.EnsureActiveAsync`, 409 `Warehouse.Inactive`)** are refused as a source or
+  target at stock entry submit / receive, count submit, every lending write, retirement create and PO create / header
+  change - never in `WarehouseScopeGuard` (reads still work). Deactivation is refused while anything is open
+  (`WarehouseKitchenLink.HasOpenItemsAsync`, 409 `Warehouse.HasOpenItems`).
+- **FEFO is as of today** for every issue and transfer (`StockEntryAllocation.AsOf`), so preview and submit agree.
+- **Counts:** whoever entered quantities (`StockCountItems.EnteredByEmployeeId`) can't submit over the threshold, which is
+  compared per line, never one sum across units.
+- **Stock entries:** a party the purpose doesn't use → 400 `StockEntry.PartyNotAllowed`; update / delete / submit lock the
+  entry row first; a product not on the linked PO → 400 `StockEntry.ProductNotOnPurchaseOrder`; an unlinked family return
+  is capped per (family, product, unit) by what was issued; a kitchen-return shortfall writes a Loss; a transfer into a
+  kitchen store is stamped with its season.
+- **AMS0002 (RVF):** no handler-class pragma. Finance non-handler list + `SponsorPaymentReversal` (both methods, one
+  block), `SponsorCreditTrim.TrimAsync`, `FinanceSupplierUsageProbe`, `FinanceNeedLineUsageProbe`; Inventory non-handler
+  list + `InventoryNeedLineUsageProbe`, `StockEntryRules` (the PO-lines read in the line check). Each is org-wide by design or
+  runs after its caller's scope check.

@@ -18241,3 +18241,25 @@ The D7 and replay checks inside them return 0 rows.
 - `tools/proofs/A1*`, `A2*` and `pre-release-1-checks.sql`: one-time families-release checks, run before INV2 moved the
   old tables.
 - `scripts/kproof/kxf6-problem-capture.mjs`: still names old routes; an old build-compare tool, now stale.
+
+## RVF - fixes from the Beneficiaries / Sponsorships / Inventory review (2026-11-12)
+
+Commits on `claude/festive-mayer-tn3amq` (stacked on PR #44): `fba6c57` P1 sponsorships, `a1f27d2` P2 beneficiaries,
+`e27842a` P3-P4 inventory, `3a03a92` + `ac26bbf` P5 (API parts: `catalogueCount`, sponsorships `fundId`). Verdicts per
+finding, deviations D-1..D-4 and the not-fixed lows: `docs/RVF-RUN-STATE.md`. Rules: CLAUDE.md `## RVF`.
+
+**Proofs (`scripts/kproof/proofs/rvf.mjs`, 28):**
+- against the unfixed API (`4cf53fe` in a worktree on :5281, same database): 27 fail, as required; 4.7 (unknown warehouse
+  `kind` → 400) already held there through the enum binder and stays as a guard;
+- on the fix: **28/28**; `spm` 17/17.
+
+**Regression on the fix:** `spm` 17/17, `fin5` 12/12, `fin9` 9/9, `bs` 46/46, `fam` 36/36, `fc2`/`fc3`/`fcfix1`/`fcfix2`/`ex1`
+pass; inventory (`inv2 uom cat rv3 ks1 ks2 se1 se2`) 46/46; lending `tools/proofs/lending/run.mjs` 58/58. Proofs changed
+because a rule changed on purpose: `bs` A9.5/A9.6 (legacy rows only), A4.3 (7 probes), `spm 11`, lending `fix3 H4`.
+Known, pre-existing (same on the base build): `fc1` 1.5/1.9 (rows from before FamilyRenameV1), `rd2` 1 (lending facet) and
+10 (fewer than 2,000 families).
+
+**Live:** `/api/finance/sponsorships` 567 rows; `?fundId=<one fund>` 8, all in that fund; an unknown fund 0.
+
+**Gates:** build `-warnaserror`, `format-check.sh`, `check-resx.mjs` (all modules, 0 missing), `check-domain-throws.sh`,
+`check-readiness-lock.mjs`.
