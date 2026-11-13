@@ -18549,3 +18549,88 @@ the kitchen side uses `Kitchen.Store.*`, which is Kitchen's own.
   files, so it **stays in the gates**.
 - Production data (C8) could not be determined from here. `docs/INV2-RELEASE-RUNBOOK.md:264` ("repeat it once there is
   real data") suggests none yet; the owner is asked.
+
+### P0 answers (owner, 2026-11-13: "go, use your recommendations for all six")
+1. **`KitchenSeasonClosed` / `KitchenSeasonActivated` handlers are kept.** They only switch kitchen-store warehouses
+   off and on, and V3 keeps warehouses.
+2. **The two unlisted Kitchen-only contracts keep their signatures.** `IBatchDirectory` returns empty;
+   `ISeasonInventoryReader` reads purchase receipts and purchase orders. Both are marked `INV3-KITCHEN-DEFERRED`.
+3. **The P0 permission mapping is approved.**
+   - Purchase receipts, stock issues and transfers reuse `StockEntries.*` (`Receive` = the receiving step of a two-step
+     transfer).
+   - Stock adjustments reuse `StockCounts.*`.
+   - `Batches.*` becomes obsolete.
+   - New: `ItemAttributes.*`, `OpeningBalances.*`, `Adjustments.Approve`, `Receipts.OverReceive`.
+4. **The finish-line dead-code grep is scoped to Inventory:** `src/Modules/Inventory` (old migrations excepted) plus
+   the analyzer's watched list. Kitchen's own batches and `BuildingBlocks.Allocation` (which Kitchen produce uses) go to
+   the Kitchen follow-up.
+5. **Production data stays under D11, owner-confirmed.** The P1 release note below is the gate.
+6. **Kitchen's ids into `inv` are left dangling after P1, as accepted.** The kitchen plan reconnects them.
+
+**Branch:** INV3 lives on `inv-v3`, pushed after each phase, never merged. The two P0 commits that first landed on
+the RVF-LOW PR branch were reverted there (`163a308`).
+
+## INV3-P1 - remove old inventory data
+
+> **Release note:** `INV3_P1_Reset` truncates every `inv` table and drops `inv_legacy` on every database it runs on;
+> `INV3_P1_SharedReset` and `INV3ClearCatalogue` follow it. Deploy only together with the kitchen and web V3 plans.
+
+**Baseline, taken before anything ran** (in `docs/inv3-baseline/`, which git ignores):
+- `ams_modular-pre-inv3-202611131742.dump` (`docker exec ams-modular-postgres pg_dump -U postgres -Fc ams_modular`;
+  12.5 MB; `pg_restore -l` lists 161 TABLE DATA entries). The local `pg_dump` is version 16 and the server 17, so the
+  server container's own `pg_dump` was used.
+- `ams-uploads-Inventory-202611131742.tgz` holds the Inventory attachment folder (104 files).
+
+**Restore:**
+
+```bash
+docker exec ams-modular-postgres createdb -U postgres ams_modular_restore
+docker exec -i ams-modular-postgres pg_restore -U postgres -d ams_modular_restore < docs/inv3-baseline/ams_modular-pre-inv3-202611131742.dump
+tar xzf docs/inv3-baseline/ams-uploads-Inventory-202611131742.tgz -C "$FileStorage__RootPath"
+```
+
+Restore into a new database, then rename it over `ams_modular`, as in `docs/INV2-RELEASE-RUNBOOK.md` §rollback.
+
+**What ran.** Applied through `scripts/cloud-setup.sh`, i.e. the idempotent scripts in `SchemaOrder` (the production
+mechanism). Every Down throws "restore the pre-INV3 dump".
+- **`Inventory/.../20261113174242_INV3_P1_Reset`:**
+  - turns the user triggers on the 3 insert-only ledgers off;
+  - truncates every `inv` table (`__EFMigrationsHistory` is in `public`) with RESTART IDENTITY CASCADE;
+  - restarts every `inv` sequence;
+  - turns the triggers back on;
+  - `DROP SCHEMA inv_legacy CASCADE`.
+- **`BuildingBlocks/Outbox/.../20261113174247_INV3_P1_SharedReset`** deletes:
+  - outbox rows `type LIKE 'Inventory.%'`: StockReceived, PurchaseOrderReceived/Cancelled, StockExpiringSoon,
+    StockBelowMinimum, Lending*, LentUnit*;
+  - inbox rows `handler_name LIKE 'Inventory.%'`: KitchenPurchaseRequested, KitchenSeasonActivated/Closed,
+    MaterialsReturnedFromKitchen, FamilyMergedLending;
+  - audit rows `module = 'inv'`.
+
+  Rows of events Inventory published under another module's contract (VendorReceipt*, MaterialsIssuedToKitchen) are
+  the consumers' record and stay. This lives in the shared context's own migration, because a module's migration
+  touches only its own schema; plan §3 put it in the Inventory migration, and the architecture rule wins.
+- **`Suppliers/.../20261113174402_INV3ClearCatalogue`:** `DELETE FROM sup."SupplierProducts"`, a pure link table.
+  Suppliers themselves are kept.
+- Beneficiaries holds no link into `inv`, so it has no migration. Finance rows are never deleted (C2): 1008
+  `SourceReceiptId` values stay as history.
+- **Files:** `bash scripts/inv3/purge-files.sh /root/ams-uploads` printed `deleted /root/ams-uploads/Inventory (104 files)`.
+  The root comes from `FileStorage:RootPath`, passed as an argument, never hard-coded.
+
+**Proof (psql after the run):**
+- Applied: `20261113174242_INV3_P1_Reset`, `20261113174247_INV3_P1_SharedReset`, `20261113174402_INV3ClearCatalogue`.
+- Non-empty `inv` tables: only `ContributionKinds|2` and `Settings|11`. Both were re-seeded on the next boot
+  (`InventoryLookupSeeder`, `InventorySettingsSeeder`; audit rows 2026-11-13 17:47:19, after the reset). Every other
+  table has 0 rows.
+- `inv_legacy` schema: `0`.
+- `outbox Inventory.%` 0, `inbox Inventory.%` 0, `sup.SupplierProducts` 0, `fin SourceReceiptId kept` 1008.
+- `audit inv` 13: exactly the 2 ContributionKind and 11 Setting creates of the re-seed. All 48,210 older rows are gone.
+- All 17 `inv` sequences are `(unused)` (restarted).
+- The 6 ledger triggers are enabled again (`tgenabled = O`).
+- `/root/ams-uploads` now holds `Beneficiaries` and `Finance` only.
+
+**Gates:**
+- `dotnet build -warnaserror`: 0 errors.
+- `format-check.sh`: exit 0.
+- `check-resx`: 0 missing.
+- `check-domain-throws`: ok.
+- `check-readiness-lock`: pass.
