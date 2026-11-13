@@ -18965,7 +18965,7 @@ Branch `inv-v3`. No migration (the permission cleanup is a one-time seeder step)
   Storekeeper **23**. Updated in `scripts/kproof/proofs/lib.mjs`, `scripts/cloud-verify.sh`, `scripts/cloud-fresh-check.sh`,
   `deploy/migrate/expect.env`.
 - **C3 finished**: the ten purchase-order routes lose their `Kitchen.Store.View/Operate` alternative (`RequirePermission`
-  only). Proof: a Cook (holds `Kitchen.Store.Operate Kitchen.Store.View`, not `Inventory.PurchaseOrders.View`) →
+  only). Proof: a Cook (holds `Kitchen.Store.View`, not `Inventory.PurchaseOrders.View`) →
   `GET /api/inventory/purchase-orders` **403**.
 - **Dead code**: `StockEntryErrors.cs` deleted - the four codes still raised moved to `StockErrors` as `Doc.AttachmentNotFound`,
   `Doc.AttachmentContentMismatch`, `Doc.AttachmentNotAllowed`, `Issue.FromKitchenStore` (new V3 codes, resx ar + en); history
