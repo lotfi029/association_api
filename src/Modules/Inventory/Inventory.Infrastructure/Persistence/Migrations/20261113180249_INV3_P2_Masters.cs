@@ -11,6 +11,13 @@ public partial class INV3_P2_Masters : Migration
     /// <inheritdoc />
     protected override void Up(MigrationBuilder migrationBuilder)
     {
+        // INV3 P7 (fresh-install fix): on an empty database the Inventory chain runs before Suppliers' InitialSup and
+        // Beneficiaries' InitialBen, so SupplierProducts and BeneficiaryNeeds still sit in inv here with their FK to
+        // inv.Products (InitialSup / InitialBen drop it after moving them). Drop it now, IF EXISTS, so Products can go; on a
+        // database where they already moved (dev, production) these are no-ops. InitialSup / InitialBen drop it IF EXISTS.
+        migrationBuilder.Sql("ALTER TABLE IF EXISTS inv.\"SupplierProducts\" DROP CONSTRAINT IF EXISTS \"FK_SupplierProducts_Products_ProductId\";");
+        migrationBuilder.Sql("ALTER TABLE IF EXISTS inv.\"BeneficiaryNeeds\" DROP CONSTRAINT IF EXISTS \"FK_BeneficiaryNeeds_Products_ProductId\";");
+
         migrationBuilder.DropForeignKey(
             name: "FK_LendableUnits_Products_ProductId",
             schema: "inv",

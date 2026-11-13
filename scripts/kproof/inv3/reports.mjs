@@ -3,7 +3,7 @@
 // 30, a return of 5 against that SI, and a PR return of 10 against the donation.
 import { api, sql1, eq, ok, suite, log, roleUser, userToken, waitFor } from '../proofs/lib.mjs';
 import { grantPermission } from '../proofs/finlib.mjs';
-import { expectError, group, plainItem, tag, unit } from './inv3lib.mjs';
+import { expectError, families, group, plainItem, tag, unit } from './inv3lib.mjs';
 
 const API_URL = process.env.AMS_API_URL ?? 'http://localhost:5280';
 const R = { ob: 'opening-balances', pr: 'purchase-receipts', si: 'stock-issues' };
@@ -25,7 +25,7 @@ export default async function reports(admin) {
   const g = await group(admin, `KPROOF مجموعة تقارير ${t}`);
   const main = (await api('POST', '/api/inventory/warehouses', admin, { code: `KP5-M-${t}`, nameAr: `KPROOF مخزن تقارير ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF INV3' })).id;
   const donor = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF متبرع تقارير ${t}`, supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: null })).id;
-  const family = sql1(`select "Id" from ben."Families" where "IsActive" and "Status" = 1 order by "CreatedAtUtc" offset 7 limit 1`);
+  const family = (await families(admin, 8))[7];
   const item = await plainItem(admin, `KPROOF أرز تقارير ${t}`, g, piece, `KP5-RICE-${t}`);
   const submit = async (k, h, lines) => {
     const c = await api('POST', doc(k), admin, { header: header(h), lines });

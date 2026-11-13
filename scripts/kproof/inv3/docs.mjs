@@ -2,7 +2,7 @@
 // scope, lending items in documents, and the C2/C3 events (VendorReceiptConfirmed → Finance draft, PurchaseOrderReceived).
 import { api, sql1, eq, ok, suite, log, roleUser, userToken, waitFor } from '../proofs/lib.mjs';
 import { grantPermission } from '../proofs/finlib.mjs';
-import { conversion, expectError, group, plainItem, tag, unit } from './inv3lib.mjs';
+import { conversion, expectError, families, group, plainItem, supplier, tag, unit } from './inv3lib.mjs';
 
 const R = { ob: 'opening-balances', pr: 'purchase-receipts', si: 'stock-issues', st: 'stock-transfers', sa: 'stock-adjustments' };
 const doc = (k, id = '') => `/api/inventory/${R[k]}${id ? `/${id}` : ''}`;
@@ -28,9 +28,9 @@ export default async function docs(admin) {
   const main = await wh('KP3D-M', 'KPROOF مخزن رئيسي');
   const storeA = await wh('KP3D-A', 'KPROOF مخزن أ');
   await api('PUT', `/api/inventory/warehouses/${storeA}/require-receiving`, admin, { requireReceiving: true });
-  const donor = sql1(`select "Id" from sup."Suppliers" where "IsActive" and "SupplierType" in (2,3) order by "CreatedAtUtc" limit 1`);
-  const vendor = sql1(`select "Id" from sup."Suppliers" where "IsActive" and "SupplierType" = 1 order by "CreatedAtUtc" limit 1`);
-  const family = sql1(`select "Id" from ben."Families" where "IsActive" and "Status" = 1 order by "CreatedAtUtc" limit 1`);
+  const donor = await supplier(admin, false);
+  const vendor = await supplier(admin, true);
+  const [family] = await families(admin, 1);
   const submit = async (k, h, lines, token = admin) => {
     const c = await api('POST', doc(k), token, { header: header(h), lines });
     await api('POST', `${doc(k, c.id)}/submit`, token, {});

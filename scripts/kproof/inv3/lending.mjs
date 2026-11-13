@@ -2,7 +2,7 @@
 // step: /lending/reconcile is empty (D18), the lending item page's KPIs match the unit column, and the timeline shows the
 // step's event. Then the extra checks: self-approval refused, SI/SA of the item refused, the dashboard = the page.
 import { api, sql1, eq, ok, suite, log, roleUser, userToken } from '../proofs/lib.mjs';
-import { expectError, group, plainItem, tag, unit } from './inv3lib.mjs';
+import { expectError, families, group, plainItem, supplier, tag, unit } from './inv3lib.mjs';
 
 const API_URL = process.env.AMS_API_URL ?? 'http://localhost:5280';
 const R = { ob: 'opening-balances', pr: 'purchase-receipts', si: 'stock-issues', st: 'stock-transfers', sa: 'stock-adjustments' };
@@ -27,8 +27,8 @@ export default async function lending(admin) {
   const wh = async (code, name) => (await api('POST', '/api/inventory/warehouses', admin, { code: `${code}-${t}`, nameAr: `${name} ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF INV3' })).id;
   const main = await wh('KP4-M', 'KPROOF مخزن رئيسي');
   const branch = await wh('KP4-B', 'KPROOF فرع');
-  const donor = sql1(`select "Id" from sup."Suppliers" where "IsActive" and "SupplierType" in (2,3) order by "CreatedAtUtc" limit 1`);
-  const fams = sql1(`select string_agg("Id"::text, ',') from (select "Id" from ben."Families" where "IsActive" and "Status" = 1 order by "CreatedAtUtc" offset 3 limit 3) f`).split(',');
+  const donor = await supplier(admin, false);
+  const fams = (await families(admin, 6)).slice(3, 6);
   const [f1, f2, f3] = fams;
   const im = roleUser('InventoryManager');
   const imToken = await userToken(admin, im);

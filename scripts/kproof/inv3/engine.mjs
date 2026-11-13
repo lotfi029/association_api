@@ -1,7 +1,7 @@
 // INV3 P3 proofs - the stock engine and the five documents (WORKFLOWS §17 acceptance run, then the failure paths).
 // Every number is read back from psql (inv.StockBalances / inv.StockLedgerEntries), not from the API's own echo.
 import { api, sql1, eq, ok, suite, log } from '../proofs/lib.mjs';
-import { expectError, group, plainItem, tag, unit } from './inv3lib.mjs';
+import { expectError, families, group, plainItem, supplier, tag, unit } from './inv3lib.mjs';
 
 const R = { ob: 'opening-balances', pr: 'purchase-receipts', si: 'stock-issues', st: 'stock-transfers', sa: 'stock-adjustments' };
 const doc = (k, id = '') => `/api/inventory/${R[k]}${id ? `/${id}` : ''}`;
@@ -26,8 +26,8 @@ export default async function engine(admin) {
   const main = (await api('POST', '/api/inventory/warehouses', admin, { code: `KP3M-${t}`, nameAr: `KPROOF مخزن رئيسي ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF INV3' })).id;
   const kitchenA = (await api('POST', '/api/inventory/warehouses', admin, { code: `KP3K-${t}`, nameAr: `KPROOF مخزن المطبخ أ ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF INV3' })).id;
   await api('PUT', `/api/inventory/warehouses/${kitchenA}/require-receiving`, admin, { requireReceiving: true });
-  const donor = sql1(`select "Id" from sup."Suppliers" where "IsActive" and "SupplierType" in (2,3) order by "CreatedAtUtc" limit 1`);
-  const family = sql1(`select "Id" from ben."Families" where "IsActive" and "Status" = 1 order by "CreatedAtUtc" limit 1`);
+  const donor = await supplier(admin, false);
+  const [family] = await families(admin, 1);
   log(`  fixture: item ${item}, Main ${main}, Kitchen A ${kitchenA} (RequireReceiving), donor ${donor}, family ${family}`);
   let si, st;
 

@@ -48,3 +48,34 @@ export async function conversion(admin, fromUomId, toUomId, factor) {
 export async function plainItem(admin, nameAr, groupId, stockUomId, code = null) {
   return (await api('POST', '/api/inventory/items', admin, { code, nameAr, itemGroupId: groupId, stockUomId, isTemplate: false, attributeIds: null, description: null })).id;
 }
+
+// ---- parties: reuse what the database has, else create (a fresh database has none) ----
+import { familyHead } from '../proofs/lib.mjs';
+
+/** An active supplier of these types (1 = Vendor; 2, 3 = donors), else a new KPROOF one. */
+export async function supplier(admin, vendor) {
+  const id = sql1(`select "Id" from sup."Suppliers" where "IsActive" and "SupplierType" in (${vendor ? '1' : '2,3'}) order by "CreatedAtUtc" limit 1`);
+  if (id) return id;
+  return (await api('POST', '/api/suppliers', admin, {
+    nameAr: vendor ? 'KPROOF مورد INV3' : 'KPROOF متبرع INV3', supplierType: vendor ? 'Vendor' : 'DonorIndividual',
+    phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: null,
+  })).id;
+}
+
+/** At least `n` active families (Status Active), creating KPROOF ones as needed; returns their ids, oldest first. */
+export async function families(admin, n) {
+  const have = () => (sql1(`select string_agg("Id"::text, ',' order by "CreatedAtUtc") from (select "Id", "CreatedAtUtc" from ben."Families" where "IsActive" and "Status" = 1 order by "CreatedAtUtc" limit ${n}) f`) || '').split(',').filter(Boolean);
+  let ids = have();
+  if (ids.length >= n) return ids;
+  let social = sql1('select "Id" from ben."SocialStatuses" where "IsActive" order by "CreatedAtUtc" limit 1');
+  if (!social) social = (await api('POST', '/api/social-statuses', admin, { nameAr: 'KPROOF حالة INV3' })).id;
+  let caseType = sql1('select "Id" from ben."CaseTypes" where "IsActive" order by "CreatedAtUtc" limit 1');
+  if (!caseType) caseType = (await api('POST', '/api/case-types', admin, { nameAr: 'KPROOF نوع INV3' }, [200, 201])).id;
+  for (let i = ids.length; i < n; i++) {
+    const name = `KPROOF أسرة INV3 ${tag()}-${i}`;
+    // the legacy alias (no governorate required) - the shape lib.mjs's fixture uses
+    await api('POST', '/api/beneficiaries', admin, { fullNameAr: name, socialStatusId: social, caseTypeIds: [caseType], head: familyHead(name) }, [200, 201]);
+  }
+  ids = have();
+  return ids;
+}

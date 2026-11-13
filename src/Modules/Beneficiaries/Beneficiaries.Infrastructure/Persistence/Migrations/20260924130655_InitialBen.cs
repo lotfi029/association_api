@@ -35,7 +35,8 @@ public partial class InitialBen : Migration
         // before the move; left in place, SET SCHEMA alone would make it a cross-schema FK, which
         // this split deliberately does not keep - ProductId's existence is checked at write time
         // via IProductDirectory instead (CreateNeedHandler).
-        migrationBuilder.Sql("ALTER TABLE ben.\"BeneficiaryNeeds\" DROP CONSTRAINT \"FK_BeneficiaryNeeds_Products_ProductId\";");
+        // INV3 P7: IF EXISTS - on a fresh database INV3_P2_Masters (Inventory, earlier in SchemaOrder) already dropped it.
+        migrationBuilder.Sql("ALTER TABLE ben.\"BeneficiaryNeeds\" DROP CONSTRAINT IF EXISTS \"FK_BeneficiaryNeeds_Products_ProductId\";");
     }
 
     /// <inheritdoc />

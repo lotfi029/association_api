@@ -18989,3 +18989,75 @@ each a recorded exception:
 **Proofs after P6** (forced restart): `node scripts/kproof/inv3/run.mjs masters engine docs lending` → masters 7/7, engine 9/9,
 docs 6/6, lending 14/14. Gates: build -warnaserror green, format-check 0, check-resx Inventory 189 codes 0 missing,
 check-ledgers OK.
+
+## INV3-P7 - fresh install, probe, docs
+
+Branch `inv-v3`.
+
+**Two fresh-install bugs found and fixed** (only an empty database hit them - every existing database had already applied
+the migrations involved; recorded in CLAUDE.md `## INV3` as named in-place edits):
+1. On an empty database the Inventory chain runs before Suppliers' and Beneficiaries', so `SupplierProducts` and
+   `BeneficiaryNeeds` were still in `inv` with an FK to `inv.Products` when `INV3_P2_Masters` dropped `Products`:
+   «cannot drop table inv."Products" because other objects depend on it». `INV3_P2_Masters` now drops those two FKs
+   `IF EXISTS` first; `InitialSup` / `InitialBen` drop them `IF EXISTS` later.
+2. Kitchen's `FIX2Costing` backfill read `inv."PurchaseOrderLines"."ProductId"`, renamed `ItemId` by `INV3_P3_Engine`:
+   «column pl.ProductId does not exist». Its backfill and check now run only while the column is still `ProductId` (a fresh
+   database has no PO-linked orders to backfill).
+
+**Fresh database** - `bash scripts/inv3/fresh-acceptance.sh` (create `ams_modular_fresh`, apply the seven contexts in
+SchemaOrder, boot a second API on :5281, seed the kproof users, run the INV3 suite, drop):
+
+```
+migrations: SharedDbContext, HrDbContext, InventoryDbContext, SuppliersDbContext, BeneficiariesDbContext, KitchenDbContext,
+FinanceDbContext -> ams_modular_fresh (all applied)
+inv tables on ams_modular_fresh: 29
+Attachments ItemAttributeValues ItemAttributes ItemGroups ItemReorderLevels ItemTemplateAttributes ItemUoms
+ItemVariantAttributes Items LendableUnitEvents LendableUnits LendingItems LendingPeriodChanges LendingReturnItems
+LendingReturns Lendings PurchaseOrderLines PurchaseOrders RetirementRequestItems RetirementRequests Settings StockBalances
+StockDocumentItems StockDocuments StockLedgerEntries UnitsOfMeasure UomConversions WarehouseKeepers Warehouses
+OB-2026-0001 Submitted; psql Main: 100.000 / 2000.00 @ 20.000000                                   §17.1 PASS
+PR-2026-0001 Submitted; psql Main: 150.000 / 3100.00 @ 20.666667                                   §17.2 PASS
+SI-2026-0001 Submitted; psql Main: 120.000 / 2480.00 @ 20.666667                                   §17.3 PASS
+ST-2026-0001 received: psql Main 100.000 / 2066.67, Kitchen A 18.000 / 372.00                      §17.4 PASS
+SA: psql Main 97.000 / 2004.67                                                                      §17.5 PASS
+SI-2026-0001 Cancelled; psql Main 127.000 / 2624.67 @ 20.666693; reversal 1 row, +30.000 / 620.00 §17.6 PASS
+psql replay mismatches: 0                                                                           P3.7  PASS
+masters: 7/7 pass   engine: 9/9 pass   docs: 6/6 pass   lending: 14/14 pass   reports: 7/7 pass
+fresh acceptance OK
+```
+
+(P5.7 - the contribution reader - was proved once through a temporary route in P5 and is not part of the committed suite.)
+The lending run checks `GET /lending/reconcile` = `[]` after every one of its steps on the fresh database. `cloud-fresh-check.sh`:
+«fresh catalog count = 195 … fresh-database bring-up OK».
+
+**Probe** - `dotnet ef migrations add Probe` per context: Up 0 ops, Down 0 ops for SharedDbContext, HrDbContext,
+InventoryDbContext, SuppliersDbContext, BeneficiariesDbContext, KitchenDbContext, FinanceDbContext. A tooling slip while removing
+them: `ef migrations remove --no-build` (the build did not contain Probe) removed the previous real migration of four contexts;
+they were restored from git (`git checkout`) and the probe files deleted - `git status` clean apart from the intended edits.
+Re-confirmed non-destructively: `dotnet ef migrations has-pending-model-changes` → «No changes have been made to the model
+since the last migration.» for all seven.
+
+**Gates**: build -warnaserror green; format-check 0; check-resx 0 missing (all modules); check-domain-throws, check-nameen,
+check-ledgers (10 + 1), check-readiness-lock all pass.
+
+**Done-means (owner prompt)**: P3 acceptance on a fresh `ams_modular_fresh` ✔; `\dt inv.*` = 29 ✔; Probe empty for every
+context ✔; dead-code grep empty apart from the recorded exceptions (P6) ✔; P4 lending proof passes and `/lending/reconcile` is
+empty on the fresh database ✔; CLAUDE.md `## INV3` ✔; this PROGRESS with the Kitchen follow-up list ✔.
+
+### Kitchen follow-up (what the kitchen plan must reconnect)
+1. **Issue to a kitchen**: `StockDocument.SetHeader` refuses `IssueTo = Kitchen` (`Issue.KitchenNotAvailable`). Reconnect the
+   kitchen material request → SI flow and republish `MaterialsIssuedToKitchen` (or its V3 successor) from the SI submit.
+2. **Kitchen material returns**: `MaterialsReturnedFromKitchenHandler` is gone; `KitchenStoreStockReader` reports no pending
+   kitchen returns (`INV3-KITCHEN-DEFERRED`). A return into a kitchen store needs a V3 receipt path (PR return or a dedicated
+   receipt kind).
+3. **Kitchen-raised purchase orders**: `KitchenPurchaseRequestedHandler` is gone; only Manual POs are created. The
+   `ExternalRefType/Id/Number` columns (ERD §6) are ready for the kitchen's production-order reference;
+   `PurchaseOrderDetail` sends plan / meal / servings as null.
+4. **Batch-based costing**: `IBatchDirectory` answers empty; Kitchen's lot / batch views and `BatchAllocator` (FEFO by expiry)
+   have no Inventory batch to read - D12 removed expiry. Kitchen must cost from the item's `ValuationRate` (and its own lots).
+5. **Kitchen-store routes**: `/api/inventory/kitchen-requests` and `/kitchen-stores` are removed, and no Inventory route
+   accepts `Kitchen.Store.*` any more (C3) - the kitchen screens need their V3 reads (balances by kitchen store, PO list).
+6. **Season inventory**: `ISeasonInventoryReader` reads submitted PRs and POs stamped with the season; SI / transfer into a
+   kitchen store is not stamped on the SI side until (1) lands.
+7. **Dangling ids (owner P0 answer 6)**: `kit.*` rows may hold old `ProductId` / `BatchId` values that P1 deleted - accepted;
+   the kitchen plan decides whether to clear or remap them.
