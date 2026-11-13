@@ -215,6 +215,17 @@ internal static partial class InventoryRoleSeeder
             "INV3 P2: ItemAttributes.View/Create/Update to the roles holding Products.Create", ct);
         await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.Inv3ItemAttributesViewV1", "Inventory.Products.View",
             ["Inventory.ItemAttributes.View"], "INV3 P2: ItemAttributes.View to the roles holding Products.View", ct);
+        // INV3 P3: the five documents. PR/SI/ST keep StockEntries.*, SA keeps StockCounts.*; the opening balance (an INV2
+        // opening count before) goes to the roles that submitted counts; the over-receipt and the adjustment approval are
+        // manager-level (the roles holding Warehouses.OperateAll).
+        await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.Inv3OpeningBalancesV1", "Inventory.StockCounts.Submit",
+            ["Inventory.OpeningBalances.View", "Inventory.OpeningBalances.Create", "Inventory.OpeningBalances.Submit", "Inventory.OpeningBalances.Cancel"],
+            "INV3 P3: OpeningBalances.* to the roles holding StockCounts.Submit", ct);
+        await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.Inv3OpeningBalancesViewV1", "Inventory.StockCounts.View",
+            ["Inventory.OpeningBalances.View"], "INV3 P3: OpeningBalances.View to the roles holding StockCounts.View", ct);
+        await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.Inv3ManagerDocumentsV1", "Inventory.Warehouses.OperateAll",
+            ["Inventory.Adjustments.Approve", "Inventory.Receipts.OverReceive"],
+            "INV3 P3: Adjustments.Approve and Receipts.OverReceive to the roles holding Warehouses.OperateAll", ct);
         await RemoveInventorySimplifiedPermissionsAsync(db, roleManager, registry, timeProvider, logger, ct);
     }
 

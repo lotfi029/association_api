@@ -92,6 +92,27 @@ public static class InventoryPermissions
         public const string Submit = "Inventory.StockCounts.Submit";
     }
 
+    /// <summary>INV3 P3: the opening balance document (OB-).</summary>
+    public static class OpeningBalances
+    {
+        public const string View = "Inventory.OpeningBalances.View";
+        public const string Create = "Inventory.OpeningBalances.Create";
+        public const string Submit = "Inventory.OpeningBalances.Submit";
+        public const string Cancel = "Inventory.OpeningBalances.Cancel";
+    }
+
+    /// <summary>INV3 P3: an adjustment above Inventory.AdjustmentApprovalThreshold needs this (WORKFLOWS §10).</summary>
+    public static class Adjustments
+    {
+        public const string Approve = "Inventory.Adjustments.Approve";
+    }
+
+    /// <summary>INV3 P3: receiving more than a purchase order's remaining quantity (WORKFLOWS §7).</summary>
+    public static class Receipts
+    {
+        public const string OverReceive = "Inventory.Receipts.OverReceive";
+    }
+
     public static class Stock
     {
         public const string View = "Inventory.Stock.View";

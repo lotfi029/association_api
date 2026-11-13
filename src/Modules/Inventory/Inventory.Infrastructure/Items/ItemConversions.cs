@@ -43,13 +43,17 @@ internal static class ItemConversions
 }
 
 /// <summary>INV3: has stock moved for these items? Locks the stock unit (Item.UomLocked) and the lending flag
-/// (Item.LendableLocked). P3 points it at the V3 ledger.</summary>
+/// (Item.LendableLocked): any V3 ledger row, or any lendable unit.</summary>
 internal static class ItemUsage
 {
 #pragma warning disable AMS0002 // INV3 P2: an org-wide master-data lock (has this item moved anywhere?) - the stock unit
     // and the lending flag are one per item, so the check must see every warehouse; only a boolean leaves.
     public static async Task<bool> HasMovementsAsync(InventoryDbContext db, IReadOnlyCollection<Guid> itemIds, CancellationToken ct) =>
-        await db.StockTransactions.AnyAsync(t => itemIds.Contains(t.ProductId), ct)
+        await db.StockLedgerEntries.AnyAsync(t => itemIds.Contains(t.ItemId), ct)
         || await db.LendableUnits.AnyAsync(u => itemIds.Contains(u.ProductId), ct);
+
+    /// <summary>Has stock moved for any item whose stock unit is <paramref name="uomId"/>? (a unit's fraction flag locks then).</summary>
+    public static Task<bool> UomHasMovementsAsync(InventoryDbContext db, Guid uomId, CancellationToken ct) =>
+        db.Items.AnyAsync(i => i.StockUomId == uomId && db.StockLedgerEntries.Any(e => e.ItemId == i.Id), ct);
 #pragma warning restore AMS0002
 }

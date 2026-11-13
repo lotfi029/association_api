@@ -9,12 +9,13 @@ public sealed record UnitHolder(
     Guid LendingId, string LendingNumber, Guid FamilyId, Guid? BeneficiaryId, DateOnly LentOn, string PeriodType, DateOnly? ExpectedReturnDate);
 
 public sealed record LendableUnitSummary(
-    Guid Id, string UnitNumber, Guid ProductId, string ProductNameAr, Guid BatchId, Guid? SupplierId, Guid? WarehouseId,
+    Guid Id, string UnitNumber, Guid ProductId, string ProductNameAr, Guid? SourceDocumentId, Guid? SupplierId, Guid? WarehouseId,
     string? SerialNumber, string Status, string StatusAr, string Condition, string ConditionAr, DateOnly AcquiredOn,
     int TimesLent, decimal? UnitValue, UnitHolder? Holder);
 
+/// <summary>INV3: the unit's source is the PR or OB line that brought it in (replaces the batch / receipt id).</summary>
 public sealed record LendableUnitDetail(
-    LendableUnitSummary Unit, Guid? SourceReceiptId, string? Notes);
+    LendableUnitSummary Unit, Guid? SourceDocumentId, string? SourceDocumentNumber, string? Notes);
 
 public sealed record UnitEventItem(
     Guid Id, DateTime OccurredAtUtc, string EventType, string EventTypeAr, string? StatusBefore, string StatusAfter,
@@ -35,14 +36,6 @@ public sealed record GetLendableUnitFacetsQuery(
 public sealed record GetLendableUnitQuery(Guid Id) : IQuery<LendableUnitDetail>;
 
 public sealed record GetLendableUnitHistoryQuery(Guid Id, int? Page, int? PageSize) : IQuery<IReadOnlyList<UnitEventItem>>;
-
-/// <summary>«تسجيل وحدات من الرصيد الحالي»: <see cref="Count"/> ≤ on-hand − units already registered for this
-/// warehouse/batch. <see cref="SerialNumbers"/> optional, one per unit. <see cref="AcquiredOn"/> (LR-FIX-1) is when the
-/// association got the devices (≤ today, default today) - a historical lending may then be dated back to it.</summary>
-public sealed record RegisterLendableUnitsCommand(
-    Guid ProductId, Guid WarehouseId, Guid BatchId, int Count, string Condition, IReadOnlyList<string>? SerialNumbers, string? Notes,
-    DateOnly? AcquiredOn = null)
-    : ICommand<IReadOnlyList<Guid>>;
 
 public sealed record SetUnitMaintenanceCommand(Guid Id, bool UnderMaintenance, string Note) : ICommand;
 
@@ -171,7 +164,8 @@ public sealed record GetLendingReturnReceiptPdfQuery(Guid Id) : IQuery<LendingFi
 
 // ---------------------------------------------------------------- retirement (L5)
 
-public sealed record RetirementQuantityLine(Guid ProductId, Guid BatchId, decimal Quantity);
+/// <summary>INV3: a quantity line is an item and a quantity in its stock unit (no batch).</summary>
+public sealed record RetirementQuantityLine(Guid ProductId, decimal Quantity);
 
 public sealed record CreateRetirementRequestCommand(
     Guid WarehouseId, string Reason, string? Details, string? DisposalMethod, IReadOnlyList<Guid>? UnitIds,
@@ -182,7 +176,7 @@ public sealed record DecideRetirementCommand(Guid Id, bool Approve, string? Note
 public sealed record CancelRetirementCommand(Guid Id) : ICommand;
 
 public sealed record RetirementLineDetail(
-    Guid Id, Guid? UnitId, string? UnitNumber, Guid ProductId, string ProductNameAr, Guid BatchId, decimal Quantity,
+    Guid Id, Guid? UnitId, string? UnitNumber, Guid ProductId, string ProductNameAr, decimal Quantity,
     string? PreviousUnitStatus, decimal? UnitValueSnapshot, bool IsLost = false);
 
 public sealed record RetirementSummary(

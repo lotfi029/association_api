@@ -5,7 +5,8 @@ namespace Inventory.Contracts.Purchasing;
 /// <summary>KS-A2 (P7/P8): quantities only - no prices (D4).</summary>
 /// <summary>SE-A3: <see cref="EstimatedUnitCost"/> appended (E4, read-only; null = «بلا سعر»).</summary>
 public sealed record PurchaseOrderLineDetail(
-    Guid Id, Guid ProductId, string? ProductNameAr, decimal Quantity, decimal ReceivedQuantity, string? Notes, decimal? EstimatedUnitCost = null);
+    Guid Id, Guid ProductId, string? ProductNameAr, decimal Quantity, decimal ReceivedQuantity, string? Notes, decimal? EstimatedUnitCost = null,
+    Guid? UomId = null, decimal? ConversionFactor = null);
 
 /// <summary><see cref="KitchenId"/> is the store's kitchen (or the kitchen that raised the PO).</summary>
 public sealed record PurchaseOrderSummary(
@@ -29,7 +30,9 @@ public sealed record CreatePurchaseOrderCommand(Guid WarehouseId, Guid? Supplier
 
 public sealed record UpdatePurchaseOrderHeaderCommand(Guid Id, Guid WarehouseId, Guid? SupplierId, string? Notes) : ICommand;
 
-public sealed record AddPurchaseOrderLineCommand(Guid PurchaseOrderId, Guid ProductId, decimal Quantity, string? Notes) : ICommand<Guid>;
+/// <summary>INV3 (ERD §6): <see cref="UomId"/> is the line's unit (default: the item's stock unit); its factor to the stock unit is
+/// frozen on the line.</summary>
+public sealed record AddPurchaseOrderLineCommand(Guid PurchaseOrderId, Guid ProductId, decimal Quantity, string? Notes, Guid? UomId = null) : ICommand<Guid>;
 
 public sealed record UpdatePurchaseOrderLineCommand(Guid LineId, decimal Quantity, string? Notes) : ICommand;
 

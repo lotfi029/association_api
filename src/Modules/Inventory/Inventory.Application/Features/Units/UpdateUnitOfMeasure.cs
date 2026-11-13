@@ -31,9 +31,9 @@ internal sealed class UpdateUnitOfMeasureHandler(InventoryDbContext db) : IComma
 
         // RV3 (INV-F2): turning fractions OFF while stock of this unit already exists would strand any
         // fractional quantity on hand (FR-UOM-002 then refuses to move it). A product has a batch once any
-        // stock moved for it, so "a product on this unit has a batch" is the test.
+        // stock moved for it. INV3: an item whose stock unit this is and that has a ledger row is the test.
         if (unit.AllowsFractions && !command.AllowsFractions
-            && await db.ProductBatches.AnyAsync(b => b.UnitOfMeasureId == unit.Id, ct))
+            && await Inventory.Infrastructure.Items.ItemUsage.UomHasMovementsAsync(db, unit.Id, ct))
         {
             return Result.Failure(UnitOfMeasureErrors.FractionsLocked);
         }

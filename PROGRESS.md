@@ -18743,3 +18743,92 @@ masters: 7/7 pass
 - `check-readiness-lock`: pass.
 - `check-nameen`: ok.
 - The AMS0002 watched set is unchanged in P2, so no positive control was needed.
+
+## INV3-P3 - stock engine, five documents, lending and purchasing rewired
+
+Branch `inv-v3`. Migration `INV3_P3_Engine` (Inventory, forward-only - `Down()` throws; restore the pre-INV3 dump).
+
+**What changed**
+- **Dropped** `ProductBatches`, `Stock`, `StockTransactions`, `StockEntries`/`StockEntryItems`, `StockCounts`/`StockCountItems`,
+  `ContributionKinds`, `LendingAttachments` (merged into `Attachments`, OwnerType 1-4, Kind 1-5) and eleven old number
+  sequences (`adj/dst/kis/krr/rcv/ret/trf_number_seq`, `stock_count_seq`, `stock_entry_in/out/trf_seq`).
+- **Created** `StockBalances` (one row per item × warehouse, `CK ActualQty >= 0`, `xmin`), `StockLedgerEntries` (insert-only:
+  row trigger + TRUNCATE trigger + `REVOKE UPDATE, DELETE ... FROM PUBLIC`, and `ams_app` in `99-grants.sql`),
+  `StockDocuments` / `StockDocumentItems` (the five documents) and `inv.doc_{ob,pr,si,st,sa}_seq` (`OB-2026-0001`, …).
+- **One writer**: `Inventory.Infrastructure/Stock/StockPoster` (lock balances in (item, warehouse) order → check every
+  out-move → apply `MovingAverage` → ledger row). `ReverseAsync` reverses a voucher at its original rates. Lending steps post
+  through `Lendings/LendingStock.MoveAsync` with `VoucherType` 6 (hand-over), 7 (return), 8 (retirement), 9 (found).
+- **Five documents** (`Features/Documents`): create / header / replace lines / delete (draft) / submit / dispatch + receive
+  (two-step ST) / cancel (reversal) / amend (`<number>-n`) / return (PR, SI) / SA load-lines / attachments / preview. One
+  pure planner (`StockDocumentPlanner`).
+- **Lending rewired**: `LendableUnits.SourceDocumentItemId` replaces `BatchId`/`SourceReceiptId`/`SourceEntryId`;
+  `RetirementRequestItems` keeps `UnitId` or `ItemId` + `Quantity` (no batch, `ValuationRateSnapshot`). The old «تسجيل وحدات
+  موجودة» route (`POST /lendable-units/register`) is removed - an OB with serials creates the units (plan §2b). Opening loans
+  no longer touch a batch. `LostUnits` kept (LR-FIX-1).
+- **Purchasing**: `PurchaseOrderLines` gains `UomId` + `ConversionFactor` (`AddPurchaseOrderLineCommand.UomId`, optional,
+  default = the stock unit; one line per (PO, item, unit)); the kitchen columns are `ExternalRefType/Id/Number`
+  (`PurchaseOrderDetail` keeps its shape, plan / meal / servings sent as null - `// INV3-KITCHEN-DEFERRED`).
+- **Events (C2/C3)**: a Purchase PR submit/cancel publishes `VendorReceiptConfirmed`/`VendorReceiptCancelled` (ReceiptId =
+  the StockDocument id); a PR against a PO publishes `PurchaseOrderReceived`. `MaterialsIssuedToKitchen` is never published.
+- **Permissions** (+6, catalog **197**): `Inventory.OpeningBalances.View/Create/Submit/Cancel`, `Inventory.Adjustments.Approve`,
+  `Inventory.Receipts.OverReceive`. PR/SI/ST are gated `StockEntries.*`, SA `StockCounts.*` (owner recommendation 3). One-time
+  markers in `InventoryRoleSeeder`: `Seed.Inv3OpeningBalancesV1` (holders of StockCounts.Submit), `Seed.Inv3OpeningBalancesViewV1`
+  (StockCounts.View), `Seed.Inv3ManagerDocumentsV1` (Warehouses.OperateAll → Approve + OverReceive). Live: Admin **197**,
+  InventoryManager **70**, Storekeeper 24 (unchanged). Count files updated (`lib.mjs`, `cloud-verify.sh`, `cloud-fresh-check.sh`,
+  `deploy/migrate/expect.env`).
+- **48 new error codes**, Arabic + English (`check-resx`: Inventory 282 codes, 0 missing).
+- **AMS0002**: the watched set swaps `Stock`, `StockTransaction`, `StockEntry`, `StockCount` for `StockBalance`,
+  `StockLedgerEntry`, `StockDocument` (positive control: the first build after the swap failed with 12 AMS0002 errors at the
+  exact new read sites; each was then gated or listed). Handler-class pragmas: unchanged (Inventory 5). The four handlers that
+  read documents name their gate explicitly (`WarehouseScopeGuard.EnsureWarehouseWritableAsync`, the F3 rule) even though
+  `DocumentLoad.ForWriteAsync` already ran it. Inventory non-handler list + `StockPoster.PostAsync`/`ReverseAsync`/`ReadAsync`
+  (class block), `DocumentPosting.PlanAsync`, `.CancelAsync`, `.ReturnSourcesAsync`, `.LendingOnSubmitAsync`,
+  `.LendingOnCancelAsync`, and `ItemUsage.UomHasMovementsAsync` (in the existing `ItemUsage` block).
+- **`check-ledgers.sh`** learnt `// check-ledgers: dropped <schema>."<Table>"`: a ledger a later migration drops leaves the list.
+
+**Deviations recorded**
+- A lending item on a two-step transfer → 400 `Transfer.LendingOneStepOnly` (units move at one instant).
+- `StockDocuments.CancelReason` column (not in ERD §5): the cancel reason the API requires has to live somewhere.
+- SA quantities are always in the stock unit; a lending line on PR/OB with no serials and `autoNumber` true is auto-numbered.
+- Season stamping kept for PR/ST into a kitchen store (the existing `IKitchenSeasonReader`).
+- `IBatchDirectory` returns empty, `ISeasonInventoryReader` reads PR/PO (owner recommendation 2), marked `INV3-KITCHEN-DEFERRED`.
+
+**Proofs** - `node scripts/kproof/inv3/run.mjs engine docs` (AMS_KPROOF_CONFIRM=ams_modular), both quoted from the run:
+
+```
+OB-2026-0001 Submitted; psql Main: 100.000 / 2000.00 @ 20.000000                         §17.1 PASS
+PR-2026-0001 Submitted; psql Main: 150.000 / 3100.00 @ 20.666667                         §17.2 PASS
+SI-2026-0001 Submitted; psql Main: 120.000 / 2480.00 @ 20.666667                         §17.3 PASS
+ST-2026-0001 dispatched: InTransit; psql Main 100.000 / 2066.67, Kitchen A — / —
+  receive 18 with no reason -> 400 Transfer.ShortfallReasonRequired
+  received: Submitted; psql Main 100.000 / 2066.67, Kitchen A 18.000 / 372.00             §17.4 PASS
+SA-2026-0001: system 100 -> counted 97; psql Main 97.000 / 2004.67                        §17.5 PASS
+SI-2026-0001 Cancelled; psql Main 127.000 / 2624.67 @ 20.666693 (round 4 = 20.6667)
+  psql reversal rows: 1 rows, +30.000 / 620.00                                             §17.6 PASS
+psql replay mismatches (Σ ledger vs balances per key): 0; UPDATE / DELETE / TRUNCATE on the ledger:
+  ERROR: inv.StockLedgerEntries is insert-only (INV3 D3) - cancel posts reversal rows      P3.7 PASS
+1000 of 127 -> 409 Stock.Insufficient «الرصيد غير كافٍ من KP-OIL-… في KPROOF مخزن رئيسي …: المتاح 127، والمطلوب 1000.» (no ledger row)
+1.5 pieces -> 400 Uom.FractionNotAllowed; OB on an item with history -> 409 OpeningBalance.ItemHasHistory;
+PR return of 11 of 10 -> 409 Return.ExceedsOriginal; cancel the PR after a submitted return -> 409 Doc.HasReturns;
+SI to a kitchen -> 400 Issue.KitchenNotAvailable                                           P3.8 PASS
+amend cancelled SI-2026-0001 -> SI-2026-0001-1 Draft; again -> 409 Doc.AlreadyAmended; delete the draft -> IsActive false  P3.9 PASS
+23 kg × 0.2 = 4.6 bags -> 400 Uom.FractionNotAllowed; 25 kg submitted, rice left 5.000      P3.10 PASS
+keeper without Approve, threshold 50, −10 × 10 -> 403 Adjustment.NeedsApproval; after an SI moved stock -> 409
+  Adjustment.StockChanged; admin reloads and submits -> oil 40.000                         P3.11 PASS
+two parallel SIs for the last unit: 409 Stock.Insufficient | 200; psql 0.000               P3.12 PASS
+keeper of Main: GET a store-A PR -> 404 Doc.NotFound; receive into store A -> 404 Doc.NotFound   P3.13 PASS
+lending PR with 3 serials: 3 units Available, balance 3.000; SI of the chair -> 400 Issue.ItemIsLendable;
+  ST with 1 picked unit: unit in store B, balances Main 2.000 / B 1.000; LND_000001 handed over (unit OnLoan, Main 1.000);
+  cancel the PR -> 409 Receipt.UnitsInUse                                                  P3.14 PASS
+Purchase PR-2026-0008 against a PO: outbox PurchaseOrderReceived | VendorReceiptConfirmed; Finance draft EXP_001134 1 75.00;
+  PO line received 10.000, PO Received (4)                                                 P3.15 PASS
+engine: 9/9 pass, docs: 6/6 pass
+```
+
+Live boot: `\dt inv.*` = **29** tables (the ERD set); sequences `ast_seq doc_ob_seq doc_pr_seq doc_sa_seq doc_si_seq doc_st_seq
+lnd_seq lrt_seq po_number_seq rtr_seq sku_number_seq`. Gates: `dotnet build -warnaserror` green, `format-check` 0,
+`check-domain-throws` ok, `check-nameen` ok, `check-resx` 0 missing, `check-ledgers` OK (10 + 1), `check-readiness-lock` passes.
+
+**Deferred**: the lending P4 proofs (wheelchair 12 steps, `/lending/reconcile`, the lending item page); reports, dashboard,
+the low-stock job's reorder levels, `IGoodsContributionReader` (P5); `[Obsolete]` on the replaced permissions and the dead-code
+grep (P6). Kitchen: `IBatchDirectory` empty, the kitchen issue / return flows return `Issue.KitchenNotAvailable` (plan §2).

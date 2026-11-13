@@ -63,7 +63,7 @@ internal static class LendingDue
 internal static class UnitReads
 {
     private sealed record Row(
-        Guid Id, string UnitNumber, Guid ProductId, string ProductNameAr, Guid BatchId, Guid? SupplierId, Guid? WarehouseId,
+        Guid Id, string UnitNumber, Guid ProductId, string ProductNameAr, Guid? SourceDocumentId, Guid? SupplierId, Guid? WarehouseId,
         string? SerialNumber, LendableUnitStatus Status, UnitCondition Condition, DateOnly AcquiredOn, int TimesLent, decimal? UnitValue);
 
     /// <summary>The rows of <paramref name="units"/> (already scoped, filtered and ordered) plus each one's holder - the open
@@ -73,12 +73,13 @@ internal static class UnitReads
     {
         List<Row> rows = await units
             .Join(db.Items, u => u.ProductId, p => p.Id, (u, p) => new Row(
-                u.Id, u.UnitNumber, u.ProductId, p.NameAr, u.BatchId, u.SupplierId, u.WarehouseId, u.SerialNumber, u.Status, u.Condition,
+                u.Id, u.UnitNumber, u.ProductId, p.NameAr,
+                db.StockDocumentItems.Where(l => l.Id == u.SourceDocumentItemId).Select(l => (Guid?)l.DocumentId).FirstOrDefault(), u.SupplierId, u.WarehouseId, u.SerialNumber, u.Status, u.Condition,
                 u.AcquiredOn, u.TimesLent, u.UnitValue))
             .ToListAsync(ct);
         Dictionary<Guid, UnitHolder> holders = await HoldersAsync(db, [.. rows.Where(r => r.Status == LendableUnitStatus.OnLoan || r.WarehouseId is null).Select(r => r.Id)], warehouseContext, ct);
         return [.. rows.Select(r => new LendableUnitSummary(
-            r.Id, r.UnitNumber, r.ProductId, r.ProductNameAr, r.BatchId, r.SupplierId, r.WarehouseId, r.SerialNumber, r.Status.ToString(),
+            r.Id, r.UnitNumber, r.ProductId, r.ProductNameAr, r.SourceDocumentId, r.SupplierId, r.WarehouseId, r.SerialNumber, r.Status.ToString(),
             LendingLabels.Ar(r.Status), r.Condition.ToString(), LendingLabels.Ar(r.Condition), r.AcquiredOn, r.TimesLent, r.UnitValue,
             holders.GetValueOrDefault(r.Id)))];
     }
@@ -118,85 +119,6 @@ internal static class UnitReads
     public static IQueryable<LendableUnit> CountedInStock(IQueryable<LendableUnit> units) =>
         units.Where(u => u.WarehouseId != null
             && (u.Status == LendableUnitStatus.Available || u.Status == LendableUnitStatus.UnderMaintenance || u.Status == LendableUnitStatus.PendingRetirement));
-}
-
-/// <summary>
-/// D7 / D-L10: the gap between a product's stock rows and its registered units, per (warehouse, batch). Org-wide by design:
-/// turning the product flag on is master-data administration (Products.Update), and the rule needs every warehouse.
-/// <para><b>AMS0002-exempt (non-handler list):</b> org-wide read of one product's units and stock - counts only.</para>
-/// </summary>
-internal static class LendableStockGap
-{
-    public sealed record Gap(Guid WarehouseId, Guid BatchId, Guid? SupplierId, decimal? UnitValue, decimal Stock, int Units);
-
-#pragma warning disable AMS0002 // org-wide master-data check for one product (Products.Update); counts only - see class doc
-    public static async Task<List<Gap>> ForProductAsync(InventoryDbContext db, Guid productId, CancellationToken ct)
-    {
-        var stock = await db.Stock.Where(s => s.ProductId == productId)
-            .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new { s.WarehouseId, s.BatchId, b.SupplierId, b.UnitValue, s.Quantity })
-            .ToListAsync(ct);
-        var units = await UnitReads.CountedInStock(db.LendableUnits.Where(u => u.ProductId == productId))
-            .GroupBy(u => new { WarehouseId = u.WarehouseId!.Value, u.BatchId })
-            .Select(g => new { g.Key.WarehouseId, g.Key.BatchId, Count = g.Count() })
-            .ToListAsync(ct);
-
-        IEnumerable<(Guid WarehouseId, Guid BatchId)> keys = stock.Select(s => (s.WarehouseId, s.BatchId)).Union(units.Select(u => (u.WarehouseId, u.BatchId))).Distinct();
-        return [.. keys.Select(k =>
-        {
-            var s = stock.FirstOrDefault(x => x.WarehouseId == k.WarehouseId && x.BatchId == k.BatchId);
-            int count = units.FirstOrDefault(x => x.WarehouseId == k.WarehouseId && x.BatchId == k.BatchId)?.Count ?? 0;
-            return new Gap(k.WarehouseId, k.BatchId, s?.SupplierId, s?.UnitValue, s?.Quantity ?? 0, count);
-        })];
-    }
-#pragma warning restore AMS0002
-
-    /// <summary>Units of the product that are not Retired / Voided - the flag can't be turned off while any exist.</summary>
-#pragma warning disable AMS0002 // org-wide master-data check for one product (Products.Update); counts only - see class doc
-    public static Task<bool> HasLiveUnitsAsync(InventoryDbContext db, Guid productId, CancellationToken ct) =>
-        db.LendableUnits.AnyAsync(u => u.ProductId == productId && u.Status != LendableUnitStatus.Retired && u.Status != LendableUnitStatus.Voided, ct);
-#pragma warning restore AMS0002
-
-    /// <summary>
-    /// LR-FIX-1 (D7): the numbers of the open documents that still carry a line for the product - Draft or InTransit
-    /// stock entries, Draft counts and Pending retirement requests (INV2-S5: the old document tables are history). While any exists the
-    /// lendable flag can't be turned on: confirming one afterwards would move stock without moving a unit.
-    /// </summary>
-#pragma warning disable AMS0002 // org-wide master-data check for one product (Products.Update); counts only - see class doc
-    public static async Task<List<string>> OpenDocumentsAsync(InventoryDbContext db, Guid productId, CancellationToken ct)
-    {
-        List<string> numbers = [];
-        // LR-FIX-3: a Pending retirement request with a quantity line takes stock out on approval.
-        numbers.AddRange(await db.RetirementRequests.Where(r => r.Status == RetirementStatus.Pending
-            && db.RetirementRequestItems.Any(i => i.RequestId == r.Id && i.UnitId == null && i.ProductId == productId)).Select(r => r.Number).ToListAsync(ct));
-        // INV2-S2a (LR-FIX-1 rule): a Draft stock entry, or an InTransit transfer, still moves stock on submit/receive.
-        numbers.AddRange(await db.StockEntries.Where(e => e.IsActive && (e.Status == StockEntryStatus.Draft || e.Status == StockEntryStatus.InTransit)
-            && db.StockEntryItems.Any(i => i.EntryId == e.Id && i.ProductId == productId)).Select(e => e.Number).ToListAsync(ct));
-        // Review S3 C-5: a Draft count moves stock on submit.
-        numbers.AddRange(await db.StockCounts.Where(c => c.IsActive && c.Status == StockCountStatus.Draft
-            && db.StockCountItems.Any(i => i.CountId == c.Id && i.ProductId == productId && i.CountedQuantity != null)).Select(c => c.Number).ToListAsync(ct));
-        return numbers;
-    }
-#pragma warning restore AMS0002
-
-    /// <summary>
-    /// LR-FIX-1 (D7, D12): true when any of the products is lendable - the confirm-time re-check of the add-time guard, for a
-    /// line added before the flag was turned on. Master data only (no watched set).
-    /// </summary>
-    public static async Task<bool> AnyLendableAsync(InventoryDbContext db, IReadOnlyCollection<Guid> productIds, CancellationToken ct)
-    {
-        // FOR SHARE on every product row (ordered): the toggle takes FOR UPDATE and then counts open documents, so a confirm
-        // and a toggle can't both see "not lendable" / "no open document".
-        Guid[] ids = [.. productIds.Distinct().Order()];
-        List<bool> flags = await db.Database.SqlQuery<bool>(
-            $"SELECT \"IsLendable\" AS \"Value\" FROM inv.\"Products\" WHERE \"Id\" = ANY({ids}) ORDER BY \"Id\" FOR SHARE").ToListAsync(ct);
-        return flags.Contains(true);
-    }
-
-    /// <summary>LR-FIX-1: the product row lock the toggle, the registration and a receipt confirm take, so they never interleave.</summary>
-    public static Task<List<Guid>> LockProductAsync(InventoryDbContext db, Guid productId, bool exclusive, CancellationToken ct) =>
-        exclusive
-            ? db.Database.SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"Products\" WHERE \"Id\" = {productId} FOR UPDATE").ToListAsync(ct)
-            : db.Database.SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"Products\" WHERE \"Id\" = {productId} FOR SHARE").ToListAsync(ct);
 }
 
 /// <summary>

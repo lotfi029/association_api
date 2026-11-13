@@ -1,0 +1,85 @@
+using BuildingBlocks.Messaging;
+
+namespace Inventory.Contracts.Documents;
+
+/// <summary>INV3 (plan P3): the five documents. DocType is "OpeningBalance", "PurchaseReceipt", "StockIssue",
+/// "StockTransfer" or "StockAdjustment"; Status "Draft", "Submitted", "InTransit" or "Cancelled"; ReceiptKind "Purchase" or
+/// "Donation"; IssueTo "Family", "Kitchen" or "Internal".</summary>
+public sealed record DocumentHeaderInput(
+    DateOnly PostingDate, Guid? SourceWarehouseId, Guid? TargetWarehouseId, string? ReceiptKind, Guid? SupplierId, string? IssueTo,
+    Guid? FamilyId, Guid? BeneficiaryId, Guid? PurchaseOrderId, string? Reason, string? ReferenceNumber, string? Notes);
+
+/// <summary>A line. Qty is in <see cref="UomId"/> (null = the item's stock unit). Rate is per line unit (OB / PR). SA lines
+/// use CountedQty (stock unit). A lending item: SerialNumbers (PR / OB, one per stock unit) or AutoNumber, UnitIds (ST).
+/// A return line names <see cref="ReturnAgainstLineId"/>.</summary>
+public sealed record DocumentLineInput(
+    Guid ItemId, Guid? UomId, decimal Qty, decimal? Rate, decimal? CountedQty, Guid? ReturnAgainstLineId, Guid? PurchaseOrderLineId,
+    IReadOnlyList<string>? SerialNumbers, bool AutoNumber, IReadOnlyList<Guid>? UnitIds, string? Notes);
+
+public sealed record DocumentLine(
+    Guid Id, int LineNo, Guid ItemId, string ItemCode, string ItemNameAr, Guid UomId, decimal Qty, decimal ConversionFactor,
+    decimal StockQty, Guid StockUomId, decimal? Rate, decimal? ValuationRate, decimal? Amount, decimal? SystemQty, decimal? CountedQty,
+    decimal? Difference, decimal? ReceivedQty, decimal? Shortfall, Guid? ReturnAgainstLineId, Guid? PurchaseOrderLineId,
+    IReadOnlyList<string>? SerialNumbers, IReadOnlyList<Guid>? UnitIds, bool IsLendable, string? Notes);
+
+public sealed record DocumentAttachment(Guid Id, string Kind, string OriginalName, string ContentType, long SizeBytes, Guid UploadedByEmployeeId, DateTime UploadedAtUtc);
+
+public sealed record DocumentSummary(
+    Guid Id, string Number, string DocType, string Status, DateOnly PostingDate, Guid? SourceWarehouseId, Guid? TargetWarehouseId,
+    string? ReceiptKind, Guid? SupplierId, string? IssueTo, Guid? FamilyId, bool IsReturn, Guid? ReturnAgainstId, Guid? AmendedFromId,
+    int LineCount, decimal? TotalValue, Guid? CreatedByEmployeeId, DateTime CreatedAtUtc, DateTime? SubmittedAtUtc);
+
+public sealed record DocumentDetail(
+    DocumentSummary Header, Guid? BeneficiaryId, Guid? PurchaseOrderId, string? Reason, string? ShortfallReason, string? ReferenceNumber,
+    string? Notes, string? CancelReason, Guid? SeasonId, bool TwoStep, IReadOnlyList<DocumentLine> Lines,
+    IReadOnlyList<DocumentAttachment> Attachments, IReadOnlyList<string> AllowedActions);
+
+/// <summary>The prototype's "effect on stock" panel: per (item, warehouse) the quantity and value before and after.</summary>
+public sealed record DocumentPreviewRow(
+    Guid ItemId, Guid WarehouseId, decimal QtyBefore, decimal QtyChange, decimal QtyAfter, decimal RateBefore, decimal RateAfter,
+    decimal ValueBefore, decimal ValueChange, decimal ValueAfter);
+
+public sealed record DocumentPreview(bool CanSubmit, IReadOnlyList<DocumentPreviewRow> Rows, IReadOnlyList<string> Problems, decimal? AdjustmentValue);
+
+public sealed record DocumentCreated(Guid Id, string Number, string Status);
+
+public sealed record GetDocumentsQuery(
+    string? DocType, string? Status, Guid? WarehouseId, DateOnly? From, DateOnly? To, string? Search, Guid? SupplierId, Guid? FamilyId,
+    bool? IsReturn, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<DocumentSummary>>;
+
+public sealed record GetDocumentQuery(string DocType, Guid Id) : IQuery<DocumentDetail>;
+
+public sealed record PreviewDocumentQuery(string DocType, Guid Id) : IQuery<DocumentPreview>;
+
+public sealed record CreateDocumentCommand(string DocType, DocumentHeaderInput Header, IReadOnlyList<DocumentLineInput>? Lines) : ICommand<DocumentCreated>;
+
+public sealed record UpdateDocumentHeaderCommand(string DocType, Guid Id, DocumentHeaderInput Header) : ICommand;
+
+public sealed record ReplaceDocumentLinesCommand(string DocType, Guid Id, IReadOnlyList<DocumentLineInput> Lines) : ICommand;
+
+public sealed record DeleteDocumentCommand(string DocType, Guid Id) : ICommand;
+
+public sealed record SubmitDocumentCommand(string DocType, Guid Id) : ICommand<DocumentCreated>;
+
+public sealed record DispatchTransferCommand(Guid Id) : ICommand<DocumentCreated>;
+
+public sealed record ReceiveLineInput(Guid LineId, decimal ReceivedQty);
+
+public sealed record ReceiveTransferCommand(Guid Id, IReadOnlyList<ReceiveLineInput>? Lines, string? ShortfallReason) : ICommand<DocumentCreated>;
+
+public sealed record CancelDocumentCommand(string DocType, Guid Id, string Reason) : ICommand<DocumentCreated>;
+
+public sealed record AmendDocumentCommand(string DocType, Guid Id) : ICommand<DocumentCreated>;
+
+public sealed record CreateReturnCommand(string DocType, Guid Id) : ICommand<DocumentCreated>;
+
+/// <summary>SA: load lines (all items with stock in the warehouse, a group, or the picked items) with a system qty snapshot.</summary>
+public sealed record LoadAdjustmentLinesCommand(Guid Id, Guid? GroupId, IReadOnlyList<Guid>? ItemIds) : ICommand<int>;
+
+public sealed record UploadDocumentAttachmentCommand(string DocType, Guid Id, string Kind, byte[] Content, string OriginalFileName) : ICommand<Guid>;
+
+public sealed record RemoveDocumentAttachmentCommand(string DocType, Guid Id, Guid AttachmentId) : ICommand;
+
+public sealed record DocumentAttachmentFile(string FullPath, string ContentType, string FileName);
+
+public sealed record GetDocumentAttachmentFileQuery(string DocType, Guid Id, Guid AttachmentId) : IQuery<DocumentAttachmentFile>;

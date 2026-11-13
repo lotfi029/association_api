@@ -28,7 +28,12 @@ internal sealed class PurchaseOrderConfiguration : IEntityTypeConfiguration<Purc
         builder.HasIndex(p => p.SupplierId);
         builder.HasIndex(p => p.SourceKitchenId);
         builder.HasIndex(p => p.SeasonId);
-        builder.HasIndex(p => p.SourceProductionOrderId);
+        // INV3 (D10, ERD §6): the kitchen-sourced columns became an external reference.
+        builder.Property(p => p.ExternalRefType).HasMaxLength(50);
+        builder.Property(p => p.ExternalRefNumber).HasMaxLength(50);
+        builder.Property(p => p.SourceKitchenId).HasColumnName("KitchenId");
+        builder.Ignore(p => p.SourceProductionOrderId);
+        builder.HasIndex(p => new { p.ExternalRefType, p.ExternalRefId });
 
         builder.Property<uint>("xmin").IsRowVersion();
     }
@@ -50,11 +55,15 @@ internal sealed class PurchaseOrderLineConfiguration : IEntityTypeConfiguration<
         builder.Property(l => l.Quantity).HasPrecision(18, 3);
         builder.Property(l => l.ReceivedQuantity).HasPrecision(18, 3);
         builder.Property(l => l.EstimatedUnitCost).HasPrecision(18, 2);
+        builder.Property(l => l.ProductId).HasColumnName("ItemId"); // INV3 (ERD §6)
+        builder.Property(l => l.ConversionFactor).HasPrecision(28, 10);
+        builder.ToTable(t => t.HasCheckConstraint("CK_PurchaseOrderLines_Factor", "\"ConversionFactor\" > 0"));
         builder.Property(l => l.Notes).HasMaxLength(500);
 
         builder.HasOne<PurchaseOrder>().WithMany().HasForeignKey(l => l.PurchaseOrderId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Item>().WithMany().HasForeignKey(l => l.ProductId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(l => new { l.PurchaseOrderId, l.ProductId }).IsUnique();
+        builder.HasOne<Inventory.Domain.Lookups.UnitOfMeasure>().WithMany().HasForeignKey(l => l.UomId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(l => new { l.PurchaseOrderId, l.ProductId, l.UomId }).IsUnique(); // ERD §6
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

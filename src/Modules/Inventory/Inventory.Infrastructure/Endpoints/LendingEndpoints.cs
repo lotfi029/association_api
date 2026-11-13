@@ -314,13 +314,6 @@ internal sealed class LendingEndpoints : IEndpoint
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Lending.View);
 
-        units.MapPost("/register", async (
-            RegisterLendableUnitsCommand command, ICommandHandler<RegisterLendableUnitsCommand, IReadOnlyList<Guid>> handler, CancellationToken ct) =>
-        {
-            Result<IReadOnlyList<Guid>> result = await handler.HandleAsync(command, ct);
-            return result.Match(ids => Results.Ok(new { ids }), r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Lending.Manage);
-
         units.MapPut("/{id:guid}/maintenance", async (
             Guid id, MaintenanceRequest request, ICommandHandler<SetUnitMaintenanceCommand> handler, CancellationToken ct) =>
         {

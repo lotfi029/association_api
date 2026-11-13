@@ -105,8 +105,8 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
     // warning) - none found.
     private static readonly ImmutableHashSet<string> ScopedSetTypeNames = ImmutableHashSet.Create(
         "Employee", "LeaveRequest", "EmployeeLeaveEntitlement",
-        // INV2-S5: the nine old document types are gone (their tables are in inv_legacy); StockEntry/StockCount replace them.
-        "Stock", "StockTransaction", "StockEntry", "StockCount",
+        // INV3-P3: the V3 engine and documents (StockBalance, StockLedgerEntry, StockDocument) replace Stock/StockTransaction/StockEntry/StockCount.
+        "StockBalance", "StockLedgerEntry", "StockDocument",
         "KitchenStock", "KitchenStockTransaction", "MaterialRequest", "KitchenDelivery", "MaterialWriteOff",
         "ProductionPlan", "ProductionOrder", "MealBatch", "MealTransaction", "MealDistribution", "MealWaste",
         "KitchenMaterialReturn", "Season",

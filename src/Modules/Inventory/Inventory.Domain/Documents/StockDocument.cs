@@ -1,0 +1,431 @@
+using Inventory.Domain.Errors;
+using SharedKernel;
+
+namespace Inventory.Domain.Documents;
+
+/// <summary>INV3 (ERD §5): the five documents.</summary>
+internal enum DocType : byte
+{
+    OpeningBalance = 1,
+    PurchaseReceipt = 2,
+    StockIssue = 3,
+    StockTransfer = 4,
+    StockAdjustment = 5,
+}
+
+internal enum DocStatus : byte
+{
+    Draft = 1,
+    Submitted = 2,
+    InTransit = 3,
+    Cancelled = 4,
+}
+
+internal enum ReceiptKind : byte
+{
+    Purchase = 1,
+    Donation = 2,
+}
+
+internal enum IssueTo : byte
+{
+    Family = 1,
+    Kitchen = 2,
+    Internal = 3,
+}
+
+/// <summary>
+/// INV3 (ERD §5, WORKFLOWS §0): one header for OB / PR / SI / ST / SA. Draft → Submitted (→ Cancelled, reversal);
+/// a two-step transfer goes Draft → InTransit (dispatch) → Submitted (receive). A cancelled document is amended into a
+/// new draft numbered <c>Number-n</c>. The warehouse matrix (CK_Doc_Warehouses) is checked here and by the CHECK:
+/// OB/PR/SA name the target, SI the source, ST both (different); a PR return uses the source, an SI return the target.
+/// </summary>
+internal sealed class StockDocument : Entity, IAuditable
+{
+    private StockDocument()
+    {
+    }
+
+    public string Number { get; private set; } = null!;
+    public DocType DocType { get; private set; }
+    public DocStatus Status { get; private set; }
+    public DateOnly PostingDate { get; private set; }
+    public Guid? SourceWarehouseId { get; private set; }
+    public Guid? TargetWarehouseId { get; private set; }
+    public ReceiptKind? ReceiptKind { get; private set; }
+    public Guid? SupplierId { get; private set; }
+    public IssueTo? IssueTo { get; private set; }
+    public Guid? FamilyId { get; private set; }
+    public Guid? BeneficiaryId { get; private set; }
+    public Guid? KitchenId { get; private set; }
+    public Guid? KitchenRequestId { get; private set; }
+    public Guid? PurchaseOrderId { get; private set; }
+    public bool IsReturn { get; private set; }
+    public Guid? ReturnAgainstId { get; private set; }
+    public Guid? AmendedFromId { get; private set; }
+    public string? ExternalRefType { get; private set; }
+    public Guid? ExternalRefId { get; private set; }
+    public string? ExternalRefNumber { get; private set; }
+    public string? Reason { get; private set; }
+    public string? ShortfallReason { get; private set; }
+    public string? ReferenceNumber { get; private set; }
+    public string? Notes { get; private set; }
+    public Guid? SeasonId { get; private set; }
+    public string? CancelReason { get; private set; }
+    public Guid? CreatedByEmployeeId { get; private set; }
+    public Guid? SubmittedByEmployeeId { get; private set; }
+    public DateTime? SubmittedAtUtc { get; private set; }
+    public Guid? ReceivedByEmployeeId { get; private set; }
+    public DateTime? ReceivedAtUtc { get; private set; }
+    public Guid? CancelledByEmployeeId { get; private set; }
+    public DateTime? CancelledAtUtc { get; private set; }
+
+    /// <summary>The warehouse whose stock leaves (SI, ST, PR-return).</summary>
+    public Guid? OutWarehouseId => DocType switch
+    {
+        DocType.StockIssue when !IsReturn => SourceWarehouseId,
+        DocType.StockTransfer => SourceWarehouseId,
+        DocType.PurchaseReceipt when IsReturn => SourceWarehouseId,
+        _ => null,
+    };
+
+    /// <summary>The warehouse the document belongs to for scope (the source for SI / ST / PR-return).</summary>
+    public Guid PrimaryWarehouseId => (SourceWarehouseId ?? TargetWarehouseId)!.Value;
+
+    public record Header(
+        DateOnly PostingDate, Guid? SourceWarehouseId, Guid? TargetWarehouseId, ReceiptKind? ReceiptKind, Guid? SupplierId,
+        IssueTo? IssueTo, Guid? FamilyId, Guid? BeneficiaryId, Guid? PurchaseOrderId, string? Reason, string? ReferenceNumber, string? Notes);
+
+    public static Result<StockDocument> Create(DocType type, string number, Header header, Guid? createdBy)
+    {
+        if (DomainErrors.Blank(number))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        StockDocument doc = new() { DocType = type, Number = number, Status = DocStatus.Draft, CreatedByEmployeeId = createdBy };
+        Result set = doc.SetHeader(header, isReturn: false);
+        return set.IsFailure ? set.Error : doc;
+    }
+
+    /// <summary>A draft return of a submitted PR or SI (WORKFLOWS §7.1, §8.2): same party, the warehouse flipped.</summary>
+    public static Result<StockDocument> CreateReturn(StockDocument original, string number, Guid? createdBy, DateOnly postingDate)
+    {
+        if (original.DocType is not (DocType.PurchaseReceipt or DocType.StockIssue) || original.IsReturn)
+        {
+            return StockErrors.DocTypeMismatch;
+        }
+
+        if (original.Status != DocStatus.Submitted)
+        {
+            return StockErrors.DocNotSubmitted;
+        }
+
+        return new StockDocument
+        {
+            DocType = original.DocType,
+            Number = number,
+            Status = DocStatus.Draft,
+            PostingDate = postingDate,
+            IsReturn = true,
+            ReturnAgainstId = original.Id,
+            SourceWarehouseId = original.DocType == DocType.PurchaseReceipt ? original.TargetWarehouseId : null,
+            TargetWarehouseId = original.DocType == DocType.StockIssue ? original.SourceWarehouseId : null,
+            SupplierId = original.SupplierId,
+            FamilyId = original.FamilyId,
+            BeneficiaryId = original.BeneficiaryId,
+            CreatedByEmployeeId = createdBy,
+        };
+    }
+
+    /// <summary>A copy of a cancelled document as a new draft, numbered <c>Number-n</c>.</summary>
+    public Result<StockDocument> Amend(string number, Guid? createdBy, DateOnly postingDate)
+    {
+        if (Status != DocStatus.Cancelled)
+        {
+            return StockErrors.DocNotCancelled;
+        }
+
+        return new StockDocument
+        {
+            DocType = DocType,
+            Number = number,
+            Status = DocStatus.Draft,
+            PostingDate = postingDate,
+            SourceWarehouseId = SourceWarehouseId,
+            TargetWarehouseId = TargetWarehouseId,
+            ReceiptKind = ReceiptKind,
+            SupplierId = SupplierId,
+            IssueTo = IssueTo,
+            FamilyId = FamilyId,
+            BeneficiaryId = BeneficiaryId,
+            PurchaseOrderId = PurchaseOrderId,
+            IsReturn = IsReturn,
+            ReturnAgainstId = ReturnAgainstId,
+            AmendedFromId = Id,
+            Reason = Reason,
+            ReferenceNumber = ReferenceNumber,
+            Notes = Notes,
+            CreatedByEmployeeId = createdBy,
+        };
+    }
+
+    public Result UpdateHeader(Header header)
+    {
+        if (Status != DocStatus.Draft)
+        {
+            return StockErrors.DocNotDraft;
+        }
+
+        return SetHeader(header, IsReturn);
+    }
+
+    private Result SetHeader(Header h, bool isReturn)
+    {
+        if (isReturn)
+        {
+            // A return keeps its party and warehouse direction; only the date, the reason and the notes change.
+            PostingDate = h.PostingDate;
+            Reason = h.Reason;
+            ReferenceNumber = h.ReferenceNumber;
+            Notes = h.Notes;
+            if (DocType == DocType.PurchaseReceipt && h.SourceWarehouseId is { } source)
+            {
+                SourceWarehouseId = source;
+            }
+
+            if (DocType == DocType.StockIssue && h.TargetWarehouseId is { } target)
+            {
+                TargetWarehouseId = target;
+            }
+
+            return Result.Success();
+        }
+
+        bool needsSource = DocType is DocType.StockIssue or DocType.StockTransfer;
+        bool needsTarget = DocType is DocType.OpeningBalance or DocType.PurchaseReceipt or DocType.StockTransfer or DocType.StockAdjustment;
+        if (needsSource && h.SourceWarehouseId is null || needsTarget && h.TargetWarehouseId is null)
+        {
+            return StockErrors.DocWarehouseRequired;
+        }
+
+        if (DocType == DocType.StockTransfer && h.SourceWarehouseId == h.TargetWarehouseId)
+        {
+            return StockErrors.TransferSameWarehouse;
+        }
+
+        if (DocType == DocType.PurchaseReceipt && (h.SupplierId is null || h.ReceiptKind is null))
+        {
+            return StockErrors.ReceiptSupplierRequired;
+        }
+
+        if (DocType == DocType.StockIssue)
+        {
+            switch (h.IssueTo)
+            {
+                case Documents.IssueTo.Family when h.FamilyId is null:
+                    return StockErrors.IssueFamilyRequired;
+                case Documents.IssueTo.Kitchen:
+                    return StockErrors.IssueKitchenNotAvailable; // INV3-KITCHEN-DEFERRED (plan §2)
+                case Documents.IssueTo.Internal when DomainErrors.Blank(h.Reason):
+                    return StockErrors.DocReasonRequired;
+                case null:
+                    return StockErrors.IssueFamilyRequired;
+            }
+        }
+
+        if (DocType == DocType.StockAdjustment && DomainErrors.Blank(h.Reason))
+        {
+            return StockErrors.DocReasonRequired;
+        }
+
+        PostingDate = h.PostingDate;
+        SourceWarehouseId = needsSource ? h.SourceWarehouseId : null;
+        TargetWarehouseId = needsTarget ? h.TargetWarehouseId : null;
+        ReceiptKind = DocType == DocType.PurchaseReceipt ? h.ReceiptKind : null;
+        SupplierId = DocType == DocType.PurchaseReceipt ? h.SupplierId : null;
+        PurchaseOrderId = DocType == DocType.PurchaseReceipt ? h.PurchaseOrderId : null;
+        IssueTo = DocType == DocType.StockIssue ? h.IssueTo : null;
+        FamilyId = DocType == DocType.StockIssue && h.IssueTo == Documents.IssueTo.Family ? h.FamilyId : null;
+        BeneficiaryId = FamilyId is null ? null : h.BeneficiaryId;
+        Reason = h.Reason;
+        ReferenceNumber = h.ReferenceNumber;
+        Notes = h.Notes;
+        return Result.Success();
+    }
+
+    public void StampSeason(Guid? seasonId) => SeasonId = seasonId;
+
+    /// <summary>A line edit touches the header (xmin), so a submit that races an edit fails with 409.</summary>
+    public void MarkLinesChanged() => Touch();
+
+    public Result Submit(Guid? employeeId, DateTime nowUtc)
+    {
+        if (Status != DocStatus.Draft)
+        {
+            return StockErrors.DocNotDraft;
+        }
+
+        Status = DocStatus.Submitted;
+        SubmittedByEmployeeId = employeeId;
+        SubmittedAtUtc = nowUtc;
+        return Result.Success();
+    }
+
+    public Result Dispatch(Guid? employeeId, DateTime nowUtc)
+    {
+        if (DocType != DocType.StockTransfer)
+        {
+            return StockErrors.DocTypeMismatch;
+        }
+
+        if (Status != DocStatus.Draft)
+        {
+            return StockErrors.DocNotDraft;
+        }
+
+        Status = DocStatus.InTransit;
+        SubmittedByEmployeeId = employeeId;
+        SubmittedAtUtc = nowUtc;
+        return Result.Success();
+    }
+
+    public Result Receive(Guid? employeeId, DateTime nowUtc, string? shortfallReason)
+    {
+        if (Status != DocStatus.InTransit)
+        {
+            return StockErrors.DocNotInTransit;
+        }
+
+        Status = DocStatus.Submitted;
+        ReceivedByEmployeeId = employeeId;
+        ReceivedAtUtc = nowUtc;
+        ShortfallReason = shortfallReason;
+        return Result.Success();
+    }
+
+    public Result Cancel(string reason, Guid? employeeId, DateTime nowUtc)
+    {
+        if (Status is not (DocStatus.Submitted or DocStatus.InTransit))
+        {
+            return StockErrors.DocNotSubmitted;
+        }
+
+        if (DomainErrors.Blank(reason))
+        {
+            return StockErrors.DocReasonRequired;
+        }
+
+        Status = DocStatus.Cancelled;
+        CancelReason = reason.Trim();
+        CancelledByEmployeeId = employeeId;
+        CancelledAtUtc = nowUtc;
+        return Result.Success();
+    }
+
+    /// <summary>Soft delete - drafts only; the number is kept and never reused.</summary>
+    public Result Delete()
+    {
+        if (Status != DocStatus.Draft)
+        {
+            return StockErrors.DocNotDraft;
+        }
+
+        SetActive(false);
+        return Result.Success();
+    }
+
+    /// <summary>The ledger voucher type of this document (the same numbers 1-5).</summary>
+    public Stock.VoucherType VoucherType => (Stock.VoucherType)(byte)DocType;
+}
+
+/// <summary>
+/// INV3 (ERD §5): one document line. <see cref="Qty"/> is in the line unit; <see cref="ConversionFactor"/> is frozen when
+/// the line is saved and <see cref="StockQty"/> = Qty × factor (the stock unit). <see cref="Rate"/> is per line unit (OB/PR
+/// input); <see cref="ValuationRate"/> per stock unit, the rate used at posting.
+/// </summary>
+internal sealed class StockDocumentItem : Entity
+{
+    private StockDocumentItem()
+    {
+    }
+
+    public Guid DocumentId { get; private set; }
+    public int LineNo { get; private set; }
+    public Guid ItemId { get; private set; }
+    public Guid UomId { get; private set; }
+    public decimal Qty { get; private set; }
+    public decimal ConversionFactor { get; private set; }
+    public decimal StockQty { get; private set; }
+    public decimal? Rate { get; private set; }
+    public decimal? ValuationRate { get; private set; }
+    public decimal? Amount { get; private set; }
+    public decimal? SystemQty { get; private set; }
+    public decimal? CountedQty { get; private set; }
+    public decimal? ReceivedQty { get; private set; }
+    public Guid? ReturnAgainstLineId { get; private set; }
+    public Guid? PurchaseOrderLineId { get; private set; }
+    public List<string>? SerialNumbers { get; private set; }
+    public List<Guid>? UnitIds { get; private set; }
+    public string? Notes { get; private set; }
+
+    public record Input(
+        Guid ItemId, Guid UomId, decimal Qty, decimal Factor, decimal? Rate, decimal? SystemQty, decimal? CountedQty,
+        Guid? ReturnAgainstLineId, Guid? PurchaseOrderLineId, IReadOnlyList<string>? SerialNumbers, IReadOnlyList<Guid>? UnitIds, string? Notes);
+
+    public static Result<StockDocumentItem> Create(Guid documentId, int lineNo, Input input)
+    {
+        if (documentId == Guid.Empty || input.ItemId == Guid.Empty || input.UomId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        if (input.Qty < 0 || input.Factor <= 0 || input.SystemQty < 0 || input.CountedQty < 0 || input.Rate < 0)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        return new StockDocumentItem
+        {
+            DocumentId = documentId,
+            LineNo = lineNo,
+            ItemId = input.ItemId,
+            UomId = input.UomId,
+            Qty = input.Qty,
+            ConversionFactor = input.Factor,
+            StockQty = Stock.MovingAverage.Round(input.Qty * input.Factor, Stock.MovingAverage.QtyScale),
+            Rate = input.Rate,
+            SystemQty = input.SystemQty,
+            CountedQty = input.CountedQty,
+            ReturnAgainstLineId = input.ReturnAgainstLineId,
+            PurchaseOrderLineId = input.PurchaseOrderLineId,
+            SerialNumbers = input.SerialNumbers is { Count: > 0 } s ? [.. s] : null,
+            UnitIds = input.UnitIds is { Count: > 0 } u ? [.. u] : null,
+            Notes = input.Notes,
+        };
+    }
+
+    /// <summary>The rate and amount used at posting (per stock unit; amount = stock qty × rate).</summary>
+    public void SetValuation(decimal valuationRate, decimal amount)
+    {
+        ValuationRate = valuationRate;
+        Amount = amount;
+    }
+
+    /// <summary>An adjustment's re-read system quantity (the difference is counted − system).</summary>
+    public void SetSystemQty(decimal systemQty) => SystemQty = systemQty;
+
+    /// <summary>Two-step transfer: what arrived, in the line unit (≤ Qty).</summary>
+    public Result SetReceived(decimal receivedQty)
+    {
+        if (receivedQty < 0 || receivedQty > Qty)
+        {
+            return StockErrors.TransferReceivedExceedsSent;
+        }
+
+        ReceivedQty = receivedQty;
+        return Result.Success();
+    }
+
+    public void SetSerialNumbers(IReadOnlyList<string> serials) => SerialNumbers = [.. serials];
+}

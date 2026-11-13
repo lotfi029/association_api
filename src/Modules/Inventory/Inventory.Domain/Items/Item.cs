@@ -45,15 +45,6 @@ internal sealed class Item : Entity, IAuditable
 
     public bool IsVariant => VariantOfId is not null;
 
-    // INV3-P2 SHIM: read-only aliases so the pre-V3 stock code (StockEntries, StockCounts, batches) keeps compiling until
-    // P3 deletes it. Not mapped (ItemConfiguration ignores them). No batch tracking and no expiry in V3 (D12).
-    public string Sku => Code;
-    public Guid CategoryId => ItemGroupId;
-    public Guid? UnitOfMeasureId => StockUomId;
-    public bool IsBatchTracked => false;
-    public int? ShelfLifeDays => null;
-
-    public void SetDefaultUnitIfMissing(Guid unitOfMeasureId) => _ = unitOfMeasureId;
 
     public static Result<Item> CreatePlain(string code, string nameAr, Guid itemGroupId, Guid stockUomId, string? description) =>
         Validate(code, nameAr, itemGroupId, stockUomId) is { } error

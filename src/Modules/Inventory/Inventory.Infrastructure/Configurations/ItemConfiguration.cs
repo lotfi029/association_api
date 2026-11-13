@@ -26,11 +26,6 @@ internal sealed class ItemConfiguration : IEntityTypeConfiguration<Item>
         builder.Property(i => i.Description).HasMaxLength(500);
         builder.Property(i => i.VariantKey).HasMaxLength(400);
         builder.Ignore(i => i.IsVariant);
-        builder.Ignore(i => i.Sku); // INV3-P2 shims - removed in P3
-        builder.Ignore(i => i.CategoryId);
-        builder.Ignore(i => i.UnitOfMeasureId);
-        builder.Ignore(i => i.IsBatchTracked);
-        builder.Ignore(i => i.ShelfLifeDays);
 
         builder.HasOne<ItemGroup>().WithMany().HasForeignKey(i => i.ItemGroupId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<UnitOfMeasure>().WithMany().HasForeignKey(i => i.StockUomId).OnDelete(DeleteBehavior.Restrict);

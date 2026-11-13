@@ -83,14 +83,12 @@ internal sealed class LowStockJob(
         _lastRunAt = now;
 
         List<ItemReorderLevel> levels = await db.ItemReorderLevels.ToListAsync(ct);
-        // RVF: one grouped sum for every (product, warehouse) with a minimum - never one query per level.
-        // UOM: the minimum is in the product's default unit.
-        Dictionary<(Guid, Guid), decimal> held = (await db.Stock.InDefaultUnit(db)
-                .Where(st => db.ItemReorderLevels.Any(l => l.ItemId == st.ProductId && l.WarehouseId == st.WarehouseId))
-                .GroupBy(st => new { st.ProductId, st.WarehouseId })
-                .Select(g => new { g.Key.ProductId, g.Key.WarehouseId, Quantity = g.Sum(st => st.Quantity) })
+        // INV3 (WORKFLOWS §5): the balance of every (item, warehouse) with a reorder level, in one query (stock unit).
+        Dictionary<(Guid, Guid), decimal> held = (await db.StockBalances
+                .Where(st => db.ItemReorderLevels.Any(l => l.ItemId == st.ItemId && l.WarehouseId == st.WarehouseId))
+                .Select(st => new { st.ItemId, st.WarehouseId, st.ActualQty })
                 .ToListAsync(ct))
-            .ToDictionary(x => (x.ProductId, x.WarehouseId), x => x.Quantity);
+            .ToDictionary(x => (x.ItemId, x.WarehouseId), x => x.ActualQty);
         int raised = 0;
         foreach (ItemReorderLevel level in levels)
         {

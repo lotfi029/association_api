@@ -11,6 +11,7 @@ using Inventory.Contracts.Lending;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Lending;
+using Inventory.Domain.Stock;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Inventory.Infrastructure.Lendings;
@@ -138,8 +139,12 @@ internal sealed class RecordLendingReturnHandler(
             UnitSnapshot unit = changed.Value!;
             if (warehouse is { } wh)
             {
-                await StockEngine.IncrementAsync(db, unit.ProductId, wh, unit.BatchId, 1, ct);
-                StockTransactionWriter.Record(db, unit.ProductId, wh, unit.BatchId, 1, StockTransactionType.LendingReturn, now, "LendingReturn", ret.Id, employeeId);
+                Result moved = await LendingStock.MoveAsync(
+                    db, VoucherType.LendingReturn, ret.Id, ret.Number, command.ReturnedOn, employeeId, unit.ProductId, wh, 1, item.Id, now, ct);
+                if (moved.IsFailure)
+                {
+                    return moved.Error;
+                }
             }
 
             if (outcome is ReturnLineOutcome.ToRetirement or ReturnLineOutcome.Lost)

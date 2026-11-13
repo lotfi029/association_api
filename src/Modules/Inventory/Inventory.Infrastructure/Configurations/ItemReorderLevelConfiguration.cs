@@ -18,8 +18,6 @@ internal sealed class ItemReorderLevelConfiguration : IEntityTypeConfiguration<I
         builder.HasOne<Item>().WithMany().HasForeignKey(l => l.ItemId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Warehouse>().WithMany().HasForeignKey(l => l.WarehouseId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(l => l.WarehouseId);
-        builder.Ignore(l => l.ProductId); // INV3-P2 shims - removed in P3
-        builder.Ignore(l => l.MinimumQuantity);
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

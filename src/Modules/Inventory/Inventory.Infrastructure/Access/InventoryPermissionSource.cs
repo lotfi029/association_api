@@ -29,7 +29,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
 {
     /// <summary>INV2-S6: the old document permissions (Receipts, Distributions, Returns, Transfers, Adjustments, KitchenIssues,
     /// KitchenReturns - 29) are gone; StockEntries/StockCounts (S2) replace them.</summary>
-    public int ExpectedCount => 43; // INV3 P2: + ItemAttributes.View/Create/Update (INV2-S6: 40)
+    public int ExpectedCount => 49; // INV3 P3: + OpeningBalances.* (4), Adjustments.Approve, Receipts.OverReceive. P2: + ItemAttributes.* (INV2-S6: 40)
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -37,6 +37,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         .. DeclareCategories(),
         .. DeclareUnits(),
         .. DeclareItemAttributes(),
+        .. DeclareDocuments(),
         .. DeclareWarehouses(),
         .. DeclareStockEntries(),
         .. DeclareStock(),
@@ -71,6 +72,16 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         Def(InventoryPermissions.Categories.View, "Categories", "View", "عرض فئات الأصناف"),
         Def(InventoryPermissions.Categories.Create, "Categories", "Create", "إضافة فئة", impliedBy: InventoryPermissions.Categories.View),
         Def(InventoryPermissions.Categories.Update, "Categories", "Update", "تعديل الفئة", impliedBy: InventoryPermissions.Categories.View),
+    ];
+
+    private static IReadOnlyList<PermissionDefinition> DeclareDocuments() =>
+    [
+        Def(InventoryPermissions.OpeningBalances.View, "OpeningBalances", "View", "عرض أرصدة أول المدة"),
+        Def(InventoryPermissions.OpeningBalances.Create, "OpeningBalances", "Create", "إنشاء رصيد أول المدة", impliedBy: InventoryPermissions.OpeningBalances.View),
+        Def(InventoryPermissions.OpeningBalances.Submit, "OpeningBalances", "Submit", "اعتماد رصيد أول المدة", isDangerous: true, impliedBy: InventoryPermissions.OpeningBalances.View),
+        Def(InventoryPermissions.OpeningBalances.Cancel, "OpeningBalances", "Cancel", "إلغاء رصيد أول المدة", isDangerous: true, impliedBy: InventoryPermissions.OpeningBalances.View),
+        Def(InventoryPermissions.Adjustments.Approve, "Adjustments", "Approve", "اعتماد تسوية فوق حد الموافقة", isDangerous: true, impliedBy: InventoryPermissions.StockCounts.Submit),
+        Def(InventoryPermissions.Receipts.OverReceive, "Receipts", "OverReceive", "استلام أكثر من المتبقي في أمر الشراء", isDangerous: true, impliedBy: InventoryPermissions.StockEntries.Submit),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareItemAttributes() =>

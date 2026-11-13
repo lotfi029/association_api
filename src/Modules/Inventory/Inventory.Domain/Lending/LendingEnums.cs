@@ -118,20 +118,6 @@ internal enum RetirementStatus : byte
     Cancelled = 4,
 }
 
-internal enum LendingAttachmentOwner : byte
-{
-    Lending = 1,
-    LendingReturn = 2,
-    RetirementRequest = 3,
-}
-
-internal enum LendingAttachmentKind : byte
-{
-    Pledge = 1,
-    Photo = 2,
-    Minutes = 3,
-}
-
 /// <summary>The Arabic words for the lending enums - one place, used by the reads, the PDFs and the timeline text. Twins of
 /// the web's <c>util/enum-labels.ts</c> (the both-repos rule).</summary>
 internal static class LendingLabels

@@ -46,13 +46,4 @@ internal static class DocumentNumbering
         long next = (long)(await command.ExecuteScalarAsync(ct))!;
         return $"{prefix}{separator}{next.ToString().PadLeft(width, '0')}";
     }
-
-    /// <summary>INV2: the four new sequences (created by <c>INV2_S1_StockEntries</c>) and their prefixes.</summary>
-    public static class StockEntrySequences
-    {
-        public const string In = "stock_entry_in_seq";
-        public const string Out = "stock_entry_out_seq";
-        public const string Transfer = "stock_entry_trf_seq";
-        public const string Count = "stock_count_seq";
-    }
 }

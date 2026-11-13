@@ -3,8 +3,10 @@
 // Uses AMS_API_URL / AMS_KPROOF_DB like the kproof suite (proofs/lib.mjs, with its AMS_KPROOF_CONFIRM guard).
 import { adminToken, log } from '../proofs/lib.mjs';
 import masters from './masters.mjs';
+import engine from './engine.mjs';
+import docs from './docs.mjs';
 
-const RUNNERS = { masters };
+const RUNNERS = { masters, engine, docs };
 const chosen = process.argv.slice(2);
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 const admin = await adminToken();

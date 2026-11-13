@@ -140,15 +140,20 @@ internal sealed class GetLendableUnitHandler(InventoryDbContext db, IWarehouseCo
     {
         IQueryable<LendableUnit> unit = db.LendableUnits.ApplyWarehouseScope(db, warehouseContext)
             .Where(u => u.Id == q.Id && u.Status != LendableUnitStatus.Voided);
-        // INV2-S4 (P1): SourceReceiptId keeps its name and carries the receipt entry's id (SourceEntryId, S5 backfills old rows).
-        var extra = await unit.Select(u => new { SourceReceiptId = u.SourceEntryId ?? u.SourceReceiptId, u.Notes }).FirstOrDefaultAsync(ct);
+        // INV3: the unit's source is the PR/OB line that created it (SourceDocumentItemId → its document).
+        var extra = await unit.Select(u => new
+        {
+            Doc = db.StockDocumentItems.Where(l => l.Id == u.SourceDocumentItemId)
+                .Join(db.StockDocuments, l => l.DocumentId, d => d.Id, (l, d) => new { d.Id, d.Number }).FirstOrDefault(),
+            u.Notes,
+        }).FirstOrDefaultAsync(ct);
         if (extra is null)
         {
             return Result.Failure<LendableUnitDetail>(LendableUnitErrors.NotFound);
         }
 
         List<LendableUnitSummary> rows = await UnitReads.ToSummariesAsync(db, unit, warehouseContext, ct);
-        return Result.Success(new LendableUnitDetail(rows[0], extra.SourceReceiptId, extra.Notes));
+        return Result.Success(new LendableUnitDetail(rows[0], extra.Doc?.Id, extra.Doc?.Number, extra.Notes));
     }
 }
 
@@ -185,122 +190,7 @@ internal static class UnitEventMapping
         e.DocumentType, e.DocumentId, e.DocumentNumber, e.Note, e.ByEmployeeId);
 }
 
-internal sealed class RegisterLendableUnitsValidator : AbstractValidator<RegisterLendableUnitsCommand>
-{
-    public const int MaxUnits = 500;
-
-    public RegisterLendableUnitsValidator()
-    {
-        RuleFor(c => c.ProductId).NotEmpty();
-        RuleFor(c => c.WarehouseId).NotEmpty();
-        RuleFor(c => c.BatchId).NotEmpty();
-        RuleFor(c => c.Count).InclusiveBetween(1, MaxUnits).WithMessage("عدد الوحدات من 1 إلى 500.");
-        RuleFor(c => c.Condition).Must(s => EnumInput.TryParseDefined<UnitCondition>(s, out UnitCondition c) && c != UnitCondition.Damaged)
-            .WithMessage("الحالة الفنية غير صالحة.");
-        RuleFor(c => c.SerialNumbers).Must((c, s) => s is null || s.Count == 0 || s.Count == c.Count)
-            .WithMessage("عدد الأرقام التسلسلية يجب أن يساوي عدد الوحدات.");
-        // RVF: each serial 1..100 characters (the column) - a longer one was a 500.
-        RuleForEach(c => c.SerialNumbers).Must(s => !string.IsNullOrWhiteSpace(s) && s.Trim().Length <= 100)
-            .WithMessage("الرقم التسلسلي من 1 إلى 100 حرف.");
-        RuleFor(c => c.Notes).MaximumLength(500);
-    }
-}
-
-/// <summary>
-/// Inventory.Lending.Manage «تسجيل وحدات من الرصيد الحالي» (plan §5 "Register"): <c>Count</c> ≤ on-hand − units already
-/// registered in this warehouse/batch (409 <c>LendableUnit.ExceedsUnregisteredStock</c>). The stock row is locked first
-/// (<c>FOR UPDATE</c>) so two concurrent registrations can't both pass. No stock moves - the units describe stock already
-/// counted. The batch's donor follows each unit. Allowed whether or not the product's flag is on yet (D-L10).
-/// </summary>
-internal sealed class RegisterLendableUnitsHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
-    : ICommandHandler<RegisterLendableUnitsCommand, IReadOnlyList<Guid>>
-{
-    public async Task<Result<IReadOnlyList<Guid>>> HandleAsync(RegisterLendableUnitsCommand command, CancellationToken ct = default)
-    {
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, command.WarehouseId, ct);
-        if (scope.IsFailure)
-        {
-            return Result.Failure<IReadOnlyList<Guid>>(scope.Error);
-        }
-
-        Result active = await WarehouseActiveRule.EnsureActiveAsync(db, command.WarehouseId, ct); // RVF: never into an inactive warehouse
-        if (active.IsFailure)
-        {
-            return Result.Failure<IReadOnlyList<Guid>>(active.Error);
-        }
-
-        if (await db.Warehouses.AnyAsync(w => w.Id == command.WarehouseId && w.KitchenId != null, ct))
-        {
-            return Result.Failure<IReadOnlyList<Guid>>(LendingErrors.NotMainWarehouse);
-        }
-
-        // LR-FIX-1: the product row FOR SHARE - the «قابل للإعارة» toggle takes it FOR UPDATE, so the two never count the
-        // same gap twice. Then the stock row FOR UPDATE (two registrations of one batch serialise on it).
-        if ((await LendableStockGap.LockProductAsync(db, command.ProductId, exclusive: false, ct)).Count == 0)
-        {
-            return Result.Failure<IReadOnlyList<Guid>>(ProductErrors.NotFound);
-        }
-
-        var batch = await db.ProductBatches.Where(b => b.Id == command.BatchId && b.ProductId == command.ProductId)
-            .Select(b => new { b.Id, b.SupplierId, b.UnitValue }).FirstOrDefaultAsync(ct);
-        if (batch is null)
-        {
-            return Result.Failure<IReadOnlyList<Guid>>(BatchErrors.NotFound);
-        }
-
-        DateOnly today = OrganizationCalendar.Today(timeProvider);
-        DateOnly acquiredOn = command.AcquiredOn ?? today;
-        if (acquiredOn > today)
-        {
-            return Result.Failure<IReadOnlyList<Guid>>(LendableUnitErrors.InvalidAcquiredOn);
-        }
-
-        List<decimal> locked = await db.Database.SqlQuery<decimal>($"""
-            SELECT "Quantity" AS "Value" FROM inv."Stock"
-            WHERE "ProductId" = {command.ProductId} AND "WarehouseId" = {command.WarehouseId} AND "BatchId" = {command.BatchId}
-            FOR UPDATE
-            """).ToListAsync(ct);
-        decimal onHand = locked.Count == 0 ? 0 : locked[0];
-        int registered = await UnitReads.CountedInStock(db.LendableUnits.ApplyWarehouseScope(db, warehouseContext))
-            .CountAsync(u => u.ProductId == command.ProductId && u.WarehouseId == command.WarehouseId && u.BatchId == command.BatchId, ct);
-        if (command.Count > onHand - registered)
-        {
-            return Result.Failure<IReadOnlyList<Guid>>(LendableUnitErrors.ExceedsUnregisteredStock with
-            {
-                Extensions = new Dictionary<string, object?> { ["unregistered"] = Math.Max(0, onHand - registered) },
-            });
-        }
-
-        EnumInput.TryParseDefined(command.Condition, out UnitCondition condition);
-        var employeeId = Guid.Parse(currentUser.UserId!);
-        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-        List<Guid> ids = [];
-        for (int i = 0; i < command.Count; i++)
-        {
-            string number = await LendableUnitWriter.NextUnitNumberAsync(db, ct);
-            string? serial = command.SerialNumbers is { Count: > 0 } s ? s[i] : null;
-            Result<LendableUnit> unit = LendableUnit.Create(
-                number, command.ProductId, batch.Id, batch.SupplierId, command.WarehouseId, serial, condition, acquiredOn, batch.UnitValue, null, command.Notes);
-            if (unit.IsFailure)
-            {
-                return Result.Failure<IReadOnlyList<Guid>>(unit.Error);
-            }
-
-            Result<LendableUnit> added = await LendableUnitWriter.CreateAsync(
-                db, unit.Value!, new UnitEventContext(UnitEventType.Registered, now, employeeId, command.Notes), ct);
-            if (added.IsFailure)
-            {
-                return Result.Failure<IReadOnlyList<Guid>>(added.Error);
-            }
-
-            ids.Add(added.Value!.Id);
-        }
-
-        await db.SaveChangesAsync(ct);
-        return Result.Success<IReadOnlyList<Guid>>(ids);
-    }
-}
+// INV3 (plan §2b): «تسجيل وحدات موجودة» is removed - an opening balance (OB) with serials creates the units.
 
 internal sealed class SetUnitMaintenanceValidator : AbstractValidator<SetUnitMaintenanceCommand>
 {

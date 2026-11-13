@@ -2239,4 +2239,148 @@
   <data name="ItemUom.NotFound" xml:space="preserve">
     <value>The item has no conversion for this unit.</value>
   </data>
+  <data name="Stock.Insufficient" xml:space="preserve">
+    <value>Not enough stock of {0} in {1}: available {2}, requested {3}.</value>
+  </data>
+  <data name="Doc.NotFound" xml:space="preserve">
+    <value>The document was not found.</value>
+  </data>
+  <data name="Doc.NotDraft" xml:space="preserve">
+    <value>Only a draft document can be changed.</value>
+  </data>
+  <data name="Doc.NotSubmitted" xml:space="preserve">
+    <value>Only a submitted document can do this.</value>
+  </data>
+  <data name="Doc.NotCancelled" xml:space="preserve">
+    <value>Only a cancelled document can be amended.</value>
+  </data>
+  <data name="Doc.NotInTransit" xml:space="preserve">
+    <value>The transfer is not in transit.</value>
+  </data>
+  <data name="Doc.NoLines" xml:space="preserve">
+    <value>The document has no lines.</value>
+  </data>
+  <data name="Doc.DuplicateItem" xml:space="preserve">
+    <value>An item appears on two lines.</value>
+  </data>
+  <data name="Doc.HasReturns" xml:space="preserve">
+    <value>A submitted return points to this document; cancel it first.</value>
+  </data>
+  <data name="Doc.AlreadyAmended" xml:space="preserve">
+    <value>This document was already amended.</value>
+  </data>
+  <data name="Doc.TypeMismatch" xml:space="preserve">
+    <value>This action does not fit the document type.</value>
+  </data>
+  <data name="Doc.WarehouseRequired" xml:space="preserve">
+    <value>The document needs its warehouse(s).</value>
+  </data>
+  <data name="Doc.ReasonRequired" xml:space="preserve">
+    <value>A reason is required.</value>
+  </data>
+  <data name="Doc.PostingDateInFuture" xml:space="preserve">
+    <value>The posting date can't be in the future.</value>
+  </data>
+  <data name="Doc.LineNotFound" xml:space="preserve">
+    <value>The line was not found.</value>
+  </data>
+  <data name="Doc.ItemInactive" xml:space="preserve">
+    <value>The item is inactive.</value>
+  </data>
+  <data name="OpeningBalance.ItemHasHistory" xml:space="preserve">
+    <value>The item already has stock movements in this warehouse.</value>
+  </data>
+  <data name="Receipt.SupplierRequired" xml:space="preserve">
+    <value>A purchase receipt needs its supplier or donor.</value>
+  </data>
+  <data name="Supplier.Inactive" xml:space="preserve">
+    <value>The supplier is inactive.</value>
+  </data>
+  <data name="Receipt.SupplierNotVendor" xml:space="preserve">
+    <value>A purchase is from a vendor.</value>
+  </data>
+  <data name="Receipt.SupplierIsVendor" xml:space="preserve">
+    <value>A donation is from a donor, not a vendor.</value>
+  </data>
+  <data name="Receipt.DonationRateRequired" xml:space="preserve">
+    <value>A donation line needs its estimated value (more than zero).</value>
+  </data>
+  <data name="Receipt.RateRequired" xml:space="preserve">
+    <value>A receipt line needs its rate.</value>
+  </data>
+  <data name="Receipt.PurchaseOrderMismatch" xml:space="preserve">
+    <value>The purchase order is not open for this warehouse and supplier.</value>
+  </data>
+  <data name="Receipt.ExceedsPo" xml:space="preserve">
+    <value>More than the order's remaining quantity is received.</value>
+  </data>
+  <data name="Receipt.SerialCountMismatch" xml:space="preserve">
+    <value>A lending item needs one serial per unit (or auto-number).</value>
+  </data>
+  <data name="Receipt.UnitsInUse" xml:space="preserve">
+    <value>Units from this document were moved or lent; it can't be cancelled.</value>
+  </data>
+  <data name="Issue.FamilyRequired" xml:space="preserve">
+    <value>An issue to a family names the family.</value>
+  </data>
+  <data name="Issue.FamilyNotFound" xml:space="preserve">
+    <value>The family was not found.</value>
+  </data>
+  <data name="Family.Inactive" xml:space="preserve">
+    <value>The family is inactive.</value>
+  </data>
+  <data name="Issue.BeneficiaryNotInFamily" xml:space="preserve">
+    <value>The person is not a member of this family.</value>
+  </data>
+  <data name="Issue.KitchenNotAvailable" xml:space="preserve">
+    <value>Issuing to a kitchen is not available yet.</value>
+  </data>
+  <data name="Issue.ProofRequired" xml:space="preserve">
+    <value>Attach a proof of receipt before submitting.</value>
+  </data>
+  <data name="Issue.ItemIsLendable" xml:space="preserve">
+    <value>A lending item is lent, not issued.</value>
+  </data>
+  <data name="Transfer.SameWarehouse" xml:space="preserve">
+    <value>The source and target warehouses must differ.</value>
+  </data>
+  <data name="Transfer.ShortfallReasonRequired" xml:space="preserve">
+    <value>A reason is required when less is received than sent.</value>
+  </data>
+  <data name="Transfer.ReceivedExceedsSent" xml:space="preserve">
+    <value>More is received than was sent.</value>
+  </data>
+  <data name="Transfer.UnitsRequired" xml:space="preserve">
+    <value>A lending item moves picked units: one per stock unit, Available in the source warehouse.</value>
+  </data>
+  <data name="Transfer.LendingOneStepOnly" xml:space="preserve">
+    <value>Lending units move only between warehouses that don't require receiving.</value>
+  </data>
+  <data name="Transfer.NotTwoStep" xml:space="preserve">
+    <value>The target warehouse doesn't require receiving; submit the transfer.</value>
+  </data>
+  <data name="Transfer.TwoStep" xml:space="preserve">
+    <value>The target warehouse requires receiving; dispatch the transfer.</value>
+  </data>
+  <data name="Adjustment.ItemIsLendable" xml:space="preserve">
+    <value>A lending item is adjusted by retirement, found or an opening balance.</value>
+  </data>
+  <data name="Adjustment.StockChanged" xml:space="preserve">
+    <value>Stock moved since the lines were loaded; load them again.</value>
+  </data>
+  <data name="Adjustment.NeedsApproval" xml:space="preserve">
+    <value>This adjustment's value is above the approval threshold.</value>
+  </data>
+  <data name="Adjustment.CountedRequired" xml:space="preserve">
+    <value>Enter at least one counted quantity.</value>
+  </data>
+  <data name="Return.ExceedsOriginal" xml:space="preserve">
+    <value>More is returned than is left on the original.</value>
+  </data>
+  <data name="Return.ItemIsLendable" xml:space="preserve">
+    <value>A lending item goes back to a donor through retirement.</value>
+  </data>
+  <data name="Return.LineNotOnOriginal" xml:space="preserve">
+    <value>A return line must point at a line of the original document.</value>
+  </data>
 </root>

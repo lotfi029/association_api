@@ -2,6 +2,7 @@ using Beneficiaries.Contracts;
 using BuildingBlocks;
 using Inventory.Contracts;
 using Inventory.Contracts.Lending;
+using Inventory.Domain.Attachments;
 using Inventory.Domain.Lending;
 using Microsoft.EntityFrameworkCore;
 
@@ -181,9 +182,9 @@ internal sealed class LendingDirectory(
 #pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
     public async Task<IReadOnlyList<FamilyPledge>> GetFamilyAttachmentsAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default)
     {
-        var rows = await (from a in db.LendingAttachments
+        var rows = await (from a in db.Attachments
                           join l in db.Lendings on a.OwnerId equals l.Id
-                          where a.OwnerType == LendingAttachmentOwner.Lending && a.Kind == LendingAttachmentKind.Pledge && a.IsActive && familyIds.Contains(l.FamilyId)
+                          where a.OwnerType == AttachmentOwnerType.Lending && a.Kind == AttachmentKind.Pledge && a.IsActive && familyIds.Contains(l.FamilyId)
                           orderby a.CreatedAtUtc descending
                           select new { a.Id, LendingId = l.Id, l.Number, a.OriginalName, a.CreatedAtUtc, l.NeedLineId }).ToListAsync(ct);
         // LR-FIX-2 (D15): a pledge of a lending on a sensitive need line carries its purpose - left out without Health.
@@ -196,9 +197,9 @@ internal sealed class LendingDirectory(
 #pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
     public async Task<FamilyPledgeFile?> GetPledgeFileAsync(IReadOnlyCollection<Guid> familyIds, Guid attachmentId, CancellationToken ct = default)
     {
-        var a = await (from x in db.LendingAttachments
+        var a = await (from x in db.Attachments
                        join l in db.Lendings on x.OwnerId equals l.Id
-                       where x.Id == attachmentId && x.OwnerType == LendingAttachmentOwner.Lending && x.Kind == LendingAttachmentKind.Pledge && x.IsActive
+                       where x.Id == attachmentId && x.OwnerType == AttachmentOwnerType.Lending && x.Kind == AttachmentKind.Pledge && x.IsActive
                            && familyIds.Contains(l.FamilyId)
                        select new { x.RelativePath, x.ContentType, x.OriginalName, l.NeedLineId }).FirstOrDefaultAsync(ct);
         if (a is not null && (await LendingPurpose.HiddenLinesAsync(needLines, currentUser, [a.NeedLineId], ct)).Count > 0)

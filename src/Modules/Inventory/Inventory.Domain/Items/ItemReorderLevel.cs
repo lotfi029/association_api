@@ -22,10 +22,6 @@ internal sealed class ItemReorderLevel : IAuditable
     public decimal MinQty { get; private set; }
     public DateTime? LowStockNotifiedAt { get; private set; }
 
-    // INV3-P2 SHIM (removed in P3): the pre-V3 names.
-    public Guid ProductId => ItemId;
-    public decimal MinimumQuantity => MinQty;
-
     public static Result<ItemReorderLevel> Create(Guid itemId, Guid warehouseId, decimal minQty)
     {
         if (itemId == Guid.Empty || warehouseId == Guid.Empty)

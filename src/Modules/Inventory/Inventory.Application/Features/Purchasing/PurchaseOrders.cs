@@ -8,11 +8,14 @@ using Inventory.Application.Features.Products;
 using Inventory.Contracts;
 using Inventory.Contracts.Events;
 using Inventory.Contracts.Purchasing;
+using Inventory.Domain.Documents;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
+using Inventory.Domain.Items;
 using Inventory.Domain.Purchasing;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Items;
 using Inventory.Infrastructure.Seasons;
 using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -144,14 +147,14 @@ internal sealed class GetPurchaseOrderHandler(InventoryDbContext db, IWarehouseC
             .OrderBy(l => l.CreatedAtUtc).ThenBy(l => l.Id)
             .Select(l => new PurchaseOrderLineDetail(
                 l.Id, l.ProductId, db.Items.Where(p => p.Id == l.ProductId).Select(p => p.NameAr).FirstOrDefault(), l.Quantity, l.ReceivedQuantity, l.Notes,
-                l.EstimatedUnitCost))
+                l.EstimatedUnitCost, l.UomId, l.ConversionFactor))
             .ToListAsync(ct);
         Dictionary<Guid, string> supplierNames = await PurchaseOrderReads.SupplierNamesAsync(suppliers, [order.SupplierId], ct);
 
         return Result.Success(new PurchaseOrderDetail(
             order.Id, order.Number, order.WarehouseId, warehouse.NameAr, warehouse.KitchenId ?? order.SourceKitchenId, order.SupplierId,
             order.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, order.Source.ToString(), order.Status.ToString(),
-            order.SourceKitchenId, order.SourceProductionOrderId, order.SourcePlanId, order.SourceMealId, order.Servings, order.Notes,
+            order.SourceKitchenId, order.SourceProductionOrderId, null, null, null, order.Notes, // INV3: plan/meal/servings are gone (INV3-KITCHEN-DEFERRED)
             order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines, order.SeasonId));
     }
 }
@@ -199,7 +202,7 @@ internal sealed class CreatePurchaseOrderHandler(
         string number = await DocumentNumbering.NextAsync(db, "po_number_seq", "PO", 6, ct);
         Result<PurchaseOrder> orderResult = PurchaseOrder.Create(
             Guid.CreateVersion7(), number, command.WarehouseId, command.SupplierId, PurchaseOrderSource.Manual,
-            null, null, null, null, null, command.Notes, Guid.Parse(currentUser.UserId!));
+            null, null, null, null, command.Notes, Guid.Parse(currentUser.UserId!));
         if (orderResult.IsFailure)
         {
             return orderResult.Error;
@@ -326,30 +329,43 @@ internal sealed class AddPurchaseOrderLineHandler(InventoryDbContext db, IWareho
             return Result.Failure<Guid>(PurchaseOrderErrors.NotEditable);
         }
 
-        Guid? defaultUnit = await db.Items.Where(p => p.Id == command.ProductId).Select(p => p.UnitOfMeasureId).FirstOrDefaultAsync(ct);
-        if (!await db.Items.AnyAsync(p => p.Id == command.ProductId, ct))
+        var item = await db.Items.Where(p => p.Id == command.ProductId).Select(p => new { p.IsTemplate }).FirstOrDefaultAsync(ct);
+        if (item is null)
         {
             return Result.Failure<Guid>(PurchaseOrderErrors.ProductNotFound);
         }
 
-        // UOM: a purchase order is in the product's default unit.
-        if (defaultUnit is null)
+        if (item.IsTemplate)
         {
-            return Result.Failure<Guid>(ProductErrors.DefaultUnitMissing);
+            return Result.Failure<Guid>(ItemErrors.IsTemplate);
         }
 
-        // RV3 (INV-F5): FR-UOM-002 on purchase-order lines.
-        if (!await QuantityRules.IsAllowedAsync(db, command.ProductId, command.Quantity, ct))
+        // INV3 (ERD §6): the line's unit (default: the stock unit) and its factor, frozen on the line.
+        Result<ItemConversionData> conversions = await ItemConversions.LoadAsync(db, command.ProductId, ct);
+        if (conversions.IsFailure)
+        {
+            return Result.Failure<Guid>(conversions.Error);
+        }
+
+        Guid uomId = command.UomId ?? conversions.Value!.StockUomId;
+        Result<UomFactor> factor = conversions.Value!.Resolve(uomId);
+        if (factor.IsFailure)
+        {
+            return Result.Failure<Guid>(factor.Error);
+        }
+
+        // RV3 (INV-F5): FR-UOM-002 on purchase-order lines - the line's own unit.
+        if (!await QuantityRules.IsAllowedForUnitAsync(db, uomId, command.Quantity, ct))
         {
             return Result.Failure<Guid>(PurchaseOrderErrors.QuantityMustBeInteger);
         }
 
-        if (await db.PurchaseOrderLines.AnyAsync(l => l.PurchaseOrderId == order.Id && l.ProductId == command.ProductId, ct))
+        if (await db.PurchaseOrderLines.AnyAsync(l => l.PurchaseOrderId == order.Id && l.ProductId == command.ProductId && l.UomId == uomId, ct))
         {
             return Result.Failure<Guid>(PurchaseOrderErrors.DuplicateProduct);
         }
 
-        Result<PurchaseOrderLine> lineResult = PurchaseOrderLine.Create(order.Id, command.ProductId, command.Quantity, command.Notes);
+        Result<PurchaseOrderLine> lineResult = PurchaseOrderLine.Create(order.Id, command.ProductId, uomId, factor.Value.Factor, command.Quantity, command.Notes);
         if (lineResult.IsFailure)
         {
             return lineResult.Error;
@@ -400,7 +416,7 @@ internal sealed class UpdatePurchaseOrderLineHandler(InventoryDbContext db, IWar
         }
 
         // RV3 (INV-F5): FR-UOM-002 on purchase-order lines.
-        if (!await QuantityRules.IsAllowedAsync(db, line.ProductId, command.Quantity, ct))
+        if (!await QuantityRules.IsAllowedForUnitAsync(db, line.UomId, command.Quantity, ct))
         {
             return Result.Failure(PurchaseOrderErrors.QuantityMustBeInteger);
         }
@@ -539,7 +555,7 @@ internal sealed class CancelPurchaseOrderHandler(InventoryDbContext db, IWarehou
         // caller's VIEW scope, a caller who can operate the PO's warehouse but not view it (OperateAll without
         // ViewAllWarehouses) saw no receipts and could cancel a PO with a pending one. (The method already
         // calls EnsureWarehouseWritableAsync above, so AMS0002 needs no pragma here.)
-        if (await db.StockEntries.AnyAsync(e => e.IsActive && e.PurchaseOrderId == order.Id && e.Status != StockEntryStatus.Cancelled, ct))
+        if (await db.StockDocuments.AnyAsync(e => e.IsActive && e.PurchaseOrderId == order.Id && e.Status != DocStatus.Cancelled, ct))
         {
             return Result.Failure(PurchaseOrderErrors.HasReceipts);
         }
@@ -595,7 +611,7 @@ internal sealed class ClosePurchaseOrderShortHandler(InventoryDbContext db, IWar
         }
 
         // FIX-4 (M1): a Draft receipt against this PO could never be confirmed after the close - cancel it first.
-        if (await db.StockEntries.AnyAsync(e => e.IsActive && e.PurchaseOrderId == order.Id && e.Status == StockEntryStatus.Draft, ct))
+        if (await db.StockDocuments.AnyAsync(e => e.IsActive && e.PurchaseOrderId == order.Id && e.Status == DocStatus.Draft, ct))
         {
             return Result.Failure(PurchaseOrderErrors.HasDraftReceipts);
         }

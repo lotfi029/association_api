@@ -63,7 +63,6 @@ internal sealed class InventoryModule : IModule
         // N9: FR §18's own two jobs, gated by BackgroundLoops.Enabled like HR's
         // RefreshTokenPruningService.
         services.AddHostedService<LowStockJob>();
-        services.AddHostedService<ExpiryAlertJob>();
 
         return services;
     }
@@ -74,7 +73,6 @@ internal sealed class InventoryModule : IModule
     public async Task SeedAsync(IServiceProvider services, CancellationToken ct = default)
     {
         InventoryDbContext db = services.GetRequiredService<InventoryDbContext>();
-        await InventoryLookupSeeder.SeedAsync(db, ct);
         await InventorySettingsSeeder.SeedAsync(db, ct);
     }
 }
