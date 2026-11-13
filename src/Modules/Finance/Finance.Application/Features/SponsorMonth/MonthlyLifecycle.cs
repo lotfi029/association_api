@@ -35,6 +35,7 @@ internal static class MonthlyLifecycle
         }
 
         await db.SaveChangesAsync(ct);
+        await SponsorCreditTrim.TrimAsync(db, s.SponsorSupplierId, s.Number, by, clock.GetUtcNow().UtcDateTime, ct); // RVF
         return Result.Success();
     }
 
@@ -49,6 +50,7 @@ internal static class MonthlyLifecycle
 
         db.SponsorshipPauses.Add(SponsorshipPause.Open(s.Id, fromDate, by, now));
         await db.SaveChangesAsync(ct);
+        await SponsorCreditTrim.TrimAsync(db, s.SponsorSupplierId, s.Number, by, now, ct); // RVF
         return Result.Success();
     }
 
@@ -85,7 +87,8 @@ internal static class MonthlyLifecycle
         return Result.Success();
     }
 
-    public static async Task<Result> EndAsync(FinanceDbContext db, Sponsorship s, string? reason, DateOnly lastMonth, TimeProvider clock, CancellationToken ct)
+    public static async Task<Result> EndAsync(
+        FinanceDbContext db, Sponsorship s, string? reason, DateOnly lastMonth, Guid by, TimeProvider clock, CancellationToken ct)
     {
         Result r = s.EndMonthly(lastMonth, reason, clock.GetUtcNow().UtcDateTime);
         if (r.IsFailure)
@@ -94,10 +97,12 @@ internal static class MonthlyLifecycle
         }
 
         await db.SaveChangesAsync(ct);
+        await SponsorCreditTrim.TrimAsync(db, s.SponsorSupplierId, s.Number, by, clock.GetUtcNow().UtcDateTime, ct); // RVF
         return Result.Success();
     }
 
-    public static async Task<Result> CancelAsync(FinanceDbContext db, Sponsorship s, string reason, DateOnly lastMonth, TimeProvider clock, CancellationToken ct)
+    public static async Task<Result> CancelAsync(
+        FinanceDbContext db, Sponsorship s, string reason, DateOnly lastMonth, Guid by, TimeProvider clock, CancellationToken ct)
     {
         Result r = s.CancelMonthly(reason, lastMonth, clock.GetUtcNow().UtcDateTime);
         if (r.IsFailure)
@@ -106,6 +111,7 @@ internal static class MonthlyLifecycle
         }
 
         await db.SaveChangesAsync(ct);
+        await SponsorCreditTrim.TrimAsync(db, s.SponsorSupplierId, s.Number, by, clock.GetUtcNow().UtcDateTime, ct); // RVF
         return Result.Success();
     }
 

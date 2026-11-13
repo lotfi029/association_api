@@ -186,6 +186,35 @@ internal static class StockEntryMovements
         }
         else
         {
+            // RVF (gap): an unlinked return is capped per (product, unit) by what the family was ever issued minus what it already
+            // returned (linked or not). The family's issues are locked in id order first - the linked return's and the issue
+            // cancel's lock - so two returns for one family can't both use the same remainder.
+            Guid familyId = entry.FamilyId!.Value;
+            await db.Database.SqlQuery<Guid>($@"SELECT ""Id"" AS ""Value"" FROM inv.""StockEntries""
+                WHERE ""FamilyId"" = {familyId} AND ""Purpose"" = {(byte)StockEntryPurpose.Family} AND ""Status"" = {(byte)StockEntryStatus.Submitted}
+                ORDER BY ""Id"" FOR UPDATE").ToListAsync(ct);
+            var issuedToFamily = await db.StockEntryItems.AsNoTracking()
+                .Where(i => db.StockEntries.Any(e => e.Id == i.EntryId && e.IsActive && e.FamilyId == familyId
+                    && e.Purpose == StockEntryPurpose.Family && e.Status == StockEntryStatus.Submitted))
+                .GroupBy(i => new { i.ProductId, i.UnitOfMeasureId })
+                .Select(g => new { g.Key.ProductId, g.Key.UnitOfMeasureId, Quantity = g.Sum(i => i.Quantity) })
+                .ToListAsync(ct);
+            var returnedByFamily = await db.StockEntryItems.AsNoTracking()
+                .Where(i => db.StockEntries.Any(e => e.Id == i.EntryId && e.Id != entry.Id && e.IsActive && e.FamilyId == familyId
+                    && e.Purpose == StockEntryPurpose.FamilyReturn && e.Status == StockEntryStatus.Submitted))
+                .GroupBy(i => new { i.ProductId, i.UnitOfMeasureId })
+                .Select(g => new { g.Key.ProductId, g.Key.UnitOfMeasureId, Quantity = g.Sum(i => i.Quantity) })
+                .ToListAsync(ct);
+            foreach (var wanted in items.GroupBy(i => new { i.ProductId, i.UnitOfMeasureId }).Select(g => new { g.Key.ProductId, g.Key.UnitOfMeasureId, Quantity = g.Sum(i => i.Quantity) }))
+            {
+                decimal cap = issuedToFamily.Where(x => x.ProductId == wanted.ProductId && x.UnitOfMeasureId == wanted.UnitOfMeasureId).Sum(x => x.Quantity)
+                    - returnedByFamily.Where(x => x.ProductId == wanted.ProductId && x.UnitOfMeasureId == wanted.UnitOfMeasureId).Sum(x => x.Quantity);
+                if (wanted.Quantity > cap)
+                {
+                    return Result.Failure(StockEntryErrors.ExceedsIssuedQuantity);
+                }
+            }
+
             // D3, unlinked: an explicit batch, or (untracked product) the one unattributed implicit batch.
             Guid[] productIds = [.. items.Select(i => i.ProductId).Distinct()];
             Dictionary<Guid, Product> products = await db.Products.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
@@ -238,6 +267,12 @@ internal static class StockEntryMovements
 
         DateTime now = s.Time.GetUtcNow().UtcDateTime;
         Guid target = entry.TargetWarehouseId!.Value;
+        Result targetActive = await WarehouseActiveRule.EnsureActiveAsync(s.Db, target, ct); // RVF
+        if (targetActive.IsFailure)
+        {
+            return targetActive;
+        }
+
         List<(StockEntryItem Item, decimal Short)> shortfalls = [];
         foreach (StockEntryItem item in items)
         {
@@ -247,8 +282,8 @@ internal static class StockEntryMovements
                 return Result.Failure(StockEntryErrors.ReceivedQuantityInvalid);
             }
 
-            // RV3 (INV-F5) on the transfer's received quantity.
-            if (transfer && qty > 0 && !await QuantityRules.IsAllowedForUnitAsync(db, item.UnitOfMeasureId!.Value, qty, ct))
+            // RV3 (INV-F5) on the received quantity - a transfer's and (RVF) a kitchen return's alike.
+            if (qty > 0 && !await QuantityRules.IsAllowedForUnitAsync(db, item.UnitOfMeasureId!.Value, qty, ct))
             {
                 return Result.Failure(StockEntryErrors.QuantityMustBeInteger);
             }
@@ -284,8 +319,9 @@ internal static class StockEntryMovements
         }
 
         // P9 (INV-FIX-3/H3 shape): a short transfer records an automatic Submitted Loss against the source, linked to the
-        // transfer, that moves no stock - the source already lost the full quantity at submit.
-        if (transfer && shortfalls.Count > 0)
+        // transfer, that moves no stock - the source already lost the full quantity at submit. RVF (gap): a short kitchen
+        // return records the same kind of Loss against the receiving warehouse, so its shortfall is attributable too.
+        if (shortfalls.Count > 0)
         {
             Result loss = await TransitLossAsync(s, entry, shortfalls, reason!, now, ct);
             if (loss.IsFailure)
@@ -304,7 +340,9 @@ internal static class StockEntryMovements
         StockEntryServices s, StockEntry transfer, List<(StockEntryItem Item, decimal Short)> shortfalls, string reason, DateTime now, CancellationToken ct)
     {
         InventoryDbContext db = s.Db;
-        string text = $"عجز أثناء النقل {transfer.Number}: {reason.Trim()}";
+        string text = transfer.IsTransfer
+            ? $"عجز أثناء النقل {transfer.Number}: {reason.Trim()}"
+            : $"عجز في مرتجع المطبخ {transfer.Number}: {reason.Trim()}";
         if (text.Length > StockEntry.ReasonMaxLength)
         {
             text = text[..StockEntry.ReasonMaxLength];
@@ -316,7 +354,7 @@ internal static class StockEntryMovements
 
         string number = await CreateStockEntryHandler.NextNumberAsync(db, StockEntryType.Issue, ct);
         StockEntryHeader header = new(
-            StockEntryType.Issue, StockEntryPurpose.Loss, OrganizationCalendar.Today(s.Time), transfer.SourceWarehouseId, null, null, null,
+            StockEntryType.Issue, StockEntryPurpose.Loss, OrganizationCalendar.Today(s.Time), transfer.SourceWarehouseId ?? transfer.TargetWarehouseId, null, null, null,
             null, null, null, null, null, transfer.Id, null, null, text, transfer.Number, null);
         Result<StockEntry> created = StockEntry.CreateBySystem(number, header);
         if (created.IsFailure)

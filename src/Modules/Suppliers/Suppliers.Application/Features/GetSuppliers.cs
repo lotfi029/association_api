@@ -20,7 +20,7 @@ internal sealed class GetSuppliersValidator : AbstractValidator<GetSuppliersQuer
             .WithMessage("'Supplier Type' must be a valid supplier type.");
 }
 
-internal sealed class GetSuppliersHandler(SuppliersDbContext db) : IQueryHandler<GetSuppliersQuery, IReadOnlyList<SupplierSummary>>
+internal sealed class GetSuppliersHandler(SuppliersDbContext db, ICurrentUser currentUser) : IQueryHandler<GetSuppliersQuery, IReadOnlyList<SupplierSummary>>
 {
     public async Task<Result<IReadOnlyList<SupplierSummary>>> HandleAsync(GetSuppliersQuery query, CancellationToken ct = default)
     {
@@ -35,11 +35,13 @@ internal sealed class GetSuppliersHandler(SuppliersDbContext db) : IQueryHandler
             suppliers = suppliers.Where(s => s.SupplierType == type);
         }
 
+        bool catalogue = currentUser.HasPermission(SuppliersPermissions.SupplierProducts.View);
         PagedList<SupplierSummary> summaries = await suppliers
             .OrderBy(s => s.NameAr).ThenBy(s => s.Id)
             .Select(s => new SupplierSummary(
                 s.Id, s.NameAr, s.SupplierType.ToString(), s.Phone, s.Email,
-                s.Address, s.ContactPerson, s.TaxNumber, s.Notes, s.IsActive))
+                s.Address, s.ContactPerson, s.TaxNumber, s.Notes, s.IsActive,
+                catalogue ? db.SupplierProducts.Count(p => p.SupplierId == s.Id && p.IsActive) : null))
             .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<SupplierSummary>>(summaries);

@@ -175,6 +175,19 @@ internal static class StockEntryRules
         Dictionary<Guid, Product> products = await db.Products.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
         bool receiptIn = entry.Purpose is StockEntryPurpose.Donation or StockEntryPurpose.Purchase;
 
+        // RVF: a receipt against a purchase order takes only the order's items (a line for another item was silently ignored
+        // by the order's progress).
+        if (entry.PurchaseOrderId is Guid poId)
+        {
+#pragma warning disable AMS0002 // the header check already matched this PO to the entry's (scoped) warehouse
+            HashSet<Guid> onOrder = [.. await db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == poId).Select(l => l.ProductId).ToListAsync(ct)];
+#pragma warning restore AMS0002
+            if (productIds.Any(p => !onOrder.Contains(p)))
+            {
+                return Result.Failure(StockEntryErrors.ProductNotOnPurchaseOrder);
+            }
+        }
+
         Guid?[] namedBatchIds = [.. items.Where(i => i.BatchId is not null).Select(i => i.BatchId).Distinct()];
         Dictionary<Guid, Guid> batchUnits = await db.ProductBatches.Where(b => namedBatchIds.Contains(b.Id))
             .ToDictionaryAsync(b => b.Id, b => b.UnitOfMeasureId, ct);

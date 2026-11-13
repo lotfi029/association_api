@@ -73,10 +73,10 @@ export default async function fix1(w) {
   await s.proof('F1', 'turning «قابل للإعارة» on while a Draft receipt holds the product → 409 Product.LendableOpenDocuments', async () => {
     const p = await product('جهاز تنفس');
     const r = await w.receipt(ids.w1, ids.d1, [[p, 2, 900]], { confirm: false });
-    const number = sql1(`select "ReceiptNumber" from inv."StockReceipts" where "Id"='${r}'`);
+    const number = sql1(`select "Number" from inv."StockEntries" where "Id"='${r}'`);
     const e = await expectError('PUT', `/api/inventory/products/${p}/lendable`, t.admin, { isLendable: true, defaultLoanDays: null, registerExisting: false }, 409, 'Product.LendableOpenDocuments');
     ok((e.detail ?? '').includes(number), `the document number ${number} is named`);
-    await api('PUT', `/api/inventory/receipts/${r}/cancel`, t.admin, { reason: 'KPROOF LR-FIX' }, [204]);
+    await w.discard(r);
     await w.lendable(p, true);
     eq(sql1(`select "IsLendable" from inv."Products" where "Id"='${p}'`), 't', 'flag on once the draft is gone');
   });
@@ -84,16 +84,15 @@ export default async function fix1(w) {
   await s.proof('F2', 'a transfer line added before the flag (flag flipped behind the guard) → Dispatch 400 Product.IsLendable', async () => {
     const p = await product('مشاية');
     await w.receipt(ids.w1, ids.d1, [[p, 2, 400]]);
-    const tr = (await api('POST', '/api/inventory/transfers', t.admin, { sourceWarehouseId: ids.w1, destinationWarehouseId: ids.w2, notes: 'KPROOF LR-FIX' })).id;
-    await api('POST', `/api/inventory/transfers/${tr}/items`, t.admin, { productId: p, quantity: 1 });
+    const tr = await w.entry({ entryType: 'Transfer', purpose: 'Transfer', sourceWarehouseId: ids.w1, targetWarehouseId: ids.w2 }, [{ productId: p, quantity: 1 }], { submit: false });
     // the toggle refuses while this Draft exists (F1); simulate the race the product lock closes - the flag set directly.
     sql1(`update inv."Products" set "IsLendable" = true where "Id"='${p}' returning 1`);
     try {
-      await expectError('PUT', `/api/inventory/transfers/${tr}/dispatch`, t.admin, undefined, 400, 'Product.IsLendable');
+      await expectError('POST', `/api/inventory/stock-entries/${tr}/submit`, t.admin, undefined, 400, 'Product.IsLendable');
     } finally {
       sql1(`update inv."Products" set "IsLendable" = false where "Id"='${p}' returning 1`);
     }
-    await api('PUT', `/api/inventory/transfers/${tr}/cancel`, t.admin, { reason: 'KPROOF LR-FIX' }, [204]);
+    await w.discard(tr);
   });
 
   await s.proof('F3', 'receipt confirmed before the flag, units registered on turning it on → cancelling it → 409; stock and units unchanged', async () => {
@@ -101,7 +100,7 @@ export default async function fix1(w) {
     const r = await w.receipt(ids.w1, ids.d1, [[p, 3, 300]]);
     const on = await w.lendable(p, true, true);
     eq(on.registeredUnits, 3, '3 units registered from stock');
-    await expectError('PUT', `/api/inventory/receipts/${r}/cancel`, t.admin, { reason: 'KPROOF LR-FIX' }, 409, 'LendableUnit.ReceiptUnitsInUse');
+    await expectError('POST', `/api/inventory/stock-entries/${r}/cancel`, t.admin, { reason: 'KPROOF LR-FIX' }, 409, 'LendableUnit.ReceiptUnitsInUse');
     eq(w.stock(p, ids.w1), 3, 'stock still 3');
     eq((await available(p)).length, 3, '3 units still Available');
     eq(invariantD7(), '', 'D7: 0 rows');

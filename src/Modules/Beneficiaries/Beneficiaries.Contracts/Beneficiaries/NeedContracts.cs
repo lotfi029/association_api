@@ -80,7 +80,9 @@ public sealed record ChangeNeedLineStatusCommand(Guid LineId, NeedLineStatusRequ
 
 /// <summary>A data-entry fix: a line nothing refers to (no money line, no document) - a recorded BR-007 exception; a need
 /// left with no line and no document goes with it. Otherwise 409 - cancel the line instead.</summary>
-public sealed record DeleteNeedLineCommand(Guid LineId) : ICommand;
+/// <summary>RVF: returns the stored paths of the documents removed with the need's last line - the endpoint deletes the
+/// files after commit, like every other attachment delete.</summary>
+public sealed record DeleteNeedLineCommand(Guid LineId) : ICommand<IReadOnlyList<string>>;
 
 public sealed record NeedEditRequest(string Priority, string? Notes);
 

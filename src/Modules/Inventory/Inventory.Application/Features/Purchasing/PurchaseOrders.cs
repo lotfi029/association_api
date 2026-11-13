@@ -178,6 +178,12 @@ internal sealed class CreatePurchaseOrderHandler(
             return Result.Failure<Guid>(scope.Error);
         }
 
+        Result active = await WarehouseActiveRule.EnsureActiveAsync(db, command.WarehouseId, ct); // RVF: never into an inactive warehouse
+        if (active.IsFailure)
+        {
+            return Result.Failure<Guid>(active.Error);
+        }
+
         if (command.SupplierId is { } supplierId && !await PurchaseOrderReads.SupplierIsActiveAsync(suppliers, supplierId, ct))
         {
             return Result.Failure<Guid>(PurchaseOrderErrors.SupplierNotFound);
@@ -254,6 +260,12 @@ internal sealed class UpdatePurchaseOrderHeaderHandler(
             if (newScope.IsFailure)
             {
                 return newScope;
+            }
+
+            Result active = await WarehouseActiveRule.EnsureActiveAsync(db, command.WarehouseId, ct); // RVF: never into an inactive warehouse
+            if (active.IsFailure)
+            {
+                return active;
             }
         }
 
@@ -449,7 +461,8 @@ internal sealed class SendPurchaseOrderValidator : AbstractValidator<SendPurchas
 
 /// <summary>Draft → Sent. A supplier is required (400 <c>PurchaseOrder.SupplierRequired</c>), and at least
 /// one line.</summary>
-internal sealed class SendPurchaseOrderHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class SendPurchaseOrderHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider, ISupplierDirectory suppliers)
     : ICommandHandler<SendPurchaseOrderCommand>
 {
     public async Task<Result> HandleAsync(SendPurchaseOrderCommand command, CancellationToken ct = default)
@@ -474,6 +487,12 @@ internal sealed class SendPurchaseOrderHandler(InventoryDbContext db, IWarehouse
         if (order.SupplierId is null)
         {
             return Result.Failure(PurchaseOrderErrors.SupplierRequired);
+        }
+
+        // RVF: the supplier may have been deactivated since the draft was written.
+        if (!await PurchaseOrderReads.SupplierIsActiveAsync(suppliers, order.SupplierId.Value, ct))
+        {
+            return Result.Failure(PurchaseOrderErrors.SupplierNotFound);
         }
 
         if (!await db.PurchaseOrderLines.AnyAsync(l => l.PurchaseOrderId == order.Id, ct))

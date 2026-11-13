@@ -146,6 +146,12 @@ internal sealed class CreateLendingHandler(
             return scope.Error;
         }
 
+        Result active = await WarehouseActiveRule.EnsureActiveAsync(db, command.WarehouseId, ct); // RVF: never into an inactive warehouse
+        if (active.IsFailure)
+        {
+            return active.Error;
+        }
+
         if (await LendingWrites.EnsureMainWarehouseAsync(db, command.WarehouseId, ct) is { IsFailure: true } main)
         {
             return main.Error;
@@ -203,6 +209,8 @@ internal sealed class UpdateLendingValidator : AbstractValidator<UpdateLendingCo
             .Must(p => p?.Trim() != LendingPurpose.Hidden).WithMessage("اكتب سبب الإعارة؛ هذا النص يظهر لمن لا يملك صلاحية البيانات الصحية ولا يُحفظ سببًا.");
         RuleFor(c => c.PeriodType).Must(p => EnumInput.TryParseDefined<LendingPeriodType>(p, out _)).WithMessage("نوع المدة غير صالح.");
         RuleFor(c => c.ReceiverName).NotEmpty().WithMessage("اسم المستلم مطلوب.").MaximumLength(150);
+        RuleFor(c => c.ReceiverNationalId).MaximumLength(20); // RVF: the column holds 20 - a longer value was a 500
+        RuleFor(c => c.ReceiverPhone).MaximumLength(30);
         RuleFor(c => c.Notes).MaximumLength(1000);
     }
 }
@@ -268,6 +276,12 @@ internal sealed class AddLendingItemHandler(InventoryDbContext db, IWarehouseCon
         if (scope.IsFailure)
         {
             return scope.Error;
+        }
+
+        Result active = await WarehouseActiveRule.EnsureActiveAsync(db, lending.WarehouseId, ct); // RVF: never into an inactive warehouse
+        if (active.IsFailure)
+        {
+            return active.Error;
         }
 
         if (lending.Status != LendingStatus.Draft)
@@ -391,6 +405,12 @@ internal sealed class HandOverLendingHandler(
         if (scope.IsFailure)
         {
             return scope;
+        }
+
+        Result active = await WarehouseActiveRule.EnsureActiveAsync(db, lending.WarehouseId, ct); // RVF: never into an inactive warehouse
+        if (active.IsFailure)
+        {
+            return active;
         }
 
         if (lending.Status != LendingStatus.Draft)

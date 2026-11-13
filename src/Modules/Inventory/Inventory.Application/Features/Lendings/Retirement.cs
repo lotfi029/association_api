@@ -48,6 +48,12 @@ internal sealed class CreateRetirementRequestHandler(
             return scope.Error;
         }
 
+        Result active = await WarehouseActiveRule.EnsureActiveAsync(db, command.WarehouseId, ct); // RVF: never into an inactive warehouse
+        if (active.IsFailure)
+        {
+            return active.Error;
+        }
+
         EnumInput.TryParseDefined(command.Reason, out RetirementReason reason);
         DisposalMethod? disposal = command.DisposalMethod is not null && EnumInput.TryParseDefined(command.DisposalMethod, out DisposalMethod d) ? d : null;
         var employeeId = Guid.Parse(currentUser.UserId!);

@@ -35,5 +35,17 @@ internal static class WarehouseKitchenLink
         // FIX-3 (C3): an open purchase order delivers into this warehouse - the kitchen link must not move under it.
         || await db.PurchaseOrders.AnyAsync(p => p.WarehouseId == warehouseId
             && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.Sent || p.Status == PurchaseOrderStatus.PartiallyReceived), ct);
+
+    /// <summary>RVF: what keeps a warehouse from being deactivated - everything <see cref="IsLockedAsync"/> checks, plus the
+    /// lendable units it holds or lends from and its open lendings and pending retirement requests. Same org-wide reasoning.</summary>
+    public static async Task<bool> HasOpenItemsAsync(InventoryDbContext db, Guid warehouseId, CancellationToken ct) =>
+        await IsLockedAsync(db, warehouseId, ct)
+        || await db.LendableUnits.AnyAsync(u => u.WarehouseId == warehouseId
+            && (u.Status == Domain.Lending.LendableUnitStatus.Available || u.Status == Domain.Lending.LendableUnitStatus.UnderMaintenance
+                || u.Status == Domain.Lending.LendableUnitStatus.PendingRetirement), ct)
+        || await db.Lendings.AnyAsync(l => l.WarehouseId == warehouseId
+            && (l.Status == Domain.Lending.LendingStatus.Draft || l.Status == Domain.Lending.LendingStatus.Active
+                || l.Status == Domain.Lending.LendingStatus.PartiallyReturned), ct)
+        || await db.RetirementRequests.AnyAsync(r => r.WarehouseId == warehouseId && r.Status == Domain.Lending.RetirementStatus.Pending, ct);
 #pragma warning restore AMS0002
 }

@@ -101,7 +101,7 @@ for (const c of extraChecked) console.log(`  extra lock after readiness: ${c}`);
 
 // ---------------- Finance rev. 2 (plan §6): the money-approval lock order ----------------
 // Rule: payroll posting (PayrollLock) → document row (TransactionLock) → sponsorship (SponsorshipLedger.LockAsync) →
-// settled entry / entry (EntryLock.LockAsync) → loan + installments (LoanLedger.LockAsync / ReturnPayoutAsync) → accounts
+// sponsor key (SponsorLock.AcquireAsync, RVF) → settled entry / entry (EntryLock.LockAsync) → loan + installments (LoanLedger.LockAsync / ReturnPayoutAsync) → accounts
 // (LockAccountsAsync). In TransactionApproval.cs the text order must be document → sponsorship → loan → entry → accounts
 // (a document carries at most one of the three, CK_FinancialTransactions_OneLink); in every other Finance handler (each
 // HandleAsync segment) no lock may come after one that ranks lower. An entry approval takes the entry before the loan.
@@ -112,6 +112,7 @@ const RANK = [
   ['PayrollLock.LockAsync(', 0],
   ['TransactionLock.LockAsync(', 1],
   ['SponsorshipLedger.LockAsync(', 2],
+  ['SponsorLock.AcquireAsync(', 2], // RVF (H3): the per-sponsor key - after the document (and sponsorship row), before accounts
   ['EntryLock.LockAsync(', 3],
   ['LoanLedger.LockAsync(', 4],
   ['LoanLedger.ReturnPayoutAsync(', 4],

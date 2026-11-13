@@ -83,14 +83,19 @@ internal sealed class FamilyLendingEndpoints : IEndpoint
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
         // The need-line links («إعارة LND_… · منذ … · لدى المستفيد») for the needs tab - one read for the household's lines.
-        g.MapGet("/need-links", async (Guid id, BeneficiariesDbContext db, ILendingDirectory lendings, CancellationToken ct) =>
+        g.MapGet("/need-links", async (Guid id, BeneficiariesDbContext db, ILendingDirectory lendings, BuildingBlocks.ICurrentUser currentUser, CancellationToken ct) =>
         {
             if (await HouseholdAsync(db, id, ct) is not { } ids)
             {
                 return NotFound();
             }
 
-            List<Guid> lines = await db.NeedLines.Where(l => db.Needs.Any(n => n.Id == l.NeedId && ids.Contains(n.FamilyId))).Select(l => l.Id).ToListAsync(ct);
+            // RVF (H6): a medical line is hidden from a reader without Members.Health - exactly like /needs (F4).
+            bool health = currentUser.HasPermission(BeneficiariesPermissions.Members.Health);
+            IQueryable<Guid> sensitive = SensitiveNeeds.LineIds(db);
+            List<Guid> lines = await db.NeedLines
+                .Where(l => db.Needs.Any(n => n.Id == l.NeedId && ids.Contains(n.FamilyId)) && (health || !sensitive.Contains(l.Id)))
+                .Select(l => l.Id).ToListAsync(ct);
             return Results.Ok(await lendings.GetNeedLineLinksAsync(lines, ct));
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 

@@ -12,7 +12,7 @@ namespace Inventory.Application.Features.Lookups;
 internal sealed class GetEmployeeNamesValidator : AbstractValidator<GetEmployeeNamesQuery>
 {
     public GetEmployeeNamesValidator() =>
-        RuleFor(q => q.Ids).Must(ids => ids.Count <= 200).WithMessage("Ids must not contain more than 200 entries.");
+        RuleFor(q => q.Ids).Must(ids => ids.Count <= 200).WithMessage("حتى 200 معرّف في الطلب الواحد.");
 }
 
 /// <summary>Inventory.Warehouses.View - resolves a document actor's name by id (received/issued

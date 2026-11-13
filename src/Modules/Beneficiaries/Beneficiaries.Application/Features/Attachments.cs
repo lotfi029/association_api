@@ -216,6 +216,8 @@ internal sealed class RemoveAttachmentHandler(BeneficiariesDbContext db, ICurren
             return Result.Failure<string>(FamilyErrors.AttachmentNotFound);
         }
 
+        // RVF: a need document's link is removed as a TRACKED delete (audited), never by the database cascade unseen.
+        db.NeedDocuments.RemoveRange(await db.NeedDocuments.Where(d => d.AttachmentId == attachment.Id).ToListAsync(ct));
         db.Attachments.Remove(attachment);
         await db.SaveChangesAsync(ct);
         return Result.Success(attachment.StoragePath);

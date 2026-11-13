@@ -30,6 +30,9 @@ internal static class SponsorshipOwed
     /// <summary>The sponsorships whose Open installments are owed, in the caller's fund scope (or one fund).</summary>
     public static IQueryable<Sponsorship> Query(FinanceDbContext db, IFundContext fundContext, Guid? fundId) =>
         db.Sponsorships.AsNoTracking().ApplyFundScope(fundContext)
+            // RVF (H4): installments are the legacy model only - a sponsorship converted to monthly keeps its old Open rows
+            // (BR-007), and they must never read as owed or late.
+            .Where(s => s.Model == SponsorshipModel.Legacy)
             .Where(s => s.Status == SponsorshipStatus.Active || s.Status == SponsorshipStatus.Suspended || s.Status == SponsorshipStatus.Cancelled)
             .Where(s => fundId == null || s.FundId == fundId);
 }

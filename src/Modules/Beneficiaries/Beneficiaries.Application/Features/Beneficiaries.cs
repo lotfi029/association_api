@@ -349,6 +349,7 @@ internal sealed class AddBeneficiaryHandler(BeneficiariesDbContext db, ICurrentU
 {
     public async Task<Result<Guid>> HandleAsync(AddBeneficiaryCommand command, CancellationToken ct = default)
     {
+        await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(command.FamilyId)], ct); // RVF: the family key first - every writer takes it before the row
         var family = await db.Families.Where(b => b.Id == command.FamilyId).Select(b => new { b.MergedIntoId }).FirstOrDefaultAsync(ct);
         if (family is null)
         {
@@ -415,6 +416,8 @@ internal sealed class UpdateBeneficiaryHandler(BeneficiariesDbContext db, ICurre
 {
     public async Task<Result> HandleAsync(UpdateBeneficiaryCommand command, CancellationToken ct = default)
     {
+        // RVF: family key → national-id key, the order AddBeneficiary uses (two writers never wait on each other in reverse).
+        await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(command.FamilyId)], ct);
         Beneficiary? member = await db.Beneficiaries.FirstOrDefaultAsync(m => m.Id == command.BeneficiaryId && m.FamilyId == command.FamilyId, ct);
         if (member is null)
         {

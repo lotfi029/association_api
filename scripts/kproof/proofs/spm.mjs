@@ -239,17 +239,20 @@ export default async function spm(f) {
     const line = await need(1500);
     eq(lineStatus(line), '2', 'saved «انتظار» (Waiting = 2)');
     const E = await sponsor('E');
-    await sponsorship(E, fam, 1200, { needLineId: line, markNeedSponsored: true });
+    const spE = await sponsorship(E, fam, 1200, { needLineId: line, markNeedSponsored: true });
     await waitStatus(line, '3');
     eq(lineStatus(line), '3', 'marked «مكفول» (InProgress = 3) by the checkbox');
     let n = (await api('GET', `/api/families/${fam}/sponsorship-needs`, admin)).find((x) => x.line.id === line);
     eq(num(n.covered), 1200, 'covered 1,200'); eq(num(n.uncovered), 300, 'uncovered 300');
     const F = await sponsor('F');
-    await sponsorship(F, fam, 300, { needLineId: line, markNeedSponsored: true }); // M1: an «مكفول» line still takes a sponsor
+    const spF = await sponsorship(F, fam, 300, { needLineId: line, markNeedSponsored: true }); // M1: an «مكفول» line still takes a sponsor
     n = (await api('GET', `/api/families/${fam}/sponsorship-needs`, admin)).find((x) => x.line.id === line);
     eq(num(n.covered), 1500, 'covered 1,500 (100 %)'); eq(num(n.uncovered), 0, 'nothing uncovered'); eq(n.sponsorships.length, 2, 'two linked sponsorships');
     const fl = (await api('GET', `/api/finance/sponsorship-needs/family/${fam}`, admin)).find((x) => x.lineId === line);
     eq(num(fl.covered), 1500, 'the Finance-gated read agrees');
+    // RVF (gap): the line can't be closed while a sponsorship on it runs - end both first.
+    await expectError('POST', `/api/need-lines/${line}/status`, admin, { status: 'Cancelled', note: 'KPROOF spm', markBeneficiaryWaiting: false, markFamilyWaiting: false }, 409, 'NeedLine.HasLiveUsage');
+    for (const sp of [spE, spF]) await api('POST', `/api/finance/sponsorships/${sp.id}/end?lastMonth=${cur}`, admin, { reason: 'KPROOF spm end' }, [204]);
     await api('POST', `/api/need-lines/${line}/status`, admin, { status: 'Cancelled', note: 'KPROOF spm', markBeneficiaryWaiting: false, markFamilyWaiting: false }, [200, 204]);
     await expectError('POST', '/api/finance/sponsorships', admin, { model: 2, sponsorSupplierId: F, familyId: fam, beneficiaryId: null, fundId, categoryId: null, monthlyAmount: 10, startMonth: cur, endMonth: null, needLineId: line, markNeedSponsored: false, notes: null }, 409, 'Sponsorship.NeedClosed');
     await expectError('POST', '/api/finance/sponsorships', admin, { model: 2, sponsorSupplierId: F, familyId: families[1], beneficiaryId: null, fundId, categoryId: null, monthlyAmount: 10, startMonth: cur, endMonth: null, needLineId: line, markNeedSponsored: false, notes: null }, 409, 'Sponsorship.NeedNotInFamily');

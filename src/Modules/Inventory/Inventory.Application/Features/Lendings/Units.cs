@@ -187,16 +187,21 @@ internal static class UnitEventMapping
 
 internal sealed class RegisterLendableUnitsValidator : AbstractValidator<RegisterLendableUnitsCommand>
 {
+    public const int MaxUnits = 500;
+
     public RegisterLendableUnitsValidator()
     {
         RuleFor(c => c.ProductId).NotEmpty();
         RuleFor(c => c.WarehouseId).NotEmpty();
         RuleFor(c => c.BatchId).NotEmpty();
-        RuleFor(c => c.Count).InclusiveBetween(1, 500).WithMessage("عدد الوحدات من 1 إلى 500.");
+        RuleFor(c => c.Count).InclusiveBetween(1, MaxUnits).WithMessage("عدد الوحدات من 1 إلى 500.");
         RuleFor(c => c.Condition).Must(s => EnumInput.TryParseDefined<UnitCondition>(s, out UnitCondition c) && c != UnitCondition.Damaged)
             .WithMessage("الحالة الفنية غير صالحة.");
         RuleFor(c => c.SerialNumbers).Must((c, s) => s is null || s.Count == 0 || s.Count == c.Count)
             .WithMessage("عدد الأرقام التسلسلية يجب أن يساوي عدد الوحدات.");
+        // RVF: each serial 1..100 characters (the column) - a longer one was a 500.
+        RuleForEach(c => c.SerialNumbers).Must(s => !string.IsNullOrWhiteSpace(s) && s.Trim().Length <= 100)
+            .WithMessage("الرقم التسلسلي من 1 إلى 100 حرف.");
         RuleFor(c => c.Notes).MaximumLength(500);
     }
 }
@@ -217,6 +222,12 @@ internal sealed class RegisterLendableUnitsHandler(
         if (scope.IsFailure)
         {
             return Result.Failure<IReadOnlyList<Guid>>(scope.Error);
+        }
+
+        Result active = await WarehouseActiveRule.EnsureActiveAsync(db, command.WarehouseId, ct); // RVF: never into an inactive warehouse
+        if (active.IsFailure)
+        {
+            return Result.Failure<IReadOnlyList<Guid>>(active.Error);
         }
 
         if (await db.Warehouses.AnyAsync(w => w.Id == command.WarehouseId && w.KitchenId != null, ct))
@@ -454,6 +465,19 @@ internal sealed class SetProductLendableHandler(
                             .Select(g => new { warehouseId = g.WarehouseId, batchId = g.BatchId, stock = g.Stock, units = g.Units }).ToList(),
                     },
                 });
+            }
+
+            // RVF: lending is main-warehouse only (D11) and a kitchen store never moves a lendable product (D12) - units made
+            // there would be stranded. And the same 500-unit ceiling the register route has.
+            Guid[] gapWarehouses = [.. gaps.Where(g => g.Stock > g.Units).Select(g => g.WarehouseId).Distinct()];
+            if (await db.Warehouses.AnyAsync(w => gapWarehouses.Contains(w.Id) && w.KitchenId != null, ct))
+            {
+                return Result.Failure<ProductLendableResult>(ProductErrors.LendableKitchenStoreStock);
+            }
+
+            if (gaps.Where(g => g.Stock > g.Units).Sum(g => g.Stock - g.Units) > RegisterLendableUnitsValidator.MaxUnits)
+            {
+                return Result.Failure<ProductLendableResult>(ProductErrors.LendableTooManyUnits);
             }
 
             var employeeId = Guid.Parse(currentUser.UserId!);

@@ -21,10 +21,10 @@ export default async function l2(w) {
   });
 
   await s.proof('2.2', 'a wheelchair line in a distribution → 400 Product.IsLendable (and in a transfer, an adjustment)', async () => {
-    const d = (await api('POST', '/api/inventory/distributions', t.admin, { familyId: ids.famA, warehouseId: ids.w1, distributionDate: today(), notes: 'KPROOF LR', source: 'Any', supplierId: null })).id;
-    await expectError('POST', `/api/inventory/distributions/${d}/items`, t.admin, { productId: ids.wheelchair, quantity: 1, overrideBatchId: null }, 400, 'Product.IsLendable');
-    const tr = (await api('POST', '/api/inventory/transfers', t.admin, { sourceWarehouseId: ids.w1, destinationWarehouseId: ids.w2, notes: 'KPROOF LR' })).id;
-    await expectError('POST', `/api/inventory/transfers/${tr}/items`, t.admin, { productId: ids.wheelchair, quantity: 1 }, 400, 'Product.IsLendable');
+    // INV2: a family issue and a transfer are stock entries; a lendable line is refused when the entry is created.
+    const line = [{ productId: ids.wheelchair, quantity: 1 }];
+    await expectError('POST', '/api/inventory/stock-entries', t.admin, { header: w.header({ entryType: 'Issue', purpose: 'Family', sourceWarehouseId: ids.w1, familyId: ids.famA, stockSource: 'Any' }), lines: line, submit: false }, 400, 'Product.IsLendable');
+    await expectError('POST', '/api/inventory/stock-entries', t.admin, { header: w.header({ entryType: 'Transfer', purpose: 'Transfer', sourceWarehouseId: ids.w1, targetWarehouseId: ids.w2 }), lines: line, submit: false }, 400, 'Product.IsLendable');
   });
 
   await s.proof('2.3', 'crutches received with the flag off (3, no units) → register 5 → 409; flag on without registering → 409 + gap', async () => {
@@ -73,7 +73,7 @@ export default async function l2(w) {
     await w.lendable(ids.bed, true);
     const rcv = await w.receipt(ids.w2, ids.d1, [[ids.bed, 2, 5000]]);
     eq((await w.units(ids.bed)).length, 2, 'two beds');
-    await api('PUT', `/api/inventory/receipts/${rcv}/cancel`, t.admin, { reason: 'KPROOF إلغاء' }, [204]);
+    await w.cancel(rcv, 'KPROOF إلغاء');
     eq((await w.units(ids.bed)).length, 0, 'voided units are not listed');
     eq(sql1(`select string_agg(distinct "Status"::text, ',') from inv."LendableUnits" where "ProductId"='${ids.bed}'`), '6', 'status Voided (6)');
     eq(w.stock(ids.bed, ids.w2), 0, 'stock reversed to 0');

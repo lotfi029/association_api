@@ -33,12 +33,24 @@ internal sealed class UpdateContributionKindHandler(InventoryDbContext db) : ICo
             return Result.Failure(ContributionKindErrors.NotFound);
         }
 
+        Result renamed = kind.Rename(command.NameAr); // RVF: the name was validated and then dropped (N3 OPEN row)
+        if (renamed.IsFailure)
+        {
+            return renamed;
+        }
+
         if (command.IsActive)
         {
             kind.Activate();
         }
         else
         {
+            if (kind.IsActive && kind.RoutesToInventory
+                && !await db.ContributionKinds.AnyAsync(k => k.Id != kind.Id && k.IsActive && k.RoutesToInventory, ct))
+            {
+                return Result.Failure(ContributionKindErrors.LastRouting);
+            }
+
             kind.Deactivate();
         }
 

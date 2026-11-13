@@ -34,7 +34,7 @@ internal sealed class AssignWarehouseKeeperValidator : AbstractValidator<AssignW
 // meaning here, and EnsureWarehouseInScopeAsync would incorrectly restrict who can assign a
 // warehouse's very first keeper. Recorded per CLAUDE.md's non-handler/handler suppression
 // tripwire.
-internal sealed class AssignWarehouseKeeperHandler(InventoryDbContext db, TimeProvider timeProvider)
+internal sealed class AssignWarehouseKeeperHandler(InventoryDbContext db, TimeProvider timeProvider, Hr.Contracts.IEmployeeDirectory employees)
     : ICommandHandler<AssignWarehouseKeeperCommand>
 {
     public async Task<Result> HandleAsync(AssignWarehouseKeeperCommand command, CancellationToken ct = default)
@@ -43,6 +43,12 @@ internal sealed class AssignWarehouseKeeperHandler(InventoryDbContext db, TimePr
         if (!warehouseExists)
         {
             return Result.Failure(WarehouseErrors.NotFound);
+        }
+
+        // RVF: an active employee only (a keeper id nobody can be).
+        if ((await employees.GetAsync([command.EmployeeId], ct)).FirstOrDefault() is not { IsActive: true })
+        {
+            return Result.Failure(WarehouseErrors.KeeperEmployeeNotFound);
         }
 
         bool alreadyAssigned = await db.WarehouseKeepers

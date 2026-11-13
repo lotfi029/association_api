@@ -3,7 +3,7 @@
 //   H1  a Pending retirement request with a quantity line blocks turning the product lendable (409, the number named)
 //   H2  approving such a request after the flag turned on (behind the guard) → 400 Product.IsLendable; stock unchanged
 //   H3  a confirmed return from a household, product turned lendable since → cancel 400 Product.IsLendable; D7 holds
-//   H4  a Draft lending on a medical need line whose line is then deleted: the purpose stays hidden without Health
+//   H4  a Draft lending on a medical need line: the line can't be deleted (RVF H5) and the purpose stays hidden without Health
 import { api, expectError, invariantD7, sql1, today, dayOffset } from './lrlib.mjs';
 import { eq, familyHead, ok, suite } from '../../../scripts/kproof/proofs/lib.mjs';
 
@@ -62,22 +62,16 @@ export default async function fix3(w) {
   await s.proof('H3', 'a household return confirmed, product turned lendable since → cancel 400 Product.IsLendable; D7 holds', async () => {
     const p = await product('سرير أطفال');
     await w.receipt(ids.w1, ids.d1, [[p, 3, 200]]);
-    const d = (await api('POST', '/api/inventory/distributions', t.admin, { familyId: famZ, warehouseId: ids.w1, distributionDate: today(), notes: 'KPROOF LR-FIX-3', source: 'Any', supplierId: null })).id;
-    await api('POST', `/api/inventory/distributions/${d}/items`, t.admin, { productId: p, quantity: 2, overrideBatchId: null });
-    await api('PUT', `/api/inventory/distributions/${d}/confirm`, t.admin, undefined, [204]);
-    const returnId = (await api('POST', '/api/inventory/returns', t.admin, {
-      direction: 'FromBeneficiary', familyId: famZ, supplierId: null, warehouseId: ids.w1, returnDate: today(), reason: 'KPROOF LR-FIX-3', sourceDistributionId: d, notes: null,
-    })).id;
-    await api('POST', `/api/inventory/returns/${returnId}/items`, t.admin, { productId: p, quantity: 2, batchId: null });
-    await api('PUT', `/api/inventory/returns/${returnId}/confirm`, t.admin, undefined, [204]);
+    const d = await w.entry({ entryType: 'Issue', purpose: 'Family', sourceWarehouseId: ids.w1, familyId: famZ, stockSource: 'Any' }, [{ productId: p, quantity: 2 }]);
+    const returnId = await w.entry({ entryType: 'Receipt', purpose: 'FamilyReturn', targetWarehouseId: ids.w1, familyId: famZ, sourceEntryId: d, reason: 'KPROOF LR-FIX-3' }, [{ productId: p, quantity: 2 }]);
     await w.lendable(p, true, true);
     eq(w.stock(p, ids.w1), 3, 'stock 3, three units registered');
-    await expectError('PUT', `/api/inventory/returns/${returnId}/cancel`, t.admin, { reason: 'KPROOF LR-FIX-3' }, 400, 'Product.IsLendable');
+    await expectError('POST', `/api/inventory/stock-entries/${returnId}/cancel`, t.admin, { reason: 'KPROOF LR-FIX-3' }, 400, 'Product.IsLendable');
     eq(w.stock(p, ids.w1), 3, 'stock still 3');
     eq(invariantD7(), '', 'D7: 0 rows');
   });
 
-  await s.proof('H4', 'a Draft lending on a medical need line, the line then deleted → the purpose stays hidden without Health', async () => {
+  await s.proof('H4', 'a Draft lending on a medical need line: the line can\'t be deleted (RVF H5), the purpose stays hidden without Health', async () => {
     const line = await api('POST', `/api/families/${famZ}/need-lines`, t.admin, {
       rootId: MEDICAL_ROOT, beneficiaryId: headZ, categoryId: MEDICAL_CAT, description: 'KPROOF ربو', quantity: 1, unit: null, unitCost: 100,
       frequency: 'OneTime', startDate: today(), neededBy: null, providerOrPlace: null, priority: 'Normal', status: 'Open', notes: null,
@@ -89,9 +83,11 @@ export default async function fix3(w) {
       isHistorical: false, notes: null, unitIds: [],
     }, [201]);
     eq((await api('GET', `/api/inventory/lendings/${d.id}`, t.sk)).lending.purpose, HIDDEN, 'hidden while the line exists');
-    await api('DELETE', `/api/need-lines/${line.lineId}`, t.admin, undefined, [200, 204]);
-    eq(sql1(`select count(*) from ben."NeedLines" where "Id"='${line.lineId}'`), '0', 'the line is gone');
-    eq((await api('GET', `/api/inventory/lendings/${d.id}`, t.sk)).lending.purpose, HIDDEN, 'still hidden after the delete');
+    // RVF (H5): a line a lending names can no longer be deleted; the fail-closed reading below still guards a line deleted
+    // before RVF (dev holds three such lendings - tools/proofs/need-line-orphans.sql).
+    await expectError('DELETE', `/api/need-lines/${line.lineId}`, t.admin, undefined, 409, 'NeedLine.Linked');
+    eq(sql1(`select count(*) from ben."NeedLines" where "Id"='${line.lineId}'`), '1', 'the line is kept');
+    eq((await api('GET', `/api/inventory/lendings/${d.id}`, t.sk)).lending.purpose, HIDDEN, 'still hidden');
     eq((await api('GET', `/api/inventory/lendings/${d.id}`, t.admin)).lending.purpose, purpose, 'Admin (Health) still reads it');
     await api('PUT', `/api/inventory/lendings/${d.id}/cancel`, t.admin, { reason: 'KPROOF LR-FIX-3' }, [204]);
   });

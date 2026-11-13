@@ -1,3 +1,4 @@
+using Beneficiaries.Domain.Errors;
 using SharedKernel;
 
 namespace Beneficiaries.Domain.Needs;
@@ -20,8 +21,20 @@ internal sealed class NeedDocument : Entity, IAuditable
     public DateOnly? DocumentDate { get; private set; }
     public string? Note { get; private set; }
 
-    public static NeedDocument Create(Guid needId, Guid? needLineId, Guid attachmentId, Guid documentTypeId, DateOnly? documentDate, string? note) =>
-        new()
+    /// <summary>RVF (DR rule): a factory returns <see cref="Result{T}"/> - ids present, the note within its column.</summary>
+    public static Result<NeedDocument> Create(Guid needId, Guid? needLineId, Guid attachmentId, Guid documentTypeId, DateOnly? documentDate, string? note)
+    {
+        if (needId == Guid.Empty || attachmentId == Guid.Empty || documentTypeId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        if (note is { Length: > NoteMax })
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        return new NeedDocument
         {
             NeedId = needId,
             NeedLineId = needLineId,
@@ -30,6 +43,7 @@ internal sealed class NeedDocument : Entity, IAuditable
             DocumentDate = documentDate,
             Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(),
         };
+    }
 
     public void MoveToNeed(Guid needId) => NeedId = needId;
 }

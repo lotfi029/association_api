@@ -63,7 +63,8 @@ public sealed record SponsorshipListTotals(int Count, int Active, decimal Receiv
 public sealed record SponsorshipPage(IReadOnlyList<SponsorshipSummary> Items, int TotalCount, int Page, int PageSize, SponsorshipListTotals Totals);
 
 public sealed record GetSponsorshipsQuery(
-    string? Status, Guid? SponsorId, Guid? FamilyId, bool OverdueOnly, int Page, int PageSize, Guid? BeneficiaryId = null, int? Model = null)
+    string? Status, Guid? SponsorId, Guid? FamilyId, bool OverdueOnly, int Page, int PageSize, Guid? BeneficiaryId = null, int? Model = null,
+    Guid? FundId = null)
     : IQuery<SponsorshipPage>;
 
 public sealed record GetSponsorshipQuery(Guid Id) : IQuery<SponsorshipDetail>;

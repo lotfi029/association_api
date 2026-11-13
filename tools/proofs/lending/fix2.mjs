@@ -64,12 +64,10 @@ export default async function fix2(w) {
   await s.proof('G1', 'distribution confirmed, product turned lendable since → cancel 400 Product.IsLendable; stock and D7 unchanged', async () => {
     const p = await product('كرسي حمام');
     await w.receipt(ids.w1, ids.d1, [[p, 3, 200]]);
-    const d = (await api('POST', '/api/inventory/distributions', t.admin, { familyId: famZ, warehouseId: ids.w1, distributionDate: today(), notes: 'KPROOF LR-FIX-2', source: 'Any', supplierId: null })).id;
-    await api('POST', `/api/inventory/distributions/${d}/items`, t.admin, { productId: p, quantity: 2, overrideBatchId: null });
-    await api('PUT', `/api/inventory/distributions/${d}/confirm`, t.admin, undefined, [204]);
+    const d = await w.entry({ entryType: 'Issue', purpose: 'Family', sourceWarehouseId: ids.w1, familyId: famZ, stockSource: 'Any' }, [{ productId: p, quantity: 2 }]);
     await w.lendable(p, true, true);
     eq(w.stock(p, ids.w1), 1, 'stock 1, one unit registered');
-    await expectError('PUT', `/api/inventory/distributions/${d}/cancel`, t.admin, { reason: 'KPROOF LR-FIX-2' }, 400, 'Product.IsLendable');
+    await expectError('POST', `/api/inventory/stock-entries/${d}/cancel`, t.admin, { reason: 'KPROOF LR-FIX-2' }, 400, 'Product.IsLendable');
     eq(w.stock(p, ids.w1), 1, 'stock still 1');
     eq(invariantD7(), '', 'D7: 0 rows');
   });
@@ -77,14 +75,10 @@ export default async function fix2(w) {
   await s.proof('G2', 'ToSupplier return confirmed, product turned lendable since → cancel 400 Product.IsLendable; D7 holds', async () => {
     const p = await product('مرتبة هوائية');
     await w.receipt(ids.w1, ids.d1, [[p, 3, 200]]);
-    const returnId = (await api('POST', '/api/inventory/returns', t.admin, {
-      direction: 'ToSupplier', familyId: null, supplierId: ids.d1, warehouseId: ids.w1, returnDate: today(), reason: 'KPROOF LR-FIX-2', sourceDistributionId: null, notes: null,
-    })).id;
-    await api('POST', `/api/inventory/returns/${returnId}/items`, t.admin, { productId: p, quantity: 2, batchId: null });
-    await api('PUT', `/api/inventory/returns/${returnId}/confirm`, t.admin, undefined, [204]);
+    const returnId = await w.entry({ entryType: 'Issue', purpose: 'SupplierReturn', sourceWarehouseId: ids.w1, supplierId: ids.d1, reason: 'KPROOF LR-FIX-2' }, [{ productId: p, quantity: 2 }]);
     await w.lendable(p, true, true);
     eq(w.stock(p, ids.w1), 1, 'stock 1, one unit registered');
-    await expectError('PUT', `/api/inventory/returns/${returnId}/cancel`, t.admin, { reason: 'KPROOF LR-FIX-2' }, 400, 'Product.IsLendable');
+    await expectError('POST', `/api/inventory/stock-entries/${returnId}/cancel`, t.admin, { reason: 'KPROOF LR-FIX-2' }, 400, 'Product.IsLendable');
     eq(w.stock(p, ids.w1), 1, 'stock still 1');
     eq(invariantD7(), '', 'D7: 0 rows');
   });
@@ -98,7 +92,7 @@ export default async function fix2(w) {
     await w.receipt(ids.w1, ids.d1, [[p, 1, 300]]);
     eq(sql1(`select count(*) from inv."Stock" where "ProductId"='${p}' and "WarehouseId"='${ids.w1}'`), '1', 'one batch');
     eq(w.stock(p, ids.w1), 5, 'stock 5');
-    await api('PUT', `/api/inventory/receipts/${r}/cancel`, t.admin, { reason: 'KPROOF LR-FIX-2' }, [204]);
+    await w.cancel(r, 'KPROOF LR-FIX-2');
     eq(w.stock(p, ids.w1), 1, 'stock 1');
     eq((await available(p)).length, 1, '1 unit Available');
     eq(invariantD7(), '', 'D7: 0 rows');

@@ -110,6 +110,10 @@ internal sealed class SponsorMonthCredit
     public bool IsCancelled { get; private set; }
     public DateTime? CancelledAtUtc { get; private set; }
     public Guid? CancelledBy { get; private set; }
+
+    /// <summary>RVF (H2): why it was cancelled when a system step did it (a reversed payment); null for a manual cancel.</summary>
+    public string? CancelReason { get; private set; }
+
     public Guid? CreatedBy { get; private set; }
     public DateTime CreatedAtUtc { get; private set; }
 
@@ -146,16 +150,24 @@ internal sealed class SponsorMonthCredit
         };
     }
 
-    public Result Cancel(Guid by, DateTime nowUtc)
+    public const int CancelReasonMax = 300;
+
+    public Result Cancel(Guid by, DateTime nowUtc, string? reason = null)
     {
         if (IsCancelled)
         {
             return SponsorshipErrors.CreditCancelled;
         }
 
+        if (reason is { Length: > CancelReasonMax })
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
         IsCancelled = true;
         CancelledBy = by;
         CancelledAtUtc = nowUtc;
+        CancelReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();
         return Result.Success();
     }
 }

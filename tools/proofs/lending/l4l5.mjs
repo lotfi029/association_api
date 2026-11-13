@@ -86,9 +86,7 @@ export default async function l4l5(w) {
     await w.receipt(ids.w1, ids.d1, [[ids.blanket, 10, 50]]);
     const batch = sql1(`select "BatchId" from inv."Stock" where "ProductId"='${ids.blanket}' and "WarehouseId"='${ids.w1}' limit 1`);
     const req = (await api('POST', '/api/inventory/retirement-requests', t.sk, { warehouseId: ids.w1, reason: 'Expired', details: null, disposalMethod: 'Scrap', unitIds: [], lines: [{ productId: ids.blanket, batchId: batch, quantity: 8 }] }, [201])).id;
-    const d = (await api('POST', '/api/inventory/distributions', t.admin, { familyId: ids.famA, warehouseId: ids.w1, distributionDate: today(), notes: 'KPROOF LR', source: 'Any', supplierId: null })).id;
-    await api('POST', `/api/inventory/distributions/${d}/items`, t.admin, { productId: ids.blanket, quantity: 5, overrideBatchId: null });
-    await api('PUT', `/api/inventory/distributions/${d}/confirm`, t.admin, undefined, [204]);
+    await w.entry({ entryType: 'Issue', purpose: 'Family', sourceWarehouseId: ids.w1, familyId: ids.famA, stockSource: 'Any' }, [{ productId: ids.blanket, quantity: 5 }]);
     await expectError('PUT', `/api/inventory/retirement-requests/${req}/approve`, t.im, {}, 409, 'Retirement.InsufficientStock');
     const req2 = (await api('POST', '/api/inventory/retirement-requests', t.sk, { warehouseId: ids.w1, reason: 'Expired', details: null, disposalMethod: 'Scrap', unitIds: [], lines: [{ productId: ids.blanket, batchId: batch, quantity: 5 }] }, [201])).id;
     await api('PUT', `/api/inventory/retirement-requests/${req2}/approve`, t.im, {}, [204]);

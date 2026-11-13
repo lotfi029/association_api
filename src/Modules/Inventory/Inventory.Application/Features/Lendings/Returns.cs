@@ -69,6 +69,12 @@ internal sealed class RecordLendingReturnHandler(
             return scope.Error;
         }
 
+        Result active = await WarehouseActiveRule.EnsureActiveAsync(db, command.WarehouseId, ct); // RVF: never into an inactive warehouse
+        if (active.IsFailure)
+        {
+            return active.Error;
+        }
+
         if (await LendingWrites.EnsureMainWarehouseAsync(db, command.WarehouseId, ct) is { IsFailure: true } main)
         {
             return main.Error;

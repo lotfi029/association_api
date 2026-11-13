@@ -179,7 +179,7 @@ internal sealed class LendingEndpoints : IEndpoint
             byte[]? content = await BoundedStreamReader.ReadAsync(file.OpenReadStream(), fileOptions.Value.MaxUploadBytes, ct);
             if (content is null)
             {
-                return Results.Problem(statusCode: 413, title: "File too large");
+                return Results.Problem(statusCode: 413, title: "File.TooLarge", detail: "حجم الملف أكبر من المسموح.");
             }
 
             Result<Guid> result = await handler.HandleAsync(new UploadLendingAttachmentCommand("Lending", id, kind ?? "Pledge", content, file.FileName), ct);
@@ -208,7 +208,7 @@ internal sealed class LendingEndpoints : IEndpoint
             byte[]? content = await BoundedStreamReader.ReadAsync(file.OpenReadStream(), fileOptions.Value.MaxUploadBytes, ct);
             if (content is null)
             {
-                return Results.Problem(statusCode: 413, title: "File too large");
+                return Results.Problem(statusCode: 413, title: "File.TooLarge", detail: "حجم الملف أكبر من المسموح.");
             }
 
             Result<Guid> result = await handler.HandleAsync(new UploadLendingAttachmentCommand("LendingReturn", id, "Photo", content, file.FileName), ct);
@@ -263,7 +263,7 @@ internal sealed class LendingEndpoints : IEndpoint
             byte[]? content = await BoundedStreamReader.ReadAsync(file.OpenReadStream(), fileOptions.Value.MaxUploadBytes, ct);
             if (content is null)
             {
-                return Results.Problem(statusCode: 413, title: "File too large");
+                return Results.Problem(statusCode: 413, title: "File.TooLarge", detail: "حجم الملف أكبر من المسموح.");
             }
 
             Result<Guid> result = await handler.HandleAsync(new UploadLendingAttachmentCommand("RetirementRequest", id, kind ?? "Photo", content, file.FileName), ct);

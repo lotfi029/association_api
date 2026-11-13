@@ -295,6 +295,13 @@ internal sealed class ActivateSponsorshipHandler(
             return Result.Failure(SponsorshipErrors.InvalidTransition);
         }
 
+        // RVF: the parties are checked for both models - a Monthly draft used to skip them.
+        Result parties = await SponsorshipChecks.PartiesAsync(db, suppliers, beneficiaries, s.SponsorSupplierId, s.FamilyId, s.BeneficiaryId, ct);
+        if (parties.IsFailure)
+        {
+            return parties;
+        }
+
         if (s.IsMonthly)
         {
             // SPM (M4): a converted Monthly draft is activated with no schedule.
@@ -306,12 +313,6 @@ internal sealed class ActivateSponsorshipHandler(
 
             await db.SaveChangesAsync(ct);
             return Result.Success();
-        }
-
-        Result parties = await SponsorshipChecks.PartiesAsync(db, suppliers, beneficiaries, s.SponsorSupplierId, s.FamilyId, s.BeneficiaryId, ct);
-        if (parties.IsFailure)
-        {
-            return parties;
         }
 
         if (s.EndDate is DateOnly end)
@@ -535,14 +536,19 @@ internal sealed class ResumeSponsorshipHandler(FinanceDbContext db, IFundContext
 
 internal sealed class CancelSponsorshipValidator : AbstractValidator<CancelSponsorshipCommand>
 {
-    public CancelSponsorshipValidator() => RuleFor(c => c.Reason).NotEmpty().WithMessage("سبب الإلغاء مطلوب.").MaximumLength(500);
+    public CancelSponsorshipValidator()
+    {
+        RuleFor(c => c.Reason).NotEmpty().WithMessage("سبب الإلغاء مطلوب.").MaximumLength(500);
+        // RVF: a month outside 2000-2100 is a typing mistake, never a real last month.
+        RuleFor(c => c.LastMonth).Must(m => m is null || m.Value.Year is >= 2000 and <= 2100).WithMessage("أدخل شهرًا صحيحًا.");
+    }
 }
 
 /// <summary>Finance.Sponsorships.Manage. → Cancelled, with a reason: every future installment not fully paid - partly paid
 /// included (FIN-FIX-1 C1) - is Cancelled, keeping what it received (<see cref="SponsorshipLedger.ParkUnpaid"/>); refused
 /// while a payment is PendingApproval (409 <c>Sponsorship.HasPendingPayments</c>). Credit left over stays on the sponsorship
 /// («رصيد دائن»); there is no refund path in v1 (R7 default).</summary>
-internal sealed class CancelSponsorshipHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider) : ICommandHandler<CancelSponsorshipCommand>
+internal sealed class CancelSponsorshipHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider) : ICommandHandler<CancelSponsorshipCommand>
 {
     public async Task<Result> HandleAsync(CancelSponsorshipCommand command, CancellationToken ct = default)
     {
@@ -555,7 +561,7 @@ internal sealed class CancelSponsorshipHandler(FinanceDbContext db, IFundContext
         if (state.Sponsorship.IsMonthly)
         {
             // SPM (M4): a Monthly sponsorship never runs the installment logic.
-            return await MonthlyLifecycle.CancelAsync(db, state.Sponsorship, command.Reason, command.LastMonth ?? MonthlyLifecycle.Today(timeProvider), timeProvider, ct);
+            return await MonthlyLifecycle.CancelAsync(db, state.Sponsorship, command.Reason, command.LastMonth ?? MonthlyLifecycle.Today(timeProvider), MonthlyUser.Id(currentUser), timeProvider, ct);
         }
 
         if (state.Sponsorship.Status is SponsorshipStatus.Completed or SponsorshipStatus.Cancelled)
@@ -582,14 +588,19 @@ internal sealed class CancelSponsorshipHandler(FinanceDbContext db, IFundContext
 
 internal sealed class CompleteSponsorshipValidator : AbstractValidator<CompleteSponsorshipCommand>
 {
-    public CompleteSponsorshipValidator() => RuleFor(c => c.Reason).NotEmpty().WithMessage("سبب الإنهاء مطلوب.").MaximumLength(500);
+    public CompleteSponsorshipValidator()
+    {
+        RuleFor(c => c.Reason).NotEmpty().WithMessage("سبب الإنهاء مطلوب.").MaximumLength(500);
+        // RVF: a month outside 2000-2100 is a typing mistake, never a real last month.
+        RuleFor(c => c.LastMonth).Must(m => m is null || m.Value.Year is >= 2000 and <= 2100).WithMessage("أدخل شهرًا صحيحًا.");
+    }
 }
 
 /// <summary>Finance.Sponsorships.Manage. Manual completion (plan §2): the remaining unpaid installments are Waived, with a
 /// reason; refused while installments are unpaid unless <c>WaiveRemaining</c> is true (409 <c>Sponsorship.HasUnpaid</c>), and
 /// while a payment is pending. BS-A5: old credit no longer blocks it (decision 6 - it stays as history). The only way an
 /// open-ended sponsorship ends besides Cancel.</summary>
-internal sealed class CompleteSponsorshipHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider) : ICommandHandler<CompleteSponsorshipCommand>
+internal sealed class CompleteSponsorshipHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider) : ICommandHandler<CompleteSponsorshipCommand>
 {
     public async Task<Result> HandleAsync(CompleteSponsorshipCommand command, CancellationToken ct = default)
     {
@@ -602,7 +613,7 @@ internal sealed class CompleteSponsorshipHandler(FinanceDbContext db, IFundConte
         if (state.Sponsorship.IsMonthly)
         {
             // SPM (M4): a Monthly sponsorship never runs the installment logic.
-            return await MonthlyLifecycle.EndAsync(db, state.Sponsorship, command.Reason, command.LastMonth ?? MonthlyLifecycle.Today(timeProvider), timeProvider, ct);
+            return await MonthlyLifecycle.EndAsync(db, state.Sponsorship, command.Reason, command.LastMonth ?? MonthlyLifecycle.Today(timeProvider), MonthlyUser.Id(currentUser), timeProvider, ct);
         }
 
         if (state.Sponsorship.Status is not (SponsorshipStatus.Active or SponsorshipStatus.Suspended))

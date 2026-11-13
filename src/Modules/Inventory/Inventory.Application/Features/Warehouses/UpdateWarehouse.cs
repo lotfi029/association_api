@@ -20,7 +20,7 @@ internal sealed class UpdateWarehouseValidator : AbstractValidator<UpdateWarehou
         RuleFor(c => c.Code).NotEmpty().MaximumLength(50);
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.WarehouseType).Must(s => EnumInput.TryParseDefined<WarehouseType>(s, out _))
-            .WithMessage("WarehouseType must be a valid warehouse type.");
+            .WithMessage("اختر نوع المخزن.");
         RuleFor(c => c.Address).MaximumLength(300);
         RuleFor(c => c.Notes).MaximumLength(500);
     }

@@ -79,25 +79,19 @@ internal sealed class ExpiryAlertJob(
         DateOnly today = OrganizationCalendar.ToLocalDate(now);
         DateOnly warningHorizon = today.AddDays(warningDays);
 
+        // RVF: one set-based read of the batches still to notify - in the window, not yet notified, with stock somewhere
+        // (every batch that ever expired was loaded and probed one query each before).
         List<ProductBatch> candidates = await db.ProductBatches
-            .Where(b => b.ExpiryDate != null && b.ExpiryDate <= warningHorizon)
+            .Where(b => b.ExpiryDate != null && b.ExpiryDate <= warningHorizon && b.ExpiryNotifiedAt == null
+                && db.Stock.Any(s => s.BatchId == b.Id && s.Quantity > 0))
             .ToListAsync(ct);
 
         int raised = 0;
         foreach (ProductBatch batch in candidates)
         {
-            bool hasStock = await db.Stock.AnyAsync(s => s.BatchId == batch.Id && s.Quantity > 0, ct);
-            if (!hasStock)
-            {
-                continue;
-            }
-
-            if (batch.ExpiryNotifiedAt is null)
-            {
-                db.Outbox().Enqueue(new StockExpiringSoon(Guid.CreateVersion7(), now, batch.Id, batch.ProductId, batch.ExpiryDate!.Value));
-                batch.MarkExpiryNotified(now.UtcDateTime);
-                raised++;
-            }
+            db.Outbox().Enqueue(new StockExpiringSoon(Guid.CreateVersion7(), now, batch.Id, batch.ProductId, batch.ExpiryDate!.Value));
+            batch.MarkExpiryNotified(now.UtcDateTime);
+            raised++;
         }
 
         // A batch whose expiry no longer falls within the window (extended by a data correction)

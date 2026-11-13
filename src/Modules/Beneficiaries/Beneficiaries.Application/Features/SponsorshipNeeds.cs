@@ -58,6 +58,30 @@ internal sealed class SponsorshipNeedSponsoredHandler(
 {
     public const string NotePrefix = "كُفل البند عبر ";
 
+    /// <summary>RVF (gap): a Waiting line that becomes «مكفول» takes back the waiting mark IT put on its person / family - only
+    /// when their waiting reason is this line's (its note, or the fixed medical reason) and no other line of theirs still waits.
+    /// A mark set by hand for another reason is left alone.</summary>
+    private async Task ClearWaitingSetByAsync(Need need, Guid lineId, string waitingNote, DateOnly today, CancellationToken ct)
+    {
+        bool Ours(string? reason) => reason == waitingNote || reason == NeedWaiting.SensitiveReason || reason == NeedWaiting.AddedWaitingReason;
+        if (need.BeneficiaryId is Guid pid
+            && await db.Beneficiaries.FirstOrDefaultAsync(b => b.Id == pid && b.IsWaiting, ct) is { } person
+            && Ours(person.WaitingReason)
+            && !await db.NeedLines.AnyAsync(l => l.Id != lineId && l.Status == NeedLineStatus.Waiting
+                && db.Needs.Any(n => n.Id == l.NeedId && n.BeneficiaryId == pid), ct))
+        {
+            person.SetWaiting(false, today, null);
+        }
+
+        Domain.Family family = await db.Families.FirstAsync(f => f.Id == need.FamilyId, ct);
+        if (family.Status == Domain.FamilyStatus.Waiting && Ours(family.StatusReason)
+            && !await db.NeedLines.AnyAsync(l => l.Id != lineId && l.Status == NeedLineStatus.Waiting
+                && db.Needs.Any(n => n.Id == l.NeedId && n.FamilyId == family.Id), ct))
+        {
+            family.ChangeStatus(Domain.FamilyStatus.Active, today, null);
+        }
+    }
+
     public async Task HandleAsync(SponsorshipNeedSponsored @event, CancellationToken ct)
     {
         Result<(NeedLine Line, Need Need)> loaded = await NeedWrites.LoadLineAsync(db, @event.NeedLineId, health: true, ct);
@@ -73,7 +97,14 @@ internal sealed class SponsorshipNeedSponsoredHandler(
             return;
         }
 
-        line.ChangeStatus(NeedLineStatus.InProgress, OrganizationCalendar.Today(timeProvider), NotePrefix + @event.SponsorshipNumber);
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
+        string? waitingNote = line.Status == NeedLineStatus.Waiting ? line.StatusNote : null;
+        line.ChangeStatus(NeedLineStatus.InProgress, today, NotePrefix + @event.SponsorshipNumber);
+        if (waitingNote is not null)
+        {
+            await ClearWaitingSetByAsync(need, line.Id, waitingNote, today, ct);
+        }
+
         await NeedWrites.RecomputeAsync(db, need, ct);
     }
 }

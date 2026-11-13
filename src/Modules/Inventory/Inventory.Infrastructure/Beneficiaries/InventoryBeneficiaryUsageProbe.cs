@@ -33,8 +33,10 @@ internal sealed class InventoryPersonUsageProbe(InventoryDbContext db) : IBenefi
         new("المخزون", "إعارات", await db.Lendings.CountAsync(l => l.BeneficiaryId == memberId, ct),
             await db.Lendings.CountAsync(l => l.BeneficiaryId == memberId && l.Status == Domain.Lending.LendingStatus.Cancelled, ct)),
         // INV2 review S4 K-3: a stock entry may name the person it was for.
-        new("المخزون", "حركات مخزون", await db.StockEntries.CountAsync(e => e.BeneficiaryId == memberId && e.IsActive, ct),
-            await db.StockEntries.CountAsync(e => e.BeneficiaryId == memberId && e.IsActive && e.Status == StockEntryStatus.Cancelled, ct)),
+        // RVF: every entry naming the person, a discarded (inactive) draft included - it still holds the id (the probe rule:
+        // count every status); discarded drafts are reported with the cancelled share.
+        new("المخزون", "حركات مخزون", await db.StockEntries.CountAsync(e => e.BeneficiaryId == memberId, ct),
+            await db.StockEntries.CountAsync(e => e.BeneficiaryId == memberId && (!e.IsActive || e.Status == StockEntryStatus.Cancelled), ct)),
     ];
 #pragma warning restore AMS0002
 

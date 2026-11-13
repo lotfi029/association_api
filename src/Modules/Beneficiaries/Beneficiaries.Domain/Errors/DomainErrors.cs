@@ -10,6 +10,7 @@ internal static class DomainErrors
     public static readonly Error NameRequired = Error.BadRequest("Domain.NameRequired", "A name is required.");
     public static readonly Error IdRequired = Error.BadRequest("Domain.IdRequired", "A required id is missing.");
     public static readonly Error NumberRequired = Error.BadRequest("Domain.NumberRequired", "A number is required.");
+    public static readonly Error ValueOutOfRange = Error.BadRequest("Domain.ValueOutOfRange", "A value is out of its allowed range."); // RVF: the shared DR code
 
     public static readonly Error IncomeNegative = Error.BadRequest("Family.IncomeNegative", "The monthly income cannot be negative.");
     public static readonly Error AmountNegative = Error.BadRequest("FamilyMoney.AmountNegative", "An amount cannot be negative.");

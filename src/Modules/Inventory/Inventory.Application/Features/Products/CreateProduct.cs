@@ -26,13 +26,13 @@ internal sealed class CreateProductHandler(InventoryDbContext db) : ICommandHand
 {
     public async Task<Result<Guid>> HandleAsync(CreateProductCommand command, CancellationToken ct = default)
     {
-        if (!await db.ProductCategories.AnyAsync(c => c.Id == command.CategoryId, ct))
+        if (!await db.ProductCategories.AnyAsync(c => c.Id == command.CategoryId && c.IsActive, ct)) // RVF: an active category
         {
             return Result.Failure<Guid>(ProductErrors.CategoryNotFound);
         }
 
         // UOM: the default unit is optional - an item with none takes it from its first receipt line.
-        if (command.UnitOfMeasureId is { } unitId && !await db.UnitsOfMeasure.AnyAsync(u => u.Id == unitId, ct))
+        if (command.UnitOfMeasureId is { } unitId && !await db.UnitsOfMeasure.AnyAsync(u => u.Id == unitId && u.IsActive, ct)) // RVF: an active unit
         {
             return Result.Failure<Guid>(ProductErrors.UnitOfMeasureNotFound);
         }

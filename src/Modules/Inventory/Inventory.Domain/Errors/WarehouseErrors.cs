@@ -6,6 +6,16 @@ internal static class WarehouseErrors
 {
     public static readonly Error NotFound = Error.NotFound("Warehouse.NotFound", "Warehouse was not found.");
 
+    /// <summary>RVF: stock never moves into or out of an inactive warehouse (WarehouseActiveRule).</summary>
+    /// <summary>RVF: deactivation refused while the warehouse holds stock, open documents, lendable units or lendings.</summary>
+    public static readonly Error HasOpenItems = Error.Conflict(
+        "Warehouse.HasOpenItems", "The warehouse still holds stock, open documents, lendable units or lendings - move or close them first.");
+
+    /// <summary>RVF: the keeper must be an existing, active employee.</summary>
+    public static readonly Error KeeperEmployeeNotFound = Error.NotFound("Warehouse.KeeperEmployeeNotFound", "The employee was not found or is inactive.");
+
+    public static readonly Error Inactive = Error.Conflict("Warehouse.Inactive", "The warehouse is inactive - no stock can move into or out of it.");
+
     /// <summary>KS-A1 (S1): the kitchen link can change only while the warehouse holds no stock and no
     /// open document.</summary>
     public static readonly Error KitchenLinkLocked = Error.Conflict(

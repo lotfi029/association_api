@@ -465,7 +465,7 @@ export default async function bs(f) {
     }
   });
 
-  await s.proof('A4.3', 'Inactive and unlinked: 204 - the row, its 2 case-type links, its attachment row and file are gone; the Delete audit row holds the snapshot (case-type and priority names, the attachment\'s title/name/size, six zero probe counts)', async () => {
+  await s.proof('A4.3', 'Inactive and unlinked: 204 - the row, its 2 case-type links, its attachment row and file are gone; the Delete audit row holds the snapshot (case-type and priority names, the attachment\'s title/name/size, seven zero probe counts)', async () => {
     const [t1, t2] = [await caseType('حذف أ'), await caseType('حذف ب')];
     const ben = await beneficiary([t1, t2], high.id);
     const up = await upload(admin, ben, 'وثيقة.pdf', PDF, 'وثيقة الحذف');
@@ -490,7 +490,7 @@ export default async function bs(f) {
     eq(snap.priorityAr, 'عالية', 'priority name');
     eq(snap.attachments[0].title, 'وثيقة الحذف', 'attachment title');
     eq(snap.attachments[0].sizeBytes, PDF.length, 'attachment size');
-    eq(snap.usages.length, 6, 'six probe counts');
+    eq(snap.usages.length, 7, 'seven probe counts (LR added the lendings probe)');
     ok(snap.usages.every((u) => u.count === 0), 'every probe count is 0');
     ok(deletes.includes('Attachment:3') && deletes.includes('FamilyCaseType:3'), 'each removed row has its own Delete row'); // FC A1: the renamed entities
     const history = sql1(`select count(*) from shared.audit_logs where entity_id='${ben}' and action in (1,2)`);
@@ -938,7 +938,7 @@ export default async function bs(f) {
     return sql1(`with g as (select coalesce((select "GraceDays" from fin."SponsorSettings" where "SupplierId" = '${sponsor}'),
         (select "Value"::int from fin."Settings" where "Key" = 'Finance.SponsorshipGraceDays')) as grace),
       r as (select i.*, s."Status" as ss from fin."SponsorshipInstallments" i join fin."Sponsorships" s on s."Id" = i."SponsorshipId"
-        where s."SponsorSupplierId" = '${sponsor}' and s."Status" in (2, 3, 5) and i."State" = 1)
+        where s."SponsorSupplierId" = '${sponsor}' and s."Model" = 1 and s."Status" in (2, 3, 5) and i."State" = 1)
       select coalesce(sum(case when "DueDate" between '${ms}' and '${me}' then "ExpectedAmount" else 0 end), 0) || ' ' ||
         coalesce(sum(case when "DueDate" between '${ms}' and '${me}' then "PaidAmount" else 0 end), 0) || ' ' ||
         coalesce(sum(case when "DueDate" < '${ms}' and "PeriodStart" <= '${today()}' and "DueDate" + (select grace from g) <= '${today()}'
@@ -967,10 +967,10 @@ export default async function bs(f) {
     const me = addDays(addMonths(monthStart, 1), -1);
     const cm = sql1(`select coalesce(sum(i."ExpectedAmount"), 0) || ' ' || coalesce(sum(i."PaidAmount"), 0) || ' ' || count(distinct s."Id") || ' ' || count(distinct s."SponsorSupplierId")
       from fin."SponsorshipInstallments" i join fin."Sponsorships" s on s."Id" = i."SponsorshipId"
-      where s."Status" in (2, 3, 5) and i."State" = 1 and i."DueDate" between '${monthStart}' and '${me}'`).split(' ').map(Number);
+      where s."Model" = 1 and s."Status" in (2, 3, 5) and i."State" = 1 and i."DueDate" between '${monthStart}' and '${me}'`).split(' ').map(Number);
     const le = Number(sql1(`select coalesce(sum(i."ExpectedAmount" - i."PaidAmount"), 0) from fin."SponsorshipInstallments" i join fin."Sponsorships" s on s."Id" = i."SponsorshipId"
       left join fin."SponsorSettings" ss on ss."SupplierId" = s."SponsorSupplierId"
-      where s."Status" in (2, 3, 5) and i."State" = 1 and i."DueDate" < '${monthStart}' and i."PeriodStart" <= '${today()}' and i."PaidAmount" < i."ExpectedAmount"
+      where s."Model" = 1 and s."Status" in (2, 3, 5) and i."State" = 1 and i."DueDate" < '${monthStart}' and i."PeriodStart" <= '${today()}' and i."PaidAmount" < i."ExpectedAmount"
         and i."DueDate" + coalesce(ss."GraceDays", (select "Value"::int from fin."Settings" where "Key" = 'Finance.SponsorshipGraceDays')) <= '${today()}'`));
     log(`bs A9.5: range ${JSON.stringify(dash.range)} paidOut ${dash.paidOutInRange} (SQL ${rp}) collected ${dash.collectedInRange} (SQL ${rc})`);
     log(`bs A9.5: lastMonth ${JSON.stringify(lm)} SQL ${lc} / ${lp}; currentMonth ${JSON.stringify(dash.currentMonth)} SQL ${cm.join(' ')}; lateEarlier ${dash.lateEarlierMonths} SQL ${le}`);

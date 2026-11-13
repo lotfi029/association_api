@@ -32,6 +32,12 @@ internal sealed class SetWarehouseActiveHandler(InventoryDbContext db) : IComman
         }
         else
         {
+            // RVF: a warehouse with stock, open documents, units or lendings can't be switched off - they would be stranded.
+            if (warehouse.IsActive && await WarehouseKitchenLink.HasOpenItemsAsync(db, warehouse.Id, ct))
+            {
+                return Result.Failure(WarehouseErrors.HasOpenItems);
+            }
+
             warehouse.Deactivate();
         }
 

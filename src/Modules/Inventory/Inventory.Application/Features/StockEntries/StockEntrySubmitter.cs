@@ -12,6 +12,7 @@ using Inventory.Domain.Products;
 using Inventory.Domain.StockEntries;
 using Inventory.Domain.Warehouses;
 using Inventory.Infrastructure;
+using Inventory.Infrastructure.Access;
 using Inventory.Infrastructure.Lendings;
 using Inventory.Infrastructure.Settings;
 using Kitchen.Contracts.Events;
@@ -43,6 +44,13 @@ internal static class StockEntrySubmitter
         if (header.IsFailure)
         {
             return header;
+        }
+
+        // RVF: no stock moves into or out of an inactive warehouse (every purpose, not only family / kitchen issues).
+        Result active = await WarehouseActiveRule.EnsureActiveAsync(s.Db, [entry.SourceWarehouseId, entry.TargetWarehouseId], ct);
+        if (active.IsFailure)
+        {
+            return active;
         }
 
         // Review S2a P-2/D-1: the product rows FOR SHARE BEFORE any line rule reads IsLendable / IsBatchTracked, and every
@@ -154,7 +162,8 @@ internal static class StockEntrySubmitter
         InventoryDbContext db, StockEntry entry, StockEntryItem item, Product product, Guid supplierId, CancellationToken ct)
     {
         string number = item.BatchNumber
-            ?? $"B-{entry.PostingDate:yyMMdd}-{new string([.. entry.Number.Where(char.IsDigit)])}-{item.LineNo}";
+            // RVF: the number's letters too (IN… vs a migrated RCV…), so a generated number never matches an old receipt's batch.
+            ?? $"B-{entry.PostingDate:yyMMdd}-{new string([.. entry.Number.Where(char.IsLetterOrDigit)])}-{item.LineNo}";
         ProductBatch? existing = await db.ProductBatches.FirstOrDefaultAsync(b => b.ProductId == item.ProductId && b.BatchNumber == number && b.IsActive, ct);
         if (existing is not null)
         {

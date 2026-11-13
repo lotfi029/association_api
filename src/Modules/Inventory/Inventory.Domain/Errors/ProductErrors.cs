@@ -24,6 +24,14 @@ internal static class ProductErrors
     public static readonly Error IsLendable = Error.BadRequest("Product.IsLendable", "This product is lendable; it can only be lent, not used in this document.");
 
     /// <summary>LR (D-L10): turning the flag on needs registered units equal to the stock (or registerExisting).</summary>
+    /// <summary>RVF: stock of the product sits in a kitchen store - lending is main-warehouse only, units there would be stranded.</summary>
+    public static readonly Error LendableKitchenStoreStock = Error.Conflict(
+        "Product.LendableKitchenStoreStock", "Some of this item's stock is in a kitchen store - lending is from main warehouses only. Move it first.");
+
+    /// <summary>RVF: more than 500 units would be created at once (the register route's ceiling).</summary>
+    public static readonly Error LendableTooManyUnits = Error.Conflict(
+        "Product.LendableTooManyUnits", "More than 500 units would be created at once - register them in parts.");
+
     public static readonly Error LendableUnitsMismatch = Error.Conflict(
         "Product.LendableUnitsMismatch", "The stock of this product does not match its registered units; register the remaining stock first.");
 

@@ -18,7 +18,7 @@ internal sealed class UpdateSupplierValidator : AbstractValidator<UpdateSupplier
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.SupplierType).Must(s => EnumInput.TryParseDefined<SupplierType>(s, out _))
-            .WithMessage("SupplierType must be a valid supplier type.");
+            .WithMessage("اختر نوع المورد.");
         RuleFor(c => c.Phone).MaximumLength(30);
         RuleFor(c => c.Email).MaximumLength(200);
         RuleFor(c => c.Address).MaximumLength(300);
@@ -28,7 +28,7 @@ internal sealed class UpdateSupplierValidator : AbstractValidator<UpdateSupplier
     }
 }
 
-internal sealed class UpdateSupplierHandler(SuppliersDbContext db) : ICommandHandler<UpdateSupplierCommand>
+internal sealed class UpdateSupplierHandler(SuppliersDbContext db, IEnumerable<ISupplierUsageProbe> probes) : ICommandHandler<UpdateSupplierCommand>
 {
     public async Task<Result> HandleAsync(UpdateSupplierCommand command, CancellationToken ct = default)
     {
@@ -44,6 +44,21 @@ internal sealed class UpdateSupplierHandler(SuppliersDbContext db) : ICommandHan
         if (!EnumInput.TryParseDefined(command.SupplierType, out SupplierType supplierType))
         {
             return Result.Failure(Error.Unexpected($"'{command.SupplierType}' is not a valid SupplierType despite validation."));
+        }
+
+        // RVF: a sponsor with open sponsorships stays a sponsor - switching it to Vendor would strand them (D-FIN-2).
+        if (supplierType == SupplierType.Vendor && supplier.SupplierType != SupplierType.Vendor)
+        {
+            List<string> live = [];
+            foreach (ISupplierUsageProbe probe in probes)
+            {
+                live.AddRange(await probe.LiveDonorDocumentsAsync(supplier.Id, ct));
+            }
+
+            if (live.Count > 0)
+            {
+                return Result.Failure(SupplierErrors.HasSponsorships(live));
+            }
         }
 
         Result updateResult = supplier.Update(

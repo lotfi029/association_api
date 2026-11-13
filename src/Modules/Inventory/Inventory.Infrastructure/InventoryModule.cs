@@ -32,6 +32,7 @@ internal sealed class InventoryModule : IModule
         services.AddScoped<IWarehouseContext, WarehouseContext>();
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyUsageProbe, Beneficiaries.InventoryFamilyUsageProbe>();
         services.AddScoped<global::Beneficiaries.Contracts.IBeneficiaryUsageProbe, Beneficiaries.InventoryPersonUsageProbe>(); // LR (R1)
+        services.AddScoped<global::Beneficiaries.Contracts.INeedLineUsageProbe, Beneficiaries.InventoryNeedLineUsageProbe>(); // RVF (H5)
         services.AddScoped<Contracts.Lending.ILendingDirectory, Lendings.LendingDirectory>(); // LR (plan §7.1) // BS-A4
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyRestructureBlockerProbe, Beneficiaries.InventoryFamilyRestructureBlockerProbe>(); // FAM-A4
 

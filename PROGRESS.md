@@ -18213,3 +18213,53 @@ CLAUDE.md `## UOM` holds the rules. Release together with web UOM.
 - **Gates:** build `-warnaserror`, `format-check.sh`, `check-resx` (0 missing) and domain-throws all pass. AMS0002 needed no new pragma.
 
 **Deviation:** no separate `/units-of-measure/lookup` route. The existing `GET /api/inventory/units-of-measure` already admitted `Kitchen.Store.View`, and now also admits `StockEntries.View` and `StockCounts.View`.
+
+## LR proofs on stock entries (2026-11-12)
+
+The lending proofs (`tools/proofs/lending/`) still called the document routes INV2 removed (`/api/inventory/receipts`,
+`distributions`, `returns`, `transfers`) and read `inv."StockReceipts"`. That broke `run.mjs` and the web scripts
+`lrfix` / `lrw` / `lrz`, which import `lrlib.mjs`. Test code only; no product change.
+
+- `lrlib.mjs`:
+  - `receipt()` is one Donation receipt stock entry (submitted unless `confirm: false`);
+  - new helpers: `header()` (the `inv2.mjs` `hdr` shape), `entry()`, `discard()` (`DELETE`, a Draft) and `cancel()`
+    (`POST …/cancel`, a submitted entry).
+- **Each old step maps one to one; the rule codes are unchanged on stock entries:**
+  - a distribution is a Family issue;
+  - a ToSupplier return is a SupplierReturn issue;
+  - a FromBeneficiary return is a FamilyReturn receipt with `sourceEntryId`;
+  - a transfer is a Transfer entry, and dispatch is `submit`;
+  - a lendable line is refused at create (l2 2.2).
+- **A Draft is discarded, never cancelled** (`StockEntry.NotCancellable`), so F1/F2 use `discard()`.
+- **F10 and G6 need `kproof.benviewer`:** run `node tools/proofs/lending/benviewer.mjs` once per database (cloud, with
+  `AMS_TEST_PASSWORD`).
+
+**Proof:** `node tools/proofs/lending/run.mjs` → **LR: 58/58 passed** (l2 l3 l4l5 l6b1 l7 fix1 fix2 fix3).
+The D7 and replay checks inside them return 0 rows.
+
+**Left as history:**
+- `tools/proofs/A1*`, `A2*` and `pre-release-1-checks.sql`: one-time families-release checks, run before INV2 moved the
+  old tables.
+- `scripts/kproof/kxf6-problem-capture.mjs`: still names old routes; an old build-compare tool, now stale.
+
+## RVF - fixes from the Beneficiaries / Sponsorships / Inventory review (2026-11-12)
+
+Commits on `claude/festive-mayer-tn3amq` (stacked on PR #44): `fba6c57` P1 sponsorships, `a1f27d2` P2 beneficiaries,
+`e27842a` P3-P4 inventory, `3a03a92` + `ac26bbf` P5 (API parts: `catalogueCount`, sponsorships `fundId`). Verdicts per
+finding, deviations D-1..D-4 and the not-fixed lows: `docs/RVF-RUN-STATE.md`. Rules: CLAUDE.md `## RVF`.
+
+**Proofs (`scripts/kproof/proofs/rvf.mjs`, 28):**
+- against the unfixed API (`4cf53fe` in a worktree on :5281, same database): 27 fail, as required; 4.7 (unknown warehouse
+  `kind` → 400) already held there through the enum binder and stays as a guard;
+- on the fix: **28/28**; `spm` 17/17.
+
+**Regression on the fix:** `spm` 17/17, `fin5` 12/12, `fin9` 9/9, `bs` 46/46, `fam` 36/36, `fc2`/`fc3`/`fcfix1`/`fcfix2`/`ex1`
+pass; inventory (`inv2 uom cat rv3 ks1 ks2 se1 se2`) 46/46; lending `tools/proofs/lending/run.mjs` 58/58. Proofs changed
+because a rule changed on purpose: `bs` A9.5/A9.6 (legacy rows only), A4.3 (7 probes), `spm 11`, lending `fix3 H4`.
+Known, pre-existing (same on the base build): `fc1` 1.5/1.9 (rows from before FamilyRenameV1), `rd2` 1 (lending facet) and
+10 (fewer than 2,000 families).
+
+**Live:** `/api/finance/sponsorships` 567 rows; `?fundId=<one fund>` 8, all in that fund; an unknown fund 0.
+
+**Gates:** build `-warnaserror`, `format-check.sh`, `check-resx.mjs` (all modules, 0 missing), `check-domain-throws.sh`,
+`check-readiness-lock.mjs`.

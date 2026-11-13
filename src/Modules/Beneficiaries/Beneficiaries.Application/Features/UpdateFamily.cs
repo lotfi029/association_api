@@ -4,6 +4,7 @@ using Beneficiaries.Domain.Errors;
 using Beneficiaries.Infrastructure;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -29,6 +30,7 @@ internal sealed class UpdateFamilyHandler(BeneficiariesDbContext db) : ICommandH
 {
     public async Task<Result> HandleAsync(UpdateFamilyCommand command, CancellationToken ct = default)
     {
+        await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(command.Id)], ct); // RVF: the family key first - every writer takes it before the row
         Family? beneficiary = await db.Families.FirstOrDefaultAsync(b => b.Id == command.Id, ct);
         if (beneficiary is null)
         {

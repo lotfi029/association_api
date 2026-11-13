@@ -205,6 +205,18 @@ internal sealed class StockEntry : Entity, IAuditable
             return StockEntryErrors.LinkNotAllowed;
         }
 
+        // RVF: a party the purpose does not use is refused - a stray family or person id was counted as a real link (the person
+        // usage probe, the list's family filter, the party column).
+        bool familyPurpose = h.Purpose is StockEntryPurpose.Family or StockEntryPurpose.FamilyReturn;
+        bool kitchenPurpose = h.Purpose is StockEntryPurpose.Kitchen or StockEntryPurpose.KitchenReturn;
+        bool supplierPurpose = h.Purpose is StockEntryPurpose.Donation or StockEntryPurpose.Purchase or StockEntryPurpose.SupplierReturn;
+        if (!familyPurpose && (h.FamilyId is not null || h.BeneficiaryId is not null)
+            || !kitchenPurpose && h.KitchenId is not null
+            || !supplierPurpose && h.SupplierId is not null)
+        {
+            return StockEntryErrors.PartyNotAllowed;
+        }
+
         return h.Purpose switch
         {
             StockEntryPurpose.Purchase or StockEntryPurpose.SupplierReturn when h.SupplierId is null => StockEntryErrors.SupplierRequired,

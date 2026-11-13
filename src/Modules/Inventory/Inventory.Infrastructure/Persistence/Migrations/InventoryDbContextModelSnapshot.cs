@@ -1596,6 +1596,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("EnteredByEmployeeId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateOnly?>("ExpiryDate")
                         .HasColumnType("date");
 
