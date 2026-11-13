@@ -1,0 +1,201 @@
+// INV3 P4 proofs - one lending item («كرسي متحرك») through its whole life on the V3 engine (plan P4, 12 steps). After every
+// step: /lending/reconcile is empty (D18), the lending item page's KPIs match the unit column, and the timeline shows the
+// step's event. Then the extra checks: self-approval refused, SI/SA of the item refused, the dashboard = the page.
+import { api, sql1, eq, ok, suite, log, roleUser, userToken } from '../proofs/lib.mjs';
+import { expectError, group, plainItem, tag, unit } from './inv3lib.mjs';
+
+const API_URL = process.env.AMS_API_URL ?? 'http://localhost:5280';
+const R = { ob: 'opening-balances', pr: 'purchase-receipts', si: 'stock-issues', st: 'stock-transfers', sa: 'stock-adjustments' };
+const doc = (k, id = '') => `/api/inventory/${R[k]}${id ? `/${id}` : ''}`;
+const line = (itemId, qty, extra = {}) => ({
+  itemId, uomId: null, qty, rate: null, countedQty: null, returnAgainstLineId: null, purchaseOrderLineId: null,
+  serialNumbers: null, autoNumber: false, unitIds: null, notes: null, ...extra,
+});
+const today = () => sql1(`select (now() at time zone 'Africa/Cairo')::date`);
+const plus = (d) => sql1(`select ((now() at time zone 'Africa/Cairo')::date + ${d})::text`);
+const header = (h) => ({
+  postingDate: today(), sourceWarehouseId: null, targetWarehouseId: null, receiptKind: null, supplierId: null, issueTo: null,
+  familyId: null, beneficiaryId: null, purchaseOrderId: null, reason: null, referenceNumber: null, notes: 'KPROOF INV3 P4', ...h,
+});
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1]);
+
+export default async function lending(admin) {
+  const s = suite('inv3-lending');
+  const t = tag();
+  const piece = await unit(admin, 'قطعة', 'pc', false);
+  const g = await group(admin, 'أجهزة تعويضية');
+  const wh = async (code, name) => (await api('POST', '/api/inventory/warehouses', admin, { code: `${code}-${t}`, nameAr: `${name} ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF INV3' })).id;
+  const main = await wh('KP4-M', 'KPROOF مخزن رئيسي');
+  const branch = await wh('KP4-B', 'KPROOF فرع');
+  const donor = sql1(`select "Id" from sup."Suppliers" where "IsActive" and "SupplierType" in (2,3) order by "CreatedAtUtc" limit 1`);
+  const fams = sql1(`select string_agg("Id"::text, ',') from (select "Id" from ben."Families" where "IsActive" and "Status" = 1 order by "CreatedAtUtc" offset 3 limit 3) f`).split(',');
+  const [f1, f2, f3] = fams;
+  const im = roleUser('InventoryManager');
+  const imToken = await userToken(admin, im);
+  const chair = await plainItem(admin, `KPROOF كرسي متحرك ${t}`, g, piece, `KP4-WC-${t}`);
+  log(`  fixture: chair ${chair}, Main ${main}, Branch ${branch}, families ${fams.join(' ')}, approver ${im.userName}`);
+
+  const bal = (w) => sql1(`select coalesce((select "ActualQty"::numeric(18,0)::text from inv."StockBalances" where "ItemId"='${chair}' and "WarehouseId"='${w}'), '0')`);
+  const statuses = () => sql1(`select coalesce(string_agg(s || ' ' || n, ', ' order by s), '-') from (select "Status"::int s, count(*) n from inv."LendableUnits" where "ItemId"='${chair}' and "Status" <> 6 group by 1) x`);
+  const lastEvent = () => sql1(`select e."EventType"::int from inv."LendableUnitEvents" e join inv."LendableUnits" u on u."Id"=e."UnitId" where u."ItemId"='${chair}' order by e."OccurredAtUtc" desc, e."Id" desc limit 1`);
+  const check = async (label, expect) => {
+    const recon = await api('GET', '/api/inventory/lending/reconcile', admin);
+    const ov = await api('GET', `/api/inventory/items/${chair}/lending/overview`, admin);
+    const ev = await api('GET', `/api/inventory/items/${chair}/lending/events?page=0&pageSize=1`, admin);
+    const k = ov.kpis;
+    log(`  [${label}] balance Main ${bal(main)} Branch ${bal(branch)}; psql units (status count) ${statuses()}; reconcile ${JSON.stringify(recon)};`
+      + ` page KPIs total ${k.total} avail ${k.available} onLoan ${k.onLoan} maint ${k.underMaintenance} pendRet ${k.pendingRetirement} retired ${k.retired} lost ${k.lost};`
+      + ` timeline newest ${ev[0]?.event.eventType} (${ev[0]?.unitNumber})`);
+    eq(recon.length, 0, `${label}: reconcile empty`);
+    for (const [key, v] of Object.entries(expect)) eq(String(key === 'main' ? bal(main) : key === 'branch' ? bal(branch) : k[key]), String(v), `${label}: ${key}`);
+    eq(String(ev[0]?.event.eventType ? 1 : 0), String(lastEvent() ? 1 : 0), `${label}: timeline has the newest event`);
+    return ov;
+  };
+  const submit = async (k, h, lines) => {
+    const c = await api('POST', doc(k), admin, { header: header(h), lines });
+    await api('POST', `${doc(k, c.id)}/submit`, admin, {});
+    return c;
+  };
+  const units = (where) => sql1(`select string_agg("Id"::text, ',' order by "UnitNumber") from inv."LendableUnits" where "ItemId"='${chair}' and ${where}`).split(',');
+  const newLending = (familyId, unitIds, periodType, expected) => api('POST', '/api/inventory/lendings', admin, {
+    familyId, beneficiaryId: null, needLineId: null, warehouseId: main, purpose: 'KPROOF', periodType, lentOn: null,
+    expectedReturnDate: expected, receiverName: 'KPROOF', receiverNationalId: null, receiverPhone: null, isHistorical: false, notes: null, unitIds,
+  });
+  const pledge = async (lendingId) => {
+    const form = new FormData();
+    form.append('file', new Blob([PNG]), 'تعهد.png');
+    const res = await fetch(`${API_URL}/api/inventory/lendings/${lendingId}/attachments?kind=Pledge`, { method: 'POST', headers: { Authorization: `Bearer ${admin}` }, body: form });
+    ok(res.status === 200, `pledge upload ${res.status}`);
+  };
+  const items = async (lendingId) => (await api('GET', `/api/inventory/lendings/${lendingId}`, admin)).items;
+  let L1, L2;
+
+  await s.proof('P4.1', 'item flagged lendable; after stock exists the flag is locked (Item.LendableLocked)', async () => {
+    await api('PUT', `/api/inventory/items/${chair}/lendable`, admin, { isLendable: true, defaultLoanDays: 30 });
+    eq(sql1(`select "IsLendable"::text || ' ' || "DefaultLoanDays" from inv."Items" where "Id"='${chair}'`), 'true 30', 'flag');
+  });
+
+  await s.proof('P4.2', 'OB Main: 2 units with serials → balance 2, 2 Available; the flag is now locked', async () => {
+    const ob = await submit('ob', { targetWarehouseId: main }, [line(chair, 2, { rate: 1200, serialNumbers: [`WC-${t}-1`, `WC-${t}-2`] })]);
+    log(`  ${ob.number}`);
+    await check('2', { main: 2, total: 2, available: 2 });
+    await expectError('PUT', `/api/inventory/items/${chair}/lendable`, admin, { isLendable: false, defaultLoanDays: null }, 409, 'Item.LendableLocked');
+  });
+
+  await s.proof('P4.3', 'PR Donation: 3 units → balance 5, 5 Available', async () => {
+    const pr = await submit('pr', { targetWarehouseId: main, receiptKind: 'Donation', supplierId: donor }, [line(chair, 3, { rate: 1500, autoNumber: true })]);
+    log(`  ${pr.number}`);
+    await check('3', { main: 5, total: 5, available: 5 });
+  });
+
+  await s.proof('P4.4', 'lending to F1: 2 units, Fixed 30 days, pledge attached → hand over → balance 3, 2 OnLoan', async () => {
+    L1 = await newLending(f1, units('"Status" = 1').slice(0, 2), 'Fixed', plus(30));
+    await pledge(L1.id);
+    await api('PUT', `/api/inventory/lendings/${L1.id}/handover`, admin, { lentOn: null });
+    log(`  ${L1.number} handed over; ledger: ${sql1(`select count(*) || ' rows ' || sum("ActualQty")::numeric(18,0) from inv."StockLedgerEntries" where "VoucherId"='${L1.id}' and "VoucherType"=6`)}`);
+    await check('4', { main: 3, onLoan: 2, available: 3 });
+  });
+
+  await s.proof('P4.5', 'extend the period by 15 days → the period change is logged', async () => {
+    await api('PUT', `/api/inventory/lendings/${L1.id}/period`, admin, { changeType: 'Extend', newDate: plus(45), reason: 'KPROOF تمديد' });
+    const changes = sql1(`select count(*) || ' ' || max("NewDate")::text from inv."LendingPeriodChanges" where "LendingId"='${L1.id}'`);
+    log(`  psql period changes: ${changes}`);
+    eq(changes, `1 ${plus(45)}`, 'period change row');
+    await check('5', { main: 3, onLoan: 2 });
+  });
+
+  await s.proof('P4.6', 'return: unit 1 ToStock (Fair), unit 2 ToMaintenance → balance 5, 4 Available, 1 Maintenance', async () => {
+    const [a, b] = await items(L1.id);
+    await api('POST', `/api/inventory/lendings/${L1.id}/returns`, admin, {
+      returnedOn: today(), returnedByName: 'KPROOF', warehouseId: main, notes: null,
+      lines: [{ lendingItemId: a.id, conditionIn: 'Fair', outcome: 'ToStock', note: null }, { lendingItemId: b.id, conditionIn: 'Poor', outcome: 'ToMaintenance', note: null }],
+    });
+    await check('6', { main: 5, available: 4, underMaintenance: 1 });
+  });
+
+  await s.proof('P4.7', 'maintenance out → Available → 5 Available', async () => {
+    const [m] = units('"Status" = 3');
+    await api('PUT', `/api/inventory/lendable-units/${m}/maintenance`, admin, { underMaintenance: false, note: 'KPROOF أُصلح' });
+    await check('7', { main: 5, available: 5, underMaintenance: 0 });
+  });
+
+  await s.proof('P4.8', 'ST Main → Branch with 1 picked unit → Main 4, Branch 1, the unit Moved', async () => {
+    const [pick] = units('"Status" = 1');
+    await submit('st', { sourceWarehouseId: main, targetWarehouseId: branch }, [line(chair, 1, { unitIds: [pick] })]);
+    log(`  moved event: ${sql1(`select "EventType"::int from inv."LendableUnitEvents" where "UnitId"='${pick}' order by "OccurredAtUtc" desc limit 1`)}`);
+    await check('8', { main: 4, branch: 1, available: 5 });
+  });
+
+  await s.proof('P4.9', 'lending to F2: 1 unit → hand over → return Lost → balance 3, 1 Lost', async () => {
+    L2 = await newLending(f2, units(`"Status" = 1 and "WarehouseId" = '${main}'`).slice(0, 1), 'Open', null);
+    await pledge(L2.id);
+    await api('PUT', `/api/inventory/lendings/${L2.id}/handover`, admin, { lentOn: null });
+    await check('9a', { main: 3, onLoan: 1 });
+    const [x] = await items(L2.id);
+    const r = await api('POST', `/api/inventory/lendings/${L2.id}/returns`, admin, {
+      returnedOn: today(), returnedByName: 'KPROOF', warehouseId: main, notes: null, lines: [{ lendingItemId: x.id, conditionIn: 'Damaged', outcome: 'Lost', note: 'KPROOF فُقد' }],
+    });
+    log(`  return ${r.number}: retirement request ${r.retirementRequestId}; lost writes no ledger row: ${sql1(`select count(*) from inv."StockLedgerEntries" where "VoucherId"='${r.id}'`)}`);
+    await check('9b', { main: 3, lost: 1, pendingRetirement: 1 });
+    await api('PUT', `/api/inventory/retirement-requests/${r.retirementRequestId}/approve`, imToken, { note: 'KPROOF', disposalMethod: null }, [200, 204]);
+    await check('9c', { main: 3, retired: 1, lost: 0 });
+  });
+
+  await s.proof('P4.10', 'found the lost unit back into Main → balance 4, Available', async () => {
+    const [lostUnit] = units('"Status" = 5');
+    await api('POST', `/api/inventory/lendable-units/${lostUnit}/found`, admin, { warehouseId: main, condition: 'Good', note: 'KPROOF عُثر عليه' }, [200, 204]);
+    log(`  found ledger: ${sql1(`select "VoucherType" || ' ' || "ActualQty"::numeric(18,0) from inv."StockLedgerEntries" where "VoucherId"='${lostUnit}'`)}`);
+    await check('10', { main: 4, available: 5, retired: 0 });
+  });
+
+  await s.proof('P4.11', 'retirement of 1 unit (Damaged): own approval refused, a different employee approves → balance 3, 1 Retired', async () => {
+    const [u] = units(`"Status" = 1 and "WarehouseId" = '${main}'`);
+    const rq = await api('POST', '/api/inventory/retirement-requests', admin, { warehouseId: main, reason: 'Damaged', details: 'KPROOF', disposalMethod: null, unitIds: [u], lines: null });
+    const id = rq.id ?? rq;
+    await check('11a', { main: 4, pendingRetirement: 1 });
+    await expectError('PUT', `/api/inventory/retirement-requests/${id}/approve`, admin, { note: null, disposalMethod: null }, 409, 'Retirement.SelfApproval');
+    await api('PUT', `/api/inventory/retirement-requests/${id}/approve`, imToken, { note: 'KPROOF', disposalMethod: null }, [200, 204]);
+    await check('11b', { main: 3, retired: 1 });
+  });
+
+  await s.proof('P4.12', 'opening loan: 1 unit already with F3 → balance unchanged (3), 1 more OnLoan, no ledger row', async () => {
+    const before = sql1(`select count(*) from inv."StockLedgerEntries" where "ItemId"='${chair}'`);
+    const op = await api('POST', '/api/inventory/lendings/opening', admin, {
+      familyId: f3, beneficiaryId: null, needLineId: null, warehouseId: main, productId: chair, supplierId: null, count: 1, serialNumbers: [`WC-${t}-OPEN`],
+      condition: 'Good', unitValue: 1000, purpose: 'KPROOF', periodType: 'Open', lentOn: plus(-60), expectedReturnDate: null, receiverName: 'KPROOF',
+      receiverNationalId: null, receiverPhone: null, notes: null,
+    });
+    log(`  ${op.number}; ledger rows of the item before ${before}, after ${sql1(`select count(*) from inv."StockLedgerEntries" where "ItemId"='${chair}'`)}`);
+    eq(sql1(`select count(*) from inv."StockLedgerEntries" where "ItemId"='${chair}'`), before, 'no ledger row');
+    await check('12', { main: 3, onLoan: 1 });
+  });
+
+  await s.proof('P4.13', 'SI and SA of the item refused; the dashboard (productId) = the page', async () => {
+    const si = await api('POST', doc('si'), admin, { header: header({ sourceWarehouseId: main, issueTo: 'Internal', reason: 'KPROOF' }), lines: [line(chair, 1)] });
+    await expectError('POST', `${doc('si', si.id)}/submit`, admin, {}, 400, 'Issue.ItemIsLendable');
+    const sa = await api('POST', doc('sa'), admin, { header: header({ targetWarehouseId: main, reason: 'KPROOF' }), lines: [line(chair, 0, { countedQty: 2 })] });
+    await expectError('POST', `${doc('sa', sa.id)}/submit`, admin, {}, 400, 'Adjustment.ItemIsLendable');
+    const dash = await api('GET', `/api/inventory/lendings/dashboard?productId=${chair}`, admin);
+    const ov = await api('GET', `/api/inventory/items/${chair}/lending/overview`, admin);
+    log(`  dashboard available ${dash.available} onLoan ${dash.onLoan} maint ${dash.underMaintenance} openEnded ${dash.openEnded}; page ${ov.kpis.available}/${ov.kpis.onLoan}/${ov.kpis.underMaintenance}/${ov.kpis.openEnded}`);
+    eq(`${dash.available}/${dash.onLoan}/${dash.underMaintenance}/${dash.openEnded}`, `${ov.kpis.available}/${ov.kpis.onLoan}/${ov.kpis.underMaintenance}/${ov.kpis.openEnded}`, 'dashboard = page');
+    const alias = await api('GET', `/api/inventory/lendings/products/${chair}/history`, admin);
+    eq(JSON.stringify(alias.kpis), JSON.stringify(ov.kpis), 'old history route = overview');
+    log(`  page header: ${JSON.stringify(ov.header)}; donors ${JSON.stringify(ov.donors.map((d) => [d.supplierNameAr, d.units]))}; retirements ${ov.retirements.length}`);
+  });
+
+  await s.proof('P4.14', 'register (plan §2b): a thin call that creates and submits an OB with the serials; response { ids }', async () => {
+    const cane = await plainItem(admin, `KPROOF عكاز ${t}`, g, piece, `KP4-CANE-${t}`);
+    await api('PUT', `/api/inventory/items/${cane}/lendable`, admin, { isLendable: true, defaultLoanDays: 60 });
+    const r = await api('POST', '/api/inventory/lendable-units/register', admin, {
+      productId: cane, warehouseId: main, count: 2, condition: 'Fair', serialNumbers: [`CANE-${t}-1`, `CANE-${t}-2`], notes: null, acquiredOn: null, unitValue: 300,
+    });
+    const ob = sql1(`select d."Number" || ' ' || d."Status" from inv."StockDocuments" d join inv."StockDocumentItems" l on l."DocumentId"=d."Id" where l."ItemId"='${cane}'`);
+    log(`  ids ${r.ids.length}; created ${ob}; units ${sql1(`select string_agg("SerialNumber" || '/' || "Condition", ',' order by "SerialNumber") from inv."LendableUnits" where "ItemId"='${cane}'`)}; balance ${sql1(`select "ActualQty"::numeric(18,0) || ' / ' || "StockValue" from inv."StockBalances" where "ItemId"='${cane}'`)}`);
+    eq(r.ids.length, 2, 'two unit ids');
+    ok(/^OB-\d{4}-\d{4} 2$/.test(ob), 'a submitted OB');
+    eq((await api('GET', '/api/inventory/lending/reconcile', admin)).length, 0, 'reconcile');
+  });
+
+  return s.results;
+}

@@ -190,7 +190,98 @@ internal static class UnitEventMapping
         e.DocumentType, e.DocumentId, e.DocumentNumber, e.Note, e.ByEmployeeId);
 }
 
-// INV3 (plan §2b): «تسجيل وحدات موجودة» is removed - an opening balance (OB) with serials creates the units.
+internal sealed class RegisterLendableUnitsValidator : AbstractValidator<RegisterLendableUnitsCommand>
+{
+    public const int MaxUnits = 500;
+
+    public RegisterLendableUnitsValidator()
+    {
+        RuleFor(c => c.ProductId).NotEmpty();
+        RuleFor(c => c.WarehouseId).NotEmpty();
+        RuleFor(c => c.Count).InclusiveBetween(1, MaxUnits).WithMessage("عدد الوحدات من 1 إلى 500.");
+        RuleFor(c => c.Condition).Must(s => EnumInput.TryParseDefined<UnitCondition>(s, out UnitCondition c) && c != UnitCondition.Damaged)
+            .WithMessage("الحالة الفنية غير صالحة.");
+        RuleFor(c => c.SerialNumbers).Must((c, s) => s is null || s.Count == 0 || s.Count == c.Count)
+            .WithMessage("عدد الأرقام التسلسلية يجب أن يساوي عدد الوحدات.");
+        RuleForEach(c => c.SerialNumbers).Must(s => !string.IsNullOrWhiteSpace(s) && s.Trim().Length <= 100)
+            .WithMessage("الرقم التسلسلي من 1 إلى 100 حرف.");
+        RuleFor(c => c.Notes).MaximumLength(500);
+        RuleFor(c => c.UnitValue).GreaterThanOrEqualTo(0).When(c => c.UnitValue is not null).WithMessage("القيمة لا تكون سالبة.");
+    }
+}
+
+/// <summary>
+/// Inventory.Lending.Manage «تسجيل وحدات» (plan §2b): a thin call over the five documents - creates and submits an OB
+/// (Draft → Submitted in this one transaction; the OB handlers are constructed here so they join it) whose one line carries
+/// the serials (or auto-numbers). The OB creates the units (Registered events) and writes +Count. A condition other than
+/// Good is applied afterwards through the unit writer (ConditionChanged). Returns the new unit ids (shape unchanged).
+/// </summary>
+internal sealed class RegisterLendableUnitsHandler(
+    InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time,
+    Suppliers.Contracts.ISupplierDirectory suppliers, Beneficiaries.Contracts.IFamilyDirectory families, Kitchen.Contracts.IKitchenSeasonReader seasons)
+    : ICommandHandler<RegisterLendableUnitsCommand, IReadOnlyList<Guid>>
+{
+    public async Task<Result<IReadOnlyList<Guid>>> HandleAsync(RegisterLendableUnitsCommand command, CancellationToken ct = default)
+    {
+        Result gate = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouses, command.WarehouseId, ct);
+        if (gate.IsFailure)
+        {
+            return Result.Failure<IReadOnlyList<Guid>>(gate.Error);
+        }
+
+        if (!await db.Items.AnyAsync(i => i.Id == command.ProductId && i.IsLendable, ct))
+        {
+            return Result.Failure<IReadOnlyList<Guid>>(LendableUnitErrors.ProductNotLendable);
+        }
+
+        bool serials = command.SerialNumbers is { Count: > 0 };
+        var header = new Contracts.Documents.DocumentHeaderInput(
+            command.AcquiredOn ?? OrganizationCalendar.Today(time), null, command.WarehouseId, null, null, null, null, null, null, null, null,
+            command.Notes ?? "تسجيل وحدات عهدة");
+        var input = new Contracts.Documents.DocumentLineInput(
+            command.ProductId, null, command.Count, command.UnitValue ?? 0, null, null, null,
+            serials ? [.. command.SerialNumbers!.Select(x => x.Trim())] : null, !serials, null, null);
+        Result<Contracts.Documents.DocumentCreated> created = await new Documents.CreateDocumentHandler(db, warehouses, user, time, suppliers, families, seasons)
+            .HandleAsync(new Contracts.Documents.CreateDocumentCommand("OpeningBalance", header, [input]), ct);
+        if (created.IsFailure)
+        {
+            return Result.Failure<IReadOnlyList<Guid>>(created.Error);
+        }
+
+        Result<Contracts.Documents.DocumentCreated> submitted = await new Documents.SubmitDocumentHandler(db, warehouses, user, time, suppliers, families, seasons)
+            .HandleAsync(new Contracts.Documents.SubmitDocumentCommand("OpeningBalance", created.Value!.Id), ct);
+        if (submitted.IsFailure)
+        {
+            return Result.Failure<IReadOnlyList<Guid>>(submitted.Error);
+        }
+
+        List<Guid> ids = await db.LendableUnits
+            .Where(u => db.StockDocumentItems.Any(l => l.Id == u.SourceDocumentItemId && l.DocumentId == created.Value.Id))
+            .OrderBy(u => u.UnitNumber).Select(u => u.Id).ToListAsync(ct);
+        EnumInput.TryParseDefined(command.Condition, out UnitCondition condition);
+        if (condition != UnitCondition.Good)
+        {
+            DateTime now = time.GetUtcNow().UtcDateTime;
+            var employeeId = Guid.Parse(user.UserId!);
+            foreach (Guid id in ids)
+            {
+                Result<UnitSnapshot> changed = await LendableUnitWriter.ChangeAsync(
+                    db, id, LendableUnitStatus.Available, new UnitChange(LendableUnitStatus.Available, condition),
+                    new UnitEventContext(UnitEventType.ConditionChanged, now, employeeId, LendingLabels.Ar(condition), DocumentType: "OpeningBalance",
+                        DocumentId: created.Value.Id, DocumentNumber: created.Value.Number),
+                    ct);
+                if (changed.IsFailure)
+                {
+                    return Result.Failure<IReadOnlyList<Guid>>(changed.Error);
+                }
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+
+        return Result.Success<IReadOnlyList<Guid>>(ids);
+    }
+}
 
 internal sealed class SetUnitMaintenanceValidator : AbstractValidator<SetUnitMaintenanceCommand>
 {

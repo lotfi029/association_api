@@ -5,8 +5,9 @@ import { adminToken, log } from '../proofs/lib.mjs';
 import masters from './masters.mjs';
 import engine from './engine.mjs';
 import docs from './docs.mjs';
+import lending from './lending.mjs';
 
-const RUNNERS = { masters, engine, docs };
+const RUNNERS = { masters, engine, docs, lending };
 const chosen = process.argv.slice(2);
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 const admin = await adminToken();

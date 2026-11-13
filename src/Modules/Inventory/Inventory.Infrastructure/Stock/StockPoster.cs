@@ -167,11 +167,14 @@ internal static class StockPoster
             ORDER BY b."ItemId", b."WarehouseId" FOR UPDATE OF b
             """, ct);
 
-        // Read the locked rows fresh (an earlier tracked instance would be stale - the Kitchen R10 lesson).
+        // Read the locked rows fresh (an earlier tracked instance would be stale - the Kitchen R10 lesson). A row this
+        // transaction already changed and has not saved yet (an earlier PostAsync of the same request - e.g. one lending
+        // hand-over per unit) is NOT reloaded: it was locked by that call and holds the newest value; a reload would throw its
+        // pending change away (INV3 P4: two hand-overs wrote −2 to the ledger but −1 to the balance).
         List<StockBalance> rows = await db.StockBalances
             .Where(b => items.Contains(b.ItemId) && warehouses.Contains(b.WarehouseId))
             .ToListAsync(ct);
-        foreach (StockBalance row in rows)
+        foreach (StockBalance row in rows.Where(r => db.Entry(r).State == EntityState.Unchanged))
         {
             await db.Entry(row).ReloadAsync(ct);
         }

@@ -18832,3 +18832,66 @@ lnd_seq lrt_seq po_number_seq rtr_seq sku_number_seq`. Gates: `dotnet build -war
 **Deferred**: the lending P4 proofs (wheelchair 12 steps, `/lending/reconcile`, the lending item page); reports, dashboard,
 the low-stock job's reorder levels, `IGoodsContributionReader` (P5); `[Obsolete]` on the replaced permissions and the dead-code
 grep (P6). Kitchen: `IBatchDirectory` empty, the kitchen issue / return flows return `Issue.KitchenNotAvailable` (plan §2).
+
+## INV3-P4 - lending on V3 and the lending item page
+
+Branch `inv-v3`. No migration.
+
+**What changed**
+- **A real engine bug, found by the 12-step proof and fixed:** `StockPoster.LockAsync` reloaded every locked balance row,
+  which threw away a change an earlier `PostAsync` of the same transaction had made and not saved. One lending hand-over posts
+  once per unit, so handing over 2 units wrote −2 to the ledger but −1 to the balance (reconcile caught it at step 4:
+  `balance 4, units 3`). A row with a pending change is no longer reloaded: it was locked by that earlier call and already holds
+  the newest value. Documents were not affected (one call per document). The §17 run was re-run green after the fix.
+- **`/lendable-units/register` restored as a thin call** (plan §2b - P3 had removed it): it creates and submits an OB with the
+  serials (or auto-numbers), applies a condition other than Good through the unit writer (ConditionChanged), and answers
+  `{ ids }` as before. Request change: `BatchId` is gone, `UnitValue` (the OB rate, default 0) added. An item with stock history
+  in that warehouse gets `OpeningBalance.ItemHasHistory` - more devices come in by a PR.
+- **The lending item page** (Lending.View; 404 `Product.NotFound` for a non-lending item):
+  `GET /api/inventory/items/{id}/lending/overview` (header with group, variant values and total value; KPIs; retirements; donors),
+  `…/lending/units`, `…/lending/lendings`, `…/lending/events` (newest first, paged), `…/lending/history` (the old RP7 rows).
+  Overdue / due soon / open-ended come from the dashboard's own query with this item, so the two never disagree.
+  `GET /api/inventory/lendings/products/{id}/history` is now an alias answering the overview body (plan §2b, one release).
+- **D18 reconciliation**: `Inventory.Domain.Lending.LendingStockCheck` (pure: balances vs in-warehouse units per item and
+  warehouse) and `GET /api/inventory/lending/reconcile` (Stock.ViewAllWarehouses) - empty when the invariant holds.
+
+**Proofs** - `node scripts/kproof/inv3/run.mjs lending` (quoted from the run; after every step the run prints the balance, the
+psql unit statuses (1 Available, 2 OnLoan, 3 UnderMaintenance, 4 PendingRetirement, 5 Retired), reconcile, the page's KPIs and
+the newest timeline event):
+
+```
+P4.1  flag set: psql "true 30"                                                                                    PASS
+P4.2  OB-2026-0012 → [2] balance Main 2; units 1 2; reconcile []; KPIs total 2 avail 2; newest Registered
+      PUT lendable false -> 409 Item.LendableLocked                                                               PASS
+P4.3  PR-2026-0009 → [3] balance Main 5; units 1 5; reconcile []; KPIs total 5 avail 5; newest Received            PASS
+P4.4  LND handed over, ledger 2 rows -2 → [4] balance Main 3; units 1 3, 2 2; reconcile []; KPIs avail 3 onLoan 2   PASS
+P4.5  period change row "1 2026-12-28" → [5] reconcile []; newest PeriodChanged                                    PASS
+P4.6  return ToStock + ToMaintenance → [6] balance Main 5; units 1 4, 3 1; reconcile []; newest ReturnedToMaintenance PASS
+P4.7  maintenance out → [7] balance 5; units 1 5; newest MaintenanceOut                                            PASS
+P4.8  ST picked unit → moved event 14; [8] Main 4 Branch 1; reconcile []; newest Moved                             PASS
+P4.9  lending to F2, hand over → [9a] Main 3 onLoan 1; return Lost: no ledger row (0) → [9b] pendRet 1 lost 1;
+      the auto request approved by kproof.inventorymanager → [9c] retired 1 lost 0; reconcile []                  PASS
+P4.10 found: ledger "9 1" → [10] Main 4; units 1 5; newest Found                                                   PASS
+P4.11 retirement 1 unit Damaged: own approval -> 409 Retirement.SelfApproval; a different employee approves →
+      [11b] Main 3; units 1 4, 5 1; reconcile []                                                                  PASS
+P4.12 opening loan LND to F3: ledger rows of the item 11 before, 11 after → [12] Main 3; units 1 4, 2 1, 5 1       PASS
+P4.13 SI -> 400 Issue.ItemIsLendable; SA -> 400 Adjustment.ItemIsLendable; dashboard (productId) 4/1/0/1 = page
+      4/1/0/1; the old history route = the overview KPIs                                                          PASS
+P4.14 register: ids 2; created OB-2026-0016 (Submitted); units CANE-…-1/3, CANE-…-2/3 (Fair); balance 2 / 600.00;
+      reconcile []                                                                                                 PASS
+lending: 14/14 pass;  whole suite: masters 7/7, engine 9/9, docs 6/6, lending 14/14
+```
+
+Whole dev database after the run: `GET /lending/reconcile` = `[]`; the ledger replay (Σ ledger qty and value per key vs
+`StockBalances`) = 0 rows.
+
+**`ILendingDirectory` (C1/D19)** - `node scripts/kproof/inv3/shape.mjs <family> <member> <unit> <lending> <supplier>` compares
+the field names of every captured read (docs/inv3-baseline, taken before the wipe) with today's: **0 fields removed or missing**.
+The 10 Families reads (summary, items, events, attachments, need-links, member-counts, export, member lendings, detail, list)
+are the same shape; need-links, member lendings and the dashboard's three lists had no rows on the proof family (not comparable
+by data), and their record types did not change: `git diff 6f8149b -- src/Modules/Inventory/Inventory.Contracts/Lending/ILendingDirectory.cs
+src/Modules/Beneficiaries/Beneficiaries.Contracts` is empty. The two planned Inventory-only changes are the unit DTOs
+(`batchId`/`sourceReceiptId` → `sourceDocumentId`/`sourceDocumentNumber`, plan §2b).
+
+**Deferred**: the stock-movements section of the page reads `/reports/stock-ledger?itemId=` (P5); the reports' and dashboard's
+non-lending figures (P5).
