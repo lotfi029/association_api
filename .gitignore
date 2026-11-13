@@ -385,6 +385,3 @@ docs/finance-baseline/*.dump
 
 # KX (FR-017): pre-migration database dumps and the pre-KX R1 capture - local only
 docs/kx-baseline/
-
-# INV3: P0 captures and the P1 pg_dump baseline (contain real dev data)
-docs/inv3-baseline/
