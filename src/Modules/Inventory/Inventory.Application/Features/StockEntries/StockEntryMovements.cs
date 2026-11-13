@@ -3,7 +3,7 @@ using Inventory.Application.Features.Products;
 using Inventory.Domain.Batches;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
-using Inventory.Domain.Products;
+using Inventory.Domain.Items;
 using Inventory.Domain.StockEntries;
 using Inventory.Domain.Warehouses;
 using Inventory.Infrastructure;
@@ -217,7 +217,7 @@ internal static class StockEntryMovements
 
             // D3, unlinked: an explicit batch, or (untracked product) the one unattributed implicit batch.
             Guid[] productIds = [.. items.Select(i => i.ProductId).Distinct()];
-            Dictionary<Guid, Product> products = await db.Products.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
+            Dictionary<Guid, Item> products = await db.Items.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
             foreach (StockEntryItem line in items.Where(i => i.BatchId is null))
             {
                 if (products[line.ProductId].IsBatchTracked)

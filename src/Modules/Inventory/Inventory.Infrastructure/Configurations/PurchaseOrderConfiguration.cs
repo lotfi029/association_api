@@ -1,5 +1,5 @@
 using BuildingBlocks;
-using Inventory.Domain.Products;
+using Inventory.Domain.Items;
 using Inventory.Domain.Purchasing;
 using Inventory.Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
@@ -53,7 +53,7 @@ internal sealed class PurchaseOrderLineConfiguration : IEntityTypeConfiguration<
         builder.Property(l => l.Notes).HasMaxLength(500);
 
         builder.HasOne<PurchaseOrder>().WithMany().HasForeignKey(l => l.PurchaseOrderId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<Product>().WithMany().HasForeignKey(l => l.ProductId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Item>().WithMany().HasForeignKey(l => l.ProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(l => new { l.PurchaseOrderId, l.ProductId }).IsUnique();
 
         builder.Property<uint>("xmin").IsRowVersion();

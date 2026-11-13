@@ -69,13 +69,13 @@ internal sealed class GetCurrentStockReportHandler(InventoryDbContext db, IWareh
         IReadOnlyList<Guid>? categoryIds = await CategoryTree.FilterIdsAsync(db, query.CategoryId, query.IncludeSubcategories, ct);
         int totalCount = await stock
             .Join(db.ProductBatches.AsNoTracking(), s => s.BatchId, b => b.Id, (s, b) => new { s, b })
-            .Where(x => categoryIds == null || db.Products.Any(p => p.Id == x.s.ProductId && categoryIds.Contains(p.CategoryId)))
+            .Where(x => categoryIds == null || db.Items.Any(p => p.Id == x.s.ProductId && categoryIds.Contains(p.CategoryId)))
             .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId)
             .CountAsync(ct);
 
         List<CurrentStockRow> items = await stock
             .Join(db.ProductBatches.AsNoTracking(), s => s.BatchId, b => b.Id, (s, b) => new { s, b })
-            .Where(x => categoryIds == null || db.Products.Any(p => p.Id == x.s.ProductId && categoryIds.Contains(p.CategoryId)))
+            .Where(x => categoryIds == null || db.Items.Any(p => p.Id == x.s.ProductId && categoryIds.Contains(p.CategoryId)))
             .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId)
             .OrderBy(x => x.s.ProductId).ThenBy(x => x.s.WarehouseId).ThenBy(x => x.s.BatchId)
             .Skip(query.Page * query.PageSize).Take(query.PageSize)
@@ -92,11 +92,11 @@ internal sealed class GetLowStockReportHandler(InventoryDbContext db, IWarehouse
 {
     public async Task<Result<LowStockListPage>> HandleAsync(GetLowStockReportQuery query, CancellationToken ct = default)
     {
-        // ProductStockLevel has no ApplyWarehouseScope overload (it isn't one of the seven
+        // ItemReorderLevel has no ApplyWarehouseScope overload (it isn't one of the seven
         // warehouse-scoped entities, N2's own list) - scoped here the same way that extension
         // scopes Stock itself, and db.Stock is read through the real ApplyWarehouseScope call
         // below so the two stay in lockstep rather than drifting into two different scope checks.
-        IQueryable<Domain.Products.ProductStockLevel> levels = db.ProductStockLevels.AsNoTracking();
+        IQueryable<Domain.Items.ItemReorderLevel> levels = db.ItemReorderLevels.AsNoTracking();
         if (!warehouseContext.HasAllWarehouses)
         {
             levels = levels.Where(l => warehouseContext.ScopedWarehouseIds.Contains(l.WarehouseId));
@@ -117,7 +117,7 @@ internal sealed class GetLowStockReportHandler(InventoryDbContext db, IWarehouse
         // supplier reference).
         if (await CategoryTree.FilterIdsAsync(db, query.CategoryId, query.IncludeSubcategories, ct) is { } categoryIds)
         {
-            levels = levels.Where(l => db.Products.Any(p => p.Id == l.ProductId && categoryIds.Contains(p.CategoryId)));
+            levels = levels.Where(l => db.Items.Any(p => p.Id == l.ProductId && categoryIds.Contains(p.CategoryId)));
         }
 
         // Materialized here, then filtered/ordered/paged in memory - the result set (products

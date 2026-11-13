@@ -1,0 +1,21 @@
+using BuildingBlocks;
+using Inventory.Domain.Items;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace Inventory.Infrastructure.Configurations;
+
+/// <summary>INV3 (ERD §3): ItemGroups (was ProductCategories) - a self-referencing tree, bare FK, no navigation.</summary>
+internal sealed class ItemGroupConfiguration : IEntityTypeConfiguration<ItemGroup>
+{
+    public void Configure(EntityTypeBuilder<ItemGroup> builder)
+    {
+        builder.ToTable("ItemGroups");
+        builder.ConfigureEntityConventions();
+
+        builder.Property(c => c.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
+        builder.HasOne<ItemGroup>().WithMany().HasForeignKey(c => c.ParentId).OnDelete(DeleteBehavior.Restrict);
+
+        builder.Property<uint>("xmin").IsRowVersion();
+    }
+}

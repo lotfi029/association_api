@@ -38,6 +38,12 @@ internal sealed class UpdateUnitOfMeasureHandler(InventoryDbContext db) : IComma
             return Result.Failure(UnitOfMeasureErrors.FractionsLocked);
         }
 
+        // INV3 (D15): a lending item's stock unit takes whole numbers only.
+        if (!unit.AllowsFractions && command.AllowsFractions && await db.Items.AnyAsync(i => i.StockUomId == unit.Id && i.IsLendable, ct))
+        {
+            return Result.Failure(Domain.Errors.ItemErrors.LendableNeedsWholeUnit);
+        }
+
         Result updateResult = unit.Update(command.NameAr, command.Symbol, command.AllowsFractions);
         if (updateResult.IsFailure)
         {

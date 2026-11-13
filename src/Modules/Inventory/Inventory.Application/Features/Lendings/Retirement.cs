@@ -104,7 +104,7 @@ internal sealed class CreateRetirementRequestHandler(
             .Select(g => new RetirementQuantityLine(g.Key.ProductId, g.Key.BatchId, g.Sum(l => l.Quantity)));
         foreach (RetirementQuantityLine line in quantityLines)
         {
-            var product = await db.Products.Where(p => p.Id == line.ProductId).Select(p => new { p.IsLendable }).FirstOrDefaultAsync(ct);
+            var product = await db.Items.Where(p => p.Id == line.ProductId).Select(p => new { p.IsLendable }).FirstOrDefaultAsync(ct);
             if (product is null)
             {
                 return ProductErrors.NotFound;
@@ -260,7 +260,7 @@ internal sealed class DecideRetirementHandler(
 
         if (familyId is { } family)
         {
-            string productName = await db.Products.Where(p => p.Id == unit.ProductId).Select(p => p.NameAr).FirstAsync(ct);
+            string productName = await db.Items.Where(p => p.Id == unit.ProductId).Select(p => p.NameAr).FirstAsync(ct);
             db.Outbox().Enqueue(new LentUnitRetired(
                 Guid.CreateVersion7(), timeProvider.GetUtcNow(), unit.Id, unit.UnitNumber, productName, family, request.Reason.ToString(), request.Number,
                 lendingId, lendingNumber));
@@ -440,7 +440,7 @@ internal sealed class GetRetirementRequestHandler(InventoryDbContext db, IWareho
                 Unit = db.LendableUnits.Where(u => u.Id == i.UnitId).Select(u => new { u.UnitNumber, u.ProductId, u.BatchId }).FirstOrDefault(),
             }).ToListAsync(ct);
         List<Guid> productIds = [.. lines.Select(l => l.ProductId ?? l.Unit!.ProductId).Distinct()];
-        Dictionary<Guid, string> names = await db.Products.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.NameAr, ct);
+        Dictionary<Guid, string> names = await db.Items.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.NameAr, ct);
         List<RetirementLineDetail> details = [.. lines.Select(l =>
         {
             Guid productId = l.ProductId ?? l.Unit!.ProductId;

@@ -10,7 +10,7 @@ using Inventory.Domain;
 using Inventory.Domain.Batches;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
-using Inventory.Domain.Products;
+using Inventory.Domain.Items;
 using Inventory.Domain.Stock;
 using Inventory.Domain.StockCounts;
 using Inventory.Infrastructure;
@@ -103,7 +103,7 @@ internal sealed class CreateStockCountHandler(InventoryDbContext db, IWarehouseC
             .Join(db.ProductBatches, s => s.BatchId, b => b.Id,
                 (s, b) => new { s.ProductId, s.BatchId, s.Quantity, b.UnitOfMeasureId, Implicit = b.BatchNumber == ProductBatch.UntrackedBatchNumber })
             // Review S3 C-3: a lendable product is counted by its units, never here.
-            .Where(r => db.Products.Any(p => p.Id == r.ProductId && !p.IsLendable))
+            .Where(r => db.Items.Any(p => p.Id == r.ProductId && !p.IsLendable))
             .ToListAsync(ct);
         List<StockCountItem> items = [];
         // UOM: an untracked product gets one row per unit.
@@ -124,7 +124,7 @@ internal sealed class CreateStockCountHandler(InventoryDbContext db, IWarehouseC
         {
             HashSet<Guid> held = [.. items.Select(i => i.ProductId)];
             // UOM: in its default unit; an item with no default unit is added by hand with a unit.
-            var others = await db.Products.Where(p => p.IsActive && !p.IsLendable && p.UnitOfMeasureId != null)
+            var others = await db.Items.Where(p => p.IsActive && !p.IsLendable && p.UnitOfMeasureId != null)
                 .Select(p => new { p.Id, UnitId = p.UnitOfMeasureId!.Value }).ToListAsync(ct);
             foreach (var other in others.Where(p => !held.Contains(p.Id)))
             {
@@ -213,7 +213,7 @@ internal sealed class UpdateStockCountHandler(
 
         // Review S3 C-4: the products and batches the request names, in one query each.
         Guid[] productIds = [.. command.Lines.Where(l => l.ProductId is not null).Select(l => l.ProductId!.Value).Union(items.Select(i => i.ProductId)).Distinct()];
-        Dictionary<Guid, Product> products = await db.Products.AsNoTracking().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
+        Dictionary<Guid, Item> products = await db.Items.AsNoTracking().Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
         Guid[] batchIds = [.. command.Lines.Where(l => l.BatchId is not null).Select(l => l.BatchId!.Value).Distinct()];
         Dictionary<Guid, (Guid ProductId, Guid UnitId)> batches = (await db.ProductBatches.AsNoTracking().Where(b => batchIds.Contains(b.Id))
             .Select(b => new { b.Id, b.ProductId, b.UnitOfMeasureId }).ToListAsync(ct)).ToDictionary(b => b.Id, b => (b.ProductId, b.UnitOfMeasureId));
@@ -246,7 +246,7 @@ internal sealed class UpdateStockCountHandler(
             }
             else
             {
-                Product? product = products.GetValueOrDefault(line.ProductId!.Value);
+                Item? product = products.GetValueOrDefault(line.ProductId!.Value);
                 if (product is null)
                 {
                     return Result.Failure(StockCountErrors.ProductNotFound);
@@ -435,10 +435,10 @@ internal sealed class SubmitStockCountHandler(InventoryDbContext db, IWarehouseC
         }
 
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-        Dictionary<Guid, Product> products = await db.Products.Where(p => counted.Select(i => i.ProductId).Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
+        Dictionary<Guid, Item> products = await db.Items.Where(p => counted.Select(i => i.ProductId).Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
         foreach (StockCountItem item in counted.OrderBy(i => i.ProductId).ThenBy(i => i.BatchId).ThenBy(i => i.UnitOfMeasureId))
         {
-            Product product = products[item.ProductId];
+            Item product = products[item.ProductId];
             if (count.IsOpening && item.CountedQuantity > 0)
             {
                 product.SetDefaultUnitIfMissing(item.UnitOfMeasureId); // RVF: like a receipt - the kitchen / PO gates need a default
@@ -487,7 +487,7 @@ internal sealed class SubmitStockCountHandler(InventoryDbContext db, IWarehouseC
     /// <summary>An opening row of a tracked product with no batch yet: a new batch from the row's number (or B-…), expiry,
     /// supplier and value (INV-FIX-7/R6: an expiry path is required).</summary>
     private static async Task<Result> ApplyNewOpeningBatchAsync(
-        InventoryDbContext db, StockCount count, StockCountItem item, Product product, DateTime now, Guid employeeId, CancellationToken ct)
+        InventoryDbContext db, StockCount count, StockCountItem item, Item product, DateTime now, Guid employeeId, CancellationToken ct)
     {
         decimal quantity = item.CountedQuantity!.Value;
         if (quantity == 0)

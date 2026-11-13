@@ -33,7 +33,7 @@ internal sealed class GetInventoryDashboardHandler(
             .Where(x => x.UnitValue != null)
             .SumAsync(x => x.Quantity * x.UnitValue!.Value, ct);
 
-        IQueryable<Domain.Products.ProductStockLevel> levels = db.ProductStockLevels.AsNoTracking()
+        IQueryable<Domain.Items.ItemReorderLevel> levels = db.ItemReorderLevels.AsNoTracking()
             .Where(l => warehouseContext.HasAllWarehouses || warehouseContext.ScopedWarehouseIds.Contains(l.WarehouseId));
         if (kindIds is not null)
         {

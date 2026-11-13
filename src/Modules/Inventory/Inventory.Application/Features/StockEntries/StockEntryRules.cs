@@ -6,7 +6,7 @@ using Inventory.Domain;
 using Inventory.Domain.Batches;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
-using Inventory.Domain.Products;
+using Inventory.Domain.Items;
 using Inventory.Domain.StockEntries;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
@@ -172,7 +172,7 @@ internal static class StockEntryRules
 
         InventoryDbContext db = s.Db;
         Guid[] productIds = [.. items.Select(i => i.ProductId).Distinct()];
-        Dictionary<Guid, Product> products = await db.Products.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
+        Dictionary<Guid, Item> products = await db.Items.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
         bool receiptIn = entry.Purpose is StockEntryPurpose.Donation or StockEntryPurpose.Purchase;
 
         // RVF: a receipt against a purchase order takes only the order's items (a line for another item was silently ignored
@@ -203,7 +203,7 @@ internal static class StockEntryRules
 
         foreach (StockEntryItem item in items)
         {
-            if (!products.TryGetValue(item.ProductId, out Product? product))
+            if (!products.TryGetValue(item.ProductId, out Item? product))
             {
                 return Result.Failure(StockEntryErrors.ProductNotFound);
             }

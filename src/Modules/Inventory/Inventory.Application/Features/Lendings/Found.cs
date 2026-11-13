@@ -108,7 +108,7 @@ internal sealed class MarkLendableUnitFoundHandler(
         StockTransactionWriter.Record(
             db, snapshot.ProductId, command.WarehouseId, snapshot.BatchId, 1, StockTransactionType.LendingReturn, now, "LendableUnitFound", command.Id, employeeId);
 
-        string productName = await db.Products.Where(p => p.Id == unit.ProductId).Select(p => p.NameAr).FirstAsync(ct);
+        string productName = await db.Items.Where(p => p.Id == unit.ProductId).Select(p => p.NameAr).FirstAsync(ct);
         db.Outbox().Enqueue(new LentUnitFound(
             Guid.CreateVersion7(), timeProvider.GetUtcNow(), snapshot.Id, snapshot.UnitNumber, productName, source.FamilyId, source.RequestNumber,
             source.LendingId, source.LendingNumber));

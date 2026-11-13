@@ -46,7 +46,7 @@ internal sealed class ProductBatch : Entity, IAuditable
     public decimal? UnitValue { get; private set; }
 
     /// <summary>N9. Lets <c>ExpiryAlertJob</c> raise <c>StockExpiringSoon</c> once per batch
-    /// rather than once per run, matching <c>Inventory.Domain.Products.ProductStockLevel.LowStockNotifiedAt</c>'s
+    /// rather than once per run, matching <c>Inventory.Domain.Items.ItemReorderLevel.LowStockNotifiedAt</c>'s
     /// own dedup shape exactly.</summary>
     public DateTime? ExpiryNotifiedAt { get; private set; }
 

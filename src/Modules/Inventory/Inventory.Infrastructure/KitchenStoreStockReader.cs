@@ -76,7 +76,7 @@ internal sealed class KitchenStoreStockReader(InventoryDbContext db, IKitchenReq
         var stock = await db.Stock.AsNoTracking()
             .Where(s => storeIds.Contains(s.WarehouseId) && s.Quantity > 0)
             .Join(db.Warehouses, s => s.WarehouseId, w => w.Id, (s, w) => new { s.WarehouseId, w.Code, s.ProductId, s.Quantity })
-            .Join(db.Products, x => x.ProductId, p => p.Id, (x, p) => new { x.WarehouseId, x.Code, x.ProductId, p.NameAr, x.Quantity })
+            .Join(db.Items, x => x.ProductId, p => p.Id, (x, p) => new { x.WarehouseId, x.Code, x.ProductId, p.NameAr, x.Quantity })
             .ToListAsync(ct);
 
         List<KitchenStoreOpenPurchaseOrder> openPurchaseOrders = await db.PurchaseOrders.AsNoTracking()

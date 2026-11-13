@@ -1,5 +1,5 @@
 using Inventory.Domain.Errors;
-using Inventory.Domain.Products;
+using Inventory.Domain.Items;
 using SharedKernel;
 
 namespace Inventory.Application.Features.StockEntries;
@@ -10,7 +10,7 @@ internal static class LendableReceiptLines
 {
     public const int MaxUnitsPerLine = 500;
 
-    public static Result Check(Product product, decimal quantity, IReadOnlyList<string>? serials)
+    public static Result Check(Item product, decimal quantity, IReadOnlyList<string>? serials)
     {
         if (!product.IsLendable)
         {

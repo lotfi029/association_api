@@ -18634,3 +18634,112 @@ mechanism). Every Down throws "restore the pre-INV3 dump".
 - `check-resx`: 0 missing.
 - `check-domain-throws`: ok.
 - `check-readiness-lock`: pass.
+
+## INV3-P2 - items, variants, attributes, units and conversions
+
+**What was built** (ERD §3, plan P2):
+- **Item, ItemGroup, ItemReorderLevel** replace Products, ProductCategories and ProductStockLevels:
+  - the domain classes were renamed in place (`Inventory.Domain/Items/`);
+  - migration `.cs` drops the three old tables (empty since P1) and creates the new ones.
+- **The new tables:**
+  - ItemAttributes, ItemAttributeValues, ItemTemplateAttributes, ItemVariantAttributes;
+  - UomConversions, ItemUoms.
+- **Constraints:**
+  - `CK_Items_Kind`, `CK_Items_VariantKey`, `CK_Items_DefaultLoanDays`;
+  - `UX_Items_VariantKey` (partial unique);
+  - `UX_UomConversions_Pair` (a unique expression index over the unordered unit pair; raw SQL in the migration);
+  - Factor/MinQty CHECKs.
+- **`UomResolver` and `VariantGenerator`** (`Inventory.Domain/Items`): pure, no DbContext, no clock.
+  - Resolver order: stock unit → item conversion → global U→S → global S→U as 1/factor → `Uom.NoConversion`. No chaining.
+  - Generator: one value per template attribute; codes are `TEMPLATE-V1-V2` in attribute order; names
+    «Template – v1 – v2»; the key is the sorted value ids, so it doesn't depend on pick order. Existing combinations are
+    marked, not dropped.
+- **`ItemConversions`** (`Inventory.Infrastructure/Items`) is the one reader of an item's conversion data.
+  **`ItemUsage.HasMovementsAsync`** is the lock behind `Item.UomLocked` / `Item.LendableLocked`. It reads the
+  pre-V3 ledger plus lendable units until P3 points it at the V3 ledger.
+  - AMS0002: per-method pragma, because this is an org-wide master-data lock where only a boolean leaves. It joins
+    Inventory's non-handler list in CLAUDE.md at P7.
+- **Endpoints:**
+  - `/api/inventory/items`:
+    - GET with search, groupId (sub-groups included), kind, templateId, lendable, optional paging;
+    - GET /{id}, POST, PUT /{id}, PUT /{id}/active, PUT /{id}/lendable;
+    - GET/POST /{id}/uoms, DELETE /{id}/uoms/{uomId};
+    - POST /{id}/variants/preview, POST /{id}/variants;
+    - GET/PUT /{id}/reorder-levels.
+  - `/api/inventory/item-groups` (was /categories).
+  - `/api/inventory/uoms` (was /units-of-measure; the `Kitchen.Store.View` alternative is removed, C3).
+  - `/api/inventory/uom-conversions`: GET POST PUT DELETE, plus GET /test.
+  - `/api/inventory/item-attributes`: GET POST PUT, plus values POST/PUT.
+- **Removed:** `/api/inventory/products` and `/categories` with their features and contracts, and
+  `SetProductLendable` (`RegisterExisting` goes away; an OB replaces it, plan §2b).
+- **Permission strings stay** (D8): Products.*, Categories.*, Units.*. **New:** `Inventory.ItemAttributes.View/Create/Update`
+  (catalog **191**).
+  - One-time grants `Seed.Inv3ItemAttributesManageV1` (holders of Products.Create, 3 roles) and
+    `Seed.Inv3ItemAttributesViewV1` (holders of Products.View, 1 role).
+  - Dev counts: Admin 191, InventoryManager 64, Storekeeper 24. A fresh DB converges: IM's V1 filter is "all Inventory";
+    Storekeeper's View comes from the marker.
+  - Counts updated in `lib.mjs`, `cloud-verify.sh` (inv tables 34), `cloud-fresh-check.sh` and `expect.env`.
+- **Rules:**
+  - **Templates:** a template needs at least one attribute (`Item.TemplateAttributesRequired`). It can't be deactivated
+    while it has active variants (`Item.TemplateHasActiveVariants`).
+  - **Variants:** a variant takes the template's group, stock unit and lending flag; edits to the template are copied
+    to its variants.
+  - **Lending flag (D15/D16):** set on a plain item or a template, which copies it to every variant
+    (`Variant.LendableFromTemplate`). Locked once there are movements or units (`Item.LendableLocked`). The stock unit
+    must be whole (`Item.LendableNeedsWholeUnit`, also checked when a unit's fractions are turned on).
+  - **Units:** an item's stock unit can't be deactivated (`Uom.InUse`).
+  - **Values:** an attribute value's code is fixed once a variant uses it (`AttributeValue.CodeLocked`).
+  - **BR-007 exceptions (recorded):** removing an item conversion or a global conversion hard-deletes the row. These
+    are configuration; every line freezes its factor.
+- **ItemGroups keep the CAT 5-level tree** (owner decision 2026-11-11). The ERD's "one level only" predates it.
+- **Kitchen** (§2): `ProductDirectory` reads `Items`; `ProductRef` gains `IsTemplate`, `VariantOfId`,
+  `StockUomId` (additive, C4).
+- **Interim, removed in P3:** `Item` carries read-only, EF-ignored aliases (`Sku`, `CategoryId`, `UnitOfMeasureId`,
+  `IsBatchTracked` = false, `ShelfLifeDays` = null), and `ItemReorderLevel` carries `ProductId`/`MinimumQuantity`.
+  They exist only so the pre-V3 stock code still compiles until P3 deletes it. They are marked `INV3-P2 SHIM`.
+- 27 new error codes with Arabic and English resx entries (`check-resx Inventory`: 240 codes, 0 missing).
+
+**Proof** (`AMS_KPROOF_CONFIRM=ams_modular node scripts/kproof/inv3/run.mjs masters`, the new C5 runner; it was run
+twice to show it can be re-run):
+
+```
+  preview: RICEMWFAJ615-DOH-1K «أرز – الدوحة – 1 كجم» exists=false | RICEMWFAJ615-DOH-5K «أرز – الدوحة – 5 كجم» exists=false | RICEMWFAJ615-DUH-1K «أرز – الضحى – 1 كجم» exists=false | RICEMWFAJ615-DUH-5K «أرز – الضحى – 5 كجم» exists=false
+  psql: RICEMWFAJ615-DOH-1K/true/true,RICEMWFAJ615-DOH-5K/true/true,RICEMWFAJ615-DUH-1K/true/true,RICEMWFAJ615-DUH-5K/true/true
+PASS inv3-masters P2.1 - template rice, Brand {DOH, DUH} × Pack {1K, 5K} → 4 variants with codes RICE-DOH-5K, …
+  POST /api/inventory/items/01a1d619-0b57-77e5-b560-9d473a374164/variants -> 409 Variant.DuplicateCombination «يوجد متغير بهذه التركيبة بالفعل.»
+PASS inv3-masters P2.2 - generating the same combination again → 409 Variant.DuplicateCombination
+  POST /api/inventory/items/01a1d619-0b57-77e5-b560-9d473a374164/variants -> 400 Variant.MissingAttribute «كل سمة من سمات القالب تحتاج قيمة واحدة بالضبط.»
+  POST /api/inventory/items/01a1d619-0b57-77e5-b560-9d473a374164/variants/preview -> 400 Variant.MissingAttribute «كل سمة من سمات القالب تحتاج قيمة واحدة بالضبط.»
+PASS inv3-masters P2.3 - leaving out the Pack value → 400 Variant.MissingAttribute (create and preview)
+  POST /api/inventory/uom-conversions -> 409 UomConversion.Duplicate «يوجد تحويل بين هاتين الوحدتين (في أي اتجاه).»
+  POST /api/inventory/uom-conversions -> 409 UomConversion.Duplicate «يوجد تحويل بين هاتين الوحدتين (في أي اتجاه).»
+  POST /api/inventory/uom-conversions -> 400 Validation.General «One or more validation errors occurred»
+PASS inv3-masters P2.4 - a duplicate conversion pair in either direction → 409 UomConversion.Duplicate
+  rice 25 kg: factor 0.2 source Item stockQty 5
+  sugar 2500 g: factor 0.001 source Reverse stockQty 2.5
+  GET /api/inventory/uom-conversions/test?itemId=01a1d619-0b90-74b7-ab58-c8feb57e9b81&uomId=01a1d618-e3a0-7d70-b3c8-32afbe643799&qty=1 -> 400 Uom.NoConversion «لا يوجد تحويل من هذه الوحدة إلى وحدة مخزون الصنف.»
+  oil units: قطعة×1(Stock), كرتونة×12(Item)
+  POST /api/inventory/items/01a1d619-0d20-7b2b-9a50-78225022bc28/uoms -> 400 ItemUom.IsStockUnit «وحدة المخزون لا تحتاج تحويلًا.»
+PASS inv3-masters P2.5 - conversion test: 25 kg of 5 kg rice → 5 bag (item); sugar g → kg (reverse); rice g → Uom.NoConversion
+  CK_Items_Kind: CHECK ((NOT ("IsTemplate" AND ("VariantOfId" IS NOT NULL))))
+  UX_Items_VariantKey: CREATE UNIQUE INDEX "UX_Items_VariantKey" ON inv."Items" USING btree ("VariantOfId", "VariantKey") WHERE ("VariantOfId" IS NOT NULL)
+  UX_UomConversions_Pair: CREATE UNIQUE INDEX "UX_UomConversions_Pair" ON inv."UomConversions" USING btree (LEAST("FromUomId", "ToUomId"), GREATEST("FromUomId", "ToUomId")) WHERE "IsActive"
+PASS inv3-masters P2.6 - \d inv."Items" shows CK_Items_Kind and the partial unique index on (VariantOfId, VariantKey)
+  variants after the template flag: true/30,true/30
+  PUT /api/inventory/items/01a1d619-0ec8-736c-890c-187d595586f9/lendable -> 400 Variant.LendableFromTemplate «المتغير يأخذ صفة العهدة من قالبه؛ غيّرها من القالب.»
+  PUT /api/inventory/items/01a1d619-0f7b-7c39-80aa-f0abd4317562/lendable -> 400 Item.LendableNeedsWholeUnit «وحدة مخزون صنف العهدة يجب ألا تقبل الكسور.»
+  PUT /api/inventory/items/01a1d619-0eb8-7cf1-a835-759d8dff41e9/active -> 409 Item.TemplateHasActiveVariants «أوقف متغيرات القالب أولًا.»
+  PUT /api/inventory/uoms/01a1d618-e3dd-75ef-bb9f-7aac43775398 -> 400 Item.LendableNeedsWholeUnit «وحدة مخزون صنف العهدة يجب ألا تقبل الكسور.»
+  PUT /api/inventory/uoms/01a1d618-e2d4-7a8c-9507-579de347aa01/active -> 409 Uom.InUse «هذه الوحدة وحدة مخزون لصنف؛ لا يمكن إيقافها.»
+PASS inv3-masters P2.7 - lending flag (D15/D16): a template copies it to every variant; a variant refuses; a fractional stock unit refuses
+masters: 7/7 pass
+```
+
+**Gates:**
+- `dotnet build -warnaserror`: 0 errors.
+- `format-check.sh`: exit 0.
+- `check-resx`: Inventory, Finance and Kitchen all 0 missing.
+- `check-domain-throws`: ok.
+- `check-readiness-lock`: pass.
+- `check-nameen`: ok.
+- The AMS0002 watched set is unchanged in P2, so no positive control was needed.

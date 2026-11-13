@@ -169,7 +169,7 @@ internal sealed class GetAidValueReportHandler(InventoryDbContext db, IWarehouse
         var grouped = distributions
             .Join(db.StockEntryItems.AsNoTracking(), d => d.Id, i => i.EntryId, (d, i) => i)
             .Join(db.ProductBatches.AsNoTracking(), i => i.BatchId!.Value, b => b.Id, (i, b) => new { i, b })
-            .Join(db.Products.AsNoTracking(), x => x.i.ProductId, p => p.Id, (x, p) => new { x.i, x.b, p.CategoryId })
+            .Join(db.Items.AsNoTracking(), x => x.i.ProductId, p => p.Id, (x, p) => new { x.i, x.b, p.CategoryId })
             .Where(x => categoryIds == null || categoryIds.Contains(x.CategoryId))
             .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId)
             .GroupBy(x => x.CategoryId);

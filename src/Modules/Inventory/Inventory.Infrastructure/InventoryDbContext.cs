@@ -1,9 +1,9 @@
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
 using Inventory.Domain.Batches;
+using Inventory.Domain.Items;
 using Inventory.Domain.Lending;
 using Inventory.Domain.Lookups;
-using Inventory.Domain.Products;
 using Inventory.Domain.Stock;
 using Inventory.Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
@@ -33,14 +33,20 @@ namespace Inventory.Infrastructure;
 internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> options) : DbContext(options)
 {
     public DbSet<UnitOfMeasure> UnitsOfMeasure => Set<UnitOfMeasure>();
-    public DbSet<ProductCategory> ProductCategories => Set<ProductCategory>();
+    public DbSet<ItemGroup> ItemGroups => Set<ItemGroup>();
     public DbSet<ContributionKind> ContributionKinds => Set<ContributionKind>();
 
     public DbSet<Warehouse> Warehouses => Set<Warehouse>();
     public DbSet<WarehouseKeeper> WarehouseKeepers => Set<WarehouseKeeper>();
 
-    public DbSet<Product> Products => Set<Product>();
-    public DbSet<ProductStockLevel> ProductStockLevels => Set<ProductStockLevel>();
+    public DbSet<Item> Items => Set<Item>();
+    public DbSet<ItemReorderLevel> ItemReorderLevels => Set<ItemReorderLevel>();
+    public DbSet<ItemAttribute> ItemAttributes => Set<ItemAttribute>();
+    public DbSet<ItemAttributeValue> ItemAttributeValues => Set<ItemAttributeValue>();
+    public DbSet<ItemTemplateAttribute> ItemTemplateAttributes => Set<ItemTemplateAttribute>();
+    public DbSet<ItemVariantAttribute> ItemVariantAttributes => Set<ItemVariantAttribute>();
+    public DbSet<UomConversion> UomConversions => Set<UomConversion>();
+    public DbSet<ItemUom> ItemUoms => Set<ItemUom>();
 
     public DbSet<ProductBatch> ProductBatches => Set<ProductBatch>();
 

@@ -145,7 +145,7 @@ internal static class WarehouseScopeExtensions
     // old document overloads that read their own SupplierId or item table are gone). A batch-join filter needs the DbContext
     // itself (no second IQueryable is otherwise reachable from an extension method), so those
     // overloads take one explicitly, matching this module's own established inline-join shape
-    // (e.g. StockReports.cs's own `db.Products.Any(...)` category filters).
+    // (e.g. StockReports.cs's own `db.Items.Any(...)` category filters).
 
     public static IQueryable<Stock> ApplySupplierFilter(this IQueryable<Stock> query, InventoryDbContext db, Guid? supplierId) =>
         supplierId is null ? query : query.Where(s => db.ProductBatches.Any(b => b.Id == s.BatchId && b.SupplierId == supplierId));

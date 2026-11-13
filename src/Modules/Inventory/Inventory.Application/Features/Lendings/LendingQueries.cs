@@ -202,7 +202,7 @@ internal static class LendingLines
     {
         var rows = await db.LendingItems.Where(i => lendingIds.Contains(i.LendingId))
             .Join(db.LendableUnits, i => i.UnitId, u => u.Id, (i, u) => new { i, u })
-            .Join(db.Products, x => x.u.ProductId, p => p.Id, (x, p) => new
+            .Join(db.Items, x => x.u.ProductId, p => p.Id, (x, p) => new
             {
                 x.i.Id,
                 x.i.UnitId,
@@ -270,7 +270,7 @@ internal sealed class GetLendingPeriodDefaultHandler(InventoryDbContext db) : IQ
     public async Task<Result<LendingPeriodDefault>> HandleAsync(GetLendingPeriodDefaultQuery q, CancellationToken ct = default)
     {
         int setting = await InventorySettingsReader.GetIntAsync(db, SettingKeys.LendingDefaultPeriodDays, 90, ct);
-        int? product = await db.Products.Where(p => q.ProductIds.Contains(p.Id) && p.DefaultLoanDays != null).MinAsync(p => p.DefaultLoanDays, ct);
+        int? product = await db.Items.Where(p => q.ProductIds.Contains(p.Id) && p.DefaultLoanDays != null).MinAsync(p => p.DefaultLoanDays, ct);
         return Result.Success(new LendingPeriodDefault(
             product ?? setting, await InventorySettingsReader.GetIntAsync(db, SettingKeys.LendingDueSoonDays, 7, ct),
             await InventorySettingsReader.GetBoolAsync(db, SettingKeys.LendingPledgeRequired, true, ct)));

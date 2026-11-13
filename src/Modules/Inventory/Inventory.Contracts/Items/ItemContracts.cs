@@ -1,0 +1,87 @@
+using BuildingBlocks.Messaging;
+
+namespace Inventory.Contracts.Items;
+
+/// <summary>INV3 P2: Kind is "Plain", "Template" or "Variant".</summary>
+public sealed record ItemSummary(
+    Guid Id, string Code, string NameAr, Guid ItemGroupId, Guid StockUomId, string Kind, Guid? VariantOfId,
+    bool IsLendable, int? DefaultLoanDays, string? Description, bool IsActive);
+
+public sealed record ItemAttributeRef(Guid AttributeId, string NameAr, int SortOrder);
+
+public sealed record ItemVariantValueRef(Guid AttributeId, string AttributeNameAr, Guid ValueId, string Value, string Code);
+
+public sealed record ItemDetail(
+    ItemSummary Item, IReadOnlyList<ItemAttributeRef> TemplateAttributes, IReadOnlyList<ItemVariantValueRef> VariantValues,
+    IReadOnlyList<ResolvableUom> Uoms, int VariantCount, bool UomLocked, bool LendableLocked);
+
+/// <summary>A unit a line can use for the item: the factor to the stock unit and where it comes from (Stock, Item,
+/// Global, Reverse).</summary>
+public sealed record ResolvableUom(Guid UomId, string NameAr, decimal Factor, string Source);
+
+public sealed record GetItemsQuery(
+    string? Search, Guid? GroupId, string? Kind, Guid? TemplateId, bool? Lendable, bool IncludeInactive,
+    bool IncludeSubgroups = true, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<ItemSummary>>;
+
+public sealed record GetItemQuery(Guid Id) : IQuery<ItemDetail>;
+
+/// <summary>A template lists the attributes its variants must set (at least one). Code empty = generated ITM-00001.</summary>
+public sealed record CreateItemCommand(
+    string? Code, string NameAr, Guid ItemGroupId, Guid StockUomId, bool IsTemplate, IReadOnlyList<Guid>? AttributeIds,
+    string? Description) : ICommand<Guid>;
+
+public sealed record UpdateItemCommand(Guid Id, string NameAr, Guid ItemGroupId, Guid StockUomId, string? Description) : ICommand;
+
+public sealed record SetItemActiveCommand(Guid Id, bool IsActive) : ICommand;
+
+/// <summary>D15/D16: locked once the item (or a variant of the template) has ledger rows or units.</summary>
+public sealed record SetItemLendableCommand(Guid Id, bool IsLendable, int? DefaultLoanDays) : ICommand;
+
+public sealed record GetItemUomsQuery(Guid ItemId) : IQuery<IReadOnlyList<ResolvableUom>>;
+
+public sealed record AddItemUomCommand(Guid ItemId, Guid UomId, decimal Factor) : ICommand;
+
+public sealed record RemoveItemUomCommand(Guid ItemId, Guid UomId) : ICommand;
+
+public sealed record VariantPreviewRow(string Code, string NameAr, string VariantKey, IReadOnlyList<Guid> ValueIds, bool Exists);
+
+/// <summary>The picked values (any attribute order); every template attribute needs at least one.</summary>
+public sealed record PreviewVariantsQuery(Guid TemplateId, IReadOnlyList<Guid> ValueIds) : IQuery<IReadOnlyList<VariantPreviewRow>>;
+
+/// <summary>One combination per entry, each one value per template attribute.</summary>
+public sealed record CreateVariantsCommand(Guid TemplateId, IReadOnlyList<IReadOnlyList<Guid>> Combos) : ICommand<IReadOnlyList<Guid>>;
+
+public sealed record ReorderLevelItem(Guid WarehouseId, decimal MinQty);
+
+public sealed record GetReorderLevelsQuery(Guid ItemId) : IQuery<IReadOnlyList<ReorderLevelItem>>;
+
+public sealed record SetReorderLevelCommand(Guid ItemId, Guid WarehouseId, decimal MinQty) : ICommand;
+
+public sealed record ItemAttributeValueItem(Guid Id, string Value, string Code, int SortOrder, bool IsActive);
+
+public sealed record ItemAttributeSummary(Guid Id, string NameAr, bool IsActive, IReadOnlyList<ItemAttributeValueItem> Values);
+
+public sealed record GetItemAttributesQuery(bool IncludeInactive) : IQuery<IReadOnlyList<ItemAttributeSummary>>;
+
+public sealed record CreateItemAttributeCommand(string NameAr) : ICommand<Guid>;
+
+public sealed record UpdateItemAttributeCommand(Guid Id, string NameAr, bool IsActive) : ICommand;
+
+public sealed record AddAttributeValueCommand(Guid AttributeId, string Value, string Code, int SortOrder) : ICommand<Guid>;
+
+public sealed record UpdateAttributeValueCommand(Guid AttributeId, Guid ValueId, string Value, string Code, int SortOrder, bool IsActive) : ICommand;
+
+public sealed record UomConversionItem(Guid Id, Guid FromUomId, Guid ToUomId, decimal Factor);
+
+public sealed record GetUomConversionsQuery : IQuery<IReadOnlyList<UomConversionItem>>;
+
+public sealed record CreateUomConversionCommand(Guid FromUomId, Guid ToUomId, decimal Factor) : ICommand<Guid>;
+
+public sealed record UpdateUomConversionCommand(Guid Id, decimal Factor) : ICommand;
+
+public sealed record DeleteUomConversionCommand(Guid Id) : ICommand;
+
+/// <summary>The prototype's "try it": how a quantity in a unit becomes stock units for an item.</summary>
+public sealed record UomConversionTest(Guid ItemId, Guid UomId, Guid StockUomId, decimal Factor, string Source, decimal? Qty, decimal? StockQty);
+
+public sealed record TestUomConversionQuery(Guid ItemId, Guid UomId, decimal? Qty) : IQuery<UomConversionTest>;

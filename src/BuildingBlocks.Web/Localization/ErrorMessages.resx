@@ -2170,4 +2170,85 @@
   <data name="Batch.AmbiguousNumber" xml:space="preserve">
     <value>رقم الدفعة هذا يطابق {0} دفعات لهذا الصنف؛ اختر الدفعة نفسها لعرض حركتها.</value>
   </data>
+  <data name="Item.GroupNotFound" xml:space="preserve">
+    <value>قسم الأصناف غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Item.UomNotFound" xml:space="preserve">
+    <value>الوحدة غير موجودة أو غير نشطة.</value>
+  </data>
+  <data name="Item.UomLocked" xml:space="preserve">
+    <value>تحرّك مخزون هذا الصنف؛ لا يمكن تغيير وحدة المخزون بعد الآن.</value>
+  </data>
+  <data name="Item.IsTemplate" xml:space="preserve">
+    <value>هذا صنف قالب لا يُخزَّن؛ اختر أحد متغيراته.</value>
+  </data>
+  <data name="Item.TemplateHasActiveVariants" xml:space="preserve">
+    <value>أوقف متغيرات القالب أولًا.</value>
+  </data>
+  <data name="Item.TemplateAttributesRequired" xml:space="preserve">
+    <value>القالب يحتاج سمة واحدة على الأقل.</value>
+  </data>
+  <data name="Item.LendableLocked" xml:space="preserve">
+    <value>يوجد مخزون أو وحدات لهذا الصنف؛ لا يمكن تغيير كونه صنف عهدة بعد الآن.</value>
+  </data>
+  <data name="Item.LendableNeedsWholeUnit" xml:space="preserve">
+    <value>وحدة مخزون صنف العهدة يجب ألا تقبل الكسور.</value>
+  </data>
+  <data name="Variant.TemplateRequired" xml:space="preserve">
+    <value>المتغيرات تُنشأ من صنف قالب فقط.</value>
+  </data>
+  <data name="Variant.MissingAttribute" xml:space="preserve">
+    <value>كل سمة من سمات القالب تحتاج قيمة واحدة بالضبط.</value>
+  </data>
+  <data name="Variant.ValueNotOfAttribute" xml:space="preserve">
+    <value>قيمة لا تتبع سمتها أو غير نشطة.</value>
+  </data>
+  <data name="Variant.DuplicateCombination" xml:space="preserve">
+    <value>يوجد متغير بهذه التركيبة بالفعل.</value>
+  </data>
+  <data name="Variant.LendableFromTemplate" xml:space="preserve">
+    <value>المتغير يأخذ صفة العهدة من قالبه؛ غيّرها من القالب.</value>
+  </data>
+  <data name="ItemAttribute.NotFound" xml:space="preserve">
+    <value>السمة غير موجودة.</value>
+  </data>
+  <data name="ItemAttribute.NameTaken" xml:space="preserve">
+    <value>توجد سمة بهذا الاسم.</value>
+  </data>
+  <data name="AttributeValue.NotFound" xml:space="preserve">
+    <value>قيمة السمة غير موجودة.</value>
+  </data>
+  <data name="AttributeValue.Duplicate" xml:space="preserve">
+    <value>لهذه السمة قيمة بنفس الاسم أو الرمز.</value>
+  </data>
+  <data name="AttributeValue.CodeLocked" xml:space="preserve">
+    <value>متغيرات تستخدم هذه القيمة؛ لا يمكن تغيير رمزها.</value>
+  </data>
+  <data name="UomConversion.NotFound" xml:space="preserve">
+    <value>التحويل غير موجود.</value>
+  </data>
+  <data name="UomConversion.SameUnit" xml:space="preserve">
+    <value>التحويل يكون بين وحدتين مختلفتين.</value>
+  </data>
+  <data name="UomConversion.Duplicate" xml:space="preserve">
+    <value>يوجد تحويل بين هاتين الوحدتين (في أي اتجاه).</value>
+  </data>
+  <data name="Uom.NoConversion" xml:space="preserve">
+    <value>لا يوجد تحويل من هذه الوحدة إلى وحدة مخزون الصنف.</value>
+  </data>
+  <data name="Uom.FractionNotAllowed" xml:space="preserve">
+    <value>هذه الوحدة لا تقبل الكسور.</value>
+  </data>
+  <data name="Uom.InUse" xml:space="preserve">
+    <value>هذه الوحدة وحدة مخزون لصنف؛ لا يمكن إيقافها.</value>
+  </data>
+  <data name="ItemUom.IsStockUnit" xml:space="preserve">
+    <value>وحدة المخزون لا تحتاج تحويلًا.</value>
+  </data>
+  <data name="ItemUom.Duplicate" xml:space="preserve">
+    <value>للصنف تحويل لهذه الوحدة بالفعل.</value>
+  </data>
+  <data name="ItemUom.NotFound" xml:space="preserve">
+    <value>لا يوجد للصنف تحويل لهذه الوحدة.</value>
+  </data>
 </root>

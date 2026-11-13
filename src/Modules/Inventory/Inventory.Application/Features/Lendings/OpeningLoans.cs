@@ -89,7 +89,7 @@ internal sealed class CreateOpeningLendingHandler(
             return ProductErrors.NotFound;
         }
 
-        if (!await db.Products.AnyAsync(p => p.Id == command.ProductId && p.IsLendable, ct))
+        if (!await db.Items.AnyAsync(p => p.Id == command.ProductId && p.IsLendable, ct))
         {
             return LendableUnitErrors.ProductNotLendable;
         }
@@ -126,7 +126,7 @@ internal sealed class CreateOpeningLendingHandler(
         }
 
         // UOM: an opening loan is in the product's default unit (a lendable device is counted in units of one).
-        Guid? defaultUnit = await db.Products.Where(p => p.Id == command.ProductId).Select(p => p.UnitOfMeasureId).FirstAsync(ct);
+        Guid? defaultUnit = await db.Items.Where(p => p.Id == command.ProductId).Select(p => p.UnitOfMeasureId).FirstAsync(ct);
         if (defaultUnit is null)
         {
             return ProductErrors.DefaultUnitMissing;
@@ -135,7 +135,7 @@ internal sealed class CreateOpeningLendingHandler(
         db.Lendings.Add(lending);
         Domain.Batches.ProductBatch batch = await BatchResolver.GetOrCreateImplicitBatchAsync(
             db, command.ProductId, command.SupplierId, command.UnitValue, defaultUnit.Value, ct);
-        string productName = await db.Products.Where(p => p.Id == command.ProductId).Select(p => p.NameAr).FirstAsync(ct);
+        string productName = await db.Items.Where(p => p.Id == command.ProductId).Select(p => p.NameAr).FirstAsync(ct);
         List<LentUnitRef> lent = [];
         for (int i = 0; i < command.Count; i++)
         {

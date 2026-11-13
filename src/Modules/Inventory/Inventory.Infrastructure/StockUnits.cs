@@ -9,5 +9,5 @@ internal static class StockUnits
 {
     public static IQueryable<Stock> InDefaultUnit(this IQueryable<Stock> stock, InventoryDbContext db) =>
         stock.Where(s => db.ProductBatches.Any(b => b.Id == s.BatchId
-            && db.Products.Any(p => p.Id == s.ProductId && p.UnitOfMeasureId == b.UnitOfMeasureId)));
+            && db.Items.Any(p => p.Id == s.ProductId && p.StockUomId == b.UnitOfMeasureId)));
 }

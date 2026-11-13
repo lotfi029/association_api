@@ -1,6 +1,6 @@
 using BuildingBlocks;
 using Inventory.Domain.Batches;
-using Inventory.Domain.Products;
+using Inventory.Domain.Items;
 using Inventory.Domain.Stock;
 using Inventory.Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
@@ -28,7 +28,7 @@ internal sealed class StockTransactionConfiguration : IEntityTypeConfiguration<S
         builder.Property(t => t.TransactionType).HasConversion<byte>();
         builder.Property(t => t.SourceDocumentType).HasMaxLength(50).IsRequired();
 
-        builder.HasOne<Product>().WithMany().HasForeignKey(t => t.ProductId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Item>().WithMany().HasForeignKey(t => t.ProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Warehouse>().WithMany().HasForeignKey(t => t.WarehouseId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ProductBatch>().WithMany().HasForeignKey(t => t.BatchId).OnDelete(DeleteBehavior.Restrict);
 

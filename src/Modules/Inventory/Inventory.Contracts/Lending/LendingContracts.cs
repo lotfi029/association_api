@@ -48,12 +48,6 @@ public sealed record SetUnitMaintenanceCommand(Guid Id, bool UnderMaintenance, s
 
 public sealed record ChangeUnitConditionCommand(Guid Id, string Condition, string Note) : ICommand;
 
-/// <summary>D-L10: turn the flag on/off. <see cref="RegisterExisting"/> registers the stock not yet registered as units
-/// (condition Good) in the same transaction.</summary>
-public sealed record SetProductLendableCommand(Guid ProductId, bool IsLendable, int? DefaultLoanDays, bool RegisterExisting)
-    : ICommand<ProductLendableResult>;
-
-public sealed record ProductLendableResult(bool IsLendable, int RegisteredUnits);
 
 // ---------------------------------------------------------------- lendings (L3)
 

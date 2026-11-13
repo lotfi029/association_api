@@ -72,7 +72,7 @@ internal static class UnitReads
         InventoryDbContext db, IQueryable<LendableUnit> units, IWarehouseContext warehouseContext, CancellationToken ct)
     {
         List<Row> rows = await units
-            .Join(db.Products, u => u.ProductId, p => p.Id, (u, p) => new Row(
+            .Join(db.Items, u => u.ProductId, p => p.Id, (u, p) => new Row(
                 u.Id, u.UnitNumber, u.ProductId, p.NameAr, u.BatchId, u.SupplierId, u.WarehouseId, u.SerialNumber, u.Status, u.Condition,
                 u.AcquiredOn, u.TimesLent, u.UnitValue))
             .ToListAsync(ct);

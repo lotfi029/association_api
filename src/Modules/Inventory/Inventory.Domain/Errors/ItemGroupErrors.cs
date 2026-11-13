@@ -1,8 +1,9 @@
+using Inventory.Domain.Items;
 using SharedKernel;
 
 namespace Inventory.Domain.Errors;
 
-internal static class ProductCategoryErrors
+internal static class ItemGroupErrors
 {
     public static readonly Error NotFound = Error.NotFound("Category.NotFound", "Category was not found.");
 
@@ -10,7 +11,7 @@ internal static class ProductCategoryErrors
 
     /// <summary>CAT: the tree is at most <see cref="Lookups.ProductCategory.MaxDepth"/> levels deep.</summary>
     public static readonly Error TooDeep =
-        Error.BadRequest("Category.TooDeep", "The category tree can be at most {0} levels deep.") with { Args = [Lookups.ProductCategory.MaxDepth.ToString(System.Globalization.CultureInfo.InvariantCulture)] };
+        Error.BadRequest("Category.TooDeep", "The category tree can be at most {0} levels deep.") with { Args = [Items.ItemGroup.MaxDepth.ToString(System.Globalization.CultureInfo.InvariantCulture)] };
 
     public static readonly Error Cycle =
         Error.BadRequest("Category.Cycle", "A category cannot be moved under one of its own sub-categories.");

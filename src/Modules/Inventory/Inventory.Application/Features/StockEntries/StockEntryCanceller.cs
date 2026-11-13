@@ -155,7 +155,7 @@ internal static class StockEntryCanceller
         }
 
         await LendableStockGap.AnyLendableAsync(db, productIds, ct);
-        HashSet<Guid> lendable = [.. await db.Products.Where(p => productIds.Contains(p.Id) && p.IsLendable).Select(p => p.Id).ToListAsync(ct)];
+        HashSet<Guid> lendable = [.. await db.Items.Where(p => productIds.Contains(p.Id) && p.IsLendable).Select(p => p.Id).ToListAsync(ct)];
         foreach (IGrouping<(Guid ProductId, Guid WarehouseId, Guid BatchId), StockTransaction> group in original
                      .Where(t => lendable.Contains(t.ProductId)).GroupBy(t => (t.ProductId, t.WarehouseId, t.BatchId)))
         {

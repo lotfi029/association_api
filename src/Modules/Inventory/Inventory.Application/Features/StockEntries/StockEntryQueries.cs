@@ -327,7 +327,7 @@ internal sealed class GetAllocationPreviewHandler(InventoryDbContext db, IWareho
         DateOnly asOf = StockEntryAllocation.AsOf(purpose, today);
 
         // RVF: no unit given = the item's default unit, exactly what submit uses for a line without one (never every unit mixed).
-        Guid? unitId = q.UnitOfMeasureId ?? await db.Products.AsNoTracking().Where(p => p.Id == q.ProductId).Select(p => p.UnitOfMeasureId).FirstOrDefaultAsync(ct);
+        Guid? unitId = q.UnitOfMeasureId ?? await db.Items.AsNoTracking().Where(p => p.Id == q.ProductId).Select(p => p.UnitOfMeasureId).FirstOrDefaultAsync(ct);
         var rows = await db.Stock.AsNoTracking().ApplyWarehouseScope(warehouseContext)
             .Where(st => st.ProductId == q.ProductId && st.WarehouseId == q.WarehouseId && st.Quantity > 0)
             // UOM: a unit filter keeps FEFO inside that unit (submit groups by (product, unit) the same way).

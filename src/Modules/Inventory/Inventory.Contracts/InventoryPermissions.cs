@@ -38,6 +38,14 @@ public static class InventoryPermissions
         public const string Update = "Inventory.Categories.Update";
     }
 
+    /// <summary>INV3 P2: item attributes and their values (Brand, Pack, Size) - the variant axes.</summary>
+    public static class ItemAttributes
+    {
+        public const string View = "Inventory.ItemAttributes.View";
+        public const string Create = "Inventory.ItemAttributes.Create";
+        public const string Update = "Inventory.ItemAttributes.Update";
+    }
+
     public static class Units
     {
         public const string View = "Inventory.Units.View";

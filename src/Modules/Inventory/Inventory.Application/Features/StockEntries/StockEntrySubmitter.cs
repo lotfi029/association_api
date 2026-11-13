@@ -7,8 +7,8 @@ using Inventory.Domain.Attachments;
 using Inventory.Domain.Batches;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
+using Inventory.Domain.Items;
 using Inventory.Domain.Lending;
-using Inventory.Domain.Products;
 using Inventory.Domain.StockEntries;
 using Inventory.Domain.Warehouses;
 using Inventory.Infrastructure;
@@ -57,7 +57,7 @@ internal static class StockEntrySubmitter
         // product already tracked is reloaded, so a «قابل للإعارة» toggle committed in between is seen (LR-FIX-1, D7).
         List<Guid> productIds = [.. items.Select(i => i.ProductId).Distinct()];
         await LendableStockGap.AnyLendableAsync(s.Db, productIds, ct);
-        foreach (Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<Product> tracked in s.Db.ChangeTracker.Entries<Product>()
+        foreach (Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<Item> tracked in s.Db.ChangeTracker.Entries<Item>()
                      .Where(e => productIds.Contains(e.Entity.Id)).ToList())
         {
             await tracked.ReloadAsync(ct);
@@ -106,10 +106,10 @@ internal static class StockEntrySubmitter
         // LR-FIX-1 (D7): the product rows FOR SHARE (the «قابل للإعارة» toggle takes FOR UPDATE); lines re-checked above.
         await LendableStockGap.AnyLendableAsync(db, [.. items.Select(i => i.ProductId)], ct);
 
-        Dictionary<Guid, Product> products = await db.Products.Where(p => items.Select(i => i.ProductId).Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
+        Dictionary<Guid, Item> products = await db.Items.Where(p => items.Select(i => i.ProductId).Contains(p.Id)).ToDictionaryAsync(p => p.Id, ct);
         foreach (StockEntryItem item in items.OrderBy(i => i.LineNo).ToList())
         {
-            Product product = products[item.ProductId];
+            Item product = products[item.ProductId];
             Result<ProductBatch> batchResult = product.IsBatchTracked
                 ? await GetOrCreateReceivedBatchAsync(db, entry, item, product, supplierId, ct)
                 : Result.Success(await BatchResolver.GetOrCreateImplicitBatchAsync(db, item.ProductId, supplierId, item.UnitValue, item.UnitOfMeasureId!.Value, ct));
@@ -159,7 +159,7 @@ internal static class StockEntrySubmitter
     /// the line, else the posting date + shelf life. §2.5: a blank number is generated <c>B-&lt;yyMMdd&gt;-&lt;entry
     /// digits&gt;-&lt;line&gt;</c> (always a new batch).</summary>
     private static async Task<Result<ProductBatch>> GetOrCreateReceivedBatchAsync(
-        InventoryDbContext db, StockEntry entry, StockEntryItem item, Product product, Guid supplierId, CancellationToken ct)
+        InventoryDbContext db, StockEntry entry, StockEntryItem item, Item product, Guid supplierId, CancellationToken ct)
     {
         string number = item.BatchNumber
             // RVF: the number's letters too (IN… vs a migrated RCV…), so a generated number never matches an old receipt's batch.
@@ -243,7 +243,7 @@ internal static class StockEntrySubmitter
         {
             // Distribution #2/#3, KitchenIssue #2/#3: every product and the warehouse active.
             Guid[] productIds = [.. items.Select(i => i.ProductId).Distinct()];
-            if (await db.Products.CountAsync(p => productIds.Contains(p.Id) && p.IsActive, ct) != productIds.Length)
+            if (await db.Items.CountAsync(p => productIds.Contains(p.Id) && p.IsActive, ct) != productIds.Length)
             {
                 return Result.Failure(StockEntryErrors.ProductInactive);
             }

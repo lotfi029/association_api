@@ -1,5 +1,5 @@
 using Inventory.Domain.Batches;
-using Inventory.Domain.Products;
+using Inventory.Domain.Items;
 using Inventory.Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -20,7 +20,7 @@ internal sealed class StockConfiguration : IEntityTypeConfiguration<Inventory.Do
 
         builder.Property(s => s.Quantity).HasPrecision(18, 3);
 
-        builder.HasOne<Product>().WithMany().HasForeignKey(s => s.ProductId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Item>().WithMany().HasForeignKey(s => s.ProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Warehouse>().WithMany().HasForeignKey(s => s.WarehouseId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ProductBatch>().WithMany().HasForeignKey(s => s.BatchId).OnDelete(DeleteBehavior.Restrict);
 

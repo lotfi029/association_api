@@ -1,8 +1,8 @@
 using BuildingBlocks;
 using Inventory.Domain.Attachments;
 using Inventory.Domain.Batches;
+using Inventory.Domain.Items;
 using Inventory.Domain.Lookups;
-using Inventory.Domain.Products;
 using Inventory.Domain.StockCounts;
 using Inventory.Domain.StockEntries;
 using Inventory.Domain.Warehouses;
@@ -111,7 +111,7 @@ internal sealed class StockEntryItemConfiguration : IEntityTypeConfiguration<Sto
         builder.Property(i => i.Notes).HasMaxLength(500);
 
         builder.HasOne<StockEntry>().WithMany().HasForeignKey(i => i.EntryId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<Product>().WithMany().HasForeignKey(i => i.ProductId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Item>().WithMany().HasForeignKey(i => i.ProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ProductBatch>().WithMany().HasForeignKey(i => i.BatchId).OnDelete(DeleteBehavior.Restrict);
         // UOM: the line's unit (nullable in the model only until the line rules resolve it; NOT NULL in the database).
         builder.Property(i => i.UnitOfMeasureId).IsRequired();
@@ -163,7 +163,7 @@ internal sealed class StockCountItemConfiguration : IEntityTypeConfiguration<Sto
         builder.Property(i => i.BatchNumber).HasMaxLength(50);
 
         builder.HasOne<StockCount>().WithMany().HasForeignKey(i => i.CountId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<Product>().WithMany().HasForeignKey(i => i.ProductId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Item>().WithMany().HasForeignKey(i => i.ProductId).OnDelete(DeleteBehavior.Restrict);
         // UOM: the row's unit.
         builder.HasOne<UnitOfMeasure>().WithMany().HasForeignKey(i => i.UnitOfMeasureId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ProductBatch>().WithMany().HasForeignKey(i => i.BatchId).OnDelete(DeleteBehavior.Restrict);

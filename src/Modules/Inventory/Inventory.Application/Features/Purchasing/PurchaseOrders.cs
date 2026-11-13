@@ -143,7 +143,7 @@ internal sealed class GetPurchaseOrderHandler(InventoryDbContext db, IWarehouseC
             .Where(l => l.PurchaseOrderId == order.Id)
             .OrderBy(l => l.CreatedAtUtc).ThenBy(l => l.Id)
             .Select(l => new PurchaseOrderLineDetail(
-                l.Id, l.ProductId, db.Products.Where(p => p.Id == l.ProductId).Select(p => p.NameAr).FirstOrDefault(), l.Quantity, l.ReceivedQuantity, l.Notes,
+                l.Id, l.ProductId, db.Items.Where(p => p.Id == l.ProductId).Select(p => p.NameAr).FirstOrDefault(), l.Quantity, l.ReceivedQuantity, l.Notes,
                 l.EstimatedUnitCost))
             .ToListAsync(ct);
         Dictionary<Guid, string> supplierNames = await PurchaseOrderReads.SupplierNamesAsync(suppliers, [order.SupplierId], ct);
@@ -326,8 +326,8 @@ internal sealed class AddPurchaseOrderLineHandler(InventoryDbContext db, IWareho
             return Result.Failure<Guid>(PurchaseOrderErrors.NotEditable);
         }
 
-        Guid? defaultUnit = await db.Products.Where(p => p.Id == command.ProductId).Select(p => p.UnitOfMeasureId).FirstOrDefaultAsync(ct);
-        if (!await db.Products.AnyAsync(p => p.Id == command.ProductId, ct))
+        Guid? defaultUnit = await db.Items.Where(p => p.Id == command.ProductId).Select(p => p.UnitOfMeasureId).FirstOrDefaultAsync(ct);
+        if (!await db.Items.AnyAsync(p => p.Id == command.ProductId, ct))
         {
             return Result.Failure<Guid>(PurchaseOrderErrors.ProductNotFound);
         }

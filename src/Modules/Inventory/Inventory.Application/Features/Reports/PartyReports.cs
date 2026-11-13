@@ -110,7 +110,7 @@ internal sealed class GetSupplierCatalogueReportHandler(InventoryDbContext db, I
         IReadOnlyCollection<Guid>? productIds = null;
         if (await CategoryTree.FilterIdsAsync(db, query.CategoryId, query.IncludeSubcategories, ct) is { } categoryIds)
         {
-            productIds = await db.Products.AsNoTracking().Where(p => categoryIds.Contains(p.CategoryId)).Select(p => p.Id).ToListAsync(ct);
+            productIds = await db.Items.AsNoTracking().Where(p => categoryIds.Contains(p.CategoryId)).Select(p => p.Id).ToListAsync(ct);
         }
 
         // A ProductId filter narrows further within whatever CategoryId already resolved to -

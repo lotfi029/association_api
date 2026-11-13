@@ -1,7 +1,7 @@
 using BuildingBlocks;
 using Inventory.Domain.Batches;
+using Inventory.Domain.Items;
 using Inventory.Domain.Lookups;
-using Inventory.Domain.Products;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -17,7 +17,7 @@ internal sealed class ProductBatchConfiguration : IEntityTypeConfiguration<Produ
         builder.Property(b => b.BatchNumber).HasMaxLength(50).IsRequired();
         builder.Property(b => b.UnitValue).HasPrecision(18, 2);
 
-        builder.HasOne<Product>().WithMany().HasForeignKey(b => b.ProductId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Item>().WithMany().HasForeignKey(b => b.ProductId).OnDelete(DeleteBehavior.Restrict);
         // UOM: a batch's quantities are in one unit; a balance is per (product, unit) through it.
         builder.HasOne<UnitOfMeasure>().WithMany().HasForeignKey(b => b.UnitOfMeasureId).OnDelete(DeleteBehavior.Restrict);
         // INV2-S5: SourceReceiptId keeps the old receipt id (its row lives in inv_legacy); no foreign key any more.

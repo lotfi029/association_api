@@ -63,11 +63,11 @@ internal sealed class GetKitchenStoreOverviewHandler(
                 s.Quantity,
                 b.ExpiryDate,
                 // UOM: the minimum is in the product's default unit.
-                DefaultUnit = db.Products.Any(p => p.Id == s.ProductId && p.UnitOfMeasureId == b.UnitOfMeasureId),
+                DefaultUnit = db.Items.Any(p => p.Id == s.ProductId && p.UnitOfMeasureId == b.UnitOfMeasureId),
             })
             .ToListAsync(ct);
 
-        var levels = await db.ProductStockLevels.AsNoTracking()
+        var levels = await db.ItemReorderLevels.AsNoTracking()
             .Where(l => storeIds.Contains(l.WarehouseId))
             .Select(l => new { l.WarehouseId, l.ProductId, l.MinimumQuantity })
             .ToListAsync(ct);

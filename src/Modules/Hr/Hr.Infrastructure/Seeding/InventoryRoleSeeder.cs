@@ -207,6 +207,14 @@ internal static partial class InventoryRoleSeeder
             "FC A4: granted Beneficiaries.Export to the roles holding Beneficiaries.Update", ct);
         await GrantLendingOnceAsync(db, roleManager, registry, timeProvider, logger, ct);
         await GrantInventorySimplifyOnceAsync(db, roleManager, registry, timeProvider, logger, ct);
+
+        // INV3 P2: item attributes (the variant axes). Roles that may create items manage attributes; roles that see
+        // items see them. Admin gets both through RoleClaimSeeder's registry list.
+        await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.Inv3ItemAttributesManageV1", "Inventory.Products.Create",
+            ["Inventory.ItemAttributes.View", "Inventory.ItemAttributes.Create", "Inventory.ItemAttributes.Update"],
+            "INV3 P2: ItemAttributes.View/Create/Update to the roles holding Products.Create", ct);
+        await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.Inv3ItemAttributesViewV1", "Inventory.Products.View",
+            ["Inventory.ItemAttributes.View"], "INV3 P2: ItemAttributes.View to the roles holding Products.View", ct);
         await RemoveInventorySimplifiedPermissionsAsync(db, roleManager, registry, timeProvider, logger, ct);
     }
 
@@ -759,9 +767,15 @@ internal static partial class InventoryRoleSeeder
     /// <summary>FC A4: the <see cref="GrantFamiliesAsync"/> shape for any later one-time grant - every role holding
     /// <c>Inventory.Beneficiaries.Update</c> at that moment gets <paramref name="grants"/>, once (the marker). A fresh
     /// database's InventoryManager V1 filter and Admin's registry list already include them.</summary>
-    private static async Task GrantToUpdateHoldersOnceAsync(
+    private static Task GrantToUpdateHoldersOnceAsync(
         HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger,
-        string marker, string[] grants, string description, CancellationToken ct)
+        string marker, string[] grants, string description, CancellationToken ct) =>
+        GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, marker, "Inventory.Beneficiaries.Update", grants, description, ct);
+
+    /// <summary>INV3 P2: the same one-time grant, keyed on any holder permission.</summary>
+    private static async Task GrantToHoldersOnceAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger,
+        string marker, string holderPermission, string[] grants, string description, CancellationToken ct)
     {
         if (await db.Settings.AnyAsync(s => s.Key == marker, ct))
         {
@@ -770,7 +784,7 @@ internal static partial class InventoryRoleSeeder
 
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
         List<string> roleNames = await db.RoleClaims
-            .Where(c => c.ClaimType == PermissionClaim.Type && c.ClaimValue == "Inventory.Beneficiaries.Update")
+            .Where(c => c.ClaimType == PermissionClaim.Type && c.ClaimValue == holderPermission)
             .Join(db.Roles, c => c.RoleId, r => r.Id, (c, r) => r.Name!)
             .Distinct()
             .OrderBy(n => n)

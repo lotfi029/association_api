@@ -1,3 +1,4 @@
+using Inventory.Domain.Items;
 using Inventory.Domain.Lookups;
 using Inventory.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -23,8 +24,8 @@ internal sealed class CategoryTree
 
     public static async Task<CategoryTree> LoadAsync(InventoryDbContext db, CancellationToken ct)
     {
-        List<Node> rows = await db.ProductCategories.AsNoTracking()
-            .Select(c => new Node(c.Id, c.ParentCategoryId, c.NameAr, c.IsActive))
+        List<Node> rows = await db.ItemGroups.AsNoTracking()
+            .Select(c => new Node(c.Id, c.ParentId, c.NameAr, c.IsActive))
             .ToListAsync(ct);
         return new CategoryTree(rows);
     }
@@ -49,7 +50,7 @@ internal sealed class CategoryTree
     {
         int level = 1;
         Guid current = id;
-        while (nodes.TryGetValue(current, out Node? node) && node.ParentId is { } parent && level <= ProductCategory.MaxDepth)
+        while (nodes.TryGetValue(current, out Node? node) && node.ParentId is { } parent && level <= ItemGroup.MaxDepth)
         {
             level++;
             current = parent;
@@ -91,7 +92,7 @@ internal sealed class CategoryTree
     {
         List<string> names = [];
         Guid? current = id;
-        while (current is { } c && nodes.TryGetValue(c, out Node? node) && names.Count <= ProductCategory.MaxDepth)
+        while (current is { } c && nodes.TryGetValue(c, out Node? node) && names.Count <= ItemGroup.MaxDepth)
         {
             names.Add(node.NameAr);
             current = node.ParentId;
@@ -103,7 +104,7 @@ internal sealed class CategoryTree
 
     private int Height(Guid id, int depth)
     {
-        if (depth > ProductCategory.MaxDepth)
+        if (depth > ItemGroup.MaxDepth)
         {
             return 1;
         }

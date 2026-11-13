@@ -1,0 +1,195 @@
+using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
+using BuildingBlocks.Persistence;
+using BuildingBlocks.Validation;
+using FluentValidation;
+using Inventory.Application.Features.Categories;
+using Inventory.Contracts.Items;
+using Inventory.Domain.Errors;
+using Inventory.Domain.Items;
+using Inventory.Infrastructure;
+using Inventory.Infrastructure.Items;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Inventory.Application.Features.Items;
+
+internal static class ItemKinds
+{
+    public const string Plain = "Plain";
+    public const string Template = "Template";
+    public const string Variant = "Variant";
+
+    public static string Of(bool isTemplate, Guid? variantOfId) => isTemplate ? Template : variantOfId is null ? Plain : Variant;
+}
+
+internal sealed class GetItemsValidator : AbstractValidator<GetItemsQuery>
+{
+    public GetItemsValidator()
+    {
+        RuleFor(q => q.Kind).Must(k => k is null or ItemKinds.Plain or ItemKinds.Template or ItemKinds.Variant
+                or "plain" or "template" or "variant")
+            .WithMessage("النوع: plain أو template أو variant.");
+        RuleFor(q => q.Search).MaximumLength(100);
+        this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
+    }
+}
+
+internal sealed class GetItemsHandler(InventoryDbContext db) : IQueryHandler<GetItemsQuery, IReadOnlyList<ItemSummary>>
+{
+    public async Task<Result<IReadOnlyList<ItemSummary>>> HandleAsync(GetItemsQuery query, CancellationToken ct = default)
+    {
+        IQueryable<Item> items = db.Items.AsNoTracking();
+        if (!query.IncludeInactive)
+        {
+            items = items.Where(i => i.IsActive);
+        }
+
+        if (await CategoryTree.FilterIdsAsync(db, query.GroupId, query.IncludeSubgroups, ct) is { } groupIds)
+        {
+            items = items.Where(i => groupIds.Contains(i.ItemGroupId));
+        }
+
+        switch (query.Kind?.ToLowerInvariant())
+        {
+            case "plain":
+                items = items.Where(i => !i.IsTemplate && i.VariantOfId == null);
+                break;
+            case "template":
+                items = items.Where(i => i.IsTemplate);
+                break;
+            case "variant":
+                items = items.Where(i => i.VariantOfId != null);
+                break;
+        }
+
+        if (query.TemplateId is { } templateId)
+        {
+            items = items.Where(i => i.VariantOfId == templateId);
+        }
+
+        if (query.Lendable is { } lendable)
+        {
+            items = items.Where(i => i.IsLendable == lendable);
+        }
+
+        if (LikePattern.Contains(query.Search) is { } pattern)
+        {
+            items = items.Where(i => EF.Functions.ILike(i.Code, pattern, LikePattern.EscapeChar) || EF.Functions.ILike(i.NameAr, pattern, LikePattern.EscapeChar));
+        }
+
+        PagedList<ItemSummary> page = await items.OrderBy(i => i.Code).ThenBy(i => i.Id)
+            .Select(i => new ItemSummary(
+                i.Id, i.Code, i.NameAr, i.ItemGroupId, i.StockUomId,
+                i.IsTemplate ? ItemKinds.Template : i.VariantOfId == null ? ItemKinds.Plain : ItemKinds.Variant,
+                i.VariantOfId, i.IsLendable, i.DefaultLoanDays, i.Description, i.IsActive))
+            .ToPagedListAsync(query.Page, query.PageSize, ct);
+        return Result.Success<IReadOnlyList<ItemSummary>>(page);
+    }
+}
+
+internal sealed class GetItemHandler(InventoryDbContext db) : IQueryHandler<GetItemQuery, ItemDetail>
+{
+    public async Task<Result<ItemDetail>> HandleAsync(GetItemQuery query, CancellationToken ct = default)
+    {
+        Item? item = await db.Items.AsNoTracking().FirstOrDefaultAsync(i => i.Id == query.Id, ct);
+        if (item is null)
+        {
+            return Result.Failure<ItemDetail>(ProductErrors.NotFound);
+        }
+
+        Guid templateId = item.VariantOfId ?? item.Id;
+        List<ItemAttributeRef> attributes = await (
+            from ta in db.ItemTemplateAttributes.AsNoTracking()
+            join a in db.ItemAttributes.AsNoTracking() on ta.AttributeId equals a.Id
+            where ta.TemplateId == templateId
+            orderby ta.SortOrder
+            select new ItemAttributeRef(a.Id, a.NameAr, ta.SortOrder)).ToListAsync(ct);
+        List<ItemVariantValueRef> values = await (
+            from va in db.ItemVariantAttributes.AsNoTracking()
+            join a in db.ItemAttributes.AsNoTracking() on va.AttributeId equals a.Id
+            join v in db.ItemAttributeValues.AsNoTracking() on va.ValueId equals v.Id
+            where va.ItemId == item.Id
+            select new ItemVariantValueRef(a.Id, a.NameAr, v.Id, v.Value, v.Code)).ToListAsync(ct);
+        int variants = item.IsTemplate ? await db.Items.CountAsync(v => v.VariantOfId == item.Id, ct) : 0;
+        IReadOnlyList<ResolvableUom> uoms = await ItemUomList.ForAsync(db, item.Id, ct);
+        List<Guid> family = item.IsTemplate ? [item.Id, .. await db.Items.Where(v => v.VariantOfId == item.Id).Select(v => v.Id).ToListAsync(ct)] : [item.Id];
+        bool moved = await ItemUsage.HasMovementsAsync(db, family, ct);
+
+        return new ItemDetail(
+            new ItemSummary(item.Id, item.Code, item.NameAr, item.ItemGroupId, item.StockUomId, ItemKinds.Of(item.IsTemplate, item.VariantOfId),
+                item.VariantOfId, item.IsLendable, item.DefaultLoanDays, item.Description, item.IsActive),
+            attributes, values, uoms, variants, UomLocked: moved, LendableLocked: moved);
+    }
+}
+
+internal sealed class GetItemUomsHandler(InventoryDbContext db) : IQueryHandler<GetItemUomsQuery, IReadOnlyList<ResolvableUom>>
+{
+    public async Task<Result<IReadOnlyList<ResolvableUom>>> HandleAsync(GetItemUomsQuery query, CancellationToken ct = default) =>
+        !await db.Items.AnyAsync(i => i.Id == query.ItemId, ct)
+            ? Result.Failure<IReadOnlyList<ResolvableUom>>(ProductErrors.NotFound)
+            : Result.Success(await ItemUomList.ForAsync(db, query.ItemId, ct));
+}
+
+/// <summary>Every active unit a line can use for an item, each resolved through <see cref="UomResolver"/> (the stock unit
+/// first, then by name). Units with no conversion are left out.</summary>
+internal static class ItemUomList
+{
+    public static async Task<IReadOnlyList<ResolvableUom>> ForAsync(InventoryDbContext db, Guid itemId, CancellationToken ct)
+    {
+        Result<ItemConversionData> data = await ItemConversions.LoadAsync(db, itemId, ct);
+        if (data.IsFailure)
+        {
+            return [];
+        }
+
+        var units = await db.UnitsOfMeasure.AsNoTracking().Where(u => u.IsActive || u.Id == data.Value!.StockUomId)
+            .Select(u => new { u.Id, u.NameAr }).ToListAsync(ct);
+        List<ResolvableUom> rows = [];
+        foreach (var unit in units)
+        {
+            Result<UomFactor> factor = data.Value!.Resolve(unit.Id);
+            if (factor.IsSuccess)
+            {
+                rows.Add(new ResolvableUom(unit.Id, unit.NameAr, factor.Value.Factor, factor.Value.Source.ToString()));
+            }
+        }
+
+        return [.. rows.OrderBy(r => r.Source == nameof(UomFactorSource.Stock) ? 0 : 1).ThenBy(r => r.NameAr, StringComparer.Ordinal)];
+    }
+}
+
+internal sealed class GetReorderLevelsHandler(InventoryDbContext db) : IQueryHandler<GetReorderLevelsQuery, IReadOnlyList<ReorderLevelItem>>
+{
+    public async Task<Result<IReadOnlyList<ReorderLevelItem>>> HandleAsync(GetReorderLevelsQuery query, CancellationToken ct = default) =>
+        Result.Success<IReadOnlyList<ReorderLevelItem>>(await db.ItemReorderLevels.AsNoTracking()
+            .Where(l => l.ItemId == query.ItemId).OrderBy(l => l.WarehouseId)
+            .Select(l => new ReorderLevelItem(l.WarehouseId, l.MinQty)).ToListAsync(ct));
+}
+
+internal sealed class TestUomConversionValidator : AbstractValidator<TestUomConversionQuery>
+{
+    public TestUomConversionValidator() => RuleFor(q => q.Qty).GreaterThan(0).When(q => q.Qty is not null).LessThanOrEqualTo(1_000_000_000);
+}
+
+/// <summary>The prototype's "try it": resolve the unit for the item and, with a quantity, show the stock quantity.</summary>
+internal sealed class TestUomConversionHandler(InventoryDbContext db) : IQueryHandler<TestUomConversionQuery, UomConversionTest>
+{
+    public async Task<Result<UomConversionTest>> HandleAsync(TestUomConversionQuery query, CancellationToken ct = default)
+    {
+        Result<ItemConversionData> data = await ItemConversions.LoadAsync(db, query.ItemId, ct);
+        if (data.IsFailure)
+        {
+            return Result.Failure<UomConversionTest>(data.Error);
+        }
+
+        Result<UomFactor> factor = data.Value!.Resolve(query.UomId);
+        if (factor.IsFailure)
+        {
+            return Result.Failure<UomConversionTest>(factor.Error);
+        }
+
+        decimal? stockQty = query.Qty is { } qty ? Math.Round(qty * factor.Value.Factor, 3, MidpointRounding.AwayFromZero) : null;
+        return new UomConversionTest(query.ItemId, query.UomId, data.Value.StockUomId, factor.Value.Factor, factor.Value.Source.ToString(), query.Qty, stockQty);
+    }
+}

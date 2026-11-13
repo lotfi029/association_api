@@ -2158,4 +2158,85 @@
   <data name="Batch.AmbiguousNumber" xml:space="preserve">
     <value>This batch number matches {0} batches of the product; choose the batch itself.</value>
   </data>
+  <data name="Item.GroupNotFound" xml:space="preserve">
+    <value>The item group was not found or is inactive.</value>
+  </data>
+  <data name="Item.UomNotFound" xml:space="preserve">
+    <value>The unit was not found or is inactive.</value>
+  </data>
+  <data name="Item.UomLocked" xml:space="preserve">
+    <value>Stock has moved for this item; its stock unit can no longer change.</value>
+  </data>
+  <data name="Item.IsTemplate" xml:space="preserve">
+    <value>A template is never stocked; pick one of its variants.</value>
+  </data>
+  <data name="Item.TemplateHasActiveVariants" xml:space="preserve">
+    <value>Deactivate the template's variants first.</value>
+  </data>
+  <data name="Item.TemplateAttributesRequired" xml:space="preserve">
+    <value>A template needs at least one attribute.</value>
+  </data>
+  <data name="Item.LendableLocked" xml:space="preserve">
+    <value>Stock or units exist for this item; its lending flag can no longer change.</value>
+  </data>
+  <data name="Item.LendableNeedsWholeUnit" xml:space="preserve">
+    <value>A lending item's stock unit must not allow fractions.</value>
+  </data>
+  <data name="Variant.TemplateRequired" xml:space="preserve">
+    <value>Variants can only be made of a template item.</value>
+  </data>
+  <data name="Variant.MissingAttribute" xml:space="preserve">
+    <value>Every attribute of the template needs exactly one value.</value>
+  </data>
+  <data name="Variant.ValueNotOfAttribute" xml:space="preserve">
+    <value>A value does not belong to its attribute, or is inactive.</value>
+  </data>
+  <data name="Variant.DuplicateCombination" xml:space="preserve">
+    <value>A variant with this combination already exists.</value>
+  </data>
+  <data name="Variant.LendableFromTemplate" xml:space="preserve">
+    <value>A variant takes its lending flag from its template; change it there.</value>
+  </data>
+  <data name="ItemAttribute.NotFound" xml:space="preserve">
+    <value>The attribute was not found.</value>
+  </data>
+  <data name="ItemAttribute.NameTaken" xml:space="preserve">
+    <value>An attribute with this name already exists.</value>
+  </data>
+  <data name="AttributeValue.NotFound" xml:space="preserve">
+    <value>The attribute value was not found.</value>
+  </data>
+  <data name="AttributeValue.Duplicate" xml:space="preserve">
+    <value>This attribute already has a value with this name or code.</value>
+  </data>
+  <data name="AttributeValue.CodeLocked" xml:space="preserve">
+    <value>Variants use this value; its code can't change.</value>
+  </data>
+  <data name="UomConversion.NotFound" xml:space="preserve">
+    <value>The conversion was not found.</value>
+  </data>
+  <data name="UomConversion.SameUnit" xml:space="preserve">
+    <value>A conversion needs two different units.</value>
+  </data>
+  <data name="UomConversion.Duplicate" xml:space="preserve">
+    <value>A conversion between these two units already exists (in either direction).</value>
+  </data>
+  <data name="Uom.NoConversion" xml:space="preserve">
+    <value>There is no conversion from this unit to the item's stock unit.</value>
+  </data>
+  <data name="Uom.FractionNotAllowed" xml:space="preserve">
+    <value>This unit takes whole numbers only.</value>
+  </data>
+  <data name="Uom.InUse" xml:space="preserve">
+    <value>This unit is an item's stock unit; it can't be deactivated.</value>
+  </data>
+  <data name="ItemUom.IsStockUnit" xml:space="preserve">
+    <value>The stock unit needs no conversion.</value>
+  </data>
+  <data name="ItemUom.Duplicate" xml:space="preserve">
+    <value>This item already has a conversion for this unit.</value>
+  </data>
+  <data name="ItemUom.NotFound" xml:space="preserve">
+    <value>The item has no conversion for this unit.</value>
+  </data>
 </root>

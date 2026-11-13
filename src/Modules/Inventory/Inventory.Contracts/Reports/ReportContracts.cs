@@ -23,7 +23,7 @@ public sealed record StockMovementRow(Guid Id, Guid ProductId, Guid WarehouseId,
 public sealed record StockMovementListPage(IReadOnlyList<StockMovementRow> Items, int TotalCount);
 public sealed record GetStockMovementReportQuery(DateOnly? FromDate, DateOnly? ToDate, Guid? WarehouseId, Guid? SupplierId, Guid? ProductId, string? TransactionType, int Page, int PageSize, bool Export = false, string? Kind = null) : IQuery<StockMovementListPage>;
 
-// No SupplierId - ProductStockLevel (a per-product-per-warehouse minimum) carries no batch and
+// No SupplierId - ItemReorderLevel (a per-product-per-warehouse minimum) carries no batch and
 // so no supplier reference of its own; a documented exemption from §2.7's pair, matching
 // GetLowStockReportHandler's own existing note that it isn't one of the seven warehouse-scoped
 // entities either.

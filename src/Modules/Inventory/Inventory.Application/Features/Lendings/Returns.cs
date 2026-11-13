@@ -149,7 +149,7 @@ internal sealed class RecordLendingReturnHandler(
 
             item.Close(itemOutcome, command.ReturnedOn, ret.Id, now).ThrowIfFailed();
             db.LendingReturnItems.Add(LendingReturnItem.Create(ret.Id, item.Id, conditionIn, outcome, line.Note).ValueOrThrow());
-            string productName = await db.Products.Where(p => p.Id == unit.ProductId).Select(p => p.NameAr).FirstAsync(ct);
+            string productName = await db.Items.Where(p => p.Id == unit.ProductId).Select(p => p.NameAr).FirstAsync(ct);
             eventLines.Add(new ReturnedLineRef(unit.UnitNumber, productName, conditionIn.ToString(), LendingLabels.Ar(conditionIn), outcome.ToString(), daysOut));
         }
 
@@ -215,7 +215,7 @@ internal static class ReturnLines
         var rows = await db.LendingReturnItems.Where(i => i.ReturnId == returnId)
             .Join(db.LendingItems, ri => ri.LendingItemId, li => li.Id, (ri, li) => new { ri, li })
             .Join(db.LendableUnits, x => x.li.UnitId, u => u.Id, (x, u) => new { x.ri, x.li, u })
-            .Join(db.Products, x => x.u.ProductId, p => p.Id, (x, p) => new
+            .Join(db.Items, x => x.u.ProductId, p => p.Id, (x, p) => new
             {
                 x.li.Id,
                 x.li.UnitId,

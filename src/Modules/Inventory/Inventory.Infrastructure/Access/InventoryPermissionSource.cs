@@ -29,13 +29,14 @@ internal sealed class InventoryPermissionSource : IPermissionSource
 {
     /// <summary>INV2-S6: the old document permissions (Receipts, Distributions, Returns, Transfers, Adjustments, KitchenIssues,
     /// KitchenReturns - 29) are gone; StockEntries/StockCounts (S2) replace them.</summary>
-    public int ExpectedCount => 40; // INV2-S6: 69 - the 29 old document permissions
+    public int ExpectedCount => 43; // INV3 P2: + ItemAttributes.View/Create/Update (INV2-S6: 40)
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
         .. DeclareProducts(),
         .. DeclareCategories(),
         .. DeclareUnits(),
+        .. DeclareItemAttributes(),
         .. DeclareWarehouses(),
         .. DeclareStockEntries(),
         .. DeclareStock(),
@@ -70,6 +71,13 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         Def(InventoryPermissions.Categories.View, "Categories", "View", "عرض فئات الأصناف"),
         Def(InventoryPermissions.Categories.Create, "Categories", "Create", "إضافة فئة", impliedBy: InventoryPermissions.Categories.View),
         Def(InventoryPermissions.Categories.Update, "Categories", "Update", "تعديل الفئة", impliedBy: InventoryPermissions.Categories.View),
+    ];
+
+    private static IReadOnlyList<PermissionDefinition> DeclareItemAttributes() =>
+    [
+        Def(InventoryPermissions.ItemAttributes.View, "ItemAttributes", "View", "عرض سمات الأصناف"),
+        Def(InventoryPermissions.ItemAttributes.Create, "ItemAttributes", "Create", "إضافة سمة أو قيمة", impliedBy: InventoryPermissions.ItemAttributes.View),
+        Def(InventoryPermissions.ItemAttributes.Update, "ItemAttributes", "Update", "تعديل سمة أو قيمة", impliedBy: InventoryPermissions.ItemAttributes.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareUnits() =>

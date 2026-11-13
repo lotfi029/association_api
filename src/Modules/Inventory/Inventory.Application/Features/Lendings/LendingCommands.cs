@@ -90,7 +90,7 @@ internal static class LendingWrites
     public static async Task<Result> CheckUnitAsync(InventoryDbContext db, Guid unitId, Guid warehouseId, CancellationToken ct)
     {
         var unit = await db.LendableUnits.Where(u => u.Id == unitId)
-            .Join(db.Products, u => u.ProductId, p => p.Id, (u, p) => new { u.Status, u.Condition, u.WarehouseId, p.IsLendable })
+            .Join(db.Items, u => u.ProductId, p => p.Id, (u, p) => new { u.Status, u.Condition, u.WarehouseId, p.IsLendable })
             .FirstOrDefaultAsync(ct);
         if (unit is null || unit.Status == LendableUnitStatus.Voided)
         {
@@ -489,7 +489,7 @@ internal sealed class HandOverLendingHandler(
             StockTransactionWriter.Record(
                 db, snap.ProductId, lending.WarehouseId, snap.BatchId, -1, StockTransactionType.LendingOut, now, "Lending", lending.Id, employeeId);
             item.MarkHandedOver(snap.Condition, now);
-            string productName = await db.Products.Where(p => p.Id == snap.ProductId).Select(p => p.NameAr).FirstAsync(ct);
+            string productName = await db.Items.Where(p => p.Id == snap.ProductId).Select(p => p.NameAr).FirstAsync(ct);
             lent.Add(new LentUnitRef(snap.Id, snap.UnitNumber, productName));
         }
 

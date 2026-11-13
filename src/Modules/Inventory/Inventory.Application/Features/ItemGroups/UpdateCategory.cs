@@ -1,8 +1,9 @@
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
 using FluentValidation;
-using Inventory.Contracts.Categories;
+using Inventory.Contracts.ItemGroups;
 using Inventory.Domain.Errors;
+using Inventory.Domain.Items;
 using Inventory.Domain.Lookups;
 using Inventory.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -10,7 +11,7 @@ using SharedKernel;
 
 namespace Inventory.Application.Features.Categories;
 
-internal sealed class UpdateCategoryValidator : AbstractValidator<UpdateCategoryCommand>
+internal sealed class UpdateCategoryValidator : AbstractValidator<UpdateItemGroupCommand>
 {
     public UpdateCategoryValidator()
     {
@@ -19,52 +20,52 @@ internal sealed class UpdateCategoryValidator : AbstractValidator<UpdateCategory
     }
 }
 
-internal sealed class UpdateCategoryHandler(InventoryDbContext db) : ICommandHandler<UpdateCategoryCommand>
+internal sealed class UpdateCategoryHandler(InventoryDbContext db) : ICommandHandler<UpdateItemGroupCommand>
 {
-    public async Task<Result> HandleAsync(UpdateCategoryCommand command, CancellationToken ct = default)
+    public async Task<Result> HandleAsync(UpdateItemGroupCommand command, CancellationToken ct = default)
     {
         // CAT: one lock for every tree edit, taken before the category is read.
         await AdvisoryLock.AcquireXactAsync(db, [CategoryTree.LockKey], ct);
-        ProductCategory? category = await db.ProductCategories.FirstOrDefaultAsync(c => c.Id == command.Id, ct);
+        ItemGroup? category = await db.ItemGroups.FirstOrDefaultAsync(c => c.Id == command.Id, ct);
         if (category is null)
         {
-            return Result.Failure(ProductCategoryErrors.NotFound);
+            return Result.Failure(ItemGroupErrors.NotFound);
         }
 
-        if (command.ParentCategoryId is { } parentId)
+        if (command.ParentId is { } parentId)
         {
             if (parentId == command.Id)
             {
-                return Result.Failure(ProductCategoryErrors.CannotBeOwnParent);
+                return Result.Failure(ItemGroupErrors.CannotBeOwnParent);
             }
 
             // The parent's rules apply only when the parent changes: a rename never fails on them.
-            if (category.ParentCategoryId != parentId)
+            if (category.ParentId != parentId)
             {
                 CategoryTree tree = await CategoryTree.LoadAsync(db, ct);
                 if (!tree.Contains(parentId))
                 {
-                    return Result.Failure(ProductCategoryErrors.ParentNotFound);
+                    return Result.Failure(ItemGroupErrors.ParentNotFound);
                 }
 
                 if (tree.IsInSubtree(parentId, command.Id))
                 {
-                    return Result.Failure(ProductCategoryErrors.Cycle);
+                    return Result.Failure(ItemGroupErrors.Cycle);
                 }
 
                 if (category.IsActive && !tree.IsActive(parentId))
                 {
-                    return Result.Failure(ProductCategoryErrors.ParentInactive);
+                    return Result.Failure(ItemGroupErrors.ParentInactive);
                 }
 
-                if (tree.LevelOf(parentId) + tree.HeightOf(command.Id) > ProductCategory.MaxDepth)
+                if (tree.LevelOf(parentId) + tree.HeightOf(command.Id) > ItemGroup.MaxDepth)
                 {
-                    return Result.Failure(ProductCategoryErrors.TooDeep);
+                    return Result.Failure(ItemGroupErrors.TooDeep);
                 }
             }
         }
 
-        Result updateResult = category.Update(command.NameAr, command.ParentCategoryId);
+        Result updateResult = category.Update(command.NameAr, command.ParentId);
         if (updateResult.IsFailure)
         {
             return updateResult.Error;

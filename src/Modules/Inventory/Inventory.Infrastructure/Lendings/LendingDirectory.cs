@@ -53,7 +53,7 @@ internal sealed class LendingDirectory(
         from i in db.LendingItems
         join l in db.Lendings on i.LendingId equals l.Id
         join u in db.LendableUnits on i.UnitId equals u.Id
-        join p in db.Products on u.ProductId equals p.Id
+        join p in db.Items on u.ProductId equals p.Id
         where familyIds.Contains(l.FamilyId) && i.HandedOverAtUtc != null
         select new Row
         {
@@ -165,7 +165,7 @@ internal sealed class LendingDirectory(
     {
         var q = from e in db.LendableUnitEvents
                 join u in db.LendableUnits on e.UnitId equals u.Id
-                join p in db.Products on u.ProductId equals p.Id
+                join p in db.Items on u.ProductId equals p.Id
                 where e.FamilyId != null && familyIds.Contains(e.FamilyId.Value)
                 orderby e.OccurredAtUtc descending, e.Id descending
                 select new { e.Id, e.OccurredAtUtc, e.EventType, u.UnitNumber, p.NameAr, e.DocumentType, e.DocumentId, e.DocumentNumber, e.BeneficiaryId, e.Note };
@@ -274,7 +274,7 @@ internal sealed class LendingDirectory(
     public async Task<SupplierLendingUnits> BySupplierAsync(Guid supplierId, CancellationToken ct = default)
     {
         var units = await db.LendableUnits.Where(u => u.SupplierId == supplierId && u.Status != LendableUnitStatus.Voided)
-            .Join(db.Products, u => u.ProductId, p => p.Id, (u, p) => new { u.Id, u.ProductId, p.NameAr, u.Status, u.TimesLent }).ToListAsync(ct);
+            .Join(db.Items, u => u.ProductId, p => p.Id, (u, p) => new { u.Id, u.ProductId, p.NameAr, u.Status, u.TimesLent }).ToListAsync(ct);
         List<Guid> unitIds = [.. units.Select(u => u.Id)];
         int households = await db.LendingItems.Where(i => unitIds.Contains(i.UnitId) && i.HandedOverAtUtc != null)
             .Join(db.Lendings, i => i.LendingId, l => l.Id, (i, l) => l.FamilyId).Distinct().CountAsync(ct);

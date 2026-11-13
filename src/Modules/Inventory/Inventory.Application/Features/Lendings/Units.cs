@@ -6,8 +6,8 @@ using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Lending;
 using Inventory.Domain.Errors;
+using Inventory.Domain.Items;
 using Inventory.Domain.Lending;
-using Inventory.Domain.Products;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Inventory.Infrastructure.Lendings;
@@ -77,7 +77,7 @@ internal static class UnitFilters
         {
             units = units.Where(u => EF.Functions.ILike(u.UnitNumber, pattern, LikePattern.EscapeChar)
                 || u.SerialNumber != null && EF.Functions.ILike(u.SerialNumber, pattern, LikePattern.EscapeChar)
-                || db.Products.Any(pr => pr.Id == u.ProductId && EF.Functions.ILike(pr.NameAr, pattern, LikePattern.EscapeChar)));
+                || db.Items.Any(pr => pr.Id == u.ProductId && EF.Functions.ILike(pr.NameAr, pattern, LikePattern.EscapeChar)));
         }
 
         return units;
@@ -409,106 +409,3 @@ internal sealed class ChangeUnitConditionHandler(
     }
 }
 
-/// <summary>
-/// Inventory.Products.Update - the «قابل للإعارة» toggle (D5, D-L10). On: every (warehouse, batch) must hold exactly as many
-/// registered units as stock; with <c>RegisterExisting</c> the missing units are registered (condition Good) in the same
-/// transaction, else 409 <c>Product.LendableUnitsMismatch</c> with the gap. More units than stock is always 409. Off: no unit
-/// that is not Retired / Voided may exist (409 <c>Product.HasLendableUnits</c>). LR-FIX-1: the product row is locked
-/// FOR UPDATE first; turning on is refused while an open document holds the product (409 <c>Product.LendableOpenDocuments</c>,
-/// Args = the numbers) - confirming it later would move a lendable product's stock without its units.
-/// </summary>
-internal sealed class SetProductLendableHandler(
-    InventoryDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
-    : ICommandHandler<SetProductLendableCommand, ProductLendableResult>
-{
-    public async Task<Result<ProductLendableResult>> HandleAsync(SetProductLendableCommand command, CancellationToken ct = default)
-    {
-        if ((await LendableStockGap.LockProductAsync(db, command.ProductId, exclusive: true, ct)).Count == 0)
-        {
-            return Result.Failure<ProductLendableResult>(ProductErrors.NotFound);
-        }
-
-        Product? product = await db.Products.FirstOrDefaultAsync(p => p.Id == command.ProductId, ct);
-        if (product is null)
-        {
-            return Result.Failure<ProductLendableResult>(ProductErrors.NotFound);
-        }
-
-        if (command.IsLendable && !product.IsLendable)
-        {
-            List<string> open = await LendableStockGap.OpenDocumentsAsync(db, product.Id, ct);
-            if (open.Count > 0)
-            {
-                return Result.Failure<ProductLendableResult>(ProductErrors.LendableOpenDocuments(open));
-            }
-        }
-
-        int registeredNow = 0;
-        if (!command.IsLendable && product.IsLendable && await LendableStockGap.HasLiveUnitsAsync(db, product.Id, ct))
-        {
-            return Result.Failure<ProductLendableResult>(ProductErrors.HasLendableUnits);
-        }
-
-        if (command.IsLendable && !product.IsLendable)
-        {
-            List<LendableStockGap.Gap> gaps = await LendableStockGap.ForProductAsync(db, product.Id, ct);
-            int missing = (int)gaps.Sum(g => Math.Max(0, g.Stock - g.Units));
-            bool fractional = gaps.Any(g => g.Stock != Math.Truncate(g.Stock));
-            bool tooMany = gaps.Any(g => g.Units > g.Stock);
-            if (fractional || tooMany || missing > 0 && !command.RegisterExisting)
-            {
-                return Result.Failure<ProductLendableResult>(ProductErrors.LendableUnitsMismatch with
-                {
-                    Extensions = new Dictionary<string, object?>
-                    {
-                        ["gap"] = gaps.Where(g => g.Stock != g.Units)
-                            .Select(g => new { warehouseId = g.WarehouseId, batchId = g.BatchId, stock = g.Stock, units = g.Units }).ToList(),
-                    },
-                });
-            }
-
-            // RVF: lending is main-warehouse only (D11) and a kitchen store never moves a lendable product (D12) - units made
-            // there would be stranded. And the same 500-unit ceiling the register route has.
-            Guid[] gapWarehouses = [.. gaps.Where(g => g.Stock > g.Units).Select(g => g.WarehouseId).Distinct()];
-            if (await db.Warehouses.AnyAsync(w => gapWarehouses.Contains(w.Id) && w.KitchenId != null, ct))
-            {
-                return Result.Failure<ProductLendableResult>(ProductErrors.LendableKitchenStoreStock);
-            }
-
-            if (gaps.Where(g => g.Stock > g.Units).Sum(g => g.Stock - g.Units) > RegisterLendableUnitsValidator.MaxUnits)
-            {
-                return Result.Failure<ProductLendableResult>(ProductErrors.LendableTooManyUnits);
-            }
-
-            var employeeId = Guid.Parse(currentUser.UserId!);
-            DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-            DateOnly today = OrganizationCalendar.Today(timeProvider);
-            foreach (LendableStockGap.Gap gap in gaps.Where(g => g.Stock > g.Units))
-            {
-                for (int i = 0; i < (int)(gap.Stock - gap.Units); i++)
-                {
-                    string number = await LendableUnitWriter.NextUnitNumberAsync(db, ct);
-                    LendableUnit unit = LendableUnit.Create(
-                        number, product.Id, gap.BatchId, gap.SupplierId, gap.WarehouseId, null, UnitCondition.Good, today, gap.UnitValue, null, null).ValueOrThrow();
-                    Result<LendableUnit> added = await LendableUnitWriter.CreateAsync(
-                        db, unit, new UnitEventContext(UnitEventType.Registered, now, employeeId, "تسجيل عند تفعيل «قابل للإعارة»"), ct);
-                    if (added.IsFailure)
-                    {
-                        return Result.Failure<ProductLendableResult>(added.Error);
-                    }
-
-                    registeredNow++;
-                }
-            }
-        }
-
-        Result set = product.SetLendable(command.IsLendable, command.DefaultLoanDays);
-        if (set.IsFailure)
-        {
-            return set.Error;
-        }
-
-        await db.SaveChangesAsync(ct);
-        return Result.Success(new ProductLendableResult(product.IsLendable, registeredNow));
-    }
-}

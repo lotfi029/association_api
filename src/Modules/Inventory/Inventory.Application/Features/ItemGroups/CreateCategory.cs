@@ -1,8 +1,9 @@
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
 using FluentValidation;
-using Inventory.Contracts.Categories;
+using Inventory.Contracts.ItemGroups;
 using Inventory.Domain.Errors;
+using Inventory.Domain.Items;
 using Inventory.Domain.Lookups;
 using Inventory.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -10,45 +11,45 @@ using SharedKernel;
 
 namespace Inventory.Application.Features.Categories;
 
-internal sealed class CreateCategoryValidator : AbstractValidator<CreateCategoryCommand>
+internal sealed class CreateCategoryValidator : AbstractValidator<CreateItemGroupCommand>
 {
     public CreateCategoryValidator() => RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
 }
 
 /// <summary>Inventory.Categories.Create. CAT: a tree up to <see cref="ProductCategory.MaxDepth"/> levels;
 /// the parent must be active.</summary>
-internal sealed class CreateCategoryHandler(InventoryDbContext db) : ICommandHandler<CreateCategoryCommand, Guid>
+internal sealed class CreateCategoryHandler(InventoryDbContext db) : ICommandHandler<CreateItemGroupCommand, Guid>
 {
-    public async Task<Result<Guid>> HandleAsync(CreateCategoryCommand command, CancellationToken ct = default)
+    public async Task<Result<Guid>> HandleAsync(CreateItemGroupCommand command, CancellationToken ct = default)
     {
-        if (command.ParentCategoryId is { } parentId)
+        if (command.ParentId is { } parentId)
         {
             // One lock for every tree edit, then the tree is read: a concurrent move can't change the depth.
             await AdvisoryLock.AcquireXactAsync(db, [CategoryTree.LockKey], ct);
             CategoryTree tree = await CategoryTree.LoadAsync(db, ct);
             if (!tree.Contains(parentId))
             {
-                return Result.Failure<Guid>(ProductCategoryErrors.ParentNotFound);
+                return Result.Failure<Guid>(ItemGroupErrors.ParentNotFound);
             }
 
             if (!tree.IsActive(parentId))
             {
-                return Result.Failure<Guid>(ProductCategoryErrors.ParentInactive);
+                return Result.Failure<Guid>(ItemGroupErrors.ParentInactive);
             }
 
-            if (tree.LevelOf(parentId) + 1 > ProductCategory.MaxDepth)
+            if (tree.LevelOf(parentId) + 1 > ItemGroup.MaxDepth)
             {
-                return Result.Failure<Guid>(ProductCategoryErrors.TooDeep);
+                return Result.Failure<Guid>(ItemGroupErrors.TooDeep);
             }
         }
 
-        Result<ProductCategory> categoryResult = ProductCategory.Create(command.NameAr, command.ParentCategoryId).AddTo(db.ProductCategories);
+        Result<ItemGroup> categoryResult = ItemGroup.Create(command.NameAr, command.ParentId).AddTo(db.ItemGroups);
         if (categoryResult.IsFailure)
         {
             return categoryResult.Error;
         }
 
-        ProductCategory category = categoryResult.Value!;
+        ItemGroup category = categoryResult.Value!;
         await db.SaveChangesAsync(ct);
         return Result.Success(category.Id);
     }

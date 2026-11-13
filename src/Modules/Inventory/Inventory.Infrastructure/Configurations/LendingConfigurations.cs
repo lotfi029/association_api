@@ -1,7 +1,7 @@
 using BuildingBlocks;
 using Inventory.Domain.Batches;
+using Inventory.Domain.Items;
 using Inventory.Domain.Lending;
-using Inventory.Domain.Products;
 using Inventory.Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -36,7 +36,7 @@ internal sealed class LendableUnitConfiguration : IEntityTypeConfiguration<Lenda
         builder.Property(u => u.UnitValue).HasPrecision(18, 2);
         builder.Property(u => u.Notes).HasMaxLength(500);
 
-        builder.HasOne<Product>().WithMany().HasForeignKey(u => u.ProductId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Item>().WithMany().HasForeignKey(u => u.ProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ProductBatch>().WithMany().HasForeignKey(u => u.BatchId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Warehouse>().WithMany().HasForeignKey(u => u.WarehouseId).OnDelete(DeleteBehavior.Restrict);
         // INV2-S5: SourceReceiptId keeps the old receipt id (its row lives in inv_legacy); no foreign key any more.
@@ -226,7 +226,7 @@ internal sealed class RetirementRequestItemConfiguration : IEntityTypeConfigurat
         builder.Property(i => i.PreviousUnitStatus).HasConversion<byte?>();
         builder.HasOne<RetirementRequest>().WithMany().HasForeignKey(i => i.RequestId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<LendableUnit>().WithMany().HasForeignKey(i => i.UnitId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<Product>().WithMany().HasForeignKey(i => i.ProductId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Item>().WithMany().HasForeignKey(i => i.ProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ProductBatch>().WithMany().HasForeignKey(i => i.BatchId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(i => i.RequestId);
     }

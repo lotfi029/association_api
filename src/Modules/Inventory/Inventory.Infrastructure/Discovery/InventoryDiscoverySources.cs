@@ -48,12 +48,12 @@ internal sealed class InventorySearchSource(InventoryDbContext db, ICurrentUser 
 
         if (currentUser.HasPermission(InventoryPermissions.Products.View))
         {
-            List<SearchHit> products = await db.Products.AsNoTracking()
+            List<SearchHit> products = await db.Items.AsNoTracking()
                 .Where(p => EF.Functions.ILike(p.NameAr, pattern, LikePattern.EscapeChar)
-                    || EF.Functions.ILike(p.Sku, pattern, LikePattern.EscapeChar))
+                    || EF.Functions.ILike(p.Code, pattern, LikePattern.EscapeChar))
                 .OrderBy(p => p.NameAr).ThenBy(p => p.Id)
                 .Take(take)
-                .Select(p => new SearchHit(p.Id, p.NameAr, p.Sku, "product"))
+                .Select(p => new SearchHit(p.Id, p.NameAr, p.Code, "product"))
                 .ToListAsync(ct);
             if (products.Count > 0)
             {
