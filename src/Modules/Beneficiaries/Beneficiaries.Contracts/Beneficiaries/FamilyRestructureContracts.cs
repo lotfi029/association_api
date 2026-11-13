@@ -22,7 +22,8 @@ public sealed record ChangeFamilyHeadCommand(
 /// moved members.</summary>
 public sealed record NewFamilyInput(
     string NameAr, string? Phone, int? DeclaredHouseholdSize, string? Address, string? Notes,
-    IReadOnlyList<Guid> CaseTypeIds, Guid? PriorityId, Guid? IncomeStatusId, decimal? MonthlyIncome, string? IncomeSources, Guid HeadMemberId);
+    IReadOnlyList<Guid> CaseTypeIds, Guid? PriorityId, Guid? IncomeStatusId, decimal? MonthlyIncome, string? IncomeSources, Guid HeadMemberId,
+    Guid? GovernorateId = null, Guid? CenterId = null, Guid? VillageId = null);
 
 /// <summary>Exactly one of <see cref="ExistingFamilyId"/> (a move) or <see cref="NewFamily"/> (a split).</summary>
 public sealed record MoveTargetInput(Guid? ExistingFamilyId, NewFamilyInput? NewFamily);

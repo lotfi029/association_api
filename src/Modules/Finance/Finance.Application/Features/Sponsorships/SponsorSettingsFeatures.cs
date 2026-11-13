@@ -43,7 +43,7 @@ internal sealed class GetSponsorSettingsHandler(FinanceDbContext db, IFundContex
 
 internal sealed class SetSponsorSettingsValidator : AbstractValidator<SetSponsorSettingsCommand>
 {
-    public SetSponsorSettingsValidator() => RuleFor(c => c.GraceDays).InclusiveBetween(0, 365).WithMessage("أيام السماح بين 0 و365.");
+    public SetSponsorSettingsValidator() => RuleFor(c => c.GraceDays).InclusiveBetween(0, 365).When(c => c.GraceDays is not null).WithMessage("أيام السماح بين 0 و365.");
 }
 
 /// <summary>Finance.Sponsorships.Manage (O4). Upserts the sponsor's grace days (BS-A5: the overpayment policy is removed).
@@ -69,9 +69,22 @@ internal sealed class SetSponsorSettingsHandler(
         var by = Guid.Parse(currentUser.UserId!);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         SponsorSettings? row = await db.SponsorSettings.FirstOrDefaultAsync(s => s.SupplierId == command.SupplierId, ct);
+        if (command.GraceDays is not int graceDays)
+        {
+            // RVF-LOW (A10): back to the default - the sponsor's own row goes (a settings override, not a business fact: the
+            // recorded BR-007 exception, the shape of an override reset; the audit log keeps the row).
+            if (row is not null)
+            {
+                db.SponsorSettings.Remove(row);
+                await db.SaveChangesAsync(ct);
+            }
+
+            return Result.Success();
+        }
+
         if (row is null)
         {
-            Result<SponsorSettings> sponsorSettings1 = SponsorSettings.Create(command.SupplierId, command.GraceDays, by, now).AddTo(db.SponsorSettings);
+            Result<SponsorSettings> sponsorSettings1 = SponsorSettings.Create(command.SupplierId, graceDays, by, now).AddTo(db.SponsorSettings);
             if (sponsorSettings1.IsFailure)
             {
                 return sponsorSettings1.Error;
@@ -80,7 +93,7 @@ internal sealed class SetSponsorSettingsHandler(
         }
         else
         {
-            Result setResult = row.Set(command.GraceDays, by, now);
+            Result setResult = row.Set(graceDays, by, now);
             if (setResult.IsFailure)
             {
                 return setResult.Error;

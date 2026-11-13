@@ -18263,3 +18263,16 @@ Known, pre-existing (same on the base build): `fc1` 1.5/1.9 (rows from before Fa
 
 **Gates:** build `-warnaserror`, `format-check.sh`, `check-resx.mjs` (all modules, 0 missing), `check-domain-throws.sh`,
 `check-readiness-lock.mjs`.
+
+## RVF-LOW - the items RVF left open (2026-11-13)
+
+Owner request after both RVF PRs merged: fix the lows `docs/RVF-RUN-STATE.md` recorded as not fixed. Table and deviations
+D-6 / D-7 there. Rules: CLAUDE.md `## RVF` (RVF-LOW bullets).
+
+**Proofs:** `scripts/kproof/proofs/rvl.mjs` (A1-A10, 9 proofs) - 0/9 on `origin/master` e7bf49b (worktree on :5281, same
+database), 9/9 on the fix. Regression on the fix: `rvf` 28/28, `spm` 17/17 (proof 14 now reads the dashboard without an
+out-of-scope fund - A3), `fin5` 12/12, `fin9` 9/9, `bs` 46/46, `fam` 36/36 (after D-6), `fc2` 8/8, `fcfix2` 9/9, `inv2` 3/3,
+`uom` 8/8, `cat` 6/6; lending 58/58.
+
+**Gates:** build `-warnaserror`, `format-check.sh`, `check-resx.mjs` (all modules, 0 missing; 3 new codes), domain-throws,
+`check-readiness-lock.mjs`. No migration.

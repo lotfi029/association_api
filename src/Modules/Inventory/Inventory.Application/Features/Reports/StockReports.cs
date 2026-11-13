@@ -183,11 +183,28 @@ internal sealed class GetBatchTraceabilityReportHandler(InventoryDbContext db) :
 {
     public async Task<Result<BatchTraceReport>> HandleAsync(GetBatchTraceabilityReportQuery query, CancellationToken ct = default)
     {
-        Domain.Batches.ProductBatch? batch = query.BatchId is { } batchId
-            ? await db.ProductBatches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == batchId, ct)
-            : query.ProductId is { } productId && query.BatchNumber is not null
-                ? await db.ProductBatches.AsNoTracking().FirstOrDefaultAsync(b => b.ProductId == productId && b.BatchNumber == query.BatchNumber, ct)
-                : null;
+        Domain.Batches.ProductBatch? batch = null;
+        if (query.BatchId is { } batchId)
+        {
+            batch = await db.ProductBatches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == batchId, ct);
+        }
+        else if (query.ProductId is { } productId && query.BatchNumber is not null)
+        {
+            // RVF-LOW (A9): a number is a lookup only when it names exactly one batch - never an arbitrary pick.
+            if (query.BatchNumber == Domain.Batches.ProductBatch.UntrackedBatchNumber)
+            {
+                return Result.Failure<BatchTraceReport>(Domain.Errors.BatchErrors.UntrackedNumber);
+            }
+
+            List<Domain.Batches.ProductBatch> matches = await db.ProductBatches.AsNoTracking()
+                .Where(b => b.ProductId == productId && b.BatchNumber == query.BatchNumber).Take(50).ToListAsync(ct);
+            if (matches.Count > 1)
+            {
+                return Result.Failure<BatchTraceReport>(Domain.Errors.BatchErrors.AmbiguousNumber(matches.Count));
+            }
+
+            batch = matches.SingleOrDefault();
+        }
 
         if (batch is null)
         {

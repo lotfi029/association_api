@@ -50,7 +50,12 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
         // themselves (HR's EmployeeReferenceRules); this is the backstop.
         bool isMissingReference = sqlState is "23503";
 
-        if (isConcurrencyConflict || isMissingReference)
+        // RVF-LOW (A1): a request body that doesn't match its contract (a number where a whole number is expected, a
+        // string where an object is) reaches an endpoint that deserializes a raw JsonElement itself as a JsonException -
+        // the caller's mistake, never a server fault: 400 with its own code.
+        bool isInvalidBody = exception is System.Text.Json.JsonException;
+
+        if (isConcurrencyConflict || isMissingReference || isInvalidBody)
         {
             // Logged with the real exception (constraint name and all) for operators; the
             // client-facing body below carries neither.
@@ -76,6 +81,7 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
             InvalidPrincipalException => StatusCodes.Status401Unauthorized,
             _ when isConcurrencyConflict => StatusCodes.Status409Conflict,
             _ when isMissingReference => StatusCodes.Status409Conflict,
+            _ when isInvalidBody => StatusCodes.Status400BadRequest,
             _ => StatusCodes.Status500InternalServerError,
         };
 
@@ -85,7 +91,10 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
         // correct action ("retry the whole operation, something else is contending for the same
         // rows") differs from a unique-violation/optimistic-concurrency 409 ("the thing you tried
         // to write already changed"), even though both are 409s.
-        string? errorCode = isDeadlockOrSerialization ? "Concurrency.Conflict" : isMissingReference ? "Database.ReferenceNotFound" : null;
+        string? errorCode = isDeadlockOrSerialization ? "Concurrency.Conflict"
+            : isMissingReference ? "Database.ReferenceNotFound"
+            : isInvalidBody ? "Request.InvalidBody"
+            : null;
 
         await httpContext.Response.WriteAsJsonAsync(
             new ProblemDetails

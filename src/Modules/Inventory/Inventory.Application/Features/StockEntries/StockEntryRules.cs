@@ -189,10 +189,15 @@ internal static class StockEntryRules
         }
 
         Guid?[] namedBatchIds = [.. items.Where(i => i.BatchId is not null).Select(i => i.BatchId).Distinct()];
-        Dictionary<Guid, Guid> batchUnits = await db.ProductBatches.Where(b => namedBatchIds.Contains(b.Id))
-            .ToDictionaryAsync(b => b.Id, b => b.UnitOfMeasureId, ct);
+        // RVF-LOW (A6): every named batch and every unit a line can resolve to are read once here - no query per line.
+        Dictionary<Guid, ProductBatch> namedBatches = await db.ProductBatches.Where(b => namedBatchIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, ct);
+        var batchUnits = namedBatches.ToDictionary(b => b.Key, b => b.Value.UnitOfMeasureId);
         Guid?[] namedUnitIds = [.. items.Where(i => i.UnitOfMeasureId is not null).Select(i => i.UnitOfMeasureId).Distinct()];
         HashSet<Guid> activeUnits = [.. await db.UnitsOfMeasure.Where(u => namedUnitIds.Contains(u.Id) && u.IsActive).Select(u => u.Id).ToListAsync(ct)];
+        Guid[] lineUnitIds = [.. namedUnitIds.Select(u => u!.Value)
+            .Concat(products.Values.Where(p => p.UnitOfMeasureId is not null).Select(p => p.UnitOfMeasureId!.Value))
+            .Concat(batchUnits.Values).Distinct()];
+        HashSet<Guid> fractionUnits = [.. await db.UnitsOfMeasure.Where(u => lineUnitIds.Contains(u.Id) && u.AllowsFractions).Select(u => u.Id).ToListAsync(ct)];
         // UOM: these paths feed the Kitchen or a purchase order, which work in the product's default unit only.
         bool defaultUnitOnly = entry.PurchaseOrderId is not null || entry.Purpose is StockEntryPurpose.Kitchen or StockEntryPurpose.KitchenReturn;
 
@@ -233,7 +238,7 @@ internal static class StockEntryRules
             }
 
             // FR-UOM-002 (RV3 INV-F5; INV-FIX-5/M8 for receipts): a unit without fractions takes whole numbers - the LINE's unit.
-            if (!await QuantityRules.IsAllowedForUnitAsync(db, unitId, item.Quantity, ct))
+            if (!QuantityRules.IsAllowed(fractionUnits.Contains(unitId), item.Quantity))
             {
                 return Result.Failure(StockEntryErrors.QuantityMustBeInteger);
             }
@@ -277,8 +282,7 @@ internal static class StockEntryRules
                 continue;
             }
 
-            ProductBatch? batch = await db.ProductBatches.FirstOrDefaultAsync(b => b.Id == batchId && b.ProductId == item.ProductId, ct);
-            if (batch is null)
+            if (!namedBatches.TryGetValue(batchId, out ProductBatch? batch) || batch.ProductId != item.ProductId)
             {
                 return Result.Failure(StockEntryErrors.BatchNotFound);
             }

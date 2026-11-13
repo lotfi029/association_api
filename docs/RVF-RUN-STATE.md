@@ -132,3 +132,36 @@ Proofs: `rvf` 3.1-3.6, 4.1-4.7. Regression (Phase 3 build): `inv2` 3/3, `uom` 8/
 - `rvf` on the fix: 28/28; `spm` 17/17.
 - `rd2` 1 (lending facet) and 10 (fewer than 2,000 families) fail on the base build too - pre-existing, data-dependent.
 - Live: `/api/finance/sponsorships` 567 rows, `?fundId=<one fund>` 8 (all that fund), an unknown fund 0.
+
+## RVF-LOW — the items RVF left open (2026-11-13)
+
+Both RVF PRs merged (API #44, web #31). The owner asked to fix what this file recorded as "LOW, not fixed". Each item was
+re-checked against the merged code first. Runners: API `rvl` (9 proofs; all 9 fail on `origin/master` e7bf49b, all pass on
+the fix), web `e2e/cloud/rvl.mjs` (18 checks).
+
+| # | Item | Verdict | Fix | Proof |
+|---|---|---|---|---|
+| A1 | `"model": 2.5` / a mistyped field → 500 | CONFIRMED | `TryGetInt32`; `GlobalExceptionHandler` maps a `JsonException` to 400 `Request.InvalidBody` | rvl A1 |
+| A2 | sponsor key taken before the fund scope check | CONFIRMED | scope first, then `SponsorLock` (record payment, apply balance, cancel credit) | rvl A2 (404 in ~20 ms while the key is held) |
+| A3 | monthly dashboard: an out-of-scope `fundId` gives 200 with zeros | CONFIRMED | `EnsureFundInScopeAsync` → 404 | rvl A3 |
+| A4 | restructure probe called per person | CONFIRMED | one call per probe for all moved people; the per-person loop only names holders | rvl A4 (lending probe 1 query for 4 people; 4 before) |
+| A5 | split family created with no address (D6) | CONFIRMED | the given address, else the source's; checked like create (deviation D-6: a pre-D6 source with none still splits, without one) | rvl A5 |
+| A6 | per-line queries in the stock entry line rules | CONFIRMED | named batches and line units read once | rvl A6 (2 → 20 lines: 28 → 26 commands; 30 → 66 before) |
+| A7 | `DefaultWarehouseId` / `TransactionRetentionYears` read by nothing | CONFIRMED | not listed; update 404; not seeded on fresh databases; rows kept (BR-007) | rvl A7 |
+| A8 | dead restore-to-stock branches in reject / cancel retirement | CONFIRMED | removed; a unit with no warehouse there is refused (`Retirement.LostLineFinal`), never left out of stock | code read (unreachable) |
+| A9 | batch trace by `(none)` or a duplicated number picks one arbitrarily | CONFIRMED | 400 `Batch.UntrackedNumber`; 409 `Batch.AmbiguousNumber` | rvl A9 |
+| A10 | a sponsor's grace can't go back to the default | CONFIRMED | `graceDays: null` removes the own row (recorded BR-007 exception, an override reset) | rvl A10 |
+| W1 | stock entry view shows a late answer for another entry | CONFIRMED | `loadSeq` guard on load and the linked reads | rvl W1 |
+| W2 | count duplicate message doesn't name the unit | CONFIRMED | `args[2]` named; the row matched on the unit too | spec |
+| W3 | retirement dialog's unit picker reads the first 200 only | CONFIRMED | `pageThrough` | code |
+| W4 | clearing grace didn't save; a late grace showed empty | CONFIRMED (two causes) | sends `null`; a late value fills an untouched field | rvl W4 |
+| W5 | sponsor page keeps A's month on B | CONFIRMED | reset on an id change | rvl W5 |
+| W6 | dashboard paging local | CONFIRMED | `PagingQuery` with `dPage` / `wPage` (new `pageParam` option) | rvl W6 |
+| W7 | `?new=1` / household presets re-applied on reload | CONFIRMED (lending) | `openOnNewParam`; the wizard drops its household presets; the stock entry / count create forms keep theirs until save, by design (an unsaved form) | rvl W7 |
+| W8 | payment dialog silent on a failed read | CONFIRMED | error line + «إعادة المحاولة»; save blocked | rvl W8 |
+| W9 | radiogroups: every radio a tab stop, no arrows | CONFIRMED | `ui/roving/roving-radio.ts` on every radiogroup | rvl W9, segmented spec |
+
+| # | Deviation | Why |
+|---|---|---|
+| D-6 | A5 lets a source with no governorate split without one (the plan said 400) | the split form offers no address; a pre-D6 household would be impossible to split. `fam` A4.3 showed it. |
+| D-7 | W7 keeps the stock entry / count create presets in the URL | a reload of an unsaved create form re-applying its presets is the useful behaviour; only dialogs that reopen were wrong |

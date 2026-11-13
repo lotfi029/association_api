@@ -40,7 +40,8 @@ internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurr
 {
     public async Task<Result> HandleAsync(UpdateInventorySettingCommand command, CancellationToken ct = default)
     {
-        Setting? setting = await db.Settings.FirstOrDefaultAsync(s => s.Key == command.Key, ct);
+        Setting? setting = SettingKeys.Unused.Contains(command.Key) ? null // RVF-LOW (A7): read by nothing
+            : await db.Settings.FirstOrDefaultAsync(s => s.Key == command.Key, ct);
         if (setting is null)
         {
             return Result.Failure(SettingErrors.NotFound);
@@ -61,7 +62,7 @@ internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurr
                 int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int expiryDays) && expiryDays is >= 0 and <= 3650
                     ? (Result.Success(), expiryDays.ToString(CultureInfo.InvariantCulture))
                     : (Result.Failure(SettingErrors.InvalidValue), null),
-            SettingKeys.LowStockCheckIntervalMinutes or SettingKeys.TransactionRetentionYears =>
+            SettingKeys.LowStockCheckIntervalMinutes =>
                 int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) && number >= 0
                     ? (Result.Success(), number.ToString(CultureInfo.InvariantCulture))
                     : (Result.Failure(SettingErrors.InvalidValue), null),
@@ -87,11 +88,6 @@ internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurr
             SettingKeys.LendingPledgeRequired => bool.TryParse(command.Value, out bool pledge)
                 ? (Result.Success(), pledge.ToString(CultureInfo.InvariantCulture))
                 : (Result.Failure(SettingErrors.InvalidValue), null),
-            SettingKeys.DefaultWarehouseId => command.Value == "(none)"
-                ? (Result.Success(), "(none)")
-                : Guid.TryParse(command.Value, out Guid warehouseId)
-                    ? (Result.Success(), warehouseId.ToString())
-                    : (Result.Failure(SettingErrors.InvalidValue), null),
             _ => (Result.Failure(SettingErrors.InvalidValue), null),
         };
 

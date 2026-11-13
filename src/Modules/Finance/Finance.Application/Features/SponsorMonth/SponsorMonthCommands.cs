@@ -47,7 +47,6 @@ internal sealed class RecordSponsorPaymentHandler(
 {
     public async Task<Result<SponsorPaymentResult>> HandleAsync(RecordSponsorPaymentCommand command, CancellationToken ct = default)
     {
-        await SponsorLock.AcquireAsync(db, command.SupplierId, ct); // RVF (H3): before the month's available is read
         Result sponsor = await SponsorMonthChecks.SponsorAsync(suppliers, command.SupplierId, ct);
         if (sponsor.IsFailure)
         {
@@ -94,6 +93,9 @@ internal sealed class RecordSponsorPaymentHandler(
             return scope.Error;
         }
 
+        // RVF (H3) / RVF-LOW (A2): the sponsor key only after the fund scope passed (a caller outside the fund never holds
+        // another fund's sponsor key), and before the month's available is read.
+        await SponsorLock.AcquireAsync(db, command.SupplierId, ct);
         if (command.MonthAmount > 0)
         {
             Result fits = await SponsorMonthChecks.FitsMonthAsync(db, fundContext, command.SupplierId, command.Month!.Value, command.MonthAmount, ct);
@@ -170,13 +172,27 @@ internal sealed class ApplySponsorBalanceHandler(
 {
     public async Task<Result<Guid>> HandleAsync(ApplySponsorBalanceCommand command, CancellationToken ct = default)
     {
-        await SponsorLock.AcquireAsync(db, command.SupplierId, ct); // RVF (H3): before the balance is read
         Result sponsor = await SponsorMonthChecks.SponsorAsync(suppliers, command.SupplierId, ct);
         if (sponsor.IsFailure)
         {
             return sponsor.Error;
         }
 
+        // RVF-LOW (A2): scope before the sponsor key - a named fund is checked now; a caller with no fund at all stops here.
+        if (command.FundId is Guid namedFund)
+        {
+            Result named = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, namedFund, ct);
+            if (named.IsFailure)
+            {
+                return named.Error;
+            }
+        }
+        else if (!fundContext.HasAllFunds && fundContext.AccessibleFundIds.Count == 0)
+        {
+            return FinanceErrors.FundNotFound;
+        }
+
+        await SponsorLock.AcquireAsync(db, command.SupplierId, ct); // RVF (H3): before the balance is read
         SponsorMonthData data = await SponsorMonthData.LoadAsync(db, fundContext, null, command.SupplierId, ct);
         // RVF: the balance across every fund (the scoped read can miss a credit stamped in another fund).
         if (command.Amount > Math.Min(data.Balance(command.SupplierId), await SponsorPaymentReversal.OrgWideBalanceAsync(db, command.SupplierId, null, ct)))
@@ -225,12 +241,16 @@ internal sealed class CancelSponsorCreditHandler(FinanceDbContext db, IFundConte
 {
     public async Task<Result> HandleAsync(CancelSponsorCreditCommand command, CancellationToken ct = default)
     {
-        // RVF (H3): the sponsor key first (its id from an untracked read), then the tracked credit.
-        Guid? supplierId = await db.SponsorMonthCredits.AsNoTracking().Where(c => c.Id == command.Id).Select(c => (Guid?)c.SupplierId).FirstOrDefaultAsync(ct);
-        if (supplierId is Guid sid)
+        // RVF (H3) / RVF-LOW (A2): an untracked read gives the sponsor and the fund; out of scope stops before the sponsor key;
+        // then the key, then the tracked credit.
+        var peek = await db.SponsorMonthCredits.AsNoTracking().Where(c => c.Id == command.Id)
+            .Select(c => new { c.SupplierId, c.FundId }).FirstOrDefaultAsync(ct);
+        if (peek is null || !fundContext.CanAccess(peek.FundId))
         {
-            await SponsorLock.AcquireAsync(db, sid, ct);
+            return SponsorshipErrors.CreditNotFound;
         }
+
+        await SponsorLock.AcquireAsync(db, peek.SupplierId, ct);
 
         SponsorMonthCredit? credit = await db.SponsorMonthCredits.FirstOrDefaultAsync(c => c.Id == command.Id, ct);
         if (credit is null || !fundContext.CanAccess(credit.FundId))

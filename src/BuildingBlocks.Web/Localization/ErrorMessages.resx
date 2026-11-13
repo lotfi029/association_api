@@ -2161,4 +2161,13 @@
   <data name="Warehouse.KeeperEmployeeNotFound" xml:space="preserve">
     <value>الموظف غير موجود أو غير نشط.</value>
   </data>
+  <data name="Request.InvalidBody" xml:space="preserve">
+    <value>محتوى الطلب غير صالح: تحقق من أنواع الحقول وقيمها.</value>
+  </data>
+  <data name="Batch.UntrackedNumber" xml:space="preserve">
+    <value>هذا الصنف لا يتتبع أرقام الدفعات؛ اختر الدفعة نفسها لعرض حركتها.</value>
+  </data>
+  <data name="Batch.AmbiguousNumber" xml:space="preserve">
+    <value>رقم الدفعة هذا يطابق {0} دفعات لهذا الصنف؛ اختر الدفعة نفسها لعرض حركتها.</value>
+  </data>
 </root>

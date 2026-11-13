@@ -5108,3 +5108,17 @@ Run on `claude/festive-mayer-tn3amq` (stacked on PR #44, deviation D-1) from the
   block), `SponsorCreditTrim.TrimAsync`, `FinanceSupplierUsageProbe`, `FinanceNeedLineUsageProbe`; Inventory non-handler
   list + `InventoryNeedLineUsageProbe`, `StockEntryRules` (the PO-lines read in the line check). Each is org-wide by design or
   runs after its caller's scope check.
+- **RVF-LOW (the lows RVF left open; table in `docs/RVF-RUN-STATE.md`):**
+  - **A body that doesn't match its contract is a 400** (`GlobalExceptionHandler`: `JsonException` → `Request.InvalidBody`);
+    an endpoint that reads a raw `JsonElement` never turns a bad value into a 500.
+  - **Scope before the sponsor key:** a sponsor-money write checks the fund scope first and only then takes `SponsorLock`,
+    so a caller outside the fund never holds (or waits on) another fund's key. The monthly dashboard 404s an out-of-scope
+    `fundId`.
+  - **A split family gets an address** (the given one, else the source's, checked like create); a source with none and no
+    address given still splits without one (D-6).
+  - **`Inventory.DefaultWarehouseId` / `TransactionRetentionYears` are retired** (`SettingKeys.Unused`): not listed, update
+    404, not seeded; their rows stay (BR-007).
+  - **Batch trace by number is exact:** `(none)` → 400 `Batch.UntrackedNumber`, a number naming two batches → 409
+    `Batch.AmbiguousNumber`.
+  - **BR-007 exception, recorded:** `graceDays: null` removes a sponsor's own `SponsorSettings` row (the default applies
+    again), the shape of an override reset.

@@ -2149,4 +2149,13 @@
   <data name="Warehouse.KeeperEmployeeNotFound" xml:space="preserve">
     <value>The employee was not found or is inactive.</value>
   </data>
+  <data name="Request.InvalidBody" xml:space="preserve">
+    <value>The request body is not valid: check the field types and values.</value>
+  </data>
+  <data name="Batch.UntrackedNumber" xml:space="preserve">
+    <value>An untracked product has no batch number; choose the batch itself.</value>
+  </data>
+  <data name="Batch.AmbiguousNumber" xml:space="preserve">
+    <value>This batch number matches {0} batches of the product; choose the batch itself.</value>
+  </data>
 </root>

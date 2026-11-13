@@ -30,6 +30,16 @@ internal sealed class GetSponsorMonthDashboardHandler(
 {
     public async Task<Result<SponsorMonthDashboard>> HandleAsync(GetSponsorMonthDashboardQuery query, CancellationToken ct = default)
     {
+        // RVF-LOW (A3): a fund outside the caller's scope is a 404, like the legacy dashboard - never a page of zeros.
+        if (query.FundId is Guid fundId)
+        {
+            Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, fundId, ct);
+            if (scope.IsFailure)
+            {
+                return scope.Error;
+            }
+        }
+
         SponsorMonthData data = await SponsorMonthData.LoadAsync(db, fundContext, query.FundId, null, ct);
         DateOnly today = MonthClock.Today(clock, query.Today);
         DateOnly cur = SponsorMonthRules.MonthOf(today);

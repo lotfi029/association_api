@@ -284,12 +284,12 @@ internal sealed class DecideRetirementHandler(
             return Result.Failure(changed.Error);
         }
 
-        // A lost unit has no warehouse; a rejection means it was found - it comes back to stock.
-        UnitSnapshot unit = changed.Value!;
-        if (unit.WarehouseIdBefore is null && restoreWarehouse is { } wh)
+        // RVF-LOW (A8): only a lost unit has no warehouse, and a lost line is final (reject refuses it above;
+        // LR-FIX-1) - it comes back only through «عُثر عليه». The old restore-to-stock branch could never run; a unit
+        // without a warehouse reaching here is refused, never silently left out of stock (D7).
+        if (changed.Value!.WarehouseIdBefore is null)
         {
-            await StockEngine.IncrementAsync(db, unit.ProductId, wh, unit.BatchId, 1, ct);
-            StockTransactionWriter.Record(db, unit.ProductId, wh, unit.BatchId, 1, StockTransactionType.LendingReturn, now, "RetirementRequest", request.Id, employeeId);
+            return Result.Failure(RetirementErrors.LostLineFinal);
         }
 
         return Result.Success();
@@ -343,11 +343,9 @@ internal sealed class CancelRetirementHandler(
                 return Result.Failure(changed.Error);
             }
 
-            UnitSnapshot unit = changed.Value!;
-            if (unit.WarehouseIdBefore is null && restoreWarehouse is { } wh)
+            if (changed.Value!.WarehouseIdBefore is null) // RVF-LOW (A8): see RestoreUnitAsync
             {
-                await StockEngine.IncrementAsync(db, unit.ProductId, wh, unit.BatchId, 1, ct);
-                StockTransactionWriter.Record(db, unit.ProductId, wh, unit.BatchId, 1, StockTransactionType.LendingReturn, now, "RetirementRequest", request.Id, employeeId);
+                return Result.Failure(RetirementErrors.LostLineFinal);
             }
         }
 
