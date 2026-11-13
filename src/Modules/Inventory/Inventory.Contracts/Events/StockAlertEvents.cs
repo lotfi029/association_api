@@ -2,22 +2,20 @@ using BuildingBlocks.Events;
 
 namespace Inventory.Contracts.Events;
 
-/// <summary>Raised by <c>LowStockJob</c>/<c>ExpiryAlertJob</c> (N9) - like every other integration
+/// <summary>Raised by <c>LowStockJob</c> (N9; INV3: per item and warehouse from <c>ItemReorderLevels</c> - the plan's "LowStockDetected", never renamed, K0) - like every other integration
 /// event in this module, zero consumers exist (no notification module, plan §5's own "dropped,
 /// recorded, not faked" for `WarehouseKeeperOf`); `OutboxProcessor` treats that as a successful
 /// no-op by design (H16's own precedent). IDs and primitives only in the payload (FR-INT-INV-002).</summary>
 public sealed record StockBelowMinimum(Guid EventId, DateTimeOffset OccurredAtUtc, Guid ProductId, Guid WarehouseId, decimal Quantity, decimal MinimumQuantity) : IIntegrationEvent;
 
-public sealed record StockExpiringSoon(Guid EventId, DateTimeOffset OccurredAtUtc, Guid BatchId, Guid ProductId, DateOnly ExpiryDate) : IIntegrationEvent;
+/// <summary>INV3 P5: a Donation purchase receipt was submitted - the donor, the document and its value (Σ line amounts, in
+/// the stock unit's money). Enqueued in the submit's own save. No consumer yet (OutboxProcessor treats that as a no-op).</summary>
+public sealed record GoodsDonationReceived(
+    Guid EventId, DateTimeOffset OccurredAtUtc, Guid SupplierId, Guid DocumentId, string DocumentNumber, Guid WarehouseId, decimal Value) : IIntegrationEvent;
 
-/// <summary>INV-FIX-3/B6/D3. Enqueued by the stock entry submit (INV2: Donation/Purchase receipts; was <c>ConfirmStockReceiptHandler</c>) once per confirmed
-/// receipt (not once per line - N6's own recorded gap, closed here). Owner decision D3: of the 42
-/// events the original plan named, only this one and <see cref="DistributionEntitlementOverridden"/>
-/// are implemented; the other 40 are recorded as deferred in <c>PROGRESS.md</c>'s decision ledger,
-/// named against the WBF source file each would have come from - building a consumer-less event
-/// on spec alone, rather than against a real subscriber, is exactly what N7's own
-/// <c>LeaveBalanceRecalculated</c> precedent already argued against.</summary>
-public sealed record StockReceived(Guid EventId, DateTimeOffset OccurredAtUtc, Guid ReceiptId, Guid WarehouseId, Guid SupplierId, Guid ContributionKindId) : IIntegrationEvent;
+/// <summary>INV3 P5: one of the five documents reached Submitted (a two-step transfer when it is received). DocType is the
+/// document type's name. Enqueued in the submit's own save. No consumer yet.</summary>
+public sealed record StockDocumentSubmitted(Guid EventId, DateTimeOffset OccurredAtUtc, string DocType, Guid DocumentId, string DocumentNumber) : IIntegrationEvent;
 
 /// <summary>INV-FIX-3/B6/D3. BS-A1: never enqueued any more - the Needs feature (and its entitlement
 /// guard) is gone. Kept compiled, unchanged, so outbox/inbox rows already stored still deserialize

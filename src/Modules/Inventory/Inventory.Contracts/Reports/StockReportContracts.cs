@@ -1,0 +1,56 @@
+using BuildingBlocks.Messaging;
+
+namespace Inventory.Contracts.Reports;
+
+// INV3 P5: the stock reports (plan §P5). Quantities are in each item's stock unit, values in money. Every report is
+// warehouse-scoped; ?format=csv needs Inventory.Reports.Export (checked at the endpoint, before the query).
+
+public sealed record StockLedgerRow(
+    Guid Id, DateOnly PostingDate, string VoucherType, string VoucherTypeAr, Guid VoucherId, string VoucherNo, Guid ItemId, string ItemCode,
+    string ItemNameAr, Guid WarehouseId, string WarehouseNameAr, decimal Qty, decimal IncomingRate, decimal ValuationRate, decimal ValueDifference,
+    decimal QtyAfter, decimal ValueAfter, bool IsReversal);
+
+/// <summary><see cref="OpeningQty"/>/<see cref="OpeningValue"/>: the filtered keys' balance before <c>from</c> (null without
+/// <c>from</c>). <see cref="TotalCount"/> counts every row; <see cref="Rows"/> is the page (every row on export).</summary>
+public sealed record StockLedgerReport(decimal? OpeningQty, decimal? OpeningValue, int TotalCount, IReadOnlyList<StockLedgerRow> Rows);
+
+public sealed record GetStockLedgerQuery(
+    Guid? ItemId, Guid? TemplateId, Guid? WarehouseId, string? VoucherType, DateOnly? From, DateOnly? To, int? Page, int? PageSize, bool Export = false)
+    : IQuery<StockLedgerReport>;
+
+/// <summary>One group of the balance report. <see cref="Id"/>/<see cref="Code"/> name the item, template, group or warehouse.
+/// <see cref="MinQty"/>/<see cref="BelowMinimum"/> are set for groupBy=item only.</summary>
+public sealed record StockBalanceRow(Guid Id, string? Code, string NameAr, decimal Qty, decimal Value, decimal? Rate, decimal? MinQty, bool BelowMinimum);
+
+public sealed record StockBalanceReport(DateOnly AsOf, string GroupBy, decimal TotalValue, int TotalCount, IReadOnlyList<StockBalanceRow> Rows);
+
+/// <summary><see cref="GroupBy"/>: item (default) | template | group | warehouse. <see cref="AsOf"/> before today sums the
+/// ledger; today (or none) reads the balances.</summary>
+public sealed record GetStockBalanceQuery(
+    Guid? WarehouseId, Guid? GroupId, bool BelowMinimum, string? GroupBy, DateOnly? AsOf, int? Page, int? PageSize, bool Export = false)
+    : IQuery<StockBalanceReport>;
+
+public sealed record LowStockRow(Guid ItemId, string ItemCode, string ItemNameAr, Guid WarehouseId, string WarehouseNameAr, decimal Qty, decimal MinQty, decimal Shortfall);
+
+public sealed record GetLowStockQuery(Guid? WarehouseId, int? Page, int? PageSize, bool Export = false) : IQuery<IReadOnlyList<LowStockRow>>;
+
+/// <summary>Issues to a family net of their returns, in the posting-date range: documents, quantity and value issued minus
+/// returned.</summary>
+public sealed record IssuesByFamilyRow(Guid FamilyId, string? FamilyNumber, string? FamilyNameAr, int Documents, decimal Qty, decimal Value);
+
+public sealed record GetIssuesByFamilyQuery(Guid? FamilyId, DateOnly? From, DateOnly? To, int? Page, int? PageSize, bool Export = false)
+    : IQuery<IReadOnlyList<IssuesByFamilyRow>>;
+
+/// <summary>Receipts from a supplier or donor net of their returns. <see cref="Kind"/> is Purchase or Donation.</summary>
+public sealed record ReceiptsBySupplierRow(Guid SupplierId, string? SupplierNameAr, string Kind, string KindAr, int Documents, decimal Qty, decimal Value);
+
+public sealed record GetReceiptsBySupplierQuery(Guid? SupplierId, string? Kind, DateOnly? From, DateOnly? To, int? Page, int? PageSize, bool Export = false)
+    : IQuery<IReadOnlyList<ReceiptsBySupplierRow>>;
+
+/// <summary>The inventory dashboard (plan §P5): stock value in the main warehouses and in kitchen stores, item × warehouse
+/// keys below their minimum, drafts per document type, transfers in transit, donations received this month (count, value).</summary>
+public sealed record InventoryDashboard(
+    decimal StockValue, decimal KitchenStoreValue, int BelowMinimum, IReadOnlyDictionary<string, int> DraftsByType, int InTransit,
+    int DonationsThisMonth, decimal DonationsThisMonthValue);
+
+public sealed record GetInventoryDashboardQuery(Guid? WarehouseId) : IQuery<InventoryDashboard>;

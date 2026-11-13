@@ -18895,3 +18895,57 @@ src/Modules/Beneficiaries/Beneficiaries.Contracts` is empty. The two planned Inv
 
 **Deferred**: the stock-movements section of the page reads `/reports/stock-ledger?itemId=` (P5); the reports' and dashboard's
 non-lending figures (P5).
+
+## INV3-P5 - reports, dashboard, jobs, settings, contribution reader
+
+Branch `inv-v3`. No migration.
+
+**What changed**
+- **Reports** (`Inventory.Reports.View`; `?format=csv` needs `Inventory.Reports.Export`, checked at the endpoint before the
+  query - 403 `Report.ExportNotPermitted`, any other format 400 `Report.FormatInvalid`; CSV cells through `CsvFormat`):
+  `GET /api/inventory/reports/stock-ledger` (`itemId|templateId, warehouseId, voucherType, from, to`, paged, opening row before
+  `from`), `/stock-balance` (`warehouseId, groupId` with sub-groups, `belowMinimum`, `groupBy=item|template|group|warehouse`,
+  `asOf` - before today Σ the ledger, else `StockBalances`), `/low-stock`, `/issues-by-family` (net of returns),
+  `/receipts-by-supplier` (`kind`, net of returns - a PR return takes its original's kind). Paged lists write `X-Total-Count`.
+- **Dashboard** `GET /api/inventory/dashboard` (`Inventory.Dashboard.View`): stock value (main warehouses), kitchen-store value,
+  below-minimum count, drafts per document type, transfers in transit, donations this month (count and value).
+- **`IGoodsContributionReader.GetBySupplierAsync(ids, from, to)`** (`Inventory.Contracts`): Donation receipts net of returns per
+  donor - batch-shaped, AsNoTracking, no consumer wired yet. Inventory non-handler AMS0002 list + `GoodsContributionReader`.
+- **Events**: `GoodsDonationReceived` (supplier, document, warehouse, value) and `StockDocumentSubmitted` (type, id, number),
+  both enqueued in the submit's own save (a two-step transfer at receive). `StockExpiringSoon` and `StockReceived` deleted (no
+  consumer; batch / contribution-kind payloads - the Inventory outbox rows were deleted in P1). `StockBelowMinimum` (the plan's
+  "LowStockDetected") keeps its name (K0).
+- **Jobs**: `LowStockJob` already reads `ItemReorderLevels` + `StockBalances` with the notified-stamp dedup (P3);
+  `ExpiryAlertJob` was deleted in P3.
+- **Settings**: `Inventory.ExpiryWarningDays` retired (`SettingKeys.Unused`: not listed, update 404, no longer seeded - the dev
+  row stays, BR-007); `AdjustmentApprovalThreshold` and `Kitchen.ExtraApprovalLimit` ≤ 1,000,000,000;
+  `LowStockCheckIntervalMinutes` 0..10080 (M3).
+
+**Proofs** - `node scripts/kproof/inv3/run.mjs reports` (scenario: OB yesterday 100 @ 20, then PR Donation 50 @ 22, SI to a
+family 30, an SI return of 5, a PR return of 10; psql balance 115.000 / 2363.33):
+
+```
+P5.1 stock-ledger from today: opening 100 / 2000; rows 4: استلام PR-2026-0020 50 → 150/3100 | صرف SI-2026-0032 -30 → 120/2480 |
+     صرف SI-2026-0033 5 → 125/2583.33 | استلام PR-2026-0021 -10 → 115/2363.33 (= psql balance)                    PASS
+P5.2 stock-balance asOf yesterday [100, 2000]; today [115, 2363.33, rate 20.550696]; by group and by warehouse 115 / 2363.33  PASS
+P5.3 reorder level 200: belowMinimum 1 row; low-stock [115, 200, shortfall 85]; dashboard {"stockValue":2363.33,
+     "kitchenStoreValue":0,"belowMinimum":1,…,"donationsThisMonth":1,"donationsThisMonthValue":1100};
+     LowStockJob (interval set to 0, restored to 60): stamped, StockBelowMinimum outbox rows for the item = 1 after a
+     second tick                                                                                                     PASS
+P5.4 issues-by-family: BEN_0009 1 document, net 25 / 516.67; receipts-by-supplier: donor «تبرع» 1 document, net 40 / 880;
+     kind Purchase: no rows                                                                                          PASS
+P5.5 csv: 200 text/csv; charset=utf-8, first line «التاريخ,نوع الحركة,رقم المستند,…»; a Reports.View-only storekeeper:
+     403 Report.ExportNotPermitted; format=xml: 400 Report.FormatInvalid                                              PASS
+P5.6 outbox: StockDocumentSubmitted:OB-2026-0025 | GoodsDonationReceived:PR-2026-0020 | StockDocumentSubmitted:PR-2026-0020 |
+     StockDocumentSubmitted:SI-2026-0032 | StockDocumentSubmitted:SI-2026-0033 | StockDocumentSubmitted:PR-2026-0021;
+     GoodsDonationReceived value 1100.00                                                                              PASS
+P5.7 IGoodsContributionReader (through a temporary route, removed before commit - the B3/N2 precedent):
+     [{"supplierId":"…","documents":1,"value":880}]                                                                  PASS
+P5.8 settings: ExpiryWarningDays not listed, PUT -> 404 Setting.NotFound; threshold 1000000001 -> 400 Setting.InvalidValue;
+     interval 20000 -> 400 Setting.InvalidValue                                                                     PASS
+reports: 8/8 pass
+```
+
+Gates: build -warnaserror green; format-check 0; check-resx Inventory 283 codes, 0 missing; domain-throws ok; check-ledgers OK.
+
+**Deferred**: none for P5. The lending item page's stock-movement section is `/reports/stock-ledger?itemId=` (now live).

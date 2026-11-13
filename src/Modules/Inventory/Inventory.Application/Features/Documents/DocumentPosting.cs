@@ -1,3 +1,4 @@
+using BuildingBlocks.Outbox;
 using Inventory.Application.Features.Purchasing;
 using Inventory.Contracts;
 using Inventory.Domain.Attachments;
@@ -149,7 +150,25 @@ internal static class DocumentPosting
         }
 
         await AfterReceiptAsync(s, doc, lines, +1, ct);
+        if (!dispatch)
+        {
+            Submitted(s, doc, lines);
+        }
+
         return Result.Success();
+    }
+
+    /// <summary>INV3 P5: the two integration events of a submit, in its own save - <c>StockDocumentSubmitted</c> always, and
+    /// <c>GoodsDonationReceived</c> for a Donation receipt (Σ line amounts).</summary>
+    private static void Submitted(DocumentServices s, StockDocument doc, IReadOnlyList<StockDocumentItem> lines)
+    {
+        DateTimeOffset now = s.Time.GetUtcNow();
+        s.Db.Outbox().Enqueue(new Contracts.Events.StockDocumentSubmitted(Guid.CreateVersion7(), now, doc.DocType.ToString(), doc.Id, doc.Number));
+        if (doc.DocType == DocType.PurchaseReceipt && !doc.IsReturn && doc.ReceiptKind == ReceiptKind.Donation && doc.SupplierId is { } donor)
+        {
+            s.Db.Outbox().Enqueue(new Contracts.Events.GoodsDonationReceived(
+                Guid.CreateVersion7(), now, donor, doc.Id, doc.Number, doc.TargetWarehouseId!.Value, lines.Sum(l => l.Amount ?? 0)));
+        }
     }
 
     /// <summary>Two-step transfer receive: the target takes the received quantities at the dispatch rate; a shortfall
@@ -182,7 +201,18 @@ internal static class DocumentPosting
         }
 
         Result<IReadOnlyList<PostedMove>> posted = await StockPoster.PostAsync(db, VoucherOf(s, doc), ToMoves(plan.Value!.Moves), s.NowUtc, ct);
-        return posted.IsFailure ? posted.Error : doc.Receive(s.EmployeeId, s.NowUtc, shortfall ? shortfallReason!.Trim() : null);
+        if (posted.IsFailure)
+        {
+            return posted.Error;
+        }
+
+        Result done = doc.Receive(s.EmployeeId, s.NowUtc, shortfall ? shortfallReason!.Trim() : null);
+        if (done.IsSuccess)
+        {
+            Submitted(s, doc, lines);
+        }
+
+        return done;
     }
 
     /// <summary>
