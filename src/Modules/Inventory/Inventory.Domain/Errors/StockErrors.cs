@@ -27,6 +27,13 @@ internal static class StockErrors
     public static readonly Error DocPostingDateInFuture = Error.BadRequest("Doc.PostingDateInFuture", "The posting date can't be in the future.");
     public static readonly Error DocLineNotFound = Error.NotFound("Doc.LineNotFound", "The line was not found.");
 
+    // INV3 P6: the attachment errors and the kitchen-store rule moved here from the INV2 entry errors (new codes - the V3
+    // web is new, nothing reads the old ones).
+    public static readonly Error DocAttachmentNotFound = Error.NotFound("Doc.AttachmentNotFound", "The attachment was not found.");
+    public static readonly Error DocAttachmentContentMismatch = Error.BadRequest("Doc.AttachmentContentMismatch", "The file content does not match its extension.");
+    public static readonly Error DocAttachmentNotAllowed = Error.Conflict("Doc.AttachmentNotAllowed", "A proof can be attached or removed only while the document is a draft.");
+    public static readonly Error IssueFromKitchenStore = Error.BadRequest("Issue.FromKitchenStore", "Goods cannot be issued to a family from a kitchen store.");
+
     public static readonly Error ItemInactive = Error.BadRequest("Doc.ItemInactive", "The item is inactive.");
 
     public static readonly Error OpeningBalanceItemHasHistory = Error.Conflict(

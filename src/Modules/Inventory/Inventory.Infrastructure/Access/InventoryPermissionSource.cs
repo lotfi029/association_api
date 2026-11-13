@@ -29,7 +29,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
 {
     /// <summary>INV2-S6: the old document permissions (Receipts, Distributions, Returns, Transfers, Adjustments, KitchenIssues,
     /// KitchenReturns - 29) are gone; StockEntries/StockCounts (S2) replace them.</summary>
-    public int ExpectedCount => 49; // INV3 P3: + OpeningBalances.* (4), Adjustments.Approve, Receipts.OverReceive. P2: + ItemAttributes.* (INV2-S6: 40)
+    public int ExpectedCount => 47; // INV3 P6: - Batches.View/OverrideAllocation (obsolete). INV3 P3: + OpeningBalances.* (4), Adjustments.Approve, Receipts.OverReceive. P2: + ItemAttributes.* (INV2-S6: 40)
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -41,7 +41,6 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         .. DeclareWarehouses(),
         .. DeclareStockEntries(),
         .. DeclareStock(),
-        .. DeclareBatches(),
         .. DeclareTransactions(),
         .. DeclareReports(),
         .. DeclareDashboard(),
@@ -132,12 +131,6 @@ internal sealed class InventoryPermissionSource : IPermissionSource
     [
         Def(InventoryPermissions.Stock.View, "Stock", "View", "عرض الرصيد الحالي"),
         Def(InventoryPermissions.Stock.ViewAllWarehouses, "Stock", "ViewAllWarehouses", "عرض رصيد جميع المخازن", impliedBy: InventoryPermissions.Stock.View),
-    ];
-
-    private static IReadOnlyList<PermissionDefinition> DeclareBatches() =>
-    [
-        Def(InventoryPermissions.Batches.View, "Batches", "View", "عرض الدفعات"),
-        Def(InventoryPermissions.Batches.OverrideAllocation, "Batches", "OverrideAllocation", "تجاوز التخصيص التلقائي للدفعات", isDangerous: true, impliedBy: InventoryPermissions.Batches.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareTransactions() =>

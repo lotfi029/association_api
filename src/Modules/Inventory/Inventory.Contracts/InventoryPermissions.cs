@@ -122,6 +122,9 @@ public static class InventoryPermissions
         public const string ViewAllWarehouses = "Inventory.Stock.ViewAllWarehouses";
     }
 
+    /// <summary>INV3 P6: obsolete - V3 has no batches. Never renamed (permission strings are stable); hidden from the catalog,
+    /// removed from the role seeds, and deleted from role claims / user claims / overrides by <c>Seed.Inv3BatchesCleanupV1</c>.</summary>
+    [Obsolete("INV3: no batches in V3 - hidden from the catalog.")]
     public static class Batches
     {
         public const string View = "Inventory.Batches.View";

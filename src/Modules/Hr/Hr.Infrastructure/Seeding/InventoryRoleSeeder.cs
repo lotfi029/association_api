@@ -55,6 +55,10 @@ internal static partial class InventoryRoleSeeder
     private const string SeedMarkerV5 = "Seed.InventoryRolesV5";
     private const string SeedMarkerV6 = "Seed.InventoryRolesV6";
     private const string NeedsCleanupMarkerV1 = "Seed.NeedsCleanupV1";
+    private const string Inv3BatchesCleanupMarkerV1 = "Seed.Inv3BatchesCleanupV1";
+
+    /// <summary>INV3 P6: the batch permissions - no batches in V3 (obsolete, hidden from the catalog).</summary>
+    private static readonly string[] RemovedBatchPermissions = ["Inventory.Batches.View", "Inventory.Batches.OverrideAllocation"];
     private const string InventorySimplifyGrantsMarkerV1 = "Seed.InventorySimplifyGrantsV1";
     private const string BeneficiaryAttachmentsMarkerV1 = "Seed.BeneficiaryAttachmentsV1";
     private const string BeneficiaryDeleteMarkerV1 = "Seed.BeneficiaryDeleteV1";
@@ -199,6 +203,7 @@ internal static partial class InventoryRoleSeeder
         }
 
         await CleanupNeedsPermissionsAsync(db, timeProvider, logger, ct);
+        await CleanupInv3BatchPermissionsAsync(db, timeProvider, logger, ct);
         await GrantBeneficiaryAttachmentsAsync(db, roleManager, registry, timeProvider, logger, ct);
         await KeepBeneficiaryDeleteAdminOnlyAsync(db, roleManager, timeProvider, logger, ct);
         await GrantFamiliesAsync(db, roleManager, registry, timeProvider, logger, ct);
@@ -640,6 +645,39 @@ internal static partial class InventoryRoleSeeder
     }
 
     /// <summary>
+    /// INV3 P6: <c>Seed.Inv3BatchesCleanupV1</c> - <c>Inventory.Batches.View</c> / <c>.OverrideAllocation</c> are obsolete
+    /// (V3 has no batches). Deleted once from role claims, user claims and user permission overrides (the
+    /// <c>Seed.NeedsCleanupV1</c> shape), counts logged and kept in the marker.
+    /// </summary>
+    private static async Task CleanupInv3BatchPermissionsAsync(HrDbContext db, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == Inv3BatchesCleanupMarkerV1, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        int roleClaims = await db.RoleClaims
+            .Where(c => c.ClaimType == PermissionClaim.Type && RemovedBatchPermissions.Contains(c.ClaimValue!))
+            .ExecuteDeleteAsync(ct);
+        int userClaims = await db.UserClaims
+            .Where(c => c.ClaimType == PermissionClaim.Type && RemovedBatchPermissions.Contains(c.ClaimValue!))
+            .ExecuteDeleteAsync(ct);
+        int overrides = await db.UserPermissionOverrides.Where(o => RemovedBatchPermissions.Contains(o.Permission)).ExecuteDeleteAsync(ct);
+
+        db.Settings.Add(Setting.Seed(
+            Inv3BatchesCleanupMarkerV1, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            $"INV3 P6: removed Inventory.Batches.* - role claims {roleClaims}, user claims {userClaims}, user permission overrides {overrides}.").ValueOrThrow());
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        LogBatchesCleanup(logger, roleClaims, userClaims, overrides);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Seed.Inv3BatchesCleanupV1: removed Inventory.Batches.* - role claims {RoleClaims}, user claims {UserClaims}, overrides {Overrides}.")]
+    private static partial void LogBatchesCleanup(ILogger logger, int roleClaims, int userClaims, int overrides);
+
+    /// <summary>
     /// BS-A3: <c>Seed.BeneficiaryAttachmentsV1</c>. Every role holding <c>Inventory.Beneficiaries.View</c> gets
     /// <c>Inventory.Beneficiaries.Attachments.View</c>, and every role holding <c>.Update</c> gets <c>.Attachments.Manage</c> -
     /// once, by what each role holds at that moment (a role's later edits are the admin's own). On a fresh database the
@@ -872,8 +910,7 @@ internal static partial class InventoryRoleSeeder
         "Inventory.StockEntries.Cancel",
         "Inventory.StockEntries.Attach",
         "Inventory.Stock.View",
-        "Inventory.Batches.View",
-        "Inventory.Transactions.View",
+        "Inventory.Transactions.View", // INV3 P6: Inventory.Batches.View dropped (obsolete, no batches in V3)
     ];
 
     /// <summary>Every Inventory permission except <c>Warehouses.AssignKeeper</c> (the grant that

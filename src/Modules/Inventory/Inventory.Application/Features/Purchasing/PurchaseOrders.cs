@@ -24,10 +24,8 @@ using Suppliers.Contracts;
 
 namespace Inventory.Application.Features.Purchasing;
 
-// KS-A2 (P8): purchase orders - quantities only (D4). Reads are gated Inventory.PurchaseOrders.View OR
-// Kitchen.Store.View, writes .Manage OR Kitchen.Store.Operate (at the endpoint); the warehouse scope guard
-// does the real restriction - the kitchen side only ever reaches kitchen stores in its scope, and only in
-// the modes that allow it (KS-A1 S7).
+// KS-A2 (P8): purchase orders - quantities only (D4). Reads are gated Inventory.PurchaseOrders.View, writes .Manage
+// (INV3 C3: no Kitchen.Store.* alternative); the warehouse scope guard does the real restriction.
 
 internal static class PurchaseOrderReads
 {

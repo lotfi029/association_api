@@ -2383,4 +2383,16 @@
   <data name="Return.LineNotOnOriginal" xml:space="preserve">
     <value>A return line must point at a line of the original document.</value>
   </data>
+  <data name="Doc.AttachmentNotFound" xml:space="preserve">
+    <value>The attachment was not found.</value>
+  </data>
+  <data name="Doc.AttachmentContentMismatch" xml:space="preserve">
+    <value>The file content does not match its extension.</value>
+  </data>
+  <data name="Doc.AttachmentNotAllowed" xml:space="preserve">
+    <value>A proof can be attached or removed only while the document is a draft.</value>
+  </data>
+  <data name="Issue.FromKitchenStore" xml:space="preserve">
+    <value>Goods cannot be issued to a family from a kitchen store.</value>
+  </data>
 </root>

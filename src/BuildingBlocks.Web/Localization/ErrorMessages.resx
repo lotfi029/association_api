@@ -2395,4 +2395,16 @@
   <data name="Return.LineNotOnOriginal" xml:space="preserve">
     <value>بند المرتجع يجب أن يشير إلى بند في المستند الأصلي.</value>
   </data>
+  <data name="Doc.AttachmentNotFound" xml:space="preserve">
+    <value>المرفق غير موجود.</value>
+  </data>
+  <data name="Doc.AttachmentContentMismatch" xml:space="preserve">
+    <value>محتوى الملف لا يطابق امتداده.</value>
+  </data>
+  <data name="Doc.AttachmentNotAllowed" xml:space="preserve">
+    <value>يُضاف إثبات الاستلام أو يُحذف والمستند مسودة فقط.</value>
+  </data>
+  <data name="Issue.FromKitchenStore" xml:space="preserve">
+    <value>لا يُصرف لمستفيد من مخزن مطبخ.</value>
+  </data>
 </root>

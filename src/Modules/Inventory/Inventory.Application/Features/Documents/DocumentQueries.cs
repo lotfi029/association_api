@@ -274,6 +274,6 @@ internal sealed class GetDocumentAttachmentFileHandler(InventoryDbContext db, IW
         string fullPath = files.ResolveFullPath(attachment.RelativePath);
         return File.Exists(fullPath)
             ? new DocumentAttachmentFile(fullPath, attachment.ContentType, attachment.OriginalName)
-            : Result.Failure<DocumentAttachmentFile>(StockEntryErrors.AttachmentNotFound);
+            : Result.Failure<DocumentAttachmentFile>(StockErrors.DocAttachmentNotFound);
     }
 }

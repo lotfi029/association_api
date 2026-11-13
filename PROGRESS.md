@@ -18949,3 +18949,43 @@ reports: 8/8 pass
 Gates: build -warnaserror green; format-check 0; check-resx Inventory 283 codes, 0 missing; domain-throws ok; check-ledgers OK.
 
 **Deferred**: none for P5. The lending item page's stock-movement section is `/reports/stock-ledger?itemId=` (now live).
+
+## INV3-P6 - permissions and dead-code removal
+
+Branch `inv-v3`. No migration (the permission cleanup is a one-time seeder step).
+
+**What changed**
+- **`Inventory.Batches.View` / `.OverrideAllocation` obsolete** (plan §6, P0 mapping): `[Obsolete]` on the constants (strings
+  never renamed), hidden from the catalog (`InventoryPermissionSource` no longer declares them; `ExpectedCount` 47), removed
+  from the Storekeeper V1 list (fresh databases), and deleted once from role claims, user claims and user permission overrides
+  by `Seed.Inv3BatchesCleanupV1` (the `Seed.NeedsCleanupV1` shape). Live: the boot log reads
+  «Seed.Inv3BatchesCleanupV1: removed Inventory.Batches.* - role claims 5, user claims 0, overrides 0.»; psql
+  `count(*) … like 'Inventory.Batches%'` = 0.
+- **Counts** (psql + `/api/permissions/catalog`): catalog **195** (Inventory 65), Admin **195**, InventoryManager **68**,
+  Storekeeper **23**. Updated in `scripts/kproof/proofs/lib.mjs`, `scripts/cloud-verify.sh`, `scripts/cloud-fresh-check.sh`,
+  `deploy/migrate/expect.env`.
+- **C3 finished**: the ten purchase-order routes lose their `Kitchen.Store.View/Operate` alternative (`RequirePermission`
+  only). Proof: a Cook (holds `Kitchen.Store.Operate Kitchen.Store.View`, not `Inventory.PurchaseOrders.View`) →
+  `GET /api/inventory/purchase-orders` **403**.
+- **Dead code**: `StockEntryErrors.cs` deleted - the four codes still raised moved to `StockErrors` as `Doc.AttachmentNotFound`,
+  `Doc.AttachmentContentMismatch`, `Doc.AttachmentNotAllowed`, `Issue.FromKitchenStore` (new V3 codes, resx ar + en); history
+  comments naming batches / contribution kinds / the INV2 entries reworded; stale crefs to `ProductCategory.MaxDepth` point at
+  `ItemGroup.MaxDepth`.
+
+**Dead-code grep** (owner recommendation 4: `src/Modules/Inventory` + the analyzer's watched list, migrations excluded):
+`grep -rnE "Batch|Expiry|ContributionKind|StockEntry|StockCount|ProductCategor|Fefo|BatchAllocator"` leaves only these,
+each a recorded exception:
+
+| Hit | Why it stays |
+|---|---|
+| `InventoryPermissions.StockCounts.*` and the `StockEntries`/`StockCounts` permission references (DocumentRules, DocumentEndpoints, Discovery, UnitOfMeasureEndpoints, InventoryPermissionSource) | the reused permission strings (owner recommendation 3: PR/SI/ST gate on `StockEntries.*`, SA on `StockCounts.*`) - a permission string is never renamed |
+| `InventoryPermissions.Batches` | the `[Obsolete]` constants themselves |
+| `IBatchDirectory` / `BatchRef` / `BatchDirectory` | the Kitchen-consumed contract, signature kept, answers empty - `// INV3-KITCHEN-DEFERRED` (owner recommendation 2) |
+| `SettingKeys.ExpiryWarningDays` | the retired key on the `Unused` list (not listed, update 404, the dev row kept - BR-007) |
+| `ScopeAnalyzer` `"MealBatch"` | Kitchen's own watched type |
+
+`BuildingBlocks/Allocation/BatchAllocator.cs` stays outside that scope: Kitchen's produce/meal FEFO uses it.
+
+**Proofs after P6** (forced restart): `node scripts/kproof/inv3/run.mjs masters engine docs lending` → masters 7/7, engine 9/9,
+docs 6/6, lending 14/14. Gates: build -warnaserror green, format-check 0, check-resx Inventory 189 codes 0 missing,
+check-ledgers OK.

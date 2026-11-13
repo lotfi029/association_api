@@ -39,7 +39,7 @@ internal sealed class LendableUnitConfiguration : IEntityTypeConfiguration<Lenda
 
         builder.HasOne<Item>().WithMany().HasForeignKey(u => u.ProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Warehouse>().WithMany().HasForeignKey(u => u.WarehouseId).OnDelete(DeleteBehavior.Restrict);
-        // INV3 (ERD §7): the PR / OB line that brought the unit in (replaces BatchId / SourceReceiptId / SourceEntryId).
+        // INV3 (ERD §7): the PR / OB line that brought the unit in (replaces the old batch and receipt links).
         builder.HasOne<Inventory.Domain.Documents.StockDocumentItem>().WithMany().HasForeignKey(u => u.SourceDocumentItemId).OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(u => new { u.ProductId, u.Status });

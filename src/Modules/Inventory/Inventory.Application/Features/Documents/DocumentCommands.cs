@@ -578,13 +578,13 @@ internal sealed class UploadDocumentAttachmentHandler(InventoryDbContext db, IWa
         Enum.TryParse(command.Kind, true, out AttachmentKind kind);
         if (!(doc.Value!.Status == DocStatus.Draft || doc.Value.Status == DocStatus.Submitted && kind == AttachmentKind.Signature))
         {
-            return Result.Failure<Guid>(StockEntryErrors.AttachmentNotAllowed);
+            return Result.Failure<Guid>(StockErrors.DocAttachmentNotAllowed);
         }
 
         string extension = Path.GetExtension(command.OriginalFileName).ToLowerInvariant();
         if (!FileSignatures.Matches(extension, command.Content))
         {
-            return Result.Failure<Guid>(StockEntryErrors.AttachmentContentMismatch);
+            return Result.Failure<Guid>(StockErrors.DocAttachmentContentMismatch);
         }
 
         if (kind == AttachmentKind.Proof)
@@ -649,14 +649,14 @@ internal sealed class RemoveDocumentAttachmentHandler(InventoryDbContext db, IWa
 
         if (doc.Value!.Status != DocStatus.Draft)
         {
-            return StockEntryErrors.AttachmentNotAllowed;
+            return StockErrors.DocAttachmentNotAllowed;
         }
 
         Attachment? attachment = await s.Db.Attachments.FirstOrDefaultAsync(a => a.Id == command.AttachmentId && a.OwnerType == AttachmentOwnerType.StockDocument
             && a.OwnerId == doc.Value.Id && a.IsActive, ct);
         if (attachment is null)
         {
-            return StockEntryErrors.AttachmentNotFound;
+            return StockErrors.DocAttachmentNotFound;
         }
 
         attachment.MarkRemoved();

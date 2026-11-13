@@ -47,7 +47,7 @@ internal sealed class CreateOpeningLendingValidator : AbstractValidator<CreateOp
 /// the units are created through <see cref="LendableUnitWriter"/> in the lending's warehouse with an <c>OpeningLoan</c> event
 /// and handed over at once (Available → OnLoan, warehouse cleared) - <b>no stock row and no ledger row</b>: they never were
 /// warehouse stock (D7 stays true at commit; a later return adds +1). The batch is the product's implicit batch for the
-/// donor (BatchResolver). The lending is historical and <c>IsOpening</c>, handed over at <c>LentOn</c>, and raises
+/// donor. The lending is historical and <c>IsOpening</c>, handed over at <c>LentOn</c>, and raises
 /// <c>LendingHandedOver</c> like any handover (household timeline, need line).
 /// </summary>
 internal sealed class CreateOpeningLendingHandler(

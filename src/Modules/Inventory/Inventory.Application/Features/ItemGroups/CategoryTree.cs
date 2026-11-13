@@ -45,7 +45,7 @@ internal sealed class CategoryTree
 
     public bool Contains(Guid id) => nodes.ContainsKey(id);
 
-    /// <summary>1 for a top-level category. A stored loop (never written by this code) stops at <see cref="ProductCategory.MaxDepth"/> + 1.</summary>
+    /// <summary>1 for a top-level category. A stored loop (never written by this code) stops at <see cref="ItemGroup.MaxDepth"/> + 1.</summary>
     public int LevelOf(Guid id)
     {
         int level = 1;

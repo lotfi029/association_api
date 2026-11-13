@@ -57,7 +57,7 @@ internal sealed class StockLedgerEntryConfiguration : IEntityTypeConfiguration<S
     }
 }
 
-/// <summary>INV3 (ERD §5): the document header and the CHECKs that replace the seven CK_StockEntries_*.</summary>
+/// <summary>INV3 (ERD §5): the document header and its CHECKs.</summary>
 internal sealed class StockDocumentConfiguration : IEntityTypeConfiguration<StockDocument>
 {
     public void Configure(EntityTypeBuilder<StockDocument> builder)

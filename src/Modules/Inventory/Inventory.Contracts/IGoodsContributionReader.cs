@@ -6,7 +6,7 @@ public sealed record GoodsContribution(Guid SupplierId, int Documents, decimal V
 
 /// <summary>
 /// INV3 P5 (plan): the goods side of a donor's giving, for another module (Finance's sponsor / donor views are the expected
-/// consumer - none is wired yet). Batch-shaped (every contract that returns one also returns many) and AsNoTracking. A
+/// consumer - none is wired yet). List-shaped (every contract that returns one also returns many) and AsNoTracking. A
 /// supplier with nothing in the range is absent from the result.
 /// </summary>
 public interface IGoodsContributionReader

@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Inventory.Infrastructure.Configurations;
 
-/// <summary>INV3 (ERD §3): ItemGroups (was ProductCategories) - a self-referencing tree, bare FK, no navigation.</summary>
+/// <summary>INV3 (ERD §3): ItemGroups - a self-referencing tree, bare FK, no navigation.</summary>
 internal sealed class ItemGroupConfiguration : IEntityTypeConfiguration<ItemGroup>
 {
     public void Configure(EntityTypeBuilder<ItemGroup> builder)

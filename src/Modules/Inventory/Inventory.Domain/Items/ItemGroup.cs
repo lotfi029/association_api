@@ -4,7 +4,7 @@ using SharedKernel;
 namespace Inventory.Domain.Items;
 
 /// <summary>
-/// INV3 (ERD §3): an item group (was ProductCategory). A tree of up to <see cref="MaxDepth"/> levels - the owner's CAT
+/// INV3 (ERD §3): an item group. A tree of up to <see cref="MaxDepth"/> levels - the owner's CAT
 /// decision (2026-11-11), which the ERD's "one level only" predates.
 /// </summary>
 internal sealed class ItemGroup : Entity, IAuditable

@@ -31,7 +31,7 @@ internal sealed class LendableUnit : Entity
     public DateOnly AcquiredOn { get; private set; }
     public decimal? UnitValue { get; private set; }
 
-    /// <summary>INV3 (ERD §7): the PR or OB line that brought the unit in (replaces BatchId / SourceReceiptId); null for
+    /// <summary>INV3 (ERD §7): the PR or OB line that brought the unit in (replaces the old batch and receipt links); null for
     /// an opening loan (the unit was never in a warehouse).</summary>
     public Guid? SourceDocumentItemId { get; private set; }
 

@@ -16,7 +16,7 @@ internal sealed class CreateCategoryValidator : AbstractValidator<CreateItemGrou
     public CreateCategoryValidator() => RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
 }
 
-/// <summary>Inventory.Categories.Create. CAT: a tree up to <see cref="ProductCategory.MaxDepth"/> levels;
+/// <summary>Inventory.Categories.Create. CAT: a tree up to <see cref="ItemGroup.MaxDepth"/> levels;
 /// the parent must be active.</summary>
 internal sealed class CreateCategoryHandler(InventoryDbContext db) : ICommandHandler<CreateItemGroupCommand, Guid>
 {

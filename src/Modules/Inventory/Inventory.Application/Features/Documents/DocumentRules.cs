@@ -195,7 +195,7 @@ internal static class DocumentRules
                 {
                     if (await db.Warehouses.AnyAsync(w => w.Id == h.SourceWarehouseId && w.KitchenId != null, ct))
                     {
-                        return Result.Failure(StockEntryErrors.WarehouseIsKitchenStore);
+                        return Result.Failure(StockErrors.IssueFromKitchenStore);
                     }
 
                     Result family = await FamilyLinkGuard.CheckAsync(db, s.Families, familyId, ct) switch
