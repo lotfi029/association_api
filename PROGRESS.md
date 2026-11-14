@@ -19061,3 +19061,20 @@ empty on the fresh database ✔; CLAUDE.md `## INV3` ✔; this PROGRESS with the
    kitchen store is not stamped on the SI side until (1) lands.
 7. **Dangling ids (owner P0 answer 6)**: `kit.*` rows may hold old `ProductId` / `BatchId` values that P1 deleted - accepted;
    the kitchen plan decides whether to clear or remap them.
+
+## INV3-W AF-2 + AF-7 - web V3 follow-ups (2026-11-14)
+
+- **AF-2:** `GET /api/inventory/items` takes `ids` (repeated `ids=`, ≤ 200). It resolves names whatever the other
+  filters say, inactive items and templates included. `kind=Stock` returns plain items and variants, never a template
+  (D4).
+- **AF-7:** the ledger also admits `Inventory.Transactions.View`; the balances and low-stock reports also admit
+  `Inventory.Stock.View`. CSV export is unchanged (`Reports.Export`).
+- **Proofs** (`node scripts/kproof/inv3/run.mjs webaf`, observed): AF-2.1, AF-2.2, AF-2.3 and AF-7.1 PASS (`webaf: 4/4
+  pass`).
+  - AF-7.1 uses a role-only Storekeeper (`kproof.inv3w.storekeeper@local`, 0 overrides). The dev
+    `kproof.storekeeper` already holds `Reports.View` through an override from an earlier proof, so it can't prove the
+    gate (the first run, with that user, got 200 on `issues-by-family`).
+  - The same user gets 403 on `issues-by-family`, which shows it has no `Reports.View`; its 200s on the three widened
+    reports therefore come from AF-7.
+- **The full runner, re-run:** masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 4/4.
+- **Gates:** build `-warnaserror` 0 warnings; `format-check.sh` 0; `check-resx.mjs Inventory`: 189 codes, 0 missing.

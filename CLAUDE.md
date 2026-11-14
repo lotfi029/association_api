@@ -5217,3 +5217,11 @@ C8) - take the `pg_dump` first.** The INV2, CAT and UOM sections above describe 
   `## INV3-P7`.
 - **Proof fixtures on an empty database:** `inv3lib.supplier()` / `families()` create a KPROOF donor, vendor and families when
   none exist (families through the legacy `/api/beneficiaries` alias - `/api/families` needs a governorate).
+- **INV3-W (the web V3 plan's API follow-ups, `scripts/kproof/inv3/webaf.mjs`):**
+  - **AF-2:** `GET /items?ids=` (≤ 200) resolves names and ignores every other filter (inactive items and templates
+    included); `kind=Stock` = Plain + Variant, what a document line can hold.
+  - **AF-7:** `Inventory.Stock.View` also reads `/reports/stock-balance` and `/reports/low-stock`, and
+    `Inventory.Transactions.View` reads `/reports/stock-ledger`. They replaced `/stock` and `/transactions`, so the
+    Storekeeper keeps INV2's reads. CSV still needs `Reports.Export`.
+  - **Role proofs use `inv3lib.roleOnlyUser`** (`kproof.inv3w.<key>@local`, one role, no override). The dev role users
+    collect per-user overrides from earlier proofs; the Storekeeper holds `Reports.View` and `StockCounts.*` that way.

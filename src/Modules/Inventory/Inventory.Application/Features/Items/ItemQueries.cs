@@ -20,6 +20,9 @@ internal static class ItemKinds
     public const string Template = "Template";
     public const string Variant = "Variant";
 
+    /// <summary>INV3-W AF-2: Plain + Variant - the items a document line can hold (never a template, D4).</summary>
+    public const string Stock = "Stock";
+
     public static string Of(bool isTemplate, Guid? variantOfId) => isTemplate ? Template : variantOfId is null ? Plain : Variant;
 }
 
@@ -27,9 +30,9 @@ internal sealed class GetItemsValidator : AbstractValidator<GetItemsQuery>
 {
     public GetItemsValidator()
     {
-        RuleFor(q => q.Kind).Must(k => k is null or ItemKinds.Plain or ItemKinds.Template or ItemKinds.Variant
-                or "plain" or "template" or "variant")
-            .WithMessage("النوع: plain أو template أو variant.");
+        RuleFor(q => q.Kind).Must(k => k is null || k.ToLowerInvariant() is "plain" or "template" or "variant" or "stock")
+            .WithMessage("النوع: plain أو template أو variant أو stock.");
+        RuleFor(q => q.Ids).Must(ids => ids is null || ids.Count <= 200).WithMessage("لا يزيد عدد المعرفات عن 200.");
         RuleFor(q => q.Search).MaximumLength(100);
         this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
     }
@@ -40,6 +43,14 @@ internal sealed class GetItemsHandler(InventoryDbContext db) : IQueryHandler<Get
     public async Task<Result<IReadOnlyList<ItemSummary>>> HandleAsync(GetItemsQuery query, CancellationToken ct = default)
     {
         IQueryable<Item> items = db.Items.AsNoTracking();
+        if (query.Ids is { Count: > 0 } ids)
+        {
+            // AF-2: name resolution never filters (R1) - an inactive item or a template on an old row still has a name.
+            Guid[] wanted = [.. ids.Distinct()];
+            items = items.Where(i => wanted.Contains(i.Id));
+            return Result.Success<IReadOnlyList<ItemSummary>>(await Project(items).ToPagedListAsync(null, null, ct));
+        }
+
         if (!query.IncludeInactive)
         {
             items = items.Where(i => i.IsActive);
@@ -61,6 +72,9 @@ internal sealed class GetItemsHandler(InventoryDbContext db) : IQueryHandler<Get
             case "variant":
                 items = items.Where(i => i.VariantOfId != null);
                 break;
+            case "stock":
+                items = items.Where(i => !i.IsTemplate);
+                break;
         }
 
         if (query.TemplateId is { } templateId)
@@ -78,14 +92,16 @@ internal sealed class GetItemsHandler(InventoryDbContext db) : IQueryHandler<Get
             items = items.Where(i => EF.Functions.ILike(i.Code, pattern, LikePattern.EscapeChar) || EF.Functions.ILike(i.NameAr, pattern, LikePattern.EscapeChar));
         }
 
-        PagedList<ItemSummary> page = await items.OrderBy(i => i.Code).ThenBy(i => i.Id)
+        PagedList<ItemSummary> page = await Project(items).ToPagedListAsync(query.Page, query.PageSize, ct);
+        return Result.Success<IReadOnlyList<ItemSummary>>(page);
+    }
+
+    private static IQueryable<ItemSummary> Project(IQueryable<Item> items) =>
+        items.OrderBy(i => i.Code).ThenBy(i => i.Id)
             .Select(i => new ItemSummary(
                 i.Id, i.Code, i.NameAr, i.ItemGroupId, i.StockUomId,
                 i.IsTemplate ? ItemKinds.Template : i.VariantOfId == null ? ItemKinds.Plain : ItemKinds.Variant,
-                i.VariantOfId, i.IsLendable, i.DefaultLoanDays, i.Description, i.IsActive))
-            .ToPagedListAsync(query.Page, query.PageSize, ct);
-        return Result.Success<IReadOnlyList<ItemSummary>>(page);
-    }
+                i.VariantOfId, i.IsLendable, i.DefaultLoanDays, i.Description, i.IsActive));
 }
 
 internal sealed class GetItemHandler(InventoryDbContext db) : IQueryHandler<GetItemQuery, ItemDetail>

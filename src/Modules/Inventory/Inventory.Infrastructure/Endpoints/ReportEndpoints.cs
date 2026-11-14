@@ -34,7 +34,8 @@ internal sealed class ReportEndpoints : IEndpoint
             int? page = null, int? pageSize = null, string? format = null) =>
             await Respond(user, format, export => handler.HandleAsync(new GetStockLedgerQuery(itemId, templateId, warehouseId, voucherType, from, to, page, pageSize, export), ct),
                 Csv.Ledger, "stock-ledger", rep => http.Response.Headers["X-Total-Count"] = rep.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture)))
-            .RequirePermission(InventoryPermissions.Reports.View);
+            // INV3-W AF-7: the ledger replaced /transactions, so Transactions.View still reads it (the Storekeeper).
+            .RequireAnyPermission(InventoryPermissions.Reports.View, InventoryPermissions.Transactions.View);
 
         r.MapGet("/stock-balance", async (
             IQueryHandler<GetStockBalanceQuery, StockBalanceReport> handler, ICurrentUser user, HttpContext http, CancellationToken ct,
@@ -42,14 +43,16 @@ internal sealed class ReportEndpoints : IEndpoint
             int? page = null, int? pageSize = null, string? format = null) =>
             await Respond(user, format, export => handler.HandleAsync(new GetStockBalanceQuery(warehouseId, groupId, belowMinimum, groupBy, asOf, page, pageSize, export), ct),
                 Csv.Balance, "stock-balance", rep => http.Response.Headers["X-Total-Count"] = rep.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture)))
-            .RequirePermission(InventoryPermissions.Reports.View);
+            // INV3-W AF-7: the balances replaced /stock, so Stock.View still reads them (the Storekeeper, and retirement lines).
+            .RequireAnyPermission(InventoryPermissions.Reports.View, InventoryPermissions.Stock.View);
 
         r.MapGet("/low-stock", async (
             IQueryHandler<GetLowStockQuery, IReadOnlyList<LowStockRow>> handler, ICurrentUser user, HttpContext http, CancellationToken ct,
             Guid? warehouseId = null, int? page = null, int? pageSize = null, string? format = null) =>
             await Respond(user, format, export => handler.HandleAsync(new GetLowStockQuery(warehouseId, page, pageSize, export), ct), Csv.LowStock, "low-stock",
                 rows => ListResults.WriteTotal(rows, http)))
-            .RequirePermission(InventoryPermissions.Reports.View);
+            // INV3-W AF-7: as the balances.
+            .RequireAnyPermission(InventoryPermissions.Reports.View, InventoryPermissions.Stock.View);
 
         r.MapGet("/issues-by-family", async (
             IQueryHandler<GetIssuesByFamilyQuery, IReadOnlyList<IssuesByFamilyRow>> handler, ICurrentUser user, HttpContext http, CancellationToken ct,

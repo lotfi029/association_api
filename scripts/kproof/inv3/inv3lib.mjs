@@ -79,3 +79,30 @@ export async function families(admin, n) {
   ids = have();
   return ids;
 }
+
+// ---- INV3-W: a user that holds ONE seeded role and no per-user override (the dev role users collect overrides) ----
+import { employeeRefs } from '../proofs/finlib.mjs';
+import { freshNationalId, userToken } from '../proofs/lib.mjs';
+
+/** `kproof.inv3w.<key>@local`, created once, given access and `role`; never given an override. Returns { id, userName }. */
+export async function roleOnlyUser(admin, role, key) {
+  const email = `kproof.inv3w.${key}@local`;
+  let row = sql1(`select "Id" || ' | ' || "UserName" from hr."AspNetUsers" where lower("Email") = lower('${email}') limit 1`);
+  if (!row) {
+    const refs = await employeeRefs(admin);
+    await api('POST', '/api/employees', admin, {
+      firstNameAr: 'KPROOF', lastNameAr: `ويب ${key}`, nationalId: freshNationalId(), jobTitleId: refs.jobTitle.id,
+      departmentId: refs.department.id, contractTypeId: refs.contractType.id, hireDate: '2026-01-01', notes: 'KPROOF INV3-W role-only user', email,
+    }, [201]);
+    row = sql1(`select "Id" || ' | ' || "UserName" from hr."AspNetUsers" where lower("Email") = lower('${email}') limit 1`);
+  }
+  const [id, userName] = row.split(' | ');
+  if (!(await api('GET', `/api/employees/${id}`, admin)).hasSystemAccess) await userToken(admin, { id, userName });
+  const r = (await api('GET', '/api/roles', admin)).find((x) => x.name === role) ?? fail(`role ${role} not found`);
+  if (!(await api('GET', `/api/employees/${id}/roles`, admin)).some((x) => x.id === r.id)) {
+    await api('POST', `/api/employees/${id}/roles/${r.id}`, admin, undefined, [200, 201, 204]);
+  }
+  const overrides = sql1(`select count(*) from hr.user_permission_overrides where "UserId" = '${id}' and "IsActive"`);
+  if (overrides !== '0') fail(`${email} has ${overrides} active override(s) - not a role-only user`);
+  return { id, userName };
+}

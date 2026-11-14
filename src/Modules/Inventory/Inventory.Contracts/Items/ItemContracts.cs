@@ -19,9 +19,11 @@ public sealed record ItemDetail(
 /// Global, Reverse).</summary>
 public sealed record ResolvableUom(Guid UomId, string NameAr, decimal Factor, string Source);
 
+/// <summary><see cref="Kind"/>: Plain, Template, Variant or Stock (Plain + Variant: what a document line can hold).
+/// INV3-W AF-2: <see cref="Ids"/> (≤ 200) resolves names - every other filter is ignored and inactive items come back too.</summary>
 public sealed record GetItemsQuery(
     string? Search, Guid? GroupId, string? Kind, Guid? TemplateId, bool? Lendable, bool IncludeInactive,
-    bool IncludeSubgroups = true, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<ItemSummary>>;
+    bool IncludeSubgroups = true, int? Page = null, int? PageSize = null, IReadOnlyList<Guid>? Ids = null) : IQuery<IReadOnlyList<ItemSummary>>;
 
 public sealed record GetItemQuery(Guid Id) : IQuery<ItemDetail>;
 

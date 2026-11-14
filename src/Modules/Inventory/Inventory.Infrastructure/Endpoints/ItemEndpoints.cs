@@ -22,10 +22,10 @@ internal sealed class ItemEndpoints : IEndpoint
         items.MapGet("/", async (
             IQueryHandler<GetItemsQuery, IReadOnlyList<ItemSummary>> handler, HttpContext http, CancellationToken ct,
             string? search = null, Guid? groupId = null, string? kind = null, Guid? templateId = null, bool? lendable = null,
-            bool includeInactive = false, bool includeSubgroups = true, int? page = null, int? pageSize = null) =>
+            bool includeInactive = false, bool includeSubgroups = true, int? page = null, int? pageSize = null, Guid[]? ids = null) =>
         {
             Result<IReadOnlyList<ItemSummary>> result = await handler.HandleAsync(
-                new GetItemsQuery(search, groupId, kind, templateId, lendable, includeInactive, includeSubgroups, page, pageSize), ct);
+                new GetItemsQuery(search, groupId, kind, templateId, lendable, includeInactive, includeSubgroups, page, pageSize, ids), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Products.View);
 
