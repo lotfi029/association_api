@@ -19194,3 +19194,60 @@ empty on the fresh database ✔; CLAUDE.md `## INV3` ✔; this PROGRESS with the
   - AF-9.1: a line added with a box unit (factor 6) reads back `uomId = box`, `conversionFactor = 6`; a line with no unit
     reads the stock unit.
 - **Suites:** masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 14/14. Build `-warnaserror` 0; format 0.
+
+## KV2-K0 — gate: release guard, shared-transaction proof, touchpoints, retired runners (2026-11-14)
+
+Branch `kitchen-v2` (= `origin/kitchen-v2` @ `db7d6cc`: inv-v3 + the KV2 docs). Plan `docs/KITCHEN-V2-IMPLEMENTATION-PLAN.md`
+rev 2 + owner revisions E1–E9; run state `docs/KV2-RUN-STATE.md` (decisions D-1…D-8).
+
+**Branch check (E1/E2):** `git merge-base --is-ancestor origin/master kitchen-v2` and `… origin/inv-v3 kitchen-v2` both true - no
+merge needed. `origin/master` does not contain `inv-v3` (no red warning).
+
+**Environment:** cloud container, `scripts/cloud-setup.sh` (docker hub 429 → apt Postgres 16 on :5544; `dotnet tool restore`
+first). The seed needed the test password + one digit in memory (D-2). `kproof-data.mjs` fails on the base already
+(`GET /api/inventory/categories` 404 since INV3) - ported in K2 (D-3).
+
+**INV3 runner on the base** (`node scripts/kproof/inv3/run.mjs`): masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7,
+webaf 15/15 - exit 0.
+
+**Release guard (V1, E3)** - `deploy/migrate/run.sh` refuses while `INV3_P1_Reset` or `KV2Reset` is pending, unless
+`AMS_ALLOW_DATA_RESET=1`. Only the production path changed (`cloud-setup.sh`, `fresh-acceptance.sh` untouched). Proved on
+scratch `ams_kv2_guard` with the generated scripts (`deploy/migrate/build-scripts.sh`):
+```
+--- 1: no variable                exit=1
+[migrate] ERROR: data-reset migrations pending (INV3_P1_Reset ) - they delete inventory/kitchen data. ...   (inv tables: 0)
+--- 2: AMS_ALLOW_DATA_RESET=1     exit=0
+[migrate] WARNING: applying data-reset migrations (INV3_P1_Reset ) - AMS_ALLOW_DATA_RESET=1 is set; unset it after this deploy
+[migrate] done: 7 scripts, migrations applied 0 -> 87 (87 new)
+--- 3: re-run, no variable        exit=0
+[migrate] done: 7 scripts, migrations applied 87 -> 87 (0 new)
+```
+A brand-new empty database counts as "pending" too (D-4): a fresh production install sets the variable once.
+
+**Baseline:** `docs/kv2-baseline/counts.txt` (34 kit tables; this cloud dev DB holds 1 kitchen and nothing else) and
+`kit-k0.dump` (`pg_dump -n kit -Fc`, git-ignored, E8).
+
+**ADR-KV2-1 proved (first choice)** with a throw-away `POST /api/kitchen/dev/kv2-probe` (removed): one kitchen command adds a
+`kit.Kitchens` row, saves, then submits a V3 Internal SI through `DocumentPosting.SubmitAsync` on an `InventoryDbContext` built by
+`KitchenInventoryScope.Open` (module options, `SetDbConnection(kitchen connection)`, `UseTransaction(kitchen tx)`):
+```
+before:     133.000 / ledger 49 / SI docs 16 / kitchens 1
+fail=true  -> 409 Kv2.ProbeFail
+after fail: 133.000 / ledger 49 / SI docs 16 / kitchens 1  kit row present: 0
+fail=false -> 200 {"number":"SI-2026-0018"}
+after ok:   132.000 / ledger 50 / SI docs 17 / kitchens 2  kit row present: 1
+ledger rows of the new SI: 1
+```
+(SI-2026-0017 was taken by the rolled-back attempt: sequences are not transactional - a gap, never a reuse.)
+`KitchenInventoryScope` (`Inventory.Application/Features/KitchenStock`) stays for K3; the probe contract, implementation,
+command, handler and route were deleted before the commit.
+
+**Touchpoints:** `docs/KV2-TOUCHPOINTS.md` (every seam with file:line, the 126 K0 routes, the INV3-KITCHEN-DEFERRED markers).
+
+**Retired runners (E5):** `scripts/kproof/proofs/run.mjs` `RETIRED` - kw, ks1, ks2, se1, se2, se3, fix1, fix2, fix4, fix5, fix6, kx,
+kxf6 (purpose = a removed kitchen feature; most already failed on the base through the INV3-deferred `issue` helper). Every other
+runner stays; a kitchen proof inside a mixed runner is a recorded known failure. A full baseline of the remaining suite is taken
+in the background for KZ's comparison.
+
+**Gates:** build `-warnaserror` 0 errors; format-check 0; check-resx 0 missing; check-domain-throws ok; check-ledgers OK;
+check-readiness-lock ok.

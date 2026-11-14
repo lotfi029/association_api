@@ -1,0 +1,63 @@
+# KV2 run state
+
+Plan: `docs/KITCHEN-V2-IMPLEMENTATION-PLAN.md` (rev 2) + owner revisions E1–E9. Branch `kitchen-v2` (push only there).
+After a restart: read this file, `git log -5`, `git status`, then the plan row of the current phase.
+
+## Current
+
+- **Phase:** K0 done → K1 next
+- **Last commit:** `db7d6cc` (base, before K0)
+- **Next action:** K1 - write CLAUDE.md `## KV2` (ADR-KV2-1/2/3, V4, AMS0002 additions, error codes, §C.4 permissions + grants).
+
+## Environment (cloud container)
+
+- Bring-up: `bash scripts/cloud-setup.sh` (needs `dotnet tool restore` first time), then
+  `. ~/.kv2-env && bash scripts/cloud-seed-users.sh`. `~/.kv2-env` (mode 600, outside the repo) puts dotnet on PATH and
+  appends one digit to `AMS_TEST_PASSWORD` in memory (D-2).
+- API: http://localhost:5280, log `/root/ams-api.log`; restart:
+  `bash scripts/kproof/restart-api.sh http://localhost:5280 ams_modular /root/ams-api.log /root/ams-api.pid`.
+- Postgres: apt cluster 16 on localhost:5544 (docker hub 429 → fallback, D-5); `PGPASSWORD=postgres`.
+- Runner env: `AMS_KPROOF_DB=ams_modular AMS_KPROOF_CONFIRM=ams_modular`.
+
+## Gate commands (E7 - the real paths)
+
+```
+dotnet build Ams.Modular.slnx -warnaserror
+bash scripts/format-check.sh
+node scripts/kproof/check-resx.mjs
+bash scripts/check-domain-throws.sh
+bash deploy/migrate/check-ledgers.sh
+node scripts/kproof/check-readiness-lock.mjs
+node scripts/kproof/kv2/run.mjs <phase>          # from K3 on
+node scripts/kproof/inv3/run.mjs                 # INV3 regression, every phase
+```
+
+## Decisions (D-n)
+
+- **D-1** Push target is `kitchen-v2` (owner order), not the harness session branch; no PR. Fallback only:
+  `git push --force-with-lease origin kitchen-v2:claude/intelligent-tesla-gsjz8w`.
+- **D-2** The environment's `AMS_TEST_PASSWORD` has no digit (password policy 400) → one digit appended in memory
+  (`~/.kv2-env`), the PROGRESS INV2-S0 precedent. Never printed or committed.
+- **D-3** `scripts/kproof/kproof-data.mjs` already fails on the base (`GET /api/inventory/categories` 404 since INV3 removed
+  the route). INV3-P7 seeded only the users. K2 ports its inventory/kitchen part to the V3 + KV2 routes (E4).
+- **D-4** The release guard (`deploy/migrate/run.sh`, E3) refuses whenever `INV3_P1_Reset` / `KV2Reset` is pending -
+  including a brand-new empty database (the migrations are pending there too). A fresh production install therefore also
+  sets `AMS_ALLOW_DATA_RESET=1` once. Proved on scratch `ams_kv2_guard`: refuse exit 1 (0 inv tables) → allowed 0→87
+  migrations → re-run without the variable 87→87.
+- **D-5** Cloud Postgres is the apt 16 cluster (docker hub rate-limited); the scripts pin 17 for docker only.
+- **D-6** E1/E2 at K0: `origin/master` and `origin/inv-v3` were both already ancestors of `origin/kitchen-v2`
+  (`git merge-base --is-ancestor` true) - no merge needed. `origin/master` does NOT contain `inv-v3` (no red warning).
+- **D-7** ADR-KV2-1: **first choice works** - `KitchenInventoryScope.Open` builds an `InventoryDbContext` from the module's
+  registered options, `SetDbConnection(kitchen connection)` then `UseTransaction(kitchen tx)`. Proved with a throw-away
+  route (removed): fail → stock 133, ledger 49, SI 16, kitchens 1 unchanged; success → 132 / 50 / 17 / 2, one ledger row.
+  (`UseNpgsql(connection)` on a fresh builder was not used: the audit interceptor is internal to BuildingBlocks.)
+- **D-8** The contract implementation lives in `Inventory.Application` (it calls `DocumentPosting`) and is registered from
+  `InventoryModule` by type name (`Assembly.Load("Inventory.Application")`), the `AddModuleCqrs` precedent.
+
+## Deviations
+
+- (none yet)
+
+## Open items
+
+- K2: port `kproof-data.mjs` (D-3).

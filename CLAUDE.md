@@ -5253,3 +5253,20 @@ C8) - take the `pg_dump` first.** The INV2, CAT and UOM sections above describe 
     ProblemDetails.detail, args included). The handler fills both; never return a bare code to a reader again. Proof W6.1.
   - **Role proofs use `inv3lib.roleOnlyUser`** (`kproof.inv3w.<key>@local`, one role, no override). The dev role users
     collect per-user overrides from earlier proofs; the Storekeeper holds `Reports.View` and `StockCounts.*` that way.
+
+## KV2 (Kitchen V2 on Inventory V3)
+
+Run on branch `kitchen-v2` (never `master`) from `docs/KITCHEN-V2-IMPLEMENTATION-PLAN.md` rev 2 + owner revisions E1–E9;
+specification `docs/KITCHEN-BRD-FULL.md` v1.4 (BRD > plan > `docs/KITCHEN-PROTOTYPE.html` > old code). Run state
+`docs/KV2-RUN-STATE.md`; touchpoints `docs/KV2-TOUCHPOINTS.md`; proofs PROGRESS `## KV2-K<n>`; runner `scripts/kproof/kv2/run.mjs`.
+The kitchen sections above describe the pre-KV2 module (production plans / orders, kitchen stock, deliveries) and are history
+from K2 on.
+
+- **The data-reset guard (K0, V1):** `deploy/migrate/run.sh` refuses to apply `INV3_P1_Reset` or `KV2Reset` while either is
+  pending, unless `AMS_ALLOW_DATA_RESET=1` is set for that one deploy (a brand-new database counts as pending). Never move the
+  guard into shared migration code - `cloud-setup.sh` and `fresh-acceptance.sh` must keep applying migrations unattended.
+- **The shared kitchen ↔ inventory transaction (ADR-KV2-1, proved K0):** `KitchenInventoryScope.Open(services, kitchenDb)` builds an
+  `InventoryDbContext` from the module's registered options, `SetDbConnection`s the kitchen's open connection and
+  `UseTransaction`s the kitchen command's transaction. Only the kitchen contract implementation may call it.
+- **Retired proof runners (K0):** `run.mjs` `RETIRED` lists the runners whose purpose was a removed kitchen feature; never run or
+  re-add them - the kv2 runner proves the replacements.

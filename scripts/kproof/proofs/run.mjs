@@ -12,18 +12,7 @@
 // never prints a password or token.
 
 import { adminToken, api, DB, fixture, log, MODE, sql1 } from './lib.mjs';
-import kw from './kw.mjs';
 import ds from './ds.mjs';
-import ks1 from './ks1.mjs';
-import ks2 from './ks2.mjs';
-import se1 from './se1.mjs';
-import se2 from './se2.mjs';
-import se3 from './se3.mjs';
-import fix1 from './fix1.mjs';
-import fix2 from './fix2.mjs';
-import fix4 from './fix4.mjs';
-import fix5 from './fix5.mjs';
-import fix6 from './fix6.mjs';
 import fin1 from './fin1.mjs';
 import fin2 from './fin2.mjs';
 import fin3 from './fin3.mjs';
@@ -49,8 +38,6 @@ import rv5 from './rv5.mjs';
 import rv6 from './rv6.mjs';
 import da1 from './da1.mjs';
 import ld1 from './ld1.mjs';
-import kx from './kx.mjs';
-import kxf6 from './kxf6.mjs';
 import inv2 from './inv2.mjs';
 import cat from './cat.mjs';
 import uom from './uom.mjs';
@@ -69,9 +56,29 @@ import rvf from './rvf.mjs';
 import rvl from './rvl.mjs';
 import { refreshTokens } from './rvlib.mjs';
 
-const RUNNERS = { kw, ds, ks1, ks2, se1, se2, se3, fix1, fix2, fix4, fix5, fix6, fin1, fin2, fin3, fin4, fin5, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin13, fin14, fin15, wa, csv1, rv1, rv2, rv3, rv4, rv5, rv6, da1, ld1, kx, kxf6, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, spm, inv2, cat, uom, rvf, rvl };
+// KV2-K0 (E5): runners whose PURPOSE is a kitchen feature KV2 removes. They called the old production-plan / production-order
+// / delivery / kitchen-stock routes (now 410 Gone) and the INV3-deferred issue helpers that already failed on the inv-v3 base.
+// The kv2 runners (scripts/kproof/kv2/run.mjs) prove the replacements. Kept here so the regression total stays honest.
+export const RETIRED = {
+  kw: 'KW plan release -> materials -> produce: /api/production-plans/{id}/release, /api/production-orders/{id}/produce, /api/kitchen-deliveries/{id}/receive',
+  ks1: 'KS kitchen store separation + staff dashboard: old /api/kitchen/stock, issue helper (INV3-deferred)',
+  ks2: 'KS meal sponsor (D2 removes it), /api/kitchen/meals/{id}/availability, /api/kitchen/production-requests (old shape)',
+  se1: 'SE seasons with old production plans/orders: /api/production-plans, /api/production-orders/{id}/cancel',
+  se2: 'SE split release + top-up: /api/production-orders/{id}/request-materials, /api/production-plans/{id}/release',
+  se3: 'SE R1/R2 on orders: /api/kitchen/reports/production/{orderId}, /production-plan/{planId}',
+  fix1: 'FIX-1 PO close-short / readiness on orders: /api/production-orders/*, /api/production-plans/*',
+  fix2: 'FIX-2 PO variance / CSV on orders: /api/kitchen/reports/production/{orderId}(/csv)',
+  fix4: 'FIX-4 expiry cut-off / zero shares: /api/production-plans/{id}/requirements, release',
+  fix5: 'FIX-5 meal cost / batch money: /api/production-orders/{id}/meal-cost, /batch-money',
+  fix6: 'FIX-6 servings per batch / lock rule on orders: /api/production-orders/{id}/produce, /api/kitchen-deliveries/{id}',
+  kx: 'FR-017 extras on orders: /api/kitchen/extras (re-pointed to lines in K6; kv2 k6 proves them)',
+  kxf6: 'extras follow-ups on orders: /api/kitchen/extras/*',
+};
+
+const RUNNERS = { ds, fin1, fin2, fin3, fin4, fin5, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin13, fin14, fin15, wa, csv1, rv1, rv2, rv3, rv4, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, spm, inv2, cat, uom, rvf, rvl };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
+for (const n of names) if (RETIRED[n]) throw new Error(`runner ${n} is retired (KV2): ${RETIRED[n]}`);
 for (const n of names) if (!RUNNERS[n]) throw new Error(`unknown runner ${n} (known: ${Object.keys(RUNNERS).join(', ')})`);
 
 const started = Date.now();

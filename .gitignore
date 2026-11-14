@@ -385,3 +385,6 @@ docs/finance-baseline/*.dump
 
 # KX (FR-017): pre-migration database dumps and the pre-KX R1 capture - local only
 docs/kx-baseline/
+
+# KV2 (K0 onward): pg_dump -n kit of the dev database before KV2Reset - local only
+docs/kv2-baseline/*.dump
