@@ -10,8 +10,9 @@ import k6 from './k6.mjs';
 import k7 from './k7.mjs';
 import k8 from './k8.mjs';
 import k9 from './k9.mjs';
+import k10 from './k10.mjs';
 
-const RUNNERS = { k3, k4, k5, k6, k7, k8, k9 };
+const RUNNERS = { k3, k4, k5, k6, k7, k8, k9, k10 };
 execFileSync('node', [new URL('../check-readiness-lock.mjs', import.meta.url).pathname], { stdio: 'inherit' });
 const chosen = process.argv.slice(2);
 const names = chosen.length ? chosen : Object.keys(RUNNERS);

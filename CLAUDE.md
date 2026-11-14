@@ -5449,3 +5449,18 @@ from K2 on.
 - **AMS0002 (K9):** no handler-class pragma. Kitchen non-handler list + `KitchenDeletePlanner` (one block) and `KitchenDeleteEngine` (one
   block): the root was loaded through the caller's kitchen gate (or is an org-wide master); new scope overload
   `ApplyKitchenScope(DeletionLog)` (an org-wide master delete, `KitchenId = Guid.Empty`, is visible to every reader of the log).
+
+### KV2-K10 corrections (reports and season close)
+
+- **Kitchen reports live under `/api/kitchen/reports`** (`Kitchen.Application/Features/Reports`). Money comes only through
+  `LineMoneyReader` (the card's sums: Σ run costs, wasted / consumed movement values, extra and overhead items) and is redacted on read
+  with `ReportFilters.Money(currentUser.HasPermission(Kitchen.Costing.View), …)`. A new report reads set-based (no per-row query) and
+  narrows with `ApplyKitchenScope` before its own filters.
+- **One season report builder, `SeasonReportBuilder`** - the live read, the close freeze and the stale rebuild. Its snapshot stores every
+  figure; `Redact` hides money on read (never store a redacted copy). A new season figure goes into the builder, never into the handler.
+- **Carry-over (SE-4/5):** close `{carryOverToSeasonId}` (another Planned season of the same kitchen) - no stock moves, the kitchen and its
+  store stay active, no `KitchenSeasonClosed`. Without it the store balance stays a blocker.
+- **The close check lists every Draft / InTransit V3 document of the kitchen's stores** (`OpenStoreDocument`), from Inventory's
+  `GetCloseStateAsync`.
+- **AMS0002 (K10):** no handler-class pragma. Kitchen non-handler list + `LineMoneyReader.ReadAsync` (runs, movements and ingredients of
+  lines the caller already read through `ApplyKitchenScope`).

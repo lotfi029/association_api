@@ -35,6 +35,10 @@ internal static class SeasonErrors
         with
         { Extensions = new Dictionary<string, object?> { ["blockers"] = blockers } };
 
+    /// <summary>KV2-K10 (SE-4/5, R2): the carry-over season must be another Planned season of the same kitchen.</summary>
+    public static readonly Error CarryOverInvalid = Error.Conflict(
+        "Season.CarryOverInvalid", "Store stock can be carried over only to another planned season of the same kitchen.");
+
     /// <summary>KV2 (SE-6): a season with confirmed production can't be cancelled - close it instead.</summary>
     public static readonly Error HasProduction = Error.Conflict(
         "Season.HasProduction", "Something was produced in this season; it can't be cancelled - close it instead.");

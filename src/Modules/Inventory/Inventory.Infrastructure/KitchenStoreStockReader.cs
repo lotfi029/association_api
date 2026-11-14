@@ -85,8 +85,15 @@ internal sealed class KitchenStoreStockReader(InventoryDbContext db, IKitchenReq
             .Select(p => new KitchenStoreOpenPurchaseOrder(p.Id, p.Number, p.Status.ToString(), p.WarehouseId))
             .ToListAsync(ct);
 
-        // INV3-KITCHEN-DEFERRED (plan §2): V3 has no kitchen material returns yet - nothing is pending.
-        List<KitchenStorePendingReturn> pendingReturns = [];
+        // KV2-K10 (SE-4): every Draft or InTransit V3 document into or out of the kitchen's stores (a transfer still to be
+        // received, a draft return to the main warehouse) - the kitchen receives or cancels it before the season closes.
+        List<KitchenStorePendingReturn> pendingReturns = await db.StockDocuments.AsNoTracking()
+            .Where(d => d.IsActive && (d.Status == DocStatus.Draft || d.Status == DocStatus.InTransit)
+                && (d.SourceWarehouseId != null && storeIds.Contains(d.SourceWarehouseId.Value)
+                    || d.TargetWarehouseId != null && storeIds.Contains(d.TargetWarehouseId.Value)))
+            .OrderBy(d => d.Number).ThenBy(d => d.Id)
+            .Select(d => new KitchenStorePendingReturn(d.Id, d.Number, (d.TargetWarehouseId ?? d.SourceWarehouseId)!.Value))
+            .ToListAsync(ct);
 
         return new KitchenStoreCloseState(
             [.. stock.GroupBy(s => new { s.WarehouseId, s.Code, s.ProductId, s.NameAr })

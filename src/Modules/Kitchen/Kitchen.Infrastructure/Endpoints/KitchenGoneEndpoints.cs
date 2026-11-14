@@ -45,8 +45,7 @@ internal sealed class KitchenGoneEndpoints : IEndpoint
         ("/api/kitchen/reports/production/{orderId}", "/api/kitchen/production-lines/{id}/card"),
         ("/api/kitchen/reports/production/{orderId}/csv", "/api/kitchen/production-lines/{id}/card"),
         ("/api/kitchen/reports/production-plan/{planId}", "/api/kitchen/seasons/{id}/planning"),
-        ("/api/kitchen/reports/season/{seasonId}", "/api/kitchen/reports/season/{seasonId} (rebuilt in KV2-K10)"),
-        ("/api/kitchen/reports/season/{seasonId}/sponsor/{supplierId}", "/api/kitchen/reports/season/{seasonId} (rebuilt in KV2-K10)"),
+        ("/api/kitchen/reports/season/{seasonId}/sponsor/{supplierId}", "/api/kitchen/reports/season/{seasonId} (sponsors are a section of the season report)"),
         ("/api/kitchen/lookups/production-meals", "/api/kitchen/production-lines"),
     ];
 

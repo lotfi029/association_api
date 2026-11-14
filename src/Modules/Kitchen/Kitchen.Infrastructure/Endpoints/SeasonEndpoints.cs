@@ -57,15 +57,15 @@ internal sealed class SeasonEndpoints : IEndpoint
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Seasons.Manage);
 
-        seasons.MapGet("/{id:guid}/close-check", async (Guid id, IQueryHandler<GetSeasonCloseCheckQuery, SeasonCloseCheck> handler, CancellationToken ct) =>
+        seasons.MapGet("/{id:guid}/close-check", async (Guid id, IQueryHandler<GetSeasonCloseCheckQuery, SeasonCloseCheck> handler, CancellationToken ct, bool carryOver = false) =>
         {
-            Result<SeasonCloseCheck> result = await handler.HandleAsync(new GetSeasonCloseCheckQuery(id), ct);
+            Result<SeasonCloseCheck> result = await handler.HandleAsync(new GetSeasonCloseCheckQuery(id, carryOver), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Seasons.View);
 
         seasons.MapPost("/{id:guid}/close", async (Guid id, CloseSeasonRequest? request, ICommandHandler<CloseSeasonCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new CloseSeasonCommand(id, request?.Notes), ct);
+            Result result = await handler.HandleAsync(new CloseSeasonCommand(id, request?.Notes, request?.CarryOverToSeasonId), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Seasons.Manage);
 
@@ -108,5 +108,5 @@ internal sealed class SeasonEndpoints : IEndpoint
 
     private sealed record SetActiveRequest(bool IsActive);
 
-    private sealed record CloseSeasonRequest(string? Notes);
+    private sealed record CloseSeasonRequest(string? Notes, Guid? CarryOverToSeasonId);
 }

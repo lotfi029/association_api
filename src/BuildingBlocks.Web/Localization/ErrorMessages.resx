@@ -2665,4 +2665,7 @@
   <data name="Delete.NotFound" xml:space="preserve">
     <value>السجل المطلوب حذفه غير موجود.</value>
   </data>
+  <data name="Season.CarryOverInvalid" xml:space="preserve">
+    <value>لا يُرحَّل رصيد المخزن إلا إلى موسم آخر مخطط لنفس المطبخ.</value>
+  </data>
 </root>

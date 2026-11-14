@@ -31,9 +31,11 @@ public sealed record CancelSeasonRequest(string Reason);
 public sealed record ActivateSeasonCommand(Guid Id) : ICommand;
 
 /// <summary>N7/N8: only with an empty close check; deactivates the kitchen and its store(s).</summary>
-public sealed record CloseSeasonCommand(Guid Id, string? Notes) : ICommand;
+/// <summary>KV2-K10 (SE-4/5, R2): <see cref="CarryOverToSeasonId"/> = another Planned season of the same kitchen - the store's
+/// balance stays where it is (no movement), so it is no longer a blocker, and the kitchen and its store stay active.</summary>
+public sealed record CloseSeasonCommand(Guid Id, string? Notes, Guid? CarryOverToSeasonId = null) : ICommand;
 
-public sealed record GetSeasonCloseCheckQuery(Guid Id) : IQuery<SeasonCloseCheck>;
+public sealed record GetSeasonCloseCheckQuery(Guid Id, bool CarryOver = false) : IQuery<SeasonCloseCheck>;
 
 /// <summary>N7: one thing that keeps the season open, with its one-click way out.
 /// <see cref="Kind"/>: OpenProductionOrder | OpenMaterialRequest | PendingDelivery | DraftWriteOff | DraftMaterialReturn |

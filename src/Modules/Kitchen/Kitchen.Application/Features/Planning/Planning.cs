@@ -71,13 +71,14 @@ internal sealed class GetSeasonPlanningHandler(KitchenDbContext db, IKitchenCont
         IReadOnlyList<MealPlanRow> rows = await new PlanningReader(db, kitchenContext)
             .MealPlansAsync(db.SeasonMealPlans.ApplyKitchenScope(kitchenContext).Where(m => m.SeasonId == season.Id), ct);
         List<MealPlanRow> ordered = [.. rows.OrderBy(r => r.MealPlan.MealNameAr, StringComparer.Ordinal).ThenBy(r => r.MealPlan.Id)];
-        List<MealPlanFigures> f = [.. ordered.Select(r => r.MealPlan.Figures)];
+        return new SeasonPlanning(season.Id, season.Status.ToString(), Totals([.. ordered.Select(r => r.MealPlan.Figures)]), ordered);
+    }
+
+    /// <summary>The season's §8 totals from its meal plans' figures - the planning view and the season report (K10) share it.</summary>
+    public static SeasonPlanTotals Totals(IReadOnlyList<MealPlanFigures> f)
+    {
         int? target = f.Count > 0 && f.All(x => x.Target is not null) ? f.Sum(x => x.Target!.Value) : f.Any(x => x.Target is not null) ? f.Sum(x => x.Target ?? 0) : null;
-        return new SeasonPlanning(
-            season.Id,
-            season.Status.ToString(),
-            new SeasonPlanTotals(target, f.Sum(x => x.PlannedTotal), f.Sum(x => x.Actual), f.Sum(x => x.Unplanned), f.Sum(x => x.Open), f.Sum(x => x.Missed), f.Sum(x => x.Committed)),
-            ordered);
+        return new SeasonPlanTotals(target, f.Sum(x => x.PlannedTotal), f.Sum(x => x.Actual), f.Sum(x => x.Unplanned), f.Sum(x => x.Open), f.Sum(x => x.Missed), f.Sum(x => x.Committed));
     }
 }
 

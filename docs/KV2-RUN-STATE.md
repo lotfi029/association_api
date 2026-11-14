@@ -5,12 +5,11 @@ After a restart: read this file, `git log -5`, `git status`, then the plan row o
 
 ## Current
 
-- **Phase:** K9 done → K10 next
-- **Last commit:** `4ace9f0` KV2-K8 (K9 commit follows)
-- **Next action:** K10 - reports RP-1…RP-16 under `/api/kitchen/reports/…`, the season report R2 (targets, missed) rebuilt on
-  `/api/kitchen/reports/season/{seasonId}` (remove it from the 410 table), the season close check (open lines, Draft transfers, retained
-  stock, carry-over; D7 final already runs in K5) + the frozen R2 snapshot at close, the dashboard, transit loss in the transfer report
-  (V5); `kv2 k10` (report totals equal the K5–K8 fixture).
+- **Phase:** K10 done → K11 next
+- **Last commit:** `b0bc169` KV2-K9 (K10 commit follows)
+- **Next action:** K11 - delete dead code (V7, V9: `IBatchDirectory` and every other INV3-KITCHEN-DEFERRED leftover, unused kitchen
+  types), the dead-code grep table; then KZ (merge origin/inv-v3, full regression, fresh DB, two review agents - plan-aware and
+  context-free, performance + security - fix findings, run report, release runbook, deploy/KV2-MIGRATION.md).
 
 ## Environment (cloud container)
 
@@ -65,6 +64,10 @@ node scripts/kproof/inv3/run.mjs                 # INV3 regression, every phase
   brought stays in the store as shared stock; the preview carries the note `PurchaseReceiptKept`.
 - **D-17 (K9):** deleting a meal plan that still has lines deletes its operational plans and history but keeps the row as an auto meal
   plan with no target - a line must keep a meal plan (MP-2), the BRD's "its lines stay" cannot otherwise hold.
+- **D-19 (K10):** no CSV export for the new kitchen reports (BRD §15 asks for none; the web prints them) - `Kitchen.Reports.Export` gates
+  nothing yet. The season report has no per-sponsor letter route (the sponsors are a section of R2; the old route stays 410).
+- **D-20 (K10):** RP-5's "optional additional costs (labour, utilities)" are the overhead extras already on the line (charged to
+  overhead); there is no separate labour / utilities entry in the data model.
 - **D-18 (K9):** the kitchen store warehouse belongs to Inventory and is not deleted with a kitchen.
 
 - **D-14 (K7):** PR-5's variance threshold is a 10 % constant (`RunRules.VariancePercent`) - the BRD names a threshold but no value or

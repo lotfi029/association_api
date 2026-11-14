@@ -19618,3 +19618,33 @@ docs SI-…, ST-…; blockers 0` → `deleted 28 rows …; main chicken 800.000 
 k3–k8 re-run green (8, 10, 10, 10, 9, 6).
 **Gates:** build 0; format 0; resx 0 missing (Kitchen 155); domain-throws ok; ledgers OK; readiness-lock (18 handlers). **INV3:** 7/7,
 9/9, 6/6, 14/14, 7/7, 15/15.
+
+## KV2-K10 — reports, the season report, close with carry-over (2026-11-14)
+
+- **Routes** (`/api/kitchen/reports`, Kitchen.Reports.View; the dashboard Kitchen.Dashboard.View; money null without Kitchen.Costing.View,
+  redacted on read): `dashboard`, `season/{seasonId}` (R2 = RP-10 + RP-15), `missed` (RP-3), `planning-history` (RP-4), `production-cost`
+  (RP-5), `materials` (RP-6), `production-time` (RP-7), `distribution` (RP-8), `expiry` (RP-9), `production-requests` (RP-13),
+  `cost-per-serving` (RP-14), `transfers` (V5 «فاقد نقل»). RP-1 = `/api/kitchen/seasons/{id}/planning`, RP-2 = `/api/kitchen/operational-plans`,
+  RP-11 = `/api/kitchen/schedule`, RP-12 = the line card, RP-16 = `/api/kitchen/deletion-log` (existing routes). Row reports page
+  optionally (RV6). Every report reads a fixed number of times (set-based; `LineMoneyReader` serves RP-5/13/14 and R2 from the same
+  run / movement / ingredient sums as the card).
+- **R2:** `SeasonReportBuilder` (one builder: live read, the close freeze, the stale rebuild). Close writes one `Summary` snapshot after
+  the D7 final evaluation; a Closed season answers the snapshot; a D8 delete inside it marks it stale → rebuilt live with `stale: true`.
+  The 410 entry for `/api/kitchen/reports/season/{seasonId}` is removed (the sponsor sub-route stays 410).
+- **Close (SE-4/5):** `close-check?carryOver=true` and `close {carryOverToSeasonId}` - another Planned season of the same kitchen (409
+  `Season.CarryOverInvalid`, ar + en): the store balance is no blocker, nothing moves, the kitchen and its store stay active (no
+  `KitchenSeasonClosed`). The close check now lists every Draft / InTransit V3 document into or out of the store (`OpenStoreDocument`,
+  `ReceiveOrCancel`) - Inventory's `GetCloseStateAsync` fills `PendingReturns` (was deferred).
+- No migration, no permission (catalog 213, Admin 213, KitchenManager 63, Cook 27 unchanged).
+
+**`node scripts/kproof/kv2/run.mjs k10`:** 10/10 - K10.0 `close check: OpenProductionLine KPO_000087, OpenMaterialRequest KMR_000056,
+OpenStoreDocument ST-2026-0089, KitchenStoreStock ×3`; K10.1 `line KPO_000087: produced 850, actual 30897.5 (36.35/serving), estimate
+36.35` = the card, season cost = Σ runs (SQL); K10.2 `chicken: received 245, consumed 212.5, retained 32.5`, every material row = the
+card; K10.3 `runs 2, hours 3, servings/hour 283.33, delay 0`; K10.4 `ST-2026-0089 Submitted: sent 250, received 245, loss 5 = 600`, season
+transit loss 600.00; K10.5 `KOP_000039: planned 400, actual 0, missed 400, reason PeriodEnded`, season planning = the planning view;
+K10.6 `produced 870, distributed 10, wasted 0, remaining 860; bulk 10/10` = SQL, MB-8, the 850 expired servings on RP-9; K10.7 request
+1000 / 870 / −130, `cost per serving 36.35 / 36.35 / 36.35 vs estimate 36.35`, `dashboard: produced 870, planned 1000, missed 400, on hand
+10, expired on hand 850`; K10.8 `cook: produced 870, actual null, season cost null, transit value null`; K10.9 `blockers 3
+(KitchenStoreStock) → 0 with carry-over`, self carry-over 409, `season Closed, frozen true, missed 300, carry-over true; plan Closed;
+kitchen active t, store active t`, one snapshot. All runners: k3 8/8, k4 10/10, k5 10/10, k6 10/10, k7 9/9, k8 6/6, k9 7/7, k10 10/10.
+**Gates:** build 0; format 0; resx 0 missing (Kitchen 156); domain-throws ok; ledgers OK; readiness-lock (18 handlers).

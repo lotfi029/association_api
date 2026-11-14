@@ -2653,4 +2653,7 @@
   <data name="Delete.NotFound" xml:space="preserve">
     <value>The record to delete was not found.</value>
   </data>
+  <data name="Season.CarryOverInvalid" xml:space="preserve">
+    <value>Store stock can be carried over only to another planned season of the same kitchen.</value>
+  </data>
 </root>

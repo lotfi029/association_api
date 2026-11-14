@@ -57,7 +57,7 @@ internal static class SeasonCloseCheckBuilder
         KitchenStoreCloseState storeState = await stores.GetCloseStateAsync(kitchenId, ct);
         blockers.AddRange(storeState.OpenPurchaseOrders.Select(p =>
             Doc("OpenPurchaseOrder", p.Status == "PartiallyReceived" ? "CloseShort" : "Cancel", p.Id, p.Number, p.Status)));
-        blockers.AddRange(storeState.PendingReturns.Select(r => Doc("PendingReturnReceipt", "Receive", r.Id, r.Number, "Pending")));
+        blockers.AddRange(storeState.PendingReturns.Select(r => Doc("OpenStoreDocument", "ReceiveOrCancel", r.Id, r.Number, "Pending")));
         if (!carryOver)
         {
             blockers.AddRange(storeState.Stock.Select(s => new SeasonCloseBlocker(
