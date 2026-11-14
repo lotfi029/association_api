@@ -19161,3 +19161,18 @@ empty on the fresh database ✔; CLAUDE.md `## INV3` ✔; this PROGRESS with the
   - a hand-made OB of the same item there: submit → `409 OpeningBalance.ItemHasHistory «للصنف حركات سابقة في هذا المخزن.»`.
 - **Regression:** `masters 7/7`, `engine 9/9`, `docs 6/6`, `lending 14/14`, `reports 7/7`, `webaf 12/12`.
 - **Gates:** build `-warnaserror` 0; `format-check.sh` 0. No new error code.
+
+## INV3-W4 support - the lending fixture library on V3 (2026-11-14)
+
+- `tools/proofs/lending/lrlib.mjs`, imported by the web's lending e2e (`lrw`, `lrw3`, `lrw4`, `lrz`, `lrfix`, `inv3w4`),
+  still built an INV2 world (products, stock entries, `inv."Stock"`). Ported to V3 with its function names and `ids`
+  keys unchanged:
+  - `world()` creates items (`/items`, an item group and a whole-unit UoM) instead of products; the goods contribution
+    kind is gone;
+  - `receipt()` creates and submits a Donation purchase receipt; a lending item without serials is auto-numbered;
+  - `lendable()` calls `PUT /items/{id}/lendable` (30 days); `stock()` reads `inv."StockBalances"`;
+  - `invariantD7()` checks D18 per (item, warehouse) against `inv."StockBalances"`;
+  - `entry` / `discard` / `cancel` (INV2 stock entries) are removed.
+- The API's own INV2 lending proofs (`tools/proofs/lending/l2` … `fix3`) are not ported: `scripts/kproof/inv3/lending.mjs`
+  replaced them at P4, and they still call INV2 routes.
+- Proof: the web's `inv3w4` builds its world with it (18/18) - see the web's PROGRESS `## INV3-W4`.

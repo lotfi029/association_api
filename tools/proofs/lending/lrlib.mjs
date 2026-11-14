@@ -3,6 +3,10 @@
 //
 // The world: 2 donors, 2 main warehouses kept by the Storekeeper, households A (head + 1 member), B, C, lendable products
 // «كرسي متحرك», «عكاز», «سرير طبي» and an ordinary «بطانية», all tagged KPROOF-LR-<tag>.
+//
+// INV3-W4: ported to Inventory V3 - items instead of products, a Donation purchase receipt (PR) instead of a stock entry,
+// `inv."StockBalances"` instead of `inv."Stock"`. The function names and the `ids` keys are unchanged, so the web's lending
+// e2e (lrw*, lrz, lrfix) runs as before. `entry`/`discard`/`cancel` (INV2 stock entries) are gone: nothing V3 uses them.
 import {
   adminToken, api, dayOffset, familyHead, fail, freshNationalId, log, request, roleUser, sql, sql1, today, userToken,
 } from '../../../scripts/kproof/proofs/lib.mjs';
@@ -16,11 +20,10 @@ export async function world() {
   const sk = roleUser('Storekeeper');
   const im = roleUser('InventoryManager');
   const piece = sql1(`select "Id" from inv."UnitsOfMeasure" where "IsActive" and not "AllowsFractions" order by "CreatedAtUtc" limit 1`);
-  const category = sql1(`select "Id" from inv."ProductCategories" where "IsActive" order by "CreatedAtUtc" limit 1`);
-  const goods = sql1(`select "Id" from inv."ContributionKinds" where "IsActive" and "RoutesToInventory" order by "CreatedAtUtc" limit 1`);
+  const category = sql1(`select "Id" from inv."ItemGroups" where "IsActive" order by "CreatedAtUtc" limit 1`);
   const caseType = sql1(`select "Id" from ben."CaseTypes" where "IsActive" order by "CreatedAtUtc" limit 1`);
   const governorate = sql1(`select "Id" from ben."Governorates" where "Code"='01'`) || null;
-  if (!piece || !category || !goods || !caseType) fail('master data missing (a whole-unit UoM, a category, a goods kind, a case type) - run cloud-kproof-data.sh');
+  if (!piece || !category || !caseType) fail('master data missing (a whole-unit UoM, an item group, a case type) - run cloud-kproof-data.sh');
 
   const wh = async (k) => (await api('POST', '/api/inventory/warehouses', admin, {
     code: `KPR-LR${k}-${tag}`, nameAr: `KPROOF-LR مخزن ${k} ${tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF LR',
@@ -35,8 +38,8 @@ export async function world() {
   const d1 = await donor(`KPROOF-LR مؤسسة الخير ${tag}`, 'DonorOrganisation');
   const d2 = await donor(`KPROOF-LR متبرع ${tag}`, 'DonorIndividual');
 
-  const product = async (name) => (await api('POST', '/api/inventory/products', admin, {
-    sku: null, nameAr: `KPROOF-LR ${name} ${tag}`, categoryId: category, unitOfMeasureId: piece, isBatchTracked: false, shelfLifeDays: null, description: null,
+  const product = async (name) => (await api('POST', '/api/inventory/items', admin, {
+    code: null, nameAr: `KPROOF-LR ${name} ${tag}`, itemGroupId: category, stockUomId: piece, isTemplate: false, attributeIds: null, description: null,
   })).id;
   const wheelchair = await product('كرسي متحرك');
   const crutch = await product('عكاز');
@@ -60,57 +63,59 @@ export async function world() {
 
   const tokens = { admin, sk: await userToken(admin, sk), im: await userToken(admin, im) };
   log(`LR world ${tag}: w1 ${w1}, w2 ${w2}, A ${famA}, B ${famB}, C ${famC}`);
-  const w = { tag, tokens, users: { sk, im }, ids: { w1, w2, d1, d2, wheelchair, crutch, bed, blanket, famA, famB, famC, memberA, headA, goods, piece } };
+  const w = { tag, tokens, users: { sk, im }, ids: { w1, w2, d1, d2, wheelchair, crutch, bed, blanket, famA, famB, famC, memberA, headA, piece } };
   return Object.assign(w, helpers(w));
 }
 
 function helpers(w) {
   const t = w.tokens;
+  const lendable = new Set();
   const h = {
-    /** lines: [productId, quantity, unitValue?, serials?]. A Donation receipt stock entry (INV2); submitted unless told not
-     *  to. Returns the entry id. */
+    /** lines: [itemId, quantity, unitValue?, serials?]. A submitted Donation purchase receipt (V3 PR) unless told not to;
+     *  a lending item without serials is auto-numbered. Returns the document id. */
     async receipt(warehouseId, supplierId, lines, { confirm = true, token = t.admin } = {}) {
-      return (await api('POST', '/api/inventory/stock-entries', token, {
-        header: h.header({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: warehouseId, supplierId }),
-        lines: lines.map(([productId, quantity, unitValue = 100, serialNumbers = null]) => ({ productId, quantity, unitValue, serialNumbers })),
-        submit: confirm,
-      })).id;
+      const doc = await api('POST', '/api/inventory/purchase-receipts', token, {
+        header: h.header({ receiptKind: 'Donation', targetWarehouseId: warehouseId, supplierId }),
+        lines: lines.map(([itemId, qty, rate = 100, serialNumbers = null]) => ({
+          itemId, uomId: null, qty, rate, countedQty: null, returnAgainstLineId: null, purchaseOrderLineId: null,
+          serialNumbers, autoNumber: !serialNumbers && lendable.has(itemId), unitIds: null, notes: null,
+        })),
+      });
+      if (confirm) await api('POST', `/api/inventory/purchase-receipts/${doc.id}/submit`, token, {});
+      return doc.id;
     },
-    /** A stock entry header with every field null but the given ones (inv2.mjs `hdr`). */
+    /** A V3 document header with every field null but the given ones. */
     header: (fields) => ({
-      entryType: null, purpose: null, postingDate: today(), sourceWarehouseId: null, targetWarehouseId: null, supplierId: null,
-      familyId: null, beneficiaryId: null, kitchenId: null, kitchenRequestId: null, purchaseOrderId: null, sourceEntryId: null,
-      stockSource: null, stockSourceSupplierId: null, reason: null, referenceNumber: `KPROOF-${w.tag}`, notes: 'KPROOF LR', ...fields,
+      postingDate: today(), sourceWarehouseId: null, targetWarehouseId: null, receiptKind: null, supplierId: null, issueTo: null,
+      familyId: null, beneficiaryId: null, purchaseOrderId: null, reason: null, referenceNumber: `KPROOF-${w.tag}`, notes: 'KPROOF LR', ...fields,
     }),
-    /** Creates a stock entry (submitted unless `submit: false`) and returns its id. */
-    async entry(fields, lines, { submit = true, token = t.admin } = {}) {
-      return (await api('POST', '/api/inventory/stock-entries', token, { header: h.header(fields), lines, submit })).id;
+    /** Flags an item lendable (before it has stock - the flag locks after). `registerExisting` is INV2-only and ignored. */
+    lendable: async (itemId, on = true, _registerExisting = false, token = t.admin) => {
+      const r = await api('PUT', `/api/inventory/items/${itemId}/lendable`, token, { isLendable: on, defaultLoanDays: on ? 30 : null });
+      if (on) lendable.add(itemId);
+      else lendable.delete(itemId);
+      return r;
     },
-    /** Discards a Draft stock entry (an unsubmitted draft is set inactive, never cancelled). */
-    discard: (id) => api('DELETE', `/api/inventory/stock-entries/${id}`, t.admin, undefined, [204]),
-    /** Cancels a submitted stock entry (its ledger rows are reversed). */
-    cancel: (id, reason = 'KPROOF LR', expected = [204]) => api('POST', `/api/inventory/stock-entries/${id}/cancel`, t.admin, { reason }, expected),
-    lendable: (productId, on = true, registerExisting = false, token = t.admin) =>
-      api('PUT', `/api/inventory/products/${productId}/lendable`, token, { isLendable: on, defaultLoanDays: null, registerExisting }),
-    units: async (productId, warehouseId = null) => (await api('GET',
-      `/api/inventory/lendable-units?productId=${productId}${warehouseId ? `&warehouseId=${warehouseId}` : ''}`, t.admin)),
-    stock: (productId, warehouseId) =>
-      Number(sql1(`select coalesce(sum("Quantity"),0) from inv."Stock" where "ProductId"='${productId}' and "WarehouseId"='${warehouseId}'`)),
+    units: async (itemId, warehouseId = null) => (await api('GET',
+      `/api/inventory/lendable-units?productId=${itemId}${warehouseId ? `&warehouseId=${warehouseId}` : ''}&pageSize=200`, t.admin)),
+    stock: (itemId, warehouseId) =>
+      Number(sql1(`select coalesce(sum("ActualQty"),0) from inv."StockBalances" where "ItemId"='${itemId}' and "WarehouseId"='${warehouseId}'`)),
   };
   return h;
 }
 
-/** D7: every (product, warehouse, batch) of a lendable product - stock = units counted in stock. Returns the rows off. */
+/** D18 (INV3): every (item, warehouse) of a lending item - the balance = its units there with status Available,
+ *  UnderMaintenance or PendingRetirement. Returns the rows off (empty while it holds). */
 export function invariantD7() {
   return sql(`
-    with s as (select st."ProductId", st."WarehouseId", st."BatchId", st."Quantity" from inv."Stock" st
-               join inv."Products" p on p."Id"=st."ProductId" where p."IsLendable"),
-         u as (select "ProductId", "WarehouseId", "BatchId", count(*) n from inv."LendableUnits"
-               where "WarehouseId" is not null and "Status" in (1,3,4) group by 1,2,3)
-    select coalesce(s."ProductId",u."ProductId"), coalesce(s."WarehouseId",u."WarehouseId"), coalesce(s."Quantity",0), coalesce(u.n,0)
-    from s full join u on s."ProductId"=u."ProductId" and s."WarehouseId"=u."WarehouseId" and s."BatchId"=u."BatchId"
-    where coalesce(s."Quantity",0) <> coalesce(u.n,0)
-      and coalesce(s."ProductId",u."ProductId") in (select "Id" from inv."Products" where "IsLendable")`).trim();
+    with s as (select b."ItemId", b."WarehouseId", b."ActualQty" from inv."StockBalances" b
+               join inv."Items" i on i."Id"=b."ItemId" where i."IsLendable"),
+         u as (select "ItemId", "WarehouseId", count(*) n from inv."LendableUnits"
+               where "WarehouseId" is not null and "Status" in (1,3,4) group by 1,2)
+    select coalesce(s."ItemId",u."ItemId"), coalesce(s."WarehouseId",u."WarehouseId"), coalesce(s."ActualQty",0), coalesce(u.n,0)
+    from s full join u on s."ItemId"=u."ItemId" and s."WarehouseId"=u."WarehouseId"
+    where coalesce(s."ActualQty",0) <> coalesce(u.n,0)
+      and coalesce(s."ItemId",u."ItemId") in (select "Id" from inv."Items" where "IsLendable")`).trim();
 }
 
 /** ERD §3 replay (R5): each unit's latest event must give its current status, condition and warehouse; the chain of
