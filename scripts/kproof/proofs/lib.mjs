@@ -323,7 +323,8 @@ function helpers(f) {
       const d = await api('GET', `/api/inventory/documents/${id}`, t.admin);
       return api('POST', `/api/inventory/${V3_ROUTES[d.header.docType]}/${id}/cancel`, token, { reason: 'KPROOF' }, expected);
     },
-    storeReceipt: (lines, opts = {}) => h.receipt(ids.store, lines, { token: t.km, ...opts }),
+    // INV3: a purchase receipt has no Kitchen.Store alternative (C3), so the store receipt posts as Admin.
+    storeReceipt: (lines, opts = {}) => h.receipt(ids.store, lines, { token: t.admin, ...opts }),
     /** Issues a request's unissued remainder from the store; returns the delivery id (pending).
      *  INV2-S4: a kitchen issue is a stock entry (Issue / Kitchen) on the request, Save & Submit. */
     async issue(requestId) {
