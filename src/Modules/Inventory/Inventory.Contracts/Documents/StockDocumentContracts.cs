@@ -39,7 +39,12 @@ public sealed record DocumentPreviewRow(
     Guid ItemId, Guid WarehouseId, decimal QtyBefore, decimal QtyChange, decimal QtyAfter, decimal RateBefore, decimal RateAfter,
     decimal ValueBefore, decimal ValueChange, decimal ValueAfter);
 
-public sealed record DocumentPreview(bool CanSubmit, IReadOnlyList<DocumentPreviewRow> Rows, IReadOnlyList<string> Problems, decimal? AdjustmentValue);
+/// <summary>INV3-W6: <see cref="Problems"/> is what a reader sees - the endpoint replaces it with each
+/// <see cref="ProblemErrors"/> entry's localized sentence (the same text ProblemDetails.detail would carry). The handler fills
+/// both; <see cref="ProblemErrors"/> never leaves the server.</summary>
+public sealed record DocumentPreview(
+    bool CanSubmit, IReadOnlyList<DocumentPreviewRow> Rows, IReadOnlyList<string> Problems, decimal? AdjustmentValue,
+    [property: System.Text.Json.Serialization.JsonIgnore] IReadOnlyList<SharedKernel.Error>? ProblemErrors = null);
 
 public sealed record DocumentCreated(Guid Id, string Number, string Status);
 

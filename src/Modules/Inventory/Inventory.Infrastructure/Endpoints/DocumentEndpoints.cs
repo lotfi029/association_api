@@ -58,7 +58,8 @@ internal sealed class DocumentEndpoints : IEndpoint
                 .RequirePermission(view);
 
             g.MapGet("/{id:guid}/preview", async (Guid id, IQueryHandler<PreviewDocumentQuery, DocumentPreview> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new PreviewDocumentQuery(type, id), ct)).Match(Results.Ok, r => r.ToProblem()))
+                (await handler.HandleAsync(new PreviewDocumentQuery(type, id), ct)).Match(
+                    p => Results.Ok(p with { Problems = [.. (p.ProblemErrors ?? []).Select(e => e.LocalizedMessage())] }), r => r.ToProblem()))
                 .RequirePermission(view);
 
             g.MapPost("/", async (CreateRequest request, ICommandHandler<CreateDocumentCommand, DocumentCreated> handler, CancellationToken ct) =>

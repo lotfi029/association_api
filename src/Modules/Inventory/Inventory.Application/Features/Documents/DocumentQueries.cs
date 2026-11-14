@@ -233,13 +233,13 @@ internal sealed class PreviewDocumentHandler(
         Result<DocumentPlan> plan = await DocumentPosting.PlanAsync(s, doc, lines, stage, ct);
         if (plan.IsFailure)
         {
-            return new DocumentPreview(false, [], [plan.Error.Code], null);
+            return new DocumentPreview(false, [], [plan.Error.Code], null, [plan.Error]);
         }
 
         Dictionary<(Guid ItemId, Guid WarehouseId), MovingAverage.State> balances =
             await StockPoster.ReadAsync(db, plan.Value!.Moves.Select(m => (m.ItemId, m.WarehouseId)), ct);
         Dictionary<(Guid, Guid), MovingAverage.State> start = new(balances);
-        List<string> problems = [];
+        List<Error> problems = [];
         Dictionary<Guid, decimal> outRates = [];
         foreach (PlannedMove move in plan.Value.Moves)
         {
@@ -255,7 +255,7 @@ internal sealed class PreviewDocumentHandler(
                 Result<(MovingAverage.State After, decimal ValueDifference)> o = MovingAverage.Out(before, -move.Qty, move.Rate);
                 if (o.IsFailure)
                 {
-                    problems.Add(StockErrors.InsufficientPlain.Code);
+                    problems.Add(StockErrors.InsufficientPlain);
                     continue;
                 }
 
@@ -270,7 +270,7 @@ internal sealed class PreviewDocumentHandler(
             MovingAverage.State z = b.Value;
             return new DocumentPreviewRow(b.Key.ItemId, b.Key.WarehouseId, a.Qty, z.Qty - a.Qty, z.Qty, a.Rate, z.Rate, a.Value, z.Value - a.Value, z.Value);
         })];
-        return new DocumentPreview(problems.Count == 0, rows, problems, type == DocType.StockAdjustment ? plan.Value.AdjustmentValue : null);
+        return new DocumentPreview(problems.Count == 0, rows, [.. problems.Select(e => e.Code)], type == DocType.StockAdjustment ? plan.Value.AdjustmentValue : null, problems);
     }
 }
 

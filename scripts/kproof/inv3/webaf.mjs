@@ -253,5 +253,16 @@ export default async function webaf(admin) {
     eq(te.uomId, piece, 'no unit given = the stock unit');
   });
 
+
+  // ---- INV3-W6: the preview's problems are the localized sentences, never error codes ----
+  await s.proof('W6.1', 'a draft SA with no counted quantity previews «أدخل كمية معدودة…», not Adjustment.CountedRequired', async () => {
+    const draft = (await api('POST', '/api/inventory/stock-adjustments', admin, { header: header({ targetWarehouseId: wh, reason: 'جرد دوري' }), lines: [line(tea, 0)] })).id;
+    const p = await api('GET', `/api/inventory/stock-adjustments/${draft}/preview`, admin);
+    ok(p.canSubmit === false && p.problems.length > 0, 'the draft cannot be submitted');
+    ok(p.problems.every((m) => !/^[A-Z][A-Za-z]+\.[A-Za-z]+$/.test(m)), `no raw code: ${JSON.stringify(p.problems)}`);
+    ok(p.problems.some((m) => m.includes('كمية معدودة')), `the Arabic sentence: ${JSON.stringify(p.problems)}`);
+    ok(!('problemErrors' in p), 'the internal error list never leaves the server');
+  });
+
   return s.results;
 }

@@ -5248,5 +5248,8 @@ C8) - take the `pg_dump` first.** The INV2, CAT and UOM sections above describe 
     stays an OB, but the OB history rule (`OpeningBalance.ItemHasHistory`) is skipped for register only:
     `SubmitDocumentHandler.AllowOpeningOverHistory` is an `init` property set by `RegisterLendableUnitsHandler` alone, so
     the route (DI) always keeps the rule. Chosen over a VoucherType 10: no new posting, reversal, label or migration.
+  - **W6 - the preview's problems are sentences:** `DocumentPreview.Problems` is each problem's localized sentence (the
+    endpoint maps `ProblemErrors`, a `[JsonIgnore]` list of `Error`s, through `Error.LocalizedMessage()` - exactly
+    ProblemDetails.detail, args included). The handler fills both; never return a bare code to a reader again. Proof W6.1.
   - **Role proofs use `inv3lib.roleOnlyUser`** (`kproof.inv3w.<key>@local`, one role, no override). The dev role users
     collect per-user overrides from earlier proofs; the Storekeeper holds `Reports.View` and `StockCounts.*` that way.
