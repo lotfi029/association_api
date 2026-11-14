@@ -5,9 +5,9 @@ After a restart: read this file, `git log -5`, `git status`, then the plan row o
 
 ## Current
 
-- **Phase:** K0 done → K1 next
-- **Last commit:** `db7d6cc` (base, before K0)
-- **Next action:** K1 - write CLAUDE.md `## KV2` (ADR-KV2-1/2/3, V4, AMS0002 additions, error codes, §C.4 permissions + grants).
+- **Phase:** K1 done → K2 next
+- **Last commit:** `d8abb80` KV2-K0
+- **Next action:** K2 - KV2Reset + KV2Schema migrations, new domain classes, delete old features, 410 map, park Extras, gate scripts, counts, kproof-data port.
 
 ## Environment (cloud container)
 

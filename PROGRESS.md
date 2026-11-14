@@ -19251,3 +19251,13 @@ in the background for KZ's comparison.
 
 **Gates:** build `-warnaserror` 0 errors; format-check 0; check-resx 0 missing; check-domain-throws ok; check-ledgers OK;
 check-readiness-lock ok.
+
+## KV2-K1 — rules: ADR-KV2-1/2/3, V4/V8, F14, scope, locks, permissions, error codes (2026-11-14)
+
+Docs only: CLAUDE.md `## KV2` → "KV2 architecture exceptions and rules (K1)". Decisions taken here (the plan left them open):
+- existing permission groups are reused for the new objects (Production for requests/lines/runs, Plans for meal + operational
+  plans, Deliveries.Receive for the transfer receive, Stock.View for the store, MaterialReturns for both return kinds,
+  MealDistributions.Confirm for approve/dispatch/deliver) - fewer new strings, none renamed;
+- new strings: Destinations.View/Manage (K4), MealDistributions.OverrideBatch (K8, BRD MB-5), and the §C.4 delete set (K9);
+- every new header carries KitchenId + non-null SeasonId (scope by one overload per type).
+No code, no gate change.

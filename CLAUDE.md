@@ -5270,3 +5270,61 @@ from K2 on.
   `UseTransaction`s the kitchen command's transaction. Only the kitchen contract implementation may call it.
 - **Retired proof runners (K0):** `run.mjs` `RETIRED` lists the runners whose purpose was a removed kitchen feature; never run or
   re-add them - the kv2 runner proves the replacements.
+
+### KV2 architecture exceptions and rules (K1)
+
+- **ADR-KV2-1 - one synchronous Inventory contract for kitchen stock.** A run must deduct ingredients and create its meal batch in
+  one transaction (BRD PR-3), which an outbox event (post-commit) cannot do. So "cross-module writes are integration events" has
+  exactly ONE written exception: `Inventory.Contracts.Kitchen.IKitchenStockPosting`, implemented in `Inventory.Application`
+  (beside `DocumentPosting`, registered by type name from `InventoryModule`, D-8). Its implementation calls ONLY
+  `DocumentPosting.SubmitAsync` / `ReceiveAsync` / `CancelAsync` and `StockPoster.ReadAsync` on an `InventoryDbContext` opened by
+  `KitchenInventoryScope` on the kitchen's connection and transaction - so Inventory's own validation, moving average, ledger
+  trigger and outbox rows run unchanged, and one commit or one rollback covers both schemas. Kitchen never reads or writes an
+  `inv` table; Inventory never writes `kit`. No `TransactionScope`, no two-phase commit. A second synchronous cross-module write
+  needs its own written ADR - never widen this one.
+- **ADR-KV2-2 - BR-007 exception for Kitchen (D8: everything can be deleted).** Kitchen rows are hard-deleted by ONE engine,
+  `KitchenDeleteEngine` (preview → reason → cascade → snapshot → cancel the V3 documents → purge → recalculate → `DeletionLog`,
+  one transaction). The insert-only `kit` tables keep their triggers; the engine deletes through `kit.purge_rows(table, ids[])`
+  (SECURITY DEFINER), which sets the transaction-local `kit.purge = on` that the triggers allow. `inv` ledger rows are NEVER
+  deleted - the engine cancels the V3 document through `IKitchenStockPosting.Cancel` (exact reversal at the original rates).
+  Every delete writes `kit.DeletionLog` with a JSON snapshot of every deleted row. No other kitchen code path deletes a
+  business row (draft-line removal included goes through the engine or is a recorded exception in this section).
+- **ADR-KV2-3 - the kitchen data reset.** `KV2Reset` deletes every transactional `kit` row (their product/batch ids dangle after
+  `INV3_P1_Reset`); kitchens, staff, seasons, season sponsors and meal headers are kept. Forward-only; the K0 dump is the
+  rollback; guarded in production by `AMS_ALLOW_DATA_RESET=1` (run.sh, above).
+- **V4 - `KitchenSeasonClosedHandler` / `KitchenSeasonActivatedHandler` (Inventory) are kept on purpose:** they deactivate /
+  reactivate the kitchen store warehouse when a season closes / activates. INV3 removed every other kitchen handler; these two
+  are the store lifecycle, not kitchen stock.
+- **V8 - `StockDocumentSubmitted` is published for every submit**, kitchen documents included (one SI per run). A consumer
+  filters by `DocType`.
+- **Event types are never deleted (F14):** `MaterialsIssuedToKitchen` / `MaterialsReturnedFromKitchen` stay compiled as
+  `[Obsolete]` types with no handler; `KitchenPurchaseRequested` only gains nullable properties.
+- **The kitchen store:** one V3 warehouse per kitchen (`Warehouses.KitchenId`, `RequireReceiving = true`), recorded on
+  `kit.Kitchens.StoreWarehouseId`. Raw materials exist only in the V3 ledger; cooked meals only in `kit.MealBatches` + the meal
+  ledger.
+- **Scope:** every new kitchen header carries `KitchenId` (and `SeasonId`, non-null) so one `ApplyKitchenScope` overload per
+  type narrows it. AMS0002 watched set (kitchen) from K2: `MaterialRequest`, `MaterialWriteOff`, `MealBatch`, `MealTransaction`,
+  `MealDistribution`, `MealWaste`, `Season`, `ProductionExtra`, + `ProductionRequest`, `ProductionLine`, `ProductionRun`,
+  `SeasonMealPlan`, `OperationalPlan`, `KitchenReturn`, `DeletionLog`; the dropped `KitchenStock`, `KitchenStockTransaction`,
+  `KitchenDelivery`, `ProductionPlan`, `ProductionOrder`, `KitchenMaterialReturn` go. A positive control is run when the set
+  changes (the LR "misspelt anchor" lesson).
+- **Locks (F15):** every handler that changes a line's materials or produced quantity takes `KitchenReadinessLock` (the kitchen
+  advisory key) before its first write; the kitchen row lock (`EnsureKitchenWritableAsync`) before that; `check-readiness-lock.mjs`
+  enforces it on the new handlers (K2).
+- **Permissions (strings never renamed):** existing groups are reused - `Kitchen.Production.*` (requests, lines, runs; Produce =
+  confirm a run), `Kitchen.Plans.*` (meal plans + operational plans), `Kitchen.Deliveries.Receive` (receive a transfer into the
+  store), `Kitchen.Stock.View` (`/api/kitchen/store`), `Kitchen.MaterialReturns.*` (line and general returns),
+  `Kitchen.MealDistributions.Confirm` (approve, dispatch, deliver). New: `Kitchen.Destinations.View` / `.Manage` (K4),
+  `Kitchen.MealDistributions.OverrideBatch` (K8), and the D8 set (K9): `Kitchen.{Requests, Production, Plans, Meals,
+  MaterialRequests, MaterialWriteOffs, MaterialReturns, MealDistributions, MealWaste, Extras, Masters}.Delete`,
+  `Kitchen.Delete.WithEffects` (dangerous), and Admin-only `Kitchen.Delete.ClosedSeason`, `Kitchen.Delete.Season`,
+  `Kitchen.Delete.Kitchen`. Grants only through `KitchenRoleSeeder.GrantOnceAsync` marker steps (V1 lists stay frozen):
+  KitchenManager gets the group deletes + WithEffects + Destinations + OverrideBatch; Cook gets Destinations.View; Admin gets all
+  (the dynamic Admin seed). Every phase that adds permissions updates `lib.mjs`, `cloud-verify.sh`, `cloud-fresh-check.sh` and
+  `deploy/migrate/expect.env` (E6).
+- **Error codes (KV2):** fixed-text codes get ar + en resx entries as they land (`check-resx.mjs`); parameterized ones use
+  `Args`. The families: `Line.*` (status, locked quantity, materials), `Run.*` (exceeds max producible, variance reason),
+  `Plan.*` (operational plan status/dates, `Plan.MissedReasonInvalid`), `MealPlan.*`, `Recipe.*` (frozen version, mode/yield),
+  `Request.*` (season required, inactive season), `Supply.*`, `Return.ExceedsLineBalance`, `Destination.*`,
+  `MealDistribution.*` (lifecycle), `Delete.PlanChanged`, `Delete.CascadeRequired`, `Delete.StockUsedElsewhere`,
+  `Delete.SeasonClosed`, `KitchenStock.*` (the contract's own: `KitchenStock.StoreMissing`, `KitchenStock.Insufficient`).
