@@ -25,9 +25,11 @@ public sealed record StockBalanceRow(Guid Id, string? Code, string NameAr, decim
 public sealed record StockBalanceReport(DateOnly AsOf, string GroupBy, decimal TotalValue, int TotalCount, IReadOnlyList<StockBalanceRow> Rows);
 
 /// <summary><see cref="GroupBy"/>: item (default) | template | group | warehouse. <see cref="AsOf"/> before today sums the
-/// ledger; today (or none) reads the balances.</summary>
+/// ledger; today (or none) reads the balances. INV3-W AF-10: <see cref="ItemIds"/> (≤ 200) narrows to those items; a
+/// template's id takes in its variants.</summary>
 public sealed record GetStockBalanceQuery(
-    Guid? WarehouseId, Guid? GroupId, bool BelowMinimum, string? GroupBy, DateOnly? AsOf, int? Page, int? PageSize, bool Export = false)
+    Guid? WarehouseId, Guid? GroupId, bool BelowMinimum, string? GroupBy, DateOnly? AsOf, int? Page, int? PageSize, bool Export = false,
+    IReadOnlyList<Guid>? ItemIds = null)
     : IQuery<StockBalanceReport>;
 
 public sealed record LowStockRow(Guid ItemId, string ItemCode, string ItemNameAr, Guid WarehouseId, string WarehouseNameAr, decimal Qty, decimal MinQty, decimal Shortfall);

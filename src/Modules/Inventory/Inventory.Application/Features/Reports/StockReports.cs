@@ -109,6 +109,7 @@ internal sealed class GetStockBalanceValidator : AbstractValidator<GetStockBalan
         this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
         RuleFor(q => q.GroupBy).Must(g => g is null || GroupBys.Contains(g, StringComparer.OrdinalIgnoreCase)).WithMessage("التجميع: item أو template أو group أو warehouse.");
         RuleFor(q => q.AsOf).Must(d => d is null || d.Value.Year is >= 2000 and <= 2100).WithMessage("التاريخ خارج النطاق.");
+        RuleFor(q => q.ItemIds).Must(ids => ids is null || ids.Count <= 200).WithMessage("حد الأصناف في الطلب 200.");
     }
 }
 
@@ -151,6 +152,15 @@ internal sealed class GetStockBalanceHandler(InventoryDbContext db, IWarehouseCo
         {
             HashSet<Guid> inGroup = [.. await db.Items.Where(i => groups.Contains(i.ItemGroupId)).Select(i => i.Id).ToListAsync(ct)];
             keys = [.. keys.Where(k => inGroup.Contains(k.ItemId))];
+        }
+
+        // INV3-W AF-10: the item list's column and the item page read the balances of named items (a template = its variants).
+        if (q.ItemIds is { Count: > 0 } wanted)
+        {
+            Guid[] ids = [.. wanted.Distinct()];
+            HashSet<Guid> named = [.. await db.Items.Where(i => ids.Contains(i.Id) || i.VariantOfId != null && ids.Contains(i.VariantOfId.Value))
+                .Select(i => i.Id).ToListAsync(ct)];
+            keys = [.. keys.Where(k => named.Contains(k.ItemId))];
         }
 
         Guid[] itemIds = [.. keys.Select(k => k.ItemId).Distinct()];

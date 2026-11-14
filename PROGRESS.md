@@ -19125,3 +19125,20 @@ empty on the fresh database ✔; CLAUDE.md `## INV3` ✔; this PROGRESS with the
 - **Gates:** build `-warnaserror` 0; `format-check.sh` 0.
 - **Follow-up:** `ETag` added to the CORS exposed headers (`Api/DI.cs`), so a cross-origin web can read a write's new
   version (the dev server proxies `/api`, same origin).
+
+## INV3-W AF-10 - stock-balance by item (2026-11-14)
+
+- **Why:** W3's balance column on «الأصناف» and the item page's «الرصيد» tab need balances for named items. The report had
+  only warehouse / group / below-minimum filters and a 200-row page cap - a missing contract (plan stop condition). The
+  owner chose to add it now rather than defer the balances to W5.
+- **What:** `GetStockBalanceQuery.ItemIds` (appended last, nullable): ≤ 200 (400 above), an item id or a template id (its
+  variants), applied after the warehouse scope and the group filter; the totals count the narrowed rows. Endpoint
+  `?itemIds=` (repeated), gate unchanged (`Reports.View` or `Stock.View`).
+- **Proof** (`run.mjs webaf`, observed `webaf: 11/11 pass`), AF-10.1 in a fresh warehouse holding tea 3, coffee 5 and one
+  variant 2:
+  - no filter gives 3 rows; `itemIds=tea` gives only `tea:3`, with a total of 1; two ids give 2 rows;
+  - the template id with `groupBy=template` gives `tpl:2`;
+  - coffee with `groupBy=warehouse` gives `wh:5`;
+  - an unknown id gives 0 rows.
+- **Gates:** build `-warnaserror` 0; `format-check.sh` 0.
+

@@ -155,5 +155,32 @@ export default async function webaf(admin) {
     eq(statuses.join(' | '), '204 | 409 Doc.Stale', 'one wins, one is stale');
   });
 
+  // ---- AF-10: stock-balance itemIds (the item list's column and the item page's balances) ----
+  await s.proof('AF-10.1', 'stock-balance?itemIds= narrows to named items; a template id takes in its variants; groupBy=warehouse works with it', async () => {
+    const wh10 = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPW-B-${t}`, nameAr: `KPROOF مخزن أرصدة ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF' })).id;
+    const coffee = await plainItem(admin, `KPROOF بن ويب ${t}`, g, piece, `KPW-C-${t}`);
+    const tpl = (await api('GET', `/api/inventory/items?search=KPW-T-${t}&kind=Template`, admin))[0].id;
+    const variant = (await api('GET', `/api/inventory/items?templateId=${tpl}`, admin))[0].id;
+    const ob = await api('POST', '/api/inventory/opening-balances', admin, {
+      header: header({ targetWarehouseId: wh10 }),
+      lines: [line(tea, 3, { rate: 4 }), line(coffee, 5, { rate: 9 }), line(variant, 2, { rate: 6 })],
+    });
+    await api('POST', `/api/inventory/opening-balances/${ob.id}/submit`, admin, {});
+    const base = `/api/inventory/reports/stock-balance?warehouseId=${wh10}`;
+    const all = await api('GET', base, admin);
+    eq(all.rows.length, 3, 'three items in the warehouse');
+    const one = await api('GET', `${base}&itemIds=${tea}`, admin);
+    eq(one.rows.map((r) => `${r.id}:${r.qty}`).join(), `${tea}:3`, 'only the tea row');
+    eq(one.totalCount, 1, 'the total counts the narrowed rows');
+    const two = await api('GET', `${base}&itemIds=${tea}&itemIds=${coffee}`, admin);
+    eq(two.rows.length, 2, 'two named items');
+    const byTpl = await api('GET', `${base}&itemIds=${tpl}&groupBy=template`, admin);
+    eq(byTpl.rows.map((r) => `${r.id}:${r.qty}`).join(), `${tpl}:2`, 'a template id takes in its variant');
+    const byWh = await api('GET', `/api/inventory/reports/stock-balance?itemIds=${coffee}&groupBy=warehouse`, admin);
+    eq(byWh.rows.map((r) => `${r.id}:${r.qty}`).join(), `${wh10}:5`, 'per warehouse for one item');
+    const none = await api('GET', `${base}&itemIds=${crypto.randomUUID()}`, admin);
+    eq(none.rows.length, 0, 'an unknown id gives no rows, not an error');
+  });
+
   return s.results;
 }

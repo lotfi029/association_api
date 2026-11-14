@@ -40,8 +40,8 @@ internal sealed class ReportEndpoints : IEndpoint
         r.MapGet("/stock-balance", async (
             IQueryHandler<GetStockBalanceQuery, StockBalanceReport> handler, ICurrentUser user, HttpContext http, CancellationToken ct,
             Guid? warehouseId = null, Guid? groupId = null, bool belowMinimum = false, string? groupBy = null, DateOnly? asOf = null,
-            int? page = null, int? pageSize = null, string? format = null) =>
-            await Respond(user, format, export => handler.HandleAsync(new GetStockBalanceQuery(warehouseId, groupId, belowMinimum, groupBy, asOf, page, pageSize, export), ct),
+            int? page = null, int? pageSize = null, string? format = null, Guid[]? itemIds = null) =>
+            await Respond(user, format, export => handler.HandleAsync(new GetStockBalanceQuery(warehouseId, groupId, belowMinimum, groupBy, asOf, page, pageSize, export, itemIds), ct),
                 Csv.Balance, "stock-balance", rep => http.Response.Headers["X-Total-Count"] = rep.TotalCount.ToString(System.Globalization.CultureInfo.InvariantCulture)))
             // INV3-W AF-7: the balances replaced /stock, so Stock.View still reads them (the Storekeeper, and retirement lines).
             .RequireAnyPermission(InventoryPermissions.Reports.View, InventoryPermissions.Stock.View);
