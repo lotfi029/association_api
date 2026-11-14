@@ -103,3 +103,14 @@ internal static class DeleteErrors
     public static readonly Error ReasonRequired = Error.BadRequest("Delete.ReasonRequired", "A reason is required to delete.");
     public static readonly Error WithEffectsRequired = Error.Forbidden("Delete.WithEffectsRequired", "This delete cancels inventory documents - it needs Kitchen.Delete.WithEffects.");
 }
+
+internal static class MasterErrors
+{
+    public static readonly Error NameTaken = Error.Conflict("Master.NameTaken", "The name is already used.");
+    public static readonly Error CategoryNotFound = Error.NotFound("MealCategory.NotFound", "Meal category not found.");
+    public static readonly Error CategoryInactive = Error.Conflict("MealCategory.Inactive", "The meal category is inactive.");
+    public static readonly Error ItemNotFound = Error.NotFound("Recipe.ItemNotFound", "The item was not found in Inventory.");
+    public static readonly Error ItemInactive = Error.Conflict("Recipe.ItemInactive", "The item is inactive.");
+    public static readonly Error UnitNotConvertible = Error.Conflict("Recipe.UnitNotConvertible", "The unit doesn't convert to the item's stock unit.");
+    public static readonly Error IngredientNotFound = Error.NotFound("Recipe.IngredientNotFound", "Recipe ingredient not found.");
+}

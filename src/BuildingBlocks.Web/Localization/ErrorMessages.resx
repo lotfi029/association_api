@@ -2632,4 +2632,28 @@
   <data name="KitchenDev.UnknownOp" xml:space="preserve">
     <value>عملية تطوير غير معروفة.</value>
   </data>
+  <data name="Master.NameTaken" xml:space="preserve">
+    <value>الاسم مستخدم بالفعل.</value>
+  </data>
+  <data name="MealCategory.NotFound" xml:space="preserve">
+    <value>تصنيف الوجبة غير موجود.</value>
+  </data>
+  <data name="MealCategory.Inactive" xml:space="preserve">
+    <value>تصنيف الوجبة غير نشط.</value>
+  </data>
+  <data name="Recipe.ItemNotFound" xml:space="preserve">
+    <value>الصنف غير موجود في المخزون.</value>
+  </data>
+  <data name="Recipe.ItemInactive" xml:space="preserve">
+    <value>الصنف غير نشط.</value>
+  </data>
+  <data name="Recipe.UnitNotConvertible" xml:space="preserve">
+    <value>الوحدة لا تتحول إلى وحدة مخزون الصنف.</value>
+  </data>
+  <data name="Recipe.IngredientNotFound" xml:space="preserve">
+    <value>مكوّن الوصفة غير موجود.</value>
+  </data>
+  <data name="Season.HasProduction" xml:space="preserve">
+    <value>تم إنتاج وجبات في هذا الموسم ولا يمكن إلغاؤه - أغلقه بدلًا من ذلك.</value>
+  </data>
 </root>

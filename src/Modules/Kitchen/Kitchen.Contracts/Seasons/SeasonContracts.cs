@@ -2,24 +2,30 @@ using BuildingBlocks.Messaging;
 
 namespace Kitchen.Contracts.Seasons;
 
-/// <summary>SE-A1 (N1): <see cref="Status"/> is Planned | Active | Closed.</summary>
+/// <summary>SE-A1 (N1), KV2 (SE-2): <see cref="Status"/> is Planned | Active | Closed | Cancelled.</summary>
 public sealed record SeasonSummary(
     Guid Id, string Code, string NameAr, Guid KitchenId, string? KitchenNameAr, DateOnly StartDate, DateOnly EndDate, string Status,
     DateTime? ClosedAtUtc);
 
 public sealed record SeasonDetail(
     Guid Id, string Code, string NameAr, Guid KitchenId, string? KitchenNameAr, DateOnly StartDate, DateOnly EndDate, string Status,
-    DateTime? ClosedAtUtc, Guid? ClosedByEmployeeId, string? CloseNotes, bool KitchenIsActive);
+    DateTime? ClosedAtUtc, Guid? ClosedByEmployeeId, string? CloseNotes, bool KitchenIsActive,
+    string? Description = null, Guid? CarryOverToSeasonId = null, string? CancelReason = null);
 
 public sealed record GetSeasonsQuery(Guid? KitchenId, string? Status) : IQuery<IReadOnlyList<SeasonSummary>>;
 
 public sealed record GetSeasonQuery(Guid Id) : IQuery<SeasonDetail>;
 
 /// <summary>N5: a new season starts Planned.</summary>
-public sealed record CreateSeasonCommand(Guid KitchenId, string NameAr, DateOnly StartDate, DateOnly EndDate) : ICommand<Guid>;
+public sealed record CreateSeasonCommand(Guid KitchenId, string NameAr, DateOnly StartDate, DateOnly EndDate, string? Description = null) : ICommand<Guid>;
 
 /// <summary>Planned only.</summary>
-public sealed record UpdateSeasonCommand(Guid Id, string NameAr, DateOnly StartDate, DateOnly EndDate) : ICommand;
+public sealed record UpdateSeasonCommand(Guid Id, string NameAr, DateOnly StartDate, DateOnly EndDate, string? Description = null) : ICommand;
+
+/// <summary>KV2 (SE-6): only a season that produced nothing (no confirmed run); its open plans and lines are cancelled.</summary>
+public sealed record CancelSeasonCommand(Guid Id, string Reason) : ICommand;
+
+public sealed record CancelSeasonRequest(string Reason);
 
 /// <summary>N6: no other Active season for the kitchen; reactivates the kitchen and its store(s).</summary>
 public sealed record ActivateSeasonCommand(Guid Id) : ICommand;

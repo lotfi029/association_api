@@ -63,9 +63,30 @@ run(async () => {
       });
   }
 
-  // Meal + recipe: KV2-K2 removed /api/meals (410); the KV2 meal + recipe-version routes (/api/kitchen/meals) arrive in K4,
-  // which re-adds this block on them.
-  log('meals: skipped until KV2-K4 (/api/kitchen/meals + recipe versions)');
+  // Meal + recipe (KV2-K4, D-11): /api/kitchen/meals + a Per Batch recipe version (yield = the meal's yieldServings,
+  // quantityPerYield = the per-batch quantity), made current. Find-or-create by meal name; a meal that already has a current
+  // version is left alone.
+  for (const m of readKproof('meals.json')) {
+    const mealId = await getOrCreate(token, `meal ${m.nameAr}`,
+      `/api/kitchen/meals${all}`, (x) => x.nameAr === m.nameAr, '/api/kitchen/meals',
+      { nameAr: m.nameAr, categoryId: null, unitLabel: 'وجبة', shelfLife: m.shelfLifeHours, shelfLifeUnit: 'Hours', description: 'CLOUD-0A test meal' });
+    const detail = await call('GET', `/api/kitchen/meals/${mealId}`, { token });
+    if (detail.meal.currentVersionId) {
+      log(`exists  recipe ${detail.meal.currentVersionCode} of ${m.nameAr}`);
+      continue;
+    }
+    const version = await call('POST', `/api/kitchen/meals/${mealId}/recipe-versions`, {
+      token, body: { nameAr: `وصفة ${m.nameAr}`, mode: 'PerBatch', yieldServings: m.yieldServings, copyFromVersionId: null },
+    });
+    for (const ing of m.ingredients) {
+      const itemId = productIds[ing.sku] ?? fail(`unknown ingredient sku ${ing.sku}`);
+      await call('POST', `/api/kitchen/recipe-versions/${version.id}/ingredients`, {
+        token, body: { itemId, uomId: null, qty: ing.quantityPerYield, notes: null },
+      });
+    }
+    await call('POST', `/api/kitchen/recipe-versions/${version.id}/activate`, { token });
+    log(`created recipe (${m.ingredients.length} ingredients) for ${m.nameAr}`);
+  }
 
   const users = readKproof('users.json').users;
   const userFor = (role) => users.find((u) => u.role === role) ?? fail(`no KPROOF user for role ${role}`);

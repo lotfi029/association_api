@@ -40,13 +40,20 @@ internal sealed class SeasonEndpoints : IEndpoint
 
         seasons.MapPut("/{id:guid}", async (Guid id, UpdateSeasonRequest request, ICommandHandler<UpdateSeasonCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new UpdateSeasonCommand(id, request.NameAr, request.StartDate, request.EndDate), ct);
+            Result result = await handler.HandleAsync(new UpdateSeasonCommand(id, request.NameAr, request.StartDate, request.EndDate, request.Description), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Seasons.Manage);
 
         seasons.MapPost("/{id:guid}/activate", async (Guid id, ICommandHandler<ActivateSeasonCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new ActivateSeasonCommand(id), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Seasons.Manage);
+
+        // KV2 (SE-6): cancel a season that produced nothing.
+        seasons.MapPost("/{id:guid}/cancel", async (Guid id, CancelSeasonRequest request, ICommandHandler<CancelSeasonCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new CancelSeasonCommand(id, request.Reason), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Seasons.Manage);
 
@@ -93,7 +100,7 @@ internal sealed class SeasonEndpoints : IEndpoint
         }).RequirePermission(KitchenPermissions.Seasons.Manage);
     }
 
-    private sealed record UpdateSeasonRequest(string NameAr, DateOnly StartDate, DateOnly EndDate);
+    private sealed record UpdateSeasonRequest(string NameAr, DateOnly StartDate, DateOnly EndDate, string? Description = null);
 
     private sealed record AddSponsorRequest(Guid SupplierId, string Role, string? ContributionAr, decimal? PledgedAmount, string? Notes);
 

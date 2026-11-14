@@ -5,9 +5,9 @@ After a restart: read this file, `git log -5`, `git status`, then the plan row o
 
 ## Current
 
-- **Phase:** K3 done → K4 next
-- **Last commit:** `cfdd633` KV2-K2 (K3 commit follows)
-- **Next action:** K4 - masters: meal categories, meals (− sponsor), recipe versions (per meal / per batch, freeze), destinations, kitchen ↔ store link read, season fields; Destinations permissions + count files (E6); re-add the meal part of kproof-data (D-11); `kv2 k4`.
+- **Phase:** K4 done → K5 next
+- **Last commit:** `a2ac1a8` KV2-K3 (K4 commit follows)
+- **Next action:** K5 - meal plans (auto-create), operational plans (CRUD, approve, cancel, missed reason, history), the §8 calculator, PlanEndJob (D7) + dev `plan-end?asOf=` route (404 under Production), the late-production hook, planning overview + schedule; `kv2 k5` (BRD §8.4 steps 1–6).
 
 ## Environment (cloud container)
 
@@ -70,6 +70,5 @@ node scripts/kproof/inv3/run.mjs                 # INV3 regression, every phase
 
 ## Open items
 
-- K4: re-add the meal + recipe part of `kproof-data.mjs` on `/api/kitchen/meals` (D-11).
 - **KZ (owner request, mid-run):** after the plan, review the implementation with TWO agents - one briefed on the plan, one with
   no plan context - focused on performance and security; fix what they find, record it in the run report.

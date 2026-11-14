@@ -5359,3 +5359,14 @@ from K2 on.
 - **A kitchen store:** one active per kitchen, `RequireReceiving` always on (Inventory enforces both).
 - **Development-only routes** live under `/api/kitchen/dev` (`KitchenDevEndpoints`, not mapped outside Development, Admin only);
   the kv2 proofs drive the contract through them.
+
+### KV2-K4 corrections (masters)
+
+- **Recipe versions are the recipe.** A version holds its ingredient quantities in any V3 unit with the conversion factor frozen
+  on the row (requirement = qty × factor stock units); Per Meal = per serving, Per Batch = per batch of `YieldServings`. One current
+  version per meal (partial unique index - switch with two saves). A version used by a production line (K6) or frozen by hand
+  never changes; the way to change it is a copy (`copyFromVersionId`). Removing an ingredient of a not-frozen version is a
+  recorded draft-configuration exception to BR-007.
+- **Masters are org-wide:** meal categories and meals on `Kitchen.Meals.*`, destinations on `Kitchen.Destinations.*` (new, 197 in the
+  catalog). An inactive category already on a meal stays on it; a new pick must be active.
+- **A season's own state is checked before its neighbours** (activate refuses a Closed / Cancelled season with `Season.Closed`).

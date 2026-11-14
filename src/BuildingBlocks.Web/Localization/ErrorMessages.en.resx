@@ -2620,4 +2620,28 @@
   <data name="KitchenDev.UnknownOp" xml:space="preserve">
     <value>Unknown op.</value>
   </data>
+  <data name="Master.NameTaken" xml:space="preserve">
+    <value>The name is already used.</value>
+  </data>
+  <data name="MealCategory.NotFound" xml:space="preserve">
+    <value>Meal category not found.</value>
+  </data>
+  <data name="MealCategory.Inactive" xml:space="preserve">
+    <value>The meal category is inactive.</value>
+  </data>
+  <data name="Recipe.ItemNotFound" xml:space="preserve">
+    <value>The item was not found in Inventory.</value>
+  </data>
+  <data name="Recipe.ItemInactive" xml:space="preserve">
+    <value>The item is inactive.</value>
+  </data>
+  <data name="Recipe.UnitNotConvertible" xml:space="preserve">
+    <value>The unit doesn't convert to the item's stock unit.</value>
+  </data>
+  <data name="Recipe.IngredientNotFound" xml:space="preserve">
+    <value>Recipe ingredient not found.</value>
+  </data>
+  <data name="Season.HasProduction" xml:space="preserve">
+    <value>Something was produced in this season; it can't be cancelled - close it instead.</value>
+  </data>
 </root>

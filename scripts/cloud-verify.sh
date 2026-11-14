@@ -15,13 +15,13 @@ source "$(dirname "${BASH_SOURCE[0]}")/cloud-common.sh"
 cd "$REPO_ROOT"
 require_secret_vars
 
-EXPECTED_CATALOG=195  # INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 OpeningBalances.* (4), Adjustments.Approve, Receipts.OverReceive. INV3 P2: +3 Inventory.ItemAttributes.*. INV2-S6: -29 old document permissions. INV2-S2 (217): +9 Inventory.StockEntries.* / StockCounts.* (S6 removes the old document permissions). LR L1: +4 Lending.View/Manage, Retirement.Request/Approve. FC A4 (release 2): +1 Inventory.Beneficiaries.Export (FC A1 release 1: 203). BS-A1: −6 (Needs); BS-A3: +2 Attachments.View/.Manage; BS-A4: +1 Inventory.Beneficiaries.Delete; FAM-A2: +2 Members.Health, Restructure
+EXPECTED_CATALOG=197  # KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 OpeningBalances.* (4), Adjustments.Approve, Receipts.OverReceive. INV3 P2: +3 Inventory.ItemAttributes.*. INV2-S6: -29 old document permissions. INV2-S2 (217): +9 Inventory.StockEntries.* / StockCounts.* (S6 removes the old document permissions). LR L1: +4 Lending.View/Manage, Retirement.Request/Approve. FC A4 (release 2): +1 Inventory.Beneficiaries.Export (FC A1 release 1: 203). BS-A1: −6 (Needs); BS-A3: +2 Attachments.View/.Manage; BS-A4: +1 Inventory.Beneficiaries.Delete; FAM-A2: +2 Members.Health, Restructure
 declare -A EXPECTED_CLAIMS=(
-  [Admin]=195 [Storekeeper]=23 [InventoryManager]=68 [KitchenManager]=48
-  [Cook]=26 [HR]=27 [Manager]=7 [Employee]=3
+  [Admin]=197 [Storekeeper]=23 [InventoryManager]=68 [KitchenManager]=50
+  [Cook]=27 [HR]=27 [Manager]=7 [Employee]=3
   [FinanceManager]=41 [Accountant]=25 [LoansOfficer]=3
 )
-EXPECTED_KIT_TABLES=33
+EXPECTED_KIT_TABLES=37  # KV2-K2: the rebuilt kitchen (plan §C.2)
 EXPECTED_INV_TABLES=29  # INV3 P3: the ERD set (engine, 5 documents in StockDocuments, Attachments merged). INV3 P2: -3 (Products, ProductCategories, ProductStockLevels) Items, ItemGroups, ItemReorderLevels replace them, +6 new masters; P3 replaces the engine, P7 = 29. INV2: +5 (S1: StockEntries, StockEntryItems, StockCounts, StockCountItems, Attachments), -15 to inv_legacy (S5). LR L1: 38
 EXPECTED_FIN_TABLES=34
 

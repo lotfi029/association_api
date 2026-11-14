@@ -10,7 +10,7 @@ namespace Kitchen.Infrastructure.Access;
 /// is no WBF source to cite.</summary>
 internal sealed class KitchenPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 53;
+    public int ExpectedCount => 55; // KV2-K4: + Destinations.View/Manage
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -31,6 +31,7 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         .. DeclareSeasons(),
         .. DeclareCosting(),
         .. DeclareExtras(),
+        .. DeclareDestinations(),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareKitchens() =>
@@ -154,6 +155,12 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         Def(KitchenPermissions.Extras.Approve, "Extras", "Approve", "اعتماد المواد الإضافية فوق الحد",
             isDangerous: true, impliedBy: KitchenPermissions.Extras.View),
         Def(KitchenPermissions.Extras.Cancel, "Extras", "Cancel", "إلغاء أو تخفيض مادة إضافية", impliedBy: KitchenPermissions.Extras.View),
+    ];
+
+    private static IReadOnlyList<PermissionDefinition> DeclareDestinations() =>
+    [
+        Def(KitchenPermissions.Destinations.View, "Destinations", "View", "عرض جهات التوزيع"),
+        Def(KitchenPermissions.Destinations.Manage, "Destinations", "Manage", "إدارة جهات التوزيع", impliedBy: KitchenPermissions.Destinations.View),
     ];
 
     private static PermissionDefinition Def(

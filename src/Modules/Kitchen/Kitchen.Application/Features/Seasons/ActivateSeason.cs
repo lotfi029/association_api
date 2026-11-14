@@ -46,6 +46,12 @@ internal sealed class ActivateSeasonHandler(KitchenDbContext db, IKitchenContext
             return scope;
         }
 
+        // KV2: the season's own state first - a Closed or Cancelled season is refused for what it is, not for its neighbour.
+        if (season.Status is SeasonStatus.Closed or SeasonStatus.Cancelled)
+        {
+            return Result.Failure(SeasonErrors.Closed);
+        }
+
         bool otherActive = await db.Seasons.ApplyKitchenScope(kitchenContext)
             .AnyAsync(s => s.KitchenId == season.KitchenId && s.Id != season.Id && s.Status == SeasonStatus.Active, ct);
         if (otherActive)

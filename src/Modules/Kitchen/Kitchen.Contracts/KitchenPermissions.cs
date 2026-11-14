@@ -158,4 +158,11 @@ public static class KitchenPermissions
         public const string Cancel = "Kitchen.Extras.Cancel";
     }
 
+
+    /// <summary>KV2-K4 (BRD MD-1, K6): distribution destinations - a master.</summary>
+    public static class Destinations
+    {
+        public const string View = "Kitchen.Destinations.View";
+        public const string Manage = "Kitchen.Destinations.Manage";
+    }
 }

@@ -19,7 +19,8 @@ const KITCHEN = join(ROOT, 'src', 'Modules', 'Kitchen');
 // KV2-K2: the KV2 helpers - LineReadiness (line status from its materials), PlanEvaluator (D7 / late production), the
 // delete engine - take the lock themselves or run only under a caller that has it.
 const HELPERS = new Set(['LineReadiness.cs', 'PlanEvaluator.cs', 'KitchenDeleteEngine.cs', 'LineMaterials.cs', 'KitchenStockPostingClient.cs']);
-const TRIGGERS = ['LineReadiness.RefreshAsync(', 'PlanEvaluator.ReevaluateAsync(', 'KitchenDeleteEngine.ExecuteAsync(', 'IKitchenStockPosting'];
+// The contract's WRITE calls (stock.Post*/Create*/Receive*/Cancel*) are triggers; its reads are not.
+const TRIGGERS = ['LineReadiness.RefreshAsync(', 'PlanEvaluator.ReevaluateAsync(', 'KitchenDeleteEngine.ExecuteAsync(', 'stock.Post', 'stock.Create', 'stock.Receive', 'stock.Cancel'];
 const WRITES = ['SaveChangesAsync(', 'ExecuteUpdateAsync(', 'ExecuteDeleteAsync(', 'ExecuteSql', 'SqlQuery', 'FOR UPDATE', 'DocumentNumbering.NextAsync(', 'stock.Post', 'stock.Create', 'stock.Receive', 'stock.Cancel'];
 const LOCK = 'KitchenReadinessLock.AcquireAsync(';
 // Produce does not refresh, but it takes stock row locks - it must take the readiness lock first as well.

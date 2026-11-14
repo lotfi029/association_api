@@ -19374,3 +19374,33 @@ k3: 8/8 pass
 **Gates:** build 0; format 0; resx 0 missing (all modules; + 5 codes); domain-throws ok; check-ledgers OK; readiness lock ok.
 **INV3 runner:** masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 15/15. Baseline of the pre-KV2 kproof suite saved
 to `docs/kv2-baseline/suite-k0.txt` (480 proofs, 371 pass, 109 already failing on the base) for KZ's comparison.
+
+## KV2-K4 — masters: categories, meals, recipe versions, destinations, store link, seasons (2026-11-14)
+
+- **Routes** (`Kitchen.Infrastructure/Endpoints/MasterEndpoints.cs`): `/api/kitchen/meal-categories` (list, create, rename, active),
+  `/api/kitchen/meals` (list with search/category, detail with versions, create, update, active), `/api/kitchen/meals/{id}/recipe-versions`
+  (create, optional copy), `/api/kitchen/recipe-versions/{id}` (detail, update, ingredients add/update/remove, activate, freeze),
+  `/api/kitchen/destinations` (list, create, update, active), `GET /api/kitchens/{id}/store`, `POST /api/kitchen/seasons/{id}/cancel`.
+- **Rules:** meal codes `MEAL_`, recipe codes `RCP_`; shelf life entered in hours or days, stored as hours; no sponsor on a meal
+  (D2, column dropped in K2); a version's ingredient quantity is in any unit that converts to the item's stock unit (V3 factor
+  frozen on the row); Per Meal = per serving, Per Batch = per batch of `YieldServings` (the per-serving figure is shown on every
+  line); one current version per meal (partial unique index, two saves); a frozen version refuses every edit (409
+  `Recipe.Frozen`) - a copy is the way to change it (RC-4); activating needs an ingredient. Season: description on create/update;
+  cancel only with no confirmed run (409 `Season.HasProduction`), cancelling its open plans and lines; activating a Closed or
+  Cancelled season is refused for itself first (a real ordering bug found by K4.9: it answered `Season.AlreadyActive` because
+  another season was active - fixed in `ActivateSeasonHandler`).
+- **Permissions (E6):** + `Kitchen.Destinations.View/Manage` (`KitchenPermissionSource.ExpectedCount` 55); `Seed.KitchenRolesV6`
+  grants KitchenManager both and the Cook View. Live: `catalog 197`, Admin 197, KitchenManager 50, Cook 27 (others unchanged) -
+  `lib.mjs`, `cloud-verify.sh` (+ kit tables 37), `cloud-fresh-check.sh`, `expect.env` updated.
+- **D-11 closed:** `kproof-data.mjs` creates the KPROOF meal + a current Per Batch recipe on the new routes («created recipe (4
+  ingredients) for KPROOF-كشري»; scopes ok).
+- The readiness-lock gate's contract trigger now matches only the contract's WRITE calls (`stock.Post/Create/Receive/Cancel`).
+
+**`node scripts/kproof/kv2/run.mjs k4`:** 10/10 - K4.1 category (dup name 409 `Master.NameTaken` «الاسم مستخدم بالفعل.»); K4.2
+`MEAL_0027`: 2 Days = 48 h, unit علبة, no sponsor (column count 0); K4.3 `RCP_0001 v1 PerMeal: rice 150 g × 0.001 = 0.15 kg, per serving
+0.15`, duplicate 409; K4.4 empty version → 409 `Recipe.NoIngredients`, current = v1; K4.5 `PerBatch yield 50: chicken 12.5 per batch =
+0.25 per serving`; K4.6 frozen → 409 `Recipe.Frozen` (add and update), copy `RCP_0004 v4: 3 ingredients, frozen false`; K4.7
+destination School→Hospital, inactive, bad type 400; K4.8 `store … requireReceiving true`, second store 409
+`Warehouse.KitchenStoreExists`, receiving off 409; K4.9 description round-trip, cancel (empty reason 400), status Cancelled, activate
+409 `Season.Closed`; K4.10 «أرز بالدجاج» per serving 0.15 / 0.25 / 0.02 / 0.03. k3 re-run 8/8.
+**Gates:** build 0; format 0; resx 0 missing; domain-throws ok; ledgers OK; lock ok. **INV3:** 7/7, 9/9, 6/6, 14/14, 7/7, 15/15.

@@ -34,6 +34,7 @@ internal static partial class KitchenRoleSeeder
     private const string SeedMarkerV4 = "Seed.KitchenRolesV4";
     private const string CostingCleanupMarkerV1 = "Seed.CostingCleanupV1";
     private const string SeedMarkerV5 = "Seed.KitchenRolesV5";
+    private const string SeedMarkerV6 = "Seed.KitchenRolesV6";
     private const string ExtrasApprove = "Kitchen.Extras.Approve";
 
     /// <summary>FIX-5: the donation-quote permissions, removed from the registry (the quote service is gone).</summary>
@@ -86,6 +87,18 @@ internal static partial class KitchenRoleSeeder
         await CleanupRemovedPermissionsAsync(db, timeProvider, logger, ct);
 
         await SeedV5ExtrasAsync(db, roleManager, registry, timeProvider, logger, ct);
+
+        // KV2-K4: distribution destinations (BRD MD-1). A fresh KitchenManager already holds both through V1's dynamic
+        // filter; on an existing database this grants them; the Cook gets View (it picks a destination on a distribution).
+        await GrantOnceAsync(
+            db, roleManager, registry, timeProvider, SeedMarkerV6,
+            "KV2-K4: present means KitchenManager (Kitchen.Destinations.View/Manage) and Cook (Kitchen.Destinations.View) " +
+            "were granted the destination permissions once.",
+            [
+                (KitchenRoleNames.KitchenManager, ["Kitchen.Destinations.View", "Kitchen.Destinations.Manage"]),
+                (KitchenRoleNames.Cook, ["Kitchen.Destinations.View"]),
+            ],
+            ct);
     }
 
     /// <summary>

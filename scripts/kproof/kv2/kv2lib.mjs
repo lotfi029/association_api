@@ -63,3 +63,20 @@ export async function world(admin) {
   log(`  world ${t}: kitchen ${kitchenId}, store ${store}, main ${main}, season ${season}`);
   return { t, kitchenId, store, main, season, items, units: { kg, l }, group: food };
 }
+
+/** The two acceptance meals, Per Meal recipes, current: «أرز بالدجاج» (rice 0.15, chicken 0.25, oil 0.02, onion 0.03) and «شوربة
+ *  عدس» (lentils 0.08, onion 0.02, oil 0.01) - per serving, stock units (kg / L). Shelf life 6 hours. */
+export async function acceptanceMeals(admin, w) {
+  const meal = async (nameAr, rows) => {
+    const id = (await api('POST', '/api/kitchen/meals', admin, { nameAr: `${nameAr} ${w.t}`, categoryId: null, unitLabel: 'وجبة', shelfLife: 6, shelfLifeUnit: 'Hours', description: 'KPROOF KV2' })).id;
+    const version = (await api('POST', `/api/kitchen/meals/${id}/recipe-versions`, admin, { nameAr: `وصفة ${nameAr}`, mode: 'PerMeal', yieldServings: 1, copyFromVersionId: null })).id;
+    for (const [item, qty] of rows) await api('POST', `/api/kitchen/recipe-versions/${version}/ingredients`, admin, { itemId: item, uomId: null, qty, notes: null });
+    await api('POST', `/api/kitchen/recipe-versions/${version}/activate`, admin, {});
+    return { id, version };
+  };
+  const i = w.items;
+  return {
+    riceChicken: await meal('أرز بالدجاج', [[i.rice, 0.15], [i.chicken, 0.25], [i.oil, 0.02], [i.onion, 0.03]]),
+    lentilSoup: await meal('شوربة عدس', [[i.lentils, 0.08], [i.onion, 0.02], [i.oil, 0.01]]),
+  };
+}

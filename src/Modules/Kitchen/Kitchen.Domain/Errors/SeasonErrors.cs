@@ -34,4 +34,8 @@ internal static class SeasonErrors
         Error.Conflict("Season.CloseBlocked", "The season cannot be closed until every blocker is resolved.")
         with
         { Extensions = new Dictionary<string, object?> { ["blockers"] = blockers } };
+
+    /// <summary>KV2 (SE-6): a season with confirmed production can't be cancelled - close it instead.</summary>
+    public static readonly Error HasProduction = Error.Conflict(
+        "Season.HasProduction", "Something was produced in this season; it can't be cancelled - close it instead.");
 }
