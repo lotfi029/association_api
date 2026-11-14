@@ -9,6 +9,7 @@ namespace Inventory.Domain.Batches;
 /// is the receipt history ("what a supplier did supply"), distinct from
 /// <c>Inventory.Domain.Suppliers.SupplierProduct</c>, the catalogue ("what a supplier can
 /// supply") - design doc §3.</summary>
+    
 internal sealed class ProductBatch : Entity, IAuditable
 {
     private ProductBatch()
