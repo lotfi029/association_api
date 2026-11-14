@@ -5228,5 +5228,13 @@ C8) - take the `pg_dump` first.** The INV2, CAT and UOM sections above describe 
     `GetDocumentQuery.DocType` is nullable for it.
   - **AF-5:** the document lists also take `purchaseOrderId` and `receiptKind` (Purchase|Donation). `DocumentSummary`
     gains `reason`, appended last. `/documents` already listed only the types the caller may view.
+  - **AF-8, stale-edit detection:** `DocumentDetail.version` (appended last) is the document row's `xmin`, sent as a
+    string. Every non-GET document route takes `If-Match: "<version>"`: `DocumentVersionFilter` (an endpoint filter on the
+    document groups) carries it to `DocumentLoad.ForWriteAsync`, which compares it after its `FOR UPDATE` read - a
+    mismatch is 409 `Doc.Stale`, a malformed value 400 `Doc.VersionInvalid`. **No header, no check** (internal callers,
+    the lending register, the API proofs). Each write answers the new version as `ETag`; a line write touches the
+    document (`MarkLinesChanged`), so lines move the version too. A new document write route goes through
+    `DocumentLoad.ForWriteAsync` and inherits the check; the code is `Doc.Stale`, not the plan's `Document.Stale`, to
+    match `Doc.NotFound`.
   - **Role proofs use `inv3lib.roleOnlyUser`** (`kproof.inv3w.<key>@local`, one role, no override). The dev role users
     collect per-user overrides from earlier proofs; the Storekeeper holds `Reports.View` and `StockCounts.*` that way.

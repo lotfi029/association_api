@@ -41,7 +41,8 @@ internal sealed class DocumentEndpoints : IEndpoint
     {
         foreach ((string route, string type, string view, string create, string submit, string cancel, string attach) in Types)
         {
-            RouteGroupBuilder g = app.MapGroup($"/api/inventory/{route}").WithTags("Inventory.Documents");
+            // INV3-W AF-8: every write by id checks If-Match and returns the new version as ETag.
+            RouteGroupBuilder g = app.MapGroup($"/api/inventory/{route}").WithTags("Inventory.Documents").AddEndpointFilter<Documents.DocumentVersionFilter>();
 
             g.MapGet("/", async (
                 IQueryHandler<GetDocumentsQuery, IReadOnlyList<DocumentSummary>> handler, HttpContext http, CancellationToken ct,

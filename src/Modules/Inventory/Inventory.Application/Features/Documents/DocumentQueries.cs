@@ -146,6 +146,8 @@ internal sealed class GetDocumentHandler(InventoryDbContext db, IWarehouseContex
             .Select(a => new DocumentAttachment(a.Id, a.Kind.ToString(), a.OriginalName, a.ContentType, a.SizeBytes, a.UploadedByEmployeeId, a.CreatedAtUtc))
             .ToListAsync(ct);
         bool twoStep = d.DocType == DocType.StockTransfer && await db.Warehouses.AnyAsync(w => w.Id == d.TargetWarehouseId && w.RequireReceiving, ct);
+        // INV3-W AF-8: the version a write names in If-Match (the row's xmin, as a string).
+        uint version = await db.StockDocuments.AsNoTracking().Where(x => x.Id == d.Id).Select(x => EF.Property<uint>(x, "xmin")).FirstAsync(ct);
 
         DocTypes.Gate gate = DocTypes.For(d.DocType);
         List<string> actions = [];
@@ -195,7 +197,7 @@ internal sealed class GetDocumentHandler(InventoryDbContext db, IWarehouseContex
                 x.l.ValuationRate, x.l.Amount, x.l.SystemQty, x.l.CountedQty, x.l.CountedQty is { } c && x.l.SystemQty is { } sq ? c - sq : null,
                 x.l.ReceivedQty, x.l.ReceivedQty is { } r ? x.l.Qty - r : null, x.l.ReturnAgainstLineId, x.l.PurchaseOrderLineId,
                 x.l.SerialNumbers, x.l.UnitIds, x.IsLendable, x.l.Notes))],
-            attachments, actions);
+            attachments, actions, version.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 }
 

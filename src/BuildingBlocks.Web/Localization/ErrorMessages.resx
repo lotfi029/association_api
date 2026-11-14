@@ -2407,4 +2407,10 @@
   <data name="Issue.FromKitchenStore" xml:space="preserve">
     <value>لا يُصرف لمستفيد من مخزن مطبخ.</value>
   </data>
+  <data name="Doc.Stale" xml:space="preserve">
+    <value>تم تعديل المستند من مستخدم آخر — أعد تحميله ثم أعد التعديل.</value>
+  </data>
+  <data name="Doc.VersionInvalid" xml:space="preserve">
+    <value>رقم نسخة المستند غير صالح.</value>
+  </data>
 </root>

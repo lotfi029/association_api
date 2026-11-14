@@ -2395,4 +2395,10 @@
   <data name="Issue.FromKitchenStore" xml:space="preserve">
     <value>Goods cannot be issued to a family from a kitchen store.</value>
   </data>
+  <data name="Doc.Stale" xml:space="preserve">
+    <value>The document was changed by someone else. Reload it and make your change again.</value>
+  </data>
+  <data name="Doc.VersionInvalid" xml:space="preserve">
+    <value>The document version (If-Match) is not valid.</value>
+  </data>
 </root>

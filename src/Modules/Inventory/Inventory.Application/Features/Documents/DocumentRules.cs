@@ -85,6 +85,13 @@ internal static class DocumentLoad
             return StockErrors.DocNotFound;
         }
 
+        // INV3-W AF-8: under the row lock - a write made from an older version is refused (409), never applied over the newer.
+        if (Infrastructure.Documents.DocumentWriteVersion.ExpectedFor(id) is { } expected
+            && expected != s.Db.Entry(doc).Property<uint>("xmin").CurrentValue)
+        {
+            return StockErrors.DocStale;
+        }
+
         Guid warehouseId = targetSide ? doc.TargetWarehouseId ?? doc.PrimaryWarehouseId : doc.PrimaryWarehouseId;
         Result gate = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(s.Db, s.Warehouses, warehouseId, ct);
         return gate.IsFailure ? StockErrors.DocNotFound : doc;

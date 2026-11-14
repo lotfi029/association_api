@@ -13,6 +13,11 @@ internal static class StockErrors
     public static readonly Error InsufficientPlain = Error.Conflict("Stock.Insufficient", "Not enough stock.");
 
     public static readonly Error DocNotFound = Error.NotFound("Doc.NotFound", "The document was not found.");
+
+    /// <summary>INV3-W AF-8: the <c>If-Match</c> version is not the document's current one (someone saved it since).</summary>
+    public static readonly Error DocStale = Error.Conflict("Doc.Stale", "The document was changed by someone else. Reload it.");
+
+    public static readonly Error DocVersionInvalid = Error.BadRequest("Doc.VersionInvalid", "The If-Match version is not valid.");
     public static readonly Error DocNotDraft = Error.Conflict("Doc.NotDraft", "Only a draft document can be changed.");
     public static readonly Error DocNotSubmitted = Error.Conflict("Doc.NotSubmitted", "Only a submitted document can do this.");
     public static readonly Error DocNotCancelled = Error.Conflict("Doc.NotCancelled", "Only a cancelled document can be amended.");

@@ -19097,3 +19097,29 @@ empty on the fresh database ✔; CLAUDE.md `## INV3` ✔; this PROGRESS with the
 - **Recorded for the web:** an SA names its warehouse in `targetWarehouseId` (`Doc.WarehouseRequired` otherwise),
   like OB and PR. SI uses `sourceWarehouseId`; ST uses both.
 - **Gates:** build `-warnaserror` 0; `format-check.sh` 0.
+
+## INV3-W AF-8 - stale-edit detection on the five documents (2026-11-14)
+
+- **Version:** `DocumentDetail.version` (appended last) = the document row's `xmin`, as a string.
+- **Check:** `DocumentVersionFilter` (endpoint filter on the five document groups and `/documents`; skips GET and routes
+  without an `{id}`) parses `If-Match` (`"123"` or `W/"123"`) into an `AsyncLocal` (`DocumentWriteVersion`);
+  `DocumentLoad.ForWriteAsync` compares it with the row's `xmin` after the `FOR UPDATE` read → 409 `Doc.Stale`. A
+  malformed header is 400 `Doc.VersionInvalid`. No header = no check. After the write the filter reads the new `xmin`
+  (through `ApplyWarehouseScope`) and returns it as `ETag`.
+- **Lines** already touched the document (`MarkLinesChanged`, replace lines and load-lines), so a line write moves the
+  version.
+- **resx:** `Doc.Stale` «تم تعديل المستند من مستخدم آخر — أعد تحميله ثم أعد التعديل.», `Doc.VersionInvalid`
+  «رقم نسخة المستند غير صالح.» (ar + en); `check-resx Inventory`: 191 codes, 0 missing.
+- **Deviation:** the code is `Doc.Stale` (plan: `Document.Stale`), matching `Doc.NotFound` and the other `Doc.*` codes.
+- **Proofs** (`run.mjs webaf`, observed `webaf: 10/10 pass`):
+  - AF-8.1: GET carries a numeric version; a header PUT with it is 204 with a new ETag; a lines PUT with the old version
+    is 409 `Doc.Stale`; the same lines PUT with the returned ETag is 204, applies, and returns yet another ETag;
+  - AF-8.2: no `If-Match` → 204; `If-Match: abc` → 400 `Doc.VersionInvalid`;
+  - AF-8.3: two concurrent header PUTs from one version → `204 | 409 Doc.Stale` (the row lock serializes them).
+- **Positive control:** with the comparison in `ForWriteAsync` disabled (rebuilt and restarted), AF-8.1 failed
+  (`got "204 undefined", expected "409 Doc.Stale"`) and AF-8.3 failed (`got "204 | 204"`); restored → 10/10.
+- **Full INV3 runner:** masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7.
+  - `reports` P5.4 first failed (`net issued 25: got 50`). The cause was not AF-8: the proof's family is a shared
+    fixture, and today's report already held an earlier `reports` run (SI-2026-0062/0063 beside 0076/0077).
+  - P5.4 now measures the change from a read taken before its scenario.
+- **Gates:** build `-warnaserror` 0; `format-check.sh` 0.

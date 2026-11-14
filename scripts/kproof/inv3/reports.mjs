@@ -27,6 +27,9 @@ export default async function reports(admin) {
   const donor = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF متبرع تقارير ${t}`, supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: null })).id;
   const family = (await families(admin, 8))[7];
   const item = await plainItem(admin, `KPROOF أرز تقارير ${t}`, g, piece, `KP5-RICE-${t}`);
+  // the family is a shared fixture: today's report may already hold an earlier run's issues - measure the change.
+  const famQty = async () => (await api('GET', `/api/inventory/reports/issues-by-family?familyId=${family}&from=${day(0)}&to=${day(0)}`, admin)).find((r) => r.familyId === family)?.qty ?? 0;
+  const famBefore = await famQty();
   const submit = async (k, h, lines) => {
     const c = await api('POST', doc(k), admin, { header: header(h), lines });
     await api('POST', `${doc(k, c.id)}/submit`, admin, {});
@@ -97,7 +100,7 @@ export default async function reports(admin) {
     const iss = await api('GET', `/api/inventory/reports/issues-by-family?familyId=${family}&from=${day(0)}&to=${day(0)}`, admin);
     const rec = await api('GET', `/api/inventory/reports/receipts-by-supplier?supplierId=${donor}&kind=Donation`, admin);
     log(`  issues: ${JSON.stringify(iss.map((r) => [r.familyNumber, r.documents, r.qty, r.value]))}; receipts: ${JSON.stringify(rec.map((r) => [r.supplierNameAr, r.kindAr, r.documents, r.qty, r.value]))}`);
-    eq(iss.find((r) => r.familyId === family)?.qty, 25, 'net issued 25');
+    eq((iss.find((r) => r.familyId === family)?.qty ?? 0) - famBefore, 25, 'net issued 25 (this run)');
     eq(rec[0].qty, 40, 'net received 40');
     eq(rec[0].value, 880, '40 × 22 (the return goes out at its original rate)');
     const purchase = await api('GET', `/api/inventory/reports/receipts-by-supplier?supplierId=${donor}&kind=Purchase`, admin);

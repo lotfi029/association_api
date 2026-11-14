@@ -106,5 +106,54 @@ export default async function webaf(admin) {
     eq(sas.find((r) => r.id === sa.id)?.reason, 'جرد دوري', 'the SA row reason');
   });
 
+  // ---- AF-8: stale-edit detection - If-Match on every document write, ETag back ----
+  const API_URL = process.env.AMS_API_URL ?? 'http://localhost:5280';
+  const raw = async (method, path, token, body, ifMatch) => {
+    const headers = { Accept: 'application/json', Authorization: `Bearer ${token}` };
+    if (body !== undefined) headers['Content-Type'] = 'application/json; charset=utf-8';
+    if (ifMatch !== undefined) headers['If-Match'] = ifMatch;
+    const res = await fetch(API_URL + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+    return { status: res.status, data, etag: res.headers.get('etag') };
+  };
+  const quoted = (v) => `"${v}"`;
+  const draft = await api('POST', '/api/inventory/purchase-receipts', admin, {
+    header: header({ targetWarehouseId: wh, receiptKind: 'Donation', supplierId: donor }), lines: [line(tea, 1, { rate: 5 })],
+  });
+  const prPath = `/api/inventory/purchase-receipts/${draft.id}`;
+  const hdr = header({ targetWarehouseId: wh, receiptKind: 'Donation', supplierId: donor, notes: 'KPROOF AF-8' });
+
+  await s.proof('AF-8.1', 'GET carries version; a write from it is 204 + a new ETag; the same old version again is 409 Doc.Stale', async () => {
+    const v1 = (await api('GET', `/api/inventory/documents/${draft.id}`, admin)).version;
+    ok(/^[0-9]+$/.test(v1 ?? ''), `version ${v1}`);
+    const h = await raw('PUT', prPath, admin, hdr, quoted(v1));
+    eq(h.status, 204, 'header with the current version');
+    ok(h.etag && h.etag !== quoted(v1), `new ETag ${h.etag} (was ${v1})`);
+    const stale = await raw('PUT', `${prPath}/lines`, admin, { lines: [line(tea, 2, { rate: 5 })] }, quoted(v1));
+    eq(`${stale.status} ${stale.data?.title}`, '409 Doc.Stale', 'lines from the old version');
+    const fresh = await raw('PUT', `${prPath}/lines`, admin, { lines: [line(tea, 2, { rate: 5 })] }, h.etag);
+    eq(fresh.status, 204, 'lines from the ETag the header returned');
+    ok(fresh.etag && fresh.etag !== h.etag, `a line write moves the version too (${h.etag} → ${fresh.etag})`);
+    eq((await api('GET', `/api/inventory/documents/${draft.id}`, admin)).lines[0].qty, 2, 'the fresh write applied');
+  });
+
+  await s.proof('AF-8.2', 'no If-Match = no check (204); a malformed If-Match is 400 Doc.VersionInvalid', async () => {
+    eq((await raw('PUT', prPath, admin, hdr)).status, 204, 'no If-Match');
+    const bad = await raw('PUT', prPath, admin, hdr, 'abc');
+    eq(`${bad.status} ${bad.data?.title}`, '400 Doc.VersionInvalid', 'malformed');
+  });
+
+  await s.proof('AF-8.3', 'two concurrent writes from one version: exactly one 204, the other 409 Doc.Stale (the row lock serializes)', async () => {
+    const v = (await api('GET', `/api/inventory/documents/${draft.id}`, admin)).version;
+    const [a, b] = await Promise.all([
+      raw('PUT', prPath, admin, { ...hdr, notes: 'KPROOF AF-8 a' }, quoted(v)),
+      raw('PUT', prPath, admin, { ...hdr, notes: 'KPROOF AF-8 b' }, quoted(v)),
+    ]);
+    const statuses = [a, b].map((r) => `${r.status} ${r.data?.title ?? ''}`.trim()).sort();
+    eq(statuses.join(' | '), '204 | 409 Doc.Stale', 'one wins, one is stale');
+  });
+
   return s.results;
 }
