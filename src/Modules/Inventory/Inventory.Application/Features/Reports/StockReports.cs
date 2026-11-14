@@ -1,229 +1,381 @@
+using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Validation;
 using FluentValidation;
-using Inventory.Application.Features.Categories;
 using Inventory.Contracts;
 using Inventory.Contracts.Reports;
+using Inventory.Domain.Documents;
 using Inventory.Domain.Stock;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
+using Inventory.Infrastructure.Discovery;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using Suppliers.Contracts;
 
 namespace Inventory.Application.Features.Reports;
 
-/// <summary>INV-FIX-4/H1. None of this file's four report queries had a validator before this
-/// session - a negative <c>Page</c> or an unbounded <c>PageSize</c> reached <c>Skip</c>/<c>Take</c>
-/// directly.</summary>
-internal sealed class GetCurrentStockReportValidator : AbstractValidator<GetCurrentStockReportQuery>
-{
-    public GetCurrentStockReportValidator() => this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
-}
+// INV3 P5 (plan §P5): the stock reports and the dashboard. Every read of the ledger, the balances and the documents goes
+// through ApplyWarehouseScope. Grouping happens in memory after a set-based read (the K10/N9 EF-translation lesson: never
+// order or group a projection into a bespoke record inside the query).
 
-internal sealed class GetLowStockReportValidator : AbstractValidator<GetLowStockReportQuery>
+internal static class ReportPaging
 {
-    public GetLowStockReportValidator() => this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
-}
+    public const int DefaultPageSize = 50;
 
-/// <summary>INV-FIX-4/M3: <c>DaysAhead</c>, like the <c>ExpiryWarningDays</c> setting it mirrors,
-/// is capped at 3650 (10 years) - unbounded, a caller could ask for a horizon so far out that the
-/// query effectively returns every batch in the system, defeating the report's own purpose.</summary>
-internal sealed class GetExpiringStockReportValidator : AbstractValidator<GetExpiringStockReportQuery>
-{
-    public GetExpiringStockReportValidator()
+    public static (int Skip, int Take) Of(int? page, int? pageSize, bool export) =>
+        export ? (0, int.MaxValue) : (Math.Max(page ?? 0, 0) * Math.Clamp(pageSize ?? DefaultPageSize, 1, OptionalPaging.MaxPageSize),
+            Math.Clamp(pageSize ?? DefaultPageSize, 1, OptionalPaging.MaxPageSize));
+
+    public static PagedList<T> Page<T>(IReadOnlyList<T> all, int? page, int? pageSize, bool export)
     {
-        this.ApplyExportAwarePagingRules(q => q.Page, q => q.PageSize, q => q.Export);
-        RuleFor(q => q.DaysAhead).InclusiveBetween(0, 3650).When(q => q.DaysAhead is not null);
+        (int skip, int take) = Of(page, pageSize, export);
+        return new PagedList<T>([.. all.Skip(skip).Take(take)], all.Count);
     }
 }
 
-/// <summary>FR-RPT-001. <c>ApplyWarehouseScope</c> narrows first, an explicit filter narrows
-/// further within it (plan §2.7's convention, N2's own established shape).</summary>
-internal sealed class GetCurrentStockReportHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
-    : IQueryHandler<GetCurrentStockReportQuery, CurrentStockListPage>
+internal sealed class GetStockLedgerValidator : AbstractValidator<GetStockLedgerQuery>
 {
-    public async Task<Result<CurrentStockListPage>> HandleAsync(GetCurrentStockReportQuery query, CancellationToken ct = default)
+    public GetStockLedgerValidator()
     {
-        IQueryable<Domain.Stock.Stock> stock = db.Stock.ApplyWarehouseScope(warehouseContext).AsNoTracking()
-            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind);
-
-        if (query.ProductId is { } productId)
-        {
-            stock = stock.Where(s => s.ProductId == productId);
-        }
-
-        if (!query.IncludeZero)
-        {
-            stock = stock.Where(s => s.Quantity > 0);
-        }
-
-        // H17's own lesson (CLAUDE.md): order the raw joined tuple BEFORE the final Select, never
-        // a property read back off an already-projected record - EF Core cannot translate the
-        // latter and this was found only by calling the endpoint, not by a clean build. The batch
-        // is already joined here, so supplierId filters directly against x.b.SupplierId rather
-        // than through the ApplySupplierFilter extension (which exists for callers with no batch
-        // already in scope).
-        // CAT: a category filter takes its sub-categories with it unless the caller turns that off.
-        IReadOnlyList<Guid>? categoryIds = await CategoryTree.FilterIdsAsync(db, query.CategoryId, query.IncludeSubcategories, ct);
-        int totalCount = await stock
-            .Join(db.ProductBatches.AsNoTracking(), s => s.BatchId, b => b.Id, (s, b) => new { s, b })
-            .Where(x => categoryIds == null || db.Products.Any(p => p.Id == x.s.ProductId && categoryIds.Contains(p.CategoryId)))
-            .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId)
-            .CountAsync(ct);
-
-        List<CurrentStockRow> items = await stock
-            .Join(db.ProductBatches.AsNoTracking(), s => s.BatchId, b => b.Id, (s, b) => new { s, b })
-            .Where(x => categoryIds == null || db.Products.Any(p => p.Id == x.s.ProductId && categoryIds.Contains(p.CategoryId)))
-            .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId)
-            .OrderBy(x => x.s.ProductId).ThenBy(x => x.s.WarehouseId).ThenBy(x => x.s.BatchId)
-            .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(x => new CurrentStockRow(x.s.ProductId, x.s.WarehouseId, x.s.BatchId, x.b.BatchNumber, x.b.ExpiryDate, x.s.Quantity, x.b.SupplierId, x.b.UnitValue, x.b.UnitOfMeasureId))
-            .ToListAsync(ct);
-
-        return Result.Success(new CurrentStockListPage(items, totalCount));
+        this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyDateRangeRules(q => q.From, q => q.To);
+        RuleFor(q => q.VoucherType).Must(v => v is null || EnumInput.TryParseDefined<VoucherType>(v, out _)).WithMessage("نوع الحركة غير صالح.");
     }
 }
 
-/// <summary>FR-RPT-003. Only rows currently below their own minimum - the same comparison
-/// <c>LowStockJob</c> makes, read-only here.</summary>
-internal sealed class GetLowStockReportHandler(InventoryDbContext db, IWarehouseContext warehouseContext) : IQueryHandler<GetLowStockReportQuery, LowStockListPage>
+internal sealed class GetStockLedgerHandler(InventoryDbContext db, IWarehouseContext warehouses)
+    : IQueryHandler<GetStockLedgerQuery, StockLedgerReport>
 {
-    public async Task<Result<LowStockListPage>> HandleAsync(GetLowStockReportQuery query, CancellationToken ct = default)
+    public async Task<Result<StockLedgerReport>> HandleAsync(GetStockLedgerQuery q, CancellationToken ct = default)
     {
-        // ProductStockLevel has no ApplyWarehouseScope overload (it isn't one of the seven
-        // warehouse-scoped entities, N2's own list) - scoped here the same way that extension
-        // scopes Stock itself, and db.Stock is read through the real ApplyWarehouseScope call
-        // below so the two stay in lockstep rather than drifting into two different scope checks.
-        IQueryable<Domain.Products.ProductStockLevel> levels = db.ProductStockLevels.AsNoTracking();
-        if (!warehouseContext.HasAllWarehouses)
+        IQueryable<StockLedgerEntry> rows = db.StockLedgerEntries.AsNoTracking().ApplyWarehouseScope(warehouses);
+        if (q.ItemId is { } item)
         {
-            levels = levels.Where(l => warehouseContext.ScopedWarehouseIds.Contains(l.WarehouseId));
+            rows = rows.Where(e => e.ItemId == item);
         }
 
-        if (query.WarehouseId is { } warehouseId)
+        if (q.TemplateId is { } template)
         {
-            levels = levels.Where(l => l.WarehouseId == warehouseId);
+            rows = rows.Where(e => db.Items.Any(i => i.Id == e.ItemId && i.VariantOfId == template));
         }
 
-        // KS-A1 (S3): main warehouses by default.
-        if (WarehouseScopeExtensions.KindIds(query.WarehouseId, query.Kind, db.Warehouses) is { } kindIds)
+        if (q.WarehouseId is { } wh)
         {
-            levels = levels.Where(l => kindIds.Contains(l.WarehouseId));
+            rows = rows.Where(e => e.WarehouseId == wh);
         }
 
-        // No SupplierId filter - see GetLowStockReportQuery's own doc comment (no batch, no
-        // supplier reference).
-        if (await CategoryTree.FilterIdsAsync(db, query.CategoryId, query.IncludeSubcategories, ct) is { } categoryIds)
+        if (q.VoucherType is not null && EnumInput.TryParseDefined(q.VoucherType, out VoucherType type))
         {
-            levels = levels.Where(l => db.Products.Any(p => p.Id == l.ProductId && categoryIds.Contains(p.CategoryId)));
+            rows = rows.Where(e => e.VoucherType == type);
         }
 
-        // Materialized here, then filtered/ordered/paged in memory - the result set (products
-        // currently below their own minimum) is inherently small, and H17's own lesson (CLAUDE.md)
-        // is that EF Core cannot reliably translate a Where/OrderBy applied to a queryable already
-        // projected into a user-defined record; found only by calling the endpoint, not a clean
-        // build, the exact same way H17's own bug was.
-        // UOM: the minimum is in the product's default unit.
-        IQueryable<Domain.Stock.Stock> scopedStock = db.Stock.ApplyWarehouseScope(warehouseContext).InDefaultUnit(db);
-        List<LowStockRow> all = await levels
-            .Select(l => new LowStockRow(
-                l.ProductId, l.WarehouseId,
-                scopedStock.Where(s => s.ProductId == l.ProductId && s.WarehouseId == l.WarehouseId).Sum(s => (decimal?)s.Quantity) ?? 0,
-                l.MinimumQuantity))
-            .ToListAsync(ct);
+        decimal? openingQty = null, openingValue = null;
+        if (q.From is { } from)
+        {
+            var opening = await rows.Where(e => e.PostingDate < from)
+                .GroupBy(e => 1).Select(g => new { Qty = g.Sum(e => e.ActualQty), Value = g.Sum(e => e.StockValueDifference) }).FirstOrDefaultAsync(ct);
+            (openingQty, openingValue) = (opening?.Qty ?? 0, opening?.Value ?? 0);
+            rows = rows.Where(e => e.PostingDate >= from);
+        }
 
-        List<LowStockRow> below = [.. all.Where(r => r.CurrentQuantity < r.MinimumQuantity).OrderBy(r => r.ProductId).ThenBy(r => r.WarehouseId)];
-        List<LowStockRow> items = [.. below.Skip(query.Page * query.PageSize).Take(query.PageSize)];
+        if (q.To is { } to)
+        {
+            rows = rows.Where(e => e.PostingDate <= to);
+        }
 
-        return Result.Success(new LowStockListPage(items, below.Count));
+        int total = await rows.CountAsync(ct);
+        (int skip, int take) = ReportPaging.Of(q.Page, q.PageSize, q.Export);
+        List<StockLedgerEntry> page = await rows.OrderBy(e => e.PostingDate).ThenBy(e => e.CreatedAtUtc).ThenBy(e => e.Id).Skip(skip).Take(take).ToListAsync(ct);
+        Guid[] itemIds = [.. page.Select(e => e.ItemId).Distinct()];
+        Guid[] whIds = [.. page.Select(e => e.WarehouseId).Distinct()];
+        var items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => new { i.Code, i.NameAr }, ct);
+        Dictionary<Guid, string> whs = await db.Warehouses.AsNoTracking().Where(w => whIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.NameAr, ct);
+        return new StockLedgerReport(openingQty, openingValue, total, [.. page.Select(e => new StockLedgerRow(
+            e.Id, e.PostingDate, e.VoucherType.ToString(), InventoryDocumentText.VoucherAr(e.VoucherType), e.VoucherId, e.VoucherNo, e.ItemId,
+            items.GetValueOrDefault(e.ItemId)?.Code ?? "—", items.GetValueOrDefault(e.ItemId)?.NameAr ?? "—", e.WarehouseId, whs.GetValueOrDefault(e.WarehouseId, "—"),
+            e.ActualQty, e.IncomingRate, e.ValuationRate, e.StockValueDifference, e.QtyAfter, e.StockValueAfter, e.IsReversal))]);
     }
 }
 
-/// <summary>FR-RPT-004. Only batches that still carry real stock somewhere - the same shape
-/// <c>ExpiryAlertJob</c> uses.</summary>
-internal sealed class GetExpiringStockReportHandler(InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider)
-    : IQueryHandler<GetExpiringStockReportQuery, ExpiringStockListPage>
+internal sealed class GetStockBalanceValidator : AbstractValidator<GetStockBalanceQuery>
 {
-    public async Task<Result<ExpiringStockListPage>> HandleAsync(GetExpiringStockReportQuery query, CancellationToken ct = default)
+    public static readonly string[] GroupBys = ["item", "template", "group", "warehouse"];
+
+    public GetStockBalanceValidator()
     {
-        DateOnly today = OrganizationCalendar.Today(timeProvider);
-        DateOnly horizon = today.AddDays(query.DaysAhead ?? 30);
-
-        IQueryable<Domain.Stock.Stock> stock = db.Stock.ApplyWarehouseScope(warehouseContext).AsNoTracking().Where(s => s.Quantity > 0)
-            .ApplyWarehouseFilter(query.WarehouseId, db.Warehouses, query.Kind);
-
-        var joined = stock
-            .Join(db.ProductBatches.AsNoTracking().Where(b => b.ExpiryDate != null && b.ExpiryDate <= horizon), s => s.BatchId, b => b.Id, (s, b) => new { s, b })
-            .Where(x => query.SupplierId == null || x.b.SupplierId == query.SupplierId);
-
-        int totalCount = await joined.CountAsync(ct);
-        // INV-FIX-7/R14: (ExpiryDate, BatchId) is not a unique ordering key on its own - the same
-        // batch can sit in more than one warehouse (two Stock rows joined to the identical
-        // ProductBatch row), which gave two joined rows an identical sort key and made paging
-        // over them non-deterministic (a row could be skipped or repeated across pages).
-        List<ExpiringStockRow> items = await joined
-            .OrderBy(x => x.b.ExpiryDate).ThenBy(x => x.b.Id).ThenBy(x => x.s.WarehouseId)
-            .Skip(query.Page * query.PageSize).Take(query.PageSize)
-            .Select(x => new ExpiringStockRow(x.b.Id, x.s.ProductId, x.s.WarehouseId, x.b.BatchNumber, x.b.ExpiryDate!.Value, x.s.Quantity, x.b.UnitOfMeasureId))
-            .ToListAsync(ct);
-
-        return Result.Success(new ExpiringStockListPage(items, totalCount));
+        this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
+        RuleFor(q => q.GroupBy).Must(g => g is null || GroupBys.Contains(g, StringComparer.OrdinalIgnoreCase)).WithMessage("التجميع: item أو template أو group أو warehouse.");
+        RuleFor(q => q.AsOf).Must(d => d is null || d.Value.Year is >= 2000 and <= 2100).WithMessage("التاريخ خارج النطاق.");
+        RuleFor(q => q.ItemIds).Must(ids => ids is null || ids.Count <= 200).WithMessage("حد الأصناف في الطلب 200.");
     }
 }
 
-/// <summary>FR-RPT-012. A batch's complete transaction history, unscoped by warehouse
-/// deliberately - traceability spans every warehouse a batch ever moved through (the same
-/// reasoning as N7's beneficiary history).</summary>
-#pragma warning disable AMS0002 // Org-wide by design (see the class doc comment) - a batch trace
-// is read by batch id, never narrowed by the caller's own kept warehouses; the same shape as
-// GetBeneficiaryDistributionHistoryHandler (N7).
-internal sealed class GetBatchTraceabilityReportHandler(InventoryDbContext db) : IQueryHandler<GetBatchTraceabilityReportQuery, BatchTraceReport>
+/// <summary>The balance report: per (item, warehouse) from <c>StockBalances</c> (as of today) or Σ the ledger up to <c>asOf</c>,
+/// narrowed by warehouse, item group (with its sub-groups) and "below minimum", then grouped.</summary>
+internal sealed class GetStockBalanceHandler(InventoryDbContext db, IWarehouseContext warehouses, TimeProvider time)
+    : IQueryHandler<GetStockBalanceQuery, StockBalanceReport>
 {
-    public async Task<Result<BatchTraceReport>> HandleAsync(GetBatchTraceabilityReportQuery query, CancellationToken ct = default)
+    public async Task<Result<StockBalanceReport>> HandleAsync(GetStockBalanceQuery q, CancellationToken ct = default)
     {
-        Domain.Batches.ProductBatch? batch = null;
-        if (query.BatchId is { } batchId)
+        DateOnly today = OrganizationCalendar.Today(time);
+        DateOnly asOf = q.AsOf ?? today;
+        string groupBy = (q.GroupBy ?? "item").ToLowerInvariant();
+        List<(Guid ItemId, Guid WarehouseId, decimal Qty, decimal Value)> keys;
+        if (asOf >= today)
         {
-            batch = await db.ProductBatches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == batchId, ct);
-        }
-        else if (query.ProductId is { } productId && query.BatchNumber is not null)
-        {
-            // RVF-LOW (A9): a number is a lookup only when it names exactly one batch - never an arbitrary pick.
-            if (query.BatchNumber == Domain.Batches.ProductBatch.UntrackedBatchNumber)
+            IQueryable<StockBalance> b = db.StockBalances.AsNoTracking().ApplyWarehouseScope(warehouses);
+            if (q.WarehouseId is { } w)
             {
-                return Result.Failure<BatchTraceReport>(Domain.Errors.BatchErrors.UntrackedNumber);
+                b = b.Where(x => x.WarehouseId == w);
             }
 
-            List<Domain.Batches.ProductBatch> matches = await db.ProductBatches.AsNoTracking()
-                .Where(b => b.ProductId == productId && b.BatchNumber == query.BatchNumber).Take(50).ToListAsync(ct);
-            if (matches.Count > 1)
+            keys = [.. (await b.Select(x => new { x.ItemId, x.WarehouseId, x.ActualQty, x.StockValue }).ToListAsync(ct))
+                .Select(x => (x.ItemId, x.WarehouseId, x.ActualQty, x.StockValue))];
+        }
+        else
+        {
+            IQueryable<StockLedgerEntry> l = db.StockLedgerEntries.AsNoTracking().ApplyWarehouseScope(warehouses).Where(e => e.PostingDate <= asOf);
+            if (q.WarehouseId is { } w)
             {
-                return Result.Failure<BatchTraceReport>(Domain.Errors.BatchErrors.AmbiguousNumber(matches.Count));
+                l = l.Where(x => x.WarehouseId == w);
             }
 
-            batch = matches.SingleOrDefault();
+            keys = [.. (await l.GroupBy(e => new { e.ItemId, e.WarehouseId })
+                    .Select(g => new { g.Key.ItemId, g.Key.WarehouseId, Qty = g.Sum(e => e.ActualQty), Value = g.Sum(e => e.StockValueDifference) }).ToListAsync(ct))
+                .Select(x => (x.ItemId, x.WarehouseId, x.Qty, x.Value))];
         }
 
-        if (batch is null)
+        if (await Categories.CategoryTree.FilterIdsAsync(db, q.GroupId, true, ct) is { } groups)
         {
-            return Result.Failure<BatchTraceReport>(Domain.Errors.BatchErrors.NotFound);
+            HashSet<Guid> inGroup = [.. await db.Items.Where(i => groups.Contains(i.ItemGroupId)).Select(i => i.Id).ToListAsync(ct)];
+            keys = [.. keys.Where(k => inGroup.Contains(k.ItemId))];
         }
 
-        PagedList<BatchTraceRow> transactions = await db.StockTransactions.AsNoTracking()
-            .Where(t => t.BatchId == batch.Id)
-            .OrderBy(t => t.TransactionDate).ThenBy(t => t.Id)
-            .Select(t => new BatchTraceRow(t.TransactionDate, t.TransactionType.ToString(), t.WarehouseId, t.Quantity, t.SourceDocumentType, t.SourceDocumentId, t.EmployeeId))
-            .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6 (INV-F7): optional paging - absent means the whole trace
+        // INV3-W AF-10: the item list's column and the item page read the balances of named items (a template = its variants).
+        if (q.ItemIds is { Count: > 0 } wanted)
+        {
+            Guid[] ids = [.. wanted.Distinct()];
+            HashSet<Guid> named = [.. await db.Items.Where(i => ids.Contains(i.Id) || i.VariantOfId != null && ids.Contains(i.VariantOfId.Value))
+                .Select(i => i.Id).ToListAsync(ct)];
+            keys = [.. keys.Where(k => named.Contains(k.ItemId))];
+        }
 
-        return Result.Success(new BatchTraceReport(batch.Id, batch.ProductId, batch.BatchNumber, batch.ExpiryDate, transactions, batch.UnitOfMeasureId));
+        Guid[] itemIds = [.. keys.Select(k => k.ItemId).Distinct()];
+        var levels = (await db.ItemReorderLevels.AsNoTracking().Where(r => itemIds.Contains(r.ItemId)).Select(r => new { r.ItemId, r.WarehouseId, r.MinQty }).ToListAsync(ct))
+            .ToDictionary(r => (r.ItemId, r.WarehouseId), r => r.MinQty);
+        bool Below((Guid ItemId, Guid WarehouseId, decimal Qty, decimal Value) k) => levels.TryGetValue((k.ItemId, k.WarehouseId), out decimal min) && k.Qty < min;
+        if (q.BelowMinimum)
+        {
+            keys = [.. keys.Where(Below)];
+        }
+
+        keys = [.. keys.Where(k => k.Qty != 0 || k.Value != 0 || Below(k))];
+        var items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id))
+            .ToDictionaryAsync(i => i.Id, i => new { i.Code, i.NameAr, i.VariantOfId, i.ItemGroupId }, ct);
+        Guid[] lookupIds = [.. items.Values.Where(i => i.VariantOfId != null).Select(i => i.VariantOfId!.Value).Distinct()];
+        var templates = await db.Items.AsNoTracking().Where(i => lookupIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => new { i.Code, i.NameAr }, ct);
+        Guid[] groupIds = [.. items.Values.Select(i => i.ItemGroupId).Distinct()];
+        Dictionary<Guid, string> groupNames = await db.ItemGroups.AsNoTracking().Where(g => groupIds.Contains(g.Id)).ToDictionaryAsync(g => g.Id, g => g.NameAr, ct);
+        Guid[] whIds = [.. keys.Select(k => k.WarehouseId).Distinct()];
+        var whs = await db.Warehouses.AsNoTracking().Where(w => whIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => new { w.Code, w.NameAr }, ct);
+
+        (Guid Id, string? Code, string Name) KeyOf((Guid ItemId, Guid WarehouseId, decimal Qty, decimal Value) k)
+        {
+            var i = items[k.ItemId];
+            return groupBy switch
+            {
+                "template" => i.VariantOfId is { } t ? (t, templates.GetValueOrDefault(t)?.Code, templates.GetValueOrDefault(t)?.NameAr ?? "—") : (k.ItemId, i.Code, i.NameAr),
+                "group" => (i.ItemGroupId, null, groupNames.GetValueOrDefault(i.ItemGroupId, "—")),
+                "warehouse" => (k.WarehouseId, whs.GetValueOrDefault(k.WarehouseId)?.Code, whs.GetValueOrDefault(k.WarehouseId)?.NameAr ?? "—"),
+                _ => (k.ItemId, i.Code, i.NameAr),
+            };
+        }
+
+        List<StockBalanceRow> rows = [.. keys.GroupBy(KeyOf).Select(g =>
+        {
+            decimal qty = g.Sum(k => k.Qty), value = g.Sum(k => k.Value);
+            decimal? min = groupBy == "item" && g.Any(k => levels.ContainsKey((k.ItemId, k.WarehouseId)))
+                ? g.Sum(k => levels.GetValueOrDefault((k.ItemId, k.WarehouseId))) : null;
+            return new StockBalanceRow(g.Key.Id, g.Key.Code, g.Key.Name, qty, value,
+                qty != 0 ? MovingAverage.Round(value / qty, MovingAverage.RateScale) : null, min, groupBy == "item" && g.Any(Below));
+        }).OrderBy(r => r.Code ?? r.NameAr).ThenBy(r => r.Id)];
+        PagedList<StockBalanceRow> page = ReportPaging.Page(rows, q.Page, q.PageSize, q.Export);
+        return new StockBalanceReport(asOf, groupBy, rows.Sum(r => r.Value), rows.Count, page);
     }
 }
-#pragma warning restore AMS0002
 
-/// <summary>RV6 (INV-F7, review decision 5): optional page/pageSize on the trace rows - absent means every row.</summary>
-internal sealed class GetBatchTraceabilityReportPagingValidator : AbstractValidator<GetBatchTraceabilityReportQuery>
+internal sealed class GetLowStockValidator : AbstractValidator<GetLowStockQuery>
 {
-    public GetBatchTraceabilityReportPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
+    public GetLowStockValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
+}
+
+/// <summary>Every (item, warehouse) with a reorder level whose balance is below its minimum, in the caller's warehouses.</summary>
+internal sealed class GetLowStockHandler(InventoryDbContext db, IWarehouseContext warehouses) : IQueryHandler<GetLowStockQuery, IReadOnlyList<LowStockRow>>
+{
+    public async Task<Result<IReadOnlyList<LowStockRow>>> HandleAsync(GetLowStockQuery q, CancellationToken ct = default)
+    {
+        List<LowStockRow> rows = await LowStock.RowsAsync(db, warehouses, q.WarehouseId, ct);
+        return ReportPaging.Page(rows, q.Page, q.PageSize, q.Export);
+    }
+}
+
+internal static class LowStock
+{
+    public static async Task<List<LowStockRow>> RowsAsync(InventoryDbContext db, IWarehouseContext warehouses, Guid? warehouseId, CancellationToken ct)
+    {
+        var levels = await db.ItemReorderLevels.AsNoTracking()
+            .Where(r => warehouseId == null || r.WarehouseId == warehouseId)
+            .Select(r => new { r.ItemId, r.WarehouseId, r.MinQty }).ToListAsync(ct);
+        levels = [.. levels.Where(l => warehouses.HasAllWarehouses || warehouses.ScopedWarehouseIds.Contains(l.WarehouseId))];
+        Guid[] itemIds = [.. levels.Select(l => l.ItemId).Distinct()];
+        Dictionary<(Guid, Guid), decimal> held = (await db.StockBalances.AsNoTracking().ApplyWarehouseScope(warehouses)
+                .Where(b => itemIds.Contains(b.ItemId)).Select(b => new { b.ItemId, b.WarehouseId, b.ActualQty }).ToListAsync(ct))
+            .ToDictionary(b => (b.ItemId, b.WarehouseId), b => b.ActualQty);
+        var below = levels.Select(l => new { l.ItemId, l.WarehouseId, l.MinQty, Qty = held.GetValueOrDefault((l.ItemId, l.WarehouseId)) }).Where(x => x.Qty < x.MinQty).ToList();
+        Guid[] ids = [.. below.Select(b => b.ItemId).Distinct()];
+        Guid[] whIds = [.. below.Select(b => b.WarehouseId).Distinct()];
+        var items = await db.Items.AsNoTracking().Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => new { i.Code, i.NameAr }, ct);
+        Dictionary<Guid, string> whs = await db.Warehouses.AsNoTracking().Where(w => whIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.NameAr, ct);
+        return [.. below.Select(b => new LowStockRow(b.ItemId, items.GetValueOrDefault(b.ItemId)?.Code ?? "—", items.GetValueOrDefault(b.ItemId)?.NameAr ?? "—",
+                b.WarehouseId, whs.GetValueOrDefault(b.WarehouseId, "—"), b.Qty, b.MinQty, b.MinQty - b.Qty))
+            .OrderByDescending(r => r.Shortfall).ThenBy(r => r.ItemCode).ThenBy(r => r.WarehouseId)];
+    }
+}
+
+internal sealed class GetIssuesByFamilyValidator : AbstractValidator<GetIssuesByFamilyQuery>
+{
+    public GetIssuesByFamilyValidator()
+    {
+        this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyDateRangeRules(q => q.From, q => q.To);
+    }
+}
+
+/// <summary>Issues to families net of their returns (a return is an SI with IsReturn, same family): value and quantity are
+/// −Σ the vouchers' ledger rows, so a return subtracts what it brings back. Documents counts the issues only.</summary>
+internal sealed class GetIssuesByFamilyHandler(InventoryDbContext db, IWarehouseContext warehouses, IFamilyDirectory families)
+    : IQueryHandler<GetIssuesByFamilyQuery, IReadOnlyList<IssuesByFamilyRow>>
+{
+    public async Task<Result<IReadOnlyList<IssuesByFamilyRow>>> HandleAsync(GetIssuesByFamilyQuery q, CancellationToken ct = default)
+    {
+        IQueryable<StockDocument> docs = db.StockDocuments.AsNoTracking().ApplyWarehouseScope(warehouses)
+            .Where(d => d.IsActive && d.DocType == DocType.StockIssue && d.Status == DocStatus.Submitted && d.FamilyId != null && d.IssueTo == IssueTo.Family
+                || d.IsActive && d.DocType == DocType.StockIssue && d.Status == DocStatus.Submitted && d.FamilyId != null && d.IsReturn);
+        if (q.FamilyId is { } family)
+        {
+            docs = docs.Where(d => d.FamilyId == family);
+        }
+
+        if (q.From is { } from)
+        {
+            docs = docs.Where(d => d.PostingDate >= from);
+        }
+
+        if (q.To is { } to)
+        {
+            docs = docs.Where(d => d.PostingDate <= to);
+        }
+
+        var sums = await docs.Select(d => new
+        {
+            FamilyId = d.FamilyId!.Value,
+            d.IsReturn,
+            Qty = db.StockLedgerEntries.Where(e => e.VoucherId == d.Id && e.VoucherType == VoucherType.StockIssue && !e.IsReversal).Sum(e => (decimal?)e.ActualQty) ?? 0,
+            Value = db.StockLedgerEntries.Where(e => e.VoucherId == d.Id && e.VoucherType == VoucherType.StockIssue && !e.IsReversal).Sum(e => (decimal?)e.StockValueDifference) ?? 0,
+        }).ToListAsync(ct);
+        var names = (await families.GetAsync([.. sums.Select(s => s.FamilyId).Distinct()], ct)).ToDictionary(f => f.Id);
+        List<IssuesByFamilyRow> rows = [.. sums.GroupBy(s => s.FamilyId).Select(g => new IssuesByFamilyRow(
+                g.Key, names.GetValueOrDefault(g.Key)?.Number, names.GetValueOrDefault(g.Key)?.FullNameAr, g.Count(x => !x.IsReturn), -g.Sum(x => x.Qty), -g.Sum(x => x.Value)))
+            .OrderByDescending(r => r.Value).ThenBy(r => r.FamilyNumber).ThenBy(r => r.FamilyId)];
+        return ReportPaging.Page(rows, q.Page, q.PageSize, q.Export);
+    }
+}
+
+internal sealed class GetReceiptsBySupplierValidator : AbstractValidator<GetReceiptsBySupplierQuery>
+{
+    public GetReceiptsBySupplierValidator()
+    {
+        this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplyDateRangeRules(q => q.From, q => q.To);
+        RuleFor(q => q.Kind).Must(k => k is null || EnumInput.TryParseDefined<ReceiptKind>(k, out _)).WithMessage("النوع: Purchase أو Donation.");
+    }
+}
+
+/// <summary>Receipts per supplier / donor and kind, net of their returns (a PR return takes its original's kind).</summary>
+internal sealed class GetReceiptsBySupplierHandler(InventoryDbContext db, IWarehouseContext warehouses, ISupplierDirectory suppliers)
+    : IQueryHandler<GetReceiptsBySupplierQuery, IReadOnlyList<ReceiptsBySupplierRow>>
+{
+    public async Task<Result<IReadOnlyList<ReceiptsBySupplierRow>>> HandleAsync(GetReceiptsBySupplierQuery q, CancellationToken ct = default)
+    {
+        IQueryable<StockDocument> docs = db.StockDocuments.AsNoTracking().ApplyWarehouseScope(warehouses)
+            .Where(d => d.IsActive && d.DocType == DocType.PurchaseReceipt && d.Status == DocStatus.Submitted && d.SupplierId != null);
+        if (q.SupplierId is { } supplier)
+        {
+            docs = docs.Where(d => d.SupplierId == supplier);
+        }
+
+        if (q.From is { } from)
+        {
+            docs = docs.Where(d => d.PostingDate >= from);
+        }
+
+        if (q.To is { } to)
+        {
+            docs = docs.Where(d => d.PostingDate <= to);
+        }
+
+        var sums = await docs.Select(d => new
+        {
+            SupplierId = d.SupplierId!.Value,
+            d.IsReturn,
+            Kind = d.IsReturn ? db.StockDocuments.Where(o => o.Id == d.ReturnAgainstId).Select(o => o.ReceiptKind).FirstOrDefault() : d.ReceiptKind,
+            Qty = db.StockLedgerEntries.Where(e => e.VoucherId == d.Id && e.VoucherType == VoucherType.PurchaseReceipt && !e.IsReversal).Sum(e => (decimal?)e.ActualQty) ?? 0,
+            Value = db.StockLedgerEntries.Where(e => e.VoucherId == d.Id && e.VoucherType == VoucherType.PurchaseReceipt && !e.IsReversal).Sum(e => (decimal?)e.StockValueDifference) ?? 0,
+        }).ToListAsync(ct);
+        if (q.Kind is not null && EnumInput.TryParseDefined(q.Kind, out ReceiptKind kind))
+        {
+            sums = [.. sums.Where(s => s.Kind == kind)];
+        }
+
+        var names = (await suppliers.GetAsync([.. sums.Select(s => s.SupplierId).Distinct()], ct)).ToDictionary(s => s.Id, s => s.NameAr);
+        List<ReceiptsBySupplierRow> rows = [.. sums.GroupBy(s => (s.SupplierId, Kind: s.Kind ?? ReceiptKind.Purchase)).Select(g => new ReceiptsBySupplierRow(
+                g.Key.SupplierId, names.GetValueOrDefault(g.Key.SupplierId), g.Key.Kind.ToString(), g.Key.Kind == ReceiptKind.Donation ? "تبرع" : "شراء",
+                g.Count(x => !x.IsReturn), g.Sum(x => x.Qty), g.Sum(x => x.Value)))
+            .OrderByDescending(r => r.Value).ThenBy(r => r.SupplierNameAr).ThenBy(r => r.SupplierId)];
+        return ReportPaging.Page(rows, q.Page, q.PageSize, q.Export);
+    }
+}
+
+/// <summary>The inventory dashboard (Dashboard.View), in the caller's warehouses (optionally one).</summary>
+internal sealed class GetInventoryDashboardHandler(InventoryDbContext db, IWarehouseContext warehouses, TimeProvider time)
+    : IQueryHandler<GetInventoryDashboardQuery, InventoryDashboard>
+{
+    public async Task<Result<InventoryDashboard>> HandleAsync(GetInventoryDashboardQuery q, CancellationToken ct = default)
+    {
+        IQueryable<StockBalance> balances = db.StockBalances.AsNoTracking().ApplyWarehouseScope(warehouses);
+        IQueryable<StockDocument> docs = db.StockDocuments.AsNoTracking().ApplyWarehouseScope(warehouses).Where(d => d.IsActive);
+        if (q.WarehouseId is { } w)
+        {
+            balances = balances.Where(b => b.WarehouseId == w);
+            docs = docs.Where(d => d.SourceWarehouseId == w || d.TargetWarehouseId == w);
+        }
+
+        var values = await balances.Join(db.Warehouses, b => b.WarehouseId, wh => wh.Id, (b, wh) => new { Kitchen = wh.KitchenId != null, b.StockValue })
+            .GroupBy(x => x.Kitchen).Select(g => new { g.Key, Value = g.Sum(x => x.StockValue) }).ToListAsync(ct);
+        int below = (await LowStock.RowsAsync(db, warehouses, q.WarehouseId, ct)).Count;
+        var drafts = await docs.Where(d => d.Status == DocStatus.Draft).GroupBy(d => d.DocType).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct);
+        int inTransit = await docs.CountAsync(d => d.Status == DocStatus.InTransit, ct);
+        DateOnly today = OrganizationCalendar.Today(time);
+        var monthStart = new DateOnly(today.Year, today.Month, 1);
+        List<decimal> donations = await docs.Where(d => d.DocType == DocType.PurchaseReceipt && !d.IsReturn && d.ReceiptKind == ReceiptKind.Donation
+                && d.Status == DocStatus.Submitted && d.PostingDate >= monthStart && d.PostingDate <= today)
+            .Select(d => db.StockDocumentItems.Where(l => l.DocumentId == d.Id).Sum(l => (decimal?)l.Amount) ?? 0).ToListAsync(ct);
+        return new InventoryDashboard(
+            values.FirstOrDefault(v => !v.Key)?.Value ?? 0, values.FirstOrDefault(v => v.Key)?.Value ?? 0, below,
+            Enum.GetValues<DocType>().ToDictionary(t => t.ToString(), t => drafts.FirstOrDefault(d => d.Key == t)?.N ?? 0),
+            inTransit, donations.Count, donations.Sum());
+    }
 }

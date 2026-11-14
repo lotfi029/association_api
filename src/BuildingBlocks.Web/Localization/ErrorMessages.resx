@@ -2170,4 +2170,247 @@
   <data name="Batch.AmbiguousNumber" xml:space="preserve">
     <value>رقم الدفعة هذا يطابق {0} دفعات لهذا الصنف؛ اختر الدفعة نفسها لعرض حركتها.</value>
   </data>
+  <data name="Item.GroupNotFound" xml:space="preserve">
+    <value>قسم الأصناف غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Item.UomNotFound" xml:space="preserve">
+    <value>الوحدة غير موجودة أو غير نشطة.</value>
+  </data>
+  <data name="Item.UomLocked" xml:space="preserve">
+    <value>تحرّك مخزون هذا الصنف؛ لا يمكن تغيير وحدة المخزون بعد الآن.</value>
+  </data>
+  <data name="Item.IsTemplate" xml:space="preserve">
+    <value>هذا صنف قالب لا يُخزَّن؛ اختر أحد متغيراته.</value>
+  </data>
+  <data name="Item.TemplateHasActiveVariants" xml:space="preserve">
+    <value>أوقف متغيرات القالب أولًا.</value>
+  </data>
+  <data name="Item.TemplateAttributesRequired" xml:space="preserve">
+    <value>القالب يحتاج سمة واحدة على الأقل.</value>
+  </data>
+  <data name="Item.LendableLocked" xml:space="preserve">
+    <value>يوجد مخزون أو وحدات لهذا الصنف؛ لا يمكن تغيير كونه صنف عهدة بعد الآن.</value>
+  </data>
+  <data name="Item.LendableNeedsWholeUnit" xml:space="preserve">
+    <value>وحدة مخزون صنف العهدة يجب ألا تقبل الكسور.</value>
+  </data>
+  <data name="Variant.TemplateRequired" xml:space="preserve">
+    <value>المتغيرات تُنشأ من صنف قالب فقط.</value>
+  </data>
+  <data name="Variant.MissingAttribute" xml:space="preserve">
+    <value>كل سمة من سمات القالب تحتاج قيمة واحدة بالضبط.</value>
+  </data>
+  <data name="Variant.ValueNotOfAttribute" xml:space="preserve">
+    <value>قيمة لا تتبع سمتها أو غير نشطة.</value>
+  </data>
+  <data name="Variant.DuplicateCombination" xml:space="preserve">
+    <value>يوجد متغير بهذه التركيبة بالفعل.</value>
+  </data>
+  <data name="Variant.LendableFromTemplate" xml:space="preserve">
+    <value>المتغير يأخذ صفة العهدة من قالبه؛ غيّرها من القالب.</value>
+  </data>
+  <data name="ItemAttribute.NotFound" xml:space="preserve">
+    <value>السمة غير موجودة.</value>
+  </data>
+  <data name="ItemAttribute.NameTaken" xml:space="preserve">
+    <value>توجد سمة بهذا الاسم.</value>
+  </data>
+  <data name="AttributeValue.NotFound" xml:space="preserve">
+    <value>قيمة السمة غير موجودة.</value>
+  </data>
+  <data name="AttributeValue.Duplicate" xml:space="preserve">
+    <value>لهذه السمة قيمة بنفس الاسم أو الرمز.</value>
+  </data>
+  <data name="AttributeValue.CodeLocked" xml:space="preserve">
+    <value>متغيرات تستخدم هذه القيمة؛ لا يمكن تغيير رمزها.</value>
+  </data>
+  <data name="UomConversion.NotFound" xml:space="preserve">
+    <value>التحويل غير موجود.</value>
+  </data>
+  <data name="UomConversion.SameUnit" xml:space="preserve">
+    <value>التحويل يكون بين وحدتين مختلفتين.</value>
+  </data>
+  <data name="UomConversion.Duplicate" xml:space="preserve">
+    <value>يوجد تحويل بين هاتين الوحدتين (في أي اتجاه).</value>
+  </data>
+  <data name="Uom.NoConversion" xml:space="preserve">
+    <value>لا يوجد تحويل من هذه الوحدة إلى وحدة مخزون الصنف.</value>
+  </data>
+  <data name="Uom.FractionNotAllowed" xml:space="preserve">
+    <value>هذه الوحدة لا تقبل الكسور.</value>
+  </data>
+  <data name="Uom.InUse" xml:space="preserve">
+    <value>هذه الوحدة وحدة مخزون لصنف؛ لا يمكن إيقافها.</value>
+  </data>
+  <data name="ItemUom.IsStockUnit" xml:space="preserve">
+    <value>وحدة المخزون لا تحتاج تحويلًا.</value>
+  </data>
+  <data name="ItemUom.Duplicate" xml:space="preserve">
+    <value>للصنف تحويل لهذه الوحدة بالفعل.</value>
+  </data>
+  <data name="ItemUom.NotFound" xml:space="preserve">
+    <value>لا يوجد للصنف تحويل لهذه الوحدة.</value>
+  </data>
+  <data name="Stock.Insufficient" xml:space="preserve">
+    <value>الرصيد غير كافٍ من {0} في {1}: المتاح {2}، والمطلوب {3}.</value>
+  </data>
+  <data name="Doc.NotFound" xml:space="preserve">
+    <value>المستند غير موجود.</value>
+  </data>
+  <data name="Doc.NotDraft" xml:space="preserve">
+    <value>لا يمكن تعديل المستند إلا وهو مسودة.</value>
+  </data>
+  <data name="Doc.NotSubmitted" xml:space="preserve">
+    <value>هذا الإجراء لمستند معتمد فقط.</value>
+  </data>
+  <data name="Doc.NotCancelled" xml:space="preserve">
+    <value>لا يُعدَّل إلا مستند ملغى.</value>
+  </data>
+  <data name="Doc.NotInTransit" xml:space="preserve">
+    <value>التحويل ليس في الطريق.</value>
+  </data>
+  <data name="Doc.NoLines" xml:space="preserve">
+    <value>المستند بلا بنود.</value>
+  </data>
+  <data name="Doc.DuplicateItem" xml:space="preserve">
+    <value>الصنف مكرر في بندين.</value>
+  </data>
+  <data name="Doc.HasReturns" xml:space="preserve">
+    <value>يوجد مرتجع معتمد على هذا المستند؛ ألغِه أولًا.</value>
+  </data>
+  <data name="Doc.AlreadyAmended" xml:space="preserve">
+    <value>عُدِّل هذا المستند من قبل.</value>
+  </data>
+  <data name="Doc.TypeMismatch" xml:space="preserve">
+    <value>هذا الإجراء لا يناسب نوع المستند.</value>
+  </data>
+  <data name="Doc.WarehouseRequired" xml:space="preserve">
+    <value>حدد مخزن المستند.</value>
+  </data>
+  <data name="Doc.ReasonRequired" xml:space="preserve">
+    <value>السبب مطلوب.</value>
+  </data>
+  <data name="Doc.PostingDateInFuture" xml:space="preserve">
+    <value>لا يمكن أن يكون تاريخ القيد في المستقبل.</value>
+  </data>
+  <data name="Doc.LineNotFound" xml:space="preserve">
+    <value>البند غير موجود.</value>
+  </data>
+  <data name="Doc.ItemInactive" xml:space="preserve">
+    <value>الصنف غير نشط.</value>
+  </data>
+  <data name="OpeningBalance.ItemHasHistory" xml:space="preserve">
+    <value>للصنف حركات سابقة في هذا المخزن.</value>
+  </data>
+  <data name="Receipt.SupplierRequired" xml:space="preserve">
+    <value>حدد المورد أو المتبرع في إذن الاستلام.</value>
+  </data>
+  <data name="Supplier.Inactive" xml:space="preserve">
+    <value>المورد غير نشط.</value>
+  </data>
+  <data name="Receipt.SupplierNotVendor" xml:space="preserve">
+    <value>الشراء يكون من مورد.</value>
+  </data>
+  <data name="Receipt.SupplierIsVendor" xml:space="preserve">
+    <value>التبرع يكون من متبرع لا من مورد.</value>
+  </data>
+  <data name="Receipt.DonationRateRequired" xml:space="preserve">
+    <value>بند التبرع يحتاج قيمته التقديرية (أكبر من صفر).</value>
+  </data>
+  <data name="Receipt.RateRequired" xml:space="preserve">
+    <value>بند الاستلام يحتاج سعره.</value>
+  </data>
+  <data name="Receipt.PurchaseOrderMismatch" xml:space="preserve">
+    <value>أمر الشراء غير مفتوح لهذا المخزن وهذا المورد.</value>
+  </data>
+  <data name="Receipt.ExceedsPo" xml:space="preserve">
+    <value>الكمية المستلمة أكبر من المتبقي في أمر الشراء.</value>
+  </data>
+  <data name="Receipt.SerialCountMismatch" xml:space="preserve">
+    <value>صنف الإعارة يحتاج رقمًا تسلسليًا لكل وحدة (أو الترقيم التلقائي).</value>
+  </data>
+  <data name="Receipt.UnitsInUse" xml:space="preserve">
+    <value>وحدات هذا المستند نُقلت أو أُعيرت؛ لا يمكن إلغاؤه.</value>
+  </data>
+  <data name="Issue.FamilyRequired" xml:space="preserve">
+    <value>الصرف لمستفيد يحتاج تحديد المستفيد.</value>
+  </data>
+  <data name="Issue.FamilyNotFound" xml:space="preserve">
+    <value>المستفيد غير موجود.</value>
+  </data>
+  <data name="Family.Inactive" xml:space="preserve">
+    <value>المستفيد غير نشط.</value>
+  </data>
+  <data name="Issue.BeneficiaryNotInFamily" xml:space="preserve">
+    <value>الفرد ليس من أفراد هذا المستفيد.</value>
+  </data>
+  <data name="Issue.KitchenNotAvailable" xml:space="preserve">
+    <value>الصرف للمطبخ غير متاح بعد.</value>
+  </data>
+  <data name="Issue.ProofRequired" xml:space="preserve">
+    <value>أرفق إثبات الاستلام قبل الاعتماد.</value>
+  </data>
+  <data name="Issue.ItemIsLendable" xml:space="preserve">
+    <value>صنف الإعارة يُعار ولا يُصرف.</value>
+  </data>
+  <data name="Transfer.SameWarehouse" xml:space="preserve">
+    <value>يجب أن يختلف مخزن المصدر عن مخزن الوجهة.</value>
+  </data>
+  <data name="Transfer.ShortfallReasonRequired" xml:space="preserve">
+    <value>السبب مطلوب عند استلام أقل مما أُرسل.</value>
+  </data>
+  <data name="Transfer.ReceivedExceedsSent" xml:space="preserve">
+    <value>المستلم أكبر مما أُرسل.</value>
+  </data>
+  <data name="Transfer.UnitsRequired" xml:space="preserve">
+    <value>صنف الإعارة يُنقل بوحدات مختارة: وحدة لكل كمية، متاحة في مخزن المصدر.</value>
+  </data>
+  <data name="Transfer.LendingOneStepOnly" xml:space="preserve">
+    <value>وحدات الإعارة تُنقل فقط بين مخازن لا تشترط الاستلام.</value>
+  </data>
+  <data name="Transfer.NotTwoStep" xml:space="preserve">
+    <value>مخزن الوجهة لا يشترط الاستلام؛ اعتمد التحويل مباشرة.</value>
+  </data>
+  <data name="Transfer.TwoStep" xml:space="preserve">
+    <value>مخزن الوجهة يشترط الاستلام؛ أرسل التحويل.</value>
+  </data>
+  <data name="Adjustment.ItemIsLendable" xml:space="preserve">
+    <value>صنف الإعارة يُسوّى بالتكهين أو «عُثر عليه» أو برصيد افتتاحي.</value>
+  </data>
+  <data name="Adjustment.StockChanged" xml:space="preserve">
+    <value>تحرك الرصيد بعد تحميل البنود؛ حمّلها من جديد.</value>
+  </data>
+  <data name="Adjustment.NeedsApproval" xml:space="preserve">
+    <value>قيمة هذه التسوية أعلى من حد الاعتماد.</value>
+  </data>
+  <data name="Adjustment.CountedRequired" xml:space="preserve">
+    <value>أدخل كمية معدودة واحدة على الأقل.</value>
+  </data>
+  <data name="Return.ExceedsOriginal" xml:space="preserve">
+    <value>الكمية المرتجعة أكبر من المتبقي في المستند الأصلي.</value>
+  </data>
+  <data name="Return.ItemIsLendable" xml:space="preserve">
+    <value>صنف الإعارة يُرد للمتبرع عن طريق التكهين.</value>
+  </data>
+  <data name="Return.LineNotOnOriginal" xml:space="preserve">
+    <value>بند المرتجع يجب أن يشير إلى بند في المستند الأصلي.</value>
+  </data>
+  <data name="Doc.AttachmentNotFound" xml:space="preserve">
+    <value>المرفق غير موجود.</value>
+  </data>
+  <data name="Doc.AttachmentContentMismatch" xml:space="preserve">
+    <value>محتوى الملف لا يطابق امتداده.</value>
+  </data>
+  <data name="Doc.AttachmentNotAllowed" xml:space="preserve">
+    <value>يُضاف إثبات الاستلام أو يُحذف والمستند مسودة فقط.</value>
+  </data>
+  <data name="Issue.FromKitchenStore" xml:space="preserve">
+    <value>لا يُصرف لمستفيد من مخزن مطبخ.</value>
+  </data>
+  <data name="Doc.Stale" xml:space="preserve">
+    <value>تم تعديل المستند من مستخدم آخر — أعد تحميله ثم أعد التعديل.</value>
+  </data>
+  <data name="Doc.VersionInvalid" xml:space="preserve">
+    <value>رقم نسخة المستند غير صالح.</value>
+  </data>
 </root>

@@ -1,7 +1,6 @@
 using BuildingBlocks;
-using Inventory.Domain.Batches;
+using Inventory.Domain.Items;
 using Inventory.Domain.Lending;
-using Inventory.Domain.Products;
 using Inventory.Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -29,21 +28,19 @@ internal sealed class LendableUnitConfiguration : IEntityTypeConfiguration<Lenda
         builder.Property(u => u.UnitNumber).HasMaxLength(20).IsRequired();
         builder.HasIndex(u => u.UnitNumber).IsUnique();
         builder.Property(u => u.SerialNumber).HasMaxLength(100);
-        builder.HasIndex(u => new { u.ProductId, u.SerialNumber }, "UX_LendableUnits_ProductSerial")
+        // INV3 (ERD §7): the item column is ItemId (the CLR name ProductId is kept).
+        builder.Property(u => u.ProductId).HasColumnName("ItemId");
+        builder.HasIndex(u => new { u.ProductId, u.SerialNumber }, "UX_LendableUnits_ItemSerial")
             .IsUnique().HasFilter("\"SerialNumber\" IS NOT NULL AND \"Status\" <> 6");
         builder.Property(u => u.Status).HasConversion<byte>();
         builder.Property(u => u.Condition).HasConversion<byte>();
         builder.Property(u => u.UnitValue).HasPrecision(18, 2);
         builder.Property(u => u.Notes).HasMaxLength(500);
 
-        builder.HasOne<Product>().WithMany().HasForeignKey(u => u.ProductId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<ProductBatch>().WithMany().HasForeignKey(u => u.BatchId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Item>().WithMany().HasForeignKey(u => u.ProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Warehouse>().WithMany().HasForeignKey(u => u.WarehouseId).OnDelete(DeleteBehavior.Restrict);
-        // INV2-S5: SourceReceiptId keeps the old receipt id (its row lives in inv_legacy); no foreign key any more.
-        builder.HasIndex(u => u.SourceReceiptId);
-
-        // INV2 §2.1: the receipt entry that brought the unit in (S5 backfills it from SourceReceiptId).
-        builder.HasOne<Inventory.Domain.StockEntries.StockEntry>().WithMany().HasForeignKey(u => u.SourceEntryId).OnDelete(DeleteBehavior.Restrict);
+        // INV3 (ERD §7): the PR / OB line that brought the unit in (replaces the old batch and receipt links).
+        builder.HasOne<Inventory.Domain.Documents.StockDocumentItem>().WithMany().HasForeignKey(u => u.SourceDocumentItemId).OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(u => new { u.ProductId, u.Status });
         builder.HasIndex(u => new { u.WarehouseId, u.Status });
@@ -218,32 +215,16 @@ internal sealed class RetirementRequestItemConfiguration : IEntityTypeConfigurat
         // ERD §2: a unit line XOR a quantity line.
         builder.ToTable("RetirementRequestItems", t => t.HasCheckConstraint(
             "CK_RetirementRequestItems_Kind",
-            "(\"UnitId\" IS NOT NULL AND \"ProductId\" IS NULL AND \"BatchId\" IS NULL AND \"Quantity\" IS NULL) " +
-            "OR (\"UnitId\" IS NULL AND \"ProductId\" IS NOT NULL AND \"BatchId\" IS NOT NULL AND \"Quantity\" > 0)"));
+            "(\"UnitId\" IS NOT NULL AND \"ItemId\" IS NULL AND \"Quantity\" IS NULL) " +
+            "OR (\"UnitId\" IS NULL AND \"ItemId\" IS NOT NULL AND \"Quantity\" > 0)"));
         builder.ConfigureEntityConventions();
         builder.Property(i => i.Quantity).HasPrecision(18, 3);
-        builder.Property(i => i.UnitValueSnapshot).HasPrecision(18, 2);
+        builder.Property(i => i.ProductId).HasColumnName("ItemId"); // INV3 (ERD §7)
+        builder.Property(i => i.UnitValueSnapshot).HasPrecision(18, 6).HasColumnName("ValuationRateSnapshot");
         builder.Property(i => i.PreviousUnitStatus).HasConversion<byte?>();
         builder.HasOne<RetirementRequest>().WithMany().HasForeignKey(i => i.RequestId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<LendableUnit>().WithMany().HasForeignKey(i => i.UnitId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<Product>().WithMany().HasForeignKey(i => i.ProductId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<ProductBatch>().WithMany().HasForeignKey(i => i.BatchId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Item>().WithMany().HasForeignKey(i => i.ProductId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(i => i.RequestId);
-    }
-}
-
-internal sealed class LendingAttachmentConfiguration : IEntityTypeConfiguration<LendingAttachment>
-{
-    public void Configure(EntityTypeBuilder<LendingAttachment> builder)
-    {
-        builder.ToTable("LendingAttachments");
-        builder.ConfigureEntityConventions();
-        builder.Property(a => a.OwnerType).HasConversion<byte>();
-        builder.Property(a => a.Kind).HasConversion<byte>();
-        builder.Property(a => a.OriginalName).HasMaxLength(255).IsRequired();
-        builder.Property(a => a.RelativePath).HasMaxLength(500).IsRequired();
-        builder.Property(a => a.ContentType).HasMaxLength(100).IsRequired();
-        builder.Property(a => a.Sha256).HasMaxLength(64).IsRequired();
-        builder.HasIndex(a => new { a.OwnerType, a.OwnerId });
     }
 }

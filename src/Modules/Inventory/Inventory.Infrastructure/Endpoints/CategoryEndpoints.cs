@@ -3,7 +3,7 @@ using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
-using Inventory.Contracts.Categories;
+using Inventory.Contracts.ItemGroups;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -15,38 +15,38 @@ internal sealed class CategoryEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        RouteGroupBuilder categories = app.MapGroup("/api/inventory/categories").WithTags("Inventory.Categories");
+        RouteGroupBuilder categories = app.MapGroup("/api/inventory/item-groups").WithTags("Inventory.ItemGroups");
 
         categories.MapGet("/", async (
-            IQueryHandler<GetCategoriesQuery, IReadOnlyList<CategorySummary>> handler, CancellationToken ct, bool includeInactive = false) =>
+            IQueryHandler<GetItemGroupsQuery, IReadOnlyList<ItemGroupSummary>> handler, CancellationToken ct, bool includeInactive = false) =>
         {
-            Result<IReadOnlyList<CategorySummary>> result = await handler.HandleAsync(new GetCategoriesQuery(includeInactive), ct);
+            Result<IReadOnlyList<ItemGroupSummary>> result = await handler.HandleAsync(new GetItemGroupsQuery(includeInactive), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Categories.View);
 
         categories.MapPost("/", async (
-            CreateCategoryCommand command, ICommandHandler<CreateCategoryCommand, Guid> handler, CancellationToken ct) =>
+            CreateItemGroupCommand command, ICommandHandler<CreateItemGroupCommand, Guid> handler, CancellationToken ct) =>
         {
             Result<Guid> result = await handler.HandleAsync(command, ct);
-            return result.Match(id => Results.Created($"/api/inventory/categories/{id}", new { id }), r => r.ToProblem());
+            return result.Match(id => Results.Created($"/api/inventory/item-groups/{id}", new { id }), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Categories.Create);
 
         categories.MapPut("/{id:guid}", async (
-            Guid id, UpdateCategoryRequest request, ICommandHandler<UpdateCategoryCommand> handler, CancellationToken ct) =>
+            Guid id, UpdateCategoryRequest request, ICommandHandler<UpdateItemGroupCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new UpdateCategoryCommand(id, request.NameAr, request.ParentCategoryId), ct);
+            Result result = await handler.HandleAsync(new UpdateItemGroupCommand(id, request.NameAr, request.ParentId), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Categories.Update);
 
         categories.MapPut("/{id:guid}/active", async (
-            Guid id, SetActiveRequest request, ICommandHandler<SetCategoryActiveCommand> handler, CancellationToken ct) =>
+            Guid id, SetActiveRequest request, ICommandHandler<SetItemGroupActiveCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new SetCategoryActiveCommand(id, request.IsActive), ct);
+            Result result = await handler.HandleAsync(new SetItemGroupActiveCommand(id, request.IsActive), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Categories.Update);
     }
 
-    private sealed record UpdateCategoryRequest(string NameAr, Guid? ParentCategoryId);
+    private sealed record UpdateCategoryRequest(string NameAr, Guid? ParentId);
 
     private sealed record SetActiveRequest(bool IsActive);
 }

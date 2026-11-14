@@ -2,6 +2,7 @@ using Beneficiaries.Contracts;
 using BuildingBlocks;
 using Inventory.Contracts;
 using Inventory.Contracts.Lending;
+using Inventory.Domain.Attachments;
 using Inventory.Domain.Lending;
 using Microsoft.EntityFrameworkCore;
 
@@ -53,7 +54,7 @@ internal sealed class LendingDirectory(
         from i in db.LendingItems
         join l in db.Lendings on i.LendingId equals l.Id
         join u in db.LendableUnits on i.UnitId equals u.Id
-        join p in db.Products on u.ProductId equals p.Id
+        join p in db.Items on u.ProductId equals p.Id
         where familyIds.Contains(l.FamilyId) && i.HandedOverAtUtc != null
         select new Row
         {
@@ -165,7 +166,7 @@ internal sealed class LendingDirectory(
     {
         var q = from e in db.LendableUnitEvents
                 join u in db.LendableUnits on e.UnitId equals u.Id
-                join p in db.Products on u.ProductId equals p.Id
+                join p in db.Items on u.ProductId equals p.Id
                 where e.FamilyId != null && familyIds.Contains(e.FamilyId.Value)
                 orderby e.OccurredAtUtc descending, e.Id descending
                 select new { e.Id, e.OccurredAtUtc, e.EventType, u.UnitNumber, p.NameAr, e.DocumentType, e.DocumentId, e.DocumentNumber, e.BeneficiaryId, e.Note };
@@ -181,9 +182,9 @@ internal sealed class LendingDirectory(
 #pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
     public async Task<IReadOnlyList<FamilyPledge>> GetFamilyAttachmentsAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default)
     {
-        var rows = await (from a in db.LendingAttachments
+        var rows = await (from a in db.Attachments
                           join l in db.Lendings on a.OwnerId equals l.Id
-                          where a.OwnerType == LendingAttachmentOwner.Lending && a.Kind == LendingAttachmentKind.Pledge && a.IsActive && familyIds.Contains(l.FamilyId)
+                          where a.OwnerType == AttachmentOwnerType.Lending && a.Kind == AttachmentKind.Pledge && a.IsActive && familyIds.Contains(l.FamilyId)
                           orderby a.CreatedAtUtc descending
                           select new { a.Id, LendingId = l.Id, l.Number, a.OriginalName, a.CreatedAtUtc, l.NeedLineId }).ToListAsync(ct);
         // LR-FIX-2 (D15): a pledge of a lending on a sensitive need line carries its purpose - left out without Health.
@@ -196,9 +197,9 @@ internal sealed class LendingDirectory(
 #pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
     public async Task<FamilyPledgeFile?> GetPledgeFileAsync(IReadOnlyCollection<Guid> familyIds, Guid attachmentId, CancellationToken ct = default)
     {
-        var a = await (from x in db.LendingAttachments
+        var a = await (from x in db.Attachments
                        join l in db.Lendings on x.OwnerId equals l.Id
-                       where x.Id == attachmentId && x.OwnerType == LendingAttachmentOwner.Lending && x.Kind == LendingAttachmentKind.Pledge && x.IsActive
+                       where x.Id == attachmentId && x.OwnerType == AttachmentOwnerType.Lending && x.Kind == AttachmentKind.Pledge && x.IsActive
                            && familyIds.Contains(l.FamilyId)
                        select new { x.RelativePath, x.ContentType, x.OriginalName, l.NeedLineId }).FirstOrDefaultAsync(ct);
         if (a is not null && (await LendingPurpose.HiddenLinesAsync(needLines, currentUser, [a.NeedLineId], ct)).Count > 0)
@@ -274,7 +275,7 @@ internal sealed class LendingDirectory(
     public async Task<SupplierLendingUnits> BySupplierAsync(Guid supplierId, CancellationToken ct = default)
     {
         var units = await db.LendableUnits.Where(u => u.SupplierId == supplierId && u.Status != LendableUnitStatus.Voided)
-            .Join(db.Products, u => u.ProductId, p => p.Id, (u, p) => new { u.Id, u.ProductId, p.NameAr, u.Status, u.TimesLent }).ToListAsync(ct);
+            .Join(db.Items, u => u.ProductId, p => p.Id, (u, p) => new { u.Id, u.ProductId, p.NameAr, u.Status, u.TimesLent }).ToListAsync(ct);
         List<Guid> unitIds = [.. units.Select(u => u.Id)];
         int households = await db.LendingItems.Where(i => unitIds.Contains(i.UnitId) && i.HandedOverAtUtc != null)
             .Join(db.Lendings, i => i.LendingId, l => l.Id, (i, l) => l.FamilyId).Distinct().CountAsync(ct);

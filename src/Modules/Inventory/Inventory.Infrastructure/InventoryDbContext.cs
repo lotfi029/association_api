@@ -1,10 +1,8 @@
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
-using Inventory.Domain.Batches;
+using Inventory.Domain.Items;
 using Inventory.Domain.Lending;
 using Inventory.Domain.Lookups;
-using Inventory.Domain.Products;
-using Inventory.Domain.Stock;
 using Inventory.Domain.Warehouses;
 using Microsoft.EntityFrameworkCore;
 
@@ -33,27 +31,25 @@ namespace Inventory.Infrastructure;
 internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> options) : DbContext(options)
 {
     public DbSet<UnitOfMeasure> UnitsOfMeasure => Set<UnitOfMeasure>();
-    public DbSet<ProductCategory> ProductCategories => Set<ProductCategory>();
-    public DbSet<ContributionKind> ContributionKinds => Set<ContributionKind>();
+    public DbSet<ItemGroup> ItemGroups => Set<ItemGroup>();
 
     public DbSet<Warehouse> Warehouses => Set<Warehouse>();
     public DbSet<WarehouseKeeper> WarehouseKeepers => Set<WarehouseKeeper>();
 
-    public DbSet<Product> Products => Set<Product>();
-    public DbSet<ProductStockLevel> ProductStockLevels => Set<ProductStockLevel>();
+    public DbSet<Item> Items => Set<Item>();
+    public DbSet<ItemReorderLevel> ItemReorderLevels => Set<ItemReorderLevel>();
+    public DbSet<ItemAttribute> ItemAttributes => Set<ItemAttribute>();
+    public DbSet<ItemAttributeValue> ItemAttributeValues => Set<ItemAttributeValue>();
+    public DbSet<ItemTemplateAttribute> ItemTemplateAttributes => Set<ItemTemplateAttribute>();
+    public DbSet<ItemVariantAttribute> ItemVariantAttributes => Set<ItemVariantAttribute>();
+    public DbSet<UomConversion> UomConversions => Set<UomConversion>();
+    public DbSet<ItemUom> ItemUoms => Set<ItemUom>();
 
-    public DbSet<ProductBatch> ProductBatches => Set<ProductBatch>();
-
-    public DbSet<Inventory.Domain.Stock.Stock> Stock => Set<Inventory.Domain.Stock.Stock>();
-    public DbSet<StockTransaction> StockTransactions => Set<StockTransaction>();
-
-    // INV2-S5: the nine old document tables live in inv_legacy (D9) and are no longer mapped.
-
-    // INV2 (plan §2.1): the unified movement document, the count, and generic attachments.
-    public DbSet<Inventory.Domain.StockEntries.StockEntry> StockEntries => Set<Inventory.Domain.StockEntries.StockEntry>();
-    public DbSet<Inventory.Domain.StockEntries.StockEntryItem> StockEntryItems => Set<Inventory.Domain.StockEntries.StockEntryItem>();
-    public DbSet<Inventory.Domain.StockCounts.StockCount> StockCounts => Set<Inventory.Domain.StockCounts.StockCount>();
-    public DbSet<Inventory.Domain.StockCounts.StockCountItem> StockCountItems => Set<Inventory.Domain.StockCounts.StockCountItem>();
+    // INV3 (ERD §5): the engine and the five documents.
+    public DbSet<Inventory.Domain.Stock.StockBalance> StockBalances => Set<Inventory.Domain.Stock.StockBalance>();
+    public DbSet<Inventory.Domain.Stock.StockLedgerEntry> StockLedgerEntries => Set<Inventory.Domain.Stock.StockLedgerEntry>();
+    public DbSet<Inventory.Domain.Documents.StockDocument> StockDocuments => Set<Inventory.Domain.Documents.StockDocument>();
+    public DbSet<Inventory.Domain.Documents.StockDocumentItem> StockDocumentItems => Set<Inventory.Domain.Documents.StockDocumentItem>();
     public DbSet<Inventory.Domain.Attachments.Attachment> Attachments => Set<Inventory.Domain.Attachments.Attachment>();
 
     public DbSet<Inventory.Domain.Settings.Setting> Settings => Set<Inventory.Domain.Settings.Setting>();
@@ -72,7 +68,6 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     public DbSet<LendingReturnItem> LendingReturnItems => Set<LendingReturnItem>();
     public DbSet<RetirementRequest> RetirementRequests => Set<RetirementRequest>();
     public DbSet<RetirementRequestItem> RetirementRequestItems => Set<RetirementRequestItem>();
-    public DbSet<LendingAttachment> LendingAttachments => Set<LendingAttachment>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

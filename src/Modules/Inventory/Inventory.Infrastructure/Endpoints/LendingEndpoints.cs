@@ -25,6 +25,7 @@ internal sealed class LendingEndpoints : IEndpoint
         MapReturns(app.MapGroup("/api/inventory/lending-returns").WithTags("Inventory.Lending"));
         MapRetirement(app.MapGroup("/api/inventory/retirement-requests").WithTags("Inventory.Retirement"));
         MapAttachments(app.MapGroup("/api/inventory/lending-attachments").WithTags("Inventory.Lending"));
+        MapItemPage(app);
     }
 
     private static IResult File(HttpContext http, LendingFile file)
@@ -55,12 +56,13 @@ internal sealed class LendingEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Lending.View);
 
+        // INV3 (plan §2b): «سجل الصنف» is replaced by the lending item page; the old route is an alias for one release and
+        // answers the page's overview body.
         lendings.MapGet("/products/{productId:guid}/history", async (
-            Guid productId, IQueryHandler<GetProductLendingHistoryQuery, IReadOnlyList<ProductLendingHistoryRow>> handler, HttpContext http, CancellationToken ct,
-            DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null) =>
+            Guid productId, IQueryHandler<GetLendingItemOverviewQuery, LendingItemOverview> handler, CancellationToken ct) =>
         {
-            Result<IReadOnlyList<ProductLendingHistoryRow>> result = await handler.HandleAsync(new GetProductLendingHistoryQuery(productId, from, to, page, pageSize), ct);
-            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+            Result<LendingItemOverview> result = await handler.HandleAsync(new GetLendingItemOverviewQuery(productId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Lending.View);
 
         lendings.MapGet("/reports/utilisation", async (
@@ -363,4 +365,59 @@ internal sealed class LendingEndpoints : IEndpoint
     private sealed record MaintenanceRequest(bool UnderMaintenance, string Note);
 
     private sealed record ConditionRequest(string Condition, string Note);
+
+    /// <summary>INV3: the lending item page (plan §2b) and the D18 reconciliation check.</summary>
+    private static void MapItemPage(IEndpointRouteBuilder app)
+    {
+        // INV3 (plan §2b, P4 step 7): the lending item page.
+        RouteGroupBuilder item = app.MapGroup("/api/inventory/items/{itemId:guid}/lending").WithTags("Inventory.Lending");
+        item.MapGet("/overview", async (Guid itemId, IQueryHandler<GetLendingItemOverviewQuery, LendingItemOverview> handler, CancellationToken ct) =>
+        {
+            Result<LendingItemOverview> result = await handler.HandleAsync(new GetLendingItemOverviewQuery(itemId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Lending.View);
+
+        item.MapGet("/units", async (
+            Guid itemId, IQueryHandler<GetLendableUnitsQuery, IReadOnlyList<LendableUnitSummary>> handler, HttpContext http, CancellationToken ct,
+            string? status = null, string? condition = null, Guid? warehouseId = null, Guid? supplierId = null, string? search = null,
+            int? page = null, int? pageSize = null) =>
+        {
+            Result<IReadOnlyList<LendableUnitSummary>> result = await handler.HandleAsync(
+                new GetLendableUnitsQuery(itemId, status, condition, warehouseId, supplierId, search, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Lending.View);
+
+        item.MapGet("/lendings", async (
+            Guid itemId, IQueryHandler<GetLendingsQuery, IReadOnlyList<LendingSummary>> handler, HttpContext http, CancellationToken ct,
+            string? status = null, string? due = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null) =>
+        {
+            Result<IReadOnlyList<LendingSummary>> result = await handler.HandleAsync(
+                new GetLendingsQuery(status, null, due, null, null, null, itemId, from, to, null, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Lending.View);
+
+        item.MapGet("/events", async (
+            Guid itemId, IQueryHandler<GetLendingItemEventsQuery, IReadOnlyList<LendingItemEvent>> handler, HttpContext http, CancellationToken ct,
+            int? page = null, int? pageSize = null) =>
+        {
+            Result<IReadOnlyList<LendingItemEvent>> result = await handler.HandleAsync(new GetLendingItemEventsQuery(itemId, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Lending.View);
+
+        item.MapGet("/history", async (
+            Guid itemId, IQueryHandler<GetProductLendingHistoryQuery, IReadOnlyList<ProductLendingHistoryRow>> handler, HttpContext http, CancellationToken ct,
+            DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null) =>
+        {
+            Result<IReadOnlyList<ProductLendingHistoryRow>> result = await handler.HandleAsync(new GetProductLendingHistoryQuery(itemId, from, to, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Lending.View);
+
+        // D18 (plan P4 step 10): the hidden admin reconciliation check - empty when every lending item's balance equals its
+        // in-warehouse units.
+        app.MapGet("/api/inventory/lending/reconcile", async (IQueryHandler<GetLendingReconcileQuery, IReadOnlyList<LendingReconcileRow>> handler, CancellationToken ct) =>
+        {
+            Result<IReadOnlyList<LendingReconcileRow>> result = await handler.HandleAsync(new GetLendingReconcileQuery(), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.Stock.ViewAllWarehouses).WithTags("Inventory.Lending");
+    }
 }

@@ -47,7 +47,7 @@ internal sealed class CreateOpeningLendingValidator : AbstractValidator<CreateOp
 /// the units are created through <see cref="LendableUnitWriter"/> in the lending's warehouse with an <c>OpeningLoan</c> event
 /// and handed over at once (Available → OnLoan, warehouse cleared) - <b>no stock row and no ledger row</b>: they never were
 /// warehouse stock (D7 stays true at commit; a later return adds +1). The batch is the product's implicit batch for the
-/// donor (BatchResolver). The lending is historical and <c>IsOpening</c>, handed over at <c>LentOn</c>, and raises
+/// donor. The lending is historical and <c>IsOpening</c>, handed over at <c>LentOn</c>, and raises
 /// <c>LendingHandedOver</c> like any handover (household timeline, need line).
 /// </summary>
 internal sealed class CreateOpeningLendingHandler(
@@ -84,12 +84,12 @@ internal sealed class CreateOpeningLendingHandler(
             return LendingErrors.InvalidLentOn;
         }
 
-        if ((await LendableStockGap.LockProductAsync(db, command.ProductId, exclusive: false, ct)).Count == 0)
+        if ((await LendingStock.LockItemAsync(db, command.ProductId, exclusive: false, ct)).Count == 0)
         {
             return ProductErrors.NotFound;
         }
 
-        if (!await db.Products.AnyAsync(p => p.Id == command.ProductId && p.IsLendable, ct))
+        if (!await db.Items.AnyAsync(p => p.Id == command.ProductId && p.IsLendable, ct))
         {
             return LendableUnitErrors.ProductNotLendable;
         }
@@ -125,23 +125,14 @@ internal sealed class CreateOpeningLendingHandler(
             return opening.Error;
         }
 
-        // UOM: an opening loan is in the product's default unit (a lendable device is counted in units of one).
-        Guid? defaultUnit = await db.Products.Where(p => p.Id == command.ProductId).Select(p => p.UnitOfMeasureId).FirstAsync(ct);
-        if (defaultUnit is null)
-        {
-            return ProductErrors.DefaultUnitMissing;
-        }
-
         db.Lendings.Add(lending);
-        Domain.Batches.ProductBatch batch = await BatchResolver.GetOrCreateImplicitBatchAsync(
-            db, command.ProductId, command.SupplierId, command.UnitValue, defaultUnit.Value, ct);
-        string productName = await db.Products.Where(p => p.Id == command.ProductId).Select(p => p.NameAr).FirstAsync(ct);
+        string productName = await db.Items.Where(p => p.Id == command.ProductId).Select(p => p.NameAr).FirstAsync(ct);
         List<LentUnitRef> lent = [];
         for (int i = 0; i < command.Count; i++)
         {
             string? serial = command.SerialNumbers is { Count: > 0 } s ? s[i].Trim() : null;
             Result<LendableUnit> unit = LendableUnit.Create(
-                await LendableUnitWriter.NextUnitNumberAsync(db, ct), command.ProductId, batch.Id, command.SupplierId, command.WarehouseId, serial,
+                await LendableUnitWriter.NextUnitNumberAsync(db, ct), command.ProductId, command.SupplierId, command.WarehouseId, serial,
                 condition, command.LentOn, command.UnitValue, null, "قرض قائم عند بدء النظام");
             if (unit.IsFailure)
             {

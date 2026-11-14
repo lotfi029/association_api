@@ -18,10 +18,10 @@ internal sealed class LendableUnit : Entity
     }
 
     public string UnitNumber { get; private set; } = null!;
+    /// <summary>INV3: the item (column ItemId; the CLR name is kept so the lending code and its contracts are unchanged).</summary>
     public Guid ProductId { get; private set; }
-    public Guid BatchId { get; private set; }
 
-    /// <summary>The donor (batch → supplier), denormalised for sponsor queries; null = unattributed.</summary>
+    /// <summary>The donor (the PR's supplier), denormalised for sponsor queries; null = unattributed.</summary>
     public Guid? SupplierId { get; private set; }
 
     public Guid? WarehouseId { get; private set; }
@@ -31,28 +31,23 @@ internal sealed class LendableUnit : Entity
     public DateOnly AcquiredOn { get; private set; }
     public decimal? UnitValue { get; private set; }
 
-    /// <summary>Null for a unit registered from existing stock.</summary>
-    public Guid? SourceReceiptId { get; private set; }
-
-    /// <summary>INV2 §2.1: the StockEntry (Receipt) that brought this unit in (backfilled from <see cref="SourceReceiptId"/>
-    /// by the S5 migration).</summary>
-    public Guid? SourceEntryId { get; private set; }
-
-    public void LinkSourceEntry(Guid entryId) => SourceEntryId = entryId;
+    /// <summary>INV3 (ERD §7): the PR or OB line that brought the unit in (replaces the old batch and receipt links); null for
+    /// an opening loan (the unit was never in a warehouse).</summary>
+    public Guid? SourceDocumentItemId { get; private set; }
 
     public int TimesLent { get; private set; }
     public string? Notes { get; private set; }
 
     public static Result<LendableUnit> Create(
-        string unitNumber, Guid productId, Guid batchId, Guid? supplierId, Guid warehouseId, string? serialNumber,
-        UnitCondition condition, DateOnly acquiredOn, decimal? unitValue, Guid? sourceReceiptId, string? notes)
+        string unitNumber, Guid productId, Guid? supplierId, Guid warehouseId, string? serialNumber,
+        UnitCondition condition, DateOnly acquiredOn, decimal? unitValue, Guid? sourceDocumentItemId, string? notes)
     {
         if (DomainErrors.Blank(unitNumber))
         {
             return DomainErrors.NumberRequired;
         }
 
-        if (productId == Guid.Empty || batchId == Guid.Empty || warehouseId == Guid.Empty)
+        if (productId == Guid.Empty || warehouseId == Guid.Empty)
         {
             return DomainErrors.IdRequired;
         }
@@ -71,7 +66,6 @@ internal sealed class LendableUnit : Entity
         {
             UnitNumber = unitNumber,
             ProductId = productId,
-            BatchId = batchId,
             SupplierId = supplierId,
             WarehouseId = warehouseId,
             SerialNumber = string.IsNullOrWhiteSpace(serialNumber) ? null : serialNumber.Trim(),
@@ -79,7 +73,7 @@ internal sealed class LendableUnit : Entity
             Condition = condition,
             AcquiredOn = acquiredOn,
             UnitValue = unitValue,
-            SourceReceiptId = sourceReceiptId,
+            SourceDocumentItemId = sourceDocumentItemId,
             Notes = notes,
         };
     }

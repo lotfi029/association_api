@@ -1,6 +1,6 @@
 using Inventory.Contracts;
+using Inventory.Domain.Documents;
 using Inventory.Domain.Enums;
-using Inventory.Domain.StockEntries;
 using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -33,13 +33,12 @@ internal sealed class KitchenStoreStockReader(InventoryDbContext db, IKitchenReq
     {
         Guid[] storeIds = await db.Warehouses.Where(w => w.KitchenId == kitchenId && w.IsActive).Select(w => w.Id).ToArrayAsync(ct);
 
-        // UOM: the kitchen works in the product's default unit.
-        var rows = await db.Stock.AsNoTracking().InDefaultUnit(db)
-            .Where(s => productIds.Contains(s.ProductId) && s.Quantity > 0)
-            .Join(db.ProductBatches, s => s.BatchId, b => b.Id, (s, b) => new { s.ProductId, s.WarehouseId, s.Quantity, b.ExpiryDate })
-            .Where(x => x.ExpiryDate == null || x.ExpiryDate >= asOf)
-            .Join(db.Warehouses, x => x.WarehouseId, w => w.Id, (x, w) => new { x.ProductId, x.WarehouseId, x.Quantity, w.KitchenId, w.IsActive })
+        // INV3-KITCHEN-DEFERRED (plan §2): read straight from StockBalances (stock unit; no expiry in V3, D12).
+        var rows = await db.StockBalances.AsNoTracking()
+            .Where(s => productIds.Contains(s.ItemId) && s.ActualQty > 0)
+            .Join(db.Warehouses, x => x.WarehouseId, w => w.Id, (x, w) => new { ProductId = x.ItemId, x.WarehouseId, Quantity = x.ActualQty, w.KitchenId, w.IsActive })
             .ToListAsync(ct);
+        _ = asOf;
 
         var main = rows.Where(r => r.KitchenId == null && r.IsActive)
             .GroupBy(r => r.ProductId).ToDictionary(g => g.Key, g => g.Sum(r => r.Quantity));
@@ -73,10 +72,10 @@ internal sealed class KitchenStoreStockReader(InventoryDbContext db, IKitchenReq
     {
         Guid[] storeIds = await db.Warehouses.Where(w => w.KitchenId == kitchenId).Select(w => w.Id).ToArrayAsync(ct);
 
-        var stock = await db.Stock.AsNoTracking()
-            .Where(s => storeIds.Contains(s.WarehouseId) && s.Quantity > 0)
-            .Join(db.Warehouses, s => s.WarehouseId, w => w.Id, (s, w) => new { s.WarehouseId, w.Code, s.ProductId, s.Quantity })
-            .Join(db.Products, x => x.ProductId, p => p.Id, (x, p) => new { x.WarehouseId, x.Code, x.ProductId, p.NameAr, x.Quantity })
+        var stock = await db.StockBalances.AsNoTracking()
+            .Where(s => storeIds.Contains(s.WarehouseId) && s.ActualQty > 0)
+            .Join(db.Warehouses, s => s.WarehouseId, w => w.Id, (s, w) => new { s.WarehouseId, w.Code, ProductId = s.ItemId, Quantity = s.ActualQty })
+            .Join(db.Items, x => x.ProductId, p => p.Id, (x, p) => new { x.WarehouseId, x.Code, x.ProductId, p.NameAr, x.Quantity })
             .ToListAsync(ct);
 
         List<KitchenStoreOpenPurchaseOrder> openPurchaseOrders = await db.PurchaseOrders.AsNoTracking()
@@ -86,12 +85,8 @@ internal sealed class KitchenStoreStockReader(InventoryDbContext db, IKitchenReq
             .Select(p => new KitchenStoreOpenPurchaseOrder(p.Id, p.Number, p.Status.ToString(), p.WarehouseId))
             .ToListAsync(ct);
 
-        // INV2-S4: a pending kitchen return is a system Draft stock entry (Receipt / KitchenReturn) waiting to be received.
-        List<KitchenStorePendingReturn> pendingReturns = await db.StockEntries.AsNoTracking()
-            .Where(e => e.KitchenId == kitchenId && e.Purpose == StockEntryPurpose.KitchenReturn && e.Status == StockEntryStatus.Draft && e.IsActive)
-            .OrderBy(e => e.Number)
-            .Select(e => new KitchenStorePendingReturn(e.Id, e.Number, e.TargetWarehouseId!.Value))
-            .ToListAsync(ct);
+        // INV3-KITCHEN-DEFERRED (plan §2): V3 has no kitchen material returns yet - nothing is pending.
+        List<KitchenStorePendingReturn> pendingReturns = [];
 
         return new KitchenStoreCloseState(
             [.. stock.GroupBy(s => new { s.WarehouseId, s.Code, s.ProductId, s.NameAr })
@@ -123,14 +118,11 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
             .Select(p => p.Id)];
         Dictionary<Guid, DateTime> receivedAt = done.Length == 0
             ? []
-            : await db.StockEntries.AsNoTracking()
-                .Where(r => r.PurchaseOrderId != null && done.Contains(r.PurchaseOrderId.Value) && r.Status == StockEntryStatus.Submitted && r.IsActive)
-                .Join(
-                    db.StockTransactions.Where(t => t.SourceDocumentType == StockEntryLedger.SourceDocumentType
-                        && t.TransactionType == Domain.Enums.StockTransactionType.Receipt),
-                    r => r.Id, t => t.SourceDocumentId, (r, t) => new { PurchaseOrderId = r.PurchaseOrderId!.Value, t.TransactionDate })
-                .GroupBy(x => x.PurchaseOrderId)
-                .Select(g => new { g.Key, At = g.Max(x => x.TransactionDate) })
+            : await db.StockDocuments.AsNoTracking()
+                .Where(r => r.DocType == DocType.PurchaseReceipt && !r.IsReturn && r.PurchaseOrderId != null && done.Contains(r.PurchaseOrderId.Value)
+                    && r.Status == DocStatus.Submitted && r.IsActive && r.SubmittedAtUtc != null)
+                .GroupBy(r => r.PurchaseOrderId!.Value)
+                .Select(g => new { g.Key, At = g.Max(r => r.SubmittedAtUtc!.Value) })
                 .ToDictionaryAsync(x => x.Key, x => x.At, ct);
 
         return [.. orders.Select(p => new PurchaseOrderRef(
@@ -149,11 +141,19 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
 
 #pragma warning disable AMS0002 // receipts of one purchase order the kitchen caller already holds - numbers only
     public async Task<IReadOnlyList<PurchaseOrderReceiptRef>> GetReceiptsAsync(Guid purchaseOrderId, CancellationToken ct = default) =>
-        [.. (await db.StockEntries.AsNoTracking()
-            .Where(r => r.PurchaseOrderId == purchaseOrderId && r.IsActive)
+        [.. (await db.StockDocuments.AsNoTracking()
+            .Where(r => r.DocType == DocType.PurchaseReceipt && !r.IsReturn && r.PurchaseOrderId == purchaseOrderId && r.IsActive)
             .OrderBy(r => r.Number)
             .Select(r => new { r.Id, r.Number, r.Status, r.PostingDate })
             .ToListAsync(ct))
-            .Select(r => new PurchaseOrderReceiptRef(r.Id, r.Number, StockEntryLedger.LegacyReceiptStatus(r.Status), r.PostingDate))];
+            .Select(r => new PurchaseOrderReceiptRef(r.Id, r.Number, ReceiptStatusText(r.Status), r.PostingDate))];
+
+    /// <summary>P1: the receipt status words Kitchen already reads (Confirmed / Draft / Cancelled).</summary>
+    private static string ReceiptStatusText(DocStatus status) => status switch
+    {
+        DocStatus.Submitted => "Confirmed",
+        DocStatus.Cancelled => "Cancelled",
+        _ => "Draft",
+    };
 #pragma warning restore AMS0002
 }

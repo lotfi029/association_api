@@ -30,9 +30,9 @@ internal static class QuantityRules
             return true;
         }
 
-        return await db.Products
+        return await db.Items
             .Where(p => p.Id == productId)
-            .Join(db.UnitsOfMeasure, p => p.UnitOfMeasureId, u => (Guid?)u.Id, (p, u) => u.AllowsFractions)
+            .Join(db.UnitsOfMeasure, p => p.StockUomId, u => u.Id, (p, u) => u.AllowsFractions)
             .FirstOrDefaultAsync(ct);
     }
 }

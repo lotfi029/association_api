@@ -67,6 +67,10 @@ public static class ResultHttpExtensions
     /// <summary>KS-A: <see cref="Localize(string, string)"/>, then - when the error carries
     /// <see cref="Error.Args"/> - each argument is localized as its own resource key and formatted
     /// into the template (a template with no placeholders is returned unchanged).</summary>
+    /// <summary>INV3-W6: the localized sentence for <paramref name="error"/> - exactly ProblemDetails.detail - for a read
+    /// that reports errors inside a 200 body (the document preview's problems).</summary>
+    public static string LocalizedMessage(this Error error) => Localize(error);
+
     private static string Localize(Error error)
     {
         string text = Localize(error.Code, error.Description);

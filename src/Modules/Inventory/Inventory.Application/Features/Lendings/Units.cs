@@ -6,8 +6,8 @@ using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Lending;
 using Inventory.Domain.Errors;
+using Inventory.Domain.Items;
 using Inventory.Domain.Lending;
-using Inventory.Domain.Products;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Inventory.Infrastructure.Lendings;
@@ -77,7 +77,7 @@ internal static class UnitFilters
         {
             units = units.Where(u => EF.Functions.ILike(u.UnitNumber, pattern, LikePattern.EscapeChar)
                 || u.SerialNumber != null && EF.Functions.ILike(u.SerialNumber, pattern, LikePattern.EscapeChar)
-                || db.Products.Any(pr => pr.Id == u.ProductId && EF.Functions.ILike(pr.NameAr, pattern, LikePattern.EscapeChar)));
+                || db.Items.Any(pr => pr.Id == u.ProductId && EF.Functions.ILike(pr.NameAr, pattern, LikePattern.EscapeChar)));
         }
 
         return units;
@@ -140,15 +140,20 @@ internal sealed class GetLendableUnitHandler(InventoryDbContext db, IWarehouseCo
     {
         IQueryable<LendableUnit> unit = db.LendableUnits.ApplyWarehouseScope(db, warehouseContext)
             .Where(u => u.Id == q.Id && u.Status != LendableUnitStatus.Voided);
-        // INV2-S4 (P1): SourceReceiptId keeps its name and carries the receipt entry's id (SourceEntryId, S5 backfills old rows).
-        var extra = await unit.Select(u => new { SourceReceiptId = u.SourceEntryId ?? u.SourceReceiptId, u.Notes }).FirstOrDefaultAsync(ct);
+        // INV3: the unit's source is the PR/OB line that created it (SourceDocumentItemId → its document).
+        var extra = await unit.Select(u => new
+        {
+            Doc = db.StockDocumentItems.Where(l => l.Id == u.SourceDocumentItemId)
+                .Join(db.StockDocuments, l => l.DocumentId, d => d.Id, (l, d) => new { d.Id, d.Number }).FirstOrDefault(),
+            u.Notes,
+        }).FirstOrDefaultAsync(ct);
         if (extra is null)
         {
             return Result.Failure<LendableUnitDetail>(LendableUnitErrors.NotFound);
         }
 
         List<LendableUnitSummary> rows = await UnitReads.ToSummariesAsync(db, unit, warehouseContext, ct);
-        return Result.Success(new LendableUnitDetail(rows[0], extra.SourceReceiptId, extra.Notes));
+        return Result.Success(new LendableUnitDetail(rows[0], extra.Doc?.Id, extra.Doc?.Number, extra.Notes));
     }
 }
 
@@ -193,111 +198,87 @@ internal sealed class RegisterLendableUnitsValidator : AbstractValidator<Registe
     {
         RuleFor(c => c.ProductId).NotEmpty();
         RuleFor(c => c.WarehouseId).NotEmpty();
-        RuleFor(c => c.BatchId).NotEmpty();
         RuleFor(c => c.Count).InclusiveBetween(1, MaxUnits).WithMessage("عدد الوحدات من 1 إلى 500.");
         RuleFor(c => c.Condition).Must(s => EnumInput.TryParseDefined<UnitCondition>(s, out UnitCondition c) && c != UnitCondition.Damaged)
             .WithMessage("الحالة الفنية غير صالحة.");
         RuleFor(c => c.SerialNumbers).Must((c, s) => s is null || s.Count == 0 || s.Count == c.Count)
             .WithMessage("عدد الأرقام التسلسلية يجب أن يساوي عدد الوحدات.");
-        // RVF: each serial 1..100 characters (the column) - a longer one was a 500.
         RuleForEach(c => c.SerialNumbers).Must(s => !string.IsNullOrWhiteSpace(s) && s.Trim().Length <= 100)
             .WithMessage("الرقم التسلسلي من 1 إلى 100 حرف.");
         RuleFor(c => c.Notes).MaximumLength(500);
+        RuleFor(c => c.UnitValue).GreaterThanOrEqualTo(0).When(c => c.UnitValue is not null).WithMessage("القيمة لا تكون سالبة.");
     }
 }
 
 /// <summary>
-/// Inventory.Lending.Manage «تسجيل وحدات من الرصيد الحالي» (plan §5 "Register"): <c>Count</c> ≤ on-hand − units already
-/// registered in this warehouse/batch (409 <c>LendableUnit.ExceedsUnregisteredStock</c>). The stock row is locked first
-/// (<c>FOR UPDATE</c>) so two concurrent registrations can't both pass. No stock moves - the units describe stock already
-/// counted. The batch's donor follows each unit. Allowed whether or not the product's flag is on yet (D-L10).
+/// Inventory.Lending.Manage «تسجيل وحدات» (plan §2b): a thin call over the five documents - creates and submits an OB
+/// (Draft → Submitted in this one transaction; the OB handlers are constructed here so they join it) whose one line carries
+/// the serials (or auto-numbers). The OB creates the units (Registered events) and writes +Count. A condition other than
+/// Good is applied afterwards through the unit writer (ConditionChanged). Returns the new unit ids (shape unchanged).
 /// </summary>
 internal sealed class RegisterLendableUnitsHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
+    InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time,
+    Suppliers.Contracts.ISupplierDirectory suppliers, Beneficiaries.Contracts.IFamilyDirectory families, Kitchen.Contracts.IKitchenSeasonReader seasons)
     : ICommandHandler<RegisterLendableUnitsCommand, IReadOnlyList<Guid>>
 {
     public async Task<Result<IReadOnlyList<Guid>>> HandleAsync(RegisterLendableUnitsCommand command, CancellationToken ct = default)
     {
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, command.WarehouseId, ct);
-        if (scope.IsFailure)
+        Result gate = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouses, command.WarehouseId, ct);
+        if (gate.IsFailure)
         {
-            return Result.Failure<IReadOnlyList<Guid>>(scope.Error);
+            return Result.Failure<IReadOnlyList<Guid>>(gate.Error);
         }
 
-        Result active = await WarehouseActiveRule.EnsureActiveAsync(db, command.WarehouseId, ct); // RVF: never into an inactive warehouse
-        if (active.IsFailure)
+        if (!await db.Items.AnyAsync(i => i.Id == command.ProductId && i.IsLendable, ct))
         {
-            return Result.Failure<IReadOnlyList<Guid>>(active.Error);
+            return Result.Failure<IReadOnlyList<Guid>>(LendableUnitErrors.ProductNotLendable);
         }
 
-        if (await db.Warehouses.AnyAsync(w => w.Id == command.WarehouseId && w.KitchenId != null, ct))
+        bool serials = command.SerialNumbers is { Count: > 0 };
+        var header = new Contracts.Documents.DocumentHeaderInput(
+            command.AcquiredOn ?? OrganizationCalendar.Today(time), null, command.WarehouseId, null, null, null, null, null, null, null, null,
+            command.Notes ?? "تسجيل وحدات عهدة");
+        var input = new Contracts.Documents.DocumentLineInput(
+            command.ProductId, null, command.Count, command.UnitValue ?? 0, null, null, null,
+            serials ? [.. command.SerialNumbers!.Select(x => x.Trim())] : null, !serials, null, null);
+        Result<Contracts.Documents.DocumentCreated> created = await new Documents.CreateDocumentHandler(db, warehouses, user, time, suppliers, families, seasons)
+            .HandleAsync(new Contracts.Documents.CreateDocumentCommand("OpeningBalance", header, [input]), ct);
+        if (created.IsFailure)
         {
-            return Result.Failure<IReadOnlyList<Guid>>(LendingErrors.NotMainWarehouse);
+            return Result.Failure<IReadOnlyList<Guid>>(created.Error);
         }
 
-        // LR-FIX-1: the product row FOR SHARE - the «قابل للإعارة» toggle takes it FOR UPDATE, so the two never count the
-        // same gap twice. Then the stock row FOR UPDATE (two registrations of one batch serialise on it).
-        if ((await LendableStockGap.LockProductAsync(db, command.ProductId, exclusive: false, ct)).Count == 0)
+        Result<Contracts.Documents.DocumentCreated> submitted = await new Documents.SubmitDocumentHandler(db, warehouses, user, time, suppliers, families, seasons) { AllowOpeningOverHistory = true }
+            .HandleAsync(new Contracts.Documents.SubmitDocumentCommand("OpeningBalance", created.Value!.Id), ct);
+        if (submitted.IsFailure)
         {
-            return Result.Failure<IReadOnlyList<Guid>>(ProductErrors.NotFound);
+            return Result.Failure<IReadOnlyList<Guid>>(submitted.Error);
         }
 
-        var batch = await db.ProductBatches.Where(b => b.Id == command.BatchId && b.ProductId == command.ProductId)
-            .Select(b => new { b.Id, b.SupplierId, b.UnitValue }).FirstOrDefaultAsync(ct);
-        if (batch is null)
-        {
-            return Result.Failure<IReadOnlyList<Guid>>(BatchErrors.NotFound);
-        }
-
-        DateOnly today = OrganizationCalendar.Today(timeProvider);
-        DateOnly acquiredOn = command.AcquiredOn ?? today;
-        if (acquiredOn > today)
-        {
-            return Result.Failure<IReadOnlyList<Guid>>(LendableUnitErrors.InvalidAcquiredOn);
-        }
-
-        List<decimal> locked = await db.Database.SqlQuery<decimal>($"""
-            SELECT "Quantity" AS "Value" FROM inv."Stock"
-            WHERE "ProductId" = {command.ProductId} AND "WarehouseId" = {command.WarehouseId} AND "BatchId" = {command.BatchId}
-            FOR UPDATE
-            """).ToListAsync(ct);
-        decimal onHand = locked.Count == 0 ? 0 : locked[0];
-        int registered = await UnitReads.CountedInStock(db.LendableUnits.ApplyWarehouseScope(db, warehouseContext))
-            .CountAsync(u => u.ProductId == command.ProductId && u.WarehouseId == command.WarehouseId && u.BatchId == command.BatchId, ct);
-        if (command.Count > onHand - registered)
-        {
-            return Result.Failure<IReadOnlyList<Guid>>(LendableUnitErrors.ExceedsUnregisteredStock with
-            {
-                Extensions = new Dictionary<string, object?> { ["unregistered"] = Math.Max(0, onHand - registered) },
-            });
-        }
-
+        List<Guid> ids = await db.LendableUnits
+            .Where(u => db.StockDocumentItems.Any(l => l.Id == u.SourceDocumentItemId && l.DocumentId == created.Value.Id))
+            .OrderBy(u => u.UnitNumber).Select(u => u.Id).ToListAsync(ct);
         EnumInput.TryParseDefined(command.Condition, out UnitCondition condition);
-        var employeeId = Guid.Parse(currentUser.UserId!);
-        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-        List<Guid> ids = [];
-        for (int i = 0; i < command.Count; i++)
+        if (condition != UnitCondition.Good)
         {
-            string number = await LendableUnitWriter.NextUnitNumberAsync(db, ct);
-            string? serial = command.SerialNumbers is { Count: > 0 } s ? s[i] : null;
-            Result<LendableUnit> unit = LendableUnit.Create(
-                number, command.ProductId, batch.Id, batch.SupplierId, command.WarehouseId, serial, condition, acquiredOn, batch.UnitValue, null, command.Notes);
-            if (unit.IsFailure)
+            DateTime now = time.GetUtcNow().UtcDateTime;
+            var employeeId = Guid.Parse(user.UserId!);
+            foreach (Guid id in ids)
             {
-                return Result.Failure<IReadOnlyList<Guid>>(unit.Error);
+                Result<UnitSnapshot> changed = await LendableUnitWriter.ChangeAsync(
+                    db, id, LendableUnitStatus.Available, new UnitChange(LendableUnitStatus.Available, condition),
+                    new UnitEventContext(UnitEventType.ConditionChanged, now, employeeId, LendingLabels.Ar(condition), DocumentType: "OpeningBalance",
+                        DocumentId: created.Value.Id, DocumentNumber: created.Value.Number),
+                    ct);
+                if (changed.IsFailure)
+                {
+                    return Result.Failure<IReadOnlyList<Guid>>(changed.Error);
+                }
             }
 
-            Result<LendableUnit> added = await LendableUnitWriter.CreateAsync(
-                db, unit.Value!, new UnitEventContext(UnitEventType.Registered, now, employeeId, command.Notes), ct);
-            if (added.IsFailure)
-            {
-                return Result.Failure<IReadOnlyList<Guid>>(added.Error);
-            }
-
-            ids.Add(added.Value!.Id);
+            await db.SaveChangesAsync(ct);
         }
 
-        await db.SaveChangesAsync(ct);
         return Result.Success<IReadOnlyList<Guid>>(ids);
     }
 }
@@ -409,106 +390,3 @@ internal sealed class ChangeUnitConditionHandler(
     }
 }
 
-/// <summary>
-/// Inventory.Products.Update - the «قابل للإعارة» toggle (D5, D-L10). On: every (warehouse, batch) must hold exactly as many
-/// registered units as stock; with <c>RegisterExisting</c> the missing units are registered (condition Good) in the same
-/// transaction, else 409 <c>Product.LendableUnitsMismatch</c> with the gap. More units than stock is always 409. Off: no unit
-/// that is not Retired / Voided may exist (409 <c>Product.HasLendableUnits</c>). LR-FIX-1: the product row is locked
-/// FOR UPDATE first; turning on is refused while an open document holds the product (409 <c>Product.LendableOpenDocuments</c>,
-/// Args = the numbers) - confirming it later would move a lendable product's stock without its units.
-/// </summary>
-internal sealed class SetProductLendableHandler(
-    InventoryDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
-    : ICommandHandler<SetProductLendableCommand, ProductLendableResult>
-{
-    public async Task<Result<ProductLendableResult>> HandleAsync(SetProductLendableCommand command, CancellationToken ct = default)
-    {
-        if ((await LendableStockGap.LockProductAsync(db, command.ProductId, exclusive: true, ct)).Count == 0)
-        {
-            return Result.Failure<ProductLendableResult>(ProductErrors.NotFound);
-        }
-
-        Product? product = await db.Products.FirstOrDefaultAsync(p => p.Id == command.ProductId, ct);
-        if (product is null)
-        {
-            return Result.Failure<ProductLendableResult>(ProductErrors.NotFound);
-        }
-
-        if (command.IsLendable && !product.IsLendable)
-        {
-            List<string> open = await LendableStockGap.OpenDocumentsAsync(db, product.Id, ct);
-            if (open.Count > 0)
-            {
-                return Result.Failure<ProductLendableResult>(ProductErrors.LendableOpenDocuments(open));
-            }
-        }
-
-        int registeredNow = 0;
-        if (!command.IsLendable && product.IsLendable && await LendableStockGap.HasLiveUnitsAsync(db, product.Id, ct))
-        {
-            return Result.Failure<ProductLendableResult>(ProductErrors.HasLendableUnits);
-        }
-
-        if (command.IsLendable && !product.IsLendable)
-        {
-            List<LendableStockGap.Gap> gaps = await LendableStockGap.ForProductAsync(db, product.Id, ct);
-            int missing = (int)gaps.Sum(g => Math.Max(0, g.Stock - g.Units));
-            bool fractional = gaps.Any(g => g.Stock != Math.Truncate(g.Stock));
-            bool tooMany = gaps.Any(g => g.Units > g.Stock);
-            if (fractional || tooMany || missing > 0 && !command.RegisterExisting)
-            {
-                return Result.Failure<ProductLendableResult>(ProductErrors.LendableUnitsMismatch with
-                {
-                    Extensions = new Dictionary<string, object?>
-                    {
-                        ["gap"] = gaps.Where(g => g.Stock != g.Units)
-                            .Select(g => new { warehouseId = g.WarehouseId, batchId = g.BatchId, stock = g.Stock, units = g.Units }).ToList(),
-                    },
-                });
-            }
-
-            // RVF: lending is main-warehouse only (D11) and a kitchen store never moves a lendable product (D12) - units made
-            // there would be stranded. And the same 500-unit ceiling the register route has.
-            Guid[] gapWarehouses = [.. gaps.Where(g => g.Stock > g.Units).Select(g => g.WarehouseId).Distinct()];
-            if (await db.Warehouses.AnyAsync(w => gapWarehouses.Contains(w.Id) && w.KitchenId != null, ct))
-            {
-                return Result.Failure<ProductLendableResult>(ProductErrors.LendableKitchenStoreStock);
-            }
-
-            if (gaps.Where(g => g.Stock > g.Units).Sum(g => g.Stock - g.Units) > RegisterLendableUnitsValidator.MaxUnits)
-            {
-                return Result.Failure<ProductLendableResult>(ProductErrors.LendableTooManyUnits);
-            }
-
-            var employeeId = Guid.Parse(currentUser.UserId!);
-            DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-            DateOnly today = OrganizationCalendar.Today(timeProvider);
-            foreach (LendableStockGap.Gap gap in gaps.Where(g => g.Stock > g.Units))
-            {
-                for (int i = 0; i < (int)(gap.Stock - gap.Units); i++)
-                {
-                    string number = await LendableUnitWriter.NextUnitNumberAsync(db, ct);
-                    LendableUnit unit = LendableUnit.Create(
-                        number, product.Id, gap.BatchId, gap.SupplierId, gap.WarehouseId, null, UnitCondition.Good, today, gap.UnitValue, null, null).ValueOrThrow();
-                    Result<LendableUnit> added = await LendableUnitWriter.CreateAsync(
-                        db, unit, new UnitEventContext(UnitEventType.Registered, now, employeeId, "تسجيل عند تفعيل «قابل للإعارة»"), ct);
-                    if (added.IsFailure)
-                    {
-                        return Result.Failure<ProductLendableResult>(added.Error);
-                    }
-
-                    registeredNow++;
-                }
-            }
-        }
-
-        Result set = product.SetLendable(command.IsLendable, command.DefaultLoanDays);
-        if (set.IsFailure)
-        {
-            return set.Error;
-        }
-
-        await db.SaveChangesAsync(ct);
-        return Result.Success(new ProductLendableResult(product.IsLendable, registeredNow));
-    }
-}

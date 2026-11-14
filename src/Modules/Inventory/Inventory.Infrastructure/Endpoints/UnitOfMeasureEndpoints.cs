@@ -16,7 +16,7 @@ internal sealed class UnitOfMeasureEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        RouteGroupBuilder units = app.MapGroup("/api/inventory/units-of-measure").WithTags("Inventory.Units");
+        RouteGroupBuilder units = app.MapGroup("/api/inventory/uoms").WithTags("Inventory.Units");
 
         units.MapGet("/", async (
             IQueryHandler<GetUnitsOfMeasureQuery, IReadOnlyList<UnitOfMeasureSummary>> handler, CancellationToken ct, bool includeInactive = false) =>
@@ -25,13 +25,13 @@ internal sealed class UnitOfMeasureEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
             // UOM: a movement or count line chooses its unit, so whoever writes those reads the unit list too.
         }).RequireAnyPermission(
-            InventoryPermissions.Units.View, InventoryPermissions.StockEntries.View, InventoryPermissions.StockCounts.View, KitchenPermissions.Store.View);
+            InventoryPermissions.Units.View, InventoryPermissions.StockEntries.View, InventoryPermissions.StockCounts.View);
 
         units.MapPost("/", async (
             CreateUnitOfMeasureCommand command, ICommandHandler<CreateUnitOfMeasureCommand, Guid> handler, CancellationToken ct) =>
         {
             Result<Guid> result = await handler.HandleAsync(command, ct);
-            return result.Match(id => Results.Created($"/api/inventory/units-of-measure/{id}", new { id }), r => r.ToProblem());
+            return result.Match(id => Results.Created($"/api/inventory/uoms/{id}", new { id }), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Units.Create);
 
         units.MapPut("/{id:guid}", async (

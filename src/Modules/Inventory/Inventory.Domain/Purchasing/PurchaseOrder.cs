@@ -19,7 +19,7 @@ internal sealed class PurchaseOrder : Entity, IAuditable
 
     private PurchaseOrder(
         Guid id, string number, Guid warehouseId, Guid? supplierId, PurchaseOrderSource source, Guid? sourceKitchenId,
-        Guid? sourceProductionOrderId, Guid? sourcePlanId, Guid? sourceMealId, int? servings, string? notes, Guid? createdByEmployeeId)
+        string? externalRefType, Guid? externalRefId, string? externalRefNumber, string? notes, Guid? createdByEmployeeId)
         : base(id)
     {
         Number = number;
@@ -28,10 +28,9 @@ internal sealed class PurchaseOrder : Entity, IAuditable
         Status = PurchaseOrderStatus.Draft;
         Source = source;
         SourceKitchenId = sourceKitchenId;
-        SourceProductionOrderId = sourceProductionOrderId;
-        SourcePlanId = sourcePlanId;
-        SourceMealId = sourceMealId;
-        Servings = servings;
+        ExternalRefType = externalRefType;
+        ExternalRefId = externalRefId;
+        ExternalRefNumber = externalRefNumber;
         Notes = notes;
         CreatedByEmployeeId = createdByEmployeeId;
     }
@@ -42,10 +41,14 @@ internal sealed class PurchaseOrder : Entity, IAuditable
     public PurchaseOrderStatus Status { get; private set; }
     public PurchaseOrderSource Source { get; private set; }
     public Guid? SourceKitchenId { get; private set; }
-    public Guid? SourceProductionOrderId { get; private set; }
-    public Guid? SourcePlanId { get; private set; }
-    public Guid? SourceMealId { get; private set; }
-    public int? Servings { get; private set; }
+    /// <summary>INV3 (D10, ERD §6): the origin of a non-manual order (replaces SourceProductionOrderId / SourcePlanId /
+    /// SourceMealId / Servings). Not populated in V3: only Manual orders are created (INV3-KITCHEN-DEFERRED).</summary>
+    public string? ExternalRefType { get; private set; }
+    public Guid? ExternalRefId { get; private set; }
+    public string? ExternalRefNumber { get; private set; }
+
+    /// <summary>The production order a kitchen-raised PO serves, read from the external reference.</summary>
+    public Guid? SourceProductionOrderId => ExternalRefType == "ProductionOrder" ? ExternalRefId : null;
 
     /// <summary>SE-A1 (N4): the kitchen's Active season when the PO is for a kitchen store or raised by a
     /// kitchen (bare Guid into <c>kit.Seasons</c>); null otherwise.</summary>
@@ -65,7 +68,7 @@ internal sealed class PurchaseOrder : Entity, IAuditable
 
     public static Result<PurchaseOrder> Create(
         Guid id, string number, Guid warehouseId, Guid? supplierId, PurchaseOrderSource source, Guid? sourceKitchenId,
-        Guid? sourceProductionOrderId, Guid? sourcePlanId, Guid? sourceMealId, int? servings, string? notes, Guid? createdByEmployeeId)
+        string? externalRefType, Guid? externalRefId, string? externalRefNumber, string? notes, Guid? createdByEmployeeId)
     {
         if (DomainErrors.Blank(number))
         {
@@ -78,7 +81,7 @@ internal sealed class PurchaseOrder : Entity, IAuditable
         }
 
         return new PurchaseOrder(
-            id, number, warehouseId, supplierId, source, sourceKitchenId, sourceProductionOrderId, sourcePlanId, sourceMealId, servings, notes, createdByEmployeeId);
+            id, number, warehouseId, supplierId, source, sourceKitchenId, externalRefType, externalRefId, externalRefNumber, notes, createdByEmployeeId);
     }
 
     /// <summary>Draft only - the handler checks the status first.</summary>
@@ -139,4 +142,74 @@ internal sealed class PurchaseOrder : Entity, IAuditable
     }
 
     public void MarkLinesChanged() => Touch();
+}
+
+/// <summary>KS-A2 (P7): one product and quantity (18,3) &gt; 0; <see cref="ReceivedQuantity"/> counts what
+/// linked receipts delivered - over-receipt is allowed and recorded.</summary>
+internal sealed class PurchaseOrderLine : Entity
+{
+    private PurchaseOrderLine()
+    {
+    }
+
+    private PurchaseOrderLine(Guid purchaseOrderId, Guid productId, Guid uomId, decimal conversionFactor, decimal quantity, string? notes)
+    {
+        PurchaseOrderId = purchaseOrderId;
+        ProductId = productId;
+        UomId = uomId;
+        ConversionFactor = conversionFactor;
+        Quantity = quantity;
+        Notes = notes;
+    }
+
+    public Guid PurchaseOrderId { get; private set; }
+    /// <summary>INV3: the item (column ItemId).</summary>
+    public Guid ProductId { get; private set; }
+
+    /// <summary>INV3 (D10): the line unit and its factor to the item's stock unit, frozen when the line is saved.
+    /// <see cref="Quantity"/> and <see cref="ReceivedQuantity"/> are in this unit.</summary>
+    public Guid UomId { get; private set; }
+
+    public decimal ConversionFactor { get; private set; } = 1m;
+
+    public decimal Quantity { get; private set; }
+    public decimal ReceivedQuantity { get; private set; }
+    public string? Notes { get; private set; }
+
+    /// <summary>SE-A3 (E4, N4): the estimated unit cost when the line was created (read-only information -
+    /// no prices are required and no journal is posted). Null means «بلا سعر».</summary>
+    public decimal? EstimatedUnitCost { get; private set; }
+
+    public void SetEstimate(decimal? estimatedUnitCost) => EstimatedUnitCost = estimatedUnitCost;
+
+    public static Result<PurchaseOrderLine> Create(Guid purchaseOrderId, Guid productId, Guid uomId, decimal conversionFactor, decimal quantity, string? notes)
+    {
+        if (quantity <= 0 || conversionFactor <= 0)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        if (uomId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        return new PurchaseOrderLine(purchaseOrderId, productId, uomId, conversionFactor, quantity, notes);
+    }
+
+    public Result Update(decimal quantity, string? notes)
+    {
+        if (quantity <= 0)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        Quantity = quantity;
+        Notes = notes;
+
+        return Result.Success();
+    }
+
+    /// <summary>+ on a confirmed receipt, - on its cancellation (never below zero).</summary>
+    public void AddReceived(decimal quantity) => ReceivedQuantity = Math.Max(0, ReceivedQuantity + quantity);
 }

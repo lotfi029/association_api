@@ -52,25 +52,19 @@ internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurr
             SettingKeys.RequireDistributionProof => bool.TryParse(command.Value, out bool flag)
                 ? (Result.Success(), flag.ToString(CultureInfo.InvariantCulture))
                 : (Result.Failure(SettingErrors.InvalidValue), null),
-            SettingKeys.AdjustmentApprovalThreshold => decimal.TryParse(command.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal threshold) && threshold >= 0
+            // INV3 P5 (M3): every numeric setting is bounded - a money threshold to 1e9, minutes to one week.
+            SettingKeys.AdjustmentApprovalThreshold => decimal.TryParse(command.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal threshold) && threshold is >= 0 and <= 1_000_000_000
                 ? (Result.Success(), threshold.ToString(CultureInfo.InvariantCulture))
                 : (Result.Failure(SettingErrors.InvalidValue), null),
-            // INV-FIX-4/M3: ExpiryWarningDays is additionally capped at 3650 (10 years), pairing
-            // the report-side `daysAhead` cap (GetExpiringStockReportValidator) - unbounded, either
-            // one could turn "batches expiring soon" into "every batch in the system".
-            SettingKeys.ExpiryWarningDays =>
-                int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int expiryDays) && expiryDays is >= 0 and <= 3650
-                    ? (Result.Success(), expiryDays.ToString(CultureInfo.InvariantCulture))
-                    : (Result.Failure(SettingErrors.InvalidValue), null),
             SettingKeys.LowStockCheckIntervalMinutes =>
-                int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) && number >= 0
+                int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) && number is >= 0 and <= 10080
                     ? (Result.Success(), number.ToString(CultureInfo.InvariantCulture))
                     : (Result.Failure(SettingErrors.InvalidValue), null),
             SettingKeys.KitchenStoreManagedFrom => EnumInput.TryParseDefined(command.Value, out KitchenStoreManagedFrom managedFrom)
                 ? (Result.Success(), managedFrom.ToString())
                 : (Result.Failure(SettingErrors.InvalidValue), null),
             // KX (C11): the extra-material limits - a decimal ≥ 0, and a percentage 0..100.
-            SettingKeys.KitchenExtraApprovalLimit => decimal.TryParse(command.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal limit) && limit >= 0
+            SettingKeys.KitchenExtraApprovalLimit => decimal.TryParse(command.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal limit) && limit is >= 0 and <= 1_000_000_000
                 ? (Result.Success(), limit.ToString(CultureInfo.InvariantCulture))
                 : (Result.Failure(SettingErrors.InvalidValue), null),
             SettingKeys.KitchenExtraApprovalPercent => decimal.TryParse(command.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal percent) && percent is >= 0 and <= 100

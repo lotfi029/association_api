@@ -14,7 +14,7 @@ internal static class SettingKeys
     /// <summary>RVF-LOW (A7): seeded once but read by nothing - <see cref="DefaultWarehouseId"/> and
     /// <see cref="TransactionRetentionYears"/>. Their rows stay (BR-007); the settings list leaves them out and an update
     /// answers 404, so nobody tunes a value that changes nothing. Fresh databases no longer seed them.</summary>
-    public static readonly IReadOnlySet<string> Unused = new HashSet<string>(StringComparer.Ordinal) { DefaultWarehouseId, TransactionRetentionYears };
+    public static readonly IReadOnlySet<string> Unused = new HashSet<string>(StringComparer.Ordinal) { DefaultWarehouseId, TransactionRetentionYears, ExpiryWarningDays }; // INV3 P5: ExpiryWarningDays - no expiry in V3
 
     /// <summary>KS-A1 (S6/D2): <c>Kitchen</c> (default) | <c>Inventory</c> | <c>Both</c> - which module
     /// may operate the kitchen stores. Category <c>Kitchen</c>.</summary>

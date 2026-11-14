@@ -11,6 +11,7 @@ using Inventory.Contracts.Lending;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Lending;
+using Inventory.Domain.Stock;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Inventory.Infrastructure.Lendings;
@@ -138,8 +139,12 @@ internal sealed class RecordLendingReturnHandler(
             UnitSnapshot unit = changed.Value!;
             if (warehouse is { } wh)
             {
-                await StockEngine.IncrementAsync(db, unit.ProductId, wh, unit.BatchId, 1, ct);
-                StockTransactionWriter.Record(db, unit.ProductId, wh, unit.BatchId, 1, StockTransactionType.LendingReturn, now, "LendingReturn", ret.Id, employeeId);
+                Result moved = await LendingStock.MoveAsync(
+                    db, VoucherType.LendingReturn, ret.Id, ret.Number, command.ReturnedOn, employeeId, unit.ProductId, wh, 1, item.Id, now, ct);
+                if (moved.IsFailure)
+                {
+                    return moved.Error;
+                }
             }
 
             if (outcome is ReturnLineOutcome.ToRetirement or ReturnLineOutcome.Lost)
@@ -149,7 +154,7 @@ internal sealed class RecordLendingReturnHandler(
 
             item.Close(itemOutcome, command.ReturnedOn, ret.Id, now).ThrowIfFailed();
             db.LendingReturnItems.Add(LendingReturnItem.Create(ret.Id, item.Id, conditionIn, outcome, line.Note).ValueOrThrow());
-            string productName = await db.Products.Where(p => p.Id == unit.ProductId).Select(p => p.NameAr).FirstAsync(ct);
+            string productName = await db.Items.Where(p => p.Id == unit.ProductId).Select(p => p.NameAr).FirstAsync(ct);
             eventLines.Add(new ReturnedLineRef(unit.UnitNumber, productName, conditionIn.ToString(), LendingLabels.Ar(conditionIn), outcome.ToString(), daysOut));
         }
 
@@ -215,7 +220,7 @@ internal static class ReturnLines
         var rows = await db.LendingReturnItems.Where(i => i.ReturnId == returnId)
             .Join(db.LendingItems, ri => ri.LendingItemId, li => li.Id, (ri, li) => new { ri, li })
             .Join(db.LendableUnits, x => x.li.UnitId, u => u.Id, (x, u) => new { x.ri, x.li, u })
-            .Join(db.Products, x => x.u.ProductId, p => p.Id, (x, p) => new
+            .Join(db.Items, x => x.u.ProductId, p => p.Id, (x, p) => new
             {
                 x.li.Id,
                 x.li.UnitId,

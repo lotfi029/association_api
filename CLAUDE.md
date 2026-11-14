@@ -5122,3 +5122,134 @@ Run on `claude/festive-mayer-tn3amq` (stacked on PR #44, deviation D-1) from the
     `Batch.AmbiguousNumber`.
   - **BR-007 exception, recorded:** `graceDays: null` removes a sponsor's own `SponsorSettings` row (the default applies
     again), the shape of an override reset.
+
+## INV3 (Inventory V3: items, one stock engine, five documents)
+
+Run on branch `inv-v3` (never merged, no PR) from `docs/INVENTORY-V3-IMPLEMENTATION-PLAN.md` (precedence: plan > `-ERD.md` >
+`-WORKFLOWS.md`) with the owner's review C1–C9 and the six P0 answers. Proofs in PROGRESS `## INV3` … `## INV3-P7`; runner
+`node scripts/kproof/inv3/run.mjs [masters engine docs lending reports]`; the empty-database run is
+`bash scripts/inv3/fresh-acceptance.sh`. **Release gates: API V3 and web V3 ship together (C7), and API V3 is not deployed
+before the kitchen plan lands (C3). `INV3_P1_Reset` deletes all `inv` data and drops `inv_legacy` on every database (D11,
+C8) - take the `pg_dump` first.** The INV2, CAT and UOM sections above describe the replaced model: read them as history.
+
+- **Decisions D1–D14 (plan §1):** stock is pooled per (item, warehouse) (D1); moving-average valuation (D2); a transfer is
+  two-step only into a `RequireReceiving` warehouse, a shortfall stays on the same document (D3); a template is never stocked
+  (D4); stock never goes negative - the app checks first, `CK_StockBalances_ActualQty` is the backstop (D5); brand is an
+  attribute (D6); forward migrations only (D7); tables are Items / ItemGroups, permission strings stay (D8); lending and
+  retirement are kept (D9); purchase orders are manual, the kitchen columns are `ExternalRef*` (D10); old data deleted (D11);
+  **no expiry and no batches anywhere** (D12); a donation line needs `Rate > 0` (D13); Kitchen deferred (D14).
+- **UOM reversal (C6):** the 2026-11-11 "unit on each movement line, separate balance per (item, unit)" decision is
+  superseded. An item has ONE stock unit (`Items.StockUomId`, locked once a ledger row exists, `Item.UomLocked`); a line may be
+  in another unit only through a conversion (`UomResolver`: stock → item `ItemUoms` → global `UomConversions` → reverse →
+  `Uom.NoConversion`); the factor is frozen on the line (`ConversionFactor`, scale 10) and balances are always in the stock
+  unit. A whole-number check applies to the line unit AND the stock quantity (`Uom.FractionNotAllowed`).
+- **The 29 `inv` tables (ERD §1):** masters `Items` (plain / template / variant, `CK_Items_Kind`, `UX_Items_VariantKey`),
+  `ItemGroups` (the CAT tree, ≤ 5 levels), `ItemAttributes`, `ItemAttributeValues`, `ItemTemplateAttributes`,
+  `ItemVariantAttributes`, `UnitsOfMeasure`, `UomConversions` (`UX_UomConversions_Pair` on LEAST/GREATEST), `ItemUoms`,
+  `ItemReorderLevels`; engine `StockBalances`, `StockLedgerEntries`; documents `StockDocuments`, `StockDocumentItems`,
+  `Attachments` (OwnerType 1–4, Kind 1–5 - lending attachments merged in); lending `LendableUnits`, `LendableUnitEvents`,
+  `Lendings`, `LendingItems`, `LendingPeriodChanges`, `LendingReturns`, `LendingReturnItems`, `RetirementRequests`,
+  `RetirementRequestItems`; `PurchaseOrders`, `PurchaseOrderLines` (+ `UomId`, `ConversionFactor`); `Warehouses`,
+  `WarehouseKeepers`, `Settings`. Sequences `doc_{ob,pr,si,st,sa}_seq` (`OB-2026-0001`, …), `po_number_seq`, `lnd_seq`,
+  `lrt_seq`, `rtr_seq`, `ast_seq`, `sku_number_seq` (`ITM-…`).
+- **One writer: `Inventory.Infrastructure/Stock/StockPoster`.** It inserts missing balance rows, locks every touched (item,
+  warehouse) `FOR UPDATE` in key order, checks every out-move first (all or nothing, `Stock.Insufficient` names item,
+  warehouse, available and requested), applies `MovingAverage` (qty scale 3, rate 6, value 2; in: value += round(q×r, 2);
+  out: value −= round(q×rate, 2), rate unchanged; at zero value = 0, the rate kept) and stages one ledger row per move.
+  `ReverseAsync` reverses a voucher at its original rates. **A balance row with a pending change in the same transaction is
+  never reloaded** (P4 bug: one lending hand-over per unit lost all but one decrement). Never write `StockBalances` or
+  `StockLedgerEntries` anywhere else.
+- **`inv."StockLedgerEntries"` is insert-only** (row trigger + TRUNCATE trigger + `REVOKE … FROM PUBLIC`, on `99-grants.sql`'s
+  list). `check-ledgers.sh` drops a ledger a later migration names with `// check-ledgers: dropped <schema>."<Table>"`.
+- **The five documents** (`Features/Documents`, one pure planner `StockDocumentPlanner`): routes
+  `/api/inventory/{opening-balances|purchase-receipts|stock-issues|stock-transfers|stock-adjustments}` - list, get, preview,
+  create, header, replace lines (draft), delete (draft, soft), submit, cancel (reason; reversal rows), amend (`<number>-n`),
+  attachments; `/return` (PR, SI), `/dispatch` + `/receive` (ST two-step), `/load-lines` (SA), plus `/api/inventory/documents`
+  and `PUT /warehouses/{id}/require-receiving`. Gates: OB `OpeningBalances.*`; PR / SI / ST `StockEntries.*`; SA
+  `StockCounts.*` + `Adjustments.Approve` above `Inventory.AdjustmentApprovalThreshold`; over-receiving a PO needs
+  `Receipts.OverReceive`. Document load = row `FOR UPDATE` → warehouse write gate (404) → status (409). SI to a kitchen →
+  400 `Issue.KitchenNotAvailable` (§2).
+- **Events (C2/C3, P5):** Purchase PR submit/cancel → `VendorReceiptConfirmed` / `VendorReceiptCancelled` (ReceiptId = the
+  document id, same shape - Finance's draft follows); a PR against a PO → `PurchaseOrderReceived` (and PO cancel →
+  `PurchaseOrderCancelled`); every submit → `StockDocumentSubmitted`; a Donation PR → `GoodsDonationReceived`; the low-stock job
+  → `StockBelowMinimum`. `MaterialsIssuedToKitchen` is never published. `StockExpiringSoon` and `StockReceived` are deleted.
+- **Lending items (D15–D19):** an `Items` row with `IsLendable` (flag locked once ledger rows or units exist,
+  `Item.LendableLocked`; a template copies it to its variants; the stock unit takes no fractions). Units come in by PR / OB
+  with serials or auto-number, move by ST with picked units (one-step only, `Transfer.LendingOneStepOnly`), out by hand-over
+  (VoucherType 6), back by return (7), out by retirement of an in-warehouse unit (8), in by «عُثر عليه» (9) - each one
+  `LendingStock.MoveAsync`. SI / SA / PR-return refuse them. An opening loan writes no ledger row. **D18: a lending item's
+  balance per warehouse = its units there with status Available, UnderMaintenance or PendingRetirement** -
+  `LendingStockCheck` (pure) and `GET /api/inventory/lending/reconcile` (Stock.ViewAllWarehouses; empty when it holds).
+  `/lendable-units/register` is a thin call that creates and submits an OB. **The lending item page:**
+  `GET /api/inventory/items/{id}/lending/{overview|units|lendings|events|history}` (Lending.View; 404 for a non-lending item);
+  `/lendings/products/{id}/history` is an alias answering the overview (one release). `ILendingDirectory` and
+  `Beneficiaries.Contracts` are unchanged (shape diff 0 removed, P4).
+- **Reports (P5):** `/api/inventory/reports/{stock-ledger|stock-balance|low-stock|issues-by-family|receipts-by-supplier}`
+  (Reports.View; `?format=csv` needs Reports.Export, checked before the query) and `/api/inventory/dashboard`
+  (Dashboard.View). `IGoodsContributionReader.GetBySupplierAsync` (Inventory.Contracts, no consumer yet).
+- **Removed routes:** `/api/inventory/products` (→ `/items`), `/categories` (→ `/item-groups`), `/units-of-measure`
+  (→ `/uoms`), `/stock-entries/*`, `/stock-counts/*`, `/stock`, `/batches`, `/transactions` (→ `/reports/stock-ledger`),
+  `/contribution-kinds`, `/kitchen-requests`, `/kitchen-stores`.
+- **Costing change:** stock is valued at the item's moving-average `ValuationRate` (reports, dashboard, lending value).
+  `IUnitCostEstimator` (E4, Kitchen's estimate) keeps its order - catalogue preferred → highest listed → last receipt - and its
+  last-receipt step now reads the submitted PR lines' `ValuationRate`; the kitchen-store readers read `StockBalances`.
+  `IBatchDirectory` answers empty.
+- **Permissions:** catalog **195**; Inventory 47 (+ `ItemAttributes.*`, `OpeningBalances.*`, `Adjustments.Approve`,
+  `Receipts.OverReceive`; `Batches.*` `[Obsolete]`, hidden, removed by `Seed.Inv3BatchesCleanupV1`). Admin 195,
+  InventoryManager 68, Storekeeper 23. Grants: `Seed.Inv3ItemAttributes{Manage,View}V1`, `Seed.Inv3OpeningBalancesV1`,
+  `Seed.Inv3OpeningBalancesViewV1`, `Seed.Inv3ManagerDocumentsV1`. No Inventory route accepts a `Kitchen.Store.*` alternative.
+- **Settings:** `Inventory.ExpiryWarningDays` retired (`SettingKeys.Unused`); numeric settings bounded (threshold and limit
+  ≤ 1e9, interval 0..10080 minutes).
+- **AMS0002:** watched set `StockBalance`, `StockLedgerEntry`, `StockDocument` (replacing `Stock`, `StockTransaction`,
+  `StockEntry`, `StockCount`). Handler-class pragmas unchanged (Inventory 5). A document handler names its write gate itself
+  even after `DocumentLoad` (the F3 rule). Inventory non-handler list + `StockPoster` (class block: Post, Reverse, Read),
+  `DocumentPosting.{PlanAsync, CancelAsync, ReturnSourcesAsync, LendingOnSubmitAsync, LendingOnCancelAsync}`,
+  `ItemUsage.{HasMovementsAsync, UomHasMovementsAsync}`, `GoodsContributionReader.GetBySupplierAsync`,
+  `WarehouseScopeExtensions.ApplyWarehouseScope(LendableUnit)` (kept).
+- **Named in-place migration edits (fresh installs only - each was already applied on every existing database):**
+  `INV3_P2_Masters` drops `FK_SupplierProducts_Products_ProductId` / `FK_BeneficiaryNeeds_Products_ProductId` IF EXISTS on
+  the `inv` tables (on an empty database those tables only leave `inv` in `InitialSup` / `InitialBen`, which now drop the FK
+  IF EXISTS); `FIX2Costing` (Kitchen) runs its backfill and check only while `inv."PurchaseOrderLines"` still has `ProductId`.
+- **Kitchen deferral (plan §2):** every site is marked `// INV3-KITCHEN-DEFERRED` - `StockDocument` (SI to a kitchen),
+  `DocumentCommands` (season stamping without a season is not an error), `PurchaseOrder` / `PurchaseOrders` (kitchen
+  external refs unpopulated; plan / meal / servings sent as null), `KitchenCostingReaders` (`IBatchDirectory` empty, season
+  inventory from PRs), `KitchenStoreStockReader` (balances; no pending kitchen returns). The follow-up list is in PROGRESS
+  `## INV3-P7`.
+- **Proof fixtures on an empty database:** `inv3lib.supplier()` / `families()` create a KPROOF donor, vendor and families when
+  none exist (families through the legacy `/api/beneficiaries` alias - `/api/families` needs a governorate).
+- **INV3-W (the web V3 plan's API follow-ups, `scripts/kproof/inv3/webaf.mjs`):**
+  - **AF-2:** `GET /items?ids=` (≤ 200) resolves names and ignores every other filter (inactive items and templates
+    included); `kind=Stock` = Plain + Variant, what a document line can hold.
+  - **AF-7:** `Inventory.Stock.View` also reads `/reports/stock-balance` and `/reports/low-stock`, and
+    `Inventory.Transactions.View` reads `/reports/stock-ledger`. They replaced `/stock` and `/transactions`, so the
+    Storekeeper keeps INV2's reads. CSV still needs `Reports.Export`.
+  - **AF-1:** `GET /api/inventory/documents/{id}` reads any type by id (search and activity links carry no type). The gate
+    is any of the three document View permissions; a type the caller can't view answers 404 `Doc.NotFound`, never 403.
+    `GetDocumentQuery.DocType` is nullable for it.
+  - **AF-5:** the document lists also take `purchaseOrderId` and `receiptKind` (Purchase|Donation). `DocumentSummary`
+    gains `reason`, appended last. `/documents` already listed only the types the caller may view.
+  - **AF-8, stale-edit detection:** `DocumentDetail.version` (appended last) is the document row's `xmin`, sent as a
+    string. Every non-GET document route takes `If-Match: "<version>"`: `DocumentVersionFilter` (an endpoint filter on the
+    document groups) carries it to `DocumentLoad.ForWriteAsync`, which compares it after its `FOR UPDATE` read - a
+    mismatch is 409 `Doc.Stale`, a malformed value 400 `Doc.VersionInvalid`. **No header, no check** (internal callers,
+    the lending register, the API proofs). Each write answers the new version as `ETag`; a line write touches the
+    document (`MarkLinesChanged`), so lines move the version too. A new document write route goes through
+    `DocumentLoad.ForWriteAsync` and inherits the check; the code is `Doc.Stale`, not the plan's `Document.Stale`, to
+    match `Doc.NotFound`.
+  - **AF-10:** `/reports/stock-balance` takes `itemIds` (≤ 200; a template's id takes in its variants), same gate. The
+    item list's balance column and the item page's per-warehouse balances (`groupBy=warehouse`) read it.
+  - **AF-4:** `GET /api/inventory/families/{familyId}/issues` (`StockEntries.View`, INV2's by-family gate): a family's
+    submitted and cancelled issues and their returns, **org-wide** (no warehouse scope - a family's history spans every
+    warehouse; handler-class AMS0002 pragma, the INV2 `GetFamilyIssueHistoryHandler` exemption ported), drafts left out,
+    quantity and value from the document's own ledger rows. Optional paging: send `page` with `pageSize`.
+  - **AF-9:** `POST /purchase-orders/{id}/lines` passes `uomId` (the line unit; null = the stock unit); the endpoint's request
+    record dropped it before.
+  - **AF-6:** the lending register works again for an item that already has units or stock history in the warehouse. It
+    stays an OB, but the OB history rule (`OpeningBalance.ItemHasHistory`) is skipped for register only:
+    `SubmitDocumentHandler.AllowOpeningOverHistory` is an `init` property set by `RegisterLendableUnitsHandler` alone, so
+    the route (DI) always keeps the rule. Chosen over a VoucherType 10: no new posting, reversal, label or migration.
+  - **W6 - the preview's problems are sentences:** `DocumentPreview.Problems` is each problem's localized sentence (the
+    endpoint maps `ProblemErrors`, a `[JsonIgnore]` list of `Error`s, through `Error.LocalizedMessage()` - exactly
+    ProblemDetails.detail, args included). The handler fills both; never return a bare code to a reader again. Proof W6.1.
+  - **Role proofs use `inv3lib.roleOnlyUser`** (`kproof.inv3w.<key>@local`, one role, no override). The dev role users
+    collect per-user overrides from earlier proofs; the Storekeeper holds `Reports.View` and `StockCounts.*` that way.

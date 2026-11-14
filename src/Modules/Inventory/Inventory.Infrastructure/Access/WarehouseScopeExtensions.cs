@@ -1,4 +1,5 @@
 using Inventory.Contracts;
+using Inventory.Domain.Documents;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Lending;
 using Inventory.Domain.Stock;
@@ -17,32 +18,24 @@ namespace Inventory.Infrastructure.Access;
 /// </summary>
 internal static class WarehouseScopeExtensions
 {
-    public static IQueryable<Stock> ApplyWarehouseScope(this IQueryable<Stock> query, IWarehouseContext warehouseContext) =>
+    public static IQueryable<StockBalance> ApplyWarehouseScope(this IQueryable<StockBalance> query, IWarehouseContext warehouseContext) =>
         warehouseContext.HasAllWarehouses
             ? query
             : query.Where(s => warehouseContext.ScopedWarehouseIds.Contains(s.WarehouseId));
 
-    public static IQueryable<StockTransaction> ApplyWarehouseScope(this IQueryable<StockTransaction> query, IWarehouseContext warehouseContext) =>
+    public static IQueryable<StockLedgerEntry> ApplyWarehouseScope(this IQueryable<StockLedgerEntry> query, IWarehouseContext warehouseContext) =>
         warehouseContext.HasAllWarehouses
             ? query
             : query.Where(t => warehouseContext.ScopedWarehouseIds.Contains(t.WarehouseId));
 
-    /// <summary>INV2 §2.7: an entry is visible when its source OR its target warehouse is in scope (a transfer from either
+    /// <summary>INV3: a document is visible when its source OR its target warehouse is in scope (a transfer from either
     /// side, a receipt by its target, an issue by its source).</summary>
-    public static IQueryable<Inventory.Domain.StockEntries.StockEntry> ApplyWarehouseScope(
-        this IQueryable<Inventory.Domain.StockEntries.StockEntry> query, IWarehouseContext warehouseContext) =>
+    public static IQueryable<StockDocument> ApplyWarehouseScope(this IQueryable<StockDocument> query, IWarehouseContext warehouseContext) =>
         warehouseContext.HasAllWarehouses
             ? query
             : query.Where(e =>
                 e.SourceWarehouseId != null && warehouseContext.ScopedWarehouseIds.Contains(e.SourceWarehouseId.Value)
                 || e.TargetWarehouseId != null && warehouseContext.ScopedWarehouseIds.Contains(e.TargetWarehouseId.Value));
-
-    /// <summary>INV2 §2.7: a count is visible when its warehouse is in scope.</summary>
-    public static IQueryable<Inventory.Domain.StockCounts.StockCount> ApplyWarehouseScope(
-        this IQueryable<Inventory.Domain.StockCounts.StockCount> query, IWarehouseContext warehouseContext) =>
-        warehouseContext.HasAllWarehouses
-            ? query
-            : query.Where(c => warehouseContext.ScopedWarehouseIds.Contains(c.WarehouseId));
 
     // Plan §2.7 (owner change, 2026-09-22): every list/report endpoint takes an optional
     // warehouseId/supplierId pair, composing WITH ApplyWarehouseScope above (scope narrows first,
@@ -93,40 +86,30 @@ internal static class WarehouseScopeExtensions
                         .Any(r => warehouseContext.ScopedWarehouseIds.Contains(r.WarehouseId)));
 #pragma warning restore AMS0002
 
-    public static IQueryable<Stock> ApplyWarehouseFilter(this IQueryable<Stock> query, Guid? warehouseId) =>
+    public static IQueryable<StockBalance> ApplyWarehouseFilter(this IQueryable<StockBalance> query, Guid? warehouseId) =>
         warehouseId is null ? query : query.Where(s => s.WarehouseId == warehouseId);
 
-    public static IQueryable<StockTransaction> ApplyWarehouseFilter(this IQueryable<StockTransaction> query, Guid? warehouseId) =>
+    public static IQueryable<StockLedgerEntry> ApplyWarehouseFilter(this IQueryable<StockLedgerEntry> query, Guid? warehouseId) =>
         warehouseId is null ? query : query.Where(t => t.WarehouseId == warehouseId);
 
-    /// <summary>INV2-S4: either side of the entry (source or target), like its scope.</summary>
-    public static IQueryable<Inventory.Domain.StockEntries.StockEntry> ApplyWarehouseFilter(this IQueryable<Inventory.Domain.StockEntries.StockEntry> query, Guid? warehouseId) =>
+    /// <summary>Either side of the document (source or target), like its scope.</summary>
+    public static IQueryable<StockDocument> ApplyWarehouseFilter(this IQueryable<StockDocument> query, Guid? warehouseId) =>
         warehouseId is null ? query : query.Where(e => e.SourceWarehouseId == warehouseId || e.TargetWarehouseId == warehouseId);
 
-    public static IQueryable<Inventory.Domain.StockCounts.StockCount> ApplyWarehouseFilter(this IQueryable<Inventory.Domain.StockCounts.StockCount> query, Guid? warehouseId) =>
-        warehouseId is null ? query : query.Where(c => c.WarehouseId == warehouseId);
+    // KS-A1 (S3): the main inventory excludes kitchen stores by default - a `kind` (Main | Kitchen | All, default Main)
+    // that applies only when no explicit warehouse id was given.
 
-    public static IQueryable<Inventory.Domain.StockEntries.StockEntry> ApplyWarehouseFilter(
-        this IQueryable<Inventory.Domain.StockEntries.StockEntry> query, Guid? warehouseId, IQueryable<Warehouse> warehouses, string? kind) =>
+    public static IQueryable<StockBalance> ApplyWarehouseFilter(this IQueryable<StockBalance> query, Guid? warehouseId, IQueryable<Warehouse> warehouses, string? kind) =>
+        KindIds(warehouseId, kind, warehouses) is { } ids ? query.ApplyWarehouseFilter(warehouseId).Where(s => ids.Contains(s.WarehouseId)) : query.ApplyWarehouseFilter(warehouseId);
+
+    public static IQueryable<StockLedgerEntry> ApplyWarehouseFilter(this IQueryable<StockLedgerEntry> query, Guid? warehouseId, IQueryable<Warehouse> warehouses, string? kind) =>
+        KindIds(warehouseId, kind, warehouses) is { } ids ? query.ApplyWarehouseFilter(warehouseId).Where(t => ids.Contains(t.WarehouseId)) : query.ApplyWarehouseFilter(warehouseId);
+
+    public static IQueryable<StockDocument> ApplyWarehouseFilter(this IQueryable<StockDocument> query, Guid? warehouseId, IQueryable<Warehouse> warehouses, string? kind) =>
         KindIds(warehouseId, kind, warehouses) is { } ids
             ? query.ApplyWarehouseFilter(warehouseId).Where(e => e.SourceWarehouseId != null && ids.Contains(e.SourceWarehouseId.Value)
                 || e.TargetWarehouseId != null && ids.Contains(e.TargetWarehouseId.Value))
             : query.ApplyWarehouseFilter(warehouseId);
-
-    public static IQueryable<Inventory.Domain.StockCounts.StockCount> ApplyWarehouseFilter(
-        this IQueryable<Inventory.Domain.StockCounts.StockCount> query, Guid? warehouseId, IQueryable<Warehouse> warehouses, string? kind) =>
-        KindIds(warehouseId, kind, warehouses) is { } ids ? query.ApplyWarehouseFilter(warehouseId).Where(c => ids.Contains(c.WarehouseId)) : query.ApplyWarehouseFilter(warehouseId);
-
-    // KS-A1 (S3): the main inventory excludes kitchen stores by default. The same warehouse filter,
-    // plus a `kind` (Main | Kitchen | All, default Main) that applies only when no explicit warehouse
-    // id was given - passing a kitchen store's own id returns it (the caller's scope still decides
-    // whether they see it). One overload per entity, next to the plain ones above.
-
-    public static IQueryable<Stock> ApplyWarehouseFilter(this IQueryable<Stock> query, Guid? warehouseId, IQueryable<Warehouse> warehouses, string? kind) =>
-        KindIds(warehouseId, kind, warehouses) is { } ids ? query.ApplyWarehouseFilter(warehouseId).Where(s => ids.Contains(s.WarehouseId)) : query.ApplyWarehouseFilter(warehouseId);
-
-    public static IQueryable<StockTransaction> ApplyWarehouseFilter(this IQueryable<StockTransaction> query, Guid? warehouseId, IQueryable<Warehouse> warehouses, string? kind) =>
-        KindIds(warehouseId, kind, warehouses) is { } ids ? query.ApplyWarehouseFilter(warehouseId).Where(t => ids.Contains(t.WarehouseId)) : query.ApplyWarehouseFilter(warehouseId);
 
     /// <summary>The warehouse ids <paramref name="kind"/> keeps, or null for "no kind filter" (an explicit
     /// warehouse id, or <c>All</c>).</summary>
@@ -139,17 +122,4 @@ internal static class WarehouseScopeExtensions
                 WarehouseKind.Kitchen => warehouses.Where(w => w.KitchenId != null).Select(w => w.Id),
                 _ => null,
             };
-
-    // supplierId (the donor/vendor): filters through the batch's originating supplier
-    // (ProductBatch.SupplierId) - Stock and StockTransaction carry the BatchId directly (INV2-S5: the
-    // old document overloads that read their own SupplierId or item table are gone). A batch-join filter needs the DbContext
-    // itself (no second IQueryable is otherwise reachable from an extension method), so those
-    // overloads take one explicitly, matching this module's own established inline-join shape
-    // (e.g. StockReports.cs's own `db.Products.Any(...)` category filters).
-
-    public static IQueryable<Stock> ApplySupplierFilter(this IQueryable<Stock> query, InventoryDbContext db, Guid? supplierId) =>
-        supplierId is null ? query : query.Where(s => db.ProductBatches.Any(b => b.Id == s.BatchId && b.SupplierId == supplierId));
-
-    public static IQueryable<StockTransaction> ApplySupplierFilter(this IQueryable<StockTransaction> query, InventoryDbContext db, Guid? supplierId) =>
-        supplierId is null ? query : query.Where(t => db.ProductBatches.Any(b => b.Id == t.BatchId && b.SupplierId == supplierId));
 }
