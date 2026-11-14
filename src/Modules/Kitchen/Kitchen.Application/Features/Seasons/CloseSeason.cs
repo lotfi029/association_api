@@ -21,7 +21,7 @@ namespace Kitchen.Application.Features.Seasons;
 /// out (<see cref="SeasonCloseCheckBuilder"/>). Only an Active season can be closed, so any other status
 /// reports <c>CanClose = false</c> with the list still computed (it describes the kitchen).</summary>
 internal sealed class GetSeasonCloseCheckHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStoreStockReader stores, IProductDirectory products)
+    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStoreStockReader stores)
     : IQueryHandler<GetSeasonCloseCheckQuery, SeasonCloseCheck>
 {
     public async Task<Result<SeasonCloseCheck>> HandleAsync(GetSeasonCloseCheckQuery query, CancellationToken ct = default)
@@ -38,7 +38,7 @@ internal sealed class GetSeasonCloseCheckHandler(
         // (EnsureKitchenWritableAsync), so the close waits for them, and they wait for the close.
         await KitchenRowLock.LockForUpdateAsync(db, season.KitchenId, ct);
 
-        IReadOnlyList<SeasonCloseBlocker> blockers = await SeasonCloseCheckBuilder.BuildAsync(db, kitchenContext, stores, products, season.KitchenId, ct);
+        IReadOnlyList<SeasonCloseBlocker> blockers = await SeasonCloseCheckBuilder.BuildAsync(db, kitchenContext, stores, season.KitchenId, season.Id, carryOver: false, ct);
         return Result.Success(new SeasonCloseCheck(season.Id, season.Status == SeasonStatus.Active && blockers.Count == 0, blockers));
     }
 }
@@ -60,10 +60,7 @@ internal sealed class CloseSeasonValidator : AbstractValidator<CloseSeasonComman
 /// the kitchen can create no new documents (<c>Season.NoActiveSeason</c>). The R2 snapshot is SE-A3's (F9).
 /// </summary>
 internal sealed class CloseSeasonHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStoreStockReader stores, IProductDirectory products,
-    ICurrentUser currentUser, TimeProvider timeProvider, IBatchDirectory batches, IUnitCostEstimator estimator,
-    Suppliers.Contracts.ISupplierDirectory suppliers, ISeasonInventoryReader seasonInventory,
-    Kitchen.Contracts.Costing.IIngredientValueSource values, Hr.Contracts.IEmployeeDirectory employees)
+    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStoreStockReader stores, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<CloseSeasonCommand>
 {
     public async Task<Result> HandleAsync(CloseSeasonCommand command, CancellationToken ct = default)
@@ -85,7 +82,7 @@ internal sealed class CloseSeasonHandler(
             return Result.Failure(season.Status == SeasonStatus.Closed ? SeasonErrors.Closed : SeasonErrors.NotActive);
         }
 
-        IReadOnlyList<SeasonCloseBlocker> blockers = await SeasonCloseCheckBuilder.BuildAsync(db, kitchenContext, stores, products, season.KitchenId, ct);
+        IReadOnlyList<SeasonCloseBlocker> blockers = await SeasonCloseCheckBuilder.BuildAsync(db, kitchenContext, stores, season.KitchenId, season.Id, carryOver: false, ct);
         if (blockers.Count > 0)
         {
             return Result.Failure(SeasonErrors.CloseBlocked([.. blockers.Cast<object>()]));
@@ -103,14 +100,8 @@ internal sealed class CloseSeasonHandler(
         db.Outbox().Enqueue(new KitchenSeasonClosed(Guid.CreateVersion7(), timeProvider.GetUtcNow(), season.KitchenId, season.Id));
         await db.SaveChangesAsync(ct);
 
-        // SE-A3 (F9): freeze R2 in the same transaction - later sponsor or price edits never change it.
-        var builder = new Reports.SeasonReportBuilder(db, kitchenContext, products, batches, estimator, suppliers, seasonInventory, values, employees, timeProvider);
-        if (await builder.BuildAsync(season.Id, ct) is { } report)
-        {
-            Reports.SeasonReportFreezer.Write(db, report, timeProvider.GetUtcNow().UtcDateTime);
-            await db.SaveChangesAsync(ct);
-        }
-
+        // KV2: the frozen R2 snapshot and the final D7 evaluation of the season's operational plans are written here from
+        // K5/K10 on (plan §C.3 "Season close runs the same evaluation, and the result is final").
         return Result.Success();
     }
 }

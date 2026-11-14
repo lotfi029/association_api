@@ -5328,3 +5328,21 @@ from K2 on.
   `Request.*` (season required, inactive season), `Supply.*`, `Return.ExceedsLineBalance`, `Destination.*`,
   `MealDistribution.*` (lifecycle), `Delete.PlanChanged`, `Delete.CascadeRequired`, `Delete.StockUsedElsewhere`,
   `Delete.SeasonClosed`, `KitchenStock.*` (the contract's own: `KitchenStock.StoreMissing`, `KitchenStock.Insufficient`).
+
+### KV2-K2 corrections (schema + reset)
+
+- **The kitchen is now `IKitchenScoped` headers, not save-time stamping.** `SeasonStamping` / `ISeasonStamped` are gone; every new
+  header carries KitchenId + a non-null SeasonId chosen through `SeasonGuard.ResolveAsync` (explicit id must be Active and this
+  kitchen's; none = the kitchen's Active season; no Active season → 409 `ProductionRequest.SeasonRequired`). One generic
+  `ApplyKitchenScope<T>` covers them; Season, ProductionExtra and MealTransaction keep their own overloads.
+- **AMS0002 is per-method presence:** a positive control must remove the ONLY gate call of a method - removing one of two in
+  the same method proves nothing (seen in K2).
+- **Insert-only kitchen tables leave only through `kit.purge_rows`** (SECURITY DEFINER; sets the transaction-local
+  `kit.purge`); `kit.DeletionLog` never leaves. A new insert-only kitchen table gets the `kit.insert_only_guard()` triggers, a
+  `REVOKE … FROM PUBLIC` in its migration, the matching line in `99-grants.sql` and, if the delete engine must remove it, a place
+  in `purge_rows`' allow-list.
+- **Extras are parked** (`<Compile Remove>` in Kitchen.Application / Infrastructure / Contracts) until K6; their routes are in the
+  410 map. Do not edit parked files except to bring them back.
+- **`KitchenGoneEndpoints.Gone` is the single 410 table** (the KZ report's input for the kitchen web plan). A route rebuilt at
+  the same path is removed from it in that phase (production-requests and extras K6, the season report K10).
+- **`KitchenLabels`** holds the Arabic status words server-built text uses (activity feed) - twin of the coming web registry.

@@ -362,7 +362,7 @@
     <value>Meal quantities are whole servings.</value>
   </data>
   <data name="Plan.NotFound" xml:space="preserve">
-    <value>Production plan was not found.</value>
+    <value>Operational plan not found.</value>
   </data>
   <data name="Plan.Closed" xml:space="preserve">
     <value>This plan is closed.</value>
@@ -2400,5 +2400,209 @@
   </data>
   <data name="Doc.VersionInvalid" xml:space="preserve">
     <value>The document version (If-Match) is not valid.</value>
+  </data>
+  <data name="Delete.CascadeRequired" xml:space="preserve">
+    <value>This delete also removes related records - confirm «delete the related records too».</value>
+  </data>
+  <data name="Delete.PlanChanged" xml:space="preserve">
+    <value>What this delete takes with it has changed since the preview - review the new preview.</value>
+  </data>
+  <data name="Delete.ReasonRequired" xml:space="preserve">
+    <value>A reason is required to delete.</value>
+  </data>
+  <data name="Delete.SeasonClosed" xml:space="preserve">
+    <value>The season is closed.</value>
+  </data>
+  <data name="Delete.StockUsedElsewhere" xml:space="preserve">
+    <value>The materials were already consumed by line {0} - delete or reverse its run first.</value>
+  </data>
+  <data name="Delete.WithEffectsRequired" xml:space="preserve">
+    <value>This delete cancels inventory documents - it needs Kitchen.Delete.WithEffects.</value>
+  </data>
+  <data name="Destination.Inactive" xml:space="preserve">
+    <value>The destination is inactive.</value>
+  </data>
+  <data name="Destination.NotFound" xml:space="preserve">
+    <value>Destination not found.</value>
+  </data>
+  <data name="KitchenReturn.NoLines" xml:space="preserve">
+    <value>The return has no lines.</value>
+  </data>
+  <data name="KitchenReturn.NotFound" xml:space="preserve">
+    <value>Kitchen return not found.</value>
+  </data>
+  <data name="KitchenStock.StoreMissing" xml:space="preserve">
+    <value>The kitchen has no kitchen store warehouse.</value>
+  </data>
+  <data name="Line.CloseReasonRequired" xml:space="preserve">
+    <value>A reason is required to close a line short.</value>
+  </data>
+  <data name="Line.ExtrasPending" xml:space="preserve">
+    <value>An extra of this line is still waiting for approval.</value>
+  </data>
+  <data name="Line.HasRuns" xml:space="preserve">
+    <value>The line already has confirmed runs.</value>
+  </data>
+  <data name="Line.MealInactive" xml:space="preserve">
+    <value>An inactive meal can't be requested.</value>
+  </data>
+  <data name="Line.NoRecipe" xml:space="preserve">
+    <value>The meal has no active recipe version.</value>
+  </data>
+  <data name="Line.NotDraft" xml:space="preserve">
+    <value>Only a draft production line can be changed this way.</value>
+  </data>
+  <data name="Line.NotFound" xml:space="preserve">
+    <value>Production line not found.</value>
+  </data>
+  <data name="Line.NotOpen" xml:space="preserve">
+    <value>The production line is closed or cancelled.</value>
+  </data>
+  <data name="Line.NothingRetained" xml:space="preserve">
+    <value>The line retains no materials.</value>
+  </data>
+  <data name="Line.PlanLocked" xml:space="preserve">
+    <value>The plan link can't change after the first confirmed run.</value>
+  </data>
+  <data name="Line.PlanMismatch" xml:space="preserve">
+    <value>The operational plan belongs to another meal or season, or is not open.</value>
+  </data>
+  <data name="Line.QuantityLocked" xml:space="preserve">
+    <value>The planned servings are locked after the first confirmed run.</value>
+  </data>
+  <data name="Line.ServingsRequired" xml:space="preserve">
+    <value>Servings must be a whole number above zero.</value>
+  </data>
+  <data name="MealDistribution.CancelReasonRequired" xml:space="preserve">
+    <value>A reason is required to cancel a dispatched distribution.</value>
+  </data>
+  <data name="MealDistribution.DestinationRequired" xml:space="preserve">
+    <value>Choose the destination.</value>
+  </data>
+  <data name="MealDistribution.InvalidTransition" xml:space="preserve">
+    <value>The distribution can't do that in its current status.</value>
+  </data>
+  <data name="MealDistribution.OverrideBatchInvalid" xml:space="preserve">
+    <value>The chosen batch is not of this meal, is expired or has too few servings.</value>
+  </data>
+  <data name="MealDistribution.QuantityMustBePositive" xml:space="preserve">
+    <value>Servings must be a whole number above zero.</value>
+  </data>
+  <data name="MealDistribution.RecipientNoteRequired" xml:space="preserve">
+    <value>A bulk distribution needs a description of who received it.</value>
+  </data>
+  <data name="MealDistribution.ShortfallReasonRequired" xml:space="preserve">
+    <value>A reason is required when fewer servings were delivered than dispatched.</value>
+  </data>
+  <data name="MealPlan.Exists" xml:space="preserve">
+    <value>The meal already has a plan in this season.</value>
+  </data>
+  <data name="MealPlan.NotFound" xml:space="preserve">
+    <value>Meal plan not found.</value>
+  </data>
+  <data name="MealPlan.ReasonRequired" xml:space="preserve">
+    <value>A reason is required to change the target.</value>
+  </data>
+  <data name="MealPlan.TargetInvalid" xml:space="preserve">
+    <value>The target must be a whole number above zero, or empty.</value>
+  </data>
+  <data name="Plan.CancelReasonRequired" xml:space="preserve">
+    <value>A reason is required to cancel a plan.</value>
+  </data>
+  <data name="Plan.InvalidDates" xml:space="preserve">
+    <value>The plan's end date must be on or after its start date.</value>
+  </data>
+  <data name="Plan.InvalidTransition" xml:space="preserve">
+    <value>The plan can't move to that status from its current one.</value>
+  </data>
+  <data name="Plan.MissedReasonNotAllowed" xml:space="preserve">
+    <value>A missed reason applies only to a closed or cancelled plan with missed servings.</value>
+  </data>
+  <data name="Plan.NotEditable" xml:space="preserve">
+    <value>A completed, closed or cancelled plan can't be edited.</value>
+  </data>
+  <data name="Plan.QuantityLocked" xml:space="preserve">
+    <value>Only the dates of a plan in progress can change.</value>
+  </data>
+  <data name="Plan.QuantityRequired" xml:space="preserve">
+    <value>The planned quantity must be a whole number above zero.</value>
+  </data>
+  <data name="Plan.SeasonClosed" xml:space="preserve">
+    <value>The season is closed; its plans are final.</value>
+  </data>
+  <data name="ProductionRequest.NoLines" xml:space="preserve">
+    <value>The request has no lines.</value>
+  </data>
+  <data name="ProductionRequest.NotFound" xml:space="preserve">
+    <value>Production request not found.</value>
+  </data>
+  <data name="ProductionRequest.PeriodInvalid" xml:space="preserve">
+    <value>The production period's end must be on or after its start.</value>
+  </data>
+  <data name="ProductionRequest.SeasonNotActive" xml:space="preserve">
+    <value>The season is not active in this kitchen.</value>
+  </data>
+  <data name="ProductionRequest.SeasonRequired" xml:space="preserve">
+    <value>The kitchen has no active season - choose a season.</value>
+  </data>
+  <data name="Recipe.DuplicateIngredient" xml:space="preserve">
+    <value>The item is already an ingredient of this version.</value>
+  </data>
+  <data name="Recipe.Frozen" xml:space="preserve">
+    <value>This recipe version is used by production and is frozen - create a new version.</value>
+  </data>
+  <data name="Recipe.NoIngredients" xml:space="preserve">
+    <value>The recipe version has no ingredients.</value>
+  </data>
+  <data name="Recipe.NotFound" xml:space="preserve">
+    <value>Recipe version not found.</value>
+  </data>
+  <data name="Recipe.QuantityRequired" xml:space="preserve">
+    <value>The ingredient quantity must be above zero.</value>
+  </data>
+  <data name="Recipe.YieldRequired" xml:space="preserve">
+    <value>A per-batch recipe needs a batch size above zero.</value>
+  </data>
+  <data name="Request.QuantityMustBePositive" xml:space="preserve">
+    <value>The requested quantity must be above zero.</value>
+  </data>
+  <data name="Return.ExceedsLineBalance" xml:space="preserve">
+    <value>More than the line retains of {0}: retained {1}.</value>
+  </data>
+  <data name="Return.ExceedsShared" xml:space="preserve">
+    <value>More than the kitchen store's shared stock of {0}: {1}.</value>
+  </data>
+  <data name="Run.ExceedsAvailable" xml:space="preserve">
+    <value>Not enough of {0} in the kitchen store: needed {1}, available {2}.</value>
+  </data>
+  <data name="Run.ExceedsMaxProducible" xml:space="preserve">
+    <value>At most {0} servings can be produced from what is available.</value>
+  </data>
+  <data name="Run.LineNotProducible" xml:space="preserve">
+    <value>The line is not ready to produce.</value>
+  </data>
+  <data name="Run.NotFound" xml:space="preserve">
+    <value>Production run not found.</value>
+  </data>
+  <data name="Run.ServingsRequired" xml:space="preserve">
+    <value>Servings must be a whole number above zero.</value>
+  </data>
+  <data name="Run.TimesInvalid" xml:space="preserve">
+    <value>The run's end time must be after its start time.</value>
+  </data>
+  <data name="Run.VarianceReasonRequired" xml:space="preserve">
+    <value>An ingredient differs from the plan above the threshold - a reason is required.</value>
+  </data>
+  <data name="Supply.NothingToRequest" xml:space="preserve">
+    <value>Nothing is missing for this line.</value>
+  </data>
+  <data name="Supply.SourceIsStore" xml:space="preserve">
+    <value>Request from a main warehouse, not the kitchen store.</value>
+  </data>
+  <data name="Supply.SourceRequired" xml:space="preserve">
+    <value>Choose the warehouse to request from.</value>
+  </data>
+  <data name="Supply.TransferNotFound" xml:space="preserve">
+    <value>Kitchen transfer not found.</value>
   </data>
 </root>

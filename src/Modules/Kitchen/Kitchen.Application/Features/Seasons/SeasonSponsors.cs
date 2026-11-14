@@ -2,7 +2,7 @@ using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
 using FluentValidation;
-using Kitchen.Application.Features.Meals;
+using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Seasons;
 using Kitchen.Domain.Enums;

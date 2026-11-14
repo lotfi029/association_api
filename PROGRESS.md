@@ -19261,3 +19261,75 @@ Docs only: CLAUDE.md `## KV2` → "KV2 architecture exceptions and rules (K1)". 
 - new strings: Destinations.View/Manage (K4), MealDistributions.OverrideBatch (K8, BRD MB-5), and the §C.4 delete set (K9);
 - every new header carries KitchenId + non-null SeasonId (scope by one overload per type).
 No code, no gate change.
+
+## KV2-K2 — schema + reset: the old kitchen removed, the KV2 model in, 410 map (2026-11-14)
+
+**Removed (git rm; history keeps them):** the old production plans / orders / readiness / top-up / release, kitchen deliveries,
+kitchen stock + its ledger, old returns / write-offs / material requests, every old kitchen report, costing, the meal and
+distribution / waste features, the three inbox handlers (`MaterialsIssuedToKitchen`, `PurchaseOrderReceived/Cancelled` - rebuilt
+for lines in K6), the meal-expiry job (rebuilt in K8), `IKitchenProductionReader` (no consumer). Kept and adapted: kitchens +
+staff + staff dashboard, seasons (+ sponsors), lookups, `IKitchenRequestReader` (now over the KV2 material requests), the
+sponsor reader (request + line sponsors, D2), the family usage / blocker probes, discovery (requests, lines, operational plans,
+extras; activity from the line status history with Arabic words from `KitchenLabels`). **Extras parked** with
+`<Compile Remove>` in the three projects (K6 re-points them); `ProductionExtra` (domain) now hangs off `ProductionLineId`.
+
+**New domain (`Kitchen.Domain`, Result-returning, no throws):** MealCategory, DistributionDestination, RecipeVersion (+ingredients,
+Per Meal / Per Batch, freeze, one current per meal), Meal (− sponsor, − yield; + category, unit, shelf-life unit, description),
+SeasonMealPlan (+history), OperationalPlan (+history; D7 `EndIfDue` / late `Reevaluate`), ProductionRequest, ProductionLine
+(+status history via a domain event, +ingredients; quantity lock after the first run), ProductionRun (+lines), LineMaterialMovement
+(§12.3 kinds), LineSnapshot, MaterialRequest/-Line, MaterialWriteOff/-Line (+ line ref, SA id), KitchenReturn/-Line, MealBatch (one
+per run, `KMB_`), MealWaste (+ line), MealDistribution (+ Destination mode, method, Draft→Approved→Dispatched→Delivered/Cancelled,
+receiver, proof, shortfall), DeletionLog. Season + Description, CarryOverToSeasonId, Cancelled; Kitchen + StoreWarehouseId;
+SeasonReportSnapshot + IsStale. Every new header implements `IKitchenScoped` (KitchenId + non-null SeasonId); the old
+save-time season stamping is gone - the season is chosen (`SeasonGuard.ResolveAsync`, default = the Active one).
+
+**Migrations (Kitchen):** `20261114180000_KV2Reset` (hand-written, on the old schema: user triggers disabled → TRUNCATE every
+transactional table → re-enabled; meal sponsors cleared; pending `MaterialsIssuedToKitchen` / `MaterialsReturnedFromKitchen`
+outbox rows marked processed - F14) and `KV2Schema` (scaffolded; Meals defaults `UnitLabel='وجبة'`, `ShelfLifeUnit=1` for kept
+rows; the four `DropColumn xmin` ops removed - system column; Down throws - forward-only). Raw SQL in KV2Schema:
+`kit.insert_only_guard()` on MealTransactions, ProductionExtraStatusHistory, ProductionLineStatusHistory, OperationalPlanHistory,
+SeasonMealPlanHistory, DeletionLog (row + no-truncate triggers; DELETE allowed only while `kit.purge = on`); `kit.purge_rows(table,
+ids)` SECURITY DEFINER (refuses DeletionLog and any other table); new sequences kpq/kop/krn/kmb/rcp; kdl/kpl dropped; kpo kept
+(never reused - D-10). `docs/kv2-baseline/meals-without-recipe.md`.
+
+Scratch copy of dev (`ams_kv2_scratch`, `pg_dump | pg_restore`): the idempotent kitchen script applied clean, 37 kit tables,
+history `KV2Reset, KV2Schema`. Trigger / purge proof there (one rolled-back transaction):
+```
+UPDATE kit."SeasonMealPlanHistory" ...   ERROR: kit.SeasonMealPlanHistory is insert-only (KV2: rows leave only through kit.purge_rows)
+DELETE ...                              ERROR: (same)
+TRUNCATE ...                            ERROR: (same)
+kit.purge_rows('SeasonMealPlanHistory', [id])  -> purge rows deleted: 1;  left: 0;  purge flag after: off
+kit.purge_rows('DeletionLog', [])        ERROR: kit.purge_rows: DeletionLog is not a purgeable insert-only table
+```
+Dev `ams_modular`: applied, 37 kit tables. **Fresh database** (`scripts/inv3/fresh-acceptance.sh`, extended with the kit count):
+`inv tables 29`, `kit tables on ams_modular_fresh: 37 (KV2: 37); KV2 history: KV2Reset,KV2Schema`, masters 7/7, engine 9/9,
+docs 6/6, lending 14/14, reports 7/7, `fresh acceptance OK`.
+
+**410 Gone (`KitchenGoneEndpoints`, one table):** 35 patterns (old root prefixes as `{**rest}` + the removed `/api/kitchen/*`
+paths), body `{title:"Kitchen.RouteGone", status:410, detail (Arabic), replacedBy}`, any authenticated caller. Live:
+```
+GET /api/meals -> 410 /api/kitchen/meals
+POST /api/production-orders/{id}/produce -> 410 /api/kitchen/production-lines (runs: /api/kitchen/production-runs; card: ...)
+GET /api/kitchen-reports/stock -> 410 /api/kitchen/reports
+GET /api/kitchen/stock -> 410 /api/kitchen/store
+GET /api/kitchen/extras/badge -> 410 /api/kitchen/extras (re-pointed to production lines in KV2-K6)
+GET /api/kitchens -> 200 · GET /api/kitchen/seasons -> 200 · GET /api/kitchen/lookups/products -> 200 · GET /api/kitchen/staff-dashboard -> 200
+anonymous GET /api/meals -> 401
+```
+
+**Gate scripts:** `check-readiness-lock.mjs` - the KV2 triggers / helpers / ALSO files (run confirm, write-off and return confirm,
+transfer receive, close-out, request approve); `99-grants.sql` - KitchenStockTransactions out, the five history tables +
+DeletionLog in, `GRANT EXECUTE kit.purge_rows TO ams_app` (`check-ledgers: OK: 14 insert-only ledgers`); AMS0002 set - dropped
+names out, ProductionRequest / ProductionLine / ProductionRun / SeasonMealPlan / OperationalPlan / KitchenReturn / DeletionLog in.
+**Positive control:** removing `ApplyKitchenScope` from `KitchenActivitySource.RecentAsync` →
+`KitchenDiscoverySources.cs(76,19): error AMS0002: Method 'RecentAsync' reads DbSet<ProductionLine>`; restored → 0 errors. (A
+first control in `SearchAsync` did not fire: AMS0002 is per-method presence and that method kept another gate call - recorded.)
+No permission change in K2 → count files unchanged.
+
+**E4:** `kproof-data.mjs` ported to V3 (item groups, uoms, items keyed by code); `cloud-kproof-data.sh` runs green (scopes ok for
+the storekeeper, kitchen manager, cook). The meal part is re-added in K4 on the new routes.
+
+**Resx:** 68 new codes ar + en (`check-resx: Kitchen 143 codes, 0 missing`); `Plan.NotFound` re-worded for operational plans.
+
+**Gates:** build `-warnaserror` 0; format-check 0; check-resx 0 missing; check-domain-throws ok; check-ledgers OK; readiness lock
+ok. **INV3 runner on dev:** masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 15/15.

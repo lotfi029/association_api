@@ -5,9 +5,9 @@ After a restart: read this file, `git log -5`, `git status`, then the plan row o
 
 ## Current
 
-- **Phase:** K1 done → K2 next
-- **Last commit:** `d8abb80` KV2-K0
-- **Next action:** K2 - KV2Reset + KV2Schema migrations, new domain classes, delete old features, 410 map, park Extras, gate scripts, counts, kproof-data port.
+- **Phase:** K2 done → K3 next
+- **Last commit:** `fea6cdc` KV2-K1 (K2 commit follows)
+- **Next action:** K3 - `IKitchenStockPosting` + implementation (V2, V6), `StockDocument.SetKitchenRef` + `KitchenLineId` (`INV3_K1_KitchenRef`), IssueTo.Kitchen contract-only, kitchen-store link, season stamping; `kv2 k3` runner.
 
 ## Environment (cloud container)
 
@@ -56,8 +56,16 @@ node scripts/kproof/inv3/run.mjs                 # INV3 regression, every phase
 
 ## Deviations
 
-- (none yet)
+- **D-9 (K2):** every old kitchen route outside `/api/kitchens` and the kept `/api/kitchen/{seasons,lookups,staff*}` goes to 410
+  at once; the replacements live under `/api/kitchen/...` (plan §C.6) and arrive K4–K10. Meals / distributions / waste were not
+  kept on their old paths (their shape changes in K4/K8 anyway).
+- **D-10 (K2):** `kit.kpo_number_seq` is kept, not restarted - "a deleted number is never reused" (BRD G-4) beats "new prefixes
+  start at 1" for the one prefix that existed before; kpq/kop/krn/kmb/rcp are new and start at 1.
+- **D-11 (K2):** the meal part of `kproof-data.mjs` is re-added in K4 (its routes don't exist before K4); the inventory part was
+  ported in K2.
 
 ## Open items
 
-- K2: port `kproof-data.mjs` (D-3).
+- K4: re-add the meal + recipe part of `kproof-data.mjs` on `/api/kitchen/meals` (D-11).
+- **KZ (owner request, mid-run):** after the plan, review the implementation with TWO agents - one briefed on the plan, one with
+  no plan context - focused on performance and security; fix what they find, record it in the run report.

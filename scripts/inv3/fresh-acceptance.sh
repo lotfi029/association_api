@@ -35,6 +35,7 @@ psql_db postgres -q -c "DROP DATABASE IF EXISTS $FRESH_DB WITH (FORCE)"
 psql_db postgres -q -c "CREATE DATABASE $FRESH_DB TEMPLATE template0 ENCODING 'UTF8'"
 apply_migrations "$FRESH_DB"
 log "inv tables on $FRESH_DB: $(psql_db "$FRESH_DB" -Atc "select count(*) from pg_tables where schemaname='inv'")"
+log "kit tables on $FRESH_DB: $(psql_db "$FRESH_DB" -Atc "select count(*) from pg_tables where schemaname='kit'") (KV2: 37); KV2 history: $(psql_db "$FRESH_DB" -Atc "select string_agg(substr(\"MigrationId\", 16), ',') from \"__EFMigrationsHistory\" where \"MigrationId\" like '%KV2%'")"
 log "$(psql_db "$FRESH_DB" -Atc "select string_agg(tablename, ' ' order by tablename) from pg_tables where schemaname='inv'")"
 
 log "booting fresh instance on $FRESH_URL"

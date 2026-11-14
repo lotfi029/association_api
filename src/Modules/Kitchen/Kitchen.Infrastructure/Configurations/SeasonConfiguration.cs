@@ -22,6 +22,9 @@ internal sealed class SeasonConfiguration : IEntityTypeConfiguration<Season>
         builder.Property(s => s.Status).HasConversion<byte>();
         builder.Property(s => s.CloseNotes).HasMaxLength(1000);
 
+        builder.Property(s => s.Description).HasMaxLength(1000);
+        builder.Property(s => s.CancelReason).HasMaxLength(500);
+        builder.HasOne<Season>().WithMany().HasForeignKey(s => s.CarryOverToSeasonId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<KitchenSite>().WithMany().HasForeignKey(s => s.KitchenId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(s => s.KitchenId);
         builder.HasIndex(s => s.KitchenId, "UX_Seasons_Kitchen_Active")

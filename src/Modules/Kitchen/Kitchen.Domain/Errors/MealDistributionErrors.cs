@@ -26,4 +26,12 @@ internal static class MealDistributionErrors
         "MealDistribution.InsufficientStock", "Insufficient available meal batches for meal(s): {0}.")
         with
     { Args = [string.Join(", ", mealIds)] }; // RV6 (INV-F12)
+
+    public static readonly Error DestinationRequired = Error.BadRequest("MealDistribution.DestinationRequired", "Choose the destination.");
+    public static readonly Error RecipientNoteRequired = Error.BadRequest("MealDistribution.RecipientNoteRequired", "A bulk distribution needs a description of who received it.");
+    public static readonly Error InvalidTransition = Error.Conflict("MealDistribution.InvalidTransition", "The distribution can't do that in its current status.");
+    public static readonly Error CancelReasonRequired = Error.BadRequest("MealDistribution.CancelReasonRequired", "A reason is required to cancel a dispatched distribution.");
+    public static readonly Error QuantityMustBePositive = Error.BadRequest("MealDistribution.QuantityMustBePositive", "Servings must be a whole number above zero.");
+    public static readonly Error ShortfallReasonRequired = Error.BadRequest("MealDistribution.ShortfallReasonRequired", "A reason is required when fewer servings were delivered than dispatched.");
+    public static readonly Error OverrideBatchInvalid = Error.Conflict("MealDistribution.OverrideBatchInvalid", "The chosen batch is not of this meal, is expired or has too few servings.");
 }

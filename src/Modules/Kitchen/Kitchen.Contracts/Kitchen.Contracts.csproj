@@ -5,4 +5,9 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.csproj" />
   </ItemGroup>
 
+  <!-- KV2-K2: Extras (FR-017) are parked until K6 re-points them from orders to production lines. -->
+  <ItemGroup>
+    <Compile Remove="Production/ProductionExtraContracts.cs" />
+  </ItemGroup>
+
 </Project>

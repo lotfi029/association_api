@@ -36,4 +36,9 @@
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
   </ItemGroup>
 
+  <!-- KV2-K2: Extras (FR-017) are parked until K6 re-points them from orders to production lines. -->
+  <ItemGroup>
+    <Compile Remove="Extras/**;Endpoints/ProductionExtraEndpoints.cs" />
+  </ItemGroup>
+
 </Project>

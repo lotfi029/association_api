@@ -18,7 +18,7 @@ namespace Kitchen.Domain.Production;
 /// An auto-approval is a SYSTEM row (no employee, note «ضمن صلاحية مدير المطبخ (≤ الحد)»), so every human approval
 /// keeps approver ≠ requester (review note on auto-approval).</para>
 /// </summary>
-internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
+internal sealed class ProductionExtra : Entity, IAuditable
 {
     public const int ReasonTextMin = 3;
     public const int ReasonTextMax = 500;
@@ -41,7 +41,7 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
     /// <summary>The order's plan; null for a manual order.</summary>
     public Guid? PlanId { get; private set; }
 
-    public Guid ProductionOrderId { get; private set; }
+    public Guid ProductionLineId { get; private set; }
     public Guid MealId { get; private set; }
 
     /// <summary>A bare Guid into <c>inv.Products</c>.</summary>
@@ -80,7 +80,7 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
     public Guid? PurchaseOrderId { get; private set; }
 
     /// <summary>The order line created at approval; null before, and after the line was deleted (C9).</summary>
-    public Guid? ProductionOrderLineId { get; private set; }
+    public Guid? ProductionLineIngredientId { get; private set; }
 
     public ExtraSourceStatus? SourceStatus { get; private set; }
 
@@ -94,7 +94,7 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
     public bool ChargeToOverhead => Charge == ExtraCharge.KitchenOverhead;
 
     public static Result<ProductionExtra> Create(
-        string number, Guid kitchenId, Guid? planId, Guid productionOrderId, Guid mealId, Guid productId, ExtraKind kind,
+        string number, Guid kitchenId, Guid? planId, Guid productionLineId, Guid mealId, Guid productId, ExtraKind kind,
         decimal quantity, ExtraReason reasonCategory, string reasonText, ExtraCharge charge, Guid requestedBy, DateTime nowUtc)
     {
         if (DomainErrors.Blank(number))
@@ -107,7 +107,7 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
             return DomainErrors.ValueRequired;
         }
 
-        if (kitchenId == Guid.Empty || productionOrderId == Guid.Empty || mealId == Guid.Empty || productId == Guid.Empty
+        if (kitchenId == Guid.Empty || productionLineId == Guid.Empty || mealId == Guid.Empty || productId == Guid.Empty
             || requestedBy == Guid.Empty)
         {
             return DomainErrors.IdRequired;
@@ -128,7 +128,7 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
             Number = number,
             KitchenId = kitchenId,
             PlanId = planId,
-            ProductionOrderId = productionOrderId,
+            ProductionLineId = productionLineId,
             MealId = mealId,
             ProductId = productId,
             Kind = kind,
@@ -233,7 +233,7 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
         return Result.Success();
     }
 
-    public void AttachLine(Guid lineId) => ProductionOrderLineId = lineId;
+    public void AttachLine(Guid lineId) => ProductionLineIngredientId = lineId;
 
     public void AttachRequest(Guid requestId) => MaterialRequestId = requestId;
 
@@ -243,7 +243,7 @@ internal sealed class ProductionExtra : Entity, IAuditable, ISeasonStamped
     /// quantities, so the deleted line stays traceable.</summary>
     public void DetachLine(string note)
     {
-        ProductionOrderLineId = null;
+        ProductionLineIngredientId = null;
         Note(note, bySystem: false);
     }
 

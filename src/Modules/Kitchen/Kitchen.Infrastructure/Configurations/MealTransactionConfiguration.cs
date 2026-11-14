@@ -22,6 +22,7 @@ internal sealed class MealTransactionConfiguration : IEntityTypeConfiguration<Me
         builder.Property(t => t.SourceDocumentType).HasMaxLength(50).IsRequired();
 
         builder.HasOne<MealBatch>().WithMany().HasForeignKey(t => t.MealBatchId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(t => t.ProductionLineId);
         builder.HasIndex(t => t.MealBatchId);
 
         // Deliberately not a foreign key - SourceDocumentType names one of several document

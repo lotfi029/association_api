@@ -27,4 +27,9 @@
     <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
+  <!-- KV2-K2: Extras (FR-017) are parked until K6 re-points them from orders to production lines. -->
+  <ItemGroup>
+    <Compile Remove="Features/Extras/**" />
+  </ItemGroup>
+
 </Project>

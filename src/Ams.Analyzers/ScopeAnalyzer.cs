@@ -107,9 +107,10 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         "Employee", "LeaveRequest", "EmployeeLeaveEntitlement",
         // INV3-P3: the V3 engine and documents (StockBalance, StockLedgerEntry, StockDocument) replace the INV2 engine and documents.
         "StockBalance", "StockLedgerEntry", "StockDocument",
-        "KitchenStock", "KitchenStockTransaction", "MaterialRequest", "KitchenDelivery", "MaterialWriteOff",
-        "ProductionPlan", "ProductionOrder", "MealBatch", "MealTransaction", "MealDistribution", "MealWaste",
-        "KitchenMaterialReturn", "Season",
+        // KV2-K2: KitchenStock / KitchenStockTransaction / KitchenDelivery / ProductionPlan / ProductionOrder /
+        // KitchenMaterialReturn are dropped; the KV2 headers join (checked for a simple-name collision over src/: none).
+        "MaterialRequest", "MaterialWriteOff", "MealBatch", "MealTransaction", "MealDistribution", "MealWaste", "Season",
+        "ProductionRequest", "ProductionLine", "ProductionRun", "SeasonMealPlan", "OperationalPlan", "KitchenReturn", "DeletionLog",
         // KS-A2: purchase orders are warehouse-scoped like every other inventory document.
         "PurchaseOrder",
         // Finance F2 (D-FIN-19): the fund-scoped sets. Checked for a simple-name collision before adding - none of the

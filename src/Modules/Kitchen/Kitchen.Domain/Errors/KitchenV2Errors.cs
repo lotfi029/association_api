@@ -1,0 +1,105 @@
+using SharedKernel;
+
+namespace Kitchen.Domain.Errors;
+
+/// <summary>KV2: the error codes of the rebuilt kitchen (fixed text → ar + en resx; parameterized → Args).</summary>
+internal static class LineErrors
+{
+    public static readonly Error NotFound = Error.NotFound("Line.NotFound", "Production line not found.");
+    public static readonly Error NotDraft = Error.Conflict("Line.NotDraft", "Only a draft production line can be changed this way.");
+    public static readonly Error NotOpen = Error.Conflict("Line.NotOpen", "The production line is closed or cancelled.");
+    public static readonly Error QuantityLocked = Error.Conflict("Line.QuantityLocked", "The planned servings are locked after the first confirmed run.");
+    public static readonly Error PlanLocked = Error.Conflict("Line.PlanLocked", "The plan link can't change after the first confirmed run.");
+    public static readonly Error ServingsRequired = Error.BadRequest("Line.ServingsRequired", "Servings must be a whole number above zero.");
+    public static readonly Error NoRecipe = Error.Conflict("Line.NoRecipe", "The meal has no active recipe version.");
+    public static readonly Error MealInactive = Error.Conflict("Line.MealInactive", "An inactive meal can't be requested.");
+    public static readonly Error PlanMismatch = Error.Conflict("Line.PlanMismatch", "The operational plan belongs to another meal or season, or is not open.");
+    public static readonly Error HasRuns = Error.Conflict("Line.HasRuns", "The line already has confirmed runs.");
+    public static readonly Error CloseReasonRequired = Error.BadRequest("Line.CloseReasonRequired", "A reason is required to close a line short.");
+    public static readonly Error NothingRetained = Error.Conflict("Line.NothingRetained", "The line retains no materials.");
+    public static readonly Error ExtrasPending = Error.Conflict("Line.ExtrasPending", "An extra of this line is still waiting for approval.");
+}
+
+internal static class RunErrors
+{
+    public static readonly Error NotFound = Error.NotFound("Run.NotFound", "Production run not found.");
+    public static readonly Error ServingsRequired = Error.BadRequest("Run.ServingsRequired", "Servings must be a whole number above zero.");
+    public static readonly Error TimesInvalid = Error.BadRequest("Run.TimesInvalid", "The run's end time must be after its start time.");
+    public static readonly Error LineNotProducible = Error.Conflict("Run.LineNotProducible", "The line is not ready to produce.");
+    public static readonly Error VarianceReasonRequired = Error.BadRequest("Run.VarianceReasonRequired", "An ingredient differs from the plan above the threshold - a reason is required.");
+    public static readonly Error ExceedsAvailable = Error.Conflict("Run.ExceedsAvailable", "Not enough of {0} in the kitchen store: needed {1}, available {2}.");
+    public static readonly Error ExceedsMaxProducible = Error.Conflict("Run.ExceedsMaxProducible", "At most {0} servings can be produced from what is available.");
+}
+
+internal static class OperationalPlanErrors
+{
+    public static readonly Error NotFound = Error.NotFound("Plan.NotFound", "Operational plan not found.");
+    public static readonly Error InvalidDates = Error.BadRequest("Plan.InvalidDates", "The plan's end date must be on or after its start date.");
+    public static readonly Error QuantityRequired = Error.BadRequest("Plan.QuantityRequired", "The planned quantity must be a whole number above zero.");
+    public static readonly Error InvalidTransition = Error.Conflict("Plan.InvalidTransition", "The plan can't move to that status from its current one.");
+    public static readonly Error QuantityLocked = Error.Conflict("Plan.QuantityLocked", "Only the dates of a plan in progress can change.");
+    public static readonly Error NotEditable = Error.Conflict("Plan.NotEditable", "A completed, closed or cancelled plan can't be edited.");
+    public static readonly Error MissedReasonNotAllowed = Error.Conflict("Plan.MissedReasonNotAllowed", "A missed reason applies only to a closed or cancelled plan with missed servings.");
+    public static readonly Error CancelReasonRequired = Error.BadRequest("Plan.CancelReasonRequired", "A reason is required to cancel a plan.");
+    public static readonly Error SeasonClosed = Error.Conflict("Plan.SeasonClosed", "The season is closed; its plans are final.");
+}
+
+internal static class MealPlanErrors
+{
+    public static readonly Error NotFound = Error.NotFound("MealPlan.NotFound", "Meal plan not found.");
+    public static readonly Error Exists = Error.Conflict("MealPlan.Exists", "The meal already has a plan in this season.");
+    public static readonly Error TargetInvalid = Error.BadRequest("MealPlan.TargetInvalid", "The target must be a whole number above zero, or empty.");
+    public static readonly Error ReasonRequired = Error.BadRequest("MealPlan.ReasonRequired", "A reason is required to change the target.");
+}
+
+internal static class RecipeErrors
+{
+    public static readonly Error NotFound = Error.NotFound("Recipe.NotFound", "Recipe version not found.");
+    public static readonly Error Frozen = Error.Conflict("Recipe.Frozen", "This recipe version is used by production and is frozen - create a new version.");
+    public static readonly Error YieldRequired = Error.BadRequest("Recipe.YieldRequired", "A per-batch recipe needs a batch size above zero.");
+    public static readonly Error NoIngredients = Error.Conflict("Recipe.NoIngredients", "The recipe version has no ingredients.");
+    public static readonly Error QuantityRequired = Error.BadRequest("Recipe.QuantityRequired", "The ingredient quantity must be above zero.");
+    public static readonly Error DuplicateIngredient = Error.Conflict("Recipe.DuplicateIngredient", "The item is already an ingredient of this version.");
+}
+
+internal static class ProductionRequestErrors
+{
+    public static readonly Error NotFound = Error.NotFound("ProductionRequest.NotFound", "Production request not found.");
+    public static readonly Error SeasonRequired = Error.Conflict("ProductionRequest.SeasonRequired", "The kitchen has no active season - choose a season.");
+    public static readonly Error SeasonNotActive = Error.Conflict("ProductionRequest.SeasonNotActive", "The season is not active in this kitchen.");
+    public static readonly Error NoLines = Error.Conflict("ProductionRequest.NoLines", "The request has no lines.");
+    public static readonly Error PeriodInvalid = Error.BadRequest("ProductionRequest.PeriodInvalid", "The production period's end must be on or after its start.");
+}
+
+internal static class SupplyErrors
+{
+    public static readonly Error SourceRequired = Error.BadRequest("Supply.SourceRequired", "Choose the warehouse to request from.");
+    public static readonly Error SourceIsStore = Error.Conflict("Supply.SourceIsStore", "Request from a main warehouse, not the kitchen store.");
+    public static readonly Error NothingToRequest = Error.Conflict("Supply.NothingToRequest", "Nothing is missing for this line.");
+    public static readonly Error StoreMissing = Error.Conflict("KitchenStock.StoreMissing", "The kitchen has no kitchen store warehouse.");
+    public static readonly Error TransferNotFound = Error.NotFound("Supply.TransferNotFound", "Kitchen transfer not found.");
+}
+
+internal static class KitchenReturnErrors
+{
+    public static readonly Error NotFound = Error.NotFound("KitchenReturn.NotFound", "Kitchen return not found.");
+    public static readonly Error ExceedsLineBalance = Error.Conflict("Return.ExceedsLineBalance", "More than the line retains of {0}: retained {1}.");
+    public static readonly Error ExceedsShared = Error.Conflict("Return.ExceedsShared", "More than the kitchen store's shared stock of {0}: {1}.");
+    public static readonly Error NoLines = Error.Conflict("KitchenReturn.NoLines", "The return has no lines.");
+}
+
+internal static class DestinationErrors
+{
+    public static readonly Error NotFound = Error.NotFound("Destination.NotFound", "Destination not found.");
+    public static readonly Error Inactive = Error.Conflict("Destination.Inactive", "The destination is inactive.");
+}
+
+internal static class DeleteErrors
+{
+    public static readonly Error PlanChanged = Error.Conflict("Delete.PlanChanged", "What this delete takes with it has changed since the preview - review the new preview.");
+    public static readonly Error CascadeRequired = Error.Conflict("Delete.CascadeRequired", "This delete also removes related records - confirm «delete the related records too».");
+    public static readonly Error StockUsedElsewhere = Error.Conflict("Delete.StockUsedElsewhere", "The materials were already consumed by line {0} - delete or reverse its run first.");
+    public static readonly Error SeasonClosed = Error.Forbidden("Delete.SeasonClosed", "The season is closed.");
+    public static readonly Error ReasonRequired = Error.BadRequest("Delete.ReasonRequired", "A reason is required to delete.");
+    public static readonly Error WithEffectsRequired = Error.Forbidden("Delete.WithEffectsRequired", "This delete cancels inventory documents - it needs Kitchen.Delete.WithEffects.");
+}

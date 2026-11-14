@@ -8,9 +8,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kitchen.Infrastructure.Discovery;
 
-/// <summary>DA-2: Kitchen's document numbers — production orders (<c>Kitchen.Production.View</c>) and production plans
-/// (<c>Kitchen.Plans.View</c>), each only in the caller's kitchens (<c>ApplyKitchenScope</c>); KX: extras
-/// (<c>Kitchen.Extras.View</c>, kind <c>production-extra</c>) through <c>ApplyKitchenApprovalScope</c>.</summary>
+/// <summary>DA-2 (KV2): Kitchen's document numbers - production requests (<c>KPQ_</c>) and lines (<c>KPO_</c>) with
+/// <c>Kitchen.Production.View</c>, operational plans (<c>KOP_</c>) with <c>Kitchen.Plans.View</c>, each only in the caller's
+/// kitchens (<c>ApplyKitchenScope</c>); extras (<c>KXR_</c>) through <c>ApplyKitchenApprovalScope</c>.</summary>
 internal sealed class KitchenSearchSource(KitchenDbContext db, ICurrentUser currentUser, IKitchenContext kitchenContext) : IGlobalSearchSource
 {
     public async Task<IReadOnlyList<SearchGroup>> SearchAsync(string text, int take, CancellationToken ct = default)
@@ -20,25 +20,31 @@ internal sealed class KitchenSearchSource(KitchenDbContext db, ICurrentUser curr
 
         if (currentUser.HasPermission(KitchenPermissions.Production.View))
         {
-            var orders = await db.ProductionOrders.ApplyKitchenScope(kitchenContext)
-                .Where(o => EF.Functions.ILike(o.Number, pattern, LikePattern.EscapeChar))
-                .OrderByDescending(o => o.CreatedAtUtc).Take(take)
-                .Select(o => new { o.Id, o.Number, o.CreatedAtUtc })
+            var requests = await db.ProductionRequests.ApplyKitchenScope(kitchenContext)
+                .Where(r => EF.Functions.ILike(r.Number, pattern, LikePattern.EscapeChar))
+                .OrderByDescending(r => r.CreatedAtUtc).Take(take)
+                .Select(r => new { r.Id, r.Number, r.CreatedAtUtc })
                 .ToListAsync(ct);
-            docs.AddRange(orders.Select(o => (o.CreatedAtUtc, new SearchHit(o.Id, o.Number, "أمر إنتاج", "production-order"))));
+            docs.AddRange(requests.Select(r => (r.CreatedAtUtc, new SearchHit(r.Id, r.Number, "طلب إنتاج", "production-request"))));
+
+            var lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext)
+                .Where(l => EF.Functions.ILike(l.Number, pattern, LikePattern.EscapeChar))
+                .OrderByDescending(l => l.CreatedAtUtc).Take(take)
+                .Select(l => new { l.Id, l.Number, l.CreatedAtUtc })
+                .ToListAsync(ct);
+            docs.AddRange(lines.Select(l => (l.CreatedAtUtc, new SearchHit(l.Id, l.Number, "بند إنتاج", "production-line"))));
         }
 
         if (currentUser.HasPermission(KitchenPermissions.Plans.View))
         {
-            var plans = await db.ProductionPlans.ApplyKitchenScope(kitchenContext)
+            var plans = await db.OperationalPlans.ApplyKitchenScope(kitchenContext)
                 .Where(p => EF.Functions.ILike(p.Number, pattern, LikePattern.EscapeChar))
                 .OrderByDescending(p => p.CreatedAtUtc).Take(take)
                 .Select(p => new { p.Id, p.Number, p.CreatedAtUtc })
                 .ToListAsync(ct);
-            docs.AddRange(plans.Select(p => (p.CreatedAtUtc, new SearchHit(p.Id, p.Number, "خطة إنتاج", "production-plan"))));
+            docs.AddRange(plans.Select(p => (p.CreatedAtUtc, new SearchHit(p.Id, p.Number, "خطة تشغيلية", "operational-plan"))));
         }
 
-        // KX: extras (KXR_) with Kitchen.Extras.View - an approver finds any kitchen's (C1), others their own.
         if (currentUser.HasPermission(KitchenPermissions.Extras.View))
         {
             var extras = await db.ProductionExtras.ApplyKitchenApprovalScope(kitchenContext, currentUser)
@@ -55,9 +61,8 @@ internal sealed class KitchenSearchSource(KitchenDbContext db, ICurrentUser curr
     }
 }
 
-/// <summary>DA-3: Kitchen's activity — production order status changes (<c>ProductionOrderStatusHistory</c>, insert-only),
-/// only with <c>Kitchen.Production.View</c> and only for orders of the caller's kitchens. The status words are
-/// <see cref="KitchenCsvLabels"/>' (the twins of association_web's <c>STATUS_MAP</c>).</summary>
+/// <summary>DA-3 (KV2): Kitchen's activity - production line status changes (insert-only history), only with
+/// <c>Kitchen.Production.View</c> and only for lines of the caller's kitchens; Arabic words from <see cref="KitchenLabels"/>.</summary>
 internal sealed class KitchenActivitySource(KitchenDbContext db, ICurrentUser currentUser, IKitchenContext kitchenContext) : IRecentActivitySource
 {
     public async Task<IReadOnlyList<ActivityEntry>> RecentAsync(int take, CancellationToken ct = default)
@@ -67,14 +72,14 @@ internal sealed class KitchenActivitySource(KitchenDbContext db, ICurrentUser cu
             return [];
         }
 
-        var rows = await db.ProductionOrderStatusHistory
-            .Join(db.ProductionOrders.ApplyKitchenScope(kitchenContext), h => h.OrderId, o => o.Id, (h, o) => new { h.AtUtc, h.EmployeeId, h.ToStatus, o.Id, o.Number })
+        var rows = await db.ProductionLineStatusHistory
+            .Join(db.ProductionLines.ApplyKitchenScope(kitchenContext), h => h.LineId, l => l.Id, (h, l) => new { h.AtUtc, h.EmployeeId, h.ToStatus, l.Id, l.Number })
             .OrderByDescending(x => x.AtUtc).Take(take)
             .ToListAsync(ct);
 
         return rows.Select(r => new ActivityEntry(
-                r.AtUtc, r.EmployeeId, $"أمر الإنتاج {r.Number}: {KitchenCsvLabels.Status(r.ToStatus.ToString()) ?? r.ToStatus.ToString()}",
-                $"/kitchen/production?tab=orders&open={r.Id}"))
+                r.AtUtc, r.EmployeeId, $"بند الإنتاج {r.Number}: {KitchenLabels.Line(r.ToStatus.ToString())}",
+                $"/kitchen/production?tab=lines&open={r.Id}"))
             .ToList();
     }
 }

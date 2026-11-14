@@ -39,6 +39,36 @@ internal sealed class Season : Entity, IAuditable
     public Guid? ClosedByEmployeeId { get; private set; }
     public string? CloseNotes { get; private set; }
 
+    /// <summary>KV2 (BRD SE-1).</summary>
+    public string? Description { get; private set; }
+
+    /// <summary>KV2 (BRD SE-4/5, R2): the store balance is carried over to this season, with no movement.</summary>
+    public Guid? CarryOverToSeasonId { get; private set; }
+
+    public string? CancelReason { get; private set; }
+
+    public void SetDescription(string? description) => Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
+
+    public void SetCarryOver(Guid? seasonId) => CarryOverToSeasonId = seasonId;
+
+    /// <summary>KV2 (BRD SE-6): only a season that produced nothing (the caller checks that).</summary>
+    public Result Cancel(string reason)
+    {
+        if (Status is SeasonStatus.Closed or SeasonStatus.Cancelled)
+        {
+            return Result.Failure(SeasonErrors.Closed);
+        }
+
+        if (DomainErrors.Blank(reason))
+        {
+            return DomainErrors.ValueRequired;
+        }
+
+        Status = SeasonStatus.Cancelled;
+        CancelReason = reason.Trim();
+        return Result.Success();
+    }
+
     public static Result<Season> Create(string code, string nameAr, Guid kitchenId, DateOnly startDate, DateOnly endDate)
     {
         if (DomainErrors.Blank(code))
@@ -82,7 +112,7 @@ internal sealed class Season : Entity, IAuditable
 
     public Result Activate()
     {
-        if (Status == SeasonStatus.Closed)
+        if (Status is SeasonStatus.Closed or SeasonStatus.Cancelled)
         {
             return Result.Failure(SeasonErrors.Closed);
         }

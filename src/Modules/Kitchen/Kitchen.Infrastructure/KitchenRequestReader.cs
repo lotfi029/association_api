@@ -1,6 +1,5 @@
 using Kitchen.Contracts;
 using Kitchen.Domain.Enums;
-using Kitchen.Infrastructure.Extras;
 using Microsoft.EntityFrameworkCore;
 
 namespace Kitchen.Infrastructure;
@@ -22,19 +21,16 @@ internal sealed class KitchenRequestReader(KitchenDbContext db) : IKitchenReques
     {
         List<HeaderRow> headers = await db.MaterialRequests.AsNoTracking()
             .Where(r => requestIds.Contains(r.Id))
-            .Select(r => new HeaderRow(r.Id, r.Number, r.KitchenId, r.NeededBy, r.Status, r.Purpose, r.SourceExtraId))
+            .Select(r => new HeaderRow(r.Id, r.Number, r.KitchenId, r.NeededBy, r.Status, r.ExtraId != null))
             .ToListAsync(ct);
 
         List<LineRow> lines = await db.MaterialRequestLines.AsNoTracking()
             .Where(l => requestIds.Contains(l.RequestId))
-            .Select(l => new LineRow(l.Id, l.RequestId, l.ProductId, l.RequestedQty, l.IssuedQty))
+            .Select(l => new LineRow(l.Id, l.RequestId, l.ItemId, l.RequestedQty, l.ReceivedQty))
             .ToListAsync(ct);
 
         ILookup<Guid, LineRow> linesByRequest = lines.ToLookup(l => l.RequestId);
-        IReadOnlyDictionary<Guid, Contracts.Requests.MaterialRequestExtraInfo> labels =
-            await ExtraRequestLabels.GetAsync(db, headers.Select(h => h.SourceExtraId), ct);
-
-        return [.. headers.Select(h => ToSnapshot(h, linesByRequest[h.Id], labels))];
+        return [.. headers.Select(h => ToSnapshot(h, linesByRequest[h.Id]))];
     }
 #pragma warning restore AMS0002
 
@@ -42,7 +38,7 @@ internal sealed class KitchenRequestReader(KitchenDbContext db) : IKitchenReques
     public async Task<MaterialRequestPage> GetOpenPageAsync(Guid? kitchenId, int page, int pageSize, CancellationToken ct = default)
     {
         IQueryable<Domain.Requests.MaterialRequest> open = db.MaterialRequests
-            .Where(r => r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyIssued);
+            .Where(r => r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyFulfilled);
         if (kitchenId is { } id)
         {
             open = open.Where(r => r.KitchenId == id);
@@ -53,20 +49,17 @@ internal sealed class KitchenRequestReader(KitchenDbContext db) : IKitchenReques
         List<HeaderRow> headers = await open
             .OrderBy(r => r.NeededBy).ThenBy(r => r.Id)
             .Skip(page * pageSize).Take(pageSize)
-            .Select(r => new HeaderRow(r.Id, r.Number, r.KitchenId, r.NeededBy, r.Status, r.Purpose, r.SourceExtraId))
+            .Select(r => new HeaderRow(r.Id, r.Number, r.KitchenId, r.NeededBy, r.Status, r.ExtraId != null))
             .ToListAsync(ct);
 
         Guid[] ids = [.. headers.Select(h => h.Id)];
         List<LineRow> lines = await db.MaterialRequestLines.AsNoTracking()
             .Where(l => ids.Contains(l.RequestId))
-            .Select(l => new LineRow(l.Id, l.RequestId, l.ProductId, l.RequestedQty, l.IssuedQty))
+            .Select(l => new LineRow(l.Id, l.RequestId, l.ItemId, l.RequestedQty, l.ReceivedQty))
             .ToListAsync(ct);
         ILookup<Guid, LineRow> linesByRequest = lines.ToLookup(l => l.RequestId);
 
-        IReadOnlyDictionary<Guid, Contracts.Requests.MaterialRequestExtraInfo> labels =
-            await ExtraRequestLabels.GetAsync(db, headers.Select(h => h.SourceExtraId), ct);
-
-        List<MaterialRequestSnapshot> items = [.. headers.Select(h => ToSnapshot(h, linesByRequest[h.Id], labels))];
+        List<MaterialRequestSnapshot> items = [.. headers.Select(h => ToSnapshot(h, linesByRequest[h.Id]))];
         return new MaterialRequestPage(items, totalCount);
     }
 #pragma warning restore AMS0002
@@ -77,21 +70,20 @@ internal sealed class KitchenRequestReader(KitchenDbContext db) : IKitchenReques
             ? new Dictionary<Guid, int>()
             : await db.MaterialRequests
                 .Where(r => kitchenIds.Contains(r.KitchenId)
-                    && (r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyIssued))
+                    && (r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyFulfilled))
                 .GroupBy(r => r.KitchenId)
                 .Select(g => new { g.Key, Count = g.Count() })
                 .ToDictionaryAsync(x => x.Key, x => x.Count, ct);
 #pragma warning restore AMS0002
 
-    private static MaterialRequestSnapshot ToSnapshot(
-        HeaderRow header, IEnumerable<LineRow> lines, IReadOnlyDictionary<Guid, Contracts.Requests.MaterialRequestExtraInfo> labels) =>
+    // KV2: "issued" is what the kitchen received of the line (the V3 transfer receive); the purpose is Extra or Manual.
+    private static MaterialRequestSnapshot ToSnapshot(HeaderRow header, IEnumerable<LineRow> lines) =>
         new(
             header.Id, header.Number, header.KitchenId, header.NeededBy, header.Status.ToString(),
-            [.. lines.Select(l => new MaterialRequestLineSnapshot(l.Id, l.ProductId, l.RequestedQty, l.IssuedQty))],
-            ExtraRequestLabels.Purpose(header.Purpose), ExtraRequestLabels.For(labels, header.Purpose, header.SourceExtraId));
+            [.. lines.Select(l => new MaterialRequestLineSnapshot(l.Id, l.ItemId, l.RequestedQty, l.ReceivedQty))],
+            header.IsExtra ? "Extra" : "Manual", null);
 
-    private sealed record HeaderRow(
-        Guid Id, string Number, Guid KitchenId, DateOnly NeededBy, MaterialRequestStatus Status, MaterialRequestPurpose Purpose, Guid? SourceExtraId);
+    private sealed record HeaderRow(Guid Id, string Number, Guid KitchenId, DateOnly NeededBy, MaterialRequestStatus Status, bool IsExtra);
 
-    private sealed record LineRow(Guid Id, Guid RequestId, Guid ProductId, decimal RequestedQty, decimal IssuedQty);
+    private sealed record LineRow(Guid Id, Guid RequestId, Guid ItemId, decimal RequestedQty, decimal ReceivedQty);
 }

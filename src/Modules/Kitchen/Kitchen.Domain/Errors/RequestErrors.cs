@@ -30,4 +30,6 @@ internal static class RequestErrors
 
     public static readonly Error QuantityMustBeInteger =
         Error.BadRequest("Request.QuantityMustBeInteger", "This product's unit does not allow fractional quantities.");
+
+    public static readonly Error QuantityMustBePositive = Error.BadRequest("Request.QuantityMustBePositive", "The requested quantity must be above zero.");
 }
