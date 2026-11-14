@@ -5,13 +5,11 @@ After a restart: read this file, `git log -5`, `git status`, then the plan row o
 
 ## Current
 
-- **Phase:** K6 done → K7 next
-- **Last commit:** `f0a896d` KV2-K5 (K6 commit follows)
-- **Next action:** K7 - runs: preview (max producible, PR-2) / confirm (one tx: consumption SI + waste SA through the contract,
-  movements Consumed / FromShared / Wasted, batch KMB_ expiry = end + shelf life, cost at V3 rates, line status, plan late-check via
-  `PlanEvaluator.ReevaluateAsync`, auto-close), returns (KM-2a/2b, ST back), write-offs, close-out (KM-5), close-short, line card +
-  snapshot, EX-5 (pending extras block a run), transit loss on the card; re-prove §8.4 with real runs; `kv2 k7` (cost 600 + 250 → 850,
-  36.35 / serving).
+- **Phase:** K7 done → K8 next
+- **Last commit:** `018951c` KV2-K6 (K7 commit follows)
+- **Next action:** K8 - meals out: meal batches list/detail (one per run, FEFO kept), meal distributions (Beneficiaries / Destination /
+  Bulk; Draft → Approved → Dispatched → Delivered / Cancelled incl. cancel-after-dispatch with a reason; OverrideBatch permission), meal
+  waste, the meal expiry job + Development-only `asOf` route; `kv2 k8`.
 
 ## Environment (cloud container)
 
@@ -59,6 +57,9 @@ node scripts/kproof/inv3/run.mjs                 # INV3 regression, every phase
   `InventoryModule` by type name (`Assembly.Load("Inventory.Application")`), the `AddModuleCqrs` precedent.
 
 ## Deviations
+
+- **D-14 (K7):** PR-5's variance threshold is a 10 % constant (`RunRules.VariancePercent`) - the BRD names a threshold but no value or
+  setting.
 
 - **D-13 (K5):** the planning rules are proved before runs exist through a Development-only stand-in,
   `POST /api/kitchen/dev/production` (approved request + line, produced servings added directly, then the late-production hook).

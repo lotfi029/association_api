@@ -19500,3 +19500,43 @@ AwaitingMaterials`, request Fulfilled, Finance draft in the kitchen fund (kind 2
 date, approve → plan InProgress, `/api/kitchen/extras` 200. k3 8/8, k4 10/10, k5 10/10 re-run.
 **Gates:** build 0; format 0; resx 0 missing (Kitchen 153); domain-throws ok; ledgers OK; readiness-lock ok (11 K6 handlers lock first).
 **INV3:** masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 15/15.
+
+## KV2-K7 — production runs, line materials, close-out, the line card (2026-11-14)
+
+- **Routes** (`Kitchen.Infrastructure/Endpoints/RunEndpoints.cs`): `GET /api/kitchen/production-lines/{id}/run-preview?servings=` (PR-2),
+  `GET …/card` (§9.1), `POST …/close-out` (KM-5, Production.Produce), `POST …/close-short` (Production.Cancel), `/api/kitchen/production-runs`
+  (list, detail, confirm - Production.Produce), `/api/kitchen/returns` (list, create+confirm - MaterialReturns.View/Confirm),
+  `/api/kitchen/write-offs` (list, detail, create Draft, `confirm`, `cancel` - MaterialWriteOffs.*).
+- **One way stock leaves the store: `Kitchen.Infrastructure/Lines/LineStock`** - checks every item first (all or nothing, 409
+  `Run.ExceedsAvailable` with the item, needed and available), takes the line's retained stock first then shared (`FromShared`), posts
+  the SI (consumption, IssueTo Kitchen) and the SA (waste) through the contract, and stages `Consumed` / `Wasted` movements at the V3
+  values those documents used. Runs, write-offs and close-out waste all go through it.
+- **Run confirm (PR-3):** readiness lock first; the line approved and open; EX-5 (a pending extra → 409 `Line.ExtrasPending`); servings ≤
+  max producible (PR-2: min over ingredients of floor((retained + shared) ÷ per serving), per serving = recipe + approved extras); PR-5
+  variance > 10 % (D-14, `RunRules.VariancePercent`) needs a reason; cost = Σ consumed value of non-overhead items; one batch `KMB_`
+  per run (use-by = end + the meal's shelf life, unit cost = cost ÷ servings) + the meal ledger row; line status (under plan →
+  PartiallyProduced; plan reached with nothing retained → Produced + frozen card; else ToClose); the linked plan goes InProgress and
+  `PlanEvaluator.ReevaluateAsync` runs (late production with real runs); readiness for the kitchen.
+- **Materials (KM-2..KM-5):** a return (`KRT_`, created and confirmed in one step) goes back by V3 transfer (`PostReturnAsync`); with a
+  line it may not exceed what the line retains (409 `Return.ExceedsLineBalance`), without one not more than shared (409
+  `Return.ExceedsShared`); `Returned` movements lower net issued, never the cost (R6). A write-off (`KMW_`) is a Draft, confirmed into an
+  SA - with a line it is the line's waste. Close-out disposes of every retained item: Retain → `Released` (shared again), Return → a
+  KM-2a transfer per target, Waste → a confirmed write-off of the line. Close-short = the same close-out + ClosedShort with a reason.
+- **The line card (§9.1):** `LineCardBuilder` - quantities, materials (planned / received / from shared / returned / net issued /
+  consumed / wasted / released / retained / actual per serving / values), one serving, cost (estimate, actual, per serving, waste,
+  extras, overhead extras, transit loss at the dispatch rate - V5, variance), supply (transfers, purchases, returns), runs, batches,
+  timeline. Frozen as `LineSnapshots` JSON when the line becomes Produced or ClosedShort; the card then answers the snapshot (`frozen:
+  true`).
+- **D-14:** the PR-5 variance threshold is a 10 % constant (no setting exists; BRD gives none).
+
+**`node scripts/kproof/kv2/run.mjs k7`:** 9/9 - K7.1 `KMR_…: rice 70, chicken 250`, card `36350|36.35|Ready`, received `70|250`; K7.2 `max
+1000; rice 70+80, chicken planned 150`; K7.3 `KRN_000001 600 cost 21810 / 36.35; SI SI-2026-0113; batch KMB_000001; rice 90 (from shared
+20)`, use-by `06:00:00`, SI Submitted / IssueTo Kitchen, line PartiallyProduced, plan `InProgress|600`; K7.4 job → plan `Closed|250`, a
+12 % variance with no reason 400 `Run.VarianceReasonRequired`; K7.5 `KRN_000002 cost 9087.5; card: produced 850, actual 30897.5 / 36.35, est
+36.35, variance 0`, plan `Completed|850|0` (late production), chicken retained 37.5 / net issued 250; K7.6 50 kg 409
+`Return.ExceedsLineBalance`, `KRT_000001 Confirmed ST-…: chicken net issued 240, retained 27.5; per serving 36.35` (R6); K7.7 `KMW_000001
+Confirmed SA-… value 300`, general write-off Confirmed, a second confirm 409 `MaterialWriteOff.NotDraft`; K7.8 `ClosedShort; card frozen
+true; chicken shared 0 → 25`, a run on it 409 `Line.NotOpen`, request PartiallyCompleted; K7.9 soup line `ToClose` (7.5 of 8 kg) → close-out
+returns 0.5 → `Produced; … returned 0.5 retained 0; frozen true`. k3 8/8, k4 10/10, k5 10/10, k6 10/10 re-run.
+**Gates:** build 0; format 0; resx 0 missing; domain-throws ok; ledgers OK; readiness-lock (17 handlers lock first). **INV3:** 7/7, 9/9,
+6/6, 14/14, 7/7, 15/15.

@@ -5409,3 +5409,17 @@ from K2 on.
   `SupplyPlanner.WaitingToDispatchAsync`, `MaterialRequester.RequestAsync`, `ProductionRules.NewLineAsync`,
   `PurchaseOrderReceivedHandler.HandleAsync`, and one statement in `ApproveProductionExtraHandler` (the extra's own line for an org-wide
   approver, C1). Inventory non-handler list + `KitchenPurchaseRequestedHandler.HandleAsync` (system inbox reaction).
+
+### KV2-K7 corrections (runs and materials)
+
+- **Stock leaves the kitchen store one way: `LineStock.TakeAsync`** (retained first, then shared; SI for consumption, SA for waste
+  through the contract; movements at the posted V3 values). A return goes through `LineClosing.ReturnAsync`, a write-off through
+  `LineClosing.WriteOffAsync`. Never post kitchen stock out any other way.
+- **A line's cost is consumption only** (R6): returns and released stock change net issued, never the cost per serving.
+- **The card is one builder (`LineCardBuilder`)**; a closed line (Produced / ClosedShort) answers its frozen `LineSnapshots` JSON.
+  A run delete (K9) that reopens a line must delete its snapshot.
+- **D-14:** the variance threshold is `RunRules.VariancePercent` (10 %).
+- **The SI and SA of one run carry different `ExternalRefType`s** (`KitchenRun` / `KitchenRunWaste`): Inventory's live external-ref
+  index is unique per type + id.
+- **AMS0002 (K7):** no handler-class pragma. Kitchen non-handler list + `LineClosing.DisposeAsync` / `ReturnAsync` (one block; the
+  caller loaded the line through its kitchen gate).
