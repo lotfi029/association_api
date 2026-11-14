@@ -1,6 +1,8 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
+using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
 using Kitchen.Domain.Enums;
@@ -136,13 +138,21 @@ internal static class MaterialRequestReads
     }
 }
 
-internal sealed class GetSupplyPlanHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders)
+internal sealed class GetSupplyPlanHandler(
+    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser)
     : IQueryHandler<GetSupplyPlanQuery, LineSupplyPlan>
 {
     public async Task<Result<LineSupplyPlan>> HandleAsync(GetSupplyPlanQuery query, CancellationToken ct = default)
     {
         ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().FirstOrDefaultAsync(l => l.Id == query.LineId, ct);
-        return line is null ? LineErrors.NotFound : await SupplyPlanner.BuildAsync(db, stock, purchaseOrders, line, query.SourceWarehouseId, ct);
+        if (line is null)
+        {
+            return LineErrors.NotFound;
+        }
+
+        Result<LineSupplyPlan> plan = await SupplyPlanner.BuildAsync(db, stock, purchaseOrders, line, query.SourceWarehouseId, ct);
+        bool cost = CostVisibility.Visible(currentUser);
+        return plan.IsFailure ? plan : plan.Value! with { Items = [.. plan.Value!.Items.Select(i => CostVisibility.Redact(i, cost))] };
     }
 }
 
@@ -187,7 +197,7 @@ internal sealed class GetMaterialRequestHandler(KitchenDbContext db, IKitchenCon
 }
 
 /// <summary>Plan §C.6 "/store": per item - store balance, attributed to lines, shared, in transit to the store.</summary>
-internal sealed class GetKitchenStoreHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock)
+internal sealed class GetKitchenStoreHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetKitchenStoreQuery, KitchenStoreView>
 {
     public async Task<Result<KitchenStoreView>> HandleAsync(GetKitchenStoreQuery query, CancellationToken ct = default)
@@ -222,7 +232,8 @@ internal sealed class GetKitchenStoreHandler(KitchenDbContext db, IKitchenContex
             decimal attr = attributed.GetValueOrDefault(id);
             return new KitchenStoreItem(id, names.GetValueOrDefault(id), qty, b?.Rate ?? 0, b?.Value ?? 0, attr, Math.Max(0, qty - attr), inTransit.GetValueOrDefault(id));
         }).Where(i => i.Qty != 0 || i.InTransit != 0 || i.Attributed != 0).OrderBy(i => i.ItemNameAr, StringComparer.Ordinal)];
-        return new KitchenStoreView(query.KitchenId, store.WarehouseId, store.NameAr, items);
+        bool cost = CostVisibility.Visible(currentUser);
+        return new KitchenStoreView(query.KitchenId, store.WarehouseId, store.NameAr, [.. items.Select(i => CostVisibility.Redact(i, cost))]);
     }
 }
 

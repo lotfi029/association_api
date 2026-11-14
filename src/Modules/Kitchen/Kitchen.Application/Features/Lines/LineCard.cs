@@ -1,8 +1,10 @@
 using System.Text.Json;
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
 using Kitchen.Application.Features.Production;
+using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
 using Kitchen.Domain.Enums;
@@ -63,8 +65,8 @@ internal static class LineCardBuilder
         {
             PlannedTotal = m.PlannedPerServing,
             Consumed = m.ActualPerServing,
-            ConsumedValue = produced == 0 ? 0 : decimal.Round(m.ConsumedValue / produced, 4),
-            WastedValue = produced == 0 ? 0 : decimal.Round(m.WastedValue / produced, 4),
+            ConsumedValue = produced == 0 ? 0 : decimal.Round((m.ConsumedValue ?? 0) / produced, 4),
+            WastedValue = produced == 0 ? 0 : decimal.Round((m.WastedValue ?? 0) / produced, 4),
         })];
 
         var runs = await db.ProductionRuns.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(r => r.LineId == lineId).OrderBy(r => r.EndAtUtc)
@@ -72,7 +74,7 @@ internal static class LineCardBuilder
         HashSet<Guid> overhead = [.. ingredients.GroupBy(i => i.ItemId).Where(g => g.All(i => i.IsExtra && i.ChargeToOverhead)).Select(g => g.Key)];
         HashSet<Guid> extras = [.. ingredients.GroupBy(i => i.ItemId).Where(g => g.All(i => i.IsExtra)).Select(g => g.Key)];
         decimal actual = runs.Sum(r => r.Cost);
-        decimal waste = materials.Sum(m => m.WastedValue);
+        decimal waste = materials.Sum(m => m.WastedValue ?? 0);
 
         // Supply: the line's transfers (sent / received / transit loss at the dispatch rate), purchases and returns.
         List<MaterialRequest> requests = await db.MaterialRequests.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(r => r.LineId == lineId).ToListAsync(ct);
@@ -104,8 +106,8 @@ internal static class LineCardBuilder
             oneServing,
             new LineCardCost(
                 entity.EstCost, entity.EstPerServing, actual, perServing, decimal.Round(waste, 2),
-                decimal.Round(materials.Where(m => extras.Contains(m.ItemId) && !overhead.Contains(m.ItemId)).Sum(m => m.ConsumedValue), 2),
-                decimal.Round(materials.Where(m => overhead.Contains(m.ItemId)).Sum(m => m.ConsumedValue), 2), supply.Sum(s => s.TransitLossValue),
+                decimal.Round(materials.Where(m => extras.Contains(m.ItemId) && !overhead.Contains(m.ItemId)).Sum(m => m.ConsumedValue ?? 0), 2),
+                decimal.Round(materials.Where(m => overhead.Contains(m.ItemId)).Sum(m => m.ConsumedValue ?? 0), 2), supply.Sum(s => s.TransitLossValue ?? 0),
                 perServing is { } p && entity.EstPerServing is { } e ? p - e : null),
             supply,
             [.. runs.Select(r => new LineCardRun(r.Id, r.Number, r.RunDate, r.StartAtUtc, r.EndAtUtc, r.Servings, r.Cost, r.WasteCost, r.EmployeeId))],
@@ -119,7 +121,7 @@ internal static class LineCardBuilder
 
 /// <summary>§9.1: the card - the frozen snapshot of a closed line, else built live.</summary>
 internal sealed class GetProductionLineCardHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders)
+    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser)
     : IQueryHandler<GetProductionLineCardQuery, ProductionLineCard>
 {
     public async Task<Result<ProductionLineCard>> HandleAsync(GetProductionLineCardQuery query, CancellationToken ct = default)
@@ -132,10 +134,10 @@ internal sealed class GetProductionLineCardHandler(
         LineSnapshot? snapshot = await db.LineSnapshots.AsNoTracking().FirstOrDefaultAsync(s => s.LineId == query.LineId, ct);
         if (snapshot is not null && LineCardBuilder.Deserialize(snapshot.Json) is { } frozen)
         {
-            return frozen with { Frozen = true, FrozenAtUtc = snapshot.FrozenAtUtc };
+            return CostVisibility.Redact(frozen with { Frozen = true, FrozenAtUtc = snapshot.FrozenAtUtc }, CostVisibility.Visible(currentUser));
         }
 
         ProductionLineCard? card = await LineCardBuilder.BuildAsync(db, kitchenContext, stock, purchaseOrders, query.LineId, ct);
-        return card is null ? LineErrors.NotFound : card;
+        return card is null ? LineErrors.NotFound : CostVisibility.Redact(card, CostVisibility.Visible(currentUser));
     }
 }

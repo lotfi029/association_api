@@ -19672,3 +19672,26 @@ kitchen active t, store active t`, one snapshot. All runners: k3 8/8, k4 10/10, 
 **Proofs:** `node scripts/kproof/kv2/run.mjs` - k3 8/8, k4 10/10, k5 10/10, k6 10/10, k7 9/9, k8 6/6, k9 7/7, k10 10/10.
 **Gates:** build 0; format 0; resx 0 missing (Kitchen 130 - the 26 removed declarations); domain-throws ok; ledgers OK;
 readiness-lock (18 handlers).
+
+## KV2-KZ — final: reviews, regression, fresh database, release docs (2026-11-14)
+
+- **Reviews:** two independent reviews (plan-aware and context-free) of `d8abb80^..HEAD`, performance + security. Fixed: master deletes
+  limited to kitchens the caller manages (403 `Delete.OutsideScope`, execute and preview); closed-season check unscoped; 403 before 409 in
+  the delete handler; `CostVisibility` on every KV2 money read (line card, runs, meal batches, store, movements, supply plan, line
+  estimates); the deletion log's master entries for org-wide readers only and its snapshot behind `Kitchen.Costing.View`; kitchen returns
+  only to an active main warehouse (409 `KitchenStock.ReturnTargetInvalid`); a 500 on meal deletes reaching a meal plan with lines
+  (`plan.Has` inside EF); typed meal-ledger reads, batched waste / run reads, fewer reloads, report lookups. Two new error codes (ar + en).
+  Open items recorded (CLAUDE.md `### KV2-KZ corrections`, run state D-21 / D-22).
+- **`kv2 kz`:** 5/5 - KZ.1 a KitchenManager staffed on A gets 403 `Delete.OutsideScope` deleting / previewing a meal kitchen B produced;
+  KZ.2 `card actual null, run cost null, batch unit cost null, store value null, line est null, movement value null` for the Cook, Admin
+  still sees the cost; KZ.3 a return to another kitchen's store 409 `KitchenStock.ReturnTargetInvalid`, to the main warehouse `KRT_… Confirmed`;
+  KZ.4 the master delete not listed for the KitchenManager, the snapshot null for the Cook; KZ.5 Admin's cross-kitchen meal delete `22 rows,
+  cancelled ST-2026-0138`, the line and meal 404.
+- **Regression:** kv2 k3 8/8, k4 10/10, k5 10/10, k6 10/10, k7 9/9, k8 6/6, k9 7/7, k10 10/10; INV3 masters 7/7, engine 9/9, docs 6/6,
+  lending 14/14, reports 7/7, webaf 15/15. Full suite `proofs/run.mjs`: **352/412**, the same as the K0 baseline on the same runners
+  (fin1 5 → 4: the dev-only `SPM-DEV-SocialWorker` role holds two Finance claims; rd2 7 → 8). No pending model changes in any context.
+- **Fresh database** (`scripts/inv3/fresh-acceptance.sh`, now also running kv2): clean apply, `kit` 37 tables, INV3 + kv2 k3–k10 all green,
+  role claims Admin 213, KitchenManager 63, Cook 27.
+- **Docs:** `docs/KV2-RUN-REPORT.md`, `docs/KV2-RELEASE-RUNBOOK.md` (the owner's 5 release steps), `deploy/KV2-MIGRATION.md`,
+  `deploy/migrate/kv2-counts.sql`. `origin/inv-v3` already an ancestor of `kitchen-v2`; not in `origin/master`. Master untouched.
+**Gates:** build 0; format 0; resx 0 missing; domain-throws ok; ledgers OK; readiness-lock 18 handlers.

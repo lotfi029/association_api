@@ -23,9 +23,10 @@ internal sealed class DeleteKitchenRecordValidator : AbstractValidator<DeleteKit
 
 /// <summary>
 /// KV2-K9 (BRD §19.1 step 3, plan §C.4): execute a delete. The root in scope (404) and its kitchen writable (inactive allowed) →
-/// the readiness lock → re-plan (409 <c>Delete.PlanChanged</c> when the preview's token no longer matches, with the new preview) →
-/// a cascade needs <c>cascade: true</c> (409 <c>Delete.CascadeRequired</c>, with the preview) → posted effects need
-/// <c>Kitchen.Delete.WithEffects</c> (403) → a closed season needs <c>Kitchen.Delete.ClosedSeason</c> (403) →
+/// the readiness lock → re-plan → every OTHER kitchen the cascade reaches writable by the caller (403 <c>Delete.OutsideScope</c>) →
+/// posted effects need <c>Kitchen.Delete.WithEffects</c> (403) → a closed season needs <c>Kitchen.Delete.ClosedSeason</c> (403) →
+/// 409 <c>Delete.PlanChanged</c> when the preview's token no longer matches (with the new preview) → a cascade needs
+/// <c>cascade: true</c> (409 <c>Delete.CascadeRequired</c>, with the preview) →
 /// <see cref="KitchenDeleteEngine.ExecuteAsync"/> → lines still closed get their card frozen again.
 /// </summary>
 internal sealed class DeleteKitchenRecordHandler(
@@ -56,6 +57,26 @@ internal sealed class DeleteKitchenRecordHandler(
             return DeleteRules.NotFound;
         }
 
+        // KZ review: the permission refusals (403) come before the plan conflicts (409).
+        Result cascadeScope = await DeleteRules.EnsureCascadeInScopeAsync(db, kitchenContext, plan, write: true, ct);
+        if (cascadeScope.IsFailure)
+        {
+            return cascadeScope.Error;
+        }
+
+        if (plan.WithEffects && !currentUser.HasPermission(KitchenPermissions.Delete.WithEffects))
+        {
+            return DeleteErrors.WithEffectsRequired;
+        }
+
+        // The season ids come from the plan, never from the caller - read them unscoped so a closed season in another kitchen
+        // can't hide from the check (KZ review).
+        if (await db.Seasons.AnyAsync(s => plan.Seasons.Contains(s.Id) && s.Status == Domain.Enums.SeasonStatus.Closed, ct)
+            && !currentUser.HasPermission(KitchenPermissions.Delete.ClosedSeason))
+        {
+            return DeleteErrors.SeasonClosed;
+        }
+
         if (command.Token is { } token && token != plan.Token)
         {
             return DeleteErrors.PlanChanged with { Extensions = new Dictionary<string, object?> { ["preview"] = await KitchenDeleteEngine.PreviewAsync(db, stock, plan, ct) } };
@@ -64,17 +85,6 @@ internal sealed class DeleteKitchenRecordHandler(
         if (plan.Cascades && !command.Cascade)
         {
             return DeleteErrors.CascadeRequired with { Extensions = new Dictionary<string, object?> { ["preview"] = await KitchenDeleteEngine.PreviewAsync(db, stock, plan, ct) } };
-        }
-
-        if (plan.WithEffects && !currentUser.HasPermission(KitchenPermissions.Delete.WithEffects))
-        {
-            return DeleteErrors.WithEffectsRequired;
-        }
-
-        if (await db.Seasons.ApplyKitchenScope(kitchenContext).AnyAsync(s => plan.Seasons.Contains(s.Id) && s.Status == Domain.Enums.SeasonStatus.Closed, ct)
-            && !currentUser.HasPermission(KitchenPermissions.Delete.ClosedSeason))
-        {
-            return DeleteErrors.SeasonClosed;
         }
 
         DateTime now = time.GetUtcNow().UtcDateTime;

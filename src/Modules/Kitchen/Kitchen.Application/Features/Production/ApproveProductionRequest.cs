@@ -2,6 +2,7 @@ using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
+using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
 using Kitchen.Domain.Enums;
@@ -130,7 +131,7 @@ internal sealed class ApproveProductionRequestHandler(
             Result<LineSupplyPlan> plan = await SupplyPlanner.BuildAsync(db, stock, purchaseOrders, line, null, ct);
             if (plan.IsSuccess)
             {
-                plans.Add(plan.Value!);
+                plans.Add(plan.Value! with { Items = [.. plan.Value!.Items.Select(i => CostVisibility.Redact(i, CostVisibility.Visible(currentUser)))] });
             }
         }
 

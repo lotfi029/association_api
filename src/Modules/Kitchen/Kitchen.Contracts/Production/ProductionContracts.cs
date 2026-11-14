@@ -64,7 +64,7 @@ public sealed record LineIngredientItem(
     decimal Pending);
 
 public sealed record LineMovementItem(
-    Guid Id, Guid ItemId, string Kind, decimal Qty, decimal Value, Guid? InvDocumentId, string? InvDocumentNumber, string? SourceType, Guid? SourceId, DateTime AtUtc);
+    Guid Id, Guid ItemId, string Kind, decimal Qty, decimal? Value, Guid? InvDocumentId, string? InvDocumentNumber, string? SourceType, Guid? SourceId, DateTime AtUtc);
 
 public sealed record LineStatusItem(string? FromStatus, string ToStatus, string? Note, Guid? EmployeeId, DateTime AtUtc);
 
@@ -87,7 +87,7 @@ public sealed record SupplyWarehouse(Guid WarehouseId, string WarehouseNameAr, d
 /// main warehouse, and to buy (no zero lines - an item with nothing to do is left out of the request).</summary>
 public sealed record SupplyPlanItem(
     Guid ItemId, string? ItemNameAr, decimal Required, decimal Consumed, decimal Retained, decimal Pending, decimal FromStore, decimal FromMain,
-    decimal Purchase, decimal Rate, IReadOnlyList<SupplyWarehouse> Warehouses);
+    decimal Purchase, decimal? Rate, IReadOnlyList<SupplyWarehouse> Warehouses);
 
 public sealed record LineSupplyPlan(Guid LineId, string LineNumber, Guid? SourceWarehouseId, IReadOnlyList<SupplyPlanItem> Items);
 
@@ -146,7 +146,7 @@ public sealed record GetKitchenStoreQuery(Guid KitchenId) : IQuery<KitchenStoreV
 
 public sealed record KitchenStoreView(Guid KitchenId, Guid? StoreWarehouseId, string? StoreNameAr, IReadOnlyList<KitchenStoreItem> Items);
 
-public sealed record KitchenStoreItem(Guid ItemId, string? ItemNameAr, decimal Qty, decimal Rate, decimal Value, decimal Attributed, decimal Shared, decimal InTransit);
+public sealed record KitchenStoreItem(Guid ItemId, string? ItemNameAr, decimal Qty, decimal? Rate, decimal? Value, decimal Attributed, decimal Shared, decimal InTransit);
 
 // ---------------------------------------------------------------- extras (BRD §10.4, FR-017 on lines)
 

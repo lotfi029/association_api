@@ -2656,4 +2656,10 @@
   <data name="Season.CarryOverInvalid" xml:space="preserve">
     <value>Store stock can be carried over only to another planned season of the same kitchen.</value>
   </data>
+  <data name="KitchenStock.ReturnTargetInvalid" xml:space="preserve">
+    <value>Kitchen materials can be returned only to an active main warehouse.</value>
+  </data>
+  <data name="Delete.OutsideScope" xml:space="preserve">
+    <value>This delete would also remove records of a kitchen you don't manage - it needs a user who manages every kitchen involved.</value>
+  </data>
 </root>

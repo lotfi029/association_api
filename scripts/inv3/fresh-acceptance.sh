@@ -2,7 +2,8 @@
 # Linux cloud container only. INV3 P7: the acceptance run on an empty database.
 # Creates ams_modular_fresh, applies every context's idempotent script in SchemaOrder (apply_migrations), boots a second
 # API on :5281 against it, seeds the kproof users, runs the INV3 proof suite (masters engine docs lending reports), lists
-# \dt inv.*, then stops the instance and drops the database. Touches nothing in ams_modular.
+# \dt inv.*, then (KV2-KZ) the kv2 proof suite and the role-claim counts, then stops the instance and drops the database.
+# Touches nothing in ams_modular.
 set -euo pipefail
 # shellcheck source=scripts/cloud-common.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../cloud-common.sh"
@@ -16,6 +17,7 @@ FRESH_URL=http://localhost:5281
 FRESH_LOG="$HOME/ams-api-fresh.log"
 FRESH_PID="$HOME/ams-api-fresh.pid"
 RUNNERS="${INV3_RUNNERS:-masters engine docs lending reports}"
+KV2_RUNNERS="${KV2_RUNNERS:-k3 k4 k5 k6 k7 k8 k9 k10}"
 
 cleanup() {
   if [ -f "$FRESH_PID" ]; then
@@ -49,4 +51,7 @@ log "fresh /health = 200"
 AMS_API_URL="$FRESH_URL" node scripts/kproof/seed-users.mjs
 # shellcheck disable=SC2086
 AMS_API_URL="$FRESH_URL" AMS_KPROOF_DB="$FRESH_DB" AMS_KPROOF_CONFIRM="$FRESH_DB" node scripts/kproof/inv3/run.mjs $RUNNERS
+# shellcheck disable=SC2086
+AMS_API_URL="$FRESH_URL" AMS_KPROOF_DB="$FRESH_DB" AMS_KPROOF_CONFIRM="$FRESH_DB" node scripts/kproof/kv2/run.mjs $KV2_RUNNERS
+log "role claims on $FRESH_DB: $(psql_db "$FRESH_DB" -Atc "select string_agg(r.\"Name\" || ' ' || n, ', ' order by r.\"Name\") from (select \"RoleId\", count(*) n from hr.\"AspNetRoleClaims\" group by 1) c join hr.\"AspNetRoles\" r on r.\"Id\" = c.\"RoleId\"")"
 log "fresh acceptance OK"

@@ -36,4 +36,4 @@ public sealed record GetDeletionLogQuery(Guid? KitchenId, string? Entity, Guid? 
 /// <summary>One log entry with its JSON snapshot of every deleted row.</summary>
 public sealed record GetDeletionLogEntryQuery(Guid Id) : IQuery<DeletionLogEntry>;
 
-public sealed record DeletionLogEntry(DeletionLogItem Item, string SnapshotJson);
+public sealed record DeletionLogEntry(DeletionLogItem Item, string? SnapshotJson);

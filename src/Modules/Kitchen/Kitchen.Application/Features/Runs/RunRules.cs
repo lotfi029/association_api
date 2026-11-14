@@ -1,5 +1,7 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using Inventory.Contracts.Kitchen;
+using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
 using Kitchen.Domain.Errors;
@@ -100,7 +102,7 @@ internal static class RunReads
     }
 }
 
-internal sealed class GetProductionRunsHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock)
+internal sealed class GetProductionRunsHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetProductionRunsQuery, IReadOnlyList<ProductionRunSummary>>
 {
     public async Task<Result<IReadOnlyList<ProductionRunSummary>>> HandleAsync(GetProductionRunsQuery query, CancellationToken ct = default)
@@ -116,16 +118,17 @@ internal sealed class GetProductionRunsHandler(KitchenDbContext db, IKitchenCont
             runs = runs.Where(r => r.LineId == l);
         }
 
-        return Result.Success(await RunReads.SummariesAsync(db, kitchenContext, stock, runs.OrderByDescending(r => r.EndAtUtc).Take(500), ct));
+        bool cost = CostVisibility.Visible(currentUser);
+        return Result.Success<IReadOnlyList<ProductionRunSummary>>([.. (await RunReads.SummariesAsync(db, kitchenContext, stock, runs.OrderByDescending(r => r.EndAtUtc).Take(500), ct)).Select(r => CostVisibility.Redact(r, cost))]);
     }
 }
 
-internal sealed class GetProductionRunHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock)
+internal sealed class GetProductionRunHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetProductionRunQuery, ProductionRunSummary>
 {
     public async Task<Result<ProductionRunSummary>> HandleAsync(GetProductionRunQuery query, CancellationToken ct = default)
     {
         IReadOnlyList<ProductionRunSummary> rows = await RunReads.SummariesAsync(db, kitchenContext, stock, db.ProductionRuns.ApplyKitchenScope(kitchenContext).Where(r => r.Id == query.Id), ct);
-        return rows.Count == 0 ? RunErrors.NotFound : rows[0];
+        return rows.Count == 0 ? RunErrors.NotFound : CostVisibility.Redact(rows[0], CostVisibility.Visible(currentUser));
     }
 }

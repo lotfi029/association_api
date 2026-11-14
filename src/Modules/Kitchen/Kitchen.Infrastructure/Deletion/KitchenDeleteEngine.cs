@@ -235,9 +235,12 @@ internal static class KitchenDeleteEngine
         List<Guid> refreeze = [];
         List<Guid> ids = [.. plan.RecalcLines.Where(l => !plan.Has("ProductionLines", l))];
         List<ProductionLine> lines = await db.ProductionLines.Where(l => ids.Contains(l.Id)).ToListAsync(ct);
+        // KZ review: every line's remaining runs in one query (was one query per line).
+        var runsByLine = (await db.ProductionRuns.Where(r => ids.Contains(r.LineId)).Select(r => new { r.LineId, r.Servings, r.EndAtUtc }).ToListAsync(ct))
+            .ToLookup(r => r.LineId);
         foreach (ProductionLine line in lines)
         {
-            var runs = await db.ProductionRuns.Where(r => r.LineId == line.Id).Select(r => new { r.Servings, r.EndAtUtc }).ToListAsync(ct);
+            var runs = runsByLine[line.Id].ToList();
             int produced = runs.Sum(r => r.Servings);
             line.RunRemoved(line.ProducedServings - produced, runs.Count, runs.Count == 0 ? null : runs.Min(r => r.EndAtUtc), runs.Count == 0 ? null : runs.Max(r => r.EndAtUtc));
             if (line.Status is ProductionLineStatus.Produced or ProductionLineStatus.ToClose && line.ProducedServings < line.PlannedServings)

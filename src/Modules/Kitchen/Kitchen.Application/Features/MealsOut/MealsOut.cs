@@ -2,6 +2,7 @@ using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.MealsOut;
 using Kitchen.Domain.Distributions;
@@ -81,7 +82,7 @@ internal sealed class GetMealBatchesValidator : AbstractValidator<GetMealBatches
 }
 
 /// <summary>MB-2/MB-4: batches with their countdown; <c>expiringWithinHours</c> = the dashboard's "expiring within N hours".</summary>
-internal sealed class GetMealBatchesHandler(KitchenDbContext db, IKitchenContext kitchenContext, TimeProvider time)
+internal sealed class GetMealBatchesHandler(KitchenDbContext db, IKitchenContext kitchenContext, TimeProvider time, ICurrentUser currentUser)
     : IQueryHandler<GetMealBatchesQuery, IReadOnlyList<MealBatchSummary>>
 {
     public async Task<Result<IReadOnlyList<MealBatchSummary>>> HandleAsync(GetMealBatchesQuery query, CancellationToken ct = default)
@@ -104,17 +105,18 @@ internal sealed class GetMealBatchesHandler(KitchenDbContext db, IKitchenContext
             rows = rows.Where(b => b.RemainingQty > 0 && b.UseByUtc > now && b.UseByUtc <= until);
         }
 
-        return Result.Success(await MealOutReads.BatchesAsync(db, kitchenContext, rows.OrderByDescending(b => b.ProducedAtUtc).Take(500), now, ct));
+        bool cost = CostVisibility.Visible(currentUser);
+        return Result.Success<IReadOnlyList<MealBatchSummary>>([.. (await MealOutReads.BatchesAsync(db, kitchenContext, rows.OrderByDescending(b => b.ProducedAtUtc).Take(500), now, ct)).Select(b => CostVisibility.Redact(b, cost))]);
     }
 }
 
-internal sealed class GetMealBatchHandler(KitchenDbContext db, IKitchenContext kitchenContext, TimeProvider time) : IQueryHandler<GetMealBatchQuery, MealBatchSummary>
+internal sealed class GetMealBatchHandler(KitchenDbContext db, IKitchenContext kitchenContext, TimeProvider time, ICurrentUser currentUser) : IQueryHandler<GetMealBatchQuery, MealBatchSummary>
 {
     public async Task<Result<MealBatchSummary>> HandleAsync(GetMealBatchQuery query, CancellationToken ct = default)
     {
         IReadOnlyList<MealBatchSummary> rows = await MealOutReads.BatchesAsync(
             db, kitchenContext, db.MealBatches.ApplyKitchenScope(kitchenContext).Where(b => b.Id == query.Id), time.GetUtcNow().UtcDateTime, ct);
-        return rows.Count == 0 ? MealWasteErrors.BatchNotFound : rows[0];
+        return rows.Count == 0 ? MealWasteErrors.BatchNotFound : CostVisibility.Redact(rows[0], CostVisibility.Visible(currentUser));
     }
 }
 

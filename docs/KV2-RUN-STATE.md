@@ -5,11 +5,9 @@ After a restart: read this file, `git log -5`, `git status`, then the plan row o
 
 ## Current
 
-- **Phase:** K11 done → KZ next
-- **Last commit:** KV2-K11 (see `git log`)
-- **Next action:** KZ - inv-v3 is already an ancestor (checked); full regression (proofs/run.mjs vs `docs/kv2-baseline/suite-k0.txt`,
-  inv3, kv2), probe migrations empty per context, fresh-database acceptance, two review agents (plan-aware + context-free,
-  performance + security) and their fixes, `docs/KV2-RUN-REPORT.md`, `docs/KV2-RELEASE-RUNBOOK.md`, `deploy/KV2-MIGRATION.md`, push.
+- **Phase:** KZ done - the run is complete.
+- **Last commit:** KV2-KZ (see `git log`).
+- **Next action:** none in this session. The release is the owner's (`docs/KV2-RELEASE-RUNBOOK.md`).
 
 ## Environment (cloud container)
 
@@ -68,6 +66,11 @@ node scripts/kproof/inv3/run.mjs                 # INV3 regression, every phase
   nothing yet. The season report has no per-sponsor letter route (the sponsors are a section of R2; the old route stays 410).
 - **D-20 (K10):** RP-5's "optional additional costs (labour, utilities)" are the overhead extras already on the line (charged to
   overhead); there is no separate labour / utilities entry in the data model.
+- **D-21 (KZ):** the delete `token` stays optional - BRD §19.1 asks for preview + reason + the cascade tick, not a token; a token sent
+  is still checked (409 `Delete.PlanChanged`).
+- **D-22 (KZ):** review follow-ups not fixed in this run (recorded in CLAUDE.md `### KV2-KZ corrections`): batching
+  `GetDocumentsAsync`'s ledger reads, per-kitchen transactions for the plan-end job and master deletes, an owner check in
+  `kit.insert_only_guard`.
 - **D-18 (K9):** the kitchen store warehouse belongs to Inventory and is not deleted with a kitchen.
 
 - **D-14 (K7):** PR-5's variance threshold is a 10 % constant (`RunRules.VariancePercent`) - the BRD names a threshold but no value or

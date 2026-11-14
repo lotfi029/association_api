@@ -5479,3 +5479,34 @@ from K2 on.
 - **AMS0002:** Inventory's non-handler list loses `KitchenStoreStockReader.GetAsync`, `PurchaseOrderLines.ForManyAsync`,
   `SeasonInventoryReader` and `PurchaseOrderDirectory.GetReceiptsAsync` (deleted); Kitchen's loses `KitchenRequestReader`
   (`CountOpenAsync` and the two K4 methods, deleted).
+
+### KV2-KZ corrections (the two final reviews)
+
+Two independent reviews (one briefed on the plan, one context-free) of `d8abb80^..HEAD`, performance and security. Fixed:
+
+- **A delete reaches only kitchens the caller manages.** A master record (meal, recipe version, category, destination) has no kitchen,
+  so its own 404 check was skipped and its cascade reached every kitchen. `DeleteRules.EnsureCascadeInScopeAsync` now reads every
+  kitchen the planned rows belong to (`TouchedKitchensAsync`, one query per kitchen-bearing table) and requires each to be writable
+  (execute) or visible (preview) - otherwise 403 `Delete.OutsideScope`. **A new kitchen-bearing table in `DeletePlan.Order` joins
+  `TouchedKitchensAsync`.**
+- **Delete order is 403 → 409:** cascade scope, `Delete.WithEffects`, `Delete.ClosedSeason` before `Delete.PlanChanged` /
+  `Delete.CascadeRequired`. The closed-season check reads `Seasons` unscoped (the ids come from the plan).
+- **The deletion log:** a master entry (`KitchenId = Guid.Empty`) is listed only to an org-wide reader; `SnapshotJson` (raw rows,
+  costs included) is null without `Kitchen.Costing.View`.
+- **Money on every KV2 read goes through `Features/Shared/CostVisibility`** (null without `Kitchen.Costing.View`, on read; stored
+  snapshots keep the figures): line summaries' estimates, the line card (cost block, material values, run costs, transit loss), run
+  summaries (`Cost`, `CostPerServing`, `WasteCost`, line `Rate`), meal batches' `UnitCost`, the store's `Rate` / `Value`, line movements'
+  `Value`, the supply plan's `Rate`. The contract fields became nullable.
+- **A kitchen return goes only to an active main warehouse** (`KitchenStockPosting.PostReturnAsync` → 409 `KitchenStock.ReturnTargetInvalid`):
+  the kitchen caller is granted both sides of the warehouses it names, so this check is the only gate.
+- **A planner query called `plan.Has(...)` inside EF** (meal-plan path of a meal delete) - a 500 on any meal delete that reached a meal
+  plan with lines; found by the KZ proof, fixed by reading the ids first.
+- **Performance:** the planner names the meal ledger's `SourceDocumentType` (its index is (type, id)); a distribution's waste rows read
+  their ledger rows in one query; delete recalculation reads all lines' runs in one query; dispatch reloads only batches tracked before the
+  lock; `LineMoneyReader` uses lookups by line.
+
+Recorded, not changed: the delete `token` stays optional (BRD §19.1 does not require one; `cascade: true` is still required);
+`IKitchenStockPosting.GetDocumentsAsync` reads each document's ledger separately (a few documents per line); a master delete holds every
+affected kitchen's readiness lock for its one transaction; the plan-end job does the same across kitchens; `kit.insert_only_guard`
+trusts `kit.purge`, which a table owner could set by hand (`ams_app` has no UPDATE / DELETE on those tables in production). Proof runner
+`kv2 kz` (5 proofs).

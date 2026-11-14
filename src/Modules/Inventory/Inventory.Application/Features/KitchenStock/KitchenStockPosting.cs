@@ -87,7 +87,16 @@ internal sealed class KitchenStockPosting(
     public async Task<Result<KitchenPostedDoc>> PostReturnAsync(
         DbContext caller, Guid storeWarehouseId, Guid toWarehouseId, IReadOnlyList<KitchenStockLine> lines, KitchenDocRef reference, CancellationToken ct = default)
     {
-        bool twoStep = await ReadDb.Warehouses.AnyAsync(w => w.Id == toWarehouseId && w.RequireReceiving, ct);
+        // KZ review: the kitchen may return only to an active main warehouse - never to another kitchen's store or a warehouse
+        // that doesn't exist (the kitchen caller is granted both sides of the warehouses it names, so this is the only gate).
+        var target = await ReadDb.Warehouses.AsNoTracking().Where(w => w.Id == toWarehouseId)
+            .Select(w => new { w.IsActive, w.KitchenId, w.RequireReceiving }).FirstOrDefaultAsync(ct);
+        if (target is null || !target.IsActive || target.KitchenId != null)
+        {
+            return StockErrors.KitchenReturnTargetInvalid;
+        }
+
+        bool twoStep = target.RequireReceiving;
         return await PostAsync(
             caller, DocType.StockTransfer, storeWarehouseId, toWarehouseId, storeWarehouseId, reference.ExternalRefNumber, lines, reference,
             twoStep ? Mode.Dispatch : Mode.Submit, ct);

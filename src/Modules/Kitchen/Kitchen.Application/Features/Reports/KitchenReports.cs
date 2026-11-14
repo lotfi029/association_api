@@ -161,13 +161,16 @@ internal static class LineMoneyReader
         var extraItems = extraRows.GroupBy(i => (i.LineId, i.ItemId))
             .Where(g => g.All(i => i.IsExtra)).ToDictionary(g => g.Key, g => g.All(i => i.ChargeToOverhead));
 
+        // KZ review: lookups by line (was a scan of every row per line).
+        var costByLine = runs.ToDictionary(r => r.LineId, r => r.Cost);
+        var valuesByLine = values.ToLookup(v => v.LineId);
         return lineIds.ToDictionary(id => id, id =>
         {
-            var consumed = values.Where(v => v.LineId == id && v.Kind == LineMaterialKind.Consumed).ToList();
+            var consumed = valuesByLine[id].Where(v => v.Kind == LineMaterialKind.Consumed).ToList();
             return new LineMoney(
                 id,
-                runs.FirstOrDefault(r => r.LineId == id)?.Cost ?? 0,
-                decimal.Round(values.Where(v => v.LineId == id && v.Kind == LineMaterialKind.Wasted).Sum(v => v.Value), 2),
+                costByLine.GetValueOrDefault(id),
+                decimal.Round(valuesByLine[id].Where(v => v.Kind == LineMaterialKind.Wasted).Sum(v => v.Value), 2),
                 decimal.Round(consumed.Where(v => extraItems.TryGetValue((id, v.ItemId), out bool overhead) && !overhead).Sum(v => v.Value), 2),
                 decimal.Round(consumed.Where(v => extraItems.TryGetValue((id, v.ItemId), out bool overhead) && overhead).Sum(v => v.Value), 2));
         });

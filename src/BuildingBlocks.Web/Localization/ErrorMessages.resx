@@ -2668,4 +2668,10 @@
   <data name="Season.CarryOverInvalid" xml:space="preserve">
     <value>لا يُرحَّل رصيد المخزن إلا إلى موسم آخر مخطط لنفس المطبخ.</value>
   </data>
+  <data name="KitchenStock.ReturnTargetInvalid" xml:space="preserve">
+    <value>لا تُرجَع مواد المطبخ إلا إلى مخزن رئيسي نشط.</value>
+  </data>
+  <data name="Delete.OutsideScope" xml:space="preserve">
+    <value>هذا الحذف يمس سجلات مطبخ لا تديره - يحتاج مستخدمًا يدير كل المطابخ المعنية.</value>
+  </data>
 </root>

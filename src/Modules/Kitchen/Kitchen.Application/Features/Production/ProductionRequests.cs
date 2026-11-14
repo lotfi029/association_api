@@ -347,7 +347,7 @@ internal static class RequestReads
     }
 }
 
-internal sealed class GetProductionRequestHandler(KitchenDbContext db, IKitchenContext kitchenContext) : IQueryHandler<GetProductionRequestQuery, ProductionRequestDetail>
+internal sealed class GetProductionRequestHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser) : IQueryHandler<GetProductionRequestQuery, ProductionRequestDetail>
 {
     public async Task<Result<ProductionRequestDetail>> HandleAsync(GetProductionRequestQuery query, CancellationToken ct = default)
     {
@@ -360,13 +360,14 @@ internal sealed class GetProductionRequestHandler(KitchenDbContext db, IKitchenC
 
         var extra = await one.AsNoTracking().Select(r => new { r.ResponsibleEmployeeId, r.Notes }).FirstAsync(ct);
         List<ProductionLineSummary> lines = await ProductionReads.LinesAsync(db, kitchenContext, db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => l.RequestId == query.Id), ct);
-        return new ProductionRequestDetail(rows[0], extra.ResponsibleEmployeeId, extra.Notes, lines);
+        bool cost = CostVisibility.Visible(currentUser);
+        return new ProductionRequestDetail(rows[0], extra.ResponsibleEmployeeId, extra.Notes, [.. lines.Select(l => CostVisibility.Redact(l, cost))]);
     }
 }
 
 /// <summary>A line with its ingredients' §12.3 balance, its material requests, movements and status history.</summary>
 internal sealed class GetProductionLineHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders)
+    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser)
     : IQueryHandler<GetProductionLineQuery, ProductionLineDetail>
 {
     public async Task<Result<ProductionLineDetail>> HandleAsync(GetProductionLineQuery query, CancellationToken ct = default)
@@ -402,8 +403,9 @@ internal sealed class GetProductionLineHandler(
             .OrderBy(h => h.AtUtc).ThenBy(h => h.Id).ToListAsync(ct);
         IReadOnlyList<MaterialRequestSummary> requests = await MaterialRequestReads.SummariesAsync(
             db, kitchenContext, stock, purchaseOrders, db.MaterialRequests.ApplyKitchenScope(kitchenContext).Where(r => r.LineId == query.Id), ct);
+        bool cost = CostVisibility.Visible(currentUser);
         return new ProductionLineDetail(
-            line, head.Number, head.KitchenId, head.SeasonId, items, requests, movements,
+            CostVisibility.Redact(line, cost), head.Number, head.KitchenId, head.SeasonId, items, requests, [.. movements.Select(m => CostVisibility.Redact(m, cost))],
             [.. history.Select(h => new LineStatusItem(h.FromStatus?.ToString(), h.ToStatus.ToString(), h.Note, h.EmployeeId, h.AtUtc))]);
     }
 }

@@ -58,8 +58,11 @@ internal sealed class DispatchMealDistributionHandler(KitchenDbContext db, IKitc
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM kit.\"MealBatches\" WHERE \"Id\" = ANY({lockIds}) ORDER BY \"Id\" FOR UPDATE", ct);
 
+        // KZ review: a row the context did not track yet comes back fresh from this query (after the lock); only an instance tracked
+        // earlier in the handler can be stale, so only those are reloaded (was one reload per candidate batch).
+        HashSet<Guid> trackedBefore = [.. db.ChangeTracker.Entries<MealBatch>().Select(e => e.Entity.Id)];
         List<MealBatch> batches = await db.MealBatches.ApplyKitchenScope(kitchenContext).Where(b => candidateIds.Contains(b.Id)).ToListAsync(ct);
-        foreach (MealBatch b in batches)
+        foreach (MealBatch b in batches.Where(b => trackedBefore.Contains(b.Id)))
         {
             await db.Entry(b).ReloadAsync(ct);
         }

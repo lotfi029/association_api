@@ -63,6 +63,8 @@ internal static class StockErrors
     public static readonly Error IssueKitchenNotAvailable = Error.BadRequest("Issue.KitchenNotAvailable", "Issuing to a kitchen is not available yet.");
 
     /// <summary>KV2 (ADR-KV2-1): a kitchen waste / consumption asks for more than the kitchen store holds (item, needed, available).</summary>
+    public static readonly Error KitchenReturnTargetInvalid = Error.Conflict(
+        "KitchenStock.ReturnTargetInvalid", "Kitchen materials can be returned only to an active main warehouse.");
     public static readonly Error KitchenStoreInsufficient = Error.Conflict("KitchenStock.Insufficient", "The kitchen store doesn't hold enough of {0}: needed {1}, available {2}.");
     public static readonly Error IssueProofRequired = Error.BadRequest("Issue.ProofRequired", "Attach a proof of receipt before submitting.");
     public static readonly Error IssueItemIsLendable = Error.BadRequest("Issue.ItemIsLendable", "A lending item is lent, not issued.");

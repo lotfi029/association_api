@@ -25,11 +25,11 @@ public sealed record ConfirmProductionRunCommand(
 
 public sealed record ProductionRunSummary(
     Guid Id, string Number, Guid LineId, string? LineNumber, DateOnly RunDate, DateTime StartAtUtc, DateTime EndAtUtc, decimal Hours, int Servings,
-    decimal Cost, decimal CostPerServing, decimal WasteCost, Guid? EmployeeId, Guid? SiDocumentId, string? SiDocumentNumber, Guid? SaDocumentId,
+    decimal? Cost, decimal? CostPerServing, decimal? WasteCost, Guid? EmployeeId, Guid? SiDocumentId, string? SiDocumentNumber, Guid? SaDocumentId,
     string? SaDocumentNumber, Guid? BatchId, string? BatchNumber, string? Notes, IReadOnlyList<ProductionRunLineItem> Lines);
 
 public sealed record ProductionRunLineItem(
-    Guid ItemId, string? ItemNameAr, decimal Planned, decimal Consumed, decimal Wasted, decimal Rate, decimal FromShared, string? VarianceReason);
+    Guid ItemId, string? ItemNameAr, decimal Planned, decimal Consumed, decimal Wasted, decimal? Rate, decimal FromShared, string? VarianceReason);
 
 public sealed record GetProductionRunsQuery(Guid? KitchenId, Guid? LineId) : IQuery<IReadOnlyList<ProductionRunSummary>>;
 
@@ -87,17 +87,17 @@ public sealed record CloseShortRequest(string Reason, IReadOnlyList<LineDisposit
 
 public sealed record LineCardMaterial(
     Guid ItemId, string? ItemNameAr, decimal PlannedPerServing, decimal PlannedTotal, decimal Received, decimal FromShared, decimal Returned, decimal NetIssued,
-    decimal Consumed, decimal Wasted, decimal Released, decimal Retained, decimal ActualPerServing, decimal ConsumedValue, decimal WastedValue, bool IsExtra);
+    decimal Consumed, decimal Wasted, decimal Released, decimal Retained, decimal ActualPerServing, decimal? ConsumedValue, decimal? WastedValue, bool IsExtra);
 
 public sealed record LineCardCost(
-    decimal? EstCost, decimal? EstPerServing, decimal ActualCost, decimal? ActualPerServing, decimal WasteCost, decimal ExtrasCost, decimal OverheadExtras,
-    decimal TransitLossValue, decimal? Variance);
+    decimal? EstCost, decimal? EstPerServing, decimal? ActualCost, decimal? ActualPerServing, decimal? WasteCost, decimal? ExtrasCost, decimal? OverheadExtras,
+    decimal? TransitLossValue, decimal? Variance);
 
-public sealed record LineCardRun(Guid Id, string Number, DateOnly RunDate, DateTime StartAtUtc, DateTime EndAtUtc, int Servings, decimal Cost, decimal WasteCost, Guid? EmployeeId);
+public sealed record LineCardRun(Guid Id, string Number, DateOnly RunDate, DateTime StartAtUtc, DateTime EndAtUtc, int Servings, decimal? Cost, decimal? WasteCost, Guid? EmployeeId);
 
 public sealed record LineCardBatch(Guid Id, string Number, int Produced, int Remaining, DateTime UseByUtc);
 
-public sealed record LineCardSupply(string Kind, string Number, string? Status, decimal Sent, decimal Received, decimal TransitLoss, decimal TransitLossValue);
+public sealed record LineCardSupply(string Kind, string Number, string? Status, decimal Sent, decimal Received, decimal TransitLoss, decimal? TransitLossValue);
 
 /// <summary>§9.1: live while the line is open, the frozen snapshot once it closes (<see cref="Frozen"/>).</summary>
 public sealed record ProductionLineCard(

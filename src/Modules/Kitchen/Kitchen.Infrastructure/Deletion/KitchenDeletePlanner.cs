@@ -18,6 +18,8 @@ internal static class KitchenDeletePlanner
     public const string Return = "KitchenReturn";
     public const string WriteOff = "MaterialWriteOff";
     public const string Extra = "ProductionExtra";
+    private const string DistributionSource = nameof(Domain.Distributions.MealDistribution);
+    private const string WasteSource = nameof(Domain.Meals.MealWaste);
     public const string Batch = "MealBatch";
     public const string Distribution = "MealDistribution";
     public const string Waste = "MealWaste";
@@ -157,12 +159,16 @@ internal static class KitchenDeletePlanner
         plan.AddRange("MealDistributionLines", await db.MealDistributionLines.Where(l => l.DistributionId == id).Select(l => l.Id).ToListAsync(ct));
         var allocations = await db.MealDistributionAllocations.Where(a => a.DistributionId == id).Select(a => new { a.Id, a.MealBatchId, a.Qty }).ToListAsync(ct);
         plan.AddRange("MealDistributionAllocations", allocations.Select(a => a.Id));
-        plan.AddRange("MealTransactions", await db.MealTransactions.Where(t => t.SourceDocumentId == id).Select(t => t.Id).ToListAsync(ct));
+        // KZ review: the ledger index is (SourceDocumentType, SourceDocumentId) - name the type so it serves the read.
+        plan.AddRange("MealTransactions", await db.MealTransactions
+            .Where(t => t.SourceDocumentType == DistributionSource && t.SourceDocumentId == id).Select(t => t.Id).ToListAsync(ct));
         var waste = await db.MealWaste.Where(w => w.SourceDistributionId == id).Select(w => new { w.Id, w.MealBatchId, w.Quantity }).ToListAsync(ct);
-        foreach (var w in waste)
+        plan.AddRange("MealWaste", waste.Select(w => w.Id));
+        List<Guid> wasteIds = [.. waste.Select(w => w.Id)];
+        if (wasteIds.Count > 0)
         {
-            plan.Add("MealWaste", w.Id);
-            plan.AddRange("MealTransactions", await db.MealTransactions.Where(t => t.SourceDocumentId == w.Id).Select(t => t.Id).ToListAsync(ct));
+            plan.AddRange("MealTransactions", await db.MealTransactions
+                .Where(t => t.SourceDocumentType == WasteSource && wasteIds.Contains(t.SourceDocumentId)).Select(t => t.Id).ToListAsync(ct));
         }
 
         // MD-10: the servings still out (a dispatched or delivered distribution's allocations; a cancelled one's expired part that
@@ -187,7 +193,8 @@ internal static class KitchenDeletePlanner
     {
         var w = await db.MealWaste.Where(x => x.Id == id).Select(x => new { x.MealBatchId, x.Quantity, x.SourceDistributionId }).FirstAsync(ct);
         plan.Add("MealWaste", id);
-        plan.AddRange("MealTransactions", await db.MealTransactions.Where(t => t.SourceDocumentId == id).Select(t => t.Id).ToListAsync(ct));
+        plan.AddRange("MealTransactions", await db.MealTransactions
+            .Where(t => t.SourceDocumentType == WasteSource && t.SourceDocumentId == id).Select(t => t.Id).ToListAsync(ct));
         if (w.SourceDistributionId is null && !plan.Has("MealBatches", w.MealBatchId))
         {
             plan.BatchRestores[w.MealBatchId] = plan.BatchRestores.GetValueOrDefault(w.MealBatchId) + w.Quantity;
@@ -367,7 +374,9 @@ internal static class KitchenDeletePlanner
             await OperationalPlanAsync(db, plan, op, ct);
         }
 
-        if (await db.ProductionLines.AnyAsync(l => l.MealPlanId == id && !plan.Has("ProductionLines", l.Id), ct))
+        // KZ fix: plan.Has can't translate to SQL - read the meal plan's line ids, then test them in memory.
+        List<Guid> mealPlanLines = await db.ProductionLines.Where(l => l.MealPlanId == id).Select(l => l.Id).ToListAsync(ct);
+        if (mealPlanLines.Any(l => !plan.Has("ProductionLines", l)))
         {
             plan.ResetMealPlans.Add(id);
             return true;

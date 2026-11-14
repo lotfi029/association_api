@@ -99,6 +99,8 @@ internal static class DeleteErrors
     public static readonly Error StockUsedElsewhere = Error.Conflict("Delete.StockUsedElsewhere", "The materials were already consumed by line {0} - delete or reverse its run first.");
     public static readonly Error SeasonClosed = Error.Forbidden("Delete.SeasonClosed", "The season is closed.");
     public static readonly Error ReasonRequired = Error.BadRequest("Delete.ReasonRequired", "A reason is required to delete.");
+    public static readonly Error OutsideScope = Error.Forbidden(
+        "Delete.OutsideScope", "This delete would also remove records of a kitchen you don't manage - it needs a user who manages every kitchen involved.");
     public static readonly Error WithEffectsRequired = Error.Forbidden("Delete.WithEffectsRequired", "This delete cancels inventory documents - it needs Kitchen.Delete.WithEffects.");
 }
 

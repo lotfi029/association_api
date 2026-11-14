@@ -40,10 +40,10 @@ internal static class KitchenScopeExtensions
             ? query
             : query.Where(s => kitchenContext.StaffedKitchenIds.Contains(s.KitchenId));
 
-    /// <summary>KV2-K9: a deletion-log row of a kitchen in scope; an org-wide master delete (no kitchen, <c>Guid.Empty</c>) is
-    /// visible to every reader of the log.</summary>
+    /// <summary>KV2-K9: a deletion-log row of a kitchen in scope. An org-wide master delete (no kitchen, <c>Guid.Empty</c>) can carry
+    /// rows of several kitchens, so it is visible only to an org-wide reader (KZ review).</summary>
     public static IQueryable<Domain.Deletion.DeletionLog> ApplyKitchenScope(this IQueryable<Domain.Deletion.DeletionLog> query, IKitchenContext kitchenContext) =>
         kitchenContext.HasAllKitchens
             ? query
-            : query.Where(r => r.KitchenId == Guid.Empty || kitchenContext.StaffedKitchenIds.Contains(r.KitchenId));
+            : query.Where(r => r.KitchenId != Guid.Empty && kitchenContext.StaffedKitchenIds.Contains(r.KitchenId));
 }
