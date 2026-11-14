@@ -25,7 +25,8 @@ internal static class DocumentPosting
 {
 #pragma warning disable AMS0002 // the document's own items and ledger rows; every caller loaded the document through DocumentLoad (write gate)
     public static async Task<Result<DocumentPlan>> PlanAsync(
-        DocumentServices s, StockDocument doc, IReadOnlyList<StockDocumentItem> lines, PlanStage stage, CancellationToken ct)
+        DocumentServices s, StockDocument doc, IReadOnlyList<StockDocumentItem> lines, PlanStage stage, CancellationToken ct,
+        bool allowOpeningOverHistory = false)
     {
         InventoryDbContext db = s.Db;
         Guid[] itemIds = [.. lines.Select(l => l.ItemId).Distinct()];
@@ -35,7 +36,8 @@ internal static class DocumentPosting
         Guid[] uomIds = [.. lines.Select(l => l.UomId).Distinct()];
         Dictionary<Guid, bool> fractions = await db.UnitsOfMeasure.AsNoTracking().Where(u => uomIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.AllowsFractions, ct);
 
-        HashSet<Guid> history = doc.DocType == DocType.OpeningBalance
+        // INV3-W AF-6: the lending register (a thin OB) adds devices to an item that already has units in the warehouse.
+        HashSet<Guid> history = doc.DocType == DocType.OpeningBalance && !allowOpeningOverHistory
             ? [.. await db.StockLedgerEntries.Where(e => itemIds.Contains(e.ItemId) && e.WarehouseId == doc.TargetWarehouseId).Select(e => e.ItemId).Distinct().ToListAsync(ct)]
             : [];
 
@@ -68,7 +70,7 @@ internal static class DocumentPosting
 #pragma warning restore AMS0002
 
     /// <summary>Submit (one step) or dispatch (two-step transfer).</summary>
-    public static async Task<Result> SubmitAsync(DocumentServices s, StockDocument doc, bool dispatch, CancellationToken ct)
+    public static async Task<Result> SubmitAsync(DocumentServices s, StockDocument doc, bool dispatch, CancellationToken ct, bool allowOpeningOverHistory = false)
     {
         InventoryDbContext db = s.Db;
         List<StockDocumentItem> lines = await db.StockDocumentItems.Where(l => l.DocumentId == doc.Id).OrderBy(l => l.LineNo).ToListAsync(ct);
@@ -92,7 +94,7 @@ internal static class DocumentPosting
             return StockErrors.IssueProofRequired;
         }
 
-        Result<DocumentPlan> plan = await PlanAsync(s, doc, lines, dispatch ? PlanStage.Dispatch : PlanStage.Submit, ct);
+        Result<DocumentPlan> plan = await PlanAsync(s, doc, lines, dispatch ? PlanStage.Dispatch : PlanStage.Submit, ct, allowOpeningOverHistory);
         if (plan.IsFailure)
         {
             return plan.Error;

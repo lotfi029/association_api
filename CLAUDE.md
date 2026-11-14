@@ -5238,5 +5238,9 @@ C8) - take the `pg_dump` first.** The INV2, CAT and UOM sections above describe 
     match `Doc.NotFound`.
   - **AF-10:** `/reports/stock-balance` takes `itemIds` (≤ 200; a template's id takes in its variants), same gate. The
     item list's balance column and the item page's per-warehouse balances (`groupBy=warehouse`) read it.
+  - **AF-6:** the lending register works again for an item that already has units or stock history in the warehouse. It
+    stays an OB, but the OB history rule (`OpeningBalance.ItemHasHistory`) is skipped for register only:
+    `SubmitDocumentHandler.AllowOpeningOverHistory` is an `init` property set by `RegisterLendableUnitsHandler` alone, so
+    the route (DI) always keeps the rule. Chosen over a VoucherType 10: no new posting, reversal, label or migration.
   - **Role proofs use `inv3lib.roleOnlyUser`** (`kproof.inv3w.<key>@local`, one role, no override). The dev role users
     collect per-user overrides from earlier proofs; the Storekeeper holds `Reports.View` and `StockCounts.*` that way.

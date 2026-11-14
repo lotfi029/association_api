@@ -248,7 +248,7 @@ internal sealed class RegisterLendableUnitsHandler(
             return Result.Failure<IReadOnlyList<Guid>>(created.Error);
         }
 
-        Result<Contracts.Documents.DocumentCreated> submitted = await new Documents.SubmitDocumentHandler(db, warehouses, user, time, suppliers, families, seasons)
+        Result<Contracts.Documents.DocumentCreated> submitted = await new Documents.SubmitDocumentHandler(db, warehouses, user, time, suppliers, families, seasons) { AllowOpeningOverHistory = true }
             .HandleAsync(new Contracts.Documents.SubmitDocumentCommand("OpeningBalance", created.Value!.Id), ct);
         if (submitted.IsFailure)
         {

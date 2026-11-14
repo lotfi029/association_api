@@ -39,8 +39,8 @@ public sealed record GetLendableUnitHistoryQuery(Guid Id, int? Page, int? PageSi
 
 /// <summary>«تسجيل وحدات» (plan §2b): INV3 creates and submits an opening balance (OB) with these serials - one Available unit
 /// per piece, +Count on the ledger. <see cref="UnitValue"/> is the OB rate (default 0). <see cref="AcquiredOn"/> is the OB
-/// posting date (≤ today, default today). An item with stock history in this warehouse gets <c>OpeningBalance.ItemHasHistory</c>
-/// - bring further devices in by a purchase receipt.</summary>
+/// posting date (≤ today, default today). INV3-W AF-6: register works again for an item that already has units or stock
+/// history in the warehouse (the OB history rule is skipped for register only; a hand-made OB keeps it).</summary>
 public sealed record RegisterLendableUnitsCommand(
     Guid ProductId, Guid WarehouseId, int Count, string Condition, IReadOnlyList<string>? SerialNumbers, string? Notes,
     DateOnly? AcquiredOn = null, decimal? UnitValue = null)

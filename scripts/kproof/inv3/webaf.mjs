@@ -182,5 +182,28 @@ export default async function webaf(admin) {
     eq(none.rows.length, 0, 'an unknown id gives no rows, not an error');
   });
 
+  // ---- AF-6: the lending register works again for the same item and warehouse ----
+  await s.proof('AF-6.1', 'register 2 then 1 of the same item in the same warehouse: 3 units, balance 3, reconcile clean; a hand-made OB still 409', async () => {
+    const wh6 = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPW-L-${t}`, nameAr: `KPROOF مخزن عهدة ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF' })).id;
+    const bed = await plainItem(admin, `KPROOF سرير ويب ${t}`, g, piece, `KPW-BED-${t}`);
+    await api('PUT', `/api/inventory/items/${bed}/lendable`, admin, { isLendable: true, defaultLoanDays: 30 });
+    const reg = (count, serials) => api('POST', '/api/inventory/lendable-units/register', admin, {
+      productId: bed, warehouseId: wh6, count, condition: 'Good', serialNumbers: serials, notes: null, acquiredOn: null, unitValue: 500,
+    });
+    const first = await reg(2, [`BED-${t}-1`, `BED-${t}-2`]);
+    const second = await reg(1, null);
+    eq(`${first.ids.length}+${second.ids.length}`, '2+1', 'unit ids per register');
+    const units = await api('GET', `/api/inventory/lendable-units?productId=${bed}&warehouseId=${wh6}&pageSize=200`, admin);
+    eq(units.length, 3, 'three units in the warehouse');
+    const bal = await api('GET', `/api/inventory/reports/stock-balance?warehouseId=${wh6}&itemIds=${bed}`, admin);
+    eq(bal.rows.map((r) => `${r.qty}`).join(), '3', 'the balance is 3');
+    const rec = await api('GET', '/api/inventory/lending/reconcile', admin);
+    eq(rec.filter((r) => r.itemId === bed).length, 0, 'reconcile has no row for the item');
+    const ob = await api('POST', '/api/inventory/opening-balances', admin, {
+      header: header({ targetWarehouseId: wh6 }), lines: [line(bed, 1, { rate: 500, autoNumber: true })],
+    });
+    await expectError('POST', `/api/inventory/opening-balances/${ob.id}/submit`, admin, {}, 409, 'OpeningBalance.ItemHasHistory');
+  });
+
   return s.results;
 }

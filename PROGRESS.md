@@ -19142,3 +19142,22 @@ empty on the fresh database ✔; CLAUDE.md `## INV3` ✔; this PROGRESS with the
   - an unknown id gives 0 rows.
 - **Gates:** build `-warnaserror` 0; `format-check.sh` 0.
 
+
+## INV3-W AF-6 - the lending register works again for the same item and warehouse (2026-11-14)
+
+- **Why:** `POST /lendable-units/register` creates and submits an OB. The OB history rule refused a second register of the
+  same item in the same warehouse (`OpeningBalance.ItemHasHistory`), but registering devices as they arrive is the normal
+  flow (WC4).
+- **Decision:** register stays an OB; the history rule is skipped for register only. `SubmitDocumentHandler` has an `init`
+  property `AllowOpeningOverHistory`, threaded to `DocumentPosting.SubmitAsync` → `PlanAsync`. Only
+  `RegisterLendableUnitsHandler` sets it (object initializer), so the route keeps the rule for a hand-made OB.
+- **Why not a VoucherType 10 «تسجيل»:** a new voucher type splits the posting, the reversal and the labels from the
+  document type, and needs a migration-free but wider change; this way nothing else moves. `ILendingDirectory` is
+  unchanged.
+- **Proof** (`webaf` AF-6.1, live):
+  - register 2 (serials), then register 1 (auto-number), same item and new warehouse: `2+1` unit ids;
+  - `/lendable-units?productId&warehouseId` → 3 units; `stock-balance?itemIds` → qty 3;
+  - `/lending/reconcile` has no row for the item;
+  - a hand-made OB of the same item there: submit → `409 OpeningBalance.ItemHasHistory «للصنف حركات سابقة في هذا المخزن.»`.
+- **Regression:** `masters 7/7`, `engine 9/9`, `docs 6/6`, `lending 14/14`, `reports 7/7`, `webaf 12/12`.
+- **Gates:** build `-warnaserror` 0; `format-check.sh` 0. No new error code.

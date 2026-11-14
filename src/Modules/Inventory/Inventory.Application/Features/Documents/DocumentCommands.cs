@@ -225,6 +225,10 @@ internal sealed class SubmitDocumentHandler(InventoryDbContext db, IWarehouseCon
 {
     private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families, seasons);
 
+    /// <summary>INV3-W AF-6: set only by the lending register (object initializer), never by the route - an OB the user makes
+    /// keeps <c>OpeningBalance.ItemHasHistory</c>.</summary>
+    internal bool AllowOpeningOverHistory { get; init; }
+
     public async Task<Result<DocumentCreated>> HandleAsync(SubmitDocumentCommand command, CancellationToken ct = default)
     {
         if (!DocTypes.TryParse(command.DocType, out DocType type))
@@ -243,7 +247,7 @@ internal sealed class SubmitDocumentHandler(InventoryDbContext db, IWarehouseCon
             return Result.Failure<DocumentCreated>(StockErrors.DocNotDraft);
         }
 
-        Result posted = await DocumentPosting.SubmitAsync(s, doc.Value, dispatch: false, ct);
+        Result posted = await DocumentPosting.SubmitAsync(s, doc.Value, dispatch: false, ct, AllowOpeningOverHistory);
         if (posted.IsFailure)
         {
             return Result.Failure<DocumentCreated>(posted.Error);
