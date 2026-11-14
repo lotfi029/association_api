@@ -111,6 +111,8 @@ internal sealed class StockDocumentConfiguration : IEntityTypeConfiguration<Stoc
         builder.HasIndex(d => d.AmendedFromId, "UX_Doc_Amend").IsUnique().HasFilter("\"AmendedFromId\" IS NOT NULL AND \"IsActive\"");
         builder.HasIndex(d => new { d.DocType, d.Status, d.PostingDate });
         builder.HasIndex(d => d.SupplierId);
+        // KV2 (V2): kitchen documents are found by their production line (the line card, the delete preview).
+        builder.HasIndex(d => d.KitchenLineId);
         builder.HasIndex(d => d.FamilyId);
         builder.HasIndex(d => d.BeneficiaryId);
         builder.Property<uint>("xmin").IsRowVersion();

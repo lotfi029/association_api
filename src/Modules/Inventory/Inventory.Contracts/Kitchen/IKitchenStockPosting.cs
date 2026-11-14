@@ -1,0 +1,90 @@
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+
+namespace Inventory.Contracts.Kitchen;
+
+/// <summary>
+/// KV2 ADR-KV2-1: the ONE synchronous cross-module write - kitchen stock lives only in the Inventory V3 ledger, and a kitchen
+/// command posts it in its own transaction. Every write method takes the kitchen's <see cref="DbContext"/> (its open
+/// connection and current transaction are shared); the implementation calls only <c>DocumentPosting</c> /
+/// <c>StockPoster</c>, so Inventory's validation, moving average, ledger trigger and outbox run unchanged. Quantities are
+/// stock units. Every document carries <see cref="KitchenDocRef"/> (kitchen, season, request, line).
+/// </summary>
+public interface IKitchenStockPosting
+{
+    /// <summary>The kitchen's one store warehouse (<c>Warehouses.KitchenId</c>), or null.</summary>
+    Task<KitchenStoreInfo?> GetStoreAsync(Guid kitchenId, CancellationToken ct = default);
+
+    /// <summary>SU-2: an ST Draft from <paramref name="fromWarehouseId"/> into the kitchen store; Inventory dispatches it.</summary>
+    Task<Result<KitchenPostedDoc>> CreateTransferRequestAsync(
+        DbContext caller, Guid fromWarehouseId, Guid storeWarehouseId, IReadOnlyList<KitchenStockLine> lines, KitchenDocRef reference, CancellationToken ct = default);
+
+    /// <summary>The kitchen receives an InTransit ST into its store; a shortfall needs a reason (V3 two-step receive).</summary>
+    Task<Result<KitchenPostedDoc>> ReceiveTransferAsync(
+        DbContext caller, Guid documentId, IReadOnlyList<KitchenReceiveLine>? received, string? shortfallReason, CancellationToken ct = default);
+
+    /// <summary>PR-3: an SI Submitted from the store, IssueTo = Kitchen, reason «استهلاك إنتاج»; each line's V3 rate comes back.</summary>
+    Task<Result<KitchenPostedDoc>> PostConsumptionAsync(
+        DbContext caller, Guid storeWarehouseId, IReadOnlyList<KitchenStockLine> lines, KitchenDocRef reference, CancellationToken ct = default);
+
+    /// <summary>Run waste, write-off, close-out: an SA Submitted on the store (counted = system − qty).</summary>
+    Task<Result<KitchenPostedDoc>> PostWasteAsync(
+        DbContext caller, Guid storeWarehouseId, IReadOnlyList<KitchenStockLine> lines, string reason, KitchenDocRef reference, CancellationToken ct = default);
+
+    /// <summary>KM-2: an ST from the store back to a main warehouse - dispatched when the target requires receiving, else
+    /// submitted.</summary>
+    Task<Result<KitchenPostedDoc>> PostReturnAsync(
+        DbContext caller, Guid storeWarehouseId, Guid toWarehouseId, IReadOnlyList<KitchenStockLine> lines, KitchenDocRef reference, CancellationToken ct = default);
+
+    /// <summary>D8 preview: what cancelling these documents would need back from the store that isn't there.</summary>
+    Task<IReadOnlyList<KitchenCancelBlocker>> PreviewCancelAsync(IReadOnlyCollection<Guid> documentIds, CancellationToken ct = default);
+
+    /// <summary>D8 / cancel: a V3 cancel (exact reversal at the original rates); a Draft ST is soft-deleted instead.</summary>
+    Task<Result> CancelAsync(DbContext caller, Guid documentId, string reason, CancellationToken ct = default);
+
+    /// <summary>The kitchen documents (header + status + lines) by id - the line card, the transfer receive screen.</summary>
+    Task<IReadOnlyList<KitchenDocInfo>> GetDocumentsAsync(IReadOnlyCollection<Guid> documentIds, CancellationToken ct = default);
+
+    /// <summary>Store balances (stock units, value, moving-average rate); all items when <paramref name="itemIds"/> is null.</summary>
+    Task<IReadOnlyList<KitchenStoreBalance>> GetStoreBalancesAsync(Guid storeWarehouseId, IReadOnlyCollection<Guid>? itemIds, CancellationToken ct = default);
+
+    /// <summary>Balances of the given items in the given (main) warehouses - the supply split's second source (SU-1).</summary>
+    Task<IReadOnlyList<KitchenWarehouseBalance>> GetWarehouseBalancesAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken ct = default);
+
+    /// <summary>The estimate rate per item: the stock-weighted V3 valuation rate over every warehouse that holds it (R5).</summary>
+    Task<IReadOnlyDictionary<Guid, decimal>> GetRatesAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken ct = default);
+
+    /// <summary>Stock-unit facts per item: name, stock unit and whether it allows fractions; templates map to their variants.</summary>
+    Task<IReadOnlyList<KitchenItemRef>> GetItemsAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken ct = default);
+
+    /// <summary>A unit's factor to the item's stock unit (1 for the stock unit itself); null = no conversion.</summary>
+    Task<decimal?> GetConversionFactorAsync(Guid itemId, Guid uomId, CancellationToken ct = default);
+}
+
+/// <summary>What a kitchen document points back to (plan §C.1).</summary>
+public sealed record KitchenDocRef(
+    Guid KitchenId, Guid SeasonId, Guid? RequestId, Guid? LineId, string ExternalRefType, Guid? ExternalRefId, string? ExternalRefNumber);
+
+public sealed record KitchenStockLine(Guid ItemId, decimal Qty);
+
+public sealed record KitchenReceiveLine(Guid DocumentLineId, decimal ReceivedQty);
+
+public sealed record KitchenPostedDoc(Guid DocumentId, string Number, string Status, IReadOnlyList<KitchenPostedLine> Lines);
+
+/// <summary>One posted line: quantity (stock units), the V3 valuation rate and value; <see cref="SentQty"/> for a transfer.</summary>
+public sealed record KitchenPostedLine(Guid DocumentLineId, Guid ItemId, decimal Qty, decimal Rate, decimal Value, decimal? SentQty);
+
+public sealed record KitchenStoreInfo(Guid WarehouseId, string Code, string NameAr, bool IsActive, bool RequireReceiving);
+
+public sealed record KitchenStoreBalance(Guid ItemId, decimal Qty, decimal Rate, decimal Value);
+
+public sealed record KitchenWarehouseBalance(Guid WarehouseId, string WarehouseNameAr, Guid ItemId, decimal Qty, decimal Rate);
+
+public sealed record KitchenCancelBlocker(Guid DocumentId, string Number, Guid ItemId, decimal Needed, decimal Available);
+
+public sealed record KitchenDocInfo(
+    Guid DocumentId, string Number, string DocType, string Status, Guid? SourceWarehouseId, Guid? TargetWarehouseId, Guid? KitchenLineId,
+    string? ExternalRefType, Guid? ExternalRefId, string? ShortfallReason, DateTime? SubmittedAtUtc, DateTime? ReceivedAtUtc,
+    IReadOnlyList<KitchenPostedLine> Lines);
+
+public sealed record KitchenItemRef(Guid ItemId, string Code, string NameAr, Guid StockUomId, bool AllowsFractions, bool IsTemplate, bool IsActive);

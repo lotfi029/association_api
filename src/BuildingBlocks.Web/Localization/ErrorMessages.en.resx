@@ -2605,4 +2605,19 @@
   <data name="Supply.TransferNotFound" xml:space="preserve">
     <value>Kitchen transfer not found.</value>
   </data>
+  <data name="Warehouse.KitchenStoreExists" xml:space="preserve">
+    <value>This kitchen already has an active kitchen store.</value>
+  </data>
+  <data name="Warehouse.KitchenStoreRequiresReceiving" xml:space="preserve">
+    <value>A kitchen store always requires receiving.</value>
+  </data>
+  <data name="KitchenStock.Insufficient" xml:space="preserve">
+    <value>The kitchen store doesn't hold enough of {0}: needed {1}, available {2}.</value>
+  </data>
+  <data name="KitchenStock.LinesRequired" xml:space="preserve">
+    <value>A kitchen document needs at least one line with a quantity above zero.</value>
+  </data>
+  <data name="KitchenDev.UnknownOp" xml:space="preserve">
+    <value>Unknown op.</value>
+  </data>
 </root>

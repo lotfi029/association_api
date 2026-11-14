@@ -19333,3 +19333,44 @@ the storekeeper, kitchen manager, cook). The meal part is re-added in K4 on the 
 
 **Gates:** build `-warnaserror` 0; format-check 0; check-resx 0 missing; check-domain-throws ok; check-ledgers OK; readiness lock
 ok. **INV3 runner on dev:** masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 15/15.
+
+## KV2-K3 — the Inventory contract: IKitchenStockPosting (2026-11-14)
+
+- **`Inventory.Contracts.Kitchen.IKitchenStockPosting`** (ADR-KV2-1), implemented by `Inventory.Application/Features/KitchenStock/
+  KitchenStockPosting` (registered by type name from `InventoryModule`, D-8): `GetStore`, `CreateTransferRequest` (ST Draft into the
+  store), `ReceiveTransfer` (V3 two-step receive, shortfall reason), `PostConsumption` (SI Submitted, IssueTo = Kitchen, reason
+  «استهلاك إنتاج»), `PostWaste` (SA, counted = system − qty read under the row locks), `PostReturn` (ST store → main; dispatched only
+  when the target requires receiving), `PreviewCancel` (the D8 blocker dry run: positive unreversed ledger rows vs current
+  balances), `Cancel` (V3 cancel; a Draft is soft-deleted), `GetDocuments`, `GetStoreBalances`, `GetWarehouseBalances` (main
+  warehouses only - SU-1), `GetRates` (stock-weighted V3 rate over every warehouse - the R5 estimate), `GetItems`,
+  `GetConversionFactor`. Writes go only through `DocumentPosting` / `StockPoster` on `KitchenInventoryScope` (K0).
+- **V2:** `StockDocument.CreateForKitchen` + `SetKitchenRef` (kitchen, season, request, line, external ref) + the new nullable,
+  indexed `KitchenLineId` (migration `INV3_K1_KitchenRef`: one AddColumn + one index). The user routes keep refusing
+  `IssueTo = Kitchen`; the INV3-KITCHEN-DEFERRED marker there is replaced by the KV2 note.
+- **V6:** `DocumentServices` built from the kitchen caller: `KitchenCallerWarehouses` (both sides of the store and the other
+  warehouse of the transfer - the managed-from mode never blocks the kitchen's own documents) and `KitchenCaller` (the caller's
+  identity + `Adjustments.Approve` for its own waste; never `Receipts.OverReceive`) - D-12.
+- **Kitchen store link (KC-5, R1):** Inventory refuses a second active store per kitchen (409 `Warehouse.KitchenStoreExists`), forces
+  `RequireReceiving = true` when a warehouse is linked to a kitchen, and refuses turning it off (409
+  `Warehouse.KitchenStoreRequiresReceiving`). Kitchen side: `KitchenStore.ResolveAsync` records it on `Kitchens.StoreWarehouseId`.
+- **Season stamping (INV3 follow-up 6):** every contract document carries the kitchen's season through `SetKitchenRef`.
+- **Development-only `POST /api/kitchen/dev/stock`** (Admin, `Kitchens.OperateAll`; not mapped outside Development) drives the
+  contract for the proofs; `KitchenReadinessLock` recreated in `Kitchen.Infrastructure/Access` (K2 had removed it with the old
+  production folder).
+
+**`node scripts/kproof/kv2/run.mjs k3`** (fresh tagged world each run):
+```
+ST-2026-0012 Draft; psql 4|1|<kitchen>|<season>|KitchenDev.transfer-request                        K3.1 PASS
+receive 295 without reason -> 400 Transfer.ShortfallReasonRequired
+received Submitted: line qty 295, rate 120, value 35400, sentQty 300; psql main 500.000 / 60000.00, store 295.000 / 35400.00   K3.2 PASS
+SI-2026-0041: 3|2|2|استهلاك إنتاج; rate 120, value 6000; store 245.000 / 29400.00                    K3.3 PASS
+SA-2026-0012: 5|2; waste 5 = 600; store 240.000 / 28800.00; waste 9999 -> 409 KitchenStock.Insufficient «… من KPROOF دجاج …: المطلوب 9999، المتاح 240.»   K3.4 PASS
+ST-2026-0013 Submitted; store 220.000 / 26400.00, main 520.000 / 62400.00                          K3.5 PASS
+cancel ret, SA, SI, received ST: ledger 225 → 231 (6 reversals); statuses 4,4,4,4; main 800.000 / 96000.00, store 0.000 / 0.00   K3.6 PASS
+POST /api/inventory/stock-issues IssueTo=Kitchen -> 400 Issue.KitchenNotAvailable                  K3.7 PASS
+draft transfer request cancelled -> Status 1, IsActive false, 0 ledger rows                        K3.8 PASS
+k3: 8/8 pass
+```
+**Gates:** build 0; format 0; resx 0 missing (all modules; + 5 codes); domain-throws ok; check-ledgers OK; readiness lock ok.
+**INV3 runner:** masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 15/15. Baseline of the pre-KV2 kproof suite saved
+to `docs/kv2-baseline/suite-k0.txt` (480 proofs, 371 pass, 109 already failing on the base) for KZ's comparison.

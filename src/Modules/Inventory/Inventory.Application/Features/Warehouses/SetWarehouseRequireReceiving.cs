@@ -20,6 +20,12 @@ internal sealed class SetWarehouseRequireReceivingHandler(InventoryDbContext db)
             return Result.Failure(WarehouseErrors.NotFound);
         }
 
+        // KV2 (KC-5, SU-2): a kitchen store always requires receiving - the kitchen confirms what arrives.
+        if (warehouse.KitchenId is not null && !command.RequireReceiving)
+        {
+            return Result.Failure(WarehouseErrors.KitchenStoreRequiresReceiving);
+        }
+
         warehouse.SetRequireReceiving(command.RequireReceiving);
         await db.SaveChangesAsync(ct);
         return Result.Success();

@@ -59,6 +59,11 @@ internal sealed class InventoryModule : IModule
 
         services.AddModuleCqrs<InventoryDbContext>(Assembly.Load("Inventory.Application"));
 
+        // KV2 ADR-KV2-1 (D-8): the one synchronous kitchen contract. It lives in Application (beside DocumentPosting) and is
+        // registered here by type name, the AddModuleCqrs precedent.
+        services.AddScoped(typeof(Contracts.Kitchen.IKitchenStockPosting),
+            Assembly.Load("Inventory.Application").GetType("Inventory.Application.Features.KitchenStock.KitchenStockPosting", throwOnError: true)!);
+
         services.AddModuleIntegrationEvents<InventoryDbContext>(typeof(InventoryModule).Assembly);
 
         // N9: FR §18's own two jobs, gated by BackgroundLoops.Enabled like HR's

@@ -304,6 +304,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("KitchenId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("KitchenLineId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("KitchenRequestId")
                         .HasColumnType("uuid");
 
@@ -381,6 +384,8 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.HasIndex("BeneficiaryId");
 
                     b.HasIndex("FamilyId");
+
+                    b.HasIndex("KitchenLineId");
 
                     b.HasIndex("Number")
                         .IsUnique();

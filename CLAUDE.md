@@ -5346,3 +5346,16 @@ from K2 on.
 - **`KitchenGoneEndpoints.Gone` is the single 410 table** (the KZ report's input for the kitchen web plan). A route rebuilt at
   the same path is removed from it in that phase (production-requests and extras K6, the season report K10).
 - **`KitchenLabels`** holds the Arabic status words server-built text uses (activity feed) - twin of the coming web registry.
+
+### KV2-K3 corrections (the Inventory contract)
+
+- **`IKitchenStockPosting` is the only way a kitchen document reaches `inv`.** It builds `DocumentServices` from the kitchen
+  caller (`KitchenCallerWarehouses`: both sides of the kitchen store; `KitchenCaller`: the caller + `Adjustments.Approve`, never
+  `OverReceive`) - so a kitchen waste is never held for an inventory approver and the store's managed-from mode never blocks the
+  kitchen's own documents. A new method calls only `DocumentPosting` / `StockPoster`.
+- **`IssueTo = Kitchen` exists only through `StockDocument.CreateForKitchen`;** every user route keeps 400
+  `Issue.KitchenNotAvailable`. Kitchen documents use distinct `ExternalRefType`s per purpose (`UX_Doc_ExternalRef_Live` is unique
+  per type + id among live documents) - a run's SI and SA must not share a type.
+- **A kitchen store:** one active per kitchen, `RequireReceiving` always on (Inventory enforces both).
+- **Development-only routes** live under `/api/kitchen/dev` (`KitchenDevEndpoints`, not mapped outside Development, Admin only);
+  the kv2 proofs drive the contract through them.

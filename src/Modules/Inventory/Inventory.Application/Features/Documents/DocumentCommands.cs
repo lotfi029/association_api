@@ -679,7 +679,8 @@ internal static class DocumentNumber
         DocumentNumbering.NextAsync(s.Db, DocTypes.Sequence(type), $"{DocTypes.Prefix(type)}-{s.Today.Year}", 4, "-", ct);
 
     /// <summary>A receipt or a transfer INTO a kitchen store carries the kitchen's active season (Finance's vendor draft
-    /// reads it). INV3-KITCHEN-DEFERRED: no season is not an error here.</summary>
+    /// reads it). KV2 (INV3 follow-up 6): a kitchen-contract document carries its season from the kitchen itself
+    /// (`SetKitchenRef`); an Inventory user document into a store takes the Active one, and none is not an error.</summary>
     public static async Task<Result> StampSeasonAsync(DocumentServices s, StockDocument doc, CancellationToken ct)
     {
         if (doc.TargetWarehouseId is not { } target || doc.DocType is not (DocType.PurchaseReceipt or DocType.StockTransfer))

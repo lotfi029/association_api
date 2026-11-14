@@ -63,7 +63,17 @@ internal sealed class UpdateWarehouseHandler(InventoryDbContext db, IKitchenDire
                 return Result.Failure(WarehouseErrors.KitchenLinkLocked);
             }
 
+            if (command.KitchenId is { } storeKitchen
+                && await db.Warehouses.AnyAsync(w => w.KitchenId == storeKitchen && w.IsActive && w.Id != warehouse.Id, ct))
+            {
+                return Result.Failure(WarehouseErrors.KitchenStoreExists);
+            }
+
             warehouse.LinkToKitchen(command.KitchenId);
+            if (command.KitchenId is not null)
+            {
+                warehouse.SetRequireReceiving(true); // KV2 (KC-5)
+            }
         }
 
         Result updateResult = warehouse.Update(command.Code, command.NameAr, warehouseType, command.Address, command.Notes);

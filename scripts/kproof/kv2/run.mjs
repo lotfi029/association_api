@@ -1,0 +1,24 @@
+// KV2: the Kitchen V2 proof runner.   node scripts/kproof/kv2/run.mjs [k3 k4 ...]
+// Uses AMS_API_URL / AMS_KPROOF_DB like the kproof suite (proofs/lib.mjs, with its AMS_KPROOF_CONFIRM guard). Runs
+// check-readiness-lock.mjs first (the lock-order gate).
+import { execFileSync } from 'node:child_process';
+import { adminToken, log } from '../proofs/lib.mjs';
+import k3 from './k3.mjs';
+
+const RUNNERS = { k3 };
+execFileSync('node', [new URL('../check-readiness-lock.mjs', import.meta.url).pathname], { stdio: 'inherit' });
+const chosen = process.argv.slice(2);
+const names = chosen.length ? chosen : Object.keys(RUNNERS);
+const admin = await adminToken();
+let failed = 0;
+const totals = [];
+for (const n of names) {
+  if (!RUNNERS[n]) throw new Error(`unknown runner ${n} (known: ${Object.keys(RUNNERS).join(', ')})`);
+  log(`=== ${n}`);
+  const results = await RUNNERS[n](admin);
+  for (const r of results.filter((x) => !x.pass)) { failed++; log(`FAILED ${n} ${r.id}: ${r.error}`); }
+  totals.push(`${n}: ${results.filter((x) => x.pass).length}/${results.length}`);
+  log(`${n}: ${results.filter((x) => x.pass).length}/${results.length} pass`);
+}
+log(`KV2 runners: ${totals.join(', ')}`);
+process.exit(failed ? 1 : 0);

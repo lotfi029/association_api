@@ -34,6 +34,10 @@ internal enum IssueTo : byte
     Internal = 3,
 }
 
+/// <summary>KV2: what a kitchen document points back to (plan §C.1 <c>KitchenRef</c>).</summary>
+internal sealed record KitchenReference(
+    Guid KitchenId, Guid SeasonId, Guid? RequestId, Guid? LineId, string ExternalRefType, Guid? ExternalRefId, string? ExternalRefNumber);
+
 /// <summary>
 /// INV3 (ERD §5, WORKFLOWS §0): one header for OB / PR / SI / ST / SA. Draft → Submitted (→ Cancelled, reversal);
 /// a two-step transfer goes Draft → InTransit (dispatch) → Submitted (receive). A cancelled document is amended into a
@@ -71,6 +75,10 @@ internal sealed class StockDocument : Entity, IAuditable
     public string? ReferenceNumber { get; private set; }
     public string? Notes { get; private set; }
     public Guid? SeasonId { get; private set; }
+
+    /// <summary>KV2 (plan §C.1, V2): the kitchen production line a kitchen document serves (attribution, §12.3). Nullable,
+    /// indexed; set only through <see cref="CreateForKitchen"/> / <see cref="SetKitchenRef"/>.</summary>
+    public Guid? KitchenLineId { get; private set; }
     public string? CancelReason { get; private set; }
     public Guid? CreatedByEmployeeId { get; private set; }
     public Guid? SubmittedByEmployeeId { get; private set; }
@@ -106,6 +114,50 @@ internal sealed class StockDocument : Entity, IAuditable
         StockDocument doc = new() { DocType = type, Number = number, Status = DocStatus.Draft, CreatedByEmployeeId = createdBy };
         Result set = doc.SetHeader(header, isReturn: false);
         return set.IsFailure ? set.Error : doc;
+    }
+
+    /// <summary>
+    /// KV2 (V2, ADR-KV2-1): a document created by the kitchen contract (<c>IKitchenStockPosting</c>) only - the one path where
+    /// <c>IssueTo = Kitchen</c> is allowed (the user routes keep <c>Issue.KitchenNotAvailable</c>). The header is validated as
+    /// an Internal issue (source, reason), then switched to Kitchen, and the kitchen reference is stamped.
+    /// </summary>
+    public static Result<StockDocument> CreateForKitchen(DocType type, string number, Header header, KitchenReference reference, Guid? createdBy)
+    {
+        bool kitchenIssue = type == DocType.StockIssue;
+        Header checkedHeader = kitchenIssue ? header with { IssueTo = Documents.IssueTo.Internal } : header;
+        Result<StockDocument> created = Create(type, number, checkedHeader, createdBy);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        StockDocument doc = created.Value!;
+        if (kitchenIssue)
+        {
+            doc.IssueTo = Documents.IssueTo.Kitchen;
+        }
+
+        Result stamped = doc.SetKitchenRef(reference);
+        return stamped.IsFailure ? stamped.Error : doc;
+    }
+
+    /// <summary>KV2 (V2): the kitchen reference on a kitchen document - kitchen, season (INV3 follow-up 6), request, line and the
+    /// external reference (type / id / number) the kitchen and its reports read back.</summary>
+    public Result SetKitchenRef(KitchenReference reference)
+    {
+        if (reference.KitchenId == Guid.Empty || reference.SeasonId == Guid.Empty || DomainErrors.Blank(reference.ExternalRefType))
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        KitchenId = reference.KitchenId;
+        SeasonId = reference.SeasonId;
+        KitchenRequestId = reference.RequestId;
+        KitchenLineId = reference.LineId;
+        ExternalRefType = reference.ExternalRefType;
+        ExternalRefId = reference.ExternalRefId;
+        ExternalRefNumber = reference.ExternalRefNumber;
+        return Result.Success();
     }
 
     /// <summary>A draft return of a submitted PR or SI (WORKFLOWS §7.1, §8.2): same party, the warehouse flipped.</summary>
@@ -226,7 +278,7 @@ internal sealed class StockDocument : Entity, IAuditable
                 case Documents.IssueTo.Family when h.FamilyId is null:
                     return StockErrors.IssueFamilyRequired;
                 case Documents.IssueTo.Kitchen:
-                    return StockErrors.IssueKitchenNotAvailable; // INV3-KITCHEN-DEFERRED (plan §2)
+                    return StockErrors.IssueKitchenNotAvailable; // KV2 (V2): a kitchen issue is created only by the kitchen contract (CreateForKitchen)
                 case Documents.IssueTo.Internal when DomainErrors.Blank(h.Reason):
                     return StockErrors.DocReasonRequired;
                 case null:

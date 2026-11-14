@@ -5,9 +5,9 @@ After a restart: read this file, `git log -5`, `git status`, then the plan row o
 
 ## Current
 
-- **Phase:** K2 done → K3 next
-- **Last commit:** `fea6cdc` KV2-K1 (K2 commit follows)
-- **Next action:** K3 - `IKitchenStockPosting` + implementation (V2, V6), `StockDocument.SetKitchenRef` + `KitchenLineId` (`INV3_K1_KitchenRef`), IssueTo.Kitchen contract-only, kitchen-store link, season stamping; `kv2 k3` runner.
+- **Phase:** K3 done → K4 next
+- **Last commit:** `cfdd633` KV2-K2 (K3 commit follows)
+- **Next action:** K4 - masters: meal categories, meals (− sponsor), recipe versions (per meal / per batch, freeze), destinations, kitchen ↔ store link read, season fields; Destinations permissions + count files (E6); re-add the meal part of kproof-data (D-11); `kv2 k4`.
 
 ## Environment (cloud container)
 
@@ -55,6 +55,10 @@ node scripts/kproof/inv3/run.mjs                 # INV3 regression, every phase
   `InventoryModule` by type name (`Assembly.Load("Inventory.Application")`), the `AddModuleCqrs` precedent.
 
 ## Deviations
+
+- **D-12 (K3):** V6 implemented as `KitchenCallerWarehouses` + `KitchenCaller` (the kitchen's own documents are never held by the
+  store's managed-from mode or the adjustment approval threshold); a Development-only `/api/kitchen/dev/stock` route drives the
+  contract for the proofs (the plan names dev routes only for jobs; the same mechanism).
 
 - **D-9 (K2):** every old kitchen route outside `/api/kitchens` and the kept `/api/kitchen/{seasons,lookups,staff*}` goes to 410
   at once; the replacements live under `/api/kitchen/...` (plan §C.6) and arrive K4–K10. Meals / distributions / waste were not
