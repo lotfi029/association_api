@@ -1,0 +1,124 @@
+using Inventory.Contracts;
+using Inventory.Contracts.Kitchen;
+using Kitchen.Domain.Enums;
+using Kitchen.Domain.Lines;
+using Kitchen.Domain.Requests;
+using Microsoft.EntityFrameworkCore;
+
+namespace Kitchen.Infrastructure.Lines;
+
+/// <summary>§12.3 for one (line, item): what the line received, took from shared, returned, consumed, wasted, released and
+/// lost to a cancelled receipt; <see cref="Retained"/> is what it still holds in the kitchen store.</summary>
+internal sealed record LineItemBalance(
+    Guid LineId, Guid ItemId, decimal Received, decimal FromShared, decimal Returned, decimal Consumed, decimal Wasted, decimal Released,
+    decimal ReceiptCancelled)
+{
+    public decimal Retained => Received + FromShared - Returned - Consumed - Wasted - Released - ReceiptCancelled;
+}
+
+/// <summary>One open supply of a line's item: what is still on its way (a transfer not fully received, a purchase not fully
+/// received on an open PO).</summary>
+internal sealed record LinePending(Guid LineId, Guid ItemId, decimal TransferPending, decimal PurchasePending, bool HasOpenPurchase);
+
+/// <summary>
+/// KV2-K6 (BRD §12.3, SU-1, SU-6, plan §C.3): the ONE definition of a line's materials balance, the kitchen's shared stock
+/// and what is still on its way. Every read (supply plan, readiness, the store view, the line card, runs) goes through here.
+/// <para><b>Shared</b> = the store balance − Σ every line's retained (SU-6). <b>Pending</b> = open material requests of the line:
+/// a transfer part not yet received (its ST not cancelled) and a purchase part not yet received while its PO is still open (a
+/// PO the outbox has not created yet counts as open).</para>
+/// <para><b>AMS0002 (non-handler list):</b> reads lines and material requests by ids a caller already scoped to its kitchen, or
+/// the whole of one kitchen the caller passed the gate for (per-method pragmas).</para>
+/// </summary>
+internal static class LineMaterials
+{
+#pragma warning disable AMS0002 // ids / kitchen the caller already passed its kitchen gate for
+    public static async Task<List<LineItemBalance>> BalancesAsync(KitchenDbContext db, IReadOnlyCollection<Guid> lineIds, CancellationToken ct)
+    {
+        if (lineIds.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await db.LineMaterialMovements.AsNoTracking()
+            .Where(m => lineIds.Contains(m.LineId))
+            .GroupBy(m => new { m.LineId, m.ItemId, m.Kind })
+            .Select(g => new { g.Key.LineId, g.Key.ItemId, g.Key.Kind, Qty = g.Sum(m => m.Qty) })
+            .ToListAsync(ct);
+        return [.. rows.GroupBy(r => (r.LineId, r.ItemId)).Select(g =>
+        {
+            decimal Q(LineMaterialKind k) => g.Where(x => x.Kind == k).Sum(x => x.Qty);
+            return new LineItemBalance(
+                g.Key.LineId, g.Key.ItemId, Q(LineMaterialKind.Received), Q(LineMaterialKind.FromShared), Q(LineMaterialKind.Returned),
+                Q(LineMaterialKind.Consumed), Q(LineMaterialKind.Wasted), Q(LineMaterialKind.Released), Q(LineMaterialKind.ReceiptCancelled));
+        })];
+    }
+
+    /// <summary>Σ retained per item over every line of the kitchen (what is attributed - the rest of the store is shared).</summary>
+    public static async Task<Dictionary<Guid, decimal>> AttributedAsync(KitchenDbContext db, Guid kitchenId, CancellationToken ct)
+    {
+        var rows = await db.LineMaterialMovements.AsNoTracking()
+            .Where(m => m.KitchenId == kitchenId)
+            .GroupBy(m => new { m.ItemId, m.Kind })
+            .Select(g => new { g.Key.ItemId, g.Key.Kind, Qty = g.Sum(m => m.Qty) })
+            .ToListAsync(ct);
+        return rows.GroupBy(r => r.ItemId).ToDictionary(
+            g => g.Key,
+            g => g.Sum(r => LineMaterialMovement.SignOf(r.Kind) * r.Qty));
+    }
+
+    /// <summary>The store's shared stock per item (never below zero).</summary>
+    public static async Task<Dictionary<Guid, decimal>> SharedAsync(
+        KitchenDbContext db, IKitchenStockPosting stock, Guid kitchenId, Guid storeWarehouseId, CancellationToken ct)
+    {
+        Dictionary<Guid, decimal> attributed = await AttributedAsync(db, kitchenId, ct);
+        IReadOnlyList<KitchenStoreBalance> store = await stock.GetStoreBalancesAsync(storeWarehouseId, null, ct);
+        return store.ToDictionary(b => b.ItemId, b => Math.Max(0, b.Qty - attributed.GetValueOrDefault(b.ItemId)));
+    }
+
+    /// <summary>The open supplies of the given lines (transfer and purchase parts still to arrive).</summary>
+    public static async Task<List<LinePending>> PendingAsync(
+        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, IReadOnlyCollection<Guid> lineIds, CancellationToken ct)
+    {
+        if (lineIds.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await (
+                from r in db.MaterialRequests
+                join l in db.MaterialRequestLines on r.Id equals l.RequestId
+                where r.LineId != null && lineIds.Contains(r.LineId.Value)
+                    && (r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyFulfilled)
+                select new { LineId = r.LineId!.Value, r.TransferDocumentId, r.PurchaseOrderId, l.ItemId, l.RequestedQty, l.ReceivedQty, l.PurchaseQty, l.PurchaseReceivedQty })
+            .AsNoTracking().ToListAsync(ct);
+        if (rows.Count == 0)
+        {
+            return [];
+        }
+
+        HashSet<Guid> cancelledTransfers = [.. (await stock.GetDocumentsAsync([.. rows.Where(r => r.TransferDocumentId != null).Select(r => r.TransferDocumentId!.Value).Distinct()], ct))
+            .Where(d => d.Status == "Cancelled").Select(d => d.DocumentId)];
+        List<Guid> poIds = [.. rows.Where(r => r.PurchaseOrderId != null).Select(r => r.PurchaseOrderId!.Value).Distinct()];
+        var poStatus = (await purchaseOrders.GetAsync(poIds, ct)).ToDictionary(p => p.Id, p => p.Status);
+        bool PurchaseOpen(Guid? id) => id is { } po && (!poStatus.TryGetValue(po, out string? s) || PurchaseOrderStatuses.IsOpen(s));
+
+        return [.. rows.GroupBy(r => (r.LineId, r.ItemId)).Select(g => new LinePending(
+            g.Key.LineId,
+            g.Key.ItemId,
+            g.Where(r => r.TransferDocumentId is { } t && !cancelledTransfers.Contains(t)).Sum(r => Math.Max(0, r.RequestedQty - r.ReceivedQty)),
+            g.Where(r => PurchaseOpen(r.PurchaseOrderId)).Sum(r => Math.Max(0, r.PurchaseQty - r.PurchaseReceivedQty)),
+            g.Any(r => PurchaseOpen(r.PurchaseOrderId) && r.PurchaseQty > r.PurchaseReceivedQty)))];
+    }
+
+    /// <summary>The kitchen's other approved, open lines (FIFO by approval) - competing claims on shared stock.</summary>
+    public static Task<List<ProductionLine>> OpenApprovedLinesAsync(KitchenDbContext db, Guid kitchenId, CancellationToken ct) =>
+        db.ProductionLines.AsNoTracking()
+            .Where(l => l.KitchenId == kitchenId && l.ApprovedAtUtc != null
+                && l.Status != ProductionLineStatus.Produced && l.Status != ProductionLineStatus.ClosedShort && l.Status != ProductionLineStatus.Cancelled)
+            .OrderBy(l => l.ApprovedAtUtc).ThenBy(l => l.Id)
+            .ToListAsync(ct);
+
+    public static Task<List<ProductionLineIngredient>> IngredientsAsync(KitchenDbContext db, IReadOnlyCollection<Guid> lineIds, CancellationToken ct) =>
+        db.ProductionLineIngredients.AsNoTracking().Where(i => lineIds.Contains(i.LineId)).ToListAsync(ct);
+#pragma warning restore AMS0002
+}

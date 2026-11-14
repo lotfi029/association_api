@@ -89,6 +89,9 @@ internal enum LineMaterialKind : byte
     Consumed = 4,
     Wasted = 5,
     Released = 6,
+
+    /// <summary>KV2-K6: a purchase receipt that brought goods in for the line was cancelled in Inventory (−).</summary>
+    ReceiptCancelled = 7,
 }
 
 /// <summary>KV2 (BRD SU-3).</summary>

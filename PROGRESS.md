@@ -19443,3 +19443,60 @@ dates edit ok, cancel `Cancelled|400|600|Cancelled`, schedule 4 lines in date or
 instance: POST /api/kitchen/dev/jobs/plan-end -> 404`. k3 8/8, k4 10/10 re-run.
 **Gates:** build 0 (`-warnaserror`); format 0; resx 0 missing (Kitchen 152); domain-throws ok; ledgers OK; readiness-lock ok.
 **INV3:** masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 15/15.
+
+## KV2-K6 — production requests and lines, supply, kitchen POs (V3), extras on lines (2026-11-14)
+
+- **Routes** (`Kitchen.Infrastructure/Endpoints/ProductionEndpoints.cs`): `/api/kitchen/production-requests` (list, detail, create with
+  lines = PQ-8 quick request, header update, add line, `approve`, `request-materials`), `/api/kitchen/production-lines/{id}` (detail with
+  the §12.3 balance per ingredient, material requests, movements, status history; update a Draft line; `plan`, `sponsor`, `cancel`,
+  `supply-plan`, `request-materials`), `/api/kitchen/plan-suggestions`, `/api/kitchen/material-requests` (list, detail, `cancel`),
+  `/api/kitchen/transfers` (+ `/{docId}/receive`), `/api/kitchen/store`, `/api/kitchen/extras` (list, detail, `preview`, create,
+  `approve`, `reject`, `cancel`). Gates: Production.View/Create/Cancel, MaterialRequests.View/Submit/Cancel, Deliveries.View/Receive,
+  Stock.View, Extras.*. The 410 table lost `/api/kitchen/production-requests` and `/api/kitchen/extras(/**)`.
+- **Approve (PQ-7):** ingredients copied from the recipe version in stock units (`RecipeVersion.Requirement`), the version frozen, the
+  estimate frozen at the V3 rates (`GetRatesAsync`; unvalued items left out), a linked Approved plan → InProgress, readiness runs; the
+  response is each line's supply plan.
+- **One balance / one allocation:** `Kitchen.Infrastructure/Lines/LineMaterials` (§12.3 per line and item, attributed, shared = store −
+  Σ retained, pending = open requests' transfer part on a live ST + purchase part on an open PO) and `LineReadiness` (FIFO by approval:
+  a covered line takes its whole deficit from shared, an uncovered one only what its supplies won't bring; status Ready /
+  AwaitingPurchase / MaterialsRejected / AwaitingMaterials for an approved line with no run). `SupplyPlanner` = store → the chosen main
+  warehouse (minus every kitchen's undispatched transfer requests from it) → purchase; no zero lines; pending subtracted first.
+- **Material request (`KMR_`):** `MaterialRequester` turns the plan into one request: the transfer part → `CreateTransferRequestAsync`
+  (ST Draft, `ExternalRefType = KitchenMaterialRequest`, the line on `KitchenLineId`), the purchase part → `KitchenPurchaseRequested`
+  (pre-assigned PO id, `ProductionLineId`, number, season, requested delivery date, the estimate per line - all appended nullable, K0).
+  Migration `KV2K6Supply`: `MaterialRequests.PurchaseOrderId`, `RequestedDeliveryDate`, `MaterialRequestLines.PurchaseQty`,
+  `PurchaseReceivedQty` (check widened: one of the two parts > 0), movement kind 7 `ReceiptCancelled`.
+- **V3 closed - Inventory creates the kitchen PO again:** `Inventory.Infrastructure/IntegrationEvents/KitchenPurchaseRequestedHandler`
+  (Draft PO into the store, `Source = KitchenLine` (5), `ExternalRefType = KitchenLine`, id = the pre-assigned one, idempotent, never
+  throws for a business reason). Migration `INV3_K6_PoDeliveryDate` (`PurchaseOrders.RequestedDeliveryDate`); `PurchaseOrderDetail`
+  appends `KitchenLineId`, `KitchenLineNumber`, `RequestedDeliveryDate`; `PurchaseOrderReceived` / `PurchaseOrderCancelled` append a
+  nullable `KitchenLineId`.
+- **SU-5:** Kitchen's `PurchaseOrderReceivedHandler` reconciles every PR against the PO (new contract read
+  `GetPurchaseReceiptsAsync`) into the line's `Received` / `ReceiptCancelled` movements document by document (idempotent), updates the
+  request's purchase quantities and status, runs readiness. `PurchaseOrderCancelledHandler` runs readiness.
+- **SU-2 receive:** `ReceiveKitchenTransfer` → `ReceiveTransferAsync` (shortfall reason enforced by V3), `Received` movements at the
+  dispatch rate, transit loss = shortfall × dispatch rate (V5) in the response and in `/transfers`; a received transfer counts as done
+  even when short.
+- **A real bug found by K6.4 and fixed in the contract:** the contract's reads ran on Inventory's own connection, so inside a kitchen
+  transaction they missed what that same transaction had just written (the new ST answered `transferStatus: null`; the store balance
+  after a receive was stale for readiness). `KitchenStockPosting` now joins the kitchen's connection + transaction for every read once a
+  write of the same request opened it (`ReadDb`, disposed with the scope).
+- **Extras re-pointed to lines (rewritten, the parked KX code deleted):** an extra is valued at the V3 rate, auto-approved within the
+  limit (300 EGP / 10 % of the line's frozen estimate; an unknown value always waits), approved by `Kitchen.Extras.Approve` (never the
+  requester), and becomes an `IsExtra` ingredient row of its line - its supply goes through the line's own supply plan (no extra request
+  or extra PO any more). Cancel while the line has not run removes the row (BR-007 config exception). EX-6 flag on the list.
+- **New error:** `Line.NotApproved` (ar + en). No new permission.
+
+**`node scripts/kproof/kv2/run.mjs k6`:** 10/10 - K6.1 `KPQ_000009 Draft … KPO_000045 Draft 1500`, meal plan auto; K6.2 `KPO_000045
+AwaitingMaterials est 54525 / 36.35; ingredients … 0.15×1500=225, … 0.03×1500=45, … 0.25×1500=375, … 0.02×1500=30`, version frozen,
+re-approve 409 `ProductionRequest.NoLines`; K6.3 `chicken 0.000/300.000/75.000 rice 80.000/145.000/0.000 oil 30.000/0.000/0.000 onion
+45.000/0.000/0.000 (store/main/buy)`, store as source 409 `Supply.SourceIsStore`; K6.4 `KMR_ Submitted: transfer ST-… Draft; PO … delivery
+…; lines … T145 P0, … T300 P75`, the ST carries the line, line AwaitingPurchase, asking again 409 `Supply.NothingToRequest`; K6.5 the PO
+from the outbox `Draft|KitchenLine|<line>|<store>|<date>`, `75.000|120`; K6.6 no reason 400, `chicken 300 → 295 loss 5 = 600`, line
+received `295.000|145.000|295.000`, request PartiallyFulfilled; K6.7 `line chicken received 370: Received 75 = 9375 (PR-…); status
+AwaitingMaterials`, request Fulfilled, Finance draft in the kitchen fund (kind 2) `9375.00`; K6.8 store `chicken 370/370/0 rice
+225/145/80 oil 30/0/30`; K6.9 `KXR_000001 Approved; KXR_000002 PendingApproval`, extra row oil 2.000, self-approve 409
+`Extra.SelfApproval`, cancel, preview `10 chicken @ 120.320513 = 1203.21; per serving 36.35 → 37.1521`; K6.10 plan suggestion covers the
+date, approve → plan InProgress, `/api/kitchen/extras` 200. k3 8/8, k4 10/10, k5 10/10 re-run.
+**Gates:** build 0; format 0; resx 0 missing (Kitchen 153); domain-throws ok; ledgers OK; readiness-lock ok (11 K6 handlers lock first).
+**INV3:** masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 15/15.

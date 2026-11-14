@@ -45,6 +45,10 @@ public interface IKitchenStockPosting
     /// <summary>The kitchen documents (header + status + lines) by id - the line card, the transfer receive screen.</summary>
     Task<IReadOnlyList<KitchenDocInfo>> GetDocumentsAsync(IReadOnlyCollection<Guid> documentIds, CancellationToken ct = default);
 
+    /// <summary>KV2-K6 (SU-5): the purchase receipts (PR, Submitted or Cancelled) against one PO - the kitchen records what a
+    /// line's purchase brought in from them, document by document.</summary>
+    Task<IReadOnlyList<KitchenDocInfo>> GetPurchaseReceiptsAsync(Guid purchaseOrderId, CancellationToken ct = default);
+
     /// <summary>Store balances (stock units, value, moving-average rate); all items when <paramref name="itemIds"/> is null.</summary>
     Task<IReadOnlyList<KitchenStoreBalance>> GetStoreBalancesAsync(Guid storeWarehouseId, IReadOnlyCollection<Guid>? itemIds, CancellationToken ct = default);
 

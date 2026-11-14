@@ -312,7 +312,7 @@ internal sealed class LineMaterialMovementConfiguration : IEntityTypeConfigurati
         b.ToTable("LineMaterialMovements", t =>
         {
             t.HasCheckConstraint("CK_LineMaterialMovements_Qty", "\"Qty\" > 0");
-            t.HasCheckConstraint("CK_LineMaterialMovements_Kind", "\"Kind\" BETWEEN 1 AND 6");
+            t.HasCheckConstraint("CK_LineMaterialMovements_Kind", "\"Kind\" BETWEEN 1 AND 7");
         });
         b.ConfigureEntityConventions();
         b.Property(x => x.Kind).HasConversion<byte>();
@@ -357,6 +357,7 @@ internal sealed class MaterialRequestConfiguration : IEntityTypeConfiguration<Ma
         b.HasIndex(x => x.LineId);
         b.HasIndex(x => x.ExtraId);
         b.HasIndex(x => x.TransferDocumentId);
+        b.HasIndex(x => x.PurchaseOrderId);
     }
 }
 
@@ -364,10 +365,14 @@ internal sealed class MaterialRequestLineConfiguration : IEntityTypeConfiguratio
 {
     public void Configure(EntityTypeBuilder<MaterialRequestLine> b)
     {
-        b.ToTable("MaterialRequestLines", t => t.HasCheckConstraint("CK_MaterialRequestLines_Qty", "\"RequestedQty\" > 0 AND \"ReceivedQty\" >= 0"));
+        b.ToTable("MaterialRequestLines", t => t.HasCheckConstraint(
+            "CK_MaterialRequestLines_Qty",
+            "\"RequestedQty\" >= 0 AND \"PurchaseQty\" >= 0 AND \"RequestedQty\" + \"PurchaseQty\" > 0 AND \"ReceivedQty\" >= 0 AND \"PurchaseReceivedQty\" >= 0"));
         b.ConfigureEntityConventions();
         b.Property(x => x.RequestedQty).HasPrecision(18, 3);
         b.Property(x => x.ReceivedQty).HasPrecision(18, 3);
+        b.Property(x => x.PurchaseQty).HasPrecision(18, 3);
+        b.Property(x => x.PurchaseReceivedQty).HasPrecision(18, 3);
         b.HasOne<MaterialRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.RequestId, x.ItemId }).IsUnique();
     }

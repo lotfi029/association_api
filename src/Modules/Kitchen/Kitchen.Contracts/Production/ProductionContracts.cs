@@ -1,0 +1,182 @@
+using BuildingBlocks.Messaging;
+
+namespace Kitchen.Contracts.Production;
+
+// KV2-K6 (BRD §9, §10, §10.4): production requests and lines, the supply plan, material requests, transfer receipt, the kitchen
+// store view and the extras on lines. Quantities are in the item's V3 stock unit.
+
+public sealed record NewProductionLine(
+    Guid MealId, int Servings, DateOnly PlannedDate, Guid? SponsorSupplierId, Guid? OperationalPlanId, Guid? RecipeVersionId);
+
+/// <summary>PQ-1: kitchen required, season defaults to the kitchen's Active one; PQ-8 (quick request) = one line.</summary>
+public sealed record CreateProductionRequestCommand(
+    Guid KitchenId, Guid? SeasonId, Guid? SponsorSupplierId, DateOnly? RequestedOn, DateOnly? PeriodFrom, DateOnly? PeriodTo,
+    Guid? ResponsibleEmployeeId, string? Notes, IReadOnlyList<NewProductionLine>? Lines) : ICommand<Guid>;
+
+public sealed record UpdateProductionRequestCommand(
+    Guid Id, Guid? SponsorSupplierId, DateOnly RequestedOn, DateOnly? PeriodFrom, DateOnly? PeriodTo, Guid? ResponsibleEmployeeId, string? Notes) : ICommand;
+
+public sealed record UpdateProductionRequestRequest(
+    Guid? SponsorSupplierId, DateOnly RequestedOn, DateOnly? PeriodFrom, DateOnly? PeriodTo, Guid? ResponsibleEmployeeId, string? Notes);
+
+public sealed record AddProductionLineCommand(Guid RequestId, NewProductionLine Line) : ICommand<Guid>;
+
+public sealed record UpdateProductionLineCommand(Guid Id, int Servings, DateOnly PlannedDate, Guid? RecipeVersionId) : ICommand;
+
+public sealed record UpdateProductionLineRequest(int Servings, DateOnly PlannedDate, Guid? RecipeVersionId);
+
+/// <summary>PQ-3: the plan link changes until the first confirmed run (null = unplanned).</summary>
+public sealed record SetLinePlanCommand(Guid Id, Guid? OperationalPlanId) : ICommand;
+
+public sealed record SetLinePlanRequest(Guid? OperationalPlanId);
+
+public sealed record SetLineSponsorCommand(Guid Id, Guid? SponsorSupplierId) : ICommand;
+
+public sealed record SetLineSponsorRequest(Guid? SponsorSupplierId);
+
+public sealed record CancelProductionLineCommand(Guid Id, string? Reason) : ICommand;
+
+public sealed record LineReasonRequest(string? Reason);
+
+/// <summary>PQ-7: approve every Draft line - ingredients copied from the recipe version (frozen), estimates frozen at the V3
+/// rates, the operational plan starts, readiness runs. Returns each approved line's supply plan.</summary>
+public sealed record ApproveProductionRequestCommand(Guid Id) : ICommand<IReadOnlyList<LineSupplyPlan>>;
+
+public sealed record ProductionRequestSummary(
+    Guid Id, string Number, Guid KitchenId, string? KitchenNameAr, Guid SeasonId, string? SeasonNameAr, Guid? SponsorSupplierId, DateOnly RequestedOn,
+    DateOnly? PeriodFrom, DateOnly? PeriodTo, string Status, int LineCount, int PlannedServings, int ProducedServings, DateTime CreatedAtUtc);
+
+public sealed record ProductionLineSummary(
+    Guid Id, string Number, Guid RequestId, Guid MealId, string? MealNameAr, Guid MealPlanId, Guid? OperationalPlanId, string? OperationalPlanNumber,
+    Guid? SponsorSupplierId, Guid RecipeVersionId, string? RecipeVersionCode, int PlannedServings, int ProducedServings, int OpenServings,
+    DateOnly PlannedDate, string Status, string? ClosedReason, decimal? EstCost, decimal? EstPerServing, DateOnly? EstReadyDate, DateTime? ApprovedAtUtc,
+    int RunCount);
+
+public sealed record ProductionRequestDetail(ProductionRequestSummary Request, Guid? ResponsibleEmployeeId, string? Notes, IReadOnlyList<ProductionLineSummary> Lines);
+
+public sealed record GetProductionRequestsQuery(Guid? KitchenId, Guid? SeasonId, string? Status) : IQuery<IReadOnlyList<ProductionRequestSummary>>;
+
+public sealed record GetProductionRequestQuery(Guid Id) : IQuery<ProductionRequestDetail>;
+
+public sealed record LineIngredientItem(
+    Guid ItemId, string? ItemNameAr, decimal PlannedPerServing, decimal PlannedTotal, bool IsExtra, Guid? ExtraId, bool ChargeToOverhead,
+    decimal Received, decimal FromShared, decimal Returned, decimal Consumed, decimal Wasted, decimal Released, decimal ReceiptCancelled, decimal Retained,
+    decimal Pending);
+
+public sealed record LineMovementItem(
+    Guid Id, Guid ItemId, string Kind, decimal Qty, decimal Value, Guid? InvDocumentId, string? InvDocumentNumber, string? SourceType, Guid? SourceId, DateTime AtUtc);
+
+public sealed record LineStatusItem(string? FromStatus, string ToStatus, string? Note, Guid? EmployeeId, DateTime AtUtc);
+
+public sealed record ProductionLineDetail(
+    ProductionLineSummary Line, string RequestNumber, Guid KitchenId, Guid SeasonId, IReadOnlyList<LineIngredientItem> Ingredients,
+    IReadOnlyList<MaterialRequestSummary> MaterialRequests, IReadOnlyList<LineMovementItem> Movements, IReadOnlyList<LineStatusItem> History);
+
+public sealed record GetProductionLineQuery(Guid Id) : IQuery<ProductionLineDetail>;
+
+/// <summary>PQ-3: the meal's open operational plans; the ones whose period covers the date come first (the suggestion).</summary>
+public sealed record GetPlanSuggestionsQuery(Guid SeasonId, Guid MealId, DateOnly Date) : IQuery<IReadOnlyList<PlanSuggestion>>;
+
+public sealed record PlanSuggestion(Guid Id, string Number, string NameAr, DateOnly FromDate, DateOnly ToDate, string Status, bool CoversDate);
+
+// ---------------------------------------------------------------- supply
+
+public sealed record SupplyWarehouse(Guid WarehouseId, string WarehouseNameAr, decimal Available);
+
+/// <summary>SU-1 for one item: required, consumed, retained, on its way; then from the store's shared stock, from the chosen
+/// main warehouse, and to buy (no zero lines - an item with nothing to do is left out of the request).</summary>
+public sealed record SupplyPlanItem(
+    Guid ItemId, string? ItemNameAr, decimal Required, decimal Consumed, decimal Retained, decimal Pending, decimal FromStore, decimal FromMain,
+    decimal Purchase, decimal Rate, IReadOnlyList<SupplyWarehouse> Warehouses);
+
+public sealed record LineSupplyPlan(Guid LineId, string LineNumber, Guid? SourceWarehouseId, IReadOnlyList<SupplyPlanItem> Items);
+
+public sealed record GetSupplyPlanQuery(Guid LineId, Guid? SourceWarehouseId) : IQuery<LineSupplyPlan>;
+
+/// <summary>SU-2..SU-4: one material request for the line - the transfer part becomes an ST Draft from the source warehouse into
+/// the kitchen store; the purchase part (when <see cref="Purchase"/>) a Draft PO through the outbox.</summary>
+public sealed record RequestLineMaterialsCommand(Guid LineId, Guid SourceWarehouseId, bool Purchase, DateOnly? RequestedDeliveryDate, string? Notes)
+    : ICommand<MaterialRequestSummary>;
+
+public sealed record RequestLineMaterialsRequest(Guid SourceWarehouseId, bool Purchase = true, DateOnly? RequestedDeliveryDate = null, string? Notes = null);
+
+/// <summary>The same for every approved open line of the request (lines with nothing to ask are skipped).</summary>
+public sealed record RequestRequestMaterialsCommand(Guid RequestId, Guid SourceWarehouseId, bool Purchase, DateOnly? RequestedDeliveryDate, string? Notes)
+    : ICommand<IReadOnlyList<MaterialRequestSummary>>;
+
+public sealed record MaterialRequestLineItem(
+    Guid ItemId, string? ItemNameAr, decimal TransferQty, decimal ReceivedQty, decimal PurchaseQty, decimal PurchaseReceivedQty);
+
+public sealed record MaterialRequestSummary(
+    Guid Id, string Number, Guid KitchenId, Guid SeasonId, Guid? LineId, string? LineNumber, Guid SourceWarehouseId, DateOnly NeededBy, string Status,
+    Guid? TransferDocumentId, string? TransferDocumentNumber, string? TransferStatus, Guid? PurchaseOrderId, string? PurchaseOrderNumber,
+    string? PurchaseOrderStatus, DateOnly? RequestedDeliveryDate, string? RejectReason, DateTime? SubmittedAtUtc, IReadOnlyList<MaterialRequestLineItem> Lines);
+
+public sealed record GetMaterialRequestsQuery(Guid? KitchenId, Guid? SeasonId, Guid? LineId, string? Status) : IQuery<IReadOnlyList<MaterialRequestSummary>>;
+
+public sealed record GetMaterialRequestQuery(Guid Id) : IQuery<MaterialRequestSummary>;
+
+/// <summary>SU-3: cancel a request whose transfer has not been dispatched (its ST Draft is soft-deleted).</summary>
+public sealed record CancelMaterialRequestCommand(Guid Id, string? Reason) : ICommand;
+
+/// <summary>SU-2: the kitchen receives an InTransit transfer into its store; the received quantities (default: as sent) are
+/// attributed to the request's line (SU-6); a shortfall needs a reason (V3 two-step receive).</summary>
+public sealed record ReceiveKitchenTransferCommand(Guid DocumentId, IReadOnlyList<ReceiveTransferLine>? Lines, string? ShortfallReason)
+    : ICommand<ReceiveTransferResult>;
+
+public sealed record ReceiveTransferLine(Guid DocumentLineId, decimal ReceivedQty);
+
+public sealed record ReceiveTransferRequest(IReadOnlyList<ReceiveTransferLine>? Lines, string? ShortfallReason);
+
+public sealed record ReceiveTransferResult(Guid DocumentId, string Number, IReadOnlyList<ReceivedTransferItem> Lines);
+
+/// <summary>V5: <see cref="TransitLossValue"/> = shortfall × the dispatch rate.</summary>
+public sealed record ReceivedTransferItem(
+    Guid DocumentLineId, Guid ItemId, decimal SentQty, decimal ReceivedQty, decimal Rate, decimal TransitLossQty, decimal TransitLossValue);
+
+/// <summary>The kitchen's transfers (Draft = waiting for Inventory to dispatch, InTransit = to receive, Submitted = received).</summary>
+public sealed record GetKitchenTransfersQuery(Guid? KitchenId, Guid? LineId) : IQuery<IReadOnlyList<KitchenTransferItem>>;
+
+public sealed record KitchenTransferItem(
+    Guid DocumentId, string Number, string Status, Guid? SourceWarehouseId, Guid MaterialRequestId, string MaterialRequestNumber, Guid? LineId,
+    string? LineNumber, DateTime? DispatchedAtUtc, DateTime? ReceivedAtUtc, string? ShortfallReason, IReadOnlyList<ReceivedTransferItem> Lines);
+
+/// <summary>Plan §C.6 "/store": per item - the store balance, what lines hold (attributed), shared, and in transit to the store.</summary>
+public sealed record GetKitchenStoreQuery(Guid KitchenId) : IQuery<KitchenStoreView>;
+
+public sealed record KitchenStoreView(Guid KitchenId, Guid? StoreWarehouseId, string? StoreNameAr, IReadOnlyList<KitchenStoreItem> Items);
+
+public sealed record KitchenStoreItem(Guid ItemId, string? ItemNameAr, decimal Qty, decimal Rate, decimal Value, decimal Attributed, decimal Shared, decimal InTransit);
+
+// ---------------------------------------------------------------- extras (BRD §10.4, FR-017 on lines)
+
+/// <summary>EX-1/EX-2: preview the value and its effect on the line's cost per serving.</summary>
+public sealed record PreviewProductionExtraQuery(Guid LineId, Guid ItemId, decimal Quantity) : IQuery<ProductionExtraPreview>;
+
+public sealed record ProductionExtraPreview(
+    Guid LineId, Guid ItemId, decimal Quantity, decimal? UnitValue, decimal? Value, decimal? EstCost, decimal? EstPerServing, decimal? NewPerServing,
+    bool ApprovalRequired, decimal ApprovalLimit, decimal ApprovalPercent);
+
+public sealed record CreateProductionExtraCommand(
+    Guid LineId, Guid ItemId, decimal Quantity, string Kind, string ReasonCategory, string ReasonText, string Charge) : ICommand<ProductionExtraCreated>;
+
+public sealed record ProductionExtraCreated(Guid Id, string Number, string Status);
+
+public sealed record ApproveProductionExtraCommand(Guid Id, string? Note) : ICommand;
+
+public sealed record RejectProductionExtraCommand(Guid Id, string? Note) : ICommand;
+
+public sealed record CancelProductionExtraCommand(Guid Id, string? Reason) : ICommand;
+
+public sealed record ExtraNoteRequest(string? Note);
+
+public sealed record GetProductionExtrasQuery(Guid? KitchenId, Guid? LineId, string? Status) : IQuery<IReadOnlyList<ProductionExtraSummary>>;
+
+/// <summary>EX-6: <see cref="SuggestRecipeUpdate"/> = the same meal and item had 3+ approved extras in the last 30 days.</summary>
+public sealed record ProductionExtraSummary(
+    Guid Id, string Number, Guid KitchenId, Guid LineId, string? LineNumber, Guid MealId, string? MealNameAr, Guid ItemId, string? ItemNameAr,
+    string Kind, decimal Quantity, string ReasonCategory, string ReasonText, string Charge, decimal? EstimatedValue, bool ApprovalRequired, string Status,
+    Guid RequestedByEmployeeId, DateTime RequestedAtUtc, Guid? DecidedByEmployeeId, DateTime? DecidedAtUtc, string? DecisionNote, bool CanApprove,
+    bool SuggestRecipeUpdate);
+
+public sealed record GetProductionExtraQuery(Guid Id) : IQuery<ProductionExtraSummary>;

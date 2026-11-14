@@ -550,7 +550,7 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.ToTable("LineMaterialMovements", "kit", t =>
                         {
-                            t.HasCheckConstraint("CK_LineMaterialMovements_Kind", "\"Kind\" BETWEEN 1 AND 6");
+                            t.HasCheckConstraint("CK_LineMaterialMovements_Kind", "\"Kind\" BETWEEN 1 AND 7");
 
                             t.HasCheckConstraint("CK_LineMaterialMovements_Qty", "\"Qty\" > 0");
                         });
@@ -1925,9 +1925,15 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<Guid?>("PurchaseOrderId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("RejectReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
+
+                    b.Property<DateOnly?>("RequestedDeliveryDate")
+                        .HasColumnType("date");
 
                     b.Property<Guid>("SeasonId")
                         .HasColumnType("uuid");
@@ -1968,6 +1974,8 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.HasIndex("Number")
                         .IsUnique();
 
+                    b.HasIndex("PurchaseOrderId");
+
                     b.HasIndex("SeasonId");
 
                     b.HasIndex("TransferDocumentId");
@@ -1991,6 +1999,14 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("ItemId")
                         .HasColumnType("uuid");
+
+                    b.Property<decimal>("PurchaseQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<decimal>("PurchaseReceivedQty")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
 
                     b.Property<decimal>("ReceivedQty")
                         .HasPrecision(18, 3)
@@ -2016,7 +2032,7 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.ToTable("MaterialRequestLines", "kit", t =>
                         {
-                            t.HasCheckConstraint("CK_MaterialRequestLines_Qty", "\"RequestedQty\" > 0 AND \"ReceivedQty\" >= 0");
+                            t.HasCheckConstraint("CK_MaterialRequestLines_Qty", "\"RequestedQty\" >= 0 AND \"PurchaseQty\" >= 0 AND \"RequestedQty\" + \"PurchaseQty\" > 0 AND \"ReceivedQty\" >= 0 AND \"PurchaseReceivedQty\" >= 0");
                         });
                 });
 

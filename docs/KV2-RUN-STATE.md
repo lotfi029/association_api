@@ -5,12 +5,13 @@ After a restart: read this file, `git log -5`, `git status`, then the plan row o
 
 ## Current
 
-- **Phase:** K5 done → K6 next
-- **Last commit:** `7173863` KV2-K4 (K5 commit follows)
-- **Next action:** K6 - production requests + lines (meal plan via `MealPlans.EnsureAsync`, plan link + `MarkInProgress`), approve
-  (frozen estimates), supply plan SU-1, material request → ST draft, purchase → `KitchenPurchaseRequested` (+ nullable
-  `ProductionLineId`) + Inventory PO handler (V3), receives → movements, readiness, Extras back on lines; remove
-  `/api/kitchen/production-requests` + extras from the 410 table; `kv2 k6`.
+- **Phase:** K6 done → K7 next
+- **Last commit:** `f0a896d` KV2-K5 (K6 commit follows)
+- **Next action:** K7 - runs: preview (max producible, PR-2) / confirm (one tx: consumption SI + waste SA through the contract,
+  movements Consumed / FromShared / Wasted, batch KMB_ expiry = end + shelf life, cost at V3 rates, line status, plan late-check via
+  `PlanEvaluator.ReevaluateAsync`, auto-close), returns (KM-2a/2b, ST back), write-offs, close-out (KM-5), close-short, line card +
+  snapshot, EX-5 (pending extras block a run), transit loss on the card; re-prove §8.4 with real runs; `kv2 k7` (cost 600 + 250 → 850,
+  36.35 / serving).
 
 ## Environment (cloud container)
 

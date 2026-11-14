@@ -2644,4 +2644,7 @@
   <data name="Season.HasProduction" xml:space="preserve">
     <value>Something was produced in this season; it can't be cancelled - close it instead.</value>
   </data>
+  <data name="Line.NotApproved" xml:space="preserve">
+    <value>Approve the production line first.</value>
+  </data>
 </root>

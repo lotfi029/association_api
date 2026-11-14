@@ -30,14 +30,41 @@ namespace Inventory.Application.Features.KitchenStock;
 /// <c>EnsureKitchenWritableAsync</c> / <c>ApplyKitchenScope</c> for the kitchen whose store (or line document) this is.
 /// </summary>
 internal sealed class KitchenStockPosting(
-    IServiceProvider services, InventoryDbContext readDb, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers,
-    IFamilyDirectory families, IKitchenSeasonReader seasons) : IKitchenStockPosting
+    IServiceProvider services, InventoryDbContext ownDb, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers,
+    IFamilyDirectory families, IKitchenSeasonReader seasons) : IKitchenStockPosting, IAsyncDisposable
 {
+    // KV2-K6: once a write of this request opened the kitchen's connection + transaction, every later read joins it too - a
+    // read on Inventory's own connection would not see the documents and balances the kitchen transaction just wrote (a fresh
+    // ST's status, the store balance after a receive). Before any write there is nothing uncommitted to see.
+    private DbContext? _caller;
+    private InventoryDbContext? _joined;
+
+    private InventoryDbContext ReadDb
+    {
+        get
+        {
+            if (_joined is null && _caller is { Database.CurrentTransaction: not null } c)
+            {
+                _joined = KitchenInventoryScope.Open(services, c);
+            }
+
+            return _joined ?? ownDb;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_joined is not null)
+        {
+            await _joined.DisposeAsync();
+        }
+    }
+
     public const string ConsumptionReasonAr = "استهلاك إنتاج";
 
 #pragma warning disable AMS0002 // the kitchen's own store by kitchen id - see the class doc comment
     public async Task<KitchenStoreInfo?> GetStoreAsync(Guid kitchenId, CancellationToken ct = default) =>
-        await readDb.Warehouses.AsNoTracking()
+        await ReadDb.Warehouses.AsNoTracking()
             .Where(w => w.KitchenId == kitchenId)
             .OrderByDescending(w => w.IsActive).ThenBy(w => w.CreatedAtUtc)
             .Select(w => new KitchenStoreInfo(w.Id, w.Code, w.NameAr, w.IsActive, w.RequireReceiving))
@@ -60,7 +87,7 @@ internal sealed class KitchenStockPosting(
     public async Task<Result<KitchenPostedDoc>> PostReturnAsync(
         DbContext caller, Guid storeWarehouseId, Guid toWarehouseId, IReadOnlyList<KitchenStockLine> lines, KitchenDocRef reference, CancellationToken ct = default)
     {
-        bool twoStep = await readDb.Warehouses.AnyAsync(w => w.Id == toWarehouseId && w.RequireReceiving, ct);
+        bool twoStep = await ReadDb.Warehouses.AnyAsync(w => w.Id == toWarehouseId && w.RequireReceiving, ct);
         return await PostAsync(
             caller, DocType.StockTransfer, storeWarehouseId, toWarehouseId, storeWarehouseId, reference.ExternalRefNumber, lines, reference,
             twoStep ? Mode.Dispatch : Mode.Submit, ct);
@@ -71,6 +98,7 @@ internal sealed class KitchenStockPosting(
     public async Task<Result<KitchenPostedDoc>> ReceiveTransferAsync(
         DbContext caller, Guid documentId, IReadOnlyList<KitchenReceiveLine>? received, string? shortfallReason, CancellationToken ct = default)
     {
+        _caller ??= caller;
         await using InventoryDbContext db = KitchenInventoryScope.Open(services, caller);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM inv.\"StockDocuments\" WHERE \"Id\" = {documentId} FOR UPDATE", ct);
         StockDocument? doc = await db.StockDocuments.FirstOrDefaultAsync(
@@ -96,6 +124,7 @@ internal sealed class KitchenStockPosting(
 #pragma warning disable AMS0002 // the kitchen's own document by id - see the class doc comment
     public async Task<Result> CancelAsync(DbContext caller, Guid documentId, string reason, CancellationToken ct = default)
     {
+        _caller ??= caller;
         await using InventoryDbContext db = KitchenInventoryScope.Open(services, caller);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM inv.\"StockDocuments\" WHERE \"Id\" = {documentId} FOR UPDATE", ct);
         StockDocument? doc = await db.StockDocuments.FirstOrDefaultAsync(d => d.Id == documentId && d.KitchenId != null, ct);
@@ -140,9 +169,9 @@ internal sealed class KitchenStockPosting(
 
         // What reversing would take OUT of a warehouse: the positive, unreversed ledger rows of the documents (a receipt into the
         // store, the target side of a transfer). Summed per item and warehouse - several documents can draw the same balance.
-        var needs = await readDb.StockLedgerEntries.AsNoTracking()
+        var needs = await ReadDb.StockLedgerEntries.AsNoTracking()
             .Where(e => documentIds.Contains(e.VoucherId) && e.ActualQty > 0 && !e.IsReversal
-                && !readDb.StockLedgerEntries.Any(r => r.IsReversal && r.ReversalOfId == e.Id))
+                && !ReadDb.StockLedgerEntries.Any(r => r.IsReversal && r.ReversalOfId == e.Id))
             .GroupBy(e => new { e.VoucherId, e.ItemId, e.WarehouseId })
             .Select(g => new { g.Key.VoucherId, g.Key.ItemId, g.Key.WarehouseId, Qty = g.Sum(e => e.ActualQty) })
             .ToListAsync(ct);
@@ -151,8 +180,8 @@ internal sealed class KitchenStockPosting(
             return [];
         }
 
-        Dictionary<(Guid, Guid), MovingAverage.State> balances = await StockPoster.ReadAsync(readDb, needs.Select(n => (n.ItemId, n.WarehouseId)).Distinct(), ct);
-        Dictionary<Guid, string> numbers = await readDb.StockDocuments.AsNoTracking().Where(d => documentIds.Contains(d.Id))
+        Dictionary<(Guid, Guid), MovingAverage.State> balances = await StockPoster.ReadAsync(ReadDb, needs.Select(n => (n.ItemId, n.WarehouseId)).Distinct(), ct);
+        Dictionary<Guid, string> numbers = await ReadDb.StockDocuments.AsNoTracking().Where(d => documentIds.Contains(d.Id))
             .ToDictionaryAsync(d => d.Id, d => d.Number, ct);
         List<KitchenCancelBlocker> blockers = [];
         foreach (var group in needs.GroupBy(n => (n.ItemId, n.WarehouseId)))
@@ -176,11 +205,11 @@ internal sealed class KitchenStockPosting(
             return [];
         }
 
-        List<StockDocument> docs = await readDb.StockDocuments.AsNoTracking().Where(d => documentIds.Contains(d.Id)).ToListAsync(ct);
+        List<StockDocument> docs = await ReadDb.StockDocuments.AsNoTracking().Where(d => documentIds.Contains(d.Id)).ToListAsync(ct);
         List<KitchenDocInfo> result = [];
         foreach (StockDocument d in docs)
         {
-            KitchenPostedDoc posted = (await ReadPostedAsync(readDb, d, received: d.DocType == DocType.StockTransfer && d.ReceivedAtUtc != null, ct)).Value!;
+            KitchenPostedDoc posted = (await ReadPostedAsync(ReadDb, d, received: d.DocType == DocType.StockTransfer && d.ReceivedAtUtc != null, ct)).Value!;
             result.Add(new KitchenDocInfo(
                 d.Id, d.Number, d.DocType.ToString(), d.Status.ToString(), d.SourceWarehouseId, d.TargetWarehouseId, d.KitchenLineId,
                 d.ExternalRefType, d.ExternalRefId, d.ShortfallReason, d.SubmittedAtUtc, d.ReceivedAtUtc, posted.Lines));
@@ -189,8 +218,17 @@ internal sealed class KitchenStockPosting(
         return result;
     }
 
+    public async Task<IReadOnlyList<KitchenDocInfo>> GetPurchaseReceiptsAsync(Guid purchaseOrderId, CancellationToken ct = default)
+    {
+        List<Guid> ids = await ReadDb.StockDocuments.AsNoTracking()
+            .Where(d => d.PurchaseOrderId == purchaseOrderId && d.DocType == DocType.PurchaseReceipt
+                && (d.Status == DocStatus.Submitted || d.Status == DocStatus.Cancelled))
+            .OrderBy(d => d.Id).Select(d => d.Id).ToListAsync(ct);
+        return await GetDocumentsAsync(ids, ct);
+    }
+
     public async Task<IReadOnlyList<KitchenStoreBalance>> GetStoreBalancesAsync(Guid storeWarehouseId, IReadOnlyCollection<Guid>? itemIds, CancellationToken ct = default) =>
-        await readDb.StockBalances.AsNoTracking()
+        await ReadDb.StockBalances.AsNoTracking()
             .Where(b => b.WarehouseId == storeWarehouseId && (itemIds == null || itemIds.Contains(b.ItemId)))
             .Select(b => new KitchenStoreBalance(b.ItemId, b.ActualQty, b.ValuationRate, b.StockValue))
             .ToListAsync(ct);
@@ -198,9 +236,9 @@ internal sealed class KitchenStockPosting(
     public async Task<IReadOnlyList<KitchenWarehouseBalance>> GetWarehouseBalancesAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken ct = default) =>
         itemIds.Count == 0
             ? []
-            : await readDb.StockBalances.AsNoTracking()
+            : await ReadDb.StockBalances.AsNoTracking()
                 .Where(b => itemIds.Contains(b.ItemId) && b.ActualQty > 0)
-                .Join(readDb.Warehouses.Where(w => w.IsActive && w.KitchenId == null), b => b.WarehouseId, w => w.Id,
+                .Join(ReadDb.Warehouses.Where(w => w.IsActive && w.KitchenId == null), b => b.WarehouseId, w => w.Id,
                     (b, w) => new KitchenWarehouseBalance(w.Id, w.NameAr, b.ItemId, b.ActualQty, b.ValuationRate))
                 .ToListAsync(ct);
 
@@ -211,7 +249,7 @@ internal sealed class KitchenStockPosting(
             return new Dictionary<Guid, decimal>();
         }
 
-        var rows = await readDb.StockBalances.AsNoTracking()
+        var rows = await ReadDb.StockBalances.AsNoTracking()
             .Where(b => itemIds.Contains(b.ItemId) && b.ActualQty > 0)
             .GroupBy(b => b.ItemId)
             .Select(g => new { ItemId = g.Key, Qty = g.Sum(b => b.ActualQty), Value = g.Sum(b => b.StockValue) })
@@ -223,14 +261,14 @@ internal sealed class KitchenStockPosting(
     public async Task<IReadOnlyList<KitchenItemRef>> GetItemsAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken ct = default) =>
         itemIds.Count == 0
             ? []
-            : await readDb.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id))
-                .Join(readDb.UnitsOfMeasure, i => i.StockUomId, u => u.Id,
+            : await ReadDb.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id))
+                .Join(ReadDb.UnitsOfMeasure, i => i.StockUomId, u => u.Id,
                     (i, u) => new KitchenItemRef(i.Id, i.Code, i.NameAr, i.StockUomId, u.AllowsFractions, i.IsTemplate, i.IsActive))
                 .ToListAsync(ct);
 
     public async Task<decimal?> GetConversionFactorAsync(Guid itemId, Guid uomId, CancellationToken ct = default)
     {
-        IReadOnlyDictionary<Guid, ItemConversionData> data = await ItemConversions.LoadManyAsync(readDb, [itemId], ct);
+        IReadOnlyDictionary<Guid, ItemConversionData> data = await ItemConversions.LoadManyAsync(ReadDb, [itemId], ct);
         if (!data.TryGetValue(itemId, out ItemConversionData? item))
         {
             return null;
@@ -252,6 +290,7 @@ internal sealed class KitchenStockPosting(
         DbContext caller, DocType type, Guid? source, Guid? target, Guid storeWarehouseId, string? reason, IReadOnlyList<KitchenStockLine> lines,
         KitchenDocRef reference, Mode mode, CancellationToken ct)
     {
+        _caller ??= caller;
         if (lines.Count == 0 || lines.Any(l => l.Qty <= 0))
         {
             return DomainLineError;

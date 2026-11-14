@@ -30,6 +30,17 @@ internal sealed class MaterialRequest : Entity, IAuditable, IKitchenScoped
     public string? Notes { get; private set; }
     public DateTime? SubmittedAtUtc { get; private set; }
 
+    /// <summary>KV2-K6 (SU-4): the line's purchase raised with this request (id pre-assigned by the kitchen; Inventory creates
+    /// the Draft PO from the outbox) and the requested delivery date.</summary>
+    public Guid? PurchaseOrderId { get; private set; }
+    public DateOnly? RequestedDeliveryDate { get; private set; }
+
+    public void AttachPurchase(Guid purchaseOrderId, DateOnly? requestedDeliveryDate)
+    {
+        PurchaseOrderId = purchaseOrderId;
+        RequestedDeliveryDate = requestedDeliveryDate;
+    }
+
     public bool IsOpen => Status is MaterialRequestStatus.Draft or MaterialRequestStatus.Submitted or MaterialRequestStatus.PartiallyFulfilled;
 
     public static Result<MaterialRequest> Create(
@@ -64,7 +75,8 @@ internal sealed class MaterialRequest : Entity, IAuditable, IKitchenScoped
         };
     }
 
-    public Result Submit(Guid transferId, string transferNumber, DateTime nowUtc)
+    /// <summary>SU-3: submitting creates the transfer request (none when the request is a purchase only).</summary>
+    public Result Submit(Guid? transferId, string? transferNumber, DateTime nowUtc)
     {
         if (Status != MaterialRequestStatus.Draft)
         {
@@ -131,15 +143,25 @@ internal sealed class MaterialRequestLine : Entity
     public decimal ReceivedQty { get; private set; }
     public Guid? TransferLineId { get; private set; }
 
-    public static Result<MaterialRequestLine> Create(Guid requestId, Guid itemId, decimal requestedQty)
+    /// <summary>KV2-K6 (SU-1): the purchase part of the item and what the purchase receipts brought in of it.</summary>
+    public decimal PurchaseQty { get; private set; }
+    public decimal PurchaseReceivedQty { get; private set; }
+
+    /// <summary><paramref name="requestedQty"/> = the transfer part, <paramref name="purchaseQty"/> = the purchase part; one of
+    /// them is above zero (no zero lines, SU-1).</summary>
+    public static Result<MaterialRequestLine> Create(Guid requestId, Guid itemId, decimal requestedQty, decimal purchaseQty = 0m)
     {
         if (requestId == Guid.Empty || itemId == Guid.Empty)
         {
             return DomainErrors.IdRequired;
         }
 
-        return requestedQty <= 0 ? RequestErrors.QuantityMustBePositive : new MaterialRequestLine { RequestId = requestId, ItemId = itemId, RequestedQty = requestedQty };
+        return requestedQty < 0 || purchaseQty < 0 || requestedQty + purchaseQty <= 0
+            ? RequestErrors.QuantityMustBePositive
+            : new MaterialRequestLine { RequestId = requestId, ItemId = itemId, RequestedQty = requestedQty, PurchaseQty = purchaseQty };
     }
+
+    public void SetPurchaseReceived(decimal qty) => PurchaseReceivedQty = Math.Max(0, qty);
 
     public void LinkTransferLine(Guid lineId) => TransferLineId = lineId;
 

@@ -1558,6 +1558,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(20)
                         .HasColumnType("character varying(20)");
 
+                    b.Property<DateOnly?>("RequestedDeliveryDate")
+                        .HasColumnType("date");
+
                     b.Property<Guid?>("SeasonId")
                         .HasColumnType("uuid");
 

@@ -55,6 +55,16 @@ internal sealed class PurchaseOrder : Entity, IAuditable
     public Guid? SeasonId { get; private set; }
 
     public void StampSeason(Guid? seasonId) => SeasonId = seasonId;
+
+    /// <summary>KV2-K6 (SU-4): the date the kitchen asked the goods for (a kitchen line's purchase); null otherwise.</summary>
+    public DateOnly? RequestedDeliveryDate { get; private set; }
+
+    public void SetRequestedDeliveryDate(DateOnly? date) => RequestedDeliveryDate = date;
+
+    /// <summary>KV2-K6: the kitchen production line a kitchen-raised PO serves.</summary>
+    public Guid? KitchenLineId => ExternalRefType == KitchenLineRefType ? ExternalRefId : null;
+
+    public const string KitchenLineRefType = "KitchenLine";
     public string? Notes { get; private set; }
     public string? CancelReason { get; private set; }
 

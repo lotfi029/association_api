@@ -2656,4 +2656,7 @@
   <data name="Season.HasProduction" xml:space="preserve">
     <value>تم إنتاج وجبات في هذا الموسم ولا يمكن إلغاؤه - أغلقه بدلًا من ذلك.</value>
   </data>
+  <data name="Line.NotApproved" xml:space="preserve">
+    <value>اعتمد بند الإنتاج أولًا.</value>
+  </data>
 </root>

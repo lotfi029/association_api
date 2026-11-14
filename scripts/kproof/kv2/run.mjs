@@ -6,8 +6,9 @@ import { adminToken, log } from '../proofs/lib.mjs';
 import k3 from './k3.mjs';
 import k4 from './k4.mjs';
 import k5 from './k5.mjs';
+import k6 from './k6.mjs';
 
-const RUNNERS = { k3, k4, k5 };
+const RUNNERS = { k3, k4, k5, k6 };
 execFileSync('node', [new URL('../check-readiness-lock.mjs', import.meta.url).pathname], { stdio: 'inherit' });
 const chosen = process.argv.slice(2);
 const names = chosen.length ? chosen : Object.keys(RUNNERS);

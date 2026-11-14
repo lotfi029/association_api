@@ -153,7 +153,8 @@ internal sealed class GetPurchaseOrderHandler(InventoryDbContext db, IWarehouseC
             order.Id, order.Number, order.WarehouseId, warehouse.NameAr, warehouse.KitchenId ?? order.SourceKitchenId, order.SupplierId,
             order.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, order.Source.ToString(), order.Status.ToString(),
             order.SourceKitchenId, order.SourceProductionOrderId, null, null, null, order.Notes, // INV3: plan/meal/servings are gone (INV3-KITCHEN-DEFERRED)
-            order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines, order.SeasonId));
+            order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines, order.SeasonId, order.KitchenLineId,
+            order.KitchenLineId is null ? null : order.ExternalRefNumber, order.RequestedDeliveryDate));
     }
 }
 
@@ -571,7 +572,7 @@ internal sealed class CancelPurchaseOrderHandler(InventoryDbContext db, IWarehou
 
         if (await PurchaseOrderReceiving.KitchenIdAsync(db, order, ct) is { } kitchenId)
         {
-            db.Outbox().Enqueue(new PurchaseOrderCancelled(Guid.CreateVersion7(), timeProvider.GetUtcNow(), order.Id, order.WarehouseId, kitchenId));
+            db.Outbox().Enqueue(new PurchaseOrderCancelled(Guid.CreateVersion7(), timeProvider.GetUtcNow(), order.Id, order.WarehouseId, kitchenId, order.KitchenLineId));
         }
 
         await db.SaveChangesAsync(ct);

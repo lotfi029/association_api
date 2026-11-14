@@ -5389,3 +5389,23 @@ from K2 on.
   `ActualAsync` - the system job / season close, or plan ids a scoped caller named), `MealPlans.New` and `MealPlans.EnsureAsync`
   (the caller passed the season's kitchen gate).
 
+### KV2-K6 corrections (requests, lines, supply)
+
+- **One balance, one allocation, one split.** A line's §12.3 balance, the store's attributed / shared stock and what is on its way come
+  only from `Kitchen.Infrastructure/Lines/LineMaterials`; who gets shared stock (FIFO by approval) and the line statuses from
+  `LineReadiness` (`AllocateAsync` / `RefreshAsync`); the supply split from `SupplyPlanner`; a material request from
+  `MaterialRequester`. Never recompute retained / shared / pending elsewhere.
+- **Every handler that changes a line's materials takes the readiness lock first** (approve, request materials, receive, cancel a line
+  or a request, every extra write, the PO inbox handlers). The checker only reads the FIRST `HandleAsync` of a file - keep each such
+  handler in its own file.
+- **The contract's reads join the kitchen transaction after a write** (`KitchenStockPosting.ReadDb`): a read on Inventory's own
+  connection would miss what the same kitchen transaction wrote. A new contract read must go through `ReadDb`.
+- **The kitchen PO is Inventory's again (V3):** `KitchenPurchaseRequested` (Source `KitchenLine`) → `KitchenPurchaseRequestedHandler`
+  → a Draft PO with the pre-assigned id, `ExternalRefType = KitchenLine`. A PO's receipts reach the line through
+  `PurchaseOrderReceived` (+ `KitchenLineId`) and `GetPurchaseReceiptsAsync`, reconciled per document (idempotent).
+- **Extras are rows of their line** (EX-4); there is no extra request or extra PO any more. The KX extras code (ExtraDocuments,
+  ExtraPurchaseInbox, the reduce flow) is gone; the KX/KXF corrections above are history.
+- **AMS0002 (K6):** no handler-class pragma. Kitchen non-handler list + `LineMaterials` (one block), `LineReadiness` (one block),
+  `SupplyPlanner.WaitingToDispatchAsync`, `MaterialRequester.RequestAsync`, `ProductionRules.NewLineAsync`,
+  `PurchaseOrderReceivedHandler.HandleAsync`, and one statement in `ApproveProductionExtraHandler` (the extra's own line for an org-wide
+  approver, C1). Inventory non-handler list + `KitchenPurchaseRequestedHandler.HandleAsync` (system inbox reaction).

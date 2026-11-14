@@ -41,15 +41,12 @@ internal sealed class KitchenGoneEndpoints : IEndpoint
         ("/api/kitchen/stock", "/api/kitchen/store"),
         ("/api/kitchen/sponsors/{supplierId}/summary", "/api/kitchen/reports/sponsors"),
         ("/api/kitchen/meals/{id}/availability", "/api/kitchen/production-lines/{id}/supply-plan"),
-        ("/api/kitchen/production-requests", "/api/kitchen/production-requests (rebuilt in KV2-K6)"),
         ("/api/kitchen/reports/meals-by-sponsor", "/api/kitchen/reports/sponsors"),
         ("/api/kitchen/reports/production/{orderId}", "/api/kitchen/production-lines/{id}/card"),
         ("/api/kitchen/reports/production/{orderId}/csv", "/api/kitchen/production-lines/{id}/card"),
         ("/api/kitchen/reports/production-plan/{planId}", "/api/kitchen/seasons/{id}/planning"),
         ("/api/kitchen/reports/season/{seasonId}", "/api/kitchen/reports/season/{seasonId} (rebuilt in KV2-K10)"),
         ("/api/kitchen/reports/season/{seasonId}/sponsor/{supplierId}", "/api/kitchen/reports/season/{seasonId} (rebuilt in KV2-K10)"),
-        ("/api/kitchen/extras", "/api/kitchen/extras (re-pointed to production lines in KV2-K6)"),
-        ("/api/kitchen/extras/{**rest}", "/api/kitchen/extras (re-pointed to production lines in KV2-K6)"),
         ("/api/kitchen/lookups/production-meals", "/api/kitchen/production-lines"),
     ];
 

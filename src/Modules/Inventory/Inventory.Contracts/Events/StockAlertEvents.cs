@@ -33,10 +33,10 @@ public sealed record DistributionEntitlementOverridden(
 /// rename or move this type (the outbox stores its assembly-qualified name - K0).</summary>
 public sealed record PurchaseOrderReceived(
     Guid EventId, DateTimeOffset OccurredAtUtc, Guid PurchaseOrderId, Guid WarehouseId, Guid? KitchenId, Guid? SourceProductionOrderId,
-    bool IsFullyReceived, bool? ClosedShort = null) : IIntegrationEvent;
+    bool IsFullyReceived, bool? ClosedShort = null, Guid? KitchenLineId = null) : IIntegrationEvent;
 
 /// <summary>FIX-1 (A2): a purchase order for a kitchen (a kitchen store, or raised by the kitchen) was cancelled -
 /// the kitchen puts the orders that waited on it back to AwaitingMaterials. Only published when
 /// <see cref="KitchenId"/> is known. Never rename or move this type (K0).</summary>
-public sealed record PurchaseOrderCancelled(Guid EventId, DateTimeOffset OccurredAtUtc, Guid PurchaseOrderId, Guid WarehouseId, Guid? KitchenId)
+public sealed record PurchaseOrderCancelled(Guid EventId, DateTimeOffset OccurredAtUtc, Guid PurchaseOrderId, Guid WarehouseId, Guid? KitchenId, Guid? KitchenLineId = null)
     : IIntegrationEvent;

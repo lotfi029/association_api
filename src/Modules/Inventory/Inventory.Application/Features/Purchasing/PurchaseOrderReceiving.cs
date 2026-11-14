@@ -60,6 +60,6 @@ internal static class PurchaseOrderReceiving
         bool closedShort = order.Status == PurchaseOrderStatus.ClosedShort;
         db.Outbox().Enqueue(new PurchaseOrderReceived(
             Guid.CreateVersion7(), now, order.Id, order.WarehouseId, kitchenId, order.SourceProductionOrderId,
-            order.Status == PurchaseOrderStatus.Received || closedShort, closedShort ? true : null));
+            order.Status == PurchaseOrderStatus.Received || closedShort, closedShort ? true : null, order.KitchenLineId));
     }
 }
