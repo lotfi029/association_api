@@ -19123,3 +19123,5 @@ empty on the fresh database ✔; CLAUDE.md `## INV3` ✔; this PROGRESS with the
     fixture, and today's report already held an earlier `reports` run (SI-2026-0062/0063 beside 0076/0077).
   - P5.4 now measures the change from a read taken before its scenario.
 - **Gates:** build `-warnaserror` 0; `format-check.sh` 0.
+- **Follow-up:** `ETag` added to the CORS exposed headers (`Api/DI.cs`), so a cross-origin web can read a write's new
+  version (the dev server proxies `/api`, same origin).
