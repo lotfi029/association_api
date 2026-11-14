@@ -158,6 +158,14 @@ internal sealed class DocumentEndpoints : IEndpoint
             .RequireAnyPermission(InventoryPermissions.StockEntries.View, InventoryPermissions.StockCounts.View, InventoryPermissions.OpeningBalances.View)
             .WithTags("Inventory.Documents");
 
+        // INV3-W AF-4 (WC2): a family's issues across every warehouse (the family page's «التوزيعات»); INV2's by-family gate.
+        app.MapGet("/api/inventory/families/{familyId:guid}/issues", async (
+            Guid familyId, IQueryHandler<GetFamilyIssuesQuery, IReadOnlyList<FamilyIssueItem>> handler, HttpContext http, CancellationToken ct,
+            int? page = null, int? pageSize = null) =>
+            (await handler.HandleAsync(new GetFamilyIssuesQuery(familyId, page, pageSize), ct)).Match(list => ListResults.Ok(list, http), r => r.ToProblem()))
+            .RequirePermission(InventoryPermissions.StockEntries.View)
+            .WithTags("Inventory.Documents");
+
         // D2: the warehouse's "incoming transfers wait for a receive" flag (warehouse administration, org-wide).
         app.MapPut("/api/inventory/warehouses/{id:guid}/require-receiving", async (
             Guid id, RequireReceivingRequest request, ICommandHandler<SetWarehouseRequireReceivingCommand> handler, CancellationToken ct) =>

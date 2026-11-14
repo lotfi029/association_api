@@ -49,6 +49,16 @@ public sealed record GetDocumentsQuery(
     string? DocType, string? Status, Guid? WarehouseId, DateOnly? From, DateOnly? To, string? Search, Guid? SupplierId, Guid? FamilyId,
     bool? IsReturn, int? Page = null, int? PageSize = null, Guid? PurchaseOrderId = null, string? ReceiptKind = null) : IQuery<IReadOnlyList<DocumentSummary>>;
 
+/// <summary>INV3-W AF-4: one of a family's stock issues (or a return of one), org-wide - the «التوزيعات» tab. Quantity and value
+/// are in the stock unit at the posting's valuation (negative for an issue, positive for a return).</summary>
+public sealed record FamilyIssueItem(
+    Guid Id, string Number, string Status, DateOnly PostingDate, bool IsReturn, Guid? WarehouseId, Guid? BeneficiaryId, int LineCount,
+    decimal Qty, decimal Value, bool HasProof, string? Notes, Guid? CreatedByEmployeeId, DateTime? SubmittedAtUtc);
+
+/// <summary>INV3-W AF-4: <c>GET /api/inventory/families/{familyId}/issues</c> - submitted and cancelled issues of a family,
+/// newest first, 0-based paging with <c>X-Total-Count</c>. Drafts are left out.</summary>
+public sealed record GetFamilyIssuesQuery(Guid FamilyId, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<FamilyIssueItem>>;
+
 /// <summary>INV3-W AF-1: a null <see cref="DocType"/> finds the document by id alone (<c>GET /api/inventory/documents/{id}</c>);
 /// a document whose type the caller may not view answers 404, like one out of scope.</summary>
 public sealed record GetDocumentQuery(string? DocType, Guid Id) : IQuery<DocumentDetail>;

@@ -52,7 +52,7 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
         orders.MapPost("/{id:guid}/lines", async (
             Guid id, LineRequest request, ICommandHandler<AddPurchaseOrderLineCommand, Guid> handler, CancellationToken ct) =>
         {
-            Result<Guid> result = await handler.HandleAsync(new AddPurchaseOrderLineCommand(id, request.ProductId, request.Quantity, request.Notes), ct);
+            Result<Guid> result = await handler.HandleAsync(new AddPurchaseOrderLineCommand(id, request.ProductId, request.Quantity, request.Notes, request.UomId), ct);
             return result.Match(lineId => Results.Created($"/api/inventory/purchase-orders/{id}", new { id = lineId }), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.PurchaseOrders.Manage);
 
@@ -95,7 +95,8 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
 
     private sealed record UpdateHeaderRequest(Guid WarehouseId, Guid? SupplierId, string? Notes);
 
-    private sealed record LineRequest(Guid ProductId, decimal Quantity, string? Notes);
+    /// <summary>INV3-W AF-9: <see cref="UomId"/> (the line unit; null = the item's stock unit) was dropped before.</summary>
+    private sealed record LineRequest(Guid ProductId, decimal Quantity, string? Notes, Guid? UomId = null);
 
     private sealed record LineUpdateRequest(decimal Quantity, string? Notes);
 

@@ -5238,6 +5238,12 @@ C8) - take the `pg_dump` first.** The INV2, CAT and UOM sections above describe 
     match `Doc.NotFound`.
   - **AF-10:** `/reports/stock-balance` takes `itemIds` (≤ 200; a template's id takes in its variants), same gate. The
     item list's balance column and the item page's per-warehouse balances (`groupBy=warehouse`) read it.
+  - **AF-4:** `GET /api/inventory/families/{familyId}/issues` (`StockEntries.View`, INV2's by-family gate): a family's
+    submitted and cancelled issues and their returns, **org-wide** (no warehouse scope - a family's history spans every
+    warehouse; handler-class AMS0002 pragma, the INV2 `GetFamilyIssueHistoryHandler` exemption ported), drafts left out,
+    quantity and value from the document's own ledger rows. Optional paging: send `page` with `pageSize`.
+  - **AF-9:** `POST /purchase-orders/{id}/lines` passes `uomId` (the line unit; null = the stock unit); the endpoint's request
+    record dropped it before.
   - **AF-6:** the lending register works again for an item that already has units or stock history in the warehouse. It
     stays an OB, but the OB history rule (`OpeningBalance.ItemHasHistory`) is skipped for register only:
     `SubmitDocumentHandler.AllowOpeningOverHistory` is an `init` property set by `RegisterLendableUnitsHandler` alone, so

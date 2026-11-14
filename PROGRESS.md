@@ -19176,3 +19176,21 @@ empty on the fresh database ✔; CLAUDE.md `## INV3` ✔; this PROGRESS with the
 - The API's own INV2 lending proofs (`tools/proofs/lending/l2` … `fix3`) are not ported: `scripts/kproof/inv3/lending.mjs`
   replaced them at P4, and they still call INV2 routes.
 - Proof: the web's `inv3w4` builds its world with it (18/18) - see the web's PROGRESS `## INV3-W4`.
+
+## INV3-W AF-4 + AF-9 - a family's issues org-wide; the PO line unit (2026-11-14)
+
+- **AF-4 (WC2):** `GET /api/inventory/families/{familyId}/issues`, `StockEntries.View`. INV2's family history
+  (`/stock-entries/by-family`) was org-wide; V3 had only the warehouse-scoped `/stock-issues?familyId=`, so a keeper of
+  another warehouse would lose the family's history on the family page. Returns submitted and cancelled issues to the family
+  and the returns of them (drafts left out), newest first, with the warehouse, lines, quantity and value from the
+  document's own non-reversal ledger rows, and whether a proof is attached. AMS0002: one handler-class pragma
+  (`GetFamilyIssuesHandler`), the INV2 exemption ported - Inventory's handler-class count stays within its ceiling.
+- **AF-9:** `POST /purchase-orders/{id}/lines` now passes `uomId` to `AddPurchaseOrderLineCommand` (it already had the
+  field; the endpoint's `LineRequest` dropped it).
+- **Proofs** (`webaf`, live):
+  - AF-4.1: a Storekeeper who keeps no warehouse gets 0 rows from `/stock-issues?familyId&warehouseId` and, from the new
+    route, the issue (`-3`, value `-15`) and its return (`+1`, `5`), never the draft; the issue names its warehouse;
+    `page=0&pageSize=1` gives one row; a FinanceManager gets 403.
+  - AF-9.1: a line added with a box unit (factor 6) reads back `uomId = box`, `conversionFactor = 6`; a line with no unit
+    reads the stock unit.
+- **Suites:** masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 14/14. Build `-warnaserror` 0; format 0.

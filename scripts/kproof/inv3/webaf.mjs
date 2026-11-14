@@ -1,7 +1,7 @@
 // INV3-W: the API follow-ups the web V3 plan needed (AF-1 … AF-9), one proof group per follow-up, each added in the
 // session that built it. Run: node scripts/kproof/inv3/run.mjs webaf
 import { api, eq, ok, request, suite, userToken } from '../proofs/lib.mjs';
-import { expectError, group, plainItem, roleOnlyUser, supplier, tag, unit, attribute } from './inv3lib.mjs';
+import { expectError, families, group, plainItem, roleOnlyUser, supplier, tag, unit, attribute } from './inv3lib.mjs';
 
 const line = (itemId, qty, extra = {}) => ({
   itemId, uomId: null, qty, rate: null, countedQty: null, returnAgainstLineId: null, purchaseOrderLineId: null,
@@ -203,6 +203,54 @@ export default async function webaf(admin) {
       header: header({ targetWarehouseId: wh6 }), lines: [line(bed, 1, { rate: 500, autoNumber: true })],
     });
     await expectError('POST', `/api/inventory/opening-balances/${ob.id}/submit`, admin, {}, 409, 'OpeningBalance.ItemHasHistory');
+  });
+
+  // ---- AF-4: a family's issues across every warehouse (no warehouse scope); drafts left out; a return listed ----
+  await s.proof('AF-4.1', '/families/{id}/issues: org-wide for a StockEntries.View holder who keeps no warehouse; drafts left out; the return listed', async () => {
+    const [fam] = await families(admin, 1);
+    const wh4 = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPW-F-${t}`, nameAr: `KPROOF مخزن أسرة ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF' })).id;
+    const rice = await plainItem(admin, `KPROOF أرز أسرة ${t}`, g, piece, `KPW-R-${t}`);
+    const pr = await api('POST', '/api/inventory/purchase-receipts', admin, {
+      header: header({ targetWarehouseId: wh4, receiptKind: 'Donation', supplierId: donor }), lines: [line(rice, 10, { rate: 5 })],
+    });
+    await api('POST', `/api/inventory/purchase-receipts/${pr.id}/submit`, admin, {});
+    const si = await api('POST', '/api/inventory/stock-issues', admin, {
+      header: header({ sourceWarehouseId: wh4, issueTo: 'Family', familyId: fam }), lines: [line(rice, 3)],
+    });
+    await api('POST', `/api/inventory/stock-issues/${si.id}/submit`, admin, {});
+    const draft = await api('POST', '/api/inventory/stock-issues', admin, {
+      header: header({ sourceWarehouseId: wh4, issueTo: 'Family', familyId: fam }), lines: [line(rice, 1)],
+    });
+    const ret = await api('POST', `/api/inventory/stock-issues/${si.id}/return`, admin, {});
+    const rd = await api('GET', `/api/inventory/stock-issues/${ret.id}`, admin);
+    await api('PUT', `/api/inventory/stock-issues/${ret.id}/lines`, admin, { lines: [line(rice, 1, { returnAgainstLineId: rd.lines[0].returnAgainstLineId })] });
+    await api('POST', `/api/inventory/stock-issues/${ret.id}/submit`, admin, {});
+    const outsider = await userToken(admin, await roleOnlyUser(admin, 'Storekeeper', 'storekeeper-nokeep'));
+    const scoped = await api('GET', `/api/inventory/stock-issues?familyId=${fam}&warehouseId=${wh4}`, outsider);
+    eq(scoped.length, 0, 'the scoped list hides another warehouse\'s issue');
+    const rows = await api('GET', `/api/inventory/families/${fam}/issues?pageSize=200`, outsider);
+    const mine = rows.filter((r) => [si.id, ret.id, draft.id].includes(r.id));
+    eq(mine.map((r) => `${r.number}:${r.isReturn}:${r.qty}:${r.value}`).sort().join(' '),
+      [`${si.number}:false:-3:-15`, `${ret.number}:true:1:5`].sort().join(' '), 'the issue (-3) and its return (+1), never the draft');
+    eq(mine.find((r) => r.id === si.id).warehouseId, wh4, 'the issue names its warehouse');
+    const sk = await userToken(admin, await roleOnlyUser(admin, 'InventoryManager', 'im-af4'));
+    ok((await api('GET', `/api/inventory/families/${fam}/issues?page=0&pageSize=1`, sk)).length === 1, 'page=0&pageSize=1 gives one row');
+    await expectError('GET', `/api/inventory/families/${fam}/issues`, await userToken(admin, await roleOnlyUser(admin, 'FinanceManager', 'fm-af4')), undefined, 403);
+  });
+
+  // ---- AF-9: the purchase-order line keeps its unit ----
+  await s.proof('AF-9.1', 'POST /purchase-orders/{id}/lines keeps uomId; the factor is frozen on the line', async () => {
+    const box = await unit(admin, `KPROOF علبة ${t}`, `bx${t}`.slice(0, 10), false);
+    const cups = await plainItem(admin, `KPROOF أكواب ${t}`, g, piece, `KPW-CUP-${t}`);
+    await api('POST', `/api/inventory/items/${cups}/uoms`, admin, { uomId: box, factor: 6 });
+    const po9 = (await api('POST', '/api/inventory/purchase-orders', admin, { warehouseId: wh, supplierId: vendor, notes: 'KPROOF' })).id;
+    await api('POST', `/api/inventory/purchase-orders/${po9}/lines`, admin, { productId: cups, quantity: 2, notes: null, uomId: box });
+    await api('POST', `/api/inventory/purchase-orders/${po9}/lines`, admin, { productId: tea, quantity: 3, notes: null });
+    const d = await api('GET', `/api/inventory/purchase-orders/${po9}`, admin);
+    const c = d.lines.find((l) => l.productId === cups);
+    const te = d.lines.find((l) => l.productId === tea);
+    eq(`${c.uomId}:${c.conversionFactor}`, `${box}:6`, 'the box unit and its factor');
+    eq(te.uomId, piece, 'no unit given = the stock unit');
   });
 
   return s.results;
