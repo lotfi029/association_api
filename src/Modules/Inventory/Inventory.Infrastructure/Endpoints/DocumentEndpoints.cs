@@ -46,8 +46,9 @@ internal sealed class DocumentEndpoints : IEndpoint
             g.MapGet("/", async (
                 IQueryHandler<GetDocumentsQuery, IReadOnlyList<DocumentSummary>> handler, HttpContext http, CancellationToken ct,
                 string? status = null, Guid? warehouseId = null, DateOnly? from = null, DateOnly? to = null, string? search = null,
-                Guid? supplierId = null, Guid? familyId = null, bool? isReturn = null, int? page = null, int? pageSize = null) =>
-                (await handler.HandleAsync(new GetDocumentsQuery(type, status, warehouseId, from, to, search, supplierId, familyId, isReturn, page, pageSize), ct))
+                Guid? supplierId = null, Guid? familyId = null, bool? isReturn = null, int? page = null, int? pageSize = null,
+                Guid? purchaseOrderId = null, string? receiptKind = null) =>
+                (await handler.HandleAsync(new GetDocumentsQuery(type, status, warehouseId, from, to, search, supplierId, familyId, isReturn, page, pageSize, purchaseOrderId, receiptKind), ct))
                     .Match(list => ListResults.Ok(list, http), r => r.ToProblem()))
                 .RequirePermission(view);
 
@@ -142,9 +143,17 @@ internal sealed class DocumentEndpoints : IEndpoint
         app.MapGet("/api/inventory/documents", async (
             IQueryHandler<GetDocumentsQuery, IReadOnlyList<DocumentSummary>> handler, HttpContext http, CancellationToken ct,
             string? docType = null, string? status = null, Guid? warehouseId = null, DateOnly? from = null, DateOnly? to = null, string? search = null,
-            Guid? supplierId = null, Guid? familyId = null, bool? isReturn = null, int? page = null, int? pageSize = null) =>
-            (await handler.HandleAsync(new GetDocumentsQuery(docType, status, warehouseId, from, to, search, supplierId, familyId, isReturn, page, pageSize), ct))
+            Guid? supplierId = null, Guid? familyId = null, bool? isReturn = null, int? page = null, int? pageSize = null,
+            Guid? purchaseOrderId = null, string? receiptKind = null) =>
+            (await handler.HandleAsync(new GetDocumentsQuery(docType, status, warehouseId, from, to, search, supplierId, familyId, isReturn, page, pageSize, purchaseOrderId, receiptKind), ct))
                 .Match(list => ListResults.Ok(list, http), r => r.ToProblem()))
+            .RequireAnyPermission(InventoryPermissions.StockEntries.View, InventoryPermissions.StockCounts.View, InventoryPermissions.OpeningBalances.View)
+            .WithTags("Inventory.Documents");
+
+        // INV3-W AF-1 (WC1): one document by id, whatever its type - the search and activity links carry no type. Any of the
+        // five View permissions passes the route; the handler answers 404 for a type the caller can't view.
+        app.MapGet("/api/inventory/documents/{id:guid}", async (Guid id, IQueryHandler<GetDocumentQuery, DocumentDetail> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetDocumentQuery(null, id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequireAnyPermission(InventoryPermissions.StockEntries.View, InventoryPermissions.StockCounts.View, InventoryPermissions.OpeningBalances.View)
             .WithTags("Inventory.Documents");
 

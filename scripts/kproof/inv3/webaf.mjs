@@ -1,7 +1,17 @@
 // INV3-W: the API follow-ups the web V3 plan needed (AF-1 … AF-9), one proof group per follow-up, each added in the
 // session that built it. Run: node scripts/kproof/inv3/run.mjs webaf
 import { api, eq, ok, request, suite, userToken } from '../proofs/lib.mjs';
-import { expectError, group, plainItem, roleOnlyUser, tag, unit, attribute } from './inv3lib.mjs';
+import { expectError, group, plainItem, roleOnlyUser, supplier, tag, unit, attribute } from './inv3lib.mjs';
+
+const line = (itemId, qty, extra = {}) => ({
+  itemId, uomId: null, qty, rate: null, countedQty: null, returnAgainstLineId: null, purchaseOrderLineId: null,
+  serialNumbers: null, autoNumber: false, unitIds: null, notes: null, ...extra,
+});
+const header = (h) => ({
+  postingDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date()), sourceWarehouseId: null,
+  targetWarehouseId: null, receiptKind: null, supplierId: null, issueTo: null, familyId: null, beneficiaryId: null,
+  purchaseOrderId: null, reason: null, referenceNumber: null, notes: 'KPROOF INV3-W', ...h,
+});
 
 export default async function webaf(admin) {
   const s = suite('inv3-webaf');
@@ -49,6 +59,51 @@ export default async function webaf(admin) {
     ok(Array.isArray((await api('GET', '/api/inventory/reports/stock-ledger?pageSize=1', sk)).rows), 'stock-ledger');
     await expectError('GET', '/api/inventory/reports/issues-by-family', sk, undefined, 403);
     await expectError('GET', '/api/inventory/reports/stock-balance?format=csv', sk, undefined, 403, 'Report.ExportNotPermitted');
+  });
+
+  // ---- AF-1 + AF-5: one document by id whatever its type; the PO and receipt-kind filters; the reason on a row ----
+  const wh = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPW-WH-${t}`, nameAr: `KPROOF مخزن ويب ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF' })).id;
+  const skUser = await roleOnlyUser(admin, 'Storekeeper', 'storekeeper');
+  await api('POST', `/api/inventory/warehouses/${wh}/keepers`, admin, { employeeId: skUser.id });
+  const tea = await plainItem(admin, `KPROOF شاي ويب ${t}`, g, piece, `KPW-TEA-${t}`);
+  const vendor = await supplier(admin, true);
+  const donor = await supplier(admin, false);
+  const po = (await api('POST', '/api/inventory/purchase-orders', admin, { warehouseId: wh, supplierId: vendor, notes: 'KPROOF' })).id;
+  const poLine = (await api('POST', `/api/inventory/purchase-orders/${po}/lines`, admin, { purchaseOrderId: po, productId: tea, quantity: 10, notes: null })).id;
+  await api('PUT', `/api/inventory/purchase-orders/${po}/send`, admin, {}, [200, 204]);
+  const prPo = await api('POST', '/api/inventory/purchase-receipts', admin, {
+    header: header({ targetWarehouseId: wh, receiptKind: 'Purchase', supplierId: vendor, purchaseOrderId: po }),
+    lines: [line(tea, 4, { rate: 7.5, purchaseOrderLineId: poLine })],
+  });
+  const prDon = await api('POST', '/api/inventory/purchase-receipts', admin, {
+    header: header({ targetWarehouseId: wh, receiptKind: 'Donation', supplierId: donor }), lines: [line(tea, 6, { rate: 7 })],
+  });
+  const sa = await api('POST', '/api/inventory/stock-adjustments', admin, { header: header({ targetWarehouseId: wh, reason: 'جرد دوري' }), lines: [] });
+
+  await s.proof('AF-1.1', 'GET /documents/{id}: any type for Admin; a StockEntries-only keeper gets 200 on a PR and 404 (never 403) on an SA', async () => {
+    eq((await api('GET', `/api/inventory/documents/${sa.id}`, admin)).header.docType, 'StockAdjustment', 'admin reads the SA by id');
+    eq((await api('GET', `/api/inventory/documents/${prPo.id}`, admin)).header.docType, 'PurchaseReceipt', 'admin reads the PR by id');
+    const sk = await userToken(admin, skUser);
+    eq((await api('GET', `/api/inventory/documents/${prPo.id}`, sk)).header.number, prPo.number, 'keeper reads the PR');
+    await expectError('GET', `/api/inventory/documents/${sa.id}`, sk, undefined, 404, 'Doc.NotFound');
+    await expectError('GET', `/api/inventory/documents/${crypto.randomUUID()}`, sk, undefined, 404, 'Doc.NotFound');
+  });
+
+  await s.proof('AF-1.2', '/documents lists only the types the caller may view (G5): the keeper sees the PRs, never the SA', async () => {
+    const sk = await userToken(admin, skUser);
+    const rows = await api('GET', `/api/inventory/documents?warehouseId=${wh}`, sk);
+    ok(rows.some((r) => r.id === prPo.id), 'the PR is listed');
+    ok(!rows.some((r) => r.id === sa.id), 'the SA is not listed');
+  });
+
+  await s.proof('AF-5.1', 'purchaseOrderId and receiptKind narrow the PR list; a bad receiptKind is 400; an SA row carries its reason', async () => {
+    const byPo = await api('GET', `/api/inventory/purchase-receipts?purchaseOrderId=${po}`, admin);
+    eq(byPo.map((r) => r.id).join(), prPo.id, 'only the PO-linked receipt');
+    const donations = await api('GET', `/api/inventory/purchase-receipts?warehouseId=${wh}&receiptKind=Donation`, admin);
+    eq(donations.map((r) => r.id).join(), prDon.id, 'only the donation');
+    await expectError('GET', '/api/inventory/purchase-receipts?receiptKind=Gift', admin, undefined, 400);
+    const sas = await api('GET', `/api/inventory/stock-adjustments?warehouseId=${wh}`, admin);
+    eq(sas.find((r) => r.id === sa.id)?.reason, 'جرد دوري', 'the SA row reason');
   });
 
   return s.results;

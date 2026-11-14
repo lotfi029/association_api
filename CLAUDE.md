@@ -5223,5 +5223,10 @@ C8) - take the `pg_dump` first.** The INV2, CAT and UOM sections above describe 
   - **AF-7:** `Inventory.Stock.View` also reads `/reports/stock-balance` and `/reports/low-stock`, and
     `Inventory.Transactions.View` reads `/reports/stock-ledger`. They replaced `/stock` and `/transactions`, so the
     Storekeeper keeps INV2's reads. CSV still needs `Reports.Export`.
+  - **AF-1:** `GET /api/inventory/documents/{id}` reads any type by id (search and activity links carry no type). The gate
+    is any of the three document View permissions; a type the caller can't view answers 404 `Doc.NotFound`, never 403.
+    `GetDocumentQuery.DocType` is nullable for it.
+  - **AF-5:** the document lists also take `purchaseOrderId` and `receiptKind` (Purchase|Donation). `DocumentSummary`
+    gains `reason`, appended last. `/documents` already listed only the types the caller may view.
   - **Role proofs use `inv3lib.roleOnlyUser`** (`kproof.inv3w.<key>@local`, one role, no override). The dev role users
     collect per-user overrides from earlier proofs; the Storekeeper holds `Reports.View` and `StockCounts.*` that way.

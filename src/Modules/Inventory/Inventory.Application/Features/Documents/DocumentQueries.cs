@@ -29,6 +29,7 @@ internal sealed class GetDocumentsValidator : AbstractValidator<GetDocumentsQuer
         RuleFor(q => q.DocType).Must(t => t is null || DocTypes.TryParse(t, out _)).WithMessage("نوع المستند غير صحيح.");
         RuleFor(q => q.Status).Must(t => t is null || Enum.TryParse(t, true, out DocStatus st) && Enum.IsDefined(st)).WithMessage("الحالة غير صحيحة.");
         RuleFor(q => q.Search).MaximumLength(100);
+        RuleFor(q => q.ReceiptKind).Must(k => k is null || Enum.TryParse(k, true, out ReceiptKind rk) && Enum.IsDefined(rk)).WithMessage("نوع الاستلام: شراء أو تبرع.");
         RuleFor(q => q).Must(q => q.From is null || q.To is null || q.From <= q.To).WithMessage("بداية الفترة بعد نهايتها.");
         this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
     }
@@ -83,6 +84,16 @@ internal sealed class GetDocumentsHandler(InventoryDbContext db, IWarehouseConte
             docs = docs.Where(d => d.IsReturn == isReturn);
         }
 
+        if (query.PurchaseOrderId is { } purchaseOrderId)
+        {
+            docs = docs.Where(d => d.PurchaseOrderId == purchaseOrderId);
+        }
+
+        if (Enum.TryParse(query.ReceiptKind, true, out ReceiptKind receiptKind))
+        {
+            docs = docs.Where(d => d.ReceiptKind == receiptKind);
+        }
+
         if (LikePattern.Contains(query.Search) is { } pattern)
         {
             docs = docs.Where(d => EF.Functions.ILike(d.Number, pattern, LikePattern.EscapeChar)
@@ -97,7 +108,7 @@ internal sealed class GetDocumentsHandler(InventoryDbContext db, IWarehouseConte
                 d.IsReturn, d.ReturnAgainstId, d.AmendedFromId,
                 db.StockDocumentItems.Count(l => l.DocumentId == d.Id),
                 db.StockDocumentItems.Where(l => l.DocumentId == d.Id).Sum(l => l.Amount),
-                d.CreatedByEmployeeId, d.CreatedAtUtc, d.SubmittedAtUtc))
+                d.CreatedByEmployeeId, d.CreatedAtUtc, d.SubmittedAtUtc, d.Reason))
             .ToPagedListAsync(query.Page, query.PageSize, ct);
         return Result.Success<IReadOnlyList<DocumentSummary>>(page);
     }
@@ -108,14 +119,20 @@ internal sealed class GetDocumentHandler(InventoryDbContext db, IWarehouseContex
 {
     public async Task<Result<DocumentDetail>> HandleAsync(GetDocumentQuery query, CancellationToken ct = default)
     {
-        if (!DocTypes.TryParse(query.DocType, out DocType type))
+        IQueryable<StockDocument> scoped = db.StockDocuments.AsNoTracking().ApplyWarehouseScope(warehouses).Where(x => x.Id == query.Id && x.IsActive);
+        if (query.DocType is not null)
         {
-            return Result.Failure<DocumentDetail>(StockErrors.DocNotFound);
+            if (!DocTypes.TryParse(query.DocType, out DocType type))
+            {
+                return Result.Failure<DocumentDetail>(StockErrors.DocNotFound);
+            }
+
+            scoped = scoped.Where(x => x.DocType == type);
         }
 
-        StockDocument? d = await db.StockDocuments.AsNoTracking().ApplyWarehouseScope(warehouses)
-            .FirstOrDefaultAsync(x => x.Id == query.Id && x.IsActive && x.DocType == type, ct);
-        if (d is null)
+        StockDocument? d = await scoped.FirstOrDefaultAsync(ct);
+        // AF-1 (WC1): by id alone, a type the caller can't view is as unknown as one out of scope - 404, never 403.
+        if (d is null || query.DocType is null && !user.HasPermission(DocTypes.For(d.DocType).View))
         {
             return Result.Failure<DocumentDetail>(StockErrors.DocNotFound);
         }
@@ -170,7 +187,7 @@ internal sealed class GetDocumentHandler(InventoryDbContext db, IWarehouseContex
         DocumentSummary summary = new(
             d.Id, d.Number, d.DocType.ToString(), d.Status.ToString(), d.PostingDate, d.SourceWarehouseId, d.TargetWarehouseId,
             d.ReceiptKind?.ToString(), d.SupplierId, d.IssueTo?.ToString(), d.FamilyId, d.IsReturn, d.ReturnAgainstId, d.AmendedFromId,
-            lines.Count, lines.Sum(x => x.l.Amount), d.CreatedByEmployeeId, d.CreatedAtUtc, d.SubmittedAtUtc);
+            lines.Count, lines.Sum(x => x.l.Amount), d.CreatedByEmployeeId, d.CreatedAtUtc, d.SubmittedAtUtc, d.Reason);
         return new DocumentDetail(
             summary, d.BeneficiaryId, d.PurchaseOrderId, d.Reason, d.ShortfallReason, d.ReferenceNumber, d.Notes, d.CancelReason, d.SeasonId, twoStep,
             [.. lines.Select(x => new DocumentLine(

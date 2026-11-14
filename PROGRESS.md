@@ -19078,3 +19078,22 @@ empty on the fresh database ✔; CLAUDE.md `## INV3` ✔; this PROGRESS with the
     reports therefore come from AF-7.
 - **The full runner, re-run:** masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 4/4.
 - **Gates:** build `-warnaserror` 0 warnings; `format-check.sh` 0; `check-resx.mjs Inventory`: 189 codes, 0 missing.
+
+## INV3-W AF-1 + AF-5 - web V3 follow-ups (2026-11-14)
+
+- **AF-1:** `GET /api/inventory/documents/{id}`.
+  - The gate is `RequireAnyPermission(StockEntries.View, StockCounts.View, OpeningBalances.View)`.
+  - The document is loaded within the warehouse scope.
+  - A type the caller can't view answers 404 `Doc.NotFound` (WC1).
+- **AF-5:**
+  - the five lists and `/documents` take `purchaseOrderId` and `receiptKind`; a bad `receiptKind` is 400;
+  - `DocumentSummary.reason` is appended, on the rows and the detail.
+- **Proofs** (`run.mjs webaf`, observed: `webaf: 7/7 pass`):
+  - AF-1.1: Admin reads the SA and the PR by id; a role-only Storekeeper who keeps the warehouse gets 200 on the PR,
+    404 `Doc.NotFound` on the SA and 404 on an unknown id;
+  - AF-1.2: `/documents` lists the PR but never the SA for that keeper;
+  - AF-5.1: `purchaseOrderId` returns only the PO-linked receipt, and `receiptKind=Donation` only the donation;
+    `receiptKind=Gift` is 400; an SA row carries `reason` «جرد دوري».
+- **Recorded for the web:** an SA names its warehouse in `targetWarehouseId` (`Doc.WarehouseRequired` otherwise),
+  like OB and PR. SI uses `sourceWarehouseId`; ST uses both.
+- **Gates:** build `-warnaserror` 0; `format-check.sh` 0.

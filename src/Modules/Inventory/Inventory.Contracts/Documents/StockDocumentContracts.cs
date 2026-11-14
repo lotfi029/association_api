@@ -27,7 +27,7 @@ public sealed record DocumentAttachment(Guid Id, string Kind, string OriginalNam
 public sealed record DocumentSummary(
     Guid Id, string Number, string DocType, string Status, DateOnly PostingDate, Guid? SourceWarehouseId, Guid? TargetWarehouseId,
     string? ReceiptKind, Guid? SupplierId, string? IssueTo, Guid? FamilyId, bool IsReturn, Guid? ReturnAgainstId, Guid? AmendedFromId,
-    int LineCount, decimal? TotalValue, Guid? CreatedByEmployeeId, DateTime CreatedAtUtc, DateTime? SubmittedAtUtc);
+    int LineCount, decimal? TotalValue, Guid? CreatedByEmployeeId, DateTime CreatedAtUtc, DateTime? SubmittedAtUtc, string? Reason = null);
 
 public sealed record DocumentDetail(
     DocumentSummary Header, Guid? BeneficiaryId, Guid? PurchaseOrderId, string? Reason, string? ShortfallReason, string? ReferenceNumber,
@@ -43,11 +43,15 @@ public sealed record DocumentPreview(bool CanSubmit, IReadOnlyList<DocumentPrevi
 
 public sealed record DocumentCreated(Guid Id, string Number, string Status);
 
+/// <summary>INV3-W AF-5: <see cref="PurchaseOrderId"/> (PR receipts against one PO) and <see cref="ReceiptKind"/>
+/// (Purchase | Donation) narrow the list too.</summary>
 public sealed record GetDocumentsQuery(
     string? DocType, string? Status, Guid? WarehouseId, DateOnly? From, DateOnly? To, string? Search, Guid? SupplierId, Guid? FamilyId,
-    bool? IsReturn, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<DocumentSummary>>;
+    bool? IsReturn, int? Page = null, int? PageSize = null, Guid? PurchaseOrderId = null, string? ReceiptKind = null) : IQuery<IReadOnlyList<DocumentSummary>>;
 
-public sealed record GetDocumentQuery(string DocType, Guid Id) : IQuery<DocumentDetail>;
+/// <summary>INV3-W AF-1: a null <see cref="DocType"/> finds the document by id alone (<c>GET /api/inventory/documents/{id}</c>);
+/// a document whose type the caller may not view answers 404, like one out of scope.</summary>
+public sealed record GetDocumentQuery(string? DocType, Guid Id) : IQuery<DocumentDetail>;
 
 public sealed record PreviewDocumentQuery(string DocType, Guid Id) : IQuery<DocumentPreview>;
 
