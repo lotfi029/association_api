@@ -14,3 +14,11 @@ public sealed record KitchenDevLine(Guid Id, decimal Qty);
 public sealed record KitchenDevStockResult(Guid? DocumentId, string? Number, string? Status, IReadOnlyList<KitchenDevPostedLine> Lines);
 
 public sealed record KitchenDevPostedLine(Guid DocumentLineId, Guid ItemId, decimal Qty, decimal Rate, decimal Value, decimal? SentQty);
+
+/// <summary>KV2-K5 (D-13, Development only): stands in for K6/K7 so the planning rules can be proved before runs exist - adds
+/// <see cref="Servings"/> produced servings to an existing line (<see cref="LineId"/>) or to a new approved request + line of
+/// the meal (optionally linked to an operational plan), then runs the late-production hook. K7 re-proves the same with real runs.</summary>
+public sealed record KitchenDevProductionCommand(
+    Guid SeasonId, Guid MealId, Guid? OperationalPlanId, Guid? LineId, int Servings, DateOnly? PlannedDate) : ICommand<KitchenDevProductionResult>;
+
+public sealed record KitchenDevProductionResult(Guid RequestId, Guid LineId, string LineNumber, int ProducedServings);

@@ -4,6 +4,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Dev;
+using Kitchen.Contracts.Planning;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -30,6 +31,20 @@ internal sealed class KitchenDevEndpoints : IEndpoint
         {
             Result<KitchenDevStockResult> result = await handler.HandleAsync(command, ct);
             return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Kitchens.OperateAll);
+
+        // KV2-K5 (D-13): production stand-in until K6/K7.
+        dev.MapPost("/production", async (KitchenDevProductionCommand command, ICommandHandler<KitchenDevProductionCommand, KitchenDevProductionResult> handler, CancellationToken ct) =>
+        {
+            Result<KitchenDevProductionResult> result = await handler.HandleAsync(command, ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Kitchens.OperateAll);
+
+        // KV2-K5 (D7): the plan-end job's logic as of a date.
+        dev.MapPost("/jobs/plan-end", async (DateOnly asOf, ICommandHandler<RunPlanEndCommand, int> handler, CancellationToken ct) =>
+        {
+            Result<int> result = await handler.HandleAsync(new RunPlanEndCommand(asOf), ct);
+            return result.Match(changed => Results.Ok(new { changed }), r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Kitchens.OperateAll);
     }
 }

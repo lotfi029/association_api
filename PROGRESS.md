@@ -19404,3 +19404,42 @@ destination School→Hospital, inactive, bad type 400; K4.8 `store … requireRe
 `Warehouse.KitchenStoreExists`, receiving off 409; K4.9 description round-trip, cancel (empty reason 400), status Cancelled, activate
 409 `Season.Closed`; K4.10 «أرز بالدجاج» per serving 0.15 / 0.25 / 0.02 / 0.03. k3 re-run 8/8.
 **Gates:** build 0; format 0; resx 0 missing; domain-throws ok; ledgers OK; lock ok. **INV3:** 7/7, 9/9, 6/6, 14/14, 7/7, 15/15.
+
+## KV2-K5 — planning: meal plans, operational plans, §8 figures, D7 job (2026-11-14)
+
+- **Routes** (`Kitchen.Infrastructure/Endpoints/PlanningEndpoints.cs`, `Kitchen.Plans.*`): `GET /api/kitchen/seasons/{id}/planning`
+  (MP-6: season totals + one row per meal plan → its operational plans → their lines, plus unplanned lines), `GET /api/kitchen/schedule`
+  (OP-10, ≤ 366 days), `POST /api/kitchen/meal-plans`, `GET /meal-plans/{id}`, `/history`, `PUT /meal-plans/{id}/target` (reason
+  required, D3: any value), `/api/kitchen/operational-plans` (list with kitchen/season/meal/status/period filters, detail with lines,
+  history, create, update, `approve`, `cancel`, `missed-reason`). View reads; Create creates; Update edits, target, missed reason;
+  Approve approves and cancels.
+- **One calculator:** `Kitchen.Infrastructure/Planning/PlanFigures` (§8.1 `ForPlan`, §8.2 `ForMealPlan`); every read goes through it
+  via the set-based `PlanningReader` (a fixed number of queries per read). Season totals = sums of the meal-plan figures.
+- **One evaluator:** `PlanEvaluator.EndDueAsync` (D7: open plans whose end date is before `asOf` end - Completed when actual ≥ planned,
+  else Closed with missed frozen + `PeriodEnded`; idempotent; per kitchen under `KitchenReadinessLock`, id order) and
+  `ReevaluateAsync` (late production: Closed → Completed when the actual reaches the plan, back to Closed after a run delete; final once
+  the season is Closed). `PlanEndJob` (BackgroundService, 1-minute tick, once per Cairo day from 00:30, catches up after a restart, one
+  transaction per run). Season close now runs `EndDueAsync(force)` for its season first (SE-5).
+- **Meal plans:** `MealPlans.EnsureAsync` auto-creates the meal plan (`AutoAdded`, no target) the first time an operational plan (and,
+  from K6, a line) needs it; history rows `Added` / `AutoAdded` / `TargetChanged` (old, new, reason, employee).
+- **Line history:** `ProductionLineStatusHistoryHandler` is the one writer of `ProductionLineStatusHistory` (domain event, system changes
+  carry no employee).
+- **Dev routes (Development only, Admin):** `POST /api/kitchen/dev/jobs/plan-end?asOf=` (the job's logic) and `POST /api/kitchen/dev/production`
+  (**D-13**: a stand-in for K6/K7 - creates an approved request + line, or adds to an existing line, and adds produced servings, then runs
+  the late-production hook; K7 re-proves §8.4 with real runs). `scripts/kproof/kv2/prod-probe.sh` boots a second instance under
+  `ASPNETCORE_ENVIRONMENT=Production` on :5291 to prove the 404.
+- **Numbers:** `KOP_000001` (the helper adds the `_`; a first run produced `KOP__000001` rows in dev, KPROOF data, left as is - BR-007).
+- No new permission, no migration, no new error code (all K2's).
+
+**`node scripts/kproof/kv2/run.mjs k5`:** 10/10 - K5.0 `KOP_000005: meal plan … history AutoAdded`, a second meal plan 409
+`MealPlan.Exists`; K5.1 `A KOP_000006 InProgress {"planned":3000,"actual":2000,"open":1000,"missed":0,"overPlan":0,"executionPercent":66.7};
+meal plan 10000|3000|2000|0|1000|0`; K5.2 `10000|5000|2000|0|3000|0`; K5.3 `10000|5000|2500|500|3000|0`, committed 5500, remaining
+7500 / 4500; K5.4 `job changed 1, rerun 0; A Closed missed 1000 reason PeriodEnded; 10000|5000|2500|500|2000|1000`, history note
+«انتهت مدة الخطة», B still Approved, editing A 409 `Plan.NotEditable`; K5.5 B InProgress with over plan 600 and open 0 before its end,
+then `Completed|0|130`, `10000|5000|5100|500|0|1000`; K5.6 no reason 400, `4000|5000|5100|500|0|1000 overTarget 1100 achievement 127.5%
+below true`, history `Added:>10000,TargetChanged:10000>4000`; K5.7 reason category on Closed A, a late 1,000 on A's line → `A Completed
+actual 3000 missed 0`, missed reason then 409 `Plan.MissedReasonNotAllowed`; K5.8 InProgress quantity edit 409 `Plan.QuantityLocked`,
+dates edit ok, cancel `Cancelled|400|600|Cancelled`, schedule 4 lines in date order, season totals `6500|600|2`; K5.9 `Production
+instance: POST /api/kitchen/dev/jobs/plan-end -> 404`. k3 8/8, k4 10/10 re-run.
+**Gates:** build 0 (`-warnaserror`); format 0; resx 0 missing (Kitchen 152); domain-throws ok; ledgers OK; readiness-lock ok.
+**INV3:** masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 15/15.

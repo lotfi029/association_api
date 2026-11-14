@@ -5,9 +5,12 @@ After a restart: read this file, `git log -5`, `git status`, then the plan row o
 
 ## Current
 
-- **Phase:** K4 done → K5 next
-- **Last commit:** `a2ac1a8` KV2-K3 (K4 commit follows)
-- **Next action:** K5 - meal plans (auto-create), operational plans (CRUD, approve, cancel, missed reason, history), the §8 calculator, PlanEndJob (D7) + dev `plan-end?asOf=` route (404 under Production), the late-production hook, planning overview + schedule; `kv2 k5` (BRD §8.4 steps 1–6).
+- **Phase:** K5 done → K6 next
+- **Last commit:** `7173863` KV2-K4 (K5 commit follows)
+- **Next action:** K6 - production requests + lines (meal plan via `MealPlans.EnsureAsync`, plan link + `MarkInProgress`), approve
+  (frozen estimates), supply plan SU-1, material request → ST draft, purchase → `KitchenPurchaseRequested` (+ nullable
+  `ProductionLineId`) + Inventory PO handler (V3), receives → movements, readiness, Extras back on lines; remove
+  `/api/kitchen/production-requests` + extras from the 410 table; `kv2 k6`.
 
 ## Environment (cloud container)
 
@@ -55,6 +58,11 @@ node scripts/kproof/inv3/run.mjs                 # INV3 regression, every phase
   `InventoryModule` by type name (`Assembly.Load("Inventory.Application")`), the `AddModuleCqrs` precedent.
 
 ## Deviations
+
+- **D-13 (K5):** the planning rules are proved before runs exist through a Development-only stand-in,
+  `POST /api/kitchen/dev/production` (approved request + line, produced servings added directly, then the late-production hook).
+  K7 re-proves §8.4 with real runs. The Production 404 of the dev routes is proved by `scripts/kproof/kv2/prod-probe.sh`
+  (a second instance on :5291).
 
 - **D-12 (K3):** V6 implemented as `KitchenCallerWarehouses` + `KitchenCaller` (the kitchen's own documents are never held by the
   store's managed-from mode or the adjustment approval threshold); a Development-only `/api/kitchen/dev/stock` route drives the

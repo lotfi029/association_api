@@ -12,6 +12,7 @@ using Kitchen.Domain.Kitchens;
 using Kitchen.Domain.Seasons;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Planning;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -88,6 +89,9 @@ internal sealed class CloseSeasonHandler(
             return Result.Failure(SeasonErrors.CloseBlocked([.. blockers.Cast<object>()]));
         }
 
+        // KV2-K5 (SE-5, D7): the season's open operational plans end now - the same evaluation as the daily job, final.
+        await PlanEvaluator.EndDueAsync(db, OrganizationCalendar.Today(timeProvider), season.Id, force: true, timeProvider.GetUtcNow().UtcDateTime, ct);
+
         Guid? employeeId = Guid.TryParse(currentUser.UserId, out Guid id) ? id : null;
         Result closed = season.Close(timeProvider.GetUtcNow().UtcDateTime, employeeId, command.Notes?.Trim());
         if (closed.IsFailure)
@@ -100,8 +104,7 @@ internal sealed class CloseSeasonHandler(
         db.Outbox().Enqueue(new KitchenSeasonClosed(Guid.CreateVersion7(), timeProvider.GetUtcNow(), season.KitchenId, season.Id));
         await db.SaveChangesAsync(ct);
 
-        // KV2: the frozen R2 snapshot and the final D7 evaluation of the season's operational plans are written here from
-        // K5/K10 on (plan §C.3 "Season close runs the same evaluation, and the result is final").
+        // KV2: the frozen R2 snapshot is written here from K10 on (the D7 evaluation runs above, K5).
         return Result.Success();
     }
 }

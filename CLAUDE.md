@@ -5370,3 +5370,22 @@ from K2 on.
 - **Masters are org-wide:** meal categories and meals on `Kitchen.Meals.*`, destinations on `Kitchen.Destinations.*` (new, 197 in the
   catalog). An inactive category already on a meal stays on it; a new pick must be active.
 - **A season's own state is checked before its neighbours** (activate refuses a Closed / Cancelled season with `Season.Closed`).
+
+### KV2-K5 corrections (planning)
+
+- **One calculator, one evaluator.** Every planning figure (§8) comes from `Kitchen.Infrastructure/Planning/PlanFigures`
+  (`ForPlan`, `ForMealPlan`) - reports, the close check and the dashboard included; never re-spell Open / Missed / Committed.
+  Every status change of an operational plan from production or dates goes through `PlanEvaluator` (`EndDueAsync` = D7 end,
+  `ReevaluateAsync` = late production / run delete). A run confirm or delete (K7, K9) calls `ReevaluateAsync` for the line's plan
+  AFTER saving the line, under the readiness lock (the checker lists it as a trigger).
+- **D7 is driven by `PlanEndJob`** (once per Cairo day from 00:30, catch-up, one transaction) and, in Development only, by
+  `POST /api/kitchen/dev/jobs/plan-end?asOf=` (Admin). A Production host answers 404 (`scripts/kproof/kv2/prod-probe.sh`).
+  Season close runs `EndDueAsync(force)` for the season first; after that the plans are final.
+- **The meal plan is auto-created** through `MealPlans.EnsureAsync` only (MP-2); history actions `Added`/`AutoAdded`/`TargetChanged`.
+- **`DocumentNumbering.NextAsync` adds the `_` itself** - pass `"KOP"`, never `"KOP_"`.
+- **D-13 (dev production stand-in):** `POST /api/kitchen/dev/production` adds produced servings without runs or stock, for the K5
+  proofs only; real production is K7's runs.
+- **AMS0002 (K5):** no handler-class pragma. Kitchen non-handler list + `PlanEvaluator` (one block: `EndDueAsync`, `ReevaluateAsync`,
+  `ActualAsync` - the system job / season close, or plan ids a scoped caller named), `MealPlans.New` and `MealPlans.EnsureAsync`
+  (the caller passed the season's kitchen gate).
+
