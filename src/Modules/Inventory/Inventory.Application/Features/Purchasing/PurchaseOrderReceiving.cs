@@ -59,7 +59,7 @@ internal static class PurchaseOrderReceiving
         Guid? kitchenId = await KitchenIdAsync(db, order, ct);
         bool closedShort = order.Status == PurchaseOrderStatus.ClosedShort;
         db.Outbox().Enqueue(new PurchaseOrderReceived(
-            Guid.CreateVersion7(), now, order.Id, order.WarehouseId, kitchenId, order.SourceProductionOrderId,
+            Guid.CreateVersion7(), now, order.Id, order.WarehouseId, kitchenId, null, // KV2-K11: no production orders; KitchenLineId carries the line
             order.Status == PurchaseOrderStatus.Received || closedShort, closedShort ? true : null, order.KitchenLineId));
     }
 }

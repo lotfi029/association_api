@@ -30,7 +30,8 @@ public sealed record DistributionEntitlementOverridden(
 /// <see cref="IsFullyReceived"/> is true once every PO line has received at least its quantity, or when the PO was
 /// closed short (FIX-1 A1, <see cref="ClosedShort"/> = true; the top-up is raised for what arrived). A cancelled linked
 /// receipt publishes it with <see cref="IsFullyReceived"/> = false (FIX-1 C4, the kitchen only refreshes). Never
-/// rename or move this type (the outbox stores its assembly-qualified name - K0).</summary>
+/// rename or move this type (the outbox stores its assembly-qualified name - K0). KV2-K11: <see cref="SourceProductionOrderId"/> is
+/// always null now (kept, never removed - K0); <see cref="KitchenLineId"/> names the kitchen line.</summary>
 public sealed record PurchaseOrderReceived(
     Guid EventId, DateTimeOffset OccurredAtUtc, Guid PurchaseOrderId, Guid WarehouseId, Guid? KitchenId, Guid? SourceProductionOrderId,
     bool IsFullyReceived, bool? ClosedShort = null, Guid? KitchenLineId = null) : IIntegrationEvent;

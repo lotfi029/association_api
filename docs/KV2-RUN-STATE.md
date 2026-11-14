@@ -5,11 +5,11 @@ After a restart: read this file, `git log -5`, `git status`, then the plan row o
 
 ## Current
 
-- **Phase:** K10 done → K11 next
-- **Last commit:** `b0bc169` KV2-K9 (K10 commit follows)
-- **Next action:** K11 - delete dead code (V7, V9: `IBatchDirectory` and every other INV3-KITCHEN-DEFERRED leftover, unused kitchen
-  types), the dead-code grep table; then KZ (merge origin/inv-v3, full regression, fresh DB, two review agents - plan-aware and
-  context-free, performance + security - fix findings, run report, release runbook, deploy/KV2-MIGRATION.md).
+- **Phase:** K11 done → KZ next
+- **Last commit:** KV2-K11 (see `git log`)
+- **Next action:** KZ - inv-v3 is already an ancestor (checked); full regression (proofs/run.mjs vs `docs/kv2-baseline/suite-k0.txt`,
+  inv3, kv2), probe migrations empty per context, fresh-database acceptance, two review agents (plan-aware + context-free,
+  performance + security) and their fixes, `docs/KV2-RUN-REPORT.md`, `docs/KV2-RELEASE-RUNBOOK.md`, `deploy/KV2-MIGRATION.md`, push.
 
 ## Environment (cloud container)
 

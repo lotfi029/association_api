@@ -16,7 +16,6 @@ internal static class LineErrors
     public static readonly Error PlanMismatch = Error.Conflict("Line.PlanMismatch", "The operational plan belongs to another meal or season, or is not open.");
     public static readonly Error HasRuns = Error.Conflict("Line.HasRuns", "The line already has confirmed runs.");
     public static readonly Error CloseReasonRequired = Error.BadRequest("Line.CloseReasonRequired", "A reason is required to close a line short.");
-    public static readonly Error NothingRetained = Error.Conflict("Line.NothingRetained", "The line retains no materials.");
     public static readonly Error ExtrasPending = Error.Conflict("Line.ExtrasPending", "An extra of this line is still waiting for approval.");
     public static readonly Error NotApproved = Error.Conflict("Line.NotApproved", "Approve the production line first.");
 }
@@ -83,10 +82,8 @@ internal static class SupplyErrors
 
 internal static class KitchenReturnErrors
 {
-    public static readonly Error NotFound = Error.NotFound("KitchenReturn.NotFound", "Kitchen return not found.");
     public static readonly Error ExceedsLineBalance = Error.Conflict("Return.ExceedsLineBalance", "More than the line retains of {0}: retained {1}.");
     public static readonly Error ExceedsShared = Error.Conflict("Return.ExceedsShared", "More than the kitchen store's shared stock of {0}: {1}.");
-    public static readonly Error NoLines = Error.Conflict("KitchenReturn.NoLines", "The return has no lines.");
 }
 
 internal static class DestinationErrors

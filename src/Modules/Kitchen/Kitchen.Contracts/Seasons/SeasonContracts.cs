@@ -37,12 +37,11 @@ public sealed record CloseSeasonCommand(Guid Id, string? Notes, Guid? CarryOverT
 
 public sealed record GetSeasonCloseCheckQuery(Guid Id, bool CarryOver = false) : IQuery<SeasonCloseCheck>;
 
-/// <summary>N7: one thing that keeps the season open, with its one-click way out.
-/// <see cref="Kind"/>: OpenProductionOrder | OpenMaterialRequest | PendingDelivery | DraftWriteOff | DraftMaterialReturn |
-/// DraftMealDistribution | OpenPurchaseOrder | PendingReturnReceipt (SE-A1 addition) | KitchenStock | KitchenStoreStock |
-/// MealBatchRemaining.
-/// <see cref="Action"/>: Cancel | Close | Receive | ConfirmOrCancel | ReturnToWarehouse | TransferToMainWarehouse |
-/// DistributeOrWaste | CloseShort (FIX-1 A1: a PartiallyReceived purchase order - <c>POST .../purchase-orders/{id}/close-short</c>).</summary>
+/// <summary>SE-4: one thing that keeps the season open, with its one-click way out.
+/// <see cref="Kind"/>: OpenProductionLine | PendingExtra | OpenMaterialRequest | DraftWriteOff | DraftKitchenReturn |
+/// OpenMealDistribution | OpenPurchaseOrder | OpenStoreDocument | KitchenStoreStock (not with carry-over) | MealBatchRemaining.
+/// <see cref="Action"/>: CloseShort | Cancel | ApproveOrReject | Close | ConfirmOrCancel | ConfirmOrDelete | DeliverOrCancel |
+/// ReceiveOrCancel | ReturnOrCarryOver | DistributeOrWaste.</summary>
 public sealed record SeasonCloseBlocker(
     string Kind, string Action, Guid? DocumentId, string? Number, string? Status,
     Guid? ProductId, string? ProductNameAr, Guid? WarehouseId, decimal? Quantity);

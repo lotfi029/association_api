@@ -15,7 +15,7 @@ namespace Kitchen.Infrastructure;
 
 /// <summary>The module's composition root, mirroring <c>BeneficiariesModule</c>'s exact shape.
 /// K1 registered the DbContext, the permission source, and CQRS/integration-event scanning; K2
-/// adds <c>IKitchenDirectory</c>/<c>IKitchenContext</c>; K4 adds <c>IKitchenRequestReader</c>.</summary>
+/// adds <c>IKitchenDirectory</c>/<c>IKitchenContext</c>.</summary>
 internal sealed class KitchenModule : IModule
 {
     public string Name => "Kitchen";
@@ -33,7 +33,6 @@ internal sealed class KitchenModule : IModule
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyUsageProbe, Beneficiaries.KitchenFamilyUsageProbe>(); // BS-A4
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyRestructureBlockerProbe, Beneficiaries.KitchenFamilyRestructureBlockerProbe>(); // FAM-A4
         services.AddScoped<IKitchenDirectory, KitchenDirectory>();
-        services.AddScoped<IKitchenRequestReader, KitchenRequestReader>();
         // DA-2 / DA-3 (association_web design v2): Kitchen's part of the global search and the recent activity feed.
         services.AddScoped<IGlobalSearchSource, Discovery.KitchenSearchSource>();
         services.AddScoped<IRecentActivitySource, Discovery.KitchenActivitySource>();

@@ -13,6 +13,8 @@ public sealed record PurchaseOrderSummary(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? KitchenId, Guid? SupplierId, string? SupplierNameAr,
     string Source, string Status, int LineCount, decimal OrderedQuantity, decimal ReceivedQuantity, DateTime CreatedAtUtc);
 
+/// <summary>KV2-K11: <see cref="SourceProductionOrderId"/>, <see cref="SourcePlanId"/>, <see cref="SourceMealId"/> and
+/// <see cref="Servings"/> are always null (the pre-V2 kitchen origin); a kitchen purchase carries <see cref="KitchenLineId"/>.</summary>
 public sealed record PurchaseOrderDetail(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? KitchenId, Guid? SupplierId, string? SupplierNameAr,
     string Source, string Status, Guid? SourceKitchenId, Guid? SourceProductionOrderId, Guid? SourcePlanId, Guid? SourceMealId,

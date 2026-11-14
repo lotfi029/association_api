@@ -5464,3 +5464,18 @@ from K2 on.
   `GetCloseStateAsync`.
 - **AMS0002 (K10):** no handler-class pragma. Kitchen non-handler list + `LineMoneyReader.ReadAsync` (runs, movements and ingredients of
   lines the caller already read through `ApplyKitchenScope`).
+
+### KV2-K11 corrections (dead code)
+
+- **Deleted (V7, V9):** `IBatchDirectory` / `BatchRef` (+ `BatchDirectory`), `ISeasonInventoryReader` and its records (+ impl),
+  `IKitchenStoreStockReader.GetAsync` / `GetStoresAsync` and their records, `IPurchaseOrderDirectory.GetLinesAsync` /
+  `GetLinesManyAsync` / `GetReceiptsAsync` (+ `PurchaseOrderLines`, `PurchaseOrderLineRef`, `PurchaseOrderReceiptRef`),
+  `Kitchen.Contracts.IKitchenRequestReader` (+ `KitchenRequestReader`), `BuildingBlocks.Allocation` (`BatchAllocator` - V3 has no
+  raw-material batches; meals use their own `MealBatchAllocator`), `PurchaseOrder.SourceProductionOrderId`, and 26 kitchen error
+  declarations nothing raised any more. No `INV3-KITCHEN-DEFERRED` marker is left.
+- **Kept on purpose, documented as always null:** `PurchaseOrderReceived.SourceProductionOrderId` (an event property is never removed -
+  K0) and `PurchaseOrderDetail.SourceProductionOrderId` / `SourcePlanId` / `SourceMealId` / `Servings` (contract shape); the kitchen
+  line is `KitchenLineId`. Resx entries for the removed error codes are left in place (harmless, `check-resx` reads code → entry only).
+- **AMS0002:** Inventory's non-handler list loses `KitchenStoreStockReader.GetAsync`, `PurchaseOrderLines.ForManyAsync`,
+  `SeasonInventoryReader` and `PurchaseOrderDirectory.GetReceiptsAsync` (deleted); Kitchen's loses `KitchenRequestReader`
+  (`CountOpenAsync` and the two K4 methods, deleted).

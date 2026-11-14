@@ -152,7 +152,7 @@ internal sealed class GetPurchaseOrderHandler(InventoryDbContext db, IWarehouseC
         return Result.Success(new PurchaseOrderDetail(
             order.Id, order.Number, order.WarehouseId, warehouse.NameAr, warehouse.KitchenId ?? order.SourceKitchenId, order.SupplierId,
             order.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, order.Source.ToString(), order.Status.ToString(),
-            order.SourceKitchenId, order.SourceProductionOrderId, null, null, null, order.Notes, // INV3: plan/meal/servings are gone (INV3-KITCHEN-DEFERRED)
+            order.SourceKitchenId, null, null, null, null, order.Notes, // KV2-K11: the pre-V2 kitchen origin fields are always null (KitchenLineId replaces them)
             order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines, order.SeasonId, order.KitchenLineId,
             order.KitchenLineId is null ? null : order.ExternalRefNumber, order.RequestedDeliveryDate));
     }

@@ -51,8 +51,6 @@ internal sealed class InventoryModule : IModule
         services.AddScoped<IKitchenExtraSettingsReader, Settings.KitchenExtraSettingsReader>();
         services.AddScoped<IPurchaseOrderDirectory, PurchaseOrderDirectory>();
         services.AddScoped<IUnitCostEstimator, Costing.UnitCostEstimator>();
-        services.AddScoped<IBatchDirectory, Costing.BatchDirectory>();
-        services.AddScoped<ISeasonInventoryReader, Costing.SeasonInventoryReader>();
         // DA-2 / DA-3 (association_web design v2): Inventory's part of the global search and the recent activity feed.
         services.AddScoped<IGlobalSearchSource, Discovery.InventorySearchSource>();
         services.AddScoped<IRecentActivitySource, Discovery.InventoryActivitySource>();

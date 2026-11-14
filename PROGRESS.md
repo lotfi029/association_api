@@ -19648,3 +19648,27 @@ K10.6 `produced 870, distributed 10, wasted 0, remaining 860; bulk 10/10` = SQL,
 (KitchenStoreStock) → 0 with carry-over`, self carry-over 409, `season Closed, frozen true, missed 300, carry-over true; plan Closed;
 kitchen active t, store active t`, one snapshot. All runners: k3 8/8, k4 10/10, k5 10/10, k6 10/10, k7 9/9, k8 6/6, k9 7/7, k10 10/10.
 **Gates:** build 0; format 0; resx 0 missing (Kitchen 156); domain-throws ok; ledgers OK; readiness-lock (18 handlers).
+
+## KV2-K11 — dead code (2026-11-14)
+
+- **Deleted (V7, V9):** `IBatchDirectory` / `BatchRef` + `BatchDirectory`; `ISeasonInventoryReader` + its records + impl;
+  `IKitchenStoreStockReader.GetAsync` / `GetStoresAsync` (+ `KitchenStoreStockRef`, `KitchenStoreRef`); `IPurchaseOrderDirectory.GetLinesAsync`
+  / `GetLinesManyAsync` / `GetReceiptsAsync` (+ `PurchaseOrderLines`, `PurchaseOrderLineRef`, `PurchaseOrderReceiptRef`);
+  `Kitchen.Contracts.IKitchenRequestReader` + `KitchenRequestReader`; `BuildingBlocks.Allocation` (4 files - meals use
+  `MealBatchAllocator`); `PurchaseOrder.SourceProductionOrderId` (its event / contract fields kept, always null); 26 kitchen error
+  declarations nothing raised. Every `INV3-KITCHEN-DEFERRED` marker is gone. No migration, no permission.
+
+**Dead-code grep** (`grep -rlw --include=*.cs <word> src/Modules/{Kitchen,Inventory}`, `obj/` and `Migrations/` left out):
+
+| Word | Files | Remaining hits (all recorded exceptions) |
+|---|---|---|
+| `INV3-KITCHEN-DEFERRED` | 0 | - |
+| `ProductionOrder` | 0 | - |
+| `ProductionPlan` | 0 | - |
+| `Batch` | 4 | recipe "per batch" (RecipeVersion, MasterContracts), the delete planner's `MealBatch` entity key, the meal-batches delete route |
+| `Expiry` | 1 | `MealBatch` doc comment (meal use-by) |
+| `KitchenStock` | 8 | the error-code strings `KitchenStock.*` (never renamed), the `Inventory.Application.Features.KitchenStock` namespace of the KV2 contract, the store helper's doc comment, the close blocker kind doc |
+
+**Proofs:** `node scripts/kproof/kv2/run.mjs` - k3 8/8, k4 10/10, k5 10/10, k6 10/10, k7 9/9, k8 6/6, k9 7/7, k10 10/10.
+**Gates:** build 0; format 0; resx 0 missing (Kitchen 130 - the 26 removed declarations); domain-throws ok; ledgers OK;
+readiness-lock (18 handlers).

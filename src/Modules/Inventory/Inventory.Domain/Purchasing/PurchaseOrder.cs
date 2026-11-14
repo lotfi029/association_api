@@ -41,14 +41,12 @@ internal sealed class PurchaseOrder : Entity, IAuditable
     public PurchaseOrderStatus Status { get; private set; }
     public PurchaseOrderSource Source { get; private set; }
     public Guid? SourceKitchenId { get; private set; }
-    /// <summary>INV3 (D10, ERD §6): the origin of a non-manual order (replaces SourceProductionOrderId / SourcePlanId /
-    /// SourceMealId / Servings). Not populated in V3: only Manual orders are created (INV3-KITCHEN-DEFERRED).</summary>
+    /// <summary>INV3 (D10, ERD §6): the origin of a non-manual order. KV2-K6: a kitchen line purchase sets
+    /// <c>ExternalRefType = "KitchenLine"</c> (<see cref="KitchenLineId"/>); manual orders leave it null.</summary>
     public string? ExternalRefType { get; private set; }
     public Guid? ExternalRefId { get; private set; }
     public string? ExternalRefNumber { get; private set; }
 
-    /// <summary>The production order a kitchen-raised PO serves, read from the external reference.</summary>
-    public Guid? SourceProductionOrderId => ExternalRefType == "ProductionOrder" ? ExternalRefId : null;
 
     /// <summary>SE-A1 (N4): the kitchen's Active season when the PO is for a kitchen store or raised by a
     /// kitchen (bare Guid into <c>kit.Seasons</c>); null otherwise.</summary>

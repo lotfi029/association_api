@@ -3,13 +3,10 @@ using SharedKernel;
 namespace Kitchen.Domain.Meals;
 
 /// <summary>
-/// K0's own corrections section: meals cannot reuse <c>BuildingBlocks.Allocation.BatchAllocator</c>
-/// - a meal batch's own use-by is a <c>DateTime</c> compared against the current instant, not a
-/// <c>DateOnly</c> expiry compared against a calendar date the way a raw-material batch is. Pure -
-/// <c>(availableBatches, requestedQty, now) → MealAllocationResult</c>, no <c>DbContext</c>, no
-/// clock, no I/O - mirroring <c>BatchAllocator</c>'s own shape and guarantees exactly, just with a
-/// different eligibility test and tie-break: filter <c>UseByUtc &gt; now</c>, then order by
-/// <c>UseByUtc</c>, <c>ProducedAtUtc</c>, <c>MealBatchId</c>.
+/// The meal FEFO (MD-5): pure - <c>(availableBatches, requestedQty, now) → MealAllocationResult</c>, no <c>DbContext</c>, no clock,
+/// no I/O. Deterministic, total, never partially applied: filter <c>UseByUtc &gt; now</c>, then order by <c>UseByUtc</c>,
+/// <c>ProducedAtUtc</c>, <c>MealBatchId</c>. (The raw-material <c>BatchAllocator</c> it was modelled on was deleted in KV2-K11 -
+/// V3 has no raw-material batches.)
 /// </summary>
 internal static class MealBatchAllocator
 {
