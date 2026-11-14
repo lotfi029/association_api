@@ -167,14 +167,19 @@ internal sealed class KitchenStockPosting(
             return [];
         }
 
-        // What reversing would take OUT of a warehouse: the positive, unreversed ledger rows of the documents (a receipt into the
-        // store, the target side of a transfer). Summed per item and warehouse - several documents can draw the same balance.
-        var needs = await ReadDb.StockLedgerEntries.AsNoTracking()
-            .Where(e => documentIds.Contains(e.VoucherId) && e.ActualQty > 0 && !e.IsReversal
+        // KV2-K9: what reversing ALL the documents together would take OUT of each warehouse - every unreversed ledger row of the
+        // documents, netted per item and warehouse (a run's SI reversal puts back what a transfer's reversal takes out); only a net
+        // outflow above the balance blocks. Several documents can draw the same balance.
+        var rows = await ReadDb.StockLedgerEntries.AsNoTracking()
+            .Where(e => documentIds.Contains(e.VoucherId) && !e.IsReversal
                 && !ReadDb.StockLedgerEntries.Any(r => r.IsReversal && r.ReversalOfId == e.Id))
             .GroupBy(e => new { e.VoucherId, e.ItemId, e.WarehouseId })
             .Select(g => new { g.Key.VoucherId, g.Key.ItemId, g.Key.WarehouseId, Qty = g.Sum(e => e.ActualQty) })
             .ToListAsync(ct);
+        var needs = rows.GroupBy(r => (r.ItemId, r.WarehouseId))
+            .Select(g => new { g.Key.ItemId, g.Key.WarehouseId, Net = g.Sum(r => r.Qty), Doc = g.Where(r => r.Qty > 0).Select(r => r.VoucherId).FirstOrDefault() })
+            .Where(n => n.Net > 0)
+            .ToList();
         if (needs.Count == 0)
         {
             return [];
@@ -184,14 +189,12 @@ internal sealed class KitchenStockPosting(
         Dictionary<Guid, string> numbers = await ReadDb.StockDocuments.AsNoTracking().Where(d => documentIds.Contains(d.Id))
             .ToDictionaryAsync(d => d.Id, d => d.Number, ct);
         List<KitchenCancelBlocker> blockers = [];
-        foreach (var group in needs.GroupBy(n => (n.ItemId, n.WarehouseId)))
+        foreach (var n in needs)
         {
-            decimal needed = group.Sum(n => n.Qty);
-            decimal available = balances.GetValueOrDefault(group.Key).Qty;
-            if (needed > available)
+            decimal available = balances.GetValueOrDefault((n.ItemId, n.WarehouseId)).Qty;
+            if (n.Net > available)
             {
-                Guid doc = group.First().VoucherId;
-                blockers.Add(new KitchenCancelBlocker(doc, numbers.GetValueOrDefault(doc, ""), group.Key.ItemId, needed, available));
+                blockers.Add(new KitchenCancelBlocker(n.Doc, numbers.GetValueOrDefault(n.Doc, ""), n.ItemId, n.Net, available));
             }
         }
 

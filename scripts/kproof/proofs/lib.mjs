@@ -414,9 +414,9 @@ export function freshNationalId(gender = 'Male') {
 export const familyHead = (fullNameAr, extra = {}) =>
   ({ fullNameAr, relation: 'Head', gender: 'Male', ...extra, nationalId: 'nationalId' in extra ? extra.nationalId : freshNationalId(extra.gender ?? 'Male') });
 
-export const EXPECTED_CATALOG = 198; // KV2-K8: +1 Kitchen.MealDistributions.OverrideBatch. KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 (OpeningBalances.*, Adjustments.Approve, Receipts.OverReceive). INV3 P2: +3 ItemAttributes.*. INV2-S6: -29 old document permissions (INV2-S2: 217 with +9 StockEntries.* / StockCounts.*; LR L1: 208)
+export const EXPECTED_CATALOG = 213; // KV2-K9: +15 Kitchen deletes (11 groups, WithEffects, ClosedSeason, Season, Kitchen). KV2-K8: +1 Kitchen.MealDistributions.OverrideBatch. KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 (OpeningBalances.*, Adjustments.Approve, Receipts.OverReceive). INV3 P2: +3 ItemAttributes.*. INV2-S6: -29 old document permissions (INV2-S2: 217 with +9 StockEntries.* / StockCounts.*; LR L1: 208)
 export const EXPECTED_ROLE_CLAIMS = {
-  Admin: 198, KitchenManager: 51, InventoryManager: 68, Cook: 27, Storekeeper: 23, HR: 27, Manager: 7, Employee: 3,
+  Admin: 213, KitchenManager: 63, InventoryManager: 68, Cook: 27, Storekeeper: 23, HR: 27, Manager: 7, Employee: 3,
   FinanceManager: 41, Accountant: 25, LoansOfficer: 3,
 };
 

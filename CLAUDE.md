@@ -5434,3 +5434,18 @@ from K2 on.
 - **No id in an error message:** `MealDistributionErrors.InsufficientStock` takes meal names.
 - **Counts (K8):** catalog 198; Admin 198, KitchenManager 51 (`Seed.KitchenRolesV7`: `Kitchen.MealDistributions.OverrideBatch`).
 - **AMS0002 (K8):** no handler-class pragma. Kitchen non-handler list + `MealWasteWriter.WasteAsync`, `MealExpiryJob.RunAsync` (system job).
+
+### KV2-K9 corrections (the delete engine)
+
+- **Every kitchen delete goes through `KitchenDeletePlanner` + `KitchenDeleteEngine`** (`Kitchen.Infrastructure/Deletion`). A new
+  kitchen table must join `DeletePlan.Order` (leaves first, the kit FK graph) and the planner of every entity that owns its rows, or a
+  delete leaves orphans / fails on an FK. An insert-only table also needs a place in `kit.purge_rows`' allow-list and in
+  `DeletePlan.Purged`.
+- **Only `DeletePlan.Order` names ever reach SQL text** (`KitchenDeleteEngine.Table` refuses anything else); ids are parameters.
+- **The contract's `PreviewCancelAsync` nets every document of one delete together** per item and warehouse.
+- **Deviations D-15..D-18** (servings back to an expired batch, PO receipts kept, a meal plan with lines reset not deleted, the kitchen
+  store not deleted) - see the run state.
+- **Counts (K9):** catalog 213; Admin 213, KitchenManager 63 (`Seed.KitchenRolesV8`), Cook 27.
+- **AMS0002 (K9):** no handler-class pragma. Kitchen non-handler list + `KitchenDeletePlanner` (one block) and `KitchenDeleteEngine` (one
+  block): the root was loaded through the caller's kitchen gate (or is an org-wide master); new scope overload
+  `ApplyKitchenScope(DeletionLog)` (an org-wide master delete, `KitchenId = Guid.Empty`, is visible to every reader of the log).

@@ -5,13 +5,12 @@ After a restart: read this file, `git log -5`, `git status`, then the plan row o
 
 ## Current
 
-- **Phase:** K8 done → K9 next
-- **Last commit:** `28c593b` KV2-K7 (K8 commit follows)
-- **Next action:** K9 - the delete engine (plan §C.4): `GET …/{id}/delete-preview`, `DELETE …/{id}` {reason, cascade} on every BRD §19.2
-  resource, `/api/kitchen/deletion-log`, planners per entity, `kit.purge_rows`, V3 cancels through the contract, recalculation (line
-  balances, plan figures via PlanEvaluator, readiness, snapshot IsStale, reopen a line + delete its LineSnapshot), DeletionLog; the D8
-  permissions + GrantOnce (V8) + E6 count files; `kv2 k9` (delete the late run → plan Closed again, SI cancelled with reversal rows,
-  materials back in store and line).
+- **Phase:** K9 done → K10 next
+- **Last commit:** `4ace9f0` KV2-K8 (K9 commit follows)
+- **Next action:** K10 - reports RP-1…RP-16 under `/api/kitchen/reports/…`, the season report R2 (targets, missed) rebuilt on
+  `/api/kitchen/reports/season/{seasonId}` (remove it from the 410 table), the season close check (open lines, Draft transfers, retained
+  stock, carry-over; D7 final already runs in K5) + the frozen R2 snapshot at close, the dashboard, transit loss in the transfer report
+  (V5); `kv2 k10` (report totals equal the K5–K8 fixture).
 
 ## Environment (cloud container)
 
@@ -59,6 +58,14 @@ node scripts/kproof/inv3/run.mjs                 # INV3 regression, every phase
   `InventoryModule` by type name (`Assembly.Load("Inventory.Application")`), the `AddModuleCqrs` precedent.
 
 ## Deviations
+
+- **D-15 (K9):** a deleted distribution's servings go back to their batches even when a batch has expired since (the expiry job wastes
+  them on its next run) - BRD MD-10 says "or to waste".
+- **D-16 (K9):** a line delete does not cancel the Inventory purchase receipts of its PO (Finance may hold the expense, §19.3) - what they
+  brought stays in the store as shared stock; the preview carries the note `PurchaseReceiptKept`.
+- **D-17 (K9):** deleting a meal plan that still has lines deletes its operational plans and history but keeps the row as an auto meal
+  plan with no target - a line must keep a meal plan (MP-2), the BRD's "its lines stay" cannot otherwise hold.
+- **D-18 (K9):** the kitchen store warehouse belongs to Inventory and is not deleted with a kitchen.
 
 - **D-14 (K7):** PR-5's variance threshold is a 10 % constant (`RunRules.VariancePercent`) - the BRD names a threshold but no value or
   setting.

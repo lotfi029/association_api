@@ -2650,4 +2650,7 @@
   <data name="MealDistribution.OverrideNotPermitted" xml:space="preserve">
     <value>Choosing the batch needs Kitchen.MealDistributions.OverrideBatch.</value>
   </data>
+  <data name="Delete.NotFound" xml:space="preserve">
+    <value>The record to delete was not found.</value>
+  </data>
 </root>

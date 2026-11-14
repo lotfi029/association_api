@@ -168,4 +168,25 @@ public static class KitchenPermissions
         public const string View = "Kitchen.Destinations.View";
         public const string Manage = "Kitchen.Destinations.Manage";
     }
+
+    /// <summary>KV2-K9 (BRD §19.4, D8): one delete permission per group, plus the dangerous "with effects" (a delete that cancels an
+    /// Inventory document or removes a posted record) and the Admin-only closed-season / season / kitchen deletes.</summary>
+    public static class Delete
+    {
+        public const string Requests = "Kitchen.Requests.Delete";
+        public const string Production = "Kitchen.Production.Delete";
+        public const string Plans = "Kitchen.Plans.Delete";
+        public const string Meals = "Kitchen.Meals.Delete";
+        public const string MaterialRequests = "Kitchen.MaterialRequests.Delete";
+        public const string MaterialWriteOffs = "Kitchen.MaterialWriteOffs.Delete";
+        public const string MaterialReturns = "Kitchen.MaterialReturns.Delete";
+        public const string MealDistributions = "Kitchen.MealDistributions.Delete";
+        public const string MealWaste = "Kitchen.MealWaste.Delete";
+        public const string Extras = "Kitchen.Extras.Delete";
+        public const string Masters = "Kitchen.Masters.Delete";
+        public const string WithEffects = "Kitchen.Delete.WithEffects";
+        public const string ClosedSeason = "Kitchen.Delete.ClosedSeason";
+        public const string Season = "Kitchen.Delete.Season";
+        public const string Kitchen = "Kitchen.Delete.Kitchen";
+    }
 }

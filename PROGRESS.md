@@ -19574,3 +19574,47 @@ distributed 28 + wasted 2 + remaining 30`; K8.5 cancel without a reason 400 `Mea
 409 `MealWaste.InsufficientStock`, `A 40=40+0+0; B 60=31+3+26`. k3–k7 re-run green (8, 10, 10, 10, 9).
 **Gates:** build 0; format 0; resx 0 missing (Kitchen 154); domain-throws ok; ledgers OK; lock ok. **INV3:** 7/7, 9/9, 6/6, 14/14, 7/7,
 15/15.
+
+## KV2-K9 — the delete engine (D8, ADR-KV2-2) (2026-11-14)
+
+- **Routes** (`Kitchen.Infrastructure/Endpoints/DeleteEndpoints.cs`): `GET …/{id}/delete-preview` and `DELETE …/{id}` (body `{ reason,
+  cascade, token }`) on 19 resources - production runs, lines, requests, material requests, returns, write-offs, extras, meal batches,
+  meal distributions, meal waste, operational plans, meal plans, destinations, meal categories, recipe versions, meals, season sponsors
+  (`/api/kitchen/season-sponsors/{id}`), seasons, kitchens (`/api/kitchens/{id}`); `/api/kitchen/deletion-log` (+ `/{id}` with the JSON
+  snapshot).
+- **One engine:** `Kitchen.Infrastructure/Deletion` - `KitchenDeletePlanner` (one planner per entity, composing: a line asks its runs, a
+  run its batch, a batch its distributions …) builds a `DeletePlan` (rows per table, V3 documents, servings to give back, lines to
+  unplan, recalculations; `Token` = a hash of it). `KitchenDeleteEngine.PreviewAsync` adds the blockers and what is recalculated;
+  `ExecuteAsync` (one transaction): the readiness locks (id order) → blockers → JSON snapshot of every row (`row_to_json` per table) →
+  the V3 documents cancelled through the contract (SI / SA first, then returns, then transfers) → servings back → rows deleted leaves
+  first (`kit.purge_rows` for the insert-only tables) → lines recalculated (produced, run count, reopened; a closed line's card frozen
+  again) → `PlanEvaluator.ReevaluateAsync` → season snapshots `IsStale` → readiness → `DeletionLog`. Inventory ledger rows are never
+  deleted.
+- **Rules in the handler:** the root in scope (404); `cascade` needed when the plan holds more than the record (409
+  `Delete.CascadeRequired`, with the preview); a stale token → 409 `Delete.PlanChanged` (with the new preview); posted effects need
+  `Kitchen.Delete.WithEffects` (403); a closed season needs `Kitchen.Delete.ClosedSeason` (403); §19.3 blocker 409
+  `Delete.StockUsedElsewhere` naming the line that used the materials.
+- **The contract's cancel preview now nets all the documents of one delete** (per item and warehouse): a run's SI reversal puts back what
+  the transfer's reversal takes out - a whole-line delete is not blocked by its own consumption.
+- **Permissions (E6):** + 15 - `Kitchen.{Requests, Production, Plans, Meals, MaterialRequests, MaterialWriteOffs, MaterialReturns,
+  MealDistributions, MealWaste, Extras, Masters}.Delete`, `Kitchen.Delete.WithEffects` (dangerous), Admin-only
+  `Kitchen.Delete.ClosedSeason` / `.Season` / `.Kitchen`. `Seed.KitchenRolesV8` grants KitchenManager the 11 group deletes + WithEffects
+  (the V1 filter leaves the three Admin-only ones out on a fresh database). Live: catalog **213**, Admin **213**, KitchenManager **63**,
+  Cook 27 - `lib.mjs`, `cloud-verify.sh`, `cloud-fresh-check.sh`, `expect.env`. New error `Delete.NotFound` (ar + en).
+- **Deviations:** D-15 a deleted distribution's servings go back to their batches even if a batch has expired since (the expiry job
+  wastes them on its next run); D-16 a line delete does not cancel the Inventory purchase receipts of its PO (Finance may hold the
+  expense) - what they brought stays in the store as shared stock (a preview note `PurchaseReceiptKept`); D-17 deleting a meal plan that
+  still has lines deletes its operational plans and history but keeps the row as an auto plan with no target (a line must keep a meal
+  plan, MP-2); D-18 the kitchen store warehouse is Inventory's and is not deleted with a kitchen.
+
+**`node scripts/kproof/kv2/run.mjs k9`:** 7/7 - K9.0 the K7 story, plan `Completed|850`; K9.1 preview `KRN_000017: MealTransactions 1,
+MealBatches 1, ProductionRunLines 4, ProductionRuns 1, LineMaterialMovements 7; docs SI-2026-0165 Submitted; recalc
+LineMaterialsAndProduced,PlanFigures,Readiness; cascades true, effects true`, cascade off 409 `Delete.CascadeRequired`, a wrong token 409
+`Delete.PlanChanged`, no reason 400; K9.2 **acceptance** `KRN_000017 deleted (14 rows), cancelled SI-2026-0165; plan Closed missed 250;
+store chicken 37.500 / 4500.00 → 100.000 / 12000.00; line consumed 150 retained 100; SI reversal rows 4`, batch gone, the log holds the
+snapshot; K9.3 `batch remaining 15 → 20 after the distribution delete → 20 after waste + its delete`; K9.4 `blockers … chicken needed 250
+available 100 (KPO_000075)`, delete 409 `Delete.StockUsedElsewhere`; K9.5 plan delete → line unplanned, the plan 404; K9.6 `KPO_…: …;
+docs SI-…, ST-…; blockers 0` → `deleted 28 rows …; main chicken 800.000 / 96000.00, store chicken 0.000 / 0.00`, the log newest first.
+k3–k8 re-run green (8, 10, 10, 10, 9, 6).
+**Gates:** build 0; format 0; resx 0 missing (Kitchen 155); domain-throws ok; ledgers OK; readiness-lock (18 handlers). **INV3:** 7/7,
+9/9, 6/6, 14/14, 7/7, 15/15.

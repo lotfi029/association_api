@@ -2662,4 +2662,7 @@
   <data name="MealDistribution.OverrideNotPermitted" xml:space="preserve">
     <value>اختيار الدفعة يحتاج صلاحية «اختيار دفعة غير الأقرب انتهاءً».</value>
   </data>
+  <data name="Delete.NotFound" xml:space="preserve">
+    <value>السجل المطلوب حذفه غير موجود.</value>
+  </data>
 </root>

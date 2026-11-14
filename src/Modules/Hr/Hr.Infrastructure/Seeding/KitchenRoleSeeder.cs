@@ -36,6 +36,7 @@ internal static partial class KitchenRoleSeeder
     private const string SeedMarkerV5 = "Seed.KitchenRolesV5";
     private const string SeedMarkerV6 = "Seed.KitchenRolesV6";
     private const string SeedMarkerV7 = "Seed.KitchenRolesV7";
+    private const string SeedMarkerV8 = "Seed.KitchenRolesV8";
     private const string ExtrasApprove = "Kitchen.Extras.Approve";
 
     /// <summary>FIX-5: the donation-quote permissions, removed from the registry (the quote service is gone).</summary>
@@ -106,6 +107,14 @@ internal static partial class KitchenRoleSeeder
             db, roleManager, registry, timeProvider, SeedMarkerV7,
             "KV2-K8: present means KitchenManager was granted Kitchen.MealDistributions.OverrideBatch once.",
             [(KitchenRoleNames.KitchenManager, ["Kitchen.MealDistributions.OverrideBatch"])],
+            ct);
+
+        // KV2-K9 (D8): KitchenManager deletes in every group and with effects; the closed-season / season / kitchen deletes stay Admin
+        // only (the V1 filter below leaves them out on a fresh database).
+        await GrantOnceAsync(
+            db, roleManager, registry, timeProvider, SeedMarkerV8,
+            "KV2-K9: present means KitchenManager was granted the group deletes + Kitchen.Delete.WithEffects once (the Admin-only deletes removed).",
+            [(KitchenRoleNames.KitchenManager, ["Kitchen.Requests.Delete", "Kitchen.Production.Delete", "Kitchen.Plans.Delete", "Kitchen.Meals.Delete", "Kitchen.MaterialRequests.Delete", "Kitchen.MaterialWriteOffs.Delete", "Kitchen.MaterialReturns.Delete", "Kitchen.MealDistributions.Delete", "Kitchen.MealWaste.Delete", "Kitchen.Extras.Delete", "Kitchen.Masters.Delete", "Kitchen.Delete.WithEffects"])],
             ct);
     }
 
@@ -281,7 +290,10 @@ internal static partial class KitchenRoleSeeder
                 && p.Permission != "Kitchen.Kitchens.AssignStaff"
                 && p.Permission != "Kitchen.Kitchens.ViewAll"
                 && p.Permission != "Kitchen.Kitchens.OperateAll"
-                && p.Permission != "Kitchen.MaterialRequests.Reject")
+                && p.Permission != "Kitchen.MaterialRequests.Reject"
+                && p.Permission != "Kitchen.Delete.ClosedSeason"
+                && p.Permission != "Kitchen.Delete.Season"
+                && p.Permission != "Kitchen.Delete.Kitchen")
             .Select(p => p.Permission);
 
     /// <summary>Plan §4: view on every entity, plus the 9 actions the plan names, plus
