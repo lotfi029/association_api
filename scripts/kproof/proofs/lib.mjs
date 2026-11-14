@@ -196,9 +196,10 @@ export async function fixture() {
   const hr = roleUser('HR');
   const im = roleUser('InventoryManager');
   const unit = sql1(`select "Id" from inv."UnitsOfMeasure" where "IsActive" and "AllowsFractions" order by "CreatedAtUtc" limit 1`);
-  const category = sql1(`select "Id" from inv."ProductCategories" where "IsActive" order by "CreatedAtUtc" limit 1`);
-  const goods = sql1(`select "Id" from inv."ContributionKinds" where "IsActive" and "RoutesToInventory" order by "CreatedAtUtc" limit 1`);
-  if (!unit || !category || !goods) fail('KPROOF master data missing (a fractional unit, a category, a goods contribution kind)');
+  // INV3-W6: V3 masters - an item group instead of a category; contribution kinds are gone (`goods` stays null).
+  const category = sql1(`select "Id" from inv."ItemGroups" where "IsActive" order by "CreatedAtUtc" limit 1`);
+  const goods = null;
+  if (!unit || !category) fail('KPROOF master data missing (a fractional unit, an item group)');
   const mode = sql1(`select "Value" from inv."Settings" where "Key"='Inventory.KitchenStoreManagedFrom'`);
   if (mode === 'Inventory') await api('PUT', '/api/inventory/settings/Inventory.KitchenStoreManagedFrom', admin, { value: 'Both' }, [204]);
 
@@ -223,70 +224,111 @@ export async function fixture() {
   return Object.assign(f, helpers(f));
 }
 
+// ---------------- INV3-W6: the V3 document shapes the helpers write ----------------
+const V3_ROUTES = { OpeningBalance: 'opening-balances', PurchaseReceipt: 'purchase-receipts', StockIssue: 'stock-issues', StockTransfer: 'stock-transfers', StockAdjustment: 'stock-adjustments' };
+function v3Header(h) {
+  return {
+    postingDate: today(), sourceWarehouseId: null, targetWarehouseId: null, receiptKind: null, supplierId: null, issueTo: null, familyId: null,
+    beneficiaryId: null, purchaseOrderId: null, reason: null, referenceNumber: null, notes: null, ...h,
+  };
+}
+function v3Line(itemId, qty, extra = {}) {
+  return { itemId, uomId: null, qty, rate: null, countedQty: null, returnAgainstLineId: null, purchaseOrderLineId: null, serialNumbers: null, autoNumber: false, unitIds: null, notes: null, ...extra };
+}
+/** An INV2 line's extra fields → V3 (`unitValue` is the rate; batches and expiry are gone). */
+function v3LineExtra(extra) {
+  const out = {};
+  if (extra.unitValue !== undefined) out.rate = extra.unitValue;
+  if (extra.rate !== undefined) out.rate = extra.rate;
+  if (extra.serialNumbers !== undefined) out.serialNumbers = extra.serialNumbers;
+  if (extra.uomId !== undefined) out.uomId = extra.uomId;
+  if (extra.unitOfMeasureId !== undefined) out.uomId = extra.unitOfMeasureId;
+  return out;
+}
+/** An INV2 stock-entry header → { route, h } of the V3 document. */
+function v3Document(e) {
+  const common = { sourceWarehouseId: e.sourceWarehouseId ?? null, targetWarehouseId: e.targetWarehouseId ?? null, referenceNumber: e.referenceNumber ?? null, ...(e.notes ? { notes: e.notes } : {}) };
+  if (e.entryType === 'Receipt' && (e.purpose === 'Purchase' || e.purpose === 'Donation'))
+    return { route: 'purchase-receipts', h: { ...common, receiptKind: e.purpose, supplierId: e.supplierId ?? null, purchaseOrderId: e.purchaseOrderId ?? null } };
+  if (e.entryType === 'Issue' && e.purpose === 'Family')
+    return { route: 'stock-issues', h: { ...common, issueTo: 'Family', familyId: e.familyId ?? null, beneficiaryId: e.beneficiaryId ?? null } };
+  if (e.entryType === 'Issue' && (e.purpose === 'InternalUse' || e.purpose === 'Loss'))
+    return { route: 'stock-issues', h: { ...common, issueTo: 'Internal', reason: e.reason ?? (e.purpose === 'Loss' ? 'تالف' : 'استخدام داخلي') } };
+  if (e.entryType === 'Transfer') return { route: 'stock-transfers', h: common };
+  return fail(`INV3: the INV2 stock entry ${e.entryType}/${e.purpose} has no V3 equivalent here (kitchen-deferred or a return against its issue)`);
+}
+
 // ---------------- helpers over a fixture ----------------
 function helpers(f) {
   const { tokens: t, ids } = f;
   let n = 0;
   const h = {
+    /** INV3-W6: a V3 plain item (`tracked` is INV2-only and ignored - V3 has no batches). */
     async product(label, { tracked = false } = {}) {
+      void tracked;
       n += 1;
-      return (await api('POST', '/api/inventory/products', t.admin, {
-        sku: null, nameAr: `KPROOF-مكوّن ${label} ${f.tag}-${n}`, categoryId: ids.category, unitOfMeasureId: ids.unit,
-        isBatchTracked: tracked, shelfLifeDays: null, description: null,
+      return (await api('POST', '/api/inventory/items', t.admin, {
+        code: null, nameAr: `KPROOF-مكوّن ${label} ${f.tag}-${n}`, itemGroupId: ids.category, stockUomId: ids.unit,
+        isTemplate: false, attributeIds: null, description: null,
       })).id;
     },
-    /** lines: [productId, quantity, unitValue?, batchNumber?, expiryDate?]; returns the receipt id.
-     *  INV2-S4: a receipt is a stock entry (Receipt / Purchase for a vendor, Donation otherwise), Save & Submit (D1). */
+    /** lines: [productId, quantity, unitValue?]; returns the receipt id. INV3-W6: a V3 purchase receipt (Purchase for a
+     *  vendor, Donation otherwise; rate = unitValue, 1 when none - V3 needs a rate), submitted unless confirm is false.
+     *  Batch number / expiry (INV2) are ignored. */
     async receipt(warehouseId, lines, { supplierId = ids.vendor, purchaseOrderId = null, token = t.admin, confirm = true } = {}) {
       const vendor = sql1(`select "SupplierType" from sup."Suppliers" where "Id"='${supplierId}'`) === '1';
-      const header = {
-        entryType: 'Receipt', purpose: vendor ? 'Purchase' : 'Donation', postingDate: today(), sourceWarehouseId: null, targetWarehouseId: warehouseId,
-        supplierId, familyId: null, beneficiaryId: null, kitchenId: null, kitchenRequestId: null, purchaseOrderId, sourceEntryId: null,
-        stockSource: null, stockSourceSupplierId: null, reason: null, referenceNumber: `KPROOF-${f.tag}`, notes: null,
-      };
-      const body = { header, submit: confirm, lines: lines.map(([productId, quantity, unitValue = null, batchNumber = null, expiryDate = null]) => ({ productId, quantity, unitValue, batchNumber, expiryDate })) };
-      return (await api('POST', '/api/inventory/stock-entries', token, body, [201])).id;
-    },
-    /** INV2-S4: a stock entry (header fields over a blank header), Save & Submit unless submit is false; returns the
-     *  response body ({ id, number, status }) - or the raw response when raw is true (refusal proofs). */
-    async entry(header, lines, { submit = true, token = t.admin, expected = [201], raw = false } = {}) {
-      const body = {
-        header: {
-          entryType: null, purpose: null, postingDate: today(), sourceWarehouseId: null, targetWarehouseId: null, supplierId: null, familyId: null,
-          beneficiaryId: null, kitchenId: null, kitchenRequestId: null, purchaseOrderId: null, sourceEntryId: null, stockSource: null,
-          stockSourceSupplierId: null, reason: null, referenceNumber: null, notes: `KPROOF-${f.tag}`, ...header,
-        },
-        lines: lines.map(([productId, quantity, extra = {}]) => ({ productId, quantity, ...extra })),
-        submit,
-      };
-      return raw ? ams.request('POST', '/api/inventory/stock-entries', { token, body }) : api('POST', '/api/inventory/stock-entries', token, body, expected);
-    },
-    /** INV2-S4: a family issue (old distribution), Save & Submit by default. */
-    familyIssue: (familyId, lines, opts = {}) => h.entry({ entryType: 'Issue', purpose: 'Family', sourceWarehouseId: opts.warehouseId ?? ids.main, familyId, stockSource: 'Any' }, lines, opts),
-    /** INV2-S4: an unlinked family return (old FromBeneficiary return). */
-    familyReturn: (familyId, lines, opts = {}) => h.entry({ entryType: 'Receipt', purpose: 'FamilyReturn', targetWarehouseId: opts.warehouseId ?? ids.main, familyId, reason: 'KPROOF' }, lines, opts),
-    /** INV2-S4: a kitchen issue on a request (old kitchen issue + confirm); returns the entry id. */
-    async kitchenIssue(requestId, lines, { warehouseId = ids.store, token = t.km } = {}) {
-      return (await h.entry({ entryType: 'Issue', purpose: 'Kitchen', sourceWarehouseId: warehouseId, kitchenId: ids.kitchen, kitchenRequestId: requestId }, lines, { token })).id;
-    },
-    /** INV2-S5: a periodic stock count of one warehouse that sets the given rows and is submitted (unless submit is false).
-     *  rows = [[productId, countedQuantity, batchId = null]]; a row not in the snapshot is added. Returns the count id. */
-    async count(warehouseId, rows, { reason = 'Periodic', reasonText = 'KPROOF جرد', token = t.admin, submit = true, expected = [200] } = {}) {
-      const c = await api('POST', '/api/inventory/stock-counts', token, { warehouseId, countDate: today(), isOpening: false, reason, reasonText, notes: `KPROOF-${f.tag}` }, [201]);
-      const items = (await api('GET', `/api/inventory/stock-counts/${c.id}`, token)).items;
-      const lines = rows.map(([productId, countedQuantity, batchId = null]) => {
-        const it = items.find((i) => i.productId === productId && (i.batchId ?? null) === batchId);
-        return it ? { itemId: it.id, countedQuantity } : { productId, batchId, countedQuantity };
+      const doc = await api('POST', '/api/inventory/purchase-receipts', token, {
+        header: v3Header({ targetWarehouseId: warehouseId, receiptKind: vendor ? 'Purchase' : 'Donation', supplierId, purchaseOrderId, referenceNumber: `KPROOF-${f.tag}` }),
+        lines: lines.map(([productId, quantity, unitValue = null]) => v3Line(productId, quantity, { rate: unitValue ?? 1 })),
       });
-      await api('PUT', `/api/inventory/stock-counts/${c.id}`, token, { countDate: today(), reason, reasonText, notes: null, lines, removeItemIds: null }, [204]);
-      if (submit) await api('POST', `/api/inventory/stock-counts/${c.id}/submit`, token, undefined, expected);
-      return c.id;
+      if (confirm) await api('POST', `/api/inventory/purchase-receipts/${doc.id}/submit`, token, {});
+      return doc.id;
     },
-    cancelEntry: (id, token = t.admin, expected = [204]) => api('POST', `/api/inventory/stock-entries/${id}/cancel`, token, { reason: 'KPROOF' }, expected),
+    /** INV3-W6: the INV2 stock-entry header (`entryType` + `purpose`) mapped onto the V3 document it became - Receipt /
+     *  Purchase|Donation → PR, Issue / Family|Internal|Loss → SI, Transfer → ST. Kitchen and unlinked family returns have
+     *  no V3 equivalent yet (kitchen-deferred, WD3) and fail loudly. Returns { id, number, status } (or the raw response). */
+    async entry(header, lines, { submit = true, token = t.admin, expected = [201], raw = false } = {}) {
+      const { route, h: v3 } = v3Document(header);
+      const body = {
+        header: v3Header({ notes: `KPROOF-${f.tag}`, ...v3 }),
+        lines: lines.map(([productId, quantity, extra = {}]) => v3Line(productId, quantity, v3LineExtra(extra))),
+      };
+      const created = raw ? await ams.request('POST', `/api/inventory/${route}`, { token, body }) : null;
+      if (raw && (created.status >= 300 || !submit)) return created;
+      const doc = raw ? created.data : await api('POST', `/api/inventory/${route}`, token, body, [200, 201]);
+      if (!submit) return doc;
+      if (raw) return ams.request('POST', `/api/inventory/${route}/${doc.id}/submit`, { token, body: {} });
+      void expected;
+      return api('POST', `/api/inventory/${route}/${doc.id}/submit`, token, {});
+    },
+    /** A family issue (old distribution), submitted by default. */
+    familyIssue: (familyId, lines, opts = {}) => h.entry({ entryType: 'Issue', purpose: 'Family', sourceWarehouseId: opts.warehouseId ?? ids.main, familyId }, lines, opts),
+    /** INV3-W6: an unlinked family return has no V3 document (a return is always against its issue). */
+    familyReturn: () => fail('INV3: an unlinked family return has no V3 equivalent - return against the issue (POST /stock-issues/{id}/return)'),
+    /** INV3-KITCHEN-DEFERRED: a stock issue to a kitchen is refused until the kitchen plan (Issue.KitchenNotAvailable). */
+    kitchenIssue: () => fail('INV3-KITCHEN-DEFERRED: no kitchen issue until the kitchen plan (Issue.KitchenNotAvailable)'),
+    /** INV3-W6: a V3 stock adjustment (SA) of one warehouse setting the given counted quantities, submitted unless told not
+     *  to. rows = [[productId, countedQuantity]] (a batch id, INV2, is ignored). Returns the document id. */
+    async count(warehouseId, rows, { reason = 'Periodic', reasonText = 'KPROOF جرد', token = t.admin, submit = true, expected = [200] } = {}) {
+      void reason;
+      const doc = await api('POST', '/api/inventory/stock-adjustments', token, {
+        header: v3Header({ targetWarehouseId: warehouseId, reason: reasonText, notes: `KPROOF-${f.tag}` }),
+        lines: rows.map(([productId, countedQuantity]) => v3Line(productId, 0, { countedQty: countedQuantity })),
+      });
+      if (submit) await api('POST', `/api/inventory/stock-adjustments/${doc.id}/submit`, token, {}, expected);
+      return doc.id;
+    },
+    /** INV3-W6: cancels a submitted document whatever its type (its route read from `/documents/{id}`). */
+    async cancelEntry(id, token = t.admin, expected = [200]) {
+      const d = await api('GET', `/api/inventory/documents/${id}`, t.admin);
+      return api('POST', `/api/inventory/${V3_ROUTES[d.header.docType]}/${id}/cancel`, token, { reason: 'KPROOF' }, expected);
+    },
     storeReceipt: (lines, opts = {}) => h.receipt(ids.store, lines, { token: t.km, ...opts }),
     /** Issues a request's unissued remainder from the store; returns the delivery id (pending).
      *  INV2-S4: a kitchen issue is a stock entry (Issue / Kitchen) on the request, Save & Submit. */
     async issue(requestId) {
+      // INV3-KITCHEN-DEFERRED: Inventory V3 refuses a stock issue to a kitchen until the kitchen plan.
+      if (requestId !== '__never__') fail('INV3-KITCHEN-DEFERRED: no kitchen issue until the kitchen plan (Issue.KitchenNotAvailable)');
       const lines = sql(`select "ProductId","RequestedQty"-"IssuedQty" from kit."MaterialRequestLines" where "RequestId"='${requestId}'`).split('\n').map((l) => l.split(' | '));
       const header = {
         entryType: 'Issue', purpose: 'Kitchen', postingDate: today(), sourceWarehouseId: ids.store, targetWarehouseId: null, supplierId: null,
@@ -331,7 +373,8 @@ function helpers(f) {
       const form = new FormData();
       form.append('file', new Blob([png], { type: 'image/png' }), 'kproof-proof.png');
       form.append('kind', 'Proof');
-      const res = await fetch(`${ams.API_URL}/api/inventory/stock-entries/${distributionId}/attachments`, {
+      // INV3-W6: the issue's own attachments route (a V3 document).
+      const res = await fetch(`${ams.API_URL}/api/inventory/stock-issues/${distributionId}/attachments`, {
         method: 'POST', headers: { Authorization: `Bearer ${t.admin}` }, body: form,
       });
       if (res.status !== 200) fail(`proof upload -> ${res.status}`);
