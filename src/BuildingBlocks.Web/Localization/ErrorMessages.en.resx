@@ -2647,4 +2647,7 @@
   <data name="Line.NotApproved" xml:space="preserve">
     <value>Approve the production line first.</value>
   </data>
+  <data name="MealDistribution.OverrideNotPermitted" xml:space="preserve">
+    <value>Choosing the batch needs Kitchen.MealDistributions.OverrideBatch.</value>
+  </data>
 </root>

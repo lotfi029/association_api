@@ -10,7 +10,7 @@ namespace Kitchen.Infrastructure.Access;
 /// is no WBF source to cite.</summary>
 internal sealed class KitchenPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 55; // KV2-K4: + Destinations.View/Manage
+    public int ExpectedCount => 56; // KV2-K4: + Destinations.View/Manage; KV2-K8: + MealDistributions.OverrideBatch
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -102,6 +102,8 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         Def(KitchenPermissions.MealDistributions.Create, "MealDistributions", "Create", "إنشاء توزيع وجبات", impliedBy: KitchenPermissions.MealDistributions.View),
         Def(KitchenPermissions.MealDistributions.Confirm, "MealDistributions", "Confirm", "اعتماد توزيع الوجبات", impliedBy: KitchenPermissions.MealDistributions.View),
         Def(KitchenPermissions.MealDistributions.Cancel, "MealDistributions", "Cancel", "إلغاء توزيع الوجبات", impliedBy: KitchenPermissions.MealDistributions.View),
+        Def(KitchenPermissions.MealDistributions.OverrideBatch, "MealDistributions", "OverrideBatch", "اختيار دفعة غير الأقرب انتهاءً عند الصرف",
+            impliedBy: KitchenPermissions.MealDistributions.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareMealWaste() =>

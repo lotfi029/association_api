@@ -92,6 +92,9 @@ public static class KitchenPermissions
         public const string Create = "Kitchen.MealDistributions.Create";
         public const string Confirm = "Kitchen.MealDistributions.Confirm";
         public const string Cancel = "Kitchen.MealDistributions.Cancel";
+
+        /// <summary>KV2-K8 (MB-5): pick a batch instead of FEFO at dispatch.</summary>
+        public const string OverrideBatch = "Kitchen.MealDistributions.OverrideBatch";
     }
 
     public static class MealWaste

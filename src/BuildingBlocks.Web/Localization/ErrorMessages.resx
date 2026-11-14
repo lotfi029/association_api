@@ -2659,4 +2659,7 @@
   <data name="Line.NotApproved" xml:space="preserve">
     <value>اعتمد بند الإنتاج أولًا.</value>
   </data>
+  <data name="MealDistribution.OverrideNotPermitted" xml:space="preserve">
+    <value>اختيار الدفعة يحتاج صلاحية «اختيار دفعة غير الأقرب انتهاءً».</value>
+  </data>
 </root>

@@ -5,11 +5,13 @@ After a restart: read this file, `git log -5`, `git status`, then the plan row o
 
 ## Current
 
-- **Phase:** K7 done → K8 next
-- **Last commit:** `018951c` KV2-K6 (K7 commit follows)
-- **Next action:** K8 - meals out: meal batches list/detail (one per run, FEFO kept), meal distributions (Beneficiaries / Destination /
-  Bulk; Draft → Approved → Dispatched → Delivered / Cancelled incl. cancel-after-dispatch with a reason; OverrideBatch permission), meal
-  waste, the meal expiry job + Development-only `asOf` route; `kv2 k8`.
+- **Phase:** K8 done → K9 next
+- **Last commit:** `28c593b` KV2-K7 (K8 commit follows)
+- **Next action:** K9 - the delete engine (plan §C.4): `GET …/{id}/delete-preview`, `DELETE …/{id}` {reason, cascade} on every BRD §19.2
+  resource, `/api/kitchen/deletion-log`, planners per entity, `kit.purge_rows`, V3 cancels through the contract, recalculation (line
+  balances, plan figures via PlanEvaluator, readiness, snapshot IsStale, reopen a line + delete its LineSnapshot), DeletionLog; the D8
+  permissions + GrantOnce (V8) + E6 count files; `kv2 k9` (delete the late run → plan Closed again, SI cancelled with reversal rows,
+  materials back in store and line).
 
 ## Environment (cloud container)
 

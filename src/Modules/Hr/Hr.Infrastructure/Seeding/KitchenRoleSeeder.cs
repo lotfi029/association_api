@@ -35,6 +35,7 @@ internal static partial class KitchenRoleSeeder
     private const string CostingCleanupMarkerV1 = "Seed.CostingCleanupV1";
     private const string SeedMarkerV5 = "Seed.KitchenRolesV5";
     private const string SeedMarkerV6 = "Seed.KitchenRolesV6";
+    private const string SeedMarkerV7 = "Seed.KitchenRolesV7";
     private const string ExtrasApprove = "Kitchen.Extras.Approve";
 
     /// <summary>FIX-5: the donation-quote permissions, removed from the registry (the quote service is gone).</summary>
@@ -98,6 +99,13 @@ internal static partial class KitchenRoleSeeder
                 (KitchenRoleNames.KitchenManager, ["Kitchen.Destinations.View", "Kitchen.Destinations.Manage"]),
                 (KitchenRoleNames.Cook, ["Kitchen.Destinations.View"]),
             ],
+            ct);
+
+        // KV2-K8: the batch override at dispatch (MB-5) for KitchenManager (a fresh database's V1 "all Kitchen" filter has it).
+        await GrantOnceAsync(
+            db, roleManager, registry, timeProvider, SeedMarkerV7,
+            "KV2-K8: present means KitchenManager was granted Kitchen.MealDistributions.OverrideBatch once.",
+            [(KitchenRoleNames.KitchenManager, ["Kitchen.MealDistributions.OverrideBatch"])],
             ct);
     }
 

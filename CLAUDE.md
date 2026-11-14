@@ -5423,3 +5423,14 @@ from K2 on.
   index is unique per type + id.
 - **AMS0002 (K7):** no handler-class pragma. Kitchen non-handler list + `LineClosing.DisposeAsync` / `ReturnAsync` (one block; the
   caller loaded the line through its kitchen gate).
+
+### KV2-K8 corrections (meals out)
+
+- **One meal-waste writer (`MealWasteWriter`)** for manual waste, the expiry job, a delivery shortfall and a cancelled dispatch of an
+  expired batch. MB-8 (produced = distributed + wasted + remaining) holds by construction: "distributed" is never stored, it is
+  produced − remaining − wasted.
+- **Dispatch locks its batches in one statement** (`= ANY(@ids) ORDER BY "Id" FOR UPDATE`) before reading them and allocates all lines
+  from one snapshot - never a lock per row, never two lines counting the same servings.
+- **No id in an error message:** `MealDistributionErrors.InsufficientStock` takes meal names.
+- **Counts (K8):** catalog 198; Admin 198, KitchenManager 51 (`Seed.KitchenRolesV7`: `Kitchen.MealDistributions.OverrideBatch`).
+- **AMS0002 (K8):** no handler-class pragma. Kitchen non-handler list + `MealWasteWriter.WasteAsync`, `MealExpiryJob.RunAsync` (system job).

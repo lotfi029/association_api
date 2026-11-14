@@ -19540,3 +19540,37 @@ true; chicken shared 0 → 25`, a run on it 409 `Line.NotOpen`, request Partiall
 returns 0.5 → `Produced; … returned 0.5 retained 0; frozen true`. k3 8/8, k4 10/10, k5 10/10, k6 10/10 re-run.
 **Gates:** build 0; format 0; resx 0 missing; domain-throws ok; ledgers OK; readiness-lock (17 handlers lock first). **INV3:** 7/7, 9/9,
 6/6, 14/14, 7/7, 15/15.
+
+## KV2-K8 — meals out: batches, distributions, meal waste, the expiry job (2026-11-14)
+
+- **Routes** (`Kitchen.Infrastructure/Endpoints/MealOutEndpoints.cs`): `/api/kitchen/meal-batches` (list with kitchen / meal / line /
+  status / `expiringWithinHours`, detail - Stock.View), `/api/kitchen/meal-distributions` (list, detail, create, `approve`, `dispatch`,
+  `deliver`, `cancel` - MealDistributions.View/Create/Confirm/Cancel), `/api/kitchen/meal-waste` (list, create - MealWaste.*), and the
+  Development-only `POST /api/kitchen/dev/jobs/meal-expiry?asOfUtc=`.
+- **Batches (MB-1..MB-8):** one per run (K7), status Available / Expired / Depleted with the hours left; distributed = produced −
+  remaining − wasted, so MB-8 holds by construction.
+- **Distributions (MD-1..MD-9):** modes Beneficiaries (each line names an active family through `FamilyLinkGuard`), Destination (an
+  active destination, its name copied - MD-1) and Bulk (a recipient note); Draft → Approved → Dispatched → Delivered or Cancelled.
+  Dispatch locks the candidate batches (`= ANY(@ids) ORDER BY "Id" FOR UPDATE`, one statement), allocates FEFO over one shared snapshot
+  (`MealBatchAllocator`, expired batches skipped) or the line's override batch (same meal, not expired, enough), all or nothing (409
+  `MealDistribution.InsufficientStock` naming the meals, never ids). Delivery: per line, a shortfall needs a reason and becomes waste
+  (the servings had left their batches). Cancel after dispatch needs a reason; each allocation goes back to its batch unless the batch
+  expired since, then it is waste.
+- **Meal waste (MB-7):** one writer, `MealWasteWriter` (`KMX_`, the meal ledger row; `takeFromBatch` for manual / expiry waste, not for
+  servings that already left). **`MealExpiryJob`** (BackgroundService, every 15 min) wastes the remaining servings of every expired
+  batch, idempotent; the Development route drives it with `asOfUtc`.
+- **Permission (E6):** + `Kitchen.MealDistributions.OverrideBatch` (MB-5; an override line without it → 403
+  `MealDistribution.OverrideNotPermitted`). `KitchenPermissionSource.ExpectedCount` 56; `Seed.KitchenRolesV7` grants KitchenManager.
+  Live: catalog **198**, Admin **198**, KitchenManager **51**, Cook 27 - `lib.mjs`, `cloud-verify.sh`, `cloud-fresh-check.sh`, `expect.env`.
+- `MealDistributionErrors.InsufficientStock` now takes meal names (it formatted ids into the message). New error
+  `MealDistribution.OverrideNotPermitted` (ar + en).
+
+**`node scripts/kproof/kv2/run.mjs k8`:** 6/6 - K8.1 `KMB_000007 20 Expired 0h; KMB_000008 40 Available 1h; KMB_000009 60 Available 4h`;
+K8.2 Bulk without a note 400 `MealDistribution.RecipientNoteRequired`, `KMD_000002 Dispatched: A40 B10` (expired C skipped), an override
+to C 409 `MealDistribution.OverrideBatchInvalid`; K8.3 `job 7 then 0; C Depleted wasted 20; KMX_000007 20 Expired`; K8.4 18 of 20 without a
+reason 400 `MealDistribution.ShortfallReasonRequired`, then `KMD_000004 Delivered to «KPROOF مدرسة …» delivered 18 …; B produced 60 =
+distributed 28 + wasted 2 + remaining 30`; K8.5 cancel without a reason 400 `MealDistribution.CancelReasonRequired`, then `Cancelled|30`
+(B restored); K8.6 Beneficiaries without a family 400 `MealDistribution.BeneficiaryRequired`, the override honoured, a manual waste, 999
+409 `MealWaste.InsufficientStock`, `A 40=40+0+0; B 60=31+3+26`. k3–k7 re-run green (8, 10, 10, 10, 9).
+**Gates:** build 0; format 0; resx 0 missing (Kitchen 154); domain-throws ok; ledgers OK; lock ok. **INV3:** 7/7, 9/9, 6/6, 14/14, 7/7,
+15/15.
