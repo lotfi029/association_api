@@ -19886,3 +19886,14 @@ distribution.
 - Proof `node scripts/kproof/j/japi.mjs s1 s2` → 9/9 (max + 1; 409 on create/edit with the Arabic text; swap by reorder
   visible in psql; commit-time violation → 409 and rolled back; 10 concurrent creates → 1..10; per-parent scope, cross-scope
   reorder 400, Storekeeper 403; values per attribute). `check-resx Inventory`: 0 missing. `format-check.sh`: exit 0.
+
+### J-S3 unit names, lendable - done
+
+- Unit name unique after trim + inner-space fold + lower (`UnitNames.Normalize`, checked under the units key) → 409
+  `UnitOfMeasure.NameTaken` «توجد وحدة قياس بهذا الاسم.»; backstop functional unique index `UX_UnitsOfMeasure_NameNormalized`,
+  mapped by name in `GlobalExceptionHandler`.
+- Migration `JUnitNameUnique` (R8, one-way): duplicates renamed « (n)» in creation order before the index. **Dev copy**:
+  `KPROOF-لتر` kept; `"  KPROOF-لتر "` → `KPROOF-لتر (2)`; `kproof-لتر` → `kproof-لتر (3)`. Fresh container DB: 0 renamed.
+- Lendable (D-9): no API change needed - the flag, `LendableLocked`, `PUT /items/{id}/lendable` and `?lendable=` already exist
+  (A0). Proved, not assumed.
+- Proof `japi.mjs s3` → 2/2. `has-pending-model-changes` clean; `format-check.sh` exit 0.

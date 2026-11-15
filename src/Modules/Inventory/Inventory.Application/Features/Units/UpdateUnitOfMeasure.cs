@@ -46,6 +46,12 @@ internal sealed class UpdateUnitOfMeasureHandler(InventoryDbContext db) : IComma
             return Result.Failure(Domain.Errors.ItemErrors.LendableNeedsWholeUnit);
         }
 
+        await LookupOrder.LockAsync(db, LookupOrder.UnitsKey, ct);
+        if (await UnitNames.TakenAsync(db, command.NameAr, unit.Id, ct))
+        {
+            return UnitOfMeasureErrors.NameTaken;
+        }
+
         Result updateResult = unit.Update(command.NameAr, command.Symbol, command.AllowsFractions);
         if (updateResult.IsFailure)
         {

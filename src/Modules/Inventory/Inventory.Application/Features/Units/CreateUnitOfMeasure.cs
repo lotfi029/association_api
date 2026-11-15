@@ -26,6 +26,11 @@ internal sealed class CreateUnitOfMeasureHandler(InventoryDbContext db) : IComma
     public async Task<Result<Guid>> HandleAsync(CreateUnitOfMeasureCommand command, CancellationToken ct = default)
     {
         await LookupOrder.LockAsync(db, LookupOrder.UnitsKey, ct);
+        if (await UnitNames.TakenAsync(db, command.NameAr, null, ct))
+        {
+            return UnitOfMeasureErrors.NameTaken;
+        }
+
         int sortOrder;
         if (command.SortOrder is { } requested)
         {

@@ -98,6 +98,7 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
             && constraint.StartsWith("UX_SortOrder_", StringComparison.Ordinal);
         string? errorCode = isDeadlockOrSerialization ? "Concurrency.Conflict"
             : isSortOrderTaken ? "Lookup.SortOrderTaken"
+            : sqlState is "23505" && GetConstraintName(exception) is "UX_UnitsOfMeasure_NameNormalized" ? "UnitOfMeasure.NameTaken"
             : isMissingReference ? "Database.ReferenceNotFound"
             : isInvalidBody ? "Request.InvalidBody"
             : null;

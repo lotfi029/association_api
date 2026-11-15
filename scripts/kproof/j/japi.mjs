@@ -120,6 +120,36 @@ if (want('s2')) {
   });
 }
 
+if (want('s3')) {
+  await s.proof('3.1', 'A unit name taken after trimming / folding spaces and case → 409 UnitOfMeasure.NameTaken (create and edit, Arabic message)', async () => {
+    const n = name('وحدة فريدة');
+    const a = await created('/api/inventory/uoms', admin, { nameAr: n, symbol: null, allowsFractions: true });
+    const r = await api('POST', '/api/inventory/uoms', admin, { nameAr: `  ${n.replace(/ /g, '   ')}  `, symbol: null, allowsFractions: true }, [409]);
+    eq(r.title, 'UnitOfMeasure.NameTaken', 'create code');
+    eq(r.detail, 'توجد وحدة قياس بهذا الاسم.', 'Arabic detail');
+    const b = await created('/api/inventory/uoms', admin, { nameAr: name('وحدة أخرى'), symbol: null, allowsFractions: true });
+    const e = await api('PUT', `/api/inventory/uoms/${b}`, admin, { nameAr: n.toLowerCase(), symbol: null, allowsFractions: true }, [409]);
+    eq(e.title, 'UnitOfMeasure.NameTaken', 'edit code');
+    await api('PUT', `/api/inventory/uoms/${a}`, admin, { nameAr: n, symbol: 'x', allowsFractions: true }, [204]); // its own name is fine
+  });
+
+  await s.proof('3.2', 'Lendable: PUT /items/{id}/lendable sets it, the detail shows it, ?lendable=true lists it; the item list carries isLendable', async () => {
+    const grp = sql1(`select "Id" from inv."ItemGroups" where "IsActive" order by "CreatedAtUtc" limit 1`);
+    const uom = sql1(`select "Id" from inv."UnitsOfMeasure" where "IsActive" and not "AllowsFractions" order by "CreatedAtUtc" limit 1`);
+    const item = await created('/api/inventory/items', admin, { code: null, nameAr: name('كرسي متحرك'), itemGroupId: grp, stockUomId: uom, isTemplate: false, attributeIds: null, description: null });
+    let d = await api('GET', `/api/inventory/items/${item}`, admin);
+    eq(d.item.isLendable, false, 'default not lendable');
+    await api('PUT', `/api/inventory/items/${item}/lendable`, admin, { isLendable: true, defaultLoanDays: 30 }, [204]);
+    d = await api('GET', `/api/inventory/items/${item}`, admin);
+    eq(d.item.isLendable, true, 'now lendable');
+    eq(d.lendableLocked, false, 'not locked (no units, no ledger)');
+    const list = await api('GET', `/api/inventory/items?lendable=true&search=${encodeURIComponent('كرسي متحرك ' + tag)}`, admin);
+    ok(list.some((i) => i.id === item && i.isLendable === true), 'listed by ?lendable=true');
+    const none = await api('GET', `/api/inventory/items?lendable=false&search=${encodeURIComponent('كرسي متحرك ' + tag)}`, admin);
+    ok(!none.some((i) => i.id === item), 'not in ?lendable=false');
+  });
+}
+
 const failed = s.results.filter((r) => !r.pass);
 console.log(`\njapi: ${s.results.length - failed.length}/${s.results.length} passed`);
 for (const r of failed) console.log(`FAIL ${r.id}: ${r.error}`);

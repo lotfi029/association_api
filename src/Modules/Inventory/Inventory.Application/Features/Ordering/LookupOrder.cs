@@ -47,3 +47,19 @@ internal static class LookupOrder
         return Result.Success();
     }
 }
+
+/// <summary>J (D-8): a unit's name is unique after trimming, folding inner whitespace and case - the same rule as the
+/// <c>UX_UnitsOfMeasure_NameNormalized</c> index (JUnitNameUnique), which is the backstop.</summary>
+internal static class UnitNames
+{
+    public static string Normalize(string name) =>
+        string.Join(' ', name.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+
+    /// <summary>Whether another unit already holds the name (call under <see cref="LookupOrder.UnitsKey"/>).</summary>
+    public static async Task<bool> TakenAsync(Infrastructure.InventoryDbContext db, string name, Guid? exceptId, CancellationToken ct)
+    {
+        string wanted = Normalize(name);
+        List<string> names = await db.UnitsOfMeasure.Where(u => exceptId == null || u.Id != exceptId).Select(u => u.NameAr).ToListAsync(ct);
+        return names.Any(n => Normalize(n) == wanted);
+    }
+}
