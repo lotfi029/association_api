@@ -5574,7 +5574,7 @@ production-time reports still page after `LineMoneyReader`.
 
 ### KW2 API follow-ups (for the kitchen web plan)
 
-From web `docs/KITCHEN-V2-WEB-PLAN.md` §9. Proof runner `kv2 kw` (3 proofs, 0/3 on the API before them).
+From web `docs/KITCHEN-V2-WEB-PLAN.md` §9. Proof runner `kv2 kw` (4 proofs, each failing on the API before its route).
 
 - **AF-K1:** `GET /api/kitchen/reports/sponsors/{supplierId}` (`Production.View` OR `Seasons.View`) is the sponsor profile's
   kitchen part: sponsored lines (latest 20, kitchen scope) and totals, null without `Production.View`; season sponsorships (scoped
@@ -5589,5 +5589,8 @@ From web `docs/KITCHEN-V2-WEB-PLAN.md` §9. Proof runner `kv2 kw` (3 proofs, 0/3
   gates nothing on them. `Store.Operate` is used (Inventory's warehouse context).
 - **AF-K4:** `GET /api/kitchen/extras/badge` (`Extras.View`) → `{ pendingApproval, pendingMine }`: pending extras the caller may
   approve (approval scope, never their own) and the caller's own pending ones.
+- **The lines list:** `GET /api/kitchen/production-lines?kitchenId&seasonId&mealId&operationalPlanId&status&from&to`
+  (`Production.View`), newest planned date first, at most 500, estimates redacted without `Costing.View` - the «بنود الإنتاج» page
+  had no list route (only by id and inside a request).
 - **AMS0002:** no pragma; the new reads go through `ApplyKitchenScope` / `ApplyKitchenApprovalScope` and the proof upload names
   `EnsureKitchenWritableAsync`.

@@ -1,5 +1,5 @@
 // KW2 API follow-ups (the kitchen web plan): AF-K1 the sponsor's kitchen summary, AF-K2 the delivery proof (MD-8), AF-K4 the
-// extras badge and the unknown-status 400. Each was first run against the API before the follow-ups.
+// extras badge and the unknown-status 400, and the lines list the «بنود الإنتاج» page reads. Each was first run against the API before the follow-ups.
 //   node scripts/kproof/kv2/run.mjs kw
 import { suite, userToken } from '../proofs/lib.mjs';
 import { roleOnlyUser, supplier } from '../inv3/inv3lib.mjs';
@@ -81,6 +81,18 @@ export default async function kw(admin) {
     eq(after.pendingApproval, before.pendingApproval, 'own request never in the approval count');
     const r = await fetch(`${BASE}/api/kitchen/extras?status=Nope`, { headers: { Authorization: `Bearer ${admin}` } });
     eq(r.status, 400, 'an unknown status is refused by the list validator');
+  });
+
+  await s.proof('KW.4', 'the lines list: GET /api/kitchen/production-lines filters by kitchen and status, newest planned first; a Cook gets no estimates', async () => {
+    const all = await api('GET', `/api/kitchen/production-lines?kitchenId=${w.kitchenId}`, admin);
+    const partial = await api('GET', `/api/kitchen/production-lines?kitchenId=${w.kitchenId}&status=PartiallyProduced`, admin);
+    log(`  ${all.length} lines; PartiallyProduced ${partial.length}; first ${all[0]?.number} ${all[0]?.plannedDate}`);
+    ok(all.some((l) => l.id === line), 'the KW.1 line is listed');
+    ok(partial.every((l) => l.status === 'PartiallyProduced') && partial.some((l) => l.id === line), 'status filter');
+    ok(all.every((l, i) => i === 0 || all[i - 1].plannedDate >= l.plannedDate), 'newest planned first');
+    const cook = await roleOnlyUser(admin, 'Cook', 'kv2cook');
+    const rows = await api('GET', `/api/kitchen/production-lines?kitchenId=${w.kitchenId}`, await userToken(admin, cook));
+    ok(rows.every((l) => l.estCost === null && l.estPerServing === null), 'no estimates without Kitchen.Costing.View');
   });
 
   return s.results;

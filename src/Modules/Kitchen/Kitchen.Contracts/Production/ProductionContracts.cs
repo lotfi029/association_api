@@ -74,6 +74,11 @@ public sealed record ProductionLineDetail(
 
 public sealed record GetProductionLineQuery(Guid Id) : IQuery<ProductionLineDetail>;
 
+/// <summary>KW2: the lines list (kitchen scope, newest planned date first, at most 500). <c>EstCost</c>/<c>EstPerServing</c> null
+/// without Kitchen.Costing.View.</summary>
+public sealed record GetProductionLinesQuery(
+    Guid? KitchenId, Guid? SeasonId, Guid? MealId, Guid? OperationalPlanId, string? Status, DateOnly? From, DateOnly? To) : IQuery<IReadOnlyList<ProductionLineSummary>>;
+
 /// <summary>PQ-3: the meal's open operational plans; the ones whose period covers the date come first (the suggestion).</summary>
 public sealed record GetPlanSuggestionsQuery(Guid SeasonId, Guid MealId, DateOnly Date) : IQuery<IReadOnlyList<PlanSuggestion>>;
 

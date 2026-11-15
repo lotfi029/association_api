@@ -321,6 +321,39 @@ internal sealed class GetProductionRequestsHandler(KitchenDbContext db, IKitchen
     }
 }
 
+internal sealed class GetProductionLinesValidator : AbstractValidator<GetProductionLinesQuery>
+{
+    public GetProductionLinesValidator()
+    {
+        RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out ProductionLineStatus _)).WithMessage("حالة البند غير صالحة.");
+        RuleFor(q => q.To).GreaterThanOrEqualTo(q => q.From).When(q => q.From is not null && q.To is not null).WithMessage("تاريخ النهاية قبل البداية.");
+    }
+}
+
+/// <summary>KW2: the lines list for the «بنود الإنتاج» page - one scoped query, then the shared name lookups.</summary>
+internal sealed class GetProductionLinesHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser)
+    : IQueryHandler<GetProductionLinesQuery, IReadOnlyList<ProductionLineSummary>>
+{
+    private const int Max = 500;
+
+    public async Task<Result<IReadOnlyList<ProductionLineSummary>>> HandleAsync(GetProductionLinesQuery query, CancellationToken ct = default)
+    {
+        IQueryable<ProductionLine> lines = db.ProductionLines.ApplyKitchenScope(kitchenContext);
+        (Guid? k, Guid? s, Guid? m, Guid? p, DateOnly? from, DateOnly? to) = (query.KitchenId, query.SeasonId, query.MealId, query.OperationalPlanId, query.From, query.To);
+        lines = lines.Where(l => (k == null || l.KitchenId == k) && (s == null || l.SeasonId == s) && (m == null || l.MealId == m)
+            && (p == null || l.OperationalPlanId == p) && (from == null || l.PlannedDate >= from) && (to == null || l.PlannedDate <= to));
+        if (EnumInput.TryParseDefined(query.Status, out ProductionLineStatus status))
+        {
+            lines = lines.Where(l => l.Status == status);
+        }
+
+        List<Guid> newest = await lines.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number).Take(Max).Select(l => l.Id).ToListAsync(ct);
+        List<ProductionLineSummary> rows = await ProductionReads.LinesAsync(db, kitchenContext, db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => newest.Contains(l.Id)), ct);
+        bool money = CostVisibility.Visible(currentUser);
+        return rows.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number, StringComparer.Ordinal).Select(l => CostVisibility.Redact(l, money)).ToList();
+    }
+}
+
 internal static class RequestReads
 {
     public static async Task<List<ProductionRequestSummary>> SummariesAsync(

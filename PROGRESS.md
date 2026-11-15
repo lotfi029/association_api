@@ -19743,3 +19743,6 @@ AF-K4 `GET /api/kitchen/extras/badge`; AF-K3 recorded as a decision (CLAUDE.md `
 - An unknown extras `status` was already refused by `GetProductionExtrasValidator` (400) - no new code.
 - Regression: `kv2` all runners green (k3 8/8 … rv 9/9, kw 3/3); `check-resx Kitchen` 135 codes, 0 missing; format check exit 0;
   build `-warnaserror` clean (AMS0001/AMS0002 included).
+- Added during KW0 (the lines page had no list route): `GET /api/kitchen/production-lines` - KW.4 failed 404 before, then
+  `1 lines; PartiallyProduced 1; first KPO_000204 2026-11-15`, newest-first order and the Cook's estimates null: **kw 4/4**.
+  Dead contract files from before KV2 removed (`Kitchen.Contracts.Requests`, the KS-A2 `SponsorKitchenContracts.cs`).
