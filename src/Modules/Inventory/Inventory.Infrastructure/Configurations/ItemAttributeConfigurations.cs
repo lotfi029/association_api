@@ -13,6 +13,8 @@ internal sealed class ItemAttributeConfiguration : IEntityTypeConfiguration<Item
     {
         builder.ToTable("ItemAttributes");
         builder.ConfigureEntityConventions();
+        builder.Property(a => a.Code).HasMaxLength(20).IsRequired();
+        builder.HasIndex(a => a.Code).IsUnique();
         builder.Property(a => a.NameAr).HasMaxLength(100).IsRequired().UseCollation("ar_eg_icu");
         builder.HasIndex(a => a.NameAr).IsUnique();
         builder.Property<uint>("xmin").IsRowVersion();

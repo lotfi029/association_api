@@ -13,6 +13,8 @@ internal sealed class ItemGroupConfiguration : IEntityTypeConfiguration<ItemGrou
         builder.ToTable("ItemGroups");
         builder.ConfigureEntityConventions();
 
+        builder.Property(c => c.Code).HasMaxLength(20).IsRequired();
+        builder.HasIndex(c => c.Code).IsUnique();
         builder.Property(c => c.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
         builder.HasOne<ItemGroup>().WithMany().HasForeignKey(c => c.ParentId).OnDelete(DeleteBehavior.Restrict);
 

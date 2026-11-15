@@ -3,7 +3,8 @@ using BuildingBlocks.Messaging;
 namespace Inventory.Contracts.ItemGroups;
 
 /// <summary>CAT: <c>Level</c> is 1 for a top-level category; <c>PathAr</c> is «أغذية / حبوب / أرز».</summary>
-public sealed record ItemGroupSummary(Guid Id, string NameAr, Guid? ParentId, bool IsActive, int Level, string PathAr);
+/// J: <c>Code</c> is server-generated (GRP-0001), appended.
+public sealed record ItemGroupSummary(Guid Id, string NameAr, Guid? ParentId, bool IsActive, int Level, string PathAr, string Code);
 
 public sealed record GetItemGroupsQuery(bool IncludeInactive) : IQuery<IReadOnlyList<ItemGroupSummary>>;
 

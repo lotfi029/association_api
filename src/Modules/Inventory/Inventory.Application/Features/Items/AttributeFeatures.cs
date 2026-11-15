@@ -21,7 +21,7 @@ internal sealed class GetItemAttributesHandler(InventoryDbContext db) : IQueryHa
             .OrderBy(v => v.SortOrder).ThenBy(v => v.Code).ToListAsync(ct);
         return Result.Success<IReadOnlyList<ItemAttributeSummary>>([.. attributes.Select(a => new ItemAttributeSummary(
             a.Id, a.NameAr, a.IsActive,
-            [.. values.Where(v => v.AttributeId == a.Id).Select(v => new ItemAttributeValueItem(v.Id, v.Value, v.Code, v.SortOrder, v.IsActive))]))]);
+            [.. values.Where(v => v.AttributeId == a.Id).Select(v => new ItemAttributeValueItem(v.Id, v.Value, v.Code, v.SortOrder, v.IsActive))], a.Code))]);
     }
 }
 
@@ -40,7 +40,7 @@ internal sealed class CreateItemAttributeHandler(InventoryDbContext db) : IComma
             return Result.Failure<Guid>(ItemErrors.AttributeNameTaken);
         }
 
-        Result<ItemAttribute> created = ItemAttribute.Create(name).AddTo(db.ItemAttributes);
+        Result<ItemAttribute> created = ItemAttribute.Create(await LookupCodes.ItemAttributeAsync(db, ct), name).AddTo(db.ItemAttributes);
         if (created.IsFailure)
         {
             return Result.Failure<Guid>(created.Error);

@@ -15,17 +15,28 @@ internal sealed class ItemGroup : Entity, IAuditable
     {
     }
 
-    private ItemGroup(string nameAr, Guid? parentId)
+    private ItemGroup(string code, string nameAr, Guid? parentId)
     {
+        Code = code;
         NameAr = nameAr;
         ParentId = parentId;
     }
 
+    /// <summary>J (D-6): server-generated <c>GRP-0001</c>, immutable.</summary>
+    public string Code { get; private set; } = null!;
+
     public string NameAr { get; private set; } = null!;
     public Guid? ParentId { get; private set; }
 
-    public static Result<ItemGroup> Create(string nameAr, Guid? parentId) =>
-        DomainErrors.Blank(nameAr) ? DomainErrors.NameRequired : new ItemGroup(nameAr, parentId);
+    public static Result<ItemGroup> Create(string code, string nameAr, Guid? parentId)
+    {
+        if (DomainErrors.Blank(code))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        return DomainErrors.Blank(nameAr) ? DomainErrors.NameRequired : new ItemGroup(code, nameAr, parentId);
+    }
 
     public Result Update(string nameAr, Guid? parentId)
     {

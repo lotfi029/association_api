@@ -19846,3 +19846,21 @@ with the owner's revisions R1–R12 + [+]. Run in the cloud container (fresh dat
 
 Scenario B (KV2): production request → approve → line → material request → store transfer receive → run → meal batch →
 distribution.
+
+### J-S1 auto codes - done
+
+- `LookupCodes` (Inventory.Infrastructure): `inv.wh_code_seq` / `uom_code_seq` / `grp_code_seq` / `att_code_seq`, `PREFIX-0000`, read
+  inside the create transaction. New `Code` columns (varchar 20, unique) on `UnitsOfMeasure`, `ItemGroups`, `ItemAttributes`;
+  `Warehouses.Code` becomes generated; `Warehouse.Update` no longer takes a code. Contracts (R7): `CreateWarehouseCommand.Code`
+  and `UpdateWarehouseCommand.Code` are `string?` and ignored. Summaries append `Code`.
+- Migration `JAutoCodes` (one-way for data, R12): existing warehouse codes are kept; blank ones filled in creation order after
+  the highest `WH-n` already typed; new columns backfilled in creation order. setval in `DO $seq$` blocks (the idempotent
+  script runs inside PL/pgSQL).
+- **Dev copy proof** (`ams_modular_jcopy`, a pg_dump/pg_restore of the container DB with three seeded edge rows):
+  before `KPROOF-MAIN | '' | WH-0007 | '  '` → after `KPROOF-MAIN | WH-0008 | WH-0007 | WH-0009`, `wh_code_seq` = 9 (called);
+  units `UOM-0001..0003`, groups `GRP-0001..0002`. Codes regenerated: **none**; codes filled: the two blank warehouse rows
+  (copy only). Container DB (`ams_modular`, fresh): 1 warehouse kept `KPROOF-MAIN`, 3 units, 2 groups, 0 attributes backfilled.
+- Note: the container's `ams_modular` is a database this session built from empty (cloud-setup.sh), so it is the "fresh DB";
+  `ams_modular_jcopy` is the dev copy. No owner database was touched.
+- Proof `node scripts/kproof/j/japi.mjs s1` → 3/3 (codes generated, client code ignored on create and update, InventoryManager
+  allowed, Storekeeper 403, concurrent creates distinct). `has-pending-model-changes`: none. `format-check.sh`: exit 0.

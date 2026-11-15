@@ -43,7 +43,7 @@ internal sealed class CreateCategoryHandler(InventoryDbContext db) : ICommandHan
             }
         }
 
-        Result<ItemGroup> categoryResult = ItemGroup.Create(command.NameAr, command.ParentId).AddTo(db.ItemGroups);
+        Result<ItemGroup> categoryResult = ItemGroup.Create(await LookupCodes.ItemGroupAsync(db, ct), command.NameAr, command.ParentId).AddTo(db.ItemGroups);
         if (categoryResult.IsFailure)
         {
             return categoryResult.Error;

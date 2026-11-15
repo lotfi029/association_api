@@ -40,14 +40,16 @@ public sealed record MyWarehouseScope(bool HasAll, bool CanOperateAll, IReadOnly
 /// <summary>KS-A1 (S2): <paramref name="Kind"/> Main (default) | Kitchen | All.</summary>
 public sealed record GetMyWarehouseScopeQuery(string? Kind = null) : IQuery<MyWarehouseScope>;
 
-/// <summary>KS-A1 (S1): <paramref name="KitchenId"/> makes the warehouse a kitchen store.</summary>
+/// <summary>KS-A1 (S1): <paramref name="KitchenId"/> makes the warehouse a kitchen store. J (D-6, R7):
+/// <paramref name="Code"/> is obsolete - optional and ignored; the server generates <c>WH-0001</c>.</summary>
 public sealed record CreateWarehouseCommand(
-    string Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null) : ICommand<Guid>;
+    string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null) : ICommand<Guid>;
 
 /// <summary>KS-A1 (S1): the kitchen link changes only while the warehouse holds no stock and no open
 /// document (409 <c>Warehouse.KitchenLinkLocked</c>).</summary>
+/// J (R7): <c>Code</c> is obsolete - optional and ignored; a warehouse's code never changes.
 public sealed record UpdateWarehouseCommand(
-    Guid Id, string Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null) : ICommand;
+    Guid Id, string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null) : ICommand;
 
 public sealed record SetWarehouseActiveCommand(Guid Id, bool IsActive) : ICommand;
 

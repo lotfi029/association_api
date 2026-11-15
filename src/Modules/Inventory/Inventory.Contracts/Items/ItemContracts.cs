@@ -61,7 +61,8 @@ public sealed record SetReorderLevelCommand(Guid ItemId, Guid WarehouseId, decim
 
 public sealed record ItemAttributeValueItem(Guid Id, string Value, string Code, int SortOrder, bool IsActive);
 
-public sealed record ItemAttributeSummary(Guid Id, string NameAr, bool IsActive, IReadOnlyList<ItemAttributeValueItem> Values);
+/// <summary>J: <see cref="Code"/> is server-generated (ATT-0001), appended.</summary>
+public sealed record ItemAttributeSummary(Guid Id, string NameAr, bool IsActive, IReadOnlyList<ItemAttributeValueItem> Values, string Code);
 
 public sealed record GetItemAttributesQuery(bool IncludeInactive) : IQuery<IReadOnlyList<ItemAttributeSummary>>;
 

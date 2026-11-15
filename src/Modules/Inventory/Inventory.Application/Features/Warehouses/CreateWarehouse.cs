@@ -16,7 +16,6 @@ internal sealed class CreateWarehouseValidator : AbstractValidator<CreateWarehou
 {
     public CreateWarehouseValidator()
     {
-        RuleFor(c => c.Code).NotEmpty().MaximumLength(50);
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.WarehouseType).Must(s => EnumInput.TryParseDefined<WarehouseType>(s, out _))
             .WithMessage("اختر نوع المخزن.");
@@ -32,11 +31,6 @@ internal sealed class CreateWarehouseHandler(InventoryDbContext db, IKitchenDire
 {
     public async Task<Result<Guid>> HandleAsync(CreateWarehouseCommand command, CancellationToken ct = default)
     {
-        if (await db.Warehouses.AnyAsync(w => w.Code == command.Code, ct))
-        {
-            return Result.Failure<Guid>(WarehouseErrors.CodeTaken);
-        }
-
         // INV-FIX-7/R4: parsed the same way the validator checked it (case-insensitive,
         // EnumInput.TryParseDefined), not a case-sensitive Enum.Parse.
         if (!EnumInput.TryParseDefined(command.WarehouseType, out WarehouseType warehouseType))
@@ -50,7 +44,7 @@ internal sealed class CreateWarehouseHandler(InventoryDbContext db, IKitchenDire
             return Result.Failure<Guid>(WarehouseErrors.KitchenNotFound);
         }
 
-        Result<Warehouse> warehouseResult = Warehouse.Create(command.Code, command.NameAr, warehouseType, command.Address, command.Notes);
+        Result<Warehouse> warehouseResult = Warehouse.Create(await LookupCodes.WarehouseAsync(db, ct), command.NameAr, warehouseType, command.Address, command.Notes);
         if (warehouseResult.IsFailure)
         {
             return warehouseResult.Error;

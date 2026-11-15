@@ -58,19 +58,14 @@ internal sealed class Warehouse : Entity, IAuditable
         return new Warehouse(code, nameAr, warehouseType, address, notes);
     }
 
-    public Result Update(string code, string nameAr, WarehouseType warehouseType, string? address, string? notes)
+    /// <summary>J (D-6): the code is server-generated and immutable - an update never changes it.</summary>
+    public Result Update(string nameAr, WarehouseType warehouseType, string? address, string? notes)
     {
-        if (DomainErrors.Blank(code))
-        {
-            return DomainErrors.NumberRequired;
-        }
-
         if (DomainErrors.Blank(nameAr))
         {
             return DomainErrors.NameRequired;
         }
 
-        Code = code;
         NameAr = nameAr;
         WarehouseType = warehouseType;
         Address = address;

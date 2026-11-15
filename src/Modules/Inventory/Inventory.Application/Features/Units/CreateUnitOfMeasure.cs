@@ -21,7 +21,7 @@ internal sealed class CreateUnitOfMeasureHandler(InventoryDbContext db) : IComma
 {
     public async Task<Result<Guid>> HandleAsync(CreateUnitOfMeasureCommand command, CancellationToken ct = default)
     {
-        Result<UnitOfMeasure> unitResult = UnitOfMeasure.Create(command.NameAr, command.Symbol, command.AllowsFractions).AddTo(db.UnitsOfMeasure);
+        Result<UnitOfMeasure> unitResult = UnitOfMeasure.Create(await LookupCodes.UnitAsync(db, ct), command.NameAr, command.Symbol, command.AllowsFractions).AddTo(db.UnitsOfMeasure);
         if (unitResult.IsFailure)
         {
             return unitResult.Error;

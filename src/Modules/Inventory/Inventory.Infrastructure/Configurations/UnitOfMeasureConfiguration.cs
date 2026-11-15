@@ -12,6 +12,8 @@ internal sealed class UnitOfMeasureConfiguration : IEntityTypeConfiguration<Unit
         builder.ToTable("UnitsOfMeasure");
         builder.ConfigureEntityConventions();
 
+        builder.Property(u => u.Code).HasMaxLength(20).IsRequired();
+        builder.HasIndex(u => u.Code).IsUnique();
         builder.Property(u => u.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
         builder.Property(u => u.Symbol).HasMaxLength(10);
 

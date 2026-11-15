@@ -19,9 +19,9 @@ internal sealed class GetCategoriesHandler(InventoryDbContext db) : IQueryHandle
             categories = categories.Where(c => c.IsActive);
         }
 
-        var rows = await categories.Select(c => new { c.Id, c.NameAr, c.ParentId, c.IsActive }).ToListAsync(ct);
+        var rows = await categories.Select(c => new { c.Id, c.NameAr, c.ParentId, c.IsActive, c.Code }).ToListAsync(ct);
         List<ItemGroupSummary> summaries = [.. rows
-            .Select(c => new ItemGroupSummary(c.Id, c.NameAr, c.ParentId, c.IsActive, tree.LevelOf(c.Id), tree.PathOf(c.Id)))
+            .Select(c => new ItemGroupSummary(c.Id, c.NameAr, c.ParentId, c.IsActive, tree.LevelOf(c.Id), tree.PathOf(c.Id), c.Code))
             .OrderBy(c => c.PathAr, StringComparer.Ordinal).ThenBy(c => c.Id)];
 
         return Result.Success<IReadOnlyList<ItemGroupSummary>>(summaries);
