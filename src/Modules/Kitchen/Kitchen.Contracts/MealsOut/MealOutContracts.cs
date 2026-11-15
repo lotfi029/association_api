@@ -52,7 +52,7 @@ public sealed record MealAllocationItem(Guid BatchId, string? BatchNumber, int Q
 public sealed record MealDistributionSummary(
     Guid Id, string Number, Guid KitchenId, Guid SeasonId, string Mode, string Method, Guid? DestinationId, string? DestinationNameAr, string? RecipientNote,
     DateOnly PlannedDate, DateOnly? ActualDate, string Status, string? ReceiverName, string? ShortfallReason, string? CancelReason, DateTime? DispatchedAtUtc,
-    int Requested, int Dispatched, int? Delivered, IReadOnlyList<MealDistributionLineItem> Lines);
+    int Requested, int Dispatched, int? Delivered, IReadOnlyList<MealDistributionLineItem> Lines, string? ProofFileName);
 
 public sealed record GetMealDistributionsQuery(Guid? KitchenId, string? Status, string? Mode) : IQuery<IReadOnlyList<MealDistributionSummary>>;
 
@@ -69,3 +69,12 @@ public sealed record GetMealWasteQuery(Guid? KitchenId, Guid? MealBatchId) : IQu
 
 /// <summary>MB-6 (Development only): the expiry job's logic as of an instant.</summary>
 public sealed record RunMealExpiryCommand(DateTime AsOfUtc) : ICommand<int>;
+
+/// <summary>KW2/AF-K2 (BRD MD-8): the optional delivery proof - one file per distribution, attached once it is Dispatched or
+/// Delivered (a replacement keeps the old file on disk, BR-007). .jpg/.jpeg/.png/.pdf, at most 10 MB, content checked against
+/// the extension (<c>FileSignatures</c>).</summary>
+public sealed record UploadMealDistributionProofCommand(Guid Id, byte[] Content, string? FileName) : ICommand;
+
+public sealed record MealDistributionProofFile(string FileName, string ContentType, string FullPath);
+
+public sealed record GetMealDistributionProofQuery(Guid Id) : IQuery<MealDistributionProofFile>;

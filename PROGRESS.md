@@ -19730,3 +19730,16 @@ KitchenManager 63, Cook 27, InventoryManager 68, Storekeeper 23 (unchanged - KV2
 
 **Gates:** build 0; format 0; resx 0 missing (Inventory 201, Kitchen 132 codes); domain-throws ok; ledgers OK; readiness-lock 19 handlers.
 Commits `bf8c620` (KV2-RV1) and `df22458` (KV2-RV2) on `kitchen-v2`; master untouched.
+
+## KW2-API — the kitchen web plan's API follow-ups (2026-11-15)
+
+Branch `kitchen-v2`. AF-K1 `GET /api/kitchen/reports/sponsors/{supplierId}`, AF-K2 `PUT|GET /api/kitchen/meal-distributions/{id}/proof`,
+AF-K4 `GET /api/kitchen/extras/badge`; AF-K3 recorded as a decision (CLAUDE.md `### KW2 API follow-ups`). No migration, catalog unchanged.
+
+- `kv2 kw` against the API before the change: **0/3** (each route 404). After: **3/3** - KW.1 totals `{"lineCount":2,"plannedServings":80,
+  "producedServings":60,"servingsDistributed":0}`, the Cook sees seasons with no pledge; KW.2 draft → `409 MealDistribution.ProofNotAllowed`,
+  `MZ…` named `.png` → `400 MealDistribution.ProofInvalid`, a real PNG → 204 and `GET proof -> 200 image/png 66 bytes` equal to the upload,
+  `proofFileName` «استلام.png»; KW.3 Admin badge `{0,0}` → `{0,1}` after its own pending extra.
+- An unknown extras `status` was already refused by `GetProductionExtrasValidator` (400) - no new code.
+- Regression: `kv2` all runners green (k3 8/8 … rv 9/9, kw 3/3); `check-resx Kitchen` 135 codes, 0 missing; format check exit 0;
+  build `-warnaserror` clean (AMS0001/AMS0002 included).

@@ -107,6 +107,9 @@ internal sealed class ProductionEndpoints : IEndpoint
             Guid? kitchenId = null, Guid? lineId = null, string? status = null) =>
             (await handler.HandleAsync(new GetProductionExtrasQuery(kitchenId, lineId, status), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Extras.View);
+        k.MapGet("/extras/badge", async (IQueryHandler<GetProductionExtraBadgeQuery, ProductionExtraBadge> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetProductionExtraBadgeQuery(), ct)).Match(Results.Ok, e => e.ToProblem()))
+            .RequirePermission(KitchenPermissions.Extras.View);
         k.MapGet("/extras/preview", async (Guid lineId, Guid itemId, decimal quantity, IQueryHandler<PreviewProductionExtraQuery, ProductionExtraPreview> handler,
             CancellationToken ct) =>
             (await handler.HandleAsync(new PreviewProductionExtraQuery(lineId, itemId, quantity), ct)).Match(Results.Ok, r => r.ToProblem()))

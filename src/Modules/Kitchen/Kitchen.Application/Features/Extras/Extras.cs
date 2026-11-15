@@ -219,3 +219,19 @@ internal sealed class ProductionExtraStatusHistoryHandler(KitchenDbContext db, I
         return Task.CompletedTask;
     }
 }
+
+internal sealed class GetProductionExtraBadgeHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser)
+    : IQueryHandler<GetProductionExtraBadgeQuery, ProductionExtraBadge>
+{
+    public async Task<Result<ProductionExtraBadge>> HandleAsync(GetProductionExtraBadgeQuery query, CancellationToken ct = default)
+    {
+        Guid? me = ExtraRules.Employee(currentUser);
+        int pendingApproval = KitchenApprovalScope.IsApprover(currentUser)
+            ? await db.ProductionExtras.ApplyKitchenApprovalScope(kitchenContext, currentUser).AsNoTracking()
+                .CountAsync(x => x.Status == ExtraStatus.PendingApproval && x.RequestedByEmployeeId != me, ct)
+            : 0;
+        int pendingMine = me is null ? 0 : await db.ProductionExtras.ApplyKitchenScope(kitchenContext).AsNoTracking()
+            .CountAsync(x => x.Status == ExtraStatus.PendingApproval && x.RequestedByEmployeeId == me, ct);
+        return new ProductionExtraBadge(pendingApproval, pendingMine);
+    }
+}

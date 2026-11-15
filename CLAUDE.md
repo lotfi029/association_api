@@ -5571,3 +5571,23 @@ per-unit posting in lending hand-over / return; unpaged document and PO lists (R
 `IKitchenStockPosting.ReceiveTransferAsync` / `CancelAsync` take no kitchen id (every caller reaches the document through its own
 kitchen-scoped request or line); the meals-out cancel and approve loops still read per allocation / per plan; the production-cost and
 production-time reports still page after `LineMoneyReader`.
+
+### KW2 API follow-ups (for the kitchen web plan)
+
+From web `docs/KITCHEN-V2-WEB-PLAN.md` §9. Proof runner `kv2 kw` (3 proofs, 0/3 on the API before them).
+
+- **AF-K1:** `GET /api/kitchen/reports/sponsors/{supplierId}` (`Production.View` OR `Seasons.View`) is the sponsor profile's
+  kitchen part: sponsored lines (latest 20, kitchen scope) and totals, null without `Production.View`; season sponsorships (scoped
+  seasons), null without `Seasons.View`; `pledgedAmount` null without `Costing.View`. The 410 table now points the two old sponsor
+  routes at it.
+- **AF-K2 (MD-8):** `PUT|GET /api/kitchen/meal-distributions/{id}/proof` (Confirm / View) - one file, Dispatched or Delivered only
+  (409 `MealDistribution.ProofNotAllowed`), .jpg/.jpeg/.png/.pdf ≤ 10 MB through `FileSignatures` (400 `ProofInvalid`). Stored at
+  `Kitchen/MealDistribution/{id}/{ProofFileId}{ext}` (the existing `ProofFileId`/`ProofFileName` columns, no migration); a replacement
+  keeps the old file (BR-007). `MealDistributionSummary.ProofFileName` appended.
+- **AF-K3 (decision, no change):** `Costing.Manage`, `MaterialRequests.Create/Reject`, `MaterialReturns.Create/Cancel` and
+  `Reports.Export` gate no route; they stay declared (a removal needs a FIX-5-style cleanup step and the grants are harmless). The web
+  gates nothing on them. `Store.Operate` is used (Inventory's warehouse context).
+- **AF-K4:** `GET /api/kitchen/extras/badge` (`Extras.View`) → `{ pendingApproval, pendingMine }`: pending extras the caller may
+  approve (approval scope, never their own) and the caller's own pending ones.
+- **AMS0002:** no pragma; the new reads go through `ApplyKitchenScope` / `ApplyKitchenApprovalScope` and the proof upload names
+  `EnsureKitchenWritableAsync`.

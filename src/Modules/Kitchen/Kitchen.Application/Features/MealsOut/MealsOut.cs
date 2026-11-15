@@ -68,7 +68,8 @@ internal static class MealOutReads
                 own.Sum(l => l.DispatchedQty), own.All(l => l.DeliveredQty is null) ? null : own.Sum(l => l.DeliveredQty ?? 0),
                 [.. own.Select(l => new MealDistributionLineItem(
                     l.Id, l.MealId, mealNames.GetValueOrDefault(l.MealId), l.FamilyId, l.RequestedQty, l.DispatchedQty, l.DeliveredQty, l.OverrideBatchId,
-                    [.. allocations.Where(a => a.LineId == l.Id).OrderBy(a => fefo.GetValueOrDefault(a.MealBatchId).UseByUtc).ThenBy(a => fefo.GetValueOrDefault(a.MealBatchId).Number, StringComparer.Ordinal).Select(a => new MealAllocationItem(a.MealBatchId, batches.GetValueOrDefault(a.MealBatchId), a.Qty))]))]);
+                    [.. allocations.Where(a => a.LineId == l.Id).OrderBy(a => fefo.GetValueOrDefault(a.MealBatchId).UseByUtc).ThenBy(a => fefo.GetValueOrDefault(a.MealBatchId).Number, StringComparer.Ordinal).Select(a => new MealAllocationItem(a.MealBatchId, batches.GetValueOrDefault(a.MealBatchId), a.Qty))]))],
+                d.ProofFileId is null ? null : d.ProofFileName);
         })];
     }
 

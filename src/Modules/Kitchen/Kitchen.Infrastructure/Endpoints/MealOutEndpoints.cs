@@ -1,6 +1,7 @@
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Files;
 using BuildingBlocks.Web.Results;
 using Kitchen.Contracts;
 using Kitchen.Contracts.MealsOut;
@@ -46,6 +47,17 @@ internal sealed class MealOutEndpoints : IEndpoint
         k.MapPost("/meal-distributions/{id:guid}/deliver", async (Guid id, DeliverRequest r, ICommandHandler<DeliverMealDistributionCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new DeliverMealDistributionCommand(id, r.ActualDate, r.ReceiverName, r.Lines, r.ShortfallReason), ct)).Match(Results.NoContent, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.MealDistributions.Confirm);
+        k.MapPut("/meal-distributions/{id:guid}/proof", async (
+            Guid id, IFormFile file, ICommandHandler<UploadMealDistributionProofCommand> handler, CancellationToken ct) =>
+        {
+            byte[]? content = await BoundedStreamReader.ReadAsync(file.OpenReadStream(), 10L * 1024 * 1024, ct);
+            return content is null
+                ? Result.Failure(Domain.Errors.MealDistributionErrors.ProofInvalid).ToProblem()
+                : (await handler.HandleAsync(new UploadMealDistributionProofCommand(id, content, file.FileName), ct)).Match(Results.NoContent, p => p.ToProblem());
+        }).RequirePermission(KitchenPermissions.MealDistributions.Confirm).DisableAntiforgery();
+        k.MapGet("/meal-distributions/{id:guid}/proof", async (Guid id, IQueryHandler<GetMealDistributionProofQuery, MealDistributionProofFile> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetMealDistributionProofQuery(id), ct)).Match(f => Results.File(f.FullPath, f.ContentType, f.FileName), p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.MealDistributions.View);
         k.MapPost("/meal-distributions/{id:guid}/cancel", async (Guid id, MealDistributionReason r, ICommandHandler<CancelMealDistributionCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new CancelMealDistributionCommand(id, r.Reason), ct)).Match(Results.NoContent, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.MealDistributions.Cancel);

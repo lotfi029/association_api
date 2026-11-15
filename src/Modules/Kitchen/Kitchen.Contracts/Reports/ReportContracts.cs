@@ -144,3 +144,21 @@ public sealed record KitchenDashboard(
     int DistributionsOpen, int PendingExtras, int PlansEndingIn3Days, decimal? CostThisSeason, decimal? CostPerServingThisSeason);
 
 public sealed record GetKitchenDashboardQuery(Guid? KitchenId) : IQuery<KitchenDashboard>;
+
+/// <summary>KW2/AF-K1: one sponsor's kitchen footprint for the sponsor profile. <see cref="Lines"/> is null without
+/// Kitchen.Production.View, <see cref="Seasons"/> null without Kitchen.Seasons.View; both are narrowed by the caller's kitchen
+/// scope. <c>PledgedAmount</c> is null without Kitchen.Costing.View. Lines are the latest 20 by planned date; totals cover all.</summary>
+public sealed record SponsorKitchenLine(
+    Guid LineId, string Number, Guid KitchenId, string? KitchenNameAr, Guid MealId, string? MealNameAr, int PlannedServings, int ProducedServings,
+    string Status, DateOnly PlannedDate);
+
+public sealed record SponsorKitchenSeason(
+    Guid SponsorId, Guid SeasonId, string SeasonCode, string SeasonNameAr, Guid KitchenId, string? KitchenNameAr, string SeasonStatus, string Role,
+    string? ContributionAr, decimal? PledgedAmount, bool IsActive);
+
+public sealed record SponsorKitchenTotals(int LineCount, int PlannedServings, int ProducedServings, int ServingsDistributed);
+
+public sealed record SponsorKitchenSummary(
+    Guid SupplierId, SponsorKitchenTotals? Totals, IReadOnlyList<SponsorKitchenLine>? Lines, IReadOnlyList<SponsorKitchenSeason>? Seasons);
+
+public sealed record GetSponsorKitchenSummaryQuery(Guid SupplierId) : IQuery<SponsorKitchenSummary>;

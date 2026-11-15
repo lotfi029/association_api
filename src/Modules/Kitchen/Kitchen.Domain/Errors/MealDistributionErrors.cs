@@ -7,6 +7,11 @@ internal static class MealDistributionErrors
     public static readonly Error NotFound = Error.NotFound("MealDistribution.NotFound", "Meal distribution was not found.");
     public static readonly Error LineNotFound = Error.NotFound("MealDistribution.LineNotFound", "Meal distribution line was not found.");
     public static readonly Error NotDraft = Error.Conflict("MealDistribution.NotDraft", "This distribution is not a draft; it can no longer be edited.");
+    public static readonly Error ProofNotAllowed = Error.Conflict(
+        "MealDistribution.ProofNotAllowed", "A delivery proof is attached once the distribution is dispatched or delivered.");
+    public static readonly Error ProofNotFound = Error.NotFound("MealDistribution.ProofNotFound", "This distribution has no delivery proof.");
+    public static readonly Error ProofInvalid = Error.BadRequest(
+        "MealDistribution.ProofInvalid", "The proof must be a non-empty .jpg, .jpeg, .png or .pdf file of at most 10 MB whose content matches its type.");
     public static readonly Error NoItems = Error.Conflict("MealDistribution.NoItems", "A distribution needs at least one line before it can be confirmed.");
 
     public static readonly Error MealNotFound = Error.BadRequest("MealDistribution.MealNotFound", "Meal was not found.");

@@ -2698,4 +2698,13 @@
   <data name="KitchenStock.TransferSourceInvalid" xml:space="preserve">
     <value>التحويل إلى مخزن المطبخ يكون من مخزن رئيسي نشط.</value>
   </data>
+  <data name="MealDistribution.ProofNotAllowed" xml:space="preserve">
+    <value>يُرفق إثبات التسليم بعد صرف التوزيع أو تسليمه.</value>
+  </data>
+  <data name="MealDistribution.ProofNotFound" xml:space="preserve">
+    <value>لا يوجد إثبات تسليم لهذا التوزيع.</value>
+  </data>
+  <data name="MealDistribution.ProofInvalid" xml:space="preserve">
+    <value>إثبات التسليم يكون ملف jpg أو jpeg أو png أو pdf غير فارغ، حتى 10 ميجابايت، ومحتواه مطابق لنوعه.</value>
+  </data>
 </root>

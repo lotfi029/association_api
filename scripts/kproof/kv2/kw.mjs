@@ -1,0 +1,87 @@
+// KW2 API follow-ups (the kitchen web plan): AF-K1 the sponsor's kitchen summary, AF-K2 the delivery proof (MD-8), AF-K4 the
+// extras badge and the unknown-status 400. Each was first run against the API before the follow-ups.
+//   node scripts/kproof/kv2/run.mjs kw
+import { suite, userToken } from '../proofs/lib.mjs';
+import { roleOnlyUser, supplier } from '../inv3/inv3lib.mjs';
+import { acceptanceMeals, addDays, api, eq, expectError, log, ok, world } from './kv2lib.mjs';
+
+const BASE = process.env.AMS_API_URL ?? 'http://localhost:5280';
+const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
+const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5f0000000049454e44ae426082', 'hex');
+
+async function upload(token, id, name, bytes) {
+  const form = new FormData();
+  form.append('file', new Blob([bytes]), name);
+  const r = await fetch(`${BASE}/api/kitchen/meal-distributions/${id}/proof`, { method: 'PUT', headers: { Authorization: `Bearer ${token}` }, body: form });
+  return { status: r.status, body: r.status === 204 ? null : await r.json().catch(() => ({})) };
+}
+
+export default async function kw(admin) {
+  const s = suite('kv2-kw');
+  const w = await world(admin);
+  const m = await acceptanceMeals(admin, w);
+  const donor = await supplier(admin, false);
+  let line;
+
+  await s.proof('KW.1', 'AF-K1: a sponsored line and a season sponsor show on GET /api/kitchen/reports/sponsors/{supplierId}; a Cook sees no pledge', async () => {
+    const q = (await api('POST', '/api/kitchen/production-requests', admin, {
+      kitchenId: w.kitchenId, seasonId: null, sponsorSupplierId: donor, requestedOn: null, periodFrom: null, periodTo: null, responsibleEmployeeId: null, notes: 'KPROOF KW',
+      lines: [{ mealId: m.lentilSoup.id, servings: 40, plannedDate: addDays(0), sponsorSupplierId: null, operationalPlanId: null, recipeVersionId: null }],
+    })).id;
+    await api('POST', `/api/kitchen/production-requests/${q}/approve`, admin, {});
+    line = (await api('GET', `/api/kitchen/production-requests/${q}`, admin)).lines[0].id;
+    const mr = await api('POST', `/api/kitchen/production-lines/${line}/request-materials`, admin, { sourceWarehouseId: w.main, purchase: false, requestedDeliveryDate: null, notes: null });
+    await api('POST', `/api/inventory/stock-transfers/${mr.transferDocumentId}/dispatch`, admin, {});
+    await api('POST', `/api/kitchen/transfers/${mr.transferDocumentId}/receive`, admin, { lines: null, shortfallReason: null });
+    await api('POST', '/api/kitchen/production-runs', admin, { lineId: line, runDate: null, startAtUtc: hoursAgo(3), endAtUtc: hoursAgo(2), servings: 30, ingredients: null, notes: null });
+    const before = (await api('GET', `/api/kitchen/seasons/${w.season}/sponsors`, admin)).some((x) => x.supplierId === donor);
+    if (!before) await api('POST', `/api/kitchen/seasons/${w.season}/sponsors`, admin, { supplierId: donor, role: 'Meals', contributionAr: 'KPROOF وجبات', pledgedAmount: 1500, notes: null }, [200, 201]);
+    const sum = await api('GET', `/api/kitchen/reports/sponsors/${donor}`, admin);
+    log(`  totals ${JSON.stringify(sum.totals)}; latest ${sum.lines[0]?.number} ${sum.lines[0]?.producedServings}/${sum.lines[0]?.plannedServings}; seasons ${sum.seasons.length}`);
+    ok(sum.lines.some((l) => l.lineId === line && l.producedServings === 30 && l.mealNameAr && l.kitchenNameAr), 'the sponsored line with names');
+    ok(sum.totals.lineCount >= 1 && sum.totals.producedServings >= 30, 'totals');
+    const mine = sum.seasons.find((x) => x.seasonId === w.season);
+    ok(mine && mine.pledgedAmount !== null && mine.seasonNameAr, 'the season sponsor, pledge visible to Admin');
+    const cook = await roleOnlyUser(admin, 'Cook', 'kv2cook');
+    if (!(await api('GET', `/api/kitchens/${w.kitchenId}/staff`, admin)).some((x) => x.employeeId === cook.id)) {
+      await api('POST', `/api/kitchens/${w.kitchenId}/staff`, admin, { employeeId: cook.id }, [204]);
+    }
+    const cs = await api('GET', `/api/kitchen/reports/sponsors/${donor}`, await userToken(admin, cook));
+    log(`  Cook: lines ${cs.lines === null ? 'null' : cs.lines.length}; seasons ${cs.seasons === null ? 'null' : cs.seasons.length}; pledges ${cs.seasons?.map((x) => x.pledgedAmount).join(',')}`);
+    ok((cs.seasons ?? []).every((x) => x.pledgedAmount === null), 'no pledge without Kitchen.Costing.View');
+  });
+
+  await s.proof('KW.2', 'AF-K2 (MD-8): a proof is refused on a draft (409), refused as a renamed file (400), stored once dispatched and read back byte for byte', async () => {
+    const d = (await api('POST', '/api/kitchen/meal-distributions', admin, {
+      kitchenId: w.kitchenId, seasonId: null, method: 'Direct', destinationId: null, recipientNote: 'KPROOF KW دليل', plannedDate: addDays(0), mode: 'Bulk',
+      lines: [{ mealId: m.lentilSoup.id, familyId: null, quantity: 5, overrideBatchId: null }],
+    })).id;
+    const draft = await upload(admin, d, 'proof.png', PNG);
+    eq(`${draft.status} ${draft.body.title}`, '409 MealDistribution.ProofNotAllowed', 'draft');
+    await api('POST', `/api/kitchen/meal-distributions/${d}/approve`, admin, {});
+    await api('POST', `/api/kitchen/meal-distributions/${d}/dispatch`, admin, {});
+    const fake = await upload(admin, d, 'proof.png', Buffer.from('MZ not an image'));
+    eq(`${fake.status} ${fake.body.title}`, '400 MealDistribution.ProofInvalid', 'renamed file');
+    const good = await upload(admin, d, 'استلام.png', PNG);
+    eq(good.status, 204, 'stored');
+    const r = await fetch(`${BASE}/api/kitchen/meal-distributions/${d}/proof`, { headers: { Authorization: `Bearer ${admin}` } });
+    const bytes = Buffer.from(await r.arrayBuffer());
+    log(`  GET proof -> ${r.status} ${r.headers.get('content-type')} ${bytes.length} bytes`);
+    ok(r.status === 200 && bytes.equals(PNG), 'the same bytes back');
+    const detail = await api('GET', `/api/kitchen/meal-distributions/${d}`, admin);
+    eq(detail.proofFileName, 'استلام.png', 'the detail names the proof');
+  });
+
+  await s.proof('KW.3', 'AF-K4: the extras badge counts pending extras for an approver (never the caller\'s own) and the caller\'s own pending; an unknown status is 400 (existing validator)', async () => {
+    const before = await api('GET', '/api/kitchen/extras/badge', admin);
+    await api('POST', '/api/kitchen/extras', admin, { lineId: line, itemId: w.items.chicken, quantity: 10, kind: 'RecipeIncrease', reasonCategory: 'MoreBeneficiaries', reasonText: 'KPROOF KW شارة', charge: 'Production' });
+    const after = await api('GET', '/api/kitchen/extras/badge', admin);
+    log(`  Admin badge before ${JSON.stringify(before)} after ${JSON.stringify(after)}`);
+    eq(after.pendingMine, before.pendingMine + 1, 'own pending +1');
+    eq(after.pendingApproval, before.pendingApproval, 'own request never in the approval count');
+    const r = await fetch(`${BASE}/api/kitchen/extras?status=Nope`, { headers: { Authorization: `Bearer ${admin}` } });
+    eq(r.status, 400, 'an unknown status is refused by the list validator');
+  });
+
+  return s.results;
+}

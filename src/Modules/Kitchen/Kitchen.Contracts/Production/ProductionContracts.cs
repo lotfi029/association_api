@@ -180,3 +180,9 @@ public sealed record ProductionExtraSummary(
     bool SuggestRecipeUpdate);
 
 public sealed record GetProductionExtraQuery(Guid Id) : IQuery<ProductionExtraSummary>;
+
+/// <summary>KW2/AF-K4: the bell badge. <see cref="PendingApproval"/> = pending extras the caller may approve (approver scope, never
+/// the caller's own); <see cref="PendingMine"/> = the caller's own pending requests in their kitchen scope.</summary>
+public sealed record ProductionExtraBadge(int PendingApproval, int PendingMine);
+
+public sealed record GetProductionExtraBadgeQuery : IQuery<ProductionExtraBadge>;

@@ -27,6 +27,10 @@ internal sealed class ReportEndpoints : IEndpoint
             (await handler.HandleAsync(new GetSeasonReportQuery(seasonId), ct)).Match(Results.Ok, e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Reports.View);
 
+        r.MapGet("/sponsors/{supplierId:guid}", async (Guid supplierId, IQueryHandler<GetSponsorKitchenSummaryQuery, SponsorKitchenSummary> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetSponsorKitchenSummaryQuery(supplierId), ct)).Match(Results.Ok, e => e.ToProblem()))
+            .RequireAnyPermission(KitchenPermissions.Production.View, KitchenPermissions.Seasons.View);
+
         r.MapGet("/missed", (IQueryHandler<GetMissedReportQuery, IReadOnlyList<MissedReportRow>> h, HttpContext http, CancellationToken ct,
             Guid? kitchenId = null, Guid? seasonId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null) =>
             List(h, new GetMissedReportQuery(kitchenId, seasonId, mealId, from, to, page, pageSize), http, ct))

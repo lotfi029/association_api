@@ -139,9 +139,9 @@ production `ams_app` role has no UPDATE / DELETE there); the delete token is opt
 | `/api/kitchen-reports/{**rest}` | /api/kitchen/reports |
 | `/api/kitchen-dashboard` | /api/kitchen/reports/dashboard |
 | `/api/kitchen/stock` | /api/kitchen/store |
-| `/api/kitchen/sponsors/{supplierId}/summary` | /api/kitchen/reports/sponsors |
+| `/api/kitchen/sponsors/{supplierId}/summary` | /api/kitchen/reports/sponsors/{supplierId} (KW2 AF-K1) |
 | `/api/kitchen/meals/{id}/availability` | /api/kitchen/production-lines/{id}/supply-plan |
-| `/api/kitchen/reports/meals-by-sponsor` | /api/kitchen/reports/sponsors |
+| `/api/kitchen/reports/meals-by-sponsor` | /api/kitchen/reports/sponsors/{supplierId} (KW2 AF-K1) |
 | `/api/kitchen/reports/production/{orderId}` | /api/kitchen/production-lines/{id}/card |
 | `/api/kitchen/reports/production/{orderId}/csv` | /api/kitchen/production-lines/{id}/card |
 | `/api/kitchen/reports/production-plan/{planId}` | /api/kitchen/seasons/{id}/planning |
