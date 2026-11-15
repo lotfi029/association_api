@@ -3,6 +3,7 @@ using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
+using Inventory.Contracts.Ordering;
 using Inventory.Contracts.Units;
 using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
@@ -39,9 +40,13 @@ internal sealed class UnitOfMeasureEndpoints : IEndpoint
             Guid id, UpdateUnitRequest request, ICommandHandler<UpdateUnitOfMeasureCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(
-                new UpdateUnitOfMeasureCommand(id, request.NameAr, request.Symbol, request.AllowsFractions), ct);
+                new UpdateUnitOfMeasureCommand(id, request.NameAr, request.Symbol, request.AllowsFractions, request.SortOrder), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Units.Update);
+
+        units.MapPut("/reorder", async (IReadOnlyList<ReorderItem> items, ICommandHandler<ReorderLookupCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new ReorderLookupCommand("Units", null, items), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            .RequirePermission(InventoryPermissions.Units.Update);
 
         units.MapPut("/{id:guid}/active", async (
             Guid id, SetActiveRequest request, ICommandHandler<SetUnitOfMeasureActiveCommand> handler, CancellationToken ct) =>
@@ -51,7 +56,7 @@ internal sealed class UnitOfMeasureEndpoints : IEndpoint
         }).RequirePermission(InventoryPermissions.Units.Update);
     }
 
-    private sealed record UpdateUnitRequest(string NameAr, string? Symbol, bool AllowsFractions);
+    private sealed record UpdateUnitRequest(string NameAr, string? Symbol, bool AllowsFractions, int? SortOrder = null);
 
     private sealed record SetActiveRequest(bool IsActive);
 }

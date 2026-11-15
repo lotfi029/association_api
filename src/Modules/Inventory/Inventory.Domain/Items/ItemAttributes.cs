@@ -42,6 +42,20 @@ internal sealed class ItemAttribute : Entity, IAuditable
         return Result.Success();
     }
 
+    /// <summary>J (D-7): the display order - unique within its scope (a deferrable unique constraint; JUniqueOrder).</summary>
+    public int SortOrder { get; private set; }
+
+    public Result SetSortOrder(int sortOrder)
+    {
+        if (sortOrder < 1)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        SortOrder = sortOrder;
+        return Result.Success();
+    }
+
     public void SetActiveFlag(bool isActive) => SetActive(isActive);
 }
 
@@ -89,6 +103,22 @@ internal sealed class ItemAttributeValue : Entity, IAuditable
 
         Value = value.Trim();
         Code = code.Trim().ToUpperInvariant();
+        if (sortOrder > 0)
+        {
+            SortOrder = sortOrder;
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>J (D-7): unique per attribute (deferrable constraint).</summary>
+    public Result SetSortOrder(int sortOrder)
+    {
+        if (sortOrder < 1)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
         SortOrder = sortOrder;
         return Result.Success();
     }

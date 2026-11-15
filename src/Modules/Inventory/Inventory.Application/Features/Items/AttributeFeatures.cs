@@ -1,6 +1,7 @@
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
 using FluentValidation;
+using Inventory.Application.Features.Ordering;
 using Inventory.Contracts.Items;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Items;
@@ -15,13 +16,13 @@ internal sealed class GetItemAttributesHandler(InventoryDbContext db) : IQueryHa
     public async Task<Result<IReadOnlyList<ItemAttributeSummary>>> HandleAsync(GetItemAttributesQuery query, CancellationToken ct = default)
     {
         List<ItemAttribute> attributes = await db.ItemAttributes.AsNoTracking().Where(a => query.IncludeInactive || a.IsActive)
-            .OrderBy(a => a.NameAr).ThenBy(a => a.Id).ToListAsync(ct);
+            .OrderBy(a => a.SortOrder).ThenBy(a => a.NameAr).ThenBy(a => a.Id).ToListAsync(ct);
         List<Guid> ids = [.. attributes.Select(a => a.Id)];
         List<ItemAttributeValue> values = await db.ItemAttributeValues.AsNoTracking().Where(v => ids.Contains(v.AttributeId) && (query.IncludeInactive || v.IsActive))
             .OrderBy(v => v.SortOrder).ThenBy(v => v.Code).ToListAsync(ct);
         return Result.Success<IReadOnlyList<ItemAttributeSummary>>([.. attributes.Select(a => new ItemAttributeSummary(
             a.Id, a.NameAr, a.IsActive,
-            [.. values.Where(v => v.AttributeId == a.Id).Select(v => new ItemAttributeValueItem(v.Id, v.Value, v.Code, v.SortOrder, v.IsActive))], a.Code))]);
+            [.. values.Where(v => v.AttributeId == a.Id).Select(v => new ItemAttributeValueItem(v.Id, v.Value, v.Code, v.SortOrder, v.IsActive))], a.Code, a.SortOrder))]);
     }
 }
 
@@ -40,12 +41,29 @@ internal sealed class CreateItemAttributeHandler(InventoryDbContext db) : IComma
             return Result.Failure<Guid>(ItemErrors.AttributeNameTaken);
         }
 
+        await LookupOrder.LockAsync(db, LookupOrder.AttributesKey, ct);
+        int sortOrder;
+        if (command.SortOrder is { } requested)
+        {
+            if (await db.ItemAttributes.Where(a => a.SortOrder == requested).Select(a => a.NameAr).FirstOrDefaultAsync(ct) is { } holder)
+            {
+                return Result.Failure<Guid>(LookupErrors.SortOrderTaken(requested, holder));
+            }
+
+            sortOrder = requested;
+        }
+        else
+        {
+            sortOrder = await LookupOrder.NextAsync(db.ItemAttributes.Select(a => a.SortOrder), ct);
+        }
+
         Result<ItemAttribute> created = ItemAttribute.Create(await LookupCodes.ItemAttributeAsync(db, ct), name).AddTo(db.ItemAttributes);
         if (created.IsFailure)
         {
             return Result.Failure<Guid>(created.Error);
         }
 
+        created.Value!.SetSortOrder(sortOrder);
         await db.SaveChangesAsync(ct);
         return Result.Success(created.Value!.Id);
     }
@@ -76,6 +94,21 @@ internal sealed class UpdateItemAttributeHandler(InventoryDbContext db) : IComma
         if (renamed.IsFailure)
         {
             return renamed;
+        }
+
+        if (command.SortOrder is { } requested && requested != attribute.SortOrder)
+        {
+            await LookupOrder.LockAsync(db, LookupOrder.AttributesKey, ct);
+            if (await db.ItemAttributes.Where(a => a.Id != attribute.Id && a.SortOrder == requested).Select(a => a.NameAr).FirstOrDefaultAsync(ct) is { } holder)
+            {
+                return LookupErrors.SortOrderTaken(requested, holder);
+            }
+
+            Result ordered = attribute.SetSortOrder(requested);
+            if (ordered.IsFailure)
+            {
+                return ordered;
+            }
         }
 
         attribute.SetActiveFlag(command.IsActive);
@@ -110,7 +143,22 @@ internal sealed class AddAttributeValueHandler(InventoryDbContext db) : ICommand
             return Result.Failure<Guid>(ItemErrors.AttributeValueDuplicate);
         }
 
-        Result<ItemAttributeValue> created = ItemAttributeValue.Create(command.AttributeId, value, code, command.SortOrder).AddTo(db.ItemAttributeValues);
+        await LookupOrder.LockAsync(db, LookupOrder.AttributeValuesKey, ct);
+        IQueryable<ItemAttributeValue> scope = db.ItemAttributeValues.Where(v => v.AttributeId == command.AttributeId);
+        int sortOrder = command.SortOrder;
+        if (sortOrder > 0)
+        {
+            if (await scope.Where(v => v.SortOrder == sortOrder).Select(v => v.Value).FirstOrDefaultAsync(ct) is { } holder)
+            {
+                return Result.Failure<Guid>(LookupErrors.SortOrderTaken(sortOrder, holder));
+            }
+        }
+        else
+        {
+            sortOrder = await LookupOrder.NextAsync(scope.Select(v => v.SortOrder), ct);
+        }
+
+        Result<ItemAttributeValue> created = ItemAttributeValue.Create(command.AttributeId, value, code, sortOrder).AddTo(db.ItemAttributeValues);
         if (created.IsFailure)
         {
             return Result.Failure<Guid>(created.Error);
@@ -153,6 +201,16 @@ internal sealed class UpdateAttributeValueHandler(InventoryDbContext db) : IComm
         if (code != row.Code && await db.ItemVariantAttributes.AnyAsync(a => a.ValueId == row.Id, ct))
         {
             return ItemErrors.AttributeValueCodeLocked;
+        }
+
+        if (command.SortOrder > 0 && command.SortOrder != row.SortOrder)
+        {
+            await LookupOrder.LockAsync(db, LookupOrder.AttributeValuesKey, ct);
+            if (await db.ItemAttributeValues.Where(v => v.AttributeId == row.AttributeId && v.Id != row.Id && v.SortOrder == command.SortOrder)
+                    .Select(v => v.Value).FirstOrDefaultAsync(ct) is { } holder)
+            {
+                return LookupErrors.SortOrderTaken(command.SortOrder, holder);
+            }
         }
 
         Result updated = row.Update(value, code, command.SortOrder);

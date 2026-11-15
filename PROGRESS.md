@@ -19864,3 +19864,25 @@ distribution.
   `ams_modular_jcopy` is the dev copy. No owner database was touched.
 - Proof `node scripts/kproof/j/japi.mjs s1` → 3/3 (codes generated, client code ignored on create and update, InventoryManager
   allowed, Storekeeper 403, concurrent creates distinct). `has-pending-model-changes`: none. `format-check.sh`: exit 0.
+
+### J-S2 unique display order + reorder - done
+
+- `SortOrder` added to `UnitsOfMeasure` (global), `ItemAttributes` (global), `ItemGroups` (per ParentId, roots share NULL);
+  `ItemAttributeValues.SortOrder` (per attribute) made unique. `ItemTemplateAttributes.SortOrder` excluded (item configuration,
+  saved as a set with the template - not a setup lookup).
+- Strategy (R6, Postgres 17): raw-SQL `UNIQUE [NULLS NOT DISTINCT] … DEFERRABLE INITIALLY DEFERRED` constraints
+  `UX_SortOrder_<Table>` + `CHECK (SortOrder >= 1)`; EF holds plain indexes on the same columns (`has-pending-model-changes`
+  clean). `LookupOrder`: an advisory key per lookup (groups reuse the tree key), default max + 1, pre-check → 409
+  `Lookup.SortOrderTaken` (Args order, holder name; ar «الترتيب {0} مستخدم في {1}.»). A violation of the final state at COMMIT
+  is mapped by constraint name in `GlobalExceptionHandler` to the same code (detail `Lookup.SortOrderConflict`).
+- Reorder routes (each with its lookup's update permission): `PUT /api/inventory/uoms/reorder` (Units.Update),
+  `/item-groups/reorder` (Categories.Update), `/item-attributes/reorder` and `/item-attributes/{id}/values/reorder`
+  (ItemAttributes.Update). Body `[{id, sortOrder}]`; 400 `Lookup.ReorderInvalid` / `Lookup.ReorderScope`.
+- Contracts: create/update commands append `int? SortOrder` (null = max + 1 / unchanged; an attribute value keeps its `0 = next`
+  meaning); summaries append `SortOrder`; lists order by it (groups depth-first by order).
+- Migration `JUniqueOrder` (one-way, R12): new columns numbered by name per scope; a value scope with a duplicate or an order
+  < 1 renumbered 1..n in its current order. **Dev copy**: values `صغير 0, كبير 0, وسط 5` → `1, 2, 3` (the one renumbered scope);
+  units numbered `قطعة 1, كيلوجرام 2, لتر 3`. Fresh container DB: 0 duplicates.
+- Proof `node scripts/kproof/j/japi.mjs s1 s2` → 9/9 (max + 1; 409 on create/edit with the Arabic text; swap by reorder
+  visible in psql; commit-time violation → 409 and rolled back; 10 concurrent creates → 1..10; per-parent scope, cross-scope
+  reorder 400, Storekeeper 403; values per attribute). `check-resx Inventory`: 0 missing. `format-check.sh`: exit 0.

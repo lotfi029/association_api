@@ -52,6 +52,74 @@ if (want('s1')) {
   });
 }
 
+if (want('s2')) {
+  await s.proof('2.1', 'A new unit takes max + 1; a taken order on create and on edit → 409 Lookup.SortOrderTaken with the Arabic message', async () => {
+    const max = Number(sql1(`select coalesce(max("SortOrder"),0) from inv."UnitsOfMeasure"`));
+    const a = await created('/api/inventory/uoms', admin, { nameAr: name('ترتيب أ'), symbol: null, allowsFractions: true });
+    eq(Number(sql1(`select "SortOrder" from inv."UnitsOfMeasure" where "Id"='${a}'`)), max + 1, 'max + 1');
+    const r = await api('POST', '/api/inventory/uoms', admin, { nameAr: name('ترتيب ب'), symbol: null, allowsFractions: true, sortOrder: max + 1 }, [409]);
+    eq(r.title, 'Lookup.SortOrderTaken', 'code');
+    ok(r.detail.includes(`الترتيب ${max + 1} مستخدم في`), `Arabic detail: ${r.detail}`);
+    const b = await created('/api/inventory/uoms', admin, { nameAr: name('ترتيب ج'), symbol: null, allowsFractions: true });
+    const e = await api('PUT', `/api/inventory/uoms/${b}`, admin, { nameAr: name('ترتيب ج'), symbol: null, allowsFractions: true, sortOrder: max + 1 }, [409]);
+    eq(e.title, 'Lookup.SortOrderTaken', 'edit code');
+  });
+
+  await s.proof('2.2', 'Reorder swaps two units in one transaction (deferred constraint) → 204, the swap is in the database', async () => {
+    const x = await created('/api/inventory/uoms', admin, { nameAr: name('تبديل س'), symbol: null, allowsFractions: true });
+    const y = await created('/api/inventory/uoms', admin, { nameAr: name('تبديل ص'), symbol: null, allowsFractions: true });
+    const ox = Number(sql1(`select "SortOrder" from inv."UnitsOfMeasure" where "Id"='${x}'`));
+    const oy = Number(sql1(`select "SortOrder" from inv."UnitsOfMeasure" where "Id"='${y}'`));
+    await api('PUT', '/api/inventory/uoms/reorder', admin, [{ id: x, sortOrder: oy }, { id: y, sortOrder: ox }], [204]);
+    eq(Number(sql1(`select "SortOrder" from inv."UnitsOfMeasure" where "Id"='${x}'`)), oy, 'x took y');
+    eq(Number(sql1(`select "SortOrder" from inv."UnitsOfMeasure" where "Id"='${y}'`)), ox, 'y took x');
+    log(`swap ${ox}<->${oy}`);
+  });
+
+  await s.proof('2.3', 'A reorder onto a row it does not name fails at COMMIT → 409 Lookup.SortOrderTaken (deferred constraint, mapped by name); nothing changed', async () => {
+    const x = await created('/api/inventory/uoms', admin, { nameAr: name('تعارض س'), symbol: null, allowsFractions: true });
+    const other = sql1(`select "SortOrder" from inv."UnitsOfMeasure" where "Id"<>'${x}' order by "SortOrder" limit 1`);
+    const before = sql1(`select "SortOrder" from inv."UnitsOfMeasure" where "Id"='${x}'`);
+    const r = await api('PUT', '/api/inventory/uoms/reorder', admin, [{ id: x, sortOrder: Number(other) }], [409]);
+    eq(r.title, 'Lookup.SortOrderTaken', 'commit-time code');
+    eq(sql1(`select "SortOrder" from inv."UnitsOfMeasure" where "Id"='${x}'`), before, 'rolled back');
+  });
+
+  await s.proof('2.4', 'Ten concurrent group creates under one parent all succeed with distinct orders (advisory key)', async () => {
+    const parent = await created('/api/inventory/item-groups', admin, { nameAr: name('أب'), parentId: null });
+    const ids = await Promise.all([...Array(10).keys()].map((i) => created('/api/inventory/item-groups', admin, { nameAr: name(`ابن ${i}`), parentId: parent })));
+    const orders = sql1(`select string_agg("SortOrder"::text, ',' order by "SortOrder") from inv."ItemGroups" where "ParentId"='${parent}'`);
+    eq(orders, '1,2,3,4,5,6,7,8,9,10', 'orders 1..10');
+    eq(ids.length, 10, 'ten created');
+  });
+
+  await s.proof('2.5', 'Groups: a child order is per parent (two parents may both hold 1); reorder across parents → 400 Lookup.ReorderScope; Storekeeper → 403', async () => {
+    const p1 = await created('/api/inventory/item-groups', admin, { nameAr: name('أب ١'), parentId: null });
+    const p2 = await created('/api/inventory/item-groups', admin, { nameAr: name('أب ٢'), parentId: null });
+    const c1 = await created('/api/inventory/item-groups', admin, { nameAr: name('ابن ١'), parentId: p1 });
+    const c2 = await created('/api/inventory/item-groups', admin, { nameAr: name('ابن ٢'), parentId: p2 });
+    eq(sql1(`select "SortOrder" from inv."ItemGroups" where "Id"='${c1}'`), sql1(`select "SortOrder" from inv."ItemGroups" where "Id"='${c2}'`), 'both 1');
+    const r = await api('PUT', '/api/inventory/item-groups/reorder', admin, [{ id: c1, sortOrder: 2 }, { id: c2, sortOrder: 1 }], [400]);
+    eq(r.title, 'Lookup.ReorderScope', 'scope');
+    await api('PUT', '/api/inventory/item-groups/reorder', tokens.Storekeeper, [{ id: c1, sortOrder: 1 }], [403]);
+    const list = await api('GET', '/api/inventory/item-groups', admin);
+    ok(list.find((g) => g.id === c1)?.sortOrder === 1, 'list returns sortOrder');
+  });
+
+  await s.proof('2.6', 'Attributes and their values: a value order is per attribute, 0 = max + 1, taken → 409, values reorder → 204', async () => {
+    const att = await created('/api/inventory/item-attributes', admin, { nameAr: name('مقاس') });
+    const v1 = await created(`/api/inventory/item-attributes/${att}/values`, admin, { value: 'صغير', code: `S${tag}`.slice(0, 20), sortOrder: 0 });
+    const v2 = await created(`/api/inventory/item-attributes/${att}/values`, admin, { value: 'كبير', code: `L${tag}`.slice(0, 20), sortOrder: 0 });
+    eq(sql1(`select string_agg("SortOrder"::text, ',' order by "SortOrder") from inv."ItemAttributeValues" where "AttributeId"='${att}'`), '1,2', 'values 1,2');
+    const r = await api('POST', `/api/inventory/item-attributes/${att}/values`, admin, { value: 'وسط', code: `M${tag}`.slice(0, 20), sortOrder: 1 }, [409]);
+    eq(r.title, 'Lookup.SortOrderTaken', 'value taken');
+    await api('PUT', `/api/inventory/item-attributes/${att}/values/reorder`, admin, [{ id: v1, sortOrder: 2 }, { id: v2, sortOrder: 1 }], [204]);
+    eq(sql1(`select "Value" from inv."ItemAttributeValues" where "AttributeId"='${att}' and "SortOrder"=1`), 'كبير', 'swapped');
+    const att2 = await created('/api/inventory/item-attributes', admin, { nameAr: name('لون') });
+    ok(Number(sql1(`select "SortOrder" from inv."ItemAttributes" where "Id"='${att2}'`)) > Number(sql1(`select "SortOrder" from inv."ItemAttributes" where "Id"='${att}'`)), 'attribute max + 1');
+  });
+}
+
 const failed = s.results.filter((r) => !r.pass);
 console.log(`\njapi: ${s.results.length - failed.length}/${s.results.length} passed`);
 for (const r of failed) console.log(`FAIL ${r.id}: ${r.error}`);

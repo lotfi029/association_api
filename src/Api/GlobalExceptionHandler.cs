@@ -91,7 +91,13 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
         // correct action ("retry the whole operation, something else is contending for the same
         // rows") differs from a unique-violation/optimistic-concurrency 409 ("the thing you tried
         // to write already changed"), even though both are 409s.
+        // J (D-7): a display order taken in the final state of a transaction is caught by its DEFERRABLE unique constraint at
+        // COMMIT - after the handler returned. Matched by constraint name (never by message), so it reads like the handler's
+        // own pre-check.
+        bool isSortOrderTaken = sqlState is "23505" && GetConstraintName(exception) is { } constraint
+            && constraint.StartsWith("UX_SortOrder_", StringComparison.Ordinal);
         string? errorCode = isDeadlockOrSerialization ? "Concurrency.Conflict"
+            : isSortOrderTaken ? "Lookup.SortOrderTaken"
             : isMissingReference ? "Database.ReferenceNotFound"
             : isInvalidBody ? "Request.InvalidBody"
             : null;
@@ -108,7 +114,8 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
                     _ => "Bad Request",
                 },
                 Type = "https://tools.ietf.org/html/rfc7231#section-6.6.1",
-                Detail = errorCode is null ? null : BuildingBlocks.Web.Localization.ErrorMessages.TryGet(errorCode),
+                Detail = errorCode is null ? null
+                    : BuildingBlocks.Web.Localization.ErrorMessages.TryGet(isSortOrderTaken ? "Lookup.SortOrderConflict" : errorCode),
             },
             cancellationToken);
 
@@ -119,6 +126,13 @@ internal sealed class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> log
     /// (raw SQL, <c>ExecuteUpdateAsync</c>/<c>ExecuteDeleteAsync</c>) or one wrapped in
     /// <see cref="DbUpdateException"/> (a tracked <c>SaveChangesAsync</c>) - <c>null</c> for anything
     /// else.</summary>
+    private static string? GetConstraintName(Exception exception) => exception switch
+    {
+        PostgresException postgres => postgres.ConstraintName,
+        DbUpdateException { InnerException: PostgresException postgres } => postgres.ConstraintName,
+        _ => null,
+    };
+
     private static string? GetPostgresSqlState(Exception exception) => exception switch
     {
         PostgresException postgres => postgres.SqlState,

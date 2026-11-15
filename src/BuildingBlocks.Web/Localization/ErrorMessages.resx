@@ -2707,4 +2707,19 @@
   <data name="MealDistribution.ProofInvalid" xml:space="preserve">
     <value>إثبات التسليم يكون ملف jpg أو jpeg أو png أو pdf غير فارغ، حتى 10 ميجابايت، ومحتواه مطابق لنوعه.</value>
   </data>
+  <data name="Lookup.SortOrderTaken" xml:space="preserve">
+    <value>الترتيب {0} مستخدم في {1}.</value>
+  </data>
+  <data name="Lookup.SortOrderConflict" xml:space="preserve">
+    <value>ترتيب العرض مستخدم في صف آخر. أعد تحميل القائمة ثم حاول مرة أخرى.</value>
+  </data>
+  <data name="Lookup.ReorderInvalid" xml:space="preserve">
+    <value>الترتيب الجديد يجب أن يذكر كل صف مرة واحدة بأرقام مختلفة تبدأ من 1.</value>
+  </data>
+  <data name="Lookup.ReorderScope" xml:space="preserve">
+    <value>كل صفوف إعادة الترتيب يجب أن تكون موجودة وفي نفس المستوى.</value>
+  </data>
+  <data name="UnitOfMeasure.NameTaken" xml:space="preserve">
+    <value>توجد وحدة قياس بهذا الاسم.</value>
+  </data>
 </root>
