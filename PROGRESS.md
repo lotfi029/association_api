@@ -19695,3 +19695,38 @@ readiness-lock (18 handlers).
 - **Docs:** `docs/KV2-RUN-REPORT.md`, `docs/KV2-RELEASE-RUNBOOK.md` (the owner's 5 release steps), `deploy/KV2-MIGRATION.md`,
   `deploy/migrate/kv2-counts.sql`. `origin/inv-v3` already an ancestor of `kitchen-v2`; not in `origin/master`. Master untouched.
 **Gates:** build 0; format 0; resx 0 missing; domain-throws ok; ledgers OK; readiness-lock 18 handlers.
+
+## KV2-RV — a second full review of Inventory and Kitchen (2026-11-15)
+
+Owner request after KZ: review both modules again and fix what is found. Three read-only sweeps (Inventory engine / documents /
+purchasing / lending; Kitchen production / runs / materials / meals out; the contract, endpoints, seasons, masters, deletion, reports),
+every claim re-read in the code before it was planned. 30 items planned; fixed or recorded per CLAUDE.md `### KV2-RV corrections`.
+Branch `kitchen-v2`, two commits (`KV2-RV1` Inventory, `KV2-RV2` Kitchen); master untouched.
+
+**Proofs, each first run against the unfixed API (the API process started before the edits):**
+
+| Runner | Unfixed | Fixed | What failed before |
+|---|---|---|---|
+| `inv3 rv` | 0/7 | 7/7 | closed-short receipt cancelled (200); return against a cancelled original submitted (200); return moved to another warehouse submitted (200); receipt line of another PO accepted (200); stock unit changed under a draft (204); receive leg dated the dispatch day (2026-11-12, today 2026-11-15); one-step transfer of the last unit: 0.34 left, 0.33 arrived |
+| `kv2 rv` | 2/9 | 9/9 | run of 95 servings with 75 producible accepted (201); a cancelled line kept 4 kg lentils that arrived later; MR with a sent PO cancelled (204); duplicate delivery line reached the handler (404, not 400); short delivery: Σ meal ledger 17 vs remaining 20; Cook saw transfer rates 15/70/45 and a loss value 90; RV2.9: the cancel had taken the transfer (404 on dispatch) |
+
+RV2.1 (short transfer, request otherwise fulfilled) and RV2.8 (delete of a line with a close-out return) passed on the unfixed API too -
+kept as regression checks; RV2.9 is the case RV2.1 could not reach (the purchase still open, so the request stays PartiallyFulfilled).
+Fixed output, quoted: `409 PurchaseOrder.ClosedShortLocked «أُغلق أمر الشراء بالكمية المستلمة؛ لا يمكن إلغاء إيصالاته بعد الآن.»`;
+`ledger rows (date:sign): 2026-11-12:-1 2026-11-15:1`; `Main 1.000 / 0.34 … Other 1.000 / 0.34`; `409 Run.ExceedsMaxProducible «أقصى ما يمكن
+إنتاجه مما هو متاح 75 حصة.»`; `cancelled line lentils received 4 retained 0`; `second request KMR_000102: chicken transfer 0 purchase 10`;
+`batch produced 30 distributed 7 wasted 3 remaining 20; Σ ledger 20`; `5 transfers, 10 lines; rates ; loss values` (all null for the Cook);
+`deleted KPO_000152: SI-2026-0325,ST-2026-0184,ST-2026-0183` (the return ST-0184 before the transfer-in ST-0183).
+
+**Found during the regression:** K8.2 failed once (`B10 A40` vs `A40 B10`) - the distribution read listed allocations with no
+`ORDER BY`. Fixed (FEFO order: use-by, then batch number); k8 6/6 on two further runs.
+
+**Regression (dev database, fixed API):** kv2 k3 8/8, k4 10/10, k5 10/10, k6 10/10, k7 9/9, k8 6/6, k9 7/7, k10 10/10, kz 5/5, rv 9/9;
+INV3 masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 15/15, rv 7/7.
+
+**Fresh database** (`scripts/inv3/fresh-acceptance.sh`, exit 0): `inv` 29 tables, `kit` 37; INV3 masters 7/7, engine 9/9, docs 6/6,
+lending 14/14, reports 7/7; kv2 k3 8/8, k4 10/10, k5 10/10, k6 10/10, k7 9/9, k8 6/6, k9 7/7, k10 10/10; role claims Admin 213,
+KitchenManager 63, Cook 27, InventoryManager 68, Storekeeper 23 (unchanged - KV2-RV adds no permission).
+
+**Gates:** build 0; format 0; resx 0 missing (Inventory 201, Kitchen 132 codes); domain-throws ok; ledgers OK; readiness-lock 19 handlers.
+Commits `bf8c620` (KV2-RV1) and `df22458` (KV2-RV2) on `kitchen-v2`; master untouched.
