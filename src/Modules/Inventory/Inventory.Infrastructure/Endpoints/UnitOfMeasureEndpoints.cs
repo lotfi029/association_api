@@ -25,7 +25,8 @@ internal sealed class UnitOfMeasureEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
             // UOM: a movement or count line chooses its unit, so whoever writes those reads the unit list too.
         }).RequireAnyPermission(
-            InventoryPermissions.Units.View, InventoryPermissions.StockEntries.View, InventoryPermissions.StockCounts.View);
+            InventoryPermissions.Units.View, InventoryPermissions.StockEntries.View, InventoryPermissions.StockCounts.View,
+            KitchenPermissions.Meals.View); // KW2: recipe ingredients name their unit.
 
         units.MapPost("/", async (
             CreateUnitOfMeasureCommand command, ICommandHandler<CreateUnitOfMeasureCommand, Guid> handler, CancellationToken ct) =>

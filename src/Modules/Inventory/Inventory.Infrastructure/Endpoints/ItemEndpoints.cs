@@ -4,6 +4,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
 using Inventory.Contracts.Items;
+using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -52,7 +53,8 @@ internal sealed class ItemEndpoints : IEndpoint
 
         items.MapGet("/{id:guid}/uoms", async (Guid id, IQueryHandler<GetItemUomsQuery, IReadOnlyList<ResolvableUom>> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetItemUomsQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
-            .RequirePermission(InventoryPermissions.Products.View);
+            // KW2: a recipe ingredient takes a unit too, so whoever edits recipes reads an item's units (read-only master data).
+            .RequireAnyPermission(InventoryPermissions.Products.View, KitchenPermissions.Meals.View);
 
         items.MapPost("/{id:guid}/uoms", async (Guid id, ItemUomRequest request, ICommandHandler<AddItemUomCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new AddItemUomCommand(id, request.UomId, request.Factor), ct)).Match(Results.NoContent, r => r.ToProblem()))

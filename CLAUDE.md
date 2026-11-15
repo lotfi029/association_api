@@ -5574,7 +5574,7 @@ production-time reports still page after `LineMoneyReader`.
 
 ### KW2 API follow-ups (for the kitchen web plan)
 
-From web `docs/KITCHEN-V2-WEB-PLAN.md` §9. Proof runner `kv2 kw` (4 proofs, each failing on the API before its route).
+From web `docs/KITCHEN-V2-WEB-PLAN.md` §9. Proof runner `kv2 kw` (6 proofs, each failing on the API before its change).
 
 - **AF-K1:** `GET /api/kitchen/reports/sponsors/{supplierId}` (`Production.View` OR `Seasons.View`) is the sponsor profile's
   kitchen part: sponsored lines (latest 20, kitchen scope) and totals, null without `Production.View`; season sponsorships (scoped
@@ -5592,5 +5592,10 @@ From web `docs/KITCHEN-V2-WEB-PLAN.md` §9. Proof runner `kv2 kw` (4 proofs, eac
 - **The lines list:** `GET /api/kitchen/production-lines?kitchenId&seasonId&mealId&operationalPlanId&status&from&to`
   (`Production.View`), newest planned date first, at most 500, estimates redacted without `Costing.View` - the «بنود الإنتاج» page
   had no list route (only by id and inside a request).
+- **Recipe units (KW.5):** `GET /api/inventory/items/{id}/uoms` and `GET /api/inventory/uoms` also admit `Kitchen.Meals.View`
+  (read-only master data a recipe ingredient needs). A recorded exception to INV3's "no Inventory route accepts a
+  `Kitchen.Store.*` alternative" - different permission, reads only. `ProductLookupItem` appends `StockUomId`, `IsTemplate`.
+- **Plan history text (KW.6):** server-written notes are Arabic with `CsvFormat.Date` dates; the missed reason through
+  `KitchenLabels.Missed` (twin of web `kitchenMissedReason`). Older rows keep their text (the web maps them on read).
 - **AMS0002:** no pragma; the new reads go through `ApplyKitchenScope` / `ApplyKitchenApprovalScope` and the proof upload names
   `EnsureKitchenWritableAsync`.

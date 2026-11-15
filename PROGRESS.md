@@ -19746,3 +19746,7 @@ AF-K4 `GET /api/kitchen/extras/badge`; AF-K3 recorded as a decision (CLAUDE.md `
 - Added during KW0 (the lines page had no list route): `GET /api/kitchen/production-lines` - KW.4 failed 404 before, then
   `1 lines; PartiallyProduced 1; first KPO_000204 2026-11-15`, newest-first order and the Cook's estimates null: **kw 4/4**.
   Dead contract files from before KV2 removed (`Kitchen.Contracts.Requests`, the KS-A2 `SponsorKitchenContracts.cs`).
+- KW web screens' gaps closed (API): a Cook (Meals.View only) reads an item's units and the unit list (KW.5 403 before → `item
+  units 2, unit list 25`); the products lookup carries `stockUomId`/`isTemplate`; plan history notes Arabic with dd/MM/yyyy (KW.6
+  before: `عُدّلت: 40 حصة، 2026-11-16 - 2026-11-21`, after: `… 16/11/2026 - 21/11/2026`). **kw 6/6**.
+

@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Web.Csv;
 using FluentValidation;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Planning;
@@ -11,6 +12,7 @@ using Kitchen.Domain.Planning;
 using Kitchen.Domain.Seasons;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Endpoints;
 using Kitchen.Infrastructure.Planning;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -433,7 +435,7 @@ internal sealed class UpdateOperationalPlanHandler(KitchenDbContext db, IKitchen
         }
 
         db.OperationalPlanHistory.Add(OperationalPlanHistory.Record(
-            plan.Id, plan.Status, plan.Status, $"عُدّلت: {plan.PlannedQty} حصة، {plan.FromDate:yyyy-MM-dd} - {plan.ToDate:yyyy-MM-dd}",
+            plan.Id, plan.Status, plan.Status, $"عُدّلت: {plan.PlannedQty} حصة، {CsvFormat.Date(plan.FromDate)} - {CsvFormat.Date(plan.ToDate)}",
             PlanningRules.Employee(currentUser), time.GetUtcNow().UtcDateTime));
         await db.SaveChangesAsync(ct);
         return Result.Success();
@@ -540,7 +542,7 @@ internal sealed class SetMissedReasonHandler(KitchenDbContext db, IKitchenContex
         }
 
         db.OperationalPlanHistory.Add(OperationalPlanHistory.Record(
-            plan.Id, plan.Status, plan.Status, $"سبب الفائت: {reason}{(plan.MissedReasonText is null ? string.Empty : " - " + plan.MissedReasonText)}",
+            plan.Id, plan.Status, plan.Status, $"سبب الفائت: {KitchenLabels.Missed(reason.ToString())}{(plan.MissedReasonText is null ? string.Empty : " - " + plan.MissedReasonText)}",
             PlanningRules.Employee(currentUser), time.GetUtcNow().UtcDateTime));
         await db.SaveChangesAsync(ct);
         return Result.Success();

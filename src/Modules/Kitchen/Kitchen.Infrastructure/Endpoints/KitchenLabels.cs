@@ -28,6 +28,22 @@ internal static class KitchenLabels
         ["Cancelled"] = "ملغاة",
     };
 
+    private static readonly Dictionary<string, string> MissedReasonAr = new()
+    {
+        ["PeriodEnded"] = "انتهت الفترة",
+        ["MaterialsShortage"] = "نقص المواد",
+        ["PurchaseDelay"] = "تأخر الشراء",
+        ["StaffShortage"] = "نقص العاملين",
+        ["KitchenProblem"] = "مشكلة في المطبخ",
+        ["FewerBeneficiaries"] = "مستفيدون أقل",
+        ["SponsorChange"] = "تغيير من الراعي",
+        ["SeasonEnded"] = "انتهى الموسم",
+        ["Other"] = "أخرى",
+    };
+
+    /// <summary>KW2: the missed reason as server-written history text (twin of web `kitchenMissedReason`).</summary>
+    public static string Missed(string reason) => MissedReasonAr.GetValueOrDefault(reason, reason);
+
     public static string Line(string status) => LineStatus.GetValueOrDefault(status, status);
 
     public static string Plan(string status) => PlanStatus.GetValueOrDefault(status, status);

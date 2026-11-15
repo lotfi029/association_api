@@ -3,7 +3,7 @@
 //   node scripts/kproof/kv2/run.mjs kw
 import { suite, userToken } from '../proofs/lib.mjs';
 import { roleOnlyUser, supplier } from '../inv3/inv3lib.mjs';
-import { acceptanceMeals, addDays, api, eq, expectError, log, ok, world } from './kv2lib.mjs';
+import { acceptanceMeals, addDays, api, eq, expectError, log, ok, sql1, world } from './kv2lib.mjs';
 
 const BASE = process.env.AMS_API_URL ?? 'http://localhost:5280';
 const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
@@ -93,6 +93,28 @@ export default async function kw(admin) {
     const cook = await roleOnlyUser(admin, 'Cook', 'kv2cook');
     const rows = await api('GET', `/api/kitchen/production-lines?kitchenId=${w.kitchenId}`, await userToken(admin, cook));
     ok(rows.every((l) => l.estCost === null && l.estPerServing === null), 'no estimates without Kitchen.Costing.View');
+  });
+
+  await s.proof('KW.5', 'a Cook (Kitchen.Meals.View, no Inventory.Products.View) reads an item\'s units and the unit list; the products lookup carries the stock unit', async () => {
+    const cook = await roleOnlyUser(admin, 'Cook', 'kv2cook');
+    const token = await userToken(admin, cook);
+    const uoms = await api('GET', `/api/inventory/items/${w.items.lentils}/uoms`, token);
+    const units = await api('GET', '/api/inventory/uoms', token);
+    const found = await api('GET', `/api/kitchen/lookups/products?ids=${w.items.lentils}`, admin);
+    log(`  Cook: item units ${uoms.length}, unit list ${units.length}; lookup stockUomId ${found[0]?.stockUomId ? 'set' : 'missing'} isTemplate ${found[0]?.isTemplate}`);
+    ok(uoms.length >= 1 && units.length >= 1, 'both reads answer 200 to the Cook');
+    ok(found[0]?.stockUomId && found[0].isTemplate === false, 'lookup fields');
+  });
+
+  await s.proof('KW.6', 'an operational plan edit writes an Arabic history note with dd/MM/yyyy dates (no ISO date)', async () => {
+    const id = (await api('POST', '/api/kitchen/operational-plans', admin, {
+      seasonId: w.season, mealId: m.lentilSoup.id, nameAr: 'KPROOF خطة KW', plannedQty: 30, fromDate: addDays(1), toDate: addDays(5), description: null,
+    })).id;
+    await api('PUT', `/api/kitchen/operational-plans/${id}`, admin, { nameAr: 'KPROOF خطة KW', plannedQty: 40, fromDate: addDays(1), toDate: addDays(6), description: null }, [200, 204]);
+    const notes = (await api('GET', `/api/kitchen/operational-plans/${id}/history`, admin)).map((h) => h.note).filter(Boolean);
+    log(`  notes: ${notes.join(' | ')}`);
+    ok(notes.some((n) => n.startsWith('عُدّلت: 40 حصة')), 'the edit note');
+    ok(notes.every((n) => !/\d{4}-\d{2}-\d{2}/.test(n)) && notes.some((n) => /\d{2}\/\d{2}\/\d{4}/.test(n)), 'dd/MM/yyyy, no ISO');
   });
 
   return s.results;
