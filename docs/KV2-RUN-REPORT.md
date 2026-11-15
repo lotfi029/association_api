@@ -148,6 +148,25 @@ production `ams_app` role has no UPDATE / DELETE there); the delete token is opt
 | `/api/kitchen/reports/season/{seasonId}/sponsor/{supplierId}` | /api/kitchen/reports/season/{seasonId} (sponsors are a section of the season report) |
 | `/api/kitchen/lookups/production-meals` | /api/kitchen/production-lines |
 
+## KV2-RV contract changes — input for the kitchen web plan
+
+The second review (`bf8c620`, `df22458`) changed these kitchen shapes and rules; the kitchen web screens are written against them:
+
+- **Money is null without `Kitchen.Costing.View`** on: transfer lines (`ReceivedTransferItem.rate`, `transitLossValue` - now nullable;
+  `GET /api/kitchen/transfers`, the receive answer), return and write-off lines (`lines[].value`), the extra preview (`unitValue`,
+  `value`, `estCost`, `estPerServing`, `newPerServing`) and extras (`estimatedValue`; an approver with `Kitchen.Extras.Approve` still
+  sees it). Show «—», never 0.
+- **`Request.PurchaseLive` (409):** a material request whose PO was sent can't be cancelled - offer «إلغاء» only while the transfer is
+  a Draft and the PO absent / Draft / Cancelled.
+- **Cancelling a line** also cancels its requests that can still be stopped; what arrives later for it goes to shared stock (the line
+  card shows it received and released).
+- **Runs:** `servings ≤ maxProducible` always, also when actual quantities are entered (`Run.ExceedsMaxProducible`); quantities take 3
+  decimals.
+- **Delivery:** each line once in `lines` (400 otherwise). Allocations come in FEFO order.
+- **Errors with an Arabic sentence:** `Request.PurchaseLive`, `KitchenStock.StoreMismatch`, `KitchenStock.TransferSourceInvalid`.
+- Inventory side (already on web `inv-v3`): `Item.UomOpenWork`, `Adjustment.TooManyItems`, `Doc.ReturnOriginalNotSubmitted`,
+  `Doc.ReturnWarehouseMismatch`, `Receipt.LineNotOnOrder`, `PurchaseOrder.ClosedShortLocked`.
+
 ## Red warnings
 
 - **Both API branches delete data.** `INV3_P1_Reset` (all `inv` rows) and `KV2Reset` (transactional `kit` rows). Production needs the
