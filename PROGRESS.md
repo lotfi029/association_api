@@ -19913,3 +19913,13 @@ distribution.
   … reads DbSet<StockBalance>`; restored → green).
 - Proof `japi.mjs s4` → 3/3 (Admin sees A and B with the right figures; the Storekeeper keeper of A sees only A in levels,
   connections and the ledger, ledger rows carry `qtyAfter`; Cook 403; dashboard planned-today = psql).
+
+### J-S5 API close - done
+
+- Regression: `scripts/kproof/inv3/run.mjs` → masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 15/15, rv 7/7
+  (**65/65**); `scripts/kproof/kv2/run.mjs` → k3 8/8, k4 10/10, k5 10/10, k6 10/10, k7 9/9, k8 6/6, k9 7/7, k10 10/10, kz 5/5,
+  rv 9/9, kw 9/9 (**93/93**); `japi.mjs` s1–s4 **17/17**. The pre-V3 `proofs/run.mjs` suite was not run (its fixture builds
+  pre-V3 inventory data; recorded since INV3).
+- `dotnet build -warnaserror` clean; `format-check.sh` exit 0; `has-pending-model-changes` (Inventory) clean;
+  `check-resx Inventory` 207 codes, 0 missing. Catalog 213 → 213 (no new permission).
+- Docs: `docs/J-WEB-CONTRACT.md`, CLAUDE.md `## J`.
