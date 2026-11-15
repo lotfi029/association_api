@@ -19754,3 +19754,23 @@ AF-K4 `GET /api/kitchen/extras/badge`; AF-K3 recorded as a decision (CLAUDE.md `
   change: kv2 k3 8/8 … rv 9/9, kw 6/6; inv3 masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 15/15, rv 7/7;
   after it: k6 10/10, kw 6/6.
 
+
+## KW2-RV (second review of the KW API follow-ups and the kitchen web screens)
+
+Three read-only review passes (web screens ×2, the KW API follow-ups); every finding checked against the code before it was fixed.
+
+API fixes:
+- **Sponsor summary `servingsDistributed` counted waste** - now produced − remaining − wasted, RP-8's MB-8 rule (`SponsorSummary.cs`).
+  Unknown supplier → 404 `Supplier.NotFound` (same code and resx entry as Suppliers'). Season sponsors order ends on Role, Id.
+- **Proof download with the file missing on disk was a 500** - now 404 `MealDistribution.ProofNotFound` (`File.Exists`, as
+  Inventory / Hr / Beneficiaries downloads).
+- Proof upload: one scope check (ForWriteAsync already gates); an over-limit read is reported after scope and status; a long
+  file name is cut at 255 without splitting a surrogate pair. Note: the shared `FormOptions.MultipartBodyLengthLimit` (10 MB)
+  refuses an oversize body before any route runs, for every upload - the review's "size before scope" order can't occur.
+- Proofs `kv2 kw` KW.7 (distributed leaves out waste; unknown supplier 404) and KW.8 (oversize refused by the cap; missing
+  file 404). Against the unfixed API: KW.7 failed (52 vs 50), KW.8 failed at its first step (so its missing-file check was
+  first run only on the fix). Fixed: `kw` 8/8; full `kv2` 92/92, `inv3` 65/65; resx Kitchen 136 codes, 0 missing; format clean.
+
+Recorded, not changed: the lines list stays capped at 500 with no count header (kitchen lists are unpaged, ≤ 500, like the
+rest); cancelling an Approved extra that already has a run is refused by the API (`Extra.AlreadyInUse`) - the web shows the
+server's sentence.

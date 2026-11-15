@@ -114,3 +114,9 @@ internal static class MasterErrors
     public static readonly Error UnitNotConvertible = Error.Conflict("Recipe.UnitNotConvertible", "The unit doesn't convert to the item's stock unit.");
     public static readonly Error IngredientNotFound = Error.NotFound("Recipe.IngredientNotFound", "Recipe ingredient not found.");
 }
+
+internal static class ReportErrors
+{
+    /// <summary>Same code as Suppliers' own (one resx entry, the Report.ExportNotPermitted precedent).</summary>
+    public static readonly Error SupplierNotFound = Error.NotFound("Supplier.NotFound", "Supplier was not found.");
+}

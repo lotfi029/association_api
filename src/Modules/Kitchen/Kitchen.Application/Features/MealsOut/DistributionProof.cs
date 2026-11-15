@@ -37,27 +37,26 @@ internal sealed class UploadMealDistributionProofHandler(KitchenDbContext db, IK
             return loaded.Error;
         }
 
-        MealDistribution d = loaded.Value!;
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, d.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope;
-        }
-
+        MealDistribution d = loaded.Value!; // ForWriteAsync already passed the kitchen write gate
         if (d.Status is not (MealDistributionStatus.Dispatched or MealDistributionStatus.Delivered))
         {
             return MealDistributionErrors.ProofNotAllowed;
         }
 
+        if (command.Content is not { } content)
+        {
+            return MealDistributionErrors.ProofInvalid; // over 10 MB - reported after the scope and status checks
+        }
+
         string fileName = Path.GetFileName(command.FileName ?? string.Empty);
         string extension = Path.GetExtension(fileName).ToLowerInvariant();
-        if (!DistributionProofRules.Valid(extension, command.Content))
+        if (!DistributionProofRules.Valid(extension, content))
         {
             return MealDistributionErrors.ProofInvalid;
         }
 
-        PendingFileWrite pending = await fileStorage.WriteTempAsync("Kitchen", "MealDistribution", d.Id, extension, command.Content, ct);
-        d.SetProof(Guid.Parse(Path.GetFileNameWithoutExtension(pending.RelativePath)), fileName.Length > 255 ? fileName[^255..] : fileName);
+        PendingFileWrite pending = await fileStorage.WriteTempAsync("Kitchen", "MealDistribution", d.Id, extension, content, ct);
+        d.SetProof(Guid.Parse(Path.GetFileNameWithoutExtension(pending.RelativePath)), Shorten(fileName));
         bool saved = false;
         try
         {
@@ -77,6 +76,18 @@ internal sealed class UploadMealDistributionProofHandler(KitchenDbContext db, IK
         }
 
         return Result.Success();
+    }
+
+    /// <summary>The last 255 characters (the extension survives), never starting on half a surrogate pair.</summary>
+    private static string Shorten(string fileName)
+    {
+        if (fileName.Length <= 255)
+        {
+            return fileName;
+        }
+
+        int start = fileName.Length - 255;
+        return char.IsLowSurrogate(fileName[start]) ? fileName[(start + 1)..] : fileName[start..];
     }
 }
 
@@ -98,7 +109,9 @@ internal sealed class GetMealDistributionProofHandler(KitchenDbContext db, IKitc
         }
 
         string extension = Path.GetExtension(d.ProofFileName).ToLowerInvariant();
-        return new MealDistributionProofFile(d.ProofFileName, FileSignatures.ContentTypeFor(extension),
-            fileStorage.ResolveFullPath(DistributionProofRules.PathOf(d.Id, fileId, d.ProofFileName)));
+        string fullPath = fileStorage.ResolveFullPath(DistributionProofRules.PathOf(d.Id, fileId, d.ProofFileName));
+        return File.Exists(fullPath)
+            ? new MealDistributionProofFile(d.ProofFileName, FileSignatures.ContentTypeFor(extension), fullPath)
+            : MealDistributionErrors.ProofNotFound;
     }
 }

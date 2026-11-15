@@ -3,16 +3,18 @@ using BuildingBlocks.Messaging;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Reports;
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using Suppliers.Contracts;
 
 namespace Kitchen.Application.Features.Reports;
 
 /// <summary>KW2/AF-K1: the sponsor profile's kitchen part (replaces the KS-A2 order/meal summary). Fixed number of queries.
 /// Lines and batches read through <c>ApplyKitchenScope</c>; season sponsors through the scoped seasons.</summary>
-internal sealed class GetSponsorKitchenSummaryHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser)
+internal sealed class GetSponsorKitchenSummaryHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, ISupplierDirectory suppliers)
     : IQueryHandler<GetSponsorKitchenSummaryQuery, SponsorKitchenSummary>
 {
     private const int LatestLines = 20;
@@ -20,6 +22,11 @@ internal sealed class GetSponsorKitchenSummaryHandler(KitchenDbContext db, IKitc
     public async Task<Result<SponsorKitchenSummary>> HandleAsync(GetSponsorKitchenSummaryQuery query, CancellationToken cancellationToken = default)
     {
         Guid supplierId = query.SupplierId;
+        if ((await suppliers.GetAsync([supplierId], cancellationToken)).Count == 0)
+        {
+            return ReportErrors.SupplierNotFound;
+        }
+
         bool linesVisible = currentUser.HasPermission(KitchenPermissions.Production.View);
         bool seasonsVisible = currentUser.HasPermission(KitchenPermissions.Seasons.View);
         bool money = currentUser.HasPermission(KitchenPermissions.Costing.View);
@@ -35,7 +42,8 @@ internal sealed class GetSponsorKitchenSummaryHandler(KitchenDbContext db, IKitc
                 .FirstOrDefaultAsync(cancellationToken);
             int distributed = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
                 .Where(b => b.SponsorSupplierId == supplierId)
-                .SumAsync(b => (int?)(b.ProducedQty - b.RemainingQty), cancellationToken) ?? 0;
+                .SumAsync(b => (int?)(b.ProducedQty - b.RemainingQty - (db.MealWaste.Where(w => w.MealBatchId == b.Id).Sum(w => (int?)w.Quantity) ?? 0)),
+                    cancellationToken) ?? 0; // MB-8: distributed = produced - remaining - wasted (RP-8's rule)
             var latest = await sponsored.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number).Take(LatestLines)
                 .Select(l => new { l.Id, l.Number, l.KitchenId, l.MealId, l.PlannedServings, l.ProducedServings, l.Status, l.PlannedDate })
                 .ToListAsync(cancellationToken);
@@ -64,7 +72,7 @@ internal sealed class GetSponsorKitchenSummaryHandler(KitchenDbContext db, IKitc
                     sp.PledgedAmount,
                     sp.IsActive,
                 })
-                .OrderByDescending(r => r.StartDate).ThenBy(r => r.Code)
+                .OrderByDescending(r => r.StartDate).ThenBy(r => r.Code).ThenBy(r => r.Role).ThenBy(r => r.Id)
                 .ToListAsync(cancellationToken);
             Dictionary<Guid, string> kitchens = await KitchenNamesAsync(rows.Select(r => r.KitchenId), cancellationToken);
             seasons = [.. rows.Select(r => new SponsorKitchenSeason(r.Id, r.SeasonId, r.Code, r.NameAr, r.KitchenId, kitchens.GetValueOrDefault(r.KitchenId),

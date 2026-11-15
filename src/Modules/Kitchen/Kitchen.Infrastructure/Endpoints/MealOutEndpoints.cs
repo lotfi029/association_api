@@ -51,9 +51,8 @@ internal sealed class MealOutEndpoints : IEndpoint
             Guid id, IFormFile file, ICommandHandler<UploadMealDistributionProofCommand> handler, CancellationToken ct) =>
         {
             byte[]? content = await BoundedStreamReader.ReadAsync(file.OpenReadStream(), 10L * 1024 * 1024, ct);
-            return content is null
-                ? Result.Failure(Domain.Errors.MealDistributionErrors.ProofInvalid).ToProblem()
-                : (await handler.HandleAsync(new UploadMealDistributionProofCommand(id, content, file.FileName), ct)).Match(Results.NoContent, p => p.ToProblem());
+            // null = over 10 MB; the handler reports it after its scope (404) and status (409) checks.
+            return (await handler.HandleAsync(new UploadMealDistributionProofCommand(id, content, file.FileName), ct)).Match(Results.NoContent, p => p.ToProblem());
         }).RequirePermission(KitchenPermissions.MealDistributions.Confirm).DisableAntiforgery();
         k.MapGet("/meal-distributions/{id:guid}/proof", async (Guid id, IQueryHandler<GetMealDistributionProofQuery, MealDistributionProofFile> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetMealDistributionProofQuery(id), ct)).Match(f => Results.File(f.FullPath, f.ContentType, f.FileName), p => p.ToProblem()))

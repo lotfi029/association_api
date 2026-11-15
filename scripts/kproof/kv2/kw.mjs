@@ -3,6 +3,8 @@
 //   node scripts/kproof/kv2/run.mjs kw
 import { suite, userToken } from '../proofs/lib.mjs';
 import { roleOnlyUser, supplier } from '../inv3/inv3lib.mjs';
+import { existsSync, renameSync } from 'node:fs';
+import { join } from 'node:path';
 import { acceptanceMeals, addDays, api, eq, expectError, log, ok, sql1, world } from './kv2lib.mjs';
 
 const BASE = process.env.AMS_API_URL ?? 'http://localhost:5280';
@@ -115,6 +117,44 @@ export default async function kw(admin) {
     log(`  notes: ${notes.join(' | ')}`);
     ok(notes.some((n) => n.startsWith('عُدّلت: 40 حصة')), 'the edit note');
     ok(notes.every((n) => !/\d{4}-\d{2}-\d{2}/.test(n)) && notes.some((n) => /\d{2}\/\d{2}\/\d{4}/.test(n)), 'dd/MM/yyyy, no ISO');
+  });
+
+  await s.proof('KW.7', 'review fix: the sponsor summary\'s distributed servings leave out waste (MB-8, RP-8\'s rule); an unknown supplier is 404', async () => {
+    const batch = await sql1(`select "Id" from kit."MealBatches" where "SponsorSupplierId"='${donor}' and "RemainingQty" > 2 order by "ProducedAtUtc" desc limit 1`);
+    await api('POST', '/api/kitchen/meal-waste', admin, { mealBatchId: batch, quantity: 2, reason: 'Spoiled', notes: 'KPROOF KW هدر' }, [200, 201]);
+    const expected = Number(await sql1(`select coalesce(sum(b."ProducedQty" - b."RemainingQty" - coalesce((select sum(w."Quantity") from kit."MealWaste" w where w."MealBatchId" = b."Id"), 0)), 0)
+      from kit."MealBatches" b where b."SponsorSupplierId"='${donor}'`));
+    const wasted = Number(await sql1(`select coalesce(sum(w."Quantity"),0) from kit."MealWaste" w join kit."MealBatches" b on b."Id"=w."MealBatchId" where b."SponsorSupplierId"='${donor}'`));
+    const sum = await api('GET', `/api/kitchen/reports/sponsors/${donor}`, admin);
+    log(`  distributed ${sum.totals.servingsDistributed}; expected (produced - remaining - wasted) ${expected}; wasted ${wasted}`);
+    ok(wasted > 0, 'the donor has waste');
+    eq(sum.totals.servingsDistributed, expected, 'distributed leaves out waste');
+    const r = await fetch(`${BASE}/api/kitchen/reports/sponsors/00000000-0000-0000-0000-00000000abcd`, { headers: { Authorization: `Bearer ${admin}` } });
+    eq(`${r.status} ${(await r.json()).title}`, '404 Supplier.NotFound', 'unknown supplier');
+  });
+
+  await s.proof('KW.8', 'review fix: a body over 10 MB is refused (400) by the shared upload cap before the route runs, so no state leaks; a proof whose file is gone from disk is 404, never a 500', async () => {
+    const d = (await api('POST', '/api/kitchen/meal-distributions', admin, {
+      kitchenId: w.kitchenId, seasonId: null, method: 'Direct', destinationId: null, recipientNote: 'KPROOF KW كبير', plannedDate: addDays(0), mode: 'Bulk',
+      lines: [{ mealId: m.lentilSoup.id, familyId: null, quantity: 2, overrideBatchId: null }],
+    })).id;
+    const big = Buffer.concat([PNG, Buffer.alloc(10 * 1024 * 1024 + 10)]);
+    const draft = await upload(admin, d, 'big.png', big);
+    eq(draft.status, 400, 'oversize (FormOptions.MultipartBodyLengthLimit, the same for every upload)');
+    await api('POST', `/api/kitchen/meal-distributions/${d}/approve`, admin, {});
+    await api('POST', `/api/kitchen/meal-distributions/${d}/dispatch`, admin, {});
+    eq((await upload(admin, d, 'p.png', PNG)).status, 204, 'stored');
+    const fileId = await sql1(`select "ProofFileId" from kit."MealDistributions" where "Id"='${d}'`);
+    const root = process.env.FileStorage__RootPath ?? '/root/ams-uploads';
+    const path = join(root, 'Kitchen', 'MealDistribution', d, `${fileId}.png`);
+    ok(existsSync(path), `the file is on disk (${path})`);
+    renameSync(path, `${path}.aside`); // moved aside, put back below (this proof's own KPROOF file)
+    try {
+      const r = await fetch(`${BASE}/api/kitchen/meal-distributions/${d}/proof`, { headers: { Authorization: `Bearer ${admin}` } });
+      eq(`${r.status} ${(await r.json().catch(() => ({}))).title}`, '404 MealDistribution.ProofNotFound', 'missing file');
+    } finally {
+      renameSync(`${path}.aside`, path);
+    }
   });
 
   return s.results;

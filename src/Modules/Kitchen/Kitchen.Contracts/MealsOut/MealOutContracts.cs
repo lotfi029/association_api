@@ -73,7 +73,7 @@ public sealed record RunMealExpiryCommand(DateTime AsOfUtc) : ICommand<int>;
 /// <summary>KW2/AF-K2 (BRD MD-8): the optional delivery proof - one file per distribution, attached once it is Dispatched or
 /// Delivered (a replacement keeps the old file on disk, BR-007). .jpg/.jpeg/.png/.pdf, at most 10 MB, content checked against
 /// the extension (<c>FileSignatures</c>).</summary>
-public sealed record UploadMealDistributionProofCommand(Guid Id, byte[] Content, string? FileName) : ICommand;
+public sealed record UploadMealDistributionProofCommand(Guid Id, byte[]? Content, string? FileName) : ICommand;
 
 public sealed record MealDistributionProofFile(string FileName, string ContentType, string FullPath);
 
