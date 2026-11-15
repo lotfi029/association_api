@@ -4,6 +4,7 @@ using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
 using Kitchen.Application.Features.Lines;
+using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
 using Kitchen.Domain.Errors;
@@ -26,7 +27,8 @@ internal sealed class CreateKitchenReturnValidator : AbstractValidator<CreateKit
         RuleFor(c => c.TargetWarehouseId).NotEmpty().WithMessage("اختر المخزن المرتجع إليه.");
         RuleFor(c => c.Reason).MaximumLength(500);
         RuleFor(c => c.Lines).NotEmpty().WithMessage("المرتجع لا يحتوي على أصناف.").Must(l => l.Count <= 200);
-        RuleForEach(c => c.Lines).ChildRules(l => l.RuleFor(x => x.Qty).GreaterThan(0).WithMessage("الكمية يجب أن تكون أكبر من صفر."));
+        RuleForEach(c => c.Lines).ChildRules(l => l.RuleFor(x => x.Qty).GreaterThan(0).WithMessage("الكمية يجب أن تكون أكبر من صفر.")
+            .LessThanOrEqualTo(1_000_000_000m).PrecisionScale(18, 3, true).WithMessage("الكمية بثلاثة أرقام عشرية على الأكثر."));
     }
 }
 
@@ -109,6 +111,6 @@ internal sealed class CreateKitchenReturnHandler(
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, command.KitchenId, ct);
         await db.SaveChangesAsync(ct);
-        return (await MaterialReads.ReturnsAsync(db, kitchenContext, stock, db.KitchenReturns.Where(r => r.Id == ret.Value!.Id), ct))[0];
+        return CostVisibility.Redact((await MaterialReads.ReturnsAsync(db, kitchenContext, stock, db.KitchenReturns.Where(r => r.Id == ret.Value!.Id), ct))[0], CostVisibility.Visible(currentUser));
     }
 }

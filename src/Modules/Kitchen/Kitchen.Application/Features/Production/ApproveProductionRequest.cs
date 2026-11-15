@@ -62,6 +62,9 @@ internal sealed class ApproveProductionRequestHandler(
         }
 
         List<Guid> versionIds = [.. lines.Select(l => l.RecipeVersionId).Distinct()];
+        // KV2-RV (26): the versions are locked before their ingredients are copied (an edit holds the same row).
+        Guid[] lockIds = [.. versionIds.Order()];
+        await db.Database.SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM kit.\"RecipeVersions\" WHERE \"Id\" = ANY({lockIds}) ORDER BY \"Id\" FOR UPDATE").ToListAsync(ct);
         Dictionary<Guid, RecipeVersion> versions = await db.RecipeVersions.Where(v => versionIds.Contains(v.Id)).ToDictionaryAsync(v => v.Id, ct);
         List<RecipeVersionIngredient> recipe = await db.RecipeVersionIngredients.AsNoTracking().Where(i => versionIds.Contains(i.VersionId)).ToListAsync(ct);
         IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync([.. recipe.Select(i => i.ItemId).Distinct()], ct);

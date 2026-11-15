@@ -7,6 +7,7 @@ using Kitchen.Contracts.Production;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Lines;
+using Kitchen.Domain.Requests;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
 using Kitchen.Infrastructure.Lines;
@@ -42,7 +43,29 @@ internal sealed class CancelProductionLineHandler(
 
         await KitchenReadinessLock.AcquireAsync(db, line.KitchenId, ct);
         DateTime now = time.GetUtcNow().UtcDateTime;
-        Result cancelled = line.Cancel(command.Reason, now);
+        Result cancelled = await LineCancel.CancelAsync(db, stock, purchaseOrders, line, command.Reason, now, ct);
+        if (cancelled.IsFailure)
+        {
+            return cancelled;
+        }
+
+        await db.SaveChangesAsync(ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, line.KitchenId, ct);
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+/// <summary>KV2-RV (27): the one way a line is cancelled - by its own command or with its season. Whatever it retains is released
+/// to shared stock (SU-6) and its requests that can still be stopped are cancelled; the caller holds the readiness lock and runs
+/// readiness after saving.</summary>
+internal static class LineCancel
+{
+#pragma warning disable AMS0002 // the line's own requests; every caller loaded the line through ApplyKitchenScope and its write gate
+    public static async Task<Result> CancelAsync(
+        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ProductionLine line, string? reason, DateTime now, CancellationToken ct)
+    {
+        Result cancelled = line.Cancel(reason, now);
         if (cancelled.IsFailure)
         {
             return cancelled;
@@ -60,9 +83,15 @@ internal sealed class CancelProductionLineHandler(
             db.LineMaterialMovements.Add(released.Value!);
         }
 
-        await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, line.KitchenId, ct);
-        await db.SaveChangesAsync(ct);
+        // KV2-RV (15): the line's requests that can still be stopped are cancelled with it; one already on its way stays and its
+        // arrival is released to shared stock (ReceiveKitchenTransfer, PurchaseOrderReceived).
+        foreach (MaterialRequest request in await db.MaterialRequests
+            .Where(r => r.LineId == line.Id && (r.Status == MaterialRequestStatus.Draft || r.Status == MaterialRequestStatus.Submitted)).ToListAsync(ct))
+        {
+            _ = await MaterialRequestCancel.CancelAsync(db, stock, purchaseOrders, request, reason, ct);
+        }
+
         return Result.Success();
     }
+#pragma warning restore AMS0002
 }

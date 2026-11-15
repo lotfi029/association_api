@@ -1,6 +1,8 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Inventory.Contracts;
+using Inventory.Contracts.Kitchen;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Seasons;
 using Kitchen.Domain.Enums;
@@ -10,6 +12,7 @@ using Kitchen.Domain.Planning;
 using Kitchen.Domain.Seasons;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Lines;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -27,7 +30,8 @@ internal sealed class CancelSeasonValidator : AbstractValidator<CancelSeasonComm
 /// <summary>KV2 (BRD SE-6): cancel a season only when nothing was produced in it (no confirmed run). Its open operational plans
 /// and its production lines that never ran are cancelled with it; the kitchen keeps its state (a Planned season never
 /// activated it; an Active one is ended without producing anything).</summary>
-internal sealed class CancelSeasonHandler(KitchenDbContext db, IKitchenContext kitchenContext, TimeProvider time)
+internal sealed class CancelSeasonHandler(
+    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, TimeProvider time)
     : ICommandHandler<CancelSeasonCommand>
 {
     public async Task<Result> HandleAsync(CancelSeasonCommand command, CancellationToken ct = default)
@@ -80,13 +84,16 @@ internal sealed class CancelSeasonHandler(KitchenDbContext db, IKitchenContext k
             .ToListAsync(ct);
         foreach (ProductionLine line in lines)
         {
-            Result lineCancelled = line.Cancel(command.Reason, now);
+            // KV2-RV (27): the same routine as cancelling one line - its stock is released and its requests stopped.
+            Result lineCancelled = await Production.LineCancel.CancelAsync(db, stock, purchaseOrders, line, command.Reason, now, ct);
             if (lineCancelled.IsFailure)
             {
                 return lineCancelled;
             }
         }
 
+        await db.SaveChangesAsync(ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, season.KitchenId, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

@@ -30,8 +30,10 @@ internal sealed class ConfirmProductionRunValidator : AbstractValidator<ConfirmP
         RuleFor(c => c.Notes).MaximumLength(1000);
         RuleForEach(c => c.Ingredients).ChildRules(i =>
         {
-            i.RuleFor(x => x.Consumed).GreaterThanOrEqualTo(0).WithMessage("الكمية المستهلكة لا تكون سالبة.");
-            i.RuleFor(x => x.Wasted).GreaterThanOrEqualTo(0).WithMessage("الهالك لا يكون سالبًا.");
+            i.RuleFor(x => x.Consumed).GreaterThanOrEqualTo(0).WithMessage("الكمية المستهلكة لا تكون سالبة.")
+                .PrecisionScale(18, 3, true).WithMessage("الكمية بثلاثة أرقام عشرية على الأكثر.");
+            i.RuleFor(x => x.Wasted).GreaterThanOrEqualTo(0).WithMessage("الهالك لا يكون سالبًا.")
+                .PrecisionScale(18, 3, true).WithMessage("الكمية بثلاثة أرقام عشرية على الأكثر.");
             i.RuleFor(x => x.VarianceReason).MaximumLength(500);
         });
     }
@@ -83,7 +85,9 @@ internal sealed class ConfirmProductionRunHandler(
         Dictionary<Guid, (decimal Retained, decimal Shared)> available = await LineStock.AvailableAsync(db, stock, line.KitchenId, store.WarehouseId, line.Id, ct);
         int max = RunRules.MaxProducible(needs, available);
         var given = (command.Ingredients ?? []).GroupBy(i => i.ItemId).ToDictionary(g => g.Key, g => g.Last());
-        if (given.Count == 0 && command.Servings > max)
+        // KV2-RV (21): the servings are bounded by the line's materials whether or not actual quantities are given - entering a
+        // smaller consumption never makes more servings out of stock the line doesn't hold.
+        if (command.Servings > max)
         {
             return RunErrors.ExceedsMaxProducible with { Args = [max.ToString(System.Globalization.CultureInfo.InvariantCulture)] };
         }

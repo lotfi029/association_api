@@ -72,6 +72,14 @@ node scripts/kproof/inv3/run.mjs                 # INV3 regression, every phase
   `GetDocumentsAsync`'s ledger reads, per-kitchen transactions for the plan-end job and master deletes, an owner check in
   `kit.insert_only_guard`.
 - **D-18 (K9):** the kitchen store warehouse belongs to Inventory and is not deleted with a kitchen.
+- **D-23 (RV):** a second full review of Inventory and Kitchen (owner request after KZ) - 30 findings planned, fixed or recorded in
+  CLAUDE.md `### KV2-RV corrections`; D-22's `GetDocumentsAsync` batching is done. Lending / retirement write handlers keep their
+  view-scope fetch (the write set is inside the view set), reorder levels stay under the item permission, and the contract's receive /
+  cancel take no kitchen id (callers reach the document through their own kitchen-scoped rows) - recorded, not changed.
+- **D-24 (RV):** cancelling a production line cancels its material requests that can still be stopped and keeps the rest; what arrives
+  for a line that is no longer open is released to shared stock at once (the plan offered "or refuse while InTransit" - releasing keeps
+  the cancel available and loses nothing).
+
 
 - **D-14 (K7):** PR-5's variance threshold is a 10 % constant (`RunRules.VariancePercent`) - the BRD names a threshold but no value or
   setting.

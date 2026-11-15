@@ -76,6 +76,12 @@ internal sealed class CloseSeasonHandler(
             return Result.Failure(SeasonErrors.NotFound);
         }
 
+        // KV2-RV (12): the close itself holds the kitchen row FOR UPDATE before the check (RV4), not only the GET - user
+        // writes hold it FOR SHARE, so none lands between the check and the close. Taken before the guard's FOR SHARE, so
+        // the close never upgrades a share lock (two closes would deadlock); the season is read again under the lock.
+        await KitchenRowLock.LockForUpdateAsync(db, season.KitchenId, ct);
+        await db.Entry(season).ReloadAsync(ct);
+
         Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, season.KitchenId, ct, allowInactive: true);
         if (scope.IsFailure)
         {

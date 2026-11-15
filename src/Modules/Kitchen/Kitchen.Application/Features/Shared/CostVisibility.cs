@@ -33,6 +33,27 @@ internal static class CostVisibility
 
     public static SupplyPlanItem Redact(SupplyPlanItem i, bool visible) => visible ? i : i with { Rate = null };
 
+    // KV2-RV (17): the remaining kitchen reads that carried money.
+    public static KitchenReturnSummary Redact(KitchenReturnSummary r, bool visible) => visible ? r : r with { Lines = [.. r.Lines.Select(l => l with { Value = null })] };
+
+    public static MaterialWriteOffSummary Redact(MaterialWriteOffSummary w, bool visible) => visible ? w : w with { Lines = [.. w.Lines.Select(l => l with { Value = null })] };
+
+    public static ReceivedTransferItem Redact(ReceivedTransferItem i, bool visible) => visible ? i : i with { Rate = null, TransitLossValue = null };
+
+    public static KitchenTransferItem Redact(KitchenTransferItem t, bool visible) => visible ? t : t with { Lines = [.. t.Lines.Select(l => Redact(l, false))] };
+
+    public static ProductionExtraPreview Redact(ProductionExtraPreview p, bool visible) => visible ? p : p with
+    {
+        UnitValue = null,
+        Value = null,
+        EstCost = null,
+        EstPerServing = null,
+        NewPerServing = null,
+    };
+
+    /// <summary>KXF-3 (H3) kept: an approver sees the extra's value without <c>Kitchen.Costing.View</c>.</summary>
+    public static bool ExtraMoneyVisible(ICurrentUser user) => Visible(user) || user.HasPermission(KitchenPermissions.Extras.Approve);
+
     public static ProductionLineCard Redact(ProductionLineCard c, bool visible) => visible ? c : c with
     {
         Line = Redact(c.Line, false),

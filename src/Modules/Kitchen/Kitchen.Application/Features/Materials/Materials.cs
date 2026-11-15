@@ -2,6 +2,7 @@ using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts.Kitchen;
+using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
 using Kitchen.Domain.Enums;
@@ -54,7 +55,7 @@ internal static class MaterialReads
     }
 }
 
-internal sealed class GetKitchenReturnsHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock)
+internal sealed class GetKitchenReturnsHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetKitchenReturnsQuery, IReadOnlyList<KitchenReturnSummary>>
 {
     public async Task<Result<IReadOnlyList<KitchenReturnSummary>>> HandleAsync(GetKitchenReturnsQuery query, CancellationToken ct = default)
@@ -70,7 +71,8 @@ internal sealed class GetKitchenReturnsHandler(KitchenDbContext db, IKitchenCont
             rows = rows.Where(r => r.LineId == l);
         }
 
-        return Result.Success(await MaterialReads.ReturnsAsync(db, kitchenContext, stock, rows.OrderByDescending(r => r.CreatedAtUtc).Take(500), ct));
+        bool cost = CostVisibility.Visible(currentUser);
+        return Result.Success<IReadOnlyList<KitchenReturnSummary>>([.. (await MaterialReads.ReturnsAsync(db, kitchenContext, stock, rows.OrderByDescending(r => r.CreatedAtUtc).Take(500), ct)).Select(r => CostVisibility.Redact(r, cost))]);
     }
 }
 
@@ -82,7 +84,8 @@ internal sealed class CreateMaterialWriteOffValidator : AbstractValidator<Create
         RuleFor(c => c.Reason).Must(r => EnumInput.TryParseDefined(r, out MaterialWriteOffReason _)).WithMessage("سبب الشطب غير صالح.");
         RuleFor(c => c.Notes).MaximumLength(500);
         RuleFor(c => c.Lines).NotEmpty().WithMessage("الشطب لا يحتوي على أصناف.").Must(l => l.Count <= 200);
-        RuleForEach(c => c.Lines).ChildRules(l => l.RuleFor(x => x.Qty).GreaterThan(0).WithMessage("الكمية يجب أن تكون أكبر من صفر."));
+        RuleForEach(c => c.Lines).ChildRules(l => l.RuleFor(x => x.Qty).GreaterThan(0).WithMessage("الكمية يجب أن تكون أكبر من صفر.")
+            .LessThanOrEqualTo(1_000_000_000m).PrecisionScale(18, 3, true).WithMessage("الكمية بثلاثة أرقام عشرية على الأكثر."));
     }
 }
 
@@ -178,7 +181,7 @@ internal sealed class GetMaterialWriteOffsValidator : AbstractValidator<GetMater
         RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out DocumentStatus _)).WithMessage("الحالة غير صالحة.");
 }
 
-internal sealed class GetMaterialWriteOffsHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock)
+internal sealed class GetMaterialWriteOffsHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetMaterialWriteOffsQuery, IReadOnlyList<MaterialWriteOffSummary>>
 {
     public async Task<Result<IReadOnlyList<MaterialWriteOffSummary>>> HandleAsync(GetMaterialWriteOffsQuery query, CancellationToken ct = default)
@@ -199,16 +202,17 @@ internal sealed class GetMaterialWriteOffsHandler(KitchenDbContext db, IKitchenC
             rows = rows.Where(r => r.Status == status);
         }
 
-        return Result.Success(await MaterialReads.WriteOffsAsync(db, kitchenContext, stock, rows.OrderByDescending(r => r.CreatedAtUtc).Take(500), ct));
+        bool cost = CostVisibility.Visible(currentUser);
+        return Result.Success<IReadOnlyList<MaterialWriteOffSummary>>([.. (await MaterialReads.WriteOffsAsync(db, kitchenContext, stock, rows.OrderByDescending(r => r.CreatedAtUtc).Take(500), ct)).Select(w => CostVisibility.Redact(w, cost))]);
     }
 }
 
-internal sealed class GetMaterialWriteOffHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock)
+internal sealed class GetMaterialWriteOffHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetMaterialWriteOffQuery, MaterialWriteOffSummary>
 {
     public async Task<Result<MaterialWriteOffSummary>> HandleAsync(GetMaterialWriteOffQuery query, CancellationToken ct = default)
     {
         IReadOnlyList<MaterialWriteOffSummary> rows = await MaterialReads.WriteOffsAsync(db, kitchenContext, stock, db.MaterialWriteOffs.ApplyKitchenScope(kitchenContext).Where(w => w.Id == query.Id), ct);
-        return rows.Count == 0 ? MaterialWriteOffErrors.NotFound : rows[0];
+        return rows.Count == 0 ? MaterialWriteOffErrors.NotFound : CostVisibility.Redact(rows[0], CostVisibility.Visible(currentUser));
     }
 }

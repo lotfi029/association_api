@@ -40,6 +40,10 @@ internal sealed class ActivateSeasonHandler(KitchenDbContext db, IKitchenContext
             return Result.Failure(SeasonErrors.NotFound);
         }
 
+        // KV2-RV (12): activating writes the kitchen row - take it FOR UPDATE first (never upgrade the guard's share lock).
+        await KitchenRowLock.LockForUpdateAsync(db, season.KitchenId, ct);
+        await db.Entry(season).ReloadAsync(ct);
+
         Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, season.KitchenId, ct, allowInactive: true);
         if (scope.IsFailure)
         {

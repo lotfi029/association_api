@@ -187,7 +187,9 @@ internal static class KitchenDeleteEngine
     {
         "StockIssue" => 0,
         "StockAdjustment" => 1,
-        "StockTransfer" when d.TargetWarehouseId is not null && d.KitchenLineId is null && d.ExternalRefType == "KitchenReturn" => 2,
+        // KV2-RV (13): every return out of the store (a line's close-out return too) is undone before the transfer that brought
+        // the stock in - otherwise the transfer's reversal finds the store short.
+        "StockTransfer" when d.ExternalRefType == "KitchenReturn" => 2,
         _ => 3,
     };
 

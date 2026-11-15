@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Outbox;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
@@ -50,7 +51,19 @@ internal sealed class DeleteKitchenRecordHandler(
             }
         }
 
-        await KitchenReadinessLock.AcquireAsync(db, first.KitchenId, ct);
+        // KV2-RV (14): every kitchen the cascade reaches is locked up front, in one sorted pass - never one at a time in the
+        // order the engine meets them (two master deletes would wait on each other).
+        HashSet<Guid> touched = await DeleteRules.TouchedKitchensAsync(db, first, ct);
+        if (first.KitchenId != Guid.Empty)
+        {
+            touched.Add(first.KitchenId);
+        }
+
+        foreach (Guid kitchen in touched.Order())
+        {
+            await KitchenReadinessLock.AcquireAsync(db, kitchen, ct);
+        }
+
         DeletePlan? plan = await KitchenDeletePlanner.PlanAsync(db, command.Entity, command.Id, ct);
         if (plan is null)
         {
@@ -93,6 +106,12 @@ internal sealed class DeleteKitchenRecordHandler(
         if (outcome.IsFailure)
         {
             return outcome.Error;
+        }
+
+        if (plan.Entity == KitchenDeletePlanner.Kitchen)
+        {
+            // KV2-RV (29): a deleted kitchen's store is deactivated (it is kept - D-18 - but no one may use it any more).
+            db.Outbox().Enqueue(new Kitchen.Contracts.Events.KitchenSeasonClosed(Guid.CreateVersion7(), time.GetUtcNow(), plan.EntityId, Guid.Empty));
         }
 
         foreach (Guid lineId in outcome.Value!.RefreezeLines)

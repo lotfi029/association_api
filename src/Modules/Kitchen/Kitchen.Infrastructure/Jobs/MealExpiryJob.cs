@@ -67,7 +67,11 @@ internal sealed class MealExpiryJob(
     /// <summary>Wastes the remaining servings of every batch expired as of <paramref name="asOfUtc"/>. Saves; returns the batches.</summary>
     public static async Task<int> RunAsync(KitchenDbContext db, DateTime asOfUtc, CancellationToken ct)
     {
-        List<MealBatch> expired = await db.MealBatches.Where(b => b.RemainingQty > 0 && b.UseByUtc <= asOfUtc).OrderBy(b => b.Id).ToListAsync(ct);
+        // KV2-RV (30): the batches are locked before their remaining servings are read - a dispatch holds the same rows FOR UPDATE,
+        // so the job never wastes servings a distribution took meanwhile. A batch someone holds is left for the next run.
+        Guid[] ids = [.. await db.Database.SqlQuery<Guid>(
+            $"SELECT \"Id\" AS \"Value\" FROM kit.\"MealBatches\" WHERE \"RemainingQty\" > 0 AND \"UseByUtc\" <= {asOfUtc} ORDER BY \"Id\" FOR UPDATE SKIP LOCKED").ToListAsync(ct)];
+        List<MealBatch> expired = ids.Length == 0 ? [] : await db.MealBatches.Where(b => ids.Contains(b.Id) && b.RemainingQty > 0).OrderBy(b => b.Id).ToListAsync(ct);
         foreach (MealBatch batch in expired)
         {
             await MealWasteWriter.WasteAsync(db, batch, batch.RemainingQty, MealWasteReason.Expired, "انتهت الصلاحية", null, null, takeFromBatch: true, asOfUtc, ct);

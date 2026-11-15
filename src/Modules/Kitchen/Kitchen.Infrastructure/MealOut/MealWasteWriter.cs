@@ -35,6 +35,14 @@ internal static class MealWasteWriter
         }
 
         db.MealWaste.Add(waste.Value!);
+        if (!takeFromBatch)
+        {
+            // KV2-RV (18): these servings already left the batch as Distributed at dispatch - that is reversed first, so the
+            // ledger reclassifies them as Wasted instead of counting them out twice (Σ ledger = −(produced − remaining)).
+            MealLedgerWriter.Record(db, batch.Id, quantity, MealTransactionType.Distributed, nowUtc, nameof(MealWaste), waste.Value!.Id, employeeId)
+                .SetLine(batch.ProductionLineId);
+        }
+
         MealLedgerWriter.Record(db, batch.Id, -quantity, MealTransactionType.Wasted, nowUtc, nameof(MealWaste), waste.Value!.Id, employeeId)
             .SetLine(batch.ProductionLineId);
         return waste;

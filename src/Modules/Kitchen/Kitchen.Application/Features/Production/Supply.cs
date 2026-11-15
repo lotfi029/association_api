@@ -238,7 +238,7 @@ internal sealed class GetKitchenStoreHandler(KitchenDbContext db, IKitchenContex
 }
 
 /// <summary>The kitchen's transfers (from its material requests), with what was sent and received and the transit loss (V5).</summary>
-internal sealed class GetKitchenTransfersHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock)
+internal sealed class GetKitchenTransfersHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetKitchenTransfersQuery, IReadOnlyList<KitchenTransferItem>>
 {
     public async Task<Result<IReadOnlyList<KitchenTransferItem>>> HandleAsync(GetKitchenTransfersQuery query, CancellationToken ct = default)
@@ -260,12 +260,13 @@ internal sealed class GetKitchenTransfersHandler(KitchenDbContext db, IKitchenCo
         Dictionary<Guid, string> lineNumbers = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(x => lineIds.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, x => x.Number, ct);
         var docs = (await stock.GetDocumentsAsync([.. requests.Select(r => r.TransferId)], ct)).ToDictionary(d => d.DocumentId);
+        bool cost = CostVisibility.Visible(currentUser);
         return requests.Where(r => docs.ContainsKey(r.TransferId)).Select(r =>
         {
             KitchenDocInfo d = docs[r.TransferId];
             return new KitchenTransferItem(
                 d.DocumentId, d.Number, d.Status, d.SourceWarehouseId, r.Id, r.Number, r.LineId, r.LineId is { } x ? lineNumbers.GetValueOrDefault(x) : null,
-                d.SubmittedAtUtc, d.ReceivedAtUtc, d.ShortfallReason, [.. d.Lines.Select(TransferLines.Item)]);
+                d.SubmittedAtUtc, d.ReceivedAtUtc, d.ShortfallReason, [.. d.Lines.Select(TransferLines.Item).Select(i => CostVisibility.Redact(i, cost))]);
         }).ToList();
     }
 }

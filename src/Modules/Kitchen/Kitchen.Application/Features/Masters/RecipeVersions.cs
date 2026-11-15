@@ -35,6 +35,9 @@ internal static class RecipeReads
 
     public static async Task<Result<RecipeVersion>> EditableAsync(KitchenDbContext db, Guid versionId, CancellationToken ct)
     {
+        // KV2-RV (26): the row is held while it is edited - an approve that freezes it (also FOR UPDATE) waits, so a recipe is never
+        // changed after a line copied it.
+        await db.Database.SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM kit.\"RecipeVersions\" WHERE \"Id\" = {versionId} FOR UPDATE").ToListAsync(ct);
         RecipeVersion? version = await db.RecipeVersions.FirstOrDefaultAsync(v => v.Id == versionId, ct);
         if (version is null)
         {

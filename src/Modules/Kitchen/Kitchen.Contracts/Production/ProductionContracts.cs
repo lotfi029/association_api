@@ -132,7 +132,7 @@ public sealed record ReceiveTransferResult(Guid DocumentId, string Number, IRead
 
 /// <summary>V5: <see cref="TransitLossValue"/> = shortfall × the dispatch rate.</summary>
 public sealed record ReceivedTransferItem(
-    Guid DocumentLineId, Guid ItemId, decimal SentQty, decimal ReceivedQty, decimal Rate, decimal TransitLossQty, decimal TransitLossValue);
+    Guid DocumentLineId, Guid ItemId, decimal SentQty, decimal ReceivedQty, decimal? Rate, decimal TransitLossQty, decimal? TransitLossValue);
 
 /// <summary>The kitchen's transfers (Draft = waiting for Inventory to dispatch, InTransit = to receive, Submitted = received).</summary>
 public sealed record GetKitchenTransfersQuery(Guid? KitchenId, Guid? LineId) : IQuery<IReadOnlyList<KitchenTransferItem>>;

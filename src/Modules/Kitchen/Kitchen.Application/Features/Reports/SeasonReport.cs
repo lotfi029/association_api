@@ -57,7 +57,7 @@ internal sealed class SeasonReportBuilder(KitchenDbContext db, IKitchenContext k
         // V5: the transit loss of the season's line transfers, at the dispatch rate.
         List<Guid> transfers = await db.MaterialRequests.ApplyKitchenScope(kitchenContext)
             .Where(r => r.SeasonId == season.Id && r.TransferDocumentId != null).Select(r => r.TransferDocumentId!.Value).Distinct().ToListAsync(ct);
-        decimal transitLoss = (await stock.GetDocumentsAsync(transfers, ct)).SelectMany(d => d.Lines).Select(Production.TransferLines.Item).Sum(i => i.TransitLossValue);
+        decimal transitLoss = (await stock.GetDocumentsAsync(transfers, ct)).SelectMany(d => d.Lines).Select(Production.TransferLines.Item).Sum(i => i.TransitLossValue ?? 0);
 
         var batches = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(b => b.SeasonId == season.Id)
             .Select(b => new { b.ProducedQty, b.RemainingQty }).ToListAsync(ct);

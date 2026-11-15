@@ -58,12 +58,15 @@ internal static class LineMaterials
     {
         var rows = await db.LineMaterialMovements.AsNoTracking()
             .Where(m => m.KitchenId == kitchenId)
-            .GroupBy(m => new { m.ItemId, m.Kind })
-            .Select(g => new { g.Key.ItemId, g.Key.Kind, Qty = g.Sum(m => m.Qty) })
+            .GroupBy(m => new { m.LineId, m.ItemId, m.Kind })
+            .Select(g => new { g.Key.LineId, g.Key.ItemId, g.Key.Kind, Qty = g.Sum(m => m.Qty) })
             .ToListAsync(ct);
-        return rows.GroupBy(r => r.ItemId).ToDictionary(
-            g => g.Key,
-            g => g.Sum(r => LineMaterialMovement.SignOf(r.Kind) * r.Qty));
+        // KV2-RV (22): each line's balance is floored at zero before the lines are added - a line that is short (a cancelled
+        // receipt after release) never lends its deficit to another line's attribution.
+        return rows.GroupBy(r => (r.LineId, r.ItemId))
+            .Select(g => (g.Key.ItemId, Qty: Math.Max(0, g.Sum(r => LineMaterialMovement.SignOf(r.Kind) * r.Qty))))
+            .GroupBy(x => x.ItemId)
+            .ToDictionary(g => g.Key, g => g.Sum(x => x.Qty));
     }
 
     /// <summary>The store's shared stock per item (never below zero).</summary>
@@ -96,8 +99,10 @@ internal static class LineMaterials
             return [];
         }
 
-        HashSet<Guid> cancelledTransfers = [.. (await stock.GetDocumentsAsync([.. rows.Where(r => r.TransferDocumentId != null).Select(r => r.TransferDocumentId!.Value).Distinct()], ct))
-            .Where(d => d.Status == "Cancelled").Select(d => d.DocumentId)];
+        // KV2-RV (16): a transfer is on its way only while it is a Draft or in transit - once received (short or not) or
+        // cancelled, its unreceived part is transit loss or gone, never "coming".
+        HashSet<Guid> openTransfers = [.. (await stock.GetDocumentsAsync([.. rows.Where(r => r.TransferDocumentId != null).Select(r => r.TransferDocumentId!.Value).Distinct()], ct))
+            .Where(d => d.Status is "Draft" or "InTransit").Select(d => d.DocumentId)];
         List<Guid> poIds = [.. rows.Where(r => r.PurchaseOrderId != null).Select(r => r.PurchaseOrderId!.Value).Distinct()];
         var poStatus = (await purchaseOrders.GetAsync(poIds, ct)).ToDictionary(p => p.Id, p => p.Status);
         bool PurchaseOpen(Guid? id) => id is { } po && (!poStatus.TryGetValue(po, out string? s) || PurchaseOrderStatuses.IsOpen(s));
@@ -105,7 +110,7 @@ internal static class LineMaterials
         return [.. rows.GroupBy(r => (r.LineId, r.ItemId)).Select(g => new LinePending(
             g.Key.LineId,
             g.Key.ItemId,
-            g.Where(r => r.TransferDocumentId is { } t && !cancelledTransfers.Contains(t)).Sum(r => Math.Max(0, r.RequestedQty - r.ReceivedQty)),
+            g.Where(r => r.TransferDocumentId is { } t && openTransfers.Contains(t)).Sum(r => Math.Max(0, r.RequestedQty - r.ReceivedQty)),
             g.Where(r => PurchaseOpen(r.PurchaseOrderId)).Sum(r => Math.Max(0, r.PurchaseQty - r.PurchaseReceivedQty)),
             g.Any(r => PurchaseOpen(r.PurchaseOrderId) && r.PurchaseQty > r.PurchaseReceivedQty)))];
     }

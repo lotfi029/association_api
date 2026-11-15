@@ -27,7 +27,12 @@ internal static class RunRules
     public static async Task<List<Need>> NeedsAsync(KitchenDbContext db, ProductionLine line, CancellationToken ct) =>
         [.. (await LineMaterials.IngredientsAsync(db, [line.Id], ct))
             .GroupBy(i => i.ItemId)
-            .Select(g => new Need(g.Key, g.Sum(i => i.PlannedTotal) / line.PlannedServings, g.All(i => i.IsExtra), g.All(i => i.IsExtra && i.ChargeToOverhead)))];
+            // KV2-RV (23): an extra row carries its own per-serving share (its quantity over the servings open when it was approved).
+            .Select(g => new Need(
+                g.Key,
+                g.Where(i => !i.IsExtra).Sum(i => i.PlannedTotal) / line.PlannedServings + g.Where(i => i.IsExtra).Sum(i => i.PlannedPerServing),
+                g.All(i => i.IsExtra),
+                g.All(i => i.IsExtra && i.ChargeToOverhead)))];
 
     public static decimal Planned(Need n, int servings) => decimal.Round(n.PerServing * servings, 3);
 

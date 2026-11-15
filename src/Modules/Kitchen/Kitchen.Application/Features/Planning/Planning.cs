@@ -491,6 +491,10 @@ internal sealed class CancelOperationalPlanHandler(KitchenDbContext db, IKitchen
         }
 
         OperationalPlan plan = loaded.Value!;
+        // KV2-RV (25): a run confirm or delete re-evaluates the plan under the readiness lock - the cancel reads the produced
+        // quantity under the same lock, so a run landing meanwhile is never left out of the plan's missed figure.
+        await KitchenReadinessLock.AcquireAsync(db, plan.KitchenId, ct);
+        await db.Entry(plan).ReloadAsync(ct);
         OperationalPlanStatus from = plan.Status;
         int actual = (await PlanEvaluator.ActualAsync(db, [plan.Id], ct)).GetValueOrDefault(plan.Id);
         Result cancelled = plan.Cancel(command.Reason, actual, OrganizationCalendar.Today(time));

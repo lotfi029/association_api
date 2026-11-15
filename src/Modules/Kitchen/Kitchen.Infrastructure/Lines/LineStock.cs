@@ -40,6 +40,10 @@ internal static class LineStock
         KitchenDbContext db, IKitchenStockPosting stock, Guid kitchenId, Guid storeWarehouseId, ProductionLine? line, IReadOnlyList<LineTake> takes,
         string wasteReason, KitchenDocRef reference, string sourceType, Guid sourceId, DateTime nowUtc, CancellationToken ct)
     {
+        // KV2-RV (19): quantities are the store's precision (3 dp) before anything is checked or posted; a line that rounds to
+        // nothing moves nothing.
+        takes = [.. takes.Select(t => t with { Consumed = Math.Round(t.Consumed, 3, MidpointRounding.AwayFromZero), Wasted = Math.Round(t.Wasted, 3, MidpointRounding.AwayFromZero) })
+            .Where(t => t.Consumed > 0 || t.Wasted > 0)];
         Dictionary<Guid, (decimal Retained, decimal Shared)> available = await AvailableAsync(db, stock, kitchenId, storeWarehouseId, line?.Id, ct);
         var names = (await stock.GetItemsAsync([.. takes.Select(t => t.ItemId)], ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
         Dictionary<Guid, decimal> fromShared = [];

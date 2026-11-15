@@ -4,6 +4,7 @@ using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
+using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Requests;
 using Kitchen.Infrastructure;
@@ -41,6 +42,38 @@ internal sealed class CancelMaterialRequestHandler(
         }
 
         await KitchenReadinessLock.AcquireAsync(db, request.KitchenId, ct);
+        Result done = await MaterialRequestCancel.CancelAsync(db, stock, purchaseOrders, request, command.Reason, ct);
+        if (done.IsFailure)
+        {
+            return done;
+        }
+
+        await db.SaveChangesAsync(ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, request.KitchenId, ct);
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+/// <summary>KV2-RV (15, 20): the one way a material request is cancelled - by its own command, or with its line. Only while
+/// nothing is on its way: the transfer still a Draft (soft-deleted through the contract) and the purchase order absent, a Draft
+/// or Cancelled (<c>Request.PurchaseLive</c> once it was sent - its receipt would arrive for a request no one counts).</summary>
+internal static class MaterialRequestCancel
+{
+    public static async Task<Result> CancelAsync(
+        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, MaterialRequest request, string? reason, CancellationToken ct)
+    {
+        if (request.Status is not (MaterialRequestStatus.Draft or MaterialRequestStatus.Submitted))
+        {
+            return RequestErrors.NotSubmitted;
+        }
+
+        if (request.PurchaseOrderId is { } po
+            && (await purchaseOrders.GetAsync([po], ct)).FirstOrDefault() is { Status: not ("Draft" or "Cancelled") })
+        {
+            return RequestErrors.PurchaseLive;
+        }
+
         if (request.TransferDocumentId is { } transfer)
         {
             KitchenDocInfo? doc = (await stock.GetDocumentsAsync([transfer], ct)).FirstOrDefault();
@@ -51,7 +84,7 @@ internal sealed class CancelMaterialRequestHandler(
 
             if (doc is { Status: "Draft" })
             {
-                Result cancelled = await stock.CancelAsync(db, transfer, command.Reason ?? "إلغاء طلب مواد المطبخ", ct);
+                Result cancelled = await stock.CancelAsync(db, transfer, reason ?? "إلغاء طلب مواد المطبخ", ct);
                 if (cancelled.IsFailure)
                 {
                     return cancelled;
@@ -59,15 +92,6 @@ internal sealed class CancelMaterialRequestHandler(
             }
         }
 
-        Result done = request.Cancel();
-        if (done.IsFailure)
-        {
-            return done;
-        }
-
-        await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, request.KitchenId, ct);
-        await db.SaveChangesAsync(ct);
-        return Result.Success();
+        return request.Cancel();
     }
 }

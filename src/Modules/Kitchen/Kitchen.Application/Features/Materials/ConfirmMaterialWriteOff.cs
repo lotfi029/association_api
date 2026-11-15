@@ -3,6 +3,7 @@ using BuildingBlocks.Messaging;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
 using Kitchen.Application.Features.Lines;
+using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
 using Kitchen.Domain.Errors;
@@ -68,6 +69,6 @@ internal sealed class ConfirmMaterialWriteOffHandler(
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, wo.KitchenId, ct);
         await db.SaveChangesAsync(ct);
-        return (await MaterialReads.WriteOffsAsync(db, kitchenContext, stock, db.MaterialWriteOffs.Where(w => w.Id == wo.Id), ct))[0];
+        return CostVisibility.Redact((await MaterialReads.WriteOffsAsync(db, kitchenContext, stock, db.MaterialWriteOffs.Where(w => w.Id == wo.Id), ct))[0], CostVisibility.Visible(currentUser));
     }
 }

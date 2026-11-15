@@ -3,6 +3,7 @@ using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
+using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
 using Kitchen.Domain.Enums;
@@ -44,7 +45,8 @@ internal static class ExtraRules
     public static Result Apply(KitchenDbContext db, ProductionExtra extra, ProductionLine line)
     {
         Result<ProductionLineIngredient> row = ProductionLineIngredient.Create(
-            line.Id, extra.ProductId, extra.Quantity, line.PlannedServings, true, extra.Id, extra.ChargeToOverhead);
+            // KV2-RV (23): the extra is spread over the servings still to produce, not over servings already cooked.
+            line.Id, extra.ProductId, extra.Quantity, line.OpenServings > 0 ? line.OpenServings : line.PlannedServings, true, extra.Id, extra.ChargeToOverhead);
         if (row.IsFailure)
         {
             return row.Error;
@@ -65,7 +67,7 @@ internal sealed class PreviewProductionExtraValidator : AbstractValidator<Previe
 
 /// <summary>EX-2: the value and its effect on the line's estimated cost per serving.</summary>
 internal sealed class PreviewProductionExtraHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IKitchenExtraSettingsReader settings)
+    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IKitchenExtraSettingsReader settings, ICurrentUser currentUser)
     : IQueryHandler<PreviewProductionExtraQuery, ProductionExtraPreview>
 {
     public async Task<Result<ProductionExtraPreview>> HandleAsync(PreviewProductionExtraQuery query, CancellationToken ct = default)
@@ -78,8 +80,9 @@ internal sealed class PreviewProductionExtraHandler(
 
         ExtraRules.Valuation v = await ExtraRules.ValueAsync(stock, settings, line, query.ItemId, query.Quantity, ct);
         decimal? newPer = line.EstCost is { } est && v.Value is { } val ? decimal.Round((est + val) / line.PlannedServings, 4) : null;
-        return new ProductionExtraPreview(
-            line.Id, query.ItemId, query.Quantity, v.UnitValue, v.Value, line.EstCost, line.EstPerServing, newPer, v.ApprovalRequired, v.Limit, v.Percent);
+        return CostVisibility.Redact(new ProductionExtraPreview(
+            line.Id, query.ItemId, query.Quantity, v.UnitValue, v.Value, line.EstCost, line.EstPerServing, newPer, v.ApprovalRequired, v.Limit, v.Percent),
+            CostVisibility.ExtraMoneyVisible(currentUser));
     }
 }
 
@@ -151,9 +154,10 @@ internal static class ExtraReads
             .Select(k => (k.MealId, k.ProductId))];
         Guid? me = ExtraRules.Employee(currentUser);
         bool approver = KitchenApprovalScope.IsApprover(currentUser);
+        bool money = CostVisibility.ExtraMoneyVisible(currentUser);
         return [.. rows.Select(x => new ProductionExtraSummary(
             x.Id, x.Number, x.KitchenId, x.ProductionLineId, lines.GetValueOrDefault(x.ProductionLineId), x.MealId, meals.GetValueOrDefault(x.MealId), x.ProductId,
-            items.GetValueOrDefault(x.ProductId), x.Kind.ToString(), x.Quantity, x.ReasonCategory.ToString(), x.ReasonText, x.Charge.ToString(), x.EstimatedValue,
+            items.GetValueOrDefault(x.ProductId), x.Kind.ToString(), x.Quantity, x.ReasonCategory.ToString(), x.ReasonText, x.Charge.ToString(), money ? x.EstimatedValue : null,
             x.ApprovalRequired, x.Status.ToString(), x.RequestedByEmployeeId, x.RequestedAtUtc, x.DecidedByEmployeeId, x.DecidedAtUtc, x.DecisionNote,
             approver && x.Status == ExtraStatus.PendingApproval && x.RequestedByEmployeeId != me, repeats.Contains((x.MealId, x.ProductId))))];
     }

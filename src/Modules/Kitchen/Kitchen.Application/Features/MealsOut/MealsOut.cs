@@ -52,20 +52,23 @@ internal static class MealOutReads
         List<MealDistributionLine> lines = await db.MealDistributionLines.AsNoTracking().Where(l => ids.Contains(l.DistributionId)).ToListAsync(ct);
         List<MealDistributionAllocation> allocations = await db.MealDistributionAllocations.AsNoTracking().Where(a => ids.Contains(a.DistributionId)).ToListAsync(ct);
         List<Guid> batchIds = [.. allocations.Select(a => a.MealBatchId).Distinct()];
-        Dictionary<Guid, string> batches = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(b => batchIds.Contains(b.Id))
-            .ToDictionaryAsync(b => b.Id, b => b.Number, ct);
+        var batchRows = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(b => batchIds.Contains(b.Id))
+            .Select(b => new { b.Id, b.Number, b.UseByUtc }).ToListAsync(ct);
+        var batches = batchRows.ToDictionary(b => b.Id, b => b.Number);
+        // KV2-RV: allocations are listed in the order they were drawn (FEFO: earliest use-by first), never in storage order.
+        var fefo = batchRows.ToDictionary(b => b.Id, b => (b.UseByUtc, b.Number));
         List<Guid> meals = [.. lines.Select(l => l.MealId).Distinct()];
         Dictionary<Guid, string> mealNames = await db.Meals.AsNoTracking().Where(m => meals.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
         return [.. rows.OrderByDescending(d => d.CreatedAtUtc).ThenByDescending(d => d.Id).Select(d =>
         {
-            List<MealDistributionLine> own = [.. lines.Where(l => l.DistributionId == d.Id)];
+            List<MealDistributionLine> own = [.. lines.Where(l => l.DistributionId == d.Id).OrderBy(l => l.Id)];
             return new MealDistributionSummary(
                 d.Id, d.Number, d.KitchenId, d.SeasonId, d.Mode.ToString(), d.Method.ToString(), d.DestinationId, d.DestinationNameCopy, d.RecipientNote, d.PlannedDate,
                 d.ActualDate, d.Status.ToString(), d.ReceiverName, d.ShortfallReason, d.CancelReason, d.DispatchedAtUtc, own.Sum(l => l.RequestedQty),
                 own.Sum(l => l.DispatchedQty), own.All(l => l.DeliveredQty is null) ? null : own.Sum(l => l.DeliveredQty ?? 0),
                 [.. own.Select(l => new MealDistributionLineItem(
                     l.Id, l.MealId, mealNames.GetValueOrDefault(l.MealId), l.FamilyId, l.RequestedQty, l.DispatchedQty, l.DeliveredQty, l.OverrideBatchId,
-                    [.. allocations.Where(a => a.LineId == l.Id).Select(a => new MealAllocationItem(a.MealBatchId, batches.GetValueOrDefault(a.MealBatchId), a.Qty))]))]);
+                    [.. allocations.Where(a => a.LineId == l.Id).OrderBy(a => fefo.GetValueOrDefault(a.MealBatchId).UseByUtc).ThenBy(a => fefo.GetValueOrDefault(a.MealBatchId).Number, StringComparer.Ordinal).Select(a => new MealAllocationItem(a.MealBatchId, batches.GetValueOrDefault(a.MealBatchId), a.Qty))]))]);
         })];
     }
 
@@ -286,6 +289,9 @@ internal sealed class DeliverMealDistributionValidator : AbstractValidator<Deliv
         RuleFor(c => c.ReceiverName).MaximumLength(200);
         RuleFor(c => c.ShortfallReason).MaximumLength(500);
         RuleForEach(c => c.Lines).ChildRules(l => l.RuleFor(x => x.Delivered).GreaterThanOrEqualTo(0));
+        // KV2-RV (24): one entry per line - a repeated line would be counted (and wasted) twice.
+        RuleFor(c => c.Lines).Must(ls => ls is null || ls.Select(l => l.LineId).Distinct().Count() == ls.Count)
+            .WithMessage("لا يتكرر السطر في التسليم.");
     }
 }
 

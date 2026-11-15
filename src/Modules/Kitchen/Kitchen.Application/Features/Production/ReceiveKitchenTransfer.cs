@@ -1,7 +1,9 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
+using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
 using Kitchen.Domain.Enums;
@@ -32,7 +34,7 @@ internal sealed class ReceiveKitchenTransferValidator : AbstractValidator<Receiv
 /// PartiallyFulfilled; readiness runs. Lock order: kitchen row → readiness lock → the contract's writes.
 /// </summary>
 internal sealed class ReceiveKitchenTransferHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, TimeProvider time)
+    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, TimeProvider time, ICurrentUser currentUser)
     : ICommandHandler<ReceiveKitchenTransferCommand, ReceiveTransferResult>
 {
     public async Task<Result<ReceiveTransferResult>> HandleAsync(ReceiveKitchenTransferCommand command, CancellationToken ct = default)
@@ -58,6 +60,9 @@ internal sealed class ReceiveKitchenTransferHandler(
         }
 
         DateTime now = time.GetUtcNow().UtcDateTime;
+        // KV2-RV (15): a line closed or cancelled while the transfer was on its way doesn't keep what arrives - it goes to shared.
+        bool lineOpen = request.LineId is not { } openId || await db.ProductionLines.AnyAsync(
+            l => l.Id == openId && l.Status != ProductionLineStatus.Produced && l.Status != ProductionLineStatus.ClosedShort && l.Status != ProductionLineStatus.Cancelled, ct);
         List<MaterialRequestLine> rows = await db.MaterialRequestLines.Where(l => l.RequestId == request.Id).ToListAsync(ct);
         foreach (KitchenPostedLine posted in received.Value!.Lines)
         {
@@ -74,6 +79,18 @@ internal sealed class ReceiveKitchenTransferHandler(
                 }
 
                 db.LineMaterialMovements.Add(movement.Value!);
+                if (!lineOpen)
+                {
+                    Result<LineMaterialMovement> released = LineMaterialMovement.Create(
+                        lineId, request.KitchenId, posted.ItemId, LineMaterialKind.Released, posted.Qty, 0, received.Value.DocumentId,
+                        received.Value.Number, nameof(MaterialRequest), request.Id, now);
+                    if (released.IsFailure)
+                    {
+                        return released.Error;
+                    }
+
+                    db.LineMaterialMovements.Add(released.Value!);
+                }
             }
         }
 
@@ -82,6 +99,6 @@ internal sealed class ReceiveKitchenTransferHandler(
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, request.KitchenId, ct);
         await db.SaveChangesAsync(ct);
-        return new ReceiveTransferResult(received.Value.DocumentId, received.Value.Number, [.. received.Value.Lines.Select(TransferLines.Item)]);
+        return new ReceiveTransferResult(received.Value.DocumentId, received.Value.Number, [.. received.Value.Lines.Select(TransferLines.Item).Select(i => CostVisibility.Redact(i, CostVisibility.Visible(currentUser)))]);
     }
 }

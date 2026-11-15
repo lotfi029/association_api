@@ -42,6 +42,9 @@ internal sealed class PurchaseOrderReceivedHandler(
         }
 
         DateTime now = time.GetUtcNow().UtcDateTime;
+        // KV2-RV (15): a line no longer open doesn't keep a late receipt - it is released to shared stock at once.
+        bool lineOpen = await db.ProductionLines.AnyAsync(
+            l => l.Id == lineId && l.Status != ProductionLineStatus.Produced && l.Status != ProductionLineStatus.ClosedShort && l.Status != ProductionLineStatus.Cancelled, ct);
         IReadOnlyList<KitchenDocInfo> receipts = await stock.GetPurchaseReceiptsAsync(@event.PurchaseOrderId, ct);
         List<Guid> docIds = [.. receipts.Select(d => d.DocumentId)];
         var recorded = await db.LineMaterialMovements
@@ -66,6 +69,12 @@ internal sealed class PurchaseOrderReceivedHandler(
                     db.LineMaterialMovements.Add(LineMaterialMovement.Create(
                         lineId, kitchenId, item.Key, kind, Math.Abs(diff), Math.Abs(diff) * rate, doc.DocumentId, doc.Number, "PurchaseOrder",
                         @event.PurchaseOrderId, now).Value!);
+                    if (diff > 0 && !lineOpen)
+                    {
+                        db.LineMaterialMovements.Add(LineMaterialMovement.Create(
+                            lineId, kitchenId, item.Key, LineMaterialKind.Released, diff, 0, doc.DocumentId, doc.Number, "PurchaseOrder",
+                            @event.PurchaseOrderId, now).Value!);
+                    }
                 }
 
                 receivedByItem[item.Key] = receivedByItem.GetValueOrDefault(item.Key) + expected;
@@ -92,6 +101,7 @@ internal sealed class PurchaseOrderReceivedHandler(
 internal sealed class PurchaseOrderCancelledHandler(KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders)
     : IIntegrationEventHandler<PurchaseOrderCancelled>
 {
+#pragma warning disable AMS0002 // KV2-RV: system inbox reaction - the PO names its own request (Kitchen non-handler list)
     public async Task HandleAsync(PurchaseOrderCancelled @event, CancellationToken ct)
     {
         if (@event.KitchenLineId is null || @event.KitchenId is not { } kitchenId)
@@ -100,6 +110,16 @@ internal sealed class PurchaseOrderCancelledHandler(KitchenDbContext db, IKitche
         }
 
         await KitchenReadinessLock.AcquireAsync(db, kitchenId, ct);
+        // KV2-RV (16): nothing more comes on this PO - the request is fulfilled as far as its transfer goes.
+        if (await db.MaterialRequests.FirstOrDefaultAsync(r => r.PurchaseOrderId == @event.PurchaseOrderId, ct) is { } request)
+        {
+            bool transferDone = request.TransferDocumentId is not { } transfer
+                || (await stock.GetDocumentsAsync([transfer], ct)).FirstOrDefault()?.Status is "Submitted" or "Cancelled";
+            bool any = await db.MaterialRequestLines.AnyAsync(l => l.RequestId == request.Id && (l.ReceivedQty > 0 || l.PurchaseReceivedQty > 0), ct);
+            request.SetFulfilment(complete: transferDone, any: any);
+        }
+
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, kitchenId, ct);
     }
+#pragma warning restore AMS0002
 }

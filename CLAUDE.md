@@ -5510,3 +5510,64 @@ Recorded, not changed: the delete `token` stays optional (BRD §19.1 does not re
 affected kitchen's readiness lock for its one transaction; the plan-end job does the same across kitchens; `kit.insert_only_guard`
 trusts `kit.purge`, which a table owner could set by hand (`ams_app` has no UPDATE / DELETE on those tables in production). Proof runner
 `kv2 kz` (5 proofs).
+
+### KV2-RV corrections (a second full review of Inventory and Kitchen)
+
+Three read-only sweeps (Inventory engine and documents; Kitchen production and meals out; the contract, seasons, deletion and reports),
+every claim checked against the code before it was fixed. Proof runners `inv3 rv` (7) and `kv2 rv` (9), each first run against the
+unfixed API (Inventory 0/7, Kitchen 2/9 - the two that passed there are kept as regression checks). Full proofs in PROGRESS `## KV2-RV`.
+
+- **A return locks its original.** Submit takes the original row `FOR UPDATE` (the original's cancel holds the same row through
+  `DocumentLoad`) and refuses unless it is still Submitted (409 `Doc.ReturnOriginalNotSubmitted`); a return keeps the original's
+  warehouse (409 `Doc.ReturnWarehouseMismatch`) - its header can no longer move it.
+- **A receipt of a closed-short PO is never cancelled** (409 `PurchaseOrder.ClosedShortLocked`, FIX-1 R1 - the code had been declared
+  but never raised in V3).
+- **Submit locks before it reads.** The item rows `FOR SHARE` (`LendingStock.AnyLendableAsync`, every submit - the lendable flag can't
+  change between plan and post); a PR's purchase order `FOR UPDATE` before its remaining quantity is read; an opening balance's
+  (item, warehouse) balance rows before its history check. A receipt line naming another order's line, or another item, is 400
+  `Receipt.LineNotOnOrder`, whatever the caller's `OverReceive` permission.
+- **The stock unit stays while open work names the item:** the item rows are locked `FOR UPDATE`, and a live Draft / InTransit document
+  line or an open PO line refuses the change (409 `Item.UomOpenWork`, `ItemUsage.HasOpenWorkAsync`).
+- **A two-step transfer's receive leg is dated today** (the dispatch keeps the document date).
+- **A one-step transfer's in-leg carries the value that left** (`StockPoster`: rate = out value difference ÷ qty, as the two-step receive
+  already did) - the last unit of a balance takes the whole remaining value, so 0.01 was lost before.
+- **Load-lines refuses more than 2,000 items** (409 `Adjustment.TooManyItems`) instead of cutting silently.
+- **Season close holds the kitchen row `FOR UPDATE`** (only the GET close-check did); activate does too. Both take it BEFORE the guard,
+  never upgrading its share lock. The guard's `allowInactive` path now reads the row `FOR SHARE` like the normal path.
+- **Delete cancel order:** every `KitchenReturn` transfer (a line's close-out return included) is undone before the transfer that brought
+  the stock in. A delete locks every touched kitchen's readiness key up front, sorted, before re-planning.
+- **A line closed or cancelled while its supply is on the way doesn't keep it:** the transfer receive and the PO inbox stage a `Released`
+  movement with the `Received` one. Cancelling a line (and cancelling a season) goes through ONE routine, `LineCancel.CancelAsync`:
+  release what it retains and cancel its requests that can still be stopped (`MaterialRequestCancel.CancelAsync` - the one place a
+  request is cancelled: transfer still Draft, PO absent / Draft / Cancelled, else 409 `Request.PurchaseLive`).
+- **On its way = Draft or InTransit:** a transfer received short (or cancelled) no longer counts as pending, so the lost quantity can be
+  asked for again; a cancelled PO updates its request's fulfilment.
+- **Attribution floors each (line, item) at zero** before summing, so a short line never lends its deficit to another line.
+- **Money on the remaining reads:** returns, write-offs, transfer lines (`ReceivedTransferItem.Rate` / `TransitLossValue` now nullable),
+  the extra preview and the extras list (`CostVisibility.ExtraMoneyVisible` = `Costing.View` OR `Extras.Approve`, KXF-3 kept).
+- **The meal ledger reclassifies, never double-counts:** waste of servings that already left a batch (`takeFromBatch: false` - a delivery
+  shortfall, an expired cancel) records +qty `Distributed` before −qty `Wasted`. Σ ledger = remaining.
+- **Runs:** servings ≤ max producible always (given quantities no longer skip it); run / return / write-off quantities have 3 decimals;
+  `LineStock.TakeAsync` rounds to 3 dp and drops a zero line.
+- **An extra approved after runs** is spread over the servings still open (`ProductionLineIngredient.PlannedPerServing` of the extra row;
+  `RunRules.NeedsAsync` adds it to the recipe's per-serving need).
+- **A delivery names each line once** (400). Operational plan cancel takes the readiness lock before reading the produced quantity.
+  A recipe version is locked `FOR UPDATE` while edited and while an approve copies and freezes it.
+- **The contract checks its own warehouses:** the store is the referenced kitchen's (409 `KitchenStock.StoreMismatch`); a transfer into it
+  comes from an active main warehouse (409 `KitchenStock.TransferSourceInvalid`).
+- **The store follows its kitchen:** deactivating a kitchen and deleting one enqueue `KitchenSeasonClosed` (SeasonId `Guid.Empty`; the
+  Inventory handler uses only the kitchen id).
+- **Performance:** `GetDocumentsAsync` reads every document's lines and dispatch rows in two queries; the meal-expiry job locks its
+  batches `FOR UPDATE SKIP LOCKED` (a dispatch holding one is left to the next run - it could double-count before). Distribution reads
+  list allocations in FEFO order (they had no `ORDER BY`; K8.2 failed once on it during this run).
+- **AMS0002 (KV2-RV):** no handler-class pragma. Kitchen non-handler list + `LineCancel.CancelAsync` (the line's own requests; callers
+  loaded the line through its kitchen gate) and `PurchaseOrderCancelledHandler.HandleAsync` (system inbox reaction). Inventory: the new
+  `ItemUsage.HasOpenWorkAsync` sits in `ItemUsage`'s existing org-wide master-data block.
+
+Recorded, not changed: lending / retirement handlers fetch through the view scope before the write gate - the write set is inside the
+view set (`Warehouses.OperateAll` implies `Stock.ViewAllWarehouses`; keepers hold both), so no caller is 404'd wrongly; reorder levels
+are item master data under the item permission; a lending return is valued at the return warehouse's current rate (LR design);
+per-unit posting in lending hand-over / return; unpaged document and PO lists (RV6); the delete planner reads per entity;
+`IKitchenStockPosting.ReceiveTransferAsync` / `CancelAsync` take no kitchen id (every caller reaches the document through its own
+kitchen-scoped request or line); the meals-out cancel and approve loops still read per allocation / per plan; the production-cost and
+production-time reports still page after `LineMoneyReader`.

@@ -1,5 +1,7 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Outbox;
 using FluentValidation;
+using Kitchen.Contracts.Events;
 using Kitchen.Contracts.Kitchens;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Kitchens;
@@ -17,7 +19,7 @@ internal sealed class SetKitchenActiveValidator : AbstractValidator<SetKitchenAc
 
 /// <summary>Kitchen.Kitchens.ChangeStatus. Org-wide administration, unscoped - same reasoning as
 /// <see cref="CreateKitchenHandler"/>.</summary>
-internal sealed class SetKitchenActiveHandler(KitchenDbContext db) : ICommandHandler<SetKitchenActiveCommand>
+internal sealed class SetKitchenActiveHandler(KitchenDbContext db, TimeProvider time) : ICommandHandler<SetKitchenActiveCommand>
 {
     public async Task<Result> HandleAsync(SetKitchenActiveCommand command, CancellationToken ct = default)
     {
@@ -49,6 +51,8 @@ internal sealed class SetKitchenActiveHandler(KitchenDbContext db) : ICommandHan
             }
 
             kitchen.Deactivate();
+            // KV2-RV (29): the store follows its kitchen (the handler uses only the kitchen id; there is no season to name).
+            db.Outbox().Enqueue(new KitchenSeasonClosed(Guid.CreateVersion7(), time.GetUtcNow(), kitchen.Id, Guid.Empty));
         }
 
         await db.SaveChangesAsync(ct);
