@@ -35,6 +35,16 @@ internal sealed class ItemEndpoints : IEndpoint
             (await handler.HandleAsync(new GetItemQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(InventoryPermissions.Products.View);
 
+        // J (R2): the item's levels per warehouse - the stock-balance report's gate (AF-7), warehouse-scoped in the handler.
+        items.MapGet("/{id:guid}/stock-levels", async (Guid id, IQueryHandler<GetItemStockLevelsQuery, IReadOnlyList<ItemStockLevel>> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetItemStockLevelsQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequireAnyPermission(InventoryPermissions.Stock.View, InventoryPermissions.Reports.View);
+
+        // J (R4): what is linked to the item (counts only), warehouse-scoped in the handler.
+        items.MapGet("/{id:guid}/connections", async (Guid id, IQueryHandler<GetItemConnectionsQuery, IReadOnlyList<ItemConnection>> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetItemConnectionsQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(InventoryPermissions.Products.View);
+
         items.MapPost("/", async (CreateItemCommand command, ICommandHandler<CreateItemCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/inventory/items/{id}", new { id }), r => r.ToProblem()))
             .RequirePermission(InventoryPermissions.Products.Create);

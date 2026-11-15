@@ -150,6 +150,66 @@ if (want('s3')) {
   });
 }
 
+if (want('s4')) {
+  const skId = roleUser('Storekeeper').id;
+  const kept = sql1(`select "WarehouseId" from inv."WarehouseKeepers" where "EmployeeId"='${skId}' limit 1`);
+  const today = sql1(`select (now() at time zone 'Africa/Cairo')::date`);
+  const header = (h) => ({ postingDate: today, sourceWarehouseId: null, targetWarehouseId: null, receiptKind: null, supplierId: null, issueTo: null,
+    familyId: null, beneficiaryId: null, purchaseOrderId: null, reason: null, referenceNumber: null, notes: 'KPROOF J', ...h });
+  const line = (itemId, qty, extra = {}) => ({ itemId, uomId: null, qty, rate: null, countedQty: null, returnAgainstLineId: null, purchaseOrderLineId: null,
+    serialNumbers: null, autoNumber: false, unitIds: null, notes: null, ...extra });
+  const grp = sql1(`select "Id" from inv."ItemGroups" where "IsActive" order by "CreatedAtUtc" limit 1`);
+  const uom = sql1(`select "Id" from inv."UnitsOfMeasure" where "IsActive" order by "CreatedAtUtc" limit 1`);
+  const other = await created('/api/inventory/warehouses', admin, { nameAr: name('مخزن ب'), warehouseType: 'Branch', address: null, notes: 'KPROOF J' });
+  const item = await created('/api/inventory/items', admin, { code: null, nameAr: name('زيت مستويات'), itemGroupId: grp, stockUomId: uom, isTemplate: false, attributeIds: null, description: null });
+  for (const [wh, q] of [[kept, 40], [other, 25]]) {
+    const ob = await api('POST', '/api/inventory/opening-balances', admin, { header: header({ targetWarehouseId: wh }), lines: [line(item, q, { rate: 10 })] });
+    await api('POST', `/api/inventory/opening-balances/${ob.id}/submit`, admin, {});
+  }
+  await api('PUT', `/api/inventory/items/${item}/reorder-levels`, admin, { warehouseId: kept, minQty: 50 }, [204]);
+  await api('POST', '/api/inventory/stock-issues', admin, { header: header({ sourceWarehouseId: kept, issueTo: 'Internal', reason: 'KPROOF J' }), lines: [line(item, 5)] });
+  const vendor = sql1(`select "Id" from sup."Suppliers" where "IsActive" and "SupplierType"=1 order by "CreatedAtUtc" limit 1`);
+  if (vendor) {
+    const po = (await api('POST', '/api/inventory/purchase-orders', admin, { warehouseId: kept, supplierId: vendor, notes: 'KPROOF J' })).id;
+    await api('POST', `/api/inventory/purchase-orders/${po}/lines`, admin, { purchaseOrderId: po, productId: item, quantity: 12, notes: null });
+  }
+
+  await s.proof('4.1', 'R2 stock levels: Admin sees both warehouses with onHand / reserved / onOrder / minimum / projected', async () => {
+    const rows = await api('GET', `/api/inventory/items/${item}/stock-levels`, admin);
+    const a = rows.find((r) => r.warehouseId === kept);
+    const b = rows.find((r) => r.warehouseId === other);
+    ok(a && b, `two rows (${rows.length})`);
+    eq(Number(a.onHand), 40, 'A onHand'); eq(Number(a.reserved), 5, 'A reserved (Draft SI)'); eq(Number(a.minimum), 50, 'A minimum');
+    eq(a.belowMinimum, true, 'A below minimum');
+    if (vendor) eq(Number(a.onOrder), 12, 'A on order');
+    eq(Number(a.projected), 40 - 5 + 0 + (vendor ? 12 : 0), 'A projected');
+    eq(Number(b.onHand), 25, 'B onHand');
+    log(`A ${JSON.stringify(a)}`);
+  });
+
+  await s.proof('4.2', 'Scope: the Storekeeper (keeper of A) never sees warehouse B in stock levels, connections or the ledger; Cook → 403', async () => {
+    const rows = await api('GET', `/api/inventory/items/${item}/stock-levels`, tokens.Storekeeper);
+    ok(rows.every((r) => r.warehouseId !== other), 'B absent');
+    ok(rows.some((r) => r.warehouseId === kept), 'A present');
+    const ledger = await api('GET', `/api/inventory/reports/stock-ledger?itemId=${item}`, tokens.Storekeeper);
+    ok(ledger.rows.every((r) => r.warehouseId !== other), 'ledger: B absent');
+    ok(ledger.rows.every((r) => r.qtyAfter !== undefined), 'ledger rows carry qtyAfter (balance after)');
+    const conn = await api('GET', `/api/inventory/items/${item}/connections`, tokens.Storekeeper);
+    eq(conn.find((c) => c.kind === 'OpeningBalance').count, 1, 'Storekeeper counts only A\'s opening balance');
+    const connAdmin = await api('GET', `/api/inventory/items/${item}/connections`, admin);
+    eq(connAdmin.find((c) => c.kind === 'OpeningBalance').count, 2, 'Admin counts both');
+    eq(connAdmin.find((c) => c.kind === 'StockIssue').count, 1, 'the Draft issue counts');
+    await api('GET', `/api/inventory/items/${item}/stock-levels`, tokens.Cook, undefined, [403]);
+  });
+
+  await s.proof('4.3', 'R5: the kitchen dashboard carries plannedServingsToday and distributedServingsToday (KitchenManager, scoped)', async () => {
+    const d = await api('GET', '/api/kitchen/reports/dashboard', tokens.KitchenManager);
+    ok(typeof d.plannedServingsToday === 'number' && typeof d.distributedServingsToday === 'number', JSON.stringify(d).slice(0, 200));
+    const planned = Number(sql1(`select coalesce(sum(l."PlannedServings"),0) from kit."ProductionLines" l join kit."KitchenStaff" s on s."KitchenId"=l."KitchenId" and s."EmployeeId"='${roleUser('KitchenManager').id}' where l."PlannedDate"='${today}' and l."Status"<>10`));
+    eq(d.plannedServingsToday, planned, 'planned today = psql');
+  });
+}
+
 const failed = s.results.filter((r) => !r.pass);
 console.log(`\njapi: ${s.results.length - failed.length}/${s.results.length} passed`);
 for (const r of failed) console.log(`FAIL ${r.id}: ${r.error}`);

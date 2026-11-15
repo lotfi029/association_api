@@ -135,13 +135,16 @@ public sealed record SeasonReport(
 
 public sealed record GetSeasonReportQuery(Guid SeasonId) : IQuery<SeasonReport>;
 
-/// <summary>The kitchen dashboard: today's work and the active season at a glance.</summary>
+/// <summary>The kitchen dashboard: today's work and the active season at a glance. J (R5): <c>PlannedServingsToday</c> = the
+/// planned servings of the lines planned for today (not cancelled); <c>DistributedServingsToday</c> = servings that left batches
+/// today (the meal ledger's net Distributed rows). Appended.</summary>
 public sealed record KitchenDashboardLineCount(string Status, int Count);
 
 public sealed record KitchenDashboard(
     Guid? KitchenId, int ActiveSeasons, IReadOnlyList<KitchenDashboardLineCount> LinesByStatus, int ProducedToday, int ProducedThisSeason, int PlannedThisSeason,
     int MissedThisSeason, int ServingsOnHand, int BatchesExpiringIn24h, int ExpiredServingsOnHand, int OpenMaterialRequests, int TransfersToReceive,
-    int DistributionsOpen, int PendingExtras, int PlansEndingIn3Days, decimal? CostThisSeason, decimal? CostPerServingThisSeason);
+    int DistributionsOpen, int PendingExtras, int PlansEndingIn3Days, decimal? CostThisSeason, decimal? CostPerServingThisSeason,
+    int PlannedServingsToday = 0, int DistributedServingsToday = 0);
 
 public sealed record GetKitchenDashboardQuery(Guid? KitchenId) : IQuery<KitchenDashboard>;
 

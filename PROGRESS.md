@@ -19897,3 +19897,19 @@ distribution.
 - Lendable (D-9): no API change needed - the flag, `LendableLocked`, `PUT /items/{id}/lendable` and `?lendable=` already exist
   (A0). Proved, not assumed.
 - Proof `japi.mjs s3` → 2/2. `has-pending-model-changes` clean; `format-check.sh` exit 0.
+
+### J-S4 the missing J reads - done
+
+- R2 `GET /api/inventory/items/{id}/stock-levels` (Stock.View or Reports.View, the stock-balance gate): per warehouse onHand,
+  reserved (Draft issues/transfers out), inTransit (InTransit transfers in), onOrder (open PO remainder × factor), minimum,
+  projected = onHand − reserved + inTransit + onOrder, belowMinimum. **Deviation J-D3**: the plan's "requested" (open kitchen
+  material requests) is not an Inventory figure since KV2 - a material request becomes a Draft transfer, already in reserved;
+  "onOrder" replaces it (added, not subtracted).
+- R4 `GET /api/inventory/items/{id}/connections` (Products.View): counts by document type (live), open POs, lending units,
+  variants, minimum levels. Not included (recorded open item J-O1): recipes using the item (Kitchen has no contract for it),
+  supplier catalogue, family needs.
+- R5 kitchen dashboard appends `plannedServingsToday`, `distributedServingsToday`. R1/R3/R6 already existed (A0).
+- AMS0002: no pragma; positive control run (removing every `ApplyWarehouseScope` from the stock-levels handler → `error AMS0002
+  … reads DbSet<StockBalance>`; restored → green).
+- Proof `japi.mjs s4` → 3/3 (Admin sees A and B with the right figures; the Storekeeper keeper of A sees only A in levels,
+  connections and the ledger, ledger rows carry `qtyAfter`; Cook 403; dashboard planned-today = psql).
