@@ -19802,3 +19802,47 @@ is a database at `origin/master` (`e7bf49b`):
    `permission denied` in its log. Scratch database dropped and worktree removed afterwards.
 Noted, not changed: an over-10 MB upload answers 400 but Serilog's request log records it as 500 (the exception is thrown by
 form binding before `GlobalExceptionHandler` maps it) - true of every upload route.
+
+## J — design J (Inventory + Kitchen), auto codes, unique order, lendable items (2026-11-16)
+
+Branch `design-j` (API from master `dc7fb6a`; web from origin/master `5e939ed`). Plan: web `design/j/INVENTORY-KITCHEN-J-PLAN.md`
+with the owner's revisions R1–R12 + [+]. Run in the cloud container (fresh database `ams_modular`, Postgres 17.12, seeded by
+`cloud-seed-users.sh` + `cloud-kproof-data.sh`).
+
+### A0 discovery (S0)
+
+| Topic | Finding |
+|---|---|
+| R1 web branch | **`origin/design-j` did not exist** on the web remote (`git ls-remote` - 0 matches). Deviation J-D1: created `design-j` from `origin/master` and unpacked the owner's `design-j.zip` into `design/j/` (24 files: 21 `.dc.html`, `j.css`, `canvas.json`, the spec and the plan; the prompt file was not in the zip). |
+| Postgres | 17.12 → `UNIQUE NULLS NOT DISTINCT … DEFERRABLE INITIALLY DEFERRED` is available (R6 main path, no COALESCE fallback). |
+| Permission catalog | 213 before. |
+| Lending | Exists (LR + INV3 D15–D19). Flag `inv.Items.IsLendable`, `ItemDetail.LendableLocked`, `PUT /items/{id}/lendable` (`SetItemLendableCommand`), list filter `?lendable=` already on `GetItemsQuery.Lendable`. Server gate exists (lending writes refuse a non-lendable item). The lending **action** permission is `Inventory.Lending.Manage` (`InventoryPermissions.Lending.Manage`); reads `Inventory.Lending.View`. No new workflow, no new error. |
+| Codes: generated today (kept, R3) | `Items.Code` (optional on create, else `ITM-00001`, `sku_number_seq`), `kit.Meals.Code` (`MEAL_`, `meal_code_seq`), `kit.Seasons.Code` (`SEA_`, `sea_number_seq`), `kit.RecipeVersions.Code` (`RCP_`, `rcp_number_seq`), every document number. |
+| Codes: user-typed today → server-generated (S1) | `inv.Warehouses.Code` (required on create/update today, unique index `IX_Warehouses_Code`) → `WH-0001`. |
+| Codes: no column today → added, generated (S1) | `inv.ItemAttributes` → `ATT-0001`; `inv.UnitsOfMeasure` → `UOM-0001`; `inv.ItemGroups` → `GRP-0001`. `kit.Kitchens` has no Code column → not added (R3). |
+| Kept user-typed on purpose | `inv.ItemAttributeValues.Code` is the value's abbreviation ("5K") that builds variant codes (`VariantGenerator`) - a meaningful short code, not an identifier; unique per attribute already. Generating it would break variant codes. |
+| Order columns today | `inv.ItemAttributeValues.SortOrder` (scope: AttributeId, not unique), `inv.ItemTemplateAttributes.SortOrder` (template configuration edited as a set with the item, not a setup lookup - excluded). `ben.*` lookups have SortOrder but are outside Inventory/Kitchen (excluded). |
+| Order columns added (S2) | `ItemGroups.SortOrder` (scope ParentId, roots share NULL scope - NULLS NOT DISTINCT), `ItemAttributes.SortOrder` (global), `UnitsOfMeasure.SortOrder` (global). |
+| Soft delete | Every one of these has `IsActive` (deactivate, never delete); inactive rows keep their order slot. |
+| Duplicates (fresh DB) | 0 duplicate warehouse codes, 0 duplicate UOM names, 0 duplicate attribute-value orders. The migrations are also proven on a scratch copy seeded with deliberate duplicates (S1/S2/S3 below). |
+| Reads | R1 `GET /api/inventory/documents` exists. R3 `/reports/stock-ledger` already has `itemId` + `QtyAfter`/`ValueAfter` per row (the running balance per item+warehouse) - **no extension needed** (R4). R5 kitchen dashboard exists (`ProducedToday`, `LinesByStatus`, `BatchesExpiringIn24h`); appended `PlannedServingsToday`, `DistributedServingsToday`. R6 `GET /api/search` (DA-2) and `/api/activity` exist. New: R2 per-item stock levels, R4 item connections. |
+
+### KV2 mapping (R5) - design element → KV2
+
+| Design (K-artboards) | KV2 entity / route | Status / action / permission |
+|---|---|---|
+| K1 «اليوم» KPIs | `GET /api/kitchen/reports/dashboard` | ProducedToday, PlannedServingsToday (new), ServingsOnHand, BatchesExpiringIn24h; `Kitchen.Reports.View` |
+| K1 flow strip (خطط → بانتظار المواد → جاهز → أُنتج → وجبات جاهزة → صُرف) | `LinesByStatus` + ServingsOnHand + DistributedServingsToday | stages: OperationalPlans (→ `/kitchen/planning`), AwaitingMaterials+AwaitingPurchase, Ready+PartiallyProduced, ProducedToday, ServingsOnHand (→ `/kitchen/meals`), DistributedServingsToday |
+| K1 «بانتظارك» inbox | `TransfersToReceive` (→ supply receive), `PendingExtras`, `OpenMaterialRequests`, Ready lines | actions «استلام…» (`Kitchen.Deliveries.Receive`), «إنتاج…» (`Kitchen.Production.Produce`) |
+| K2 «أوامر الإنتاج» list | **production lines** `GET /api/kitchen/production-lines` | statuses Draft / AwaitingMaterials / AwaitingPurchase / MaterialsRejected / Ready / PartiallyProduced / ToClose / Produced / ClosedShort / Cancelled; `Kitchen.Production.View` |
+| K2 record window | `GET /api/kitchen/production-lines/{id}` + card | materials 4/4 = card ingredient coverage; «فتح الصفحة كاملة» → `/kitchen/lines/:id` |
+| «إنتاج…» dialog | `POST /api/kitchen/production-runs` (confirm a run) | enabled for Ready / PartiallyProduced; `Kitchen.Production.Produce` |
+| «استلام التوريد…» dialog | the line's store transfer receive (supply screen) | `Kitchen.Deliveries.Receive`; opened from the existing supply flow |
+| K3 «خطة إنتاج» | `kit.OperationalPlans` (`/kitchen/planning`) | the design's «اعتماد وتحويل إلى أوامر إنتاج» has **no KV2 equivalent** (lines come from production requests) → not rendered; footer keeps KV2 plan actions |
+| K4 «الوجبات الجاهزة والصرف» | meal batches + meal distributions (`/kitchen/meals`) | «صرف…» = create distribution; `Kitchen.MealDistributions.*` |
+| K5 «إعداد المطبخ» | kitchens + staff, seasons, kitchen store, production settings | production settings in the design (gates, auto-close, shelf life, waste %) have **no KV2 settings table** → only the read-only facts KV2 enforces are shown; editable switches not rendered |
+| T2 board lanes | lines: Ready / AwaitingMaterials+AwaitingPurchase / runs today | same actions as K2 |
+| Design «KPL / KPO / KMR / KDL» numbers | KV2 numbers (`KOP_`, `KPR_`, `KPL_`, `KMR_`, transfers) | shown as returned by the API |
+
+Scenario B (KV2): production request → approve → line → material request → store transfer receive → run → meal batch →
+distribution.
