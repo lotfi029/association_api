@@ -55,5 +55,15 @@ internal static class ItemUsage
     /// <summary>Has stock moved for any item whose stock unit is <paramref name="uomId"/>? (a unit's fraction flag locks then).</summary>
     public static Task<bool> UomHasMovementsAsync(InventoryDbContext db, Guid uomId, CancellationToken ct) =>
         db.Items.AnyAsync(i => i.StockUomId == uomId && db.StockLedgerEntries.Any(e => e.ItemId == i.Id), ct);
+
+    /// <summary>KV2-RV: does a draft or in-transit document line, or an open purchase order line, name these items? Their
+    /// quantities are already converted to the current stock unit.</summary>
+    public static async Task<bool> HasOpenWorkAsync(InventoryDbContext db, IReadOnlyCollection<Guid> itemIds, CancellationToken ct) =>
+        await db.StockDocumentItems.AnyAsync(l => itemIds.Contains(l.ItemId)
+                && db.StockDocuments.Any(d => d.Id == l.DocumentId && d.IsActive
+                    && (d.Status == Domain.Documents.DocStatus.Draft || d.Status == Domain.Documents.DocStatus.InTransit)), ct)
+        || await db.PurchaseOrderLines.AnyAsync(l => itemIds.Contains(l.ProductId)
+                && db.PurchaseOrders.Any(p => p.Id == l.PurchaseOrderId && (p.Status == Domain.Enums.PurchaseOrderStatus.Draft
+                    || p.Status == Domain.Enums.PurchaseOrderStatus.Sent || p.Status == Domain.Enums.PurchaseOrderStatus.PartiallyReceived)), ct);
 #pragma warning restore AMS0002
 }

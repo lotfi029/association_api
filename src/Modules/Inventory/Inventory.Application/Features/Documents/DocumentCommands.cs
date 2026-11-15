@@ -489,6 +489,8 @@ internal sealed class CreateReturnHandler(InventoryDbContext db, IWarehouseConte
 /// one line each in the stock unit, with the balance as the system quantity snapshot (counted left empty).</summary>
 internal sealed class LoadAdjustmentLinesHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families, IKitchenSeasonReader seasons) : ICommandHandler<LoadAdjustmentLinesCommand, int>
 {
+    private const int MaxLoadedLines = 2000;
+
     private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families, seasons);
 
     public async Task<Result<int>> HandleAsync(LoadAdjustmentLinesCommand command, CancellationToken ct = default)
@@ -526,7 +528,13 @@ internal sealed class LoadAdjustmentLinesHandler(InventoryDbContext db, IWarehou
             }
         }
 
-        var rows = await items.OrderBy(i => i.Code).Select(i => new { i.Id, i.StockUomId }).Take(2000).ToListAsync(ct);
+        // KV2-RV (11): more than the cap is refused (narrow by group), never silently cut.
+        var rows = await items.OrderBy(i => i.Code).Select(i => new { i.Id, i.StockUomId }).Take(MaxLoadedLines + 1).ToListAsync(ct);
+        if (rows.Count > MaxLoadedLines)
+        {
+            return Result.Failure<int>(StockErrors.AdjustmentTooManyItems);
+        }
+
         Dictionary<(Guid, Guid), MovingAverage.State> balances = await StockPoster.ReadAsync(s.Db, rows.Select(r => (r.Id, warehouseId)), ct);
         await s.Db.StockDocumentItems.Where(l => l.DocumentId == doc.Value.Id).ExecuteDeleteAsync(ct);
         int lineNo = 0;

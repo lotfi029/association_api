@@ -218,10 +218,21 @@ internal sealed class KitchenStockPosting(
         }
 
         List<StockDocument> docs = await ReadDb.StockDocuments.AsNoTracking().Where(d => documentIds.Contains(d.Id)).ToListAsync(ct);
+        // KV2-RV (30): every document's lines and dispatch rows in two queries, not two per document.
+        Guid[] ids = [.. docs.Select(d => d.Id)];
+        ILookup<Guid, StockDocumentItem> items = (await ReadDb.StockDocumentItems.AsNoTracking().Where(l => ids.Contains(l.DocumentId)).ToListAsync(ct))
+            .ToLookup(l => l.DocumentId);
+        Guid[] transferIds = [.. docs.Where(d => d.DocType == DocType.StockTransfer).Select(d => d.Id)];
+        ILookup<Guid, DispatchRow> dispatch = transferIds.Length == 0
+            ? Array.Empty<DispatchRow>().ToLookup(r => r.VoucherId)
+            : (await ReadDb.StockLedgerEntries.AsNoTracking()
+                    .Where(e => transferIds.Contains(e.VoucherId) && e.ActualQty < 0 && !e.IsReversal && e.VoucherLineId != null)
+                    .Select(e => new DispatchRow(e.VoucherId, e.VoucherLineId!.Value, e.ActualQty, e.StockValueDifference)).ToListAsync(ct))
+                .ToLookup(r => r.VoucherId);
         List<KitchenDocInfo> result = [];
         foreach (StockDocument d in docs)
         {
-            KitchenPostedDoc posted = (await ReadPostedAsync(ReadDb, d, received: d.DocType == DocType.StockTransfer && d.ReceivedAtUtc != null, ct)).Value!;
+            KitchenPostedDoc posted = Posted(d, d.DocType == DocType.StockTransfer && d.ReceivedAtUtc != null, [.. items[d.Id].OrderBy(l => l.LineNo)], dispatch[d.Id]);
             result.Add(new KitchenDocInfo(
                 d.Id, d.Number, d.DocType.ToString(), d.Status.ToString(), d.SourceWarehouseId, d.TargetWarehouseId, d.KitchenLineId,
                 d.ExternalRefType, d.ExternalRefId, d.ShortfallReason, d.SubmittedAtUtc, d.ReceivedAtUtc, posted.Lines));
@@ -309,6 +320,19 @@ internal sealed class KitchenStockPosting(
         }
 
         await using InventoryDbContext db = KitchenInventoryScope.Open(services, caller);
+        // KV2-RV (28): the caller is granted both sides of the warehouses it names, so the contract checks them itself - the store
+        // is the referenced kitchen's own, and a transfer into it comes from an active main warehouse.
+        if (!await db.Warehouses.AnyAsync(w => w.Id == storeWarehouseId && w.KitchenId == reference.KitchenId, ct))
+        {
+            return StockErrors.KitchenStoreMismatch;
+        }
+
+        if (type == DocType.StockTransfer && target == storeWarehouseId
+            && !await db.Warehouses.AnyAsync(w => w.Id == source && w.IsActive && w.KitchenId == null, ct))
+        {
+            return StockErrors.KitchenTransferSourceInvalid;
+        }
+
         DocumentServices s = Services(db, storeWarehouseId, source, target);
         List<DocumentLineInput> inputs = [.. lines.Select(l => new DocumentLineInput(l.ItemId, null, l.Qty, null, null, null, null, null, false, null, null))];
 
@@ -381,15 +405,21 @@ internal sealed class KitchenStockPosting(
     private static async Task<Result<KitchenPostedDoc>> ReadPostedAsync(InventoryDbContext db, StockDocument doc, bool received, CancellationToken ct)
     {
         List<StockDocumentItem> items = await db.StockDocumentItems.AsNoTracking().Where(l => l.DocumentId == doc.Id).OrderBy(l => l.LineNo).ToListAsync(ct);
-
-        // A received transfer is valued at the dispatch rate (V3): the rate comes from its own source-side ledger rows.
-        Dictionary<Guid, decimal> dispatchRates = doc.DocType == DocType.StockTransfer
-            ? (await db.StockLedgerEntries.AsNoTracking()
-                    .Where(e => e.VoucherId == doc.Id && e.ActualQty < 0 && !e.IsReversal && e.VoucherLineId != null)
-                    .Select(e => new { LineId = e.VoucherLineId!.Value, e.ActualQty, e.StockValueDifference }).ToListAsync(ct))
-                .ToDictionary(e => e.LineId, e => MovingAverage.Round(e.StockValueDifference / e.ActualQty, MovingAverage.RateScale))
+        List<DispatchRow> dispatch = doc.DocType == DocType.StockTransfer
+            ? await db.StockLedgerEntries.AsNoTracking()
+                .Where(e => e.VoucherId == doc.Id && e.ActualQty < 0 && !e.IsReversal && e.VoucherLineId != null)
+                .Select(e => new DispatchRow(e.VoucherId, e.VoucherLineId!.Value, e.ActualQty, e.StockValueDifference)).ToListAsync(ct)
             : [];
+        return Posted(doc, received, items, dispatch);
+    }
+#pragma warning restore AMS0002
 
+    private sealed record DispatchRow(Guid VoucherId, Guid LineId, decimal ActualQty, decimal StockValueDifference);
+
+    /// <summary>A received transfer is valued at the dispatch rate (V3): the rate comes from its own source-side ledger rows.</summary>
+    private static KitchenPostedDoc Posted(StockDocument doc, bool received, IReadOnlyList<StockDocumentItem> items, IEnumerable<DispatchRow> dispatch)
+    {
+        var dispatchRates = dispatch.ToDictionary(e => e.LineId, e => MovingAverage.Round(e.StockValueDifference / e.ActualQty, MovingAverage.RateScale));
         List<KitchenPostedLine> lines = [];
         foreach (StockDocumentItem l in items)
         {
@@ -405,7 +435,6 @@ internal sealed class KitchenStockPosting(
 
         return new KitchenPostedDoc(doc.Id, doc.Number, doc.Status.ToString(), lines);
     }
-#pragma warning restore AMS0002
 
     private DocumentServices Services(InventoryDbContext db, Guid storeWarehouseId, params Guid?[] others) =>
         new(db, new KitchenCallerWarehouses([storeWarehouseId, .. others.Where(o => o is not null).Select(o => o!.Value)]), new KitchenCaller(user),

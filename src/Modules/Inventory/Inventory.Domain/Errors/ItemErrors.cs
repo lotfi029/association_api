@@ -11,6 +11,7 @@ internal static class ItemErrors
     public static readonly Error UomNotFound = Error.BadRequest("Item.UomNotFound", "The unit was not found or is inactive.");
 
     public static readonly Error UomLocked = Error.Conflict("Item.UomLocked", "Stock has moved for this item; its stock unit can no longer change.");
+    public static readonly Error UomOpenWork = Error.Conflict("Item.UomOpenWork", "A draft or in-transit document, or an open purchase order, names this item; finish or cancel it before changing the stock unit.");
 
     public static readonly Error IsTemplate = Error.BadRequest("Item.IsTemplate", "A template is never stocked; pick one of its variants.");
 

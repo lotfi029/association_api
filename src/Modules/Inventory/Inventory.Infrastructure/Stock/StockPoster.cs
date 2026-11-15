@@ -86,7 +86,9 @@ internal static class StockPoster
                 incoming = 0;
                 if (move.LineId is { } line)
                 {
-                    outRates[line] = rate;
+                    // KV2-RV (9): the in-leg carries the value that actually left (the last unit takes the whole remaining
+                    // value), as a two-step receive does - never value made or lost by the move.
+                    outRates[line] = difference != 0 ? MovingAverage.Round(difference / move.Qty, MovingAverage.RateScale) : rate;
                 }
             }
 

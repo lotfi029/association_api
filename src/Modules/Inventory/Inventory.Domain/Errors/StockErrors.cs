@@ -65,6 +65,8 @@ internal static class StockErrors
     /// <summary>KV2 (ADR-KV2-1): a kitchen waste / consumption asks for more than the kitchen store holds (item, needed, available).</summary>
     public static readonly Error KitchenReturnTargetInvalid = Error.Conflict(
         "KitchenStock.ReturnTargetInvalid", "Kitchen materials can be returned only to an active main warehouse.");
+    public static readonly Error KitchenStoreMismatch = Error.Conflict("KitchenStock.StoreMismatch", "The warehouse is not this kitchen's store.");
+    public static readonly Error KitchenTransferSourceInvalid = Error.Conflict("KitchenStock.TransferSourceInvalid", "A transfer into the kitchen store comes from an active main warehouse.");
     public static readonly Error KitchenStoreInsufficient = Error.Conflict("KitchenStock.Insufficient", "The kitchen store doesn't hold enough of {0}: needed {1}, available {2}.");
     public static readonly Error IssueProofRequired = Error.BadRequest("Issue.ProofRequired", "Attach a proof of receipt before submitting.");
     public static readonly Error IssueItemIsLendable = Error.BadRequest("Issue.ItemIsLendable", "A lending item is lent, not issued.");
@@ -82,10 +84,14 @@ internal static class StockErrors
     public static readonly Error AdjustmentItemIsLendable = Error.BadRequest("Adjustment.ItemIsLendable", "A lending item is adjusted by retirement, found or an opening balance.");
     public static readonly Error AdjustmentStockChanged = Error.Conflict("Adjustment.StockChanged", "Stock moved since the lines were loaded; load them again.");
     public static readonly Error AdjustmentNeedsApproval = Error.Forbidden("Adjustment.NeedsApproval", "This adjustment's value is above the approval threshold.");
+    public static readonly Error AdjustmentTooManyItems = Error.Conflict("Adjustment.TooManyItems", "More than 2,000 items would be loaded; choose an item group.");
     public static readonly Error AdjustmentCountedRequired = Error.BadRequest("Adjustment.CountedRequired", "Enter at least one counted quantity.");
 
     public static readonly Error ReturnExceedsOriginal = Error.Conflict("Return.ExceedsOriginal", "More is returned than is left on the original.");
     public static readonly Error ReturnItemIsLendable = Error.BadRequest("Return.ItemIsLendable", "A lending item goes back to a donor through retirement.");
+    public static readonly Error ReturnOriginalNotSubmitted = Error.Conflict("Doc.ReturnOriginalNotSubmitted", "The original document is no longer submitted; the return can't be submitted.");
+    public static readonly Error ReturnWarehouseMismatch = Error.Conflict("Doc.ReturnWarehouseMismatch", "A return keeps the original document's warehouse.");
+    public static readonly Error ReceiptLineNotOnOrder = Error.BadRequest("Receipt.LineNotOnOrder", "A receipt line names a purchase order line of another order or item.");
     public static readonly Error ReturnLineNotOnOriginal = Error.BadRequest("Return.LineNotOnOriginal", "A return line must point at a line of the original document.");
 
     private static string Format(decimal value) => value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);

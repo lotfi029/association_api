@@ -119,9 +119,19 @@ internal sealed class UpdateItemHandler(InventoryDbContext db) : ICommandHandler
         List<Item> variants = item.IsTemplate ? await db.Items.Where(v => v.VariantOfId == item.Id).ToListAsync(ct) : [];
         if (command.StockUomId != item.StockUomId)
         {
-            if (await ItemUsage.HasMovementsAsync(db, [item.Id, .. variants.Select(v => v.Id)], ct))
+            Guid[] ids = [item.Id, .. variants.Select(v => v.Id)];
+            // KV2-RV (5): the rows are held while the change is decided; a submit takes them FOR SHARE.
+            await db.Database.SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"Items\" WHERE \"Id\" = ANY({ids}) ORDER BY \"Id\" FOR UPDATE").ToListAsync(ct);
+            if (await ItemUsage.HasMovementsAsync(db, ids, ct))
             {
                 return ItemErrors.UomLocked;
+            }
+
+            // A draft or in-transit line, or an open purchase order line, holds a quantity already converted to the old unit.
+            bool inUse = await ItemUsage.HasOpenWorkAsync(db, ids, ct);
+            if (inUse)
+            {
+                return ItemErrors.UomOpenWork;
             }
 
             if (item.IsLendable && await ItemRules.AllowsFractionsAsync(db, command.StockUomId, ct))

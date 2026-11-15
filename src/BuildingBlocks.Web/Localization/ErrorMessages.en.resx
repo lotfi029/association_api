@@ -2662,4 +2662,28 @@
   <data name="Delete.OutsideScope" xml:space="preserve">
     <value>This delete would also remove records of a kitchen you don't manage - it needs a user who manages every kitchen involved.</value>
   </data>
+  <data name="Doc.ReturnOriginalNotSubmitted" xml:space="preserve">
+    <value>The original document is no longer submitted; the return can't be submitted.</value>
+  </data>
+  <data name="Doc.ReturnWarehouseMismatch" xml:space="preserve">
+    <value>A return keeps the original document's warehouse.</value>
+  </data>
+  <data name="Receipt.LineNotOnOrder" xml:space="preserve">
+    <value>A receipt line names a purchase order line of another order or item.</value>
+  </data>
+  <data name="Item.UomOpenWork" xml:space="preserve">
+    <value>A draft or in-transit document, or an open purchase order, names this item; finish or cancel it before changing the stock unit.</value>
+  </data>
+  <data name="Adjustment.TooManyItems" xml:space="preserve">
+    <value>More than 2,000 items would be loaded; choose an item group.</value>
+  </data>
+  <data name="Request.PurchaseLive" xml:space="preserve">
+    <value>The request's purchase order was already sent; it can't be cancelled.</value>
+  </data>
+  <data name="KitchenStock.StoreMismatch" xml:space="preserve">
+    <value>The warehouse is not this kitchen's store.</value>
+  </data>
+  <data name="KitchenStock.TransferSourceInvalid" xml:space="preserve">
+    <value>A transfer into the kitchen store comes from an active main warehouse.</value>
+  </data>
 </root>

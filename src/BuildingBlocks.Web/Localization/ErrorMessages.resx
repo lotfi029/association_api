@@ -2674,4 +2674,28 @@
   <data name="Delete.OutsideScope" xml:space="preserve">
     <value>هذا الحذف يمس سجلات مطبخ لا تديره - يحتاج مستخدمًا يدير كل المطابخ المعنية.</value>
   </data>
+  <data name="Doc.ReturnOriginalNotSubmitted" xml:space="preserve">
+    <value>المستند الأصلي لم يعد مُعتمدًا؛ لا يمكن اعتماد المرتجع.</value>
+  </data>
+  <data name="Doc.ReturnWarehouseMismatch" xml:space="preserve">
+    <value>المرتجع يبقى على مخزن المستند الأصلي.</value>
+  </data>
+  <data name="Receipt.LineNotOnOrder" xml:space="preserve">
+    <value>سطر في الاستلام يشير إلى سطر أمر شراء آخر أو صنف آخر.</value>
+  </data>
+  <data name="Item.UomOpenWork" xml:space="preserve">
+    <value>يوجد مستند مسودة أو قيد النقل، أو أمر شراء مفتوح، على هذا الصنف؛ أنهِه أو ألغِه قبل تغيير وحدة المخزون.</value>
+  </data>
+  <data name="Adjustment.TooManyItems" xml:space="preserve">
+    <value>سيُحمَّل أكثر من 2000 صنف؛ اختر مجموعة أصناف.</value>
+  </data>
+  <data name="Request.PurchaseLive" xml:space="preserve">
+    <value>أُرسل أمر الشراء الخاص بهذا الطلب؛ لا يمكن إلغاؤه.</value>
+  </data>
+  <data name="KitchenStock.StoreMismatch" xml:space="preserve">
+    <value>هذا المخزن ليس مخزن هذا المطبخ.</value>
+  </data>
+  <data name="KitchenStock.TransferSourceInvalid" xml:space="preserve">
+    <value>التحويل إلى مخزن المطبخ يكون من مخزن رئيسي نشط.</value>
+  </data>
 </root>

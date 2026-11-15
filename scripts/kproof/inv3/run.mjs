@@ -8,8 +8,9 @@ import docs from './docs.mjs';
 import lending from './lending.mjs';
 import reports from './reports.mjs';
 import webaf from './webaf.mjs';
+import rv from './rv.mjs';
 
-const RUNNERS = { masters, engine, docs, lending, reports, webaf };
+const RUNNERS = { masters, engine, docs, lending, reports, webaf, rv };
 const chosen = process.argv.slice(2);
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 const admin = await adminToken();

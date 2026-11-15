@@ -3,6 +3,7 @@ using Inventory.Application.Features.Purchasing;
 using Inventory.Contracts;
 using Inventory.Domain.Attachments;
 using Inventory.Domain.Documents;
+using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Lending;
 using Inventory.Domain.Stock;
@@ -81,9 +82,42 @@ internal static class DocumentPosting
             return partyCheck;
         }
 
-        if (doc.DocType == DocType.StockAdjustment)
+        // KV2-RV (6): the lendable flag can't change between the plan's read and the post.
+        if (lines.Count > 0)
         {
-            // The system quantity is checked against a balance no one can move meanwhile.
+            await LendingStock.AnyLendableAsync(db, [.. lines.Select(l => l.ItemId)], ct);
+        }
+
+        if (doc.IsReturn)
+        {
+            // KV2-RV (1): the original is locked (its cancel holds the same row) and must still be submitted; the return
+            // keeps the original's warehouse (4).
+            Result original = await CheckReturnOriginalAsync(db, doc, ct);
+            if (original.IsFailure)
+            {
+                return original;
+            }
+        }
+
+        if (doc.DocType == DocType.PurchaseReceipt && !doc.IsReturn && doc.PurchaseOrderId is { } poId)
+        {
+            // KV2-RV (3): the PO's remaining quantity is read under its row lock (two receipts serialise).
+            await db.Database.SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"PurchaseOrders\" WHERE \"Id\" = {poId} FOR UPDATE").ToListAsync(ct);
+            Guid[] named = [.. lines.Where(l => l.PurchaseOrderLineId is not null).Select(l => l.PurchaseOrderLineId!.Value).Distinct()];
+            if (named.Length > 0)
+            {
+                var onOrder = await db.PurchaseOrderLines.AsNoTracking().Where(l => l.PurchaseOrderId == poId && named.Contains(l.Id))
+                    .Select(l => new { l.Id, l.ProductId }).ToListAsync(ct);
+                if (lines.Any(l => l.PurchaseOrderLineId is { } id && !onOrder.Any(o => o.Id == id && o.ProductId == l.ItemId)))
+                {
+                    return StockErrors.ReceiptLineNotOnOrder;
+                }
+            }
+        }
+
+        if (doc.DocType is DocType.StockAdjustment or DocType.OpeningBalance)
+        {
+            // The system quantity (adjustment) and the opening history (KV2-RV 3) are read against balances no one can move meanwhile.
             await StockPoster.LockKeysAsync(db, lines.Select(l => (l.ItemId, doc.TargetWarehouseId!.Value)), s.NowUtc, ct);
         }
 
@@ -202,7 +236,8 @@ internal static class DocumentPosting
             return plan.Error;
         }
 
-        Result<IReadOnlyList<PostedMove>> posted = await StockPoster.PostAsync(db, VoucherOf(s, doc), ToMoves(plan.Value!.Moves), s.NowUtc, ct);
+        // KV2-RV (8): the receive leg is dated the day it is received, not the dispatch date.
+        Result<IReadOnlyList<PostedMove>> posted = await StockPoster.PostAsync(db, VoucherOf(s, doc) with { PostingDate = s.Today }, ToMoves(plan.Value!.Moves), s.NowUtc, ct);
         if (posted.IsFailure)
         {
             return posted.Error;
@@ -229,6 +264,13 @@ internal static class DocumentPosting
         if (await db.StockDocuments.AnyAsync(r => r.ReturnAgainstId == doc.Id && r.IsActive && r.Status == DocStatus.Submitted, ct))
         {
             return StockErrors.DocHasReturns;
+        }
+
+        // KV2-RV (2): a receipt of a closed-short order stays (FIX-1 R1).
+        if (doc.DocType == DocType.PurchaseReceipt && !doc.IsReturn && doc.Status == DocStatus.Submitted && doc.PurchaseOrderId is { } poId
+            && await db.PurchaseOrders.AnyAsync(p => p.Id == poId && p.Status == PurchaseOrderStatus.ClosedShort, ct))
+        {
+            return PurchaseOrderErrors.ClosedShortLocked;
         }
 
         List<StockDocumentItem> lines = await db.StockDocumentItems.Where(l => l.DocumentId == doc.Id).OrderBy(l => l.LineNo).ToListAsync(ct);
@@ -271,7 +313,24 @@ internal static class DocumentPosting
     private static List<StockMove> ToMoves(IReadOnlyList<PlannedMove> moves) =>
         [.. moves.Select(m => new StockMove(m.ItemId, m.WarehouseId, m.Qty, m.Rate, m.LineId, m.TakesOutRate))];
 
-#pragma warning disable AMS0002 // the return's original document lines; the caller passed the return's write gate
+#pragma warning disable AMS0002 // the return's original document; the caller passed the return's write gate
+    private static async Task<Result> CheckReturnOriginalAsync(InventoryDbContext db, StockDocument doc, CancellationToken ct)
+    {
+        Guid originalId = doc.ReturnAgainstId!.Value;
+        await db.Database.SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"StockDocuments\" WHERE \"Id\" = {originalId} FOR UPDATE").ToListAsync(ct);
+        var original = await db.StockDocuments.AsNoTracking().Where(d => d.Id == originalId)
+            .Select(d => new { d.Status, d.IsActive, d.SourceWarehouseId, d.TargetWarehouseId }).FirstOrDefaultAsync(ct);
+        if (original is null || !original.IsActive || original.Status != DocStatus.Submitted)
+        {
+            return StockErrors.ReturnOriginalNotSubmitted;
+        }
+
+        bool sameWarehouse = doc.DocType == DocType.PurchaseReceipt
+            ? doc.SourceWarehouseId == original.TargetWarehouseId
+            : doc.TargetWarehouseId == original.SourceWarehouseId;
+        return sameWarehouse ? Result.Success() : StockErrors.ReturnWarehouseMismatch;
+    }
+
     private static async Task<Dictionary<Guid, ReturnSource>> ReturnSourcesAsync(InventoryDbContext db, StockDocument doc, CancellationToken ct)
     {
         var original = await db.StockDocumentItems.AsNoTracking().Where(l => l.DocumentId == doc.ReturnAgainstId)
