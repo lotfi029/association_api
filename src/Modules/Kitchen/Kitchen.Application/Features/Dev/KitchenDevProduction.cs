@@ -106,7 +106,7 @@ internal sealed class KitchenDevProductionHandler(KitchenDbContext db, IKitchenC
         }
 
         line.RunConfirmed(command.Servings, now);
-        line.ChangeStatus(line.ProducedServings >= line.PlannedServings ? ProductionLineStatus.Produced : ProductionLineStatus.PartiallyProduced, "dev fixture", bySystem: true);
+        line.ChangeStatus(line.ProducedServings >= line.PlannedServings ? ProductionLineStatus.Produced : ProductionLineStatus.PartiallyProduced, "بيانات تجربة (تطوير)", bySystem: true);
         if (line.OperationalPlanId is { } linked)
         {
             OperationalPlan? plan = await db.OperationalPlans.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(p => p.Id == linked, ct);

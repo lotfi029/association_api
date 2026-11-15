@@ -156,7 +156,7 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
         EstPerServing = estCost is null ? null : decimal.Round(estCost.Value / PlannedServings, 4);
         EstReadyDate = estReadyDate;
         ApprovedAtUtc = nowUtc;
-        ChangeStatus(ProductionLineStatus.AwaitingMaterials, "approved", bySystem: false);
+        ChangeStatus(ProductionLineStatus.AwaitingMaterials, "اعتُمد", bySystem: false);
         return Result.Success();
     }
 
@@ -239,7 +239,7 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
     {
         ClosedAtUtc = null;
         ClosedReason = null;
-        ChangeStatus(to, "reopened", bySystem: true);
+        ChangeStatus(to, "أُعيد فتحه", bySystem: true);
     }
 }
 

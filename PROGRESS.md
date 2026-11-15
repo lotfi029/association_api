@@ -19749,4 +19749,8 @@ AF-K4 `GET /api/kitchen/extras/badge`; AF-K3 recorded as a decision (CLAUDE.md `
 - KW web screens' gaps closed (API): a Cook (Meals.View only) reads an item's units and the unit list (KW.5 403 before → `item
   units 2, unit list 25`); the products lookup carries `stockUomId`/`isTemplate`; plan history notes Arabic with dd/MM/yyyy (KW.6
   before: `عُدّلت: 40 حصة، 2026-11-16 - 2026-11-21`, after: `… 16/11/2026 - 21/11/2026`). **kw 6/6**.
+- KWZ (web sweep) found «approved» on the line card: server-written line notes are now Arabic («اعتُمد», «أُعيد فتحه», the dev
+  fixture's note). After restart a new approval wrote `اعتُمد` (psql). Full regression on this commit's code before the note
+  change: kv2 k3 8/8 … rv 9/9, kw 6/6; inv3 masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 15/15, rv 7/7;
+  after it: k6 10/10, kw 6/6.
 
