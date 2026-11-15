@@ -19774,3 +19774,31 @@ API fixes:
 Recorded, not changed: the lines list stays capped at 500 with no count header (kitchen lists are unpaged, ≤ 500, like the
 rest); cancelling an Approved extra that already has a run is refused by the API (`Extra.AlreadyInUse`) - the web shows the
 server's sentence.
+
+## KW2-FU (the review's open items, and a migration drill)
+
+- **`ProductionExtraSummary.Cancellable`** (appended): CancelProductionExtra's own state rule - pending, or approved while its
+  line has not run. The web shows «إلغاء» only when it is true.
+- **`GET /api/kitchen/production-lines` writes `X-Total-Count`** (the matching lines; the body stays the newest 500).
+- **Second-kitchen proof KW.9**: a Cook staffed only on another kitchen sees none of this kitchen's sponsored lines, season
+  sponsors, totals, lines (filtered or not) or delivery proof (404); the extras badge is 0/0. KW.1 now asserts the staffed Cook
+  sees the season sponsor; KW.4 that the staffed Cook sees the line and that X-Total-Count matches.
+- Against the API before this step (`c651eb1`): KW.3 (`cancellable` undefined) and KW.4 (no header) failed; KW.9 passed there
+  too - it guards scoping that was already correct. Fixed: `kw` 9/9; full `kv2` 93/93, `inv3` 65/65; build, format clean.
+
+**Migration drill (runbook steps 2-5 on a stand-in database).** No production dump exists in this environment, so the stand-in
+is a database at `origin/master` (`e7bf49b`):
+1. A scratch database migrated with master's own `deploy/migrate/run.sh` (82 migrations); master's API booted on it as `ams_app`,
+   seeded, admin's forced password change done; data added through master's routes: a unit, a category, a product, a main
+   warehouse, a kitchen + its store warehouse, an Active season, a meal. `pg_dump -Fc` taken (step 2).
+2. `kitchen-v2`'s scripts (`build-scripts.sh`) with `run.sh` **without** `AMS_ALLOW_DATA_RESET`: refused, "data-reset
+   migrations pending (INV3_P1_Reset KV2Reset)", history unchanged at 82.
+3. **With** `AMS_ALLOW_DATA_RESET=1`: 82 → 92 (10 new). Re-run without the flag: 0 new, no refusal (applied resets are no-ops).
+4. After: kitchens 1, seasons 1 (still Active), meals 1 - kept; inventory emptied (warehouses 0, items 0), 29 `inv` tables,
+   `inv_legacy` gone, 37 `kit` tables, 34 `fin` tables, 12 `fin` sequences; role claims Admin 213, KitchenManager 63, Cook 27,
+   InventoryManager 68, Storekeeper 23, HR 27; the three money checks 0 rows.
+5. `kitchen-v2`'s API booted on the upgraded database **as `ams_app`** (production's grants): `kv2 kw k7 k8` = 24/24 (the whole
+   chain: store, opening balances, request, transfer, receive, runs, distributions, proof upload, waste, extras, delete), no
+   `permission denied` in its log. Scratch database dropped and worktree removed afterwards.
+Noted, not changed: an over-10 MB upload answers 400 but Serilog's request log records it as 500 (the exception is thrown by
+form binding before `GlobalExceptionHandler` maps it) - true of every upload route.

@@ -22,6 +22,13 @@ deletes every transactional `kit` row). Master stays untouched until step 4.
 5. **Set `AMS_ALLOW_DATA_RESET=1` for that one deploy only.** `deploy/migrate/run.sh` refuses to apply `INV3_P1_Reset` or `KV2Reset`
    without it (V1 guard). Put it in `/opt/ams/.env` for this deploy, run the deploy, then **remove it** from `.env` before the next one.
 
+## Drill (done)
+
+Steps 2-5 were rehearsed on a stand-in database at `origin/master` with data (PROGRESS `## KW2-FU`): `run.sh` refused without
+`AMS_ALLOW_DATA_RESET`, applied 10 migrations with it, re-ran clean without it; kitchens, seasons and meals survived; the
+`kitchen-v2` API ran the kitchen chain proofs on it as `ams_app`. Repeat it on a restored copy of the real step-2 dump before the
+deploy - the drill used test data, not production's.
+
 ## After the deploy
 
 - `deploy/migrate/checks.sh` (the counts in `deploy/migrate/expect.env`): catalog **213**; Admin 213, KitchenManager 63, Cook 27.

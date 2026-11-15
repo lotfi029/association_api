@@ -182,7 +182,7 @@ public sealed record ProductionExtraSummary(
     Guid Id, string Number, Guid KitchenId, Guid LineId, string? LineNumber, Guid MealId, string? MealNameAr, Guid ItemId, string? ItemNameAr,
     string Kind, decimal Quantity, string ReasonCategory, string ReasonText, string Charge, decimal? EstimatedValue, bool ApprovalRequired, string Status,
     Guid RequestedByEmployeeId, DateTime RequestedAtUtc, Guid? DecidedByEmployeeId, DateTime? DecidedAtUtc, string? DecisionNote, bool CanApprove,
-    bool SuggestRecipeUpdate);
+    bool SuggestRecipeUpdate, bool Cancellable);
 
 public sealed record GetProductionExtraQuery(Guid Id) : IQuery<ProductionExtraSummary>;
 

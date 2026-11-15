@@ -50,10 +50,10 @@ internal sealed class ProductionEndpoints : IEndpoint
             .RequirePermission(KitchenPermissions.MaterialRequests.Submit);
 
         // Lines (PQ-2, PQ-3, PQ-9, PQ-12).
-        k.MapGet("/production-lines", async (IQueryHandler<GetProductionLinesQuery, IReadOnlyList<ProductionLineSummary>> handler, CancellationToken ct,
+        k.MapGet("/production-lines", async (IQueryHandler<GetProductionLinesQuery, IReadOnlyList<ProductionLineSummary>> handler, HttpContext http, CancellationToken ct,
             Guid? kitchenId = null, Guid? seasonId = null, Guid? mealId = null, Guid? operationalPlanId = null, string? status = null, DateOnly? from = null,
             DateOnly? to = null) =>
-            (await handler.HandleAsync(new GetProductionLinesQuery(kitchenId, seasonId, mealId, operationalPlanId, status, from, to), ct)).Match(Results.Ok, e => e.ToProblem()))
+            (await handler.HandleAsync(new GetProductionLinesQuery(kitchenId, seasonId, mealId, operationalPlanId, status, from, to), ct)).Match(l => ListResults.Ok(l, http), e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
         k.MapGet("/production-lines/{id:guid}", async (Guid id, IQueryHandler<GetProductionLineQuery, ProductionLineDetail> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetProductionLineQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))

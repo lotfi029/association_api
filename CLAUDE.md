@@ -5599,3 +5599,7 @@ From web `docs/KITCHEN-V2-WEB-PLAN.md` §9. Proof runner `kv2 kw` (6 proofs, eac
   `KitchenLabels.Missed` (twin of web `kitchenMissedReason`). Older rows keep their text (the web maps them on read).
 - **AMS0002:** no pragma; the new reads go through `ApplyKitchenScope` / `ApplyKitchenApprovalScope` and the proof upload names
   `EnsureKitchenWritableAsync`.
+- **KW2-RV / KW2-FU:** the sponsor summary's `servingsDistributed` is produced − remaining − wasted (RP-8's MB-8 rule); an unknown
+  supplier is 404 `Supplier.NotFound`; a proof whose file is gone from disk is 404; `ProductionExtraSummary.Cancellable` is
+  CancelProductionExtra's own rule (the web gates «إلغاء» on it); the lines list writes `X-Total-Count`. Proofs `kv2 kw` KW.7-KW.9
+  (KW.9: a Cook of another kitchen sees none of it).

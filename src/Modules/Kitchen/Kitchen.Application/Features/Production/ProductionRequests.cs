@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
@@ -347,10 +348,13 @@ internal sealed class GetProductionLinesHandler(KitchenDbContext db, IKitchenCon
             lines = lines.Where(l => l.Status == status);
         }
 
+        int total = await lines.CountAsync(ct);
         List<Guid> newest = await lines.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number).Take(Max).Select(l => l.Id).ToListAsync(ct);
         List<ProductionLineSummary> rows = await ProductionReads.LinesAsync(db, kitchenContext, db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => newest.Contains(l.Id)), ct);
         bool money = CostVisibility.Visible(currentUser);
-        return rows.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number, StringComparer.Ordinal).Select(l => CostVisibility.Redact(l, money)).ToList();
+        // The newest 500; X-Total-Count says how many match, so the screen can ask for a narrower filter.
+        return new PagedList<ProductionLineSummary>(
+            [.. rows.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number, StringComparer.Ordinal).Select(l => CostVisibility.Redact(l, money))], total);
     }
 }
 

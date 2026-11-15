@@ -24,6 +24,7 @@ export default async function kw(admin) {
   const m = await acceptanceMeals(admin, w);
   const donor = await supplier(admin, false);
   let line;
+  let proofDistribution;
 
   await s.proof('KW.1', 'AF-K1: a sponsored line and a season sponsor show on GET /api/kitchen/reports/sponsors/{supplierId}; a Cook sees no pledge', async () => {
     const q = (await api('POST', '/api/kitchen/production-requests', admin, {
@@ -50,7 +51,8 @@ export default async function kw(admin) {
     }
     const cs = await api('GET', `/api/kitchen/reports/sponsors/${donor}`, await userToken(admin, cook));
     log(`  Cook: lines ${cs.lines === null ? 'null' : cs.lines.length}; seasons ${cs.seasons === null ? 'null' : cs.seasons.length}; pledges ${cs.seasons?.map((x) => x.pledgedAmount).join(',')}`);
-    ok((cs.seasons ?? []).every((x) => x.pledgedAmount === null), 'no pledge without Kitchen.Costing.View');
+    ok(cs.seasons?.some((x) => x.seasonId === w.season), 'the Cook (staffed on this kitchen) sees the season sponsor');
+    ok(cs.seasons.every((x) => x.pledgedAmount === null), 'no pledge without Kitchen.Costing.View');
   });
 
   await s.proof('KW.2', 'AF-K2 (MD-8): a proof is refused on a draft (409), refused as a renamed file (400), stored once dispatched and read back byte for byte', async () => {
@@ -58,6 +60,7 @@ export default async function kw(admin) {
       kitchenId: w.kitchenId, seasonId: null, method: 'Direct', destinationId: null, recipientNote: 'KPROOF KW دليل', plannedDate: addDays(0), mode: 'Bulk',
       lines: [{ mealId: m.lentilSoup.id, familyId: null, quantity: 5, overrideBatchId: null }],
     })).id;
+    proofDistribution = d;
     const draft = await upload(admin, d, 'proof.png', PNG);
     eq(`${draft.status} ${draft.body.title}`, '409 MealDistribution.ProofNotAllowed', 'draft');
     await api('POST', `/api/kitchen/meal-distributions/${d}/approve`, admin, {});
@@ -76,11 +79,19 @@ export default async function kw(admin) {
 
   await s.proof('KW.3', 'AF-K4: the extras badge counts pending extras for an approver (never the caller\'s own) and the caller\'s own pending; an unknown status is 400 (existing validator)', async () => {
     const before = await api('GET', '/api/kitchen/extras/badge', admin);
-    await api('POST', '/api/kitchen/extras', admin, { lineId: line, itemId: w.items.chicken, quantity: 10, kind: 'RecipeIncrease', reasonCategory: 'MoreBeneficiaries', reasonText: 'KPROOF KW شارة', charge: 'Production' });
+    const x = await api('POST', '/api/kitchen/extras', admin, { lineId: line, itemId: w.items.chicken, quantity: 10, kind: 'RecipeIncrease', reasonCategory: 'MoreBeneficiaries', reasonText: 'KPROOF KW شارة', charge: 'Production' });
     const after = await api('GET', '/api/kitchen/extras/badge', admin);
     log(`  Admin badge before ${JSON.stringify(before)} after ${JSON.stringify(after)}`);
     eq(after.pendingMine, before.pendingMine + 1, 'own pending +1');
     eq(after.pendingApproval, before.pendingApproval, 'own request never in the approval count');
+    const xid = x.id ?? x;
+    if (x.status === 'PendingApproval') {
+      eq((await api('GET', `/api/kitchen/extras/${xid}`, admin)).cancellable, true, 'a pending extra is cancellable');
+      const approver = await roleOnlyUser(admin, 'FinanceManager', 'kv2fm');
+      await api('POST', `/api/kitchen/extras/${xid}/approve`, await userToken(admin, approver), { note: null }, [200, 204]);
+    }
+    eq((await api('GET', `/api/kitchen/extras/${xid}`, admin)).cancellable, false, 'an approved extra on a line that has run is not (the API refuses it)');
+    await expectError('POST', `/api/kitchen/extras/${xid}/cancel`, admin, { reason: 'KPROOF KW' }, 409, 'Extra.AlreadyInUse');
     const r = await fetch(`${BASE}/api/kitchen/extras?status=Nope`, { headers: { Authorization: `Bearer ${admin}` } });
     eq(r.status, 400, 'an unknown status is refused by the list validator');
   });
@@ -94,7 +105,10 @@ export default async function kw(admin) {
     ok(all.every((l, i) => i === 0 || all[i - 1].plannedDate >= l.plannedDate), 'newest planned first');
     const cook = await roleOnlyUser(admin, 'Cook', 'kv2cook');
     const rows = await api('GET', `/api/kitchen/production-lines?kitchenId=${w.kitchenId}`, await userToken(admin, cook));
+    ok(rows.some((l) => l.id === line), 'the Cook (staffed here) sees the line');
     ok(rows.every((l) => l.estCost === null && l.estPerServing === null), 'no estimates without Kitchen.Costing.View');
+    const r = await fetch(`${BASE}/api/kitchen/production-lines?kitchenId=${w.kitchenId}`, { headers: { Authorization: `Bearer ${admin}` } });
+    eq(Number(r.headers.get('x-total-count')), all.length, 'X-Total-Count = the matching lines (under the 500 cap here)');
   });
 
   await s.proof('KW.5', 'a Cook (Kitchen.Meals.View, no Inventory.Products.View) reads an item\'s units and the unit list; the products lookup carries the stock unit', async () => {
@@ -155,6 +169,27 @@ export default async function kw(admin) {
     } finally {
       renameSync(`${path}.aside`, path);
     }
+  });
+
+  await s.proof('KW.9', 'second kitchen: a Cook staffed only on another kitchen sees none of this kitchen\'s sponsored lines, seasons, lines or delivery proof', async () => {
+    const other = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF مطبخ آخر KW ${w.t}`, location: null })).id;
+    const cook = await roleOnlyUser(admin, 'Cook', 'kv2cookother');
+    const staffed = sql1(`select string_agg("KitchenId"::text, ',') from kit."KitchenStaff" where "EmployeeId"='${cook.id}'`) || '';
+    ok(!staffed.includes(w.kitchenId), 'the other Cook is not staffed on the KW kitchen');
+    await api('POST', `/api/kitchens/${other}/staff`, admin, { employeeId: cook.id }, [204]);
+    const token = await userToken(admin, cook);
+    const sum = await api('GET', `/api/kitchen/reports/sponsors/${donor}`, token);
+    log(`  other Cook: sponsor lines ${sum.lines?.length}, seasons ${sum.seasons?.length}, distributed ${sum.totals?.servingsDistributed}`);
+    ok(!(sum.lines ?? []).some((l) => l.lineId === line), 'no sponsored line of the other kitchen');
+    ok(!(sum.seasons ?? []).some((x) => x.seasonId === w.season), 'no season sponsor of the other kitchen');
+    eq(sum.totals?.servingsDistributed ?? 0, 0, 'no servings of the other kitchen in the totals');
+    const lines = await api('GET', `/api/kitchen/production-lines?kitchenId=${w.kitchenId}`, token);
+    eq(lines.length, 0, 'the lines list filtered to the other kitchen is empty');
+    ok(!(await api('GET', '/api/kitchen/production-lines', token)).some((l) => l.id === line), 'the unfiltered list leaves it out');
+    const get = await fetch(`${BASE}/api/kitchen/meal-distributions/${proofDistribution}/proof`, { headers: { Authorization: `Bearer ${token}` } });
+    eq(get.status, 404, 'the other kitchen\'s proof is 404 (download)');
+    const badge = await api('GET', '/api/kitchen/extras/badge', token);
+    eq(`${badge.pendingApproval}/${badge.pendingMine}`, '0/0', 'no approval count for a Cook, none of their own');
   });
 
   return s.results;

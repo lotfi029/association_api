@@ -144,7 +144,9 @@ internal static class ExtraReads
 
         List<Guid> lineIds = [.. rows.Select(x => x.ProductionLineId).Distinct()];
         List<Guid> mealIds = [.. rows.Select(x => x.MealId).Distinct()];
-        Dictionary<Guid, string> lines = await db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Number, ct);
+        var lineRows = await db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).Select(l => new { l.Id, l.Number, l.RunCount }).ToListAsync(ct);
+        var lines = lineRows.ToDictionary(l => l.Id, l => l.Number);
+        HashSet<Guid> runLines = [.. lineRows.Where(l => l.RunCount > 0).Select(l => l.Id)];
         Dictionary<Guid, string> meals = await db.Meals.AsNoTracking().Where(m => mealIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
         var items = (await stock.GetItemsAsync([.. rows.Select(x => x.ProductId).Distinct()], ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
         DateTime since = time.GetUtcNow().UtcDateTime.AddDays(-30);
@@ -159,7 +161,9 @@ internal static class ExtraReads
             x.Id, x.Number, x.KitchenId, x.ProductionLineId, lines.GetValueOrDefault(x.ProductionLineId), x.MealId, meals.GetValueOrDefault(x.MealId), x.ProductId,
             items.GetValueOrDefault(x.ProductId), x.Kind.ToString(), x.Quantity, x.ReasonCategory.ToString(), x.ReasonText, x.Charge.ToString(), money ? x.EstimatedValue : null,
             x.ApprovalRequired, x.Status.ToString(), x.RequestedByEmployeeId, x.RequestedAtUtc, x.DecidedByEmployeeId, x.DecidedAtUtc, x.DecisionNote,
-            approver && x.Status == ExtraStatus.PendingApproval && x.RequestedByEmployeeId != me, repeats.Contains((x.MealId, x.ProductId))))];
+            approver && x.Status == ExtraStatus.PendingApproval && x.RequestedByEmployeeId != me, repeats.Contains((x.MealId, x.ProductId)),
+            // CancelProductionExtra's state rule: pending, or approved while its line has not run (else 409 Extra.AlreadyInUse).
+            x.Status == ExtraStatus.PendingApproval || x.Status == ExtraStatus.Approved && !runLines.Contains(x.ProductionLineId)))];
     }
 }
 
