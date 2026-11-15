@@ -9,7 +9,7 @@ import { acceptanceMeals, addDays, api, eq, expectError, log, ok, sql1, world } 
 
 const BASE = process.env.AMS_API_URL ?? 'http://localhost:5280';
 const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
-const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c6360000002000154a24f5f0000000049454e44ae426082', 'hex');
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgAAACAAFUok9fAAAAAElFTkSuQmCC', 'base64');
 
 async function upload(token, id, name, bytes) {
   const form = new FormData();
