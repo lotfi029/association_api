@@ -83,7 +83,16 @@ public partial class FIX2Costing : Migration
         // FIX-6 (N1, edited in place - this migration had run only on dev and the *_fresh databases, and dev passed its
         // own check): the last share is clamped at 0, any rounding overshoot comes off the other shares largest first
         // (never below 0), and zero shares are written (FIX-4 M3) - so the shares always add up to the line.
+        // INV3 P7 (edited in place, a fresh-install fix - the second named exception for this file): on a fresh database the
+        // Inventory chain runs first and INV3_P3_Engine renamed inv."PurchaseOrderLines"."ProductId" to "ItemId"; such a
+        // database has no PO-linked order, so both statements run only while the column is still "ProductId" (a database
+        // that applied this migration before INV3 - dev, production). Unchanged there.
         migrationBuilder.Sql("""
+            DO $fix2$
+            BEGIN
+            IF EXISTS (SELECT 1 FROM information_schema.columns
+                       WHERE table_schema = 'inv' AND table_name = 'PurchaseOrderLines' AND column_name = 'ProductId') THEN
+            EXECUTE $q$
             WITH po_orders AS (
                 SELECT o."Id" AS order_id, o."PurchaseOrderId" AS po_id, o."Number" AS number
                 FROM kit."ProductionOrders" o
@@ -133,7 +142,10 @@ public partial class FIX2Costing : Migration
             INSERT INTO kit."ProductionOrderPurchaseShares" ("Id", "ProductionOrderId", "PurchaseOrderId", "ProductId", "MissingQty", "IsActive", "CreatedAtUtc")
             SELECT gen_random_uuid(), s.order_id, s.po_id, s.product_id, s.share, true, now()
             FROM shares s
-            WHERE s.share >= 0;
+            WHERE s.share >= 0
+            $q$;
+            END IF;
+            END $fix2$;
             """);
 
         // The shares of every PO line with orders add up to the line's quantity (±0.001), or the migration fails.
@@ -141,11 +153,17 @@ public partial class FIX2Costing : Migration
             DO $$
             DECLARE bad integer;
             BEGIN
-                SELECT count(*) INTO bad
+                IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                               WHERE table_schema = 'inv' AND table_name = 'PurchaseOrderLines' AND column_name = 'ProductId') THEN
+                    RETURN; -- INV3 P7: a fresh database (see above) - nothing was backfilled, nothing to check.
+                END IF;
+                EXECUTE $q$
+                SELECT count(*)
                 FROM inv."PurchaseOrderLines" pl
                 WHERE EXISTS (SELECT 1 FROM kit."ProductionOrders" o WHERE o."PurchaseOrderId" = pl."PurchaseOrderId")
                   AND abs(pl."Quantity" - COALESCE((SELECT sum(s."MissingQty") FROM kit."ProductionOrderPurchaseShares" s
-                                                  WHERE s."PurchaseOrderId" = pl."PurchaseOrderId" AND s."ProductId" = pl."ProductId"), 0)) > 0.001;
+                                                  WHERE s."PurchaseOrderId" = pl."PurchaseOrderId" AND s."ProductId" = pl."ProductId"), 0)) > 0.001
+                $q$ INTO bad;
                 IF bad > 0 THEN
                     RAISE EXCEPTION 'FIX2Costing backfill: % purchase-order lines whose shares do not add up', bad;
                 END IF;

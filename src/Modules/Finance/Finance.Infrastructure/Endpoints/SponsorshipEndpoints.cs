@@ -73,7 +73,8 @@ internal sealed class SponsorshipEndpoints : IEndpoint
         {
             JsonSerializerOptions json = http.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
             bool isMonthly = body.ValueKind == JsonValueKind.Object
-                && body.EnumerateObject().Any(p => p.NameEquals("model") && p.Value.ValueKind == JsonValueKind.Number && p.Value.GetInt32() == 2);
+                && body.EnumerateObject().Any(p => p.NameEquals("model") && p.Value.ValueKind == JsonValueKind.Number
+                    && p.Value.TryGetInt32(out int model) && model == 2); // RVF-LOW (A1): 2.5 is the legacy create, never a FormatException
             if (isMonthly)
             {
                 CreateMonthlySponsorshipCommand? m = body.Deserialize<CreateMonthlySponsorshipCommand>(json);
@@ -165,7 +166,7 @@ internal sealed class SponsorshipEndpoints : IEndpoint
 
     private sealed record PaymentRequest(decimal Amount, DateOnly Date, Guid AccountId, string? PaymentMethod, string? Reference, string? Notes);
 
-    private sealed record SponsorSettingsRequest(int GraceDays);
+    private sealed record SponsorSettingsRequest(int? GraceDays);
 }
 
 /// <summary>RD2 (M3): the one reader of the sponsors list's query string - comma lists for every group.</summary>

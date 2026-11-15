@@ -35,52 +35,59 @@ run(async () => {
   // Categories + units
   const categoryIds = {};
   for (const c of readKproof('categories.json')) {
-    categoryIds[c.key] = await getOrCreate(token, `category ${c.nameAr}`,
-      `/api/inventory/categories${all}`, (x) => x.nameAr === c.nameAr, '/api/inventory/categories',
-      { nameAr: c.nameAr, parentCategoryId: null });
+    // KV2-K2 (E4): V3 item groups (INV3 removed /api/inventory/categories).
+    categoryIds[c.key] = await getOrCreate(token, `item group ${c.nameAr}`,
+      `/api/inventory/item-groups${all}`, (x) => x.nameAr === c.nameAr, '/api/inventory/item-groups',
+      { nameAr: c.nameAr, parentId: null });
   }
   const unitIds = {};
   for (const u of readKproof('units.json')) {
     unitIds[u.key] = await getOrCreate(token, `unit ${u.nameAr}`,
-      `/api/inventory/units-of-measure${all}`, (x) => x.nameAr === u.nameAr, '/api/inventory/units-of-measure',
+      `/api/inventory/uoms${all}`, (x) => x.nameAr === u.nameAr, '/api/inventory/uoms',
       { nameAr: u.nameAr, symbol: u.symbol, allowsFractions: u.allowsFractions });
   }
 
   // Products
   const productIds = {};
   for (const p of readKproof('products.json')) {
-    productIds[p.sku] = await getOrCreate(token, `product ${p.sku} ${p.nameAr}`,
-      `/api/inventory/products${all}`, (x) => x.sku === p.sku, '/api/inventory/products', {
-        sku: p.sku,
+    // KV2-K2 (E4): V3 items (code = the old SKU; V3 has no batch tracking or shelf life on raw items, D12).
+    productIds[p.sku] = await getOrCreate(token, `item ${p.sku} ${p.nameAr}`,
+      `/api/inventory/items${all}&kind=Stock`, (x) => x.code === p.sku, '/api/inventory/items', {
+        code: p.sku,
         nameAr: p.nameAr,
-        categoryId: categoryIds[p.category] ?? fail(`unknown category key ${p.category}`),
-        unitOfMeasureId: unitIds[p.unit] ?? fail(`unknown unit key ${p.unit}`),
-        isBatchTracked: p.isBatchTracked,
-        shelfLifeDays: p.shelfLifeDays,
-        description: 'CLOUD-0A test product',
+        itemGroupId: categoryIds[p.category] ?? fail(`unknown category key ${p.category}`),
+        stockUomId: unitIds[p.unit] ?? fail(`unknown unit key ${p.unit}`),
+        isTemplate: false,
+        attributeIds: null,
+        description: 'CLOUD-0A test item',
       });
   }
 
-  // Meal + recipe
+  // Meal + recipe (KV2-K4, D-11): /api/kitchen/meals + a Per Batch recipe version (yield = the meal's yieldServings,
+  // quantityPerYield = the per-batch quantity), made current. Find-or-create by meal name; a meal that already has a current
+  // version is left alone.
   for (const m of readKproof('meals.json')) {
     const mealId = await getOrCreate(token, `meal ${m.nameAr}`,
-      `/api/meals${all}`, (x) => x.nameAr === m.nameAr, '/api/meals',
-      { nameAr: m.nameAr, yieldServings: m.yieldServings, shelfLifeHours: m.shelfLifeHours });
-    const detail = await call('GET', `/api/meals/${mealId}`, { token });
-    for (const ing of m.ingredients) {
-      const productId = productIds[ing.sku] ?? fail(`unknown ingredient sku ${ing.sku}`);
-      if (detail.ingredients.some((i) => i.productId === productId)) {
-        log(`exists  ingredient ${ing.sku} in ${m.nameAr}`);
-      } else {
-        await call('POST', `/api/meals/${mealId}/ingredients`, {
-          token, body: { productId, quantityPerYield: ing.quantityPerYield },
-        });
-        log(`created ingredient ${ing.sku} in ${m.nameAr}`);
-      }
+      `/api/kitchen/meals${all}`, (x) => x.nameAr === m.nameAr, '/api/kitchen/meals',
+      { nameAr: m.nameAr, categoryId: null, unitLabel: 'وجبة', shelfLife: m.shelfLifeHours, shelfLifeUnit: 'Hours', description: 'CLOUD-0A test meal' });
+    const detail = await call('GET', `/api/kitchen/meals/${mealId}`, { token });
+    if (detail.meal.currentVersionId) {
+      log(`exists  recipe ${detail.meal.currentVersionCode} of ${m.nameAr}`);
+      continue;
     }
+    const version = await call('POST', `/api/kitchen/meals/${mealId}/recipe-versions`, {
+      token, body: { nameAr: `وصفة ${m.nameAr}`, mode: 'PerBatch', yieldServings: m.yieldServings, copyFromVersionId: null },
+    });
+    for (const ing of m.ingredients) {
+      const itemId = productIds[ing.sku] ?? fail(`unknown ingredient sku ${ing.sku}`);
+      await call('POST', `/api/kitchen/recipe-versions/${version.id}/ingredients`, {
+        token, body: { itemId, uomId: null, qty: ing.quantityPerYield, notes: null },
+      });
+    }
+    await call('POST', `/api/kitchen/recipe-versions/${version.id}/activate`, { token });
+    log(`created recipe (${m.ingredients.length} ingredients) for ${m.nameAr}`);
   }
 
-  // Scopes
   const users = readKproof('users.json').users;
   const userFor = (role) => users.find((u) => u.role === role) ?? fail(`no KPROOF user for role ${role}`);
   const scopes = readKproof('scopes.json');

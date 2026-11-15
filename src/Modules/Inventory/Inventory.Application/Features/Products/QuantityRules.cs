@@ -18,6 +18,9 @@ internal static class QuantityRules
         quantity == decimal.Truncate(quantity)
         || await db.UnitsOfMeasure.Where(u => u.Id == unitOfMeasureId).Select(u => u.AllowsFractions).FirstOrDefaultAsync(ct);
 
+    /// <summary>RVF-LOW (A6): the same rule when the caller already read the unit's <c>AllowsFractions</c>.</summary>
+    public static bool IsAllowed(bool allowsFractions, decimal quantity) => allowsFractions || quantity == decimal.Truncate(quantity);
+
     /// <summary>By the product's DEFAULT unit (purchase-order lines and other one-unit-per-item paths). No default unit =
     /// whole numbers only.</summary>
     public static async Task<bool> IsAllowedAsync(InventoryDbContext db, Guid productId, decimal quantity, CancellationToken ct)
@@ -27,9 +30,9 @@ internal static class QuantityRules
             return true;
         }
 
-        return await db.Products
+        return await db.Items
             .Where(p => p.Id == productId)
-            .Join(db.UnitsOfMeasure, p => p.UnitOfMeasureId, u => (Guid?)u.Id, (p, u) => u.AllowsFractions)
+            .Join(db.UnitsOfMeasure, p => p.StockUomId, u => u.Id, (p, u) => u.AllowsFractions)
             .FirstOrDefaultAsync(ct);
     }
 }

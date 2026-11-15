@@ -1,0 +1,134 @@
+using Inventory.Contracts;
+using Inventory.Contracts.Kitchen;
+using Kitchen.Domain.Enums;
+using Kitchen.Domain.Lines;
+using Kitchen.Domain.Requests;
+using Kitchen.Infrastructure.Access;
+using Microsoft.EntityFrameworkCore;
+
+namespace Kitchen.Infrastructure.Lines;
+
+/// <summary>One item of a line's supply picture (stock units).</summary>
+internal sealed record LineItemSupply(
+    Guid ItemId, decimal Required, decimal Consumed, decimal Retained, decimal Pending, decimal Deficit, decimal FreeShared, decimal FromShared,
+    decimal Need)
+{
+    /// <summary>Everything still needed is either retained or can be taken from shared stock now.</summary>
+    public bool Covered => Deficit <= FreeShared;
+}
+
+/// <summary>The supply picture of one line: its items, whether it can start, and whether a purchase is still open for it.</summary>
+internal sealed record LineSupplyState(Guid LineId, IReadOnlyList<LineItemSupply> Items, bool HasOpenPurchase)
+{
+    public bool Covered => Items.All(i => i.Covered);
+}
+
+/// <summary>
+/// KV2-K6 (BRD SU-1, SU-5, SU-6, PQ-6, plan §C.3): the ONE allocation of a kitchen's shared stock among its open approved lines
+/// (FIFO by approval) and the line statuses that follow from it.
+/// <list type="bullet">
+/// <item>Deficit = required − consumed − retained; a line takes shared stock for its deficit in approval order - fully when it
+/// is covered (it can start), else only for what its open supplies won't bring.</item>
+/// <item>Need (what a new material request must still ask for) = max(0, deficit − pending − the shared stock it gets).</item>
+/// <item>Status of an approved line with no run: Ready when covered; AwaitingPurchase when a purchase is open for it;
+/// MaterialsRejected when its last request was rejected and nothing is on its way; else AwaitingMaterials. A line with runs
+/// keeps its own status (PartiallyProduced / ToClose - the run decides).</item>
+/// </list>
+/// <para>Readiness lock: <see cref="RefreshAsync"/> runs only under a caller that holds <see cref="KitchenReadinessLock"/> for
+/// the kitchen (check-readiness-lock lists it as a trigger).</para>
+/// <para><b>AMS0002 (non-handler list):</b> one kitchen the caller already passed its kitchen gate for.</para>
+/// </summary>
+internal static class LineReadiness
+{
+#pragma warning disable AMS0002 // one kitchen the caller already passed its gate for (see the class doc)
+    /// <summary>The supply picture of every open approved line of the kitchen, plus <paramref name="extraLine"/> (a line not
+    /// approved yet, planned from <paramref name="extraRequirement"/>) taken last.</summary>
+    public static async Task<Dictionary<Guid, LineSupplyState>> AllocateAsync(
+        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, Guid kitchenId, Guid storeWarehouseId,
+        Guid? extraLine, IReadOnlyDictionary<Guid, decimal>? extraRequirement, CancellationToken ct)
+    {
+        List<ProductionLine> lines = await LineMaterials.OpenApprovedLinesAsync(db, kitchenId, ct);
+        List<Guid> ids = [.. lines.Select(l => l.Id)];
+        if (extraLine is { } x && !ids.Contains(x))
+        {
+            ids.Add(x);
+        }
+
+        var required = (await LineMaterials.IngredientsAsync(db, ids, ct))
+            .GroupBy(i => i.LineId)
+            .ToDictionary(g => g.Key, g => g.GroupBy(i => i.ItemId).ToDictionary(i => i.Key, i => i.Sum(r => r.PlannedTotal)));
+        if (extraLine is { } e && extraRequirement is not null && !required.ContainsKey(e))
+        {
+            required[e] = new Dictionary<Guid, decimal>(extraRequirement);
+        }
+
+        Dictionary<(Guid, Guid), LineItemBalance> balances = (await LineMaterials.BalancesAsync(db, ids, ct)).ToDictionary(b => (b.LineId, b.ItemId));
+        List<LinePending> pendingRows = await LineMaterials.PendingAsync(db, stock, purchaseOrders, ids, ct);
+        Dictionary<(Guid, Guid), LinePending> pending = pendingRows.ToDictionary(p => (p.LineId, p.ItemId));
+        Dictionary<Guid, decimal> shared = await LineMaterials.SharedAsync(db, stock, kitchenId, storeWarehouseId, ct);
+
+        Dictionary<Guid, LineSupplyState> result = [];
+        foreach (Guid lineId in ids)
+        {
+            Dictionary<Guid, decimal> req = required.GetValueOrDefault(lineId) ?? [];
+            List<LineItemSupply> items = [];
+            foreach ((Guid item, decimal r) in req)
+            {
+                LineItemBalance? b = balances.GetValueOrDefault((lineId, item));
+                decimal consumed = b?.Consumed ?? 0;
+                decimal retained = Math.Max(0, b?.Retained ?? 0);
+                LinePending? p = pending.GetValueOrDefault((lineId, item));
+                decimal pend = (p?.TransferPending ?? 0) + (p?.PurchasePending ?? 0);
+                decimal deficit = Math.Max(0, r - consumed - retained);
+                decimal free = shared.GetValueOrDefault(item);
+                items.Add(new LineItemSupply(item, r, consumed, retained, pend, deficit, free, 0, 0));
+            }
+
+            bool covered = items.All(i => i.Covered);
+            List<LineItemSupply> final = [];
+            foreach (LineItemSupply i in items)
+            {
+                decimal take = covered ? i.Deficit : Math.Min(i.FreeShared, Math.Max(0, i.Deficit - i.Pending));
+                shared[i.ItemId] = Math.Max(0, i.FreeShared - take);
+                final.Add(i with { FromShared = take, Need = Math.Max(0, i.Deficit - i.Pending - take) });
+            }
+
+            result[lineId] = new LineSupplyState(lineId, final, pendingRows.Any(p => p.LineId == lineId && p.HasOpenPurchase));
+        }
+
+        return result;
+    }
+
+    /// <summary>Re-derives the status of every open approved line of the kitchen that has not run yet (SU-5). Does not save.</summary>
+    public static async Task RefreshAsync(
+        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, Guid kitchenId, CancellationToken ct)
+    {
+        KitchenStoreInfo? store = await stock.GetStoreAsync(kitchenId, ct);
+        if (store is null)
+        {
+            return;
+        }
+
+        await db.SaveChangesAsync(ct);
+        Dictionary<Guid, LineSupplyState> states = await AllocateAsync(db, stock, purchaseOrders, kitchenId, store.WarehouseId, null, null, ct);
+        List<Guid> ids = [.. states.Keys];
+        List<ProductionLine> lines = await db.ProductionLines.Where(l => ids.Contains(l.Id) && l.RunCount == 0).ToListAsync(ct);
+        var requests = await db.MaterialRequests.AsNoTracking()
+            .Where(r => r.LineId != null && ids.Contains(r.LineId.Value))
+            .Select(r => new { LineId = r.LineId!.Value, r.CreatedAtUtc, r.Id, r.Status })
+            .ToListAsync(ct);
+        HashSet<Guid> rejected = [.. requests.GroupBy(r => r.LineId)
+            .Where(g => g.OrderByDescending(r => r.CreatedAtUtc).ThenByDescending(r => r.Id).First().Status == MaterialRequestStatus.Rejected)
+            .Select(g => g.Key)];
+        foreach (ProductionLine line in lines)
+        {
+            LineSupplyState s = states[line.Id];
+            ProductionLineStatus to = s.Covered ? ProductionLineStatus.Ready
+                : s.HasOpenPurchase ? ProductionLineStatus.AwaitingPurchase
+                : rejected.Contains(line.Id) && s.Items.All(i => i.Pending == 0) ? ProductionLineStatus.MaterialsRejected
+                : ProductionLineStatus.AwaitingMaterials;
+            line.ChangeStatus(to, null, bySystem: true);
+        }
+    }
+#pragma warning restore AMS0002
+}

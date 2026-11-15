@@ -6,7 +6,8 @@ namespace Kitchen.Contracts.Lookups;
 /// <c>Inventory.Contracts.ProductRef</c>-derived pickers elsewhere in this port - ids-mode must be
 /// able to signal a deactivated product back to the caller (a recipe/request/stock row referencing
 /// one).</summary>
-public sealed record ProductLookupItem(Guid Id, string Sku, string NameAr, string UnitNameAr, bool AllowsFractions, bool IsActive);
+/// <summary>KW2: <see cref="StockUomId"/> and <see cref="IsTemplate"/> appended (a recipe ingredient's unit picker; a template is never stocked).</summary>
+public sealed record ProductLookupItem(Guid Id, string Sku, string NameAr, string UnitNameAr, bool AllowsFractions, bool IsActive, Guid? StockUomId = null, bool IsTemplate = false);
 
 /// <summary>KS-A1: <see cref="KitchenId"/> appended - set for a kitchen store.</summary>
 public sealed record WarehouseLookupItem(Guid Id, string Code, string NameAr, bool IsActive, Guid? KitchenId = null);

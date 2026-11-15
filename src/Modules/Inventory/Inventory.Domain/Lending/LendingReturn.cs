@@ -208,8 +208,8 @@ internal sealed class RetirementRequest : Entity, IAuditable
     }
 }
 
-/// <summary>A unit line (<see cref="UnitId"/>) XOR a quantity line (<see cref="ProductId"/> + <see cref="BatchId"/> +
-/// <see cref="Quantity"/>) - the ERD CHECK. <see cref="PreviousUnitStatus"/> restores the unit on reject.</summary>
+/// <summary>A unit line (<see cref="UnitId"/>) XOR a quantity line (<see cref="ProductId"/> (column ItemId) +
+/// <see cref="Quantity"/>) - the ERD CHECK (INV3: no batch). <see cref="PreviousUnitStatus"/> restores the unit on reject.</summary>
 internal sealed class RetirementRequestItem : Entity
 {
     private RetirementRequestItem()
@@ -219,13 +219,13 @@ internal sealed class RetirementRequestItem : Entity
     public Guid RequestId { get; private set; }
     public Guid? UnitId { get; private set; }
     public Guid? ProductId { get; private set; }
-    public Guid? BatchId { get; private set; }
     public decimal? Quantity { get; private set; }
     public LendableUnitStatus? PreviousUnitStatus { get; private set; }
 
     /// <summary>The unit's warehouse when requested (null for a lost unit) - restores it on reject.</summary>
     public Guid? PreviousWarehouseId { get; private set; }
 
+    /// <summary>INV3: the item's valuation rate when requested (column ValuationRateSnapshot).</summary>
     public decimal? UnitValueSnapshot { get; private set; }
 
     public static Result<RetirementRequestItem> ForUnit(Guid requestId, Guid unitId, LendableUnitStatus previous, Guid? previousWarehouseId, decimal? value)
@@ -245,9 +245,9 @@ internal sealed class RetirementRequestItem : Entity
         };
     }
 
-    public static Result<RetirementRequestItem> ForQuantity(Guid requestId, Guid productId, Guid batchId, decimal quantity, decimal? value)
+    public static Result<RetirementRequestItem> ForQuantity(Guid requestId, Guid productId, decimal quantity, decimal? value)
     {
-        if (requestId == Guid.Empty || productId == Guid.Empty || batchId == Guid.Empty)
+        if (requestId == Guid.Empty || productId == Guid.Empty)
         {
             return DomainErrors.IdRequired;
         }
@@ -257,60 +257,6 @@ internal sealed class RetirementRequestItem : Entity
             return DomainErrors.ValueOutOfRange;
         }
 
-        return new RetirementRequestItem { RequestId = requestId, ProductId = productId, BatchId = batchId, Quantity = quantity, UnitValueSnapshot = value };
+        return new RetirementRequestItem { RequestId = requestId, ProductId = productId, Quantity = quantity, UnitValueSnapshot = value };
     }
-}
-
-/// <summary>D-L7: the signed pledge «إقرار», return photos, committee minutes. The <c>DistributionProofFile</c> shape:
-/// metadata only, the file through <c>IFileStorage</c>, removal is a soft flag (BR-007).</summary>
-internal sealed class LendingAttachment : Entity, IAuditable
-{
-    private LendingAttachment()
-    {
-    }
-
-    public LendingAttachmentOwner OwnerType { get; private set; }
-    public Guid OwnerId { get; private set; }
-    public LendingAttachmentKind Kind { get; private set; }
-    public string OriginalName { get; private set; } = null!;
-    public string RelativePath { get; private set; } = null!;
-    public string ContentType { get; private set; } = null!;
-    public long SizeBytes { get; private set; }
-    public string Sha256 { get; private set; } = null!;
-    public Guid UploadedByEmployeeId { get; private set; }
-
-    public static Result<LendingAttachment> Create(
-        LendingAttachmentOwner ownerType, Guid ownerId, LendingAttachmentKind kind, string originalName, string relativePath,
-        string contentType, long sizeBytes, string sha256, Guid uploadedBy)
-    {
-        if (ownerId == Guid.Empty || uploadedBy == Guid.Empty)
-        {
-            return DomainErrors.IdRequired;
-        }
-
-        if (DomainErrors.Blank(originalName))
-        {
-            return DomainErrors.NameRequired;
-        }
-
-        if (DomainErrors.Blank(relativePath) || DomainErrors.Blank(contentType) || DomainErrors.Blank(sha256))
-        {
-            return DomainErrors.ValueRequired;
-        }
-
-        return new LendingAttachment
-        {
-            OwnerType = ownerType,
-            OwnerId = ownerId,
-            Kind = kind,
-            OriginalName = originalName,
-            RelativePath = relativePath,
-            ContentType = contentType,
-            SizeBytes = sizeBytes,
-            Sha256 = sha256,
-            UploadedByEmployeeId = uploadedBy,
-        };
-    }
-
-    public void MarkRemoved() => SetActive(false);
 }

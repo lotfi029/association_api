@@ -374,7 +374,7 @@
     <value>كميات الوجبات هي حصص كاملة.</value>
   </data>
   <data name="Plan.NotFound" xml:space="preserve">
-    <value>لم يتم العثور على خطة الإنتاج.</value>
+    <value>الخطة التشغيلية غير موجودة.</value>
   </data>
   <data name="Plan.Closed" xml:space="preserve">
     <value>هذه الخطة مغلقة.</value>
@@ -2160,5 +2160,551 @@
   </data>
   <data name="Warehouse.KeeperEmployeeNotFound" xml:space="preserve">
     <value>الموظف غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Request.InvalidBody" xml:space="preserve">
+    <value>محتوى الطلب غير صالح: تحقق من أنواع الحقول وقيمها.</value>
+  </data>
+  <data name="Batch.UntrackedNumber" xml:space="preserve">
+    <value>هذا الصنف لا يتتبع أرقام الدفعات؛ اختر الدفعة نفسها لعرض حركتها.</value>
+  </data>
+  <data name="Batch.AmbiguousNumber" xml:space="preserve">
+    <value>رقم الدفعة هذا يطابق {0} دفعات لهذا الصنف؛ اختر الدفعة نفسها لعرض حركتها.</value>
+  </data>
+  <data name="Item.GroupNotFound" xml:space="preserve">
+    <value>قسم الأصناف غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Item.UomNotFound" xml:space="preserve">
+    <value>الوحدة غير موجودة أو غير نشطة.</value>
+  </data>
+  <data name="Item.UomLocked" xml:space="preserve">
+    <value>تحرّك مخزون هذا الصنف؛ لا يمكن تغيير وحدة المخزون بعد الآن.</value>
+  </data>
+  <data name="Item.IsTemplate" xml:space="preserve">
+    <value>هذا صنف قالب لا يُخزَّن؛ اختر أحد متغيراته.</value>
+  </data>
+  <data name="Item.TemplateHasActiveVariants" xml:space="preserve">
+    <value>أوقف متغيرات القالب أولًا.</value>
+  </data>
+  <data name="Item.TemplateAttributesRequired" xml:space="preserve">
+    <value>القالب يحتاج سمة واحدة على الأقل.</value>
+  </data>
+  <data name="Item.LendableLocked" xml:space="preserve">
+    <value>يوجد مخزون أو وحدات لهذا الصنف؛ لا يمكن تغيير كونه صنف عهدة بعد الآن.</value>
+  </data>
+  <data name="Item.LendableNeedsWholeUnit" xml:space="preserve">
+    <value>وحدة مخزون صنف العهدة يجب ألا تقبل الكسور.</value>
+  </data>
+  <data name="Variant.TemplateRequired" xml:space="preserve">
+    <value>المتغيرات تُنشأ من صنف قالب فقط.</value>
+  </data>
+  <data name="Variant.MissingAttribute" xml:space="preserve">
+    <value>كل سمة من سمات القالب تحتاج قيمة واحدة بالضبط.</value>
+  </data>
+  <data name="Variant.ValueNotOfAttribute" xml:space="preserve">
+    <value>قيمة لا تتبع سمتها أو غير نشطة.</value>
+  </data>
+  <data name="Variant.DuplicateCombination" xml:space="preserve">
+    <value>يوجد متغير بهذه التركيبة بالفعل.</value>
+  </data>
+  <data name="Variant.LendableFromTemplate" xml:space="preserve">
+    <value>المتغير يأخذ صفة العهدة من قالبه؛ غيّرها من القالب.</value>
+  </data>
+  <data name="ItemAttribute.NotFound" xml:space="preserve">
+    <value>السمة غير موجودة.</value>
+  </data>
+  <data name="ItemAttribute.NameTaken" xml:space="preserve">
+    <value>توجد سمة بهذا الاسم.</value>
+  </data>
+  <data name="AttributeValue.NotFound" xml:space="preserve">
+    <value>قيمة السمة غير موجودة.</value>
+  </data>
+  <data name="AttributeValue.Duplicate" xml:space="preserve">
+    <value>لهذه السمة قيمة بنفس الاسم أو الرمز.</value>
+  </data>
+  <data name="AttributeValue.CodeLocked" xml:space="preserve">
+    <value>متغيرات تستخدم هذه القيمة؛ لا يمكن تغيير رمزها.</value>
+  </data>
+  <data name="UomConversion.NotFound" xml:space="preserve">
+    <value>التحويل غير موجود.</value>
+  </data>
+  <data name="UomConversion.SameUnit" xml:space="preserve">
+    <value>التحويل يكون بين وحدتين مختلفتين.</value>
+  </data>
+  <data name="UomConversion.Duplicate" xml:space="preserve">
+    <value>يوجد تحويل بين هاتين الوحدتين (في أي اتجاه).</value>
+  </data>
+  <data name="Uom.NoConversion" xml:space="preserve">
+    <value>لا يوجد تحويل من هذه الوحدة إلى وحدة مخزون الصنف.</value>
+  </data>
+  <data name="Uom.FractionNotAllowed" xml:space="preserve">
+    <value>هذه الوحدة لا تقبل الكسور.</value>
+  </data>
+  <data name="Uom.InUse" xml:space="preserve">
+    <value>هذه الوحدة وحدة مخزون لصنف؛ لا يمكن إيقافها.</value>
+  </data>
+  <data name="ItemUom.IsStockUnit" xml:space="preserve">
+    <value>وحدة المخزون لا تحتاج تحويلًا.</value>
+  </data>
+  <data name="ItemUom.Duplicate" xml:space="preserve">
+    <value>للصنف تحويل لهذه الوحدة بالفعل.</value>
+  </data>
+  <data name="ItemUom.NotFound" xml:space="preserve">
+    <value>لا يوجد للصنف تحويل لهذه الوحدة.</value>
+  </data>
+  <data name="Stock.Insufficient" xml:space="preserve">
+    <value>الرصيد غير كافٍ من {0} في {1}: المتاح {2}، والمطلوب {3}.</value>
+  </data>
+  <data name="Doc.NotFound" xml:space="preserve">
+    <value>المستند غير موجود.</value>
+  </data>
+  <data name="Doc.NotDraft" xml:space="preserve">
+    <value>لا يمكن تعديل المستند إلا وهو مسودة.</value>
+  </data>
+  <data name="Doc.NotSubmitted" xml:space="preserve">
+    <value>هذا الإجراء لمستند معتمد فقط.</value>
+  </data>
+  <data name="Doc.NotCancelled" xml:space="preserve">
+    <value>لا يُعدَّل إلا مستند ملغى.</value>
+  </data>
+  <data name="Doc.NotInTransit" xml:space="preserve">
+    <value>التحويل ليس في الطريق.</value>
+  </data>
+  <data name="Doc.NoLines" xml:space="preserve">
+    <value>المستند بلا بنود.</value>
+  </data>
+  <data name="Doc.DuplicateItem" xml:space="preserve">
+    <value>الصنف مكرر في بندين.</value>
+  </data>
+  <data name="Doc.HasReturns" xml:space="preserve">
+    <value>يوجد مرتجع معتمد على هذا المستند؛ ألغِه أولًا.</value>
+  </data>
+  <data name="Doc.AlreadyAmended" xml:space="preserve">
+    <value>عُدِّل هذا المستند من قبل.</value>
+  </data>
+  <data name="Doc.TypeMismatch" xml:space="preserve">
+    <value>هذا الإجراء لا يناسب نوع المستند.</value>
+  </data>
+  <data name="Doc.WarehouseRequired" xml:space="preserve">
+    <value>حدد مخزن المستند.</value>
+  </data>
+  <data name="Doc.ReasonRequired" xml:space="preserve">
+    <value>السبب مطلوب.</value>
+  </data>
+  <data name="Doc.PostingDateInFuture" xml:space="preserve">
+    <value>لا يمكن أن يكون تاريخ القيد في المستقبل.</value>
+  </data>
+  <data name="Doc.LineNotFound" xml:space="preserve">
+    <value>البند غير موجود.</value>
+  </data>
+  <data name="Doc.ItemInactive" xml:space="preserve">
+    <value>الصنف غير نشط.</value>
+  </data>
+  <data name="OpeningBalance.ItemHasHistory" xml:space="preserve">
+    <value>للصنف حركات سابقة في هذا المخزن.</value>
+  </data>
+  <data name="Receipt.SupplierRequired" xml:space="preserve">
+    <value>حدد المورد أو المتبرع في إذن الاستلام.</value>
+  </data>
+  <data name="Supplier.Inactive" xml:space="preserve">
+    <value>المورد غير نشط.</value>
+  </data>
+  <data name="Receipt.SupplierNotVendor" xml:space="preserve">
+    <value>الشراء يكون من مورد.</value>
+  </data>
+  <data name="Receipt.SupplierIsVendor" xml:space="preserve">
+    <value>التبرع يكون من متبرع لا من مورد.</value>
+  </data>
+  <data name="Receipt.DonationRateRequired" xml:space="preserve">
+    <value>بند التبرع يحتاج قيمته التقديرية (أكبر من صفر).</value>
+  </data>
+  <data name="Receipt.RateRequired" xml:space="preserve">
+    <value>بند الاستلام يحتاج سعره.</value>
+  </data>
+  <data name="Receipt.PurchaseOrderMismatch" xml:space="preserve">
+    <value>أمر الشراء غير مفتوح لهذا المخزن وهذا المورد.</value>
+  </data>
+  <data name="Receipt.ExceedsPo" xml:space="preserve">
+    <value>الكمية المستلمة أكبر من المتبقي في أمر الشراء.</value>
+  </data>
+  <data name="Receipt.SerialCountMismatch" xml:space="preserve">
+    <value>صنف الإعارة يحتاج رقمًا تسلسليًا لكل وحدة (أو الترقيم التلقائي).</value>
+  </data>
+  <data name="Receipt.UnitsInUse" xml:space="preserve">
+    <value>وحدات هذا المستند نُقلت أو أُعيرت؛ لا يمكن إلغاؤه.</value>
+  </data>
+  <data name="Issue.FamilyRequired" xml:space="preserve">
+    <value>الصرف لمستفيد يحتاج تحديد المستفيد.</value>
+  </data>
+  <data name="Issue.FamilyNotFound" xml:space="preserve">
+    <value>المستفيد غير موجود.</value>
+  </data>
+  <data name="Family.Inactive" xml:space="preserve">
+    <value>المستفيد غير نشط.</value>
+  </data>
+  <data name="Issue.BeneficiaryNotInFamily" xml:space="preserve">
+    <value>الفرد ليس من أفراد هذا المستفيد.</value>
+  </data>
+  <data name="Issue.KitchenNotAvailable" xml:space="preserve">
+    <value>الصرف للمطبخ غير متاح بعد.</value>
+  </data>
+  <data name="Issue.ProofRequired" xml:space="preserve">
+    <value>أرفق إثبات الاستلام قبل الاعتماد.</value>
+  </data>
+  <data name="Issue.ItemIsLendable" xml:space="preserve">
+    <value>صنف الإعارة يُعار ولا يُصرف.</value>
+  </data>
+  <data name="Transfer.SameWarehouse" xml:space="preserve">
+    <value>يجب أن يختلف مخزن المصدر عن مخزن الوجهة.</value>
+  </data>
+  <data name="Transfer.ShortfallReasonRequired" xml:space="preserve">
+    <value>السبب مطلوب عند استلام أقل مما أُرسل.</value>
+  </data>
+  <data name="Transfer.ReceivedExceedsSent" xml:space="preserve">
+    <value>المستلم أكبر مما أُرسل.</value>
+  </data>
+  <data name="Transfer.UnitsRequired" xml:space="preserve">
+    <value>صنف الإعارة يُنقل بوحدات مختارة: وحدة لكل كمية، متاحة في مخزن المصدر.</value>
+  </data>
+  <data name="Transfer.LendingOneStepOnly" xml:space="preserve">
+    <value>وحدات الإعارة تُنقل فقط بين مخازن لا تشترط الاستلام.</value>
+  </data>
+  <data name="Transfer.NotTwoStep" xml:space="preserve">
+    <value>مخزن الوجهة لا يشترط الاستلام؛ اعتمد التحويل مباشرة.</value>
+  </data>
+  <data name="Transfer.TwoStep" xml:space="preserve">
+    <value>مخزن الوجهة يشترط الاستلام؛ أرسل التحويل.</value>
+  </data>
+  <data name="Adjustment.ItemIsLendable" xml:space="preserve">
+    <value>صنف الإعارة يُسوّى بالتكهين أو «عُثر عليه» أو برصيد افتتاحي.</value>
+  </data>
+  <data name="Adjustment.StockChanged" xml:space="preserve">
+    <value>تحرك الرصيد بعد تحميل البنود؛ حمّلها من جديد.</value>
+  </data>
+  <data name="Adjustment.NeedsApproval" xml:space="preserve">
+    <value>قيمة هذه التسوية أعلى من حد الاعتماد.</value>
+  </data>
+  <data name="Adjustment.CountedRequired" xml:space="preserve">
+    <value>أدخل كمية معدودة واحدة على الأقل.</value>
+  </data>
+  <data name="Return.ExceedsOriginal" xml:space="preserve">
+    <value>الكمية المرتجعة أكبر من المتبقي في المستند الأصلي.</value>
+  </data>
+  <data name="Return.ItemIsLendable" xml:space="preserve">
+    <value>صنف الإعارة يُرد للمتبرع عن طريق التكهين.</value>
+  </data>
+  <data name="Return.LineNotOnOriginal" xml:space="preserve">
+    <value>بند المرتجع يجب أن يشير إلى بند في المستند الأصلي.</value>
+  </data>
+  <data name="Doc.AttachmentNotFound" xml:space="preserve">
+    <value>المرفق غير موجود.</value>
+  </data>
+  <data name="Doc.AttachmentContentMismatch" xml:space="preserve">
+    <value>محتوى الملف لا يطابق امتداده.</value>
+  </data>
+  <data name="Doc.AttachmentNotAllowed" xml:space="preserve">
+    <value>يُضاف إثبات الاستلام أو يُحذف والمستند مسودة فقط.</value>
+  </data>
+  <data name="Issue.FromKitchenStore" xml:space="preserve">
+    <value>لا يُصرف لمستفيد من مخزن مطبخ.</value>
+  </data>
+  <data name="Doc.Stale" xml:space="preserve">
+    <value>تم تعديل المستند من مستخدم آخر — أعد تحميله ثم أعد التعديل.</value>
+  </data>
+  <data name="Doc.VersionInvalid" xml:space="preserve">
+    <value>رقم نسخة المستند غير صالح.</value>
+  </data>
+  <data name="Delete.CascadeRequired" xml:space="preserve">
+    <value>هذا الحذف يحذف سجلات مرتبطة أيضًا - أكّد «حذف المرتبطات أيضًا».</value>
+  </data>
+  <data name="Delete.PlanChanged" xml:space="preserve">
+    <value>تغيّر ما سيحذفه هذا الإجراء منذ المعاينة - راجع المعاينة الجديدة.</value>
+  </data>
+  <data name="Delete.ReasonRequired" xml:space="preserve">
+    <value>سبب الحذف مطلوب.</value>
+  </data>
+  <data name="Delete.SeasonClosed" xml:space="preserve">
+    <value>الموسم مغلق.</value>
+  </data>
+  <data name="Delete.StockUsedElsewhere" xml:space="preserve">
+    <value>المواد استُهلكت في البند {0} - احذف تشغيلته أو اعكسها أولًا.</value>
+  </data>
+  <data name="Delete.WithEffectsRequired" xml:space="preserve">
+    <value>هذا الحذف يُلغي مستندات مخزون - يحتاج صلاحية «حذف مع الآثار».</value>
+  </data>
+  <data name="Destination.Inactive" xml:space="preserve">
+    <value>جهة التوزيع غير نشطة.</value>
+  </data>
+  <data name="Destination.NotFound" xml:space="preserve">
+    <value>جهة التوزيع غير موجودة.</value>
+  </data>
+  <data name="KitchenReturn.NoLines" xml:space="preserve">
+    <value>المرتجع لا يحتوي على أصناف.</value>
+  </data>
+  <data name="KitchenReturn.NotFound" xml:space="preserve">
+    <value>مرتجع المطبخ غير موجود.</value>
+  </data>
+  <data name="KitchenStock.StoreMissing" xml:space="preserve">
+    <value>لا يوجد مخزن مطبخ لهذا المطبخ.</value>
+  </data>
+  <data name="Line.CloseReasonRequired" xml:space="preserve">
+    <value>سبب الإغلاق الناقص مطلوب.</value>
+  </data>
+  <data name="Line.ExtrasPending" xml:space="preserve">
+    <value>مادة إضافية لهذا البند ما زالت بانتظار الاعتماد.</value>
+  </data>
+  <data name="Line.HasRuns" xml:space="preserve">
+    <value>للبند تشغيلات مؤكدة.</value>
+  </data>
+  <data name="Line.MealInactive" xml:space="preserve">
+    <value>لا يمكن طلب وجبة غير نشطة.</value>
+  </data>
+  <data name="Line.NoRecipe" xml:space="preserve">
+    <value>الوجبة ليس لها إصدار وصفة نشط.</value>
+  </data>
+  <data name="Line.NotDraft" xml:space="preserve">
+    <value>لا يمكن تعديل البند بهذه الطريقة إلا وهو مسودة.</value>
+  </data>
+  <data name="Line.NotFound" xml:space="preserve">
+    <value>بند الإنتاج غير موجود.</value>
+  </data>
+  <data name="Line.NotOpen" xml:space="preserve">
+    <value>بند الإنتاج مغلق أو ملغى.</value>
+  </data>
+  <data name="Line.NothingRetained" xml:space="preserve">
+    <value>لا توجد مواد محتجزة لهذا البند.</value>
+  </data>
+  <data name="Line.PlanLocked" xml:space="preserve">
+    <value>لا يمكن تغيير ربط الخطة بعد أول تشغيلة مؤكدة.</value>
+  </data>
+  <data name="Line.PlanMismatch" xml:space="preserve">
+    <value>الخطة التشغيلية لوجبة أو موسم آخر، أو غير مفتوحة.</value>
+  </data>
+  <data name="Line.QuantityLocked" xml:space="preserve">
+    <value>عدد الحصص المخطط مقفل بعد أول تشغيلة مؤكدة.</value>
+  </data>
+  <data name="Line.ServingsRequired" xml:space="preserve">
+    <value>عدد الحصص يجب أن يكون عددًا صحيحًا أكبر من صفر.</value>
+  </data>
+  <data name="MealDistribution.CancelReasonRequired" xml:space="preserve">
+    <value>سبب إلغاء توزيع تم صرفه مطلوب.</value>
+  </data>
+  <data name="MealDistribution.DestinationRequired" xml:space="preserve">
+    <value>اختر جهة التوزيع.</value>
+  </data>
+  <data name="MealDistribution.InvalidTransition" xml:space="preserve">
+    <value>لا يمكن تنفيذ هذا الإجراء على التوزيع في حالته الحالية.</value>
+  </data>
+  <data name="MealDistribution.OverrideBatchInvalid" xml:space="preserve">
+    <value>الدفعة المختارة ليست لهذه الوجبة أو منتهية أو حصصها غير كافية.</value>
+  </data>
+  <data name="MealDistribution.QuantityMustBePositive" xml:space="preserve">
+    <value>عدد الحصص يجب أن يكون عددًا صحيحًا أكبر من صفر.</value>
+  </data>
+  <data name="MealDistribution.RecipientNoteRequired" xml:space="preserve">
+    <value>التوزيع الجماعي يحتاج وصفًا لمن استلم.</value>
+  </data>
+  <data name="MealDistribution.ShortfallReasonRequired" xml:space="preserve">
+    <value>سبب النقص مطلوب عند تسليم حصص أقل من المصروف.</value>
+  </data>
+  <data name="MealPlan.Exists" xml:space="preserve">
+    <value>للوجبة خطة في هذا الموسم بالفعل.</value>
+  </data>
+  <data name="MealPlan.NotFound" xml:space="preserve">
+    <value>خطة الوجبة غير موجودة.</value>
+  </data>
+  <data name="MealPlan.ReasonRequired" xml:space="preserve">
+    <value>سبب تغيير المستهدف مطلوب.</value>
+  </data>
+  <data name="MealPlan.TargetInvalid" xml:space="preserve">
+    <value>المستهدف يجب أن يكون عددًا صحيحًا أكبر من صفر أو فارغًا.</value>
+  </data>
+  <data name="Plan.CancelReasonRequired" xml:space="preserve">
+    <value>سبب إلغاء الخطة مطلوب.</value>
+  </data>
+  <data name="Plan.InvalidDates" xml:space="preserve">
+    <value>تاريخ نهاية الخطة يجب أن يكون في يوم بدايتها أو بعده.</value>
+  </data>
+  <data name="Plan.InvalidTransition" xml:space="preserve">
+    <value>لا يمكن نقل الخطة إلى هذه الحالة من حالتها الحالية.</value>
+  </data>
+  <data name="Plan.MissedReasonNotAllowed" xml:space="preserve">
+    <value>سبب الفائت يخص خطة مغلقة أو ملغاة بها حصص فائتة فقط.</value>
+  </data>
+  <data name="Plan.NotEditable" xml:space="preserve">
+    <value>لا يمكن تعديل خطة مكتملة أو مغلقة أو ملغاة.</value>
+  </data>
+  <data name="Plan.QuantityLocked" xml:space="preserve">
+    <value>يمكن تعديل تواريخ الخطة قيد التنفيذ فقط.</value>
+  </data>
+  <data name="Plan.QuantityRequired" xml:space="preserve">
+    <value>الكمية المخططة يجب أن تكون عددًا صحيحًا أكبر من صفر.</value>
+  </data>
+  <data name="Plan.SeasonClosed" xml:space="preserve">
+    <value>الموسم مغلق وخططه نهائية.</value>
+  </data>
+  <data name="ProductionRequest.NoLines" xml:space="preserve">
+    <value>طلب الإنتاج لا يحتوي على بنود.</value>
+  </data>
+  <data name="ProductionRequest.NotFound" xml:space="preserve">
+    <value>طلب الإنتاج غير موجود.</value>
+  </data>
+  <data name="ProductionRequest.PeriodInvalid" xml:space="preserve">
+    <value>نهاية فترة الإنتاج يجب أن تكون في يوم بدايتها أو بعده.</value>
+  </data>
+  <data name="ProductionRequest.SeasonNotActive" xml:space="preserve">
+    <value>الموسم غير نشط في هذا المطبخ.</value>
+  </data>
+  <data name="ProductionRequest.SeasonRequired" xml:space="preserve">
+    <value>لا يوجد موسم نشط للمطبخ - اختر موسمًا.</value>
+  </data>
+  <data name="Recipe.DuplicateIngredient" xml:space="preserve">
+    <value>الصنف موجود بالفعل في هذا الإصدار.</value>
+  </data>
+  <data name="Recipe.Frozen" xml:space="preserve">
+    <value>هذا الإصدار مستخدم في الإنتاج ومجمّد - أنشئ إصدارًا جديدًا.</value>
+  </data>
+  <data name="Recipe.NoIngredients" xml:space="preserve">
+    <value>إصدار الوصفة بلا مكونات.</value>
+  </data>
+  <data name="Recipe.NotFound" xml:space="preserve">
+    <value>إصدار الوصفة غير موجود.</value>
+  </data>
+  <data name="Recipe.QuantityRequired" xml:space="preserve">
+    <value>كمية المكوّن يجب أن تكون أكبر من صفر.</value>
+  </data>
+  <data name="Recipe.YieldRequired" xml:space="preserve">
+    <value>الوصفة بالدفعة تحتاج حجم دفعة أكبر من صفر.</value>
+  </data>
+  <data name="Request.QuantityMustBePositive" xml:space="preserve">
+    <value>الكمية المطلوبة يجب أن تكون أكبر من صفر.</value>
+  </data>
+  <data name="Return.ExceedsLineBalance" xml:space="preserve">
+    <value>أكثر مما يحتجزه البند من {0}: المحتجز {1}.</value>
+  </data>
+  <data name="Return.ExceedsShared" xml:space="preserve">
+    <value>أكثر من الرصيد المشترك في مخزن المطبخ من {0}: {1}.</value>
+  </data>
+  <data name="Run.ExceedsAvailable" xml:space="preserve">
+    <value>لا يكفي {0} في مخزن المطبخ: المطلوب {1}، المتاح {2}.</value>
+  </data>
+  <data name="Run.ExceedsMaxProducible" xml:space="preserve">
+    <value>أقصى ما يمكن إنتاجه مما هو متاح {0} حصة.</value>
+  </data>
+  <data name="Run.LineNotProducible" xml:space="preserve">
+    <value>البند غير جاهز للإنتاج.</value>
+  </data>
+  <data name="Run.NotFound" xml:space="preserve">
+    <value>تشغيلة الإنتاج غير موجودة.</value>
+  </data>
+  <data name="Run.ServingsRequired" xml:space="preserve">
+    <value>عدد الحصص يجب أن يكون عددًا صحيحًا أكبر من صفر.</value>
+  </data>
+  <data name="Run.TimesInvalid" xml:space="preserve">
+    <value>وقت نهاية التشغيلة يجب أن يكون بعد وقت بدايتها.</value>
+  </data>
+  <data name="Run.VarianceReasonRequired" xml:space="preserve">
+    <value>مكوّن يختلف عن المخطط فوق الحد المسموح - السبب مطلوب.</value>
+  </data>
+  <data name="Supply.NothingToRequest" xml:space="preserve">
+    <value>لا ينقص هذا البند شيء.</value>
+  </data>
+  <data name="Supply.SourceIsStore" xml:space="preserve">
+    <value>اطلب من مخزن رئيسي، لا من مخزن المطبخ.</value>
+  </data>
+  <data name="Supply.SourceRequired" xml:space="preserve">
+    <value>اختر المخزن المطلوب منه.</value>
+  </data>
+  <data name="Supply.TransferNotFound" xml:space="preserve">
+    <value>تحويل المطبخ غير موجود.</value>
+  </data>
+  <data name="Warehouse.KitchenStoreExists" xml:space="preserve">
+    <value>لهذا المطبخ مخزن مطبخ نشط بالفعل.</value>
+  </data>
+  <data name="Warehouse.KitchenStoreRequiresReceiving" xml:space="preserve">
+    <value>مخزن المطبخ يتطلب الاستلام دائمًا.</value>
+  </data>
+  <data name="KitchenStock.Insufficient" xml:space="preserve">
+    <value>مخزن المطبخ لا يحتوي على ما يكفي من {0}: المطلوب {1}، المتاح {2}.</value>
+  </data>
+  <data name="KitchenStock.LinesRequired" xml:space="preserve">
+    <value>مستند المطبخ يحتاج صنفًا واحدًا على الأقل بكمية أكبر من صفر.</value>
+  </data>
+  <data name="KitchenDev.UnknownOp" xml:space="preserve">
+    <value>عملية تطوير غير معروفة.</value>
+  </data>
+  <data name="Master.NameTaken" xml:space="preserve">
+    <value>الاسم مستخدم بالفعل.</value>
+  </data>
+  <data name="MealCategory.NotFound" xml:space="preserve">
+    <value>تصنيف الوجبة غير موجود.</value>
+  </data>
+  <data name="MealCategory.Inactive" xml:space="preserve">
+    <value>تصنيف الوجبة غير نشط.</value>
+  </data>
+  <data name="Recipe.ItemNotFound" xml:space="preserve">
+    <value>الصنف غير موجود في المخزون.</value>
+  </data>
+  <data name="Recipe.ItemInactive" xml:space="preserve">
+    <value>الصنف غير نشط.</value>
+  </data>
+  <data name="Recipe.UnitNotConvertible" xml:space="preserve">
+    <value>الوحدة لا تتحول إلى وحدة مخزون الصنف.</value>
+  </data>
+  <data name="Recipe.IngredientNotFound" xml:space="preserve">
+    <value>مكوّن الوصفة غير موجود.</value>
+  </data>
+  <data name="Season.HasProduction" xml:space="preserve">
+    <value>تم إنتاج وجبات في هذا الموسم ولا يمكن إلغاؤه - أغلقه بدلًا من ذلك.</value>
+  </data>
+  <data name="Line.NotApproved" xml:space="preserve">
+    <value>اعتمد بند الإنتاج أولًا.</value>
+  </data>
+  <data name="MealDistribution.OverrideNotPermitted" xml:space="preserve">
+    <value>اختيار الدفعة يحتاج صلاحية «اختيار دفعة غير الأقرب انتهاءً».</value>
+  </data>
+  <data name="Delete.NotFound" xml:space="preserve">
+    <value>السجل المطلوب حذفه غير موجود.</value>
+  </data>
+  <data name="Season.CarryOverInvalid" xml:space="preserve">
+    <value>لا يُرحَّل رصيد المخزن إلا إلى موسم آخر مخطط لنفس المطبخ.</value>
+  </data>
+  <data name="KitchenStock.ReturnTargetInvalid" xml:space="preserve">
+    <value>لا تُرجَع مواد المطبخ إلا إلى مخزن رئيسي نشط.</value>
+  </data>
+  <data name="Delete.OutsideScope" xml:space="preserve">
+    <value>هذا الحذف يمس سجلات مطبخ لا تديره - يحتاج مستخدمًا يدير كل المطابخ المعنية.</value>
+  </data>
+  <data name="Doc.ReturnOriginalNotSubmitted" xml:space="preserve">
+    <value>المستند الأصلي لم يعد مُعتمدًا؛ لا يمكن اعتماد المرتجع.</value>
+  </data>
+  <data name="Doc.ReturnWarehouseMismatch" xml:space="preserve">
+    <value>المرتجع يبقى على مخزن المستند الأصلي.</value>
+  </data>
+  <data name="Receipt.LineNotOnOrder" xml:space="preserve">
+    <value>سطر في الاستلام يشير إلى سطر أمر شراء آخر أو صنف آخر.</value>
+  </data>
+  <data name="Item.UomOpenWork" xml:space="preserve">
+    <value>يوجد مستند مسودة أو قيد النقل، أو أمر شراء مفتوح، على هذا الصنف؛ أنهِه أو ألغِه قبل تغيير وحدة المخزون.</value>
+  </data>
+  <data name="Adjustment.TooManyItems" xml:space="preserve">
+    <value>سيُحمَّل أكثر من 2000 صنف؛ اختر مجموعة أصناف.</value>
+  </data>
+  <data name="Request.PurchaseLive" xml:space="preserve">
+    <value>أُرسل أمر الشراء الخاص بهذا الطلب؛ لا يمكن إلغاؤه.</value>
+  </data>
+  <data name="KitchenStock.StoreMismatch" xml:space="preserve">
+    <value>هذا المخزن ليس مخزن هذا المطبخ.</value>
+  </data>
+  <data name="KitchenStock.TransferSourceInvalid" xml:space="preserve">
+    <value>التحويل إلى مخزن المطبخ يكون من مخزن رئيسي نشط.</value>
+  </data>
+  <data name="MealDistribution.ProofNotAllowed" xml:space="preserve">
+    <value>يُرفق إثبات التسليم بعد صرف التوزيع أو تسليمه.</value>
+  </data>
+  <data name="MealDistribution.ProofNotFound" xml:space="preserve">
+    <value>لا يوجد إثبات تسليم لهذا التوزيع.</value>
+  </data>
+  <data name="MealDistribution.ProofInvalid" xml:space="preserve">
+    <value>إثبات التسليم يكون ملف jpg أو jpeg أو png أو pdf غير فارغ، حتى 10 ميجابايت، ومحتواه مطابق لنوعه.</value>
   </data>
 </root>

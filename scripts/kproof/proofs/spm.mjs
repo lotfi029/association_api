@@ -290,7 +290,7 @@ export default async function spm(f) {
     ok(waitingAdmin.some((w) => w.lineId === line), 'admin (Health) sees the line');
     ok(!waitingDev.some((w) => w.lineId === line), 'the dev role (no Health) does not');
     ok(!JSON.stringify(waitingDev).includes('KPROOF-كفالة علاج'), 'no medical name anywhere in its waiting list');
-    const kAdmin = await dash(); const kDev = await api('GET', `/api/finance/sponsorships/month?fundId=${fundId}`, dev.token);
+    const kAdmin = await dash(); const kDev = await api('GET', '/api/finance/sponsorships/month', dev.token); // RVF-LOW (A3): a fund outside its scope is a 404 now; the household counts are org-wide
     eq(num(kAdmin.waitingLines) - num(kDev.waitingLines) >= 1, true, `waiting count excludes sensitive lines (${kAdmin.waitingLines} vs ${kDev.waitingLines})`);
     await expectError('POST', '/api/finance/sponsorships', dev.token, { model: 2, sponsorSupplierId: A, familyId: families[1], beneficiaryId: null, fundId, categoryId: null, monthlyAmount: 10, startMonth: cur, endMonth: null, needLineId: line, markNeedSponsored: false, notes: null }, 409, 'Sponsorship.NeedNotInFamily');
   });

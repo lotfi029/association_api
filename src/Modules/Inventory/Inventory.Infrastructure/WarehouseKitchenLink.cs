@@ -1,3 +1,4 @@
+using Inventory.Domain.Documents;
 using Inventory.Domain.Enums;
 using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -27,11 +28,10 @@ internal static class WarehouseKitchenLink
 
 #pragma warning disable AMS0002 // org-wide admin check on one named warehouse - see class doc comment
     public static async Task<bool> IsLockedAsync(InventoryDbContext db, Guid warehouseId, CancellationToken ct) =>
-        await db.Stock.AnyAsync(s => s.WarehouseId == warehouseId && s.Quantity > 0, ct)
-        // INV2-S2a (review D-4): a Draft stock entry (or an InTransit transfer) on either side of this warehouse.
-        || await db.StockEntries.AnyAsync(e => e.IsActive && (e.SourceWarehouseId == warehouseId || e.TargetWarehouseId == warehouseId)
-            && (e.Status == StockEntryStatus.Draft || e.Status == StockEntryStatus.InTransit), ct)
-        || await db.StockCounts.AnyAsync(c => c.IsActive && c.WarehouseId == warehouseId && c.Status == StockCountStatus.Draft, ct)
+        await db.StockBalances.AnyAsync(s => s.WarehouseId == warehouseId && s.ActualQty > 0, ct)
+        // INV3: a Draft document (or an InTransit transfer) on either side of this warehouse.
+        || await db.StockDocuments.AnyAsync(e => e.IsActive && (e.SourceWarehouseId == warehouseId || e.TargetWarehouseId == warehouseId)
+            && (e.Status == DocStatus.Draft || e.Status == DocStatus.InTransit), ct)
         // FIX-3 (C3): an open purchase order delivers into this warehouse - the kitchen link must not move under it.
         || await db.PurchaseOrders.AnyAsync(p => p.WarehouseId == warehouseId
             && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.Sent || p.Status == PurchaseOrderStatus.PartiallyReceived), ct);

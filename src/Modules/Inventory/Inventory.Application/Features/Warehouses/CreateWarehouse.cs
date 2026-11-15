@@ -56,8 +56,19 @@ internal sealed class CreateWarehouseHandler(InventoryDbContext db, IKitchenDire
             return warehouseResult.Error;
         }
 
+        // KV2 (BRD KC-5, R1): one store per kitchen, and a kitchen store always requires receiving (supply arrives as V3
+        // two-step transfers the kitchen confirms - SU-2).
+        if (command.KitchenId is { } storeKitchen && await db.Warehouses.AnyAsync(w => w.KitchenId == storeKitchen && w.IsActive, ct))
+        {
+            return Result.Failure<Guid>(WarehouseErrors.KitchenStoreExists);
+        }
+
         Warehouse warehouse = warehouseResult.Value!;
         warehouse.LinkToKitchen(command.KitchenId);
+        if (command.KitchenId is not null)
+        {
+            warehouse.SetRequireReceiving(true);
+        }
 
         db.Warehouses.Add(warehouse);
         await db.SaveChangesAsync(ct);

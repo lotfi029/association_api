@@ -5,110 +5,165 @@ using SharedKernel;
 
 namespace Kitchen.Domain.Requests;
 
-/// <summary>Plan §1. Status is computed from lines by the K4 handler, not stored logic here -
-/// <see cref="SetStatus"/> is the entity's own narrow setter, called by the handler after it
-/// recomputes. D-KIT-20 (owner amendment): <see cref="MaterialRequestStatus.Closed"/> is reachable
-/// only from <see cref="MaterialRequestStatus.PartiallyIssued"/>, via <see cref="Close"/>.</summary>
-internal sealed class MaterialRequest : Entity, IAuditable, ISeasonStamped
+/// <summary>
+/// KV2 (BRD SU-3): the kitchen's ask, <c>KMR_</c>. Submitting it creates a V3 two-step transfer request (ST Draft) from
+/// <see cref="SourceWarehouseId"/> into the kitchen store, carrying the line reference (SU-2). Draft → Submitted →
+/// PartiallyFulfilled → Fulfilled, or Rejected / Cancelled / Closed.
+/// </summary>
+internal sealed class MaterialRequest : Entity, IAuditable, IKitchenScoped
 {
     private MaterialRequest()
     {
     }
 
-    private MaterialRequest(
-        string number, Guid kitchenId, DateOnly neededBy, Guid? sourcePlanId, MaterialRequestPurpose purpose, Guid? sourcePurchaseOrderId)
-    {
-        Number = number;
-        KitchenId = kitchenId;
-        NeededBy = neededBy;
-        Status = MaterialRequestStatus.Draft;
-        SourcePlanId = sourcePlanId;
-        Purpose = purpose;
-        SourcePurchaseOrderId = sourcePurchaseOrderId;
-    }
-
     public string Number { get; private set; } = null!;
     public Guid KitchenId { get; private set; }
-
-    /// <summary>SE-A1 (N3): the kitchen's Active season when this was created (stamped by
-    /// <c>KitchenDbContext</c>); null only for rows the backfill could not place.</summary>
-    public Guid? SeasonId { get; private set; }
-
-    public void StampSeason(Guid seasonId) => SeasonId = seasonId;
+    public Guid SeasonId { get; private set; }
+    public Guid? LineId { get; private set; }
+    public Guid? ExtraId { get; private set; }
+    public Guid SourceWarehouseId { get; private set; }
     public DateOnly NeededBy { get; private set; }
     public MaterialRequestStatus Status { get; private set; }
+    public Guid? TransferDocumentId { get; private set; }
+    public string? TransferDocumentNumber { get; private set; }
     public string? RejectReason { get; private set; }
-    public Guid? SourcePlanId { get; private set; }
+    public string? Notes { get; private set; }
+    public DateTime? SubmittedAtUtc { get; private set; }
 
-    /// <summary>SE-A2 (F1): Manual for a hand-built request; a plan's requests say why they exist. At most
-    /// one live request per (plan, purpose, source PO) - the unique index.</summary>
-    public MaterialRequestPurpose Purpose { get; private set; } = MaterialRequestPurpose.Manual;
+    /// <summary>KV2-K6 (SU-4): the line's purchase raised with this request (id pre-assigned by the kitchen; Inventory creates
+    /// the Draft PO from the outbox) and the requested delivery date.</summary>
+    public Guid? PurchaseOrderId { get; private set; }
+    public DateOnly? RequestedDeliveryDate { get; private set; }
 
-    /// <summary>SE-A2 (F1): the purchase order a TopUp request delivers (bare Guid into inv).</summary>
-    public Guid? SourcePurchaseOrderId { get; private set; }
-
-    /// <summary>KX (C3, X-D18): the extra whose store part this request carries (purpose Extra). Unique among live
-    /// requests per (extra, source PO) - the approval-time request has no PO, a received purchase's has its PO.</summary>
-    public Guid? SourceExtraId { get; private set; }
-
-    public static Result<MaterialRequest> CreateForExtra(
-        string number, Guid kitchenId, DateOnly neededBy, Guid? planId, Guid extraId, Guid? sourcePurchaseOrderId)
+    public void AttachPurchase(Guid purchaseOrderId, DateOnly? requestedDeliveryDate)
     {
-        Result<MaterialRequest> created = Create(number, kitchenId, neededBy, planId, MaterialRequestPurpose.Extra, sourcePurchaseOrderId);
-        if (created.IsFailure)
-        {
-            return created;
-        }
-
-        MaterialRequest request = created.Value!;
-        request.SourceExtraId = extraId;
-        return request;
+        PurchaseOrderId = purchaseOrderId;
+        RequestedDeliveryDate = requestedDeliveryDate;
     }
 
+    public bool IsOpen => Status is MaterialRequestStatus.Draft or MaterialRequestStatus.Submitted or MaterialRequestStatus.PartiallyFulfilled;
+
     public static Result<MaterialRequest> Create(
-        string number, Guid kitchenId, DateOnly neededBy, Guid? sourcePlanId,
-        MaterialRequestPurpose purpose = MaterialRequestPurpose.Manual, Guid? sourcePurchaseOrderId = null)
+        string number, Guid kitchenId, Guid seasonId, Guid? lineId, Guid? extraId, Guid sourceWarehouseId, DateOnly neededBy, string? notes)
     {
         if (DomainErrors.Blank(number))
         {
             return DomainErrors.NumberRequired;
         }
 
-        if (kitchenId == Guid.Empty)
+        if (kitchenId == Guid.Empty || seasonId == Guid.Empty)
         {
             return DomainErrors.IdRequired;
         }
 
-        return new MaterialRequest(number, kitchenId, neededBy, sourcePlanId, purpose, sourcePurchaseOrderId);
+        if (sourceWarehouseId == Guid.Empty)
+        {
+            return SupplyErrors.SourceRequired;
+        }
+
+        return new MaterialRequest
+        {
+            Number = number,
+            KitchenId = kitchenId,
+            SeasonId = seasonId,
+            LineId = lineId,
+            ExtraId = extraId,
+            SourceWarehouseId = sourceWarehouseId,
+            NeededBy = neededBy,
+            Status = MaterialRequestStatus.Draft,
+            Notes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim(),
+        };
     }
 
-    public void UpdateHeader(DateOnly neededBy) => NeededBy = neededBy;
+    /// <summary>SU-3: submitting creates the transfer request (none when the request is a purchase only).</summary>
+    public Result Submit(Guid? transferId, string? transferNumber, DateTime nowUtc)
+    {
+        if (Status != MaterialRequestStatus.Draft)
+        {
+            return RequestErrors.NotDraft;
+        }
 
-    public void Submit() => Status = MaterialRequestStatus.Submitted;
+        TransferDocumentId = transferId;
+        TransferDocumentNumber = transferNumber;
+        SubmittedAtUtc = nowUtc;
+        Status = MaterialRequestStatus.Submitted;
+        return Result.Success();
+    }
 
-    /// <summary>Called by the K4 handler after it recomputes <see cref="MaterialRequestLine.IssuedQty"/>
-    /// totals - a business-state fact derived from the lines, never asserted directly by a
-    /// caller.</summary>
-    public void SetStatus(MaterialRequestStatus status) => Status = status;
+    /// <summary>Set from the received quantities against the requested ones.</summary>
+    public void SetFulfilment(bool complete, bool any)
+    {
+        if (Status is MaterialRequestStatus.Submitted or MaterialRequestStatus.PartiallyFulfilled)
+        {
+            Status = complete ? MaterialRequestStatus.Fulfilled : any ? MaterialRequestStatus.PartiallyFulfilled : Status;
+        }
+    }
 
     public Result Reject(string reason)
     {
+        if (Status != MaterialRequestStatus.Submitted)
+        {
+            return RequestErrors.NotSubmitted;
+        }
+
         if (DomainErrors.Blank(reason))
         {
             return DomainErrors.ValueRequired;
         }
 
+        RejectReason = reason.Trim();
         Status = MaterialRequestStatus.Rejected;
-        RejectReason = reason;
-
         return Result.Success();
     }
 
-    public void Cancel() => Status = MaterialRequestStatus.Cancelled;
+    public Result Cancel()
+    {
+        if (Status is not (MaterialRequestStatus.Draft or MaterialRequestStatus.Submitted))
+        {
+            return RequestErrors.NotSubmitted;
+        }
 
-    /// <summary>D-KIT-20: only from <see cref="MaterialRequestStatus.PartiallyIssued"/> - the
-    /// handler checks the current status before calling this.</summary>
+        Status = MaterialRequestStatus.Cancelled;
+        return Result.Success();
+    }
+
     public void Close() => Status = MaterialRequestStatus.Closed;
+}
 
-    public void MarkLinesChanged() => Touch();
+/// <summary>KV2: one item of a material request (stock unit), with what the kitchen received of it.</summary>
+internal sealed class MaterialRequestLine : Entity
+{
+    private MaterialRequestLine()
+    {
+    }
+
+    public Guid RequestId { get; private set; }
+    public Guid ItemId { get; private set; }
+    public decimal RequestedQty { get; private set; }
+    public decimal ReceivedQty { get; private set; }
+    public Guid? TransferLineId { get; private set; }
+
+    /// <summary>KV2-K6 (SU-1): the purchase part of the item and what the purchase receipts brought in of it.</summary>
+    public decimal PurchaseQty { get; private set; }
+    public decimal PurchaseReceivedQty { get; private set; }
+
+    /// <summary><paramref name="requestedQty"/> = the transfer part, <paramref name="purchaseQty"/> = the purchase part; one of
+    /// them is above zero (no zero lines, SU-1).</summary>
+    public static Result<MaterialRequestLine> Create(Guid requestId, Guid itemId, decimal requestedQty, decimal purchaseQty = 0m)
+    {
+        if (requestId == Guid.Empty || itemId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        return requestedQty < 0 || purchaseQty < 0 || requestedQty + purchaseQty <= 0
+            ? RequestErrors.QuantityMustBePositive
+            : new MaterialRequestLine { RequestId = requestId, ItemId = itemId, RequestedQty = requestedQty, PurchaseQty = purchaseQty };
+    }
+
+    public void SetPurchaseReceived(decimal qty) => PurchaseReceivedQty = Math.Max(0, qty);
+
+    public void LinkTransferLine(Guid lineId) => TransferLineId = lineId;
+
+    public void SetReceived(decimal qty) => ReceivedQty = qty;
 }

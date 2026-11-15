@@ -10,7 +10,7 @@ namespace Kitchen.Infrastructure.Access;
 /// is no WBF source to cite.</summary>
 internal sealed class KitchenPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 53;
+    public int ExpectedCount => 71; // KV2-K4: + Destinations.View/Manage; KV2-K8: + MealDistributions.OverrideBatch; KV2-K9: + 15 deletes
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -31,6 +31,8 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         .. DeclareSeasons(),
         .. DeclareCosting(),
         .. DeclareExtras(),
+        .. DeclareDestinations(),
+        .. DeclareDeletes(),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareKitchens() =>
@@ -101,6 +103,8 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         Def(KitchenPermissions.MealDistributions.Create, "MealDistributions", "Create", "إنشاء توزيع وجبات", impliedBy: KitchenPermissions.MealDistributions.View),
         Def(KitchenPermissions.MealDistributions.Confirm, "MealDistributions", "Confirm", "اعتماد توزيع الوجبات", impliedBy: KitchenPermissions.MealDistributions.View),
         Def(KitchenPermissions.MealDistributions.Cancel, "MealDistributions", "Cancel", "إلغاء توزيع الوجبات", impliedBy: KitchenPermissions.MealDistributions.View),
+        Def(KitchenPermissions.MealDistributions.OverrideBatch, "MealDistributions", "OverrideBatch", "اختيار دفعة غير الأقرب انتهاءً عند الصرف",
+            impliedBy: KitchenPermissions.MealDistributions.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareMealWaste() =>
@@ -154,6 +158,31 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         Def(KitchenPermissions.Extras.Approve, "Extras", "Approve", "اعتماد المواد الإضافية فوق الحد",
             isDangerous: true, impliedBy: KitchenPermissions.Extras.View),
         Def(KitchenPermissions.Extras.Cancel, "Extras", "Cancel", "إلغاء أو تخفيض مادة إضافية", impliedBy: KitchenPermissions.Extras.View),
+    ];
+
+    private static IReadOnlyList<PermissionDefinition> DeclareDestinations() =>
+    [
+        Def(KitchenPermissions.Destinations.View, "Destinations", "View", "عرض جهات التوزيع"),
+        Def(KitchenPermissions.Destinations.Manage, "Destinations", "Manage", "إدارة جهات التوزيع", impliedBy: KitchenPermissions.Destinations.View),
+    ];
+
+    private static IReadOnlyList<PermissionDefinition> DeclareDeletes() =>
+    [
+        Def(KitchenPermissions.Delete.Requests, "Requests", "Delete", "حذف طلبات الإنتاج"),
+        Def(KitchenPermissions.Delete.Production, "Production", "Delete", "حذف بنود وتشغيلات الإنتاج"),
+        Def(KitchenPermissions.Delete.Plans, "Plans", "Delete", "حذف الخطط"),
+        Def(KitchenPermissions.Delete.Meals, "Meals", "Delete", "حذف الوجبات والوصفات والتصنيفات"),
+        Def(KitchenPermissions.Delete.MaterialRequests, "MaterialRequests", "Delete", "حذف طلبات المواد"),
+        Def(KitchenPermissions.Delete.MaterialWriteOffs, "MaterialWriteOffs", "Delete", "حذف شطب المواد"),
+        Def(KitchenPermissions.Delete.MaterialReturns, "MaterialReturns", "Delete", "حذف مرتجعات المطبخ"),
+        Def(KitchenPermissions.Delete.MealDistributions, "MealDistributions", "Delete", "حذف توزيعات الوجبات"),
+        Def(KitchenPermissions.Delete.MealWaste, "MealWaste", "Delete", "حذف دفعات وهالك الوجبات"),
+        Def(KitchenPermissions.Delete.Extras, "Extras", "Delete", "حذف المواد الإضافية"),
+        Def(KitchenPermissions.Delete.Masters, "Masters", "Delete", "حذف جهات التوزيع ورعاة الموسم"),
+        Def(KitchenPermissions.Delete.WithEffects, "Delete", "WithEffects", "حذف مع إلغاء مستندات المخزون أو سجلات مُرحّلة", isDangerous: true),
+        Def(KitchenPermissions.Delete.ClosedSeason, "Delete", "ClosedSeason", "الحذف في موسم مغلق", isDangerous: true),
+        Def(KitchenPermissions.Delete.Season, "Delete", "Season", "حذف موسم بكل محتواه", isDangerous: true),
+        Def(KitchenPermissions.Delete.Kitchen, "Delete", "Kitchen", "حذف مطبخ بكل محتواه", isDangerous: true),
     ];
 
     private static PermissionDefinition Def(

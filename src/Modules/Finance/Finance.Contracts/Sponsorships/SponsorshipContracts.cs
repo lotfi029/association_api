@@ -113,7 +113,8 @@ public sealed record SponsorSettingsItem(Guid SupplierId, int GraceDays, bool Is
 
 public sealed record GetSponsorSettingsQuery(Guid SupplierId) : IQuery<SponsorSettingsItem>;
 
-public sealed record SetSponsorSettingsCommand(Guid SupplierId, int GraceDays) : ICommand;
+/// <summary>RVF-LOW (A10): a null <see cref="GraceDays"/> removes the sponsor's own setting - the global default applies again.</summary>
+public sealed record SetSponsorSettingsCommand(Guid SupplierId, int? GraceDays) : ICommand;
 
 /// <summary>
 /// BS-A9 (owner decisions D2, D3, D4, D6; replaces BS-A5's cards). Every figure is in the caller's fund scope (or the one

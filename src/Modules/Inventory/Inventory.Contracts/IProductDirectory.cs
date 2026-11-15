@@ -31,7 +31,8 @@ public interface IProductDirectory
 /// only <c>Inventory.Contracts</c> types are public).</summary>
 /// <para>UOM: these are the product's DEFAULT unit - the one unit the Kitchen works in. A product with no default unit
 /// has <see cref="HasUnit"/> false (and an empty id, an empty name, no fractions); a Kitchen write refuses it with
-/// <c>Product.DefaultUnitMissing</c>.</para>
+/// <c>Item.DefaultUnitMissing</c>.</para>
 public sealed record ProductRef(
     Guid Id, string Sku, string NameAr, bool IsActive,
-    Guid UnitOfMeasureId, string UnitNameAr, bool AllowsFractions, bool HasUnit = true);
+    Guid UnitOfMeasureId, string UnitNameAr, bool AllowsFractions, bool HasUnit = true,
+    bool IsTemplate = false, Guid? VariantOfId = null, Guid? StockUomId = null);

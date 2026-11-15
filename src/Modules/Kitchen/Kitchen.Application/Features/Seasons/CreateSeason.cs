@@ -45,6 +45,7 @@ internal sealed class CreateSeasonHandler(KitchenDbContext db, IKitchenContext k
             return Result.Failure<Guid>(season.Error);
         }
 
+        season.Value!.SetDescription(command.Description);
         db.Seasons.Add(season.Value!);
         await db.SaveChangesAsync(ct);
         return Result.Success(season.Value!.Id);
@@ -82,6 +83,8 @@ internal sealed class UpdateSeasonHandler(KitchenDbContext db, IKitchenContext k
         {
             return updated;
         }
+
+        season.SetDescription(command.Description);
 
         await db.SaveChangesAsync(ct);
         return Result.Success();

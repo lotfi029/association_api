@@ -25,6 +25,12 @@ internal sealed class KitchenSite : Entity, IAuditable
     public string NameAr { get; private set; } = null!;
     public string? Location { get; private set; }
 
+    /// <summary>KV2 (BRD KC-5, R1): the kitchen's one store - a V3 warehouse with <c>KitchenId</c> and RequireReceiving.
+    /// A bare id, checked through <c>IWarehouseDirectory</c> (G-7).</summary>
+    public Guid? StoreWarehouseId { get; private set; }
+
+    public void SetStore(Guid? warehouseId) => StoreWarehouseId = warehouseId;
+
     public static Result<KitchenSite> Create(string nameAr, string? location)
     {
         if (DomainErrors.Blank(nameAr))

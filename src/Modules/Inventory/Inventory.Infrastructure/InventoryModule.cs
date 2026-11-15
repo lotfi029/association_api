@@ -47,23 +47,26 @@ internal sealed class InventoryModule : IModule
 
         // KS-A2 (P5/P14): the kitchen reads store availability and purchase-order numbers through these.
         services.AddScoped<IKitchenStoreStockReader, KitchenStoreStockReader>();
+        services.AddScoped<IGoodsContributionReader, Reports.GoodsContributionReader>(); // INV3 P5
         services.AddScoped<IKitchenExtraSettingsReader, Settings.KitchenExtraSettingsReader>();
         services.AddScoped<IPurchaseOrderDirectory, PurchaseOrderDirectory>();
         services.AddScoped<IUnitCostEstimator, Costing.UnitCostEstimator>();
-        services.AddScoped<IBatchDirectory, Costing.BatchDirectory>();
-        services.AddScoped<ISeasonInventoryReader, Costing.SeasonInventoryReader>();
         // DA-2 / DA-3 (association_web design v2): Inventory's part of the global search and the recent activity feed.
         services.AddScoped<IGlobalSearchSource, Discovery.InventorySearchSource>();
         services.AddScoped<IRecentActivitySource, Discovery.InventoryActivitySource>();
 
         services.AddModuleCqrs<InventoryDbContext>(Assembly.Load("Inventory.Application"));
 
+        // KV2 ADR-KV2-1 (D-8): the one synchronous kitchen contract. It lives in Application (beside DocumentPosting) and is
+        // registered here by type name, the AddModuleCqrs precedent.
+        services.AddScoped(typeof(Contracts.Kitchen.IKitchenStockPosting),
+            Assembly.Load("Inventory.Application").GetType("Inventory.Application.Features.KitchenStock.KitchenStockPosting", throwOnError: true)!);
+
         services.AddModuleIntegrationEvents<InventoryDbContext>(typeof(InventoryModule).Assembly);
 
         // N9: FR §18's own two jobs, gated by BackgroundLoops.Enabled like HR's
         // RefreshTokenPruningService.
         services.AddHostedService<LowStockJob>();
-        services.AddHostedService<ExpiryAlertJob>();
 
         return services;
     }
@@ -74,7 +77,6 @@ internal sealed class InventoryModule : IModule
     public async Task SeedAsync(IServiceProvider services, CancellationToken ct = default)
     {
         InventoryDbContext db = services.GetRequiredService<InventoryDbContext>();
-        await InventoryLookupSeeder.SeedAsync(db, ct);
         await InventorySettingsSeeder.SeedAsync(db, ct);
     }
 }

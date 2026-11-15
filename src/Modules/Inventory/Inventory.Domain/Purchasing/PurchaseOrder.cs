@@ -19,7 +19,7 @@ internal sealed class PurchaseOrder : Entity, IAuditable
 
     private PurchaseOrder(
         Guid id, string number, Guid warehouseId, Guid? supplierId, PurchaseOrderSource source, Guid? sourceKitchenId,
-        Guid? sourceProductionOrderId, Guid? sourcePlanId, Guid? sourceMealId, int? servings, string? notes, Guid? createdByEmployeeId)
+        string? externalRefType, Guid? externalRefId, string? externalRefNumber, string? notes, Guid? createdByEmployeeId)
         : base(id)
     {
         Number = number;
@@ -28,10 +28,9 @@ internal sealed class PurchaseOrder : Entity, IAuditable
         Status = PurchaseOrderStatus.Draft;
         Source = source;
         SourceKitchenId = sourceKitchenId;
-        SourceProductionOrderId = sourceProductionOrderId;
-        SourcePlanId = sourcePlanId;
-        SourceMealId = sourceMealId;
-        Servings = servings;
+        ExternalRefType = externalRefType;
+        ExternalRefId = externalRefId;
+        ExternalRefNumber = externalRefNumber;
         Notes = notes;
         CreatedByEmployeeId = createdByEmployeeId;
     }
@@ -42,16 +41,28 @@ internal sealed class PurchaseOrder : Entity, IAuditable
     public PurchaseOrderStatus Status { get; private set; }
     public PurchaseOrderSource Source { get; private set; }
     public Guid? SourceKitchenId { get; private set; }
-    public Guid? SourceProductionOrderId { get; private set; }
-    public Guid? SourcePlanId { get; private set; }
-    public Guid? SourceMealId { get; private set; }
-    public int? Servings { get; private set; }
+    /// <summary>INV3 (D10, ERD §6): the origin of a non-manual order. KV2-K6: a kitchen line purchase sets
+    /// <c>ExternalRefType = "KitchenLine"</c> (<see cref="KitchenLineId"/>); manual orders leave it null.</summary>
+    public string? ExternalRefType { get; private set; }
+    public Guid? ExternalRefId { get; private set; }
+    public string? ExternalRefNumber { get; private set; }
+
 
     /// <summary>SE-A1 (N4): the kitchen's Active season when the PO is for a kitchen store or raised by a
     /// kitchen (bare Guid into <c>kit.Seasons</c>); null otherwise.</summary>
     public Guid? SeasonId { get; private set; }
 
     public void StampSeason(Guid? seasonId) => SeasonId = seasonId;
+
+    /// <summary>KV2-K6 (SU-4): the date the kitchen asked the goods for (a kitchen line's purchase); null otherwise.</summary>
+    public DateOnly? RequestedDeliveryDate { get; private set; }
+
+    public void SetRequestedDeliveryDate(DateOnly? date) => RequestedDeliveryDate = date;
+
+    /// <summary>KV2-K6: the kitchen production line a kitchen-raised PO serves.</summary>
+    public Guid? KitchenLineId => ExternalRefType == KitchenLineRefType ? ExternalRefId : null;
+
+    public const string KitchenLineRefType = "KitchenLine";
     public string? Notes { get; private set; }
     public string? CancelReason { get; private set; }
 
@@ -65,7 +76,7 @@ internal sealed class PurchaseOrder : Entity, IAuditable
 
     public static Result<PurchaseOrder> Create(
         Guid id, string number, Guid warehouseId, Guid? supplierId, PurchaseOrderSource source, Guid? sourceKitchenId,
-        Guid? sourceProductionOrderId, Guid? sourcePlanId, Guid? sourceMealId, int? servings, string? notes, Guid? createdByEmployeeId)
+        string? externalRefType, Guid? externalRefId, string? externalRefNumber, string? notes, Guid? createdByEmployeeId)
     {
         if (DomainErrors.Blank(number))
         {
@@ -78,7 +89,7 @@ internal sealed class PurchaseOrder : Entity, IAuditable
         }
 
         return new PurchaseOrder(
-            id, number, warehouseId, supplierId, source, sourceKitchenId, sourceProductionOrderId, sourcePlanId, sourceMealId, servings, notes, createdByEmployeeId);
+            id, number, warehouseId, supplierId, source, sourceKitchenId, externalRefType, externalRefId, externalRefNumber, notes, createdByEmployeeId);
     }
 
     /// <summary>Draft only - the handler checks the status first.</summary>
@@ -149,16 +160,26 @@ internal sealed class PurchaseOrderLine : Entity
     {
     }
 
-    private PurchaseOrderLine(Guid purchaseOrderId, Guid productId, decimal quantity, string? notes)
+    private PurchaseOrderLine(Guid purchaseOrderId, Guid productId, Guid uomId, decimal conversionFactor, decimal quantity, string? notes)
     {
         PurchaseOrderId = purchaseOrderId;
         ProductId = productId;
+        UomId = uomId;
+        ConversionFactor = conversionFactor;
         Quantity = quantity;
         Notes = notes;
     }
 
     public Guid PurchaseOrderId { get; private set; }
+    /// <summary>INV3: the item (column ItemId).</summary>
     public Guid ProductId { get; private set; }
+
+    /// <summary>INV3 (D10): the line unit and its factor to the item's stock unit, frozen when the line is saved.
+    /// <see cref="Quantity"/> and <see cref="ReceivedQuantity"/> are in this unit.</summary>
+    public Guid UomId { get; private set; }
+
+    public decimal ConversionFactor { get; private set; } = 1m;
+
     public decimal Quantity { get; private set; }
     public decimal ReceivedQuantity { get; private set; }
     public string? Notes { get; private set; }
@@ -169,14 +190,19 @@ internal sealed class PurchaseOrderLine : Entity
 
     public void SetEstimate(decimal? estimatedUnitCost) => EstimatedUnitCost = estimatedUnitCost;
 
-    public static Result<PurchaseOrderLine> Create(Guid purchaseOrderId, Guid productId, decimal quantity, string? notes)
+    public static Result<PurchaseOrderLine> Create(Guid purchaseOrderId, Guid productId, Guid uomId, decimal conversionFactor, decimal quantity, string? notes)
     {
-        if (quantity <= 0)
+        if (quantity <= 0 || conversionFactor <= 0)
         {
             return DomainErrors.ValueOutOfRange;
         }
 
-        return new PurchaseOrderLine(purchaseOrderId, productId, quantity, notes);
+        if (uomId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        return new PurchaseOrderLine(purchaseOrderId, productId, uomId, conversionFactor, quantity, notes);
     }
 
     public Result Update(decimal quantity, string? notes)

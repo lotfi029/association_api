@@ -18,7 +18,7 @@ internal sealed record UnitEventContext(
 
 /// <summary>A unit's values after a change - for the caller's own follow-up (stock rows, the outbox payload).</summary>
 internal sealed record UnitSnapshot(
-    Guid Id, string UnitNumber, Guid ProductId, Guid BatchId, Guid? SupplierId, Guid? WarehouseIdBefore, Guid? WarehouseId,
+    Guid Id, string UnitNumber, Guid ProductId, Guid? SupplierId, Guid? WarehouseIdBefore, Guid? WarehouseId,
     LendableUnitStatus StatusBefore, LendableUnitStatus Status, UnitCondition ConditionBefore, UnitCondition Condition, decimal? UnitValue);
 
 /// <summary>
@@ -120,7 +120,7 @@ internal static class LendableUnitWriter
 
         db.LendableUnitEvents.Add(recorded.Value!);
         return new UnitSnapshot(
-            current.Id, current.UnitNumber, current.ProductId, current.BatchId, current.SupplierId, current.WarehouseId, warehouseAfter,
+            current.Id, current.UnitNumber, current.ProductId, current.SupplierId, current.WarehouseId, warehouseAfter,
             current.Status, statusAfter, current.Condition, conditionAfter, current.UnitValue);
     }
 #pragma warning restore AMS0002

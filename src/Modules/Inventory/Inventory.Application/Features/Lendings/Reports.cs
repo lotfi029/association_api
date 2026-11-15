@@ -168,7 +168,7 @@ internal sealed class GetLendingUtilisationHandler(InventoryDbContext db, IWareh
                            where i.HandedOverAtUtc != null && (q.From == null || l.LentOn >= q.From) && (q.To == null || l.LentOn <= q.To)
                            select new { u.ProductId, l.LentOn, i.ReturnedOn, i.ClosedAtUtc }).ToListAsync(ct);
         Guid[] productIds = [.. counts.Select(c => c.ProductId).Distinct()];
-        Dictionary<Guid, string> names = await db.Products.Where(pr => productIds.Contains(pr.Id)).Select(pr => new { pr.Id, pr.NameAr }).ToDictionaryAsync(x => x.Id, x => x.NameAr, ct);
+        Dictionary<Guid, string> names = await db.Items.Where(pr => productIds.Contains(pr.Id)).Select(pr => new { pr.Id, pr.NameAr }).ToDictionaryAsync(x => x.Id, x => x.NameAr, ct);
         List<LendingUtilisationRow> rows = [.. productIds.Select(id =>
         {
             int N(LendableUnitStatus s) => counts.Where(c => c.ProductId == id && c.Status == s).Sum(c => c.N);

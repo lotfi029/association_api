@@ -34,6 +34,9 @@ internal static partial class KitchenRoleSeeder
     private const string SeedMarkerV4 = "Seed.KitchenRolesV4";
     private const string CostingCleanupMarkerV1 = "Seed.CostingCleanupV1";
     private const string SeedMarkerV5 = "Seed.KitchenRolesV5";
+    private const string SeedMarkerV6 = "Seed.KitchenRolesV6";
+    private const string SeedMarkerV7 = "Seed.KitchenRolesV7";
+    private const string SeedMarkerV8 = "Seed.KitchenRolesV8";
     private const string ExtrasApprove = "Kitchen.Extras.Approve";
 
     /// <summary>FIX-5: the donation-quote permissions, removed from the registry (the quote service is gone).</summary>
@@ -86,6 +89,33 @@ internal static partial class KitchenRoleSeeder
         await CleanupRemovedPermissionsAsync(db, timeProvider, logger, ct);
 
         await SeedV5ExtrasAsync(db, roleManager, registry, timeProvider, logger, ct);
+
+        // KV2-K4: distribution destinations (BRD MD-1). A fresh KitchenManager already holds both through V1's dynamic
+        // filter; on an existing database this grants them; the Cook gets View (it picks a destination on a distribution).
+        await GrantOnceAsync(
+            db, roleManager, registry, timeProvider, SeedMarkerV6,
+            "KV2-K4: present means KitchenManager (Kitchen.Destinations.View/Manage) and Cook (Kitchen.Destinations.View) " +
+            "were granted the destination permissions once.",
+            [
+                (KitchenRoleNames.KitchenManager, ["Kitchen.Destinations.View", "Kitchen.Destinations.Manage"]),
+                (KitchenRoleNames.Cook, ["Kitchen.Destinations.View"]),
+            ],
+            ct);
+
+        // KV2-K8: the batch override at dispatch (MB-5) for KitchenManager (a fresh database's V1 "all Kitchen" filter has it).
+        await GrantOnceAsync(
+            db, roleManager, registry, timeProvider, SeedMarkerV7,
+            "KV2-K8: present means KitchenManager was granted Kitchen.MealDistributions.OverrideBatch once.",
+            [(KitchenRoleNames.KitchenManager, ["Kitchen.MealDistributions.OverrideBatch"])],
+            ct);
+
+        // KV2-K9 (D8): KitchenManager deletes in every group and with effects; the closed-season / season / kitchen deletes stay Admin
+        // only (the V1 filter below leaves them out on a fresh database).
+        await GrantOnceAsync(
+            db, roleManager, registry, timeProvider, SeedMarkerV8,
+            "KV2-K9: present means KitchenManager was granted the group deletes + Kitchen.Delete.WithEffects once (the Admin-only deletes removed).",
+            [(KitchenRoleNames.KitchenManager, ["Kitchen.Requests.Delete", "Kitchen.Production.Delete", "Kitchen.Plans.Delete", "Kitchen.Meals.Delete", "Kitchen.MaterialRequests.Delete", "Kitchen.MaterialWriteOffs.Delete", "Kitchen.MaterialReturns.Delete", "Kitchen.MealDistributions.Delete", "Kitchen.MealWaste.Delete", "Kitchen.Extras.Delete", "Kitchen.Masters.Delete", "Kitchen.Delete.WithEffects"])],
+            ct);
     }
 
     /// <summary>
@@ -260,7 +290,10 @@ internal static partial class KitchenRoleSeeder
                 && p.Permission != "Kitchen.Kitchens.AssignStaff"
                 && p.Permission != "Kitchen.Kitchens.ViewAll"
                 && p.Permission != "Kitchen.Kitchens.OperateAll"
-                && p.Permission != "Kitchen.MaterialRequests.Reject")
+                && p.Permission != "Kitchen.MaterialRequests.Reject"
+                && p.Permission != "Kitchen.Delete.ClosedSeason"
+                && p.Permission != "Kitchen.Delete.Season"
+                && p.Permission != "Kitchen.Delete.Kitchen")
             .Select(p => p.Permission);
 
     /// <summary>Plan §4: view on every entity, plus the 9 actions the plan names, plus

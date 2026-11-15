@@ -24,6 +24,12 @@ internal sealed class SetUnitOfMeasureActiveHandler(InventoryDbContext db) : ICo
             return Result.Failure(UnitOfMeasureErrors.NotFound);
         }
 
+        // INV3 (WORKFLOWS §2.1): an item's stock unit can't be deactivated.
+        if (!command.IsActive && await db.Items.AnyAsync(i => i.StockUomId == unit.Id && i.IsActive, ct))
+        {
+            return Result.Failure(Domain.Errors.ItemErrors.UomInUse);
+        }
+
         if (command.IsActive)
         {
             unit.Activate();

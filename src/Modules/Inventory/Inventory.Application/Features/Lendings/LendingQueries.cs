@@ -9,6 +9,7 @@ using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Lending;
 using Inventory.Domain;
+using Inventory.Domain.Attachments;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Lending;
 using Inventory.Infrastructure;
@@ -176,13 +177,13 @@ internal sealed class GetLendingHandler(
         List<LendingReturnSummary> returns = await db.LendingReturns.Where(r => r.LendingId == lending.Id).OrderBy(r => r.ReturnedOn).ThenBy(r => r.Number)
             .Select(r => new LendingReturnSummary(r.Id, r.Number, r.ReturnedOn, r.ReturnedByName, r.WarehouseId, db.LendingReturnItems.Count(i => i.ReturnId == r.Id)))
             .ToListAsync(ct);
-        List<LendingAttachmentItem> attachments = await db.LendingAttachments
-            .Where(a => a.OwnerType == LendingAttachmentOwner.Lending && a.OwnerId == lending.Id && a.IsActive).OrderBy(a => a.CreatedAtUtc)
+        List<LendingAttachmentItem> attachments = await db.Attachments
+            .Where(a => a.OwnerType == AttachmentOwnerType.Lending && a.OwnerId == lending.Id && a.IsActive).OrderBy(a => a.CreatedAtUtc)
             .Select(a => new LendingAttachmentItem(a.Id, a.Kind.ToString(), a.OriginalName, a.ContentType, a.SizeBytes, a.CreatedAtUtc)).ToListAsync(ct);
         // LR-FIX-2 (D15): the signed pledge of a lending on a sensitive need line carries its purpose - not for a reader without Health.
         if (hidden.Count > 0)
         {
-            attachments = [.. attachments.Where(a => a.Kind != nameof(LendingAttachmentKind.Pledge))];
+            attachments = [.. attachments.Where(a => a.Kind != nameof(AttachmentKind.Pledge))];
         }
 
         return Result.Success(new LendingDetail(
@@ -202,7 +203,7 @@ internal static class LendingLines
     {
         var rows = await db.LendingItems.Where(i => lendingIds.Contains(i.LendingId))
             .Join(db.LendableUnits, i => i.UnitId, u => u.Id, (i, u) => new { i, u })
-            .Join(db.Products, x => x.u.ProductId, p => p.Id, (x, p) => new
+            .Join(db.Items, x => x.u.ProductId, p => p.Id, (x, p) => new
             {
                 x.i.Id,
                 x.i.UnitId,
@@ -270,7 +271,7 @@ internal sealed class GetLendingPeriodDefaultHandler(InventoryDbContext db) : IQ
     public async Task<Result<LendingPeriodDefault>> HandleAsync(GetLendingPeriodDefaultQuery q, CancellationToken ct = default)
     {
         int setting = await InventorySettingsReader.GetIntAsync(db, SettingKeys.LendingDefaultPeriodDays, 90, ct);
-        int? product = await db.Products.Where(p => q.ProductIds.Contains(p.Id) && p.DefaultLoanDays != null).MinAsync(p => p.DefaultLoanDays, ct);
+        int? product = await db.Items.Where(p => q.ProductIds.Contains(p.Id) && p.DefaultLoanDays != null).MinAsync(p => p.DefaultLoanDays, ct);
         return Result.Success(new LendingPeriodDefault(
             product ?? setting, await InventorySettingsReader.GetIntAsync(db, SettingKeys.LendingDueSoonDays, 7, ct),
             await InventorySettingsReader.GetBoolAsync(db, SettingKeys.LendingPledgeRequired, true, ct)));
@@ -283,8 +284,8 @@ internal sealed class UploadLendingAttachmentValidator : AbstractValidator<Uploa
 
     public UploadLendingAttachmentValidator()
     {
-        RuleFor(c => c.OwnerType).Must(o => EnumInput.TryParseDefined<LendingAttachmentOwner>(o, out _));
-        RuleFor(c => c.Kind).Must(k => EnumInput.TryParseDefined<LendingAttachmentKind>(k, out _));
+        RuleFor(c => c.OwnerType).Must(o => EnumInput.TryParseDefined<AttachmentOwnerType>(o, out _));
+        RuleFor(c => c.Kind).Must(k => EnumInput.TryParseDefined<AttachmentKind>(k, out _));
         RuleFor(c => c.OriginalFileName).NotEmpty().MaximumLength(255)
             .Must(n => Allowed.Contains(Path.GetExtension(n).ToLowerInvariant())).WithMessage("الملفات المسموحة: pdf أو jpg أو png.");
         RuleFor(c => c.Content).NotEmpty();
@@ -299,13 +300,13 @@ internal sealed class UploadLendingAttachmentHandler(
 {
     public async Task<Result<Guid>> HandleAsync(UploadLendingAttachmentCommand command, CancellationToken ct = default)
     {
-        EnumInput.TryParseDefined(command.OwnerType, out LendingAttachmentOwner owner);
-        EnumInput.TryParseDefined(command.Kind, out LendingAttachmentKind kind);
+        EnumInput.TryParseDefined(command.OwnerType, out AttachmentOwnerType owner);
+        EnumInput.TryParseDefined(command.Kind, out AttachmentKind kind);
         LendingEntity? lending = null;
         Guid? warehouseId = owner switch
         {
-            LendingAttachmentOwner.Lending => (lending = await db.Lendings.ApplyWarehouseScope(warehouseContext).FirstOrDefaultAsync(l => l.Id == command.OwnerId, ct))?.WarehouseId,
-            LendingAttachmentOwner.LendingReturn => await db.LendingReturns.ApplyWarehouseScope(db.Lendings, warehouseContext)
+            AttachmentOwnerType.Lending => (lending = await db.Lendings.ApplyWarehouseScope(warehouseContext).FirstOrDefaultAsync(l => l.Id == command.OwnerId, ct))?.WarehouseId,
+            AttachmentOwnerType.LendingReturn => await db.LendingReturns.ApplyWarehouseScope(db.Lendings, warehouseContext)
                 .Where(r => r.Id == command.OwnerId).Select(r => (Guid?)r.WarehouseId).FirstOrDefaultAsync(ct),
             _ => await db.RetirementRequests.ApplyWarehouseScope(warehouseContext).Where(r => r.Id == command.OwnerId).Select(r => (Guid?)r.WarehouseId).FirstOrDefaultAsync(ct),
         };
@@ -320,7 +321,7 @@ internal sealed class UploadLendingAttachmentHandler(
             return scope.Error;
         }
 
-        if (owner != LendingAttachmentOwner.Lending && kind == LendingAttachmentKind.Pledge)
+        if (owner != AttachmentOwnerType.Lending && kind == AttachmentKind.Pledge)
         {
             return DomainErrors.ValueInvalid;
         }
@@ -332,14 +333,14 @@ internal sealed class UploadLendingAttachmentHandler(
         }
 
         PendingFileWrite pending = await fileStorage.WriteTempAsync("Inventory", $"Lending{owner}", command.OwnerId, extension, command.Content, ct);
-        LendingAttachment file = LendingAttachment.Create(
+        Attachment file = Attachment.Create(
             owner, command.OwnerId, kind, command.OriginalFileName, pending.RelativePath, FileSignatures.ContentTypeFor(extension),
             command.Content.LongLength, pending.Sha256, Guid.Parse(currentUser.UserId!)).ValueOrThrow();
-        db.LendingAttachments.Add(file);
-        if (lending is not null && kind == LendingAttachmentKind.Pledge)
+        db.Attachments.Add(file);
+        if (lending is not null && kind == AttachmentKind.Pledge)
         {
             if (lending.PledgeAttachmentId is { } previous
-                && await db.LendingAttachments.FirstOrDefaultAsync(a => a.Id == previous, ct) is { } old)
+                && await db.Attachments.FirstOrDefaultAsync(a => a.Id == previous, ct) is { } old)
             {
                 old.MarkRemoved();
             }
@@ -381,7 +382,7 @@ internal sealed class GetLendingAttachmentFileHandler(
 {
     public async Task<Result<LendingFileRef>> HandleAsync(GetLendingAttachmentFileQuery q, CancellationToken ct = default)
     {
-        LendingAttachment? a = await db.LendingAttachments.AsNoTracking().FirstOrDefaultAsync(x => x.Id == q.AttachmentId && x.IsActive, ct);
+        Attachment? a = await db.Attachments.AsNoTracking().FirstOrDefaultAsync(x => x.Id == q.AttachmentId && x.IsActive, ct);
         if (a is null)
         {
             return Result.Failure<LendingFileRef>(LendingErrors.NotFound);
@@ -389,12 +390,12 @@ internal sealed class GetLendingAttachmentFileHandler(
 
         bool visible = a.OwnerType switch
         {
-            LendingAttachmentOwner.Lending => await db.Lendings.ApplyWarehouseScope(warehouseContext).AnyAsync(l => l.Id == a.OwnerId, ct),
-            LendingAttachmentOwner.LendingReturn => await db.LendingReturns.ApplyWarehouseScope(db.Lendings, warehouseContext).AnyAsync(r => r.Id == a.OwnerId, ct),
+            AttachmentOwnerType.Lending => await db.Lendings.ApplyWarehouseScope(warehouseContext).AnyAsync(l => l.Id == a.OwnerId, ct),
+            AttachmentOwnerType.LendingReturn => await db.LendingReturns.ApplyWarehouseScope(db.Lendings, warehouseContext).AnyAsync(r => r.Id == a.OwnerId, ct),
             _ => await db.RetirementRequests.ApplyWarehouseScope(warehouseContext).AnyAsync(r => r.Id == a.OwnerId, ct),
         };
         // LR-FIX-2 (D15): a pledge of a lending on a sensitive need line is 404 without Health, like its purpose.
-        if (visible && a.OwnerType == LendingAttachmentOwner.Lending && a.Kind == LendingAttachmentKind.Pledge)
+        if (visible && a.OwnerType == AttachmentOwnerType.Lending && a.Kind == AttachmentKind.Pledge)
         {
             Guid? line = await db.Lendings.Where(l => l.Id == a.OwnerId).Select(l => l.NeedLineId).FirstOrDefaultAsync(ct);
             visible = (await LendingPurpose.HiddenLinesAsync(needLines, currentUser, [line], ct)).Count == 0;

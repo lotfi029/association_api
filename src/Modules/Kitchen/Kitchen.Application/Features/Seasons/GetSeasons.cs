@@ -64,6 +64,6 @@ internal sealed class GetSeasonHandler(KitchenDbContext db, IKitchenContext kitc
         Season s = row.Season;
         return Result.Success(new SeasonDetail(
             s.Id, s.Code, s.NameAr, s.KitchenId, row.KitchenNameAr, s.StartDate, s.EndDate, s.Status.ToString(), s.ClosedAtUtc,
-            s.ClosedByEmployeeId, s.CloseNotes, row.KitchenIsActive));
+            s.ClosedByEmployeeId, s.CloseNotes, row.KitchenIsActive, s.Description, s.CarryOverToSeasonId, s.CancelReason));
     }
 }

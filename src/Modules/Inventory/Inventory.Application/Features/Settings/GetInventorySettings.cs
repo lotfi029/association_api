@@ -1,5 +1,6 @@
 using BuildingBlocks.Messaging;
 using Inventory.Contracts.Settings;
+using Inventory.Domain;
 using Inventory.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -12,7 +13,9 @@ internal sealed class GetInventorySettingsHandler(InventoryDbContext db) : IQuer
 {
     public async Task<Result<IReadOnlyList<InventorySettingItem>>> HandleAsync(GetInventorySettingsQuery query, CancellationToken ct = default)
     {
+        string[] unused = [.. SettingKeys.Unused];
         List<InventorySettingItem> settings = await db.Settings
+            .Where(s => !unused.Contains(s.Key)) // RVF-LOW (A7)
             .OrderBy(s => s.Key)
             .Select(s => new InventorySettingItem(s.Key, s.Value, s.Category, s.Description))
             .ToListAsync(ct);

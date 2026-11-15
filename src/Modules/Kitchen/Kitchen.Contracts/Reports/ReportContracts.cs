@@ -1,108 +1,164 @@
 using BuildingBlocks.Messaging;
+using Kitchen.Contracts.Planning;
+using Kitchen.Contracts.Seasons;
 
 namespace Kitchen.Contracts.Reports;
 
-public sealed record KitchenStockReportRow(
-    Guid KitchenId, Guid ProductId, Guid SourceBatchId, Guid WarehouseId, decimal Quantity, string? BatchNumber, DateOnly? ExpiryDate, bool IsExpired);
+// KV2-K10 (BRD §15): the kitchen reports. Every money field is null without Kitchen.Costing.View (redacted on read, never in a
+// stored snapshot). Row reports page optionally (RV6: no page = the whole list, the total in X-Total-Count). RP-1 is
+// /api/kitchen/seasons/{id}/planning, RP-2 /api/kitchen/operational-plans, RP-11 /api/kitchen/schedule, RP-12 the line card and
+// RP-16 /api/kitchen/deletion-log - those routes exist already and are not duplicated here.
 
-public sealed record KitchenStockReportPage(IReadOnlyList<KitchenStockReportRow> Items, int TotalCount);
+/// <summary>The common filter: kitchen, season, meal, and a date range on the report's own date.</summary>
+public interface IKitchenReportQuery
+{
+    Guid? KitchenId { get; }
+    Guid? SeasonId { get; }
+    Guid? MealId { get; }
+    DateOnly? From { get; }
+    DateOnly? To { get; }
+    int? Page { get; }
+    int? PageSize { get; }
+}
 
-public sealed record GetKitchenStockReportQuery(Guid? KitchenId, Guid? ProductId, int Page, int PageSize, bool Export) : IQuery<KitchenStockReportPage>;
+/// <summary>RP-3: missed servings by meal, plan and reason.</summary>
+public sealed record MissedReportRow(
+    Guid PlanId, string PlanNumber, string PlanNameAr, Guid SeasonId, Guid MealId, string? MealNameAr, DateOnly FromDate, DateOnly ToDate, DateOnly? EndedOn,
+    int Planned, int Actual, int Missed, string Reason, string? ReasonText);
 
-public sealed record ConsumptionReportRow(Guid KitchenId, Guid ProductId, decimal TotalConsumed);
+public sealed record GetMissedReportQuery(Guid? KitchenId, Guid? SeasonId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
+    : IQuery<IReadOnlyList<MissedReportRow>>, IKitchenReportQuery;
 
-public sealed record ConsumptionReportPage(IReadOnlyList<ConsumptionReportRow> Items, int TotalCount);
+/// <summary>RP-4: every change to meal-plan targets and operational plans, newest first.</summary>
+public sealed record PlanningHistoryRow(
+    string Kind, Guid RefId, string? Number, Guid MealId, string? MealNameAr, DateTime AtUtc, Guid? EmployeeId, string Action, string? FromStatus,
+    string? ToStatus, int? OldTarget, int? NewTarget, string? Note);
 
-public sealed record GetConsumptionReportQuery(
-    Guid? KitchenId, Guid? ProductId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export) : IQuery<ConsumptionReportPage>;
+public sealed record GetPlanningHistoryReportQuery(Guid? KitchenId, Guid? SeasonId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
+    : IQuery<IReadOnlyList<PlanningHistoryRow>>, IKitchenReportQuery;
 
-public sealed record ProductionCostReportRow(
-    Guid OrderId, string Number, Guid KitchenId, Guid MealId, DateOnly? ProductionDate, int Servings, decimal? TotalCost, decimal ValuedQty, decimal UnvaluedQty);
+/// <summary>RP-5: per line - estimated vs actual, waste, extras and overhead extras, transit loss, cost per serving.</summary>
+public sealed record ProductionCostRow(
+    Guid LineId, string Number, Guid SeasonId, Guid MealId, string? MealNameAr, string Status, DateOnly PlannedDate, int PlannedServings, int ProducedServings,
+    decimal? EstCost, decimal? EstPerServing, decimal? ActualCost, decimal? ActualPerServing, decimal? WasteCost, decimal? ExtrasCost, decimal? OverheadExtras,
+    decimal? Variance);
 
-public sealed record ProductionCostReportPage(IReadOnlyList<ProductionCostReportRow> Items, int TotalCount);
+public sealed record GetProductionCostReportQuery(Guid? KitchenId, Guid? SeasonId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
+    : IQuery<IReadOnlyList<ProductionCostRow>>, IKitchenReportQuery;
 
-public sealed record GetProductionCostReportQuery(
-    Guid? KitchenId, Guid? MealId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export) : IQuery<ProductionCostReportPage>;
+/// <summary>RP-6: per line and material - received, from shared, returned, net issued, consumed, wasted, released, retained.</summary>
+public sealed record MaterialsReconciliationRow(
+    Guid LineId, string LineNumber, Guid SeasonId, Guid MealId, string? MealNameAr, Guid ItemId, string? ItemNameAr, decimal Planned, decimal Received,
+    decimal FromShared, decimal Returned, decimal NetIssued, decimal Consumed, decimal Wasted, decimal Released, decimal Retained);
 
-public sealed record MealDistributionReportRow(
-    Guid DistributionId, string Number, Guid KitchenId, DateOnly Date, string Mode, Guid MealId, int Qty, Guid? FamilyId);
+public sealed record GetMaterialsReportQuery(Guid? KitchenId, Guid? SeasonId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
+    : IQuery<IReadOnlyList<MaterialsReconciliationRow>>, IKitchenReportQuery;
 
-public sealed record MealDistributionReportPage(IReadOnlyList<MealDistributionReportRow> Items, int TotalCount);
+/// <summary>RP-7: planned vs actual dates, run hours, servings per hour, delay in days (first run after the planned date).</summary>
+public sealed record ProductionTimeRow(
+    Guid LineId, string Number, Guid MealId, string? MealNameAr, string Status, DateOnly PlannedDate, DateOnly? EstReadyDate, DateTime? FirstRunAtUtc,
+    DateTime? LastRunAtUtc, int RunCount, decimal Hours, int ProducedServings, decimal? ServingsPerHour, int? DelayDays);
 
-public sealed record GetMealDistributionReportQuery(
-    Guid? KitchenId, string? Mode, Guid? FamilyId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export)
-    : IQuery<MealDistributionReportPage>;
+public sealed record GetProductionTimeReportQuery(Guid? KitchenId, Guid? SeasonId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
+    : IQuery<IReadOnlyList<ProductionTimeRow>>, IKitchenReportQuery;
 
-public sealed record MaterialWasteReportRow(Guid WriteOffId, string Number, Guid KitchenId, Guid ProductId, Guid SourceBatchId, decimal Quantity, string Reason);
+/// <summary>RP-8: per meal - produced, distributed, wasted, remaining (MB-8 holds per row); then the split by destination / mode and by sponsor.</summary>
+public sealed record DistributionMealRow(Guid MealId, string? MealNameAr, int Produced, int Distributed, int Wasted, int Remaining);
 
-public sealed record MaterialWasteReportPage(IReadOnlyList<MaterialWasteReportRow> Items, int TotalCount);
+public sealed record DistributionDestinationRow(
+    string Mode, Guid? DestinationId, string? DestinationNameAr, string? DestinationType, Guid MealId, string? MealNameAr, int Distributions, int Dispatched, int Delivered,
+    int Families);
 
-public sealed record GetMaterialWasteReportQuery(Guid? KitchenId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export)
-    : IQuery<MaterialWasteReportPage>;
+public sealed record DistributionSponsorRow(Guid? SponsorSupplierId, string? SponsorNameAr, Guid MealId, string? MealNameAr, int Produced, int Distributed, int Wasted);
 
-public sealed record MealWasteReportRow(Guid Id, string Number, Guid KitchenId, Guid MealBatchId, decimal Quantity, string Reason, Guid? EmployeeId);
+public sealed record DistributionReport(
+    IReadOnlyList<DistributionMealRow> ByMeal, IReadOnlyList<DistributionDestinationRow> ByDestination, IReadOnlyList<DistributionSponsorRow> BySponsor);
 
-public sealed record MealWasteReportPage(IReadOnlyList<MealWasteReportRow> Items, int TotalCount);
+public sealed record GetDistributionReportQuery(Guid? KitchenId, Guid? SeasonId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
+    : IQuery<DistributionReport>, IKitchenReportQuery;
 
-public sealed record GetMealWasteReportQuery(Guid? KitchenId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export)
-    : IQuery<MealWasteReportPage>;
+/// <summary>RP-9: batches with servings left that expire within the window (or have expired), and the servings lost to expiry.</summary>
+public sealed record ExpiryBatchRow(
+    Guid BatchId, string Number, Guid MealId, string? MealNameAr, Guid ProductionLineId, int Produced, int Remaining, DateTime UseByUtc, bool IsExpired,
+    decimal? Value);
 
-public sealed record RequestFulfilmentReportRow(Guid RequestId, string Number, Guid KitchenId, Guid ProductId, decimal RequestedQty, decimal IssuedQty, string Status);
+public sealed record ExpiryLossRow(Guid MealId, string? MealNameAr, int Servings, decimal? Value);
 
-public sealed record RequestFulfilmentReportPage(IReadOnlyList<RequestFulfilmentReportRow> Items, int TotalCount);
+public sealed record ExpiryReport(int WithinHours, IReadOnlyList<ExpiryBatchRow> Batches, IReadOnlyList<ExpiryLossRow> Losses);
 
-public sealed record GetRequestFulfilmentReportQuery(Guid? KitchenId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export)
-    : IQuery<RequestFulfilmentReportPage>;
+public sealed record GetExpiryReportQuery(Guid? KitchenId, Guid? SeasonId, Guid? MealId, int? WithinHours) : IQuery<ExpiryReport>;
 
-public sealed record PlannedVsProducedReportRow(
-    Guid PlanId, string PlanNumber, Guid PlanLineId, Guid MealId, int PlannedServings, Guid? OrderId, int? ActualServings, decimal? ProducedQty, string? OrderStatus);
+/// <summary>RP-13: each request with its lines.</summary>
+public sealed record RequestReportLine(
+    Guid LineId, string Number, Guid MealId, string? MealNameAr, string Status, DateOnly PlannedDate, int PlannedServings, int ProducedServings, int OverUnder,
+    DateTime? FirstRunAtUtc, DateTime? LastRunAtUtc, decimal? ActualPerServing, decimal? WasteCost);
 
-public sealed record PlannedVsProducedReportPage(IReadOnlyList<PlannedVsProducedReportRow> Items, int TotalCount);
+public sealed record RequestReportRow(
+    Guid RequestId, string Number, Guid SeasonId, DateOnly RequestedOn, string Status, int PlannedServings, int ProducedServings, int OverUnder,
+    decimal? ActualCost, decimal? ActualPerServing, decimal? WasteCost, IReadOnlyList<RequestReportLine> Lines);
 
-public sealed record GetPlannedVsProducedReportQuery(Guid? KitchenId, int Page, int PageSize, bool Export) : IQuery<PlannedVsProducedReportPage>;
+public sealed record GetRequestsReportQuery(Guid? KitchenId, Guid? SeasonId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
+    : IQuery<IReadOnlyList<RequestReportRow>>, IKitchenReportQuery;
 
-public sealed record MaterialReturnReportRow(
-    Guid ReturnId, string Number, Guid KitchenId, Guid ProductId, Guid SourceBatchId, Guid WarehouseId, decimal Quantity, string Status);
+/// <summary>RP-14: across closed lines (Produced / ClosedShort with production) - min, servings-weighted average and max cost per
+/// serving, against the recipe estimate (the lines' frozen estimates, servings-weighted).</summary>
+public sealed record CostPerServingRow(
+    Guid MealId, string? MealNameAr, int Lines, int Servings, decimal? Min, decimal? Average, decimal? Max, decimal? Estimate, decimal? Variance);
 
-public sealed record MaterialReturnReportPage(IReadOnlyList<MaterialReturnReportRow> Items, int TotalCount);
+public sealed record GetCostPerServingReportQuery(Guid? KitchenId, Guid? SeasonId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
+    : IQuery<IReadOnlyList<CostPerServingRow>>, IKitchenReportQuery;
 
-public sealed record GetMaterialReturnReportQuery(Guid? KitchenId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export)
-    : IQuery<MaterialReturnReportPage>;
+/// <summary>V5: the kitchen's transfers - sent, received and the transit loss at the dispatch rate («فاقد نقل»).</summary>
+public sealed record TransferReportRow(
+    Guid DocumentId, string Number, string Status, Guid? LineId, string? LineNumber, Guid ItemId, string? ItemNameAr, decimal Sent, decimal Received,
+    decimal TransitLoss, decimal? TransitLossValue, string? ShortfallReason, DateTime? ReceivedAtUtc);
 
-/// <summary>K10/R7. Every count kitchen-scoped except none - this module has no org-wide-by-design
-/// exemption the way Inventory's own dashboard needs one for `NeedsDueThisPeriod` (a Need carries
-/// no kitchen of its own; nothing here has that shape).</summary>
+public sealed record GetTransfersReportQuery(Guid? KitchenId, Guid? SeasonId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
+    : IQuery<IReadOnlyList<TransferReportRow>>, IKitchenReportQuery;
+
+/// <summary>R2 / RP-10 + RP-15: the season report - planning (targets, achievement, missed), production, distribution, waste,
+/// the materials reconciliation and the sponsors. Frozen at close (<see cref="Frozen"/>); a D8 delete inside the closed season marks
+/// the frozen copy stale and the report is then rebuilt live (<see cref="Stale"/>).</summary>
+public sealed record SeasonReportProduction(int Lines, int Runs, int Planned, int Produced, decimal? Cost, decimal? CostPerServing, decimal? WasteCost, decimal? TransitLossValue);
+
+public sealed record SeasonReportMeals(int Produced, int Distributed, int Wasted, int Remaining, int ExpiredWaste);
+
+public sealed record SeasonReportMaterial(
+    Guid ItemId, string? ItemNameAr, decimal Received, decimal FromShared, decimal Returned, decimal NetIssued, decimal Consumed, decimal Wasted, decimal Released,
+    decimal Retained, decimal? ConsumedValue);
+
+public sealed record SeasonReport(
+    Guid SeasonId, string SeasonCode, string SeasonNameAr, Guid KitchenId, string? KitchenNameAr, string Status, DateOnly StartDate, DateOnly EndDate,
+    DateTime? ClosedAtUtc, Guid? CarryOverToSeasonId, SeasonPlanTotals Planning, IReadOnlyList<MealPlanSummary> MealPlans, IReadOnlyList<MissedByReason> MissedByReason,
+    SeasonReportProduction Production, SeasonReportMeals Meals, IReadOnlyList<SeasonReportMaterial> Materials, IReadOnlyList<SeasonSponsorItem> Sponsors,
+    bool Frozen, DateTime? FrozenAtUtc, bool Stale);
+
+public sealed record GetSeasonReportQuery(Guid SeasonId) : IQuery<SeasonReport>;
+
+/// <summary>The kitchen dashboard: today's work and the active season at a glance.</summary>
+public sealed record KitchenDashboardLineCount(string Status, int Count);
+
 public sealed record KitchenDashboard(
-    int PendingDeliveries, int MealsExpiringSoon, int ExpiredMealsNotWrittenOff, int OpenRequests, int ExpiredRawMaterialLots,
-    IReadOnlyList<ExpiredMaterialQty> ExpiredRawMaterials, int ProductionOrdersReady = 0, int ProductionOrdersAwaitingMaterials = 0,
-    int ExtrasPendingApproval = 0, int ExtrasPurchaseCancelled = 0, IReadOnlyList<ExtraActionItem>? ExtrasNeedingAction = null);
-
-/// <summary>KX (C5): an approved extra whose purchase order was cancelled - the kitchen cancels or reduces it (the
-/// dashboard's "needs action" list, oldest first, at most 20).</summary>
-public sealed record ExtraActionItem(Guid Id, string Number, Guid ProductionOrderId, string ProductionOrderNumber, string SourceStatus);
-
-/// <summary>KX: the nav badge - the extras waiting on the caller. <see cref="PendingApproval"/> counts PendingApproval
-/// extras the caller may decide (approver: every kitchen, C1), zero without <c>Kitchen.Extras.Approve</c>;
-/// <see cref="NeedsAction"/> counts the approved extras with a cancelled purchase in the caller's kitchens.</summary>
-public sealed record ExtrasBadge(int PendingApproval, int NeedsAction);
-
-public sealed record GetExtrasBadgeQuery : IQuery<ExtrasBadge>;
-
-/// <summary>KFIX-1/F9 - the review's own gap: the dashboard named a LOT count
-/// (<see cref="KitchenDashboard.ExpiredRawMaterialLots"/>) where R7 asked for quantities per
-/// product. Additive, appended last on <see cref="KitchenDashboard"/> - the lot count's own
-/// meaning is unchanged.</summary>
-public sealed record ExpiredMaterialQty(Guid ProductId, decimal Quantity);
+    Guid? KitchenId, int ActiveSeasons, IReadOnlyList<KitchenDashboardLineCount> LinesByStatus, int ProducedToday, int ProducedThisSeason, int PlannedThisSeason,
+    int MissedThisSeason, int ServingsOnHand, int BatchesExpiringIn24h, int ExpiredServingsOnHand, int OpenMaterialRequests, int TransfersToReceive,
+    int DistributionsOpen, int PendingExtras, int PlansEndingIn3Days, decimal? CostThisSeason, decimal? CostPerServingThisSeason);
 
 public sealed record GetKitchenDashboardQuery(Guid? KitchenId) : IQuery<KitchenDashboard>;
 
-/// <summary>KS-A2 (P3): one sponsor (or «بدون راعٍ» - <see cref="SponsorSupplierId"/> null) over the
-/// produced orders in range: orders, servings produced, and the servings of those batches distributed
-/// and wasted (any date - they are the fate of the servings produced in range).</summary>
-public sealed record MealsBySponsorReportRow(
-    Guid? SponsorSupplierId, string SponsorNameAr, int OrdersProduced, decimal ServingsProduced, decimal ServingsDistributed, decimal ServingsWasted);
+/// <summary>KW2/AF-K1: one sponsor's kitchen footprint for the sponsor profile. <see cref="Lines"/> is null without
+/// Kitchen.Production.View, <see cref="Seasons"/> null without Kitchen.Seasons.View; both are narrowed by the caller's kitchen
+/// scope. <c>PledgedAmount</c> is null without Kitchen.Costing.View. Lines are the latest 20 by planned date; totals cover all.</summary>
+public sealed record SponsorKitchenLine(
+    Guid LineId, string Number, Guid KitchenId, string? KitchenNameAr, Guid MealId, string? MealNameAr, int PlannedServings, int ProducedServings,
+    string Status, DateOnly PlannedDate);
 
-public sealed record MealsBySponsorReportPage(IReadOnlyList<MealsBySponsorReportRow> Items, int TotalCount);
+public sealed record SponsorKitchenSeason(
+    Guid SponsorId, Guid SeasonId, string SeasonCode, string SeasonNameAr, Guid KitchenId, string? KitchenNameAr, string SeasonStatus, string Role,
+    string? ContributionAr, decimal? PledgedAmount, bool IsActive);
 
-public sealed record GetMealsBySponsorReportQuery(
-    Guid? KitchenId, DateOnly? FromDate, DateOnly? ToDate, int Page, int PageSize, bool Export) : IQuery<MealsBySponsorReportPage>;
+public sealed record SponsorKitchenTotals(int LineCount, int PlannedServings, int ProducedServings, int ServingsDistributed);
+
+public sealed record SponsorKitchenSummary(
+    Guid SupplierId, SponsorKitchenTotals? Totals, IReadOnlyList<SponsorKitchenLine>? Lines, IReadOnlyList<SponsorKitchenSeason>? Seasons);
+
+public sealed record GetSponsorKitchenSummaryQuery(Guid SupplierId) : IQuery<SponsorKitchenSummary>;

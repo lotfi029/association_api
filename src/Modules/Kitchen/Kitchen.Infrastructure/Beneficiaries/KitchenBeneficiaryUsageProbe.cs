@@ -14,7 +14,7 @@ internal sealed class KitchenFamilyUsageProbe(KitchenDbContext db) : IFamilyUsag
         new("المطبخ", "وجبات موزعة", await db.MealDistributionLines.CountAsync(l => l.FamilyId == beneficiaryId, ct),
             await db.MealDistributionLines.CountAsync(
                 l => l.FamilyId == beneficiaryId
-                    && db.MealDistributions.Any(d => d.Id == l.DistributionId && d.Status == DocumentStatus.Cancelled), ct)),
+                    && db.MealDistributions.Any(d => d.Id == l.DistributionId && d.Status == MealDistributionStatus.Cancelled), ct)),
     ];
 #pragma warning restore AMS0002
 }

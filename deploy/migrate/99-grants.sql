@@ -41,11 +41,19 @@ REVOKE UPDATE, DELETE ON fin."ContactLog" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."MoneyLedger" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."TransactionStatusHistory" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."SponsorshipEvents" FROM ams_app;
-REVOKE UPDATE, DELETE ON inv."StockTransactions" FROM ams_app;
+-- INV3-P3: inv."StockLedgerEntries" replaces the dropped inv."StockTransactions".
+REVOKE UPDATE, DELETE ON inv."StockLedgerEntries" FROM ams_app;
 REVOKE UPDATE, DELETE ON inv."LendableUnitEvents" FROM ams_app;
 REVOKE UPDATE, DELETE ON inv."LendingPeriodChanges" FROM ams_app;
-REVOKE UPDATE, DELETE ON kit."KitchenStockTransactions" FROM ams_app;
+-- KV2-K2: kit."KitchenStockTransactions" is dropped (raw materials live only in the V3 ledger). The kitchen's insert-only
+-- tables leave only through kit.purge_rows (SECURITY DEFINER, ADR-KV2-2); kit."DeletionLog" never leaves.
 REVOKE UPDATE, DELETE ON kit."MealTransactions" FROM ams_app;
+REVOKE UPDATE, DELETE ON kit."ProductionExtraStatusHistory" FROM ams_app;
+REVOKE UPDATE, DELETE ON kit."ProductionLineStatusHistory" FROM ams_app;
+REVOKE UPDATE, DELETE ON kit."OperationalPlanHistory" FROM ams_app;
+REVOKE UPDATE, DELETE ON kit."SeasonMealPlanHistory" FROM ams_app;
+REVOKE UPDATE, DELETE ON kit."DeletionLog" FROM ams_app;
+GRANT EXECUTE ON FUNCTION kit.purge_rows(text, uuid[]) TO ams_app;
 
 -- SPM: fin."SponsorMonthCredits" is insert-only EXCEPT its cancel flag («إلغاء الحساب»), so ams_app keeps UPDATE (the
 -- trigger allows only false -> true on IsCancelled with who/when) and loses DELETE - the migration's own

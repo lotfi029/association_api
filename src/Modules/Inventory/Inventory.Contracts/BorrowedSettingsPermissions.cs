@@ -1,7 +1,7 @@
 namespace Inventory.Contracts;
 
 /// <summary>
-/// Plan §2.6/N3: <c>ContributionKind</c> (and any future small Inventory lookup with no dedicated
+/// Plan §2.6/N3: a small Inventory lookup (any with no dedicated
 /// permission group) is gated on the same <c>Settings.View</c>/<c>Settings.Update</c> permission
 /// strings Hr's own small lookups (JobTitle/ContractType, H9) use - matching the source's own
 /// precedent that these constants are "on loan" to whichever module needs a settings-style gate

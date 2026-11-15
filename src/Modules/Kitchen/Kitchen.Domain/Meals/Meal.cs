@@ -1,83 +1,59 @@
+using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
 using SharedKernel;
 
 namespace Kitchen.Domain.Meals;
 
-/// <summary>Plan §1. A menu item together with its recipe header. <see cref="Code"/> is
-/// server-generated (<c>MEAL_0001</c>, K3, via <c>DocumentNumbering</c>).</summary>
+/// <summary>KV2 (BRD ME-1…5): code (<c>MEAL_</c>), name, category, unit, shelf life (stored in hours, entered in hours or
+/// days), description. D2: a meal has no sponsor. Recipes are <c>RecipeVersions</c>.</summary>
 internal sealed class Meal : Entity, IAuditable
 {
     private Meal()
     {
     }
 
-    private Meal(string code, string nameAr, int yieldServings, int shelfLifeHours)
-    {
-        Code = code;
-        NameAr = nameAr;
-        YieldServings = yieldServings;
-        ShelfLifeHours = shelfLifeHours;
-    }
-
     public string Code { get; private set; } = null!;
     public string NameAr { get; private set; } = null!;
-    public int YieldServings { get; private set; }
+    public Guid? CategoryId { get; private set; }
+    public string UnitLabel { get; private set; } = null!;
     public int ShelfLifeHours { get; private set; }
+    public ShelfLifeUnit ShelfLifeUnit { get; private set; }
+    public string? Description { get; private set; }
 
-    /// <summary>KS-A2 (P1/D5): the meal's sponsor - a Suppliers-module supplier or donor record (any
-    /// type, active when set). Copied onto each production order (overridable) and each meal batch.</summary>
-    public Guid? SponsorSupplierId { get; private set; }
-
-    public void SetSponsor(Guid? sponsorSupplierId) => SponsorSupplierId = sponsorSupplierId;
-
-    public static Result<Meal> Create(string code, string nameAr, int yieldServings, int shelfLifeHours)
+    public static Result<Meal> Create(string code, string nameAr, Guid? categoryId, string? unitLabel, int shelfLife, ShelfLifeUnit unit, string? description)
     {
         if (DomainErrors.Blank(code))
         {
             return DomainErrors.NumberRequired;
         }
 
-        if (DomainErrors.Blank(nameAr))
-        {
-            return DomainErrors.NameRequired;
-        }
-
-        if (yieldServings <= 0)
-        {
-            return DomainErrors.ValueOutOfRange;
-        }
-
-        if (shelfLifeHours <= 0)
-        {
-            return DomainErrors.ValueOutOfRange;
-        }
-
-        return new Meal(code, nameAr, yieldServings, shelfLifeHours);
+        Meal m = new() { Code = code };
+        Result set = m.Update(nameAr, categoryId, unitLabel, shelfLife, unit, description);
+        return set.IsFailure ? set.Error : m;
     }
 
-    public Result Update(string nameAr, int yieldServings, int shelfLifeHours)
+    public Result Update(string nameAr, Guid? categoryId, string? unitLabel, int shelfLife, ShelfLifeUnit unit, string? description)
     {
         if (DomainErrors.Blank(nameAr))
         {
             return DomainErrors.NameRequired;
         }
 
-        if (yieldServings <= 0)
+        if (shelfLife <= 0 || !Enum.IsDefined(unit))
         {
             return DomainErrors.ValueOutOfRange;
         }
 
-        if (shelfLifeHours <= 0)
-        {
-            return DomainErrors.ValueOutOfRange;
-        }
-
-        NameAr = nameAr;
-        YieldServings = yieldServings;
-        ShelfLifeHours = shelfLifeHours;
-
+        NameAr = nameAr.Trim();
+        CategoryId = categoryId;
+        UnitLabel = string.IsNullOrWhiteSpace(unitLabel) ? "وجبة" : unitLabel.Trim();
+        ShelfLifeUnit = unit;
+        ShelfLifeHours = unit == ShelfLifeUnit.Days ? shelfLife * 24 : shelfLife;
+        Description = string.IsNullOrWhiteSpace(description) ? null : description.Trim();
         return Result.Success();
     }
+
+    public int ShelfLifeInUnit => ShelfLifeUnit == ShelfLifeUnit.Days ? ShelfLifeHours / 24 : ShelfLifeHours;
 
     public void Deactivate() => SetActive(false);
 

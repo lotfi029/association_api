@@ -390,10 +390,22 @@ internal sealed class MoveBeneficiariesHandler(
         }
 
         // LR (owner review R1): a person holding lent units can't move - the units are the household's; return them first.
-        List<string> holders = [];
-        foreach (Beneficiary m in moved)
+        // RVF-LOW (A4): one call per probe for every moved person first; only a probe that finds something is asked again
+        // per person, to name the holders.
+        List<Guid> movedIds = [.. moved.Select(m => m.Id)];
+        List<IFamilyRestructureBlockerProbe> holding = [];
+        foreach (IFamilyRestructureBlockerProbe probe in probes)
         {
-            foreach (IFamilyRestructureBlockerProbe probe in probes)
+            if ((await probe.CountForMembersAsync(source.Id, movedIds, ct)).Any(b => b.Code == FamilyRestructureBlockerCodes.OpenLending && b.Count > 0))
+            {
+                holding.Add(probe);
+            }
+        }
+
+        List<string> holders = [];
+        foreach (Beneficiary m in holding.Count == 0 ? Enumerable.Empty<Beneficiary>() : moved)
+        {
+            foreach (IFamilyRestructureBlockerProbe probe in holding)
             {
                 if ((await probe.CountForMembersAsync(source.Id, [m.Id], ct)).Any(b => b.Code == FamilyRestructureBlockerCodes.OpenLending && b.Count > 0))
                 {
@@ -418,6 +430,24 @@ internal sealed class MoveBeneficiariesHandler(
                 check = await FamilyIncomeRules.CheckAsync(db, nf.IncomeStatusId, null, ct);
             }
 
+            // RVF-LOW (A5, D6): a split family gets an address - the one given, else the source family's, checked like the
+            // create path (an inactive place the source already has may stay: the source is the "current"). A source
+            // registered before D6 with no governorate and no address given still splits, without one - the split form
+            // offers no address, and refusing would leave such a household impossible to split (deviation D-6).
+            bool addressGiven = nf.GovernorateId is not null || nf.CenterId is not null || nf.VillageId is not null;
+            Guid? governorateId = addressGiven ? nf.GovernorateId : source.GovernorateId;
+            Guid? centerId = addressGiven ? nf.CenterId : source.CenterId;
+            Guid? villageId = addressGiven ? nf.VillageId : source.VillageId;
+            if (check.IsSuccess && addressGiven && governorateId is null)
+            {
+                check = Result.Failure(CaseDataErrors.GovernorateRequired);
+            }
+
+            if (check.IsSuccess)
+            {
+                check = await FamilyAddress.CheckAsync(db, governorateId, centerId, villageId, source, ct);
+            }
+
             if (check.IsFailure)
             {
                 return Result.Failure<MoveResult>(check.Error);
@@ -433,6 +463,7 @@ internal sealed class MoveBeneficiariesHandler(
             }
 
             target = created.Value!;
+            target.SetAddress(governorateId, centerId, villageId);
             Result caseTypes = await FamilyClassification.SetCaseTypesAsync(db, target.Id, nf.CaseTypeIds, ct);
             if (caseTypes.IsFailure)
             {

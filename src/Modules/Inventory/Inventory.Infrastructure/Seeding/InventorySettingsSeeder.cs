@@ -14,12 +14,9 @@ internal static class InventorySettingsSeeder
     {
         (string Key, string Value, string Description)[] defaults =
         [
-            (SettingKeys.ExpiryWarningDays, "30", "Days ahead of expiry a batch is flagged by the expiry alert job (FR-BAT-005)."),
             (SettingKeys.RequireDistributionProof, "false", "Whether proof of receipt is mandatory before confirming a distribution (FR-DST-005)."),
             (SettingKeys.AdjustmentApprovalThreshold, "0", "Absolute value above which a second confirmer is required for an adjustment; 0 = off (FR-ADJ-003)."),
             (SettingKeys.LowStockCheckIntervalMinutes, "60", "Low-stock background job poll interval, in minutes."),
-            (SettingKeys.DefaultWarehouseId, "(none)", "Pre-selected warehouse on operation screens; \"(none)\" means no default."),
-            (SettingKeys.TransactionRetentionYears, "7", "Years before stock transactions are eligible for archival (FR-NFR-005)."),
         ];
 
         foreach ((string key, string value, string description) in defaults)

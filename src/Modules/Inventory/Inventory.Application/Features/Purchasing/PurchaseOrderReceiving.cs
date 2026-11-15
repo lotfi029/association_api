@@ -18,9 +18,10 @@ namespace Inventory.Application.Features.Purchasing;
 internal static class PurchaseOrderReceiving
 {
 #pragma warning disable AMS0002 // callers passed the receipt warehouse guard; the PO shares that warehouse - see class doc comment
-    /// <summary>INV2: a stock entry receipt's lines.</summary>
+    /// <summary>INV3: a purchase receipt's lines, in the stock unit. A line naming its PO line counts there (converted to the
+    /// PO line's unit by its factor); a line without one counts on the PO's first line of the same item.</summary>
     public static async Task<PurchaseOrder?> ApplyAsync(
-        InventoryDbContext db, Guid? purchaseOrderId, IEnumerable<(Guid ProductId, decimal Quantity)> lines, int sign, CancellationToken ct)
+        InventoryDbContext db, Guid? purchaseOrderId, IEnumerable<(Guid? PoLineId, Guid ItemId, decimal StockQty)> lines, int sign, CancellationToken ct)
     {
         if (purchaseOrderId is null)
         {
@@ -33,10 +34,11 @@ internal static class PurchaseOrderReceiving
             return null;
         }
 
-        List<PurchaseOrderLine> orderLines = await db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == order.Id).ToListAsync(ct);
-        foreach (IGrouping<Guid, (Guid ProductId, decimal Quantity)> product in lines.GroupBy(i => i.ProductId))
+        List<PurchaseOrderLine> orderLines = await db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == order.Id).OrderBy(l => l.CreatedAtUtc).ToListAsync(ct);
+        foreach ((Guid? poLineId, Guid itemId, decimal stockQty) in lines)
         {
-            orderLines.FirstOrDefault(l => l.ProductId == product.Key)?.AddReceived(sign * product.Sum(i => i.Quantity));
+            PurchaseOrderLine? target = orderLines.FirstOrDefault(l => l.Id == poLineId) ?? orderLines.FirstOrDefault(l => l.ProductId == itemId);
+            target?.AddReceived(sign * Math.Round(stockQty / target.ConversionFactor, 3, MidpointRounding.AwayFromZero));
         }
 
         order.RecomputeReceiptStatus(orderLines);
@@ -57,7 +59,7 @@ internal static class PurchaseOrderReceiving
         Guid? kitchenId = await KitchenIdAsync(db, order, ct);
         bool closedShort = order.Status == PurchaseOrderStatus.ClosedShort;
         db.Outbox().Enqueue(new PurchaseOrderReceived(
-            Guid.CreateVersion7(), now, order.Id, order.WarehouseId, kitchenId, order.SourceProductionOrderId,
-            order.Status == PurchaseOrderStatus.Received || closedShort, closedShort ? true : null));
+            Guid.CreateVersion7(), now, order.Id, order.WarehouseId, kitchenId, null, // KV2-K11: no production orders; KitchenLineId carries the line
+            order.Status == PurchaseOrderStatus.Received || closedShort, closedShort ? true : null, order.KitchenLineId));
     }
 }

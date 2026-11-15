@@ -28,7 +28,8 @@ public partial class InitialSup : Migration
         // before the move; left in place, SET SCHEMA alone would make it a cross-schema FK,
         // which this split deliberately does not keep - ProductId's existence is checked at
         // write time via IProductDirectory instead (LinkSupplierProductHandler).
-        migrationBuilder.Sql("ALTER TABLE sup.\"SupplierProducts\" DROP CONSTRAINT \"FK_SupplierProducts_Products_ProductId\";");
+        // INV3 P7: IF EXISTS - on a fresh database INV3_P2_Masters (Inventory, earlier in SchemaOrder) already dropped it.
+        migrationBuilder.Sql("ALTER TABLE sup.\"SupplierProducts\" DROP CONSTRAINT IF EXISTS \"FK_SupplierProducts_Products_ProductId\";");
     }
 
     /// <inheritdoc />

@@ -10,6 +10,7 @@ using Inventory.Contracts.Lending;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Lending;
+using Inventory.Domain.Stock;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Inventory.Infrastructure.Lendings;
@@ -98,13 +99,13 @@ internal sealed class CreateRetirementRequestHandler(
             db.RetirementRequestItems.Add(RetirementRequestItem.ForUnit(request.Id, unitId, unit.Status, unit.WarehouseId, unit.UnitValue).ValueOrThrow());
         }
 
-        // LR-FIX-1: two lines of one product + batch are one line of their sum - each would pass the stock check alone.
+        // LR-FIX-1: two lines of one item are one line of their sum - each would pass the stock check alone.
         IEnumerable<RetirementQuantityLine> quantityLines = (command.Lines ?? [])
-            .GroupBy(l => (l.ProductId, l.BatchId))
-            .Select(g => new RetirementQuantityLine(g.Key.ProductId, g.Key.BatchId, g.Sum(l => l.Quantity)));
+            .GroupBy(l => l.ProductId)
+            .Select(g => new RetirementQuantityLine(g.Key, g.Sum(l => l.Quantity)));
         foreach (RetirementQuantityLine line in quantityLines)
         {
-            var product = await db.Products.Where(p => p.Id == line.ProductId).Select(p => new { p.IsLendable }).FirstOrDefaultAsync(ct);
+            var product = await db.Items.Where(p => p.Id == line.ProductId).Select(p => new { p.IsLendable, p.IsTemplate, p.StockUomId }).FirstOrDefaultAsync(ct);
             if (product is null)
             {
                 return ProductErrors.NotFound;
@@ -115,26 +116,25 @@ internal sealed class CreateRetirementRequestHandler(
                 return RetirementErrors.LendableQuantityLine;
             }
 
-            var batch = await db.ProductBatches.Where(b => b.Id == line.BatchId && b.ProductId == line.ProductId).Select(b => new { b.UnitValue, b.UnitOfMeasureId }).FirstOrDefaultAsync(ct);
-            if (batch is null)
+            if (product.IsTemplate)
             {
-                return BatchErrors.NotFound;
+                return ItemErrors.IsTemplate;
             }
 
-            if (!await Features.Products.QuantityRules.IsAllowedForUnitAsync(db, batch.UnitOfMeasureId, line.Quantity, ct))
+            if (!await Features.Products.QuantityRules.IsAllowedForUnitAsync(db, product.StockUomId, line.Quantity, ct))
             {
                 return LendingLegacyCodes.QuantityMustBeInteger;
             }
 
-            decimal available = await db.Stock.ApplyWarehouseScope(warehouseContext)
-                .Where(s => s.ProductId == line.ProductId && s.WarehouseId == command.WarehouseId && s.BatchId == line.BatchId)
-                .SumAsync(s => (decimal?)s.Quantity, ct) ?? 0;
-            if (line.Quantity > available)
+            var balance = await db.StockBalances.ApplyWarehouseScope(warehouseContext)
+                .Where(s => s.ItemId == line.ProductId && s.WarehouseId == command.WarehouseId)
+                .Select(s => new { s.ActualQty, s.ValuationRate }).FirstOrDefaultAsync(ct);
+            if (balance is null || line.Quantity > balance.ActualQty)
             {
                 return RetirementErrors.InsufficientStock;
             }
 
-            db.RetirementRequestItems.Add(RetirementRequestItem.ForQuantity(request.Id, line.ProductId, line.BatchId, line.Quantity, batch.UnitValue).ValueOrThrow());
+            db.RetirementRequestItems.Add(RetirementRequestItem.ForQuantity(request.Id, line.ProductId, line.Quantity, balance.ValuationRate).ValueOrThrow());
         }
 
         await db.SaveChangesAsync(ct);
@@ -199,7 +199,7 @@ internal sealed class DecideRetirementHandler(
             : null;
         // LR-FIX-3 (D7): a quantity line of a product turned lendable since the request would take stock with no unit behind it.
         if (command.Approve
-            && await LendableStockGap.AnyLendableAsync(db, [.. lines.Where(l => l.UnitId is null && l.ProductId is not null).Select(l => l.ProductId!.Value)], ct))
+            && await LendingStock.AnyLendableAsync(db, [.. lines.Where(l => l.UnitId is null && l.ProductId is not null).Select(l => l.ProductId!.Value)], ct))
         {
             return Result.Failure(ProductErrors.IsLendable);
         }
@@ -218,14 +218,13 @@ internal sealed class DecideRetirementHandler(
             }
             else if (command.Approve)
             {
-                if (!await StockEngine.TryDecrementAsync(db, line.ProductId!.Value, request.WarehouseId, line.BatchId!.Value, line.Quantity!.Value, ct))
+                Result moved = await LendingStock.MoveAsync(
+                    db, VoucherType.Retirement, request.Id, request.Number, OrganizationCalendar.Today(timeProvider), employeeId,
+                    line.ProductId!.Value, request.WarehouseId, -line.Quantity!.Value, line.Id, now, ct);
+                if (moved.IsFailure)
                 {
                     return Result.Failure(RetirementErrors.InsufficientStock);
                 }
-
-                StockTransactionWriter.Record(
-                    db, line.ProductId.Value, request.WarehouseId, line.BatchId.Value, -line.Quantity.Value, StockTransactionType.Retirement, now,
-                    "RetirementRequest", request.Id, employeeId);
             }
         }
 
@@ -250,17 +249,18 @@ internal sealed class DecideRetirementHandler(
         UnitSnapshot unit = changed.Value!;
         if (unit.WarehouseIdBefore is { } wh)
         {
-            if (!await StockEngine.TryDecrementAsync(db, unit.ProductId, wh, unit.BatchId, 1, ct))
+            Result moved = await LendingStock.MoveAsync(
+                db, VoucherType.Retirement, request.Id, request.Number, OrganizationCalendar.Today(timeProvider), employeeId,
+                unit.ProductId, wh, -1, unitId, now, ct);
+            if (moved.IsFailure)
             {
                 return Result.Failure(RetirementErrors.InsufficientStock);
             }
-
-            StockTransactionWriter.Record(db, unit.ProductId, wh, unit.BatchId, -1, StockTransactionType.Retirement, now, "RetirementRequest", request.Id, employeeId);
         }
 
         if (familyId is { } family)
         {
-            string productName = await db.Products.Where(p => p.Id == unit.ProductId).Select(p => p.NameAr).FirstAsync(ct);
+            string productName = await db.Items.Where(p => p.Id == unit.ProductId).Select(p => p.NameAr).FirstAsync(ct);
             db.Outbox().Enqueue(new LentUnitRetired(
                 Guid.CreateVersion7(), timeProvider.GetUtcNow(), unit.Id, unit.UnitNumber, productName, family, request.Reason.ToString(), request.Number,
                 lendingId, lendingNumber));
@@ -284,12 +284,12 @@ internal sealed class DecideRetirementHandler(
             return Result.Failure(changed.Error);
         }
 
-        // A lost unit has no warehouse; a rejection means it was found - it comes back to stock.
-        UnitSnapshot unit = changed.Value!;
-        if (unit.WarehouseIdBefore is null && restoreWarehouse is { } wh)
+        // RVF-LOW (A8): only a lost unit has no warehouse, and a lost line is final (reject refuses it above;
+        // LR-FIX-1) - it comes back only through «عُثر عليه». The old restore-to-stock branch could never run; a unit
+        // without a warehouse reaching here is refused, never silently left out of stock (D7).
+        if (changed.Value!.WarehouseIdBefore is null)
         {
-            await StockEngine.IncrementAsync(db, unit.ProductId, wh, unit.BatchId, 1, ct);
-            StockTransactionWriter.Record(db, unit.ProductId, wh, unit.BatchId, 1, StockTransactionType.LendingReturn, now, "RetirementRequest", request.Id, employeeId);
+            return Result.Failure(RetirementErrors.LostLineFinal);
         }
 
         return Result.Success();
@@ -343,11 +343,9 @@ internal sealed class CancelRetirementHandler(
                 return Result.Failure(changed.Error);
             }
 
-            UnitSnapshot unit = changed.Value!;
-            if (unit.WarehouseIdBefore is null && restoreWarehouse is { } wh)
+            if (changed.Value!.WarehouseIdBefore is null) // RVF-LOW (A8): see RestoreUnitAsync
             {
-                await StockEngine.IncrementAsync(db, unit.ProductId, wh, unit.BatchId, 1, ct);
-                StockTransactionWriter.Record(db, unit.ProductId, wh, unit.BatchId, 1, StockTransactionType.LendingReturn, now, "RetirementRequest", request.Id, employeeId);
+                return Result.Failure(RetirementErrors.LostLineFinal);
             }
         }
 
@@ -435,19 +433,18 @@ internal sealed class GetRetirementRequestHandler(InventoryDbContext db, IWareho
                 i.Id,
                 i.UnitId,
                 i.ProductId,
-                i.BatchId,
                 i.Quantity,
                 i.PreviousUnitStatus,
                 i.UnitValueSnapshot,
-                Unit = db.LendableUnits.Where(u => u.Id == i.UnitId).Select(u => new { u.UnitNumber, u.ProductId, u.BatchId }).FirstOrDefault(),
+                Unit = db.LendableUnits.Where(u => u.Id == i.UnitId).Select(u => new { u.UnitNumber, u.ProductId }).FirstOrDefault(),
             }).ToListAsync(ct);
         List<Guid> productIds = [.. lines.Select(l => l.ProductId ?? l.Unit!.ProductId).Distinct()];
-        Dictionary<Guid, string> names = await db.Products.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.NameAr, ct);
+        Dictionary<Guid, string> names = await db.Items.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.NameAr, ct);
         List<RetirementLineDetail> details = [.. lines.Select(l =>
         {
             Guid productId = l.ProductId ?? l.Unit!.ProductId;
             return new RetirementLineDetail(
-                l.Id, l.UnitId, l.Unit?.UnitNumber, productId, names.GetValueOrDefault(productId, "—"), l.BatchId ?? l.Unit!.BatchId,
+                l.Id, l.UnitId, l.Unit?.UnitNumber, productId, names.GetValueOrDefault(productId, "—"),
                 l.Quantity ?? 1, l.PreviousUnitStatus?.ToString(), l.UnitValueSnapshot, l.UnitId is { } u && lost.Contains((q.Id, u)));
         })];
         return Result.Success(new RetirementDetail(summary, extra.Details, extra.DecisionNote, details));

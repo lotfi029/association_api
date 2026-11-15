@@ -115,7 +115,7 @@ export function sqlScript(text) {
 }
 
 /** The one department / job title / contract type a new kproof employee needs (users.json departmentCode, else any active). */
-async function employeeRefs(admin) {
+export async function employeeRefs(admin) {
   const departments = await api('GET', '/api/departments', admin);
   const department = departments.find((d) => d.code === USERS.departmentCode && d.isActive) ?? departments.find((d) => d.isActive);
   const jobTitle = (await api('GET', '/api/job-titles', admin)).find((j) => j.isActive);

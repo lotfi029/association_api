@@ -362,7 +362,7 @@
     <value>Meal quantities are whole servings.</value>
   </data>
   <data name="Plan.NotFound" xml:space="preserve">
-    <value>Production plan was not found.</value>
+    <value>Operational plan not found.</value>
   </data>
   <data name="Plan.Closed" xml:space="preserve">
     <value>This plan is closed.</value>
@@ -2148,5 +2148,551 @@
   </data>
   <data name="Warehouse.KeeperEmployeeNotFound" xml:space="preserve">
     <value>The employee was not found or is inactive.</value>
+  </data>
+  <data name="Request.InvalidBody" xml:space="preserve">
+    <value>The request body is not valid: check the field types and values.</value>
+  </data>
+  <data name="Batch.UntrackedNumber" xml:space="preserve">
+    <value>An untracked product has no batch number; choose the batch itself.</value>
+  </data>
+  <data name="Batch.AmbiguousNumber" xml:space="preserve">
+    <value>This batch number matches {0} batches of the product; choose the batch itself.</value>
+  </data>
+  <data name="Item.GroupNotFound" xml:space="preserve">
+    <value>The item group was not found or is inactive.</value>
+  </data>
+  <data name="Item.UomNotFound" xml:space="preserve">
+    <value>The unit was not found or is inactive.</value>
+  </data>
+  <data name="Item.UomLocked" xml:space="preserve">
+    <value>Stock has moved for this item; its stock unit can no longer change.</value>
+  </data>
+  <data name="Item.IsTemplate" xml:space="preserve">
+    <value>A template is never stocked; pick one of its variants.</value>
+  </data>
+  <data name="Item.TemplateHasActiveVariants" xml:space="preserve">
+    <value>Deactivate the template's variants first.</value>
+  </data>
+  <data name="Item.TemplateAttributesRequired" xml:space="preserve">
+    <value>A template needs at least one attribute.</value>
+  </data>
+  <data name="Item.LendableLocked" xml:space="preserve">
+    <value>Stock or units exist for this item; its lending flag can no longer change.</value>
+  </data>
+  <data name="Item.LendableNeedsWholeUnit" xml:space="preserve">
+    <value>A lending item's stock unit must not allow fractions.</value>
+  </data>
+  <data name="Variant.TemplateRequired" xml:space="preserve">
+    <value>Variants can only be made of a template item.</value>
+  </data>
+  <data name="Variant.MissingAttribute" xml:space="preserve">
+    <value>Every attribute of the template needs exactly one value.</value>
+  </data>
+  <data name="Variant.ValueNotOfAttribute" xml:space="preserve">
+    <value>A value does not belong to its attribute, or is inactive.</value>
+  </data>
+  <data name="Variant.DuplicateCombination" xml:space="preserve">
+    <value>A variant with this combination already exists.</value>
+  </data>
+  <data name="Variant.LendableFromTemplate" xml:space="preserve">
+    <value>A variant takes its lending flag from its template; change it there.</value>
+  </data>
+  <data name="ItemAttribute.NotFound" xml:space="preserve">
+    <value>The attribute was not found.</value>
+  </data>
+  <data name="ItemAttribute.NameTaken" xml:space="preserve">
+    <value>An attribute with this name already exists.</value>
+  </data>
+  <data name="AttributeValue.NotFound" xml:space="preserve">
+    <value>The attribute value was not found.</value>
+  </data>
+  <data name="AttributeValue.Duplicate" xml:space="preserve">
+    <value>This attribute already has a value with this name or code.</value>
+  </data>
+  <data name="AttributeValue.CodeLocked" xml:space="preserve">
+    <value>Variants use this value; its code can't change.</value>
+  </data>
+  <data name="UomConversion.NotFound" xml:space="preserve">
+    <value>The conversion was not found.</value>
+  </data>
+  <data name="UomConversion.SameUnit" xml:space="preserve">
+    <value>A conversion needs two different units.</value>
+  </data>
+  <data name="UomConversion.Duplicate" xml:space="preserve">
+    <value>A conversion between these two units already exists (in either direction).</value>
+  </data>
+  <data name="Uom.NoConversion" xml:space="preserve">
+    <value>There is no conversion from this unit to the item's stock unit.</value>
+  </data>
+  <data name="Uom.FractionNotAllowed" xml:space="preserve">
+    <value>This unit takes whole numbers only.</value>
+  </data>
+  <data name="Uom.InUse" xml:space="preserve">
+    <value>This unit is an item's stock unit; it can't be deactivated.</value>
+  </data>
+  <data name="ItemUom.IsStockUnit" xml:space="preserve">
+    <value>The stock unit needs no conversion.</value>
+  </data>
+  <data name="ItemUom.Duplicate" xml:space="preserve">
+    <value>This item already has a conversion for this unit.</value>
+  </data>
+  <data name="ItemUom.NotFound" xml:space="preserve">
+    <value>The item has no conversion for this unit.</value>
+  </data>
+  <data name="Stock.Insufficient" xml:space="preserve">
+    <value>Not enough stock of {0} in {1}: available {2}, requested {3}.</value>
+  </data>
+  <data name="Doc.NotFound" xml:space="preserve">
+    <value>The document was not found.</value>
+  </data>
+  <data name="Doc.NotDraft" xml:space="preserve">
+    <value>Only a draft document can be changed.</value>
+  </data>
+  <data name="Doc.NotSubmitted" xml:space="preserve">
+    <value>Only a submitted document can do this.</value>
+  </data>
+  <data name="Doc.NotCancelled" xml:space="preserve">
+    <value>Only a cancelled document can be amended.</value>
+  </data>
+  <data name="Doc.NotInTransit" xml:space="preserve">
+    <value>The transfer is not in transit.</value>
+  </data>
+  <data name="Doc.NoLines" xml:space="preserve">
+    <value>The document has no lines.</value>
+  </data>
+  <data name="Doc.DuplicateItem" xml:space="preserve">
+    <value>An item appears on two lines.</value>
+  </data>
+  <data name="Doc.HasReturns" xml:space="preserve">
+    <value>A submitted return points to this document; cancel it first.</value>
+  </data>
+  <data name="Doc.AlreadyAmended" xml:space="preserve">
+    <value>This document was already amended.</value>
+  </data>
+  <data name="Doc.TypeMismatch" xml:space="preserve">
+    <value>This action does not fit the document type.</value>
+  </data>
+  <data name="Doc.WarehouseRequired" xml:space="preserve">
+    <value>The document needs its warehouse(s).</value>
+  </data>
+  <data name="Doc.ReasonRequired" xml:space="preserve">
+    <value>A reason is required.</value>
+  </data>
+  <data name="Doc.PostingDateInFuture" xml:space="preserve">
+    <value>The posting date can't be in the future.</value>
+  </data>
+  <data name="Doc.LineNotFound" xml:space="preserve">
+    <value>The line was not found.</value>
+  </data>
+  <data name="Doc.ItemInactive" xml:space="preserve">
+    <value>The item is inactive.</value>
+  </data>
+  <data name="OpeningBalance.ItemHasHistory" xml:space="preserve">
+    <value>The item already has stock movements in this warehouse.</value>
+  </data>
+  <data name="Receipt.SupplierRequired" xml:space="preserve">
+    <value>A purchase receipt needs its supplier or donor.</value>
+  </data>
+  <data name="Supplier.Inactive" xml:space="preserve">
+    <value>The supplier is inactive.</value>
+  </data>
+  <data name="Receipt.SupplierNotVendor" xml:space="preserve">
+    <value>A purchase is from a vendor.</value>
+  </data>
+  <data name="Receipt.SupplierIsVendor" xml:space="preserve">
+    <value>A donation is from a donor, not a vendor.</value>
+  </data>
+  <data name="Receipt.DonationRateRequired" xml:space="preserve">
+    <value>A donation line needs its estimated value (more than zero).</value>
+  </data>
+  <data name="Receipt.RateRequired" xml:space="preserve">
+    <value>A receipt line needs its rate.</value>
+  </data>
+  <data name="Receipt.PurchaseOrderMismatch" xml:space="preserve">
+    <value>The purchase order is not open for this warehouse and supplier.</value>
+  </data>
+  <data name="Receipt.ExceedsPo" xml:space="preserve">
+    <value>More than the order's remaining quantity is received.</value>
+  </data>
+  <data name="Receipt.SerialCountMismatch" xml:space="preserve">
+    <value>A lending item needs one serial per unit (or auto-number).</value>
+  </data>
+  <data name="Receipt.UnitsInUse" xml:space="preserve">
+    <value>Units from this document were moved or lent; it can't be cancelled.</value>
+  </data>
+  <data name="Issue.FamilyRequired" xml:space="preserve">
+    <value>An issue to a family names the family.</value>
+  </data>
+  <data name="Issue.FamilyNotFound" xml:space="preserve">
+    <value>The family was not found.</value>
+  </data>
+  <data name="Family.Inactive" xml:space="preserve">
+    <value>The family is inactive.</value>
+  </data>
+  <data name="Issue.BeneficiaryNotInFamily" xml:space="preserve">
+    <value>The person is not a member of this family.</value>
+  </data>
+  <data name="Issue.KitchenNotAvailable" xml:space="preserve">
+    <value>Issuing to a kitchen is not available yet.</value>
+  </data>
+  <data name="Issue.ProofRequired" xml:space="preserve">
+    <value>Attach a proof of receipt before submitting.</value>
+  </data>
+  <data name="Issue.ItemIsLendable" xml:space="preserve">
+    <value>A lending item is lent, not issued.</value>
+  </data>
+  <data name="Transfer.SameWarehouse" xml:space="preserve">
+    <value>The source and target warehouses must differ.</value>
+  </data>
+  <data name="Transfer.ShortfallReasonRequired" xml:space="preserve">
+    <value>A reason is required when less is received than sent.</value>
+  </data>
+  <data name="Transfer.ReceivedExceedsSent" xml:space="preserve">
+    <value>More is received than was sent.</value>
+  </data>
+  <data name="Transfer.UnitsRequired" xml:space="preserve">
+    <value>A lending item moves picked units: one per stock unit, Available in the source warehouse.</value>
+  </data>
+  <data name="Transfer.LendingOneStepOnly" xml:space="preserve">
+    <value>Lending units move only between warehouses that don't require receiving.</value>
+  </data>
+  <data name="Transfer.NotTwoStep" xml:space="preserve">
+    <value>The target warehouse doesn't require receiving; submit the transfer.</value>
+  </data>
+  <data name="Transfer.TwoStep" xml:space="preserve">
+    <value>The target warehouse requires receiving; dispatch the transfer.</value>
+  </data>
+  <data name="Adjustment.ItemIsLendable" xml:space="preserve">
+    <value>A lending item is adjusted by retirement, found or an opening balance.</value>
+  </data>
+  <data name="Adjustment.StockChanged" xml:space="preserve">
+    <value>Stock moved since the lines were loaded; load them again.</value>
+  </data>
+  <data name="Adjustment.NeedsApproval" xml:space="preserve">
+    <value>This adjustment's value is above the approval threshold.</value>
+  </data>
+  <data name="Adjustment.CountedRequired" xml:space="preserve">
+    <value>Enter at least one counted quantity.</value>
+  </data>
+  <data name="Return.ExceedsOriginal" xml:space="preserve">
+    <value>More is returned than is left on the original.</value>
+  </data>
+  <data name="Return.ItemIsLendable" xml:space="preserve">
+    <value>A lending item goes back to a donor through retirement.</value>
+  </data>
+  <data name="Return.LineNotOnOriginal" xml:space="preserve">
+    <value>A return line must point at a line of the original document.</value>
+  </data>
+  <data name="Doc.AttachmentNotFound" xml:space="preserve">
+    <value>The attachment was not found.</value>
+  </data>
+  <data name="Doc.AttachmentContentMismatch" xml:space="preserve">
+    <value>The file content does not match its extension.</value>
+  </data>
+  <data name="Doc.AttachmentNotAllowed" xml:space="preserve">
+    <value>A proof can be attached or removed only while the document is a draft.</value>
+  </data>
+  <data name="Issue.FromKitchenStore" xml:space="preserve">
+    <value>Goods cannot be issued to a family from a kitchen store.</value>
+  </data>
+  <data name="Doc.Stale" xml:space="preserve">
+    <value>The document was changed by someone else. Reload it and make your change again.</value>
+  </data>
+  <data name="Doc.VersionInvalid" xml:space="preserve">
+    <value>The document version (If-Match) is not valid.</value>
+  </data>
+  <data name="Delete.CascadeRequired" xml:space="preserve">
+    <value>This delete also removes related records - confirm «delete the related records too».</value>
+  </data>
+  <data name="Delete.PlanChanged" xml:space="preserve">
+    <value>What this delete takes with it has changed since the preview - review the new preview.</value>
+  </data>
+  <data name="Delete.ReasonRequired" xml:space="preserve">
+    <value>A reason is required to delete.</value>
+  </data>
+  <data name="Delete.SeasonClosed" xml:space="preserve">
+    <value>The season is closed.</value>
+  </data>
+  <data name="Delete.StockUsedElsewhere" xml:space="preserve">
+    <value>The materials were already consumed by line {0} - delete or reverse its run first.</value>
+  </data>
+  <data name="Delete.WithEffectsRequired" xml:space="preserve">
+    <value>This delete cancels inventory documents - it needs Kitchen.Delete.WithEffects.</value>
+  </data>
+  <data name="Destination.Inactive" xml:space="preserve">
+    <value>The destination is inactive.</value>
+  </data>
+  <data name="Destination.NotFound" xml:space="preserve">
+    <value>Destination not found.</value>
+  </data>
+  <data name="KitchenReturn.NoLines" xml:space="preserve">
+    <value>The return has no lines.</value>
+  </data>
+  <data name="KitchenReturn.NotFound" xml:space="preserve">
+    <value>Kitchen return not found.</value>
+  </data>
+  <data name="KitchenStock.StoreMissing" xml:space="preserve">
+    <value>The kitchen has no kitchen store warehouse.</value>
+  </data>
+  <data name="Line.CloseReasonRequired" xml:space="preserve">
+    <value>A reason is required to close a line short.</value>
+  </data>
+  <data name="Line.ExtrasPending" xml:space="preserve">
+    <value>An extra of this line is still waiting for approval.</value>
+  </data>
+  <data name="Line.HasRuns" xml:space="preserve">
+    <value>The line already has confirmed runs.</value>
+  </data>
+  <data name="Line.MealInactive" xml:space="preserve">
+    <value>An inactive meal can't be requested.</value>
+  </data>
+  <data name="Line.NoRecipe" xml:space="preserve">
+    <value>The meal has no active recipe version.</value>
+  </data>
+  <data name="Line.NotDraft" xml:space="preserve">
+    <value>Only a draft production line can be changed this way.</value>
+  </data>
+  <data name="Line.NotFound" xml:space="preserve">
+    <value>Production line not found.</value>
+  </data>
+  <data name="Line.NotOpen" xml:space="preserve">
+    <value>The production line is closed or cancelled.</value>
+  </data>
+  <data name="Line.NothingRetained" xml:space="preserve">
+    <value>The line retains no materials.</value>
+  </data>
+  <data name="Line.PlanLocked" xml:space="preserve">
+    <value>The plan link can't change after the first confirmed run.</value>
+  </data>
+  <data name="Line.PlanMismatch" xml:space="preserve">
+    <value>The operational plan belongs to another meal or season, or is not open.</value>
+  </data>
+  <data name="Line.QuantityLocked" xml:space="preserve">
+    <value>The planned servings are locked after the first confirmed run.</value>
+  </data>
+  <data name="Line.ServingsRequired" xml:space="preserve">
+    <value>Servings must be a whole number above zero.</value>
+  </data>
+  <data name="MealDistribution.CancelReasonRequired" xml:space="preserve">
+    <value>A reason is required to cancel a dispatched distribution.</value>
+  </data>
+  <data name="MealDistribution.DestinationRequired" xml:space="preserve">
+    <value>Choose the destination.</value>
+  </data>
+  <data name="MealDistribution.InvalidTransition" xml:space="preserve">
+    <value>The distribution can't do that in its current status.</value>
+  </data>
+  <data name="MealDistribution.OverrideBatchInvalid" xml:space="preserve">
+    <value>The chosen batch is not of this meal, is expired or has too few servings.</value>
+  </data>
+  <data name="MealDistribution.QuantityMustBePositive" xml:space="preserve">
+    <value>Servings must be a whole number above zero.</value>
+  </data>
+  <data name="MealDistribution.RecipientNoteRequired" xml:space="preserve">
+    <value>A bulk distribution needs a description of who received it.</value>
+  </data>
+  <data name="MealDistribution.ShortfallReasonRequired" xml:space="preserve">
+    <value>A reason is required when fewer servings were delivered than dispatched.</value>
+  </data>
+  <data name="MealPlan.Exists" xml:space="preserve">
+    <value>The meal already has a plan in this season.</value>
+  </data>
+  <data name="MealPlan.NotFound" xml:space="preserve">
+    <value>Meal plan not found.</value>
+  </data>
+  <data name="MealPlan.ReasonRequired" xml:space="preserve">
+    <value>A reason is required to change the target.</value>
+  </data>
+  <data name="MealPlan.TargetInvalid" xml:space="preserve">
+    <value>The target must be a whole number above zero, or empty.</value>
+  </data>
+  <data name="Plan.CancelReasonRequired" xml:space="preserve">
+    <value>A reason is required to cancel a plan.</value>
+  </data>
+  <data name="Plan.InvalidDates" xml:space="preserve">
+    <value>The plan's end date must be on or after its start date.</value>
+  </data>
+  <data name="Plan.InvalidTransition" xml:space="preserve">
+    <value>The plan can't move to that status from its current one.</value>
+  </data>
+  <data name="Plan.MissedReasonNotAllowed" xml:space="preserve">
+    <value>A missed reason applies only to a closed or cancelled plan with missed servings.</value>
+  </data>
+  <data name="Plan.NotEditable" xml:space="preserve">
+    <value>A completed, closed or cancelled plan can't be edited.</value>
+  </data>
+  <data name="Plan.QuantityLocked" xml:space="preserve">
+    <value>Only the dates of a plan in progress can change.</value>
+  </data>
+  <data name="Plan.QuantityRequired" xml:space="preserve">
+    <value>The planned quantity must be a whole number above zero.</value>
+  </data>
+  <data name="Plan.SeasonClosed" xml:space="preserve">
+    <value>The season is closed; its plans are final.</value>
+  </data>
+  <data name="ProductionRequest.NoLines" xml:space="preserve">
+    <value>The request has no lines.</value>
+  </data>
+  <data name="ProductionRequest.NotFound" xml:space="preserve">
+    <value>Production request not found.</value>
+  </data>
+  <data name="ProductionRequest.PeriodInvalid" xml:space="preserve">
+    <value>The production period's end must be on or after its start.</value>
+  </data>
+  <data name="ProductionRequest.SeasonNotActive" xml:space="preserve">
+    <value>The season is not active in this kitchen.</value>
+  </data>
+  <data name="ProductionRequest.SeasonRequired" xml:space="preserve">
+    <value>The kitchen has no active season - choose a season.</value>
+  </data>
+  <data name="Recipe.DuplicateIngredient" xml:space="preserve">
+    <value>The item is already an ingredient of this version.</value>
+  </data>
+  <data name="Recipe.Frozen" xml:space="preserve">
+    <value>This recipe version is used by production and is frozen - create a new version.</value>
+  </data>
+  <data name="Recipe.NoIngredients" xml:space="preserve">
+    <value>The recipe version has no ingredients.</value>
+  </data>
+  <data name="Recipe.NotFound" xml:space="preserve">
+    <value>Recipe version not found.</value>
+  </data>
+  <data name="Recipe.QuantityRequired" xml:space="preserve">
+    <value>The ingredient quantity must be above zero.</value>
+  </data>
+  <data name="Recipe.YieldRequired" xml:space="preserve">
+    <value>A per-batch recipe needs a batch size above zero.</value>
+  </data>
+  <data name="Request.QuantityMustBePositive" xml:space="preserve">
+    <value>The requested quantity must be above zero.</value>
+  </data>
+  <data name="Return.ExceedsLineBalance" xml:space="preserve">
+    <value>More than the line retains of {0}: retained {1}.</value>
+  </data>
+  <data name="Return.ExceedsShared" xml:space="preserve">
+    <value>More than the kitchen store's shared stock of {0}: {1}.</value>
+  </data>
+  <data name="Run.ExceedsAvailable" xml:space="preserve">
+    <value>Not enough of {0} in the kitchen store: needed {1}, available {2}.</value>
+  </data>
+  <data name="Run.ExceedsMaxProducible" xml:space="preserve">
+    <value>At most {0} servings can be produced from what is available.</value>
+  </data>
+  <data name="Run.LineNotProducible" xml:space="preserve">
+    <value>The line is not ready to produce.</value>
+  </data>
+  <data name="Run.NotFound" xml:space="preserve">
+    <value>Production run not found.</value>
+  </data>
+  <data name="Run.ServingsRequired" xml:space="preserve">
+    <value>Servings must be a whole number above zero.</value>
+  </data>
+  <data name="Run.TimesInvalid" xml:space="preserve">
+    <value>The run's end time must be after its start time.</value>
+  </data>
+  <data name="Run.VarianceReasonRequired" xml:space="preserve">
+    <value>An ingredient differs from the plan above the threshold - a reason is required.</value>
+  </data>
+  <data name="Supply.NothingToRequest" xml:space="preserve">
+    <value>Nothing is missing for this line.</value>
+  </data>
+  <data name="Supply.SourceIsStore" xml:space="preserve">
+    <value>Request from a main warehouse, not the kitchen store.</value>
+  </data>
+  <data name="Supply.SourceRequired" xml:space="preserve">
+    <value>Choose the warehouse to request from.</value>
+  </data>
+  <data name="Supply.TransferNotFound" xml:space="preserve">
+    <value>Kitchen transfer not found.</value>
+  </data>
+  <data name="Warehouse.KitchenStoreExists" xml:space="preserve">
+    <value>This kitchen already has an active kitchen store.</value>
+  </data>
+  <data name="Warehouse.KitchenStoreRequiresReceiving" xml:space="preserve">
+    <value>A kitchen store always requires receiving.</value>
+  </data>
+  <data name="KitchenStock.Insufficient" xml:space="preserve">
+    <value>The kitchen store doesn't hold enough of {0}: needed {1}, available {2}.</value>
+  </data>
+  <data name="KitchenStock.LinesRequired" xml:space="preserve">
+    <value>A kitchen document needs at least one line with a quantity above zero.</value>
+  </data>
+  <data name="KitchenDev.UnknownOp" xml:space="preserve">
+    <value>Unknown op.</value>
+  </data>
+  <data name="Master.NameTaken" xml:space="preserve">
+    <value>The name is already used.</value>
+  </data>
+  <data name="MealCategory.NotFound" xml:space="preserve">
+    <value>Meal category not found.</value>
+  </data>
+  <data name="MealCategory.Inactive" xml:space="preserve">
+    <value>The meal category is inactive.</value>
+  </data>
+  <data name="Recipe.ItemNotFound" xml:space="preserve">
+    <value>The item was not found in Inventory.</value>
+  </data>
+  <data name="Recipe.ItemInactive" xml:space="preserve">
+    <value>The item is inactive.</value>
+  </data>
+  <data name="Recipe.UnitNotConvertible" xml:space="preserve">
+    <value>The unit doesn't convert to the item's stock unit.</value>
+  </data>
+  <data name="Recipe.IngredientNotFound" xml:space="preserve">
+    <value>Recipe ingredient not found.</value>
+  </data>
+  <data name="Season.HasProduction" xml:space="preserve">
+    <value>Something was produced in this season; it can't be cancelled - close it instead.</value>
+  </data>
+  <data name="Line.NotApproved" xml:space="preserve">
+    <value>Approve the production line first.</value>
+  </data>
+  <data name="MealDistribution.OverrideNotPermitted" xml:space="preserve">
+    <value>Choosing the batch needs Kitchen.MealDistributions.OverrideBatch.</value>
+  </data>
+  <data name="Delete.NotFound" xml:space="preserve">
+    <value>The record to delete was not found.</value>
+  </data>
+  <data name="Season.CarryOverInvalid" xml:space="preserve">
+    <value>Store stock can be carried over only to another planned season of the same kitchen.</value>
+  </data>
+  <data name="KitchenStock.ReturnTargetInvalid" xml:space="preserve">
+    <value>Kitchen materials can be returned only to an active main warehouse.</value>
+  </data>
+  <data name="Delete.OutsideScope" xml:space="preserve">
+    <value>This delete would also remove records of a kitchen you don't manage - it needs a user who manages every kitchen involved.</value>
+  </data>
+  <data name="Doc.ReturnOriginalNotSubmitted" xml:space="preserve">
+    <value>The original document is no longer submitted; the return can't be submitted.</value>
+  </data>
+  <data name="Doc.ReturnWarehouseMismatch" xml:space="preserve">
+    <value>A return keeps the original document's warehouse.</value>
+  </data>
+  <data name="Receipt.LineNotOnOrder" xml:space="preserve">
+    <value>A receipt line names a purchase order line of another order or item.</value>
+  </data>
+  <data name="Item.UomOpenWork" xml:space="preserve">
+    <value>A draft or in-transit document, or an open purchase order, names this item; finish or cancel it before changing the stock unit.</value>
+  </data>
+  <data name="Adjustment.TooManyItems" xml:space="preserve">
+    <value>More than 2,000 items would be loaded; choose an item group.</value>
+  </data>
+  <data name="Request.PurchaseLive" xml:space="preserve">
+    <value>The request's purchase order was already sent; it can't be cancelled.</value>
+  </data>
+  <data name="KitchenStock.StoreMismatch" xml:space="preserve">
+    <value>The warehouse is not this kitchen's store.</value>
+  </data>
+  <data name="KitchenStock.TransferSourceInvalid" xml:space="preserve">
+    <value>A transfer into the kitchen store comes from an active main warehouse.</value>
+  </data>
+  <data name="MealDistribution.ProofNotAllowed" xml:space="preserve">
+    <value>A delivery proof is attached once the distribution is dispatched or delivered.</value>
+  </data>
+  <data name="MealDistribution.ProofNotFound" xml:space="preserve">
+    <value>This distribution has no delivery proof.</value>
+  </data>
+  <data name="MealDistribution.ProofInvalid" xml:space="preserve">
+    <value>The proof must be a non-empty .jpg, .jpeg, .png or .pdf file of at most 10 MB whose content matches its type.</value>
   </data>
 </root>

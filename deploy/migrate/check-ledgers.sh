@@ -9,6 +9,12 @@ REPO_ROOT="$(cd "$HERE/../.." && pwd)"
 mapfile -t dirs < <(find "$REPO_ROOT/src" -type d -name Migrations)
 from_migrations="$(grep -rhoE 'REVOKE UPDATE, DELETE ON [a-z_]+\.\\?"[A-Za-z_]+\\?" FROM PUBLIC' "${dirs[@]}" \
   | sed -E 's/\\//g; s/REVOKE UPDATE, DELETE ON (.*) FROM PUBLIC/\1/' | sort -u)"
+# INV3-P3: a ledger a later migration drops is named in that migration as `// check-ledgers: dropped <schema>."<Table>"`
+# and leaves the list (its REVOKE stays in the older migration's history).
+dropped="$(grep -rhoE 'check-ledgers: dropped [a-z_]+\."[A-Za-z_]+"' "${dirs[@]}" | sed -E 's/check-ledgers: dropped //' | sort -u)"
+if [ -n "$dropped" ]; then
+  from_migrations="$(comm -23 <(printf '%s\n' "$from_migrations") <(printf '%s\n' "$dropped"))"
+fi
 from_grants="$(grep -oE '^REVOKE UPDATE, DELETE ON [a-z_]+\."[A-Za-z_]+" FROM ams_app;' "$HERE/99-grants.sql" \
   | sed -E 's/REVOKE UPDATE, DELETE ON (.*) FROM ams_app;/\1/' | sort -u)"
 

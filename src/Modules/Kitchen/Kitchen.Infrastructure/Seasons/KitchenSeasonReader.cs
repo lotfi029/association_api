@@ -11,7 +11,7 @@ namespace Kitchen.Infrastructure.Seasons;
 internal sealed class KitchenSeasonReader(KitchenDbContext db) : IKitchenSeasonReader
 {
     public Task<Guid?> GetActiveSeasonIdAsync(Guid kitchenId, CancellationToken ct = default) =>
-        SeasonStamping.ActiveSeasonIdAsync(db, kitchenId, ct);
+        SeasonGuard.ActiveSeasonIdAsync(db, kitchenId, ct);
 
 #pragma warning disable AMS0002 // season names for Inventory DTOs, by ids the caller already holds - see class doc comment
     public async Task<IReadOnlyList<SeasonRef>> GetAsync(IReadOnlyCollection<Guid> seasonIds, CancellationToken ct = default) =>

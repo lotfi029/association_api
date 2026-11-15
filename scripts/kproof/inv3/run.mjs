@@ -1,0 +1,24 @@
+// INV3: the Inventory V3 proof runner (C5 - the pure classes are proved through their endpoints; no test project).
+//   node scripts/kproof/inv3/run.mjs [masters ...]
+// Uses AMS_API_URL / AMS_KPROOF_DB like the kproof suite (proofs/lib.mjs, with its AMS_KPROOF_CONFIRM guard).
+import { adminToken, log } from '../proofs/lib.mjs';
+import masters from './masters.mjs';
+import engine from './engine.mjs';
+import docs from './docs.mjs';
+import lending from './lending.mjs';
+import reports from './reports.mjs';
+import webaf from './webaf.mjs';
+import rv from './rv.mjs';
+
+const RUNNERS = { masters, engine, docs, lending, reports, webaf, rv };
+const chosen = process.argv.slice(2);
+const names = chosen.length ? chosen : Object.keys(RUNNERS);
+const admin = await adminToken();
+let failed = 0;
+for (const n of names) {
+  log(`=== ${n}`);
+  const results = await RUNNERS[n](admin);
+  for (const r of results.filter((x) => !x.pass)) { failed++; log(`FAILED ${n} ${r.id}: ${r.error}`); }
+  log(`${n}: ${results.filter((x) => x.pass).length}/${results.length} pass`);
+}
+process.exit(failed ? 1 : 0);

@@ -38,6 +38,14 @@ public static class InventoryPermissions
         public const string Update = "Inventory.Categories.Update";
     }
 
+    /// <summary>INV3 P2: item attributes and their values (Brand, Pack, Size) - the variant axes.</summary>
+    public static class ItemAttributes
+    {
+        public const string View = "Inventory.ItemAttributes.View";
+        public const string Create = "Inventory.ItemAttributes.Create";
+        public const string Update = "Inventory.ItemAttributes.Update";
+    }
+
     public static class Units
     {
         public const string View = "Inventory.Units.View";
@@ -84,6 +92,27 @@ public static class InventoryPermissions
         public const string Submit = "Inventory.StockCounts.Submit";
     }
 
+    /// <summary>INV3 P3: the opening balance document (OB-).</summary>
+    public static class OpeningBalances
+    {
+        public const string View = "Inventory.OpeningBalances.View";
+        public const string Create = "Inventory.OpeningBalances.Create";
+        public const string Submit = "Inventory.OpeningBalances.Submit";
+        public const string Cancel = "Inventory.OpeningBalances.Cancel";
+    }
+
+    /// <summary>INV3 P3: an adjustment above Inventory.AdjustmentApprovalThreshold needs this (WORKFLOWS §10).</summary>
+    public static class Adjustments
+    {
+        public const string Approve = "Inventory.Adjustments.Approve";
+    }
+
+    /// <summary>INV3 P3: receiving more than a purchase order's remaining quantity (WORKFLOWS §7).</summary>
+    public static class Receipts
+    {
+        public const string OverReceive = "Inventory.Receipts.OverReceive";
+    }
+
     public static class Stock
     {
         public const string View = "Inventory.Stock.View";
@@ -93,6 +122,9 @@ public static class InventoryPermissions
         public const string ViewAllWarehouses = "Inventory.Stock.ViewAllWarehouses";
     }
 
+    /// <summary>INV3 P6: obsolete - V3 has no batches. Never renamed (permission strings are stable); hidden from the catalog,
+    /// removed from the role seeds, and deleted from role claims / user claims / overrides by <c>Seed.Inv3BatchesCleanupV1</c>.</summary>
+    [Obsolete("INV3: no batches in V3 - hidden from the catalog.")]
     public static class Batches
     {
         public const string View = "Inventory.Batches.View";

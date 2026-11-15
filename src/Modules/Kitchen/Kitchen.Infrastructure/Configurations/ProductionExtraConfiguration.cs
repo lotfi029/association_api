@@ -48,9 +48,9 @@ internal sealed class ProductionExtraConfiguration : IEntityTypeConfiguration<Pr
         builder.Property(e => e.EstimatedUnitValue).HasPrecision(18, 4);
         builder.Property(e => e.EstimatedValue).HasPrecision(18, 2);
 
-        builder.HasOne<ProductionOrder>().WithMany().HasForeignKey(e => e.ProductionOrderId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(e => e.ProductionOrderId);
-        builder.HasOne<ProductionPlan>().WithMany().HasForeignKey(e => e.PlanId).OnDelete(DeleteBehavior.Restrict);
+        // KV2: an extra belongs to a production LINE (was an order); PlanId is the line's operational plan, no FK.
+        builder.HasOne<Kitchen.Domain.Lines.ProductionLine>().WithMany().HasForeignKey(e => e.ProductionLineId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(e => e.ProductionLineId);
         builder.HasIndex(e => e.PlanId);
         builder.HasOne<Meal>().WithMany().HasForeignKey(e => e.MealId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(e => new { e.MealId, e.ProductId });

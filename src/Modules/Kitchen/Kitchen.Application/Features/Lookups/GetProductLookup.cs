@@ -37,5 +37,5 @@ internal sealed class GetProductLookupHandler(IProductDirectory productDirectory
     }
 
     private static ProductLookupItem ToItem(ProductRef p) =>
-        new(p.Id, p.Sku, p.NameAr, p.UnitNameAr, p.AllowsFractions, p.IsActive);
+        new(p.Id, p.Sku, p.NameAr, p.UnitNameAr, p.AllowsFractions, p.IsActive, p.StockUomId ?? p.UnitOfMeasureId, p.IsTemplate);
 }

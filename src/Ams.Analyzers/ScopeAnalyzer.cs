@@ -99,17 +99,18 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
     // existing three names.
     // Kitchen K2: kitchen-scoped types (department/warehouse-shaped, mirroring N2's own
     // precedent) plus KitchenIssue/KitchenReturnReceipt added to the WAREHOUSE-scoped set below
-    // (both removed again at INV2-S5 - they are StockEntry rows now), gated by
+    // (both removed again at INV2-S5), gated by
     // ApplyWarehouseScope/EnsureWarehouseInScopeAsync, not the kitchen gates. Checked against every existing name here for a collision before
     // adding (K0/K2's own precedent, SEC-2's own "ScopedSetTypeNames matched by simple name"
     // warning) - none found.
     private static readonly ImmutableHashSet<string> ScopedSetTypeNames = ImmutableHashSet.Create(
         "Employee", "LeaveRequest", "EmployeeLeaveEntitlement",
-        // INV2-S5: the nine old document types are gone (their tables are in inv_legacy); StockEntry/StockCount replace them.
-        "Stock", "StockTransaction", "StockEntry", "StockCount",
-        "KitchenStock", "KitchenStockTransaction", "MaterialRequest", "KitchenDelivery", "MaterialWriteOff",
-        "ProductionPlan", "ProductionOrder", "MealBatch", "MealTransaction", "MealDistribution", "MealWaste",
-        "KitchenMaterialReturn", "Season",
+        // INV3-P3: the V3 engine and documents (StockBalance, StockLedgerEntry, StockDocument) replace the INV2 engine and documents.
+        "StockBalance", "StockLedgerEntry", "StockDocument",
+        // KV2-K2: KitchenStock / KitchenStockTransaction / KitchenDelivery / ProductionPlan / ProductionOrder /
+        // KitchenMaterialReturn are dropped; the KV2 headers join (checked for a simple-name collision over src/: none).
+        "MaterialRequest", "MaterialWriteOff", "MealBatch", "MealTransaction", "MealDistribution", "MealWaste", "Season",
+        "ProductionRequest", "ProductionLine", "ProductionRun", "SeasonMealPlan", "OperationalPlan", "KitchenReturn", "DeletionLog",
         // KS-A2: purchase orders are warehouse-scoped like every other inventory document.
         "PurchaseOrder",
         // Finance F2 (D-FIN-19): the fund-scoped sets. Checked for a simple-name collision before adding - none of the

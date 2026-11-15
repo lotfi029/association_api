@@ -55,6 +55,10 @@ internal static partial class InventoryRoleSeeder
     private const string SeedMarkerV5 = "Seed.InventoryRolesV5";
     private const string SeedMarkerV6 = "Seed.InventoryRolesV6";
     private const string NeedsCleanupMarkerV1 = "Seed.NeedsCleanupV1";
+    private const string Inv3BatchesCleanupMarkerV1 = "Seed.Inv3BatchesCleanupV1";
+
+    /// <summary>INV3 P6: the batch permissions - no batches in V3 (obsolete, hidden from the catalog).</summary>
+    private static readonly string[] RemovedBatchPermissions = ["Inventory.Batches.View", "Inventory.Batches.OverrideAllocation"];
     private const string InventorySimplifyGrantsMarkerV1 = "Seed.InventorySimplifyGrantsV1";
     private const string BeneficiaryAttachmentsMarkerV1 = "Seed.BeneficiaryAttachmentsV1";
     private const string BeneficiaryDeleteMarkerV1 = "Seed.BeneficiaryDeleteV1";
@@ -199,6 +203,7 @@ internal static partial class InventoryRoleSeeder
         }
 
         await CleanupNeedsPermissionsAsync(db, timeProvider, logger, ct);
+        await CleanupInv3BatchPermissionsAsync(db, timeProvider, logger, ct);
         await GrantBeneficiaryAttachmentsAsync(db, roleManager, registry, timeProvider, logger, ct);
         await KeepBeneficiaryDeleteAdminOnlyAsync(db, roleManager, timeProvider, logger, ct);
         await GrantFamiliesAsync(db, roleManager, registry, timeProvider, logger, ct);
@@ -207,6 +212,25 @@ internal static partial class InventoryRoleSeeder
             "FC A4: granted Beneficiaries.Export to the roles holding Beneficiaries.Update", ct);
         await GrantLendingOnceAsync(db, roleManager, registry, timeProvider, logger, ct);
         await GrantInventorySimplifyOnceAsync(db, roleManager, registry, timeProvider, logger, ct);
+
+        // INV3 P2: item attributes (the variant axes). Roles that may create items manage attributes; roles that see
+        // items see them. Admin gets both through RoleClaimSeeder's registry list.
+        await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.Inv3ItemAttributesManageV1", "Inventory.Products.Create",
+            ["Inventory.ItemAttributes.View", "Inventory.ItemAttributes.Create", "Inventory.ItemAttributes.Update"],
+            "INV3 P2: ItemAttributes.View/Create/Update to the roles holding Products.Create", ct);
+        await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.Inv3ItemAttributesViewV1", "Inventory.Products.View",
+            ["Inventory.ItemAttributes.View"], "INV3 P2: ItemAttributes.View to the roles holding Products.View", ct);
+        // INV3 P3: the five documents. PR/SI/ST keep StockEntries.*, SA keeps StockCounts.*; the opening balance (an INV2
+        // opening count before) goes to the roles that submitted counts; the over-receipt and the adjustment approval are
+        // manager-level (the roles holding Warehouses.OperateAll).
+        await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.Inv3OpeningBalancesV1", "Inventory.StockCounts.Submit",
+            ["Inventory.OpeningBalances.View", "Inventory.OpeningBalances.Create", "Inventory.OpeningBalances.Submit", "Inventory.OpeningBalances.Cancel"],
+            "INV3 P3: OpeningBalances.* to the roles holding StockCounts.Submit", ct);
+        await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.Inv3OpeningBalancesViewV1", "Inventory.StockCounts.View",
+            ["Inventory.OpeningBalances.View"], "INV3 P3: OpeningBalances.View to the roles holding StockCounts.View", ct);
+        await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.Inv3ManagerDocumentsV1", "Inventory.Warehouses.OperateAll",
+            ["Inventory.Adjustments.Approve", "Inventory.Receipts.OverReceive"],
+            "INV3 P3: Adjustments.Approve and Receipts.OverReceive to the roles holding Warehouses.OperateAll", ct);
         await RemoveInventorySimplifiedPermissionsAsync(db, roleManager, registry, timeProvider, logger, ct);
     }
 
@@ -621,6 +645,39 @@ internal static partial class InventoryRoleSeeder
     }
 
     /// <summary>
+    /// INV3 P6: <c>Seed.Inv3BatchesCleanupV1</c> - <c>Inventory.Batches.View</c> / <c>.OverrideAllocation</c> are obsolete
+    /// (V3 has no batches). Deleted once from role claims, user claims and user permission overrides (the
+    /// <c>Seed.NeedsCleanupV1</c> shape), counts logged and kept in the marker.
+    /// </summary>
+    private static async Task CleanupInv3BatchPermissionsAsync(HrDbContext db, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == Inv3BatchesCleanupMarkerV1, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        int roleClaims = await db.RoleClaims
+            .Where(c => c.ClaimType == PermissionClaim.Type && RemovedBatchPermissions.Contains(c.ClaimValue!))
+            .ExecuteDeleteAsync(ct);
+        int userClaims = await db.UserClaims
+            .Where(c => c.ClaimType == PermissionClaim.Type && RemovedBatchPermissions.Contains(c.ClaimValue!))
+            .ExecuteDeleteAsync(ct);
+        int overrides = await db.UserPermissionOverrides.Where(o => RemovedBatchPermissions.Contains(o.Permission)).ExecuteDeleteAsync(ct);
+
+        db.Settings.Add(Setting.Seed(
+            Inv3BatchesCleanupMarkerV1, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            $"INV3 P6: removed Inventory.Batches.* - role claims {roleClaims}, user claims {userClaims}, user permission overrides {overrides}.").ValueOrThrow());
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        LogBatchesCleanup(logger, roleClaims, userClaims, overrides);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Seed.Inv3BatchesCleanupV1: removed Inventory.Batches.* - role claims {RoleClaims}, user claims {UserClaims}, overrides {Overrides}.")]
+    private static partial void LogBatchesCleanup(ILogger logger, int roleClaims, int userClaims, int overrides);
+
+    /// <summary>
     /// BS-A3: <c>Seed.BeneficiaryAttachmentsV1</c>. Every role holding <c>Inventory.Beneficiaries.View</c> gets
     /// <c>Inventory.Beneficiaries.Attachments.View</c>, and every role holding <c>.Update</c> gets <c>.Attachments.Manage</c> -
     /// once, by what each role holds at that moment (a role's later edits are the admin's own). On a fresh database the
@@ -759,9 +816,15 @@ internal static partial class InventoryRoleSeeder
     /// <summary>FC A4: the <see cref="GrantFamiliesAsync"/> shape for any later one-time grant - every role holding
     /// <c>Inventory.Beneficiaries.Update</c> at that moment gets <paramref name="grants"/>, once (the marker). A fresh
     /// database's InventoryManager V1 filter and Admin's registry list already include them.</summary>
-    private static async Task GrantToUpdateHoldersOnceAsync(
+    private static Task GrantToUpdateHoldersOnceAsync(
         HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger,
-        string marker, string[] grants, string description, CancellationToken ct)
+        string marker, string[] grants, string description, CancellationToken ct) =>
+        GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, marker, "Inventory.Beneficiaries.Update", grants, description, ct);
+
+    /// <summary>INV3 P2: the same one-time grant, keyed on any holder permission.</summary>
+    private static async Task GrantToHoldersOnceAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger,
+        string marker, string holderPermission, string[] grants, string description, CancellationToken ct)
     {
         if (await db.Settings.AnyAsync(s => s.Key == marker, ct))
         {
@@ -770,7 +833,7 @@ internal static partial class InventoryRoleSeeder
 
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
         List<string> roleNames = await db.RoleClaims
-            .Where(c => c.ClaimType == PermissionClaim.Type && c.ClaimValue == "Inventory.Beneficiaries.Update")
+            .Where(c => c.ClaimType == PermissionClaim.Type && c.ClaimValue == holderPermission)
             .Join(db.Roles, c => c.RoleId, r => r.Id, (c, r) => r.Name!)
             .Distinct()
             .OrderBy(n => n)
@@ -847,8 +910,7 @@ internal static partial class InventoryRoleSeeder
         "Inventory.StockEntries.Cancel",
         "Inventory.StockEntries.Attach",
         "Inventory.Stock.View",
-        "Inventory.Batches.View",
-        "Inventory.Transactions.View",
+        "Inventory.Transactions.View", // INV3 P6: Inventory.Batches.View dropped (obsolete, no batches in V3)
     ];
 
     /// <summary>Every Inventory permission except <c>Warehouses.AssignKeeper</c> (the grant that

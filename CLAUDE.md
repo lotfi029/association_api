@@ -5108,3 +5108,498 @@ Run on `claude/festive-mayer-tn3amq` (stacked on PR #44, deviation D-1) from the
   block), `SponsorCreditTrim.TrimAsync`, `FinanceSupplierUsageProbe`, `FinanceNeedLineUsageProbe`; Inventory non-handler
   list + `InventoryNeedLineUsageProbe`, `StockEntryRules` (the PO-lines read in the line check). Each is org-wide by design or
   runs after its caller's scope check.
+- **RVF-LOW (the lows RVF left open; table in `docs/RVF-RUN-STATE.md`):**
+  - **A body that doesn't match its contract is a 400** (`GlobalExceptionHandler`: `JsonException` → `Request.InvalidBody`);
+    an endpoint that reads a raw `JsonElement` never turns a bad value into a 500.
+  - **Scope before the sponsor key:** a sponsor-money write checks the fund scope first and only then takes `SponsorLock`,
+    so a caller outside the fund never holds (or waits on) another fund's key. The monthly dashboard 404s an out-of-scope
+    `fundId`.
+  - **A split family gets an address** (the given one, else the source's, checked like create); a source with none and no
+    address given still splits without one (D-6).
+  - **`Inventory.DefaultWarehouseId` / `TransactionRetentionYears` are retired** (`SettingKeys.Unused`): not listed, update
+    404, not seeded; their rows stay (BR-007).
+  - **Batch trace by number is exact:** `(none)` → 400 `Batch.UntrackedNumber`, a number naming two batches → 409
+    `Batch.AmbiguousNumber`.
+  - **BR-007 exception, recorded:** `graceDays: null` removes a sponsor's own `SponsorSettings` row (the default applies
+    again), the shape of an override reset.
+
+## INV3 (Inventory V3: items, one stock engine, five documents)
+
+Run on branch `inv-v3` (never merged, no PR) from `docs/INVENTORY-V3-IMPLEMENTATION-PLAN.md` (precedence: plan > `-ERD.md` >
+`-WORKFLOWS.md`) with the owner's review C1–C9 and the six P0 answers. Proofs in PROGRESS `## INV3` … `## INV3-P7`; runner
+`node scripts/kproof/inv3/run.mjs [masters engine docs lending reports]`; the empty-database run is
+`bash scripts/inv3/fresh-acceptance.sh`. **Release gates: API V3 and web V3 ship together (C7), and API V3 is not deployed
+before the kitchen plan lands (C3). `INV3_P1_Reset` deletes all `inv` data and drops `inv_legacy` on every database (D11,
+C8) - take the `pg_dump` first.** The INV2, CAT and UOM sections above describe the replaced model: read them as history.
+
+- **Decisions D1–D14 (plan §1):** stock is pooled per (item, warehouse) (D1); moving-average valuation (D2); a transfer is
+  two-step only into a `RequireReceiving` warehouse, a shortfall stays on the same document (D3); a template is never stocked
+  (D4); stock never goes negative - the app checks first, `CK_StockBalances_ActualQty` is the backstop (D5); brand is an
+  attribute (D6); forward migrations only (D7); tables are Items / ItemGroups, permission strings stay (D8); lending and
+  retirement are kept (D9); purchase orders are manual, the kitchen columns are `ExternalRef*` (D10); old data deleted (D11);
+  **no expiry and no batches anywhere** (D12); a donation line needs `Rate > 0` (D13); Kitchen deferred (D14).
+- **UOM reversal (C6):** the 2026-11-11 "unit on each movement line, separate balance per (item, unit)" decision is
+  superseded. An item has ONE stock unit (`Items.StockUomId`, locked once a ledger row exists, `Item.UomLocked`); a line may be
+  in another unit only through a conversion (`UomResolver`: stock → item `ItemUoms` → global `UomConversions` → reverse →
+  `Uom.NoConversion`); the factor is frozen on the line (`ConversionFactor`, scale 10) and balances are always in the stock
+  unit. A whole-number check applies to the line unit AND the stock quantity (`Uom.FractionNotAllowed`).
+- **The 29 `inv` tables (ERD §1):** masters `Items` (plain / template / variant, `CK_Items_Kind`, `UX_Items_VariantKey`),
+  `ItemGroups` (the CAT tree, ≤ 5 levels), `ItemAttributes`, `ItemAttributeValues`, `ItemTemplateAttributes`,
+  `ItemVariantAttributes`, `UnitsOfMeasure`, `UomConversions` (`UX_UomConversions_Pair` on LEAST/GREATEST), `ItemUoms`,
+  `ItemReorderLevels`; engine `StockBalances`, `StockLedgerEntries`; documents `StockDocuments`, `StockDocumentItems`,
+  `Attachments` (OwnerType 1–4, Kind 1–5 - lending attachments merged in); lending `LendableUnits`, `LendableUnitEvents`,
+  `Lendings`, `LendingItems`, `LendingPeriodChanges`, `LendingReturns`, `LendingReturnItems`, `RetirementRequests`,
+  `RetirementRequestItems`; `PurchaseOrders`, `PurchaseOrderLines` (+ `UomId`, `ConversionFactor`); `Warehouses`,
+  `WarehouseKeepers`, `Settings`. Sequences `doc_{ob,pr,si,st,sa}_seq` (`OB-2026-0001`, …), `po_number_seq`, `lnd_seq`,
+  `lrt_seq`, `rtr_seq`, `ast_seq`, `sku_number_seq` (`ITM-…`).
+- **One writer: `Inventory.Infrastructure/Stock/StockPoster`.** It inserts missing balance rows, locks every touched (item,
+  warehouse) `FOR UPDATE` in key order, checks every out-move first (all or nothing, `Stock.Insufficient` names item,
+  warehouse, available and requested), applies `MovingAverage` (qty scale 3, rate 6, value 2; in: value += round(q×r, 2);
+  out: value −= round(q×rate, 2), rate unchanged; at zero value = 0, the rate kept) and stages one ledger row per move.
+  `ReverseAsync` reverses a voucher at its original rates. **A balance row with a pending change in the same transaction is
+  never reloaded** (P4 bug: one lending hand-over per unit lost all but one decrement). Never write `StockBalances` or
+  `StockLedgerEntries` anywhere else.
+- **`inv."StockLedgerEntries"` is insert-only** (row trigger + TRUNCATE trigger + `REVOKE … FROM PUBLIC`, on `99-grants.sql`'s
+  list). `check-ledgers.sh` drops a ledger a later migration names with `// check-ledgers: dropped <schema>."<Table>"`.
+- **The five documents** (`Features/Documents`, one pure planner `StockDocumentPlanner`): routes
+  `/api/inventory/{opening-balances|purchase-receipts|stock-issues|stock-transfers|stock-adjustments}` - list, get, preview,
+  create, header, replace lines (draft), delete (draft, soft), submit, cancel (reason; reversal rows), amend (`<number>-n`),
+  attachments; `/return` (PR, SI), `/dispatch` + `/receive` (ST two-step), `/load-lines` (SA), plus `/api/inventory/documents`
+  and `PUT /warehouses/{id}/require-receiving`. Gates: OB `OpeningBalances.*`; PR / SI / ST `StockEntries.*`; SA
+  `StockCounts.*` + `Adjustments.Approve` above `Inventory.AdjustmentApprovalThreshold`; over-receiving a PO needs
+  `Receipts.OverReceive`. Document load = row `FOR UPDATE` → warehouse write gate (404) → status (409). SI to a kitchen →
+  400 `Issue.KitchenNotAvailable` (§2).
+- **Events (C2/C3, P5):** Purchase PR submit/cancel → `VendorReceiptConfirmed` / `VendorReceiptCancelled` (ReceiptId = the
+  document id, same shape - Finance's draft follows); a PR against a PO → `PurchaseOrderReceived` (and PO cancel →
+  `PurchaseOrderCancelled`); every submit → `StockDocumentSubmitted`; a Donation PR → `GoodsDonationReceived`; the low-stock job
+  → `StockBelowMinimum`. `MaterialsIssuedToKitchen` is never published. `StockExpiringSoon` and `StockReceived` are deleted.
+- **Lending items (D15–D19):** an `Items` row with `IsLendable` (flag locked once ledger rows or units exist,
+  `Item.LendableLocked`; a template copies it to its variants; the stock unit takes no fractions). Units come in by PR / OB
+  with serials or auto-number, move by ST with picked units (one-step only, `Transfer.LendingOneStepOnly`), out by hand-over
+  (VoucherType 6), back by return (7), out by retirement of an in-warehouse unit (8), in by «عُثر عليه» (9) - each one
+  `LendingStock.MoveAsync`. SI / SA / PR-return refuse them. An opening loan writes no ledger row. **D18: a lending item's
+  balance per warehouse = its units there with status Available, UnderMaintenance or PendingRetirement** -
+  `LendingStockCheck` (pure) and `GET /api/inventory/lending/reconcile` (Stock.ViewAllWarehouses; empty when it holds).
+  `/lendable-units/register` is a thin call that creates and submits an OB. **The lending item page:**
+  `GET /api/inventory/items/{id}/lending/{overview|units|lendings|events|history}` (Lending.View; 404 for a non-lending item);
+  `/lendings/products/{id}/history` is an alias answering the overview (one release). `ILendingDirectory` and
+  `Beneficiaries.Contracts` are unchanged (shape diff 0 removed, P4).
+- **Reports (P5):** `/api/inventory/reports/{stock-ledger|stock-balance|low-stock|issues-by-family|receipts-by-supplier}`
+  (Reports.View; `?format=csv` needs Reports.Export, checked before the query) and `/api/inventory/dashboard`
+  (Dashboard.View). `IGoodsContributionReader.GetBySupplierAsync` (Inventory.Contracts, no consumer yet).
+- **Removed routes:** `/api/inventory/products` (→ `/items`), `/categories` (→ `/item-groups`), `/units-of-measure`
+  (→ `/uoms`), `/stock-entries/*`, `/stock-counts/*`, `/stock`, `/batches`, `/transactions` (→ `/reports/stock-ledger`),
+  `/contribution-kinds`, `/kitchen-requests`, `/kitchen-stores`.
+- **Costing change:** stock is valued at the item's moving-average `ValuationRate` (reports, dashboard, lending value).
+  `IUnitCostEstimator` (E4, Kitchen's estimate) keeps its order - catalogue preferred → highest listed → last receipt - and its
+  last-receipt step now reads the submitted PR lines' `ValuationRate`; the kitchen-store readers read `StockBalances`.
+  `IBatchDirectory` answers empty.
+- **Permissions:** catalog **195**; Inventory 47 (+ `ItemAttributes.*`, `OpeningBalances.*`, `Adjustments.Approve`,
+  `Receipts.OverReceive`; `Batches.*` `[Obsolete]`, hidden, removed by `Seed.Inv3BatchesCleanupV1`). Admin 195,
+  InventoryManager 68, Storekeeper 23. Grants: `Seed.Inv3ItemAttributes{Manage,View}V1`, `Seed.Inv3OpeningBalancesV1`,
+  `Seed.Inv3OpeningBalancesViewV1`, `Seed.Inv3ManagerDocumentsV1`. No Inventory route accepts a `Kitchen.Store.*` alternative.
+- **Settings:** `Inventory.ExpiryWarningDays` retired (`SettingKeys.Unused`); numeric settings bounded (threshold and limit
+  ≤ 1e9, interval 0..10080 minutes).
+- **AMS0002:** watched set `StockBalance`, `StockLedgerEntry`, `StockDocument` (replacing `Stock`, `StockTransaction`,
+  `StockEntry`, `StockCount`). Handler-class pragmas unchanged (Inventory 5). A document handler names its write gate itself
+  even after `DocumentLoad` (the F3 rule). Inventory non-handler list + `StockPoster` (class block: Post, Reverse, Read),
+  `DocumentPosting.{PlanAsync, CancelAsync, ReturnSourcesAsync, LendingOnSubmitAsync, LendingOnCancelAsync}`,
+  `ItemUsage.{HasMovementsAsync, UomHasMovementsAsync}`, `GoodsContributionReader.GetBySupplierAsync`,
+  `WarehouseScopeExtensions.ApplyWarehouseScope(LendableUnit)` (kept).
+- **Named in-place migration edits (fresh installs only - each was already applied on every existing database):**
+  `INV3_P2_Masters` drops `FK_SupplierProducts_Products_ProductId` / `FK_BeneficiaryNeeds_Products_ProductId` IF EXISTS on
+  the `inv` tables (on an empty database those tables only leave `inv` in `InitialSup` / `InitialBen`, which now drop the FK
+  IF EXISTS); `FIX2Costing` (Kitchen) runs its backfill and check only while `inv."PurchaseOrderLines"` still has `ProductId`.
+- **Kitchen deferral (plan §2):** every site is marked `// INV3-KITCHEN-DEFERRED` - `StockDocument` (SI to a kitchen),
+  `DocumentCommands` (season stamping without a season is not an error), `PurchaseOrder` / `PurchaseOrders` (kitchen
+  external refs unpopulated; plan / meal / servings sent as null), `KitchenCostingReaders` (`IBatchDirectory` empty, season
+  inventory from PRs), `KitchenStoreStockReader` (balances; no pending kitchen returns). The follow-up list is in PROGRESS
+  `## INV3-P7`.
+- **Proof fixtures on an empty database:** `inv3lib.supplier()` / `families()` create a KPROOF donor, vendor and families when
+  none exist (families through the legacy `/api/beneficiaries` alias - `/api/families` needs a governorate).
+- **INV3-W (the web V3 plan's API follow-ups, `scripts/kproof/inv3/webaf.mjs`):**
+  - **AF-2:** `GET /items?ids=` (≤ 200) resolves names and ignores every other filter (inactive items and templates
+    included); `kind=Stock` = Plain + Variant, what a document line can hold.
+  - **AF-7:** `Inventory.Stock.View` also reads `/reports/stock-balance` and `/reports/low-stock`, and
+    `Inventory.Transactions.View` reads `/reports/stock-ledger`. They replaced `/stock` and `/transactions`, so the
+    Storekeeper keeps INV2's reads. CSV still needs `Reports.Export`.
+  - **AF-1:** `GET /api/inventory/documents/{id}` reads any type by id (search and activity links carry no type). The gate
+    is any of the three document View permissions; a type the caller can't view answers 404 `Doc.NotFound`, never 403.
+    `GetDocumentQuery.DocType` is nullable for it.
+  - **AF-5:** the document lists also take `purchaseOrderId` and `receiptKind` (Purchase|Donation). `DocumentSummary`
+    gains `reason`, appended last. `/documents` already listed only the types the caller may view.
+  - **AF-8, stale-edit detection:** `DocumentDetail.version` (appended last) is the document row's `xmin`, sent as a
+    string. Every non-GET document route takes `If-Match: "<version>"`: `DocumentVersionFilter` (an endpoint filter on the
+    document groups) carries it to `DocumentLoad.ForWriteAsync`, which compares it after its `FOR UPDATE` read - a
+    mismatch is 409 `Doc.Stale`, a malformed value 400 `Doc.VersionInvalid`. **No header, no check** (internal callers,
+    the lending register, the API proofs). Each write answers the new version as `ETag`; a line write touches the
+    document (`MarkLinesChanged`), so lines move the version too. A new document write route goes through
+    `DocumentLoad.ForWriteAsync` and inherits the check; the code is `Doc.Stale`, not the plan's `Document.Stale`, to
+    match `Doc.NotFound`.
+  - **AF-10:** `/reports/stock-balance` takes `itemIds` (≤ 200; a template's id takes in its variants), same gate. The
+    item list's balance column and the item page's per-warehouse balances (`groupBy=warehouse`) read it.
+  - **AF-4:** `GET /api/inventory/families/{familyId}/issues` (`StockEntries.View`, INV2's by-family gate): a family's
+    submitted and cancelled issues and their returns, **org-wide** (no warehouse scope - a family's history spans every
+    warehouse; handler-class AMS0002 pragma, the INV2 `GetFamilyIssueHistoryHandler` exemption ported), drafts left out,
+    quantity and value from the document's own ledger rows. Optional paging: send `page` with `pageSize`.
+  - **AF-9:** `POST /purchase-orders/{id}/lines` passes `uomId` (the line unit; null = the stock unit); the endpoint's request
+    record dropped it before.
+  - **AF-6:** the lending register works again for an item that already has units or stock history in the warehouse. It
+    stays an OB, but the OB history rule (`OpeningBalance.ItemHasHistory`) is skipped for register only:
+    `SubmitDocumentHandler.AllowOpeningOverHistory` is an `init` property set by `RegisterLendableUnitsHandler` alone, so
+    the route (DI) always keeps the rule. Chosen over a VoucherType 10: no new posting, reversal, label or migration.
+  - **W6 - the preview's problems are sentences:** `DocumentPreview.Problems` is each problem's localized sentence (the
+    endpoint maps `ProblemErrors`, a `[JsonIgnore]` list of `Error`s, through `Error.LocalizedMessage()` - exactly
+    ProblemDetails.detail, args included). The handler fills both; never return a bare code to a reader again. Proof W6.1.
+  - **Role proofs use `inv3lib.roleOnlyUser`** (`kproof.inv3w.<key>@local`, one role, no override). The dev role users
+    collect per-user overrides from earlier proofs; the Storekeeper holds `Reports.View` and `StockCounts.*` that way.
+
+## KV2 (Kitchen V2 on Inventory V3)
+
+Run on branch `kitchen-v2` (never `master`) from `docs/KITCHEN-V2-IMPLEMENTATION-PLAN.md` rev 2 + owner revisions E1–E9;
+specification `docs/KITCHEN-BRD-FULL.md` v1.4 (BRD > plan > `docs/KITCHEN-PROTOTYPE.html` > old code). Run state
+`docs/KV2-RUN-STATE.md`; touchpoints `docs/KV2-TOUCHPOINTS.md`; proofs PROGRESS `## KV2-K<n>`; runner `scripts/kproof/kv2/run.mjs`.
+The kitchen sections above describe the pre-KV2 module (production plans / orders, kitchen stock, deliveries) and are history
+from K2 on.
+
+- **The data-reset guard (K0, V1):** `deploy/migrate/run.sh` refuses to apply `INV3_P1_Reset` or `KV2Reset` while either is
+  pending, unless `AMS_ALLOW_DATA_RESET=1` is set for that one deploy (a brand-new database counts as pending). Never move the
+  guard into shared migration code - `cloud-setup.sh` and `fresh-acceptance.sh` must keep applying migrations unattended.
+- **The shared kitchen ↔ inventory transaction (ADR-KV2-1, proved K0):** `KitchenInventoryScope.Open(services, kitchenDb)` builds an
+  `InventoryDbContext` from the module's registered options, `SetDbConnection`s the kitchen's open connection and
+  `UseTransaction`s the kitchen command's transaction. Only the kitchen contract implementation may call it.
+- **Retired proof runners (K0):** `run.mjs` `RETIRED` lists the runners whose purpose was a removed kitchen feature; never run or
+  re-add them - the kv2 runner proves the replacements.
+
+### KV2 architecture exceptions and rules (K1)
+
+- **ADR-KV2-1 - one synchronous Inventory contract for kitchen stock.** A run must deduct ingredients and create its meal batch in
+  one transaction (BRD PR-3), which an outbox event (post-commit) cannot do. So "cross-module writes are integration events" has
+  exactly ONE written exception: `Inventory.Contracts.Kitchen.IKitchenStockPosting`, implemented in `Inventory.Application`
+  (beside `DocumentPosting`, registered by type name from `InventoryModule`, D-8). Its implementation calls ONLY
+  `DocumentPosting.SubmitAsync` / `ReceiveAsync` / `CancelAsync` and `StockPoster.ReadAsync` on an `InventoryDbContext` opened by
+  `KitchenInventoryScope` on the kitchen's connection and transaction - so Inventory's own validation, moving average, ledger
+  trigger and outbox rows run unchanged, and one commit or one rollback covers both schemas. Kitchen never reads or writes an
+  `inv` table; Inventory never writes `kit`. No `TransactionScope`, no two-phase commit. A second synchronous cross-module write
+  needs its own written ADR - never widen this one.
+- **ADR-KV2-2 - BR-007 exception for Kitchen (D8: everything can be deleted).** Kitchen rows are hard-deleted by ONE engine,
+  `KitchenDeleteEngine` (preview → reason → cascade → snapshot → cancel the V3 documents → purge → recalculate → `DeletionLog`,
+  one transaction). The insert-only `kit` tables keep their triggers; the engine deletes through `kit.purge_rows(table, ids[])`
+  (SECURITY DEFINER), which sets the transaction-local `kit.purge = on` that the triggers allow. `inv` ledger rows are NEVER
+  deleted - the engine cancels the V3 document through `IKitchenStockPosting.Cancel` (exact reversal at the original rates).
+  Every delete writes `kit.DeletionLog` with a JSON snapshot of every deleted row. No other kitchen code path deletes a
+  business row (draft-line removal included goes through the engine or is a recorded exception in this section).
+- **ADR-KV2-3 - the kitchen data reset.** `KV2Reset` deletes every transactional `kit` row (their product/batch ids dangle after
+  `INV3_P1_Reset`); kitchens, staff, seasons, season sponsors and meal headers are kept. Forward-only; the K0 dump is the
+  rollback; guarded in production by `AMS_ALLOW_DATA_RESET=1` (run.sh, above).
+- **V4 - `KitchenSeasonClosedHandler` / `KitchenSeasonActivatedHandler` (Inventory) are kept on purpose:** they deactivate /
+  reactivate the kitchen store warehouse when a season closes / activates. INV3 removed every other kitchen handler; these two
+  are the store lifecycle, not kitchen stock.
+- **V8 - `StockDocumentSubmitted` is published for every submit**, kitchen documents included (one SI per run). A consumer
+  filters by `DocType`.
+- **Event types are never deleted (F14):** `MaterialsIssuedToKitchen` / `MaterialsReturnedFromKitchen` stay compiled as
+  `[Obsolete]` types with no handler; `KitchenPurchaseRequested` only gains nullable properties.
+- **The kitchen store:** one V3 warehouse per kitchen (`Warehouses.KitchenId`, `RequireReceiving = true`), recorded on
+  `kit.Kitchens.StoreWarehouseId`. Raw materials exist only in the V3 ledger; cooked meals only in `kit.MealBatches` + the meal
+  ledger.
+- **Scope:** every new kitchen header carries `KitchenId` (and `SeasonId`, non-null) so one `ApplyKitchenScope` overload per
+  type narrows it. AMS0002 watched set (kitchen) from K2: `MaterialRequest`, `MaterialWriteOff`, `MealBatch`, `MealTransaction`,
+  `MealDistribution`, `MealWaste`, `Season`, `ProductionExtra`, + `ProductionRequest`, `ProductionLine`, `ProductionRun`,
+  `SeasonMealPlan`, `OperationalPlan`, `KitchenReturn`, `DeletionLog`; the dropped `KitchenStock`, `KitchenStockTransaction`,
+  `KitchenDelivery`, `ProductionPlan`, `ProductionOrder`, `KitchenMaterialReturn` go. A positive control is run when the set
+  changes (the LR "misspelt anchor" lesson).
+- **Locks (F15):** every handler that changes a line's materials or produced quantity takes `KitchenReadinessLock` (the kitchen
+  advisory key) before its first write; the kitchen row lock (`EnsureKitchenWritableAsync`) before that; `check-readiness-lock.mjs`
+  enforces it on the new handlers (K2).
+- **Permissions (strings never renamed):** existing groups are reused - `Kitchen.Production.*` (requests, lines, runs; Produce =
+  confirm a run), `Kitchen.Plans.*` (meal plans + operational plans), `Kitchen.Deliveries.Receive` (receive a transfer into the
+  store), `Kitchen.Stock.View` (`/api/kitchen/store`), `Kitchen.MaterialReturns.*` (line and general returns),
+  `Kitchen.MealDistributions.Confirm` (approve, dispatch, deliver). New: `Kitchen.Destinations.View` / `.Manage` (K4),
+  `Kitchen.MealDistributions.OverrideBatch` (K8), and the D8 set (K9): `Kitchen.{Requests, Production, Plans, Meals,
+  MaterialRequests, MaterialWriteOffs, MaterialReturns, MealDistributions, MealWaste, Extras, Masters}.Delete`,
+  `Kitchen.Delete.WithEffects` (dangerous), and Admin-only `Kitchen.Delete.ClosedSeason`, `Kitchen.Delete.Season`,
+  `Kitchen.Delete.Kitchen`. Grants only through `KitchenRoleSeeder.GrantOnceAsync` marker steps (V1 lists stay frozen):
+  KitchenManager gets the group deletes + WithEffects + Destinations + OverrideBatch; Cook gets Destinations.View; Admin gets all
+  (the dynamic Admin seed). Every phase that adds permissions updates `lib.mjs`, `cloud-verify.sh`, `cloud-fresh-check.sh` and
+  `deploy/migrate/expect.env` (E6).
+- **Error codes (KV2):** fixed-text codes get ar + en resx entries as they land (`check-resx.mjs`); parameterized ones use
+  `Args`. The families: `Line.*` (status, locked quantity, materials), `Run.*` (exceeds max producible, variance reason),
+  `Plan.*` (operational plan status/dates, `Plan.MissedReasonInvalid`), `MealPlan.*`, `Recipe.*` (frozen version, mode/yield),
+  `Request.*` (season required, inactive season), `Supply.*`, `Return.ExceedsLineBalance`, `Destination.*`,
+  `MealDistribution.*` (lifecycle), `Delete.PlanChanged`, `Delete.CascadeRequired`, `Delete.StockUsedElsewhere`,
+  `Delete.SeasonClosed`, `KitchenStock.*` (the contract's own: `KitchenStock.StoreMissing`, `KitchenStock.Insufficient`).
+
+### KV2-K2 corrections (schema + reset)
+
+- **The kitchen is now `IKitchenScoped` headers, not save-time stamping.** `SeasonStamping` / `ISeasonStamped` are gone; every new
+  header carries KitchenId + a non-null SeasonId chosen through `SeasonGuard.ResolveAsync` (explicit id must be Active and this
+  kitchen's; none = the kitchen's Active season; no Active season → 409 `ProductionRequest.SeasonRequired`). One generic
+  `ApplyKitchenScope<T>` covers them; Season, ProductionExtra and MealTransaction keep their own overloads.
+- **AMS0002 is per-method presence:** a positive control must remove the ONLY gate call of a method - removing one of two in
+  the same method proves nothing (seen in K2).
+- **Insert-only kitchen tables leave only through `kit.purge_rows`** (SECURITY DEFINER; sets the transaction-local
+  `kit.purge`); `kit.DeletionLog` never leaves. A new insert-only kitchen table gets the `kit.insert_only_guard()` triggers, a
+  `REVOKE … FROM PUBLIC` in its migration, the matching line in `99-grants.sql` and, if the delete engine must remove it, a place
+  in `purge_rows`' allow-list.
+- **Extras are parked** (`<Compile Remove>` in Kitchen.Application / Infrastructure / Contracts) until K6; their routes are in the
+  410 map. Do not edit parked files except to bring them back.
+- **`KitchenGoneEndpoints.Gone` is the single 410 table** (the KZ report's input for the kitchen web plan). A route rebuilt at
+  the same path is removed from it in that phase (production-requests and extras K6, the season report K10).
+- **`KitchenLabels`** holds the Arabic status words server-built text uses (activity feed) - twin of the coming web registry.
+
+### KV2-K3 corrections (the Inventory contract)
+
+- **`IKitchenStockPosting` is the only way a kitchen document reaches `inv`.** It builds `DocumentServices` from the kitchen
+  caller (`KitchenCallerWarehouses`: both sides of the kitchen store; `KitchenCaller`: the caller + `Adjustments.Approve`, never
+  `OverReceive`) - so a kitchen waste is never held for an inventory approver and the store's managed-from mode never blocks the
+  kitchen's own documents. A new method calls only `DocumentPosting` / `StockPoster`.
+- **`IssueTo = Kitchen` exists only through `StockDocument.CreateForKitchen`;** every user route keeps 400
+  `Issue.KitchenNotAvailable`. Kitchen documents use distinct `ExternalRefType`s per purpose (`UX_Doc_ExternalRef_Live` is unique
+  per type + id among live documents) - a run's SI and SA must not share a type.
+- **A kitchen store:** one active per kitchen, `RequireReceiving` always on (Inventory enforces both).
+- **Development-only routes** live under `/api/kitchen/dev` (`KitchenDevEndpoints`, not mapped outside Development, Admin only);
+  the kv2 proofs drive the contract through them.
+
+### KV2-K4 corrections (masters)
+
+- **Recipe versions are the recipe.** A version holds its ingredient quantities in any V3 unit with the conversion factor frozen
+  on the row (requirement = qty × factor stock units); Per Meal = per serving, Per Batch = per batch of `YieldServings`. One current
+  version per meal (partial unique index - switch with two saves). A version used by a production line (K6) or frozen by hand
+  never changes; the way to change it is a copy (`copyFromVersionId`). Removing an ingredient of a not-frozen version is a
+  recorded draft-configuration exception to BR-007.
+- **Masters are org-wide:** meal categories and meals on `Kitchen.Meals.*`, destinations on `Kitchen.Destinations.*` (new, 197 in the
+  catalog). An inactive category already on a meal stays on it; a new pick must be active.
+- **A season's own state is checked before its neighbours** (activate refuses a Closed / Cancelled season with `Season.Closed`).
+
+### KV2-K5 corrections (planning)
+
+- **One calculator, one evaluator.** Every planning figure (§8) comes from `Kitchen.Infrastructure/Planning/PlanFigures`
+  (`ForPlan`, `ForMealPlan`) - reports, the close check and the dashboard included; never re-spell Open / Missed / Committed.
+  Every status change of an operational plan from production or dates goes through `PlanEvaluator` (`EndDueAsync` = D7 end,
+  `ReevaluateAsync` = late production / run delete). A run confirm or delete (K7, K9) calls `ReevaluateAsync` for the line's plan
+  AFTER saving the line, under the readiness lock (the checker lists it as a trigger).
+- **D7 is driven by `PlanEndJob`** (once per Cairo day from 00:30, catch-up, one transaction) and, in Development only, by
+  `POST /api/kitchen/dev/jobs/plan-end?asOf=` (Admin). A Production host answers 404 (`scripts/kproof/kv2/prod-probe.sh`).
+  Season close runs `EndDueAsync(force)` for the season first; after that the plans are final.
+- **The meal plan is auto-created** through `MealPlans.EnsureAsync` only (MP-2); history actions `Added`/`AutoAdded`/`TargetChanged`.
+- **`DocumentNumbering.NextAsync` adds the `_` itself** - pass `"KOP"`, never `"KOP_"`.
+- **D-13 (dev production stand-in):** `POST /api/kitchen/dev/production` adds produced servings without runs or stock, for the K5
+  proofs only; real production is K7's runs.
+- **AMS0002 (K5):** no handler-class pragma. Kitchen non-handler list + `PlanEvaluator` (one block: `EndDueAsync`, `ReevaluateAsync`,
+  `ActualAsync` - the system job / season close, or plan ids a scoped caller named), `MealPlans.New` and `MealPlans.EnsureAsync`
+  (the caller passed the season's kitchen gate).
+
+### KV2-K6 corrections (requests, lines, supply)
+
+- **One balance, one allocation, one split.** A line's §12.3 balance, the store's attributed / shared stock and what is on its way come
+  only from `Kitchen.Infrastructure/Lines/LineMaterials`; who gets shared stock (FIFO by approval) and the line statuses from
+  `LineReadiness` (`AllocateAsync` / `RefreshAsync`); the supply split from `SupplyPlanner`; a material request from
+  `MaterialRequester`. Never recompute retained / shared / pending elsewhere.
+- **Every handler that changes a line's materials takes the readiness lock first** (approve, request materials, receive, cancel a line
+  or a request, every extra write, the PO inbox handlers). The checker only reads the FIRST `HandleAsync` of a file - keep each such
+  handler in its own file.
+- **The contract's reads join the kitchen transaction after a write** (`KitchenStockPosting.ReadDb`): a read on Inventory's own
+  connection would miss what the same kitchen transaction wrote. A new contract read must go through `ReadDb`.
+- **The kitchen PO is Inventory's again (V3):** `KitchenPurchaseRequested` (Source `KitchenLine`) → `KitchenPurchaseRequestedHandler`
+  → a Draft PO with the pre-assigned id, `ExternalRefType = KitchenLine`. A PO's receipts reach the line through
+  `PurchaseOrderReceived` (+ `KitchenLineId`) and `GetPurchaseReceiptsAsync`, reconciled per document (idempotent).
+- **Extras are rows of their line** (EX-4); there is no extra request or extra PO any more. The KX extras code (ExtraDocuments,
+  ExtraPurchaseInbox, the reduce flow) is gone; the KX/KXF corrections above are history.
+- **AMS0002 (K6):** no handler-class pragma. Kitchen non-handler list + `LineMaterials` (one block), `LineReadiness` (one block),
+  `SupplyPlanner.WaitingToDispatchAsync`, `MaterialRequester.RequestAsync`, `ProductionRules.NewLineAsync`,
+  `PurchaseOrderReceivedHandler.HandleAsync`, and one statement in `ApproveProductionExtraHandler` (the extra's own line for an org-wide
+  approver, C1). Inventory non-handler list + `KitchenPurchaseRequestedHandler.HandleAsync` (system inbox reaction).
+
+### KV2-K7 corrections (runs and materials)
+
+- **Stock leaves the kitchen store one way: `LineStock.TakeAsync`** (retained first, then shared; SI for consumption, SA for waste
+  through the contract; movements at the posted V3 values). A return goes through `LineClosing.ReturnAsync`, a write-off through
+  `LineClosing.WriteOffAsync`. Never post kitchen stock out any other way.
+- **A line's cost is consumption only** (R6): returns and released stock change net issued, never the cost per serving.
+- **The card is one builder (`LineCardBuilder`)**; a closed line (Produced / ClosedShort) answers its frozen `LineSnapshots` JSON.
+  A run delete (K9) that reopens a line must delete its snapshot.
+- **D-14:** the variance threshold is `RunRules.VariancePercent` (10 %).
+- **The SI and SA of one run carry different `ExternalRefType`s** (`KitchenRun` / `KitchenRunWaste`): Inventory's live external-ref
+  index is unique per type + id.
+- **AMS0002 (K7):** no handler-class pragma. Kitchen non-handler list + `LineClosing.DisposeAsync` / `ReturnAsync` (one block; the
+  caller loaded the line through its kitchen gate).
+
+### KV2-K8 corrections (meals out)
+
+- **One meal-waste writer (`MealWasteWriter`)** for manual waste, the expiry job, a delivery shortfall and a cancelled dispatch of an
+  expired batch. MB-8 (produced = distributed + wasted + remaining) holds by construction: "distributed" is never stored, it is
+  produced − remaining − wasted.
+- **Dispatch locks its batches in one statement** (`= ANY(@ids) ORDER BY "Id" FOR UPDATE`) before reading them and allocates all lines
+  from one snapshot - never a lock per row, never two lines counting the same servings.
+- **No id in an error message:** `MealDistributionErrors.InsufficientStock` takes meal names.
+- **Counts (K8):** catalog 198; Admin 198, KitchenManager 51 (`Seed.KitchenRolesV7`: `Kitchen.MealDistributions.OverrideBatch`).
+- **AMS0002 (K8):** no handler-class pragma. Kitchen non-handler list + `MealWasteWriter.WasteAsync`, `MealExpiryJob.RunAsync` (system job).
+
+### KV2-K9 corrections (the delete engine)
+
+- **Every kitchen delete goes through `KitchenDeletePlanner` + `KitchenDeleteEngine`** (`Kitchen.Infrastructure/Deletion`). A new
+  kitchen table must join `DeletePlan.Order` (leaves first, the kit FK graph) and the planner of every entity that owns its rows, or a
+  delete leaves orphans / fails on an FK. An insert-only table also needs a place in `kit.purge_rows`' allow-list and in
+  `DeletePlan.Purged`.
+- **Only `DeletePlan.Order` names ever reach SQL text** (`KitchenDeleteEngine.Table` refuses anything else); ids are parameters.
+- **The contract's `PreviewCancelAsync` nets every document of one delete together** per item and warehouse.
+- **Deviations D-15..D-18** (servings back to an expired batch, PO receipts kept, a meal plan with lines reset not deleted, the kitchen
+  store not deleted) - see the run state.
+- **Counts (K9):** catalog 213; Admin 213, KitchenManager 63 (`Seed.KitchenRolesV8`), Cook 27.
+- **AMS0002 (K9):** no handler-class pragma. Kitchen non-handler list + `KitchenDeletePlanner` (one block) and `KitchenDeleteEngine` (one
+  block): the root was loaded through the caller's kitchen gate (or is an org-wide master); new scope overload
+  `ApplyKitchenScope(DeletionLog)` (an org-wide master delete, `KitchenId = Guid.Empty`, is visible to every reader of the log).
+
+### KV2-K10 corrections (reports and season close)
+
+- **Kitchen reports live under `/api/kitchen/reports`** (`Kitchen.Application/Features/Reports`). Money comes only through
+  `LineMoneyReader` (the card's sums: Σ run costs, wasted / consumed movement values, extra and overhead items) and is redacted on read
+  with `ReportFilters.Money(currentUser.HasPermission(Kitchen.Costing.View), …)`. A new report reads set-based (no per-row query) and
+  narrows with `ApplyKitchenScope` before its own filters.
+- **One season report builder, `SeasonReportBuilder`** - the live read, the close freeze and the stale rebuild. Its snapshot stores every
+  figure; `Redact` hides money on read (never store a redacted copy). A new season figure goes into the builder, never into the handler.
+- **Carry-over (SE-4/5):** close `{carryOverToSeasonId}` (another Planned season of the same kitchen) - no stock moves, the kitchen and its
+  store stay active, no `KitchenSeasonClosed`. Without it the store balance stays a blocker.
+- **The close check lists every Draft / InTransit V3 document of the kitchen's stores** (`OpenStoreDocument`), from Inventory's
+  `GetCloseStateAsync`.
+- **AMS0002 (K10):** no handler-class pragma. Kitchen non-handler list + `LineMoneyReader.ReadAsync` (runs, movements and ingredients of
+  lines the caller already read through `ApplyKitchenScope`).
+
+### KV2-K11 corrections (dead code)
+
+- **Deleted (V7, V9):** `IBatchDirectory` / `BatchRef` (+ `BatchDirectory`), `ISeasonInventoryReader` and its records (+ impl),
+  `IKitchenStoreStockReader.GetAsync` / `GetStoresAsync` and their records, `IPurchaseOrderDirectory.GetLinesAsync` /
+  `GetLinesManyAsync` / `GetReceiptsAsync` (+ `PurchaseOrderLines`, `PurchaseOrderLineRef`, `PurchaseOrderReceiptRef`),
+  `Kitchen.Contracts.IKitchenRequestReader` (+ `KitchenRequestReader`), `BuildingBlocks.Allocation` (`BatchAllocator` - V3 has no
+  raw-material batches; meals use their own `MealBatchAllocator`), `PurchaseOrder.SourceProductionOrderId`, and 26 kitchen error
+  declarations nothing raised any more. No `INV3-KITCHEN-DEFERRED` marker is left.
+- **Kept on purpose, documented as always null:** `PurchaseOrderReceived.SourceProductionOrderId` (an event property is never removed -
+  K0) and `PurchaseOrderDetail.SourceProductionOrderId` / `SourcePlanId` / `SourceMealId` / `Servings` (contract shape); the kitchen
+  line is `KitchenLineId`. Resx entries for the removed error codes are left in place (harmless, `check-resx` reads code → entry only).
+- **AMS0002:** Inventory's non-handler list loses `KitchenStoreStockReader.GetAsync`, `PurchaseOrderLines.ForManyAsync`,
+  `SeasonInventoryReader` and `PurchaseOrderDirectory.GetReceiptsAsync` (deleted); Kitchen's loses `KitchenRequestReader`
+  (`CountOpenAsync` and the two K4 methods, deleted).
+
+### KV2-KZ corrections (the two final reviews)
+
+Two independent reviews (one briefed on the plan, one context-free) of `d8abb80^..HEAD`, performance and security. Fixed:
+
+- **A delete reaches only kitchens the caller manages.** A master record (meal, recipe version, category, destination) has no kitchen,
+  so its own 404 check was skipped and its cascade reached every kitchen. `DeleteRules.EnsureCascadeInScopeAsync` now reads every
+  kitchen the planned rows belong to (`TouchedKitchensAsync`, one query per kitchen-bearing table) and requires each to be writable
+  (execute) or visible (preview) - otherwise 403 `Delete.OutsideScope`. **A new kitchen-bearing table in `DeletePlan.Order` joins
+  `TouchedKitchensAsync`.**
+- **Delete order is 403 → 409:** cascade scope, `Delete.WithEffects`, `Delete.ClosedSeason` before `Delete.PlanChanged` /
+  `Delete.CascadeRequired`. The closed-season check reads `Seasons` unscoped (the ids come from the plan).
+- **The deletion log:** a master entry (`KitchenId = Guid.Empty`) is listed only to an org-wide reader; `SnapshotJson` (raw rows,
+  costs included) is null without `Kitchen.Costing.View`.
+- **Money on every KV2 read goes through `Features/Shared/CostVisibility`** (null without `Kitchen.Costing.View`, on read; stored
+  snapshots keep the figures): line summaries' estimates, the line card (cost block, material values, run costs, transit loss), run
+  summaries (`Cost`, `CostPerServing`, `WasteCost`, line `Rate`), meal batches' `UnitCost`, the store's `Rate` / `Value`, line movements'
+  `Value`, the supply plan's `Rate`. The contract fields became nullable.
+- **A kitchen return goes only to an active main warehouse** (`KitchenStockPosting.PostReturnAsync` → 409 `KitchenStock.ReturnTargetInvalid`):
+  the kitchen caller is granted both sides of the warehouses it names, so this check is the only gate.
+- **A planner query called `plan.Has(...)` inside EF** (meal-plan path of a meal delete) - a 500 on any meal delete that reached a meal
+  plan with lines; found by the KZ proof, fixed by reading the ids first.
+- **Performance:** the planner names the meal ledger's `SourceDocumentType` (its index is (type, id)); a distribution's waste rows read
+  their ledger rows in one query; delete recalculation reads all lines' runs in one query; dispatch reloads only batches tracked before the
+  lock; `LineMoneyReader` uses lookups by line.
+
+Recorded, not changed: the delete `token` stays optional (BRD §19.1 does not require one; `cascade: true` is still required);
+`IKitchenStockPosting.GetDocumentsAsync` reads each document's ledger separately (a few documents per line); a master delete holds every
+affected kitchen's readiness lock for its one transaction; the plan-end job does the same across kitchens; `kit.insert_only_guard`
+trusts `kit.purge`, which a table owner could set by hand (`ams_app` has no UPDATE / DELETE on those tables in production). Proof runner
+`kv2 kz` (5 proofs).
+
+### KV2-RV corrections (a second full review of Inventory and Kitchen)
+
+Three read-only sweeps (Inventory engine and documents; Kitchen production and meals out; the contract, seasons, deletion and reports),
+every claim checked against the code before it was fixed. Proof runners `inv3 rv` (7) and `kv2 rv` (9), each first run against the
+unfixed API (Inventory 0/7, Kitchen 2/9 - the two that passed there are kept as regression checks). Full proofs in PROGRESS `## KV2-RV`.
+
+- **A return locks its original.** Submit takes the original row `FOR UPDATE` (the original's cancel holds the same row through
+  `DocumentLoad`) and refuses unless it is still Submitted (409 `Doc.ReturnOriginalNotSubmitted`); a return keeps the original's
+  warehouse (409 `Doc.ReturnWarehouseMismatch`) - its header can no longer move it.
+- **A receipt of a closed-short PO is never cancelled** (409 `PurchaseOrder.ClosedShortLocked`, FIX-1 R1 - the code had been declared
+  but never raised in V3).
+- **Submit locks before it reads.** The item rows `FOR SHARE` (`LendingStock.AnyLendableAsync`, every submit - the lendable flag can't
+  change between plan and post); a PR's purchase order `FOR UPDATE` before its remaining quantity is read; an opening balance's
+  (item, warehouse) balance rows before its history check. A receipt line naming another order's line, or another item, is 400
+  `Receipt.LineNotOnOrder`, whatever the caller's `OverReceive` permission.
+- **The stock unit stays while open work names the item:** the item rows are locked `FOR UPDATE`, and a live Draft / InTransit document
+  line or an open PO line refuses the change (409 `Item.UomOpenWork`, `ItemUsage.HasOpenWorkAsync`).
+- **A two-step transfer's receive leg is dated today** (the dispatch keeps the document date).
+- **A one-step transfer's in-leg carries the value that left** (`StockPoster`: rate = out value difference ÷ qty, as the two-step receive
+  already did) - the last unit of a balance takes the whole remaining value, so 0.01 was lost before.
+- **Load-lines refuses more than 2,000 items** (409 `Adjustment.TooManyItems`) instead of cutting silently.
+- **Season close holds the kitchen row `FOR UPDATE`** (only the GET close-check did); activate does too. Both take it BEFORE the guard,
+  never upgrading its share lock. The guard's `allowInactive` path now reads the row `FOR SHARE` like the normal path.
+- **Delete cancel order:** every `KitchenReturn` transfer (a line's close-out return included) is undone before the transfer that brought
+  the stock in. A delete locks every touched kitchen's readiness key up front, sorted, before re-planning.
+- **A line closed or cancelled while its supply is on the way doesn't keep it:** the transfer receive and the PO inbox stage a `Released`
+  movement with the `Received` one. Cancelling a line (and cancelling a season) goes through ONE routine, `LineCancel.CancelAsync`:
+  release what it retains and cancel its requests that can still be stopped (`MaterialRequestCancel.CancelAsync` - the one place a
+  request is cancelled: transfer still Draft, PO absent / Draft / Cancelled, else 409 `Request.PurchaseLive`).
+- **On its way = Draft or InTransit:** a transfer received short (or cancelled) no longer counts as pending, so the lost quantity can be
+  asked for again; a cancelled PO updates its request's fulfilment.
+- **Attribution floors each (line, item) at zero** before summing, so a short line never lends its deficit to another line.
+- **Money on the remaining reads:** returns, write-offs, transfer lines (`ReceivedTransferItem.Rate` / `TransitLossValue` now nullable),
+  the extra preview and the extras list (`CostVisibility.ExtraMoneyVisible` = `Costing.View` OR `Extras.Approve`, KXF-3 kept).
+- **The meal ledger reclassifies, never double-counts:** waste of servings that already left a batch (`takeFromBatch: false` - a delivery
+  shortfall, an expired cancel) records +qty `Distributed` before −qty `Wasted`. Σ ledger = remaining.
+- **Runs:** servings ≤ max producible always (given quantities no longer skip it); run / return / write-off quantities have 3 decimals;
+  `LineStock.TakeAsync` rounds to 3 dp and drops a zero line.
+- **An extra approved after runs** is spread over the servings still open (`ProductionLineIngredient.PlannedPerServing` of the extra row;
+  `RunRules.NeedsAsync` adds it to the recipe's per-serving need).
+- **A delivery names each line once** (400). Operational plan cancel takes the readiness lock before reading the produced quantity.
+  A recipe version is locked `FOR UPDATE` while edited and while an approve copies and freezes it.
+- **The contract checks its own warehouses:** the store is the referenced kitchen's (409 `KitchenStock.StoreMismatch`); a transfer into it
+  comes from an active main warehouse (409 `KitchenStock.TransferSourceInvalid`).
+- **The store follows its kitchen:** deactivating a kitchen and deleting one enqueue `KitchenSeasonClosed` (SeasonId `Guid.Empty`; the
+  Inventory handler uses only the kitchen id).
+- **Performance:** `GetDocumentsAsync` reads every document's lines and dispatch rows in two queries; the meal-expiry job locks its
+  batches `FOR UPDATE SKIP LOCKED` (a dispatch holding one is left to the next run - it could double-count before). Distribution reads
+  list allocations in FEFO order (they had no `ORDER BY`; K8.2 failed once on it during this run).
+- **AMS0002 (KV2-RV):** no handler-class pragma. Kitchen non-handler list + `LineCancel.CancelAsync` (the line's own requests; callers
+  loaded the line through its kitchen gate) and `PurchaseOrderCancelledHandler.HandleAsync` (system inbox reaction). Inventory: the new
+  `ItemUsage.HasOpenWorkAsync` sits in `ItemUsage`'s existing org-wide master-data block.
+
+Recorded, not changed: lending / retirement handlers fetch through the view scope before the write gate - the write set is inside the
+view set (`Warehouses.OperateAll` implies `Stock.ViewAllWarehouses`; keepers hold both), so no caller is 404'd wrongly; reorder levels
+are item master data under the item permission; a lending return is valued at the return warehouse's current rate (LR design);
+per-unit posting in lending hand-over / return; unpaged document and PO lists (RV6); the delete planner reads per entity;
+`IKitchenStockPosting.ReceiveTransferAsync` / `CancelAsync` take no kitchen id (every caller reaches the document through its own
+kitchen-scoped request or line); the meals-out cancel and approve loops still read per allocation / per plan; the production-cost and
+production-time reports still page after `LineMoneyReader`.
+
+### KW2 API follow-ups (for the kitchen web plan)
+
+From web `docs/KITCHEN-V2-WEB-PLAN.md` §9. Proof runner `kv2 kw` (6 proofs, each failing on the API before its change).
+
+- **AF-K1:** `GET /api/kitchen/reports/sponsors/{supplierId}` (`Production.View` OR `Seasons.View`) is the sponsor profile's
+  kitchen part: sponsored lines (latest 20, kitchen scope) and totals, null without `Production.View`; season sponsorships (scoped
+  seasons), null without `Seasons.View`; `pledgedAmount` null without `Costing.View`. The 410 table now points the two old sponsor
+  routes at it.
+- **AF-K2 (MD-8):** `PUT|GET /api/kitchen/meal-distributions/{id}/proof` (Confirm / View) - one file, Dispatched or Delivered only
+  (409 `MealDistribution.ProofNotAllowed`), .jpg/.jpeg/.png/.pdf ≤ 10 MB through `FileSignatures` (400 `ProofInvalid`). Stored at
+  `Kitchen/MealDistribution/{id}/{ProofFileId}{ext}` (the existing `ProofFileId`/`ProofFileName` columns, no migration); a replacement
+  keeps the old file (BR-007). `MealDistributionSummary.ProofFileName` appended.
+- **AF-K3 (decision, no change):** `Costing.Manage`, `MaterialRequests.Create/Reject`, `MaterialReturns.Create/Cancel` and
+  `Reports.Export` gate no route; they stay declared (a removal needs a FIX-5-style cleanup step and the grants are harmless). The web
+  gates nothing on them. `Store.Operate` is used (Inventory's warehouse context).
+- **AF-K4:** `GET /api/kitchen/extras/badge` (`Extras.View`) → `{ pendingApproval, pendingMine }`: pending extras the caller may
+  approve (approval scope, never their own) and the caller's own pending ones.
+- **The lines list:** `GET /api/kitchen/production-lines?kitchenId&seasonId&mealId&operationalPlanId&status&from&to`
+  (`Production.View`), newest planned date first, at most 500, estimates redacted without `Costing.View` - the «بنود الإنتاج» page
+  had no list route (only by id and inside a request).
+- **Recipe units (KW.5):** `GET /api/inventory/items/{id}/uoms` and `GET /api/inventory/uoms` also admit `Kitchen.Meals.View`
+  (read-only master data a recipe ingredient needs). A recorded exception to INV3's "no Inventory route accepts a
+  `Kitchen.Store.*` alternative" - different permission, reads only. `ProductLookupItem` appends `StockUomId`, `IsTemplate`.
+- **Plan history text (KW.6):** server-written notes are Arabic with `CsvFormat.Date` dates; the missed reason through
+  `KitchenLabels.Missed` (twin of web `kitchenMissedReason`). Older rows keep their text (the web maps them on read).
+- **AMS0002:** no pragma; the new reads go through `ApplyKitchenScope` / `ApplyKitchenApprovalScope` and the proof upload names
+  `EnsureKitchenWritableAsync`.
+- **KW2-RV / KW2-FU:** the sponsor summary's `servingsDistributed` is produced − remaining − wasted (RP-8's MB-8 rule); an unknown
+  supplier is 404 `Supplier.NotFound`; a proof whose file is gone from disk is 404; `ProductionExtraSummary.Cancellable` is
+  CancelProductionExtra's own rule (the web gates «إلغاء» on it); the lines list writes `X-Total-Count`. Proofs `kv2 kw` KW.7-KW.9
+  (KW.9: a Cook of another kitchen sees none of it).

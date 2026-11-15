@@ -46,6 +46,11 @@ internal sealed class MealTransaction : Entity
     /// (the expiry write-off job, K8) - see this type's own doc comment.</summary>
     public Guid? EmployeeId { get; private set; }
 
+    /// <summary>KV2 (plan §C.2): the line the batch was produced for (sponsor and line reports).</summary>
+    public Guid? ProductionLineId { get; private set; }
+
+    public void SetLine(Guid? lineId) => ProductionLineId = lineId;
+
     public static Result<MealTransaction> Record(
         Guid mealBatchId, decimal quantity, MealTransactionType transactionType, DateTime transactionDate,
         string sourceDocumentType, Guid sourceDocumentId, Guid? employeeId)

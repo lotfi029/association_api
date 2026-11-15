@@ -15,6 +15,9 @@ internal sealed class KitchenSiteConfiguration : IEntityTypeConfiguration<Kitche
         builder.Property(k => k.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
         builder.Property(k => k.Location).HasMaxLength(300);
 
+        // KV2 (KC-5): the one kitchen store warehouse (a bare id in `inv`, no cross-schema FK).
+        builder.HasIndex(k => k.StoreWarehouseId);
+
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }

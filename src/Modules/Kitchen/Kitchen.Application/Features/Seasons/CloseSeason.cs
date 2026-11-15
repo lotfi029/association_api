@@ -3,6 +3,8 @@ using BuildingBlocks.Messaging;
 using BuildingBlocks.Outbox;
 using FluentValidation;
 using Inventory.Contracts;
+using Inventory.Contracts.Kitchen;
+using Kitchen.Application.Features.Reports;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Events;
 using Kitchen.Contracts.Seasons;
@@ -12,8 +14,10 @@ using Kitchen.Domain.Kitchens;
 using Kitchen.Domain.Seasons;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Planning;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using Suppliers.Contracts;
 
 namespace Kitchen.Application.Features.Seasons;
 
@@ -21,7 +25,7 @@ namespace Kitchen.Application.Features.Seasons;
 /// out (<see cref="SeasonCloseCheckBuilder"/>). Only an Active season can be closed, so any other status
 /// reports <c>CanClose = false</c> with the list still computed (it describes the kitchen).</summary>
 internal sealed class GetSeasonCloseCheckHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStoreStockReader stores, IProductDirectory products)
+    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStoreStockReader stores)
     : IQueryHandler<GetSeasonCloseCheckQuery, SeasonCloseCheck>
 {
     public async Task<Result<SeasonCloseCheck>> HandleAsync(GetSeasonCloseCheckQuery query, CancellationToken ct = default)
@@ -38,7 +42,7 @@ internal sealed class GetSeasonCloseCheckHandler(
         // (EnsureKitchenWritableAsync), so the close waits for them, and they wait for the close.
         await KitchenRowLock.LockForUpdateAsync(db, season.KitchenId, ct);
 
-        IReadOnlyList<SeasonCloseBlocker> blockers = await SeasonCloseCheckBuilder.BuildAsync(db, kitchenContext, stores, products, season.KitchenId, ct);
+        IReadOnlyList<SeasonCloseBlocker> blockers = await SeasonCloseCheckBuilder.BuildAsync(db, kitchenContext, stores, season.KitchenId, season.Id, carryOver: query.CarryOver, ct);
         return Result.Success(new SeasonCloseCheck(season.Id, season.Status == SeasonStatus.Active && blockers.Count == 0, blockers));
     }
 }
@@ -60,10 +64,8 @@ internal sealed class CloseSeasonValidator : AbstractValidator<CloseSeasonComman
 /// the kitchen can create no new documents (<c>Season.NoActiveSeason</c>). The R2 snapshot is SE-A3's (F9).
 /// </summary>
 internal sealed class CloseSeasonHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStoreStockReader stores, IProductDirectory products,
-    ICurrentUser currentUser, TimeProvider timeProvider, IBatchDirectory batches, IUnitCostEstimator estimator,
-    Suppliers.Contracts.ISupplierDirectory suppliers, ISeasonInventoryReader seasonInventory,
-    Kitchen.Contracts.Costing.IIngredientValueSource values, Hr.Contracts.IEmployeeDirectory employees)
+    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStoreStockReader stores, ICurrentUser currentUser, TimeProvider timeProvider,
+    IKitchenStockPosting stock, ISupplierDirectory suppliers)
     : ICommandHandler<CloseSeasonCommand>
 {
     public async Task<Result> HandleAsync(CloseSeasonCommand command, CancellationToken ct = default)
@@ -73,6 +75,12 @@ internal sealed class CloseSeasonHandler(
         {
             return Result.Failure(SeasonErrors.NotFound);
         }
+
+        // KV2-RV (12): the close itself holds the kitchen row FOR UPDATE before the check (RV4), not only the GET - user
+        // writes hold it FOR SHARE, so none lands between the check and the close. Taken before the guard's FOR SHARE, so
+        // the close never upgrades a share lock (two closes would deadlock); the season is read again under the lock.
+        await KitchenRowLock.LockForUpdateAsync(db, season.KitchenId, ct);
+        await db.Entry(season).ReloadAsync(ct);
 
         Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, season.KitchenId, ct, allowInactive: true);
         if (scope.IsFailure)
@@ -85,11 +93,22 @@ internal sealed class CloseSeasonHandler(
             return Result.Failure(season.Status == SeasonStatus.Closed ? SeasonErrors.Closed : SeasonErrors.NotActive);
         }
 
-        IReadOnlyList<SeasonCloseBlocker> blockers = await SeasonCloseCheckBuilder.BuildAsync(db, kitchenContext, stores, products, season.KitchenId, ct);
+        // KV2-K10 (R2): carry the store's balance over to another Planned season of this kitchen - no movement.
+        if (command.CarryOverToSeasonId is { } target
+            && (target == season.Id || !await db.Seasons.AnyAsync(s => s.Id == target && s.KitchenId == season.KitchenId && s.Status == SeasonStatus.Planned, ct)))
+        {
+            return Result.Failure(SeasonErrors.CarryOverInvalid);
+        }
+
+        bool carryOver = command.CarryOverToSeasonId is not null;
+        IReadOnlyList<SeasonCloseBlocker> blockers = await SeasonCloseCheckBuilder.BuildAsync(db, kitchenContext, stores, season.KitchenId, season.Id, carryOver, ct);
         if (blockers.Count > 0)
         {
             return Result.Failure(SeasonErrors.CloseBlocked([.. blockers.Cast<object>()]));
         }
+
+        // KV2-K5 (SE-5, D7): the season's open operational plans end now - the same evaluation as the daily job, final.
+        await PlanEvaluator.EndDueAsync(db, OrganizationCalendar.Today(timeProvider), season.Id, force: true, timeProvider.GetUtcNow().UtcDateTime, ct);
 
         Guid? employeeId = Guid.TryParse(currentUser.UserId, out Guid id) ? id : null;
         Result closed = season.Close(timeProvider.GetUtcNow().UtcDateTime, employeeId, command.Notes?.Trim());
@@ -98,19 +117,22 @@ internal sealed class CloseSeasonHandler(
             return closed;
         }
 
-        KitchenSite kitchen = await db.Kitchens.FirstAsync(k => k.Id == season.KitchenId, ct);
-        kitchen.Deactivate();
-        db.Outbox().Enqueue(new KitchenSeasonClosed(Guid.CreateVersion7(), timeProvider.GetUtcNow(), season.KitchenId, season.Id));
-        await db.SaveChangesAsync(ct);
-
-        // SE-A3 (F9): freeze R2 in the same transaction - later sponsor or price edits never change it.
-        var builder = new Reports.SeasonReportBuilder(db, kitchenContext, products, batches, estimator, suppliers, seasonInventory, values, employees, timeProvider);
-        if (await builder.BuildAsync(season.Id, ct) is { } report)
+        if (carryOver)
         {
-            Reports.SeasonReportFreezer.Write(db, report, timeProvider.GetUtcNow().UtcDateTime);
-            await db.SaveChangesAsync(ct);
+            // SE-5: with carry-over the kitchen and its store stay active - the next season starts on the same stock.
+            season.SetCarryOver(command.CarryOverToSeasonId);
+        }
+        else
+        {
+            KitchenSite kitchen = await db.Kitchens.FirstAsync(k => k.Id == season.KitchenId, ct);
+            kitchen.Deactivate();
+            db.Outbox().Enqueue(new KitchenSeasonClosed(Guid.CreateVersion7(), timeProvider.GetUtcNow(), season.KitchenId, season.Id));
         }
 
+        await db.SaveChangesAsync(ct);
+
+        // KV2-K10 (SE-5, RP-15): freeze the season report (planning reconciliation included) - after the D7 evaluation above.
+        await new SeasonReportBuilder(db, kitchenContext, stock, suppliers).FreezeAsync(season.Id, timeProvider.GetUtcNow().UtcDateTime, ct);
         return Result.Success();
     }
 }

@@ -12,6 +12,7 @@ using Inventory.Domain;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Lending;
+using Inventory.Domain.Stock;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Inventory.Infrastructure.Lendings;
@@ -90,7 +91,7 @@ internal static class LendingWrites
     public static async Task<Result> CheckUnitAsync(InventoryDbContext db, Guid unitId, Guid warehouseId, CancellationToken ct)
     {
         var unit = await db.LendableUnits.Where(u => u.Id == unitId)
-            .Join(db.Products, u => u.ProductId, p => p.Id, (u, p) => new { u.Status, u.Condition, u.WarehouseId, p.IsLendable })
+            .Join(db.Items, u => u.ProductId, p => p.Id, (u, p) => new { u.Status, u.Condition, u.WarehouseId, p.IsLendable })
             .FirstOrDefaultAsync(ct);
         if (unit is null || unit.Status == LendableUnitStatus.Voided)
         {
@@ -481,15 +482,16 @@ internal sealed class HandOverLendingHandler(
                 return Result.Failure(LendingErrors.UnitNotAvailable);
             }
 
-            if (!await StockEngine.TryDecrementAsync(db, snap.ProductId, lending.WarehouseId, snap.BatchId, 1, ct))
+            // INV3 (D17/D18): the unit leaves the warehouse - one out-move at the moving-average rate.
+            Result moved = await LendingStock.MoveAsync(
+                db, VoucherType.LendingOut, lending.Id, lending.Number, lentOn, employeeId, snap.ProductId, lending.WarehouseId, -1, item.Id, now, ct);
+            if (moved.IsFailure)
             {
-                return Result.Failure(LendableUnitErrors.StatusChanged);
+                return moved;
             }
 
-            StockTransactionWriter.Record(
-                db, snap.ProductId, lending.WarehouseId, snap.BatchId, -1, StockTransactionType.LendingOut, now, "Lending", lending.Id, employeeId);
             item.MarkHandedOver(snap.Condition, now);
-            string productName = await db.Products.Where(p => p.Id == snap.ProductId).Select(p => p.NameAr).FirstAsync(ct);
+            string productName = await db.Items.Where(p => p.Id == snap.ProductId).Select(p => p.NameAr).FirstAsync(ct);
             lent.Add(new LentUnitRef(snap.Id, snap.UnitNumber, productName));
         }
 

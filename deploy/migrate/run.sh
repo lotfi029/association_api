@@ -46,6 +46,32 @@ history_count() {
   fi
 }
 
+# KV2-K0 (V1): the data-reset migrations. INV3_P1_Reset truncates every inv table and KV2Reset every transactional kit
+# table, on whatever database they run. Refuse to apply either while it is still pending unless the operator set
+# AMS_ALLOW_DATA_RESET=1 for this one deploy (docs/KV2-RELEASE-RUNBOOK.md). Applied already = no-op, no variable needed.
+RESET_MIGRATIONS="INV3_P1_Reset KV2Reset"
+pending_resets() {
+  hist_exists="$(psql -X -At -c "SELECT to_regclass('public.\"__EFMigrationsHistory\"') IS NOT NULL")"
+  for m in $RESET_MIGRATIONS; do
+    grep -qE "'[0-9]{14}_${m}'" "$DIR"/sql/[0-9][0-9]-*.sql 2>/dev/null || continue
+    if [ "$hist_exists" = "t" ]; then
+      n="$(psql -X -At -c "SELECT count(*) FROM public.\"__EFMigrationsHistory\" WHERE \"MigrationId\" LIKE '%\\_${m}'")"
+      [ "$n" = "0" ] || continue
+    fi
+    printf '%s ' "$m"
+  done
+}
+pending="$(pending_resets)"
+if [ -n "$pending" ]; then
+  if [ "${AMS_ALLOW_DATA_RESET:-}" = "1" ]; then
+    log "WARNING: applying data-reset migrations ($pending) - AMS_ALLOW_DATA_RESET=1 is set; unset it after this deploy"
+  else
+    log "ERROR: data-reset migrations pending ($pending) - they delete inventory/kitchen data. Take a pg_dump, count the"
+    log "       kit rows, then re-run with AMS_ALLOW_DATA_RESET=1 for this one deploy (docs/KV2-RELEASE-RUNBOOK.md)"
+    exit 1
+  fi
+fi
+
 before="$(history_count)"
 apply "$DIR/00-bootstrap.sql" -v app_password="$DB_APP_PASSWORD"
 count=0

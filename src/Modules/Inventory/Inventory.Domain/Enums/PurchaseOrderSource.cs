@@ -9,4 +9,8 @@ internal enum PurchaseOrderSource : byte
 
     /// <summary>KX (FR-017.8): the purchase part of one approved kitchen extra (event Source "KitchenExtra").</summary>
     KitchenExtra = 4,
+
+    /// <summary>KV2-K6 (SU-4, V3): the purchase part of a kitchen production line's supply (event Source "KitchenLine",
+    /// <c>ExternalRefType = "KitchenLine"</c>, <c>ExternalRefId</c> = the line).</summary>
+    KitchenLine = 5,
 }

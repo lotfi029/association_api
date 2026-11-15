@@ -7,7 +7,7 @@
 // HandleAsync. Produce takes the lock first too, so every path takes the readiness lock before any row lock and the
 // two can never wait on each other in reverse order.
 //
-// Usage: node scripts/kproof/check-readiness-lock.mjs   (exit 1 on a violation). run.mjs calls it first.
+// Usage: node scripts/kproof/check-readiness-lock.mjs   (exit 1 on a violation). fix6/fin10 spawn it; the kv2 runner runs it first.
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -16,13 +16,18 @@ const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
 const KITCHEN = join(ROOT, 'src', 'Modules', 'Kitchen');
 
 // The helpers that implement the rule themselves (they take the lock, or run only inside a caller that has it).
-const HELPERS = new Set(['ProductionReadinessService.cs', 'PlanCompletion.cs', 'TopUpService.cs', 'PlanReleaseService.cs', 'KitchenFreeStock.cs']);
-const TRIGGERS = ['RefreshForKitchenAsync(', 'RefreshForRequestAsync(', 'PlanCompletion.TryCloseAsync(', 'TopUpService.ApplyAsync(', 'new PlanReleaseService('];
-const WRITES = ['SaveChangesAsync(', 'ExecuteUpdateAsync(', 'ExecuteDeleteAsync(', 'ExecuteSql', 'SqlQuery', 'FOR UPDATE', 'DocumentNumbering.NextAsync(', 'KitchenStockEngine.'];
+// KV2-K2: the KV2 helpers - LineReadiness (line status from its materials), PlanEvaluator (D7 / late production), the
+// delete engine - take the lock themselves or run only under a caller that has it.
+const HELPERS = new Set(['LineReadiness.cs', 'PlanEvaluator.cs', 'KitchenDeleteEngine.cs', 'LineMaterials.cs', 'KitchenStockPostingClient.cs']);
+// The contract's WRITE calls (stock.Post*/Create*/Receive*/Cancel*) are triggers; its reads are not.
+const TRIGGERS = ['LineReadiness.RefreshAsync(', 'PlanEvaluator.ReevaluateAsync(', 'KitchenDeleteEngine.ExecuteAsync(', 'stock.Post', 'stock.Create', 'stock.Receive', 'stock.Cancel'];
+const WRITES = ['SaveChangesAsync(', 'ExecuteUpdateAsync(', 'ExecuteDeleteAsync(', 'ExecuteSql', 'SqlQuery', 'FOR UPDATE', 'DocumentNumbering.NextAsync(', 'stock.Post', 'stock.Create', 'stock.Receive', 'stock.Cancel'];
 const LOCK = 'KitchenReadinessLock.AcquireAsync(';
 // Produce does not refresh, but it takes stock row locks - it must take the readiness lock first as well.
 // RV4 (KIT-M1): the material write-off and return confirms read the reservation before decrementing kitchen stock.
-const ALSO = ['ProduceProductionOrder.cs', 'ConfirmMaterialWriteOff.cs', 'ConfirmMaterialReturn.cs'];
+// KV2-K2: every handler that posts kitchen stock through IKitchenStockPosting (run confirm, write-off and return confirm,
+// transfer receive, close-out) takes the lock first - they all change a line's materials balance.
+const ALSO = ['ConfirmProductionRun.cs', 'ConfirmMaterialWriteOff.cs', 'ConfirmKitchenReturn.cs', 'ReceiveKitchenTransfer.cs', 'CloseOutProductionLine.cs', 'ApproveProductionRequest.cs'];
 // RV4 (N12): the kitchen ROW lock (FOR SHARE in EnsureKitchenWritableAsync, FOR UPDATE in CloseSeason) comes BEFORE the
 // readiness advisory lock - kitchen row -> readiness advisory -> document rows, never the other way round.
 // KX (C1): KitchenApprovalScope.EnsureKitchenApprovalScopeAsync takes the same kitchen row FOR SHARE (or falls through to

@@ -8,6 +8,7 @@ using Inventory.Contracts.Lending;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Lending;
+using Inventory.Domain.Stock;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Inventory.Infrastructure.Lendings;
@@ -70,7 +71,7 @@ internal sealed class MarkLendableUnitFoundHandler(
 
         // LR-FIX-2 (D7): the product row FOR SHARE, and it must still be lendable - a found unit adds stock that only a
         // lendable product's units can stand behind.
-        if (!await LendableStockGap.AnyLendableAsync(db, [unit.ProductId], ct))
+        if (!await LendingStock.AnyLendableAsync(db, [unit.ProductId], ct))
         {
             return Result.Failure(LendableUnitErrors.ProductNotLendable);
         }
@@ -104,11 +105,15 @@ internal sealed class MarkLendableUnitFoundHandler(
         }
 
         UnitSnapshot snapshot = changed.Value!;
-        await StockEngine.IncrementAsync(db, snapshot.ProductId, command.WarehouseId, snapshot.BatchId, 1, ct);
-        StockTransactionWriter.Record(
-            db, snapshot.ProductId, command.WarehouseId, snapshot.BatchId, 1, StockTransactionType.LendingReturn, now, "LendableUnitFound", command.Id, employeeId);
+        Result moved = await LendingStock.MoveAsync(
+            db, VoucherType.Found, command.Id, snapshot.UnitNumber, OrganizationCalendar.Today(timeProvider), employeeId,
+            snapshot.ProductId, command.WarehouseId, 1, command.Id, now, ct);
+        if (moved.IsFailure)
+        {
+            return moved;
+        }
 
-        string productName = await db.Products.Where(p => p.Id == unit.ProductId).Select(p => p.NameAr).FirstAsync(ct);
+        string productName = await db.Items.Where(p => p.Id == unit.ProductId).Select(p => p.NameAr).FirstAsync(ct);
         db.Outbox().Enqueue(new LentUnitFound(
             Guid.CreateVersion7(), timeProvider.GetUtcNow(), snapshot.Id, snapshot.UnitNumber, productName, source.FamilyId, source.RequestNumber,
             source.LendingId, source.LendingNumber));
