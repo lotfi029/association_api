@@ -24,56 +24,60 @@ internal sealed class GetItemStockLevelsHandler(InventoryDbContext db, IWarehous
             return Result.Failure<IReadOnlyList<ItemStockLevel>>(ProductErrors.NotFound);
         }
 
-        List<Guid> itemIds = await db.Items.Where(i => i.Id == item.Id || i.VariantOfId == item.Id).Select(i => i.Id).ToListAsync(ct);
+        // INV3-UA (U11): a template's variants are summed per stock unit, never across units.
+        Dictionary<Guid, Guid> unitOf = await db.Items.Where(i => i.Id == item.Id || i.VariantOfId == item.Id)
+            .ToDictionaryAsync(i => i.Id, i => i.StockUomId, ct);
+        List<Guid> itemIds = [.. unitOf.Keys];
 
-        Dictionary<Guid, decimal> onHand = await db.StockBalances.ApplyWarehouseScope(warehouseContext)
-            .Where(b => itemIds.Contains(b.ItemId)).GroupBy(b => b.WarehouseId)
-            .Select(g => new { g.Key, Qty = g.Sum(b => b.ActualQty) }).ToDictionaryAsync(x => x.Key, x => x.Qty, ct);
+        Dictionary<(Guid, Guid), decimal> onHand = (await db.StockBalances.ApplyWarehouseScope(warehouseContext)
+                .Where(b => itemIds.Contains(b.ItemId)).Select(b => new { b.WarehouseId, b.ItemId, b.ActualQty }).ToListAsync(ct))
+            .GroupBy(b => (b.WarehouseId, unitOf[b.ItemId])).ToDictionary(g => g.Key, g => g.Sum(b => b.ActualQty));
 
         IQueryable<StockDocument> docs = db.StockDocuments.ApplyWarehouseScope(warehouseContext);
         var lines = await docs
             .Where(d => d.Status == DocStatus.Draft && (d.DocType == DocType.StockIssue || d.DocType == DocType.StockTransfer) && d.SourceWarehouseId != null
                 || d.Status == DocStatus.InTransit && d.DocType == DocType.StockTransfer && d.TargetWarehouseId != null)
             .Join(db.StockDocumentItems.Where(l => itemIds.Contains(l.ItemId)), d => d.Id, l => l.DocumentId,
-                (d, l) => new { d.Status, d.SourceWarehouseId, d.TargetWarehouseId, l.StockQty })
+                (d, l) => new { d.Status, d.SourceWarehouseId, d.TargetWarehouseId, l.ItemId, l.StockQty })
             .ToListAsync(ct);
         var reserved = lines.Where(l => l.Status == DocStatus.Draft)
-            .GroupBy(l => l.SourceWarehouseId!.Value).ToDictionary(g => g.Key, g => g.Sum(l => l.StockQty));
+            .GroupBy(l => (l.SourceWarehouseId!.Value, unitOf[l.ItemId])).ToDictionary(g => g.Key, g => g.Sum(l => l.StockQty));
         var inTransit = lines.Where(l => l.Status == DocStatus.InTransit)
-            .GroupBy(l => l.TargetWarehouseId!.Value).ToDictionary(g => g.Key, g => g.Sum(l => l.StockQty));
+            .GroupBy(l => (l.TargetWarehouseId!.Value, unitOf[l.ItemId])).ToDictionary(g => g.Key, g => g.Sum(l => l.StockQty));
 
         var poLines = await db.PurchaseOrders.ApplyWarehouseScope(warehouseContext)
             .Where(p => p.Status == Domain.Enums.PurchaseOrderStatus.Draft || p.Status == Domain.Enums.PurchaseOrderStatus.Sent
                 || p.Status == Domain.Enums.PurchaseOrderStatus.PartiallyReceived)
             .Join(db.PurchaseOrderLines.Where(l => itemIds.Contains(l.ProductId)), p => p.Id, l => l.PurchaseOrderId,
-                (p, l) => new { p.WarehouseId, l.Quantity, l.ReceivedQuantity, l.ConversionFactor })
+                (p, l) => new { p.WarehouseId, l.ProductId, l.Quantity, l.ReceivedQuantity, l.ConversionFactor })
             .ToListAsync(ct);
-        var onOrder = poLines.GroupBy(l => l.WarehouseId)
+        var onOrder = poLines.GroupBy(l => (l.WarehouseId, unitOf[l.ProductId]))
             .ToDictionary(g => g.Key, g => g.Sum(l => Math.Max(0, l.Quantity - l.ReceivedQuantity) * l.ConversionFactor));
 
-        Dictionary<Guid, decimal> minimum = await db.ItemReorderLevels.Where(r => itemIds.Contains(r.ItemId)).GroupBy(r => r.WarehouseId)
-            .Select(g => new { g.Key, Min = g.Sum(r => r.MinQty) }).ToDictionaryAsync(x => x.Key, x => x.Min, ct);
+        Dictionary<(Guid, Guid), decimal> minimum = (await db.ItemReorderLevels.Where(r => itemIds.Contains(r.ItemId))
+                .Select(r => new { r.WarehouseId, r.ItemId, r.MinQty }).ToListAsync(ct))
+            .Where(r => warehouseContext.HasAllWarehouses || warehouseContext.ScopedWarehouseIds.Contains(r.WarehouseId))
+            .GroupBy(r => (r.WarehouseId, unitOf[r.ItemId])).ToDictionary(g => g.Key, g => g.Sum(r => r.MinQty));
 
-        HashSet<Guid> warehouseIds = [.. onHand.Keys, .. reserved.Keys, .. inTransit.Keys, .. onOrder.Keys];
-        foreach (Guid w in minimum.Keys.Where(w => warehouseContext.HasAllWarehouses || warehouseContext.ScopedWarehouseIds.Contains(w)))
-        {
-            warehouseIds.Add(w);
-        }
-
+        HashSet<(Guid Warehouse, Guid Unit)> keys = [.. onHand.Keys, .. reserved.Keys, .. inTransit.Keys, .. onOrder.Keys, .. minimum.Keys];
+        Guid[] warehouseIds = [.. keys.Select(k => k.Warehouse).Distinct()];
+        Guid[] unitIds = [.. keys.Select(k => k.Unit).Distinct()];
         var warehouses = await db.Warehouses.AsNoTracking().Where(w => warehouseIds.Contains(w.Id))
-            .Select(w => new { w.Id, w.Code, w.NameAr, w.KitchenId }).ToListAsync(ct);
+            .ToDictionaryAsync(w => w.Id, w => new { w.Code, w.NameAr, w.KitchenId }, ct);
+        Dictionary<Guid, string> unitNames = await db.UnitsOfMeasure.AsNoTracking().Where(u => unitIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.NameAr, ct);
 
-        List<ItemStockLevel> rows = [.. warehouses
-            .Select(w =>
+        List<ItemStockLevel> rows = [.. keys.Where(k => warehouses.ContainsKey(k.Warehouse))
+            .Select(k =>
             {
-                decimal have = onHand.GetValueOrDefault(w.Id), res = reserved.GetValueOrDefault(w.Id);
-                decimal transit = inTransit.GetValueOrDefault(w.Id), order = onOrder.GetValueOrDefault(w.Id);
-                decimal? min = minimum.TryGetValue(w.Id, out decimal m) ? m : null;
+                var w = warehouses[k.Warehouse];
+                decimal have = onHand.GetValueOrDefault(k), res = reserved.GetValueOrDefault(k);
+                decimal transit = inTransit.GetValueOrDefault(k), order = onOrder.GetValueOrDefault(k);
+                decimal? min = minimum.TryGetValue(k, out decimal m) ? m : null;
                 decimal projected = have - res + transit + order;
-                return new ItemStockLevel(w.Id, w.Code, w.NameAr, w.KitchenId is not null, have, res, transit, order, min, projected,
-                    min is { } floor && have < floor);
+                return new ItemStockLevel(k.Warehouse, w.Code, w.NameAr, w.KitchenId is not null, have, res, transit, order, min, projected,
+                    min is { } floor && have < floor, k.Unit, unitNames.GetValueOrDefault(k.Unit));
             })
-            .OrderBy(r => r.IsKitchenStore).ThenBy(r => r.WarehouseCode, StringComparer.Ordinal)];
+            .OrderBy(r => r.IsKitchenStore).ThenBy(r => r.WarehouseCode, StringComparer.Ordinal).ThenBy(r => r.UomNameAr, StringComparer.Ordinal)];
         return Result.Success<IReadOnlyList<ItemStockLevel>>(rows);
     }
 }

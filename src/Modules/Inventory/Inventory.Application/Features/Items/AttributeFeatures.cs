@@ -20,9 +20,13 @@ internal sealed class GetItemAttributesHandler(InventoryDbContext db) : IQueryHa
         List<Guid> ids = [.. attributes.Select(a => a.Id)];
         List<ItemAttributeValue> values = await db.ItemAttributeValues.AsNoTracking().Where(v => ids.Contains(v.AttributeId) && (query.IncludeInactive || v.IsActive))
             .OrderBy(v => v.SortOrder).ThenBy(v => v.Code).ToListAsync(ct);
+        List<Guid> unitIds = [.. values.Select(v => v.UomId).OfType<Guid>().Distinct()];
+        Dictionary<Guid, string> unitNames = await db.UnitsOfMeasure.AsNoTracking().Where(u => unitIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.NameAr, ct);
         return Result.Success<IReadOnlyList<ItemAttributeSummary>>([.. attributes.Select(a => new ItemAttributeSummary(
             a.Id, a.NameAr, a.IsActive,
-            [.. values.Where(v => v.AttributeId == a.Id).Select(v => new ItemAttributeValueItem(v.Id, v.Value, v.Code, v.SortOrder, v.IsActive))], a.Code, a.SortOrder))]);
+            [.. values.Where(v => v.AttributeId == a.Id).Select(v => new ItemAttributeValueItem(
+                v.Id, v.Value, v.Code, v.SortOrder, v.IsActive, v.UomId, v.UomId is { } u ? unitNames.GetValueOrDefault(u) : null))],
+            a.Code, a.SortOrder, a.IsUnit))]);
     }
 }
 
@@ -57,7 +61,7 @@ internal sealed class CreateItemAttributeHandler(InventoryDbContext db) : IComma
             sortOrder = await LookupOrder.NextAsync(db.ItemAttributes.Select(a => a.SortOrder), ct);
         }
 
-        Result<ItemAttribute> created = ItemAttribute.Create(await LookupCodes.ItemAttributeAsync(db, ct), name).AddTo(db.ItemAttributes);
+        Result<ItemAttribute> created = ItemAttribute.Create(await LookupCodes.ItemAttributeAsync(db, ct), name, command.IsUnit).AddTo(db.ItemAttributes);
         if (created.IsFailure)
         {
             return Result.Failure<Guid>(created.Error);
@@ -111,6 +115,17 @@ internal sealed class UpdateItemAttributeHandler(InventoryDbContext db) : IComma
             }
         }
 
+        // INV3-UA (U3): the kind changes only while the attribute has no values.
+        if (command.IsUnit is { } isUnit && isUnit != attribute.IsUnit)
+        {
+            if (await db.ItemAttributeValues.AnyAsync(v => v.AttributeId == attribute.Id, ct))
+            {
+                return ItemErrors.AttributeKindLocked;
+            }
+
+            attribute.SetUnit(isUnit);
+        }
+
         attribute.SetActiveFlag(command.IsActive);
         await db.SaveChangesAsync(ct);
         return Result.Success();
@@ -132,9 +147,15 @@ internal sealed class AddAttributeValueHandler(InventoryDbContext db) : ICommand
 {
     public async Task<Result<Guid>> HandleAsync(AddAttributeValueCommand command, CancellationToken ct = default)
     {
-        if (!await db.ItemAttributes.AnyAsync(a => a.Id == command.AttributeId, ct))
+        ItemAttribute? attribute = await db.ItemAttributes.AsNoTracking().FirstOrDefaultAsync(a => a.Id == command.AttributeId, ct);
+        if (attribute is null)
         {
             return Result.Failure<Guid>(ItemErrors.AttributeNotFound);
+        }
+
+        if (await UnitValueRules.CheckAsync(db, attribute, command.UomId, null, ct) is { } unitError)
+        {
+            return Result.Failure<Guid>(unitError);
         }
 
         string value = command.Value.Trim(), code = command.Code.Trim().ToUpperInvariant();
@@ -158,7 +179,7 @@ internal sealed class AddAttributeValueHandler(InventoryDbContext db) : ICommand
             sortOrder = await LookupOrder.NextAsync(scope.Select(v => v.SortOrder), ct);
         }
 
-        Result<ItemAttributeValue> created = ItemAttributeValue.Create(command.AttributeId, value, code, sortOrder).AddTo(db.ItemAttributeValues);
+        Result<ItemAttributeValue> created = ItemAttributeValue.Create(command.AttributeId, value, code, sortOrder, command.UomId).AddTo(db.ItemAttributeValues);
         if (created.IsFailure)
         {
             return Result.Failure<Guid>(created.Error);
@@ -181,7 +202,8 @@ internal sealed class UpdateAttributeValueValidator : AbstractValidator<UpdateAt
 }
 
 /// <summary>A value a variant uses can be renamed and deactivated, never deleted (its variants keep it). Its code is
-/// fixed once a variant uses it - the variant codes were built from it.</summary>
+/// fixed once a variant uses it - the variant codes were built from it - and so is its unit (INV3-UA U8: the variants are
+/// stocked in it). A change of either locks the value row FOR UPDATE first (N5); CreateVariants reads it FOR SHARE.</summary>
 internal sealed class UpdateAttributeValueHandler(InventoryDbContext db) : ICommandHandler<UpdateAttributeValueCommand>
 {
     public async Task<Result> HandleAsync(UpdateAttributeValueCommand command, CancellationToken ct = default)
@@ -198,9 +220,20 @@ internal sealed class UpdateAttributeValueHandler(InventoryDbContext db) : IComm
             return ItemErrors.AttributeValueDuplicate;
         }
 
-        if (code != row.Code && await db.ItemVariantAttributes.AnyAsync(a => a.ValueId == row.Id, ct))
+        ItemAttribute attribute = await db.ItemAttributes.AsNoTracking().FirstAsync(a => a.Id == row.AttributeId, ct);
+        if (await UnitValueRules.CheckAsync(db, attribute, command.UomId, row, ct) is { } unitError)
         {
-            return ItemErrors.AttributeValueCodeLocked;
+            return unitError;
+        }
+
+        bool unitChanges = command.UomId != row.UomId;
+        if (code != row.Code || unitChanges)
+        {
+            await db.Database.SqlQuery<Guid>($"""SELECT "Id" AS "Value" FROM inv."ItemAttributeValues" WHERE "Id" = {row.Id} FOR UPDATE""").ToListAsync(ct);
+            if (await db.ItemVariantAttributes.AnyAsync(a => a.ValueId == row.Id, ct))
+            {
+                return code != row.Code ? ItemErrors.AttributeValueCodeLocked : ItemErrors.AttributeValueUomLocked;
+            }
         }
 
         if (command.SortOrder > 0 && command.SortOrder != row.SortOrder)
@@ -219,8 +252,46 @@ internal sealed class UpdateAttributeValueHandler(InventoryDbContext db) : IComm
             return updated;
         }
 
+        if (unitChanges)
+        {
+            Result unit = row.SetUom(command.UomId);
+            if (unit.IsFailure)
+            {
+                return unit;
+            }
+        }
+
         row.SetActiveFlag(command.IsActive);
         await db.SaveChangesAsync(ct);
         return Result.Success();
+    }
+}
+
+/// <summary>INV3-UA (U2): a unit attribute's value names exactly one active unit, once per attribute; any other value
+/// names none. <paramref name="current"/> is the value being edited (null on add); its unchanged unit is not re-checked
+/// for being active (deactivating a unit later must not block renaming the value).</summary>
+internal static class UnitValueRules
+{
+    public static async Task<Error?> CheckAsync(InventoryDbContext db, ItemAttribute attribute, Guid? uomId, ItemAttributeValue? current, CancellationToken ct)
+    {
+        if (!attribute.IsUnit)
+        {
+            return uomId is null ? null : ItemErrors.AttributeValueUomNotAllowed;
+        }
+
+        if (uomId is not { } unit)
+        {
+            return ItemErrors.AttributeValueUomRequired;
+        }
+
+        if (unit != current?.UomId && !await db.UnitsOfMeasure.AnyAsync(u => u.Id == unit && u.IsActive, ct))
+        {
+            return ItemErrors.UomNotFound;
+        }
+
+        Guid? self = current?.Id;
+        return await db.ItemAttributeValues.AnyAsync(v => v.AttributeId == attribute.Id && v.UomId == unit && v.Id != self, ct)
+            ? ItemErrors.AttributeValueUomDuplicate
+            : null;
     }
 }

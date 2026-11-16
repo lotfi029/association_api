@@ -56,8 +56,11 @@ internal sealed class Item : Entity, IAuditable
             ? error
             : new Item(code, nameAr, itemGroupId, stockUomId, isTemplate: true, description);
 
-    /// <summary>A variant copies the template's group, stock unit and lending flag (D16).</summary>
-    public static Result<Item> CreateVariant(Item template, string code, string nameAr, string variantKey)
+    /// <summary>
+    /// A variant copies the template's group and lending flag (D16). Its stock unit comes from the caller (INV3-UA U5):
+    /// the unit value's unit when the template has a unit attribute, otherwise the template's own unit.
+    /// </summary>
+    public static Result<Item> CreateVariant(Item template, string code, string nameAr, string variantKey, Guid stockUomId)
     {
         if (!template.IsTemplate)
         {
@@ -69,12 +72,12 @@ internal sealed class Item : Entity, IAuditable
             return DomainErrors.ValueRequired;
         }
 
-        if (Validate(code, nameAr, template.ItemGroupId, template.StockUomId) is { } error)
+        if (Validate(code, nameAr, template.ItemGroupId, stockUomId) is { } error)
         {
             return error;
         }
 
-        return new Item(code, nameAr, template.ItemGroupId, template.StockUomId, isTemplate: false, template.Description)
+        return new Item(code, nameAr, template.ItemGroupId, stockUomId, isTemplate: false, template.Description)
         {
             VariantOfId = template.Id,
             VariantKey = variantKey,

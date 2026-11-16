@@ -6,10 +6,12 @@ namespace Inventory.Contracts.Items;
 /// <see cref="Reserved"/> = Draft issues and transfers out of the warehouse; <see cref="InTransit"/> = two-step transfers on
 /// their way in; <see cref="OnOrder"/> = what open purchase orders still bring in; <see cref="Projected"/> =
 /// OnHand − Reserved + InTransit + OnOrder. Deviation J-D3: the plan's "requested" (open kitchen material requests) is not an
-/// Inventory figure since KV2 - a material request becomes a Draft transfer, so it is already in <see cref="Reserved"/>.</summary>
+/// Inventory figure since KV2 - a material request becomes a Draft transfer, so it is already in <see cref="Reserved"/>.
+/// INV3-UA (U11): one row per (warehouse, stock unit) - a template whose variants have different units (a unit attribute)
+/// gets one row per unit, never a sum across units; <see cref="UomId"/>/<see cref="UomNameAr"/> appended.</summary>
 public sealed record ItemStockLevel(
     Guid WarehouseId, string WarehouseCode, string WarehouseNameAr, bool IsKitchenStore, decimal OnHand, decimal Reserved, decimal InTransit,
-    decimal OnOrder, decimal? Minimum, decimal Projected, bool BelowMinimum);
+    decimal OnOrder, decimal? Minimum, decimal Projected, bool BelowMinimum, Guid? UomId = null, string? UomNameAr = null);
 
 public sealed record GetItemStockLevelsQuery(Guid ItemId) : IQuery<IReadOnlyList<ItemStockLevel>>;
 

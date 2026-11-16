@@ -21,6 +21,10 @@ internal sealed class CreateItemValidator : AbstractValidator<CreateItemCommand>
         RuleFor(c => c.StockUomId).NotEmpty().WithMessage("وحدة المخزون مطلوبة.");
         RuleFor(c => c.Description).MaximumLength(500);
         RuleFor(c => c.AttributeIds).Must(a => a is null || a.Count <= 5).WithMessage("خمس سمات على الأكثر.");
+        // INV3-UA (L1): the same rule as SetItemLendableValidator.
+        RuleFor(c => c.DefaultLoanDays).NotNull().When(c => c.IsLendable).WithMessage("مدة الإعارة الافتراضية مطلوبة.")
+            .InclusiveBetween(1, 3650).WithMessage("مدة الإعارة من 1 إلى 3650 يومًا.");
+        RuleFor(c => c.DefaultLoanDays).Null().When(c => !c.IsLendable).WithMessage("مدة الإعارة تُحدد لصنف الإعارة فقط.");
     }
 }
 
@@ -41,15 +45,28 @@ internal sealed class CreateItemHandler(InventoryDbContext db) : ICommandHandler
                 return Result.Failure<Guid>(ItemErrors.TemplateAttributesRequired);
             }
 
-            int found = await db.ItemAttributes.CountAsync(a => attributeIds.Contains(a.Id) && a.IsActive, ct);
-            if (found != attributeIds.Count)
+            List<bool> picked = await db.ItemAttributes.Where(a => attributeIds.Contains(a.Id) && a.IsActive).Select(a => a.IsUnit).ToListAsync(ct);
+            if (picked.Count != attributeIds.Count)
             {
                 return Result.Failure<Guid>(ItemErrors.AttributeNotFound);
+            }
+
+            // INV3-UA (U4): at most one unit attribute.
+            if (picked.Count(isUnit => isUnit) > 1)
+            {
+                return Result.Failure<Guid>(ItemErrors.UnitAttributeDuplicate);
             }
         }
         else if (attributeIds.Count > 0)
         {
             return Result.Failure<Guid>(ItemErrors.VariantMissingAttribute);
+        }
+
+        // INV3-UA (L3): a lending item's stock unit takes no fractions - for a unit-attribute template this is its own default
+        // unit; each variant's unit is checked when the variants are made (L4).
+        if (command.IsLendable && await ItemRules.AllowsFractionsAsync(db, command.StockUomId, ct))
+        {
+            return Result.Failure<Guid>(ItemErrors.LendableNeedsWholeUnit);
         }
 
         string code = string.IsNullOrWhiteSpace(command.Code)
@@ -69,6 +86,16 @@ internal sealed class CreateItemHandler(InventoryDbContext db) : ICommandHandler
         }
 
         Item item = created.Value!;
+        // INV3-UA (L5): a new item has no ledger rows, so there is nothing to lock.
+        if (command.IsLendable)
+        {
+            Result lendable = item.SetLendable(true, command.DefaultLoanDays);
+            if (lendable.IsFailure)
+            {
+                return Result.Failure<Guid>(lendable.Error);
+            }
+        }
+
         for (int i = 0; i < attributeIds.Count; i++)
         {
             Result<ItemTemplateAttribute> link = ItemTemplateAttribute.Create(item.Id, attributeIds[i], i + 1).AddTo(db.ItemTemplateAttributes);
@@ -95,7 +122,9 @@ internal sealed class UpdateItemValidator : AbstractValidator<UpdateItemCommand>
 }
 
 /// <summary>A template's group and stock unit are copied to its variants (they never differ); a variant keeps its
-/// template's. The stock unit is locked once the item - or, for a template, any variant - has moved (Item.UomLocked).</summary>
+/// template's. The stock unit is locked once the item - or, for a template, any variant - has moved (Item.UomLocked).
+/// INV3-UA (U7): a unit-attribute template's own unit is only its default - changing it touches the template row alone
+/// (no variant lock, no open-work check of the variants, no cascade); the whole-unit rule still applies to it (N3).</summary>
 internal sealed class UpdateItemHandler(InventoryDbContext db) : ICommandHandler<UpdateItemCommand>
 {
     public async Task<Result> HandleAsync(UpdateItemCommand command, CancellationToken ct = default)
@@ -116,10 +145,13 @@ internal sealed class UpdateItemHandler(InventoryDbContext db) : ICommandHandler
             return masterError;
         }
 
+        bool unitTemplate = item.IsTemplate && await ItemRules.HasUnitAttributeAsync(db, item.Id, ct);
         List<Item> variants = item.IsTemplate ? await db.Items.Where(v => v.VariantOfId == item.Id).ToListAsync(ct) : [];
+        // U7: the variants' units come from their unit values; the template's unit never reaches them.
+        List<Item> cascade = unitTemplate ? [] : variants;
         if (command.StockUomId != item.StockUomId)
         {
-            Guid[] ids = [item.Id, .. variants.Select(v => v.Id)];
+            Guid[] ids = [item.Id, .. cascade.Select(v => v.Id)];
             // KV2-RV (5): the rows are held while the change is decided; a submit takes them FOR SHARE.
             await db.Database.SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"Items\" WHERE \"Id\" = ANY({ids}) ORDER BY \"Id\" FOR UPDATE").ToListAsync(ct);
             if (await ItemUsage.HasMovementsAsync(db, ids, ct))
@@ -139,7 +171,7 @@ internal sealed class UpdateItemHandler(InventoryDbContext db) : ICommandHandler
                 return ItemErrors.LendableNeedsWholeUnit;
             }
 
-            if (await db.ItemUoms.AnyAsync(u => u.UomId == command.StockUomId && (u.ItemId == item.Id || variants.Select(v => v.Id).Contains(u.ItemId)), ct))
+            if (await db.ItemUoms.AnyAsync(u => u.UomId == command.StockUomId && (u.ItemId == item.Id || cascade.Select(v => v.Id).Contains(u.ItemId)), ct))
             {
                 return ItemErrors.ItemUomIsStockUnit;
             }
@@ -153,7 +185,7 @@ internal sealed class UpdateItemHandler(InventoryDbContext db) : ICommandHandler
 
         foreach (Item variant in variants)
         {
-            Result copied = variant.Update(variant.NameAr, item.ItemGroupId, item.StockUomId, variant.Description);
+            Result copied = variant.Update(variant.NameAr, item.ItemGroupId, unitTemplate ? variant.StockUomId : item.StockUomId, variant.Description);
             if (copied.IsFailure)
             {
                 return copied;
@@ -242,9 +274,14 @@ internal sealed class SetItemLendableHandler(InventoryDbContext db) : ICommandHa
             return ItemErrors.LendableLocked;
         }
 
-        if (command.IsLendable && await ItemRules.AllowsFractionsAsync(db, item.StockUomId, ct))
+        // INV3-UA (L4): every variant's own unit too - a unit-attribute template's variants each have their own.
+        if (command.IsLendable)
         {
-            return ItemErrors.LendableNeedsWholeUnit;
+            List<Guid> units = [.. variants.Select(v => v.StockUomId).Append(item.StockUomId).Distinct()];
+            if (await db.UnitsOfMeasure.AnyAsync(u => units.Contains(u.Id) && u.AllowsFractions, ct))
+            {
+                return ItemErrors.LendableNeedsWholeUnit;
+            }
         }
 
         foreach (Item target in variants.Prepend(item))
@@ -388,4 +425,10 @@ internal static class ItemRules
 
     public static Task<bool> AllowsFractionsAsync(InventoryDbContext db, Guid uomId, CancellationToken ct) =>
         db.UnitsOfMeasure.Where(u => u.Id == uomId).Select(u => u.AllowsFractions).FirstOrDefaultAsync(ct);
+
+    /// <summary>INV3-UA: the template names a unit attribute (U4: at most one).</summary>
+    public static Task<bool> HasUnitAttributeAsync(InventoryDbContext db, Guid templateId, CancellationToken ct) =>
+        db.ItemTemplateAttributes.Where(t => t.TemplateId == templateId)
+            .Join(db.ItemAttributes, t => t.AttributeId, a => a.Id, (t, a) => a.IsUnit)
+            .AnyAsync(isUnit => isUnit, ct);
 }

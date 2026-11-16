@@ -20,7 +20,12 @@ public sealed record GetStockLedgerQuery(
 
 /// <summary>One group of the balance report. <see cref="Id"/>/<see cref="Code"/> name the item, template, group or warehouse.
 /// <see cref="MinQty"/>/<see cref="BelowMinimum"/> are set for groupBy=item only.</summary>
-public sealed record StockBalanceRow(Guid Id, string? Code, string NameAr, decimal Qty, decimal Value, decimal? Rate, decimal? MinQty, bool BelowMinimum);
+/// <summary>INV3-UA (U11): <see cref="StockUomId"/>/<see cref="StockUomNameAr"/> appended - the row's stock unit, null when the row
+/// sums items of different units (a warehouse or group total with no item filter; its quantity then mixes units, its value
+/// doesn't). A template row and any row of named items (<c>itemIds</c>) is one per unit, never a sum across units.</summary>
+public sealed record StockBalanceRow(
+    Guid Id, string? Code, string NameAr, decimal Qty, decimal Value, decimal? Rate, decimal? MinQty, bool BelowMinimum,
+    Guid? StockUomId = null, string? StockUomNameAr = null);
 
 public sealed record StockBalanceReport(DateOnly AsOf, string GroupBy, decimal TotalValue, int TotalCount, IReadOnlyList<StockBalanceRow> Rows);
 

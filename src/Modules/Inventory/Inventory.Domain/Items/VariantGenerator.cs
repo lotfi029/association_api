@@ -6,10 +6,15 @@ namespace Inventory.Domain.Items;
 /// <summary>An attribute of the template, with the values the caller picked for it (in its sort order).</summary>
 internal sealed record VariantAxis(Guid AttributeId, string AttributeNameAr, int SortOrder, IReadOnlyList<VariantValue> Values);
 
-internal sealed record VariantValue(Guid ValueId, string Value, string Code, int SortOrder);
+/// <summary>INV3-UA: <c>UomId</c> is set only for a unit attribute's value (U2).</summary>
+internal sealed record VariantValue(Guid ValueId, string Value, string Code, int SortOrder, Guid? UomId = null);
 
 /// <summary>One combination: the code, the name and the stable key, and whether a variant with it exists already.</summary>
-internal sealed record VariantCombo(string Code, string NameAr, string VariantKey, IReadOnlyList<VariantValue> Values, bool Exists);
+/// <summary>INV3-UA (U5): <c>UomId</c> is the unit value's unit, or null when the template has no unit attribute.</summary>
+internal sealed record VariantCombo(string Code, string NameAr, string VariantKey, IReadOnlyList<VariantValue> Values, bool Exists)
+{
+    public Guid? UomId => Values.FirstOrDefault(v => v.UomId is not null)?.UomId;
+}
 
 /// <summary>
 /// INV3 (plan §5), pure. The cartesian product of the picked values, one value per template attribute:
