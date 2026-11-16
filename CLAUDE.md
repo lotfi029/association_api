@@ -5627,3 +5627,35 @@ Run on `design-j` from `INVENTORY-KITCHEN-J-PLAN.md` (web `design/j/`) with the 
   it inside PL/pgSQL (the FamiliesV1 lesson, hit again in J-S1).
 - Item reads `/items/{id}/stock-levels` (R2) and `/items/{id}/connections` (R4) are warehouse-scoped on every watched set.
 - No new permission (catalog 213).
+
+## INV3-UA (unit attribute on variants, lendable on create)
+
+Spec `docs/INV3-UNIT-ATTRIBUTE-LENDABLE-PLAN.md` (U1–U12, L1–L6) with the owner's execution-plan review N1–N6. Proofs PROGRESS
+`## INV3-UA`; runner `node scripts/kproof/inv3/run.mjs ua`. Release with web `inv3-unit-attr`.
+
+- **A unit attribute (`ItemAttributes.IsUnit`) gives each variant its own stock unit.** Its values each name a unit
+  (`ItemAttributeValues.UomId`, FK Restrict, `UX_ItemAttributeValues_AttributeId_UomId` filtered on not null); any other
+  attribute's value names none. One rule, `UnitValueRules.CheckAsync` (Features/Items/AttributeFeatures.cs):
+  400 `AttributeValue.UomRequired` / `UomNotAllowed`, 409 `UomDuplicate`, an inactive or unknown unit `Item.UomNotFound`.
+  The kind changes only while the attribute has no values (409 `ItemAttribute.KindLocked`); a value's unit (like its code)
+  is fixed once a variant uses it (409 `AttributeValue.UomLocked`).
+- **A template names at most one unit attribute** (400 `Item.UnitAttributeDuplicate`). A variant's stock unit = its unit
+  value's unit, else the template's: `VariantPlanner.StockUomOf`; `Item.CreateVariant` takes the unit as a parameter (the
+  domain never looks at attributes). The preview carries each row's `stockUomId` / `stockUomNameAr`.
+- **A unit-attribute template's own `StockUomId` is only its default** (still NOT NULL - every stock query reads it): changing
+  it touches the template row only - no variant lock, open-work check or cascade (`ItemRules.HasUnitAttributeAsync`). The
+  lending whole-unit rule still applies to it.
+- **Lendable on create:** `CreateItemCommand.IsLendable` / `DefaultLoanDays` (validator = SetItemLendable's; days null when not
+  lendable), plain item or template; set in the create transaction. Whole units are checked at create (the stock unit), at
+  variant creation (each combination's unit - a lendable template refuses the whole batch), and when lending is turned on
+  for a template (every variant's unit).
+- **Never sum quantities across units (U11).** `StockBalanceRow` carries `stockUomId` / `stockUomNameAr`; a template row
+  (`groupBy=template`) and any row of named items (`itemIds`) is one per unit. `ItemStockLevel` is one row per (warehouse,
+  unit). A template's stock-ledger opening quantity is null when its variants have more than one unit (value kept). A
+  warehouse/group total with no item filter keeps one row per key - its quantity already mixed different items (recorded).
+  **A new read that groups a template's variants groups by stock unit too.**
+- **Locks (N5):** `UpdateAttributeValue` takes the value row `FOR UPDATE` when its code or unit changes; `CreateVariants` reads
+  the picked value rows `FOR SHARE` (sorted), after the template row `FOR UPDATE`.
+- **Not done (U12):** conversions between variants («كرتونة الضحى = 10 كيس الضحى»), copying `ItemUoms` to variants, editing a
+  template's attribute list after creation.
+- AMS0002: no pragma added. Catalog unchanged (213).

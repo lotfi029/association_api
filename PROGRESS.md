@@ -19976,3 +19976,12 @@ domain-throws ok); `has-pending-model-changes` clean for all 7 contexts; `check-
 
 **Not done (U12):** conversions between variants, copying `ItemUoms` to variants, editing a template's attribute list after
 creation. The cloud environment's test password needs one digit appended in memory (D-2 of KV2).
+
+**Web (association_web `inv3-unit-attr`, `INV3-UA-2`):** «السمات» (`/inventory/setup?tab=attributes`) - «سمة وحدة قياس»
+(disabled with its reason once values exist), a unit picker on unit values that fills «القيمة», the unit in the values list;
+«صنف جديد» - unit attributes marked «(وحدة قياس)», an inline error for two, the U6 hint, «صنف إعارة» + «مدة الإعارة الافتراضية
+(يوم)» (default 30); the variants preview has «الوحدة»; the U11 consumers (N1) render per unit: the item list's balance cell
+(«10 كيس · 3 كرتونة»), the item page «الرصيد» table and «مستويات المخزون», the stock-balance report's «الوحدة» column.
+`e2e/cloud/ua.mjs` 27/27 (screenshots `docs/ua-shots/`, 390 / 768 / 1440, no horizontal scroll); N6: `inv3w3.mjs` 32/32,
+`j.mjs` 0 failures. Found and fixed by the 390 px check (pre-existing on master): the attribute value tables and the item page
+header pushed the page sideways - the tables now scroll inside their card, the header actions wrap.
