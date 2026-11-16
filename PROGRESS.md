@@ -19802,3 +19802,124 @@ is a database at `origin/master` (`e7bf49b`):
    `permission denied` in its log. Scratch database dropped and worktree removed afterwards.
 Noted, not changed: an over-10 MB upload answers 400 but Serilog's request log records it as 500 (the exception is thrown by
 form binding before `GlobalExceptionHandler` maps it) - true of every upload route.
+
+## J — design J (Inventory + Kitchen), auto codes, unique order, lendable items (2026-11-16)
+
+Branch `design-j` (API from master `dc7fb6a`; web from origin/master `5e939ed`). Plan: web `design/j/INVENTORY-KITCHEN-J-PLAN.md`
+with the owner's revisions R1–R12 + [+]. Run in the cloud container (fresh database `ams_modular`, Postgres 17.12, seeded by
+`cloud-seed-users.sh` + `cloud-kproof-data.sh`).
+
+### A0 discovery (S0)
+
+| Topic | Finding |
+|---|---|
+| R1 web branch | **`origin/design-j` did not exist** on the web remote (`git ls-remote` - 0 matches). Deviation J-D1: created `design-j` from `origin/master` and unpacked the owner's `design-j.zip` into `design/j/` (24 files: 21 `.dc.html`, `j.css`, `canvas.json`, the spec and the plan; the prompt file was not in the zip). |
+| Postgres | 17.12 → `UNIQUE NULLS NOT DISTINCT … DEFERRABLE INITIALLY DEFERRED` is available (R6 main path, no COALESCE fallback). |
+| Permission catalog | 213 before. |
+| Lending | Exists (LR + INV3 D15–D19). Flag `inv.Items.IsLendable`, `ItemDetail.LendableLocked`, `PUT /items/{id}/lendable` (`SetItemLendableCommand`), list filter `?lendable=` already on `GetItemsQuery.Lendable`. Server gate exists (lending writes refuse a non-lendable item). The lending **action** permission is `Inventory.Lending.Manage` (`InventoryPermissions.Lending.Manage`); reads `Inventory.Lending.View`. No new workflow, no new error. |
+| Codes: generated today (kept, R3) | `Items.Code` (optional on create, else `ITM-00001`, `sku_number_seq`), `kit.Meals.Code` (`MEAL_`, `meal_code_seq`), `kit.Seasons.Code` (`SEA_`, `sea_number_seq`), `kit.RecipeVersions.Code` (`RCP_`, `rcp_number_seq`), every document number. |
+| Codes: user-typed today → server-generated (S1) | `inv.Warehouses.Code` (required on create/update today, unique index `IX_Warehouses_Code`) → `WH-0001`. |
+| Codes: no column today → added, generated (S1) | `inv.ItemAttributes` → `ATT-0001`; `inv.UnitsOfMeasure` → `UOM-0001`; `inv.ItemGroups` → `GRP-0001`. `kit.Kitchens` has no Code column → not added (R3). |
+| Kept user-typed on purpose | `inv.ItemAttributeValues.Code` is the value's abbreviation ("5K") that builds variant codes (`VariantGenerator`) - a meaningful short code, not an identifier; unique per attribute already. Generating it would break variant codes. |
+| Order columns today | `inv.ItemAttributeValues.SortOrder` (scope: AttributeId, not unique), `inv.ItemTemplateAttributes.SortOrder` (template configuration edited as a set with the item, not a setup lookup - excluded). `ben.*` lookups have SortOrder but are outside Inventory/Kitchen (excluded). |
+| Order columns added (S2) | `ItemGroups.SortOrder` (scope ParentId, roots share NULL scope - NULLS NOT DISTINCT), `ItemAttributes.SortOrder` (global), `UnitsOfMeasure.SortOrder` (global). |
+| Soft delete | Every one of these has `IsActive` (deactivate, never delete); inactive rows keep their order slot. |
+| Duplicates (fresh DB) | 0 duplicate warehouse codes, 0 duplicate UOM names, 0 duplicate attribute-value orders. The migrations are also proven on a scratch copy seeded with deliberate duplicates (S1/S2/S3 below). |
+| Reads | R1 `GET /api/inventory/documents` exists. R3 `/reports/stock-ledger` already has `itemId` + `QtyAfter`/`ValueAfter` per row (the running balance per item+warehouse) - **no extension needed** (R4). R5 kitchen dashboard exists (`ProducedToday`, `LinesByStatus`, `BatchesExpiringIn24h`); appended `PlannedServingsToday`, `DistributedServingsToday`. R6 `GET /api/search` (DA-2) and `/api/activity` exist. New: R2 per-item stock levels, R4 item connections. |
+
+### KV2 mapping (R5) - design element → KV2
+
+| Design (K-artboards) | KV2 entity / route | Status / action / permission |
+|---|---|---|
+| K1 «اليوم» KPIs | `GET /api/kitchen/reports/dashboard` | ProducedToday, PlannedServingsToday (new), ServingsOnHand, BatchesExpiringIn24h; `Kitchen.Reports.View` |
+| K1 flow strip (خطط → بانتظار المواد → جاهز → أُنتج → وجبات جاهزة → صُرف) | `LinesByStatus` + ServingsOnHand + DistributedServingsToday | stages: OperationalPlans (→ `/kitchen/planning`), AwaitingMaterials+AwaitingPurchase, Ready+PartiallyProduced, ProducedToday, ServingsOnHand (→ `/kitchen/meals`), DistributedServingsToday |
+| K1 «بانتظارك» inbox | `TransfersToReceive` (→ supply receive), `PendingExtras`, `OpenMaterialRequests`, Ready lines | actions «استلام…» (`Kitchen.Deliveries.Receive`), «إنتاج…» (`Kitchen.Production.Produce`) |
+| K2 «أوامر الإنتاج» list | **production lines** `GET /api/kitchen/production-lines` | statuses Draft / AwaitingMaterials / AwaitingPurchase / MaterialsRejected / Ready / PartiallyProduced / ToClose / Produced / ClosedShort / Cancelled; `Kitchen.Production.View` |
+| K2 record window | `GET /api/kitchen/production-lines/{id}` + card | materials 4/4 = card ingredient coverage; «فتح الصفحة كاملة» → `/kitchen/lines/:id` |
+| «إنتاج…» dialog | `POST /api/kitchen/production-runs` (confirm a run) | enabled for Ready / PartiallyProduced; `Kitchen.Production.Produce` |
+| «استلام التوريد…» dialog | the line's store transfer receive (supply screen) | `Kitchen.Deliveries.Receive`; opened from the existing supply flow |
+| K3 «خطة إنتاج» | `kit.OperationalPlans` (`/kitchen/planning`) | the design's «اعتماد وتحويل إلى أوامر إنتاج» has **no KV2 equivalent** (lines come from production requests) → not rendered; footer keeps KV2 plan actions |
+| K4 «الوجبات الجاهزة والصرف» | meal batches + meal distributions (`/kitchen/meals`) | «صرف…» = create distribution; `Kitchen.MealDistributions.*` |
+| K5 «إعداد المطبخ» | kitchens + staff, seasons, kitchen store, production settings | production settings in the design (gates, auto-close, shelf life, waste %) have **no KV2 settings table** → only the read-only facts KV2 enforces are shown; editable switches not rendered |
+| T2 board lanes | lines: Ready / AwaitingMaterials+AwaitingPurchase / runs today | same actions as K2 |
+| Design «KPL / KPO / KMR / KDL» numbers | KV2 numbers (`KOP_`, `KPR_`, `KPL_`, `KMR_`, transfers) | shown as returned by the API |
+
+Scenario B (KV2): production request → approve → line → material request → store transfer receive → run → meal batch →
+distribution.
+
+### J-S1 auto codes - done
+
+- `LookupCodes` (Inventory.Infrastructure): `inv.wh_code_seq` / `uom_code_seq` / `grp_code_seq` / `att_code_seq`, `PREFIX-0000`, read
+  inside the create transaction. New `Code` columns (varchar 20, unique) on `UnitsOfMeasure`, `ItemGroups`, `ItemAttributes`;
+  `Warehouses.Code` becomes generated; `Warehouse.Update` no longer takes a code. Contracts (R7): `CreateWarehouseCommand.Code`
+  and `UpdateWarehouseCommand.Code` are `string?` and ignored. Summaries append `Code`.
+- Migration `JAutoCodes` (one-way for data, R12): existing warehouse codes are kept; blank ones filled in creation order after
+  the highest `WH-n` already typed; new columns backfilled in creation order. setval in `DO $seq$` blocks (the idempotent
+  script runs inside PL/pgSQL).
+- **Dev copy proof** (`ams_modular_jcopy`, a pg_dump/pg_restore of the container DB with three seeded edge rows):
+  before `KPROOF-MAIN | '' | WH-0007 | '  '` → after `KPROOF-MAIN | WH-0008 | WH-0007 | WH-0009`, `wh_code_seq` = 9 (called);
+  units `UOM-0001..0003`, groups `GRP-0001..0002`. Codes regenerated: **none**; codes filled: the two blank warehouse rows
+  (copy only). Container DB (`ams_modular`, fresh): 1 warehouse kept `KPROOF-MAIN`, 3 units, 2 groups, 0 attributes backfilled.
+- Note: the container's `ams_modular` is a database this session built from empty (cloud-setup.sh), so it is the "fresh DB";
+  `ams_modular_jcopy` is the dev copy. No owner database was touched.
+- Proof `node scripts/kproof/j/japi.mjs s1` → 3/3 (codes generated, client code ignored on create and update, InventoryManager
+  allowed, Storekeeper 403, concurrent creates distinct). `has-pending-model-changes`: none. `format-check.sh`: exit 0.
+
+### J-S2 unique display order + reorder - done
+
+- `SortOrder` added to `UnitsOfMeasure` (global), `ItemAttributes` (global), `ItemGroups` (per ParentId, roots share NULL);
+  `ItemAttributeValues.SortOrder` (per attribute) made unique. `ItemTemplateAttributes.SortOrder` excluded (item configuration,
+  saved as a set with the template - not a setup lookup).
+- Strategy (R6, Postgres 17): raw-SQL `UNIQUE [NULLS NOT DISTINCT] … DEFERRABLE INITIALLY DEFERRED` constraints
+  `UX_SortOrder_<Table>` + `CHECK (SortOrder >= 1)`; EF holds plain indexes on the same columns (`has-pending-model-changes`
+  clean). `LookupOrder`: an advisory key per lookup (groups reuse the tree key), default max + 1, pre-check → 409
+  `Lookup.SortOrderTaken` (Args order, holder name; ar «الترتيب {0} مستخدم في {1}.»). A violation of the final state at COMMIT
+  is mapped by constraint name in `GlobalExceptionHandler` to the same code (detail `Lookup.SortOrderConflict`).
+- Reorder routes (each with its lookup's update permission): `PUT /api/inventory/uoms/reorder` (Units.Update),
+  `/item-groups/reorder` (Categories.Update), `/item-attributes/reorder` and `/item-attributes/{id}/values/reorder`
+  (ItemAttributes.Update). Body `[{id, sortOrder}]`; 400 `Lookup.ReorderInvalid` / `Lookup.ReorderScope`.
+- Contracts: create/update commands append `int? SortOrder` (null = max + 1 / unchanged; an attribute value keeps its `0 = next`
+  meaning); summaries append `SortOrder`; lists order by it (groups depth-first by order).
+- Migration `JUniqueOrder` (one-way, R12): new columns numbered by name per scope; a value scope with a duplicate or an order
+  < 1 renumbered 1..n in its current order. **Dev copy**: values `صغير 0, كبير 0, وسط 5` → `1, 2, 3` (the one renumbered scope);
+  units numbered `قطعة 1, كيلوجرام 2, لتر 3`. Fresh container DB: 0 duplicates.
+- Proof `node scripts/kproof/j/japi.mjs s1 s2` → 9/9 (max + 1; 409 on create/edit with the Arabic text; swap by reorder
+  visible in psql; commit-time violation → 409 and rolled back; 10 concurrent creates → 1..10; per-parent scope, cross-scope
+  reorder 400, Storekeeper 403; values per attribute). `check-resx Inventory`: 0 missing. `format-check.sh`: exit 0.
+
+### J-S3 unit names, lendable - done
+
+- Unit name unique after trim + inner-space fold + lower (`UnitNames.Normalize`, checked under the units key) → 409
+  `UnitOfMeasure.NameTaken` «توجد وحدة قياس بهذا الاسم.»; backstop functional unique index `UX_UnitsOfMeasure_NameNormalized`,
+  mapped by name in `GlobalExceptionHandler`.
+- Migration `JUnitNameUnique` (R8, one-way): duplicates renamed « (n)» in creation order before the index. **Dev copy**:
+  `KPROOF-لتر` kept; `"  KPROOF-لتر "` → `KPROOF-لتر (2)`; `kproof-لتر` → `kproof-لتر (3)`. Fresh container DB: 0 renamed.
+- Lendable (D-9): no API change needed - the flag, `LendableLocked`, `PUT /items/{id}/lendable` and `?lendable=` already exist
+  (A0). Proved, not assumed.
+- Proof `japi.mjs s3` → 2/2. `has-pending-model-changes` clean; `format-check.sh` exit 0.
+
+### J-S4 the missing J reads - done
+
+- R2 `GET /api/inventory/items/{id}/stock-levels` (Stock.View or Reports.View, the stock-balance gate): per warehouse onHand,
+  reserved (Draft issues/transfers out), inTransit (InTransit transfers in), onOrder (open PO remainder × factor), minimum,
+  projected = onHand − reserved + inTransit + onOrder, belowMinimum. **Deviation J-D3**: the plan's "requested" (open kitchen
+  material requests) is not an Inventory figure since KV2 - a material request becomes a Draft transfer, already in reserved;
+  "onOrder" replaces it (added, not subtracted).
+- R4 `GET /api/inventory/items/{id}/connections` (Products.View): counts by document type (live), open POs, lending units,
+  variants, minimum levels. Not included (recorded open item J-O1): recipes using the item (Kitchen has no contract for it),
+  supplier catalogue, family needs.
+- R5 kitchen dashboard appends `plannedServingsToday`, `distributedServingsToday`. R1/R3/R6 already existed (A0).
+- AMS0002: no pragma; positive control run (removing every `ApplyWarehouseScope` from the stock-levels handler → `error AMS0002
+  … reads DbSet<StockBalance>`; restored → green).
+- Proof `japi.mjs s4` → 3/3 (Admin sees A and B with the right figures; the Storekeeper keeper of A sees only A in levels,
+  connections and the ledger, ledger rows carry `qtyAfter`; Cook 403; dashboard planned-today = psql).
+
+### J-S5 API close - done
+
+- Regression: `scripts/kproof/inv3/run.mjs` → masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 15/15, rv 7/7
+  (**65/65**); `scripts/kproof/kv2/run.mjs` → k3 8/8, k4 10/10, k5 10/10, k6 10/10, k7 9/9, k8 6/6, k9 7/7, k10 10/10, kz 5/5,
+  rv 9/9, kw 9/9 (**93/93**); `japi.mjs` s1–s4 **17/17**. The pre-V3 `proofs/run.mjs` suite was not run (its fixture builds
+  pre-V3 inventory data; recorded since INV3).
+- `dotnet build -warnaserror` clean; `format-check.sh` exit 0; `has-pending-model-changes` (Inventory) clean;
+  `check-resx Inventory` 207 codes, 0 missing. Catalog 213 → 213 (no new permission).
+- Docs: `docs/J-WEB-CONTRACT.md`, CLAUDE.md `## J`.

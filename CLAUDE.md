@@ -5603,3 +5603,27 @@ From web `docs/KITCHEN-V2-WEB-PLAN.md` §9. Proof runner `kv2 kw` (6 proofs, eac
   supplier is 404 `Supplier.NotFound`; a proof whose file is gone from disk is 404; `ProductionExtraSummary.Cancellable` is
   CancelProductionExtra's own rule (the web gates «إلغاء» on it); the lines list writes `X-Total-Count`. Proofs `kv2 kw` KW.7-KW.9
   (KW.9: a Cook of another kitchen sees none of it).
+
+## J (design J: auto codes, unique order, lendable reads)
+
+Run on `design-j` from `INVENTORY-KITCHEN-J-PLAN.md` (web `design/j/`) with the owner's R1–R12. Proofs PROGRESS `## J`; runner
+`node scripts/kproof/j/japi.mjs [s1 s2 s3 s4]`; web contract `docs/J-WEB-CONTRACT.md`.
+
+- **Setup codes are server-generated, one place: `Inventory.Infrastructure/LookupCodes`** (`WH-`, `UOM-`, `GRP-`, `ATT-` + 4
+  digits, one sequence each, read in the create transaction). Never taken from the client (a sent code is ignored), never
+  changed by an update. Existing generators (items, meals, seasons, recipe versions, documents) are untouched; attribute-value
+  codes stay typed (they build variant codes). A new setup lookup with a code joins `LookupCodes`.
+- **Display order, one rule: `Inventory.Application/Features/Ordering/LookupOrder`.** Advisory key per lookup (groups reuse
+  `CategoryTree.LockKey`), default max + 1, a taken order → 409 `Lookup.SortOrderTaken` (Args order, holder). The unique
+  constraints `UX_SortOrder_<Table>` are raw SQL, `DEFERRABLE INITIALLY DEFERRED` (EF can't model them - the model keeps plain
+  indexes, so `has-pending-model-changes` stays clean); a violation at COMMIT is mapped by constraint name in
+  `GlobalExceptionHandler`. Reorder = `PUT …/reorder` per lookup in one transaction. **A new constraint named `UX_SortOrder_*`
+  gets the same mapping automatically; a new ordered lookup takes its key and uses `LookupOrder`.**
+- **Unit names are unique after trim / space fold / lower** (`UnitNames`, backstop index `UX_UnitsOfMeasure_NameNormalized`,
+  also mapped by name).
+- **Migrations `JAutoCodes`, `JUniqueOrder`, `JUnitNameUnique` are one-way for data (R12):** `Down()` drops only the new
+  constraints, indexes, sequences and columns; renumbered orders, filled codes and suffixed names stay.
+- **A setval inside a migration goes in a `DO $seq$ … PERFORM setval(…) … $seq$` block** - the idempotent production script runs
+  it inside PL/pgSQL (the FamiliesV1 lesson, hit again in J-S1).
+- Item reads `/items/{id}/stock-levels` (R2) and `/items/{id}/connections` (R4) are warehouse-scoped on every watched set.
+- No new permission (catalog 213).

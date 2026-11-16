@@ -4,6 +4,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
 using Inventory.Contracts.Items;
+using Inventory.Contracts.Ordering;
 using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -32,6 +33,16 @@ internal sealed class ItemEndpoints : IEndpoint
 
         items.MapGet("/{id:guid}", async (Guid id, IQueryHandler<GetItemQuery, ItemDetail> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetItemQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(InventoryPermissions.Products.View);
+
+        // J (R2): the item's levels per warehouse - the stock-balance report's gate (AF-7), warehouse-scoped in the handler.
+        items.MapGet("/{id:guid}/stock-levels", async (Guid id, IQueryHandler<GetItemStockLevelsQuery, IReadOnlyList<ItemStockLevel>> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetItemStockLevelsQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequireAnyPermission(InventoryPermissions.Stock.View, InventoryPermissions.Reports.View);
+
+        // J (R4): what is linked to the item (counts only), warehouse-scoped in the handler.
+        items.MapGet("/{id:guid}/connections", async (Guid id, IQueryHandler<GetItemConnectionsQuery, IReadOnlyList<ItemConnection>> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetItemConnectionsQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(InventoryPermissions.Products.View);
 
         items.MapPost("/", async (CreateItemCommand command, ICommandHandler<CreateItemCommand, Guid> handler, CancellationToken ct) =>
@@ -93,7 +104,15 @@ internal sealed class ItemEndpoints : IEndpoint
             .RequirePermission(InventoryPermissions.ItemAttributes.Create);
 
         attributes.MapPut("/{id:guid}", async (Guid id, AttributeRequest request, ICommandHandler<UpdateItemAttributeCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new UpdateItemAttributeCommand(id, request.NameAr, request.IsActive), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            (await handler.HandleAsync(new UpdateItemAttributeCommand(id, request.NameAr, request.IsActive, request.SortOrder), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            .RequirePermission(InventoryPermissions.ItemAttributes.Update);
+
+        attributes.MapPut("/reorder", async (IReadOnlyList<ReorderItem> items, ICommandHandler<ReorderLookupCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new ReorderLookupCommand("ItemAttributes", null, items), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            .RequirePermission(InventoryPermissions.ItemAttributes.Update);
+
+        attributes.MapPut("/{id:guid}/values/reorder", async (Guid id, IReadOnlyList<ReorderItem> items, ICommandHandler<ReorderLookupCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new ReorderLookupCommand("AttributeValues", id, items), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(InventoryPermissions.ItemAttributes.Update);
 
         attributes.MapPost("/{id:guid}/values", async (Guid id, ValueRequest request, ICommandHandler<AddAttributeValueCommand, Guid> handler, CancellationToken ct) =>
@@ -143,7 +162,7 @@ internal sealed class ItemEndpoints : IEndpoint
 
     private sealed record CreateVariantsRequest(IReadOnlyList<IReadOnlyList<Guid>>? Combos);
 
-    private sealed record AttributeRequest(string NameAr, bool IsActive);
+    private sealed record AttributeRequest(string NameAr, bool IsActive, int? SortOrder = null);
 
     private sealed record ValueRequest(string Value, string Code, int SortOrder);
 

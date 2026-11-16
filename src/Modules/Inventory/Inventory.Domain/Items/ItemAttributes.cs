@@ -10,12 +10,26 @@ internal sealed class ItemAttribute : Entity, IAuditable
     {
     }
 
-    private ItemAttribute(string nameAr) => NameAr = nameAr;
+    private ItemAttribute(string code, string nameAr)
+    {
+        Code = code;
+        NameAr = nameAr;
+    }
+
+    /// <summary>J (D-6): server-generated <c>ATT-0001</c>, immutable.</summary>
+    public string Code { get; private set; } = null!;
 
     public string NameAr { get; private set; } = null!;
 
-    public static Result<ItemAttribute> Create(string nameAr) =>
-        DomainErrors.Blank(nameAr) ? DomainErrors.NameRequired : new ItemAttribute(nameAr.Trim());
+    public static Result<ItemAttribute> Create(string code, string nameAr)
+    {
+        if (DomainErrors.Blank(code))
+        {
+            return DomainErrors.NumberRequired;
+        }
+
+        return DomainErrors.Blank(nameAr) ? DomainErrors.NameRequired : new ItemAttribute(code, nameAr.Trim());
+    }
 
     public Result Rename(string nameAr)
     {
@@ -25,6 +39,20 @@ internal sealed class ItemAttribute : Entity, IAuditable
         }
 
         NameAr = nameAr.Trim();
+        return Result.Success();
+    }
+
+    /// <summary>J (D-7): the display order - unique within its scope (a deferrable unique constraint; JUniqueOrder).</summary>
+    public int SortOrder { get; private set; }
+
+    public Result SetSortOrder(int sortOrder)
+    {
+        if (sortOrder < 1)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        SortOrder = sortOrder;
         return Result.Success();
     }
 
@@ -75,6 +103,22 @@ internal sealed class ItemAttributeValue : Entity, IAuditable
 
         Value = value.Trim();
         Code = code.Trim().ToUpperInvariant();
+        if (sortOrder > 0)
+        {
+            SortOrder = sortOrder;
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>J (D-7): unique per attribute (deferrable constraint).</summary>
+    public Result SetSortOrder(int sortOrder)
+    {
+        if (sortOrder < 1)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
         SortOrder = sortOrder;
         return Result.Success();
     }

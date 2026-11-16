@@ -61,14 +61,16 @@ public sealed record SetReorderLevelCommand(Guid ItemId, Guid WarehouseId, decim
 
 public sealed record ItemAttributeValueItem(Guid Id, string Value, string Code, int SortOrder, bool IsActive);
 
-public sealed record ItemAttributeSummary(Guid Id, string NameAr, bool IsActive, IReadOnlyList<ItemAttributeValueItem> Values);
+/// <summary>J: <see cref="Code"/> is server-generated (ATT-0001), appended.</summary>
+public sealed record ItemAttributeSummary(Guid Id, string NameAr, bool IsActive, IReadOnlyList<ItemAttributeValueItem> Values, string Code, int SortOrder);
 
 public sealed record GetItemAttributesQuery(bool IncludeInactive) : IQuery<IReadOnlyList<ItemAttributeSummary>>;
 
-public sealed record CreateItemAttributeCommand(string NameAr) : ICommand<Guid>;
+public sealed record CreateItemAttributeCommand(string NameAr, int? SortOrder = null) : ICommand<Guid>;
 
-public sealed record UpdateItemAttributeCommand(Guid Id, string NameAr, bool IsActive) : ICommand;
+public sealed record UpdateItemAttributeCommand(Guid Id, string NameAr, bool IsActive, int? SortOrder = null) : ICommand;
 
+/// <summary>J (D-7): <paramref name="SortOrder"/> 0 = max + 1 within the attribute; a taken order → 409.</summary>
 public sealed record AddAttributeValueCommand(Guid AttributeId, string Value, string Code, int SortOrder) : ICommand<Guid>;
 
 public sealed record UpdateAttributeValueCommand(Guid AttributeId, Guid ValueId, string Value, string Code, int SortOrder, bool IsActive) : ICommand;

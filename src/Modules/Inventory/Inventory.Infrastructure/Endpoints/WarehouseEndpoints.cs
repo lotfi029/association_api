@@ -96,7 +96,7 @@ internal sealed class WarehouseEndpoints : IEndpoint
     }
 
     private sealed record UpdateWarehouseRequest(
-        string Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null);
+        string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null);
 
     private sealed record SetActiveRequest(bool IsActive);
 

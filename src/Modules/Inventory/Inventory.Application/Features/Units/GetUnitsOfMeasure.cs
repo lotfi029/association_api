@@ -18,8 +18,8 @@ internal sealed class GetUnitsOfMeasureHandler(InventoryDbContext db)
         }
 
         List<UnitOfMeasureSummary> summaries = await units
-            .OrderBy(u => u.NameAr).ThenBy(u => u.Id)
-            .Select(u => new UnitOfMeasureSummary(u.Id, u.NameAr, u.Symbol, u.AllowsFractions, u.IsActive))
+            .OrderBy(u => u.SortOrder).ThenBy(u => u.NameAr).ThenBy(u => u.Id)
+            .Select(u => new UnitOfMeasureSummary(u.Id, u.NameAr, u.Symbol, u.AllowsFractions, u.IsActive, u.Code, u.SortOrder))
             .ToListAsync(ct);
 
         return Result.Success<IReadOnlyList<UnitOfMeasureSummary>>(summaries);

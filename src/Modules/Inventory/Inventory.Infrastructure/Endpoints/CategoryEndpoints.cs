@@ -4,6 +4,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
 using Inventory.Contracts.ItemGroups;
+using Inventory.Contracts.Ordering;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -34,9 +35,13 @@ internal sealed class CategoryEndpoints : IEndpoint
         categories.MapPut("/{id:guid}", async (
             Guid id, UpdateCategoryRequest request, ICommandHandler<UpdateItemGroupCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new UpdateItemGroupCommand(id, request.NameAr, request.ParentId), ct);
+            Result result = await handler.HandleAsync(new UpdateItemGroupCommand(id, request.NameAr, request.ParentId, request.SortOrder), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Categories.Update);
+
+        categories.MapPut("/reorder", async (IReadOnlyList<ReorderItem> items, ICommandHandler<ReorderLookupCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new ReorderLookupCommand("ItemGroups", null, items), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            .RequirePermission(InventoryPermissions.Categories.Update);
 
         categories.MapPut("/{id:guid}/active", async (
             Guid id, SetActiveRequest request, ICommandHandler<SetItemGroupActiveCommand> handler, CancellationToken ct) =>
@@ -46,7 +51,7 @@ internal sealed class CategoryEndpoints : IEndpoint
         }).RequirePermission(InventoryPermissions.Categories.Update);
     }
 
-    private sealed record UpdateCategoryRequest(string NameAr, Guid? ParentId);
+    private sealed record UpdateCategoryRequest(string NameAr, Guid? ParentId, int? SortOrder = null);
 
     private sealed record SetActiveRequest(bool IsActive);
 }

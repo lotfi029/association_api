@@ -1,6 +1,7 @@
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
 using FluentValidation;
+using Inventory.Application.Features.Ordering;
 using Inventory.Contracts.ItemGroups;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Items;
@@ -17,6 +18,7 @@ internal sealed class UpdateCategoryValidator : AbstractValidator<UpdateItemGrou
     {
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
+        RuleFor(c => c.SortOrder).InclusiveBetween(1, 100_000).When(c => c.SortOrder is not null);
     }
 }
 
@@ -65,10 +67,32 @@ internal sealed class UpdateCategoryHandler(InventoryDbContext db) : ICommandHan
             }
         }
 
+        // J (D-7): the order is unique among the parent's children. A move to another parent takes max + 1 there unless an
+        // order is given; the same parent keeps the order unless one is given.
+        bool parentChanged = category.ParentId != command.ParentId;
+        int? newOrder = command.SortOrder is { } given && given != category.SortOrder ? given : null;
+        if (newOrder is { } requested)
+        {
+            if (await db.ItemGroups.Where(g => g.ParentId == command.ParentId && g.Id != command.Id && g.SortOrder == requested)
+                    .Select(g => g.NameAr).FirstOrDefaultAsync(ct) is { } holder)
+            {
+                return LookupErrors.SortOrderTaken(requested, holder);
+            }
+        }
+        else if (parentChanged)
+        {
+            newOrder = await LookupOrder.NextAsync(db.ItemGroups.Where(g => g.ParentId == command.ParentId).Select(g => g.SortOrder), ct);
+        }
+
         Result updateResult = category.Update(command.NameAr, command.ParentId);
         if (updateResult.IsFailure)
         {
             return updateResult.Error;
+        }
+
+        if (newOrder is { } order)
+        {
+            category.SetSortOrder(order);
         }
 
         await db.SaveChangesAsync(ct);

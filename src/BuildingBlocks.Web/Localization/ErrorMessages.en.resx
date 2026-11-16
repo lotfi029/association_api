@@ -2695,4 +2695,19 @@
   <data name="MealDistribution.ProofInvalid" xml:space="preserve">
     <value>The proof must be a non-empty .jpg, .jpeg, .png or .pdf file of at most 10 MB whose content matches its type.</value>
   </data>
+  <data name="Lookup.SortOrderTaken" xml:space="preserve">
+    <value>Order {0} is already used by {1}.</value>
+  </data>
+  <data name="Lookup.SortOrderConflict" xml:space="preserve">
+    <value>A display order is already used by another row. Reload the list and try again.</value>
+  </data>
+  <data name="Lookup.ReorderInvalid" xml:space="preserve">
+    <value>The new order must name each row once, with distinct orders of 1 or more.</value>
+  </data>
+  <data name="Lookup.ReorderScope" xml:space="preserve">
+    <value>Every row of a reorder must exist and share one scope.</value>
+  </data>
+  <data name="UnitOfMeasure.NameTaken" xml:space="preserve">
+    <value>A unit with this name already exists.</value>
+  </data>
 </root>

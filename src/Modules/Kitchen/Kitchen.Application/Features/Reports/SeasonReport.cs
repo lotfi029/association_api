@@ -188,6 +188,13 @@ internal sealed class GetKitchenDashboardHandler(KitchenDbContext db, IKitchenCo
         int pendingExtras = await db.ProductionExtras.ApplyKitchenScope(kitchenContext)
             .CountAsync(e => (kitchen == null || e.KitchenId == kitchen) && e.Status == ExtraStatus.PendingApproval, ct);
 
+        int plannedToday = await lines.Where(l => l.PlannedDate == today && l.Status != ProductionLineStatus.Cancelled)
+            .SumAsync(l => (int?)l.PlannedServings, ct) ?? 0;
+        decimal distributedToday = -(await db.MealTransactions.ApplyKitchenScope(db, kitchenContext)
+            .Where(t => t.TransactionType == MealTransactionType.Distributed && t.TransactionDate >= dayStart
+                && (kitchen == null || db.MealBatches.Any(b => b.Id == t.MealBatchId && b.KitchenId == kitchen)))
+            .SumAsync(t => (decimal?)t.Quantity, ct) ?? 0);
+
         List<Guid> seasonLineIds = await lines.Where(l => seasons.Contains(l.SeasonId)).Select(l => l.Id).ToListAsync(ct);
         bool cost = currentUser.HasPermission(KitchenPermissions.Costing.View);
         decimal? seasonCost = null;
@@ -202,6 +209,7 @@ internal sealed class GetKitchenDashboardHandler(KitchenDbContext db, IKitchenCo
             seasonProduced, byStatus.Where(s => s.Status != ProductionLineStatus.Cancelled).Sum(s => s.Planned), missed,
             onHand.Where(b => b.UseByUtc > now).Sum(b => b.RemainingQty), onHand.Count(b => b.UseByUtc > now && b.UseByUtc <= now.AddHours(24)),
             onHand.Where(b => b.UseByUtc <= now).Sum(b => b.RemainingQty), openRequests, transfersToReceive, openDistributions, pendingExtras, plansEnding,
-            seasonCost is { } c ? decimal.Round(c, 2) : null, seasonCost is { } sc ? LineMoneyReader.PerServing(sc, seasonProduced) : null);
+            seasonCost is { } c ? decimal.Round(c, 2) : null, seasonCost is { } sc ? LineMoneyReader.PerServing(sc, seasonProduced) : null,
+            plannedToday, (int)Math.Max(0, distributedToday));
     }
 }

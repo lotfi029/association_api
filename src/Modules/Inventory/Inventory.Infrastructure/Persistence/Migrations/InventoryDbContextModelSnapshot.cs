@@ -624,6 +624,11 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -636,6 +641,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(100)")
                         .UseCollation("ar_eg_icu");
 
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -647,8 +655,14 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("Code")
+                        .IsUnique();
+
                     b.HasIndex("NameAr")
                         .IsUnique();
+
+                    b.HasIndex("SortOrder")
+                        .HasDatabaseName("IX_ItemAttributes_SortOrder");
 
                     b.ToTable("ItemAttributes", "inv");
                 });
@@ -695,6 +709,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.HasIndex("AttributeId", "Code")
                         .IsUnique();
 
+                    b.HasIndex("AttributeId", "SortOrder")
+                        .HasDatabaseName("IX_ItemAttributeValues_AttributeId_SortOrder");
+
                     b.HasIndex("AttributeId", "Value")
                         .IsUnique();
 
@@ -705,6 +722,11 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -721,6 +743,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ParentId")
                         .HasColumnType("uuid");
 
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -732,7 +757,11 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ParentId");
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("ParentId", "SortOrder")
+                        .HasDatabaseName("IX_ItemGroups_ParentId_SortOrder");
 
                     b.ToTable("ItemGroups", "inv");
                 });
@@ -1490,6 +1519,11 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<bool>("AllowsFractions")
                         .HasColumnType("boolean");
 
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -1501,6 +1535,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(150)
                         .HasColumnType("character varying(150)")
                         .UseCollation("ar_eg_icu");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Symbol")
                         .HasMaxLength(10)
@@ -1516,6 +1553,12 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("SortOrder")
+                        .HasDatabaseName("IX_UnitsOfMeasure_SortOrder");
 
                     b.ToTable("UnitsOfMeasure", "inv");
                 });

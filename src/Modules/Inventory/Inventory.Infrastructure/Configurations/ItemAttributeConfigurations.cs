@@ -13,8 +13,12 @@ internal sealed class ItemAttributeConfiguration : IEntityTypeConfiguration<Item
     {
         builder.ToTable("ItemAttributes");
         builder.ConfigureEntityConventions();
+        builder.Property(a => a.Code).HasMaxLength(20).IsRequired();
+        builder.HasIndex(a => a.Code).IsUnique();
         builder.Property(a => a.NameAr).HasMaxLength(100).IsRequired().UseCollation("ar_eg_icu");
         builder.HasIndex(a => a.NameAr).IsUnique();
+        // J (D-7): the deferrable unique constraint is raw SQL (JUniqueOrder); the model keeps this plain index.
+        builder.HasIndex(a => a.SortOrder).HasDatabaseName("IX_ItemAttributes_SortOrder");
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }
@@ -31,6 +35,7 @@ internal sealed class ItemAttributeValueConfiguration : IEntityTypeConfiguration
         builder.HasOne<ItemAttribute>().WithMany().HasForeignKey(v => v.AttributeId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(v => new { v.AttributeId, v.Value }).IsUnique();
         builder.HasIndex(v => new { v.AttributeId, v.Code }).IsUnique();
+        builder.HasIndex(v => new { v.AttributeId, v.SortOrder }).HasDatabaseName("IX_ItemAttributeValues_AttributeId_SortOrder");
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }

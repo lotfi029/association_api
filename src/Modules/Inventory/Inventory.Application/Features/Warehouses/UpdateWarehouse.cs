@@ -17,7 +17,6 @@ internal sealed class UpdateWarehouseValidator : AbstractValidator<UpdateWarehou
     public UpdateWarehouseValidator()
     {
         RuleFor(c => c.Id).NotEmpty();
-        RuleFor(c => c.Code).NotEmpty().MaximumLength(50);
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.WarehouseType).Must(s => EnumInput.TryParseDefined<WarehouseType>(s, out _))
             .WithMessage("اختر نوع المخزن.");
@@ -36,11 +35,6 @@ internal sealed class UpdateWarehouseHandler(InventoryDbContext db, IKitchenDire
         if (warehouse is null)
         {
             return Result.Failure(WarehouseErrors.NotFound);
-        }
-
-        if (await db.Warehouses.AnyAsync(w => w.Code == command.Code && w.Id != command.Id, ct))
-        {
-            return Result.Failure(WarehouseErrors.CodeTaken);
         }
 
         // INV-FIX-7/R4: parsed the same way the validator checked it (case-insensitive,
@@ -76,7 +70,7 @@ internal sealed class UpdateWarehouseHandler(InventoryDbContext db, IKitchenDire
             }
         }
 
-        Result updateResult = warehouse.Update(command.Code, command.NameAr, warehouseType, command.Address, command.Notes);
+        Result updateResult = warehouse.Update(command.NameAr, warehouseType, command.Address, command.Notes);
         if (updateResult.IsFailure)
         {
             return updateResult.Error;
