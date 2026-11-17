@@ -104,7 +104,7 @@ internal sealed class ItemEndpoints : IEndpoint
             .RequirePermission(InventoryPermissions.ItemAttributes.Create);
 
         attributes.MapPut("/{id:guid}", async (Guid id, AttributeRequest request, ICommandHandler<UpdateItemAttributeCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new UpdateItemAttributeCommand(id, request.NameAr, request.IsActive, request.SortOrder), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            (await handler.HandleAsync(new UpdateItemAttributeCommand(id, request.NameAr, request.IsActive, request.SortOrder, request.IsUnit), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(InventoryPermissions.ItemAttributes.Update);
 
         attributes.MapPut("/reorder", async (IReadOnlyList<ReorderItem> items, ICommandHandler<ReorderLookupCommand> handler, CancellationToken ct) =>
@@ -116,13 +116,13 @@ internal sealed class ItemEndpoints : IEndpoint
             .RequirePermission(InventoryPermissions.ItemAttributes.Update);
 
         attributes.MapPost("/{id:guid}/values", async (Guid id, ValueRequest request, ICommandHandler<AddAttributeValueCommand, Guid> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new AddAttributeValueCommand(id, request.Value, request.Code, request.SortOrder), ct))
+            (await handler.HandleAsync(new AddAttributeValueCommand(id, request.Value, request.Code, request.SortOrder, request.UomId), ct))
                 .Match(valueId => Results.Created($"/api/inventory/item-attributes/{id}/values/{valueId}", new { id = valueId }), r => r.ToProblem()))
             .RequirePermission(InventoryPermissions.ItemAttributes.Create);
 
         attributes.MapPut("/{id:guid}/values/{valueId:guid}", async (
             Guid id, Guid valueId, ValueUpdateRequest request, ICommandHandler<UpdateAttributeValueCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new UpdateAttributeValueCommand(id, valueId, request.Value, request.Code, request.SortOrder, request.IsActive), ct))
+            (await handler.HandleAsync(new UpdateAttributeValueCommand(id, valueId, request.Value, request.Code, request.SortOrder, request.IsActive, request.UomId), ct))
                 .Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(InventoryPermissions.ItemAttributes.Update);
 
@@ -162,11 +162,11 @@ internal sealed class ItemEndpoints : IEndpoint
 
     private sealed record CreateVariantsRequest(IReadOnlyList<IReadOnlyList<Guid>>? Combos);
 
-    private sealed record AttributeRequest(string NameAr, bool IsActive, int? SortOrder = null);
+    private sealed record AttributeRequest(string NameAr, bool IsActive, int? SortOrder = null, bool? IsUnit = null);
 
-    private sealed record ValueRequest(string Value, string Code, int SortOrder);
+    private sealed record ValueRequest(string Value, string Code, int SortOrder, Guid? UomId = null);
 
-    private sealed record ValueUpdateRequest(string Value, string Code, int SortOrder, bool IsActive);
+    private sealed record ValueUpdateRequest(string Value, string Code, int SortOrder, bool IsActive, Guid? UomId = null);
 
     private sealed record FactorRequest(decimal Factor);
 }

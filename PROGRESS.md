@@ -19923,3 +19923,65 @@ distribution.
 - `dotnet build -warnaserror` clean; `format-check.sh` exit 0; `has-pending-model-changes` (Inventory) clean;
   `check-resx Inventory` 207 codes, 0 missing. Catalog 213 → 213 (no new permission).
 - Docs: `docs/J-WEB-CONTRACT.md`, CLAUDE.md `## J`.
+
+## INV3-UA — unit attribute on variants + lendable on create (2026-11-16)
+
+Branch `inv3-unit-attr` from `origin/master` @ `0224176` (contains `design-j`, PR #47). Spec
+`docs/INV3-UNIT-ATTRIBUTE-LENDABLE-PLAN.md` (U1–U12, L1–L6) + the owner's execution-plan review N1–N6.
+
+**§0 confirmed:** `Item.CreateVariant` copied `template.StockUomId` (`Inventory.Domain/Items/Item.cs:60-83`); the template unit
+cascade with `Item.UomLocked` / `Item.UomOpenWork` (`Features/Items/ItemCommands.cs:117-160`); a variant can't change group or
+unit (`:109`, `Variant.TemplateRequired`); attribute values had no unit (`ItemAttributes.cs`); `CreateItemCommand` had no
+lending fields (`ItemContracts.cs:31-33`); `LendableNeedsWholeUnit` at `ItemCommands.cs:139,247`. Extra:
+`Features/Units/UpdateUnitOfMeasure.cs:46` refuses fractions on a unit a lending item uses - it reads each item's own
+`StockUomId`, so per-variant units are already covered (no change).
+
+**U11 - reads that summed across a template's variants (N1: web consumers named):**
+
+| Read | Before | After | Web consumer |
+|---|---|---|---|
+| `GET /reports/stock-balance?groupBy=template` | one row per template, quantities of all variants summed | one row per (template, stock unit) | items list balance column (`items-list.ts`, `groupBy=template`); stock-balance report |
+| `GET /reports/stock-balance?itemIds=<template>` with `groupBy=warehouse|group` | one row per warehouse, variants summed | one row per (warehouse, unit) whenever `itemIds` is given | item page «الرصيد» (`item-page.ts`, `groupBy=warehouse`) |
+| `GET /items/{id}/stock-levels` (template) | one row per warehouse, variants summed | one row per (warehouse, unit), `uomId`/`uomNameAr` appended | item page «المستويات» (`ams-stock-levels`) |
+| `GET /reports/stock-ledger?templateId=&from=` | opening qty = Σ variants | opening qty null when the variants have more than one unit (value kept) | stock ledger tab (opening line) |
+
+Every `StockBalanceRow` now carries `stockUomId` / `stockUomNameAr` (null on a warehouse/group total with no item filter, whose
+quantity already mixed different items before this change - recorded, not changed). Checked and not summing across variants:
+low-stock (per item), the dashboard (values only), connections (counts), the kitchen store reader and lending reads (per item).
+
+**Decisions taken:** N5 locks - `UpdateAttributeValue` takes the value row `FOR UPDATE` when its code or unit changes,
+`CreateVariants` reads the picked value rows `FOR SHARE` (sorted); no proof. The proof attribute is «KPROOF العبوة <tag>»: the
+dev database already has a non-unit «العبوة» (INV3 masters proofs). A unit value's unit that is deactivated after it was saved
+is refused at preview and create (N4) but an unchanged unit is not re-checked when the value is renamed.
+
+**Proofs** (`node scripts/kproof/inv3/run.mjs ua` → **11/11**):
+
+| # | What | Result |
+|---|---|---|
+| UA.1 | migration | `UomId uuid/YES`; `UX_ItemAttributeValues_AttributeId_UomId … WHERE ("UomId" IS NOT NULL)`; `IsUnit boolean/NO/false` |
+| UA.2 | unit attribute + values | `isUnit=true; values كيس→كيس, كرتونة→كرتونة` |
+| UA.3 | template, preview, create | preview `…-DOHA-BAG → كيس | …-DOHA-CTN → كرتونة | …`; psql variants `…-BAG=كيس, …-CTN=كرتونة`, 2 distinct units |
+| UA.3b (N2) | documents in each unit | ledger `DOHA-BAG 10.000 كيس | DOHA-CTN 3.000 كرتونة`; balance by template `3 كرتونة | 10 كيس`; item page `3 كرتونة | 10 كيس`; levels the same; carton variant in كيس → `400 Uom.NoConversion` |
+| UA.4 (U7, N3) | template unit change | variants unchanged: true; lendable unit template → kg: `400 Item.LendableNeedsWholeUnit` |
+| UA.5 | six codes | `409 ItemAttribute.KindLocked`, `400 AttributeValue.UomRequired`, `400 AttributeValue.UomNotAllowed`, `409 AttributeValue.UomDuplicate`, `409 AttributeValue.UomLocked`, `400 Item.UnitAttributeDuplicate` (Arabic detail each) |
+| UA.N4 | deactivated unit value | preview and create `400 Item.UomNotFound` |
+| UA.6 | lendable on create | psql `true/14` |
+| UA.7 | fractional + lendable | `400 Item.LendableNeedsWholeUnit`, 0 rows |
+| UA.8 (L4) | lendable template, kg value | variants before 0 / after 0, `400 Item.LendableNeedsWholeUnit`; turning lending on with a kg variant → same 400 |
+| UA.9 | ledger opening | `opening qty null, value 1700` |
+
+**Regression:** inv3 masters 7/7, engine 9/9, docs 6/6, lending 14/14, reports 7/7, webaf 15/15, rv 7/7; `japi.mjs s1 s2 s3 s4` 14/14.
+**Gates:** `dotnet build -warnaserror` green (AMS0001/AMS0002 clean, no new pragma); `format-check.sh` exit 0 (nameen,
+domain-throws ok); `has-pending-model-changes` clean for all 7 contexts; `check-resx.mjs Inventory` 213 codes, 0 missing.
+
+**Not done (U12):** conversions between variants, copying `ItemUoms` to variants, editing a template's attribute list after
+creation. The cloud environment's test password needs one digit appended in memory (D-2 of KV2).
+
+**Web (association_web `inv3-unit-attr`, `INV3-UA-2`):** «السمات» (`/inventory/setup?tab=attributes`) - «سمة وحدة قياس»
+(disabled with its reason once values exist), a unit picker on unit values that fills «القيمة», the unit in the values list;
+«صنف جديد» - unit attributes marked «(وحدة قياس)», an inline error for two, the U6 hint, «صنف إعارة» + «مدة الإعارة الافتراضية
+(يوم)» (default 30); the variants preview has «الوحدة»; the U11 consumers (N1) render per unit: the item list's balance cell
+(«10 كيس · 3 كرتونة»), the item page «الرصيد» table and «مستويات المخزون», the stock-balance report's «الوحدة» column.
+`e2e/cloud/ua.mjs` 27/27 (screenshots `docs/ua-shots/`, 390 / 768 / 1440, no horizontal scroll); N6: `inv3w3.mjs` 32/32,
+`j.mjs` 0 failures. Found and fixed by the 390 px check (pre-existing on master): the attribute value tables and the item page
+header pushed the page sideways - the tables now scroll inside their card, the header actions wrap.

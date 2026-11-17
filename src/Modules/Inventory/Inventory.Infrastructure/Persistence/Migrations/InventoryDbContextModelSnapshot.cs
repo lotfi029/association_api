@@ -635,6 +635,11 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsUnit")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(100)
@@ -689,6 +694,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<int>("SortOrder")
                         .HasColumnType("integer");
 
+                    b.Property<Guid?>("UomId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -706,11 +714,18 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("UomId");
+
                     b.HasIndex("AttributeId", "Code")
                         .IsUnique();
 
                     b.HasIndex("AttributeId", "SortOrder")
                         .HasDatabaseName("IX_ItemAttributeValues_AttributeId_SortOrder");
+
+                    b.HasIndex("AttributeId", "UomId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ItemAttributeValues_AttributeId_UomId")
+                        .HasFilter("\"UomId\" IS NOT NULL");
 
                     b.HasIndex("AttributeId", "Value")
                         .IsUnique();
@@ -2055,6 +2070,11 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasForeignKey("AttributeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Inventory.Domain.Lookups.UnitOfMeasure", null)
+                        .WithMany()
+                        .HasForeignKey("UomId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Inventory.Domain.Items.ItemGroup", b =>

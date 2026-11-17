@@ -2710,4 +2710,22 @@
   <data name="UnitOfMeasure.NameTaken" xml:space="preserve">
     <value>A unit with this name already exists.</value>
   </data>
+  <data name="ItemAttribute.KindLocked" xml:space="preserve">
+    <value>The attribute already has values; whether it is a unit attribute can't change.</value>
+  </data>
+  <data name="AttributeValue.UomRequired" xml:space="preserve">
+    <value>A unit attribute's value needs a unit of measure.</value>
+  </data>
+  <data name="AttributeValue.UomNotAllowed" xml:space="preserve">
+    <value>Only a unit attribute's value can name a unit of measure.</value>
+  </data>
+  <data name="AttributeValue.UomDuplicate" xml:space="preserve">
+    <value>This attribute already has a value with this unit.</value>
+  </data>
+  <data name="AttributeValue.UomLocked" xml:space="preserve">
+    <value>Variants use this value; its unit can't change.</value>
+  </data>
+  <data name="Item.UnitAttributeDuplicate" xml:space="preserve">
+    <value>A template can have only one unit attribute.</value>
+  </data>
 </root>
