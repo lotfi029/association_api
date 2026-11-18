@@ -28,6 +28,7 @@
     <ProjectReference Include="..\SharedKernel\SharedKernel.csproj" />
     <ProjectReference Include="..\BuildingBlocks\BuildingBlocks.csproj" />
     <ProjectReference Include="..\BuildingBlocks.Web\BuildingBlocks.Web.csproj" />
+    <ProjectReference Include="..\BuildingBlocks.Documents\BuildingBlocks.Documents.csproj" />
     <ProjectReference Include="..\Modules\Hr\Hr.Infrastructure\Hr.Infrastructure.csproj" />
     <!-- Application is referenced purely so Assembly.Load("Hr.Application") inside
          HrModule.Register resolves the DLL from Api's own output directory - never to name a

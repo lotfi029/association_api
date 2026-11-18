@@ -11,6 +11,9 @@ internal sealed class HttpCurrentUser(IHttpContextAccessor accessor) : ICurrentU
 
     public bool IsAuthenticated => accessor.HttpContext?.User.Identity?.IsAuthenticated ?? false;
 
+    public string? DisplayName =>
+        accessor.HttpContext?.User.FindFirst("name")?.Value ?? accessor.HttpContext?.User.FindFirst(ClaimTypes.Name)?.Value;
+
     public bool HasPermission(string permission) =>
         accessor.HttpContext?.User.HasClaim(PermissionClaim.Type, permission) ?? false;
 }

@@ -130,6 +130,7 @@ public static class DI
             AddIpPolicy(options, RateLimitPolicies.HrRefresh, permitsPerMinute: 60);
             AddIpPolicy(options, RateLimitPolicies.HrAccount, permitsPerMinute: 20);
             AddIpPolicy(options, RateLimitPolicies.FamilyExport, permitsPerMinute: 20);
+            AddIpPolicy(options, RateLimitPolicies.ExcelExport, permitsPerMinute: 30);
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
         });
 

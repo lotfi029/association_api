@@ -1,6 +1,7 @@
 using System.Reflection;
 using Api;
 using Api.Discovery;
+using Api.Exports;
 using BuildingBlocks.Web;
 using Microsoft.AspNetCore.Localization;
 using Scalar.AspNetCore;
@@ -72,6 +73,9 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseSerilogRequestLogging();
 
+// EXP-1 design B: ?format=xlsx on any CSV report - rewritten to the CSV route, its answer turned into the styled sheet.
+app.UseXlsxExport();
+
 // RV2 (X-L8): liveness (no checks run) and readiness (the database check).
 app.MapHealthChecks("/health", new Microsoft.AspNetCore.Diagnostics.HealthChecks.HealthCheckOptions { Predicate = _ => false })
     .AllowAnonymous(); // RV6 (X-L4): AMS0001 now checks Program.cs too - liveness is public on purpose
@@ -82,6 +86,9 @@ app.MapHealthChecks("/health/ready", new Microsoft.AspNetCore.Diagnostics.Health
 // protected route to assert 401-unauthenticated against before any module exists.
 app.MapGet("/api/me", (BuildingBlocks.ICurrentUser currentUser) => Results.Ok(new { currentUser.UserId }))
     .RequireAuthorization();
+
+// EXP-1: a CSV the web built itself (a client-side table) as the same styled Excel file.
+app.MapXlsxExport();
 
 foreach (IModule module in modules)
 {

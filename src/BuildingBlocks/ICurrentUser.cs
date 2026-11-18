@@ -9,4 +9,8 @@ public interface ICurrentUser
     string? UserId { get; }
     bool IsAuthenticated { get; }
     bool HasPermission(string permission);
+
+    /// <summary>The caller's display name (the token's <c>name</c> claim), printed on exported files as «صدّره». Null for
+    /// a system caller.</summary>
+    string? DisplayName => null;
 }

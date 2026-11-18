@@ -28,4 +28,7 @@ public static class RateLimitPolicies
 
     /// <summary>FC A4: the family export renders a whole file per call - 20 per minute per IP.</summary>
     public const string FamilyExport = "family-export";
+
+    /// <summary>EXP-1: <c>POST /api/exports/xlsx</c> turns a CSV the web built into a styled Excel file - 30 per minute per IP.</summary>
+    public const string ExcelExport = "excel-export";
 }

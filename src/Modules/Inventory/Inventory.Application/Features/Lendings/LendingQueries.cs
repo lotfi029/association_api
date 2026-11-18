@@ -435,7 +435,8 @@ internal sealed class GetLendingPledgePdfHandler(
             : $"حتى تاريخ {LendingWrites.Date(l.ExpectedReturnDate)}";
         string today = LendingWrites.Date(OrganizationCalendar.Today(timeProvider));
         var model = new DocumentModel(
-            new PdfPageInfo("إقرار استلام عهدة", l.Number, l.Number, $"{l.Number} · {today}", "عهدة مُعارة - ليست تمليكًا"),
+            new PdfPageInfo("إقرار استلام عهدة", l.Number, l.Number, $"{l.Number} · {today}", "عهدة مُعارة - ليست تمليكًا",
+                currentUser.DisplayName, timeProvider.GetUtcNow().UtcDateTime),
             [
                 new DocTitle("إقرار استلام عهدة مُعارة", []),
                 new DocKeyValues([

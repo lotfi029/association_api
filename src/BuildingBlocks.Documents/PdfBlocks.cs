@@ -83,7 +83,7 @@ public static class PdfBlocks
             {
                 foreach (PdfColumn c in columns)
                 {
-                    h.Cell().Background(PdfTheme.Shade).BorderBottom(1).BorderColor(PdfTheme.Navy).Padding(3).Text(c.Header).Bold().FontSize(8).FontColor(PdfTheme.Navy);
+                    h.Cell().Background(PdfTheme.Navy).Padding(3).Text(c.Header).Bold().FontSize(8).FontColor(PdfTheme.Paper);
                 }
             });
             if (list.Count == 0)
@@ -91,12 +91,14 @@ public static class PdfBlocks
                 table.Cell().ColumnSpan((uint)columns.Count).Padding(6).AlignCenter().Text(emptyText).FontColor(PdfTheme.Muted);
             }
 
-            foreach (IReadOnlyList<string> row in list)
+            for (int r = 0; r < list.Count; r++)
             {
+                IReadOnlyList<string> row = list[r];
+                string fill = r % 2 == 1 ? PdfTheme.Shade : PdfTheme.Paper; // design A: zebra rows
                 for (int i = 0; i < columns.Count; i++)
                 {
                     string value = i < row.Count ? row[i] : "";
-                    table.Cell().BorderBottom(0.5f).BorderColor(PdfTheme.Line).Padding(3).ShowEntire().Text(value.Length == 0 ? ArabicFormat.Dash : value);
+                    table.Cell().Background(fill).BorderBottom(0.5f).BorderColor(PdfTheme.Line).Padding(3).ShowEntire().Text(value.Length == 0 ? ArabicFormat.Dash : value);
                 }
             }
 
@@ -104,7 +106,7 @@ public static class PdfBlocks
             {
                 for (int i = 0; i < columns.Count; i++)
                 {
-                    table.Cell().Background(PdfTheme.Shade).Padding(3).Text(i < footer.Count ? footer[i] : "").Bold();
+                    table.Cell().BorderTop(1.5f).BorderColor(PdfTheme.Navy).Padding(3).Text(i < footer.Count ? footer[i] : "").Bold().FontColor(PdfTheme.Navy);
                 }
             }
         });

@@ -8,10 +8,13 @@ using PIC = DocumentFormat.OpenXml.Drawing.Pictures;
 
 namespace BuildingBlocks.Documents;
 
-/// <summary>FC A5 (plan §6, D3): draws a <see cref="DocumentModel"/> as DOCX - one right-to-left section (<c>w:bidi</c>), A4,
-/// margins 14 / 12 / 18 mm; the header with the Rowad mark, the organisation, the title and the reference; the footer
-/// «سري … · صفحة PAGE من NUMPAGES»; tables with <c>w:bidiVisual</c>, a repeating header row (<c>w:tblHeader</c>), rows
-/// that never split (<c>w:cantSplit</c>) and fixed widths. Font Arial (D3); text through <see cref="BidiRuns"/>.</summary>
+/// <summary>FC A5 (plan §6, D3) + EXP-1 design A: draws a <see cref="DocumentModel"/> as DOCX - one right-to-left section
+/// (<c>w:bidi</c>), A4. First page (<c>w:titlePg</c>): the letterhead (the Rowad mark centred, the organisation in navy, the
+/// contact line, a double navy rule); the body opens with the title in teal and the information box. Later pages: one compact
+/// line. Every page: the organisation's name as a diagonal watermark (VML WordArt, navy at 7 %) and the footer
+/// «سري … · صفحة PAGE من NUMPAGES». Tables: <c>w:bidiVisual</c>, a navy repeating header row (<c>w:tblHeader</c>), zebra
+/// rows that never split (<c>w:cantSplit</c>), a total row under a navy rule, fixed widths. Font Arial (D3); text through
+/// <see cref="BidiRuns"/>.</summary>
 public static class DocxDocumentRenderer
 {
     private const int PageWidth = 11906;
@@ -27,12 +30,21 @@ public static class DocxDocumentRenderer
             MainDocumentPart main = doc.AddMainDocumentPart();
             main.Document = new Document(new Body());
             AddStyles(main);
+            HeaderPart first = main.AddNewPart<HeaderPart>();
+            first.Header = BuildLetterhead(first, branding);
             HeaderPart header = main.AddNewPart<HeaderPart>();
-            header.Header = BuildHeader(header, branding, model.Page);
+            header.Header = BuildCompactHeader(header, branding, model.Page);
             FooterPart footer = main.AddNewPart<FooterPart>();
             footer.Footer = BuildFooter(model.Page);
+            FooterPart firstFooter = main.AddNewPart<FooterPart>();
+            firstFooter.Footer = BuildFooter(model.Page);
 
             Body body = main.Document.Body!;
+            foreach (OpenXmlElement element in TitleAndMeta(model.Page))
+            {
+                body.Append(element);
+            }
+
             foreach (DocBlock block in model.Blocks)
             {
                 foreach (OpenXmlElement element in Draw(block, ContentWidth))
@@ -43,9 +55,12 @@ public static class DocxDocumentRenderer
 
             body.Append(new SectionProperties(
                 new HeaderReference { Type = HeaderFooterValues.Default, Id = main.GetIdOfPart(header) },
+                new HeaderReference { Type = HeaderFooterValues.First, Id = main.GetIdOfPart(first) },
                 new FooterReference { Type = HeaderFooterValues.Default, Id = main.GetIdOfPart(footer) },
+                new FooterReference { Type = HeaderFooterValues.First, Id = main.GetIdOfPart(firstFooter) },
                 new PageSize { Width = PageWidth, Height = PageHeight },
                 new PageMargin { Top = 794, Bottom = 680, Left = MarginSide, Right = MarginSide, Header = 340, Footer = 340, Gutter = 0 },
+                new TitlePage(),
                 new BiDi()));
             main.Document.Save();
         }
@@ -284,14 +299,17 @@ public static class DocxDocumentRenderer
             var hr = new TableRow(new TableRowProperties(new TableHeader(), new CantSplit()));
             for (int i = 0; i < twips.Length; i++)
             {
-                hr.Append(Cell(i < headers.Count ? headers[i] : "", twips[i], bold: true, color: PdfTheme.Navy, shade: true));
+                hr.Append(Cell(i < headers.Count ? headers[i] : "", twips[i], bold: true, color: PdfTheme.Paper, fill: PdfTheme.Navy));
             }
 
             table.Append(hr);
         }
 
+        bool zebra = headers is not null; // design A: zebra rows in data tables, never in key/value grids or cards
+        int index = 0;
         foreach (IReadOnlyList<string> row in rows)
         {
+            string? rowFill = zebra && index++ % 2 == 1 ? PdfTheme.Shade : null;
             var tr = new TableRow(new TableRowProperties(new CantSplit()));
             if (row.Count == 1 && twips.Length > 1)
             {
@@ -304,7 +322,9 @@ public static class DocxDocumentRenderer
                     string value = i < row.Count ? row[i] : "";
                     bool shaded = shadedColumns is not null && shadedColumns[i];
                     string? color = cardColors is not null ? (cardColors[i] ? PdfTheme.Danger : PdfTheme.Navy) : shaded ? PdfTheme.Navy : null;
-                    tr.Append(Cell(shaded || value.Length > 0 || shadedColumns is not null ? value : ArabicFormat.Dash, twips[i], bold: shaded || cardColors is not null, color: color, shade: shaded || cardColors is not null));
+                    bool shade = shaded || cardColors is not null;
+                    tr.Append(Cell(shaded || value.Length > 0 || shadedColumns is not null ? value : ArabicFormat.Dash, twips[i], bold: shade, color: color,
+                        fill: shade ? PdfTheme.Shade : rowFill));
                 }
             }
 
@@ -316,7 +336,7 @@ public static class DocxDocumentRenderer
             var fr = new TableRow(new TableRowProperties(new CantSplit()));
             for (int i = 0; i < twips.Length; i++)
             {
-                fr.Append(Cell(i < footer.Count ? footer[i] : "", twips[i], bold: true, shade: true));
+                fr.Append(Cell(i < footer.Count ? footer[i] : "", twips[i], bold: true, color: PdfTheme.Navy, topRule: true));
             }
 
             table.Append(fr);
@@ -325,7 +345,8 @@ public static class DocxDocumentRenderer
         return table;
     }
 
-    private static TableCell Cell(string text, int width, bool bold = false, string? color = null, bool shade = false, int span = 1)
+    /// <summary>A cell; its properties in the schema's order (tcW, gridSpan, tcBorders, shd).</summary>
+    private static TableCell Cell(string text, int width, bool bold = false, string? color = null, string? fill = null, int span = 1, bool topRule = false)
     {
         var props = new TableCellProperties(new TableCellWidth { Width = width.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa });
         if (span > 1)
@@ -333,28 +354,84 @@ public static class DocxDocumentRenderer
             props.Append(new GridSpan { Val = span });
         }
 
-        if (shade)
+        if (topRule)
         {
-            props.Append(new Shading { Val = ShadingPatternValues.Clear, Color = "auto", Fill = PdfTheme.Shade.TrimStart('#') });
+            props.Append(new TableCellBorders(new TopBorder { Val = BorderValues.Single, Size = 12, Color = PdfTheme.Navy.TrimStart('#') }));
+        }
+
+        if (fill is not null)
+        {
+            props.Append(new Shading { Val = ShadingPatternValues.Clear, Color = "auto", Fill = fill.TrimStart('#') });
         }
 
         return new TableCell(props, Para(text, bold, color, 17));
     }
 
-    private static Header BuildHeader(HeaderPart part, OrganizationBranding branding, PdfPageInfo info)
+    /// <summary>The body's opening: the title in teal, centred, and the information box (reference, export number, when and
+    /// who - <see cref="PdfPageInfo.Meta"/>).</summary>
+    private static IEnumerable<OpenXmlElement> TitleAndMeta(PdfPageInfo info)
     {
-        ImagePart image = part.AddImagePart(ImagePartType.Png);
+        yield return Para(info.Title, bold: true, color: PdfTheme.Teal, halfPoints: 28, align: JustificationValues.Center, before: "60", after: "100");
+        IReadOnlyList<(string Key, string Value)> meta = info.Meta();
+        if (meta.Count == 0)
+        {
+            yield break;
+        }
+
+        int half = ContentWidth / 2;
+        var table = new Table(TableProps(ContentWidth, borders: false),
+            new TableGrid(new GridColumn { Width = half.ToString(CultureInfo.InvariantCulture) }, new GridColumn { Width = half.ToString(CultureInfo.InvariantCulture) }));
+        string line = PdfTheme.Line.TrimStart('#');
+        table.GetFirstChild<TableProperties>()!.ReplaceChild(
+            new TableBorders(
+                new TopBorder { Val = BorderValues.Single, Size = 4, Color = line }, new LeftBorder { Val = BorderValues.Single, Size = 4, Color = line },
+                new BottomBorder { Val = BorderValues.Single, Size = 4, Color = line }, new RightBorder { Val = BorderValues.Single, Size = 4, Color = line },
+                new InsideHorizontalBorder { Val = BorderValues.Nil }, new InsideVerticalBorder { Val = BorderValues.Nil }),
+            table.GetFirstChild<TableProperties>()!.GetFirstChild<TableBorders>()!);
+        for (int i = 0; i < meta.Count; i += 2)
+        {
+            var tr = new TableRow(new TableRowProperties(new CantSplit()));
+            for (int j = 0; j < 2; j++)
+            {
+                var props = new TableCellProperties(new TableCellWidth { Width = half.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa });
+                Paragraph p = Para("", halfPoints: 17);
+                if (i + j < meta.Count)
+                {
+                    (string key, string value) = meta[i + j];
+                    p = Para(key + "  ", color: PdfTheme.Muted, halfPoints: 17);
+                    foreach (Run r in BidiRuns.Build(value, true, PdfTheme.Ink, 17))
+                    {
+                        p.Append(r);
+                    }
+                }
+
+                tr.Append(new TableCell(props, p));
+            }
+
+            table.Append(tr);
+        }
+
+        yield return table;
+        yield return Spacer();
+    }
+
+    private static Drawing Mark(OpenXmlPart part, long size, uint id)
+    {
+        ImagePart image = part switch
+        {
+            HeaderPart h => h.AddImagePart(ImagePartType.Png),
+            _ => throw new ArgumentException("Header parts only.", nameof(part)),
+        };
         using (var ms = new MemoryStream(DocumentAssets.RowadMark))
         {
             image.FeedData(ms);
         }
 
         string relId = part.GetIdOfPart(image);
-        const long size = 18L * 36000; // 18 mm in EMU
-        var picture = new Drawing(new DW.Inline(
+        return new Drawing(new DW.Inline(
             new DW.Extent { Cx = size, Cy = size },
             new DW.EffectExtent { LeftEdge = 0, TopEdge = 0, RightEdge = 0, BottomEdge = 0 },
-            new DW.DocProperties { Id = 1U, Name = "rowad-mark" },
+            new DW.DocProperties { Id = id, Name = "rowad-mark" },
             new DW.NonVisualGraphicFrameDrawingProperties(new A.GraphicFrameLocks { NoChangeAspect = true }),
             new A.Graphic(new A.GraphicData(
                 new PIC.Picture(
@@ -363,32 +440,66 @@ public static class DocxDocumentRenderer
                     new PIC.ShapeProperties(new A.Transform2D(new A.Offset { X = 0, Y = 0 }, new A.Extents { Cx = size, Cy = size }), new A.PresetGeometry(new A.AdjustValueList()) { Preset = A.ShapeTypeValues.Rectangle })))
             { Uri = "http://schemas.openxmlformats.org/drawingml/2006/picture" }))
         { DistanceFromTop = 0U, DistanceFromBottom = 0U, DistanceFromLeft = 0U, DistanceFromRight = 0U });
+    }
 
-        const int logo = 1100;
-        const int side = 3000;
-        int middle = ContentWidth - logo - side;
-        var logoCell = new TableCell(new TableCellProperties(new TableCellWidth { Width = logo.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa }, new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center }),
-            new Paragraph(new ParagraphProperties(new BiDi()), new Run(picture)));
-        var nameCell = new TableCell(new TableCellProperties(new TableCellWidth { Width = middle.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa }, new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center }),
-            Para(branding.Name, bold: true, color: PdfTheme.Navy, halfPoints: 28));
+    /// <summary>The first page's letterhead (design A).</summary>
+    private static Header BuildLetterhead(HeaderPart part, OrganizationBranding branding)
+    {
+        var header = new Header(Watermark(branding.Name, "1"));
+        header.Append(new Paragraph(new ParagraphProperties(new BiDi(), new SpacingBetweenLines { Before = "0", After = "20" }, new Justification { Val = JustificationValues.Center }),
+            new Run(Mark(part, 15L * 36000, 1U))));
+        header.Append(Para(branding.Name, bold: true, color: PdfTheme.Navy, halfPoints: 32, align: JustificationValues.Center, after: "0"));
         if (branding.ContactLine.Length > 0)
         {
-            nameCell.Append(Para(branding.ContactLine, color: PdfTheme.Muted, halfPoints: 14));
+            header.Append(Para(branding.ContactLine, color: PdfTheme.Muted, halfPoints: 15, align: JustificationValues.Center, after: "0"));
         }
 
+        header.Append(new Paragraph(new ParagraphProperties(
+            new ParagraphBorders(new BottomBorder { Val = BorderValues.Double, Size = 12, Color = PdfTheme.Navy.TrimStart('#') }), new BiDi(), new SpacingBetweenLines { Before = "0", After = "120" })));
+        return header;
+    }
+
+    /// <summary>Later pages: the mark, the organisation and «title · reference» on one line, then a navy rule.</summary>
+    private static Header BuildCompactHeader(HeaderPart part, OrganizationBranding branding, PdfPageInfo info)
+    {
+        const int logo = 700;
+        const int side = 4200;
+        int middle = ContentWidth - logo - side;
+        var logoCell = new TableCell(new TableCellProperties(new TableCellWidth { Width = logo.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa }, new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center }),
+            new Paragraph(new ParagraphProperties(new BiDi()), new Run(Mark(part, 8L * 36000, 2U))));
+        var nameCell = new TableCell(new TableCellProperties(new TableCellWidth { Width = middle.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa }, new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center }),
+            Para(branding.Name, bold: true, color: PdfTheme.Navy, halfPoints: 20));
         var titleCell = new TableCell(new TableCellProperties(new TableCellWidth { Width = side.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa }, new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center }),
-            Para(info.Title, bold: true, color: PdfTheme.Teal, halfPoints: 28, align: JustificationValues.Left));
-        if (info.Reference is not null)
-        {
-            titleCell.Append(Para(info.Reference, color: PdfTheme.Muted, halfPoints: 15, align: JustificationValues.Left));
-        }
-
+            Para(info.Reference is null ? info.Title : $"{info.Title} · {info.Reference}", bold: true, color: PdfTheme.Teal, halfPoints: 18, align: JustificationValues.Left));
         var table = new Table(TableProps(ContentWidth, borders: false),
             new TableGrid(new GridColumn { Width = logo.ToString(CultureInfo.InvariantCulture) }, new GridColumn { Width = middle.ToString(CultureInfo.InvariantCulture) }, new GridColumn { Width = side.ToString(CultureInfo.InvariantCulture) }),
             new TableRow(logoCell, nameCell, titleCell));
         var rule = new Paragraph(new ParagraphProperties(
-            new ParagraphBorders(new BottomBorder { Val = BorderValues.Single, Size = 16, Color = PdfTheme.Navy.TrimStart('#') }), new BiDi(), new SpacingBetweenLines { After = "120" }));
-        return new Header(table, rule);
+            new ParagraphBorders(new BottomBorder { Val = BorderValues.Single, Size = 12, Color = PdfTheme.Navy.TrimStart('#') }), new BiDi(), new SpacingBetweenLines { After = "120" }));
+        return new Header(Watermark(branding.Name, "2"), table, rule);
+    }
+
+    /// <summary>The organisation's name across the page, turned 35° (rotation 325), navy at 7 % - Word's own watermark shape
+    /// (VML WordArt in the header, centred on the margins), so it shows on every page and behind the text.</summary>
+    private static Paragraph Watermark(string name, string id)
+    {
+        string text = System.Security.SecurityElement.Escape(name);
+        string navy = PdfTheme.Navy;
+        string xml =
+            "<w:pict xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\">" +
+            "<v:shapetype id=\"_x0000_t136\" coordsize=\"21600,21600\" o:spt=\"136\" adj=\"10800\" path=\"m@7,l@8,m@5,21600l@6,21600e\">" +
+            "<v:formulas><v:f eqn=\"sum #0 0 10800\"/><v:f eqn=\"prod #0 2 1\"/><v:f eqn=\"sum 21600 0 @1\"/><v:f eqn=\"sum 0 0 @2\"/>" +
+            "<v:f eqn=\"sum 21600 0 @3\"/><v:f eqn=\"if @0 @3 0\"/><v:f eqn=\"if @0 21600 @1\"/><v:f eqn=\"if @0 0 @2\"/><v:f eqn=\"if @0 @4 21600\"/>" +
+            "<v:f eqn=\"mid @5 @6\"/><v:f eqn=\"mid @8 @5\"/><v:f eqn=\"mid @7 @8\"/><v:f eqn=\"mid @6 @7\"/><v:f eqn=\"sum @6 0 @5\"/></v:formulas>" +
+            "<v:path textpathok=\"t\" o:connecttype=\"custom\" o:connectlocs=\"@9,0;@10,10800;@11,21600;@12,10800\" o:connectangles=\"270,180,90,0\"/>" +
+            "<v:textpath on=\"t\" fitshape=\"t\"/><o:lock v:ext=\"edit\" text=\"t\" shapetype=\"t\"/></v:shapetype>" +
+            $"<v:shape id=\"RowadWatermark{id}\" o:spid=\"_x0000_s20{id}\" type=\"#_x0000_t136\" " +
+            "style=\"position:absolute;margin-left:0;margin-top:0;width:430pt;height:70pt;rotation:325;z-index:-251657216;" +
+            "mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin\" " +
+            $"o:allowincell=\"f\" fillcolor=\"{navy}\" stroked=\"f\"><v:fill opacity=\".07\"/>" +
+            $"<v:textpath style=\"font-family:&quot;{BidiRuns.Font}&quot;;font-size:1pt;font-weight:bold\" string=\"{text}\"/></v:shape></w:pict>";
+        return new Paragraph(new ParagraphProperties(new BiDi(), new SpacingBetweenLines { Before = "0", After = "0", Line = "20", LineRule = LineSpacingRuleValues.Exact }),
+            new Run(new Picture(xml)));
     }
 
     private static Footer BuildFooter(PdfPageInfo info)
