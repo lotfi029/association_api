@@ -5659,3 +5659,23 @@ Spec `docs/INV3-UNIT-ATTRIBUTE-LENDABLE-PLAN.md` (U1–U12, L1–L6) with the ow
 - **Not done (U12):** conversions between variants («كرتونة الضحى = 10 كيس الضحى»), copying `ItemUoms` to variants, editing a
   template's attribute list after creation.
 - AMS0002: no pragma added. Catalog unchanged (213).
+
+## ITEM-ATTR (attributes on any item, lendable on create, optional attachments)
+
+Owner decisions (2026-11-18, project thread «Rework item creation and lendable items»). Release with the web change.
+
+- **An item with attributes is an ordinary stocked item.** INV3's D4 ("a template is never stocked") is retired: documents,
+  purchase orders, retirement quantity lines, reorder levels, adjustment load-lines and kitchen extras accept it; the
+  `kind=Stock` filter returns every item. `IsTemplate` now only means "has attributes" (the web says «صنف بمتغيرات»);
+  `ItemErrors.IsTemplate` is no longer raised. Variants stay optional separate items with their own balances.
+- **Create has no template choice:** `CreateItemCommand` lost `IsTemplate`; an item is a template iff `attributeIds` is not empty.
+- **Attributes are added or removed at any time** - `POST /api/inventory/items/{id}/attributes {attributeId}` and
+  `DELETE /api/inventory/items/{id}/attributes/{attributeId}` (`Products.Update`), stock on hand included, with no change to
+  the item's stock, documents or history. Item rows `FOR UPDATE` first; a variant takes none (`Item.VariantNoAttributes`);
+  at most 5, one unit attribute; removal refused while a variant uses it (`Item.AttributeInUse`; `ItemAttributeRef.InUse` on
+  the item read); the last one leaving an item with no variants makes it plain again. Removing the link row is a recorded
+  BR-007 configuration exception.
+- **The stock-ledger report's `templateId`** takes in the item's own rows as well as its variants'.
+- **Attachments are optional:** `Lending.PledgeRequired` defaults to false (seeder and readers); migration
+  `ItemAttrOptionalPledge` turned it, and `Inventory.RequireDistributionProof`, off on existing databases. Both stay
+  switchable in the settings page.

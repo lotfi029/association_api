@@ -75,6 +75,15 @@ internal sealed class ItemEndpoints : IEndpoint
             (await handler.HandleAsync(new RemoveItemUomCommand(id, uomId), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(InventoryPermissions.Products.Update);
 
+        // ITEM-ATTR: attributes are added to, or removed from, an item at any time (a plain item becomes a template).
+        items.MapPost("/{id:guid}/attributes", async (Guid id, ItemAttributeRequest request, ICommandHandler<AddItemAttributeCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new AddItemAttributeCommand(id, request.AttributeId), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            .RequirePermission(InventoryPermissions.Products.Update);
+
+        items.MapDelete("/{id:guid}/attributes/{attributeId:guid}", async (Guid id, Guid attributeId, ICommandHandler<RemoveItemAttributeCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new RemoveItemAttributeCommand(id, attributeId), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            .RequirePermission(InventoryPermissions.Products.Update);
+
         items.MapPost("/{id:guid}/variants/preview", async (
             Guid id, VariantValuesRequest request, IQueryHandler<PreviewVariantsQuery, IReadOnlyList<VariantPreviewRow>> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new PreviewVariantsQuery(id, request.ValueIds ?? []), ct)).Match(Results.Ok, r => r.ToProblem()))
@@ -157,6 +166,8 @@ internal sealed class ItemEndpoints : IEndpoint
     private sealed record SetLendableRequest(bool IsLendable, int? DefaultLoanDays);
 
     private sealed record ItemUomRequest(Guid UomId, decimal Factor);
+
+    private sealed record ItemAttributeRequest(Guid AttributeId);
 
     private sealed record VariantValuesRequest(IReadOnlyList<Guid>? ValueIds);
 

@@ -73,7 +73,7 @@ internal sealed class GetItemsHandler(InventoryDbContext db) : IQueryHandler<Get
                 items = items.Where(i => i.VariantOfId != null);
                 break;
             case "stock":
-                items = items.Where(i => !i.IsTemplate);
+                // ITEM-ATTR: every item holds stock now - an item with attributes too.
                 break;
         }
 
@@ -120,7 +120,9 @@ internal sealed class GetItemHandler(InventoryDbContext db) : IQueryHandler<GetI
             join a in db.ItemAttributes.AsNoTracking() on ta.AttributeId equals a.Id
             where ta.TemplateId == templateId
             orderby ta.SortOrder
-            select new ItemAttributeRef(a.Id, a.NameAr, ta.SortOrder, a.IsUnit)).ToListAsync(ct);
+            select new ItemAttributeRef(a.Id, a.NameAr, ta.SortOrder, a.IsUnit,
+                db.ItemVariantAttributes.Any(va => va.AttributeId == a.Id && db.Items.Any(v => v.Id == va.ItemId && v.VariantOfId == templateId))))
+            .ToListAsync(ct);
         List<ItemVariantValueRef> values = await (
             from va in db.ItemVariantAttributes.AsNoTracking()
             join a in db.ItemAttributes.AsNoTracking() on va.AttributeId equals a.Id

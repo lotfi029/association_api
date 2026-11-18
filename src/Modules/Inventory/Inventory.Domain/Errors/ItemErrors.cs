@@ -73,6 +73,22 @@ internal static class ItemErrors
     public static readonly Error UnitAttributeDuplicate = Error.BadRequest(
         "Item.UnitAttributeDuplicate", "A template can have only one unit attribute.");
 
+    // ITEM-ATTR: attributes on an item at any time.
+    public static readonly Error VariantNoAttributes = Error.BadRequest(
+        "Item.VariantNoAttributes", "A variant takes its attributes from its template; add the attribute to the template.");
+
+    public static readonly Error AttributeAlreadyOnItem = Error.Conflict(
+        "Item.AttributeAlreadyOnItem", "This attribute is already on the item.");
+
+    public static readonly Error AttributeNotOnItem = Error.NotFound(
+        "Item.AttributeNotOnItem", "This attribute is not on the item.");
+
+    public static readonly Error TooManyAttributes = Error.BadRequest(
+        "Item.TooManyAttributes", "An item can have at most five attributes.");
+
+    public static readonly Error AttributeInUse = Error.Conflict(
+        "Item.AttributeInUse", "Variants of this item use this attribute; it can't be removed.");
+
     public static readonly Error ConversionNotFound = Error.NotFound("UomConversion.NotFound", "The conversion was not found.");
 
     public static readonly Error ConversionSameUnit = Error.BadRequest("UomConversion.SameUnit", "A conversion needs two different units.");
