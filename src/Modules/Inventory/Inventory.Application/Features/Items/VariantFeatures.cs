@@ -11,9 +11,32 @@ using SharedKernel;
 
 namespace Inventory.Application.Features.Items;
 
+/// <summary>INV3-UA (U5/U10): a variant's stock unit - name and fraction rule, for the preview and the lending check.</summary>
+internal sealed record VariantUnit(Guid Id, string NameAr, bool AllowsFractions);
+
 /// <summary>Loads a template, its attributes and the picked values, and runs <see cref="VariantGenerator"/>.</summary>
 internal static class VariantPlanner
 {
+    /// <summary>INV3-UA (U5): the unit value's unit when the template has a unit attribute, else the template's.</summary>
+    public static Guid StockUomOf(Item template, VariantCombo combo) => combo.UomId ?? template.StockUomId;
+
+    /// <summary>The units the combinations will be stocked in. A unit value whose unit was deactivated after it was saved is
+    /// refused here (N4, <c>Item.UomNotFound</c>); the template's own unit is read whatever its state (it was checked when set).</summary>
+    public static async Task<Result<IReadOnlyDictionary<Guid, VariantUnit>>> UnitsAsync(
+        InventoryDbContext db, Item template, IReadOnlyList<VariantCombo> combos, CancellationToken ct)
+    {
+        List<Guid> valueUnits = [.. combos.Select(c => c.UomId).OfType<Guid>().Distinct()];
+        List<Guid> ids = [.. valueUnits.Append(template.StockUomId).Distinct()];
+        Dictionary<Guid, (VariantUnit Unit, bool IsActive)> rows = await db.UnitsOfMeasure.AsNoTracking().Where(u => ids.Contains(u.Id))
+            .ToDictionaryAsync(u => u.Id, u => (new VariantUnit(u.Id, u.NameAr, u.AllowsFractions), u.IsActive), ct);
+        if (valueUnits.Any(id => !rows.TryGetValue(id, out (VariantUnit Unit, bool IsActive) row) || !row.IsActive))
+        {
+            return Result.Failure<IReadOnlyDictionary<Guid, VariantUnit>>(ItemErrors.UomNotFound);
+        }
+
+        return Result.Success<IReadOnlyDictionary<Guid, VariantUnit>>(rows.ToDictionary(r => r.Key, r => r.Value.Unit));
+    }
+
     public static async Task<Result<(Item Template, IReadOnlyList<VariantCombo> Combos)>> PlanAsync(
         InventoryDbContext db, Guid templateId, IReadOnlyCollection<Guid> valueIds, bool tracked, CancellationToken ct)
     {
@@ -47,7 +70,7 @@ internal static class VariantPlanner
         List<VariantAxis> axes = [.. templateAttributes
             .Where(a => values.Any(v => v.AttributeId == a.Id))
             .Select(a => new VariantAxis(a.Id, a.NameAr, a.SortOrder,
-                [.. values.Where(v => v.AttributeId == a.Id).Select(v => new VariantValue(v.Id, v.Value, v.Code, v.SortOrder))]))];
+                [.. values.Where(v => v.AttributeId == a.Id).Select(v => new VariantValue(v.Id, v.Value, v.Code, v.SortOrder, v.UomId))]))];
         HashSet<string> existing = [.. await db.Items.AsNoTracking()
             .Where(v => v.VariantOfId == templateId && v.VariantKey != null).Select(v => v.VariantKey!).ToListAsync(ct)];
 
@@ -69,10 +92,23 @@ internal sealed class PreviewVariantsHandler(InventoryDbContext db) : IQueryHand
     public async Task<Result<IReadOnlyList<VariantPreviewRow>>> HandleAsync(PreviewVariantsQuery query, CancellationToken ct = default)
     {
         Result<(Item Template, IReadOnlyList<VariantCombo> Combos)> planned = await VariantPlanner.PlanAsync(db, query.TemplateId, query.ValueIds, tracked: false, ct);
-        return planned.IsFailure
-            ? Result.Failure<IReadOnlyList<VariantPreviewRow>>(planned.Error)
-            : Result.Success<IReadOnlyList<VariantPreviewRow>>([.. planned.Value.Combos.Select(c =>
-                new VariantPreviewRow(c.Code, c.NameAr, c.VariantKey, [.. c.Values.Select(v => v.ValueId)], c.Exists))]);
+        if (planned.IsFailure)
+        {
+            return Result.Failure<IReadOnlyList<VariantPreviewRow>>(planned.Error);
+        }
+
+        (Item template, IReadOnlyList<VariantCombo> combos) = planned.Value;
+        Result<IReadOnlyDictionary<Guid, VariantUnit>> units = await VariantPlanner.UnitsAsync(db, template, combos, ct);
+        if (units.IsFailure)
+        {
+            return Result.Failure<IReadOnlyList<VariantPreviewRow>>(units.Error);
+        }
+
+        return Result.Success<IReadOnlyList<VariantPreviewRow>>([.. combos.Select(c =>
+        {
+            VariantUnit unit = units.Value![VariantPlanner.StockUomOf(template, c)];
+            return new VariantPreviewRow(c.Code, c.NameAr, c.VariantKey, [.. c.Values.Select(v => v.ValueId)], c.Exists, unit.Id, unit.NameAr);
+        })]);
     }
 }
 
@@ -89,12 +125,18 @@ internal sealed class CreateVariantsValidator : AbstractValidator<CreateVariants
 /// Each combination must set exactly the template's attributes (Variant.MissingAttribute) and must not exist yet
 /// (Variant.DuplicateCombination, 409 - the whole request fails). The template row is locked FOR UPDATE, and the partial
 /// unique index UX_Items_VariantKey is the backstop for a race (a 23505 there is the same 409).
+/// INV3-UA: each variant is stocked in its unit value's unit (U5); a lendable template refuses any combination whose unit
+/// takes fractions (L4, <c>Item.LendableNeedsWholeUnit</c>, nothing written). The picked value rows are read FOR SHARE
+/// (N5), so a concurrent change of a value's unit or code (FOR UPDATE) can't slip in between.
 /// </summary>
 internal sealed class CreateVariantsHandler(InventoryDbContext db) : ICommandHandler<CreateVariantsCommand, IReadOnlyList<Guid>>
 {
     public async Task<Result<IReadOnlyList<Guid>>> HandleAsync(CreateVariantsCommand command, CancellationToken ct = default)
     {
         await db.Database.SqlQuery<Guid>($"""SELECT "Id" AS "Value" FROM inv."Items" WHERE "Id" = {command.TemplateId} FOR UPDATE""").ToListAsync(ct);
+        Guid[] valueIds = [.. command.Combos.SelectMany(c => c).Distinct().Order()];
+        await db.Database.SqlQuery<Guid>(
+            $"""SELECT "Id" AS "Value" FROM inv."ItemAttributeValues" WHERE "Id" = ANY({valueIds}) ORDER BY "Id" FOR SHARE""").ToListAsync(ct);
 
         List<Guid> created = [];
         HashSet<string> seen = [];
@@ -129,7 +171,19 @@ internal sealed class CreateVariantsHandler(InventoryDbContext db) : ICommandHan
                 return Result.Failure<IReadOnlyList<Guid>>(ProductErrors.SkuTaken);
             }
 
-            Result<Item> variant = Item.CreateVariant(templateRow, c.Code, c.NameAr, c.VariantKey).AddTo(db.Items);
+            Result<IReadOnlyDictionary<Guid, VariantUnit>> units = await VariantPlanner.UnitsAsync(db, templateRow, [c], ct);
+            if (units.IsFailure)
+            {
+                return Result.Failure<IReadOnlyList<Guid>>(units.Error);
+            }
+
+            VariantUnit unit = units.Value![VariantPlanner.StockUomOf(templateRow, c)];
+            if (templateRow.IsLendable && unit.AllowsFractions)
+            {
+                return Result.Failure<IReadOnlyList<Guid>>(ItemErrors.LendableNeedsWholeUnit);
+            }
+
+            Result<Item> variant = Item.CreateVariant(templateRow, c.Code, c.NameAr, c.VariantKey, unit.Id).AddTo(db.Items);
             if (variant.IsFailure)
             {
                 return Result.Failure<IReadOnlyList<Guid>>(variant.Error);

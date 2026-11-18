@@ -7,7 +7,8 @@ public sealed record ItemSummary(
     Guid Id, string Code, string NameAr, Guid ItemGroupId, Guid StockUomId, string Kind, Guid? VariantOfId,
     bool IsLendable, int? DefaultLoanDays, string? Description, bool IsActive);
 
-public sealed record ItemAttributeRef(Guid AttributeId, string NameAr, int SortOrder);
+/// <summary>INV3-UA: <see cref="IsUnit"/> appended (the template's unit attribute, U4).</summary>
+public sealed record ItemAttributeRef(Guid AttributeId, string NameAr, int SortOrder, bool IsUnit = false);
 
 public sealed record ItemVariantValueRef(Guid AttributeId, string AttributeNameAr, Guid ValueId, string Value, string Code);
 
@@ -27,10 +28,11 @@ public sealed record GetItemsQuery(
 
 public sealed record GetItemQuery(Guid Id) : IQuery<ItemDetail>;
 
-/// <summary>A template lists the attributes its variants must set (at least one). Code empty = generated ITM-00001.</summary>
+/// <summary>A template lists the attributes its variants must set (at least one, at most one unit attribute - INV3-UA
+/// U4). Code empty = generated ITM-00001. INV3-UA (L1): a plain item or template can be created lendable.</summary>
 public sealed record CreateItemCommand(
     string? Code, string NameAr, Guid ItemGroupId, Guid StockUomId, bool IsTemplate, IReadOnlyList<Guid>? AttributeIds,
-    string? Description) : ICommand<Guid>;
+    string? Description, bool IsLendable = false, int? DefaultLoanDays = null) : ICommand<Guid>;
 
 public sealed record UpdateItemCommand(Guid Id, string NameAr, Guid ItemGroupId, Guid StockUomId, string? Description) : ICommand;
 
@@ -45,7 +47,10 @@ public sealed record AddItemUomCommand(Guid ItemId, Guid UomId, decimal Factor) 
 
 public sealed record RemoveItemUomCommand(Guid ItemId, Guid UomId) : ICommand;
 
-public sealed record VariantPreviewRow(string Code, string NameAr, string VariantKey, IReadOnlyList<Guid> ValueIds, bool Exists);
+/// <summary>INV3-UA (U10): each row's stock unit - the unit value's unit, or the template's.</summary>
+public sealed record VariantPreviewRow(
+    string Code, string NameAr, string VariantKey, IReadOnlyList<Guid> ValueIds, bool Exists, Guid StockUomId = default,
+    string StockUomNameAr = "");
 
 /// <summary>The picked values (any attribute order); every template attribute needs at least one.</summary>
 public sealed record PreviewVariantsQuery(Guid TemplateId, IReadOnlyList<Guid> ValueIds) : IQuery<IReadOnlyList<VariantPreviewRow>>;
@@ -59,21 +64,28 @@ public sealed record GetReorderLevelsQuery(Guid ItemId) : IQuery<IReadOnlyList<R
 
 public sealed record SetReorderLevelCommand(Guid ItemId, Guid WarehouseId, decimal MinQty) : ICommand;
 
-public sealed record ItemAttributeValueItem(Guid Id, string Value, string Code, int SortOrder, bool IsActive);
+/// <summary>INV3-UA: a unit attribute's value names its unit (U2), appended.</summary>
+public sealed record ItemAttributeValueItem(
+    Guid Id, string Value, string Code, int SortOrder, bool IsActive, Guid? UomId = null, string? UomNameAr = null);
 
 /// <summary>J: <see cref="Code"/> is server-generated (ATT-0001), appended.</summary>
-public sealed record ItemAttributeSummary(Guid Id, string NameAr, bool IsActive, IReadOnlyList<ItemAttributeValueItem> Values, string Code, int SortOrder);
+public sealed record ItemAttributeSummary(
+    Guid Id, string NameAr, bool IsActive, IReadOnlyList<ItemAttributeValueItem> Values, string Code, int SortOrder, bool IsUnit = false);
 
 public sealed record GetItemAttributesQuery(bool IncludeInactive) : IQuery<IReadOnlyList<ItemAttributeSummary>>;
 
-public sealed record CreateItemAttributeCommand(string NameAr, int? SortOrder = null) : ICommand<Guid>;
+public sealed record CreateItemAttributeCommand(string NameAr, int? SortOrder = null, bool IsUnit = false) : ICommand<Guid>;
 
-public sealed record UpdateItemAttributeCommand(Guid Id, string NameAr, bool IsActive, int? SortOrder = null) : ICommand;
+/// <summary>INV3-UA (U3): <see cref="IsUnit"/> null = unchanged; a change needs an attribute with no values.</summary>
+public sealed record UpdateItemAttributeCommand(Guid Id, string NameAr, bool IsActive, int? SortOrder = null, bool? IsUnit = null) : ICommand;
 
 /// <summary>J (D-7): <paramref name="SortOrder"/> 0 = max + 1 within the attribute; a taken order → 409.</summary>
-public sealed record AddAttributeValueCommand(Guid AttributeId, string Value, string Code, int SortOrder) : ICommand<Guid>;
+/// <summary>INV3-UA (U2): <see cref="UomId"/> required for a unit attribute, refused otherwise.</summary>
+public sealed record AddAttributeValueCommand(Guid AttributeId, string Value, string Code, int SortOrder, Guid? UomId = null) : ICommand<Guid>;
 
-public sealed record UpdateAttributeValueCommand(Guid AttributeId, Guid ValueId, string Value, string Code, int SortOrder, bool IsActive) : ICommand;
+/// <summary>INV3-UA (U8): <see cref="UomId"/> locked once a variant uses the value.</summary>
+public sealed record UpdateAttributeValueCommand(
+    Guid AttributeId, Guid ValueId, string Value, string Code, int SortOrder, bool IsActive, Guid? UomId = null) : ICommand;
 
 public sealed record UomConversionItem(Guid Id, Guid FromUomId, Guid ToUomId, decimal Factor);
 

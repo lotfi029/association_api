@@ -120,7 +120,7 @@ internal sealed class GetItemHandler(InventoryDbContext db) : IQueryHandler<GetI
             join a in db.ItemAttributes.AsNoTracking() on ta.AttributeId equals a.Id
             where ta.TemplateId == templateId
             orderby ta.SortOrder
-            select new ItemAttributeRef(a.Id, a.NameAr, ta.SortOrder)).ToListAsync(ct);
+            select new ItemAttributeRef(a.Id, a.NameAr, ta.SortOrder, a.IsUnit)).ToListAsync(ct);
         List<ItemVariantValueRef> values = await (
             from va in db.ItemVariantAttributes.AsNoTracking()
             join a in db.ItemAttributes.AsNoTracking() on va.AttributeId equals a.Id

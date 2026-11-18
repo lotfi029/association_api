@@ -78,6 +78,12 @@ internal sealed class GetStockLedgerHandler(InventoryDbContext db, IWarehouseCon
             var opening = await rows.Where(e => e.PostingDate < from)
                 .GroupBy(e => 1).Select(g => new { Qty = g.Sum(e => e.ActualQty), Value = g.Sum(e => e.StockValueDifference) }).FirstOrDefaultAsync(ct);
             (openingQty, openingValue) = (opening?.Qty ?? 0, opening?.Value ?? 0);
+            // INV3-UA (U11): a template's opening quantity is shown only when all its variants share one stock unit.
+            if (q.ItemId is null && q.TemplateId is { } family
+                && await db.Items.Where(i => i.VariantOfId == family).Select(i => i.StockUomId).Distinct().CountAsync(ct) > 1)
+            {
+                openingQty = null;
+            }
             rows = rows.Where(e => e.PostingDate >= from);
         }
 
@@ -174,7 +180,12 @@ internal sealed class GetStockBalanceHandler(InventoryDbContext db, IWarehouseCo
 
         keys = [.. keys.Where(k => k.Qty != 0 || k.Value != 0 || Below(k))];
         var items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id))
-            .ToDictionaryAsync(i => i.Id, i => new { i.Code, i.NameAr, i.VariantOfId, i.ItemGroupId }, ct);
+            .ToDictionaryAsync(i => i.Id, i => new { i.Code, i.NameAr, i.VariantOfId, i.ItemGroupId, i.StockUomId }, ct);
+        Guid[] unitIds = [.. items.Values.Select(i => i.StockUomId).Distinct()];
+        Dictionary<Guid, string> unitNames = await db.UnitsOfMeasure.AsNoTracking().Where(u => unitIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.NameAr, ct);
+        // INV3-UA (U11): a template row - and any row of named items (the item list and item page) - sums one stock unit only;
+        // a warehouse or group total with no item filter keeps one row per key (its quantity already mixes items).
+        bool splitByUnit = groupBy is "item" or "template" || q.ItemIds is { Count: > 0 };
         Guid[] lookupIds = [.. items.Values.Where(i => i.VariantOfId != null).Select(i => i.VariantOfId!.Value).Distinct()];
         var templates = await db.Items.AsNoTracking().Where(i => lookupIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => new { i.Code, i.NameAr }, ct);
         Guid[] groupIds = [.. items.Values.Select(i => i.ItemGroupId).Distinct()];
@@ -194,14 +205,17 @@ internal sealed class GetStockBalanceHandler(InventoryDbContext db, IWarehouseCo
             };
         }
 
-        List<StockBalanceRow> rows = [.. keys.GroupBy(KeyOf).Select(g =>
+        List<StockBalanceRow> rows = [.. keys.GroupBy(k => (Key: KeyOf(k), Unit: splitByUnit ? items[k.ItemId].StockUomId : Guid.Empty)).Select(g =>
         {
             decimal qty = g.Sum(k => k.Qty), value = g.Sum(k => k.Value);
             decimal? min = groupBy == "item" && g.Any(k => levels.ContainsKey((k.ItemId, k.WarehouseId)))
                 ? g.Sum(k => levels.GetValueOrDefault((k.ItemId, k.WarehouseId))) : null;
-            return new StockBalanceRow(g.Key.Id, g.Key.Code, g.Key.Name, qty, value,
-                qty != 0 ? MovingAverage.Round(value / qty, MovingAverage.RateScale) : null, min, groupBy == "item" && g.Any(Below));
-        }).OrderBy(r => r.Code ?? r.NameAr).ThenBy(r => r.Id)];
+            List<Guid> units = [.. g.Select(k => items[k.ItemId].StockUomId).Distinct()];
+            Guid? unit = units.Count == 1 ? units[0] : null;
+            return new StockBalanceRow(g.Key.Key.Id, g.Key.Key.Code, g.Key.Key.Name, qty, value,
+                qty != 0 ? MovingAverage.Round(value / qty, MovingAverage.RateScale) : null, min, groupBy == "item" && g.Any(Below),
+                unit, unit is { } u ? unitNames.GetValueOrDefault(u) : null);
+        }).OrderBy(r => r.Code ?? r.NameAr).ThenBy(r => r.StockUomNameAr, StringComparer.Ordinal).ThenBy(r => r.Id)];
         PagedList<StockBalanceRow> page = ReportPaging.Page(rows, q.Page, q.PageSize, q.Export);
         return new StockBalanceReport(asOf, groupBy, rows.Sum(r => r.Value), rows.Count, page);
     }

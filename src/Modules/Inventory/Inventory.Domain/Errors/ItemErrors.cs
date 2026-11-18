@@ -54,6 +54,25 @@ internal static class ItemErrors
     public static readonly Error AttributeValueCodeLocked = Error.Conflict(
         "AttributeValue.CodeLocked", "Variants use this value; its code can't change.");
 
+    // INV3-UA: the unit attribute (U1-U8).
+    public static readonly Error AttributeKindLocked = Error.Conflict(
+        "ItemAttribute.KindLocked", "The attribute already has values; whether it is a unit attribute can't change.");
+
+    public static readonly Error AttributeValueUomRequired = Error.BadRequest(
+        "AttributeValue.UomRequired", "A unit attribute's value needs a unit of measure.");
+
+    public static readonly Error AttributeValueUomNotAllowed = Error.BadRequest(
+        "AttributeValue.UomNotAllowed", "Only a unit attribute's value can name a unit of measure.");
+
+    public static readonly Error AttributeValueUomDuplicate = Error.Conflict(
+        "AttributeValue.UomDuplicate", "This attribute already has a value with this unit.");
+
+    public static readonly Error AttributeValueUomLocked = Error.Conflict(
+        "AttributeValue.UomLocked", "Variants use this value; its unit can't change.");
+
+    public static readonly Error UnitAttributeDuplicate = Error.BadRequest(
+        "Item.UnitAttributeDuplicate", "A template can have only one unit attribute.");
+
     public static readonly Error ConversionNotFound = Error.NotFound("UomConversion.NotFound", "The conversion was not found.");
 
     public static readonly Error ConversionSameUnit = Error.BadRequest("UomConversion.SameUnit", "A conversion needs two different units.");
