@@ -241,7 +241,7 @@ internal static class DocumentRules
         InventoryDbContext db = s.Db;
         Guid[] itemIds = [.. inputs.Select(l => l.ItemId).Distinct()];
         IReadOnlyDictionary<Guid, ItemConversionData> conversions = await ItemConversions.LoadManyAsync(db, itemIds, ct);
-        var items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id)).Select(i => new { i.Id, i.IsTemplate }).ToDictionaryAsync(i => i.Id, ct);
+        var items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id)).Select(i => new { i.Id }).ToDictionaryAsync(i => i.Id, ct);
         Dictionary<(Guid, Guid), Domain.Stock.MovingAverage.State> balances = doc.DocType == DocType.StockAdjustment
             ? await Infrastructure.Stock.StockPoster.ReadAsync(db, itemIds.Select(i => (i, doc.TargetWarehouseId!.Value)), ct)
             : [];
@@ -253,11 +253,6 @@ internal static class DocumentRules
             if (!items.TryGetValue(input.ItemId, out var item) || !conversions.TryGetValue(input.ItemId, out ItemConversionData? data))
             {
                 return Result.Failure<List<StockDocumentItem>>(ProductErrors.NotFound);
-            }
-
-            if (item.IsTemplate)
-            {
-                return Result.Failure<List<StockDocumentItem>>(ItemErrors.IsTemplate);
             }
 
             Guid uomId = doc.DocType == DocType.StockAdjustment ? data.StockUomId : input.UomId ?? data.StockUomId;

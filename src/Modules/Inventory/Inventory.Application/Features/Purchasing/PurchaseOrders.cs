@@ -328,15 +328,10 @@ internal sealed class AddPurchaseOrderLineHandler(InventoryDbContext db, IWareho
             return Result.Failure<Guid>(PurchaseOrderErrors.NotEditable);
         }
 
-        var item = await db.Items.Where(p => p.Id == command.ProductId).Select(p => new { p.IsTemplate }).FirstOrDefaultAsync(ct);
+        var item = await db.Items.Where(p => p.Id == command.ProductId).Select(p => new { p.Id }).FirstOrDefaultAsync(ct);
         if (item is null)
         {
             return Result.Failure<Guid>(PurchaseOrderErrors.ProductNotFound);
-        }
-
-        if (item.IsTemplate)
-        {
-            return Result.Failure<Guid>(ItemErrors.IsTemplate);
         }
 
         // INV3 (ERD §6): the line's unit (default: the stock unit) and its factor, frozen on the line.

@@ -56,7 +56,7 @@ internal static class InventorySettingsSeeder
             (SettingKeys.LendingDefaultPeriodDays, "90", "Lending: default period of a fixed lending, in days (a product can override it)."),
             (SettingKeys.LendingDueSoonDays, "7", "Lending: a fixed lending due within this many days is shown as due soon."),
             (SettingKeys.LendingOpenFollowUpDays, "180", "Lending: an open lending older than this many days is listed for follow-up."),
-            (SettingKeys.LendingPledgeRequired, "true", "Lending: the signed pledge must be uploaded before handover."),
+            (SettingKeys.LendingPledgeRequired, "false", "Lending: the signed pledge must be uploaded before handover (optional by default)."),
         })
         {
             if (!await db.Settings.AnyAsync(s => s.Key == key, ct))

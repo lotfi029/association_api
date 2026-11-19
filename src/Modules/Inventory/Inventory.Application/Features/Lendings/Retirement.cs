@@ -105,7 +105,7 @@ internal sealed class CreateRetirementRequestHandler(
             .Select(g => new RetirementQuantityLine(g.Key, g.Sum(l => l.Quantity)));
         foreach (RetirementQuantityLine line in quantityLines)
         {
-            var product = await db.Items.Where(p => p.Id == line.ProductId).Select(p => new { p.IsLendable, p.IsTemplate, p.StockUomId }).FirstOrDefaultAsync(ct);
+            var product = await db.Items.Where(p => p.Id == line.ProductId).Select(p => new { p.IsLendable, p.StockUomId }).FirstOrDefaultAsync(ct);
             if (product is null)
             {
                 return ProductErrors.NotFound;
@@ -114,11 +114,6 @@ internal sealed class CreateRetirementRequestHandler(
             if (product.IsLendable)
             {
                 return RetirementErrors.LendableQuantityLine;
-            }
-
-            if (product.IsTemplate)
-            {
-                return ItemErrors.IsTemplate;
             }
 
             if (!await Features.Products.QuantityRules.IsAllowedForUnitAsync(db, product.StockUomId, line.Quantity, ct))

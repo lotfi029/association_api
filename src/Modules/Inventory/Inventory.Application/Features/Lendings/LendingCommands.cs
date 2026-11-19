@@ -425,7 +425,7 @@ internal sealed class HandOverLendingHandler(
             return Result.Failure(LendingErrors.Empty);
         }
 
-        bool pledgeRequired = await InventorySettingsReader.GetBoolAsync(db, SettingKeys.LendingPledgeRequired, true, ct);
+        bool pledgeRequired = await InventorySettingsReader.GetBoolAsync(db, SettingKeys.LendingPledgeRequired, false, ct);
         if (pledgeRequired && !lending.IsHistorical && lending.PledgeAttachmentId is null)
         {
             return Result.Failure(LendingErrors.PledgeRequired);

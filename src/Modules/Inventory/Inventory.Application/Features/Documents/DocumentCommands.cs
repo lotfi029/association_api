@@ -514,7 +514,7 @@ internal sealed class LoadAdjustmentLinesHandler(InventoryDbContext db, IWarehou
         }
 
         Guid warehouseId = doc.Value.TargetWarehouseId!.Value;
-        IQueryable<Domain.Items.Item> items = s.Db.Items.AsNoTracking().Where(i => i.IsActive && !i.IsTemplate && !i.IsLendable);
+        IQueryable<Domain.Items.Item> items = s.Db.Items.AsNoTracking().Where(i => i.IsActive && !i.IsLendable);
         if (command.ItemIds is { Count: > 0 } picked)
         {
             items = items.Where(i => picked.Contains(i.Id));

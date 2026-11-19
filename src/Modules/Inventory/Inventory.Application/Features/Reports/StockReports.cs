@@ -59,7 +59,8 @@ internal sealed class GetStockLedgerHandler(InventoryDbContext db, IWarehouseCon
 
         if (q.TemplateId is { } template)
         {
-            rows = rows.Where(e => db.Items.Any(i => i.Id == e.ItemId && i.VariantOfId == template));
+            // ITEM-ATTR: the item with attributes holds stock of its own too.
+            rows = rows.Where(e => db.Items.Any(i => i.Id == e.ItemId && (i.VariantOfId == template || i.Id == template)));
         }
 
         if (q.WarehouseId is { } wh)
@@ -80,7 +81,7 @@ internal sealed class GetStockLedgerHandler(InventoryDbContext db, IWarehouseCon
             (openingQty, openingValue) = (opening?.Qty ?? 0, opening?.Value ?? 0);
             // INV3-UA (U11): a template's opening quantity is shown only when all its variants share one stock unit.
             if (q.ItemId is null && q.TemplateId is { } family
-                && await db.Items.Where(i => i.VariantOfId == family).Select(i => i.StockUomId).Distinct().CountAsync(ct) > 1)
+                && await db.Items.Where(i => i.VariantOfId == family || i.Id == family).Select(i => i.StockUomId).Distinct().CountAsync(ct) > 1)
             {
                 openingQty = null;
             }

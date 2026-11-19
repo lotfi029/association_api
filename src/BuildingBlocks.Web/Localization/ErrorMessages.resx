@@ -2740,4 +2740,19 @@
   <data name="Item.UnitAttributeDuplicate" xml:space="preserve">
     <value>لا يمكن أن يحتوي القالب إلا على سمة وحدة قياس واحدة.</value>
   </data>
+  <data name="Item.VariantNoAttributes" xml:space="preserve">
+    <value>المتغير يأخذ سماته من القالب؛ أضف السمة إلى القالب.</value>
+  </data>
+  <data name="Item.AttributeAlreadyOnItem" xml:space="preserve">
+    <value>هذه السمة مضافة إلى الصنف بالفعل.</value>
+  </data>
+  <data name="Item.AttributeNotOnItem" xml:space="preserve">
+    <value>هذه السمة ليست على الصنف.</value>
+  </data>
+  <data name="Item.TooManyAttributes" xml:space="preserve">
+    <value>خمس سمات على الأكثر للصنف.</value>
+  </data>
+  <data name="Item.AttributeInUse" xml:space="preserve">
+    <value>متغيرات هذا الصنف تستخدم هذه السمة؛ لا يمكن حذفها.</value>
+  </data>
 </root>
