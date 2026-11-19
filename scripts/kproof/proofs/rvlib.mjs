@@ -19,11 +19,9 @@ export function freshNationalId() {
 let refs;
 async function employeeRefs(admin) {
   if (refs) return refs;
-  const jobTitle = (await api('GET', '/api/job-titles', admin)).find((j) => j.isActive);
-  const contractType = (await api('GET', '/api/contract-types', admin)).find((c) => c.isActive);
   const department = (await api('GET', '/api/departments', admin)).find((d) => d.isActive);
-  if (!jobTitle || !contractType || !department) fail('no active job title / contract type / department');
-  refs = { jobTitle, contractType, department };
+  if (!department) fail('no active department');
+  refs = { department };
   return refs;
 }
 
@@ -53,8 +51,8 @@ export async function newEmployee(admin, label, { departmentId, email = true } =
   const tag = tagOf();
   const mail = email ? `kproof.rv.${label}.${tag}@local`.toLowerCase() : null;
   const id = (await api('POST', '/api/employees', admin, {
-    firstNameAr: 'KPROOF-RV', lastNameAr: `${nameAr} ${tag}`, nationalId: freshNationalId(), jobTitleId: r.jobTitle.id, departmentId: departmentId ?? r.department.id,
-    contractTypeId: r.contractType.id, hireDate: '2026-01-01', notes: 'KPROOF RV', email: mail, phoneNumber: null,
+    firstNameAr: 'KPROOF-RV', lastNameAr: `${nameAr} ${tag}`, nationalId: freshNationalId(), departmentId: departmentId ?? r.department.id,
+    hireDate: '2026-01-01', notes: 'KPROOF RV', email: mail, phoneNumber: null,
     dateOfBirth: null, address: null,
   }, [201])).id;
   const userName = sql1(`select "UserName" from hr."AspNetUsers" where "Id" = '${id}'`);

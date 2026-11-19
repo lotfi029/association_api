@@ -61,6 +61,6 @@ public interface IEmployeeDirectory
 
 public sealed record DepartmentHeadcountRef(Guid Id, string Code, string NameAr, bool IsActive, int Headcount);
 
-public sealed record EmployeeProfileRef(Guid Id, string EmployeeNumber, string FullNameAr, string? JobTitleAr, string? DepartmentAr, bool IsActive);
+public sealed record EmployeeProfileRef(Guid Id, string EmployeeNumber, string FullNameAr, string? DepartmentAr, bool IsActive);
 
 public sealed record EmployeeDirectoryRef(Guid Id, string EmployeeNumber, string FullNameAr, bool IsActive);

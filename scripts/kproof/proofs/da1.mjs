@@ -3,7 +3,7 @@
 //        View permission; the caller's warehouse scope; kind=Main by default.
 //   DA-2 GET /api/search?q&take — groups (employees, beneficiaries, suppliers, products, documents, sponsorships), each only
 //        with its permission and scope; ≥ 2 characters; ≤ 5 per group; ids and Arabic labels only.
-//   DA-3 GET /api/activity?take — leave / stock ledger / production status / finance status events, each source only with
+//   DA-3 GET /api/activity?take — stock ledger / production status / finance status events, each source only with
 //        its View permission and scope.
 // Every exclusion is proved with a role that lacks the permission (N5). Counts are compared with psql.
 import { api, eq, log, ok, request, sql, sql1, suite } from './lib.mjs';
@@ -59,11 +59,11 @@ export default async function da1(f) {
     log(`  HR ${hKeys.join(',')}; Storekeeper ${kKeys.join(',')}; ${rcvNumber} found; outside ${outside ?? 'none'}`);
   });
 
-  await s.proof(7, 'DA-3 activity: each role sees only its own sources — Storekeeper inventory only, HR leaves only, FinanceManager finance only; Arabic text', async () => {
+  await s.proof(7, 'DA-3 activity: each role sees only its own sources — Storekeeper inventory only, HR none (HR-REDESIGN: the leave source is gone), FinanceManager finance only; Arabic text', async () => {
     const skAct = await api('GET', '/api/activity?take=20', sk);
     ok(skAct.length > 0 && skAct.every((a) => a.link.startsWith('/inventory')), `Storekeeper links ${[...new Set(skAct.map((a) => a.link.split('?')[0]))].join(',')}`);
     const hrAct = await api('GET', '/api/activity?take=20', hr);
-    ok(hrAct.every((a) => a.link === '/leaves'), 'HR: leaves only');
+    eq(hrAct.length, 0, 'HR: no activity source since the leave feature was removed');
     const fmAct = await api('GET', '/api/activity?take=20', fm);
     ok(fmAct.every((a) => a.link.startsWith('/finance')), 'FinanceManager: finance only');
     for (const list of [skAct, hrAct, fmAct]) ok(list.every((a) => ARABIC.test(a.textAr)), 'Arabic text');

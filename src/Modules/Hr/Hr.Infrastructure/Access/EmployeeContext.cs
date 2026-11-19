@@ -55,7 +55,7 @@ internal sealed class EmployeeContext(HrDbContext db, ICurrentUser currentUser, 
         }
 
         // RV1 (HR-H3, N7): the Employee role is not an elevated grant - it holds only self-service
-        // permissions (HR.Leaves.ViewOwn/Request/Cancel), so it never widens scope on its own.
+        // permissions (none since HR-REDESIGN removed the leave ones), so it never widens scope on its own.
         // Limited = the granting roles minus Employee are empty (an Employee-only grant is
         // self-scoped, as ApplyScope already is for a user who manages no department) or exactly
         // {Manager}. Before RV1 only exactly {Manager} was limited, so {Employee} and

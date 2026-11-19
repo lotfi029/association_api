@@ -1,7 +1,6 @@
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
 using Hr.Domain;
-using Hr.Domain.Files;
 using Hr.Domain.Identity;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
@@ -33,11 +32,6 @@ internal sealed class HrDbContext(DbContextOptions<HrDbContext> options)
     public DbSet<UserPermissionOverride> UserPermissionOverrides => Set<UserPermissionOverride>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<Department> Departments => Set<Department>();
-    public DbSet<JobTitle> JobTitles => Set<JobTitle>();
-    public DbSet<ContractType> ContractTypes => Set<ContractType>();
-    public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
-    public DbSet<EmployeeLeaveEntitlement> EmployeeLeaveEntitlements => Set<EmployeeLeaveEntitlement>();
-    public DbSet<EmployeeFile> EmployeeFiles => Set<EmployeeFile>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

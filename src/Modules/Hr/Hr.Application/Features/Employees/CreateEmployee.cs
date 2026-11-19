@@ -20,9 +20,7 @@ internal sealed class CreateEmployeeValidator : AbstractValidator<CreateEmployee
         RuleFor(c => c.FirstNameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.LastNameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.NationalId).NotEmpty().MaximumLength(14);
-        RuleFor(c => c.JobTitleId).GreaterThan(0);
         RuleFor(c => c.DepartmentId).NotEmpty();
-        RuleFor(c => c.ContractTypeId).GreaterThan(0);
         RuleFor(c => c.HireDate).NotEqual(default(DateOnly));
         RuleFor(c => c.Notes).MaximumLength(1000);
         RuleFor(c => c.Email).EmailAddress().MaximumLength(256).When(c => !string.IsNullOrWhiteSpace(c.Email));
@@ -62,9 +60,9 @@ internal sealed class CreateEmployeeHandler(HrDbContext db, TimeProvider timePro
             return Result.Failure<Guid>(EmployeeErrors.NationalIdInvalidFormat);
         }
 
-        // RV6 (HR-M5/M6): the lookups exist and are active, the email is unused.
+        // RV6 (HR-M5/M6): the department exists and is active, the email is unused.
         Result references = await EmployeeReferenceRules.CheckAsync(
-            db, db.Users, null, command.DepartmentId, command.JobTitleId, command.ContractTypeId, command.Email, null, ct);
+            db, db.Users, null, command.DepartmentId, command.Email, null, ct);
         if (references.IsFailure)
         {
             return Result.Failure<Guid>(references.Error);
@@ -81,7 +79,7 @@ internal sealed class CreateEmployeeHandler(HrDbContext db, TimeProvider timePro
 
             Result<Employee> employeeResult = Employee.Create(
                 employeeNumber, command.FirstNameAr, command.LastNameAr,
-                command.NationalId, command.JobTitleId, command.DepartmentId, command.ContractTypeId, command.HireDate,
+                command.NationalId, command.DepartmentId, command.HireDate,
                 command.Notes, command.Email, command.PhoneNumber, dateOfBirth, command.Address, userNameRetrySuffix);
             if (employeeResult.IsFailure)
             {

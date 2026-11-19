@@ -51,12 +51,6 @@ internal sealed class GetEmployeesHandler(HrDbContext db, ICurrentUser currentUs
         {
             scoped = scoped.Where(e => e.DepartmentId == departmentId);
         }
-
-        if (query.JobTitleId is { } jobTitleId)
-        {
-            scoped = scoped.Where(e => e.JobTitleId == jobTitleId);
-        }
-
         if (query.Status is not null && EnumInput.TryParseDefined(query.Status, out EmploymentStatus status))
         {
             scoped = scoped.Where(e => e.EmploymentStatus == status);
@@ -80,7 +74,7 @@ internal sealed class GetEmployeesHandler(HrDbContext db, ICurrentUser currentUs
             .Take(query.PageSize)
             .Select(e => new EmployeeListItem(
                 e.Id, e.EmployeeNumber, e.FirstNameAr + " " + e.LastNameAr,
-                e.Department.NameAr, e.JobTitle.NameAr, e.EmploymentStatus.ToString(), e.HasSystemAccess))
+                e.Department.NameAr, e.EmploymentStatus.ToString(), e.HasSystemAccess))
             .ToListAsync(ct);
 
         return Result.Success(new EmployeeListPage(items, totalCount));

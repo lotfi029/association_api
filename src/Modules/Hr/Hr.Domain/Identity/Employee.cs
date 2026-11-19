@@ -45,9 +45,7 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
         string firstNameAr,
         string lastNameAr,
         string nationalId,
-        int jobTitleId,
         Guid departmentId,
-        int contractTypeId,
         DateOnly hireDate,
         string? notes,
         string? email,
@@ -90,9 +88,7 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
             FirstNameAr = firstNameAr,
             LastNameAr = lastNameAr,
             NationalId = nationalId,
-            JobTitleId = jobTitleId,
             DepartmentId = departmentId,
-            ContractTypeId = contractTypeId,
             HireDate = hireDate,
             DateOfBirth = dateOfBirth,
             EmploymentStatus = EmploymentStatus.Active,
@@ -133,9 +129,7 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
     public Result Update(
         string firstNameAr,
         string lastNameAr,
-        int jobTitleId,
         Guid departmentId,
-        int contractTypeId,
         DateOnly hireDate,
         string? notes,
         string? email,
@@ -162,9 +156,7 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
 
         FirstNameAr = firstNameAr;
         LastNameAr = lastNameAr;
-        JobTitleId = jobTitleId;
         DepartmentId = departmentId;
-        ContractTypeId = contractTypeId;
         HireDate = hireDate;
         Notes = notes;
         Email = email;
@@ -260,9 +252,7 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
     public string FirstNameAr { get; private set; } = null!;
     public string LastNameAr { get; private set; } = null!;
     public string NationalId { get; private set; } = null!;
-    public int JobTitleId { get; private set; }
     public Guid DepartmentId { get; private set; }
-    public int ContractTypeId { get; private set; }
     public DateOnly HireDate { get; private set; }
     public DateOnly? TerminationDate { get; private set; }
 
@@ -284,15 +274,7 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
     public string? Notes { get; private set; }
     public string? Address { get; private set; }
 
-    /// <summary>H13: points at the current live <c>EmployeeFile</c> row of
-    /// <c>FilePurpose.ProfileImage</c>, or <see langword="null"/> when none is set. Bare
-    /// <c>Guid?</c>, no navigation - matches <see cref="Department.ManagerId"/>'s own established
-    /// choice (H1) for a same-schema reference nothing needs to eagerly load.</summary>
-    public Guid? ProfileImageFileId { get; private set; }
-
     public Department Department { get; private set; } = null!;
-    public JobTitle JobTitle { get; private set; } = null!;
-    public ContractType ContractType { get; private set; } = null!;
 
     /// <summary>
     /// FR-EMP-006: legal transitions are Active&lt;-&gt;Inactive, Active&lt;-&gt;Suspended, any-&gt;Terminated.
@@ -426,10 +408,4 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
         MustChangePassword = false;
         PasswordChangedAt = now;
     }
-
-    /// <summary>H13: repoints the current profile image, or clears it with <see langword="null"/>.
-    /// Never removes the previous <c>EmployeeFile</c> row itself - the caller does that separately
-    /// (BR-007, matches the source's own <c>UploadProfileImageAsync</c>/<c>RemoveProfileImageAsync</c>,
-    /// neither of which soft-deletes a superseded row, only the one being explicitly removed).</summary>
-    public void SetProfileImage(Guid? fileId) => ProfileImageFileId = fileId;
 }

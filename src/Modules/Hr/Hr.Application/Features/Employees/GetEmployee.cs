@@ -32,10 +32,9 @@ internal sealed class GetEmployeeHandler(HrDbContext db, ICurrentUser currentUse
             .Where(e => e.Id == query.Id)
             .Select(e => new EmployeeDetail(
                 e.Id, e.EmployeeNumber, e.FirstNameAr, e.LastNameAr, e.NationalId,
-                e.Email, e.PhoneNumber, e.JobTitleId, e.JobTitle.NameAr, e.DepartmentId, e.Department.NameAr,
-                e.ContractTypeId, e.ContractType.NameAr, e.HireDate, e.DateOfBirth, e.TerminationDate,
-                e.EmploymentStatus.ToString(), e.HasSystemAccess, e.MustChangePassword, e.Notes, e.LockoutEnd, e.Address,
-                e.ProfileImageFileId))
+                e.Email, e.PhoneNumber, e.DepartmentId, e.Department.NameAr,
+                e.HireDate, e.DateOfBirth, e.TerminationDate,
+                e.EmploymentStatus.ToString(), e.HasSystemAccess, e.MustChangePassword, e.Notes, e.LockoutEnd, e.Address))
             .FirstOrDefaultAsync(ct);
 
         return employee is null

@@ -27,11 +27,11 @@ internal sealed class EmployeeEndpoints : IEndpoint
 
         employees.MapGet("/", async (
             IQueryHandler<GetEmployeesQuery, EmployeeListPage> handler, CancellationToken ct,
-            string? searchText = null, Guid? departmentId = null, int? jobTitleId = null, string? status = null,
+            string? searchText = null, Guid? departmentId = null, string? status = null,
             bool? hasSystemAccess = null, Guid? roleId = null, int page = 0, int pageSize = 20) =>
         {
             Result<EmployeeListPage> result = await handler.HandleAsync(
-                new GetEmployeesQuery(searchText, departmentId, jobTitleId, status, hasSystemAccess, roleId, page, pageSize), ct);
+                new GetEmployeesQuery(searchText, departmentId, status, hasSystemAccess, roleId, page, pageSize), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(HrPermissions.Employees.View);
 
@@ -60,7 +60,7 @@ internal sealed class EmployeeEndpoints : IEndpoint
         {
             Result result = await handler.HandleAsync(new UpdateEmployeeCommand(
                 id, request.FirstNameAr, request.LastNameAr,
-                request.JobTitleId, request.DepartmentId, request.ContractTypeId, request.HireDate,
+                request.DepartmentId, request.HireDate,
                 request.Notes, request.Email, request.PhoneNumber, request.DateOfBirth, request.Address), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(HrPermissions.Employees.Update);
@@ -78,7 +78,7 @@ internal sealed class EmployeeEndpoints : IEndpoint
 
     private sealed record UpdateEmployeeRequest(
         string FirstNameAr, string LastNameAr,
-        int JobTitleId, Guid DepartmentId, int ContractTypeId, DateOnly HireDate,
+        Guid DepartmentId, DateOnly HireDate,
         string? Notes, string? Email, string? PhoneNumber, DateOnly? DateOfBirth, string? Address);
 
     private sealed record UpdateEmployeeIdentityRequest(string EmployeeNumber, string NationalId);

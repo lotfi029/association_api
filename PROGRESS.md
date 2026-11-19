@@ -19985,3 +19985,16 @@ creation. The cloud environment's test password needs one digit appended in memo
 `e2e/cloud/ua.mjs` 27/27 (screenshots `docs/ua-shots/`, 390 / 768 / 1440, no horizontal scroll); N6: `inv3w3.mjs` 32/32,
 `j.mjs` 0 failures. Found and fixed by the 390 px check (pre-existing on master): the attribute value tables and the item page
 header pushed the page sideways - the tables now scroll inside their card, the header actions wrap.
+
+## HR-REDESIGN — HR keeps employees, departments, roles and permissions (2026-11-19)
+
+| Step | Commit | What |
+|---|---|---|
+| API-1 | `70a95d1` | Leave feature removed (routes, handlers, permissions in code; tables kept, migration `HrRemoveLeaves` empty). |
+| API-2 | `9333ccd` | Job titles and contract types removed; `JobTitleId` / `ContractTypeId` nullable (`HrRemoveJobTitlesContractTypes`). |
+| API-3 | this commit | Employee files and the password-policy routes removed, `Identity.AccessPolicy.*` dropped, `Seed.HrRedesignCleanupV1`, counts to 197. |
+
+Checks at API-3: `dotnet build -warnaserror` 0 errors; `format-check.sh` exit 0; `check-resx.mjs Hr Kitchen` 0 missing;
+`has-pending-model-changes` (Hr) clean; `node --check` on every changed proof script. A repo-wide grep finds no caller of
+`/api/policy`, the employee file routes, `/api/leaves`, `job-titles` or `contract-types` outside migrations. Not run: a live
+boot (the session had no seed admin password); the cleanup step's counts are logged on the first boot of each database.

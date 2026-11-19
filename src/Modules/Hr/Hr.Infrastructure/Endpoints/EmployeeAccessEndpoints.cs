@@ -4,7 +4,6 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Hr.Contracts;
 using Hr.Contracts.Employees;
-using Hr.Contracts.Leaves;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -17,8 +16,6 @@ namespace Hr.Infrastructure.Endpoints;
 /// Association's real `EmployeeAccessCommands.cs`/`EmployeeAccessService.cs` via a dedicated
 /// research pass. AssignRoles/AssignPermissions are NOT here - already fully covered by H4's
 /// `/api/employees/{employeeId}/roles` and H5's `/api/employees/{employeeId}/permissions/*`.
-/// LEAVE-2/C7 added the leave-entitlement override here rather than under <c>/api/leaves</c> -
-/// it names an employee, matching every other route in this file.
 /// </summary>
 internal sealed class EmployeeAccessEndpoints : IEndpoint
 {
@@ -67,14 +64,6 @@ internal sealed class EmployeeAccessEndpoints : IEndpoint
             Result result = await handler.HandleAsync(new UnlockEmployeeCommand(id), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(HrPermissions.Employees.Unlock);
-
-        employees.MapPut("/{id:guid}/leave-entitlement", async (
-            Guid id, SetLeaveEntitlementRequest request, ICommandHandler<SetLeaveEntitlementCommand> handler, CancellationToken ct) =>
-        {
-            Result result = await handler.HandleAsync(
-                new SetLeaveEntitlementCommand(id, request.Year, request.Days, request.Reason), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(HrPermissions.Leaves.SetEntitlement);
     }
 
     private sealed record ChangeStatusRequest(string NewStatus, DateOnly? TerminationDate);
@@ -82,6 +71,4 @@ internal sealed class EmployeeAccessEndpoints : IEndpoint
     private sealed record GrantAccessRequest(string InitialPassword);
 
     private sealed record ResetPasswordRequest(string NewPassword);
-
-    private sealed record SetLeaveEntitlementRequest(short Year, decimal Days, string Reason);
 }

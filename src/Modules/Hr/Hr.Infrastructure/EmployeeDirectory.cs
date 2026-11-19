@@ -17,13 +17,12 @@ namespace Hr.Infrastructure;
 internal sealed class EmployeeDirectory(UserManager<Employee> userManager, HrDbContext db) : IEmployeeDirectory
 {
     /// <summary>KS-A1 (S11). Reads through <c>UserManager.Users</c> like the other two methods (org-wide,
-    /// never scoped - B1); job titles and departments are plain lookups.</summary>
+    /// never scoped - B1); departments are a plain lookup.</summary>
     public async Task<IReadOnlyList<EmployeeProfileRef>> GetProfilesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
         await userManager.Users
             .Where(e => ids.Contains(e.Id))
             .Select(e => new EmployeeProfileRef(
                 e.Id, e.EmployeeNumber, e.FirstNameAr + " " + e.LastNameAr,
-                db.JobTitles.Where(j => j.Id == e.JobTitleId).Select(j => j.NameAr).FirstOrDefault(),
                 db.Departments.Where(d => d.Id == e.DepartmentId).Select(d => d.NameAr).FirstOrDefault(),
                 e.EmploymentStatus == EmploymentStatus.Active))
             .ToListAsync(ct);

@@ -82,11 +82,9 @@ internal sealed class HrModule : IModule
         // this interface from their own *.Application projects (never from their own *.Contracts,
         // preserving the no-Contracts-references-Contracts invariant).
         services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
-        services.AddScoped<ILeaveDirectory, LeaveDirectory>();
 
         // DA-2 / DA-3 (association_web design v2): HR's part of the global search and the recent activity feed.
         services.AddScoped<IGlobalSearchSource, Discovery.HrSearchSource>();
-        services.AddScoped<IRecentActivitySource, Discovery.HrActivitySource>();
 
         services.AddModuleCqrs<HrDbContext>(Assembly.Load("Hr.Application"));
 
@@ -104,7 +102,7 @@ internal sealed class HrModule : IModule
 
     /// <summary>
     /// Order matters and mirrors Association's own `MigrationRunner` sequence: lookups before the
-    /// admin user (its Department/JobTitle/ContractType FKs are non-nullable), roles before role
+    /// admin user (its Department FK is non-nullable), roles before role
     /// claims (need the role rows to attach claims to) and before the admin user (needs the Admin
     /// role to assign). Settings has no dependency on anything else here.
     /// <para>
@@ -126,6 +124,8 @@ internal sealed class HrModule : IModule
         await LookupSeeder.SeedAsync(db, ct);
         await RoleSeeder.SeedAsync(roleManager, ct);
         await RoleClaimSeeder.SeedAsync(db, roleManager, registry, ct);
+        await HrRedesignCleanupSeeder.SeedAsync(
+            db, timeProvider, services.GetRequiredService<ILoggerFactory>().CreateLogger("Hr.Seeding.HrRedesignCleanup"), ct);
         await InventoryRoleSeeder.SeedAsync(
             db, roleManager, registry, timeProvider, services.GetRequiredService<ILoggerFactory>().CreateLogger("Hr.Seeding.InventoryRoles"), ct);
         await KitchenRoleSeeder.SeedAsync(

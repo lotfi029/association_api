@@ -30,11 +30,10 @@ internal sealed class EmployeeConfiguration : IEntityTypeConfiguration<Employee>
         builder.Property(e => e.Notes).HasMaxLength(1000);
         builder.Property(e => e.Address).HasMaxLength(500);
 
-        // Bare FKs, no navigation collections back - Department/JobTitle/ContractType do not
-        // need to know how many employees point at them for anything this module builds.
+        // A bare FK, no navigation collection back - Department does not need to know how many
+        // employees point at it. HR-REDESIGN: JobTitleId/ContractTypeId are no longer mapped; the
+        // columns stay in hr.AspNetUsers (nullable since HrRemoveJobTitlesContractTypes).
         builder.HasOne(e => e.Department).WithMany().HasForeignKey(e => e.DepartmentId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne(e => e.JobTitle).WithMany().HasForeignKey(e => e.JobTitleId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne(e => e.ContractType).WithMany().HasForeignKey(e => e.ContractTypeId).OnDelete(DeleteBehavior.Restrict);
 
         builder.HasIndex(e => e.DepartmentId);
         builder.HasIndex(e => e.EmploymentStatus);

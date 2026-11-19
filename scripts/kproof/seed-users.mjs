@@ -16,9 +16,6 @@ run(async () => {
   const departments = await call('GET', '/api/departments', { token: admin });
   const department = departments.find((d) => d.code === cfg.departmentCode && d.isActive);
   if (!department) fail(`department ${cfg.departmentCode} not found`);
-  const jobTitle = (await call('GET', '/api/job-titles', { token: admin })).find((j) => j.isActive);
-  const contractType = (await call('GET', '/api/contract-types', { token: admin })).find((c) => c.isActive);
-  if (!jobTitle || !contractType) fail('no active job title / contract type seeded');
 
   const roles = await call('GET', '/api/roles', { token: admin });
 
@@ -36,9 +33,7 @@ run(async () => {
           firstNameAr: user.firstNameAr,
           lastNameAr: user.lastNameAr,
           nationalId: user.nationalId,
-          jobTitleId: jobTitle.id,
           departmentId: department.id,
-          contractTypeId: contractType.id,
           hireDate: cfg.hireDate,
           notes: 'CLOUD-0A test login',
           email: user.email,
