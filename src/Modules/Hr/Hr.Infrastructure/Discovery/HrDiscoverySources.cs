@@ -2,8 +2,6 @@ using BuildingBlocks;
 using BuildingBlocks.Discovery;
 using BuildingBlocks.Persistence;
 using Hr.Contracts;
-using Hr.Domain;
-using Hr.Domain.Enums;
 using Hr.Domain.Identity;
 using Hr.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
@@ -32,51 +30,5 @@ internal sealed class HrSearchSource(HrDbContext db, ICurrentUser currentUser, I
             .ToListAsync(ct);
 
         return hits.Count == 0 ? [] : [new SearchGroup("employees", "الموظفون", hits)];
-    }
-}
-
-/// <summary>DA-3: HR's activity — leave requests (submitted, and decided: approved / rejected / cancelled) from the
-/// request's own stamps (there is no separate history table), only with <c>HR.Leaves.View</c> and only the requests
-/// <c>ApplyScope</c> leaves the caller.</summary>
-internal sealed class HrActivitySource(HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext) : IRecentActivitySource
-{
-    private static readonly Dictionary<LeaveKind, string> KindAr = new()
-    {
-        [LeaveKind.AnnualVacation] = "إجازة سنوية",
-        [LeaveKind.UnpaidVacation] = "إجازة بدون أجر",
-        [LeaveKind.HourlyPermission] = "إذن بالساعات",
-    };
-
-    private static readonly Dictionary<LeaveRequestStatus, string> DecisionAr = new()
-    {
-        [LeaveRequestStatus.Approved] = "اعتُمد",
-        [LeaveRequestStatus.Rejected] = "رُفض",
-        [LeaveRequestStatus.Cancelled] = "أُلغي",
-    };
-
-    public async Task<IReadOnlyList<ActivityEntry>> RecentAsync(int take, CancellationToken ct = default)
-    {
-        if (!currentUser.HasPermission(HrPermissions.Leaves.View))
-        {
-            return [];
-        }
-
-        IQueryable<LeaveRequest> scoped = db.LeaveRequests.ApplyScope(currentUser, employeeContext, HrPermissions.Leaves.View);
-
-        var requested = await scoped
-            .OrderByDescending(r => r.RequestedAt).Take(take)
-            .Select(r => new { r.Id, r.Kind, At = r.RequestedAt, Actor = (Guid?)r.RequestedBy, Name = r.Employee.FirstNameAr + " " + r.Employee.LastNameAr })
-            .ToListAsync(ct);
-        var decided = await scoped
-            .Where(r => r.DecidedAt != null)
-            .OrderByDescending(r => r.DecidedAt).Take(take)
-            .Select(r => new { r.Id, r.Kind, r.Status, At = r.DecidedAt!.Value, Actor = r.DecidedBy, Name = r.Employee.FirstNameAr + " " + r.Employee.LastNameAr })
-            .ToListAsync(ct);
-
-        IEnumerable<ActivityEntry> events = requested
-            .Select(r => new ActivityEntry(r.At.UtcDateTime, r.Actor, $"طلب {KindAr.GetValueOrDefault(r.Kind, "إجازة")} — {r.Name}", "/leaves"))
-            .Concat(decided.Select(r => new ActivityEntry(
-                r.At.UtcDateTime, r.Actor, $"{DecisionAr.GetValueOrDefault(r.Status, "حُسم")} طلب {KindAr.GetValueOrDefault(r.Kind, "إجازة")} — {r.Name}", "/leaves")));
-        return events.OrderByDescending(e => e.AtUtc).Take(take).ToList();
     }
 }

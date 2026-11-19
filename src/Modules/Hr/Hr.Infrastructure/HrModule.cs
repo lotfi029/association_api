@@ -82,11 +82,9 @@ internal sealed class HrModule : IModule
         // this interface from their own *.Application projects (never from their own *.Contracts,
         // preserving the no-Contracts-references-Contracts invariant).
         services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
-        services.AddScoped<ILeaveDirectory, LeaveDirectory>();
 
         // DA-2 / DA-3 (association_web design v2): HR's part of the global search and the recent activity feed.
         services.AddScoped<IGlobalSearchSource, Discovery.HrSearchSource>();
-        services.AddScoped<IRecentActivitySource, Discovery.HrActivitySource>();
 
         services.AddModuleCqrs<HrDbContext>(Assembly.Load("Hr.Application"));
 

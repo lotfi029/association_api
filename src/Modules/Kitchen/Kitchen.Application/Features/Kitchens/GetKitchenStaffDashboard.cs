@@ -58,12 +58,11 @@ internal sealed class KitchenStaffScope
 
 /// <summary><c>Kitchen.Kitchens.View</c> OR <c>HR.Employees.View</c>. KS-A1 (S11): one row per staff
 /// assignment in the visible kitchens (optionally one kitchen), names from <see cref="IEmployeeDirectory"/>
-/// and the leave-today flag from <see cref="ILeaveDirectory"/> (approved vacations covering today), plus
-/// the KPIs: active kitchens, staff (distinct employees), on leave today, active kitchens with no staff,
+/// plus the KPIs: active kitchens, staff (distinct employees), active kitchens with no staff,
 /// employees assigned to more than one kitchen.</summary>
 internal sealed class GetKitchenStaffDashboardHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, IEmployeeContext employeeContext,
-    IEmployeeDirectory employees, ILeaveDirectory leaves, TimeProvider timeProvider)
+    IEmployeeDirectory employees)
     : IQueryHandler<GetKitchenStaffDashboardQuery, KitchenStaffDashboard>
 {
     public async Task<Result<KitchenStaffDashboard>> HandleAsync(GetKitchenStaffDashboardQuery query, CancellationToken ct = default)
@@ -95,13 +94,9 @@ internal sealed class GetKitchenStaffDashboardHandler(
             .ToListAsync(ct);
 
         Guid[] employeeIds = [.. staff.Select(s => s.EmployeeId).Distinct()];
-        DateOnly today = OrganizationCalendar.Today(timeProvider);
         Dictionary<Guid, EmployeeProfileRef> profiles = employeeIds.Length == 0
             ? []
             : (await employees.GetProfilesAsync(employeeIds, ct)).ToDictionary(e => e.Id);
-        Dictionary<Guid, OnLeaveRef> onLeave = employeeIds.Length == 0
-            ? []
-            : (await leaves.GetOnLeaveAsync(employeeIds, today, ct)).GroupBy(l => l.EmployeeId).ToDictionary(g => g.Key, g => g.First());
         var kitchenById = kitchens.ToDictionary(k => k.Id);
 
         List<KitchenStaffDashboardRow> rows =
@@ -110,10 +105,9 @@ internal sealed class GetKitchenStaffDashboardHandler(
                 .Select(s =>
                 {
                     EmployeeProfileRef? p = profiles.GetValueOrDefault(s.EmployeeId);
-                    OnLeaveRef? leave = onLeave.GetValueOrDefault(s.EmployeeId);
                     return new KitchenStaffDashboardRow(
-                        s.EmployeeId, p?.EmployeeNumber ?? string.Empty, p?.FullNameAr ?? string.Empty, p?.JobTitleAr, p?.DepartmentAr,
-                        s.KitchenId, kitchenById[s.KitchenId].NameAr, s.AssignedOn, p?.IsActive ?? false, leave is not null, leave?.LeaveTypeNameAr);
+                        s.EmployeeId, p?.EmployeeNumber ?? string.Empty, p?.FullNameAr ?? string.Empty, p?.DepartmentAr,
+                        s.KitchenId, kitchenById[s.KitchenId].NameAr, s.AssignedOn, p?.IsActive ?? false);
                 })
                 .OrderBy(r => r.KitchenNameAr, StringComparer.Ordinal).ThenBy(r => r.EmployeeNumber, StringComparer.Ordinal),
         ];
@@ -122,7 +116,6 @@ internal sealed class GetKitchenStaffDashboardHandler(
         var kpis = new KitchenStaffDashboardKpis(
             kitchens.Count(k => k.IsActive),
             employeeIds.Length,
-            onLeave.Count,
             kitchens.Count(k => k.IsActive && !staffedKitchens.Contains(k.Id)),
             staff.GroupBy(s => s.EmployeeId).Count(g => g.Select(s => s.KitchenId).Distinct().Count() > 1));
 

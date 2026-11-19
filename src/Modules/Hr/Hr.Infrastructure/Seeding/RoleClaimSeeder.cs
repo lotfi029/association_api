@@ -47,25 +47,19 @@ internal static class RoleClaimSeeder
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>4 permissions this repo's registry has that Association's Manager list also
+    /// <summary>Permissions this repo's registry has that Association's Manager list also
     /// names, plus every Employee-role permission (Association's own
     /// <c>ManagerRolePermissions</c> spreads in <c>EmployeeRolePermissions()</c> verbatim, not a
     /// generic "every Employee-entity permission" rule).</summary>
     private static IEnumerable<string> ManagerPermissions() =>
     [
         HrPermissions.Employees.View,
-        HrPermissions.Leaves.View,
-        HrPermissions.Leaves.Approve,
-        HrPermissions.Leaves.Reject,
         .. EmployeePermissions(),
     ];
 
-    private static IEnumerable<string> EmployeePermissions() =>
-    [
-        HrPermissions.Leaves.ViewOwn,
-        HrPermissions.Leaves.Request,
-        HrPermissions.Leaves.Cancel,
-    ];
+    /// <summary>HR-REDESIGN (2026-11): empty - every default the Employee role had was a leave
+    /// permission, removed with the leave feature. The role itself stays (a system role).</summary>
+    private static IEnumerable<string> EmployeePermissions() => [];
 
     /// <summary>Internal, not private, since INV-FIX-1's <c>InventoryRoleSeeder</c> reuses this
     /// exact logic (including the <paramref name="registry"/> existence check below) for

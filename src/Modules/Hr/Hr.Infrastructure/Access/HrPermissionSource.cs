@@ -4,7 +4,7 @@ using Hr.Contracts;
 namespace Hr.Infrastructure.Access;
 
 /// <summary>
-/// This module's 38 permission constants (LEAVE-2/C8: down from 41 - see
+/// This module's 30 permission constants (HR-REDESIGN: down from 38, the leave constants removed - see
 /// <see cref="HrPermissions"/>'s own doc comment), declared into the aggregated
 /// <see cref="PermissionRegistry"/> (N0.1 - promoted from this class's own former home as
 /// <c>PermissionRegistry</c>'s hardcoded constructor list). Registered as <c>IPermissionSource</c>
@@ -25,7 +25,7 @@ namespace Hr.Infrastructure.Access;
 /// </summary>
 internal sealed class HrPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 38;
+    public int ExpectedCount => 30;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -49,15 +49,6 @@ internal sealed class HrPermissionSource : IPermissionSource
         Def(HrPermissions.Departments.Create, "HR", "Departments", "Create", "إنشاء قسم"),
         Def(HrPermissions.Departments.Update, "HR", "Departments", "Update", "تعديل قسم", impliedBy: HrPermissions.Departments.View),
         Def(HrPermissions.Departments.AssignManager, "HR", "Departments", "AssignManager", "إسناد مدير القسم", isDangerous: true, impliedBy: HrPermissions.Departments.View),
-
-        Def(HrPermissions.Leaves.View, "HR", "Leaves", "View", "عرض الإجازات"),
-        Def(HrPermissions.Leaves.ViewOwn, "HR", "Leaves", "ViewOwn", "عرض إجازاتي"),
-        Def(HrPermissions.Leaves.Create, "HR", "Leaves", "Create", "إنشاء إجازة لموظف"),
-        Def(HrPermissions.Leaves.Request, "HR", "Leaves", "Request", "طلب إجازة"),
-        Def(HrPermissions.Leaves.Approve, "HR", "Leaves", "Approve", "الموافقة على إجازة", isDangerous: true, impliedBy: HrPermissions.Leaves.View),
-        Def(HrPermissions.Leaves.Reject, "HR", "Leaves", "Reject", "رفض إجازة", isDangerous: true, impliedBy: HrPermissions.Leaves.View),
-        Def(HrPermissions.Leaves.Cancel, "HR", "Leaves", "Cancel", "إلغاء إجازة"),
-        Def(HrPermissions.Leaves.SetEntitlement, "HR", "Leaves", "SetEntitlement", "تحديد رصيد الإجازة", isDangerous: true, impliedBy: HrPermissions.Leaves.View),
 
         Def(IdentityPermissions.Roles.View, "Identity", "Roles", "View", "عرض الأدوار"),
         Def(IdentityPermissions.Roles.Create, "Identity", "Roles", "Create", "إنشاء دور"),

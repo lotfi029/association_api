@@ -19,9 +19,17 @@ namespace Hr.Contracts.Events;
 /// Payloads are IDs only - matches this project's own architectural rule ("integration event
 /// payloads: IDs and primitives only").
 /// </para>
+/// <para>
+/// HR-REDESIGN (2026-11): the leave feature is removed and nothing publishes these any more. The
+/// types stay compiled (K0: an outbox row stores the assembly-qualified name; never delete,
+/// rename or move a shipped event type).
+/// </para>
 /// </summary>
+[Obsolete("The leave feature was removed (HR-REDESIGN); kept only so stored outbox rows still resolve.")]
 public sealed record LeaveApproved(Guid EventId, DateTimeOffset OccurredAtUtc, Guid LeaveRequestId, Guid EmployeeId) : IIntegrationEvent;
 
+[Obsolete("The leave feature was removed (HR-REDESIGN); kept only so stored outbox rows still resolve.")]
 public sealed record LeaveRejected(Guid EventId, DateTimeOffset OccurredAtUtc, Guid LeaveRequestId, Guid EmployeeId) : IIntegrationEvent;
 
+[Obsolete("The leave feature was removed (HR-REDESIGN); kept only so stored outbox rows still resolve.")]
 public sealed record LeaveCancelled(Guid EventId, DateTimeOffset OccurredAtUtc, Guid LeaveRequestId, Guid EmployeeId) : IIntegrationEvent;

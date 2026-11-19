@@ -104,7 +104,8 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
     // adding (K0/K2's own precedent, SEC-2's own "ScopedSetTypeNames matched by simple name"
     // warning) - none found.
     private static readonly ImmutableHashSet<string> ScopedSetTypeNames = ImmutableHashSet.Create(
-        "Employee", "LeaveRequest", "EmployeeLeaveEntitlement",
+        // HR-REDESIGN: LeaveRequest / EmployeeLeaveEntitlement left with the leave feature.
+        "Employee",
         // INV3-P3: the V3 engine and documents (StockBalance, StockLedgerEntry, StockDocument) replace the INV2 engine and documents.
         "StockBalance", "StockLedgerEntry", "StockDocument",
         // KV2-K2: KitchenStock / KitchenStockTransaction / KitchenDelivery / ProductionPlan / ProductionOrder /

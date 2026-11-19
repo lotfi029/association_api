@@ -33,15 +33,6 @@ internal static class SettingKeys
     /// (<c>.pdf,.jpg,.jpeg,.png</c>) - comma-separated, applies to contracts only.</summary>
     public const string FilesAllowedExtensions = "Files.AllowedExtensions";
 
-    /// <summary>LEAVE-2/C1: the longest single hourly-permission request, in hours. No WBF
-    /// equivalent - a new policy for the rebuilt leave domain, per the owner's own spec.</summary>
-    public const string LeavePermissionMaxHoursPerRequest = "Leave.Permission.MaxHoursPerRequest";
-
-    /// <summary>LEAVE-2/C1: total hourly-permission hours an employee may use per calendar
-    /// month.</summary>
-    public const string LeavePermissionMaxHoursPerMonth = "Leave.Permission.MaxHoursPerMonth";
-
-    /// <summary>LEAVE-2/C1: the annual entitlement applied to every employee who has no
-    /// <see cref="EmployeeLeaveEntitlement"/> row of their own for the year in question.</summary>
-    public const string LeaveAnnualDefaultDays = "Leave.Annual.DefaultDays";
+    // HR-REDESIGN (2026-11): the three Leave.* keys left with the leave feature; their rows stay
+    // in hr.Settings (BR-007), nothing reads them.
 }
