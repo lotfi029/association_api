@@ -20,9 +20,7 @@ internal sealed class UpdateEmployeeValidator : AbstractValidator<UpdateEmployee
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.FirstNameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.LastNameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.JobTitleId).GreaterThan(0);
         RuleFor(c => c.DepartmentId).NotEmpty();
-        RuleFor(c => c.ContractTypeId).GreaterThan(0);
         RuleFor(c => c.HireDate).NotEqual(default(DateOnly));
         RuleFor(c => c.Notes).MaximumLength(1000);
         RuleFor(c => c.Email).EmailAddress().MaximumLength(256).When(c => !string.IsNullOrWhiteSpace(c.Email));
@@ -65,10 +63,10 @@ internal sealed class UpdateEmployeeHandler(HrDbContext db, ICurrentUser current
             return Result.Failure(EmployeeErrors.NotFound);
         }
 
-        // RV6 (HR-M5/M6): the lookups exist (and, when changed, are active); the email is unused by anyone else.
+        // RV6 (HR-M5/M6): the department exists (and, when changed, is active); the email is unused by anyone else.
         Result references = await EmployeeReferenceRules.CheckAsync(
-            db, db.Users, employee.Id, command.DepartmentId, command.JobTitleId, command.ContractTypeId, command.Email,
-            (employee.DepartmentId, employee.JobTitleId, employee.ContractTypeId), ct);
+            db, db.Users, employee.Id, command.DepartmentId, command.Email,
+            employee.DepartmentId, ct);
         if (references.IsFailure)
         {
             return references;
@@ -81,7 +79,7 @@ internal sealed class UpdateEmployeeHandler(HrDbContext db, ICurrentUser current
         {
             Result updateResult = employee.Update(
                 command.FirstNameAr, command.LastNameAr,
-                command.JobTitleId, command.DepartmentId, command.ContractTypeId, command.HireDate,
+                command.DepartmentId, command.HireDate,
                 command.Notes, command.Email, command.PhoneNumber, command.DateOfBirth, command.Address,
                 regenerateUserName, userNameRetrySuffix);
             if (updateResult.IsFailure)

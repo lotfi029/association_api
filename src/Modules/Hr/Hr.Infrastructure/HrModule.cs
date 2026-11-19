@@ -102,7 +102,7 @@ internal sealed class HrModule : IModule
 
     /// <summary>
     /// Order matters and mirrors Association's own `MigrationRunner` sequence: lookups before the
-    /// admin user (its Department/JobTitle/ContractType FKs are non-nullable), roles before role
+    /// admin user (its Department FK is non-nullable), roles before role
     /// claims (need the role rows to attach claims to) and before the admin user (needs the Admin
     /// role to assign). Settings has no dependency on anything else here.
     /// <para>

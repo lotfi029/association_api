@@ -17,8 +17,8 @@ namespace Hr.Infrastructure.Seeding;
 /// The first login this database ever gets. Ported from Association's own `AdminSeeder.cs` with
 /// one deliberate, security-motivated divergence - see the password section below - everything
 /// else (which lookup rows it depends on, the role assignment, the idempotency shape) matches.
-/// Runs after <see cref="LookupSeeder"/> (needs a real Department/JobTitle/ContractType row -
-/// <see cref="Employee"/>'s FKs to all three are non-nullable) and after <see cref="RoleSeeder"/>
+/// Runs after <see cref="LookupSeeder"/> (needs a real Department row -
+/// <see cref="Employee"/>'s department FK is non-nullable) and after <see cref="RoleSeeder"/>
 /// (needs the Admin role to exist to assign it).
 /// <para>
 /// <b>No committed fallback password.</b> Association's own seeder falls back to a hardcoded
@@ -60,8 +60,6 @@ internal static class AdminSeeder
         }
 
         Department department = await db.Departments.FirstAsync(d => d.NameAr == "الإدارة العامة", ct);
-        JobTitle jobTitle = await db.JobTitles.FirstAsync(j => j.NameAr == "مدير النظام", ct);
-        ContractType contractType = await db.ContractTypes.FirstAsync(c => c.NameAr == "دوام كامل", ct);
         DateTimeOffset now = timeProvider.GetUtcNow(); // RV6 (HR-L5): TimeProvider, not DateTime.UtcNow
 
         // RV6 (HR-L5): one transaction - create, grant and the Admin role commit together or not at all. Before, a failed
@@ -73,9 +71,7 @@ internal static class AdminSeeder
             firstNameAr: "مدير",
             lastNameAr: "النظام",
             nationalId: "00000000000000",
-            jobTitleId: jobTitle.Id,
             departmentId: department.Id,
-            contractTypeId: contractType.Id,
             hireDate: OrganizationCalendar.ToLocalDate(now),
             notes: null,
             email: "admin@local",

@@ -182,28 +182,6 @@ namespace Hr.Infrastructure.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Hr.Domain.ContractType", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("NameAr")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .UseCollation("ar_eg_icu");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("contract_types", "hr");
-                });
-
             modelBuilder.Entity("Hr.Domain.Department", b =>
                 {
                     b.Property<Guid>("Id")
@@ -355,9 +333,6 @@ namespace Hr.Infrastructure.Persistence.Migrations
                         .IsConcurrencyToken()
                         .HasColumnType("text");
 
-                    b.Property<int>("ContractTypeId")
-                        .HasColumnType("integer");
-
                     b.Property<DateOnly?>("DateOfBirth")
                         .HasColumnType("date");
 
@@ -390,9 +365,6 @@ namespace Hr.Infrastructure.Persistence.Migrations
 
                     b.Property<DateOnly>("HireDate")
                         .HasColumnType("date");
-
-                    b.Property<int>("JobTitleId")
-                        .HasColumnType("integer");
 
                     b.Property<DateTimeOffset?>("LastLoginAt")
                         .HasColumnType("timestamp with time zone");
@@ -459,16 +431,12 @@ namespace Hr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ContractTypeId");
-
                     b.HasIndex("DepartmentId");
 
                     b.HasIndex("EmployeeNumber")
                         .IsUnique();
 
                     b.HasIndex("EmploymentStatus");
-
-                    b.HasIndex("JobTitleId");
 
                     b.HasIndex("NationalId")
                         .IsUnique();
@@ -610,28 +578,6 @@ namespace Hr.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("user_permission_overrides", "hr");
-                });
-
-            modelBuilder.Entity("Hr.Domain.JobTitle", b =>
-                {
-                    b.Property<int>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("integer");
-
-                    NpgsqlPropertyBuilderExtensions.UseIdentityByDefaultColumn(b.Property<int>("Id"));
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("NameAr")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .UseCollation("ar_eg_icu");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("job_titles", "hr");
                 });
 
             modelBuilder.Entity("Hr.Domain.Setting", b =>
@@ -779,29 +725,13 @@ namespace Hr.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Hr.Domain.Identity.Employee", b =>
                 {
-                    b.HasOne("Hr.Domain.ContractType", "ContractType")
-                        .WithMany()
-                        .HasForeignKey("ContractTypeId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("Hr.Domain.Department", "Department")
                         .WithMany()
                         .HasForeignKey("DepartmentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
-                    b.HasOne("Hr.Domain.JobTitle", "JobTitle")
-                        .WithMany()
-                        .HasForeignKey("JobTitleId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("ContractType");
-
                     b.Navigation("Department");
-
-                    b.Navigation("JobTitle");
                 });
 
             modelBuilder.Entity("Hr.Domain.Identity.PasswordHistoryEntry", b =>

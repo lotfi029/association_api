@@ -45,9 +45,7 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
         string firstNameAr,
         string lastNameAr,
         string nationalId,
-        int jobTitleId,
         Guid departmentId,
-        int contractTypeId,
         DateOnly hireDate,
         string? notes,
         string? email,
@@ -90,9 +88,7 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
             FirstNameAr = firstNameAr,
             LastNameAr = lastNameAr,
             NationalId = nationalId,
-            JobTitleId = jobTitleId,
             DepartmentId = departmentId,
-            ContractTypeId = contractTypeId,
             HireDate = hireDate,
             DateOfBirth = dateOfBirth,
             EmploymentStatus = EmploymentStatus.Active,
@@ -133,9 +129,7 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
     public Result Update(
         string firstNameAr,
         string lastNameAr,
-        int jobTitleId,
         Guid departmentId,
-        int contractTypeId,
         DateOnly hireDate,
         string? notes,
         string? email,
@@ -162,9 +156,7 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
 
         FirstNameAr = firstNameAr;
         LastNameAr = lastNameAr;
-        JobTitleId = jobTitleId;
         DepartmentId = departmentId;
-        ContractTypeId = contractTypeId;
         HireDate = hireDate;
         Notes = notes;
         Email = email;
@@ -260,9 +252,7 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
     public string FirstNameAr { get; private set; } = null!;
     public string LastNameAr { get; private set; } = null!;
     public string NationalId { get; private set; } = null!;
-    public int JobTitleId { get; private set; }
     public Guid DepartmentId { get; private set; }
-    public int ContractTypeId { get; private set; }
     public DateOnly HireDate { get; private set; }
     public DateOnly? TerminationDate { get; private set; }
 
@@ -291,8 +281,6 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
     public Guid? ProfileImageFileId { get; private set; }
 
     public Department Department { get; private set; } = null!;
-    public JobTitle JobTitle { get; private set; } = null!;
-    public ContractType ContractType { get; private set; } = null!;
 
     /// <summary>
     /// FR-EMP-006: legal transitions are Active&lt;-&gt;Inactive, Active&lt;-&gt;Suspended, any-&gt;Terminated.
