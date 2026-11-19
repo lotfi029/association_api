@@ -109,10 +109,8 @@ export default async function fix1(f) {
     const mgr = roleUser('Manager');
     const dept = (await api('POST', '/api/departments', admin, { code: `KP7${f.tag}`.slice(0, 20), nameAr: `KPROOF-قسم ${f.tag}` }, [201])).id;
     await api('PUT', `/api/departments/${dept}/manager`, admin, { managerId: mgr.id }, [204]);
-    const jobTitle = (await api('GET', '/api/job-titles', admin)).find((j) => j.isActive);
-    const contractType = (await api('GET', '/api/contract-types', admin)).find((c) => c.isActive);
     const nid = `290010101${Date.now().toString().slice(-4)}5`; // 2|900101|01 (Cairo)|NNNN|5
-    const emp = (await api('POST', '/api/employees', admin, { firstNameAr: 'KPROOF', lastNameAr: `طاهي القسم ${f.tag}`, nationalId: nid, jobTitleId: jobTitle.id, departmentId: dept, contractTypeId: contractType.id, hireDate: '2026-01-01', notes: 'KPROOF', email: null }, [201])).id;
+    const emp = (await api('POST', '/api/employees', admin, { firstNameAr: 'KPROOF', lastNameAr: `طاهي القسم ${f.tag}`, nationalId: nid, departmentId: dept, hireDate: '2026-01-01', notes: 'KPROOF', email: null }, [201])).id;
     await api('POST', `/api/kitchens/${kitchen}/staff`, admin, { employeeId: emp });
     const mt = await userToken(admin, mgr);
     const dm = await api('GET', '/api/kitchen/staff-dashboard', mt);

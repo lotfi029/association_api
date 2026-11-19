@@ -124,6 +124,8 @@ internal sealed class HrModule : IModule
         await LookupSeeder.SeedAsync(db, ct);
         await RoleSeeder.SeedAsync(roleManager, ct);
         await RoleClaimSeeder.SeedAsync(db, roleManager, registry, ct);
+        await HrRedesignCleanupSeeder.SeedAsync(
+            db, timeProvider, services.GetRequiredService<ILoggerFactory>().CreateLogger("Hr.Seeding.HrRedesignCleanup"), ct);
         await InventoryRoleSeeder.SeedAsync(
             db, roleManager, registry, timeProvider, services.GetRequiredService<ILoggerFactory>().CreateLogger("Hr.Seeding.InventoryRoles"), ct);
         await KitchenRoleSeeder.SeedAsync(

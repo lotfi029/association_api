@@ -118,10 +118,8 @@ export function sqlScript(text) {
 export async function employeeRefs(admin) {
   const departments = await api('GET', '/api/departments', admin);
   const department = departments.find((d) => d.code === USERS.departmentCode && d.isActive) ?? departments.find((d) => d.isActive);
-  const jobTitle = (await api('GET', '/api/job-titles', admin)).find((j) => j.isActive);
-  const contractType = (await api('GET', '/api/contract-types', admin)).find((c) => c.isActive);
-  if (!department || !jobTitle || !contractType) fail('no active department / job title / contract type for a kproof employee');
-  return { department, jobTitle, contractType };
+  if (!department) fail('no active department for a kproof employee');
+  return { department };
 }
 
 /** Finds (by e-mail, then national id) or creates the users.json employee, and gives it its role. Returns { id, userName }. */
@@ -132,7 +130,7 @@ export async function ensureUser(admin, userName) {
     const refs = await employeeRefs(admin);
     await api('POST', '/api/employees', admin, {
       firstNameAr: u.firstNameAr, lastNameAr: u.lastNameAr,
-      nationalId: u.nationalId, jobTitleId: refs.jobTitle.id, departmentId: refs.department.id, contractTypeId: refs.contractType.id,
+      nationalId: u.nationalId, departmentId: refs.department.id,
       hireDate: USERS.hireDate, notes: 'KPROOF finance user', email: u.email,
     }, [201]);
     row = sql1(`select "Id", "UserName" from hr."AspNetUsers" where lower("Email") = lower('${u.email}') limit 1`);

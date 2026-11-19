@@ -10,7 +10,8 @@ namespace Hr.Infrastructure.Seeding;
 /// Leave/Smtp/Inventory, none of which any handler in this repository reads (those modules are
 /// out of scope). Seeding a key nothing consumes is dead weight a later session would have to
 /// notice and explain, not a harmless port. HR-REDESIGN: the three <c>Leave</c> keys are no longer
-/// seeded (the leave feature is removed); existing rows stay.
+/// seeded (the leave feature is removed), nor the three <c>Files</c> keys (employee files are
+/// removed); existing rows stay.
 /// </summary>
 internal static class SettingsSeeder
 {
@@ -28,26 +29,11 @@ internal static class SettingsSeeder
             (SettingKeys.PermissionsExpiringSoonDays, "7"),
         ];
 
-        (string Key, string Value)[] fileDefaults =
-        [
-            (SettingKeys.FilesProfileImageMaxMb, "2"),
-            (SettingKeys.FilesMaxSizeMb, "10"),
-            (SettingKeys.FilesAllowedExtensions, ".pdf,.jpg,.jpeg,.png"),
-        ];
-
         foreach ((string key, string value) in defaults)
         {
             if (!await db.Settings.AnyAsync(s => s.Key == key, ct))
             {
                 db.Settings.Add(Setting.Seed(key, value, "Security").ValueOrThrow());
-            }
-        }
-
-        foreach ((string key, string value) in fileDefaults)
-        {
-            if (!await db.Settings.AnyAsync(s => s.Key == key, ct))
-            {
-                db.Settings.Add(Setting.Seed(key, value, "Files").ValueOrThrow());
             }
         }
 

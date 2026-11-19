@@ -19,14 +19,12 @@ run(async () => {
   let employee = await findEmployee(admin, USER);
   if (!employee) {
     const department = (await call('GET', '/api/departments', { token: admin })).find((d) => d.code === 'ADM' && d.isActive);
-    const jobTitle = (await call('GET', '/api/job-titles', { token: admin })).find((j) => j.isActive);
-    const contractType = (await call('GET', '/api/contract-types', { token: admin })).find((c) => c.isActive);
-    if (!department || !jobTitle || !contractType) fail('department ADM / a job title / a contract type missing');
+    if (!department) fail('department ADM missing');
     const created = await call('POST', '/api/employees', {
       token: admin,
       body: {
-        firstNameAr: USER.firstNameAr, lastNameAr: USER.lastNameAr, nationalId: USER.nationalId, jobTitleId: jobTitle.id,
-        departmentId: department.id, contractTypeId: contractType.id, hireDate: '2026-01-01', notes: 'LR Z: Beneficiaries.View only', email: USER.email,
+        firstNameAr: USER.firstNameAr, lastNameAr: USER.lastNameAr, nationalId: USER.nationalId,
+        departmentId: department.id, hireDate: '2026-01-01', notes: 'LR Z: Beneficiaries.View only', email: USER.email,
       },
     });
     employee = await call('GET', `/api/employees/${created.id}`, { token: admin });

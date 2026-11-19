@@ -1,4 +1,5 @@
-// RV1 (API review): HR privilege and scope - HR-H1, H2, H3, M1, M2, M3, M4. One case per finding; each shows the exploit
+// RV1 (API review): HR privilege and scope - HR-H1, H2, M2, M3. HR-REDESIGN (2026-11): the leave proofs (H3, M1, M4)
+// were removed with the leave feature. One case per finding; each shows the exploit
 // failing with its status and code, and the legitimate path still working. Fresh KPROOF-RV employees per run (rvlib.mjs).
 
 import { adminToken, api, dayOffset, eq, log, ok, request, roleUser, sql, sql1, suite, tempPassword, userToken } from './lib.mjs';
@@ -12,16 +13,6 @@ const realAdminId = () => {
   const name = process.env.AMS_ADMIN_USER ?? 'admin@local';
   return sql1(`select "Id" from hr."AspNetUsers" where lower("UserName") = lower('${name}') or lower("Email") = lower('${name}') limit 1`);
 };
-
-/** An unpaid leave (no entitlement cap) created by HR for `employeeId`; approved when `approve` is set. */
-async function leaveFor(hr, employeeId, offset, approve = false) {
-  const date = dayOffset(offset);
-  const id = (await api('POST', '/api/leaves/requests/for-employee', hr, {
-    employeeId, kind: 'UnpaidVacation', startDate: date, endDate: date, startTime: null, endTime: null, reason: 'KPROOF RV1',
-  }, [201])).id;
-  if (approve) await api('POST', `/api/leaves/requests/${id}/approve`, hr, undefined, [204]);
-  return id;
-}
 
 export default async function rv1(f) {
   const s = suite('rv1');
@@ -55,27 +46,6 @@ export default async function rv1(f) {
     // Legitimate: a plain employee (Employee + Manager, both within HR's own permissions).
     await api('POST', `/api/employees/${target.id}/password-reset`, hr, { newPassword: tempPassword() }, [204]);
     eq(sql1(`select "MustChangePassword" from hr."AspNetUsers" where "Id"='${target.id}'`), 't', 'reset forces a change');
-  });
-
-  await s.proof(3, 'HR-H3 an Employee cancelling a colleague\'s approved leave gets 404; the department manager can cancel in scope', async () => {
-    const dept = await newDepartment(admin, 'H3');
-    const owner = await newUser(admin, 'owner', ['Employee'], { departmentId: dept });
-    const colleague = await newUser(admin, 'colleague', ['Employee'], { departmentId: dept });
-    const manager = await newUser(admin, 'manager', ['Manager', 'Employee']);
-    await setManager(admin, dept, manager.id);
-    const managerToken = await userToken(admin, manager); // the manager assignment bumped the stamp
-    const leave1 = await leaveFor(hr, owner.id, 40, true);
-    const leave2 = await leaveFor(hr, owner.id, 41, true);
-    await expectError('POST', `/api/leaves/requests/${leave1}/cancel`, colleague.token, { reason: 'RV1 exploit' }, 404, 'Leave.NotFound');
-    eq(sql1(`select "Status" from hr.leave_requests where "Id"='${leave1}'`), 2, 'still Approved');
-    // A manager of ANOTHER department (Manager + Employee = {Manager, Employee}, was org-wide before N7) gets 404 too.
-    const otherManager = await newUser(admin, 'othermgr', ['Manager', 'Employee'], { departmentId: await newDepartment(admin, 'H3b') });
-    await setManager(admin, sql1(`select "DepartmentId" from hr."AspNetUsers" where "Id"='${otherManager.id}'`), otherManager.id);
-    await expectError('POST', `/api/leaves/requests/${leave1}/cancel`, await userToken(admin, otherManager), { reason: 'RV1 exploit' }, 404, 'Leave.NotFound');
-    // Legitimate: the owner's manager; HR (org-wide) too.
-    await api('POST', `/api/leaves/requests/${leave1}/cancel`, managerToken, { reason: 'RV1 manager' }, [204]);
-    await api('POST', `/api/leaves/requests/${leave2}/cancel`, hr, { reason: 'RV1 HR' }, [204]);
-    eq(sql(`select "Status" from hr.leave_requests where "Id" in ('${leave1}','${leave2}') order by "Status"`), '4\n4', 'both Cancelled');
   });
 
   await s.proof(4, 'HR-M2 an implied deny on the last AssignPermissions holder gets 409; a deny that leaves a holder still works', async () => {
@@ -112,8 +82,8 @@ export default async function rv1(f) {
     }
     // Legitimate: with the other holders back, an implied deny on one of them passes (a holder remains), then is reset.
     const victim = await newUser(admin, 'm2victim', ['Employee']);
-    await api('POST', `/api/employees/${victim.id}/permissions/deny`, hr, { permission: 'HR.Leaves.Request', reason: 'RV1 legit', expiresAt: null }, [204]);
-    await api('DELETE', `/api/employees/${victim.id}/permissions/HR.Leaves.Request`, hr, undefined, [204]);
+    await api('POST', `/api/employees/${victim.id}/permissions/deny`, hr, { permission: 'HR.Employees.View', reason: 'RV1 legit', expiresAt: null }, [204]);
+    await api('DELETE', `/api/employees/${victim.id}/permissions/HR.Employees.View`, hr, undefined, [204]);
   });
 
   await s.proof(5, 'HR-M3 removing a role kills the live token on the next request (401); adding one does not', async () => {
@@ -125,36 +95,8 @@ export default async function rv1(f) {
     eq((await request('GET', '/api/employees/me', { token: u.token })).status, 401, 'token after a role removal');
     // Deny kills the fresh token too.
     const t2 = await userToken(admin, u);
-    await api('POST', `/api/employees/${u.id}/permissions/deny`, admin, { permission: 'HR.Leaves.Approve', reason: 'RV1 M3', expiresAt: null }, [204]);
+    await api('POST', `/api/employees/${u.id}/permissions/deny`, admin, { permission: 'HR.Employees.View', reason: 'RV1 M3', expiresAt: null }, [204]);
     eq((await request('GET', '/api/employees/me', { token: t2 })).status, 401, 'token after a deny');
-  });
-
-  await s.proof(6, 'HR-M4 kind "99" gets 400 (request and create-for-employee); the DB CHECK backs it', async () => {
-    const date = dayOffset(60);
-    await expectError('POST', '/api/leaves/requests/for-employee', hr, { employeeId: target.id, kind: '99', startDate: date, endDate: date, startTime: null, endTime: null, reason: 'RV1' }, 400);
-    const self = await newUser(admin, 'kind', ['Employee']);
-    await expectError('POST', '/api/leaves/requests', self.token, { employeeId: self.id, kind: '99', startDate: date, endDate: date, startTime: null, endTime: null, reason: 'RV1' }, 400);
-    const check = sql1(`select count(*) from pg_constraint where conname in ('ck_leave_requests_kind','ck_leave_requests_status')`);
-    eq(check, 2, 'CHECK constraints present');
-    await api('POST', '/api/leaves/requests', self.token, { employeeId: self.id, kind: 'UnpaidVacation', startDate: date, endDate: date, startTime: null, endTime: null, reason: 'RV1' }, [201]);
-  });
-
-  await s.proof(7, 'HR-M1 a parallel approve and reject: exactly one wins, one event', async () => {
-    const owner = await newUser(admin, 'race', ['Employee']);
-    const leave = await leaveFor(hr, owner.id, 70);
-    const second = admin; // a second approver session: the real Admin (holds Approve/Reject)
-    const [a, b] = await Promise.all([
-      attempt('POST', `/api/leaves/requests/${leave}/approve`, hr),
-      attempt('POST', `/api/leaves/requests/${leave}/reject`, second, { reason: 'RV1 race' }),
-    ]);
-    const wins = [a, b].filter((r) => r.status === 204).length;
-    eq(wins, 1, 'exactly one decision committed');
-    const loser = [a, b].find((r) => r.status !== 204);
-    ok(loser.status === 409, `loser status ${loser.status}`);
-    const status = sql1(`select "Status" from hr.leave_requests where "Id"='${leave}'`);
-    ok(status === '2' || status === '3', `final status ${status}`);
-    const events = sql1(`select count(*) from shared.outbox_messages where content::text like '%${leave}%' and (type like '%LeaveApproved%' or type like '%LeaveRejected%')`);
-    eq(events, 1, 'one decision event on the outbox');
   });
 
   return s.results;

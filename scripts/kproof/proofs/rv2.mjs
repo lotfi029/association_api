@@ -43,18 +43,16 @@ export default async function rv2(f) {
     poison = sql1(`insert into shared.outbox_messages (id, type, content, occurred_utc, attempts)
       values (gen_random_uuid(), '${POISON_TYPE}', '{}', now() - interval '1 hour', 0) returning id`);
     log(`  poison row ${poison} (oldest pending: occurred one hour ago)`);
-    // A real event after it: an approved leave publishes LeaveApproved (zero consumers - processed on the first pass).
+    // A real event after it: creating an employee publishes EmployeeHired (zero consumers - processed on the first pass).
+    // HR-REDESIGN: was an approved leave (LeaveApproved), removed with the leave feature.
     const emp = await newEmployee(admin, 'rv2event');
-    const date = dayOffset(80);
-    const leave = (await api('POST', '/api/leaves/requests/for-employee', hr, { employeeId: emp.id, kind: 'UnpaidVacation', startDate: date, endDate: date, startTime: null, endTime: null, reason: 'KPROOF RV2' }, [201])).id;
-    await api('POST', `/api/leaves/requests/${leave}/approve`, hr, undefined, [204]);
     const deadline = Date.now() + 90000;
     let processed = '';
     while (Date.now() < deadline && !processed) {
-      processed = sql1(`select processed_utc from shared.outbox_messages where content::text like '%${leave}%' and type like '%LeaveApproved%' and processed_utc is not null`);
+      processed = sql1(`select processed_utc from shared.outbox_messages where content::text like '%${emp.id}%' and type like '%EmployeeHired%' and processed_utc is not null`);
       if (!processed) { await nudge(); await sleep(2000); }
     }
-    ok(processed, 'the later LeaveApproved event was processed (the poison row no longer blocks the sweep)');
+    ok(processed, 'the later EmployeeHired event was processed (the poison row no longer blocks the sweep)');
     const [attempts, error, next] = sql1(`select attempts, error, next_attempt_utc from shared.outbox_messages where id='${poison}'`).split(' | ');
     ok(Number(attempts) >= 1, `poison attempts ${attempts}`);
     ok(error && error.includes('Unresolvable outbox event type'), `poison error «${error}»`);

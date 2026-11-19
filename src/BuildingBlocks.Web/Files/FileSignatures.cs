@@ -5,8 +5,8 @@ namespace BuildingBlocks.Web.Files;
 /// <summary>
 /// Finance F3 (R12): the pure part of Hr's H13 upload check, promoted so every module's upload shares ONE magic-byte test -
 /// a file whose bytes do not match its claimed extension (an <c>.exe</c> renamed <c>.pdf</c>) fails on content, not on the
-/// extension string. Moved byte-for-byte from <c>Hr.Application.Features.Employees.FileValidation</c> (which now delegates
-/// here); the size and extension limits stay settings-driven in each module (<c>hr.settings</c>, <c>fin.Settings</c>).
+/// extension string. Moved byte-for-byte from <c>Hr.Application.Features.Employees.FileValidation</c> (removed with HR
+/// employee files, HR-REDESIGN); the size and extension limits stay settings-driven in each module (<c>hr.settings</c>, <c>fin.Settings</c>).
 /// </summary>
 public static class FileSignatures
 {

@@ -91,8 +91,8 @@ export async function roleOnlyUser(admin, role, key) {
   if (!row) {
     const refs = await employeeRefs(admin);
     await api('POST', '/api/employees', admin, {
-      firstNameAr: 'KPROOF', lastNameAr: `ويب ${key}`, nationalId: freshNationalId(), jobTitleId: refs.jobTitle.id,
-      departmentId: refs.department.id, contractTypeId: refs.contractType.id, hireDate: '2026-01-01', notes: 'KPROOF INV3-W role-only user', email,
+      firstNameAr: 'KPROOF', lastNameAr: `ويب ${key}`, nationalId: freshNationalId(),
+      departmentId: refs.department.id, hireDate: '2026-01-01', notes: 'KPROOF INV3-W role-only user', email,
     }, [201]);
     row = sql1(`select "Id" || ' | ' || "UserName" from hr."AspNetUsers" where lower("Email") = lower('${email}') limit 1`);
   }

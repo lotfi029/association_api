@@ -54,21 +54,19 @@ export default async function rv6(f) {
   const s = suite('rv6');
   const { admin } = await refreshTokens(f); // the fixture tokens are past their 15-minute life by now
   const refs = {
-    jobTitle: (await api('GET', '/api/job-titles', admin)).find((j) => j.isActive).id,
-    contractType: (await api('GET', '/api/contract-types', admin)).find((c) => c.isActive).id,
     department: (await api('GET', '/api/departments', admin)).find((d) => d.isActive).id,
   };
   let n = 0;
   const employeeBody = (over = {}) => {
     n += 1;
     return {
-      firstNameAr: 'KPROOF-RV6', lastNameAr: `موظف ${f.tag}-${n}`, nationalId: freshNationalId(), jobTitleId: refs.jobTitle, departmentId: refs.department, contractTypeId: refs.contractType,
+      firstNameAr: 'KPROOF-RV6', lastNameAr: `موظف ${f.tag}-${n}`, nationalId: freshNationalId(), departmentId: refs.department,
       hireDate: '2026-01-01', notes: 'KPROOF RV6', email: null, phoneNumber: null, dateOfBirth: null, address: null, ...over,
     };
   };
   const updateBody = (body, over = {}) => ({
     firstNameAr: body.firstNameAr, lastNameAr: body.lastNameAr,
-    jobTitleId: body.jobTitleId, departmentId: body.departmentId, contractTypeId: body.contractTypeId, hireDate: body.hireDate,
+    departmentId: body.departmentId, hireDate: body.hireDate,
     notes: body.notes, email: body.email, phoneNumber: null, dateOfBirth: null, address: null, ...over,
   });
 
@@ -166,8 +164,6 @@ export default async function rv6(f) {
   });
 
   await s.proof(6, 'HR-M6: unknown or inactive references get 404/409 (never a 500); the global 23503 mapping is wired', async () => {
-    await expectError('POST', '/api/employees', admin, employeeBody({ jobTitleId: 2147480000 }), 404, 'JobTitle.NotFound');
-    await expectError('POST', '/api/employees', admin, employeeBody({ contractTypeId: 2147480000 }), 404, 'ContractType.NotFound');
     await expectError('POST', '/api/employees', admin, employeeBody({ departmentId: crypto.randomUUID() }), 404, 'Department.NotFound');
     const dept = await newDepartment(admin, 'RV6 غير نشط');
     const keepBody = employeeBody({ departmentId: dept });
@@ -222,15 +218,7 @@ export default async function rv6(f) {
     await api('PUT', `/api/departments/${dept}/manager`, admin, { managerId: active.id }, [204]);
   });
 
-  await s.proof(10, 'HR-L4: an empty start date or a span over 366 days is a 400, not a 500', async () => {
-    const emp = await newEmployee(admin, 'rv6-leave');
-    const body = (startDate, endDate) => ({ employeeId: emp.id, kind: 'UnpaidVacation', startDate, endDate, startTime: null, endTime: null, reason: 'KPROOF RV6' });
-    const long = await ams.request('POST', '/api/leaves/requests/for-employee', { token: admin, body: body(dayOffset(1), dayOffset(1 + 4000)) });
-    eq(long.status, 400, 'a 4000-day span');
-    const empty = await ams.request('POST', '/api/leaves/requests/for-employee', { token: admin, body: body('0001-01-01', dayOffset(1)) });
-    eq(empty.status, 400, 'default(DateOnly) start');
-    await api('POST', '/api/leaves/requests/for-employee', admin, body(dayOffset(2), dayOffset(2)), [201]);
-  });
+  // HR-REDESIGN (2026-11): proof 10 (HR-L4, leave date validation) was removed with the leave feature.
 
   await s.proof(11, 'HR-L5: EMP-0001 holds the Admin role and the boot repaired nothing (someone holds AssignPermissions)', async () => {
     eq(sql1(`select count(*) from hr."AspNetUserRoles" ur join hr."AspNetUsers" u on u."Id" = ur."UserId"

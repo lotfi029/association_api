@@ -5679,3 +5679,27 @@ Owner decisions (2026-11-18, project thread «Rework item creation and lendable 
 - **Attachments are optional:** `Lending.PledgeRequired` defaults to false (seeder and readers); migration
   `ItemAttrOptionalPledge` turned it, and `Inventory.RequireDistributionProof`, off on existing databases. Both stay
   switchable in the settings page.
+
+## HR-REDESIGN (HR keeps employees, departments, roles and permissions)
+
+Owner decisions (2026-11-19, project thread «Redesign HR and Identity»): D1 delete the listed features, D2 their data stays
+in the database, hidden from the app (BR-007), D3 the password-policy values are still enforced, D4/D5 are web-only. Branch
+`claude/project-thread-mnadrz` in both repos; release API and web together. Proofs in PROGRESS `## HR-REDESIGN`.
+
+- **Removed from the app:** leaves (all routes, handlers, the plan-end of LEAVE-2), job titles, contract types, the
+  password-policy routes (`/api/policy/password`), employee files (profile image and contracts), the `Identity.AccessPolicy.*`
+  constants. The LEAVE-2 / H9 / H13 / H14-H17 / FIX-1 D3 / FIX-3 F2 / FIX-4 text above is history.
+- **Unmap, never drop.** The entities are gone from the EF model; the three migrations (`HrRemoveLeaves`,
+  `HrRemoveJobTitlesContractTypes`, `HrRemoveEmployeeFilesAndPolicy`) have empty bodies except that `JobTitleId` and
+  `ContractTypeId` became nullable (new employees no longer fill them). Tables, rows, the files on disk and
+  `AspNetUsers.ProfileImageFileId` all stay.
+- **Password policy:** the `Security.Password*` settings rows are still seeded and still read by change/reset/grant; only the
+  page and its routes are gone. A value is changed in the database until a settings screen returns.
+- **Permissions:** catalog **197** (`HrPermissionSource.ExpectedCount` 22, 16 fewer than before). `Seed.HrRedesignCleanupV1`
+  (`HrRedesignCleanupSeeder`, after `RoleClaimSeeder`) deleted the 16 removed names (8 leave, 4 file, 2 password policy,
+  2 access policy) from role claims, user claims and overrides, once, logging the count per table - the FIX-5 rule for a
+  removed permission. Role claims: Admin 197, HR 15, Manager 1, Employee 0. Counts live in `lib.mjs`, `cloud-verify.sh`,
+  `cloud-fresh-check.sh`, `deploy/migrate/expect.env`.
+- **Event types stay** (K0): the leave integration events are `[Obsolete]`, never deleted. Their resx entries stay too.
+- **Proofs that used removed routes** (rv1 3/6/7, rv6 10, the job-title / contract-type refs in the fixtures) were removed or
+  moved to employee routes; `da1` 7 now expects no HR leave activity.

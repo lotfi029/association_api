@@ -16,19 +16,6 @@ public static class IdentityPermissions
         public const string AssignPermissions = "Identity.Roles.AssignPermissions";
     }
 
-    public static class PasswordPolicy
-    {
-        public const string View = "Identity.PasswordPolicy.View";
-        public const string Update = "Identity.PasswordPolicy.Update";
-    }
-
-    /// <summary>Was <c>HR.AccessConfig.*</c> in Association - renamed because login access
-    /// policy is not an HR concept, and the rename costs nothing while the catalog is being
-    /// reseeded anyway (no permission-catalog table survives the H1 scope trim to carry the old
-    /// name forward).</summary>
-    public static class AccessPolicy
-    {
-        public const string View = "Identity.AccessPolicy.View";
-        public const string Update = "Identity.AccessPolicy.Update";
-    }
+    // HR-REDESIGN (2026-11): Identity.PasswordPolicy.* and Identity.AccessPolicy.* are removed
+    // (owner decision). The password policy values stay in hr.Settings and are still enforced.
 }

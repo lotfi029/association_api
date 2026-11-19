@@ -4,7 +4,7 @@ using Hr.Contracts;
 namespace Hr.Infrastructure.Access;
 
 /// <summary>
-/// This module's 30 permission constants (HR-REDESIGN: down from 38, the leave constants removed - see
+/// This module's 22 permission constants (HR-REDESIGN: down from 38 - leaves, employee files and the policy permissions removed - see
 /// <see cref="HrPermissions"/>'s own doc comment), declared into the aggregated
 /// <see cref="PermissionRegistry"/> (N0.1 - promoted from this class's own former home as
 /// <c>PermissionRegistry</c>'s hardcoded constructor list). Registered as <c>IPermissionSource</c>
@@ -25,7 +25,7 @@ namespace Hr.Infrastructure.Access;
 /// </summary>
 internal sealed class HrPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 30;
+    public int ExpectedCount => 22;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -34,10 +34,6 @@ internal sealed class HrPermissionSource : IPermissionSource
         Def(HrPermissions.Employees.Update, "HR", "Employees", "Update", "تعديل بيانات موظف", impliedBy: HrPermissions.Employees.View),
         Def(HrPermissions.Employees.UpdateIdentity, "HR", "Employees", "UpdateIdentity", "تعديل الرقم القومي/رقم الموظف", isDangerous: true, impliedBy: HrPermissions.Employees.View),
         Def(HrPermissions.Employees.ChangeStatus, "HR", "Employees", "ChangeStatus", "تغيير حالة موظف", isDangerous: true, impliedBy: HrPermissions.Employees.View),
-        Def(HrPermissions.Employees.UploadProfileImage, "HR", "Employees", "UploadProfileImage", "رفع صورة شخصية", impliedBy: HrPermissions.Employees.View),
-        Def(HrPermissions.Employees.RemoveProfileImage, "HR", "Employees", "RemoveProfileImage", "حذف صورة شخصية", impliedBy: HrPermissions.Employees.View),
-        Def(HrPermissions.Employees.UploadContract, "HR", "Employees", "UploadContract", "رفع مستند العقد", impliedBy: HrPermissions.Employees.View),
-        Def(HrPermissions.Employees.RemoveContract, "HR", "Employees", "RemoveContract", "حذف مستند العقد", impliedBy: HrPermissions.Employees.View),
         Def(HrPermissions.Employees.GrantAccess, "HR", "Employees", "GrantAccess", "منح صلاحية الدخول", isDangerous: true, impliedBy: HrPermissions.Employees.View),
         Def(HrPermissions.Employees.RevokeAccess, "HR", "Employees", "RevokeAccess", "إلغاء صلاحية الدخول", isDangerous: true, impliedBy: HrPermissions.Employees.View),
         Def(HrPermissions.Employees.ResetPassword, "HR", "Employees", "ResetPassword", "إعادة تعيين كلمة المرور", isDangerous: true, impliedBy: HrPermissions.Employees.View),
@@ -55,12 +51,6 @@ internal sealed class HrPermissionSource : IPermissionSource
         Def(IdentityPermissions.Roles.Update, "Identity", "Roles", "Update", "تعديل دور", impliedBy: IdentityPermissions.Roles.View),
         Def(IdentityPermissions.Roles.Delete, "Identity", "Roles", "Delete", "حذف دور", isDangerous: true, impliedBy: IdentityPermissions.Roles.View),
         Def(IdentityPermissions.Roles.AssignPermissions, "Identity", "Roles", "AssignPermissions", "إسناد الصلاحيات لدور", isDangerous: true, impliedBy: IdentityPermissions.Roles.View),
-
-        Def(IdentityPermissions.PasswordPolicy.View, "Identity", "PasswordPolicy", "View", "عرض سياسة كلمة المرور"),
-        Def(IdentityPermissions.PasswordPolicy.Update, "Identity", "PasswordPolicy", "Update", "تعديل سياسة كلمة المرور", isDangerous: true, impliedBy: IdentityPermissions.PasswordPolicy.View),
-
-        Def(IdentityPermissions.AccessPolicy.View, "Identity", "AccessPolicy", "View", "عرض سياسة الدخول"),
-        Def(IdentityPermissions.AccessPolicy.Update, "Identity", "AccessPolicy", "Update", "تعديل سياسة الدخول", isDangerous: true, impliedBy: IdentityPermissions.AccessPolicy.View),
 
         Def(SettingsPermissions.View, "Settings", "Settings", "View", "عرض الإعدادات"),
         Def(SettingsPermissions.Update, "Settings", "Settings", "Update", "تعديل الإعدادات", isDangerous: true, impliedBy: SettingsPermissions.View),
