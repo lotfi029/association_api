@@ -28,7 +28,7 @@ internal sealed class GetLendingItemOverviewHandler(
 {
     public async Task<Result<LendingItemOverview>> HandleAsync(GetLendingItemOverviewQuery q, CancellationToken ct = default)
     {
-        var item = await db.Items.AsNoTracking().Where(i => i.Id == q.ItemId && i.IsLendable && !i.IsTemplate)
+        var item = await db.Items.AsNoTracking().Where(i => i.Id == q.ItemId && i.IsLendable)
             .Select(i => new { i.Id, i.Code, i.NameAr, i.ItemGroupId, i.DefaultLoanDays }).FirstOrDefaultAsync(ct);
         if (item is null)
         {

@@ -60,7 +60,7 @@ internal sealed class CreateProductionExtraHandler(
         }
 
         KitchenItemRef? item = (await stock.GetItemsAsync([command.ItemId], ct)).FirstOrDefault();
-        if (item is null || !item.IsActive || item.IsTemplate)
+        if (item is null || !item.IsActive)
         {
             return ExtraErrors.ProductInactive;
         }

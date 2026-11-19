@@ -274,7 +274,7 @@ internal sealed class GetLendingPeriodDefaultHandler(InventoryDbContext db) : IQ
         int? product = await db.Items.Where(p => q.ProductIds.Contains(p.Id) && p.DefaultLoanDays != null).MinAsync(p => p.DefaultLoanDays, ct);
         return Result.Success(new LendingPeriodDefault(
             product ?? setting, await InventorySettingsReader.GetIntAsync(db, SettingKeys.LendingDueSoonDays, 7, ct),
-            await InventorySettingsReader.GetBoolAsync(db, SettingKeys.LendingPledgeRequired, true, ct)));
+            await InventorySettingsReader.GetBoolAsync(db, SettingKeys.LendingPledgeRequired, false, ct)));
     }
 }
 

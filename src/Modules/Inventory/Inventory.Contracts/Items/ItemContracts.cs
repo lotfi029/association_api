@@ -7,8 +7,9 @@ public sealed record ItemSummary(
     Guid Id, string Code, string NameAr, Guid ItemGroupId, Guid StockUomId, string Kind, Guid? VariantOfId,
     bool IsLendable, int? DefaultLoanDays, string? Description, bool IsActive);
 
-/// <summary>INV3-UA: <see cref="IsUnit"/> appended (the template's unit attribute, U4).</summary>
-public sealed record ItemAttributeRef(Guid AttributeId, string NameAr, int SortOrder, bool IsUnit = false);
+/// <summary>INV3-UA: <see cref="IsUnit"/> appended (the template's unit attribute, U4). ITEM-ATTR: <see cref="InUse"/>
+/// appended - a variant holds a value of it, so it can't be removed from the item.</summary>
+public sealed record ItemAttributeRef(Guid AttributeId, string NameAr, int SortOrder, bool IsUnit = false, bool InUse = false);
 
 public sealed record ItemVariantValueRef(Guid AttributeId, string AttributeNameAr, Guid ValueId, string Value, string Code);
 
@@ -28,11 +29,20 @@ public sealed record GetItemsQuery(
 
 public sealed record GetItemQuery(Guid Id) : IQuery<ItemDetail>;
 
-/// <summary>A template lists the attributes its variants must set (at least one, at most one unit attribute - INV3-UA
-/// U4). Code empty = generated ITM-00001. INV3-UA (L1): a plain item or template can be created lendable.</summary>
+/// <summary>ITEM-ATTR: an item is created with its normal data; there is no "template" switch. Attributes given here (or
+/// added later, <see cref="AddItemAttributeCommand"/>) make it a template - at most 5, at most one unit attribute (INV3-UA
+/// U4). Code empty = generated ITM-00001. INV3-UA (L1): an item can be created lendable.</summary>
 public sealed record CreateItemCommand(
-    string? Code, string NameAr, Guid ItemGroupId, Guid StockUomId, bool IsTemplate, IReadOnlyList<Guid>? AttributeIds,
+    string? Code, string NameAr, Guid ItemGroupId, Guid StockUomId, IReadOnlyList<Guid>? AttributeIds,
     string? Description, bool IsLendable = false, int? DefaultLoanDays = null) : ICommand<Guid>;
+
+/// <summary>ITEM-ATTR: add an attribute to a plain item or a template at any time. A plain item becomes a template; it
+/// must hold no stock, no live lending unit and no open document line or purchase order line at that moment.</summary>
+public sealed record AddItemAttributeCommand(Guid ItemId, Guid AttributeId) : ICommand;
+
+/// <summary>ITEM-ATTR: remove an attribute no variant uses. A template left with no attribute and no variant is a plain
+/// item again.</summary>
+public sealed record RemoveItemAttributeCommand(Guid ItemId, Guid AttributeId) : ICommand;
 
 public sealed record UpdateItemCommand(Guid Id, string NameAr, Guid ItemGroupId, Guid StockUomId, string? Description) : ICommand;
 

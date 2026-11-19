@@ -37,14 +37,11 @@ internal sealed class CreateItemHandler(InventoryDbContext db) : ICommandHandler
             return Result.Failure<Guid>(masterError);
         }
 
+        // ITEM-ATTR: an item is a template when it names attributes - there is no separate «قالب بمتغيرات» choice.
         List<Guid> attributeIds = [.. (command.AttributeIds ?? []).Distinct()];
-        if (command.IsTemplate)
+        bool isTemplate = attributeIds.Count > 0;
+        if (isTemplate)
         {
-            if (attributeIds.Count == 0)
-            {
-                return Result.Failure<Guid>(ItemErrors.TemplateAttributesRequired);
-            }
-
             List<bool> picked = await db.ItemAttributes.Where(a => attributeIds.Contains(a.Id) && a.IsActive).Select(a => a.IsUnit).ToListAsync(ct);
             if (picked.Count != attributeIds.Count)
             {
@@ -56,10 +53,6 @@ internal sealed class CreateItemHandler(InventoryDbContext db) : ICommandHandler
             {
                 return Result.Failure<Guid>(ItemErrors.UnitAttributeDuplicate);
             }
-        }
-        else if (attributeIds.Count > 0)
-        {
-            return Result.Failure<Guid>(ItemErrors.VariantMissingAttribute);
         }
 
         // INV3-UA (L3): a lending item's stock unit takes no fractions - for a unit-attribute template this is its own default
@@ -77,7 +70,7 @@ internal sealed class CreateItemHandler(InventoryDbContext db) : ICommandHandler
             return Result.Failure<Guid>(ProductErrors.SkuTaken);
         }
 
-        Result<Item> created = (command.IsTemplate
+        Result<Item> created = (isTemplate
             ? Item.CreateTemplate(code, command.NameAr.Trim(), command.ItemGroupId, command.StockUomId, command.Description)
             : Item.CreatePlain(code, command.NameAr.Trim(), command.ItemGroupId, command.StockUomId, command.Description)).AddTo(db.Items);
         if (created.IsFailure)
@@ -233,6 +226,126 @@ internal sealed class SetItemActiveHandler(InventoryDbContext db) : ICommandHand
     }
 }
 
+internal sealed class AddItemAttributeValidator : AbstractValidator<AddItemAttributeCommand>
+{
+    public AddItemAttributeValidator() => RuleFor(c => c.AttributeId).NotEmpty().WithMessage("السمة مطلوبة.");
+}
+
+/// <summary>
+/// ITEM-ATTR (owner decision 2026-11-18): an attribute is added to an item at any time, stock on hand included, like an
+/// e-commerce option. The item is only marked as having attributes (<c>IsTemplate</c>); its stock, documents and history
+/// don't change, and it stays a normal stocked item (D4 "a template is never stocked" is retired). A variant takes no
+/// attribute of its own. The item rows are locked FOR UPDATE first.
+/// </summary>
+internal sealed class AddItemAttributeHandler(InventoryDbContext db) : ICommandHandler<AddItemAttributeCommand>
+{
+    public async Task<Result> HandleAsync(AddItemAttributeCommand command, CancellationToken ct = default)
+    {
+        await db.Database.SqlQuery<Guid>($"""
+            SELECT "Id" AS "Value" FROM inv."Items" WHERE "Id" = {command.ItemId} OR "VariantOfId" = {command.ItemId} ORDER BY "Id" FOR UPDATE
+            """).ToListAsync(ct);
+        Item? item = await db.Items.FirstOrDefaultAsync(i => i.Id == command.ItemId, ct);
+        if (item is null)
+        {
+            return ProductErrors.NotFound;
+        }
+
+        if (item.IsVariant)
+        {
+            return ItemErrors.VariantNoAttributes;
+        }
+
+        var attribute = await db.ItemAttributes.Where(a => a.Id == command.AttributeId && a.IsActive)
+            .Select(a => new { a.Id, a.IsUnit }).FirstOrDefaultAsync(ct);
+        if (attribute is null)
+        {
+            return ItemErrors.AttributeNotFound;
+        }
+
+        List<ItemTemplateAttribute> current = await db.ItemTemplateAttributes.Where(t => t.TemplateId == item.Id).ToListAsync(ct);
+        if (current.Any(t => t.AttributeId == attribute.Id))
+        {
+            return ItemErrors.AttributeAlreadyOnItem;
+        }
+
+        if (current.Count >= 5)
+        {
+            return ItemErrors.TooManyAttributes;
+        }
+
+        if (attribute.IsUnit && await ItemRules.HasUnitAttributeAsync(db, item.Id, ct))
+        {
+            return ItemErrors.UnitAttributeDuplicate;
+        }
+
+        // Nothing else changes: the item keeps its code, balance, movements, reorder levels and lending data.
+        if (!item.IsTemplate)
+        {
+            Result made = item.MakeTemplate();
+            if (made.IsFailure)
+            {
+                return made;
+            }
+        }
+
+        int order = current.Count == 0 ? 1 : current.Max(t => t.SortOrder) + 1;
+        Result<ItemTemplateAttribute> link = ItemTemplateAttribute.Create(item.Id, attribute.Id, order).AddTo(db.ItemTemplateAttributes);
+        if (link.IsFailure)
+        {
+            return link.Error;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+/// <summary>
+/// ITEM-ATTR: an attribute leaves an item while no variant uses it (Item.AttributeInUse). The last one leaving a template
+/// with no variants makes it a plain item again. Removing the link is a recorded BR-007 configuration exception.
+/// </summary>
+internal sealed class RemoveItemAttributeHandler(InventoryDbContext db) : ICommandHandler<RemoveItemAttributeCommand>
+{
+    public async Task<Result> HandleAsync(RemoveItemAttributeCommand command, CancellationToken ct = default)
+    {
+        await db.Database.SqlQuery<Guid>($"""
+            SELECT "Id" AS "Value" FROM inv."Items" WHERE "Id" = {command.ItemId} OR "VariantOfId" = {command.ItemId} ORDER BY "Id" FOR UPDATE
+            """).ToListAsync(ct);
+        Item? item = await db.Items.FirstOrDefaultAsync(i => i.Id == command.ItemId, ct);
+        if (item is null)
+        {
+            return ProductErrors.NotFound;
+        }
+
+        List<ItemTemplateAttribute> current = await db.ItemTemplateAttributes.Where(t => t.TemplateId == item.Id).ToListAsync(ct);
+        ItemTemplateAttribute? link = current.FirstOrDefault(t => t.AttributeId == command.AttributeId);
+        if (link is null)
+        {
+            return ItemErrors.AttributeNotOnItem;
+        }
+
+        bool inUse = await db.ItemVariantAttributes.AnyAsync(v => v.AttributeId == command.AttributeId
+            && db.Items.Any(i => i.Id == v.ItemId && i.VariantOfId == item.Id), ct);
+        if (inUse)
+        {
+            return ItemErrors.AttributeInUse;
+        }
+
+        db.ItemTemplateAttributes.Remove(link);
+        if (current.Count == 1 && !await db.Items.AnyAsync(v => v.VariantOfId == item.Id, ct))
+        {
+            Result plain = item.MakePlain();
+            if (plain.IsFailure)
+            {
+                return plain;
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
 internal sealed class SetItemLendableValidator : AbstractValidator<SetItemLendableCommand>
 {
     public SetItemLendableValidator() => RuleFor(c => c.DefaultLoanDays).NotNull().When(c => c.IsLendable).WithMessage("مدة الإعارة الافتراضية مطلوبة.")
@@ -378,11 +491,6 @@ internal sealed class SetReorderLevelHandler(InventoryDbContext db) : ICommandHa
         if (item is null)
         {
             return ProductErrors.NotFound;
-        }
-
-        if (item.IsTemplate)
-        {
-            return ItemErrors.IsTemplate;
         }
 
         if (!await db.Warehouses.AnyAsync(w => w.Id == command.WarehouseId, ct))

@@ -45,7 +45,7 @@ internal sealed record DocumentPlan(IReadOnlyList<PlannedMove> Moves, IReadOnlyD
 /// INV3 (plan §5, WORKFLOWS §6-§10), pure - no DbContext, no clock. Turns a document into stock moves, or the first rule
 /// it breaks. Used by submit / dispatch / receive and by the preview (the prototype's "effect on stock" panel).
 /// <list type="bullet">
-/// <item>Every type: at least one line; no template (<c>Item.IsTemplate</c>); an active item (not checked on a return);
+/// <item>Every type: at least one line (ITEM-ATTR: an item with attributes is stocked like any other); an active item (not checked on a return);
 /// whole numbers where the line unit or the stock unit takes no fractions (<c>Uom.FractionNotAllowed</c>).</item>
 /// <item>OB: one line per item (<c>Doc.DuplicateItem</c>); no ledger history in the warehouse
 /// (<c>OpeningBalance.ItemHasHistory</c>); a rate on every line; +stock qty at rate ÷ factor.</item>
@@ -86,11 +86,6 @@ internal static class StockDocumentPlanner
             if (!ctx.Items.TryGetValue(line.ItemId, out PlanItem? item))
             {
                 return ProductErrors.NotFound;
-            }
-
-            if (item.IsTemplate)
-            {
-                return ItemErrors.IsTemplate;
             }
 
             if (!item.IsActive && !ctx.IsReturn)

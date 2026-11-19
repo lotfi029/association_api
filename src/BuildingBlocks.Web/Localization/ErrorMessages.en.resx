@@ -2728,4 +2728,19 @@
   <data name="Item.UnitAttributeDuplicate" xml:space="preserve">
     <value>A template can have only one unit attribute.</value>
   </data>
+  <data name="Item.VariantNoAttributes" xml:space="preserve">
+    <value>A variant takes its attributes from its template; add the attribute to the template.</value>
+  </data>
+  <data name="Item.AttributeAlreadyOnItem" xml:space="preserve">
+    <value>This attribute is already on the item.</value>
+  </data>
+  <data name="Item.AttributeNotOnItem" xml:space="preserve">
+    <value>This attribute is not on the item.</value>
+  </data>
+  <data name="Item.TooManyAttributes" xml:space="preserve">
+    <value>An item can have at most five attributes.</value>
+  </data>
+  <data name="Item.AttributeInUse" xml:space="preserve">
+    <value>Variants of this item use this attribute; it can't be removed.</value>
+  </data>
 </root>

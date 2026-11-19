@@ -134,6 +134,31 @@ internal sealed class Item : Entity, IAuditable
         return Result.Success();
     }
 
+    /// <summary>ITEM-ATTR: a plain item gets its first attribute. The caller has checked it holds no stock, no live lending
+    /// unit and no open work (a template is never stocked, D4).</summary>
+    public Result MakeTemplate()
+    {
+        if (IsVariant)
+        {
+            return ItemErrors.VariantNoAttributes;
+        }
+
+        IsTemplate = true;
+        return Result.Success();
+    }
+
+    /// <summary>ITEM-ATTR: a template whose last attribute was removed and that has no variant is a plain item again.</summary>
+    public Result MakePlain()
+    {
+        if (!IsTemplate)
+        {
+            return DomainErrors.ValueInvalid;
+        }
+
+        IsTemplate = false;
+        return Result.Success();
+    }
+
     public void Deactivate() => SetActive(false);
 
     public void Activate() => SetActive(true);
