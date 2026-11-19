@@ -5,48 +5,108 @@ using QuestPDF.Infrastructure;
 namespace BuildingBlocks.Documents;
 
 /// <summary>What a page header and footer print besides the organisation: the document title («ملف الأسرة»), the
-/// reference under it («رقم الأسرة BEN_…»), the export number and the footer's short codes.</summary>
-public sealed record PdfPageInfo(string Title, string? Reference, string ExportNumber, string FooterCodes, string ConfidentialLine);
+/// reference under it («رقم الأسرة BEN_…»), the export number and the footer's short codes. <see cref="ExportedBy"/> and
+/// <see cref="ExportedAtUtc"/> fill the letterhead's information box (EXP-1: who exported the file, and when).</summary>
+public sealed record PdfPageInfo(
+    string Title, string? Reference, string ExportNumber, string FooterCodes, string ConfidentialLine,
+    string? ExportedBy = null, DateTime? ExportedAtUtc = null)
+{
+    /// <summary>The information box under the title: reference, export number, who and when - only the parts that are set.</summary>
+    public IReadOnlyList<(string Key, string Value)> Meta()
+    {
+        var pairs = new List<(string, string)>();
+        if (Reference is not null)
+        {
+            pairs.Add(("المرجع", Reference));
+        }
 
-/// <summary>FC A4 (plan §6): the page frame - A4, margins 14 (top) / 12 (bottom) / 18 (sides) mm, right to left; the header
-/// (logo ≈ 18 mm, the organisation's name in navy, the contact line, the title and reference in teal, a 2 pt navy rule) and
-/// the footer («سري — للاستخدام الداخلي · BEN · EXP · صفحة X من Y»).</summary>
+        if (ExportNumber.Length > 0 && ExportNumber != Reference)
+        {
+            pairs.Add(("رقم التصدير", ExportNumber));
+        }
+
+        if (ExportedAtUtc is not null)
+        {
+            pairs.Add(("تاريخ التصدير", ArabicFormat.Instant(ExportedAtUtc)));
+        }
+
+        if (!string.IsNullOrWhiteSpace(ExportedBy))
+        {
+            pairs.Add(("صدّره", ExportedBy.Trim()));
+        }
+
+        return pairs;
+    }
+}
+
+/// <summary>EXP-1 (design A, «الخطاب الرسمي»): the page frame - A4, margins 12 (top) / 12 (bottom) / 18 (sides) mm, right
+/// to left. First page: the letterhead (the Rowad mark centred, the organisation's name in navy, the contact line, a double
+/// navy rule), the title in teal and the information box. Later pages: one compact line (name · title). Every page: the
+/// organisation's name across the page, diagonal, navy at about 7 % (<see cref="PdfTheme.Watermark"/>), and the footer
+/// «سري — للاستخدام الداخلي · codes · صفحة X من Y».</summary>
 public static class PdfLayout
 {
     public static void Page(PageDescriptor page, OrganizationBranding branding, PdfPageInfo info)
     {
         DocumentFonts.EnsureRegistered();
         page.Size(PageSizes.A4);
-        page.MarginTop(14, Unit.Millimetre);
+        page.MarginTop(12, Unit.Millimetre);
         page.MarginBottom(12, Unit.Millimetre);
         page.MarginHorizontal(18, Unit.Millimetre);
         page.ContentFromRightToLeft();
+        page.PageColor(PdfTheme.Paper);
         page.DefaultTextStyle(x => x.FontFamily(DocumentFonts.Arabic, DocumentFonts.Latin).FontSize(8.5f).FontColor(PdfTheme.Ink).LineHeight(1.25f));
+
+        page.Foreground().Element(c => Watermark(c, branding.Name));
 
         page.Header().PaddingBottom(6).Column(col =>
         {
-            col.Item().Row(row =>
+            col.Item().ShowOnce().Column(head =>
             {
-                row.ConstantItem(18, Unit.Millimetre).AlignMiddle().Image(DocumentAssets.RowadMark).FitArea();
-                row.ConstantItem(3, Unit.Millimetre);
-                row.RelativeItem().AlignMiddle().Column(c =>
+                head.Item().AlignCenter().Height(15, Unit.Millimetre).Image(DocumentAssets.RowadMark).FitHeight();
+                head.Item().PaddingTop(2).AlignCenter().Text(branding.Name).FontSize(16).Bold().FontColor(PdfTheme.Navy);
+                if (branding.ContactLine.Length > 0)
                 {
-                    c.Item().Text(branding.Name).FontSize(15).Bold().FontColor(PdfTheme.Navy);
-                    if (branding.ContactLine.Length > 0)
-                    {
-                        c.Item().Text(branding.ContactLine).FontSize(7.5f).FontColor(PdfTheme.Muted);
-                    }
-                });
-                row.AutoItem().AlignMiddle().Column(c =>
+                    head.Item().AlignCenter().Text(branding.ContactLine).FontSize(7.5f).FontColor(PdfTheme.Muted);
+                }
+
+                head.Item().PaddingTop(4).LineHorizontal(1.6f).LineColor(PdfTheme.Navy);
+                head.Item().PaddingTop(1.2f).LineHorizontal(0.6f).LineColor(PdfTheme.Navy);
+                head.Item().PaddingTop(5).AlignCenter().Text(info.Title).FontSize(14).Bold().FontColor(PdfTheme.Teal);
+                IReadOnlyList<(string Key, string Value)> meta = info.Meta();
+                if (meta.Count > 0)
                 {
-                    c.Item().AlignLeft().Text(info.Title).FontSize(15).Bold().FontColor(PdfTheme.Teal);
-                    if (info.Reference is not null)
+                    head.Item().PaddingTop(4).Border(0.5f).BorderColor(PdfTheme.Line).PaddingVertical(3).PaddingHorizontal(6).Table(t =>
                     {
-                        c.Item().AlignLeft().Text(info.Reference).FontSize(8).FontColor(PdfTheme.Muted);
-                    }
-                });
+                        t.ColumnsDefinition(cd =>
+                        {
+                            cd.RelativeColumn();
+                            cd.RelativeColumn();
+                        });
+                        foreach ((string key, string value) in meta)
+                        {
+                            t.Cell().PaddingVertical(1).Text(text =>
+                            {
+                                text.Span(key + "  ").FontColor(PdfTheme.Muted);
+                                text.Span(value).SemiBold();
+                            });
+                        }
+                    });
+                }
             });
-            col.Item().PaddingTop(4).LineHorizontal(2).LineColor(PdfTheme.Navy);
+
+            col.Item().SkipOnce().Column(compact =>
+            {
+                compact.Item().Row(row =>
+                {
+                    row.ConstantItem(8, Unit.Millimetre).AlignMiddle().Image(DocumentAssets.RowadMark).FitArea();
+                    row.ConstantItem(2, Unit.Millimetre);
+                    row.RelativeItem().AlignMiddle().Text(branding.Name).FontSize(10).Bold().FontColor(PdfTheme.Navy);
+                    row.AutoItem().AlignMiddle().Text(info.Reference is null ? info.Title : $"{info.Title} · {info.Reference}")
+                        .FontSize(9).Bold().FontColor(PdfTheme.Teal);
+                });
+                compact.Item().PaddingTop(3).LineHorizontal(1.2f).LineColor(PdfTheme.Navy);
+            });
         });
 
         page.Footer().Column(col =>
@@ -66,4 +126,13 @@ public static class PdfLayout
             });
         });
     }
+
+    /// <summary>The organisation's name, centred on the page and turned 35° (design A). Drawn in the foreground at about
+    /// 7 % so table fills don't hide it. QuestPDF's <c>Rotate</c> turns about the element's centre and keeps the layout, so
+    /// the box only has to fit the content area unrotated.</summary>
+    private static void Watermark(IContainer container, string name) =>
+        container.AlignCenter().AlignMiddle().Width(170, Unit.Millimetre).Height(24, Unit.Millimetre)
+            .Rotate(-35)
+            .AlignCenter().AlignMiddle()
+            .Text(name).FontSize(48).ExtraBold().FontColor(PdfTheme.Watermark);
 }

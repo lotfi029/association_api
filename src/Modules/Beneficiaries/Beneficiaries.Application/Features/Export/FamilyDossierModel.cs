@@ -19,10 +19,8 @@ internal static class FamilyDossierModel
 
     public static DocumentModel Build(FamilyDossier d, OrganizationBranding branding, ExportStamp stamp, IReadOnlySet<int> sections)
     {
-        var blocks = new List<DocBlock>
-        {
-            new DocText($"تاريخ الإصدار: {Instant(stamp.IssuedAtUtc)} (بتوقيت القاهرة) · أصدره: {stamp.IssuedByAr} · رقم الإصدار: {stamp.ExportNumber}", DocTextStyle.Small),
-        };
+        // Design A: the issue time, issuer and export number are in the letterhead's information box (PdfPageInfo.Meta).
+        var blocks = new List<DocBlock>();
         FamilySummary f = d.Family;
         FamilyTotals t = f.Totals;
         List<DocBadge> badges = [new(f.StatusAr, f.Status == "Active" ? PdfTheme.Success : PdfTheme.Warning)];
@@ -94,7 +92,8 @@ internal static class FamilyDossierModel
         blocks.Add(new DocText(
             $"سري — يحتوي على بيانات شخصية{(d.IncludeHealth ? " وصحية" : "")}. للاستخدام الداخلي في {branding.Name} فقط، ولا يُسلَّم لغير المختصين.", DocTextStyle.Center));
         return new DocumentModel(
-            new PdfPageInfo(Title, $"رقم المستفيد {f.FamilyNumber}", stamp.ExportNumber, $"{f.FamilyNumber} · {stamp.ExportNumber}", Confidential), blocks);
+            new PdfPageInfo(Title, $"رقم المستفيد {f.FamilyNumber}", stamp.ExportNumber, $"{f.FamilyNumber} · {stamp.ExportNumber}", Confidential,
+                stamp.IssuedByAr, stamp.IssuedAtUtc), blocks);
     }
 
     private static void FamilyData(List<DocBlock> blocks, FamilyDossier d)

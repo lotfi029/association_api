@@ -241,7 +241,8 @@ internal static class ReturnLines
 
 /// <summary>Plan §10 «إيصال استلام مرتجع»: units, condition in, outcome.</summary>
 internal sealed class GetLendingReturnReceiptPdfHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, IFamilyDirectory families, IConfiguration configuration)
+    InventoryDbContext db, IWarehouseContext warehouseContext, IFamilyDirectory families, IConfiguration configuration,
+    ICurrentUser currentUser, TimeProvider timeProvider)
     : IQueryHandler<GetLendingReturnReceiptPdfQuery, LendingFile>
 {
     public async Task<Result<LendingFile>> HandleAsync(GetLendingReturnReceiptPdfQuery q, CancellationToken ct = default)
@@ -256,7 +257,8 @@ internal sealed class GetLendingReturnReceiptPdfHandler(
         FamilyRef? family = (await families.GetAsync([lending.FamilyId], ct)).FirstOrDefault();
         List<LendingReturnLineDetail> lines = await ReturnLines.ReadAsync(db, r.Id, ct);
         var model = new DocumentModel(
-            new PdfPageInfo("إيصال استلام مرتجع إعارة", r.Number, r.Number, $"{r.Number} · {lending.Number}", "مستند داخلي"),
+            new PdfPageInfo("إيصال استلام مرتجع إعارة", r.Number, r.Number, $"{r.Number} · {lending.Number}", "مستند داخلي",
+                currentUser.DisplayName, timeProvider.GetUtcNow().UtcDateTime),
             [
                 new DocTitle("إيصال استلام مرتجع إعارة", []),
                 new DocKeyValues([

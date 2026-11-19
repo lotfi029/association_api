@@ -201,6 +201,7 @@ internal static class CaseStudyFormModel
 
         string reference = blank ? "استمارة فارغة" : $"رقم المستفيد {f!.FamilyNumber}";
         string codes = blank ? stamp.ExportNumber : $"{f!.FamilyNumber} · {stamp.ExportNumber}";
-        return new DocumentModel(new PdfPageInfo(Title, reference, stamp.ExportNumber, codes, FamilyDossierModel.Confidential), blocks);
+        return new DocumentModel(new PdfPageInfo(Title, reference, stamp.ExportNumber, codes, FamilyDossierModel.Confidential,
+            stamp.IssuedByAr, stamp.IssuedAtUtc), blocks);
     }
 }

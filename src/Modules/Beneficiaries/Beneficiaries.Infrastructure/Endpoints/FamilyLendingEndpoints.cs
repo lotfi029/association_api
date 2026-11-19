@@ -132,7 +132,7 @@ internal sealed class FamilyLendingEndpoints : IEndpoint
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Export);
 
         g.MapGet("/statement", async (
-            Guid id, BeneficiariesDbContext db, ILendingDirectory lendings, IConfiguration configuration, TimeProvider timeProvider, HttpContext http, CancellationToken ct) =>
+            Guid id, BeneficiariesDbContext db, ILendingDirectory lendings, IConfiguration configuration, TimeProvider timeProvider, BuildingBlocks.ICurrentUser currentUser, HttpContext http, CancellationToken ct) =>
         {
             if (await HouseholdAsync(db, id, ct) is not { } ids)
             {
@@ -144,7 +144,8 @@ internal sealed class FamilyLendingEndpoints : IEndpoint
             FamilyLendingSummary sum = await lendings.GetFamilySummaryAsync(ids, ct);
             string today = CsvFormat.Date(BuildingBlocks.OrganizationCalendar.Today(timeProvider));
             var model = new DocumentModel(
-                new PdfPageInfo("كشف عهد المستفيد", family.FamilyNumber, family.FamilyNumber, $"{family.FamilyNumber} · {today}", "عهد مُعارة - ليست تمليكًا"),
+                new PdfPageInfo("كشف عهد المستفيد", family.FamilyNumber, family.FamilyNumber, $"{family.FamilyNumber} · {today}", "عهد مُعارة - ليست تمليكًا",
+                    currentUser.DisplayName, timeProvider.GetUtcNow().UtcDateTime),
                 [
                     new DocTitle($"كشف عهد المستفيد - {family.NameAr}", []),
                     new DocKeyValues([("رقم المستفيد", family.FamilyNumber), ("تاريخ الطباعة", today), ("لديه الآن", sum.OpenUnits.ToString()),
