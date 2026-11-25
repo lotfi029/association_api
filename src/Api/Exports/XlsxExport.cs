@@ -73,7 +73,7 @@ internal static class XlsxExport
             }
 
             string fileName = FileName(response.Headers.ContentDisposition.ToString()) ?? "تقرير.csv";
-            byte[] xlsx = Render(context, title ?? Path.GetFileNameWithoutExtension(fileName).Replace('-', ' '), meta,
+            byte[] xlsx = await RenderAsync(context, title ?? Path.GetFileNameWithoutExtension(fileName).Replace('-', ' '), meta,
                 CsvTable.Parse(buffer.GetBuffer().AsSpan(0, (int)buffer.Length)));
             response.ContentType = ContentType;
             response.ContentLength = xlsx.Length;
@@ -87,7 +87,7 @@ internal static class XlsxExport
     public sealed record XlsxMetaItem(string? Key, string? Value);
 
     public static void MapXlsxExport(this IEndpointRouteBuilder app) =>
-        app.MapPost("/api/exports/xlsx", (XlsxRequest body, HttpContext context) =>
+        app.MapPost("/api/exports/xlsx", async (XlsxRequest body, HttpContext context) =>
         {
             if (string.IsNullOrWhiteSpace(body.Csv))
             {
@@ -99,7 +99,7 @@ internal static class XlsxExport
                 .Select(m => (Trim(m.Key)!, Trim(m.Value) ?? "—"))];
             string title = Trim(body.Title) ?? "تقرير";
             string fileName = SafeName(Trim(body.FileName) ?? title);
-            byte[] xlsx = Render(context, title, meta, CsvTable.Parse(body.Csv));
+            byte[] xlsx = await RenderAsync(context, title, meta, CsvTable.Parse(body.Csv));
             context.Response.Headers.ContentDisposition = Disposition(fileName + ".xlsx");
             return Results.File(xlsx, ContentType);
         })
@@ -107,7 +107,7 @@ internal static class XlsxExport
         .RequireRateLimiting(RateLimitPolicies.ExcelExport)
         .WithMetadata(new RequestSizeLimitAttribute(MaxRequestBytes));
 
-    private static byte[] Render(HttpContext context, string title, List<(string Key, string Value)> meta, IReadOnlyList<IReadOnlyList<string>> rows)
+    private static async Task<byte[]> RenderAsync(HttpContext context, string title, List<(string Key, string Value)> meta, IReadOnlyList<IReadOnlyList<string>> rows)
     {
         TimeProvider clock = context.RequestServices.GetRequiredService<TimeProvider>();
         string at = OrganizationCalendar.ToLocalTime(clock.GetUtcNow()).ToString("dd/MM/yyyy HH:mm", CultureInfo.InvariantCulture);
@@ -118,7 +118,7 @@ internal static class XlsxExport
             meta.Add(("صدّره", by.Trim()));
         }
 
-        var branding = OrganizationBranding.From(context.RequestServices.GetRequiredService<IConfiguration>());
+        OrganizationBranding branding = await context.RequestServices.GetRequiredService<IOrganizationBrandingSource>().GetAsync(context.RequestAborted);
         return XlsxDocumentRenderer.Render(new XlsxReport(title, meta, rows), branding);
     }
 

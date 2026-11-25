@@ -415,43 +415,98 @@ public static class DocxDocumentRenderer
         yield return Spacer();
     }
 
-    private static Drawing Mark(OpenXmlPart part, long size, uint id)
+    /// <summary>LH: the organisation's logo as an inline picture, fitted inside <paramref name="maxWidth"/> ×
+    /// <paramref name="maxHeight"/> EMU with its aspect ratio kept (PNG or JPEG).</summary>
+    private static Drawing Mark(HeaderPart part, OrganizationBranding branding, long maxWidth, long maxHeight, uint id)
     {
-        ImagePart image = part switch
-        {
-            HeaderPart h => h.AddImagePart(ImagePartType.Png),
-            _ => throw new ArgumentException("Header parts only.", nameof(part)),
-        };
-        using (var ms = new MemoryStream(DocumentAssets.RowadMark))
+        byte[] bytes = branding.Logo;
+        ImagePart image = part.AddImagePart(branding.LogoIsJpeg ? ImagePartType.Jpeg : ImagePartType.Png);
+        using (var ms = new MemoryStream(bytes))
         {
             image.FeedData(ms);
         }
 
+        (long cx, long cy) = ImageInfo.Fit(bytes, maxWidth, maxHeight);
         string relId = part.GetIdOfPart(image);
         return new Drawing(new DW.Inline(
-            new DW.Extent { Cx = size, Cy = size },
+            new DW.Extent { Cx = cx, Cy = cy },
             new DW.EffectExtent { LeftEdge = 0, TopEdge = 0, RightEdge = 0, BottomEdge = 0 },
-            new DW.DocProperties { Id = id, Name = "rowad-mark" },
+            new DW.DocProperties { Id = id, Name = "rowad-logo" },
             new DW.NonVisualGraphicFrameDrawingProperties(new A.GraphicFrameLocks { NoChangeAspect = true }),
             new A.Graphic(new A.GraphicData(
                 new PIC.Picture(
-                    new PIC.NonVisualPictureProperties(new PIC.NonVisualDrawingProperties { Id = 0U, Name = "rowad-mark.png" }, new PIC.NonVisualPictureDrawingProperties()),
+                    new PIC.NonVisualPictureProperties(new PIC.NonVisualDrawingProperties { Id = 0U, Name = branding.LogoIsJpeg ? "rowad-logo.jpg" : "rowad-logo.png" }, new PIC.NonVisualPictureDrawingProperties()),
                     new PIC.BlipFill(new A.Blip { Embed = relId }, new A.Stretch(new A.FillRectangle())),
-                    new PIC.ShapeProperties(new A.Transform2D(new A.Offset { X = 0, Y = 0 }, new A.Extents { Cx = size, Cy = size }), new A.PresetGeometry(new A.AdjustValueList()) { Preset = A.ShapeTypeValues.Rectangle })))
+                    new PIC.ShapeProperties(new A.Transform2D(new A.Offset { X = 0, Y = 0 }, new A.Extents { Cx = cx, Cy = cy }), new A.PresetGeometry(new A.AdjustValueList()) { Preset = A.ShapeTypeValues.Rectangle })))
             { Uri = "http://schemas.openxmlformats.org/drawingml/2006/picture" }))
         { DistanceFromTop = 0U, DistanceFromBottom = 0U, DistanceFromLeft = 0U, DistanceFromRight = 0U });
     }
 
-    /// <summary>The first page's letterhead (design A).</summary>
+    /// <summary>The first page's letterhead (design A, LH): one borderless three-cell row - the Arabic lines on the right,
+    /// the logo in the centre, the English lines on the left (the table is <c>bidiVisual</c>, so the first cell is the right
+    /// one), a thin teal rule under each side block - then the contact line and the double navy rule.</summary>
     private static Header BuildLetterhead(HeaderPart part, OrganizationBranding branding)
     {
-        var header = new Header(Watermark(branding.Name, "1"));
-        header.Append(new Paragraph(new ParagraphProperties(new BiDi(), new SpacingBetweenLines { Before = "0", After = "20" }, new Justification { Val = JustificationValues.Center }),
-            new Run(Mark(part, 15L * 36000, 1U))));
-        header.Append(Para(branding.Name, bold: true, color: PdfTheme.Navy, halfPoints: 32, align: JustificationValues.Center, after: "0"));
+        const int logo = 1900;
+        int side = (ContentWidth - logo) / 2;
+        string teal = PdfTheme.Teal.TrimStart('#');
+
+        TableCell Cell(int width, IEnumerable<OpenXmlElement> content) =>
+            new(new OpenXmlElement[]
+            {
+                new TableCellProperties(
+                    new TableCellWidth { Width = width.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa },
+                    new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center }),
+            }.Concat(content));
+
+        IEnumerable<OpenXmlElement> Side(IReadOnlyList<string> lines, string? nameLine, bool rtl)
+        {
+            if (lines.Count == 0)
+            {
+                yield return new Paragraph();
+                yield break;
+            }
+
+            for (int i = 0; i < lines.Count; i++)
+            {
+                bool last = i == lines.Count - 1;
+                int size = lines[i] == nameLine ? 23 : 18;
+                var props = new ParagraphProperties();
+                if (last)
+                {
+                    props.Append(new ParagraphBorders(new BottomBorder { Val = BorderValues.Single, Size = 6, Color = teal, Space = 2 }));
+                }
+
+                if (rtl)
+                {
+                    props.Append(new BiDi());
+                }
+
+                props.Append(new SpacingBetweenLines { Before = "0", After = "10" });
+                props.Append(new Justification { Val = rtl ? JustificationValues.Right : JustificationValues.Left });
+                var p = new Paragraph(props);
+                foreach (Run r in BidiRuns.Build(lines[i], true, PdfTheme.Navy, size))
+                {
+                    p.Append(r);
+                }
+
+                yield return p;
+            }
+        }
+
+        var logoPara = new Paragraph(new ParagraphProperties(new SpacingBetweenLines { Before = "0", After = "0" }, new Justification { Val = JustificationValues.Center }),
+            new Run(Mark(part, branding, 28L * 36000, 24L * 36000, 1U)));
+        var table = new Table(TableProps(ContentWidth, borders: false),
+            new TableGrid(new GridColumn { Width = side.ToString(CultureInfo.InvariantCulture) }, new GridColumn { Width = logo.ToString(CultureInfo.InvariantCulture) }, new GridColumn { Width = side.ToString(CultureInfo.InvariantCulture) }),
+            new TableRow(
+                Cell(side, Side(branding.ArabicLines, branding.NameAr, rtl: true)),
+                Cell(logo, [logoPara]),
+                Cell(side, Side(branding.LatinLines, branding.NameLatin, rtl: false))));
+
+        var header = new Header(Watermark(branding.Name, "1"), table);
         if (branding.ContactLine.Length > 0)
         {
-            header.Append(Para(branding.ContactLine, color: PdfTheme.Muted, halfPoints: 15, align: JustificationValues.Center, after: "0"));
+            header.Append(Para(branding.ContactLine, color: PdfTheme.Muted, halfPoints: 15, align: JustificationValues.Center, before: "40", after: "0"));
         }
 
         header.Append(new Paragraph(new ParagraphProperties(
@@ -466,7 +521,7 @@ public static class DocxDocumentRenderer
         const int side = 4200;
         int middle = ContentWidth - logo - side;
         var logoCell = new TableCell(new TableCellProperties(new TableCellWidth { Width = logo.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa }, new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center }),
-            new Paragraph(new ParagraphProperties(new BiDi()), new Run(Mark(part, 8L * 36000, 2U))));
+            new Paragraph(new ParagraphProperties(new BiDi()), new Run(Mark(part, branding, 8L * 36000, 8L * 36000, 2U))));
         var nameCell = new TableCell(new TableCellProperties(new TableCellWidth { Width = middle.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa }, new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center }),
             Para(branding.Name, bold: true, color: PdfTheme.Navy, halfPoints: 20));
         var titleCell = new TableCell(new TableCellProperties(new TableCellWidth { Width = side.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa }, new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center }),

@@ -5703,3 +5703,23 @@ in the database, hidden from the app (BR-007), D3 the password-policy values are
 - **Event types stay** (K0): the leave integration events are `[Obsolete]`, never deleted. Their resx entries stay too.
 - **Proofs that used removed routes** (rv1 3/6/7, rv6 10, the job-title / contract-type refs in the fixtures) were removed or
   moved to employee routes; `da1` 7 now expects no HR leave activity.
+
+## LH (the official letterhead on every export, edited in settings)
+
+Owner request (2026-11-25): every PDF, Word and Excel export carries the official letterhead, and its values are edited in
+the app. Branch `claude/project-thread-5wpgn9` in both repos; release API and web together. Proofs in PROGRESS `## LH`.
+
+- **One record, one source:** `BuildingBlocks.Documents.OrganizationBranding` (Arabic lines right, the logo centre, the
+  `*Latin` lines left; «المشهرة برقم … لسنة …» in Arabic-Indic digits - the only Arabic-Indic digits in the app) read through
+  `IOrganizationBrandingSource` (Hr's `OrganizationBrandingSource`: the saved row, cached 5 minutes in a singleton and
+  dropped on every save; the defaults from `OrganizationBranding.From(configuration)` while nothing is saved). **Every
+  export calls `GetAsync` per request** - never `OrganizationBranding.From` at a call site, or a saved change is ignored.
+- **Storage:** `hr.organization_profile` (one row, fixed id) and `hr.organization_logos` (bytes ≤ 1 MB, PNG/JPEG checked by
+  `FileSignatures` + `ImageInfo`); a new logo is a new row, the old one stays (BR-007); reset = `LogoId` null (the default
+  navy Rowad letterhead logo, `DocumentAssets.RowadLetterhead`). Migration `OrganizationLetterhead`.
+- **Routes `/api/organization/letterhead`:** GET (any signed-in caller - the web print header reads it), PUT
+  (`Settings.Update`), `GET|PUT|DELETE /logo` (GET signed-in, the writes `Settings.Update`). Code `Organization.LogoInvalid`.
+- **Designs:** PDF and Word = design A (the letterhead, a contact line, the name as a diagonal watermark); Excel = design B
+  (the navy band: Arabic name right, English left, the ministry and registration lines under them, each half widened to fit
+  its text; the printed page header is the letterhead). The faded Rowad mark is the sheet background only with the default
+  logo - an uploaded logo gets no background.

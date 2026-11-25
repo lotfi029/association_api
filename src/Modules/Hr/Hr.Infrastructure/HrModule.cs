@@ -2,12 +2,14 @@ using System.Reflection;
 using BuildingBlocks;
 using BuildingBlocks.Access;
 using BuildingBlocks.Discovery;
+using BuildingBlocks.Documents;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
 using Hr.Contracts;
 using Hr.Domain.Identity;
 using Hr.Infrastructure.Access;
 using Hr.Infrastructure.Authentication;
+using Hr.Infrastructure.Organization;
 using Hr.Infrastructure.Seeding;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Routing;
@@ -77,6 +79,10 @@ internal sealed class HrModule : IModule
         // real source. IEmployeeContext is scoped (per-request), matching ICurrentUser's own
         // lifetime.
         services.AddScoped<IEmployeeContext, EmployeeContext>();
+
+        // LH: the letterhead every export prints - the saved row, cached, else the configured defaults.
+        services.AddSingleton<OrganizationBrandingCache>();
+        services.AddScoped<IOrganizationBrandingSource, OrganizationBrandingSource>();
 
         // B1: a read-only, cross-module employee directory - Inventory and Kitchen reference
         // this interface from their own *.Application projects (never from their own *.Contracts,

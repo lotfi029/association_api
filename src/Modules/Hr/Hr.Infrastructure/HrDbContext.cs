@@ -2,6 +2,7 @@ using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
 using Hr.Domain;
 using Hr.Domain.Identity;
+using Hr.Domain.Organization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -32,6 +33,8 @@ internal sealed class HrDbContext(DbContextOptions<HrDbContext> options)
     public DbSet<UserPermissionOverride> UserPermissionOverrides => Set<UserPermissionOverride>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<Department> Departments => Set<Department>();
+    public DbSet<OrganizationProfile> OrganizationProfiles => Set<OrganizationProfile>();
+    public DbSet<OrganizationLogo> OrganizationLogos => Set<OrganizationLogo>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

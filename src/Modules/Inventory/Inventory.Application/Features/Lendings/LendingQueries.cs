@@ -411,7 +411,7 @@ internal sealed class GetLendingAttachmentFileHandler(
 /// association header, LND number, household number + name, receiver, units table, purpose, period, the pledge text,
 /// signatures. Printed from the Draft (or later).</summary>
 internal sealed class GetLendingPledgePdfHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, IFamilyDirectory families, IConfiguration configuration, TimeProvider timeProvider,
+    InventoryDbContext db, IWarehouseContext warehouseContext, IFamilyDirectory families, IOrganizationBrandingSource brandingSource, TimeProvider timeProvider,
     ICurrentUser currentUser, INeedLineDirectory needLines)
     : IQueryHandler<GetLendingPledgePdfQuery, LendingFile>
 {
@@ -456,7 +456,7 @@ internal sealed class GetLendingPledgePdfHandler(
                     [new DocText("توقيع أمين المخزن: ........................"), new DocText($"التاريخ: {today}")],
                 ]),
             ]);
-        byte[] pdf = PdfDocumentRenderer.Render(model, OrganizationBranding.From(configuration));
+        byte[] pdf = PdfDocumentRenderer.Render(model, await brandingSource.GetAsync(ct));
         return Result.Success(new LendingFile(pdf, "application/pdf", $"إقرار-{l.Number}.pdf"));
     }
 }

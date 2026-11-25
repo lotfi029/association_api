@@ -241,7 +241,7 @@ internal static class ReturnLines
 
 /// <summary>Plan §10 «إيصال استلام مرتجع»: units, condition in, outcome.</summary>
 internal sealed class GetLendingReturnReceiptPdfHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, IFamilyDirectory families, IConfiguration configuration,
+    InventoryDbContext db, IWarehouseContext warehouseContext, IFamilyDirectory families, IOrganizationBrandingSource brandingSource,
     ICurrentUser currentUser, TimeProvider timeProvider)
     : IQueryHandler<GetLendingReturnReceiptPdfQuery, LendingFile>
 {
@@ -275,6 +275,6 @@ internal sealed class GetLendingReturnReceiptPdfHandler(
                     [new DocText("توقيع أمين المخزن: ........................")],
                 ]),
             ]);
-        return Result.Success(new LendingFile(PdfDocumentRenderer.Render(model, OrganizationBranding.From(configuration)), "application/pdf", $"مرتجع-{r.Number}.pdf"));
+        return Result.Success(new LendingFile(PdfDocumentRenderer.Render(model, await brandingSource.GetAsync(ct)), "application/pdf", $"مرتجع-{r.Number}.pdf"));
     }
 }
