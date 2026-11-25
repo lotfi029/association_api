@@ -2755,4 +2755,7 @@
   <data name="Item.AttributeInUse" xml:space="preserve">
     <value>متغيرات هذا الصنف تستخدم هذه السمة؛ لا يمكن حذفها.</value>
   </data>
+  <data name="Organization.LogoInvalid" xml:space="preserve">
+    <value>الشعار صورة PNG أو JPEG لا يزيد حجمها عن 1 ميجابايت.</value>
+  </data>
 </root>

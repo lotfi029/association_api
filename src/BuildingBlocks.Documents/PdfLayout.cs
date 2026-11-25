@@ -40,8 +40,8 @@ public sealed record PdfPageInfo(
 }
 
 /// <summary>EXP-1 (design A, «الخطاب الرسمي»): the page frame - A4, margins 12 (top) / 12 (bottom) / 18 (sides) mm, right
-/// to left. First page: the letterhead (the Rowad mark centred, the organisation's name in navy, the contact line, a double
-/// navy rule), the title in teal and the information box. Later pages: one compact line (name · title). Every page: the
+/// to left. First page: the letterhead (LH: the Arabic lines on the right, the logo in the centre, the English lines on the
+/// left, a thin rule under each side; the contact line; a double navy rule), the title in teal and the information box. Later pages: one compact line (name · title). Every page: the
 /// organisation's name across the page, diagonal, navy at about 7 % (<see cref="PdfTheme.Watermark"/>), and the footer
 /// «سري — للاستخدام الداخلي · codes · صفحة X من Y».</summary>
 public static class PdfLayout
@@ -63,11 +63,10 @@ public static class PdfLayout
         {
             col.Item().ShowOnce().Column(head =>
             {
-                head.Item().AlignCenter().Height(15, Unit.Millimetre).Image(DocumentAssets.RowadMark).FitHeight();
-                head.Item().PaddingTop(2).AlignCenter().Text(branding.Name).FontSize(16).Bold().FontColor(PdfTheme.Navy);
+                head.Item().Element(c => Letterhead(c, branding));
                 if (branding.ContactLine.Length > 0)
                 {
-                    head.Item().AlignCenter().Text(branding.ContactLine).FontSize(7.5f).FontColor(PdfTheme.Muted);
+                    head.Item().PaddingTop(2).AlignCenter().Text(branding.ContactLine).FontSize(7.5f).FontColor(PdfTheme.Muted);
                 }
 
                 head.Item().PaddingTop(4).LineHorizontal(1.6f).LineColor(PdfTheme.Navy);
@@ -99,7 +98,7 @@ public static class PdfLayout
             {
                 compact.Item().Row(row =>
                 {
-                    row.ConstantItem(8, Unit.Millimetre).AlignMiddle().Image(DocumentAssets.RowadMark).FitArea();
+                    row.ConstantItem(8, Unit.Millimetre).Height(8, Unit.Millimetre).AlignMiddle().AlignCenter().Image(branding.Logo).FitArea();
                     row.ConstantItem(2, Unit.Millimetre);
                     row.RelativeItem().AlignMiddle().Text(branding.Name).FontSize(10).Bold().FontColor(PdfTheme.Navy);
                     row.AutoItem().AlignMiddle().Text(info.Reference is null ? info.Title : $"{info.Title} · {info.Reference}")
@@ -124,6 +123,37 @@ public static class PdfLayout
                     t.TotalPages();
                 });
             });
+        });
+    }
+
+    /// <summary>LH: the three-column letterhead. In a right-to-left row the first item is the right one: Arabic block,
+    /// logo, English block. The side blocks share the width equally so the logo stays centred.</summary>
+    private static void Letterhead(IContainer container, OrganizationBranding branding) =>
+        container.Row(row =>
+        {
+            row.RelativeItem().AlignMiddle().Element(c => SideBlock(c, branding.ArabicLines, branding.NameAr, rtl: true));
+            row.ConstantItem(30, Unit.Millimetre).Height(24, Unit.Millimetre).AlignCenter().AlignMiddle().Image(branding.Logo).FitArea();
+            row.RelativeItem().AlignMiddle().Element(c => SideBlock(c, branding.LatinLines, branding.NameLatin, rtl: false));
+        });
+
+    private static void SideBlock(IContainer container, IReadOnlyList<string> lines, string? nameLine, bool rtl)
+    {
+        if (lines.Count == 0)
+        {
+            return;
+        }
+
+        container.Column(col =>
+        {
+            foreach (string text in lines)
+            {
+                IContainer line = col.Item().PaddingVertical(0.6f);
+                line = rtl ? line.AlignRight() : line.ContentFromLeftToRight().AlignLeft();
+                line.Text(text).FontSize(text == nameLine ? 11.5f : 9).Bold().FontColor(PdfTheme.Navy);
+            }
+
+            IContainer rule = col.Item().PaddingTop(2);
+            (rtl ? rule.AlignRight() : rule.AlignLeft()).Width(46, Unit.Millimetre).LineHorizontal(0.6f).LineColor(PdfTheme.Teal);
         });
     }
 

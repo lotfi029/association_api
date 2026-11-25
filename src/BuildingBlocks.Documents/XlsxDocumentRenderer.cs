@@ -11,13 +11,14 @@ namespace BuildingBlocks.Documents;
 /// and the table rows - the rows of the report's own CSV (<see cref="CsvTable"/>).</summary>
 public sealed record XlsxReport(string Title, IReadOnlyList<(string Key, string Value)> Meta, IReadOnlyList<IReadOnlyList<string>> Rows);
 
-/// <summary>EXP-1 design B («ورقة العمل المنظمة»): one right-to-left sheet, no grid lines. Row 1 is a navy band - the
-/// organisation's name in white bold, the report title in light teal; row 2 a thin teal / gold stripe; then the information
+/// <summary>EXP-1 design B («ورقة العمل المنظمة»): one right-to-left sheet, no grid lines. Rows 1-2 are a navy band (LH) - the
+/// organisation's Arabic name on the right half and its English name on the left, then the ministry and registration line
+/// in both languages; a thin teal / gold stripe; the report title in teal; then the information
 /// rows (label grey, value navy bold), a blank row and the table: header in teal bold over a medium teal rule, data rows
 /// over a thin rule (numbers are real numbers), a total row in navy bold. A CSV with several parts (separated by an empty
 /// line) gives several tables, each with its own header; a part whose first row is a single cell gets it as its title.
-/// The watermark is the faded Rowad logo as the sheet background (<see cref="DocumentAssets.RowadWatermark"/>) and the logo
-/// in the printed page header. The first table's header row is frozen, filtered and repeated on every printed page; the
+/// The watermark is the faded Rowad logo as the sheet background (<see cref="DocumentAssets.RowadWatermark"/>, default logo only) and the printed page
+/// header is the letterhead: English lines left, the logo centre, Arabic lines right. The first table's header row is frozen, filtered and repeated on every printed page; the
 /// footer prints «سري — للاستخدام الداخلي» and «X / Y» (two sections: Arabic text and page numbers in one section mix their order). Text is never a formula: every text cell is an inline string, and
 /// the CSV formula guard's leading apostrophe is dropped.</summary>
 public static partial class XlsxDocumentRenderer
@@ -26,8 +27,9 @@ public static partial class XlsxDocumentRenderer
     private const string ConfidentialLine = "سري — للاستخدام الداخلي";
 
     // cellXfs indexes - the order of Styles() below.
-    private const uint SBandName = 1, SBandTitle = 2, SStripeTeal = 3, SStripeGold = 4, SMetaKey = 5, SMetaValue = 6,
-        SHeader = 7, SText = 8, SNumber = 9, STotalText = 10, STotalNumber = 11, SSection = 12;
+    private const uint SBandName = 1, SStripeTeal = 3, SStripeGold = 4, SMetaKey = 5, SMetaValue = 6,
+        SHeader = 7, SText = 8, SNumber = 9, STotalText = 10, STotalNumber = 11, SSection = 12,
+        SBandLatin = 13, SBandSubAr = 14, SBandSubLatin = 15, STitle = 16;
 
     private static readonly string[] TotalWords = ["الإجمالي", "المجموع", "الإجمالي العام", "إجمالي"];
 
@@ -53,24 +55,65 @@ public static partial class XlsxDocumentRenderer
             double[] widths = new double[columns];
             uint r = 0;
 
-            // Row 1: the navy band.
-            Row band = NewRow(++r, 30);
+            // Rows 1-2: the navy band (LH) - the Arabic name on the right half, the English name on the left half; under it
+            // the ministry and the registration line in the same two languages.
             int split = columns >= 4 ? columns / 2 : 1;
-            band.Append(TextCell(1, r, branding.Name, SBandName));
-            for (int c = 2; c <= split; c++)
+            void BandRow(double height, string right, string left, uint rightStyle, uint leftStyle)
             {
-                band.Append(StyleCell(c, r, SBandName));
+                Row row = NewRow(++r, height);
+                row.Append(TextCell(1, r, right, rightStyle));
+                for (int c = 2; c <= split; c++)
+                {
+                    row.Append(StyleCell(c, r, rightStyle));
+                }
+
+                row.Append(TextCell(split + 1, r, left, leftStyle));
+                for (int c = split + 2; c <= columns; c++)
+                {
+                    row.Append(StyleCell(c, r, leftStyle));
+                }
+
+                data.Append(row);
+                Merge(merges, 1, split, r);
+                Merge(merges, split + 1, columns, r);
             }
 
-            band.Append(TextCell(split + 1, r, report.Title, SBandTitle));
-            for (int c = split + 2; c <= columns; c++)
+            BandRow(30, branding.NameAr, branding.NameLatin ?? string.Empty, SBandName, SBandLatin);
+            string[] subArLines = [.. branding.ArabicLines.Where(l => l != branding.NameAr)];
+            string[] subLatinLines = [.. branding.LatinLines.Where(l => l != branding.NameLatin)];
+            int subLines = Math.Max(subArLines.Length, subLatinLines.Length);
+            if (subLines > 0)
             {
-                band.Append(StyleCell(c, r, SBandTitle));
+                // One line each (ministry, registration), wrapped in the cell - joined on one line they overflowed into
+                // the other language's half on a narrow report.
+                BandRow(14 * subLines + 4, string.Join('\n', subArLines), string.Join('\n', subLatinLines), SBandSubAr, SBandSubLatin);
             }
 
-            data.Append(band);
-            Merge(merges, 1, split, r);
-            Merge(merges, split + 1, columns, r);
+            // Each half of the band must be wide enough for its own text: widen the half's columns evenly when the data
+            // columns alone are narrower than the longest band line (bold 14pt name ≈ 1.35 width units a character).
+            void FitHalf(int from, int to, double needed)
+            {
+                int count = to - from + 1;
+                double have = 0;
+                for (int c = from; c <= to; c++)
+                {
+                    have += Math.Clamp(widths[c] + 3, 9, 60);
+                }
+
+                if (have >= needed)
+                {
+                    return;
+                }
+
+                double extra = (needed - have) / count;
+                for (int c = from; c <= to; c++)
+                {
+                    widths[c] += extra;
+                }
+            }
+
+            double Need(string name, string[] lines) =>
+                Math.Max(name.Length * 1.35, lines.Length == 0 ? 0 : lines.Max(l => l.Length) * 1.0) + 2;
 
             // Row 2: the teal / gold stripe.
             Row stripe = NewRow(++r, 4);
@@ -81,6 +124,12 @@ public static partial class XlsxDocumentRenderer
             }
 
             data.Append(stripe);
+
+            // The report title, in teal under the band.
+            Row titleRow = NewRow(++r, 24);
+            titleRow.Append(TextCell(1, r, report.Title, STitle));
+            data.Append(titleRow);
+            Merge(merges, 1, columns, r);
 
             // The information rows.
             foreach ((string key, string value) in report.Meta)
@@ -163,6 +212,12 @@ public static partial class XlsxDocumentRenderer
 
             worksheet.Append(new SheetViews(view));
             worksheet.Append(new SheetFormatProperties { DefaultRowHeight = 16 });
+            FitHalf(0, split - 1, Need(branding.NameAr, subArLines));
+            if (split < columns)
+            {
+                FitHalf(split, columns - 1, Need(branding.NameLatin ?? string.Empty, subLatinLines));
+            }
+
             var cols = new Columns();
             for (int c = 0; c < columns; c++)
             {
@@ -192,32 +247,38 @@ public static partial class XlsxDocumentRenderer
             });
             worksheet.Append(new HeaderFooter
             {
-                OddHeader = new OddHeader($"&L&\"Arial,Regular\"&9{Escape(report.Title)}&C&G&R&\"Arial,Bold\"&10{Escape(branding.Name)}"),
+                OddHeader = new OddHeader(
+                    $"&L&\"Arial,Regular\"&8{Escape(string.Join("\n", branding.LatinLines))}&C&G&R&\"Arial,Bold\"&8{Escape(string.Join("\n", branding.ArabicLines))}"),
                 OddFooter = new OddFooter($"&L&\"Arial,Regular\"&8&P / &N&R&\"Arial,Regular\"&8{Escape(ConfidentialLine)}"),
             });
 
             // The printed header's logo (VML) and the on-screen watermark (sheet background).
             VmlDrawingPart vml = sheetPart.AddNewPart<VmlDrawingPart>();
-            ImagePart headerLogo = vml.AddImagePart(ImagePartType.Png);
-            using (var logo = new MemoryStream(DocumentAssets.RowadMark))
+            ImagePart headerLogo = vml.AddImagePart(branding.LogoIsJpeg ? ImagePartType.Jpeg : ImagePartType.Png);
+            using (var logo = new MemoryStream(branding.Logo))
             {
                 headerLogo.FeedData(logo);
             }
 
             using (Stream vmlStream = vml.GetStream(FileMode.Create))
             {
-                byte[] bytes = Encoding.UTF8.GetBytes(HeaderVml(vml.GetIdOfPart(headerLogo)));
+                byte[] bytes = Encoding.UTF8.GetBytes(HeaderVml(vml.GetIdOfPart(headerLogo), ImageInfo.Fit(branding.Logo, 40, 40)));
                 vmlStream.Write(bytes);
             }
 
             worksheet.Append(new LegacyDrawingHeaderFooter { Id = sheetPart.GetIdOfPart(vml) });
-            ImagePart background = sheetPart.AddImagePart(ImagePartType.Png);
-            using (var faded = new MemoryStream(DocumentAssets.RowadWatermark))
+            // The faded Rowad mark belongs to the default letterhead only: with an uploaded logo the sheet has no
+            // background (another association's sheet must never carry Rowad's mark).
+            if (branding.LogoBytes is null)
             {
-                background.FeedData(faded);
-            }
+                ImagePart background = sheetPart.AddImagePart(ImagePartType.Png);
+                using (var faded = new MemoryStream(DocumentAssets.RowadWatermark))
+                {
+                    background.FeedData(faded);
+                }
 
-            worksheet.Append(new Picture { Id = sheetPart.GetIdOfPart(background) });
+                worksheet.Append(new Picture { Id = sheetPart.GetIdOfPart(background) });
+            }
             sheetPart.Worksheet = worksheet;
 
             var sheets = new Sheets(new Sheet { Name = SheetName, SheetId = 1, Id = workbookPart.GetIdOfPart(sheetPart) });
@@ -367,7 +428,7 @@ public static partial class XlsxDocumentRenderer
             return border;
         }
 
-        CellFormat X(uint font, uint fill, uint border, uint numFmt = 0, HorizontalAlignmentValues? h = null, bool wrap = false)
+        CellFormat X(uint font, uint fill, uint border, uint numFmt = 0, HorizontalAlignmentValues? h = null, bool wrap = false, uint order = 2)
         {
             var format = new CellFormat
             {
@@ -382,7 +443,7 @@ public static partial class XlsxDocumentRenderer
                 ApplyNumberFormat = numFmt > 0,
                 ApplyAlignment = true,
             };
-            format.Append(new Alignment { Vertical = VerticalAlignmentValues.Center, Horizontal = h, WrapText = wrap, ReadingOrder = 2 });
+            format.Append(new Alignment { Vertical = VerticalAlignmentValues.Center, Horizontal = h, WrapText = wrap, ReadingOrder = order });
             return format;
         }
 
@@ -391,8 +452,9 @@ public static partial class XlsxDocumentRenderer
             new NumberingFormats(new NumberingFormat { NumberFormatId = 164, FormatCode = "#,##0.###;-#,##0.###;0" }) { Count = 1 },
             new Fonts(
                 F(10, PdfTheme.Ink), F(14, PdfTheme.Paper, bold: true), F(12, lightTeal, bold: true), F(10, PdfTheme.Muted),
-                F(10, PdfTheme.Navy, bold: true), F(10, PdfTheme.Teal, bold: true), F(11, PdfTheme.Teal, bold: true))
-            { Count = 7 },
+                F(10, PdfTheme.Navy, bold: true), F(10, PdfTheme.Teal, bold: true), F(11, PdfTheme.Teal, bold: true),
+                F(9, "#D6E6EB"), F(13, PdfTheme.Teal, bold: true))
+            { Count = 9 },
             new Fills(
                 new Fill(new PatternFill { PatternType = PatternValues.None }),
                 new Fill(new PatternFill { PatternType = PatternValues.Gray125 }),
@@ -416,12 +478,16 @@ public static partial class XlsxDocumentRenderer
                 X(0, 0, 2, 164),
                 X(4, 0, 3, h: HorizontalAlignmentValues.Right),
                 X(4, 0, 3, 164),
-                X(6, 0, 0, h: HorizontalAlignmentValues.Right))
-            { Count = 13 },
+                X(6, 0, 0, h: HorizontalAlignmentValues.Right),
+                X(1, 2, 0, h: HorizontalAlignmentValues.Left, order: 1),
+                X(7, 2, 0, h: HorizontalAlignmentValues.Right, wrap: true),
+                X(7, 2, 0, h: HorizontalAlignmentValues.Left, wrap: true, order: 1),
+                X(8, 0, 0, h: HorizontalAlignmentValues.Right))
+            { Count = 17 },
             new CellStyles(new CellStyle { Name = "Normal", FormatId = 0, BuiltinId = 0 }) { Count = 1 });
     }
 
-    private static string HeaderVml(string imageRelId) =>
+    private static string HeaderVml(string imageRelId, (long Width, long Height) size) =>
         "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" "
         + "xmlns:x=\"urn:schemas-microsoft-com:office:excel\">"
         + "<o:shapelayout v:ext=\"edit\"><o:idmap v:ext=\"edit\" data=\"1\"/></o:shapelayout>"
@@ -433,6 +499,6 @@ public static partial class XlsxDocumentRenderer
         + "<v:f eqn=\"sum @8 21600 0\"/><v:f eqn=\"prod @7 21600 pixelHeight\"/><v:f eqn=\"sum @10 21600 0\"/></v:formulas>"
         + "<v:path o:extrusionok=\"f\" gradientshapeok=\"t\" o:connecttype=\"rect\"/><o:lock v:ext=\"edit\" aspectratio=\"t\"/></v:shapetype>"
         + "<v:shape id=\"CH\" o:spid=\"_x0000_s1025\" type=\"#_x0000_t75\" "
-        + "style=\"position:absolute;margin-left:0;margin-top:0;width:28pt;height:28pt;z-index:1\">"
+        + $"style=\"position:absolute;margin-left:0;margin-top:0;width:{size.Width}pt;height:{size.Height}pt;z-index:1\">"
         + $"<v:imagedata o:relid=\"{imageRelId}\" o:title=\"rowad\"/><o:lock v:ext=\"edit\" rotation=\"t\"/></v:shape></xml>";
 }

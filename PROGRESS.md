@@ -19998,3 +19998,24 @@ Checks at API-3: `dotnet build -warnaserror` 0 errors; `format-check.sh` exit 0;
 `has-pending-model-changes` (Hr) clean; `node --check` on every changed proof script. A repo-wide grep finds no caller of
 `/api/policy`, the employee file routes, `/api/leaves`, `job-titles` or `contract-types` outside migrations. Not run: a live
 boot (the session had no seed admin password); the cleanup step's counts are logged on the first boot of each database.
+
+## LH — the official letterhead on every export (2026-11-25)
+
+Owner request: the letterhead (ministry, name, «المشهرة برقم ٢١٥٧ لسنة ٢٠١٤» in Arabic, the logo, the same three lines in
+English) on every PDF, Word and Excel export, edited in settings. Rules in CLAUDE.md `## LH`.
+
+Proved live against the dev database (cloud, `ams_modular`):
+
+| Check | Result |
+|---|---|
+| GET letterhead before any save | 200, defaults, `isSaved: false` |
+| PUT with year «20» | 400, Arabic field messages |
+| PUT with «جمعية النور للتنمية» / "Al Nour Development Society", 4812 / 2019, address, phone | 204; GET returns them |
+| PUT logo, a text file named .png | 400 `Organization.LogoInvalid` (Arabic) |
+| PUT logo, a PNG | 200; GET logo 200 `image/png` |
+| GET letterhead with no token | 401 |
+| family blank form PDF + DOCX, `POST /api/exports/xlsx` | 200 each; rendered to PNG: the saved values, the uploaded logo, «٤٨١٢ لسنة ٢٠١٩», no Rowad mark |
+| Excel band | the Latin name and both sub lines fit their halves on a 4-column report |
+
+Gates: `dotnet build -warnaserror`, `format-check.sh`, `check-nameen.sh`, `check-domain-throws.sh`, `check-resx` (all six
+modules 0 missing), `has-pending-model-changes` (Hr) - all clean. Samples in project files `letterhead-samples/`.

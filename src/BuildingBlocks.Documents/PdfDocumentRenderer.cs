@@ -10,12 +10,17 @@ public static class PdfDocumentRenderer
     {
         DocumentFonts.EnsureRegistered();
         model = PdfText.Clean(model); // FC-FIX-1 (H4)
+        static string? C(string? v) => v is null ? null : PdfText.Clean(v);
         branding = branding with
         {
-            Name = PdfText.Clean(branding.Name),
-            Address = branding.Address is null ? null : PdfText.Clean(branding.Address),
-            Phone = branding.Phone is null ? null : PdfText.Clean(branding.Phone),
-            RegistrationNo = branding.RegistrationNo is null ? null : PdfText.Clean(branding.RegistrationNo),
+            NameAr = PdfText.Clean(branding.NameAr),
+            NameLatin = C(branding.NameLatin),
+            MinistryAr = C(branding.MinistryAr),
+            MinistryLatin = C(branding.MinistryLatin),
+            RegistrationNo = C(branding.RegistrationNo),
+            RegistrationYear = C(branding.RegistrationYear),
+            Address = C(branding.Address),
+            Phone = C(branding.Phone),
         };
         return Document.Create(doc => doc.Page(page =>
         {

@@ -132,7 +132,7 @@ internal sealed class FamilyLendingEndpoints : IEndpoint
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Export);
 
         g.MapGet("/statement", async (
-            Guid id, BeneficiariesDbContext db, ILendingDirectory lendings, IConfiguration configuration, TimeProvider timeProvider, BuildingBlocks.ICurrentUser currentUser, HttpContext http, CancellationToken ct) =>
+            Guid id, BeneficiariesDbContext db, ILendingDirectory lendings, IOrganizationBrandingSource brandingSource, TimeProvider timeProvider, BuildingBlocks.ICurrentUser currentUser, HttpContext http, CancellationToken ct) =>
         {
             if (await HouseholdAsync(db, id, ct) is not { } ids)
             {
@@ -162,7 +162,7 @@ internal sealed class FamilyLendingEndpoints : IEndpoint
                         [.. items.Where(i => i.State == "closed").Select(i => (IReadOnlyList<string>)[i.LendingNumber, i.UnitNumber, i.ProductNameAr,
                             CsvFormat.Date(i.LentOn), i.ActualEndDate is { } d ? CsvFormat.Date(d) : "—", $"{i.DaysWithFamily} يومًا", i.OutcomeAr ?? "—"])]),
                 ]);
-            byte[] pdf = PdfDocumentRenderer.Render(model, OrganizationBranding.From(configuration));
+            byte[] pdf = PdfDocumentRenderer.Render(model, await brandingSource.GetAsync(ct));
             var disposition = new ContentDispositionHeaderValue("attachment");
             disposition.SetHttpFileName($"كشف-عهد-{family.FamilyNumber}.pdf");
             http.Response.Headers.ContentDisposition = disposition.ToString();

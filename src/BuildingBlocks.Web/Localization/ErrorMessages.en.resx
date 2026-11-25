@@ -2743,4 +2743,7 @@
   <data name="Item.AttributeInUse" xml:space="preserve">
     <value>Variants of this item use this attribute; it can't be removed.</value>
   </data>
+  <data name="Organization.LogoInvalid" xml:space="preserve">
+    <value>The logo must be a PNG or JPEG image of at most 1 MB.</value>
+  </data>
 </root>

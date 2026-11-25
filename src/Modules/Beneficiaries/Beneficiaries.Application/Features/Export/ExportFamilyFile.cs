@@ -20,7 +20,7 @@ namespace Beneficiaries.Application.Features.Export;
 /// the audit row (D-10). Nothing is stored but that row.</summary>
 internal sealed class ExportFamilyFileHandler(
     BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IEmployeeDirectory employees,
-    IEnumerable<IFamilyUsageProbe> probes, IConfiguration configuration) : ICommandHandler<ExportFamilyFileCommand, ExportedFile>
+    IEnumerable<IFamilyUsageProbe> probes, IOrganizationBrandingSource brandingSource) : ICommandHandler<ExportFamilyFileCommand, ExportedFile>
 {
     public async Task<Result<ExportedFile>> HandleAsync(ExportFamilyFileCommand command, CancellationToken ct = default)
     {
@@ -56,7 +56,7 @@ internal sealed class ExportFamilyFileHandler(
         CaseStudyFormData? form = template == "form" ? await CaseStudyFormReader.ReadAsync(db, dossier, health, ct) : null;
         string number = await NextNumberAsync(today, ct);
         var stamp = new ExportStamp(number, issuedBy, now);
-        var branding = OrganizationBranding.From(configuration);
+        OrganizationBranding branding = await brandingSource.GetAsync(ct);
         DocumentModel model = form is null
             ? FamilyDossierModel.Build(dossier!, branding, stamp, sections)
             : CaseStudyFormModel.Build(form, stamp);
