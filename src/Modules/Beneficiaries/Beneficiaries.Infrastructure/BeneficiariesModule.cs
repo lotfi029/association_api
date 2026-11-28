@@ -37,6 +37,12 @@ internal sealed class BeneficiariesModule : IModule
 
         services.AddModuleCqrs<BeneficiariesDbContext>(Assembly.Load("Beneficiaries.Application"));
 
+        // FIX-I3: this module's rows in the global audit log (renames + the Health redaction) - Application's
+        // AuditEntityNames, so registered by type name (the D-8 shape).
+        services.AddScoped(
+            typeof(BuildingBlocks.Auditing.IAuditRedactor),
+            Assembly.Load("Beneficiaries.Application").GetType("Beneficiaries.Application.Features.FamilyAuditRedactor", throwOnError: true)!);
+
         services.AddModuleIntegrationEvents<BeneficiariesDbContext>(typeof(BeneficiariesModule).Assembly);
         // SPM (D-25): the SponsorshipNeedSponsored handler needs the need-write helpers, which live in Application.
         services.AddModuleIntegrationEvents<BeneficiariesDbContext>(Assembly.Load("Beneficiaries.Application"));

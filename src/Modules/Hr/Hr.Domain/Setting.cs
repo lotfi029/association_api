@@ -15,8 +15,10 @@ namespace Hr.Domain;
 /// No <c>Entity</c> base - the string <see cref="Key"/> IS the primary key, matching the source
 /// schema (<c>PK_Settings ([Key])</c>).
 /// </para>
+/// <para>FIX-I4: <see cref="IAuditable"/> - a change of a setting (the password policy page) writes its audit row, so the
+/// audit log shows who changed the policy and from what.</para>
 /// </summary>
-internal sealed class Setting
+internal sealed class Setting : IAuditable
 {
     private Setting()
     {
