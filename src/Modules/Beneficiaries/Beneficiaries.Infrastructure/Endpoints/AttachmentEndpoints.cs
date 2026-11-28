@@ -28,7 +28,7 @@ internal sealed class AttachmentEndpoints : IEndpoint
 
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        foreach (string prefix in new[] { "/api/families", "/api/beneficiaries" })
+        foreach (string prefix in new[] { "/api/families" } /* FIX-B1: the /api/beneficiaries alias answers 410 */)
         {
             RouteGroupBuilder attachments = app.MapGroup(prefix + "/{id:guid}/attachments").WithTags("Families");
 

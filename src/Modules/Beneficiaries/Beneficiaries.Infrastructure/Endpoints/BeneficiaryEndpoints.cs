@@ -15,13 +15,10 @@ namespace Beneficiaries.Infrastructure.Endpoints;
 /// <c>Inventory.Families.Members.Health</c> (checked in the handlers - absent on read, ignored on write).</summary>
 internal sealed class BeneficiaryEndpoints : IEndpoint
 {
-    public void MapEndpoint(IEndpointRouteBuilder app)
-    {
-        // FC A1 (F3): the people of a family - canonical under /api/families/{familyId}/beneficiaries, and the FAM route
-        // /api/beneficiaries/{familyId}/members kept as an alias for one release (same handlers, same gates).
+    // FC A1 (F3): the people of a family under /api/families/{familyId}/beneficiaries; the FAM alias
+    // /api/beneficiaries/{familyId}/members is retired (FIX-B1: 410, BeneficiariesGoneEndpoints).
+    public void MapEndpoint(IEndpointRouteBuilder app) =>
         Map(app.MapGroup("/api/families/{familyId:guid}/beneficiaries").WithTags("Beneficiaries"), "beneficiaries");
-        Map(app.MapGroup("/api/beneficiaries/{familyId:guid}/members").WithTags("Beneficiaries (alias)"), "members");
-    }
 
     private static void Map(RouteGroupBuilder members, string segment)
     {

@@ -5723,3 +5723,33 @@ the app. Branch `claude/project-thread-5wpgn9` in both repos; release API and we
   (the navy band: Arabic name right, English left, the ministry and registration lines under them, each half widened to fit
   its text; the printed page header is the letterhead). The faded Rowad mark is the sheet background only with the default
   logo - an uploaded logo gets no background.
+
+## FIX (the owner's fix plan: S1, I1–I5, K1–K5, S2 / V1 / B1)
+
+Branch `claude/project-thread-2ig5xr` in both repos; release API and web together. Proofs in PROGRESS `## FIX`; runners
+`proofs/run.mjs fixs1 fixid`, `kv2/run.mjs kfix`.
+
+- **S1 — one late rule for Monthly sponsorships: `SponsorMonthData.LateMonths`** (a past month with a remaining, or the current
+  month past the sponsor's grace day; `Days` from month start + grace). R-S1, R-S2, R-S4, the finance dashboard tile and the
+  `fOver` badge (`GET /api/finance/sponsorships/overdue-count`, `SponsorshipOverdue.CountAsync`) read it beside the legacy
+  installments (`OverdueInstallments`, unchanged). The SPM note "R-S1..R-S4, the tile and the badge are legacy-only" is history.
+  A sponsor payment (`IsSponsorPayment`) is collected cash in `SponsorshipMoney`. Shapes only gain appended fields (`Model`,
+  `Month`, `Sponsorships`, `Monthly*`, `OverdueSponsorMonths*`).
+- **I2 — `OverrideExpiryJob`** sweeps lapsed overrides every minute (`ExpirySwept` + security stamp). Correctness still never
+  depends on it (`IsExpired` on read).
+- **I3 — the audit log `GET /api/audit` (`Identity.Audit.View`, Admin only, not dangerous).** A module shows its own rows
+  through `BuildingBlocks.Auditing.IAuditRedactor` (renames + sensitive rows); Beneficiaries' `FamilyAuditRedactor` uses
+  `AuditEntityNames` and the family history's Health rules - a new sensitive entity joins it, never the log handler. The filter
+  is the actor (`ActorId`), so no scope gate. **Catalog 198** (`HrPermissionSource.ExpectedCount` 23; Admin 198).
+- **I4 — `GET|PUT /api/settings/password-policy`** edits the seven `Security.Password*` rows (Settings.View / Update);
+  `/api/policy/password` and `Identity.PasswordPolicy.*` stay removed. `Setting` is `IAuditable`.
+- **K1 — the sponsor letter is built only from `GetSeasonReportHandler`'s answer** (frozen / live / redacted) - a new figure goes
+  into the season report first. Kitchen.Application references `BuildingBlocks.Documents`.
+- **K3/K4 — every kitchen row report** reads set-based through `ApplyKitchenScope`, pages optionally, redacts money without
+  Costing.View, and answers `?format=csv` through `ReportEndpoints.Rows` (`Kitchen.Reports.Export` checked before the query;
+  `KitchenReportCsv` columns = the web registry's labels; its Arabic tables are twins of web `util/enum-labels.ts`).
+- **K5 — the delete token is required** (409 `Delete.TokenRequired` with the preview); proofs that execute a delete send
+  `previewToken(...)` (kv2lib).
+- **B1 — `/api/beneficiaries/*` answers 410** (`BeneficiariesGoneEndpoints`, `replacedBy: /api/families`); never map a route
+  under it again. Scripts create / read families through `familyBody` / `familyUpdateBody` / `legacyFamily` (proofs/lib.mjs).
+- **AMS0002:** no pragma added (the job reads overrides through their own set and employees through `UserManager`).

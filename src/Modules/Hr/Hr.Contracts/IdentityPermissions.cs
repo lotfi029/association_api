@@ -16,6 +16,13 @@ public static class IdentityPermissions
         public const string AssignPermissions = "Identity.Roles.AssignPermissions";
     }
 
+    /// <summary>FIX-I3: the read-only audit log (<c>GET /api/audit</c>). Not dangerous; Admin only (the dynamic Admin seed,
+    /// no other role is granted it).</summary>
+    public static class Audit
+    {
+        public const string View = "Identity.Audit.View";
+    }
+
     // HR-REDESIGN (2026-11): Identity.PasswordPolicy.* and Identity.AccessPolicy.* are removed
     // (owner decision). The password policy values stay in hr.Settings and are still enforced.
 }

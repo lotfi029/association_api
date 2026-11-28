@@ -4,6 +4,7 @@ using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Finance.Contracts;
+using Finance.Contracts.Reports;
 using Finance.Contracts.Sponsorships;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -29,6 +30,13 @@ internal sealed class SponsorshipEndpoints : IEndpoint
             string? status = null, Guid? sponsorId = null, Guid? familyId = null, bool overdueOnly = false, int page = 1, int size = 20,
             Guid? beneficiaryId = null, int? model = null, Guid? fundId = null) =>
             (await handler.HandleAsync(new GetSponsorshipsQuery(status, sponsorId, familyId, overdueOnly, page, size, beneficiaryId, model, fundId), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Sponsorships.View);
+
+        // FIX-S1: the «الكفالات» overdue badge (fOver) - late legacy installments + late Monthly sponsor-months, the finance
+        // dashboard tile's figures for a Sponsorships.View caller.
+        finance.MapGet("/sponsorships/overdue-count", async (
+            IQueryHandler<GetSponsorshipOverdueCountQuery, SponsorshipOverdueCount> handler, CancellationToken ct, Guid? fundId = null) =>
+            (await handler.HandleAsync(new GetSponsorshipOverdueCountQuery(fundId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Sponsorships.View);
 
         // BS-A5 (change #5): totals all-time by default (A7), ?from&to on the document date, ?fundId (404 out of scope - R10).

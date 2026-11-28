@@ -2,6 +2,7 @@
 // Uses AMS_API_URL / AMS_KPROOF_DB like the kproof suite (proofs/lib.mjs, with its AMS_KPROOF_CONFIRM guard). Runs
 // check-readiness-lock.mjs first (the lock-order gate).
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { adminToken, log } from '../proofs/lib.mjs';
 import k3 from './k3.mjs';
 import k4 from './k4.mjs';
@@ -14,9 +15,11 @@ import k10 from './k10.mjs';
 import kz from './kz.mjs';
 import rv from './rv.mjs';
 import kw from './kw.mjs';
+import kfix from './kfix.mjs';
 
-const RUNNERS = { k3, k4, k5, k6, k7, k8, k9, k10, kz, rv, kw };
-execFileSync('node', [new URL('../check-readiness-lock.mjs', import.meta.url).pathname], { stdio: 'inherit' });
+const RUNNERS = { k3, k4, k5, k6, k7, k8, k9, k10, kz, rv, kw, kfix };
+// FIX: fileURLToPath (a URL pathname is /D:/... on Windows).
+execFileSync('node', [fileURLToPath(new URL('../check-readiness-lock.mjs', import.meta.url))], { stdio: 'inherit' });
 const chosen = process.argv.slice(2);
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 const admin = await adminToken();

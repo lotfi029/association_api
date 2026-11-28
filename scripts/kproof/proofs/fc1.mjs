@@ -157,22 +157,16 @@ export default async function fc1(f) {
     eq((await api('GET', `/api/families/${fam}`, admin)).status, 'Active', 'back to Active');
   });
 
-  await s.proof('1.8', 'Aliases (F3): the FAM web GET/PUT on /api/beneficiaries/{id}; /members = the canonical list', async () => {
+  await s.proof('1.8', 'FIX-B1: the FAM alias is retired - /api/beneficiaries/{id}, its /members and lookups answer 410 Gone (replacedBy /api/families)', async () => {
     const fam = await register(`KPROOF-FC1 قديم ${f.tag}`, { ...familyHead(`KPROOF-FC1 رب قديم ${f.tag}`), socialStatusId: married });
-    const legacy = await api('GET', `/api/beneficiaries/${fam}`, admin);
-    log(`fc1 1.8: legacy keys ${Object.keys(legacy).slice(0, 8).join(',')} head ${JSON.stringify(legacy.head)}`);
-    ok('fullNameAr' in legacy && 'beneficiaryNumber' in legacy && !('nameAr' in legacy), 'the FAM family shape');
-    eq(legacy.socialStatusId, married, 'socialStatusId = the head\'s');
-    ok(legacy.head?.memberId && legacy.head?.memberNumber, 'head.memberId/memberNumber');
-    const single = sql1(`select "Id" from ben."SocialStatuses" where "NameAr"='أعزب/عزباء'`);
-    await api('PUT', `/api/beneficiaries/${fam}`, admin, { fullNameAr: `KPROOF-FC1 قديم معدل ${f.tag}`, phone: null, socialStatusId: single, declaredHouseholdSize: 3, address: null, notes: null, caseTypeIds: [caseType] }, [204]);
-    const canon = await api('GET', `/api/families/${fam}`, admin);
-    eq(canon.nameAr, `KPROOF-FC1 قديم معدل ${f.tag}`, 'the alias PUT saved the name');
-    eq(canon.head.socialStatusId, single, 'the alias PUT applied socialStatusId to the head');
-    const a = await api('GET', `/api/beneficiaries/${fam}/members`, admin);
-    const b = await api('GET', `/api/families/${fam}/beneficiaries`, admin);
-    eq(JSON.stringify(a), JSON.stringify(b), 'the /members alias = /beneficiaries');
-    eq((await api('GET', '/api/beneficiaries/lookups/social-statuses', admin)).length, (await api('GET', '/api/families/lookups/social-statuses', admin)).length, 'lookups under both prefixes');
+    for (const path of [`/api/beneficiaries/${fam}`, `/api/beneficiaries/${fam}/members`, '/api/beneficiaries/lookups/social-statuses', '/api/beneficiaries']) {
+      const r = await request('GET', path, { token: admin });
+      log(`fc1 1.8: GET ${path} -> ${r.status} ${r.data?.replacedBy ?? ''}`);
+      eq(`${r.status}|${r.data?.replacedBy}`, '410|/api/families', path);
+    }
+    const put = await request('PUT', `/api/beneficiaries/${fam}`, { token: admin, body: { fullNameAr: 'KPROOF' } });
+    eq(put.status, 410, 'the alias PUT');
+    eq((await api('GET', `/api/families/${fam}`, admin)).nameAr, `KPROOF-FC1 قديم ${f.tag}`, 'nothing changed through the retired alias');
   });
 
   await s.proof('1.9', 'Audit (F2): pre-migration rows show in the family and person history; health removed without Members.Health', async () => {

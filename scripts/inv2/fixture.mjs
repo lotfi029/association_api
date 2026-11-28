@@ -3,7 +3,7 @@
 // (a fresh tag); run it once per database. Writes the created ids to $INV2_FIXTURE_OUT (outside the repo) and prints
 // counts. Usage (cloud): . $HOME/.inv2-env && node scripts/inv2/fixture.mjs
 import { writeFileSync } from 'node:fs';
-import { api, fixture, log, sql, sql1, today, dayOffset, familyHead, fail, waitFor } from '../kproof/proofs/lib.mjs';
+import { api, fixture, log, sql, sql1, today, dayOffset, familyHead, fail, waitFor, familyBody } from '../kproof/proofs/lib.mjs';
 import { uploadPledge } from '../../tools/proofs/lending/upload.mjs';
 
 const f = await fixture();
@@ -63,7 +63,7 @@ note('receipts', R);
 const family = ids.beneficiary;
 const social2 = (await api('POST', '/api/social-statuses', A, { nameAr: `KPROOF-INV2 حالة ${f.tag}` })).id;
 const case2 = (await api('POST', '/api/case-types', A, { nameAr: `KPROOF-INV2 نوع ${f.tag}` })).id;
-const fam2 = (await api('POST', '/api/beneficiaries', A, { fullNameAr: `KPROOF-INV2 أسرة مدمجة ${f.tag}`, socialStatusId: social2, caseTypeIds: [case2], head: familyHead(`KPROOF-INV2 رب مدمج ${f.tag}`) })).id;
+const fam2 = (await api('POST', '/api/families', A, familyBody({ fullNameAr: `KPROOF-INV2 أسرة مدمجة ${f.tag}`, socialStatusId: social2, caseTypeIds: [case2], head: familyHead(`KPROOF-INV2 رب مدمج ${f.tag}`) }))).id;
 note('families', { family, fam2 });
 
 // lend one unit to the family

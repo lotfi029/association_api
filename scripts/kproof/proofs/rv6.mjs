@@ -73,7 +73,7 @@ export default async function rv6(f) {
   await s.proof(1, 'INV-F7 / KIT-M3: every newly paged bare-array list honours page/pageSize + X-Total-Count, whole list without page', async () => {
     const lists = [
       // INV2-S5: the old document lists are gone (stock entries and counts page as { items, totalCount }).
-      '/api/inventory/purchase-orders', '/api/inventory/products', '/api/beneficiaries',
+      '/api/inventory/purchase-orders', '/api/inventory/products', '/api/families',
       '/api/suppliers', '/api/production-orders', '/api/material-requests', '/api/meal-distributions', '/api/material-returns',
       '/api/material-write-offs', '/api/meal-waste', '/api/kitchen-deliveries', '/api/production-plans',
     ];

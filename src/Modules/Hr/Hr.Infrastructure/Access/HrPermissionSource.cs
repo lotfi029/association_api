@@ -4,7 +4,7 @@ using Hr.Contracts;
 namespace Hr.Infrastructure.Access;
 
 /// <summary>
-/// This module's 22 permission constants (HR-REDESIGN: down from 38 - leaves, employee files and the policy permissions removed - see
+/// This module's 23 permission constants (FIX-I3: + Identity.Audit.View) (HR-REDESIGN: down from 38 - leaves, employee files and the policy permissions removed - see
 /// <see cref="HrPermissions"/>'s own doc comment), declared into the aggregated
 /// <see cref="PermissionRegistry"/> (N0.1 - promoted from this class's own former home as
 /// <c>PermissionRegistry</c>'s hardcoded constructor list). Registered as <c>IPermissionSource</c>
@@ -25,7 +25,7 @@ namespace Hr.Infrastructure.Access;
 /// </summary>
 internal sealed class HrPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 22;
+    public int ExpectedCount => 23; // FIX-I3: + Identity.Audit.View
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -51,6 +51,8 @@ internal sealed class HrPermissionSource : IPermissionSource
         Def(IdentityPermissions.Roles.Update, "Identity", "Roles", "Update", "تعديل دور", impliedBy: IdentityPermissions.Roles.View),
         Def(IdentityPermissions.Roles.Delete, "Identity", "Roles", "Delete", "حذف دور", isDangerous: true, impliedBy: IdentityPermissions.Roles.View),
         Def(IdentityPermissions.Roles.AssignPermissions, "Identity", "Roles", "AssignPermissions", "إسناد الصلاحيات لدور", isDangerous: true, impliedBy: IdentityPermissions.Roles.View),
+
+        Def(IdentityPermissions.Audit.View, "Identity", "Audit", "View", "عرض سجل التغييرات"),
 
         Def(SettingsPermissions.View, "Settings", "Settings", "View", "عرض الإعدادات"),
         Def(SettingsPermissions.Update, "Settings", "Settings", "Update", "تعديل الإعدادات", isDangerous: true, impliedBy: SettingsPermissions.View),

@@ -217,7 +217,7 @@ export async function fixture() {
   await waitFor(() => sql1(`select 1 from inv."Warehouses" where "Id"='${store}' and "IsActive"`), 'store active');
   const social = (await api('POST', '/api/social-statuses', admin, { nameAr: `KPROOF-حالة ${tag}` })).id;
   const caseType = (await api('POST', '/api/case-types', admin, { nameAr: `KPROOF-نوع ${tag}` })).id;
-  const beneficiary = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-مستفيد ${tag}`, socialStatusId: social, caseTypeIds: [caseType], head: familyHead(`KPROOF-مستفيد ${tag}`) })).id;
+  const beneficiary = (await api('POST', '/api/families', admin, familyBody({ fullNameAr: `KPROOF-مستفيد ${tag}`, socialStatusId: social, caseTypeIds: [caseType], head: familyHead(`KPROOF-مستفيد ${tag}`) }))).id;
   log(`fixture ${tag}: kitchen ${kitchen}, store ${store}, main ${main}, season ${season} (mode ${MODE})`);
 
   const f = { tag, tokens, users: { km, cook, sk, hr, im }, ids: { main, kitchen, store, vendor, donor, season, beneficiary, unit, category, goods } };
@@ -414,10 +414,51 @@ export function freshNationalId(gender = 'Male') {
 export const familyHead = (fullNameAr, extra = {}) =>
   ({ fullNameAr, relation: 'Head', gender: 'Male', ...extra, nationalId: 'nationalId' in extra ? extra.nationalId : freshNationalId(extra.gender ?? 'Male') });
 
-export const EXPECTED_CATALOG = 197; // HR-REDESIGN: -16 (8 HR.Leaves.*, 4 employee files, Identity.PasswordPolicy.*/AccessPolicy.*). KV2-K9: +15 Kitchen deletes (11 groups, WithEffects, ClosedSeason, Season, Kitchen). KV2-K8: +1 Kitchen.MealDistributions.OverrideBatch. KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 (OpeningBalances.*, Adjustments.Approve, Receipts.OverReceive). INV3 P2: +3 ItemAttributes.*. INV2-S6: -29 old document permissions (INV2-S2: 217 with +9 StockEntries.* / StockCounts.*; LR L1: 208)
+export const EXPECTED_CATALOG = 198; // FIX-I3: +1 Identity.Audit.View (Admin only). HR-REDESIGN: -16 (8 HR.Leaves.*, 4 employee files, Identity.PasswordPolicy.*/AccessPolicy.*). KV2-K9: +15 Kitchen deletes (11 groups, WithEffects, ClosedSeason, Season, Kitchen). KV2-K8: +1 Kitchen.MealDistributions.OverrideBatch. KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 (OpeningBalances.*, Adjustments.Approve, Receipts.OverReceive). INV3 P2: +3 ItemAttributes.*. INV2-S6: -29 old document permissions (INV2-S2: 217 with +9 StockEntries.* / StockCounts.*; LR L1: 208)
 export const EXPECTED_ROLE_CLAIMS = {
-  Admin: 197, KitchenManager: 63, InventoryManager: 68, Cook: 27, Storekeeper: 23, HR: 15, Manager: 1, Employee: 0,
+  Admin: 198, KitchenManager: 63, InventoryManager: 68, Cook: 27, Storekeeper: 23, HR: 15, Manager: 1, Employee: 0,
   FinanceManager: 41, Accountant: 25, LoansOfficer: 3,
 };
 
 export const ORDER = { Draft: 1, Produced: 2, Cancelled: 3, AwaitingMaterials: 4, Ready: 5, MaterialsRejected: 6, AwaitingPurchase: 7 };
+
+// ---------------- FIX-B1: the canonical family routes (the FAM-era /api/beneficiaries alias answers 410) ----------------
+const firstGovernorate = () => sql1(`select "Id" from ben."Governorates" where "IsActive" order by "SortOrder", "Id" limit 1`) || null;
+
+/** The FAM-era family body ({ fullNameAr, socialStatusId, caseTypeIds, …, head, members }) as the canonical
+ *  POST /api/families body ({ family, head, beneficiaries }); the family's social status goes to the head (decision S1), and an
+ *  active governorate is filled in (the canonical create requires one). */
+export function familyBody(b) {
+  const { fullNameAr, socialStatusId, members, head, ...rest } = b ?? {};
+  return {
+    family: {
+      nameAr: fullNameAr, phone: rest.phone ?? null, declaredHouseholdSize: rest.declaredHouseholdSize ?? null, address: rest.address ?? null,
+      notes: rest.notes ?? null, caseTypeIds: rest.caseTypeIds ?? [], priorityId: rest.priorityId ?? null, incomeStatusId: rest.incomeStatusId ?? null,
+      monthlyIncome: rest.monthlyIncome ?? null, incomeSources: rest.incomeSources ?? null, governorateId: rest.governorateId ?? firstGovernorate(),
+    },
+    head: head ? { ...head, socialStatusId: head.socialStatusId ?? socialStatusId ?? null } : head,
+    beneficiaries: members ?? null,
+  };
+}
+
+/** The FAM-era update body as the canonical PUT /api/families/{id} body, keeping the family's stored address (case data). */
+export function familyUpdateBody(id, b) {
+  const [gov, centre, village, food, ration] = sql1(`select coalesce("GovernorateId"::text, '') || '|' || coalesce("CenterId"::text, '') || '|' ||
+    coalesce("VillageId"::text, '') || '|' || coalesce("BenefitsFromFoodBank"::text, '') || '|' || coalesce("HasRationCard"::text, '') from ben."Families" where "Id" = '${id}'`).split('|');
+  const flag = (v) => (v === '' ? null : v === 'true');
+  return {
+    nameAr: b.fullNameAr, phone: b.phone ?? null, declaredHouseholdSize: b.declaredHouseholdSize ?? null, address: b.address ?? null, notes: b.notes ?? null,
+    caseTypeIds: b.caseTypeIds ?? [], priorityId: b.priorityId ?? null, incomeStatusId: b.incomeStatusId ?? null, monthlyIncome: b.monthlyIncome ?? null,
+    incomeSources: b.incomeSources ?? null, governorateId: gov || null, centerId: centre || null, villageId: village || null,
+    benefitsFromFoodBank: flag(food), hasRationCard: flag(ration),
+  };
+}
+
+/** A canonical family (FamilySummary) with the FAM-era field names the older proofs read. */
+export function legacyFamily(f) {
+  if (!f || typeof f !== 'object') return f;
+  return {
+    ...f, fullNameAr: f.nameAr, beneficiaryNumber: f.familyNumber, socialStatusId: f.head?.socialStatusId ?? null,
+    head: f.head ? { ...f.head, memberId: f.head.beneficiaryId, memberNumber: f.head.beneficiaryNumber } : f.head,
+  };
+}

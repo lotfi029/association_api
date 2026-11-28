@@ -3,6 +3,7 @@ using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Validation;
+using Finance.Application.Features.SponsorMonth;
 using Finance.Application.Features.Sponsorships;
 using Finance.Contracts;
 using Finance.Contracts.Reports;
@@ -14,6 +15,7 @@ using Finance.Domain.Sponsorships;
 using Finance.Domain.Transactions;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
+using Finance.Infrastructure.Sponsorships;
 using FluentValidation;
 using Hr.Contracts;
 using Kitchen.Contracts;
@@ -203,6 +205,43 @@ internal static class OverdueInstallments
     };
 }
 
+/// <summary>
+/// FIX-S1: THE overdue figures of the finance dashboard tile and the «الكفالات» badge (<c>fOver</c>) - the late legacy
+/// installments (<see cref="OverdueInstallments"/>, their own reader) plus the late Monthly sponsor-months
+/// (<see cref="SponsorMonthData.AllLateMonths"/>), fund-scoped (or one fund). A fixed number of queries.
+/// </summary>
+internal static class SponsorshipOverdue
+{
+    public static async Task<SponsorshipOverdueCount> CountAsync(FinanceDbContext db, IFundContext fundContext, DateOnly today, Guid? fundId, CancellationToken ct)
+    {
+        List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)> installments =
+            await OverdueInstallments.LoadAsync(db, fundContext, today, null, fundId, ct);
+        IReadOnlyList<LateMonth> months = (await SponsorMonthData.LoadAsync(db, fundContext, fundId, null, ct)).AllLateMonths(today);
+        decimal legacy = installments.Sum(x => x.Installment.ExpectedAmount - x.Installment.PaidAmount);
+        decimal monthly = months.Sum(x => x.Remaining);
+        return new SponsorshipOverdueCount(installments.Count + months.Count, legacy + monthly, installments.Count, months.Count, monthly);
+    }
+}
+
+/// <summary>Finance.Sponsorships.View - FIX-S1: the overdue badge's count (<see cref="SponsorshipOverdue"/>).</summary>
+internal sealed class GetSponsorshipOverdueCountHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider)
+    : IQueryHandler<GetSponsorshipOverdueCountQuery, SponsorshipOverdueCount>
+{
+    public async Task<Result<SponsorshipOverdueCount>> HandleAsync(GetSponsorshipOverdueCountQuery query, CancellationToken ct = default)
+    {
+        if (query.FundId is Guid fundId)
+        {
+            Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, fundId, ct);
+            if (scope.IsFailure)
+            {
+                return Result.Failure<SponsorshipOverdueCount>(scope.Error);
+            }
+        }
+
+        return Result.Success(await SponsorshipOverdue.CountAsync(db, fundContext, OrganizationCalendar.Today(timeProvider), query.FundId, ct));
+    }
+}
+
 /// <summary>Finance.Reports.View - overdue aging (plan §5): every overdue installment, days past due + grace, bucketed
 /// 1-30 / 31-60 / 61-90 / 90+, oldest first, with bucket totals.</summary>
 internal sealed class GetOverdueAgingHandler(
@@ -223,8 +262,12 @@ internal sealed class GetOverdueAgingHandler(
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)> overdue =
             await OverdueInstallments.LoadAsync(db, fundContext, today, query.SponsorId, query.FundId, ct);
-        Guid[] sponsorIds = [.. overdue.Select(x => x.Sponsorship.SponsorSupplierId).Distinct()];
-        Guid[] beneficiaryIds = [.. overdue.Select(x => x.Sponsorship.FamilyId).Distinct()];
+        // FIX-S1: the late Monthly sponsor-months, each a row of its own (Model 2) beside the legacy installments.
+        SponsorMonthData monthly = await SponsorMonthData.LoadAsync(db, fundContext, query.FundId, query.SponsorId, ct);
+        IReadOnlyList<LateMonth> lateMonths = monthly.AllLateMonths(today);
+        Dictionary<(Guid, DateOnly), IReadOnlyList<MonthlyRow>> covering = lateMonths.ToDictionary(x => (x.SponsorId, x.Month), x => monthly.Covering(x.SponsorId, x.Month));
+        Guid[] sponsorIds = [.. overdue.Select(x => x.Sponsorship.SponsorSupplierId).Concat(lateMonths.Select(x => x.SponsorId)).Distinct()];
+        Guid[] beneficiaryIds = [.. overdue.Select(x => x.Sponsorship.FamilyId).Concat(covering.Values.SelectMany(v => v).Select(s => s.FamilyId)).Distinct()];
         // BS-A9 (R-S4): the sponsor's name and phone in one batch call.
         var sponsors = (await suppliers.GetContactsAsync(sponsorIds, ct)).ToDictionary(x => x.Id);
         Dictionary<Guid, string> beneficiaryNames = beneficiaryIds.Length == 0 ? [] : (await beneficiaries.GetAsync(beneficiaryIds, ct)).ToDictionary(x => x.Id, x => x.FullNameAr);
@@ -235,7 +278,17 @@ internal sealed class GetOverdueAgingHandler(
                 beneficiaryNames.GetValueOrDefault(x.Sponsorship.FamilyId, string.Empty), x.Installment.SeqNo, x.Installment.DueDate, x.Grace,
                 x.Days, OverdueInstallments.Bucket(x.Days), x.Installment.ExpectedAmount - x.Installment.PaidAmount,
                 x.Sponsorship.SponsorSupplierId, sponsors.GetValueOrDefault(x.Sponsorship.SponsorSupplierId)?.Phone))
-            .OrderByDescending(r => r.DaysOverdue).ThenBy(r => r.SponsorshipNumber).ThenBy(r => r.SeqNo)];
+            .Concat(lateMonths.Select(x =>
+            {
+                IReadOnlyList<MonthlyRow> rowsOfMonth = covering[(x.SponsorId, x.Month)];
+                return new OverdueInstallmentRow(
+                    rowsOfMonth.Count == 1 ? rowsOfMonth[0].Id : Guid.Empty, string.Join("، ", rowsOfMonth.Select(s => s.Number)),
+                    sponsors.GetValueOrDefault(x.SponsorId)?.NameAr ?? string.Empty,
+                    string.Join("، ", rowsOfMonth.Select(s => beneficiaryNames.GetValueOrDefault(s.FamilyId, string.Empty)).Distinct()),
+                    0, x.Month, x.Grace, x.Days, OverdueInstallments.Bucket(x.Days), x.Remaining, x.SponsorId,
+                    sponsors.GetValueOrDefault(x.SponsorId)?.Phone, (int)SponsorshipModel.Monthly, x.Month, rowsOfMonth.Count);
+            }))
+            .OrderByDescending(r => r.DaysOverdue).ThenBy(r => r.SponsorshipNumber).ThenBy(r => r.SeqNo).ThenBy(r => r.SponsorSupplierId)];
         List<AgingBucket> buckets = [.. new[] { "1-30", "31-60", "61-90", "90+" }.Select(b =>
             new AgingBucket(b, rows.Count(r => r.Bucket == b), rows.Where(r => r.Bucket == b).Sum(r => r.Outstanding)))];
         // RV6 (FIN-F6): buckets, count and amount cover every overdue installment; only the rows are paged (optional).
@@ -346,15 +399,16 @@ internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundConte
                 Review = g.Count(t => t.NeedsReview && t.Status != TransactionStatus.Rejected && t.Status != TransactionStatus.Cancelled),
             })
             .FirstOrDefaultAsync(ct);
-        List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)> overdue = await OverdueInstallments.LoadAsync(db, fundContext, today, null, null, ct);
+        SponsorshipOverdueCount overdue = await SponsorshipOverdue.CountAsync(db, fundContext, today, null, ct);
         DateOnly staleBefore = today.AddDays(-30);
 
         return Result.Success(new FinanceDashboard(
             byFund, byFund.Sum(f => f.Cash), byFund.Sum(f => f.Bank), counts?.Pending ?? 0, counts?.PendingAmount ?? 0m,
-            overdue.Count, overdue.Sum(x => x.Installment.ExpectedAmount - x.Installment.PaidAmount), counts?.Drafts ?? 0, counts?.DraftsAmount ?? 0m,
+            overdue.Count, overdue.Amount, counts?.Drafts ?? 0, counts?.DraftsAmount ?? 0m,
             counts?.Review ?? 0,
             [.. accounts.Where(a => a.IsActive && (a.LastReconciled ?? a.OpeningDate) < staleBefore)
-                .Select(a => new StaleAccount(a.Id, a.Number, a.NameAr, a.Type.ToString(), a.LastReconciled))]));
+                .Select(a => new StaleAccount(a.Id, a.Number, a.NameAr, a.Type.ToString(), a.LastReconciled))],
+            overdue.SponsorMonths, overdue.SponsorMonthsAmount));
     }
 }
 

@@ -42,7 +42,7 @@
 // A4.8  R3: a late move from an already-merged family is Skipped; a move whose target was merged lands on the survivor.
 // A4.9  Delete of an inactive unlinked family that has its own events: 204, members and events gone, the snapshot keeps
 //       them; a raw DELETE of the events is still refused by the trigger.
-import { api, eq, familyHead, freshNationalId, log, ok, request, sql, sql1, suite, today, userToken, waitFor, EXPECTED_CATALOG, EXPECTED_ROLE_CLAIMS } from './lib.mjs';
+import { api, eq, familyHead, freshNationalId, log, ok, request, sql, sql1, suite, today, userToken, waitFor, EXPECTED_CATALOG, EXPECTED_ROLE_CLAIMS, familyBody, legacyFamily } from './lib.mjs';
 import { setup as loanSetup } from './loanlib.mjs';
 import { expectError, financeFixture, grantPermission } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
@@ -132,7 +132,7 @@ export default async function fam(f) {
   let familyB;
 
   await s.proof('A2.2', 'A family is created with its head and 3 members in one call; BEN_ + BEN_FAM_ numbers; the head is «رب الأسرة»', async () => {
-    familyA = (await api('POST', '/api/beneficiaries', admin, {
+    familyA = (await api('POST', '/api/families', admin, familyBody({
       fullNameAr: `KPROOF-FAM أسرة أ ${f.tag}`, phone: '01000000001', socialStatusId: social, declaredHouseholdSize: 5, address: 'KPROOF',
       notes: null, caseTypeIds: [caseType], priorityId: null, incomeStatusId: income, monthlyIncome: 1500.5, incomeSources: 'معاش',
       head: { fullNameAr: fatherName, relation: 'Son', gender: 'Male', nationalId: freshMemberNid(2), dateOfBirth: null, isOrphan: false, educationStatusId: null, workStatusId: work },
@@ -142,9 +142,9 @@ export default async function fam(f) {
           educationDetail: 'الصف الثالث الابتدائي', healthStatusId: health, hasDisability: true, healthNotes: 'KPROOF' },
         { fullNameAr: `KPROOF-FAM ابنة ${f.tag}`, relation: 'Daughter', gender: 'Female', nationalId: freshNationalId('Female'), dateOfBirth: '2015-01-01', isOrphan: true },
       ],
-    }, [201])).id;
-    const members = await api('GET', `/api/beneficiaries/${familyA}/members`, admin);
-    const family = await api('GET', `/api/beneficiaries/${familyA}`, admin);
+    }), [201])).id;
+    const members = await api('GET', `/api/families/${familyA}/beneficiaries`, admin);
+    const family = legacyFamily(await api('GET', `/api/families/${familyA}`, admin));
     log(`fam A2.2: ${family.beneficiaryNumber} head ${JSON.stringify(family.head)} members ${family.membersCount}/${family.declaredHouseholdSize}; ${members.map((m) => `${m.beneficiaryNumber} ${m.relationAr}${m.isHead ? '*' : ''}`).join(', ')}`);
     eq(members.length, 4, 'four members');
     ok(/^BEN_\d+$/.test(family.beneficiaryNumber) && members.every((m) => /^BEN_FAM_\d{6}$/.test(m.beneficiaryNumber)), 'numbers');
@@ -166,12 +166,12 @@ export default async function fam(f) {
   });
 
   await s.proof('A2.3', 'Plan §9: a son of family A registered in family B -> 409 naming «(ابن)», BEN_x and the head; spaced/Arabic digits too; and while family A is inactive', async () => {
-    familyB = (await api('POST', '/api/beneficiaries', admin, {
+    familyB = (await api('POST', '/api/families', admin, familyBody({
       fullNameAr: `KPROOF-FAM أسرة ب ${f.tag}`, socialStatusId: social, caseTypeIds: [caseType], head: familyHead(`KPROOF-FAM رب ب ${f.tag}`),
-    }, [201])).id;
+    }), [201])).id;
     const numberA = sql1(`select "FamilyNumber" from ben."Families" where "Id"='${familyA}'`);
     const check = async (nationalId, label) => {
-      const r = await request('POST', `/api/beneficiaries/${familyB}/members`, { token: admin, body: { fullNameAr: `KPROOF-FAM مكرر ${f.tag}`, relation: 'Brother', gender: 'Male', nationalId } });
+      const r = await request('POST', `/api/families/${familyB}/beneficiaries`, { token: admin, body: { fullNameAr: `KPROOF-FAM مكرر ${f.tag}`, relation: 'Brother', gender: 'Male', nationalId } });
       log(`  ${label}: POST members -> ${r.status} ${r.data?.title} «${r.data?.detail}» args ${JSON.stringify(r.data?.args)} existingMember ${JSON.stringify(r.data?.existingMember)}`);
       eq(r.status, 409, `${label} status`);
       eq(r.data.title, 'FamilyMember.NationalIdTaken', `${label} code`);
@@ -183,31 +183,31 @@ export default async function fam(f) {
     await check(` ${sonNid.slice(0, 7)}-${sonNid.slice(7)} `, 'spaces and a dash');
     await check(toArabicDigits(sonNid), 'Arabic-Indic digits');
     // the same when the family holding the id is inactive (unique across every status)
-    await api('PUT', `/api/beneficiaries/${familyA}/active`, admin, { isActive: false }, [204]);
+    await api('PUT', `/api/families/${familyA}/active`, admin, { isActive: false }, [204]);
     await check(sonNid, 'family A inactive');
     // and on create, too
-    const r = await request('POST', '/api/beneficiaries', { token: admin, body: { fullNameAr: `KPROOF-FAM أسرة ج ${f.tag}`, socialStatusId: social, caseTypeIds: [caseType], head: familyHead(`KPROOF-FAM ج ${f.tag}`, { nationalId: sonNid }) } });
+    const r = await request('POST', '/api/families', { token: admin, body: familyBody({ fullNameAr: `KPROOF-FAM أسرة ج ${f.tag}`, socialStatusId: social, caseTypeIds: [caseType], head: familyHead(`KPROOF-FAM ج ${f.tag}`, { nationalId: sonNid }) } )});
     eq(r.status, 409, 'create with the son\'s id');
     eq(r.data.title, 'FamilyMember.NationalIdTaken', 'create code');
-    await api('PUT', `/api/beneficiaries/${familyA}/active`, admin, { isActive: true }, [204]);
+    await api('PUT', `/api/families/${familyA}/active`, admin, { isActive: true }, [204]);
   });
 
   await s.proof('A2.4', 'Member rules: a second head 400; the head deceased 409 HeadMustBeReplaced; a member deceased 204 + event; a malformed id is refused (FC A1)', async () => {
-    await expectError('POST', `/api/beneficiaries/${familyB}/members`, admin, { fullNameAr: `KPROOF-FAM رب ثان ${f.tag}`, relation: 'Head', gender: 'Male', nationalId: freshNationalId('Male') }, 400, 'FamilyMember.RelationHeadNotAllowed');
-    await expectError('POST', `/api/beneficiaries/${familyB}/members`, admin, { fullNameAr: `KPROOF-FAM بلا هوية ${f.tag}`, relation: 'Son' }, 400, 'Beneficiary.IdNumberRequired'); // FC A1: the gender is derived now; the id is what is required
-    const members = await api('GET', `/api/beneficiaries/${familyA}/members`, admin);
+    await expectError('POST', `/api/families/${familyB}/beneficiaries`, admin, { fullNameAr: `KPROOF-FAM رب ثان ${f.tag}`, relation: 'Head', gender: 'Male', nationalId: freshNationalId('Male') }, 400, 'FamilyMember.RelationHeadNotAllowed');
+    await expectError('POST', `/api/families/${familyB}/beneficiaries`, admin, { fullNameAr: `KPROOF-FAM بلا هوية ${f.tag}`, relation: 'Son' }, 400, 'Beneficiary.IdNumberRequired'); // FC A1: the gender is derived now; the id is what is required
+    const members = await api('GET', `/api/families/${familyA}/beneficiaries`, admin);
     const head = members.find((m) => m.isHead);
-    await expectError('POST', `/api/beneficiaries/${familyA}/members/${head.id}/status`, admin, { status: 'Deceased', date: null, reason: 'وفاة رب الأسرة' }, 409, 'FamilyMember.HeadMustBeReplaced');
+    await expectError('POST', `/api/families/${familyA}/beneficiaries/${head.id}/status`, admin, { status: 'Deceased', date: null, reason: 'وفاة رب الأسرة' }, 409, 'FamilyMember.HeadMustBeReplaced');
     const mother = members.find((m) => m.relation === 'Wife');
-    await api('POST', `/api/beneficiaries/${familyA}/members/${mother.id}/status`, admin, { status: 'Left', date: null, reason: 'سفر للعمل بالخارج', reasonKind: 'Travel' }, [204]);
+    await api('POST', `/api/families/${familyA}/beneficiaries/${mother.id}/status`, admin, { status: 'Left', date: null, reason: 'سفر للعمل بالخارج', reasonKind: 'Travel' }, [204]);
     const ev = sql1(`select "Kind" || ' ' || "ReasonKind" || ' ' || "ReasonText" || ' ' || ("Payload"->>'to') from ben."FamilyEvents" where "FamilyId"='${familyA}' order by "AtUtc" desc limit 1`);
     log(`fam A2.4: event ${ev}`);
     eq(ev, '7 4 سفر للعمل بالخارج Left', 'MemberStatusChanged event');
-    const after = (await api('GET', `/api/beneficiaries/${familyA}`, admin)).membersCount;
+    const after = (legacyFamily(await api('GET', `/api/families/${familyA}`, admin))).membersCount;
     eq(after, 3, 'membersCount counts active members only');
-    await api('POST', `/api/beneficiaries/${familyA}/members/${mother.id}/status`, admin, { status: 'Active', date: null, reason: 'عادت إلى الأسرة', reasonKind: 'Other' }, [204]);
+    await api('POST', `/api/families/${familyA}/beneficiaries/${mother.id}/status`, admin, { status: 'Active', date: null, reason: 'عادت إلى الأسرة', reasonKind: 'Other' }, [204]);
     // FC A1 (ERD rule 3): a malformed national id is no longer a warning - it is refused, naming the failing part.
-    await expectError('POST', `/api/beneficiaries/${familyB}/members`, admin,
+    await expectError('POST', `/api/families/${familyB}/beneficiaries`, admin,
       { fullNameAr: `KPROOF-FAM رقم غير صالح ${f.tag}`, relation: 'Son', gender: 'Male', nationalId: `12-${String(Date.now()).slice(-6)}` },
       400, 'Beneficiary.NationalIdInvalid');
   });
@@ -218,32 +218,32 @@ export default async function fam(f) {
     const skUser = await newUser(admin, 'famhealth', ['Storekeeper']);
     await grantPermission(admin, skUser, 'Inventory.Beneficiaries.Update');
     const skToken = await userToken(admin, skUser);
-    const plain = await api('GET', `/api/beneficiaries/${familyA}/members`, skToken);
+    const plain = await api('GET', `/api/families/${familyA}/beneficiaries`, skToken);
     const son = plain.find((m) => m.fullNameAr === sonName);
     log(`fam A2.5: storekeeper sees keys ${Object.keys(son).join(',')}`);
     ok(!('healthStatus' in son) && !('hasDisability' in son) && !('healthNotes' in son), 'no health keys');
-    ok(!('hasDisabledMember' in (await api('GET', `/api/beneficiaries/${familyA}`, skToken))), 'no hasDisabledMember on the family');
-    await expectError('GET', '/api/beneficiaries?hasDisabledMember=true', skToken, undefined, 403, 'Family.HealthFilterForbidden');
-    await api('PUT', `/api/beneficiaries/${familyA}/members/${son.id}`, skToken, {
+    ok(!('hasDisabledMember' in (legacyFamily(await api('GET', `/api/families/${familyA}`, skToken)))), 'no hasDisabledMember on the family');
+    await expectError('GET', '/api/families?hasDisabledMember=true', skToken, undefined, 403, 'Family.HealthFilterForbidden');
+    await api('PUT', `/api/families/${familyA}/beneficiaries/${son.id}`, skToken, {
       fullNameAr: sonName, relation: 'Son', gender: 'Male', nationalId: sonNid, dateOfBirth: son.dateOfBirth, isOrphan: true,
       educationStatusId: education, educationDetail: 'الصف الرابع الابتدائي', workStatusId: null, healthStatusId: null, hasDisability: false, healthNotes: 'تغيير',
     }, [204]);
     const stored = sql1(`select coalesce("HealthStatusId"::text,'∅') || ' ' || "HasDisability" || ' ' || coalesce("HealthNotes",'∅') || ' ' || "EducationDetail" from ben."Beneficiaries" where "Id"='${son.id}'`);
     log(`fam A2.5: after the storekeeper's PUT: ${stored}`);
     eq(stored, `${health} true KPROOF الصف الرابع الابتدائي`, 'health ignored, the rest applied');
-    const full = (await api('GET', `/api/beneficiaries/${familyA}/members`, admin)).find((m) => m.id === son.id);
+    const full = (await api('GET', `/api/families/${familyA}/beneficiaries`, admin)).find((m) => m.id === son.id);
     ok('healthStatus' in full && full.hasDisability === true && full.healthNotes === 'KPROOF', 'admin sees health');
   });
 
   await s.proof('A2.6', 'Search: a member\'s name, BEN_FAM_ number and national id each find the family (matchedMember); global search too', async () => {
-    const son = (await api('GET', `/api/beneficiaries/${familyA}/members`, admin)).find((m) => m.fullNameAr === sonName);
+    const son = (await api('GET', `/api/families/${familyA}/beneficiaries`, admin)).find((m) => m.fullNameAr === sonName);
     for (const [label, text] of [['name', `ابن ${f.tag}`], ['member number', son.beneficiaryNumber], ['national id (Arabic digits)', toArabicDigits(sonNid.slice(3, 11))]]) {
-      const list = await api('GET', `/api/beneficiaries?includeInactive=true&searchText=${encodeURIComponent(text)}`, admin);
+      const list = (await api('GET', `/api/families?includeInactive=true&searchText=${encodeURIComponent(text)}`, admin)).map(legacyFamily);
       const hit = list.find((b) => b.id === familyA);
       log(`  search ${label} «${text}»: ${list.length} rows; family A ${hit ? `matchedMember ${JSON.stringify(hit.matchedMember)}` : 'missing'}`);
       ok(hit && hit.matchedMember?.id === son.id, `${label} finds family A through the son`);
     }
-    const own = (await api('GET', `/api/beneficiaries?searchText=${encodeURIComponent(`أسرة أ ${f.tag}`)}`, admin)).find((b) => b.id === familyA);
+    const own = (await api('GET', `/api/families?searchText=${encodeURIComponent(`أسرة أ ${f.tag}`)}`, admin)).find((b) => b.id === familyA);
     ok(own && !('matchedMember' in own), 'a match on the family itself has no matchedMember');
     const g = await api('GET', `/api/search?q=${encodeURIComponent(son.beneficiaryNumber)}`, admin);
     const group = (g.groups ?? g).find?.((x) => x.key === 'beneficiaries');
@@ -252,32 +252,32 @@ export default async function fam(f) {
   });
 
   await s.proof('A2.7', 'List filters incomeStatusId, hasOrphans, educationStatusId, hasDisabledMember; sort=membersCount', async () => {
-    const ids = async (q) => (await api('GET', `/api/beneficiaries?includeInactive=true&${q}`, admin)).map((b) => b.id);
+    const ids = async (q) => (await api('GET', `/api/families?includeInactive=true&${q}`, admin)).map(legacyFamily).map((b) => b.id);
     ok((await ids(`incomeStatusId=${income}`)).includes(familyA), 'income filter');
     ok(!(await ids(`incomeStatusId=${income}`)).includes(familyB), 'income filter excludes B');
     ok((await ids('hasOrphans=true')).includes(familyA) && (await ids('hasOrphans=false')).includes(familyB), 'orphans filter');
     ok((await ids(`educationStatusId=${education}`)).includes(familyA), 'education filter');
     ok((await ids('hasDisabledMember=true')).includes(familyA) && !(await ids('hasDisabledMember=true')).includes(familyB), 'disability filter');
-    const sorted = await api('GET', '/api/beneficiaries?includeInactive=true&sort=membersCount', admin);
+    const sorted = (await api('GET', '/api/families?includeInactive=true&sort=membersCount', admin)).map(legacyFamily);
     ok(sorted.every((b, i) => i === 0 || sorted[i - 1].membersCount >= b.membersCount), 'membersCount descending');
     log(`fam A2.7: sort=membersCount first ${sorted.slice(0, 3).map((b) => `${b.beneficiaryNumber}:${b.membersCount}`).join(', ')}`);
-    await expectError('GET', '/api/beneficiaries?sort=bogus', admin, undefined, 400);
+    await expectError('GET', '/api/families?sort=bogus', admin, undefined, 400);
   });
 
   await s.proof('A2.8', 'The 4 lookups: admin CRUD and pickers; deleting an inactive unlinked family removes its members, and the snapshot lists them', async () => {
     for (const route of ['education-statuses', 'work-statuses', 'health-statuses', 'income-statuses']) {
       const id = (await api('POST', `/api/${route}`, admin, { nameAr: `KPROOF-FAM ${route} ${f.tag}` }, [201])).id;
       await api('PUT', `/api/${route}/${id}`, admin, { nameAr: `KPROOF-FAM ${route} ${f.tag}`, isActive: false }, [204]);
-      const picker = await api('GET', `/api/beneficiaries/lookups/${route}?includeInactive=true`, sk);
+      const picker = await api('GET', `/api/families/lookups/${route}?includeInactive=true`, sk);
       ok(picker.some((x) => x.id === id && x.isActive === false), `${route} picker`);
       await expectError('POST', `/api/${route}`, sk, { nameAr: 'x' }, 403);
     }
-    const gone = (await api('POST', '/api/beneficiaries', admin, {
+    const gone = (await api('POST', '/api/families', admin, familyBody({
       fullNameAr: `KPROOF-FAM للحذف ${f.tag}`, socialStatusId: social, caseTypeIds: [caseType], head: familyHead(`KPROOF-FAM رب للحذف ${f.tag}`),
       members: [{ fullNameAr: `KPROOF-FAM فرد للحذف ${f.tag}`, relation: 'Son', gender: 'Male', nationalId: freshNationalId('Male') }],
-    }, [201])).id;
-    await api('PUT', `/api/beneficiaries/${gone}/active`, admin, { isActive: false }, [204]);
-    await api('DELETE', `/api/beneficiaries/${gone}`, admin, undefined, [204]);
+    }), [201])).id;
+    await api('PUT', `/api/families/${gone}/active`, admin, { isActive: false }, [204]);
+    await api('DELETE', `/api/families/${gone}`, admin, undefined, [204]);
     const left = sql1(`select count(*) from ben."Beneficiaries" where "FamilyId"='${gone}'`);
     const snap = sql1(`select old_values->'deleteSnapshot'->'members' from shared.audit_logs where entity_name in ('Family','Beneficiary') and entity_id='${gone}' and action=3`);
     log(`fam A2.8: members left ${left}; snapshot members ${snap}`);
@@ -294,7 +294,7 @@ export default async function fam(f) {
   let sponsored;
 
   await s.proof('A3.1', 'A sponsorship naming the orphan son: list and detail carry member; ?beneficiaryId= filters; a family sponsorship has member null', async () => {
-    const members = await api('GET', `/api/beneficiaries/${familyA}/members`, admin);
+    const members = await api('GET', `/api/families/${familyA}/beneficiaries`, admin);
     sonId = members.find((m) => m.fullNameAr === sonName).id;
     sponsored = (await api('POST', '/api/finance/sponsorships', admin, sponsorshipBody(familyA, sonId, 'يتيم'), [201])).id;
     await api('POST', `/api/finance/sponsorships/${sponsored}/activate`, admin, undefined, [204]);
@@ -315,15 +315,15 @@ export default async function fam(f) {
   // FAM-A5 (F1): a Draft naming the member now blocks the status change itself, so the "member left after the draft"
   // case is reached through a PUT of a member-less draft instead (the activate re-check stays as defence in depth).
   await s.proof('A3.2', 'Plan §9: a member of another family 409 MemberNotInFamily; a member who left 409 MemberInactive (create, and a draft PUT)', async () => {
-    const otherMember = (await api('GET', `/api/beneficiaries/${familyB}/members`, admin))[0].id;
+    const otherMember = (await api('GET', `/api/families/${familyB}/beneficiaries`, admin))[0].id;
     await expectError('POST', '/api/finance/sponsorships', admin, sponsorshipBody(familyA, otherMember, 'غريب'), 409, 'Sponsorship.MemberNotInFamily');
     await expectError('POST', '/api/finance/sponsorships', admin, sponsorshipBody(familyA, '00000000-0000-0000-0000-00000000f001', 'مجهول'), 409, 'Sponsorship.MemberNotInFamily');
-    const daughter = (await api('GET', `/api/beneficiaries/${familyA}/members`, admin)).find((m) => m.relation === 'Daughter');
+    const daughter = (await api('GET', `/api/families/${familyA}/beneficiaries`, admin)).find((m) => m.relation === 'Daughter');
     const draft = (await api('POST', '/api/finance/sponsorships', admin, sponsorshipBody(familyA, null, 'ابنة'), [201])).id;
-    await api('POST', `/api/beneficiaries/${familyA}/members/${daughter.id}/status`, admin, { status: 'Left', date: null, reason: 'انتقلت للإقامة مع الجدة', reasonKind: 'Other' }, [204]);
+    await api('POST', `/api/families/${familyA}/beneficiaries/${daughter.id}/status`, admin, { status: 'Left', date: null, reason: 'انتقلت للإقامة مع الجدة', reasonKind: 'Other' }, [204]);
     await expectError('POST', '/api/finance/sponsorships', admin, sponsorshipBody(familyA, daughter.id, 'ابنة 2'), 409, 'Sponsorship.MemberInactive');
     await expectError('PUT', `/api/finance/sponsorships/${draft}`, admin, sponsorshipBody(familyA, daughter.id, 'ابنة'), 409, 'Sponsorship.MemberInactive');
-    await api('POST', `/api/beneficiaries/${familyA}/members/${daughter.id}/status`, admin, { status: 'Active', date: null, reason: 'عادت إلى الأسرة', reasonKind: 'Other' }, [204]);
+    await api('POST', `/api/families/${familyA}/beneficiaries/${daughter.id}/status`, admin, { status: 'Active', date: null, reason: 'عادت إلى الأسرة', reasonKind: 'Other' }, [204]);
     await api('PUT', `/api/finance/sponsorships/${draft}`, admin, sponsorshipBody(familyA, daughter.id, 'ابنة'), [204]);
     await api('POST', `/api/finance/sponsorships/${draft}/activate`, admin, undefined, [204]);
     log(`fam A3.2: the draft took the member and activated once she was active again: ${sql1(`select "Status" || ' ' || "BeneficiaryId" from fin."Sponsorships" where "Id"='${draft}'`)}`);
@@ -331,7 +331,7 @@ export default async function fam(f) {
 
   await s.proof('A3.3', 'A Draft\'s beneficiaryId changes and clears through PUT', async () => {
     const draft = (await api('POST', '/api/finance/sponsorships', admin, sponsorshipBody(familyA, sonId, 'تعديل'), [201])).id;
-    const mother = (await api('GET', `/api/beneficiaries/${familyA}/members`, admin)).find((m) => m.relation === 'Wife').id;
+    const mother = (await api('GET', `/api/families/${familyA}/beneficiaries`, admin)).find((m) => m.relation === 'Wife').id;
     await api('PUT', `/api/finance/sponsorships/${draft}`, admin, sponsorshipBody(familyA, mother, 'تعديل'), [204]);
     eq(sql1(`select "BeneficiaryId" from fin."Sponsorships" where "Id"='${draft}'`), mother, 'changed');
     await api('PUT', `/api/finance/sponsorships/${draft}`, admin, sponsorshipBody(familyA, null, 'تعديل'), [204]);
@@ -340,12 +340,12 @@ export default async function fam(f) {
   });
 
   await s.proof('A3.4', 'Member DELETE: the head 409; a sponsored member 409 FamilyMember.InUse; an unlinked member 204 with a Delete snapshot', async () => {
-    const members = await api('GET', `/api/beneficiaries/${familyA}/members`, admin);
-    await expectError('DELETE', `/api/beneficiaries/${familyA}/members/${members.find((m) => m.isHead).id}`, admin, undefined, 409, 'FamilyMember.HeadCannotBeDeleted');
-    const inUse = await expectError('DELETE', `/api/beneficiaries/${familyA}/members/${sonId}`, admin, undefined, 409, 'FamilyMember.InUse');
+    const members = await api('GET', `/api/families/${familyA}/beneficiaries`, admin);
+    await expectError('DELETE', `/api/families/${familyA}/beneficiaries/${members.find((m) => m.isHead).id}`, admin, undefined, 409, 'FamilyMember.HeadCannotBeDeleted');
+    const inUse = await expectError('DELETE', `/api/families/${familyA}/beneficiaries/${sonId}`, admin, undefined, 409, 'FamilyMember.InUse');
     ok(inUse.detail.includes('كفالات: 1') && inUse.usages?.[0]?.count === 1, 'the sponsorship is named');
-    const mistake = (await api('POST', `/api/beneficiaries/${familyA}/members`, admin, { fullNameAr: `KPROOF-FAM خطأ إدخال ${f.tag}`, relation: 'Other', relationOther: 'ابن عم', gender: 'Male', nationalId: freshNationalId('Male') }, [201])).id;
-    await api('DELETE', `/api/beneficiaries/${familyA}/members/${mistake}`, admin, undefined, [204]);
+    const mistake = (await api('POST', `/api/families/${familyA}/beneficiaries`, admin, { fullNameAr: `KPROOF-FAM خطأ إدخال ${f.tag}`, relation: 'Other', relationOther: 'ابن عم', gender: 'Male', nationalId: freshNationalId('Male') }, [201])).id;
+    await api('DELETE', `/api/families/${familyA}/beneficiaries/${mistake}`, admin, undefined, [204]);
     const left = sql1(`select count(*) from ben."Beneficiaries" where "Id"='${mistake}'`);
     const snap = sql1(`select old_values->'deleteSnapshot' from shared.audit_logs where entity_name in ('FamilyMember','Beneficiary') and entity_id='${mistake}' and action=3`);
     log(`fam A3.4: rows left ${left}; snapshot ${snap}`);
@@ -355,12 +355,12 @@ export default async function fam(f) {
 
   // ---------------- A4: restructure, the Finance handlers, blockers ----------------
   const makeFamily = async (label, members = []) => {
-    const id = (await api('POST', '/api/beneficiaries', admin, {
+    const id = (await api('POST', '/api/families', admin, familyBody({
       fullNameAr: `KPROOF-FAM ${label} ${f.tag}`, socialStatusId: social, caseTypeIds: [caseType],
       head: familyHead(`KPROOF-FAM رب ${label} ${f.tag}`),
       members: members.map(([name, relation, gender]) => ({ fullNameAr: `KPROOF-FAM ${name} ${label} ${f.tag}`, relation, gender, nationalId: freshNationalId(gender) })),
-    }, [201])).id;
-    const rows = await api('GET', `/api/beneficiaries/${id}/members`, admin);
+    }), [201])).id;
+    const rows = await api('GET', `/api/families/${id}/beneficiaries`, admin);
     const by = (rel) => rows.find((m) => m.relation === rel);
     return { id, rows, head: rows.find((m) => m.isHead), by };
   };
@@ -383,27 +383,27 @@ export default async function fam(f) {
     const { head, by } = headFamily;
     const wife = by('Wife');
     const son = by('Son');
-    await expectError('POST', `/api/beneficiaries/${headFamily.id}/head`, admin, {
+    await expectError('POST', `/api/families/${headFamily.id}/head`, admin, {
       newHeadMemberId: wife.id, oldHeadStatus: 'Deceased', ...reason('Death', 'و'), relations: [],
     }, 400);
-    await expectError('POST', `/api/beneficiaries/${headFamily.id}/head`, admin, {
+    await expectError('POST', `/api/families/${headFamily.id}/head`, admin, {
       newHeadMemberId: wife.id, oldHeadStatus: 'Deceased', ...reason('Death', 'وفاة رب الأسرة'), relations: [{ beneficiaryId: son.id, relation: 'Son' }],
     }, 400, 'Family.RelationsIncomplete');
-    await expectError('POST', `/api/beneficiaries/${headFamily.id}/head`, sk, {
+    await expectError('POST', `/api/families/${headFamily.id}/head`, sk, {
       newHeadMemberId: wife.id, oldHeadStatus: 'Deceased', ...reason('Death', 'وفاة رب الأسرة'), relations: [],
     }, 403);
-    await api('POST', `/api/beneficiaries/${headFamily.id}/head`, admin, {
+    await api('POST', `/api/families/${headFamily.id}/head`, admin, {
       newHeadMemberId: wife.id, oldHeadStatus: 'Deceased', ...reason('Death', 'وفاة رب الأسرة'),
       relations: [{ beneficiaryId: head.id, relation: 'Husband' }, { beneficiaryId: son.id, relation: 'Son' }], updateFamilyName: true,
     }, [204]);
     log(`fam A4.1: old head ${memberRow(head.id)} | wife ${memberRow(wife.id)} | son ${memberRow(son.id)}`);
     eq(memberRow(head.id).split(' | ').slice(1, 4).join('/'), 'f/2/2', 'old head: not head, Husband, Deceased');
     eq(memberRow(wife.id).split(' | ').slice(1, 4).join('/'), 't/1/1', 'wife: head, Head, Active');
-    const family = await api('GET', `/api/beneficiaries/${headFamily.id}`, admin);
+    const family = legacyFamily(await api('GET', `/api/families/${headFamily.id}`, admin));
     eq(family.fullNameAr, wife.fullNameAr, 'the family took the new head\'s name');
     eq(family.head.memberId, wife.id, 'summary head');
     eq(sql1(`select count(*) from ben."FamilyEvents" where "FamilyId"='${headFamily.id}' and "Kind"=1`), '1', 'one HeadChanged event');
-    const ev = (await api('GET', `/api/beneficiaries/${headFamily.id}/events`, sk))[0];
+    const ev = (await api('GET', `/api/families/${headFamily.id}/events`, sk))[0];
     log(`fam A4.1: events[0] ${ev.kind} ${ev.kindAr} ${ev.reasonAr} «${ev.reasonText}» by ${ev.actorNameAr}; toHead ${ev.payload.toHead.fullNameAr}`);
     eq(ev.kind, 'HeadChanged', 'event kind');
     eq(ev.payload.toHead.id, wife.id, 'payload toHead');
@@ -412,8 +412,8 @@ export default async function fam(f) {
 
   await s.proof('A4.2', 'A family whose only active member dies with no replacement: the status route 409 HeadMustBeReplaced, the head route 409 NewHeadInvalid', async () => {
     const lone = await makeFamily('وحيد');
-    await expectError('POST', `/api/beneficiaries/${lone.id}/members/${lone.head.id}/status`, admin, { status: 'Deceased', date: null, reason: 'وفاة', reasonKind: 'Death' }, 409, 'FamilyMember.HeadMustBeReplaced');
-    await expectError('POST', `/api/beneficiaries/${lone.id}/head`, admin, { newHeadMemberId: lone.head.id, oldHeadStatus: 'Deceased', ...reason('Death', 'وفاة رب الأسرة'), relations: [] }, 409, 'Family.NewHeadInvalid');
+    await expectError('POST', `/api/families/${lone.id}/beneficiaries/${lone.head.id}/status`, admin, { status: 'Deceased', date: null, reason: 'وفاة', reasonKind: 'Death' }, 409, 'FamilyMember.HeadMustBeReplaced');
+    await expectError('POST', `/api/families/${lone.id}/head`, admin, { newHeadMemberId: lone.head.id, oldHeadStatus: 'Deceased', ...reason('Death', 'وفاة رب الأسرة'), relations: [] }, 409, 'Family.NewHeadInvalid');
     eq(memberRow(lone.head.id).split(' | ').slice(1, 4).join('/'), 't/1/1', 'the head is unchanged');
   });
 
@@ -427,7 +427,7 @@ export default async function fam(f) {
     splitSkipped = (await api('POST', '/api/finance/sponsorships', admin, sponsorshipBody(split.id, son.id, 'ملغاة'), [201])).id;
     await api('POST', `/api/finance/sponsorships/${splitSkipped}/cancel`, admin, { reason: 'KPROOF FAM-A4' }, [204]);
     const numberBefore = son.beneficiaryNumber;
-    const r = await api('POST', `/api/beneficiaries/${split.id}/members/move`, admin, {
+    const r = await api('POST', `/api/families/${split.id}/beneficiaries/move`, admin, {
       beneficiaryIds: [son.id], ...reason('Marriage', 'زواج الابن واستقلاله'), relations: [],
       target: { existingFamilyId: null, newFamily: { nameAr: `KPROOF-FAM أسرة الابن ${f.tag}`, phone: null, declaredHouseholdSize: 1,
         address: null, notes: null, caseTypeIds: [caseType], priorityId: null, incomeStatusId: null, monthlyIncome: null, incomeSources: null, headMemberId: son.id } },
@@ -458,14 +458,14 @@ export default async function fam(f) {
   await s.proof('A4.4', 'Moving the head needs a replacement (409 HeadMoveNeedsReplacement); with one, the source gets its new head and a HeadChanged event', async () => {
     const src = await makeFamily('نقل رب', [['زوجة', 'Wife', 'Female'], ['ابن', 'Son', 'Male']]);
     const dest = await makeFamily('أسرة مستقبلة');
-    await expectError('POST', `/api/beneficiaries/${src.id}/members/move`, admin, {
+    await expectError('POST', `/api/families/${src.id}/beneficiaries/move`, admin, {
       beneficiaryIds: [src.head.id], target: { existingFamilyId: dest.id, newFamily: null }, relations: [{ beneficiaryId: src.head.id, relation: 'Brother' }], ...reason('Divorce', 'انفصال'),
     }, 409, 'Family.HeadMoveNeedsReplacement');
-    await expectError('POST', `/api/beneficiaries/${src.id}/members/move`, admin, {
+    await expectError('POST', `/api/families/${src.id}/beneficiaries/move`, admin, {
       beneficiaryIds: [src.head.id], target: { existingFamilyId: src.id, newFamily: null }, relations: [{ beneficiaryId: src.head.id, relation: 'Brother' }], ...reason('Divorce', 'انفصال'),
     }, 400, 'Family.SameFamily');
     const wife = src.by('Wife');
-    await api('POST', `/api/beneficiaries/${src.id}/members/move`, admin, {
+    await api('POST', `/api/families/${src.id}/beneficiaries/move`, admin, {
       beneficiaryIds: [src.head.id], target: { existingFamilyId: dest.id, newFamily: null }, relations: [{ beneficiaryId: src.head.id, relation: 'Brother' }],
       sourceNewHeadId: wife.id, sourceRelations: [{ beneficiaryId: src.by('Son').id, relation: 'Son' }], ...reason('Divorce', 'انفصال'),
     });
@@ -492,9 +492,9 @@ export default async function fam(f) {
     await f.receipt(f.ids.main, [[PH, 1]], { supplierId: f.ids.donor });
     const dist = (await f.familyIssue(mergeB.id, [[PH, 1]])).id;
     await f.cancelEntry(dist);
-    await expectError('POST', `/api/beneficiaries/${mergeB.id}/merge`, admin, { intoFamilyId: mergeB.id, relations: [], ...reason() }, 400, 'Family.SameFamily');
-    await expectError('POST', `/api/beneficiaries/${mergeB.id}/merge`, admin, { intoFamilyId: mergeA.id, relations: [{ beneficiaryId: bSon.id, relation: 'Grandson' }], ...reason() }, 400, 'Family.RelationsIncomplete');
-    await api('POST', `/api/beneficiaries/${mergeB.id}/merge`, admin, {
+    await expectError('POST', `/api/families/${mergeB.id}/merge`, admin, { intoFamilyId: mergeB.id, relations: [], ...reason() }, 400, 'Family.SameFamily');
+    await expectError('POST', `/api/families/${mergeB.id}/merge`, admin, { intoFamilyId: mergeA.id, relations: [{ beneficiaryId: bSon.id, relation: 'Grandson' }], ...reason() }, 400, 'Family.RelationsIncomplete');
+    await api('POST', `/api/families/${mergeB.id}/merge`, admin, {
       intoFamilyId: mergeA.id, relations: [{ beneficiaryId: mergeB.head.id, relation: 'Brother' }, { beneficiaryId: bSon.id, relation: 'Other', relationOther: 'ابن أخ' }], ...reason('Other', 'تسجيل مكرر لنفس الأسرة'),
     }, [204]);
     const b = sql1(`select case when "IsActive" then 't' else 'f' end || ' | ' || coalesce("MergedIntoId"::text, '∅') from ben."Families" where "Id"='${mergeB.id}'`);
@@ -509,15 +509,15 @@ export default async function fam(f) {
     eq(sponsorshipFamily(mergeFamilySponsorship), mergeA.id, 'the family sponsorship moved to A');
     eq(sponsorshipFamily(mergeMemberSponsorship), mergeA.id, 'the member sponsorship moved to A');
     eq(sql1(`select "FamilyId" from inv."StockEntries" where "Id"='${dist}'`), mergeB.id, 'the distribution history stays on B');
-    const summary = await api('GET', `/api/beneficiaries/${mergeB.id}`, admin);
+    const summary = legacyFamily(await api('GET', `/api/families/${mergeB.id}`, admin));
     eq(summary.mergedInto?.id, mergeA.id, 'summary mergedInto');
-    const list = await api('GET', `/api/beneficiaries?includeInactive=true&mergedIntoId=${mergeA.id}`, admin);
+    const list = (await api('GET', `/api/families?includeInactive=true&mergedIntoId=${mergeA.id}`, admin)).map(legacyFamily);
     ok(list.some((x) => x.id === mergeB.id), 'the mergedIntoId filter');
-    await expectError('PUT', `/api/beneficiaries/${mergeB.id}/active`, admin, { isActive: true }, 409, 'Family.MergedCannotActivate');
-    const del = await expectError('DELETE', `/api/beneficiaries/${mergeB.id}`, admin, undefined, 409, 'Beneficiary.InUse');
+    await expectError('PUT', `/api/families/${mergeB.id}/active`, admin, { isActive: true }, 409, 'Family.MergedCannotActivate');
+    const del = await expectError('DELETE', `/api/families/${mergeB.id}`, admin, undefined, 409, 'Beneficiary.InUse');
     log(`fam A4.5: delete of the merged family -> ${del.detail}`);
     ok(del.detail.includes('دمج أسر'), 'the merge is named');
-    await expectError('POST', `/api/beneficiaries/${mergeB.id}/merge`, admin, { intoFamilyId: mergeA.id, relations: [], ...reason() }, 409, 'Family.AlreadyMerged');
+    await expectError('POST', `/api/families/${mergeB.id}/merge`, admin, { intoFamilyId: mergeA.id, relations: [], ...reason() }, 409, 'Family.AlreadyMerged');
   });
 
   await s.proof('A4.6', 'Merge blockers: draft distribution / return / meal line -> 409 MergePendingDocuments naming each; an open loan -> 409 MergeOpenLoan, and the head can\'t move (MemberHasOpenLoan)', async () => {
@@ -532,15 +532,15 @@ export default async function fam(f) {
     const md = (await api('POST', '/api/meal-distributions', f.tokens.km, { kitchenId: f.ids.kitchen, date: today(), mode: 'Beneficiaries', recipientNote: 'KPROOF-FAM' })).id;
     await api('POST', `/api/meal-distributions/${md}/lines`, f.tokens.km, { mealId: meal, qty: 1, familyId: c.id });
     const body = { intoFamilyId: dest.id, relations: c.rows.map((m) => ({ beneficiaryId: m.id, relation: 'Other', relationOther: 'قريب' })), ...reason() };
-    const blockers = await api('GET', `/api/beneficiaries/${c.id}/restructure-blockers`, admin);
+    const blockers = await api('GET', `/api/families/${c.id}/restructure-blockers`, admin);
     log(`fam A4.6: blockers ${JSON.stringify(blockers.filter((b) => b.count > 0))}`);
-    const pending = await expectError('POST', `/api/beneficiaries/${c.id}/merge`, admin, body, 409, 'Family.MergePendingDocuments');
+    const pending = await expectError('POST', `/api/families/${c.id}/merge`, admin, body, 409, 'Family.MergePendingDocuments');
     log(`fam A4.6: merge -> ${pending.detail}`);
     for (const code of ['draftDistribution', 'draftReturn', 'draftMealLine']) ok(pending.blockers?.some((b) => b.code === code && b.count === 1), `blocker ${code}`);
     await api('DELETE', `/api/inventory/stock-entries/${dist}`, admin, undefined, [204]);
     await api('DELETE', `/api/inventory/stock-entries/${ret}`, admin, undefined, [204]);
     await api('PUT', `/api/meal-distributions/${md}/cancel`, f.tokens.km, undefined, [204]);
-    eq((await api('GET', `/api/beneficiaries/${c.id}/restructure-blockers`, admin)).filter((b) => b.count > 0).length, 0, 'no blocker once cancelled');
+    eq((await api('GET', `/api/families/${c.id}/restructure-blockers`, admin)).filter((b) => b.count > 0).length, 0, 'no blocker once cancelled');
 
     const places = await loanSetup(f, admin, 'FAM');
     const product = (await api('POST', '/api/finance/loans/products', admin, { nameAr: `KPROOF-FAM منتج ${f.tag}`, amount: 1000, discountRate: 0, months: 10, notes: null })).id;
@@ -549,14 +549,14 @@ export default async function fam(f) {
     })).id;
     const loan = (await api('POST', '/api/finance/loans', admin, { borrowerId: borrower, newBorrower: null, productId: product, projectId: places.project, registrationDate: today(), executionDateOverride: null, guarantor: null, notes: null }, [201])).id;
     log(`fam A4.6: loan status ${sql1(`select "Status" from fin."Loans" where "Id"='${loan}'`)}`);
-    const loanErr = await expectError('POST', `/api/beneficiaries/${c.id}/merge`, admin, body, 409, 'Family.MergeOpenLoan');
+    const loanErr = await expectError('POST', `/api/families/${c.id}/merge`, admin, body, 409, 'Family.MergeOpenLoan');
     ok(loanErr.blockers?.some((b) => b.code === 'openLoan' && b.count === 1), 'openLoan in the blockers');
-    await expectError('POST', `/api/beneficiaries/${c.id}/members/move`, admin, {
+    await expectError('POST', `/api/families/${c.id}/beneficiaries/move`, admin, {
       beneficiaryIds: [c.head.id], target: { existingFamilyId: dest.id, newFamily: null }, relations: [{ beneficiaryId: c.head.id, relation: 'Brother' }],
       sourceNewHeadId: c.by('Son').id, sourceRelations: [], ...reason(),
     }, 409, 'Family.MemberHasOpenLoan');
     await api('POST', `/api/finance/loans/${loan}/cancel`, admin, { reason: 'KPROOF-FAM' }, [204]);
-    eq((await api('GET', `/api/beneficiaries/${c.id}/restructure-blockers`, admin)).filter((b) => b.count > 0).length, 0, 'no blocker once the loan is cancelled');
+    eq((await api('GET', `/api/families/${c.id}/restructure-blockers`, admin)).filter((b) => b.count > 0).length, 0, 'no blocker once the loan is cancelled');
     eq(sql1(`select "IsActive" from ben."Families" where "Id"='${c.id}'`), 't', 'nothing merged');
   });
 
@@ -603,13 +603,13 @@ export default async function fam(f) {
 
   await s.proof('A4.9', 'Delete of an inactive unlinked family with its own events: 204 - the members and events go (the FamiliesV1 trigger exception), the snapshot holds them', async () => {
     const d = await makeFamily('حذف بأحداث', [['زوجة', 'Wife', 'Female']]);
-    await api('POST', `/api/beneficiaries/${d.id}/head`, admin, { newHeadMemberId: d.by('Wife').id, oldHeadStatus: 'Left', ...reason('Travel', 'سفر رب الأسرة'), relations: [{ beneficiaryId: d.head.id, relation: 'Husband' }] }, [204]);
+    await api('POST', `/api/families/${d.id}/head`, admin, { newHeadMemberId: d.by('Wife').id, oldHeadStatus: 'Left', ...reason('Travel', 'سفر رب الأسرة'), relations: [{ beneficiaryId: d.head.id, relation: 'Husband' }] }, [204]);
     let refused = '';
     try { sql(`delete from ben."FamilyEvents" where "FamilyId"='${d.id}'`); } catch (e) { refused = String(e.message ?? e).split('\n').find((l) => l.includes('ERROR')) ?? 'refused'; }
     log(`fam A4.9: a raw delete of the events outside the family delete -> ${refused}`);
     ok(refused.length > 0, 'the trigger refuses a raw delete');
-    await api('PUT', `/api/beneficiaries/${d.id}/active`, admin, { isActive: false }, [204]);
-    await api('DELETE', `/api/beneficiaries/${d.id}`, admin, undefined, [204]);
+    await api('PUT', `/api/families/${d.id}/active`, admin, { isActive: false }, [204]);
+    await api('DELETE', `/api/families/${d.id}`, admin, undefined, [204]);
     const left = sql1(`select (select count(*) from ben."Beneficiaries" where "FamilyId"='${d.id}') || '/' || (select count(*) from ben."FamilyEvents" where "FamilyId"='${d.id}')`);
     const snap = sql1(`select old_values->'deleteSnapshot'->>'eventCount' || ' | ' || jsonb_array_length(old_values->'deleteSnapshot'->'members') from shared.audit_logs where entity_name in ('Family','Beneficiary') and entity_id='${d.id}' and action=3`);
     log(`fam A4.9: members/events left ${left}; snapshot eventCount | members ${snap}`);
@@ -626,14 +626,14 @@ export default async function fam(f) {
     const son = fam.by('Son');
     const spn = await activeSponsorship(fam.id, son.id, 'ابن متوفى');
     const body = { status: 'Deceased', date: null, reason: 'وفاة الابن', reasonKind: 'Death' };
-    const r = await expectError('POST', `/api/beneficiaries/${fam.id}/members/${son.id}/status`, admin, body, 409, 'FamilyMember.HasLiveSponsorship');
+    const r = await expectError('POST', `/api/families/${fam.id}/beneficiaries/${son.id}/status`, admin, body, 409, 'FamilyMember.HasLiveSponsorship');
     log(`fam A5.1: liveUsages ${JSON.stringify(r.liveUsages)}; args ${JSON.stringify(r.args)}`);
     ok(r.detail.includes(`كفالات نشطة: 1 (${spnNumber(spn)})`), 'the detail names the sponsorship');
     ok(r.detail.includes('علّق أو أنهِ أو ألغِ الكفالة، أو احذف الفرد منها إن كانت مسودة.'), 'the detail says what to do');
     eq(r.liveUsages?.[0]?.numbers?.[0], spnNumber(spn), 'liveUsages numbers');
     eq(memberRow(son.id).split(' | ')[3], '1', 'the son is still Active');
     await cancelSponsorship(spn);
-    await api('POST', `/api/beneficiaries/${fam.id}/members/${son.id}/status`, admin, body, [204]);
+    await api('POST', `/api/families/${fam.id}/beneficiaries/${son.id}/status`, admin, body, [204]);
     log(`fam A5.1: after the cancel -> 204; son ${memberRow(son.id)}`);
     eq(memberRow(son.id).split(' | ')[3], '2', 'Deceased');
   });
@@ -643,38 +643,38 @@ export default async function fam(f) {
     const wife = fam.by('Wife');
     const spn = await activeSponsorship(fam.id, fam.head.id, 'رب مكفول');
     const body = (status) => ({ newHeadMemberId: wife.id, oldHeadStatus: status, ...reason('Death', 'وفاة رب الأسرة'), relations: [{ beneficiaryId: fam.head.id, relation: 'Husband' }] });
-    const r = await expectError('POST', `/api/beneficiaries/${fam.id}/head`, admin, body('Deceased'), 409, 'FamilyMember.HasLiveSponsorship');
+    const r = await expectError('POST', `/api/families/${fam.id}/head`, admin, body('Deceased'), 409, 'FamilyMember.HasLiveSponsorship');
     ok(r.detail.includes(spnNumber(spn)), 'the detail names the sponsorship');
-    await expectError('POST', `/api/beneficiaries/${fam.id}/head`, admin, body('Left'), 409, 'FamilyMember.HasLiveSponsorship');
+    await expectError('POST', `/api/families/${fam.id}/head`, admin, body('Left'), 409, 'FamilyMember.HasLiveSponsorship');
     eq(memberRow(fam.head.id).split(' | ').slice(1, 4).join('/'), 't/1/1', 'the head is unchanged');
     eq(sql1(`select count(*) from ben."FamilyEvents" where "FamilyId"='${fam.id}' and "Kind"=1`), '0', 'no HeadChanged event');
     await cancelSponsorship(spn);
-    await api('POST', `/api/beneficiaries/${fam.id}/head`, admin, body('Deceased'), [204]);
+    await api('POST', `/api/families/${fam.id}/head`, admin, body('Deceased'), [204]);
     log(`fam A5.2: after the cancel -> 204; old head ${memberRow(fam.head.id)} | wife ${memberRow(wife.id)}`);
     eq(memberRow(fam.head.id).split(' | ').slice(1, 4).join('/'), 'f/2/2', 'old head: Husband, Deceased');
   });
 
   await s.proof('A5.3', 'F2: merged B -> add a member 409 Family.AlreadyMerged, A -> 201; a departed member left on a merged family -> Active 409 AlreadyMerged, but his details still edit (204)', async () => {
-    await expectError('POST', `/api/beneficiaries/${mergeB.id}/members`, admin, { fullNameAr: `KPROOF-FAM إضافة لمدمجة ${f.tag}`, relation: 'Son', gender: 'Male', nationalId: freshNationalId('Male') }, 409, 'Family.AlreadyMerged');
-    const added = (await api('POST', `/api/beneficiaries/${mergeA.id}/members`, admin, { fullNameAr: `KPROOF-FAM إضافة للهدف ${f.tag}`, relation: 'Son', gender: 'Male', nationalId: freshNationalId('Male') }, [201])).id;
+    await expectError('POST', `/api/families/${mergeB.id}/beneficiaries`, admin, { fullNameAr: `KPROOF-FAM إضافة لمدمجة ${f.tag}`, relation: 'Son', gender: 'Male', nationalId: freshNationalId('Male') }, 409, 'Family.AlreadyMerged');
+    const added = (await api('POST', `/api/families/${mergeA.id}/beneficiaries`, admin, { fullNameAr: `KPROOF-FAM إضافة للهدف ${f.tag}`, relation: 'Son', gender: 'Male', nationalId: freshNationalId('Male') }, [201])).id;
     log(`fam A5.3: add to A -> 201 ${memberRow(added)}`);
     const src = await makeFamily('مدمجة بفرد غائب', [['ابن', 'Son', 'Male']]);
     const gone = src.by('Son');
-    await api('POST', `/api/beneficiaries/${src.id}/members/${gone.id}/status`, admin, { status: 'Left', date: null, reason: 'سافر للخارج', reasonKind: 'Travel' }, [204]);
-    await api('POST', `/api/beneficiaries/${src.id}/merge`, admin, { intoFamilyId: mergeA.id, relations: [{ beneficiaryId: src.head.id, relation: 'Brother' }], ...reason('Other', 'تسجيل مكرر') }, [204]);
+    await api('POST', `/api/families/${src.id}/beneficiaries/${gone.id}/status`, admin, { status: 'Left', date: null, reason: 'سافر للخارج', reasonKind: 'Travel' }, [204]);
+    await api('POST', `/api/families/${src.id}/merge`, admin, { intoFamilyId: mergeA.id, relations: [{ beneficiaryId: src.head.id, relation: 'Brother' }], ...reason('Other', 'تسجيل مكرر') }, [204]);
     eq(memberRow(gone.id).split(' | ')[0], src.id, 'the departed son stays on the merged family');
-    await expectError('POST', `/api/beneficiaries/${src.id}/members/${gone.id}/status`, admin, { status: 'Active', date: null, reason: 'عاد', reasonKind: 'Other' }, 409, 'Family.AlreadyMerged');
-    await api('PUT', `/api/beneficiaries/${src.id}/members/${gone.id}`, admin, { fullNameAr: `${gone.fullNameAr} (تصحيح)`, relation: 'Son', gender: 'Male', nationalId: freshNationalId('Male') }, [204]);
+    await expectError('POST', `/api/families/${src.id}/beneficiaries/${gone.id}/status`, admin, { status: 'Active', date: null, reason: 'عاد', reasonKind: 'Other' }, 409, 'Family.AlreadyMerged');
+    await api('PUT', `/api/families/${src.id}/beneficiaries/${gone.id}`, admin, { fullNameAr: `${gone.fullNameAr} (تصحيح)`, relation: 'Son', gender: 'Male', nationalId: freshNationalId('Male') }, [204]);
     log(`fam A5.3: the departed son edited on merged C -> ${sql1(`select "FullNameAr" || ' | ' || "Status" from ben."Beneficiaries" where "Id"='${gone.id}'`)}`);
     eq(memberRow(gone.id).split(' | ')[3], '3', 'still Left');
   });
 
   await s.proof('A5.4', 'F3: member DELETE is gated Inventory.Beneficiaries.Delete - InventoryManager 403, Admin 204; catalog unchanged', async () => {
     const fam = await makeFamily('حذف فرد بالصلاحية');
-    const mistake = (await api('POST', `/api/beneficiaries/${fam.id}/members`, f.tokens.im, { fullNameAr: `KPROOF-FAM خطأ إدخال ٢ ${f.tag}`, relation: 'Son', gender: 'Male', nationalId: freshNationalId('Male') }, [201])).id;
-    await expectError('DELETE', `/api/beneficiaries/${fam.id}/members/${mistake}`, f.tokens.im, undefined, 403);
+    const mistake = (await api('POST', `/api/families/${fam.id}/beneficiaries`, f.tokens.im, { fullNameAr: `KPROOF-FAM خطأ إدخال ٢ ${f.tag}`, relation: 'Son', gender: 'Male', nationalId: freshNationalId('Male') }, [201])).id;
+    await expectError('DELETE', `/api/families/${fam.id}/beneficiaries/${mistake}`, f.tokens.im, undefined, 403);
     eq(sql1(`select count(*) from ben."Beneficiaries" where "Id"='${mistake}'`), '1', 'not deleted');
-    await api('DELETE', `/api/beneficiaries/${fam.id}/members/${mistake}`, admin, undefined, [204]);
+    await api('DELETE', `/api/families/${fam.id}/beneficiaries/${mistake}`, admin, undefined, [204]);
     eq(sql1(`select count(*) from ben."Beneficiaries" where "Id"='${mistake}'`), '0', 'deleted by Admin');
     const catalog = await api('GET', '/api/permissions/catalog', admin);
     log(`fam A5.4: InventoryManager 403, Admin 204; catalog ${catalog.length}`);
@@ -690,9 +690,9 @@ export default async function fam(f) {
 
   await s.proof('A6.1', 'The Accountant reads a family\'s ACTIVE members through the Finance lookup: the deceased one is absent, the orphan first, exactly the 5 keys', async () => {
     a6 = await makeFamily('مكفولة بأيتام', [['ابن', 'Son', 'Male']]);
-    a6Orphan = (await api('POST', `/api/beneficiaries/${a6.id}/members`, admin, { fullNameAr: `KPROOF-FAM ابنة يتيمة ${f.tag}`, relation: 'Daughter', gender: 'Female', isOrphan: true, nationalId: freshNationalId('Female') }, [201])).id;
-    const gone = (await api('POST', `/api/beneficiaries/${a6.id}/members`, admin, { fullNameAr: `KPROOF-FAM متوفى ${f.tag}`, relation: 'Son', gender: 'Male', nationalId: freshNationalId('Male') }, [201])).id;
-    await api('POST', `/api/beneficiaries/${a6.id}/members/${gone}/status`, admin, { status: 'Deceased', date: null, reason: 'وفاة الابن', reasonKind: 'Death' }, [204]);
+    a6Orphan = (await api('POST', `/api/families/${a6.id}/beneficiaries`, admin, { fullNameAr: `KPROOF-FAM ابنة يتيمة ${f.tag}`, relation: 'Daughter', gender: 'Female', isOrphan: true, nationalId: freshNationalId('Female') }, [201])).id;
+    const gone = (await api('POST', `/api/families/${a6.id}/beneficiaries`, admin, { fullNameAr: `KPROOF-FAM متوفى ${f.tag}`, relation: 'Son', gender: 'Male', nationalId: freshNationalId('Male') }, [201])).id;
+    await api('POST', `/api/families/${a6.id}/beneficiaries/${gone}/status`, admin, { status: 'Deceased', date: null, reason: 'وفاة الابن', reasonKind: 'Death' }, [204]);
     const rows = await api('GET', membersLookup(a6.id), accountant);
     log(`fam A6.1: ${JSON.stringify(rows)}`);
     eq(rows.length, 3, 'head, son and the orphan daughter - not the deceased son');
@@ -710,8 +710,8 @@ export default async function fam(f) {
     eq(JSON.stringify(b), JSON.stringify(a), 'same rows');
   });
 
-  await s.proof('A6.3', 'The same Accountant still gets 403 on /api/beneficiaries/{id}/members (no widening)', async () => {
-    await expectError('GET', `/api/beneficiaries/${a6.id}/members`, accountant, undefined, 403);
+  await s.proof('A6.3', 'The same Accountant still gets 403 on /api/families/{id}/beneficiaries (no widening)', async () => {
+    await expectError('GET', `/api/families/${a6.id}/beneficiaries`, accountant, undefined, 403);
   });
 
   await s.proof('A6.4', 'Without Finance.Sponsorships.Manage: the Storekeeper and a Sponsorships.View-only user both 403', async () => {
@@ -727,7 +727,7 @@ export default async function fam(f) {
   await s.proof('A6.5', 'A merged family and an inactive family -> []', async () => {
     const merged = await api('GET', membersLookup(mergeB.id), accountant);
     const off = await makeFamily('غير نشطة للبحث');
-    await api('PUT', `/api/beneficiaries/${off.id}/active`, admin, { isActive: false }, [204]);
+    await api('PUT', `/api/families/${off.id}/active`, admin, { isActive: false }, [204]);
     const inactive = await api('GET', membersLookup(off.id), accountant);
     log(`fam A6.5: merged ${JSON.stringify(merged)}; inactive ${JSON.stringify(inactive)}`);
     eq(merged.length, 0, 'merged -> []');

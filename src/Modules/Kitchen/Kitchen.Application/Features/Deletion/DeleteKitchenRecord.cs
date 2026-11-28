@@ -26,7 +26,7 @@ internal sealed class DeleteKitchenRecordValidator : AbstractValidator<DeleteKit
 /// KV2-K9 (BRD §19.1 step 3, plan §C.4): execute a delete. The root in scope (404) and its kitchen writable (inactive allowed) →
 /// the readiness lock → re-plan → every OTHER kitchen the cascade reaches writable by the caller (403 <c>Delete.OutsideScope</c>) →
 /// posted effects need <c>Kitchen.Delete.WithEffects</c> (403) → a closed season needs <c>Kitchen.Delete.ClosedSeason</c> (403) →
-/// 409 <c>Delete.PlanChanged</c> when the preview's token no longer matches (with the new preview) → a cascade needs
+/// 409 <c>Delete.TokenRequired</c> without a token (FIX-K5) → 409 <c>Delete.PlanChanged</c> when the preview's token no longer matches (with the new preview) → a cascade needs
 /// <c>cascade: true</c> (409 <c>Delete.CascadeRequired</c>, with the preview) →
 /// <see cref="KitchenDeleteEngine.ExecuteAsync"/> → lines still closed get their card frozen again.
 /// </summary>
@@ -90,7 +90,14 @@ internal sealed class DeleteKitchenRecordHandler(
             return DeleteErrors.SeasonClosed;
         }
 
-        if (command.Token is { } token && token != plan.Token)
+        // FIX-K5: the token is required - an execute that never saw a preview (or sends an empty one) is 409
+        // Delete.TokenRequired, with the preview to confirm; a stale one stays Delete.PlanChanged.
+        if (string.IsNullOrWhiteSpace(command.Token))
+        {
+            return DeleteErrors.TokenRequired with { Extensions = new Dictionary<string, object?> { ["preview"] = await KitchenDeleteEngine.PreviewAsync(db, stock, plan, ct) } };
+        }
+
+        if (command.Token != plan.Token)
         {
             return DeleteErrors.PlanChanged with { Extensions = new Dictionary<string, object?> { ["preview"] = await KitchenDeleteEngine.PreviewAsync(db, stock, plan, ct) } };
         }

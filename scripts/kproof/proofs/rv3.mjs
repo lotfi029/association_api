@@ -2,7 +2,7 @@
 // exploit or bug refused with its status and code, and the legitimate path still working. Fresh KPROOF products and
 // warehouses per run; drafts left by a case are discarded (status Cancelled - BR-007).
 
-import { api, eq, familyHead, log, ok, sql1, suite, today, userToken } from './lib.mjs';
+import { api, eq, familyHead, log, ok, sql1, suite, today, userToken, familyBody } from './lib.mjs';
 import { expectError, grantPermission } from './finlib.mjs';
 import { attempt, newUser, refreshTokens } from './rvlib.mjs';
 
@@ -173,11 +173,11 @@ export default async function rv3(f) {
     const caseType = sql1(`select "CaseTypeId" from ben."FamilyCaseTypes" where "FamilyId"='${beneficiary}' order by "CaseTypeId" limit 1`); // BS-A2: the join table
     // FC A1 (ERD rule 3): the national id is REQUIRED now - a blank one (twice) is refused, nothing is registered.
     for (const blank of ['  ', ' ']) {
-      await expectError('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}`, head: familyHead(`KPROOF-RV3 بلا رقم ${f.tag}`, { nationalId: blank }), caseTypeIds: [caseType] }, 400, 'Beneficiary.IdNumberRequired');
+      await expectError('POST', '/api/families', admin, familyBody({ fullNameAr: `KPROOF-RV3 بلا رقم ${f.tag}`, head: familyHead(`KPROOF-RV3 بلا رقم ${f.tag}`, { nationalId: blank }), caseTypeIds: [caseType] }), 400, 'Beneficiary.IdNumberRequired');
     }
     eq(sql1(`select count(*) from ben."Families" where "NameAr"='KPROOF-RV3 بلا رقم ${f.tag}'`), '0', 'no family registered without an id');
-    const all = (await api('GET', '/api/beneficiaries', admin)).length;
-    const pct = (await api('GET', '/api/beneficiaries?searchText=%25', admin)).length;
+    const all = (await api('GET', '/api/families', admin)).length;
+    const pct = (await api('GET', '/api/families?searchText=%25', admin)).map(legacyFamily).length;
     const literal = Number(sql1(`select count(*) from ben."Families" where "IsActive" and ("NameAr" like '%\\%%' or "FamilyNumber" like '%\\%%')`));
     log(`  search "%": ${pct} rows (all ${all}, literal matches ${literal})`);
     eq(pct, literal, 'a % search matches only a literal %');

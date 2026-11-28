@@ -7,6 +7,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\SharedKernel\SharedKernel.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.csproj" />
+    <!-- FIX-K1: the sponsor letter (PDF / Word with the official letterhead). -->
+    <ProjectReference Include="..\..\..\BuildingBlocks.Documents\BuildingBlocks.Documents.csproj" />
     <ProjectReference Include="..\Kitchen.Contracts\Kitchen.Contracts.csproj" />
     <ProjectReference Include="..\Kitchen.Domain\Kitchen.Domain.csproj" />
     <!-- Own Infrastructure - handlers use KitchenDbContext directly, no repository pattern. -->

@@ -3,7 +3,7 @@
 // distribution delete gives the servings back; an operational plan delete leaves its line unplanned; a whole line delete restores
 // the main warehouse; the deletion log keeps a JSON snapshot.
 import { suite } from '../proofs/lib.mjs';
-import { acceptanceMeals, addDays, api, bal, eq, expectError, log, ok, sql1, world } from './kv2lib.mjs';
+import { acceptanceMeals, addDays, api, bal, eq, expectError, log, ok, sql1, previewToken, world } from './kv2lib.mjs';
 
 const n = (x) => Number(x).toFixed(3);
 const at = (dayOffset, hour) => `${addDays(dayOffset)}T${String(hour).padStart(2, '0')}:00:00Z`;
@@ -47,7 +47,8 @@ export default async function k9(admin) {
     log(`  ${pv.number}: ${pv.rows.map((r) => `${r.table} ${r.count}`).join(', ')}; docs ${pv.invDocs.map((d) => `${d.number} ${d.status}`).join(', ')}; recalc ${pv.recalculated.join(',')}; cascades ${pv.cascades}, effects ${pv.withEffects}`);
     eq(`${pv.cascades}|${pv.withEffects}|${pv.blockers.length}|${pv.invDocs.length}`, 'true|true|0|1', 'preview');
     ok(pv.rows.some((r) => r.table === 'MealBatches') && pv.rows.some((r) => r.table === 'MealTransactions'), 'batch + its ledger rows');
-    await expectError('DELETE', `/api/kitchen/production-runs/${run2.id}`, admin, { reason: 'KPROOF', cascade: false, token: null }, 409, 'Delete.CascadeRequired');
+    await expectError('DELETE', `/api/kitchen/production-runs/${run2.id}`, admin, { reason: 'KPROOF', cascade: false, token: null }, 409, 'Delete.TokenRequired'); // FIX-K5
+    await expectError('DELETE', `/api/kitchen/production-runs/${run2.id}`, admin, { reason: 'KPROOF', cascade: false, token: await previewToken(admin, `/api/kitchen/production-runs/${run2.id}`) }, 409, 'Delete.CascadeRequired');
     await expectError('DELETE', `/api/kitchen/production-runs/${run2.id}`, admin, { reason: 'KPROOF', cascade: true, token: 'NOT-THE-TOKEN' }, 409, 'Delete.PlanChanged');
     await expectError('DELETE', `/api/kitchen/production-runs/${run2.id}`, admin, { reason: '', cascade: true, token: null }, 400);
   });
@@ -83,10 +84,10 @@ export default async function k9(admin) {
     await api('POST', `/api/kitchen/meal-distributions/${d}/approve`, admin, {});
     await api('POST', `/api/kitchen/meal-distributions/${d}/dispatch`, admin, {});
     const mid = (await api('GET', `/api/kitchen/meal-batches/${run1.batchId}`, admin)).remaining;
-    await del(admin, `/api/kitchen/meal-distributions/${d}`, { reason: 'KPROOF', cascade: true, token: null });
+    await del(admin, `/api/kitchen/meal-distributions/${d}`, { reason: 'KPROOF', cascade: true, token: await previewToken(admin, `/api/kitchen/meal-distributions/${d}`) });
     const after = (await api('GET', `/api/kitchen/meal-batches/${run1.batchId}`, admin)).remaining;
     const wid = (await api('POST', '/api/kitchen/meal-waste', admin, { mealBatchId: run1.batchId, quantity: 2, reason: 'Spoiled', notes: 'KPROOF' })).id;
-    await del(admin, `/api/kitchen/meal-waste/${wid}`, { reason: 'KPROOF', cascade: true, token: null });
+    await del(admin, `/api/kitchen/meal-waste/${wid}`, { reason: 'KPROOF', cascade: true, token: await previewToken(admin, `/api/kitchen/meal-waste/${wid}`) });
     const back = (await api('GET', `/api/kitchen/meal-batches/${run1.batchId}`, admin)).remaining;
     log(`  batch remaining ${mid} → ${after} after the distribution delete → ${back} after waste + its delete`);
     eq(`${after - mid}|${back}`, `5|${after}`, 'servings back');
@@ -96,11 +97,11 @@ export default async function k9(admin) {
     const pv = await api('GET', `/api/kitchen/material-requests/${mr.id}/delete-preview`, admin);
     log(`  blockers ${pv.blockers.map((b) => `${b.itemNameAr} needed ${b.needed} available ${b.available} (${b.lineNumber})`).join('; ')}`);
     ok(pv.blockers.length > 0, 'previewed');
-    await expectError('DELETE', `/api/kitchen/material-requests/${mr.id}`, admin, { reason: 'KPROOF', cascade: true, token: null }, 409, 'Delete.StockUsedElsewhere');
+    await expectError('DELETE', `/api/kitchen/material-requests/${mr.id}`, admin, { reason: 'KPROOF', cascade: true, token: await previewToken(admin, `/api/kitchen/material-requests/${mr.id}`) }, 409, 'Delete.StockUsedElsewhere');
   });
 
   await s.proof('K9.5', 'an operational plan delete leaves its line unplanned (OP-9); the meal plan stays (lines need it, D-17)', async () => {
-    const r = await del(admin, `/api/kitchen/operational-plans/${plan}`, { reason: 'KPROOF', cascade: true, token: null });
+    const r = await del(admin, `/api/kitchen/operational-plans/${plan}`, { reason: 'KPROOF', cascade: true, token: await previewToken(admin, `/api/kitchen/operational-plans/${plan}`) });
     const line = (await api('GET', `/api/kitchen/production-lines/${lineId}`, admin)).line;
     eq(`${r.entity}|${line.operationalPlanId}`, 'OperationalPlan|null', 'unplanned');
     await expectError('GET', `/api/kitchen/operational-plans/${plan}`, admin, undefined, 404, 'Plan.NotFound');
