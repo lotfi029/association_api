@@ -20019,3 +20019,90 @@ Proved live against the dev database (cloud, `ams_modular`):
 
 Gates: `dotnet build -warnaserror`, `format-check.sh`, `check-nameen.sh`, `check-domain-throws.sh`, `check-resx` (all six
 modules 0 missing), `has-pending-model-changes` (Hr) - all clean. Samples in project files `letterhead-samples/`.
+
+## FIX — the owner's fix plan: S1, Identity I1–I5, Kitchen K1–K5, cleanups S2 / V1 / B1 (2026-11-28)
+
+Branch `claude/project-thread-2ig5xr` in both repos (one commit per step); **release API and web together**. Proofs ran
+against a fresh copy database `ams_modular_fix2ig5xr` (every migration applied to an empty database, users seeded by
+`seed-users.mjs`, `kproof-data.mjs`) - see "Deviations" below for why not `ams_modular`. Rules in CLAUDE.md `## FIX`.
+
+### Step 1 — S1: the sponsorship reports read the monthly model
+
+| What | Change |
+|---|---|
+| R-S1 `sponsorships/monthly` | each month = legacy installments + Monthly sponsor-months (required, paid capped, remaining, unpaid now); appended `monthlyRequired/Collected/Remaining/UnpaidNow`; cash received counts `IsSponsorPayment` incomes |
+| R-S2 `sponsors-due` | a Model-2 row per sponsor beside his legacy row (appended `model`); late earlier = late months before the month (= the month screen's arrears for the current month) |
+| R-S3 `paid-out` | appended `model` per row (2 when the payee family has a Monthly sponsorship) |
+| R-S4 `overdue-aging` | a row per late sponsor-month (`model` 2, `month`, `sponsorships`), buckets over both |
+| dashboard tile, `fOver` | `SponsorshipOverdue.CountAsync` (installments + late months); new `GET /api/finance/sponsorships/overdue-count` (Sponsorships.View) feeds the badge; appended `overdueSponsorMonths(Amount)` |
+
+One late rule: `SponsorMonthData.LateMonths` (a past month with a remaining, or the current month past the sponsor's grace day).
+Proof `proofs/run.mjs fixs1`: **6/6** - a 700/month sponsorship from two months ago, month 1 and the current month paid, the
+previous month unpaid: the month screen (required 700, paid 0, arrears 700), R-S1, R-S2, R-S3 (an expense to the family,
+model 2), R-S4 (one Model-2 row, outstanding 700), the fund badge (1, 700) and org-wide badge = dashboard tile.
+
+### Step 2 — Identity
+
+| Item | Change | Proof |
+|---|---|---|
+| I2 | `OverrideExpiryJob` (one-minute tick, `BackgroundLoops`): lapsed overrides → `MarkSwept` (audit row each) + `UpdateSecurityStampAsync` | fixid 4: swept within the minute, stamp changed, `UserPermissionOverride` audit row with `ExpirySwept`, the old token 401 |
+| I3 | `GET /api/audit` (+ `/entities`), 0-based, X-Total-Count, actor / entity / date filters; `Identity.Audit.View` (catalog 197 → 198); `IAuditRedactor` (BuildingBlocks) + `FamilyAuditRedactor` (Beneficiaries) | fixid 1 (paged, Storekeeper 403, catalog 198), 2 (Admin sees `HealthNotes`, an HR user without Members.Health gets the same row without it) |
+| I4 | `GET|PUT /api/settings/password-policy` (Settings.View / Update), validated (min 6–128, age 0–3650, history 0–24, kinds ≤ length); `Setting` is `IAuditable` | fixid 3: 400 on min 3, 204 + audit row, restored; HR 403 |
+
+`fixid` **4/4**. No AMS0002 pragma: the job reads no watched set; the audit query's filter is `ActorId` (the actor, not a
+subject employee) and the log is org-wide by design.
+
+### Step 3 — Kitchen
+
+| Item | Change |
+|---|---|
+| K1 | `GET /api/kitchen/reports/season/{id}/letters/{supplierId}?format=pdf\|docx` - from the season report handler only (frozen after close, live before), letterhead, money left out without Costing.View |
+| K3 | `meal-waste`, `write-offs`, `returns`, `store-stock`, `extras` row reports (ApplyKitchenScope, set-based, paged, money redacted) |
+| K4 | `?format=csv` on every row report (13), `KitchenReportCsv` (Arabic headers, labels twin of web), Reports.Export checked before the query |
+| K5 | the delete token is required: none → 409 `Delete.TokenRequired` (+ preview, resx ar/en); stale → `Delete.PlanChanged` |
+
+Proof `kv2/run.mjs kfix` **5/5**: the five reports list the records with the stored figures, X-Total-Count; a Cook sees no money;
+CSV for all 13 with Arabic headers, Cook 403, xml 400; letter PDF (`%PDF`) and Word (`PK`) with the pledge «4,321» for Admin and
+without it for the Cook, unknown sponsor 404; delete without token 409 TokenRequired + preview, stale 409 PlanChanged, the row kept.
+The kv2 proofs that executed deletes with `token: null` (k9, kz, rv) now send the preview's token (`previewToken`).
+
+### Step 4 — cleanups
+
+- **S2:** the Inventory suppliers page listed every type (donors and sponsors too) - web-only change, vendors only (see web).
+- **V1:** web only.
+- **B1:** the `/api/beneficiaries` alias (family CRUD + FAM JSON, `/members`, attachments, lookups, restructure) is removed;
+  `BeneficiariesGoneEndpoints` answers **410** `Families.RouteGone` with `replacedBy: /api/families` for the whole prefix. The web
+  calls none of it (grep: two comments only). Scripts moved to `/api/families` (`familyBody`, `familyUpdateBody`,
+  `legacyFamily` in `proofs/lib.mjs`): lib fixture, inv3lib, inv2 fixture, bs, fam, fc2, fin5, inv2, rv3, rv6,
+  bs-search-capture; fc1 1.8 and rd2 3 now prove the 410.
+
+### Checks
+
+`dotnet build -warnaserror` 0; `dotnet format --verify-no-changes` clean; `check-resx` all six modules 0 missing;
+`check-readiness-lock` pass.
+
+**Positive controls** (each injected, built, then restored and built green): AMS0001 fired at every new route with its
+`.RequirePermission` removed - `AuditEndpoints` (21,9) (33,9), `PasswordPolicyEndpoints` (22,9) (26,9), the overdue-count
+route `SponsorshipEndpoints` (37,9), the letter route `ReportEndpoints` (35,9); AMS0002 fired on a `db.Users` read added to
+`OverrideExpiryJob.SweepAsync` (69,19) and to `GetAuditLogHandler` (68,19), and on `GetExtraReportHandler` with its only
+`ApplyKitchenScope` removed (204,26).
+
+**Proof runs** (`ams_modular_fix2ig5xr`, AMS_KPROOF_CONFIRM set to it): fixs1 6/6, fixid 4/4, kv2 kfix 5/5; kv2 suite k3 8/8,
+k4 10/10, k5 9/10, k6 10/10, k7 9/9, k8 6/6, k9 7/7, k10 10/10, kz 5/5, rv 9/9, kw 8/9 (the two misses are Linux-only: K5.9
+runs `prod-probe.sh`, KW.8 looks for the proof file under `/root/ams-uploads`); rv1 all pass; fin4 7/7, fin5 12/12, fin7 9/9,
+fin8 9/9, fin10 16/16, fin11 12/12 with `AMS_API_LOG` set. Failures NOT caused by this branch (each read): fin1 3/6 and fin2 9
+(stale counts: 34 fin tables since SPM, 10 settings), fin6 5/6/9 and fin9 5 (they call the INV2 `/api/inventory/stock-entries`
+routes INV3 removed - 404), fin15 12/17/22 (Linux `psql` / the cloud API log), fc1 1.1/1.5/1.9 and rd2 1/4/7/10 (pre-release
+seed data a fresh database does not have), rd2 8 (cloud log path), rd2 9 (an old kitchen sponsor route KV2 made 410). fc1 1.8
+and rd2 3 (the B1 410 proofs) pass. The first fin10 run read 401 `stamp_mismatch` for the hr user: fixid's sweep had bumped its
+stamp (I2 working); fixid now refreshes the fixture token.
+
+### Deviations
+
+- **The dev database:** `ams_modular` on this machine (the `ams-modular-postgres` container) stopped at the 2026-10-05
+  migrations; bringing it to master would run `INV3_P1_Reset` and `KV2Reset`, which delete inventory and kitchen rows. Never
+  deleting data won: the proofs ran on `ams_modular_fix2ig5xr`, a fresh database with every migration.
+- **R-S1 keeps one row per month** (the Monthly part is appended fields, not separate rows); R-S2 / R-S4 give the legacy and the
+  Monthly figures rows of their own.
+- **The sponsorship dashboard (`/sponsorships/dashboard`)** is unchanged (legacy builder): not in the plan's list.
+- **K2 (printable line card) is web-only.**
