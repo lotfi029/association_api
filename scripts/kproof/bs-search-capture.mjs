@@ -12,7 +12,7 @@ const enc = encodeURIComponent;
 
 // Arabic terms present in the KPROOF data (users.json lastNameAr, the fixture's names).
 const QUERIES = {
-  beneficiaries: `/api/beneficiaries?includeInactive=true&searchText=${enc('مستفيد')}`,
+  beneficiaries: `/api/families?includeInactive=true&searchText=${enc('مستفيد')}`,
   employees: `/api/employees?page=0&pageSize=100&searchText=${enc('مدير')}`,
   products: `/api/kitchen/lookups/products?take=100&search=${enc('مكوّن')}`,
   kitchens: `/api/finance/lookups/kitchens?take=100&search=${enc('مطبخ')}`,

@@ -13,7 +13,7 @@
 // 2.6  F8: 10 parallel income PUTs + 5 parallel member adds on one family -> no 5xx, and the stored totals equal a fresh SUM.
 // 2.8  ERD rule 6: a Left person's lines are kept but excluded from the totals; back to Active counts again.
 // 2.7  Filters and sort: governorateId, noStandardAddress, netIncomeMax, researcherOpinion, sort=netIncome.
-import { api, eq, familyHead, log, ok, request, sql, sql1, suite } from './lib.mjs';
+import { api, eq, familyHead, log, ok, request, sql, sql1, suite, familyBody, familyUpdateBody, legacyFamily } from './lib.mjs';
 import { expectError } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
 import { ensureMoney, ensurePeople } from '../../fc/seed-sample-family.mjs';
@@ -74,10 +74,10 @@ export default async function fc2(f) {
     await expectError('POST', '/api/families', admin, { family: family(`KPROOF-FC2 خطأ ${f.tag}`, { governorateId: gov('01'), centerId: center }), head: familyHead('KPROOF-FC2 رب خطأ') }, 400, 'Family.AddressChainInvalid');
     await expectError('POST', '/api/families', admin, { family: family(`KPROOF-FC2 بلا محافظة ${f.tag}`, { governorateId: null }), head: familyHead('KPROOF-FC2 رب بلا') }, 400, 'Family.GovernorateRequired');
     eq(sql1(`select count(*) from ben."Families" where "NameAr" like 'KPROOF-FC2 خطأ%' or "NameAr" like 'KPROOF-FC2 بلا محافظة%'`), '0', 'nothing written by the refused creates');
-    const legacy = (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-FC2 قديمة ${f.tag}`, caseTypeIds: [caseType], head: familyHead('KPROOF-FC2 رب قديم') }, [201])).id;
+    const legacy = (await api('POST', '/api/families', admin, familyBody({ fullNameAr: `KPROOF-FC2 قديمة ${f.tag}`, caseTypeIds: [caseType], head: familyHead('KPROOF-FC2 رب قديم') }), [201])).id;
     eq(sql1(`select "GovernorateId" is null from ben."Families" where "Id"='${legacy}'`), 't', 'the FAM alias create needs no governorate');
-    const old = await api('GET', `/api/beneficiaries/${id}`, admin);
-    await api('PUT', `/api/beneficiaries/${id}`, admin, { fullNameAr: old.fullNameAr, phone: null, socialStatusId: null, caseTypeIds: [caseType] }, [204]);
+    const old = legacyFamily(await api('GET', `/api/families/${id}`, admin));
+    await api('PUT', `/api/families/${id}`, admin, familyUpdateBody(id, { fullNameAr: old.fullNameAr, phone: null, socialStatusId: null, caseTypeIds: [caseType] }), [204]);
     eq(sql1(`select "GovernorateId"='${giza}' and "VillageId"='${village}' and "BenefitsFromFoodBank" from ben."Families" where "Id"='${id}'`), 't', 'the alias PUT keeps the address and flags');
     f.fc2.addressed = id;
   });

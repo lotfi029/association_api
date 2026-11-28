@@ -6,7 +6,7 @@
 //   S1.3  the OLD model still works before S5: one document of every old kind is created and confirmed through its old
 //         route (receipt, distribution, return, transfer dispatch+receive, adjustment, kitchen issue)
 // Runs on any proof database; every write is KPROOF data in the run's own fixture.
-import { api, dayOffset, eq, fail, familyHead, ok, request, sleep, sql, sql1, suite, today, waitFor } from './lib.mjs';
+import { api, dayOffset, eq, fail, familyHead, ok, request, sleep, sql, sql1, suite, today, waitFor, familyBody } from './lib.mjs';
 
 export const PHASES = (process.env.INV2_PHASES || 'S1').split(',');
 
@@ -553,9 +553,9 @@ export default async function inv2(f) {
     await s.proof('S4.3', 'family probes and merge blockers count entries; dashboard and reports read entries and counts with and without filters', async () => {
       const p = await f.product('INV2-S4-F');
       await entry({ entryType: 'Receipt', purpose: 'Donation', targetWarehouseId: f.ids.main, supplierId: f.ids.donor }, [line(p, 6)]);
-      const fam = (await api('POST', '/api/beneficiaries', A, { fullNameAr: `KPROOF-أسرة جرد ${f.tag}`, socialStatusId: sql1(`select "Id" from ben."SocialStatuses" where "IsActive" order by "CreatedAtUtc" desc limit 1`), caseTypeIds: [sql1(`select "CaseTypeId" from ben."FamilyCaseTypes" where "FamilyId"='${f.ids.beneficiary}' limit 1`)], head: familyHead(`KPROOF-رب أسرة ${f.tag}`) })).id;
+      const fam = (await api('POST', '/api/families', A, familyBody({ fullNameAr: `KPROOF-أسرة جرد ${f.tag}`, socialStatusId: sql1(`select "Id" from ben."SocialStatuses" where "IsActive" order by "CreatedAtUtc" desc limit 1`), caseTypeIds: [sql1(`select "CaseTypeId" from ben."FamilyCaseTypes" where "FamilyId"='${f.ids.beneficiary}' limit 1`)], head: familyHead(`KPROOF-رب أسرة ${f.tag}`) }))).id;
       await entry({ entryType: 'Issue', purpose: 'Family', sourceWarehouseId: f.ids.main, familyId: fam, stockSource: 'Any' }, [line(p, 1)]);
-      await api('PUT', `/api/beneficiaries/${fam}/active`, A, { isActive: false }, [204]);
+      await api('PUT', `/api/families/${fam}/active`, A, { isActive: false }, [204]);
       const usage = await request('DELETE', `/api/families/${fam}`, { token: A });
       ok(usage.status === 409 && JSON.stringify(usage.data).includes('توزيعات: 1'), `delete refused by the distribution count (got ${usage.status} ${JSON.stringify(usage.data)?.slice(0, 200)})`);
       const issued = await entry({ entryType: 'Issue', purpose: 'Family', sourceWarehouseId: f.ids.main, familyId: f.ids.beneficiary, stockSource: 'Any' }, [line(p, 2)]);

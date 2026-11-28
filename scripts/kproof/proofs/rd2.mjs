@@ -5,7 +5,7 @@
 //         the facet total equals the list total for the combination itself.
 // 2  SQL  families: the status and priority counts of an empty query equal psql over ben."Families" (active ones).
 // 3  P7   an old single-value call (priorityId=X, status=Active) gives the same total as the comma-list form, and the
-//         legacy /api/beneficiaries alias still answers 200; a malformed list value is 400 Families.FilterInvalid.
+//         retired /api/beneficiaries alias answers 410 (FIX-B1); a malformed list value is 400 Families.FilterInvalid.
 // 4  M4   without Members.Health (Storekeeper) a family whose ONLY waiting line is medical is not counted in
 //         needs.waiting, with Health (Admin) it is - and the list filter needs=waiting agrees in both cases.
 // 5  M2   /api/finance/sponsors: every non-Vendor supplier is listed (= psql count); Admin sees money fields, the
@@ -77,7 +77,7 @@ export default async function rd2(f) {
     const sqlCount = Number(sql1(`select count(*) from ben."Families" where "IsActive" and "Status"=1 and "PriorityId"='${prio}'`));
     eq(a.total, sqlCount, 'single value = psql');
     eq(b.total, a.total, 'comma list = single value');
-    eq((await get(`/api/beneficiaries?priorityId=${prio}&page=0&pageSize=1`, admin)).status, 200, 'legacy alias');
+    eq((await get(`/api/beneficiaries?priorityId=${prio}&page=0&pageSize=1`, admin)).status, 410, 'the legacy alias is retired (FIX-B1)');
     const bad = await get('/api/families?priorityId=not-a-guid', admin);
     eq(bad.status, 400, 'malformed');
     eq(bad.data.title, 'Families.FilterInvalid', 'code');

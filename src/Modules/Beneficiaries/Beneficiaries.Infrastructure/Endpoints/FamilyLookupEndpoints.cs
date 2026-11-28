@@ -19,7 +19,7 @@ internal sealed class FamilyLookupEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        RouteGroupBuilder[] pickers = [app.MapGroup("/api/families/lookups").WithTags("Families"), app.MapGroup("/api/beneficiaries/lookups").WithTags("Families")];
+        RouteGroupBuilder[] pickers = [app.MapGroup("/api/families/lookups").WithTags("Families")] /* FIX-B1: the /api/beneficiaries alias answers 410 */;
 
         RouteGroupBuilder educationStatuses = app.MapGroup("/api/education-statuses").WithTags("Beneficiaries");
 

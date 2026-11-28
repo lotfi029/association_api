@@ -50,7 +50,7 @@ export async function plainItem(admin, nameAr, groupId, stockUomId, code = null)
 }
 
 // ---- parties: reuse what the database has, else create (a fresh database has none) ----
-import { familyHead } from '../proofs/lib.mjs';
+import { familyHead, familyBody } from '../proofs/lib.mjs';
 
 /** An active supplier of these types (1 = Vendor; 2, 3 = donors), else a new KPROOF one. */
 export async function supplier(admin, vendor) {
@@ -74,7 +74,7 @@ export async function families(admin, n) {
   for (let i = ids.length; i < n; i++) {
     const name = `KPROOF أسرة INV3 ${tag()}-${i}`;
     // the legacy alias (no governorate required) - the shape lib.mjs's fixture uses
-    await api('POST', '/api/beneficiaries', admin, { fullNameAr: name, socialStatusId: social, caseTypeIds: [caseType], head: familyHead(name) }, [200, 201]);
+    await api('POST', '/api/families', admin, familyBody({ fullNameAr: name, socialStatusId: social, caseTypeIds: [caseType], head: familyHead(name) }), [200, 201]);
   }
   ids = have();
   return ids;

@@ -29,7 +29,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { api, DB, eq, EXPECTED_CATALOG, familyHead, log, MODE, ok, REPO, request, roleUser, sql, sql1, suite, today, userToken } from './lib.mjs';
+import { api, DB, eq, EXPECTED_CATALOG, familyHead, log, MODE, ok, REPO, request, roleUser, sql, sql1, suite, today, userToken, familyBody, familyUpdateBody, legacyFamily } from './lib.mjs';
 import { apiLogCount, approve, categoryId, createAccount, expectError, FUND, reverse } from './finlib.mjs';
 import { setup as loanSetup } from './loanlib.mjs';
 
@@ -84,7 +84,8 @@ export default async function bs(f) {
       ['GET', `/api/beneficiaries/${f.ids.beneficiary}/needs`], ['GET', '/api/inventory/reports/needs-fulfilment']]) {
       const r = await request(m, path, { token: admin, body: m === 'GET' ? undefined : {} });
       log(`bs A1.1: ${m} ${path} -> ${r.status}`);
-      eq(r.status, 404, `${m} ${path}`);
+      // FIX-B1: the whole /api/beneficiaries alias answers 410 Gone now (the needs path under it included).
+      eq(r.status, path.startsWith('/api/beneficiaries/') ? 410 : 404, `${m} ${path}`);
     }
   });
 
@@ -154,7 +155,7 @@ export default async function bs(f) {
       ['/api/kitchens', /nameEn/i],
       ['/api/suppliers', /nameEn/i],
       ['/api/case-types', /nameEn/i],
-      [`/api/beneficiaries/${f.ids.beneficiary}`, /NameEn/i],
+      [`/api/families/${f.ids.beneficiary}`, /NameEn/i],
     ];
     for (const [path, re] of reads) {
       const text = JSON.stringify(await api('GET', path, admin));
@@ -172,7 +173,7 @@ export default async function bs(f) {
   const caseType = async (label) => (await api('POST', '/api/case-types', admin, { nameAr: `KPROOF-BS نوع ${label} ${f.tag}` }, [201])).id;
   const beneficiary = async (caseTypeIds, priorityId = null) => {
     n += 1;
-    return (await api('POST', '/api/beneficiaries', admin, { fullNameAr: `KPROOF-BS مستفيد ${f.tag}-${n}`, head: familyHead(`KPROOF-BS مستفيد ${f.tag}-${n}`), socialStatusId: social, caseTypeIds, priorityId }, [201])).id;
+    return (await api('POST', '/api/families', admin, familyBody({ fullNameAr: `KPROOF-BS مستفيد ${f.tag}-${n}`, head: familyHead(`KPROOF-BS مستفيد ${f.tag}-${n}`), socialStatusId: social, caseTypeIds, priorityId }), [201])).id;
   };
 
   await s.proof('A2.0', 'Migration: every pre-A2 beneficiary has exactly its old case type in BeneficiaryCaseTypes (EXCEPT both ways = 0) and a null PriorityId; the 3 priorities are seeded', async () => {
@@ -200,13 +201,13 @@ export default async function bs(f) {
   await s.proof('A2.1', 'Create with 2 case types and priority «عالية»: the read has both (Arabic names) and the priority; filtering by each case type finds it', async () => {
     const [t1, t2] = [await caseType('أ'), await caseType('ب')];
     const id = await beneficiary([t1, t2], high.id);
-    const d = await api('GET', `/api/beneficiaries/${id}`, admin);
+    const d = legacyFamily(await api('GET', `/api/families/${id}`, admin));
     log(`bs A2.1: caseTypes ${JSON.stringify(d.caseTypes)}, priority ${JSON.stringify(d.priority)}, keys ${Object.keys(d).join(',')}`);
     eq(d.caseTypes.map((c) => c.id).sort().join(','), [t1, t2].sort().join(','), 'two case types');
     eq(d.priority?.nameAr, 'عالية', 'priority');
     ok(!('caseTypeId' in d), 'no caseTypeId (R6)');
     for (const t of [t1, t2]) {
-      const list = await api('GET', `/api/beneficiaries?includeInactive=true&caseTypeId=${t}`, admin);
+      const list = (await api('GET', `/api/families?includeInactive=true&caseTypeId=${t}`, admin)).map(legacyFamily);
       log(`bs A2.1: filter ${t} -> ${list.length} row(s)`);
       ok(list.some((b) => b.id === id), `filter by ${t} finds it`);
     }
@@ -217,10 +218,10 @@ export default async function bs(f) {
     const none = await beneficiary([t]);
     const lo = await beneficiary([t], low.id);
     const hi = await beneficiary([t], high.id);
-    const list = await api('GET', `/api/beneficiaries?includeInactive=true&caseTypeId=${t}&sort=priorityRank`, admin);
+    const list = (await api('GET', `/api/families?includeInactive=true&caseTypeId=${t}&sort=priorityRank`, admin)).map(legacyFamily);
     log(`bs A2.2: ${list.map((b) => `${b.beneficiaryNumber}:${b.priority?.rank ?? '-'}`).join(' ')}`);
     eq(list.map((b) => b.id).join(','), [hi, lo, none].join(','), 'order');
-    await expectError('GET', '/api/beneficiaries?sort=name', admin, undefined, 400);
+    await expectError('GET', '/api/families?sort=name', admin, undefined, 400);
   });
 
   await s.proof('A2.3', 'An inactive case type or priority is refused as a new choice (409 CaseType.Inactive / Priority.Inactive) and kept when unchanged; 0, 11 or repeated case types → 400; a taken rank → 409 Priority.RankTaken', async () => {
@@ -235,16 +236,16 @@ export default async function bs(f) {
     const withPrio = await beneficiary([t], pid);
     await api('PUT', `/api/beneficiary-priorities/${pid}`, admin, { nameAr: `KPROOF-BS أولوية ${f.tag}`, rank, colorToken: 'neutral', isActive: false }, [204]);
     const body = (caseTypeIds, priorityId) => ({ fullNameAr: `KPROOF-BS مستفيد ${f.tag}-x`, head: familyHead(`KPROOF-BS مستفيد ${f.tag}-x`), socialStatusId: social, caseTypeIds, priorityId });
-    await expectError('POST', '/api/beneficiaries', admin, body([dead], null), 409, 'CaseType.Inactive');
-    await expectError('POST', '/api/beneficiaries', admin, body([t], pid), 409, 'Priority.Inactive');
-    await api('PUT', `/api/beneficiaries/${keep}`, admin, body([t, dead], null), [204]);
-    await api('PUT', `/api/beneficiaries/${withPrio}`, admin, body([t], pid), [204]);
-    await expectError('PUT', `/api/beneficiaries/${withPrio}`, admin, body([t, dead], pid), 409, 'CaseType.Inactive');
-    await expectError('POST', '/api/beneficiaries', admin, body([], null), 400);
-    await expectError('POST', '/api/beneficiaries', admin, body([t, t], null), 400);
+    await expectError('POST', '/api/families', admin, familyBody(body([dead], null)), 409, 'CaseType.Inactive');
+    await expectError('POST', '/api/families', admin, familyBody(body([t], pid)), 409, 'Priority.Inactive');
+    await api('PUT', `/api/families/${keep}`, admin, familyUpdateBody(keep, body([t, dead], null)), [204]);
+    await api('PUT', `/api/families/${withPrio}`, admin, familyUpdateBody(withPrio, body([t], pid)), [204]);
+    await expectError('PUT', `/api/families/${withPrio}`, admin, familyUpdateBody(withPrio, body([t, dead], pid)), 409, 'CaseType.Inactive');
+    await expectError('POST', '/api/families', admin, familyBody(body([], null)), 400);
+    await expectError('POST', '/api/families', admin, familyBody(body([t, t], null)), 400);
     const eleven = [];
     for (let i = 0; i < 11; i += 1) eleven.push(await caseType(`عدد ${i}`));
-    await expectError('POST', '/api/beneficiaries', admin, body(eleven, null), 400);
+    await expectError('POST', '/api/families', admin, familyBody(body(eleven, null)), 400);
     log(`bs A2.3: kept inactive case type and priority on unchanged edits; links of ${keep}: ${sql1(`select count(*) from ben."FamilyCaseTypes" where "FamilyId"='${keep}'`)}`);
   });
 
@@ -257,14 +258,14 @@ export default async function bs(f) {
     const form = new FormData();
     form.append('file', new Blob([bytes]), name);
     form.append('title', title);
-    const res = await fetch(`${API_URL}/api/beneficiaries/${benId}/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+    const res = await fetch(`${API_URL}/api/families/${benId}/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
     const text = await res.text();
     let data = null;
     try { data = text ? JSON.parse(text) : null; } catch { data = text; }
-    log(`  POST /api/beneficiaries/${benId}/attachments (${name}, ${bytes.length} B) -> ${res.status} ${data?.title ?? ''}`);
+    log(`  POST /api/families/${benId}/attachments (${name}, ${bytes.length} B) -> ${res.status} ${data?.title ?? ''}`);
     return { status: res.status, data };
   };
-  const content = async (benId, attId) => fetch(`${API_URL}/api/beneficiaries/${benId}/attachments/${attId}/content`, { headers: { Authorization: `Bearer ${admin}` } });
+  const content = async (benId, attId) => fetch(`${API_URL}/api/families/${benId}/attachments/${attId}/content`, { headers: { Authorization: `Bearer ${admin}` } });
 
   await s.proof('A3.1', 'A png and a pdf with Arabic names upload; the list says isImage; the png is inline, the pdf an attachment, both nosniff with the Arabic name in filename*; the stored path is a guid', async () => {
     const t = await caseType('مرفقات');
@@ -273,7 +274,7 @@ export default async function bs(f) {
     const pdf = await upload(admin, ben, 'بحث الحالة.pdf', PDF, 'بحث الحالة');
     eq(png.status, 200, 'png upload');
     eq(pdf.status, 200, 'pdf upload');
-    const list = await api('GET', `/api/beneficiaries/${ben}/attachments`, admin);
+    const list = await api('GET', `/api/families/${ben}/attachments`, admin);
     log(`bs A3.1: list ${JSON.stringify(list.map((a) => ({ title: a.title, originalName: a.originalName, isImage: a.isImage, contentType: a.contentType, size: a.sizeBytes, by: a.uploadedByNameAr })))}`);
     eq(list.length, 2, 'two attachments');
     eq(list.find((a) => a.id === png.data.id).isImage, true, 'png isImage');
@@ -305,7 +306,7 @@ export default async function bs(f) {
     const path = sql1(`select "StoragePath" from ben."Attachments" where "Id"='${up.data.id}'`);
     const full = root ? join(root, path) : null;
     if (full) ok(existsSync(full), 'file on disk before');
-    await api('DELETE', `/api/beneficiaries/${ben}/attachments/${up.data.id}`, admin, undefined, [204]);
+    await api('DELETE', `/api/families/${ben}/attachments/${up.data.id}`, admin, undefined, [204]);
     const rows = sql1(`select count(*) from ben."Attachments" where "Id"='${up.data.id}'`);
     const audit = sql1(`select action || ' | ' || (old_values->>'Title') || ' | ' || (old_values->>'OriginalName') || ' | ' || (old_values->>'SizeBytes')
       from shared.audit_logs where entity_name in ('Attachment','BeneficiaryAttachment') and entity_id='${up.data.id}' and action=3`);
@@ -313,7 +314,7 @@ export default async function bs(f) {
     eq(rows, '0', 'row gone');
     if (full) ok(!existsSync(full), 'file gone');
     ok(audit.startsWith('3 | ملف للحذف | ملف.pdf | '), 'audit Delete row with the old values');
-    const again = await request('DELETE', `/api/beneficiaries/${ben}/attachments/${up.data.id}`, { token: admin });
+    const again = await request('DELETE', `/api/families/${ben}/attachments/${up.data.id}`, { token: admin });
     log(`bs A3.2: a second delete -> ${again.status} ${again.data?.title ?? ''}`);
     eq(again.status, 404, 'second delete 404');
   });
@@ -334,7 +335,7 @@ export default async function bs(f) {
     eq((await upload(admin, ben, 'حد الحجم.pdf', edge)).status, 200, 'exactly 10 MB');
     const noFile = new FormData();
     noFile.append('title', 'بلا ملف');
-    const nf = await fetch(`${API_URL}/api/beneficiaries/${ben}/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${admin}` }, body: noFile });
+    const nf = await fetch(`${API_URL}/api/families/${ben}/attachments`, { method: 'POST', headers: { Authorization: `Bearer ${admin}` }, body: noFile });
     const nfBody = await nf.json();
     log(`bs A3.3: no file -> ${nf.status} ${nfBody.title} «${nfBody.detail}»`);
     eq(nf.status, 400, 'no file');
@@ -346,7 +347,7 @@ export default async function bs(f) {
     const keeper = await userToken(admin, roleUser('Storekeeper'));
     const denied = await upload(keeper, ben, 'x.png', PNG);
     eq(denied.status, 403, 'Storekeeper upload');
-    const seen = await api('GET', `/api/beneficiaries/${ben}/attachments`, keeper);
+    const seen = await api('GET', `/api/families/${ben}/attachments`, keeper);
     log(`bs A3.3: Storekeeper sees ${seen.length} attachment(s)`);
     eq(seen.length, 2, 'Storekeeper reads the list');
   });
@@ -377,7 +378,7 @@ export default async function bs(f) {
       ['تقرير.docx', DOCX, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', false],
       ['جدول.xlsx', XLSX, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', false]];
     for (const [name, bytes] of good) eq((await upload(admin, ben, name, bytes)).status, 200, name);
-    const list = await api('GET', `/api/beneficiaries/${ben}/attachments`, admin);
+    const list = await api('GET', `/api/families/${ben}/attachments`, admin);
     for (const [name, , type, image] of good) {
       const a = list.find((x) => x.originalName === name);
       log(`bs A3.6: ${name} -> ${a.contentType} isImage=${a.isImage}`);
@@ -407,8 +408,8 @@ export default async function bs(f) {
   });
 
   // ---------------- A4 ----------------
-  const del = (id, token = admin) => request('DELETE', `/api/beneficiaries/${id}`, { token });
-  const deactivate = (id) => api('PUT', `/api/beneficiaries/${id}/active`, admin, { isActive: false }, [204]);
+  const del = (id, token = admin) => request('DELETE', `/api/families/${id}`, { token });
+  const deactivate = (id) => api('PUT', `/api/families/${id}/active`, admin, { isActive: false }, [204]);
   const GEN = FUND.general();
   const cash = await createAccount(admin, { nameAr: `KPROOF-BS خزينة ${f.tag}`, fundId: GEN, opening: 1000 });
   const loanPlaces = await loanSetup(f, admin, 'BS');
@@ -442,7 +443,7 @@ export default async function bs(f) {
     const missing = await del('01a14800-0000-7000-8000-0000000000ff');
     log(`bs A4.1: unknown -> ${missing.status} ${missing.data?.title}`);
     eq(missing.status, 404, 'unknown');
-    await expectError('DELETE', `/api/beneficiaries/${ben}`, admin, undefined, 409, 'Beneficiary.Active');
+    await expectError('DELETE', `/api/families/${ben}`, admin, undefined, 409, 'Beneficiary.Active');
     await deactivate(ben);
     const im = await userToken(admin, roleUser('InventoryManager'));
     const denied = await del(ben, im);
@@ -457,7 +458,7 @@ export default async function bs(f) {
       const r = await link(ben);
       eq([200, 201].includes(r.status ?? 201), true, `${name} link created (${r.status ?? 201} ${r.data?.title ?? ''})`);
       await deactivate(ben);
-      const body = await expectError('DELETE', `/api/beneficiaries/${ben}`, admin, undefined, 409, 'Beneficiary.InUse');
+      const body = await expectError('DELETE', `/api/families/${ben}`, admin, undefined, 409, 'Beneficiary.InUse');
       log(`bs A4.2: ${name} -> «${body.detail}» usages ${JSON.stringify(body.usages)}`);
       ok(body.detail.includes(`${kindOf[name]}: 1`), `${name}: «${kindOf[name]}: 1» in the message`);
       eq(body.usages.length, 1, `${name}: one usage row`);

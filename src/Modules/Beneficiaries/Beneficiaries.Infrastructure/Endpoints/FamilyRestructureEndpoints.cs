@@ -18,7 +18,7 @@ internal sealed class FamilyRestructureEndpoints : IEndpoint
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
         // FC A1 (F3): canonical /api/families/{familyId}/..., with the FAM route /api/beneficiaries/{familyId}/... as an alias.
-        foreach (string prefix in new[] { "/api/families", "/api/beneficiaries" })
+        foreach (string prefix in new[] { "/api/families" } /* FIX-B1: the /api/beneficiaries alias answers 410 */)
         {
             RouteGroupBuilder family = app.MapGroup(prefix + "/{familyId:guid}").WithTags("Families");
 
