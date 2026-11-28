@@ -85,5 +85,8 @@ export default async function fixid(f) {
     log(`  swept after the lapse; /api/me with the old hr token -> ${status}`);
   });
 
+  // The sweep bumped the hr user's security stamp (that is I2): the fixture's own hr token is stale now - refresh it so the
+  // runners after this one (fin10's 403 checks) don't read 401 stamp_mismatch.
+  if (f.users?.hr && f.tokens?.hr) f.tokens.hr = await userToken(admin, f.users.hr);
   return s.results;
 }
