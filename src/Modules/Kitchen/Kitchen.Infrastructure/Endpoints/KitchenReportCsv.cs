@@ -18,32 +18,48 @@ internal static class KitchenReportCsv
 {
     private static readonly Dictionary<string, string> RequestStatus = new()
     {
-        ["Draft"] = "مسودة", ["Approved"] = "معتمد", ["InProgress"] = "قيد التنفيذ", ["Completed"] = "مكتمل",
-        ["PartiallyCompleted"] = "مكتمل جزئيًا", ["Cancelled"] = "ملغى",
+        ["Draft"] = "مسودة",
+        ["Approved"] = "معتمد",
+        ["InProgress"] = "قيد التنفيذ",
+        ["Completed"] = "مكتمل",
+        ["PartiallyCompleted"] = "مكتمل جزئيًا",
+        ["Cancelled"] = "ملغى",
     };
 
     private static readonly Dictionary<string, string> TransferStatus = new()
     {
-        ["Draft"] = "مسودة", ["Submitted"] = "مُستلم", ["InTransit"] = "في الطريق", ["Cancelled"] = "ملغى",
+        ["Draft"] = "مسودة",
+        ["Submitted"] = "مُستلم",
+        ["InTransit"] = "في الطريق",
+        ["Cancelled"] = "ملغى",
     };
 
     private static readonly Dictionary<string, string> DocumentStatus = new() { ["Draft"] = "مسودة", ["Confirmed"] = "مؤكد", ["Cancelled"] = "ملغى" };
 
     private static readonly Dictionary<string, string> WasteReason = new()
     {
-        ["Expired"] = "منتهي الصلاحية", ["Spoiled"] = "فاسد", ["Leftover"] = "فائض غير مستهلك", ["Other"] = "غير ذلك",
+        ["Expired"] = "منتهي الصلاحية",
+        ["Spoiled"] = "فاسد",
+        ["Leftover"] = "فائض غير مستهلك",
+        ["Other"] = "غير ذلك",
     };
 
     private static readonly Dictionary<string, string> WriteOffReason = new()
     {
-        ["Expired"] = "منتهي الصلاحية", ["Spoiled"] = "فاسد", ["Damaged"] = "تالف", ["Other"] = "غير ذلك",
+        ["Expired"] = "منتهي الصلاحية",
+        ["Spoiled"] = "فاسد",
+        ["Damaged"] = "تالف",
+        ["Other"] = "غير ذلك",
     };
 
     private static readonly Dictionary<string, string> ExtraKind = new() { ["OutsideRecipe"] = "خارج الوصفة", ["RecipeIncrease"] = "زيادة على الوصفة" };
 
     private static readonly Dictionary<string, string> ExtraReason = new()
     {
-        ["SponsorTaste"] = "ذوق الراعي", ["MoreBeneficiaries"] = "زيادة المستفيدين", ["RecipeShortfall"] = "نقص في الوصفة", ["Packaging"] = "تغليف",
+        ["SponsorTaste"] = "ذوق الراعي",
+        ["MoreBeneficiaries"] = "زيادة المستفيدين",
+        ["RecipeShortfall"] = "نقص في الوصفة",
+        ["Packaging"] = "تغليف",
         ["Other"] = "أخرى",
     };
 
@@ -51,7 +67,10 @@ internal static class KitchenReportCsv
 
     private static readonly Dictionary<string, string> ExtraStatus = new()
     {
-        ["PendingApproval"] = "بانتظار الاعتماد", ["Approved"] = "معتمدة", ["Rejected"] = "مرفوض", ["Cancelled"] = "ملغي",
+        ["PendingApproval"] = "بانتظار الاعتماد",
+        ["Approved"] = "معتمدة",
+        ["Rejected"] = "مرفوض",
+        ["Cancelled"] = "ملغي",
     };
 
     /// <summary>Twins of web <c>report-registry.ts</c> <c>HISTORY_KIND</c> / <c>HISTORY_ACTION</c>.</summary>
@@ -59,7 +78,10 @@ internal static class KitchenReportCsv
 
     private static readonly Dictionary<string, string> HistoryAction = new()
     {
-        ["Added"] = "أُضيفت الوجبة للخطة", ["AutoAdded"] = "أُضيفت تلقائيًا", ["TargetChanged"] = "تغيّر المستهدف", ["StatusChanged"] = "تغيّرت الحالة",
+        ["Added"] = "أُضيفت الوجبة للخطة",
+        ["AutoAdded"] = "أُضيفت تلقائيًا",
+        ["TargetChanged"] = "تغيّر المستهدف",
+        ["StatusChanged"] = "تغيّرت الحالة",
     };
 
     private static string? Ar(Dictionary<string, string> table, string? value) => value is null ? null : table.GetValueOrDefault(value, value);

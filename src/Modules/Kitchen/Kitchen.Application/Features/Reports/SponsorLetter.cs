@@ -31,7 +31,11 @@ internal sealed class GetSponsorLetterHandler(
     /// <summary>Twin of web <c>util/enum-labels.ts</c> <c>seasonSponsorRole</c>.</summary>
     private static readonly Dictionary<string, string> RoleAr = new()
     {
-        ["Main"] = "راعٍ رئيسي", ["Meals"] = "راعي وجبات", ["InKind"] = "دعم عيني", ["Cash"] = "دعم نقدي", ["Other"] = "أخرى",
+        ["Main"] = "راعٍ رئيسي",
+        ["Meals"] = "راعي وجبات",
+        ["InKind"] = "دعم عيني",
+        ["Cash"] = "دعم نقدي",
+        ["Other"] = "أخرى",
     };
 
     public async Task<Result<SponsorLetterFile>> HandleAsync(GetSponsorLetterQuery query, CancellationToken ct = default)

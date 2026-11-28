@@ -207,7 +207,18 @@ internal sealed class GetExtraReportHandler(KitchenDbContext db, IKitchenContext
             .OrderByDescending(e => e.RequestedAtUtc).ThenBy(e => e.Id)
             .Select(e => new
             {
-                e.Id, e.Number, e.KitchenId, e.RequestedAtUtc, e.ProductionLineId, e.MealId, e.ProductId, e.Kind, e.Quantity, e.ReasonCategory, e.Charge, e.Status,
+                e.Id,
+                e.Number,
+                e.KitchenId,
+                e.RequestedAtUtc,
+                e.ProductionLineId,
+                e.MealId,
+                e.ProductId,
+                e.Kind,
+                e.Quantity,
+                e.ReasonCategory,
+                e.Charge,
+                e.Status,
                 e.EstimatedValue,
             })
             .ToPagedListAsync(q.Page, q.PageSize, ct);
