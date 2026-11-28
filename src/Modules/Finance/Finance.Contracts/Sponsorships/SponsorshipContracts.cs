@@ -154,7 +154,8 @@ public sealed record CurrentMonthFigures(
 public sealed record SponsorDueRow(
     Guid SponsorSupplierId, string SponsorNameAr, string? Phone, int Sponsorships, decimal RequiredThisMonth, decimal PaidThisMonth,
     decimal RemainingThisMonth, decimal LateEarlierMonths, decimal TotalDue, decimal Advance, DateOnly? LastPaymentDate,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Email = null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] string? Email = null,
+    int Model = 1);
 
 /// <summary>BS-A9: <c>From</c> defaults to 1 January of this year and <c>To</c> to today; a range is at most 120 months.</summary>
 public sealed record GetSponsorshipDashboardQuery(DateOnly? From, DateOnly? To, Guid? FundId) : IQuery<SponsorshipDashboard>;

@@ -311,6 +311,9 @@ internal static class FinanceReportCsv
         return sb.ToString();
     }
 
+    /// <summary>FIX-S1: «سجل قديم» / «شهرية» (FinanceEnumLabels, twin of web <c>sponsorshipModel</c>).</summary>
+    private static string? ModelAr(int model) => FinanceEnumLabels.Ar<Domain.Sponsorships.SponsorshipModel>(((Domain.Sponsorships.SponsorshipModel)model).ToString());
+
     /// <summary>BS-A9 R-S1, with the P5 note as the last line.</summary>
     public static string SponsorshipsMonthly(MonthlySponsorshipReport r)
     {
@@ -335,12 +338,16 @@ internal static class FinanceReportCsv
         void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
         Row("الشهر", r.MonthStart, "إلى", r.MonthEnd);
         Row("الكافل", "الهاتف", "البريد", "عدد الكفالات", "المطلوب هذا الشهر", "المدفوع", "المتبقي", "المتأخر من الشهور السابقة", "إجمالي المستحق",
-            "مدفوع مقدمًا", "آخر دفعة");
-        foreach (Contracts.Sponsorships.SponsorDueRow x in r.Rows.Append(r.Total))
+            "مدفوع مقدمًا", "آخر دفعة", "النظام");
+        foreach (Contracts.Sponsorships.SponsorDueRow x in r.Rows)
         {
             Row(x.SponsorNameAr, x.Phone, x.Email, x.Sponsorships, x.RequiredThisMonth, x.PaidThisMonth, x.RemainingThisMonth, x.LateEarlierMonths,
-                x.TotalDue, x.Advance, x.LastPaymentDate);
+                x.TotalDue, x.Advance, x.LastPaymentDate, ModelAr(x.Model));
         }
+
+        Contracts.Sponsorships.SponsorDueRow t = r.Total;
+        Row(t.SponsorNameAr, t.Phone, t.Email, t.Sponsorships, t.RequiredThisMonth, t.PaidThisMonth, t.RemainingThisMonth, t.LateEarlierMonths,
+            t.TotalDue, t.Advance, t.LastPaymentDate);
 
         return sb.ToString();
     }
@@ -377,10 +384,11 @@ internal static class FinanceReportCsv
     {
         var sb = new StringBuilder();
         void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
-        Row("الكفالة", "الكافل", "المستفيد", "القسط", "تاريخ الاستحقاق", "أيام السماح", "أيام التأخير", "الفئة", "المتبقي", "هاتف الكافل");
+        Row("الكفالة", "الكافل", "المستفيد", "القسط", "تاريخ الاستحقاق", "أيام السماح", "أيام التأخير", "الفئة", "المتبقي", "هاتف الكافل", "النظام");
         foreach (OverdueInstallmentRow x in r.Rows)
         {
-            Row(x.SponsorshipNumber, x.SponsorNameAr, x.FamilyNameAr, x.SeqNo, x.DueDate, x.GraceDays, x.DaysOverdue, x.Bucket, x.Outstanding, x.SponsorPhone);
+            Row(x.SponsorshipNumber, x.SponsorNameAr, x.FamilyNameAr, x.Model == 2 ? null : x.SeqNo, x.DueDate, x.GraceDays, x.DaysOverdue, x.Bucket,
+                x.Outstanding, x.SponsorPhone, ModelAr(x.Model));
         }
 
         foreach (AgingBucket b in r.Buckets)

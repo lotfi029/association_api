@@ -82,11 +82,12 @@ internal sealed class SponsorshipMoney(Dictionary<DateOnly, decimal> collected, 
             .Where(t => fundId == null || t.FundId == fundId);
         IQueryable<Guid> sponsored = db.Sponsorships.AsNoTracking().Where(s => s.Status != SponsorshipStatus.Draft).Select(s => s.FamilyId);
 
+        // FIX-S1: a Monthly sponsor payment carries no SponsorshipId (SPM D-2) - it is collected money too (IsSponsorPayment).
         Dictionary<DateOnly, decimal> income = await ByDateAsync(
-            approved.Where(t => t.Type == TransactionType.Income && t.SponsorshipId != null), ct);
+            approved.Where(t => t.Type == TransactionType.Income && (t.SponsorshipId != null || t.IsSponsorPayment)), ct);
         Dictionary<DateOnly, decimal> incomeReversed = await ByDateAsync(
             approved.Where(t => t.Type == TransactionType.Reversal
-                && all.Any(o => o.Id == t.ReversesTransactionId && o.Type == TransactionType.Income && o.SponsorshipId != null)), ct);
+                && all.Any(o => o.Id == t.ReversesTransactionId && o.Type == TransactionType.Income && (o.SponsorshipId != null || o.IsSponsorPayment))), ct);
         Dictionary<DateOnly, decimal> expense = await ByDateAsync(
             approved.Where(t => t.Type == TransactionType.Expense && t.PayeeFamilyId != null && sponsored.Contains(t.PayeeFamilyId.Value)), ct);
         Dictionary<DateOnly, decimal> expenseReversed = await ByDateAsync(

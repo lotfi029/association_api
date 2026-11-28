@@ -4,6 +4,7 @@ using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Validation;
+using Finance.Application.Features.SponsorMonth;
 using Finance.Application.Features.Sponsorships;
 using Finance.Contracts;
 using Finance.Contracts.Reports;
@@ -71,6 +72,10 @@ internal sealed class GetMonthlySponsorshipReportHandler(FinanceDbContext db, IF
         List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)> late =
             await OverdueInstallments.LoadAsync(db, fundContext, today, null, query.FundId, ct);
         SponsorshipMoney money = await SponsorshipMoney.LoadAsync(db, fundContext, query.FundId, range.From, range.To, ct);
+        // FIX-S1: the Monthly sponsor-months from the one loader and the one rule set (SponsorMonthRules), in memory.
+        SponsorMonthData monthly = await SponsorMonthData.LoadAsync(db, fundContext, query.FundId, null, ct);
+        Guid[] sponsors = [.. monthly.BySponsor.Select(g => g.Key)];
+        IReadOnlyList<LateMonth> lateMonths = monthly.AllLateMonths(today);
 
         List<MonthlySponsorshipRow> rows = [];
         for (DateOnly m = first; m <= last; m = m.AddMonths(1))
@@ -83,12 +88,18 @@ internal sealed class GetMonthlySponsorshipReportHandler(FinanceDbContext db, IF
                 .Sum(x => x.Installment.ExpectedAmount - x.Installment.PaidAmount);
             DateOnly moneyFrom = m < range.From ? range.From : m;
             DateOnly moneyTo = end > range.To ? range.To : end;
-            rows.Add(new MonthlySponsorshipRow(m, end, required, paid, required - paid, unpaid, money.PaidOut(moneyFrom, moneyTo), money.Collected(moneyFrom, moneyTo)));
+            decimal mRequired = sponsors.Sum(s => monthly.Required(s, m));
+            decimal mPaid = sponsors.Sum(s => SponsorMonthRules.PaidCapped(monthly.Required(s, m), monthly.Paid(s, m)));
+            decimal mUnpaid = lateMonths.Where(x => x.Month == m).Sum(x => x.Remaining);
+            rows.Add(new MonthlySponsorshipRow(
+                m, end, required + mRequired, paid + mPaid, required - paid + mRequired - mPaid, unpaid + mUnpaid, money.PaidOut(moneyFrom, moneyTo),
+                money.Collected(moneyFrom, moneyTo), mRequired, mPaid, mRequired - mPaid, mUnpaid));
         }
 
         var total = new MonthlySponsorshipRow(
             null, null, rows.Sum(x => x.Required), rows.Sum(x => x.CollectedForMonth), rows.Sum(x => x.Remaining), rows.Sum(x => x.UnpaidNow),
-            rows.Sum(x => x.PaidOut), rows.Sum(x => x.CashReceived));
+            rows.Sum(x => x.PaidOut), rows.Sum(x => x.CashReceived), rows.Sum(x => x.MonthlyRequired), rows.Sum(x => x.MonthlyCollected),
+            rows.Sum(x => x.MonthlyRemaining), rows.Sum(x => x.MonthlyUnpaidNow));
         return Result.Success(new MonthlySponsorshipReport(range, rows, total, NoteAr));
     }
 }
@@ -134,6 +145,14 @@ internal sealed class GetSponsorsDueReportHandler(
         DateOnly current = SponsorshipRanges.MonthStart(today);
         DateOnly month = query.Month is string m && SponsorsDueMonth.TryParse(m, out DateOnly parsed) ? parsed : current;
         DateOnly? earliest = await SponsorshipOwed.Query(db, fundContext, query.FundId).MinAsync(s => (DateOnly?)s.StartDate, ct);
+        // FIX-S1: the Monthly sponsor-months (one loader, SponsorMonthRules) - their earliest start month widens the range too.
+        SponsorMonthData monthly = await SponsorMonthData.LoadAsync(db, fundContext, query.FundId, null, ct);
+        DateOnly? earliestMonthly = monthly.Sponsorships.Count == 0 ? null : monthly.Sponsorships.Min(s => s.Terms.StartMonth);
+        if (earliestMonthly is DateOnly em && (earliest is null || em < earliest))
+        {
+            earliest = em;
+        }
+
         DateOnly lowest = earliest is DateOnly e ? SponsorshipRanges.MonthStart(e) : current;
         if (month < (lowest < current ? lowest : current) || month > current.AddMonths(12))
         {
@@ -141,11 +160,59 @@ internal sealed class GetSponsorsDueReportHandler(
         }
 
         SponsorDueResult result = await SponsorDueBuilder.BuildAsync(db, fundContext, suppliers, query.FundId, month, today, ct);
-        List<SponsorDueRow> rows = [.. result.Rows.Where(x => !query.OnlyWithDue || x.TotalDue > 0)];
+        IReadOnlyList<SponsorDueRow> monthlyRows = await MonthlySponsorDue.BuildAsync(monthly, suppliers, month, today, ct);
+        List<SponsorDueRow> rows = [.. result.Rows.Concat(monthlyRows)
+            .Where(x => !query.OnlyWithDue || x.TotalDue > 0)
+            .OrderByDescending(r => r.TotalDue).ThenBy(r => r.SponsorNameAr).ThenBy(r => r.SponsorSupplierId).ThenBy(r => r.Model)];
         var total = new SponsorDueRow(
             Guid.Empty, "الإجمالي", null, rows.Sum(x => x.Sponsorships), rows.Sum(x => x.RequiredThisMonth), rows.Sum(x => x.PaidThisMonth),
             rows.Sum(x => x.RemainingThisMonth), rows.Sum(x => x.LateEarlierMonths), rows.Sum(x => x.TotalDue), rows.Sum(x => x.Advance), null);
         return Result.Success(new SponsorsDueReport(month, SponsorshipRanges.MonthEnd(month), rows.ToPagedList(query.Page, query.PageSize), total));
+    }
+}
+
+/// <summary>
+/// FIX-S1: R-S2's Monthly rows - one per sponsor with Monthly sponsorships (<see cref="SponsorDueRow.Model"/> 2), beside his
+/// legacy row from <see cref="SponsorDueBuilder"/> (Model 1, its own reader). The figures are the sponsor's month screen's:
+/// required, paid (capped, M5) and remaining of <c>month</c>; «متأخر من أشهر سابقة» = the late months before it as of today
+/// (<see cref="SponsorMonthData.LateMonths"/> - for the current month that is the screen's arrears); the advance is what is
+/// counted for months after the current one. In memory from the loader, one supplier-directory call.
+/// </summary>
+internal static class MonthlySponsorDue
+{
+    public static async Task<IReadOnlyList<SponsorDueRow>> BuildAsync(
+        SponsorMonthData monthly, ISupplierDirectory suppliers, DateOnly month, DateOnly today, CancellationToken ct)
+    {
+        DateOnly current = SponsorMonthRules.MonthOf(today);
+        Guid[] sponsorIds = [.. monthly.BySponsor.Select(g => g.Key)];
+        if (sponsorIds.Length == 0)
+        {
+            return [];
+        }
+
+        var contacts = (await suppliers.GetContactsAsync(sponsorIds, ct)).ToDictionary(x => x.Id);
+        List<SponsorDueRow> rows = [];
+        foreach (Guid id in sponsorIds)
+        {
+            decimal required = monthly.Required(id, month);
+            decimal paid = SponsorMonthRules.PaidCapped(required, monthly.Paid(id, month));
+            List<LateMonth> lateEarlier = [.. monthly.LateMonths(id, today).Where(x => x.Month < month)];
+            decimal advance = monthly.CreditsBySponsor[id].Where(c => c.Month > current && c.State == CreditState.Counted).Sum(c => c.Amount);
+            decimal late = lateEarlier.Sum(x => x.Remaining);
+            if (required <= 0 && late <= 0 && advance <= 0)
+            {
+                continue;
+            }
+
+            int sponsorships = monthly.Covering(id, month).Select(s => s.Id)
+                .Union(lateEarlier.SelectMany(x => monthly.Covering(id, x.Month)).Select(s => s.Id)).Count();
+            SupplierContactRef? contact = contacts.GetValueOrDefault(id);
+            rows.Add(new SponsorDueRow(
+                id, contact?.NameAr ?? string.Empty, contact?.Phone, sponsorships, required, paid, required - paid, late,
+                required - paid + late, advance, monthly.LastPayment(id), contact?.Email, (int)SponsorshipModel.Monthly));
+        }
+
+        return rows;
     }
 }
 
@@ -216,12 +283,17 @@ internal sealed class GetSponsorshipPaidOutReportHandler(
         Dictionary<Guid, string> accounts = accountIds.Length == 0 ? [] : await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
             .Where(a => accountIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.NameAr, ct);
         Dictionary<Guid, string> names = beneficiaryIds.Length == 0 ? [] : (await beneficiaries.GetAsync(beneficiaryIds, ct)).ToDictionary(b => b.Id, b => b.FullNameAr);
+        // FIX-S1: which payee families a Monthly sponsorship covers (one query) - the row's appended Model.
+        HashSet<Guid> monthlyFamilies = beneficiaryIds.Length == 0 ? [] : [.. await db.Sponsorships.AsNoTracking()
+            .Where(s => s.Model == SponsorshipModel.Monthly && s.Status != SponsorshipStatus.Draft && beneficiaryIds.Contains(s.FamilyId))
+            .Select(s => s.FamilyId).Distinct().ToListAsync(ct)];
 
         List<SponsorshipPaidOutRow> rows = [.. docs
             .Select(x => new SponsorshipPaidOutRow(
                 x.Id, x.Date, x.Number, x.IsReversal, x.FamilyId, names.GetValueOrDefault(x.FamilyId, string.Empty),
                 x.IsReversal ? -x.Amount : x.Amount,
-                x.CategoryId is Guid c ? categories.GetValueOrDefault(c) : null, x.AccountId is Guid a ? accounts.GetValueOrDefault(a) : null))
+                x.CategoryId is Guid c ? categories.GetValueOrDefault(c) : null, x.AccountId is Guid a ? accounts.GetValueOrDefault(a) : null,
+                monthlyFamilies.Contains(x.FamilyId) ? (int)SponsorshipModel.Monthly : (int)SponsorshipModel.Legacy))
             .OrderBy(r => r.Date).ThenBy(r => r.Number).ThenBy(r => r.TransactionId)];
         List<PaidOutMonthTotal> byMonth = [.. rows.GroupBy(r => SponsorshipRanges.MonthStart(r.Date)).OrderBy(g => g.Key)
             .Select(g => new PaidOutMonthTotal(g.Key, g.Sum(r => r.Amount)))];

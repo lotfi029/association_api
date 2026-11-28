@@ -89,6 +89,54 @@ internal sealed class SponsorMonthData
         return SponsorMonthRules.Arrears(first, month, m => Required(sponsor, m), m => Paid(sponsor, m));
     }
 
+    /// <summary>
+    /// FIX-S1: the sponsor's LATE months as of <paramref name="today"/> - the one late rule for Monthly sponsorships, read by
+    /// reports R-S1, R-S2, R-S4, the finance dashboard's overdue tile and the overdue badge. A month is late when it still has
+    /// a remaining (<see cref="SponsorMonthRules.Remaining"/>) and it is either before the current month (a past month is
+    /// late - the «الأشهر السابقة» rule) or the current month with today past the sponsor's grace day (the pill's «Late»).
+    /// <c>Days</c> = today − (month start + grace), at least 0 (bucket «1-30» like a legacy installment late from today).
+    /// </summary>
+    public IReadOnlyList<LateMonth> LateMonths(Guid sponsor, DateOnly today)
+    {
+        IEnumerable<MonthlyRow> rows = BySponsor[sponsor];
+        if (!rows.Any())
+        {
+            return [];
+        }
+
+        DateOnly cur = SponsorMonthRules.MonthOf(today);
+        DateOnly m = rows.Min(s => s.Terms.StartMonth);
+        if (cur.AddMonths(-SponsorMonthRules.ArrearsMaxMonths) > m)
+        {
+            m = cur.AddMonths(-SponsorMonthRules.ArrearsMaxMonths);
+        }
+
+        int grace = Grace(sponsor);
+        List<LateMonth> late = [];
+        for (; m <= cur; m = m.AddMonths(1))
+        {
+            decimal required = Required(sponsor, m);
+            decimal paid = SponsorMonthRules.PaidCapped(required, Paid(sponsor, m));
+            decimal remaining = SponsorMonthRules.Remaining(required, paid);
+            if (remaining <= 0 || m == cur && today.Day <= grace)
+            {
+                continue;
+            }
+
+            late.Add(new LateMonth(sponsor, m, required, paid, remaining, grace, Math.Max(today.DayNumber - m.AddDays(grace).DayNumber, 0)));
+        }
+
+        return late;
+    }
+
+    /// <summary>FIX-S1: every scoped sponsor's late months (<see cref="LateMonths"/>), oldest month first.</summary>
+    public IReadOnlyList<LateMonth> AllLateMonths(DateOnly today) =>
+        [.. BySponsor.Select(g => g.Key).SelectMany(s => LateMonths(s, today)).OrderBy(x => x.Month).ThenBy(x => x.SponsorId)];
+
+    /// <summary>FIX-S1: the Monthly sponsorships that count in <paramref name="month"/> for the sponsor (amount &gt; 0).</summary>
+    public IReadOnlyList<MonthlyRow> Covering(Guid sponsor, DateOnly month) =>
+        [.. BySponsor[sponsor].Where(s => SponsorMonthRules.AmountIn(s.Terms, month) > 0).OrderBy(s => s.Number)];
+
     public decimal PendingPayments(Guid sponsor) => PaymentsBySponsor[sponsor].Where(p => p.Pending).Sum(p => p.Amount);
 
     public DateOnly? LastPayment(Guid sponsor) =>
@@ -207,6 +255,10 @@ internal sealed class SponsorMonthData
         };
     }
 }
+
+/// <summary>FIX-S1: one late sponsor-month (<see cref="SponsorMonthData.LateMonths"/>). <see cref="Paid"/> is capped at
+/// <see cref="Required"/> (M5), so <see cref="Remaining"/> = required − paid.</summary>
+internal sealed record LateMonth(Guid SponsorId, DateOnly Month, decimal Required, decimal Paid, decimal Remaining, int Grace, int Days);
 
 /// <summary>SPM: the sponsor fields every month row shows (from Suppliers).</summary>
 internal sealed record SponsorRef(Guid Id, string NameAr, string SupplierType, string? Phone, bool IsActive)
