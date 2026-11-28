@@ -2746,4 +2746,7 @@
   <data name="Organization.LogoInvalid" xml:space="preserve">
     <value>The logo must be a PNG or JPEG image of at most 1 MB.</value>
   </data>
+  <data name="Delete.TokenRequired" xml:space="preserve">
+    <value>Review the delete preview first - its token is required to delete.</value>
+  </data>
 </root>

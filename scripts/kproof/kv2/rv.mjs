@@ -2,7 +2,7 @@
 //   node scripts/kproof/kv2/run.mjs rv
 import { suite, userToken } from '../proofs/lib.mjs';
 import { roleOnlyUser, supplier } from '../inv3/inv3lib.mjs';
-import { acceptanceMeals, addDays, api, eq, expectError, log, ok, sql1, world } from './kv2lib.mjs';
+import { acceptanceMeals, addDays, api, eq, expectError, log, ok, sql1, previewToken, world } from './kv2lib.mjs';
 
 const n = (x) => Number(x).toFixed(3);
 const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
@@ -144,7 +144,7 @@ export default async function rv(admin) {
       ingredients: [{ itemId: w.items.lentils, consumed: 7.5, wasted: 0, varianceReason: null }], notes: null,
     });
     await api('POST', `/api/kitchen/production-lines/${line}/close-out`, admin, { dispositions: [{ itemId: w.items.lentils, action: 'Return', targetWarehouseId: w.main }] });
-    const r = await api('DELETE', `/api/kitchen/production-lines/${line}`, admin, { reason: 'KPROOF حذف', cascade: true, token: null });
+    const r = await api('DELETE', `/api/kitchen/production-lines/${line}`, admin, { reason: 'KPROOF حذف', cascade: true, token: await previewToken(admin, `/api/kitchen/production-lines/${line}`) });
     log(`  deleted ${r.number}: ${r.cancelledDocuments} V3 document(s) cancelled`);
     eq(sql1(`select count(*) from kit."ProductionLines" where "Id"='${line}'`), '0', 'line gone');
   });

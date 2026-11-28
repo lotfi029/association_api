@@ -80,3 +80,6 @@ export async function acceptanceMeals(admin, w) {
     lentilSoup: await meal('شوربة عدس', [[i.lentils, 0.08], [i.onion, 0.02], [i.oil, 0.01]]),
   };
 }
+
+/** FIX-K5: the delete token is required - an execute sends the preview's (`GET <path>/delete-preview`). */
+export const previewToken = async (admin, path) => (await api('GET', `${path}/delete-preview`, admin)).token;

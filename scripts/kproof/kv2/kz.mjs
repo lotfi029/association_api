@@ -4,7 +4,7 @@
 // Cook; a kitchen return can't target another kitchen's store.
 import { suite, userToken } from '../proofs/lib.mjs';
 import { roleOnlyUser } from '../inv3/inv3lib.mjs';
-import { acceptanceMeals, addDays, api, eq, expectError, log, ok, world } from './kv2lib.mjs';
+import { acceptanceMeals, addDays, api, eq, expectError, log, ok, previewToken, world } from './kv2lib.mjs';
 
 const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
 
@@ -70,13 +70,13 @@ export default async function kz(admin) {
   await s.proof('KZ.4', 'the deletion log: a master delete (no kitchen) is listed for Admin only; the snapshot is null without Kitchen.Costing.View', async () => {
     const created = await api('POST', '/api/kitchen/meal-categories', admin, { nameAr: `KPROOF تصنيف ${a.t}` });
     const cat = typeof created === 'string' ? created : created.id;
-    const r = await api('DELETE', `/api/kitchen/meal-categories/${cat}`, admin, { reason: 'KPROOF', cascade: true, token: null });
+    const r = await api('DELETE', `/api/kitchen/meal-categories/${cat}`, admin, { reason: 'KPROOF', cascade: true, token: await previewToken(admin, `/api/kitchen/meal-categories/${cat}`) });
     const km = await staffed(admin, 'KitchenManager', 'kv2kzkm', a.kitchenId);
     const cook = await staffed(admin, 'Cook', 'kv2kzcook', b.kitchenId);
     const kmLog = await api('GET', '/api/kitchen/deletion-log', km);
     eq(kmLog.some((x) => x.id === r.logId), false, 'a kitchen-scoped reader does not list the master delete');
     eq((await api('GET', `/api/kitchen/deletion-log/${r.logId}`, admin)).snapshotJson !== null, true, 'admin reads the snapshot');
-    const runDel = await api('DELETE', `/api/kitchen/production-runs/${bLine.run.id}`, admin, { reason: 'KPROOF', cascade: true, token: null });
+    const runDel = await api('DELETE', `/api/kitchen/production-runs/${bLine.run.id}`, admin, { reason: 'KPROOF', cascade: true, token: await previewToken(admin, `/api/kitchen/production-runs/${bLine.run.id}`) });
     const entry = await api('GET', `/api/kitchen/deletion-log/${runDel.logId}`, cook);
     log(`  cook reads ${entry.item.number}: snapshot ${entry.snapshotJson}`);
     eq(entry.snapshotJson, null, 'snapshot hidden from the Cook');

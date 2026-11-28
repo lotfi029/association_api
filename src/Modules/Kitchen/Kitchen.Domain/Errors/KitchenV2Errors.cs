@@ -101,6 +101,8 @@ internal static class DeleteErrors
     public static readonly Error ReasonRequired = Error.BadRequest("Delete.ReasonRequired", "A reason is required to delete.");
     public static readonly Error OutsideScope = Error.Forbidden(
         "Delete.OutsideScope", "This delete would also remove records of a kitchen you don't manage - it needs a user who manages every kitchen involved.");
+    /// <summary>FIX-K5: an execute with no token - the preview's token is required (BRD §19.1 hardened).</summary>
+    public static readonly Error TokenRequired = Error.Conflict("Delete.TokenRequired", "Review the delete preview first - its token is required to delete.");
     public static readonly Error WithEffectsRequired = Error.Forbidden("Delete.WithEffectsRequired", "This delete cancels inventory documents - it needs Kitchen.Delete.WithEffects.");
 }
 
@@ -119,4 +121,11 @@ internal static class ReportErrors
 {
     /// <summary>Same code as Suppliers' own (one resx entry, the Report.ExportNotPermitted precedent).</summary>
     public static readonly Error SupplierNotFound = Error.NotFound("Supplier.NotFound", "Supplier was not found.");
+}
+
+/// <summary>FIX-K4: the kitchen row reports' CSV export - the code strings Inventory and Finance already use (one resx entry each).</summary>
+internal static class KitchenReportErrors
+{
+    public static readonly Error ExportNotPermitted = Error.Forbidden("Report.ExportNotPermitted", "You do not hold permission to export this report.");
+    public static readonly Error FormatInvalid = Error.BadRequest("Report.FormatInvalid", "The format must be json or csv.");
 }
