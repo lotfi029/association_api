@@ -152,3 +152,9 @@ public sealed record ProgramDueList(
 
 /// <summary><see cref="ListedOnly"/>: only rows whose listing day has come (due within the lead time, or overdue).</summary>
 public sealed record GetProgramDueQuery(Guid ProgramId, DateOnly From, DateOnly To, bool ListedOnly) : IQuery<ProgramDueList>;
+
+/// <summary>SE-2: an open need line an entry can be tied to (the entry form's picker).</summary>
+public sealed record ProgramNeedLineOption(Guid Id, string NeedNumber, string? CategoryNameAr, Guid? BeneficiaryId, string Status, bool IsUrgent);
+
+/// <summary>SE-2: the enrolled family's open need lines (Health applied - sensitive lines only with Members.Health).</summary>
+public sealed record GetEnrollmentNeedLinesQuery(Guid ProgramId, Guid EnrollmentId) : IQuery<IReadOnlyList<ProgramNeedLineOption>>;

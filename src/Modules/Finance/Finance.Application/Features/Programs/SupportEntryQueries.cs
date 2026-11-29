@@ -268,3 +268,28 @@ internal sealed class GetProgramDueHandler(
         return Math.Max(0m, total);
     }
 }
+
+internal sealed class GetEnrollmentNeedLinesHandler(
+    FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, INeedLineDirectory needLines)
+    : IQueryHandler<GetEnrollmentNeedLinesQuery, IReadOnlyList<ProgramNeedLineOption>>
+{
+    public async Task<Result<IReadOnlyList<ProgramNeedLineOption>>> HandleAsync(GetEnrollmentNeedLinesQuery query, CancellationToken ct)
+    {
+        Result<SupportProgram> program = await ProgramRules.LoadAsync(db, fundContext, query.ProgramId, ct);
+        if (program.IsFailure)
+        {
+            return program.Error;
+        }
+
+        ProgramEnrollment? enrollment = await db.ProgramEnrollments.ApplyFundScope(db, fundContext).AsNoTracking()
+            .FirstOrDefaultAsync(e => e.Id == query.EnrollmentId && e.ProgramId == query.ProgramId, ct);
+        if (enrollment is null)
+        {
+            return ProgramErrors.EnrollmentNotFound;
+        }
+
+        IReadOnlyList<NeedLineRef> lines = await needLines.GetOpenForFamilyAsync(enrollment.FamilyId, SponsorMonthAccess.Health(currentUser), ct);
+        return lines.Where(l => enrollment.BeneficiaryId is null || l.BeneficiaryId is null || l.BeneficiaryId == enrollment.BeneficiaryId)
+            .Select(l => new ProgramNeedLineOption(l.Id, l.NeedNumber, l.CategoryNameAr, l.BeneficiaryId, l.Status, l.IsUrgent)).ToList();
+    }
+}

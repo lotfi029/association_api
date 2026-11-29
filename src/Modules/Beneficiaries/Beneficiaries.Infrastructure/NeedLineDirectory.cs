@@ -52,4 +52,20 @@ internal sealed class NeedLineDirectory(BeneficiariesDbContext db) : INeedLineDi
             r.Id, r.NeedId, r.NeedNumber, r.FamilyId, r.BeneficiaryId, r.IsSensitive && !includeSensitive ? null : r.NameAr, r.Status.ToString(),
             r.Frequency == NeedFrequency.OneTime, r.IsSensitive, r.Priority == NeedPriority.Urgent))];
     }
+
+    public async Task<IReadOnlyList<NeedLineRef>> GetOpenForFamilyAsync(Guid familyId, bool includeSensitive, CancellationToken ct = default)
+    {
+        var rows = await (
+            from l in db.NeedLines.AsNoTracking()
+            join n in db.Needs.AsNoTracking() on l.NeedId equals n.Id
+            join r in db.NeedCategories.AsNoTracking() on n.CategoryId equals r.Id
+            join c in db.NeedCategories.AsNoTracking() on l.CategoryId equals c.Id
+            where n.FamilyId == familyId && NeedStatuses.Open.Contains(l.Status) && (includeSensitive || !r.IsSensitive)
+            orderby n.NeedNumber descending, l.Id
+            select new { l.Id, l.NeedId, n.NeedNumber, n.FamilyId, n.BeneficiaryId, c.NameAr, l.Status, l.Frequency, r.IsSensitive, l.Priority })
+            .Take(200).ToListAsync(ct);
+        return [.. rows.Select(r => new NeedLineRef(
+            r.Id, r.NeedId, r.NeedNumber, r.FamilyId, r.BeneficiaryId, r.NameAr, r.Status.ToString(),
+            r.Frequency == NeedFrequency.OneTime, r.IsSensitive, r.Priority == NeedPriority.Urgent))];
+    }
 }

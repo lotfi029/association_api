@@ -30,6 +30,10 @@ public interface INeedLineDirectory
     Task<NeedLineCheck> CheckAsync(Guid lineId, Guid familyId, bool includeSensitive, CancellationToken ct = default);
 
     Task<IReadOnlyList<NeedLineRef>> GetAsync(IReadOnlyCollection<Guid> lineIds, bool includeSensitive, CancellationToken ct = default);
+
+    /// <summary>SE-2: a family's open lines (Open, Waiting, InProgress), newest need first. Sensitive lines only with
+    /// <paramref name="includeSensitive"/> (left out otherwise, never named).</summary>
+    Task<IReadOnlyList<NeedLineRef>> GetOpenForFamilyAsync(Guid familyId, bool includeSensitive, CancellationToken ct = default);
 }
 
 /// <summary>RVF (H5): one module's documents that point at a need line. <see cref="Numbers"/> = every status (a delete is

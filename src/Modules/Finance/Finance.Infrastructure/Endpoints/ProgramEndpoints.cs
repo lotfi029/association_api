@@ -138,6 +138,11 @@ internal sealed class ProgramEndpoints : IEndpoint
             (await handler.HandleAsync(new GetProgramDueQuery(id, from, to, listedOnly), ct)).Match(l => Results.Ok(l), e => e.ToProblem()))
             .RequirePermission(FinancePermissions.Programs.View);
 
+        g.MapGet("/{id:guid}/enrollments/{enrollmentId:guid}/need-lines", async (Guid id, Guid enrollmentId,
+            IQueryHandler<GetEnrollmentNeedLinesQuery, IReadOnlyList<ProgramNeedLineOption>> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetEnrollmentNeedLinesQuery(id, enrollmentId), ct)).Match(l => Results.Ok(l), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.Enroll);
+
         g.MapGet("/lookups/items", async (HttpContext http, IQueryHandler<GetProgramItemLookupQuery, IReadOnlyList<ProgramItemLookupItem>> handler,
             CancellationToken ct, string? search = null, [FromQuery] Guid[]? ids = null) =>
             (await handler.HandleAsync(new GetProgramItemLookupQuery(search, ids), ct)).Match(l => Results.Ok(l), e => e.ToProblem()))

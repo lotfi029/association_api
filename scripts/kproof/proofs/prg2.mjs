@@ -8,7 +8,7 @@
 //   3  cash: available = the fund's account balance, run down the list; shortage = what the balance can't cover
 //   4  goods: available = stock (psql) run down the list; value = qty × the program price; a fraction on a whole unit
 //      400 Program.QuantityMustBeWhole; an item not in the program 404 Program.ItemNotFound
-//   5  need lines: another family's line 409 Program.EntryNeedLineInvalid; the line can't be closed while the entry runs
+//   5  need lines: the picker lists the family's open lines only; another family's line 409 Program.EntryNeedLineInvalid; the line can't be closed while the entry runs
 //      (409 NeedLine.HasLiveUsage)
 //   6  lifecycle: pause leaves the due list, resume returns it; end sets the end date and blocks edits (409
 //      Program.EntryInvalidTransition); exiting the enrollment ends its entries; listedOnly keeps only rows inside the lead
@@ -144,6 +144,8 @@ export default async function prg2(f) {
     const lineB = (await api('POST', `/api/families/${famB}/sponsorship-needs`, admin, { categoryId: root, beneficiaryId: null, monthlyAmount: 10, priority: 'Normal' }, [201])).lineId;
     const lineA = (await api('POST', `/api/families/${famA}/sponsorship-needs`, admin, { categoryId: root, beneficiaryId: null, monthlyAmount: 10, priority: 'Normal' }, [201])).lineId;
     const eA = await enroll(P, famA);
+    const options = await api('GET', `${base(P)}/enrollments/${eA}/need-lines`, admin, undefined, [200]);
+    if (!options.some((o) => o.id === lineA) || options.some((o) => o.id === lineB)) fail(`the need-line picker lists the wrong lines: ${JSON.stringify(options)}`);
     await expectError('POST', `${base(P)}/entries`, admin, entryBody(eA, { amount: 5, needLineId: lineB }), 409, 'Program.EntryNeedLineInvalid');
     const x = await addEntry(P, eA, { amount: 5, needLineId: lineA });
     await expectError('POST', `/api/need-lines/${lineA}/status`, admin, { status: 'Fulfilled', note: null }, 409, 'NeedLine.HasLiveUsage');
