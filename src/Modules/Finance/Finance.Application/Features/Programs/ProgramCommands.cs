@@ -238,6 +238,13 @@ internal sealed class ProgramTransitionHandler(FinanceDbContext db, IFundContext
                     return ProgramErrors.HasOpenWork;
                 }
 
+                bool openOrders = await db.ProgramOrders.ApplyFundScope(fundContext).AnyAsync(
+                    o => o.ProgramId == program.Id && (o.Status == ProgramOrderStatus.Prepared || o.Status == ProgramOrderStatus.Approved), ct);
+                if (openOrders && !program.IsClosed)
+                {
+                    return ProgramErrors.HasOpenOrders;
+                }
+
                 result = program.Close(command.Reason ?? string.Empty, now);
                 break;
         }

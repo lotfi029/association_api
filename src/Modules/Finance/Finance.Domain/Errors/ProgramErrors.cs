@@ -70,4 +70,40 @@ internal static class ProgramErrors
         "Program.QuantityMustBeWhole", "The item's unit takes whole numbers only.");
     public static readonly Error DueTooLarge = Error.BadRequest(
         "Program.DueTooLarge", "The range holds too many due rows - pick a shorter range.");
+
+    public static readonly Error OrderNotFound = Error.NotFound("Program.OrderNotFound", "The order was not found.");
+    public static readonly Error OrderInvalidTransition = Error.Conflict(
+        "Program.OrderInvalidTransition", "The order is not in a status that allows this action.");
+    public static readonly Error OrderSelfApproval = Error.Conflict(
+        "Program.OrderSelfApproval", "The order must be approved by someone other than the person who prepared it.");
+    public static readonly Error OrderEmpty = Error.BadRequest("Program.OrderEmpty", "Pick at least one due row.");
+    public static readonly Error OrderTooLarge = Error.BadRequest("Program.OrderTooLarge", "An order holds at most 500 rows.");
+    public static readonly Error OrderRowInvalid = Error.Conflict(
+        "Program.OrderRowInvalid", "A picked row is not a listed due occurrence of an active entry.");
+    public static readonly Error OrderRowTaken = Error.Conflict(
+        "Program.OrderRowTaken", "A picked row is already on another order.");
+    public static readonly Error OrderKindMismatch = Error.BadRequest(
+        "Program.OrderKindMismatch", "Every row of an order must be of the order's kind.");
+    public static readonly Error OrderRowHeld = Error.Conflict(
+        "Program.OrderRowHeld", "A picked row can't be funded now: its sponsor has not paid and the pool can't cover it, or the stock is short.");
+    public static readonly Error ReasonRequired = Error.BadRequest("Program.ReasonRequired", "A reason is required.");
+    public static readonly Error ProgramNotActive = Error.Conflict("Program.NotActive", "The program is not active.");
+    public static readonly Error EnrollmentNotActive = Error.Conflict("Program.EnrollmentNotActive", "The enrollment is not active.");
+    public static readonly Error AccountFundMismatch = Error.Conflict(
+        "Program.AccountFundMismatch", "The account belongs to another fund than the program's.");
+    public static readonly Error SponsorNotOnProgram = Error.Conflict(
+        "Program.SponsorNotOnProgram", "The sponsor has no commitment on this program.");
+    public static readonly Error HasOpenOrders = Error.Conflict(
+        "Program.HasOpenOrders", "The program still has orders that are not completed or cancelled.");
+    public static readonly Error LineNotFound = Error.NotFound("Program.LineNotFound", "The order line was not found.");
+    public static readonly Error LineConfirmed = Error.Conflict("Program.LineConfirmed", "The line's delivery is already confirmed.");
+    public static readonly Error ProofRequired = Error.BadRequest("Program.ProofRequired", "A delivered line needs a proof file.");
+    public static readonly Error NoteRequired = Error.BadRequest("Program.NoteRequired", "A line not received needs a note.");
+    public static readonly Error NotPaidYet = Error.Conflict(
+        "Program.NotPaidYet", "The line's payout is not approved, or its stock issue is not submitted, yet.");
+    public static readonly Error ProofNotFound = Error.NotFound("Program.ProofNotFound", "The line has no proof file.");
+    public static readonly Error AccountRequired = Error.BadRequest(
+        "Program.AccountRequired", "Pick the account and the category to pay from.");
+    public static readonly Error ProgramDocumentLocked = Error.Conflict(
+        "Program.DocumentLocked", "This document belongs to a program - change it from the program.");
 }

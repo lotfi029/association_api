@@ -133,7 +133,7 @@ internal sealed class ProgramEventConfiguration : IEntityTypeConfiguration<Progr
 {
     public void Configure(EntityTypeBuilder<ProgramEvent> builder)
     {
-        builder.ToTable("ProgramEvents", t => t.HasCheckConstraint("CK_ProgramEvents_Kind", "\"Kind\" BETWEEN 1 AND 23"));
+        builder.ToTable("ProgramEvents", t => t.HasCheckConstraint("CK_ProgramEvents_Kind", "\"Kind\" BETWEEN 1 AND 30"));
         builder.HasKey(e => e.Id);
         builder.Property(e => e.Id).ValueGeneratedNever();
         builder.Property(e => e.Kind).HasConversion<byte>();
@@ -174,5 +174,97 @@ internal sealed class SupportEntryConfiguration : IEntityTypeConfiguration<Suppo
         builder.HasIndex(e => e.NeedLineId).HasFilter("\"NeedLineId\" IS NOT NULL");
 
         builder.Property<uint>("xmin").IsRowVersion();
+    }
+}
+
+
+/// <summary>SE-3: an order. FundId is a copy of the program's fund (fund scope reads it directly).</summary>
+internal sealed class ProgramOrderConfiguration : IEntityTypeConfiguration<ProgramOrder>
+{
+    public void Configure(EntityTypeBuilder<ProgramOrder> builder)
+    {
+        builder.ToTable("ProgramOrders", t =>
+        {
+            t.HasCheckConstraint("CK_ProgramOrders_Status", "\"Status\" BETWEEN 1 AND 4");
+            t.HasCheckConstraint("CK_ProgramOrders_Kind", "\"Kind\" BETWEEN 1 AND 2");
+            t.HasCheckConstraint("CK_ProgramOrders_Emergency", "NOT \"IsEmergency\" OR \"Reason\" IS NOT NULL");
+            t.HasCheckConstraint("CK_ProgramOrders_Maker", "\"ApprovedBy\" IS NULL OR \"ApprovedBy\" <> \"PreparedBy\"");
+        });
+        builder.ConfigureEntityConventions();
+        builder.Ignore(o => o.IsOpen);
+        builder.Property(o => o.Number).HasMaxLength(20).IsRequired();
+        builder.HasIndex(o => o.Number).IsUnique();
+        builder.Property(o => o.Kind).HasConversion<byte>();
+        builder.Property(o => o.Status).HasConversion<byte>();
+        builder.Property(o => o.Reason).HasMaxLength(500);
+        builder.Property(o => o.CancelReason).HasMaxLength(500);
+        builder.HasOne<SupportProgram>().WithMany().HasForeignKey(o => o.ProgramId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Fund>().WithMany().HasForeignKey(o => o.FundId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(o => new { o.ProgramId, o.Status });
+
+        builder.Property<uint>("xmin").IsRowVersion();
+    }
+}
+
+/// <summary>SE-3: an order line. One active line per (entry, due date): the backstop against ordering an occurrence twice.
+/// FamilyId / BeneficiaryId / NeedLineId / ItemId / WarehouseId are bare Guids into ben / inv.</summary>
+internal sealed class ProgramOrderLineConfiguration : IEntityTypeConfiguration<ProgramOrderLine>
+{
+    public void Configure(EntityTypeBuilder<ProgramOrderLine> builder)
+    {
+        builder.ToTable("ProgramOrderLines", t =>
+        {
+            t.HasCheckConstraint("CK_ProgramOrderLines_Kind",
+                "(\"Kind\" = 1 AND \"Amount\" > 0 AND \"ProgramItemId\" IS NULL AND \"Funding\" BETWEEN 1 AND 3) OR "
+                + "(\"Kind\" = 2 AND \"Amount\" IS NULL AND \"ProgramItemId\" IS NOT NULL AND \"Quantity\" > 0 AND \"Funding\" = 4)");
+            t.HasCheckConstraint("CK_ProgramOrderLines_Occurrence", "(\"SupportEntryId\" IS NULL) = (\"DueDate\" IS NULL)");
+            t.HasCheckConstraint("CK_ProgramOrderLines_Delivery",
+                "\"Delivery\" BETWEEN 1 AND 3 AND (\"Delivery\" <> 2 OR \"ProofPath\" IS NOT NULL) AND (\"Delivery\" <> 3 OR \"DeliveryNote\" IS NOT NULL)");
+            t.HasCheckConstraint("CK_ProgramOrderLines_Money", "\"Value\" >= 0 AND \"PoolPart\" >= 0 AND \"DebtAmount\" >= 0");
+        });
+        builder.ConfigureEntityConventions();
+        builder.Property(l => l.Kind).HasConversion<byte>();
+        builder.Property(l => l.Funding).HasConversion<byte>();
+        builder.Property(l => l.Delivery).HasConversion<byte>();
+        builder.Property(l => l.Amount).HasPrecision(18, 2);
+        builder.Property(l => l.Quantity).HasPrecision(18, 3);
+        builder.Property(l => l.UnitValue).HasPrecision(18, 6);
+        builder.Property(l => l.Value).HasPrecision(18, 2);
+        builder.Property(l => l.PoolPart).HasPrecision(18, 2);
+        builder.Property(l => l.DebtAmount).HasPrecision(18, 2);
+        builder.Property(l => l.DeliveryNote).HasMaxLength(ProgramOrderLine.NoteMax);
+        builder.Property(l => l.ProofPath).HasMaxLength(500);
+        builder.Property(l => l.ProofFileName).HasMaxLength(255);
+        builder.Property(l => l.ProofContentType).HasMaxLength(100);
+        builder.HasOne<ProgramOrder>().WithMany().HasForeignKey(l => l.OrderId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<SupportProgram>().WithMany().HasForeignKey(l => l.ProgramId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ProgramEnrollment>().WithMany().HasForeignKey(l => l.EnrollmentId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<SupportEntry>().WithMany().HasForeignKey(l => l.SupportEntryId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ProgramItem>().WithMany().HasForeignKey(l => l.ProgramItemId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(l => new { l.SupportEntryId, l.DueDate }).IsUnique()
+            .HasFilter("\"IsActive\" AND \"SupportEntryId\" IS NOT NULL").HasDatabaseName("UX_ProgramOrderLines_Occurrence");
+        builder.HasIndex(l => l.OrderId);
+        builder.HasIndex(l => new { l.ProgramId, l.IsActive });
+        builder.HasIndex(l => l.FamilyId);
+        builder.HasIndex(l => l.IssueGroupId).HasFilter("\"IssueGroupId\" IS NOT NULL");
+
+        builder.Property<uint>("xmin").IsRowVersion();
+    }
+}
+
+internal sealed class ProgramOrderChargeConfiguration : IEntityTypeConfiguration<ProgramOrderCharge>
+{
+    public void Configure(EntityTypeBuilder<ProgramOrderCharge> builder)
+    {
+        builder.ToTable("ProgramOrderCharges", t =>
+            t.HasCheckConstraint("CK_ProgramOrderCharges_Amount", "\"Amount\" > 0 AND \"DebtAmount\" >= 0 AND \"DebtAmount\" <= \"Amount\""));
+        builder.ConfigureEntityConventions();
+        builder.Property(c => c.Amount).HasPrecision(18, 2);
+        builder.Property(c => c.DebtAmount).HasPrecision(18, 2);
+        builder.HasOne<ProgramOrderLine>().WithMany().HasForeignKey(c => c.LineId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<SupportProgram>().WithMany().HasForeignKey(c => c.ProgramId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ProgramSponsor>().WithMany().HasForeignKey(c => c.ProgramSponsorId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(c => c.LineId);
+        builder.HasIndex(c => new { c.ProgramId, c.SponsorSupplierId });
     }
 }

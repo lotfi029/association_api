@@ -137,7 +137,7 @@ public sealed record DueRow(
     string FamilyNumber, string FamilyNameAr, Guid? BeneficiaryId, string? BeneficiaryNameAr, Guid? NeedLineId, string? NeedNumber,
     string? NeedCategoryNameAr, bool IsUrgent, Guid? PriorityId, string? PriorityNameAr, int? PriorityRank, string? PriorityColorToken,
     string Kind, string Frequency, decimal? Amount, Guid? ProgramItemId, Guid? ItemId, string? ItemNameAr, Guid? WarehouseId,
-    string? WarehouseNameAr, decimal? Quantity, decimal? UnitValue, decimal Value, decimal Available, decimal Shortage);
+    string? WarehouseNameAr, decimal? Quantity, decimal? UnitValue, decimal Value, decimal Available, decimal Shortage, string Funding);
 
 /// <summary>Per goods (item, warehouse): what the rows need, what the warehouse holds (balance − draft issues) and the gap.</summary>
 public sealed record DueGoodsTotal(
@@ -158,3 +158,66 @@ public sealed record ProgramNeedLineOption(Guid Id, string NeedNumber, string? C
 
 /// <summary>SE-2: the enrolled family's open need lines (Health applied - sensitive lines only with Members.Health).</summary>
 public sealed record GetEnrollmentNeedLinesQuery(Guid ProgramId, Guid EnrollmentId) : IQuery<IReadOnlyList<ProgramNeedLineOption>>;
+
+/// <summary>SE-3: one sponsor's money on a program. <see cref="Balance"/> = contributed − charged (negative = he owes);
+/// <see cref="Debt"/> = what the pool advanced for him.</summary>
+public sealed record ProgramSponsorFunding(
+    Guid SponsorSupplierId, string SponsorNameAr, bool IsEarmarked, decimal Contributed, decimal Charged, decimal Balance, decimal Debt);
+
+/// <summary>SE-3: the program's money. <see cref="Pool"/> = money in − money out − what earmarked sponsors still hold.</summary>
+public sealed record ProgramFundingDto(Guid ProgramId, decimal MoneyIn, decimal MoneyOut, decimal Pool, IReadOnlyList<ProgramSponsorFunding> Sponsors);
+
+public sealed record GetProgramFundingQuery(Guid ProgramId) : IQuery<ProgramFundingDto>;
+
+/// <summary>SE-3: a sponsor's contribution to a program - an Income submitted for approval (the «كفالات» category).</summary>
+public sealed record RecordProgramContributionCommand(
+    Guid ProgramId, Guid SupplierId, Guid AccountId, decimal Amount, DateOnly Date, string? PaymentMethod, string? Reference, string? Notes)
+    : ICommand<Guid>;
+
+public sealed record OrderRowInput(Guid EntryId, DateOnly DueDate);
+
+/// <summary>SE-3: an order from picked due rows (all of the order's kind, at most 500).</summary>
+public sealed record CreateProgramOrderCommand(Guid ProgramId, string Kind, IReadOnlyList<OrderRowInput>? Rows) : ICommand<Guid>;
+
+/// <summary>SE-3: an off-schedule order for one enrollment; a reason is required.</summary>
+public sealed record CreateEmergencyOrderCommand(
+    Guid ProgramId, Guid EnrollmentId, string Kind, decimal? Amount, Guid? ProgramItemId, decimal? Quantity, Guid? NeedLineId, string Reason)
+    : ICommand<Guid>;
+
+/// <summary>SE-3: approve (another person than the preparer). Cash: the account, category and method the payouts use;
+/// <see cref="UnitValues"/> (goods): the value per line, replacing the program price / stock rate.</summary>
+public sealed record ApproveProgramOrderCommand(
+    Guid ProgramId, Guid OrderId, Guid? AccountId, Guid? CategoryId, string? PaymentMethod, IReadOnlyList<LineValueInput>? UnitValues) : ICommand;
+
+public sealed record LineValueInput(Guid LineId, decimal UnitValue);
+
+public sealed record CancelProgramOrderCommand(Guid ProgramId, Guid OrderId, string Reason) : ICommand;
+
+/// <summary>SE-3: Delivered needs a proof file; NotReceived a note.</summary>
+public sealed record ConfirmOrderLineCommand(
+    Guid ProgramId, Guid OrderId, Guid LineId, string State, string? Note, byte[]? Content, string? FileName) : ICommand;
+
+public sealed record ProgramOrderSummary(
+    Guid Id, string Number, string Kind, bool IsEmergency, string? Reason, string Status, int LineCount, int ConfirmedCount, decimal Value,
+    decimal? Quantity, Guid PreparedBy, string? PreparedByNameAr, DateTime PreparedAtUtc, Guid? ApprovedBy, string? ApprovedByNameAr,
+    DateTime? ApprovedAtUtc, string? CancelReason, DateTime? CompletedAtUtc);
+
+public sealed record OrderChargeDto(Guid SponsorSupplierId, string SponsorNameAr, decimal Amount, decimal DebtAmount);
+
+public sealed record ProgramOrderLineDto(
+    Guid Id, Guid EnrollmentId, Guid FamilyId, string FamilyNumber, string FamilyNameAr, Guid? BeneficiaryId, string? BeneficiaryNameAr,
+    Guid? EntryId, DateOnly? DueDate, Guid? NeedLineId, string? NeedNumber, string Kind, decimal? Amount, Guid? ItemId, string? ItemNameAr,
+    Guid? WarehouseId, string? WarehouseNameAr, decimal? Quantity, decimal? UnitValue, decimal Value, string Funding, decimal PoolPart,
+    decimal DebtAmount, Guid? TransactionId, string? TransactionNumber, string? TransactionStatus, Guid? IssueDocumentId,
+    string? IssueNumber, string? IssueStatus, string Delivery, string? DeliveryNote, DateTime? DeliveredAtUtc, string? ProofFileName,
+    IReadOnlyList<OrderChargeDto> Charges);
+
+public sealed record ProgramOrderDetail(ProgramOrderSummary Order, IReadOnlyList<ProgramOrderLineDto> Lines);
+
+public sealed record GetProgramOrdersQuery(Guid ProgramId, string? Status) : IQuery<IReadOnlyList<ProgramOrderSummary>>;
+
+public sealed record GetProgramOrderQuery(Guid ProgramId, Guid OrderId) : IQuery<ProgramOrderDetail>;
+
+public sealed record OrderLineProof(string Path, string FileName, string ContentType);
+
+public sealed record GetOrderLineProofQuery(Guid ProgramId, Guid OrderId, Guid LineId) : IQuery<OrderLineProof>;

@@ -5808,3 +5808,32 @@ Proofs PROGRESS `## SE-2`; runner `prg2` (8 proofs). Migration `SESupportEntries
   with a running entry can't be closed or deleted.
 - **AMS0002:** no handler-class pragma. Inventory non-handler list + `StockAvailabilityReader.GetAsync` (org-wide by design:
   Finance names only its programs' own (item, warehouse) pairs; quantities and rates only).
+
+### SE-3 (orders, money in, the late-sponsor rule, delivery)
+
+Proofs PROGRESS `## SE-3`; runner `prg3` (9 proofs). Migration `SEProgramOrders` (Finance): `fin.ProgramOrders` (`PGO_`,
+`fin.pgo_number_seq`), `fin.ProgramOrderLines`, `fin.ProgramOrderCharges`; `FinancialTransactions` gains `ProgramId` and
+`ProgramOrderLineId`.
+
+- **Money is counted in one place, `ProgramFunding`** (computed on read, never stored): money in = the program's approved,
+  unreversed contributions (Income with `ProgramId`, recorded through `POST /{id}/contributions`, PendingApproval); money out =
+  cash lines still counting (active, payout not rejected / cancelled / reversed); a sponsor's balance = contributed − charged;
+  pool = in − out − earmarked sponsors' positive balances. The due list, order creation and `GET /{id}/funding` all use it.
+- **The late-sponsor rule (owner decision):** an earmarked, unlinked commitment's live share is charged its part; what his
+  balance can't cover is a debt the pool advances - only when the pool holds the whole advance plus the unshared rest, otherwise
+  the row is Held (409 `Program.OrderRowHeld`). Funding words: Sponsor / Pool / PoolAdvance / Stock / Held. Goods: the item's
+  warehouse stock (actual − Draft issues − goods on Prepared orders).
+- **Orders:** picked due rows of one kind (≤ 500; a row on a live order → 409 `OrderRowTaken`), or an emergency order (one
+  enrollment, a reason). Prepared → Approved (a different person, `Finance.Programs.Approve`, 409 `OrderSelfApproval`) →
+  Completed; Cancel only while Prepared (rows freed). Cash approval writes one PendingApproval expense per line (account +
+  category required); goods approval may edit each line's unit value and enqueues `ProgramGoodsIssueRequested` (Inventory
+  contracts; never rename, move or shrink - K0), whose inbox handler makes one Draft family SI per (family, person,
+  warehouse) group, `ExternalRefType = "ProgramOrder"`, idempotent on the group id. `IProgramIssueReader` reads those issues back.
+- **A program document is changed only from the program:** `UsesSystemPath` includes `ProgramId`, the generic editor
+  refuses it (409 `Program.DocumentLocked`); reject / reverse still work and a rejected payout stops counting.
+- **Delivery:** Delivered needs a proof file (`FileSignatures`) and the line paid (expense Approved and not reversed, or the SI
+  Submitted - else 409 `NotPaidYet`); NotReceived needs a note; once only. The order completes when every line is confirmed.
+- **A program can't close with a Prepared or Approved order** (409 `Program.HasOpenOrders`).
+- **AMS0002:** watched set + `ProgramOrder` (positive control run). No handler-class pragma. Finance non-handler list +
+  `ProgramFunding.LoadAsync` (the caller loaded the program through its fund scope). Inventory non-handler list + `ProgramIssueReader` (org-wide by design: Finance names only its own groups;
+  number and status only), `ProgramGoodsIssueRequestedHandler.HandleAsync` (system inbox reaction).

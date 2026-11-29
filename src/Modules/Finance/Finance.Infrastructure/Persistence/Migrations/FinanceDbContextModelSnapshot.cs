@@ -1715,7 +1715,7 @@ namespace Finance.Infrastructure.Persistence.Migrations
 
                     b.ToTable("ProgramEvents", "fin", t =>
                         {
-                            t.HasCheckConstraint("CK_ProgramEvents_Kind", "\"Kind\" BETWEEN 1 AND 23");
+                            t.HasCheckConstraint("CK_ProgramEvents_Kind", "\"Kind\" BETWEEN 1 AND 30");
                         });
                 });
 
@@ -1756,6 +1756,293 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.ToTable("ProgramItems", "fin", t =>
                         {
                             t.HasCheckConstraint("CK_ProgramItems_Price", "\"Price\" IS NULL OR \"Price\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Finance.Domain.Programs.ProgramOrder", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("AccountId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("ApprovedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ApprovedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CancelReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateTime?>("CancelledAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("CancelledBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("CompletedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("FundId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsEmergency")
+                        .HasColumnType("boolean");
+
+                    b.Property<byte>("Kind")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("PreparedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("PreparedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProgramId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FundId");
+
+                    b.HasIndex("Number")
+                        .IsUnique();
+
+                    b.HasIndex("ProgramId", "Status");
+
+                    b.ToTable("ProgramOrders", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProgramOrders_Emergency", "NOT \"IsEmergency\" OR \"Reason\" IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_ProgramOrders_Kind", "\"Kind\" BETWEEN 1 AND 2");
+
+                            t.HasCheckConstraint("CK_ProgramOrders_Maker", "\"ApprovedBy\" IS NULL OR \"ApprovedBy\" <> \"PreparedBy\"");
+
+                            t.HasCheckConstraint("CK_ProgramOrders_Status", "\"Status\" BETWEEN 1 AND 4");
+                        });
+                });
+
+            modelBuilder.Entity("Finance.Domain.Programs.ProgramOrderCharge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("DebtAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("LineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProgramId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProgramSponsorId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SponsorSupplierId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LineId");
+
+                    b.HasIndex("ProgramSponsorId");
+
+                    b.HasIndex("ProgramId", "SponsorSupplierId");
+
+                    b.ToTable("ProgramOrderCharges", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProgramOrderCharges_Amount", "\"Amount\" > 0 AND \"DebtAmount\" >= 0 AND \"DebtAmount\" <= \"Amount\"");
+                        });
+                });
+
+            modelBuilder.Entity("Finance.Domain.Programs.ProgramOrderLine", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid?>("BeneficiaryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("DebtAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime?>("DeliveredAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("DeliveredBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("Delivery")
+                        .HasColumnType("smallint");
+
+                    b.Property<string>("DeliveryNote")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<DateOnly?>("DueDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("EnrollmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("FamilyId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("Funding")
+                        .HasColumnType("smallint");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("IssueGroupId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("Kind")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid?>("NeedLineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("OrderId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("PoolPart")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("ProgramId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ProgramItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ProofContentType")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.Property<string>("ProofFileName")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)");
+
+                    b.Property<string>("ProofPath")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal?>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<Guid?>("SupportEntryId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("TransactionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("UnitValue")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("Value")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid?>("WarehouseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EnrollmentId");
+
+                    b.HasIndex("FamilyId");
+
+                    b.HasIndex("IssueGroupId")
+                        .HasFilter("\"IssueGroupId\" IS NOT NULL");
+
+                    b.HasIndex("OrderId");
+
+                    b.HasIndex("ProgramItemId");
+
+                    b.HasIndex("ProgramId", "IsActive");
+
+                    b.HasIndex("SupportEntryId", "DueDate")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ProgramOrderLines_Occurrence")
+                        .HasFilter("\"IsActive\" AND \"SupportEntryId\" IS NOT NULL");
+
+                    b.ToTable("ProgramOrderLines", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProgramOrderLines_Delivery", "\"Delivery\" BETWEEN 1 AND 3 AND (\"Delivery\" <> 2 OR \"ProofPath\" IS NOT NULL) AND (\"Delivery\" <> 3 OR \"DeliveryNote\" IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_ProgramOrderLines_Kind", "(\"Kind\" = 1 AND \"Amount\" > 0 AND \"ProgramItemId\" IS NULL AND \"Funding\" BETWEEN 1 AND 3) OR (\"Kind\" = 2 AND \"Amount\" IS NULL AND \"ProgramItemId\" IS NOT NULL AND \"Quantity\" > 0 AND \"Funding\" = 4)");
+
+                            t.HasCheckConstraint("CK_ProgramOrderLines_Money", "\"Value\" >= 0 AND \"PoolPart\" >= 0 AND \"DebtAmount\" >= 0");
+
+                            t.HasCheckConstraint("CK_ProgramOrderLines_Occurrence", "(\"SupportEntryId\" IS NULL) = (\"DueDate\" IS NULL)");
                         });
                 });
 
@@ -2837,6 +3124,12 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ProductionOrderId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ProgramId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ProgramOrderLineId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("ReconciliationId")
                         .HasColumnType("uuid");
 
@@ -2948,6 +3241,12 @@ namespace Finance.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("Status", "Type");
 
+                    b.HasIndex(new[] { "ProgramId" }, "IX_FinancialTransactions_ProgramId")
+                        .HasFilter("\"ProgramId\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "ProgramOrderLineId" }, "IX_FinancialTransactions_ProgramOrderLineId")
+                        .HasFilter("\"ProgramOrderLineId\" IS NOT NULL");
+
                     b.HasIndex(new[] { "SourceSupplierId" }, "IX_FinancialTransactions_SponsorPayments")
                         .HasFilter("\"IsSponsorPayment\"");
 
@@ -2965,7 +3264,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_FinancialTransactions_Kitchen", "(\"KitchenId\" IS NULL AND \"SeasonId\" IS NULL) OR \"FundKind\" = 2");
 
-                            t.HasCheckConstraint("CK_FinancialTransactions_OneLink", "num_nonnulls(\"SponsorshipId\", \"LoanId\", \"SettlesEntryId\") <= 1");
+                            t.HasCheckConstraint("CK_FinancialTransactions_OneLink", "num_nonnulls(\"SponsorshipId\", \"LoanId\", \"SettlesEntryId\", \"ProgramId\") <= 1");
+
+                            t.HasCheckConstraint("CK_FinancialTransactions_ProgramLine", "\"ProgramOrderLineId\" IS NULL OR (\"ProgramId\" IS NOT NULL AND \"Type\" = 2)");
 
                             t.HasCheckConstraint("CK_FinancialTransactions_Shape", "(\"Type\" IN (1, 2) AND \"FromAccountId\" IS NULL AND \"ToAccountId\" IS NULL AND ((\"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL) OR (\"IsSystemGenerated\" AND \"Status\" IN (1, 5)))) OR (\"Type\" = 3 AND \"FromAccountId\" IS NOT NULL AND \"ToAccountId\" IS NOT NULL AND \"FromAccountId\" <> \"ToAccountId\" AND \"ToFundId\" IS NOT NULL AND \"AccountId\" IS NULL AND \"CategoryId\" IS NULL) OR (\"Type\" = 4 AND \"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL AND \"AdjustmentSign\" IN (-1, 1)) OR (\"Type\" = 5 AND \"ReversesTransactionId\" IS NOT NULL)");
 
@@ -3332,6 +3633,73 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Finance.Domain.Programs.ProgramOrder", b =>
+                {
+                    b.HasOne("Finance.Domain.Funds.Fund", null)
+                        .WithMany()
+                        .HasForeignKey("FundId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Programs.SupportProgram", null)
+                        .WithMany()
+                        .HasForeignKey("ProgramId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finance.Domain.Programs.ProgramOrderCharge", b =>
+                {
+                    b.HasOne("Finance.Domain.Programs.ProgramOrderLine", null)
+                        .WithMany()
+                        .HasForeignKey("LineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Programs.SupportProgram", null)
+                        .WithMany()
+                        .HasForeignKey("ProgramId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Programs.ProgramSponsor", null)
+                        .WithMany()
+                        .HasForeignKey("ProgramSponsorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finance.Domain.Programs.ProgramOrderLine", b =>
+                {
+                    b.HasOne("Finance.Domain.Programs.ProgramEnrollment", null)
+                        .WithMany()
+                        .HasForeignKey("EnrollmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Programs.ProgramOrder", null)
+                        .WithMany()
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Programs.SupportProgram", null)
+                        .WithMany()
+                        .HasForeignKey("ProgramId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Programs.ProgramItem", null)
+                        .WithMany()
+                        .HasForeignKey("ProgramItemId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Finance.Domain.Programs.SupportEntry", null)
+                        .WithMany()
+                        .HasForeignKey("SupportEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
             modelBuilder.Entity("Finance.Domain.Programs.ProgramSponsor", b =>
                 {
                     b.HasOne("Finance.Domain.Programs.SupportProgram", null)
@@ -3540,6 +3908,16 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.HasOne("Finance.Domain.Payroll.PayrollPosting", null)
                         .WithMany()
                         .HasForeignKey("PayrollPostingId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Finance.Domain.Programs.SupportProgram", null)
+                        .WithMany()
+                        .HasForeignKey("ProgramId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("Finance.Domain.Programs.ProgramOrderLine", null)
+                        .WithMany()
+                        .HasForeignKey("ProgramOrderLineId")
                         .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Finance.Domain.Reconciliations.Reconciliation", null)

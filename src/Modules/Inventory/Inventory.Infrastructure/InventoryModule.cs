@@ -45,6 +45,7 @@ internal sealed class InventoryModule : IModule
         // reasoning.
         services.AddScoped<IWarehouseDirectory, WarehouseDirectory>();
         services.AddScoped<IStockAvailabilityReader, StockAvailabilityReader>(); // SE-2 (program due list)
+        services.AddScoped<IProgramIssueReader, ProgramIssueReader>(); // SE-3 (program order issues)
 
         // KS-A2 (P5/P14): the kitchen reads store availability and purchase-order numbers through these.
         services.AddScoped<IKitchenStoreStockReader, KitchenStoreStockReader>();

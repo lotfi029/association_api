@@ -2872,4 +2872,73 @@
   <data name="Program.DueTooLarge" xml:space="preserve">
     <value>الفترة تحتوي على عدد كبير جدًا من المستحقات - اختر فترة أقصر.</value>
   </data>
+  <data name="Program.OrderNotFound" xml:space="preserve">
+    <value>الأمر غير موجود.</value>
+  </data>
+  <data name="Program.OrderInvalidTransition" xml:space="preserve">
+    <value>حالة الأمر لا تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Program.OrderSelfApproval" xml:space="preserve">
+    <value>يعتمد الأمرَ شخصٌ غير من أعدّه.</value>
+  </data>
+  <data name="Program.OrderEmpty" xml:space="preserve">
+    <value>اختر صفًا مستحقًا واحدًا على الأقل.</value>
+  </data>
+  <data name="Program.OrderTooLarge" xml:space="preserve">
+    <value>الأمر الواحد يحمل 500 صف على الأكثر.</value>
+  </data>
+  <data name="Program.OrderRowInvalid" xml:space="preserve">
+    <value>أحد الصفوف المختارة ليس استحقاقًا ظاهرًا لبند دعم نشط.</value>
+  </data>
+  <data name="Program.OrderRowTaken" xml:space="preserve">
+    <value>أحد الصفوف المختارة موجود في أمر آخر.</value>
+  </data>
+  <data name="Program.OrderKindMismatch" xml:space="preserve">
+    <value>كل صفوف الأمر يجب أن تكون من نوعه (نقدي أو عيني).</value>
+  </data>
+  <data name="Program.OrderRowHeld" xml:space="preserve">
+    <value>لا يمكن تمويل أحد الصفوف الآن: الكافل لم يسدد ورصيد البرنامج العام لا يكفي، أو المخزون غير كافٍ.</value>
+  </data>
+  <data name="Program.ReasonRequired" xml:space="preserve">
+    <value>السبب مطلوب.</value>
+  </data>
+  <data name="Program.NotActive" xml:space="preserve">
+    <value>البرنامج غير نشط.</value>
+  </data>
+  <data name="Program.EnrollmentNotActive" xml:space="preserve">
+    <value>تسجيل المستفيد غير نشط.</value>
+  </data>
+  <data name="Program.AccountFundMismatch" xml:space="preserve">
+    <value>الحساب تابع لصندوق غير صندوق البرنامج.</value>
+  </data>
+  <data name="Program.SponsorNotOnProgram" xml:space="preserve">
+    <value>هذا الكافل ليس له التزام في البرنامج.</value>
+  </data>
+  <data name="Program.HasOpenOrders" xml:space="preserve">
+    <value>للبرنامج أوامر لم تكتمل أو تُلغَ بعد.</value>
+  </data>
+  <data name="Program.LineNotFound" xml:space="preserve">
+    <value>سطر الأمر غير موجود.</value>
+  </data>
+  <data name="Program.LineConfirmed" xml:space="preserve">
+    <value>تم تأكيد تسليم هذا السطر من قبل.</value>
+  </data>
+  <data name="Program.ProofRequired" xml:space="preserve">
+    <value>السطر المسلَّم يحتاج ملف إثبات.</value>
+  </data>
+  <data name="Program.NoteRequired" xml:space="preserve">
+    <value>السطر غير المستلَم يحتاج ملاحظة.</value>
+  </data>
+  <data name="Program.NotPaidYet" xml:space="preserve">
+    <value>صرف هذا السطر لم يُعتمد، أو إذن صرفه المخزني لم يُرسل بعد.</value>
+  </data>
+  <data name="Program.ProofNotFound" xml:space="preserve">
+    <value>لا يوجد ملف إثبات لهذا السطر.</value>
+  </data>
+  <data name="Program.AccountRequired" xml:space="preserve">
+    <value>اختر الحساب والتصنيف للصرف منهما.</value>
+  </data>
+  <data name="Program.DocumentLocked" xml:space="preserve">
+    <value>هذا المستند تابع لبرنامج، ويُعدَّل من البرنامج.</value>
+  </data>
 </root>

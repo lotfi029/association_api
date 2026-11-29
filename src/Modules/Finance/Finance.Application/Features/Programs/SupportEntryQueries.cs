@@ -139,11 +139,22 @@ internal sealed class GetProgramDueHandler(
                 select s)
             .ToListAsync(ct);
 
+        Guid[] entryIds = [.. entries.Select(e => e.Id)];
+        var takenRows = entryIds.Length == 0 ? [] : await db.ProgramOrderLines.AsNoTracking()
+            .Where(l => l.IsActive && l.SupportEntryId != null && entryIds.Contains(l.SupportEntryId.Value))
+            .Select(l => new { Entry = l.SupportEntryId!.Value, Due = l.DueDate!.Value }).ToListAsync(ct);
+        var taken = takenRows.Select(t => (t.Entry, t.Due)).ToHashSet();
+
         var occurrences = new List<(SupportEntry Entry, DateOnly Due)>();
         foreach (SupportEntry entry in entries)
         {
             foreach (DateOnly due in SupportSchedule.Occurrences(entry.Frequency, entry.StartDate, entry.EndDate, query.From, query.To))
             {
+                if (taken.Contains((entry.Id, due)))
+                {
+                    continue;
+                }
+
                 DateOnly listedFrom = due.AddDays(-program.LeadTimeDays);
                 if (query.ListedOnly && listedFrom > today)
                 {
@@ -173,6 +184,7 @@ internal sealed class GetProgramDueHandler(
         IReadOnlyList<StockAvailability> stockRows = keys.Count == 0 ? [] : await stock.GetAsync(keys, ct);
         var stockByKey = stockRows.ToDictionary(s => (s.ItemId, s.WarehouseId));
         decimal cashAvailable = await CashAvailableAsync(program.FundId, ct);
+        ProgramFunding funding = await ProgramFunding.LoadAsync(db, program, stock, keys, ct);
 
         var ordered = occurrences.Where(o => enrollmentById.ContainsKey(o.Entry.EnrollmentId)).Select(o =>
         {
@@ -198,6 +210,7 @@ internal sealed class GetProgramDueHandler(
             decimal value;
             decimal available;
             decimal shortage;
+            string rowFunding;
             if (s.Kind == SupportKind.Cash || item is null)
             {
                 decimal amount = s.Amount ?? 0m;
@@ -205,6 +218,7 @@ internal sealed class GetProgramDueHandler(
                 available = Math.Max(0m, cashLeft);
                 shortage = Math.Max(0m, amount - available);
                 cashLeft -= amount;
+                rowFunding = amount <= 0m ? "Held" : funding.PreviewCash(s.EnrollmentId, amount);
             }
             else
             {
@@ -221,6 +235,7 @@ internal sealed class GetProgramDueHandler(
                 available = Math.Max(0m, left);
                 shortage = Math.Max(0m, qty - available);
                 goodsLeft[key] = left - qty;
+                rowFunding = qty > 0m && funding.PlanGoods(item.ItemId, item.WarehouseId, qty) ? nameof(LineFunding.Stock) : "Held";
             }
 
             DateOnly listedFrom = x.Due.AddDays(-program.LeadTimeDays);
@@ -232,7 +247,7 @@ internal sealed class GetProgramDueHandler(
                 s.Kind.ToString(), s.Frequency.ToString(), s.Amount, s.ProgramItemId, item?.ItemId,
                 item is null ? null : names.Products.GetValueOrDefault(item.ItemId, "—"), item?.WarehouseId,
                 item is null ? null : names.Warehouses.GetValueOrDefault(item.WarehouseId, "—"), s.Quantity, unitValue, value, available,
-                shortage));
+                shortage, rowFunding));
         }
 
         decimal cashRequired = rows.Where(r => r.Kind == nameof(SupportKind.Cash)).Sum(r => r.Value);

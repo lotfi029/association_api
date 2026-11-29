@@ -70,6 +70,13 @@ internal enum ProgramEventKind : byte
     EntryPaused = 21,
     EntryResumed = 22,
     EntryEnded = 23,
+    OrderPrepared = 24,
+    OrderApproved = 25,
+    OrderCancelled = 26,
+    LineDelivered = 27,
+    LineNotReceived = 28,
+    OrderCompleted = 29,
+    ContributionRecorded = 30,
 }
 
 /// <summary>SE-2: what a support entry gives - money, or a program item.</summary>

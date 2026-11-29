@@ -1,13 +1,16 @@
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Files;
 using BuildingBlocks.Web.Results;
 using Finance.Contracts;
 using Finance.Contracts.Programs;
+using Finance.Domain.Errors;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Finance.Infrastructure.Endpoints;
@@ -142,6 +145,74 @@ internal sealed class ProgramEndpoints : IEndpoint
             IQueryHandler<GetEnrollmentNeedLinesQuery, IReadOnlyList<ProgramNeedLineOption>> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetEnrollmentNeedLinesQuery(id, enrollmentId), ct)).Match(l => Results.Ok(l), e => e.ToProblem()))
             .RequirePermission(FinancePermissions.Programs.Enroll);
+
+        // SE-3: money, orders and delivery.
+        g.MapGet("/{id:guid}/funding", async (Guid id, IQueryHandler<GetProgramFundingQuery, ProgramFundingDto> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetProgramFundingQuery(id), ct)).Match(l => Results.Ok(l), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.View);
+
+        g.MapPost("/{id:guid}/contributions", async (Guid id, RecordProgramContributionCommand c,
+            ICommandHandler<RecordProgramContributionCommand, Guid> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(c with { ProgramId = id }, ct))
+                .Match(x => Results.Created($"/api/finance/transactions/{x}", new { id = x }), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.Manage)
+            .RequirePermission(FinancePermissions.Transactions.Create);
+
+        g.MapGet("/{id:guid}/orders", async (HttpContext http, Guid id, IQueryHandler<GetProgramOrdersQuery, IReadOnlyList<ProgramOrderSummary>> handler,
+            CancellationToken ct, string? status = null) =>
+            (await handler.HandleAsync(new GetProgramOrdersQuery(id, status), ct)).Match(l => ListResults.Ok(l, http), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.View);
+
+        g.MapGet("/{id:guid}/orders/{orderId:guid}", async (Guid id, Guid orderId, IQueryHandler<GetProgramOrderQuery, ProgramOrderDetail> handler,
+            CancellationToken ct) =>
+            (await handler.HandleAsync(new GetProgramOrderQuery(id, orderId), ct)).Match(l => Results.Ok(l), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.View);
+
+        g.MapPost("/{id:guid}/orders", async (Guid id, CreateProgramOrderCommand c, ICommandHandler<CreateProgramOrderCommand, Guid> handler,
+            CancellationToken ct) =>
+            (await handler.HandleAsync(c with { ProgramId = id }, ct))
+                .Match(x => Results.Created($"/api/finance/programs/{id}/orders/{x}", new { id = x }), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.Orders);
+
+        g.MapPost("/{id:guid}/orders/emergency", async (Guid id, CreateEmergencyOrderCommand c, ICommandHandler<CreateEmergencyOrderCommand, Guid> handler,
+            CancellationToken ct) =>
+            (await handler.HandleAsync(c with { ProgramId = id }, ct))
+                .Match(x => Results.Created($"/api/finance/programs/{id}/orders/{x}", new { id = x }), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.Orders);
+
+        g.MapPost("/{id:guid}/orders/{orderId:guid}/approve", async (Guid id, Guid orderId, ApproveProgramOrderCommand c,
+            ICommandHandler<ApproveProgramOrderCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(c with { ProgramId = id, OrderId = orderId }, ct)).Match(Results.NoContent, e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.Approve);
+
+        g.MapPost("/{id:guid}/orders/{orderId:guid}/cancel", async (Guid id, Guid orderId, ReasonRequest r,
+            ICommandHandler<CancelProgramOrderCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new CancelProgramOrderCommand(id, orderId, r.Reason ?? string.Empty), ct)).Match(Results.NoContent, e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.Orders);
+
+        g.MapPost("/{id:guid}/orders/{orderId:guid}/lines/{lineId:guid}/delivery", async (Guid id, Guid orderId, Guid lineId,
+            [FromForm] string state, [FromForm] string? note, IFormFile? file, IOptions<FileStorageOptions> fileOptions,
+            ICommandHandler<ConfirmOrderLineCommand> handler, CancellationToken ct) =>
+        {
+            byte[]? content = null;
+            if (file is not null)
+            {
+                content = await BoundedStreamReader.ReadAsync(file.OpenReadStream(), fileOptions.Value.MaxUploadBytes, ct);
+                if (content is null)
+                {
+                    return Result.Failure(TransactionErrors.AttachmentTooLarge).ToProblem();
+                }
+            }
+
+            Result result = await handler.HandleAsync(new ConfirmOrderLineCommand(id, orderId, lineId, state, note, content, file?.FileName), ct);
+            return result.Match(Results.NoContent, e => e.ToProblem());
+        }).RequirePermission(FinancePermissions.Programs.Orders).DisableAntiforgery();
+
+        g.MapGet("/{id:guid}/orders/{orderId:guid}/lines/{lineId:guid}/proof", async (Guid id, Guid orderId, Guid lineId,
+            IQueryHandler<GetOrderLineProofQuery, OrderLineProof> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetOrderLineProofQuery(id, orderId, lineId), ct))
+                .Match(f => Results.File(f.Path, f.ContentType, f.FileName), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.View);
 
         g.MapGet("/lookups/items", async (HttpContext http, IQueryHandler<GetProgramItemLookupQuery, IReadOnlyList<ProgramItemLookupItem>> handler,
             CancellationToken ct, string? search = null, [FromQuery] Guid[]? ids = null) =>

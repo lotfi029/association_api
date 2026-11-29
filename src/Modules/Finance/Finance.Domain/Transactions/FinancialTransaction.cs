@@ -79,6 +79,11 @@ internal sealed class FinancialTransaction : Entity, IAuditable
 
     /// <summary>Rev. 2: the payroll posting whose net pay this expense is.</summary>
     public Guid? PayrollPostingId { get; private set; }
+
+    /// <summary>SE-3: a program document - a sponsor's contribution to a program (Income) or the payout of a program order
+    /// line (Expense, <see cref="ProgramOrderLineId"/> set). Created by the program screens only; never edited by hand.</summary>
+    public Guid? ProgramId { get; private set; }
+    public Guid? ProgramOrderLineId { get; private set; }
     public Guid? SourceReceiptId { get; private set; }
     public Guid? SourcePurchaseOrderId { get; private set; }
     public Guid? ProductionOrderId { get; private set; }
@@ -486,6 +491,32 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         }
 
         IsSponsorPayment = true;
+        return Result.Success();
+    }
+
+    /// <summary>SE-3: marks a new Income from a sponsor as his contribution to a program.</summary>
+    public Result MarkProgramContribution(Guid programId)
+    {
+        if (programId == Guid.Empty || Type != TransactionType.Income || SourceSupplierId is null || SponsorshipId is not null
+            || IsSponsorPayment)
+        {
+            return DomainErrors.ValueInvalid;
+        }
+
+        ProgramId = programId;
+        return Result.Success();
+    }
+
+    /// <summary>SE-3: marks a new Expense as the payout of one program order line.</summary>
+    public Result MarkProgramPayout(Guid programId, Guid orderLineId)
+    {
+        if (programId == Guid.Empty || orderLineId == Guid.Empty || Type != TransactionType.Expense || SponsorshipId is not null)
+        {
+            return DomainErrors.ValueInvalid;
+        }
+
+        ProgramId = programId;
+        ProgramOrderLineId = orderLineId;
         return Result.Success();
     }
 

@@ -66,6 +66,9 @@ internal sealed class FinanceDbContext(DbContextOptions<FinanceDbContext> option
     public DbSet<EnrollmentShare> EnrollmentShares => Set<EnrollmentShare>();
     public DbSet<ProgramEvent> ProgramEvents => Set<ProgramEvent>();
     public DbSet<SupportEntry> SupportEntries => Set<SupportEntry>();
+    public DbSet<ProgramOrder> ProgramOrders => Set<ProgramOrder>();
+    public DbSet<ProgramOrderLine> ProgramOrderLines => Set<ProgramOrderLine>();
+    public DbSet<ProgramOrderCharge> ProgramOrderCharges => Set<ProgramOrderCharge>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

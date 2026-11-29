@@ -20152,3 +20152,26 @@ Proofs `prg2` 8/8 (run 2026-11-29 on ams_modular):
 
 prg1 re-run after the change: 8/8. rvf: the Finance proofs (1.x, 2.x) pass; 3.x and 4.x fail as before SE (INV2 routes INV3 removed). format-check and check-readiness-lock clean. Build `-warnaserror` clean, `format-check` clean.
 
+
+## SE-3 — sponsorship engine phase 3: orders, money in, the late-sponsor rule, delivery (2026-11-29)
+
+Branch `claude/project-thread-gwv6a0`. Migration `SEProgramOrders` (Finance): `fin.ProgramOrders` (`PGO_`, `fin.pgo_number_seq`),
+`fin.ProgramOrderLines`, `fin.ProgramOrderCharges`; `fin.FinancialTransactions` gains `ProgramId` and `ProgramOrderLineId`.
+Routes under `/api/finance/programs/{id}`: `GET /funding`, `POST /contributions`, `GET|POST /orders`, `POST /orders/emergency`,
+`GET /orders/{orderId}`, `POST /orders/{orderId}/{approve|cancel}`, `POST /orders/{orderId}/lines/{lineId}/delivery` (multipart),
+`GET /orders/{orderId}/lines/{lineId}/proof`. Event `ProgramGoodsIssueRequested` (Inventory.Contracts) and its inbox handler.
+New error codes ar + en (`check-resx`: Finance 242 codes, 1 exempt, 0 missing). AMS0002 watched set + `ProgramOrder`.
+
+Proofs `prg3` 9/9 (run 2026-11-29 on ams_modular):
+- 1 funding: sponsor A contributed 150 (balance 150), the pool's in/out.
+- 2 an order over three rows: lines and charges (A paid 100 of its share, B late → debt 100 advanced by the pool); balances A 50,
+  B −100; out/pool 300/300; picking the same row again → 409 `Program.OrderRowTaken`.
+- 3 a row the pool can't advance → 409 `Program.OrderRowHeld`.
+- 4 approve by the preparer → 409 `Program.OrderSelfApproval`; no account → 400 `Program.AccountRequired`; approval writes 3
+  PendingApproval expenses; one rejected → money out 200.
+- 5 delivery: unpaid line → 409 `Program.NotPaidYet`; no proof → 400 `Program.ProofRequired`; NotReceived without a note → 400;
+  delivered 204, proof downloads, again → 409 `Program.LineConfirmed`; all three → order Completed.
+- 6 emergency: no reason → 400; with one 201, funding Pool 50; cancel.
+- 7 goods order: unit value 12 → 9 at approval; the outbox makes a Draft family SI; submit it; stock 10 → 7; delivered; Completed.
+- 8 cancel frees the rows; close with a Prepared order → 409 `Program.HasOpenOrders`, then 204 once cancelled.
+- 9 gates: Storekeeper 403; the accountant (no `Programs.Approve`) 403 on approve.
