@@ -247,7 +247,15 @@ internal sealed class ProgramTransitionHandler(FinanceDbContext db, IFundContext
             return result;
         }
 
-        string note = command.Action == "close" ? $"{program.Status}: {program.CloseReason}" : program.Status.ToString();
+        // Server-written text is Arabic (the twin of web `programStatus`); stored rows keep what they hold.
+        string statusAr = program.Status switch
+        {
+            ProgramStatus.Planned => "مخطط",
+            ProgramStatus.Active => "نشط",
+            ProgramStatus.Closed => "مغلق",
+            _ => "مسودة",
+        };
+        string note = command.Action == "close" ? $"{statusAr}: {program.CloseReason}" : statusAr;
         ProgramRules.Record(db, program.Id, ProgramEventKind.StatusChanged, null, note, ProgramRules.UserId(currentUser), clock);
         await db.SaveChangesAsync(ct);
         return Result.Success();
