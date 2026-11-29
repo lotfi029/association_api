@@ -13,6 +13,8 @@ internal sealed class FinanceBeneficiaryUsageProbe(FinanceDbContext db) : IBenef
     [
         new("المالية", "كفالات", await db.Sponsorships.CountAsync(s => s.BeneficiaryId == memberId, ct),
             await db.Sponsorships.CountAsync(s => s.BeneficiaryId == memberId && s.Status == SponsorshipStatus.Cancelled, ct)),
+        new("المالية", "تسجيلات في برامج", await db.ProgramEnrollments.CountAsync(e => e.BeneficiaryId == memberId && e.SponsorshipId == null, ct),
+            await db.ProgramEnrollments.CountAsync(e => e.BeneficiaryId == memberId && e.SponsorshipId == null && e.Status == Domain.Programs.EnrollmentStatus.Exited, ct)),
     ];
 
     /// <summary>FAM-A5 (F1): Draft, Active and Suspended sponsorships naming the member (they keep generating installments
@@ -25,7 +27,24 @@ internal sealed class FinanceBeneficiaryUsageProbe(FinanceDbContext db) : IBenef
             .OrderBy(s => s.Number)
             .Select(s => s.Number)
             .ToListAsync(ct);
-        return numbers.Count == 0 ? [] : [new("المالية", "كفالات نشطة", numbers)];
+        List<string> programs = await (
+            from e in db.ProgramEnrollments.AsNoTracking()
+            join p in db.Programs on e.ProgramId equals p.Id
+            where e.BeneficiaryId == memberId && e.SponsorshipId == null && e.Status != Domain.Programs.EnrollmentStatus.Exited
+            orderby p.Number
+            select p.Number).Distinct().ToListAsync(ct);
+        List<LiveBeneficiaryUsage> usages = [];
+        if (numbers.Count > 0)
+        {
+            usages.Add(new("المالية", "كفالات نشطة", numbers));
+        }
+
+        if (programs.Count > 0)
+        {
+            usages.Add(new("المالية", "تسجيلات نشطة في برامج", programs));
+        }
+
+        return usages;
     }
 #pragma warning restore AMS0002
 }

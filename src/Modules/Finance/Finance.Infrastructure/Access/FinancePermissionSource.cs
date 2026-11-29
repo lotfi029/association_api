@@ -3,13 +3,13 @@ using Finance.Contracts;
 
 namespace Finance.Infrastructure.Access;
 
-/// <summary>Declares the 39 Finance permissions (plan §4 + rev. 2 §4), <c>Module: "Finance"</c> throughout. Every non-View
+/// <summary>Declares the 44 Finance permissions (plan §4 + rev. 2 §4), <c>Module: "Finance"</c> throughout. Every non-View
 /// action is <c>ImpliedBy</c> its group's View. Dangerous: <see cref="FinancePermissions.Funds.AllFunds"/>, and rev. 2's
 /// <see cref="FinancePermissions.Loans.WriteOff"/>, <see cref="FinancePermissions.Entries.Free"/>,
 /// <see cref="FinancePermissions.Assets.Depreciate"/>. The catalog goes from 184 to 200.</summary>
 internal sealed class FinancePermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 39;
+    public int ExpectedCount => 44;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -63,6 +63,13 @@ internal sealed class FinancePermissionSource : IPermissionSource
 
         Def(FinancePermissions.Payroll.View, "Payroll", "View", "عرض ترحيل الرواتب"),
         Def(FinancePermissions.Payroll.Post, "Payroll", "Post", "ترحيل الرواتب", impliedBy: FinancePermissions.Payroll.View),
+
+        // SE-1 (sponsor engine). The catalog goes from 198 to 203.
+        Def(FinancePermissions.Programs.View, "Programs", "View", "عرض برامج الكفالة"),
+        Def(FinancePermissions.Programs.Manage, "Programs", "Manage", "إدارة برامج الكفالة والكفلاء", impliedBy: FinancePermissions.Programs.View),
+        Def(FinancePermissions.Programs.Enroll, "Programs", "Enroll", "إلحاق المستفيدين بالبرامج", impliedBy: FinancePermissions.Programs.View),
+        Def(FinancePermissions.Programs.Orders, "Programs", "Orders", "إعداد أوامر الصرف للبرامج", impliedBy: FinancePermissions.Programs.View),
+        Def(FinancePermissions.Programs.Approve, "Programs", "Approve", "اعتماد أوامر الصرف للبرامج", isDangerous: true, impliedBy: FinancePermissions.Programs.View),
     ];
 
     private static PermissionDefinition Def(

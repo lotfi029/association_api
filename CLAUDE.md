@@ -5753,3 +5753,36 @@ Branch `claude/project-thread-2ig5xr` in both repos; release API and web togethe
 - **B1 — `/api/beneficiaries/*` answers 410** (`BeneficiariesGoneEndpoints`, `replacedBy: /api/families`); never map a route
   under it again. Scripts create / read families through `familyBody` / `familyUpdateBody` / `legacyFamily` (proofs/lib.mjs).
 - **AMS0002:** no pragma added (the job reads overrides through their own set and employees through `UserManager`).
+
+## SE (sponsorship engine: programs, commitments, enrollments - phase 1)
+
+Branch `claude/project-thread-gwv6a0` in both repos; plan «خطة محرك الكفالات» (owner answers + the 16 approved
+recommendations). Release API and web together. Proofs PROGRESS `## SE-1`; runner `prg1`.
+
+- **A program (`fin.Programs`, `PRG_`) belongs to one fund** and goes Draft → Planned → Active → Closed (a reason). Its
+  fund is locked once it has commitments or enrollments. Items (`fin.ProgramItems`) name a V3 item + warehouse; a goods
+  program needs one to activate. Every write takes the program row `FOR UPDATE` first (`ProgramRules.LockAsync`, before any
+  tracked read), so target, close and enrollment checks serialise. History: `fin.ProgramEvents` (one writer,
+  `ProgramRules.Record`).
+- **Commitments (`fin.ProgramSponsors`):** Fixed = the monthly amount; PerBeneficiary = amount × Σ its live shares ÷ 100.
+  One live commitment per (program, sponsor); a sponsor must be a donor, active. What a commitment owes in a month comes
+  only from `ProgramRules.Required` (Active and inside its months, else 0).
+- **Enrollments (`fin.ProgramEnrollments`) + shares (`fin.EnrollmentShares`):** live shares ≤ 100 % (400
+  `Program.SharesOverHundred`); the rest is the program's pool. At the target, a new enrollment waits and a waiting one is
+  not activated (409 `Program.TargetReached`). Exit needs a reason and a settlement: `ToPool` or `ReduceSponsor` (each
+  unlinked Fixed sponsor's amount drops by its part). Exit, a commitment's end, and a linked sponsorship's end retire the
+  live shares.
+- **Monthly sponsorships live in their fund's default program** (`IsDefault`, one per fund, created on first need under the
+  advisory key tag `0x5047` "PG"). One routine, `ProgramLinks.SyncAsync`, runs after every Model-2 write (create, activate,
+  amend, suspend, resume, cancel, complete): a PerBeneficiary earmarked commitment + an enrollment + a 100 % share,
+  following the sponsorship's status (Suspended → Paused, Completed/Cancelled → Ended/Exited). A linked commitment or
+  enrollment is changed only through its sponsorship (409 `Program.CommitmentLinked` / `Program.EnrollmentLinked`). The
+  `SEPrograms` migration links existing Model-2 rows with the same mapping. **A new Model-2 write path calls `SyncAsync`.**
+- **Families:** a restructure moves live enrollments with the family (`FamilySponsorshipRetarget.MoveEnrollmentsAsync`);
+  the usage probes count unlinked enrollments («تسجيلات في برامج»), a person's live ones block death / leaving, and a need
+  line named by a live enrollment can't be closed.
+- **Permissions:** `Finance.Programs.View`, `.Manage`, `.Enroll`, `.Orders`, `.Approve` (the last two gate phase 3); catalog 203. Grants by
+  marker step in `FinanceRoleSeeder`.
+- **AMS0002:** no handler-class pragma. Finance non-handler list + `ProgramCommands.NameFreeAsync` (org-wide name check,
+  bool only), `ProgramLinks.SyncAsync` (the caller loaded the sponsorship through its fund scope), and the enrollment move
+  inside `FamilySponsorshipRetarget`'s existing system-inbox block.

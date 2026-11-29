@@ -2761,4 +2761,91 @@
   <data name="Delete.TokenRequired" xml:space="preserve">
     <value>راجع معاينة الحذف أولًا - رمز المعاينة مطلوب لإتمام الحذف.</value>
   </data>
+  <data name="Program.NotFound" xml:space="preserve">
+    <value>البرنامج غير موجود أو خارج صناديقك.</value>
+  </data>
+  <data name="Program.InvalidTransition" xml:space="preserve">
+    <value>حالة البرنامج لا تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Program.Closed" xml:space="preserve">
+    <value>البرنامج مغلق.</value>
+  </data>
+  <data name="Program.NameTaken" xml:space="preserve">
+    <value>يوجد برنامج آخر بهذا الاسم.</value>
+  </data>
+  <data name="Program.DatesInvalid" xml:space="preserve">
+    <value>تاريخ النهاية قبل تاريخ البداية.</value>
+  </data>
+  <data name="Program.NoSupportKind" xml:space="preserve">
+    <value>اختر نوع الدعم: مال أو عيني أو الاثنين.</value>
+  </data>
+  <data name="Program.FundLocked" xml:space="preserve">
+    <value>لا يمكن تغيير صندوق البرنامج بعد إضافة كفلاء أو مستفيدين.</value>
+  </data>
+  <data name="Program.HasOpenWork" xml:space="preserve">
+    <value>ما زال في البرنامج كفلاء أو مستفيدون نشطون.</value>
+  </data>
+  <data name="Program.ActivateIncomplete" xml:space="preserve">
+    <value>برنامج الدعم العيني يحتاج صنفًا واحدًا على الأقل قبل التفعيل.</value>
+  </data>
+  <data name="Program.ItemNotFound" xml:space="preserve">
+    <value>الصنف غير موجود في هذا البرنامج.</value>
+  </data>
+  <data name="Program.ItemDuplicate" xml:space="preserve">
+    <value>الصنف موجود بالفعل في هذا البرنامج.</value>
+  </data>
+  <data name="Program.ItemInvalid" xml:space="preserve">
+    <value>الصنف غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Program.WarehouseInvalid" xml:space="preserve">
+    <value>المخزن غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Program.GoodsNotSupported" xml:space="preserve">
+    <value>البرنامج لا يقدم دعمًا عينيًا.</value>
+  </data>
+  <data name="Program.SponsorNotFound" xml:space="preserve">
+    <value>التزام الكفيل غير موجود.</value>
+  </data>
+  <data name="Program.SponsorDuplicate" xml:space="preserve">
+    <value>للكفيل التزام نشط بالفعل في هذا البرنامج.</value>
+  </data>
+  <data name="Program.CommitmentInvalidTransition" xml:space="preserve">
+    <value>حالة الالتزام لا تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Program.CommitmentLinked" xml:space="preserve">
+    <value>هذا الالتزام يتبع كفالة شهرية — عدّله من الكفالة.</value>
+  </data>
+  <data name="Program.EnrollmentNotFound" xml:space="preserve">
+    <value>التسجيل غير موجود.</value>
+  </data>
+  <data name="Program.AlreadyEnrolled" xml:space="preserve">
+    <value>المستفيد (أو الفرد) مسجل بالفعل في هذا البرنامج.</value>
+  </data>
+  <data name="Program.EnrollmentInvalidTransition" xml:space="preserve">
+    <value>حالة التسجيل لا تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Program.FamilyInactive" xml:space="preserve">
+    <value>المستفيد غير نشط.</value>
+  </data>
+  <data name="Program.MemberNotInFamily" xml:space="preserve">
+    <value>الفرد ليس فردًا نشطًا في هذه الأسرة.</value>
+  </data>
+  <data name="Program.NotEligible" xml:space="preserve">
+    <value>المستفيد لا يحقق شروط البرنامج.</value>
+  </data>
+  <data name="Program.SharesOverHundred" xml:space="preserve">
+    <value>مجموع حصص الكفلاء أكثر من 100%.</value>
+  </data>
+  <data name="Program.ShareSponsorInvalid" xml:space="preserve">
+    <value>إحدى الحصص لكفيل ليس له التزام نشط في هذا البرنامج.</value>
+  </data>
+  <data name="Program.ShareDuplicate" xml:space="preserve">
+    <value>الكفيل مذكور مرتين في الحصص.</value>
+  </data>
+  <data name="Program.EnrollmentLinked" xml:space="preserve">
+    <value>هذا التسجيل يتبع كفالة شهرية — عدّله من الكفالة.</value>
+  </data>
+  <data name="Program.TargetReached" xml:space="preserve">
+    <value>بلغ البرنامج العدد المستهدف من المستفيدين - أخرج مستفيدًا أو ارفع العدد المستهدف أولًا.</value>
+  </data>
 </root>

@@ -3,6 +3,7 @@ using Beneficiaries.Contracts.Events;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Outbox;
+using Finance.Application.Features.Programs;
 using Finance.Application.Features.Sponsorships;
 using Finance.Application.Features.Transactions;
 using Finance.Contracts;
@@ -356,6 +357,7 @@ internal sealed class CreateMonthlySponsorshipHandler(
         }
 
         await db.SaveChangesAsync(ct);
+        await ProgramLinks.SyncAsync(db, s, OrganizationCalendar.Today(clock), by, clock, ct);
         return new CreatedSponsorship(s.Id, s.Number);
     }
 }

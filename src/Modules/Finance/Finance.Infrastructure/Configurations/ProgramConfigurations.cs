@@ -1,0 +1,144 @@
+using BuildingBlocks;
+using Finance.Domain.Funds;
+using Finance.Domain.Programs;
+using Finance.Domain.Sponsorships;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace Finance.Infrastructure.Configurations;
+
+/// <summary>SE-1 (sponsor engine). ItemId / WarehouseId / SponsorSupplierId / FamilyId / BeneficiaryId / NeedLineId are bare
+/// Guids into inv / sup / ben - no foreign key across schemas.</summary>
+internal sealed class SupportProgramConfiguration : IEntityTypeConfiguration<SupportProgram>
+{
+    public void Configure(EntityTypeBuilder<SupportProgram> builder)
+    {
+        builder.ToTable("Programs", t =>
+        {
+            t.HasCheckConstraint("CK_Programs_Status", "\"Status\" BETWEEN 1 AND 4");
+            t.HasCheckConstraint("CK_Programs_Dates", "\"EndDate\" IS NULL OR \"EndDate\" >= \"StartDate\"");
+            t.HasCheckConstraint("CK_Programs_Kind", "\"SupportsCash\" OR \"SupportsGoods\"");
+            t.HasCheckConstraint("CK_Programs_LeadTime", "\"LeadTimeDays\" BETWEEN 0 AND 90");
+        });
+        builder.ConfigureEntityConventions();
+
+        builder.Property(p => p.Number).HasMaxLength(20).IsRequired();
+        builder.HasIndex(p => p.Number).IsUnique();
+        builder.Property(p => p.NameAr).HasMaxLength(SupportProgram.NameMax).IsRequired();
+        builder.HasIndex(p => p.NameAr).IsUnique();
+        builder.Property(p => p.Description).HasMaxLength(SupportProgram.TextMax);
+        builder.Property(p => p.Notes).HasMaxLength(SupportProgram.TextMax);
+        builder.Property(p => p.CloseReason).HasMaxLength(500);
+        builder.Property(p => p.Status).HasConversion<byte>();
+        builder.Property(p => p.MonthlyBudget).HasPrecision(18, 2);
+        builder.Property(p => p.MaxMonthlyIncome).HasPrecision(18, 2);
+        builder.Property(p => p.EligibleCaseTypeIds).HasColumnType("uuid[]");
+        builder.Property(p => p.EligiblePriorityIds).HasColumnType("uuid[]");
+
+        builder.HasOne<Fund>().WithMany().HasForeignKey(p => p.FundId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(p => p.FundId).IsUnique().HasFilter("\"IsDefault\" AND \"Status\" <> 4").HasDatabaseName("UX_Programs_DefaultPerFund");
+        builder.HasIndex(p => p.Status);
+
+        builder.Property<uint>("xmin").IsRowVersion();
+    }
+}
+
+internal sealed class ProgramItemConfiguration : IEntityTypeConfiguration<ProgramItem>
+{
+    public void Configure(EntityTypeBuilder<ProgramItem> builder)
+    {
+        builder.ToTable("ProgramItems", t => t.HasCheckConstraint("CK_ProgramItems_Price", "\"Price\" IS NULL OR \"Price\" > 0"));
+        builder.ConfigureEntityConventions();
+        builder.Property(i => i.Price).HasPrecision(18, 6);
+        builder.HasOne<SupportProgram>().WithMany().HasForeignKey(i => i.ProgramId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(i => new { i.ProgramId, i.ItemId }).IsUnique().HasFilter("\"IsActive\"").HasDatabaseName("UX_ProgramItems_Live");
+    }
+}
+
+internal sealed class ProgramSponsorConfiguration : IEntityTypeConfiguration<ProgramSponsor>
+{
+    public void Configure(EntityTypeBuilder<ProgramSponsor> builder)
+    {
+        builder.ToTable("ProgramSponsors", t =>
+        {
+            t.HasCheckConstraint("CK_ProgramSponsors_Amount", "\"MonthlyAmount\" > 0");
+            t.HasCheckConstraint("CK_ProgramSponsors_Kind", "\"Kind\" BETWEEN 1 AND 2");
+            t.HasCheckConstraint("CK_ProgramSponsors_Status", "\"Status\" BETWEEN 1 AND 3");
+            t.HasCheckConstraint("CK_ProgramSponsors_Months",
+                "EXTRACT(DAY FROM \"StartMonth\") = 1 AND (\"EndMonth\" IS NULL OR (EXTRACT(DAY FROM \"EndMonth\") = 1 AND \"EndMonth\" >= \"StartMonth\"))");
+        });
+        builder.ConfigureEntityConventions();
+        builder.Ignore(s => s.IsLinked);
+        builder.Property(s => s.MonthlyAmount).HasPrecision(18, 2);
+        builder.Property(s => s.Kind).HasConversion<byte>();
+        builder.Property(s => s.Status).HasConversion<byte>();
+        builder.Property(s => s.Notes).HasMaxLength(SupportProgram.TextMax);
+        builder.HasOne<SupportProgram>().WithMany().HasForeignKey(s => s.ProgramId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Sponsorship>().WithMany().HasForeignKey(s => s.SponsorshipId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(s => s.SponsorshipId).IsUnique().HasFilter("\"SponsorshipId\" IS NOT NULL").HasDatabaseName("UX_ProgramSponsors_Sponsorship");
+        builder.HasIndex(s => new { s.ProgramId, s.SponsorSupplierId });
+        builder.HasIndex(s => s.SponsorSupplierId);
+
+        builder.Property<uint>("xmin").IsRowVersion();
+    }
+}
+
+internal sealed class ProgramEnrollmentConfiguration : IEntityTypeConfiguration<ProgramEnrollment>
+{
+    public void Configure(EntityTypeBuilder<ProgramEnrollment> builder)
+    {
+        builder.ToTable("ProgramEnrollments", t =>
+        {
+            t.HasCheckConstraint("CK_ProgramEnrollments_Status", "\"Status\" BETWEEN 1 AND 4");
+            t.HasCheckConstraint("CK_ProgramEnrollments_Exit",
+                "(\"Status\" = 4) = (\"ExitedOn\" IS NOT NULL) AND (\"ExitSettlement\" IS NULL OR \"ExitSettlement\" BETWEEN 1 AND 2)");
+        });
+        builder.ConfigureEntityConventions();
+        builder.Ignore(e => e.IsLive);
+        builder.Property(e => e.Status).HasConversion<byte>();
+        builder.Property(e => e.ExitSettlement).HasConversion<byte?>();
+        builder.Property(e => e.ExitReason).HasMaxLength(500);
+        builder.Property(e => e.Notes).HasMaxLength(SupportProgram.TextMax);
+        builder.HasOne<SupportProgram>().WithMany().HasForeignKey(e => e.ProgramId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<Sponsorship>().WithMany().HasForeignKey(e => e.SponsorshipId).OnDelete(DeleteBehavior.Restrict);
+
+        // A live enrollment per (program, family, person); a whole-family enrollment has a null person (NULLS NOT DISTINCT).
+        // A linked (sponsorship-backed) enrollment is exempt: one family may hold several monthly sponsorships.
+        builder.HasIndex(e => new { e.ProgramId, e.FamilyId, e.BeneficiaryId }).IsUnique().AreNullsDistinct(false)
+            .HasFilter("\"Status\" <> 4 AND \"SponsorshipId\" IS NULL").HasDatabaseName("UX_ProgramEnrollments_Live");
+        builder.HasIndex(e => e.SponsorshipId).IsUnique().HasFilter("\"SponsorshipId\" IS NOT NULL").HasDatabaseName("UX_ProgramEnrollments_Sponsorship");
+        builder.HasIndex(e => e.FamilyId);
+        builder.HasIndex(e => new { e.ProgramId, e.Status });
+
+        builder.Property<uint>("xmin").IsRowVersion();
+    }
+}
+
+internal sealed class EnrollmentShareConfiguration : IEntityTypeConfiguration<EnrollmentShare>
+{
+    public void Configure(EntityTypeBuilder<EnrollmentShare> builder)
+    {
+        builder.ToTable("EnrollmentShares", t => t.HasCheckConstraint("CK_EnrollmentShares_Percent", "\"Percent\" > 0 AND \"Percent\" <= 100"));
+        builder.ConfigureEntityConventions();
+        builder.Property(s => s.Percent).HasPrecision(5, 2);
+        builder.HasOne<ProgramEnrollment>().WithMany().HasForeignKey(s => s.EnrollmentId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ProgramSponsor>().WithMany().HasForeignKey(s => s.ProgramSponsorId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(s => new { s.EnrollmentId, s.ProgramSponsorId }).IsUnique().HasFilter("\"IsActive\"").HasDatabaseName("UX_EnrollmentShares_Live");
+        builder.HasIndex(s => s.ProgramSponsorId);
+    }
+}
+
+/// <summary>Insert-only (the migration adds the triggers and the REVOKE) - no <c>xmin</c>.</summary>
+internal sealed class ProgramEventConfiguration : IEntityTypeConfiguration<ProgramEvent>
+{
+    public void Configure(EntityTypeBuilder<ProgramEvent> builder)
+    {
+        builder.ToTable("ProgramEvents", t => t.HasCheckConstraint("CK_ProgramEvents_Kind", "\"Kind\" BETWEEN 1 AND 18"));
+        builder.HasKey(e => e.Id);
+        builder.Property(e => e.Id).ValueGeneratedNever();
+        builder.Property(e => e.Kind).HasConversion<byte>();
+        builder.Property(e => e.Note).HasMaxLength(ProgramEvent.NoteMax);
+        builder.HasOne<SupportProgram>().WithMany().HasForeignKey(e => e.ProgramId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(e => new { e.ProgramId, e.AtUtc });
+    }
+}

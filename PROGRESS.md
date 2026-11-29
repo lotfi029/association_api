@@ -20106,3 +20106,26 @@ stamp (I2 working); fixid now refreshes the fixture token.
   Monthly figures rows of their own.
 - **The sponsorship dashboard (`/sponsorships/dashboard`)** is unchanged (legacy builder): not in the plan's list.
 - **K2 (printable line card) is web-only.**
+
+## SE-1 — sponsorship engine phase 1: programs, commitments, enrollments (2026-11-29)
+
+Branch `claude/project-thread-gwv6a0`, plan «خطة محرك الكفالات» with the owner's answers and the 16 approved
+recommendations. Migration `SEPrograms` (Finance): `fin.Programs`, `ProgramItems`, `ProgramSponsors`, `ProgramEnrollments`,
+`EnrollmentShares`, `ProgramEvents` (insert-only), sequence `prg`; it links every existing Model-2 sponsorship to its fund's
+default program. Permissions `Finance.Programs.View/Manage/Enroll/Orders/Approve` - catalog 203.
+
+### Checks
+
+`dotnet build -warnaserror` 0; `format-check.sh` exit 0; `check-resx` 0 missing. **Positive control:** AMS0002 fired on
+`GetProgramsHandler` with its only `ApplyFundScope` removed (`ProgramQueries.cs` 26,47); restored, green. (Removing one of two
+gates in `GetProgramHandler` built clean - per-method presence, as recorded in KV2-K2.)
+
+### Proofs
+
+`prg1` 7/7 (lifecycle + history; commitments and duplicate sponsor; shares over 100 % → 400, target → wait, activating over
+the target → 409 `Program.TargetReached` - a gap found by this proof and fixed; exit with ReduceSponsor; a monthly sponsorship
+creates the default program with a linked commitment + 100 % share, linked rows refuse direct edits, suspend / cancel follow;
+close needs a reason, a closed program refuses writes; Storekeeper 403). `spm` 17/17 (the monthly model unchanged).
+`fam`: A2.6, A4.3-A4.6, A4.8 fail on this branch AND are stale against master - A4.3/A4.4 call
+`/families/{id}/beneficiaries/move` (the route is `/members/move`), A4.5/A4.6 the INV2 stock-entry routes INV3 removed; A4.8
+waits on an outbox row the failed move never wrote. Not caused by SE-1.

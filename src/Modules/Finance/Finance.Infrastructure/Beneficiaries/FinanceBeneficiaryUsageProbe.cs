@@ -17,6 +17,8 @@ internal sealed class FinanceFamilyUsageProbe(FinanceDbContext db) : IFamilyUsag
             await db.FinancialTransactions.CountAsync(
                 t => t.PayeeFamilyId == beneficiaryId && (t.Status == TransactionStatus.Cancelled || t.Status == TransactionStatus.Rejected), ct)),
         new("المالية", "مقترضون", await db.Borrowers.CountAsync(b => b.FamilyId == beneficiaryId, ct)),
+        new("المالية", "تسجيلات في برامج", await db.ProgramEnrollments.CountAsync(e => e.FamilyId == beneficiaryId && e.SponsorshipId == null, ct),
+            await db.ProgramEnrollments.CountAsync(e => e.FamilyId == beneficiaryId && e.SponsorshipId == null && e.Status == Domain.Programs.EnrollmentStatus.Exited, ct)),
     ];
 #pragma warning restore AMS0002
 }

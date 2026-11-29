@@ -2749,4 +2749,91 @@
   <data name="Delete.TokenRequired" xml:space="preserve">
     <value>Review the delete preview first - its token is required to delete.</value>
   </data>
+  <data name="Program.NotFound" xml:space="preserve">
+    <value>The program was not found.</value>
+  </data>
+  <data name="Program.InvalidTransition" xml:space="preserve">
+    <value>The program is not in a status that allows this action.</value>
+  </data>
+  <data name="Program.Closed" xml:space="preserve">
+    <value>The program is closed.</value>
+  </data>
+  <data name="Program.NameTaken" xml:space="preserve">
+    <value>Another program has this name.</value>
+  </data>
+  <data name="Program.DatesInvalid" xml:space="preserve">
+    <value>The end date is before the start date.</value>
+  </data>
+  <data name="Program.NoSupportKind" xml:space="preserve">
+    <value>A program supports money, goods or both.</value>
+  </data>
+  <data name="Program.FundLocked" xml:space="preserve">
+    <value>The program's fund can't change once it has sponsors or enrollments.</value>
+  </data>
+  <data name="Program.HasOpenWork" xml:space="preserve">
+    <value>The program still has active sponsors or enrollments.</value>
+  </data>
+  <data name="Program.ActivateIncomplete" xml:space="preserve">
+    <value>A program needs at least one item to be activated when it supports goods.</value>
+  </data>
+  <data name="Program.ItemNotFound" xml:space="preserve">
+    <value>The item is not on this program.</value>
+  </data>
+  <data name="Program.ItemDuplicate" xml:space="preserve">
+    <value>The item is already on this program.</value>
+  </data>
+  <data name="Program.ItemInvalid" xml:space="preserve">
+    <value>The item does not exist or is inactive.</value>
+  </data>
+  <data name="Program.WarehouseInvalid" xml:space="preserve">
+    <value>The warehouse does not exist or is inactive.</value>
+  </data>
+  <data name="Program.GoodsNotSupported" xml:space="preserve">
+    <value>The program does not support goods.</value>
+  </data>
+  <data name="Program.SponsorNotFound" xml:space="preserve">
+    <value>The sponsor commitment was not found.</value>
+  </data>
+  <data name="Program.SponsorDuplicate" xml:space="preserve">
+    <value>The sponsor already has an active commitment on this program.</value>
+  </data>
+  <data name="Program.CommitmentInvalidTransition" xml:space="preserve">
+    <value>The commitment is not in a status that allows this action.</value>
+  </data>
+  <data name="Program.CommitmentLinked" xml:space="preserve">
+    <value>This commitment follows a monthly sponsorship - change it from the sponsorship.</value>
+  </data>
+  <data name="Program.EnrollmentNotFound" xml:space="preserve">
+    <value>The enrollment was not found.</value>
+  </data>
+  <data name="Program.AlreadyEnrolled" xml:space="preserve">
+    <value>The family (or person) is already enrolled in this program.</value>
+  </data>
+  <data name="Program.EnrollmentInvalidTransition" xml:space="preserve">
+    <value>The enrollment is not in a status that allows this action.</value>
+  </data>
+  <data name="Program.FamilyInactive" xml:space="preserve">
+    <value>The family is not active.</value>
+  </data>
+  <data name="Program.MemberNotInFamily" xml:space="preserve">
+    <value>The person is not an active member of the family.</value>
+  </data>
+  <data name="Program.NotEligible" xml:space="preserve">
+    <value>The family does not meet the program's conditions.</value>
+  </data>
+  <data name="Program.SharesOverHundred" xml:space="preserve">
+    <value>The sponsors' shares add up to more than 100%.</value>
+  </data>
+  <data name="Program.ShareSponsorInvalid" xml:space="preserve">
+    <value>A share names a commitment that is not active on this program.</value>
+  </data>
+  <data name="Program.ShareDuplicate" xml:space="preserve">
+    <value>A sponsor is named twice in the shares.</value>
+  </data>
+  <data name="Program.EnrollmentLinked" xml:space="preserve">
+    <value>This enrollment follows a monthly sponsorship - change it from the sponsorship.</value>
+  </data>
+  <data name="Program.TargetReached" xml:space="preserve">
+    <value>The program has reached its target number of families.</value>
+  </data>
 </root>

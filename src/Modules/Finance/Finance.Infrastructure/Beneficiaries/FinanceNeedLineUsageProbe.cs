@@ -11,9 +11,18 @@ internal sealed class FinanceNeedLineUsageProbe(FinanceDbContext db) : INeedLine
     public async Task<NeedLineUsage> GetAsync(Guid lineId, CancellationToken ct = default)
     {
         var rows = await db.Sponsorships.AsNoTracking().Where(s => s.NeedLineId == lineId)
-            .OrderBy(s => s.Number).Select(s => new { s.Number, s.Status }).ToListAsync(ct);
-        return new NeedLineUsage("المالية", "كفالات", [.. rows.Select(r => r.Number)],
-            [.. rows.Where(r => r.Status is SponsorshipStatus.Draft or SponsorshipStatus.Active or SponsorshipStatus.Suspended).Select(r => r.Number)]);
+            .OrderBy(s => s.Number).Select(s => new { s.Number, Live = s.Status == SponsorshipStatus.Draft || s.Status == SponsorshipStatus.Active || s.Status == SponsorshipStatus.Suspended }).ToListAsync(ct);
+
+        // SE-1: an enrollment for this need line (not one moved in from a sponsorship - that one is counted above).
+        var enrolled = await (
+            from e in db.ProgramEnrollments.AsNoTracking()
+            join p in db.Programs on e.ProgramId equals p.Id
+            where e.NeedLineId == lineId && e.SponsorshipId == null
+            orderby p.Number
+            select new { p.Number, Live = e.Status != Domain.Programs.EnrollmentStatus.Exited }).ToListAsync(ct);
+        rows.AddRange(enrolled.Select(r => new { r.Number, r.Live }));
+        return new NeedLineUsage("المالية", "كفالات", [.. rows.Select(r => r.Number).Distinct()],
+            [.. rows.Where(r => r.Live).Select(r => r.Number).Distinct()]);
     }
 #pragma warning restore AMS0002
 }
