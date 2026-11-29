@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Mvc;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
@@ -111,6 +112,16 @@ internal sealed class ProgramEndpoints : IEndpoint
             ICommandHandler<SetEnrollmentSharesCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new SetEnrollmentSharesCommand(id, enrollmentId, r.Shares ?? []), ct)).Match(Results.NoContent, e => e.ToProblem()))
             .RequirePermission(FinancePermissions.Programs.Enroll);
+
+        g.MapGet("/lookups/items", async (HttpContext http, IQueryHandler<GetProgramItemLookupQuery, IReadOnlyList<ProgramItemLookupItem>> handler,
+            CancellationToken ct, string? search = null, [FromQuery] Guid[]? ids = null) =>
+            (await handler.HandleAsync(new GetProgramItemLookupQuery(search, ids), ct)).Match(l => Results.Ok(l), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.Manage);
+
+        g.MapGet("/lookups/warehouses", async (IQueryHandler<GetProgramWarehouseLookupQuery, IReadOnlyList<ProgramWarehouseLookupItem>> handler,
+            CancellationToken ct) =>
+            (await handler.HandleAsync(new GetProgramWarehouseLookupQuery(), ct)).Match(l => Results.Ok(l), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.Manage);
     }
 
     private sealed record FundRequest(Guid FundId);

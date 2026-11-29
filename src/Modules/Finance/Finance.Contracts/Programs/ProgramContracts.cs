@@ -93,3 +93,12 @@ public sealed record EnrollmentActionCommand(Guid ProgramId, Guid Id, string Act
 public sealed record ExitEnrollmentCommand(Guid ProgramId, Guid Id, string Reason, string Settlement) : ICommand;
 
 public sealed record SetEnrollmentSharesCommand(Guid ProgramId, Guid Id, IReadOnlyList<ShareInput> Shares) : ICommand;
+
+/// <summary>The goods picker of a program: active stock items (ids-mode resolves inactive ones too), names only.</summary>
+public sealed record ProgramItemLookupItem(Guid Id, string Sku, string NameAr, bool IsActive);
+
+public sealed record ProgramWarehouseLookupItem(Guid Id, string Code, string NameAr, bool IsActive);
+
+public sealed record GetProgramItemLookupQuery(string? Search, IReadOnlyList<Guid>? Ids) : IQuery<IReadOnlyList<ProgramItemLookupItem>>;
+
+public sealed record GetProgramWarehouseLookupQuery : IQuery<IReadOnlyList<ProgramWarehouseLookupItem>>;

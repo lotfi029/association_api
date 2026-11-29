@@ -221,3 +221,25 @@ internal static class ProgramReads
         return ids.Length == 0 ? [] : (await suppliers.GetAsync(ids, ct)).ToDictionary(s => s.Id, s => s.NameAr);
     }
 }
+
+/// <summary>Items for the program's goods list (a Finance role holds no Inventory read): names only, never stock or value.</summary>
+internal sealed class GetProgramItemLookupHandler(IProductDirectory products)
+    : IQueryHandler<GetProgramItemLookupQuery, IReadOnlyList<ProgramItemLookupItem>>
+{
+    public async Task<Result<IReadOnlyList<ProgramItemLookupItem>>> HandleAsync(GetProgramItemLookupQuery query, CancellationToken ct)
+    {
+        IReadOnlyList<ProductRef> rows = query.Ids is { Count: > 0 } ids
+            ? await products.GetAsync([.. ids.Distinct()], ct)
+            : await products.SearchAsync(query.Search, 30, true, ct);
+        return rows.Select(p => new ProgramItemLookupItem(p.Id, p.Sku, p.NameAr, p.IsActive)).ToList();
+    }
+}
+
+/// <summary>Main warehouses (a program's goods are issued from the inventory, never a kitchen store).</summary>
+internal sealed class GetProgramWarehouseLookupHandler(IWarehouseDirectory warehouses)
+    : IQueryHandler<GetProgramWarehouseLookupQuery, IReadOnlyList<ProgramWarehouseLookupItem>>
+{
+    public async Task<Result<IReadOnlyList<ProgramWarehouseLookupItem>>> HandleAsync(GetProgramWarehouseLookupQuery query, CancellationToken ct) =>
+        (await warehouses.GetAllAsync("Main", ct)).OrderBy(w => w.NameAr).ThenBy(w => w.Id)
+            .Select(w => new ProgramWarehouseLookupItem(w.Id, w.Code, w.NameAr, w.IsActive)).ToList();
+}

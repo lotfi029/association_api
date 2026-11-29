@@ -146,6 +146,20 @@ export default async function prg1(f) {
     eq((await request('POST', '/api/finance/programs', { token: sk, body: { nameAr: 'x', fundId, startDate: cur, supportsCash: true, supportsGoods: false } })).status, 403, 'create');
   });
 
+  await s.proof('8', 'goods pickers: items by search and by ids, main warehouses only; Storekeeper 403', async () => {
+    const items = await api('GET', '/api/finance/programs/lookups/items?search=a', admin);
+    eq(Array.isArray(items), true, 'items list');
+    const whs = await api('GET', '/api/finance/programs/lookups/warehouses', admin);
+    const kitchenStores = num(sql1(`select count(*) from inv."Warehouses" where "KitchenId" is not null`));
+    const mains = num(sql1(`select count(*) from inv."Warehouses" where "KitchenId" is null`));
+    eq(whs.length, mains, `main warehouses only (${kitchenStores} kitchen stores left out)`);
+    if (items.length > 0) {
+      const byId = await api('GET', `/api/finance/programs/lookups/items?ids=${items[0].id}`, admin);
+      eq(byId.length, 1, 'ids mode'); eq(byId[0].id, items[0].id, 'same item');
+    }
+    eq((await request('GET', '/api/finance/programs/lookups/warehouses', { token: f.tokens.sk })).status, 403, 'storekeeper');
+  });
+
   log(`prg1 data tag ${tag} (fund ${fundId}, ${pad(1)} program + default)`);
   return s.results;
 }
