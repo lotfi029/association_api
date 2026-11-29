@@ -20129,3 +20129,26 @@ close needs a reason, a closed program refuses writes; Storekeeper 403). `spm` 1
 `fam`: A2.6, A4.3-A4.6, A4.8 fail on this branch AND are stale against master - A4.3/A4.4 call
 `/families/{id}/beneficiaries/move` (the route is `/members/move`), A4.5/A4.6 the INV2 stock-entry routes INV3 removed; A4.8
 waits on an outbox row the failed move never wrote. Not caused by SE-1.
+
+## SE-2 — sponsorship engine phase 2: support entries and the due list (2026-11-29)
+
+Branch `claude/project-thread-gwv6a0`. Migration `SESupportEntries` (Finance): `fin.SupportEntries` (CHECKs on kind/shape,
+frequency, status, dates; xmin) and `CK_ProgramEvents_Kind` widened to 1..23. Routes under `/api/finance/programs/{id}`:
+`GET|POST /entries`, `PUT /entries/{entryId}`, `POST /entries/{entryId}/{pause|resume|end}` (Enroll), `GET /due` (View).
+8 new error codes, ar + en (`check-resx`: Finance 219 codes, 0 missing).
+
+Proofs `prg2` 8/8 (run 2026-11-29 on ams_modular):
+- 1 Monthly from 2027-01-31 gives 01-31, 02-28, 03-31, 04-30; Weekly 01-04 to 01-31 gives four rows; OneTime once; a OneTime
+  end date → 400 `Program.DatesInvalid`; a 368-day range → 400 `Program.DueRangeInvalid`.
+- 2 order: rank 1, rank 3 urgent line, rank 3 (earlier date), no priority.
+- 3 cash 250 in the fund (= psql), three monthly 100 rows → available/shortage 250/0, 150/0, 50/50.
+- 4 stock 10 (psql), weekly 4 → 10/0, 6/0, 2/2, 0/4; value 4 × 12.5 = 50; totals 16/10/6/200; 1.5 on a whole unit → 400
+  `Program.QuantityMustBeWhole`; another program's item → 404 `Program.ItemNotFound`.
+- 5 another family's need line → 409 `Program.EntryNeedLineInvalid`; the line with a running entry → 409 `NeedLine.HasLiveUsage`.
+- 6 pause removes the rows, resume returns them; end → Ended, end date today, then edit → 409 `Program.EntryInvalidTransition`;
+  lead time 5 lists the row due in 3 days, not the one in 20; exit ends both entries.
+- 7 a monthly sponsorship's enrollment → 409 `Program.EnrollmentLinked`.
+- 8 Storekeeper 403 on entries and on the due list.
+
+prg1 re-run after the change: 8/8. rvf: the Finance proofs (1.x, 2.x) pass; 3.x and 4.x fail as before SE (INV2 routes INV3 removed). format-check and check-readiness-lock clean. Build `-warnaserror` clean, `format-check` clean.
+

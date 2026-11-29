@@ -44,6 +44,7 @@ internal sealed class InventoryModule : IModule
         // lookup - registered right after IProductDirectory, matching that registration's own
         // reasoning.
         services.AddScoped<IWarehouseDirectory, WarehouseDirectory>();
+        services.AddScoped<IStockAvailabilityReader, StockAvailabilityReader>(); // SE-2 (program due list)
 
         // KS-A2 (P5/P14): the kitchen reads store availability and purchase-order numbers through these.
         services.AddScoped<IKitchenStoreStockReader, KitchenStoreStockReader>();

@@ -38,6 +38,9 @@ public interface IFamilyDirectory
     /// <c>MergedIntoId</c> chain. Finance's move handler retargets to this, so a move processed after the target was merged
     /// still lands on the surviving family, never on an inactive merged one.</summary>
     Task<Guid> ResolveSurvivingFamilyAsync(Guid familyId, CancellationToken ct = default);
+
+    /// <summary>SE-2: each family's priority (name, rank, colour), read live - a family with none is left out. One query.</summary>
+    Task<IReadOnlyDictionary<Guid, PriorityRef>> GetPrioritiesAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default);
 }
 
 /// <summary>BS-A2: <see cref="CaseTypeIds"/> replaces the single <c>CaseTypeId</c> (no consumer read it).</summary>

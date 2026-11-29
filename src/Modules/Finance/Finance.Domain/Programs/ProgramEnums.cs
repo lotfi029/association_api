@@ -65,4 +65,35 @@ internal enum ProgramEventKind : byte
     SharesChanged = 16,
     Exited = 17,
     Migrated = 18,
+    EntryAdded = 19,
+    EntryUpdated = 20,
+    EntryPaused = 21,
+    EntryResumed = 22,
+    EntryEnded = 23,
+}
+
+/// <summary>SE-2: what a support entry gives - money, or a program item.</summary>
+internal enum SupportKind : byte
+{
+    Cash = 1,
+    Goods = 2,
+}
+
+/// <summary>SE-2: how often a support entry falls due. Monthly and Yearly count from the entry's start date (a 31st falls on
+/// the month's last day when the month is shorter).</summary>
+internal enum SupportFrequency : byte
+{
+    OneTime = 1,
+    Daily = 2,
+    Weekly = 3,
+    Monthly = 4,
+    Yearly = 5,
+}
+
+/// <summary>SE-2: a support entry's status.</summary>
+internal enum SupportEntryStatus : byte
+{
+    Active = 1,
+    Paused = 2,
+    Ended = 3,
 }

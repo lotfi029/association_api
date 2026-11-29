@@ -2836,4 +2836,28 @@
   <data name="Program.TargetReached" xml:space="preserve">
     <value>The program has reached its target number of families.</value>
   </data>
+  <data name="Program.EntryNotFound" xml:space="preserve">
+    <value>The support entry was not found.</value>
+  </data>
+  <data name="Program.EntryInvalidTransition" xml:space="preserve">
+    <value>The support entry is not in a status that allows this action.</value>
+  </data>
+  <data name="Program.CashNotSupported" xml:space="preserve">
+    <value>The program does not support cash.</value>
+  </data>
+  <data name="Program.EntryEnrollmentNotLive" xml:space="preserve">
+    <value>The enrollment has exited - its support can't change.</value>
+  </data>
+  <data name="Program.EntryNeedLineInvalid" xml:space="preserve">
+    <value>The need line is not an open line of the enrolled family.</value>
+  </data>
+  <data name="Program.DueRangeInvalid" xml:space="preserve">
+    <value>Pick a date range of at most 366 days.</value>
+  </data>
+  <data name="Program.QuantityMustBeWhole" xml:space="preserve">
+    <value>The item's unit takes whole numbers only.</value>
+  </data>
+  <data name="Program.DueTooLarge" xml:space="preserve">
+    <value>The range holds too many due rows - pick a shorter range.</value>
+  </data>
 </root>

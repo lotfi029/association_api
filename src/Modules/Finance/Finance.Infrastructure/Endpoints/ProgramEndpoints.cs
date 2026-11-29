@@ -113,6 +113,31 @@ internal sealed class ProgramEndpoints : IEndpoint
             (await handler.HandleAsync(new SetEnrollmentSharesCommand(id, enrollmentId, r.Shares ?? []), ct)).Match(Results.NoContent, e => e.ToProblem()))
             .RequirePermission(FinancePermissions.Programs.Enroll);
 
+        g.MapGet("/{id:guid}/entries", async (HttpContext http, Guid id, IQueryHandler<GetSupportEntriesQuery, IReadOnlyList<SupportEntryDto>> handler,
+            CancellationToken ct, Guid? enrollmentId = null, string? status = null) =>
+            (await handler.HandleAsync(new GetSupportEntriesQuery(id, enrollmentId, status), ct)).Match(l => ListResults.Ok(l, http), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.View);
+
+        g.MapPost("/{id:guid}/entries", async (Guid id, AddSupportEntryCommand c, ICommandHandler<AddSupportEntryCommand, Guid> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(c with { ProgramId = id }, ct))
+                .Match(x => Results.Created($"/api/finance/programs/{id}/entries/{x}", new { id = x }), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.Enroll);
+
+        g.MapPut("/{id:guid}/entries/{entryId:guid}", async (Guid id, Guid entryId, UpdateSupportEntryCommand c,
+            ICommandHandler<UpdateSupportEntryCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(c with { ProgramId = id, Id = entryId }, ct)).Match(Results.NoContent, e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.Enroll);
+
+        g.MapPost("/{id:guid}/entries/{entryId:guid}/{action:regex(^(pause|resume|end)$)}", async (Guid id, Guid entryId, string action,
+            ICommandHandler<SupportEntryActionCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new SupportEntryActionCommand(id, entryId, action), ct)).Match(Results.NoContent, e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.Enroll);
+
+        g.MapGet("/{id:guid}/due", async (Guid id, DateOnly from, DateOnly to, IQueryHandler<GetProgramDueQuery, ProgramDueList> handler,
+            CancellationToken ct, bool listedOnly = false) =>
+            (await handler.HandleAsync(new GetProgramDueQuery(id, from, to, listedOnly), ct)).Match(l => Results.Ok(l), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.View);
+
         g.MapGet("/lookups/items", async (HttpContext http, IQueryHandler<GetProgramItemLookupQuery, IReadOnlyList<ProgramItemLookupItem>> handler,
             CancellationToken ct, string? search = null, [FromQuery] Guid[]? ids = null) =>
             (await handler.HandleAsync(new GetProgramItemLookupQuery(search, ids), ct)).Match(l => Results.Ok(l), e => e.ToProblem()))

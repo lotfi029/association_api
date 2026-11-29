@@ -47,9 +47,9 @@ internal sealed class NeedLineDirectory(BeneficiariesDbContext db) : INeedLineDi
             join r in db.NeedCategories.AsNoTracking() on n.CategoryId equals r.Id
             join c in db.NeedCategories.AsNoTracking() on l.CategoryId equals c.Id
             where lineIds.Contains(l.Id)
-            select new { l.Id, l.NeedId, n.NeedNumber, n.FamilyId, n.BeneficiaryId, c.NameAr, l.Status, l.Frequency, r.IsSensitive }).ToListAsync(ct);
+            select new { l.Id, l.NeedId, n.NeedNumber, n.FamilyId, n.BeneficiaryId, c.NameAr, l.Status, l.Frequency, r.IsSensitive, l.Priority }).ToListAsync(ct);
         return [.. rows.Select(r => new NeedLineRef(
             r.Id, r.NeedId, r.NeedNumber, r.FamilyId, r.BeneficiaryId, r.IsSensitive && !includeSensitive ? null : r.NameAr, r.Status.ToString(),
-            r.Frequency == NeedFrequency.OneTime, r.IsSensitive))];
+            r.Frequency == NeedFrequency.OneTime, r.IsSensitive, r.Priority == NeedPriority.Urgent))];
     }
 }

@@ -133,12 +133,46 @@ internal sealed class ProgramEventConfiguration : IEntityTypeConfiguration<Progr
 {
     public void Configure(EntityTypeBuilder<ProgramEvent> builder)
     {
-        builder.ToTable("ProgramEvents", t => t.HasCheckConstraint("CK_ProgramEvents_Kind", "\"Kind\" BETWEEN 1 AND 18"));
+        builder.ToTable("ProgramEvents", t => t.HasCheckConstraint("CK_ProgramEvents_Kind", "\"Kind\" BETWEEN 1 AND 23"));
         builder.HasKey(e => e.Id);
         builder.Property(e => e.Id).ValueGeneratedNever();
         builder.Property(e => e.Kind).HasConversion<byte>();
         builder.Property(e => e.Note).HasMaxLength(ProgramEvent.NoteMax);
         builder.HasOne<SupportProgram>().WithMany().HasForeignKey(e => e.ProgramId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(e => new { e.ProgramId, e.AtUtc });
+    }
+}
+
+/// <summary>SE-2: a support entry. The kind decides which of amount / item + quantity is set (the domain rule, again as a
+/// CHECK). NeedLineId is a bare Guid into ben.</summary>
+internal sealed class SupportEntryConfiguration : IEntityTypeConfiguration<SupportEntry>
+{
+    public void Configure(EntityTypeBuilder<SupportEntry> builder)
+    {
+        builder.ToTable("SupportEntries", t =>
+        {
+            t.HasCheckConstraint("CK_SupportEntries_Kind",
+                "(\"Kind\" = 1 AND \"Amount\" > 0 AND \"ProgramItemId\" IS NULL AND \"Quantity\" IS NULL) OR "
+                + "(\"Kind\" = 2 AND \"Amount\" IS NULL AND \"ProgramItemId\" IS NOT NULL AND \"Quantity\" > 0)");
+            t.HasCheckConstraint("CK_SupportEntries_Frequency", "\"Frequency\" BETWEEN 1 AND 5");
+            t.HasCheckConstraint("CK_SupportEntries_Status", "\"Status\" BETWEEN 1 AND 3");
+            t.HasCheckConstraint("CK_SupportEntries_Dates",
+                "\"EndDate\" IS NULL OR (\"EndDate\" >= \"StartDate\" AND (\"Frequency\" <> 1 OR \"Status\" = 3))");
+        });
+        builder.ConfigureEntityConventions();
+        builder.Property(e => e.Kind).HasConversion<byte>();
+        builder.Property(e => e.Frequency).HasConversion<byte>();
+        builder.Property(e => e.Status).HasConversion<byte>();
+        builder.Property(e => e.Amount).HasPrecision(18, 2);
+        builder.Property(e => e.Quantity).HasPrecision(18, 3);
+        builder.Property(e => e.Notes).HasMaxLength(SupportProgram.TextMax);
+        builder.HasOne<SupportProgram>().WithMany().HasForeignKey(e => e.ProgramId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ProgramEnrollment>().WithMany().HasForeignKey(e => e.EnrollmentId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ProgramItem>().WithMany().HasForeignKey(e => e.ProgramItemId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(e => new { e.ProgramId, e.Status });
+        builder.HasIndex(e => e.EnrollmentId);
+        builder.HasIndex(e => e.NeedLineId).HasFilter("\"NeedLineId\" IS NOT NULL");
+
+        builder.Property<uint>("xmin").IsRowVersion();
     }
 }

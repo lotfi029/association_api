@@ -91,4 +91,7 @@ internal static class FundScopeExtensions
 
     public static IQueryable<ProgramEnrollment> ApplyFundScope(this IQueryable<ProgramEnrollment> query, FinanceDbContext db, IFundContext fundContext) =>
         fundContext.HasAllFunds ? query : query.Where(e => db.Programs.ApplyFundScope(fundContext).Any(p => p.Id == e.ProgramId));
+
+    public static IQueryable<SupportEntry> ApplyFundScope(this IQueryable<SupportEntry> query, FinanceDbContext db, IFundContext fundContext) =>
+        fundContext.HasAllFunds ? query : query.Where(e => db.Programs.ApplyFundScope(fundContext).Any(p => p.Id == e.ProgramId));
 }

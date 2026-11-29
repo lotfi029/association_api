@@ -78,6 +78,21 @@ internal sealed class FamilyDirectory(BeneficiariesDbContext db) : IFamilyDirect
         return current;
     }
 
+    public async Task<IReadOnlyDictionary<Guid, PriorityRef>> GetPrioritiesAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default)
+    {
+        if (familyIds.Count == 0)
+        {
+            return new Dictionary<Guid, PriorityRef>();
+        }
+
+        var rows = await (
+            from f in db.Families.AsNoTracking()
+            join p in db.BeneficiaryPriorities.AsNoTracking() on f.PriorityId equals p.Id
+            where familyIds.Contains(f.Id)
+            select new { f.Id, PriorityId = p.Id, p.NameAr, p.Rank, p.ColorToken }).ToListAsync(ct);
+        return rows.ToDictionary(r => r.Id, r => new PriorityRef(r.PriorityId, r.NameAr, r.Rank, r.ColorToken));
+    }
+
     private sealed record Row(Guid Id, string Number, string FullNameAr, bool IsActive, bool IsSuspended, string? Phone, Guid? PriorityId, decimal NetIncome);
 
     /// <summary>One query for the rows' case-type ids (BS-A2), whatever the row count.</summary>

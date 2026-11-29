@@ -1715,7 +1715,7 @@ namespace Finance.Infrastructure.Persistence.Migrations
 
                     b.ToTable("ProgramEvents", "fin", t =>
                         {
-                            t.HasCheckConstraint("CK_ProgramEvents_Kind", "\"Kind\" BETWEEN 1 AND 18");
+                            t.HasCheckConstraint("CK_ProgramEvents_Kind", "\"Kind\" BETWEEN 1 AND 23");
                         });
                 });
 
@@ -1831,6 +1831,88 @@ namespace Finance.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_ProgramSponsors_Months", "EXTRACT(DAY FROM \"StartMonth\") = 1 AND (\"EndMonth\" IS NULL OR (EXTRACT(DAY FROM \"EndMonth\") = 1 AND \"EndMonth\" >= \"StartMonth\"))");
 
                             t.HasCheckConstraint("CK_ProgramSponsors_Status", "\"Status\" BETWEEN 1 AND 3");
+                        });
+                });
+
+            modelBuilder.Entity("Finance.Domain.Programs.SupportEntry", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateOnly?>("EndDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("EnrollmentId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte>("Frequency")
+                        .HasColumnType("smallint");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<byte>("Kind")
+                        .HasColumnType("smallint");
+
+                    b.Property<Guid?>("NeedLineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<Guid>("ProgramId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ProgramItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal?>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date");
+
+                    b.Property<byte>("Status")
+                        .HasColumnType("smallint");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EnrollmentId");
+
+                    b.HasIndex("NeedLineId")
+                        .HasFilter("\"NeedLineId\" IS NOT NULL");
+
+                    b.HasIndex("ProgramItemId");
+
+                    b.HasIndex("ProgramId", "Status");
+
+                    b.ToTable("SupportEntries", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_SupportEntries_Dates", "\"EndDate\" IS NULL OR (\"EndDate\" >= \"StartDate\" AND (\"Frequency\" <> 1 OR \"Status\" = 3))");
+
+                            t.HasCheckConstraint("CK_SupportEntries_Frequency", "\"Frequency\" BETWEEN 1 AND 5");
+
+                            t.HasCheckConstraint("CK_SupportEntries_Kind", "(\"Kind\" = 1 AND \"Amount\" > 0 AND \"ProgramItemId\" IS NULL AND \"Quantity\" IS NULL) OR (\"Kind\" = 2 AND \"Amount\" IS NULL AND \"ProgramItemId\" IS NOT NULL AND \"Quantity\" > 0)");
+
+                            t.HasCheckConstraint("CK_SupportEntries_Status", "\"Status\" BETWEEN 1 AND 3");
                         });
                 });
 
@@ -3261,6 +3343,26 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.HasOne("Finance.Domain.Sponsorships.Sponsorship", null)
                         .WithMany()
                         .HasForeignKey("SponsorshipId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                });
+
+            modelBuilder.Entity("Finance.Domain.Programs.SupportEntry", b =>
+                {
+                    b.HasOne("Finance.Domain.Programs.ProgramEnrollment", null)
+                        .WithMany()
+                        .HasForeignKey("EnrollmentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Programs.SupportProgram", null)
+                        .WithMany()
+                        .HasForeignKey("ProgramId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Programs.ProgramItem", null)
+                        .WithMany()
+                        .HasForeignKey("ProgramItemId")
                         .OnDelete(DeleteBehavior.Restrict);
                 });
 

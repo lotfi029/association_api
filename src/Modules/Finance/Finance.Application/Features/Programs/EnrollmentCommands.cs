@@ -335,6 +335,18 @@ internal sealed class ExitEnrollmentHandler(FinanceDbContext db, IFundContext fu
             share.Retire();
         }
 
+        // SE-2: an exited family receives nothing more - its support entries end today.
+        List<SupportEntry> entries = await db.SupportEntries
+            .Where(x => x.EnrollmentId == e.Id && x.Status != SupportEntryStatus.Ended).ToListAsync(ct);
+        foreach (SupportEntry entry in entries)
+        {
+            Result ended = entry.End(ProgramRules.Today(clock));
+            if (ended.IsFailure)
+            {
+                return ended;
+            }
+        }
+
         ProgramRules.Record(db, command.ProgramId, ProgramEventKind.Exited, e.Id, command.Reason, ProgramRules.UserId(currentUser), clock);
         await db.SaveChangesAsync(ct);
         return Result.Success();

@@ -5786,3 +5786,25 @@ recommendations). Release API and web together. Proofs PROGRESS `## SE-1`; runne
 - **AMS0002:** no handler-class pragma. Finance non-handler list + `ProgramCommands.NameFreeAsync` (org-wide name check,
   bool only), `ProgramLinks.SyncAsync` (the caller loaded the sponsorship through its fund scope), and the enrollment move
   inside `FamilySponsorshipRetarget`'s existing system-inbox block.
+
+### SE-2 (support entries and the due list)
+
+Proofs PROGRESS `## SE-2`; runner `prg2` (8 proofs). Migration `SESupportEntries` (Finance).
+
+- **A support entry (`fin.SupportEntries`) is what one enrollment receives:** Cash = an amount; Goods = a quantity of one of the
+  program's active items (whole numbers when the item's unit takes no fractions). Optionally one open need line of the enrolled
+  family (`INeedLineDirectory.CheckAsync`, Health applied). Frequency OneTime / Daily / Weekly / Monthly / Yearly from a start
+  date, an optional end date (none on a OneTime). Active ↔ Paused → Ended; never deleted - `end` sets the end date. Entries go
+  only on unlinked enrollments (a monthly sponsorship's is changed through the sponsorship); exiting an enrollment ends them.
+- **One occurrence rule, `SupportSchedule.Occurrences`** (Finance.Domain, pure): occurrence k is always counted from the start
+  (Monthly = `start.AddMonths(k)`, so the 31st stays the month's last day). Nothing is stored per cycle - the due list is
+  computed over any range ≤ 366 days (`GET /api/finance/programs/{id}/due?from&to&listedOnly`, ≤ 10,000 rows).
+- **Due-list order:** family priority rank (none last), then urgent need lines, then the due date, family number, entry id.
+  Availability runs down that order: cash against the fund's active accounts (balance − `PendingOutflowAsync`), goods per
+  (item, warehouse) against `ActualQty − Draft SI quantity`. A goods row's value = the program price, else the item's
+  moving-average rate. `listedOnly` = rows whose listing day (due − the program's lead time) has come.
+- **Inventory contract growth:** `IStockAvailabilityReader` (balances + Draft issue lines, two queries). Beneficiaries:
+  `IFamilyDirectory.GetPrioritiesAsync`, `NeedLineRef.IsUrgent`. `FinanceNeedLineUsageProbe` counts support entries, so a line
+  with a running entry can't be closed or deleted.
+- **AMS0002:** no handler-class pragma. Inventory non-handler list + `StockAvailabilityReader.GetAsync` (org-wide by design:
+  Finance names only its programs' own (item, warehouse) pairs; quantities and rates only).

@@ -2848,4 +2848,28 @@
   <data name="Program.TargetReached" xml:space="preserve">
     <value>بلغ البرنامج العدد المستهدف من المستفيدين - أخرج مستفيدًا أو ارفع العدد المستهدف أولًا.</value>
   </data>
+  <data name="Program.EntryNotFound" xml:space="preserve">
+    <value>بند الدعم غير موجود.</value>
+  </data>
+  <data name="Program.EntryInvalidTransition" xml:space="preserve">
+    <value>حالة بند الدعم لا تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Program.CashNotSupported" xml:space="preserve">
+    <value>البرنامج لا يقدم دعمًا نقديًا.</value>
+  </data>
+  <data name="Program.EntryEnrollmentNotLive" xml:space="preserve">
+    <value>خرج المستفيد من البرنامج - لا يمكن تعديل دعمه.</value>
+  </data>
+  <data name="Program.EntryNeedLineInvalid" xml:space="preserve">
+    <value>بند الاحتياج ليس بندًا مفتوحًا لهذا المستفيد.</value>
+  </data>
+  <data name="Program.DueRangeInvalid" xml:space="preserve">
+    <value>اختر فترة لا تزيد على 366 يومًا.</value>
+  </data>
+  <data name="Program.QuantityMustBeWhole" xml:space="preserve">
+    <value>وحدة الصنف لا تقبل إلا أعدادًا صحيحة.</value>
+  </data>
+  <data name="Program.DueTooLarge" xml:space="preserve">
+    <value>الفترة تحتوي على عدد كبير جدًا من المستحقات - اختر فترة أقصر.</value>
+  </data>
 </root>

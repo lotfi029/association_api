@@ -102,3 +102,53 @@ public sealed record ProgramWarehouseLookupItem(Guid Id, string Code, string Nam
 public sealed record GetProgramItemLookupQuery(string? Search, IReadOnlyList<Guid>? Ids) : IQuery<IReadOnlyList<ProgramItemLookupItem>>;
 
 public sealed record GetProgramWarehouseLookupQuery : IQuery<IReadOnlyList<ProgramWarehouseLookupItem>>;
+
+/// <summary>SE-2: a support entry («بند دعم») - what one enrollment receives and how often. Cash: <see cref="Amount"/>;
+/// Goods: <see cref="ProgramItemId"/> + <see cref="Quantity"/> (in the item's stock unit). <see cref="NextDue"/> = the first
+/// occurrence on or after today (null when none is left).</summary>
+public sealed record SupportEntryDto(
+    Guid Id, Guid EnrollmentId, Guid FamilyId, string FamilyNumber, string FamilyNameAr, Guid? BeneficiaryId, string? BeneficiaryNameAr,
+    Guid? NeedLineId, string? NeedNumber, string? NeedCategoryNameAr, string Kind, decimal? Amount, Guid? ProgramItemId, Guid? ItemId,
+    string? ItemNameAr, decimal? Quantity, DateOnly StartDate, DateOnly? EndDate, string Frequency, string Status, DateOnly? NextDue,
+    string? Notes);
+
+public sealed record GetSupportEntriesQuery(Guid ProgramId, Guid? EnrollmentId, string? Status) : IQuery<IReadOnlyList<SupportEntryDto>>;
+
+/// <summary><see cref="Kind"/>: <c>Cash</c> or <c>Goods</c>; <see cref="Frequency"/>: <c>OneTime</c>, <c>Daily</c>,
+/// <c>Weekly</c>, <c>Monthly</c>, <c>Yearly</c> (a one-time entry has no end date).</summary>
+public sealed record AddSupportEntryCommand(
+    Guid ProgramId, Guid EnrollmentId, Guid? NeedLineId, string Kind, decimal? Amount, Guid? ProgramItemId, decimal? Quantity,
+    DateOnly StartDate, DateOnly? EndDate, string Frequency, string? Notes) : ICommand<Guid>;
+
+/// <summary>The kind and the enrollment don't change; everything else does (not once ended).</summary>
+public sealed record UpdateSupportEntryCommand(
+    Guid ProgramId, Guid Id, Guid? NeedLineId, decimal? Amount, Guid? ProgramItemId, decimal? Quantity, DateOnly StartDate,
+    DateOnly? EndDate, string Frequency, string? Notes) : ICommand;
+
+/// <summary><see cref="Action"/>: <c>pause</c>, <c>resume</c> or <c>end</c>.</summary>
+public sealed record SupportEntryActionCommand(Guid ProgramId, Guid Id, string Action) : ICommand;
+
+/// <summary>SE-2: one due occurrence. <see cref="ListedFrom"/> = the due date minus the program's lead time; a row is
+/// <see cref="IsListed"/> once that day has come. <see cref="UnitValue"/> = the program's price for the item, else the item's
+/// stock value. <see cref="Available"/> / <see cref="Shortage"/> run down the list in its order (priority, then urgent, then
+/// date): what is left for this row after the rows above it, and what it still lacks.</summary>
+public sealed record DueRow(
+    Guid EntryId, DateOnly DueDate, DateOnly ListedFrom, bool IsListed, bool IsOverdue, Guid EnrollmentId, Guid FamilyId,
+    string FamilyNumber, string FamilyNameAr, Guid? BeneficiaryId, string? BeneficiaryNameAr, Guid? NeedLineId, string? NeedNumber,
+    string? NeedCategoryNameAr, bool IsUrgent, Guid? PriorityId, string? PriorityNameAr, int? PriorityRank, string? PriorityColorToken,
+    string Kind, string Frequency, decimal? Amount, Guid? ProgramItemId, Guid? ItemId, string? ItemNameAr, Guid? WarehouseId,
+    string? WarehouseNameAr, decimal? Quantity, decimal? UnitValue, decimal Value, decimal Available, decimal Shortage);
+
+/// <summary>Per goods (item, warehouse): what the rows need, what the warehouse holds (balance − draft issues) and the gap.</summary>
+public sealed record DueGoodsTotal(
+    Guid ItemId, string ItemNameAr, Guid WarehouseId, string WarehouseNameAr, decimal Required, decimal Available, decimal Shortage,
+    decimal Value);
+
+/// <summary>SE-2: the due list over a date range (≤ 366 days). Cash available = the program fund's active accounts' balance
+/// minus their pending outflows.</summary>
+public sealed record ProgramDueList(
+    Guid ProgramId, DateOnly From, DateOnly To, DateOnly Today, int LeadTimeDays, decimal CashRequired, decimal CashAvailable,
+    decimal CashShortage, decimal GoodsValue, IReadOnlyList<DueGoodsTotal> Goods, IReadOnlyList<DueRow> Rows);
+
+/// <summary><see cref="ListedOnly"/>: only rows whose listing day has come (due within the lead time, or overdue).</summary>
+public sealed record GetProgramDueQuery(Guid ProgramId, DateOnly From, DateOnly To, bool ListedOnly) : IQuery<ProgramDueList>;

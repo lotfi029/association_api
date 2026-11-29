@@ -13,10 +13,11 @@ public enum NeedLineCheck
 }
 
 /// <summary>A need line as Inventory sees it (ids, numbers, status). <see cref="CategoryNameAr"/> is withheld (null) for a
-/// sensitive line when the caller lacks Members.Health. Never copied into events or family events (D15).</summary>
+/// sensitive line when the caller lacks Members.Health. Never copied into events or family events (D15).
+/// SE-2: <see cref="IsUrgent"/> is the line's own priority (Urgent) - the program due list puts urgent lines first.</summary>
 public sealed record NeedLineRef(
     Guid Id, Guid NeedId, string NeedNumber, Guid FamilyId, Guid? BeneficiaryId, string? CategoryNameAr, string Status, bool IsOneTime,
-    bool IsSensitive);
+    bool IsSensitive, bool IsUrgent = false);
 
 /// <summary>
 /// LR (plan §7.1): the minimal need-line read the lending target guard and the need-line links need, because the BEN
