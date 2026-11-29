@@ -8,9 +8,16 @@ namespace Inventory.Infrastructure;
 internal sealed class ProgramIssueReader(InventoryDbContext db) : IProgramIssueReader
 {
     public const string RefType = "ProgramOrder";
+    public const string DonationRefType = "ProgramDonation";
 
 #pragma warning disable AMS0002 // SE-3: org-wide by design - Finance names only its own program orders' group ids; number and status only.
-    public async Task<IReadOnlyList<ProgramIssueRef>> GetAsync(IReadOnlyCollection<Guid> groupIds, CancellationToken ct = default)
+    public Task<IReadOnlyList<ProgramIssueRef>> GetAsync(IReadOnlyCollection<Guid> groupIds, CancellationToken ct = default) =>
+        ReadAsync(RefType, groupIds, ct);
+
+    public Task<IReadOnlyList<ProgramIssueRef>> GetDonationsAsync(IReadOnlyCollection<Guid> contributionIds, CancellationToken ct = default) =>
+        ReadAsync(DonationRefType, contributionIds, ct);
+
+    private async Task<IReadOnlyList<ProgramIssueRef>> ReadAsync(string refType, IReadOnlyCollection<Guid> groupIds, CancellationToken ct)
     {
         if (groupIds.Count == 0)
         {
@@ -19,7 +26,7 @@ internal sealed class ProgramIssueReader(InventoryDbContext db) : IProgramIssueR
 
         Guid[] ids = [.. groupIds.Distinct()];
         var rows = await db.StockDocuments.AsNoTracking()
-            .Where(d => d.ExternalRefType == RefType && d.ExternalRefId != null && ids.Contains(d.ExternalRefId.Value))
+            .Where(d => d.ExternalRefType == refType && d.ExternalRefId != null && ids.Contains(d.ExternalRefId.Value))
             .Select(d => new { GroupId = d.ExternalRefId!.Value, d.Id, d.Number, d.Status, d.CreatedAtUtc })
             .ToListAsync(ct);
         return [.. rows.GroupBy(r => r.GroupId)

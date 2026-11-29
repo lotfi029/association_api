@@ -374,3 +374,58 @@ internal sealed class ProgramOrderCharge : Entity, IAuditable
 
     public void Release() => SetActive(false);
 }
+
+/// <summary>SE-4: goods a sponsor brought for a program (in-kind supply). Finance records it; Inventory makes a Draft
+/// donation receipt into the item's warehouse (event <c>ProgramGoodsDonated</c>). Its <see cref="Value"/> (quantity × unit
+/// value - the program price, else the item's stock value, unless given) counts toward the sponsor's commitment once that
+/// receipt is submitted; a cancelled receipt makes it void. Never deleted.</summary>
+internal sealed class ProgramGoodsContribution : Entity, IAuditable
+{
+    public const decimal MaxQuantity = 1_000_000m;
+
+    private ProgramGoodsContribution()
+    {
+    }
+
+    public Guid ProgramId { get; private set; }
+    public Guid SponsorSupplierId { get; private set; }
+    public Guid ProgramItemId { get; private set; }
+    public Guid ItemId { get; private set; }
+    public Guid WarehouseId { get; private set; }
+    public decimal Quantity { get; private set; }
+    public decimal UnitValue { get; private set; }
+    public decimal Value { get; private set; }
+    public DateOnly ReceivedOn { get; private set; }
+    public string? Notes { get; private set; }
+    public Guid RecordedBy { get; private set; }
+
+    public static Result<ProgramGoodsContribution> Create(
+        Guid programId, Guid sponsorSupplierId, ProgramItem item, decimal quantity, decimal unitValue, DateOnly receivedOn, string? notes,
+        Guid recordedBy)
+    {
+        if (programId == Guid.Empty || sponsorSupplierId == Guid.Empty || recordedBy == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        if (quantity <= 0 || quantity > MaxQuantity || unitValue <= 0)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        return new ProgramGoodsContribution
+        {
+            ProgramId = programId,
+            SponsorSupplierId = sponsorSupplierId,
+            ProgramItemId = item.Id,
+            ItemId = item.ItemId,
+            WarehouseId = item.WarehouseId,
+            Quantity = decimal.Round(quantity, 3),
+            UnitValue = decimal.Round(unitValue, 6),
+            Value = decimal.Round(quantity * unitValue, 2),
+            ReceivedOn = receivedOn,
+            Notes = SupportProgram.Trim(notes, 500),
+            RecordedBy = recordedBy,
+        };
+    }
+}

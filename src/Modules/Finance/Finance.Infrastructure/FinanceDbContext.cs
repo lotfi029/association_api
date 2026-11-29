@@ -69,6 +69,7 @@ internal sealed class FinanceDbContext(DbContextOptions<FinanceDbContext> option
     public DbSet<ProgramOrder> ProgramOrders => Set<ProgramOrder>();
     public DbSet<ProgramOrderLine> ProgramOrderLines => Set<ProgramOrderLine>();
     public DbSet<ProgramOrderCharge> ProgramOrderCharges => Set<ProgramOrderCharge>();
+    public DbSet<ProgramGoodsContribution> ProgramGoodsContributions => Set<ProgramGoodsContribution>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

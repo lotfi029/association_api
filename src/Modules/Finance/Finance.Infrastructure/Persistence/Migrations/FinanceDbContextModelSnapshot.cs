@@ -1715,7 +1715,70 @@ namespace Finance.Infrastructure.Persistence.Migrations
 
                     b.ToTable("ProgramEvents", "fin", t =>
                         {
-                            t.HasCheckConstraint("CK_ProgramEvents_Kind", "\"Kind\" BETWEEN 1 AND 30");
+                            t.HasCheckConstraint("CK_ProgramEvents_Kind", "\"Kind\" BETWEEN 1 AND 31");
+                        });
+                });
+
+            modelBuilder.Entity("Finance.Domain.Programs.ProgramGoodsContribution", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("ProgramId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProgramItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<DateOnly>("ReceivedOn")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("RecordedBy")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("SponsorSupplierId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("UnitValue")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<decimal>("Value")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProgramItemId");
+
+                    b.HasIndex("ProgramId", "SponsorSupplierId");
+
+                    b.ToTable("ProgramGoodsContributions", "fin", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProgramGoodsContributions_Amounts", "\"Quantity\" > 0 AND \"UnitValue\" > 0 AND \"Value\" >= 0");
                         });
                 });
 
@@ -3620,6 +3683,21 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.HasOne("Finance.Domain.Programs.SupportProgram", null)
                         .WithMany()
                         .HasForeignKey("ProgramId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Finance.Domain.Programs.ProgramGoodsContribution", b =>
+                {
+                    b.HasOne("Finance.Domain.Programs.SupportProgram", null)
+                        .WithMany()
+                        .HasForeignKey("ProgramId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("Finance.Domain.Programs.ProgramItem", null)
+                        .WithMany()
+                        .HasForeignKey("ProgramItemId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -2929,4 +2929,13 @@
   <data name="Program.DocumentLocked" xml:space="preserve">
     <value>This document belongs to a program - change it from the program.</value>
   </data>
+  <data name="Program.UnitValueRequired" xml:space="preserve">
+    <value>Enter a unit value: the item has no program price and no stock value.</value>
+  </data>
+  <data name="Program.StatementRangeInvalid" xml:space="preserve">
+    <value>Invalid statement range: 'to' must follow 'from', at most 24 months.</value>
+  </data>
+  <data name="Program.ForecastRangeInvalid" xml:space="preserve">
+    <value>The forecast covers 1 to 6 months.</value>
+  </data>
 </root>

@@ -20175,3 +20175,26 @@ Proofs `prg3` 9/9 (run 2026-11-29 on ams_modular):
 - 7 goods order: unit value 12 → 9 at approval; the outbox makes a Draft family SI; submit it; stock 10 → 7; delivered; Completed.
 - 8 cancel frees the rows; close with a Prepared order → 409 `Program.HasOpenOrders`, then 204 once cancelled.
 - 9 gates: Storekeeper 403; the accountant (no `Programs.Approve`) 403 on approve.
+
+
+## SE-4 — sponsorship engine phase 4: in-kind supply, statement, reminders, forecast, dashboard, timeline (2026-11-29)
+
+Branch `claude/project-thread-gwv6a0`. Migration `SEProgramInsight` (Finance): `fin.ProgramGoodsContributions` (two indexes);
+`CK_ProgramEvents_Kind` widened to 31 (`GoodsContributionRecorded`). Routes under `/api/finance/programs`:
+`POST|GET /{id}/goods-contributions`, `GET /{id}/sponsors/{commitmentId}/statement?from&to&hideNames`, `GET /{id}/reminders?month`,
+`GET /{id}/forecast?months`, `GET /{id}/dashboard`, `GET /families/{familyId}/timeline?programId`. Event `ProgramGoodsDonated`
+(Inventory.Contracts) and its inbox handler (a Draft Donation PR). New codes ar + en: `Program.UnitValueRequired`,
+`Program.StatementRangeInvalid`, `Program.ForecastRangeInvalid` (`check-resx`: Finance 245 codes, 0 missing).
+
+Proofs `prg4` 7/7 (run 2026-11-29 on ams_modular):
+- 1 supply: a sponsor not on the program → 409; 12 × 3 = 36, Pending; the outbox makes one Draft Donation PR; submitting it →
+  Counted, stock 3.
+- 2 statement: required 100, cash 60, goods 36, paid 96, difference/running −4; hidden names read «أسرة 1»; a range over 24
+  months → 400.
+- 3 reminders: sponsor A 100/96, remaining 4, 1 month behind; sponsor B 0/0.
+- 4 forecast: next month committed 180, this month's cash 50; months 7 and 0 → 400.
+- 5 dashboard: enrollments, committed 180, cash 140, goods 36, collected 176, the next-30-days due list.
+- 6 family timeline: enrolled, support, newest first.
+- 7 gates: Storekeeper 403 on every read.
+
+prg1/prg2/prg3 re-run after the change: 8/8, 8/8, 9/9. Build `-warnaserror` clean, `dotnet format` applied.

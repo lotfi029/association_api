@@ -106,4 +106,9 @@ internal static class ProgramErrors
         "Program.AccountRequired", "Pick the account and the category to pay from.");
     public static readonly Error ProgramDocumentLocked = Error.Conflict(
         "Program.DocumentLocked", "This document belongs to a program - change it from the program.");
+    public static readonly Error UnitValueRequired = Error.BadRequest(
+        "Program.UnitValueRequired", "The item has no program price and no stock value - enter its unit value.");
+    public static readonly Error StatementRangeInvalid = Error.BadRequest(
+        "Program.StatementRangeInvalid", "The statement covers 1 to 24 months, from the first to the last.");
+    public static readonly Error ForecastRangeInvalid = Error.BadRequest("Program.ForecastRangeInvalid", "The forecast covers 1 to 6 months.");
 }

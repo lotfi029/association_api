@@ -214,6 +214,44 @@ internal sealed class ProgramEndpoints : IEndpoint
                 .Match(f => Results.File(f.Path, f.ContentType, f.FileName), e => e.ToProblem()))
             .RequirePermission(FinancePermissions.Programs.View);
 
+        // SE-4: in-kind supply, statements, reminders, forecast, dashboard and the family timeline.
+        g.MapPost("/{id:guid}/goods-contributions", async (Guid id, RecordGoodsContributionCommand c,
+            ICommandHandler<RecordGoodsContributionCommand, Guid> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(c with { ProgramId = id }, ct))
+                .Match(x => Results.Created($"/api/finance/programs/{id}/goods-contributions", new { id = x }), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.Manage);
+
+        g.MapGet("/{id:guid}/goods-contributions", async (Guid id, IQueryHandler<GetGoodsContributionsQuery, IReadOnlyList<GoodsContributionDto>> handler,
+            CancellationToken ct, Guid? supplierId = null) =>
+            (await handler.HandleAsync(new GetGoodsContributionsQuery(id, supplierId), ct)).Match(l => Results.Ok(l), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.View);
+
+        g.MapGet("/{id:guid}/sponsors/{commitmentId:guid}/statement", async (Guid id, Guid commitmentId,
+            IQueryHandler<GetSponsorStatementQuery, SponsorStatement> handler, CancellationToken ct,
+            DateOnly? from = null, DateOnly? to = null, bool hideNames = false) =>
+            (await handler.HandleAsync(new GetSponsorStatementQuery(id, commitmentId, from, to, hideNames), ct))
+                .Match(l => Results.Ok(l), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.View);
+
+        g.MapGet("/{id:guid}/reminders", async (Guid id, IQueryHandler<GetSponsorRemindersQuery, SponsorReminderList> handler,
+            CancellationToken ct, DateOnly? month = null) =>
+            (await handler.HandleAsync(new GetSponsorRemindersQuery(id, month), ct)).Match(l => Results.Ok(l), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.View);
+
+        g.MapGet("/{id:guid}/forecast", async (Guid id, IQueryHandler<GetProgramForecastQuery, ProgramForecast> handler,
+            CancellationToken ct, int months = 3) =>
+            (await handler.HandleAsync(new GetProgramForecastQuery(id, months), ct)).Match(l => Results.Ok(l), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.View);
+
+        g.MapGet("/{id:guid}/dashboard", async (Guid id, IQueryHandler<GetProgramDashboardQuery, ProgramDashboard> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetProgramDashboardQuery(id), ct)).Match(l => Results.Ok(l), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.View);
+
+        g.MapGet("/families/{familyId:guid}/timeline", async (Guid familyId,
+            IQueryHandler<GetFamilyProgramTimelineQuery, IReadOnlyList<FamilyTimelineEvent>> handler, CancellationToken ct, Guid? programId = null) =>
+            (await handler.HandleAsync(new GetFamilyProgramTimelineQuery(familyId, programId), ct)).Match(l => Results.Ok(l), e => e.ToProblem()))
+            .RequirePermission(FinancePermissions.Programs.View);
+
         g.MapGet("/lookups/items", async (HttpContext http, IQueryHandler<GetProgramItemLookupQuery, IReadOnlyList<ProgramItemLookupItem>> handler,
             CancellationToken ct, string? search = null, [FromQuery] Guid[]? ids = null) =>
             (await handler.HandleAsync(new GetProgramItemLookupQuery(search, ids), ct)).Match(l => Results.Ok(l), e => e.ToProblem()))

@@ -77,6 +77,7 @@ internal enum ProgramEventKind : byte
     LineNotReceived = 28,
     OrderCompleted = 29,
     ContributionRecorded = 30,
+    GoodsContributionRecorded = 31,
 }
 
 /// <summary>SE-2: what a support entry gives - money, or a program item.</summary>

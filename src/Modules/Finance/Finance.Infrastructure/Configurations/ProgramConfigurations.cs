@@ -133,7 +133,7 @@ internal sealed class ProgramEventConfiguration : IEntityTypeConfiguration<Progr
 {
     public void Configure(EntityTypeBuilder<ProgramEvent> builder)
     {
-        builder.ToTable("ProgramEvents", t => t.HasCheckConstraint("CK_ProgramEvents_Kind", "\"Kind\" BETWEEN 1 AND 30"));
+        builder.ToTable("ProgramEvents", t => t.HasCheckConstraint("CK_ProgramEvents_Kind", "\"Kind\" BETWEEN 1 AND 31"));
         builder.HasKey(e => e.Id);
         builder.Property(e => e.Id).ValueGeneratedNever();
         builder.Property(e => e.Kind).HasConversion<byte>();
@@ -265,6 +265,23 @@ internal sealed class ProgramOrderChargeConfiguration : IEntityTypeConfiguration
         builder.HasOne<SupportProgram>().WithMany().HasForeignKey(c => c.ProgramId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ProgramSponsor>().WithMany().HasForeignKey(c => c.ProgramSponsorId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(c => c.LineId);
+        builder.HasIndex(c => new { c.ProgramId, c.SponsorSupplierId });
+    }
+}
+
+internal sealed class ProgramGoodsContributionConfiguration : IEntityTypeConfiguration<ProgramGoodsContribution>
+{
+    public void Configure(EntityTypeBuilder<ProgramGoodsContribution> builder)
+    {
+        builder.ToTable("ProgramGoodsContributions", t =>
+            t.HasCheckConstraint("CK_ProgramGoodsContributions_Amounts", "\"Quantity\" > 0 AND \"UnitValue\" > 0 AND \"Value\" >= 0"));
+        builder.ConfigureEntityConventions();
+        builder.Property(c => c.Quantity).HasPrecision(18, 3);
+        builder.Property(c => c.UnitValue).HasPrecision(18, 6);
+        builder.Property(c => c.Value).HasPrecision(18, 2);
+        builder.Property(c => c.Notes).HasMaxLength(500);
+        builder.HasOne<SupportProgram>().WithMany().HasForeignKey(c => c.ProgramId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<ProgramItem>().WithMany().HasForeignKey(c => c.ProgramItemId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(c => new { c.ProgramId, c.SponsorSupplierId });
     }
 }

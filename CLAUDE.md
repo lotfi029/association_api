@@ -5837,3 +5837,22 @@ Proofs PROGRESS `## SE-3`; runner `prg3` (9 proofs). Migration `SEProgramOrders`
 - **AMS0002:** watched set + `ProgramOrder` (positive control run). No handler-class pragma. Finance non-handler list +
   `ProgramFunding.LoadAsync` (the caller loaded the program through its fund scope). Inventory non-handler list + `ProgramIssueReader` (org-wide by design: Finance names only its own groups;
   number and status only), `ProgramGoodsIssueRequestedHandler.HandleAsync` (system inbox reaction).
+
+### SE-4 (in-kind supply, statement, reminders, forecast, dashboard, timeline)
+
+Proofs PROGRESS `## SE-4`; runner `prg4` (7 proofs). Migration `SEProgramInsight` (Finance): `fin.ProgramGoodsContributions`.
+
+- **In-kind supply (`POST /{id}/goods-contributions`, Programs.Manage):** a sponsor with a commitment on the program brings a
+  quantity of one of the program's active items. Unit value = the given one, else the program price, else the item's stock
+  rate (none → 400 `Program.UnitValueRequired`). The program row is locked first. `ProgramGoodsDonated` (Inventory.Contracts;
+  never rename, move or shrink - K0) makes a Draft Donation PR in the item's warehouse (`ExternalRefType` = the donation ref,
+  idempotent on the contribution id).
+- **Goods are counted in one place, `ProgramGoodsCounting`** (computed on read): Counted once the receipt is Submitted, Void
+  once cancelled, Pending otherwise. Only Counted goods count toward a sponsor (statement, reminders, dashboard).
+- **Statement / reminders / forecast / dashboard** read `ProgramRules.Required`, `ProgramCash` (approved, unreversed
+  contributions) and `ProgramGoodsCounting` - never a second copy. Statement range ≤ 24 months (default the last 6);
+  `hideNames` shows «أسرة n» and no ids. Reminders run from the commitment's start (≤ 24 months back); the web builds the
+  WhatsApp link. Forecast 1..6 months. The timeline is fund-scoped through the enrollments.
+- **AMS0002:** no handler-class pragma. Inventory non-handler list + `ProgramGoodsDonatedHandler.HandleAsync` (system inbox
+  reaction); `ProgramIssueReader.GetDonationsAsync` sits in its existing block.
+
