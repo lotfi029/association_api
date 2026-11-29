@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Mvc;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
@@ -7,6 +6,7 @@ using Finance.Contracts;
 using Finance.Contracts.Programs;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using SharedKernel;
 
