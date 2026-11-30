@@ -108,7 +108,7 @@ export async function waitFor(fn, label, timeoutMs = 90000) {
 
 // ---------------- credentials (memory only) ----------------
 let userPassword;
-function kproofPassword() {
+export function kproofPassword() {
   if (userPassword) return userPassword;
   if (MODE === 'LOCAL') {
     const out = execFileSync('dotnet', ['user-secrets', 'list', '--json', '--project', join(REPO, 'src', 'Api')], { encoding: 'utf8' });

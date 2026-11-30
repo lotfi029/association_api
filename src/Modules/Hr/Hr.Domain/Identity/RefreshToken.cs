@@ -16,12 +16,16 @@ internal sealed class RefreshToken : Entity
     {
     }
 
-    private RefreshToken(Guid employeeId, string tokenHash, DateTimeOffset expiresAt, string securityStampSnapshot)
+    private RefreshToken(
+        Guid employeeId, string tokenHash, DateTimeOffset expiresAt, string securityStampSnapshot,
+        Guid sessionId, DateTimeOffset sessionStartedAt)
     {
         EmployeeId = employeeId;
         TokenHash = tokenHash;
         ExpiresAt = expiresAt;
         SecurityStampSnapshot = securityStampSnapshot;
+        SessionId = sessionId;
+        SessionStartedAt = sessionStartedAt;
     }
 
     public Guid EmployeeId { get; private set; }
@@ -41,6 +45,14 @@ internal sealed class RefreshToken : Entity
     public string SecurityStampSnapshot { get; private set; } = null!;
 
     public DateTimeOffset ExpiresAt { get; private set; }
+
+    /// <summary>SEC-3: one sign-in and every token rotated from it share this id. Logout revokes the
+    /// whole session; a refresh carries it over.</summary>
+    public Guid SessionId { get; private set; }
+
+    /// <summary>SEC-3: when the session's sign-in happened. A refresh never extends a session past
+    /// this plus <c>Auth:SessionMaxHours</c> (one work day).</summary>
+    public DateTimeOffset SessionStartedAt { get; private set; }
     public DateTimeOffset? RevokedAt { get; private set; }
 
     /// <summary>Rotation chain: the token that replaced this one, so a reused (already-rotated)
@@ -53,9 +65,11 @@ internal sealed class RefreshToken : Entity
     /// it with a different meaning under the same name.</summary>
     public bool IsRevoked => RevokedAt is not null;
 
-    public static Result<RefreshToken> Issue(Guid employeeId, string tokenHash, DateTimeOffset expiresAt, string securityStampSnapshot)
+    public static Result<RefreshToken> Issue(
+        Guid employeeId, string tokenHash, DateTimeOffset expiresAt, string securityStampSnapshot,
+        Guid sessionId, DateTimeOffset sessionStartedAt)
     {
-        if (employeeId == Guid.Empty)
+        if (employeeId == Guid.Empty || sessionId == Guid.Empty)
         {
             return DomainErrors.IdRequired;
         }
@@ -70,7 +84,7 @@ internal sealed class RefreshToken : Entity
             return DomainErrors.ValueRequired;
         }
 
-        return new RefreshToken(employeeId, tokenHash, expiresAt, securityStampSnapshot);
+        return new RefreshToken(employeeId, tokenHash, expiresAt, securityStampSnapshot, sessionId, sessionStartedAt);
     }
 
     public void Revoke(DateTimeOffset now, Guid? replacedByTokenId = null)

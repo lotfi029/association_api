@@ -61,6 +61,13 @@ internal sealed class HrModule : IModule
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
+        // SEC-3: the cookie session (one work day, idle limit, sign-in throttle per IP).
+        services
+            .AddOptions<AuthSessionOptions>()
+            .Bind(cfg.GetSection(AuthSessionOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         // INV-FIX-5/M12: IFileStorage/FileStorageOptions registration moved to
         // BuildingBlocks.Web.Files.FileStorageServiceCollectionExtensions.AddFileStorage, called
         // once from Api/DI.cs - a shared, cross-cutting service has no business being registered

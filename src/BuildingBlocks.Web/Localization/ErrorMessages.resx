@@ -838,6 +838,12 @@
   <data name="Auth.PasswordExpired" xml:space="preserve">
     <value>انتهت صلاحية كلمة المرور ويجب تغييرها.</value>
   </data>
+  <data name="Auth.SessionExpired" xml:space="preserve">
+    <value>انتهت الجلسة. سجّل الدخول مرة أخرى.</value>
+  </data>
+  <data name="Auth.OriginNotAllowed" xml:space="preserve">
+    <value>لم يصدر هذا الطلب من التطبيق.</value>
+  </data>
   <data name="Auth.InvalidRefreshToken" xml:space="preserve">
     <value>رمز التجديد غير صالح أو منتهي أو مستخدم من قبل.</value>
   </data>

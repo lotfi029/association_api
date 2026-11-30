@@ -3,18 +3,19 @@ using BuildingBlocks.Messaging;
 namespace Hr.Contracts.Auth;
 
 /// <summary>FR-LOG-001. No <see cref="Hr.Contracts.IEmployeeContext"/>/scope decorator applies
-/// here - pre-authentication, there is no caller identity yet to scope against.</summary>
-public sealed record LoginCommand(string UserNameOrEmail, string Password) : ICommand<AuthTokenResponse>;
+/// here - pre-authentication, there is no caller identity yet to scope against.
+/// <para>SEC-3: <see cref="ClientIp"/> is set by the endpoint from the connection (after the
+/// trusted proxy headers), never from the request body; it keys the per-address sign-in throttle.</para></summary>
+public sealed record LoginCommand(string UserNameOrEmail, string Password, string? ClientIp = null) : ICommand<AuthTokenResponse>;
 
 /// <summary>Rotates a refresh token: the presented token is revoked and replaced atomically with
 /// a new (access, refresh) pair. Presenting an already-rotated (reused) token revokes the whole
 /// chain - see the handler's own remarks.</summary>
 public sealed record RefreshTokenCommand(string RefreshToken) : ICommand<AuthTokenResponse>;
 
-/// <summary>Logout. Self-service by construction - the endpoint resolves
-/// <see cref="EmployeeId"/> from the authenticated caller's own claims, never from the request
-/// body, so this can only ever revoke the caller's own token.</summary>
-public sealed record RevokeTokenCommand(Guid EmployeeId, string RefreshToken) : ICommand;
+/// <summary>Logout. SEC-3: the token comes from the caller's own HttpOnly cookie, so this can only
+/// ever end the session that cookie belongs to - every token of that session is revoked.</summary>
+public sealed record RevokeTokenCommand(string RefreshToken) : ICommand;
 
 /// <summary>FR-ACT-006. Self-service - <see cref="EmployeeId"/> is resolved from the
 /// authenticated caller's own claims by the endpoint, never client-supplied, so this can only
@@ -29,9 +30,21 @@ public sealed record ChangePasswordCommand(Guid EmployeeId, string CurrentPasswo
 /// restricted token (see <c>RefreshTokenHandler</c>'s own remarks for why refresh deliberately
 /// reports this rather than rejecting on it). A client should read this field instead of treating
 /// the 401 as an expired-token signal.</param>
+/// <param name="RefreshToken">SEC-3: never serialised to a client. The endpoint puts it in the
+/// HttpOnly cookie and answers <see cref="AuthSessionResponse"/>.</param>
+/// <param name="SessionExpiresAt">SEC-3: when the session ends whatever happens (sign-in + one work day).</param>
 public sealed record AuthTokenResponse(
     string AccessToken,
     DateTimeOffset AccessTokenExpiresAt,
     string RefreshToken,
     DateTimeOffset RefreshTokenExpiresAt,
+    DateTimeOffset SessionExpiresAt,
+    bool MustChangePassword);
+
+/// <summary>SEC-3: what <c>/api/auth/login</c> and <c>/api/auth/refresh</c> answer. No refresh token:
+/// it travels only in the HttpOnly cookie, which page script can't read.</summary>
+public sealed record AuthSessionResponse(
+    string AccessToken,
+    DateTimeOffset AccessTokenExpiresAt,
+    DateTimeOffset SessionExpiresAt,
     bool MustChangePassword);
