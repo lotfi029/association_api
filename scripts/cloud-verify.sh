@@ -23,7 +23,7 @@ declare -A EXPECTED_CLAIMS=(
 )
 EXPECTED_KIT_TABLES=37  # KV2-K2: the rebuilt kitchen (plan §C.2)
 EXPECTED_INV_TABLES=29  # INV3 P3: the ERD set (engine, 5 documents in StockDocuments, Attachments merged). INV3 P2: -3 (Products, ProductCategories, ProductStockLevels) Items, ItemGroups, ItemReorderLevels replace them, +6 new masters; P3 replaces the engine, P7 = 29. INV2: +5 (S1: StockEntries, StockEntryItems, StockCounts, StockCountItems, Attachments), -15 to inv_legacy (S5). LR L1: 38
-EXPECTED_FIN_TABLES=40
+EXPECTED_FIN_TABLES=45
 
 for pass in 1 2; do
   log "=== pass $pass: cloud-setup.sh"
