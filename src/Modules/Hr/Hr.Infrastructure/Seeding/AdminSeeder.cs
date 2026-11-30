@@ -45,6 +45,13 @@ internal static class AdminSeeder
         Employee? existing = await userManager.Users.FirstOrDefaultAsync(e => e.EmployeeNumber == EmployeeNumber, ct);
         if (existing is not null)
         {
+            if (!string.IsNullOrEmpty(cfg["AMS_SEED_ADMIN_PASSWORD"]))
+            {
+                // SEC-3: the seed password is needed only to create the admin; leaving it in the environment
+                // afterwards keeps a live credential where nothing uses it.
+                logger.LogWarning("AMS_SEED_ADMIN_PASSWORD is still set although the admin already exists - remove it from the environment.");
+            }
+
             await RepairAsync(db, userManager, existing, registry, timeProvider, logger, ct);
             return;
         }

@@ -13,36 +13,54 @@ internal sealed class RevokeTokenValidator : AbstractValidator<RevokeTokenComman
     public RevokeTokenValidator() => RuleFor(c => c.RefreshToken).NotEmpty();
 }
 
-/// <summary>Logout. Only revokes a token that belongs to <see cref="RevokeTokenCommand.EmployeeId"/>
-/// - the endpoint resolves that id from the caller's own authenticated claims (never the request
-/// body), so this can only ever revoke the caller's own session, and a token hash that resolves
-/// to someone else's row is treated as not found rather than revoked.
-/// <para>
-/// AMS0002-exempt (SEC-2/B3): same reasoning as <c>ChangePasswordHandler</c> - <c>EmployeeId</c>
-/// is never bound from the request, only from the caller's own claims, so a scope check against
-/// it would always trivially pass.
-/// </para>
-/// </summary>
-#pragma warning disable AMS0002
+/// <summary>Logout. SEC-3: the token comes from the caller's own HttpOnly cookie (the endpoint never
+/// reads one from a body), and every still-active token of its session is revoked - so a token
+/// rotated in another tab a moment earlier ends with it. An unknown or already revoked token is a
+/// no-op: logout is idempotent.
+/// <para>No AMS0002 exemption is needed any more: the command names no employee.</para></summary>
 internal sealed class RevokeTokenHandler(HrDbContext db, TimeProvider timeProvider) : ICommandHandler<RevokeTokenCommand>
 {
     public async Task<Result> HandleAsync(RevokeTokenCommand command, CancellationToken ct = default)
     {
         string hash = RefreshTokenIssuer.Hash(command.RefreshToken);
-        Domain.Identity.RefreshToken? token = await db.RefreshTokens
-            .FirstOrDefaultAsync(t => t.TokenHash == hash && t.EmployeeId == command.EmployeeId, ct);
-
-        if (token is null || token.IsRevoked)
+        Guid? sessionId = await db.RefreshTokens
+            .Where(t => t.TokenHash == hash)
+            .Select(t => (Guid?)t.SessionId)
+            .FirstOrDefaultAsync(ct);
+        if (sessionId is null)
         {
-            // Already gone, or never existed, or belongs to someone else - a logout call is
-            // idempotent either way; there is nothing left to revoke and no error a caller needs
-            // to act on.
             return Result.Success();
         }
 
-        token.Revoke(timeProvider.GetUtcNow());
-        await db.SaveChangesAsync(ct);
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        List<Domain.Identity.RefreshToken> active = await db.RefreshTokens
+            .Where(t => t.SessionId == sessionId && t.RevokedAt == null)
+            .ToListAsync(ct);
+        foreach (Domain.Identity.RefreshToken token in active)
+        {
+            token.Revoke(now);
+        }
+
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            // A refresh rotated one of these rows at the same moment; the new token is in the same
+            // session. Try once more so logout still ends it.
+            db.ChangeTracker.Clear();
+            List<Domain.Identity.RefreshToken> again = await db.RefreshTokens
+                .Where(t => t.SessionId == sessionId && t.RevokedAt == null)
+                .ToListAsync(ct);
+            foreach (Domain.Identity.RefreshToken token in again)
+            {
+                token.Revoke(now);
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+
         return Result.Success();
     }
 }
-#pragma warning restore AMS0002

@@ -826,6 +826,12 @@
   <data name="Auth.PasswordExpired" xml:space="preserve">
     <value>The password has expired and must be changed.</value>
   </data>
+  <data name="Auth.SessionExpired" xml:space="preserve">
+    <value>The session has ended. Sign in again.</value>
+  </data>
+  <data name="Auth.OriginNotAllowed" xml:space="preserve">
+    <value>This request did not come from the application.</value>
+  </data>
   <data name="Auth.InvalidRefreshToken" xml:space="preserve">
     <value>The refresh token is invalid, expired, or already used.</value>
   </data>

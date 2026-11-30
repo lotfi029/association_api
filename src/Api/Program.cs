@@ -55,6 +55,25 @@ if (app.Environment.IsDevelopment())
 // from a trusted proxy (ForwardedHeadersOptions in DI.cs).
 app.UseForwardedHeaders();
 app.UseExceptionHandler();
+
+// SEC-3: no API answer may be kept by a browser or proxy cache (tokens, personal data, files).
+app.Use((context, next) =>
+{
+    if (context.Request.Path.StartsWithSegments("/api"))
+    {
+        context.Response.OnStarting(() =>
+        {
+            // A route that chose its own policy (the letterhead logo's no-cache revalidation) keeps it.
+            if (!context.Response.Headers.ContainsKey(Microsoft.Net.Http.Headers.HeaderNames.CacheControl))
+            {
+                context.Response.Headers.CacheControl = "no-store";
+            }
+            return Task.CompletedTask;
+        });
+    }
+
+    return next(context);
+});
 app.UseCors(CorsPolicies.Default);
 app.UseHttpsRedirection();
 

@@ -24,6 +24,15 @@ internal static class AuthErrors
     public static readonly Error InvalidRefreshToken =
         Error.Unauthorized("Auth.InvalidRefreshToken", "The refresh token is invalid, expired, or already used.");
 
+    /// <summary>SEC-3: the session passed its one-work-day limit, or saw no refresh for
+    /// <c>Auth:IdleMinutes</c>. The client signs in again.</summary>
+    public static readonly Error SessionExpired =
+        Error.Unauthorized("Auth.SessionExpired", "The session has ended. Sign in again.");
+
+    /// <summary>SEC-3: a cookie route called from a page on another origin.</summary>
+    public static readonly Error OriginNotAllowed =
+        Error.Forbidden("Auth.OriginNotAllowed", "This request did not come from the application.");
+
     public static readonly Error CurrentPasswordIncorrect =
         Error.BadRequest("Auth.CurrentPasswordIncorrect", "The current password is incorrect.");
 

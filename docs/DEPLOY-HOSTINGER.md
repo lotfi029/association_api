@@ -67,7 +67,7 @@ overrides it).
 |---|---|
 | `POSTGRES_PASSWORD`, `DB_APP_PASSWORD` | `openssl rand -hex 32` (hex: nothing to escape in a connection string) |
 | `JWT_KEY` | `openssl rand -hex 64` (one line - `-base64 64` wraps and breaks `.env`) |
-| `AMS_SEED_ADMIN_PASSWORD` | 16+ characters, mixed case, a digit and a symbol; **single-quote it** in `.env`. One-time: the admin changes it at first login |
+| `AMS_SEED_ADMIN_PASSWORD` | 16+ characters, mixed case, a digit and a symbol; **single-quote it** in `.env`. One-time: the admin changes it at first login. **Needed for the first boot only - delete the line from `.env` once the admin exists** (the API logs a warning while it is still set) |
 | `DOMAIN`, `ACME_EMAIL` | your subdomain and email; until a domain exists, `DOMAIN` is the server IP (§8) |
 | `TLS_MODE` | unset (= `default`); `ip-acme` only with an IP `DOMAIN` (§8) |
 | `IMAGE_TAG`, `WEB_IMAGE_TAG` | **explicit git SHAs** of the two repos (never `latest`); `deploy.sh` writes them |
@@ -129,7 +129,7 @@ id -u deploy; id -g deploy          # -> BACKUP_UID / BACKUP_GID
 openssl rand -hex 32                # -> POSTGRES_PASSWORD   (run once per secret; paste into .env, never echo it elsewhere)
 openssl rand -hex 32                # -> DB_APP_PASSWORD
 openssl rand -hex 64                # -> JWT_KEY
-nano .env                           # fill every <…>; AMS_SEED_ADMIN_PASSWORD='…'
+nano .env                           # fill every <…>; AMS_SEED_ADMIN_PASSWORD='…' (remove it after the first boot, SEC-3)
 stat -c '%a' .env                   # must print 600
 ```
 

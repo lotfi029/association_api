@@ -57,7 +57,7 @@ services:
       ASPNETCORE_ENVIRONMENT: Production
       ConnectionStrings__DefaultConnection: "Host=db;Port=5432;Database=${POSTGRES_DB:-ams_modular};Username=ams_app;Password=${DB_APP_PASSWORD:?DB_APP_PASSWORD is not set}"
       JwtSettings__Key: ${JWT_KEY:?JWT_KEY is not set}
-      AMS_SEED_ADMIN_PASSWORD: ${AMS_SEED_ADMIN_PASSWORD:?AMS_SEED_ADMIN_PASSWORD is not set}
+      AMS_SEED_ADMIN_PASSWORD: ${AMS_SEED_ADMIN_PASSWORD:-}
       FileStorage__RootPath: /data/uploads
       ForwardedHeaders__KnownNetworks__0: 172.30.0.0/24
       # FC A5 (plan §6): the organisation printed on the family export; empty = not printed (the name has a default).

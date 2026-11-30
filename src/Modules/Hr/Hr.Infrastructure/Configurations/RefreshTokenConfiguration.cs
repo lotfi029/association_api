@@ -21,6 +21,9 @@ internal sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<Refre
 
         builder.HasIndex(t => t.EmployeeId);
 
+        // SEC-3: logout revokes every token of one session.
+        builder.HasIndex(t => t.SessionId);
+
         builder.HasOne<Employee>().WithMany().HasForeignKey(t => t.EmployeeId).OnDelete(DeleteBehavior.Cascade);
 
         // FIX-2 (Part E): Postgres's own system column, no migration needed - a shadow uint property

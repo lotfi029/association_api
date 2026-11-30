@@ -5856,3 +5856,39 @@ Proofs PROGRESS `## SE-4`; runner `prg4` (7 proofs). Migration `SEProgramInsight
 - **AMS0002:** no handler-class pragma. Inventory non-handler list + `ProgramGoodsDonatedHandler.HandleAsync` (system inbox
   reaction); `ProgramIssueReader.GetDonationsAsync` sits in its existing block.
 
+
+## SEC-3 (tokens, cookies, sessions)
+
+Owner decisions (2026-11-30): the refresh token goes in an HttpOnly cookie and the access token stays in memory; a session
+lasts one work day. Plan: the Claude Doc «Security review» (section «Implementation plan»). Branch
+`claude/project-thread-2pbuhv` in both repos; **release API and web together** (the web reads the new contract). Proofs:
+runner `sec3` (9).
+
+- **The refresh token never appears in a response body or a request body.** It is the cookie `ams_rt`
+  (`Hr.Infrastructure/Authentication/AuthCookie`): HttpOnly, SameSite=Strict, Path `/api/auth`, Secure outside Development
+  (and on any HTTPS request), expiring with the token. Login and refresh answer `AuthSessionResponse` (access token, its
+  expiry, `sessionExpiresAt`, `mustChangePassword`); a failed refresh deletes the cookie. `/api/auth/revoke` is gone:
+  `POST /api/auth/logout` (anonymous - it works after the access token expired) deletes the cookie and revokes every token
+  of that session.
+- **Origin rule:** login, refresh and logout refuse a request whose `Origin` is neither the API's own origin nor one of
+  `Cors:AllowedOrigins` (403 `Auth.OriginNotAllowed`). No Origin = a script, allowed (it has no browser cookie). CORS now
+  `AllowCredentials`; Development allows `http://localhost:4200`.
+- **Sessions:** every refresh token row carries `SessionId` and `SessionStartedAt` (migration `HrSecuritySessions`; the
+  backfill revoked every active token, so everyone signs in again once). A token expires at the earlier of now + `Auth:IdleMinutes`
+  (30) and start + `Auth:SessionMaxHours` (10); rotation keeps the session; an expired token is 401 `Auth.SessionExpired`.
+  `JwtSettings:RefreshTokenExpiryDays` is gone. The start is stored to whole seconds (PostgreSQL keeps microseconds).
+- **Login throttle per address** (`LoginThrottle`, raw table `hr.login_throttles`, not an EF entity): `Auth:IpFailureLimit`
+  (30) failures in `Auth:IpFailureWindowMinutes` (15) block that address for the window, with the same
+  `Auth.InvalidCredentials` answer even for the right password. Failures are written through an isolated scope (the
+  decorator rolls back a failure - the H3 rule). Identity lockout still covers each account. The address is
+  `Connection.RemoteIpAddress` after `UseForwardedHeaders` (production trusts the docker network). Pruning drops rows older
+  than a day. A proof uses its own `X-Forwarded-For` (loopback is a trusted proxy) so the suite's logins are never blocked.
+- **No API answer is cached:** every `/api` response gets `Cache-Control: no-store` unless its route set its own header
+  (the letterhead logo keeps `no-cache`). Caddy answers 404 to `/health/ready` from outside (the deploy calls it inside the
+  container).
+- **The seed password is first-boot only:** `AMS_SEED_ADMIN_PASSWORD` is optional in `compose.prod.yml`; the API logs a
+  warning while it is set and the admin exists. Delete it from `.env` after the first boot (`docs/DEPLOY-HOSTINGER.md`).
+- **AMS0002:** Hr handler-class pragmas are now **3** (CreateEmployee, GetMyProfile, ChangePassword); the
+  `RevokeToken` pragma is gone (the logout command carries only the cookie's token, no `EmployeeId`).
+- `rv2` proof 6 reads the cookie. `rv2` proof 4 still posts to the INV2 `stock-entries` route INV3 removed (404) - a
+  pre-existing failure, not SEC-3's.

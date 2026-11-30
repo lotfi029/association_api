@@ -2,7 +2,7 @@
 // failure mode refused or contained, and the legitimate path still working. KPROOF data only.
 
 import { API_URL } from '../../lib/ams-client.mjs';
-import { adminToken, api, dayOffset, eq, fail, log, login, MODE, ok, request, roleUser, sleep, sql, sql1, suite, tempPassword, userToken } from './lib.mjs';
+import { adminToken, api, dayOffset, eq, fail, log, MODE, ok, request, roleUser, sleep, sql, sql1, suite, tempPassword, userToken } from './lib.mjs';
 
 import { newDepartment, newEmployee } from './rvlib.mjs';
 
@@ -120,9 +120,13 @@ export default async function rv2(f) {
   await s.proof(6, 'X-M4 login and refresh limits are separate: login exhausted (429), refresh still 200; login works again after the window', async () => {
     const user = roleUser('Storekeeper');
     await userToken(admin, user); // makes sure the kproof password is set
-    const session = await login(user.userName, await kproofPasswordForProof());
+    const res = await fetch(API_URL + '/api/auth/login', { method: 'POST', headers: { 'Content-Type': 'application/json; charset=utf-8' },
+      body: JSON.stringify({ userNameOrEmail: user.userName, password: await kproofPasswordForProof() }) });
+    const session = { status: res.status, setCookie: res.headers.getSetCookie() };
     if (session.status !== 200) fail(`login for a refresh token -> ${session.status}`);
-    const { refreshToken } = session.data;
+    // SEC-3: the refresh token is the ams_rt cookie, not a body field.
+    const cookie = (session.setCookie ?? []).find((c) => c.startsWith('ams_rt='))?.split(';')[0];
+    if (!cookie) fail('login set no ams_rt cookie');
     let status = 0;
     let tries = 0;
     while (status !== 429 && tries < 15) {
@@ -130,7 +134,7 @@ export default async function rv2(f) {
       tries++;
     }
     eq(status, 429, `login after ${tries} tries`);
-    const refreshed = await rawPost('/api/auth/refresh', { refreshToken });
+    const refreshed = (await fetch(API_URL + '/api/auth/refresh', { method: 'POST', headers: { Cookie: cookie } })).status;
     eq(refreshed, 200, 'refresh while login is exhausted');
     log('  waiting 61 s for the login window to reset (N3)');
     await sleep(61000);

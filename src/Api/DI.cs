@@ -98,9 +98,10 @@ public static class DI
         services.AddCors(corsOptions =>
         {
             string[] allowedOrigins = cfg.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
+            // SEC-3: AllowCredentials so a web app on a listed origin can send the refresh cookie.
             corsOptions.AddPolicy(CorsPolicies.Default, policy =>
                 // RV6: the optional-paging total is readable by the browser (ListResults.TotalCountHeader).
-                policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod().WithExposedHeaders(BuildingBlocks.Web.Results.ListResults.TotalCountHeader, "Content-Disposition", "X-Export-Number", "ETag")); // FC A4: the export file name and number; INV3-W AF-8: a document write's new version
+                policy.WithOrigins(allowedOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials().WithExposedHeaders(BuildingBlocks.Web.Results.ListResults.TotalCountHeader, "Content-Disposition", "X-Export-Number", "ETag")); // FC A4: the export file name and number; INV3-W AF-8: a document write's new version
         });
 
         // RV2 (X-L8): /health stays liveness only; /health/ready also checks the database.

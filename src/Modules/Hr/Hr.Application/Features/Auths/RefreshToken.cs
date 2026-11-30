@@ -28,7 +28,7 @@ internal sealed class RefreshTokenValidator : AbstractValidator<RefreshTokenComm
 /// <b>SEC-1/A3.</b> Also compares <see cref="Domain.Identity.RefreshToken.SecurityStampSnapshot"/>
 /// against the employee's CURRENT stamp and rejects a mismatch - without this, a stolen refresh
 /// token kept minting 15-minute access tokens for the full remaining
-/// <c>JwtOptions.RefreshTokenExpiryDays</c> after the victim changed their password or an admin
+/// refresh token lifetime after the victim changed their password or an admin
 /// reset it, because neither wrote to <c>RefreshTokens</c> and this handler compared no stamp.
 /// </para>
 /// <para>
@@ -69,7 +69,7 @@ internal sealed class RefreshTokenHandler(
     HrDbContext db,
     UserManager<Employee> userManager,
     IJwtProvider jwtProvider,
-    IOptions<JwtOptions> jwtOptions,
+    IOptions<AuthSessionOptions> sessionOptions,
     TimeProvider timeProvider,
     IServiceScopeFactory scopeFactory) : ICommandHandler<RefreshTokenCommand, AuthTokenResponse>
 {
@@ -104,9 +104,11 @@ internal sealed class RefreshTokenHandler(
             return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidRefreshToken);
         }
 
+        // SEC-3: the token's expiry is the earlier of the idle limit and the session's end (one work
+        // day) - either way the session is over and the client signs in again.
         if (token.ExpiresAt <= now)
         {
-            return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidRefreshToken);
+            return Result.Failure<AuthTokenResponse>(AuthErrors.SessionExpired);
         }
 
         Employee? employee = await userManager.FindByIdAsync(token.EmployeeId.ToString());
@@ -145,8 +147,10 @@ internal sealed class RefreshTokenHandler(
         // The rotated token snapshots the freshly-read stamp above, not the presented token's own
         // (necessarily identical, since the mismatch check already passed) - written explicitly
         // rather than copied from `token` so a future reader never has to wonder which one it is.
+        // SEC-3: the rotated token stays in the same session, so it never outlives the sign-in's day.
         (string rawRefreshToken, Domain.Identity.RefreshToken newToken) = RefreshTokenIssuer.Issue(
-            employee.Id, now, jwtOptions.Value.RefreshTokenExpiryDays, employee.SecurityStamp ?? string.Empty);
+            employee.Id, now, sessionOptions.Value, employee.SecurityStamp ?? string.Empty,
+            token.SessionId, token.SessionStartedAt);
         db.RefreshTokens.Add(newToken);
         token.Revoke(now, newToken.Id);
 
@@ -166,6 +170,7 @@ internal sealed class RefreshTokenHandler(
         }
 
         return Result.Success(new AuthTokenResponse(
-            accessToken, accessExpiresAt, rawRefreshToken, newToken.ExpiresAt, employee.MustChangePassword));
+            accessToken, accessExpiresAt, rawRefreshToken, newToken.ExpiresAt,
+            RefreshTokenIssuer.SessionEnd(token.SessionStartedAt, sessionOptions.Value), employee.MustChangePassword));
     }
 }

@@ -47,7 +47,7 @@ internal sealed class LoginHandler(
     HrDbContext db,
     UserManager<Employee> userManager,
     IJwtProvider jwtProvider,
-    IOptions<JwtOptions> jwtOptions,
+    IOptions<AuthSessionOptions> sessionOptions,
     TimeProvider timeProvider,
     IServiceScopeFactory scopeFactory) : ICommandHandler<LoginCommand, AuthTokenResponse>
 {
@@ -61,12 +61,23 @@ internal sealed class LoginHandler(
     public async Task<Result<AuthTokenResponse>> HandleAsync(LoginCommand command, CancellationToken ct = default)
     {
         string input = command.UserNameOrEmail.Trim();
+        DateTimeOffset now = timeProvider.GetUtcNow();
+        AuthSessionOptions options = sessionOptions.Value;
+        string throttleKey = LoginThrottle.KeyFor(command.ClientIp);
+
+        // SEC-3: an address that failed too often is refused with the same answer and the same work.
+        if (await LoginThrottle.IsBlockedAsync(db, throttleKey, now, ct))
+        {
+            _ = new PasswordHasher<object>().VerifyHashedPassword(new object(), DummyPasswordHash, command.Password);
+            return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidCredentials);
+        }
 
         // 1. FR-LOG-001: lookup by UserName or Email.
         Employee? employee = await userManager.FindByNameAsync(input) ?? await userManager.FindByEmailAsync(input);
         if (employee is null)
         {
             _ = new PasswordHasher<object>().VerifyHashedPassword(new object(), DummyPasswordHash, command.Password);
+            await LoginThrottle.RecordFailureAsync(scopeFactory, throttleKey, now, options, ct);
             return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidCredentials);
         }
 
@@ -83,6 +94,7 @@ internal sealed class LoginHandler(
         if (await userManager.IsLockedOutAsync(employee))
         {
             _ = new PasswordHasher<object>().VerifyHashedPassword(new object(), DummyPasswordHash, command.Password);
+            await LoginThrottle.RecordFailureAsync(scopeFactory, throttleKey, now, options, ct);
             return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidCredentials);
         }
 
@@ -94,6 +106,7 @@ internal sealed class LoginHandler(
         if (employee.PasswordHash is null)
         {
             _ = new PasswordHasher<object>().VerifyHashedPassword(new object(), DummyPasswordHash, command.Password);
+            await LoginThrottle.RecordFailureAsync(scopeFactory, throttleKey, now, options, ct);
             return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidCredentials);
         }
 
@@ -108,6 +121,8 @@ internal sealed class LoginHandler(
             {
                 await isolatedUserManager.AccessFailedAsync(isolatedEmployee);
             }
+
+            await LoginThrottle.RecordFailureAsync(scopeFactory, throttleKey, now, options, ct);
 
             return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidCredentials);
         }
@@ -132,7 +147,6 @@ internal sealed class LoginHandler(
         // same recoverable shape an admin-issued temporary password already has. Refusing it here
         // left no way back: /change-password itself requires authentication, so a password that
         // expired on its own could brick the account short of an admin reset.
-        DateTimeOffset now = timeProvider.GetUtcNow();
         int maxAgeDays = await ReadPasswordMaxAgeDaysAsync(ct);
         if (maxAgeDays > 0 && employee.PasswordChangedAt is { } changedAt
             && (now - changedAt).TotalDays >= maxAgeDays)
@@ -148,14 +162,19 @@ internal sealed class LoginHandler(
         IList<string> roles = await userManager.GetRolesAsync(employee);
         (string accessToken, DateTimeOffset accessExpiresAt) = await jwtProvider.GenerateTokenAsync(employee, roles, ct);
 
+        // SEC-3: a sign-in starts a new session (one work day at most). The start is kept to whole
+        // seconds so the session end reads the same after a round trip through the database
+        // (PostgreSQL stores microseconds, .NET ticks are 100 ns).
+        DateTimeOffset sessionStart = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerSecond));
         (string rawRefreshToken, RefreshToken refreshToken) = RefreshTokenIssuer.Issue(
-            employee.Id, now, jwtOptions.Value.RefreshTokenExpiryDays, employee.SecurityStamp ?? string.Empty);
+            employee.Id, now, options, employee.SecurityStamp ?? string.Empty, Guid.CreateVersion7(), sessionStart);
         db.RefreshTokens.Add(refreshToken);
 
         await db.SaveChangesAsync(ct);
 
         return Result.Success(new AuthTokenResponse(
-            accessToken, accessExpiresAt, rawRefreshToken, refreshToken.ExpiresAt, employee.MustChangePassword));
+            accessToken, accessExpiresAt, rawRefreshToken, refreshToken.ExpiresAt,
+            RefreshTokenIssuer.SessionEnd(sessionStart, options), employee.MustChangePassword));
     }
 
     private async Task<int> ReadPasswordMaxAgeDaysAsync(CancellationToken ct)

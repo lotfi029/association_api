@@ -32,6 +32,7 @@ import wa from './wa.mjs';
 import csv1 from './csv1.mjs';
 import rv1 from './rv1.mjs';
 import rv2 from './rv2.mjs';
+import sec3 from './sec3.mjs';
 import rv3 from './rv3.mjs';
 import rv4 from './rv4.mjs';
 import rv5 from './rv5.mjs';
@@ -81,7 +82,7 @@ export const RETIRED = {
   kxf6: 'extras follow-ups on orders: /api/kitchen/extras/*',
 };
 
-const RUNNERS = { ds, fin1, fin2, fin3, fin4, fin5, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin13, fin14, fin15, wa, csv1, rv1, rv2, rv3, rv4, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, spm, prg1, prg2, prg3, prg4, inv2, cat, uom, rvf, rvl, fixs1, fixid };
+const RUNNERS = { ds, fin1, fin2, fin3, fin4, fin5, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin13, fin14, fin15, wa, csv1, rv1, rv2, rv3, rv4, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, spm, prg1, prg2, prg3, prg4, inv2, cat, uom, rvf, rvl, fixs1, fixid, sec3 };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (RETIRED[n]) throw new Error(`runner ${n} is retired (KV2): ${RETIRED[n]}`);

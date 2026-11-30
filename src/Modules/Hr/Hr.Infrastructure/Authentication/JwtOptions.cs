@@ -17,7 +17,4 @@ internal sealed class JwtOptions
 
     [Required]
     public int ExpiryMinutes { get; init; } = 15;
-
-    [Required]
-    public int RefreshTokenExpiryDays { get; init; } = 14;
 }
