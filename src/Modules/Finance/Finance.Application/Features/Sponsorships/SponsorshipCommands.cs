@@ -3,6 +3,7 @@ using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
 using Finance.Application.Features.Lookups;
+using Finance.Application.Features.Programs;
 using Finance.Application.Features.SponsorMonth;
 using Finance.Contracts;
 using Finance.Contracts.Sponsorships;
@@ -312,6 +313,7 @@ internal sealed class ActivateSponsorshipHandler(
             }
 
             await db.SaveChangesAsync(ct);
+            await ProgramLinks.SyncAsync(db, s, OrganizationCalendar.Today(timeProvider), Guid.Parse(currentUser.UserId!), timeProvider, ct);
             return Result.Success();
         }
 
@@ -393,7 +395,13 @@ internal sealed class AmendSponsorshipHandler(FinanceDbContext db, IFundContext 
         if (state.Sponsorship.IsMonthly)
         {
             // SPM (M4): a Monthly sponsorship never runs the installment logic.
-            return await MonthlyLifecycle.AmendAsync(db, state.Sponsorship, command.Amount, command.EffectiveDate, MonthlyUser.Id(currentUser), timeProvider, ct);
+            Result monthly = await MonthlyLifecycle.AmendAsync(db, state.Sponsorship, command.Amount, command.EffectiveDate, MonthlyUser.Id(currentUser), timeProvider, ct);
+            if (monthly.IsSuccess)
+            {
+                await ProgramLinks.SyncAsync(db, state.Sponsorship, OrganizationCalendar.Today(timeProvider), MonthlyUser.Id(currentUser), timeProvider, ct);
+            }
+
+            return monthly;
         }
 
         Sponsorship s = state.Sponsorship;
@@ -472,7 +480,13 @@ internal sealed class SuspendSponsorshipHandler(FinanceDbContext db, IFundContex
         if (state.Sponsorship.IsMonthly)
         {
             // SPM (M4): a Monthly sponsorship never runs the installment logic.
-            return await MonthlyLifecycle.PauseAsync(db, state.Sponsorship, command.FromDate, MonthlyUser.Id(currentUser), timeProvider, ct);
+            Result monthly = await MonthlyLifecycle.PauseAsync(db, state.Sponsorship, command.FromDate, MonthlyUser.Id(currentUser), timeProvider, ct);
+            if (monthly.IsSuccess)
+            {
+                await ProgramLinks.SyncAsync(db, state.Sponsorship, OrganizationCalendar.Today(timeProvider), MonthlyUser.Id(currentUser), timeProvider, ct);
+            }
+
+            return monthly;
         }
 
         if (state.Sponsorship.Status != SponsorshipStatus.Active)
@@ -508,7 +522,13 @@ internal sealed class ResumeSponsorshipHandler(FinanceDbContext db, IFundContext
         if (state.Sponsorship.IsMonthly)
         {
             // SPM (M4): a Monthly sponsorship never runs the installment logic.
-            return await MonthlyLifecycle.ResumeAsync(db, state.Sponsorship, command.Month ?? MonthlyLifecycle.Today(timeProvider), ct);
+            Result monthly = await MonthlyLifecycle.ResumeAsync(db, state.Sponsorship, command.Month ?? MonthlyLifecycle.Today(timeProvider), ct);
+            if (monthly.IsSuccess)
+            {
+                await ProgramLinks.SyncAsync(db, state.Sponsorship, OrganizationCalendar.Today(timeProvider), null, timeProvider, ct);
+            }
+
+            return monthly;
         }
 
         if (state.Sponsorship.Status != SponsorshipStatus.Suspended)
@@ -561,7 +581,13 @@ internal sealed class CancelSponsorshipHandler(FinanceDbContext db, IFundContext
         if (state.Sponsorship.IsMonthly)
         {
             // SPM (M4): a Monthly sponsorship never runs the installment logic.
-            return await MonthlyLifecycle.CancelAsync(db, state.Sponsorship, command.Reason, command.LastMonth ?? MonthlyLifecycle.Today(timeProvider), MonthlyUser.Id(currentUser), timeProvider, ct);
+            Result monthly = await MonthlyLifecycle.CancelAsync(db, state.Sponsorship, command.Reason, command.LastMonth ?? MonthlyLifecycle.Today(timeProvider), MonthlyUser.Id(currentUser), timeProvider, ct);
+            if (monthly.IsSuccess)
+            {
+                await ProgramLinks.SyncAsync(db, state.Sponsorship, OrganizationCalendar.Today(timeProvider), MonthlyUser.Id(currentUser), timeProvider, ct);
+            }
+
+            return monthly;
         }
 
         if (state.Sponsorship.Status is SponsorshipStatus.Completed or SponsorshipStatus.Cancelled)
@@ -613,7 +639,13 @@ internal sealed class CompleteSponsorshipHandler(FinanceDbContext db, IFundConte
         if (state.Sponsorship.IsMonthly)
         {
             // SPM (M4): a Monthly sponsorship never runs the installment logic.
-            return await MonthlyLifecycle.EndAsync(db, state.Sponsorship, command.Reason, command.LastMonth ?? MonthlyLifecycle.Today(timeProvider), MonthlyUser.Id(currentUser), timeProvider, ct);
+            Result monthly = await MonthlyLifecycle.EndAsync(db, state.Sponsorship, command.Reason, command.LastMonth ?? MonthlyLifecycle.Today(timeProvider), MonthlyUser.Id(currentUser), timeProvider, ct);
+            if (monthly.IsSuccess)
+            {
+                await ProgramLinks.SyncAsync(db, state.Sponsorship, OrganizationCalendar.Today(timeProvider), MonthlyUser.Id(currentUser), timeProvider, ct);
+            }
+
+            return monthly;
         }
 
         if (state.Sponsorship.Status is not (SponsorshipStatus.Active or SponsorshipStatus.Suspended))

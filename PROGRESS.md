@@ -20106,3 +20106,95 @@ stamp (I2 working); fixid now refreshes the fixture token.
   Monthly figures rows of their own.
 - **The sponsorship dashboard (`/sponsorships/dashboard`)** is unchanged (legacy builder): not in the plan's list.
 - **K2 (printable line card) is web-only.**
+
+## SE-1 — sponsorship engine phase 1: programs, commitments, enrollments (2026-11-29)
+
+Branch `claude/project-thread-gwv6a0`, plan «خطة محرك الكفالات» with the owner's answers and the 16 approved
+recommendations. Migration `SEPrograms` (Finance): `fin.Programs`, `ProgramItems`, `ProgramSponsors`, `ProgramEnrollments`,
+`EnrollmentShares`, `ProgramEvents` (insert-only), sequence `prg`; it links every existing Model-2 sponsorship to its fund's
+default program. Permissions `Finance.Programs.View/Manage/Enroll/Orders/Approve` - catalog 203.
+
+### Checks
+
+`dotnet build -warnaserror` 0; `format-check.sh` exit 0; `check-resx` 0 missing. **Positive control:** AMS0002 fired on
+`GetProgramsHandler` with its only `ApplyFundScope` removed (`ProgramQueries.cs` 26,47); restored, green. (Removing one of two
+gates in `GetProgramHandler` built clean - per-method presence, as recorded in KV2-K2.)
+
+### Proofs
+
+`prg1` 7/7 (lifecycle + history; commitments and duplicate sponsor; shares over 100 % → 400, target → wait, activating over
+the target → 409 `Program.TargetReached` - a gap found by this proof and fixed; exit with ReduceSponsor; a monthly sponsorship
+creates the default program with a linked commitment + 100 % share, linked rows refuse direct edits, suspend / cancel follow;
+close needs a reason, a closed program refuses writes; Storekeeper 403). `spm` 17/17 (the monthly model unchanged).
+`fam`: A2.6, A4.3-A4.6, A4.8 fail on this branch AND are stale against master - A4.3/A4.4 call
+`/families/{id}/beneficiaries/move` (the route is `/members/move`), A4.5/A4.6 the INV2 stock-entry routes INV3 removed; A4.8
+waits on an outbox row the failed move never wrote. Not caused by SE-1.
+
+## SE-2 — sponsorship engine phase 2: support entries and the due list (2026-11-29)
+
+Branch `claude/project-thread-gwv6a0`. Migration `SESupportEntries` (Finance): `fin.SupportEntries` (CHECKs on kind/shape,
+frequency, status, dates; xmin) and `CK_ProgramEvents_Kind` widened to 1..23. Routes under `/api/finance/programs/{id}`:
+`GET|POST /entries`, `PUT /entries/{entryId}`, `POST /entries/{entryId}/{pause|resume|end}` (Enroll), `GET /due` (View).
+8 new error codes, ar + en (`check-resx`: Finance 219 codes, 0 missing).
+
+Proofs `prg2` 8/8 (run 2026-11-29 on ams_modular):
+- 1 Monthly from 2027-01-31 gives 01-31, 02-28, 03-31, 04-30; Weekly 01-04 to 01-31 gives four rows; OneTime once; a OneTime
+  end date → 400 `Program.DatesInvalid`; a 368-day range → 400 `Program.DueRangeInvalid`.
+- 2 order: rank 1, rank 3 urgent line, rank 3 (earlier date), no priority.
+- 3 cash 250 in the fund (= psql), three monthly 100 rows → available/shortage 250/0, 150/0, 50/50.
+- 4 stock 10 (psql), weekly 4 → 10/0, 6/0, 2/2, 0/4; value 4 × 12.5 = 50; totals 16/10/6/200; 1.5 on a whole unit → 400
+  `Program.QuantityMustBeWhole`; another program's item → 404 `Program.ItemNotFound`.
+- 5 another family's need line → 409 `Program.EntryNeedLineInvalid`; the line with a running entry → 409 `NeedLine.HasLiveUsage`.
+- 6 pause removes the rows, resume returns them; end → Ended, end date today, then edit → 409 `Program.EntryInvalidTransition`;
+  lead time 5 lists the row due in 3 days, not the one in 20; exit ends both entries.
+- 7 a monthly sponsorship's enrollment → 409 `Program.EnrollmentLinked`.
+- 8 Storekeeper 403 on entries and on the due list.
+
+prg1 re-run after the change: 8/8. rvf: the Finance proofs (1.x, 2.x) pass; 3.x and 4.x fail as before SE (INV2 routes INV3 removed). format-check and check-readiness-lock clean. Build `-warnaserror` clean, `format-check` clean.
+
+
+## SE-3 — sponsorship engine phase 3: orders, money in, the late-sponsor rule, delivery (2026-11-29)
+
+Branch `claude/project-thread-gwv6a0`. Migration `SEProgramOrders` (Finance): `fin.ProgramOrders` (`PGO_`, `fin.pgo_number_seq`),
+`fin.ProgramOrderLines`, `fin.ProgramOrderCharges`; `fin.FinancialTransactions` gains `ProgramId` and `ProgramOrderLineId`.
+Routes under `/api/finance/programs/{id}`: `GET /funding`, `POST /contributions`, `GET|POST /orders`, `POST /orders/emergency`,
+`GET /orders/{orderId}`, `POST /orders/{orderId}/{approve|cancel}`, `POST /orders/{orderId}/lines/{lineId}/delivery` (multipart),
+`GET /orders/{orderId}/lines/{lineId}/proof`. Event `ProgramGoodsIssueRequested` (Inventory.Contracts) and its inbox handler.
+New error codes ar + en (`check-resx`: Finance 242 codes, 1 exempt, 0 missing). AMS0002 watched set + `ProgramOrder`.
+
+Proofs `prg3` 9/9 (run 2026-11-29 on ams_modular):
+- 1 funding: sponsor A contributed 150 (balance 150), the pool's in/out.
+- 2 an order over three rows: lines and charges (A paid 100 of its share, B late → debt 100 advanced by the pool); balances A 50,
+  B −100; out/pool 300/300; picking the same row again → 409 `Program.OrderRowTaken`.
+- 3 a row the pool can't advance → 409 `Program.OrderRowHeld`.
+- 4 approve by the preparer → 409 `Program.OrderSelfApproval`; no account → 400 `Program.AccountRequired`; approval writes 3
+  PendingApproval expenses; one rejected → money out 200.
+- 5 delivery: unpaid line → 409 `Program.NotPaidYet`; no proof → 400 `Program.ProofRequired`; NotReceived without a note → 400;
+  delivered 204, proof downloads, again → 409 `Program.LineConfirmed`; all three → order Completed.
+- 6 emergency: no reason → 400; with one 201, funding Pool 50; cancel.
+- 7 goods order: unit value 12 → 9 at approval; the outbox makes a Draft family SI; submit it; stock 10 → 7; delivered; Completed.
+- 8 cancel frees the rows; close with a Prepared order → 409 `Program.HasOpenOrders`, then 204 once cancelled.
+- 9 gates: Storekeeper 403; the accountant (no `Programs.Approve`) 403 on approve.
+
+
+## SE-4 — sponsorship engine phase 4: in-kind supply, statement, reminders, forecast, dashboard, timeline (2026-11-29)
+
+Branch `claude/project-thread-gwv6a0`. Migration `SEProgramInsight` (Finance): `fin.ProgramGoodsContributions` (two indexes);
+`CK_ProgramEvents_Kind` widened to 31 (`GoodsContributionRecorded`). Routes under `/api/finance/programs`:
+`POST|GET /{id}/goods-contributions`, `GET /{id}/sponsors/{commitmentId}/statement?from&to&hideNames`, `GET /{id}/reminders?month`,
+`GET /{id}/forecast?months`, `GET /{id}/dashboard`, `GET /families/{familyId}/timeline?programId`. Event `ProgramGoodsDonated`
+(Inventory.Contracts) and its inbox handler (a Draft Donation PR). New codes ar + en: `Program.UnitValueRequired`,
+`Program.StatementRangeInvalid`, `Program.ForecastRangeInvalid` (`check-resx`: Finance 245 codes, 0 missing).
+
+Proofs `prg4` 7/7 (run 2026-11-29 on ams_modular):
+- 1 supply: a sponsor not on the program → 409; 12 × 3 = 36, Pending; the outbox makes one Draft Donation PR; submitting it →
+  Counted, stock 3.
+- 2 statement: required 100, cash 60, goods 36, paid 96, difference/running −4; hidden names read «أسرة 1»; a range over 24
+  months → 400.
+- 3 reminders: sponsor A 100/96, remaining 4, 1 month behind; sponsor B 0/0.
+- 4 forecast: next month committed 180, this month's cash 50; months 7 and 0 → 400.
+- 5 dashboard: enrollments, committed 180, cash 140, goods 36, collected 176, the next-30-days due list.
+- 6 family timeline: enrolled, support, newest first.
+- 7 gates: Storekeeper 403 on every read.
+
+prg1/prg2/prg3 re-run after the change: 8/8, 8/8, 9/9. Build `-warnaserror` clean, `dotnet format` applied.

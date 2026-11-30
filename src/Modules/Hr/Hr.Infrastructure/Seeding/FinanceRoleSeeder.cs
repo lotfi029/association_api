@@ -21,6 +21,7 @@ internal static class FinanceRoleSeeder
     private const string SeedMarkerV1 = "Seed.FinanceRolesV1";
     private const string SeedMarkerV2 = "Seed.FinanceRolesV2";
     private const string SeedMarkerV3 = "Seed.FinanceRolesV3";
+    private const string SeedMarkerV4 = "Seed.FinanceRolesV4";
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
@@ -29,6 +30,44 @@ internal static class FinanceRoleSeeder
         await SeedV1Async(db, roleManager, registry, timeProvider, ct);
         await SeedV2Async(db, roleManager, registry, timeProvider, ct);
         await SeedV3Async(db, roleManager, registry, timeProvider, ct);
+        await SeedV4Async(db, roleManager, registry, timeProvider, ct);
+    }
+
+    /// <summary>
+    /// SE-1 (sponsor engine), marker <c>Seed.FinanceRolesV4</c>, once: FinanceManager gets the five Finance.Programs.*
+    /// permissions; Accountant gets View, Enroll and Orders (he prepares, the manager approves - maker-checker). On a fresh
+    /// database V1's registry filter already gave FinanceManager all five, so V4 adds nothing to it there. A renamed or
+    /// deleted role is skipped.
+    /// </summary>
+    private static async Task SeedV4Async(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == SeedMarkerV4, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await roleManager.FindByNameAsync(FinanceRoleNames.FinanceManager) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(
+                db, roleManager,
+                ["Finance.Programs.View", "Finance.Programs.Manage", "Finance.Programs.Enroll", "Finance.Programs.Orders", "Finance.Programs.Approve"],
+                FinanceRoleNames.FinanceManager, registry, ct);
+        }
+
+        if (await roleManager.FindByNameAsync(FinanceRoleNames.Accountant) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(
+                db, roleManager, ["Finance.Programs.View", "Finance.Programs.Enroll", "Finance.Programs.Orders"],
+                FinanceRoleNames.Accountant, registry, ct);
+        }
+
+        db.Settings.Add(Setting.Seed(
+            SeedMarkerV4, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            "SE-1: present means the Finance roles were granted Finance.Programs.* once.").ValueOrThrow());
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     /// <summary>

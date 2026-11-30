@@ -9,7 +9,7 @@ internal sealed class FamilyDirectory(BeneficiariesDbContext db) : IFamilyDirect
     public async Task<IReadOnlyList<FamilyRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
         await WithCaseTypesAsync(await db.Families.AsNoTracking()
             .Where(b => ids.Contains(b.Id))
-            .Select(b => new Row(b.Id, b.FamilyNumber, b.NameAr, b.IsActive, b.Status == Domain.FamilyStatus.Suspended, b.Phone))
+            .Select(b => new Row(b.Id, b.FamilyNumber, b.NameAr, b.IsActive, b.Status == Domain.FamilyStatus.Suspended, b.Phone, b.PriorityId, b.NetIncome))
             .ToListAsync(ct), ct);
 
     /// <summary>BS-A2: any match among the beneficiary's case types.</summary>
@@ -36,7 +36,7 @@ internal sealed class FamilyDirectory(BeneficiariesDbContext db) : IFamilyDirect
         return await WithCaseTypesAsync(await beneficiaries
             .OrderBy(b => b.NameAr).ThenBy(b => b.Id)
             .Take(take)
-            .Select(b => new Row(b.Id, b.FamilyNumber, b.NameAr, b.IsActive, b.Status == Domain.FamilyStatus.Suspended, b.Phone))
+            .Select(b => new Row(b.Id, b.FamilyNumber, b.NameAr, b.IsActive, b.Status == Domain.FamilyStatus.Suspended, b.Phone, b.PriorityId, b.NetIncome))
             .ToListAsync(ct), ct);
     }
 
@@ -78,7 +78,22 @@ internal sealed class FamilyDirectory(BeneficiariesDbContext db) : IFamilyDirect
         return current;
     }
 
-    private sealed record Row(Guid Id, string Number, string FullNameAr, bool IsActive, bool IsSuspended, string? Phone);
+    public async Task<IReadOnlyDictionary<Guid, PriorityRef>> GetPrioritiesAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default)
+    {
+        if (familyIds.Count == 0)
+        {
+            return new Dictionary<Guid, PriorityRef>();
+        }
+
+        var rows = await (
+            from f in db.Families.AsNoTracking()
+            join p in db.BeneficiaryPriorities.AsNoTracking() on f.PriorityId equals p.Id
+            where familyIds.Contains(f.Id)
+            select new { f.Id, PriorityId = p.Id, p.NameAr, p.Rank, p.ColorToken }).ToListAsync(ct);
+        return rows.ToDictionary(r => r.Id, r => new PriorityRef(r.PriorityId, r.NameAr, r.Rank, r.ColorToken));
+    }
+
+    private sealed record Row(Guid Id, string Number, string FullNameAr, bool IsActive, bool IsSuspended, string? Phone, Guid? PriorityId, decimal NetIncome);
 
     /// <summary>One query for the rows' case-type ids (BS-A2), whatever the row count.</summary>
     private async Task<IReadOnlyList<FamilyRef>> WithCaseTypesAsync(List<Row> rows, CancellationToken ct)
@@ -89,6 +104,6 @@ internal sealed class FamilyDirectory(BeneficiariesDbContext db) : IFamilyDirect
                 .Select(l => new { l.FamilyId, l.CaseTypeId })
                 .ToListAsync(ct))
             .ToLookup(l => l.FamilyId, l => l.CaseTypeId);
-        return [.. rows.Select(r => new FamilyRef(r.Id, r.Number, r.FullNameAr, r.IsActive, [.. links[r.Id].Order()], r.IsSuspended, r.Phone))];
+        return [.. rows.Select(r => new FamilyRef(r.Id, r.Number, r.FullNameAr, r.IsActive, [.. links[r.Id].Order()], r.IsSuspended, r.Phone, r.PriorityId, r.NetIncome))];
     }
 }

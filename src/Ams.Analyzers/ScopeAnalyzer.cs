@@ -121,6 +121,9 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         // asset / posting. Checked for a simple-name collision before adding (grep over src/): none.
         "Loan", "LoanInstallment", "LoanAllocation", "ContactLog", "SimpleEntry", "FixedAsset", "AssetDepreciation",
         "PayrollPosting", "PayrollPostingLine",
+        // SE-1 (sponsor engine): programs and their sponsors and enrollments are fund-scoped (by the program's FundId).
+        // Checked for a simple-name collision before adding (grep over src/): none.
+        "SupportProgram", "ProgramSponsor", "ProgramEnrollment", "ProgramOrder",
         // KX (FR-017, exec review R5): extra materials are kitchen-scoped (by KitchenId), with the approver's org-wide
         // read through KitchenApprovalScope. Checked for a simple-name collision before adding (grep over src/): none.
         "ProductionExtra",

@@ -13,10 +13,11 @@ public enum NeedLineCheck
 }
 
 /// <summary>A need line as Inventory sees it (ids, numbers, status). <see cref="CategoryNameAr"/> is withheld (null) for a
-/// sensitive line when the caller lacks Members.Health. Never copied into events or family events (D15).</summary>
+/// sensitive line when the caller lacks Members.Health. Never copied into events or family events (D15).
+/// SE-2: <see cref="IsUrgent"/> is the line's own priority (Urgent) - the program due list puts urgent lines first.</summary>
 public sealed record NeedLineRef(
     Guid Id, Guid NeedId, string NeedNumber, Guid FamilyId, Guid? BeneficiaryId, string? CategoryNameAr, string Status, bool IsOneTime,
-    bool IsSensitive);
+    bool IsSensitive, bool IsUrgent = false);
 
 /// <summary>
 /// LR (plan §7.1): the minimal need-line read the lending target guard and the need-line links need, because the BEN
@@ -29,6 +30,10 @@ public interface INeedLineDirectory
     Task<NeedLineCheck> CheckAsync(Guid lineId, Guid familyId, bool includeSensitive, CancellationToken ct = default);
 
     Task<IReadOnlyList<NeedLineRef>> GetAsync(IReadOnlyCollection<Guid> lineIds, bool includeSensitive, CancellationToken ct = default);
+
+    /// <summary>SE-2: a family's open lines (Open, Waiting, InProgress), newest need first. Sensitive lines only with
+    /// <paramref name="includeSensitive"/> (left out otherwise, never named).</summary>
+    Task<IReadOnlyList<NeedLineRef>> GetOpenForFamilyAsync(Guid familyId, bool includeSensitive, CancellationToken ct = default);
 }
 
 /// <summary>RVF (H5): one module's documents that point at a need line. <see cref="Numbers"/> = every status (a delete is

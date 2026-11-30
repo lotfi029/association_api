@@ -38,14 +38,20 @@ public interface IFamilyDirectory
     /// <c>MergedIntoId</c> chain. Finance's move handler retargets to this, so a move processed after the target was merged
     /// still lands on the surviving family, never on an inactive merged one.</summary>
     Task<Guid> ResolveSurvivingFamilyAsync(Guid familyId, CancellationToken ct = default);
+
+    /// <summary>SE-2: each family's priority (name, rank, colour), read live - a family with none is left out. One query.</summary>
+    Task<IReadOnlyDictionary<Guid, PriorityRef>> GetPrioritiesAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default);
 }
 
 /// <summary>BS-A2: <see cref="CaseTypeIds"/> replaces the single <c>CaseTypeId</c> (no consumer read it).</summary>
 /// <summary>FC A1: <see cref="IsActive"/> is false only for an Inactive family (refused for new links); <see cref="IsSuspended"/>
 /// is the pickers' warning flag («موقوفة» - still allowed).</summary>
 /// <summary>LR-FIX-1: <see cref="Phone"/> is the household's own phone (the lending dashboard's «اتصل»).</summary>
+/// <summary>SE-1: <see cref="PriorityId"/> and <see cref="NetIncome"/> (the stored net monthly income) feed a sponsor
+/// program's eligibility check; Finance only compares them, it never shows the income.</summary>
 public sealed record FamilyRef(
-    Guid Id, string Number, string FullNameAr, bool IsActive, IReadOnlyList<Guid> CaseTypeIds, bool IsSuspended = false, string? Phone = null);
+    Guid Id, string Number, string FullNameAr, bool IsActive, IReadOnlyList<Guid> CaseTypeIds, bool IsSuspended = false, string? Phone = null,
+    Guid? PriorityId = null, decimal? NetIncome = null);
 
 /// <summary>FAM-A2: a member as another module sees it. <see cref="FamilyId"/> is the member's CURRENT family (members
 /// move - plan §4.4); <see cref="IsActive"/> is the member's own status (Active), not the family's.</summary>

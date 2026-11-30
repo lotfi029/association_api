@@ -2761,4 +2761,193 @@
   <data name="Delete.TokenRequired" xml:space="preserve">
     <value>راجع معاينة الحذف أولًا - رمز المعاينة مطلوب لإتمام الحذف.</value>
   </data>
+  <data name="Program.NotFound" xml:space="preserve">
+    <value>البرنامج غير موجود أو خارج صناديقك.</value>
+  </data>
+  <data name="Program.InvalidTransition" xml:space="preserve">
+    <value>حالة البرنامج لا تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Program.Closed" xml:space="preserve">
+    <value>البرنامج مغلق.</value>
+  </data>
+  <data name="Program.NameTaken" xml:space="preserve">
+    <value>يوجد برنامج آخر بهذا الاسم.</value>
+  </data>
+  <data name="Program.DatesInvalid" xml:space="preserve">
+    <value>تاريخ النهاية قبل تاريخ البداية.</value>
+  </data>
+  <data name="Program.NoSupportKind" xml:space="preserve">
+    <value>اختر نوع الدعم: مال أو عيني أو الاثنين.</value>
+  </data>
+  <data name="Program.FundLocked" xml:space="preserve">
+    <value>لا يمكن تغيير صندوق البرنامج بعد إضافة كفلاء أو مستفيدين.</value>
+  </data>
+  <data name="Program.HasOpenWork" xml:space="preserve">
+    <value>ما زال في البرنامج كفلاء أو مستفيدون نشطون.</value>
+  </data>
+  <data name="Program.ActivateIncomplete" xml:space="preserve">
+    <value>برنامج الدعم العيني يحتاج صنفًا واحدًا على الأقل قبل التفعيل.</value>
+  </data>
+  <data name="Program.ItemNotFound" xml:space="preserve">
+    <value>الصنف غير موجود في هذا البرنامج.</value>
+  </data>
+  <data name="Program.ItemDuplicate" xml:space="preserve">
+    <value>الصنف موجود بالفعل في هذا البرنامج.</value>
+  </data>
+  <data name="Program.ItemInvalid" xml:space="preserve">
+    <value>الصنف غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Program.WarehouseInvalid" xml:space="preserve">
+    <value>المخزن غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Program.GoodsNotSupported" xml:space="preserve">
+    <value>البرنامج لا يقدم دعمًا عينيًا.</value>
+  </data>
+  <data name="Program.SponsorNotFound" xml:space="preserve">
+    <value>التزام الكفيل غير موجود.</value>
+  </data>
+  <data name="Program.SponsorDuplicate" xml:space="preserve">
+    <value>للكفيل التزام نشط بالفعل في هذا البرنامج.</value>
+  </data>
+  <data name="Program.CommitmentInvalidTransition" xml:space="preserve">
+    <value>حالة الالتزام لا تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Program.CommitmentLinked" xml:space="preserve">
+    <value>هذا الالتزام يتبع كفالة شهرية — عدّله من الكفالة.</value>
+  </data>
+  <data name="Program.EnrollmentNotFound" xml:space="preserve">
+    <value>التسجيل غير موجود.</value>
+  </data>
+  <data name="Program.AlreadyEnrolled" xml:space="preserve">
+    <value>المستفيد (أو الفرد) مسجل بالفعل في هذا البرنامج.</value>
+  </data>
+  <data name="Program.EnrollmentInvalidTransition" xml:space="preserve">
+    <value>حالة التسجيل لا تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Program.FamilyInactive" xml:space="preserve">
+    <value>المستفيد غير نشط.</value>
+  </data>
+  <data name="Program.MemberNotInFamily" xml:space="preserve">
+    <value>الفرد ليس فردًا نشطًا في هذه الأسرة.</value>
+  </data>
+  <data name="Program.NotEligible" xml:space="preserve">
+    <value>المستفيد لا يحقق شروط البرنامج.</value>
+  </data>
+  <data name="Program.SharesOverHundred" xml:space="preserve">
+    <value>مجموع حصص الكفلاء أكثر من 100%.</value>
+  </data>
+  <data name="Program.ShareSponsorInvalid" xml:space="preserve">
+    <value>إحدى الحصص لكفيل ليس له التزام نشط في هذا البرنامج.</value>
+  </data>
+  <data name="Program.ShareDuplicate" xml:space="preserve">
+    <value>الكفيل مذكور مرتين في الحصص.</value>
+  </data>
+  <data name="Program.EnrollmentLinked" xml:space="preserve">
+    <value>هذا التسجيل يتبع كفالة شهرية — عدّله من الكفالة.</value>
+  </data>
+  <data name="Program.TargetReached" xml:space="preserve">
+    <value>بلغ البرنامج العدد المستهدف من المستفيدين - أخرج مستفيدًا أو ارفع العدد المستهدف أولًا.</value>
+  </data>
+  <data name="Program.EntryNotFound" xml:space="preserve">
+    <value>بند الدعم غير موجود.</value>
+  </data>
+  <data name="Program.EntryInvalidTransition" xml:space="preserve">
+    <value>حالة بند الدعم لا تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Program.CashNotSupported" xml:space="preserve">
+    <value>البرنامج لا يقدم دعمًا نقديًا.</value>
+  </data>
+  <data name="Program.EntryEnrollmentNotLive" xml:space="preserve">
+    <value>خرج المستفيد من البرنامج - لا يمكن تعديل دعمه.</value>
+  </data>
+  <data name="Program.EntryNeedLineInvalid" xml:space="preserve">
+    <value>بند الاحتياج ليس بندًا مفتوحًا لهذا المستفيد.</value>
+  </data>
+  <data name="Program.DueRangeInvalid" xml:space="preserve">
+    <value>اختر فترة لا تزيد على 366 يومًا.</value>
+  </data>
+  <data name="Program.QuantityMustBeWhole" xml:space="preserve">
+    <value>وحدة الصنف لا تقبل إلا أعدادًا صحيحة.</value>
+  </data>
+  <data name="Program.DueTooLarge" xml:space="preserve">
+    <value>الفترة تحتوي على عدد كبير جدًا من المستحقات - اختر فترة أقصر.</value>
+  </data>
+  <data name="Program.OrderNotFound" xml:space="preserve">
+    <value>الأمر غير موجود.</value>
+  </data>
+  <data name="Program.OrderInvalidTransition" xml:space="preserve">
+    <value>حالة الأمر لا تسمح بهذا الإجراء.</value>
+  </data>
+  <data name="Program.OrderSelfApproval" xml:space="preserve">
+    <value>يعتمد الأمرَ شخصٌ غير من أعدّه.</value>
+  </data>
+  <data name="Program.OrderEmpty" xml:space="preserve">
+    <value>اختر صفًا مستحقًا واحدًا على الأقل.</value>
+  </data>
+  <data name="Program.OrderTooLarge" xml:space="preserve">
+    <value>الأمر الواحد يحمل 500 صف على الأكثر.</value>
+  </data>
+  <data name="Program.OrderRowInvalid" xml:space="preserve">
+    <value>أحد الصفوف المختارة ليس استحقاقًا ظاهرًا لبند دعم نشط.</value>
+  </data>
+  <data name="Program.OrderRowTaken" xml:space="preserve">
+    <value>أحد الصفوف المختارة موجود في أمر آخر.</value>
+  </data>
+  <data name="Program.OrderKindMismatch" xml:space="preserve">
+    <value>كل صفوف الأمر يجب أن تكون من نوعه (نقدي أو عيني).</value>
+  </data>
+  <data name="Program.OrderRowHeld" xml:space="preserve">
+    <value>لا يمكن تمويل أحد الصفوف الآن: الكافل لم يسدد ورصيد البرنامج العام لا يكفي، أو المخزون غير كافٍ.</value>
+  </data>
+  <data name="Program.ReasonRequired" xml:space="preserve">
+    <value>السبب مطلوب.</value>
+  </data>
+  <data name="Program.NotActive" xml:space="preserve">
+    <value>البرنامج غير نشط.</value>
+  </data>
+  <data name="Program.EnrollmentNotActive" xml:space="preserve">
+    <value>تسجيل المستفيد غير نشط.</value>
+  </data>
+  <data name="Program.AccountFundMismatch" xml:space="preserve">
+    <value>الحساب تابع لصندوق غير صندوق البرنامج.</value>
+  </data>
+  <data name="Program.SponsorNotOnProgram" xml:space="preserve">
+    <value>هذا الكافل ليس له التزام في البرنامج.</value>
+  </data>
+  <data name="Program.HasOpenOrders" xml:space="preserve">
+    <value>للبرنامج أوامر لم تكتمل أو تُلغَ بعد.</value>
+  </data>
+  <data name="Program.LineNotFound" xml:space="preserve">
+    <value>سطر الأمر غير موجود.</value>
+  </data>
+  <data name="Program.LineConfirmed" xml:space="preserve">
+    <value>تم تأكيد تسليم هذا السطر من قبل.</value>
+  </data>
+  <data name="Program.ProofRequired" xml:space="preserve">
+    <value>السطر المسلَّم يحتاج ملف إثبات.</value>
+  </data>
+  <data name="Program.NoteRequired" xml:space="preserve">
+    <value>السطر غير المستلَم يحتاج ملاحظة.</value>
+  </data>
+  <data name="Program.NotPaidYet" xml:space="preserve">
+    <value>صرف هذا السطر لم يُعتمد، أو إذن صرفه المخزني لم يُرسل بعد.</value>
+  </data>
+  <data name="Program.ProofNotFound" xml:space="preserve">
+    <value>لا يوجد ملف إثبات لهذا السطر.</value>
+  </data>
+  <data name="Program.AccountRequired" xml:space="preserve">
+    <value>اختر الحساب والتصنيف للصرف منهما.</value>
+  </data>
+  <data name="Program.DocumentLocked" xml:space="preserve">
+    <value>هذا المستند تابع لبرنامج، ويُعدَّل من البرنامج.</value>
+  </data>
+  <data name="Program.UnitValueRequired" xml:space="preserve">
+    <value>أدخل سعر الوحدة: لا سعر للصنف في البرنامج ولا قيمة له في المخزن.</value>
+  </data>
+  <data name="Program.StatementRangeInvalid" xml:space="preserve">
+    <value>فترة الكشف غير صحيحة: «إلى» بعد «من» وبحد أقصى 24 شهرًا.</value>
+  </data>
+  <data name="Program.ForecastRangeInvalid" xml:space="preserve">
+    <value>عدد أشهر التوقع من 1 إلى 6.</value>
+  </data>
 </root>

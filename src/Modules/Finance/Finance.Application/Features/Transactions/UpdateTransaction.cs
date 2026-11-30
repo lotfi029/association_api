@@ -62,6 +62,12 @@ internal sealed class UpdateTransactionHandler(
             return Result.Failure(TransactionErrors.SponsorPaymentLocked);
         }
 
+        if (doc.ProgramId is not null)
+        {
+            // SE-3: a program contribution or payout is recorded from the program - reject or reverse it there.
+            return Result.Failure(ProgramErrors.ProgramDocumentLocked);
+        }
+
         var caller = Guid.Parse(currentUser.UserId!);
         if (doc.CreatedBy != caller && !doc.IsSystemGenerated)
         {

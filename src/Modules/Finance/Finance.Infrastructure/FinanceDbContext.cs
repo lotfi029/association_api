@@ -8,6 +8,7 @@ using Finance.Domain.Entries;
 using Finance.Domain.Funds;
 using Finance.Domain.Loans;
 using Finance.Domain.Payroll;
+using Finance.Domain.Programs;
 using Finance.Domain.Reconciliations;
 using Finance.Domain.Settings;
 using Finance.Domain.Sponsorships;
@@ -56,6 +57,19 @@ internal sealed class FinanceDbContext(DbContextOptions<FinanceDbContext> option
     public DbSet<AssetDepreciation> AssetDepreciation => Set<AssetDepreciation>();
     public DbSet<PayrollPosting> PayrollPostings => Set<PayrollPosting>();
     public DbSet<PayrollPostingLine> PayrollPostingLines => Set<PayrollPostingLine>();
+
+    // SE-1 (sponsor engine): programs, sponsor commitments, enrollments.
+    public DbSet<SupportProgram> Programs => Set<SupportProgram>();
+    public DbSet<ProgramItem> ProgramItems => Set<ProgramItem>();
+    public DbSet<ProgramSponsor> ProgramSponsors => Set<ProgramSponsor>();
+    public DbSet<ProgramEnrollment> ProgramEnrollments => Set<ProgramEnrollment>();
+    public DbSet<EnrollmentShare> EnrollmentShares => Set<EnrollmentShare>();
+    public DbSet<ProgramEvent> ProgramEvents => Set<ProgramEvent>();
+    public DbSet<SupportEntry> SupportEntries => Set<SupportEntry>();
+    public DbSet<ProgramOrder> ProgramOrders => Set<ProgramOrder>();
+    public DbSet<ProgramOrderLine> ProgramOrderLines => Set<ProgramOrderLine>();
+    public DbSet<ProgramOrderCharge> ProgramOrderCharges => Set<ProgramOrderCharge>();
+    public DbSet<ProgramGoodsContribution> ProgramGoodsContributions => Set<ProgramGoodsContribution>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

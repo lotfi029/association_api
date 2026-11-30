@@ -34,6 +34,7 @@ internal static class FamilySponsorshipRetarget
         IReadOnlyList<Guid>? memberIds, DateTime atUtc, CancellationToken ct)
     {
         Guid[] members = [.. memberIds ?? []];
+        await MoveEnrollmentsAsync(db, directory, kind, fromFamilyId, toFamilyId, members, ct);
         Guid[] candidateIds = kind == SponsorshipEventKind.MemberMoved
             ? await db.Sponsorships.Where(s => s.BeneficiaryId != null && members.Contains(s.BeneficiaryId.Value)).Select(s => s.Id).ToArrayAsync(ct)
             : await db.Sponsorships.Where(s => s.FamilyId == fromFamilyId).Select(s => s.Id).ToArrayAsync(ct);
@@ -69,6 +70,31 @@ internal static class FamilySponsorshipRetarget
             db.SponsorshipEvents.Add(SponsorshipEvent.Record(
                 s.Id, sourceEventId, kind, before, skipped is null ? target : before, s.BeneficiaryId,
                 skipped is null ? SponsorshipEventOutcome.Applied : SponsorshipEventOutcome.Skipped, skipped, atUtc));
+        }
+
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>SE-1: program enrollments follow the family the same way - a moved person's enrollment goes with them, a merged
+    /// family's live enrollments go to the surviving family. Only rows still on the source family move (a replay moves none).</summary>
+    private static async Task MoveEnrollmentsAsync(
+        FinanceDbContext db, IFamilyDirectory directory, SponsorshipEventKind kind, Guid fromFamilyId, Guid toFamilyId, Guid[] members, CancellationToken ct)
+    {
+        IQueryable<Domain.Programs.ProgramEnrollment> q = db.ProgramEnrollments
+            .Where(e => e.FamilyId == fromFamilyId && e.Status != Domain.Programs.EnrollmentStatus.Exited);
+        q = kind == SponsorshipEventKind.MemberMoved
+            ? q.Where(e => e.BeneficiaryId != null && members.Contains(e.BeneficiaryId.Value))
+            : q;
+        List<Domain.Programs.ProgramEnrollment> rows = await q.OrderBy(e => e.Id).ToListAsync(ct);
+        if (rows.Count == 0)
+        {
+            return;
+        }
+
+        Guid target = await directory.ResolveSurvivingFamilyAsync(toFamilyId, ct);
+        foreach (Domain.Programs.ProgramEnrollment e in rows)
+        {
+            e.MoveToFamily(target);
         }
 
         await db.SaveChangesAsync(ct);

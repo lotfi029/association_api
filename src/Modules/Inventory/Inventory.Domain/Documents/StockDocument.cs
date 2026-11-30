@@ -160,6 +160,21 @@ internal sealed class StockDocument : Entity, IAuditable
         return Result.Success();
     }
 
+    /// <summary>SE-3: the external reference of a document another module asked for (a program order's family issue - type
+    /// <c>ProgramOrder</c>, the order group id, the order number). Kitchen documents use <see cref="SetKitchenRef"/>.</summary>
+    public Result SetExternalRef(string type, Guid id, string? number)
+    {
+        if (DomainErrors.Blank(type) || id == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        ExternalRefType = type;
+        ExternalRefId = id;
+        ExternalRefNumber = number;
+        return Result.Success();
+    }
+
     /// <summary>A draft return of a submitted PR or SI (WORKFLOWS §7.1, §8.2): same party, the warehouse flipped.</summary>
     public static Result<StockDocument> CreateReturn(StockDocument original, string number, Guid? createdBy, DateOnly postingDate)
     {

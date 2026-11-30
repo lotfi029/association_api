@@ -5753,3 +5753,106 @@ Branch `claude/project-thread-2ig5xr` in both repos; release API and web togethe
 - **B1 — `/api/beneficiaries/*` answers 410** (`BeneficiariesGoneEndpoints`, `replacedBy: /api/families`); never map a route
   under it again. Scripts create / read families through `familyBody` / `familyUpdateBody` / `legacyFamily` (proofs/lib.mjs).
 - **AMS0002:** no pragma added (the job reads overrides through their own set and employees through `UserManager`).
+
+## SE (sponsorship engine: programs, commitments, enrollments - phase 1)
+
+Branch `claude/project-thread-gwv6a0` in both repos; plan «خطة محرك الكفالات» (owner answers + the 16 approved
+recommendations). Release API and web together. Proofs PROGRESS `## SE-1`; runner `prg1`.
+
+- **A program (`fin.Programs`, `PRG_`) belongs to one fund** and goes Draft → Planned → Active → Closed (a reason). Its
+  fund is locked once it has commitments or enrollments. Items (`fin.ProgramItems`) name a V3 item + warehouse; a goods
+  program needs one to activate. Every write takes the program row `FOR UPDATE` first (`ProgramRules.LockAsync`, before any
+  tracked read), so target, close and enrollment checks serialise. History: `fin.ProgramEvents` (one writer,
+  `ProgramRules.Record`).
+- **Commitments (`fin.ProgramSponsors`):** Fixed = the monthly amount; PerBeneficiary = amount × Σ its live shares ÷ 100.
+  One live commitment per (program, sponsor); a sponsor must be a donor, active. What a commitment owes in a month comes
+  only from `ProgramRules.Required` (Active and inside its months, else 0).
+- **Enrollments (`fin.ProgramEnrollments`) + shares (`fin.EnrollmentShares`):** live shares ≤ 100 % (400
+  `Program.SharesOverHundred`); the rest is the program's pool. At the target, a new enrollment waits and a waiting one is
+  not activated (409 `Program.TargetReached`). Exit needs a reason and a settlement: `ToPool` or `ReduceSponsor` (each
+  unlinked Fixed sponsor's amount drops by its part). Exit, a commitment's end, and a linked sponsorship's end retire the
+  live shares.
+- **Monthly sponsorships live in their fund's default program** (`IsDefault`, one per fund, created on first need under the
+  advisory key tag `0x5047` "PG"). One routine, `ProgramLinks.SyncAsync`, runs after every Model-2 write (create, activate,
+  amend, suspend, resume, cancel, complete): a PerBeneficiary earmarked commitment + an enrollment + a 100 % share,
+  following the sponsorship's status (Suspended → Paused, Completed/Cancelled → Ended/Exited). A linked commitment or
+  enrollment is changed only through its sponsorship (409 `Program.CommitmentLinked` / `Program.EnrollmentLinked`). The
+  `SEPrograms` migration links existing Model-2 rows with the same mapping. **A new Model-2 write path calls `SyncAsync`.**
+- **Families:** a restructure moves live enrollments with the family (`FamilySponsorshipRetarget.MoveEnrollmentsAsync`);
+  the usage probes count unlinked enrollments («تسجيلات في برامج»), a person's live ones block death / leaving, and a need
+  line named by a live enrollment can't be closed.
+- **Permissions:** `Finance.Programs.View`, `.Manage`, `.Enroll`, `.Orders`, `.Approve` (the last two gate phase 3); catalog 203. Grants by
+  marker step in `FinanceRoleSeeder`.
+- **AMS0002:** no handler-class pragma. Finance non-handler list + `ProgramCommands.NameFreeAsync` (org-wide name check,
+  bool only), `ProgramLinks.SyncAsync` (the caller loaded the sponsorship through its fund scope), and the enrollment move
+  inside `FamilySponsorshipRetarget`'s existing system-inbox block.
+
+### SE-2 (support entries and the due list)
+
+Proofs PROGRESS `## SE-2`; runner `prg2` (8 proofs). Migration `SESupportEntries` (Finance).
+
+- **A support entry (`fin.SupportEntries`) is what one enrollment receives:** Cash = an amount; Goods = a quantity of one of the
+  program's active items (whole numbers when the item's unit takes no fractions). Optionally one open need line of the enrolled
+  family (`INeedLineDirectory.CheckAsync`, Health applied). Frequency OneTime / Daily / Weekly / Monthly / Yearly from a start
+  date, an optional end date (none on a OneTime). Active ↔ Paused → Ended; never deleted - `end` sets the end date. Entries go
+  only on unlinked enrollments (a monthly sponsorship's is changed through the sponsorship); exiting an enrollment ends them.
+- **One occurrence rule, `SupportSchedule.Occurrences`** (Finance.Domain, pure): occurrence k is always counted from the start
+  (Monthly = `start.AddMonths(k)`, so the 31st stays the month's last day). Nothing is stored per cycle - the due list is
+  computed over any range ≤ 366 days (`GET /api/finance/programs/{id}/due?from&to&listedOnly`, ≤ 10,000 rows).
+- **Due-list order:** family priority rank (none last), then urgent need lines, then the due date, family number, entry id.
+  Availability runs down that order: cash against the fund's active accounts (balance − `PendingOutflowAsync`), goods per
+  (item, warehouse) against `ActualQty − Draft SI quantity`. A goods row's value = the program price, else the item's
+  moving-average rate. `listedOnly` = rows whose listing day (due − the program's lead time) has come.
+- **Inventory contract growth:** `IStockAvailabilityReader` (balances + Draft issue lines, two queries). Beneficiaries:
+  `IFamilyDirectory.GetPrioritiesAsync`, `NeedLineRef.IsUrgent`. `FinanceNeedLineUsageProbe` counts support entries, so a line
+  with a running entry can't be closed or deleted.
+- **AMS0002:** no handler-class pragma. Inventory non-handler list + `StockAvailabilityReader.GetAsync` (org-wide by design:
+  Finance names only its programs' own (item, warehouse) pairs; quantities and rates only).
+
+### SE-3 (orders, money in, the late-sponsor rule, delivery)
+
+Proofs PROGRESS `## SE-3`; runner `prg3` (9 proofs). Migration `SEProgramOrders` (Finance): `fin.ProgramOrders` (`PGO_`,
+`fin.pgo_number_seq`), `fin.ProgramOrderLines`, `fin.ProgramOrderCharges`; `FinancialTransactions` gains `ProgramId` and
+`ProgramOrderLineId`.
+
+- **Money is counted in one place, `ProgramFunding`** (computed on read, never stored): money in = the program's approved,
+  unreversed contributions (Income with `ProgramId`, recorded through `POST /{id}/contributions`, PendingApproval); money out =
+  cash lines still counting (active, payout not rejected / cancelled / reversed); a sponsor's balance = contributed − charged;
+  pool = in − out − earmarked sponsors' positive balances. The due list, order creation and `GET /{id}/funding` all use it.
+- **The late-sponsor rule (owner decision):** an earmarked, unlinked commitment's live share is charged its part; what his
+  balance can't cover is a debt the pool advances - only when the pool holds the whole advance plus the unshared rest, otherwise
+  the row is Held (409 `Program.OrderRowHeld`). Funding words: Sponsor / Pool / PoolAdvance / Stock / Held. Goods: the item's
+  warehouse stock (actual − Draft issues − goods on Prepared orders).
+- **Orders:** picked due rows of one kind (≤ 500; a row on a live order → 409 `OrderRowTaken`), or an emergency order (one
+  enrollment, a reason). Prepared → Approved (a different person, `Finance.Programs.Approve`, 409 `OrderSelfApproval`) →
+  Completed; Cancel only while Prepared (rows freed). Cash approval writes one PendingApproval expense per line (account +
+  category required); goods approval may edit each line's unit value and enqueues `ProgramGoodsIssueRequested` (Inventory
+  contracts; never rename, move or shrink - K0), whose inbox handler makes one Draft family SI per (family, person,
+  warehouse) group, `ExternalRefType = "ProgramOrder"`, idempotent on the group id. `IProgramIssueReader` reads those issues back.
+- **A program document is changed only from the program:** `UsesSystemPath` includes `ProgramId`, the generic editor
+  refuses it (409 `Program.DocumentLocked`); reject / reverse still work and a rejected payout stops counting.
+- **Delivery:** Delivered needs a proof file (`FileSignatures`) and the line paid (expense Approved and not reversed, or the SI
+  Submitted - else 409 `NotPaidYet`); NotReceived needs a note; once only. The order completes when every line is confirmed.
+- **A program can't close with a Prepared or Approved order** (409 `Program.HasOpenOrders`).
+- **AMS0002:** watched set + `ProgramOrder` (positive control run). No handler-class pragma. Finance non-handler list +
+  `ProgramFunding.LoadAsync` (the caller loaded the program through its fund scope). Inventory non-handler list + `ProgramIssueReader` (org-wide by design: Finance names only its own groups;
+  number and status only), `ProgramGoodsIssueRequestedHandler.HandleAsync` (system inbox reaction).
+
+### SE-4 (in-kind supply, statement, reminders, forecast, dashboard, timeline)
+
+Proofs PROGRESS `## SE-4`; runner `prg4` (7 proofs). Migration `SEProgramInsight` (Finance): `fin.ProgramGoodsContributions`.
+
+- **In-kind supply (`POST /{id}/goods-contributions`, Programs.Manage):** a sponsor with a commitment on the program brings a
+  quantity of one of the program's active items. Unit value = the given one, else the program price, else the item's stock
+  rate (none → 400 `Program.UnitValueRequired`). The program row is locked first. `ProgramGoodsDonated` (Inventory.Contracts;
+  never rename, move or shrink - K0) makes a Draft Donation PR in the item's warehouse (`ExternalRefType` = the donation ref,
+  idempotent on the contribution id).
+- **Goods are counted in one place, `ProgramGoodsCounting`** (computed on read): Counted once the receipt is Submitted, Void
+  once cancelled, Pending otherwise. Only Counted goods count toward a sponsor (statement, reminders, dashboard).
+- **Statement / reminders / forecast / dashboard** read `ProgramRules.Required`, `ProgramCash` (approved, unreversed
+  contributions) and `ProgramGoodsCounting` - never a second copy. Statement range ≤ 24 months (default the last 6);
+  `hideNames` shows «أسرة n» and no ids. Reminders run from the commitment's start (≤ 24 months back); the web builds the
+  WhatsApp link. Forecast 1..6 months. The timeline is fund-scoped through the enrollments.
+- **AMS0002:** no handler-class pragma. Inventory non-handler list + `ProgramGoodsDonatedHandler.HandleAsync` (system inbox
+  reaction); `ProgramIssueReader.GetDonationsAsync` sits in its existing block.
+
