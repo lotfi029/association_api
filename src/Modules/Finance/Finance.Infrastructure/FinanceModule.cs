@@ -30,6 +30,7 @@ internal sealed class FinanceModule : IModule
 
         // D-FIN-19: a per-request read of the caller's fund access rows (the KitchenContext shape).
         services.AddScoped<IFundContext, FundContext>();
+        services.AddScoped<global::Finance.Contracts.Funds.IFundDirectory, FundDirectory>(); // SPN
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyUsageProbe, Beneficiaries.FinanceFamilyUsageProbe>(); // BS-A4
         services.AddScoped<global::Beneficiaries.Contracts.IBeneficiaryUsageProbe, Beneficiaries.FinanceBeneficiaryUsageProbe>(); // FAM-A3
         services.AddScoped<global::Suppliers.Contracts.ISupplierUsageProbe, Sponsorships.FinanceSupplierUsageProbe>(); // RVF

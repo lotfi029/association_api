@@ -47,6 +47,34 @@ internal sealed class Fund : Entity, IAuditable
         return new Fund(code, nameAr, FundKind.Other, isSystem: false, notes);
     }
 
+    /// <summary>SPN (sponsorship engine): the fund a sponsorship asked for, created by the inbox handler with the id the
+    /// sponsorship already holds (so the engine can name it before the event is processed). Always <see cref="FundKind.Other"/>.</summary>
+    public static Result<Fund> CreateWithId(Guid id, string code, string nameAr, string? notes)
+    {
+        if (id == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        Result<Fund> fund = Create(code, nameAr, notes);
+        if (fund.IsFailure)
+        {
+            return fund;
+        }
+
+        return new Fund(id, code, nameAr, notes);
+    }
+
+    private Fund(Guid id, string code, string nameAr, string? notes)
+        : base(id)
+    {
+        Code = code;
+        NameAr = nameAr;
+        Kind = FundKind.Other;
+        IsSystem = false;
+        Notes = notes;
+    }
+
     /// <summary>Seeding only (<c>FinanceSeeder</c>): the General, Kitchen and (rev. 2) Loan system funds.</summary>
     public static Result<Fund> SeedSystem(FundKind kind, string code, string nameAr)
     {

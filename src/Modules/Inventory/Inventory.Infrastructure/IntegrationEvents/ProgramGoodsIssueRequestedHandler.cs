@@ -23,7 +23,8 @@ internal sealed class ProgramGoodsIssueRequestedHandler(InventoryDbContext db, I
 #pragma warning disable AMS0002 // system inbox reaction (see the class doc)
     public async Task HandleAsync(ProgramGoodsIssueRequested @event, CancellationToken ct)
     {
-        if (await db.StockDocuments.AnyAsync(d => d.ExternalRefType == ProgramIssueReader.RefType && d.ExternalRefId == @event.GroupId, ct))
+        string refType = string.IsNullOrWhiteSpace(@event.SourceType) ? ProgramIssueReader.RefType : @event.SourceType;
+        if (await db.StockDocuments.AnyAsync(d => d.ExternalRefType == refType && d.ExternalRefId == @event.GroupId, ct))
         {
             return;
         }
@@ -45,10 +46,10 @@ internal sealed class ProgramGoodsIssueRequestedHandler(InventoryDbContext db, I
         StockDocument doc = StockDocument.Create(
                 DocType.StockIssue, number,
                 new StockDocument.Header(@event.PostingDate, @event.WarehouseId, null, null, null, IssueTo.Family, @event.FamilyId, @event.BeneficiaryId, null,
-                    $"صرف برنامج {@event.OrderNumber}", @event.OrderNumber, null),
+                    refType == ProgramIssueReader.RefType ? $"صرف برنامج {@event.OrderNumber}" : $"صرف كفالة {@event.OrderNumber}", @event.OrderNumber, null),
                 null)
             .ValueOrThrow();
-        doc.SetExternalRef(ProgramIssueReader.RefType, @event.GroupId, @event.OrderNumber).ThrowIfFailed();
+        doc.SetExternalRef(refType, @event.GroupId, @event.OrderNumber).ThrowIfFailed();
         db.StockDocuments.Add(doc);
         int lineNo = 1;
         foreach (ProgramGoodsIssueLine l in lines)
