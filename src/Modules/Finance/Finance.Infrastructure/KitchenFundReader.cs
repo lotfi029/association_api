@@ -1,0 +1,82 @@
+using Finance.Contracts.Funds;
+using Finance.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+
+namespace Finance.Infrastructure;
+
+/// <summary>KD-6: the Kitchen fund for the kitchen module (see <see cref="IKitchenFundReader"/>). Reads only the fund of kind
+/// Kitchen and its documents - no other fund, account or ledger row leaves Finance.</summary>
+internal sealed class KitchenFundReader(FinanceDbContext db) : IKitchenFundReader
+{
+#pragma warning disable AMS0002 // KD-6: org-wide by design - the one Kitchen fund's totals, read for the kitchen module (gated Kitchen.Costing.View there)
+    public async Task<KitchenFundSnapshot?> GetAsync(Guid? kitchenId, Guid? seasonId, CancellationToken ct = default)
+    {
+        var fund = await db.Funds.AsNoTracking()
+            .Where(f => f.Kind == FundKind.Kitchen)
+            .OrderByDescending(f => f.IsActive).ThenBy(f => f.Code)
+            .Select(f => new { f.Id, f.NameAr, f.IsActive })
+            .FirstOrDefaultAsync(ct);
+        if (fund is null)
+        {
+            return null;
+        }
+
+        var accounts = await db.FinancialAccounts.AsNoTracking()
+            .Where(a => a.FundId == fund.Id && a.IsActive)
+            .GroupBy(a => 1)
+            .Select(g => new { Count = g.Count(), Balance = g.Sum(a => a.Balance) })
+            .FirstOrDefaultAsync(ct);
+
+        var pending = await db.FinancialTransactions.AsNoTracking()
+            .Where(t => t.FundId == fund.Id && t.Type == TransactionType.Expense && t.IsActive
+                && (t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval)
+                && (kitchenId == null || t.KitchenId == kitchenId))
+            .GroupBy(t => 1)
+            .Select(g => new { Count = g.Count(), Amount = g.Sum(t => t.Amount), Review = g.Count(t => t.NeedsReview) })
+            .FirstOrDefaultAsync(ct);
+
+        decimal spent = 0;
+        int spentCount = 0;
+        if (seasonId is { } season)
+        {
+            var approved = await db.FinancialTransactions.AsNoTracking()
+                .Where(t => t.FundId == fund.Id && t.Type == TransactionType.Expense && t.Status == TransactionStatus.Approved
+                    && t.SeasonId == season && (kitchenId == null || t.KitchenId == kitchenId))
+                .Select(t => new { t.Id, t.Amount })
+                .ToListAsync(ct);
+            Guid[] ids = [.. approved.Select(t => t.Id)];
+            decimal reversed = ids.Length == 0 ? 0 : await db.FinancialTransactions.AsNoTracking()
+                .Where(r => r.Type == TransactionType.Reversal && r.Status == TransactionStatus.Approved
+                    && r.ReversesTransactionId != null && ids.Contains(r.ReversesTransactionId.Value))
+                .SumAsync(r => r.Amount, ct);
+            spent = approved.Sum(t => t.Amount) - reversed;
+            spentCount = approved.Count;
+        }
+
+        return new KitchenFundSnapshot(
+            fund.Id, fund.NameAr, fund.IsActive, accounts?.Count ?? 0, accounts?.Balance ?? 0,
+            pending?.Amount ?? 0, pending?.Count ?? 0, pending?.Review ?? 0, spent, spentCount);
+    }
+
+    public async Task<IReadOnlyList<KitchenExpenseRef>> GetByReceiptsAsync(IReadOnlyCollection<Guid> receiptIds, CancellationToken ct = default)
+    {
+        if (receiptIds.Count == 0)
+        {
+            return [];
+        }
+
+        Guid[] ids = [.. receiptIds.Distinct()];
+        var rows = await db.FinancialTransactions.AsNoTracking()
+            .Where(t => t.SourceReceiptId != null && ids.Contains(t.SourceReceiptId.Value) && t.FundKind == FundKind.Kitchen
+                && t.Type == TransactionType.Expense)
+            .Select(t => new { t.Id, t.Number, Receipt = t.SourceReceiptId!.Value, t.Status, t.Amount, t.NeedsReview, t.ReversedByTransactionId, t.CreatedAtUtc, t.ApprovedAtUtc })
+            .ToListAsync(ct);
+        Guid[] reversals = [.. rows.Where(r => r.ReversedByTransactionId != null).Select(r => r.ReversedByTransactionId!.Value)];
+        HashSet<Guid> approvedReversals = reversals.Length == 0 ? [] : [.. await db.FinancialTransactions.AsNoTracking()
+            .Where(r => reversals.Contains(r.Id) && r.Status == TransactionStatus.Approved).Select(r => r.Id).ToListAsync(ct)];
+        return [.. rows.OrderBy(r => r.CreatedAtUtc).ThenBy(r => r.Number).Select(r => new KitchenExpenseRef(
+            r.Id, r.Number, r.Receipt, r.Status.ToString(), r.Amount, r.NeedsReview,
+            r.ReversedByTransactionId is { } rv && approvedReversals.Contains(rv), r.CreatedAtUtc, r.ApprovedAtUtc))];
+    }
+#pragma warning restore AMS0002
+}

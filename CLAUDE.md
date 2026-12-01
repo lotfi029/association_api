@@ -6036,3 +6036,8 @@ Owner decisions 2026-12-01 (plan doc «Kitchen as an independent department — 
   Cancelled (called from `LineClosing.FreezeAsync` and the line cancel - a new path that closes a line calls it too). Money is
   redacted on read without `Costing.View`. AMS0002: Kitchen non-handler list + `RequestCostSheets.BuildAsync` (the caller loaded
   the request through `ApplyKitchenScope`, or is a line close that passed its kitchen gate).
+- **KD-6 - the kitchen reads its fund only through `Finance.Contracts.Funds.IKitchenFundReader`** (Finance implements it; the
+  Kitchen fund's balance, the kitchen's waiting expenses, a season's spend net of reversals, and the expenses of given purchase
+  receipts). `GET /api/kitchen/fund` (Costing.View, kitchen scope) and `GET /production-requests/{id}/timeline` (Production.View,
+  money redacted) use it; a new kitchen money read from Finance grows that contract, never a direct `fin` query. AMS0002: Finance
+  non-handler list + `KitchenFundReader` (one block, org-wide by design).

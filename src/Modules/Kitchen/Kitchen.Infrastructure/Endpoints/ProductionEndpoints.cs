@@ -51,6 +51,13 @@ internal sealed class ProductionEndpoints : IEndpoint
         k.MapGet("/production-requests/{id:guid}/cost-sheet", async (Guid id, IQueryHandler<GetRequestCostSheetQuery, RequestCostSheet> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetRequestCostSheetQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
+        // KD-6: the request's timeline and the Kitchen fund.
+        k.MapGet("/production-requests/{id:guid}/timeline", async (Guid id, IQueryHandler<GetRequestTimelineQuery, RequestTimeline> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetRequestTimelineQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(KitchenPermissions.Production.View);
+        k.MapGet("/fund", async (Guid kitchenId, IQueryHandler<GetKitchenFundQuery, KitchenFundSummary> handler, CancellationToken ct, Guid? seasonId = null) =>
+            (await handler.HandleAsync(new GetKitchenFundQuery(kitchenId, seasonId), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(KitchenPermissions.Costing.View);
         k.MapPost("/production-requests", async (CreateProductionRequestCommand command, ICommandHandler<CreateProductionRequestCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/kitchen/production-requests/{id}", new { id }), r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Create);

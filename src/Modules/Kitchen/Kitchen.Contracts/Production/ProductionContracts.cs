@@ -272,3 +272,22 @@ public sealed record RequestCostSheet(
     decimal? TotalCost, int TotalServings, decimal? CostPerServing);
 
 public sealed record GetRequestCostSheetQuery(Guid RequestId) : IQuery<RequestCostSheet>;
+
+/// <summary>KD-6: the Kitchen fund as the kitchen sees it (read from Finance). <c>Configured</c> false = no active fund of kind
+/// Kitchen exists (every other field null / 0). <c>SeasonId</c> is the season "spent" covers (the kitchen's Active season when
+/// none was named; null = no season, so nothing is counted as spent).</summary>
+public sealed record KitchenFundSummary(
+    bool Configured, Guid? FundId, string? FundNameAr, bool IsActive, int AccountCount, decimal Balance,
+    decimal PendingExpenses, int PendingCount, int NeedsReviewCount, Guid? SeasonId, decimal SpentInSeason, int SpentCount);
+
+public sealed record GetKitchenFundQuery(Guid KitchenId, Guid? SeasonId) : IQuery<KitchenFundSummary>;
+
+/// <summary>KD-6: one event of a production request's timeline. <c>Kind</c>: RequestCreated, LineStatus, MaterialRequest,
+/// TransferReceived, PurchaseOrderCreated, PurchaseOrderKitchenApproved, PurchaseOrderSent, PurchaseOrderReceived,
+/// PurchaseReceipt, Run, Expense, ExpenseApproved, CostSheetFrozen. <c>Amount</c> is null without Kitchen.Costing.View.</summary>
+public sealed record RequestTimelineEvent(
+    DateTime AtUtc, string Kind, string TitleAr, string? Number, Guid? DocumentId, string? LineNumber, decimal? Amount, string? Note);
+
+public sealed record RequestTimeline(Guid RequestId, string Number, IReadOnlyList<RequestTimelineEvent> Events);
+
+public sealed record GetRequestTimelineQuery(Guid RequestId) : IQuery<RequestTimeline>;

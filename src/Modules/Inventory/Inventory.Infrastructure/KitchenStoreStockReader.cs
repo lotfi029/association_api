@@ -68,7 +68,7 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
     {
         var orders = await db.PurchaseOrders.AsNoTracking()
             .Where(p => ids.Contains(p.Id))
-            .Select(p => new { p.Id, p.Number, p.Status, p.WarehouseId, p.SupplierId, p.SentAtUtc })
+            .Select(p => new { p.Id, p.Number, p.Status, p.WarehouseId, p.SupplierId, p.SentAtUtc, p.KitchenApprovedAtUtc, p.CreatedAtUtc })
             .ToListAsync(ct);
 
         // FIX-4 (m10): a Received or ClosedShort PO was received when its latest confirmed linked receipt was confirmed
@@ -87,7 +87,7 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
 
         return [.. orders.Select(p => new PurchaseOrderRef(
             p.Id, p.Number, p.Status.ToString(), p.WarehouseId, p.SupplierId, p.SentAtUtc,
-            receivedAt.TryGetValue(p.Id, out DateTime at) ? at : null))];
+            receivedAt.TryGetValue(p.Id, out DateTime at) ? at : null, p.KitchenApprovedAtUtc, p.CreatedAtUtc))];
     }
 #pragma warning restore AMS0002
 }

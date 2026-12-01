@@ -20335,3 +20335,21 @@ request 400; materials read `Override|44.5`; after a 6-serving run lentils 0.48 
 Stock = their consumed value; the run's cost = Σ stock values; DELETE 204 then 404; after the last 4 servings the line is
 Produced, the sheet frozen with `Override|50`, one stored row, PUT 409 Closed. Regressions: kd 6/6, k6, k7, kw, rv pass; inv3
 docs, rv pass; resx 0 missing; format check clean.
+
+## KD-6 — the Kitchen fund read and the request timeline (2026-12-01)
+
+- **`GET /api/kitchen/fund?kitchenId&seasonId`** (`Kitchen.Costing.View`): the kitchen scope check first (404), the season named or
+  the kitchen's Active season. Reads Finance through a new contract, `Finance.Contracts.Funds.IKitchenFundReader` (implemented by
+  `Finance.Infrastructure/KitchenFundReader`): the one Kitchen fund, its active accounts' balance, the kitchen's Draft /
+  PendingApproval expenses (count, amount, needs review) and the season's approved expenses net of approved reversals.
+  `configured: false` when no Kitchen fund exists. Kitchen.Application gains a `Finance.Contracts` reference (Contracts only).
+- **`GET /api/kitchen/production-requests/{id}/timeline`** (`Production.View`, kitchen scope): request created, line status
+  history, material requests (+ their transfer), transfers received, the PO created / kitchen-approved / sent / received
+  (`PurchaseOrderRef` gains `KitchenApprovedAtUtc`, `CreatedAtUtc`, appended), the PO receipts, the runs, the Kitchen-fund
+  expenses of those receipts (`GetByReceiptsAsync`) and the cost sheet frozen - oldest first. Amounts null without Costing.View.
+- **Proof KD.6** (`kv2 kd`): the receipt of KD.4 becomes a Draft expense in the Kitchen fund (EXP_000019, 3037.50); the fund read
+  equals psql (balance, pending); Cook 403; an unknown kitchen 404; the timeline holds every kind in order (PO created <
+  kitchen-approved < sent < receipt), and the expense matches the Finance row.
+- **Results:** kd 7/7, k6 10/10, k7 9/9, kw 9/9, rv 9/9; inv3 docs / rv; resx 0 missing; format clean.
+- **AMS0002:** no handler-class pragma. Finance non-handler list + `KitchenFundReader` (both methods, one block: org-wide by
+  design - the one Kitchen fund's totals and its receipt expenses, gated `Kitchen.Costing.View` on the kitchen side).

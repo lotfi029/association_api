@@ -126,6 +126,7 @@ export default async function kd(admin) {
   });
 
   let kd3 = null;
+  let kd4 = null;
   await s.proof('KD.3', 'the kitchen PO takes two approvals: the kitchen (with a vendor), then finance by another person; a manual PO keeps one step', async () => {
     const poId = all.find((k) => k.lineId === l1 && k.sourceWarehouseId === w.main).purchaseOrderId;
     const vendor = await supplier(admin, true);
@@ -198,6 +199,7 @@ export default async function kd(admin) {
     eq(`${bad.status}|${bad.body?.title}`, '400|Doc.AttachmentContentMismatch', 'bad file: 400');
     const r = await post(kmT, poId, body, png);
     eq(r.status, 200, 'received');
+    kd4 = { docId: r.body.documentId };
     const doc = await api('GET', `/api/inventory/documents/${r.body.documentId}`, admin);
     log(`  ${doc.header.number} ${doc.header.status} ${doc.lines[0].qty} @ ${doc.lines[0].rate}; attachments ${doc.attachments.map((a) => `${a.kind}:${a.originalName}`).join(',')}`);
     eq(`${doc.header.docType}|${doc.header.status}|${doc.header.targetWarehouseId}|${doc.purchaseOrderId}`, `PurchaseReceipt|Submitted|${po.warehouseId}|${poId}`, 'a submitted PR into the kitchen store');
@@ -263,6 +265,38 @@ export default async function kd(admin) {
     eq(`${frozen.items.find((x) => x.itemId === i.lentils).priceSource}|${frozen.items.find((x) => x.itemId === i.lentils).unitPrice}`, 'Override|50', 'frozen with the last override');
     eq(sql1(`select count(*) from kit."ProductionRequestCostSheets" where "RequestId"='${q5}'`), '1', 'one stored sheet');
     await expectError('PUT', `/api/kitchen/production-requests/${q5}/prices/${i.lentils}`, admin, { price: 60, note: null }, 409, 'ProductionRequest.Closed');
+  });
+
+  await s.proof('KD.6', 'the Kitchen fund read (Costing.View; scope 404) and the request timeline: created, line status, material requests, PO created / kitchen-approved / sent, the receipt and its Kitchen-fund expense, in time order', async () => {
+    ok(kd4, 'KD.4 ran');
+    const fundSql = sql1(`select f."Id" from fin."Funds" f where f."Kind"=2 order by f."IsActive" desc, f."Code" limit 1`);
+    // The receipt's Finance draft (vendor receipt → the Kitchen fund) and its line movement arrive through the outbox.
+    const exp = await waitFor(async () => sql1(`select "Number"||'|'||"Amount"||'|'||"Status" from fin."FinancialTransactions" where "SourceReceiptId"='${kd4.docId}' and "Type"=2`) || null, 'the Kitchen-fund draft');
+    log(`  expense ${exp}`);
+    await waitFor(async () => sql1(`select count(*) from kit."LineMaterialMovements" where "InvDocumentId"='${kd4.docId}'`) !== '0' || null, 'the receipt movement');
+    const f = await api('GET', `/api/kitchen/fund?kitchenId=${w.kitchenId}`, admin);
+    log(`  fund ${f.fundNameAr} balance ${f.balance} pending ${f.pendingExpenses} (${f.pendingCount}, review ${f.needsReviewCount}) spent ${f.spentInSeason} season ${f.seasonId}`);
+    eq(`${f.configured}|${f.fundId}`, `true|${fundSql}`, 'the Kitchen fund');
+    eq(n(f.balance), n(sql1(`select coalesce(sum("Balance"),0) from fin."FinancialAccounts" where "FundId"='${fundSql}' and "IsActive"`)), 'balance = its active accounts');
+    eq(n(f.pendingExpenses), n(sql1(`select coalesce(sum("Amount"),0) from fin."FinancialTransactions" where "FundId"='${fundSql}' and "Type"=2 and "IsActive" and "Status" in (1,2) and "KitchenId"='${w.kitchenId}'`)), 'pending = the kitchen\'s waiting expenses');
+    ok(f.pendingCount >= 1 && f.seasonId, 'the receipt draft is pending; the Active season');
+    const cook = await roleOnlyUser(admin, 'Cook', 'kdcook');
+    const cookT = await userToken(admin, cook);
+    eq((await fetch(`${BASE}/api/kitchen/fund?kitchenId=${w.kitchenId}`, { headers: { Authorization: `Bearer ${cookT}` } })).status, 403, 'Cook: 403');
+    await expectError('GET', `/api/kitchen/fund?kitchenId=00000000-0000-0000-0000-000000000001`, admin, undefined, 404, 'Kitchen.NotFound');
+
+    const t = await api('GET', `/api/kitchen/production-requests/${q2}/timeline`, admin);
+    for (const e of t.events) log(`  ${e.atUtc.slice(0, 19)} ${e.kind} ${e.titleAr} ${e.number ?? ''} ${e.lineNumber ?? ''} ${e.amount ?? ''} ${e.note ?? ''}`);
+    const kinds = t.events.map((e) => e.kind);
+    eq(kinds[0], 'RequestCreated', 'starts with the request');
+    for (const k of ['LineStatus', 'MaterialRequest', 'PurchaseOrderCreated', 'PurchaseOrderKitchenApproved', 'PurchaseOrderSent', 'PurchaseReceipt', 'Expense']) ok(kinds.includes(k), `has ${k}`);
+    ok(t.events.every((e, k) => k === 0 || e.atUtc >= t.events[k - 1].atUtc), 'in time order');
+    const idx = (k) => kinds.indexOf(k);
+    ok(idx('PurchaseOrderCreated') < idx('PurchaseOrderKitchenApproved') && idx('PurchaseOrderKitchenApproved') < idx('PurchaseOrderSent') && idx('PurchaseOrderSent') < idx('PurchaseReceipt'), 'PO steps in order');
+    const ex = t.events.find((e) => e.kind === 'Expense');
+    eq(`${ex.number}|${n(ex.amount)}`, `${exp.split('|')[0]}|${n(exp.split('|')[1])}`, 'the expense of the receipt');
+    const ct = await (await fetch(`${BASE}/api/kitchen/production-requests/${q2}/timeline`, { headers: { Authorization: `Bearer ${cookT}` } })).json().catch(() => null);
+    ok(!ct || ct.events === undefined || ct.events.every((e) => e.amount === null), 'no money without Costing.View');
   });
 
   return s.results;
