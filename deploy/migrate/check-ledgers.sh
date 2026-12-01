@@ -37,7 +37,10 @@ if [ "$update_migrations" != "$update_grants" ]; then
 fi
 delete_migrations="$(grep -rhoE 'REVOKE DELETE ON [a-z_]+\.\\?"[A-Za-z_]+\\?" FROM PUBLIC' "${dirs[@]}" \
   | sed -E 's/\\//g; s/REVOKE DELETE ON (.*) FROM PUBLIC/\1/' | sort -u)"
-delete_grants="$(grep -oE '^REVOKE DELETE ON [a-z_]+\."[A-Za-z_]+" FROM ams_app;' "$HERE/99-grants.sql" \
+if [ -n "$dropped" ]; then
+  delete_migrations="$(comm -23 <(printf '%s\n' "$delete_migrations") <(printf '%s\n' "$dropped") | sed '/^$/d')"
+fi
+delete_grants="$( (grep -oE '^REVOKE DELETE ON [a-z_]+\."[A-Za-z_]+" FROM ams_app;' "$HERE/99-grants.sql" || true) \
   | sed -E 's/REVOKE DELETE ON (.*) FROM ams_app;/\1/' | sort -u)"
 if [ "$delete_migrations" != "$delete_grants" ]; then
   echo "[check-ledgers] MISMATCH in the DELETE-only list between the migrations and deploy/migrate/99-grants.sql:" >&2

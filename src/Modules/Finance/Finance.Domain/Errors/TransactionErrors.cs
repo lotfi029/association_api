@@ -15,10 +15,6 @@ internal static class TransactionErrors
     /// <summary>FR-49: only a Draft can be edited or have its attachment changed.</summary>
     public static readonly Error NotEditable = Error.Conflict("Finance.NotEditable", "Only a draft can be edited.");
 
-    /// <summary>SPM (S5): the generic editor never changes a sponsor payment.</summary>
-    public static readonly Error SponsorPaymentLocked = Error.Conflict(
-        "Finance.SponsorPaymentLocked", "A sponsor payment is changed from the sponsorships dashboard: reject or reverse it and record it again.");
-
     /// <summary>O3: only when <c>Finance.RequireDifferentApprover</c> is true.</summary>
     public static readonly Error SelfApproval = Error.Conflict("Finance.SelfApproval", "The creator cannot approve their own transaction.");
 

@@ -4,7 +4,6 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Files;
 using BuildingBlocks.Web.Results;
 using Finance.Contracts;
-using Finance.Contracts.Sponsorships;
 using Finance.Contracts.Transactions;
 using Finance.Domain.Errors;
 using Microsoft.AspNetCore.Builder;
@@ -79,11 +78,6 @@ internal sealed class TransactionEndpoints : IEndpoint
         finance.MapPost("/transactions/{id:guid}/cancel", async (Guid id, ReasonRequest request, ICommandHandler<CancelTransactionCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new CancelTransactionCommand(id, request.Reason), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.Cancel);
-
-        // RVF (H2): which «خصم من الرصيد» credits reversing this sponsor payment would cancel.
-        finance.MapGet("/transactions/{id:guid}/sponsor-reversal-impact", async (Guid id, IQueryHandler<GetSponsorReversalImpactQuery, SponsorReversalImpact> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new GetSponsorReversalImpactQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
-            .RequirePermission(FinancePermissions.Transactions.Reverse);
 
         finance.MapPost("/transactions/{id:guid}/reverse", async (Guid id, ReasonRequest request, ICommandHandler<ReverseTransactionCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new ReverseTransactionCommand(id, request.Reason ?? string.Empty), ct))

@@ -399,7 +399,7 @@ internal sealed class PostPayrollHandler(
             string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
             Result<FinancialTransaction> expenseResult = FinancialTransaction.NewExpense(
                 number, today, fund.Net, accountId, fund.FundId, checkd.Value!.FundKind, payrollCategory, null, null, null, $"رواتب {label}",
-                posting.Number, $"صافي رواتب {label}", null, null, null, null, poster, payrollPostingId: posting.Id);
+                posting.Number, $"صافي رواتب {label}", null, null, null, poster, payrollPostingId: posting.Id);
             if (expenseResult.IsFailure)
             {
                 return expenseResult.Error;

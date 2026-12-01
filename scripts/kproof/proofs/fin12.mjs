@@ -73,7 +73,7 @@ export default async function fin12(f) {
     eq(sql1(`select "Status" from fin."SimpleEntries" where "Id"='${ctx.e1}'`), '6', 'the original is Reversed');
   });
 
-  await s.proof(3, 'E3: more than the original → 409 Entry.RetypeExceedsOriginal; on a loan collection (Kind 2) → 409 Finance.SystemCategory; on a sponsorship income → 409 Finance.CategoryReserved (R8)', async () => {
+  await s.proof(3, 'E3: more than the original → 409 Entry.RetypeExceedsOriginal; on a loan collection (Kind 2) → 409 Finance.SystemCategory (R8; the sponsorship-income case went with SPN-REMOVE)', async () => {
     const exp = (await api('POST', '/api/finance/expenses', acc, {
       date: day, amount: 1000, accountId: ctx.cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: null,
       payeeText: 'KPROOF', reference: null, notes: null, kitchenId: null, seasonId: null, productionOrderId: null,
@@ -94,15 +94,6 @@ export default async function fin12(f) {
     const col = await collect(acc, fm, loan, ctx.loanAccount, 833.33);
     await expectError('POST', '/api/finance/entries', acc, entry({ template: 'Retype', amount: 100, relatedTransactionId: col, toCategoryId: categoryId('DONATIONS') }), 409, 'Finance.SystemCategory');
     ctx.loan = { id: loan, setup: st, product: p, borrower: b };
-    // a sponsorship payment (category «كفالات», reserved)
-    const donor = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-كافل F12 ${f.tag}`, supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF' })).id;
-    const sp = (await api('POST', '/api/finance/sponsorships', acc, {
-      sponsorSupplierId: donor, familyId: f.ids.beneficiary, fundId: ctx.fund, categoryId: null, amount: 500, preset: 'Monthly', intervalUnit: null,
-      intervalCount: null, startDate: day, endDate: day, purpose: `KPROOF F12 ${f.tag}`, notes: null }, [201])).id;
-    await api('POST', `/api/finance/sponsorships/${sp}/activate`, acc, undefined, [204]);
-    const pay = (await api('POST', `/api/finance/sponsorships/${sp}/payments`, acc, { amount: 500, date: day, accountId: ctx.cash, paymentMethod: null, reference: null, notes: null }, [201])).id;
-    await approve(fm, pay);
-    await expectError('POST', '/api/finance/entries', acc, entry({ template: 'Retype', amount: 100, relatedTransactionId: pay, toCategoryId: categoryId('DONATIONS') }), 409, 'Finance.CategoryReserved');
   });
 
   await s.proof(13, 'R8: POST /expenses with LOAN-PAYOUT and no LoanId → 409 Finance.SystemCategory; POST /incomes with SETTLE-COLLECT and no SettlesEntryId → 409', async () => {

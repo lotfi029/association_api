@@ -81,36 +81,6 @@ internal sealed class NeedEndpoints : IEndpoint
             return result.Match(r => Results.Created($"/api/needs/{r.NeedId}", r), r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
-        // SPM (plan §4.4, §3.1): the household's «بنود كفالة» with this month's coverage, and «+ بند كفالة» (saved «انتظار»).
-        families.MapGet("/{id:guid}/sponsorship-needs", async (
-            Guid id, IQueryHandler<GetFamilySponsorshipNeedsQuery, IReadOnlyList<FamilySponsorshipNeed>> handler, CancellationToken ct) =>
-        {
-            Result<IReadOnlyList<FamilySponsorshipNeed>> result = await handler.HandleAsync(new GetFamilySponsorshipNeedsQuery(id), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
-
-        families.MapPost("/{id:guid}/sponsorship-needs", async (
-            Guid id, AddSponsorshipNeedRequest request, ISponsorshipNeedDirectory directory,
-            ICommandHandler<AddNeedLineCommand, AddNeedLineResult> handler, BeneficiariesDbContext db, CancellationToken ct) =>
-        {
-            if (request.MonthlyAmount <= 0 || request.MonthlyAmount > 10_000_000m || decimal.Round(request.MonthlyAmount, 2) != request.MonthlyAmount)
-            {
-                return Results.ValidationProblem(new Dictionary<string, string[]> { ["monthlyAmount"] = ["أدخل مبلغًا أكبر من صفر."] });
-            }
-
-            if (!await directory.IsSponsorableCategoryAsync(request.CategoryId, ct))
-            {
-                return Result.Failure(CaseDataErrors.NeedNotSponsorable).ToProblem();
-            }
-
-            Guid rootId = await SponsorshipNeedRoot.OfAsync(db, request.CategoryId, ct);
-            NeedLineInput line = new(
-                rootId, request.BeneficiaryId, request.CategoryId, null, 1m, null, request.MonthlyAmount, "Monthly", null, null, null,
-                string.IsNullOrWhiteSpace(request.Priority) ? "Normal" : request.Priority, "Waiting", null);
-            Result<AddNeedLineResult> result = await handler.HandleAsync(new AddNeedLineCommand(id, line), ct);
-            return result.Match(r => Results.Created($"/api/needs/{r.NeedId}", r), r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
-
         RouteGroupBuilder needs = app.MapGroup("/api/needs").WithTags("Families");
         needs.MapGet("/{id:guid}", async (Guid id, IQueryHandler<GetNeedQuery, NeedDto> handler, CancellationToken ct) =>
         {
@@ -270,21 +240,5 @@ internal sealed class NeedEndpoints : IEndpoint
             await fileStorage.DeleteAsync(pending, CancellationToken.None);
             uploadState.Pending = null;
         }
-    }
-}
-
-/// <summary>SPM: the root of a need-tree node (the need's CategoryId is always the root).</summary>
-internal static class SponsorshipNeedRoot
-{
-    public static async Task<Guid> OfAsync(BeneficiariesDbContext db, Guid categoryId, CancellationToken ct)
-    {
-        Dictionary<Guid, Guid?> parents = await db.NeedCategories.AsNoTracking().ToDictionaryAsync(c => c.Id, c => c.ParentId, ct);
-        Guid id = categoryId;
-        while (parents.TryGetValue(id, out Guid? parent) && parent is Guid p)
-        {
-            id = p;
-        }
-
-        return id;
     }
 }

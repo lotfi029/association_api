@@ -86,22 +86,11 @@ internal static class FinanceRoleSeeder
             return;
         }
 
+        // SPN: Finance.Programs.* left the catalog with the old programs; the step only writes its marker now (a
+        // fresh database never needs it, an existing one already ran it and SponsorEngineCleanupSeeder removed the names).
+        _ = roleManager;
+        _ = registry;
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
-        if (await roleManager.FindByNameAsync(FinanceRoleNames.FinanceManager) is not null)
-        {
-            await RoleClaimSeeder.SeedRoleAsync(
-                db, roleManager,
-                ["Finance.Programs.View", "Finance.Programs.Manage", "Finance.Programs.Enroll", "Finance.Programs.Orders", "Finance.Programs.Approve"],
-                FinanceRoleNames.FinanceManager, registry, ct);
-        }
-
-        if (await roleManager.FindByNameAsync(FinanceRoleNames.Accountant) is not null)
-        {
-            await RoleClaimSeeder.SeedRoleAsync(
-                db, roleManager, ["Finance.Programs.View", "Finance.Programs.Enroll", "Finance.Programs.Orders"],
-                FinanceRoleNames.Accountant, registry, ct);
-        }
-
         db.Settings.Add(Setting.Seed(
             SeedMarkerV4, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
             "SE-1: present means the Finance roles were granted Finance.Programs.* once.").ValueOrThrow());
@@ -237,7 +226,7 @@ internal static class FinanceRoleSeeder
 
     /// <summary>
     /// Plan §4: all 8 Views, plus <c>Funds.AllFunds</c>, <c>Transactions.Create/Submit/Cancel/Reverse</c>,
-    /// <c>Sponsorships.Manage/RecordPayment</c>, <c>Reconciliation.Prepare</c> and <c>Reports.Export</c> = 17. Not the approve
+    /// <c>Reconciliation.Prepare</c> and <c>Reports.Export</c> = 14 (17 before SPN removed the three sponsorship names). Not the approve
     /// permissions, nor account, fund or category management. Bare strings - the same documented exception as
     /// <see cref="KitchenRoleSeeder"/>'s Cook list: <c>Hr.Infrastructure</c> cannot reference <c>Finance.Contracts</c>.
     /// <see cref="RoleClaimSeeder.SeedRoleAsync"/>'s <c>registry.Exists</c> check catches a typo.
@@ -248,7 +237,6 @@ internal static class FinanceRoleSeeder
         "Finance.Accounts.View",
         "Finance.Categories.View",
         "Finance.Transactions.View",
-        "Finance.Sponsorships.View",
         "Finance.Reconciliation.View",
         "Finance.Reports.View",
         "Finance.Dashboard.View",
@@ -257,8 +245,6 @@ internal static class FinanceRoleSeeder
         "Finance.Transactions.Submit",
         "Finance.Transactions.Cancel",
         "Finance.Transactions.Reverse",
-        "Finance.Sponsorships.Manage",
-        "Finance.Sponsorships.RecordPayment",
         "Finance.Reconciliation.Prepare",
         "Finance.Reports.Export",
     ];

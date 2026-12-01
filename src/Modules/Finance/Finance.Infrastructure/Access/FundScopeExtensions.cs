@@ -6,9 +6,7 @@ using Finance.Domain.Entries;
 using Finance.Domain.Funds;
 using Finance.Domain.Loans;
 using Finance.Domain.Payroll;
-using Finance.Domain.Programs;
 using Finance.Domain.Reconciliations;
-using Finance.Domain.Sponsorships;
 using Finance.Domain.Transactions;
 
 namespace Finance.Infrastructure.Access;
@@ -41,9 +39,6 @@ internal static class FundScopeExtensions
 
     public static IQueryable<MoneyLedgerEntry> ApplyFundScope(this IQueryable<MoneyLedgerEntry> query, IFundContext fundContext) =>
         fundContext.HasAllFunds ? query : query.Where(e => fundContext.AccessibleFundIds.Contains(e.FundId));
-
-    public static IQueryable<Sponsorship> ApplyFundScope(this IQueryable<Sponsorship> query, IFundContext fundContext) =>
-        fundContext.HasAllFunds ? query : query.Where(s => fundContext.AccessibleFundIds.Contains(s.FundId));
 
     public static IQueryable<Reconciliation> ApplyFundScope(this IQueryable<Reconciliation> query, IFundContext fundContext) =>
         fundContext.HasAllFunds ? query : query.Where(r => fundContext.AccessibleFundIds.Contains(r.FundId));
@@ -80,22 +75,4 @@ internal static class FundScopeExtensions
     /// no lines - a NoPayroll month - is AllFunds-only). Post and reverse additionally need every line fund.</summary>
     public static IQueryable<PayrollPosting> ApplyFundScope(this IQueryable<PayrollPosting> query, FinanceDbContext db, IFundContext fundContext) =>
         fundContext.HasAllFunds ? query : query.Where(p => db.PayrollPostingLines.ApplyFundScope(fundContext).Any(l => l.PostingId == p.Id));
-
-    // ---------------- SE-1 (sponsor engine) ----------------
-    // A program carries its FundId; its sponsors, enrollments, shares, items and events are scoped through the program.
-    public static IQueryable<SupportProgram> ApplyFundScope(this IQueryable<SupportProgram> query, IFundContext fundContext) =>
-        fundContext.HasAllFunds ? query : query.Where(p => fundContext.AccessibleFundIds.Contains(p.FundId));
-
-    public static IQueryable<ProgramSponsor> ApplyFundScope(this IQueryable<ProgramSponsor> query, FinanceDbContext db, IFundContext fundContext) =>
-        fundContext.HasAllFunds ? query : query.Where(s => db.Programs.ApplyFundScope(fundContext).Any(p => p.Id == s.ProgramId));
-
-    public static IQueryable<ProgramEnrollment> ApplyFundScope(this IQueryable<ProgramEnrollment> query, FinanceDbContext db, IFundContext fundContext) =>
-        fundContext.HasAllFunds ? query : query.Where(e => db.Programs.ApplyFundScope(fundContext).Any(p => p.Id == e.ProgramId));
-
-    /// <summary>SE-3: an order carries its program's fund.</summary>
-    public static IQueryable<ProgramOrder> ApplyFundScope(this IQueryable<ProgramOrder> query, IFundContext fundContext) =>
-        fundContext.HasAllFunds ? query : query.Where(o => fundContext.AccessibleFundIds.Contains(o.FundId));
-
-    public static IQueryable<SupportEntry> ApplyFundScope(this IQueryable<SupportEntry> query, FinanceDbContext db, IFundContext fundContext) =>
-        fundContext.HasAllFunds ? query : query.Where(e => db.Programs.ApplyFundScope(fundContext).Any(p => p.Id == e.ProgramId));
 }

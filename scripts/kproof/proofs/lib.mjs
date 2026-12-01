@@ -162,12 +162,28 @@ export const today = () => cairo(new Date());
 export const dayOffset = (n) => cairo(new Date(Date.now() + n * 86400000));
 
 // ---------------- harness ----------------
+// SPN-REMOVE (2026-12-01): proofs that drove the removed Finance sponsorships / SE programs (routes, tables and
+// permissions gone with SpnRemoveOldSponsorships). Each is skipped and logged, never counted; the new engine is proved
+// by spn1-spn5. Whole runners that were only about them are in run.mjs RETIRED.
+export const RETIRED_PROOFS = {
+  // SPN-REMOVE (2026-12-01): proofs of the removed Finance sponsorships / SPM need links. spn1-spn5 prove the new engine.
+  fin9: { '1': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '2': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '3': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '9': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables' },
+  fin8: { '6': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables' },
+  csv1: { '3': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '5': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables' },
+  rd2: { '5': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables (/api/finance/sponsors)', '6': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables (/api/finance/sponsors)', '8': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables' },
+  rvf: { '1.1': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '1.2': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '1.3': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '1.4': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '1.5': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '1.6': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '1.7': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '1.8': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '2.1': 'SPN-REMOVE: its setup uses the removed SPM /families/{id}/sponsorship-needs route', '2.2': 'SPN-REMOVE: its setup uses the removed SPM /families/{id}/sponsorship-needs route', '2.4': 'SPN-REMOVE: its setup uses the removed SPM /families/{id}/sponsorship-needs route', '2.5': 'SPN-REMOVE: its setup uses the removed SPM /families/{id}/sponsorship-needs route', '2.6': 'SPN-REMOVE: its setup uses the removed SPM /families/{id}/sponsorship-needs route', '2.7': 'SPN-REMOVE: its setup uses the removed SPM /families/{id}/sponsorship-needs route' },
+  rvl: { 'A1': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', 'A2': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', 'A3': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', 'A10': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables' },
+  fam: { 'A3.1': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', 'A3.2': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', 'A3.3': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', 'A3.4': 'SPN-REMOVE: depends on an earlier proof that used the removed Finance sponsorships', 'A4.3': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', 'A4.5': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', 'A4.7': 'SPN-REMOVE: depends on an earlier proof that used the removed Finance sponsorships', 'A4.8': 'SPN-REMOVE: depends on an earlier proof that used the removed Finance sponsorships', 'A5.1': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', 'A5.2': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', 'A5.3': 'SPN-REMOVE: depends on an earlier proof that used the removed Finance sponsorships', 'A6.1': 'SPN-REMOVE: the Finance family-members lookup existed only for the old sponsorship form', 'A6.2': 'SPN-REMOVE: the Finance family-members lookup existed only for the old sponsorship form', 'A6.4': 'SPN-REMOVE: the Finance family-members lookup existed only for the old sponsorship form', 'A6.5': 'SPN-REMOVE: the Finance family-members lookup existed only for the old sponsorship form', 'A6.6': 'SPN-REMOVE: the Finance family-members lookup existed only for the old sponsorship form', 'A6.7': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', 'A6.9': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables' },
+};
+
 export function suite(name) {
   const results = [];
   return {
     name,
     results,
     async proof(id, title, fn) {
+      const retired = RETIRED_PROOFS[name]?.[String(id)];
+      if (retired) { log(`RETIRED ${name} ${id} - ${title} (${retired})`); return; }
       const started = Date.now();
       try {
         await fn();
@@ -414,10 +430,10 @@ export function freshNationalId(gender = 'Male') {
 export const familyHead = (fullNameAr, extra = {}) =>
   ({ fullNameAr, relation: 'Head', gender: 'Male', ...extra, nationalId: 'nationalId' in extra ? extra.nationalId : freshNationalId(extra.gender ?? 'Male') });
 
-export const EXPECTED_CATALOG = 212; // SPN: +9 Beneficiaries.Sponsorships.* / SponsorNeeds / SponsorPayments / SponsorOrders.// SE-1: +5 Finance.Programs.*. FIX-I3: +1 Identity.Audit.View (Admin only). HR-REDESIGN: -16 (8 HR.Leaves.*, 4 employee files, Identity.PasswordPolicy.*/AccessPolicy.*). KV2-K9: +15 Kitchen deletes (11 groups, WithEffects, ClosedSeason, Season, Kitchen). KV2-K8: +1 Kitchen.MealDistributions.OverrideBatch. KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 (OpeningBalances.*, Adjustments.Approve, Receipts.OverReceive). INV3 P2: +3 ItemAttributes.*. INV2-S6: -29 old document permissions (INV2-S2: 217 with +9 StockEntries.* / StockCounts.*; LR L1: 208)
+export const EXPECTED_CATALOG = 204; // SPN-REMOVE: -8 (Finance.Sponsorships.View/Manage/RecordPayment, Finance.Programs.*). SPN: +9 Beneficiaries.Sponsorships.* / SponsorNeeds / SponsorPayments / SponsorOrders.// SE-1: +5 Finance.Programs.*. FIX-I3: +1 Identity.Audit.View (Admin only). HR-REDESIGN: -16 (8 HR.Leaves.*, 4 employee files, Identity.PasswordPolicy.*/AccessPolicy.*). KV2-K9: +15 Kitchen deletes (11 groups, WithEffects, ClosedSeason, Season, Kitchen). KV2-K8: +1 Kitchen.MealDistributions.OverrideBatch. KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 (OpeningBalances.*, Adjustments.Approve, Receipts.OverReceive). INV3 P2: +3 ItemAttributes.*. INV2-S6: -29 old document permissions (INV2-S2: 217 with +9 StockEntries.* / StockCounts.*; LR L1: 208)
 export const EXPECTED_ROLE_CLAIMS = {
-  Admin: 212, KitchenManager: 63, InventoryManager: 75, Cook: 27, Storekeeper: 23, HR: 15, Manager: 1, Employee: 0,
-  FinanceManager: 50, Accountant: 30, LoansOfficer: 3,
+  Admin: 204, KitchenManager: 63, InventoryManager: 75, Cook: 27, Storekeeper: 23, HR: 15, Manager: 1, Employee: 0,
+  FinanceManager: 42, Accountant: 24, LoansOfficer: 3,
 };
 
 export const ORDER = { Draft: 1, Produced: 2, Cancelled: 3, AwaitingMaterials: 4, Ready: 5, MaterialsRejected: 6, AwaitingPurchase: 7 };

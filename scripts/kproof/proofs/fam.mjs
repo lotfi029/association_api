@@ -711,6 +711,7 @@ export default async function fam(f) {
   });
 
   await s.proof('A6.3', 'The same Accountant still gets 403 on /api/families/{id}/beneficiaries (no widening)', async () => {
+    a6 ??= await makeFamily('مكفولة بأيتام', [['ابن', 'Son', 'Male']]); // A6.1 (its creator) is retired - SPN-REMOVE
     await expectError('GET', `/api/families/${a6.id}/beneficiaries`, accountant, undefined, 403);
   });
 

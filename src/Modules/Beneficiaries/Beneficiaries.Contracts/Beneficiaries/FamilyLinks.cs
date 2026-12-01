@@ -141,7 +141,7 @@ public sealed record LiveBeneficiaryUsage(string ModuleAr, string KindAr, IReadO
 
 /// <summary>
 /// RD2 (redesign v2, P4/S2): the families list's «كفالات» column and its «مكفول / غير مكفول» facet and filter - how many
-/// ACTIVE sponsorships each family has. Declared here by the consumer, implemented by Finance (the probe shape above).
+/// ACTIVE sponsorships each family has. Declared here by the consumer; implemented by the sponsorship engine (<c>spn</c>, SPN rebuild).
 /// <b>Org-wide counts only</b>: no amount, no sponsorship number, no fund - the family page's «الكفالات» tab stays the
 /// fund-scoped Finance read. A family with no active sponsorship is absent from <see cref="CountActiveAsync"/>.
 /// </summary>
@@ -152,13 +152,4 @@ public interface IFamilySponsorshipReader
 
     /// <summary>Every family with at least one active sponsorship (the facet and the filter, one query).</summary>
     Task<IReadOnlyList<Guid>> ActiveFamilyIdsAsync(CancellationToken ct = default);
-
-    /// <summary>SPM (plan §5): per need line, the sponsorships linked to it with their monthly amount in
-    /// <paramref name="month"/> (org-wide; the caller decides whether amounts are shown).</summary>
-    Task<IReadOnlyDictionary<Guid, IReadOnlyList<LinkedSponsorship>>> CoverageAsync(
-        IReadOnlyCollection<Guid> needLineIds, DateOnly month, CancellationToken ct = default);
-
-    /// <summary>SPM (plan §5, S8): the families (of the given ones, or all when null) with a sponsorship active in
-    /// <paramref name="month"/> - a Monthly one counting that month, or a legacy one that is Active. Org-wide, ids only.</summary>
-    Task<IReadOnlyList<Guid>> ActiveForFamiliesAsync(IReadOnlyCollection<Guid>? familyIds, DateOnly month, CancellationToken ct = default);
 }

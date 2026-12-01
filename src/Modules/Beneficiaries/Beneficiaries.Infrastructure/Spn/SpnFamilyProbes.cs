@@ -87,3 +87,45 @@ internal sealed class SpnRestructureBlockerProbe(BeneficiariesDbContext db) : IF
         return [new(FamilyRestructureBlockerCodes.OpenSponsorshipNeed, SpnProbeWords.Module, "احتياجات كفالة جارية", live)];
     }
 }
+
+/// <summary>The families list's «مكفولة» count and facet: active sponsorships with an active assignment on the family. Org-wide
+/// counts only - no amounts, numbers or funds leave.</summary>
+internal sealed class SpnFamilySponsorshipReader(BeneficiariesDbContext db) : IFamilySponsorshipReader
+{
+#pragma warning disable AMS0002 // org-wide counts by family for the families list; no sponsorship detail leaves
+    public async Task<IReadOnlyDictionary<Guid, int>> CountActiveAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default)
+    {
+        if (familyIds.Count == 0)
+        {
+            return new Dictionary<Guid, int>();
+        }
+        Guid[] ids = [.. familyIds];
+        var rows = await db.NeedAssignments
+            .Where(a => ids.Contains(a.FamilyId) && a.Status == AssignmentStatus.Active)
+            .Join(db.Sponsorships.Where(s => s.Status == SponsorshipStatus.Active), a => a.SponsorshipId, s => s.Id, (a, s) => new { a.FamilyId, SponsorshipId = s.Id })
+            .Distinct()
+            .GroupBy(x => x.FamilyId)
+            .Select(g => new { g.Key, Count = g.Count() })
+            .ToListAsync(ct);
+        return rows.ToDictionary(r => r.Key, r => r.Count);
+    }
+
+    public async Task<IReadOnlyList<Guid>> ActiveFamilyIdsAsync(CancellationToken ct = default) =>
+        await db.NeedAssignments
+            .Where(a => a.Status == AssignmentStatus.Active
+                && db.Sponsorships.Any(s => s.Id == a.SponsorshipId && s.Status == SponsorshipStatus.Active))
+            .Select(a => a.FamilyId).Distinct().ToListAsync(ct);
+#pragma warning restore AMS0002
+}
+
+/// <summary>A supplier can't become a Vendor while it sponsors through a live sponsorship (Suppliers' type change asks).</summary>
+internal sealed class SpnSupplierUsageProbe(BeneficiariesDbContext db) : Suppliers.Contracts.ISupplierUsageProbe
+{
+#pragma warning disable AMS0002 // one supplier's live sponsorship numbers, for a master-data rule
+    public async Task<IReadOnlyList<string>> LiveDonorDocumentsAsync(Guid supplierId, CancellationToken ct = default) =>
+        await db.Sponsorships
+            .Where(s => s.Status != SponsorshipStatus.Closed
+                && db.SponsorshipMembers.Any(m => m.SponsorshipId == s.Id && m.SupplierId == supplierId && m.Status == MemberStatus.Active))
+            .OrderBy(s => s.Number).Select(s => s.Number).ToListAsync(ct);
+#pragma warning restore AMS0002
+}

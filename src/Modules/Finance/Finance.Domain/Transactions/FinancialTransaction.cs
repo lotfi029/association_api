@@ -65,11 +65,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
 
     public Guid? KitchenId { get; private set; }
     public Guid? SeasonId { get; private set; }
-    public Guid? SponsorshipId { get; private set; }
-
-    /// <summary>SPM (D-2): a sponsor payment of the monthly model - an Income from the sponsor (SourceSupplierId) with no
-    /// SponsorshipId; its money goes to the sponsor's months and balance (fin.SponsorMonthCredits).</summary>
-    public bool IsSponsorPayment { get; private set; }
 
     /// <summary>Rev. 2: a loan payout (Expense) or collection (Income), and the reversal of one.</summary>
     public Guid? LoanId { get; private set; }
@@ -80,10 +75,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     /// <summary>Rev. 2: the payroll posting whose net pay this expense is.</summary>
     public Guid? PayrollPostingId { get; private set; }
 
-    /// <summary>SE-3: a program document - a sponsor's contribution to a program (Income) or the payout of a program order
-    /// line (Expense, <see cref="ProgramOrderLineId"/> set). Created by the program screens only; never edited by hand.</summary>
-    public Guid? ProgramId { get; private set; }
-    public Guid? ProgramOrderLineId { get; private set; }
     public Guid? SourceReceiptId { get; private set; }
     public Guid? SourcePurchaseOrderId { get; private set; }
     public Guid? ProductionOrderId { get; private set; }
@@ -124,7 +115,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     public static Result<FinancialTransaction> NewIncome(
         string number, DateOnly date, decimal amount, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
         PaymentMethod? paymentMethod, Guid? sourceSupplierId, string? sourceText, string? reference, string? notes,
-        Guid? kitchenId, Guid? seasonId, Guid? sponsorshipId, Guid createdBy, Guid? loanId = null, Guid? settlesEntryId = null)
+        Guid? kitchenId, Guid? seasonId, Guid createdBy, Guid? loanId = null, Guid? settlesEntryId = null)
     {
         Result<FinancialTransaction> created = Base(number, TransactionType.Income, date, amount, fundId, fundKind, createdBy);
         if (created.IsFailure)
@@ -142,7 +133,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.Notes = notes;
         t.KitchenId = kitchenId;
         t.SeasonId = seasonId;
-        t.SponsorshipId = sponsorshipId;
         t.LoanId = loanId;
         t.SettlesEntryId = settlesEntryId;
         return t.Created(TransactionStatus.Draft, createdBy);
@@ -151,7 +141,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     public static Result<FinancialTransaction> NewExpense(
         string number, DateOnly date, decimal amount, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
         PaymentMethod? paymentMethod, Guid? payeeSupplierId, Guid? payeeFamilyId, string? payeeText, string? reference,
-        string? notes, Guid? kitchenId, Guid? seasonId, Guid? sponsorshipId, Guid? productionOrderId, Guid createdBy,
+        string? notes, Guid? kitchenId, Guid? seasonId, Guid? productionOrderId, Guid createdBy,
         Guid? loanId = null, Guid? settlesEntryId = null, Guid? payrollPostingId = null)
     {
         Result<FinancialTransaction> created = Base(number, TransactionType.Expense, date, amount, fundId, fundKind, createdBy);
@@ -171,7 +161,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.Notes = notes;
         t.KitchenId = kitchenId;
         t.SeasonId = seasonId;
-        t.SponsorshipId = sponsorshipId;
         t.ProductionOrderId = productionOrderId;
         t.LoanId = loanId;
         t.SettlesEntryId = settlesEntryId;
@@ -300,7 +289,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.PaymentMethod = original.PaymentMethod;
         t.KitchenId = original.KitchenId;
         t.SeasonId = original.SeasonId;
-        t.SponsorshipId = original.SponsorshipId;
         t.LoanId = original.LoanId;
         t.SettlesEntryId = original.SettlesEntryId;
         t.ReversesTransactionId = original.Id;
@@ -479,44 +467,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         SubmittedBy = employeeId;
         SubmittedAtUtc = nowUtc;
 
-        return Result.Success();
-    }
-
-    /// <summary>SPM (D-2): marks a new Income as a sponsor payment (its source must be the sponsor).</summary>
-    public Result MarkSponsorPayment()
-    {
-        if (Type != TransactionType.Income || SourceSupplierId is null || SponsorshipId is not null)
-        {
-            return DomainErrors.ValueInvalid;
-        }
-
-        IsSponsorPayment = true;
-        return Result.Success();
-    }
-
-    /// <summary>SE-3: marks a new Income from a sponsor as his contribution to a program.</summary>
-    public Result MarkProgramContribution(Guid programId)
-    {
-        if (programId == Guid.Empty || Type != TransactionType.Income || SourceSupplierId is null || SponsorshipId is not null
-            || IsSponsorPayment)
-        {
-            return DomainErrors.ValueInvalid;
-        }
-
-        ProgramId = programId;
-        return Result.Success();
-    }
-
-    /// <summary>SE-3: marks a new Expense as the payout of one program order line.</summary>
-    public Result MarkProgramPayout(Guid programId, Guid orderLineId)
-    {
-        if (programId == Guid.Empty || orderLineId == Guid.Empty || Type != TransactionType.Expense || SponsorshipId is not null)
-        {
-            return DomainErrors.ValueInvalid;
-        }
-
-        ProgramId = programId;
-        ProgramOrderLineId = orderLineId;
         return Result.Success();
     }
 

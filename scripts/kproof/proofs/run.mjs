@@ -17,7 +17,6 @@ import fin1 from './fin1.mjs';
 import fin2 from './fin2.mjs';
 import fin3 from './fin3.mjs';
 import fin4 from './fin4.mjs';
-import fin5 from './fin5.mjs';
 import fin6 from './fin6.mjs';
 import fin7 from './fin7.mjs';
 import fin8 from './fin8.mjs';
@@ -52,14 +51,8 @@ import fcfix1 from './fcfix1.mjs';
 import fcfix2 from './fcfix2.mjs';
 import ex2 from './ex2.mjs';
 import rd2 from './rd2.mjs';
-import spm from './spm.mjs';
-import prg1 from './prg1.mjs';
-import prg2 from './prg2.mjs';
-import prg3 from './prg3.mjs';
-import prg4 from './prg4.mjs';
 import rvf from './rvf.mjs';
 import rvl from './rvl.mjs';
-import fixs1 from './fixs1.mjs';
 import fixid from './fixid.mjs';
 import spn1 from './spn1.mjs';
 import spn2 from './spn2.mjs';
@@ -72,6 +65,11 @@ import { refreshTokens } from './rvlib.mjs';
 // / delivery / kitchen-stock routes (now 410 Gone) and the INV3-deferred issue helpers that already failed on the inv-v3 base.
 // The kv2 runners (scripts/kproof/kv2/run.mjs) prove the replacements. Kept here so the regression total stays honest.
 export const RETIRED = {
+  fin5: 'SPN-REMOVE: the old Finance installment sponsorships (/api/finance/sponsorships) were removed - spn1-spn5 prove the new engine',
+  fixs1: 'SPN-REMOVE: the Monthly sponsorship late rule (/api/finance/sponsors/*) was removed',
+  spm: 'SPN-REMOVE: the Monthly sponsorship model (SPM) was removed',
+  prg1: 'SPN-REMOVE: SE programs (/api/finance/programs) were removed', prg2: 'SPN-REMOVE: SE support entries were removed',
+  prg3: 'SPN-REMOVE: SE program orders were removed', prg4: 'SPN-REMOVE: SE program insight was removed',
   kw: 'KW plan release -> materials -> produce: /api/production-plans/{id}/release, /api/production-orders/{id}/produce, /api/kitchen-deliveries/{id}/receive',
   ks1: 'KS kitchen store separation + staff dashboard: old /api/kitchen/stock, issue helper (INV3-deferred)',
   ks2: 'KS meal sponsor (D2 removes it), /api/kitchen/meals/{id}/availability, /api/kitchen/production-requests (old shape)',
@@ -87,7 +85,7 @@ export const RETIRED = {
   kxf6: 'extras follow-ups on orders: /api/kitchen/extras/*',
 };
 
-const RUNNERS = { ds, fin1, fin2, fin3, fin4, fin5, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin13, fin14, fin15, wa, csv1, rv1, rv2, rv3, rv4, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, spm, prg1, prg2, prg3, prg4, inv2, cat, uom, rvf, rvl, fixs1, fixid, sec3, spn1, spn2, spn3, spn4, spn5 };
+const RUNNERS = { ds, fin1, fin2, fin3, fin4, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin13, fin14, fin15, wa, csv1, rv1, rv2, rv3, rv4, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, uom, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5 };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (RETIRED[n]) throw new Error(`runner ${n} is retired (KV2): ${RETIRED[n]}`);

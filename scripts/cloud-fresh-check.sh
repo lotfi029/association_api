@@ -3,7 +3,7 @@
 #
 # CLOUD-0A fresh-database bring-up (K1/K10 method): create ams_modular_fresh, apply the six
 # idempotent migration scripts, boot a second API instance on :5281 with the connection-string env
-# override, check /health = 200 and catalog = 212 (SPN), then stop it and drop ams_modular_fresh.
+# override, check /health = 200 and catalog = 204 (SPN, old sponsorships removed), then stop it and drop ams_modular_fresh.
 # Touches nothing in ams_modular. Needs scripts/cloud-setup.sh to have run (SDK, build, env).
 set -euo pipefail
 
@@ -52,7 +52,7 @@ AMS_API_URL="$FRESH_URL" node --input-type=module -e "
     const token = await loginAdmin();
     const catalog = await call('GET', '/api/permissions/catalog', { token });
     log('fresh catalog count = ' + catalog.length);
-    if (catalog.length !== 212) fail('fresh catalog count ' + catalog.length + ' != 212');
+    if (catalog.length !== 204) fail('fresh catalog count ' + catalog.length + ' != 204');
   });
 "
 log "fresh-database bring-up OK"

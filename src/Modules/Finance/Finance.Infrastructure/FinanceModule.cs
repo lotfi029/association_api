@@ -32,11 +32,7 @@ internal sealed class FinanceModule : IModule
         services.AddScoped<IFundContext, FundContext>();
         services.AddScoped<global::Finance.Contracts.Funds.IFundDirectory, FundDirectory>(); // SPN
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyUsageProbe, Beneficiaries.FinanceFamilyUsageProbe>(); // BS-A4
-        services.AddScoped<global::Beneficiaries.Contracts.IBeneficiaryUsageProbe, Beneficiaries.FinanceBeneficiaryUsageProbe>(); // FAM-A3
-        services.AddScoped<global::Suppliers.Contracts.ISupplierUsageProbe, Sponsorships.FinanceSupplierUsageProbe>(); // RVF
-        services.AddScoped<global::Beneficiaries.Contracts.INeedLineUsageProbe, Beneficiaries.FinanceNeedLineUsageProbe>(); // RVF (H5)
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyRestructureBlockerProbe, Beneficiaries.FinanceFamilyRestructureBlockerProbe>(); // FAM-A4
-        services.AddScoped<global::Beneficiaries.Contracts.IFamilySponsorshipReader, Beneficiaries.FinanceFamilySponsorshipReader>(); // RD2 (P4)
         // DA-2 / DA-3 (association_web design v2): Finance's part of the global search and the recent activity feed.
         services.AddScoped<IGlobalSearchSource, Discovery.FinanceSearchSource>();
         services.AddScoped<IRecentActivitySource, Discovery.FinanceActivitySource>();
@@ -44,9 +40,6 @@ internal sealed class FinanceModule : IModule
         services.AddModuleCqrs<FinanceDbContext>(Assembly.Load("Finance.Application"));
 
         services.AddModuleIntegrationEvents<FinanceDbContext>(typeof(FinanceModule).Assembly);
-
-        // BS-A5: keeps open-ended sponsorships' rolling schedule 12 months ahead (daily; gated by BackgroundLoops).
-        services.AddHostedService<Sponsorships.SponsorshipScheduleJob>();
 
         return services;
     }

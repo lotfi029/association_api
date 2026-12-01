@@ -85,7 +85,7 @@ internal sealed class LendingEndpoints : IEndpoint
         {
             Result<SupplierLendingUnits> result = await handler.HandleAsync(new GetSupplierLendableUnitsQuery(supplierId), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequireAnyPermission(InventoryPermissions.Lending.View, Suppliers.Contracts.SuppliersPermissions.Suppliers.View, Finance.Contracts.FinancePermissions.Sponsorships.View);
+        }).RequireAnyPermission(InventoryPermissions.Lending.View, Suppliers.Contracts.SuppliersPermissions.Suppliers.View, global::Beneficiaries.Contracts.BeneficiariesPermissions.Sponsorships.View);
 
         lendings.MapGet("/period-default", async (
             IQueryHandler<GetLendingPeriodDefaultQuery, LendingPeriodDefault> handler, CancellationToken ct, string? productIds = null) =>

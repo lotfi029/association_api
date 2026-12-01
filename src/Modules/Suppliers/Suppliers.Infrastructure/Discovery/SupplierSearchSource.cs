@@ -11,7 +11,7 @@ namespace Suppliers.Infrastructure.Discovery;
 
 /// <summary>DA-2: the suppliers group under the supplier lookup's own rule (<c>GET /api/suppliers/lookup</c>: any of
 /// <c>Inventory.Suppliers.View</c>, <c>Kitchen.Store.View</c>, <c>Finance.Transactions.Create</c>,
-/// <c>Finance.Sponsorships.View</c>) — and like the lookup, the Arabic name and the type only. The type words are the
+/// <c>Beneficiaries.Sponsorships.View</c>) — and like the lookup, the Arabic name and the type only. The type words are the
 /// twins of association_web <c>enum-labels.ts</c> <c>supplierType</c>.</summary>
 internal sealed class SupplierSearchSource(SuppliersDbContext db, ICurrentUser currentUser) : IGlobalSearchSource
 {
@@ -29,7 +29,7 @@ internal sealed class SupplierSearchSource(SuppliersDbContext db, ICurrentUser c
         bool allowed = currentUser.HasPermission(SuppliersPermissions.Suppliers.View)
             || currentUser.HasPermission(KitchenPermissions.Store.View)
             || currentUser.HasPermission(FinancePermissions.Transactions.Create)
-            || currentUser.HasPermission(FinancePermissions.Sponsorships.View);
+            || currentUser.HasPermission(global::Beneficiaries.Contracts.BeneficiariesPermissions.Sponsorships.View);
         if (!allowed)
         {
             return [];
