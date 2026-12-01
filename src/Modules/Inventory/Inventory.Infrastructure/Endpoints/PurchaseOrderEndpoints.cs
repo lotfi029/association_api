@@ -4,6 +4,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
 using Inventory.Contracts.Purchasing;
+using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -11,7 +12,8 @@ using SharedKernel;
 
 namespace Inventory.Infrastructure.Endpoints;
 
-/// <summary>KS-A2 (P8): purchase orders. Reads <c>Inventory.PurchaseOrders.View</c>, writes <c>.Manage</c>. INV3 (C3): the
+/// <summary>KS-A2 (P8): purchase orders. Reads <c>Inventory.PurchaseOrders.View</c> (KD-3: or the kitchen order permissions -
+/// the handlers still scope), writes <c>.Manage</c>; KD-3 adds the kitchen approval and the send's finance approval. INV3 (C3): the
 /// <c>Kitchen.Store.*</c> alternatives are gone with the kitchen deferral; the warehouse guard still scopes every order.</summary>
 internal sealed class PurchaseOrderEndpoints : IEndpoint
 {
@@ -26,14 +28,14 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
             Result<IReadOnlyList<PurchaseOrderSummary>> result = await handler.HandleAsync(
                 new GetPurchaseOrdersQuery(status, warehouseId, kind, kitchenId, supplierId, source, page, pageSize), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.PurchaseOrders.View);
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, InventoryPermissions.PurchaseOrders.FinanceApprove, KitchenPermissions.Purchases.Approve, KitchenPermissions.Purchases.Receive);
 
         orders.MapGet("/{id:guid}", async (
             Guid id, IQueryHandler<GetPurchaseOrderQuery, PurchaseOrderDetail> handler, CancellationToken ct) =>
         {
             Result<PurchaseOrderDetail> result = await handler.HandleAsync(new GetPurchaseOrderQuery(id), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.PurchaseOrders.View);
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, InventoryPermissions.PurchaseOrders.FinanceApprove, KitchenPermissions.Purchases.Approve, KitchenPermissions.Purchases.Receive);
 
         orders.MapPost("/", async (
             CreatePurchaseOrderCommand command, ICommandHandler<CreatePurchaseOrderCommand, Guid> handler, CancellationToken ct) =>
@@ -75,7 +77,15 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
         {
             Result result = await handler.HandleAsync(new SendPurchaseOrderCommand(id), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.PurchaseOrders.Manage);
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.Manage, InventoryPermissions.PurchaseOrders.FinanceApprove); // KD-3: a kitchen order's finance approval
+
+        // KD-3: the kitchen's approval of a kitchen-raised Draft order (vendor + estimates); the finance approval is the send.
+        orders.MapPost("/{id:guid}/kitchen-approve", async (
+            Guid id, KitchenApproveRequest? request, ICommandHandler<KitchenApprovePurchaseOrderCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new KitchenApprovePurchaseOrderCommand(id, request?.SupplierId, request?.Lines), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Purchases.Approve);
 
         orders.MapPut("/{id:guid}/cancel", async (
             Guid id, CancelRequest request, ICommandHandler<CancelPurchaseOrderCommand> handler, CancellationToken ct) =>
@@ -92,6 +102,8 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.PurchaseOrders.Manage);
     }
+
+    private sealed record KitchenApproveRequest(Guid? SupplierId, IReadOnlyList<KitchenApprovePurchaseOrderLine>? Lines);
 
     private sealed record UpdateHeaderRequest(Guid WarehouseId, Guid? SupplierId, string? Notes);
 

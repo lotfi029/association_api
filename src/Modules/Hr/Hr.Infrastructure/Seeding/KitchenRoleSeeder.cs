@@ -37,6 +37,7 @@ internal static partial class KitchenRoleSeeder
     private const string SeedMarkerV6 = "Seed.KitchenRolesV6";
     private const string SeedMarkerV7 = "Seed.KitchenRolesV7";
     private const string SeedMarkerV8 = "Seed.KitchenRolesV8";
+    private const string SeedMarkerV9 = "Seed.KitchenRolesV9";
     private const string ExtrasApprove = "Kitchen.Extras.Approve";
 
     /// <summary>FIX-5: the donation-quote permissions, removed from the registry (the quote service is gone).</summary>
@@ -115,6 +116,17 @@ internal static partial class KitchenRoleSeeder
             db, roleManager, registry, timeProvider, SeedMarkerV8,
             "KV2-K9: present means KitchenManager was granted the group deletes + Kitchen.Delete.WithEffects once (the Admin-only deletes removed).",
             [(KitchenRoleNames.KitchenManager, ["Kitchen.Requests.Delete", "Kitchen.Production.Delete", "Kitchen.Plans.Delete", "Kitchen.Meals.Delete", "Kitchen.MaterialRequests.Delete", "Kitchen.MaterialWriteOffs.Delete", "Kitchen.MaterialReturns.Delete", "Kitchen.MealDistributions.Delete", "Kitchen.MealWaste.Delete", "Kitchen.Extras.Delete", "Kitchen.Masters.Delete", "Kitchen.Delete.WithEffects"])],
+            ct);
+
+        // KD-3/KD-4: the kitchen purchase order - KitchenManager approves and receives, the Cook receives (a fresh KitchenManager
+        // already holds both through V1's "all Kitchen" filter).
+        await GrantOnceAsync(
+            db, roleManager, registry, timeProvider, SeedMarkerV9,
+            "KD-3: present means KitchenManager (Kitchen.Purchases.Approve/Receive) and Cook (Kitchen.Purchases.Receive) were granted the kitchen purchase permissions once.",
+            [
+                (KitchenRoleNames.KitchenManager, ["Kitchen.Purchases.Approve", "Kitchen.Purchases.Receive"]),
+                (KitchenRoleNames.Cook, ["Kitchen.Purchases.Receive"]),
+            ],
             ct);
     }
 

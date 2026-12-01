@@ -77,7 +77,16 @@ internal sealed class PurchaseOrder : Entity, IAuditable
     public DateTime? SentAtUtc { get; private set; }
     public Guid? SentByEmployeeId { get; private set; }
 
-    public bool IsOpen => Status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.Sent or PurchaseOrderStatus.PartiallyReceived;
+    /// <summary>KD-3: who approved a kitchen-raised order on the kitchen side, and when (null otherwise).</summary>
+    public Guid? KitchenApprovedByEmployeeId { get; private set; }
+    public DateTime? KitchenApprovedAtUtc { get; private set; }
+
+    /// <summary>KD-3: raised by the kitchen (any non-manual source) - such an order needs the kitchen approval, then the
+    /// finance approval (the send).</summary>
+    public bool IsKitchenRaised => Source != PurchaseOrderSource.Manual;
+
+    public bool IsOpen => Status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.KitchenApproved
+        or PurchaseOrderStatus.Sent or PurchaseOrderStatus.PartiallyReceived;
 
     public static Result<PurchaseOrder> Create(
         Guid id, string number, Guid warehouseId, Guid? supplierId, PurchaseOrderSource source, Guid? sourceKitchenId,
@@ -103,6 +112,30 @@ internal sealed class PurchaseOrder : Entity, IAuditable
         WarehouseId = warehouseId;
         SupplierId = supplierId;
         Notes = notes;
+    }
+
+    /// <summary>KD-3: Draft → KitchenApproved, a kitchen-raised order only; the supplier, when given, replaces the draft's.</summary>
+    public Result KitchenApprove(Guid employeeId, Guid? supplierId, DateTime nowUtc)
+    {
+        if (!IsKitchenRaised)
+        {
+            return Result.Failure(Errors.PurchaseOrderErrors.NotKitchenRaised);
+        }
+
+        if (Status != PurchaseOrderStatus.Draft)
+        {
+            return Result.Failure(Errors.PurchaseOrderErrors.NotEditable);
+        }
+
+        if (supplierId is { } supplier)
+        {
+            SupplierId = supplier;
+        }
+
+        Status = PurchaseOrderStatus.KitchenApproved;
+        KitchenApprovedByEmployeeId = employeeId;
+        KitchenApprovedAtUtc = nowUtc;
+        return Result.Success();
     }
 
     public void Send(Guid employeeId, DateTime nowUtc)

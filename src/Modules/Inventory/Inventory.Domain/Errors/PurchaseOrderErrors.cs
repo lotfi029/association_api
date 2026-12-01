@@ -23,4 +23,11 @@ internal static class PurchaseOrderErrors
     public static readonly Error HasDraftReceipts = Error.Conflict("PurchaseOrder.HasDraftReceipts", "A draft receipt is linked to this purchase order; submit or delete it first.");
     public static readonly Error ClosedShortLocked = Error.Conflict("PurchaseOrder.ClosedShortLocked", "The purchase order was closed short; its receipts can no longer be cancelled.");
     public static readonly Error KitchenRaisedWarehouseLocked = Error.Conflict("PurchaseOrder.KitchenRaisedWarehouseLocked", "A purchase order raised by the kitchen cannot move to another warehouse.");
+
+    // KD-3: the two-step kitchen purchase order.
+    public static readonly Error NotKitchenRaised = Error.Conflict("PurchaseOrder.NotKitchenRaised", "Only a purchase order raised by the kitchen takes the kitchen approval.");
+    public static readonly Error VendorRequired = Error.Conflict("PurchaseOrder.VendorRequired", "Choose an active vendor before the kitchen approval.");
+    public static readonly Error KitchenApprovalRequired = Error.Conflict("PurchaseOrder.KitchenApprovalRequired", "The kitchen manager must approve this purchase order before the finance approval.");
+    public static readonly Error FinanceApprovalRequired = Error.Forbidden("PurchaseOrder.FinanceApprovalRequired", "Only a finance approver can send a purchase order raised by the kitchen.");
+    public static readonly Error SameApprover = Error.Conflict("PurchaseOrder.SameApprover", "The person who approved for the kitchen cannot also give the finance approval.");
 }

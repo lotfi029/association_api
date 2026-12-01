@@ -6013,3 +6013,11 @@ Owner decisions 2026-12-01 (plan doc «Kitchen as an independent department — 
 - **AMS0002 (KD-2):** no handler-class pragma. Kitchen non-handler list + `RequestSupply.CreateAsync` (the caller loaded the request
   through its kitchen gate) and `MaterialRequestCancel.CancelAsync` (reads sibling requests sharing the transfer; the caller loaded
   the request through its kitchen gate).
+- **KD-3 - a kitchen-raised PO takes two approvals.** Draft → `POST /api/inventory/purchase-orders/{id}/kitchen-approve`
+  (`Kitchen.Purchases.Approve`, warehouse view scope; an active Vendor on the order or in the body, per-line estimates
+  optional) → `KitchenApproved = 7` (open) → the send, which for a kitchen-raised PO (`Source != Manual`) is the finance
+  approval: `Inventory.PurchaseOrders.FinanceApprove` (dangerous; FinanceManager + Admin, never InventoryManager), org-wide,
+  409 `KitchenApprovalRequired` from Draft, 409 `SameApprover` for the kitchen approver, 403 `FinanceApprovalRequired` to a
+  holder of Manage alone. A manual PO keeps one step on Manage. FinanceApprove also reads every kitchen-raised PO. Every
+  open-PO status list includes 7 (`PurchaseOrderStatuses.Open`). Catalog 207. Migration `KD3KitchenApprovedPurchaseOrder`.
+  Proofs send kitchen POs through `kv2lib.kitchenApproveAndSend`.

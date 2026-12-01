@@ -927,6 +927,7 @@ internal static partial class InventoryRoleSeeder
     /// cross-warehouse write grant is for.</summary>
     private static IEnumerable<string> InventoryManagerPermissions(IPermissionRegistry registry) =>
         registry.All
-            .Where(p => p.Module == "Inventory" && p.Permission != "Inventory.Warehouses.AssignKeeper")
+            .Where(p => p.Module == "Inventory" && p.Permission != "Inventory.Warehouses.AssignKeeper"
+                && p.Permission != "Inventory.PurchaseOrders.FinanceApprove") // KD-3: the finance approval is the FinanceManager's
             .Select(p => p.Permission);
 }

@@ -3169,4 +3169,19 @@
   <data name="Spn.FamilyHasLiveAssignments" xml:space="preserve">
     <value>The family has needs assigned to a sponsorship - end them first.</value>
   </data>
+  <data name="PurchaseOrder.NotKitchenRaised" xml:space="preserve">
+    <value>This purchase order was not raised by the kitchen.</value>
+  </data>
+  <data name="PurchaseOrder.VendorRequired" xml:space="preserve">
+    <value>Choose an active vendor before the kitchen approval.</value>
+  </data>
+  <data name="PurchaseOrder.KitchenApprovalRequired" xml:space="preserve">
+    <value>A kitchen purchase order needs the kitchen approval before the finance approval.</value>
+  </data>
+  <data name="PurchaseOrder.FinanceApprovalRequired" xml:space="preserve">
+    <value>Sending a kitchen purchase order needs the finance approval permission.</value>
+  </data>
+  <data name="PurchaseOrder.SameApprover" xml:space="preserve">
+    <value>The person who approved the order for the kitchen cannot also give the finance approval.</value>
+  </data>
 </root>

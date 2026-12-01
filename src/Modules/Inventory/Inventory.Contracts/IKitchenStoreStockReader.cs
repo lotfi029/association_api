@@ -31,7 +31,7 @@ public interface IPurchaseOrderDirectory
 /// for readiness, Produce, plan close, the extras and the R1 money.</summary>
 public static class PurchaseOrderStatuses
 {
-    public static readonly IReadOnlyList<string> Open = ["Draft", "Sent", "PartiallyReceived"];
+    public static readonly IReadOnlyList<string> Open = ["Draft", "KitchenApproved", "Sent", "PartiallyReceived"];
 
     public static bool IsOpen(string status) => Open.Contains(status);
 }

@@ -4,7 +4,7 @@
 // estimate (36.35 / serving), readiness, the Finance draft of the purchase receipt, the store view and extras on lines.
 import { suite } from '../proofs/lib.mjs';
 import { supplier } from '../inv3/inv3lib.mjs';
-import { acceptanceMeals, addDays, api, eq, expectError, log, ok, opening, sql1, today, v3, world } from './kv2lib.mjs';
+import { acceptanceMeals, addDays, api, kitchenApproveAndSend, eq, expectError, log, ok, opening, sql1, today, v3, world } from './kv2lib.mjs';
 
 const waitFor = async (fn, what, seconds = 30) => {
   for (let i = 0; i < seconds * 2; i++) {
@@ -107,7 +107,7 @@ export default async function k6(admin) {
   await s.proof('K6.7', 'SU-4/SU-5: the PO is sent and received (75 @ 125) → the outbox brings it to the line (Received 75 from the PR); Finance drafts the expense in the kitchen fund (F6)', async () => {
     const vendor = await supplier(admin, true);
     await api('PUT', `/api/inventory/purchase-orders/${mr.purchaseOrderId}`, admin, { warehouseId: w.store, supplierId: vendor, notes: 'KPROOF KV2' }, [200, 204]);
-    await api('PUT', `/api/inventory/purchase-orders/${mr.purchaseOrderId}/send`, admin, {}, [200, 204]);
+    await kitchenApproveAndSend(admin, mr.purchaseOrderId);
     const poLine = (await api('GET', `/api/inventory/purchase-orders/${mr.purchaseOrderId}`, admin)).lines[0].id;
     const pr = await api('POST', '/api/inventory/purchase-receipts', admin, {
       header: v3.header({ targetWarehouseId: w.store, receiptKind: 'Purchase', supplierId: vendor, purchaseOrderId: mr.purchaseOrderId }),

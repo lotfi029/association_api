@@ -20292,3 +20292,14 @@ dispatch + receive gives line 1 its rows (PartiallyFulfilled, waiting for the pu
 (80); `?supply=false` approves with no request. Regressions (old runners now approve with `?supply=false`): k3 8/8, k4 10/10,
 k5 10/10, k6 10/10, k7 9/9, k8 6/6, k9 7/7, k10 10/10, kfix 5/5, kr 5/5, kw 9/9, kz 5/5, rv 9/9. `dotnet build -warnaserror` clean.
 
+
+## KD-3 — the kitchen PO takes two approvals (2026-12-01)
+
+`KitchenApproved` status, `kitchen-approve` route, the finance approval on send (`Inventory.PurchaseOrders.FinanceApprove`),
+permissions `Kitchen.Purchases.Approve/Receive` (catalog 207; Admin 207, KitchenManager 65, Cook 28, FinanceManager 43,
+InventoryManager 75), migration `KD3KitchenApprovedPurchaseOrder`, 5 resx codes. KD.3: send from Draft → 409
+KitchenApprovalRequired; kitchen-approve with no vendor → 409 VendorRequired; with a vendor and an estimate → KitchenApproved,
+the request named; a KitchenManager's send → 403; finance (a FinanceManager-only user) sees it in the list and sends → Sent,
+`sentByEmployeeId` = them; the same person on both steps → 409 SameApprover; a manual PO → 409 NotKitchenRaised and sends in
+one step. Regressions: kd 4/4, k3-k10, kfix, kr, kw, kz, rv all pass (K6.7 and RV2.4 now approve through both steps); inv3
+docs/rv pass; webaf AF-2.2 fails on "no template under kind=Stock" - unrelated (ITEM-ATTR made every item stockable).

@@ -160,6 +160,10 @@ public static class InventoryPermissions
     {
         public const string View = "Inventory.PurchaseOrders.View";
         public const string Manage = "Inventory.PurchaseOrders.Manage";
+
+        /// <summary>KD-3: the finance approval (the send) of a purchase order raised by the kitchen - the finance manager,
+        /// organisation-wide; never the person who gave the kitchen approval.</summary>
+        public const string FinanceApprove = "Inventory.PurchaseOrders.FinanceApprove";
     }
 
     public static class Reports

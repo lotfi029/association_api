@@ -33,7 +33,7 @@ internal sealed class KitchenStoreStockReader(InventoryDbContext db) : IKitchenS
 
         List<KitchenStoreOpenPurchaseOrder> openPurchaseOrders = await db.PurchaseOrders.AsNoTracking()
             .Where(p => (storeIds.Contains(p.WarehouseId) || p.SourceKitchenId == kitchenId)
-                && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.Sent || p.Status == PurchaseOrderStatus.PartiallyReceived))
+                && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.KitchenApproved || p.Status == PurchaseOrderStatus.Sent || p.Status == PurchaseOrderStatus.PartiallyReceived))
             .OrderBy(p => p.Number)
             .Select(p => new KitchenStoreOpenPurchaseOrder(p.Id, p.Number, p.Status.ToString(), p.WarehouseId))
             .ToListAsync(ct);

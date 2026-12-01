@@ -29,7 +29,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
 {
     /// <summary>INV2-S6: the old document permissions (Receipts, Distributions, Returns, Transfers, Adjustments, KitchenIssues,
     /// KitchenReturns - 29) are gone; StockEntries/StockCounts (S2) replace them.</summary>
-    public int ExpectedCount => 47; // INV3 P6: - Batches.View/OverrideAllocation (obsolete). INV3 P3: + OpeningBalances.* (4), Adjustments.Approve, Receipts.OverReceive. P2: + ItemAttributes.* (INV2-S6: 40)
+    public int ExpectedCount => 48; // KD-3: + PurchaseOrders.FinanceApprove. // INV3 P6: - Batches.View/OverrideAllocation (obsolete). INV3 P3: + OpeningBalances.* (4), Adjustments.Approve, Receipts.OverReceive. P2: + ItemAttributes.* (INV2-S6: 40)
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -143,6 +143,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
     [
         Def(InventoryPermissions.PurchaseOrders.View, "PurchaseOrders", "View", "عرض أوامر الشراء"),
         Def(InventoryPermissions.PurchaseOrders.Manage, "PurchaseOrders", "Manage", "إدارة أوامر الشراء", impliedBy: InventoryPermissions.PurchaseOrders.View),
+        Def(InventoryPermissions.PurchaseOrders.FinanceApprove, "PurchaseOrders", "FinanceApprove", "الاعتماد المالي لأمر شراء المطبخ", isDangerous: true, impliedBy: InventoryPermissions.PurchaseOrders.View),
     ];
 
 

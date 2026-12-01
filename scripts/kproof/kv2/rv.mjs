@@ -2,7 +2,7 @@
 //   node scripts/kproof/kv2/run.mjs rv
 import { suite, userToken } from '../proofs/lib.mjs';
 import { roleOnlyUser, supplier } from '../inv3/inv3lib.mjs';
-import { acceptanceMeals, addDays, api, eq, expectError, log, ok, sql1, previewToken, world } from './kv2lib.mjs';
+import { acceptanceMeals, addDays, api, kitchenApproveAndSend, eq, expectError, log, ok, sql1, previewToken, world } from './kv2lib.mjs';
 
 const n = (x) => Number(x).toFixed(3);
 const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
@@ -77,7 +77,7 @@ export default async function rv(admin) {
     ok(mr.purchaseOrderId, 'a purchase is part of the request');
     await waitFor(async () => (await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}/api/inventory/purchase-orders/${mr.purchaseOrderId}`, { headers: { Authorization: `Bearer ${admin}` } })).status === 200, 'the kitchen PO');
     await api('PUT', `/api/inventory/purchase-orders/${mr.purchaseOrderId}`, admin, { warehouseId: w.store, supplierId: vendor, notes: 'KPROOF KV2-RV' }, [200, 204]);
-    await api('PUT', `/api/inventory/purchase-orders/${mr.purchaseOrderId}/send`, admin, {}, [200, 204]);
+    await kitchenApproveAndSend(admin, mr.purchaseOrderId);
     await expectError('POST', `/api/kitchen/material-requests/${mr.id}/cancel`, admin, { reason: 'KPROOF' }, 409, 'Request.PurchaseLive');
     eq((await api('GET', `/api/kitchen/material-requests/${mr.id}`, admin)).status === 'Cancelled', false, 'request kept');
   });

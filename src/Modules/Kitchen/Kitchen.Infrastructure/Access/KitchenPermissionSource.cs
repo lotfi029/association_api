@@ -10,7 +10,7 @@ namespace Kitchen.Infrastructure.Access;
 /// is no WBF source to cite.</summary>
 internal sealed class KitchenPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 71; // KV2-K4: + Destinations.View/Manage; KV2-K8: + MealDistributions.OverrideBatch; KV2-K9: + 15 deletes
+    public int ExpectedCount => 73; // KD-3: + Purchases.Approve/Receive. // KV2-K4: + Destinations.View/Manage; KV2-K8: + MealDistributions.OverrideBatch; KV2-K9: + 15 deletes
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -32,6 +32,7 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         .. DeclareCosting(),
         .. DeclareExtras(),
         .. DeclareDestinations(),
+        .. DeclarePurchases(),
         .. DeclareDeletes(),
     ];
 
@@ -164,6 +165,12 @@ internal sealed class KitchenPermissionSource : IPermissionSource
     [
         Def(KitchenPermissions.Destinations.View, "Destinations", "View", "عرض جهات التوزيع"),
         Def(KitchenPermissions.Destinations.Manage, "Destinations", "Manage", "إدارة جهات التوزيع", impliedBy: KitchenPermissions.Destinations.View),
+    ];
+
+    private static IReadOnlyList<PermissionDefinition> DeclarePurchases() =>
+    [
+        Def(KitchenPermissions.Purchases.Approve, "Purchases", "Approve", "اعتماد المطبخ لأمر الشراء", impliedBy: KitchenPermissions.Stock.View),
+        Def(KitchenPermissions.Purchases.Receive, "Purchases", "Receive", "استلام أمر الشراء في مخزن المطبخ", impliedBy: KitchenPermissions.Stock.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareDeletes() =>

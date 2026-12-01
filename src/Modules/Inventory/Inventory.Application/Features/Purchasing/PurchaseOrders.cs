@@ -54,12 +54,17 @@ internal sealed class GetPurchaseOrdersValidator : AbstractValidator<GetPurchase
     }
 }
 
-internal sealed class GetPurchaseOrdersHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers)
+internal sealed class GetPurchaseOrdersHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers, ICurrentUser currentUser)
     : IQueryHandler<GetPurchaseOrdersQuery, IReadOnlyList<PurchaseOrderSummary>>
 {
     public async Task<Result<IReadOnlyList<PurchaseOrderSummary>>> HandleAsync(GetPurchaseOrdersQuery query, CancellationToken ct = default)
     {
-        IQueryable<PurchaseOrder> orders = db.PurchaseOrders.ApplyWarehouseScope(warehouseContext);
+        IQueryable<PurchaseOrder> scoped = db.PurchaseOrders.ApplyWarehouseScope(warehouseContext);
+        // KD-3: the finance approver sees every kitchen-raised order (org-wide), besides what the warehouse scope gives.
+        IQueryable<PurchaseOrder> orders = currentUser.HasPermission(InventoryPermissions.PurchaseOrders.FinanceApprove)
+            ? db.PurchaseOrders.Where(p => p.Source != PurchaseOrderSource.Manual || scoped.Any(x => x.Id == p.Id))
+            : scoped;
         if (query.WarehouseId is { } warehouseId)
         {
             orders = orders.Where(p => p.WarehouseId == warehouseId);
@@ -122,7 +127,8 @@ internal sealed class GetPurchaseOrdersHandler(InventoryDbContext db, IWarehouse
     }
 }
 
-internal sealed class GetPurchaseOrderHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers)
+internal sealed class GetPurchaseOrderHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers, ICurrentUser currentUser)
     : IQueryHandler<GetPurchaseOrderQuery, PurchaseOrderDetail>
 {
     public async Task<Result<PurchaseOrderDetail>> HandleAsync(GetPurchaseOrderQuery query, CancellationToken ct = default)
@@ -134,7 +140,8 @@ internal sealed class GetPurchaseOrderHandler(InventoryDbContext db, IWarehouseC
         }
 
         Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, order.WarehouseId, ct);
-        if (scope.IsFailure)
+        bool financeSees = order.IsKitchenRaised && currentUser.HasPermission(InventoryPermissions.PurchaseOrders.FinanceApprove); // KD-3
+        if (scope.IsFailure && !financeSees)
         {
             return Result.Failure<PurchaseOrderDetail>(PurchaseOrderErrors.NotFound);
         }
@@ -154,7 +161,9 @@ internal sealed class GetPurchaseOrderHandler(InventoryDbContext db, IWarehouseC
             order.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, order.Source.ToString(), order.Status.ToString(),
             order.SourceKitchenId, null, null, null, null, order.Notes, // KV2-K11: the pre-V2 kitchen origin fields are always null (KitchenLineId replaces them)
             order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines, order.SeasonId, order.KitchenLineId,
-            order.KitchenLineId is null ? null : order.ExternalRefNumber, order.RequestedDeliveryDate));
+            order.KitchenLineId is null ? null : order.ExternalRefNumber, order.RequestedDeliveryDate,
+            order.KitchenRequestId, order.KitchenRequestId is null ? null : order.ExternalRefNumber,
+            order.KitchenApprovedByEmployeeId, order.KitchenApprovedAtUtc, order.SentByEmployeeId));
     }
 }
 
@@ -471,6 +480,11 @@ internal sealed class SendPurchaseOrderValidator : AbstractValidator<SendPurchas
 
 /// <summary>Draft → Sent. A supplier is required (400 <c>PurchaseOrder.SupplierRequired</c>), and at least
 /// one line.</summary>
+/// <summary>
+/// The send. A manual order: Draft → Sent on <c>PurchaseOrders.Manage</c> in its warehouse (unchanged). KD-3, a kitchen-raised
+/// order: the finance approval - <c>PurchaseOrders.FinanceApprove</c> (403 otherwise), org-wide; only a KitchenApproved order
+/// (a Draft → 409 <c>KitchenApprovalRequired</c>), never by the person who kitchen-approved it (409 <c>SameApprover</c>).
+/// </summary>
 internal sealed class SendPurchaseOrderHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider, ISupplierDirectory suppliers)
     : ICommandHandler<SendPurchaseOrderCommand>
@@ -483,15 +497,43 @@ internal sealed class SendPurchaseOrderHandler(
             return Result.Failure(PurchaseOrderErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
-        if (scope.IsFailure)
+        var me = Guid.Parse(currentUser.UserId!);
+        if (order.IsKitchenRaised)
         {
-            return scope;
-        }
+            if (!currentUser.HasPermission(InventoryPermissions.PurchaseOrders.FinanceApprove))
+            {
+                // A kitchen order the caller can't see stays 404; one they can see but not approve is 403.
+                Result visible = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, order.WarehouseId, ct);
+                return visible.IsFailure ? Result.Failure(PurchaseOrderErrors.NotFound) : Result.Failure(PurchaseOrderErrors.FinanceApprovalRequired);
+            }
 
-        if (order.Status != PurchaseOrderStatus.Draft)
+            if (order.Status == PurchaseOrderStatus.Draft)
+            {
+                return Result.Failure(PurchaseOrderErrors.KitchenApprovalRequired);
+            }
+
+            if (order.Status != PurchaseOrderStatus.KitchenApproved)
+            {
+                return Result.Failure(PurchaseOrderErrors.NotEditable);
+            }
+
+            if (order.KitchenApprovedByEmployeeId == me)
+            {
+                return Result.Failure(PurchaseOrderErrors.SameApprover);
+            }
+        }
+        else
         {
-            return Result.Failure(PurchaseOrderErrors.NotEditable);
+            Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
+            if (scope.IsFailure)
+            {
+                return scope;
+            }
+
+            if (order.Status != PurchaseOrderStatus.Draft)
+            {
+                return Result.Failure(PurchaseOrderErrors.NotEditable);
+            }
         }
 
         if (order.SupplierId is null)
@@ -510,7 +552,96 @@ internal sealed class SendPurchaseOrderHandler(
             return Result.Failure(PurchaseOrderErrors.NoLines);
         }
 
-        order.Send(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        order.Send(me, timeProvider.GetUtcNow().UtcDateTime);
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+internal sealed class KitchenApprovePurchaseOrderValidator : AbstractValidator<KitchenApprovePurchaseOrderCommand>
+{
+    public KitchenApprovePurchaseOrderValidator()
+    {
+        RuleFor(c => c.Id).NotEmpty();
+        RuleFor(c => c.Lines).Must(l => l is null || l.Count <= 500).WithMessage("عدد البنود كبير جدًا.");
+        RuleForEach(c => c.Lines).ChildRules(l =>
+        {
+            l.RuleFor(x => x.LineId).NotEmpty();
+            l.RuleFor(x => x.EstimatedUnitCost).GreaterThanOrEqualTo(0).LessThanOrEqualTo(10_000_000m)
+                .PrecisionScale(18, 2, true).When(x => x.EstimatedUnitCost is not null).WithMessage("السعر التقديري غير صالح.");
+        });
+    }
+}
+
+/// <summary>
+/// KD-3: the kitchen's approval of a kitchen-raised Draft order (<c>Kitchen.Purchases.Approve</c>): the order's warehouse in
+/// the caller's view scope (404), Draft (409), a vendor - the given one or the draft's - active and of type Vendor (409
+/// <c>VendorRequired</c>), at least one line. The estimates given replace the lines' (the real price is typed at receipt).
+/// </summary>
+internal sealed class KitchenApprovePurchaseOrderHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider, ISupplierDirectory suppliers)
+    : ICommandHandler<KitchenApprovePurchaseOrderCommand>
+{
+    public async Task<Result> HandleAsync(KitchenApprovePurchaseOrderCommand command, CancellationToken ct = default)
+    {
+        PurchaseOrder? order = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == command.Id, ct);
+        if (order is null)
+        {
+            return Result.Failure(PurchaseOrderErrors.NotFound);
+        }
+
+        Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, order.WarehouseId, ct);
+        if (scope.IsFailure)
+        {
+            return Result.Failure(PurchaseOrderErrors.NotFound);
+        }
+
+        if (!order.IsKitchenRaised)
+        {
+            return Result.Failure(PurchaseOrderErrors.NotKitchenRaised);
+        }
+
+        if (order.Status != PurchaseOrderStatus.Draft)
+        {
+            return Result.Failure(PurchaseOrderErrors.NotEditable);
+        }
+
+        Guid? supplierId = command.SupplierId ?? order.SupplierId;
+        if (supplierId is null)
+        {
+            return Result.Failure(PurchaseOrderErrors.VendorRequired);
+        }
+
+        IReadOnlyList<SupplierRef> found = await suppliers.GetAsync([supplierId.Value], ct);
+        if (found.Count == 0 || !found[0].IsActive || found[0].SupplierType != "Vendor")
+        {
+            return Result.Failure(PurchaseOrderErrors.VendorRequired);
+        }
+
+        List<PurchaseOrderLine> lines = await db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == order.Id).ToListAsync(ct);
+        if (lines.Count == 0)
+        {
+            return Result.Failure(PurchaseOrderErrors.NoLines);
+        }
+
+        foreach (KitchenApprovePurchaseOrderLine given in command.Lines ?? [])
+        {
+            PurchaseOrderLine? line = lines.FirstOrDefault(l => l.Id == given.LineId);
+            if (line is null)
+            {
+                return Result.Failure(PurchaseOrderErrors.LineNotFound);
+            }
+
+            line.SetEstimate(given.EstimatedUnitCost);
+        }
+
+        Result approved = order.KitchenApprove(Guid.Parse(currentUser.UserId!), supplierId, timeProvider.GetUtcNow().UtcDateTime);
+        if (approved.IsFailure)
+        {
+            return approved;
+        }
+
+        order.MarkLinesChanged();
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -554,7 +685,7 @@ internal sealed class CancelPurchaseOrderHandler(InventoryDbContext db, IWarehou
             return Result.Failure(PurchaseOrderErrors.HasReceipts);
         }
 
-        if (order.Status is not (PurchaseOrderStatus.Draft or PurchaseOrderStatus.Sent))
+        if (order.Status is not (PurchaseOrderStatus.Draft or PurchaseOrderStatus.KitchenApproved or PurchaseOrderStatus.Sent))
         {
             return Result.Failure(PurchaseOrderErrors.NotEditable);
         }

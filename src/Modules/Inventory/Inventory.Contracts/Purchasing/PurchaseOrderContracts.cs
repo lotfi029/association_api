@@ -19,7 +19,17 @@ public sealed record PurchaseOrderDetail(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? KitchenId, Guid? SupplierId, string? SupplierNameAr,
     string Source, string Status, Guid? SourceKitchenId, Guid? SourceProductionOrderId, Guid? SourcePlanId, Guid? SourceMealId,
     int? Servings, string? Notes, string? CancelReason, DateTime CreatedAtUtc, DateTime? SentAtUtc, IReadOnlyList<PurchaseOrderLineDetail> Lines,
-    Guid? SeasonId = null, Guid? KitchenLineId = null, string? KitchenLineNumber = null, DateOnly? RequestedDeliveryDate = null);
+    Guid? SeasonId = null, Guid? KitchenLineId = null, string? KitchenLineNumber = null, DateOnly? RequestedDeliveryDate = null,
+    Guid? KitchenRequestId = null, string? KitchenRequestNumber = null, Guid? KitchenApprovedByEmployeeId = null,
+    DateTime? KitchenApprovedAtUtc = null, Guid? SentByEmployeeId = null);
+
+/// <summary>KD-3: one line's estimated price at the kitchen approval (the real price is typed at receipt).</summary>
+public sealed record KitchenApprovePurchaseOrderLine(Guid LineId, decimal? EstimatedUnitCost);
+
+/// <summary>KD-3: the kitchen's approval of a kitchen-raised Draft purchase order (<c>Kitchen.Purchases.Approve</c>): the
+/// vendor (required on the order before or with this call) and optional estimate changes. Draft → KitchenApproved.</summary>
+public sealed record KitchenApprovePurchaseOrderCommand(
+    Guid Id, Guid? SupplierId, IReadOnlyList<KitchenApprovePurchaseOrderLine>? Lines) : ICommand;
 
 /// <summary>Filters: status, warehouse, <c>kind</c> (Main | Kitchen | All, default All here - a PO list
 /// is not a stock list), kitchen, supplier, source.</summary>
