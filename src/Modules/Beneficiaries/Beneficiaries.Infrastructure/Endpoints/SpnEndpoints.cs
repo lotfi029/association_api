@@ -2,6 +2,7 @@ using Beneficiaries.Contracts;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Files;
 using BuildingBlocks.Web.Results;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -34,6 +35,7 @@ internal sealed class SpnEndpoints : IEndpoint
         MapNeeds(spn);
         MapSponsorships(spn);
         MapPayments(spn);
+        MapOrders(spn);
     }
 
     private static IResult Ok<T>(Result<T> result) => result.Match(v => Results.Ok(v), r => r.ToProblem());
@@ -245,6 +247,61 @@ internal sealed class SpnEndpoints : IEndpoint
         spn.MapGet("/members/{id:guid}/statement", async (Guid id, IQueryHandler<GetSpnMemberStatementQuery, SpnMemberStatement> h, CancellationToken ct,
             DateOnly? from = null, DateOnly? to = null) =>
             Ok(await h.HandleAsync(new GetSpnMemberStatementQuery(id, from, to), ct)))
+            .RequirePermission(View);
+    }
+
+    private static void MapOrders(RouteGroupBuilder spn)
+    {
+        const string prepare = BeneficiariesPermissions.SponsorOrders.Prepare;
+        const string approveOrder = BeneficiariesPermissions.SponsorOrders.Approve;
+
+        spn.MapGet("/due", async (IQueryHandler<GetSpnDueQuery, SpnDueList> h, CancellationToken ct, Guid? sponsorshipId = null, Guid? fundId = null,
+            DateOnly? from = null, DateOnly? to = null, string? kind = null) =>
+            Ok(await h.HandleAsync(new GetSpnDueQuery(sponsorshipId, fundId, from, to, kind), ct)))
+            .RequirePermission(View);
+
+        spn.MapPost("/orders", async (CreateSpnOrderCommand command, ICommandHandler<CreateSpnOrderCommand, Guid> h, CancellationToken ct) =>
+            Created(await h.HandleAsync(command, ct), "/api/spn/orders"))
+            .RequirePermission(prepare);
+
+        spn.MapPost("/orders/{id:guid}/approve", async (Guid id, ICommandHandler<ApproveSpnOrderCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new ApproveSpnOrderCommand(id), ct)))
+            .RequirePermission(approveOrder);
+
+        spn.MapPost("/orders/{id:guid}/execute", async (Guid id, ICommandHandler<ExecuteSpnOrderCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new ExecuteSpnOrderCommand(id), ct)))
+            .RequirePermission(approveOrder);
+
+        spn.MapPost("/orders/{id:guid}/cancel", async (Guid id, SpnReasonRequest r, ICommandHandler<CancelSpnOrderCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new CancelSpnOrderCommand(id, r.Reason), ct)))
+            .RequirePermission(prepare);
+
+        // multipart: delivered (true|false), note, file (the proof - required when delivered).
+        spn.MapPost("/orders/{id:guid}/lines/{lineId:guid}/confirm", async (
+            Guid id, Guid lineId, HttpRequest request, ICommandHandler<ConfirmSpnOrderLineCommand> h, CancellationToken ct) =>
+        {
+            IFormCollection form = await request.ReadFormAsync(ct);
+            bool delivered = bool.TryParse(form["delivered"].ToString(), out bool d) && d;
+            string? note = form["note"].ToString() is { Length: > 0 } n ? n : null;
+            IFormFile? file = form.Files.GetFile("file");
+            byte[]? content = file is null ? null : await BoundedStreamReader.ReadAsync(file.OpenReadStream(), 10L * 1024 * 1024, ct);
+            return NoContent(await h.HandleAsync(new ConfirmSpnOrderLineCommand(id, lineId, delivered, note, content, file?.FileName), ct));
+        }).RequirePermission(prepare).DisableAntiforgery();
+
+        spn.MapGet("/orders/{id:guid}/lines/{lineId:guid}/proof", async (
+            Guid id, Guid lineId, IQueryHandler<GetSpnOrderLineProofQuery, SpnProofFile> h, CancellationToken ct) =>
+            (await h.HandleAsync(new GetSpnOrderLineProofQuery(id, lineId), ct)).Match(f => Results.File(f.FullPath, f.ContentType, f.FileName), r => r.ToProblem()))
+            .RequirePermission(View);
+
+        spn.MapGet("/orders", async (HttpContext http, IQueryHandler<GetSpnOrdersQuery, IReadOnlyList<SpnOrderSummary>> h, CancellationToken ct,
+            Guid? sponsorshipId = null, Guid? fundId = null, string? status = null, string? kind = null, int? page = null, int? pageSize = null) =>
+        {
+            Result<IReadOnlyList<SpnOrderSummary>> result = await h.HandleAsync(new GetSpnOrdersQuery(sponsorshipId, fundId, status, kind, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+        }).RequirePermission(View);
+
+        spn.MapGet("/orders/{id:guid}", async (Guid id, IQueryHandler<GetSpnOrderQuery, SpnOrderDetail> h, CancellationToken ct) =>
+            Ok(await h.HandleAsync(new GetSpnOrderQuery(id), ct)))
             .RequirePermission(View);
     }
 }

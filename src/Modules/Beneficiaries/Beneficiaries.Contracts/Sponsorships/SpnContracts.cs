@@ -245,3 +245,55 @@ public sealed record SpnMemberStatement(
 
 /// <summary>Default range: the sponsor's start → today + 3 months; at most 2 years.</summary>
 public sealed record GetSpnMemberStatementQuery(Guid MemberId, DateOnly? From, DateOnly? To) : IQuery<SpnMemberStatement>;
+
+// ---------- disbursement (phase 5) ----------
+
+/// <summary>One due row ready to disburse. <see cref="Funding"/>: Member (the sponsor's payments cover it), Pool (no
+/// responsible sponsor, the fund covers it), Advance (a late sponsor - the fund advances it), Held (the fund can't cover it).
+/// <see cref="Kind"/> Cash / Goods (a goods need paid in cash by its sponsor is Cash - the cash alternative).</summary>
+public sealed record SpnDueRow(
+    Guid SponsorshipId, string SponsorshipNumber, string SponsorshipNameAr, Guid FundId, Guid AssignmentId, Guid NeedId, string? NeedNumber,
+    string TitleAr, Guid FamilyId, string? FamilyNumber, string? FamilyNameAr, Guid? BeneficiaryId, string? BeneficiaryNameAr, DateOnly Day,
+    string Kind, decimal Amount, decimal? Quantity, Guid? ItemId, Guid? WarehouseId, Guid? MemberId, string? MemberNameAr, string Funding,
+    bool IsCashAlternative);
+
+public sealed record SpnDueList(DateOnly To, int Total, decimal CashTotal, decimal HeldTotal, IReadOnlyList<SpnDueRow> Rows);
+
+public sealed record GetSpnDueQuery(Guid? SponsorshipId, Guid? FundId, DateOnly? From, DateOnly? To, string? Kind) : IQuery<SpnDueList>;
+
+public sealed record SpnDuePick(Guid AssignmentId, DateOnly Day);
+
+public sealed record CreateSpnOrderCommand(Guid SponsorshipId, string Kind, IReadOnlyList<SpnDuePick> Rows, string? Notes) : ICommand<Guid>;
+
+public sealed record ApproveSpnOrderCommand(Guid Id) : ICommand;
+
+public sealed record ExecuteSpnOrderCommand(Guid Id) : ICommand;
+
+public sealed record CancelSpnOrderCommand(Guid Id, string Reason) : ICommand;
+
+/// <summary>Delivery of one line: <see cref="Delivered"/> needs a proof file (.jpg/.jpeg/.png/.pdf, ≤ 10 MB); not delivered
+/// needs a note. <see cref="Content"/> null with a file = over 10 MB.</summary>
+public sealed record ConfirmSpnOrderLineCommand(Guid OrderId, Guid LineId, bool Delivered, string? Note, byte[]? Content, string? FileName)
+    : ICommand;
+
+public sealed record SpnOrderSummary(
+    Guid Id, string Number, Guid SponsorshipId, string SponsorshipNumber, string SponsorshipNameAr, Guid FundId, string? FundNameAr, string Kind,
+    string Status, decimal Total, int LineCount, int ConfirmedCount, Guid PreparedBy, DateTime CreatedAtUtc, Guid? ApprovedBy,
+    DateTime? ApprovedAtUtc, Guid? ExecutedBy, DateTime? ExecutedAtUtc, string? CancelReason, bool CanApprove);
+
+public sealed record GetSpnOrdersQuery(
+    Guid? SponsorshipId, Guid? FundId, string? Status, string? Kind, int? Page, int? PageSize) : IQuery<IReadOnlyList<SpnOrderSummary>>;
+
+public sealed record SpnOrderLineItem(
+    Guid Id, Guid AssignmentId, Guid NeedId, string? NeedNumber, string? NeedTitleAr, Guid FamilyId, string? FamilyNumber, string? FamilyNameAr,
+    Guid? BeneficiaryId, string? BeneficiaryNameAr, DateOnly DueDate, decimal Amount, decimal? Quantity, Guid? ItemId, string? ItemNameAr,
+    Guid? WarehouseId, string? WarehouseNameAr, string FundedBy, Guid? MemberId, string? MemberNameAr, string Delivery, string? ProofFileName,
+    string? DeliveryNote, Guid? ConfirmedBy, DateTime? ConfirmedAtUtc, string? IssueNumber, string? IssueStatus);
+
+public sealed record SpnOrderDetail(SpnOrderSummary Order, string? Notes, decimal? FundBalanceAtExecution, IReadOnlyList<SpnOrderLineItem> Lines);
+
+public sealed record GetSpnOrderQuery(Guid Id) : IQuery<SpnOrderDetail>;
+
+public sealed record SpnProofFile(string FileName, string ContentType, string FullPath);
+
+public sealed record GetSpnOrderLineProofQuery(Guid OrderId, Guid LineId) : IQuery<SpnProofFile>;
