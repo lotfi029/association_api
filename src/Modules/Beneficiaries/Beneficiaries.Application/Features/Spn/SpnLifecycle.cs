@@ -45,6 +45,37 @@ internal static class SpnLifecycle
         return Result.Success();
     }
 
+    /// <summary>A family that becomes Inactive: every live need of it ends on that day (its assignment with it) - nothing is
+    /// deleted. Needs are locked in id order before any is read.</summary>
+    public static async Task<Result> EndFamilyAsync(
+        BeneficiariesDbContext db, Guid familyId, DateOnly on, string reason, Guid employeeId, TimeProvider timeProvider, CancellationToken ct)
+    {
+        SponsorNeedStatus[] live = [SponsorNeedStatus.Draft, SponsorNeedStatus.PendingApproval, SponsorNeedStatus.Approved, SponsorNeedStatus.Sponsored];
+        List<Guid> ids = await db.SponsorNeeds.Where(n => n.FamilyId == familyId && live.Contains(n.Status))
+            .OrderBy(n => n.Id).Select(n => n.Id).ToListAsync(ct);
+        if (ids.Count == 0)
+        {
+            return Result.Success();
+        }
+
+        await SpnRules.LockAsync(db, "SponsorNeeds", ids, ct);
+        foreach (SponsorNeed need in await db.SponsorNeeds.Where(n => ids.Contains(n.Id)).OrderBy(n => n.Id).ToListAsync(ct))
+        {
+            if (!live.Contains(need.Status))
+            {
+                continue;
+            }
+
+            Result ended = await EndNeedAsync(db, need, on, reason, employeeId, timeProvider, ct);
+            if (ended.IsFailure)
+            {
+                return ended;
+            }
+        }
+
+        return Result.Success();
+    }
+
     /// <summary>Ends one live assignment; its need goes back to Approved. The caller locked the assignment.</summary>
     public static async Task<Result> EndAssignmentAsync(
         BeneficiariesDbContext db, NeedAssignment assignment, DateOnly on, string reason, Guid employeeId, TimeProvider timeProvider,

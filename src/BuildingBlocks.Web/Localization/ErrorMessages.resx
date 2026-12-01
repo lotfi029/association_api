@@ -1765,6 +1765,9 @@
   <data name="Lending.InvalidLentOn" xml:space="preserve">
     <value>تاريخ الإعارة يجب أن يكون اليوم أو قبله، وليس قبل تاريخ استلام الأجهزة.</value>
   </data>
+  <data name="Family.HasOpenSponsorshipNeeds" xml:space="preserve">
+    <value>لدى {0} احتياج كفالة جارٍ مسجَّل باسمه؛ أنهِه قبل النقل.</value>
+  </data>
   <data name="Family.HasOpenLendings" xml:space="preserve">
     <value>لدى {0} عهدة معارة نشطة؛ استلمها قبل النقل.</value>
   </data>

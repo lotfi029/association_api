@@ -32,6 +32,10 @@ internal sealed class BeneficiariesModule : IModule
         services.AddScoped<IFamilyDirectory, FamilyDirectory>();
         services.AddScoped<ISponsorshipNeedDirectory, SponsorshipNeedDirectory>(); // SPM
         services.AddScoped<INeedLineDirectory, NeedLineDirectory>(); // LR (plan §7.1 fallback)
+        services.AddScoped<IFamilyUsageProbe, Spn.SpnFamilyUsageProbe>(); // SPN: the engine's rows naming a family
+        services.AddScoped<IBeneficiaryUsageProbe, Spn.SpnPersonUsageProbe>();
+        services.AddScoped<INeedLineUsageProbe, Spn.SpnNeedLineUsageProbe>();
+        services.AddScoped<IFamilyRestructureBlockerProbe, Spn.SpnRestructureBlockerProbe>();
         services.AddScoped<Attachments.AttachmentUploadState>(); // BS-A8 (L-A)
         services.AddScoped<IGlobalSearchSource, Discovery.FamilySearchSource>(); // DA-2 (association_web design v2)
 

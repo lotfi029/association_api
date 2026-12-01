@@ -1,0 +1,89 @@
+using Beneficiaries.Contracts;
+using Beneficiaries.Domain.Sponsorships;
+using Microsoft.EntityFrameworkCore;
+
+namespace Beneficiaries.Infrastructure.Spn;
+
+/// <summary>SPN: the sponsorship engine's rows that point at a family, a person or a need line - so a family or person
+/// delete, a death, a move or a merge, and a need line close can see them. Org-wide by design, counts and numbers only.
+/// The engine lives in this module, so the probes read its own tables.</summary>
+internal static class SpnProbeWords
+{
+    public const string Module = "الكفالات";
+
+    public static readonly SponsorNeedStatus[] LiveNeed =
+        [SponsorNeedStatus.Draft, SponsorNeedStatus.PendingApproval, SponsorNeedStatus.Approved, SponsorNeedStatus.Sponsored];
+
+    public static readonly OrderStatus[] OpenOrder = [OrderStatus.Prepared, OrderStatus.Approved, OrderStatus.Executed];
+}
+
+/// <summary>A family delete: every engine row naming the family, whatever its status (the delete is refused while any exists).</summary>
+internal sealed class SpnFamilyUsageProbe(BeneficiariesDbContext db) : IFamilyUsageProbe
+{
+    public async Task<IReadOnlyList<FamilyUsage>> CountAsync(Guid beneficiaryId, CancellationToken ct = default)
+    {
+        int needs = await db.SponsorNeeds.CountAsync(n => n.FamilyId == beneficiaryId, ct);
+        int cancelled = await db.SponsorNeeds.CountAsync(n => n.FamilyId == beneficiaryId && n.Status == SponsorNeedStatus.Cancelled, ct);
+        int lines = await db.OrderLines.CountAsync(l => l.FamilyId == beneficiaryId, ct);
+        return
+        [
+            new(SpnProbeWords.Module, "احتياجات الكفالة", needs, cancelled),
+            new(SpnProbeWords.Module, "بنود أوامر الصرف", lines),
+        ];
+    }
+}
+
+/// <summary>A person: deleted only with no engine row naming him; recorded Deceased or Left only with no live need naming him.</summary>
+internal sealed class SpnPersonUsageProbe(BeneficiariesDbContext db) : IBeneficiaryUsageProbe
+{
+    public async Task<IReadOnlyList<FamilyUsage>> CountAsync(Guid memberId, CancellationToken ct = default) =>
+    [
+        new(SpnProbeWords.Module, "احتياجات الكفالة", await db.SponsorNeeds.CountAsync(n => n.BeneficiaryId == memberId, ct)),
+        new(SpnProbeWords.Module, "بنود أوامر الصرف", await db.OrderLines.CountAsync(l => l.BeneficiaryId == memberId, ct)),
+    ];
+
+    public async Task<IReadOnlyList<LiveBeneficiaryUsage>> LiveAsync(Guid memberId, CancellationToken ct = default)
+    {
+        List<string> numbers = await db.SponsorNeeds
+            .Where(n => n.BeneficiaryId == memberId && SpnProbeWords.LiveNeed.Contains(n.Status))
+            .OrderBy(n => n.Number).Select(n => n.Number).ToListAsync(ct);
+        return numbers.Count == 0 ? [] : [new LiveBeneficiaryUsage(SpnProbeWords.Module, "احتياجات كفالة جارية", numbers)];
+    }
+}
+
+/// <summary>A need line: refused delete while any engine need links it; refused close while a live one does.</summary>
+internal sealed class SpnNeedLineUsageProbe(BeneficiariesDbContext db) : INeedLineUsageProbe
+{
+    public async Task<NeedLineUsage> GetAsync(Guid lineId, CancellationToken ct = default)
+    {
+        var rows = await db.SponsorNeeds.Where(n => n.NeedLineId == lineId).OrderBy(n => n.Number)
+            .Select(n => new { n.Number, n.Status }).ToListAsync(ct);
+        return new NeedLineUsage(
+            SpnProbeWords.Module, "احتياجات الكفالة", [.. rows.Select(r => r.Number)],
+            [.. rows.Where(r => SpnProbeWords.LiveNeed.Contains(r.Status)).Select(r => r.Number)]);
+    }
+}
+
+/// <summary>A merge would strand the source's live engine rows on an inactive family: its live needs (an assignment hangs
+/// off a need) and its open order lines. A person who moves out with a live need of his own is refused too
+/// (<see cref="FamilyRestructureBlockerCodes.OpenSponsorshipNeed"/>) - the need belongs to the family it was recorded on.</summary>
+internal sealed class SpnRestructureBlockerProbe(BeneficiariesDbContext db) : IFamilyRestructureBlockerProbe
+{
+    public async Task<IReadOnlyList<FamilyRestructureBlocker>> CountAsync(Guid familyId, CancellationToken ct = default) =>
+    [
+        new("spnLiveNeed", SpnProbeWords.Module, "احتياجات كفالة جارية",
+            await db.SponsorNeeds.CountAsync(n => n.FamilyId == familyId && SpnProbeWords.LiveNeed.Contains(n.Status), ct)),
+        new("spnOpenOrder", SpnProbeWords.Module, "بنود أوامر صرف لم تُسلَّم", await db.OrderLines.CountAsync(
+            l => l.FamilyId == familyId && l.Delivery == DeliveryStatus.Pending
+                && db.DisbursementOrders.Any(o => o.Id == l.OrderId && SpnProbeWords.OpenOrder.Contains(o.Status)), ct)),
+    ];
+
+    public async Task<IReadOnlyList<FamilyRestructureBlocker>> CountForMembersAsync(
+        Guid familyId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct = default)
+    {
+        Guid[] ids = [.. memberIds];
+        int live = await db.SponsorNeeds.CountAsync(
+            n => n.FamilyId == familyId && n.BeneficiaryId != null && ids.Contains(n.BeneficiaryId.Value) && SpnProbeWords.LiveNeed.Contains(n.Status), ct);
+        return [new(FamilyRestructureBlockerCodes.OpenSponsorshipNeed, SpnProbeWords.Module, "احتياجات كفالة جارية", live)];
+    }
+}

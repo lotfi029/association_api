@@ -76,6 +76,10 @@ public static class FamilyRestructureBlockerCodes
 
     /// <summary>LR (R6): a Draft lending would be stranded on the merged family - the merge is refused.</summary>
     public const string DraftLending = "draftLending";
+
+    /// <summary>SPN: a moved person has a live sponsorship need of his own (it stays on the family it was recorded on) - the
+    /// move is refused until the need is ended.</summary>
+    public const string OpenSponsorshipNeed = "openSponsorshipNeed";
 }
 
 /// <summary>

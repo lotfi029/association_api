@@ -131,6 +131,10 @@ internal static partial class FamilyErrors
         "Family.HasOpenLendings", "This person uses lent items; return them before moving the person.") with
     { Args = [string.Join("، ", names)] };
 
+    public static Error HasOpenSponsorshipNeeds(IEnumerable<string> names) => Error.Conflict(
+        "Family.HasOpenSponsorshipNeeds", "This person has a live sponsorship need; end it before moving the person.") with
+    { Args = [string.Join("، ", names)] };
+
     public static readonly Error MemberHasOpenLoan = Error.Conflict(
         "Family.MemberHasOpenLoan", "The head cannot move: the family has an open loan, and the borrower is the family.");
     public static readonly Error MergeOpenLoan = Error.Conflict(

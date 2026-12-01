@@ -1,3 +1,4 @@
+using Beneficiaries.Application.Features.Spn;
 using Beneficiaries.Contracts;
 using Beneficiaries.Domain;
 using Beneficiaries.Domain.Errors;
@@ -19,7 +20,7 @@ internal sealed class SetFamilyActiveValidator : AbstractValidator<SetFamilyActi
 /// <summary>Inventory.Families.ChangeStatus. FAM-A1 (FAM-A0 R8): the INV-FIX-4/M9 national-id check on reactivation and
 /// its 23505 mapping are gone - national ids live on the family members, unique across every status, so reactivating a
 /// family can no longer clash on one. FAM-A2: reactivating needs an active head (409 <c>Family.NoActiveHead</c>).</summary>
-internal sealed class SetFamilyActiveHandler(BeneficiariesDbContext db, TimeProvider timeProvider) : ICommandHandler<SetFamilyActiveCommand>
+internal sealed class SetFamilyActiveHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider) : ICommandHandler<SetFamilyActiveCommand>
 {
     public async Task<Result> HandleAsync(SetFamilyActiveCommand command, CancellationToken ct = default)
     {
@@ -48,7 +49,15 @@ internal sealed class SetFamilyActiveHandler(BeneficiariesDbContext db, TimeProv
         }
         else
         {
-            beneficiary.ChangeStatus(FamilyStatus.Inactive, OrganizationCalendar.Today(timeProvider), "إيقاف التفعيل");
+            DateOnly today = OrganizationCalendar.Today(timeProvider);
+            Result ended = await SpnLifecycle.EndFamilyAsync(
+                db, beneficiary.Id, today, "أصبحت الأسرة غير نشطة", SpnRules.Employee(currentUser), timeProvider, ct);
+            if (ended.IsFailure)
+            {
+                return ended;
+            }
+
+            beneficiary.ChangeStatus(FamilyStatus.Inactive, today, "إيقاف التفعيل");
         }
 
         await db.SaveChangesAsync(ct);
@@ -69,7 +78,7 @@ internal sealed class ChangeFamilyStatusValidator : AbstractValidator<ChangeFami
 /// (3..300) for every state but Active. Going back to Active (from anything) follows the FAM rules: never a merged family,
 /// and only with an active head. Waiting never blocks aid (W2); Suspended warns in the pickers; Inactive refuses new links
 /// (the generated <c>IsActive</c> every link guard reads).</summary>
-internal sealed class ChangeFamilyStatusHandler(BeneficiariesDbContext db, TimeProvider timeProvider) : ICommandHandler<ChangeFamilyStatusCommand>
+internal sealed class ChangeFamilyStatusHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider) : ICommandHandler<ChangeFamilyStatusCommand>
 {
     public async Task<Result> HandleAsync(ChangeFamilyStatusCommand command, CancellationToken ct = default)
     {
@@ -100,6 +109,16 @@ internal sealed class ChangeFamilyStatusHandler(BeneficiariesDbContext db, TimeP
             && !await db.Beneficiaries.AnyAsync(m => m.FamilyId == family.Id && m.IsHead && m.Status == BeneficiaryStatus.Active, ct))
         {
             return Result.Failure(FamilyErrors.NoActiveHead);
+        }
+
+        if (status == FamilyStatus.Inactive && family.Status != FamilyStatus.Inactive)
+        {
+            Result ended = await SpnLifecycle.EndFamilyAsync(db, family.Id, OrganizationCalendar.Today(timeProvider),
+                $"أصبحت الأسرة غير نشطة: {command.Reason!.Trim()}", SpnRules.Employee(currentUser), timeProvider, ct);
+            if (ended.IsFailure)
+            {
+                return ended;
+            }
         }
 
         family.ChangeStatus(status, OrganizationCalendar.Today(timeProvider), command.Reason?.Trim());

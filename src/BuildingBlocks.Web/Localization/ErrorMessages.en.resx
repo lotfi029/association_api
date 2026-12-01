@@ -1753,6 +1753,9 @@
   <data name="Lending.InvalidLentOn" xml:space="preserve">
     <value>The lending date must be today or earlier, and not before the units were acquired.</value>
   </data>
+  <data name="Family.HasOpenSponsorshipNeeds" xml:space="preserve">
+    <value>{0} still have a live sponsorship need; end it before moving.</value>
+  </data>
   <data name="Family.HasOpenLendings" xml:space="preserve">
     <value>{0} still hold lent items; return them before moving.</value>
   </data>
