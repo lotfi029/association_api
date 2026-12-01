@@ -20227,3 +20227,15 @@ advance; `spn2`), 5 `46570e2` (orders: prepare / approve / execute / deliver, go
   (`stock-counts`, `categories`, `products`, `contribution-kinds` 404), rvl A6/A9, rd2 4/10 (seed-many-families), fin9 5,
   rd2 1/7, fam A2.6, fam A4.4 (the proof posts to `/beneficiaries/move`; the route is `/members/move`, since FIX-B1), fam A4.6
   (INV3: no unlinked family return), rvl A7, rvf 2.3.
+
+## SPN-RV — the review fixes of the new sponsorship engine (2026-12-01)
+
+- Fixed from the API review: pause spans in the dues; `Spn.DateInPast` on close / end assignment / end need / end member /
+  member amount; end member keeps its assignments (later dues to the pool); reassign splits a run assignment; medical titles
+  hidden on the statement, due list, order lines and search without Health; `/api/spn/sponsors` (+ facets, by id); the person
+  probe counts open orders with a Pending line; a need's direct amount rounded and bounded; a member amount locked first.
+- Proofs: new runner `spn6` 5/5 (sponsors list/facets/by id/404; pause; date guards; reassign split; medical title). spn1 5
+  updated: after a sponsor leaves, the assignment still names him (the dues rule sends later dues to the pool). spn1-spn6 all pass.
+- Not proven live: the person probe's open-order case (needs a person-tied cash order on Pending).
+- Deviation: member amounts have no maker-checker step.
+- Build `-warnaserror` clean; `format-check` exit 0; `check-resx` 0 missing; `check-ledgers` OK.

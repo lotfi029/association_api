@@ -76,12 +76,11 @@ internal static class SpnLifecycle
         return Result.Success();
     }
 
-    /// <summary>Ends one live assignment; its need goes back to Approved. The caller locked the assignment.</summary>
+    /// <summary>Ends one live assignment; its need goes back to Approved. The caller locked the need, then the assignment.</summary>
     public static async Task<Result> EndAssignmentAsync(
         BeneficiariesDbContext db, NeedAssignment assignment, DateOnly on, string reason, Guid employeeId, TimeProvider timeProvider,
         CancellationToken ct)
     {
-        await SpnRules.LockAsync(db, "SponsorNeeds", [assignment.NeedId], ct);
         Result ended = assignment.End(on, reason);
         if (ended.IsFailure)
         {
@@ -95,27 +94,16 @@ internal static class SpnLifecycle
         return Result.Success();
     }
 
-    /// <summary>Ends a sponsor's part; his live assignments go to the pool (no responsible sponsor).</summary>
-    public static async Task<Result> EndMemberAsync(
-        BeneficiariesDbContext db, SponsorshipMember member, DateOnly on, string reason, Guid employeeId, TimeProvider timeProvider,
-        CancellationToken ct)
+    /// <summary>Ends a sponsor's part. His assignments keep naming him: their dues after his end go to the pool on their own
+    /// (<see cref="SpnDues"/> - a responsible sponsor who is not active that day leaves the due to the pool), so his past dues
+    /// stay his.</summary>
+    public static Result EndMember(
+        BeneficiariesDbContext db, SponsorshipMember member, DateOnly on, string reason, Guid employeeId, TimeProvider timeProvider)
     {
         Result ended = member.End(on, reason);
         if (ended.IsFailure)
         {
             return ended;
-        }
-
-        List<Guid> his = await db.NeedAssignments.Where(a => a.MemberId == member.Id && a.Status == AssignmentStatus.Active)
-            .Select(a => a.Id).ToListAsync(ct);
-        await SpnRules.LockAsync(db, "NeedAssignments", his, ct);
-        foreach (NeedAssignment assignment in await db.NeedAssignments.Where(a => his.Contains(a.Id)).ToListAsync(ct))
-        {
-            if (assignment.Status == AssignmentStatus.Active && assignment.Reassign(null).IsSuccess)
-            {
-                SpnRules.Record(db, SpnSubject.Assignment, assignment.Id, assignment.SponsorshipId, assignment.FamilyId, "reassigned",
-                    "انتقل الاحتياج إلى رصيد الدفعة بخروج الكفيل", employeeId, timeProvider);
-            }
         }
 
         SpnRules.Record(db, SpnSubject.Sponsorship, member.SponsorshipId, member.SponsorshipId, null, "member-ended",

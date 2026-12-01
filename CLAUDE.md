@@ -5937,3 +5937,23 @@ months, programs, `SponsorshipLedger`, `ProgramLinks` or the late rule, are hist
   listed in `lib.mjs` `RETIRED_PROOFS` (`{ runner: { id: reason } }`) - the suite logs it as RETIRED and skips it.
 - **Counts:** catalog **204**; Admin 204, FinanceManager 42, Accountant 24; `fin` 26 tables, 11 sequences (`lib.mjs`,
   `cloud-verify.sh`, `cloud-fresh-check.sh`, `deploy/migrate/expect.env`).
+
+- **SPN review fixes (`## SPN-RV` in PROGRESS; runner `spn6`):**
+  - **Pauses are spans:** a suspension removes the dues from its day until the resume (`SpnDues.PausesAsync` / `Paused`,
+    read from the sponsorship's events); resume the same day brings them back. Never stored per due.
+  - **What has passed stays as it was:** close, end assignment, end need, end member and a member amount's start date are
+    refused before today (400 `Spn.DateInPast`). The domain no longer clamps a date silently.
+  - **Ending a member keeps his assignments naming him** (`SpnLifecycle.EndMember`, synchronous): his dues up to his end stay
+    his, the dues after it go to the pool through the dues rule (a responsible sponsor not active that day).
+  - **Reassigning an assignment that already ran splits it:** the old row ends yesterday on the old member, a new row starts
+    today on the new one (an assignment that starts today or later is changed in place).
+  - **A medical need's title is hidden on every read** without `Members.Health` («احتياج مخفي», `SpnReads.HiddenNeedIdsAsync`,
+    fail-closed): the needs list, the member statement, the due list, order lines, reports; the needs search does not match
+    its title. A new read that shows a need title goes through it.
+  - **Sponsors:** `GET /api/spn/sponsors`, `/sponsors/facets`, `/sponsors/{id}` (`Beneficiaries.Sponsorships.View`) - the
+    sponsors list the web reads (replacing the removed Finance sponsor reads).
+  - **The person probe** also lists open orders (Prepared / Approved / Executed) with a Pending line for the person, so a
+    person waiting for a delivery can't die or leave silently.
+  - **Money:** a need's direct amount is rounded to 2 dp; a total above 10,000,000 or a quantity above 1e9 → `Spn.AmountInvalid`.
+    A cash line confirmed «لم يُستلم» stays spent in the fund figures (documented, not subtracted).
+  - **Deviation, recorded:** a member amount change has no maker-checker step; it applies from its date (today or later).

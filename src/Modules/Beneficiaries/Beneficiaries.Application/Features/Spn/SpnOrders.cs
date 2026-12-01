@@ -72,7 +72,8 @@ internal sealed class GetSpnOrdersValidator : AbstractValidator<GetSpnOrdersQuer
 /// <summary>The due list (computed on read): funding is decided fund-wide (<see cref="SpnDisbursement"/>), then narrowed to the
 /// sponsorship / kind / date filters. Due on or before today only.</summary>
 internal sealed class GetSpnDueHandler(
-    BeneficiariesDbContext db, ISupplierDirectory suppliers, TimeProvider timeProvider) : IQueryHandler<GetSpnDueQuery, SpnDueList>
+    BeneficiariesDbContext db, ISupplierDirectory suppliers, INeedLineDirectory needLines, ICurrentUser currentUser, TimeProvider timeProvider)
+    : IQueryHandler<GetSpnDueQuery, SpnDueList>
 {
     public async Task<Result<SpnDueList>> HandleAsync(GetSpnDueQuery query, CancellationToken ct)
     {
@@ -117,7 +118,7 @@ internal sealed class GetSpnDueHandler(
         List<SpnDueFunded> rows = [.. picked];
         int total = rows.Count;
         List<SpnDueFunded> shown = [.. rows.Take(SpnDisbursement.MaxRows)];
-        List<SpnDueRow> mapped = await SpnOrderReads.DueRowsAsync(db, suppliers, shown, ct);
+        List<SpnDueRow> mapped = await SpnOrderReads.DueRowsAsync(db, suppliers, needLines, currentUser, shown, ct);
         return new SpnDueList(
             to, total, rows.Where(r => r.Kind == OrderKind.Cash && !r.IsHeld).Sum(r => r.Due.Amount),
             rows.Where(r => r.IsHeld).Sum(r => r.Due.Amount), mapped);
@@ -484,7 +485,7 @@ internal sealed class GetSpnOrdersHandler(BeneficiariesDbContext db, IFundDirect
 
 internal sealed class GetSpnOrderHandler(
     BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, IProductDirectory products, IWarehouseDirectory warehouses,
-    IProgramIssueReader issues, ICurrentUser currentUser) : IQueryHandler<GetSpnOrderQuery, SpnOrderDetail>
+    IProgramIssueReader issues, INeedLineDirectory needLines, ICurrentUser currentUser) : IQueryHandler<GetSpnOrderQuery, SpnOrderDetail>
 {
     public async Task<Result<SpnOrderDetail>> HandleAsync(GetSpnOrderQuery query, CancellationToken ct)
     {
@@ -500,6 +501,7 @@ internal sealed class GetSpnOrderHandler(
         Guid[] needIds = [.. lines.Select(l => l.NeedId).Distinct()];
         Dictionary<Guid, SpnNeedRef> needs = await db.SponsorNeeds.AsNoTracking().Where(n => needIds.Contains(n.Id))
             .Select(n => new SpnNeedRef(n.Id, n.Number, n.TitleAr)).ToDictionaryAsync(n => n.Id, ct);
+        HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(db, needLines, currentUser, needIds, ct);
         Dictionary<Guid, (string Number, string NameAr)> families = await SpnOrderReads.FamiliesAsync(db, lines.Select(l => l.FamilyId), ct);
         Dictionary<Guid, string> people = await SpnOrderReads.PeopleAsync(db, lines.Select(l => l.BeneficiaryId), ct);
         Dictionary<Guid, string> members = await SpnOrderReads.MemberNamesAsync(db, suppliers, lines.Select(l => l.MemberId), ct);
@@ -523,7 +525,7 @@ internal sealed class GetSpnOrderHandler(
             bool hasFamily = families.TryGetValue(l.FamilyId, out (string Number, string NameAr) family);
             ProgramIssueRef? issue = issueOf.GetValueOrDefault(l.Id);
             return new SpnOrderLineItem(
-                l.Id, l.AssignmentId, l.NeedId, need?.Number, need?.TitleAr, l.FamilyId, hasFamily ? family.Number : null, hasFamily ? family.NameAr : null, l.BeneficiaryId,
+                l.Id, l.AssignmentId, l.NeedId, need?.Number, need is null ? null : hidden.Contains(need.Id) ? SpnReads.HiddenTitle : need.TitleAr, l.FamilyId, hasFamily ? family.Number : null, hasFamily ? family.NameAr : null, l.BeneficiaryId,
                 l.BeneficiaryId is { } b ? people.GetValueOrDefault(b) : null, l.DueDate, l.Amount, l.Quantity, l.ItemId,
                 l.ItemId is { } i ? itemNames.GetValueOrDefault(i) : null, l.WarehouseId,
                 l.WarehouseId is { } w ? warehouseNames.GetValueOrDefault(w) : null, l.FundedBy.ToString(), l.MemberId,
@@ -591,7 +593,8 @@ internal static class SpnOrderReads
     }
 
     public static async Task<List<SpnDueRow>> DueRowsAsync(
-        BeneficiariesDbContext db, ISupplierDirectory suppliers, IReadOnlyList<SpnDueFunded> rows, CancellationToken ct)
+        BeneficiariesDbContext db, ISupplierDirectory suppliers, INeedLineDirectory needLines, ICurrentUser currentUser,
+        IReadOnlyList<SpnDueFunded> rows, CancellationToken ct)
     {
         if (rows.Count == 0)
         {
@@ -604,13 +607,14 @@ internal static class SpnOrderReads
         Dictionary<Guid, (string Number, string NameAr)> families = await FamiliesAsync(db, rows.Select(r => r.Due.FamilyId!.Value), ct);
         Dictionary<Guid, string> people = await PeopleAsync(db, rows.Select(r => r.Due.BeneficiaryId), ct);
         Dictionary<Guid, string> members = await MemberNamesAsync(db, suppliers, rows.Select(r => r.Due.MemberId), ct);
+        HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(db, needLines, currentUser, rows.Select(r => r.Due.NeedId!.Value), ct);
         return [.. rows.Select(r =>
         {
             SpnDue d = r.Due;
             SpnNeedRef sps = sponsorships[d.SponsorshipId];
             (string Number, string NameAr) family = families.GetValueOrDefault(d.FamilyId!.Value);
             return new SpnDueRow(
-                d.SponsorshipId, sps.Number, sps.TitleAr, r.FundId, d.AssignmentId!.Value, d.NeedId!.Value, d.NeedNumber, d.TitleAr, d.FamilyId.Value,
+                d.SponsorshipId, sps.Number, sps.TitleAr, r.FundId, d.AssignmentId!.Value, d.NeedId!.Value, d.NeedNumber, SpnReportRules.Title(d, hidden), d.FamilyId.Value,
                 family.Number, family.NameAr, d.BeneficiaryId, d.BeneficiaryId is { } b ? people.GetValueOrDefault(b) : null, d.Day,
                 r.Kind.ToString(), d.Amount, r.Kind == OrderKind.Goods ? d.Quantity : null, r.Kind == OrderKind.Goods ? d.ItemId : null,
                 r.Kind == OrderKind.Goods ? d.WarehouseId : null, d.MemberId, d.MemberId is { } m ? members.GetValueOrDefault(m) : null,

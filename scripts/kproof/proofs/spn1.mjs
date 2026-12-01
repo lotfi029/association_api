@@ -146,7 +146,7 @@ export default async function spn1(f) {
       await api('POST', `/api/spn/members/${respM}/end`, admin, { on: today, reason: 'KPROOF خروج' }, [204]);
       d = await api('GET', `/api/spn/sponsorships/${batch}`, admin);
       const a = d.assignments.find((x) => x.id === assignment);
-      eq(a.status, 'Active', 'assignment stays live'); eq(a.memberId, null, 'moved to the pool');
+      eq(a.status, 'Active', 'assignment stays live'); eq(a.memberId, respM, 'still names him - his dues after the end go to the pool through the dues rule (review fix)');
       eq(d.members.find((m) => m.id === respM).status, 'Ended', 'sponsor ended');
       await expectError('PUT', `/api/spn/assignments/${assignment}`, admin, { memberId: respM }, 409, 'Spn.MemberEnded');
     });

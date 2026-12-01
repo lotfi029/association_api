@@ -154,7 +154,7 @@ internal sealed class Sponsorship : Entity, IAuditable
         ClosedOn = on;
         if (EndDate is null || EndDate > on)
         {
-            EndDate = on < StartDate ? StartDate : on;
+            EndDate = on; // before the start = no dues at all (SPN review)
         }
 
         Touch();
@@ -260,7 +260,7 @@ internal sealed class SponsorshipMember : Entity, IAuditable
         EndReason = reason.Trim();
         if (EndDate is null || EndDate > on)
         {
-            EndDate = on < StartDate ? StartDate : on;
+            EndDate = on; // before the start = no dues at all (SPN review)
         }
 
         Touch();
@@ -378,7 +378,7 @@ internal sealed class NeedAssignment : Entity, IAuditable
         }
 
         Status = AssignmentStatus.Ended;
-        ToDate = on < FromDate ? FromDate : on;
+        ToDate = on; // before FromDate = the assignment never covered a day
         EndReason = reason.Trim();
         Touch();
         return Result.Success();

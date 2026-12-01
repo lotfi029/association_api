@@ -399,3 +399,25 @@ public sealed record GetSpnSponsorStatementQuery(
 public sealed record ExportSpnReportQuery(object Report, string Format) : IQuery<SpnExportFile>;
 
 public sealed record SpnExportFile(byte[] Content, string ContentType, string FileName);
+
+// ---------- the sponsors list («الكفلاء والمتبرعون») ----------
+
+/// <summary>A donor-type supplier with this engine's figures for the current month. The money fields are null without
+/// Sponsorships.View; <c>SponsorsKitchen</c> is null without a Kitchen view.</summary>
+public sealed record SpnSponsorListItem(
+    Guid Id, string NameAr, string SupplierType, string? Phone, string? Email, string? ContactPerson, bool IsActive, DateTime CreatedAtUtc,
+    int? ActiveSponsorships, decimal? MonthlyCommitment, decimal? RequiredThisMonth, decimal? PaidThisMonth, decimal? RemainingThisMonth,
+    decimal? LateEarlierMonths, decimal? TotalDue, decimal? Advance, DateOnly? LastPaymentDate, bool? IsLate, bool? SponsorsKitchen,
+    string? Address, string? TaxNumber, string? Notes);
+
+/// <summary>Group filters are comma lists: types (supplier types), active (active|inactive), money (late|dueThisMonth|advance),
+/// kitchen (yes). <c>FundId</c> narrows the money to that fund's sponsorships.</summary>
+public sealed record GetSpnSponsorListQuery(
+    string? Search, IReadOnlyList<string>? Types, IReadOnlyList<string>? Active, IReadOnlyList<string>? Money, IReadOnlyList<string>? Kitchen,
+    Guid? FundId, int? Page, int? PageSize) : IQuery<IReadOnlyList<SpnSponsorListItem>>;
+
+public sealed record SpnSponsorFacets(int Total, IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Facets);
+
+public sealed record GetSpnSponsorFacetsQuery(GetSpnSponsorListQuery Filter) : IQuery<SpnSponsorFacets>;
+
+public sealed record GetSpnSponsorQuery(Guid SupplierId) : IQuery<SpnSponsorListItem>;

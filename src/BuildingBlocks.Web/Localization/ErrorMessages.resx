@@ -3112,6 +3112,9 @@
   <data name="Spn.PaymentNotPending" xml:space="preserve">
     <value>الدفعة ليست في انتظار الاعتماد.</value>
   </data>
+  <data name="Spn.DateInPast" xml:space="preserve">
+    <value>لا يكون التاريخ قبل اليوم: ما مضى يبقى كما كان.</value>
+  </data>
   <data name="Spn.FutureDate" xml:space="preserve">
     <value>لا يكون التاريخ بعد اليوم.</value>
   </data>

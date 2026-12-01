@@ -3100,6 +3100,9 @@
   <data name="Spn.PaymentNotPending" xml:space="preserve">
     <value>The payment is not waiting for approval.</value>
   </data>
+  <data name="Spn.DateInPast" xml:space="preserve">
+    <value>The date cannot be before today: what already happened stays as it was.</value>
+  </data>
   <data name="Spn.FutureDate" xml:space="preserve">
     <value>The date cannot be after today.</value>
   </data>

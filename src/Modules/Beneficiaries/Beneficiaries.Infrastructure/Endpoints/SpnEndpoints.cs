@@ -27,12 +27,14 @@ internal sealed class SpnEndpoints : IEndpoint
     private const string Manage = BeneficiariesPermissions.Sponsorships.Manage;
     private const string Settings = BeneficiariesPermissions.Sponsorships.Settings;
     private const string Approve = BeneficiariesPermissions.SponsorNeeds.Approve;
+    private const string SupplierView = Suppliers.Contracts.SuppliersPermissions.Suppliers.View;
 
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
         RouteGroupBuilder spn = app.MapGroup("/api/spn").WithTags("Sponsorships");
         MapSetup(spn);
         MapLookups(spn);
+        MapSponsors(spn);
         MapNeeds(spn);
         MapSponsorships(spn);
         MapPayments(spn);
@@ -69,6 +71,30 @@ internal sealed class SpnEndpoints : IEndpoint
             NoContent(await h.HandleAsync(r, ct)))
             .RequirePermission(Settings);
     }
+
+    // The sponsors list (the sponsors page): every non-Vendor supplier, money for the current month only with Sponsorships.View.
+    private static void MapSponsors(RouteGroupBuilder spn)
+    {
+        spn.MapGet("/sponsors", async (IQueryHandler<GetSpnSponsorListQuery, IReadOnlyList<SpnSponsorListItem>> h, HttpContext http, CancellationToken ct,
+            string? search = null, string? types = null, string? active = null, string? money = null, string? kitchen = null,
+            Guid? fundId = null, int? page = null, int? pageSize = null) =>
+            (await h.HandleAsync(new GetSpnSponsorListQuery(search, List(types), List(active), List(money), List(kitchen), fundId, page, pageSize), ct))
+                .Match(list => ListResults.Ok(list, http), r => r.ToProblem()))
+            .RequireAnyPermission(SupplierView, View);
+
+        spn.MapGet("/sponsors/facets", async (IQueryHandler<GetSpnSponsorFacetsQuery, SpnSponsorFacets> h, CancellationToken ct,
+            string? search = null, string? types = null, string? active = null, string? money = null, string? kitchen = null, Guid? fundId = null) =>
+            Ok(await h.HandleAsync(new GetSpnSponsorFacetsQuery(
+                new GetSpnSponsorListQuery(search, List(types), List(active), List(money), List(kitchen), fundId, null, null)), ct)))
+            .RequireAnyPermission(SupplierView, View);
+
+        spn.MapGet("/sponsors/{supplierId:guid}", async (Guid supplierId, IQueryHandler<GetSpnSponsorQuery, SpnSponsorListItem> h, CancellationToken ct) =>
+            Ok(await h.HandleAsync(new GetSpnSponsorQuery(supplierId), ct)))
+            .RequireAnyPermission(SupplierView, View);
+    }
+
+    private static IReadOnlyList<string>? List(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static void MapLookups(RouteGroupBuilder spn)
     {

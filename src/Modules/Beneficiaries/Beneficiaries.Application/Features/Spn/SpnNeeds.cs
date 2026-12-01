@@ -389,6 +389,11 @@ internal sealed class EndSpnNeedHandler(BeneficiariesDbContext db, ICurrentUser 
 {
     public async Task<Result> HandleAsync(EndSpnNeedCommand command, CancellationToken ct)
     {
+        if (command.On < OrganizationCalendar.Today(timeProvider))
+        {
+            return SponsorErrors.DateInPast;
+        }
+
         await SpnRules.LockAsync(db, "SponsorNeeds", [command.Id], ct);
         SponsorNeed? need = await db.SponsorNeeds.FirstOrDefaultAsync(n => n.Id == command.Id, ct);
         if (need is null)
@@ -443,6 +448,11 @@ internal sealed class ProposeSpnCostHandler(
             return SponsorErrors.CostPending;
         }
 
+        if (command.EffectiveFrom < OrganizationCalendar.Today(timeProvider))
+        {
+            return SponsorErrors.DateInPast; // a price change applies to coming dues only
+        }
+
         DateOnly? last = costs.Where(c => c.Kind == kind && c.Status == ChangeStatus.Approved).Select(c => (DateOnly?)c.EffectiveFrom).Max();
         if (last is { } l && command.EffectiveFrom <= l)
         {
@@ -494,6 +504,11 @@ internal sealed class DecideSpnCostHandler(BeneficiariesDbContext db, ICurrentUs
         if (cost.ProposedBy == employee)
         {
             return SponsorErrors.SelfApproval;
+        }
+
+        if (command.Approve && cost.EffectiveFrom < OrganizationCalendar.Today(timeProvider))
+        {
+            return SponsorErrors.DateInPast; // approved too late: dues already passed stay at their price - propose again
         }
 
         Result decided = cost.Decide(command.Approve, employee, command.Note, timeProvider.GetUtcNow().UtcDateTime);
@@ -556,8 +571,10 @@ internal sealed class GetSpnNeedsHandler(BeneficiariesDbContext db, INeedLineDir
 
         if (LikePattern.Contains(query.Search) is { } like)
         {
+            // Without Members.Health a title tied to a need line is never matched (it may be a medical line's - fail closed).
+            bool health = currentUser.HasHealth();
             needs = needs.Where(n => EF.Functions.ILike(n.Number, like, LikePattern.EscapeChar)
-                || EF.Functions.ILike(n.TitleAr, like, LikePattern.EscapeChar)
+                || (health || n.NeedLineId == null) && EF.Functions.ILike(n.TitleAr, like, LikePattern.EscapeChar)
                 || db.Families.Any(f => f.Id == n.FamilyId
                     && (EF.Functions.ILike(f.FamilyNumber, like, LikePattern.EscapeChar) || EF.Functions.ILike(f.NameAr, like, LikePattern.EscapeChar))));
         }

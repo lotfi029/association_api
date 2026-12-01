@@ -323,6 +323,12 @@ internal sealed class UpdateSpnSponsorshipHandler(BeneficiariesDbContext db, IFu
             }
         }
 
+        if (sponsorship.Status != SponsorshipStatus.Draft && command.EndDate != sponsorship.EndDate
+            && command.EndDate is { } end && end < OrganizationCalendar.Today(timeProvider))
+        {
+            return SponsorErrors.DateInPast;
+        }
+
         Result updated = sponsorship.Update(command.NameAr, command.FundId, command.TargetFamilies, command.StartDate, command.EndDate, command.Notes);
         if (updated.IsFailure)
         {
@@ -394,6 +400,11 @@ internal sealed class CloseSpnSponsorshipHandler(BeneficiariesDbContext db, ICur
 {
     public async Task<Result> HandleAsync(CloseSpnSponsorshipCommand command, CancellationToken ct)
     {
+        if (command.On < OrganizationCalendar.Today(timeProvider))
+        {
+            return SponsorErrors.DateInPast;
+        }
+
         await SpnRules.LockAsync(db, "Sponsorships", [command.Id], ct);
         Sponsorship? sponsorship = await db.Sponsorships.FirstOrDefaultAsync(s => s.Id == command.Id, ct);
         if (sponsorship is null)
@@ -450,6 +461,11 @@ internal sealed class UpdateSpnMemberHandler(BeneficiariesDbContext db, ICurrent
             return SponsorErrors.MemberNotFound;
         }
 
+        if (command.EndDate != member.EndDate && command.EndDate is { } end && end < OrganizationCalendar.Today(timeProvider))
+        {
+            return SponsorErrors.DateInPast;
+        }
+
         SpnRules.TryParse(command.PaysIn, out PaysIn paysIn);
         Result updated = member.Update(paysIn, command.EndDate, command.Notes);
         if (updated.IsFailure)
@@ -469,6 +485,11 @@ internal sealed class EndSpnMemberHandler(BeneficiariesDbContext db, ICurrentUse
 {
     public async Task<Result> HandleAsync(EndSpnMemberCommand command, CancellationToken ct)
     {
+        if (command.On < OrganizationCalendar.Today(timeProvider))
+        {
+            return SponsorErrors.DateInPast;
+        }
+
         Guid? spsId = await db.SponsorshipMembers.Where(m => m.Id == command.MemberId).Select(m => (Guid?)m.SponsorshipId).FirstOrDefaultAsync(ct);
         if (spsId is null)
         {
@@ -478,7 +499,7 @@ internal sealed class EndSpnMemberHandler(BeneficiariesDbContext db, ICurrentUse
         await SpnRules.LockAsync(db, "Sponsorships", [spsId.Value], ct);
         await SpnRules.LockAsync(db, "SponsorshipMembers", [command.MemberId], ct);
         SponsorshipMember member = await db.SponsorshipMembers.FirstAsync(m => m.Id == command.MemberId, ct);
-        Result ended = await SpnLifecycle.EndMemberAsync(db, member, command.On, command.Reason, SpnRules.Employee(currentUser), timeProvider, ct);
+        Result ended = SpnLifecycle.EndMember(db, member, command.On, command.Reason, SpnRules.Employee(currentUser), timeProvider);
         if (ended.IsFailure)
         {
             return ended;
@@ -494,12 +515,28 @@ internal sealed class SetSpnMemberAmountHandler(BeneficiariesDbContext db, ICurr
 {
     public async Task<Result> HandleAsync(SetSpnMemberAmountCommand command, CancellationToken ct)
     {
-        await SpnRules.LockAsync(db, "SponsorshipMembers", [command.MemberId], ct);
-        SponsorshipMember? member = await db.SponsorshipMembers.FirstOrDefaultAsync(m => m.Id == command.MemberId, ct);
-        if (member is null)
+        Guid? spsId = await db.SponsorshipMembers.AsNoTracking().Where(m => m.Id == command.MemberId).Select(m => (Guid?)m.SponsorshipId).FirstOrDefaultAsync(ct);
+        if (spsId is null)
         {
             return SponsorErrors.MemberNotFound;
         }
+
+        await SpnRules.LockAsync(db, "Sponsorships", [spsId.Value], ct);
+        await SpnRules.LockAsync(db, "SponsorshipMembers", [command.MemberId], ct);
+        SponsorshipStatus status = await db.Sponsorships.Where(s => s.Id == spsId.Value).Select(s => s.Status).FirstAsync(ct);
+        if (status == SponsorshipStatus.Closed)
+        {
+            return SponsorErrors.SponsorshipClosed;
+        }
+
+        // A running sponsorship's past dues stay as they were: a new amount applies from today on (no approval step - the
+        // plan asks for approval only on prices and needs).
+        if (status != SponsorshipStatus.Draft && command.EffectiveFrom < OrganizationCalendar.Today(timeProvider))
+        {
+            return SponsorErrors.DateInPast;
+        }
+
+        SponsorshipMember member = await db.SponsorshipMembers.FirstAsync(m => m.Id == command.MemberId, ct);
 
         if (member.Status == MemberStatus.Ended)
         {
@@ -640,11 +677,18 @@ internal sealed class ReassignSpnNeedHandler(BeneficiariesDbContext db, ICurrent
 {
     public async Task<Result> HandleAsync(ReassignSpnNeedCommand command, CancellationToken ct)
     {
-        await SpnRules.LockAsync(db, "NeedAssignments", [command.AssignmentId], ct);
-        NeedAssignment? assignment = await db.NeedAssignments.FirstOrDefaultAsync(a => a.Id == command.AssignmentId, ct);
-        if (assignment is null)
+        Guid? needId = await db.NeedAssignments.AsNoTracking().Where(a => a.Id == command.AssignmentId).Select(a => (Guid?)a.NeedId).FirstOrDefaultAsync(ct);
+        if (needId is null)
         {
             return SponsorErrors.AssignmentNotFound;
+        }
+
+        await SpnRules.LockAsync(db, "SponsorNeeds", [needId.Value], ct);
+        await SpnRules.LockAsync(db, "NeedAssignments", [command.AssignmentId], ct);
+        NeedAssignment assignment = await db.NeedAssignments.FirstAsync(a => a.Id == command.AssignmentId, ct);
+        if (assignment.Status == AssignmentStatus.Ended)
+        {
+            return SponsorErrors.AssignmentEnded;
         }
 
         SponsorshipType type = await db.Sponsorships.Where(s => s.Id == assignment.SponsorshipId).Select(s => s.Type).FirstAsync(ct);
@@ -673,14 +717,48 @@ internal sealed class ReassignSpnNeedHandler(BeneficiariesDbContext db, ICurrent
             }
         }
 
-        Result moved = assignment.Reassign(command.MemberId);
-        if (moved.IsFailure)
+        if (assignment.MemberId == command.MemberId)
         {
-            return moved;
+            return Result.Success();
         }
 
-        SpnRules.Record(db, SpnSubject.Assignment, assignment.Id, assignment.SponsorshipId, assignment.FamilyId, "reassigned",
-            command.MemberId is null ? "نُقل الاحتياج إلى رصيد الدفعة" : "نُقل الاحتياج إلى كفيل مسؤول", SpnRules.Employee(currentUser), timeProvider);
+        // What already fell due stays with whoever was responsible then: an assignment that has started is ended yesterday and a
+        // new one carries the need from today; one that hasn't started yet just changes hands.
+        Guid employee = SpnRules.Employee(currentUser);
+        string word = command.MemberId is null ? "نُقل الاحتياج إلى رصيد الدفعة" : "نُقل الاحتياج إلى كفيل مسؤول";
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
+        if (assignment.FromDate >= today)
+        {
+            Result moved = assignment.Reassign(command.MemberId);
+            if (moved.IsFailure)
+            {
+                return moved;
+            }
+
+            SpnRules.Record(db, SpnSubject.Assignment, assignment.Id, assignment.SponsorshipId, assignment.FamilyId, "reassigned", word, employee, timeProvider);
+            await db.SaveChangesAsync(ct);
+            return Result.Success();
+        }
+
+        Result ended = assignment.End(today.AddDays(-1), "نُقلت المسؤولية");
+        if (ended.IsFailure)
+        {
+            return ended;
+        }
+
+        SpnRules.Record(db, SpnSubject.Assignment, assignment.Id, assignment.SponsorshipId, assignment.FamilyId, "ended",
+            "انتهى التخصيص بنقل المسؤولية", employee, timeProvider);
+        await db.SaveChangesAsync(ct); // the live-assignment index allows one live row per need
+
+        Result<NeedAssignment> next = NeedAssignment.Create(
+            assignment.NeedId, assignment.SponsorshipId, assignment.FamilyId, command.MemberId, today, assignment.Source, employee);
+        if (next.IsFailure)
+        {
+            return next.Error;
+        }
+
+        db.NeedAssignments.Add(next.Value!);
+        SpnRules.Record(db, SpnSubject.Assignment, next.Value!.Id, assignment.SponsorshipId, assignment.FamilyId, "reassigned", word, employee, timeProvider);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -691,12 +769,20 @@ internal sealed class EndSpnAssignmentHandler(BeneficiariesDbContext db, ICurren
 {
     public async Task<Result> HandleAsync(EndSpnAssignmentCommand command, CancellationToken ct)
     {
-        await SpnRules.LockAsync(db, "NeedAssignments", [command.AssignmentId], ct);
-        NeedAssignment? assignment = await db.NeedAssignments.FirstOrDefaultAsync(a => a.Id == command.AssignmentId, ct);
-        if (assignment is null)
+        if (command.On < OrganizationCalendar.Today(timeProvider))
+        {
+            return SponsorErrors.DateInPast;
+        }
+
+        Guid? needId = await db.NeedAssignments.AsNoTracking().Where(a => a.Id == command.AssignmentId).Select(a => (Guid?)a.NeedId).FirstOrDefaultAsync(ct);
+        if (needId is null)
         {
             return SponsorErrors.AssignmentNotFound;
         }
+
+        await SpnRules.LockAsync(db, "SponsorNeeds", [needId.Value], ct);
+        await SpnRules.LockAsync(db, "NeedAssignments", [command.AssignmentId], ct);
+        NeedAssignment assignment = await db.NeedAssignments.FirstAsync(a => a.Id == command.AssignmentId, ct);
 
         Result ended = await SpnLifecycle.EndAssignmentAsync(db, assignment, command.On, command.Reason, SpnRules.Employee(currentUser), timeProvider, ct);
         if (ended.IsFailure)

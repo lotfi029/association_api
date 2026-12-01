@@ -1,5 +1,6 @@
 using Beneficiaries.Domain.Sponsorships;
 using Beneficiaries.Infrastructure;
+using BuildingBlocks;
 using Microsoft.EntityFrameworkCore;
 
 namespace Beneficiaries.Application.Features.Spn;
@@ -42,6 +43,7 @@ internal static class SpnDues
         Dictionary<Guid, SponsorNeed> needs = await db.SponsorNeeds.AsNoTracking().Where(n => needIds.Contains(n.Id)).ToDictionaryAsync(n => n.Id, ct);
         ILookup<Guid, NeedCost> costs = (await db.NeedCosts.AsNoTracking().Where(c => needIds.Contains(c.NeedId)).ToListAsync(ct)).ToLookup(c => c.NeedId);
         Dictionary<Guid, DurationType> durations = await db.DurationTypes.AsNoTracking().ToDictionaryAsync(d => d.Id, ct);
+        Dictionary<Guid, List<(DateOnly From, DateOnly? To)>> pauses = await PausesAsync(db, liveIds, ct);
 
         List<SpnDue> dues = [];
         foreach (SponsorshipMember member in members.Where(m => m.Share == MemberShare.Fixed))
@@ -57,7 +59,7 @@ internal static class SpnDues
             foreach (DateOnly day in SponsorSchedule.Between(member.StartDate, duration.Unit, duration.Every, last, member.StartDate, to))
             {
                 decimal amount = AmountOn(own, day);
-                if (amount > 0)
+                if (amount > 0 && !Paused(pauses, sponsorship.Id, day))
                 {
                     dues.Add(new SpnDue(sponsorship.Id, member.Id, null, null, null, null, null, day, amount, "مبلغ ثابت", null, null, null, null, false));
                 }
@@ -91,6 +93,11 @@ internal static class SpnDues
             List<NeedCost> own = [.. costs[need.Id]];
             foreach (DateOnly day in SponsorSchedule.Between(need.DueDate, unit, every, last, assignment.FromDate, to))
             {
+                if (Paused(pauses, sponsorship.Id, day))
+                {
+                    continue;
+                }
+
                 SponsorshipMember? payer = sponsorship.Type == SponsorshipType.Direct
                     ? fullOf[sponsorship.Id].FirstOrDefault(m => m.IsActiveOn(day))
                     : assignment.MemberId is { } m && memberById.TryGetValue(m, out SponsorshipMember? responsible) && responsible.IsActiveOn(day)
@@ -121,6 +128,49 @@ internal static class SpnDues
         MemberAmount? row = rows.Where(a => a.EffectiveFrom <= day).OrderBy(a => a.EffectiveFrom).ThenBy(a => a.CreatedAtUtc).LastOrDefault();
         return row?.Amount ?? 0;
     }
+
+    /// <summary>A suspended sponsorship owes nothing while it is suspended: [the local day of "suspend", the local day of
+    /// "resume"); a suspension with no resume (still suspended, or closed while suspended) runs on.</summary>
+    private static async Task<Dictionary<Guid, List<(DateOnly From, DateOnly? To)>>> PausesAsync(
+        BeneficiariesDbContext db, Guid[] sponsorshipIds, CancellationToken ct)
+    {
+        var events = await db.SpnEvents.AsNoTracking()
+            .Where(e => e.Subject == SpnSubject.Sponsorship && e.SponsorshipId != null && sponsorshipIds.Contains(e.SponsorshipId.Value)
+                && (e.Kind == "suspend" || e.Kind == "resume"))
+            .OrderBy(e => e.AtUtc).ThenBy(e => e.Id).Select(e => new { SponsorshipId = e.SponsorshipId!.Value, e.Kind, e.AtUtc }).ToListAsync(ct);
+        Dictionary<Guid, List<(DateOnly From, DateOnly? To)>> spans = [];
+        foreach (var group in events.GroupBy(e => e.SponsorshipId))
+        {
+            List<(DateOnly From, DateOnly? To)> list = [];
+            DateOnly? open = null;
+            foreach (var e in group)
+            {
+                DateOnly day = OrganizationCalendar.ToLocalDate(new DateTimeOffset(DateTime.SpecifyKind(e.AtUtc, DateTimeKind.Utc)));
+                if (e.Kind == "suspend")
+                {
+                    open ??= day;
+                }
+                else if (open is { } from)
+                {
+                    list.Add((from, day));
+                    open = null;
+                }
+            }
+
+            if (open is { } still)
+            {
+                list.Add((still, null));
+            }
+
+            spans[group.Key] = list;
+        }
+
+        return spans;
+    }
+
+    private static bool Paused(Dictionary<Guid, List<(DateOnly From, DateOnly? To)>> pauses, Guid sponsorshipId, DateOnly day) =>
+        pauses.TryGetValue(sponsorshipId, out List<(DateOnly From, DateOnly? To)>? spans)
+        && spans.Any(p => day >= p.From && (p.To is null || day < p.To));
 
     private static DateOnly? Min(DateOnly? a, DateOnly? b) => a is null ? b : b is null ? a : a < b ? a : b;
 }
@@ -178,6 +228,9 @@ internal static class SpnFunds
         return (NamespaceTag << 48) | tail;
     }
 
+    /// <summary>Received = approved payments; Pending = payments waiting; Spent = executed / completed CASH orders. A cash line
+    /// confirmed «لم يُستلم» stays spent: the money left the fund when the order was executed, and what happened to it is a
+    /// matter for the delivery note, not a refund (the engine writes no money back).</summary>
     public static async Task<Dictionary<Guid, (decimal Received, decimal Pending, decimal Spent)>> FiguresAsync(
         BeneficiariesDbContext db, IReadOnlyCollection<Guid> fundIds, CancellationToken ct)
     {

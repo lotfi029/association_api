@@ -31,6 +31,25 @@ internal static class SpnReads
         return [.. lineOf.Where(p => !lines.TryGetValue(p.Value, out NeedLineRef? line) || line.IsSensitive).Select(p => p.Key)];
     }
 
+    /// <summary>The hidden set for need ids (loads the needs first - two queries at most).</summary>
+    public static async Task<HashSet<Guid>> HiddenNeedIdsAsync(
+        BeneficiariesDbContext db, INeedLineDirectory needLines, ICurrentUser currentUser, IEnumerable<Guid> needIds, CancellationToken ct)
+    {
+        if (currentUser.HasHealth())
+        {
+            return [];
+        }
+
+        Guid[] ids = [.. needIds.Distinct()];
+        if (ids.Length == 0)
+        {
+            return [];
+        }
+
+        List<SponsorNeed> needs = await db.SponsorNeeds.AsNoTracking().Where(n => ids.Contains(n.Id) && n.NeedLineId != null).ToListAsync(ct);
+        return await HiddenNeedIdsAsync(needLines, currentUser, needs, ct);
+    }
+
     public static async Task<List<SpnNeedSummary>> NeedSummariesAsync(
         BeneficiariesDbContext db, INeedLineDirectory needLines, ICurrentUser currentUser, IReadOnlyList<SponsorNeed> needs, DateOnly today,
         CancellationToken ct)

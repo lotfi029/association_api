@@ -201,9 +201,9 @@ internal sealed class SponsorNeed : Entity, IAuditable
         Status = Status is SponsorNeedStatus.Draft or SponsorNeedStatus.PendingApproval ? SponsorNeedStatus.Cancelled : SponsorNeedStatus.Ended;
         EndedOn = on;
         EndReason = reason.Trim();
-        if (Kind == SponsorNeedKind.Repeating && (EndDate is null || EndDate > on))
+        if (EndDate is null || EndDate > on)
         {
-            EndDate = on < DueDate ? DueDate : on;
+            EndDate = on; // before the due date = no due at all
         }
 
         Touch();
@@ -269,14 +269,14 @@ internal sealed class NeedCost : Entity, IAuditable
         }
         else if (amount is { } a && quantity is null && unitPrice is null)
         {
-            total = a;
+            total = Math.Round(a, 2, MidpointRounding.AwayFromZero);
         }
         else
         {
             return SponsorErrors.AmountInvalid;
         }
 
-        if (total <= 0)
+        if (total <= 0 || total > 10_000_000 || quantity is > 1_000_000_000)
         {
             return SponsorErrors.AmountInvalid;
         }

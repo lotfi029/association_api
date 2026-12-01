@@ -62,6 +62,7 @@ internal static class SponsorErrors
     public static readonly Error PaymentNotFound = Error.NotFound("Spn.PaymentNotFound", "The payment was not found.");
     public static readonly Error PaymentNotPending = Error.Conflict("Spn.PaymentNotPending", "The payment is not waiting for approval.");
     public static readonly Error FutureDate = Error.BadRequest("Spn.FutureDate", "The date cannot be after today.");
+    public static readonly Error DateInPast = Error.BadRequest("Spn.DateInPast", "The date cannot be before today: what already happened stays as it was.");
 
     public static readonly Error OrderNotFound = Error.NotFound("Spn.OrderNotFound", "The disbursement order was not found.");
     public static readonly Error OrderNotPrepared = Error.Conflict("Spn.OrderNotPrepared", "The order is not waiting for approval.");

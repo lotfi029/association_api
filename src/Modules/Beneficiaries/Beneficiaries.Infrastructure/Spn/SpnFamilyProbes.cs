@@ -47,7 +47,22 @@ internal sealed class SpnPersonUsageProbe(BeneficiariesDbContext db) : IBenefici
         List<string> numbers = await db.SponsorNeeds
             .Where(n => n.BeneficiaryId == memberId && SpnProbeWords.LiveNeed.Contains(n.Status))
             .OrderBy(n => n.Number).Select(n => n.Number).ToListAsync(ct);
-        return numbers.Count == 0 ? [] : [new LiveBeneficiaryUsage(SpnProbeWords.Module, "احتياجات كفالة جارية", numbers)];
+        List<string> orders = await db.DisbursementOrders
+            .Where(o => SpnProbeWords.OpenOrder.Contains(o.Status)
+                && db.OrderLines.Any(l => l.OrderId == o.Id && l.BeneficiaryId == memberId && l.Delivery == DeliveryStatus.Pending))
+            .OrderBy(o => o.Number).Select(o => o.Number).ToListAsync(ct);
+        List<LiveBeneficiaryUsage> live = [];
+        if (numbers.Count > 0)
+        {
+            live.Add(new LiveBeneficiaryUsage(SpnProbeWords.Module, "احتياجات كفالة جارية", numbers));
+        }
+
+        if (orders.Count > 0)
+        {
+            live.Add(new LiveBeneficiaryUsage(SpnProbeWords.Module, "أوامر صرف لم تُسلَّم", orders));
+        }
+
+        return live;
     }
 }
 
