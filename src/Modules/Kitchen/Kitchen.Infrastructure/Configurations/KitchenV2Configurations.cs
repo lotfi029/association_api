@@ -341,6 +341,32 @@ internal sealed class LineSnapshotConfiguration : IEntityTypeConfiguration<LineS
     }
 }
 
+internal sealed class ProductionRequestPriceOverrideConfiguration : IEntityTypeConfiguration<ProductionRequestPriceOverride>
+{
+    public void Configure(EntityTypeBuilder<ProductionRequestPriceOverride> b)
+    {
+        b.ToTable("ProductionRequestPriceOverrides", t => t.HasCheckConstraint("CK_ProductionRequestPriceOverrides_Price", "\"Price\" > 0"));
+        b.ConfigureEntityConventions();
+        b.Property(x => x.Price).HasPrecision(18, 6);
+        b.Property(x => x.Note).HasMaxLength(ProductionRequestPriceOverride.NoteMaxLength);
+        b.HasOne<ProductionRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => new { x.RequestId, x.ItemId }).IsUnique();
+    }
+}
+
+internal sealed class ProductionRequestCostSheetConfiguration : IEntityTypeConfiguration<ProductionRequestCostSheet>
+{
+    public void Configure(EntityTypeBuilder<ProductionRequestCostSheet> b)
+    {
+        b.ToTable("ProductionRequestCostSheets");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Id).ValueGeneratedNever();
+        b.Property(x => x.Json).HasColumnType("jsonb").IsRequired();
+        b.HasOne<ProductionRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.RequestId).IsUnique();
+    }
+}
+
 internal sealed class MaterialRequestConfiguration : IEntityTypeConfiguration<MaterialRequest>
 {
     public void Configure(EntityTypeBuilder<MaterialRequest> b)

@@ -5978,3 +5978,20 @@ months, programs, `SponsorshipLedger`, `ProgramLinks` or the late rule, are hist
   - **Money:** a need's direct amount is rounded to 2 dp; a total above 10,000,000 or a quantity above 1e9 → `Spn.AmountInvalid`.
     A cash line confirmed «لم يُستلم» stays spent in the fund figures (documented, not subtracted).
   - **Deviation, recorded:** a member amount change has no maker-checker step; it applies from its date (today or later).
+
+## KD (the kitchen as an independent department)
+
+Owner decisions 2026-12-01 (plan doc «Kitchen as an independent department — detailed plan»). Branch
+`claude/project-thread-howtkm` in both repos; release API and web together. Proofs PROGRESS `## KD-*`; runner `kv2 kd`.
+
+- **KD-1 - materials before approval, one place: `Features/Production/RequestMaterials.cs`.** `RequestMaterialsPlanner.BuildAsync`
+  is the request's supply split: `LineReadiness.AllocateAsync` (a Draft line's requirement from its recipe version is passed
+  as an extra - `AllocateAsync`'s `extras` parameter), then each line's need over the main warehouses, largest available first
+  (balance − what waits to be dispatched), the rest to buy. `PricesAsync` is the one price rule: a request override →
+  the V3 moving-average rate → the E4 estimate → none (`PriceSources`). `GET /production-requests/{id}/materials`
+  (`Production.View`, any status) reads it; money redacted through `CostVisibility`. Approval's automatic supply (KD-2) uses
+  the same planner - never a second split.
+- **New tables:** `kit.ProductionRequestPriceOverrides` (one per request + item, price > 0) and `kit.ProductionRequestCostSheets`
+  (one per request, jsonb) - both in `DeletePlan.Order` and pulled in by the request's planner.
+- **AMS0002 (KD):** no handler-class pragma. Kitchen non-handler list + `RequestMaterialsPlanner.BuildAsync` (the caller loaded
+  the request through `ApplyKitchenScope`).

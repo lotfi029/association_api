@@ -20266,3 +20266,14 @@ Proof (`node scripts/kproof/kv2/run.mjs kr`, dev database): **kr 5/5** - KR.5: a
 (FromShared, Consumed), newest first, naming the line, values shown to Admin; a staffed Cook gets 200 with every value null; a Cook
 of another kitchen gets 404. A first try picked an item the line never used (0 movements) - the proof now picks an item of the line.
 `dotnet build -warnaserror` clean.
+
+## KD-1 — the kitchen as a department: materials before approval (2026-12-01)
+
+- `GET /api/kitchen/production-requests/{id}/materials` (any status, Draft included): per item needed / from the kitchen store /
+  from the main warehouses (per warehouse, largest first) / to buy, with a price and its source. Two new tables for KD-5
+  (`KDKitchenDepartment`). Details in CLAUDE.md `## KD`.
+
+Proof (`node scripts/kproof/kv2/run.mjs kd`, dev database): **kd 1/1** - KD.1 a Draft request of 4,000 servings: rice 600 =
+store 80 + main 520; chicken 1,000 = main 800 + buy 200 (value 24,000); oil 30 + 50; onion 100 + 20; prices from the stock rate;
+total = Σ values; a staffed Cook sees the quantities with every money field null; a Cook of another kitchen gets 404. The route
+did not exist before (404). `dotnet build -warnaserror` clean.

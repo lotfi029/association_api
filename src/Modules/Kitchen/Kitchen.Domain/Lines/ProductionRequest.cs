@@ -59,3 +59,70 @@ internal sealed class ProductionRequest : Entity, IAuditable, IKitchenScoped
         return Result.Success();
     }
 }
+
+/// <summary>KD-5 (owner, 2026-12-01): the kitchen's own price for one item of one production request - costing only (the
+/// materials table, the request's estimated and frozen cost sheet); it never changes a V3 rate, a stock value or a PO estimate.
+/// One per (request, item). Removing one is a recorded BR-007 configuration exception (the audit log keeps it).</summary>
+internal sealed class ProductionRequestPriceOverride : Entity, IAuditable
+{
+    public const int NoteMaxLength = 500;
+
+    private ProductionRequestPriceOverride()
+    {
+    }
+
+    public Guid RequestId { get; private set; }
+    public Guid ItemId { get; private set; }
+    public decimal Price { get; private set; }
+    public string? Note { get; private set; }
+    public Guid? ByEmployeeId { get; private set; }
+    public DateTime AtUtc { get; private set; }
+
+    public static Result<ProductionRequestPriceOverride> Create(Guid requestId, Guid itemId, decimal price, string? note, Guid? by, DateTime atUtc)
+    {
+        if (requestId == Guid.Empty || itemId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        ProductionRequestPriceOverride o = new() { RequestId = requestId, ItemId = itemId };
+        Result set = o.Set(price, note, by, atUtc);
+        return set.IsFailure ? set.Error : o;
+    }
+
+    public Result Set(decimal price, string? note, Guid? by, DateTime atUtc)
+    {
+        if (price <= 0 || price > 10_000_000m)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        if (note is { Length: > NoteMaxLength })
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        Price = Math.Round(price, 6);
+        Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        ByEmployeeId = by;
+        AtUtc = atUtc;
+        return Result.Success();
+    }
+}
+
+/// <summary>KD-5: the cost sheet of a production request, frozen once every line is closed (Produced, ClosedShort or
+/// Cancelled). The JSON is the whole sheet with its money - redacted on read, never stored redacted.</summary>
+internal sealed class ProductionRequestCostSheet
+{
+    private ProductionRequestCostSheet()
+    {
+    }
+
+    public Guid Id { get; private set; }
+    public Guid RequestId { get; private set; }
+    public string Json { get; private set; } = null!;
+    public DateTime FrozenAtUtc { get; private set; }
+
+    public static ProductionRequestCostSheet Freeze(Guid requestId, string json, DateTime atUtc) =>
+        new() { Id = Guid.CreateVersion7(), RequestId = requestId, Json = json, FrozenAtUtc = atUtc };
+}

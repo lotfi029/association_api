@@ -44,7 +44,7 @@ internal static class SupplyPlanner
             return SupplyErrors.SourceIsStore;
         }
 
-        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, line.KitchenId, store.WarehouseId, null, null, ct);
+        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, line.KitchenId, store.WarehouseId, null, ct);
         if (!states.TryGetValue(line.Id, out LineSupplyState? state))
         {
             return LineErrors.NotOpen;
@@ -77,7 +77,7 @@ internal static class SupplyPlanner
 #pragma warning disable AMS0002 // the availability of an Inventory warehouse: every kitchen's undispatched requests from it (quantities only)
     /// <summary>Per (warehouse, item): what kitchens' submitted transfer requests from those warehouses still wait to dispatch
     /// (the ST is still a Draft) - SU-1's "minus Draft transfer requests".</summary>
-    private static async Task<Dictionary<(Guid, Guid), decimal>> WaitingToDispatchAsync(
+    internal static async Task<Dictionary<(Guid, Guid), decimal>> WaitingToDispatchAsync(
         KitchenDbContext db, IKitchenStockPosting stock, IReadOnlyCollection<Guid> warehouseIds, CancellationToken ct)
     {
         if (warehouseIds.Count == 0)

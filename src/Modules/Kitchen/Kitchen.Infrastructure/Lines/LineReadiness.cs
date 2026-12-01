@@ -41,25 +41,31 @@ internal sealed record LineSupplyState(Guid LineId, IReadOnlyList<LineItemSupply
 internal static class LineReadiness
 {
 #pragma warning disable AMS0002 // one kitchen the caller already passed its gate for (see the class doc)
-    /// <summary>The supply picture of every open approved line of the kitchen, plus <paramref name="extraLine"/> (a line not
-    /// approved yet, planned from <paramref name="extraRequirement"/>) taken last.</summary>
+    /// <summary>The supply picture of every open approved line of the kitchen, plus <paramref name="extras"/> (lines not
+    /// approved yet, each planned from its own requirement) taken last, in the given order (KD-1).</summary>
     public static async Task<Dictionary<Guid, LineSupplyState>> AllocateAsync(
         KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, Guid kitchenId, Guid storeWarehouseId,
-        Guid? extraLine, IReadOnlyDictionary<Guid, decimal>? extraRequirement, CancellationToken ct)
+        IReadOnlyList<(Guid LineId, IReadOnlyDictionary<Guid, decimal> Requirement)>? extras, CancellationToken ct)
     {
         List<ProductionLine> lines = await LineMaterials.OpenApprovedLinesAsync(db, kitchenId, ct);
         List<Guid> ids = [.. lines.Select(l => l.Id)];
-        if (extraLine is { } x && !ids.Contains(x))
+        foreach ((Guid x, _) in extras ?? [])
         {
-            ids.Add(x);
+            if (!ids.Contains(x))
+            {
+                ids.Add(x);
+            }
         }
 
         var required = (await LineMaterials.IngredientsAsync(db, ids, ct))
             .GroupBy(i => i.LineId)
             .ToDictionary(g => g.Key, g => g.GroupBy(i => i.ItemId).ToDictionary(i => i.Key, i => i.Sum(r => r.PlannedTotal)));
-        if (extraLine is { } e && extraRequirement is not null && !required.ContainsKey(e))
+        foreach ((Guid e, IReadOnlyDictionary<Guid, decimal> extraRequirement) in extras ?? [])
         {
-            required[e] = new Dictionary<Guid, decimal>(extraRequirement);
+            if (!required.ContainsKey(e))
+            {
+                required[e] = new Dictionary<Guid, decimal>(extraRequirement);
+            }
         }
 
         Dictionary<(Guid, Guid), LineItemBalance> balances = (await LineMaterials.BalancesAsync(db, ids, ct)).ToDictionary(b => (b.LineId, b.ItemId));
@@ -110,7 +116,7 @@ internal static class LineReadiness
         }
 
         await db.SaveChangesAsync(ct);
-        Dictionary<Guid, LineSupplyState> states = await AllocateAsync(db, stock, purchaseOrders, kitchenId, store.WarehouseId, null, null, ct);
+        Dictionary<Guid, LineSupplyState> states = await AllocateAsync(db, stock, purchaseOrders, kitchenId, store.WarehouseId, null, ct);
         List<Guid> ids = [.. states.Keys];
         List<ProductionLine> lines = await db.ProductionLines.Where(l => ids.Contains(l.Id) && l.RunCount == 0).ToListAsync(ct);
         var requests = await db.MaterialRequests.AsNoTracking()

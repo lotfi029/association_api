@@ -221,3 +221,23 @@ public sealed record GetProductionExtraQuery(Guid Id) : IQuery<ProductionExtraSu
 public sealed record ProductionExtraBadge(int PendingApproval, int PendingMine);
 
 public sealed record GetProductionExtraBadgeQuery : IQuery<ProductionExtraBadge>;
+
+// ---------------------------------------------------------------- KD-1: materials of a whole request (before or after approval)
+
+/// <summary>KD-1: one warehouse's share of an item (available = balance − what kitchens' transfer requests still wait to
+/// dispatch from it; <see cref="Take"/> = what this request would take from it, largest warehouse first).</summary>
+public sealed record RequestMaterialWarehouse(Guid WarehouseId, string WarehouseNameAr, decimal Available, decimal Take);
+
+/// <summary>KD-1, one item of a production request: needed (the request's open lines), already covered (consumed, retained or on
+/// its way), free in the kitchen store (after the lines approved before), available in the warehouses, to transfer, to buy, and
+/// its price. <see cref="PriceSource"/> is <c>Override</c> («معدّل»), <c>Stock</c> («مخزون» - the V3 moving-average rate),
+/// <c>Estimate</c> («تقديري» - the catalogue / last receipt estimate) or <c>None</c>. Money is null without Kitchen.Costing.View.</summary>
+public sealed record RequestMaterialItem(
+    Guid ItemId, string? ItemNameAr, decimal Needed, decimal Covered, decimal FromStore, decimal InWarehouses, decimal FromWarehouses, decimal ToBuy,
+    decimal? UnitPrice, string PriceSource, decimal? Value, decimal? ToBuyValue, IReadOnlyList<RequestMaterialWarehouse> Warehouses);
+
+public sealed record RequestMaterials(
+    Guid RequestId, string Number, Guid? StoreWarehouseId, bool HasDraftLines, IReadOnlyList<RequestMaterialItem> Items, decimal? TotalValue,
+    decimal? ToBuyValue);
+
+public sealed record GetRequestMaterialsQuery(Guid RequestId) : IQuery<RequestMaterials>;

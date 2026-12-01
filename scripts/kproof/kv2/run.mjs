@@ -17,8 +17,9 @@ import rv from './rv.mjs';
 import kw from './kw.mjs';
 import kfix from './kfix.mjs';
 import kr from './kr.mjs';
+import kd from './kd.mjs';
 
-const RUNNERS = { k3, k4, k5, k6, k7, k8, k9, k10, kz, rv, kw, kfix, kr };
+const RUNNERS = { k3, k4, k5, k6, k7, k8, k9, k10, kz, rv, kw, kfix, kr, kd };
 // FIX: fileURLToPath (a URL pathname is /D:/... on Windows).
 execFileSync('node', [fileURLToPath(new URL('../check-readiness-lock.mjs', import.meta.url))], { stdio: 'inherit' });
 const chosen = process.argv.slice(2);

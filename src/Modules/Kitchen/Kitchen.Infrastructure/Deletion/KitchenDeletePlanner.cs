@@ -268,6 +268,9 @@ internal static class KitchenDeletePlanner
             return true;
         }
 
+        plan.AddRange("ProductionRequestPriceOverrides", await db.ProductionRequestPriceOverrides.Where(o => o.RequestId == id).Select(o => o.Id).ToListAsync(ct));
+        plan.AddRange("ProductionRequestCostSheets", await db.ProductionRequestCostSheets.Where(o => o.RequestId == id).Select(o => o.Id).ToListAsync(ct));
+
         foreach (Guid line in await db.ProductionLines.Where(l => l.RequestId == id).Select(l => l.Id).ToListAsync(ct))
         {
             await LineAsync(db, plan, line, ct);

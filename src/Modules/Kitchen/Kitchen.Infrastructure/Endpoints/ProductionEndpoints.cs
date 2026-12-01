@@ -30,6 +30,10 @@ internal sealed class ProductionEndpoints : IEndpoint
         k.MapGet("/production-requests/{id:guid}", async (Guid id, IQueryHandler<GetProductionRequestQuery, ProductionRequestDetail> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetProductionRequestQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
+        // KD-1: the request's materials (available / missing / price) - before approval too.
+        k.MapGet("/production-requests/{id:guid}/materials", async (Guid id, IQueryHandler<GetRequestMaterialsQuery, RequestMaterials> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetRequestMaterialsQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(KitchenPermissions.Production.View);
         k.MapPost("/production-requests", async (CreateProductionRequestCommand command, ICommandHandler<CreateProductionRequestCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/kitchen/production-requests/{id}", new { id }), r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Create);
