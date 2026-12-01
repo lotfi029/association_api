@@ -33,6 +33,7 @@ internal sealed class SpnEndpoints : IEndpoint
         MapLookups(spn);
         MapNeeds(spn);
         MapSponsorships(spn);
+        MapPayments(spn);
     }
 
     private static IResult Ok<T>(Result<T> result) => result.Match(v => Results.Ok(v), r => r.ToProblem());
@@ -204,5 +205,46 @@ internal sealed class SpnEndpoints : IEndpoint
         spn.MapPost("/assignments/{id:guid}/end", async (Guid id, SpnEndRequest r, ICommandHandler<EndSpnAssignmentCommand> h, CancellationToken ct) =>
             NoContent(await h.HandleAsync(new EndSpnAssignmentCommand(id, r.On, r.Reason), ct)))
             .RequirePermission(Manage);
+    }
+
+    private static void MapPayments(RouteGroupBuilder spn)
+    {
+        const string record = BeneficiariesPermissions.SponsorPayments.Record;
+        const string approvePayment = BeneficiariesPermissions.SponsorPayments.Approve;
+
+        spn.MapPost("/sponsorships/{id:guid}/payments", async (Guid id, SpnPaymentRequest r, ICommandHandler<RecordSpnPaymentCommand, Guid> h,
+            CancellationToken ct) =>
+            Created(await h.HandleAsync(new RecordSpnPaymentCommand(id, r.MemberId, r.Amount, r.PaidOn, r.Reference, r.Notes), ct), "/api/spn/payments"))
+            .RequirePermission(record);
+
+        spn.MapPost("/payments/{id:guid}/decide", async (Guid id, SpnDecisionRequest r, ICommandHandler<DecideSpnPaymentCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new DecideSpnPaymentCommand(id, r.Approve, r.Note), ct)))
+            .RequirePermission(approvePayment);
+
+        spn.MapPost("/payments/{id:guid}/cancel", async (Guid id, SpnReasonRequest r, ICommandHandler<CancelSpnPaymentCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new CancelSpnPaymentCommand(id, r.Reason), ct)))
+            .RequirePermission(record);
+
+        spn.MapGet("/payments", async (HttpContext http, IQueryHandler<GetSpnPaymentsQuery, IReadOnlyList<SpnPaymentItem>> h, CancellationToken ct,
+            Guid? sponsorshipId = null, Guid? memberId = null, Guid? supplierId = null, Guid? fundId = null, string? status = null,
+            DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null) =>
+        {
+            Result<IReadOnlyList<SpnPaymentItem>> result = await h.HandleAsync(
+                new GetSpnPaymentsQuery(sponsorshipId, memberId, supplierId, fundId, status, from, to, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+        }).RequirePermission(View);
+
+        spn.MapGet("/sponsorships/{id:guid}/money", async (Guid id, IQueryHandler<GetSpnSponsorshipMoneyQuery, SpnSponsorshipMoney> h, CancellationToken ct) =>
+            Ok(await h.HandleAsync(new GetSpnSponsorshipMoneyQuery(id), ct)))
+            .RequirePermission(View);
+
+        spn.MapGet("/funds/{id:guid}/money", async (Guid id, IQueryHandler<GetSpnFundMoneyQuery, SpnFundMoney> h, CancellationToken ct) =>
+            Ok(await h.HandleAsync(new GetSpnFundMoneyQuery(id), ct)))
+            .RequirePermission(View);
+
+        spn.MapGet("/members/{id:guid}/statement", async (Guid id, IQueryHandler<GetSpnMemberStatementQuery, SpnMemberStatement> h, CancellationToken ct,
+            DateOnly? from = null, DateOnly? to = null) =>
+            Ok(await h.HandleAsync(new GetSpnMemberStatementQuery(id, from, to), ct)))
+            .RequirePermission(View);
     }
 }

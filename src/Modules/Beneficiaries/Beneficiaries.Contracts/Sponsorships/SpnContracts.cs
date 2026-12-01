@@ -192,3 +192,56 @@ public sealed record SpnSponsorshipDetail(
     IReadOnlyList<SpnAssignmentItem> Assignments, IReadOnlyList<SpnEventItem> Events);
 
 public sealed record GetSpnSponsorshipQuery(Guid Id) : IQuery<SpnSponsorshipDetail>;
+
+// ---------- payments and money (payment Status Pending|Approved|Rejected|Cancelled) ----------
+
+/// <summary>A sponsor's payment into a sponsorship (and so its fund). It counts once another person approves it.</summary>
+public sealed record SpnPaymentRequest(Guid MemberId, decimal Amount, DateOnly PaidOn, string? Reference, string? Notes);
+
+public sealed record RecordSpnPaymentCommand(Guid SponsorshipId, Guid MemberId, decimal Amount, DateOnly PaidOn, string? Reference, string? Notes)
+    : ICommand<Guid>;
+
+public sealed record DecideSpnPaymentCommand(Guid Id, bool Approve, string? Note) : ICommand;
+
+public sealed record CancelSpnPaymentCommand(Guid Id, string Reason) : ICommand;
+
+public sealed record SpnPaymentItem(
+    Guid Id, string Number, Guid SponsorshipId, string SponsorshipNumber, string SponsorshipNameAr, Guid MemberId, Guid SupplierId,
+    string? SupplierNameAr, Guid FundId, string? FundNameAr, decimal Amount, DateOnly PaidOn, string Status, string? Reference, string? Notes,
+    Guid RecordedBy, DateTime RecordedAtUtc, Guid? DecidedBy, DateTime? DecidedAtUtc, string? DecisionNote, bool CanDecide);
+
+public sealed record GetSpnPaymentsQuery(
+    Guid? SponsorshipId, Guid? MemberId, Guid? SupplierId, Guid? FundId, string? Status, DateOnly? From, DateOnly? To, int? Page, int? PageSize)
+    : IQuery<IReadOnlyList<SpnPaymentItem>>;
+
+/// <summary>A fund's money across every sponsorship linked to it: approved payments in, executed orders out.
+/// Balance = Received − Spent; Pending payments don't count yet.</summary>
+public sealed record SpnFundMoney(Guid FundId, string? FundNameAr, decimal Received, decimal Spent, decimal Pending, decimal Balance);
+
+/// <summary>One sponsor's figures as of today. Required = his dues up to today; Late = the uncovered dues past their date plus
+/// grace (his payments cover the oldest dues first); Advance = what he paid beyond today's dues.</summary>
+public sealed record SpnMemberMoney(
+    Guid MemberId, Guid SupplierId, string? SupplierNameAr, string Share, string Status, decimal Required, decimal Paid, decimal Pending,
+    decimal Late, int LateCount, decimal Advance, DateOnly? NextDue, decimal? NextAmount);
+
+/// <summary>A sponsorship's money: its own payments and spending, its fund, and each sponsor. <see cref="PoolDue"/> = the dues no
+/// sponsor is responsible for (a batch's pool) up to today.</summary>
+public sealed record SpnSponsorshipMoney(
+    Guid SponsorshipId, DateOnly AsOf, decimal Received, decimal Spent, decimal Pending, decimal PoolDue, SpnFundMoney Fund,
+    IReadOnlyList<SpnMemberMoney> Members);
+
+public sealed record GetSpnSponsorshipMoneyQuery(Guid SponsorshipId) : IQuery<SpnSponsorshipMoney>;
+
+public sealed record GetSpnFundMoneyQuery(Guid FundId) : IQuery<SpnFundMoney>;
+
+/// <summary>One due of a sponsor: Covered = his payments cover it (oldest first); Late = not covered and past its date plus grace.</summary>
+public sealed record SpnStatementDue(DateOnly Day, Guid? NeedId, string? NeedNumber, string TitleAr, decimal Amount, decimal Covered, bool IsLate);
+
+public sealed record SpnStatementPayment(Guid Id, string Number, DateOnly PaidOn, decimal Amount, string Status, string? Reference);
+
+public sealed record SpnMemberStatement(
+    SpnMemberMoney Member, Guid SponsorshipId, string SponsorshipNumber, string SponsorshipNameAr, DateOnly From, DateOnly To,
+    IReadOnlyList<SpnStatementDue> Dues, IReadOnlyList<SpnStatementPayment> Payments);
+
+/// <summary>Default range: the sponsor's start → today + 3 months; at most 2 years.</summary>
+public sealed record GetSpnMemberStatementQuery(Guid MemberId, DateOnly? From, DateOnly? To) : IQuery<SpnMemberStatement>;

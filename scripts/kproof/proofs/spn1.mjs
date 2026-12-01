@@ -179,7 +179,7 @@ export default async function spn1(f) {
 }
 
 /** A KPROOF employee holding the Admin role: { id, userName }. */
-async function secondApprover(admin, tag) {
+export async function secondApprover(admin, tag) {
   const email = 'kproof.spnapprover@local';
   let row = sql1(`select "Id", "UserName" from hr."AspNetUsers" where lower("Email") = '${email}' limit 1`);
   if (!row) {
