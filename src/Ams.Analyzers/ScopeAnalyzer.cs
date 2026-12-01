@@ -116,7 +116,7 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         "PurchaseOrder",
         // Finance F2 (D-FIN-19): the fund-scoped sets. Checked for a simple-name collision before adding - none of the
         // five names exists anywhere else in src/.
-        "FinancialAccount", "FinancialTransaction", "MoneyLedgerEntry", "Sponsorship", "Reconciliation",
+        "FinancialAccount", "FinancialTransaction", "MoneyLedgerEntry", "Reconciliation",
         // Finance rev. 2: the loan, entry, asset and payroll sets - fund-scoped through their own FundId or their loan /
         // asset / posting. Checked for a simple-name collision before adding (grep over src/): none.
         "Loan", "LoanInstallment", "LoanAllocation", "ContactLog", "SimpleEntry", "FixedAsset", "AssetDepreciation",

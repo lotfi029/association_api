@@ -1,0 +1,208 @@
+using Beneficiaries.Contracts;
+using BuildingBlocks.Messaging;
+using BuildingBlocks.Web;
+using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Results;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using SharedKernel;
+
+namespace Beneficiaries.Infrastructure.Endpoints;
+
+/// <summary>SPN (the sponsorship engine) - setup, lookups, needs and sponsorships under <c>/api/spn</c>.
+/// <list type="bullet">
+/// <item>Setup: <c>duration-types</c>, <c>settings</c> (Sponsorships.Settings to change, View to read).</item>
+/// <item>Lookups: <c>lookups/{funds|sponsors|items|warehouses|inventory-rate}</c> (View).</item>
+/// <item>Needs: list / get / pending (View); create, edit, submit, end, propose a cost (Manage); approve, return, decide
+/// a cost (SponsorNeeds.Approve).</item>
+/// <item>Sponsorships: list / get (View); every write (Manage) - create, edit, activate|suspend|resume, close, members,
+/// amounts, assignments.</item>
+/// </list></summary>
+internal sealed class SpnEndpoints : IEndpoint
+{
+    private const string View = BeneficiariesPermissions.Sponsorships.View;
+    private const string Manage = BeneficiariesPermissions.Sponsorships.Manage;
+    private const string Settings = BeneficiariesPermissions.Sponsorships.Settings;
+    private const string Approve = BeneficiariesPermissions.SponsorNeeds.Approve;
+
+    public void MapEndpoint(IEndpointRouteBuilder app)
+    {
+        RouteGroupBuilder spn = app.MapGroup("/api/spn").WithTags("Sponsorships");
+        MapSetup(spn);
+        MapLookups(spn);
+        MapNeeds(spn);
+        MapSponsorships(spn);
+    }
+
+    private static IResult Ok<T>(Result<T> result) => result.Match(v => Results.Ok(v), r => r.ToProblem());
+
+    private static IResult NoContent(Result result) => result.Match(Results.NoContent, r => r.ToProblem());
+
+    private static IResult Created(Result<Guid> result, string path) =>
+        result.Match(id => Results.Created($"{path}/{id}", new { id }), r => r.ToProblem());
+
+    private static void MapSetup(RouteGroupBuilder spn)
+    {
+        spn.MapGet("/duration-types", async (IQueryHandler<GetSpnDurationTypesQuery, IReadOnlyList<SpnDurationTypeItem>> h, CancellationToken ct,
+            bool includeInactive = false) => Ok(await h.HandleAsync(new GetSpnDurationTypesQuery(includeInactive), ct)))
+            .RequirePermission(View);
+
+        spn.MapPost("/duration-types", async (SpnDurationTypeRequest r, ICommandHandler<CreateSpnDurationTypeCommand, Guid> h, CancellationToken ct) =>
+            Created(await h.HandleAsync(new CreateSpnDurationTypeCommand(r.NameAr, r.Unit, r.Every, r.SortOrder), ct), "/api/spn/duration-types"))
+            .RequirePermission(Settings);
+
+        spn.MapPut("/duration-types/{id:guid}", async (Guid id, SpnDurationTypeRequest r, ICommandHandler<UpdateSpnDurationTypeCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new UpdateSpnDurationTypeCommand(id, r.NameAr, r.Unit, r.Every, r.SortOrder, r.IsActive), ct)))
+            .RequirePermission(Settings);
+
+        spn.MapGet("/settings", async (IQueryHandler<GetSpnSettingsQuery, SpnSettings> h, CancellationToken ct) =>
+            Ok(await h.HandleAsync(new GetSpnSettingsQuery(), ct)))
+            .RequirePermission(View);
+
+        spn.MapPut("/settings", async (UpdateSpnSettingsCommand r, ICommandHandler<UpdateSpnSettingsCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(r, ct)))
+            .RequirePermission(Settings);
+    }
+
+    private static void MapLookups(RouteGroupBuilder spn)
+    {
+        RouteGroupBuilder lookups = spn.MapGroup("/lookups");
+        lookups.MapGet("/funds", async (IQueryHandler<GetSpnFundsQuery, IReadOnlyList<SpnFundItem>> h, CancellationToken ct, bool activeOnly = true) =>
+            Ok(await h.HandleAsync(new GetSpnFundsQuery(activeOnly), ct)))
+            .RequirePermission(View);
+
+        lookups.MapGet("/sponsors", async (IQueryHandler<GetSpnSponsorsQuery, IReadOnlyList<SpnSponsorItem>> h, CancellationToken ct,
+            string? search = null, Guid[]? ids = null, bool activeOnly = true) =>
+            Ok(await h.HandleAsync(new GetSpnSponsorsQuery(search, ids, activeOnly), ct)))
+            .RequirePermission(View);
+
+        lookups.MapGet("/items", async (IQueryHandler<GetSpnItemsQuery, IReadOnlyList<SpnItemRef>> h, CancellationToken ct,
+            string? search = null, Guid[]? ids = null) =>
+            Ok(await h.HandleAsync(new GetSpnItemsQuery(search, ids), ct)))
+            .RequirePermission(View);
+
+        lookups.MapGet("/warehouses", async (IQueryHandler<GetSpnWarehousesQuery, IReadOnlyList<SpnWarehouseItem>> h, CancellationToken ct) =>
+            Ok(await h.HandleAsync(new GetSpnWarehousesQuery(), ct)))
+            .RequirePermission(View);
+
+        lookups.MapGet("/inventory-rate", async (Guid itemId, Guid warehouseId, IQueryHandler<GetSpnInventoryRateQuery, SpnInventoryRate> h, CancellationToken ct) =>
+            Ok(await h.HandleAsync(new GetSpnInventoryRateQuery(itemId, warehouseId), ct)))
+            .RequirePermission(View);
+    }
+
+    private static void MapNeeds(RouteGroupBuilder spn)
+    {
+        spn.MapGet("/needs", async (HttpContext http, IQueryHandler<GetSpnNeedsQuery, IReadOnlyList<SpnNeedSummary>> h, CancellationToken ct,
+            Guid? familyId = null, string? status = null, Guid? sponsorshipId = null, bool? unassigned = null, string? nature = null,
+            string? search = null, int? page = null, int? pageSize = null) =>
+        {
+            Result<IReadOnlyList<SpnNeedSummary>> result = await h.HandleAsync(
+                new GetSpnNeedsQuery(familyId, status, sponsorshipId, unassigned, nature, search, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+        }).RequirePermission(View);
+
+        spn.MapGet("/needs/pending", async (IQueryHandler<GetSpnPendingQuery, IReadOnlyList<SpnPendingItem>> h, CancellationToken ct) =>
+            Ok(await h.HandleAsync(new GetSpnPendingQuery(), ct)))
+            .RequirePermission(View);
+
+        spn.MapGet("/needs/{id:guid}", async (Guid id, IQueryHandler<GetSpnNeedQuery, SpnNeedDetail> h, CancellationToken ct) =>
+            Ok(await h.HandleAsync(new GetSpnNeedQuery(id), ct)))
+            .RequirePermission(View);
+
+        spn.MapPost("/families/{familyId:guid}/needs", async (Guid familyId, SpnNeedRequest r, ICommandHandler<CreateSpnNeedCommand, Guid> h, CancellationToken ct) =>
+            Created(await h.HandleAsync(new CreateSpnNeedCommand(familyId, r.Need, r.Cost, r.CashAlternative), ct), "/api/spn/needs"))
+            .RequirePermission(Manage);
+
+        spn.MapPut("/needs/{id:guid}", async (Guid id, SpnNeedRequest r, ICommandHandler<UpdateSpnNeedCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new UpdateSpnNeedCommand(id, r.Need, r.Cost, r.CashAlternative), ct)))
+            .RequirePermission(Manage);
+
+        spn.MapPost("/needs/{id:guid}/submit", async (Guid id, ICommandHandler<SubmitSpnNeedCommand, string> h, CancellationToken ct) =>
+            (await h.HandleAsync(new SubmitSpnNeedCommand(id), ct)).Match(status => Results.Ok(new { status }), r => r.ToProblem()))
+            .RequirePermission(Manage);
+
+        spn.MapPost("/needs/{id:guid}/approve", async (Guid id, SpnDecisionRequest r, ICommandHandler<ApproveSpnNeedCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new ApproveSpnNeedCommand(id, r.Note), ct)))
+            .RequirePermission(Approve);
+
+        spn.MapPost("/needs/{id:guid}/return", async (Guid id, SpnReasonRequest r, ICommandHandler<ReturnSpnNeedCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new ReturnSpnNeedCommand(id, r.Reason), ct)))
+            .RequirePermission(Approve);
+
+        spn.MapPost("/needs/{id:guid}/end", async (Guid id, SpnEndRequest r, ICommandHandler<EndSpnNeedCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new EndSpnNeedCommand(id, r.On, r.Reason), ct)))
+            .RequirePermission(Manage);
+
+        spn.MapPost("/needs/{id:guid}/costs", async (Guid id, SpnProposeCostRequest r, ICommandHandler<ProposeSpnCostCommand, Guid> h, CancellationToken ct) =>
+            Created(await h.HandleAsync(new ProposeSpnCostCommand(id, r.Kind, r.Cost, r.EffectiveFrom, r.Reason), ct), "/api/spn/costs"))
+            .RequirePermission(Manage);
+
+        spn.MapPost("/costs/{id:guid}/decide", async (Guid id, SpnDecisionRequest r, ICommandHandler<DecideSpnCostCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new DecideSpnCostCommand(id, r.Approve, r.Note), ct)))
+            .RequirePermission(Approve);
+    }
+
+    private static void MapSponsorships(RouteGroupBuilder spn)
+    {
+        spn.MapGet("/sponsorships", async (HttpContext http, IQueryHandler<GetSpnSponsorshipsQuery, IReadOnlyList<SpnSponsorshipSummary>> h, CancellationToken ct,
+            string? type = null, string? status = null, Guid? fundId = null, Guid? supplierId = null, Guid? familyId = null,
+            string? search = null, int? page = null, int? pageSize = null) =>
+        {
+            Result<IReadOnlyList<SpnSponsorshipSummary>> result = await h.HandleAsync(
+                new GetSpnSponsorshipsQuery(type, status, fundId, supplierId, familyId, search, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+        }).RequirePermission(View);
+
+        spn.MapGet("/sponsorships/{id:guid}", async (Guid id, IQueryHandler<GetSpnSponsorshipQuery, SpnSponsorshipDetail> h, CancellationToken ct) =>
+            Ok(await h.HandleAsync(new GetSpnSponsorshipQuery(id), ct)))
+            .RequirePermission(View);
+
+        spn.MapPost("/sponsorships", async (SpnSponsorshipRequest r, ICommandHandler<CreateSpnSponsorshipCommand, Guid> h, CancellationToken ct) =>
+            Created(await h.HandleAsync(new CreateSpnSponsorshipCommand(r.Type, r.Sponsorship, r.Sponsor), ct), "/api/spn/sponsorships"))
+            .RequirePermission(Manage);
+
+        spn.MapPut("/sponsorships/{id:guid}", async (Guid id, SpnSponsorshipUpdateRequest r, ICommandHandler<UpdateSpnSponsorshipCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new UpdateSpnSponsorshipCommand(id, r.NameAr, r.FundId, r.TargetFamilies, r.StartDate, r.EndDate, r.Notes), ct)))
+            .RequirePermission(Manage);
+
+        foreach (string action in new[] { "activate", "suspend", "resume" })
+        {
+            spn.MapPost($"/sponsorships/{{id:guid}}/{action}", async (Guid id, ICommandHandler<ChangeSpnSponsorshipCommand> h, CancellationToken ct) =>
+                NoContent(await h.HandleAsync(new ChangeSpnSponsorshipCommand(id, action), ct)))
+                .RequirePermission(Manage);
+        }
+
+        spn.MapPost("/sponsorships/{id:guid}/close", async (Guid id, SpnEndRequest r, ICommandHandler<CloseSpnSponsorshipCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new CloseSpnSponsorshipCommand(id, r.On, r.Reason), ct)))
+            .RequirePermission(Manage);
+
+        spn.MapPost("/sponsorships/{id:guid}/members", async (Guid id, SpnMemberInput r, ICommandHandler<AddSpnMemberCommand, Guid> h, CancellationToken ct) =>
+            Created(await h.HandleAsync(new AddSpnMemberCommand(id, r), ct), "/api/spn/members"))
+            .RequirePermission(Manage);
+
+        spn.MapPut("/members/{id:guid}", async (Guid id, SpnMemberUpdateRequest r, ICommandHandler<UpdateSpnMemberCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new UpdateSpnMemberCommand(id, r.PaysIn, r.EndDate, r.Notes), ct)))
+            .RequirePermission(Manage);
+
+        spn.MapPost("/members/{id:guid}/end", async (Guid id, SpnEndRequest r, ICommandHandler<EndSpnMemberCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new EndSpnMemberCommand(id, r.On, r.Reason), ct)))
+            .RequirePermission(Manage);
+
+        spn.MapPost("/members/{id:guid}/amounts", async (Guid id, SpnMemberAmountRequest r, ICommandHandler<SetSpnMemberAmountCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new SetSpnMemberAmountCommand(id, r.Amount, r.EffectiveFrom, r.Reason), ct)))
+            .RequirePermission(Manage);
+
+        spn.MapPost("/sponsorships/{id:guid}/assignments", async (Guid id, SpnAssignRequest r, ICommandHandler<AssignSpnNeedCommand, Guid> h, CancellationToken ct) =>
+            Created(await h.HandleAsync(new AssignSpnNeedCommand(id, r.NeedId, r.MemberId, r.FromDate), ct), "/api/spn/assignments"))
+            .RequirePermission(Manage);
+
+        spn.MapPut("/assignments/{id:guid}", async (Guid id, SpnReassignRequest r, ICommandHandler<ReassignSpnNeedCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new ReassignSpnNeedCommand(id, r.MemberId), ct)))
+            .RequirePermission(Manage);
+
+        spn.MapPost("/assignments/{id:guid}/end", async (Guid id, SpnEndRequest r, ICommandHandler<EndSpnAssignmentCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new EndSpnAssignmentCommand(id, r.On, r.Reason), ct)))
+            .RequirePermission(Manage);
+    }
+}
