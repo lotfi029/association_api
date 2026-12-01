@@ -24,7 +24,7 @@ export default async function rv(admin) {
       kitchenId: w.kitchenId, seasonId: null, sponsorSupplierId: null, requestedOn: null, periodFrom: null, periodTo: null, responsibleEmployeeId: null, notes: 'KPROOF KV2-RV',
       lines: [{ mealId: m.lentilSoup.id, servings, plannedDate: addDays(0), sponsorSupplierId: null, operationalPlanId: null, recipeVersionId: null }],
     })).id;
-    await api('POST', `/api/kitchen/production-requests/${q}/approve`, admin, {});
+    await api('POST', `/api/kitchen/production-requests/${q}/approve?supply=false`, admin, {});
     return (await api('GET', `/api/kitchen/production-requests/${q}`, admin)).lines[0].id;
   };
   const request = (lineId, purchase = false) => api('POST', `/api/kitchen/production-lines/${lineId}/request-materials`, admin, { sourceWarehouseId: w.main, purchase, requestedDeliveryDate: null, notes: null });
@@ -70,7 +70,7 @@ export default async function rv(admin) {
       kitchenId: w.kitchenId, seasonId: null, sponsorSupplierId: null, requestedOn: null, periodFrom: null, periodTo: null, responsibleEmployeeId: null, notes: 'KPROOF KV2-RV',
       lines: [{ mealId: m.riceChicken.id, servings: 4000, plannedDate: addDays(0), sponsorSupplierId: null, operationalPlanId: null, recipeVersionId: null }],
     })).id;
-    await api('POST', `/api/kitchen/production-requests/${line}/approve`, admin, {});
+    await api('POST', `/api/kitchen/production-requests/${line}/approve?supply=false`, admin, {});
     const lineId = (await api('GET', `/api/kitchen/production-requests/${line}`, admin)).lines[0].id;
     const mr = await request(lineId, true);
     poRequest = { mr, lineId };

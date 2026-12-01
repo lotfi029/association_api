@@ -20277,3 +20277,18 @@ Proof (`node scripts/kproof/kv2/run.mjs kd`, dev database): **kd 1/1** - KD.1 a 
 store 80 + main 520; chicken 1,000 = main 800 + buy 200 (value 24,000); oil 30 + 50; onion 100 + 20; prices from the stock rate;
 total = Σ values; a staffed Cook sees the quantities with every money field null; a Cook of another kitchen gets 404. The route
 did not exist before (404). `dotnet build -warnaserror` clean.
+
+## KD-2 — approval requests the supply (2026-12-01)
+
+- Approving a production request now makes the material requests, one transfer Draft per source warehouse (shared by the lines)
+  and one draft PO for the request (`?supply=false` skips it). Details in CLAUDE.md `## KD`.
+
+Proofs (`node scripts/kproof/kv2/run.mjs kd`, dev database): **kd 3/3** - KD.2: a second warehouse holding 300 chicken, a request
+of 4,600 rice-chicken + 1,000 lentil soup → 3 requests, all Submitted (line 1 × main + second, line 2 × main); the main transfer
+Draft with 7 lines shared by both lines, the second warehouse its own; line 1 from main rice 610 / chicken 800 + buy 50 / oil 62 /
+onion 38, from the second chicken 300, line 2 lentils 80 / onion 20 / oil 10; the PO `Draft|KitchenRequest|store|1 line|50`;
+afterwards the materials read shows nothing left to request. KD.2b: cancelling line 2's request leaves the shared transfer Draft;
+dispatch + receive gives line 1 its rows (PartiallyFulfilled, waiting for the purchase) and line 2's lentils become shared stock
+(80); `?supply=false` approves with no request. Regressions (old runners now approve with `?supply=false`): k3 8/8, k4 10/10,
+k5 10/10, k6 10/10, k7 9/9, k8 6/6, k9 7/7, k10 10/10, kfix 5/5, kr 5/5, kw 9/9, kz 5/5, rv 9/9. `dotnet build -warnaserror` clean.
+

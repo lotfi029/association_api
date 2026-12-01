@@ -5995,3 +5995,21 @@ Owner decisions 2026-12-01 (plan doc «Kitchen as an independent department — 
   (one per request, jsonb) - both in `DeletePlan.Order` and pulled in by the request's planner.
 - **AMS0002 (KD):** no handler-class pragma. Kitchen non-handler list + `RequestMaterialsPlanner.BuildAsync` (the caller loaded
   the request through `ApplyKitchenScope`).
+- **KD-2 - approval asks for the supply, one place: `Features/Production/RequestSupply.CreateAsync`** (called by
+  `ApproveProductionRequest` after the first readiness refresh; `?supply=false` skips it - the older proofs use it before asking
+  by hand). It runs `RequestMaterialsPlanner.BuildAsync` and makes:
+  - one material request (`KMR_`, Submitted) per (line, source warehouse); a line's purchase part goes on its FIRST request
+    (merged into that item's row, `MaterialRequestLine.AddPurchase`), or on a purchase-only request whose source is the store;
+  - **one transfer Draft per source warehouse, shared by its requests** (`ExternalRefType` KitchenMaterialRequest, the first
+    request's id); posted lines are linked back to their rows by position;
+  - **one PO per production request**: `KitchenPurchaseRequested` with `ProductionRequestId` / `ProductionRequestNumber`
+    (nullable, appended - K0), Source `KitchenRequest`; Inventory creates the Draft PO (`PurchaseOrderSource.KitchenRequest = 6`,
+    `ExternalRefType` KitchenRequest) delivered to the kitchen store, one line per item summed, priced through `PricesAsync`.
+  The manual buttons (request a line / a request) still work.
+- **A transfer can be shared by several requests.** Every reader of a request's transfer filters to the request's own rows
+  (`TransferLines.OwnLinesAsync`; the card, the reports); receiving one transfer serves every request on it (a row of a closed
+  line or a Cancelled request becomes a `Released` movement - shared stock); cancelling one request cancels the Draft transfer
+  only when no live sibling shares it; deleting one plans its siblings with it; the PO inbox handlers serve every request on the PO.
+- **AMS0002 (KD-2):** no handler-class pragma. Kitchen non-handler list + `RequestSupply.CreateAsync` (the caller loaded the request
+  through its kitchen gate) and `MaterialRequestCancel.CancelAsync` (reads sibling requests sharing the transfer; the caller loaded
+  the request through its kitchen gate).

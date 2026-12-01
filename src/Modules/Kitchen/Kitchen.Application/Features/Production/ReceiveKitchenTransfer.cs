@@ -60,30 +60,45 @@ internal sealed class ReceiveKitchenTransferHandler(
         }
 
         DateTime now = time.GetUtcNow().UtcDateTime;
+        // KD-2: one transfer may serve several material requests (a production request's approval sends one transfer per
+        // warehouse for all its lines); each posted line belongs to the request row it was created for.
+        List<MaterialRequest> requests = await db.MaterialRequests
+            .Where(r => r.TransferDocumentId == command.DocumentId && r.KitchenId == request.KitchenId).ToListAsync(ct);
+        List<Guid> requestIds = [.. requests.Select(r => r.Id)];
+        var byId = requests.ToDictionary(r => r.Id);
+        List<Guid> lineIds = [.. requests.Where(r => r.LineId != null).Select(r => r.LineId!.Value).Distinct()];
         // KV2-RV (15): a line closed or cancelled while the transfer was on its way doesn't keep what arrives - it goes to shared.
-        bool lineOpen = request.LineId is not { } openId || await db.ProductionLines.AnyAsync(
-            l => l.Id == openId && l.Status != ProductionLineStatus.Produced && l.Status != ProductionLineStatus.ClosedShort && l.Status != ProductionLineStatus.Cancelled, ct);
-        List<MaterialRequestLine> rows = await db.MaterialRequestLines.Where(l => l.RequestId == request.Id).ToListAsync(ct);
+        HashSet<Guid> openLines = [.. await db.ProductionLines.Where(
+                l => lineIds.Contains(l.Id) && l.Status != ProductionLineStatus.Produced && l.Status != ProductionLineStatus.ClosedShort && l.Status != ProductionLineStatus.Cancelled)
+            .Select(l => l.Id).ToListAsync(ct)];
+        List<MaterialRequestLine> rows = await db.MaterialRequestLines.Where(l => requestIds.Contains(l.RequestId)).ToListAsync(ct);
         foreach (KitchenPostedLine posted in received.Value!.Lines)
         {
-            MaterialRequestLine? row = rows.FirstOrDefault(r => r.TransferLineId == posted.DocumentLineId) ?? rows.FirstOrDefault(r => r.ItemId == posted.ItemId);
-            row?.SetReceived(row.ReceivedQty + posted.Qty);
-            if (request.LineId is { } lineId && posted.Qty > 0)
+            MaterialRequestLine? row = rows.FirstOrDefault(r => r.TransferLineId == posted.DocumentLineId)
+                ?? rows.FirstOrDefault(r => r.RequestId == request.Id && r.ItemId == posted.ItemId);
+            if (row is null)
+            {
+                continue;
+            }
+
+            row.SetReceived(row.ReceivedQty + posted.Qty);
+            MaterialRequest owner = byId[row.RequestId];
+            if (owner.LineId is { } lineId && posted.Qty > 0)
             {
                 Result<LineMaterialMovement> movement = LineMaterialMovement.Create(
-                    lineId, request.KitchenId, posted.ItemId, LineMaterialKind.Received, posted.Qty, posted.Qty * posted.Rate, received.Value.DocumentId,
-                    received.Value.Number, nameof(MaterialRequest), request.Id, now);
+                    lineId, owner.KitchenId, posted.ItemId, LineMaterialKind.Received, posted.Qty, posted.Qty * posted.Rate, received.Value.DocumentId,
+                    received.Value.Number, nameof(MaterialRequest), owner.Id, now);
                 if (movement.IsFailure)
                 {
                     return movement.Error;
                 }
 
                 db.LineMaterialMovements.Add(movement.Value!);
-                if (!lineOpen)
+                if (!openLines.Contains(lineId) || owner.Status == MaterialRequestStatus.Cancelled)
                 {
                     Result<LineMaterialMovement> released = LineMaterialMovement.Create(
-                        lineId, request.KitchenId, posted.ItemId, LineMaterialKind.Released, posted.Qty, 0, received.Value.DocumentId,
-                        received.Value.Number, nameof(MaterialRequest), request.Id, now);
+                        lineId, owner.KitchenId, posted.ItemId, LineMaterialKind.Released, posted.Qty, 0, received.Value.DocumentId,
+                        received.Value.Number, nameof(MaterialRequest), owner.Id, now);
                     if (released.IsFailure)
                     {
                         return released.Error;
@@ -94,8 +109,13 @@ internal sealed class ReceiveKitchenTransferHandler(
             }
         }
 
-        bool purchaseDone = request.PurchaseOrderId is null || rows.All(r => r.PurchaseReceivedQty >= r.PurchaseQty);
-        request.SetFulfilment(complete: purchaseDone, any: true);
+        foreach (MaterialRequest owner in requests.Where(r => r.Status != MaterialRequestStatus.Cancelled))
+        {
+            List<MaterialRequestLine> own = [.. rows.Where(r => r.RequestId == owner.Id)];
+            bool purchaseDone = owner.PurchaseOrderId is null || own.All(r => r.PurchaseReceivedQty >= r.PurchaseQty);
+            owner.SetFulfilment(complete: purchaseDone, any: true);
+        }
+
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, request.KitchenId, ct);
         await db.SaveChangesAsync(ct);

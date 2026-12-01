@@ -60,6 +60,7 @@ internal sealed class CancelMaterialRequestHandler(
 /// or Cancelled (<c>Request.PurchaseLive</c> once it was sent - its receipt would arrive for a request no one counts).</summary>
 internal static class MaterialRequestCancel
 {
+#pragma warning disable AMS0002 // KD-2: the siblings sharing this request's transfer; the caller loaded the request through its kitchen gate
     public static async Task<Result> CancelAsync(
         KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, MaterialRequest request, string? reason, CancellationToken ct)
     {
@@ -82,7 +83,11 @@ internal static class MaterialRequestCancel
                 return RequestErrors.NotSubmitted;
             }
 
-            if (doc is { Status: "Draft" })
+            // KD-2: a transfer shared with a live sibling request stays - its rows for this request arrive and are
+            // released to the kitchen's shared stock when it is received.
+            bool shared = await db.MaterialRequests.AnyAsync(r => r.TransferDocumentId == transfer && r.Id != request.Id
+                && r.Status != MaterialRequestStatus.Cancelled && r.Status != MaterialRequestStatus.Rejected, ct);
+            if (doc is { Status: "Draft" } && !shared)
             {
                 Result cancelled = await stock.CancelAsync(db, transfer, reason ?? "إلغاء طلب مواد المطبخ", ct);
                 if (cancelled.IsFailure)
@@ -94,4 +99,5 @@ internal static class MaterialRequestCancel
 
         return request.Cancel();
     }
+#pragma warning restore AMS0002
 }

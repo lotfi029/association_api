@@ -32,6 +32,7 @@ internal sealed class PurchaseOrderConfiguration : IEntityTypeConfiguration<Purc
         builder.Property(p => p.ExternalRefType).HasMaxLength(50);
         builder.Property(p => p.ExternalRefNumber).HasMaxLength(50);
         builder.Ignore(p => p.KitchenLineId); // KV2-K6: computed from the external reference
+        builder.Ignore(p => p.KitchenRequestId); // KD-2: computed from the external reference
         builder.Property(p => p.SourceKitchenId).HasColumnName("KitchenId");
         builder.HasIndex(p => new { p.ExternalRefType, p.ExternalRefId });
 

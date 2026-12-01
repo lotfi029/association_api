@@ -45,7 +45,7 @@ export default async function k6(admin) {
   });
 
   await s.proof('K6.2', 'approve (PQ-7): ingredients copied per serving, recipe version frozen, estimate frozen at the V3 rates = 54,525.00 / 36.35 per serving', async () => {
-    const plans = await api('POST', `/api/kitchen/production-requests/${requestId}/approve`, admin, {});
+    const plans = await api('POST', `/api/kitchen/production-requests/${requestId}/approve?supply=false`, admin, {});
     const d = await line();
     log(`  ${d.line.number} ${d.line.status} est ${d.line.estCost} / ${d.line.estPerServing}; ingredients ${d.ingredients.map((i) => `${i.itemNameAr} ${i.plannedPerServing}×1500=${i.plannedTotal}`).join(', ')}`);
     eq(`${d.line.estCost}|${d.line.estPerServing}`, '54525|36.35', 'estimate (rice 225×30 + chicken 375×120 + oil 30×70 + onion 45×15)');
@@ -54,7 +54,7 @@ export default async function k6(admin) {
     eq(d.line.status, 'AwaitingMaterials', 'not covered by the store (no chicken)');
     eq(sql1(`select "IsFrozen" from kit."RecipeVersions" where "Id"='${m.riceChicken.version}'`), 't', 'version frozen (RC-4)');
     ok(plans.length === 1, 'the approve answers the supply plan');
-    await expectError('POST', `/api/kitchen/production-requests/${requestId}/approve`, admin, {}, 409, 'ProductionRequest.NoLines');
+    await expectError('POST', `/api/kitchen/production-requests/${requestId}/approve?supply=false`, admin, {}, 409, 'ProductionRequest.NoLines');
   });
 
   await s.proof('K6.3', 'supply plan SU-1 from the chicken warehouse: chicken 0 store + 300 main + 75 buy; rice 80 store + 145 main; oil and onion from the store', async () => {
@@ -166,7 +166,7 @@ export default async function k6(admin) {
       kitchenId: w.kitchenId, seasonId: w.season, sponsorSupplierId: null, requestedOn: today(), periodFrom: null, periodTo: null, responsibleEmployeeId: null, notes: null,
       lines: [{ mealId: m.lentilSoup.id, servings: 200, plannedDate: addDays(2), sponsorSupplierId: null, operationalPlanId: plan, recipeVersionId: null }],
     })).id;
-    await api('POST', `/api/kitchen/production-requests/${q}/approve`, admin, {});
+    await api('POST', `/api/kitchen/production-requests/${q}/approve?supply=false`, admin, {});
     eq((await api('GET', `/api/kitchen/operational-plans/${plan}`, admin)).plan.status, 'InProgress', 'plan started');
     const list = await api('GET', `/api/kitchen/production-requests?kitchenId=${w.kitchenId}`, admin);
     log(`  requests: ${list.map((r) => `${r.number} ${r.status} ${r.lineCount}`).join('; ')}`);

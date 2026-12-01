@@ -40,7 +40,8 @@ public sealed record LineReasonRequest(string? Reason);
 
 /// <summary>PQ-7: approve every Draft line - ingredients copied from the recipe version (frozen), estimates frozen at the V3
 /// rates, the operational plan starts, readiness runs. Returns each approved line's supply plan.</summary>
-public sealed record ApproveProductionRequestCommand(Guid Id) : ICommand<IReadOnlyList<LineSupplyPlan>>;
+/// <summary>KD-2: <paramref name="Supply"/> (default on) requests the supply at approval; off leaves it to the manual buttons.</summary>
+public sealed record ApproveProductionRequestCommand(Guid Id, bool Supply = true) : ICommand<IReadOnlyList<LineSupplyPlan>>;
 
 public sealed record ProductionRequestSummary(
     Guid Id, string Number, Guid KitchenId, string? KitchenNameAr, Guid SeasonId, string? SeasonNameAr, Guid? SponsorSupplierId, DateOnly RequestedOn,

@@ -29,7 +29,7 @@ export default async function k7(admin) {
       kitchenId: w.kitchenId, seasonId: null, sponsorSupplierId: null, requestedOn: addDays(-5), periodFrom: null, periodTo: null, responsibleEmployeeId: null, notes: 'KPROOF KV2 K7',
       lines: [{ mealId: m.riceChicken.id, servings: 1000, plannedDate: addDays(-3), sponsorSupplierId: null, operationalPlanId: plan, recipeVersionId: null }],
     })).id;
-    await api('POST', `/api/kitchen/production-requests/${requestId}/approve`, admin, {});
+    await api('POST', `/api/kitchen/production-requests/${requestId}/approve?supply=false`, admin, {});
     lineId = (await api('GET', `/api/kitchen/production-requests/${requestId}`, admin)).lines[0].id;
     const mr = await api('POST', `/api/kitchen/production-lines/${lineId}/request-materials`, admin, { sourceWarehouseId: w.main, purchase: false, requestedDeliveryDate: null, notes: null });
     log(`  ${mr.number}: ${mr.lines.map((l) => `${l.itemNameAr} ${l.transferQty}`).join(', ')}`);
@@ -118,7 +118,7 @@ export default async function k7(admin) {
       kitchenId: w.kitchenId, seasonId: null, sponsorSupplierId: null, requestedOn: null, periodFrom: null, periodTo: null, responsibleEmployeeId: null, notes: null,
       lines: [{ mealId: m.lentilSoup.id, servings: 100, plannedDate: addDays(0), sponsorSupplierId: null, operationalPlanId: null, recipeVersionId: null }],
     })).id;
-    await api('POST', `/api/kitchen/production-requests/${q}/approve`, admin, {});
+    await api('POST', `/api/kitchen/production-requests/${q}/approve?supply=false`, admin, {});
     const soup = (await api('GET', `/api/kitchen/production-requests/${q}`, admin)).lines[0].id;
     const mr = await api('POST', `/api/kitchen/production-lines/${soup}/request-materials`, admin, { sourceWarehouseId: w.main, purchase: false, requestedDeliveryDate: null, notes: null });
     await api('POST', `/api/inventory/stock-transfers/${mr.transferDocumentId}/dispatch`, admin, {});

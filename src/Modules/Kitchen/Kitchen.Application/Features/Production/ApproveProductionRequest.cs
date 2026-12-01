@@ -32,7 +32,7 @@ namespace Kitchen.Application.Features.Production;
 /// </summary>
 internal sealed class ApproveProductionRequestHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
-    TimeProvider time) : ICommandHandler<ApproveProductionRequestCommand, IReadOnlyList<LineSupplyPlan>>
+    IUnitCostEstimator estimator, TimeProvider time) : ICommandHandler<ApproveProductionRequestCommand, IReadOnlyList<LineSupplyPlan>>
 {
     public async Task<Result<IReadOnlyList<LineSupplyPlan>>> HandleAsync(ApproveProductionRequestCommand command, CancellationToken ct = default)
     {
@@ -117,6 +117,20 @@ internal sealed class ApproveProductionRequestHandler(
                     plan.MarkInProgress();
                     db.OperationalPlanHistory.Add(OperationalPlanHistory.Record(plan.Id, OperationalPlanStatus.Approved, plan.Status, line.Number, employee, now));
                 }
+            }
+        }
+
+        await db.SaveChangesAsync(ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, request.KitchenId, ct);
+        await db.SaveChangesAsync(ct);
+
+        // KD-2: the transfers for what the warehouses hold and one draft purchase order for the rest.
+        if (command.Supply)
+        {
+            Result supplied = await RequestSupply.CreateAsync(db, stock, purchaseOrders, estimator, request, lines, time, ct);
+            if (supplied.IsFailure)
+            {
+                return supplied.Error;
             }
         }
 

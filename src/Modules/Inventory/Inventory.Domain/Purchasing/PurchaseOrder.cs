@@ -63,6 +63,11 @@ internal sealed class PurchaseOrder : Entity, IAuditable
     public Guid? KitchenLineId => ExternalRefType == KitchenLineRefType ? ExternalRefId : null;
 
     public const string KitchenLineRefType = "KitchenLine";
+
+    /// <summary>KD-2: the production request a kitchen-raised PO serves (one PO per request, raised at its approval).</summary>
+    public Guid? KitchenRequestId => ExternalRefType == KitchenRequestRefType ? ExternalRefId : null;
+
+    public const string KitchenRequestRefType = "KitchenRequest";
     public string? Notes { get; private set; }
     public string? CancelReason { get; private set; }
 

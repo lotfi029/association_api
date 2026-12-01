@@ -161,6 +161,9 @@ internal sealed class MaterialRequestLine : Entity
             : new MaterialRequestLine { RequestId = requestId, ItemId = itemId, RequestedQty = requestedQty, PurchaseQty = purchaseQty };
     }
 
+    /// <summary>KD-2: the line's purchase part joins its transfer row of the same item (one row per item).</summary>
+    public void AddPurchase(decimal qty) => PurchaseQty += Math.Max(0, qty);
+
     public void SetPurchaseReceived(decimal qty) => PurchaseReceivedQty = Math.Max(0, qty);
 
     public void LinkTransferLine(Guid lineId) => TransferLineId = lineId;

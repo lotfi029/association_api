@@ -78,10 +78,14 @@ internal static class LineCardBuilder
 
         // Supply: the line's transfers (sent / received / transit loss at the dispatch rate), purchases and returns.
         List<MaterialRequest> requests = await db.MaterialRequests.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(r => r.LineId == lineId).ToListAsync(ct);
-        IReadOnlyList<KitchenDocInfo> transfers = await stock.GetDocumentsAsync([.. requests.Where(r => r.TransferDocumentId != null).Select(r => r.TransferDocumentId!.Value)], ct);
+        IReadOnlyList<KitchenDocInfo> transfers = await stock.GetDocumentsAsync([.. requests.Where(r => r.TransferDocumentId != null).Select(r => r.TransferDocumentId!.Value).Distinct()], ct);
+        // KD-2: a shared transfer shows only this line's own lines.
+        Dictionary<Guid, HashSet<Guid>> ownLines = await TransferLines.OwnLinesAsync(db, [.. requests.Select(r => r.Id)], ct);
         List<LineCardSupply> supply = [.. transfers.Select(d =>
         {
-            List<ReceivedTransferItem> lines = [.. d.Lines.Select(TransferLines.Item)];
+            HashSet<Guid>? own = requests.Where(r => r.TransferDocumentId == d.DocumentId).Select(r => ownLines.GetValueOrDefault(r.Id))
+                .Aggregate((HashSet<Guid>?)null, (acc, s) => s is null ? acc : [.. (acc ?? []).Union(s)]);
+            List<ReceivedTransferItem> lines = [.. TransferLines.Of(d, own).Select(TransferLines.Item)];
             return new LineCardSupply("Transfer", d.Number, d.Status, lines.Sum(l => l.SentQty), lines.Sum(l => l.ReceivedQty), lines.Sum(l => l.TransitLossQty), lines.Sum(l => l.TransitLossValue));
         })];
         IReadOnlyList<PurchaseOrderRef> pos = await purchaseOrders.GetAsync([.. requests.Where(r => r.PurchaseOrderId != null).Select(r => r.PurchaseOrderId!.Value)], ct);
