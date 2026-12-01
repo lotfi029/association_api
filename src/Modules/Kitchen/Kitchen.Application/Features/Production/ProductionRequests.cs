@@ -1,6 +1,8 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
+using BuildingBlocks.Persistence;
+using BuildingBlocks.Validation;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
@@ -326,12 +328,63 @@ internal sealed class GetProductionLinesValidator : AbstractValidator<GetProduct
 {
     public GetProductionLinesValidator()
     {
-        RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out ProductionLineStatus _)).WithMessage("حالة البند غير صالحة.");
+        RuleFor(q => q.Status).Must(s => LineFilters.TryStatuses(s, out _)).WithMessage("حالة البند غير صالحة.");
         RuleFor(q => q.To).GreaterThanOrEqualTo(q => q.From).When(q => q.From is not null && q.To is not null).WithMessage("تاريخ النهاية قبل البداية.");
+        RuleFor(q => q.Search).MaximumLength(100);
+        this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
     }
 }
 
-/// <summary>KW2: the lines list for the «بنود الإنتاج» page - one scoped query, then the shared name lookups.</summary>
+/// <summary>K-R0: the lines list's filters, one place - the list and its facets read the same WHERE (the RD2 rule).</summary>
+internal static class LineFilters
+{
+    public static bool TryStatuses(string? value, out List<ProductionLineStatus> statuses)
+    {
+        statuses = [];
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return true;
+        }
+
+        foreach (string part in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (!EnumInput.TryParseDefined(part, out ProductionLineStatus s))
+            {
+                return false;
+            }
+
+            statuses.Add(s);
+        }
+
+        return true;
+    }
+
+    public static IQueryable<ProductionLine> Apply(
+        KitchenDbContext db, IKitchenContext kitchenContext, GetProductionLinesQuery query, bool withStatus)
+    {
+        IQueryable<ProductionLine> lines = db.ProductionLines.ApplyKitchenScope(kitchenContext);
+        (Guid? k, Guid? s, Guid? m, Guid? p, DateOnly? from, DateOnly? to) = (query.KitchenId, query.SeasonId, query.MealId, query.OperationalPlanId, query.From, query.To);
+        lines = lines.Where(l => (k == null || l.KitchenId == k) && (s == null || l.SeasonId == s) && (m == null || l.MealId == m)
+            && (p == null || l.OperationalPlanId == p) && (from == null || l.PlannedDate >= from) && (to == null || l.PlannedDate <= to));
+        if (withStatus && TryStatuses(query.Status, out List<ProductionLineStatus> statuses) && statuses.Count > 0)
+        {
+            lines = lines.Where(l => statuses.Contains(l.Status));
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.Search))
+        {
+            string term = query.Search.Trim();
+            string pattern = LikePattern.Contains(term)!;
+            IQueryable<Guid> meals = db.Meals.Where(m => EF.Functions.ILike(m.NameAr, pattern, LikePattern.EscapeChar)).Select(m => m.Id);
+            lines = lines.Where(l => EF.Functions.ILike(l.Number, pattern, LikePattern.EscapeChar) || meals.Contains(l.MealId));
+        }
+
+        return lines;
+    }
+}
+
+/// <summary>KW2: the lines list for the «بنود الإنتاج» page - one scoped query, then the shared name lookups. With a page
+/// (K-R0) it answers that page; without one, the newest 500 (X-Total-Count says how many match).</summary>
 internal sealed class GetProductionLinesHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser)
     : IQueryHandler<GetProductionLinesQuery, IReadOnlyList<ProductionLineSummary>>
 {
@@ -339,22 +392,29 @@ internal sealed class GetProductionLinesHandler(KitchenDbContext db, IKitchenCon
 
     public async Task<Result<IReadOnlyList<ProductionLineSummary>>> HandleAsync(GetProductionLinesQuery query, CancellationToken ct = default)
     {
-        IQueryable<ProductionLine> lines = db.ProductionLines.ApplyKitchenScope(kitchenContext);
-        (Guid? k, Guid? s, Guid? m, Guid? p, DateOnly? from, DateOnly? to) = (query.KitchenId, query.SeasonId, query.MealId, query.OperationalPlanId, query.From, query.To);
-        lines = lines.Where(l => (k == null || l.KitchenId == k) && (s == null || l.SeasonId == s) && (m == null || l.MealId == m)
-            && (p == null || l.OperationalPlanId == p) && (from == null || l.PlannedDate >= from) && (to == null || l.PlannedDate <= to));
-        if (EnumInput.TryParseDefined(query.Status, out ProductionLineStatus status))
-        {
-            lines = lines.Where(l => l.Status == status);
-        }
-
+        IQueryable<ProductionLine> lines = LineFilters.Apply(db, kitchenContext, query, withStatus: true);
         int total = await lines.CountAsync(ct);
-        List<Guid> newest = await lines.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number).Take(Max).Select(l => l.Id).ToListAsync(ct);
-        List<ProductionLineSummary> rows = await ProductionReads.LinesAsync(db, kitchenContext, db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => newest.Contains(l.Id)), ct);
+        IQueryable<ProductionLine> ordered = lines.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number).ThenBy(l => l.Id);
+        List<Guid> ids = query.Page is { } page
+            ? await ordered.Skip(page * (query.PageSize ?? OptionalPaging.DefaultPageSize)).Take(query.PageSize ?? OptionalPaging.DefaultPageSize).Select(l => l.Id).ToListAsync(ct)
+            : await ordered.Take(Max).Select(l => l.Id).ToListAsync(ct);
+        List<ProductionLineSummary> rows = await ProductionReads.LinesAsync(db, kitchenContext, db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => ids.Contains(l.Id)), ct);
         bool money = CostVisibility.Visible(currentUser);
-        // The newest 500; X-Total-Count says how many match, so the screen can ask for a narrower filter.
         return new PagedList<ProductionLineSummary>(
-            [.. rows.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number, StringComparer.Ordinal).Select(l => CostVisibility.Redact(l, money))], total);
+            [.. rows.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number, StringComparer.Ordinal).ThenBy(l => l.Id).Select(l => CostVisibility.Redact(l, money))], total);
+    }
+}
+
+/// <summary>K-R0: the status counts of the lines list (every filter but the status).</summary>
+internal sealed class GetProductionLineFacetsHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+    : IQueryHandler<GetProductionLineFacetsQuery, ProductionLineFacets>
+{
+    public async Task<Result<ProductionLineFacets>> HandleAsync(GetProductionLineFacetsQuery query, CancellationToken ct = default)
+    {
+        IQueryable<ProductionLine> lines = LineFilters.Apply(db, kitchenContext, query.Filter, withStatus: false);
+        var counts = await lines.GroupBy(l => l.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
+        IReadOnlyDictionary<string, int> status = counts.ToDictionary(c => c.Key.ToString(), c => c.Count);
+        return new ProductionLineFacets(counts.Sum(c => c.Count), new Dictionary<string, IReadOnlyDictionary<string, int>> { ["status"] = status });
     }
 }
 

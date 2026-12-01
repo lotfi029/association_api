@@ -5604,6 +5604,27 @@ From web `docs/KITCHEN-V2-WEB-PLAN.md` §9. Proof runner `kv2 kw` (6 proofs, eac
   CancelProductionExtra's own rule (the web gates «إلغاء» on it); the lines list writes `X-Total-Count`. Proofs `kv2 kw` KW.7-KW.9
   (KW.9: a Cook of another kitchen sees none of it).
 
+### K-R0 corrections (kitchen redesign, the API side)
+
+Owner picks 2026-12-01 (navigation B, dashboard B, lists A, …). Branch `claude/project-thread-howtkm` in both repos; release API
+and web together. Proofs PROGRESS `## K-R0`; runner `kv2 kr` (5).
+
+- **The lines list pages and searches:** `page` (0-based), `pageSize` (default 20, max 500, 400 above), `search` (the line number
+  or the meal name, `LikePattern` - "%" is a literal). No `page` = the newest 500, as before; `X-Total-Count` always. `status`
+  takes a comma list (an unknown value 400).
+- **One filter for the list and its counts:** `LineFilters.Apply` (scope, filters, search). `GET /api/kitchen/production-lines/facets`
+  takes the list's query string and answers `{ total, facets: { status: {…} } }` with the status filter itself left out (the RD2
+  facet shape). A new lines filter goes into `LineFilters`, never into one handler.
+- **The production board `GET /api/kitchen/board?kitchenId&date`** (`Production.View`, `GetKitchenBoardHandler`): open lines planned
+  on or before the day plus the lines closed that day (`ClosedAtUtc ?? LastRunAtUtc` inside the Cairo day), at most 500; lanes
+  Waiting / Ready / InProduction (PartiallyProduced, ToClose) / Done. **Coverage reads the one allocation
+  (`LineReadiness.AllocateAsync`, retained + shared given)**, so a Ready card is always 100 % - never recompute it from retained
+  stock alone. Money redacted through `CostVisibility`; expiring meal batches (≤ 24 h) through `ApplyKitchenScope`.
+- **K-R3, one item's movements in the kitchen store `GET /api/kitchen/store/items/{itemId}?kitchenId`** (`Kitchen.Stock.View`,
+  `GetKitchenStoreItemHandler`): the kitchen's scope check first (404), then the item's `LineMaterialMovements` newest first (ties
+  by id), at most 200, line numbers through `ApplyKitchenScope`, `Value` null without `Kitchen.Costing.View`. Proof `kv2 kr` KR.5.
+- No new permission (catalog 213), no migration, no AMS0002 pragma.
+
 ## J (design J: auto codes, unique order, lendable reads)
 
 Run on `design-j` from `INVENTORY-KITCHEN-J-PLAN.md` (web `design/j/`) with the owner's R1–R12. Proofs PROGRESS `## J`; runner

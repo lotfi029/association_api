@@ -74,10 +74,31 @@ public sealed record ProductionLineDetail(
 
 public sealed record GetProductionLineQuery(Guid Id) : IQuery<ProductionLineDetail>;
 
-/// <summary>KW2: the lines list (kitchen scope, newest planned date first, at most 500). <c>EstCost</c>/<c>EstPerServing</c> null
-/// without Kitchen.Costing.View.</summary>
+/// <summary>KW2: the lines list (kitchen scope, newest planned date first). With no <c>Page</c> it answers the newest 500
+/// (X-Total-Count = every match); K-R0 adds the optional 0-based page pair (RV6). <c>Status</c> is one status or a comma list;
+/// <c>Search</c> matches the line number or the meal name. <c>EstCost</c>/<c>EstPerServing</c> null without Kitchen.Costing.View.</summary>
 public sealed record GetProductionLinesQuery(
-    Guid? KitchenId, Guid? SeasonId, Guid? MealId, Guid? OperationalPlanId, string? Status, DateOnly? From, DateOnly? To) : IQuery<IReadOnlyList<ProductionLineSummary>>;
+    Guid? KitchenId, Guid? SeasonId, Guid? MealId, Guid? OperationalPlanId, string? Status, DateOnly? From, DateOnly? To,
+    int? Page = null, int? PageSize = null, string? Search = null) : IQuery<IReadOnlyList<ProductionLineSummary>>;
+
+/// <summary>K-R0: the status chips' counts for the lines list - the list's own filters except its status (RD2 rule).</summary>
+public sealed record GetProductionLineFacetsQuery(GetProductionLinesQuery Filter) : IQuery<ProductionLineFacets>;
+
+public sealed record ProductionLineFacets(int Total, IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> Facets);
+
+/// <summary>K-R0 (dashboard B): the production board of one kitchen for a day. Open lines planned on or before the date plus
+/// the lines that finished that day, each in a lane, with material coverage (retained ÷ what the open servings need, the lowest
+/// ingredient, 0..100; null when the line is not approved or needs nothing); and the meal batches that expire within 24 hours.</summary>
+public sealed record GetKitchenBoardQuery(Guid? KitchenId, DateOnly? Date) : IQuery<KitchenBoard>;
+
+public sealed record KitchenBoardCard(ProductionLineSummary Line, string Lane, int? CoveragePercent, int MissingItems);
+
+public sealed record KitchenBoardBatch(
+    Guid Id, string Number, Guid MealId, string? MealNameAr, int Remaining, DateTime UseByUtc, decimal HoursLeft);
+
+public sealed record KitchenBoard(
+    DateOnly Date, Guid? KitchenId, IReadOnlyList<KitchenBoardCard> Cards, IReadOnlyList<KitchenBoardBatch> ExpiringBatches,
+    int PlannedServings, int ProducedServings);
 
 /// <summary>PQ-3: the meal's open operational plans; the ones whose period covers the date come first (the suggestion).</summary>
 public sealed record GetPlanSuggestionsQuery(Guid SeasonId, Guid MealId, DateOnly Date) : IQuery<IReadOnlyList<PlanSuggestion>>;
@@ -148,6 +169,15 @@ public sealed record KitchenTransferItem(
 
 /// <summary>Plan §C.6 "/store": per item - the store balance, what lines hold (attributed), shared, and in transit to the store.</summary>
 public sealed record GetKitchenStoreQuery(Guid KitchenId) : IQuery<KitchenStoreView>;
+
+/// <summary>K-R3 (store A): one item's line movements in a kitchen store, newest first (at most 200).</summary>
+public sealed record GetKitchenStoreItemQuery(Guid KitchenId, Guid ItemId) : IQuery<KitchenStoreItemMovements>;
+
+public sealed record KitchenStoreItemMovements(Guid KitchenId, Guid ItemId, string? ItemNameAr, IReadOnlyList<KitchenStoreItemMovement> Movements);
+
+/// <summary><c>Kind</c> is the movement's name (Received, FromShared, Returned, Consumed, Wasted, Released, ReceiptCancelled);
+/// <c>Value</c> is null without <c>Kitchen.Costing.View</c>.</summary>
+public sealed record KitchenStoreItemMovement(DateTime AtUtc, Guid LineId, string? LineNumber, string Kind, decimal Qty, decimal? Value, string? DocumentNumber);
 
 public sealed record KitchenStoreView(Guid KitchenId, Guid? StoreWarehouseId, string? StoreNameAr, IReadOnlyList<KitchenStoreItem> Items);
 

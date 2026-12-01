@@ -20239,3 +20239,30 @@ advance; `spn2`), 5 `46570e2` (orders: prepare / approve / execute / deliver, go
 - Not proven live: the person probe's open-order case (needs a person-tied cash order on Pending).
 - Deviation: member amounts have no maker-checker step.
 - Build `-warnaserror` clean; `format-check` exit 0; `check-resx` 0 missing; `check-ledgers` OK.
+
+## K-R0 — kitchen redesign, the API side: board, lines paging + search, status counts (2026-12-01)
+
+Owner picks from the kitchen redesign options (navigation B, dashboard B, lists A, record A, …); plan doc
+https://claude.ai/artifact/FvEykSUjbE1FByPM2joYnh. API first, then the web (K-R1 … K-R4).
+
+- `GET /api/kitchen/production-lines` gains `page`/`pageSize`/`search` and a comma `status`; `GET /production-lines/facets`;
+  `GET /api/kitchen/board`. Details in CLAUDE.md `### K-R0 corrections`.
+- Found while proving: a first board computed coverage from retained stock only and showed a Ready line at 0 %; it now reads
+  `LineReadiness.AllocateAsync`, the same allocation that sets Ready.
+
+Proofs (`node scripts/kproof/kv2/run.mjs kr`, dev database): **kr 4/4** -
+KR.1 paging (2/3 + 1, no overlap), search by meal name (2) and number, "%" literal (0); KR.2 facets total 3 = Σ counts, comma
+status, unknown status 400, pageSize 501 400; KR.3 Waiting 0 % → received → Ready 100 → a run of 30 → InProduction, produced 30,
+the batch expiring within 24 h, no future line; KR.4 a Cook not on staff sees 0 cards, once staffed cards with `estCost` null.
+The routes did not exist before the change, so a run against the old API is 404 (not executed). Regressions: kw 9/9, k6 10/10.
+`dotnet build -warnaserror` clean, `scripts/format-check.sh` exit 0.
+
+## K-R3 — kitchen redesign: one store item's movements (2026-12-01)
+
+- `GET /api/kitchen/store/items/{itemId}?kitchenId` for the kitchen store's «حركات الصنف» window (store A). Details in CLAUDE.md
+  `### K-R0 corrections`.
+
+Proof (`node scripts/kproof/kv2/run.mjs kr`, dev database): **kr 5/5** - KR.5: an onion item of the proof line has 2 movements
+(FromShared, Consumed), newest first, naming the line, values shown to Admin; a staffed Cook gets 200 with every value null; a Cook
+of another kitchen gets 404. A first try picked an item the line never used (0 movements) - the proof now picks an item of the line.
+`dotnet build -warnaserror` clean.
