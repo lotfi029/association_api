@@ -99,12 +99,6 @@ internal enum AssignmentStatus : byte
     Ended = 2,
 }
 
-internal enum DueStatus : byte
-{
-    Ordered = 1,
-    Released = 2,
-}
-
 internal enum SponsorPaymentStatus : byte
 {
     Pending = 1,

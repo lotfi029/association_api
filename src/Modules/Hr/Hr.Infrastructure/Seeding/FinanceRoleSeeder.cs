@@ -22,6 +22,7 @@ internal static class FinanceRoleSeeder
     private const string SeedMarkerV2 = "Seed.FinanceRolesV2";
     private const string SeedMarkerV3 = "Seed.FinanceRolesV3";
     private const string SeedMarkerV4 = "Seed.FinanceRolesV4";
+    private const string SeedMarkerV5 = "Seed.FinanceRolesV5";
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
@@ -31,6 +32,44 @@ internal static class FinanceRoleSeeder
         await SeedV2Async(db, roleManager, registry, timeProvider, ct);
         await SeedV3Async(db, roleManager, registry, timeProvider, ct);
         await SeedV4Async(db, roleManager, registry, timeProvider, ct);
+        await SeedV5Async(db, roleManager, registry, timeProvider, ct);
+    }
+
+    /// <summary>
+    /// SPN (the sponsorship engine in Beneficiaries), marker <c>Seed.FinanceRolesV5</c>, once: FinanceManager views the
+    /// sponsorships, approves sponsor payments and disbursement orders (maker-checker) and exports; Accountant views and
+    /// records payments. A renamed or deleted role is skipped.
+    /// </summary>
+    private static async Task SeedV5Async(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == SeedMarkerV5, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await roleManager.FindByNameAsync(FinanceRoleNames.FinanceManager) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(
+                db, roleManager,
+                ["Beneficiaries.Sponsorships.View", "Beneficiaries.SponsorPayments.Approve", "Beneficiaries.SponsorOrders.Approve",
+                 "Beneficiaries.Sponsorships.Export"],
+                FinanceRoleNames.FinanceManager, registry, ct);
+        }
+
+        if (await roleManager.FindByNameAsync(FinanceRoleNames.Accountant) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(
+                db, roleManager, ["Beneficiaries.Sponsorships.View", "Beneficiaries.SponsorPayments.Record"],
+                FinanceRoleNames.Accountant, registry, ct);
+        }
+
+        db.Settings.Add(Setting.Seed(
+            SeedMarkerV5, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            "SPN: present means the Finance roles were granted the sponsorship engine permissions once.").ValueOrThrow());
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     /// <summary>

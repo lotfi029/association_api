@@ -1,6 +1,7 @@
 using Beneficiaries.Domain;
 using Beneficiaries.Domain.CaseData;
 using Beneficiaries.Domain.Needs;
+using Beneficiaries.Domain.Sponsorships;
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
 using Microsoft.EntityFrameworkCore;
@@ -48,6 +49,20 @@ internal sealed class BeneficiariesDbContext(DbContextOptions<BeneficiariesDbCon
     public DbSet<NeedLine> NeedLines => Set<NeedLine>();
     public DbSet<NeedDocument> NeedDocuments => Set<NeedDocument>();
     public DbSet<FamilyExport> FamilyExports => Set<FamilyExport>(); // FC A4
+
+    // SPN: the sponsorship engine (schema spn).
+    public DbSet<DurationType> DurationTypes => Set<DurationType>();
+    public DbSet<SponsorEngineSettings> SponsorSettings => Set<SponsorEngineSettings>();
+    public DbSet<SponsorNeed> SponsorNeeds => Set<SponsorNeed>();
+    public DbSet<NeedCost> NeedCosts => Set<NeedCost>();
+    public DbSet<Sponsorship> Sponsorships => Set<Sponsorship>();
+    public DbSet<SponsorshipMember> SponsorshipMembers => Set<SponsorshipMember>();
+    public DbSet<MemberAmount> MemberAmounts => Set<MemberAmount>();
+    public DbSet<NeedAssignment> NeedAssignments => Set<NeedAssignment>();
+    public DbSet<SponsorPayment> SponsorPayments => Set<SponsorPayment>();
+    public DbSet<DisbursementOrder> DisbursementOrders => Set<DisbursementOrder>();
+    public DbSet<OrderLine> OrderLines => Set<OrderLine>();
+    public DbSet<SpnEvent> SpnEvents => Set<SpnEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

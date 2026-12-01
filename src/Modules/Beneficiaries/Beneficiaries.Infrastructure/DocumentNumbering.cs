@@ -22,7 +22,12 @@ namespace Beneficiaries.Infrastructure;
 /// </summary>
 internal static class DocumentNumbering
 {
-    public static async Task<string> NextAsync(BeneficiariesDbContext db, string sequenceName, string prefix, int width, CancellationToken ct)
+    public static Task<string> NextAsync(BeneficiariesDbContext db, string sequenceName, string prefix, int width, CancellationToken ct) =>
+        NextAsync(db, "ben", sequenceName, prefix, width, ct);
+
+    /// <summary>SPN: the same, for a sequence in another schema of this module (<c>spn</c>).</summary>
+    public static async Task<string> NextAsync(
+        BeneficiariesDbContext db, string schema, string sequenceName, string prefix, int width, CancellationToken ct)
     {
         DbConnection connection = db.Database.GetDbConnection();
         if (connection.State != ConnectionState.Open)
@@ -31,7 +36,7 @@ internal static class DocumentNumbering
         }
 
         await using DbCommand command = connection.CreateCommand();
-        command.CommandText = $"SELECT nextval('ben.{sequenceName}')";
+        command.CommandText = $"SELECT nextval('{schema}.{sequenceName}')";
         if (db.Database.CurrentTransaction is not null)
         {
             command.Transaction = db.Database.CurrentTransaction.GetDbTransaction();

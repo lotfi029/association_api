@@ -44,4 +44,31 @@ public static class BeneficiariesPermissions
         public const string View = "Inventory.Beneficiaries.Attachments.View";
         public const string Manage = "Inventory.Beneficiaries.Attachments.Manage";
     }
+
+    /// <summary>SPN (the sponsorship engine, «الكفالات»): needs a sponsor carries, sponsorships and batches, payments and
+    /// disbursement orders. Prefix <c>Beneficiaries.</c>, module <c>Beneficiaries</c> (a new area, not a moved one).</summary>
+    public static class Sponsorships
+    {
+        public const string View = "Beneficiaries.Sponsorships.View";
+        public const string Manage = "Beneficiaries.Sponsorships.Manage";
+        public const string Export = "Beneficiaries.Sponsorships.Export";
+        public const string Settings = "Beneficiaries.Sponsorships.Settings";
+    }
+
+    public static class SponsorNeeds
+    {
+        public const string Approve = "Beneficiaries.SponsorNeeds.Approve";
+    }
+
+    public static class SponsorPayments
+    {
+        public const string Record = "Beneficiaries.SponsorPayments.Record";
+        public const string Approve = "Beneficiaries.SponsorPayments.Approve";
+    }
+
+    public static class SponsorOrders
+    {
+        public const string Prepare = "Beneficiaries.SponsorOrders.Prepare";
+        public const string Approve = "Beneficiaries.SponsorOrders.Approve";
+    }
 }

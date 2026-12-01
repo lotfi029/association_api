@@ -43,6 +43,8 @@ REVOKE UPDATE, DELETE ON fin."TransactionStatusHistory" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."SponsorshipEvents" FROM ams_app;
 -- SE-1: the program history.
 REVOKE UPDATE, DELETE ON fin."ProgramEvents" FROM ams_app;
+-- SPN: the sponsorship engine history («سجل»).
+REVOKE UPDATE, DELETE ON spn."Events" FROM ams_app;
 -- INV3-P3: inv."StockLedgerEntries" replaces the dropped inv."StockTransactions".
 REVOKE UPDATE, DELETE ON inv."StockLedgerEntries" FROM ams_app;
 REVOKE UPDATE, DELETE ON inv."LendableUnitEvents" FROM ams_app;
