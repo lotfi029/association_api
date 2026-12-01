@@ -118,6 +118,9 @@ internal sealed class ProductionEndpoints : IEndpoint
         k.MapGet("/store", async (Guid kitchenId, IQueryHandler<GetKitchenStoreQuery, KitchenStoreView> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetKitchenStoreQuery(kitchenId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Stock.View);
+        k.MapGet("/store/items/{itemId:guid}", async (Guid itemId, Guid kitchenId, IQueryHandler<GetKitchenStoreItemQuery, KitchenStoreItemMovements> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetKitchenStoreItemQuery(kitchenId, itemId), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(KitchenPermissions.Stock.View);
 
         // Extras (§10.4, FR-017 on lines).
         k.MapGet("/extras", async (IQueryHandler<GetProductionExtrasQuery, IReadOnlyList<ProductionExtraSummary>> handler, CancellationToken ct,

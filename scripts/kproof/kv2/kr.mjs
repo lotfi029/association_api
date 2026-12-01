@@ -93,5 +93,28 @@ export default async function kr(admin) {
     ok(b2.body.cards.length > 0 && b2.body.cards.every((c) => c.line.estCost === null && c.line.estPerServing === null), 'staffed: cards, no money');
   });
 
+  await s.proof('KR.5', 'store item movements: newest first, by line, at most 200; values null without Kitchen.Costing.View; a Cook of another kitchen gets 404', async () => {
+    const store = await get(admin, `/api/kitchen/store?${k}`);
+    let item, mv;
+    for (const i of store.body.items) {
+      mv = await get(admin, `/api/kitchen/store/items/${i.itemId}?${k}`);
+      item = i;
+      if (mv.body?.movements?.some((r) => r.lineId === soup.id)) break;
+    }
+    const rows = mv.body.movements;
+    log(`  ${item.itemNameAr}: ${rows.length} movements, kinds ${[...new Set(rows.map((r) => r.kind))].join(',')}`);
+    ok(mv.status === 200 && rows.length > 0 && rows.length <= 200, 'some movements, capped');
+    ok(rows.every((r, i) => i === 0 || rows[i - 1].atUtc >= r.atUtc), 'newest first');
+    ok(rows.some((r) => r.lineId === soup.id && r.lineNumber === soup.number), 'names the line');
+    ok(rows.some((r) => r.value !== null), 'admin sees values');
+    const cook = await roleOnlyUser(admin, 'Cook', 'kv2krcook');
+    const staffed = await get(await userToken(admin, cook), `/api/kitchen/store/items/${item.itemId}?${k}`);
+    ok(staffed.status === 200 && staffed.body.movements.every((r) => r.value === null), 'staffed Cook: no money');
+    const other = await roleOnlyUser(admin, 'Cook', 'kv2krcook2');
+    const out = await get(await userToken(admin, other), `/api/kitchen/store/items/${item.itemId}?${k}`);
+    log(`  Cook of another kitchen: ${out.status}`);
+    eq(out.status, 404, 'out of scope');
+  });
+
   return s.results;
 }

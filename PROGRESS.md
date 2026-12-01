@@ -20256,3 +20256,13 @@ status, unknown status 400, pageSize 501 400; KR.3 Waiting 0 % → received → 
 the batch expiring within 24 h, no future line; KR.4 a Cook not on staff sees 0 cards, once staffed cards with `estCost` null.
 The routes did not exist before the change, so a run against the old API is 404 (not executed). Regressions: kw 9/9, k6 10/10.
 `dotnet build -warnaserror` clean, `scripts/format-check.sh` exit 0.
+
+## K-R3 — kitchen redesign: one store item's movements (2026-12-01)
+
+- `GET /api/kitchen/store/items/{itemId}?kitchenId` for the kitchen store's «حركات الصنف» window (store A). Details in CLAUDE.md
+  `### K-R0 corrections`.
+
+Proof (`node scripts/kproof/kv2/run.mjs kr`, dev database): **kr 5/5** - KR.5: an onion item of the proof line has 2 movements
+(FromShared, Consumed), newest first, naming the line, values shown to Admin; a staffed Cook gets 200 with every value null; a Cook
+of another kitchen gets 404. A first try picked an item the line never used (0 movements) - the proof now picks an item of the line.
+`dotnet build -warnaserror` clean.

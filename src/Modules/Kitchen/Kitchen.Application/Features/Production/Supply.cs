@@ -237,6 +237,33 @@ internal sealed class GetKitchenStoreHandler(KitchenDbContext db, IKitchenContex
     }
 }
 
+/// <summary>K-R3 (store A): one item's line movements in the kitchen store - the rows behind its attributed figure.</summary>
+internal sealed class GetKitchenStoreItemHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
+    : IQueryHandler<GetKitchenStoreItemQuery, KitchenStoreItemMovements>
+{
+    public async Task<Result<KitchenStoreItemMovements>> HandleAsync(GetKitchenStoreItemQuery query, CancellationToken ct = default)
+    {
+        Result scope = await KitchenScopeGuard.EnsureKitchenInScopeAsync(db, kitchenContext, query.KitchenId, ct);
+        if (scope.IsFailure)
+        {
+            return scope.Error;
+        }
+
+        var rows = await db.LineMaterialMovements.AsNoTracking()
+            .Where(m => m.KitchenId == query.KitchenId && m.ItemId == query.ItemId)
+            .OrderByDescending(m => m.AtUtc).ThenByDescending(m => m.Id).Take(200)
+            .Select(m => new { m.AtUtc, m.LineId, m.Kind, m.Qty, m.Value, m.InvDocumentNumber })
+            .ToListAsync(ct);
+        List<Guid> lineIds = [.. rows.Select(r => r.LineId).Distinct()];
+        Dictionary<Guid, string> numbers = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking()
+            .Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Number, ct);
+        string? name = (await stock.GetItemsAsync([query.ItemId], ct)).FirstOrDefault()?.NameAr;
+        bool cost = CostVisibility.Visible(currentUser);
+        return new KitchenStoreItemMovements(query.KitchenId, query.ItemId, name, [.. rows.Select(r => new KitchenStoreItemMovement(
+            r.AtUtc, r.LineId, numbers.GetValueOrDefault(r.LineId), r.Kind.ToString(), r.Qty, cost ? r.Value : null, r.InvDocumentNumber))]);
+    }
+}
+
 /// <summary>The kitchen's transfers (from its material requests), with what was sent and received and the transit loss (V5).</summary>
 internal sealed class GetKitchenTransfersHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetKitchenTransfersQuery, IReadOnlyList<KitchenTransferItem>>

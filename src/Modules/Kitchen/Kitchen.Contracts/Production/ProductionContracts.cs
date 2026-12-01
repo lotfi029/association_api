@@ -170,6 +170,15 @@ public sealed record KitchenTransferItem(
 /// <summary>Plan §C.6 "/store": per item - the store balance, what lines hold (attributed), shared, and in transit to the store.</summary>
 public sealed record GetKitchenStoreQuery(Guid KitchenId) : IQuery<KitchenStoreView>;
 
+/// <summary>K-R3 (store A): one item's line movements in a kitchen store, newest first (at most 200).</summary>
+public sealed record GetKitchenStoreItemQuery(Guid KitchenId, Guid ItemId) : IQuery<KitchenStoreItemMovements>;
+
+public sealed record KitchenStoreItemMovements(Guid KitchenId, Guid ItemId, string? ItemNameAr, IReadOnlyList<KitchenStoreItemMovement> Movements);
+
+/// <summary><c>Kind</c> is the movement's name (Received, FromShared, Returned, Consumed, Wasted, Released, ReceiptCancelled);
+/// <c>Value</c> is null without <c>Kitchen.Costing.View</c>.</summary>
+public sealed record KitchenStoreItemMovement(DateTime AtUtc, Guid LineId, string? LineNumber, string Kind, decimal Qty, decimal? Value, string? DocumentNumber);
+
 public sealed record KitchenStoreView(Guid KitchenId, Guid? StoreWarehouseId, string? StoreNameAr, IReadOnlyList<KitchenStoreItem> Items);
 
 public sealed record KitchenStoreItem(Guid ItemId, string? ItemNameAr, decimal Qty, decimal? Rate, decimal? Value, decimal Attributed, decimal Shared, decimal InTransit);
