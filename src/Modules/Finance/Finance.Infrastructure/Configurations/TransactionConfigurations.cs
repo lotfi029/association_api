@@ -5,9 +5,7 @@ using Finance.Domain.Entries;
 using Finance.Domain.Funds;
 using Finance.Domain.Loans;
 using Finance.Domain.Payroll;
-using Finance.Domain.Programs;
 using Finance.Domain.Reconciliations;
-using Finance.Domain.Sponsorships;
 using Finance.Domain.Transactions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -48,16 +46,11 @@ internal sealed class FinancialTransactionConfiguration : IEntityTypeConfigurati
                 "CK_FinancialTransactions_ToFund",
                 "\"Type\" IN (3, 5) OR (\"ToFundId\" IS NULL AND NOT \"IsInterFund\")");
 
-            // Rev. 2: a document belongs to at most one of a sponsorship, a loan or a settled entry, so the approval's
-            // lock branches (plan §6) are exclusive.
+            // Rev. 2: a document belongs to at most one of a loan or a settled entry, so the approval's lock branches
+            // (plan §6) are exclusive.
             t.HasCheckConstraint(
                 "CK_FinancialTransactions_OneLink",
-                "num_nonnulls(\"SponsorshipId\", \"LoanId\", \"SettlesEntryId\", \"ProgramId\") <= 1");
-
-            // SE-3: a program payout names its order line; a contribution names none.
-            t.HasCheckConstraint(
-                "CK_FinancialTransactions_ProgramLine",
-                "\"ProgramOrderLineId\" IS NULL OR (\"ProgramId\" IS NOT NULL AND \"Type\" = 2)");
+                "num_nonnulls(\"LoanId\", \"SettlesEntryId\") <= 1");
         });
         builder.ConfigureEntityConventions();
 
@@ -86,14 +79,9 @@ internal sealed class FinancialTransactionConfiguration : IEntityTypeConfigurati
         builder.HasOne<Fund>().WithMany().HasForeignKey(t => t.FundId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Fund>().WithMany().HasForeignKey(t => t.ToFundId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<TransactionCategory>().WithMany().HasForeignKey(t => t.CategoryId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<Sponsorship>().WithMany().HasForeignKey(t => t.SponsorshipId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Loan>().WithMany().HasForeignKey(t => t.LoanId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<SimpleEntry>().WithMany().HasForeignKey(t => t.SettlesEntryId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<PayrollPosting>().WithMany().HasForeignKey(t => t.PayrollPostingId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<SupportProgram>().WithMany().HasForeignKey(t => t.ProgramId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<ProgramOrderLine>().WithMany().HasForeignKey(t => t.ProgramOrderLineId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(t => t.ProgramId, "IX_FinancialTransactions_ProgramId").HasFilter("\"ProgramId\" IS NOT NULL");
-        builder.HasIndex(t => t.ProgramOrderLineId, "IX_FinancialTransactions_ProgramOrderLineId").HasFilter("\"ProgramOrderLineId\" IS NOT NULL");
         builder.HasOne<Reconciliation>().WithMany().HasForeignKey(t => t.ReconciliationId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(t => t.ReversesTransactionId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(t => t.ReversedByTransactionId).OnDelete(DeleteBehavior.Restrict);
@@ -109,8 +97,6 @@ internal sealed class FinancialTransactionConfiguration : IEntityTypeConfigurati
             .IsUnique().HasFilter("\"ReversesTransactionId\" IS NOT NULL AND \"Status\" NOT IN (4, 5)");
 
         builder.HasIndex(t => new { t.Status, t.Type });
-        // SPM (D-2): the monthly model's sponsor payments, per sponsor.
-        builder.HasIndex(t => t.SourceSupplierId, "IX_FinancialTransactions_SponsorPayments").HasFilter("\"IsSponsorPayment\"");
         builder.HasIndex(t => new { t.FundId, t.Date });
         builder.HasIndex(t => t.SourcePurchaseOrderId);
         builder.HasIndex(t => t.KitchenId);

@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Finance.Infrastructure.Discovery;
 
-/// <summary>DA-2: Finance's groups — sponsorships by number (<c>Finance.Sponsorships.View</c>) and financial documents by
+/// <summary>DA-2: Finance's group — financial documents by
 /// number (<c>Finance.Transactions.View</c>), each only in the caller's funds (<c>ApplyFundScope</c>). The type word is
 /// <see cref="FinanceEnumLabels"/>' (the twin of association_web <c>enum-labels.ts</c>).</summary>
 internal sealed class FinanceSearchSource(FinanceDbContext db, ICurrentUser currentUser, IFundContext fundContext) : IGlobalSearchSource
@@ -18,19 +18,6 @@ internal sealed class FinanceSearchSource(FinanceDbContext db, ICurrentUser curr
     {
         string pattern = LikePattern.Contains(text)!;
         var groups = new List<SearchGroup>();
-
-        if (currentUser.HasPermission(FinancePermissions.Sponsorships.View))
-        {
-            List<SearchHit> sponsorships = await db.Sponsorships.ApplyFundScope(fundContext)
-                .Where(s => EF.Functions.ILike(s.Number, pattern, LikePattern.EscapeChar))
-                .OrderByDescending(s => s.CreatedAtUtc).Take(take)
-                .Select(s => new SearchHit(s.Id, s.Number, "كفالة", "sponsorship"))
-                .ToListAsync(ct);
-            if (sponsorships.Count > 0)
-            {
-                groups.Add(new SearchGroup("sponsorships", "الكفالات", sponsorships));
-            }
-        }
 
         if (currentUser.HasPermission(FinancePermissions.Transactions.View))
         {

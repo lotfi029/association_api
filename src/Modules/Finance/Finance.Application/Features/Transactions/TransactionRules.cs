@@ -44,11 +44,11 @@ internal static class TransactionRules
     /// settlement of an open amount. A manual document with one gets 409 <c>Finance.SystemCategory</c>.</summary>
     public static readonly CategoryKind[] SystemOnlyKinds = [CategoryKind.LoanPayout, CategoryKind.LoanRepayment, CategoryKind.Settlement];
 
-    /// <summary>A document whose category is checked on its system path: a system draft, a sponsorship payment, a loan
+    /// <summary>A document whose category is checked on its system path: a system draft, a loan
     /// payout or collection, a settlement, a payroll net-pay expense.</summary>
     public static bool UsesSystemPath(FinancialTransaction doc) =>
-        doc.IsSystemGenerated || doc.SponsorshipId is not null || doc.IsSponsorPayment || doc.LoanId is not null || doc.SettlesEntryId is not null
-        || doc.PayrollPostingId is not null || doc.ProgramId is not null;
+        doc.IsSystemGenerated || doc.LoanId is not null || doc.SettlesEntryId is not null
+        || doc.PayrollPostingId is not null;
 
     public static async Task<Result<ResolvedAccount>> ResolveAccountAsync(FinanceDbContext db, IFundContext fundContext, Guid accountId, CancellationToken ct)
     {

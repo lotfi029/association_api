@@ -1753,6 +1753,9 @@
   <data name="Lending.InvalidLentOn" xml:space="preserve">
     <value>The lending date must be today or earlier, and not before the units were acquired.</value>
   </data>
+  <data name="Family.HasOpenSponsorshipNeeds" xml:space="preserve">
+    <value>{0} still have a live sponsorship need; end it before moving.</value>
+  </data>
   <data name="Family.HasOpenLendings" xml:space="preserve">
     <value>{0} still hold lent items; return them before moving.</value>
   </data>
@@ -2943,5 +2946,227 @@
   </data>
   <data name="Program.ForecastRangeInvalid" xml:space="preserve">
     <value>The forecast covers 1 to 6 months.</value>
+  </data>
+  <data name="Spn.DurationTypeNotFound" xml:space="preserve">
+    <value>Duration type was not found.</value>
+  </data>
+  <data name="Spn.DurationTypeInactive" xml:space="preserve">
+    <value>The duration type is inactive.</value>
+  </data>
+  <data name="Spn.NameTaken" xml:space="preserve">
+    <value>The name is already used.</value>
+  </data>
+  <data name="Spn.NeedNotFound" xml:space="preserve">
+    <value>Sponsorship need was not found.</value>
+  </data>
+  <data name="Spn.NeedNotDraft" xml:space="preserve">
+    <value>Only a draft need can be changed or submitted.</value>
+  </data>
+  <data name="Spn.NeedNotPending" xml:space="preserve">
+    <value>The need is not waiting for approval.</value>
+  </data>
+  <data name="Spn.NeedNotApproved" xml:space="preserve">
+    <value>Only an approved need can be assigned.</value>
+  </data>
+  <data name="Spn.NeedClosed" xml:space="preserve">
+    <value>The need has ended or was cancelled.</value>
+  </data>
+  <data name="Spn.NeedNoCost" xml:space="preserve">
+    <value>The need has no cost to approve.</value>
+  </data>
+  <data name="Spn.SelfApproval" xml:space="preserve">
+    <value>The same person cannot propose and approve.</value>
+  </data>
+  <data name="Spn.ItemRequired" xml:space="preserve">
+    <value>A goods need needs an item, a warehouse and a quantity.</value>
+  </data>
+  <data name="Spn.ItemNotAllowed" xml:space="preserve">
+    <value>A cash need takes no item.</value>
+  </data>
+  <data name="Spn.ItemNotFound" xml:space="preserve">
+    <value>The item was not found or is inactive.</value>
+  </data>
+  <data name="Spn.QuantityNotWhole" xml:space="preserve">
+    <value>The item's unit takes whole numbers only.</value>
+  </data>
+  <data name="Spn.NoInventoryRate" xml:space="preserve">
+    <value>The item has no stock price in this warehouse - enter the price by hand.</value>
+  </data>
+  <data name="Spn.EndBeforeDue" xml:space="preserve">
+    <value>The end date cannot be before the due date.</value>
+  </data>
+  <data name="Spn.OneTimeNoEnd" xml:space="preserve">
+    <value>A one-time need has no end date.</value>
+  </data>
+  <data name="Spn.FamilyNotFound" xml:space="preserve">
+    <value>The family was not found.</value>
+  </data>
+  <data name="Spn.FamilyInactive" xml:space="preserve">
+    <value>The family is not active.</value>
+  </data>
+  <data name="Spn.BeneficiaryNotInFamily" xml:space="preserve">
+    <value>The person is not an active member of this family.</value>
+  </data>
+  <data name="Spn.NeedLineNotFound" xml:space="preserve">
+    <value>The case-study need line was not found in this family.</value>
+  </data>
+  <data name="Spn.CostNotFound" xml:space="preserve">
+    <value>The cost change was not found.</value>
+  </data>
+  <data name="Spn.CostNotProposed" xml:space="preserve">
+    <value>The change is not waiting for approval.</value>
+  </data>
+  <data name="Spn.CostBeforeLast" xml:space="preserve">
+    <value>A change takes effect after the last approved one.</value>
+  </data>
+  <data name="Spn.CostPending" xml:space="preserve">
+    <value>Another change of this need is already waiting for approval.</value>
+  </data>
+  <data name="Spn.CashAltGoodsOnly" xml:space="preserve">
+    <value>A cash alternative is for goods needs only.</value>
+  </data>
+  <data name="Spn.AmountInvalid" xml:space="preserve">
+    <value>The amount must be greater than zero.</value>
+  </data>
+  <data name="Spn.SponsorshipNotFound" xml:space="preserve">
+    <value>Sponsorship was not found.</value>
+  </data>
+  <data name="Spn.SponsorshipNotDraft" xml:space="preserve">
+    <value>Only a draft sponsorship can be changed this way.</value>
+  </data>
+  <data name="Spn.SponsorshipClosed" xml:space="preserve">
+    <value>The sponsorship is closed.</value>
+  </data>
+  <data name="Spn.SponsorshipNotActive" xml:space="preserve">
+    <value>The sponsorship is not active.</value>
+  </data>
+  <data name="Spn.DirectNeedsOneSponsor" xml:space="preserve">
+    <value>A direct sponsorship has exactly one sponsor who pays the full cost.</value>
+  </data>
+  <data name="Spn.BatchNeedsSponsor" xml:space="preserve">
+    <value>A batch needs at least one sponsor.</value>
+  </data>
+  <data name="Spn.ShareNotAllowed" xml:space="preserve">
+    <value>This way of sharing does not fit the sponsorship type.</value>
+  </data>
+  <data name="Spn.FixedAmountRequired" xml:space="preserve">
+    <value>A fixed-amount sponsor needs an amount and a duration type.</value>
+  </data>
+  <data name="Spn.MemberNotFound" xml:space="preserve">
+    <value>The sponsor was not found in this sponsorship.</value>
+  </data>
+  <data name="Spn.MemberExists" xml:space="preserve">
+    <value>This sponsor is already in the sponsorship.</value>
+  </data>
+  <data name="Spn.MemberEnded" xml:space="preserve">
+    <value>This sponsor has left the sponsorship.</value>
+  </data>
+  <data name="Spn.MemberNotFixed" xml:space="preserve">
+    <value>Only a fixed-amount sponsor has an amount.</value>
+  </data>
+  <data name="Spn.MemberNotResponsible" xml:space="preserve">
+    <value>Needs are assigned to a responsible sponsor only.</value>
+  </data>
+  <data name="Spn.SponsorNotFound" xml:space="preserve">
+    <value>The sponsor was not found, is inactive, or is a vendor.</value>
+  </data>
+  <data name="Spn.FundNotFound" xml:space="preserve">
+    <value>The fund was not found or is inactive.</value>
+  </data>
+  <data name="Spn.HasOpenOrders" xml:space="preserve">
+    <value>The sponsorship has orders that are not completed or cancelled.</value>
+  </data>
+  <data name="Spn.ReasonRequired" xml:space="preserve">
+    <value>A reason is required.</value>
+  </data>
+  <data name="Spn.AssignmentNotFound" xml:space="preserve">
+    <value>The assignment was not found.</value>
+  </data>
+  <data name="Spn.NeedAlreadyAssigned" xml:space="preserve">
+    <value>The need is already assigned to a sponsorship.</value>
+  </data>
+  <data name="Spn.TargetReached" xml:space="preserve">
+    <value>The sponsorship has reached its target number of families.</value>
+  </data>
+  <data name="Spn.AssignmentEnded" xml:space="preserve">
+    <value>The assignment has already ended.</value>
+  </data>
+  <data name="Spn.DateBeforeStart" xml:space="preserve">
+    <value>The date is before the start.</value>
+  </data>
+  <data name="Spn.PaymentNotFound" xml:space="preserve">
+    <value>The payment was not found.</value>
+  </data>
+  <data name="Spn.PaymentNotPending" xml:space="preserve">
+    <value>The payment is not waiting for approval.</value>
+  </data>
+  <data name="Spn.DateInPast" xml:space="preserve">
+    <value>The date cannot be before today: what already happened stays as it was.</value>
+  </data>
+  <data name="Spn.FutureDate" xml:space="preserve">
+    <value>The date cannot be after today.</value>
+  </data>
+  <data name="Spn.OrderNotFound" xml:space="preserve">
+    <value>The disbursement order was not found.</value>
+  </data>
+  <data name="Spn.OrderNotPrepared" xml:space="preserve">
+    <value>The order is not waiting for approval.</value>
+  </data>
+  <data name="Spn.OrderNotApproved" xml:space="preserve">
+    <value>Only an approved order can be executed.</value>
+  </data>
+  <data name="Spn.OrderNotExecuted" xml:space="preserve">
+    <value>Delivery is confirmed after the order is executed.</value>
+  </data>
+  <data name="Spn.OrderCannotCancel" xml:space="preserve">
+    <value>An executed order cannot be cancelled.</value>
+  </data>
+  <data name="Spn.OrderEmpty" xml:space="preserve">
+    <value>Pick at least one due row.</value>
+  </data>
+  <data name="Spn.OrderTooLarge" xml:space="preserve">
+    <value>An order holds at most 500 rows.</value>
+  </data>
+  <data name="Spn.OrderMixedKinds" xml:space="preserve">
+    <value>An order is all cash or all goods.</value>
+  </data>
+  <data name="Spn.DueNotFound" xml:space="preserve">
+    <value>A picked due row was not found or is not due.</value>
+  </data>
+  <data name="Spn.DueTaken" xml:space="preserve">
+    <value>A picked row is already on another order.</value>
+  </data>
+  <data name="Spn.LineHeld" xml:space="preserve">
+    <value>Some rows are held: their sponsor has not paid and the pool cannot cover them.</value>
+  </data>
+  <data name="Spn.FundInsufficient" xml:space="preserve">
+    <value>The fund balance does not cover the order total.</value>
+  </data>
+  <data name="Spn.LineNotFound" xml:space="preserve">
+    <value>The order line was not found.</value>
+  </data>
+  <data name="Spn.LineConfirmed" xml:space="preserve">
+    <value>Delivery of this line is already confirmed.</value>
+  </data>
+  <data name="Spn.ProofRequired" xml:space="preserve">
+    <value>Delivery needs a proof file (image or PDF).</value>
+  </data>
+  <data name="Spn.NoteRequired" xml:space="preserve">
+    <value>Say why the family did not receive it.</value>
+  </data>
+  <data name="Spn.IssueNotSubmitted" xml:space="preserve">
+    <value>The stock issue for this line is not submitted yet.</value>
+  </data>
+  <data name="Spn.RangeInvalid" xml:space="preserve">
+    <value>The date range is not valid (at most 2 years).</value>
+  </data>
+  <data name="Spn.FormatInvalid" xml:space="preserve">
+    <value>The format must be xlsx, pdf, docx or csv.</value>
+  </data>
+  <data name="Spn.FamilyHasSponsorNeeds" xml:space="preserve">
+    <value>The family has sponsorship needs.</value>
+  </data>
+  <data name="Spn.FamilyHasLiveAssignments" xml:space="preserve">
+    <value>The family has needs assigned to a sponsorship - end them first.</value>
   </data>
 </root>

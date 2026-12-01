@@ -20198,3 +20198,44 @@ Proofs `prg4` 7/7 (run 2026-11-29 on ams_modular):
 - 7 gates: Storekeeper 403 on every read.
 
 prg1/prg2/prg3 re-run after the change: 8/8, 8/8, 9/9. Build `-warnaserror` clean, `dotnet format` applied.
+
+## SPN — the sponsorship engine rebuilt in Beneficiaries; the old Finance sponsorships and SE programs removed (2026-12-01)
+
+Plan «خطة إعادة بناء محرك الكفالات» (owner decisions 1-15). Commits: phase 1 `1d7da27` (schema `spn`, permissions, grants,
+resx), 2/3 `c2f8fdb` (needs, costs, sponsorships, members, assignments; `spn1`), 4 `23413e7` (payments, fund money, late and
+advance; `spn2`), 5 `46570e2` (orders: prepare / approve / execute / deliver, goods issues; `spn3`), family integration
+`ffd4d47` (`spn4`), 6 `9706d16` (dashboard, reports, sponsor statement, exports; `spn5`), then this removal commit.
+
+**The removal (owner: "start clean - keep suppliers and sponsors, remove these sponsorships, code and data"):**
+- Finance migration `SpnRemoveOldSponsorships`: 19 tables (Model 1/2 sponsorships, installments, allocations, sponsor months
+  and credits, amounts, events, settings; SE programs, commitments, enrollments, shares, support entries, orders, lines,
+  charges, goods contributions), 4 columns on `FinancialTransactions` (sponsorship / sponsor-payment / program links), 3
+  sequences, 3 functions. `Down` throws. Dump taken first (`pre-spn-removal.dump`, scratch).
+- Kept: suppliers and sponsors, the money documents those features created (now plain income / expense, ledger rows
+  untouched - `fin_balance_check.sql` 0 rows), the `SPONSOR` category, `NeedCategory.IsSponsorable`.
+- `Seed.SponsorEngineCleanupV1` removed 8 permission names from role claims, user claims and overrides (logged per table).
+- Measured: catalog **204**; Admin 204, FinanceManager 42, Accountant 24, Cook 27, HR 15, InventoryManager 75,
+  KitchenManager 63, LoansOfficer 3, Manager 1, Storekeeper 23, Employee 0; `fin` 26 tables, 11 sequences.
+- Build `-warnaserror` clean; `format-check` exit 0; `check-resx` 0 missing (Finance 156 codes, Kitchen 139).
+- Proof suite: `run.mjs` RETIRED fin5, fixs1, spm, prg1-prg4; `lib.mjs` `RETIRED_PROOFS` skips the single proofs of mixed
+  runners that used a removed route (fin9 1/2/3/9, fin8 6, csv1 3/5, rd2 5/6/8, rvf 1.1-1.8 and the 2.x setups on the
+  SPM need route, rvl A1/A2/A3/A10, fam A3.x/A4.3/A4.5/A4.7/A4.8/A5.x/A6.1/A6.2/A6.4-A6.7/A6.9). fin12 3 keeps its loan setup (later proofs read it) and lost
+  only its sponsorship-income case (fin12 14/14); fam A6.3 makes its own family. `fin_sponsorship_check.sql` is a no-op (both
+  copies identical, so the deploy check and CI diff still run).
+- **Failures left in those runners that are not caused by this removal** (each names a route INV3 / KV2 removed earlier, or
+  needs data this database doesn't have): csv1 4/6/7/8 and bs setup (`/api/meals`, `/api/meal-batches` 410), rvf 3.x / 4.x
+  (`stock-counts`, `categories`, `products`, `contribution-kinds` 404), rvl A6/A9, rd2 4/10 (seed-many-families), fin9 5,
+  rd2 1/7, fam A2.6, fam A4.4 (the proof posts to `/beneficiaries/move`; the route is `/members/move`, since FIX-B1), fam A4.6
+  (INV3: no unlinked family return), rvl A7, rvf 2.3.
+
+## SPN-RV — the review fixes of the new sponsorship engine (2026-12-01)
+
+- Fixed from the API review: pause spans in the dues; `Spn.DateInPast` on close / end assignment / end need / end member /
+  member amount; end member keeps its assignments (later dues to the pool); reassign splits a run assignment; medical titles
+  hidden on the statement, due list, order lines and search without Health; `/api/spn/sponsors` (+ facets, by id); the person
+  probe counts open orders with a Pending line; a need's direct amount rounded and bounded; a member amount locked first.
+- Proofs: new runner `spn6` 5/5 (sponsors list/facets/by id/404; pause; date guards; reassign split; medical title). spn1 5
+  updated: after a sponsor leaves, the assignment still names him (the dues rule sends later dues to the pool). spn1-spn6 all pass.
+- Not proven live: the person probe's open-order case (needs a person-tied cash order on Pending).
+- Deviation: member amounts have no maker-checker step.
+- Build `-warnaserror` clean; `format-check` exit 0; `check-resx` 0 missing; `check-ledgers` OK.

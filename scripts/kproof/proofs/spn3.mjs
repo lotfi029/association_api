@@ -1,0 +1,240 @@
+// SPN phase 5 (the sponsorship engine): the due list, disbursement orders, execution against the fund, delivery.
+// Each run makes its own KPROOF data in a fund of its own (created with the sponsorship). Standalone: `node spn3.mjs`.
+//
+//   1  the due list decides funding per fund in due order: Member (the sponsor's payments), Advance (a late sponsor - the
+//      fund advances it), Pool (no responsible sponsor), Held (the fund can't cover it)
+//   2  an order: a held row is 409 Spn.LineHeld, mixed kinds 400, a row of another sponsorship 404 Spn.DueNotFound;
+//      a taken row leaves the due list and can't be picked again (409 Spn.DueTaken)
+//   3  approve: the preparer can't (409 Spn.SelfApproval); execute before approval is 409; executing spends the fund
+//   4  execute refuses when the fund balance no longer covers the order (409 Spn.FundInsufficient); cancel releases the rows
+//   5  delivery: delivered needs a proof file (400 Spn.ProofRequired), not received needs a note; the order completes when
+//      every line is confirmed; the proof can be downloaded
+//   6  goods: executing asks Inventory for one stock issue; delivery waits for it (409 Spn.IssueNotSubmitted); after the
+//      issue is submitted the line is confirmed and the order completes
+import { pathToFileURL } from 'node:url';
+import { adminToken, api, eq, fail, familyBody, familyHead, log, ok, sql1, suite, userToken, waitFor } from './lib.mjs';
+import { expectError } from './finlib.mjs';
+import { secondApprover } from './spn1.mjs';
+import { group, plainItem, unit } from '../inv3/inv3lib.mjs';
+
+const BASE = process.env.AMS_API_URL ?? 'http://localhost:5280';
+const PNG = Buffer.from('89504E470D0A1A0A0000000D49484452000000010000000108060000001F15C4890000000D4944415478DA63F8FFFF3F0005FE02FEA7D2A0D60000000049454E44AE426082', 'hex');
+
+export default async function spn3(f) {
+  const s = suite('spn3');
+  const admin = f.tokens.admin;
+  const tag = `SPO${Date.now().toString(36).toUpperCase()}`;
+  const today = sql1(`select (now() at time zone 'Africa/Cairo')::date`);
+  const start = sql1(`select ((now() at time zone 'Africa/Cairo')::date - interval '2 month')::date`);
+  const monthly = sql1(`select "Id" from spn."DurationTypes" where "Unit" = 3 and "Every" = 1 and "IsActive" limit 1`) || fail('no monthly duration type');
+  const other = await userToken(admin, await secondApprover(admin, tag));
+
+  const sponsor = async (label) => (await api('POST', '/api/suppliers', admin, {
+    nameAr: `KPROOF-كافل ${label} ${tag}`, supplierType: 'DonorIndividual', phone: '0102' + String(Math.floor(Math.random() * 9e6) + 1e6),
+    email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF spn3' }, [201])).id;
+  const social = sql1('select "Id" from ben."SocialStatuses" where "IsActive" order by "CreatedAtUtc" limit 1');
+  const caseType = sql1('select "Id" from ben."CaseTypes" where "IsActive" order by "CreatedAtUtc" limit 1');
+  const family = async (i) => {
+    const name = `KPROOF-SPO أسرة ${tag}-${i}`;
+    return (await api('POST', '/api/families', admin, familyBody({ fullNameAr: name, head: familyHead(name), socialStatusId: social, caseTypeIds: [caseType] }), [201])).id;
+  };
+  const need = async (familyId, title, amount, from, goods = null) => {
+    const id = (await api('POST', `/api/spn/families/${familyId}/needs`, admin, {
+      need: { beneficiaryId: null, needLineId: null, titleAr: `KPROOF ${title} ${tag}`, kind: 'Repeating', nature: goods ? 'Goods' : 'Cash',
+        durationTypeId: monthly, dueDate: from, endDate: null, itemId: goods?.itemId ?? null, warehouseId: goods?.warehouseId ?? null,
+        priceSource: 'Manual', notes: null },
+      cost: goods ? { quantity: goods.qty, unitPrice: 10, amount: goods.qty * 10 } : { quantity: null, unitPrice: null, amount },
+      cashAlternative: null }, [201])).id;
+    await api('POST', `/api/spn/needs/${id}/submit`, admin, undefined, [200]);
+    await api('POST', `/api/spn/needs/${id}/approve`, other, { approve: true, note: null }, [204]);
+    return id;
+  };
+  const member = (sps, label, share, extra = {}) => sponsor(label).then((supplierId) => api('POST', `/api/spn/sponsorships/${sps}/members`, admin, {
+    supplierId, share, paysIn: 'Cash', durationTypeId: null, amount: null, startDate: today, endDate: null, notes: null, ...extra }, [201]))
+    .then((r) => r.id);
+  const pay = async (sps, memberId, amount) => {
+    const id = (await api('POST', `/api/spn/sponsorships/${sps}/payments`, admin, { memberId, amount, paidOn: today, reference: `KPROOF ${tag}`, notes: null }, [201])).id;
+    await api('POST', `/api/spn/payments/${id}/decide`, other, { approve: true, note: null }, [204]);
+  };
+  const due = (q) => api('GET', `/api/spn/due?${q}`, admin);
+  const order = (sponsorshipId, kind, rows, token = admin, codes = [201]) =>
+    api('POST', '/api/spn/orders', token, { sponsorshipId, kind, rows: rows.map((r) => ({ assignmentId: r.assignmentId, day: r.day })), notes: `KPROOF ${tag}` }, codes);
+  const detail = (id) => api('GET', `/api/spn/orders/${id}`, admin);
+  const confirm = async (orderId, lineId, delivered, note, file, token = admin) => {
+    const form = new FormData();
+    form.set('delivered', String(delivered));
+    if (note) form.set('note', note);
+    if (file) form.set('file', new Blob([file.bytes]), file.name);
+    const r = await fetch(`${BASE}/api/spn/orders/${orderId}/lines/${lineId}/confirm`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+    const text = await r.text();
+    return { status: r.status, data: text ? JSON.parse(text) : null };
+  };
+
+  // Fixture: sponsorship A (Direct, its own new fund F), started two months ago, a cash need of 300 a month; its sponsor pays 300.
+  // Sponsorship B (Batch, fund F): a Fixed sponsor paying 1000 (money in the fund only), a responsible sponsor who pays nothing
+  // (need 200 - Advance), a pool need 150 (Pool) and a pool need 100 (Held: the fund is left with 50).
+  const famA = await family(1); const famB = await family(2);
+  const a = (await api('POST', '/api/spn/sponsorships', admin, {
+    type: 'Direct',
+    sponsorship: { nameAr: `KPROOF-كفالة صرف ${tag}`, fundId: null, createFund: true, targetFamilies: null, startDate: start, endDate: null, notes: null },
+    sponsor: { supplierId: await sponsor('مباشر'), share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
+  }, [201])).id;
+  const aDetail = await api('GET', `/api/spn/sponsorships/${a}`, admin);
+  const fund = aDetail.sponsorship?.fundId ?? aDetail.fundId ?? fail('no fund on the sponsorship');
+  await waitFor(() => sql1(`select 1 from fin."Funds" where "Id"='${fund}' and "IsActive"`), 'the new fund');
+  const aMember = aDetail.members[0].id;
+  const aNeed = await need(famA, 'مصروف أ', 300, start);
+  await api('POST', `/api/spn/sponsorships/${a}/activate`, admin, undefined, [204]);
+  await api('POST', `/api/spn/sponsorships/${a}/assignments`, admin, { needId: aNeed, memberId: null, fromDate: start }, [201]);
+  await pay(a, aMember, 300);
+
+  const b = (await api('POST', '/api/spn/sponsorships', admin, {
+    type: 'Batch',
+    sponsorship: { nameAr: `KPROOF-دفعة صرف ${tag}`, fundId: fund, createFund: false, targetFamilies: 5, startDate: today, endDate: null, notes: null },
+    sponsor: null,
+  }, [201])).id;
+  const fixedM = await member(b, 'ثابت', 'Fixed', { durationTypeId: monthly, amount: 1000 });
+  const respM = await member(b, 'مسؤول', 'Responsible');
+  await api('POST', `/api/spn/sponsorships/${b}/activate`, admin, undefined, [204]);
+  const bResp = await need(famB, 'مسؤول ب', 200, today);
+  const bPool = await need(famB, 'صندوق ب', 150, today);
+  const bHeld = await need(famB, 'محجوز ب', 100, today);
+  await api('POST', `/api/spn/sponsorships/${b}/assignments`, admin, { needId: bResp, memberId: respM, fromDate: today }, [201]);
+  await api('POST', `/api/spn/sponsorships/${b}/assignments`, admin, { needId: bPool, memberId: null, fromDate: today }, [201]);
+  await api('POST', `/api/spn/sponsorships/${b}/assignments`, admin, { needId: bHeld, memberId: null, fromDate: today }, [201]);
+  await pay(b, fixedM, 1000);
+  log(`  fixture: fund ${fund}, A ${a}, B ${b}`);
+
+  const rowOf = (list, needId, day = null) => list.rows.find((r) => r.needId === needId && (!day || r.day === day));
+  let x; let y;
+
+  await s.proof('1', 'the due list: Member, Advance, Pool and Held, decided per fund in due order', async () => {
+    const list = await due(`fundId=${fund}`);
+    const funding = list.rows.map((r) => `${r.titleAr.split(' ')[1]}:${r.funding}:${r.amount}:${r.day}`).join(', ');
+    log(`  ${funding}`);
+    eq(list.rows.length, 6, 'six rows'); eq(list.to, today, 'up to today');
+    const aRows = list.rows.filter((r) => r.needId === aNeed);
+    eq(aRows.map((r) => r.funding).join(','), 'Member,Advance,Advance', 'A: paid, then advanced');
+    eq(rowOf(list, bResp).funding, 'Advance', 'a late responsible sponsor is advanced');
+    eq(rowOf(list, bPool).funding, 'Pool', 'the pool need is paid from the fund');
+    eq(rowOf(list, bHeld).funding, 'Held', 'the fund has 50 left, so 100 is held');
+    eq(Number(list.heldTotal), 100, 'held total'); eq(Number(list.cashTotal), 1250, 'cash total (held rows left out)');
+    eq((await due(`sponsorshipId=${b}`)).rows.length, 3, 'filtered to one sponsorship');
+  });
+
+  await s.proof('2', 'an order: held, mixed and foreign rows are refused; a taken row leaves the list', async () => {
+    const list = await due(`fundId=${fund}`);
+    await expectError('POST', '/api/spn/orders', admin, { sponsorshipId: b, kind: 'Cash', rows: [{ assignmentId: rowOf(list, bHeld).assignmentId, day: today }], notes: null }, 409, 'Spn.LineHeld');
+    await expectError('POST', '/api/spn/orders', admin, { sponsorshipId: b, kind: 'Goods', rows: [{ assignmentId: rowOf(list, bPool).assignmentId, day: today }], notes: null }, 400, 'Spn.OrderMixedKinds');
+    await expectError('POST', '/api/spn/orders', admin, { sponsorshipId: b, kind: 'Cash', rows: [{ assignmentId: rowOf(list, aNeed).assignmentId, day: start }], notes: null }, 404, 'Spn.DueNotFound');
+    await expectError('POST', '/api/spn/orders', admin, { sponsorshipId: b, kind: 'Cash', rows: [], notes: null }, 400);
+    x = (await order(a, 'Cash', list.rows.filter((r) => r.needId === aNeed))).id;
+    const d = await detail(x);
+    ok(/^SPO_\d{6}$/.test(d.order.number), `number ${d.order.number}`);
+    eq(d.order.status, 'Prepared', 'Prepared'); eq(Number(d.order.total), 900, 'total 900'); eq(d.lines.length, 3, 'three lines');
+    eq(d.lines.map((l) => l.fundedBy).join(','), 'Member,Advance,Advance', 'funding frozen on the lines');
+    const after = await due(`fundId=${fund}`);
+    eq(after.rows.filter((r) => r.needId === aNeed).length, 0, 'taken rows leave the due list');
+    eq(rowOf(after, bHeld).funding, 'Pool', 'without A the fund covers the last row (no reservation)');
+    await expectError('POST', '/api/spn/orders', admin, { sponsorshipId: a, kind: 'Cash', rows: [{ assignmentId: rowOf(list, aNeed).assignmentId, day: start }], notes: null }, 409, 'Spn.DueTaken');
+    y = (await order(b, 'Cash', [rowOf(after, bHeld)])).id;
+  });
+
+  await s.proof('3', 'approve and execute: not by the preparer; executing spends the fund', async () => {
+    await expectError('POST', `/api/spn/orders/${x}/execute`, other, undefined, 409, 'Spn.OrderNotApproved');
+    await expectError('POST', `/api/spn/orders/${x}/approve`, admin, undefined, 409, 'Spn.SelfApproval');
+    ok((await api('GET', `/api/spn/orders?sponsorshipId=${a}`, other))[0].canApprove, 'another can approve');
+    await api('POST', `/api/spn/orders/${x}/approve`, other, undefined, [204]);
+    await api('POST', `/api/spn/orders/${y}/approve`, other, undefined, [204]);
+    const before = await api('GET', `/api/spn/funds/${fund}/money`, admin);
+    await api('POST', `/api/spn/orders/${x}/execute`, other, undefined, [204]);
+    const fundAfter = await api('GET', `/api/spn/funds/${fund}/money`, admin);
+    eq(Number(before.balance) - Number(fundAfter.balance), 900, 'the fund spent 900');
+    const d = await detail(x);
+    eq(d.order.status, 'Executed', 'Executed'); eq(Number(d.fundBalanceAtExecution), Number(before.balance), 'balance recorded at execution');
+  });
+
+  await s.proof('4', 'execute refuses a short fund; cancel releases the rows', async () => {
+    const open = await due(`fundId=${fund}`);
+    const z = (await order(b, 'Cash', [rowOf(open, bResp), rowOf(open, bPool)])).id;
+    await api('POST', `/api/spn/orders/${z}/approve`, other, undefined, [204]);
+    await api('POST', `/api/spn/orders/${z}/execute`, other, undefined, [204]);
+    eq(Number((await api('GET', `/api/spn/funds/${fund}/money`, admin)).balance), 50, 'fund left with 50');
+    await expectError('POST', `/api/spn/orders/${y}/execute`, other, undefined, 409, 'Spn.FundInsufficient');
+    eq((await detail(y)).order.status, 'Approved', 'still Approved');
+    await expectError('POST', `/api/spn/orders/${y}/cancel`, admin, { reason: '' }, 400);
+    await api('POST', `/api/spn/orders/${y}/cancel`, admin, { reason: 'KPROOF الرصيد لا يكفي' }, [204]);
+    eq((await detail(y)).order.status, 'Cancelled', 'Cancelled');
+    await expectError('POST', `/api/spn/orders/${x}/cancel`, admin, { reason: 'KPROOF' }, 409, 'Spn.OrderCannotCancel');
+    const list = await due(`fundId=${fund}`);
+    eq(rowOf(list, bHeld).funding, 'Held', 'the released row is back, held again');
+  });
+
+  await s.proof('5', 'delivery: a proof or a note per line; the order completes; the proof downloads', async () => {
+    const d = await detail(x);
+    const [l1, l2, l3] = d.lines;
+    let r = await confirm(x, l1.id, true, null, null);
+    eq(r.status, 400, 'delivered with no file'); eq(r.data?.title, 'Spn.ProofRequired', 'code');
+    r = await confirm(x, l1.id, true, null, { bytes: Buffer.from('not an image'), name: 'x.png' });
+    eq(r.status, 400, 'a file that is not what it says');
+    r = await confirm(x, l2.id, false, null, null);
+    eq(r.status, 400, 'not received needs a note');
+    eq((await confirm(x, l1.id, true, null, { bytes: PNG, name: 'proof.png' })).status, 204, 'delivered with a proof');
+    eq((await confirm(x, l1.id, true, null, { bytes: PNG, name: 'proof.png' })).data?.title, 'Spn.LineConfirmed', 'once only');
+    eq((await confirm(x, l2.id, false, 'KPROOF لم يحضر', null)).status, 204, 'not received with a note');
+    eq((await detail(x)).order.status, 'Executed', 'not complete with a line pending');
+    eq((await confirm(x, l3.id, true, null, { bytes: PNG, name: 'proof3.png' })).status, 204, 'last line');
+    const done = await detail(x);
+    eq(done.order.status, 'Completed', 'Completed'); eq(done.order.confirmedCount, 3, 'three confirmed');
+    eq(done.lines.find((l) => l.id === l2.id).delivery, 'NotReceived', 'NotReceived kept');
+    const file = await fetch(`${BASE}/api/spn/orders/${x}/lines/${l1.id}/proof`, { headers: { Authorization: `Bearer ${admin}` } });
+    eq(file.status, 200, 'proof download'); eq(Buffer.from(await file.arrayBuffer()).equals(PNG), true, 'same bytes');
+  });
+
+  await s.proof('6', 'goods: one stock issue per family; delivery waits for it to be submitted', async () => {
+    const piece = await unit(admin, 'قطعة', 'pc', false);
+    const food = await group(admin, 'مواد غذائية');
+    const item = await plainItem(admin, `KPROOF أرز كفالة ${tag}`, food, piece, `KP-SPO-${tag}`);
+    const wh = (await api('POST', '/api/inventory/warehouses', admin, { code: null, nameAr: `KPROOF مخزن كفالات ${tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF spn3' })).id;
+    const ob = await api('POST', '/api/inventory/opening-balances', admin, { header: { postingDate: today, sourceWarehouseId: null, targetWarehouseId: wh,
+      receiptKind: null, supplierId: null, issueTo: null, familyId: null, beneficiaryId: null, purchaseOrderId: null, reason: null, referenceNumber: null, notes: 'KPROOF spn3' },
+    lines: [{ itemId: item, uomId: null, qty: 20, rate: 10, countedQty: null, returnAgainstLineId: null, purchaseOrderLineId: null, serialNumbers: null,
+      autoNumber: false, unitIds: null, notes: null }] });
+    await api('POST', `/api/inventory/opening-balances/${ob.id}/submit`, admin, {});
+    const famC = await family(3);
+    const c = (await api('POST', '/api/spn/sponsorships', admin, {
+      type: 'Direct',
+      sponsorship: { nameAr: `KPROOF-كفالة عينية ${tag}`, fundId: fund, createFund: false, targetFamilies: null, startDate: today, endDate: null, notes: null },
+      sponsor: { supplierId: await sponsor('عيني'), share: 'Full', paysIn: 'Goods', durationTypeId: null, amount: null, startDate: today, endDate: null, notes: null },
+    }, [201])).id;
+    const gNeed = await need(famC, 'أرز', null, today, { itemId: item, warehouseId: wh, qty: 4 });
+    await api('POST', `/api/spn/sponsorships/${c}/activate`, admin, undefined, [204]);
+    await api('POST', `/api/spn/sponsorships/${c}/assignments`, admin, { needId: gNeed, memberId: null, fromDate: today }, [201]);
+    const list = await due(`sponsorshipId=${c}&kind=Goods`);
+    eq(list.rows.length, 1, 'one goods row'); eq(list.rows[0].kind, 'Goods', 'Goods'); eq(Number(list.rows[0].quantity), 4, 'quantity 4');
+    ok(list.rows[0].funding !== 'Held', 'goods are never held');
+    const g = (await order(c, 'Goods', list.rows)).id;
+    await api('POST', `/api/spn/orders/${g}/approve`, other, undefined, [204]);
+    await api('POST', `/api/spn/orders/${g}/execute`, other, undefined, [204]);
+    const issueId = await waitFor(() => sql1(`select "Id" from inv."StockDocuments" where "ExternalRefType"='SponsorOrder' and "FamilyId"='${famC}'`), 'the stock issue');
+    const line = (await detail(g)).lines[0];
+    ok(line.issueNumber?.startsWith('SI-'), `issue ${line.issueNumber}`); eq(line.issueStatus, 'Draft', 'issue is a Draft');
+    const r = await confirm(g, line.id, true, null, { bytes: PNG, name: 'g.png' });
+    eq(r.status, 409, 'not before the issue'); eq(r.data?.title, 'Spn.IssueNotSubmitted', 'code');
+    await api('POST', `/api/inventory/stock-issues/${issueId}/submit`, admin, {});
+    eq(sql1(`select "ActualQty"::numeric(18,3) from inv."StockBalances" where "ItemId"='${item}' and "WarehouseId"='${wh}'`), '16.000', 'stock 20 - 4');
+    eq((await confirm(g, line.id, true, null, { bytes: PNG, name: 'g.png' })).status, 204, 'delivered after the issue');
+    eq((await detail(g)).order.status, 'Completed', 'Completed');
+  });
+
+  return s.results;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const admin = await adminToken();
+  const results = await spn3({ tokens: { admin } });
+  const failed = results.filter((r) => !r.pass);
+  console.log(`spn3: ${results.length - failed.length}/${results.length} passed`);
+  for (const r of failed) console.log(`  FAIL ${r.id} ${r.title}: ${r.error}`);
+  process.exit(failed.length ? 1 : 0);
+}

@@ -9,6 +9,7 @@
     <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks.Web\BuildingBlocks.Web.csproj" />
     <ProjectReference Include="..\Suppliers.Contracts\Suppliers.Contracts.csproj" />
+    <ProjectReference Include="..\..\Beneficiaries\Beneficiaries.Contracts\Beneficiaries.Contracts.csproj" />
     <ProjectReference Include="..\Suppliers.Domain\Suppliers.Domain.csproj" />
     <!-- KS-A1 (S8): KitchenPermissions.Store.View as the alternative gate on the supplier list. Contracts-only. -->
     <ProjectReference Include="..\..\Kitchen\Kitchen.Contracts\Kitchen.Contracts.csproj" />

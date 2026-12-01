@@ -30,8 +30,13 @@ internal sealed class BeneficiariesModule : IModule
         // Scoped, matching BeneficiariesDbContext's own lifetime - both are AsNoTracking
         // read-only views for another module's own write-time checks (plan §2).
         services.AddScoped<IFamilyDirectory, FamilyDirectory>();
-        services.AddScoped<ISponsorshipNeedDirectory, SponsorshipNeedDirectory>(); // SPM
         services.AddScoped<INeedLineDirectory, NeedLineDirectory>(); // LR (plan §7.1 fallback)
+        services.AddScoped<IFamilyUsageProbe, Spn.SpnFamilyUsageProbe>(); // SPN: the engine's rows naming a family
+        services.AddScoped<IBeneficiaryUsageProbe, Spn.SpnPersonUsageProbe>();
+        services.AddScoped<INeedLineUsageProbe, Spn.SpnNeedLineUsageProbe>();
+        services.AddScoped<IFamilyRestructureBlockerProbe, Spn.SpnRestructureBlockerProbe>();
+        services.AddScoped<IFamilySponsorshipReader, Spn.SpnFamilySponsorshipReader>();
+        services.AddScoped<Suppliers.Contracts.ISupplierUsageProbe, Spn.SpnSupplierUsageProbe>();
         services.AddScoped<Attachments.AttachmentUploadState>(); // BS-A8 (L-A)
         services.AddScoped<IGlobalSearchSource, Discovery.FamilySearchSource>(); // DA-2 (association_web design v2)
 
@@ -44,7 +49,7 @@ internal sealed class BeneficiariesModule : IModule
             Assembly.Load("Beneficiaries.Application").GetType("Beneficiaries.Application.Features.FamilyAuditRedactor", throwOnError: true)!);
 
         services.AddModuleIntegrationEvents<BeneficiariesDbContext>(typeof(BeneficiariesModule).Assembly);
-        // SPM (D-25): the SponsorshipNeedSponsored handler needs the need-write helpers, which live in Application.
+        // LR: the lending timeline handlers live in Application.
         services.AddModuleIntegrationEvents<BeneficiariesDbContext>(Assembly.Load("Beneficiaries.Application"));
 
         return services;

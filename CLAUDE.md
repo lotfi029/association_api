@@ -5892,3 +5892,68 @@ runner `sec3` (9).
   `RevokeToken` pragma is gone (the logout command carries only the cookie's token, no `EmployeeId`).
 - `rv2` proof 6 reads the cookie. `rv2` proof 4 still posts to the INV2 `stock-entries` route INV3 removed (404) - a
   pre-existing failure, not SEC-3's.
+
+## SPN (the sponsorship engine rebuilt in Beneficiaries; the old Finance sponsorships and SE programs removed)
+
+Plan «خطة إعادة بناء محرك الكفالات» (owner decisions 1-15; memory: no notifications, no lead time, no fund reservation).
+Branch `claude/project-thread-0w1ff4` in both repos; release API and web together. Proofs PROGRESS `## SPN`; runners `spn1`
+… `spn5`. **The SPM, SE and FIX-S1 sections above, and every Finance text about `Sponsorship`, installments, sponsor
+months, programs, `SponsorshipLedger`, `ProgramLinks` or the late rule, are history.**
+
+- **Where it lives:** the Beneficiaries module, schema `spn` (12 tables: Needs, NeedCosts, DurationTypes, Sponsorships,
+  SponsorshipMembers, MemberAmounts, Assignments, Payments, Orders, OrderLines, Events, Settings), routes `/api/spn/*`
+  (`Beneficiaries.Infrastructure/Endpoints/SpnEndpoints.cs`), handlers `Beneficiaries.Application/Features/Spn`. It never
+  writes a Finance or Inventory table: goods leave through the existing `ProgramGoodsIssueRequested` event (Inventory inbox → a Draft family SI, `ExternalRefType` = the sponsor-order ref; the event keeps its SE name, K0),
+  and Finance is untouched (owner decision 15 - linking money to accounts is a later Finance step).
+- **One sponsorship record, two kinds:** Direct (one sponsor carries the actual cost of one or more beneficiaries) and Batch
+  (several members, each Fixed - an amount into the pool - or Responsible for named beneficiaries at their actual cost). A need
+  (one-off or recurring every configurable duration from its due date) is approved, then assigned. A cost or amount change
+  applies to future dues only, and only once approved (`NeedCosts` / `MemberAmounts` rows with an effective date).
+- **Dues are computed on read, never stored: `SpnDues.LoadAsync`** (the one place); coverage FIFO by `SpnCover.Apply`
+  (late = uncovered and its day + grace before today; advance = paid beyond required). Never re-spell either.
+- **Fund money: `SpnFunds.FiguresAsync`** = approved payments in − executed / completed CASH orders out (goods come from stock).
+  No reservation: executing a cash order checks the fund's balance under the advisory key `SpnFunds.KeyFor(fundId)` (tag
+  `0x5346` "SF") and refuses when short. Every sponsorship has a fund (chosen, or created for it by default).
+- **Locks:** row locks through `SpnRules.LockAsync(db, "<Table>", ids)` (`FOR UPDATE`, id order) before any tracked read of
+  that row; the fund key before money is checked. An approval is maker-checker (a different person).
+- **History:** `spn."Events"` is insert-only for `ams_app` (`REVOKE UPDATE, DELETE` in the migration and `99-grants.sql`); one
+  writer, `SpnRules.Record`.
+- **Family links:** `SpnFamilyProbes.cs` registers the usage probes (family / person delete, death or leaving, move or merge,
+  need-line close) and `IFamilySponsorshipReader` (the families list's «مكفولة» counts); a supplier with a live sponsorship
+  can't become a Vendor. An inactive family ends its live needs.
+- **Scope:** org-wide by owner decision - the engine adds no AMS0002 watched set (the SE program names were removed from
+  `ScopeAnalyzer`). Two per-method pragmas in `SpnFamilyProbes.cs` (org-wide counts, one supplier's numbers).
+- **Permissions** (Beneficiaries): `Sponsorships.View/Manage/Export/Settings`, `SponsorNeeds.Approve`,
+  `SponsorPayments.Record/Approve`, `SponsorOrders.Prepare/Approve`; granted once by `Seed.FinanceRolesV5` and the inventory
+  seeder's SPN step.
+- **The removal (SPN-REMOVE, owner: "start clean, keep suppliers and sponsors"):** Finance migration
+  `SpnRemoveOldSponsorships` drops the 19 sponsorship / program tables, 4 columns, 3 sequences and 3 functions (its `Down`
+  throws - restore the pre-removal dump). `Seed.SponsorEngineCleanupV1` (`SponsorEngineCleanupSeeder`) deleted the 8
+  `Finance.Sponsorships.*` / `Finance.Programs.*` names from role claims, user claims and overrides (the FIX-5 rule). Kept, on
+  purpose: suppliers and sponsors, the old sponsor-payment and program income / expense documents and their ledger rows (now
+  plain documents), the `SPONSOR` category, `NeedCategory.IsSponsorable`. Event types stay compiled (K0).
+- **Retired checks:** `fin_sponsorship_check.sql` (both copies, kept identical) is a no-op so an older `checks.sh` still runs;
+  `run.mjs` `RETIRED` lists fin5, fixs1, spm and prg1-prg4; a single proof of a mixed runner that used a removed route is
+  listed in `lib.mjs` `RETIRED_PROOFS` (`{ runner: { id: reason } }`) - the suite logs it as RETIRED and skips it.
+- **Counts:** catalog **204**; Admin 204, FinanceManager 42, Accountant 24; `fin` 26 tables, 11 sequences (`lib.mjs`,
+  `cloud-verify.sh`, `cloud-fresh-check.sh`, `deploy/migrate/expect.env`).
+
+- **SPN review fixes (`## SPN-RV` in PROGRESS; runner `spn6`):**
+  - **Pauses are spans:** a suspension removes the dues from its day until the resume (`SpnDues.PausesAsync` / `Paused`,
+    read from the sponsorship's events); resume the same day brings them back. Never stored per due.
+  - **What has passed stays as it was:** close, end assignment, end need, end member and a member amount's start date are
+    refused before today (400 `Spn.DateInPast`). The domain no longer clamps a date silently.
+  - **Ending a member keeps his assignments naming him** (`SpnLifecycle.EndMember`, synchronous): his dues up to his end stay
+    his, the dues after it go to the pool through the dues rule (a responsible sponsor not active that day).
+  - **Reassigning an assignment that already ran splits it:** the old row ends yesterday on the old member, a new row starts
+    today on the new one (an assignment that starts today or later is changed in place).
+  - **A medical need's title is hidden on every read** without `Members.Health` («احتياج مخفي», `SpnReads.HiddenNeedIdsAsync`,
+    fail-closed): the needs list, the member statement, the due list, order lines, reports; the needs search does not match
+    its title. A new read that shows a need title goes through it.
+  - **Sponsors:** `GET /api/spn/sponsors`, `/sponsors/facets`, `/sponsors/{id}` (`Beneficiaries.Sponsorships.View`) - the
+    sponsors list the web reads (replacing the removed Finance sponsor reads).
+  - **The person probe** also lists open orders (Prepared / Approved / Executed) with a Pending line for the person, so a
+    person waiting for a delivery can't die or leave silently.
+  - **Money:** a need's direct amount is rounded to 2 dp; a total above 10,000,000 or a quantity above 1e9 → `Spn.AmountInvalid`.
+    A cash line confirmed «لم يُستلم» stays spent in the fund figures (documented, not subtracted).
+  - **Deviation, recorded:** a member amount change has no maker-checker step; it applies from its date (today or later).

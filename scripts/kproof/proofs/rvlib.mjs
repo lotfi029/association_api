@@ -34,7 +34,7 @@ export async function newDepartment(admin, label) {
 /** The Arabic name each employee label carries: the label itself stays ASCII (it builds the e-mail and the English name),
  * the Arabic name fields stay Arabic — the web's Arabic-only sweeps read them on every employee, leave and Home screen. */
 const EMPLOYEE_NAME_AR = {
-  target: 'مستهدف', 'FC1-NOHEALTH': 'بلا صحة', 'FC2-NOSET': 'بلا إعدادات', 'FCFIX-NOHEALTH': 'مراجعة بلا صحة', 'FCFIX-EXPORT': 'مراجعة تصدير', 'FCFIX2-NOHEALTH': 'مراجعة ثانية بلا صحة', sk: 'أمين مخزن', owner: 'مالك', colleague: 'زميل', manager: 'مدير', othermgr: 'مدير آخر',
+  target: 'مستهدف', 'FC1-NOHEALTH': 'بلا صحة', 'FC2-NOSET': 'بلا إعدادات', 'FCFIX-NOHEALTH': 'مراجعة بلا صحة', 'FCFIX-EXPORT': 'مراجعة تصدير', 'FCFIX2-NOHEALTH': 'مراجعة ثانية بلا صحة', 'SPN6-NOHEALTH': 'كفالة بلا صحة', sk: 'أمين مخزن', owner: 'مالك', colleague: 'زميل', manager: 'مدير', othermgr: 'مدير آخر',
   m2victim: 'متأثر', stamp: 'ختم', kind: 'نوع', race: 'تزامن', rv2event: 'حدث', rv3op: 'مشغّل',
   'rv6-events': 'أحداث', 'rv6-implied': 'ضمني', 'rv6-suspended': 'موقوف', 'rv6-active': 'نشط', 'rv6-leave': 'إجازة',
   'rv6-nopass': 'بلا كلمة مرور', 'SPM-DEV': 'باحث اجتماعي تجريبي',

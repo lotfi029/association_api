@@ -40,9 +40,8 @@ REVOKE UPDATE, DELETE ON ben."FamilyExports" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."ContactLog" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."MoneyLedger" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."TransactionStatusHistory" FROM ams_app;
-REVOKE UPDATE, DELETE ON fin."SponsorshipEvents" FROM ams_app;
--- SE-1: the program history.
-REVOKE UPDATE, DELETE ON fin."ProgramEvents" FROM ams_app;
+-- SPN: the sponsorship engine history («سجل»).
+REVOKE UPDATE, DELETE ON spn."Events" FROM ams_app;
 -- INV3-P3: inv."StockLedgerEntries" replaces the dropped inv."StockTransactions".
 REVOKE UPDATE, DELETE ON inv."StockLedgerEntries" FROM ams_app;
 REVOKE UPDATE, DELETE ON inv."LendableUnitEvents" FROM ams_app;
@@ -56,11 +55,6 @@ REVOKE UPDATE, DELETE ON kit."OperationalPlanHistory" FROM ams_app;
 REVOKE UPDATE, DELETE ON kit."SeasonMealPlanHistory" FROM ams_app;
 REVOKE UPDATE, DELETE ON kit."DeletionLog" FROM ams_app;
 GRANT EXECUTE ON FUNCTION kit.purge_rows(text, uuid[]) TO ams_app;
-
--- SPM: fin."SponsorMonthCredits" is insert-only EXCEPT its cancel flag («إلغاء الحساب»), so ams_app keeps UPDATE (the
--- trigger allows only false -> true on IsCancelled with who/when) and loses DELETE - the migration's own
--- REVOKE DELETE ... FROM PUBLIC. check-ledgers.sh checks this "DELETE only" list the same way.
-REVOKE DELETE ON fin."SponsorMonthCredits" FROM ams_app;
 
 -- FAM-A5 (F4): ben."FamilyEvents" is insert-only EXCEPT for the guarded family delete (its trigger lets a DELETE through
 -- only for the family named by the transaction-local setting ben.family_delete), so ams_app keeps DELETE and loses UPDATE

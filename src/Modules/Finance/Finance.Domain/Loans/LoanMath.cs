@@ -1,6 +1,5 @@
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
-using Finance.Domain.Sponsorships;
 using SharedKernel;
 
 namespace Finance.Domain.Loans;
@@ -30,7 +29,7 @@ internal sealed record CoverageResult(IReadOnlyList<CoverageLine> Lines, int Ins
 /// <summary>
 /// Rev. 2 §2 (D-R2-11): the association's loan sheet as pure functions - no clock, no database; <c>today</c> and the
 /// grace days are passed in. Excel ROUND is <see cref="MidpointRounding.AwayFromZero"/>; EDATE is
-/// <see cref="SponsorshipScheduleBuilder.StartOf"/>'s month step (<see cref="DateOnly.AddMonths"/> clamps 31 Jan to the
+/// the month step (<see cref="DateOnly.AddMonths"/> clamps 31 Jan to the
 /// end of February). The system fixes of the sheet are applied (I-1: paid count by amount; I-2: paid in full by
 /// balance; I-3: the last installment absorbs the rounding).
 /// </summary>

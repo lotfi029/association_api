@@ -1765,6 +1765,9 @@
   <data name="Lending.InvalidLentOn" xml:space="preserve">
     <value>تاريخ الإعارة يجب أن يكون اليوم أو قبله، وليس قبل تاريخ استلام الأجهزة.</value>
   </data>
+  <data name="Family.HasOpenSponsorshipNeeds" xml:space="preserve">
+    <value>لدى {0} احتياج كفالة جارٍ مسجَّل باسمه؛ أنهِه قبل النقل.</value>
+  </data>
   <data name="Family.HasOpenLendings" xml:space="preserve">
     <value>لدى {0} عهدة معارة نشطة؛ استلمها قبل النقل.</value>
   </data>
@@ -2955,5 +2958,227 @@
   </data>
   <data name="Program.ForecastRangeInvalid" xml:space="preserve">
     <value>عدد أشهر التوقع من 1 إلى 6.</value>
+  </data>
+  <data name="Spn.DurationTypeNotFound" xml:space="preserve">
+    <value>نوع المدة غير موجود.</value>
+  </data>
+  <data name="Spn.DurationTypeInactive" xml:space="preserve">
+    <value>نوع المدة غير نشط.</value>
+  </data>
+  <data name="Spn.NameTaken" xml:space="preserve">
+    <value>الاسم مستخدم من قبل.</value>
+  </data>
+  <data name="Spn.NeedNotFound" xml:space="preserve">
+    <value>احتياج الكفالة غير موجود.</value>
+  </data>
+  <data name="Spn.NeedNotDraft" xml:space="preserve">
+    <value>لا يُعدَّل أو يُرسَل إلا احتياج في المسودة.</value>
+  </data>
+  <data name="Spn.NeedNotPending" xml:space="preserve">
+    <value>الاحتياج ليس في انتظار الاعتماد.</value>
+  </data>
+  <data name="Spn.NeedNotApproved" xml:space="preserve">
+    <value>لا يُسنَد إلا احتياج معتمد.</value>
+  </data>
+  <data name="Spn.NeedClosed" xml:space="preserve">
+    <value>الاحتياج منتهٍ أو ملغى.</value>
+  </data>
+  <data name="Spn.NeedNoCost" xml:space="preserve">
+    <value>ليس للاحتياج تكلفة تُعتمد.</value>
+  </data>
+  <data name="Spn.SelfApproval" xml:space="preserve">
+    <value>لا يعتمد الشخص نفسه ما اقترحه.</value>
+  </data>
+  <data name="Spn.ItemRequired" xml:space="preserve">
+    <value>الاحتياج العيني يحتاج صنفًا ومخزنًا وكمية.</value>
+  </data>
+  <data name="Spn.ItemNotAllowed" xml:space="preserve">
+    <value>الاحتياج النقدي لا يأخذ صنفًا.</value>
+  </data>
+  <data name="Spn.ItemNotFound" xml:space="preserve">
+    <value>الصنف غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Spn.QuantityNotWhole" xml:space="preserve">
+    <value>وحدة الصنف لا تقبل إلا أعدادًا صحيحة.</value>
+  </data>
+  <data name="Spn.NoInventoryRate" xml:space="preserve">
+    <value>لا يوجد سعر مخزون للصنف في هذا المخزن - أدخل السعر يدويًا.</value>
+  </data>
+  <data name="Spn.EndBeforeDue" xml:space="preserve">
+    <value>تاريخ الانتهاء لا يسبق تاريخ الاستحقاق.</value>
+  </data>
+  <data name="Spn.OneTimeNoEnd" xml:space="preserve">
+    <value>الاحتياج لمرة واحدة ليس له تاريخ انتهاء.</value>
+  </data>
+  <data name="Spn.FamilyNotFound" xml:space="preserve">
+    <value>المستفيد غير موجود.</value>
+  </data>
+  <data name="Spn.FamilyInactive" xml:space="preserve">
+    <value>المستفيد غير نشط.</value>
+  </data>
+  <data name="Spn.BeneficiaryNotInFamily" xml:space="preserve">
+    <value>الفرد ليس فردًا نشطًا في هذا المستفيد.</value>
+  </data>
+  <data name="Spn.NeedLineNotFound" xml:space="preserve">
+    <value>بند احتياج دراسة الحالة غير موجود في هذا المستفيد.</value>
+  </data>
+  <data name="Spn.CostNotFound" xml:space="preserve">
+    <value>تغيير التكلفة غير موجود.</value>
+  </data>
+  <data name="Spn.CostNotProposed" xml:space="preserve">
+    <value>التغيير ليس في انتظار الاعتماد.</value>
+  </data>
+  <data name="Spn.CostBeforeLast" xml:space="preserve">
+    <value>يسري التغيير بعد آخر تغيير معتمد.</value>
+  </data>
+  <data name="Spn.CostPending" xml:space="preserve">
+    <value>يوجد تغيير آخر لهذا الاحتياج في انتظار الاعتماد.</value>
+  </data>
+  <data name="Spn.CashAltGoodsOnly" xml:space="preserve">
+    <value>البديل النقدي للاحتياجات العينية فقط.</value>
+  </data>
+  <data name="Spn.AmountInvalid" xml:space="preserve">
+    <value>يجب أن يكون المبلغ أكبر من صفر.</value>
+  </data>
+  <data name="Spn.SponsorshipNotFound" xml:space="preserve">
+    <value>الكفالة غير موجودة.</value>
+  </data>
+  <data name="Spn.SponsorshipNotDraft" xml:space="preserve">
+    <value>لا تُعدَّل بهذه الطريقة إلا كفالة في المسودة.</value>
+  </data>
+  <data name="Spn.SponsorshipClosed" xml:space="preserve">
+    <value>الكفالة مغلقة.</value>
+  </data>
+  <data name="Spn.SponsorshipNotActive" xml:space="preserve">
+    <value>الكفالة غير نشطة.</value>
+  </data>
+  <data name="Spn.DirectNeedsOneSponsor" xml:space="preserve">
+    <value>الكفالة المباشرة لها كفيل واحد بالضبط يدفع التكلفة كاملة.</value>
+  </data>
+  <data name="Spn.BatchNeedsSponsor" xml:space="preserve">
+    <value>الدفعة تحتاج كفيلًا واحدًا على الأقل.</value>
+  </data>
+  <data name="Spn.ShareNotAllowed" xml:space="preserve">
+    <value>طريقة المشاركة هذه لا تناسب نوع الكفالة.</value>
+  </data>
+  <data name="Spn.FixedAmountRequired" xml:space="preserve">
+    <value>الكفيل بمبلغ ثابت يحتاج مبلغًا ونوع مدة.</value>
+  </data>
+  <data name="Spn.MemberNotFound" xml:space="preserve">
+    <value>الكفيل غير موجود في هذه الكفالة.</value>
+  </data>
+  <data name="Spn.MemberExists" xml:space="preserve">
+    <value>هذا الكفيل موجود في الكفالة من قبل.</value>
+  </data>
+  <data name="Spn.MemberEnded" xml:space="preserve">
+    <value>هذا الكفيل خرج من الكفالة.</value>
+  </data>
+  <data name="Spn.MemberNotFixed" xml:space="preserve">
+    <value>المبلغ للكفيل بمبلغ ثابت فقط.</value>
+  </data>
+  <data name="Spn.MemberNotResponsible" xml:space="preserve">
+    <value>تُسنَد الاحتياجات إلى كفيل مسؤول فقط.</value>
+  </data>
+  <data name="Spn.SponsorNotFound" xml:space="preserve">
+    <value>الكفيل غير موجود أو غير نشط أو مورد.</value>
+  </data>
+  <data name="Spn.FundNotFound" xml:space="preserve">
+    <value>الصندوق غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Spn.HasOpenOrders" xml:space="preserve">
+    <value>للكفالة أوامر صرف لم تكتمل أو تُلغَ.</value>
+  </data>
+  <data name="Spn.ReasonRequired" xml:space="preserve">
+    <value>السبب مطلوب.</value>
+  </data>
+  <data name="Spn.AssignmentNotFound" xml:space="preserve">
+    <value>الإسناد غير موجود.</value>
+  </data>
+  <data name="Spn.NeedAlreadyAssigned" xml:space="preserve">
+    <value>الاحتياج مسند إلى كفالة من قبل.</value>
+  </data>
+  <data name="Spn.TargetReached" xml:space="preserve">
+    <value>بلغت الكفالة العدد المستهدف من المستفيدين.</value>
+  </data>
+  <data name="Spn.AssignmentEnded" xml:space="preserve">
+    <value>الإسناد منتهٍ من قبل.</value>
+  </data>
+  <data name="Spn.DateBeforeStart" xml:space="preserve">
+    <value>التاريخ قبل البداية.</value>
+  </data>
+  <data name="Spn.PaymentNotFound" xml:space="preserve">
+    <value>الدفعة غير موجودة.</value>
+  </data>
+  <data name="Spn.PaymentNotPending" xml:space="preserve">
+    <value>الدفعة ليست في انتظار الاعتماد.</value>
+  </data>
+  <data name="Spn.DateInPast" xml:space="preserve">
+    <value>لا يكون التاريخ قبل اليوم: ما مضى يبقى كما كان.</value>
+  </data>
+  <data name="Spn.FutureDate" xml:space="preserve">
+    <value>لا يكون التاريخ بعد اليوم.</value>
+  </data>
+  <data name="Spn.OrderNotFound" xml:space="preserve">
+    <value>أمر الصرف غير موجود.</value>
+  </data>
+  <data name="Spn.OrderNotPrepared" xml:space="preserve">
+    <value>الأمر ليس في انتظار الاعتماد.</value>
+  </data>
+  <data name="Spn.OrderNotApproved" xml:space="preserve">
+    <value>لا يُنفَّذ إلا أمر معتمد.</value>
+  </data>
+  <data name="Spn.OrderNotExecuted" xml:space="preserve">
+    <value>يُؤكَّد التسليم بعد تنفيذ الأمر.</value>
+  </data>
+  <data name="Spn.OrderCannotCancel" xml:space="preserve">
+    <value>لا يُلغى أمر منفَّذ.</value>
+  </data>
+  <data name="Spn.OrderEmpty" xml:space="preserve">
+    <value>اختر صفًا مستحقًا واحدًا على الأقل.</value>
+  </data>
+  <data name="Spn.OrderTooLarge" xml:space="preserve">
+    <value>يحمل الأمر 500 صف على الأكثر.</value>
+  </data>
+  <data name="Spn.OrderMixedKinds" xml:space="preserve">
+    <value>الأمر كله نقدي أو كله عيني.</value>
+  </data>
+  <data name="Spn.DueNotFound" xml:space="preserve">
+    <value>صف مختار غير موجود أو غير مستحق.</value>
+  </data>
+  <data name="Spn.DueTaken" xml:space="preserve">
+    <value>صف مختار موجود في أمر آخر.</value>
+  </data>
+  <data name="Spn.LineHeld" xml:space="preserve">
+    <value>بعض الصفوف موقوفة: لم يدفع كفيلها والرصيد العام لا يغطيها.</value>
+  </data>
+  <data name="Spn.FundInsufficient" xml:space="preserve">
+    <value>رصيد الصندوق لا يغطي إجمالي الأمر.</value>
+  </data>
+  <data name="Spn.LineNotFound" xml:space="preserve">
+    <value>بند الأمر غير موجود.</value>
+  </data>
+  <data name="Spn.LineConfirmed" xml:space="preserve">
+    <value>تسليم هذا البند مؤكَّد من قبل.</value>
+  </data>
+  <data name="Spn.ProofRequired" xml:space="preserve">
+    <value>التسليم يحتاج ملف إثبات (صورة أو PDF).</value>
+  </data>
+  <data name="Spn.NoteRequired" xml:space="preserve">
+    <value>اذكر لماذا لم يستلم المستفيد.</value>
+  </data>
+  <data name="Spn.IssueNotSubmitted" xml:space="preserve">
+    <value>إذن الصرف المخزني لهذا البند لم يُرسَل بعد.</value>
+  </data>
+  <data name="Spn.RangeInvalid" xml:space="preserve">
+    <value>الفترة غير صحيحة (سنتان على الأكثر).</value>
+  </data>
+  <data name="Spn.FormatInvalid" xml:space="preserve">
+    <value>الصيغة يجب أن تكون xlsx أو pdf أو docx أو csv.</value>
+  </data>
+  <data name="Spn.FamilyHasSponsorNeeds" xml:space="preserve">
+    <value>للمستفيد احتياجات كفالة.</value>
+  </data>
+  <data name="Spn.FamilyHasLiveAssignments" xml:space="preserve">
+    <value>للمستفيد احتياجات مسندة إلى كفالة - أنهِها أولًا.</value>
   </data>
 </root>

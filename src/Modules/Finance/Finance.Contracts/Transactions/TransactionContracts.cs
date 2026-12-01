@@ -11,7 +11,7 @@ public sealed record TransactionSummary(
     Guid Id, string Number, string Type, string Status, DateOnly Date, decimal Amount,
     Guid FundId, string FundNameAr, Guid? ToFundId, bool IsInterFund,
     Guid? AccountId, string? AccountNameAr, Guid? FromAccountId, string? FromAccountNameAr, Guid? ToAccountId, string? ToAccountNameAr,
-    Guid? CategoryId, string? CategoryNameAr, Guid? KitchenId, Guid? SeasonId, Guid? SponsorshipId,
+    Guid? CategoryId, string? CategoryNameAr, Guid? KitchenId, Guid? SeasonId,
     bool IsSystemGenerated, bool NeedsReview, Guid? ReversesTransactionId, Guid? ReversedByTransactionId,
     Guid? CreatedBy, DateTime CreatedAtUtc, Guid? ApprovedBy, DateTime? ApprovedAtUtc,
     Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? SettlesEntryId = null, Guid? PayrollPostingId = null);
@@ -29,7 +29,7 @@ public sealed record TransactionDetail(
     Guid? SourceSupplierId, string? SourceSupplierNameAr, string? SourceText,
     Guid? PayeeSupplierId, string? PayeeSupplierNameAr, Guid? PayeeFamilyId, string? PayeeFamilyNameAr, string? PayeeText,
     string? Reference, string? Notes, Guid? KitchenId, string? KitchenNameAr, Guid? SeasonId, string? SeasonNameAr,
-    Guid? SponsorshipId, Guid? SourceReceiptId, Guid? SourcePurchaseOrderId, Guid? ProductionOrderId, Guid? ReconciliationId,
+    Guid? SourceReceiptId, Guid? SourcePurchaseOrderId, Guid? ProductionOrderId, Guid? ReconciliationId,
     Guid? ReversesTransactionId, string? ReversesNumber, Guid? ReversedByTransactionId, string? ReversedByNumber, string? ReversalReason,
     bool IsSystemGenerated, bool NeedsReview, string? NeedsReviewReason, bool HasAttachment, string? AttachmentFileName,
     Guid? CreatedBy, string? CreatedByNameAr, DateTime CreatedAtUtc, Guid? SubmittedBy, DateTime? SubmittedAtUtc,

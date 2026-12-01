@@ -38,9 +38,9 @@ internal sealed class SupplierEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequireAnyPermission(
             SuppliersPermissions.Suppliers.View, KitchenPermissions.Store.View,
-            // Finance F6: the vendor/payee picker on an expense and the sponsor picker on a sponsorship - the lookup's
+            // Finance F6: the vendor/payee picker on an expense and (SPN) the sponsor picker on a sponsorship - the lookup's
             // four fields only; the full record (phones, tax numbers) stays behind Suppliers.View.
-            FinancePermissions.Transactions.Create, FinancePermissions.Sponsorships.View);
+            FinancePermissions.Transactions.Create, global::Beneficiaries.Contracts.BeneficiariesPermissions.Sponsorships.View);
 
         suppliers.MapPost("/", async (
             CreateSupplierCommand command, ICommandHandler<CreateSupplierCommand, Guid> handler, CancellationToken ct) =>

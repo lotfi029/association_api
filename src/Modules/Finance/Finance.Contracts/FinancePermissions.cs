@@ -48,23 +48,6 @@ public static class FinancePermissions
         public const string Reverse = "Finance.Transactions.Reverse";
     }
 
-    public static class Sponsorships
-    {
-        public const string View = "Finance.Sponsorships.View";
-        public const string Manage = "Finance.Sponsorships.Manage";
-        public const string RecordPayment = "Finance.Sponsorships.RecordPayment";
-    }
-
-    /// <summary>SE-1 (sponsor engine): programs, commitments, enrollments, support entries and orders.</summary>
-    public static class Programs
-    {
-        public const string View = "Finance.Programs.View";
-        public const string Manage = "Finance.Programs.Manage";
-        public const string Enroll = "Finance.Programs.Enroll";
-        public const string Orders = "Finance.Programs.Orders";
-        public const string Approve = "Finance.Programs.Approve";
-    }
-
     public static class Reconciliation
     {
         public const string View = "Finance.Reconciliation.View";

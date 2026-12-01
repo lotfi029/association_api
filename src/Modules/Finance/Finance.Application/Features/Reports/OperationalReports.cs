@@ -3,19 +3,14 @@ using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Validation;
-using Finance.Application.Features.SponsorMonth;
-using Finance.Application.Features.Sponsorships;
 using Finance.Contracts;
 using Finance.Contracts.Reports;
-using Finance.Contracts.Sponsorships;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using Finance.Domain.Funds;
-using Finance.Domain.Sponsorships;
 using Finance.Domain.Transactions;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
-using Finance.Infrastructure.Sponsorships;
 using FluentValidation;
 using Hr.Contracts;
 using Kitchen.Contracts;
@@ -109,193 +104,6 @@ internal sealed class GetKitchenReportHandler(
     }
 }
 
-internal sealed class GetSponsorshipReportValidator : AbstractValidator<GetSponsorshipReportQuery>
-{
-    public GetSponsorshipReportValidator()
-    {
-        RuleFor(q => q.GroupBy).Must(g => g is null or "sponsorship" or "sponsor" or "beneficiary")
-            .WithMessage("التجميع يكون حسب الكفالة أو الكافل أو المستفيد.");
-        RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out SponsorshipStatus _)).WithMessage("حالة الكفالة غير معروفة.");
-    }
-}
-
-/// <summary>Finance.Reports.View - the sponsorships report (FR-46): per sponsorship, sponsor or beneficiary. Every figure
-/// comes from <c>SponsorshipTotalsCalculator</c> through <see cref="SponsorshipReadModel"/> (one read per table for the
-/// whole set); a group sums its members and recomputes the collection rate with the calculator's formula.</summary>
-internal sealed class GetSponsorshipReportHandler(
-    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
-    : IQueryHandler<GetSponsorshipReportQuery, SponsorshipReport>
-{
-    public async Task<Result<SponsorshipReport>> HandleAsync(GetSponsorshipReportQuery query, CancellationToken ct = default)
-    {
-        SponsorshipStatus? status = query.Status is not null && EnumInput.TryParseDefined(query.Status, out SponsorshipStatus st) ? st : null;
-        List<Sponsorship> rows = await db.Sponsorships.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(s => status == null || s.Status == status)
-            .Where(s => query.SponsorId == null || s.SponsorSupplierId == query.SponsorId)
-            .Where(s => query.FamilyId == null || s.FamilyId == query.FamilyId)
-            .OrderBy(s => s.Number)
-            .ToListAsync(ct);
-        IReadOnlyList<SponsorshipSummary> summaries = await SponsorshipReadModel.SummariesAsync(
-            db, fundContext, rows, OrganizationCalendar.Today(timeProvider), suppliers, beneficiaries, ct);
-
-        string groupBy = query.GroupBy ?? "sponsorship";
-        IEnumerable<IGrouping<(Guid Id, string Name), SponsorshipSummary>> groups = groupBy switch
-        {
-            "sponsor" => summaries.GroupBy(s => (s.SponsorSupplierId, s.SponsorNameAr)),
-            "beneficiary" => summaries.GroupBy(s => (s.FamilyId, s.FamilyNameAr)),
-            _ => summaries.GroupBy(s => (s.Id, $"{s.Number} - {s.SponsorNameAr} / {s.FamilyNameAr}")),
-        };
-        List<SponsorshipReportRow> result = [.. groups
-            .Select(g => groupBy == "sponsorship" && g.Count() == 1
-                ? Row(g.Key.Id, g.Key.Name, [.. g]) with { StartDate = g.First().StartDate, EndDate = g.First().EndDate, IsOpenEnded = g.First().IsOpenEnded }
-                : Row(g.Key.Id, g.Key.Name, [.. g]))
-            .OrderBy(r => r.NameAr).ThenBy(r => r.Id)];
-        // RV6 (FIN-F6): the total row covers every group; only the rows are paged (optional - absent means all).
-        return Result.Success(new SponsorshipReport(groupBy, Row(Guid.Empty, "الإجمالي", summaries), result.ToPagedList(query.Page, query.PageSize)));
-    }
-
-    private static SponsorshipReportRow Row(Guid id, string name, IReadOnlyCollection<SponsorshipSummary> members)
-    {
-        decimal due = members.Sum(m => m.Totals.DueToDate);
-        decimal received = members.Sum(m => m.Totals.Received);
-        return new SponsorshipReportRow(
-            id, name, members.Count, members.Sum(m => m.Totals.Expected), due, received, members.Sum(m => m.Totals.Remaining),
-            members.Sum(m => m.Totals.Overdue), members.Sum(m => m.Totals.OverdueCount), members.Sum(m => m.Totals.Credit),
-            SponsorshipTotalsCalculator.Rate(members.Sum(m => m.Totals.PaidToDate), due))
-        {
-            MonthlyAmount = members.Where(m => m.Model == 2).Sum(m => m.MonthlyAmount ?? 0m),
-            MonthlySponsorships = members.Count(m => m.Model == 2),
-        };
-    }
-}
-
-/// <summary>The late installments, ONE place for the finance dashboard, the sponsorship dashboard and reports R-S1, R-S2 and
-/// R-S4: the owed set (<see cref="SponsorshipOwed"/>, P3) filtered by THE late rule
-/// (<c>SponsorshipTotalsCalculator.IsOverdue</c> - started, due + the sponsor's grace on or before today, not fully paid;
-/// BS-A9 D1). Three reads: the candidates (prefiltered on <c>DueDate ≤ today</c>, never a grace comparison of its own), the
-/// sponsors' settings and the default grace.</summary>
-internal static class OverdueInstallments
-{
-    public static async Task<List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)>> LoadAsync(
-        FinanceDbContext db, IFundContext fundContext, DateOnly today, Guid? sponsorId, Guid? fundId, CancellationToken ct)
-    {
-        var candidates = await (
-                from i in db.SponsorshipInstallments.AsNoTracking()
-                where i.State == InstallmentState.Open && i.PaidAmount < i.ExpectedAmount && i.DueDate <= today
-                join s in SponsorshipOwed.Query(db, fundContext, fundId) on i.SponsorshipId equals s.Id
-                where sponsorId == null || s.SponsorSupplierId == sponsorId
-                select new { s, i })
-            .ToListAsync(ct);
-        Guid[] sponsorIds = [.. candidates.Select(x => x.s.SponsorSupplierId).Distinct()];
-        Dictionary<Guid, int> own = await db.SponsorSettings.AsNoTracking().Where(x => sponsorIds.Contains(x.SupplierId)).ToDictionaryAsync(x => x.SupplierId, x => x.GraceDays, ct);
-        int defaultGrace = await SponsorshipLedger.GraceDaysForAsync(db, Guid.Empty, ct);
-        return [.. candidates
-            .Select(x => (x.s, x.i, Grace: own.GetValueOrDefault(x.s.SponsorSupplierId, defaultGrace)))
-            .Where(x => SponsorshipTotalsCalculator.IsOverdue(x.i, x.Grace, today))
-            .Select(x => (x.s, x.i, x.Grace, today.DayNumber - x.i.DueDate.AddDays(x.Grace).DayNumber))];
-    }
-
-    /// <summary>Days past due + grace; 0 (late from today, grace 0) falls in «1-30».</summary>
-    public static string Bucket(int days) => days switch
-    {
-        <= 30 => "1-30",
-        <= 60 => "31-60",
-        <= 90 => "61-90",
-        _ => "90+",
-    };
-}
-
-/// <summary>
-/// FIX-S1: THE overdue figures of the finance dashboard tile and the «الكفالات» badge (<c>fOver</c>) - the late legacy
-/// installments (<see cref="OverdueInstallments"/>, their own reader) plus the late Monthly sponsor-months
-/// (<see cref="SponsorMonthData.AllLateMonths"/>), fund-scoped (or one fund). A fixed number of queries.
-/// </summary>
-internal static class SponsorshipOverdue
-{
-    public static async Task<SponsorshipOverdueCount> CountAsync(FinanceDbContext db, IFundContext fundContext, DateOnly today, Guid? fundId, CancellationToken ct)
-    {
-        List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)> installments =
-            await OverdueInstallments.LoadAsync(db, fundContext, today, null, fundId, ct);
-        IReadOnlyList<LateMonth> months = (await SponsorMonthData.LoadAsync(db, fundContext, fundId, null, ct)).AllLateMonths(today);
-        decimal legacy = installments.Sum(x => x.Installment.ExpectedAmount - x.Installment.PaidAmount);
-        decimal monthly = months.Sum(x => x.Remaining);
-        return new SponsorshipOverdueCount(installments.Count + months.Count, legacy + monthly, installments.Count, months.Count, monthly);
-    }
-}
-
-/// <summary>Finance.Sponsorships.View - FIX-S1: the overdue badge's count (<see cref="SponsorshipOverdue"/>).</summary>
-internal sealed class GetSponsorshipOverdueCountHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider)
-    : IQueryHandler<GetSponsorshipOverdueCountQuery, SponsorshipOverdueCount>
-{
-    public async Task<Result<SponsorshipOverdueCount>> HandleAsync(GetSponsorshipOverdueCountQuery query, CancellationToken ct = default)
-    {
-        if (query.FundId is Guid fundId)
-        {
-            Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, fundId, ct);
-            if (scope.IsFailure)
-            {
-                return Result.Failure<SponsorshipOverdueCount>(scope.Error);
-            }
-        }
-
-        return Result.Success(await SponsorshipOverdue.CountAsync(db, fundContext, OrganizationCalendar.Today(timeProvider), query.FundId, ct));
-    }
-}
-
-/// <summary>Finance.Reports.View - overdue aging (plan §5): every overdue installment, days past due + grace, bucketed
-/// 1-30 / 31-60 / 61-90 / 90+, oldest first, with bucket totals.</summary>
-internal sealed class GetOverdueAgingHandler(
-    FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
-    : IQueryHandler<GetOverdueAgingQuery, OverdueAgingReport>
-{
-    public async Task<Result<OverdueAgingReport>> HandleAsync(GetOverdueAgingQuery query, CancellationToken ct = default)
-    {
-        if (query.FundId is Guid fundId)
-        {
-            Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, fundId, ct);
-            if (scope.IsFailure)
-            {
-                return Result.Failure<OverdueAgingReport>(scope.Error);
-            }
-        }
-
-        DateOnly today = OrganizationCalendar.Today(timeProvider);
-        List<(Sponsorship Sponsorship, SponsorshipInstallment Installment, int Grace, int Days)> overdue =
-            await OverdueInstallments.LoadAsync(db, fundContext, today, query.SponsorId, query.FundId, ct);
-        // FIX-S1: the late Monthly sponsor-months, each a row of its own (Model 2) beside the legacy installments.
-        SponsorMonthData monthly = await SponsorMonthData.LoadAsync(db, fundContext, query.FundId, query.SponsorId, ct);
-        IReadOnlyList<LateMonth> lateMonths = monthly.AllLateMonths(today);
-        Dictionary<(Guid, DateOnly), IReadOnlyList<MonthlyRow>> covering = lateMonths.ToDictionary(x => (x.SponsorId, x.Month), x => monthly.Covering(x.SponsorId, x.Month));
-        Guid[] sponsorIds = [.. overdue.Select(x => x.Sponsorship.SponsorSupplierId).Concat(lateMonths.Select(x => x.SponsorId)).Distinct()];
-        Guid[] beneficiaryIds = [.. overdue.Select(x => x.Sponsorship.FamilyId).Concat(covering.Values.SelectMany(v => v).Select(s => s.FamilyId)).Distinct()];
-        // BS-A9 (R-S4): the sponsor's name and phone in one batch call.
-        var sponsors = (await suppliers.GetContactsAsync(sponsorIds, ct)).ToDictionary(x => x.Id);
-        Dictionary<Guid, string> beneficiaryNames = beneficiaryIds.Length == 0 ? [] : (await beneficiaries.GetAsync(beneficiaryIds, ct)).ToDictionary(x => x.Id, x => x.FullNameAr);
-
-        List<OverdueInstallmentRow> rows = [.. overdue
-            .Select(x => new OverdueInstallmentRow(
-                x.Sponsorship.Id, x.Sponsorship.Number, sponsors.GetValueOrDefault(x.Sponsorship.SponsorSupplierId)?.NameAr ?? string.Empty,
-                beneficiaryNames.GetValueOrDefault(x.Sponsorship.FamilyId, string.Empty), x.Installment.SeqNo, x.Installment.DueDate, x.Grace,
-                x.Days, OverdueInstallments.Bucket(x.Days), x.Installment.ExpectedAmount - x.Installment.PaidAmount,
-                x.Sponsorship.SponsorSupplierId, sponsors.GetValueOrDefault(x.Sponsorship.SponsorSupplierId)?.Phone))
-            .Concat(lateMonths.Select(x =>
-            {
-                IReadOnlyList<MonthlyRow> rowsOfMonth = covering[(x.SponsorId, x.Month)];
-                return new OverdueInstallmentRow(
-                    rowsOfMonth.Count == 1 ? rowsOfMonth[0].Id : Guid.Empty, string.Join("، ", rowsOfMonth.Select(s => s.Number)),
-                    sponsors.GetValueOrDefault(x.SponsorId)?.NameAr ?? string.Empty,
-                    string.Join("، ", rowsOfMonth.Select(s => beneficiaryNames.GetValueOrDefault(s.FamilyId, string.Empty)).Distinct()),
-                    0, x.Month, x.Grace, x.Days, OverdueInstallments.Bucket(x.Days), x.Remaining, x.SponsorId,
-                    sponsors.GetValueOrDefault(x.SponsorId)?.Phone, (int)SponsorshipModel.Monthly, x.Month, rowsOfMonth.Count);
-            }))
-            .OrderByDescending(r => r.DaysOverdue).ThenBy(r => r.SponsorshipNumber).ThenBy(r => r.SeqNo).ThenBy(r => r.SponsorSupplierId)];
-        List<AgingBucket> buckets = [.. new[] { "1-30", "31-60", "61-90", "90+" }.Select(b =>
-            new AgingBucket(b, rows.Count(r => r.Bucket == b), rows.Where(r => r.Bucket == b).Sum(r => r.Outstanding)))];
-        // RV6 (FIN-F6): buckets, count and amount cover every overdue installment; only the rows are paged (optional).
-        return Result.Success(new OverdueAgingReport(today, buckets, rows.Count, rows.Sum(r => r.Outstanding), rows.ToPagedList(query.Page, query.PageSize)));
-    }
-}
-
 internal sealed class GetRegisterValidator : AbstractValidator<GetRegisterQuery>
 {
     public GetRegisterValidator()
@@ -352,7 +160,7 @@ internal sealed class GetRegisterHandler(FinanceDbContext db, IFundContext fundC
 }
 
 /// <summary>Finance.Dashboard.View - plan §5: balances per fund (cash vs bank, the live <c>Balance</c>), pending approvals,
-/// overdue installments (<see cref="OverdueInstallments"/>), system drafts still awaiting an account, documents needing
+/// system drafts still awaiting an account, documents needing
 /// review, and active accounts not reconciled for more than 30 days (last approved as-of date, else the opening date).</summary>
 internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider)
     : IQueryHandler<GetFinanceDashboardQuery, FinanceDashboard>
@@ -399,27 +207,13 @@ internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundConte
                 Review = g.Count(t => t.NeedsReview && t.Status != TransactionStatus.Rejected && t.Status != TransactionStatus.Cancelled),
             })
             .FirstOrDefaultAsync(ct);
-        SponsorshipOverdueCount overdue = await SponsorshipOverdue.CountAsync(db, fundContext, today, null, ct);
         DateOnly staleBefore = today.AddDays(-30);
 
         return Result.Success(new FinanceDashboard(
             byFund, byFund.Sum(f => f.Cash), byFund.Sum(f => f.Bank), counts?.Pending ?? 0, counts?.PendingAmount ?? 0m,
-            overdue.Count, overdue.Amount, counts?.Drafts ?? 0, counts?.DraftsAmount ?? 0m,
+            counts?.Drafts ?? 0, counts?.DraftsAmount ?? 0m,
             counts?.Review ?? 0,
             [.. accounts.Where(a => a.IsActive && (a.LastReconciled ?? a.OpeningDate) < staleBefore)
-                .Select(a => new StaleAccount(a.Id, a.Number, a.NameAr, a.Type.ToString(), a.LastReconciled))],
-            overdue.SponsorMonths, overdue.SponsorMonthsAmount));
+                .Select(a => new StaleAccount(a.Id, a.Number, a.NameAr, a.Type.ToString(), a.LastReconciled))]));
     }
-}
-
-/// <summary>RV6 (FIN-F6, review decision 5): optional page/pageSize on the report rows - absent means every row.</summary>
-internal sealed class GetSponsorshipReportPagingValidator : AbstractValidator<GetSponsorshipReportQuery>
-{
-    public GetSponsorshipReportPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
-}
-
-/// <summary>RV6 (FIN-F6, review decision 5): optional page/pageSize on the aging rows - absent means every row.</summary>
-internal sealed class GetOverdueAgingPagingValidator : AbstractValidator<GetOverdueAgingQuery>
-{
-    public GetOverdueAgingPagingValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }

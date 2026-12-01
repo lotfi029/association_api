@@ -17,6 +17,9 @@ internal sealed class ProgramIssueReader(InventoryDbContext db) : IProgramIssueR
     public Task<IReadOnlyList<ProgramIssueRef>> GetDonationsAsync(IReadOnlyCollection<Guid> contributionIds, CancellationToken ct = default) =>
         ReadAsync(DonationRefType, contributionIds, ct);
 
+    public Task<IReadOnlyList<ProgramIssueRef>> GetByTypeAsync(string refType, IReadOnlyCollection<Guid> groupIds, CancellationToken ct = default) =>
+        ReadAsync(refType, groupIds, ct);
+
     private async Task<IReadOnlyList<ProgramIssueRef>> ReadAsync(string refType, IReadOnlyCollection<Guid> groupIds, CancellationToken ct)
     {
         if (groupIds.Count == 0)

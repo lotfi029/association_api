@@ -231,6 +231,14 @@ internal static partial class InventoryRoleSeeder
         await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.Inv3ManagerDocumentsV1", "Inventory.Warehouses.OperateAll",
             ["Inventory.Adjustments.Approve", "Inventory.Receipts.OverReceive"],
             "INV3 P3: Adjustments.Approve and Receipts.OverReceive to the roles holding Warehouses.OperateAll", ct);
+        // SPN: the sponsorship engine («الكفالات»). The roles that edit beneficiaries run it day to day: they view, manage,
+        // approve need costs, record payments, prepare orders, export and edit its settings. Payment and order approval go
+        // to FinanceManager (FinanceRoleSeeder's Seed.FinanceRolesV5), never here.
+        await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.SponsorEngineV1", "Inventory.Beneficiaries.Update",
+            ["Beneficiaries.Sponsorships.View", "Beneficiaries.Sponsorships.Manage", "Beneficiaries.SponsorNeeds.Approve",
+             "Beneficiaries.SponsorPayments.Record", "Beneficiaries.SponsorOrders.Prepare", "Beneficiaries.Sponsorships.Export",
+             "Beneficiaries.Sponsorships.Settings"],
+            "SPN: the sponsorship engine to the roles holding Beneficiaries.Update", ct);
         await RemoveInventorySimplifiedPermissionsAsync(db, roleManager, registry, timeProvider, logger, ct);
     }
 

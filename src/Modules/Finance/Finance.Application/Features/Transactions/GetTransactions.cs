@@ -131,7 +131,7 @@ internal sealed class GetTransactionHandler(
             t.SourceSupplierId, Name(supplierNames, t.SourceSupplierId), t.SourceText,
             t.PayeeSupplierId, Name(supplierNames, t.PayeeSupplierId), t.PayeeFamilyId, beneficiary, t.PayeeText,
             t.Reference, t.Notes, t.KitchenId, kitchen, t.SeasonId, season,
-            t.SponsorshipId, t.SourceReceiptId, t.SourcePurchaseOrderId, t.ProductionOrderId, t.ReconciliationId,
+            t.SourceReceiptId, t.SourcePurchaseOrderId, t.ProductionOrderId, t.ReconciliationId,
             t.ReversesTransactionId, Name(numbers, t.ReversesTransactionId), t.ReversedByTransactionId, Name(numbers, t.ReversedByTransactionId), t.ReversalReason,
             t.IsSystemGenerated, t.NeedsReview, t.NeedsReviewReason, t.AttachmentPath is not null, t.AttachmentFileName,
             t.CreatedBy, Name(people, t.CreatedBy), t.CreatedAtUtc, t.SubmittedBy, t.SubmittedAtUtc,
@@ -199,7 +199,7 @@ internal static class TransactionMap
             t.Id, t.Number, t.Type.ToString(), t.Status.ToString(), t.Date, t.Amount,
             t.FundId, Name(funds, t.FundId) ?? string.Empty, t.ToFundId, t.IsInterFund,
             t.AccountId, Name(accounts, t.AccountId), t.FromAccountId, Name(accounts, t.FromAccountId), t.ToAccountId, Name(accounts, t.ToAccountId),
-            t.CategoryId, Name(categories, t.CategoryId), t.KitchenId, t.SeasonId, t.SponsorshipId,
+            t.CategoryId, Name(categories, t.CategoryId), t.KitchenId, t.SeasonId,
             t.IsSystemGenerated, t.NeedsReview, t.ReversesTransactionId, t.ReversedByTransactionId,
             t.CreatedBy, t.CreatedAtUtc, t.ApprovedBy, t.ApprovedAtUtc,
             t.LoanId, Link(loans, t.LoanId)?.Number, Link(loans, t.LoanId)?.BorrowerName, t.SettlesEntryId, t.PayrollPostingId))];

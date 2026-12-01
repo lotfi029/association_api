@@ -292,6 +292,14 @@ internal sealed class MoveBeneficiariesHandler(
     BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IEnumerable<IFamilyRestructureBlockerProbe> probes)
     : ICommandHandler<MoveBeneficiariesCommand, MoveResult>
 {
+    /// <summary>What refuses moving a person out, in this order: lent units he holds (LR R1), a live sponsorship need of his
+    /// own (SPN) - each names the people.</summary>
+    private static readonly (string Code, Func<IEnumerable<string>, Error> Error)[] MoveBlockers =
+    [
+        (FamilyRestructureBlockerCodes.OpenLending, FamilyErrors.HasOpenLendings),
+        (FamilyRestructureBlockerCodes.OpenSponsorshipNeed, FamilyErrors.HasOpenSponsorshipNeeds),
+    ];
+
     public async Task<Result<MoveResult>> HandleAsync(MoveBeneficiariesCommand command, CancellationToken ct = default)
     {
         Guid? existingId = command.Target.ExistingFamilyId;
@@ -393,31 +401,34 @@ internal sealed class MoveBeneficiariesHandler(
         // RVF-LOW (A4): one call per probe for every moved person first; only a probe that finds something is asked again
         // per person, to name the holders.
         List<Guid> movedIds = [.. moved.Select(m => m.Id)];
-        List<IFamilyRestructureBlockerProbe> holding = [];
-        foreach (IFamilyRestructureBlockerProbe probe in probes)
+        foreach ((string code, Func<IEnumerable<string>, Error> error) in MoveBlockers)
         {
-            if ((await probe.CountForMembersAsync(source.Id, movedIds, ct)).Any(b => b.Code == FamilyRestructureBlockerCodes.OpenLending && b.Count > 0))
+            List<IFamilyRestructureBlockerProbe> holding = [];
+            foreach (IFamilyRestructureBlockerProbe probe in probes)
             {
-                holding.Add(probe);
-            }
-        }
-
-        List<string> holders = [];
-        foreach (Beneficiary m in holding.Count == 0 ? Enumerable.Empty<Beneficiary>() : moved)
-        {
-            foreach (IFamilyRestructureBlockerProbe probe in holding)
-            {
-                if ((await probe.CountForMembersAsync(source.Id, [m.Id], ct)).Any(b => b.Code == FamilyRestructureBlockerCodes.OpenLending && b.Count > 0))
+                if ((await probe.CountForMembersAsync(source.Id, movedIds, ct)).Any(b => b.Code == code && b.Count > 0))
                 {
-                    holders.Add(m.FullNameAr);
-                    break;
+                    holding.Add(probe);
                 }
             }
-        }
 
-        if (holders.Count > 0)
-        {
-            return Result.Failure<MoveResult>(FamilyErrors.HasOpenLendings(holders));
+            List<string> holders = [];
+            foreach (Beneficiary m in holding.Count == 0 ? Enumerable.Empty<Beneficiary>() : moved)
+            {
+                foreach (IFamilyRestructureBlockerProbe probe in holding)
+                {
+                    if ((await probe.CountForMembersAsync(source.Id, [m.Id], ct)).Any(b => b.Code == code && b.Count > 0))
+                    {
+                        holders.Add(m.FullNameAr);
+                        break;
+                    }
+                }
+            }
+
+            if (holders.Count > 0)
+            {
+                return Result.Failure<MoveResult>(error(holders));
+            }
         }
 
         // A split's new family: the family-create checks, then its row.

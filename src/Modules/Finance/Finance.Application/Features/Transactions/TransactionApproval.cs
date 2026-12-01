@@ -2,8 +2,6 @@ using BuildingBlocks;
 using BuildingBlocks.Persistence;
 using Finance.Application.Features.Entries;
 using Finance.Application.Features.Loans;
-using Finance.Application.Features.SponsorMonth;
-using Finance.Application.Features.Sponsorships;
 using Finance.Contracts;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
@@ -13,7 +11,6 @@ using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Ledger;
 using Finance.Infrastructure.Settings;
-using Finance.Infrastructure.Sponsorships;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -33,16 +30,15 @@ internal static class TransactionLock
 
 /// <summary>
 /// The one approval path of every money document - income, expense, transfer, adjustment and reversal; the approve
-/// endpoint, sponsorship payments (F5) and the reconciliation adjustment (F7) all come through here. The order is R4/S1:
+/// endpoint and the reconciliation adjustment (F7) all come through here. The order is R4/S1:
 /// <list type="number">
 /// <item><c>FOR UPDATE</c> on the document (R2) - skipped for a new document the caller already owns (N3: the reconciliation
 /// adjustment, serialised by the reconciliation row lock).</item>
 /// <item>fund scope, both sides of a transfer - 404, never 409 for an out-of-scope document;</item>
 /// <item>status PendingApproval - 409 <c>Finance.InvalidTransition</c>;</item>
 /// <item>O3 self-approval - 409 <c>Finance.SelfApproval</c>, only when <c>Finance.RequireDifferentApprover</c> is true;</item>
-/// <item>(F5) the sponsorship installments of a payment or its reversal - S2's order: document → installments → accounts;</item>
 /// <item>(rev. 2) the loan row and its installments of a payout, a collection or the reversal of one - plan §6's order:
-/// document → (sponsorship) → loan → loan installments → accounts; the checks (payout pending, overpay re-check,
+/// document → loan → loan installments → accounts; the checks (payout pending, overpay re-check,
 /// no live collection on a payout reversal) run before anything is posted;</item>
 /// <item><see cref="MoneyLedgerEngine.LockAccountsAsync"/>;</item>
 /// <item>active account and fund - 409 (S1: after the account lock);</item>
@@ -95,52 +91,8 @@ internal static class TransactionApproval
             }
         }
 
-        // F5 (S2): a sponsorship payment, or the reversal of one, locks the sponsorship row and its installments here -
-        // after the document, before the accounts - and plans its FIFO allocation before anything is posted.
-        Guid? sponsorshipId = doc.Type == TransactionType.Income ? doc.SponsorshipId
-            : doc.Type == TransactionType.Reversal && original?.Type == TransactionType.Income ? original.SponsorshipId
-            : null;
-        SponsorshipState? sponsorship = null;
-        PaymentPlan? plan = null;
-        if (sponsorshipId is Guid sid)
-        {
-            sponsorship = await SponsorshipLedger.LockAsync(db, fundContext, sid, ct);
-            if (sponsorship is null)
-            {
-                return Result.Failure<FinancialTransaction>(TransactionErrors.NotFound);
-            }
-
-            if (sponsorship.Sponsorship.IsMonthly)
-            {
-                // SPM (M4, D-15): a Monthly sponsorship's income (a legacy one still pending at cutover) is never allocated:
-                // approved, it counts in the sponsor's balance; its reversal touches no installment.
-                sponsorship = null;
-            }
-            else if (doc.Type == TransactionType.Income)
-            {
-                // BS-A9 (D1): FIFO over every open row - started months first, then the coming ones (an advance). D1b/P2:
-                // an Active open-ended sponsorship grows its schedule ahead to absorb a leftover (60 ahead, 600 rows),
-                // here under the locks already held; then it is planned again. The rest stays plain income.
-                plan = SponsorshipLedger.PlanPayment(sponsorship, doc.Amount);
-                if (plan.Unallocated > 0 && SponsorshipScheduleExtender.ExtendToAbsorb(
-                        db, sponsorship.Sponsorship, sponsorship.Installments, plan.Unallocated, OrganizationCalendar.ToLocalDate(new DateTimeOffset(nowUtc, TimeSpan.Zero))) > 0)
-                {
-                    plan = SponsorshipLedger.PlanPayment(sponsorship, doc.Amount);
-                }
-            }
-        }
-
-        // RVF (H2/H3): the reversal of a monthly-model sponsor payment takes the sponsor key (document → sponsor key → accounts)
-        // and finds the Balance credits that the lost payment would leave unfunded; they are cancelled once approved.
-        List<Domain.Sponsorships.SponsorMonthCredit> sponsorCreditsToCancel = [];
-        if (doc.Type == TransactionType.Reversal && original is { IsSponsorPayment: true, SourceSupplierId: Guid reversedSponsorId })
-        {
-            await SponsorLock.AcquireAsync(db, reversedSponsorId, ct);
-            sponsorCreditsToCancel = await SponsorPaymentReversal.CreditsToCancelAsync(db, reversedSponsorId, original.Id, tracked: true, ct);
-        }
-
         // Rev. 2 (§3.1-3.2): a loan payout or collection, or the reversal of one, locks the loan row and its installments
-        // here - after the document (and the sponsorship branch, exclusive by CK_FinancialTransactions_OneLink), before the
+        // here - after the document, before the
         // accounts - and checks it before anything is posted.
         Guid? loanId = doc.Type is TransactionType.Income or TransactionType.Expense ? doc.LoanId
             : doc.Type == TransactionType.Reversal ? original?.LoanId
@@ -265,28 +217,6 @@ internal static class TransactionApproval
             if (markReversedByResult.IsFailure)
             {
                 return markReversedByResult.Error;
-            }
-        }
-
-
-        foreach (Domain.Sponsorships.SponsorMonthCredit credit in sponsorCreditsToCancel)
-        {
-            Result cancelCreditResult = credit.Cancel(approverId, nowUtc, SponsorPaymentReversal.Note(doc.Number));
-            if (cancelCreditResult.IsFailure)
-            {
-                return cancelCreditResult.Error;
-            }
-        }
-
-        if (sponsorship is not null)
-        {
-            if (plan is not null)
-            {
-                SponsorshipLedger.ApplyPayment(db, sponsorship, doc.Id, plan, OrganizationCalendar.ToLocalDate(new DateTimeOffset(nowUtc, TimeSpan.Zero)), nowUtc);
-            }
-            else if (original is not null)
-            {
-                SponsorshipLedger.Unallocate(sponsorship, original.Id, doc.Id, nowUtc);
             }
         }
 

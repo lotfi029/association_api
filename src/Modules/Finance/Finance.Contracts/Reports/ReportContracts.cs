@@ -77,43 +77,6 @@ public sealed record KitchenReport(
 
 public sealed record GetKitchenReportQuery(DateOnly From, DateOnly To, Guid? KitchenId, Guid? SeasonId) : IQuery<KitchenReport>;
 
-/// <summary>Sponsorships report (FR-46), per sponsorship / sponsor / beneficiary. Every figure comes from
-/// <c>SponsorshipTotalsCalculator</c>; a group sums its sponsorships and recomputes the rate the same way.</summary>
-/// <summary>BS-A8 (review L6): <see cref="StartDate"/>, <see cref="EndDate"/> and <see cref="IsOpenEnded"/> are filled only when
-/// the report is grouped by sponsorship (omitted from the JSON otherwise); the CSV adds them in that grouping.</summary>
-public sealed record SponsorshipReportRow(
-    Guid Id, string NameAr, int Sponsorships, decimal Expected, decimal DueToDate, decimal Received, decimal Remaining, decimal Overdue,
-    int OverdueCount, decimal Credit, decimal CollectionRate,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? StartDate = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? EndDate = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? IsOpenEnded = null,
-    decimal MonthlyAmount = 0, int MonthlySponsorships = 0);
-
-/// <remarks>SPM (S5): <see cref="SponsorshipReportRow.MonthlyAmount"/> / <see cref="SponsorshipReportRow.MonthlySponsorships"/>
-/// are appended (additive): the Σ monthly amount and the count of the group's Monthly-model sponsorships (their legacy
-/// installment columns stay as they were for converted rows, 0 for new ones).</remarks>
-public sealed record SponsorshipReport(string GroupBy, SponsorshipReportRow Total, IReadOnlyList<SponsorshipReportRow> Rows);
-
-public sealed record GetSponsorshipReportQuery(string? GroupBy, string? Status, Guid? SponsorId, Guid? FamilyId, int? Page = null, int? PageSize = null) : IQuery<SponsorshipReport>;
-
-/// <summary>Overdue aging: open, not fully paid installments past due + the sponsor's grace days, bucketed by days past
-/// that point (1-30 / 31-60 / 61-90 / 90+).</summary>
-/// <summary>One late installment (R-S4). BS-A9: <see cref="SponsorSupplierId"/> and <see cref="SponsorPhone"/> are appended;
-/// <see cref="DueDate"/> is the late month. FIX-S1: a Monthly late sponsor-month is a row of its own with <see cref="Model"/> 2,
-/// <see cref="Month"/> the month, <see cref="DueDate"/> its first day, <see cref="SeqNo"/> 0 and <see cref="Sponsorships"/> the
-/// Monthly sponsorships counting in that month (numbers and families joined with «، »; <see cref="SponsorshipId"/> is the one
-/// sponsorship when there is exactly one, else <see cref="Guid.Empty"/>).</summary>
-public sealed record OverdueInstallmentRow(
-    Guid SponsorshipId, string SponsorshipNumber, string SponsorNameAr, string FamilyNameAr, int SeqNo, DateOnly DueDate, int GraceDays,
-    int DaysOverdue, string Bucket, decimal Outstanding, Guid SponsorSupplierId, string? SponsorPhone, int Model = 1, DateOnly? Month = null,
-    int Sponsorships = 1);
-
-public sealed record AgingBucket(string Bucket, int Count, decimal Amount);
-
-public sealed record OverdueAgingReport(DateOnly AsOf, IReadOnlyList<AgingBucket> Buckets, int Count, decimal Amount, IReadOnlyList<OverdueInstallmentRow> Rows);
-
-public sealed record GetOverdueAgingQuery(Guid? SponsorId, int? Page = null, int? PageSize = null, Guid? FundId = null) : IQuery<OverdueAgingReport>;
-
 /// <summary>The register: every document in any status, with who did what and when.</summary>
 public sealed record RegisterRow(
     Guid Id, string Number, string Type, string Status, DateOnly Date, decimal Amount, string FundNameAr, string? AccountNameAr,
@@ -129,18 +92,9 @@ public sealed record GetRegisterQuery(
 
 public sealed record StaleAccount(Guid AccountId, string Number, string NameAr, string Type, DateOnly? LastReconciled);
 
-/// <summary>The finance dashboard (plan §5). FIX-S1: <see cref="OverdueInstallments"/> / <see cref="OverdueAmount"/> count the
-/// late legacy installments AND the late Monthly sponsor-months; the appended <see cref="OverdueSponsorMonths"/> /
-/// <see cref="OverdueSponsorMonthsAmount"/> are the Monthly part.</summary>
+/// <summary>The finance dashboard (plan §5).</summary>
 public sealed record FinanceDashboard(
     IReadOnlyList<FundBalance> Funds, decimal CashTotal, decimal BankTotal, int PendingApprovals, decimal PendingApprovalsAmount,
-    int OverdueInstallments, decimal OverdueAmount, int DraftsAwaitingAccount, decimal DraftsAwaitingAccountAmount, int NeedsReview,
-    IReadOnlyList<StaleAccount> AccountsNotReconciled, int OverdueSponsorMonths = 0, decimal OverdueSponsorMonthsAmount = 0m);
-
-/// <summary>FIX-S1: the «الكفالات» overdue badge (<c>fOver</c>) - the dashboard tile's figures for a Sponsorships.View caller:
-/// late legacy installments plus late Monthly sponsor-months, fund-scoped.</summary>
-public sealed record SponsorshipOverdueCount(int Count, decimal Amount, int Installments, int SponsorMonths, decimal SponsorMonthsAmount);
-
-public sealed record GetSponsorshipOverdueCountQuery(Guid? FundId = null) : IQuery<SponsorshipOverdueCount>;
+    int DraftsAwaitingAccount, decimal DraftsAwaitingAccountAmount, int NeedsReview, IReadOnlyList<StaleAccount> AccountsNotReconciled);
 
 public sealed record GetFinanceDashboardQuery : IQuery<FinanceDashboard>;

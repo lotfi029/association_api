@@ -5,10 +5,6 @@ namespace Beneficiaries.Domain.Errors;
 /// <summary>FC A2/A3: the case-study data, money, the needs tree and needs.</summary>
 internal static class CaseDataErrors
 {
-    /// <summary>SPM: «+ بند كفالة» names a node that is not under an active root flagged «قابل للكفالة».</summary>
-    public static readonly Error NeedNotSponsorable = Error.Conflict(
-        "Need.NotSponsorable", "Choose a category under a need root marked sponsorable.");
-
     public static readonly Error LookupKindUnknown = Error.NotFound("CaseLookup.KindUnknown", "Unknown lookup list.");
     public static readonly Error LookupNotFound = Error.NotFound("CaseLookup.NotFound", "The list item was not found.");
     public static readonly Error LookupNameTaken = Error.Conflict("CaseLookup.NameTaken", "An item with this name already exists in this list.");

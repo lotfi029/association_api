@@ -14,6 +14,10 @@
     <!-- FAM-A4: publishes FamilyMembersMoved / FamilyMerged, declared by their consumer (Contracts-only; FAM-A0 R6: no cycle). -->
     <ProjectReference Include="..\..\Finance\Finance.Contracts\Finance.Contracts.csproj" />
     <ProjectReference Include="..\..\Inventory\Inventory.Contracts\Inventory.Contracts.csproj" />
+    <!-- SPN: sponsors are suppliers that are not vendors (names, phones, type). -->
+    <ProjectReference Include="..\..\Suppliers\Suppliers.Contracts\Suppliers.Contracts.csproj" />
+    <!-- SPN: the sponsors list's «رعاية المطبخ» flag (ids only). -->
+    <ProjectReference Include="..\..\Kitchen\Kitchen.Contracts\Kitchen.Contracts.csproj" />
     <!-- Own Infrastructure - handlers use BeneficiariesDbContext directly, no repository pattern. -->
     <ProjectReference Include="..\Beneficiaries.Infrastructure\Beneficiaries.Infrastructure.csproj" />
     <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />

@@ -22,6 +22,7 @@ internal static class FinanceRoleSeeder
     private const string SeedMarkerV2 = "Seed.FinanceRolesV2";
     private const string SeedMarkerV3 = "Seed.FinanceRolesV3";
     private const string SeedMarkerV4 = "Seed.FinanceRolesV4";
+    private const string SeedMarkerV5 = "Seed.FinanceRolesV5";
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
@@ -31,6 +32,44 @@ internal static class FinanceRoleSeeder
         await SeedV2Async(db, roleManager, registry, timeProvider, ct);
         await SeedV3Async(db, roleManager, registry, timeProvider, ct);
         await SeedV4Async(db, roleManager, registry, timeProvider, ct);
+        await SeedV5Async(db, roleManager, registry, timeProvider, ct);
+    }
+
+    /// <summary>
+    /// SPN (the sponsorship engine in Beneficiaries), marker <c>Seed.FinanceRolesV5</c>, once: FinanceManager views the
+    /// sponsorships, approves sponsor payments and disbursement orders (maker-checker) and exports; Accountant views and
+    /// records payments. A renamed or deleted role is skipped.
+    /// </summary>
+    private static async Task SeedV5Async(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == SeedMarkerV5, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await roleManager.FindByNameAsync(FinanceRoleNames.FinanceManager) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(
+                db, roleManager,
+                ["Beneficiaries.Sponsorships.View", "Beneficiaries.SponsorPayments.Approve", "Beneficiaries.SponsorOrders.Approve",
+                 "Beneficiaries.Sponsorships.Export"],
+                FinanceRoleNames.FinanceManager, registry, ct);
+        }
+
+        if (await roleManager.FindByNameAsync(FinanceRoleNames.Accountant) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(
+                db, roleManager, ["Beneficiaries.Sponsorships.View", "Beneficiaries.SponsorPayments.Record"],
+                FinanceRoleNames.Accountant, registry, ct);
+        }
+
+        db.Settings.Add(Setting.Seed(
+            SeedMarkerV5, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            "SPN: present means the Finance roles were granted the sponsorship engine permissions once.").ValueOrThrow());
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     /// <summary>
@@ -47,22 +86,11 @@ internal static class FinanceRoleSeeder
             return;
         }
 
+        // SPN: Finance.Programs.* left the catalog with the old programs; the step only writes its marker now (a
+        // fresh database never needs it, an existing one already ran it and SponsorEngineCleanupSeeder removed the names).
+        _ = roleManager;
+        _ = registry;
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
-        if (await roleManager.FindByNameAsync(FinanceRoleNames.FinanceManager) is not null)
-        {
-            await RoleClaimSeeder.SeedRoleAsync(
-                db, roleManager,
-                ["Finance.Programs.View", "Finance.Programs.Manage", "Finance.Programs.Enroll", "Finance.Programs.Orders", "Finance.Programs.Approve"],
-                FinanceRoleNames.FinanceManager, registry, ct);
-        }
-
-        if (await roleManager.FindByNameAsync(FinanceRoleNames.Accountant) is not null)
-        {
-            await RoleClaimSeeder.SeedRoleAsync(
-                db, roleManager, ["Finance.Programs.View", "Finance.Programs.Enroll", "Finance.Programs.Orders"],
-                FinanceRoleNames.Accountant, registry, ct);
-        }
-
         db.Settings.Add(Setting.Seed(
             SeedMarkerV4, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
             "SE-1: present means the Finance roles were granted Finance.Programs.* once.").ValueOrThrow());
@@ -198,7 +226,7 @@ internal static class FinanceRoleSeeder
 
     /// <summary>
     /// Plan §4: all 8 Views, plus <c>Funds.AllFunds</c>, <c>Transactions.Create/Submit/Cancel/Reverse</c>,
-    /// <c>Sponsorships.Manage/RecordPayment</c>, <c>Reconciliation.Prepare</c> and <c>Reports.Export</c> = 17. Not the approve
+    /// <c>Reconciliation.Prepare</c> and <c>Reports.Export</c> = 14 (17 before SPN removed the three sponsorship names). Not the approve
     /// permissions, nor account, fund or category management. Bare strings - the same documented exception as
     /// <see cref="KitchenRoleSeeder"/>'s Cook list: <c>Hr.Infrastructure</c> cannot reference <c>Finance.Contracts</c>.
     /// <see cref="RoleClaimSeeder.SeedRoleAsync"/>'s <c>registry.Exists</c> check catches a typo.
@@ -209,7 +237,6 @@ internal static class FinanceRoleSeeder
         "Finance.Accounts.View",
         "Finance.Categories.View",
         "Finance.Transactions.View",
-        "Finance.Sponsorships.View",
         "Finance.Reconciliation.View",
         "Finance.Reports.View",
         "Finance.Dashboard.View",
@@ -218,8 +245,6 @@ internal static class FinanceRoleSeeder
         "Finance.Transactions.Submit",
         "Finance.Transactions.Cancel",
         "Finance.Transactions.Reverse",
-        "Finance.Sponsorships.Manage",
-        "Finance.Sponsorships.RecordPayment",
         "Finance.Reconciliation.Prepare",
         "Finance.Reports.Export",
     ];

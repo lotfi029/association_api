@@ -1,6 +1,5 @@
 using System.Collections.Frozen;
 using Finance.Domain.Enums;
-using Finance.Domain.Sponsorships;
 
 namespace Finance.Infrastructure.Endpoints;
 
@@ -37,15 +36,6 @@ internal static class FinanceEnumLabels
         [PaymentMethod.Cheque] = "شيك",
         [PaymentMethod.Card] = "بطاقة",
         [PaymentMethod.MobileWallet] = "محفظة / إنستاباي",
-        // sponsorshipStatus
-        [SponsorshipStatus.Draft] = "مسودة",
-        [SponsorshipStatus.Active] = "نشطة",
-        [SponsorshipStatus.Suspended] = "موقوفة",
-        [SponsorshipStatus.Completed] = "مكتملة",
-        [SponsorshipStatus.Cancelled] = "ملغاة",
-        // sponsorshipModel (FIX-S1: the R-S2 / R-S4 «النظام» column)
-        [SponsorshipModel.Legacy] = "سجل قديم",
-        [SponsorshipModel.Monthly] = "شهرية",
         // reconciliationKind
         [ReconciliationKind.CashCount] = "جرد نقدية",
         [ReconciliationKind.BankStatement] = "كشف حساب بنكي",
