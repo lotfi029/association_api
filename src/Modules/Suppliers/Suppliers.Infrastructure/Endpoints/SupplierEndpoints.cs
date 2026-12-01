@@ -38,6 +38,8 @@ internal sealed class SupplierEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequireAnyPermission(
             SuppliersPermissions.Suppliers.View, KitchenPermissions.Store.View,
+            // KD-3: the kitchen picks the vendor when it approves its own purchase order.
+            KitchenPermissions.Purchases.Approve,
             // Finance F6: the vendor/payee picker on an expense and (SPN) the sponsor picker on a sponsorship - the lookup's
             // four fields only; the full record (phones, tax numbers) stays behind Suppliers.View.
             FinancePermissions.Transactions.Create, global::Beneficiaries.Contracts.BeneficiariesPermissions.Sponsorships.View);
