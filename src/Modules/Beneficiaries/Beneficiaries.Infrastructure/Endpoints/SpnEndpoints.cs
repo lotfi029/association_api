@@ -7,6 +7,7 @@ using BuildingBlocks.Web.Results;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Net.Http.Headers;
 using SharedKernel;
 
 namespace Beneficiaries.Infrastructure.Endpoints;
@@ -36,6 +37,7 @@ internal sealed class SpnEndpoints : IEndpoint
         MapSponsorships(spn);
         MapPayments(spn);
         MapOrders(spn);
+        MapReports(spn);
     }
 
     private static IResult Ok<T>(Result<T> result) => result.Match(v => Results.Ok(v), r => r.ToProblem());
@@ -303,5 +305,84 @@ internal sealed class SpnEndpoints : IEndpoint
         spn.MapGet("/orders/{id:guid}", async (Guid id, IQueryHandler<GetSpnOrderQuery, SpnOrderDetail> h, CancellationToken ct) =>
             Ok(await h.HandleAsync(new GetSpnOrderQuery(id), ct)))
             .RequirePermission(View);
+    }
+    /// <summary>Phase 6: the dashboard and the reports. Each report answers JSON, or a file with <c>?format=csv|xlsx|pdf|docx</c>
+    /// (the file needs Sponsorships.Export, checked by the export handler before any read).</summary>
+    private static void MapReports(RouteGroupBuilder spn)
+    {
+        spn.MapGet("/dashboard", async (IQueryHandler<GetSpnDashboardQuery, SpnDashboard> h, IQueryHandler<ExportSpnReportQuery, SpnExportFile> export,
+            HttpContext http, CancellationToken ct, string? filter = null, int? days = null, Guid? fundId = null, string? format = null) =>
+            await Report(http, h, export, new GetSpnDashboardQuery(filter, days, fundId), format, ct))
+            .RequirePermission(View);
+
+        spn.MapGet("/reports/sponsorships/{id:guid}", async (Guid id, IQueryHandler<GetSpnSponsorshipReportQuery, SpnSponsorshipReport> h,
+            IQueryHandler<ExportSpnReportQuery, SpnExportFile> export, HttpContext http, CancellationToken ct,
+            DateOnly? from = null, DateOnly? to = null, string? format = null) =>
+            await Report(http, h, export, new GetSpnSponsorshipReportQuery(id, from, to), format, ct))
+            .RequirePermission(View);
+
+        spn.MapGet("/reports/sponsors/{supplierId:guid}", async (Guid supplierId, IQueryHandler<GetSpnSponsorReportQuery, SpnSponsorReport> h,
+            IQueryHandler<ExportSpnReportQuery, SpnExportFile> export, HttpContext http, CancellationToken ct,
+            DateOnly? from = null, DateOnly? to = null, bool hideNames = false, string? format = null) =>
+            await Report(http, h, export, new GetSpnSponsorReportQuery(supplierId, from, to, hideNames), format, ct))
+            .RequirePermission(View);
+
+        spn.MapGet("/reports/families/{familyId:guid}", async (Guid familyId, IQueryHandler<GetSpnFamilyReportQuery, SpnFamilyReport> h,
+            IQueryHandler<ExportSpnReportQuery, SpnExportFile> export, HttpContext http, CancellationToken ct,
+            DateOnly? from = null, DateOnly? to = null, string? format = null) =>
+            await Report(http, h, export, new GetSpnFamilyReportQuery(familyId, from, to), format, ct))
+            .RequirePermission(View);
+
+        spn.MapGet("/reports/overall", async (IQueryHandler<GetSpnOverallReportQuery, SpnOverallReport> h,
+            IQueryHandler<ExportSpnReportQuery, SpnExportFile> export, HttpContext http, CancellationToken ct,
+            DateOnly? from = null, DateOnly? to = null, Guid? fundId = null, int? months = null, string? format = null) =>
+            await Report(http, h, export, new GetSpnOverallReportQuery(from, to, fundId, months), format, ct))
+            .RequirePermission(View);
+
+        // familyIds: a comma list (beneficiaries=selected).
+        spn.MapGet("/sponsor-statement", async (IQueryHandler<GetSpnSponsorStatementQuery, SpnSponsorStatement> h,
+            IQueryHandler<ExportSpnReportQuery, SpnExportFile> export, HttpContext http, CancellationToken ct,
+            Guid? memberId = null, Guid? sponsorshipId = null, string? beneficiaries = null, string? familyIds = null,
+            DateOnly? from = null, DateOnly? to = null, bool hideNames = false, string? format = null) =>
+        {
+            List<Guid> ids = [];
+            foreach (string part in (familyIds ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (!Guid.TryParse(part, out Guid g))
+                {
+                    return Results.Problem(statusCode: 400, title: "Spn.FamilyIdsInvalid", detail: "قائمة الأسر غير صحيحة.");
+                }
+
+                ids.Add(g);
+            }
+
+            return await Report(http, h, export,
+                new GetSpnSponsorStatementQuery(memberId, sponsorshipId, beneficiaries, ids.Count == 0 ? null : ids, from, to, hideNames), format, ct);
+        }).RequirePermission(View);
+    }
+
+    private static async Task<IResult> Report<TQuery, TReport>(
+        HttpContext http, IQueryHandler<TQuery, TReport> handler, IQueryHandler<ExportSpnReportQuery, SpnExportFile> export, TQuery query,
+        string? format, CancellationToken ct)
+        where TQuery : IQuery<TReport>
+    {
+        if (string.IsNullOrWhiteSpace(format))
+        {
+            return Ok(await handler.HandleAsync(query, ct));
+        }
+
+        Result<SpnExportFile> file = await export.HandleAsync(new ExportSpnReportQuery(query!, format), ct);
+        if (file.IsFailure)
+        {
+            return file.ToProblem();
+        }
+
+        var disposition = new ContentDispositionHeaderValue("attachment");
+        disposition.SetHttpFileName(file.Value!.FileName);
+        http.Response.Headers.ContentDisposition = disposition.ToString();
+        http.Response.Headers.CacheControl = "no-store";
+        http.Response.Headers.Pragma = "no-cache";
+        http.Response.Headers.XContentTypeOptions = "nosniff";
+        return Results.File(file.Value.Content, file.Value.ContentType);
     }
 }

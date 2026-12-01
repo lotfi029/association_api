@@ -83,6 +83,7 @@ internal static class SponsorErrors
 
     public static readonly Error RangeInvalid = Error.BadRequest("Spn.RangeInvalid", "The date range is not valid (at most 2 years).");
     public static readonly Error FormatInvalid = Error.BadRequest("Spn.FormatInvalid", "The format must be xlsx, pdf, docx or csv.");
+    public static readonly Error ExportNotPermitted = Error.Forbidden("Report.ExportNotPermitted", "You do not hold permission to export this report.");
     public static readonly Error FamilyHasSponsorNeeds = Error.Conflict("Spn.FamilyHasSponsorNeeds", "The family has sponsorship needs.");
     public static readonly Error FamilyHasLiveAssignments = Error.Conflict("Spn.FamilyHasLiveAssignments", "The family has needs assigned to a sponsorship - end them first.");
 }

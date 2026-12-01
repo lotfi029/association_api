@@ -297,3 +297,105 @@ public sealed record GetSpnOrderQuery(Guid Id) : IQuery<SpnOrderDetail>;
 public sealed record SpnProofFile(string FileName, string ContentType, string FullPath);
 
 public sealed record GetSpnOrderLineProofQuery(Guid OrderId, Guid LineId) : IQuery<SpnProofFile>;
+
+// ---------- dashboard and reports (phase 6) ----------
+
+/// <summary>One sponsorship on the dashboard, as of today: Required / Collected / Late come from its sponsors' dues and
+/// approved payments (oldest due first); the next due is the earliest due after today.</summary>
+public sealed record SpnDashboardRow(
+    Guid SponsorshipId, string Number, string NameAr, string Type, string Status, Guid FundId, string? FundNameAr, int Families, int ActiveNeeds,
+    decimal Required, decimal Collected, decimal Late, int LateCount, DateOnly? NextDueOn, decimal? NextDueAmount);
+
+/// <summary>The sponsorships dashboard. <see cref="Filter"/>: current (every live sponsorship), upcoming (a due in the next
+/// <see cref="Days"/> days), late (a late sponsor).</summary>
+public sealed record SpnDashboard(
+    DateOnly Today, string Filter, int Days, int Sponsorships, decimal Required, decimal Collected, decimal Late, decimal Upcoming,
+    int PendingApprovals, int UnassignedNeeds, int PendingPayments, int OpenOrders, IReadOnlyList<SpnDashboardRow> Rows);
+
+public sealed record GetSpnDashboardQuery(string? Filter, int? Days, Guid? FundId) : IQuery<SpnDashboard>;
+
+public sealed record SpnReportMember(
+    Guid MemberId, string? SponsorNameAr, string Share, string Status, decimal Required, decimal Paid, decimal Late, decimal Advance, decimal Balance);
+
+/// <summary>One need of a sponsorship in the range: its dues, and what was spent on it (executed orders in the range).</summary>
+public sealed record SpnReportNeedRow(
+    Guid FamilyId, string FamilyNumber, string FamilyNameAr, Guid NeedId, string NeedNumber, string TitleAr, string Nature, decimal Due,
+    decimal SpentCash, decimal GoodsQuantity, decimal GoodsValue);
+
+/// <summary>A sponsorship over a range. Required = the dues in the range; Collected = approved payments dated in the range;
+/// Spent = executed orders in the range; Deficit = max(0, Required − Collected).</summary>
+public sealed record SpnSponsorshipReport(
+    DateOnly From, DateOnly To, Guid SponsorshipId, string Number, string NameAr, string Type, string Status, Guid FundId, string? FundNameAr,
+    decimal Required, decimal Collected, decimal SpentCash, decimal SpentGoodsValue, decimal FundBalance, decimal Deficit,
+    IReadOnlyList<SpnReportMember> Members, IReadOnlyList<SpnReportNeedRow> Needs);
+
+public sealed record GetSpnSponsorshipReportQuery(Guid SponsorshipId, DateOnly? From, DateOnly? To) : IQuery<SpnSponsorshipReport>;
+
+public sealed record SpnSponsorMonth(string Month, decimal Required, decimal Paid, decimal Late);
+
+/// <summary>A family a sponsor pays for. With HideNames the label is «أسرة n» and no id is sent.</summary>
+public sealed record SpnSponsorFamily(Guid? FamilyId, string Label, string? FamilyNumber, string SponsorshipNumber, int Needs, decimal Due);
+
+/// <summary>Everything one sponsor (a supplier) owes and paid across his sponsorships, in a range.</summary>
+public sealed record SpnSponsorReport(
+    Guid SupplierId, string? SponsorNameAr, DateOnly From, DateOnly To, bool HideNames, decimal Required, decimal Paid, decimal Late,
+    decimal Advance, IReadOnlyList<SpnSponsorMonth> Months, IReadOnlyList<SpnSponsorFamily> Families, IReadOnlyList<SpnStatementDue> Dues,
+    IReadOnlyList<SpnStatementPayment> Payments);
+
+public sealed record GetSpnSponsorReportQuery(Guid SupplierId, DateOnly? From, DateOnly? To, bool HideNames) : IQuery<SpnSponsorReport>;
+
+/// <summary>One need of a family in a range: what was due, what reached the family (executed orders delivered or pending),
+/// and what is not covered by any sponsorship.</summary>
+public sealed record SpnFamilyNeedRow(
+    Guid NeedId, string NeedNumber, string TitleAr, string Nature, string Status, string? BeneficiaryNameAr, string? SponsorshipNumber,
+    string? SponsorNameAr, decimal Due, decimal ReceivedCash, decimal ReceivedGoodsQuantity, decimal ReceivedGoodsValue, decimal Uncovered);
+
+public sealed record SpnFamilyReport(
+    Guid FamilyId, string FamilyNumber, string FamilyNameAr, DateOnly From, DateOnly To, decimal Due, decimal Received, decimal Uncovered,
+    IReadOnlyList<SpnFamilyNeedRow> Needs);
+
+public sealed record GetSpnFamilyReportQuery(Guid FamilyId, DateOnly? From, DateOnly? To) : IQuery<SpnFamilyReport>;
+
+public sealed record SpnOverallFund(
+    Guid FundId, string? FundNameAr, int Sponsorships, decimal Required, decimal Collected, decimal Late, decimal SpentCash, decimal Balance);
+
+public sealed record SpnTopSponsor(Guid SupplierId, string? NameAr, decimal Paid, decimal Late);
+
+public sealed record SpnForecastMonth(string Month, decimal Due);
+
+/// <summary>The whole engine in a range: money in and out, funds, the top 10 sponsors, the coming months' dues and the
+/// approved needs no sponsorship covers (the first 50).</summary>
+public sealed record SpnOverallReport(
+    DateOnly From, DateOnly To, decimal Required, decimal Collected, decimal CollectionRate, decimal Late, decimal SpentCash,
+    decimal SpentGoodsValue, int ActiveSponsorships, int SponsoredFamilies, int UnsponsoredNeeds, IReadOnlyList<SpnOverallFund> Funds,
+    IReadOnlyList<SpnTopSponsor> TopSponsors, IReadOnlyList<SpnForecastMonth> Forecast, IReadOnlyList<SpnNeedSummary> Unsponsored);
+
+public sealed record GetSpnOverallReportQuery(DateOnly? From, DateOnly? To, Guid? FundId, int? Months) : IQuery<SpnOverallReport>;
+
+/// <summary>One line of a sponsor statement: a need (or a Fixed amount) and its price in the range, × occurrences.</summary>
+public sealed record SpnStatementLine(
+    Guid? FamilyId, string FamilyLabel, string? NeedNumber, string TitleAr, decimal? Quantity, decimal? UnitPrice, decimal Amount, int Occurrences);
+
+public sealed record SpnStatementMember(
+    Guid MemberId, string? SponsorNameAr, string Share, Guid SponsorshipId, string SponsorshipNumber, string SponsorshipNameAr,
+    decimal? FixedAmount, decimal Total, IReadOnlyList<SpnStatementLine> Lines);
+
+/// <summary>A change the sponsor is told about: Kind Added, Ended, CostChanged, AmountChanged.</summary>
+public sealed record SpnStatementChange(string Kind, string TextAr, DateOnly On, decimal? Old, decimal? New, string? Reason);
+
+public sealed record SpnSponsorStatement(
+    DateOnly From, DateOnly To, DateOnly PreviousFrom, bool HideNames, decimal Total, IReadOnlyList<SpnStatementMember> Members,
+    IReadOnlyList<SpnStatementChange> Changes);
+
+/// <summary>The statement sent to a sponsor (<see cref="MemberId"/>) or to every sponsor of a sponsorship. Beneficiaries:
+/// current (assignments live at the end of the range, default), selected (<see cref="FamilyIds"/>), all (every assignment in the
+/// range). Default range: the coming month.</summary>
+public sealed record GetSpnSponsorStatementQuery(
+    Guid? MemberId, Guid? SponsorshipId, string? Beneficiaries, IReadOnlyList<Guid>? FamilyIds, DateOnly? From, DateOnly? To, bool HideNames)
+    : IQuery<SpnSponsorStatement>;
+
+/// <summary>A report as a file: <see cref="Report"/> is one of the five report queries above; Format csv | pdf | docx (xlsx is
+/// the csv turned into a sheet on the way out).</summary>
+public sealed record ExportSpnReportQuery(object Report, string Format) : IQuery<SpnExportFile>;
+
+public sealed record SpnExportFile(byte[] Content, string ContentType, string FileName);
