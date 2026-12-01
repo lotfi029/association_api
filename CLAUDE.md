@@ -6021,3 +6021,9 @@ Owner decisions 2026-12-01 (plan doc «Kitchen as an independent department — 
   holder of Manage alone. A manual PO keeps one step on Manage. FinanceApprove also reads every kitchen-raised PO. Every
   open-PO status list includes 7 (`PurchaseOrderStatuses.Open`). Catalog 207. Migration `KD3KitchenApprovedPurchaseOrder`.
   Proofs send kitchen POs through `kv2lib.kitchenApproveAndSend`.
+- **KD-4 - the kitchen receives its own PO: `POST /api/kitchen/purchase-orders/{id}/receive`** (`Kitchen.Purchases.Receive`,
+  JSON or multipart `payload` + optional `file`). One PR with the real price per line and the invoice as a Proof attachment,
+  through `IKitchenStockPosting.ReceivePurchaseAsync` (PO row `FOR UPDATE`; the PO must be the kitchen store's and Sent /
+  PartiallyReceived; `DocumentPosting` runs every Inventory receipt rule). The kitchen is read from the PO's warehouse
+  (`WarehouseRef.KitchenId`) - never from `KitchenSite.StoreWarehouseId`, which is only a cache and may be null. Line
+  attribution and readiness stay with the `PurchaseOrderReceived` inbox handler.

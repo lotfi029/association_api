@@ -20303,3 +20303,18 @@ the request named; a KitchenManager's send → 403; finance (a FinanceManager-on
 `sentByEmployeeId` = them; the same person on both steps → 409 SameApprover; a manual PO → 409 NotKitchenRaised and sends in
 one step. Regressions: kd 4/4, k3-k10, kfix, kr, kw, kz, rv all pass (K6.7 and RV2.4 now approve through both steps); inv3
 docs/rv pass; webaf AF-2.2 fails on "no template under kind=Stock" - unrelated (ITEM-ATTR made every item stockable).
+
+## KD-4 — the kitchen receives its own purchase order (2026-12-01)
+
+`POST /api/kitchen/purchase-orders/{id}/receive` (`Kitchen.Purchases.Receive`): JSON `{lines:[{purchaseOrderLineId, qty, rate}],
+notes}`, or multipart with `payload` (that JSON) and an optional `file` (the supplier's invoice; PDF / JPG / PNG ≤ 10 MB,
+magic bytes checked). The kitchen comes from the PO's warehouse (`IWarehouseDirectory`, kind Kitchen) → kitchen write scope
+(404 / 409 inactive) → file size (400 `Supply.PurchaseFileTooLarge`) → readiness lock → `IKitchenStockPosting.ReceivePurchaseAsync`:
+PO row `FOR UPDATE`, the PO must be the kitchen store's, Sent or PartiallyReceived, with a supplier (409
+`KitchenStock.PurchaseNotReceivable`); one PR with the real price per line, the invoice as a Proof attachment, created and
+submitted through `DocumentPosting` (Inventory's own rules: lines on the order, no over-receive, `PurchaseOrderReceived` +
+`VendorReceiptConfirmed`). Line attribution stays the inbox's job. 3 resx codes. KD.4: a Cook of another kitchen → 404; a
+kitchen-approved (not sent) PO → 409 PurchaseNotReceivable; a manual PO → 404; a non-PNG `.png` → 400
+Doc.AttachmentContentMismatch; the KitchenManager receives half at 121.5 with a PNG → PR Submitted into the store with
+`Proof:فاتورة.png`, the PO PartiallyReceived; receiving the full quantity again → 409. Regressions: kd 5/5, k6, k7, kw, rv
+pass; inv3 docs, rv pass.

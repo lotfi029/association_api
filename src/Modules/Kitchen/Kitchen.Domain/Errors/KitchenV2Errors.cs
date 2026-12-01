@@ -78,6 +78,8 @@ internal static class SupplyErrors
     public static readonly Error NothingToRequest = Error.Conflict("Supply.NothingToRequest", "Nothing is missing for this line.");
     public static readonly Error StoreMissing = Error.Conflict("KitchenStock.StoreMissing", "The kitchen has no kitchen store warehouse.");
     public static readonly Error TransferNotFound = Error.NotFound("Supply.TransferNotFound", "Kitchen transfer not found.");
+    public static readonly Error PurchaseOrderNotFound = Error.NotFound("Supply.PurchaseOrderNotFound", "Purchase order not found, or it is not for one of your kitchens.");
+    public static readonly Error PurchaseFileTooLarge = Error.BadRequest("Supply.PurchaseFileTooLarge", "The receipt file is larger than 10 MB.");
 }
 
 internal static class KitchenReturnErrors

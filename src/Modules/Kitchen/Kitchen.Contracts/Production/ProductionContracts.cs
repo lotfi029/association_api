@@ -153,6 +153,16 @@ public sealed record ReceiveKitchenTransferCommand(Guid DocumentId, IReadOnlyLis
 
 public sealed record ReceiveTransferLine(Guid DocumentLineId, decimal ReceivedQty);
 
+/// <summary>KD-4: the kitchen receives a sent purchase order into its store - the quantity (in the PO line's unit) and the real
+/// price per that unit per PO line; the file (PDF / JPG / PNG ≤ 10 MB) is the supplier's invoice or delivery note.</summary>
+public sealed record ReceiveKitchenPurchaseCommand(
+    Guid PurchaseOrderId, IReadOnlyList<ReceivePurchaseLine> Lines, string? Notes, byte[]? FileContent, string? FileName, bool FileTooLarge)
+    : ICommand<ReceiveTransferResult>;
+
+public sealed record ReceivePurchaseLine(Guid PurchaseOrderLineId, decimal Qty, decimal Rate);
+
+public sealed record ReceivePurchaseRequest(IReadOnlyList<ReceivePurchaseLine> Lines, string? Notes);
+
 public sealed record ReceiveTransferRequest(IReadOnlyList<ReceiveTransferLine>? Lines, string? ShortfallReason);
 
 public sealed record ReceiveTransferResult(Guid DocumentId, string Number, IReadOnlyList<ReceivedTransferItem> Lines);

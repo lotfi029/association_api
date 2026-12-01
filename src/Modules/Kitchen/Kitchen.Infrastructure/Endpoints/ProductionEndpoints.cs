@@ -1,12 +1,17 @@
+using System.Text.Json;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Files;
 using BuildingBlocks.Web.Results;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Json;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Kitchen.Infrastructure.Endpoints;
@@ -120,6 +125,36 @@ internal sealed class ProductionEndpoints : IEndpoint
             CancellationToken ct) =>
             (await handler.HandleAsync(new ReceiveKitchenTransferCommand(docId, r.Lines, r.ShortfallReason), ct)).Match(Results.Ok, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Deliveries.Receive);
+        // KD-4: receive a kitchen purchase order into the store - JSON, or multipart with "payload" (the same JSON) and an
+        // optional "file" (the supplier's invoice, PDF / JPG / PNG, 10 MB).
+        k.MapPost("/purchase-orders/{id:guid}/receive", async (Guid id, HttpRequest http, ICommandHandler<ReceiveKitchenPurchaseCommand, ReceiveTransferResult> handler,
+            CancellationToken ct) =>
+        {
+            ReceivePurchaseRequest? body;
+            byte[]? content = null;
+            string? fileName = null;
+            bool tooLarge = false;
+            JsonSerializerOptions json = http.HttpContext.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
+            if (http.HasFormContentType)
+            {
+                IFormCollection form = await http.ReadFormAsync(ct);
+                string? payload = form["payload"];
+                body = string.IsNullOrWhiteSpace(payload) ? null : JsonSerializer.Deserialize<ReceivePurchaseRequest>(payload, json);
+                if (form.Files.GetFile("file") is { } file)
+                {
+                    content = await BoundedStreamReader.ReadAsync(file.OpenReadStream(), 10L * 1024 * 1024, ct);
+                    tooLarge = content is null;
+                    fileName = file.FileName;
+                }
+            }
+            else
+            {
+                body = await http.ReadFromJsonAsync<ReceivePurchaseRequest>(json, ct);
+            }
+
+            return (await handler.HandleAsync(new ReceiveKitchenPurchaseCommand(id, body?.Lines ?? [], body?.Notes, content, fileName, tooLarge), ct))
+                .Match(Results.Ok, p => p.ToProblem());
+        }).RequirePermission(KitchenPermissions.Purchases.Receive).DisableAntiforgery();
         k.MapGet("/store", async (Guid kitchenId, IQueryHandler<GetKitchenStoreQuery, KitchenStoreView> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetKitchenStoreQuery(kitchenId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Stock.View);

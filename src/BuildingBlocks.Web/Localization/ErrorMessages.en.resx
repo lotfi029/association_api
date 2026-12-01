@@ -3184,4 +3184,13 @@
   <data name="PurchaseOrder.SameApprover" xml:space="preserve">
     <value>The person who approved the order for the kitchen cannot also give the finance approval.</value>
   </data>
+  <data name="KitchenStock.PurchaseNotReceivable" xml:space="preserve">
+    <value>The purchase order is not sent, or it is not delivered to this kitchen's store.</value>
+  </data>
+  <data name="Supply.PurchaseOrderNotFound" xml:space="preserve">
+    <value>Purchase order not found, or it is not for one of your kitchens.</value>
+  </data>
+  <data name="Supply.PurchaseFileTooLarge" xml:space="preserve">
+    <value>The receipt file is larger than 10 MB.</value>
+  </data>
 </root>

@@ -125,6 +125,7 @@ export default async function kd(admin) {
     eq((await api('GET', `/api/kitchen/material-requests?lineId=${line3}`, admin)).length, 0, 'no supply when asked not to');
   });
 
+  let kd3 = null;
   await s.proof('KD.3', 'the kitchen PO takes two approvals: the kitchen (with a vendor), then finance by another person; a manual PO keeps one step', async () => {
     const poId = all.find((k) => k.lineId === l1 && k.sourceWarehouseId === w.main).purchaseOrderId;
     const vendor = await supplier(admin, true);
@@ -149,6 +150,7 @@ export default async function kd(admin) {
     await api('PUT', `/api/inventory/purchase-orders/${poId}/send`, fmT, {}, [200, 204]);
     const sent = await api('GET', `/api/inventory/purchase-orders/${poId}`, admin);
     eq(`${sent.status}|${sent.sentByEmployeeId}`, `Sent|${fm.id}`, 'finance approved = sent');
+    kd3 = { poId, kmT, vendor };
     // The same person can't give both approvals (another request's PO, both steps by the admin).
     const q4 = await kdRequest(admin, w, m, 6000, 'KPROOF KD same approver');
     await api('POST', `/api/kitchen/production-requests/${q4}/approve`, admin, {});
@@ -162,6 +164,49 @@ export default async function kd(admin) {
     await expectError('POST', `/api/inventory/purchase-orders/${manual}/kitchen-approve`, admin, { supplierId: null, lines: null }, 409, 'PurchaseOrder.NotKitchenRaised');
     await api('PUT', `/api/inventory/purchase-orders/${manual}/send`, admin, {}, [200, 204]);
     eq((await api('GET', `/api/inventory/purchase-orders/${manual}`, admin)).status, 'Sent', 'manual PO: one step');
+    kd3.po4 = po4;
+    kd3.manual = manual;
+  });
+
+  await s.proof('KD.4', 'the kitchen receives its sent PO with the real price and the invoice: one submitted PR with a Proof; not sent 409, not a kitchen PO 404, another kitchen 404', async () => {
+    ok(kd3, 'KD.3 ran');
+    const { poId, kmT, po4, manual } = kd3;
+    const po = await api('GET', `/api/inventory/purchase-orders/${poId}`, admin);
+    const pl = po.lines[0];
+    const half = Number((Number(pl.quantity) / 2).toFixed(3));
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 1, 2, 3, 4]);
+    const post = async (token, id, body, file) => {
+      const form = new FormData();
+      form.append('payload', JSON.stringify(body));
+      if (file) form.append('file', new Blob([file], { type: 'image/png' }), 'فاتورة.png');
+      const r = await fetch(`${BASE}/api/kitchen/purchase-orders/${id}/receive`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+      return { status: r.status, body: await r.json().catch(() => null) };
+    };
+    const body = { lines: [{ purchaseOrderLineId: pl.id, qty: half, rate: 121.5 }], notes: 'KPROOF KD receive' };
+    // A Cook staffed elsewhere (holds Purchases.Receive) can't see this kitchen's PO.
+    const cook = await roleOnlyUser(admin, 'Cook', 'kdcook2');
+    const cookT = await userToken(admin, cook);
+    eq((await post(cookT, poId, body)).status, 404, 'another kitchen: 404');
+    // Not sent yet (kitchen-approved only).
+    const po4d = await api('GET', `/api/inventory/purchase-orders/${po4}`, admin);
+    const notSent = await post(kmT, po4, { lines: [{ purchaseOrderLineId: po4d.lines[0].id, qty: 1, rate: 1 }], notes: null });
+    eq(`${notSent.status}|${notSent.body?.title}`, '409|KitchenStock.PurchaseNotReceivable', 'not sent: 409');
+    // A manual PO into a main warehouse is not a kitchen PO.
+    eq((await post(kmT, manual, body)).status, 404, 'manual PO: 404');
+    // Bad file content (a .png that is not a PNG).
+    const bad = await post(kmT, poId, body, new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
+    eq(`${bad.status}|${bad.body?.title}`, '400|Doc.AttachmentContentMismatch', 'bad file: 400');
+    const r = await post(kmT, poId, body, png);
+    eq(r.status, 200, 'received');
+    const doc = await api('GET', `/api/inventory/documents/${r.body.documentId}`, admin);
+    log(`  ${doc.header.number} ${doc.header.status} ${doc.lines[0].qty} @ ${doc.lines[0].rate}; attachments ${doc.attachments.map((a) => `${a.kind}:${a.originalName}`).join(',')}`);
+    eq(`${doc.header.docType}|${doc.header.status}|${doc.header.targetWarehouseId}|${doc.purchaseOrderId}`, `PurchaseReceipt|Submitted|${po.warehouseId}|${poId}`, 'a submitted PR into the kitchen store');
+    ok(near(doc.lines[0].qty, half) && near(doc.lines[0].rate, 121.5), 'quantity and the real price');
+    eq(doc.attachments.map((a) => `${a.kind}|${a.contentType}`).join(','), 'Proof|image/png', 'the invoice is a Proof attachment');
+    await waitFor(async () => (await api('GET', `/api/inventory/purchase-orders/${poId}`, admin)).status === 'PartiallyReceived', 'PO partially received');
+    // Over-receive the rest is refused (the kitchen never holds OverReceive).
+    const over = await post(kmT, poId, { lines: [{ purchaseOrderLineId: pl.id, qty: Number(pl.quantity), rate: 121.5 }], notes: null });
+    eq(over.status, 409, 'over-receive: 409');
   });
 
   return s.results;
