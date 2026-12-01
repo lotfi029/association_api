@@ -6027,3 +6027,12 @@ Owner decisions 2026-12-01 (plan doc «Kitchen as an independent department — 
   PartiallyReceived; `DocumentPosting` runs every Inventory receipt rule). The kitchen is read from the PO's warehouse
   (`WarehouseRef.KitchenId`) - never from `KitchenSite.StoreWarehouseId`, which is only a cache and may be null. Line
   attribution and readiness stay with the `PurchaseOrderReceived` inbox handler.
+
+- **KD-5 - request prices and the cost sheet, one place: `Features/Production/RequestCostSheet.cs`.** An override
+  (`PUT|DELETE /production-requests/{id}/prices/{itemId}`, `Kitchen.Costing.Manage`) is costing only - the materials read and the
+  cost sheet, never a V3 rate, stock value or PO estimate; refused once the request is closed (409 `ProductionRequest.Closed`).
+  The sheet's price order is Override → Invoice (net PO receipt value ÷ qty) → Stock (consumed value ÷ qty) → None; it is built
+  live by `RequestCostSheets.BuildAsync` and frozen once by `TryFreezeAsync` when every line is Produced / ClosedShort /
+  Cancelled (called from `LineClosing.FreezeAsync` and the line cancel - a new path that closes a line calls it too). Money is
+  redacted on read without `Costing.View`. AMS0002: Kitchen non-handler list + `RequestCostSheets.BuildAsync` (the caller loaded
+  the request through `ApplyKitchenScope`, or is a line close that passed its kitchen gate).

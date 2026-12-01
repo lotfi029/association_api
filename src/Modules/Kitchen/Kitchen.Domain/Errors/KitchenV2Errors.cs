@@ -69,6 +69,9 @@ internal static class ProductionRequestErrors
     public static readonly Error SeasonNotActive = Error.Conflict("ProductionRequest.SeasonNotActive", "The season is not active in this kitchen.");
     public static readonly Error NoLines = Error.Conflict("ProductionRequest.NoLines", "The request has no lines.");
     public static readonly Error PeriodInvalid = Error.BadRequest("ProductionRequest.PeriodInvalid", "The production period's end must be on or after its start.");
+    public static readonly Error Closed = Error.Conflict("ProductionRequest.Closed", "The request is closed - its cost sheet is frozen.");
+    public static readonly Error PriceNotFound = Error.NotFound("ProductionRequest.PriceNotFound", "The request has no price of its own for this item.");
+    public static readonly Error PriceItemNotOnRequest = Error.BadRequest("ProductionRequest.PriceItemNotOnRequest", "The item is not a material of this request.");
 }
 
 internal static class SupplyErrors

@@ -51,6 +51,7 @@ internal sealed class CancelProductionLineHandler(
 
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, line.KitchenId, ct);
+        await RequestCostSheets.TryFreezeAsync(db, stock, line.RequestId, now, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

@@ -4,7 +4,7 @@
 import { suite, userToken } from '../proofs/lib.mjs';
 import { roleOnlyUser, supplier } from '../inv3/inv3lib.mjs';
 import { waitFor } from '../proofs/lib.mjs';
-import { acceptanceMeals, addDays, api, eq, expectError, log, ok, opening, world } from './kv2lib.mjs';
+import { acceptanceMeals, addDays, api, eq, expectError, log, ok, opening, sql1, world } from './kv2lib.mjs';
 
 const near = (a, b) => Math.abs(Number(a) - Number(b)) < 0.001;
 const n = (x) => Number(x).toFixed(3);
@@ -207,6 +207,62 @@ export default async function kd(admin) {
     // Over-receive the rest is refused (the kitchen never holds OverReceive).
     const over = await post(kmT, poId, { lines: [{ purchaseOrderLineId: pl.id, qty: Number(pl.quantity), rate: 121.5 }], notes: null });
     eq(over.status, 409, 'over-receive: 409');
+  });
+
+  await s.proof('KD.5', 'a price override is costing only: the materials read and the live cost sheet use it (qty × price per source); remove 204 then 404; once every line closes the sheet freezes and prices are 409', async () => {
+    const q5 = (await api('POST', '/api/kitchen/production-requests', admin, {
+      kitchenId: w.kitchenId, seasonId: null, sponsorSupplierId: null, requestedOn: null, periodFrom: null, periodTo: null, responsibleEmployeeId: null, notes: 'KPROOF KD prices',
+      lines: [{ mealId: m.lentilSoup.id, servings: 10, plannedDate: addDays(0), sponsorSupplierId: null, operationalPlanId: null, recipeVersionId: null }],
+    })).id;
+    const price = (item, body, expected) => api('PUT', `/api/kitchen/production-requests/${q5}/prices/${item}`, admin, body, expected);
+    await price(i.lentils, { price: 44.5, note: 'KPROOF سعر المطبخ' }, [204]);
+    const cook = await roleOnlyUser(admin, 'Cook', 'kdcook');
+    const cookT = await userToken(admin, cook);
+    const cr = await fetch(`${BASE}/api/kitchen/production-requests/${q5}/prices/${i.lentils}`, { method: 'PUT', headers: { Authorization: `Bearer ${cookT}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ price: 1, note: null }) });
+    eq(cr.status, 403, 'Cook: 403');
+    await expectError('PUT', `/api/kitchen/production-requests/${q5}/prices/${i.chicken}`, admin, { price: 10, note: null }, 400, 'ProductionRequest.PriceItemNotOnRequest');
+    const mat = await api('GET', `/api/kitchen/production-requests/${q5}/materials`, admin);
+    const ml = mat.items.find((x) => x.itemId === i.lentils);
+    eq(`${ml.priceSource}|${ml.unitPrice}`, 'Override|44.5', 'materials read uses the override');
+    await api('POST', `/api/kitchen/production-requests/${q5}/approve?supply=false`, admin, {});
+    const line = (await api('GET', `/api/kitchen/production-requests/${q5}`, admin)).lines[0].id;
+    const mr = await api('POST', `/api/kitchen/production-lines/${line}/request-materials`, admin, { sourceWarehouseId: w.main, purchase: false, requestedDeliveryDate: null, notes: null });
+    if (mr.transferDocumentId) {
+      await api('POST', `/api/inventory/stock-transfers/${mr.transferDocumentId}/dispatch`, admin, {});
+      await api('POST', `/api/kitchen/transfers/${mr.transferDocumentId}/receive`, admin, { lines: null, shortfallReason: null });
+    }
+    const day = addDays(0);
+    const run = await api('POST', '/api/kitchen/production-runs', admin, { lineId: line, runDate: null, startAtUtc: `${day}T06:00:00Z`, endAtUtc: `${day}T07:00:00Z`, servings: 6, ingredients: null, notes: null });
+    const live = await api('GET', `/api/kitchen/production-requests/${q5}/cost-sheet`, admin);
+    for (const x of live.items) log(`  ${x.itemNameAr} ${x.qtyUsed} @ ${x.unitPrice} (${x.priceSource}) = ${x.value}; stock ${x.stockValue}`);
+    ok(!live.isFrozen, 'live while the line is open');
+    const len = live.items.find((x) => x.itemId === i.lentils);
+    eq(len.priceSource, 'Override', 'lentils priced by the override');
+    ok(near(len.value, Number(len.qtyUsed) * 44.5), 'value = qty × override');
+    for (const x of live.items.filter((y) => y.itemId !== i.lentils)) {
+      eq(x.priceSource, 'Stock', `${x.itemNameAr} priced at stock`);
+      ok(near(x.value, x.stockValue), `${x.itemNameAr} value = consumed value`);
+    }
+    ok(near(live.totalCost, live.items.reduce((a, x) => a + Number(x.value ?? 0), 0)), 'total = sum of values');
+    ok(near(run.cost, live.items.reduce((a, x) => a + Number(x.stockValue ?? 0), 0)), 'the run keeps its V3 cost');
+    await api('DELETE', `/api/kitchen/production-requests/${q5}/prices/${i.lentils}`, admin, undefined, [204]);
+    await expectError('DELETE', `/api/kitchen/production-requests/${q5}/prices/${i.lentils}`, admin, undefined, 404, 'ProductionRequest.PriceNotFound');
+    await price(i.lentils, { price: 50, note: null }, [204]);
+    const cookSheet = await api('GET', `/api/kitchen/production-requests/${q5}/cost-sheet`, cookT, undefined, [200, 404]);
+    if (cookSheet && cookSheet.items) ok(cookSheet.totalCost === null && cookSheet.items.every((x) => x.value === null && x.unitPrice === null), 'Cook: no money on the sheet');
+    await api('POST', '/api/kitchen/production-runs', admin, { lineId: line, runDate: null, startAtUtc: `${day}T08:00:00Z`, endAtUtc: `${day}T09:00:00Z`, servings: 4, ingredients: null, notes: null });
+    let st = (await api('GET', `/api/kitchen/production-lines/${line}`, admin)).line.status;
+    if (st === 'ToClose') {
+      const c = await api('GET', `/api/kitchen/production-lines/${line}/card`, admin);
+      const dispositions = c.materials.filter((x) => Number(x.retained) > 0).map((x) => ({ itemId: x.itemId, action: 'Return', targetWarehouseId: w.main }));
+      st = (await api('POST', `/api/kitchen/production-lines/${line}/close-out`, admin, { dispositions })).status;
+    }
+    eq(st, 'Produced', 'line produced');
+    const frozen = await api('GET', `/api/kitchen/production-requests/${q5}/cost-sheet`, admin);
+    ok(frozen.isFrozen && frozen.frozenAtUtc, 'the sheet is frozen');
+    eq(`${frozen.items.find((x) => x.itemId === i.lentils).priceSource}|${frozen.items.find((x) => x.itemId === i.lentils).unitPrice}`, 'Override|50', 'frozen with the last override');
+    eq(sql1(`select count(*) from kit."ProductionRequestCostSheets" where "RequestId"='${q5}'`), '1', 'one stored sheet');
+    await expectError('PUT', `/api/kitchen/production-requests/${q5}/prices/${i.lentils}`, admin, { price: 60, note: null }, 409, 'ProductionRequest.Closed');
   });
 
   return s.results;

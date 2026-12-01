@@ -3205,4 +3205,13 @@
   <data name="Supply.PurchaseFileTooLarge" xml:space="preserve">
     <value>ملف الفاتورة أكبر من 10 ميجابايت.</value>
   </data>
+  <data name="ProductionRequest.Closed" xml:space="preserve">
+    <value>الطلب مغلق وكشف تكلفته مُثبّت؛ لا يُعدَّل سعره.</value>
+  </data>
+  <data name="ProductionRequest.PriceNotFound" xml:space="preserve">
+    <value>لا يوجد سعر خاص بالطلب لهذا الصنف.</value>
+  </data>
+  <data name="ProductionRequest.PriceItemNotOnRequest" xml:space="preserve">
+    <value>هذا الصنف ليس من مواد هذا الطلب.</value>
+  </data>
 </root>

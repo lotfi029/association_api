@@ -252,3 +252,23 @@ public sealed record RequestMaterials(
     decimal? ToBuyValue);
 
 public sealed record GetRequestMaterialsQuery(Guid RequestId) : IQuery<RequestMaterials>;
+
+// KD-5: the request's own price per item (costing only) and its cost sheet (live while open, frozen once every line closed).
+public sealed record SetRequestPriceRequest(decimal Price, string? Note);
+
+public sealed record SetRequestPriceCommand(Guid RequestId, Guid ItemId, decimal Price, string? Note) : ICommand;
+
+public sealed record RemoveRequestPriceCommand(Guid RequestId, Guid ItemId) : ICommand;
+
+/// <summary>KD-5: one item of the cost sheet. <c>PriceSource</c>: Override (the request's own price), Invoice (the rate of the
+/// purchase receipts that brought it for this request), Stock (the V3 value it left the store at), None.</summary>
+public sealed record CostSheetItem(
+    Guid ItemId, string? ItemNameAr, decimal QtyUsed, decimal? UnitPrice, string PriceSource, decimal? Value, decimal? StockValue, string? Note);
+
+public sealed record CostSheetMeal(Guid MealId, string? MealNameAr, int Servings, decimal? Cost, decimal? CostPerServing);
+
+public sealed record RequestCostSheet(
+    Guid RequestId, string Number, bool IsFrozen, DateTime? FrozenAtUtc, IReadOnlyList<CostSheetItem> Items, IReadOnlyList<CostSheetMeal> Meals,
+    decimal? TotalCost, int TotalServings, decimal? CostPerServing);
+
+public sealed record GetRequestCostSheetQuery(Guid RequestId) : IQuery<RequestCostSheet>;

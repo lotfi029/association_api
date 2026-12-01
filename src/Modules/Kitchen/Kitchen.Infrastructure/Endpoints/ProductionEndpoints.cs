@@ -39,6 +39,18 @@ internal sealed class ProductionEndpoints : IEndpoint
         k.MapGet("/production-requests/{id:guid}/materials", async (Guid id, IQueryHandler<GetRequestMaterialsQuery, RequestMaterials> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetRequestMaterialsQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
+        // KD-5: the request's own prices and its cost sheet.
+        k.MapPut("/production-requests/{id:guid}/prices/{itemId:guid}", async (Guid id, Guid itemId, SetRequestPriceRequest r,
+            ICommandHandler<SetRequestPriceCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new SetRequestPriceCommand(id, itemId, r.Price, r.Note), ct)).Match(Results.NoContent, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Costing.Manage);
+        k.MapDelete("/production-requests/{id:guid}/prices/{itemId:guid}", async (Guid id, Guid itemId, ICommandHandler<RemoveRequestPriceCommand> handler,
+            CancellationToken ct) =>
+            (await handler.HandleAsync(new RemoveRequestPriceCommand(id, itemId), ct)).Match(Results.NoContent, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Costing.Manage);
+        k.MapGet("/production-requests/{id:guid}/cost-sheet", async (Guid id, IQueryHandler<GetRequestCostSheetQuery, RequestCostSheet> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetRequestCostSheetQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(KitchenPermissions.Production.View);
         k.MapPost("/production-requests", async (CreateProductionRequestCommand command, ICommandHandler<CreateProductionRequestCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/kitchen/production-requests/{id}", new { id }), r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Create);

@@ -20318,3 +20318,20 @@ kitchen-approved (not sent) PO → 409 PurchaseNotReceivable; a manual PO → 40
 Doc.AttachmentContentMismatch; the KitchenManager receives half at 121.5 with a PNG → PR Submitted into the store with
 `Proof:فاتورة.png`, the PO PartiallyReceived; receiving the full quantity again → 409. Regressions: kd 5/5, k6, k7, kw, rv
 pass; inv3 docs, rv pass.
+
+## KD-5 — request price overrides and the frozen cost sheet (2026-12-01)
+
+`PUT|DELETE /api/kitchen/production-requests/{id}/prices/{itemId}` (`Kitchen.Costing.Manage`; price in (0, 10,000,000], note
+≤ 500) set the kitchen's own price for one item of one request (`kit.ProductionRequestPriceOverrides`, one per request + item).
+Scope (404) → kitchen writable → 409 `ProductionRequest.Closed` once the sheet is frozen or the request is finished → 400
+`ProductionRequest.PriceItemNotOnRequest` for an item outside the request's materials; DELETE of a missing one → 404
+`ProductionRequest.PriceNotFound`. **The override is costing only:** the materials read and the cost sheet use it; a run's V3
+cost, stock values and PO estimates never change. `GET /api/kitchen/production-requests/{id}/cost-sheet` (`Production.View`):
+per item the quantity used, the price by source (Override → Invoice = net PO receipt value ÷ qty → Stock = consumed value ÷ qty
+→ None), value = qty × price and the stock value beside it; per meal cost and cost per serving; totals; money null without
+`Costing.View`. `RequestCostSheets.TryFreezeAsync` (after a line freezes in `LineClosing.FreezeAsync`, and after a line cancel)
+stores the sheet JSON once every line is Produced / ClosedShort / Cancelled. KD.5: Admin PUT 204, Cook 403, chicken on a soup
+request 400; materials read `Override|44.5`; after a 6-serving run lentils 0.48 × 44.5 = 21.36 (stock 21.6), onion and oil at
+Stock = their consumed value; the run's cost = Σ stock values; DELETE 204 then 404; after the last 4 servings the line is
+Produced, the sheet frozen with `Override|50`, one stored row, PUT 409 Closed. Regressions: kd 6/6, k6, k7, kw, rv pass; inv3
+docs, rv pass; resx 0 missing; format check clean.

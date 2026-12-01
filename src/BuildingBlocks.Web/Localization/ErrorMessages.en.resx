@@ -3193,4 +3193,13 @@
   <data name="Supply.PurchaseFileTooLarge" xml:space="preserve">
     <value>The receipt file is larger than 10 MB.</value>
   </data>
+  <data name="ProductionRequest.Closed" xml:space="preserve">
+    <value>The request is closed - its cost sheet is frozen.</value>
+  </data>
+  <data name="ProductionRequest.PriceNotFound" xml:space="preserve">
+    <value>The request has no price of its own for this item.</value>
+  </data>
+  <data name="ProductionRequest.PriceItemNotOnRequest" xml:space="preserve">
+    <value>The item is not a material of this request.</value>
+  </data>
 </root>
