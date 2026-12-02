@@ -134,6 +134,9 @@ internal sealed class TransactionCategory : Entity, IAuditable
         /// <summary>«مشتريات المطبخ» - expense, Kitchen fund (D-FIN-20).</summary>
         public const string KitchenPurchases = "KITCHEN-PURCH";
 
+        /// <summary>«تكاليف تشغيل المطبخ» - expense, Kitchen fund: a production request's «تكاليف أخرى» (KOC).</summary>
+        public const string KitchenOperating = "KITCHEN-OTHER";
+
         /// <summary>«مشتريات المخزن» - expense, General fund (O5).</summary>
         public const string StorePurchases = "STORE-PURCH";
 

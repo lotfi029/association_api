@@ -138,6 +138,89 @@ internal sealed class ProductionRequestPriceOverride : Entity, IAuditable
     }
 }
 
+/// <summary>
+/// KOC (owner, 2026-12-02): «تكلفة أخرى» of a production request - labour, gas, transport... a name, a unit amount and a quantity,
+/// on the whole request or on one of its lines. It adds to the request's and its meals' cost (the cost sheet) and is paid from the
+/// Kitchen fund: <see cref="ExpenseId"/> is the id of the Draft expense Finance records for it (pre-assigned here, so a replayed event
+/// finds it). Removing one is a soft remove (BR-007).
+/// </summary>
+internal sealed class ProductionRequestOtherCost : Entity, IAuditable
+{
+    public const int NameMaxLength = 120;
+    public const int NoteMaxLength = 500;
+    public const decimal MaxAmount = 10_000_000m;
+
+    private ProductionRequestOtherCost()
+    {
+    }
+
+    public Guid RequestId { get; private set; }
+    public Guid? LineId { get; private set; }
+    public string NameAr { get; private set; } = string.Empty;
+    public decimal UnitAmount { get; private set; }
+    public decimal Quantity { get; private set; }
+    public decimal Total { get; private set; }
+    public string? Note { get; private set; }
+    public Guid ExpenseId { get; private set; }
+    public Guid? ByEmployeeId { get; private set; }
+    public DateTime AtUtc { get; private set; }
+    public Guid? RemovedByEmployeeId { get; private set; }
+    public DateTime? RemovedAtUtc { get; private set; }
+
+    public static Result<ProductionRequestOtherCost> Create(
+        Guid requestId, Guid? lineId, string nameAr, decimal unitAmount, decimal quantity, string? note, Guid? by, DateTime atUtc)
+    {
+        if (requestId == Guid.Empty || lineId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        ProductionRequestOtherCost c = new() { RequestId = requestId, ExpenseId = Guid.CreateVersion7() };
+        Result set = c.Set(lineId, nameAr, unitAmount, quantity, note, by, atUtc);
+        return set.IsFailure ? set.Error : c;
+    }
+
+    public Result Set(Guid? lineId, string nameAr, decimal unitAmount, decimal quantity, string? note, Guid? by, DateTime atUtc)
+    {
+        if (lineId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
+        decimal total = Math.Round(Math.Round(unitAmount, 2) * Math.Round(quantity, 3), 2);
+        if (nameAr.Trim().Length > NameMaxLength || note is { Length: > NoteMaxLength }
+            || unitAmount <= 0 || unitAmount > MaxAmount || quantity <= 0 || quantity > 1_000_000m || total <= 0 || total > MaxAmount)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        LineId = lineId;
+        NameAr = nameAr.Trim();
+        UnitAmount = Math.Round(unitAmount, 2);
+        Quantity = Math.Round(quantity, 3);
+        Total = total;
+        Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        ByEmployeeId = by;
+        AtUtc = atUtc;
+        return Result.Success();
+    }
+
+    /// <summary>The expense was rejected, cancelled or reversed: the cost is sent to the fund again as a new expense.</summary>
+    public void NewExpense() => ExpenseId = Guid.CreateVersion7();
+
+    public void Remove(Guid? by, DateTime atUtc)
+    {
+        RemovedByEmployeeId = by;
+        RemovedAtUtc = atUtc;
+        SetActive(false);
+    }
+}
+
 /// <summary>KD-5: the cost sheet of a production request, frozen once every line is closed (Produced, ClosedShort or
 /// Cancelled). The JSON is the whole sheet with its money - redacted on read, never stored redacted.</summary>
 internal sealed class ProductionRequestCostSheet

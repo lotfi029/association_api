@@ -20373,3 +20373,22 @@ Development route `POST /api/kitchen/dev/line-transfer`. Expectations moved wher
 (chicken: k6 estimate 54,525 → 9,525; k7 36,350 → 6,350; kd KD.1 chicken «بلا سعر»); KD.8 added (store rate, manual request
 purchase-only, no transfer). kv2 k3 k4 k5 k6 k7 k8 k9 k10 kz kw kfix kr kd rv all pass. Build (0 warnings), format-check,
 check-resx and check-readiness-lock clean.
+
+## KOC — other costs on a production request (2026-12-02)
+
+Owner request: a «تكلفة أخرى» (name, unit amount, quantity) adds to the request's and meal's cost and is paid from the
+Kitchen fund. Migrations `KOCOtherCosts` (Kitchen: `kit.ProductionRequestOtherCosts`; Finance:
+`FinancialTransactions.SourceKitchenCostId`), category `KITCHEN-OTHER` seeded. No new permission (catalog 213).
+
+Live proofs (`node scripts/kproof/kv2/run.mjs koc`, 6/6):
+- KOC.1 a line cost (150 × 2) and a request-wide cost (40 × 2.5) each make a Draft 300 / 100 expense on the Kitchen fund,
+  `KITCHEN-OTHER`, no account yet (psql).
+- KOC.2 the cost sheet: other costs 400, total − materials = 400; rice 300 + 30/40 × 100 = 375, soup 25.
+- KOC.3 an edit to 160 × 2 moves the Draft expense to 320; amount 0 → 400; a line of another request → 400.
+- KOC.4 after Finance submits, an edit is 409; after approval, edit and remove are 409.
+- KOC.5 after a reject, the next edit (40 × 3) sends a new Draft expense of 120; remove cancels it (status 5) and keeps the
+  row inactive (BR-007).
+- KOC.6 the names list suggests both names; a staffed Cook sees the cost with no money and gets 403 on add.
+
+Deviation from the plan, recorded: costs may be added and edited after production (labour is often known later); only a
+cancelled request refuses them. The frozen sheet keeps materials; other costs are overlaid live.

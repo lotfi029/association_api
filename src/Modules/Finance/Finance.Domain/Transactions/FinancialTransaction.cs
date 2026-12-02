@@ -35,6 +35,11 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     {
     }
 
+    private FinancialTransaction(Guid id)
+        : base(id)
+    {
+    }
+
     public string Number { get; private set; } = null!;
     public TransactionType Type { get; private set; }
     public DateOnly Date { get; private set; }
@@ -77,6 +82,9 @@ internal sealed class FinancialTransaction : Entity, IAuditable
 
     public Guid? SourceReceiptId { get; private set; }
     public Guid? SourcePurchaseOrderId { get; private set; }
+
+    /// <summary>KOC: the kitchen «تكلفة أخرى» this system expense pays (its id is the cost's pre-assigned expense id).</summary>
+    public Guid? SourceKitchenCostId { get; private set; }
     public Guid? ProductionOrderId { get; private set; }
     public Guid? ReconciliationId { get; private set; }
     public Guid? ReversesTransactionId { get; private set; }
@@ -201,6 +209,70 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         return t.Created(TransactionStatus.Draft, employeeId: null);
     }
 
+    /// <summary>KOC: the Draft expense a kitchen production request's «تكلفة أخرى» creates on the Kitchen fund. Its id is
+    /// the one the kitchen assigned (idempotency across the outbox); no account yet - the finance manager picks it and
+    /// submits. Amount, kitchen and season stay as the kitchen set them (<see cref="IsKitchenCost"/>).</summary>
+    public static Result<FinancialTransaction> NewKitchenCostDraft(
+        Guid id, string number, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? categoryId, Guid kitchenCostId,
+        Guid kitchenId, Guid? seasonId, string payeeText, string reference, string? notes, string? needsReviewReason)
+    {
+        if (id == Guid.Empty || kitchenCostId == Guid.Empty || kitchenId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        if (amount <= 0)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        Result<FinancialTransaction> created = Base(number, TransactionType.Expense, date, amount, fundId, fundKind, createdBy: null, id: id);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        FinancialTransaction t = created.Value!;
+        t.IsSystemGenerated = true;
+        t.CategoryId = categoryId;
+        t.SourceKitchenCostId = kitchenCostId;
+        t.KitchenId = kitchenId;
+        t.SeasonId = seasonId;
+        t.PayeeText = payeeText;
+        t.Reference = reference;
+        t.Notes = notes;
+        if (needsReviewReason is not null)
+        {
+            t.NeedsReview = true;
+            t.NeedsReviewReason = needsReviewReason;
+        }
+
+        return t.Created(TransactionStatus.Draft, employeeId: null);
+    }
+
+    public bool IsKitchenCost => SourceKitchenCostId is not null;
+
+    /// <summary>KOC: the kitchen changed its cost while the expense is still a Draft - amount and texts follow it.</summary>
+    public Result UpdateKitchenCostDraft(decimal amount, string payeeText, string reference, string? notes)
+    {
+        Result draft = EnsureDraft();
+        if (draft.IsFailure)
+        {
+            return draft.Error;
+        }
+
+        if (!IsKitchenCost || amount <= 0 || amount > MaxAmount)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        Amount = amount;
+        PayeeText = payeeText;
+        Reference = reference;
+        Notes = notes;
+        return Result.Success();
+    }
+
     public static Result<FinancialTransaction> NewTransfer(
         string number, DateOnly date, decimal amount, Guid fromAccountId, Guid fundId, FundKind fundKind, Guid toAccountId,
         Guid toFundId, PaymentMethod? paymentMethod, string? reference, string? notes, Guid createdBy)
@@ -300,7 +372,8 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     }
 
     private static Result<FinancialTransaction> Base(
-        string number, TransactionType type, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? createdBy)
+        string number, TransactionType type, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? createdBy,
+        Guid? id = null)
     {
         if (DomainErrors.Blank(number))
         {
@@ -317,7 +390,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
             return DomainErrors.IdRequired;
         }
 
-        return new FinancialTransaction
+        return new FinancialTransaction(id ?? Guid.CreateVersion7())
         {
             Number = number,
             Type = type,

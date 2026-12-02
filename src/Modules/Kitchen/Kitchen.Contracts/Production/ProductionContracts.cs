@@ -268,6 +268,7 @@ public sealed record GetRequestMaterialsQuery(Guid RequestId) : IQuery<RequestMa
 
 // KD-5: the request's own price per item (costing only) and its cost sheet (live while open, frozen once every line closed).
 public sealed record SetRequestPriceRequest(decimal Price, string? Note);
+public sealed record OtherCostRequest(Guid? LineId, string NameAr, decimal UnitAmount, decimal Quantity, string? Note);
 
 public sealed record SetRequestPriceCommand(Guid RequestId, Guid ItemId, decimal Price, string? Note) : ICommand;
 
@@ -278,11 +279,50 @@ public sealed record RemoveRequestPriceCommand(Guid RequestId, Guid ItemId) : IC
 public sealed record CostSheetItem(
     Guid ItemId, string? ItemNameAr, decimal QtyUsed, decimal? UnitPrice, string PriceSource, decimal? Value, decimal? StockValue, string? Note);
 
-public sealed record CostSheetMeal(Guid MealId, string? MealNameAr, int Servings, decimal? Cost, decimal? CostPerServing);
+/// <summary>KD-5 + KOC: one meal of the sheet. <c>Cost</c> = <c>MaterialsCost</c> + <c>OtherCost</c> (its line costs and its share of the
+/// request-wide ones).</summary>
+public sealed record CostSheetMeal(Guid MealId, string? MealNameAr, int Servings, decimal? Cost, decimal? CostPerServing)
+{
+    public decimal? MaterialsCost { get; init; }
 
+    public decimal? OtherCost { get; init; }
+}
+
+/// <summary>KOC: one «تكلفة أخرى» as the sheet counts it. <c>MealId</c> null = shared across the meals.</summary>
+public sealed record CostSheetOtherCost(Guid Id, string NameAr, Guid? LineId, Guid? MealId, decimal? Total);
+
+/// <summary>KD-5 + KOC. <c>TotalCost</c> = <c>MaterialsCost</c> + <c>OtherCostsTotal</c>. The other costs are always read live, also
+/// on a frozen sheet (a labour cost is often entered after production).</summary>
 public sealed record RequestCostSheet(
     Guid RequestId, string Number, bool IsFrozen, DateTime? FrozenAtUtc, IReadOnlyList<CostSheetItem> Items, IReadOnlyList<CostSheetMeal> Meals,
-    decimal? TotalCost, int TotalServings, decimal? CostPerServing);
+    decimal? TotalCost, int TotalServings, decimal? CostPerServing)
+{
+    public decimal? MaterialsCost { get; init; }
+
+    public decimal? OtherCostsTotal { get; init; }
+
+    public IReadOnlyList<CostSheetOtherCost>? OtherCosts { get; init; }
+}
+
+/// <summary>KOC: a «تكلفة أخرى» of a production request, paid from the Kitchen fund. <c>PaymentStatus</c>: Recording (the Finance draft
+/// is still being created), Draft, PendingApproval, Approved, Rejected, Cancelled, Reversed. Money null without
+/// <c>Kitchen.Costing.View</c>.</summary>
+public sealed record RequestOtherCost(
+    Guid Id, Guid? LineId, string? LineNumber, string? LineNameAr, string NameAr, decimal? UnitAmount, decimal Quantity, decimal? Total, string? Note,
+    Guid ExpenseId, string? ExpenseNumber, string PaymentStatus, bool PaymentNeedsReview, Guid? ByEmployeeId, DateTime AtUtc);
+
+public sealed record GetRequestOtherCostsQuery(Guid RequestId) : IQuery<IReadOnlyList<RequestOtherCost>>;
+
+public sealed record AddRequestOtherCostCommand(Guid RequestId, Guid? LineId, string NameAr, decimal UnitAmount, decimal Quantity, string? Note)
+    : ICommand<Guid>;
+
+public sealed record UpdateRequestOtherCostCommand(
+    Guid RequestId, Guid CostId, Guid? LineId, string NameAr, decimal UnitAmount, decimal Quantity, string? Note) : ICommand;
+
+public sealed record RemoveRequestOtherCostCommand(Guid RequestId, Guid CostId, string? Reason) : ICommand;
+
+/// <summary>KOC: names used before (the add window's suggestions), most used first.</summary>
+public sealed record GetOtherCostNamesQuery(Guid? KitchenId, string? Search) : IQuery<IReadOnlyList<string>>;
 
 public sealed record GetRequestCostSheetQuery(Guid RequestId) : IQuery<RequestCostSheet>;
 

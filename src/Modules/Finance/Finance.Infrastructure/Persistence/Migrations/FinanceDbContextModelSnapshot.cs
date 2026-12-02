@@ -1906,6 +1906,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("SettlesEntryId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("SourceKitchenCostId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("SourcePurchaseOrderId")
                         .HasColumnType("uuid");
 
@@ -1978,6 +1981,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.HasIndex("FundId", "Date");
 
                     b.HasIndex("Status", "Type");
+
+                    b.HasIndex(new[] { "SourceKitchenCostId" }, "IX_FinancialTransactions_SourceKitchenCostId")
+                        .HasFilter("\"SourceKitchenCostId\" IS NOT NULL");
 
                     b.HasIndex(new[] { "ReversesTransactionId" }, "UX_FinancialTransactions_ReversesTransactionId")
                         .IsUnique()

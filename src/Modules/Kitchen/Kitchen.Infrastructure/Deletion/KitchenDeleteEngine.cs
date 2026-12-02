@@ -1,3 +1,5 @@
+using BuildingBlocks.Outbox;
+using Finance.Contracts.Events;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
 using Kitchen.Contracts.Deletion;
@@ -117,6 +119,25 @@ internal static class KitchenDeleteEngine
             }
 
             cancelled.Add(doc.Number);
+        }
+
+        // KOC: every live other cost that goes with this delete cancels its Kitchen-fund draft (Finance refuses nothing here -
+        // an approved payment is flagged for review, never reversed).
+        HashSet<Guid> costIds = plan.Rows.GetValueOrDefault("ProductionRequestOtherCosts") ?? [];
+        if (costIds.Count > 0)
+        {
+            var costs = await db.ProductionRequestOtherCosts.AsNoTracking()
+                .Where(c => costIds.Contains(c.Id) && c.RemovedAtUtc == null)
+                .Join(db.ProductionRequests, c => c.RequestId, r => r.Id, (c, r) => new { c.Id, c.ExpenseId, r.Number })
+                .ToListAsync(ct);
+            foreach (var c in costs)
+            {
+                db.Outbox().Enqueue(new KitchenOtherCostRemoved(Guid.CreateVersion7(), new DateTimeOffset(nowUtc, TimeSpan.Zero), c.Id, c.ExpenseId, c.Number,
+                    why.Length > 450 ? why[..450] : why));
+            }
+
+            // The outbox rows are tracked entities: save them now, before the ChangeTracker.Clear() below drops them.
+            await db.SaveChangesAsync(ct);
         }
 
         foreach ((Guid batch, int qty) in plan.BatchRestores)

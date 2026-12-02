@@ -9,7 +9,16 @@ public interface IKitchenFundReader
     Task<KitchenFundSnapshot?> GetAsync(Guid? kitchenId, Guid? seasonId, CancellationToken ct = default);
 
     Task<IReadOnlyList<KitchenExpenseRef>> GetByReceiptsAsync(IReadOnlyCollection<Guid> receiptIds, CancellationToken ct = default);
+
+    /// <summary>KOC: the expenses of the kitchen's «تكاليف أخرى», by the ids the kitchen assigned. An id with no row yet
+    /// (the outbox hasn't delivered the cost) is simply missing from the answer.</summary>
+    Task<IReadOnlyList<KitchenCostExpenseRef>> GetCostExpensesAsync(IReadOnlyCollection<Guid> expenseIds, CancellationToken ct = default);
 }
+
+/// <summary>KOC: a kitchen cost's expense. Status is the Finance status name; <see cref="Reversed"/> = an approved reversal
+/// exists (so the money came back).</summary>
+public sealed record KitchenCostExpenseRef(
+    Guid Id, string Number, string Status, decimal Amount, bool NeedsReview, bool Reversed, DateTime? ApprovedAtUtc);
 
 public sealed record KitchenFundSnapshot(
     Guid FundId, string FundNameAr, bool IsActive, int AccountCount, decimal Balance,

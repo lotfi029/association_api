@@ -90,6 +90,12 @@ internal sealed class FinancialTransactionConfiguration : IEntityTypeConfigurati
         builder.HasIndex(t => t.SourceReceiptId, "UX_FinancialTransactions_SourceReceiptId")
             .IsUnique().HasFilter("\"SourceReceiptId\" IS NOT NULL");
 
+        // KOC: the kitchen «تكلفة أخرى» a system expense pays. Not unique - a cost whose expense was rejected or reversed
+        // is sent again with a new expense id.
+        builder.Ignore(t => t.IsKitchenCost);
+        builder.HasIndex(t => t.SourceKitchenCostId, "IX_FinancialTransactions_SourceKitchenCostId")
+            .HasFilter("\"SourceKitchenCostId\" IS NOT NULL");
+
         // D-FIN-13: a document is reversed at most once. F3: counted over LIVE reversals only (not Rejected = 4, not
         // Cancelled = 5) - a rejected or cancelled reversal request must not block a new one. The handler checks first
         // under the original's row lock; this is the backstop.
