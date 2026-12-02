@@ -80,7 +80,7 @@ internal sealed class KitchenDevProductionHandler(KitchenDbContext db, IKitchenC
 
             DateOnly date = command.PlannedDate ?? OrganizationCalendar.Today(time);
             Result<ProductionRequest> request = ProductionRequest.Create(
-                await DocumentNumbering.NextAsync(db, "kpq_number_seq", "KPQ", 6, ct), season.KitchenId, season.Id, null, date, date, date, null, "dev fixture", employee);
+                await DocumentNumbering.NextAsync(db, "kpq_number_seq", "KPQ", 6, ct), "تجهيز تجريبي", season.KitchenId, season.Id, null, date, date, date, null, "dev fixture", employee);
             if (request.IsFailure)
             {
                 return request.Error;

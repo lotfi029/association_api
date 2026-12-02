@@ -20,7 +20,12 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
     {
     }
 
+    public const int NameMaxLength = 120;
+
     public string Number { get; private set; } = null!;
+
+    /// <summary>Optional human name (owner, 2026-12-02); a reader shows the meal name when it is null.</summary>
+    public string? NameAr { get; private set; }
     public Guid RequestId { get; private set; }
     public Guid KitchenId { get; private set; }
     public Guid SeasonId { get; private set; }
@@ -51,7 +56,7 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
 
     public static Result<ProductionLine> Create(
         string number, ProductionRequest request, Guid mealId, Guid mealPlanId, Guid? operationalPlanId, Guid? sponsorSupplierId,
-        Guid recipeVersionId, int plannedServings, DateOnly plannedDate)
+        Guid recipeVersionId, int plannedServings, DateOnly plannedDate, string? nameAr = null)
     {
         if (DomainErrors.Blank(number))
         {
@@ -83,8 +88,27 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
             PlannedDate = plannedDate,
             Status = ProductionLineStatus.Draft,
         };
+        Result named = line.Rename(nameAr);
+        if (named.IsFailure)
+        {
+            return named.Error;
+        }
+
         line.AddDomainEvent(new ProductionLineStatusChanged(line.Id, null, ProductionLineStatus.Draft, null, false));
         return line;
+    }
+
+    /// <summary>A label only: allowed in every status (null or blank clears it, the meal name shows).</summary>
+    public Result Rename(string? nameAr)
+    {
+        string? name = string.IsNullOrWhiteSpace(nameAr) ? null : nameAr.Trim();
+        if (name is { Length: > NameMaxLength })
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        NameAr = name;
+        return Result.Success();
     }
 
     public Result UpdateDraft(int plannedServings, DateOnly plannedDate, Guid recipeVersionId)

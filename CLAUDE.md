@@ -6053,3 +6053,16 @@ Owner decisions 2026-12-01 (plan doc «Kitchen as an independent department — 
   `MaterialRequester`) offers no main warehouse: `FromMain` 0, the store's shortfall is bought (purchase-only material request,
   source = the store, `KitchenPurchaseRequested`); `sourceWarehouseId` is ignored. The main → store transfer path stays for
   proofs only through `POST /api/kitchen/dev/line-transfer` (Development, `Kitchens.OperateAll`).
+
+## KD-N (names instead of codes on production requests and lines)
+
+Owner request (2026-12-02). Branch `claude/project-thread-lzq6zx` in both repos; release API and web together. Runner `kv2 kn`.
+
+- **A production request has a required Arabic name** (`ProductionRequests.NameAr`, ≤ 120). Create without one names it
+  after its kitchen and period («<المطبخ> — dd/MM/yyyy» or «… — dd/MM إلى dd/MM»); the update keeps the name when none is
+  sent and refuses a blank one. Migration `KDNames` backfills existing requests with the same rule.
+- **A production line may have its own name** (`ProductionLines.NameAr`, optional, `PUT /production-lines/{id}/name`,
+  `Production.Create`, any status). Reads carry `NameAr`, `RequestNameAr` and `DisplayNameAr` (the line's name, else its
+  meal's). `GET /production-lines/names?ids=` (≤ 200, kitchen scope) resolves names for the web; the request timeline
+  answers the request name and each line event's name.
+- The request list takes `search` (number or name, `LikePattern`).

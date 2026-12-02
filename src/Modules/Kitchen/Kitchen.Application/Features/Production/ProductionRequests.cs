@@ -29,6 +29,7 @@ internal sealed class NewProductionLineValidator : AbstractValidator<NewProducti
     {
         RuleFor(l => l.MealId).NotEmpty().WithMessage("اختر الوجبة.");
         RuleFor(l => l.Servings).InclusiveBetween(1, ProductionRules.MaxServings).WithMessage("عدد الحصص يجب أن يكون عددًا صحيحًا أكبر من صفر.");
+        RuleFor(l => l.NameAr).MaximumLength(ProductionLine.NameMaxLength).WithMessage("اسم البند طويل جدًا (120 حرفًا على الأكثر).");
     }
 }
 
@@ -37,6 +38,7 @@ internal sealed class CreateProductionRequestValidator : AbstractValidator<Creat
     public CreateProductionRequestValidator()
     {
         RuleFor(c => c.KitchenId).NotEmpty().WithMessage("اختر المطبخ.");
+        RuleFor(c => c.NameAr).MaximumLength(ProductionRequest.NameMaxLength).WithMessage("اسم الطلب طويل جدًا (120 حرفًا على الأكثر).");
         RuleFor(c => c.Notes).MaximumLength(1000);
         RuleFor(c => c).Must(c => c.PeriodFrom is null || c.PeriodTo is null || c.PeriodTo >= c.PeriodFrom)
             .WithMessage("نهاية فترة الإنتاج يجب أن تكون في يوم بدايتها أو بعده.");
@@ -71,9 +73,13 @@ internal sealed class CreateProductionRequestHandler(
 
         Guid? employee = ProductionRules.Employee(currentUser);
         DateTime now = time.GetUtcNow().UtcDateTime;
+        DateOnly requestedOn = command.RequestedOn ?? OrganizationCalendar.Today(time);
+        string nameAr = string.IsNullOrWhiteSpace(command.NameAr)
+            ? await RequestNames.DefaultAsync(db, command.KitchenId, requestedOn, command.PeriodFrom, command.PeriodTo, ct)
+            : command.NameAr;
         Result<ProductionRequest> request = ProductionRequest.Create(
-            await DocumentNumbering.NextAsync(db, "kpq_number_seq", "KPQ", 6, ct), command.KitchenId, season.Value, command.SponsorSupplierId,
-            command.RequestedOn ?? OrganizationCalendar.Today(time), command.PeriodFrom, command.PeriodTo, command.ResponsibleEmployeeId, command.Notes, employee);
+            await DocumentNumbering.NextAsync(db, "kpq_number_seq", "KPQ", 6, ct), nameAr, command.KitchenId, season.Value, command.SponsorSupplierId,
+            requestedOn, command.PeriodFrom, command.PeriodTo, command.ResponsibleEmployeeId, command.Notes, employee);
         if (request.IsFailure)
         {
             return request.Error;
@@ -98,6 +104,7 @@ internal sealed class UpdateProductionRequestValidator : AbstractValidator<Updat
 {
     public UpdateProductionRequestValidator()
     {
+        RuleFor(c => c.NameAr).MaximumLength(ProductionRequest.NameMaxLength).WithMessage("اسم الطلب طويل جدًا (120 حرفًا على الأكثر).");
         RuleFor(c => c.Notes).MaximumLength(1000);
         RuleFor(c => c).Must(c => c.PeriodFrom is null || c.PeriodTo is null || c.PeriodTo >= c.PeriodFrom)
             .WithMessage("نهاية فترة الإنتاج يجب أن تكون في يوم بدايتها أو بعده.");
@@ -124,6 +131,15 @@ internal sealed class UpdateProductionRequestHandler(KitchenDbContext db, IKitch
         if (!await Sponsors.IsActiveAsync(suppliers, command.SponsorSupplierId, ct))
         {
             return MealErrors.SponsorNotFound;
+        }
+
+        if (command.NameAr is not null)
+        {
+            Result renamed = request.Rename(command.NameAr);
+            if (renamed.IsFailure)
+            {
+                return renamed;
+            }
         }
 
         Result updated = request.Update(command.SponsorSupplierId, command.RequestedOn, command.PeriodFrom, command.PeriodTo, command.ResponsibleEmployeeId, command.Notes);
@@ -290,12 +306,73 @@ internal sealed class SetLineSponsorHandler(KitchenDbContext db, IKitchenContext
     }
 }
 
+internal sealed class RenameProductionLineValidator : AbstractValidator<RenameProductionLineCommand>
+{
+    public RenameProductionLineValidator() =>
+        RuleFor(c => c.NameAr).MaximumLength(ProductionLine.NameMaxLength).WithMessage("اسم البند طويل جدًا (120 حرفًا على الأكثر).");
+}
+
+/// <summary>A line's own name (any status; empty = the meal's name is shown).</summary>
+internal sealed class RenameProductionLineHandler(KitchenDbContext db, IKitchenContext kitchenContext) : ICommandHandler<RenameProductionLineCommand>
+{
+    public async Task<Result> HandleAsync(RenameProductionLineCommand command, CancellationToken ct = default)
+    {
+        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == command.Id, ct);
+        if (line is null)
+        {
+            return LineErrors.NotFound;
+        }
+
+        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, line.KitchenId, ct);
+        if (scope.IsFailure)
+        {
+            return scope;
+        }
+
+        Result renamed = line.Rename(command.NameAr);
+        if (renamed.IsFailure)
+        {
+            return renamed;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
 // ---------------------------------------------------------------- reads
+
+internal sealed class GetProductionLineNamesValidator : AbstractValidator<GetProductionLineNamesQuery>
+{
+    public GetProductionLineNamesValidator() => RuleFor(q => q.Ids).Must(i => i.Count <= 150).WithMessage("حد أقصى 150 معرّفًا.");
+}
+
+internal sealed class GetProductionLineNamesHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+    : IQueryHandler<GetProductionLineNamesQuery, IReadOnlyList<ProductionLineName>>
+{
+    public async Task<Result<IReadOnlyList<ProductionLineName>>> HandleAsync(GetProductionLineNamesQuery query, CancellationToken ct = default)
+    {
+        List<Guid> ids = [.. query.Ids.Distinct()];
+        var lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(l => ids.Contains(l.Id))
+            .Select(l => new { l.Id, l.Number, l.NameAr, l.MealId, l.RequestId }).ToListAsync(ct);
+        List<Guid> meals = [.. lines.Select(l => l.MealId).Distinct()];
+        List<Guid> requests = [.. lines.Select(l => l.RequestId).Distinct()];
+        Dictionary<Guid, string> mealNames = await db.Meals.AsNoTracking().Where(m => meals.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
+        Dictionary<Guid, string> requestNames = await db.ProductionRequests.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(r => requests.Contains(r.Id))
+            .ToDictionaryAsync(r => r.Id, r => r.NameAr, ct);
+        return lines.OrderBy(l => l.Number, StringComparer.Ordinal)
+            .Select(l => new ProductionLineName(l.Id, l.Number, l.NameAr ?? mealNames.GetValueOrDefault(l.MealId), l.RequestId, requestNames.GetValueOrDefault(l.RequestId)))
+            .ToList();
+    }
+}
 
 internal sealed class GetProductionRequestsValidator : AbstractValidator<GetProductionRequestsQuery>
 {
-    public GetProductionRequestsValidator() =>
+    public GetProductionRequestsValidator()
+    {
         RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out ProductionRequestStatus _)).WithMessage("حالة الطلب غير صالحة.");
+        RuleFor(q => q.Search).MaximumLength(120);
+    }
 }
 
 internal sealed class GetProductionRequestsHandler(KitchenDbContext db, IKitchenContext kitchenContext)
@@ -312,6 +389,11 @@ internal sealed class GetProductionRequestsHandler(KitchenDbContext db, IKitchen
         if (query.SeasonId is { } s)
         {
             requests = requests.Where(r => r.SeasonId == s);
+        }
+
+        if (LikePattern.Contains(query.Search) is { } pattern)
+        {
+            requests = requests.Where(r => EF.Functions.ILike(r.NameAr, pattern, LikePattern.EscapeChar) || EF.Functions.ILike(r.Number, pattern, LikePattern.EscapeChar));
         }
 
         List<ProductionRequestSummary> rows = await RequestReads.SummariesAsync(db, kitchenContext, requests, ct);
@@ -376,7 +458,9 @@ internal static class LineFilters
             string term = query.Search.Trim();
             string pattern = LikePattern.Contains(term)!;
             IQueryable<Guid> meals = db.Meals.Where(m => EF.Functions.ILike(m.NameAr, pattern, LikePattern.EscapeChar)).Select(m => m.Id);
-            lines = lines.Where(l => EF.Functions.ILike(l.Number, pattern, LikePattern.EscapeChar) || meals.Contains(l.MealId));
+            IQueryable<Guid> requests = db.ProductionRequests.Where(r => EF.Functions.ILike(r.NameAr, pattern, LikePattern.EscapeChar)).Select(r => r.Id);
+            lines = lines.Where(l => EF.Functions.ILike(l.Number, pattern, LikePattern.EscapeChar) || meals.Contains(l.MealId)
+                || l.NameAr != null && EF.Functions.ILike(l.NameAr, pattern, LikePattern.EscapeChar) || requests.Contains(l.RequestId));
         }
 
         return lines;
@@ -418,6 +502,19 @@ internal sealed class GetProductionLineFacetsHandler(KitchenDbContext db, IKitch
     }
 }
 
+/// <summary>A request created without a name is named after its kitchen and period («مطبخ X — 01/12 إلى 07/12»).</summary>
+internal static class RequestNames
+{
+    public static async Task<string> DefaultAsync(KitchenDbContext db, Guid kitchenId, DateOnly requestedOn, DateOnly? from, DateOnly? to, CancellationToken ct)
+    {
+        string kitchen = await db.Kitchens.AsNoTracking().Where(k => k.Id == kitchenId).Select(k => k.NameAr).FirstOrDefaultAsync(ct) ?? "طلب إنتاج";
+        DateOnly start = from ?? requestedOn;
+        string period = to is { } end && end != start ? $"{start:dd/MM} إلى {end:dd/MM}" : start.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        string name = $"{kitchen} — {period}";
+        return name.Length <= ProductionRequest.NameMaxLength ? name : name[..ProductionRequest.NameMaxLength];
+    }
+}
+
 internal static class RequestReads
 {
     public static async Task<List<ProductionRequestSummary>> SummariesAsync(
@@ -439,7 +536,7 @@ internal static class RequestReads
             return new ProductionRequestSummary(
                 r.Id, r.Number, r.KitchenId, kitchenNames.GetValueOrDefault(r.KitchenId), r.SeasonId, seasonNames.GetValueOrDefault(r.SeasonId), r.SponsorSupplierId,
                 r.RequestedOn, r.PeriodFrom, r.PeriodTo, ProductionRules.Derive(all).ToString(), all.Count, own.Sum(l => l.PlannedServings),
-                own.Sum(l => l.ProducedServings), r.CreatedAtUtc);
+                own.Sum(l => l.ProducedServings), r.CreatedAtUtc, r.NameAr);
         })];
     }
 }

@@ -13,7 +13,12 @@ internal sealed class ProductionRequest : Entity, IAuditable, IKitchenScoped
     {
     }
 
+    public const int NameMaxLength = 120;
+
     public string Number { get; private set; } = null!;
+
+    /// <summary>The request's human name (owner, 2026-12-02), shown before its number everywhere.</summary>
+    public string NameAr { get; private set; } = null!;
     public Guid KitchenId { get; private set; }
     public Guid SeasonId { get; private set; }
     public Guid? SponsorSupplierId { get; private set; }
@@ -25,7 +30,7 @@ internal sealed class ProductionRequest : Entity, IAuditable, IKitchenScoped
     public Guid? CreatedByEmployeeId { get; private set; }
 
     public static Result<ProductionRequest> Create(
-        string number, Guid kitchenId, Guid seasonId, Guid? sponsorSupplierId, DateOnly requestedOn, DateOnly? from, DateOnly? to,
+        string number, string nameAr, Guid kitchenId, Guid seasonId, Guid? sponsorSupplierId, DateOnly requestedOn, DateOnly? from, DateOnly? to,
         Guid? responsibleEmployeeId, string? notes, Guid? createdBy)
     {
         if (DomainErrors.Blank(number))
@@ -39,8 +44,31 @@ internal sealed class ProductionRequest : Entity, IAuditable, IKitchenScoped
         }
 
         ProductionRequest r = new() { Number = number, KitchenId = kitchenId, SeasonId = seasonId, CreatedByEmployeeId = createdBy };
+        Result named = r.Rename(nameAr);
+        if (named.IsFailure)
+        {
+            return named.Error;
+        }
+
         Result set = r.Update(sponsorSupplierId, requestedOn, from, to, responsibleEmployeeId, notes);
         return set.IsFailure ? set.Error : r;
+    }
+
+    public Result Rename(string? nameAr)
+    {
+        if (DomainErrors.Blank(nameAr))
+        {
+            return DomainErrors.NameRequired;
+        }
+
+        string name = nameAr.Trim();
+        if (name.Length > NameMaxLength)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        NameAr = name;
+        return Result.Success();
     }
 
     public Result Update(Guid? sponsorSupplierId, DateOnly requestedOn, DateOnly? from, DateOnly? to, Guid? responsibleEmployeeId, string? notes)
