@@ -247,13 +247,25 @@ public sealed record RequestMaterialWarehouse(Guid WarehouseId, string Warehouse
 /// its way), free in the kitchen store (after the lines approved before), available in the warehouses, to transfer, to buy, and
 /// its price. <see cref="PriceSource"/> is <c>Override</c> («معدّل»), <c>Stock</c> («مخزون» - the V3 moving-average rate),
 /// <c>Estimate</c> («تقديري» - the catalogue / last receipt estimate) or <c>None</c>. Money is null without Kitchen.Costing.View.</summary>
+/// <remarks>KPW (2026-12-02): <see cref="Available"/> = «المتاح في مخزن المطبخ» (consumed + held + free store stock given to the
+/// request's lines, counted once across the batch), <see cref="OnOrder"/> = «في أمر شراء», <see cref="ToBuy"/> = «المطلوب شراؤه»
+/// (<see cref="Needed"/> − available − on order, never below 0).</remarks>
 public sealed record RequestMaterialItem(
     Guid ItemId, string? ItemNameAr, decimal Needed, decimal Covered, decimal FromStore, decimal InWarehouses, decimal FromWarehouses, decimal ToBuy,
-    decimal? UnitPrice, string PriceSource, decimal? Value, decimal? ToBuyValue, IReadOnlyList<RequestMaterialWarehouse> Warehouses);
+    decimal? UnitPrice, string PriceSource, decimal? Value, decimal? ToBuyValue, IReadOnlyList<RequestMaterialWarehouse> Warehouses,
+    decimal Available = 0, decimal OnOrder = 0);
+
+/// <summary>KPW: the four figures of one item of one line.</summary>
+public sealed record RequestMaterialLineItem(Guid ItemId, string? ItemNameAr, decimal Needed, decimal Available, decimal OnOrder, decimal ToBuy);
+
+/// <summary>KPW: one open line of the request (a meal of a batch) and its items.</summary>
+public sealed record RequestMaterialLine(
+    Guid LineId, string Number, Guid MealId, string? MealNameAr, string? DisplayNameAr, string Status, int PlannedServings,
+    IReadOnlyList<RequestMaterialLineItem> Items);
 
 public sealed record RequestMaterials(
     Guid RequestId, string Number, Guid? StoreWarehouseId, bool HasDraftLines, IReadOnlyList<RequestMaterialItem> Items, decimal? TotalValue,
-    decimal? ToBuyValue);
+    decimal? ToBuyValue, IReadOnlyList<RequestMaterialLine>? Lines = null);
 
 public sealed record GetRequestMaterialsQuery(Guid RequestId) : IQuery<RequestMaterials>;
 
