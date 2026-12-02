@@ -623,7 +623,7 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("MealId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("MealPlanId")
+                    b.Property<Guid?>("MealPlanId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("NameAr")
@@ -834,6 +834,9 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<Guid?>("SponsorSupplierId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SupplierId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime?>("UpdatedAtUtc")
@@ -2671,8 +2674,7 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.HasOne("Kitchen.Domain.Planning.SeasonMealPlan", null)
                         .WithMany()
                         .HasForeignKey("MealPlanId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Kitchen.Domain.Planning.OperationalPlan", null)
                         .WithMany()

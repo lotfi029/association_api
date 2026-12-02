@@ -50,13 +50,12 @@ internal sealed class CreateRequestPurchaseOrderHandler(
         }
 
         await KitchenReadinessLock.AcquireAsync(db, request.KitchenId, ct);
-        if (command.SupplierId is { } supplierId)
+        // KPW: the chosen supplier, else the request's default, else the seeded «الجمعية».
+        Guid supplierId = command.SupplierId ?? request.SupplierId ?? SystemSuppliers.Association;
+        SupplierRef? supplier = (await suppliers.GetAsync([supplierId], ct)).FirstOrDefault();
+        if (supplier is not { IsActive: true })
         {
-            SupplierRef? supplier = (await suppliers.GetAsync([supplierId], ct)).FirstOrDefault();
-            if (supplier is not { IsActive: true })
-            {
-                return SupplyErrors.SupplierInvalid;
-            }
+            return SupplyErrors.SupplierInvalid;
         }
 
         List<ProductionLine> lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext)
@@ -149,7 +148,7 @@ internal sealed class CreateRequestPurchaseOrderHandler(
         db.Outbox().Enqueue(new KitchenPurchaseRequested(
             Guid.CreateVersion7(), time.GetUtcNow(), poId, request.KitchenId, plan.StoreWarehouseId, "KitchenRequest", null, null, null, null,
             [.. itemIds.Select(i => new KitchenPurchaseRequestedLine(i, buys.Where(b => b.ItemId == i).Sum(b => b.Qty), prices.GetValueOrDefault(i).Price is > 0 and var p ? p : null))],
-            null, null, request.SeasonId, delivery, request.Id, request.Number, command.SupplierId, append ? true : null));
+            null, null, request.SeasonId, delivery, request.Id, request.Number, supplierId, append ? true : null));
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, request.KitchenId, ct);
         await db.SaveChangesAsync(ct);

@@ -3253,4 +3253,7 @@
   <data name="Supply.LineNotPurchasable" xml:space="preserve">
     <value>Only an approved line waiting for materials can be bought for.</value>
   </data>
+  <data name="Supplier.SystemLocked" xml:space="preserve">
+    <value>The association supplier can't be deactivated or change type.</value>
+  </data>
 </root>

@@ -3265,4 +3265,7 @@
   <data name="Supply.LineNotPurchasable" xml:space="preserve">
     <value>يُشترى فقط لبند معتمد ينتظر المواد.</value>
   </data>
+  <data name="Supplier.SystemLocked" xml:space="preserve">
+    <value>لا يُعطَّل مورد «الجمعية» ولا يتغيّر نوعه.</value>
+  </data>
 </root>

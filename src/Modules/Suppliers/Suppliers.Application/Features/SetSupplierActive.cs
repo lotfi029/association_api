@@ -30,7 +30,11 @@ internal sealed class SetSupplierActiveHandler(SuppliersDbContext db) : ICommand
         }
         else
         {
-            supplier.Deactivate();
+            Result deactivated = supplier.Deactivate();
+            if (deactivated.IsFailure)
+            {
+                return deactivated;
+            }
         }
 
         await db.SaveChangesAsync(ct);

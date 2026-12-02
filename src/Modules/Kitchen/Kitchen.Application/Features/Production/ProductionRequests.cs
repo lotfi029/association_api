@@ -71,6 +71,11 @@ internal sealed class CreateProductionRequestHandler(
             return MealErrors.SponsorNotFound;
         }
 
+        if (!await Sponsors.IsActiveAsync(suppliers, command.SupplierId, ct))
+        {
+            return SupplyErrors.SupplierInvalid;
+        }
+
         Guid? employee = ProductionRules.Employee(currentUser);
         DateOnly requestedOn = command.RequestedOn ?? OrganizationCalendar.Today(time);
         string nameAr = string.IsNullOrWhiteSpace(command.NameAr)
@@ -84,6 +89,7 @@ internal sealed class CreateProductionRequestHandler(
             return request.Error;
         }
 
+        request.Value!.SetSupplier(command.SupplierId);
         db.ProductionRequests.Add(request.Value!);
         foreach (NewProductionLine input in command.Lines ?? [])
         {
@@ -132,6 +138,12 @@ internal sealed class UpdateProductionRequestHandler(KitchenDbContext db, IKitch
             return MealErrors.SponsorNotFound;
         }
 
+        if (!await Sponsors.IsActiveAsync(suppliers, command.SupplierId, ct))
+        {
+            return SupplyErrors.SupplierInvalid;
+        }
+
+        request.SetSupplier(command.SupplierId);
         if (command.NameAr is not null)
         {
             Result renamed = request.Rename(command.NameAr);
@@ -492,7 +504,7 @@ internal static class RequestReads
             return new ProductionRequestSummary(
                 r.Id, r.Number, r.KitchenId, kitchenNames.GetValueOrDefault(r.KitchenId), r.SeasonId, seasonNames.GetValueOrDefault(r.SeasonId), r.SponsorSupplierId,
                 r.RequestedOn, r.PeriodFrom, r.PeriodTo, ProductionRules.Derive(all).ToString(), all.Count, own.Sum(l => l.PlannedServings),
-                own.Sum(l => l.ProducedServings), r.CreatedAtUtc, r.NameAr);
+                own.Sum(l => l.ProducedServings), r.CreatedAtUtc, r.NameAr, r.SupplierId);
         })];
     }
 }

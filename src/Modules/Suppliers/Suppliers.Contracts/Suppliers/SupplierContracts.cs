@@ -7,7 +7,17 @@ public sealed record SupplierSummary(
     string? Address, string? ContactPerson, string? TaxNumber, string? Notes, bool IsActive,
     // RVF: the active catalogue links, counted in the same query (null without SupplierProducts.View) - the list read one
     // catalogue per supplier before.
-    int? CatalogueCount = null);
+    int? CatalogueCount = null,
+    // KPW: the seeded «الجمعية» supplier - it can't be deactivated or change type.
+    bool IsSystem = false);
+
+/// <summary>KPW (2026-12-02): the system supplier «الجمعية», seeded once by migration. A purchase order with no supplier
+/// names it.</summary>
+public static class SystemSuppliers
+{
+    public static readonly Guid Association = new("019ad5c0-0000-7000-8000-00000000a551");
+    public const string AssociationNameAr = "الجمعية";
+}
 
 public sealed record GetSuppliersQuery(bool IncludeInactive, string? SupplierType, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<SupplierSummary>>;
 

@@ -11,14 +11,15 @@ public sealed record NewProductionLine(
 /// <summary>PQ-1: kitchen required, season defaults to the kitchen's Active one; PQ-8 (quick request) = one line.</summary>
 public sealed record CreateProductionRequestCommand(
     Guid KitchenId, Guid? SeasonId, Guid? SponsorSupplierId, DateOnly? RequestedOn, DateOnly? PeriodFrom, DateOnly? PeriodTo,
-    Guid? ResponsibleEmployeeId, string? Notes, IReadOnlyList<NewProductionLine>? Lines, string? NameAr = null) : ICommand<Guid>;
+    Guid? ResponsibleEmployeeId, string? Notes, IReadOnlyList<NewProductionLine>? Lines, string? NameAr = null, Guid? SupplierId = null) : ICommand<Guid>;
 
 public sealed record UpdateProductionRequestCommand(
     Guid Id, Guid? SponsorSupplierId, DateOnly RequestedOn, DateOnly? PeriodFrom, DateOnly? PeriodTo, Guid? ResponsibleEmployeeId, string? Notes,
-    string? NameAr = null) : ICommand;
+    string? NameAr = null, Guid? SupplierId = null) : ICommand;
 
 public sealed record UpdateProductionRequestRequest(
-    Guid? SponsorSupplierId, DateOnly RequestedOn, DateOnly? PeriodFrom, DateOnly? PeriodTo, Guid? ResponsibleEmployeeId, string? Notes, string? NameAr = null);
+    Guid? SponsorSupplierId, DateOnly RequestedOn, DateOnly? PeriodFrom, DateOnly? PeriodTo, Guid? ResponsibleEmployeeId, string? Notes, string? NameAr = null,
+    Guid? SupplierId = null);
 
 public sealed record AddProductionLineCommand(Guid RequestId, NewProductionLine Line) : ICommand<Guid>;
 
@@ -47,7 +48,7 @@ public sealed record ApproveProductionRequestCommand(Guid Id) : ICommand<IReadOn
 public sealed record ProductionRequestSummary(
     Guid Id, string Number, Guid KitchenId, string? KitchenNameAr, Guid SeasonId, string? SeasonNameAr, Guid? SponsorSupplierId, DateOnly RequestedOn,
     DateOnly? PeriodFrom, DateOnly? PeriodTo, string Status, int LineCount, int PlannedServings, int ProducedServings, DateTime CreatedAtUtc,
-    string NameAr = "");
+    string NameAr = "", Guid? SupplierId = null);
 
 public sealed record ProductionLineSummary(
     Guid Id, string Number, Guid RequestId, Guid MealId, string? MealNameAr, Guid? MealPlanId, Guid? OperationalPlanId, string? OperationalPlanNumber,

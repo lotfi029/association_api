@@ -41,7 +41,7 @@ internal sealed class GetSuppliersHandler(SuppliersDbContext db, ICurrentUser cu
             .Select(s => new SupplierSummary(
                 s.Id, s.NameAr, s.SupplierType.ToString(), s.Phone, s.Email,
                 s.Address, s.ContactPerson, s.TaxNumber, s.Notes, s.IsActive,
-                catalogue ? db.SupplierProducts.Count(p => p.SupplierId == s.Id && p.IsActive) : null))
+                catalogue ? db.SupplierProducts.Count(p => p.SupplierId == s.Id && p.IsActive) : null, s.IsSystem))
             .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         return Result.Success<IReadOnlyList<SupplierSummary>>(summaries);
