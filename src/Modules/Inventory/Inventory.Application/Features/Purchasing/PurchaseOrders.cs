@@ -1,9 +1,10 @@
-using BuildingBlocks;
+﻿using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Validation;
 using FluentValidation;
+using Hr.Contracts;
 using Inventory.Application.Features.Products;
 using Inventory.Contracts;
 using Inventory.Contracts.Events;
@@ -483,7 +484,8 @@ internal sealed class SendPurchaseOrderValidator : AbstractValidator<SendPurchas
 /// <summary>
 /// The send. A manual order: Draft → Sent on <c>PurchaseOrders.Manage</c> in its warehouse (unchanged). KD-3, a kitchen-raised
 /// order: the finance approval - <c>PurchaseOrders.FinanceApprove</c> (403 otherwise), org-wide; only a KitchenApproved order
-/// (a Draft → 409 <c>KitchenApprovalRequired</c>), never by the person who kitchen-approved it (409 <c>SameApprover</c>).
+/// (a Draft → 409 <c>KitchenApprovalRequired</c>), never by the person who kitchen-approved it (409 <c>SameApprover</c>) unless that
+/// person is an Admin (<c>Identity.Roles.AssignPermissions</c>).
 /// </summary>
 internal sealed class SendPurchaseOrderHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider, ISupplierDirectory suppliers)
@@ -517,7 +519,9 @@ internal sealed class SendPurchaseOrderHandler(
                 return Result.Failure(PurchaseOrderErrors.NotEditable);
             }
 
-            if (order.KitchenApprovedByEmployeeId == me)
+            // Owner (2026-12-02): Admin (the holder of Identity.Roles.AssignPermissions, the escape hatch G5/G6 already use)
+            // may give both approvals; every other approver still needs a second person.
+            if (order.KitchenApprovedByEmployeeId == me && !currentUser.HasPermission(IdentityPermissions.Roles.AssignPermissions))
             {
                 return Result.Failure(PurchaseOrderErrors.SameApprover);
             }
