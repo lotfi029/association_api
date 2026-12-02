@@ -3253,4 +3253,16 @@
   <data name="Line.ReturnExceedsLeft" xml:space="preserve">
     <value>أقصى ما يمكن إرجاعه من {0} هو {1}.</value>
   </data>
+  <data name="Supply.NothingToBuy" xml:space="preserve">
+    <value>لم يبقَ شيء يُشترى للبنود المختارة.</value>
+  </data>
+  <data name="Supply.PurchaseOrderNotDraft" xml:space="preserve">
+    <value>تُضاف البنود إلى أمر شراء مسودة في مخزن هذا المطبخ فقط.</value>
+  </data>
+  <data name="Supply.SupplierInvalid" xml:space="preserve">
+    <value>اختر موردًا نشطًا.</value>
+  </data>
+  <data name="Supply.LineNotPurchasable" xml:space="preserve">
+    <value>يُشترى فقط لبند معتمد ينتظر المواد.</value>
+  </data>
 </root>

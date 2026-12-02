@@ -100,6 +100,13 @@ internal sealed class ProductionEndpoints : IEndpoint
                 .Match(Results.Ok, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.MaterialRequests.Submit);
 
+        // KPW (owner decision 3): buy what the chosen approved lines lack - a new Draft PO, or lines added to one.
+        k.MapPost("/production-requests/{id:guid}/purchase-order", async (Guid id, CreateRequestPurchaseOrderRequest r,
+            ICommandHandler<CreateRequestPurchaseOrderCommand, RequestPurchaseResult> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new CreateRequestPurchaseOrderCommand(id, r.LineIds, r.SupplierId, r.PurchaseOrderId), ct))
+                .Match(Results.Ok, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.MaterialRequests.Submit);
+
         // Lines (PQ-2, PQ-3, PQ-9, PQ-12).
         k.MapGet("/production-lines", async (IQueryHandler<GetProductionLinesQuery, IReadOnlyList<ProductionLineSummary>> handler, HttpContext http, CancellationToken ct,
             Guid? kitchenId = null, Guid? seasonId = null, Guid? mealId = null, string? status = null, DateOnly? from = null,

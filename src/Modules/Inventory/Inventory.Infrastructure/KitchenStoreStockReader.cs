@@ -89,5 +89,20 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
             p.Id, p.Number, p.Status.ToString(), p.WarehouseId, p.SupplierId, p.SentAtUtc,
             receivedAt.TryGetValue(p.Id, out DateTime at) ? at : null, p.KitchenApprovedAtUtc, p.CreatedAtUtc))];
     }
+
+    public async Task<IReadOnlyList<PurchaseOrderItemTotal>> GetItemTotalsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var rows = await db.PurchaseOrderLines.AsNoTracking()
+            .Where(l => ids.Contains(l.PurchaseOrderId))
+            .Select(l => new { l.PurchaseOrderId, l.ProductId, Ordered = l.Quantity * l.ConversionFactor, Received = l.ReceivedQuantity * l.ConversionFactor })
+            .ToListAsync(ct);
+        return [.. rows.GroupBy(r => (r.PurchaseOrderId, r.ProductId))
+            .Select(g => new PurchaseOrderItemTotal(g.Key.PurchaseOrderId, g.Key.ProductId, g.Sum(r => r.Ordered), g.Sum(r => r.Received)))];
+    }
 #pragma warning restore AMS0002
 }

@@ -3241,4 +3241,16 @@
   <data name="Line.ReturnExceedsLeft" xml:space="preserve">
     <value>You can return at most {1} of {0}.</value>
   </data>
+  <data name="Supply.NothingToBuy" xml:space="preserve">
+    <value>Nothing is left to buy for the chosen lines.</value>
+  </data>
+  <data name="Supply.PurchaseOrderNotDraft" xml:space="preserve">
+    <value>Lines can be added only to a draft purchase order into this kitchen's store.</value>
+  </data>
+  <data name="Supply.SupplierInvalid" xml:space="preserve">
+    <value>Choose an active supplier.</value>
+  </data>
+  <data name="Supply.LineNotPurchasable" xml:space="preserve">
+    <value>Only an approved line waiting for materials can be bought for.</value>
+  </data>
 </root>

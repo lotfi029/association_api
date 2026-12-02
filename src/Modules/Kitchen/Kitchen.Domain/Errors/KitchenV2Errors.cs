@@ -94,6 +94,11 @@ internal static class SupplyErrors
     public static readonly Error StoreMissing = Error.Conflict("KitchenStock.StoreMissing", "The kitchen has no kitchen store warehouse.");
     public static readonly Error TransferNotFound = Error.NotFound("Supply.TransferNotFound", "Kitchen transfer not found.");
     public static readonly Error PurchaseOrderNotFound = Error.NotFound("Supply.PurchaseOrderNotFound", "Purchase order not found, or it is not for one of your kitchens.");
+    public static readonly Error NothingToBuy = Error.Conflict("Supply.NothingToBuy", "Nothing is left to buy for the chosen lines.");
+    public static readonly Error PurchaseOrderNotDraft = Error.Conflict(
+        "Supply.PurchaseOrderNotDraft", "Lines can be added only to a draft purchase order into this kitchen's store.");
+    public static readonly Error SupplierInvalid = Error.Conflict("Supply.SupplierInvalid", "Choose an active supplier.");
+    public static readonly Error LineNotPurchasable = Error.Conflict("Supply.LineNotPurchasable", "Only an approved line waiting for materials can be bought for.");
     public static readonly Error PurchaseFileTooLarge = Error.BadRequest("Supply.PurchaseFileTooLarge", "The receipt file is larger than 10 MB.");
 }
 

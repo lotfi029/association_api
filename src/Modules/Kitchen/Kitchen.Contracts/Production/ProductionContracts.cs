@@ -135,6 +135,18 @@ public sealed record RequestLineMaterialsRequest(Guid? SourceWarehouseId = null,
 public sealed record RequestRequestMaterialsCommand(Guid RequestId, Guid? SourceWarehouseId, bool Purchase, DateOnly? RequestedDeliveryDate, string? Notes)
     : ICommand<IReadOnlyList<MaterialRequestSummary>>;
 
+/// <summary>KPW (owner decision 3): buy what the chosen approved lines still lack - a purchase-only material request per line
+/// pointing at the purchase order (which production line each PO line is for). <see cref="PurchaseOrderId"/> appends to an
+/// existing Draft PO of the kitchen store; otherwise a new Draft PO. 409 <c>Supply.NothingToBuy</c> when nothing is left.</summary>
+public sealed record CreateRequestPurchaseOrderCommand(Guid RequestId, IReadOnlyList<Guid>? LineIds, Guid? SupplierId, Guid? PurchaseOrderId)
+    : ICommand<RequestPurchaseResult>;
+
+public sealed record CreateRequestPurchaseOrderRequest(IReadOnlyList<Guid>? LineIds = null, Guid? SupplierId = null, Guid? PurchaseOrderId = null);
+
+public sealed record RequestPurchaseLine(Guid LineId, string LineNumber, Guid ItemId, decimal Quantity);
+
+public sealed record RequestPurchaseResult(Guid PurchaseOrderId, bool Appended, DateOnly? RequestedDeliveryDate, IReadOnlyList<RequestPurchaseLine> Lines);
+
 public sealed record MaterialRequestLineItem(
     Guid ItemId, string? ItemNameAr, decimal TransferQty, decimal ReceivedQty, decimal PurchaseQty, decimal PurchaseReceivedQty);
 
