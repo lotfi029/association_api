@@ -20353,3 +20353,13 @@ docs, rv pass; resx 0 missing; format check clean.
 - **Results:** kd 7/7, k6 10/10, k7 9/9, kw 9/9, rv 9/9; inv3 docs / rv; resx 0 missing; format clean.
 - **AMS0002:** no handler-class pragma. Finance non-handler list + `KitchenFundReader` (both methods, one block: org-wide by
   design - the one Kitchen fund's totals and its receipt expenses, gated `Kitchen.Costing.View` on the kitchen side).
+
+## KD-7 — a request counts stock only in its kitchen's store (2026-12-02)
+
+Owner report: a request for مكرونه خواتم showed «من المخازن 10 (مخزن الجمعية)» although the kitchen runs from its own store.
+`RequestMaterialsPlanner.BuildAsync` no longer takes a line's need from the main warehouses: the kitchen store covers what it
+can, the rest is to buy. Approval therefore raises no transfer - one purchase-only material request per line (source = the
+store) and one PO for the request (`RequestSupply.CreateAsync` unchanged). The manual «طلب مواد» of a line still offers a main
+warehouse. Proofs `kv2 kd` rewritten for the new split: 7/7 pass (KD.1 store then buy, no warehouse; KD.2 two purchase-only
+requests, one PO with 5 lines summed per item, the second warehouse's 300 chicken untouched). Every other kv2 runner approves
+with `?supply=false`, so none depends on the change. Build, format-check and check-readiness-lock clean.

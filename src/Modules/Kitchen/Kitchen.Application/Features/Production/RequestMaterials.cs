@@ -38,10 +38,10 @@ internal sealed record RequestPlan(
 /// <item>The request's open lines: an approved line from its own ingredients, a Draft line from its recipe version
 /// (<see cref="RecipeVersion.Requirement"/>) - planned last, after every approved line of the kitchen
 /// (<see cref="LineReadiness.AllocateAsync"/>, so free store stock goes FIFO as it will after approval).</item>
-/// <item>Per line, its Need (what nothing covers) is taken from the warehouses, largest available first (available = balance −
-/// what kitchens' transfer requests still wait to dispatch), each line after the previous one; the rest is to buy.</item>
+/// <item>Per line, its Need (what the kitchen's own store doesn't cover) is to buy (KD-7: the main warehouses are not a source;
+/// <see cref="RequestPlan.Transfers"/> is always empty).</item>
 /// </list>
-/// The per-line parts are what approval turns into transfers and a purchase order (KD-2).
+/// The per-line parts are what approval turns into a purchase order (KD-2).
 /// </summary>
 internal static class RequestMaterialsPlanner
 {
@@ -78,56 +78,22 @@ internal static class RequestMaterialsPlanner
         HashSet<Guid> mine = [.. lines.Select(l => l.Id)];
         List<LineSupplyState> ordered = [.. states.Values.Where(s => mine.Contains(s.LineId))]; // AllocateAsync keeps the FIFO order
         List<Guid> itemIds = [.. ordered.SelectMany(s => s.Items).Select(i => i.ItemId).Distinct()];
-        IReadOnlyList<KitchenWarehouseBalance> mains = await stock.GetWarehouseBalancesAsync(itemIds, ct);
-        Dictionary<(Guid, Guid), decimal> waiting = await SupplyPlanner.WaitingToDispatchAsync(db, stock, [.. mains.Select(m => m.WarehouseId).Distinct()], ct);
-        Dictionary<(Guid Warehouse, Guid Item), decimal> available = mains.GroupBy(m => (m.WarehouseId, m.ItemId))
-            .ToDictionary(g => g.Key, g => Math.Max(0, g.Sum(m => m.Qty) - waiting.GetValueOrDefault(g.Key)));
-        var warehouseNames = mains.GroupBy(m => m.WarehouseId).ToDictionary(g => g.Key, g => g.First().WarehouseNameAr);
-        Dictionary<(Guid Warehouse, Guid Item), decimal> startAvailable = new(available);
 
-        List<LineTransferPart> transfers = [];
-        List<LinePurchasePart> purchases = [];
-        foreach (LineSupplyState state in ordered)
-        {
-            foreach (LineItemSupply item in state.Items.Where(i => i.Need > 0))
-            {
-                decimal left = item.Need;
-                foreach ((Guid warehouse, Guid _) in available.Where(a => a.Key.Item == item.ItemId && a.Value > 0)
-                    .OrderByDescending(a => a.Value).ThenBy(a => warehouseNames.GetValueOrDefault(a.Key.Warehouse), StringComparer.Ordinal).Select(a => a.Key).ToList())
-                {
-                    if (left <= 0)
-                    {
-                        break;
-                    }
-
-                    decimal take = Math.Min(left, available[(warehouse, item.ItemId)]);
-                    available[(warehouse, item.ItemId)] -= take;
-                    left -= take;
-                    transfers.Add(new LineTransferPart(state.LineId, warehouse, item.ItemId, take));
-                }
-
-                if (left > 0)
-                {
-                    purchases.Add(new LinePurchasePart(state.LineId, item.ItemId, left));
-                }
-            }
-        }
+        // KD-7 (owner, 2026-12-02): stock counts only from the kitchen's own store. What the store doesn't cover is bought
+        // (delivered to the store) - the main warehouses are never part of a request's plan, so approval raises no transfers.
+        List<LinePurchasePart> purchases = [.. ordered
+            .SelectMany(s => s.Items.Where(i => i.Need > 0).Select(i => new LinePurchasePart(s.LineId, i.ItemId, i.Need)))];
 
         List<RequestItemPlan> items = [];
         foreach (Guid itemId in itemIds)
         {
             List<LineItemSupply> rows = [.. ordered.SelectMany(s => s.Items).Where(i => i.ItemId == itemId)];
-            List<RequestMaterialWarehouse> warehouses = [.. startAvailable.Where(a => a.Key.Item == itemId)
-                .Select(a => new RequestMaterialWarehouse(a.Key.Warehouse, warehouseNames.GetValueOrDefault(a.Key.Warehouse) ?? "", a.Value,
-                    transfers.Where(t => t.ItemId == itemId && t.WarehouseId == a.Key.Warehouse).Sum(t => t.Qty)))
-                .OrderByDescending(w => w.Available).ThenBy(w => w.WarehouseNameAr, StringComparer.Ordinal)];
             items.Add(new RequestItemPlan(
                 itemId, rows.Sum(r => r.Required), rows.Sum(r => r.Consumed + r.Retained + r.Pending), rows.Sum(r => r.FromShared),
-                warehouses.Sum(w => w.Available), transfers.Where(t => t.ItemId == itemId).Sum(t => t.Qty),
-                purchases.Where(p => p.ItemId == itemId).Sum(p => p.Qty), warehouses));
+                0, 0, purchases.Where(p => p.ItemId == itemId).Sum(p => p.Qty), []));
         }
 
-        return new RequestPlan(store.WarehouseId, drafts.Count > 0, items, transfers, purchases);
+        return new RequestPlan(store.WarehouseId, drafts.Count > 0, items, [], purchases);
     }
 #pragma warning restore AMS0002
 

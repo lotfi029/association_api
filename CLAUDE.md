@@ -6036,6 +6036,11 @@ Owner decisions 2026-12-01 (plan doc «Kitchen as an independent department — 
   Cancelled (called from `LineClosing.FreezeAsync` and the line cancel - a new path that closes a line calls it too). Money is
   redacted on read without `Costing.View`. AMS0002: Kitchen non-handler list + `RequestCostSheets.BuildAsync` (the caller loaded
   the request through `ApplyKitchenScope`, or is a line close that passed its kitchen gate).
+- **KD-7 - a request counts stock only in its kitchen's own store (owner, 2026-12-02).** `RequestMaterialsPlanner.BuildAsync`
+  takes each line's need from the kitchen store (`LineReadiness.AllocateAsync`) and buys the rest; the main warehouses are never
+  part of the plan, so the materials read shows no «من المخازن» and approval raises no transfer - one purchase-only material
+  request per line (source = the store) and one PO for the request. The KD-2 transfer bullets above apply only to the manual
+  «طلب مواد» of a line (`SupplyPlanner` / `MaterialRequester`), which still lets the user pick a main warehouse.
 - **KD-6 - the kitchen reads its fund only through `Finance.Contracts.Funds.IKitchenFundReader`** (Finance implements it; the
   Kitchen fund's balance, the kitchen's waiting expenses, a season's spend net of reversals, and the expenses of given purchase
   receipts). `GET /api/kitchen/fund` (Costing.View, kitchen scope) and `GET /production-requests/{id}/timeline` (Production.View,
