@@ -4,6 +4,7 @@
 import { suite, userToken } from '../proofs/lib.mjs';
 import { roleOnlyUser, supplier } from '../inv3/inv3lib.mjs';
 import { waitFor } from '../proofs/lib.mjs';
+import { grantPermission } from '../proofs/finlib.mjs';
 import { acceptanceMeals, addDays, api, eq, expectError, log, ok, opening, sql1, world } from './kv2lib.mjs';
 
 const near = (a, b) => Math.abs(Number(a) - Number(b)) < 0.001;
@@ -136,14 +137,30 @@ export default async function kd(admin) {
     const sent = await api('GET', `/api/inventory/purchase-orders/${poId}`, admin);
     eq(`${sent.status}|${sent.sentByEmployeeId}`, `Sent|${fm.id}`, 'finance approved = sent');
     kd3 = { poId, kmT, vendor };
-    // The same person can't give both approvals (another request's PO, both steps by the admin).
-    const q4 = await kdRequest(admin, w, m, 6000, 'KPROOF KD same approver');
-    await api('POST', `/api/kitchen/production-requests/${q4}/approve`, admin, {});
-    const l4 = (await api('GET', `/api/kitchen/production-requests/${q4}`, admin)).lines[0].id;
-    const po4 = (await api('GET', `/api/kitchen/material-requests?lineId=${l4}`, admin)).find((k) => k.purchaseOrderId).purchaseOrderId;
-    await waitFor(async () => (await fetch(`${BASE}/api/inventory/purchase-orders/${po4}`, { headers: { Authorization: `Bearer ${admin}` } })).status === 200, 'the second PO');
-    await api('POST', `/api/inventory/purchase-orders/${po4}/kitchen-approve`, admin, { supplierId: vendor, lines: null }, [200, 204]);
-    await expectError('PUT', `/api/inventory/purchase-orders/${po4}/send`, admin, {}, 409, 'PurchaseOrder.SameApprover');
+    // The same person can't give both approvals (another request's PO, both steps by a kitchen manager who was also
+    // granted the finance approval) - unless that person is an Admin (owner, 2026-12-02).
+    const kdPo = async (servings, note) => {
+      const q = await kdRequest(admin, w, m, servings, note);
+      await api('POST', `/api/kitchen/production-requests/${q}/approve`, admin, {});
+      const l = (await api('GET', `/api/kitchen/production-requests/${q}`, admin)).lines[0].id;
+      const po = (await api('GET', `/api/kitchen/material-requests?lineId=${l}`, admin)).find((k) => k.purchaseOrderId).purchaseOrderId;
+      await waitFor(async () => (await fetch(`${BASE}/api/inventory/purchase-orders/${po}`, { headers: { Authorization: `Bearer ${admin}` } })).status === 200, 'the PO');
+      return po;
+    };
+    // A separate kitchen manager, granted the finance approval for this check only (the override is reset after it,
+    // so the role-only user stays role-only on the next run).
+    const both = await roleOnlyUser(admin, 'KitchenManager', 'kdboth');
+    await api('POST', `/api/kitchens/${w.kitchenId}/staff`, admin, { employeeId: both.id }, [204, 409]);
+    await grantPermission(admin, both, 'Inventory.PurchaseOrders.FinanceApprove');
+    const kmBothT = await userToken(admin, both);
+    const po4 = await kdPo(6000, 'KPROOF KD same approver');
+    await api('POST', `/api/inventory/purchase-orders/${po4}/kitchen-approve`, kmBothT, { supplierId: vendor, lines: null }, [200, 204]);
+    await expectError('PUT', `/api/inventory/purchase-orders/${po4}/send`, kmBothT, {}, 409, 'PurchaseOrder.SameApprover');
+    await api('DELETE', `/api/employees/${both.id}/permissions/Inventory.PurchaseOrders.FinanceApprove`, admin, undefined, [200, 204]);
+    const po5 = await kdPo(6000, 'KPROOF KD admin both approvals');
+    await api('POST', `/api/inventory/purchase-orders/${po5}/kitchen-approve`, admin, { supplierId: vendor, lines: null }, [200, 204]);
+    await api('PUT', `/api/inventory/purchase-orders/${po5}/send`, admin, {}, [200, 204]);
+    eq((await api('GET', `/api/inventory/purchase-orders/${po5}`, admin)).status, 'Sent', 'Admin gives both approvals');
     const manual = (await api('POST', '/api/inventory/purchase-orders', admin, { warehouseId: w.main, supplierId: vendor, notes: 'KPROOF KD manual' })).id;
     await api('POST', `/api/inventory/purchase-orders/${manual}/lines`, admin, { productId: i.rice, quantity: 5, uomId: null, notes: null }, [200, 201]);
     await expectError('POST', `/api/inventory/purchase-orders/${manual}/kitchen-approve`, admin, { supplierId: null, lines: null }, 409, 'PurchaseOrder.NotKitchenRaised');

@@ -6019,7 +6019,7 @@ Owner decisions 2026-12-01 (plan doc «Kitchen as an independent department — 
   approval: `Inventory.PurchaseOrders.FinanceApprove` (dangerous; FinanceManager + Admin, never InventoryManager), org-wide,
   409 `KitchenApprovalRequired` from Draft, 409 `SameApprover` for the kitchen approver, 403 `FinanceApprovalRequired` to a
   holder of Manage alone. A manual PO keeps one step on Manage. FinanceApprove also reads every kitchen-raised PO. Every
-  open-PO status list includes 7 (`PurchaseOrderStatuses.Open`). Catalog 207. Migration `KD3KitchenApprovedPurchaseOrder`.
+  open-PO status list includes 7 (`PurchaseOrderStatuses.Open`). Catalog 207. **Owner (2026-12-02): an Admin (`Identity.Roles.AssignPermissions`) may give both approvals; everyone else still needs two people.** Migration `KD3KitchenApprovedPurchaseOrder`.
   Proofs send kitchen POs through `kv2lib.kitchenApproveAndSend`.
 - **KD-4 - the kitchen receives its own PO: `POST /api/kitchen/purchase-orders/{id}/receive`** (`Kitchen.Purchases.Receive`,
   JSON or multipart `payload` + optional `file`). One PR with the real price per line and the invoice as a Proof attachment,
