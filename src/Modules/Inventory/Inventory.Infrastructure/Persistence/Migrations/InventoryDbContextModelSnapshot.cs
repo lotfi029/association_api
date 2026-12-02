@@ -501,6 +501,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("UomId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("UpdateSupplierPrice")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 

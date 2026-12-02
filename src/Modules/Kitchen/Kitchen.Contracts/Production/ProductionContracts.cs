@@ -176,7 +176,8 @@ public sealed record ReceiveKitchenPurchaseCommand(
     Guid PurchaseOrderId, IReadOnlyList<ReceivePurchaseLine> Lines, string? Notes, byte[]? FileContent, string? FileName, bool FileTooLarge)
     : ICommand<ReceiveTransferResult>;
 
-public sealed record ReceivePurchaseLine(Guid PurchaseOrderLineId, decimal Qty, decimal Rate);
+/// <summary>KPW: <see cref="UpdatePrice"/> = «تحديث سعر الصنف؟» - the received price becomes the item's price for the PO's supplier.</summary>
+public sealed record ReceivePurchaseLine(Guid PurchaseOrderLineId, decimal Qty, decimal Rate, bool UpdatePrice = false);
 
 public sealed record ReceivePurchaseRequest(IReadOnlyList<ReceivePurchaseLine> Lines, string? Notes);
 

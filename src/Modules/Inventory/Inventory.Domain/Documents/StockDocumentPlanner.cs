@@ -132,7 +132,8 @@ internal static class StockDocumentPlanner
                     break;
 
                 case DocType.PurchaseReceipt when !ctx.IsReturn:
-                    if (line.Rate is null)
+                    // KPW: a purchase line needs its real unit price (> 0) - it values the stock and the Finance expense.
+                    if (line.Rate is null || ctx.Kind != ReceiptKind.Donation && line.Rate <= 0)
                     {
                         return StockErrors.ReceiptRateRequired;
                     }

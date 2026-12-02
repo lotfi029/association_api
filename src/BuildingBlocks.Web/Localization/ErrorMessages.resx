@@ -2327,7 +2327,7 @@
     <value>بند التبرع يحتاج قيمته التقديرية (أكبر من صفر).</value>
   </data>
   <data name="Receipt.RateRequired" xml:space="preserve">
-    <value>بند الاستلام يحتاج سعره.</value>
+    <value>أدخل سعر الوحدة لكل بند مستلم (أكبر من صفر).</value>
   </data>
   <data name="Receipt.PurchaseOrderMismatch" xml:space="preserve">
     <value>أمر الشراء غير مفتوح لهذا المخزن وهذا المورد.</value>

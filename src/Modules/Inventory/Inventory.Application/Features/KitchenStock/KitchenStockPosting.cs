@@ -188,7 +188,7 @@ internal sealed class KitchenStockPosting(
         StockDocument doc = created.Value!;
         db.StockDocuments.Add(doc);
         List<DocumentLineInput> inputs = [.. lines.Select(l => new DocumentLineInput(
-            poLines[l.PurchaseOrderLineId].ProductId, poLines[l.PurchaseOrderLineId].UomId, l.Qty, l.Rate, null, null, l.PurchaseOrderLineId, null, false, null, null))];
+            poLines[l.PurchaseOrderLineId].ProductId, poLines[l.PurchaseOrderLineId].UomId, l.Qty, l.Rate, null, null, l.PurchaseOrderLineId, null, false, null, null, l.UpdatePrice))];
         Result<List<StockDocumentItem>> built = await DocumentRules.BuildLinesAsync(s, doc, inputs, ct);
         if (built.IsFailure)
         {

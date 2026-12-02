@@ -21,7 +21,7 @@ internal sealed class ReceiveKitchenPurchaseValidator : AbstractValidator<Receiv
         RuleForEach(c => c.Lines).ChildRules(l =>
         {
             l.RuleFor(x => x.Qty).GreaterThan(0).LessThanOrEqualTo(1_000_000_000m).WithMessage("الكمية المستلمة أكبر من صفر.");
-            l.RuleFor(x => x.Rate).GreaterThan(0).LessThanOrEqualTo(10_000_000m).WithMessage("السعر الفعلي أكبر من صفر.");
+            l.RuleFor(x => x.Rate).GreaterThan(0).LessThanOrEqualTo(10_000_000m).WithMessage("أدخل سعر الوحدة.");
         });
         RuleFor(c => c.Lines).Must(ls => ls is null || ls.Select(l => l.PurchaseOrderLineId).Distinct().Count() == ls.Count)
             .WithMessage("كل بند من أمر الشراء يُذكر مرة واحدة.");
@@ -69,7 +69,7 @@ internal sealed class ReceiveKitchenPurchaseHandler(
             ? new KitchenAttachmentInput(command.FileName!, content)
             : null;
         Result<KitchenPostedDoc> received = await stock.ReceivePurchaseAsync(
-            db, kitchenId.Value, command.PurchaseOrderId, [.. command.Lines.Select(l => new KitchenPurchaseReceiveLine(l.PurchaseOrderLineId, l.Qty, l.Rate))],
+            db, kitchenId.Value, command.PurchaseOrderId, [.. command.Lines.Select(l => new KitchenPurchaseReceiveLine(l.PurchaseOrderLineId, l.Qty, l.Rate, l.UpdatePrice))],
             string.IsNullOrWhiteSpace(command.Notes) ? null : command.Notes.Trim(), file, ct);
         if (received.IsFailure)
         {

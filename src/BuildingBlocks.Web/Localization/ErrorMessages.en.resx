@@ -2315,7 +2315,7 @@
     <value>A donation line needs its estimated value (more than zero).</value>
   </data>
   <data name="Receipt.RateRequired" xml:space="preserve">
-    <value>A receipt line needs its rate.</value>
+    <value>Enter the unit price of every received line (more than zero).</value>
   </data>
   <data name="Receipt.PurchaseOrderMismatch" xml:space="preserve">
     <value>The purchase order is not open for this warehouse and supplier.</value>

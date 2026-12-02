@@ -196,7 +196,7 @@ internal sealed class GetDocumentHandler(InventoryDbContext db, IWarehouseContex
                 x.l.Id, x.l.LineNo, x.l.ItemId, x.Code, x.NameAr, x.l.UomId, x.l.Qty, x.l.ConversionFactor, x.l.StockQty, x.StockUomId, x.l.Rate,
                 x.l.ValuationRate, x.l.Amount, x.l.SystemQty, x.l.CountedQty, x.l.CountedQty is { } c && x.l.SystemQty is { } sq ? c - sq : null,
                 x.l.ReceivedQty, x.l.ReceivedQty is { } r ? x.l.Qty - r : null, x.l.ReturnAgainstLineId, x.l.PurchaseOrderLineId,
-                x.l.SerialNumbers, x.l.UnitIds, x.IsLendable, x.l.Notes))],
+                x.l.SerialNumbers, x.l.UnitIds, x.IsLendable, x.l.Notes, x.l.UpdateSupplierPrice))],
             attachments, actions, version.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 }
