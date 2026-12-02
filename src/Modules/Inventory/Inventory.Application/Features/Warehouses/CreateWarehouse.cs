@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using Finance.Contracts.Funds;
 using FluentValidation;
 using Inventory.Contracts.Warehouses;
 using Inventory.Domain.Enums;
@@ -27,7 +28,7 @@ internal sealed class CreateWarehouseValidator : AbstractValidator<CreateWarehou
 /// <summary>Inventory.Warehouses.Create. Org-wide administration - not warehouse-scoped, matching
 /// Hr's own CreateEmployeeHandler precedent (an org-wide create is never restricted by the
 /// caller's own scope).</summary>
-internal sealed class CreateWarehouseHandler(InventoryDbContext db, IKitchenDirectory kitchens) : ICommandHandler<CreateWarehouseCommand, Guid>
+internal sealed class CreateWarehouseHandler(InventoryDbContext db, IKitchenDirectory kitchens, IFundDirectory funds) : ICommandHandler<CreateWarehouseCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateWarehouseCommand command, CancellationToken ct = default)
     {
@@ -42,6 +43,12 @@ internal sealed class CreateWarehouseHandler(InventoryDbContext db, IKitchenDire
         if (command.KitchenId is { } kitchenId && !await WarehouseKitchenLink.KitchenIsActiveAsync(kitchens, kitchenId, ct))
         {
             return Result.Failure<Guid>(WarehouseErrors.KitchenNotFound);
+        }
+
+        Result<Guid?> fund = await WarehouseFunds.ResolveAsync(funds, command.FundId, null, command.KitchenId is not null, ct);
+        if (fund.IsFailure)
+        {
+            return fund.Error;
         }
 
         Result<Warehouse> warehouseResult = Warehouse.Create(await LookupCodes.WarehouseAsync(db, ct), command.NameAr, warehouseType, command.Address, command.Notes);
@@ -59,6 +66,7 @@ internal sealed class CreateWarehouseHandler(InventoryDbContext db, IKitchenDire
 
         Warehouse warehouse = warehouseResult.Value!;
         warehouse.LinkToKitchen(command.KitchenId);
+        warehouse.SetFund(fund.Value);
         if (command.KitchenId is not null)
         {
             warehouse.SetRequireReceiving(true);

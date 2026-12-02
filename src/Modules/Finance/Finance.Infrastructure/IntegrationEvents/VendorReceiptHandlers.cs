@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using BuildingBlocks.Events;
 using BuildingBlocks.Persistence;
 using Finance.Contracts.Events;
@@ -38,8 +38,10 @@ internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db, IKitche
             return;
         }
 
-        FundKind kind = @event.KitchenId is null ? FundKind.General : FundKind.Kitchen;
-        Fund? fund = await db.Funds.Where(f => f.IsSystem && f.Kind == kind).OrderBy(f => f.CreatedAtUtc).FirstOrDefaultAsync(ct);
+        // KPW: the receiving warehouse's own fund when it names one; otherwise the system fund by kind.
+        Fund? fund = @event.FundId is Guid fundId ? await db.Funds.FirstOrDefaultAsync(f => f.Id == fundId, ct) : null;
+        FundKind kind = fund?.Kind ?? (@event.KitchenId is null ? FundKind.General : FundKind.Kitchen);
+        fund ??= await db.Funds.Where(f => f.IsSystem && f.Kind == kind).OrderBy(f => f.CreatedAtUtc).FirstOrDefaultAsync(ct);
         if (fund is null)
         {
             // Both system funds are seeded on every boot (FinanceSeeder); nothing to record against without one.

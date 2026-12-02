@@ -406,6 +406,9 @@
   <data name="Warehouse.KitchenNotFound" xml:space="preserve">
     <value>المطبخ غير موجود أو غير نشط.</value>
   </data>
+  <data name="Warehouse.FundInvalid" xml:space="preserve">
+    <value>الصندوق غير موجود أو غير مفعّل.</value>
+  </data>
   <data name="Warehouse.ManagedFromOtherModule" xml:space="preserve">
     <value>يُدار مخزن المطبخ هذا من {0}؛ لا يمكن تنفيذ هذه العملية من هنا.</value>
   </data>

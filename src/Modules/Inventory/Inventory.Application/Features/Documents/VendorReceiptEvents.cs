@@ -31,7 +31,8 @@ internal static class VendorReceiptEvents
             return;
         }
 
-        Guid? kitchenId = await db.Warehouses.Where(w => w.Id == warehouseId).Select(w => w.KitchenId).FirstOrDefaultAsync(ct);
+        var target = await db.Warehouses.Where(w => w.Id == warehouseId).Select(w => new { w.KitchenId, w.FundId }).FirstOrDefaultAsync(ct);
+        Guid? kitchenId = target?.KitchenId;
         Guid? seasonId = receiptSeasonId;
         if (purchaseOrderId is Guid poId)
         {
@@ -45,7 +46,7 @@ internal static class VendorReceiptEvents
 
         db.Outbox().Enqueue(new VendorReceiptConfirmed(
             Guid.CreateVersion7(), now, receiptId, receiptNumber, receiptDate, supplierId, warehouseId,
-            kitchenId, purchaseOrderId, kitchenId is null ? null : seasonId, total, valued.Count, items.Count - valued.Count));
+            kitchenId, purchaseOrderId, kitchenId is null ? null : seasonId, total, valued.Count, items.Count - valued.Count, target?.FundId));
     }
 #pragma warning restore AMS0002
 
