@@ -197,6 +197,7 @@ internal sealed class ProductionRequestConfiguration : IEntityTypeConfiguration<
         b.ToTable("ProductionRequests", t => t.HasCheckConstraint("CK_ProductionRequests_Period", "\"PeriodTo\" IS NULL OR \"PeriodFrom\" IS NULL OR \"PeriodTo\" >= \"PeriodFrom\""));
         b.ConfigureEntityConventions();
         KitchenV2Model.Header(b);
+        b.Property(x => x.NameAr).HasMaxLength(ProductionRequest.NameMaxLength).IsRequired().UseCollation("ar_eg_icu");
         b.Property(x => x.Notes).HasMaxLength(1000);
         b.HasIndex(x => x.SponsorSupplierId);
     }
@@ -214,6 +215,7 @@ internal sealed class ProductionLineConfiguration : IEntityTypeConfiguration<Pro
         b.ConfigureEntityConventions();
         KitchenV2Model.Header(b);
         b.Property(x => x.Status).HasConversion<byte>();
+        b.Property(x => x.NameAr).HasMaxLength(ProductionLine.NameMaxLength).UseCollation("ar_eg_icu");
         b.Property(x => x.ClosedReason).HasMaxLength(500);
         b.Property(x => x.EstCost).HasPrecision(18, 2);
         b.Property(x => x.EstPerServing).HasPrecision(18, 4);

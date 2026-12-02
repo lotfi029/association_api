@@ -136,7 +136,7 @@ internal static class ProductionRules
 
         string number = await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct);
         Result<ProductionLine> line = ProductionLine.Create(
-            number, request, input.MealId, mp.Value!.Id, input.OperationalPlanId, input.SponsorSupplierId, recipe.Value, input.Servings, input.PlannedDate);
+            number, request, input.MealId, mp.Value!.Id, input.OperationalPlanId, input.SponsorSupplierId, recipe.Value, input.Servings, input.PlannedDate, input.NameAr);
         if (line.IsSuccess)
         {
             db.ProductionLines.Add(line.Value!);
@@ -162,10 +162,13 @@ internal static class ProductionReads
         Dictionary<Guid, string> mealNames = await db.Meals.AsNoTracking().Where(m => meals.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
         Dictionary<Guid, string> planNumbers = await db.OperationalPlans.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(p => plans.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Number, ct);
         Dictionary<Guid, string> codes = await db.RecipeVersions.AsNoTracking().Where(v => versions.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Code, ct);
+        List<Guid> requestIds = [.. rows.Select(l => l.RequestId).Distinct()];
+        Dictionary<Guid, string> requestNames = await db.ProductionRequests.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(r => requestIds.Contains(r.Id))
+            .ToDictionaryAsync(r => r.Id, r => r.NameAr, ct);
         return [.. rows.Select(l => new ProductionLineSummary(
             l.Id, l.Number, l.RequestId, l.MealId, mealNames.GetValueOrDefault(l.MealId), l.MealPlanId, l.OperationalPlanId,
             l.OperationalPlanId is { } p ? planNumbers.GetValueOrDefault(p) : null, l.SponsorSupplierId, l.RecipeVersionId, codes.GetValueOrDefault(l.RecipeVersionId),
             l.PlannedServings, l.ProducedServings, l.OpenServings, l.PlannedDate, l.Status.ToString(), l.ClosedReason, l.EstCost, l.EstPerServing, l.EstReadyDate,
-            l.ApprovedAtUtc, l.RunCount))];
+            l.ApprovedAtUtc, l.RunCount, l.NameAr, requestNames.GetValueOrDefault(l.RequestId)))];
     }
 }

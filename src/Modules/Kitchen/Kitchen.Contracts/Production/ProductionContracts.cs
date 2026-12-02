@@ -6,24 +6,30 @@ namespace Kitchen.Contracts.Production;
 // store view and the extras on lines. Quantities are in the item's V3 stock unit.
 
 public sealed record NewProductionLine(
-    Guid MealId, int Servings, DateOnly PlannedDate, Guid? SponsorSupplierId, Guid? OperationalPlanId, Guid? RecipeVersionId);
+    Guid MealId, int Servings, DateOnly PlannedDate, Guid? SponsorSupplierId, Guid? OperationalPlanId, Guid? RecipeVersionId, string? NameAr = null);
 
 /// <summary>PQ-1: kitchen required, season defaults to the kitchen's Active one; PQ-8 (quick request) = one line.</summary>
 public sealed record CreateProductionRequestCommand(
     Guid KitchenId, Guid? SeasonId, Guid? SponsorSupplierId, DateOnly? RequestedOn, DateOnly? PeriodFrom, DateOnly? PeriodTo,
-    Guid? ResponsibleEmployeeId, string? Notes, IReadOnlyList<NewProductionLine>? Lines) : ICommand<Guid>;
+    Guid? ResponsibleEmployeeId, string? Notes, IReadOnlyList<NewProductionLine>? Lines, string? NameAr = null) : ICommand<Guid>;
 
 public sealed record UpdateProductionRequestCommand(
-    Guid Id, Guid? SponsorSupplierId, DateOnly RequestedOn, DateOnly? PeriodFrom, DateOnly? PeriodTo, Guid? ResponsibleEmployeeId, string? Notes) : ICommand;
+    Guid Id, Guid? SponsorSupplierId, DateOnly RequestedOn, DateOnly? PeriodFrom, DateOnly? PeriodTo, Guid? ResponsibleEmployeeId, string? Notes,
+    string? NameAr = null) : ICommand;
 
 public sealed record UpdateProductionRequestRequest(
-    Guid? SponsorSupplierId, DateOnly RequestedOn, DateOnly? PeriodFrom, DateOnly? PeriodTo, Guid? ResponsibleEmployeeId, string? Notes);
+    Guid? SponsorSupplierId, DateOnly RequestedOn, DateOnly? PeriodFrom, DateOnly? PeriodTo, Guid? ResponsibleEmployeeId, string? Notes, string? NameAr = null);
 
 public sealed record AddProductionLineCommand(Guid RequestId, NewProductionLine Line) : ICommand<Guid>;
 
 public sealed record UpdateProductionLineCommand(Guid Id, int Servings, DateOnly PlannedDate, Guid? RecipeVersionId) : ICommand;
 
 public sealed record UpdateProductionLineRequest(int Servings, DateOnly PlannedDate, Guid? RecipeVersionId);
+
+/// <summary>Owner (2026-12-02): a line's own name, in any status; null or blank shows the meal name.</summary>
+public sealed record RenameProductionLineCommand(Guid Id, string? NameAr) : ICommand;
+
+public sealed record RenameProductionLineRequest(string? NameAr);
 
 /// <summary>PQ-3: the plan link changes until the first confirmed run (null = unplanned).</summary>
 public sealed record SetLinePlanCommand(Guid Id, Guid? OperationalPlanId) : ICommand;
@@ -45,17 +51,22 @@ public sealed record ApproveProductionRequestCommand(Guid Id, bool Supply = true
 
 public sealed record ProductionRequestSummary(
     Guid Id, string Number, Guid KitchenId, string? KitchenNameAr, Guid SeasonId, string? SeasonNameAr, Guid? SponsorSupplierId, DateOnly RequestedOn,
-    DateOnly? PeriodFrom, DateOnly? PeriodTo, string Status, int LineCount, int PlannedServings, int ProducedServings, DateTime CreatedAtUtc);
+    DateOnly? PeriodFrom, DateOnly? PeriodTo, string Status, int LineCount, int PlannedServings, int ProducedServings, DateTime CreatedAtUtc,
+    string NameAr = "");
 
 public sealed record ProductionLineSummary(
     Guid Id, string Number, Guid RequestId, Guid MealId, string? MealNameAr, Guid MealPlanId, Guid? OperationalPlanId, string? OperationalPlanNumber,
     Guid? SponsorSupplierId, Guid RecipeVersionId, string? RecipeVersionCode, int PlannedServings, int ProducedServings, int OpenServings,
     DateOnly PlannedDate, string Status, string? ClosedReason, decimal? EstCost, decimal? EstPerServing, DateOnly? EstReadyDate, DateTime? ApprovedAtUtc,
-    int RunCount);
+    int RunCount, string? NameAr = null, string? RequestNameAr = null)
+{
+    /// <summary>The line's own name, else its meal's name - what every screen shows before the number.</summary>
+    public string? DisplayNameAr => NameAr ?? MealNameAr;
+}
 
 public sealed record ProductionRequestDetail(ProductionRequestSummary Request, Guid? ResponsibleEmployeeId, string? Notes, IReadOnlyList<ProductionLineSummary> Lines);
 
-public sealed record GetProductionRequestsQuery(Guid? KitchenId, Guid? SeasonId, string? Status) : IQuery<IReadOnlyList<ProductionRequestSummary>>;
+public sealed record GetProductionRequestsQuery(Guid? KitchenId, Guid? SeasonId, string? Status, string? Search = null) : IQuery<IReadOnlyList<ProductionRequestSummary>>;
 
 public sealed record GetProductionRequestQuery(Guid Id) : IQuery<ProductionRequestDetail>;
 
@@ -288,8 +299,17 @@ public sealed record GetKitchenFundQuery(Guid KitchenId, Guid? SeasonId) : IQuer
 /// TransferReceived, PurchaseOrderCreated, PurchaseOrderKitchenApproved, PurchaseOrderSent, PurchaseOrderReceived,
 /// PurchaseReceipt, Run, Expense, ExpenseApproved, CostSheetFrozen. <c>Amount</c> is null without Kitchen.Costing.View.</summary>
 public sealed record RequestTimelineEvent(
-    DateTime AtUtc, string Kind, string TitleAr, string? Number, Guid? DocumentId, string? LineNumber, decimal? Amount, string? Note);
+    DateTime AtUtc, string Kind, string TitleAr, string? Number, Guid? DocumentId, string? LineNumber, decimal? Amount, string? Note)
+{
+    /// <summary>The line's name (its own, else its meal's) - shown instead of <c>LineNumber</c>.</summary>
+    public string? LineNameAr { get; init; }
+}
 
-public sealed record RequestTimeline(Guid RequestId, string Number, IReadOnlyList<RequestTimelineEvent> Events);
+public sealed record RequestTimeline(Guid RequestId, string Number, IReadOnlyList<RequestTimelineEvent> Events, string NameAr = "");
 
 public sealed record GetRequestTimelineQuery(Guid RequestId) : IQuery<RequestTimeline>;
+
+/// <summary>Line names by id (≤ 150): its own name, else its meal's, and its request's name - so a screen shows names, never codes.</summary>
+public sealed record GetProductionLineNamesQuery(IReadOnlyList<Guid> Ids) : IQuery<IReadOnlyList<ProductionLineName>>;
+
+public sealed record ProductionLineName(Guid Id, string Number, string? NameAr, Guid RequestId, string? RequestNameAr);

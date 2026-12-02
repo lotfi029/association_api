@@ -626,6 +626,11 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("MealPlanId")
                         .HasColumnType("uuid");
 
+                    b.Property<string>("NameAr")
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .UseCollation("ar_eg_icu");
+
                     b.Property<string>("Number")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -797,6 +802,12 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.Property<Guid>("KitchenId")
                         .HasColumnType("uuid");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .UseCollation("ar_eg_icu");
 
                     b.Property<string>("Notes")
                         .HasMaxLength(1000)

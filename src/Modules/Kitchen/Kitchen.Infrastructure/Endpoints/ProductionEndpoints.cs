@@ -29,8 +29,8 @@ internal sealed class ProductionEndpoints : IEndpoint
 
         // Requests (PQ-1, PQ-5, PQ-7, PQ-8).
         k.MapGet("/production-requests", async (IQueryHandler<GetProductionRequestsQuery, IReadOnlyList<ProductionRequestSummary>> handler, CancellationToken ct,
-            Guid? kitchenId = null, Guid? seasonId = null, string? status = null) =>
-            (await handler.HandleAsync(new GetProductionRequestsQuery(kitchenId, seasonId, status), ct)).Match(Results.Ok, r => r.ToProblem()))
+            Guid? kitchenId = null, Guid? seasonId = null, string? status = null, string? search = null) =>
+            (await handler.HandleAsync(new GetProductionRequestsQuery(kitchenId, seasonId, status, search), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
         k.MapGet("/production-requests/{id:guid}", async (Guid id, IQueryHandler<GetProductionRequestQuery, ProductionRequestDetail> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetProductionRequestQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
@@ -62,7 +62,7 @@ internal sealed class ProductionEndpoints : IEndpoint
             (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/kitchen/production-requests/{id}", new { id }), r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Create);
         k.MapPut("/production-requests/{id:guid}", async (Guid id, UpdateProductionRequestRequest r, ICommandHandler<UpdateProductionRequestCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new UpdateProductionRequestCommand(id, r.SponsorSupplierId, r.RequestedOn, r.PeriodFrom, r.PeriodTo, r.ResponsibleEmployeeId, r.Notes), ct))
+            (await handler.HandleAsync(new UpdateProductionRequestCommand(id, r.SponsorSupplierId, r.RequestedOn, r.PeriodFrom, r.PeriodTo, r.ResponsibleEmployeeId, r.Notes, r.NameAr), ct))
                 .Match(Results.NoContent, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Create);
         k.MapPost("/production-requests/{id:guid}/lines", async (Guid id, NewProductionLine line, ICommandHandler<AddProductionLineCommand, Guid> handler, CancellationToken ct) =>
@@ -86,6 +86,10 @@ internal sealed class ProductionEndpoints : IEndpoint
                 .Match(l => ListResults.Ok(l, http), e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
 
+        k.MapGet("/production-lines/names", async (Guid[] ids, IQueryHandler<GetProductionLineNamesQuery, IReadOnlyList<ProductionLineName>> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetProductionLineNamesQuery(ids), ct)).Match(Results.Ok, e => e.ToProblem()))
+            .RequirePermission(KitchenPermissions.Production.View);
+
         // K-R0 (kitchen redesign): the lines list's status chips and the production board.
         k.MapGet("/production-lines/facets", async (IQueryHandler<GetProductionLineFacetsQuery, ProductionLineFacets> handler, CancellationToken ct,
             Guid? kitchenId = null, Guid? seasonId = null, Guid? mealId = null, Guid? operationalPlanId = null, string? status = null, DateOnly? from = null,
@@ -101,6 +105,9 @@ internal sealed class ProductionEndpoints : IEndpoint
             .RequirePermission(KitchenPermissions.Production.View);
         k.MapPut("/production-lines/{id:guid}", async (Guid id, UpdateProductionLineRequest r, ICommandHandler<UpdateProductionLineCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new UpdateProductionLineCommand(id, r.Servings, r.PlannedDate, r.RecipeVersionId), ct)).Match(Results.NoContent, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Production.Create);
+        k.MapPut("/production-lines/{id:guid}/name", async (Guid id, RenameProductionLineRequest r, ICommandHandler<RenameProductionLineCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new RenameProductionLineCommand(id, r.NameAr), ct)).Match(Results.NoContent, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Create);
         k.MapPut("/production-lines/{id:guid}/plan", async (Guid id, SetLinePlanRequest r, ICommandHandler<SetLinePlanCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new SetLinePlanCommand(id, r.OperationalPlanId), ct)).Match(Results.NoContent, p => p.ToProblem()))

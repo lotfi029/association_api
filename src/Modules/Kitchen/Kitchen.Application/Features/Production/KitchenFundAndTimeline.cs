@@ -68,8 +68,11 @@ internal sealed class GetRequestTimelineHandler(
         List<RequestTimelineEvent> events = [new(request.CreatedAtUtc, "RequestCreated", "أُنشئ الطلب", request.Number, request.Id, null, null, request.Notes)];
 
         var lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(l => l.RequestId == request.Id)
-            .Select(l => new { l.Id, l.Number }).ToListAsync(ct);
+            .Select(l => new { l.Id, l.Number, l.NameAr, l.MealId }).ToListAsync(ct);
         var lineNumbers = lines.ToDictionary(l => l.Id, l => l.Number);
+        List<Guid> lineMeals = [.. lines.Select(l => l.MealId).Distinct()];
+        Dictionary<Guid, string> lineMealNames = await db.Meals.AsNoTracking().Where(m => lineMeals.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
+        var lineNames = lines.ToDictionary(l => l.Number, l => l.NameAr ?? lineMealNames.GetValueOrDefault(l.MealId), StringComparer.Ordinal);
         List<Guid> lineIds = [.. lineNumbers.Keys];
 
         var history = await db.ProductionLineStatusHistory.AsNoTracking().Where(h => lineIds.Contains(h.LineId))
@@ -143,6 +146,7 @@ internal sealed class GetRequestTimelineHandler(
         }
 
         return new RequestTimeline(request.Id, request.Number,
-            [.. events.OrderBy(e => e.AtUtc).ThenBy(e => e.Kind == "RequestCreated" ? 0 : 1).ThenBy(e => e.Number, StringComparer.Ordinal)]);
+            [.. events.OrderBy(e => e.AtUtc).ThenBy(e => e.Kind == "RequestCreated" ? 0 : 1).ThenBy(e => e.Number, StringComparer.Ordinal)
+                .Select(e => e.LineNumber is { } n ? e with { LineNameAr = lineNames.GetValueOrDefault(n) } : e)], request.NameAr);
     }
 }
