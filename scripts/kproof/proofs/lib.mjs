@@ -165,7 +165,14 @@ export const dayOffset = (n) => cairo(new Date(Date.now() + n * 86400000));
 // SPN-REMOVE (2026-12-01): proofs that drove the removed Finance sponsorships / SE programs (routes, tables and
 // permissions gone with SpnRemoveOldSponsorships). Each is skipped and logged, never counted; the new engine is proved
 // by spn1-spn5. Whole runners that were only about them are in run.mjs RETIRED.
+const R_KPW = 'KPW: drives the removed planning / production-run / kitchen-approve routes (410); kv2 kpw and koc prove the replacements';
 export const RETIRED_PROOFS = {
+  'kv2-kd': { 'KD.2': R_KPW, 'KD.3': R_KPW, 'KD.4': R_KPW, 'KD.5': R_KPW, 'KD.6': R_KPW },
+  'kv2-kr': { 'KR.3': R_KPW },
+  'kv2-k6': { 'K6.1': R_KPW, 'K6.4': R_KPW, 'K6.7': R_KPW, 'K6.8': R_KPW, 'K6.10': R_KPW, 'K6.2': R_KPW, 'K6.3': R_KPW, 'K6.5': R_KPW, 'K6.6': R_KPW, 'K6.9': R_KPW },
+  'kv2-kz': { 'KZ.1': R_KPW, 'KZ.2': R_KPW, 'KZ.4': R_KPW, 'KZ.5': R_KPW },
+  'kv2-rv': { 'RV2.2': R_KPW, 'RV2.4': R_KPW, 'RV2.6': R_KPW, 'RV2.8': R_KPW, 'RV2.9': R_KPW },
+  'kv2-kw': { 'KW.1': R_KPW, 'KW.2': R_KPW, 'KW.3': R_KPW, 'KW.4': R_KPW, 'KW.6': R_KPW, 'KW.7': R_KPW, 'KW.8': R_KPW },
   // SPN-REMOVE (2026-12-01): proofs of the removed Finance sponsorships / SPM need links. spn1-spn5 prove the new engine.
   fin9: { '1': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '2': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '3': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '9': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables' },
   fin8: { '6': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables' },

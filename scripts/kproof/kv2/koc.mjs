@@ -46,9 +46,13 @@ export default async function koc(admin) {
 
   let labour;
   let shared;
-  await s.proof('KOC.1', 'a cost on a line and a request-wide cost: each makes a Draft expense on the Kitchen fund under «تكاليف تشغيل المطبخ»', async () => {
+  await s.proof('KOC.1', 'a cost needs a line (KPW); a line cost and an older request-wide cost: each makes a Draft expense on the Kitchen fund under «تكاليف تشغيل المطبخ»', async () => {
     labour = (await api('POST', base, admin, { lineId: rice.id, nameAr: 'عمالة طبخ', unitAmount: 150, quantity: 2, note: 'KPROOF' }, [201])).id;
-    shared = (await api('POST', base, admin, { lineId: null, nameAr: 'غاز', unitAmount: 40, quantity: 2.5, note: null }, [201])).id;
+    // KPW: a new cost needs a line; a request-wide cost is an older one (made here on a line, then its line cleared by SQL).
+    await api('POST', base, admin, { lineId: null, nameAr: 'غاز', unitAmount: 40, quantity: 2.5, note: null }, [400]);
+    const soupLine = lines.find((l) => l.mealId === m.lentilSoup.id);
+    shared = (await api('POST', base, admin, { lineId: soupLine.id, nameAr: 'غاز', unitAmount: 40, quantity: 2.5, note: null }, [201])).id;
+    sql1(`update kit."ProductionRequestOtherCosts" set "LineId" = null where "Id" = '${shared}'`);
     const c = await settled(labour, 'Draft');
     await settled(shared, 'Draft');
     eq(c.total, 300, 'total = amount × quantity');
