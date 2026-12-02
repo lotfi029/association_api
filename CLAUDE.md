@@ -6136,3 +6136,17 @@ Branch `claude/project-thread-lzq6zx` in both repos; release API and web togethe
 - **Counts:** catalog **201**; Admin 201, KitchenManager 59, Cook 27.
 - **Retired proofs:** `RETIRED_PROOFS` lists the KD / KR proofs that drove the removed automatic supply, kitchen approval and
   production-run routes; `kv2 kpw` and `kv2 koc` prove the replacements.
+
+### KPC (kitchen permissions that gated nothing, removed)
+
+Owner request (2026-12-02). Reverses the KW2 AF-K3 "kept declared" decision for four of them.
+
+- **Removed:** `Kitchen.MaterialRequests.Create`, `Kitchen.MaterialRequests.Reject`, `Kitchen.MaterialReturns.Create`,
+  `Kitchen.MaterialReturns.Cancel` - no route checked any of them. `Seed.KitchenUnusedPermissionsCleanupV1`
+  (`KitchenRoleSeeder`, the FIX-5 rule) deleted them from role claims, user claims and overrides; the frozen V1 lists and
+  InventoryManager's V3 list no longer name them, so a fresh database seeds the same role sets (proved: 461 role claims on
+  dev and fresh, identical).
+- **Labels follow the KPW flow** (codes unchanged): e.g. `Production.Produce` «بدء الإنتاج وإنهاؤه وإرجاع المتبقي»,
+  `MaterialRequests.Submit` «طلب مواد وإنشاء أمر شراء», `Costing.Manage` «تعديل أسعار الطلب والتكاليف الأخرى».
+  `Costing.Manage` and `Reports.Export` do gate routes now.
+- **Counts:** catalog **197** (Kitchen 63); Admin 197, KitchenManager 56, Cook 25, InventoryManager 74. Proof `kv2 kpw` KPC.1.

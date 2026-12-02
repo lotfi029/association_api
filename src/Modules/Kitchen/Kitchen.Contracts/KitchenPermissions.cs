@@ -43,13 +43,8 @@ public static class KitchenPermissions
     public static class MaterialRequests
     {
         public const string View = "Kitchen.MaterialRequests.View";
-        public const string Create = "Kitchen.MaterialRequests.Create";
         public const string Submit = "Kitchen.MaterialRequests.Submit";
         public const string Cancel = "Kitchen.MaterialRequests.Cancel";
-
-        /// <summary>K0 disagreement 7: an Inventory-staff action, unscoped by kitchen - Inventory
-        /// already sees every open request org-wide through <c>IKitchenRequestReader</c>.</summary>
-        public const string Reject = "Kitchen.MaterialRequests.Reject";
     }
 
     public static class Deliveries
@@ -100,9 +95,7 @@ public static class KitchenPermissions
     public static class MaterialReturns
     {
         public const string View = "Kitchen.MaterialReturns.View";
-        public const string Create = "Kitchen.MaterialReturns.Create";
         public const string Confirm = "Kitchen.MaterialReturns.Confirm";
-        public const string Cancel = "Kitchen.MaterialReturns.Cancel";
     }
 
     public static class Reports

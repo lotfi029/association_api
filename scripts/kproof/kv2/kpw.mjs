@@ -77,5 +77,16 @@ export default async function kpw(admin) {
     // No price for the materials yet: the meal cost per serving stays unknown (null), never the other costs alone.
     ok(card.cost.totalPerServing === null || card.cost.totalPerServing >= 300 / 30, 'per serving includes other costs');
   });
+  await s.proof('KPC.1', 'the four kitchen permissions that gated nothing are gone from the catalog and from every permission table', async () => {
+    const gone = ['Kitchen.MaterialRequests.Create', 'Kitchen.MaterialRequests.Reject', 'Kitchen.MaterialReturns.Create', 'Kitchen.MaterialReturns.Cancel'];
+    const catalog = await api('GET', '/api/permissions/catalog', admin);
+    ok(!catalog.some((p) => gone.includes(p.permission)), 'not in the catalog');
+    const list = gone.map((g) => `'${g}'`).join(',');
+    eq(sql1(`select count(*) from hr."AspNetRoleClaims" where "ClaimValue" in (${list})`), '0', 'no role claim');
+    eq(sql1(`select count(*) from hr."AspNetUserClaims" where "ClaimValue" in (${list})`), '0', 'no user claim');
+    eq(sql1(`select count(*) from hr.user_permission_overrides where "Permission" in (${list})`), '0', 'no override');
+    eq(sql1(`select count(*) from hr.settings where "Key"='Seed.KitchenUnusedPermissionsCleanupV1'`), '1', 'the cleanup marker');
+  });
+
   return s.results;
 }

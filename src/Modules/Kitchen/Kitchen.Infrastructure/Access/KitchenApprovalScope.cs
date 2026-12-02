@@ -11,8 +11,7 @@ namespace Kitchen.Infrastructure.Access;
 /// KX (FR-017.7, review C1, X-D16): the scope of an extra-material APPROVER. <c>Kitchen.Extras.Approve</c> goes to
 /// FinanceManager (and Admin), who is not kitchen staff and holds neither <c>Kitchens.ViewAll</c> nor <c>OperateAll</c> -
 /// through <see cref="KitchenScopeGuard"/> every approve would be a 404 and the inbox empty. So a holder of
-/// <c>Extras.Approve</c> acts on extras <b>organisation-wide, on extras only</b> (an intentional org-wide permission, like
-/// <c>MaterialRequests.Reject</c>): the kitchen must exist, its row is read <c>FOR SHARE</c> (the same lock order as every
+/// <c>Extras.Approve</c> acts on extras <b>organisation-wide, on extras only</b> (an intentional org-wide permission): the kitchen must exist, its row is read <c>FOR SHARE</c> (the same lock order as every
 /// kitchen write: kitchen row → <c>KitchenReadinessLock</c> → document rows, R1), and an inactive kitchen still refuses
 /// with 409 <c>Kitchen.Inactive</c> - but no <c>KitchenStaff</c> row is needed. Any other caller falls through to the
 /// normal kitchen gates. Both method names are AMS0002 scope gates (R5).
