@@ -1,7 +1,7 @@
 // KV2-K6 proofs - requests, lines, supply: the prototype's KPQ-0002 story (1,500 servings of «أرز بالدجاج», the store holds
 // rice 80 / oil 30 / onion 100 and no chicken; a main warehouse holds 300 kg chicken → transfer 300 + purchase 75; receive 295
 // with a reason (transit loss 5 × 120); the PO is created through the outbox and received → the line gets it), the frozen
-// estimate (36.35 / serving), readiness, the Finance draft of the purchase receipt, the store view and extras on lines.
+// estimate (6.35 / serving: KD-8 prices from the kitchen store only), readiness, the Finance draft of the purchase receipt, the store view and extras on lines.
 import { suite } from '../proofs/lib.mjs';
 import { supplier } from '../inv3/inv3lib.mjs';
 import { acceptanceMeals, addDays, api, kitchenApproveAndSend, eq, expectError, log, ok, opening, sql1, today, v3, world } from './kv2lib.mjs';
@@ -27,6 +27,7 @@ export default async function k6(admin) {
   let requestId;
   let lineId;
   let mr;
+  let tr;
 
   const line = async () => api('GET', `/api/kitchen/production-lines/${lineId}`, admin);
   const ing = (d, item) => d.ingredients.find((i) => i.itemId === item);
@@ -44,11 +45,11 @@ export default async function k6(admin) {
     eq(sql1(`select "IsAuto" from kit."SeasonMealPlans" where "Id"='${d.lines[0].mealPlanId}'`), 't', 'meal plan auto-created (MP-2)');
   });
 
-  await s.proof('K6.2', 'approve (PQ-7): ingredients copied per serving, recipe version frozen, estimate frozen at the V3 rates = 54,525.00 / 36.35 per serving', async () => {
+  await s.proof('K6.2', 'approve (PQ-7): ingredients copied per serving, recipe version frozen, estimate frozen at the kitchen store own rates = 9,525.00 / 6.35 per serving (KD-8: chicken is not in the store yet and has no estimate, so it is unpriced - the chicken warehouse 120 is never used)', async () => {
     const plans = await api('POST', `/api/kitchen/production-requests/${requestId}/approve?supply=false`, admin, {});
     const d = await line();
     log(`  ${d.line.number} ${d.line.status} est ${d.line.estCost} / ${d.line.estPerServing}; ingredients ${d.ingredients.map((i) => `${i.itemNameAr} ${i.plannedPerServing}×1500=${i.plannedTotal}`).join(', ')}`);
-    eq(`${d.line.estCost}|${d.line.estPerServing}`, '54525|36.35', 'estimate (rice 225×30 + chicken 375×120 + oil 30×70 + onion 45×15)');
+    eq(`${d.line.estCost}|${d.line.estPerServing}`, '9525|6.35', 'estimate (rice 225×30 + oil 30×70 + onion 45×15; chicken unpriced)');
     eq(`${n(ing(d, w.items.chicken).plannedTotal)}|${n(ing(d, w.items.rice).plannedTotal)}|${n(ing(d, w.items.oil).plannedTotal)}|${n(ing(d, w.items.onion).plannedTotal)}`,
       '375.000|225.000|30.000|45.000', 'requirements');
     eq(d.line.status, 'AwaitingMaterials', 'not covered by the store (no chicken)');
@@ -57,51 +58,56 @@ export default async function k6(admin) {
     await expectError('POST', `/api/kitchen/production-requests/${requestId}/approve?supply=false`, admin, {}, 409, 'ProductionRequest.NoLines');
   });
 
-  await s.proof('K6.3', 'supply plan SU-1 from the chicken warehouse: chicken 0 store + 300 main + 75 buy; rice 80 store + 145 main; oil and onion from the store', async () => {
+  await s.proof('K6.3', 'supply plan (KD-8: the kitchen store only, the rest is bought): chicken 0 store + 375 buy; rice 80 store + 145 buy; oil and onion from the store; no main warehouse', async () => {
     const p = await api('GET', `/api/kitchen/production-lines/${lineId}/supply-plan?sourceWarehouseId=${main2}`, admin);
     const it = (i) => p.items.find((x) => x.itemId === i);
     const show = (i) => `${n(it(i).fromStore)}/${n(it(i).fromMain)}/${n(it(i).purchase)}`;
     log(`  chicken ${show(w.items.chicken)} rice ${show(w.items.rice)} oil ${show(w.items.oil)} onion ${show(w.items.onion)} (store/main/buy)`);
-    eq(show(w.items.chicken), '0.000/300.000/75.000', 'chicken');
-    eq(show(w.items.rice), '80.000/145.000/0.000', 'rice');
+    eq(show(w.items.chicken), '0.000/0.000/375.000', 'chicken');
+    eq(show(w.items.rice), '80.000/0.000/145.000', 'rice');
     eq(show(w.items.oil), '30.000/0.000/0.000', 'oil');
     eq(show(w.items.onion), '45.000/0.000/0.000', 'onion');
-    await expectError('GET', `/api/kitchen/production-lines/${lineId}/supply-plan?sourceWarehouseId=${w.store}`, admin, undefined, 409, 'Supply.SourceIsStore');
+    eq(p.items.map((i) => i.warehouses.length).join(','), '0,0,0,0', 'no main warehouse is offered (KD-8)');
+    eq(it(w.items.chicken).rate, null, 'no chicken in the store: no average (never the chicken warehouse\'s 120)');
   });
 
-  await s.proof('K6.4', 'request materials: KMR_ with an ST Draft (chicken 300, rice 145) into the store + a purchase of 75 chicken; line AwaitingPurchase; asking again finds nothing', async () => {
-    mr = await api('POST', `/api/kitchen/production-lines/${lineId}/request-materials`, admin, { sourceWarehouseId: main2, purchase: true, requestedDeliveryDate: addDays(2), notes: null });
-    log(`  ${mr.number} ${mr.status}: transfer ${mr.transferDocumentNumber} ${mr.transferStatus}; PO ${mr.purchaseOrderId} delivery ${mr.requestedDeliveryDate}; lines ${mr.lines.map((l) => `${l.itemNameAr} T${l.transferQty} P${l.purchaseQty}`).join(', ')}`);
+  await s.proof('K6.4', 'a main-warehouse transfer (the dev fixture: chicken 300, rice 145 from the chicken warehouse) + request materials: a purchase-only KMR_ from the store for the 75 chicken still missing; line AwaitingPurchase; asking again finds nothing', async () => {
+    tr = await api('POST', '/api/kitchen/dev/line-transfer', admin, { lineId, sourceWarehouseId: main2 });
+    log(`  ${tr.number} ${tr.status}: transfer ${tr.transferDocumentNumber} ${tr.transferStatus}; lines ${tr.lines.map((l) => `${l.itemNameAr} T${l.transferQty}`).join(', ')}`);
+    eq(tr.lines.map((l) => `${n(l.transferQty)}/${n(l.purchaseQty)}`).sort().join(' '), ['145.000/0.000', '300.000/0.000'].sort().join(' '), 'transfer lines');
+    eq(sql1(`select "KitchenLineId"::text from inv."StockDocuments" where "Id"='${tr.transferDocumentId}'`), lineId, 'the ST carries the line (V2)');
+    mr = await api('POST', `/api/kitchen/production-lines/${lineId}/request-materials`, admin, { sourceWarehouseId: main2, purchase: false, requestedDeliveryDate: addDays(2), notes: null });
+    log(`  ${mr.number} ${mr.status}: transfer ${mr.transferDocumentNumber ?? '-'}; PO ${mr.purchaseOrderId} delivery ${mr.requestedDeliveryDate}; lines ${mr.lines.map((l) => `${l.itemNameAr} T${l.transferQty} P${l.purchaseQty}`).join(', ')}`);
     ok(/^KMR_\d{6}$/.test(mr.number), 'KMR number');
-    eq(`${mr.status}|${mr.transferStatus}|${mr.requestedDeliveryDate}`, `Submitted|Draft|${addDays(2)}`, 'request');
-    eq(mr.lines.map((l) => `${n(l.transferQty)}/${n(l.purchaseQty)}`).sort().join(' '), ['145.000/0.000', '300.000/75.000'].sort().join(' '), 'no zero lines');
-    eq(sql1(`select "KitchenLineId"::text from inv."StockDocuments" where "Id"='${mr.transferDocumentId}'`), lineId, 'the ST carries the line (V2)');
+    eq(`${mr.status}|${mr.transferDocumentId}|${mr.sourceWarehouseId}|${mr.requestedDeliveryDate}`, `Submitted|null|${w.store}|${addDays(2)}`, 'purchase only, from the store, whatever warehouse or purchase flag was sent (KD-8)');
+    eq(mr.lines.map((l) => `${n(l.transferQty)}/${n(l.purchaseQty)}`).join(' '), '0.000/75.000', 'only what is still missing');
     eq((await line()).line.status, 'AwaitingPurchase', 'line status');
-    await expectError('POST', `/api/kitchen/production-lines/${lineId}/request-materials`, admin, { sourceWarehouseId: main2, purchase: true, requestedDeliveryDate: null, notes: null }, 409, 'Supply.NothingToRequest');
+    await expectError('POST', `/api/kitchen/production-lines/${lineId}/request-materials`, admin, { sourceWarehouseId: null, purchase: true, requestedDeliveryDate: null, notes: null }, 409, 'Supply.NothingToRequest');
   });
 
-  await s.proof('K6.5', 'V3: Inventory created the Draft PO from the outbox (Source KitchenLine, ExternalRef = the line, 75 chicken at the estimate, requested date)', async () => {
+  await s.proof('K6.5', 'V3: Inventory created the Draft PO from the outbox (Source KitchenLine, ExternalRef = the line, 75 chicken, no estimate (KD-8), requested date)', async () => {
     const po = await waitFor(async () => {
       const r = await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}/api/inventory/purchase-orders/${mr.purchaseOrderId}`, { headers: { Authorization: `Bearer ${admin}` } });
       return r.status === 200 ? r.json() : null;
     }, 'the kitchen PO');
     log(`  ${po.number} ${po.status} ${po.source} line ${po.kitchenLineNumber} delivery ${po.requestedDeliveryDate}; ${po.lines.map((l) => `${l.quantity} @ ${l.estimatedUnitCost}`).join(', ')}`);
     eq(`${po.status}|${po.source}|${po.kitchenLineId}|${po.warehouseId}|${po.requestedDeliveryDate}`, `Draft|KitchenLine|${lineId}|${w.store}|${addDays(2)}`, 'PO');
-    eq(`${n(po.lines[0].quantity)}|${po.lines[0].estimatedUnitCost}`, '75.000|120', 'PO line');
+    eq(`${n(po.lines[0].quantity)}|${po.lines[0].estimatedUnitCost}`, '75.000|null', 'PO line (KD-8: no store rate, no estimate)');
   });
 
   await s.proof('K6.6', 'SU-2: Inventory dispatches the ST; the kitchen receives 295 chicken of 300 (no reason → 400; with a reason ok); transit loss 5 × 120 = 600.00 (V5); the line received chicken 295, rice 145', async () => {
-    await api('POST', `/api/inventory/stock-transfers/${mr.transferDocumentId}/dispatch`, admin, {});
-    const doc = await api('GET', `/api/inventory/documents/${mr.transferDocumentId}`, admin);
+    await api('POST', `/api/inventory/stock-transfers/${tr.transferDocumentId}/dispatch`, admin, {});
+    const doc = await api('GET', `/api/inventory/documents/${tr.transferDocumentId}`, admin);
     const chickenLine = doc.lines.find((l) => l.itemId === w.items.chicken).id;
-    await expectError('POST', `/api/kitchen/transfers/${mr.transferDocumentId}/receive`, admin, { lines: [{ documentLineId: chickenLine, receivedQty: 295 }], shortfallReason: null }, 400);
-    const r = await api('POST', `/api/kitchen/transfers/${mr.transferDocumentId}/receive`, admin, { lines: [{ documentLineId: chickenLine, receivedQty: 295 }], shortfallReason: 'KPROOF تلف في الطريق' });
+    await expectError('POST', `/api/kitchen/transfers/${tr.transferDocumentId}/receive`, admin, { lines: [{ documentLineId: chickenLine, receivedQty: 295 }], shortfallReason: null }, 400);
+    const r = await api('POST', `/api/kitchen/transfers/${tr.transferDocumentId}/receive`, admin, { lines: [{ documentLineId: chickenLine, receivedQty: 295 }], shortfallReason: 'KPROOF تلف في الطريق' });
     const c = r.lines.find((l) => l.itemId === w.items.chicken);
     log(`  received ${r.number}: chicken ${c.sentQty} → ${c.receivedQty} loss ${c.transitLossQty} = ${c.transitLossValue}`);
     eq(`${n(c.sentQty)}|${n(c.receivedQty)}|${n(c.transitLossQty)}|${c.transitLossValue}`, '300.000|295.000|5.000|600', 'transit loss');
     const d = await line();
     eq(`${n(ing(d, w.items.chicken).received)}|${n(ing(d, w.items.rice).received)}|${n(ing(d, w.items.chicken).retained)}`, '295.000|145.000|295.000', 'line received');
-    eq((await api('GET', `/api/kitchen/material-requests/${mr.id}`, admin)).status, 'PartiallyFulfilled', 'request partly fulfilled (purchase still open)');
+    eq((await api('GET', `/api/kitchen/material-requests/${tr.id}`, admin)).status, 'Fulfilled', 'the transfer request is fulfilled (received short, with a reason)');
+    eq((await api('GET', `/api/kitchen/material-requests/${mr.id}`, admin)).status, 'Submitted', 'the purchase request is still open');
   });
 
   await s.proof('K6.7', 'SU-4/SU-5: the PO is sent and received (75 @ 125) → the outbox brings it to the line (Received 75 from the PR); Finance drafts the expense in the kitchen fund (F6)', async () => {
@@ -152,7 +158,7 @@ export default async function k6(admin) {
     const pv = await api('GET', `/api/kitchen/extras/preview?lineId=${lineId}&itemId=${w.items.chicken}&quantity=10`, admin);
     const value = Math.round(pv.unitValue * 10 * 100) / 100;
     log(`  preview: 10 chicken @ ${pv.unitValue} (stock-weighted V3 rate) = ${pv.value}; per serving ${pv.estPerServing} → ${pv.newPerServing}`);
-    eq(`${pv.value}|${pv.approvalRequired}|${pv.newPerServing}`, `${value}|true|${Math.round(((54525 + value) / 1500) * 10000) / 10000}`, 'preview (54,525 + value) / 1,500');
+    eq(`${pv.value}|${pv.approvalRequired}|${pv.newPerServing}`, `${value}|true|${Math.round(((9525 + value) / 1500) * 10000) / 10000}`, 'preview (9,525 + value) / 1,500');
   });
 
   await s.proof('K6.10', 'quick request (PQ-8) + plan link (PQ-3): a one-line request linked to an approved operational plan → approve → the plan goes InProgress; the 410 table no longer holds the production-request/extras routes', async () => {

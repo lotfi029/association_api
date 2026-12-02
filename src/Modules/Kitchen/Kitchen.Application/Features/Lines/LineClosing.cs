@@ -70,7 +70,7 @@ internal static class LineClosing
         }
 
         List<LineItemBalance> retained = [.. (await LineMaterials.BalancesAsync(db, [line.Id], ct)).Where(b => b.Retained > 0)];
-        IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync([.. retained.Select(b => b.ItemId)], ct);
+        IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync(store.WarehouseId, [.. retained.Select(b => b.ItemId)], ct);
         foreach (LineItemBalance b in retained.Where(b => chosen.GetValueOrDefault(b.ItemId)?.Action is null or Retain))
         {
             LineStock.Add(db, line, b.ItemId, LineMaterialKind.Released, b.Retained, b.Retained * rates.GetValueOrDefault(b.ItemId), null, null, nameof(ProductionLine), line.Id, nowUtc);

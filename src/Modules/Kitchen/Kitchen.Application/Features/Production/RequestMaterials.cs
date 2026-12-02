@@ -97,13 +97,14 @@ internal static class RequestMaterialsPlanner
     }
 #pragma warning restore AMS0002
 
-    /// <summary>KD-1/KD-5: the price of each item - the request's override, else the V3 rate (&gt; 0), else the estimate.</summary>
+    /// <summary>KD-1/KD-5/KD-8: the price of each item - the request's override, else the kitchen store's moving-average rate (&gt; 0, never another warehouse's), else the estimate.</summary>
     public static async Task<Dictionary<Guid, (decimal? Price, string Source)>> PricesAsync(
-        KitchenDbContext db, IKitchenStockPosting stock, IUnitCostEstimator estimator, Guid requestId, IReadOnlyCollection<Guid> itemIds, CancellationToken ct)
+        KitchenDbContext db, IKitchenStockPosting stock, IUnitCostEstimator estimator, Guid requestId, Guid storeWarehouseId, IReadOnlyCollection<Guid> itemIds,
+        CancellationToken ct)
     {
         Dictionary<Guid, decimal> overrides = await db.ProductionRequestPriceOverrides.AsNoTracking()
             .Where(o => o.RequestId == requestId && itemIds.Contains(o.ItemId)).ToDictionaryAsync(o => o.ItemId, o => o.Price, ct);
-        IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync(itemIds, ct);
+        IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync(storeWarehouseId, itemIds, ct);
         List<Guid> rest = [.. itemIds.Where(i => !overrides.ContainsKey(i) && rates.GetValueOrDefault(i) <= 0)];
         IReadOnlyDictionary<Guid, UnitCostEstimate> estimates = rest.Count == 0 ? new Dictionary<Guid, UnitCostEstimate>() : await estimator.EstimateAsync(rest, ct);
         Dictionary<Guid, (decimal?, string)> result = [];
@@ -148,7 +149,7 @@ internal sealed class GetRequestMaterialsHandler(
         }
 
         List<Guid> itemIds = [.. plan.Value!.Items.Select(i => i.ItemId)];
-        Dictionary<Guid, (decimal? Price, string Source)> prices = await RequestMaterialsPlanner.PricesAsync(db, stock, estimator, request.Id, itemIds, ct);
+        Dictionary<Guid, (decimal? Price, string Source)> prices = await RequestMaterialsPlanner.PricesAsync(db, stock, estimator, request.Id, plan.Value.StoreWarehouseId, itemIds, ct);
         var names = (await stock.GetItemsAsync(itemIds, ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
         List<RequestMaterialItem> items = [.. plan.Value.Items
             .Select(i =>

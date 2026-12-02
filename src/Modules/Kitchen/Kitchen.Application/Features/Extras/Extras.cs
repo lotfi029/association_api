@@ -32,7 +32,8 @@ internal static class ExtraRules
         IKitchenStockPosting stock, IKitchenExtraSettingsReader settings, ProductionLine line, Guid itemId, decimal quantity, CancellationToken ct)
     {
         KitchenExtraLimits limits = await settings.GetAsync(ct);
-        IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync([itemId], ct);
+        KitchenStoreInfo? store = await stock.GetStoreAsync(line.KitchenId, ct);
+        IReadOnlyDictionary<Guid, decimal> rates = store is null ? new Dictionary<Guid, decimal>() : await stock.GetRatesAsync(store.WarehouseId, [itemId], ct);
         decimal? rate = rates.TryGetValue(itemId, out decimal r) && r > 0 ? r : null;
         decimal? value = rate is { } u ? decimal.Round(u * quantity, 2) : null;
         bool required = value is not { } v

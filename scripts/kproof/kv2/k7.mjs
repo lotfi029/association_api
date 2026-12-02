@@ -1,5 +1,5 @@
 // KV2-K7 proofs - runs and kitchen materials: a 1,000-serving «أرز بالدجاج» line linked to an 850-serving operational plan;
-// runs 600 + 250 → 850 produced at 36.35 per serving = the frozen estimate; the plan closes short at its end and completes by
+// runs 600 + 250 → 850 produced at 36.35 per serving (the frozen estimate is 6.35: chicken unpriced at approval, KD-8); the plan closes short at its end and completes by
 // late production (D7 with real runs); variance reasons; a 10 kg line return lowers net issued, never the cost per serving (R6);
 // write-offs (line and general); close-short with close-out (KM-5) freezes the card; a second line closes out (ToClose →
 // Produced) with a return disposition.
@@ -20,7 +20,7 @@ export default async function k7(admin) {
   const mat = (c, item) => c.materials.find((x) => x.itemId === item);
   const planOf = async () => (await api('GET', `/api/kitchen/operational-plans/${plan}`, admin)).plan;
 
-  await s.proof('K7.1', 'setup: plan 850 (today-5 … today-1), a 1,000-serving line linked to it, approved (est 36,350 / 36.35), materials transferred from main and received', async () => {
+  await s.proof('K7.1', 'setup: plan 850 (today-5 … today-1), a 1,000-serving line linked to it, approved (est 6,350 / 6.35 - KD-8: chicken has no kitchen-store rate at approval, so it is unpriced), materials transferred from main and received', async () => {
     plan = (await api('POST', '/api/kitchen/operational-plans', admin, {
       seasonId: w.season, mealId: m.riceChicken.id, nameAr: 'KPROOF خطة 850', plannedQty: 850, fromDate: addDays(-5), toDate: addDays(-1), description: null,
     })).id;
@@ -31,12 +31,12 @@ export default async function k7(admin) {
     })).id;
     await api('POST', `/api/kitchen/production-requests/${requestId}/approve?supply=false`, admin, {});
     lineId = (await api('GET', `/api/kitchen/production-requests/${requestId}`, admin)).lines[0].id;
-    const mr = await api('POST', `/api/kitchen/production-lines/${lineId}/request-materials`, admin, { sourceWarehouseId: w.main, purchase: false, requestedDeliveryDate: null, notes: null });
+    const mr = await api('POST', '/api/kitchen/dev/line-transfer', admin, { lineId: lineId, sourceWarehouseId: w.main });
     log(`  ${mr.number}: ${mr.lines.map((l) => `${l.itemNameAr} ${l.transferQty}`).join(', ')}`);
     await api('POST', `/api/inventory/stock-transfers/${mr.transferDocumentId}/dispatch`, admin, {});
     await api('POST', `/api/kitchen/transfers/${mr.transferDocumentId}/receive`, admin, { lines: null, shortfallReason: null });
     const c = await card();
-    eq(`${c.cost.estCost}|${c.cost.estPerServing}|${c.line.status}`, '36350|36.35|Ready', 'line approved and ready');
+    eq(`${c.cost.estCost}|${c.cost.estPerServing}|${c.line.status}`, '6350|6.35|Ready', 'line approved and ready');
     eq(`${n(mat(c, w.items.rice).received)}|${n(mat(c, w.items.chicken).received)}`, '70.000|250.000', 'received for the line (rice 150 − the store\'s 80 shared)');
   });
 
@@ -69,11 +69,11 @@ export default async function k7(admin) {
     }, 400, 'Run.VarianceReasonRequired');
   });
 
-  await s.proof('K7.5', 'run 2 (250, late): 850 produced, 30,897.50 = 36.35 per serving = the estimate; the plan completes by late production (missed 0)', async () => {
+  await s.proof('K7.5', 'run 2 (250, late): 850 produced, 30,897.50 = 36.35 per serving (30 above the 6.35 estimate, which left chicken unpriced); the plan completes by late production (missed 0)', async () => {
     const r = await api('POST', '/api/kitchen/production-runs', admin, { lineId, runDate: null, startAtUtc: at(-1, 8), endAtUtc: at(-1, 9), servings: 250, ingredients: null, notes: null });
     const c = await card();
     log(`  ${r.number} cost ${r.cost}; card: produced ${c.producedServings}, actual ${c.cost.actualCost} / ${c.cost.actualPerServing}, est ${c.cost.estPerServing}, variance ${c.cost.variance}`);
-    eq(`${c.producedServings}|${c.cost.actualCost}|${c.cost.actualPerServing}|${c.cost.variance}`, '850|30897.5|36.35|0', 'cost per serving = estimate');
+    eq(`${c.producedServings}|${c.cost.actualCost}|${c.cost.actualPerServing}|${c.cost.variance}`, '850|30897.5|36.35|30', 'cost per serving; variance = the unpriced chicken');
     const p = await planOf();
     eq(`${p.status}|${p.figures.actual}|${p.figures.missed}`, 'Completed|850|0', 'late production');
     eq(`${n(mat(c, w.items.chicken).retained)}|${n(mat(c, w.items.chicken).netIssued)}`, '37.500|250.000', 'chicken retained / net issued');
@@ -120,7 +120,7 @@ export default async function k7(admin) {
     })).id;
     await api('POST', `/api/kitchen/production-requests/${q}/approve?supply=false`, admin, {});
     const soup = (await api('GET', `/api/kitchen/production-requests/${q}`, admin)).lines[0].id;
-    const mr = await api('POST', `/api/kitchen/production-lines/${soup}/request-materials`, admin, { sourceWarehouseId: w.main, purchase: false, requestedDeliveryDate: null, notes: null });
+    const mr = await api('POST', '/api/kitchen/dev/line-transfer', admin, { lineId: soup, sourceWarehouseId: w.main });
     await api('POST', `/api/inventory/stock-transfers/${mr.transferDocumentId}/dispatch`, admin, {});
     await api('POST', `/api/kitchen/transfers/${mr.transferDocumentId}/receive`, admin, { lines: null, shortfallReason: null });
     await api('POST', '/api/kitchen/production-runs', admin, {

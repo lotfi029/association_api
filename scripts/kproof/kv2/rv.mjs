@@ -27,7 +27,14 @@ export default async function rv(admin) {
     await api('POST', `/api/kitchen/production-requests/${q}/approve?supply=false`, admin, {});
     return (await api('GET', `/api/kitchen/production-requests/${q}`, admin)).lines[0].id;
   };
-  const request = (lineId, purchase = false) => api('POST', `/api/kitchen/production-lines/${lineId}/request-materials`, admin, { sourceWarehouseId: w.main, purchase, requestedDeliveryDate: null, notes: null });
+  // KD-8: a user request only buys what the kitchen store lacks; the main-warehouse transfer these proofs need is the dev
+  // fixture. With purchase, the purchase-only request follows; its transfer is the fixture's.
+  const request = async (lineId, purchase = false) => {
+    const tr = await api('POST', '/api/kitchen/dev/line-transfer', admin, { lineId, sourceWarehouseId: w.main });
+    if (!purchase) return tr;
+    const mr = await api('POST', `/api/kitchen/production-lines/${lineId}/request-materials`, admin, { requestedDeliveryDate: null, notes: null });
+    return { ...mr, transferDocumentId: tr.transferDocumentId };
+  };
   const lentils = (d) => d.ingredients.find((i) => i.itemId === w.items.lentils);
   let shortLine;
 
@@ -88,8 +95,8 @@ export default async function rv(admin) {
     const doc = await api('GET', `/api/inventory/documents/${mr.transferDocumentId}`, admin);
     const chicken = doc.lines.find((l) => l.itemId === w.items.chicken);
     await api('POST', `/api/kitchen/transfers/${mr.transferDocumentId}/receive`, admin, { lines: [{ documentLineId: chicken.id, receivedQty: Number(chicken.qty) - 10 }], shortfallReason: 'KPROOF تلف' });
-    eq((await api('GET', `/api/kitchen/material-requests/${mr.id}`, admin)).status, 'PartiallyFulfilled', 'the purchase is still open');
-    const again = await request(lineId, true);
+    ok((await api('GET', `/api/kitchen/material-requests/${mr.id}`, admin)).status !== 'Fulfilled', 'the purchase is still open');
+    const again = await api('POST', `/api/kitchen/production-lines/${lineId}/request-materials`, admin, { requestedDeliveryDate: null, notes: null });
     const c = again.lines.find((l) => l.itemId === w.items.chicken);
     log(`  second request ${again.number}: chicken transfer ${c?.transferQty} purchase ${c?.purchaseQty}`);
     eq(n(Number(c.transferQty) + Number(c.purchaseQty)), '10.000', 'the 10 kg lost in transit is requested again');

@@ -68,7 +68,7 @@ internal sealed class GetRunPreviewHandler(KitchenDbContext db, IKitchenContext 
 
         List<RunRules.Need> needs = await RunRules.NeedsAsync(db, line, ct);
         Dictionary<Guid, (decimal Retained, decimal Shared)> available = await LineStock.AvailableAsync(db, stock, line.KitchenId, store.WarehouseId, line.Id, ct);
-        IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync([.. needs.Select(n => n.ItemId)], ct);
+        IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync(store.WarehouseId, [.. needs.Select(n => n.ItemId)], ct);
         var names = (await stock.GetItemsAsync([.. needs.Select(n => n.ItemId)], ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
         int servings = query.Servings ?? Math.Max(1, line.OpenServings);
         return new RunPreview(

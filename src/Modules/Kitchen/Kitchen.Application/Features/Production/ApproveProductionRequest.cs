@@ -56,7 +56,8 @@ internal sealed class ApproveProductionRequestHandler(
             return ProductionRequestErrors.NoLines;
         }
 
-        if (await stock.GetStoreAsync(request.KitchenId, ct) is null)
+        KitchenStoreInfo? store = await stock.GetStoreAsync(request.KitchenId, ct);
+        if (store is null)
         {
             return SupplyErrors.StoreMissing;
         }
@@ -67,7 +68,9 @@ internal sealed class ApproveProductionRequestHandler(
         await db.Database.SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM kit.\"RecipeVersions\" WHERE \"Id\" = ANY({lockIds}) ORDER BY \"Id\" FOR UPDATE").ToListAsync(ct);
         Dictionary<Guid, RecipeVersion> versions = await db.RecipeVersions.Where(v => versionIds.Contains(v.Id)).ToDictionaryAsync(v => v.Id, ct);
         List<RecipeVersionIngredient> recipe = await db.RecipeVersionIngredients.AsNoTracking().Where(i => versionIds.Contains(i.VersionId)).ToListAsync(ct);
-        IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync([.. recipe.Select(i => i.ItemId).Distinct()], ct);
+        // KD-8: the line estimate uses the request's one price rule (override → the kitchen store's average → estimate).
+        Dictionary<Guid, (decimal? Price, string Source)> prices = await RequestMaterialsPlanner.PricesAsync(
+            db, stock, estimator, request.Id, store.WarehouseId, [.. recipe.Select(i => i.ItemId).Distinct()], ct);
         DateTime now = time.GetUtcNow().UtcDateTime;
         DateOnly today = OrganizationCalendar.Today(time);
         Guid? employee = ProductionRules.Employee(currentUser);
@@ -92,7 +95,7 @@ internal sealed class ApproveProductionRequestHandler(
                 }
 
                 db.ProductionLineIngredients.Add(ingredient.Value!);
-                if (rates.TryGetValue(item.Key, out decimal rate))
+                if (prices.GetValueOrDefault(item.Key).Price is { } rate)
                 {
                     cost = (cost ?? 0) + total * rate;
                 }
@@ -145,7 +148,7 @@ internal sealed class ApproveProductionRequestHandler(
         List<LineSupplyPlan> plans = [];
         foreach (ProductionLine line in lines)
         {
-            Result<LineSupplyPlan> plan = await SupplyPlanner.BuildAsync(db, stock, purchaseOrders, line, null, ct);
+            Result<LineSupplyPlan> plan = await SupplyPlanner.BuildAsync(db, stock, purchaseOrders, line, ct);
             if (plan.IsSuccess)
             {
                 plans.Add(plan.Value! with { Items = [.. plan.Value!.Items.Select(i => CostVisibility.Redact(i, CostVisibility.Visible(currentUser)))] });

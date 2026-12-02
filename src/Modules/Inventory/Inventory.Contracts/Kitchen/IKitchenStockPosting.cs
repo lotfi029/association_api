@@ -62,8 +62,9 @@ public interface IKitchenStockPosting
     /// <summary>Balances of the given items in the given (main) warehouses - the supply split's second source (SU-1).</summary>
     Task<IReadOnlyList<KitchenWarehouseBalance>> GetWarehouseBalancesAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken ct = default);
 
-    /// <summary>The estimate rate per item: the stock-weighted V3 valuation rate over every warehouse that holds it (R5).</summary>
-    Task<IReadOnlyDictionary<Guid, decimal>> GetRatesAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken ct = default);
+    /// <summary>KD-8: the rate per item = the kitchen store's own V3 moving-average rate (its last one while the balance is 0);
+    /// an item the store never held has none. Never another warehouse's rate.</summary>
+    Task<IReadOnlyDictionary<Guid, decimal>> GetRatesAsync(Guid storeWarehouseId, IReadOnlyCollection<Guid> itemIds, CancellationToken ct = default);
 
     /// <summary>Stock-unit facts per item: name, stock unit and whether it allows fractions; templates map to their variants.</summary>
     Task<IReadOnlyList<KitchenItemRef>> GetItemsAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken ct = default);

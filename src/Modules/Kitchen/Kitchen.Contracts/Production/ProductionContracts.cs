@@ -110,8 +110,9 @@ public sealed record PlanSuggestion(Guid Id, string Number, string NameAr, DateO
 
 public sealed record SupplyWarehouse(Guid WarehouseId, string WarehouseNameAr, decimal Available);
 
-/// <summary>SU-1 for one item: required, consumed, retained, on its way; then from the store's shared stock, from the chosen
-/// main warehouse, and to buy (no zero lines - an item with nothing to do is left out of the request).</summary>
+/// <summary>SU-1 for one item: required, consumed, retained, on its way; then from the store's shared stock and to buy (no zero
+/// lines). KD-8: a kitchen takes stock only from its own store - <see cref="FromMain"/> is always 0 and <see cref="Warehouses"/>
+/// always empty (kept for the contract's shape).</summary>
 public sealed record SupplyPlanItem(
     Guid ItemId, string? ItemNameAr, decimal Required, decimal Consumed, decimal Retained, decimal Pending, decimal FromStore, decimal FromMain,
     decimal Purchase, decimal? Rate, IReadOnlyList<SupplyWarehouse> Warehouses);
@@ -120,15 +121,16 @@ public sealed record LineSupplyPlan(Guid LineId, string LineNumber, Guid? Source
 
 public sealed record GetSupplyPlanQuery(Guid LineId, Guid? SourceWarehouseId) : IQuery<LineSupplyPlan>;
 
-/// <summary>SU-2..SU-4: one material request for the line - the transfer part becomes an ST Draft from the source warehouse into
-/// the kitchen store; the purchase part (when <see cref="Purchase"/>) a Draft PO through the outbox.</summary>
-public sealed record RequestLineMaterialsCommand(Guid LineId, Guid SourceWarehouseId, bool Purchase, DateOnly? RequestedDeliveryDate, string? Notes)
+/// <summary>SU-2..SU-4: one material request for the line - KD-8: what the kitchen store lacks is bought (a Draft PO through the
+/// outbox); nothing is taken from a main warehouse. <see cref="SourceWarehouseId"/> and <see cref="Purchase"/> are ignored
+/// (kept so older clients still bind).</summary>
+public sealed record RequestLineMaterialsCommand(Guid LineId, Guid? SourceWarehouseId, bool Purchase, DateOnly? RequestedDeliveryDate, string? Notes)
     : ICommand<MaterialRequestSummary>;
 
-public sealed record RequestLineMaterialsRequest(Guid SourceWarehouseId, bool Purchase = true, DateOnly? RequestedDeliveryDate = null, string? Notes = null);
+public sealed record RequestLineMaterialsRequest(Guid? SourceWarehouseId = null, bool Purchase = true, DateOnly? RequestedDeliveryDate = null, string? Notes = null);
 
 /// <summary>The same for every approved open line of the request (lines with nothing to ask are skipped).</summary>
-public sealed record RequestRequestMaterialsCommand(Guid RequestId, Guid SourceWarehouseId, bool Purchase, DateOnly? RequestedDeliveryDate, string? Notes)
+public sealed record RequestRequestMaterialsCommand(Guid RequestId, Guid? SourceWarehouseId, bool Purchase, DateOnly? RequestedDeliveryDate, string? Notes)
     : ICommand<IReadOnlyList<MaterialRequestSummary>>;
 
 public sealed record MaterialRequestLineItem(

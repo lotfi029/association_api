@@ -39,7 +39,9 @@ export default async function kd(admin) {
     ok(near(onion.fromStore, 100) && near(onion.toBuy, 20), 'onion split');
     ok(r.items.every((x) => near(x.fromWarehouses, 0) && x.warehouses.length === 0), 'no main warehouse in the plan');
     eq(`${rice.priceSource} ${rice.unitPrice}`, 'Stock 30', 'stock rate');
-    ok(near(chicken.toBuyValue, 1000 * 120), 'value to buy');
+    // KD-8: chicken sits only in a main warehouse (rate 120) - never the kitchen's price; no store rate, no E4 -> unpriced.
+    eq(`${chicken.priceSource} ${chicken.unitPrice} ${chicken.toBuyValue}`, 'None null null', 'no main-warehouse price');
+    ok(near(onion.toBuyValue, 20 * 15), 'value to buy');
     ok(near(r.totalValue, r.items.reduce((a, x) => a + Number(x.value ?? 0), 0)), 'total = sum of values');
     const cook = await roleOnlyUser(admin, 'Cook', 'kdcook');
     await api('POST', `/api/kitchens/${w.kitchenId}/staff`, admin, { employeeId: cook.id }, [204, 409]);
@@ -210,7 +212,7 @@ export default async function kd(admin) {
     eq(`${ml.priceSource}|${ml.unitPrice}`, 'Override|44.5', 'materials read uses the override');
     await api('POST', `/api/kitchen/production-requests/${q5}/approve?supply=false`, admin, {});
     const line = (await api('GET', `/api/kitchen/production-requests/${q5}`, admin)).lines[0].id;
-    const mr = await api('POST', `/api/kitchen/production-lines/${line}/request-materials`, admin, { sourceWarehouseId: w.main, purchase: false, requestedDeliveryDate: null, notes: null });
+    const mr = await api('POST', '/api/kitchen/dev/line-transfer', admin, { lineId: line, sourceWarehouseId: w.main });
     if (mr.transferDocumentId) {
       await api('POST', `/api/inventory/stock-transfers/${mr.transferDocumentId}/dispatch`, admin, {});
       await api('POST', `/api/kitchen/transfers/${mr.transferDocumentId}/receive`, admin, { lines: null, shortfallReason: null });
@@ -279,6 +281,26 @@ export default async function kd(admin) {
     eq(`${ex.number}|${n(ex.amount)}`, `${exp.split('|')[0]}|${n(exp.split('|')[1])}`, 'the expense of the receipt');
     const ct = await (await fetch(`${BASE}/api/kitchen/production-requests/${q2}/timeline`, { headers: { Authorization: `Bearer ${cookT}` } })).json().catch(() => null);
     ok(!ct || ct.events === undefined || ct.events.every((e) => e.amount === null), 'no money without Costing.View');
+  });
+
+  await s.proof('KD.8', 'only the kitchen store: the price is the store\'s own average (another warehouse at 99 never counts; an item the store never held has no store price), and «طلب مواد» of a line buys what the store lacks - no main warehouse, no transfer, even when one is named', async () => {
+    await opening(admin, wh2, [[i.rice, 500, 99]]);
+    const r = await api('GET', `/api/kitchen/production-requests/${q}/materials`, admin);
+    const rice = r.items.find((x) => x.itemId === i.rice), chicken = r.items.find((x) => x.itemId === i.chicken);
+    log(`  rice @${rice.unitPrice} (${rice.priceSource}); chicken @${chicken.unitPrice} (${chicken.priceSource})`);
+    eq(`${rice.priceSource} ${rice.unitPrice}`, 'Stock 30', 'rice = the kitchen store rate, not 99');
+    ok(chicken.priceSource !== 'Stock', 'chicken: the store never held it, so no store price (the main 120 is not used)');
+    const q3 = await kdRequest(admin, w, m, 400, 'KPROOF KD-8');
+    await api('POST', `/api/kitchen/production-requests/${q3}/approve?supply=false`, admin, {});
+    const line = (await api('GET', `/api/kitchen/production-requests/${q3}`, admin)).lines[0].id;
+    const plan = await api('GET', `/api/kitchen/production-lines/${line}/supply-plan?sourceWarehouseId=${wh2}`, admin);
+    for (const x of plan.items) log(`  plan ${x.itemNameAr}: store ${x.fromStore} main ${x.fromMain} buy ${x.purchase} rate ${x.rate}`);
+    ok(plan.items.every((x) => near(x.fromMain, 0) && x.warehouses.length === 0), 'no main warehouse in the supply plan');
+    eq(String(plan.items.find((x) => x.itemId === i.chicken)?.rate ?? null), 'null', 'chicken: no store rate');
+    const mr = await api('POST', `/api/kitchen/production-lines/${line}/request-materials`, admin, { sourceWarehouseId: wh2, purchase: false, requestedDeliveryDate: null, notes: 'KPROOF KD-8' });
+    log(`  ${mr.number}: source ${mr.sourceWarehouseId === w.store ? 'the kitchen store' : mr.sourceWarehouseId}; transfer ${mr.transferDocumentId}; PO ${mr.purchaseOrderId}`);
+    eq(`${mr.sourceWarehouseId}|${mr.transferDocumentId}`, `${w.store}|null`, 'purchase-only, from the store');
+    ok(mr.purchaseOrderId && mr.lines.every((x) => near(x.transferQty, 0)) && mr.lines.some((x) => Number(x.purchaseQty) > 0), 'bought, nothing transferred');
   });
 
   return s.results;

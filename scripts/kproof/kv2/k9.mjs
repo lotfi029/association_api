@@ -32,7 +32,7 @@ export default async function k9(admin) {
     })).id;
     await api('POST', `/api/kitchen/production-requests/${q}/approve?supply=false`, admin, {});
     lineId = (await api('GET', `/api/kitchen/production-requests/${q}`, admin)).lines[0].id;
-    mr = await api('POST', `/api/kitchen/production-lines/${lineId}/request-materials`, admin, { sourceWarehouseId: w.main, purchase: false, requestedDeliveryDate: null, notes: null });
+    mr = await api('POST', '/api/kitchen/dev/line-transfer', admin, { lineId: lineId, sourceWarehouseId: w.main });
     await api('POST', `/api/inventory/stock-transfers/${mr.transferDocumentId}/dispatch`, admin, {});
     await api('POST', `/api/kitchen/transfers/${mr.transferDocumentId}/receive`, admin, { lines: null, shortfallReason: null });
     run1 = await api('POST', '/api/kitchen/production-runs', admin, { lineId, runDate: null, startAtUtc: at(-3, 8), endAtUtc: at(-3, 10), servings: 600, ingredients: null, notes: null });

@@ -6040,9 +6040,16 @@ Owner decisions 2026-12-01 (plan doc «Kitchen as an independent department — 
   takes each line's need from the kitchen store (`LineReadiness.AllocateAsync`) and buys the rest; the main warehouses are never
   part of the plan, so the materials read shows no «من المخازن» and approval raises no transfer - one purchase-only material
   request per line (source = the store) and one PO for the request. The KD-2 transfer bullets above apply only to the manual
-  «طلب مواد» of a line (`SupplyPlanner` / `MaterialRequester`), which still lets the user pick a main warehouse.
+  «طلب مواد» of a line (`SupplyPlanner` / `MaterialRequester`) - history since KD-8.
 - **KD-6 - the kitchen reads its fund only through `Finance.Contracts.Funds.IKitchenFundReader`** (Finance implements it; the
   Kitchen fund's balance, the kitchen's waiting expenses, a season's spend net of reversals, and the expenses of given purchase
   receipts). `GET /api/kitchen/fund` (Costing.View, kitchen scope) and `GET /production-requests/{id}/timeline` (Production.View,
   money redacted) use it; a new kitchen money read from Finance grows that contract, never a direct `fin` query. AMS0002: Finance
   non-handler list + `KitchenFundReader` (one block, org-wide by design).
+- **KD-8 - price and manual supply also come only from the kitchen store (owner, 2026-12-02).**
+  `IKitchenStockPosting.GetRatesAsync` = the kitchen store's own V3 rate (> 0, its last one while the balance is 0); never another
+  warehouse's - an item the store never held has none. The price order everywhere (`RequestMaterialsPlanner.PricesAsync`, the
+  extras preview, run and line costing) is override → store rate → E4 → none. The manual «طلب مواد» (`SupplyPlanner` /
+  `MaterialRequester`) offers no main warehouse: `FromMain` 0, the store's shortfall is bought (purchase-only material request,
+  source = the store, `KitchenPurchaseRequested`); `sourceWarehouseId` is ignored. The main → store transfer path stays for
+  proofs only through `POST /api/kitchen/dev/line-transfer` (Development, `Kitchens.OperateAll`).

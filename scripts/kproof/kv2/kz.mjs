@@ -23,7 +23,7 @@ async function producedLine(admin, w, meal) {
   })).id;
   await api('POST', `/api/kitchen/production-requests/${q}/approve?supply=false`, admin, {});
   const lineId = (await api('GET', `/api/kitchen/production-requests/${q}`, admin)).lines[0].id;
-  const mr = await api('POST', `/api/kitchen/production-lines/${lineId}/request-materials`, admin, { sourceWarehouseId: w.main, purchase: false, requestedDeliveryDate: null, notes: null });
+  const mr = await api('POST', '/api/kitchen/dev/line-transfer', admin, { lineId: lineId, sourceWarehouseId: w.main });
   await api('POST', `/api/inventory/stock-transfers/${mr.transferDocumentId}/dispatch`, admin, {});
   await api('POST', `/api/kitchen/transfers/${mr.transferDocumentId}/receive`, admin, { lines: null, shortfallReason: null });
   const run = await api('POST', '/api/kitchen/production-runs', admin, { lineId, runDate: null, startAtUtc: hoursAgo(2), endAtUtc: hoursAgo(1), servings: 10, ingredients: null, notes: null });
