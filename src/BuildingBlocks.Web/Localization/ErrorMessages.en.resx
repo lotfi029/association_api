@@ -3223,4 +3223,22 @@
   <data name="Finance.KitchenCostLocked" xml:space="preserve">
     <value>This expense pays a kitchen cost - its amount, kitchen, season and fund are changed from the production request only.</value>
   </data>
+  <data name="Line.NotReady" xml:space="preserve">
+    <value>Only a line ready for production can start production.</value>
+  </data>
+  <data name="Line.NotInProduction" xml:space="preserve">
+    <value>Press «إنتاج» before finishing production.</value>
+  </data>
+  <data name="Line.InProduction" xml:space="preserve">
+    <value>A line in production can't be cancelled.</value>
+  </data>
+  <data name="Line.NothingReady" xml:space="preserve">
+    <value>No line of this request is ready for production.</value>
+  </data>
+  <data name="Line.NotProduced" xml:space="preserve">
+    <value>Leftover is returned after «تم الإنتاج».</value>
+  </data>
+  <data name="Line.ReturnExceedsLeft" xml:space="preserve">
+    <value>You can return at most {1} of {0}.</value>
+  </data>
 </root>

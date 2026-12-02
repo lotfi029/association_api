@@ -3235,4 +3235,22 @@
   <data name="Finance.KitchenCostLocked" xml:space="preserve">
     <value>هذا المصروف لتكلفة من المطبخ: المبلغ والمطبخ والموسم والصندوق تُعدَّل من طلب الإنتاج فقط.</value>
   </data>
+  <data name="Line.NotReady" xml:space="preserve">
+    <value>لا يبدأ الإنتاج إلا لبند جاهز للإنتاج.</value>
+  </data>
+  <data name="Line.NotInProduction" xml:space="preserve">
+    <value>اضغط «إنتاج» قبل «تم الإنتاج».</value>
+  </data>
+  <data name="Line.InProduction" xml:space="preserve">
+    <value>لا يُلغى بند قيد الإنتاج.</value>
+  </data>
+  <data name="Line.NothingReady" xml:space="preserve">
+    <value>لا يوجد بند جاهز للإنتاج في هذا الطلب.</value>
+  </data>
+  <data name="Line.NotProduced" xml:space="preserve">
+    <value>يُرجَع المتبقي إلى المخزن بعد «تم الإنتاج».</value>
+  </data>
+  <data name="Line.ReturnExceedsLeft" xml:space="preserve">
+    <value>أقصى ما يمكن إرجاعه من {0} هو {1}.</value>
+  </data>
 </root>

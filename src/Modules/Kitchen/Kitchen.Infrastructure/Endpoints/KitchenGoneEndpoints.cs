@@ -55,6 +55,8 @@ internal sealed class KitchenGoneEndpoints : IEndpoint
         ("/api/kitchen/production-lines/{id}/plan", "/api/kitchen/production-lines/{id}"),
         ("/api/kitchen/dev/jobs/plan-end", "/api/kitchen/production-requests"),
         ("/api/kitchen/plan-suggestions", "/api/kitchen/production-requests"),
+        ("/api/kitchen/production-lines/{id}/close-out", "/api/kitchen/production-lines/{id}/finish"),
+        ("/api/kitchen/production-lines/{id}/close-short", "/api/kitchen/production-lines/{id}/finish"),
         ("/api/kitchen/reports/season/{seasonId}/sponsor/{supplierId}", "/api/kitchen/reports/season/{seasonId} (sponsors are a section of the season report)"),
         ("/api/kitchen/lookups/production-meals", "/api/kitchen/production-lines"),
     ];
@@ -63,18 +65,21 @@ internal sealed class KitchenGoneEndpoints : IEndpoint
     {
         foreach ((string pattern, string replacedBy) in Gone)
         {
-            app.Map(pattern, () => Results.Json(
-                new
-                {
-                    type = "https://tools.ietf.org/html/rfc9110#section-15.5.11",
-                    title = "Kitchen.RouteGone",
-                    status = StatusCodes.Status410Gone,
-                    detail = "هذا المسار أُزيل في إصدار المطبخ الجديد - استخدم المسار البديل.",
-                    replacedBy,
-                },
-                statusCode: StatusCodes.Status410Gone))
+            app.Map(pattern, () => GoneResult(replacedBy))
                 .RequireAuthorization()
                 .ExcludeFromDescription();
         }
     }
+
+    /// <summary>The 410 answer - also used for a single method of a path whose other methods stay (POST production-runs).</summary>
+    internal static IResult GoneResult(string replacedBy) => Results.Json(
+        new
+        {
+            type = "https://tools.ietf.org/html/rfc9110#section-15.5.11",
+            title = "Kitchen.RouteGone",
+            status = StatusCodes.Status410Gone,
+            detail = "هذا المسار أُزيل في إصدار المطبخ الجديد - استخدم المسار البديل.",
+            replacedBy,
+        },
+        statusCode: StatusCodes.Status410Gone);
 }

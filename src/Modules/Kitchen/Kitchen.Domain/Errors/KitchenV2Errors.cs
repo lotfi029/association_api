@@ -22,6 +22,7 @@ internal static class LineErrors
     public static readonly Error NotInProduction = Error.Conflict("Line.NotInProduction", "Press «إنتاج» before finishing production.");
     public static readonly Error InProduction = Error.Conflict("Line.InProduction", "A line in production can't be cancelled.");
     public static readonly Error NothingReady = Error.Conflict("Line.NothingReady", "No line of this request is ready for production.");
+    public static readonly Error NotProduced = Error.Conflict("Line.NotProduced", "Leftover is returned after «تم الإنتاج».");
     public static readonly Error ReturnExceedsLeft = Error.Conflict("Line.ReturnExceedsLeft", "You can return at most {1} of {0}.");
 }
 

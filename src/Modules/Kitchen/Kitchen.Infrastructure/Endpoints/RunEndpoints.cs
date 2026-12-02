@@ -11,9 +11,9 @@ using SharedKernel;
 
 namespace Kitchen.Infrastructure.Endpoints;
 
-/// <summary>KV2-K7 (plan §C.6 "Runs", "Materials"): runs (preview, confirm, list), the line card, close-out / close-short, returns
-/// and write-offs. Gates: Production.View reads runs and the card; Production.Produce confirms a run and closes a line out;
-/// Production.Cancel closes a line short; MaterialReturns.View/Confirm; MaterialWriteOffs.View/Create/Confirm.</summary>
+/// <summary>KV2-K7 + KPW: run preview, the line card, start («إنتاج»), finish («تم الإنتاج»), «إرجاع للمخزن», runs (read), returns and
+/// write-offs. Gates: Production.View reads; Production.Produce starts, finishes and returns leftover; MaterialReturns.View/Confirm;
+/// MaterialWriteOffs.View/Create/Confirm.</summary>
 internal sealed class RunEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
@@ -26,12 +26,18 @@ internal sealed class RunEndpoints : IEndpoint
         k.MapGet("/production-lines/{id:guid}/card", async (Guid id, IQueryHandler<GetProductionLineCardQuery, ProductionLineCard> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetProductionLineCardQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
-        k.MapPost("/production-lines/{id:guid}/close-out", async (Guid id, CloseOutRequest r, ICommandHandler<CloseOutProductionLineCommand, ProductionLineSummary> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new CloseOutProductionLineCommand(id, r.Dispositions), ct)).Match(Results.Ok, p => p.ToProblem()))
+        k.MapPost("/production-lines/{id:guid}/start", async (Guid id, ICommandHandler<StartProductionLineCommand, ProductionLineSummary> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new StartProductionLineCommand(id), ct)).Match(Results.Ok, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Produce);
-        k.MapPost("/production-lines/{id:guid}/close-short", async (Guid id, CloseShortRequest r, ICommandHandler<CloseShortProductionLineCommand, ProductionLineSummary> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new CloseShortProductionLineCommand(id, r.Reason, r.Dispositions), ct)).Match(Results.Ok, p => p.ToProblem()))
-            .RequirePermission(KitchenPermissions.Production.Cancel);
+        k.MapPost("/production-requests/{id:guid}/start", async (Guid id, ICommandHandler<StartProductionRequestCommand, IReadOnlyList<ProductionLineSummary>> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new StartProductionRequestCommand(id), ct)).Match(Results.Ok, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Production.Produce);
+        k.MapPost("/production-lines/{id:guid}/finish", async (Guid id, FinishProductionLineRequest r, ICommandHandler<FinishProductionLineCommand, ProductionLineSummary> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new FinishProductionLineCommand(id, r.Servings, r.Ingredients, r.Notes), ct)).Match(Results.Ok, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Production.Produce);
+        k.MapPost("/production-lines/{id:guid}/return-leftover", async (Guid id, ReturnLineLeftoverRequest r, ICommandHandler<ReturnLineLeftoverCommand, ProductionLineSummary> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new ReturnLineLeftoverCommand(id, r.Items ?? []), ct)).Match(Results.Ok, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Production.Produce);
 
         k.MapGet("/production-runs", async (IQueryHandler<GetProductionRunsQuery, IReadOnlyList<ProductionRunSummary>> handler, CancellationToken ct, Guid? kitchenId = null, Guid? lineId = null) =>
             (await handler.HandleAsync(new GetProductionRunsQuery(kitchenId, lineId), ct)).Match(Results.Ok, r => r.ToProblem()))
@@ -39,9 +45,9 @@ internal sealed class RunEndpoints : IEndpoint
         k.MapGet("/production-runs/{id:guid}", async (Guid id, IQueryHandler<GetProductionRunQuery, ProductionRunSummary> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetProductionRunQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
-        k.MapPost("/production-runs", async (ConfirmProductionRunCommand command, ICommandHandler<ConfirmProductionRunCommand, ProductionRunSummary> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(command, ct)).Match(x => Results.Created($"/api/kitchen/production-runs/{x.Id}", x), r => r.ToProblem()))
-            .RequirePermission(KitchenPermissions.Production.Produce);
+        // KPW: a run is confirmed only through «تم الإنتاج».
+        k.MapPost("/production-runs", () => KitchenGoneEndpoints.GoneResult("/api/kitchen/production-lines/{id}/finish"))
+            .RequireAuthorization().ExcludeFromDescription();
 
         k.MapGet("/returns", async (IQueryHandler<GetKitchenReturnsQuery, IReadOnlyList<KitchenReturnSummary>> handler, CancellationToken ct, Guid? kitchenId = null, Guid? lineId = null) =>
             (await handler.HandleAsync(new GetKitchenReturnsQuery(kitchenId, lineId), ct)).Match(Results.Ok, r => r.ToProblem()))
