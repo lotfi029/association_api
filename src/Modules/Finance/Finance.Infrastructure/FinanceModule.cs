@@ -31,6 +31,7 @@ internal sealed class FinanceModule : IModule
         // D-FIN-19: a per-request read of the caller's fund access rows (the KitchenContext shape).
         services.AddScoped<IFundContext, FundContext>();
         services.AddScoped<global::Finance.Contracts.Funds.IFundDirectory, FundDirectory>(); // SPN
+        services.AddScoped<global::Finance.Contracts.Funds.IKitchenFundReader, KitchenFundReader>(); // KD-6
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyUsageProbe, Beneficiaries.FinanceFamilyUsageProbe>(); // BS-A4
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyRestructureBlockerProbe, Beneficiaries.FinanceFamilyRestructureBlockerProbe>(); // FAM-A4
         // DA-2 / DA-3 (association_web design v2): Finance's part of the global search and the recent activity feed.

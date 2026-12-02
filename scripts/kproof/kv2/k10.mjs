@@ -32,7 +32,7 @@ export default async function k10(admin) {
       kitchenId: w.kitchenId, seasonId: null, sponsorSupplierId: null, requestedOn: null, periodFrom: null, periodTo: null, responsibleEmployeeId: null, notes: 'KPROOF K10',
       lines: [{ mealId: m.riceChicken.id, servings: 1000, plannedDate: addDays(-3), sponsorSupplierId: null, operationalPlanId: plan, recipeVersionId: null }],
     })).id;
-    await api('POST', `/api/kitchen/production-requests/${q}/approve`, admin, {});
+    await api('POST', `/api/kitchen/production-requests/${q}/approve?supply=false`, admin, {});
     lineId = (await api('GET', `/api/kitchen/production-requests/${q}`, admin)).lines[0].id;
     mr = await api('POST', `/api/kitchen/production-lines/${lineId}/request-materials`, admin, { sourceWarehouseId: w.main, purchase: false, requestedDeliveryDate: null, notes: null });
     await api('POST', `/api/inventory/stock-transfers/${mr.transferDocumentId}/dispatch`, admin, {});

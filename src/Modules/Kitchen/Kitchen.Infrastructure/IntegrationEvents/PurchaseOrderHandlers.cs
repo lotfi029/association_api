@@ -28,69 +28,117 @@ internal sealed class PurchaseOrderReceivedHandler(
 #pragma warning disable AMS0002 // system inbox reaction (see the class doc)
     public async Task HandleAsync(PurchaseOrderReceived @event, CancellationToken ct)
     {
-        if (@event.KitchenLineId is null || @event.KitchenId is not { } kitchenId)
+        if (@event.KitchenId is not { } kitchenId)
         {
             return;
         }
 
         await KitchenReadinessLock.AcquireAsync(db, kitchenId, ct);
-        MaterialRequest? request = await db.MaterialRequests.FirstOrDefaultAsync(r => r.PurchaseOrderId == @event.PurchaseOrderId, ct);
-        if (request?.LineId is not { } lineId)
+        // KD-2: one PO may serve several material requests (a production request's approval buys for all its lines at once).
+        List<MaterialRequest> requests = await db.MaterialRequests
+            .Where(r => r.PurchaseOrderId == @event.PurchaseOrderId && r.LineId != null).OrderBy(r => r.Number).ToListAsync(ct);
+        if (requests.Count == 0)
         {
-            logger.LogWarning("PO {PurchaseOrderId}: no kitchen material request carries it", @event.PurchaseOrderId);
+            if (@event.KitchenLineId is not null)
+            {
+                logger.LogWarning("PO {PurchaseOrderId}: no kitchen material request carries it", @event.PurchaseOrderId);
+            }
+
             return;
         }
 
         DateTime now = time.GetUtcNow().UtcDateTime;
-        // KV2-RV (15): a line no longer open doesn't keep a late receipt - it is released to shared stock at once.
-        bool lineOpen = await db.ProductionLines.AnyAsync(
-            l => l.Id == lineId && l.Status != ProductionLineStatus.Produced && l.Status != ProductionLineStatus.ClosedShort && l.Status != ProductionLineStatus.Cancelled, ct);
-        IReadOnlyList<KitchenDocInfo> receipts = await stock.GetPurchaseReceiptsAsync(@event.PurchaseOrderId, ct);
+        List<Guid> requestIds = [.. requests.Select(r => r.Id)];
+        List<Guid> lineIds = [.. requests.Select(r => r.LineId!.Value).Distinct()];
+        // KV2-RV (15): a line no longer open (or a request cancelled) doesn't keep a late receipt - it is released to shared stock.
+        HashSet<Guid> openLines = [.. await db.ProductionLines.Where(
+                l => lineIds.Contains(l.Id) && l.Status != ProductionLineStatus.Produced && l.Status != ProductionLineStatus.ClosedShort && l.Status != ProductionLineStatus.Cancelled)
+            .Select(l => l.Id).ToListAsync(ct)];
+        List<MaterialRequestLine> rows = await db.MaterialRequestLines.Where(l => requestIds.Contains(l.RequestId)).ToListAsync(ct);
+        var byId = requests.ToDictionary(r => r.Id);
+        // The rows that bought each item, in request number order (the last one takes any excess).
+        var buyers = rows.Where(r => r.PurchaseQty > 0)
+            .GroupBy(r => r.ItemId)
+            .ToDictionary(g => g.Key, g => g.OrderBy(r => byId[r.RequestId].Number).ToList());
+        IReadOnlyList<KitchenDocInfo> receipts = [.. (await stock.GetPurchaseReceiptsAsync(@event.PurchaseOrderId, ct)).OrderBy(d => d.Number)];
         List<Guid> docIds = [.. receipts.Select(d => d.DocumentId)];
         var recorded = await db.LineMaterialMovements
-            .Where(m => m.LineId == lineId && m.InvDocumentId != null && docIds.Contains(m.InvDocumentId.Value)
+            .Where(m => lineIds.Contains(m.LineId) && m.InvDocumentId != null && docIds.Contains(m.InvDocumentId.Value)
                 && (m.Kind == LineMaterialKind.Received || m.Kind == LineMaterialKind.ReceiptCancelled))
-            .Select(m => new { DocId = m.InvDocumentId!.Value, m.ItemId, m.Kind, m.Qty })
+            .Select(m => new { m.LineId, DocId = m.InvDocumentId!.Value, m.ItemId, m.Kind, m.Qty })
             .ToListAsync(ct);
-        Dictionary<Guid, decimal> receivedByItem = [];
+        Dictionary<Guid, decimal> filled = [];
         foreach (KitchenDocInfo doc in receipts)
         {
             bool live = doc.Status == "Submitted";
             foreach (IGrouping<Guid, KitchenPostedLine> item in doc.Lines.GroupBy(l => l.ItemId))
             {
-                decimal expected = live ? item.Sum(l => l.Qty) : 0;
-                decimal rate = item.Sum(l => l.Qty) > 0 ? item.Sum(l => l.Value) / item.Sum(l => l.Qty) : 0;
-                decimal have = recorded.Where(r => r.DocId == doc.DocumentId && r.ItemId == item.Key)
-                    .Sum(r => r.Kind == LineMaterialKind.Received ? r.Qty : -r.Qty);
-                decimal diff = expected - have;
-                if (diff != 0)
+                if (!buyers.TryGetValue(item.Key, out List<MaterialRequestLine>? itemRows))
                 {
+                    continue;
+                }
+
+                decimal total = item.Sum(l => l.Qty);
+                decimal rate = total > 0 ? item.Sum(l => l.Value) / total : 0;
+                // Fill the rows in order up to what each bought; the last row takes any excess.
+                decimal left = live ? total : 0;
+                Dictionary<MaterialRequestLine, decimal> share = [];
+                for (int i = 0; i < itemRows.Count; i++)
+                {
+                    MaterialRequestLine row = itemRows[i];
+                    decimal room = Math.Max(0, row.PurchaseQty - filled.GetValueOrDefault(row.Id));
+                    decimal take = i == itemRows.Count - 1 ? left : Math.Min(left, room);
+                    share[row] = take;
+                    filled[row.Id] = filled.GetValueOrDefault(row.Id) + take;
+                    left -= take;
+                }
+
+                foreach (IGrouping<Guid, KeyValuePair<MaterialRequestLine, decimal>> perLine in share.GroupBy(kv => byId[kv.Key.RequestId].LineId!.Value))
+                {
+                    Guid lineId = perLine.Key;
+                    decimal expected = perLine.Sum(kv => kv.Value);
+                    decimal have = recorded.Where(r => r.LineId == lineId && r.DocId == doc.DocumentId && r.ItemId == item.Key)
+                        .Sum(r => r.Kind == LineMaterialKind.Received ? r.Qty : -r.Qty);
+                    decimal diff = expected - have;
+                    if (diff == 0)
+                    {
+                        continue;
+                    }
+
+                    MaterialRequest owner = byId[perLine.First().Key.RequestId];
                     LineMaterialKind kind = diff > 0 ? LineMaterialKind.Received : LineMaterialKind.ReceiptCancelled;
                     db.LineMaterialMovements.Add(LineMaterialMovement.Create(
                         lineId, kitchenId, item.Key, kind, Math.Abs(diff), Math.Abs(diff) * rate, doc.DocumentId, doc.Number, "PurchaseOrder",
                         @event.PurchaseOrderId, now).Value!);
-                    if (diff > 0 && !lineOpen)
+                    if (diff > 0 && (!openLines.Contains(lineId) || owner.Status == MaterialRequestStatus.Cancelled))
                     {
                         db.LineMaterialMovements.Add(LineMaterialMovement.Create(
                             lineId, kitchenId, item.Key, LineMaterialKind.Released, diff, 0, doc.DocumentId, doc.Number, "PurchaseOrder",
                             @event.PurchaseOrderId, now).Value!);
                     }
                 }
-
-                receivedByItem[item.Key] = receivedByItem.GetValueOrDefault(item.Key) + expected;
             }
         }
 
-        List<MaterialRequestLine> rows = await db.MaterialRequestLines.Where(l => l.RequestId == request.Id).ToListAsync(ct);
         foreach (MaterialRequestLine row in rows.Where(r => r.PurchaseQty > 0))
         {
-            row.SetPurchaseReceived(receivedByItem.GetValueOrDefault(row.ItemId));
+            row.SetPurchaseReceived(filled.GetValueOrDefault(row.Id));
         }
 
-        // A received (or cancelled) transfer is done even when it arrived short - the shortfall is transit loss on the ST.
-        bool transferDone = request.TransferDocumentId is not { } transfer
-            || (await stock.GetDocumentsAsync([transfer], ct)).FirstOrDefault()?.Status is "Submitted" or "Cancelled";
-        request.SetFulfilment(complete: transferDone && (@event.IsFullyReceived || rows.All(r => r.PurchaseReceivedQty >= r.PurchaseQty)), any: receivedByItem.Values.Any(v => v > 0));
+        var transferStatus = (await stock.GetDocumentsAsync(
+                [.. requests.Where(r => r.TransferDocumentId != null).Select(r => r.TransferDocumentId!.Value).Distinct()], ct))
+            .ToDictionary(d => d.DocumentId, d => d.Status);
+        foreach (MaterialRequest request in requests.Where(r => r.Status != MaterialRequestStatus.Cancelled))
+        {
+            List<MaterialRequestLine> own = [.. rows.Where(r => r.RequestId == request.Id)];
+            // A received (or cancelled) transfer is done even when it arrived short - the shortfall is transit loss on the ST.
+            bool transferDone = request.TransferDocumentId is not { } transfer
+                || transferStatus.GetValueOrDefault(transfer) is "Submitted" or "Cancelled";
+            request.SetFulfilment(
+                complete: transferDone && (@event.IsFullyReceived || own.All(r => r.PurchaseReceivedQty >= r.PurchaseQty)),
+                any: own.Any(r => r.PurchaseReceivedQty > 0 || r.ReceivedQty > 0));
+        }
+
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, kitchenId, ct);
     }
 #pragma warning restore AMS0002
@@ -104,14 +152,17 @@ internal sealed class PurchaseOrderCancelledHandler(KitchenDbContext db, IKitche
 #pragma warning disable AMS0002 // KV2-RV: system inbox reaction - the PO names its own request (Kitchen non-handler list)
     public async Task HandleAsync(PurchaseOrderCancelled @event, CancellationToken ct)
     {
-        if (@event.KitchenLineId is null || @event.KitchenId is not { } kitchenId)
+        if (@event.KitchenId is not { } kitchenId)
         {
             return;
         }
 
         await KitchenReadinessLock.AcquireAsync(db, kitchenId, ct);
-        // KV2-RV (16): nothing more comes on this PO - the request is fulfilled as far as its transfer goes.
-        if (await db.MaterialRequests.FirstOrDefaultAsync(r => r.PurchaseOrderId == @event.PurchaseOrderId, ct) is { } request)
+        List<MaterialRequest> requests = await db.MaterialRequests
+            .Where(r => r.PurchaseOrderId == @event.PurchaseOrderId && r.Status != MaterialRequestStatus.Cancelled).ToListAsync(ct);
+        // KV2-RV (16): nothing more comes on this PO - each request is fulfilled as far as its transfer goes (KD-2: a PO may
+        // serve several requests).
+        foreach (MaterialRequest request in requests)
         {
             bool transferDone = request.TransferDocumentId is not { } transfer
                 || (await stock.GetDocumentsAsync([transfer], ct)).FirstOrDefault()?.Status is "Submitted" or "Cancelled";

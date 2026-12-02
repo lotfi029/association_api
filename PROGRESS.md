@@ -20266,3 +20266,90 @@ Proof (`node scripts/kproof/kv2/run.mjs kr`, dev database): **kr 5/5** - KR.5: a
 (FromShared, Consumed), newest first, naming the line, values shown to Admin; a staffed Cook gets 200 with every value null; a Cook
 of another kitchen gets 404. A first try picked an item the line never used (0 movements) - the proof now picks an item of the line.
 `dotnet build -warnaserror` clean.
+
+## KD-1 — the kitchen as a department: materials before approval (2026-12-01)
+
+- `GET /api/kitchen/production-requests/{id}/materials` (any status, Draft included): per item needed / from the kitchen store /
+  from the main warehouses (per warehouse, largest first) / to buy, with a price and its source. Two new tables for KD-5
+  (`KDKitchenDepartment`). Details in CLAUDE.md `## KD`.
+
+Proof (`node scripts/kproof/kv2/run.mjs kd`, dev database): **kd 1/1** - KD.1 a Draft request of 4,000 servings: rice 600 =
+store 80 + main 520; chicken 1,000 = main 800 + buy 200 (value 24,000); oil 30 + 50; onion 100 + 20; prices from the stock rate;
+total = Σ values; a staffed Cook sees the quantities with every money field null; a Cook of another kitchen gets 404. The route
+did not exist before (404). `dotnet build -warnaserror` clean.
+
+## KD-2 — approval requests the supply (2026-12-01)
+
+- Approving a production request now makes the material requests, one transfer Draft per source warehouse (shared by the lines)
+  and one draft PO for the request (`?supply=false` skips it). Details in CLAUDE.md `## KD`.
+
+Proofs (`node scripts/kproof/kv2/run.mjs kd`, dev database): **kd 3/3** - KD.2: a second warehouse holding 300 chicken, a request
+of 4,600 rice-chicken + 1,000 lentil soup → 3 requests, all Submitted (line 1 × main + second, line 2 × main); the main transfer
+Draft with 7 lines shared by both lines, the second warehouse its own; line 1 from main rice 610 / chicken 800 + buy 50 / oil 62 /
+onion 38, from the second chicken 300, line 2 lentils 80 / onion 20 / oil 10; the PO `Draft|KitchenRequest|store|1 line|50`;
+afterwards the materials read shows nothing left to request. KD.2b: cancelling line 2's request leaves the shared transfer Draft;
+dispatch + receive gives line 1 its rows (PartiallyFulfilled, waiting for the purchase) and line 2's lentils become shared stock
+(80); `?supply=false` approves with no request. Regressions (old runners now approve with `?supply=false`): k3 8/8, k4 10/10,
+k5 10/10, k6 10/10, k7 9/9, k8 6/6, k9 7/7, k10 10/10, kfix 5/5, kr 5/5, kw 9/9, kz 5/5, rv 9/9. `dotnet build -warnaserror` clean.
+
+
+## KD-3 — the kitchen PO takes two approvals (2026-12-01)
+
+`KitchenApproved` status, `kitchen-approve` route, the finance approval on send (`Inventory.PurchaseOrders.FinanceApprove`),
+permissions `Kitchen.Purchases.Approve/Receive` (catalog 207; Admin 207, KitchenManager 65, Cook 28, FinanceManager 43,
+InventoryManager 75), migration `KD3KitchenApprovedPurchaseOrder`, 5 resx codes. KD.3: send from Draft → 409
+KitchenApprovalRequired; kitchen-approve with no vendor → 409 VendorRequired; with a vendor and an estimate → KitchenApproved,
+the request named; a KitchenManager's send → 403; finance (a FinanceManager-only user) sees it in the list and sends → Sent,
+`sentByEmployeeId` = them; the same person on both steps → 409 SameApprover; a manual PO → 409 NotKitchenRaised and sends in
+one step. Regressions: kd 4/4, k3-k10, kfix, kr, kw, kz, rv all pass (K6.7 and RV2.4 now approve through both steps); inv3
+docs/rv pass; webaf AF-2.2 fails on "no template under kind=Stock" - unrelated (ITEM-ATTR made every item stockable).
+
+## KD-4 — the kitchen receives its own purchase order (2026-12-01)
+
+`POST /api/kitchen/purchase-orders/{id}/receive` (`Kitchen.Purchases.Receive`): JSON `{lines:[{purchaseOrderLineId, qty, rate}],
+notes}`, or multipart with `payload` (that JSON) and an optional `file` (the supplier's invoice; PDF / JPG / PNG ≤ 10 MB,
+magic bytes checked). The kitchen comes from the PO's warehouse (`IWarehouseDirectory`, kind Kitchen) → kitchen write scope
+(404 / 409 inactive) → file size (400 `Supply.PurchaseFileTooLarge`) → readiness lock → `IKitchenStockPosting.ReceivePurchaseAsync`:
+PO row `FOR UPDATE`, the PO must be the kitchen store's, Sent or PartiallyReceived, with a supplier (409
+`KitchenStock.PurchaseNotReceivable`); one PR with the real price per line, the invoice as a Proof attachment, created and
+submitted through `DocumentPosting` (Inventory's own rules: lines on the order, no over-receive, `PurchaseOrderReceived` +
+`VendorReceiptConfirmed`). Line attribution stays the inbox's job. 3 resx codes. KD.4: a Cook of another kitchen → 404; a
+kitchen-approved (not sent) PO → 409 PurchaseNotReceivable; a manual PO → 404; a non-PNG `.png` → 400
+Doc.AttachmentContentMismatch; the KitchenManager receives half at 121.5 with a PNG → PR Submitted into the store with
+`Proof:فاتورة.png`, the PO PartiallyReceived; receiving the full quantity again → 409. Regressions: kd 5/5, k6, k7, kw, rv
+pass; inv3 docs, rv pass.
+
+## KD-5 — request price overrides and the frozen cost sheet (2026-12-01)
+
+`PUT|DELETE /api/kitchen/production-requests/{id}/prices/{itemId}` (`Kitchen.Costing.Manage`; price in (0, 10,000,000], note
+≤ 500) set the kitchen's own price for one item of one request (`kit.ProductionRequestPriceOverrides`, one per request + item).
+Scope (404) → kitchen writable → 409 `ProductionRequest.Closed` once the sheet is frozen or the request is finished → 400
+`ProductionRequest.PriceItemNotOnRequest` for an item outside the request's materials; DELETE of a missing one → 404
+`ProductionRequest.PriceNotFound`. **The override is costing only:** the materials read and the cost sheet use it; a run's V3
+cost, stock values and PO estimates never change. `GET /api/kitchen/production-requests/{id}/cost-sheet` (`Production.View`):
+per item the quantity used, the price by source (Override → Invoice = net PO receipt value ÷ qty → Stock = consumed value ÷ qty
+→ None), value = qty × price and the stock value beside it; per meal cost and cost per serving; totals; money null without
+`Costing.View`. `RequestCostSheets.TryFreezeAsync` (after a line freezes in `LineClosing.FreezeAsync`, and after a line cancel)
+stores the sheet JSON once every line is Produced / ClosedShort / Cancelled. KD.5: Admin PUT 204, Cook 403, chicken on a soup
+request 400; materials read `Override|44.5`; after a 6-serving run lentils 0.48 × 44.5 = 21.36 (stock 21.6), onion and oil at
+Stock = their consumed value; the run's cost = Σ stock values; DELETE 204 then 404; after the last 4 servings the line is
+Produced, the sheet frozen with `Override|50`, one stored row, PUT 409 Closed. Regressions: kd 6/6, k6, k7, kw, rv pass; inv3
+docs, rv pass; resx 0 missing; format check clean.
+
+## KD-6 — the Kitchen fund read and the request timeline (2026-12-01)
+
+- **`GET /api/kitchen/fund?kitchenId&seasonId`** (`Kitchen.Costing.View`): the kitchen scope check first (404), the season named or
+  the kitchen's Active season. Reads Finance through a new contract, `Finance.Contracts.Funds.IKitchenFundReader` (implemented by
+  `Finance.Infrastructure/KitchenFundReader`): the one Kitchen fund, its active accounts' balance, the kitchen's Draft /
+  PendingApproval expenses (count, amount, needs review) and the season's approved expenses net of approved reversals.
+  `configured: false` when no Kitchen fund exists. Kitchen.Application gains a `Finance.Contracts` reference (Contracts only).
+- **`GET /api/kitchen/production-requests/{id}/timeline`** (`Production.View`, kitchen scope): request created, line status
+  history, material requests (+ their transfer), transfers received, the PO created / kitchen-approved / sent / received
+  (`PurchaseOrderRef` gains `KitchenApprovedAtUtc`, `CreatedAtUtc`, appended), the PO receipts, the runs, the Kitchen-fund
+  expenses of those receipts (`GetByReceiptsAsync`) and the cost sheet frozen - oldest first. Amounts null without Costing.View.
+- **Proof KD.6** (`kv2 kd`): the receipt of KD.4 becomes a Draft expense in the Kitchen fund (EXP_000019, 3037.50); the fund read
+  equals psql (balance, pending); Cook 403; an unknown kitchen 404; the timeline holds every kind in order (PO created <
+  kitchen-approved < sent < receipt), and the expense matches the Finance row.
+- **Results:** kd 7/7, k6 10/10, k7 9/9, kw 9/9, rv 9/9; inv3 docs / rv; resx 0 missing; format clean.
+- **AMS0002:** no handler-class pragma. Finance non-handler list + `KitchenFundReader` (both methods, one block: org-wide by
+  design - the one Kitchen fund's totals and its receipt expenses, gated `Kitchen.Costing.View` on the kitchen side).

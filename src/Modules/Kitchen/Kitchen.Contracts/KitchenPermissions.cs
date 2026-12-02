@@ -162,6 +162,15 @@ public static class KitchenPermissions
     }
 
 
+    /// <summary>KD-3/KD-4: the kitchen's purchase orders. <c>Approve</c> = the kitchen manager's approval of a kitchen-raised
+    /// order (before the finance approval); <c>Receive</c> = receive a kitchen purchase order into the kitchen store (the kitchen
+    /// manager and the cook). Both are implied by the kitchen store's <c>Stock.View</c>.</summary>
+    public static class Purchases
+    {
+        public const string Approve = "Kitchen.Purchases.Approve";
+        public const string Receive = "Kitchen.Purchases.Receive";
+    }
+
     /// <summary>KV2-K4 (BRD MD-1, K6): distribution destinations - a master.</summary>
     public static class Destinations
     {

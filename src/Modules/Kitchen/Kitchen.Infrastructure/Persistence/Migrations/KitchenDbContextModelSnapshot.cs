@@ -851,6 +851,74 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Kitchen.Domain.Lines.ProductionRequestCostSheet", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("FrozenAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Json")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RequestId")
+                        .IsUnique();
+
+                    b.ToTable("ProductionRequestCostSheets", "kit");
+                });
+
+            modelBuilder.Entity("Kitchen.Domain.Lines.ProductionRequestPriceOverride", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ByEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("ItemId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal>("Price")
+                        .HasPrecision(18, 6)
+                        .HasColumnType("numeric(18,6)");
+
+                    b.Property<Guid>("RequestId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("RequestId", "ItemId")
+                        .IsUnique();
+
+                    b.ToTable("ProductionRequestPriceOverrides", "kit", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProductionRequestPriceOverrides_Price", "\"Price\" > 0");
+                        });
+                });
+
             modelBuilder.Entity("Kitchen.Domain.Lines.ProductionRun", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2577,6 +2645,24 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.HasOne("Kitchen.Domain.Seasons.Season", null)
                         .WithMany()
                         .HasForeignKey("SeasonId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Kitchen.Domain.Lines.ProductionRequestCostSheet", b =>
+                {
+                    b.HasOne("Kitchen.Domain.Lines.ProductionRequest", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Kitchen.Domain.Lines.ProductionRequestPriceOverride", b =>
+                {
+                    b.HasOne("Kitchen.Domain.Lines.ProductionRequest", null)
+                        .WithMany()
+                        .HasForeignKey("RequestId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

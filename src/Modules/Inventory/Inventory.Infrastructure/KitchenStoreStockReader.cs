@@ -33,7 +33,7 @@ internal sealed class KitchenStoreStockReader(InventoryDbContext db) : IKitchenS
 
         List<KitchenStoreOpenPurchaseOrder> openPurchaseOrders = await db.PurchaseOrders.AsNoTracking()
             .Where(p => (storeIds.Contains(p.WarehouseId) || p.SourceKitchenId == kitchenId)
-                && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.Sent || p.Status == PurchaseOrderStatus.PartiallyReceived))
+                && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.KitchenApproved || p.Status == PurchaseOrderStatus.Sent || p.Status == PurchaseOrderStatus.PartiallyReceived))
             .OrderBy(p => p.Number)
             .Select(p => new KitchenStoreOpenPurchaseOrder(p.Id, p.Number, p.Status.ToString(), p.WarehouseId))
             .ToListAsync(ct);
@@ -68,7 +68,7 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
     {
         var orders = await db.PurchaseOrders.AsNoTracking()
             .Where(p => ids.Contains(p.Id))
-            .Select(p => new { p.Id, p.Number, p.Status, p.WarehouseId, p.SupplierId, p.SentAtUtc })
+            .Select(p => new { p.Id, p.Number, p.Status, p.WarehouseId, p.SupplierId, p.SentAtUtc, p.KitchenApprovedAtUtc, p.CreatedAtUtc })
             .ToListAsync(ct);
 
         // FIX-4 (m10): a Received or ClosedShort PO was received when its latest confirmed linked receipt was confirmed
@@ -87,7 +87,7 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
 
         return [.. orders.Select(p => new PurchaseOrderRef(
             p.Id, p.Number, p.Status.ToString(), p.WarehouseId, p.SupplierId, p.SentAtUtc,
-            receivedAt.TryGetValue(p.Id, out DateTime at) ? at : null))];
+            receivedAt.TryGetValue(p.Id, out DateTime at) ? at : null, p.KitchenApprovedAtUtc, p.CreatedAtUtc))];
     }
 #pragma warning restore AMS0002
 }

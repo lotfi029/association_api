@@ -1,12 +1,17 @@
+using System.Text.Json;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
+using BuildingBlocks.Web.Files;
 using BuildingBlocks.Web.Results;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Json;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Kitchen.Infrastructure.Endpoints;
@@ -30,6 +35,29 @@ internal sealed class ProductionEndpoints : IEndpoint
         k.MapGet("/production-requests/{id:guid}", async (Guid id, IQueryHandler<GetProductionRequestQuery, ProductionRequestDetail> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetProductionRequestQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
+        // KD-1: the request's materials (available / missing / price) - before approval too.
+        k.MapGet("/production-requests/{id:guid}/materials", async (Guid id, IQueryHandler<GetRequestMaterialsQuery, RequestMaterials> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetRequestMaterialsQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(KitchenPermissions.Production.View);
+        // KD-5: the request's own prices and its cost sheet.
+        k.MapPut("/production-requests/{id:guid}/prices/{itemId:guid}", async (Guid id, Guid itemId, SetRequestPriceRequest r,
+            ICommandHandler<SetRequestPriceCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new SetRequestPriceCommand(id, itemId, r.Price, r.Note), ct)).Match(Results.NoContent, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Costing.Manage);
+        k.MapDelete("/production-requests/{id:guid}/prices/{itemId:guid}", async (Guid id, Guid itemId, ICommandHandler<RemoveRequestPriceCommand> handler,
+            CancellationToken ct) =>
+            (await handler.HandleAsync(new RemoveRequestPriceCommand(id, itemId), ct)).Match(Results.NoContent, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Costing.Manage);
+        k.MapGet("/production-requests/{id:guid}/cost-sheet", async (Guid id, IQueryHandler<GetRequestCostSheetQuery, RequestCostSheet> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetRequestCostSheetQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(KitchenPermissions.Production.View);
+        // KD-6: the request's timeline and the Kitchen fund.
+        k.MapGet("/production-requests/{id:guid}/timeline", async (Guid id, IQueryHandler<GetRequestTimelineQuery, RequestTimeline> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetRequestTimelineQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(KitchenPermissions.Production.View);
+        k.MapGet("/fund", async (Guid kitchenId, IQueryHandler<GetKitchenFundQuery, KitchenFundSummary> handler, CancellationToken ct, Guid? seasonId = null) =>
+            (await handler.HandleAsync(new GetKitchenFundQuery(kitchenId, seasonId), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(KitchenPermissions.Costing.View);
         k.MapPost("/production-requests", async (CreateProductionRequestCommand command, ICommandHandler<CreateProductionRequestCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/kitchen/production-requests/{id}", new { id }), r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Create);
@@ -40,8 +68,9 @@ internal sealed class ProductionEndpoints : IEndpoint
         k.MapPost("/production-requests/{id:guid}/lines", async (Guid id, NewProductionLine line, ICommandHandler<AddProductionLineCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new AddProductionLineCommand(id, line), ct)).Match(lid => Results.Created($"/api/kitchen/production-lines/{lid}", new { id = lid }), r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Create);
-        k.MapPost("/production-requests/{id:guid}/approve", async (Guid id, ICommandHandler<ApproveProductionRequestCommand, IReadOnlyList<LineSupplyPlan>> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new ApproveProductionRequestCommand(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+        k.MapPost("/production-requests/{id:guid}/approve", async (Guid id, ICommandHandler<ApproveProductionRequestCommand, IReadOnlyList<LineSupplyPlan>> handler, CancellationToken ct,
+            bool? supply) =>
+            (await handler.HandleAsync(new ApproveProductionRequestCommand(id, supply ?? true), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Create);
         k.MapPost("/production-requests/{id:guid}/request-materials", async (Guid id, RequestLineMaterialsRequest r,
             ICommandHandler<RequestRequestMaterialsCommand, IReadOnlyList<MaterialRequestSummary>> handler, CancellationToken ct) =>
@@ -115,6 +144,36 @@ internal sealed class ProductionEndpoints : IEndpoint
             CancellationToken ct) =>
             (await handler.HandleAsync(new ReceiveKitchenTransferCommand(docId, r.Lines, r.ShortfallReason), ct)).Match(Results.Ok, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Deliveries.Receive);
+        // KD-4: receive a kitchen purchase order into the store - JSON, or multipart with "payload" (the same JSON) and an
+        // optional "file" (the supplier's invoice, PDF / JPG / PNG, 10 MB).
+        k.MapPost("/purchase-orders/{id:guid}/receive", async (Guid id, HttpRequest http, ICommandHandler<ReceiveKitchenPurchaseCommand, ReceiveTransferResult> handler,
+            CancellationToken ct) =>
+        {
+            ReceivePurchaseRequest? body;
+            byte[]? content = null;
+            string? fileName = null;
+            bool tooLarge = false;
+            JsonSerializerOptions json = http.HttpContext.RequestServices.GetRequiredService<IOptions<JsonOptions>>().Value.SerializerOptions;
+            if (http.HasFormContentType)
+            {
+                IFormCollection form = await http.ReadFormAsync(ct);
+                string? payload = form["payload"];
+                body = string.IsNullOrWhiteSpace(payload) ? null : JsonSerializer.Deserialize<ReceivePurchaseRequest>(payload, json);
+                if (form.Files.GetFile("file") is { } file)
+                {
+                    content = await BoundedStreamReader.ReadAsync(file.OpenReadStream(), 10L * 1024 * 1024, ct);
+                    tooLarge = content is null;
+                    fileName = file.FileName;
+                }
+            }
+            else
+            {
+                body = await http.ReadFromJsonAsync<ReceivePurchaseRequest>(json, ct);
+            }
+
+            return (await handler.HandleAsync(new ReceiveKitchenPurchaseCommand(id, body?.Lines ?? [], body?.Notes, content, fileName, tooLarge), ct))
+                .Match(Results.Ok, p => p.ToProblem());
+        }).RequirePermission(KitchenPermissions.Purchases.Receive).DisableAntiforgery();
         k.MapGet("/store", async (Guid kitchenId, IQueryHandler<GetKitchenStoreQuery, KitchenStoreView> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetKitchenStoreQuery(kitchenId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Stock.View);

@@ -44,7 +44,7 @@ internal static class SupplyPlanner
             return SupplyErrors.SourceIsStore;
         }
 
-        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, line.KitchenId, store.WarehouseId, null, null, ct);
+        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, line.KitchenId, store.WarehouseId, null, ct);
         if (!states.TryGetValue(line.Id, out LineSupplyState? state))
         {
             return LineErrors.NotOpen;
@@ -77,7 +77,7 @@ internal static class SupplyPlanner
 #pragma warning disable AMS0002 // the availability of an Inventory warehouse: every kitchen's undispatched requests from it (quantities only)
     /// <summary>Per (warehouse, item): what kitchens' submitted transfer requests from those warehouses still wait to dispatch
     /// (the ST is still a Draft) - SU-1's "minus Draft transfer requests".</summary>
-    private static async Task<Dictionary<(Guid, Guid), decimal>> WaitingToDispatchAsync(
+    internal static async Task<Dictionary<(Guid, Guid), decimal>> WaitingToDispatchAsync(
         KitchenDbContext db, IKitchenStockPosting stock, IReadOnlyCollection<Guid> warehouseIds, CancellationToken ct)
     {
         if (warehouseIds.Count == 0)
@@ -119,9 +119,9 @@ internal static class MaterialRequestReads
         List<MaterialRequestLine> lines = await db.MaterialRequestLines.AsNoTracking().Where(l => ids.Contains(l.RequestId)).ToListAsync(ct);
         List<Guid> lineIds = [.. rows.Where(r => r.LineId != null).Select(r => r.LineId!.Value).Distinct()];
         Dictionary<Guid, string> lineNumbers = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Number, ct);
-        var transfers = (await stock.GetDocumentsAsync([.. rows.Where(r => r.TransferDocumentId != null).Select(r => r.TransferDocumentId!.Value)], ct))
+        var transfers = (await stock.GetDocumentsAsync([.. rows.Where(r => r.TransferDocumentId != null).Select(r => r.TransferDocumentId!.Value).Distinct()], ct))
             .ToDictionary(d => d.DocumentId, d => d.Status);
-        var pos = (await purchaseOrders.GetAsync([.. rows.Where(r => r.PurchaseOrderId != null).Select(r => r.PurchaseOrderId!.Value)], ct))
+        var pos = (await purchaseOrders.GetAsync([.. rows.Where(r => r.PurchaseOrderId != null).Select(r => r.PurchaseOrderId!.Value).Distinct()], ct))
             .ToDictionary(p => p.Id);
         var names = (await stock.GetItemsAsync([.. lines.Select(l => l.ItemId).Distinct()], ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
         return [.. rows.Select(r =>
@@ -219,7 +219,7 @@ internal sealed class GetKitchenStoreHandler(KitchenDbContext db, IKitchenContex
         List<Guid> transfers = await db.MaterialRequests.ApplyKitchenScope(kitchenContext)
             .Where(r => r.KitchenId == query.KitchenId && r.TransferDocumentId != null
                 && (r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyFulfilled))
-            .Select(r => r.TransferDocumentId!.Value).ToListAsync(ct);
+            .Select(r => r.TransferDocumentId!.Value).Distinct().ToListAsync(ct);
         var inTransit = (await stock.GetDocumentsAsync(transfers, ct)).Where(d => d.Status == "InTransit")
             .SelectMany(d => d.Lines).GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => g.Sum(l => l.SentQty ?? l.Qty));
         List<Guid> itemIds = [.. balances.Select(b => b.ItemId).Union(inTransit.Keys).Union(attributed.Keys).Distinct()];
@@ -286,14 +286,16 @@ internal sealed class GetKitchenTransfersHandler(KitchenDbContext db, IKitchenCo
         List<Guid> lineIds = [.. requests.Where(r => r.LineId != null).Select(r => r.LineId!.Value).Distinct()];
         Dictionary<Guid, string> lineNumbers = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(x => lineIds.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, x => x.Number, ct);
-        var docs = (await stock.GetDocumentsAsync([.. requests.Select(r => r.TransferId)], ct)).ToDictionary(d => d.DocumentId);
+        var docs = (await stock.GetDocumentsAsync([.. requests.Select(r => r.TransferId).Distinct()], ct)).ToDictionary(d => d.DocumentId);
+        Dictionary<Guid, HashSet<Guid>> own = await TransferLines.OwnLinesAsync(db, [.. requests.Select(r => r.Id)], ct);
         bool cost = CostVisibility.Visible(currentUser);
         return requests.Where(r => docs.ContainsKey(r.TransferId)).Select(r =>
         {
             KitchenDocInfo d = docs[r.TransferId];
             return new KitchenTransferItem(
                 d.DocumentId, d.Number, d.Status, d.SourceWarehouseId, r.Id, r.Number, r.LineId, r.LineId is { } x ? lineNumbers.GetValueOrDefault(x) : null,
-                d.SubmittedAtUtc, d.ReceivedAtUtc, d.ShortfallReason, [.. d.Lines.Select(TransferLines.Item).Select(i => CostVisibility.Redact(i, cost))]);
+                d.SubmittedAtUtc, d.ReceivedAtUtc, d.ShortfallReason,
+                [.. TransferLines.Of(d, own.GetValueOrDefault(r.Id)).Select(TransferLines.Item).Select(i => CostVisibility.Redact(i, cost))]);
         }).ToList();
     }
 }
@@ -307,4 +309,15 @@ internal static class TransferLines
         decimal loss = Math.Max(0, sent - l.Qty);
         return new ReceivedTransferItem(l.DocumentLineId, l.ItemId, sent, l.Qty, l.Rate, loss, decimal.Round(loss * l.Rate, 2));
     }
+
+    /// <summary>KD-2: the transfer lines each material request owns (a production request's approval sends one transfer per
+    /// warehouse for all its lines). A request with no linked line (older rows) owns the whole document.</summary>
+    public static async Task<Dictionary<Guid, HashSet<Guid>>> OwnLinesAsync(KitchenDbContext db, IReadOnlyCollection<Guid> requestIds, CancellationToken ct) =>
+        (await db.MaterialRequestLines.AsNoTracking().Where(l => requestIds.Contains(l.RequestId) && l.TransferLineId != null)
+            .Select(l => new { l.RequestId, LineId = l.TransferLineId!.Value }).ToListAsync(ct))
+        .GroupBy(x => x.RequestId).ToDictionary(g => g.Key, g => g.Select(x => x.LineId).ToHashSet());
+
+    /// <summary>The document's lines a request owns (all of them when <paramref name="own"/> is null).</summary>
+    public static IEnumerable<KitchenPostedLine> Of(KitchenDocInfo doc, HashSet<Guid>? own) =>
+        own is null ? doc.Lines : doc.Lines.Where(l => own.Contains(l.DocumentLineId));
 }

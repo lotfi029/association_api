@@ -1,11 +1,14 @@
 using System.Globalization;
 using Beneficiaries.Contracts;
 using BuildingBlocks;
+using BuildingBlocks.Web.Files;
 using Inventory.Application.Features.Documents;
 using Inventory.Contracts;
 using Inventory.Contracts.Documents;
 using Inventory.Contracts.Kitchen;
+using Inventory.Domain.Attachments;
 using Inventory.Domain.Documents;
+using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Items;
 using Inventory.Domain.Stock;
@@ -31,7 +34,7 @@ namespace Inventory.Application.Features.KitchenStock;
 /// </summary>
 internal sealed class KitchenStockPosting(
     IServiceProvider services, InventoryDbContext ownDb, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers,
-    IFamilyDirectory families, IKitchenSeasonReader seasons) : IKitchenStockPosting, IAsyncDisposable
+    IFamilyDirectory families, IKitchenSeasonReader seasons, IFileStorage files) : IKitchenStockPosting, IAsyncDisposable
 {
     // KV2-K6: once a write of this request opened the kitchen's connection + transaction, every later read joins it too - a
     // read on Inventory's own connection would not see the documents and balances the kitchen transaction just wrote (a fresh
@@ -131,6 +134,123 @@ internal sealed class KitchenStockPosting(
 #pragma warning restore AMS0002
 
 #pragma warning disable AMS0002 // the kitchen's own document by id - see the class doc comment
+    public async Task<Result<KitchenPostedDoc>> ReceivePurchaseAsync(
+        DbContext caller, Guid kitchenId, Guid purchaseOrderId, IReadOnlyList<KitchenPurchaseReceiveLine> lines, string? notes,
+        KitchenAttachmentInput? attachment, CancellationToken ct = default)
+    {
+        _caller ??= caller;
+        if (lines.Count == 0 || lines.Any(l => l.Qty <= 0 || l.Rate <= 0))
+        {
+            return DomainLineError;
+        }
+
+        await using InventoryDbContext db = KitchenInventoryScope.Open(services, caller);
+        // The PO row lock first (SubmitAsync takes it again, re-entrant): its status and remaining quantity hold until commit.
+        await db.Database.SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM inv.\"PurchaseOrders\" WHERE \"Id\" = {purchaseOrderId} FOR UPDATE").ToListAsync(ct);
+        var po = await db.PurchaseOrders.AsNoTracking().Where(p => p.Id == purchaseOrderId)
+            .Select(p => new { p.Id, p.Number, p.WarehouseId, p.SupplierId, p.Status }).FirstOrDefaultAsync(ct);
+        if (po is null)
+        {
+            return StockErrors.DocNotFound;
+        }
+
+        if (!await db.Warehouses.AnyAsync(w => w.Id == po.WarehouseId && w.KitchenId == kitchenId, ct)
+            || po.SupplierId is null || po.Status is not (PurchaseOrderStatus.Sent or PurchaseOrderStatus.PartiallyReceived))
+        {
+            return StockErrors.KitchenPurchaseNotReceivable;
+        }
+
+        Guid[] named = [.. lines.Select(l => l.PurchaseOrderLineId).Distinct()];
+        var poLines = await db.PurchaseOrderLines.AsNoTracking().Where(l => l.PurchaseOrderId == po.Id && named.Contains(l.Id))
+            .Select(l => new { l.Id, l.ProductId, l.UomId }).ToDictionaryAsync(l => l.Id, ct);
+        if (named.Length != lines.Count || poLines.Count != named.Length)
+        {
+            return StockErrors.ReceiptLineNotOnOrder;
+        }
+
+        DocumentServices s = Services(db, po.WarehouseId);
+        StockDocument.Header header = new(
+            OrganizationCalendar.Today(time), null, po.WarehouseId, ReceiptKind.Purchase, po.SupplierId, null, null, null, po.Id, null, po.Number,
+            string.IsNullOrWhiteSpace(notes) ? null : notes.Trim());
+        Result partyCheck = await DocumentRules.CheckPartiesAsync(s, DocType.PurchaseReceipt, header, atSubmit: false, ct);
+        if (partyCheck.IsFailure)
+        {
+            return partyCheck.Error;
+        }
+
+        string number = await DocumentNumber.NextAsync(s, DocType.PurchaseReceipt, ct);
+        Result<StockDocument> created = StockDocument.Create(DocType.PurchaseReceipt, number, header, s.EmployeeId);
+        if (created.IsFailure)
+        {
+            return created.Error;
+        }
+
+        StockDocument doc = created.Value!;
+        db.StockDocuments.Add(doc);
+        List<DocumentLineInput> inputs = [.. lines.Select(l => new DocumentLineInput(
+            poLines[l.PurchaseOrderLineId].ProductId, poLines[l.PurchaseOrderLineId].UomId, l.Qty, l.Rate, null, null, l.PurchaseOrderLineId, null, false, null, null))];
+        Result<List<StockDocumentItem>> built = await DocumentRules.BuildLinesAsync(s, doc, inputs, ct);
+        if (built.IsFailure)
+        {
+            return built.Error;
+        }
+
+        db.StockDocumentItems.AddRange(built.Value!);
+        PendingFileWrite pending = default;
+        bool hasFile = false;
+        if (attachment is not null)
+        {
+            string extension = Path.GetExtension(attachment.FileName).ToLowerInvariant();
+            if (!DocumentNumber.AllowedExtensions.Contains(extension) || !FileSignatures.Matches(extension, attachment.Content))
+            {
+                return StockErrors.DocAttachmentContentMismatch;
+            }
+
+            hasFile = true;
+            pending = await files.WriteTempAsync("Inventory", "StockDocument", doc.Id, extension, attachment.Content, ct);
+            Result<Attachment> file = Attachment.Create(
+                AttachmentOwnerType.StockDocument, doc.Id, AttachmentKind.Proof, attachment.FileName, pending.RelativePath,
+                FileSignatures.ContentTypeFor(extension), attachment.Content.LongLength, pending.Sha256, s.EmployeeId ?? Guid.Empty);
+            if (file.IsFailure)
+            {
+                await files.DeleteAsync(pending, ct);
+                return file.Error;
+            }
+
+            db.Attachments.Add(file.Value!);
+        }
+
+        bool saved = false;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            Result posted = await DocumentPosting.SubmitAsync(s, doc, dispatch: false, ct);
+            if (posted.IsFailure)
+            {
+                return posted.Error;
+            }
+
+            await db.SaveChangesAsync(ct);
+            saved = true;
+        }
+        finally
+        {
+            if (hasFile)
+            {
+                if (saved)
+                {
+                    files.Commit(pending);
+                }
+                else
+                {
+                    await files.DeleteAsync(pending, ct);
+                }
+            }
+        }
+
+        return await ReadPostedAsync(db, doc, received: false, ct);
+    }
+
     public async Task<Result> CancelAsync(DbContext caller, Guid documentId, string reason, CancellationToken ct = default)
     {
         _caller ??= caller;

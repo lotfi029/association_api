@@ -31,12 +31,14 @@ public interface IPurchaseOrderDirectory
 /// for readiness, Produce, plan close, the extras and the R1 money.</summary>
 public static class PurchaseOrderStatuses
 {
-    public static readonly IReadOnlyList<string> Open = ["Draft", "Sent", "PartiallyReceived"];
+    public static readonly IReadOnlyList<string> Open = ["Draft", "KitchenApproved", "Sent", "PartiallyReceived"];
 
     public static bool IsOpen(string status) => Open.Contains(status);
 }
 
 /// <summary>SE-A3 appended <see cref="SupplierId"/>, <see cref="SentAtUtc"/> and <see cref="ReceivedAtUtc"/> (the last
-/// change once Received) for R1's purchase lead time.</summary>
+/// change once Received) for R1's purchase lead time. KD-6 appended <see cref="KitchenApprovedAtUtc"/> and
+/// <see cref="CreatedAtUtc"/> for the production request's timeline.</summary>
 public sealed record PurchaseOrderRef(
-    Guid Id, string Number, string Status, Guid WarehouseId, Guid? SupplierId = null, DateTime? SentAtUtc = null, DateTime? ReceivedAtUtc = null);
+    Guid Id, string Number, string Status, Guid WarehouseId, Guid? SupplierId = null, DateTime? SentAtUtc = null, DateTime? ReceivedAtUtc = null,
+    DateTime? KitchenApprovedAtUtc = null, DateTime? CreatedAtUtc = null);

@@ -69,6 +69,9 @@ internal static class ProductionRequestErrors
     public static readonly Error SeasonNotActive = Error.Conflict("ProductionRequest.SeasonNotActive", "The season is not active in this kitchen.");
     public static readonly Error NoLines = Error.Conflict("ProductionRequest.NoLines", "The request has no lines.");
     public static readonly Error PeriodInvalid = Error.BadRequest("ProductionRequest.PeriodInvalid", "The production period's end must be on or after its start.");
+    public static readonly Error Closed = Error.Conflict("ProductionRequest.Closed", "The request is closed - its cost sheet is frozen.");
+    public static readonly Error PriceNotFound = Error.NotFound("ProductionRequest.PriceNotFound", "The request has no price of its own for this item.");
+    public static readonly Error PriceItemNotOnRequest = Error.BadRequest("ProductionRequest.PriceItemNotOnRequest", "The item is not a material of this request.");
 }
 
 internal static class SupplyErrors
@@ -78,6 +81,8 @@ internal static class SupplyErrors
     public static readonly Error NothingToRequest = Error.Conflict("Supply.NothingToRequest", "Nothing is missing for this line.");
     public static readonly Error StoreMissing = Error.Conflict("KitchenStock.StoreMissing", "The kitchen has no kitchen store warehouse.");
     public static readonly Error TransferNotFound = Error.NotFound("Supply.TransferNotFound", "Kitchen transfer not found.");
+    public static readonly Error PurchaseOrderNotFound = Error.NotFound("Supply.PurchaseOrderNotFound", "Purchase order not found, or it is not for one of your kitchens.");
+    public static readonly Error PurchaseFileTooLarge = Error.BadRequest("Supply.PurchaseFileTooLarge", "The receipt file is larger than 10 MB.");
 }
 
 internal static class KitchenReturnErrors

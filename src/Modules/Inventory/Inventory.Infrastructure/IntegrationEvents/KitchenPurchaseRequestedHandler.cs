@@ -24,7 +24,7 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
 #pragma warning disable AMS0002 // system inbox reaction (see the class doc)
     public async Task HandleAsync(KitchenPurchaseRequested @event, CancellationToken ct)
     {
-        if (@event.ProductionLineId is null || await db.PurchaseOrders.AnyAsync(p => p.Id == @event.PurchaseOrderId, ct))
+        if (@event.ProductionLineId is null && @event.ProductionRequestId is null || await db.PurchaseOrders.AnyAsync(p => p.Id == @event.PurchaseOrderId, ct))
         {
             return;
         }
@@ -43,9 +43,14 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
         }
 
         string number = await DocumentNumbering.NextAsync(db, "po_number_seq", "PO", 6, ct);
-        PurchaseOrder order = PurchaseOrder.Create(
-                @event.PurchaseOrderId, number, @event.StoreWarehouseId, null, PurchaseOrderSource.KitchenLine, @event.KitchenId,
-                PurchaseOrder.KitchenLineRefType, @event.ProductionLineId, @event.ProductionLineNumber, $"شراء مطبخ لبند {@event.ProductionLineNumber}", null)
+        // KD-2: a whole production request's purchase (one PO per request) is referenced by the request, not by one line.
+        PurchaseOrder order = (@event.ProductionRequestId is { } requestId
+                ? PurchaseOrder.Create(
+                    @event.PurchaseOrderId, number, @event.StoreWarehouseId, null, PurchaseOrderSource.KitchenRequest, @event.KitchenId,
+                    PurchaseOrder.KitchenRequestRefType, requestId, @event.ProductionRequestNumber, $"شراء مطبخ لطلب الإنتاج {@event.ProductionRequestNumber}", null)
+                : PurchaseOrder.Create(
+                    @event.PurchaseOrderId, number, @event.StoreWarehouseId, null, PurchaseOrderSource.KitchenLine, @event.KitchenId,
+                    PurchaseOrder.KitchenLineRefType, @event.ProductionLineId, @event.ProductionLineNumber, $"شراء مطبخ لبند {@event.ProductionLineNumber}", null))
             .ValueOrThrow();
         order.StampSeason(@event.SeasonId);
         order.SetRequestedDeliveryDate(@event.RequestedDeliveryDate);

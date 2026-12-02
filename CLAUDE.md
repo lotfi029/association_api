@@ -5978,3 +5978,66 @@ months, programs, `SponsorshipLedger`, `ProgramLinks` or the late rule, are hist
   - **Money:** a need's direct amount is rounded to 2 dp; a total above 10,000,000 or a quantity above 1e9 → `Spn.AmountInvalid`.
     A cash line confirmed «لم يُستلم» stays spent in the fund figures (documented, not subtracted).
   - **Deviation, recorded:** a member amount change has no maker-checker step; it applies from its date (today or later).
+
+## KD (the kitchen as an independent department)
+
+Owner decisions 2026-12-01 (plan doc «Kitchen as an independent department — detailed plan»). Branch
+`claude/project-thread-howtkm` in both repos; release API and web together. Proofs PROGRESS `## KD-*`; runner `kv2 kd`.
+
+- **KD-1 - materials before approval, one place: `Features/Production/RequestMaterials.cs`.** `RequestMaterialsPlanner.BuildAsync`
+  is the request's supply split: `LineReadiness.AllocateAsync` (a Draft line's requirement from its recipe version is passed
+  as an extra - `AllocateAsync`'s `extras` parameter), then each line's need over the main warehouses, largest available first
+  (balance − what waits to be dispatched), the rest to buy. `PricesAsync` is the one price rule: a request override →
+  the V3 moving-average rate → the E4 estimate → none (`PriceSources`). `GET /production-requests/{id}/materials`
+  (`Production.View`, any status) reads it; money redacted through `CostVisibility`. Approval's automatic supply (KD-2) uses
+  the same planner - never a second split.
+- **New tables:** `kit.ProductionRequestPriceOverrides` (one per request + item, price > 0) and `kit.ProductionRequestCostSheets`
+  (one per request, jsonb) - both in `DeletePlan.Order` and pulled in by the request's planner.
+- **AMS0002 (KD):** no handler-class pragma. Kitchen non-handler list + `RequestMaterialsPlanner.BuildAsync` (the caller loaded
+  the request through `ApplyKitchenScope`).
+- **KD-2 - approval asks for the supply, one place: `Features/Production/RequestSupply.CreateAsync`** (called by
+  `ApproveProductionRequest` after the first readiness refresh; `?supply=false` skips it - the older proofs use it before asking
+  by hand). It runs `RequestMaterialsPlanner.BuildAsync` and makes:
+  - one material request (`KMR_`, Submitted) per (line, source warehouse); a line's purchase part goes on its FIRST request
+    (merged into that item's row, `MaterialRequestLine.AddPurchase`), or on a purchase-only request whose source is the store;
+  - **one transfer Draft per source warehouse, shared by its requests** (`ExternalRefType` KitchenMaterialRequest, the first
+    request's id); posted lines are linked back to their rows by position;
+  - **one PO per production request**: `KitchenPurchaseRequested` with `ProductionRequestId` / `ProductionRequestNumber`
+    (nullable, appended - K0), Source `KitchenRequest`; Inventory creates the Draft PO (`PurchaseOrderSource.KitchenRequest = 6`,
+    `ExternalRefType` KitchenRequest) delivered to the kitchen store, one line per item summed, priced through `PricesAsync`.
+  The manual buttons (request a line / a request) still work.
+- **A transfer can be shared by several requests.** Every reader of a request's transfer filters to the request's own rows
+  (`TransferLines.OwnLinesAsync`; the card, the reports); receiving one transfer serves every request on it (a row of a closed
+  line or a Cancelled request becomes a `Released` movement - shared stock); cancelling one request cancels the Draft transfer
+  only when no live sibling shares it; deleting one plans its siblings with it; the PO inbox handlers serve every request on the PO.
+- **AMS0002 (KD-2):** no handler-class pragma. Kitchen non-handler list + `RequestSupply.CreateAsync` (the caller loaded the request
+  through its kitchen gate) and `MaterialRequestCancel.CancelAsync` (reads sibling requests sharing the transfer; the caller loaded
+  the request through its kitchen gate).
+- **KD-3 - a kitchen-raised PO takes two approvals.** Draft → `POST /api/inventory/purchase-orders/{id}/kitchen-approve`
+  (`Kitchen.Purchases.Approve`, warehouse view scope; an active Vendor on the order or in the body, per-line estimates
+  optional) → `KitchenApproved = 7` (open) → the send, which for a kitchen-raised PO (`Source != Manual`) is the finance
+  approval: `Inventory.PurchaseOrders.FinanceApprove` (dangerous; FinanceManager + Admin, never InventoryManager), org-wide,
+  409 `KitchenApprovalRequired` from Draft, 409 `SameApprover` for the kitchen approver, 403 `FinanceApprovalRequired` to a
+  holder of Manage alone. A manual PO keeps one step on Manage. FinanceApprove also reads every kitchen-raised PO. Every
+  open-PO status list includes 7 (`PurchaseOrderStatuses.Open`). Catalog 207. Migration `KD3KitchenApprovedPurchaseOrder`.
+  Proofs send kitchen POs through `kv2lib.kitchenApproveAndSend`.
+- **KD-4 - the kitchen receives its own PO: `POST /api/kitchen/purchase-orders/{id}/receive`** (`Kitchen.Purchases.Receive`,
+  JSON or multipart `payload` + optional `file`). One PR with the real price per line and the invoice as a Proof attachment,
+  through `IKitchenStockPosting.ReceivePurchaseAsync` (PO row `FOR UPDATE`; the PO must be the kitchen store's and Sent /
+  PartiallyReceived; `DocumentPosting` runs every Inventory receipt rule). The kitchen is read from the PO's warehouse
+  (`WarehouseRef.KitchenId`) - never from `KitchenSite.StoreWarehouseId`, which is only a cache and may be null. Line
+  attribution and readiness stay with the `PurchaseOrderReceived` inbox handler.
+
+- **KD-5 - request prices and the cost sheet, one place: `Features/Production/RequestCostSheet.cs`.** An override
+  (`PUT|DELETE /production-requests/{id}/prices/{itemId}`, `Kitchen.Costing.Manage`) is costing only - the materials read and the
+  cost sheet, never a V3 rate, stock value or PO estimate; refused once the request is closed (409 `ProductionRequest.Closed`).
+  The sheet's price order is Override → Invoice (net PO receipt value ÷ qty) → Stock (consumed value ÷ qty) → None; it is built
+  live by `RequestCostSheets.BuildAsync` and frozen once by `TryFreezeAsync` when every line is Produced / ClosedShort /
+  Cancelled (called from `LineClosing.FreezeAsync` and the line cancel - a new path that closes a line calls it too). Money is
+  redacted on read without `Costing.View`. AMS0002: Kitchen non-handler list + `RequestCostSheets.BuildAsync` (the caller loaded
+  the request through `ApplyKitchenScope`, or is a line close that passed its kitchen gate).
+- **KD-6 - the kitchen reads its fund only through `Finance.Contracts.Funds.IKitchenFundReader`** (Finance implements it; the
+  Kitchen fund's balance, the kitchen's waiting expenses, a season's spend net of reversals, and the expenses of given purchase
+  receipts). `GET /api/kitchen/fund` (Costing.View, kitchen scope) and `GET /production-requests/{id}/timeline` (Production.View,
+  money redacted) use it; a new kitchen money read from Finance grows that contract, never a direct `fin` query. AMS0002: Finance
+  non-handler list + `KitchenFundReader` (one block, org-wide by design).

@@ -49,6 +49,13 @@ public interface IKitchenStockPosting
     /// line's purchase brought in from them, document by document.</summary>
     Task<IReadOnlyList<KitchenDocInfo>> GetPurchaseReceiptsAsync(Guid purchaseOrderId, CancellationToken ct = default);
 
+    /// <summary>KD-4: the kitchen receives a sent purchase order into its store - one PR (Purchase, the PO's supplier), the
+    /// quantity and the real unit price per PO line, submitted at once (Inventory publishes <c>PurchaseOrderReceived</c> and
+    /// <c>VendorReceiptConfirmed</c>). The optional file is the receipt's Proof attachment (magic bytes checked).</summary>
+    Task<Result<KitchenPostedDoc>> ReceivePurchaseAsync(
+        DbContext caller, Guid kitchenId, Guid purchaseOrderId, IReadOnlyList<KitchenPurchaseReceiveLine> lines, string? notes,
+        KitchenAttachmentInput? attachment, CancellationToken ct = default);
+
     /// <summary>Store balances (stock units, value, moving-average rate); all items when <paramref name="itemIds"/> is null.</summary>
     Task<IReadOnlyList<KitchenStoreBalance>> GetStoreBalancesAsync(Guid storeWarehouseId, IReadOnlyCollection<Guid>? itemIds, CancellationToken ct = default);
 
@@ -72,6 +79,11 @@ public sealed record KitchenDocRef(
 public sealed record KitchenStockLine(Guid ItemId, decimal Qty);
 
 public sealed record KitchenReceiveLine(Guid DocumentLineId, decimal ReceivedQty);
+
+/// <summary>KD-4: one PO line received - the quantity in the line's unit and the real price per that unit.</summary>
+public sealed record KitchenPurchaseReceiveLine(Guid PurchaseOrderLineId, decimal Qty, decimal Rate);
+
+public sealed record KitchenAttachmentInput(string FileName, byte[] Content);
 
 public sealed record KitchenPostedDoc(Guid DocumentId, string Number, string Status, IReadOnlyList<KitchenPostedLine> Lines);
 

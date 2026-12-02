@@ -31,7 +31,7 @@ export default async function kw(admin) {
       kitchenId: w.kitchenId, seasonId: null, sponsorSupplierId: donor, requestedOn: null, periodFrom: null, periodTo: null, responsibleEmployeeId: null, notes: 'KPROOF KW',
       lines: [{ mealId: m.lentilSoup.id, servings: 40, plannedDate: addDays(0), sponsorSupplierId: null, operationalPlanId: null, recipeVersionId: null }],
     })).id;
-    await api('POST', `/api/kitchen/production-requests/${q}/approve`, admin, {});
+    await api('POST', `/api/kitchen/production-requests/${q}/approve?supply=false`, admin, {});
     line = (await api('GET', `/api/kitchen/production-requests/${q}`, admin)).lines[0].id;
     const mr = await api('POST', `/api/kitchen/production-lines/${line}/request-materials`, admin, { sourceWarehouseId: w.main, purchase: false, requestedDeliveryDate: null, notes: null });
     await api('POST', `/api/inventory/stock-transfers/${mr.transferDocumentId}/dispatch`, admin, {});

@@ -58,7 +58,7 @@ internal sealed class GetKitchenBoardHandler(
         {
             if (await stock.GetStoreAsync(kitchenId, ct) is { } store)
             {
-                foreach ((Guid lineId, LineSupplyState state) in await LineReadiness.AllocateAsync(db, stock, purchaseOrders, kitchenId, store.WarehouseId, null, null, ct))
+                foreach ((Guid lineId, LineSupplyState state) in await LineReadiness.AllocateAsync(db, stock, purchaseOrders, kitchenId, store.WarehouseId, null, ct))
                 {
                     supply[lineId] = state;
                 }

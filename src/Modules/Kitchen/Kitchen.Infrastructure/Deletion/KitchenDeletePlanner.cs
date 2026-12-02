@@ -268,6 +268,9 @@ internal static class KitchenDeletePlanner
             return true;
         }
 
+        plan.AddRange("ProductionRequestPriceOverrides", await db.ProductionRequestPriceOverrides.Where(o => o.RequestId == id).Select(o => o.Id).ToListAsync(ct));
+        plan.AddRange("ProductionRequestCostSheets", await db.ProductionRequestCostSheets.Where(o => o.RequestId == id).Select(o => o.Id).ToListAsync(ct));
+
         foreach (Guid line in await db.ProductionLines.Where(l => l.RequestId == id).Select(l => l.Id).ToListAsync(ct))
         {
             await LineAsync(db, plan, line, ct);
@@ -290,6 +293,17 @@ internal static class KitchenDeletePlanner
         if (mr.LineId is { } line && !plan.Has("ProductionLines", line))
         {
             plan.RecalcLines.Add(line);
+        }
+
+        // KD-2: one transfer per warehouse is shared by the requests of one production request -
+        // cancelling it removes every sibling's supply, so the siblings join the plan.
+        if (mr.TransferDocumentId is { } doc)
+        {
+            foreach (Guid sibling in await db.MaterialRequests.AsNoTracking()
+                .Where(r => r.TransferDocumentId == doc && r.Id != id).Select(r => r.Id).ToListAsync(ct))
+            {
+                await MaterialRequestAsync(db, plan, sibling, ct);
+            }
         }
 
         return true;

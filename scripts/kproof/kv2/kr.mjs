@@ -59,7 +59,7 @@ export default async function kr(admin) {
   });
 
   await s.proof('KR.3', 'board: an approved line with nothing received is Waiting at 0 %; received → Ready at 100 %; a run → InProduction; a future line is not on today\'s board', async () => {
-    await api('POST', `/api/kitchen/production-requests/${q}/approve`, admin, {});
+    await api('POST', `/api/kitchen/production-requests/${q}/approve?supply=false`, admin, {});
     let b = await get(admin, `/api/kitchen/board?${k}`);
     let card = b.body.cards.find((c) => c.line.id === soup.id);
     log(`  approved: lane ${card.lane}, coverage ${card.coveragePercent}, missing ${card.missingItems}; cards ${b.body.cards.length}`);

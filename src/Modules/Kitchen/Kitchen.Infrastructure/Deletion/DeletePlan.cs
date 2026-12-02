@@ -16,7 +16,7 @@ internal sealed class DeletePlan(string entity, Guid entityId)
         "MealDistributionAllocations", "MealDistributionLines", "MealTransactions", "MealWaste", "MealDistributions", "MealBatches",
         "ProductionRunLines", "ProductionRuns", "LineMaterialMovements", "LineSnapshots", "ProductionLineStatusHistory", "ProductionExtraStatusHistory",
         "ProductionExtras", "ProductionLineIngredients", "MaterialRequestLines", "MaterialRequests", "KitchenReturnLines", "KitchenReturns",
-        "MaterialWriteOffLines", "MaterialWriteOffs", "ProductionLines", "ProductionRequests", "OperationalPlanHistory", "OperationalPlans",
+        "MaterialWriteOffLines", "MaterialWriteOffs", "ProductionLines", "ProductionRequestPriceOverrides", "ProductionRequestCostSheets", "ProductionRequests", "OperationalPlanHistory", "OperationalPlans",
         "SeasonMealPlanHistory", "SeasonMealPlans", "RecipeVersionIngredients", "RecipeVersions", "Meals", "MealCategories", "DistributionDestinations",
         "SeasonSponsors", "SeasonReportSnapshots", "Seasons", "KitchenStaff", "Kitchens",
     ];

@@ -66,6 +66,8 @@ internal static class StockErrors
     public static readonly Error KitchenReturnTargetInvalid = Error.Conflict(
         "KitchenStock.ReturnTargetInvalid", "Kitchen materials can be returned only to an active main warehouse.");
     public static readonly Error KitchenStoreMismatch = Error.Conflict("KitchenStock.StoreMismatch", "The warehouse is not this kitchen's store.");
+    public static readonly Error KitchenPurchaseNotReceivable = Error.Conflict(
+        "KitchenStock.PurchaseNotReceivable", "The purchase order is not sent, or it is not delivered to this kitchen's store.");
     public static readonly Error KitchenTransferSourceInvalid = Error.Conflict("KitchenStock.TransferSourceInvalid", "A transfer into the kitchen store comes from an active main warehouse.");
     public static readonly Error KitchenStoreInsufficient = Error.Conflict("KitchenStock.Insufficient", "The kitchen store doesn't hold enough of {0}: needed {1}, available {2}.");
     public static readonly Error IssueProofRequired = Error.BadRequest("Issue.ProofRequired", "Attach a proof of receipt before submitting.");

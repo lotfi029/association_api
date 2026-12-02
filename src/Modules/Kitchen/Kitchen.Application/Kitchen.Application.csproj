@@ -26,6 +26,8 @@
     <!-- KS-A2 (P1): the meal / order / batch sponsor is a Suppliers-module record (ISupplierDirectory),
          validated and named server-side. Contracts-only, same reasoning as above. -->
     <ProjectReference Include="..\..\Suppliers\Suppliers.Contracts\Suppliers.Contracts.csproj" />
+    <!-- KD-6: the Kitchen fund and the request's expenses (IKitchenFundReader) - Contracts-only, read side. -->
+    <ProjectReference Include="..\..\Finance\Finance.Contracts\Finance.Contracts.csproj" />
     <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 

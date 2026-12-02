@@ -3181,4 +3181,37 @@
   <data name="Spn.FamilyHasLiveAssignments" xml:space="preserve">
     <value>للمستفيد احتياجات مسندة إلى كفالة - أنهِها أولًا.</value>
   </data>
+  <data name="PurchaseOrder.NotKitchenRaised" xml:space="preserve">
+    <value>هذا الأمر ليس من طلبات المطبخ، فلا يحتاج اعتماد المطبخ.</value>
+  </data>
+  <data name="PurchaseOrder.VendorRequired" xml:space="preserve">
+    <value>اختر موردًا نشطًا من نوع «مورد» قبل اعتماد المطبخ.</value>
+  </data>
+  <data name="PurchaseOrder.KitchenApprovalRequired" xml:space="preserve">
+    <value>يحتاج أمر شراء المطبخ إلى اعتماد المطبخ أولًا، ثم الاعتماد المالي.</value>
+  </data>
+  <data name="PurchaseOrder.FinanceApprovalRequired" xml:space="preserve">
+    <value>إرسال أمر شراء المطبخ يحتاج صلاحية الاعتماد المالي.</value>
+  </data>
+  <data name="PurchaseOrder.SameApprover" xml:space="preserve">
+    <value>لا يعتمد الأمرَ ماليًا من اعتمده للمطبخ؛ يعتمده شخص آخر.</value>
+  </data>
+  <data name="KitchenStock.PurchaseNotReceivable" xml:space="preserve">
+    <value>أمر الشراء لم يُرسل بعد، أو ليس موجّهًا إلى مخزن هذا المطبخ.</value>
+  </data>
+  <data name="Supply.PurchaseOrderNotFound" xml:space="preserve">
+    <value>أمر الشراء غير موجود أو ليس لأحد مطابخك.</value>
+  </data>
+  <data name="Supply.PurchaseFileTooLarge" xml:space="preserve">
+    <value>ملف الفاتورة أكبر من 10 ميجابايت.</value>
+  </data>
+  <data name="ProductionRequest.Closed" xml:space="preserve">
+    <value>الطلب مغلق وكشف تكلفته مُثبّت؛ لا يُعدَّل سعره.</value>
+  </data>
+  <data name="ProductionRequest.PriceNotFound" xml:space="preserve">
+    <value>لا يوجد سعر خاص بالطلب لهذا الصنف.</value>
+  </data>
+  <data name="ProductionRequest.PriceItemNotOnRequest" xml:space="preserve">
+    <value>هذا الصنف ليس من مواد هذا الطلب.</value>
+  </data>
 </root>

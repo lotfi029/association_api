@@ -23,6 +23,7 @@ internal static class FinanceRoleSeeder
     private const string SeedMarkerV3 = "Seed.FinanceRolesV3";
     private const string SeedMarkerV4 = "Seed.FinanceRolesV4";
     private const string SeedMarkerV5 = "Seed.FinanceRolesV5";
+    private const string SeedMarkerV6 = "Seed.FinanceRolesV6";
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
@@ -33,6 +34,33 @@ internal static class FinanceRoleSeeder
         await SeedV3Async(db, roleManager, registry, timeProvider, ct);
         await SeedV4Async(db, roleManager, registry, timeProvider, ct);
         await SeedV5Async(db, roleManager, registry, timeProvider, ct);
+        await SeedV6Async(db, roleManager, registry, timeProvider, ct);
+    }
+
+    /// <summary>
+    /// KD-3 (the kitchen purchase order's two approvals), marker <c>Seed.FinanceRolesV6</c>, once: FinanceManager gets
+    /// <c>Inventory.PurchaseOrders.FinanceApprove</c> (sends a kitchen-approved order). A renamed or deleted role is skipped.
+    /// </summary>
+    private static async Task SeedV6Async(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == SeedMarkerV6, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await roleManager.FindByNameAsync(FinanceRoleNames.FinanceManager) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(
+                db, roleManager, ["Inventory.PurchaseOrders.FinanceApprove"], FinanceRoleNames.FinanceManager, registry, ct);
+        }
+
+        db.Settings.Add(Setting.Seed(
+            SeedMarkerV6, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            "KD-3: present means FinanceManager was granted the kitchen purchase order finance approval once.").ValueOrThrow());
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     /// <summary>

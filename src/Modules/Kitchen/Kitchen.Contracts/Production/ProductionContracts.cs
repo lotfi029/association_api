@@ -40,7 +40,8 @@ public sealed record LineReasonRequest(string? Reason);
 
 /// <summary>PQ-7: approve every Draft line - ingredients copied from the recipe version (frozen), estimates frozen at the V3
 /// rates, the operational plan starts, readiness runs. Returns each approved line's supply plan.</summary>
-public sealed record ApproveProductionRequestCommand(Guid Id) : ICommand<IReadOnlyList<LineSupplyPlan>>;
+/// <summary>KD-2: <paramref name="Supply"/> (default on) requests the supply at approval; off leaves it to the manual buttons.</summary>
+public sealed record ApproveProductionRequestCommand(Guid Id, bool Supply = true) : ICommand<IReadOnlyList<LineSupplyPlan>>;
 
 public sealed record ProductionRequestSummary(
     Guid Id, string Number, Guid KitchenId, string? KitchenNameAr, Guid SeasonId, string? SeasonNameAr, Guid? SponsorSupplierId, DateOnly RequestedOn,
@@ -152,6 +153,16 @@ public sealed record ReceiveKitchenTransferCommand(Guid DocumentId, IReadOnlyLis
 
 public sealed record ReceiveTransferLine(Guid DocumentLineId, decimal ReceivedQty);
 
+/// <summary>KD-4: the kitchen receives a sent purchase order into its store - the quantity (in the PO line's unit) and the real
+/// price per that unit per PO line; the file (PDF / JPG / PNG ≤ 10 MB) is the supplier's invoice or delivery note.</summary>
+public sealed record ReceiveKitchenPurchaseCommand(
+    Guid PurchaseOrderId, IReadOnlyList<ReceivePurchaseLine> Lines, string? Notes, byte[]? FileContent, string? FileName, bool FileTooLarge)
+    : ICommand<ReceiveTransferResult>;
+
+public sealed record ReceivePurchaseLine(Guid PurchaseOrderLineId, decimal Qty, decimal Rate);
+
+public sealed record ReceivePurchaseRequest(IReadOnlyList<ReceivePurchaseLine> Lines, string? Notes);
+
 public sealed record ReceiveTransferRequest(IReadOnlyList<ReceiveTransferLine>? Lines, string? ShortfallReason);
 
 public sealed record ReceiveTransferResult(Guid DocumentId, string Number, IReadOnlyList<ReceivedTransferItem> Lines);
@@ -221,3 +232,62 @@ public sealed record GetProductionExtraQuery(Guid Id) : IQuery<ProductionExtraSu
 public sealed record ProductionExtraBadge(int PendingApproval, int PendingMine);
 
 public sealed record GetProductionExtraBadgeQuery : IQuery<ProductionExtraBadge>;
+
+// ---------------------------------------------------------------- KD-1: materials of a whole request (before or after approval)
+
+/// <summary>KD-1: one warehouse's share of an item (available = balance − what kitchens' transfer requests still wait to
+/// dispatch from it; <see cref="Take"/> = what this request would take from it, largest warehouse first).</summary>
+public sealed record RequestMaterialWarehouse(Guid WarehouseId, string WarehouseNameAr, decimal Available, decimal Take);
+
+/// <summary>KD-1, one item of a production request: needed (the request's open lines), already covered (consumed, retained or on
+/// its way), free in the kitchen store (after the lines approved before), available in the warehouses, to transfer, to buy, and
+/// its price. <see cref="PriceSource"/> is <c>Override</c> («معدّل»), <c>Stock</c> («مخزون» - the V3 moving-average rate),
+/// <c>Estimate</c> («تقديري» - the catalogue / last receipt estimate) or <c>None</c>. Money is null without Kitchen.Costing.View.</summary>
+public sealed record RequestMaterialItem(
+    Guid ItemId, string? ItemNameAr, decimal Needed, decimal Covered, decimal FromStore, decimal InWarehouses, decimal FromWarehouses, decimal ToBuy,
+    decimal? UnitPrice, string PriceSource, decimal? Value, decimal? ToBuyValue, IReadOnlyList<RequestMaterialWarehouse> Warehouses);
+
+public sealed record RequestMaterials(
+    Guid RequestId, string Number, Guid? StoreWarehouseId, bool HasDraftLines, IReadOnlyList<RequestMaterialItem> Items, decimal? TotalValue,
+    decimal? ToBuyValue);
+
+public sealed record GetRequestMaterialsQuery(Guid RequestId) : IQuery<RequestMaterials>;
+
+// KD-5: the request's own price per item (costing only) and its cost sheet (live while open, frozen once every line closed).
+public sealed record SetRequestPriceRequest(decimal Price, string? Note);
+
+public sealed record SetRequestPriceCommand(Guid RequestId, Guid ItemId, decimal Price, string? Note) : ICommand;
+
+public sealed record RemoveRequestPriceCommand(Guid RequestId, Guid ItemId) : ICommand;
+
+/// <summary>KD-5: one item of the cost sheet. <c>PriceSource</c>: Override (the request's own price), Invoice (the rate of the
+/// purchase receipts that brought it for this request), Stock (the V3 value it left the store at), None.</summary>
+public sealed record CostSheetItem(
+    Guid ItemId, string? ItemNameAr, decimal QtyUsed, decimal? UnitPrice, string PriceSource, decimal? Value, decimal? StockValue, string? Note);
+
+public sealed record CostSheetMeal(Guid MealId, string? MealNameAr, int Servings, decimal? Cost, decimal? CostPerServing);
+
+public sealed record RequestCostSheet(
+    Guid RequestId, string Number, bool IsFrozen, DateTime? FrozenAtUtc, IReadOnlyList<CostSheetItem> Items, IReadOnlyList<CostSheetMeal> Meals,
+    decimal? TotalCost, int TotalServings, decimal? CostPerServing);
+
+public sealed record GetRequestCostSheetQuery(Guid RequestId) : IQuery<RequestCostSheet>;
+
+/// <summary>KD-6: the Kitchen fund as the kitchen sees it (read from Finance). <c>Configured</c> false = no active fund of kind
+/// Kitchen exists (every other field null / 0). <c>SeasonId</c> is the season "spent" covers (the kitchen's Active season when
+/// none was named; null = no season, so nothing is counted as spent).</summary>
+public sealed record KitchenFundSummary(
+    bool Configured, Guid? FundId, string? FundNameAr, bool IsActive, int AccountCount, decimal Balance,
+    decimal PendingExpenses, int PendingCount, int NeedsReviewCount, Guid? SeasonId, decimal SpentInSeason, int SpentCount);
+
+public sealed record GetKitchenFundQuery(Guid KitchenId, Guid? SeasonId) : IQuery<KitchenFundSummary>;
+
+/// <summary>KD-6: one event of a production request's timeline. <c>Kind</c>: RequestCreated, LineStatus, MaterialRequest,
+/// TransferReceived, PurchaseOrderCreated, PurchaseOrderKitchenApproved, PurchaseOrderSent, PurchaseOrderReceived,
+/// PurchaseReceipt, Run, Expense, ExpenseApproved, CostSheetFrozen. <c>Amount</c> is null without Kitchen.Costing.View.</summary>
+public sealed record RequestTimelineEvent(
+    DateTime AtUtc, string Kind, string TitleAr, string? Number, Guid? DocumentId, string? LineNumber, decimal? Amount, string? Note);
+
+public sealed record RequestTimeline(Guid RequestId, string Number, IReadOnlyList<RequestTimelineEvent> Events);
+
+public sealed record GetRequestTimelineQuery(Guid RequestId) : IQuery<RequestTimeline>;

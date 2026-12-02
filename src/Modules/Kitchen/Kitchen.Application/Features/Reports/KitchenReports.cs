@@ -342,8 +342,18 @@ internal sealed class GetTransfersReportHandler(KitchenDbContext db, IKitchenCon
             .Where(r => r.TransferDocumentId != null && (kitchen == null || r.KitchenId == kitchen) && (season == null || r.SeasonId == season)
                 && (from == null || r.NeededBy >= from) && (to == null || r.NeededBy <= to)
                 && (meal == null || db.ProductionLines.Any(l => l.Id == r.LineId && l.MealId == meal)))
-            .Select(r => new { r.LineId, DocumentId = r.TransferDocumentId!.Value }).ToListAsync(ct);
+            .Select(r => new { r.Id, r.LineId, DocumentId = r.TransferDocumentId!.Value }).ToListAsync(ct);
         IReadOnlyList<KitchenDocInfo> docs = await stock.GetDocumentsAsync([.. requests.Select(r => r.DocumentId).Distinct()], ct);
+        // KD-2: a shared transfer's lines each belong to the line whose request row they were created for.
+        Dictionary<Guid, Guid?> lineOfDocLine = [];
+        foreach ((Guid requestId, HashSet<Guid>? own) in await TransferLines.OwnLinesAsync(db, [.. requests.Select(r => r.Id)], ct))
+        {
+            foreach (Guid docLine in own)
+            {
+                lineOfDocLine[docLine] = requests.First(r => r.Id == requestId).LineId;
+            }
+        }
+
         List<Guid?> lineIds = [.. requests.Select(r => r.LineId).Distinct()];
         Dictionary<Guid, string> lineNumbers = await db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Number, ct);
         var items = (await stock.GetItemsAsync([.. docs.SelectMany(d => d.Lines).Select(l => l.ItemId).Distinct()], ct))
@@ -352,10 +362,14 @@ internal sealed class GetTransfersReportHandler(KitchenDbContext db, IKitchenCon
 
         List<TransferReportRow> rows = [.. docs.OrderByDescending(d => d.SubmittedAtUtc).ThenBy(d => d.Number, StringComparer.Ordinal).SelectMany(d =>
         {
-            Guid? lineId = requests.FirstOrDefault(r => r.DocumentId == d.DocumentId)?.LineId;
-            return d.Lines.Select(TransferLines.Item).Select(i => new TransferReportRow(
-                d.DocumentId, d.Number, d.Status, lineId, lineId is { } li ? lineNumbers.GetValueOrDefault(li) : null, i.ItemId, items.GetValueOrDefault(i.ItemId),
-                i.SentQty, i.ReceivedQty, i.TransitLossQty, ReportFilters.Money(cost, i.TransitLossValue), d.ShortfallReason, d.ReceivedAtUtc));
+            Guid? docLine = requests.FirstOrDefault(r => r.DocumentId == d.DocumentId)?.LineId;
+            return d.Lines.Select(TransferLines.Item).Select(i =>
+            {
+                Guid? lineId = lineOfDocLine.TryGetValue(i.DocumentLineId, out Guid? own) ? own : docLine;
+                return new TransferReportRow(
+                    d.DocumentId, d.Number, d.Status, lineId, lineId is { } li ? lineNumbers.GetValueOrDefault(li) : null, i.ItemId, items.GetValueOrDefault(i.ItemId),
+                    i.SentQty, i.ReceivedQty, i.TransitLossQty, ReportFilters.Money(cost, i.TransitLossValue), d.ShortfallReason, d.ReceivedAtUtc);
+            });
         })];
         return Result.Success<IReadOnlyList<TransferReportRow>>(rows.ToPagedList(q.Page, q.PageSize));
     }

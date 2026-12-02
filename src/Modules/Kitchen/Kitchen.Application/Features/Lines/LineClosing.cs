@@ -188,5 +188,9 @@ internal static class LineClosing
         {
             db.LineSnapshots.Add(LineSnapshot.Freeze(line.Id, LineCardBuilder.Serialize(card), nowUtc));
         }
+
+        // KD-5: the request's cost sheet freezes with its last line.
+        await db.SaveChangesAsync(ct);
+        await Production.RequestCostSheets.TryFreezeAsync(db, stock, line.RequestId, nowUtc, ct);
     }
 }
