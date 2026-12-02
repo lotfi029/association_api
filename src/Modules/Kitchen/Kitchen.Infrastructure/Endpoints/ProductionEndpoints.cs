@@ -91,9 +91,8 @@ internal sealed class ProductionEndpoints : IEndpoint
         k.MapPost("/production-requests/{id:guid}/lines", async (Guid id, NewProductionLine line, ICommandHandler<AddProductionLineCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new AddProductionLineCommand(id, line), ct)).Match(lid => Results.Created($"/api/kitchen/production-lines/{lid}", new { id = lid }), r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Create);
-        k.MapPost("/production-requests/{id:guid}/approve", async (Guid id, ICommandHandler<ApproveProductionRequestCommand, IReadOnlyList<LineSupplyPlan>> handler, CancellationToken ct,
-            bool? supply) =>
-            (await handler.HandleAsync(new ApproveProductionRequestCommand(id, supply ?? true), ct)).Match(Results.Ok, r => r.ToProblem()))
+        k.MapPost("/production-requests/{id:guid}/approve", async (Guid id, ICommandHandler<ApproveProductionRequestCommand, IReadOnlyList<LineSupplyPlan>> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new ApproveProductionRequestCommand(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Create);
         k.MapPost("/production-requests/{id:guid}/request-materials", async (Guid id, RequestLineMaterialsRequest r,
             ICommandHandler<RequestRequestMaterialsCommand, IReadOnlyList<MaterialRequestSummary>> handler, CancellationToken ct) =>

@@ -25,7 +25,7 @@ namespace Kitchen.Application.Features.Production;
 /// is frozen (RC-4: a version used by production never changes).</item>
 /// <item>The estimated cost is frozen at the V3 rates (Σ planned total × rate; items with no rate are unvalued) with the estimated
 /// ready date (today when the store already covers it).</item>
-/// <item>A linked Approved operational plan goes InProgress.</item>
+/// <item>KPW: nothing is requested or bought here - the line gets its store share; a purchase order is one click afterwards.</item>
 /// <item>Readiness runs for the kitchen; the response carries each approved line's supply plan (the split, SU-1).</item>
 /// </list>
 /// Lock order: the kitchen row (scope gate) → the readiness lock → the writes.
@@ -110,20 +110,6 @@ internal sealed class ApproveProductionRequestHandler(
             if (approved.IsFailure)
             {
                 return approved.Error;
-            }
-        }
-
-        await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, request.KitchenId, ct);
-        await db.SaveChangesAsync(ct);
-
-        // KD-2: the transfers for what the warehouses hold and one draft purchase order for the rest.
-        if (command.Supply)
-        {
-            Result supplied = await RequestSupply.CreateAsync(db, stock, purchaseOrders, estimator, request, lines, time, ct);
-            if (supplied.IsFailure)
-            {
-                return supplied.Error;
             }
         }
 

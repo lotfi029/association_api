@@ -39,10 +39,10 @@ public sealed record CancelProductionLineCommand(Guid Id, string? Reason) : ICom
 
 public sealed record LineReasonRequest(string? Reason);
 
-/// <summary>PQ-7: approve every Draft line - ingredients copied from the recipe version (frozen), estimates frozen at the V3
-/// rates, the operational plan starts, readiness runs. Returns each approved line's supply plan.</summary>
-/// <summary>KD-2: <paramref name="Supply"/> (default on) requests the supply at approval; off leaves it to the manual buttons.</summary>
-public sealed record ApproveProductionRequestCommand(Guid Id, bool Supply = true) : ICommand<IReadOnlyList<LineSupplyPlan>>;
+/// <summary>PQ-7: approve every Draft line - ingredients copied from the recipe version (frozen), estimates frozen at the store's
+/// rates, readiness runs. KPW (2026-12-02): approval only gives lines their store share - no material request, no purchase order
+/// (the purchase order is one click afterwards). Returns each approved line's supply plan.</summary>
+public sealed record ApproveProductionRequestCommand(Guid Id) : ICommand<IReadOnlyList<LineSupplyPlan>>;
 
 public sealed record ProductionRequestSummary(
     Guid Id, string Number, Guid KitchenId, string? KitchenNameAr, Guid SeasonId, string? SeasonNameAr, Guid? SponsorSupplierId, DateOnly RequestedOn,
