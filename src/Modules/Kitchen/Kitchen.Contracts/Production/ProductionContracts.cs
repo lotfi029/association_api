@@ -338,6 +338,18 @@ public sealed record UpdateRequestOtherCostCommand(
 
 public sealed record RemoveRequestOtherCostCommand(Guid RequestId, Guid CostId, string? Reason) : ICommand;
 
+/// <summary>KPW: the other costs of one production line (<c>/production-lines/{id}/other-costs</c>) - the request's costs on that line.</summary>
+public sealed record GetLineOtherCostsQuery(Guid LineId) : IQuery<IReadOnlyList<RequestOtherCost>>;
+
+public sealed record AddLineOtherCostCommand(Guid LineId, string NameAr, decimal UnitAmount, decimal Quantity, string? Note) : ICommand<Guid>;
+
+public sealed record UpdateLineOtherCostCommand(Guid LineId, Guid CostId, string NameAr, decimal UnitAmount, decimal Quantity, string? Note) : ICommand;
+
+public sealed record RemoveLineOtherCostCommand(Guid LineId, Guid CostId, string? Reason) : ICommand;
+
+/// <summary>KPW: the body of a line's other cost (the line is the route's).</summary>
+public sealed record LineOtherCostRequest(string NameAr, decimal UnitAmount, decimal Quantity, string? Note);
+
 /// <summary>KOC: names used before (the add window's suggestions), most used first.</summary>
 public sealed record GetOtherCostNamesQuery(Guid? KitchenId, string? Search) : IQuery<IReadOnlyList<string>>;
 

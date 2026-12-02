@@ -41,7 +41,7 @@ public sealed record GetPlanningHistoryReportQuery(Guid? KitchenId, Guid? Season
 public sealed record ProductionCostRow(
     Guid LineId, string Number, Guid SeasonId, Guid MealId, string? MealNameAr, string Status, DateOnly PlannedDate, int PlannedServings, int ProducedServings,
     decimal? EstCost, decimal? EstPerServing, decimal? ActualCost, decimal? ActualPerServing, decimal? WasteCost, decimal? ExtrasCost, decimal? OverheadExtras,
-    decimal? Variance);
+    decimal? Variance, decimal? MaterialsCost = null, decimal? OtherCost = null);
 
 public sealed record GetProductionCostReportQuery(Guid? KitchenId, Guid? SeasonId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
     : IQuery<IReadOnlyList<ProductionCostRow>>, IKitchenReportQuery;
@@ -119,7 +119,8 @@ public sealed record GetTransfersReportQuery(Guid? KitchenId, Guid? SeasonId, Gu
 /// <summary>R2 / RP-10 + RP-15: the season report - planning (targets, achievement, missed), production, distribution, waste,
 /// the materials reconciliation and the sponsors. Frozen at close (<see cref="Frozen"/>); a D8 delete inside the closed season marks
 /// the frozen copy stale and the report is then rebuilt live (<see cref="Stale"/>).</summary>
-public sealed record SeasonReportProduction(int Lines, int Runs, int Planned, int Produced, decimal? Cost, decimal? CostPerServing, decimal? WasteCost, decimal? TransitLossValue);
+public sealed record SeasonReportProduction(int Lines, int Runs, int Planned, int Produced, decimal? Cost, decimal? CostPerServing, decimal? WasteCost, decimal? TransitLossValue,
+    decimal? MaterialsCost = null, decimal? OtherCost = null);
 
 public sealed record SeasonReportMeals(int Produced, int Distributed, int Wasted, int Remaining, int ExpiredWaste);
 

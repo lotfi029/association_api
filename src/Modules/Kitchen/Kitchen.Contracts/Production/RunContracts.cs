@@ -92,7 +92,8 @@ public sealed record LineCardMaterial(
 
 public sealed record LineCardCost(
     decimal? EstCost, decimal? EstPerServing, decimal? ActualCost, decimal? ActualPerServing, decimal? WasteCost, decimal? ExtrasCost, decimal? OverheadExtras,
-    decimal? TransitLossValue, decimal? Variance);
+    decimal? TransitLossValue, decimal? Variance, decimal? OtherCost = null, decimal? TotalCost = null, decimal? TotalPerServing = null,
+    bool PerServingEstimated = false);
 
 public sealed record LineCardRun(Guid Id, string Number, DateOnly RunDate, DateTime StartAtUtc, DateTime EndAtUtc, int Servings, decimal? Cost, decimal? WasteCost, Guid? EmployeeId);
 

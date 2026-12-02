@@ -70,6 +70,25 @@ internal sealed class ProductionEndpoints : IEndpoint
             CancellationToken ct, string? reason = null) =>
             (await handler.HandleAsync(new RemoveRequestOtherCostCommand(id, costId, reason), ct)).Match(Results.NoContent, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Costing.Manage);
+        // KPW: the other costs of one production line.
+        k.MapGet("/production-lines/{id:guid}/other-costs", async (Guid id, IQueryHandler<GetLineOtherCostsQuery, IReadOnlyList<RequestOtherCost>> handler,
+            CancellationToken ct) =>
+            (await handler.HandleAsync(new GetLineOtherCostsQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(KitchenPermissions.Production.View);
+        k.MapPost("/production-lines/{id:guid}/other-costs", async (Guid id, LineOtherCostRequest r, ICommandHandler<AddLineOtherCostCommand, Guid> handler,
+            CancellationToken ct) =>
+            (await handler.HandleAsync(new AddLineOtherCostCommand(id, r.NameAr, r.UnitAmount, r.Quantity, r.Note), ct))
+                .Match(cid => Results.Created($"/api/kitchen/production-lines/{id}/other-costs/{cid}", new { id = cid }), p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Costing.Manage);
+        k.MapPut("/production-lines/{id:guid}/other-costs/{costId:guid}", async (Guid id, Guid costId, LineOtherCostRequest r,
+            ICommandHandler<UpdateLineOtherCostCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new UpdateLineOtherCostCommand(id, costId, r.NameAr, r.UnitAmount, r.Quantity, r.Note), ct))
+                .Match(Results.NoContent, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Costing.Manage);
+        k.MapDelete("/production-lines/{id:guid}/other-costs/{costId:guid}", async (Guid id, Guid costId, ICommandHandler<RemoveLineOtherCostCommand> handler,
+            CancellationToken ct, string? reason = null) =>
+            (await handler.HandleAsync(new RemoveLineOtherCostCommand(id, costId, reason), ct)).Match(Results.NoContent, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Costing.Manage);
         k.MapGet("/other-cost-names", async (IQueryHandler<GetOtherCostNamesQuery, IReadOnlyList<string>> handler, CancellationToken ct,
             Guid? kitchenId = null, string? search = null) =>
             (await handler.HandleAsync(new GetOtherCostNamesQuery(kitchenId, search), ct)).Match(Results.Ok, r => r.ToProblem()))
