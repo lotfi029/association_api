@@ -9,7 +9,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Kitchen.Infrastructure.Discovery;
 
 /// <summary>DA-2 (KV2): Kitchen's document numbers - production requests (<c>KPQ_</c>) and lines (<c>KPO_</c>) with
-/// <c>Kitchen.Production.View</c>, operational plans (<c>KOP_</c>) with <c>Kitchen.Plans.View</c>, each only in the caller's
+/// <c>Kitchen.Production.View</c>, each only in the caller's
 /// kitchens (<c>ApplyKitchenScope</c>); extras (<c>KXR_</c>) through <c>ApplyKitchenApprovalScope</c>.</summary>
 internal sealed class KitchenSearchSource(KitchenDbContext db, ICurrentUser currentUser, IKitchenContext kitchenContext) : IGlobalSearchSource
 {
@@ -33,16 +33,6 @@ internal sealed class KitchenSearchSource(KitchenDbContext db, ICurrentUser curr
                 .Select(l => new { l.Id, l.Number, l.CreatedAtUtc })
                 .ToListAsync(ct);
             docs.AddRange(lines.Select(l => (l.CreatedAtUtc, new SearchHit(l.Id, l.Number, "بند إنتاج", "production-line"))));
-        }
-
-        if (currentUser.HasPermission(KitchenPermissions.Plans.View))
-        {
-            var plans = await db.OperationalPlans.ApplyKitchenScope(kitchenContext)
-                .Where(p => EF.Functions.ILike(p.Number, pattern, LikePattern.EscapeChar))
-                .OrderByDescending(p => p.CreatedAtUtc).Take(take)
-                .Select(p => new { p.Id, p.Number, p.CreatedAtUtc })
-                .ToListAsync(ct);
-            docs.AddRange(plans.Select(p => (p.CreatedAtUtc, new SearchHit(p.Id, p.Number, "خطة تشغيلية", "operational-plan"))));
         }
 
         if (currentUser.HasPermission(KitchenPermissions.Extras.View))

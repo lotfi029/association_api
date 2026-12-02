@@ -27,6 +27,8 @@ internal static class ProductionRules
     /// <summary>PQ-5: a request's status, derived from its lines.</summary>
     public static ProductionRequestStatus Derive(IReadOnlyCollection<(ProductionLineStatus Status, int RunCount)> lines)
     {
+        // KPW (2026-12-02): a request shows only Draft → Approved → Completed (plus Cancelled). Completed = every live line
+        // is Produced (ClosedShort included - shown as Produced «أقل من المطلوب»).
         List<(ProductionLineStatus Status, int RunCount)> live = [.. lines.Where(l => l.Status != ProductionLineStatus.Cancelled)];
         if (lines.Count == 0 || lines.All(l => l.Status == ProductionLineStatus.Draft))
         {
@@ -38,12 +40,9 @@ internal static class ProductionRules
             return ProductionRequestStatus.Cancelled;
         }
 
-        if (live.All(l => l.Status is ProductionLineStatus.Produced or ProductionLineStatus.ClosedShort))
-        {
-            return live.All(l => l.Status == ProductionLineStatus.Produced) ? ProductionRequestStatus.Completed : ProductionRequestStatus.PartiallyCompleted;
-        }
-
-        return live.Any(l => l.RunCount > 0) ? ProductionRequestStatus.InProgress : ProductionRequestStatus.Approved;
+        return live.All(l => LineStatusView.Display(l.Status) == ProductionLineStatus.Produced)
+            ? ProductionRequestStatus.Completed
+            : ProductionRequestStatus.Approved;
     }
 
     /// <summary>Loads a line for a write: in scope (404) and its kitchen writable (404 / 409 inactive).</summary>
@@ -83,26 +82,10 @@ internal static class ProductionRules
         return current is { } c ? c : LineErrors.NoRecipe;
     }
 
-    /// <summary>PQ-3: an operational plan a line may link to - the same meal and season, not ended.</summary>
-    public static async Task<Result> PlanLinkAsync(KitchenDbContext db, IKitchenContext kitchenContext, Guid? planId, Guid mealId, Guid seasonId, CancellationToken ct)
-    {
-        if (planId is not { } p)
-        {
-            return Result.Success();
-        }
-
-        bool ok = await db.OperationalPlans.ApplyKitchenScope(kitchenContext).AnyAsync(
-            x => x.Id == p && x.MealId == mealId && x.SeasonId == seasonId
-                && (x.Status == OperationalPlanStatus.Draft || x.Status == OperationalPlanStatus.Approved || x.Status == OperationalPlanStatus.InProgress),
-            ct);
-        return ok ? Result.Success() : LineErrors.PlanMismatch;
-    }
-
 #pragma warning disable AMS0002 // stages the Add of a line under a request the caller already loaded through its kitchen gate
-    /// <summary>PQ-2/PQ-3: stages one Draft line of the request (meal active, recipe, plan link, sponsor, meal plan auto-created).</summary>
+    /// <summary>PQ-2/PQ-3: stages one Draft line of the request (meal active, recipe, sponsor; KPW: no plan).</summary>
     public static async Task<Result<ProductionLine>> NewLineAsync(
-        KitchenDbContext db, IKitchenContext kitchenContext, ISupplierDirectory suppliers, ProductionRequest request, NewProductionLine input, Guid? employeeId,
-        DateTime nowUtc, CancellationToken ct)
+        KitchenDbContext db, ISupplierDirectory suppliers, ProductionRequest request, NewProductionLine input, CancellationToken ct)
     {
         Result<Meal> meal = await PlanningRules.ActiveMealAsync(db, input.MealId, ct);
         if (meal.IsFailure)
@@ -116,27 +99,14 @@ internal static class ProductionRules
             return recipe.Error;
         }
 
-        Result plan = await PlanLinkAsync(db, kitchenContext, input.OperationalPlanId, input.MealId, request.SeasonId, ct);
-        if (plan.IsFailure)
-        {
-            return plan.Error;
-        }
-
         if (!await Sponsors.IsActiveAsync(suppliers, input.SponsorSupplierId, ct))
         {
             return MealErrors.SponsorNotFound;
         }
 
-        Season season = await db.Seasons.ApplyKitchenScope(kitchenContext).FirstAsync(s => s.Id == request.SeasonId, ct);
-        Result<SeasonMealPlan> mp = await MealPlans.EnsureAsync(db, season, input.MealId, employeeId, nowUtc, ct);
-        if (mp.IsFailure)
-        {
-            return mp.Error;
-        }
-
         string number = await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct);
         Result<ProductionLine> line = ProductionLine.Create(
-            number, request, input.MealId, mp.Value!.Id, input.OperationalPlanId, input.SponsorSupplierId, recipe.Value, input.Servings, input.PlannedDate, input.NameAr);
+            number, request, input.MealId, null, null, input.SponsorSupplierId, recipe.Value, input.Servings, input.PlannedDate, input.NameAr);
         if (line.IsSuccess)
         {
             db.ProductionLines.Add(line.Value!);
@@ -168,7 +138,8 @@ internal static class ProductionReads
         return [.. rows.Select(l => new ProductionLineSummary(
             l.Id, l.Number, l.RequestId, l.MealId, mealNames.GetValueOrDefault(l.MealId), l.MealPlanId, l.OperationalPlanId,
             l.OperationalPlanId is { } p ? planNumbers.GetValueOrDefault(p) : null, l.SponsorSupplierId, l.RecipeVersionId, codes.GetValueOrDefault(l.RecipeVersionId),
-            l.PlannedServings, l.ProducedServings, l.OpenServings, l.PlannedDate, l.Status.ToString(), l.ClosedReason, l.EstCost, l.EstPerServing, l.EstReadyDate,
-            l.ApprovedAtUtc, l.RunCount, l.NameAr, requestNames.GetValueOrDefault(l.RequestId)))];
+            l.PlannedServings, l.ProducedServings, l.OpenServings, l.PlannedDate, LineStatusView.Display(l.Status).ToString(), l.ClosedReason, l.EstCost, l.EstPerServing, l.EstReadyDate,
+            l.ApprovedAtUtc, l.RunCount, l.NameAr, requestNames.GetValueOrDefault(l.RequestId), l.Status.ToString(),
+            LineStatusView.IsShort(l.Status, l.ProducedServings, l.PlannedServings)))];
     }
 }

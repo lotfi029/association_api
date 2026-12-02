@@ -10,7 +10,7 @@ namespace Kitchen.Infrastructure.Access;
 /// is no WBF source to cite.</summary>
 internal sealed class KitchenPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 73; // KD-3: + Purchases.Approve/Receive. // KV2-K4: + Destinations.View/Manage; KV2-K8: + MealDistributions.OverrideBatch; KV2-K9: + 15 deletes
+    public int ExpectedCount => 68; // KPW: − Plans.* (5). KD-3: + Purchases.Approve/Receive. // KV2-K4: + Destinations.View/Manage; KV2-K8: + MealDistributions.OverrideBatch; KV2-K9: + 15 deletes
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -84,10 +84,6 @@ internal sealed class KitchenPermissionSource : IPermissionSource
 
     private static IReadOnlyList<PermissionDefinition> DeclarePlans() =>
     [
-        Def(KitchenPermissions.Plans.View, "Plans", "View", "عرض خطط الإنتاج"),
-        Def(KitchenPermissions.Plans.Create, "Plans", "Create", "إنشاء خطة إنتاج", impliedBy: KitchenPermissions.Plans.View),
-        Def(KitchenPermissions.Plans.Update, "Plans", "Update", "تعديل خطة الإنتاج", impliedBy: KitchenPermissions.Plans.View),
-        Def(KitchenPermissions.Plans.Approve, "Plans", "Approve", "اعتماد خطة الإنتاج", isDangerous: true, impliedBy: KitchenPermissions.Plans.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareProduction() =>
@@ -177,7 +173,6 @@ internal sealed class KitchenPermissionSource : IPermissionSource
     [
         Def(KitchenPermissions.Delete.Requests, "Requests", "Delete", "حذف طلبات الإنتاج"),
         Def(KitchenPermissions.Delete.Production, "Production", "Delete", "حذف بنود وتشغيلات الإنتاج"),
-        Def(KitchenPermissions.Delete.Plans, "Plans", "Delete", "حذف الخطط"),
         Def(KitchenPermissions.Delete.Meals, "Meals", "Delete", "حذف الوجبات والوصفات والتصنيفات"),
         Def(KitchenPermissions.Delete.MaterialRequests, "MaterialRequests", "Delete", "حذف طلبات المواد"),
         Def(KitchenPermissions.Delete.MaterialWriteOffs, "MaterialWriteOffs", "Delete", "حذف شطب المواد"),

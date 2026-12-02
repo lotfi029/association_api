@@ -70,14 +70,6 @@ public static class KitchenPermissions
         public const string Confirm = "Kitchen.MaterialWriteOffs.Confirm";
     }
 
-    public static class Plans
-    {
-        public const string View = "Kitchen.Plans.View";
-        public const string Create = "Kitchen.Plans.Create";
-        public const string Update = "Kitchen.Plans.Update";
-        public const string Approve = "Kitchen.Plans.Approve";
-    }
-
     public static class Production
     {
         public const string View = "Kitchen.Production.View";
@@ -184,7 +176,6 @@ public static class KitchenPermissions
     {
         public const string Requests = "Kitchen.Requests.Delete";
         public const string Production = "Kitchen.Production.Delete";
-        public const string Plans = "Kitchen.Plans.Delete";
         public const string Meals = "Kitchen.Meals.Delete";
         public const string MaterialRequests = "Kitchen.MaterialRequests.Delete";
         public const string MaterialWriteOffs = "Kitchen.MaterialWriteOffs.Delete";

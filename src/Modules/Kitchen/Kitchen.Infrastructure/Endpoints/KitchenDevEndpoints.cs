@@ -54,12 +54,5 @@ internal sealed class KitchenDevEndpoints : IEndpoint
             Result<int> result = await handler.HandleAsync(new RunMealExpiryCommand(asOfUtc.ToUniversalTime()), ct);
             return result.Match(wasted => Results.Ok(new { wasted }), r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Kitchens.OperateAll);
-
-        // KV2-K5 (D7): the plan-end job's logic as of a date.
-        dev.MapPost("/jobs/plan-end", async (DateOnly asOf, ICommandHandler<RunPlanEndCommand, int> handler, CancellationToken ct) =>
-        {
-            Result<int> result = await handler.HandleAsync(new RunPlanEndCommand(asOf), ct);
-            return result.Match(changed => Results.Ok(new { changed }), r => r.ToProblem());
-        }).RequirePermission(KitchenPermissions.Kitchens.OperateAll);
     }
 }

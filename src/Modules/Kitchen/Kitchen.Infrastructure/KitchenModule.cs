@@ -39,7 +39,6 @@ internal sealed class KitchenModule : IModule
         services.AddScoped<IKitchenSeasonReader, Seasons.KitchenSeasonReader>();
         services.AddScoped<IKitchenSponsorReader, Seasons.KitchenSponsorReader>(); // RD2 (P5)
 
-        services.AddHostedService<Jobs.PlanEndJob>(); // KV2-K5 (D7)
         services.AddHostedService<Jobs.MealExpiryJob>(); // KV2-K8 (MB-6)
 
         services.AddModuleCqrs<KitchenDbContext>(Assembly.Load("Kitchen.Application"));

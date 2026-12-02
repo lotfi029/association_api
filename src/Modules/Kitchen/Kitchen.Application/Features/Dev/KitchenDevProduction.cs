@@ -66,18 +66,6 @@ internal sealed class KitchenDevProductionHandler(KitchenDbContext db, IKitchenC
                 return LineErrors.NoRecipe;
             }
 
-            if (command.OperationalPlanId is { } planId
-                && !await db.OperationalPlans.ApplyKitchenScope(kitchenContext).AnyAsync(p => p.Id == planId && p.MealId == command.MealId && p.SeasonId == season.Id, ct))
-            {
-                return LineErrors.PlanMismatch;
-            }
-
-            Result<SeasonMealPlan> mp = await MealPlans.EnsureAsync(db, season, command.MealId, employee, now, ct);
-            if (mp.IsFailure)
-            {
-                return mp.Error;
-            }
-
             DateOnly date = command.PlannedDate ?? OrganizationCalendar.Today(time);
             Result<ProductionRequest> request = ProductionRequest.Create(
                 await DocumentNumbering.NextAsync(db, "kpq_number_seq", "KPQ", 6, ct), "تجهيز تجريبي", season.KitchenId, season.Id, null, date, date, date, null, "dev fixture", employee);
@@ -88,7 +76,7 @@ internal sealed class KitchenDevProductionHandler(KitchenDbContext db, IKitchenC
 
             db.ProductionRequests.Add(request.Value!);
             Result<ProductionLine> created = ProductionLine.Create(
-                await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct), request.Value!, command.MealId, mp.Value!.Id, command.OperationalPlanId, null,
+                await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct), request.Value!, command.MealId, null, null, null,
                 recipe.Value, command.Servings, date);
             if (created.IsFailure)
             {
@@ -107,22 +95,7 @@ internal sealed class KitchenDevProductionHandler(KitchenDbContext db, IKitchenC
 
         line.RunConfirmed(command.Servings, now);
         line.ChangeStatus(line.ProducedServings >= line.PlannedServings ? ProductionLineStatus.Produced : ProductionLineStatus.PartiallyProduced, "بيانات تجربة (تطوير)", bySystem: true);
-        if (line.OperationalPlanId is { } linked)
-        {
-            OperationalPlan? plan = await db.OperationalPlans.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(p => p.Id == linked, ct);
-            if (plan is { Status: OperationalPlanStatus.Approved })
-            {
-                plan.MarkInProgress();
-                db.OperationalPlanHistory.Add(OperationalPlanHistory.Record(plan.Id, OperationalPlanStatus.Approved, plan.Status, null, employee, now));
-            }
-        }
-
         await db.SaveChangesAsync(ct);
-        if (line.OperationalPlanId is { } toCheck)
-        {
-            await PlanEvaluator.ReevaluateAsync(db, [toCheck], employee, now, ct);
-            await db.SaveChangesAsync(ct);
-        }
 
         return new KitchenDevProductionResult(line.RequestId, line.Id, line.Number, line.ProducedServings);
     }

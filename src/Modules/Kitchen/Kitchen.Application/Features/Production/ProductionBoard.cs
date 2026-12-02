@@ -99,11 +99,11 @@ internal sealed class GetKitchenBoardHandler(
         return new KitchenBoard(date, query.KitchenId, cards, expiring, today.Sum(l => l.PlannedServings), today.Sum(l => l.ProducedServings));
     }
 
-    private static string LaneOf(ProductionLineStatus status) => status switch
+    private static string LaneOf(ProductionLineStatus status) => LineStatusView.Display(status) switch
     {
         ProductionLineStatus.Ready => Ready,
-        ProductionLineStatus.PartiallyProduced or ProductionLineStatus.ToClose => InProduction,
-        ProductionLineStatus.Produced or ProductionLineStatus.ClosedShort => Done,
+        ProductionLineStatus.InProduction => InProduction,
+        ProductionLineStatus.Produced => Done,
         _ => Waiting,
     };
 

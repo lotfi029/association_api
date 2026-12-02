@@ -167,17 +167,6 @@ internal sealed class ConfirmProductionRunHandler(
         line.RunConfirmed(command.Servings, command.EndAtUtc);
         await db.SaveChangesAsync(ct);
         await LineClosing.AfterProductionAsync(db, kitchenContext, stock, purchaseOrders, line, now, ct);
-        if (line.OperationalPlanId is { } planId)
-        {
-            OperationalPlan? plan = await db.OperationalPlans.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(p => p.Id == planId, ct);
-            if (plan is { Status: OperationalPlanStatus.Approved })
-            {
-                plan.MarkInProgress();
-                db.OperationalPlanHistory.Add(OperationalPlanHistory.Record(plan.Id, OperationalPlanStatus.Approved, plan.Status, run.Number, employee, now));
-            }
-
-            await PlanEvaluator.ReevaluateAsync(db, [planId], employee, now, ct);
-        }
 
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, line.KitchenId, ct);

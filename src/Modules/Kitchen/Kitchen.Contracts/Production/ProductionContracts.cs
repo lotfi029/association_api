@@ -6,7 +6,7 @@ namespace Kitchen.Contracts.Production;
 // store view and the extras on lines. Quantities are in the item's V3 stock unit.
 
 public sealed record NewProductionLine(
-    Guid MealId, int Servings, DateOnly PlannedDate, Guid? SponsorSupplierId, Guid? OperationalPlanId, Guid? RecipeVersionId, string? NameAr = null);
+    Guid MealId, int Servings, DateOnly PlannedDate, Guid? SponsorSupplierId, Guid? RecipeVersionId, string? NameAr = null);
 
 /// <summary>PQ-1: kitchen required, season defaults to the kitchen's Active one; PQ-8 (quick request) = one line.</summary>
 public sealed record CreateProductionRequestCommand(
@@ -31,11 +31,6 @@ public sealed record RenameProductionLineCommand(Guid Id, string? NameAr) : ICom
 
 public sealed record RenameProductionLineRequest(string? NameAr);
 
-/// <summary>PQ-3: the plan link changes until the first confirmed run (null = unplanned).</summary>
-public sealed record SetLinePlanCommand(Guid Id, Guid? OperationalPlanId) : ICommand;
-
-public sealed record SetLinePlanRequest(Guid? OperationalPlanId);
-
 public sealed record SetLineSponsorCommand(Guid Id, Guid? SponsorSupplierId) : ICommand;
 
 public sealed record SetLineSponsorRequest(Guid? SponsorSupplierId);
@@ -55,10 +50,10 @@ public sealed record ProductionRequestSummary(
     string NameAr = "");
 
 public sealed record ProductionLineSummary(
-    Guid Id, string Number, Guid RequestId, Guid MealId, string? MealNameAr, Guid MealPlanId, Guid? OperationalPlanId, string? OperationalPlanNumber,
+    Guid Id, string Number, Guid RequestId, Guid MealId, string? MealNameAr, Guid? MealPlanId, Guid? OperationalPlanId, string? OperationalPlanNumber,
     Guid? SponsorSupplierId, Guid RecipeVersionId, string? RecipeVersionCode, int PlannedServings, int ProducedServings, int OpenServings,
     DateOnly PlannedDate, string Status, string? ClosedReason, decimal? EstCost, decimal? EstPerServing, DateOnly? EstReadyDate, DateTime? ApprovedAtUtc,
-    int RunCount, string? NameAr = null, string? RequestNameAr = null)
+    int RunCount, string? NameAr = null, string? RequestNameAr = null, string? StoredStatus = null, bool IsShort = false)
 {
     /// <summary>The line's own name, else its meal's name - what every screen shows before the number.</summary>
     public string? DisplayNameAr => NameAr ?? MealNameAr;
@@ -90,7 +85,7 @@ public sealed record GetProductionLineQuery(Guid Id) : IQuery<ProductionLineDeta
 /// (X-Total-Count = every match); K-R0 adds the optional 0-based page pair (RV6). <c>Status</c> is one status or a comma list;
 /// <c>Search</c> matches the line number or the meal name. <c>EstCost</c>/<c>EstPerServing</c> null without Kitchen.Costing.View.</summary>
 public sealed record GetProductionLinesQuery(
-    Guid? KitchenId, Guid? SeasonId, Guid? MealId, Guid? OperationalPlanId, string? Status, DateOnly? From, DateOnly? To,
+    Guid? KitchenId, Guid? SeasonId, Guid? MealId, string? Status, DateOnly? From, DateOnly? To,
     int? Page = null, int? PageSize = null, string? Search = null) : IQuery<IReadOnlyList<ProductionLineSummary>>;
 
 /// <summary>K-R0: the status chips' counts for the lines list - the list's own filters except its status (RD2 rule).</summary>
@@ -112,10 +107,6 @@ public sealed record KitchenBoard(
     DateOnly Date, Guid? KitchenId, IReadOnlyList<KitchenBoardCard> Cards, IReadOnlyList<KitchenBoardBatch> ExpiringBatches,
     int PlannedServings, int ProducedServings);
 
-/// <summary>PQ-3: the meal's open operational plans; the ones whose period covers the date come first (the suggestion).</summary>
-public sealed record GetPlanSuggestionsQuery(Guid SeasonId, Guid MealId, DateOnly Date) : IQuery<IReadOnlyList<PlanSuggestion>>;
-
-public sealed record PlanSuggestion(Guid Id, string Number, string NameAr, DateOnly FromDate, DateOnly ToDate, string Status, bool CoversDate);
 
 // ---------------------------------------------------------------- supply
 

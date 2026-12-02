@@ -16,7 +16,7 @@ internal sealed class PlanningReader(KitchenDbContext db, IKitchenContext kitche
 {
     private sealed record LineRow(
         Guid Id, string Number, Guid RequestId, DateOnly PlannedDate, int PlannedServings, int ProducedServings, ProductionLineStatus Status,
-        Guid? OperationalPlanId, Guid MealPlanId);
+        Guid? OperationalPlanId, Guid? MealPlanId);
 
     public async Task<IReadOnlyList<MealPlanRow>> MealPlansAsync(IQueryable<SeasonMealPlan> mealPlans, CancellationToken ct)
     {
@@ -29,7 +29,7 @@ internal sealed class PlanningReader(KitchenDbContext db, IKitchenContext kitche
         List<Guid> mpIds = [.. mps.Select(m => m.Id)];
         List<OperationalPlan> plans = await db.OperationalPlans.ApplyKitchenScope(kitchenContext).AsNoTracking()
             .Where(p => mpIds.Contains(p.MealPlanId)).OrderBy(p => p.FromDate).ThenBy(p => p.Number).ToListAsync(ct);
-        List<LineRow> lines = await LinesAsync(db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => mpIds.Contains(l.MealPlanId)), ct);
+        List<LineRow> lines = await LinesAsync(db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => l.MealPlanId != null && mpIds.Contains(l.MealPlanId.Value)), ct);
         Dictionary<Guid, string> meals = await MealNamesAsync(mps.Select(m => m.MealId), ct);
 
         List<MealPlanRow> rows = [];

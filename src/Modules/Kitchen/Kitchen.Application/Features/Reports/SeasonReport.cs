@@ -87,7 +87,7 @@ internal sealed class SeasonReportBuilder(KitchenDbContext db, IKitchenContext k
 
         return new SeasonReport(
             season.Id, season.Code, season.NameAr, season.KitchenId, kitchenName, season.Status.ToString(), season.StartDate, season.EndDate, season.ClosedAtUtc,
-            season.CarryOverToSeasonId, GetSeasonPlanningHandler.Totals([.. plans.Select(p => p.Figures)]), plans, missed,
+            season.CarryOverToSeasonId, PlanTotals.Of([.. plans.Select(p => p.Figures)]), plans, missed,
             new SeasonReportProduction(
                 lines.Count, runs, lines.Where(l => l.Status != ProductionLineStatus.Cancelled).Sum(l => l.PlannedServings), produced, decimal.Round(cost, 2),
                 LineMoneyReader.PerServing(cost, produced), decimal.Round(money.Values.Sum(m => m.Waste), 2), decimal.Round(transitLoss, 2)),

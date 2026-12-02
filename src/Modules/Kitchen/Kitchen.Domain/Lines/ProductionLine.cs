@@ -30,7 +30,7 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
     public Guid KitchenId { get; private set; }
     public Guid SeasonId { get; private set; }
     public Guid MealId { get; private set; }
-    public Guid MealPlanId { get; private set; }
+    public Guid? MealPlanId { get; private set; }
     public Guid? OperationalPlanId { get; private set; }
     public Guid? SponsorSupplierId { get; private set; }
     public Guid RecipeVersionId { get; private set; }
@@ -55,7 +55,7 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
     public int OpenServings => IsOpen ? Math.Max(0, PlannedServings - ProducedServings) : 0;
 
     public static Result<ProductionLine> Create(
-        string number, ProductionRequest request, Guid mealId, Guid mealPlanId, Guid? operationalPlanId, Guid? sponsorSupplierId,
+        string number, ProductionRequest request, Guid mealId, Guid? mealPlanId, Guid? operationalPlanId, Guid? sponsorSupplierId,
         Guid recipeVersionId, int plannedServings, DateOnly plannedDate, string? nameAr = null)
     {
         if (DomainErrors.Blank(number))
@@ -63,7 +63,7 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
             return DomainErrors.NumberRequired;
         }
 
-        if (mealId == Guid.Empty || mealPlanId == Guid.Empty || recipeVersionId == Guid.Empty)
+        if (mealId == Guid.Empty || recipeVersionId == Guid.Empty)
         {
             return DomainErrors.IdRequired;
         }
@@ -184,6 +184,22 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
         return Result.Success();
     }
 
+    /// <summary>KPW: «إنتاج» - Ready → InProduction.</summary>
+    public Result Start(DateTime nowUtc)
+    {
+        if (Status != ProductionLineStatus.Ready)
+        {
+            return LineErrors.NotReady;
+        }
+
+        FirstRunAtUtc ??= nowUtc;
+        ChangeStatus(ProductionLineStatus.InProduction, null, bySystem: false);
+        return Result.Success();
+    }
+
+    /// <summary>KPW: a line in production (or an older partly produced one) can be finished.</summary>
+    public bool CanFinish => LineStatusView.Display(Status) == ProductionLineStatus.InProduction;
+
     public void SetEstReadyDate(DateOnly? date) => EstReadyDate = date;
 
     /// <summary>Every status change goes here - the history handler writes the row (G-6).</summary>
@@ -250,6 +266,11 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
         if (RunCount > 0)
         {
             return LineErrors.HasRuns;
+        }
+
+        if (Status == ProductionLineStatus.InProduction)
+        {
+            return LineErrors.InProduction;
         }
 
         ClosedReason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim();

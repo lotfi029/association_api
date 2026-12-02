@@ -103,9 +103,9 @@ internal sealed class ProductionEndpoints : IEndpoint
 
         // Lines (PQ-2, PQ-3, PQ-9, PQ-12).
         k.MapGet("/production-lines", async (IQueryHandler<GetProductionLinesQuery, IReadOnlyList<ProductionLineSummary>> handler, HttpContext http, CancellationToken ct,
-            Guid? kitchenId = null, Guid? seasonId = null, Guid? mealId = null, Guid? operationalPlanId = null, string? status = null, DateOnly? from = null,
+            Guid? kitchenId = null, Guid? seasonId = null, Guid? mealId = null, string? status = null, DateOnly? from = null,
             DateOnly? to = null, int? page = null, int? pageSize = null, string? search = null) =>
-            (await handler.HandleAsync(new GetProductionLinesQuery(kitchenId, seasonId, mealId, operationalPlanId, status, from, to, page, pageSize, search), ct))
+            (await handler.HandleAsync(new GetProductionLinesQuery(kitchenId, seasonId, mealId, status, from, to, page, pageSize, search), ct))
                 .Match(l => ListResults.Ok(l, http), e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
 
@@ -115,9 +115,9 @@ internal sealed class ProductionEndpoints : IEndpoint
 
         // K-R0 (kitchen redesign): the lines list's status chips and the production board.
         k.MapGet("/production-lines/facets", async (IQueryHandler<GetProductionLineFacetsQuery, ProductionLineFacets> handler, CancellationToken ct,
-            Guid? kitchenId = null, Guid? seasonId = null, Guid? mealId = null, Guid? operationalPlanId = null, string? status = null, DateOnly? from = null,
+            Guid? kitchenId = null, Guid? seasonId = null, Guid? mealId = null, string? status = null, DateOnly? from = null,
             DateOnly? to = null, string? search = null) =>
-            (await handler.HandleAsync(new GetProductionLineFacetsQuery(new GetProductionLinesQuery(kitchenId, seasonId, mealId, operationalPlanId, status, from, to, null, null, search)), ct))
+            (await handler.HandleAsync(new GetProductionLineFacetsQuery(new GetProductionLinesQuery(kitchenId, seasonId, mealId, status, from, to, null, null, search)), ct))
                 .Match(Results.Ok, e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
         k.MapGet("/board", async (IQueryHandler<GetKitchenBoardQuery, KitchenBoard> handler, CancellationToken ct, Guid? kitchenId = null, DateOnly? date = null) =>
@@ -131,9 +131,6 @@ internal sealed class ProductionEndpoints : IEndpoint
             .RequirePermission(KitchenPermissions.Production.Create);
         k.MapPut("/production-lines/{id:guid}/name", async (Guid id, RenameProductionLineRequest r, ICommandHandler<RenameProductionLineCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new RenameProductionLineCommand(id, r.NameAr), ct)).Match(Results.NoContent, p => p.ToProblem()))
-            .RequirePermission(KitchenPermissions.Production.Create);
-        k.MapPut("/production-lines/{id:guid}/plan", async (Guid id, SetLinePlanRequest r, ICommandHandler<SetLinePlanCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new SetLinePlanCommand(id, r.OperationalPlanId), ct)).Match(Results.NoContent, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Create);
         k.MapPut("/production-lines/{id:guid}/sponsor", async (Guid id, SetLineSponsorRequest r, ICommandHandler<SetLineSponsorCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new SetLineSponsorCommand(id, r.SponsorSupplierId), ct)).Match(Results.NoContent, p => p.ToProblem()))
@@ -150,10 +147,6 @@ internal sealed class ProductionEndpoints : IEndpoint
             (await handler.HandleAsync(new RequestLineMaterialsCommand(id, r.SourceWarehouseId, r.Purchase, r.RequestedDeliveryDate, r.Notes), ct))
                 .Match(Results.Ok, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.MaterialRequests.Submit);
-        k.MapGet("/plan-suggestions", async (Guid seasonId, Guid mealId, DateOnly date, IQueryHandler<GetPlanSuggestionsQuery, IReadOnlyList<PlanSuggestion>> handler,
-            CancellationToken ct) =>
-            (await handler.HandleAsync(new GetPlanSuggestionsQuery(seasonId, mealId, date), ct)).Match(Results.Ok, r => r.ToProblem()))
-            .RequirePermission(KitchenPermissions.Production.View);
 
         // Material requests (SU-3), transfers (SU-2), the store (§C.6).
         k.MapGet("/material-requests", async (IQueryHandler<GetMaterialRequestsQuery, IReadOnlyList<MaterialRequestSummary>> handler, CancellationToken ct,

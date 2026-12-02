@@ -61,6 +61,10 @@ internal enum ProductionLineStatus : byte
     Produced = 8,
     ClosedShort = 9,
     Cancelled = 10,
+
+    /// <summary>KPW (2026-12-02): «إنتاج» was pressed; the meal is being cooked. 3, 4, 6, 7 and 9 are no longer written -
+    /// LineStatusView maps them on read.</summary>
+    InProduction = 11,
 }
 
 /// <summary>KV2 (BRD PQ-5): derived from the lines, never stored.</summary>

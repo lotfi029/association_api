@@ -111,16 +111,6 @@ internal sealed class ApproveProductionRequestHandler(
             {
                 return approved.Error;
             }
-
-            if (line.OperationalPlanId is { } planId)
-            {
-                OperationalPlan? plan = await db.OperationalPlans.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(p => p.Id == planId, ct);
-                if (plan is { Status: OperationalPlanStatus.Approved })
-                {
-                    plan.MarkInProgress();
-                    db.OperationalPlanHistory.Add(OperationalPlanHistory.Record(plan.Id, OperationalPlanStatus.Approved, plan.Status, line.Number, employee, now));
-                }
-            }
         }
 
         await db.SaveChangesAsync(ct);
