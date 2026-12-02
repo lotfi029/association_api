@@ -66,7 +66,7 @@ export default async function kr(admin) {
     eq(card.lane, 'Waiting', 'waiting lane');
     ok(card.coveragePercent < 100 && card.missingItems >= 1, 'not covered');
     ok(!b.body.cards.some((c) => c.line.plannedDate > b.body.date), 'no future line');
-    const mr = await api('POST', `/api/kitchen/production-lines/${soup.id}/request-materials`, admin, { sourceWarehouseId: w.main, purchase: false, requestedDeliveryDate: null, notes: null });
+    const mr = await api('POST', '/api/kitchen/dev/line-transfer', admin, { lineId: soup.id, sourceWarehouseId: w.main });
     await api('POST', `/api/inventory/stock-transfers/${mr.transferDocumentId}/dispatch`, admin, {});
     await api('POST', `/api/kitchen/transfers/${mr.transferDocumentId}/receive`, admin, { lines: null, shortfallReason: null });
     b = await get(admin, `/api/kitchen/board?${k}`);

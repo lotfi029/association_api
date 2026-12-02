@@ -191,7 +191,7 @@ internal static class RequestSupply
             }
 
             List<Guid> itemIds = [.. buys.Select(b => b.ItemId).Distinct()];
-            Dictionary<Guid, (decimal? Price, string Source)> prices = await RequestMaterialsPlanner.PricesAsync(db, stock, estimator, request.Id, itemIds, ct);
+            Dictionary<Guid, (decimal? Price, string Source)> prices = await RequestMaterialsPlanner.PricesAsync(db, stock, estimator, request.Id, plan.StoreWarehouseId, itemIds, ct);
             db.Outbox().Enqueue(new KitchenPurchaseRequested(
                 Guid.CreateVersion7(), time.GetUtcNow(), poId, request.KitchenId, plan.StoreWarehouseId, "KitchenRequest", null, null, null, null,
                 [.. itemIds.Select(i => new KitchenPurchaseRequestedLine(i, buys.Where(b => b.ItemId == i).Sum(b => b.Qty), prices.GetValueOrDefault(i).Price is > 0 and var p ? p : null))],

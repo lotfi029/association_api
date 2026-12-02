@@ -22,3 +22,9 @@ public sealed record KitchenDevProductionCommand(
     Guid SeasonId, Guid MealId, Guid? OperationalPlanId, Guid? LineId, int Servings, DateOnly? PlannedDate) : ICommand<KitchenDevProductionResult>;
 
 public sealed record KitchenDevProductionResult(Guid RequestId, Guid LineId, string LineNumber, int ProducedServings);
+
+/// <summary>KD-8 (Development only): the kitchen never takes materials from a main warehouse any more (a request counts only
+/// the kitchen store and buys the rest), but the kv2 proofs still need stock in the store through a real two-step transfer.
+/// This makes one Submitted material request for the line with an ST Draft from <see cref="SourceWarehouseId"/> for what the
+/// line still needs (capped by that warehouse's balance) - the pre-KD-8 transfer path, kept for proofs only.</summary>
+public sealed record KitchenDevLineTransferCommand(Guid LineId, Guid SourceWarehouseId) : ICommand<Production.MaterialRequestSummary>;

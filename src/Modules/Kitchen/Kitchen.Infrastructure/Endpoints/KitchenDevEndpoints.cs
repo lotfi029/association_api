@@ -41,6 +41,13 @@ internal sealed class KitchenDevEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Kitchens.OperateAll);
 
+        // KD-8: a main warehouse → kitchen store transfer for a line (proof fixture; the user routes only buy what is missing).
+        dev.MapPost("/line-transfer", async (KitchenDevLineTransferCommand command, ICommandHandler<KitchenDevLineTransferCommand, Kitchen.Contracts.Production.MaterialRequestSummary> handler, CancellationToken ct) =>
+        {
+            Result<Kitchen.Contracts.Production.MaterialRequestSummary> result = await handler.HandleAsync(command, ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(KitchenPermissions.Kitchens.OperateAll);
+
         // KV2-K8 (MB-6): the meal expiry job's logic as of an instant.
         dev.MapPost("/jobs/meal-expiry", async (DateTime asOfUtc, ICommandHandler<RunMealExpiryCommand, int> handler, CancellationToken ct) =>
         {

@@ -385,19 +385,19 @@ internal sealed class KitchenStockPosting(
                     (b, w) => new KitchenWarehouseBalance(w.Id, w.NameAr, b.ItemId, b.ActualQty, b.ValuationRate))
                 .ToListAsync(ct);
 
-    public async Task<IReadOnlyDictionary<Guid, decimal>> GetRatesAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken ct = default)
+    public async Task<IReadOnlyDictionary<Guid, decimal>> GetRatesAsync(Guid storeWarehouseId, IReadOnlyCollection<Guid> itemIds, CancellationToken ct = default)
     {
         if (itemIds.Count == 0)
         {
             return new Dictionary<Guid, decimal>();
         }
 
+        // KD-8: the kitchen store's own moving-average rate only - never another warehouse's.
         var rows = await ReadDb.StockBalances.AsNoTracking()
-            .Where(b => itemIds.Contains(b.ItemId) && b.ActualQty > 0)
-            .GroupBy(b => b.ItemId)
-            .Select(g => new { ItemId = g.Key, Qty = g.Sum(b => b.ActualQty), Value = g.Sum(b => b.StockValue) })
+            .Where(b => b.WarehouseId == storeWarehouseId && itemIds.Contains(b.ItemId) && b.ValuationRate > 0)
+            .Select(b => new { b.ItemId, b.ValuationRate })
             .ToListAsync(ct);
-        return rows.Where(r => r.Qty > 0).ToDictionary(r => r.ItemId, r => MovingAverage.Round(r.Value / r.Qty, MovingAverage.RateScale));
+        return rows.ToDictionary(r => r.ItemId, r => r.ValuationRate);
     }
 #pragma warning restore AMS0002
 

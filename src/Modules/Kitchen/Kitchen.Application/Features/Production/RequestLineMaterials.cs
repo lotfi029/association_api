@@ -17,11 +17,7 @@ namespace Kitchen.Application.Features.Production;
 
 internal sealed class RequestLineMaterialsValidator : AbstractValidator<RequestLineMaterialsCommand>
 {
-    public RequestLineMaterialsValidator()
-    {
-        RuleFor(c => c.SourceWarehouseId).NotEmpty().WithMessage("اختر المخزن المطلوب منه.");
-        RuleFor(c => c.Notes).MaximumLength(500);
-    }
+    public RequestLineMaterialsValidator() => RuleFor(c => c.Notes).MaximumLength(500);
 }
 
 /// <summary>SU-1..SU-4 for one line (lock order: kitchen row → readiness lock → writes).</summary>
@@ -45,7 +41,7 @@ internal sealed class RequestLineMaterialsHandler(
 
         await KitchenReadinessLock.AcquireAsync(db, line.KitchenId, ct);
         Result<MaterialRequest> request = await MaterialRequester.RequestAsync(
-            db, stock, purchaseOrders, line, command.SourceWarehouseId, command.Purchase, command.RequestedDeliveryDate, command.Notes, time, ct);
+            db, stock, purchaseOrders, line, command.RequestedDeliveryDate, command.Notes, time, ct);
         if (request.IsFailure)
         {
             return request.Error;

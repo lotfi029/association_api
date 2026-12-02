@@ -19,14 +19,14 @@ namespace Kitchen.Application.Features.Production;
 
 /// <summary>
 /// KV2-K6 (BRD SU-1, plan §C.3 "Supply plan"): the ONE supply split of a line - the store's free shared stock (after the lines
-/// approved before it, <see cref="LineReadiness.AllocateAsync"/>), then the chosen main warehouse (minus what other kitchens'
-/// transfer requests from it still wait to dispatch), then purchase. No zero lines; nothing duplicated against what is already
-/// on its way (pending supplies are subtracted first).
+/// approved before it, <see cref="LineReadiness.AllocateAsync"/>), then purchase. KD-8 (owner, 2026-12-02): a kitchen takes stock
+/// only from its own store - no main warehouse is offered or used; the rate is the store's own moving average. No zero lines;
+/// nothing duplicated against what is already on its way (pending supplies are subtracted first).
 /// </summary>
 internal static class SupplyPlanner
 {
     public static async Task<Result<LineSupplyPlan>> BuildAsync(
-        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ProductionLine line, Guid? sourceWarehouseId, CancellationToken ct)
+        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ProductionLine line, CancellationToken ct)
     {
         if (!line.IsApproved)
         {
@@ -39,11 +39,6 @@ internal static class SupplyPlanner
             return SupplyErrors.StoreMissing;
         }
 
-        if (sourceWarehouseId == store.WarehouseId)
-        {
-            return SupplyErrors.SourceIsStore;
-        }
-
         Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, line.KitchenId, store.WarehouseId, null, ct);
         if (!states.TryGetValue(line.Id, out LineSupplyState? state))
         {
@@ -51,56 +46,20 @@ internal static class SupplyPlanner
         }
 
         List<Guid> itemIds = [.. state.Items.Select(i => i.ItemId)];
-        IReadOnlyList<KitchenWarehouseBalance> mains = await stock.GetWarehouseBalancesAsync(itemIds, ct);
-        Dictionary<(Guid, Guid), decimal> waiting = await WaitingToDispatchAsync(db, stock, [.. mains.Select(m => m.WarehouseId).Distinct()], ct);
-        IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync(itemIds, ct);
+        IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync(store.WarehouseId, itemIds, ct);
         var names = (await stock.GetItemsAsync(itemIds, ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
 
         List<SupplyPlanItem> items = [];
         foreach (LineItemSupply i in state.Items.OrderBy(i => names.GetValueOrDefault(i.ItemId), StringComparer.Ordinal))
         {
-            List<SupplyWarehouse> warehouses = [.. mains.Where(m => m.ItemId == i.ItemId)
-                .Select(m => new SupplyWarehouse(m.WarehouseId, m.WarehouseNameAr, Math.Max(0, m.Qty - waiting.GetValueOrDefault((m.WarehouseId, i.ItemId)))))
-                .OrderByDescending(w => w.Available).ThenBy(w => w.WarehouseNameAr, StringComparer.Ordinal)];
-            decimal available = sourceWarehouseId is { } src
-                ? warehouses.FirstOrDefault(w => w.WarehouseId == src)?.Available ?? 0
-                : warehouses.FirstOrDefault()?.Available ?? 0;
-            decimal fromMain = Math.Min(i.Need, available);
             items.Add(new SupplyPlanItem(
-                i.ItemId, names.GetValueOrDefault(i.ItemId), i.Required, i.Consumed, i.Retained, i.Pending, i.FromShared, fromMain, i.Need - fromMain,
-                rates.GetValueOrDefault(i.ItemId), warehouses));
+                i.ItemId, names.GetValueOrDefault(i.ItemId), i.Required, i.Consumed, i.Retained, i.Pending, i.FromShared, 0, i.Need,
+                rates.TryGetValue(i.ItemId, out decimal rate) ? rate : null, []));
         }
 
-        return new LineSupplyPlan(line.Id, line.Number, sourceWarehouseId, items);
+        return new LineSupplyPlan(line.Id, line.Number, store.WarehouseId, items);
     }
 
-#pragma warning disable AMS0002 // the availability of an Inventory warehouse: every kitchen's undispatched requests from it (quantities only)
-    /// <summary>Per (warehouse, item): what kitchens' submitted transfer requests from those warehouses still wait to dispatch
-    /// (the ST is still a Draft) - SU-1's "minus Draft transfer requests".</summary>
-    internal static async Task<Dictionary<(Guid, Guid), decimal>> WaitingToDispatchAsync(
-        KitchenDbContext db, IKitchenStockPosting stock, IReadOnlyCollection<Guid> warehouseIds, CancellationToken ct)
-    {
-        if (warehouseIds.Count == 0)
-        {
-            return [];
-        }
-
-        var rows = await (
-                from r in db.MaterialRequests
-                join l in db.MaterialRequestLines on r.Id equals l.RequestId
-                where warehouseIds.Contains(r.SourceWarehouseId) && r.TransferDocumentId != null && r.Status == MaterialRequestStatus.Submitted && l.RequestedQty > 0
-                select new { r.SourceWarehouseId, TransferId = r.TransferDocumentId!.Value, l.ItemId, l.RequestedQty })
-            .AsNoTracking().ToListAsync(ct);
-        if (rows.Count == 0)
-        {
-            return [];
-        }
-
-        HashSet<Guid> drafts = [.. (await stock.GetDocumentsAsync([.. rows.Select(r => r.TransferId).Distinct()], ct))
-            .Where(d => d.Status == "Draft").Select(d => d.DocumentId)];
-        return rows.Where(r => drafts.Contains(r.TransferId)).GroupBy(r => (r.SourceWarehouseId, r.ItemId)).ToDictionary(g => g.Key, g => g.Sum(r => r.RequestedQty));
-    }
-#pragma warning restore AMS0002
 }
 
 /// <summary>KV2-K6: material request rows with their transfer and PO status (a fixed number of queries).</summary>
@@ -150,7 +109,7 @@ internal sealed class GetSupplyPlanHandler(
             return LineErrors.NotFound;
         }
 
-        Result<LineSupplyPlan> plan = await SupplyPlanner.BuildAsync(db, stock, purchaseOrders, line, query.SourceWarehouseId, ct);
+        Result<LineSupplyPlan> plan = await SupplyPlanner.BuildAsync(db, stock, purchaseOrders, line, ct);
         bool cost = CostVisibility.Visible(currentUser);
         return plan.IsFailure ? plan : plan.Value! with { Items = [.. plan.Value!.Items.Select(i => CostVisibility.Redact(i, cost))] };
     }

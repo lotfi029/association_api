@@ -18,11 +18,7 @@ namespace Kitchen.Application.Features.Production;
 
 internal sealed class RequestRequestMaterialsValidator : AbstractValidator<RequestRequestMaterialsCommand>
 {
-    public RequestRequestMaterialsValidator()
-    {
-        RuleFor(c => c.SourceWarehouseId).NotEmpty().WithMessage("اختر المخزن المطلوب منه.");
-        RuleFor(c => c.Notes).MaximumLength(500);
-    }
+    public RequestRequestMaterialsValidator() => RuleFor(c => c.Notes).MaximumLength(500);
 }
 
 /// <summary>SU-1..SU-4 for every approved open line of a request (one material request per line that needs something; the
@@ -54,7 +50,7 @@ internal sealed class RequestRequestMaterialsHandler(
         foreach (ProductionLine line in lines)
         {
             Result<MaterialRequest> request = await MaterialRequester.RequestAsync(
-                db, stock, purchaseOrders, line, command.SourceWarehouseId, command.Purchase, command.RequestedDeliveryDate, command.Notes, time, ct);
+                db, stock, purchaseOrders, line, command.RequestedDeliveryDate, command.Notes, time, ct);
             if (request.IsSuccess)
             {
                 created.Add(request.Value!.Id);

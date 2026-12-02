@@ -22,39 +22,41 @@ export default async function kd(admin) {
   const w = await world(admin);
   const m = await acceptanceMeals(admin, w);
   const i = w.items;
-  // 4000 servings of rice + chicken: rice 600 (store 80, main 520), chicken 1000 (main 800, buy 200), oil 80 (store 30,
-  // main 50), onion 120 (store 100, main 20).
+  // 4000 servings of rice + chicken: rice 600 (store 80, buy 520), chicken 1000 (buy 1000), oil 80 (store 30, buy 50),
+  // onion 120 (store 100, buy 20). KD-7: only the kitchen's own store counts - the main warehouses never feed the plan.
   const q = await kdRequest(admin, w, m, 4000, 'KPROOF KD materials');
 
-  await s.proof('KD.1', 'materials on a Draft request: store first, then warehouses largest first, the rest to buy; priced; money hidden from a Cook', async () => {
+  await s.proof('KD.1', 'materials on a Draft request: the kitchen store first, the rest to buy (never a main warehouse); priced; money hidden from a Cook', async () => {
     const r = await api('GET', `/api/kitchen/production-requests/${q}/materials`, admin);
     const row = (id) => r.items.find((x) => x.itemId === id);
     for (const x of r.items) log(`  ${x.itemNameAr}: need ${x.needed} store ${x.fromStore} wh ${x.fromWarehouses} buy ${x.toBuy} @${x.unitPrice} (${x.priceSource})`);
     ok(r.hasDraftLines, 'draft lines counted');
     eq(r.storeWarehouseId, w.store, 'the kitchen store');
     const rice = row(i.rice), chicken = row(i.chicken), oil = row(i.oil), onion = row(i.onion);
-    ok(near(rice.needed, 600) && near(rice.fromStore, 80) && near(rice.fromWarehouses, 520) && near(rice.toBuy, 0), 'rice split');
-    ok(near(chicken.needed, 1000) && near(chicken.fromStore, 0) && near(chicken.fromWarehouses, 800) && near(chicken.toBuy, 200), 'chicken split');
-    ok(near(oil.fromStore, 30) && near(oil.fromWarehouses, 50), 'oil split');
-    ok(near(onion.fromStore, 100) && near(onion.fromWarehouses, 20), 'onion split');
-    ok(chicken.warehouses.length === 1 && chicken.warehouses[0].warehouseId === w.main && near(chicken.warehouses[0].take, 800), 'per-warehouse take');
+    ok(near(rice.needed, 600) && near(rice.fromStore, 80) && near(rice.toBuy, 520), 'rice split');
+    ok(near(chicken.needed, 1000) && near(chicken.fromStore, 0) && near(chicken.toBuy, 1000), 'chicken split');
+    ok(near(oil.fromStore, 30) && near(oil.toBuy, 50), 'oil split');
+    ok(near(onion.fromStore, 100) && near(onion.toBuy, 20), 'onion split');
+    ok(r.items.every((x) => near(x.fromWarehouses, 0) && x.warehouses.length === 0), 'no main warehouse in the plan');
     eq(`${rice.priceSource} ${rice.unitPrice}`, 'Stock 30', 'stock rate');
-    ok(near(chicken.toBuyValue, 200 * 120), 'value to buy');
+    // KD-8: chicken sits only in a main warehouse (rate 120) - never the kitchen's price; no store rate, no E4 -> unpriced.
+    eq(`${chicken.priceSource} ${chicken.unitPrice} ${chicken.toBuyValue}`, 'None null null', 'no main-warehouse price');
+    ok(near(onion.toBuyValue, 20 * 15), 'value to buy');
     ok(near(r.totalValue, r.items.reduce((a, x) => a + Number(x.value ?? 0), 0)), 'total = sum of values');
     const cook = await roleOnlyUser(admin, 'Cook', 'kdcook');
     await api('POST', `/api/kitchens/${w.kitchenId}/staff`, admin, { employeeId: cook.id }, [204, 409]);
     const t = await userToken(admin, cook);
     const c = await api('GET', `/api/kitchen/production-requests/${q}/materials`, t);
     ok(c.totalValue === null && c.toBuyValue === null && c.items.every((x) => x.unitPrice === null && x.value === null && x.toBuyValue === null), 'Cook: no money');
-    ok(near(c.items.find((x) => x.itemId === i.chicken).toBuy, 200), 'Cook: quantities kept');
+    ok(near(c.items.find((x) => x.itemId === i.chicken).toBuy, 1000), 'Cook: quantities kept');
     const other = await roleOnlyUser(admin, 'Cook', 'kdcook2');
     const out = await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}/api/kitchen/production-requests/${q}/materials`, { headers: { Authorization: `Bearer ${await userToken(admin, other)}` } });
     eq(out.status, 404, 'Cook of another kitchen');
   });
 
-  // KD-2: a second main warehouse holds 300 chicken. Request 4600 rice-chicken (rice 690, chicken 1150, oil 92, onion 138) and
-  // 1000 lentil soup (lentils 80, onion 20, oil 10). Store first (rice 80, oil 30, onion 100 to the first line), then the
-  // warehouses largest first: chicken main 800 + second 300, buy 50.
+  // KD-2: a second main warehouse holds 300 chicken - never used (KD-7). Request 4600 rice-chicken (rice 690, chicken 1150,
+  // oil 92, onion 138) and 1000 lentil soup (lentils 80, onion 20, oil 10). Store first (rice 80, oil 30, onion 100 to the
+  // first line), the rest is bought: one purchase request per line (source = the store), one PO for the request.
   const wh2 = (await api('POST', '/api/inventory/warehouses', admin, {
     code: `KD2-${w.t}`, nameAr: `KPROOF مخزن ثان KD ${w.t}`, warehouseType: 'Main', address: null, notes: 'KPROOF KD', kitchenId: null,
   })).id;
@@ -75,50 +77,32 @@ export default async function kd(admin) {
   const row = (k, item) => k.lines.find((x) => x.itemId === item);
   let all;
 
-  await s.proof('KD.2', 'approval requests the supply: one transfer per warehouse (shared by the lines), one draft PO for the request, delivered to the kitchen store', async () => {
+  await s.proof('KD.2', 'approval buys what the kitchen store lacks: no transfer, one purchase request per line, one draft PO for the request delivered to the kitchen store', async () => {
     await api('POST', `/api/kitchen/production-requests/${q2}/approve`, admin, {});
     all = await kmrs();
-    for (const k of all) log(`  ${k.number} line ${k.lineNumber} from ${k.sourceWarehouseId === w.main ? 'main' : k.sourceWarehouseId === wh2 ? 'second' : 'store'} ${k.status} ST ${k.transferDocumentNumber} PO ${k.purchaseOrderId ? 'yes' : '-'}: ${k.lines.map((x) => `${n(x.transferQty)}+${n(x.purchaseQty)}`).join(', ')}`);
-    eq(all.length, 3, 'requests: line 1 × (main, second) + line 2 × main');
-    ok(all.every((k) => k.status === 'Submitted'), 'all submitted');
-    const main1 = all.find((k) => k.lineId === l1 && k.sourceWarehouseId === w.main);
-    const sec1 = all.find((k) => k.lineId === l1 && k.sourceWarehouseId === wh2);
-    const main2 = all.find((k) => k.lineId === l2 && k.sourceWarehouseId === w.main);
-    ok(main1 && sec1 && main2, 'the three requests');
-    eq(main1.transferDocumentId, main2.transferDocumentId, 'one main transfer shared by both lines');
-    ok(sec1.transferDocumentId && sec1.transferDocumentId !== main1.transferDocumentId, 'the second warehouse has its own transfer');
-    eq(`${n(row(main1, i.rice).transferQty)}|${n(row(main1, i.chicken).transferQty)}|${n(row(main1, i.chicken).purchaseQty)}|${n(row(main1, i.oil).transferQty)}|${n(row(main1, i.onion).transferQty)}`,
-      '610.000|800.000|50.000|62.000|38.000', 'line 1 from main (+ the purchase)');
-    eq(n(row(sec1, i.chicken).transferQty), '300.000', 'line 1 from the second warehouse');
-    eq(`${n(row(main2, i.lentils).transferQty)}|${n(row(main2, i.onion).transferQty)}|${n(row(main2, i.oil).transferQty)}`, '80.000|20.000|10.000', 'line 2 from main');
-    const st = await api('GET', `/api/inventory/documents/${main1.transferDocumentId}`, admin);
-    eq(`${st.header.status}|${st.lines.length}`, 'Draft|7', 'main transfer Draft with 7 lines');
-    ok(!sec1.purchaseOrderId && !main2.purchaseOrderId && main1.purchaseOrderId, 'the purchase sits on line 1\'s first request');
+    for (const k of all) log(`  ${k.number} line ${k.lineNumber} from ${k.sourceWarehouseId === w.store ? 'store' : k.sourceWarehouseId} ${k.status} ST ${k.transferDocumentNumber ?? '-'} PO ${k.purchaseOrderId ? 'yes' : '-'}: ${k.lines.map((x) => `${n(x.transferQty)}+${n(x.purchaseQty)}`).join(', ')}`);
+    eq(all.length, 2, 'one purchase request per line');
+    ok(all.every((k) => k.status === 'Submitted' && k.sourceWarehouseId === w.store && !k.transferDocumentId), 'submitted, from the store, no transfer');
+    const r1 = all.find((k) => k.lineId === l1), r2 = all.find((k) => k.lineId === l2);
+    eq(`${n(row(r1, i.rice).purchaseQty)}|${n(row(r1, i.chicken).purchaseQty)}|${n(row(r1, i.oil).purchaseQty)}|${n(row(r1, i.onion).purchaseQty)}`,
+      '610.000|1150.000|62.000|38.000', 'line 1 to buy');
+    eq(`${n(row(r2, i.lentils).purchaseQty)}|${n(row(r2, i.onion).purchaseQty)}|${n(row(r2, i.oil).purchaseQty)}`, '80.000|20.000|10.000', 'line 2 to buy');
+    ok(all.every((k) => k.lines.every((x) => near(x.transferQty, 0))), 'nothing transferred');
+    ok(r1.purchaseOrderId && r1.purchaseOrderId === r2.purchaseOrderId, 'one PO shared by both lines');
     const po = await waitFor(async () => {
-      const r = await fetch(`${BASE}/api/inventory/purchase-orders/${main1.purchaseOrderId}`, { headers: { Authorization: `Bearer ${admin}` } });
+      const r = await fetch(`${BASE}/api/inventory/purchase-orders/${r1.purchaseOrderId}`, { headers: { Authorization: `Bearer ${admin}` } });
       return r.status === 200 ? r.json() : null;
     }, 'the request PO');
     log(`  ${po.number} ${po.status} ${po.source} → store; ${po.lines.map((l) => `${n(l.quantity)} @ ${l.estimatedUnitCost}`).join(', ')}`);
-    eq(`${po.status}|${po.source}|${po.warehouseId}|${po.lines.length}|${n(po.lines[0].quantity)}`, `Draft|KitchenRequest|${w.store}|1|50.000`, 'one draft PO for the request');
+    eq(`${po.status}|${po.source}|${po.warehouseId}|${po.lines.length}`, `Draft|KitchenRequest|${w.store}|5`, 'one draft PO for the request');
+    const qty = (item) => n(po.lines.find((l) => l.productId === item)?.quantity ?? 0);
+    eq(`${qty(i.rice)}|${qty(i.chicken)}|${qty(i.oil)}|${qty(i.onion)}|${qty(i.lentils)}`, '610.000|1150.000|72.000|58.000|80.000', 'PO quantities summed per item');
+    eq(n(sql1(`select coalesce(sum("ActualQty"),0) from inv."StockBalances" where "WarehouseId"='${wh2}' and "ItemId"='${i.chicken}'`)), '300.000', 'the second warehouse is untouched');
     const again = await api('GET', `/api/kitchen/production-requests/${q2}/materials`, admin);
     ok(again.items.every((x) => near(x.fromWarehouses, 0) && near(x.toBuy, 0)), 'nothing left to request after approval');
   });
 
-  await s.proof('KD.2b', 'a cancelled request leaves the shared transfer to its sibling; on receipt its rows go to the kitchen\'s shared stock; ?supply=false approves with no supply', async () => {
-    const main1 = all.find((k) => k.lineId === l1 && k.sourceWarehouseId === w.main);
-    const main2 = all.find((k) => k.lineId === l2 && k.sourceWarehouseId === w.main);
-    await api('POST', `/api/kitchen/material-requests/${main2.id}/cancel`, admin, { reason: 'KPROOF KD' }, [200, 204]);
-    eq((await api('GET', `/api/kitchen/material-requests/${main2.id}`, admin)).status, 'Cancelled', 'line 2 request cancelled');
-    eq((await api('GET', `/api/inventory/documents/${main1.transferDocumentId}`, admin)).header.status, 'Draft', 'the shared transfer stays');
-    await api('POST', `/api/inventory/stock-transfers/${main1.transferDocumentId}/dispatch`, admin, {});
-    await api('POST', `/api/kitchen/transfers/${main1.transferDocumentId}/receive`, admin, { lines: null, shortfallReason: null });
-    const m1 = await api('GET', `/api/kitchen/material-requests/${main1.id}`, admin);
-    eq(`${n(row(m1, i.rice).receivedQty)}|${n(row(m1, i.chicken).receivedQty)}`, '610.000|800.000', 'line 1 received its rows');
-    eq(m1.status, 'PartiallyFulfilled', 'line 1 waits for the purchase');
-    const store = await api('GET', `/api/kitchen/store?kitchenId=${w.kitchenId}`, admin);
-    const lent = store.items.find((x) => x.itemId === i.lentils);
-    log(`  store lentils: ${JSON.stringify(lent)}`);
-    ok(lent && Number(lent.shared) >= 80, 'line 2\'s lentils are shared stock');
+  await s.proof('KD.2b', '?supply=false approves with no supply', async () => {
     const q3 = await kdRequest(admin, w, m, 10, 'KPROOF KD no supply');
     await api('POST', `/api/kitchen/production-requests/${q3}/approve?supply=false`, admin, {});
     const line3 = (await api('GET', `/api/kitchen/production-requests/${q3}`, admin)).lines[0].id;
@@ -128,7 +112,7 @@ export default async function kd(admin) {
   let kd3 = null;
   let kd4 = null;
   await s.proof('KD.3', 'the kitchen PO takes two approvals: the kitchen (with a vendor), then finance by another person; a manual PO keeps one step', async () => {
-    const poId = all.find((k) => k.lineId === l1 && k.sourceWarehouseId === w.main).purchaseOrderId;
+    const poId = all.find((k) => k.lineId === l1).purchaseOrderId;
     const vendor = await supplier(admin, true);
     const fm = await roleOnlyUser(admin, 'FinanceManager', 'kdfm');
     const fmT = await userToken(admin, fm);
@@ -228,7 +212,7 @@ export default async function kd(admin) {
     eq(`${ml.priceSource}|${ml.unitPrice}`, 'Override|44.5', 'materials read uses the override');
     await api('POST', `/api/kitchen/production-requests/${q5}/approve?supply=false`, admin, {});
     const line = (await api('GET', `/api/kitchen/production-requests/${q5}`, admin)).lines[0].id;
-    const mr = await api('POST', `/api/kitchen/production-lines/${line}/request-materials`, admin, { sourceWarehouseId: w.main, purchase: false, requestedDeliveryDate: null, notes: null });
+    const mr = await api('POST', '/api/kitchen/dev/line-transfer', admin, { lineId: line, sourceWarehouseId: w.main });
     if (mr.transferDocumentId) {
       await api('POST', `/api/inventory/stock-transfers/${mr.transferDocumentId}/dispatch`, admin, {});
       await api('POST', `/api/kitchen/transfers/${mr.transferDocumentId}/receive`, admin, { lines: null, shortfallReason: null });
@@ -297,6 +281,26 @@ export default async function kd(admin) {
     eq(`${ex.number}|${n(ex.amount)}`, `${exp.split('|')[0]}|${n(exp.split('|')[1])}`, 'the expense of the receipt');
     const ct = await (await fetch(`${BASE}/api/kitchen/production-requests/${q2}/timeline`, { headers: { Authorization: `Bearer ${cookT}` } })).json().catch(() => null);
     ok(!ct || ct.events === undefined || ct.events.every((e) => e.amount === null), 'no money without Costing.View');
+  });
+
+  await s.proof('KD.8', 'only the kitchen store: the price is the store\'s own average (another warehouse at 99 never counts; an item the store never held has no store price), and «طلب مواد» of a line buys what the store lacks - no main warehouse, no transfer, even when one is named', async () => {
+    await opening(admin, wh2, [[i.rice, 500, 99]]);
+    const r = await api('GET', `/api/kitchen/production-requests/${q}/materials`, admin);
+    const rice = r.items.find((x) => x.itemId === i.rice), chicken = r.items.find((x) => x.itemId === i.chicken);
+    log(`  rice @${rice.unitPrice} (${rice.priceSource}); chicken @${chicken.unitPrice} (${chicken.priceSource})`);
+    eq(`${rice.priceSource} ${rice.unitPrice}`, 'Stock 30', 'rice = the kitchen store rate, not 99');
+    ok(chicken.priceSource !== 'Stock', 'chicken: the store never held it, so no store price (the main 120 is not used)');
+    const q3 = await kdRequest(admin, w, m, 400, 'KPROOF KD-8');
+    await api('POST', `/api/kitchen/production-requests/${q3}/approve?supply=false`, admin, {});
+    const line = (await api('GET', `/api/kitchen/production-requests/${q3}`, admin)).lines[0].id;
+    const plan = await api('GET', `/api/kitchen/production-lines/${line}/supply-plan?sourceWarehouseId=${wh2}`, admin);
+    for (const x of plan.items) log(`  plan ${x.itemNameAr}: store ${x.fromStore} main ${x.fromMain} buy ${x.purchase} rate ${x.rate}`);
+    ok(plan.items.every((x) => near(x.fromMain, 0) && x.warehouses.length === 0), 'no main warehouse in the supply plan');
+    eq(String(plan.items.find((x) => x.itemId === i.chicken)?.rate ?? null), 'null', 'chicken: no store rate');
+    const mr = await api('POST', `/api/kitchen/production-lines/${line}/request-materials`, admin, { sourceWarehouseId: wh2, purchase: false, requestedDeliveryDate: null, notes: 'KPROOF KD-8' });
+    log(`  ${mr.number}: source ${mr.sourceWarehouseId === w.store ? 'the kitchen store' : mr.sourceWarehouseId}; transfer ${mr.transferDocumentId}; PO ${mr.purchaseOrderId}`);
+    eq(`${mr.sourceWarehouseId}|${mr.transferDocumentId}`, `${w.store}|null`, 'purchase-only, from the store');
+    ok(mr.purchaseOrderId && mr.lines.every((x) => near(x.transferQty, 0)) && mr.lines.some((x) => Number(x.purchaseQty) > 0), 'bought, nothing transferred');
   });
 
   return s.results;
