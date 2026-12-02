@@ -3179,10 +3179,10 @@
     <value>A kitchen purchase order needs the kitchen approval before the finance approval.</value>
   </data>
   <data name="PurchaseOrder.FinanceApprovalRequired" xml:space="preserve">
-    <value>Sending a kitchen purchase order needs the finance approval permission.</value>
+    <value>Approving and sending a purchase order needs the finance approval permission.</value>
   </data>
   <data name="PurchaseOrder.SameApprover" xml:space="preserve">
-    <value>The person who approved the order for the kitchen cannot also give the finance approval.</value>
+    <value>The person who made the purchase order cannot also approve it.</value>
   </data>
   <data name="KitchenStock.PurchaseNotReceivable" xml:space="preserve">
     <value>The purchase order is not sent, or it is not delivered to this kitchen's store.</value>

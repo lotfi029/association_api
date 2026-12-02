@@ -154,12 +154,10 @@ public static class KitchenPermissions
     }
 
 
-    /// <summary>KD-3/KD-4: the kitchen's purchase orders. <c>Approve</c> = the kitchen manager's approval of a kitchen-raised
-    /// order (before the finance approval); <c>Receive</c> = receive a kitchen purchase order into the kitchen store (the kitchen
-    /// manager and the cook). Both are implied by the kitchen store's <c>Stock.View</c>.</summary>
+    /// <summary>KD-4: <c>Receive</c> = receive a kitchen purchase order into the kitchen store (the kitchen manager and the cook),
+    /// implied by the kitchen store's <c>Stock.View</c>. KPW removed <c>Kitchen.Purchases.Approve</c> (no kitchen approval step).</summary>
     public static class Purchases
     {
-        public const string Approve = "Kitchen.Purchases.Approve";
         public const string Receive = "Kitchen.Purchases.Receive";
     }
 

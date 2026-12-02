@@ -58,7 +58,7 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
         PurchaseOrder order = (@event.ProductionRequestId is { } requestId
                 ? PurchaseOrder.Create(
                     @event.PurchaseOrderId, number, @event.StoreWarehouseId, @event.SupplierId, PurchaseOrderSource.KitchenRequest, @event.KitchenId,
-                    PurchaseOrder.KitchenRequestRefType, requestId, @event.ProductionRequestNumber, $"شراء مطبخ لطلب الإنتاج {@event.ProductionRequestNumber}", null)
+                    PurchaseOrder.KitchenRequestRefType, requestId, @event.ProductionRequestNumber, $"شراء مطبخ لطلب الإنتاج {@event.ProductionRequestNumber}", @event.RequestedByEmployeeId)
                 : PurchaseOrder.Create(
                     @event.PurchaseOrderId, number, @event.StoreWarehouseId, null, PurchaseOrderSource.KitchenLine, @event.KitchenId,
                     PurchaseOrder.KitchenLineRefType, @event.ProductionLineId, @event.ProductionLineNumber, $"شراء مطبخ لبند {@event.ProductionLineNumber}", null))

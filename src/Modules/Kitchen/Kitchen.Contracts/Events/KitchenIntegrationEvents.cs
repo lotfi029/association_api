@@ -53,7 +53,8 @@ public sealed record KitchenPurchaseRequested(
     Guid EventId, DateTimeOffset OccurredAtUtc, Guid PurchaseOrderId, Guid KitchenId, Guid StoreWarehouseId, string Source,
     Guid? ProductionOrderId, Guid? PlanId, Guid? MealId, int? Servings, IReadOnlyList<KitchenPurchaseRequestedLine> Lines,
     Guid? ProductionLineId = null, string? ProductionLineNumber = null, Guid? SeasonId = null, DateOnly? RequestedDeliveryDate = null,
-    Guid? ProductionRequestId = null, string? ProductionRequestNumber = null, Guid? SupplierId = null, bool? AppendToExisting = null) : IIntegrationEvent;
+    Guid? ProductionRequestId = null, string? ProductionRequestNumber = null, Guid? SupplierId = null, bool? AppendToExisting = null,
+    Guid? RequestedByEmployeeId = null) : IIntegrationEvent;
 
 /// <summary>KV2-K6 adds the nullable estimate (never remove a property, K0).</summary>
 public sealed record KitchenPurchaseRequestedLine(Guid ProductId, decimal Quantity, decimal? EstimatedUnitCost = null);

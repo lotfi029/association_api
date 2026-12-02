@@ -3191,10 +3191,10 @@
     <value>يحتاج أمر شراء المطبخ إلى اعتماد المطبخ أولًا، ثم الاعتماد المالي.</value>
   </data>
   <data name="PurchaseOrder.FinanceApprovalRequired" xml:space="preserve">
-    <value>إرسال أمر شراء المطبخ يحتاج صلاحية الاعتماد المالي.</value>
+    <value>اعتماد أمر الشراء وإرساله يحتاج صلاحية الاعتماد المالي.</value>
   </data>
   <data name="PurchaseOrder.SameApprover" xml:space="preserve">
-    <value>لا يعتمد الأمرَ ماليًا من اعتمده للمطبخ؛ يعتمده شخص آخر.</value>
+    <value>لا يعتمد أمرَ الشراء من أنشأه؛ يعتمده شخص آخر.</value>
   </data>
   <data name="KitchenStock.PurchaseNotReceivable" xml:space="preserve">
     <value>أمر الشراء لم يُرسل بعد، أو ليس موجّهًا إلى مخزن هذا المطبخ.</value>

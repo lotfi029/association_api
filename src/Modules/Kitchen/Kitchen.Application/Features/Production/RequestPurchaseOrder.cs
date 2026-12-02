@@ -33,7 +33,7 @@ namespace Kitchen.Application.Features.Production;
 /// </summary>
 internal sealed class CreateRequestPurchaseOrderHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders,
-    ISupplierDirectory suppliers, IUnitCostEstimator estimator, TimeProvider time) : ICommandHandler<CreateRequestPurchaseOrderCommand, RequestPurchaseResult>
+    ISupplierDirectory suppliers, IUnitCostEstimator estimator, ICurrentUser currentUser, TimeProvider time) : ICommandHandler<CreateRequestPurchaseOrderCommand, RequestPurchaseResult>
 {
     public async Task<Result<RequestPurchaseResult>> HandleAsync(CreateRequestPurchaseOrderCommand command, CancellationToken ct = default)
     {
@@ -148,7 +148,8 @@ internal sealed class CreateRequestPurchaseOrderHandler(
         db.Outbox().Enqueue(new KitchenPurchaseRequested(
             Guid.CreateVersion7(), time.GetUtcNow(), poId, request.KitchenId, plan.StoreWarehouseId, "KitchenRequest", null, null, null, null,
             [.. itemIds.Select(i => new KitchenPurchaseRequestedLine(i, buys.Where(b => b.ItemId == i).Sum(b => b.Qty), prices.GetValueOrDefault(i).Price is > 0 and var p ? p : null))],
-            null, null, request.SeasonId, delivery, request.Id, request.Number, supplierId, append ? true : null));
+            null, null, request.SeasonId, delivery, request.Id, request.Number, supplierId, append ? true : null,
+            Guid.TryParse(currentUser.UserId, out Guid me) ? me : null));
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, request.KitchenId, ct);
         await db.SaveChangesAsync(ct);
