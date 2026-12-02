@@ -356,6 +356,26 @@ internal sealed class ProductionRequestPriceOverrideConfiguration : IEntityTypeC
     }
 }
 
+internal sealed class ProductionRequestOtherCostConfiguration : IEntityTypeConfiguration<ProductionRequestOtherCost>
+{
+    public void Configure(EntityTypeBuilder<ProductionRequestOtherCost> b)
+    {
+        b.ToTable("ProductionRequestOtherCosts", t => t.HasCheckConstraint(
+            "CK_ProductionRequestOtherCosts_Amounts", "\"UnitAmount\" > 0 AND \"Quantity\" > 0 AND \"Total\" > 0"));
+        b.ConfigureEntityConventions();
+        b.Property(x => x.NameAr).HasMaxLength(ProductionRequestOtherCost.NameMaxLength).IsRequired();
+        b.Property(x => x.UnitAmount).HasPrecision(18, 2);
+        b.Property(x => x.Quantity).HasPrecision(18, 3);
+        b.Property(x => x.Total).HasPrecision(18, 2);
+        b.Property(x => x.Note).HasMaxLength(ProductionRequestOtherCost.NoteMaxLength);
+        b.HasOne<ProductionRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne<ProductionLine>().WithMany().HasForeignKey(x => x.LineId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.RequestId);
+        b.HasIndex(x => x.LineId);
+        b.HasIndex(x => x.ExpenseId).IsUnique();
+    }
+}
+
 internal sealed class ProductionRequestCostSheetConfiguration : IEntityTypeConfiguration<ProductionRequestCostSheet>
 {
     public void Configure(EntityTypeBuilder<ProductionRequestCostSheet> b)

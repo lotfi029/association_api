@@ -6066,3 +6066,29 @@ Owner request (2026-12-02). Branch `claude/project-thread-lzq6zx` in both repos;
   meal's). `GET /production-lines/names?ids=` (≤ 200, kitchen scope) resolves names for the web; the request timeline
   answers the request name and each line event's name.
 - The request list takes `search` (number or name, `LikePattern`).
+
+## KOC (other costs on a production request)
+
+Owner request (2026-12-02): «تكاليف أخرى» (labour, gas, …) on a production request, paid from the Kitchen fund. Branch
+`claude/project-thread-k8u0qf` in both repos; release API and web together. Proofs PROGRESS `## KOC`; runner `kv2 koc`.
+
+- **A cost** (`kit.ProductionRequestOtherCosts`): a name, unit amount × quantity, on one line or the whole request, a note.
+  Routes `/api/kitchen/production-requests/{id}/other-costs` (GET `Production.View`, money null without `Costing.View`;
+  POST / PUT / DELETE `Costing.Manage`) and `/api/kitchen/other-cost-names?kitchenId&search` (names used before).
+- **The cost sheet adds them on read** (`RequestCostSheet`): total = materials + other costs; a line cost goes to its meal,
+  a request-wide one is split by produced servings, else planned. The frozen sheet stores materials only - other costs are
+  overlaid live, so a cost added after production (labour is often known later) still counts. Only a cancelled request
+  refuses them (409).
+- **Payment = a system Draft expense on the Kitchen fund**, category `KITCHEN-OTHER` «تكاليف تشغيل المطبخ», through the
+  outbox events `KitchenOtherCostRecorded` / `Changed` / `Removed` (`Finance.Contracts.Events`, declared by the consumer;
+  never rename, move or shrink - K0). The expense id is chosen by Kitchen (a replay is a no-op); `SourceKitchenCostId`
+  links it back. Finance picks the account and submits; the generic editor may not change its amount, kitchen, season or
+  fund (409 `Finance.KitchenCostLocked`). The kitchen edits a cost only while the expense is a Draft (409 while pending or
+  approved); after a reject, cancel or reversal the next edit sends a fresh Draft. The web's payment status comes from
+  `IKitchenFundReader`.
+- **Remove is soft** (BR-007: `IsActive` false, reason); it cancels a Draft / Pending expense and flags an approved one
+  `NeedsReview` (never reversed automatically). A request delete (the engine) removes its costs and enqueues `Removed`.
+- **AMS0002:** no handler-class pragma. Kitchen non-handler list + `OtherCostRules.IsCancelledAsync` and `CheckLineAsync`
+  (per-method; the request id comes from a request the caller loaded through `ApplyKitchenScope`). Finance non-handler list
+  + `KitchenOtherCostRecordedHandler`, `KitchenOtherCostChangedHandler`, `KitchenOtherCostRemovedHandler` (`HandleAsync`,
+  system inbox reactions).

@@ -211,6 +211,7 @@ internal static class KitchenDeletePlanner
         }
 
         plan.RecalcLines.Remove(id);
+        plan.AddRange("ProductionRequestOtherCosts", await db.ProductionRequestOtherCosts.Where(o => o.LineId == id).Select(o => o.Id).ToListAsync(ct));
         var line = await db.ProductionLines.AsNoTracking().Where(l => l.Id == id).Select(l => new { l.KitchenId, l.SeasonId, l.OperationalPlanId }).FirstAsync(ct);
         foreach (Guid run in await db.ProductionRuns.Where(r => r.LineId == id).Select(r => r.Id).ToListAsync(ct))
         {
@@ -268,6 +269,7 @@ internal static class KitchenDeletePlanner
             return true;
         }
 
+        plan.AddRange("ProductionRequestOtherCosts", await db.ProductionRequestOtherCosts.Where(o => o.RequestId == id).Select(o => o.Id).ToListAsync(ct));
         plan.AddRange("ProductionRequestPriceOverrides", await db.ProductionRequestPriceOverrides.Where(o => o.RequestId == id).Select(o => o.Id).ToListAsync(ct));
         plan.AddRange("ProductionRequestCostSheets", await db.ProductionRequestCostSheets.Where(o => o.RequestId == id).Select(o => o.Id).ToListAsync(ct));
 

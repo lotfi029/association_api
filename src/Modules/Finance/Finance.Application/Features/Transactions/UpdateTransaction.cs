@@ -85,6 +85,13 @@ internal sealed class UpdateTransactionHandler(
                         return Result.Failure(TransactionErrors.CategoryMismatch);
                     }
 
+                    // KOC: a kitchen cost's expense - the amount is changed in the kitchen, never here.
+                    if (doc.IsKitchenCost && (command.Amount != doc.Amount || command.KitchenId != doc.KitchenId
+                        || command.SeasonId != doc.SeasonId || checkd.Value!.FundId != doc.FundId))
+                    {
+                        return Result.Failure(TransactionErrors.KitchenCostLocked);
+                    }
+
                     Result updateIncomeOrExpenseDraftResult = doc.UpdateIncomeOrExpenseDraft(
                         command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, command.CategoryId, method,
                         command.SourceSupplierId, command.SourceText, command.PayeeSupplierId, command.PayeeFamilyId, command.PayeeText,

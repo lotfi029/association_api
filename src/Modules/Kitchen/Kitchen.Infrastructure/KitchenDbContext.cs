@@ -51,6 +51,7 @@ internal sealed class KitchenDbContext(DbContextOptions<KitchenDbContext> option
     public DbSet<LineMaterialMovement> LineMaterialMovements => Set<LineMaterialMovement>();
     public DbSet<LineSnapshot> LineSnapshots => Set<LineSnapshot>();
     public DbSet<ProductionRequestPriceOverride> ProductionRequestPriceOverrides => Set<ProductionRequestPriceOverride>();
+    public DbSet<ProductionRequestOtherCost> ProductionRequestOtherCosts => Set<ProductionRequestOtherCost>();
     public DbSet<ProductionRequestCostSheet> ProductionRequestCostSheets => Set<ProductionRequestCostSheet>();
     public DbSet<ProductionExtra> ProductionExtras => Set<ProductionExtra>();
     public DbSet<ProductionExtraStatusHistory> ProductionExtraStatusHistory => Set<ProductionExtraStatusHistory>();

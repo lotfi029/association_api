@@ -89,7 +89,89 @@ internal static class RequestCostSheets
         decimal? total = items.Any(i => i.Value is not null) ? items.Sum(i => i.Value ?? 0) : null;
         int totalServings = meals.Sum(m => m.Servings);
         return new RequestCostSheet(request.Id, request.Number, false, null, items, meals, total, totalServings,
-            total is { } t && totalServings > 0 ? Math.Round(t / totalServings, 4) : null);
+            total is { } t && totalServings > 0 ? Math.Round(t / totalServings, 4) : null)
+        { MaterialsCost = total };
+    }
+
+    /// <summary>
+    /// KOC: adds the request's live «تكاليف أخرى» to a sheet (live or frozen - the frozen JSON holds the materials only). A cost on a
+    /// line goes to that line's meal; a request-wide one (or one on a line the sheet doesn't list) is split across the meals by
+    /// produced servings, else by planned servings; with no meal it only adds to the total.
+    /// </summary>
+    public static async Task<RequestCostSheet> WithOtherCostsAsync(KitchenDbContext db, RequestCostSheet sheet, CancellationToken ct)
+    {
+        var costs = await db.ProductionRequestOtherCosts.AsNoTracking()
+            .Where(c => c.RequestId == sheet.RequestId && c.RemovedAtUtc == null)
+            .OrderBy(c => c.AtUtc).ThenBy(c => c.Id)
+            .Select(c => new { c.Id, c.NameAr, c.LineId, c.Total }).ToListAsync(ct);
+        decimal? materials = sheet.MaterialsCost ?? sheet.TotalCost;
+        var mealMaterials = sheet.Meals.Where(m => (m.MaterialsCost ?? m.Cost) is not null)
+            .ToDictionary(m => m.MealId, m => (m.MaterialsCost ?? m.Cost)!.Value);
+        var mealOther = sheet.Meals.ToDictionary(m => m.MealId, _ => 0m);
+        List<CostSheetOtherCost> list = [];
+        if (costs.Count > 0)
+        {
+            var lines = await db.ProductionLines.AsNoTracking().Where(l => l.RequestId == sheet.RequestId)
+                .Select(l => new { l.Id, l.MealId, l.PlannedServings, l.Status }).ToListAsync(ct);
+            var lineMeal = lines.ToDictionary(l => l.Id, l => l.MealId);
+            List<(Guid MealId, decimal Weight)> weights = [.. sheet.Meals.Where(m => m.Servings > 0).Select(m => (m.MealId, (decimal)m.Servings))];
+            if (weights.Count == 0)
+            {
+                weights = [.. lines.Where(l => l.Status != ProductionLineStatus.Cancelled && mealOther.ContainsKey(l.MealId) && l.PlannedServings > 0)
+                    .GroupBy(l => l.MealId).Select(g => (g.Key, (decimal)g.Sum(l => l.PlannedServings)))];
+            }
+
+            weights = [.. weights.OrderBy(w => w.MealId)];
+            decimal weightSum = weights.Sum(w => w.Weight);
+            foreach (var c in costs)
+            {
+                if (c.LineId is { } lineId && lineMeal.TryGetValue(lineId, out Guid meal) && mealOther.ContainsKey(meal))
+                {
+                    mealOther[meal] += c.Total;
+                    list.Add(new CostSheetOtherCost(c.Id, c.NameAr, c.LineId, meal, c.Total));
+                    continue;
+                }
+
+                list.Add(new CostSheetOtherCost(c.Id, c.NameAr, c.LineId, null, c.Total));
+                if (weightSum <= 0)
+                {
+                    continue;
+                }
+
+                decimal left = c.Total;
+                for (int i = 0; i < weights.Count; i++)
+                {
+                    decimal share = i == weights.Count - 1 ? left : Math.Round(c.Total * weights[i].Weight / weightSum, 2);
+                    mealOther[weights[i].MealId] += share;
+                    left -= share;
+                }
+            }
+        }
+
+        decimal others = costs.Sum(c => c.Total);
+        List<CostSheetMeal> meals = [.. sheet.Meals.Select(m =>
+        {
+            decimal? own = mealMaterials.TryGetValue(m.MealId, out decimal mm) ? mm : null;
+            decimal other = mealOther[m.MealId];
+            decimal? cost = own is null && other == 0 ? null : Math.Round((own ?? 0) + other, 2);
+            return m with
+            {
+                Cost = cost,
+                CostPerServing = cost is { } c && m.Servings > 0 ? Math.Round(c / m.Servings, 4) : null,
+                MaterialsCost = own,
+                OtherCost = Math.Round(other, 2),
+            };
+        })];
+        decimal? total = materials is null && costs.Count == 0 ? null : Math.Round((materials ?? 0) + others, 2);
+        return sheet with
+        {
+            Meals = meals,
+            TotalCost = total,
+            CostPerServing = total is { } t && sheet.TotalServings > 0 ? Math.Round(t / sheet.TotalServings, 4) : null,
+            MaterialsCost = materials,
+            OtherCostsTotal = Math.Round(others, 2),
+            OtherCosts = list,
+        };
     }
 
     /// <summary>Freezes the sheet once every line of the request is closed (and at least one was not cancelled). The caller saved
@@ -136,9 +218,12 @@ internal static class RequestCostSheets
     public static RequestCostSheet Redact(RequestCostSheet s, bool visible) => visible ? s : s with
     {
         Items = [.. s.Items.Select(i => i with { UnitPrice = null, Value = null, StockValue = null })],
-        Meals = [.. s.Meals.Select(m => m with { Cost = null, CostPerServing = null })],
+        Meals = [.. s.Meals.Select(m => m with { Cost = null, CostPerServing = null, MaterialsCost = null, OtherCost = null })],
         TotalCost = null,
         CostPerServing = null,
+        MaterialsCost = null,
+        OtherCostsTotal = null,
+        OtherCosts = s.OtherCosts is null ? null : [.. s.OtherCosts.Select(o => o with { Total = null })],
     };
 }
 
@@ -157,6 +242,7 @@ internal sealed class GetRequestCostSheetHandler(KitchenDbContext db, IKitchenCo
 
         ProductionRequestCostSheet? frozen = await db.ProductionRequestCostSheets.AsNoTracking().FirstOrDefaultAsync(s => s.RequestId == request.Id, ct);
         RequestCostSheet sheet = frozen is not null ? RequestCostSheets.Read(frozen) : await RequestCostSheets.BuildAsync(db, stock, request, ct);
+        sheet = await RequestCostSheets.WithOtherCostsAsync(db, sheet, ct);
         return RequestCostSheets.Redact(sheet, currentUser.HasPermission(KitchenPermissions.Costing.View));
     }
 }

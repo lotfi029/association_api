@@ -3214,4 +3214,25 @@
   <data name="ProductionRequest.PriceItemNotOnRequest" xml:space="preserve">
     <value>هذا الصنف ليس من مواد هذا الطلب.</value>
   </data>
+  <data name="ProductionRequest.OtherCostNotFound" xml:space="preserve">
+    <value>هذه التكلفة غير موجودة في الطلب.</value>
+  </data>
+  <data name="ProductionRequest.OtherCostLineInvalid" xml:space="preserve">
+    <value>هذا البند ليس من بنود الطلب القائمة.</value>
+  </data>
+  <data name="ProductionRequest.OtherCostRequestCancelled" xml:space="preserve">
+    <value>الطلب ملغى، ولا تُضاف إليه تكاليف.</value>
+  </data>
+  <data name="ProductionRequest.OtherCostPaymentRecording" xml:space="preserve">
+    <value>مصروف هذه التكلفة لم يُسجَّل في صندوق المطبخ بعد. حاول بعد لحظات.</value>
+  </data>
+  <data name="ProductionRequest.OtherCostPaymentPending" xml:space="preserve">
+    <value>مصروف هذه التكلفة بانتظار الاعتماد، فلا يمكن تعديلها. يمكنك حذفها فقط.</value>
+  </data>
+  <data name="ProductionRequest.OtherCostPaid" xml:space="preserve">
+    <value>صُرفت هذه التكلفة من صندوق المطبخ، فلا يمكن تعديلها أو حذفها.</value>
+  </data>
+  <data name="Finance.KitchenCostLocked" xml:space="preserve">
+    <value>هذا المصروف لتكلفة من المطبخ: المبلغ والمطبخ والموسم والصندوق تُعدَّل من طلب الإنتاج فقط.</value>
+  </data>
 </root>

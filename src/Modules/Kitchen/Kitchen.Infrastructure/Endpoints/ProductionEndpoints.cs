@@ -51,6 +51,29 @@ internal sealed class ProductionEndpoints : IEndpoint
         k.MapGet("/production-requests/{id:guid}/cost-sheet", async (Guid id, IQueryHandler<GetRequestCostSheetQuery, RequestCostSheet> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetRequestCostSheetQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
+        // KOC: the request's other costs (labour, gas, ...), each paid from the Kitchen fund.
+        k.MapGet("/production-requests/{id:guid}/other-costs", async (Guid id, IQueryHandler<GetRequestOtherCostsQuery, IReadOnlyList<RequestOtherCost>> handler,
+            CancellationToken ct) =>
+            (await handler.HandleAsync(new GetRequestOtherCostsQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(KitchenPermissions.Production.View);
+        k.MapPost("/production-requests/{id:guid}/other-costs", async (Guid id, OtherCostRequest r, ICommandHandler<AddRequestOtherCostCommand, Guid> handler,
+            CancellationToken ct) =>
+            (await handler.HandleAsync(new AddRequestOtherCostCommand(id, r.LineId, r.NameAr, r.UnitAmount, r.Quantity, r.Note), ct))
+                .Match(cid => Results.Created($"/api/kitchen/production-requests/{id}/other-costs/{cid}", new { id = cid }), p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Costing.Manage);
+        k.MapPut("/production-requests/{id:guid}/other-costs/{costId:guid}", async (Guid id, Guid costId, OtherCostRequest r,
+            ICommandHandler<UpdateRequestOtherCostCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new UpdateRequestOtherCostCommand(id, costId, r.LineId, r.NameAr, r.UnitAmount, r.Quantity, r.Note), ct))
+                .Match(Results.NoContent, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Costing.Manage);
+        k.MapDelete("/production-requests/{id:guid}/other-costs/{costId:guid}", async (Guid id, Guid costId, ICommandHandler<RemoveRequestOtherCostCommand> handler,
+            CancellationToken ct, string? reason = null) =>
+            (await handler.HandleAsync(new RemoveRequestOtherCostCommand(id, costId, reason), ct)).Match(Results.NoContent, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Costing.Manage);
+        k.MapGet("/other-cost-names", async (IQueryHandler<GetOtherCostNamesQuery, IReadOnlyList<string>> handler, CancellationToken ct,
+            Guid? kitchenId = null, string? search = null) =>
+            (await handler.HandleAsync(new GetOtherCostNamesQuery(kitchenId, search), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(KitchenPermissions.Production.View);
         // KD-6: the request's timeline and the Kitchen fund.
         k.MapGet("/production-requests/{id:guid}/timeline", async (Guid id, IQueryHandler<GetRequestTimelineQuery, RequestTimeline> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetRequestTimelineQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))

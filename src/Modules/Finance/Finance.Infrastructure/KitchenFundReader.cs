@@ -78,5 +78,21 @@ internal sealed class KitchenFundReader(FinanceDbContext db) : IKitchenFundReade
             r.Id, r.Number, r.Receipt, r.Status.ToString(), r.Amount, r.NeedsReview,
             r.ReversedByTransactionId is { } rv && approvedReversals.Contains(rv), r.CreatedAtUtc, r.ApprovedAtUtc))];
     }
+
+    public async Task<IReadOnlyList<KitchenCostExpenseRef>> GetCostExpensesAsync(IReadOnlyCollection<Guid> expenseIds, CancellationToken ct = default)
+    {
+        if (expenseIds.Count == 0)
+        {
+            return [];
+        }
+
+        Guid[] ids = [.. expenseIds.Distinct()];
+        var rows = await db.FinancialTransactions.AsNoTracking()
+            .Where(t => ids.Contains(t.Id) && t.SourceKitchenCostId != null)
+            .Select(t => new { t.Id, t.Number, t.Status, t.Amount, t.NeedsReview, t.ReversedByTransactionId, t.ApprovedAtUtc })
+            .ToListAsync(ct);
+        return [.. rows.Select(r => new KitchenCostExpenseRef(
+            r.Id, r.Number, r.Status.ToString(), r.Amount, r.NeedsReview, r.ReversedByTransactionId is not null, r.ApprovedAtUtc))];
+    }
 #pragma warning restore AMS0002
 }

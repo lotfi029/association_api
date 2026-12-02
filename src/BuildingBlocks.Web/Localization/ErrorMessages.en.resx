@@ -3202,4 +3202,25 @@
   <data name="ProductionRequest.PriceItemNotOnRequest" xml:space="preserve">
     <value>The item is not a material of this request.</value>
   </data>
+  <data name="ProductionRequest.OtherCostNotFound" xml:space="preserve">
+    <value>Other cost not found on this request.</value>
+  </data>
+  <data name="ProductionRequest.OtherCostLineInvalid" xml:space="preserve">
+    <value>The line is not a live line of this request.</value>
+  </data>
+  <data name="ProductionRequest.OtherCostRequestCancelled" xml:space="preserve">
+    <value>The request is cancelled - it takes no other costs.</value>
+  </data>
+  <data name="ProductionRequest.OtherCostPaymentRecording" xml:space="preserve">
+    <value>The cost's expense is still being recorded in the Kitchen fund - try again in a moment.</value>
+  </data>
+  <data name="ProductionRequest.OtherCostPaymentPending" xml:space="preserve">
+    <value>The cost's expense is waiting for approval - it can only be removed.</value>
+  </data>
+  <data name="ProductionRequest.OtherCostPaid" xml:space="preserve">
+    <value>The cost was paid from the Kitchen fund - it can't be changed or removed.</value>
+  </data>
+  <data name="Finance.KitchenCostLocked" xml:space="preserve">
+    <value>This expense pays a kitchen cost - its amount, kitchen, season and fund are changed from the production request only.</value>
+  </data>
 </root>
