@@ -6062,7 +6062,7 @@ Owner request (2026-12-02). Branch `claude/project-thread-lzq6zx` in both repos;
   after its kitchen and period («<المطبخ> — dd/MM/yyyy» or «… — dd/MM إلى dd/MM»); the update keeps the name when none is
   sent and refuses a blank one. Migration `KDNames` backfills existing requests with the same rule.
 - **A production line may have its own name** (`ProductionLines.NameAr`, optional, `PUT /production-lines/{id}/name`,
-  `Production.Update`, any status). Reads carry `NameAr`, `RequestNameAr` and `DisplayNameAr` (the line's name, else its
+  `Production.Create`, any status). Reads carry `NameAr`, `RequestNameAr` and `DisplayNameAr` (the line's name, else its
   meal's). `GET /production-lines/names?ids=` (≤ 200, kitchen scope) resolves names for the web; the request timeline
   answers the request name and each line event's name.
 - The request list takes `search` (number or name, `LikePattern`).
