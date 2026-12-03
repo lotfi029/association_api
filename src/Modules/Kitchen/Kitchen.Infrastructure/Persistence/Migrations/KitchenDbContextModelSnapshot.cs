@@ -702,7 +702,7 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_ProductionLines_Servings", "\"PlannedServings\" > 0 AND \"ProducedServings\" >= 0");
 
-                            t.HasCheckConstraint("CK_ProductionLines_Status", "\"Status\" BETWEEN 1 AND 10");
+                            t.HasCheckConstraint("CK_ProductionLines_Status", "\"Status\" BETWEEN 1 AND 11");
                         });
                 });
 
