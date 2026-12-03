@@ -6,7 +6,13 @@ namespace Inventory.Contracts;
 public interface IKitchenExtraSettingsReader
 {
     Task<KitchenExtraLimits> GetAsync(CancellationToken ct = default);
+
+    /// <summary>KH: the kitchen home's two settings, read on every call.</summary>
+    Task<KitchenHomeSettings> GetHomeAsync(CancellationToken ct = default);
 }
+
+/// <summary>KH: <paramref name="MealCostTarget"/> null = no target; <paramref name="FundWarnDays"/> 1..365 (default 10).</summary>
+public sealed record KitchenHomeSettings(decimal? MealCostTarget, int FundWarnDays);
 
 /// <summary>An extra needs approval when its value is above <paramref name="ApprovalLimit"/> (EGP) or above
 /// <paramref name="ApprovalPercent"/> % of the order's planned material cost (X-D2).</summary>

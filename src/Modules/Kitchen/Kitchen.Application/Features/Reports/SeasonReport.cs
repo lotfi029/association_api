@@ -156,12 +156,22 @@ internal sealed class GetSeasonReportHandler(
 internal sealed class GetKitchenDashboardHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider timeProvider)
     : IQueryHandler<GetKitchenDashboardQuery, KitchenDashboard>
 {
-    public async Task<Result<KitchenDashboard>> HandleAsync(GetKitchenDashboardQuery query, CancellationToken ct = default)
+    public async Task<Result<KitchenDashboard>> HandleAsync(GetKitchenDashboardQuery query, CancellationToken ct = default) =>
+        await KitchenDashboardBuilder.BuildAsync(
+            db, kitchenContext, currentUser.HasPermission(KitchenPermissions.Costing.View), query.KitchenId,
+            OrganizationCalendar.Today(timeProvider), timeProvider.GetUtcNow().UtcDateTime, ct);
+}
+
+/// <summary>KH: the dashboard's figures in one place - the dashboard route and the kitchen home (<c>GET /api/kitchen/home</c>) both
+/// read them here. <paramref name="today"/> is the day the "today" figures are for (the home's <c>date</c>); <paramref name="now"/>
+/// decides which meal batches are still in date. The "today" sums are bounded to that one Cairo day.</summary>
+internal static class KitchenDashboardBuilder
+{
+    public static async Task<KitchenDashboard> BuildAsync(
+        KitchenDbContext db, IKitchenContext kitchenContext, bool cost, Guid? kitchen, DateOnly today, DateTime now, CancellationToken ct)
     {
-        Guid? kitchen = query.KitchenId;
-        DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-        DateOnly today = OrganizationCalendar.Today(timeProvider);
         DateTime dayStart = OrganizationCalendar.LocalDayStartUtc(today);
+        DateTime dayEnd = OrganizationCalendar.LocalDayStartUtc(today.AddDays(1));
 
         List<Guid> seasons = await db.Seasons.ApplyKitchenScope(kitchenContext)
             .Where(s => s.Status == SeasonStatus.Active && (kitchen == null || s.KitchenId == kitchen)).Select(s => s.Id).ToListAsync(ct);
@@ -169,7 +179,7 @@ internal sealed class GetKitchenDashboardHandler(KitchenDbContext db, IKitchenCo
         var byStatus = await lines.Where(l => seasons.Contains(l.SeasonId)).GroupBy(l => l.Status)
             .Select(g => new { Status = g.Key, Count = g.Count(), Planned = g.Sum(l => l.PlannedServings), Produced = g.Sum(l => l.ProducedServings) }).ToListAsync(ct);
         int producedToday = await db.ProductionRuns.ApplyKitchenScope(kitchenContext)
-            .Where(r => (kitchen == null || r.KitchenId == kitchen) && r.EndAtUtc >= dayStart).SumAsync(r => (int?)r.Servings, ct) ?? 0;
+            .Where(r => (kitchen == null || r.KitchenId == kitchen) && r.EndAtUtc >= dayStart && r.EndAtUtc < dayEnd).SumAsync(r => (int?)r.Servings, ct) ?? 0;
         int missed = await db.OperationalPlans.ApplyKitchenScope(kitchenContext)
             .Where(p => seasons.Contains(p.SeasonId) && (kitchen == null || p.KitchenId == kitchen)).SumAsync(p => p.MissedQty, ct) ?? 0;
         int plansEnding = await db.OperationalPlans.ApplyKitchenScope(kitchenContext)
@@ -192,12 +202,11 @@ internal sealed class GetKitchenDashboardHandler(KitchenDbContext db, IKitchenCo
         int plannedToday = await lines.Where(l => l.PlannedDate == today && l.Status != ProductionLineStatus.Cancelled)
             .SumAsync(l => (int?)l.PlannedServings, ct) ?? 0;
         decimal distributedToday = -(await db.MealTransactions.ApplyKitchenScope(db, kitchenContext)
-            .Where(t => t.TransactionType == MealTransactionType.Distributed && t.TransactionDate >= dayStart
+            .Where(t => t.TransactionType == MealTransactionType.Distributed && t.TransactionDate >= dayStart && t.TransactionDate < dayEnd
                 && (kitchen == null || db.MealBatches.Any(b => b.Id == t.MealBatchId && b.KitchenId == kitchen)))
             .SumAsync(t => (decimal?)t.Quantity, ct) ?? 0);
 
         List<Guid> seasonLineIds = await lines.Where(l => seasons.Contains(l.SeasonId)).Select(l => l.Id).ToListAsync(ct);
-        bool cost = currentUser.HasPermission(KitchenPermissions.Costing.View);
         decimal? seasonCost = null;
         int seasonProduced = byStatus.Sum(s => s.Produced);
         if (cost)

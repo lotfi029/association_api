@@ -8,6 +8,17 @@ public interface IKitchenFundReader
 {
     Task<KitchenFundSnapshot?> GetAsync(Guid? kitchenId, Guid? seasonId, CancellationToken ct = default);
 
+    /// <summary>KH (B9): the same snapshot for a named fund (the kitchen store's <c>Warehouses.FundId</c>), whatever its kind;
+    /// null <paramref name="fundId"/> = the Kitchen fund (<see cref="GetAsync"/>). The balance is the whole fund's; the waiting
+    /// and season figures are this kitchen's expenses only.</summary>
+    Task<KitchenFundSnapshot?> GetFundAsync(Guid? fundId, Guid? kitchenId, Guid? seasonId, CancellationToken ct = default);
+
+    /// <summary>KH (B2): the kitchen's approved spending from a fund per day in [<paramref name="from"/>, <paramref name="to"/>],
+    /// net of approved reversals (a reversal counts negative on its own date, under its original's kind). Kind: <c>Materials</c>
+    /// (a purchase receipt's expense, or the kitchen / store purchase category), <c>OtherCost</c> (a kitchen «تكلفة أخرى»,
+    /// <see cref="KitchenSpendDay.SourceKitchenCostId"/> names it), <c>Other</c> (anything else).</summary>
+    Task<IReadOnlyList<KitchenSpendDay>> GetSpendAsync(Guid fundId, Guid? kitchenId, DateOnly from, DateOnly to, CancellationToken ct = default);
+
     Task<IReadOnlyList<KitchenExpenseRef>> GetByReceiptsAsync(IReadOnlyCollection<Guid> receiptIds, CancellationToken ct = default);
 
     /// <summary>KOC: the expenses of the kitchen's «تكاليف أخرى», by the ids the kitchen assigned. An id with no row yet
@@ -19,6 +30,9 @@ public interface IKitchenFundReader
 /// exists (so the money came back).</summary>
 public sealed record KitchenCostExpenseRef(
     Guid Id, string Number, string Status, decimal Amount, bool NeedsReview, bool Reversed, DateTime? ApprovedAtUtc);
+
+/// <summary>KH: one (day, kind, kitchen cost) sum of the kitchen's spending.</summary>
+public sealed record KitchenSpendDay(DateOnly Date, string Kind, Guid? SourceKitchenCostId, decimal Amount);
 
 public sealed record KitchenFundSnapshot(
     Guid FundId, string FundNameAr, bool IsActive, int AccountCount, decimal Balance,

@@ -6194,3 +6194,30 @@ Owner request (2026-12-03): one «تكلفة الوجبة» card, and every meal
   meal-waste reports value batches the same way. **A new read that values a meal batch uses `BatchUnitCost`.**
 - **AMS0002:** Kitchen non-handler list + one statement in `LineOtherCosts.PerProducedServingAsync` (produced servings of
   line ids the caller read through `ApplyKitchenScope`).
+
+## KH (the kitchen home, option ز - the API side)
+
+Owner pick (2026-12-03, plan https://claude.ai/artifact/59DJLqZqvurBzWLSgWCviX, Part B, decisions B1-B9 at their defaults). Branch
+`claude/project-thread-y8knh7` in both repos; release API and web together. Proofs PROGRESS `## KH`; runner `kv2 kh` (5).
+
+- **`GET /api/kitchen/home?kitchenId&date`** (`Dashboard.View` OR `Production.View`): the dashboard figures for the date (one
+  builder, `KitchenDashboardBuilder`), KPIs with comparisons (same weekday last week / 7 days ago), the 7-day chart, the
+  kitchen's Active season, 8 weeks of cost per serving, the fund and at most 3 insights. No kitchen = every kitchen (no fund,
+  no season); a future date is today; an unknown kitchen is 404. Money (cost per serving, meal cost, fund, pledges) is null
+  without `Kitchen.Costing.View`.
+- **`GET /api/kitchen/decisions?kitchenId`**: what needs the caller's decision - at most 20 rows, most severe first, then
+  oldest; `Total` counts every row. Each kind only to who can act on it (expiring meals: MealDistributions.Confirm or
+  MealWaste.Create; a line missing materials: MaterialRequests.Submit; POs waiting for finance: Production.View; POs to
+  receive: Purchases.Receive; transfers: Deliveries.Receive; extras: Extras.Approve through `ApplyKitchenApprovalScope`, never
+  the caller's own; the fund: Costing.View with a named kitchen; a line in production over 2 hours: Production.Produce). `Key`
+  changes when the facts change (the web hides a dismissed key until then). Text is Arabic (`KitchenLabels`), no ids.
+- **"Produced" = run servings by `EndAtUtc`** (KPW's finish still writes one run per line) - recorded deviation from the plan.
+- **The fund (B9):** the kitchen store's `FundId`, else the Kitchen fund, read only through `IKitchenFundReader`
+  (`GetFundAsync`, `GetSpendAsync`). Days of cover = balance ÷ the average daily spend of the last 14 days; low = balance ≤ 0
+  or cover < `Kitchen.FundWarnDays`. Spend split Materials / Labour / Gas / Other from the season's start (else 30 days back).
+- **Settings:** `Kitchen.MealCostTarget` ((none) or > 0) and `Kitchen.FundWarnDays` (1..365, default 10) in `inv.Settings`,
+  read through `IKitchenExtraSettingsReader.GetHomeAsync`.
+- **Kitchen POs are found through the kitchen's material requests' `PurchaseOrderId`** then `IPurchaseOrderDirectory.GetAsync`
+  - no new Inventory contract method (deviation: the plan named `ListOpenForWarehouseAsync`).
+- No new table, migration or permission (catalog 194). AMS0002: no pragma (every read goes through `ApplyKitchenScope` /
+  `ApplyKitchenApprovalScope` / `EnsureKitchenInScopeAsync`).

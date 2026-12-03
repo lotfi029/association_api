@@ -20416,3 +20416,18 @@ per serving. Meal batches: `UnitCost` = materials per serving + the line's other
 Proof `kv2 koc` KOC.7 (fresh cloud database): a 100-serving soup line with a 700 other cost - card `460 + 700 = 1160 →
 11.6/serving`, batch `4.6 + 7 = 11.6`, variance = actual total − estimated total per serving. `koc` 7/7, `kpw` 5/5, `kn`
 4/4; build -warnaserror, format check, resx check clean.
+
+## KH — the kitchen home and decisions (2026-12-03)
+
+`GET /api/kitchen/home` and `GET /api/kitchen/decisions` (see CLAUDE.md `## KH`). No migration, no permission (catalog 194).
+
+Proved live (cloud dev database), runner `kv2 kh` 5/5:
+- KH.1 a 100-serving soup line finished today: `producedToday` 100, `plannedToday` 120, 7 chart days ending today, the Active
+  season, the fund, 8 meal-cost weeks, 1 batch expiring in 24 h; without a kitchen: no fund, no season.
+- KH.2 a Cook: `costPerServing`, `mealCost`, `fund`, `pledged` null; figures still shown.
+- KH.3 unknown kitchen 404 on both routes; a date 30 days ahead answers today.
+- KH.4 decisions `FundLow/Danger, MealsExpiring/Danger, LineToFinish/Info`: severity order, actions, stable keys, no id in the text.
+- KH.5 the fund decision only with Costing.View; a Cook still gets the expiring batch and the line to finish.
+
+Deviations recorded: produced = run servings by `EndAtUtc`; kitchen POs found through material requests' `PurchaseOrderId`.
+Build `-warnaserror`, format check, resx check (Kitchen 160 codes, 0 missing), readiness-lock check clean.

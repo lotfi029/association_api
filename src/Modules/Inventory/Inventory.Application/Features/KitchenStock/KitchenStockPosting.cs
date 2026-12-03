@@ -70,7 +70,7 @@ internal sealed class KitchenStockPosting(
         await ReadDb.Warehouses.AsNoTracking()
             .Where(w => w.KitchenId == kitchenId)
             .OrderByDescending(w => w.IsActive).ThenBy(w => w.CreatedAtUtc)
-            .Select(w => new KitchenStoreInfo(w.Id, w.Code, w.NameAr, w.IsActive, w.RequireReceiving))
+            .Select(w => new KitchenStoreInfo(w.Id, w.Code, w.NameAr, w.IsActive, w.RequireReceiving, w.FundId))
             .FirstOrDefaultAsync(ct);
 #pragma warning restore AMS0002
 
