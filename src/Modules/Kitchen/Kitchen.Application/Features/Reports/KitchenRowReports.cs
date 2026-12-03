@@ -65,17 +65,19 @@ internal sealed class GetMealWasteReportHandler(KitchenDbContext db, IKitchenCon
             where (kitchen == null || w.KitchenId == kitchen) && (season == null || w.SeasonId == season) && (meal == null || b.MealId == meal)
                 && (fromUtc == null || w.CreatedAtUtc >= fromUtc) && (toUtc == null || w.CreatedAtUtc < toUtc)
             orderby w.CreatedAtUtc descending, w.Id
-            select new { w.Id, w.Number, w.KitchenId, w.CreatedAtUtc, b.MealId, Batch = b.Number, LineId = w.ProductionLineId, w.Quantity, w.Reason, b.UnitCost, w.Notes };
+            select new { w.Id, w.Number, w.KitchenId, w.CreatedAtUtc, b.MealId, Batch = b.Number, LineId = w.ProductionLineId, w.Quantity, w.Reason, b.UnitCost, BatchLine = b.ProductionLineId, w.Notes };
         var page = await query.ToPagedListAsync(q.Page, q.PageSize, ct);
 
         bool money = CostVisibility.Visible(currentUser);
         Dictionary<Guid, string> kitchens = await RowReportNames.KitchensAsync(db, page.Select(x => x.KitchenId), ct);
         Dictionary<Guid, string> lines = await RowReportNames.LinesAsync(db, kitchenContext, page.Select(x => x.LineId), ct);
         Dictionary<Guid, string> meals = await ReportFilters.MealNamesAsync(db, page.Select(x => x.MealId), ct);
+        // Owner (2026-12-03): a wasted meal is valued at its full cost - materials + the line's other costs per serving.
+        Dictionary<Guid, decimal> otherPer = money ? await Production.LineOtherCosts.PerProducedServingAsync(db, [.. page.Select(x => x.BatchLine)], ct) : [];
         List<MealWasteReportRow> rows = [.. page.Select(x => new MealWasteReportRow(
             x.Id, x.Number, x.KitchenId, kitchens.GetValueOrDefault(x.KitchenId), ReportFilters.LocalDate(x.CreatedAtUtc), x.MealId, meals.GetValueOrDefault(x.MealId),
             x.Batch, x.LineId is Guid l ? lines.GetValueOrDefault(l) : null, x.Quantity, x.Reason.ToString(),
-            ReportFilters.Money(money, x.UnitCost is decimal c ? decimal.Round(c * x.Quantity, 2) : null), x.Notes))];
+            ReportFilters.Money(money, Production.LineOtherCosts.BatchUnitCost(x.UnitCost, otherPer.GetValueOrDefault(x.BatchLine)) is decimal c ? decimal.Round(c * x.Quantity, 2) : null), x.Notes))];
         return Result.Success<IReadOnlyList<MealWasteReportRow>>(new PagedList<MealWasteReportRow>(rows, page.TotalCount));
     }
 }

@@ -25,7 +25,7 @@ internal static class CostVisibility
         Lines = [.. r.Lines.Select(x => x with { Rate = null })],
     };
 
-    public static MealBatchSummary Redact(MealBatchSummary b, bool visible) => visible ? b : b with { UnitCost = null };
+    public static MealBatchSummary Redact(MealBatchSummary b, bool visible) => visible ? b : b with { UnitCost = null, MaterialsUnitCost = null, OtherUnitCost = null };
 
     public static KitchenStoreItem Redact(KitchenStoreItem i, bool visible) => visible ? i : i with { Rate = null, Value = null };
 

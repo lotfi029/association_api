@@ -20392,3 +20392,13 @@ Live proofs (`node scripts/kproof/kv2/run.mjs koc`, 6/6):
 
 Deviation from the plan, recorded: costs may be added and edited after production (labour is often known later); only a
 cancelled request refuses them. The frozen sheet keeps materials; other costs are overlaid live.
+
+## KMC — the meal cost includes other costs (2026-12-03)
+
+Line card: `EstTotalCost`, `EstTotalPerServing`, `ActualTotalPerServing` (materials + other); `Variance` compares the totals
+per serving. Meal batches: `UnitCost` = materials per serving + the line's other costs ÷ produced servings, on read
+(`MaterialsUnitCost`, `OtherUnitCost` beside it); expiry and meal-waste reports value batches the same way.
+
+Proof `kv2 koc` KOC.7 (fresh cloud database): a 100-serving soup line with a 700 other cost - card `460 + 700 = 1160 →
+11.6/serving`, batch `4.6 + 7 = 11.6`, variance = actual total − estimated total per serving. `koc` 7/7, `kpw` 5/5, `kn`
+4/4; build -warnaserror, format check, resx check clean.

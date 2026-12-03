@@ -34,13 +34,16 @@ internal static class MealOutReads
         List<Guid> lines = [.. rows.Select(b => b.ProductionLineId).Distinct()];
         Dictionary<Guid, string> lineNumbers = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(l => lines.Contains(l.Id))
             .ToDictionaryAsync(l => l.Id, l => l.Number, ct);
+        Dictionary<Guid, decimal> otherPer = await Production.LineOtherCosts.PerProducedServingAsync(db, lines, ct);
         return [.. rows.OrderBy(b => b.UseByUtc).ThenBy(b => b.Number).Select(b =>
         {
             int w = wasted.GetValueOrDefault(b.Id);
+            decimal o = otherPer.GetValueOrDefault(b.ProductionLineId);
             return new MealBatchSummary(
                 b.Id, b.Number, b.KitchenId, b.SeasonId, b.MealId, mealNames.GetValueOrDefault(b.MealId), b.ProductionLineId, lineNumbers.GetValueOrDefault(b.ProductionLineId),
-                b.RequestId, b.SponsorSupplierId, b.ProducedAtUtc, b.UseByUtc, b.ProducedQty, b.ProducedQty - b.RemainingQty - w, w, b.RemainingQty, b.UnitCost,
-                b.StatusAt(nowUtc), decimal.Round(Math.Max(0, (decimal)(b.UseByUtc - nowUtc).TotalHours), 2));
+                b.RequestId, b.SponsorSupplierId, b.ProducedAtUtc, b.UseByUtc, b.ProducedQty, b.ProducedQty - b.RemainingQty - w, w, b.RemainingQty,
+                Production.LineOtherCosts.BatchUnitCost(b.UnitCost, o), b.StatusAt(nowUtc), decimal.Round(Math.Max(0, (decimal)(b.UseByUtc - nowUtc).TotalHours), 2),
+                b.UnitCost, o);
         })];
     }
 

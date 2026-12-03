@@ -6157,3 +6157,17 @@ Owner request (2026-12-02). Reverses the KW2 AF-K3 "kept declared" decision for 
   on save with 23514 → 500. Migration `KPWLineStatusInProduction` makes it 1..11; proof `kv2 kpw` KPW.4 starts and finishes
   a line. **A new enum value on a column with a range CHECK widens that CHECK in the same change** (grep `HasCheckConstraint`
   for the column), and a proof exercises the new value end to end.
+
+### KMC (the meal cost includes other costs everywhere)
+
+Owner request (2026-12-03): one «تكلفة الوجبة» card, and every meal cost includes the line's other costs. Proof `kv2 koc` KOC.7.
+
+- **The line card:** `LineCardCost` appends `EstTotalCost` (estimate + other), `EstTotalPerServing` (÷ planned) and
+  `ActualTotalPerServing` ((materials + other) ÷ produced); `Variance` = actual total per serving − estimated total per
+  serving. `ActualCost` / `EstCost` / `*PerServing` stay materials only.
+- **A meal batch's cost per serving is computed on read:** stored `MealBatch.UnitCost` (materials, recorded at finish) +
+  the line's other costs ÷ the line's produced servings (`LineOtherCosts.PerProducedServingAsync` / `BatchUnitCost`), so a
+  cost added later (labour) still counts. `MealBatchSummary` appends `MaterialsUnitCost`, `OtherUnitCost`. The expiry and
+  meal-waste reports value batches the same way. **A new read that values a meal batch uses `BatchUnitCost`.**
+- **AMS0002:** Kitchen non-handler list + one statement in `LineOtherCosts.PerProducedServingAsync` (produced servings of
+  line ids the caller read through `ApplyKitchenScope`).

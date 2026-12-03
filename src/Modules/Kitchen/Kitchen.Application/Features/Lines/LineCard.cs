@@ -153,9 +153,23 @@ internal sealed class GetProductionLineCardHandler(
         decimal other = (await Production.LineOtherCosts.ReadAsync(db, [card.Line.Id], ct)).GetValueOrDefault(card.Line.Id);
         decimal materials = card.Cost.ActualCost ?? 0;
         (decimal? per, bool estimated) = Production.LineOtherCosts.PerServing(materials, other, card.ProducedServings, card.Cost.EstCost, card.PlannedServings);
+        // Owner (2026-12-03): the estimate, the actual and «الفرق» all include the line's other costs, so they compare like for like.
+        decimal? estTotal = card.Cost.EstCost is { } est ? decimal.Round(est + other, 2) : other > 0 ? other : null;
+        decimal? estPer = estTotal is { } et && card.PlannedServings > 0 ? decimal.Round(et / card.PlannedServings, 4) : null;
+        decimal? actualPer = card.ProducedServings > 0 ? decimal.Round((materials + other) / card.ProducedServings, 4) : null;
         return card with
         {
-            Cost = card.Cost with { OtherCost = other, TotalCost = decimal.Round(materials + other, 2), TotalPerServing = per, PerServingEstimated = estimated },
+            Cost = card.Cost with
+            {
+                OtherCost = other,
+                TotalCost = decimal.Round(materials + other, 2),
+                TotalPerServing = per,
+                PerServingEstimated = estimated,
+                EstTotalCost = estTotal,
+                EstTotalPerServing = estPer,
+                ActualTotalPerServing = actualPer,
+                Variance = actualPer is { } ap && estPer is { } ep ? ap - ep : null,
+            },
         };
     }
 }
