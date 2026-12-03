@@ -6151,6 +6151,13 @@ Owner request (2026-12-02). Reverses the KW2 AF-K3 "kept declared" decision for 
   `Costing.Manage` and `Reports.Export` do gate routes now.
 - **Counts:** catalog **197** (Kitchen 63); Admin 197, KitchenManager 56, Cook 25, InventoryManager 74. Proof `kv2 kpw` KPC.1.
 
+### KPW-FIX (the start 500)
+
+- **`InProduction = 11` shipped without widening `CK_ProductionLines_Status` (1..10)**, so «إنتاج» (line and request) failed
+  on save with 23514 → 500. Migration `KPWLineStatusInProduction` makes it 1..11; proof `kv2 kpw` KPW.4 starts and finishes
+  a line. **A new enum value on a column with a range CHECK widens that CHECK in the same change** (grep `HasCheckConstraint`
+  for the column), and a proof exercises the new value end to end.
+
 ### KST (kitchen staff removed)
 
 Owner request (2026-12-03): every holder of a kitchen permission works in every kitchen. Branch

@@ -77,6 +77,27 @@ export default async function kpw(admin) {
     // No price for the materials yet: the meal cost per serving stays unknown (null), never the other costs alone.
     ok(card.cost.totalPerServing === null || card.cost.totalPerServing >= 300 / 30, 'per serving includes other costs');
   });
+  await s.proof('KPW.4', 'a ready line starts («قيد الإنتاج», status 11 - the CHECK allows it) and finishes; «إنتاج الكل» with none ready is 409', async () => {
+    eq(sql1(`select pg_get_constraintdef(oid) from pg_constraint where conname='CK_ProductionLines_Status'`), 'CHECK ((("Status" >= 1) AND ("Status" <= 11)))', 'the CHECK takes 11');
+    const w = await world(admin);
+    const m = await acceptanceMeals(admin, w);
+    const req = (await api('POST', '/api/kitchen/production-requests', admin, {
+      kitchenId: w.kitchenId, seasonId: null, sponsorSupplierId: null, requestedOn: null, periodFrom: null, periodTo: null, responsibleEmployeeId: null,
+      notes: 'KPROOF KPW', nameAr: `KPROOF KPW start ${w.t}`, lines: [{ ...line(m.lentilSoup.id, 100), plannedDate: addDays(0) }],
+    })).id;
+    await api('POST', `/api/kitchen/production-requests/${req}/approve?supply=false`, admin, {});
+    const soup = (await api('GET', `/api/kitchen/production-requests/${req}`, admin)).lines[0].id;
+    const mr = await api('POST', '/api/kitchen/dev/line-transfer', admin, { lineId: soup, sourceWarehouseId: w.main });
+    await api('POST', `/api/inventory/stock-transfers/${mr.transferDocumentId}/dispatch`, admin, {});
+    await api('POST', `/api/kitchen/transfers/${mr.transferDocumentId}/receive`, admin, { lines: null, shortfallReason: null });
+    eq((await api('GET', `/api/kitchen/production-lines/${soup}`, admin)).line.status, 'Ready', 'ready before start');
+    const started = await api('POST', `/api/kitchen/production-lines/${soup}/start`, admin, {});
+    eq(started.status, 'InProduction', 'started');
+    eq(sql1(`select "Status" from kit."ProductionLines" where "Id"='${soup}'`), '11', 'stored as 11');
+    await api('POST', `/api/kitchen/production-requests/${req}/start`, admin, {}, [409]);
+    const done = await api('POST', `/api/kitchen/production-lines/${soup}/finish`, admin, { servings: 100, ingredients: null, notes: 'KPROOF' });
+    eq(done.status, 'Produced', 'finished');
+  });
   await s.proof('KPC.1', 'the four kitchen permissions that gated nothing are gone from the catalog and from every permission table', async () => {
     const gone = ['Kitchen.MaterialRequests.Create', 'Kitchen.MaterialRequests.Reject', 'Kitchen.MaterialReturns.Create', 'Kitchen.MaterialReturns.Cancel'];
     const catalog = await api('GET', '/api/permissions/catalog', admin);
