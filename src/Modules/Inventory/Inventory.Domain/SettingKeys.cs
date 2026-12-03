@@ -27,6 +27,14 @@ internal static class SettingKeys
     /// <summary>KX: ... or above this percentage of the order's planned material cost. Category <c>Kitchen</c>; 0..100.</summary>
     public const string KitchenExtraApprovalPercent = "Kitchen.ExtraApprovalPercent";
 
+    /// <summary>KH (kitchen home): the target cost per serving (EGP) the dashboard compares against. Category
+    /// <c>Kitchen</c>; <c>(none)</c> (no target) or a decimal 0..1e9.</summary>
+    public const string KitchenMealCostTarget = "Kitchen.MealCostTarget";
+
+    /// <summary>KH: the kitchen fund is «low» when its balance covers fewer than this many days of average spend.
+    /// Category <c>Kitchen</c>; 1..365.</summary>
+    public const string KitchenFundWarnDays = "Kitchen.FundWarnDays";
+
     /// <summary>LR (D8): a Fixed lending's default period in days (a product's <c>DefaultLoanDays</c> overrides it). Category
     /// <c>Lending</c>.</summary>
     public const string LendingDefaultPeriodDays = "Lending.DefaultPeriodDays";

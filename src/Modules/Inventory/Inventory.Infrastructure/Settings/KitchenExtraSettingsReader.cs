@@ -14,4 +14,13 @@ internal sealed class KitchenExtraSettingsReader(InventoryDbContext db) : IKitch
         new(
             await InventorySettingsReader.GetDecimalAsync(db, SettingKeys.KitchenExtraApprovalLimit, DefaultLimit, ct),
             await InventorySettingsReader.GetDecimalAsync(db, SettingKeys.KitchenExtraApprovalPercent, DefaultPercent, ct));
+
+    public const int DefaultFundWarnDays = 10;
+
+    public async Task<KitchenHomeSettings> GetHomeAsync(CancellationToken ct = default)
+    {
+        decimal target = await InventorySettingsReader.GetDecimalAsync(db, SettingKeys.KitchenMealCostTarget, -1m, ct);
+        int days = await InventorySettingsReader.GetIntAsync(db, SettingKeys.KitchenFundWarnDays, DefaultFundWarnDays, ct);
+        return new KitchenHomeSettings(target >= 0 ? target : null, days is >= 1 and <= 365 ? days : DefaultFundWarnDays);
+    }
 }

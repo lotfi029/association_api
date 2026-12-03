@@ -28,7 +28,14 @@ public interface IPurchaseOrderDirectory
     /// <summary>KPW: what each purchase order orders and has received per item, in stock units (line quantity × the frozen
     /// factor) - a line removed from a Draft PO is no longer on its way to the kitchen.</summary>
     Task<IReadOnlyList<PurchaseOrderItemTotal>> GetItemTotalsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    /// <summary>KH: the open purchase orders (<see cref="PurchaseOrderStatuses.Open"/>) of the given kitchens - into one of
+    /// their stores, or raised by the kitchen (<c>SourceKitchenId</c>) - whoever made them. Null = every kitchen. Each row
+    /// names its kitchen (the store's, else the source kitchen).</summary>
+    Task<IReadOnlyList<KitchenOpenPurchaseOrder>> ListOpenForKitchensAsync(IReadOnlyCollection<Guid>? kitchenIds, CancellationToken ct = default);
 }
+
+public sealed record KitchenOpenPurchaseOrder(Guid KitchenId, PurchaseOrderRef Order);
 
 public sealed record PurchaseOrderItemTotal(Guid PurchaseOrderId, Guid ItemId, decimal Ordered, decimal Received);
 

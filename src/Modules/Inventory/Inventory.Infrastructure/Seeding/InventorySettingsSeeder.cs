@@ -42,6 +42,11 @@ internal static class InventorySettingsSeeder
                 "Kitchen extra materials: an extra worth more than this (EGP) needs approval by Kitchen.Extras.Approve (FR-017.7)."),
             (SettingKeys.KitchenExtraApprovalPercent, "10",
                 "Kitchen extra materials: an extra worth more than this percentage of the order's planned material cost needs approval (FR-017.7)."),
+            // KH: the kitchen home's meal cost target and fund warning.
+            (SettingKeys.KitchenMealCostTarget, "(none)",
+                "Kitchen home: the target cost per serving (EGP) the meal cost chart compares against; (none) = no target."),
+            (SettingKeys.KitchenFundWarnDays, "10",
+                "Kitchen home: warn when the kitchen fund's balance covers fewer than this many days of average spend."),
         })
         {
             if (!await db.Settings.AnyAsync(s => s.Key == key, ct))

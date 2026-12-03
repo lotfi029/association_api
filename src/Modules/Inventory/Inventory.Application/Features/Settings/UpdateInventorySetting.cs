@@ -70,6 +70,16 @@ internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurr
             SettingKeys.KitchenExtraApprovalPercent => decimal.TryParse(command.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal percent) && percent is >= 0 and <= 100
                 ? (Result.Success(), percent.ToString(CultureInfo.InvariantCulture))
                 : (Result.Failure(SettingErrors.InvalidValue), null),
+            // KH: the kitchen home - a cost target ((none) or a decimal 0..1e9) and the fund warning in days (1..365).
+            SettingKeys.KitchenMealCostTarget => command.Value == "(none)"
+                ? (Result.Success(), "(none)")
+                : decimal.TryParse(command.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal target) && target is >= 0 and <= 1_000_000_000
+                    ? (Result.Success(), target.ToString(CultureInfo.InvariantCulture))
+                    : (Result.Failure(SettingErrors.InvalidValue), null),
+            SettingKeys.KitchenFundWarnDays =>
+                int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int warnDays) && warnDays is >= 1 and <= 365
+                    ? (Result.Success(), warnDays.ToString(CultureInfo.InvariantCulture))
+                    : (Result.Failure(SettingErrors.InvalidValue), null),
             // LR (D4, D8): the lending settings.
             SettingKeys.LendingDefaultPeriodDays or SettingKeys.LendingOpenFollowUpDays =>
                 int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int lendingDays) && lendingDays is >= 1 and <= 3650

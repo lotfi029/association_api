@@ -91,7 +91,7 @@ public sealed record KitchenPostedDoc(Guid DocumentId, string Number, string Sta
 /// <summary>One posted line: quantity (stock units), the V3 valuation rate and value; <see cref="SentQty"/> for a transfer.</summary>
 public sealed record KitchenPostedLine(Guid DocumentLineId, Guid ItemId, decimal Qty, decimal Rate, decimal Value, decimal? SentQty);
 
-public sealed record KitchenStoreInfo(Guid WarehouseId, string Code, string NameAr, bool IsActive, bool RequireReceiving);
+public sealed record KitchenStoreInfo(Guid WarehouseId, string Code, string NameAr, bool IsActive, bool RequireReceiving, Guid? FundId = null);
 
 public sealed record KitchenStoreBalance(Guid ItemId, decimal Qty, decimal Rate, decimal Value);
 
