@@ -20,8 +20,9 @@ internal static class SpnRules
 
     public static void Record(
         BeneficiariesDbContext db, SpnSubject subject, Guid subjectId, Guid? sponsorshipId, Guid? familyId, string kind, string? noteAr,
-        Guid? employeeId, TimeProvider timeProvider) =>
-        db.SpnEvents.Add(SpnEvent.Record(subject, subjectId, sponsorshipId, familyId, kind, noteAr, employeeId, timeProvider.GetUtcNow().UtcDateTime));
+        Guid? employeeId, TimeProvider timeProvider, Guid? recipientSupplierId = null) =>
+        db.SpnEvents.Add(SpnEvent.Record(
+            subject, subjectId, sponsorshipId, familyId, kind, noteAr, employeeId, timeProvider.GetUtcNow().UtcDateTime, recipientSupplierId));
 
     public static async Task<SponsorEngineSettings> SettingsAsync(BeneficiariesDbContext db, CancellationToken ct) =>
         await db.SponsorSettings.FirstOrDefaultAsync(s => s.Id == SponsorEngineSettings.RowId, ct) ?? SponsorEngineSettings.Default();

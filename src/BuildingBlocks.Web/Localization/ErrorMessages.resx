@@ -3271,4 +3271,25 @@
   <data name="Supplier.SystemLocked" xml:space="preserve">
     <value>لا يُعطَّل مورد «الجمعية» ولا يتغيّر نوعه.</value>
   </data>
+  <data name="Spn.RecipientRequired" xml:space="preserve">
+    <value>اختر لمن الاحتياج: أسرة أو كفيل، وليس الاثنين.</value>
+  </data>
+  <data name="Spn.RecipientSupplierNotFound" xml:space="preserve">
+    <value>الكفيل الذي يخصه الاحتياج غير موجود.</value>
+  </data>
+  <data name="Spn.RecipientSupplierInactive" xml:space="preserve">
+    <value>الكفيل الذي يخصه الاحتياج غير نشط.</value>
+  </data>
+  <data name="Spn.RecipientSupplierVendor" xml:space="preserve">
+    <value>لا يُسجَّل احتياج لمورد، بل لمتبرع أو كفيل فقط.</value>
+  </data>
+  <data name="Spn.SelfSponsorship" xml:space="preserve">
+    <value>لا يكفل الكفيل احتياجًا يخصه هو.</value>
+  </data>
+  <data name="Spn.SponsorRecipientNoPerson" xml:space="preserve">
+    <value>احتياج الكفيل لا يحدد فردًا ولا بند احتياج.</value>
+  </data>
+  <data name="Issue.SponsorNotAvailable" xml:space="preserve">
+    <value>الصرف لكفيل يتم من أمر صرف الكفالة فقط.</value>
+  </data>
 </root>

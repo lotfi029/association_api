@@ -98,6 +98,9 @@ internal sealed class SpnEvent
     public Guid SubjectId { get; private set; }
     public Guid? SponsorshipId { get; private set; }
     public Guid? FamilyId { get; private set; }
+
+    /// <summary>SPN-R: the sponsor a sponsor need is for.</summary>
+    public Guid? RecipientSupplierId { get; private set; }
     public string Kind { get; private set; } = null!;
     public string? NoteAr { get; private set; }
     public Guid? EmployeeId { get; private set; }
@@ -105,7 +108,7 @@ internal sealed class SpnEvent
 
     public static SpnEvent Record(
         SpnSubject subject, Guid subjectId, Guid? sponsorshipId, Guid? familyId, string kind, string? noteAr, Guid? employeeId,
-        DateTime atUtc) =>
+        DateTime atUtc, Guid? recipientSupplierId = null) =>
         new()
         {
             Id = Guid.CreateVersion7(),
@@ -113,6 +116,7 @@ internal sealed class SpnEvent
             SubjectId = subjectId,
             SponsorshipId = sponsorshipId,
             FamilyId = familyId,
+            RecipientSupplierId = recipientSupplierId,
             Kind = kind,
             NoteAr = noteAr is { Length: > 500 } ? noteAr[..500] : noteAr,
             EmployeeId = employeeId,

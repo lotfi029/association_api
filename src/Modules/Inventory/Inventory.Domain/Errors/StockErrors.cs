@@ -60,6 +60,7 @@ internal static class StockErrors
     public static readonly Error IssueFamilyNotFound = Error.BadRequest("Issue.FamilyNotFound", "The family was not found.");
     public static readonly Error IssueFamilyInactive = Error.BadRequest("Family.Inactive", "The family is inactive.");
     public static readonly Error IssueBeneficiaryNotInFamily = Error.BadRequest("Issue.BeneficiaryNotInFamily", "The person is not a member of this family.");
+    public static readonly Error IssueSponsorNotAvailable = Error.BadRequest("Issue.SponsorNotAvailable", "An issue to a sponsor is created only from a sponsorship order.");
     public static readonly Error IssueKitchenNotAvailable = Error.BadRequest("Issue.KitchenNotAvailable", "Issuing to a kitchen is not available yet.");
 
     /// <summary>KV2 (ADR-KV2-1): a kitchen waste / consumption asks for more than the kitchen store holds (item, needed, available).</summary>

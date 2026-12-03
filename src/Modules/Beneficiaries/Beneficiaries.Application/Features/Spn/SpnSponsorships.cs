@@ -177,6 +177,14 @@ internal static class SpnMembers
             return SponsorErrors.DirectNeedsOneSponsor;
         }
 
+        // SPN-R (A2): a sponsor never sponsors a need that is for himself.
+        bool isRecipient = await db.NeedAssignments.AnyAsync(
+            a => a.SponsorshipId == sponsorship.Id && a.Status == AssignmentStatus.Active && a.RecipientSupplierId == input.SupplierId, ct);
+        if (isRecipient)
+        {
+            return SponsorErrors.SelfSponsorship;
+        }
+
         if (share == MemberShare.Fixed)
         {
             if (input.Amount is null || input.DurationTypeId is null)
@@ -316,7 +324,7 @@ internal sealed class UpdateSpnSponsorshipHandler(BeneficiariesDbContext db, IFu
         if (command.TargetFamilies is { } target)
         {
             int families = await db.NeedAssignments.Where(a => a.SponsorshipId == command.Id && a.Status == AssignmentStatus.Active)
-                .Select(a => a.FamilyId).Distinct().CountAsync(ct);
+                .Select(a => a.FamilyId ?? a.RecipientSupplierId).Distinct().CountAsync(ct);
             if (target < families)
             {
                 return SponsorErrors.TargetReached;
@@ -646,17 +654,25 @@ internal sealed class AssignSpnNeedHandler(BeneficiariesDbContext db, ICurrentUs
 
         if (sponsorship.TargetFamilies is { } target)
         {
-            List<Guid> families = await db.NeedAssignments.Where(a => a.SponsorshipId == sponsorship.Id && a.Status == AssignmentStatus.Active)
-                .Select(a => a.FamilyId).Distinct().ToListAsync(ct);
-            if (!families.Contains(need.FamilyId) && families.Count >= target)
+            // SPN-R: a sponsor recipient counts as one, like a family.
+            List<Guid?> recipients = await db.NeedAssignments.Where(a => a.SponsorshipId == sponsorship.Id && a.Status == AssignmentStatus.Active)
+                .Select(a => a.FamilyId ?? a.RecipientSupplierId).Distinct().ToListAsync(ct);
+            Guid? key = need.FamilyId ?? need.RecipientSupplierId;
+            if (!recipients.Contains(key) && recipients.Count >= target)
             {
                 return SponsorErrors.TargetReached;
             }
         }
 
+        // SPN-R (A2): no member of this sponsorship may be the need's recipient.
+        if (need.RecipientSupplierId is { } recipientSupplier && members.Any(m => m.SupplierId == recipientSupplier))
+        {
+            return SponsorErrors.SelfSponsorship;
+        }
+
         Guid employee = SpnRules.Employee(currentUser);
         Result<NeedAssignment> created = NeedAssignment.Create(
-            need.Id, sponsorship.Id, need.FamilyId, memberId, command.FromDate, AssignmentSource.File, employee);
+            need.Id, sponsorship.Id, need.FamilyId, need.RecipientSupplierId, memberId, command.FromDate, AssignmentSource.File, employee);
         if (created.IsFailure)
         {
             return created.Error;
@@ -665,8 +681,8 @@ internal sealed class AssignSpnNeedHandler(BeneficiariesDbContext db, ICurrentUs
         db.NeedAssignments.Add(created.Value!);
         need.MarkSponsored(true);
         SpnRules.Record(db, SpnSubject.Assignment, created.Value!.Id, sponsorship.Id, need.FamilyId, "assigned",
-            $"خُصّص الاحتياج {need.Number} للكفالة {sponsorship.Number}", employee, timeProvider);
-        SpnRules.Record(db, SpnSubject.Need, need.Id, sponsorship.Id, need.FamilyId, "sponsored", $"كُفل عبر {sponsorship.Number}", employee, timeProvider);
+            $"خُصّص الاحتياج {need.Number} للكفالة {sponsorship.Number}", employee, timeProvider, need.RecipientSupplierId);
+        SpnRules.Record(db, SpnSubject.Need, need.Id, sponsorship.Id, need.FamilyId, "sponsored", $"كُفل عبر {sponsorship.Number}", employee, timeProvider, need.RecipientSupplierId);
         await db.SaveChangesAsync(ct);
         return created.Value.Id;
     }
@@ -715,6 +731,11 @@ internal sealed class ReassignSpnNeedHandler(BeneficiariesDbContext db, ICurrent
             {
                 return SponsorErrors.MemberNotResponsible;
             }
+
+            if (assignment.RecipientSupplierId == target.SupplierId)
+            {
+                return SponsorErrors.SelfSponsorship;
+            }
         }
 
         if (assignment.MemberId == command.MemberId)
@@ -735,7 +756,7 @@ internal sealed class ReassignSpnNeedHandler(BeneficiariesDbContext db, ICurrent
                 return moved;
             }
 
-            SpnRules.Record(db, SpnSubject.Assignment, assignment.Id, assignment.SponsorshipId, assignment.FamilyId, "reassigned", word, employee, timeProvider);
+            SpnRules.Record(db, SpnSubject.Assignment, assignment.Id, assignment.SponsorshipId, assignment.FamilyId, "reassigned", word, employee, timeProvider, assignment.RecipientSupplierId);
             await db.SaveChangesAsync(ct);
             return Result.Success();
         }
@@ -747,18 +768,18 @@ internal sealed class ReassignSpnNeedHandler(BeneficiariesDbContext db, ICurrent
         }
 
         SpnRules.Record(db, SpnSubject.Assignment, assignment.Id, assignment.SponsorshipId, assignment.FamilyId, "ended",
-            "انتهى التخصيص بنقل المسؤولية", employee, timeProvider);
+            "انتهى التخصيص بنقل المسؤولية", employee, timeProvider, assignment.RecipientSupplierId);
         await db.SaveChangesAsync(ct); // the live-assignment index allows one live row per need
 
         Result<NeedAssignment> next = NeedAssignment.Create(
-            assignment.NeedId, assignment.SponsorshipId, assignment.FamilyId, command.MemberId, today, assignment.Source, employee);
+            assignment.NeedId, assignment.SponsorshipId, assignment.FamilyId, assignment.RecipientSupplierId, command.MemberId, today, assignment.Source, employee);
         if (next.IsFailure)
         {
             return next.Error;
         }
 
         db.NeedAssignments.Add(next.Value!);
-        SpnRules.Record(db, SpnSubject.Assignment, next.Value!.Id, assignment.SponsorshipId, assignment.FamilyId, "reassigned", word, employee, timeProvider);
+        SpnRules.Record(db, SpnSubject.Assignment, next.Value!.Id, assignment.SponsorshipId, assignment.FamilyId, "reassigned", word, employee, timeProvider, assignment.RecipientSupplierId);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -809,13 +830,13 @@ internal static class SpnSponsorshipReads
 
         Guid[] ids = [.. rows.Select(s => s.Id)];
         var live = await db.NeedAssignments.AsNoTracking().Where(a => ids.Contains(a.SponsorshipId) && a.Status == AssignmentStatus.Active)
-            .Select(a => new { a.SponsorshipId, a.FamilyId }).ToListAsync(ct);
+            .Select(a => new { a.SponsorshipId, Key = a.FamilyId ?? a.RecipientSupplierId }).ToListAsync(ct);
         var members = await db.SponsorshipMembers.AsNoTracking().Where(m => ids.Contains(m.SponsorshipId) && m.Status == MemberStatus.Active)
             .Select(m => new { m.SponsorshipId, m.SupplierId }).ToListAsync(ct);
         var names = (await suppliers.GetAsync([.. members.Select(m => m.SupplierId).Distinct()], ct))
             .ToDictionary(s => s.Id, s => s.NameAr);
         var fundNames = (await funds.GetAsync([.. rows.Select(s => s.FundId).Distinct()], ct)).ToDictionary(f => f.Id, f => f.NameAr);
-        ILookup<Guid, Guid> familiesOf = live.ToLookup(a => a.SponsorshipId, a => a.FamilyId);
+        ILookup<Guid, Guid?> familiesOf = live.ToLookup(a => a.SponsorshipId, a => a.Key);
         ILookup<Guid, Guid> sponsorsOf = members.ToLookup(m => m.SponsorshipId, m => m.SupplierId);
 
         return [.. rows.Select(s =>
@@ -843,6 +864,11 @@ internal sealed class GetSpnSponsorshipsHandler(BeneficiariesDbContext db, IFund
         if (query.Status is not null && SpnRules.TryParse(query.Status, out SponsorshipStatus status))
         {
             rows = rows.Where(s => s.Status == status);
+        }
+
+        if (query.RecipientSupplierId is { } recipient)
+        {
+            rows = rows.Where(s => db.NeedAssignments.Any(a => a.SponsorshipId == s.Id && a.RecipientSupplierId == recipient));
         }
 
         if (query.FundId is { } fundId)

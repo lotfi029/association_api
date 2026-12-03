@@ -87,4 +87,12 @@ internal static class SponsorErrors
     public static readonly Error ExportNotPermitted = Error.Forbidden("Report.ExportNotPermitted", "You do not hold permission to export this report.");
     public static readonly Error FamilyHasSponsorNeeds = Error.Conflict("Spn.FamilyHasSponsorNeeds", "The family has sponsorship needs.");
     public static readonly Error FamilyHasLiveAssignments = Error.Conflict("Spn.FamilyHasLiveAssignments", "The family has needs assigned to a sponsorship - end them first.");
+
+    // SPN-R: a need for a sponsor.
+    public static readonly Error RecipientRequired = Error.BadRequest("Spn.RecipientRequired", "Choose who the need is for: a family or a sponsor, not both.");
+    public static readonly Error RecipientSupplierNotFound = Error.NotFound("Spn.RecipientSupplierNotFound", "The sponsor the need is for was not found.");
+    public static readonly Error RecipientSupplierInactive = Error.Conflict("Spn.RecipientSupplierInactive", "The sponsor the need is for is inactive.");
+    public static readonly Error RecipientSupplierVendor = Error.Conflict("Spn.RecipientSupplierVendor", "A need can't be for a vendor - only for a donor or sponsor.");
+    public static readonly Error SelfSponsorship = Error.Conflict("Spn.SelfSponsorship", "A sponsor can't sponsor a need that is for himself.");
+    public static readonly Error SponsorRecipientNoPerson = Error.BadRequest("Spn.SponsorRecipientNoPerson", "A need for a sponsor has no person and no need line.");
 }

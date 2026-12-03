@@ -246,7 +246,10 @@ internal sealed class OrderLine : Entity, IAuditable
     public Guid AssignmentId { get; private set; }
     public Guid NeedId { get; private set; }
     public Guid SponsorshipId { get; private set; }
-    public Guid FamilyId { get; private set; }
+
+    /// <summary>The need's recipient, copied (SPN-R): a family, or a sponsor (<see cref="RecipientSupplierId"/>).</summary>
+    public Guid? FamilyId { get; private set; }
+    public Guid? RecipientSupplierId { get; private set; }
     public Guid? BeneficiaryId { get; private set; }
     public DateOnly DueDate { get; private set; }
     public decimal? Quantity { get; private set; }
@@ -266,12 +269,17 @@ internal sealed class OrderLine : Entity, IAuditable
     public DateTime? ConfirmedAtUtc { get; private set; }
 
     public static Result<OrderLine> Create(
-        Guid orderId, Guid assignmentId, Guid needId, Guid sponsorshipId, Guid familyId, Guid? beneficiaryId, DateOnly dueDate, decimal? quantity,
-        Guid? itemId, Guid? warehouseId, decimal amount, FundedBy fundedBy, Guid? memberId)
+        Guid orderId, Guid assignmentId, Guid needId, Guid sponsorshipId, Guid? familyId, Guid? recipientSupplierId, Guid? beneficiaryId,
+        DateOnly dueDate, decimal? quantity, Guid? itemId, Guid? warehouseId, decimal amount, FundedBy fundedBy, Guid? memberId)
     {
-        if (orderId == Guid.Empty || assignmentId == Guid.Empty || needId == Guid.Empty || sponsorshipId == Guid.Empty || familyId == Guid.Empty)
+        if (orderId == Guid.Empty || assignmentId == Guid.Empty || needId == Guid.Empty || sponsorshipId == Guid.Empty)
         {
             return DomainErrors.IdRequired;
+        }
+
+        if (SponsorRecipient.Check(familyId, recipientSupplierId) is { IsFailure: true } recipient)
+        {
+            return recipient.Error;
         }
 
         if (!Enum.IsDefined(fundedBy) || amount < 0 || quantity is <= 0)
@@ -286,6 +294,7 @@ internal sealed class OrderLine : Entity, IAuditable
             NeedId = needId,
             SponsorshipId = sponsorshipId,
             FamilyId = familyId,
+            RecipientSupplierId = recipientSupplierId,
             BeneficiaryId = beneficiaryId,
             DueDate = dueDate,
             Quantity = quantity,

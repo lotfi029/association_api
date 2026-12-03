@@ -197,17 +197,16 @@ internal sealed class GetSpnSponsorshipReportHandler(
         Dictionary<Guid, SponsorNeed> needs = await SpnReportRules.NeedsAsync(
             db, inRange.Select(d => d.NeedId).Concat(spent.Select(x => (Guid?)x.Line.NeedId)), ct);
         HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(needLines, currentUser, [.. needs.Values], ct);
-        Dictionary<Guid, (string Number, string NameAr)> families = await SpnOrderReads.FamiliesAsync(db, needs.Values.Select(n => n.FamilyId), ct);
+        SpnRecipientNames recipients = await SpnRecipientNames.LoadAsync(db, suppliers, needs.Values.Select(n => (n.FamilyId, n.RecipientSupplierId)), ct);
         List<SpnReportNeedRow> needRows = [.. needs.Values.OrderBy(n => n.Number).Select(n =>
         {
             var lines = spent.Where(x => x.Line.NeedId == n.Id).ToList();
-            (string Number, string NameAr) family = families.GetValueOrDefault(n.FamilyId);
             return new SpnReportNeedRow(
-                n.FamilyId, family.Number ?? "—", family.NameAr ?? "—", n.Id, n.Number, hidden.Contains(n.Id) ? SpnReads.HiddenTitle : n.TitleAr,
+                n.FamilyId, recipients.FamilyNumber(n.FamilyId), recipients.FamilyName(n.FamilyId), n.Id, n.Number, hidden.Contains(n.Id) ? SpnReads.HiddenTitle : n.TitleAr,
                 n.Nature.ToString(), inRange.Where(d => d.NeedId == n.Id).Sum(d => d.Amount),
                 lines.Where(x => x.Kind == OrderKind.Cash).Sum(x => x.Line.Amount),
                 lines.Where(x => x.Kind == OrderKind.Goods).Sum(x => x.Line.Quantity ?? 0),
-                lines.Where(x => x.Kind == OrderKind.Goods).Sum(x => x.Line.Amount));
+                lines.Where(x => x.Kind == OrderKind.Goods).Sum(x => x.Line.Amount), recipients.Of(n.FamilyId, n.RecipientSupplierId));
         })];
 
         (decimal received, _, decimal fundSpent) = (await SpnFunds.FiguresAsync(db, [s.FundId], ct))[s.FundId];
@@ -434,7 +433,7 @@ internal sealed class GetSpnOverallReportHandler(
             n => n.Status == SponsorNeedStatus.Approved && !db.NeedAssignments.Any(a => a.NeedId == n.Id && a.Status == AssignmentStatus.Active));
         int unsponsoredCount = await unsponsored.CountAsync(ct);
         List<SponsorNeed> firstUnsponsored = await unsponsored.OrderBy(n => n.DueDate).ThenBy(n => n.Number).Take(50).ToListAsync(ct);
-        List<SpnNeedSummary> summaries = await SpnReads.NeedSummariesAsync(db, needLines, currentUser, firstUnsponsored, today, ct);
+        List<SpnNeedSummary> summaries = await SpnReads.NeedSummariesAsync(db, suppliers, needLines, currentUser, firstUnsponsored, today, ct);
 
         List<SpnDue> inRange = [.. dues.Where(d => d.Day >= from && d.Day <= to)];
         Guid[] fundIds = [.. sponsorships.Select(s => s.FundId).Distinct()];
@@ -533,14 +532,19 @@ internal sealed class GetSpnSponsorStatementHandler(
 
         Dictionary<Guid, SponsorNeed> needs = await SpnReportRules.NeedsAsync(db, assignments.Select(a => (Guid?)a.NeedId), ct);
         HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(needLines, currentUser, [.. needs.Values], ct);
-        Dictionary<Guid, (string Number, string NameAr)> families = await SpnOrderReads.FamiliesAsync(db, assignments.Select(a => a.FamilyId), ct);
+        SpnRecipientNames recipients = await SpnRecipientNames.LoadAsync(db, suppliers, assignments.Select(a => (a.FamilyId, a.RecipientSupplierId)), ct);
         Dictionary<Guid, string> labels = [];
-        string Label(Guid familyId)
+        string Label(Guid? familyId, Guid? supplierId)
         {
-            if (!labels.TryGetValue(familyId, out string? label))
+            if ((familyId ?? supplierId) is not { } key)
             {
-                label = query.HideNames ? $"أسرة {labels.Count + 1}" : families.GetValueOrDefault(familyId).NameAr ?? "—";
-                labels[familyId] = label;
+                return "—";
+            }
+
+            if (!labels.TryGetValue(key, out string? label))
+            {
+                label = query.HideNames ? (supplierId is null ? $"أسرة {labels.Count + 1}" : $"جهة {labels.Count + 1}") : recipients.Label(familyId, supplierId);
+                labels[key] = label;
             }
 
             return label;
@@ -560,7 +564,7 @@ internal sealed class GetSpnSponsorStatementHandler(
                 {
                     SpnDue first = g.First();
                     return new SpnStatementLine(
-                        query.HideNames ? null : first.FamilyId, first.FamilyId is { } f ? Label(f) : "—", first.NeedNumber,
+                        query.HideNames ? null : first.FamilyId, Label(first.FamilyId, first.RecipientSupplierId), first.NeedNumber,
                         SpnReportRules.Title(first, hidden), first.Quantity, g.Key.Amount, g.Key.Amount * g.Count(), g.Count());
                 })];
             memberRows.Add(new SpnStatementMember(
@@ -579,12 +583,12 @@ internal sealed class GetSpnSponsorStatementHandler(
             string number = needs.GetValueOrDefault(a.NeedId)?.Number ?? "—";
             if (a.FromDate >= from && a.FromDate <= to)
             {
-                changes.Add(new SpnStatementChange("Added", $"أُضيف الاحتياج {number} «{NeedText(a.NeedId)}» لـ{Label(a.FamilyId)}", a.FromDate, null, null, null));
+                changes.Add(new SpnStatementChange("Added", $"أُضيف الاحتياج {number} «{NeedText(a.NeedId)}» لـ{Label(a.FamilyId, a.RecipientSupplierId)}", a.FromDate, null, null, null));
             }
 
             if (a.ToDate is { } end && end >= previousFrom && end <= to)
             {
-                changes.Add(new SpnStatementChange("Ended", $"انتهى الاحتياج {number} «{NeedText(a.NeedId)}» لـ{Label(a.FamilyId)}", end, null, null, a.EndReason));
+                changes.Add(new SpnStatementChange("Ended", $"انتهى الاحتياج {number} «{NeedText(a.NeedId)}» لـ{Label(a.FamilyId, a.RecipientSupplierId)}", end, null, null, a.EndReason));
             }
         }
 

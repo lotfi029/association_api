@@ -171,15 +171,19 @@ internal static class SpnDocs
                     m.SponsorNameAr, SpnLabels.Of(m.Share), SpnLabels.Of(m.Status), m.Required, m.Paid, m.Late, m.Advance, m.Balance,
                 })]),
             new("الاحتياجات",
-                [new("الأسرة", 2f), new("الاحتياج", 1.1f), new("البيان", 2f), new("النوع", 0.8f), new("المستحق", 1.1f, SpnCell.Money),
+                [new("المستفيد", 2f), new("الاحتياج", 1.1f), new("البيان", 2f), new("النوع", 0.8f), new("المستحق", 1.1f, SpnCell.Money),
                  new("المصروف نقدًا", 1.1f, SpnCell.Money), new("الكمية", 0.9f, SpnCell.Number), new("قيمة العيني", 1.1f, SpnCell.Money)],
                 [.. r.Needs.Select(n => new object?[]
                 {
-                    $"{n.FamilyNumber} — {n.FamilyNameAr}", n.NeedNumber, n.TitleAr, SpnLabels.Of(n.Nature), n.Due, n.SpentCash,
+                    SpnDocs.Who(n.Recipient), n.NeedNumber, n.TitleAr, SpnLabels.Of(n.Nature), n.Due, n.SpentCash,
                     n.GoodsQuantity, n.GoodsValue,
                 })],
                 [null, null, "الإجمالي", null, r.Needs.Sum(n => n.Due), r.Needs.Sum(n => n.SpentCash), null, r.Needs.Sum(n => n.GoodsValue)]),
         ]);
+
+    /// <summary>SPN-R: who a need is for, as one cell - «BEN_… — الاسم» for a family, «كفيل: الاسم» for a sponsor.</summary>
+    public static string Who(SpnRecipient r) =>
+        r.Kind == "Sponsor" ? $"كفيل: {r.NameAr ?? "—"}" : $"{r.Number ?? "—"} — {r.NameAr ?? "—"}";
 
     public static SpnDoc Sponsor(SpnSponsorReport r) => new(
         $"تقرير الكفيل {r.SponsorNameAr}", "تقرير-كفيل", null,
@@ -229,11 +233,11 @@ internal static class SpnDocs
                 [new("الشهر", 1.2f), new("المستحق", 1.2f, SpnCell.Money)],
                 [.. r.Forecast.Select(f => new object?[] { f.Month, f.Due })]),
             new("احتياجات معتمدة بلا كفالة",
-                [new("الاحتياج", 1.1f), new("الأسرة", 2f), new("البيان", 2f), new("النوع", 0.8f), new("الاستحقاق", 1.1f, SpnCell.Date),
+                [new("الاحتياج", 1.1f), new("المستفيد", 2f), new("البيان", 2f), new("النوع", 0.8f), new("الاستحقاق", 1.1f, SpnCell.Date),
                  new("المبلغ", 1.1f, SpnCell.Money)],
                 [.. r.Unsponsored.Select(n => new object?[]
                 {
-                    n.Number, $"{n.FamilyNumber} — {n.FamilyNameAr}", n.TitleAr, SpnLabels.Of(n.Nature), n.DueDate, n.CurrentAmount,
+                    n.Number, SpnDocs.Who(n.Recipient), n.TitleAr, SpnLabels.Of(n.Nature), n.DueDate, n.CurrentAmount,
                 })]),
         ]);
 

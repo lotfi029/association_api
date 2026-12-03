@@ -11,7 +11,7 @@ namespace Inventory.Contracts.Events;
 public sealed record ProgramGoodsIssueRequested(
     Guid EventId, DateTimeOffset OccurredAtUtc, Guid ProgramId, Guid OrderId, string OrderNumber, Guid GroupId, Guid FamilyId,
     Guid? BeneficiaryId, Guid WarehouseId, DateOnly PostingDate, IReadOnlyList<ProgramGoodsIssueLine> Lines,
-    string? SourceType = null) : IIntegrationEvent;
+    string? SourceType = null, Guid? SupplierId = null) : IIntegrationEvent;
 
 public sealed record ProgramGoodsIssueLine(Guid ItemId, decimal Quantity);
 
