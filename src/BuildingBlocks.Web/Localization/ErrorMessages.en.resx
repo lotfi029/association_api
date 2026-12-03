@@ -3259,4 +3259,25 @@
   <data name="Supplier.SystemLocked" xml:space="preserve">
     <value>The association supplier can't be deactivated or change type.</value>
   </data>
+  <data name="Spn.RecipientRequired" xml:space="preserve">
+    <value>Choose who the need is for: a family or a sponsor, not both.</value>
+  </data>
+  <data name="Spn.RecipientSupplierNotFound" xml:space="preserve">
+    <value>The sponsor the need is for was not found.</value>
+  </data>
+  <data name="Spn.RecipientSupplierInactive" xml:space="preserve">
+    <value>The sponsor the need is for is inactive.</value>
+  </data>
+  <data name="Spn.RecipientSupplierVendor" xml:space="preserve">
+    <value>A need can't be for a vendor - only for a donor or sponsor.</value>
+  </data>
+  <data name="Spn.SelfSponsorship" xml:space="preserve">
+    <value>A sponsor can't sponsor a need that is for himself.</value>
+  </data>
+  <data name="Spn.SponsorRecipientNoPerson" xml:space="preserve">
+    <value>A need for a sponsor has no person and no need line.</value>
+  </data>
+  <data name="Issue.SponsorNotAvailable" xml:space="preserve">
+    <value>An issue to a sponsor is created only from a sponsorship order.</value>
+  </data>
 </root>

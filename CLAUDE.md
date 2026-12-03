@@ -6224,3 +6224,26 @@ Owner pick (2026-12-03, plan https://claude.ai/artifact/59DJLqZqvurBzWLSgWCviX, 
 - No new table, migration or permission (catalog 194). AMS0002: no Kitchen pragma (every read goes through `ApplyKitchenScope` /
   `ApplyKitchenApprovalScope` / `EnsureKitchenInScopeAsync`); Inventory's non-handler list + `PurchaseOrderDirectory.ListOpenForKitchensAsync`
   (inside the class's existing block: open POs of the kitchens the Kitchen caller passed; number, status and dates only).
+
+## SPN-R (a sponsor as a recipient)
+
+Owner decisions A1-A6 (2026-12-03, project thread «sponsor as recipient»). Proofs: runner `spn7` (7). Release with the web change.
+
+- **A need is for a family OR a sponsor:** `spn.Needs.FamilyId` is nullable, `RecipientSupplierId` the other side (a CHECK
+  requires exactly one; the same pair on `Assignments` and `OrderLines`). `POST /api/spn/sponsors/{supplierId}/needs`
+  creates one; it has no person and no need line (400 `Spn.SponsorRecipientNoPerson`). Every read carries `Recipient`
+  (`SpnRecipient`: Kind `Family` / `Sponsor`, id, number, name), resolved in one place, `SpnRecipientNames`.
+- **The recipient is a donor (A4):** a vendor → 409 `Spn.RecipientSupplierVendor`; unknown → `Spn.RecipientSupplierNotFound`;
+  inactive → 409 `Spn.RecipientSupplierInactive` for a NEW need only (A3: his running needs keep running).
+  One check, `SpnSponsors.CheckRecipientAsync`. A sponsor with a live need of his own can't become a Vendor (the supplier
+  usage probe lists his `SNE_` numbers).
+- **No self-sponsorship (A2):** assign, add member and reassign refuse when a member's supplier is the need's recipient
+  (409 `Spn.SelfSponsorship`). A sponsor recipient counts as one against `TargetFamilies`.
+- **Goods to a sponsor (A6):** `ProgramGoodsIssueRequested.SupplierId` (nullable, appended - K0) makes the inbox handler call
+  `StockDocument.CreateForSponsor`: an SI with `IssueTo = Sponsor (4)` and `SupplierId`, no family (`CK_Doc_Issue`). No user
+  route can create one (`Issue.SponsorNotAvailable`). Its proof follows the family rule. Family issue reads (by family,
+  issues-by-family) leave it out because they filter on `FamilyId`.
+- **Reads:** `GET /api/spn/needs?supplierId`, `GET /api/spn/sponsorships?recipientSupplierId`, the sponsors list's
+  `LiveNeedsForSponsor`; the reports' «المستفيد» column says «كفيل: …» for a sponsor.
+- **Migrations:** `SpnSponsorRecipient` (Beneficiaries), `SpnRSponsorIssue` (Inventory); each `Down` refuses while a sponsor
+  row exists.

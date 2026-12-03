@@ -59,7 +59,13 @@ public sealed record SpnNeedInput(
 /// <summary>Either a quantity × a unit price (goods; with an Inventory price the unit price is read, never sent) or an amount.</summary>
 public sealed record SpnCostInput(decimal? Quantity, decimal? UnitPrice, decimal? Amount);
 
-public sealed record CreateSpnNeedCommand(Guid FamilyId, SpnNeedInput Need, SpnCostInput? Cost, SpnCostInput? CashAlternative) : ICommand<Guid>;
+/// <summary>A need for a family (<see cref="FamilyId"/>) or for a sponsor (<see cref="RecipientSupplierId"/>, SPN-R) - exactly
+/// one. A sponsor need names no person and no need line.</summary>
+public sealed record CreateSpnNeedCommand(
+    Guid? FamilyId, SpnNeedInput Need, SpnCostInput? Cost, SpnCostInput? CashAlternative, Guid? RecipientSupplierId = null) : ICommand<Guid>;
+
+/// <summary>SPN-R: who a need is for. Kind <c>Family</c> («أسرة») or <c>Sponsor</c> («كفيل»); a sponsor has no number.</summary>
+public sealed record SpnRecipient(string Kind, Guid Id, string? Number, string? NameAr);
 
 public sealed record SpnNeedRequest(SpnNeedInput Need, SpnCostInput? Cost, SpnCostInput? CashAlternative);
 
@@ -89,14 +95,14 @@ public sealed record DecideSpnCostCommand(Guid CostId, bool Approve, string? Not
 public sealed record SpnDecisionRequest(bool Approve, string? Note);
 
 public sealed record SpnNeedSummary(
-    Guid Id, string Number, Guid FamilyId, string FamilyNumber, string FamilyNameAr, Guid? BeneficiaryId, string? BeneficiaryNameAr,
+    Guid Id, string Number, Guid? FamilyId, string? FamilyNumber, string? FamilyNameAr, Guid? BeneficiaryId, string? BeneficiaryNameAr,
     string TitleAr, string Kind, string Nature, Guid? DurationTypeId, string? DurationNameAr, DateOnly DueDate, DateOnly? EndDate,
     Guid? ItemId, Guid? WarehouseId, decimal? Quantity, string Status, decimal? CurrentAmount, decimal? CashAlternativeAmount,
-    bool HasPendingCost, Guid? SponsorshipId, string? SponsorshipNumber, string? SponsorshipNameAr);
+    bool HasPendingCost, Guid? SponsorshipId, string? SponsorshipNumber, string? SponsorshipNameAr, SpnRecipient Recipient);
 
 public sealed record GetSpnNeedsQuery(
-    Guid? FamilyId, string? Status, Guid? SponsorshipId, bool? Unassigned, string? Nature, string? Search, int? Page, int? PageSize)
-    : IQuery<IReadOnlyList<SpnNeedSummary>>;
+    Guid? FamilyId, string? Status, Guid? SponsorshipId, bool? Unassigned, string? Nature, string? Search, int? Page, int? PageSize,
+    Guid? SupplierId = null) : IQuery<IReadOnlyList<SpnNeedSummary>>;
 
 public sealed record SpnCostItem(
     Guid Id, string Kind, decimal? Quantity, decimal? UnitPrice, decimal Amount, string PriceSource, DateOnly EffectiveFrom, string Status,
@@ -113,8 +119,8 @@ public sealed record GetSpnNeedQuery(Guid Id) : IQuery<SpnNeedDetail>;
 
 /// <summary>«بانتظار الاعتماد»: a submitted need (<see cref="CostId"/> null) or a proposed price change.</summary>
 public sealed record SpnPendingItem(
-    Guid NeedId, string NeedNumber, string FamilyNameAr, string TitleAr, Guid? CostId, string? CostKind, decimal? Amount,
-    DateOnly? EffectiveFrom, string? Reason, Guid ProposedBy, DateTime ProposedAtUtc, bool CanDecide);
+    Guid NeedId, string NeedNumber, string? FamilyNameAr, string TitleAr, Guid? CostId, string? CostKind, decimal? Amount,
+    DateOnly? EffectiveFrom, string? Reason, Guid ProposedBy, DateTime ProposedAtUtc, bool CanDecide, SpnRecipient Recipient);
 
 public sealed record GetSpnPendingQuery : IQuery<IReadOnlyList<SpnPendingItem>>;
 
@@ -172,8 +178,8 @@ public sealed record SpnSponsorshipSummary(
     DateOnly? EndDate, int? TargetFamilies, int ActiveFamilies, int ActiveNeeds, int ActiveMembers, string? SponsorsAr);
 
 public sealed record GetSpnSponsorshipsQuery(
-    string? Type, string? Status, Guid? FundId, Guid? SupplierId, Guid? FamilyId, string? Search, int? Page, int? PageSize)
-    : IQuery<IReadOnlyList<SpnSponsorshipSummary>>;
+    string? Type, string? Status, Guid? FundId, Guid? SupplierId, Guid? FamilyId, string? Search, int? Page, int? PageSize,
+    Guid? RecipientSupplierId = null) : IQuery<IReadOnlyList<SpnSponsorshipSummary>>;
 
 public sealed record SpnMemberAmountItem(Guid Id, decimal Amount, DateOnly EffectiveFrom, string? Reason, DateTime CreatedAtUtc);
 
@@ -184,8 +190,8 @@ public sealed record SpnMemberItem(
 
 public sealed record SpnAssignmentItem(
     Guid Id, Guid NeedId, string NeedNumber, string TitleAr, string Nature, Guid SponsorshipId, string SponsorshipNumber,
-    Guid FamilyId, string FamilyNumber, string FamilyNameAr, string? BeneficiaryNameAr, Guid? MemberId, string? MemberNameAr,
-    DateOnly FromDate, DateOnly? ToDate, string Source, string Status, string? EndReason, decimal? CurrentAmount);
+    Guid? FamilyId, string? FamilyNumber, string? FamilyNameAr, string? BeneficiaryNameAr, Guid? MemberId, string? MemberNameAr,
+    DateOnly FromDate, DateOnly? ToDate, string Source, string Status, string? EndReason, decimal? CurrentAmount, SpnRecipient Recipient);
 
 public sealed record SpnSponsorshipDetail(
     SpnSponsorshipSummary Sponsorship, string? Notes, string? CloseReason, DateOnly? ClosedOn, IReadOnlyList<SpnMemberItem> Members,
@@ -253,9 +259,9 @@ public sealed record GetSpnMemberStatementQuery(Guid MemberId, DateOnly? From, D
 /// <see cref="Kind"/> Cash / Goods (a goods need paid in cash by its sponsor is Cash - the cash alternative).</summary>
 public sealed record SpnDueRow(
     Guid SponsorshipId, string SponsorshipNumber, string SponsorshipNameAr, Guid FundId, Guid AssignmentId, Guid NeedId, string? NeedNumber,
-    string TitleAr, Guid FamilyId, string? FamilyNumber, string? FamilyNameAr, Guid? BeneficiaryId, string? BeneficiaryNameAr, DateOnly Day,
+    string TitleAr, Guid? FamilyId, string? FamilyNumber, string? FamilyNameAr, Guid? BeneficiaryId, string? BeneficiaryNameAr, DateOnly Day,
     string Kind, decimal Amount, decimal? Quantity, Guid? ItemId, Guid? WarehouseId, Guid? MemberId, string? MemberNameAr, string Funding,
-    bool IsCashAlternative);
+    bool IsCashAlternative, SpnRecipient Recipient);
 
 public sealed record SpnDueList(DateOnly To, int Total, decimal CashTotal, decimal HeldTotal, IReadOnlyList<SpnDueRow> Rows);
 
@@ -285,10 +291,10 @@ public sealed record GetSpnOrdersQuery(
     Guid? SponsorshipId, Guid? FundId, string? Status, string? Kind, int? Page, int? PageSize) : IQuery<IReadOnlyList<SpnOrderSummary>>;
 
 public sealed record SpnOrderLineItem(
-    Guid Id, Guid AssignmentId, Guid NeedId, string? NeedNumber, string? NeedTitleAr, Guid FamilyId, string? FamilyNumber, string? FamilyNameAr,
+    Guid Id, Guid AssignmentId, Guid NeedId, string? NeedNumber, string? NeedTitleAr, Guid? FamilyId, string? FamilyNumber, string? FamilyNameAr,
     Guid? BeneficiaryId, string? BeneficiaryNameAr, DateOnly DueDate, decimal Amount, decimal? Quantity, Guid? ItemId, string? ItemNameAr,
     Guid? WarehouseId, string? WarehouseNameAr, string FundedBy, Guid? MemberId, string? MemberNameAr, string Delivery, string? ProofFileName,
-    string? DeliveryNote, Guid? ConfirmedBy, DateTime? ConfirmedAtUtc, string? IssueNumber, string? IssueStatus);
+    string? DeliveryNote, Guid? ConfirmedBy, DateTime? ConfirmedAtUtc, string? IssueNumber, string? IssueStatus, SpnRecipient Recipient);
 
 public sealed record SpnOrderDetail(SpnOrderSummary Order, string? Notes, decimal? FundBalanceAtExecution, IReadOnlyList<SpnOrderLineItem> Lines);
 
@@ -319,8 +325,8 @@ public sealed record SpnReportMember(
 
 /// <summary>One need of a sponsorship in the range: its dues, and what was spent on it (executed orders in the range).</summary>
 public sealed record SpnReportNeedRow(
-    Guid FamilyId, string FamilyNumber, string FamilyNameAr, Guid NeedId, string NeedNumber, string TitleAr, string Nature, decimal Due,
-    decimal SpentCash, decimal GoodsQuantity, decimal GoodsValue);
+    Guid? FamilyId, string? FamilyNumber, string? FamilyNameAr, Guid NeedId, string NeedNumber, string TitleAr, string Nature, decimal Due,
+    decimal SpentCash, decimal GoodsQuantity, decimal GoodsValue, SpnRecipient Recipient);
 
 /// <summary>A sponsorship over a range. Required = the dues in the range; Collected = approved payments dated in the range;
 /// Spent = executed orders in the range; Deficit = max(0, Required − Collected).</summary>
@@ -408,7 +414,7 @@ public sealed record SpnSponsorListItem(
     Guid Id, string NameAr, string SupplierType, string? Phone, string? Email, string? ContactPerson, bool IsActive, DateTime CreatedAtUtc,
     int? ActiveSponsorships, decimal? MonthlyCommitment, decimal? RequiredThisMonth, decimal? PaidThisMonth, decimal? RemainingThisMonth,
     decimal? LateEarlierMonths, decimal? TotalDue, decimal? Advance, DateOnly? LastPaymentDate, bool? IsLate, bool? SponsorsKitchen,
-    string? Address, string? TaxNumber, string? Notes);
+    string? Address, string? TaxNumber, string? Notes, int LiveNeedsForSponsor = 0);
 
 /// <summary>Group filters are comma lists: types (supplier types), active (active|inactive), money (late|dueThisMonth|advance),
 /// kitchen (yes). <c>FundId</c> narrows the money to that fund's sponsorships.</summary>

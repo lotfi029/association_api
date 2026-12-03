@@ -37,11 +37,11 @@ internal static class SpnLifecycle
             }
 
             SpnRules.Record(db, SpnSubject.Assignment, assignment.Id, assignment.SponsorshipId, assignment.FamilyId, "ended",
-                $"انتهى التخصيص بانتهاء الاحتياج: {reason.Trim()}", employeeId, timeProvider);
+                $"انتهى التخصيص بانتهاء الاحتياج: {reason.Trim()}", employeeId, timeProvider, assignment.RecipientSupplierId);
         }
 
         string word = need.Status == SponsorNeedStatus.Cancelled ? "أُلغي الاحتياج" : "انتهى الاحتياج";
-        SpnRules.Record(db, SpnSubject.Need, need.Id, null, need.FamilyId, "ended", $"{word}: {reason.Trim()}", employeeId, timeProvider);
+        SpnRules.Record(db, SpnSubject.Need, need.Id, null, need.FamilyId, "ended", $"{word}: {reason.Trim()}", employeeId, timeProvider, need.RecipientSupplierId);
         return Result.Success();
     }
 
@@ -90,7 +90,7 @@ internal static class SpnLifecycle
         SponsorNeed? need = await db.SponsorNeeds.FirstOrDefaultAsync(n => n.Id == assignment.NeedId, ct);
         need?.MarkSponsored(false);
         SpnRules.Record(db, SpnSubject.Assignment, assignment.Id, assignment.SponsorshipId, assignment.FamilyId, "ended",
-            $"انتهى التخصيص: {reason.Trim()}", employeeId, timeProvider);
+            $"انتهى التخصيص: {reason.Trim()}", employeeId, timeProvider, assignment.RecipientSupplierId);
         return Result.Success();
     }
 

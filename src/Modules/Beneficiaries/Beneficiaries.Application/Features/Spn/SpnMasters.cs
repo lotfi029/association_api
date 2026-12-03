@@ -198,6 +198,23 @@ internal static class SpnSponsors
         SupplierRef? found = (await suppliers.GetAsync([supplierId], ct)).FirstOrDefault();
         return found is null || !found.IsActive || found.SupplierType == Vendor ? SponsorErrors.SponsorNotFound : Result.Success();
     }
+
+    /// <summary>SPN-R: a need's sponsor recipient must exist and be a donor; active too when the need is new (A3, A4).</summary>
+    public static async Task<Result> CheckRecipientAsync(ISupplierDirectory suppliers, Guid supplierId, bool mustBeActive, CancellationToken ct)
+    {
+        SupplierRef? found = (await suppliers.GetAsync([supplierId], ct)).FirstOrDefault();
+        if (found is null)
+        {
+            return SponsorErrors.RecipientSupplierNotFound;
+        }
+
+        if (found.SupplierType == Vendor)
+        {
+            return SponsorErrors.RecipientSupplierVendor;
+        }
+
+        return mustBeActive && !found.IsActive ? SponsorErrors.RecipientSupplierInactive : Result.Success();
+    }
 }
 
 internal sealed class GetSpnItemsValidator : AbstractValidator<GetSpnItemsQuery>

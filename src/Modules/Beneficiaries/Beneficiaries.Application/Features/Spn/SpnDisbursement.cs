@@ -105,11 +105,14 @@ internal static class SpnDisbursement
 
     /// <summary>The issue group of a goods line: one stock issue per (order, family, person, warehouse). Deterministic, so a
     /// line finds its issue without storing the id.</summary>
-    public static Guid IssueGroup(Guid orderId, Guid familyId, Guid? beneficiaryId, Guid warehouseId)
+    /// <summary>One issue per (order, recipient, person, warehouse); the recipient is the family or, for a sponsor need, the
+    /// sponsor (SPN-R). A family's group id is unchanged.</summary>
+    public static Guid IssueGroup(Guid orderId, Guid? familyId, Guid? recipientSupplierId, Guid? beneficiaryId, Guid warehouseId)
     {
+        Guid recipient = familyId ?? recipientSupplierId ?? Guid.Empty;
         Span<byte> bytes = stackalloc byte[64];
         orderId.TryWriteBytes(bytes[..16]);
-        familyId.TryWriteBytes(bytes[16..32]);
+        recipient.TryWriteBytes(bytes[16..32]);
         (beneficiaryId ?? Guid.Empty).TryWriteBytes(bytes[32..48]);
         warehouseId.TryWriteBytes(bytes[48..]);
         byte[] hash = System.Security.Cryptography.SHA256.HashData(bytes);

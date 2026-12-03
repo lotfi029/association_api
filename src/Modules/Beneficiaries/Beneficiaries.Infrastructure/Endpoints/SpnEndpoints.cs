@@ -126,10 +126,10 @@ internal sealed class SpnEndpoints : IEndpoint
     {
         spn.MapGet("/needs", async (HttpContext http, IQueryHandler<GetSpnNeedsQuery, IReadOnlyList<SpnNeedSummary>> h, CancellationToken ct,
             Guid? familyId = null, string? status = null, Guid? sponsorshipId = null, bool? unassigned = null, string? nature = null,
-            string? search = null, int? page = null, int? pageSize = null) =>
+            string? search = null, int? page = null, int? pageSize = null, Guid? supplierId = null) =>
         {
             Result<IReadOnlyList<SpnNeedSummary>> result = await h.HandleAsync(
-                new GetSpnNeedsQuery(familyId, status, sponsorshipId, unassigned, nature, search, page, pageSize), ct);
+                new GetSpnNeedsQuery(familyId, status, sponsorshipId, unassigned, nature, search, page, pageSize, supplierId), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(View);
 
@@ -143,6 +143,11 @@ internal sealed class SpnEndpoints : IEndpoint
 
         spn.MapPost("/families/{familyId:guid}/needs", async (Guid familyId, SpnNeedRequest r, ICommandHandler<CreateSpnNeedCommand, Guid> h, CancellationToken ct) =>
             Created(await h.HandleAsync(new CreateSpnNeedCommand(familyId, r.Need, r.Cost, r.CashAlternative), ct), "/api/spn/needs"))
+            .RequirePermission(Manage);
+
+        // SPN-R: a need whose recipient is a sponsor (an association the org supports) - donors only, never a vendor.
+        spn.MapPost("/sponsors/{supplierId:guid}/needs", async (Guid supplierId, SpnNeedRequest r, ICommandHandler<CreateSpnNeedCommand, Guid> h, CancellationToken ct) =>
+            Created(await h.HandleAsync(new CreateSpnNeedCommand(null, r.Need, r.Cost, r.CashAlternative, supplierId), ct), "/api/spn/needs"))
             .RequirePermission(Manage);
 
         spn.MapPut("/needs/{id:guid}", async (Guid id, SpnNeedRequest r, ICommandHandler<UpdateSpnNeedCommand> h, CancellationToken ct) =>
@@ -178,10 +183,10 @@ internal sealed class SpnEndpoints : IEndpoint
     {
         spn.MapGet("/sponsorships", async (HttpContext http, IQueryHandler<GetSpnSponsorshipsQuery, IReadOnlyList<SpnSponsorshipSummary>> h, CancellationToken ct,
             string? type = null, string? status = null, Guid? fundId = null, Guid? supplierId = null, Guid? familyId = null,
-            string? search = null, int? page = null, int? pageSize = null) =>
+            string? search = null, int? page = null, int? pageSize = null, Guid? recipientSupplierId = null) =>
         {
             Result<IReadOnlyList<SpnSponsorshipSummary>> result = await h.HandleAsync(
-                new GetSpnSponsorshipsQuery(type, status, fundId, supplierId, familyId, search, page, pageSize), ct);
+                new GetSpnSponsorshipsQuery(type, status, fundId, supplierId, familyId, search, page, pageSize, recipientSupplierId), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(View);
 

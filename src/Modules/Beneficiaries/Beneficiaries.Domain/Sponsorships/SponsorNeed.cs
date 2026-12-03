@@ -19,7 +19,12 @@ internal sealed class SponsorNeed : Entity, IAuditable
     }
 
     public string Number { get; private set; } = null!;
-    public Guid FamilyId { get; private set; }
+    /// <summary>The family the need is for; null when the recipient is a sponsor (SPN-R).</summary>
+    public Guid? FamilyId { get; private set; }
+
+    /// <summary>SPN-R: the sponsor (a donor supplier) the need is for; exactly one of this and <see cref="FamilyId"/>.</summary>
+    public Guid? RecipientSupplierId { get; private set; }
+
     public Guid? BeneficiaryId { get; private set; }
     public Guid? NeedLineId { get; private set; }
     public string TitleAr { get; private set; } = null!;
@@ -40,10 +45,12 @@ internal sealed class SponsorNeed : Entity, IAuditable
     public string? EndReason { get; private set; }
     public DateOnly? EndedOn { get; private set; }
 
+    public bool ForSponsor => RecipientSupplierId is not null;
+
     public bool IsClosed => Status is SponsorNeedStatus.Ended or SponsorNeedStatus.Cancelled;
 
     public static Result<SponsorNeed> Create(
-        string number, Guid familyId, Guid? beneficiaryId, Guid? needLineId, string titleAr, SponsorNeedKind kind,
+        string number, Guid? familyId, Guid? recipientSupplierId, Guid? beneficiaryId, Guid? needLineId, string titleAr, SponsorNeedKind kind,
         SponsorNeedNature nature, Guid? durationTypeId, DateOnly dueDate, DateOnly? endDate, Guid? itemId, Guid? warehouseId,
         PriceSource priceSource, string? notes, Guid createdBy)
     {
@@ -52,17 +59,29 @@ internal sealed class SponsorNeed : Entity, IAuditable
             return DomainErrors.NumberRequired;
         }
 
-        if (familyId == Guid.Empty || createdBy == Guid.Empty)
+        if (createdBy == Guid.Empty)
         {
             return DomainErrors.IdRequired;
         }
 
-        var need = new SponsorNeed { Number = number, FamilyId = familyId, CreatedBy = createdBy, Status = SponsorNeedStatus.Draft };
+        if (SponsorRecipient.Check(familyId, recipientSupplierId) is { IsFailure: true } recipient)
+        {
+            return recipient.Error;
+        }
+
+        var need = new SponsorNeed
+        {
+            Number = number,
+            FamilyId = familyId,
+            RecipientSupplierId = recipientSupplierId,
+            CreatedBy = createdBy,
+            Status = SponsorNeedStatus.Draft,
+        };
         Result set = need.Set(beneficiaryId, needLineId, titleAr, kind, nature, durationTypeId, dueDate, endDate, itemId, warehouseId, priceSource, notes);
         return set.IsFailure ? set.Error : need;
     }
 
-    /// <summary>Draft only: every field but the family.</summary>
+    /// <summary>Draft only: every field but the recipient.</summary>
     public Result Update(
         Guid? beneficiaryId, Guid? needLineId, string titleAr, SponsorNeedKind kind, SponsorNeedNature nature, Guid? durationTypeId,
         DateOnly dueDate, DateOnly? endDate, Guid? itemId, Guid? warehouseId, PriceSource priceSource, string? notes)
@@ -92,6 +111,11 @@ internal sealed class SponsorNeed : Entity, IAuditable
         if (kind == SponsorNeedKind.Repeating && durationTypeId is null)
         {
             return DomainErrors.IdRequired;
+        }
+
+        if (ForSponsor && (beneficiaryId is not null || needLineId is not null))
+        {
+            return SponsorErrors.SponsorRecipientNoPerson;
         }
 
         if (kind == SponsorNeedKind.OneTime && endDate is not null)

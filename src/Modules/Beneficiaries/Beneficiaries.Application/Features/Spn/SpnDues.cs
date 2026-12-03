@@ -10,7 +10,7 @@ namespace Beneficiaries.Application.Features.Spn;
 internal sealed record SpnDue(
     Guid SponsorshipId, Guid? MemberId, Guid? AssignmentId, Guid? NeedId, string? NeedNumber, Guid? FamilyId, Guid? BeneficiaryId,
     DateOnly Day, decimal Amount, string TitleAr, SponsorNeedNature? Nature, decimal? Quantity, Guid? ItemId, Guid? WarehouseId,
-    bool IsCashAlternative);
+    bool IsCashAlternative, Guid? RecipientSupplierId = null);
 
 /// <summary>SPN: the one place dues are computed (computed on read, never stored). A Draft sponsorship has none. A need's
 /// occurrences run from its due date (every duration), inside the assignment's dates, the need's end and the sponsorship's end;
@@ -116,7 +116,7 @@ internal static class SpnDues
 
                 dues.Add(new SpnDue(
                     sponsorship.Id, payer?.Id, assignment.Id, need.Id, need.Number, assignment.FamilyId, need.BeneficiaryId, day, amount, need.TitleAr,
-                    need.Nature, cashAlt ? null : cost?.Quantity, need.ItemId, need.WarehouseId, cashAlt));
+                    need.Nature, cashAlt ? null : cost?.Quantity, need.ItemId, need.WarehouseId, cashAlt, assignment.RecipientSupplierId));
             }
         }
 

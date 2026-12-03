@@ -316,7 +316,10 @@ internal sealed class NeedAssignment : Entity, IAuditable
 
     public Guid NeedId { get; private set; }
     public Guid SponsorshipId { get; private set; }
-    public Guid FamilyId { get; private set; }
+
+    /// <summary>The need's recipient, copied (SPN-R): a family, or a sponsor (<see cref="RecipientSupplierId"/>).</summary>
+    public Guid? FamilyId { get; private set; }
+    public Guid? RecipientSupplierId { get; private set; }
     public Guid? MemberId { get; private set; }
     public DateOnly FromDate { get; private set; }
     public DateOnly? ToDate { get; private set; }
@@ -326,11 +329,17 @@ internal sealed class NeedAssignment : Entity, IAuditable
     public Guid AssignedBy { get; private set; }
 
     public static Result<NeedAssignment> Create(
-        Guid needId, Guid sponsorshipId, Guid familyId, Guid? memberId, DateOnly fromDate, AssignmentSource source, Guid assignedBy)
+        Guid needId, Guid sponsorshipId, Guid? familyId, Guid? recipientSupplierId, Guid? memberId, DateOnly fromDate,
+        AssignmentSource source, Guid assignedBy)
     {
-        if (needId == Guid.Empty || sponsorshipId == Guid.Empty || familyId == Guid.Empty || assignedBy == Guid.Empty)
+        if (needId == Guid.Empty || sponsorshipId == Guid.Empty || assignedBy == Guid.Empty)
         {
             return DomainErrors.IdRequired;
+        }
+
+        if (SponsorRecipient.Check(familyId, recipientSupplierId) is { IsFailure: true } recipient)
+        {
+            return recipient.Error;
         }
 
         if (!Enum.IsDefined(source))
@@ -343,6 +352,7 @@ internal sealed class NeedAssignment : Entity, IAuditable
             NeedId = needId,
             SponsorshipId = sponsorshipId,
             FamilyId = familyId,
+            RecipientSupplierId = recipientSupplierId,
             MemberId = memberId,
             FromDate = fromDate,
             Source = source,

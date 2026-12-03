@@ -50,13 +50,20 @@ internal static class SpnSponsorsList
         }
 
         HashSet<Guid>? kitchenIds = CanSeeKitchen(user) ? [.. await kitchen.SponsoredSupplierIdsAsync(ct)] : null;
+
+        // SPN-R: the live needs each sponsor receives himself («احتياجات له») - one grouped query.
+        Dictionary<Guid, int> forHim = await db.SponsorNeeds.AsNoTracking()
+            .Where(n => n.RecipientSupplierId != null && (onlyId == null || n.RecipientSupplierId == onlyId)
+                && n.Status != SponsorNeedStatus.Cancelled && n.Status != SponsorNeedStatus.Ended)
+            .GroupBy(n => n.RecipientSupplierId!.Value).Select(g => new { g.Key, N = g.Count() })
+            .ToDictionaryAsync(g => g.Key, g => g.N, ct);
         if (!CanSeeMoney(user))
         {
-            return [.. donors.Select(d => Row(d, null, kitchenIds))];
+            return [.. donors.Select(d => Row(d, null, kitchenIds) with { LiveNeedsForSponsor = forHim.GetValueOrDefault(d.Id) })];
         }
 
         Dictionary<Guid, Money> money = await MoneyAsync(db, timeProvider, fundId, onlyId, ct);
-        return [.. donors.Select(d => Row(d, money.GetValueOrDefault(d.Id) ?? Money.Zero, kitchenIds))];
+        return [.. donors.Select(d => Row(d, money.GetValueOrDefault(d.Id) ?? Money.Zero, kitchenIds) with { LiveNeedsForSponsor = forHim.GetValueOrDefault(d.Id) })];
     }
 
     private sealed record Money(
