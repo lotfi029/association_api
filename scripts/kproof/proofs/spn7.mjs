@@ -4,10 +4,13 @@
 //   1  a need for a sponsor: created, approved, listed under ?supplierId, recipient Kind "Sponsor"; a person on it is 400
 //   2  a vendor or an unknown supplier can't receive a need (409 Spn.RecipientSupplierVendor, 404/409 not found)
 //   3  a deactivated sponsor: a new need is refused (409 Spn.RecipientSupplierInactive); his approved need keeps running
-//   4  self-sponsorship: assign, add member and reassign to the recipient → 409 Spn.SelfSponsorship
+//   4  self-sponsorship: assign to the recipient's own sponsorship, add him as a member, and assign his need where he is
+//      already a member → 409 Spn.SelfSponsorship (the reassign check sits under the same sponsorship lock, defensive)
 //   5  goods order: executing it makes one Draft SI with IssueTo Sponsor and the sponsor's SupplierId
 //   6  the sponsors list counts his live needs; ?recipientSupplierId finds the sponsorship
 //   7  a sponsor with a live need of his own can't become a vendor (409 Supplier.HasSponsorships)
+//   8  a draft sponsor need refuses a person on edit (400); a user can't create an issue to a sponsor (400 Issue.SponsorNotAvailable)
+//   9  the sponsor statement labels his line with his name («جهة n» when names are hidden); issues-by-family leaves sponsor issues out
 import { pathToFileURL } from 'node:url';
 import { adminToken, api, eq, fail, log, ok, sql1, suite, userToken, waitFor } from './lib.mjs';
 import { expectError } from './finlib.mjs';
@@ -83,7 +86,7 @@ export default async function spn7(f) {
     await api('POST', `/api/spn/sponsorships/${sp.id}/assignments`, admin, { needId: kept, memberId: null, fromDate: today }, [201]);
   });
 
-  await s.proof('4', 'self-sponsorship: assign, add member, reassign → 409', async () => {
+  await s.proof('4', 'self-sponsorship: assign, add member, assign where he is a member → 409', async () => {
     const self = await direct(recipient, 'ذاتية');
     await expectError('POST', `/api/spn/sponsorships/${self.id}/assignments`, admin, { needId: cashNeed, memberId: null, fromDate: today }, 409, 'Spn.SelfSponsorship');
 
@@ -151,6 +154,30 @@ export default async function spn7(f) {
     ok(one.liveNeedsForSponsor >= 4, `live needs for him: ${one.liveNeedsForSponsor}`);
     const sps = await api('GET', `/api/spn/sponsorships?recipientSupplierId=${recipient}`, admin);
     ok(sps.length >= 2, `${sps.length} sponsorships carry his needs`);
+  });
+
+  await s.proof('8', 'a draft sponsor need refuses a person; no user issue to a sponsor', async () => {
+    const draft = (await api('POST', `/api/spn/sponsors/${recipient}/needs`, admin, needBody('مسودة'), [201])).id;
+    const head = '01a23ac0-0000-7000-8000-00000000be01';
+    await expectError('PUT', `/api/spn/needs/${draft}`, admin, needBody('مسودة', { beneficiaryId: head }), 400, 'Spn.SponsorRecipientNoPerson');
+    const wh = sql1(`select "Id" from inv."Warehouses" where "IsActive" and "KitchenId" is null limit 1`) || fail('no warehouse');
+    await expectError('POST', '/api/inventory/stock-issues', admin, { header: { postingDate: today, sourceWarehouseId: wh, targetWarehouseId: null,
+      receiptKind: null, supplierId: recipient, issueTo: 'Sponsor', familyId: null, beneficiaryId: null, purchaseOrderId: null, reason: null,
+      referenceNumber: null, notes: 'KPROOF spn7' }, lines: [] }, 400, 'Issue.SponsorNotAvailable');
+  });
+
+  await s.proof('9', 'the statement names the sponsor recipient; issues-by-family leaves him out', async () => {
+    const n = await sponsorNeed(recipient, 'كشف');
+    const sp = await direct(giver, 'كشف');
+    await api('POST', `/api/spn/sponsorships/${sp.id}/assignments`, admin, { needId: n, memberId: null, fromDate: today }, [201]);
+    const name = sql1(`select "NameAr" from sup."Suppliers" where "Id"='${recipient}'`);
+    const lines = (await api('GET', `/api/spn/sponsor-statement?sponsorshipId=${sp.id}`, admin)).members.flatMap((m) => m.lines);
+    ok(lines.some((l) => l.familyLabel.includes(name)), `labels: ${lines.map((l) => l.familyLabel).join(' / ')}`);
+    const hidden = (await api('GET', `/api/spn/sponsor-statement?sponsorshipId=${sp.id}&hideNames=true`, admin)).members.flatMap((m) => m.lines);
+    ok(hidden.length && hidden.every((l) => !l.familyLabel.includes(name) && l.familyLabel.startsWith('جهة')), `hidden: ${hidden.map((l) => l.familyLabel).join(' / ')}`);
+    const rep = await api('GET', `/api/inventory/reports/issues-by-family?pageSize=500`, admin);
+    const rows = Array.isArray(rep) ? rep : (rep.rows ?? rep.items ?? []);
+    ok(rows.every((r) => r.familyId && r.familyId !== '00000000-0000-0000-0000-000000000000'), 'every row is a family');
   });
 
   await s.proof('7', 'a sponsor with a live need of his own can not become a vendor', async () => {

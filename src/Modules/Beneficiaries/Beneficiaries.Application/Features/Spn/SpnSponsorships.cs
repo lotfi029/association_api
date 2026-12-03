@@ -693,13 +693,16 @@ internal sealed class ReassignSpnNeedHandler(BeneficiariesDbContext db, ICurrent
 {
     public async Task<Result> HandleAsync(ReassignSpnNeedCommand command, CancellationToken ct)
     {
-        Guid? needId = await db.NeedAssignments.AsNoTracking().Where(a => a.Id == command.AssignmentId).Select(a => (Guid?)a.NeedId).FirstOrDefaultAsync(ct);
-        if (needId is null)
+        var keys = await db.NeedAssignments.AsNoTracking().Where(a => a.Id == command.AssignmentId)
+            .Select(a => new { a.NeedId, a.SponsorshipId }).FirstOrDefaultAsync(ct);
+        if (keys is null)
         {
             return SponsorErrors.AssignmentNotFound;
         }
 
-        await SpnRules.LockAsync(db, "SponsorNeeds", [needId.Value], ct);
+        // SPN-R: the sponsorship row first (the assign / add-member order), so the self-sponsorship check runs under it.
+        await SpnRules.LockAsync(db, "Sponsorships", [keys.SponsorshipId], ct);
+        await SpnRules.LockAsync(db, "SponsorNeeds", [keys.NeedId], ct);
         await SpnRules.LockAsync(db, "NeedAssignments", [command.AssignmentId], ct);
         NeedAssignment assignment = await db.NeedAssignments.FirstAsync(a => a.Id == command.AssignmentId, ct);
         if (assignment.Status == AssignmentStatus.Ended)
