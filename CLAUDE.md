@@ -6247,3 +6247,16 @@ Owner decisions A1-A6 (2026-12-03, project thread «sponsor as recipient»). Pro
   `LiveNeedsForSponsor`; the reports' «المستفيد» column says «كفيل: …» for a sponsor.
 - **Migrations:** `SpnSponsorRecipient` (Beneficiaries), `SpnRSponsorIssue` (Inventory); each `Down` refuses while a sponsor
   row exists.
+
+## MSP (meals to sponsors; «الطريقة» and planning removed)
+
+Owner plan rev. 7 (2026-12-03). Branch `claude/project-thread-hzo43x` in both repos; release API and web together. Runner `kv2 msp`.
+
+- **Sponsor mode (`MealDistributionMode.Sponsor = 4`):** every line names a donor (`MealDistributionLines.SupplierId`); a
+  line outside Sponsor mode names none. A vendor never receives meals (409 `MealDistribution.SponsorIsVendor`); a new line
+  needs an active donor. `KitchenSupplierUsageProbe` (an `ISupplierUsageProbe`) keeps a donor with a live distribution from
+  becoming a Vendor. The sponsor summary's `received` is the meals delivered to that donor.
+- **`MealDistributionMethod` («الطريقة») is gone** - never bring it back.
+- **Planning is gone:** OperationalPlan, SeasonMealPlan, their tables, routes and reports (410 in `KitchenGoneEndpoints.Gone`).
+  The KV2-K5 planning text above is history. Migration `MSPSponsorsNoPlanning` drops data; its `Down` throws.
+- **Home:** an Active season past its `EndDate` is a `SeasonEnded` decision («فتح الموسم»); the fund text covers "nothing spent".

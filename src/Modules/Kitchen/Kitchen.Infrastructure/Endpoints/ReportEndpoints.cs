@@ -40,20 +40,8 @@ internal sealed class ReportEndpoints : IEndpoint
 
         r.MapGet("/sponsors/{supplierId:guid}", async (Guid supplierId, IQueryHandler<GetSponsorKitchenSummaryQuery, SponsorKitchenSummary> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetSponsorKitchenSummaryQuery(supplierId), ct)).Match(Results.Ok, e => e.ToProblem()))
-            .RequireAnyPermission(KitchenPermissions.Production.View, KitchenPermissions.Seasons.View);
+            .RequireAnyPermission(KitchenPermissions.Production.View, KitchenPermissions.Seasons.View, KitchenPermissions.MealDistributions.View);
 
-        r.MapGet("/missed", (IQueryHandler<GetMissedReportQuery, IReadOnlyList<MissedReportRow>> h, ICurrentUser user, HttpContext http, CancellationToken ct,
-            Guid? kitchenId = null, Guid? seasonId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
-            string? format = null) =>
-            Rows(h, user, format, export => new GetMissedReportQuery(kitchenId, seasonId, mealId, from, to, export ? null : page, export ? null : pageSize), http,
-                KitchenReportCsv.Missed, "kitchen-missed", ct))
-            .RequirePermission(KitchenPermissions.Reports.View);
-        r.MapGet("/planning-history", (IQueryHandler<GetPlanningHistoryReportQuery, IReadOnlyList<PlanningHistoryRow>> h, ICurrentUser user, HttpContext http, CancellationToken ct,
-            Guid? kitchenId = null, Guid? seasonId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
-            string? format = null) =>
-            Rows(h, user, format, export => new GetPlanningHistoryReportQuery(kitchenId, seasonId, mealId, from, to, export ? null : page, export ? null : pageSize), http,
-                KitchenReportCsv.PlanningHistory, "kitchen-planning-history", ct))
-            .RequirePermission(KitchenPermissions.Reports.View);
         r.MapGet("/production-cost", (IQueryHandler<GetProductionCostReportQuery, IReadOnlyList<ProductionCostRow>> h, ICurrentUser user, HttpContext http, CancellationToken ct,
             Guid? kitchenId = null, Guid? seasonId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
             string? format = null) =>

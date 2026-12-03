@@ -9,7 +9,6 @@ using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Lines;
 using Kitchen.Domain.Masters;
-using Kitchen.Domain.Planning;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
 using Kitchen.Infrastructure.Lines;

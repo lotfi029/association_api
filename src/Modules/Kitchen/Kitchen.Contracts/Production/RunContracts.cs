@@ -103,7 +103,7 @@ public sealed record LineCardSupply(string Kind, string Number, string? Status, 
 
 /// <summary>§9.1: live while the line is open, the frozen snapshot once it closes (<see cref="Frozen"/>).</summary>
 public sealed record ProductionLineCard(
-    ProductionLineSummary Line, string RequestNumber, string? OperationalPlanNumber, int PlannedServings, int ProducedServings, int OpenServings,
+    ProductionLineSummary Line, string RequestNumber, int PlannedServings, int ProducedServings, int OpenServings,
     int OverPlan, int RunCount, DateTime? FirstRunAtUtc, DateTime? LastRunAtUtc, decimal ProductionHours, IReadOnlyList<LineCardMaterial> Materials,
     IReadOnlyList<LineCardMaterial> OneServing, LineCardCost Cost, IReadOnlyList<LineCardSupply> Supply, IReadOnlyList<LineCardRun> Runs,
     IReadOnlyList<LineCardBatch> Batches, IReadOnlyList<LineStatusItem> Timeline, bool Frozen, DateTime? FrozenAtUtc);

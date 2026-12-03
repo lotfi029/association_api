@@ -16,6 +16,7 @@ using Kitchen.Infrastructure.MealOut;
 using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using Suppliers.Contracts;
 
 namespace Kitchen.Application.Features.MealsOut;
 
@@ -48,7 +49,7 @@ internal static class MealOutReads
     }
 
     public static async Task<IReadOnlyList<MealDistributionSummary>> DistributionsAsync(
-        KitchenDbContext db, IKitchenContext kitchenContext, IQueryable<MealDistribution> query, CancellationToken ct)
+        KitchenDbContext db, IKitchenContext kitchenContext, ISupplierDirectory suppliers, IQueryable<MealDistribution> query, CancellationToken ct)
     {
         List<MealDistribution> rows = await query.ApplyKitchenScope(kitchenContext).AsNoTracking().ToListAsync(ct);
         List<Guid> ids = [.. rows.Select(d => d.Id)];
@@ -62,16 +63,21 @@ internal static class MealOutReads
         var fefo = batchRows.ToDictionary(b => b.Id, b => (b.UseByUtc, b.Number));
         List<Guid> meals = [.. lines.Select(l => l.MealId).Distinct()];
         Dictionary<Guid, string> mealNames = await db.Meals.AsNoTracking().Where(m => meals.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
+        List<Guid> supplierIds = [.. lines.Where(l => l.SupplierId is not null).Select(l => l.SupplierId!.Value).Distinct()];
+        Dictionary<Guid, string> supplierNames = supplierIds.Count == 0
+            ? []
+            : (await suppliers.GetAsync(supplierIds, ct)).ToDictionary(s => s.Id, s => s.NameAr);
         return [.. rows.OrderByDescending(d => d.CreatedAtUtc).ThenByDescending(d => d.Id).Select(d =>
         {
             List<MealDistributionLine> own = [.. lines.Where(l => l.DistributionId == d.Id).OrderBy(l => l.Id)];
             return new MealDistributionSummary(
-                d.Id, d.Number, d.KitchenId, d.SeasonId, d.Mode.ToString(), d.Method.ToString(), d.DestinationId, d.DestinationNameCopy, d.RecipientNote, d.PlannedDate,
+                d.Id, d.Number, d.KitchenId, d.SeasonId, d.Mode.ToString(), d.DestinationId, d.DestinationNameCopy, d.RecipientNote, d.PlannedDate,
                 d.ActualDate, d.Status.ToString(), d.ReceiverName, d.ShortfallReason, d.CancelReason, d.DispatchedAtUtc, own.Sum(l => l.RequestedQty),
                 own.Sum(l => l.DispatchedQty), own.All(l => l.DeliveredQty is null) ? null : own.Sum(l => l.DeliveredQty ?? 0),
                 [.. own.Select(l => new MealDistributionLineItem(
                     l.Id, l.MealId, mealNames.GetValueOrDefault(l.MealId), l.FamilyId, l.RequestedQty, l.DispatchedQty, l.DeliveredQty, l.OverrideBatchId,
-                    [.. allocations.Where(a => a.LineId == l.Id).OrderBy(a => fefo.GetValueOrDefault(a.MealBatchId).UseByUtc).ThenBy(a => fefo.GetValueOrDefault(a.MealBatchId).Number, StringComparer.Ordinal).Select(a => new MealAllocationItem(a.MealBatchId, batches.GetValueOrDefault(a.MealBatchId), a.Qty))]))],
+                    [.. allocations.Where(a => a.LineId == l.Id).OrderBy(a => fefo.GetValueOrDefault(a.MealBatchId).UseByUtc).ThenBy(a => fefo.GetValueOrDefault(a.MealBatchId).Number, StringComparer.Ordinal).Select(a => new MealAllocationItem(a.MealBatchId, batches.GetValueOrDefault(a.MealBatchId), a.Qty))],
+                    l.SupplierId, l.SupplierId is { } sid ? supplierNames.GetValueOrDefault(sid) : null))],
                 d.ProofFileId is null ? null : d.ProofFileName);
         })];
     }
@@ -133,7 +139,6 @@ internal sealed class CreateMealDistributionValidator : AbstractValidator<Create
     {
         RuleFor(c => c.KitchenId).NotEmpty();
         RuleFor(c => c.Mode).Must(m => EnumInput.TryParseDefined(m, out MealDistributionMode _)).WithMessage("نوع التوزيع غير صالح.");
-        RuleFor(c => c.Method).Must(m => EnumInput.TryParseDefined(m, out MealDistributionMethod _)).WithMessage("طريقة التوزيع غير صالحة.");
         RuleFor(c => c.RecipientNote).MaximumLength(500);
         RuleFor(c => c.Lines).NotEmpty().WithMessage("التوزيع لا يحتوي على بنود.").Must(l => l.Count <= 500);
         RuleForEach(c => c.Lines).ChildRules(l => l.RuleFor(x => x.Quantity).InclusiveBetween(1, 1_000_000).WithMessage("عدد الحصص يجب أن يكون عددًا صحيحًا أكبر من صفر."));
@@ -142,9 +147,9 @@ internal sealed class CreateMealDistributionValidator : AbstractValidator<Create
 
 /// <summary>MD-1..MD-4: a Draft distribution. Beneficiaries: every line names an active family (the link guard); Destination: an
 /// active destination (its name is copied, MD-1); Bulk: a recipient note. A line's override batch needs
-/// <c>Kitchen.MealDistributions.OverrideBatch</c> (MB-5).</summary>
+/// <c>Kitchen.MealDistributions.OverrideBatch</c> (MB-5). MSP: Sponsor mode - every line names an active donor (never a vendor).</summary>
 internal sealed class CreateMealDistributionHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IFamilyDirectory families, ICurrentUser currentUser) : ICommandHandler<CreateMealDistributionCommand, Guid>
+    KitchenDbContext db, IKitchenContext kitchenContext, IFamilyDirectory families, ISupplierDirectory suppliers, ICurrentUser currentUser) : ICommandHandler<CreateMealDistributionCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateMealDistributionCommand command, CancellationToken ct = default)
     {
@@ -166,7 +171,6 @@ internal sealed class CreateMealDistributionHandler(
         }
 
         EnumInput.TryParseDefined(command.Mode, out MealDistributionMode mode);
-        EnumInput.TryParseDefined(command.Method, out MealDistributionMethod method);
         string? destinationName = null;
         if (mode == MealDistributionMode.Destination && command.DestinationId is { } did)
         {
@@ -206,6 +210,12 @@ internal sealed class CreateMealDistributionHandler(
             }
         }
 
+        Result sponsors = await CheckSponsorsAsync(mode, command.Lines, ct);
+        if (sponsors.IsFailure)
+        {
+            return sponsors.Error;
+        }
+
         List<Guid> mealIds = [.. command.Lines.Select(l => l.MealId).Distinct()];
         if (await db.Meals.CountAsync(m => mealIds.Contains(m.Id), ct) != mealIds.Count)
         {
@@ -213,7 +223,7 @@ internal sealed class CreateMealDistributionHandler(
         }
 
         Result<MealDistribution> created = MealDistribution.Create(
-            await DocumentNumbering.NextAsync(db, "kmd_number_seq", "KMD", 6, ct), command.KitchenId, season.Value, mode, method, command.DestinationId, destinationName,
+            await DocumentNumbering.NextAsync(db, "kmd_number_seq", "KMD", 6, ct), command.KitchenId, season.Value, mode, command.DestinationId, destinationName,
             command.RecipientNote, command.PlannedDate, MealOutReads.Employee(currentUser));
         if (created.IsFailure)
         {
@@ -223,7 +233,7 @@ internal sealed class CreateMealDistributionHandler(
         db.MealDistributions.Add(created.Value!);
         foreach (NewMealDistributionLine l in command.Lines)
         {
-            Result<MealDistributionLine> line = MealDistributionLine.Create(created.Value!.Id, l.MealId, l.FamilyId, l.Quantity, l.OverrideBatchId);
+            Result<MealDistributionLine> line = MealDistributionLine.Create(created.Value!.Id, l.MealId, l.FamilyId, l.SupplierId, l.Quantity, l.OverrideBatchId);
             if (line.IsFailure)
             {
                 return line.Error;
@@ -234,6 +244,51 @@ internal sealed class CreateMealDistributionHandler(
 
         await db.SaveChangesAsync(ct);
         return created.Value!.Id;
+    }
+
+    /// <summary>MSP: Sponsor mode needs a donor on every line; no other mode takes one. A donor must exist, be active and not be a
+    /// vendor (owner: a vendor never receives meals).</summary>
+    private async Task<Result> CheckSponsorsAsync(MealDistributionMode mode, IReadOnlyList<NewMealDistributionLine> lines, CancellationToken ct)
+    {
+        foreach (NewMealDistributionLine l in lines)
+        {
+            if (mode == MealDistributionMode.Sponsor && l.SupplierId is null)
+            {
+                return MealDistributionErrors.SponsorRequired;
+            }
+
+            if (mode != MealDistributionMode.Sponsor && l.SupplierId is not null)
+            {
+                return MealDistributionErrors.SponsorNotAllowed;
+            }
+        }
+
+        List<Guid> ids = [.. lines.Where(l => l.SupplierId is not null).Select(l => l.SupplierId!.Value).Distinct()];
+        if (ids.Count == 0)
+        {
+            return Result.Success();
+        }
+
+        var found = (await suppliers.GetAsync(ids, ct)).ToDictionary(s => s.Id);
+        foreach (Guid id in ids)
+        {
+            if (!found.TryGetValue(id, out SupplierRef? s))
+            {
+                return MealDistributionErrors.SponsorNotFound;
+            }
+
+            if (s.SupplierType == "Vendor")
+            {
+                return MealDistributionErrors.SponsorIsVendor;
+            }
+
+            if (!s.IsActive)
+            {
+                return MealDistributionErrors.SponsorInactive;
+            }
+        }
+
+        return Result.Success();
     }
 }
 
@@ -445,7 +500,7 @@ internal sealed class GetMealDistributionsValidator : AbstractValidator<GetMealD
     }
 }
 
-internal sealed class GetMealDistributionsHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+internal sealed class GetMealDistributionsHandler(KitchenDbContext db, IKitchenContext kitchenContext, ISupplierDirectory suppliers)
     : IQueryHandler<GetMealDistributionsQuery, IReadOnlyList<MealDistributionSummary>>
 {
     public async Task<Result<IReadOnlyList<MealDistributionSummary>>> HandleAsync(GetMealDistributionsQuery query, CancellationToken ct = default)
@@ -462,16 +517,21 @@ internal sealed class GetMealDistributionsHandler(KitchenDbContext db, IKitchenC
             rows = rows.Where(d => d.Mode == mode);
         }
 
-        return Result.Success(await MealOutReads.DistributionsAsync(db, kitchenContext, rows.OrderByDescending(d => d.CreatedAtUtc).Take(500), ct));
+        if (query.SupplierId is { } supplier)
+        {
+            rows = rows.Where(d => db.MealDistributionLines.Any(l => l.DistributionId == d.Id && l.SupplierId == supplier));
+        }
+
+        return Result.Success(await MealOutReads.DistributionsAsync(db, kitchenContext, suppliers, rows.OrderByDescending(d => d.CreatedAtUtc).Take(500), ct));
     }
 }
 
-internal sealed class GetMealDistributionHandler(KitchenDbContext db, IKitchenContext kitchenContext) : IQueryHandler<GetMealDistributionQuery, MealDistributionSummary>
+internal sealed class GetMealDistributionHandler(KitchenDbContext db, IKitchenContext kitchenContext, ISupplierDirectory suppliers) : IQueryHandler<GetMealDistributionQuery, MealDistributionSummary>
 {
     public async Task<Result<MealDistributionSummary>> HandleAsync(GetMealDistributionQuery query, CancellationToken ct = default)
     {
         IReadOnlyList<MealDistributionSummary> rows = await MealOutReads.DistributionsAsync(
-            db, kitchenContext, db.MealDistributions.ApplyKitchenScope(kitchenContext).Where(d => d.Id == query.Id), ct);
+            db, kitchenContext, suppliers, db.MealDistributions.ApplyKitchenScope(kitchenContext).Where(d => d.Id == query.Id), ct);
         return rows.Count == 0 ? MealDistributionErrors.NotFound : rows[0];
     }
 }

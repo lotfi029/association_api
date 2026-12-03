@@ -23,8 +23,6 @@ internal static class KitchenDeletePlanner
     public const string Batch = "MealBatch";
     public const string Distribution = "MealDistribution";
     public const string Waste = "MealWaste";
-    public const string OperationalPlan = "OperationalPlan";
-    public const string MealPlan = "SeasonMealPlan";
     public const string Destination = "DistributionDestination";
     public const string Category = "MealCategory";
     public const string RecipeVersion = "RecipeVersion";
@@ -49,8 +47,6 @@ internal static class KitchenDeletePlanner
             Batch => await RootAsync(plan, db.MealBatches.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.SeasonId, x.Number)), ct) && await BatchAsync(db, plan, id, ct),
             Distribution => await RootAsync(plan, db.MealDistributions.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.SeasonId, x.Number)), ct) && await DistributionAsync(db, plan, id, ct),
             Waste => await RootAsync(plan, db.MealWaste.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.SeasonId, x.Number)), ct) && await WasteAsync(db, plan, id, ct),
-            OperationalPlan => await RootAsync(plan, db.OperationalPlans.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.SeasonId, x.Number)), ct) && await OperationalPlanAsync(db, plan, id, ct),
-            MealPlan => await RootAsync(plan, db.SeasonMealPlans.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.SeasonId, null)), ct) && await MealPlanAsync(db, plan, id, ct),
             Sponsor => await RootAsync(plan, db.SeasonSponsors.Where(x => x.Id == id).Join(db.Seasons, s => s.SeasonId, x => x.Id, (s, x) => new Root(x.KitchenId, x.Id, null)), ct) && plan.Add("SeasonSponsors", id),
             Season => await RootAsync(plan, db.Seasons.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.Id, x.Code)), ct) && await SeasonAsync(db, plan, id, ct),
             Kitchen => await RootAsync(plan, db.Kitchens.Where(x => x.Id == id).Select(x => new Root(x.Id, null, null)), ct) && await KitchenAsync(db, plan, id, ct),
@@ -119,10 +115,6 @@ internal static class KitchenDeletePlanner
         {
             plan.RecalcLines.Add(run.LineId);
             plan.AddRange("LineSnapshots", await db.LineSnapshots.Where(s => s.LineId == run.LineId).Select(s => s.Id).ToListAsync(ct));
-            if (await db.ProductionLines.Where(l => l.Id == run.LineId).Select(l => l.OperationalPlanId).FirstOrDefaultAsync(ct) is { } p)
-            {
-                plan.RecalcPlans.Add(p);
-            }
         }
 
         plan.Kitchens.Add(run.KitchenId);
@@ -212,7 +204,7 @@ internal static class KitchenDeletePlanner
 
         plan.RecalcLines.Remove(id);
         plan.AddRange("ProductionRequestOtherCosts", await db.ProductionRequestOtherCosts.Where(o => o.LineId == id).Select(o => o.Id).ToListAsync(ct));
-        var line = await db.ProductionLines.AsNoTracking().Where(l => l.Id == id).Select(l => new { l.KitchenId, l.SeasonId, l.OperationalPlanId }).FirstAsync(ct);
+        var line = await db.ProductionLines.AsNoTracking().Where(l => l.Id == id).Select(l => new { l.KitchenId, l.SeasonId }).FirstAsync(ct);
         foreach (Guid run in await db.ProductionRuns.Where(r => r.LineId == id).Select(r => r.Id).ToListAsync(ct))
         {
             await RunAsync(db, plan, run, ct);
@@ -247,11 +239,6 @@ internal static class KitchenDeletePlanner
         plan.AddRange("ProductionLineStatusHistory", await db.ProductionLineStatusHistory.Where(h => h.LineId == id).Select(h => h.Id).ToListAsync(ct));
         plan.AddRange("LineMaterialMovements", await db.LineMaterialMovements.Where(m => m.LineId == id).Select(m => m.Id).ToListAsync(ct));
         plan.AddRange("LineSnapshots", await db.LineSnapshots.Where(s => s.LineId == id).Select(s => s.Id).ToListAsync(ct));
-        if (line.OperationalPlanId is { } p)
-        {
-            plan.RecalcPlans.Add(p);
-        }
-
         plan.Kitchens.Add(line.KitchenId);
         plan.Seasons.Add(line.SeasonId);
         if (await db.LineMaterialMovements.AnyAsync(m => m.LineId == id && m.InvDocumentId != null && m.SourceType == "PurchaseOrder", ct))
@@ -361,48 +348,6 @@ internal static class KitchenDeletePlanner
         return true;
     }
 
-    private static async Task<bool> OperationalPlanAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
-    {
-        if (!plan.Add("OperationalPlans", id))
-        {
-            return true;
-        }
-
-        plan.AddRange("OperationalPlanHistory", await db.OperationalPlanHistory.Where(h => h.PlanId == id).Select(h => h.Id).ToListAsync(ct));
-        foreach (Guid line in await db.ProductionLines.Where(l => l.OperationalPlanId == id).Select(l => l.Id).ToListAsync(ct))
-        {
-            if (!plan.Has("ProductionLines", line))
-            {
-                plan.UnplanLines.Add(line);
-            }
-        }
-
-        plan.RecalcPlans.Remove(id);
-        return true;
-    }
-
-    /// <summary>MP-5 + D-17: the meal plan's operational plans go; when lines still use the meal plan (they must keep one, MP-2) the
-    /// row stays as an auto meal plan with no target instead of being deleted.</summary>
-    private static async Task<bool> MealPlanAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
-    {
-        foreach (Guid op in await db.OperationalPlans.Where(p => p.MealPlanId == id).Select(p => p.Id).ToListAsync(ct))
-        {
-            await OperationalPlanAsync(db, plan, op, ct);
-        }
-
-        // KZ fix: plan.Has can't translate to SQL - read the meal plan's line ids, then test them in memory.
-        List<Guid> mealPlanLines = await db.ProductionLines.Where(l => l.MealPlanId == id).Select(l => l.Id).ToListAsync(ct);
-        if (mealPlanLines.Any(l => !plan.Has("ProductionLines", l)))
-        {
-            plan.ResetMealPlans.Add(id);
-            return true;
-        }
-
-        plan.Add("SeasonMealPlans", id);
-        plan.AddRange("SeasonMealPlanHistory", await db.SeasonMealPlanHistory.Where(h => h.MealPlanId == id).Select(h => h.Id).ToListAsync(ct));
-        return true;
-    }
-
     private static async Task<bool> RecipeVersionAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
     {
         foreach (var line in await db.ProductionLines.Where(l => l.RecipeVersionId == id).Select(l => new { l.Id, l.KitchenId }).ToListAsync(ct))
@@ -430,11 +375,6 @@ internal static class KitchenDeletePlanner
         foreach (Guid extra in await db.ProductionExtras.Where(x => x.MealId == id).Select(x => x.Id).ToListAsync(ct))
         {
             await ExtraAsync(db, plan, extra, ct);
-        }
-
-        foreach (Guid mp in await db.SeasonMealPlans.Where(m => m.MealId == id).Select(m => m.Id).ToListAsync(ct))
-        {
-            await MealPlanAsync(db, plan, mp, ct);
         }
 
         foreach (Guid v in await db.RecipeVersions.Where(v => v.MealId == id).Select(v => v.Id).ToListAsync(ct))
@@ -478,20 +418,8 @@ internal static class KitchenDeletePlanner
             await WriteOffAsync(db, plan, wo, ct);
         }
 
-        foreach (Guid mp in await db.SeasonMealPlans.Where(m => m.SeasonId == id).Select(m => m.Id).ToListAsync(ct))
-        {
-            foreach (Guid op in await db.OperationalPlans.Where(p => p.MealPlanId == mp).Select(p => p.Id).ToListAsync(ct))
-            {
-                await OperationalPlanAsync(db, plan, op, ct);
-            }
-
-            plan.Add("SeasonMealPlans", mp);
-            plan.AddRange("SeasonMealPlanHistory", await db.SeasonMealPlanHistory.Where(h => h.MealPlanId == mp).Select(h => h.Id).ToListAsync(ct));
-        }
-
         plan.AddRange("SeasonSponsors", await db.SeasonSponsors.Where(s => s.SeasonId == id).Select(s => s.Id).ToListAsync(ct));
         plan.AddRange("SeasonReportSnapshots", await db.SeasonReportSnapshots.Where(s => s.SeasonId == id).Select(s => s.Id).ToListAsync(ct));
-        plan.UnplanLines.Clear();
         plan.Add("Seasons", id);
         return true;
     }

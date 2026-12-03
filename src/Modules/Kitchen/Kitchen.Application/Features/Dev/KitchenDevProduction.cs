@@ -1,17 +1,15 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
-using Kitchen.Application.Features.Planning;
+using Kitchen.Application.Features.Production;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Dev;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Lines;
 using Kitchen.Domain.Meals;
-using Kitchen.Domain.Planning;
 using Kitchen.Domain.Seasons;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
-using Kitchen.Infrastructure.Planning;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -76,7 +74,7 @@ internal sealed class KitchenDevProductionHandler(KitchenDbContext db, IKitchenC
 
             db.ProductionRequests.Add(request.Value!);
             Result<ProductionLine> created = ProductionLine.Create(
-                await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct), request.Value!, command.MealId, null, null, null,
+                await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct), request.Value!, command.MealId, null,
                 recipe.Value, command.Servings, date);
             if (created.IsFailure)
             {

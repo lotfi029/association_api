@@ -14,7 +14,6 @@ using Kitchen.Domain.Kitchens;
 using Kitchen.Domain.Seasons;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
-using Kitchen.Infrastructure.Planning;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -106,9 +105,6 @@ internal sealed class CloseSeasonHandler(
         {
             return Result.Failure(SeasonErrors.CloseBlocked([.. blockers.Cast<object>()]));
         }
-
-        // KV2-K5 (SE-5, D7): the season's open operational plans end now - the same evaluation as the daily job, final.
-        await PlanEvaluator.EndDueAsync(db, OrganizationCalendar.Today(timeProvider), season.Id, force: true, timeProvider.GetUtcNow().UtcDateTime, ct);
 
         Guid? employeeId = Guid.TryParse(currentUser.UserId, out Guid id) ? id : null;
         Result closed = season.Close(timeProvider.GetUtcNow().UtcDateTime, employeeId, command.Notes?.Trim());

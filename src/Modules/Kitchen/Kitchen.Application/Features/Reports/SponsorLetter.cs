@@ -76,7 +76,7 @@ internal sealed class GetSponsorLetterHandler(
 
         List<IReadOnlyList<string>> figures =
         [
-            ["الحصص المخططة", ArabicFormat.Number(r.Planning.PlannedTotal)],
+            ["الحصص المخططة", ArabicFormat.Number(r.Production.Planned)],
             ["الحصص المنتجة", ArabicFormat.Number(r.Production.Produced)],
             ["الحصص المصروفة للمستفيدين", ArabicFormat.Number(r.Meals.Distributed)],
             ["بنود الإنتاج", ArabicFormat.Number(r.Production.Lines)],

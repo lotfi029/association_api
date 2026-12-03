@@ -11,7 +11,7 @@ internal static class SupplierErrors
 
     /// <summary>RVF: a supplier that still sponsors (an open sponsorship) can't become a Vendor; Args = the numbers.</summary>
     public static Error HasSponsorships(IEnumerable<string> numbers) =>
-        Error.Conflict("Supplier.HasSponsorships", "The supplier has open sponsorships ({0}) and can't become a vendor.")
+        Error.Conflict("Supplier.HasSponsorships", "The supplier has open sponsorships or meal distributions ({0}) and can't become a vendor.")
         with
         { Args = [string.Join("، ", numbers)] };
 }

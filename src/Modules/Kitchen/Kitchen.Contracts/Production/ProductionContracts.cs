@@ -51,7 +51,7 @@ public sealed record ProductionRequestSummary(
     string NameAr = "", Guid? SupplierId = null);
 
 public sealed record ProductionLineSummary(
-    Guid Id, string Number, Guid RequestId, Guid MealId, string? MealNameAr, Guid? MealPlanId, Guid? OperationalPlanId, string? OperationalPlanNumber,
+    Guid Id, string Number, Guid RequestId, Guid MealId, string? MealNameAr,
     Guid? SponsorSupplierId, Guid RecipeVersionId, string? RecipeVersionCode, int PlannedServings, int ProducedServings, int OpenServings,
     DateOnly PlannedDate, string Status, string? ClosedReason, decimal? EstCost, decimal? EstPerServing, DateOnly? EstReadyDate, DateTime? ApprovedAtUtc,
     int RunCount, string? NameAr = null, string? RequestNameAr = null, string? StoredStatus = null, bool IsShort = false)

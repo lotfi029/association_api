@@ -16,14 +16,14 @@ internal sealed class DeletePlan(string entity, Guid entityId)
         "MealDistributionAllocations", "MealDistributionLines", "MealTransactions", "MealWaste", "MealDistributions", "MealBatches",
         "ProductionRunLines", "ProductionRuns", "LineMaterialMovements", "LineSnapshots", "ProductionLineStatusHistory", "ProductionExtraStatusHistory",
         "ProductionExtras", "ProductionLineIngredients", "MaterialRequestLines", "MaterialRequests", "KitchenReturnLines", "KitchenReturns",
-        "MaterialWriteOffLines", "MaterialWriteOffs", "ProductionRequestOtherCosts", "ProductionLines", "ProductionRequestPriceOverrides", "ProductionRequestCostSheets", "ProductionRequests", "OperationalPlanHistory", "OperationalPlans",
-        "SeasonMealPlanHistory", "SeasonMealPlans", "RecipeVersionIngredients", "RecipeVersions", "Meals", "MealCategories", "DistributionDestinations",
+        "MaterialWriteOffLines", "MaterialWriteOffs", "ProductionRequestOtherCosts", "ProductionLines", "ProductionRequestPriceOverrides", "ProductionRequestCostSheets", "ProductionRequests",
+        "RecipeVersionIngredients", "RecipeVersions", "Meals", "MealCategories", "DistributionDestinations",
         "SeasonSponsors", "SeasonReportSnapshots", "Seasons", "KitchenStaff", "Kitchens",
     ];
 
     /// <summary>Insert-only tables: deleted only through <c>kit.purge_rows</c>.</summary>
     public static readonly HashSet<string> Purged =
-        ["MealTransactions", "ProductionExtraStatusHistory", "ProductionLineStatusHistory", "OperationalPlanHistory", "SeasonMealPlanHistory"];
+        ["MealTransactions", "ProductionExtraStatusHistory", "ProductionLineStatusHistory"];
 
     /// <summary>Rows that make a delete "with effects" (posted facts) besides the cancelled V3 documents.</summary>
     public static readonly HashSet<string> Posted = ["ProductionRuns", "MealBatches", "MealWaste", "MealDistributionAllocations", "LineMaterialMovements"];
@@ -42,12 +42,9 @@ internal sealed class DeletePlan(string entity, Guid entityId)
 
     public HashSet<Guid> InvDocs { get; } = [];
     public Dictionary<Guid, int> BatchRestores { get; } = [];
-    public HashSet<Guid> UnplanLines { get; } = [];
     public HashSet<Guid> ClearDestinations { get; } = [];
     public HashSet<Guid> ClearCategories { get; } = [];
-    public HashSet<Guid> ResetMealPlans { get; } = [];
     public HashSet<Guid> RecalcLines { get; } = [];
-    public HashSet<Guid> RecalcPlans { get; } = [];
     public HashSet<Guid> Kitchens { get; } = [];
     public HashSet<Guid> Seasons { get; } = [];
     public List<string> Notes { get; } = [];

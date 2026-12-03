@@ -5,7 +5,6 @@ using Kitchen.Domain.Kitchens;
 using Kitchen.Domain.Lines;
 using Kitchen.Domain.Masters;
 using Kitchen.Domain.Meals;
-using Kitchen.Domain.Planning;
 using Kitchen.Domain.Requests;
 using Kitchen.Domain.Returns;
 using Kitchen.Domain.Seasons;
@@ -122,74 +121,6 @@ internal sealed class RecipeVersionIngredientConfiguration : IEntityTypeConfigur
     }
 }
 
-internal sealed class SeasonMealPlanConfiguration : IEntityTypeConfiguration<SeasonMealPlan>
-{
-    public void Configure(EntityTypeBuilder<SeasonMealPlan> b)
-    {
-        b.ToTable("SeasonMealPlans", t => t.HasCheckConstraint("CK_SeasonMealPlans_Target", "\"Target\" IS NULL OR \"Target\" > 0"));
-        b.ConfigureEntityConventions();
-        KitchenV2Model.Header(b);
-        b.Property(x => x.Notes).HasMaxLength(500);
-        b.HasOne<Meal>().WithMany().HasForeignKey(x => x.MealId).OnDelete(DeleteBehavior.Restrict);
-        b.HasIndex(x => new { x.SeasonId, x.MealId }).IsUnique();
-    }
-}
-
-internal sealed class SeasonMealPlanHistoryConfiguration : IEntityTypeConfiguration<SeasonMealPlanHistory>
-{
-    public void Configure(EntityTypeBuilder<SeasonMealPlanHistory> b)
-    {
-        b.ToTable("SeasonMealPlanHistory");
-        b.HasKey(x => x.Id);
-        b.Property(x => x.Id).ValueGeneratedNever();
-        b.Property(x => x.Action).HasMaxLength(30).IsRequired();
-        b.Property(x => x.Reason).HasMaxLength(500);
-        b.HasOne<SeasonMealPlan>().WithMany().HasForeignKey(x => x.MealPlanId).OnDelete(DeleteBehavior.Restrict);
-        b.HasIndex(x => x.MealPlanId);
-    }
-}
-
-internal sealed class OperationalPlanConfiguration : IEntityTypeConfiguration<OperationalPlan>
-{
-    public void Configure(EntityTypeBuilder<OperationalPlan> b)
-    {
-        b.ToTable("OperationalPlans", t =>
-        {
-            t.HasCheckConstraint("CK_OperationalPlans_Dates", "\"ToDate\" >= \"FromDate\"");
-            t.HasCheckConstraint("CK_OperationalPlans_Qty", "\"PlannedQty\" > 0");
-            t.HasCheckConstraint("CK_OperationalPlans_Status", "\"Status\" BETWEEN 1 AND 6");
-            t.HasCheckConstraint("CK_OperationalPlans_MissedReason", "\"MissedReason\" IS NULL OR \"MissedReason\" BETWEEN 1 AND 9");
-        });
-        b.ConfigureEntityConventions();
-        KitchenV2Model.Header(b);
-        b.Property(x => x.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
-        b.Property(x => x.Description).HasMaxLength(1000);
-        b.Property(x => x.Status).HasConversion<byte>();
-        b.Property(x => x.MissedReason).HasConversion<byte?>();
-        b.Property(x => x.MissedReasonText).HasMaxLength(500);
-        b.Property(x => x.CancelReason).HasMaxLength(500);
-        b.Ignore(x => x.IsOpen);
-        b.HasOne<SeasonMealPlan>().WithMany().HasForeignKey(x => x.MealPlanId).OnDelete(DeleteBehavior.Restrict);
-        b.HasIndex(x => x.MealPlanId);
-        b.HasIndex(x => new { x.Status, x.ToDate });
-    }
-}
-
-internal sealed class OperationalPlanHistoryConfiguration : IEntityTypeConfiguration<OperationalPlanHistory>
-{
-    public void Configure(EntityTypeBuilder<OperationalPlanHistory> b)
-    {
-        b.ToTable("OperationalPlanHistory");
-        b.HasKey(x => x.Id);
-        b.Property(x => x.Id).ValueGeneratedNever();
-        b.Property(x => x.FromStatus).HasConversion<byte?>();
-        b.Property(x => x.ToStatus).HasConversion<byte>();
-        b.Property(x => x.Note).HasMaxLength(500);
-        b.HasOne<OperationalPlan>().WithMany().HasForeignKey(x => x.PlanId).OnDelete(DeleteBehavior.Restrict);
-        b.HasIndex(x => x.PlanId);
-    }
-}
-
 internal sealed class ProductionRequestConfiguration : IEntityTypeConfiguration<ProductionRequest>
 {
     public void Configure(EntityTypeBuilder<ProductionRequest> b)
@@ -224,13 +155,9 @@ internal sealed class ProductionLineConfiguration : IEntityTypeConfiguration<Pro
         b.Ignore(x => x.OpenServings);
         b.HasOne<ProductionRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Meal>().WithMany().HasForeignKey(x => x.MealId).OnDelete(DeleteBehavior.Restrict);
-        b.HasOne<SeasonMealPlan>().WithMany().HasForeignKey(x => x.MealPlanId).OnDelete(DeleteBehavior.Restrict);
-        b.HasOne<OperationalPlan>().WithMany().HasForeignKey(x => x.OperationalPlanId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<RecipeVersion>().WithMany().HasForeignKey(x => x.RecipeVersionId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.RequestId);
         b.HasIndex(x => x.MealId);
-        b.HasIndex(x => x.MealPlanId);
-        b.HasIndex(x => x.OperationalPlanId);
         b.HasIndex(x => x.RecipeVersionId);
         b.HasIndex(x => x.SponsorSupplierId);
         b.HasIndex(x => new { x.Status, x.PlannedDate });
@@ -524,7 +451,7 @@ internal sealed class MealDistributionConfiguration : IEntityTypeConfiguration<M
     {
         b.ToTable("MealDistributions", t =>
         {
-            t.HasCheckConstraint("CK_MealDistributions_Mode", "\"Mode\" BETWEEN 1 AND 3");
+            t.HasCheckConstraint("CK_MealDistributions_Mode", "\"Mode\" BETWEEN 1 AND 4");
             t.HasCheckConstraint("CK_MealDistributions_Status", "\"Status\" BETWEEN 1 AND 5");
             t.HasCheckConstraint("CK_MealDistributions_RecipientNote", "\"Mode\" <> 2 OR \"RecipientNote\" IS NOT NULL");
             t.HasCheckConstraint("CK_MealDistributions_Destination", "\"Mode\" <> 3 OR \"DestinationNameCopy\" IS NOT NULL");
@@ -532,7 +459,6 @@ internal sealed class MealDistributionConfiguration : IEntityTypeConfiguration<M
         b.ConfigureEntityConventions();
         KitchenV2Model.Header(b);
         b.Property(x => x.Mode).HasConversion<byte>();
-        b.Property(x => x.Method).HasConversion<byte>();
         b.Property(x => x.Status).HasConversion<byte>();
         b.Property(x => x.DestinationNameCopy).HasMaxLength(200);
         b.Property(x => x.RecipientNote).HasMaxLength(500);
@@ -548,13 +474,18 @@ internal sealed class MealDistributionLineConfiguration : IEntityTypeConfigurati
 {
     public void Configure(EntityTypeBuilder<MealDistributionLine> b)
     {
-        b.ToTable("MealDistributionLines", t => t.HasCheckConstraint(
-            "CK_MealDistributionLines_Qty", "\"RequestedQty\" > 0 AND \"DispatchedQty\" >= 0 AND (\"DeliveredQty\" IS NULL OR \"DeliveredQty\" BETWEEN 0 AND \"DispatchedQty\")"));
+        b.ToTable("MealDistributionLines", t =>
+        {
+            t.HasCheckConstraint(
+                "CK_MealDistributionLines_Qty", "\"RequestedQty\" > 0 AND \"DispatchedQty\" >= 0 AND (\"DeliveredQty\" IS NULL OR \"DeliveredQty\" BETWEEN 0 AND \"DispatchedQty\")");
+            t.HasCheckConstraint("CK_MealDistributionLines_Recipient", "\"FamilyId\" IS NULL OR \"SupplierId\" IS NULL");
+        });
         b.ConfigureEntityConventions();
         b.HasOne<MealDistribution>().WithMany().HasForeignKey(x => x.DistributionId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Meal>().WithMany().HasForeignKey(x => x.MealId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.DistributionId);
         b.HasIndex(x => x.FamilyId);
+        b.HasIndex(x => x.SupplierId);
     }
 }
 

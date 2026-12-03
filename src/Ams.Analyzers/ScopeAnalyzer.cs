@@ -111,7 +111,7 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         // KV2-K2: KitchenStock / KitchenStockTransaction / KitchenDelivery / ProductionPlan / ProductionOrder /
         // KitchenMaterialReturn are dropped; the KV2 headers join (checked for a simple-name collision over src/: none).
         "MaterialRequest", "MaterialWriteOff", "MealBatch", "MealTransaction", "MealDistribution", "MealWaste", "Season",
-        "ProductionRequest", "ProductionLine", "ProductionRun", "SeasonMealPlan", "OperationalPlan", "KitchenReturn", "DeletionLog",
+        "ProductionRequest", "ProductionLine", "ProductionRun", "KitchenReturn", "DeletionLog",
         // KS-A2: purchase orders are warehouse-scoped like every other inventory document.
         "PurchaseOrder",
         // Finance F2 (D-FIN-19): the fund-scoped sets. Checked for a simple-name collision before adding - none of the

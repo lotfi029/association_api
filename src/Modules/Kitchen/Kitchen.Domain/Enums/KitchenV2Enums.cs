@@ -23,31 +23,6 @@ internal enum ShelfLifeUnit : byte
     Days = 2,
 }
 
-/// <summary>KV2 (BRD OP-3, D7).</summary>
-internal enum OperationalPlanStatus : byte
-{
-    Draft = 1,
-    Approved = 2,
-    InProgress = 3,
-    Completed = 4,
-    Closed = 5,
-    Cancelled = 6,
-}
-
-/// <summary>KV2 (BRD §8.3): the optional missed-reason category; PeriodEnded is the system default.</summary>
-internal enum MissedReason : byte
-{
-    PeriodEnded = 1,
-    MaterialsShortage = 2,
-    PurchaseDelay = 3,
-    StaffShortage = 4,
-    KitchenProblem = 5,
-    FewerBeneficiaries = 6,
-    SponsorChange = 7,
-    SeasonEnded = 8,
-    Other = 9,
-}
-
 /// <summary>KV2 (BRD PQ-6, plan §C.3): stored, with history.</summary>
 internal enum ProductionLineStatus : byte
 {
@@ -110,19 +85,13 @@ internal enum MaterialRequestStatus : byte
     Closed = 7,
 }
 
-/// <summary>KV2 (BRD MD-2): Beneficiaries (named family members), Destination (K6), Bulk (free text).</summary>
+/// <summary>KV2 (BRD MD-2): Beneficiaries (named family members), Destination (K6), Bulk (free text), Sponsor (MSP: a donor per line).</summary>
 internal enum MealDistributionMode : byte
 {
     Beneficiaries = 1,
     Bulk = 2,
     Destination = 3,
-}
-
-/// <summary>KV2 (BRD MD-3).</summary>
-internal enum MealDistributionMethod : byte
-{
-    Direct = 1,
-    Transfer = 2,
+    Sponsor = 4,
 }
 
 /// <summary>KV2 (BRD MD-5).</summary>

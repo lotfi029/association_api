@@ -1,5 +1,4 @@
 using BuildingBlocks.Messaging;
-using Kitchen.Contracts.Planning;
 using Kitchen.Contracts.Seasons;
 
 namespace Kitchen.Contracts.Reports;
@@ -20,22 +19,6 @@ public interface IKitchenReportQuery
     int? Page { get; }
     int? PageSize { get; }
 }
-
-/// <summary>RP-3: missed servings by meal, plan and reason.</summary>
-public sealed record MissedReportRow(
-    Guid PlanId, string PlanNumber, string PlanNameAr, Guid SeasonId, Guid MealId, string? MealNameAr, DateOnly FromDate, DateOnly ToDate, DateOnly? EndedOn,
-    int Planned, int Actual, int Missed, string Reason, string? ReasonText);
-
-public sealed record GetMissedReportQuery(Guid? KitchenId, Guid? SeasonId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
-    : IQuery<IReadOnlyList<MissedReportRow>>, IKitchenReportQuery;
-
-/// <summary>RP-4: every change to meal-plan targets and operational plans, newest first.</summary>
-public sealed record PlanningHistoryRow(
-    string Kind, Guid RefId, string? Number, Guid MealId, string? MealNameAr, DateTime AtUtc, Guid? EmployeeId, string Action, string? FromStatus,
-    string? ToStatus, int? OldTarget, int? NewTarget, string? Note);
-
-public sealed record GetPlanningHistoryReportQuery(Guid? KitchenId, Guid? SeasonId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
-    : IQuery<IReadOnlyList<PlanningHistoryRow>>, IKitchenReportQuery;
 
 /// <summary>RP-5: per line - estimated vs actual, waste, extras and overhead extras, transit loss, cost per serving.</summary>
 public sealed record ProductionCostRow(
@@ -116,7 +99,7 @@ public sealed record TransferReportRow(
 public sealed record GetTransfersReportQuery(Guid? KitchenId, Guid? SeasonId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
     : IQuery<IReadOnlyList<TransferReportRow>>, IKitchenReportQuery;
 
-/// <summary>R2 / RP-10 + RP-15: the season report - planning (targets, achievement, missed), production, distribution, waste,
+/// <summary>R2 / RP-10 + RP-15: the season report - production, distribution, waste,
 /// the materials reconciliation and the sponsors. Frozen at close (<see cref="Frozen"/>); a D8 delete inside the closed season marks
 /// the frozen copy stale and the report is then rebuilt live (<see cref="Stale"/>).</summary>
 public sealed record SeasonReportProduction(int Lines, int Runs, int Planned, int Produced, decimal? Cost, decimal? CostPerServing, decimal? WasteCost, decimal? TransitLossValue,
@@ -130,7 +113,7 @@ public sealed record SeasonReportMaterial(
 
 public sealed record SeasonReport(
     Guid SeasonId, string SeasonCode, string SeasonNameAr, Guid KitchenId, string? KitchenNameAr, string Status, DateOnly StartDate, DateOnly EndDate,
-    DateTime? ClosedAtUtc, Guid? CarryOverToSeasonId, SeasonPlanTotals Planning, IReadOnlyList<MealPlanSummary> MealPlans, IReadOnlyList<MissedByReason> MissedByReason,
+    DateTime? ClosedAtUtc, Guid? CarryOverToSeasonId,
     SeasonReportProduction Production, SeasonReportMeals Meals, IReadOnlyList<SeasonReportMaterial> Materials, IReadOnlyList<SeasonSponsorItem> Sponsors,
     bool Frozen, DateTime? FrozenAtUtc, bool Stale);
 
@@ -143,8 +126,8 @@ public sealed record KitchenDashboardLineCount(string Status, int Count);
 
 public sealed record KitchenDashboard(
     Guid? KitchenId, int ActiveSeasons, IReadOnlyList<KitchenDashboardLineCount> LinesByStatus, int ProducedToday, int ProducedThisSeason, int PlannedThisSeason,
-    int MissedThisSeason, int ServingsOnHand, int BatchesExpiringIn24h, int ExpiredServingsOnHand, int OpenMaterialRequests, int TransfersToReceive,
-    int DistributionsOpen, int PendingExtras, int PlansEndingIn3Days, decimal? CostThisSeason, decimal? CostPerServingThisSeason,
+    int ServingsOnHand, int BatchesExpiringIn24h, int ExpiredServingsOnHand, int OpenMaterialRequests, int TransfersToReceive,
+    int DistributionsOpen, int PendingExtras, decimal? CostThisSeason, decimal? CostPerServingThisSeason,
     int PlannedServingsToday = 0, int DistributedServingsToday = 0);
 
 public sealed record GetKitchenDashboardQuery(Guid? KitchenId) : IQuery<KitchenDashboard>;
@@ -163,6 +146,14 @@ public sealed record SponsorKitchenSeason(
 public sealed record SponsorKitchenTotals(int LineCount, int PlannedServings, int ProducedServings, int ServingsDistributed);
 
 public sealed record SponsorKitchenSummary(
-    Guid SupplierId, SponsorKitchenTotals? Totals, IReadOnlyList<SponsorKitchenLine>? Lines, IReadOnlyList<SponsorKitchenSeason>? Seasons);
+    Guid SupplierId, SponsorKitchenTotals? Totals, IReadOnlyList<SponsorKitchenLine>? Lines, IReadOnlyList<SponsorKitchenSeason>? Seasons,
+    SponsorMealsReceived? Received = null);
+
+/// <summary>MSP: the meals the sponsor received himself (Sponsor-mode distributions with a line naming him). Null without
+/// <c>Kitchen.MealDistributions.View</c>. Servings = delivered on a Delivered distribution, else requested.</summary>
+public sealed record SponsorMealsReceived(int DistributionCount, int ServingsDelivered, int ServingsOpen, IReadOnlyList<SponsorReceivedDistribution> Latest);
+
+public sealed record SponsorReceivedDistribution(
+    Guid Id, string Number, Guid KitchenId, string? KitchenNameAr, string Status, DateOnly PlannedDate, DateOnly? ActualDate, int Servings);
 
 public sealed record GetSponsorKitchenSummaryQuery(Guid SupplierId) : IQuery<SponsorKitchenSummary>;

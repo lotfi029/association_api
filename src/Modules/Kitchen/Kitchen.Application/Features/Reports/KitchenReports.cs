@@ -11,11 +11,9 @@ using Kitchen.Contracts.Reports;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Lines;
 using Kitchen.Domain.Meals;
-using Kitchen.Domain.Planning;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
 using Kitchen.Infrastructure.Lines;
-using Kitchen.Infrastructure.Planning;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -56,10 +54,6 @@ internal abstract class KitchenReportValidator<T> : AbstractValidator<T>
     }
 }
 
-internal sealed class GetMissedReportValidator : KitchenReportValidator<GetMissedReportQuery>;
-
-internal sealed class GetPlanningHistoryReportValidator : KitchenReportValidator<GetPlanningHistoryReportQuery>;
-
 internal sealed class GetProductionCostReportValidator : KitchenReportValidator<GetProductionCostReportQuery>;
 
 internal sealed class GetMaterialsReportValidator : KitchenReportValidator<GetMaterialsReportQuery>;
@@ -77,62 +71,6 @@ internal sealed class GetTransfersReportValidator : KitchenReportValidator<GetTr
 internal sealed class GetExpiryReportValidator : AbstractValidator<GetExpiryReportQuery>
 {
     public GetExpiryReportValidator() => RuleFor(q => q.WithinHours).InclusiveBetween(1, 24 * 90).When(q => q.WithinHours is not null);
-}
-
-// ---------------------------------------------------------------- RP-3 / RP-4 (planning)
-
-/// <summary>RP-3: Closed plans with missed servings (the D7 reason, or the user's), newest end first.</summary>
-internal sealed class GetMissedReportHandler(KitchenDbContext db, IKitchenContext kitchenContext) : IQueryHandler<GetMissedReportQuery, IReadOnlyList<MissedReportRow>>
-{
-    public async Task<Result<IReadOnlyList<MissedReportRow>>> HandleAsync(GetMissedReportQuery q, CancellationToken ct = default)
-    {
-        (Guid? kitchen, Guid? season, Guid? meal, DateOnly? from, DateOnly? to) = (q.KitchenId, q.SeasonId, q.MealId, q.From, q.To);
-        List<OperationalPlan> plans = await db.OperationalPlans.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(p => p.MissedQty > 0 && (kitchen == null || p.KitchenId == kitchen) && (season == null || p.SeasonId == season) && (meal == null || p.MealId == meal)
-                && (from == null || p.ToDate >= from) && (to == null || p.FromDate <= to))
-            .OrderByDescending(p => p.EndedOn).ThenBy(p => p.Number).ThenBy(p => p.Id).ToListAsync(ct);
-        Dictionary<Guid, int> actual = await PlanEvaluator.ActualAsync(db, [.. plans.Select(p => p.Id)], ct);
-        Dictionary<Guid, string> meals = await ReportFilters.MealNamesAsync(db, plans.Select(p => p.MealId), ct);
-        List<MissedReportRow> rows = [.. plans.Select(p => new MissedReportRow(
-            p.Id, p.Number, p.NameAr, p.SeasonId, p.MealId, meals.GetValueOrDefault(p.MealId), p.FromDate, p.ToDate, p.EndedOn, p.PlannedQty,
-            actual.GetValueOrDefault(p.Id), p.MissedQty ?? 0, PlanFigures.ReasonKey(p), p.MissedReasonText))];
-        return Result.Success<IReadOnlyList<MissedReportRow>>(rows.ToPagedList(q.Page, q.PageSize));
-    }
-}
-
-/// <summary>RP-4: the meal-plan target history and the operational-plan status history, newest first.</summary>
-internal sealed class GetPlanningHistoryReportHandler(KitchenDbContext db, IKitchenContext kitchenContext)
-    : IQueryHandler<GetPlanningHistoryReportQuery, IReadOnlyList<PlanningHistoryRow>>
-{
-    public async Task<Result<IReadOnlyList<PlanningHistoryRow>>> HandleAsync(GetPlanningHistoryReportQuery q, CancellationToken ct = default)
-    {
-        (Guid? kitchen, Guid? season, Guid? meal) = (q.KitchenId, q.SeasonId, q.MealId);
-        DateTime? fromUtc = q.From is { } f ? OrganizationCalendar.LocalDayStartUtc(f) : null;
-        DateTime? toUtc = q.To is { } t ? OrganizationCalendar.LocalDayStartUtc(t.AddDays(1)) : null;
-
-        var mealPlans = await db.SeasonMealPlans.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(m => (kitchen == null || m.KitchenId == kitchen) && (season == null || m.SeasonId == season) && (meal == null || m.MealId == meal))
-            .Join(db.SeasonMealPlanHistory.Where(h => (fromUtc == null || h.AtUtc >= fromUtc) && (toUtc == null || h.AtUtc < toUtc)), m => m.Id, h => h.MealPlanId,
-                (m, h) => new { h.Id, m.MealId, MealPlanId = m.Id, h.AtUtc, h.EmployeeId, h.Action, h.OldTarget, h.NewTarget, h.Reason })
-            .ToListAsync(ct);
-        var plans = await db.OperationalPlans.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(p => (kitchen == null || p.KitchenId == kitchen) && (season == null || p.SeasonId == season) && (meal == null || p.MealId == meal))
-            .Join(db.OperationalPlanHistory.Where(h => (fromUtc == null || h.AtUtc >= fromUtc) && (toUtc == null || h.AtUtc < toUtc)), p => p.Id, h => h.PlanId,
-                (p, h) => new { h.Id, p.MealId, PlanId = p.Id, p.Number, h.AtUtc, h.EmployeeId, h.FromStatus, h.ToStatus, h.Note })
-            .ToListAsync(ct);
-        Dictionary<Guid, string> meals = await ReportFilters.MealNamesAsync(db, mealPlans.Select(m => m.MealId).Concat(plans.Select(p => p.MealId)), ct);
-
-        List<(Guid Id, PlanningHistoryRow Row)> all =
-        [
-            .. mealPlans.Select(m => (m.Id, new PlanningHistoryRow(
-                "MealPlan", m.MealPlanId, null, m.MealId, meals.GetValueOrDefault(m.MealId), m.AtUtc, m.EmployeeId, m.Action, null, null, m.OldTarget, m.NewTarget, m.Reason))),
-            .. plans.Select(p => (p.Id, new PlanningHistoryRow(
-                "OperationalPlan", p.PlanId, p.Number, p.MealId, meals.GetValueOrDefault(p.MealId), p.AtUtc, p.EmployeeId, "StatusChanged",
-                p.FromStatus?.ToString(), p.ToStatus.ToString(), null, null, p.Note))),
-        ];
-        List<PlanningHistoryRow> rows = [.. all.OrderByDescending(x => x.Row.AtUtc).ThenBy(x => x.Id).Select(x => x.Row)];
-        return Result.Success<IReadOnlyList<PlanningHistoryRow>>(rows.ToPagedList(q.Page, q.PageSize));
-    }
 }
 
 // ---------------------------------------------------------------- RP-5 / RP-6 / RP-7 / RP-13 / RP-14 (lines)

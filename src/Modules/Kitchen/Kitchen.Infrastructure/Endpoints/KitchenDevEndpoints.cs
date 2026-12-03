@@ -6,7 +6,6 @@ using Hr.Contracts;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Dev;
 using Kitchen.Contracts.MealsOut;
-using Kitchen.Contracts.Planning;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;

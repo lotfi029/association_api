@@ -21,6 +21,7 @@
     <ProjectReference Include="..\..\Hr\Hr.Contracts\Hr.Contracts.csproj" />
     <!-- KOC: a delete that removes a production request's other costs cancels their Kitchen-fund drafts (KitchenOtherCostRemoved). -->
     <ProjectReference Include="..\..\Finance\Finance.Contracts\Finance.Contracts.csproj" />
+    <ProjectReference Include="..\..\Suppliers\Suppliers.Contracts\Suppliers.Contracts.csproj" />
     <ProjectReference Include="..\..\..\Ams.Analyzers\Ams.Analyzers.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
 
