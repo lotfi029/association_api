@@ -1,7 +1,7 @@
 // KH (the kitchen home, option ز): GET /api/kitchen/home and GET /api/kitchen/decisions.
 //   node scripts/kproof/kv2/run.mjs kh
 import { suite, userToken } from '../proofs/lib.mjs';
-import { roleOnlyUser } from '../inv3/inv3lib.mjs';
+import { roleOnlyUser, supplier } from '../inv3/inv3lib.mjs';
 import { acceptanceMeals, addDays, api, eq, log, ok, sql1, today, world } from './kv2lib.mjs';
 
 const BASE = process.env.AMS_API_URL ?? 'http://localhost:5280';
@@ -89,15 +89,32 @@ export default async function kh(admin) {
     ok(!/[0-9a-f]{8}-[0-9a-f]{4}-/.test(d.body.items.map((x) => `${x.titleAr} ${x.detailAr}`).join(' ')), 'no id in the text');
   });
 
-  await s.proof('KH.5', 'decisions per role: the fund decision only with Costing.View; a Cook still gets the batch and the line', async () => {
+  await s.proof('KH.5', 'decisions per role: the fund decision only with Costing.View (and only when the home calls the fund low); a Cook still gets the batch and the line', async () => {
     const admins = (await get(admin, `/api/kitchen/decisions?${k}`)).body.items;
-    ok(admins.some((x) => x.kind === 'FundLow'), 'admin sees the empty fund');
+    // The Kitchen fund is shared by every proof run, so its balance depends on what ran before: the decision follows the home's rule.
+    const fund = (await get(admin, `/api/kitchen/home?${k}`)).body.fund;
+    eq(admins.some((x) => x.kind === 'FundLow'), Boolean(fund.low), `admin: fund decision follows the home's low flag (balance ${fund.balance})`);
     const cook = await userToken(admin, await roleOnlyUser(admin, 'Cook', 'khcook'));
     const c = await get(cook, `/api/kitchen/decisions?${k}`);
     eq(c.status, 200, 'cook decisions');
     ok(!c.body.items.some((x) => x.kind === 'FundLow' || x.kind === 'ExtraPending'), 'no fund or extra approval for a Cook');
     ok(c.body.items.some((x) => x.kind === 'MealsExpiring'), 'cook: expiring batch');
     ok(c.body.items.some((x) => x.kind === 'LineToFinish'), 'cook: line to finish');
+  });
+
+  await s.proof('KH.6', 'a purchase order made by hand into the kitchen store is a decision: waiting for finance as a Draft, to receive once sent; gone once cancelled', async () => {
+    const vendor = await supplier(admin, true);
+    const po = (await api('POST', '/api/inventory/purchase-orders', admin, { warehouseId: w.store, supplierId: vendor, notes: 'KPROOF KH manual' })).id;
+    await api('POST', `/api/inventory/purchase-orders/${po}/lines`, admin, { productId: w.items.rice, quantity: 5, uomId: null, notes: null }, [200, 201]);
+    const find = async () => (await get(admin, `/api/kitchen/decisions?${k}`)).body.items.find((x) => x.entityId === po);
+    const draft = await find();
+    eq(`${draft?.kind}|${draft?.kitchenId}`, `PoAwaitingFinance|${w.kitchenId}`, 'draft PO waits for finance');
+    await api('PUT', `/api/inventory/purchase-orders/${po}/send`, admin, {}, [200, 204]);
+    const sent = await find();
+    eq(sent?.kind, 'PoReadyToReceive', 'sent PO is to receive');
+    ok(sent.actions.includes('receive'), 'receive action');
+    await api('PUT', `/api/inventory/purchase-orders/${po}/cancel`, admin, { reason: 'KPROOF KH' }, [200, 204]);
+    eq(await find(), undefined, 'cancelled PO is no decision');
   });
 
   return s.results;

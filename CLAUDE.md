@@ -6217,7 +6217,10 @@ Owner pick (2026-12-03, plan https://claude.ai/artifact/59DJLqZqvurBzWLSgWCviX, 
   or cover < `Kitchen.FundWarnDays`. Spend split Materials / Labour / Gas / Other from the season's start (else 30 days back).
 - **Settings:** `Kitchen.MealCostTarget` ((none) or > 0) and `Kitchen.FundWarnDays` (1..365, default 10) in `inv.Settings`,
   read through `IKitchenExtraSettingsReader.GetHomeAsync`.
-- **Kitchen POs are found through the kitchen's material requests' `PurchaseOrderId`** then `IPurchaseOrderDirectory.GetAsync`
-  - no new Inventory contract method (deviation: the plan named `ListOpenForWarehouseAsync`).
-- No new table, migration or permission (catalog 194). AMS0002: no pragma (every read goes through `ApplyKitchenScope` /
-  `ApplyKitchenApprovalScope` / `EnsureKitchenInScopeAsync`).
+- **Kitchen POs come from `IPurchaseOrderDirectory.ListOpenForKitchensAsync(kitchenIds)`** (null = every kitchen): every open
+  PO into one of the kitchens' stores or raised by the kitchen (`SourceKitchenId`), however it was made - one query, never
+  through material requests (a PO made by hand would be missed). Proof KH.6.
+- **Speed (plan: p95 < 300 ms):** at 50 lines in one kitchen, home p95 43 ms, decisions 26 ms (`scripts/kproof/kv2/kh-perf.mjs`).
+- No new table, migration or permission (catalog 194). AMS0002: no Kitchen pragma (every read goes through `ApplyKitchenScope` /
+  `ApplyKitchenApprovalScope` / `EnsureKitchenInScopeAsync`); Inventory's non-handler list + `PurchaseOrderDirectory.ListOpenForKitchensAsync`
+  (inside the class's existing block: open POs of the kitchens the Kitchen caller passed; number, status and dates only).

@@ -104,5 +104,29 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
         return [.. rows.GroupBy(r => (r.PurchaseOrderId, r.ProductId))
             .Select(g => new PurchaseOrderItemTotal(g.Key.PurchaseOrderId, g.Key.ProductId, g.Sum(r => r.Ordered), g.Sum(r => r.Received)))];
     }
+
+    /// <summary>KH: the open POs of the kitchens' stores, or raised by the kitchens - one query. Org-wide by design: the Kitchen
+    /// caller passed its kitchen scope; number, status and dates only.</summary>
+    public async Task<IReadOnlyList<KitchenOpenPurchaseOrder>> ListOpenForKitchensAsync(IReadOnlyCollection<Guid>? kitchenIds, CancellationToken ct = default)
+    {
+        var stores = await db.Warehouses.AsNoTracking()
+            .Where(w => w.KitchenId != null && (kitchenIds == null || kitchenIds.Contains(w.KitchenId.Value)))
+            .Select(w => new { w.Id, KitchenId = w.KitchenId!.Value })
+            .ToListAsync(ct);
+        Guid[] storeIds = [.. stores.Select(s => s.Id)];
+        var kitchenOfStore = stores.ToDictionary(s => s.Id, s => s.KitchenId);
+
+        var orders = await db.PurchaseOrders.AsNoTracking()
+            .Where(p => (storeIds.Contains(p.WarehouseId)
+                    || p.SourceKitchenId != null && (kitchenIds == null || kitchenIds.Contains(p.SourceKitchenId.Value)))
+                && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.KitchenApproved
+                    || p.Status == PurchaseOrderStatus.Sent || p.Status == PurchaseOrderStatus.PartiallyReceived))
+            .OrderBy(p => p.Number).ThenBy(p => p.Id)
+            .Select(p => new { p.Id, p.Number, p.Status, p.WarehouseId, p.SupplierId, p.SentAtUtc, p.KitchenApprovedAtUtc, p.CreatedAtUtc, p.SourceKitchenId })
+            .ToListAsync(ct);
+        return [.. orders.Select(p => new KitchenOpenPurchaseOrder(
+            kitchenOfStore.TryGetValue(p.WarehouseId, out Guid k) ? k : p.SourceKitchenId!.Value,
+            new PurchaseOrderRef(p.Id, p.Number, p.Status.ToString(), p.WarehouseId, p.SupplierId, p.SentAtUtc, null, p.KitchenApprovedAtUtc, p.CreatedAtUtc)))];
+    }
 #pragma warning restore AMS0002
 }

@@ -128,22 +128,13 @@ internal sealed class GetKitchenDecisionsHandler(
             $"LineMissingMaterials:{l.Id}:{l.PlannedDate:yyyyMMdd}", l.KitchenId, l.Id, l.Number, ["buy", "openLine"]), l.ApprovedAtUtc ?? l.CreatedAtUtc));
     }
 
-    /// <summary>The kitchen's purchase orders (through its material requests): a Draft waits for finance (shown to readers of
+    /// <summary>The kitchen's open purchase orders (into its store or raised by it, however made): a Draft waits for finance (shown to readers of
     /// production, Warning after 2 days), a Sent / PartiallyReceived one waits to be received (shown to who receives).</summary>
     private async Task<IEnumerable<Row>> PurchaseOrdersAsync(Guid? kitchen, DateTime now, bool view, bool receive, CancellationToken ct)
     {
-        var links = await db.MaterialRequests.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(r => (kitchen == null || r.KitchenId == kitchen) && r.PurchaseOrderId != null)
-            .Select(r => new { Po = r.PurchaseOrderId!.Value, r.KitchenId }).Distinct().ToListAsync(ct);
-        if (links.Count == 0)
-        {
-            return [];
-        }
-
-        var kitchenOf = links.GroupBy(l => l.Po).ToDictionary(g => g.Key, g => g.First().KitchenId);
-        IReadOnlyList<PurchaseOrderRef> pos = await purchaseOrders.GetAsync([.. kitchenOf.Keys], ct);
+        IReadOnlyList<KitchenOpenPurchaseOrder> open = await purchaseOrders.ListOpenForKitchensAsync(kitchen is { } k ? [k] : null, ct);
         List<Row> rows = [];
-        foreach (PurchaseOrderRef po in pos)
+        foreach ((Guid kitchenId, PurchaseOrderRef po) in open)
         {
             DateTime created = po.CreatedAtUtc ?? now;
             if (view && po.Status is "Draft" or "KitchenApproved")
@@ -151,7 +142,7 @@ internal sealed class GetKitchenDecisionsHandler(
                 int days = Math.Max(0, (int)(now - created).TotalDays);
                 rows.Add(new Row(new KitchenDecision(
                     "PoAwaitingFinance", days >= FinanceWaitDays ? "Warning" : "Info", KitchenLabels.DecisionPoFinanceTitle,
-                    F(KitchenLabels.DecisionPoFinanceDetail, po.Number, days), $"PoAwaitingFinance:{po.Id}:{po.Status}", kitchenOf[po.Id], po.Id, po.Number,
+                    F(KitchenLabels.DecisionPoFinanceDetail, po.Number, days), $"PoAwaitingFinance:{po.Id}:{po.Status}", kitchenId, po.Id, po.Number,
                     ["openPurchaseOrder"]), created));
             }
             else if (receive && po.Status is "Sent" or "PartiallyReceived")
@@ -160,7 +151,7 @@ internal sealed class GetKitchenDecisionsHandler(
                 rows.Add(new Row(new KitchenDecision(
                     "PoReadyToReceive", "Info", KitchenLabels.DecisionPoReceiveTitle,
                     F(KitchenLabels.DecisionPoReceiveDetail, po.Number, ArabicFormat.Date(OrganizationCalendar.ToLocalDate(sent))),
-                    $"PoReadyToReceive:{po.Id}:{po.Status}", kitchenOf[po.Id], po.Id, po.Number, ["receive", "openPurchaseOrder"]), sent));
+                    $"PoReadyToReceive:{po.Id}:{po.Status}", kitchenId, po.Id, po.Number, ["receive", "openPurchaseOrder"]), sent));
             }
         }
 

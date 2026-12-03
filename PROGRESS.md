@@ -20429,5 +20429,15 @@ Proved live (cloud dev database), runner `kv2 kh` 5/5:
 - KH.4 decisions `FundLow/Danger, MealsExpiring/Danger, LineToFinish/Info`: severity order, actions, stable keys, no id in the text.
 - KH.5 the fund decision only with Costing.View; a Cook still gets the expiring batch and the line to finish.
 
-Deviations recorded: produced = run servings by `EndAtUtc`; kitchen POs found through material requests' `PurchaseOrderId`.
+Deviation recorded: produced = run servings by `EndAtUtc`.
+
+**KH review (plan Part B re-checked):**
+- PO questions read `IPurchaseOrderDirectory.ListOpenForKitchensAsync` (open POs into the kitchen stores or raised by the
+  kitchen) instead of the material requests' `PurchaseOrderId`, which missed a PO made by hand. KH.6: a manual Draft PO into
+  the store reads `PoAwaitingFinance`, `PoReadyToReceive` once sent, nothing once cancelled. `kv2 kh` 6/6.
+- Speed at 50 lines in one kitchen (`kh-perf.mjs`, 40 calls each): home p50 34 / p95 43 ms, decisions 22 / 26 ms; every kitchen:
+  home 25 / 31 ms, decisions 11 / 15 ms. Plan budget p95 < 300 ms.
+- KH.5 no longer assumes an empty Kitchen fund (the fund is shared across runs; it failed after other runners paid into it):
+  the fund decision now follows the home's `fund.low`.
+- Full `kv2` suite: k3 8/8, k4 10/10, kz 1/1, rv 4/4, kw 1/1, kr 3/3, kd 3/3, kn 4/4, koc 7/7, kpw 5/5, kh 6/6 (34 retired).
 Build `-warnaserror`, format check, resx check (Kitchen 160 codes, 0 missing), readiness-lock check clean.
