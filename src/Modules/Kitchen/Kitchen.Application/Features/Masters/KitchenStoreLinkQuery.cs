@@ -10,14 +10,13 @@ using SharedKernel;
 namespace Kitchen.Application.Features.Masters;
 
 /// <summary>KV2-K4 (KC-5): the kitchen ↔ store link, read from Inventory (the one store warehouse with this KitchenId). Gated on
-/// Kitchens.View; a kitchen the caller doesn't see is 404.</summary>
-internal sealed class GetKitchenStoreLinkHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock)
+/// Kitchens.View; an unknown kitchen is 404.</summary>
+internal sealed class GetKitchenStoreLinkHandler(KitchenDbContext db, IKitchenStockPosting stock)
     : IQueryHandler<GetKitchenStoreLinkQuery, KitchenStoreLink>
 {
     public async Task<Result<KitchenStoreLink>> HandleAsync(GetKitchenStoreLinkQuery query, CancellationToken ct = default)
     {
-        bool visible = kitchenContext.HasAllKitchens || kitchenContext.StaffedKitchenIds.Contains(query.KitchenId);
-        if (!visible || !await db.Kitchens.AnyAsync(k => k.Id == query.KitchenId, ct))
+        if (!await db.Kitchens.AnyAsync(k => k.Id == query.KitchenId, ct))
         {
             return KitchenErrors.NotFound;
         }

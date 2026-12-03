@@ -16,23 +16,6 @@ namespace Hr.Infrastructure;
 /// not reinvented.</summary>
 internal sealed class EmployeeDirectory(UserManager<Employee> userManager, HrDbContext db) : IEmployeeDirectory
 {
-    /// <summary>KS-A1 (S11). Reads through <c>UserManager.Users</c> like the other two methods (org-wide,
-    /// never scoped - B1); departments are a plain lookup.</summary>
-    public async Task<IReadOnlyList<EmployeeProfileRef>> GetProfilesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
-        await userManager.Users
-            .Where(e => ids.Contains(e.Id))
-            .Select(e => new EmployeeProfileRef(
-                e.Id, e.EmployeeNumber, e.FirstNameAr + " " + e.LastNameAr,
-                db.Departments.Where(d => d.Id == e.DepartmentId).Select(d => d.NameAr).FirstOrDefault(),
-                e.EmploymentStatus == EmploymentStatus.Active))
-            .ToListAsync(ct);
-
-    /// <summary>FIX-1 (A6). Reads through <c>UserManager.Users</c> like every other member (no AMS0002 shape).</summary>
-    public async Task<IReadOnlyList<Guid>> GetIdsInDepartmentsAsync(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default) =>
-        departmentIds.Count == 0
-            ? []
-            : await userManager.Users.Where(e => departmentIds.Contains(e.DepartmentId)).Select(e => e.Id).ToListAsync(ct);
-
     /// <summary>Finance rev. 2 L7. Counts through <c>UserManager.Users</c> (no AMS0002 shape); departments are a plain
     /// lookup. Two queries.</summary>
     public async Task<IReadOnlyList<DepartmentHeadcountRef>> GetDepartmentHeadcountsAsync(bool activeOnly, CancellationToken ct = default)

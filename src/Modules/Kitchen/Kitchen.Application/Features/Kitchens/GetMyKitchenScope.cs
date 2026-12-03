@@ -1,7 +1,5 @@
 using BuildingBlocks.Messaging;
-using Kitchen.Contracts;
 using Kitchen.Contracts.Kitchens;
-using Kitchen.Domain.Kitchens;
 using Kitchen.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -9,31 +7,21 @@ using SharedKernel;
 namespace Kitchen.Application.Features.Kitchens;
 
 /// <summary>
-/// B1 (G3), mirroring <c>Inventory.Application.Features.Warehouses.GetMyWarehouseScopeHandler</c>
-/// exactly. One database read: when <see cref="IKitchenContext.HasAllKitchens"/> is true, every
-/// ACTIVE kitchen; otherwise only the kitchens the caller is staff of
-/// (<see cref="IKitchenContext.StaffedKitchenIds"/>), active OR inactive. <c>KitchenSite</c> is not
-/// one of AMS0002's own watched types, so this needs no suppression pragma. <see cref="ScopeItem.Code"/>
-/// is always <c>null</c> - <see cref="KitchenSummary"/> has no code field. Bare
-/// <c>.RequireAuthorization()</c> - any authenticated caller, no specific permission.
+/// B1 (G3). KST (owner, 2026-12-03): there is no kitchen staff - every caller works in every ACTIVE kitchen, so this
+/// answers them all with <c>HasAll</c> and <c>CanOperateAll</c> true. <see cref="ScopeItem.Code"/> is always <c>null</c>.
+/// Bare <c>.RequireAuthorization()</c> - any authenticated caller, no specific permission.
 /// </summary>
-internal sealed class GetMyKitchenScopeHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+internal sealed class GetMyKitchenScopeHandler(KitchenDbContext db)
     : IQueryHandler<GetMyKitchenScopeQuery, MyKitchenScope>
 {
     public async Task<Result<MyKitchenScope>> HandleAsync(GetMyKitchenScopeQuery query, CancellationToken ct = default)
     {
-        IQueryable<KitchenSite> kitchens = kitchenContext.HasAllKitchens
-            ? db.Kitchens.Where(k => k.IsActive)
-            : db.Kitchens.Where(k => kitchenContext.StaffedKitchenIds.Contains(k.Id));
-
-        List<ScopeItem> items = await kitchens
+        List<ScopeItem> items = await db.Kitchens
+            .Where(k => k.IsActive)
             .OrderBy(k => k.NameAr).ThenBy(k => k.Id)
-            .Select(k => new ScopeItem(
-                k.Id, null, k.NameAr, k.IsActive,
-                kitchenContext.CanOperateAllKitchens || kitchenContext.StaffedKitchenIds.Contains(k.Id)))
+            .Select(k => new ScopeItem(k.Id, null, k.NameAr, k.IsActive, true))
             .ToListAsync(ct);
 
-        return Result.Success(new MyKitchenScope(
-            kitchenContext.HasAllKitchens, kitchenContext.CanOperateAllKitchens, items));
+        return Result.Success(new MyKitchenScope(true, true, items));
     }
 }

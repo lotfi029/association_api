@@ -20392,3 +20392,17 @@ Live proofs (`node scripts/kproof/kv2/run.mjs koc`, 6/6):
 
 Deviation from the plan, recorded: costs may be added and edited after production (labour is often known later); only a
 cancelled request refuses them. The frozen sheet keeps materials; other costs are overlaid live.
+
+## KST — kitchen staff removed (2026-12-03)
+
+Every holder of a kitchen permission works in every kitchen; the staff routes answer 410, the three staff-scope permissions
+are removed, `kit.KitchenStaff` is kept unmapped (empty migration `KSTUnmapKitchenStaff`).
+
+Proved live on the dev database:
+- boot log: `Seed.KitchenStaffCleanupV1: removed permissions - role claims 3, user claims 0, overrides 0`; 0 removed names
+  left in any permission table; `kit.KitchenStaff` still 16 rows.
+- catalog 194 without the three names; role claims Admin 194, KitchenManager 56, InventoryManager 74, Cook 25,
+  Storekeeper 23, HR 15, FinanceManager 43, Accountant 24.
+- GET/POST `/api/kitchens/{id}/staff`, `/api/kitchen/staff-dashboard`, `/api/kitchens/staff-candidates` → 410, replacedBy
+  `/api/kitchens/mine`; a Cook with no staff row gets `/api/kitchens/mine` hasAll true and all 38 active kitchens.
+- kv2 runners kpw, koc, kn, kr (3/3, KR.5 retired), kw, kz, rv, kd pass; build `-warnaserror`, format-check, resx-check clean.

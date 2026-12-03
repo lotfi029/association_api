@@ -10,7 +10,7 @@ namespace Kitchen.Infrastructure.Access;
 /// is no WBF source to cite.</summary>
 internal sealed class KitchenPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 63; // KPC: − MaterialRequests.Create/Reject, − MaterialReturns.Create/Cancel (gated nothing). KPW: − Plans.* (5), − Purchases.Approve. KD-3: + Purchases.Approve/Receive. // KV2-K4: + Destinations.View/Manage; KV2-K8: + MealDistributions.OverrideBatch; KV2-K9: + 15 deletes
+    public int ExpectedCount => 60; // KST: − Kitchens.AssignStaff/ViewAll/OperateAll (kitchen staff removed). KPC: − MaterialRequests.Create/Reject, − MaterialReturns.Create/Cancel (gated nothing). KPW: − Plans.* (5), − Purchases.Approve. KD-3: + Purchases.Approve/Receive. // KV2-K4: + Destinations.View/Manage; KV2-K8: + MealDistributions.OverrideBatch; KV2-K9: + 15 deletes
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -42,9 +42,6 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         Def(KitchenPermissions.Kitchens.Create, "Kitchens", "Create", "إضافة مطبخ", impliedBy: KitchenPermissions.Kitchens.View),
         Def(KitchenPermissions.Kitchens.Update, "Kitchens", "Update", "تعديل بيانات المطبخ", impliedBy: KitchenPermissions.Kitchens.View),
         Def(KitchenPermissions.Kitchens.ChangeStatus, "Kitchens", "ChangeStatus", "تغيير حالة المطبخ", impliedBy: KitchenPermissions.Kitchens.View),
-        Def(KitchenPermissions.Kitchens.AssignStaff, "Kitchens", "AssignStaff", "تعيين طاقم المطبخ", isDangerous: true, impliedBy: KitchenPermissions.Kitchens.View),
-        Def(KitchenPermissions.Kitchens.ViewAll, "Kitchens", "ViewAll", "عرض جميع المطابخ", isDangerous: true, impliedBy: KitchenPermissions.Kitchens.View),
-        Def(KitchenPermissions.Kitchens.OperateAll, "Kitchens", "OperateAll", "العمل في جميع المطابخ", isDangerous: true, impliedBy: KitchenPermissions.Kitchens.ViewAll),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareMeals() =>

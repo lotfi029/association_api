@@ -46,9 +46,6 @@ export default async function kw(admin) {
     const mine = sum.seasons.find((x) => x.seasonId === w.season);
     ok(mine && mine.pledgedAmount !== null && mine.seasonNameAr, 'the season sponsor, pledge visible to Admin');
     const cook = await roleOnlyUser(admin, 'Cook', 'kv2cook');
-    if (!(await api('GET', `/api/kitchens/${w.kitchenId}/staff`, admin)).some((x) => x.employeeId === cook.id)) {
-      await api('POST', `/api/kitchens/${w.kitchenId}/staff`, admin, { employeeId: cook.id }, [204]);
-    }
     const cs = await api('GET', `/api/kitchen/reports/sponsors/${donor}`, await userToken(admin, cook));
     log(`  Cook: lines ${cs.lines === null ? 'null' : cs.lines.length}; seasons ${cs.seasons === null ? 'null' : cs.seasons.length}; pledges ${cs.seasons?.map((x) => x.pledgedAmount).join(',')}`);
     ok(cs.seasons?.some((x) => x.seasonId === w.season), 'the Cook (staffed on this kitchen) sees the season sponsor');
@@ -176,7 +173,6 @@ export default async function kw(admin) {
     const cook = await roleOnlyUser(admin, 'Cook', 'kv2cookother');
     const staffed = sql1(`select string_agg("KitchenId"::text, ',') from kit."KitchenStaff" where "EmployeeId"='${cook.id}'`) || '';
     ok(!staffed.includes(w.kitchenId), 'the other Cook is not staffed on the KW kitchen');
-    await api('POST', `/api/kitchens/${other}/staff`, admin, { employeeId: cook.id }, [204]);
     const token = await userToken(admin, cook);
     const sum = await api('GET', `/api/kitchen/reports/sponsors/${donor}`, token);
     log(`  other Cook: sponsor lines ${sum.lines?.length}, seasons ${sum.seasons?.length}, distributed ${sum.totals?.servingsDistributed}`);

@@ -60,7 +60,7 @@ internal sealed class CloseSeasonValidator : AbstractValidator<CloseSeasonComman
 /// Kitchen.Seasons.Manage + the kitchen writable guard. SE-A1 (N8), one transaction: the close check must be
 /// empty (409 <c>Season.CloseBlocked</c> with the blockers in <c>extensions.blockers</c>); the season is
 /// Closed; <b>the kitchen is deactivated</b>; <see cref="KitchenSeasonClosed"/> goes on the outbox so
-/// Inventory deactivates the kitchen's store(s). <c>KitchenStaff</c> rows are kept. With no Active season
+/// Inventory deactivates the kitchen's store(s). With no Active season
 /// the kitchen can create no new documents (<c>Season.NoActiveSeason</c>). The R2 snapshot is SE-A3's (F9).
 /// </summary>
 internal sealed class CloseSeasonHandler(

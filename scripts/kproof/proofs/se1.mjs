@@ -6,7 +6,6 @@ export default async function se1(f) {
   const s = suite('se1');
   const { admin } = f.tokens;
   const K = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ الموسم ${f.tag}`, location: null })).id;
-  await api('POST', `/api/kitchens/${K}/staff`, admin, { employeeId: f.users.km.id });
   const W = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-SEA-${f.tag}`, nameAr: `KPROOF-مخزن الموسم ${f.tag}`, warehouseType: 'Main', address: null, notes: null, kitchenId: K })).id;
   const km = await userToken(admin, f.users.km); // scope change: staffed on K
   let S1;
@@ -37,7 +36,7 @@ export default async function se1(f) {
     }
   });
 
-  await s.proof(7, 'close check lists the open documents; close → 409; resolve; close → kitchen and store inactive, staff kept', async () => {
+  await s.proof(7, 'close check lists the open documents; close → 409; resolve; close → kitchen and store inactive', async () => {
     const check = await api('GET', `/api/kitchen/seasons/${S1}/close-check`, km);
     ok(!check.canClose && check.blockers.some((b) => b.kind === 'OpenProductionOrder') && check.blockers.some((b) => b.kind === 'OpenMaterialRequest'), 'blockers listed');
     await api('POST', `/api/kitchen/seasons/${S1}/close`, km, { notes: 'KPROOF' }, [409]);
@@ -48,7 +47,6 @@ export default async function se1(f) {
     await api('POST', `/api/kitchen/seasons/${S1}/close`, km, { notes: 'KPROOF' }, [204]);
     await waitFor(() => sql1(`select 1 from inv."Warehouses" where "Id"='${W}' and not "IsActive"`), 'store deactivated');
     eq(sql1(`select k."IsActive" from kit."Kitchens" k where k."Id"='${K}'`), 'f', 'kitchen inactive');
-    eq(Number(sql1(`select count(*) from kit."KitchenStaff" where "KitchenId"='${K}'`)), 1, 'staff kept');
   });
 
   await s.proof('2b', 'after close: no new documents (409); reads stay open', async () => {

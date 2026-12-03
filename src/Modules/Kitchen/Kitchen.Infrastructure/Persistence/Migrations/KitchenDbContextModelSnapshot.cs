@@ -463,30 +463,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.ToTable("Kitchens", "kit");
                 });
 
-            modelBuilder.Entity("Kitchen.Domain.Kitchens.KitchenStaff", b =>
-                {
-                    b.Property<Guid>("KitchenId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("EmployeeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateOnly>("AssignedOn")
-                        .HasColumnType("date");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("KitchenId", "EmployeeId");
-
-                    b.HasIndex("EmployeeId");
-
-                    b.ToTable("KitchenStaff", "kit");
-                });
-
             modelBuilder.Entity("Kitchen.Domain.Lines.LineMaterialMovement", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2626,15 +2602,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.HasOne("Kitchen.Domain.Meals.Meal", null)
                         .WithMany()
                         .HasForeignKey("MealId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Kitchen.Domain.Kitchens.KitchenStaff", b =>
-                {
-                    b.HasOne("Kitchen.Domain.Kitchens.KitchenSite", null)
-                        .WithMany()
-                        .HasForeignKey("KitchenId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
