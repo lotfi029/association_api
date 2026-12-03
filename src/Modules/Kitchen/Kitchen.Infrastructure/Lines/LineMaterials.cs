@@ -107,12 +107,51 @@ internal static class LineMaterials
         var poStatus = (await purchaseOrders.GetAsync(poIds, ct)).ToDictionary(p => p.Id, p => p.Status);
         bool PurchaseOpen(Guid? id) => id is { } po && (!poStatus.TryGetValue(po, out string? s) || PurchaseOrderStatuses.IsOpen(s));
 
-        return [.. rows.GroupBy(r => (r.LineId, r.ItemId)).Select(g => new LinePending(
-            g.Key.LineId,
-            g.Key.ItemId,
-            g.Where(r => r.TransferDocumentId is { } t && openTransfers.Contains(t)).Sum(r => Math.Max(0, r.RequestedQty - r.ReceivedQty)),
-            g.Where(r => PurchaseOpen(r.PurchaseOrderId)).Sum(r => Math.Max(0, r.PurchaseQty - r.PurchaseReceivedQty)),
-            g.Any(r => PurchaseOpen(r.PurchaseOrderId) && r.PurchaseQty > r.PurchaseReceivedQty)))];
+        // KPW (owner decision 3): a PO's lines can change while it is a Draft, so what is on its way for a (PO, item) is capped by
+        // what the PO still orders - shared out over every open request on it (all lines, not only these) by request number.
+        Dictionary<(Guid Line, Guid Po, Guid Item), decimal> purchasePending = [];
+        List<Guid> livePos = [.. poIds.Where(id => poStatus.ContainsKey(id) && PurchaseOpen(id))];
+        if (livePos.Count > 0)
+        {
+            var totals = (await purchaseOrders.GetItemTotalsAsync(livePos, ct)).ToDictionary(t => (t.PurchaseOrderId, t.ItemId), t => Math.Max(0, t.Ordered - t.Received));
+            var buyers = await (
+                    from r in db.MaterialRequests
+                    join l in db.MaterialRequestLines on r.Id equals l.RequestId
+                    where r.PurchaseOrderId != null && livePos.Contains(r.PurchaseOrderId.Value)
+                        && (r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyFulfilled)
+                    orderby r.Number, l.Id
+                    select new { Po = r.PurchaseOrderId!.Value, r.LineId, l.ItemId, Open = l.PurchaseQty - l.PurchaseReceivedQty })
+                .AsNoTracking().ToListAsync(ct);
+            foreach (var group in buyers.GroupBy(b => (b.Po, b.ItemId)))
+            {
+                decimal left = totals.GetValueOrDefault(group.Key);
+                foreach (var b in group)
+                {
+                    decimal take = Math.Min(Math.Max(0, b.Open), left);
+                    left -= take;
+                    if (b.LineId is { } line && lineIds.Contains(line))
+                    {
+                        purchasePending[(line, group.Key.Po, group.Key.ItemId)] = purchasePending.GetValueOrDefault((line, group.Key.Po, group.Key.ItemId)) + take;
+                    }
+                }
+            }
+        }
+
+        decimal PurchasePending(Guid lineId, Guid? po, Guid itemId, decimal open) => po is not { } id || !PurchaseOpen(id)
+            ? 0
+            : poStatus.ContainsKey(id) ? purchasePending.GetValueOrDefault((lineId, id, itemId)) : Math.Max(0, open);
+
+        return [.. rows.GroupBy(r => (r.LineId, r.ItemId)).Select(g =>
+        {
+            decimal purchase = g.Where(r => r.PurchaseOrderId != null).GroupBy(r => r.PurchaseOrderId)
+                .Sum(p => PurchasePending(g.Key.LineId, p.Key, g.Key.ItemId, p.Sum(r => r.PurchaseQty - r.PurchaseReceivedQty)));
+            return new LinePending(
+                g.Key.LineId,
+                g.Key.ItemId,
+                g.Where(r => r.TransferDocumentId is { } t && openTransfers.Contains(t)).Sum(r => Math.Max(0, r.RequestedQty - r.ReceivedQty)),
+                purchase,
+                purchase > 0);
+        })];
     }
 
     /// <summary>The kitchen's other approved, open lines (FIFO by approval) - competing claims on shared stock.</summary>

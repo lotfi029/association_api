@@ -19,7 +19,7 @@ public sealed record KitchenDevPostedLine(Guid DocumentLineId, Guid ItemId, deci
 /// <see cref="Servings"/> produced servings to an existing line (<see cref="LineId"/>) or to a new approved request + line of
 /// the meal (optionally linked to an operational plan), then runs the late-production hook. K7 re-proves the same with real runs.</summary>
 public sealed record KitchenDevProductionCommand(
-    Guid SeasonId, Guid MealId, Guid? OperationalPlanId, Guid? LineId, int Servings, DateOnly? PlannedDate) : ICommand<KitchenDevProductionResult>;
+    Guid SeasonId, Guid MealId, Guid? LineId, int Servings, DateOnly? PlannedDate) : ICommand<KitchenDevProductionResult>;
 
 public sealed record KitchenDevProductionResult(Guid RequestId, Guid LineId, string LineNumber, int ProducedServings);
 

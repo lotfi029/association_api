@@ -117,6 +117,7 @@ internal static class KitchenReportCsv
     [
         new("البند", r => r.Number), new("الوجبة", r => r.MealNameAr), new("الحالة", r => KitchenLabels.Line(r.Status)), new("التاريخ المخطط", r => r.PlannedDate),
         new("الحصص المخططة", r => r.PlannedServings), new("الحصص المنتجة", r => r.ProducedServings), new("التكلفة التقديرية", r => r.EstCost),
+        new("تكلفة المواد", r => r.MaterialsCost), new("تكاليف أخرى", r => r.OtherCost),
         new("التكلفة الفعلية", r => r.ActualCost), new("تكلفة الحصة", r => r.ActualPerServing), new("تقدير الحصة", r => r.EstPerServing),
         new("الهدر", r => r.WasteCost), new("مواد إضافية", r => r.ExtrasCost), new("إضافية على المصاريف", r => r.OverheadExtras), new("فرق الحصة", r => r.Variance),
     ];

@@ -20,17 +20,29 @@ import kr from './kr.mjs';
 import kn from './kn.mjs';
 import kd from './kd.mjs';
 import koc from './koc.mjs';
+import kpw from './kpw.mjs';
 
-const RUNNERS = { k3, k4, k5, k6, k7, k8, k9, k10, kz, rv, kw, kfix, kr, kd, kn, koc };
+const RUNNERS = { k3, k4, k5, k6, k7, k8, k9, k10, kz, rv, kw, kfix, kr, kd, kn, koc, kpw };
+// KPW (2026-12-02): whole runners that drive the removed planning / production-run routes (410). kpw and koc prove the
+// replacements (start, finish, manual return, purchase orders per line, other costs). Their source stays as history.
+const RETIRED = {
+  k5: 'KPW: operational / meal plans and the plan-end job removed (410)',
+  k7: 'KPW: production runs, close-out and close-short removed (410) - kpw proves start/finish/return',
+  k8: 'KPW: its fixture produces through the removed production-runs route',
+  k9: 'KPW: its fixture produces through the removed production-runs route',
+  k10: 'KPW: its fixture uses the removed plans and production runs',
+  kfix: 'KPW: its fixture produces through the removed production-runs route',
+};
 // FIX: fileURLToPath (a URL pathname is /D:/... on Windows).
 execFileSync('node', [fileURLToPath(new URL('../check-readiness-lock.mjs', import.meta.url))], { stdio: 'inherit' });
 const chosen = process.argv.slice(2);
-const names = chosen.length ? chosen : Object.keys(RUNNERS);
+const names = chosen.length ? chosen : Object.keys(RUNNERS).filter((n) => !RETIRED[n]);
 const admin = await adminToken();
 let failed = 0;
 const totals = [];
 for (const n of names) {
   if (!RUNNERS[n]) throw new Error(`unknown runner ${n} (known: ${Object.keys(RUNNERS).join(', ')})`);
+  if (RETIRED[n]) { log(`RETIRED ${n} (${RETIRED[n]})`); continue; }
   log(`=== ${n}`);
   const results = await RUNNERS[n](admin);
   for (const r of results.filter((x) => !x.pass)) { failed++; log(`FAILED ${n} ${r.id}: ${r.error}`); }

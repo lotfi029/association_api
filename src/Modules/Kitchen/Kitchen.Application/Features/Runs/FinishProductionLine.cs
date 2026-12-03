@@ -4,6 +4,7 @@ using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
 using Kitchen.Application.Features.Lines;
+using Kitchen.Application.Features.Production;
 using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
@@ -21,12 +22,11 @@ using SharedKernel;
 
 namespace Kitchen.Application.Features.Runs;
 
-internal sealed class ConfirmProductionRunValidator : AbstractValidator<ConfirmProductionRunCommand>
+internal sealed class FinishProductionLineValidator : AbstractValidator<FinishProductionLineCommand>
 {
-    public ConfirmProductionRunValidator()
+    public FinishProductionLineValidator()
     {
         RuleFor(c => c.Servings).InclusiveBetween(1, 1_000_000).WithMessage("عدد الحصص يجب أن يكون عددًا صحيحًا أكبر من صفر.");
-        RuleFor(c => c).Must(c => c.EndAtUtc > c.StartAtUtc).WithMessage("وقت نهاية التشغيلة يجب أن يكون بعد وقت بدايتها.");
         RuleFor(c => c.Notes).MaximumLength(1000);
         RuleForEach(c => c.Ingredients).ChildRules(i =>
         {
@@ -40,17 +40,17 @@ internal sealed class ConfirmProductionRunValidator : AbstractValidator<ConfirmP
 }
 
 /// <summary>
-/// KV2-K7 (BRD PR-1..PR-7, plan §C.3 "Run confirm"): one transaction - kitchen row → readiness lock → validate (the line approved
-/// and open, no pending extra (EX-5), servings ≤ max producible, variance reasons) → <c>LineStock.TakeAsync</c> (SI consumption +
-/// SA waste through Inventory, retained first then shared, movements) → the run → one meal batch (<c>KMB_</c>, use-by = end + the
-/// meal's shelf life) → cost (consumed × V3 rate, overhead extras left out) → the line's status → the operational plan's
-/// late-production check (D7, <see cref="PlanEvaluator.ReevaluateAsync"/>) → readiness for the kitchen.
+/// KPW (2026-12-02) «تم الإنتاج», built on KV2-K7's run confirm (BRD PR-1..PR-7): one transaction - kitchen row → readiness lock →
+/// the line in production → no pending extra (EX-5) → servings ≤ max producible, variance reasons → <c>LineStock.TakeAsync</c> (SI
+/// consumption + SA waste through Inventory, retained first then shared) → one run → one meal batch (<c>KMB_</c>) → cost → the line
+/// is Produced (fewer servings than planned are accepted - «أقل من المطلوب») and its card frozen → readiness for the kitchen. What
+/// the line still holds stays held until «إرجاع للمخزن» (owner decision 1: nothing moves automatically).
 /// </summary>
-internal sealed class ConfirmProductionRunHandler(
+internal sealed class FinishProductionLineHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
-    TimeProvider time) : ICommandHandler<ConfirmProductionRunCommand, ProductionRunSummary>
+    TimeProvider time) : ICommandHandler<FinishProductionLineCommand, ProductionLineSummary>
 {
-    public async Task<Result<ProductionRunSummary>> HandleAsync(ConfirmProductionRunCommand command, CancellationToken ct = default)
+    public async Task<Result<ProductionLineSummary>> HandleAsync(FinishProductionLineCommand command, CancellationToken ct = default)
     {
         ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
         if (line is null)
@@ -65,9 +65,10 @@ internal sealed class ConfirmProductionRunHandler(
         }
 
         await KitchenReadinessLock.AcquireAsync(db, line.KitchenId, ct);
-        if (!line.IsApproved)
+        DateTime now = time.GetUtcNow().UtcDateTime;
+        if (!line.CanFinish)
         {
-            return line.IsOpen ? LineErrors.NotApproved : LineErrors.NotOpen;
+            return line.IsOpen ? LineErrors.NotInProduction : LineErrors.NotOpen;
         }
 
         if (await db.ProductionExtras.ApplyKitchenScope(kitchenContext).AnyAsync(x => x.ProductionLineId == line.Id && x.Status == ExtraStatus.PendingApproval, ct))
@@ -112,15 +113,16 @@ internal sealed class ConfirmProductionRunHandler(
             }
         }
 
-        DateTime now = time.GetUtcNow().UtcDateTime;
         if (!Guid.TryParse(currentUser.UserId, out Guid employee))
         {
             return DomainErrors.IdRequired;
         }
 
+        // The run spans «إنتاج» → «تم الإنتاج».
+        DateTime startAt = line.FirstRunAtUtc is { } first && first < now ? first : now.AddSeconds(-1);
         Result<ProductionRun> created = ProductionRun.Create(
-            await DocumentNumbering.NextAsync(db, "krn_number_seq", "KRN", 6, ct), line, command.RunDate ?? OrganizationCalendar.ToLocalDate(command.EndAtUtc),
-            command.StartAtUtc, command.EndAtUtc, command.Servings, employee, command.Notes);
+            await DocumentNumbering.NextAsync(db, "krn_number_seq", "KRN", 6, ct), line, OrganizationCalendar.ToLocalDate(now), startAt, now, command.Servings,
+            employee, command.Notes);
         if (created.IsFailure)
         {
             return created.Error;
@@ -153,7 +155,7 @@ internal sealed class ConfirmProductionRunHandler(
         Meal meal = await db.Meals.FirstAsync(m => m.Id == line.MealId, ct);
         Result<MealBatch> batch = MealBatch.Create(
             await DocumentNumbering.NextAsync(db, "kmb_number_seq", "KMB", 6, ct), line.KitchenId, line.SeasonId, line.MealId, run.Id, line.Id, line.RequestId,
-            line.SponsorSupplierId, command.EndAtUtc, command.EndAtUtc.AddHours(meal.ShelfLifeHours), command.Servings, cost / command.Servings);
+            line.SponsorSupplierId, now, now.AddHours(meal.ShelfLifeHours), command.Servings, cost / command.Servings);
         if (batch.IsFailure)
         {
             return batch.Error;
@@ -161,27 +163,16 @@ internal sealed class ConfirmProductionRunHandler(
 
         db.MealBatches.Add(batch.Value!);
         run.SetBatch(batch.Value!.Id);
-        MealLedgerWriter.Record(db, batch.Value!.Id, command.Servings, MealTransactionType.Produced, command.EndAtUtc, nameof(ProductionRun), run.Id, employee)
+        MealLedgerWriter.Record(db, batch.Value!.Id, command.Servings, MealTransactionType.Produced, now, nameof(ProductionRun), run.Id, employee)
             .SetLine(line.Id);
 
-        line.RunConfirmed(command.Servings, command.EndAtUtc);
-        await db.SaveChangesAsync(ct);
-        await LineClosing.AfterProductionAsync(db, kitchenContext, stock, purchaseOrders, line, now, ct);
-        if (line.OperationalPlanId is { } planId)
-        {
-            OperationalPlan? plan = await db.OperationalPlans.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(p => p.Id == planId, ct);
-            if (plan is { Status: OperationalPlanStatus.Approved })
-            {
-                plan.MarkInProgress();
-                db.OperationalPlanHistory.Add(OperationalPlanHistory.Record(plan.Id, OperationalPlanStatus.Approved, plan.Status, run.Number, employee, now));
-            }
-
-            await PlanEvaluator.ReevaluateAsync(db, [planId], employee, now, ct);
-        }
+        line.RunConfirmed(command.Servings, now);
+        line.MarkProduced(now, bySystem: false);
+        await LineClosing.FreezeAsync(db, kitchenContext, stock, purchaseOrders, line, now, ct);
 
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, line.KitchenId, ct);
         await db.SaveChangesAsync(ct);
-        return CostVisibility.Redact((await RunReads.SummariesAsync(db, kitchenContext, stock, db.ProductionRuns.Where(r => r.Id == run.Id), ct))[0], CostVisibility.Visible(currentUser));
+        return CostVisibility.Redact((await ProductionReads.LinesAsync(db, kitchenContext, db.ProductionLines.Where(l => l.Id == line.Id), ct))[0], CostVisibility.Visible(currentUser));
     }
 }

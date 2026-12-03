@@ -436,9 +436,13 @@ internal sealed class StockDocumentItem : Entity
     public List<Guid>? UnitIds { get; private set; }
     public string? Notes { get; private set; }
 
+    /// <summary>KPW (owner decision 2): a purchase receipt line's «تحديث سعر الصنف؟» - on submit the received price becomes the
+    /// item's price for the receipt's supplier (<c>SupplierPricesReceived</c>). Never changes stock or money.</summary>
+    public bool UpdateSupplierPrice { get; private set; }
+
     public record Input(
         Guid ItemId, Guid UomId, decimal Qty, decimal Factor, decimal? Rate, decimal? SystemQty, decimal? CountedQty,
-        Guid? ReturnAgainstLineId, Guid? PurchaseOrderLineId, IReadOnlyList<string>? SerialNumbers, IReadOnlyList<Guid>? UnitIds, string? Notes);
+        Guid? ReturnAgainstLineId, Guid? PurchaseOrderLineId, IReadOnlyList<string>? SerialNumbers, IReadOnlyList<Guid>? UnitIds, string? Notes, bool UpdateSupplierPrice = false);
 
     public static Result<StockDocumentItem> Create(Guid documentId, int lineNo, Input input)
     {
@@ -469,6 +473,7 @@ internal sealed class StockDocumentItem : Entity
             SerialNumbers = input.SerialNumbers is { Count: > 0 } s ? [.. s] : null,
             UnitIds = input.UnitIds is { Count: > 0 } u ? [.. u] : null,
             Notes = input.Notes,
+            UpdateSupplierPrice = input.UpdateSupplierPrice,
         };
     }
 

@@ -71,8 +71,12 @@ internal sealed class CreateProductionRequestHandler(
             return MealErrors.SponsorNotFound;
         }
 
+        if (!await Sponsors.IsActiveAsync(suppliers, command.SupplierId, ct))
+        {
+            return SupplyErrors.SupplierInvalid;
+        }
+
         Guid? employee = ProductionRules.Employee(currentUser);
-        DateTime now = time.GetUtcNow().UtcDateTime;
         DateOnly requestedOn = command.RequestedOn ?? OrganizationCalendar.Today(time);
         string nameAr = string.IsNullOrWhiteSpace(command.NameAr)
             ? await RequestNames.DefaultAsync(db, command.KitchenId, requestedOn, command.PeriodFrom, command.PeriodTo, ct)
@@ -85,10 +89,11 @@ internal sealed class CreateProductionRequestHandler(
             return request.Error;
         }
 
+        request.Value!.SetSupplier(command.SupplierId);
         db.ProductionRequests.Add(request.Value!);
         foreach (NewProductionLine input in command.Lines ?? [])
         {
-            Result<ProductionLine> line = await ProductionRules.NewLineAsync(db, kitchenContext, suppliers, request.Value!, input, employee, now, ct);
+            Result<ProductionLine> line = await ProductionRules.NewLineAsync(db, suppliers, request.Value!, input, ct);
             if (line.IsFailure)
             {
                 return line.Error;
@@ -133,6 +138,12 @@ internal sealed class UpdateProductionRequestHandler(KitchenDbContext db, IKitch
             return MealErrors.SponsorNotFound;
         }
 
+        if (!await Sponsors.IsActiveAsync(suppliers, command.SupplierId, ct))
+        {
+            return SupplyErrors.SupplierInvalid;
+        }
+
+        request.SetSupplier(command.SupplierId);
         if (command.NameAr is not null)
         {
             Result renamed = request.Rename(command.NameAr);
@@ -159,7 +170,7 @@ internal sealed class AddProductionLineValidator : AbstractValidator<AddProducti
 }
 
 internal sealed class AddProductionLineHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider time)
+    KitchenDbContext db, IKitchenContext kitchenContext, ISupplierDirectory suppliers)
     : ICommandHandler<AddProductionLineCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(AddProductionLineCommand command, CancellationToken ct = default)
@@ -181,8 +192,7 @@ internal sealed class AddProductionLineHandler(
             return ProductionRequestErrors.SeasonNotActive;
         }
 
-        Result<ProductionLine> line = await ProductionRules.NewLineAsync(
-            db, kitchenContext, suppliers, request, command.Line, ProductionRules.Employee(currentUser), time.GetUtcNow().UtcDateTime, ct);
+        Result<ProductionLine> line = await ProductionRules.NewLineAsync(db, suppliers, request, command.Line, ct);
         if (line.IsFailure)
         {
             return line.Error;
@@ -226,50 +236,6 @@ internal sealed class UpdateProductionLineHandler(KitchenDbContext db, IKitchenC
         if (updated.IsFailure)
         {
             return updated;
-        }
-
-        await db.SaveChangesAsync(ct);
-        return Result.Success();
-    }
-}
-
-/// <summary>PQ-3: change (or clear) the operational plan link until the first confirmed run; the new plan starts when the line is
-/// approved.</summary>
-internal sealed class SetLinePlanHandler(KitchenDbContext db, IKitchenContext kitchenContext) : ICommandHandler<SetLinePlanCommand>
-{
-    public async Task<Result> HandleAsync(SetLinePlanCommand command, CancellationToken ct = default)
-    {
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == command.Id, ct);
-        if (line is null)
-        {
-            return LineErrors.NotFound;
-        }
-
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, line.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope;
-        }
-
-        Result plan = await ProductionRules.PlanLinkAsync(db, kitchenContext, command.OperationalPlanId, line.MealId, line.SeasonId, ct);
-        if (plan.IsFailure)
-        {
-            return plan;
-        }
-
-        Result set = line.SetOperationalPlan(command.OperationalPlanId);
-        if (set.IsFailure)
-        {
-            return set;
-        }
-
-        if (line.IsApproved && command.OperationalPlanId is { } planId)
-        {
-            Domain.Planning.OperationalPlan? op = await db.OperationalPlans.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(p => p.Id == planId, ct);
-            if (op is { Status: OperationalPlanStatus.Approved })
-            {
-                op.MarkInProgress();
-            }
         }
 
         await db.SaveChangesAsync(ct);
@@ -435,7 +401,8 @@ internal static class LineFilters
                 return false;
             }
 
-            statuses.Add(s);
+            // KPW: a display status stands for every stored value shown as it (an old stored name still filters as itself).
+            statuses.AddRange(LineStatusView.StoredFor(s));
         }
 
         return true;
@@ -445,9 +412,9 @@ internal static class LineFilters
         KitchenDbContext db, IKitchenContext kitchenContext, GetProductionLinesQuery query, bool withStatus)
     {
         IQueryable<ProductionLine> lines = db.ProductionLines.ApplyKitchenScope(kitchenContext);
-        (Guid? k, Guid? s, Guid? m, Guid? p, DateOnly? from, DateOnly? to) = (query.KitchenId, query.SeasonId, query.MealId, query.OperationalPlanId, query.From, query.To);
+        (Guid? k, Guid? s, Guid? m, DateOnly? from, DateOnly? to) = (query.KitchenId, query.SeasonId, query.MealId, query.From, query.To);
         lines = lines.Where(l => (k == null || l.KitchenId == k) && (s == null || l.SeasonId == s) && (m == null || l.MealId == m)
-            && (p == null || l.OperationalPlanId == p) && (from == null || l.PlannedDate >= from) && (to == null || l.PlannedDate <= to));
+            && (from == null || l.PlannedDate >= from) && (to == null || l.PlannedDate <= to));
         if (withStatus && TryStatuses(query.Status, out List<ProductionLineStatus> statuses) && statuses.Count > 0)
         {
             lines = lines.Where(l => statuses.Contains(l.Status));
@@ -497,7 +464,8 @@ internal sealed class GetProductionLineFacetsHandler(KitchenDbContext db, IKitch
     {
         IQueryable<ProductionLine> lines = LineFilters.Apply(db, kitchenContext, query.Filter, withStatus: false);
         var counts = await lines.GroupBy(l => l.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
-        IReadOnlyDictionary<string, int> status = counts.ToDictionary(c => c.Key.ToString(), c => c.Count);
+        IReadOnlyDictionary<string, int> status = counts.GroupBy(c => LineStatusView.Display(c.Key))
+            .ToDictionary(g => g.Key.ToString(), g => g.Sum(c => c.Count));
         return new ProductionLineFacets(counts.Sum(c => c.Count), new Dictionary<string, IReadOnlyDictionary<string, int>> { ["status"] = status });
     }
 }
@@ -536,7 +504,7 @@ internal static class RequestReads
             return new ProductionRequestSummary(
                 r.Id, r.Number, r.KitchenId, kitchenNames.GetValueOrDefault(r.KitchenId), r.SeasonId, seasonNames.GetValueOrDefault(r.SeasonId), r.SponsorSupplierId,
                 r.RequestedOn, r.PeriodFrom, r.PeriodTo, ProductionRules.Derive(all).ToString(), all.Count, own.Sum(l => l.PlannedServings),
-                own.Sum(l => l.ProducedServings), r.CreatedAtUtc, r.NameAr);
+                own.Sum(l => l.ProducedServings), r.CreatedAtUtc, r.NameAr, r.SupplierId);
         })];
     }
 }
@@ -601,20 +569,5 @@ internal sealed class GetProductionLineHandler(
         return new ProductionLineDetail(
             CostVisibility.Redact(line, cost), head.Number, head.KitchenId, head.SeasonId, items, requests, [.. movements.Select(m => CostVisibility.Redact(m, cost))],
             [.. history.Select(h => new LineStatusItem(h.FromStatus?.ToString(), h.ToStatus.ToString(), h.Note, h.EmployeeId, h.AtUtc))]);
-    }
-}
-
-/// <summary>PQ-3: the meal's open operational plans in the season; those whose period covers the date first.</summary>
-internal sealed class GetPlanSuggestionsHandler(KitchenDbContext db, IKitchenContext kitchenContext) : IQueryHandler<GetPlanSuggestionsQuery, IReadOnlyList<PlanSuggestion>>
-{
-    public async Task<Result<IReadOnlyList<PlanSuggestion>>> HandleAsync(GetPlanSuggestionsQuery query, CancellationToken ct = default)
-    {
-        var plans = await db.OperationalPlans.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(p => p.SeasonId == query.SeasonId && p.MealId == query.MealId
-                && (p.Status == OperationalPlanStatus.Draft || p.Status == OperationalPlanStatus.Approved || p.Status == OperationalPlanStatus.InProgress))
-            .Select(p => new { p.Id, p.Number, p.NameAr, p.FromDate, p.ToDate, p.Status })
-            .ToListAsync(ct);
-        return plans.Select(p => new PlanSuggestion(p.Id, p.Number, p.NameAr, p.FromDate, p.ToDate, p.Status.ToString(), p.FromDate <= query.Date && query.Date <= p.ToDate))
-            .OrderByDescending(p => p.CoversDate).ThenBy(p => p.FromDate).ThenBy(p => p.Number).ToList();
     }
 }

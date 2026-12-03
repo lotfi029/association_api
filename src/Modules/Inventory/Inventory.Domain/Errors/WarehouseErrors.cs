@@ -32,6 +32,9 @@ internal static class WarehouseErrors
     /// <summary>KS-A1 (S1): the kitchen to link must exist and be active.</summary>
     public static readonly Error KitchenNotFound = Error.BadRequest("Warehouse.KitchenNotFound", "Kitchen was not found or is inactive.");
 
+    /// <summary>KPW: a warehouse's fund must exist and be active.</summary>
+    public static readonly Error FundInvalid = Error.BadRequest("Warehouse.FundInvalid", "The fund was not found or is inactive.");
+
     /// <summary>KS-A1 (S7): a write on a kitchen store from the module the setting does not allow.
     /// The one argument is the managing module's resource key (<c>Module.Kitchen</c> /
     /// <c>Module.Inventory</c>), so the Arabic message names it.</summary>

@@ -1,4 +1,4 @@
-using BuildingBlocks.Outbox;
+﻿using BuildingBlocks.Outbox;
 using Inventory.Application.Features.Purchasing;
 using Inventory.Contracts;
 using Inventory.Domain.Attachments;
@@ -13,6 +13,7 @@ using Inventory.Infrastructure.Settings;
 using Inventory.Infrastructure.Stock;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using Suppliers.Contracts.Events;
 
 namespace Inventory.Application.Features.Documents;
 
@@ -386,6 +387,14 @@ internal static class DocumentPosting
             await VendorReceiptEvents.ConfirmedAsync(
                 db, s.Suppliers, doc.Id, doc.Number, doc.PostingDate, doc.SupplierId!.Value, doc.TargetWarehouseId!.Value, doc.PurchaseOrderId,
                 doc.SeasonId, [.. lines.Select(l => (l.StockQty, l.ValuationRate))], s.Time.GetUtcNow(), ct);
+
+            // KPW (owner decision 2): «تحديث سعر الصنف؟» - the ticked lines' price becomes the supplier's last known price.
+            List<SupplierPriceLine> prices = [.. lines.Where(l => l.UpdateSupplierPrice && l.ValuationRate is > 0)
+                .Select(l => new SupplierPriceLine(l.ItemId, l.ValuationRate!.Value))];
+            if (prices.Count > 0)
+            {
+                db.Outbox().Enqueue(new SupplierPricesReceived(Guid.CreateVersion7(), s.Time.GetUtcNow(), doc.SupplierId!.Value, doc.Id, doc.Number, prices));
+            }
         }
         else
         {

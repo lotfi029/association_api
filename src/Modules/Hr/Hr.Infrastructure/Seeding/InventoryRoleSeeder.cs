@@ -604,7 +604,7 @@ internal static partial class InventoryRoleSeeder
 
     /// <summary>D-KIT-13: every <c>KitchenIssues</c>/<c>KitchenReturns</c> permission (org-wide,
     /// matching InventoryManager's own "everything except AssignKeeper" shape), plus the two
-    /// Kitchen-module permissions D-KIT-13 names for this role - reading and rejecting a material
+    /// Kitchen-module permissions D-KIT-13 names for this role (KPC removed MaterialRequests.Reject) - reading a material
     /// request stays an Inventory-staff action (K0 disagreement 7), never kitchen-scoped.</summary>
     private static IEnumerable<string> InventoryManagerKitchenPermissions() =>
     [
@@ -615,7 +615,6 @@ internal static partial class InventoryRoleSeeder
         "Inventory.StockEntries.Cancel",
         "Inventory.StockEntries.Receive",
         "Kitchen.MaterialRequests.View",
-        "Kitchen.MaterialRequests.Reject",
         "Kitchen.Kitchens.View",
     ];
 

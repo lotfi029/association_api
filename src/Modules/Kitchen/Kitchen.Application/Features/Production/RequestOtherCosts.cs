@@ -92,9 +92,9 @@ internal static class OtherCostRules
 internal sealed class AddRequestOtherCostValidator : OtherCostValidatorBase<AddRequestOtherCostCommand>
 {
     public AddRequestOtherCostValidator()
-        : base(c => c.NameAr, c => c.UnitAmount, c => c.Quantity, c => c.Note)
-    {
-    }
+        : base(c => c.NameAr, c => c.UnitAmount, c => c.Quantity, c => c.Note) =>
+        // KPW: a new cost belongs to a production line (meal cost = materials + other costs ÷ servings).
+        RuleFor(c => c.LineId).NotNull().WithMessage("اختر بند الإنتاج الذي تخصه التكلفة.");
 }
 
 internal sealed class UpdateRequestOtherCostValidator : OtherCostValidatorBase<UpdateRequestOtherCostCommand>

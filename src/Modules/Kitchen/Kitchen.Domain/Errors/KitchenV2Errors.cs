@@ -18,6 +18,12 @@ internal static class LineErrors
     public static readonly Error CloseReasonRequired = Error.BadRequest("Line.CloseReasonRequired", "A reason is required to close a line short.");
     public static readonly Error ExtrasPending = Error.Conflict("Line.ExtrasPending", "An extra of this line is still waiting for approval.");
     public static readonly Error NotApproved = Error.Conflict("Line.NotApproved", "Approve the production line first.");
+    public static readonly Error NotReady = Error.Conflict("Line.NotReady", "Only a line ready for production can start production.");
+    public static readonly Error NotInProduction = Error.Conflict("Line.NotInProduction", "Press «إنتاج» before finishing production.");
+    public static readonly Error InProduction = Error.Conflict("Line.InProduction", "A line in production can't be cancelled.");
+    public static readonly Error NothingReady = Error.Conflict("Line.NothingReady", "No line of this request is ready for production.");
+    public static readonly Error NotProduced = Error.Conflict("Line.NotProduced", "Leftover is returned after «تم الإنتاج».");
+    public static readonly Error ReturnExceedsLeft = Error.Conflict("Line.ReturnExceedsLeft", "You can return at most {1} of {0}.");
 }
 
 internal static class RunErrors
@@ -88,6 +94,11 @@ internal static class SupplyErrors
     public static readonly Error StoreMissing = Error.Conflict("KitchenStock.StoreMissing", "The kitchen has no kitchen store warehouse.");
     public static readonly Error TransferNotFound = Error.NotFound("Supply.TransferNotFound", "Kitchen transfer not found.");
     public static readonly Error PurchaseOrderNotFound = Error.NotFound("Supply.PurchaseOrderNotFound", "Purchase order not found, or it is not for one of your kitchens.");
+    public static readonly Error NothingToBuy = Error.Conflict("Supply.NothingToBuy", "Nothing is left to buy for the chosen lines.");
+    public static readonly Error PurchaseOrderNotDraft = Error.Conflict(
+        "Supply.PurchaseOrderNotDraft", "Lines can be added only to a draft purchase order into this kitchen's store.");
+    public static readonly Error SupplierInvalid = Error.Conflict("Supply.SupplierInvalid", "Choose an active supplier.");
+    public static readonly Error LineNotPurchasable = Error.Conflict("Supply.LineNotPurchasable", "Only an approved line waiting for materials can be bought for.");
     public static readonly Error PurchaseFileTooLarge = Error.BadRequest("Supply.PurchaseFileTooLarge", "The receipt file is larger than 10 MB.");
 }
 

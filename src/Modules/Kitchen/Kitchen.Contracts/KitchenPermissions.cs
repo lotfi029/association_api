@@ -43,13 +43,8 @@ public static class KitchenPermissions
     public static class MaterialRequests
     {
         public const string View = "Kitchen.MaterialRequests.View";
-        public const string Create = "Kitchen.MaterialRequests.Create";
         public const string Submit = "Kitchen.MaterialRequests.Submit";
         public const string Cancel = "Kitchen.MaterialRequests.Cancel";
-
-        /// <summary>K0 disagreement 7: an Inventory-staff action, unscoped by kitchen - Inventory
-        /// already sees every open request org-wide through <c>IKitchenRequestReader</c>.</summary>
-        public const string Reject = "Kitchen.MaterialRequests.Reject";
     }
 
     public static class Deliveries
@@ -68,14 +63,6 @@ public static class KitchenPermissions
         public const string View = "Kitchen.MaterialWriteOffs.View";
         public const string Create = "Kitchen.MaterialWriteOffs.Create";
         public const string Confirm = "Kitchen.MaterialWriteOffs.Confirm";
-    }
-
-    public static class Plans
-    {
-        public const string View = "Kitchen.Plans.View";
-        public const string Create = "Kitchen.Plans.Create";
-        public const string Update = "Kitchen.Plans.Update";
-        public const string Approve = "Kitchen.Plans.Approve";
     }
 
     public static class Production
@@ -108,9 +95,7 @@ public static class KitchenPermissions
     public static class MaterialReturns
     {
         public const string View = "Kitchen.MaterialReturns.View";
-        public const string Create = "Kitchen.MaterialReturns.Create";
         public const string Confirm = "Kitchen.MaterialReturns.Confirm";
-        public const string Cancel = "Kitchen.MaterialReturns.Cancel";
     }
 
     public static class Reports
@@ -162,12 +147,10 @@ public static class KitchenPermissions
     }
 
 
-    /// <summary>KD-3/KD-4: the kitchen's purchase orders. <c>Approve</c> = the kitchen manager's approval of a kitchen-raised
-    /// order (before the finance approval); <c>Receive</c> = receive a kitchen purchase order into the kitchen store (the kitchen
-    /// manager and the cook). Both are implied by the kitchen store's <c>Stock.View</c>.</summary>
+    /// <summary>KD-4: <c>Receive</c> = receive a kitchen purchase order into the kitchen store (the kitchen manager and the cook),
+    /// implied by the kitchen store's <c>Stock.View</c>. KPW removed <c>Kitchen.Purchases.Approve</c> (no kitchen approval step).</summary>
     public static class Purchases
     {
-        public const string Approve = "Kitchen.Purchases.Approve";
         public const string Receive = "Kitchen.Purchases.Receive";
     }
 
@@ -184,7 +167,6 @@ public static class KitchenPermissions
     {
         public const string Requests = "Kitchen.Requests.Delete";
         public const string Production = "Kitchen.Production.Delete";
-        public const string Plans = "Kitchen.Plans.Delete";
         public const string Meals = "Kitchen.Meals.Delete";
         public const string MaterialRequests = "Kitchen.MaterialRequests.Delete";
         public const string MaterialWriteOffs = "Kitchen.MaterialWriteOffs.Delete";

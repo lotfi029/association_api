@@ -501,6 +501,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("UomId")
                         .HasColumnType("uuid");
 
+                    b.Property<bool>("UpdateSupplierPrice")
+                        .HasColumnType("boolean");
+
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -1922,6 +1925,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("FundId")
+                        .HasColumnType("uuid");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");

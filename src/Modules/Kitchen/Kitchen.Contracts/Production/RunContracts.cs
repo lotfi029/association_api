@@ -17,12 +17,6 @@ public sealed record GetRunPreviewQuery(Guid LineId, int? Servings) : IQuery<Run
 /// variance threshold a reason is required.</summary>
 public sealed record RunIngredientInput(Guid ItemId, decimal Consumed, decimal Wasted, string? VarianceReason);
 
-/// <summary>PR-3: confirm a run (all or nothing) - SI + SA through Inventory, movements, a meal batch, cost, line status, the
-/// plan's late-production check.</summary>
-public sealed record ConfirmProductionRunCommand(
-    Guid LineId, DateOnly? RunDate, DateTime StartAtUtc, DateTime EndAtUtc, int Servings, IReadOnlyList<RunIngredientInput>? Ingredients, string? Notes)
-    : ICommand<ProductionRunSummary>;
-
 public sealed record ProductionRunSummary(
     Guid Id, string Number, Guid LineId, string? LineNumber, DateOnly RunDate, DateTime StartAtUtc, DateTime EndAtUtc, decimal Hours, int Servings,
     decimal? Cost, decimal? CostPerServing, decimal? WasteCost, Guid? EmployeeId, Guid? SiDocumentId, string? SiDocumentNumber, Guid? SaDocumentId,
@@ -69,19 +63,26 @@ public sealed record GetMaterialWriteOffsQuery(Guid? KitchenId, Guid? LineId, st
 
 public sealed record GetMaterialWriteOffQuery(Guid Id) : IQuery<MaterialWriteOffSummary>;
 
-/// <summary>KM-5: what to do with one retained ingredient when the line ends - Retain (stays in the store, becomes shared),
-/// Return (KM-2a transfer to <see cref="TargetWarehouseId"/>) or Waste (a write-off of the line).</summary>
-public sealed record LineDisposition(Guid ItemId, string Action, Guid? TargetWarehouseId);
+// KPW (2026-12-02): «إنتاج» → «تم الإنتاج» → «إرجاع للمخزن».
 
-/// <summary>KM-5: close out a line that produced its plan (ToClose → Produced); items not named are retained.</summary>
-public sealed record CloseOutProductionLineCommand(Guid LineId, IReadOnlyList<LineDisposition>? Dispositions) : ICommand<ProductionLineSummary>;
+/// <summary>KPW: «إنتاج» - a ready line moves to «قيد الإنتاج».</summary>
+public sealed record StartProductionLineCommand(Guid LineId) : ICommand<ProductionLineSummary>;
 
-/// <summary>PQ-6: close a line short with a reason (the rest of its plan is not produced); the same close-out of its materials.</summary>
-public sealed record CloseShortProductionLineCommand(Guid LineId, string Reason, IReadOnlyList<LineDisposition>? Dispositions) : ICommand<ProductionLineSummary>;
+/// <summary>KPW: «إنتاج الكل» - every ready line of the request moves to «قيد الإنتاج».</summary>
+public sealed record StartProductionRequestCommand(Guid RequestId) : ICommand<IReadOnlyList<ProductionLineSummary>>;
 
-public sealed record CloseOutRequest(IReadOnlyList<LineDisposition>? Dispositions);
+/// <summary>KPW: «تم الإنتاج» - one run (servings, materials actually used, waste) and the line is finished; fewer servings than
+/// planned are accepted («أقل من المطلوب»). What is left stays held for the line until it is returned by hand.</summary>
+public sealed record FinishProductionLineCommand(Guid LineId, int Servings, IReadOnlyList<RunIngredientInput>? Ingredients, string? Notes)
+    : ICommand<ProductionLineSummary>;
 
-public sealed record CloseShortRequest(string Reason, IReadOnlyList<LineDisposition>? Dispositions);
+public sealed record FinishProductionLineRequest(int Servings, IReadOnlyList<RunIngredientInput>? Ingredients, string? Notes);
+
+/// <summary>KPW: «إرجاع للمخزن» - leftover of a finished line goes back to the kitchen store's shared stock (any quantity up to
+/// what is left).</summary>
+public sealed record ReturnLineLeftoverCommand(Guid LineId, IReadOnlyList<MaterialQtyInput> Items) : ICommand<ProductionLineSummary>;
+
+public sealed record ReturnLineLeftoverRequest(IReadOnlyList<MaterialQtyInput> Items);
 
 // ---------------------------------------------------------------- the line card (§9.1)
 
@@ -91,7 +92,8 @@ public sealed record LineCardMaterial(
 
 public sealed record LineCardCost(
     decimal? EstCost, decimal? EstPerServing, decimal? ActualCost, decimal? ActualPerServing, decimal? WasteCost, decimal? ExtrasCost, decimal? OverheadExtras,
-    decimal? TransitLossValue, decimal? Variance);
+    decimal? TransitLossValue, decimal? Variance, decimal? OtherCost = null, decimal? TotalCost = null, decimal? TotalPerServing = null,
+    bool PerServingEstimated = false);
 
 public sealed record LineCardRun(Guid Id, string Number, DateOnly RunDate, DateTime StartAtUtc, DateTime EndAtUtc, int Servings, decimal? Cost, decimal? WasteCost, Guid? EmployeeId);
 

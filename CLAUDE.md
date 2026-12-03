@@ -6092,3 +6092,61 @@ Owner request (2026-12-02): «تكاليف أخرى» (labour, gas, …) on a pr
   (per-method; the request id comes from a request the caller loaded through `ApplyKitchenScope`). Finance non-handler list
   + `KitchenOtherCostRecordedHandler`, `KitchenOtherCostChangedHandler`, `KitchenOtherCostRemovedHandler` (`HandleAsync`,
   system inbox reactions).
+
+## KPW (kitchen production without planning)
+
+Owner decisions (2026-12-02, plan «إنتاج المطبخ بدون تخطيط»): planning is removed; a production request's lines are started,
+finished and returned by hand; the kitchen buys what a line lacks through purchase orders it chooses; finance approves every PO.
+Branch `claude/project-thread-lzq6zx` in both repos; release API and web together. Commits KPW-1 … KPW-11; runner `kv2 kpw`
+(with `kv2 koc`). **The KV2 / KD planning, run, kitchen-approval and automatic-supply text above is history where it conflicts.**
+
+- **Planning is gone (KPW-1):** meal plans, operational plans, the plan-end job and their routes answer 410
+  (`KitchenGoneEndpoints.Gone`); `Seed.KitchenPlansCleanupV1` removed `Kitchen.Plans.*` from every permission table (the FIX-5
+  rule). A line's status is computed on read from its stock and dates. Migration `KPWRequestsWithoutPlan` (data kept, BR-007).
+- **Materials read (KPW-2):** four figures per line (needed, in the store for it, on its way, to buy) and totals - one place,
+  `RequestMaterialsPlanner`.
+- **Start, finish and a manual return (KPW-3):** confirm-run, close-out and close-short answer 410. «إرجاع للمخزن» is manual
+  (owner decision 1): nothing is returned automatically when a line finishes.
+- **Approval only gives store shares (KPW-4):** no material request and no PO are raised at approval. Buying is a separate act.
+- **POs per line, full flexibility (KPW-5/6, owner decision 3):** `POST /production-requests/{id}/purchase-order` makes one
+  purchase-only material request (`KMR_`, source = the store) per chosen line and either a new Draft PO
+  (`KitchenPurchaseRequested`, id pre-assigned) or lines appended to an existing Draft PO of the store (`AppendToExisting`).
+  Many requests per PO and many POs per request. Supplier: the chosen one, else the request's default, else the seeded
+  «الجمعية» (`SystemSuppliers.Association`, migration `KPWSystemSupplier`). Prices are optional on the PO.
+- **Finance approves every PO (KPW-7, owner decision 4):** the send (`Inventory.PurchaseOrders.FinanceApprove`) takes Draft
+  (and older KitchenApproved) orders; the PO's creator can't send it (409 `PurchaseOrder.SameApprover`, an admin
+  (`Identity.Roles.AssignPermissions`) exempt). `POST /kitchen-approve` answers 410; `Kitchen.Purchases.Approve` removed.
+  `KitchenPurchaseRequested` carries `RequestedByEmployeeId` (nullable, appended - K0).
+- **Price required at receipt (KPW-8):** a receipt line needs rate > 0 at submit (`Receipt.RateRequired`); a line's
+  `UpdatePrice` («تحديث سعر الصنف؟», owner decision 2) publishes `SupplierPricesReceived` and Suppliers sets that supplier's
+  `LastKnownUnitValue` (per stock unit, 2 dp). Migration `KPWReceiptUpdatePrice`.
+- **Every warehouse has a fund (KPW-9):** `Warehouses.FundId` - default the system Kitchen fund for a kitchen store, General
+  otherwise; a given fund must exist and be active (400); a null on update keeps the current one. The vendor-receipt event
+  carries it and Finance drafts the expense on that fund. The column is nullable in the database and filled at boot.
+- **Other costs belong to a line (KPW-10):** `/production-lines/{id}/other-costs` (GET Production.View, writes Costing.Manage)
+  reuse the request handlers with the line fixed; a new request-level cost needs a line (400). `LineOtherCosts` is the one
+  calculation (a line's own costs + its share of older request-wide ones, split by servings); meal cost per serving =
+  (materials + other) ÷ produced, else (estimate + other) ÷ planned, marked estimated; null while the materials have no price.
+  The line card, the production-cost, requests, cost-per-serving and season reports and the CSV use it.
+- **Recorded deviations:** no `kit.LinePurchases` table (the purchase-only material requests per line are the link); a manual
+  PO links to a request only through AppendToExisting; `KitchenApprovalRequired` is declared but unused; the material requester
+  doesn't pass `RequestedByEmployeeId`; a cost on a cancelled line is shared across the live lines; the reports' «actual cost»
+  includes other costs while the variance still compares against the materials-only estimate; the line card's total before
+  production = materials actual + other (not the estimate).
+- **Counts:** catalog **201**; Admin 201, KitchenManager 59, Cook 27.
+- **Retired proofs:** `RETIRED_PROOFS` lists the KD / KR proofs that drove the removed automatic supply, kitchen approval and
+  production-run routes; `kv2 kpw` and `kv2 koc` prove the replacements.
+
+### KPC (kitchen permissions that gated nothing, removed)
+
+Owner request (2026-12-02). Reverses the KW2 AF-K3 "kept declared" decision for four of them.
+
+- **Removed:** `Kitchen.MaterialRequests.Create`, `Kitchen.MaterialRequests.Reject`, `Kitchen.MaterialReturns.Create`,
+  `Kitchen.MaterialReturns.Cancel` - no route checked any of them. `Seed.KitchenUnusedPermissionsCleanupV1`
+  (`KitchenRoleSeeder`, the FIX-5 rule) deleted them from role claims, user claims and overrides; the frozen V1 lists and
+  InventoryManager's V3 list no longer name them, so a fresh database seeds the same role sets (proved: 461 role claims on
+  dev and fresh, identical).
+- **Labels follow the KPW flow** (codes unchanged): e.g. `Production.Produce` «بدء الإنتاج وإنهاؤه وإرجاع المتبقي»,
+  `MaterialRequests.Submit` «طلب مواد وإنشاء أمر شراء», `Costing.Manage` «تعديل أسعار الطلب والتكاليف الأخرى».
+  `Costing.Manage` and `Reports.Export` do gate routes now.
+- **Counts:** catalog **197** (Kitchen 63); Admin 197, KitchenManager 56, Cook 25, InventoryManager 74. Proof `kv2 kpw` KPC.1.

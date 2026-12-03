@@ -138,10 +138,24 @@ internal sealed class GetProductionLineCardHandler(
         LineSnapshot? snapshot = await db.LineSnapshots.AsNoTracking().FirstOrDefaultAsync(s => s.LineId == query.LineId, ct);
         if (snapshot is not null && LineCardBuilder.Deserialize(snapshot.Json) is { } frozen)
         {
-            return CostVisibility.Redact(frozen with { Frozen = true, FrozenAtUtc = snapshot.FrozenAtUtc }, CostVisibility.Visible(currentUser));
+            ProductionLineCard f = await WithOtherCostsAsync(frozen with { Frozen = true, FrozenAtUtc = snapshot.FrozenAtUtc }, ct);
+            return CostVisibility.Redact(f, CostVisibility.Visible(currentUser));
         }
 
         ProductionLineCard? card = await LineCardBuilder.BuildAsync(db, kitchenContext, stock, purchaseOrders, query.LineId, ct);
-        return card is null ? LineErrors.NotFound : CostVisibility.Redact(card, CostVisibility.Visible(currentUser));
+        return card is null ? LineErrors.NotFound : CostVisibility.Redact(await WithOtherCostsAsync(card, ct), CostVisibility.Visible(currentUser));
+    }
+
+    /// <summary>KPW: the line's «تكاليف أخرى» are read live, also over a frozen card (labour is often known after production): total =
+    /// materials + other costs, the cost of one meal = total ÷ produced, else (estimate + other) ÷ planned, marked estimated.</summary>
+    private async Task<ProductionLineCard> WithOtherCostsAsync(ProductionLineCard card, CancellationToken ct)
+    {
+        decimal other = (await Production.LineOtherCosts.ReadAsync(db, [card.Line.Id], ct)).GetValueOrDefault(card.Line.Id);
+        decimal materials = card.Cost.ActualCost ?? 0;
+        (decimal? per, bool estimated) = Production.LineOtherCosts.PerServing(materials, other, card.ProducedServings, card.Cost.EstCost, card.PlannedServings);
+        return card with
+        {
+            Cost = card.Cost with { OtherCost = other, TotalCost = decimal.Round(materials + other, 2), TotalPerServing = per, PerServingEstimated = estimated },
+        };
     }
 }

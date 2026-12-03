@@ -35,6 +35,9 @@ internal sealed class Supplier : Entity, IAuditable
     public string? TaxNumber { get; private set; }
     public string? Notes { get; private set; }
 
+    /// <summary>KPW: the seeded «الجمعية» supplier (migration only - never created through the API).</summary>
+    public bool IsSystem { get; private set; }
+
     public static Result<Supplier> Create(
         string nameAr, SupplierType supplierType, string? phone, string? email,
         string? address, string? contactPerson, string? taxNumber, string? notes)
@@ -56,6 +59,11 @@ internal sealed class Supplier : Entity, IAuditable
             return DomainErrors.NameRequired;
         }
 
+        if (IsSystem && supplierType != SupplierType)
+        {
+            return SupplierErrors.SystemLocked;
+        }
+
         NameAr = nameAr;
         SupplierType = supplierType;
         Phone = phone;
@@ -67,7 +75,16 @@ internal sealed class Supplier : Entity, IAuditable
         return Result.Success();
     }
 
-    public void Deactivate() => SetActive(false);
+    public Result Deactivate()
+    {
+        if (IsSystem)
+        {
+            return SupplierErrors.SystemLocked;
+        }
+
+        SetActive(false);
+        return Result.Success();
+    }
 
     public void Activate() => SetActive(true);
 }

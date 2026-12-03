@@ -11,16 +11,17 @@ public sealed record DocumentHeaderInput(
 
 /// <summary>A line. Qty is in <see cref="UomId"/> (null = the item's stock unit). Rate is per line unit (OB / PR). SA lines
 /// use CountedQty (stock unit). A lending item: SerialNumbers (PR / OB, one per stock unit) or AutoNumber, UnitIds (ST).
-/// A return line names <see cref="ReturnAgainstLineId"/>.</summary>
+/// A return line names <see cref="ReturnAgainstLineId"/>. KPW: <see cref="UpdatePrice"/> on a purchase receipt line («تحديث سعر الصنف؟»)
+/// makes the received price the item's price for the receipt's supplier.</summary>
 public sealed record DocumentLineInput(
     Guid ItemId, Guid? UomId, decimal Qty, decimal? Rate, decimal? CountedQty, Guid? ReturnAgainstLineId, Guid? PurchaseOrderLineId,
-    IReadOnlyList<string>? SerialNumbers, bool AutoNumber, IReadOnlyList<Guid>? UnitIds, string? Notes);
+    IReadOnlyList<string>? SerialNumbers, bool AutoNumber, IReadOnlyList<Guid>? UnitIds, string? Notes, bool UpdatePrice = false);
 
 public sealed record DocumentLine(
     Guid Id, int LineNo, Guid ItemId, string ItemCode, string ItemNameAr, Guid UomId, decimal Qty, decimal ConversionFactor,
     decimal StockQty, Guid StockUomId, decimal? Rate, decimal? ValuationRate, decimal? Amount, decimal? SystemQty, decimal? CountedQty,
     decimal? Difference, decimal? ReceivedQty, decimal? Shortfall, Guid? ReturnAgainstLineId, Guid? PurchaseOrderLineId,
-    IReadOnlyList<string>? SerialNumbers, IReadOnlyList<Guid>? UnitIds, bool IsLendable, string? Notes);
+    IReadOnlyList<string>? SerialNumbers, IReadOnlyList<Guid>? UnitIds, bool IsLendable, string? Notes, bool UpdatePrice = false);
 
 public sealed record DocumentAttachment(Guid Id, string Kind, string OriginalName, string ContentType, long SizeBytes, Guid UploadedByEmployeeId, DateTime UploadedAtUtc);
 

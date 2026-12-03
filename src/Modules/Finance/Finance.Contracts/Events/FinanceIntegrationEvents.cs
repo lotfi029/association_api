@@ -1,4 +1,4 @@
-using BuildingBlocks.Events;
+﻿using BuildingBlocks.Events;
 
 namespace Finance.Contracts.Events;
 
@@ -17,10 +17,13 @@ namespace Finance.Contracts.Events;
 /// assembly-qualified name and resolves it outside any per-message try/catch (K0). Only adding a nullable property is safe.
 /// </para>
 /// </summary>
+/// <remarks>KPW: <see cref="FundId"/> (appended, nullable) is the receiving warehouse's fund; when set, the draft is on that
+/// fund. Null (an older event, or a warehouse with no fund yet) keeps the kitchen-or-general rule above.</remarks>
 public sealed record VendorReceiptConfirmed(
     Guid EventId, DateTimeOffset OccurredAtUtc,
     Guid ReceiptId, string ReceiptNumber, DateOnly ReceiptDate, Guid SupplierId, Guid WarehouseId, Guid? KitchenId,
-    Guid? PurchaseOrderId, Guid? SeasonId, decimal ValuedTotal, int ValuedLineCount, int UnvaluedLineCount) : IIntegrationEvent;
+    Guid? PurchaseOrderId, Guid? SeasonId, decimal ValuedTotal, int ValuedLineCount, int UnvaluedLineCount,
+    Guid? FundId = null) : IIntegrationEvent;
 
 /// <summary>F6. Raised by Inventory's stock entry cancel of a submitted receipt (INV2; was <c>CancelStockReceiptHandler</c> - the only path that changes a
 /// confirmed receipt's status, F0 N5), vendor receipts only. Finance cancels the draft (Draft/Pending, with the history

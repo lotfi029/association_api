@@ -82,7 +82,7 @@ public sealed record KitchenStockLine(Guid ItemId, decimal Qty);
 public sealed record KitchenReceiveLine(Guid DocumentLineId, decimal ReceivedQty);
 
 /// <summary>KD-4: one PO line received - the quantity in the line's unit and the real price per that unit.</summary>
-public sealed record KitchenPurchaseReceiveLine(Guid PurchaseOrderLineId, decimal Qty, decimal Rate);
+public sealed record KitchenPurchaseReceiveLine(Guid PurchaseOrderLineId, decimal Qty, decimal Rate, bool UpdatePrice = false);
 
 public sealed record KitchenAttachmentInput(string FileName, byte[] Content);
 

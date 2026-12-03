@@ -44,6 +44,22 @@ internal static partial class KitchenRoleSeeder
     private static readonly string[] RemovedPermissions = ["Kitchen.DonationQuotes.View", "Kitchen.DonationQuotes.Manage"];
     private const string MarkerCategory = "Seed";
 
+    /// <summary>KPW (2026-12-02): planning was removed and a kitchen purchase order has one approval (finance).</summary>
+    private const string KitchenPlanningCleanupMarkerV1 = "Seed.KitchenPlanningCleanupV1";
+    private static readonly string[] RemovedPlanningPermissions =
+    [
+        "Kitchen.Plans.View", "Kitchen.Plans.Create", "Kitchen.Plans.Update", "Kitchen.Plans.Approve", "Kitchen.Plans.Delete",
+        "Kitchen.Purchases.Approve",
+    ];
+
+    /// <summary>KPC (2026-12-02): four kitchen permissions that gated no route.</summary>
+    private const string KitchenUnusedCleanupMarkerV1 = "Seed.KitchenUnusedPermissionsCleanupV1";
+    private static readonly string[] RemovedUnusedPermissions =
+    [
+        "Kitchen.MaterialRequests.Create", "Kitchen.MaterialRequests.Reject",
+        "Kitchen.MaterialReturns.Create", "Kitchen.MaterialReturns.Cancel",
+    ];
+
     public static async Task SeedAsync(
         HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
     {
@@ -87,7 +103,8 @@ internal static partial class KitchenRoleSeeder
             ],
             ct);
 
-        await CleanupRemovedPermissionsAsync(db, timeProvider, logger, ct);
+        await CleanupRemovedPermissionsAsync(db, timeProvider, logger, CostingCleanupMarkerV1, RemovedPermissions,
+            "FIX-5: removed Kitchen.DonationQuotes.View/Manage", ct);
 
         await SeedV5ExtrasAsync(db, roleManager, registry, timeProvider, logger, ct);
 
@@ -115,7 +132,7 @@ internal static partial class KitchenRoleSeeder
         await GrantOnceAsync(
             db, roleManager, registry, timeProvider, SeedMarkerV8,
             "KV2-K9: present means KitchenManager was granted the group deletes + Kitchen.Delete.WithEffects once (the Admin-only deletes removed).",
-            [(KitchenRoleNames.KitchenManager, ["Kitchen.Requests.Delete", "Kitchen.Production.Delete", "Kitchen.Plans.Delete", "Kitchen.Meals.Delete", "Kitchen.MaterialRequests.Delete", "Kitchen.MaterialWriteOffs.Delete", "Kitchen.MaterialReturns.Delete", "Kitchen.MealDistributions.Delete", "Kitchen.MealWaste.Delete", "Kitchen.Extras.Delete", "Kitchen.Masters.Delete", "Kitchen.Delete.WithEffects"])],
+            [(KitchenRoleNames.KitchenManager, ["Kitchen.Requests.Delete", "Kitchen.Production.Delete", "Kitchen.Meals.Delete", "Kitchen.MaterialRequests.Delete", "Kitchen.MaterialWriteOffs.Delete", "Kitchen.MaterialReturns.Delete", "Kitchen.MealDistributions.Delete", "Kitchen.MealWaste.Delete", "Kitchen.Extras.Delete", "Kitchen.Masters.Delete", "Kitchen.Delete.WithEffects"])],
             ct);
 
         // KD-3/KD-4: the kitchen purchase order - KitchenManager approves and receives, the Cook receives (a fresh KitchenManager
@@ -124,10 +141,18 @@ internal static partial class KitchenRoleSeeder
             db, roleManager, registry, timeProvider, SeedMarkerV9,
             "KD-3: present means KitchenManager (Kitchen.Purchases.Approve/Receive) and Cook (Kitchen.Purchases.Receive) were granted the kitchen purchase permissions once.",
             [
-                (KitchenRoleNames.KitchenManager, ["Kitchen.Purchases.Approve", "Kitchen.Purchases.Receive"]),
+                (KitchenRoleNames.KitchenManager, ["Kitchen.Purchases.Receive"]),
                 (KitchenRoleNames.Cook, ["Kitchen.Purchases.Receive"]),
             ],
             ct);
+
+        // KPW: the planning permissions and the kitchen PO approval are gone from the registry - delete them everywhere, once.
+        await CleanupRemovedPermissionsAsync(db, timeProvider, logger, KitchenPlanningCleanupMarkerV1, RemovedPlanningPermissions,
+            "KPW: removed Kitchen.Plans.* and Kitchen.Purchases.Approve", ct);
+
+        // KPC: four permissions that gated nothing - delete them everywhere, once.
+        await CleanupRemovedPermissionsAsync(db, timeProvider, logger, KitchenUnusedCleanupMarkerV1, RemovedUnusedPermissions,
+            "KPC: removed Kitchen.MaterialRequests.Create/Reject and Kitchen.MaterialReturns.Create/Cancel", ct);
     }
 
     /// <summary>
@@ -189,35 +214,36 @@ internal static partial class KitchenRoleSeeder
     /// description. Owner-approved deletion (<c>KITCHEN-MEAL-COST-PLAN.md</c> §1). A JWT already issued keeps the claim until
     /// it expires - harmless, no route checks it any more.
     /// </summary>
-    private static async Task CleanupRemovedPermissionsAsync(HrDbContext db, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
+    private static async Task CleanupRemovedPermissionsAsync(
+        HrDbContext db, TimeProvider timeProvider, ILogger logger, string marker, string[] removed, string what, CancellationToken ct)
     {
-        if (await db.Settings.AnyAsync(s => s.Key == CostingCleanupMarkerV1, ct))
+        if (await db.Settings.AnyAsync(s => s.Key == marker, ct))
         {
             return;
         }
 
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
         int roleClaims = await db.RoleClaims
-            .Where(c => c.ClaimType == PermissionClaim.Type && RemovedPermissions.Contains(c.ClaimValue!))
+            .Where(c => c.ClaimType == PermissionClaim.Type && removed.Contains(c.ClaimValue!))
             .ExecuteDeleteAsync(ct);
         // FIX-6 (n7d): only permission claims, like the role-claims delete above.
         int userClaims = await db.UserClaims
-            .Where(c => c.ClaimType == PermissionClaim.Type && RemovedPermissions.Contains(c.ClaimValue!))
+            .Where(c => c.ClaimType == PermissionClaim.Type && removed.Contains(c.ClaimValue!))
             .ExecuteDeleteAsync(ct);
-        int overrides = await db.UserPermissionOverrides.Where(o => RemovedPermissions.Contains(o.Permission)).ExecuteDeleteAsync(ct);
+        int overrides = await db.UserPermissionOverrides.Where(o => removed.Contains(o.Permission)).ExecuteDeleteAsync(ct);
 
         db.Settings.Add(Setting.Seed(
-            CostingCleanupMarkerV1, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
-            $"FIX-5: removed Kitchen.DonationQuotes.View/Manage - role claims {roleClaims}, user claims {userClaims}, " +
+            marker, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            $"{what} - role claims {roleClaims}, user claims {userClaims}, " +
             $"user permission overrides {overrides}.").ValueOrThrow());
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        LogCostingCleanup(logger, roleClaims, userClaims, overrides);
+        LogCostingCleanup(logger, marker, roleClaims, userClaims, overrides);
     }
 
     [LoggerMessage(Level = LogLevel.Information,
-        Message = "Seed.CostingCleanupV1: removed the donation-quote permissions - role claims {RoleClaims}, user claims {UserClaims}, user permission overrides {Overrides}.")]
-    private static partial void LogCostingCleanup(ILogger logger, int roleClaims, int userClaims, int overrides);
+        Message = "{Marker}: removed permissions - role claims {RoleClaims}, user claims {UserClaims}, user permission overrides {Overrides}.")]
+    private static partial void LogCostingCleanup(ILogger logger, string marker, int roleClaims, int userClaims, int overrides);
 
     /// <summary>A versioned grant step (the InventoryRoleSeeder V2/V3 pattern): each named role that
     /// still exists (a renamed or deleted one is skipped) gets the listed permissions that it lacks,
@@ -293,8 +319,8 @@ internal static partial class KitchenRoleSeeder
     /// <summary>D-KIT-22 (owner decision, K0 planning): every Kitchen permission EXCEPT
     /// <c>AssignStaff</c> (staff visibility itself), <c>ViewAll</c>/<c>OperateAll</c> (the
     /// cross-kitchen escalation pair - a manager sees and operates only the kitchens they staff,
-    /// matching D-KIT-3), and <c>MaterialRequests.Reject</c> (an Inventory-staff action, K0
-    /// disagreement 7). 43 - 4 = 39 at K1; 49 - 4 = 45 since FIX-5 (KX: the V5 step then removes
+    /// matching D-KIT-3), and the Admin-only deletes. (<c>MaterialRequests.Reject</c> was also left out
+    /// until KPC removed it.) 43 - 4 = 39 at K1; 49 - 4 = 45 since FIX-5 (KX: the V5 step then removes
     /// <c>Kitchen.Extras.Approve</c> again - see <see cref="SeedV5ExtrasAsync"/>).</summary>
     private static IEnumerable<string> KitchenManagerPermissions(IPermissionRegistry registry) =>
         registry.All
@@ -302,15 +328,13 @@ internal static partial class KitchenRoleSeeder
                 && p.Permission != "Kitchen.Kitchens.AssignStaff"
                 && p.Permission != "Kitchen.Kitchens.ViewAll"
                 && p.Permission != "Kitchen.Kitchens.OperateAll"
-                && p.Permission != "Kitchen.MaterialRequests.Reject"
                 && p.Permission != "Kitchen.Delete.ClosedSeason"
                 && p.Permission != "Kitchen.Delete.Season"
                 && p.Permission != "Kitchen.Delete.Kitchen")
             .Select(p => p.Permission);
 
-    /// <summary>Plan §4: view on every entity, plus the 9 actions the plan names, plus
-    /// <c>MaterialReturns.Create</c> (D-KIT-17/18's own returns-in-v1 amendment, not in the
-    /// plan's original list) = 23. Bare strings, not symbols - the same deliberate exception
+    /// <summary>Plan §4: view on every entity, plus the actions the plan names (KPC removed
+    /// <c>MaterialRequests.Create</c> and <c>MaterialReturns.Create</c>, which gated nothing). Bare strings, not symbols - the same deliberate exception
     /// <see cref="InventoryRoleSeeder.StorekeeperPermissions"/> documents: <c>Hr.Infrastructure</c>
     /// cannot reference <c>Kitchen.Contracts</c>, so <c>KitchenPermissions</c>' symbols are not
     /// reachable from here. <see cref="RoleClaimSeeder.SeedRoleAsync"/>'s own <c>registry.Exists</c>
@@ -323,14 +347,12 @@ internal static partial class KitchenRoleSeeder
         "Kitchen.Deliveries.View",
         "Kitchen.Stock.View",
         "Kitchen.MaterialWriteOffs.View",
-        "Kitchen.Plans.View",
         "Kitchen.Production.View",
         "Kitchen.MealDistributions.View",
         "Kitchen.MealWaste.View",
         "Kitchen.MaterialReturns.View",
         "Kitchen.Reports.View",
         "Kitchen.Dashboard.View",
-        "Kitchen.MaterialRequests.Create",
         "Kitchen.MaterialRequests.Submit",
         "Kitchen.Deliveries.Receive",
         "Kitchen.Production.Create",
@@ -339,6 +361,5 @@ internal static partial class KitchenRoleSeeder
         "Kitchen.MealDistributions.Confirm",
         "Kitchen.MealWaste.Create",
         "Kitchen.MaterialWriteOffs.Create",
-        "Kitchen.MaterialReturns.Create",
     ];
 }

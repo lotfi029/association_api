@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using Finance.Contracts.Funds;
 using FluentValidation;
 using Inventory.Contracts.Warehouses;
 using Inventory.Domain.Enums;
@@ -27,7 +28,7 @@ internal sealed class UpdateWarehouseValidator : AbstractValidator<UpdateWarehou
 
 /// <summary>Inventory.Warehouses.Update. Org-wide administration - not warehouse-scoped, same
 /// reasoning as <see cref="CreateWarehouseHandler"/>.</summary>
-internal sealed class UpdateWarehouseHandler(InventoryDbContext db, IKitchenDirectory kitchens) : ICommandHandler<UpdateWarehouseCommand>
+internal sealed class UpdateWarehouseHandler(InventoryDbContext db, IKitchenDirectory kitchens, IFundDirectory funds) : ICommandHandler<UpdateWarehouseCommand>
 {
     public async Task<Result> HandleAsync(UpdateWarehouseCommand command, CancellationToken ct = default)
     {
@@ -76,7 +77,13 @@ internal sealed class UpdateWarehouseHandler(InventoryDbContext db, IKitchenDire
             return updateResult.Error;
         }
 
+        Result<Guid?> fund = await WarehouseFunds.ResolveAsync(funds, command.FundId, warehouse.FundId, warehouse.KitchenId is not null, ct);
+        if (fund.IsFailure)
+        {
+            return fund.Error;
+        }
 
+        warehouse.SetFund(fund.Value);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

@@ -405,7 +405,7 @@ internal sealed class AmendDocumentHandler(InventoryDbContext db, IWarehouseCont
         {
             Result<StockDocumentItem> copy = StockDocumentItem.Create(draft.Value!.Id, line.LineNo, new StockDocumentItem.Input(
                 line.ItemId, line.UomId, line.Qty, line.ConversionFactor, line.Rate, line.SystemQty, line.CountedQty, line.ReturnAgainstLineId,
-                line.PurchaseOrderLineId, line.SerialNumbers, line.UnitIds, line.Notes));
+                line.PurchaseOrderLineId, line.SerialNumbers, line.UnitIds, line.Notes, line.UpdateSupplierPrice));
             if (copy.IsFailure)
             {
                 return Result.Failure<DocumentCreated>(copy.Error);

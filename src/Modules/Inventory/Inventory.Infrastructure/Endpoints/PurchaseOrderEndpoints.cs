@@ -28,14 +28,14 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
             Result<IReadOnlyList<PurchaseOrderSummary>> result = await handler.HandleAsync(
                 new GetPurchaseOrdersQuery(status, warehouseId, kind, kitchenId, supplierId, source, page, pageSize), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
-        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, InventoryPermissions.PurchaseOrders.FinanceApprove, KitchenPermissions.Purchases.Approve, KitchenPermissions.Purchases.Receive);
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, InventoryPermissions.PurchaseOrders.FinanceApprove, KitchenPermissions.Purchases.Receive);
 
         orders.MapGet("/{id:guid}", async (
             Guid id, IQueryHandler<GetPurchaseOrderQuery, PurchaseOrderDetail> handler, CancellationToken ct) =>
         {
             Result<PurchaseOrderDetail> result = await handler.HandleAsync(new GetPurchaseOrderQuery(id), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, InventoryPermissions.PurchaseOrders.FinanceApprove, KitchenPermissions.Purchases.Approve, KitchenPermissions.Purchases.Receive);
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, InventoryPermissions.PurchaseOrders.FinanceApprove, KitchenPermissions.Purchases.Receive);
 
         orders.MapPost("/", async (
             CreatePurchaseOrderCommand command, ICommandHandler<CreatePurchaseOrderCommand, Guid> handler, CancellationToken ct) =>
@@ -77,15 +77,19 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
         {
             Result result = await handler.HandleAsync(new SendPurchaseOrderCommand(id), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.Manage, InventoryPermissions.PurchaseOrders.FinanceApprove); // KD-3: a kitchen order's finance approval
+        }).RequirePermission(InventoryPermissions.PurchaseOrders.FinanceApprove); // KPW: every send is the finance approval
 
-        // KD-3: the kitchen's approval of a kitchen-raised Draft order (vendor + estimates); the finance approval is the send.
-        orders.MapPost("/{id:guid}/kitchen-approve", async (
-            Guid id, KitchenApproveRequest? request, ICommandHandler<KitchenApprovePurchaseOrderCommand> handler, CancellationToken ct) =>
-        {
-            Result result = await handler.HandleAsync(new KitchenApprovePurchaseOrderCommand(id, request?.SupplierId, request?.Lines), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(KitchenPermissions.Purchases.Approve);
+        // KPW (owner decision 4): there is no kitchen approval any more - every order is sent by finance («اعتماد وإرسال»).
+        orders.MapPost("/{id:guid}/kitchen-approve", () => Results.Json(
+            new
+            {
+                type = "https://tools.ietf.org/html/rfc9110#section-15.5.11",
+                title = "PurchaseOrder.RouteGone",
+                status = StatusCodes.Status410Gone,
+                detail = "أُزيل اعتماد المطبخ - يعتمد المدير المالي الأمر ويرسله.",
+                replacedBy = "PUT /api/inventory/purchase-orders/{id}/send",
+            },
+            statusCode: StatusCodes.Status410Gone)).RequireAuthorization().ExcludeFromDescription();
 
         orders.MapPut("/{id:guid}/cancel", async (
             Guid id, CancelRequest request, ICommandHandler<CancelPurchaseOrderCommand> handler, CancellationToken ct) =>
@@ -102,8 +106,6 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.PurchaseOrders.Manage);
     }
-
-    private sealed record KitchenApproveRequest(Guid? SupplierId, IReadOnlyList<KitchenApprovePurchaseOrderLine>? Lines);
 
     private sealed record UpdateHeaderRequest(Guid WarehouseId, Guid? SupplierId, string? Notes);
 

@@ -20,7 +20,12 @@ namespace Kitchen.Application.Features.Production;
 /// <summary>KD-1: one item of a request plan (stock units).</summary>
 internal sealed record RequestItemPlan(
     Guid ItemId, decimal Needed, decimal Covered, decimal FromStore, decimal InWarehouses, decimal FromWarehouses, decimal ToBuy,
-    IReadOnlyList<RequestMaterialWarehouse> Warehouses);
+    IReadOnlyList<RequestMaterialWarehouse> Warehouses, decimal Available = 0, decimal OnOrder = 0);
+
+/// <summary>KPW: one item of one line - required, available in the kitchen store, on a purchase order, to buy.</summary>
+internal sealed record LineItemPlan(Guid ItemId, decimal Needed, decimal Available, decimal OnOrder, decimal ToBuy);
+
+internal sealed record LinePlan(ProductionLine Line, IReadOnlyList<LineItemPlan> Items);
 
 /// <summary>KD-1/KD-2: what one line takes from one warehouse.</summary>
 internal sealed record LineTransferPart(Guid LineId, Guid WarehouseId, Guid ItemId, decimal Qty);
@@ -30,7 +35,7 @@ internal sealed record LinePurchasePart(Guid LineId, Guid ItemId, decimal Qty);
 
 internal sealed record RequestPlan(
     Guid StoreWarehouseId, bool HasDraftLines, IReadOnlyList<RequestItemPlan> Items, IReadOnlyList<LineTransferPart> Transfers,
-    IReadOnlyList<LinePurchasePart> Purchases);
+    IReadOnlyList<LinePurchasePart> Purchases, IReadOnlyList<LinePlan>? Lines = null);
 
 /// <summary>
 /// KD-1 (owner, 2026-12-01: "see materials before approving"): the ONE supply plan of a whole production request.
@@ -84,16 +89,24 @@ internal static class RequestMaterialsPlanner
         List<LinePurchasePart> purchases = [.. ordered
             .SelectMany(s => s.Items.Where(i => i.Need > 0).Select(i => new LinePurchasePart(s.LineId, i.ItemId, i.Need)))];
 
+        // KPW (2026-12-02): the four figures per (line, item). Free store stock was given out once by the allocation (FIFO),
+        // so two meals of a batch never count the same stock twice.
+        static LineItemPlan Figures(LineItemSupply i) => new(i.ItemId, i.Required, i.Consumed + i.Retained + i.FromShared, i.Pending, i.Need);
+        var byId = lines.ToDictionary(l => l.Id);
+        List<LinePlan> linePlans = [.. ordered.Select(s => new LinePlan(byId[s.LineId], [.. s.Items.Select(Figures)]))
+            .OrderBy(p => p.Line.Number, StringComparer.Ordinal)];
+
         List<RequestItemPlan> items = [];
         foreach (Guid itemId in itemIds)
         {
             List<LineItemSupply> rows = [.. ordered.SelectMany(s => s.Items).Where(i => i.ItemId == itemId)];
             items.Add(new RequestItemPlan(
                 itemId, rows.Sum(r => r.Required), rows.Sum(r => r.Consumed + r.Retained + r.Pending), rows.Sum(r => r.FromShared),
-                0, 0, purchases.Where(p => p.ItemId == itemId).Sum(p => p.Qty), []));
+                0, 0, purchases.Where(p => p.ItemId == itemId).Sum(p => p.Qty), [],
+                rows.Sum(r => r.Consumed + r.Retained + r.FromShared), rows.Sum(r => r.Pending)));
         }
 
-        return new RequestPlan(store.WarehouseId, drafts.Count > 0, items, [], purchases);
+        return new RequestPlan(store.WarehouseId, drafts.Count > 0, items, [], purchases, linePlans);
     }
 #pragma warning restore AMS0002
 
@@ -159,12 +172,21 @@ internal sealed class GetRequestMaterialsHandler(
                     i.ItemId, names.GetValueOrDefault(i.ItemId), Round(i.Needed), Round(i.Covered), Round(i.FromStore), Round(i.InWarehouses),
                     Round(i.FromWarehouses), Round(i.ToBuy), price, source, price is { } p ? Math.Round(i.Needed * p, 2) : null,
                     price is { } q ? Math.Round(i.ToBuy * q, 2) : null,
-                    [.. i.Warehouses.Select(w => w with { Available = Round(w.Available), Take = Round(w.Take) })]);
+                    [.. i.Warehouses.Select(w => w with { Available = Round(w.Available), Take = Round(w.Take) })],
+                    Round(i.Available), Round(i.OnOrder));
             })
             .OrderBy(i => i.ItemNameAr, StringComparer.Ordinal)];
+        List<Guid> mealIds = [.. (plan.Value.Lines ?? []).Select(l => l.Line.MealId).Distinct()];
+        Dictionary<Guid, string> meals = await db.Meals.AsNoTracking().Where(m => mealIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
+        List<RequestMaterialLine> lines = [.. (plan.Value.Lines ?? []).Select(l => new RequestMaterialLine(
+            l.Line.Id, l.Line.Number, l.Line.MealId, meals.GetValueOrDefault(l.Line.MealId), l.Line.NameAr ?? meals.GetValueOrDefault(l.Line.MealId),
+            LineStatusView.Display(l.Line.Status).ToString(), l.Line.PlannedServings,
+            [.. l.Items.Select(i => new RequestMaterialLineItem(i.ItemId, names.GetValueOrDefault(i.ItemId), Round(i.Needed), Round(i.Available), Round(i.OnOrder), Round(i.ToBuy)))
+                .OrderBy(i => i.ItemNameAr, StringComparer.Ordinal)]))];
         var result = new RequestMaterials(
             request.Id, request.Number, plan.Value.StoreWarehouseId, plan.Value.HasDraftLines, items,
-            items.Any(i => i.Value is not null) ? items.Sum(i => i.Value ?? 0) : null, items.Any(i => i.ToBuyValue is not null) ? items.Sum(i => i.ToBuyValue ?? 0) : null);
+            items.Any(i => i.Value is not null) ? items.Sum(i => i.Value ?? 0) : null, items.Any(i => i.ToBuyValue is not null) ? items.Sum(i => i.ToBuyValue ?? 0) : null,
+            lines);
         return CostVisibility.Redact(result, CostVisibility.Visible(currentUser));
     }
 

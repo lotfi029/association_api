@@ -23,14 +23,6 @@ public sealed record PurchaseOrderDetail(
     Guid? KitchenRequestId = null, string? KitchenRequestNumber = null, Guid? KitchenApprovedByEmployeeId = null,
     DateTime? KitchenApprovedAtUtc = null, Guid? SentByEmployeeId = null);
 
-/// <summary>KD-3: one line's estimated price at the kitchen approval (the real price is typed at receipt).</summary>
-public sealed record KitchenApprovePurchaseOrderLine(Guid LineId, decimal? EstimatedUnitCost);
-
-/// <summary>KD-3: the kitchen's approval of a kitchen-raised Draft purchase order (<c>Kitchen.Purchases.Approve</c>): the
-/// vendor (required on the order before or with this call) and optional estimate changes. Draft → KitchenApproved.</summary>
-public sealed record KitchenApprovePurchaseOrderCommand(
-    Guid Id, Guid? SupplierId, IReadOnlyList<KitchenApprovePurchaseOrderLine>? Lines) : ICommand;
-
 /// <summary>Filters: status, warehouse, <c>kind</c> (Main | Kitchen | All, default All here - a PO list
 /// is not a stock list), kitchen, supplier, source.</summary>
 public sealed record GetPurchaseOrdersQuery(

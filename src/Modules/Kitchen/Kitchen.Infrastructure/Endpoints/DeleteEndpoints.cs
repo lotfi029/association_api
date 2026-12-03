@@ -30,8 +30,6 @@ internal sealed class DeleteEndpoints : IEndpoint
         ("/api/kitchen/meal-batches", KitchenDeletePlanner.Batch, KitchenPermissions.Delete.MealWaste),
         ("/api/kitchen/meal-distributions", KitchenDeletePlanner.Distribution, KitchenPermissions.Delete.MealDistributions),
         ("/api/kitchen/meal-waste", KitchenDeletePlanner.Waste, KitchenPermissions.Delete.MealWaste),
-        ("/api/kitchen/operational-plans", KitchenDeletePlanner.OperationalPlan, KitchenPermissions.Delete.Plans),
-        ("/api/kitchen/meal-plans", KitchenDeletePlanner.MealPlan, KitchenPermissions.Delete.Plans),
         ("/api/kitchen/destinations", KitchenDeletePlanner.Destination, KitchenPermissions.Delete.Masters),
         ("/api/kitchen/meal-categories", KitchenDeletePlanner.Category, KitchenPermissions.Delete.Meals),
         ("/api/kitchen/recipe-versions", KitchenDeletePlanner.RecipeVersion, KitchenPermissions.Delete.Meals),

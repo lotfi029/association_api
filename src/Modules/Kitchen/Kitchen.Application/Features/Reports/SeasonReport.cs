@@ -87,10 +87,11 @@ internal sealed class SeasonReportBuilder(KitchenDbContext db, IKitchenContext k
 
         return new SeasonReport(
             season.Id, season.Code, season.NameAr, season.KitchenId, kitchenName, season.Status.ToString(), season.StartDate, season.EndDate, season.ClosedAtUtc,
-            season.CarryOverToSeasonId, GetSeasonPlanningHandler.Totals([.. plans.Select(p => p.Figures)]), plans, missed,
+            season.CarryOverToSeasonId, PlanTotals.Of([.. plans.Select(p => p.Figures)]), plans, missed,
             new SeasonReportProduction(
                 lines.Count, runs, lines.Where(l => l.Status != ProductionLineStatus.Cancelled).Sum(l => l.PlannedServings), produced, decimal.Round(cost, 2),
-                LineMoneyReader.PerServing(cost, produced), decimal.Round(money.Values.Sum(m => m.Waste), 2), decimal.Round(transitLoss, 2)),
+                LineMoneyReader.PerServing(cost, produced), decimal.Round(money.Values.Sum(m => m.Waste), 2), decimal.Round(transitLoss, 2),
+                decimal.Round(money.Values.Sum(m => m.Materials), 2), decimal.Round(money.Values.Sum(m => m.Other), 2)),
             new SeasonReportMeals(mealsProduced, mealsProduced - remaining - wasted, wasted, remaining, waste.Where(w => w.Reason == MealWasteReason.Expired).Sum(w => w.Qty)),
             materials,
             [.. sponsorRows.Select(r => new SeasonSponsorItem(
@@ -116,7 +117,7 @@ internal sealed class SeasonReportBuilder(KitchenDbContext db, IKitchenContext k
 
     public static SeasonReport Redact(SeasonReport r, bool cost) => cost ? r : r with
     {
-        Production = r.Production with { Cost = null, CostPerServing = null, WasteCost = null, TransitLossValue = null },
+        Production = r.Production with { Cost = null, CostPerServing = null, WasteCost = null, TransitLossValue = null, MaterialsCost = null, OtherCost = null },
         Materials = [.. r.Materials.Select(m => m with { ConsumedValue = null })],
         Sponsors = [.. r.Sponsors.Select(s => s with { PledgedAmount = null })],
     };

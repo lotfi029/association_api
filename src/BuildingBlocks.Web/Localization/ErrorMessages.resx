@@ -406,6 +406,9 @@
   <data name="Warehouse.KitchenNotFound" xml:space="preserve">
     <value>المطبخ غير موجود أو غير نشط.</value>
   </data>
+  <data name="Warehouse.FundInvalid" xml:space="preserve">
+    <value>الصندوق غير موجود أو غير مفعّل.</value>
+  </data>
   <data name="Warehouse.ManagedFromOtherModule" xml:space="preserve">
     <value>يُدار مخزن المطبخ هذا من {0}؛ لا يمكن تنفيذ هذه العملية من هنا.</value>
   </data>
@@ -2327,7 +2330,7 @@
     <value>بند التبرع يحتاج قيمته التقديرية (أكبر من صفر).</value>
   </data>
   <data name="Receipt.RateRequired" xml:space="preserve">
-    <value>بند الاستلام يحتاج سعره.</value>
+    <value>أدخل سعر الوحدة لكل بند مستلم (أكبر من صفر).</value>
   </data>
   <data name="Receipt.PurchaseOrderMismatch" xml:space="preserve">
     <value>أمر الشراء غير مفتوح لهذا المخزن وهذا المورد.</value>
@@ -3191,10 +3194,10 @@
     <value>يحتاج أمر شراء المطبخ إلى اعتماد المطبخ أولًا، ثم الاعتماد المالي.</value>
   </data>
   <data name="PurchaseOrder.FinanceApprovalRequired" xml:space="preserve">
-    <value>إرسال أمر شراء المطبخ يحتاج صلاحية الاعتماد المالي.</value>
+    <value>اعتماد أمر الشراء وإرساله يحتاج صلاحية الاعتماد المالي.</value>
   </data>
   <data name="PurchaseOrder.SameApprover" xml:space="preserve">
-    <value>لا يعتمد الأمرَ ماليًا من اعتمده للمطبخ؛ يعتمده شخص آخر.</value>
+    <value>لا يعتمد أمرَ الشراء من أنشأه؛ يعتمده شخص آخر.</value>
   </data>
   <data name="KitchenStock.PurchaseNotReceivable" xml:space="preserve">
     <value>أمر الشراء لم يُرسل بعد، أو ليس موجّهًا إلى مخزن هذا المطبخ.</value>
@@ -3234,5 +3237,38 @@
   </data>
   <data name="Finance.KitchenCostLocked" xml:space="preserve">
     <value>هذا المصروف لتكلفة من المطبخ: المبلغ والمطبخ والموسم والصندوق تُعدَّل من طلب الإنتاج فقط.</value>
+  </data>
+  <data name="Line.NotReady" xml:space="preserve">
+    <value>لا يبدأ الإنتاج إلا لبند جاهز للإنتاج.</value>
+  </data>
+  <data name="Line.NotInProduction" xml:space="preserve">
+    <value>اضغط «إنتاج» قبل «تم الإنتاج».</value>
+  </data>
+  <data name="Line.InProduction" xml:space="preserve">
+    <value>لا يُلغى بند قيد الإنتاج.</value>
+  </data>
+  <data name="Line.NothingReady" xml:space="preserve">
+    <value>لا يوجد بند جاهز للإنتاج في هذا الطلب.</value>
+  </data>
+  <data name="Line.NotProduced" xml:space="preserve">
+    <value>يُرجَع المتبقي إلى المخزن بعد «تم الإنتاج».</value>
+  </data>
+  <data name="Line.ReturnExceedsLeft" xml:space="preserve">
+    <value>أقصى ما يمكن إرجاعه من {0} هو {1}.</value>
+  </data>
+  <data name="Supply.NothingToBuy" xml:space="preserve">
+    <value>لم يبقَ شيء يُشترى للبنود المختارة.</value>
+  </data>
+  <data name="Supply.PurchaseOrderNotDraft" xml:space="preserve">
+    <value>تُضاف البنود إلى أمر شراء مسودة في مخزن هذا المطبخ فقط.</value>
+  </data>
+  <data name="Supply.SupplierInvalid" xml:space="preserve">
+    <value>اختر موردًا نشطًا.</value>
+  </data>
+  <data name="Supply.LineNotPurchasable" xml:space="preserve">
+    <value>يُشترى فقط لبند معتمد ينتظر المواد.</value>
+  </data>
+  <data name="Supplier.SystemLocked" xml:space="preserve">
+    <value>لا يُعطَّل مورد «الجمعية» ولا يتغيّر نوعه.</value>
   </data>
 </root>

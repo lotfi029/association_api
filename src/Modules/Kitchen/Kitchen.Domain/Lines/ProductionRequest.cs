@@ -22,6 +22,9 @@ internal sealed class ProductionRequest : Entity, IAuditable, IKitchenScoped
     public Guid KitchenId { get; private set; }
     public Guid SeasonId { get; private set; }
     public Guid? SponsorSupplierId { get; private set; }
+
+    /// <summary>KPW (2026-12-02): the default supplier of this request's purchase orders; none = «الجمعية».</summary>
+    public Guid? SupplierId { get; private set; }
     public DateOnly RequestedOn { get; private set; }
     public DateOnly? PeriodFrom { get; private set; }
     public DateOnly? PeriodTo { get; private set; }
@@ -53,6 +56,8 @@ internal sealed class ProductionRequest : Entity, IAuditable, IKitchenScoped
         Result set = r.Update(sponsorSupplierId, requestedOn, from, to, responsibleEmployeeId, notes);
         return set.IsFailure ? set.Error : r;
     }
+
+    public void SetSupplier(Guid? supplierId) => SupplierId = supplierId;
 
     public Result Rename(string? nameAr)
     {

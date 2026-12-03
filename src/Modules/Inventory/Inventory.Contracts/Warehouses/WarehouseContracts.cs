@@ -7,7 +7,8 @@ namespace Inventory.Contracts.Warehouses;
 /// appended (D2: a transfer into it waits in transit until received).</summary>
 public sealed record WarehouseSummary(
     Guid Id, string Code, string NameAr, string WarehouseType, string? Address, string? Notes, bool IsActive,
-    Guid? KitchenId = null, string? KitchenNameAr = null, bool IsKitchenStore = false, bool RequireReceiving = false);
+    Guid? KitchenId = null, string? KitchenNameAr = null, bool IsKitchenStore = false, bool RequireReceiving = false,
+    Guid? FundId = null, string? FundNameAr = null);
 
 /// <summary>B1: <see cref="EmployeeNumber"/>/<see cref="FullNameAr"/> appended at the end (never
 /// inserted), resolved through <c>Hr.Contracts.IEmployeeDirectory</c> in one batch call per
@@ -43,13 +44,13 @@ public sealed record GetMyWarehouseScopeQuery(string? Kind = null) : IQuery<MyWa
 /// <summary>KS-A1 (S1): <paramref name="KitchenId"/> makes the warehouse a kitchen store. J (D-6, R7):
 /// <paramref name="Code"/> is obsolete - optional and ignored; the server generates <c>WH-0001</c>.</summary>
 public sealed record CreateWarehouseCommand(
-    string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null) : ICommand<Guid>;
+    string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null, Guid? FundId = null) : ICommand<Guid>;
 
 /// <summary>KS-A1 (S1): the kitchen link changes only while the warehouse holds no stock and no open
 /// document (409 <c>Warehouse.KitchenLinkLocked</c>).</summary>
 /// J (R7): <c>Code</c> is obsolete - optional and ignored; a warehouse's code never changes.
 public sealed record UpdateWarehouseCommand(
-    Guid Id, string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null) : ICommand;
+    Guid Id, string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null, Guid? FundId = null) : ICommand;
 
 public sealed record SetWarehouseActiveCommand(Guid Id, bool IsActive) : ICommand;
 

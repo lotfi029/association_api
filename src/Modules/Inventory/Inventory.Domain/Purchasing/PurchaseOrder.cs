@@ -114,30 +114,6 @@ internal sealed class PurchaseOrder : Entity, IAuditable
         Notes = notes;
     }
 
-    /// <summary>KD-3: Draft → KitchenApproved, a kitchen-raised order only; the supplier, when given, replaces the draft's.</summary>
-    public Result KitchenApprove(Guid employeeId, Guid? supplierId, DateTime nowUtc)
-    {
-        if (!IsKitchenRaised)
-        {
-            return Result.Failure(Errors.PurchaseOrderErrors.NotKitchenRaised);
-        }
-
-        if (Status != PurchaseOrderStatus.Draft)
-        {
-            return Result.Failure(Errors.PurchaseOrderErrors.NotEditable);
-        }
-
-        if (supplierId is { } supplier)
-        {
-            SupplierId = supplier;
-        }
-
-        Status = PurchaseOrderStatus.KitchenApproved;
-        KitchenApprovedByEmployeeId = employeeId;
-        KitchenApprovedAtUtc = nowUtc;
-        return Result.Success();
-    }
-
     public void Send(Guid employeeId, DateTime nowUtc)
     {
         Status = PurchaseOrderStatus.Sent;

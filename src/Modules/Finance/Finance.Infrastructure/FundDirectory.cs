@@ -1,4 +1,6 @@
-using Finance.Contracts.Funds;
+﻿using Finance.Contracts.Funds;
+using Finance.Domain.Enums;
+using Finance.Domain.Funds;
 using Microsoft.EntityFrameworkCore;
 
 namespace Finance.Infrastructure;
@@ -21,5 +23,13 @@ internal sealed class FundDirectory(FinanceDbContext db) : IFundDirectory
         Guid[] list = [.. ids.Distinct()];
         return await db.Funds.AsNoTracking().Where(f => list.Contains(f.Id))
             .Select(f => new FundRef(f.Id, f.Code, f.NameAr, f.IsActive)).ToListAsync(ct);
+    }
+
+    public async Task<SystemFundIds> GetSystemFundsAsync(CancellationToken ct = default)
+    {
+        var rows = await db.Funds.AsNoTracking().Where(f => f.IsSystem && (f.Kind == FundKind.General || f.Kind == FundKind.Kitchen))
+            .OrderBy(f => f.CreatedAtUtc).Select(f => new { f.Id, f.Kind }).ToListAsync(ct);
+        return new SystemFundIds(
+            rows.FirstOrDefault(r => r.Kind == FundKind.General)?.Id, rows.FirstOrDefault(r => r.Kind == FundKind.Kitchen)?.Id);
     }
 }

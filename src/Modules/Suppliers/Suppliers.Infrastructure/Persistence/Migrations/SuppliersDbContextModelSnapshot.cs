@@ -205,6 +205,9 @@ namespace Suppliers.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
+                    b.Property<bool>("IsSystem")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("NameAr")
                         .IsRequired()
                         .HasMaxLength(150)

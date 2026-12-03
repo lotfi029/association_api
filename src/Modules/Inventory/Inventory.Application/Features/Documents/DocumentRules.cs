@@ -267,7 +267,8 @@ internal static class DocumentRules
             IReadOnlyList<string>? serials = input.AutoNumber ? null : input.SerialNumbers?.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).ToList();
             Result<StockDocumentItem> line = StockDocumentItem.Create(doc.Id, ++lineNo, new StockDocumentItem.Input(
                 input.ItemId, uomId, qty, factor.Value.Factor, input.Rate, system, doc.DocType == DocType.StockAdjustment ? input.CountedQty : null,
-                input.ReturnAgainstLineId, input.PurchaseOrderLineId, serials, input.UnitIds, input.Notes?.Trim()));
+                input.ReturnAgainstLineId, input.PurchaseOrderLineId, serials, input.UnitIds, input.Notes?.Trim(),
+                doc.DocType == DocType.PurchaseReceipt && !doc.IsReturn && input.UpdatePrice));
             if (line.IsFailure)
             {
                 return Result.Failure<List<StockDocumentItem>>(line.Error);

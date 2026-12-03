@@ -24,7 +24,13 @@ public sealed record KitchenStoreCloseState(
 public interface IPurchaseOrderDirectory
 {
     Task<IReadOnlyList<PurchaseOrderRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    /// <summary>KPW: what each purchase order orders and has received per item, in stock units (line quantity × the frozen
+    /// factor) - a line removed from a Draft PO is no longer on its way to the kitchen.</summary>
+    Task<IReadOnlyList<PurchaseOrderItemTotal>> GetItemTotalsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 }
+
+public sealed record PurchaseOrderItemTotal(Guid PurchaseOrderId, Guid ItemId, decimal Ordered, decimal Received);
 
 /// <summary>KXF-4 (N3): the ONE list of open purchase-order statuses (<see cref="PurchaseOrderRef.Status"/> names) -
 /// still to be received, so something is still coming. Received, ClosedShort and Cancelled are not open. Kitchen reads it

@@ -138,8 +138,9 @@ internal sealed class GetPlanningHistoryReportHandler(KitchenDbContext db, IKitc
 // ---------------------------------------------------------------- RP-5 / RP-6 / RP-7 / RP-13 / RP-14 (lines)
 
 /// <summary>The per-line money of RP-5 / RP-13 / RP-14 - the same figures as the line card (§9.1): actual = Σ run costs, waste =
-/// Σ wasted values, extras / overhead extras = the consumed value of the lines' extra items.</summary>
-internal sealed record LineMoney(Guid LineId, decimal Actual, decimal Waste, decimal Extras, decimal Overhead);
+/// Σ wasted values, extras / overhead extras = the consumed value of the lines' extra items. KPW: <see cref="Actual"/> = materials (Σ run
+/// costs) + the line's «تكاليف أخرى» (<see cref="Production.LineOtherCosts"/>).</summary>
+internal sealed record LineMoney(Guid LineId, decimal Actual, decimal Waste, decimal Extras, decimal Overhead, decimal Materials, decimal Other);
 
 internal static class LineMoneyReader
 {
@@ -161,18 +162,24 @@ internal static class LineMoneyReader
         var extraItems = extraRows.GroupBy(i => (i.LineId, i.ItemId))
             .Where(g => g.All(i => i.IsExtra)).ToDictionary(g => g.Key, g => g.All(i => i.ChargeToOverhead));
 
+        Dictionary<Guid, decimal> other = await Production.LineOtherCosts.ReadAsync(db, lineIds, ct);
+
         // KZ review: lookups by line (was a scan of every row per line).
         var costByLine = runs.ToDictionary(r => r.LineId, r => r.Cost);
         var valuesByLine = values.ToLookup(v => v.LineId);
         return lineIds.ToDictionary(id => id, id =>
         {
             var consumed = valuesByLine[id].Where(v => v.Kind == LineMaterialKind.Consumed).ToList();
+            decimal materials = costByLine.GetValueOrDefault(id);
+            decimal others = other.GetValueOrDefault(id);
             return new LineMoney(
                 id,
-                costByLine.GetValueOrDefault(id),
+                materials + others,
                 decimal.Round(valuesByLine[id].Where(v => v.Kind == LineMaterialKind.Wasted).Sum(v => v.Value), 2),
                 decimal.Round(consumed.Where(v => extraItems.TryGetValue((id, v.ItemId), out bool overhead) && !overhead).Sum(v => v.Value), 2),
-                decimal.Round(consumed.Where(v => extraItems.TryGetValue((id, v.ItemId), out bool overhead) && overhead).Sum(v => v.Value), 2));
+                decimal.Round(consumed.Where(v => extraItems.TryGetValue((id, v.ItemId), out bool overhead) && overhead).Sum(v => v.Value), 2),
+                materials,
+                others);
         });
     }
 #pragma warning restore AMS0002
@@ -199,7 +206,8 @@ internal sealed class GetProductionCostReportHandler(KitchenDbContext db, IKitch
                 l.Id, l.Number, l.SeasonId, l.MealId, meals.GetValueOrDefault(l.MealId), l.Status.ToString(), l.PlannedDate, l.PlannedServings, l.ProducedServings,
                 ReportFilters.Money(cost, l.EstCost), ReportFilters.Money(cost, l.EstPerServing), ReportFilters.Money(cost, m.Actual), ReportFilters.Money(cost, per),
                 ReportFilters.Money(cost, m.Waste), ReportFilters.Money(cost, m.Extras), ReportFilters.Money(cost, m.Overhead),
-                ReportFilters.Money(cost, per is { } p && l.EstPerServing is { } e ? p - e : null));
+                ReportFilters.Money(cost, per is { } p && l.EstPerServing is { } e ? p - e : null),
+                ReportFilters.Money(cost, m.Materials), ReportFilters.Money(cost, m.Other));
         })];
         return Result.Success<IReadOnlyList<ProductionCostRow>>(rows.ToPagedList(q.Page, q.PageSize));
     }

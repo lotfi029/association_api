@@ -394,6 +394,9 @@
   <data name="Warehouse.KitchenNotFound" xml:space="preserve">
     <value>Kitchen was not found or is inactive.</value>
   </data>
+  <data name="Warehouse.FundInvalid" xml:space="preserve">
+    <value>The fund was not found or is inactive.</value>
+  </data>
   <data name="Warehouse.ManagedFromOtherModule" xml:space="preserve">
     <value>This kitchen store is managed from {0}; this action is not allowed here.</value>
   </data>
@@ -2315,7 +2318,7 @@
     <value>A donation line needs its estimated value (more than zero).</value>
   </data>
   <data name="Receipt.RateRequired" xml:space="preserve">
-    <value>A receipt line needs its rate.</value>
+    <value>Enter the unit price of every received line (more than zero).</value>
   </data>
   <data name="Receipt.PurchaseOrderMismatch" xml:space="preserve">
     <value>The purchase order is not open for this warehouse and supplier.</value>
@@ -3179,10 +3182,10 @@
     <value>A kitchen purchase order needs the kitchen approval before the finance approval.</value>
   </data>
   <data name="PurchaseOrder.FinanceApprovalRequired" xml:space="preserve">
-    <value>Sending a kitchen purchase order needs the finance approval permission.</value>
+    <value>Approving and sending a purchase order needs the finance approval permission.</value>
   </data>
   <data name="PurchaseOrder.SameApprover" xml:space="preserve">
-    <value>The person who approved the order for the kitchen cannot also give the finance approval.</value>
+    <value>The person who made the purchase order cannot also approve it.</value>
   </data>
   <data name="KitchenStock.PurchaseNotReceivable" xml:space="preserve">
     <value>The purchase order is not sent, or it is not delivered to this kitchen's store.</value>
@@ -3222,5 +3225,38 @@
   </data>
   <data name="Finance.KitchenCostLocked" xml:space="preserve">
     <value>This expense pays a kitchen cost - its amount, kitchen, season and fund are changed from the production request only.</value>
+  </data>
+  <data name="Line.NotReady" xml:space="preserve">
+    <value>Only a line ready for production can start production.</value>
+  </data>
+  <data name="Line.NotInProduction" xml:space="preserve">
+    <value>Press «إنتاج» before finishing production.</value>
+  </data>
+  <data name="Line.InProduction" xml:space="preserve">
+    <value>A line in production can't be cancelled.</value>
+  </data>
+  <data name="Line.NothingReady" xml:space="preserve">
+    <value>No line of this request is ready for production.</value>
+  </data>
+  <data name="Line.NotProduced" xml:space="preserve">
+    <value>Leftover is returned after «تم الإنتاج».</value>
+  </data>
+  <data name="Line.ReturnExceedsLeft" xml:space="preserve">
+    <value>You can return at most {1} of {0}.</value>
+  </data>
+  <data name="Supply.NothingToBuy" xml:space="preserve">
+    <value>Nothing is left to buy for the chosen lines.</value>
+  </data>
+  <data name="Supply.PurchaseOrderNotDraft" xml:space="preserve">
+    <value>Lines can be added only to a draft purchase order into this kitchen's store.</value>
+  </data>
+  <data name="Supply.SupplierInvalid" xml:space="preserve">
+    <value>Choose an active supplier.</value>
+  </data>
+  <data name="Supply.LineNotPurchasable" xml:space="preserve">
+    <value>Only an approved line waiting for materials can be bought for.</value>
+  </data>
+  <data name="Supplier.SystemLocked" xml:space="preserve">
+    <value>The association supplier can't be deactivated or change type.</value>
   </data>
 </root>

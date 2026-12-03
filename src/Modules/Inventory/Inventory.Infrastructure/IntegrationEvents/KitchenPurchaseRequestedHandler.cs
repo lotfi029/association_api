@@ -24,8 +24,19 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
 #pragma warning disable AMS0002 // system inbox reaction (see the class doc)
     public async Task HandleAsync(KitchenPurchaseRequested @event, CancellationToken ct)
     {
-        if (@event.ProductionLineId is null && @event.ProductionRequestId is null || await db.PurchaseOrders.AnyAsync(p => p.Id == @event.PurchaseOrderId, ct))
+        if (@event.ProductionLineId is null && @event.ProductionRequestId is null)
         {
+            return;
+        }
+
+        PurchaseOrder? existing = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == @event.PurchaseOrderId, ct);
+        if (existing is not null)
+        {
+            if (@event.AppendToExisting == true)
+            {
+                await AppendAsync(existing, @event, ct);
+            }
+
             return;
         }
 
@@ -46,8 +57,8 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
         // KD-2: a whole production request's purchase (one PO per request) is referenced by the request, not by one line.
         PurchaseOrder order = (@event.ProductionRequestId is { } requestId
                 ? PurchaseOrder.Create(
-                    @event.PurchaseOrderId, number, @event.StoreWarehouseId, null, PurchaseOrderSource.KitchenRequest, @event.KitchenId,
-                    PurchaseOrder.KitchenRequestRefType, requestId, @event.ProductionRequestNumber, $"شراء مطبخ لطلب الإنتاج {@event.ProductionRequestNumber}", null)
+                    @event.PurchaseOrderId, number, @event.StoreWarehouseId, @event.SupplierId, PurchaseOrderSource.KitchenRequest, @event.KitchenId,
+                    PurchaseOrder.KitchenRequestRefType, requestId, @event.ProductionRequestNumber, $"شراء مطبخ لطلب الإنتاج {@event.ProductionRequestNumber}", @event.RequestedByEmployeeId)
                 : PurchaseOrder.Create(
                     @event.PurchaseOrderId, number, @event.StoreWarehouseId, null, PurchaseOrderSource.KitchenLine, @event.KitchenId,
                     PurchaseOrder.KitchenLineRefType, @event.ProductionLineId, @event.ProductionLineNumber, $"شراء مطبخ لبند {@event.ProductionLineNumber}", null))
@@ -61,6 +72,42 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
             line.SetEstimate(l.EstimatedUnitCost);
             db.PurchaseOrderLines.Add(line);
         }
+    }
+
+    /// <summary>KPW (owner decision 3): the kitchen added lines to one of its Draft POs - each item's quantity is added to its
+    /// stock-unit line (or a new line). A PO that is no longer a Draft of the same store is left alone and logged: the kitchen's
+    /// rows then wait on nothing, so the line can be bought for again.</summary>
+    private async Task AppendAsync(PurchaseOrder order, KitchenPurchaseRequested @event, CancellationToken ct)
+    {
+        if (order.Status != PurchaseOrderStatus.Draft || order.WarehouseId != @event.StoreWarehouseId)
+        {
+            logger.LogWarning("Kitchen purchase {PurchaseOrderId}: lines not added, the order is no longer a draft of the kitchen store", order.Id);
+            return;
+        }
+
+        List<Guid> ids = [.. @event.Lines.Select(l => l.ProductId).Distinct()];
+        Dictionary<Guid, Guid> uoms = await db.Items.Where(i => ids.Contains(i.Id) && i.IsActive).ToDictionaryAsync(i => i.Id, i => i.StockUomId, ct);
+        List<PurchaseOrderLine> current = await db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == order.Id).ToListAsync(ct);
+        foreach (KitchenPurchaseRequestedLine l in @event.Lines.Where(l => l.Quantity > 0 && uoms.ContainsKey(l.ProductId)))
+        {
+            PurchaseOrderLine? same = current.FirstOrDefault(c => c.ProductId == l.ProductId && c.UomId == uoms[l.ProductId]);
+            if (same is not null)
+            {
+                same.Update(same.Quantity + l.Quantity, same.Notes).ThrowIfFailed();
+                continue;
+            }
+
+            PurchaseOrderLine line = PurchaseOrderLine.Create(order.Id, l.ProductId, uoms[l.ProductId], 1m, l.Quantity, null).ValueOrThrow();
+            line.SetEstimate(l.EstimatedUnitCost);
+            db.PurchaseOrderLines.Add(line);
+        }
+
+        if (@event.SupplierId is { } supplierId && order.SupplierId is null)
+        {
+            order.UpdateHeader(order.WarehouseId, supplierId, order.Notes);
+        }
+
+        order.MarkLinesChanged();
     }
 #pragma warning restore AMS0002
 }

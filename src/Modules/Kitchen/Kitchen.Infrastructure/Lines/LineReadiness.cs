@@ -105,7 +105,7 @@ internal static class LineReadiness
         return result;
     }
 
-    /// <summary>Re-derives the status of every open approved line of the kitchen that has not run yet (SU-5). Does not save.</summary>
+    /// <summary>Re-derives the status of every open approved line of the kitchen that has not started yet (SU-5). Does not save.</summary>
     public static async Task RefreshAsync(
         KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, Guid kitchenId, CancellationToken ct)
     {
@@ -118,22 +118,13 @@ internal static class LineReadiness
         await db.SaveChangesAsync(ct);
         Dictionary<Guid, LineSupplyState> states = await AllocateAsync(db, stock, purchaseOrders, kitchenId, store.WarehouseId, null, ct);
         List<Guid> ids = [.. states.Keys];
-        List<ProductionLine> lines = await db.ProductionLines.Where(l => ids.Contains(l.Id) && l.RunCount == 0).ToListAsync(ct);
-        var requests = await db.MaterialRequests.AsNoTracking()
-            .Where(r => r.LineId != null && ids.Contains(r.LineId.Value))
-            .Select(r => new { LineId = r.LineId!.Value, r.CreatedAtUtc, r.Id, r.Status })
+        // KPW (2026-12-02): readiness writes only Ready or AwaitingMaterials; a line the cook started (InProduction) is left alone.
+        List<ProductionLine> lines = await db.ProductionLines
+            .Where(l => ids.Contains(l.Id) && l.RunCount == 0 && l.Status != ProductionLineStatus.InProduction)
             .ToListAsync(ct);
-        HashSet<Guid> rejected = [.. requests.GroupBy(r => r.LineId)
-            .Where(g => g.OrderByDescending(r => r.CreatedAtUtc).ThenByDescending(r => r.Id).First().Status == MaterialRequestStatus.Rejected)
-            .Select(g => g.Key)];
         foreach (ProductionLine line in lines)
         {
-            LineSupplyState s = states[line.Id];
-            ProductionLineStatus to = s.Covered ? ProductionLineStatus.Ready
-                : s.HasOpenPurchase ? ProductionLineStatus.AwaitingPurchase
-                : rejected.Contains(line.Id) && s.Items.All(i => i.Pending == 0) ? ProductionLineStatus.MaterialsRejected
-                : ProductionLineStatus.AwaitingMaterials;
-            line.ChangeStatus(to, null, bySystem: true);
+            line.ChangeStatus(states[line.Id].Covered ? ProductionLineStatus.Ready : ProductionLineStatus.AwaitingMaterials, null, bySystem: true);
         }
     }
 #pragma warning restore AMS0002
