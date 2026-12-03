@@ -32,6 +32,10 @@ internal enum IssueTo : byte
     Family = 1,
     Kitchen = 2,
     Internal = 3,
+
+    /// <summary>SPN-R: goods a sponsorship pays for, issued to a sponsor (a donor supplier) receiving support - set only
+    /// through <see cref="StockDocument.CreateForSponsor"/> (the user routes refuse it).</summary>
+    Sponsor = 4,
 }
 
 /// <summary>KV2: what a kitchen document points back to (plan §C.1 <c>KitchenRef</c>).</summary>
@@ -139,6 +143,29 @@ internal sealed class StockDocument : Entity, IAuditable
 
         Result stamped = doc.SetKitchenRef(reference);
         return stamped.IsFailure ? stamped.Error : doc;
+    }
+
+    /// <summary>
+    /// SPN-R: a sponsorship order's issue to a sponsor recipient - created only by the program inbox handler. The header is
+    /// validated as an Internal issue (source, reason), then switched to Sponsor with the receiving supplier stamped.
+    /// </summary>
+    public static Result<StockDocument> CreateForSponsor(string number, Header header, Guid supplierId, Guid? createdBy)
+    {
+        if (supplierId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        Result<StockDocument> created = Create(DocType.StockIssue, number, header with { IssueTo = Documents.IssueTo.Internal, FamilyId = null, BeneficiaryId = null }, createdBy);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        StockDocument doc = created.Value!;
+        doc.IssueTo = Documents.IssueTo.Sponsor;
+        doc.SupplierId = supplierId;
+        return doc;
     }
 
     /// <summary>KV2 (V2): the kitchen reference on a kitchen document - kitchen, season (INV3 follow-up 6), request, line and the
@@ -294,6 +321,8 @@ internal sealed class StockDocument : Entity, IAuditable
                     return StockErrors.IssueFamilyRequired;
                 case Documents.IssueTo.Kitchen:
                     return StockErrors.IssueKitchenNotAvailable; // KV2 (V2): a kitchen issue is created only by the kitchen contract (CreateForKitchen)
+                case Documents.IssueTo.Sponsor:
+                    return StockErrors.IssueSponsorNotAvailable; // SPN-R: a sponsor issue is created only from a sponsorship order (CreateForSponsor)
                 case Documents.IssueTo.Internal when DomainErrors.Blank(h.Reason):
                     return StockErrors.DocReasonRequired;
                 case null:

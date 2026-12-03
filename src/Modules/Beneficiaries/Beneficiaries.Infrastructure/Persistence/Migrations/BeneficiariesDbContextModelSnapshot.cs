@@ -1781,7 +1781,7 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
-                    b.Property<Guid>("FamilyId")
+                    b.Property<Guid?>("FamilyId")
                         .HasColumnType("uuid");
 
                     b.Property<DateOnly>("FromDate")
@@ -1794,6 +1794,9 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<Guid>("NeedId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("RecipientSupplierId")
                         .HasColumnType("uuid");
 
                     b.Property<byte>("Source")
@@ -1829,12 +1832,17 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("UX_Assignments_Need_Live")
                         .HasFilter("\"Status\" = 1");
 
+                    b.HasIndex("RecipientSupplierId")
+                        .HasDatabaseName("IX_Assignments_RecipientSupplierId");
+
                     b.HasIndex("SponsorshipId")
                         .HasDatabaseName("IX_Assignments_SponsorshipId");
 
                     b.ToTable("Assignments", "spn", t =>
                         {
                             t.HasCheckConstraint("CK_Assignments_Enums", "\"Source\" IN (1, 2) AND \"Status\" IN (1, 2)");
+
+                            t.HasCheckConstraint("CK_Assignments_Recipient", "(\"FamilyId\" IS NULL) <> (\"RecipientSupplierId\" IS NULL)");
                         });
                 });
 
@@ -1955,7 +1963,7 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly>("DueDate")
                         .HasColumnType("date");
 
-                    b.Property<Guid>("FamilyId")
+                    b.Property<Guid?>("FamilyId")
                         .HasColumnType("uuid");
 
                     b.Property<byte>("FundedBy")
@@ -1990,6 +1998,9 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                         .HasPrecision(18, 3)
                         .HasColumnType("numeric(18,3)");
 
+                    b.Property<Guid?>("RecipientSupplierId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid>("SponsorshipId")
                         .HasColumnType("uuid");
 
@@ -2013,6 +2024,9 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                     b.HasIndex("OrderId")
                         .HasDatabaseName("IX_OrderLines_OrderId");
 
+                    b.HasIndex("RecipientSupplierId")
+                        .HasDatabaseName("IX_OrderLines_RecipientSupplierId");
+
                     b.HasIndex("AssignmentId", "DueDate")
                         .IsUnique()
                         .HasDatabaseName("UX_OrderLines_Due_Live")
@@ -2024,6 +2038,8 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                     b.ToTable("OrderLines", "spn", t =>
                         {
                             t.HasCheckConstraint("CK_OrderLines_Enums", "\"FundedBy\" IN (1, 2, 3) AND \"Delivery\" IN (1, 2, 3) AND \"Amount\" >= 0");
+
+                            t.HasCheckConstraint("CK_OrderLines_Recipient", "(\"FamilyId\" IS NULL) <> (\"RecipientSupplierId\" IS NULL)");
                         });
                 });
 
@@ -2050,6 +2066,9 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<Guid?>("RecipientSupplierId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("SponsorshipId")
                         .HasColumnType("uuid");
 
@@ -2063,6 +2082,9 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("FamilyId")
                         .HasDatabaseName("IX_Events_FamilyId");
+
+                    b.HasIndex("RecipientSupplierId")
+                        .HasDatabaseName("IX_Events_RecipientSupplierId");
 
                     b.HasIndex("SponsorshipId")
                         .HasDatabaseName("IX_Events_SponsorshipId");
@@ -2141,7 +2163,7 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly?>("EndedOn")
                         .HasColumnType("date");
 
-                    b.Property<Guid>("FamilyId")
+                    b.Property<Guid?>("FamilyId")
                         .HasColumnType("uuid");
 
                     b.Property<bool>("IsActive")
@@ -2170,6 +2192,9 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
 
                     b.Property<byte>("PriceSource")
                         .HasColumnType("smallint");
+
+                    b.Property<Guid?>("RecipientSupplierId")
+                        .HasColumnType("uuid");
 
                     b.Property<byte>("Status")
                         .HasColumnType("smallint");
@@ -2207,6 +2232,9 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UX_SpnNeeds_Number");
 
+                    b.HasIndex("RecipientSupplierId")
+                        .HasDatabaseName("IX_SpnNeeds_RecipientSupplierId");
+
                     b.HasIndex("Status")
                         .HasDatabaseName("IX_SpnNeeds_Status");
 
@@ -2216,7 +2244,11 @@ namespace Beneficiaries.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_Needs_Goods", "\"Nature\" = 1 OR (\"ItemId\" IS NOT NULL AND \"WarehouseId\" IS NOT NULL)");
 
+                            t.HasCheckConstraint("CK_Needs_Recipient", "(\"FamilyId\" IS NULL) <> (\"RecipientSupplierId\" IS NULL)");
+
                             t.HasCheckConstraint("CK_Needs_Repeating", "\"Kind\" = 1 OR \"DurationTypeId\" IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_Needs_SponsorNoPerson", "\"RecipientSupplierId\" IS NULL OR (\"BeneficiaryId\" IS NULL AND \"NeedLineId\" IS NULL)");
                         });
                 });
 

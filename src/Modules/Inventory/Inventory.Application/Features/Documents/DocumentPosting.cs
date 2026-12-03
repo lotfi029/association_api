@@ -122,7 +122,7 @@ internal static class DocumentPosting
             await StockPoster.LockKeysAsync(db, lines.Select(l => (l.ItemId, doc.TargetWarehouseId!.Value)), s.NowUtc, ct);
         }
 
-        if (doc.DocType == DocType.StockIssue && !doc.IsReturn && doc.IssueTo == IssueTo.Family
+        if (doc.DocType == DocType.StockIssue && !doc.IsReturn && doc.IssueTo is IssueTo.Family or IssueTo.Sponsor
             && await InventorySettingsReader.GetBoolAsync(db, Domain.SettingKeys.RequireDistributionProof, false, ct)
             && !await db.Attachments.AnyAsync(a => a.OwnerType == AttachmentOwnerType.StockDocument && a.OwnerId == doc.Id && a.Kind == AttachmentKind.Proof && a.IsActive, ct))
         {

@@ -45,6 +45,8 @@ internal sealed class SponsorNeedConfiguration : IEntityTypeConfiguration<Sponso
             t.HasCheckConstraint("CK_Needs_Enums", "\"Kind\" IN (1, 2) AND \"Nature\" IN (1, 2) AND \"PriceSource\" IN (1, 2) AND \"Status\" BETWEEN 1 AND 6");
             t.HasCheckConstraint("CK_Needs_Goods", "\"Nature\" = 1 OR (\"ItemId\" IS NOT NULL AND \"WarehouseId\" IS NOT NULL)");
             t.HasCheckConstraint("CK_Needs_Repeating", "\"Kind\" = 1 OR \"DurationTypeId\" IS NOT NULL");
+            t.HasCheckConstraint("CK_Needs_Recipient", "(\"FamilyId\" IS NULL) <> (\"RecipientSupplierId\" IS NULL)");
+            t.HasCheckConstraint("CK_Needs_SponsorNoPerson", "\"RecipientSupplierId\" IS NULL OR (\"BeneficiaryId\" IS NULL AND \"NeedLineId\" IS NULL)");
         });
         builder.ConfigureEntityConventions();
         builder.Property(n => n.Number).HasMaxLength(20).IsRequired();
@@ -53,6 +55,7 @@ internal sealed class SponsorNeedConfiguration : IEntityTypeConfiguration<Sponso
         builder.Property(n => n.Notes).HasMaxLength(1000);
         builder.Property(n => n.EndReason).HasMaxLength(500);
         builder.HasIndex(n => n.FamilyId).HasDatabaseName("IX_SpnNeeds_FamilyId");
+        builder.HasIndex(n => n.RecipientSupplierId).HasDatabaseName("IX_SpnNeeds_RecipientSupplierId");
         builder.HasIndex(n => n.Status).HasDatabaseName("IX_SpnNeeds_Status");
         builder.HasOne<DurationType>().WithMany().HasForeignKey(n => n.DurationTypeId).OnDelete(DeleteBehavior.Restrict);
         builder.Property<uint>("xmin").IsRowVersion();
@@ -129,7 +132,11 @@ internal sealed class NeedAssignmentConfiguration : IEntityTypeConfiguration<Nee
 {
     public void Configure(EntityTypeBuilder<NeedAssignment> builder)
     {
-        builder.ToTable("Assignments", Spn.Schema, t => t.HasCheckConstraint("CK_Assignments_Enums", "\"Source\" IN (1, 2) AND \"Status\" IN (1, 2)"));
+        builder.ToTable("Assignments", Spn.Schema, t =>
+        {
+            t.HasCheckConstraint("CK_Assignments_Enums", "\"Source\" IN (1, 2) AND \"Status\" IN (1, 2)");
+            t.HasCheckConstraint("CK_Assignments_Recipient", "(\"FamilyId\" IS NULL) <> (\"RecipientSupplierId\" IS NULL)");
+        });
         builder.ConfigureEntityConventions();
         builder.Property(a => a.EndReason).HasMaxLength(500);
 
@@ -137,6 +144,7 @@ internal sealed class NeedAssignmentConfiguration : IEntityTypeConfiguration<Nee
         builder.HasIndex(a => a.NeedId).IsUnique().HasFilter("\"Status\" = 1").HasDatabaseName("UX_Assignments_Need_Live");
         builder.HasIndex(a => a.SponsorshipId).HasDatabaseName("IX_Assignments_SponsorshipId");
         builder.HasIndex(a => a.FamilyId).HasDatabaseName("IX_Assignments_FamilyId");
+        builder.HasIndex(a => a.RecipientSupplierId).HasDatabaseName("IX_Assignments_RecipientSupplierId");
         builder.HasOne<SponsorNeed>().WithMany().HasForeignKey(a => a.NeedId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Sponsorship>().WithMany().HasForeignKey(a => a.SponsorshipId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<SponsorshipMember>().WithMany().HasForeignKey(a => a.MemberId).OnDelete(DeleteBehavior.Restrict);
@@ -188,7 +196,11 @@ internal sealed class OrderLineConfiguration : IEntityTypeConfiguration<OrderLin
 {
     public void Configure(EntityTypeBuilder<OrderLine> builder)
     {
-        builder.ToTable("OrderLines", Spn.Schema, t => t.HasCheckConstraint("CK_OrderLines_Enums", "\"FundedBy\" IN (1, 2, 3) AND \"Delivery\" IN (1, 2, 3) AND \"Amount\" >= 0"));
+        builder.ToTable("OrderLines", Spn.Schema, t =>
+        {
+            t.HasCheckConstraint("CK_OrderLines_Enums", "\"FundedBy\" IN (1, 2, 3) AND \"Delivery\" IN (1, 2, 3) AND \"Amount\" >= 0");
+            t.HasCheckConstraint("CK_OrderLines_Recipient", "(\"FamilyId\" IS NULL) <> (\"RecipientSupplierId\" IS NULL)");
+        });
         builder.ConfigureEntityConventions();
         builder.Property(l => l.Quantity).HasPrecision(18, 3);
         builder.Property(l => l.Amount).HasPrecision(18, 2);
@@ -199,6 +211,7 @@ internal sealed class OrderLineConfiguration : IEntityTypeConfiguration<OrderLin
         builder.HasIndex(l => new { l.AssignmentId, l.DueDate }).IsUnique().HasFilter("\"IsLiveLine\"").HasDatabaseName("UX_OrderLines_Due_Live");
         builder.HasIndex(l => l.OrderId).HasDatabaseName("IX_OrderLines_OrderId");
         builder.HasIndex(l => l.FamilyId).HasDatabaseName("IX_OrderLines_FamilyId");
+        builder.HasIndex(l => l.RecipientSupplierId).HasDatabaseName("IX_OrderLines_RecipientSupplierId");
         builder.HasIndex(l => new { l.SponsorshipId, l.MemberId }).HasDatabaseName("IX_OrderLines_Member");
         builder.HasOne<DisbursementOrder>().WithMany().HasForeignKey(l => l.OrderId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<NeedAssignment>().WithMany().HasForeignKey(l => l.AssignmentId).OnDelete(DeleteBehavior.Restrict);
@@ -218,5 +231,6 @@ internal sealed class SpnEventConfiguration : IEntityTypeConfiguration<SpnEvent>
         builder.HasIndex(e => new { e.Subject, e.SubjectId }).HasDatabaseName("IX_Events_Subject");
         builder.HasIndex(e => e.SponsorshipId).HasDatabaseName("IX_Events_SponsorshipId");
         builder.HasIndex(e => e.FamilyId).HasDatabaseName("IX_Events_FamilyId");
+        builder.HasIndex(e => e.RecipientSupplierId).HasDatabaseName("IX_Events_RecipientSupplierId");
     }
 }

@@ -210,7 +210,7 @@ internal sealed class CreateSpnOrderHandler(BeneficiariesDbContext db, ICurrentU
         {
             SpnDue due = row.Due;
             Result<OrderLine> line = OrderLine.Create(
-                order.Id, due.AssignmentId!.Value, due.NeedId!.Value, sponsorship.Id, due.FamilyId!.Value, due.BeneficiaryId, due.Day,
+                order.Id, due.AssignmentId!.Value, due.NeedId!.Value, sponsorship.Id, due.FamilyId, due.RecipientSupplierId, due.BeneficiaryId, due.Day,
                 kind == OrderKind.Goods ? due.Quantity : null, kind == OrderKind.Goods ? due.ItemId : null,
                 kind == OrderKind.Goods ? due.WarehouseId : null, due.Amount, row.FundedBy!.Value, due.MemberId);
             if (line.IsFailure)
@@ -317,14 +317,16 @@ internal sealed class ExecuteSpnOrderHandler(BeneficiariesDbContext db, ICurrent
         {
             List<OrderLine> lines = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id).ToListAsync(ct);
             DateOnly today = OrganizationCalendar.Today(timeProvider);
-            foreach (IGrouping<(Guid FamilyId, Guid? BeneficiaryId, Guid Warehouse), OrderLine> group in lines.GroupBy(l => (l.FamilyId, l.BeneficiaryId, Warehouse: l.WarehouseId!.Value)))
+            foreach (IGrouping<(Guid? FamilyId, Guid? RecipientSupplierId, Guid? BeneficiaryId, Guid Warehouse), OrderLine> group
+                in lines.GroupBy(l => (l.FamilyId, l.RecipientSupplierId, l.BeneficiaryId, Warehouse: l.WarehouseId!.Value)))
             {
                 List<ProgramGoodsIssueLine> items = [.. group.GroupBy(l => l.ItemId!.Value)
                     .Select(g => new ProgramGoodsIssueLine(g.Key, g.Sum(l => l.Quantity ?? 0)))];
                 db.Outbox().Enqueue(new ProgramGoodsIssueRequested(
                     Guid.CreateVersion7(), timeProvider.GetUtcNow(), order.SponsorshipId, order.Id, order.Number,
-                    SpnDisbursement.IssueGroup(order.Id, group.Key.FamilyId, group.Key.BeneficiaryId, group.Key.Warehouse), group.Key.FamilyId,
-                    group.Key.BeneficiaryId, group.Key.Warehouse, today, items, SpnDisbursement.IssueRefType));
+                    SpnDisbursement.IssueGroup(order.Id, group.Key.FamilyId, group.Key.RecipientSupplierId, group.Key.BeneficiaryId, group.Key.Warehouse),
+                    group.Key.FamilyId ?? Guid.Empty, group.Key.BeneficiaryId, group.Key.Warehouse, today, items, SpnDisbursement.IssueRefType,
+                    group.Key.RecipientSupplierId));
             }
         }
 
@@ -375,7 +377,7 @@ internal sealed class ConfirmSpnOrderLineHandler(
 
         if (order.Kind == OrderKind.Goods)
         {
-            Guid group = SpnDisbursement.IssueGroup(order.Id, line.FamilyId, line.BeneficiaryId, line.WarehouseId!.Value);
+            Guid group = SpnDisbursement.IssueGroup(order.Id, line.FamilyId, line.RecipientSupplierId, line.BeneficiaryId, line.WarehouseId!.Value);
             ProgramIssueRef? issue = (await issues.GetByTypeAsync(SpnDisbursement.IssueRefType, [group], ct)).FirstOrDefault();
             if (issue?.Status != "Submitted")
             {
@@ -424,7 +426,7 @@ internal sealed class ConfirmSpnOrderLineHandler(
 
         SpnRules.Record(db, SpnSubject.Order, order.Id, order.SponsorshipId, line.FamilyId, command.Delivered ? "delivered" : "not-received",
             command.Delivered ? $"سُلّم بند من أمر الصرف {order.Number}" : $"لم يُستلم بند من أمر الصرف {order.Number}: {command.Note?.Trim()}",
-            employee, timeProvider);
+            employee, timeProvider, line.RecipientSupplierId);
         try
         {
             await db.SaveChangesAsync(ct);
@@ -502,7 +504,7 @@ internal sealed class GetSpnOrderHandler(
         Dictionary<Guid, SpnNeedRef> needs = await db.SponsorNeeds.AsNoTracking().Where(n => needIds.Contains(n.Id))
             .Select(n => new SpnNeedRef(n.Id, n.Number, n.TitleAr)).ToDictionaryAsync(n => n.Id, ct);
         HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(db, needLines, currentUser, needIds, ct);
-        Dictionary<Guid, (string Number, string NameAr)> families = await SpnOrderReads.FamiliesAsync(db, lines.Select(l => l.FamilyId), ct);
+        SpnRecipientNames recipients = await SpnRecipientNames.LoadAsync(db, suppliers, lines.Select(l => (l.FamilyId, l.RecipientSupplierId)), ct);
         Dictionary<Guid, string> people = await SpnOrderReads.PeopleAsync(db, lines.Select(l => l.BeneficiaryId), ct);
         Dictionary<Guid, string> members = await SpnOrderReads.MemberNamesAsync(db, suppliers, lines.Select(l => l.MemberId), ct);
         Guid[] itemIds = [.. lines.Where(l => l.ItemId is not null).Select(l => l.ItemId!.Value).Distinct()];
@@ -514,7 +516,7 @@ internal sealed class GetSpnOrderHandler(
         if (order.Kind == OrderKind.Goods && order.IsSpent)
         {
             var groupOf = lines.ToDictionary(
-                l => l.Id, l => SpnDisbursement.IssueGroup(order.Id, l.FamilyId, l.BeneficiaryId, l.WarehouseId!.Value));
+                l => l.Id, l => SpnDisbursement.IssueGroup(order.Id, l.FamilyId, l.RecipientSupplierId, l.BeneficiaryId, l.WarehouseId!.Value));
             var refs = (await issues.GetByTypeAsync(SpnDisbursement.IssueRefType, [.. groupOf.Values.Distinct()], ct)).ToDictionary(r => r.GroupId);
             issueOf = groupOf.Where(g => refs.ContainsKey(g.Value)).ToDictionary(g => g.Key, g => refs[g.Value]);
         }
@@ -522,15 +524,14 @@ internal sealed class GetSpnOrderHandler(
         List<SpnOrderLineItem> items = [.. lines.Select(l =>
         {
             SpnNeedRef? need = needs.GetValueOrDefault(l.NeedId);
-            bool hasFamily = families.TryGetValue(l.FamilyId, out (string Number, string NameAr) family);
             ProgramIssueRef? issue = issueOf.GetValueOrDefault(l.Id);
             return new SpnOrderLineItem(
-                l.Id, l.AssignmentId, l.NeedId, need?.Number, need is null ? null : hidden.Contains(need.Id) ? SpnReads.HiddenTitle : need.TitleAr, l.FamilyId, hasFamily ? family.Number : null, hasFamily ? family.NameAr : null, l.BeneficiaryId,
+                l.Id, l.AssignmentId, l.NeedId, need?.Number, need is null ? null : hidden.Contains(need.Id) ? SpnReads.HiddenTitle : need.TitleAr, l.FamilyId, recipients.FamilyNumber(l.FamilyId), recipients.FamilyName(l.FamilyId), l.BeneficiaryId,
                 l.BeneficiaryId is { } b ? people.GetValueOrDefault(b) : null, l.DueDate, l.Amount, l.Quantity, l.ItemId,
                 l.ItemId is { } i ? itemNames.GetValueOrDefault(i) : null, l.WarehouseId,
                 l.WarehouseId is { } w ? warehouseNames.GetValueOrDefault(w) : null, l.FundedBy.ToString(), l.MemberId,
                 l.MemberId is { } m ? members.GetValueOrDefault(m) : null, l.Delivery.ToString(), l.ProofFileName, l.DeliveryNote, l.ConfirmedBy,
-                l.ConfirmedAtUtc, issue?.Number, issue?.Status);
+                l.ConfirmedAtUtc, issue?.Number, issue?.Status, recipients.Of(l.FamilyId, l.RecipientSupplierId));
         })];
         return new SpnOrderDetail(summary, order.Notes, order.FundBalanceAtExecution, items);
     }
@@ -604,7 +605,7 @@ internal static class SpnOrderReads
         Guid[] spsIds = [.. rows.Select(r => r.Due.SponsorshipId).Distinct()];
         Dictionary<Guid, SpnNeedRef> sponsorships = await db.Sponsorships.AsNoTracking().Where(s => spsIds.Contains(s.Id))
             .Select(s => new SpnNeedRef(s.Id, s.Number, s.NameAr)).ToDictionaryAsync(s => s.Id, ct);
-        Dictionary<Guid, (string Number, string NameAr)> families = await FamiliesAsync(db, rows.Select(r => r.Due.FamilyId!.Value), ct);
+        SpnRecipientNames recipients = await SpnRecipientNames.LoadAsync(db, suppliers, rows.Select(r => (r.Due.FamilyId, r.Due.RecipientSupplierId)), ct);
         Dictionary<Guid, string> people = await PeopleAsync(db, rows.Select(r => r.Due.BeneficiaryId), ct);
         Dictionary<Guid, string> members = await MemberNamesAsync(db, suppliers, rows.Select(r => r.Due.MemberId), ct);
         HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(db, needLines, currentUser, rows.Select(r => r.Due.NeedId!.Value), ct);
@@ -612,13 +613,12 @@ internal static class SpnOrderReads
         {
             SpnDue d = r.Due;
             SpnNeedRef sps = sponsorships[d.SponsorshipId];
-            (string Number, string NameAr) family = families.GetValueOrDefault(d.FamilyId!.Value);
             return new SpnDueRow(
-                d.SponsorshipId, sps.Number, sps.TitleAr, r.FundId, d.AssignmentId!.Value, d.NeedId!.Value, d.NeedNumber, SpnReportRules.Title(d, hidden), d.FamilyId.Value,
-                family.Number, family.NameAr, d.BeneficiaryId, d.BeneficiaryId is { } b ? people.GetValueOrDefault(b) : null, d.Day,
+                d.SponsorshipId, sps.Number, sps.TitleAr, r.FundId, d.AssignmentId!.Value, d.NeedId!.Value, d.NeedNumber, SpnReportRules.Title(d, hidden), d.FamilyId,
+                recipients.FamilyNumber(d.FamilyId), recipients.FamilyName(d.FamilyId), d.BeneficiaryId, d.BeneficiaryId is { } b ? people.GetValueOrDefault(b) : null, d.Day,
                 r.Kind.ToString(), d.Amount, r.Kind == OrderKind.Goods ? d.Quantity : null, r.Kind == OrderKind.Goods ? d.ItemId : null,
                 r.Kind == OrderKind.Goods ? d.WarehouseId : null, d.MemberId, d.MemberId is { } m ? members.GetValueOrDefault(m) : null,
-                r.FundedBy?.ToString() ?? "Held", d.IsCashAlternative);
+                r.FundedBy?.ToString() ?? "Held", d.IsCashAlternative, recipients.Of(d.FamilyId, d.RecipientSupplierId));
         })];
     }
 

@@ -416,7 +416,7 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_Doc_InTransit", "\"Status\" <> 3 OR \"DocType\" = 4");
 
-                            t.HasCheckConstraint("CK_Doc_Issue", "\"DocType\" <> 3 OR \"IsReturn\" OR (\"IssueTo\" = 1 AND \"FamilyId\" IS NOT NULL) OR (\"IssueTo\" = 2 AND \"KitchenId\" IS NOT NULL) OR (\"IssueTo\" = 3 AND \"Reason\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_Doc_Issue", "\"DocType\" <> 3 OR \"IsReturn\" OR (\"IssueTo\" = 1 AND \"FamilyId\" IS NOT NULL) OR (\"IssueTo\" = 2 AND \"KitchenId\" IS NOT NULL) OR (\"IssueTo\" = 3 AND \"Reason\" IS NOT NULL) OR (\"IssueTo\" = 4 AND \"SupplierId\" IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_Doc_Receipt", "(\"DocType\" = 2 AND NOT \"IsReturn\" AND \"SupplierId\" IS NOT NULL AND \"ReceiptKind\" IS NOT NULL) OR ((\"DocType\" <> 2 OR \"IsReturn\") AND \"ReceiptKind\" IS NULL)");
 

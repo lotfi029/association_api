@@ -43,11 +43,13 @@ internal sealed class ProgramGoodsIssueRequestedHandler(InventoryDbContext db, I
         }
 
         string number = await DocumentNumbering.NextAsync(db, "doc_si_seq", $"SI-{@event.PostingDate.Year}", 4, "-", ct);
-        StockDocument doc = StockDocument.Create(
-                DocType.StockIssue, number,
-                new StockDocument.Header(@event.PostingDate, @event.WarehouseId, null, null, null, IssueTo.Family, @event.FamilyId, @event.BeneficiaryId, null,
-                    refType == ProgramIssueReader.RefType ? $"صرف برنامج {@event.OrderNumber}" : $"صرف كفالة {@event.OrderNumber}", @event.OrderNumber, null),
-                null)
+        StockDocument.Header header = new(@event.PostingDate, @event.WarehouseId, null, null, null, IssueTo.Family, @event.FamilyId, @event.BeneficiaryId, null,
+            refType == ProgramIssueReader.RefType ? $"صرف برنامج {@event.OrderNumber}" : $"صرف كفالة {@event.OrderNumber}", @event.OrderNumber, null);
+
+        // SPN-R: a sponsorship need for a sponsor (a donor receiving support) is issued to that supplier, never to a family.
+        StockDocument doc = (@event.SupplierId is { } supplierId
+                ? StockDocument.CreateForSponsor(number, header, supplierId, null)
+                : StockDocument.Create(DocType.StockIssue, number, header, null))
             .ValueOrThrow();
         doc.SetExternalRef(refType, @event.GroupId, @event.OrderNumber).ThrowIfFailed();
         db.StockDocuments.Add(doc);

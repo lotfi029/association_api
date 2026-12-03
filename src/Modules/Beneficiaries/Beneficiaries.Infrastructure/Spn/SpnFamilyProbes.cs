@@ -116,8 +116,8 @@ internal sealed class SpnFamilySponsorshipReader(BeneficiariesDbContext db) : IF
         }
         Guid[] ids = [.. familyIds];
         var rows = await db.NeedAssignments
-            .Where(a => ids.Contains(a.FamilyId) && a.Status == AssignmentStatus.Active)
-            .Join(db.Sponsorships.Where(s => s.Status == SponsorshipStatus.Active), a => a.SponsorshipId, s => s.Id, (a, s) => new { a.FamilyId, SponsorshipId = s.Id })
+            .Where(a => a.FamilyId != null && ids.Contains(a.FamilyId.Value) && a.Status == AssignmentStatus.Active)
+            .Join(db.Sponsorships.Where(s => s.Status == SponsorshipStatus.Active), a => a.SponsorshipId, s => s.Id, (a, s) => new { FamilyId = a.FamilyId!.Value, SponsorshipId = s.Id })
             .Distinct()
             .GroupBy(x => x.FamilyId)
             .Select(g => new { g.Key, Count = g.Count() })
@@ -127,20 +127,27 @@ internal sealed class SpnFamilySponsorshipReader(BeneficiariesDbContext db) : IF
 
     public async Task<IReadOnlyList<Guid>> ActiveFamilyIdsAsync(CancellationToken ct = default) =>
         await db.NeedAssignments
-            .Where(a => a.Status == AssignmentStatus.Active
+            .Where(a => a.Status == AssignmentStatus.Active && a.FamilyId != null
                 && db.Sponsorships.Any(s => s.Id == a.SponsorshipId && s.Status == SponsorshipStatus.Active))
-            .Select(a => a.FamilyId).Distinct().ToListAsync(ct);
+            .Select(a => a.FamilyId!.Value).Distinct().ToListAsync(ct);
 #pragma warning restore AMS0002
 }
 
-/// <summary>A supplier can't become a Vendor while it sponsors through a live sponsorship (Suppliers' type change asks).</summary>
+/// <summary>A supplier can't become a Vendor while it sponsors through a live sponsorship, or while it has a live need of its
+/// own (SPN-R: a need for a sponsor) - Suppliers' type change asks.</summary>
 internal sealed class SpnSupplierUsageProbe(BeneficiariesDbContext db) : Suppliers.Contracts.ISupplierUsageProbe
 {
-#pragma warning disable AMS0002 // one supplier's live sponsorship numbers, for a master-data rule
-    public async Task<IReadOnlyList<string>> LiveDonorDocumentsAsync(Guid supplierId, CancellationToken ct = default) =>
-        await db.Sponsorships
+#pragma warning disable AMS0002 // one supplier's live sponsorship and need numbers, for a master-data rule
+    public async Task<IReadOnlyList<string>> LiveDonorDocumentsAsync(Guid supplierId, CancellationToken ct = default)
+    {
+        List<string> sponsorships = await db.Sponsorships
             .Where(s => s.Status != SponsorshipStatus.Closed
                 && db.SponsorshipMembers.Any(m => m.SponsorshipId == s.Id && m.SupplierId == supplierId && m.Status == MemberStatus.Active))
             .OrderBy(s => s.Number).Select(s => s.Number).ToListAsync(ct);
+        List<string> needs = await db.SponsorNeeds
+            .Where(n => n.RecipientSupplierId == supplierId && SpnProbeWords.LiveNeed.Contains(n.Status))
+            .OrderBy(n => n.Number).Select(n => n.Number).ToListAsync(ct);
+        return [.. sponsorships, .. needs];
+    }
 #pragma warning restore AMS0002
 }
