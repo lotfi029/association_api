@@ -52,6 +52,8 @@ internal sealed class KitchenGoneEndpoints : IEndpoint
         ("/api/kitchen/meal-plans/{**rest}", "/api/kitchen/production-requests"),
         ("/api/kitchen/operational-plans", "/api/kitchen/production-requests"),
         ("/api/kitchen/operational-plans/{**rest}", "/api/kitchen/production-requests"),
+        ("/api/kitchen/reports/missed", "/api/kitchen/reports"),
+        ("/api/kitchen/reports/planning-history", "/api/kitchen/reports"),
         ("/api/kitchen/production-lines/{id}/plan", "/api/kitchen/production-lines/{id}"),
         ("/api/kitchen/dev/jobs/plan-end", "/api/kitchen/production-requests"),
         ("/api/kitchen/plan-suggestions", "/api/kitchen/production-requests"),

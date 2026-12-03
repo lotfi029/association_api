@@ -42,8 +42,6 @@ internal static class DeleteRules
         await Add(db.MealBatches, (q, ids) => q.Where(x => ids.Contains(x.Id)).Select(x => x.KitchenId), "MealBatches");
         await Add(db.MealDistributions, (q, ids) => q.Where(x => ids.Contains(x.Id)).Select(x => x.KitchenId), "MealDistributions");
         await Add(db.MealWaste, (q, ids) => q.Where(x => ids.Contains(x.Id)).Select(x => x.KitchenId), "MealWaste");
-        await Add(db.OperationalPlans, (q, ids) => q.Where(x => ids.Contains(x.Id)).Select(x => x.KitchenId), "OperationalPlans");
-        await Add(db.SeasonMealPlans, (q, ids) => q.Where(x => ids.Contains(x.Id)).Select(x => x.KitchenId), "SeasonMealPlans");
         await Add(db.Seasons, (q, ids) => q.Where(x => ids.Contains(x.Id)).Select(x => x.KitchenId), "Seasons");
         return kitchens;
     }

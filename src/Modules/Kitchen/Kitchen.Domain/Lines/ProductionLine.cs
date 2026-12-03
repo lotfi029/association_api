@@ -9,8 +9,7 @@ namespace Kitchen.Domain.Lines;
 internal sealed record ProductionLineStatusChanged(Guid LineId, ProductionLineStatus? From, ProductionLineStatus To, string? Note, bool BySystem) : IDomainEvent;
 
 /// <summary>
-/// KV2 (BRD PQ-2…12, §9.1): one meal of a production request, <c>KPO_</c>. Linked to its meal plan always and to an
-/// operational plan optionally (changeable until the first run). The recipe version is frozen on the line. Estimates are
+/// KV2 (BRD PQ-2…12, §9.1): one meal of a production request, <c>KPO_</c>. The recipe version is frozen on the line. Estimates are
 /// frozen at approval (R5). <see cref="PlannedServings"/> locks after the first confirmed run (PQ-9, R8).
 /// <see cref="ProducedServings"/> is the sum of its confirmed runs, kept by the run confirm and the run delete.
 /// </summary>
@@ -30,8 +29,6 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
     public Guid KitchenId { get; private set; }
     public Guid SeasonId { get; private set; }
     public Guid MealId { get; private set; }
-    public Guid? MealPlanId { get; private set; }
-    public Guid? OperationalPlanId { get; private set; }
     public Guid? SponsorSupplierId { get; private set; }
     public Guid RecipeVersionId { get; private set; }
     public int PlannedServings { get; private set; }
@@ -55,7 +52,7 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
     public int OpenServings => IsOpen ? Math.Max(0, PlannedServings - ProducedServings) : 0;
 
     public static Result<ProductionLine> Create(
-        string number, ProductionRequest request, Guid mealId, Guid? mealPlanId, Guid? operationalPlanId, Guid? sponsorSupplierId,
+        string number, ProductionRequest request, Guid mealId, Guid? sponsorSupplierId,
         Guid recipeVersionId, int plannedServings, DateOnly plannedDate, string? nameAr = null)
     {
         if (DomainErrors.Blank(number))
@@ -80,8 +77,6 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
             KitchenId = request.KitchenId,
             SeasonId = request.SeasonId,
             MealId = mealId,
-            MealPlanId = mealPlanId,
-            OperationalPlanId = operationalPlanId,
             SponsorSupplierId = sponsorSupplierId ?? request.SponsorSupplierId,
             RecipeVersionId = recipeVersionId,
             PlannedServings = plannedServings,
@@ -150,21 +145,6 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
         PlannedServings = plannedServings;
         return Result.Success();
     }
-
-    /// <summary>PQ-3: the operational plan link changes until the first confirmed run.</summary>
-    public Result SetOperationalPlan(Guid? planId)
-    {
-        if (RunCount > 0)
-        {
-            return LineErrors.PlanLocked;
-        }
-
-        OperationalPlanId = planId;
-        return Result.Success();
-    }
-
-    /// <summary>MP-5/OP-9: a deleted plan leaves its lines unplanned.</summary>
-    public void Unplan() => OperationalPlanId = null;
 
     public void SetSponsor(Guid? sponsorSupplierId) => SponsorSupplierId = sponsorSupplierId;
 

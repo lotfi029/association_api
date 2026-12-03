@@ -105,7 +105,7 @@ internal static class LineCardBuilder
             .Select(h => new LineStatusItem(h.FromStatus.ToString(), h.ToStatus.ToString(), h.Note, h.EmployeeId, h.AtUtc)).ToListAsync(ct);
         decimal? perServing = produced == 0 ? null : decimal.Round(actual / produced, 4);
         return new ProductionLineCard(
-            line, requestNumber, line.OperationalPlanNumber, entity.PlannedServings, produced, entity.OpenServings, Math.Max(0, produced - entity.PlannedServings),
+            line, requestNumber, entity.PlannedServings, produced, entity.OpenServings, Math.Max(0, produced - entity.PlannedServings),
             entity.RunCount, entity.FirstRunAtUtc, entity.LastRunAtUtc, decimal.Round(runs.Sum(r => (decimal)(r.EndAtUtc - r.StartAtUtc).TotalHours), 2), materials,
             oneServing,
             new LineCardCost(

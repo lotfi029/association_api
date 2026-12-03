@@ -2126,7 +2126,7 @@
     <value>Set the product's default unit first.</value>
   </data>
   <data name="Supplier.HasSponsorships" xml:space="preserve">
-    <value>The supplier has open sponsorships ({0}) and can't become a vendor.</value>
+    <value>The supplier has open sponsorships or meal distributions ({0}) and can't become a vendor.</value>
   </data>
   <data name="NeedLine.Linked" xml:space="preserve">
     <value>Other documents point at this line ({0}) - cancel it instead of deleting it.</value>
@@ -3279,5 +3279,20 @@
   </data>
   <data name="Issue.SponsorNotAvailable" xml:space="preserve">
     <value>An issue to a sponsor is created only from a sponsorship order.</value>
+  </data>
+  <data name="MealDistribution.SponsorRequired" xml:space="preserve">
+    <value>A sponsor is required for a line on a Sponsor-mode distribution.</value>
+  </data>
+  <data name="MealDistribution.SponsorNotAllowed" xml:space="preserve">
+    <value>A sponsor is allowed only on a Sponsor-mode distribution.</value>
+  </data>
+  <data name="MealDistribution.SponsorNotFound" xml:space="preserve">
+    <value>Sponsor was not found.</value>
+  </data>
+  <data name="MealDistribution.SponsorInactive" xml:space="preserve">
+    <value>This sponsor is inactive.</value>
+  </data>
+  <data name="MealDistribution.SponsorIsVendor" xml:space="preserve">
+    <value>A vendor can't receive meals; choose a sponsor or donor.</value>
   </data>
 </root>

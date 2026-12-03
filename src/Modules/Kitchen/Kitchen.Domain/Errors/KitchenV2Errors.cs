@@ -9,7 +9,6 @@ internal static class LineErrors
     public static readonly Error NotDraft = Error.Conflict("Line.NotDraft", "Only a draft production line can be changed this way.");
     public static readonly Error NotOpen = Error.Conflict("Line.NotOpen", "The production line is closed or cancelled.");
     public static readonly Error QuantityLocked = Error.Conflict("Line.QuantityLocked", "The planned servings are locked after the first confirmed run.");
-    public static readonly Error PlanLocked = Error.Conflict("Line.PlanLocked", "The plan link can't change after the first confirmed run.");
     public static readonly Error ServingsRequired = Error.BadRequest("Line.ServingsRequired", "Servings must be a whole number above zero.");
     public static readonly Error NoRecipe = Error.Conflict("Line.NoRecipe", "The meal has no active recipe version.");
     public static readonly Error MealInactive = Error.Conflict("Line.MealInactive", "An inactive meal can't be requested.");
@@ -35,27 +34,6 @@ internal static class RunErrors
     public static readonly Error VarianceReasonRequired = Error.BadRequest("Run.VarianceReasonRequired", "An ingredient differs from the plan above the threshold - a reason is required.");
     public static readonly Error ExceedsAvailable = Error.Conflict("Run.ExceedsAvailable", "Not enough of {0} in the kitchen store: needed {1}, available {2}.");
     public static readonly Error ExceedsMaxProducible = Error.Conflict("Run.ExceedsMaxProducible", "At most {0} servings can be produced from what is available.");
-}
-
-internal static class OperationalPlanErrors
-{
-    public static readonly Error NotFound = Error.NotFound("Plan.NotFound", "Operational plan not found.");
-    public static readonly Error InvalidDates = Error.BadRequest("Plan.InvalidDates", "The plan's end date must be on or after its start date.");
-    public static readonly Error QuantityRequired = Error.BadRequest("Plan.QuantityRequired", "The planned quantity must be a whole number above zero.");
-    public static readonly Error InvalidTransition = Error.Conflict("Plan.InvalidTransition", "The plan can't move to that status from its current one.");
-    public static readonly Error QuantityLocked = Error.Conflict("Plan.QuantityLocked", "Only the dates of a plan in progress can change.");
-    public static readonly Error NotEditable = Error.Conflict("Plan.NotEditable", "A completed, closed or cancelled plan can't be edited.");
-    public static readonly Error MissedReasonNotAllowed = Error.Conflict("Plan.MissedReasonNotAllowed", "A missed reason applies only to a closed or cancelled plan with missed servings.");
-    public static readonly Error CancelReasonRequired = Error.BadRequest("Plan.CancelReasonRequired", "A reason is required to cancel a plan.");
-    public static readonly Error SeasonClosed = Error.Conflict("Plan.SeasonClosed", "The season is closed; its plans are final.");
-}
-
-internal static class MealPlanErrors
-{
-    public static readonly Error NotFound = Error.NotFound("MealPlan.NotFound", "Meal plan not found.");
-    public static readonly Error Exists = Error.Conflict("MealPlan.Exists", "The meal already has a plan in this season.");
-    public static readonly Error TargetInvalid = Error.BadRequest("MealPlan.TargetInvalid", "The target must be a whole number above zero, or empty.");
-    public static readonly Error ReasonRequired = Error.BadRequest("MealPlan.ReasonRequired", "A reason is required to change the target.");
 }
 
 internal static class RecipeErrors

@@ -20441,3 +20441,21 @@ Deviation recorded: produced = run servings by `EndAtUtc`.
   the fund decision now follows the home's `fund.low`.
 - Full `kv2` suite: k3 8/8, k4 10/10, kz 1/1, rv 4/4, kw 1/1, kr 3/3, kd 3/3, kn 4/4, koc 7/7, kpw 5/5, kh 6/6 (34 retired).
 Build `-warnaserror`, format check, resx check (Kitchen 160 codes, 0 missing), readiness-lock check clean.
+
+## MSP — meals to sponsors, no «الطريقة», planning removed, home fixes (2026-12-03)
+
+Owner plan rev. 7 («Fix plan: kitchen home, meals to sponsors, planning removed»). Branch `claude/project-thread-hzo43x` in both
+repos; release API and web together.
+- **Meals to sponsors:** `MealDistributionMode.Sponsor = 4`; each line names a donor (`MealDistributionLines.SupplierId`). 400
+  `MealDistribution.SponsorRequired` / `SponsorNotAllowed`, 404 `SponsorNotFound`, 409 `SponsorInactive` / `SponsorIsVendor`.
+  `KitchenSupplierUsageProbe` blocks turning a donor with a live distribution into a Vendor (409 `Supplier.HasSponsorships`,
+  message now names sponsorships or meal distributions). The sponsor summary appends `received` (meals delivered to the donor).
+  `/api/suppliers/lookup` also admits `Kitchen.MealDistributions.Create` / `View`.
+- **«الطريقة» removed:** `MealDistributionMethod` and its column gone.
+- **Planning removed:** `kit.OperationalPlans`, `SeasonMealPlans` and their lines / history dropped; the routes and the missed /
+  planning-history reports answer 410. Migration `MSPSponsorsNoPlanning` - its `Down` throws; **take a `pg_dump` before deploying**.
+- **Home:** the fund text says when nothing was spent yet; an Active season past its end date is a `SeasonEnded` decision
+  (Warning, action `openSeason`).
+- Proofs: runner `kv2 msp` 6/6 (after restart); kh 6/6, kpw 5/5, koc 7/7, kn 4/4, kd 3/3, kr 3/3, kw 1/1, rv 4/4, kz 1/1,
+  k3 8/8, k4 10/10. Build `-warnaserror`, format check, resx check (0 missing), check-ledgers OK.
+- Not done here: closing the «شهر 10» season (ended 31/10, still Active) is the owner's decision.

@@ -6,7 +6,6 @@ using Kitchen.Domain.Kitchens;
 using Kitchen.Domain.Lines;
 using Kitchen.Domain.Masters;
 using Kitchen.Domain.Meals;
-using Kitchen.Domain.Planning;
 using Kitchen.Domain.Production;
 using Kitchen.Domain.Requests;
 using Kitchen.Domain.Returns;
@@ -35,10 +34,6 @@ internal sealed class KitchenDbContext(DbContextOptions<KitchenDbContext> option
     public DbSet<DistributionDestination> DistributionDestinations => Set<DistributionDestination>();
 
     // KV2: planning.
-    public DbSet<SeasonMealPlan> SeasonMealPlans => Set<SeasonMealPlan>();
-    public DbSet<SeasonMealPlanHistory> SeasonMealPlanHistory => Set<SeasonMealPlanHistory>();
-    public DbSet<OperationalPlan> OperationalPlans => Set<OperationalPlan>();
-    public DbSet<OperationalPlanHistory> OperationalPlanHistory => Set<OperationalPlanHistory>();
 
     // KV2: requests, lines, runs, line materials.
     public DbSet<ProductionRequest> ProductionRequests => Set<ProductionRequest>();

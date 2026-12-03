@@ -40,6 +40,8 @@ internal sealed class SupplierEndpoints : IEndpoint
             SuppliersPermissions.Suppliers.View, KitchenPermissions.Store.View,
             // KPW: the kitchen picks a request's default supplier and its purchase order's supplier.
             KitchenPermissions.Production.Create,
+            // MSP: the donor picker on a meal distribution to sponsors, and the sponsor names on its lines.
+            KitchenPermissions.MealDistributions.Create, KitchenPermissions.MealDistributions.View,
             // Finance F6: the vendor/payee picker on an expense and (SPN) the sponsor picker on a sponsorship - the lookup's
             // four fields only; the full record (phones, tax numbers) stays behind Suppliers.View.
             FinancePermissions.Transactions.Create, global::Beneficiaries.Contracts.BeneficiariesPermissions.Sponsorships.View);

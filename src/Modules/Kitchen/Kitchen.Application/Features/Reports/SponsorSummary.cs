@@ -79,7 +79,33 @@ internal sealed class GetSponsorKitchenSummaryHandler(KitchenDbContext db, IKitc
                 r.Status.ToString(), r.Role.ToString(), r.ContributionAr, money ? r.PledgedAmount : null, r.IsActive))];
         }
 
-        return new SponsorKitchenSummary(supplierId, totals, lines, seasons);
+        SponsorMealsReceived? received = null;
+        if (currentUser.HasPermission(KitchenPermissions.MealDistributions.View))
+        {
+            // MSP: every distribution with a line naming the sponsor, in the caller's kitchens; cancelled ones left out.
+            var rows = await db.MealDistributions.ApplyKitchenScope(kitchenContext).AsNoTracking()
+                .Where(d => d.Mode == MealDistributionMode.Sponsor && d.Status != MealDistributionStatus.Cancelled)
+                .Join(db.MealDistributionLines.AsNoTracking().Where(l => l.SupplierId == supplierId), d => d.Id, l => l.DistributionId,
+                    (d, l) => new { d.Id, d.Number, d.KitchenId, d.Status, d.PlannedDate, d.ActualDate, l.RequestedQty, l.DeliveredQty })
+                .ToListAsync(cancellationToken);
+            var byDistribution = rows.GroupBy(r => r.Id)
+                .Select(g => new
+                {
+                    First = g.First(),
+                    Servings = g.Sum(r => r.Status == MealDistributionStatus.Delivered ? r.DeliveredQty ?? 0 : r.RequestedQty),
+                })
+                .ToList();
+            var latest = byDistribution.OrderByDescending(x => x.First.PlannedDate).ThenByDescending(x => x.First.Number).Take(LatestLines).ToList();
+            Dictionary<Guid, string> kitchens = await KitchenNamesAsync(latest.Select(x => x.First.KitchenId), cancellationToken);
+            received = new SponsorMealsReceived(
+                byDistribution.Count,
+                byDistribution.Where(x => x.First.Status == MealDistributionStatus.Delivered).Sum(x => x.Servings),
+                byDistribution.Where(x => x.First.Status != MealDistributionStatus.Delivered).Sum(x => x.Servings),
+                [.. latest.Select(x => new SponsorReceivedDistribution(x.First.Id, x.First.Number, x.First.KitchenId, kitchens.GetValueOrDefault(x.First.KitchenId),
+                    x.First.Status.ToString(), x.First.PlannedDate, x.First.ActualDate, x.Servings))]);
+        }
+
+        return new SponsorKitchenSummary(supplierId, totals, lines, seasons, received);
     }
 
     private async Task<Dictionary<Guid, string>> KitchenNamesAsync(IEnumerable<Guid> ids, CancellationToken ct)

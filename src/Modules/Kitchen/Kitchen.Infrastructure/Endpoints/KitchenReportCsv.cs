@@ -11,8 +11,7 @@ internal sealed record KitchenCsvColumn<T>(string Header, Func<T, object?> Cell)
 /// FIX-K4: the CSV of every kitchen ROW report (<c>?format=csv</c>). The headers are the report screen's own column labels
 /// (web <c>features/kitchen/reports/report-registry.ts</c>), every enum value through the Arabic tables below - twins of web
 /// <c>util/enum-labels.ts</c> (<c>kitchenRequestStatus</c>, <c>kitchenTransferStatus</c>, <c>kitchenDocumentStatus</c>,
-/// <c>mealWasteReason</c>, <c>materialWriteOffReason</c>, <c>extra*</c>) and of <see cref="KitchenLabels"/> (lines, plans, missed
-/// reasons): an Arabic label change updates both repos (CSV-1). Ids are never a column.
+/// <c>mealWasteReason</c>, <c>materialWriteOffReason</c>, <c>extra*</c>) and of <see cref="KitchenLabels"/> (lines): an Arabic label change updates both repos (CSV-1). Ids are never a column.
 /// </summary>
 internal static class KitchenReportCsv
 {
@@ -73,17 +72,6 @@ internal static class KitchenReportCsv
         ["Cancelled"] = "ملغي",
     };
 
-    /// <summary>Twins of web <c>report-registry.ts</c> <c>HISTORY_KIND</c> / <c>HISTORY_ACTION</c>.</summary>
-    private static readonly Dictionary<string, string> HistoryKind = new() { ["MealPlan"] = "خطة وجبة", ["OperationalPlan"] = "خطة تشغيلية" };
-
-    private static readonly Dictionary<string, string> HistoryAction = new()
-    {
-        ["Added"] = "أُضيفت الوجبة للخطة",
-        ["AutoAdded"] = "أُضيفت تلقائيًا",
-        ["TargetChanged"] = "تغيّر المستهدف",
-        ["StatusChanged"] = "تغيّرت الحالة",
-    };
-
     private static string? Ar(Dictionary<string, string> table, string? value) => value is null ? null : table.GetValueOrDefault(value, value);
 
     public static string Write<T>(IReadOnlyList<T> rows, IReadOnlyList<KitchenCsvColumn<T>> columns)
@@ -97,21 +85,6 @@ internal static class KitchenReportCsv
 
         return sb.ToString();
     }
-
-    public static readonly KitchenCsvColumn<MissedReportRow>[] Missed =
-    [
-        new("الخطة", r => $"{r.PlanNameAr} ({r.PlanNumber})"), new("الوجبة", r => r.MealNameAr), new("من", r => r.FromDate), new("إلى", r => r.ToDate),
-        new("انتهت في", r => r.EndedOn), new("المخطط", r => r.Planned), new("المنفذ", r => r.Actual), new("الفائت", r => r.Missed),
-        new("السبب", r => r.ReasonText is { Length: > 0 } t ? $"{KitchenLabels.Missed(r.Reason)}: {t}" : KitchenLabels.Missed(r.Reason)),
-    ];
-
-    public static readonly KitchenCsvColumn<PlanningHistoryRow>[] PlanningHistory =
-    [
-        new("الوقت", r => r.AtUtc), new("النوع", r => Ar(HistoryKind, r.Kind)), new("الرقم", r => r.Number), new("الوجبة", r => r.MealNameAr),
-        new("الإجراء", r => Ar(HistoryAction, r.Action)), new("من الحالة", r => r.FromStatus is null ? null : KitchenLabels.Plan(r.FromStatus)),
-        new("إلى الحالة", r => r.ToStatus is null ? null : KitchenLabels.Plan(r.ToStatus)), new("المستهدف السابق", r => r.OldTarget),
-        new("المستهدف الجديد", r => r.NewTarget), new("ملاحظة", r => r.Note),
-    ];
 
     public static readonly KitchenCsvColumn<ProductionCostRow>[] ProductionCost =
     [

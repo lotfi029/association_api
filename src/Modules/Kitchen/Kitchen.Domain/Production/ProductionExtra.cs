@@ -38,9 +38,6 @@ internal sealed class ProductionExtra : Entity, IAuditable
 
     public void StampSeason(Guid seasonId) => SeasonId = seasonId;
 
-    /// <summary>The order's plan; null for a manual order.</summary>
-    public Guid? PlanId { get; private set; }
-
     public Guid ProductionLineId { get; private set; }
     public Guid MealId { get; private set; }
 
@@ -94,7 +91,7 @@ internal sealed class ProductionExtra : Entity, IAuditable
     public bool ChargeToOverhead => Charge == ExtraCharge.KitchenOverhead;
 
     public static Result<ProductionExtra> Create(
-        string number, Guid kitchenId, Guid? planId, Guid productionLineId, Guid mealId, Guid productId, ExtraKind kind,
+        string number, Guid kitchenId, Guid productionLineId, Guid mealId, Guid productId, ExtraKind kind,
         decimal quantity, ExtraReason reasonCategory, string reasonText, ExtraCharge charge, Guid requestedBy, DateTime nowUtc)
     {
         if (DomainErrors.Blank(number))
@@ -127,7 +124,6 @@ internal sealed class ProductionExtra : Entity, IAuditable
         {
             Number = number,
             KitchenId = kitchenId,
-            PlanId = planId,
             ProductionLineId = productionLineId,
             MealId = mealId,
             ProductId = productId,

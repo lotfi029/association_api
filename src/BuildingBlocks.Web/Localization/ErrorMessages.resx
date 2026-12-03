@@ -2138,7 +2138,7 @@
     <value>حدّد الوحدة الافتراضية للصنف أولًا.</value>
   </data>
   <data name="Supplier.HasSponsorships" xml:space="preserve">
-    <value>لهذا المورد كفالات مفتوحة ({0})، فلا يمكن جعله تاجرًا. أنهِ الكفالات أو ألغها أولًا.</value>
+    <value>لهذا المورد كفالات أو توزيعات وجبات مفتوحة ({0})، فلا يمكن جعله تاجرًا. أنهِها أو ألغها أولًا.</value>
   </data>
   <data name="NeedLine.Linked" xml:space="preserve">
     <value>مستندات أخرى تشير إلى هذا البند ({0}) - ألغِ البند بدل حذفه.</value>
@@ -3291,5 +3291,20 @@
   </data>
   <data name="Issue.SponsorNotAvailable" xml:space="preserve">
     <value>الصرف لكفيل يتم من أمر صرف الكفالة فقط.</value>
+  </data>
+  <data name="MealDistribution.SponsorRequired" xml:space="preserve">
+    <value>اختر الكفيل أو المتبرع لكل بند في توزيع لكفلاء.</value>
+  </data>
+  <data name="MealDistribution.SponsorNotAllowed" xml:space="preserve">
+    <value>لا يُختار كفيل إلا في توزيع لكفلاء.</value>
+  </data>
+  <data name="MealDistribution.SponsorNotFound" xml:space="preserve">
+    <value>الكفيل غير موجود.</value>
+  </data>
+  <data name="MealDistribution.SponsorInactive" xml:space="preserve">
+    <value>هذا الكفيل غير نشط.</value>
+  </data>
+  <data name="MealDistribution.SponsorIsVendor" xml:space="preserve">
+    <value>لا تُوزَّع الوجبات على مورد؛ اختر كفيلًا أو متبرعًا.</value>
   </data>
 </root>

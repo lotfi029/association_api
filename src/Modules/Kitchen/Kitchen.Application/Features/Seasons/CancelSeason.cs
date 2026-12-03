@@ -8,7 +8,6 @@ using Kitchen.Contracts.Seasons;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Lines;
-using Kitchen.Domain.Planning;
 using Kitchen.Domain.Seasons;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
@@ -60,24 +59,7 @@ internal sealed class CancelSeasonHandler(
             return cancelled;
         }
 
-        DateOnly today = OrganizationCalendar.Today(time);
         DateTime now = time.GetUtcNow().UtcDateTime;
-        List<OperationalPlan> plans = await db.OperationalPlans.ApplyKitchenScope(kitchenContext)
-            .Where(p => p.SeasonId == season.Id && p.Status != OperationalPlanStatus.Completed && p.Status != OperationalPlanStatus.Closed
-                && p.Status != OperationalPlanStatus.Cancelled)
-            .ToListAsync(ct);
-        foreach (OperationalPlan plan in plans)
-        {
-            OperationalPlanStatus from = plan.Status;
-            Result planCancelled = plan.Cancel(command.Reason, 0, today);
-            if (planCancelled.IsFailure)
-            {
-                return planCancelled;
-            }
-
-            db.OperationalPlanHistory.Add(OperationalPlanHistory.Record(plan.Id, from, plan.Status, "season cancelled", null, now));
-        }
-
         List<ProductionLine> lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext)
             .Where(l => l.SeasonId == season.Id && l.Status != ProductionLineStatus.Cancelled && l.Status != ProductionLineStatus.Produced
                 && l.Status != ProductionLineStatus.ClosedShort)

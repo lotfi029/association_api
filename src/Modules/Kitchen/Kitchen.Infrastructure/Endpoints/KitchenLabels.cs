@@ -19,35 +19,7 @@ internal static class KitchenLabels
         ["Cancelled"] = "ملغى",
     };
 
-    private static readonly Dictionary<string, string> PlanStatus = new()
-    {
-        ["Draft"] = "مسودة",
-        ["Approved"] = "معتمدة",
-        ["InProgress"] = "قيد التنفيذ",
-        ["Completed"] = "مكتمل",
-        ["Closed"] = "مغلق",
-        ["Cancelled"] = "ملغاة",
-    };
-
-    private static readonly Dictionary<string, string> MissedReasonAr = new()
-    {
-        ["PeriodEnded"] = "انتهت الفترة",
-        ["MaterialsShortage"] = "نقص المواد",
-        ["PurchaseDelay"] = "تأخر الشراء",
-        ["StaffShortage"] = "نقص العاملين",
-        ["KitchenProblem"] = "مشكلة في المطبخ",
-        ["FewerBeneficiaries"] = "مستفيدون أقل",
-        ["SponsorChange"] = "تغيير من الراعي",
-        ["SeasonEnded"] = "انتهى الموسم",
-        ["Other"] = "أخرى",
-    };
-
-    /// <summary>KW2: the missed reason as server-written history text (twin of web `kitchenMissedReason`).</summary>
-    public static string Missed(string reason) => MissedReasonAr.GetValueOrDefault(reason, reason);
-
     public static string Line(string status) => LineStatus.GetValueOrDefault(status, status);
-
-    public static string Plan(string status) => PlanStatus.GetValueOrDefault(status, status);
 
     // KH: the kitchen home - the spend parts and the insight / decision sentences. Twins of web `util/enum-labels.ts`
     // (`kitchenSpendKind`) and the home page's copy; a word changed here changes there.
@@ -85,6 +57,10 @@ internal static class KitchenLabels
     public const string DecisionExtraDetail = "الطلب {0} على البند {1}: {2}.";
     public const string DecisionFundLowTitle = "رصيد صندوق المطبخ منخفض";
     public const string DecisionFundLowDetail = "الرصيد {0} ج.م يكفي {1} يومًا بمتوسط الصرف الحالي. هل تطلب تمويلًا؟";
+    public const string DecisionFundEmptyDetail = "الرصيد {0} ج.م ولا يكفي لأي صرف جديد. هل تطلب تمويلًا؟";
+    public const string DecisionFundNoSpendDetail = "الرصيد {0} ج.م ولم يُصرف منه شيء بعد.";
+    public const string DecisionSeasonEndedTitle = "موسم انتهت مدته ولم يُغلق";
+    public const string DecisionSeasonEndedDetail = "انتهت مدة الموسم «{0}» في {1} وما زال نشطًا. راجعه وأغلقه من «الإعداد والسجلات».";
     public const string DecisionLineFinishTitle = "بند أُنتج ولم يُنهَ";
     public const string DecisionWithinHours = "خلال {0} ساعة";
     public const string DecisionLineFinishDetail = "البند {0} ({1}) قيد الإنتاج منذ {2}. هل انتهى الإنتاج؟";

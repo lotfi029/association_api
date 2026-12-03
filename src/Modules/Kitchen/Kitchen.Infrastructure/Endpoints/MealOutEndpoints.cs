@@ -29,8 +29,8 @@ internal sealed class MealOutEndpoints : IEndpoint
             .RequirePermission(KitchenPermissions.Stock.View);
 
         k.MapGet("/meal-distributions", async (IQueryHandler<GetMealDistributionsQuery, IReadOnlyList<MealDistributionSummary>> handler, CancellationToken ct,
-            Guid? kitchenId = null, string? status = null, string? mode = null) =>
-            (await handler.HandleAsync(new GetMealDistributionsQuery(kitchenId, status, mode), ct)).Match(Results.Ok, r => r.ToProblem()))
+            Guid? kitchenId = null, string? status = null, string? mode = null, Guid? supplierId = null) =>
+            (await handler.HandleAsync(new GetMealDistributionsQuery(kitchenId, status, mode, supplierId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.MealDistributions.View);
         k.MapGet("/meal-distributions/{id:guid}", async (Guid id, IQueryHandler<GetMealDistributionQuery, MealDistributionSummary> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetMealDistributionQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))

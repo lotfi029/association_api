@@ -2,6 +2,7 @@ using System.Globalization;
 using BuildingBlocks;
 using BuildingBlocks.Documents;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Web.Csv;
 using Finance.Contracts.Funds;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
@@ -80,6 +81,11 @@ internal sealed class GetKitchenDecisionsHandler(
         if (currentUser.HasPermission(KitchenPermissions.Production.Produce))
         {
             rows.AddRange(await LinesToFinishAsync(kitchen, now, ct));
+        }
+
+        if (currentUser.HasPermission(KitchenPermissions.Seasons.Manage))
+        {
+            rows.AddRange(await SeasonsEndedAsync(kitchen, today, ct));
         }
 
         List<KitchenDecision> items = [.. rows.OrderBy(r => HomeInsights.Rank(r.Decision.Severity)).ThenBy(r => r.Since).ThenBy(r => r.Decision.Key, StringComparer.Ordinal)
@@ -206,8 +212,28 @@ internal sealed class GetKitchenDecisionsHandler(
 
         return [new Row(new KitchenDecision(
             "FundLow", fund.Balance <= 0 ? "Danger" : "Warning", KitchenLabels.DecisionFundLowTitle,
-            F(KitchenLabels.DecisionFundLowDetail, N(fund.Balance), fund.DaysOfCover is { } d ? N(d) : "0"),
+            FundDetail(fund),
             $"FundLow:{fund.FundId}:{(fund.Balance <= 0 ? "empty" : "low")}", kitchen, fund.FundId, null, ["openFund"]), DateTime.MinValue)];
+    }
+
+    /// <summary>KH-FIX: no "0 days" when nothing was spent yet - an empty fund says it can't pay, an unspent one says so.</summary>
+    private static string FundDetail(KitchenHomeFund fund) =>
+        fund.Balance <= 0 ? F(KitchenLabels.DecisionFundEmptyDetail, N(fund.Balance))
+        : fund.DaysOfCover is { } d ? F(KitchenLabels.DecisionFundLowDetail, N(fund.Balance), N(d))
+        : F(KitchenLabels.DecisionFundNoSpendDetail, N(fund.Balance));
+
+    /// <summary>KH-FIX: an Active season whose end date has passed - closing it is the owner's decision, so the home only
+    /// says so (Warning; Danger after 14 days).</summary>
+    private async Task<IEnumerable<Row>> SeasonsEndedAsync(Guid? kitchen, DateOnly today, CancellationToken ct)
+    {
+        var seasons = await db.Seasons.ApplyKitchenScope(kitchenContext).AsNoTracking()
+            .Where(s => (kitchen == null || s.KitchenId == kitchen) && s.Status == SeasonStatus.Active && s.EndDate < today)
+            .Select(s => new { s.Id, s.Code, s.NameAr, s.KitchenId, s.EndDate })
+            .ToListAsync(ct);
+        return seasons.Select(s => new Row(new KitchenDecision(
+            "SeasonEnded", today.DayNumber - s.EndDate.DayNumber > 14 ? "Danger" : "Warning", KitchenLabels.DecisionSeasonEndedTitle,
+            F(KitchenLabels.DecisionSeasonEndedDetail, s.NameAr, CsvFormat.Date(s.EndDate)),
+            $"SeasonEnded:{s.Id}", s.KitchenId, s.Id, s.Code, ["openSeason"]), s.EndDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)));
     }
 
     /// <summary>Lines in production for more than 2 hours - did the cooking finish? Warning after a day.</summary>

@@ -25,6 +25,13 @@ internal static class MealDistributionErrors
     public static readonly Error BeneficiaryNotFound = Error.BadRequest("MealDistribution.BeneficiaryNotFound", "Beneficiary was not found.");
     public static readonly Error BeneficiaryInactive = Error.Conflict("MealDistribution.BeneficiaryInactive", "This beneficiary is inactive.");
 
+    // MSP: meals to a sponsor - one donor per line, Sponsor mode only.
+    public static readonly Error SponsorRequired = Error.BadRequest("MealDistribution.SponsorRequired", "A sponsor is required for a line on a Sponsor-mode distribution.");
+    public static readonly Error SponsorNotAllowed = Error.BadRequest("MealDistribution.SponsorNotAllowed", "A sponsor is allowed only on a Sponsor-mode distribution.");
+    public static readonly Error SponsorNotFound = Error.BadRequest("MealDistribution.SponsorNotFound", "Sponsor was not found.");
+    public static readonly Error SponsorInactive = Error.Conflict("MealDistribution.SponsorInactive", "This sponsor is inactive.");
+    public static readonly Error SponsorIsVendor = Error.Conflict("MealDistribution.SponsorIsVendor", "A vendor can't receive meals; choose a sponsor or donor.");
+
     /// <summary>Parameterized - names every meal that came up short, all-or-nothing. An Error.Args
     /// template with a resx entry (RV6, INV-F12).</summary>
     /// KV2-K8: the meals are named (never ids on screen, R1).

@@ -51,8 +51,6 @@ REVOKE UPDATE, DELETE ON inv."LendingPeriodChanges" FROM ams_app;
 REVOKE UPDATE, DELETE ON kit."MealTransactions" FROM ams_app;
 REVOKE UPDATE, DELETE ON kit."ProductionExtraStatusHistory" FROM ams_app;
 REVOKE UPDATE, DELETE ON kit."ProductionLineStatusHistory" FROM ams_app;
-REVOKE UPDATE, DELETE ON kit."OperationalPlanHistory" FROM ams_app;
-REVOKE UPDATE, DELETE ON kit."SeasonMealPlanHistory" FROM ams_app;
 REVOKE UPDATE, DELETE ON kit."DeletionLog" FROM ams_app;
 GRANT EXECUTE ON FUNCTION kit.purge_rows(text, uuid[]) TO ams_app;
 

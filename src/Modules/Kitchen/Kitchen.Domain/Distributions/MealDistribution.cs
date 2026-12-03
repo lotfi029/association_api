@@ -21,7 +21,6 @@ internal sealed class MealDistribution : Entity, IAuditable, IKitchenScoped
     public Guid KitchenId { get; private set; }
     public Guid SeasonId { get; private set; }
     public MealDistributionMode Mode { get; private set; }
-    public MealDistributionMethod Method { get; private set; }
     public Guid? DestinationId { get; private set; }
     public string? DestinationNameCopy { get; private set; }
     public string? RecipientNote { get; private set; }
@@ -37,7 +36,7 @@ internal sealed class MealDistribution : Entity, IAuditable, IKitchenScoped
     public DateTime? DispatchedAtUtc { get; private set; }
 
     public static Result<MealDistribution> Create(
-        string number, Guid kitchenId, Guid seasonId, MealDistributionMode mode, MealDistributionMethod method, Guid? destinationId,
+        string number, Guid kitchenId, Guid seasonId, MealDistributionMode mode, Guid? destinationId,
         string? destinationName, string? recipientNote, DateOnly plannedDate, Guid? employeeId)
     {
         if (DomainErrors.Blank(number))
@@ -50,7 +49,7 @@ internal sealed class MealDistribution : Entity, IAuditable, IKitchenScoped
             return DomainErrors.IdRequired;
         }
 
-        if (!Enum.IsDefined(mode) || !Enum.IsDefined(method))
+        if (!Enum.IsDefined(mode))
         {
             return DomainErrors.ValueInvalid;
         }
@@ -71,7 +70,6 @@ internal sealed class MealDistribution : Entity, IAuditable, IKitchenScoped
             KitchenId = kitchenId,
             SeasonId = seasonId,
             Mode = mode,
-            Method = method,
             DestinationId = mode == MealDistributionMode.Destination ? destinationId : null,
             DestinationNameCopy = mode == MealDistributionMode.Destination ? destinationName : null,
             RecipientNote = string.IsNullOrWhiteSpace(recipientNote) ? null : recipientNote.Trim(),
@@ -81,7 +79,7 @@ internal sealed class MealDistribution : Entity, IAuditable, IKitchenScoped
         };
     }
 
-    public Result UpdateDraft(DateOnly plannedDate, string? recipientNote, MealDistributionMethod method)
+    public Result UpdateDraft(DateOnly plannedDate, string? recipientNote)
     {
         if (Status != MealDistributionStatus.Draft)
         {
@@ -89,7 +87,6 @@ internal sealed class MealDistribution : Entity, IAuditable, IKitchenScoped
         }
 
         PlannedDate = plannedDate;
-        Method = method;
         RecipientNote = string.IsNullOrWhiteSpace(recipientNote) ? null : recipientNote.Trim();
         return Result.Success();
     }
@@ -167,12 +164,15 @@ internal sealed class MealDistributionLine : Entity
     public Guid DistributionId { get; private set; }
     public Guid MealId { get; private set; }
     public Guid? FamilyId { get; private set; }
+
+    /// <summary>MSP: the donor who receives this line (Sponsor mode only).</summary>
+    public Guid? SupplierId { get; private set; }
     public int RequestedQty { get; private set; }
     public int DispatchedQty { get; private set; }
     public int? DeliveredQty { get; private set; }
     public Guid? OverrideBatchId { get; private set; }
 
-    public static Result<MealDistributionLine> Create(Guid distributionId, Guid mealId, Guid? familyId, int requestedQty, Guid? overrideBatchId)
+    public static Result<MealDistributionLine> Create(Guid distributionId, Guid mealId, Guid? familyId, Guid? supplierId, int requestedQty, Guid? overrideBatchId)
     {
         if (distributionId == Guid.Empty || mealId == Guid.Empty)
         {
@@ -181,7 +181,7 @@ internal sealed class MealDistributionLine : Entity
 
         return requestedQty <= 0
             ? MealDistributionErrors.QuantityMustBePositive
-            : new MealDistributionLine { DistributionId = distributionId, MealId = mealId, FamilyId = familyId, RequestedQty = requestedQty, OverrideBatchId = overrideBatchId };
+            : new MealDistributionLine { DistributionId = distributionId, MealId = mealId, FamilyId = familyId, SupplierId = supplierId, RequestedQty = requestedQty, OverrideBatchId = overrideBatchId };
     }
 
     public void SetDispatched(int qty) => DispatchedQty = qty;

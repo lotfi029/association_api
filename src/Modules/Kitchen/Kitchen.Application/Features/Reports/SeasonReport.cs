@@ -2,10 +2,8 @@ using System.Text.Json;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using Inventory.Contracts.Kitchen;
-using Kitchen.Application.Features.Planning;
 using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
-using Kitchen.Contracts.Planning;
 using Kitchen.Contracts.Reports;
 using Kitchen.Contracts.Seasons;
 using Kitchen.Domain.Enums;
@@ -22,7 +20,7 @@ using Suppliers.Contracts;
 namespace Kitchen.Application.Features.Reports;
 
 /// <summary>
-/// KV2-K10 (R2 / RP-10 + RP-15): the season report - planning (targets, achievement, missed by reason), production, meals out,
+/// KV2-K10 (R2 / RP-10 + RP-15): the season report - production, meals out,
 /// the materials reconciliation and the sponsors. One builder: the live read, the close freeze and the stale rebuild all use it.
 /// The stored snapshot holds every figure (money included); <see cref="Redact"/> hides money on read for a caller without
 /// Kitchen.Costing.View (FIX-2 D2: redaction on read, never in a stored snapshot).
@@ -40,11 +38,6 @@ internal sealed class SeasonReportBuilder(KitchenDbContext db, IKitchenContext k
         }
 
         string? kitchenName = await db.Kitchens.AsNoTracking().Where(k => k.Id == season.KitchenId).Select(k => k.NameAr).FirstOrDefaultAsync(ct);
-        IReadOnlyList<MealPlanRow> mealPlans = await new PlanningReader(db, kitchenContext)
-            .MealPlansAsync(db.SeasonMealPlans.ApplyKitchenScope(kitchenContext).Where(m => m.SeasonId == season.Id), ct);
-        List<MealPlanSummary> plans = [.. mealPlans.Select(r => r.MealPlan).OrderBy(m => m.MealNameAr, StringComparer.Ordinal).ThenBy(m => m.Id)];
-        List<MissedByReason> missed = [.. plans.SelectMany(p => p.Figures.MissedByReason).GroupBy(m => m.Reason)
-            .Select(g => new MissedByReason(g.Key, g.Sum(m => m.Missed))).OrderBy(m => m.Reason, StringComparer.Ordinal)];
 
         List<ProductionLine> lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking()
             .Where(l => l.SeasonId == season.Id && (l.Status != ProductionLineStatus.Cancelled || l.RunCount > 0)).ToListAsync(ct);
@@ -87,7 +80,7 @@ internal sealed class SeasonReportBuilder(KitchenDbContext db, IKitchenContext k
 
         return new SeasonReport(
             season.Id, season.Code, season.NameAr, season.KitchenId, kitchenName, season.Status.ToString(), season.StartDate, season.EndDate, season.ClosedAtUtc,
-            season.CarryOverToSeasonId, PlanTotals.Of([.. plans.Select(p => p.Figures)]), plans, missed,
+            season.CarryOverToSeasonId,
             new SeasonReportProduction(
                 lines.Count, runs, lines.Where(l => l.Status != ProductionLineStatus.Cancelled).Sum(l => l.PlannedServings), produced, decimal.Round(cost, 2),
                 LineMoneyReader.PerServing(cost, produced), decimal.Round(money.Values.Sum(m => m.Waste), 2), decimal.Round(transitLoss, 2),
@@ -180,11 +173,6 @@ internal static class KitchenDashboardBuilder
             .Select(g => new { Status = g.Key, Count = g.Count(), Planned = g.Sum(l => l.PlannedServings), Produced = g.Sum(l => l.ProducedServings) }).ToListAsync(ct);
         int producedToday = await db.ProductionRuns.ApplyKitchenScope(kitchenContext)
             .Where(r => (kitchen == null || r.KitchenId == kitchen) && r.EndAtUtc >= dayStart && r.EndAtUtc < dayEnd).SumAsync(r => (int?)r.Servings, ct) ?? 0;
-        int missed = await db.OperationalPlans.ApplyKitchenScope(kitchenContext)
-            .Where(p => seasons.Contains(p.SeasonId) && (kitchen == null || p.KitchenId == kitchen)).SumAsync(p => p.MissedQty, ct) ?? 0;
-        int plansEnding = await db.OperationalPlans.ApplyKitchenScope(kitchenContext)
-            .CountAsync(p => (kitchen == null || p.KitchenId == kitchen) && seasons.Contains(p.SeasonId) && (p.Status == OperationalPlanStatus.Approved || p.Status == OperationalPlanStatus.InProgress)
-                && p.ToDate >= today && p.ToDate <= today.AddDays(3), ct);
         var onHand = await db.MealBatches.ApplyKitchenScope(kitchenContext)
             .Where(b => b.RemainingQty > 0 && (kitchen == null || b.KitchenId == kitchen))
             .Select(b => new { b.RemainingQty, b.UseByUtc }).ToListAsync(ct);
@@ -216,9 +204,9 @@ internal static class KitchenDashboardBuilder
 
         return new KitchenDashboard(
             kitchen, seasons.Count, [.. byStatus.OrderBy(s => s.Status).Select(s => new KitchenDashboardLineCount(s.Status.ToString(), s.Count))], producedToday,
-            seasonProduced, byStatus.Where(s => s.Status != ProductionLineStatus.Cancelled).Sum(s => s.Planned), missed,
+            seasonProduced, byStatus.Where(s => s.Status != ProductionLineStatus.Cancelled).Sum(s => s.Planned),
             onHand.Where(b => b.UseByUtc > now).Sum(b => b.RemainingQty), onHand.Count(b => b.UseByUtc > now && b.UseByUtc <= now.AddHours(24)),
-            onHand.Where(b => b.UseByUtc <= now).Sum(b => b.RemainingQty), openRequests, transfersToReceive, openDistributions, pendingExtras, plansEnding,
+            onHand.Where(b => b.UseByUtc <= now).Sum(b => b.RemainingQty), openRequests, transfersToReceive, openDistributions, pendingExtras,
             seasonCost is { } c ? decimal.Round(c, 2) : null, seasonCost is { } sc ? LineMoneyReader.PerServing(sc, seasonProduced) : null,
             plannedToday, (int)Math.Max(0, distributedToday));
     }

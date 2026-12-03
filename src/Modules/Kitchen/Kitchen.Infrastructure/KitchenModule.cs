@@ -32,6 +32,7 @@ internal sealed class KitchenModule : IModule
         services.AddScoped<IKitchenContext, KitchenContext>();
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyUsageProbe, Beneficiaries.KitchenFamilyUsageProbe>(); // BS-A4
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyRestructureBlockerProbe, Beneficiaries.KitchenFamilyRestructureBlockerProbe>(); // FAM-A4
+        services.AddScoped<global::Suppliers.Contracts.ISupplierUsageProbe, Distributions.KitchenSupplierUsageProbe>(); // MSP
         services.AddScoped<IKitchenDirectory, KitchenDirectory>();
         // DA-2 / DA-3 (association_web design v2): Kitchen's part of the global search and the recent activity feed.
         services.AddScoped<IGlobalSearchSource, Discovery.KitchenSearchSource>();

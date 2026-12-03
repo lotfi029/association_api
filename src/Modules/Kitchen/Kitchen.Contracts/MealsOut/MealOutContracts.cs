@@ -2,7 +2,7 @@ using BuildingBlocks.Messaging;
 
 namespace Kitchen.Contracts.MealsOut;
 
-// KV2-K8 (BRD §13, §14): ready meals (one batch per run), meal distributions (Beneficiaries / Destination / Bulk; Draft → Approved
+// KV2-K8 (BRD §13, §14): ready meals (one batch per run), meal distributions (Beneficiaries / Destination / Bulk / Sponsor; Draft → Approved
 // → Dispatched → Delivered, or Cancelled) and meal waste.
 
 /// <summary>MB-2/MB-8: produced = distributed + wasted + remaining; status Available / Expired / Depleted.</summary>
@@ -15,12 +15,14 @@ public sealed record GetMealBatchesQuery(Guid? KitchenId, Guid? MealId, Guid? Li
 
 public sealed record GetMealBatchQuery(Guid Id) : IQuery<MealBatchSummary>;
 
-public sealed record NewMealDistributionLine(Guid MealId, Guid? FamilyId, int Quantity, Guid? OverrideBatchId);
+/// <summary>MSP: <c>SupplierId</c> is the donor who receives the line (Sponsor mode only, never a vendor).</summary>
+public sealed record NewMealDistributionLine(Guid MealId, Guid? FamilyId, int Quantity, Guid? OverrideBatchId, Guid? SupplierId = null);
 
-/// <summary>MD-2/MD-4: kitchen + season (default: the kitchen's Active one), mode, method, the destination (Destination mode) or a
-/// recipient note (Bulk), the planned date and the lines.</summary>
+/// <summary>MD-2/MD-4: kitchen + season (default: the kitchen's Active one), mode, the destination (Destination mode) or a
+/// recipient note (Bulk), the planned date and the lines. MSP: the old «الطريقة» (method) is gone - a client that still sends it is
+/// ignored.</summary>
 public sealed record CreateMealDistributionCommand(
-    Guid KitchenId, Guid? SeasonId, string Mode, string Method, Guid? DestinationId, string? RecipientNote, DateOnly PlannedDate,
+    Guid KitchenId, Guid? SeasonId, string Mode, Guid? DestinationId, string? RecipientNote, DateOnly PlannedDate,
     IReadOnlyList<NewMealDistributionLine> Lines) : ICommand<Guid>;
 
 public sealed record ApproveMealDistributionCommand(Guid Id) : ICommand;
@@ -45,16 +47,17 @@ public sealed record MealDistributionReason(string? Reason);
 
 public sealed record MealDistributionLineItem(
     Guid Id, Guid MealId, string? MealNameAr, Guid? FamilyId, int Requested, int Dispatched, int? Delivered, Guid? OverrideBatchId,
-    IReadOnlyList<MealAllocationItem> Allocations);
+    IReadOnlyList<MealAllocationItem> Allocations, Guid? SupplierId = null, string? SupplierNameAr = null);
 
 public sealed record MealAllocationItem(Guid BatchId, string? BatchNumber, int Qty);
 
 public sealed record MealDistributionSummary(
-    Guid Id, string Number, Guid KitchenId, Guid SeasonId, string Mode, string Method, Guid? DestinationId, string? DestinationNameAr, string? RecipientNote,
+    Guid Id, string Number, Guid KitchenId, Guid SeasonId, string Mode, Guid? DestinationId, string? DestinationNameAr, string? RecipientNote,
     DateOnly PlannedDate, DateOnly? ActualDate, string Status, string? ReceiverName, string? ShortfallReason, string? CancelReason, DateTime? DispatchedAtUtc,
     int Requested, int Dispatched, int? Delivered, IReadOnlyList<MealDistributionLineItem> Lines, string? ProofFileName);
 
-public sealed record GetMealDistributionsQuery(Guid? KitchenId, string? Status, string? Mode) : IQuery<IReadOnlyList<MealDistributionSummary>>;
+/// <summary>MSP: <c>SupplierId</c> = the distributions with a line for that sponsor.</summary>
+public sealed record GetMealDistributionsQuery(Guid? KitchenId, string? Status, string? Mode, Guid? SupplierId = null) : IQuery<IReadOnlyList<MealDistributionSummary>>;
 
 public sealed record GetMealDistributionQuery(Guid Id) : IQuery<MealDistributionSummary>;
 

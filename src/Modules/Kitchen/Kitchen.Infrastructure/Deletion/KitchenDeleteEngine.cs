@@ -9,7 +9,6 @@ using Kitchen.Domain.Errors;
 using Kitchen.Domain.Lines;
 using Kitchen.Infrastructure.Access;
 using Kitchen.Infrastructure.Lines;
-using Kitchen.Infrastructure.Planning;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using SharedKernel;
@@ -24,7 +23,7 @@ internal sealed record DeleteOutcome(DeletionLog Log, IReadOnlyList<Guid> Refree
 /// Execute (one transaction, under the caller's kitchen-row and readiness locks; the other kitchens of the plan are locked here in id
 /// order): re-plan and compare the token → blockers → JSON snapshot of every row → cancel the V3 documents (stock coming back first)
 /// → servings back to their batches → rows deleted leaves first (<c>kit.purge_rows</c> for the insert-only tables) → recalculation
-/// (lines' produced and status, plan figures via <see cref="PlanEvaluator"/>, readiness, season snapshots stale) → <see cref="DeletionLog"/>.
+/// (lines' produced and status, readiness, season snapshots stale) → <see cref="DeletionLog"/>.
 /// Inventory ledger rows are never deleted - the documents are cancelled (exact reversals at the original rates).
 /// <para><b>AMS0002 (Kitchen non-handler list):</b> runs only for a root the caller loaded through its kitchen gate.</para>
 /// </summary>
@@ -40,11 +39,6 @@ internal static class KitchenDeleteEngine
         if (plan.RecalcLines.Count > 0)
         {
             recalc.Add("LineMaterialsAndProduced");
-        }
-
-        if (plan.RecalcPlans.Count > 0 || plan.UnplanLines.Count > 0)
-        {
-            recalc.Add("PlanFigures");
         }
 
         if (plan.Kitchens.Count > 0)
@@ -145,10 +139,8 @@ internal static class KitchenDeleteEngine
             await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE kit.\"MealBatches\" SET \"RemainingQty\" = \"RemainingQty\" + {qty} WHERE \"Id\" = {batch}", ct);
         }
 
-        await UpdateAsync(db, "ProductionLines", "\"OperationalPlanId\" = NULL", "Id", plan.UnplanLines, ct);
         await UpdateAsync(db, "MealDistributions", "\"DestinationId\" = NULL", "DestinationId", plan.ClearDestinations, ct);
         await UpdateAsync(db, "Meals", "\"CategoryId\" = NULL", "CategoryId", plan.ClearCategories, ct);
-        await UpdateAsync(db, "SeasonMealPlans", "\"Target\" = NULL, \"IsAuto\" = true", "Id", plan.ResetMealPlans, ct);
 
         foreach (string table in DeletePlan.Order)
         {
@@ -181,7 +173,6 @@ internal static class KitchenDeleteEngine
         db.ChangeTracker.Clear();
         List<Guid> refreeze = await RecalculateLinesAsync(db, plan, ct);
         await db.SaveChangesAsync(ct);
-        await PlanEvaluator.ReevaluateAsync(db, [.. plan.RecalcPlans.Where(p => !plan.Has("OperationalPlans", p))], employeeId, nowUtc, ct);
         await db.Database.ExecuteSqlRawAsync(
             "UPDATE kit.\"SeasonReportSnapshots\" SET \"IsStale\" = true WHERE \"SeasonId\" = ANY(@p0)", [Ids(plan.Seasons)], ct);
         await db.SaveChangesAsync(ct);

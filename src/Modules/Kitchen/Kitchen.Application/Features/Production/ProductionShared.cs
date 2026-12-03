@@ -1,5 +1,4 @@
 using BuildingBlocks;
-using Kitchen.Application.Features.Planning;
 using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
@@ -8,11 +7,9 @@ using Kitchen.Domain.Errors;
 using Kitchen.Domain.Lines;
 using Kitchen.Domain.Masters;
 using Kitchen.Domain.Meals;
-using Kitchen.Domain.Planning;
 using Kitchen.Domain.Seasons;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
-using Kitchen.Infrastructure.Planning;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -106,7 +103,7 @@ internal static class ProductionRules
 
         string number = await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct);
         Result<ProductionLine> line = ProductionLine.Create(
-            number, request, input.MealId, null, null, input.SponsorSupplierId, recipe.Value, input.Servings, input.PlannedDate, input.NameAr);
+            number, request, input.MealId, input.SponsorSupplierId, recipe.Value, input.Servings, input.PlannedDate, input.NameAr);
         if (line.IsSuccess)
         {
             db.ProductionLines.Add(line.Value!);
@@ -119,7 +116,7 @@ internal static class ProductionRules
     public static Guid? Employee(ICurrentUser user) => Guid.TryParse(user.UserId, out Guid id) ? id : null;
 }
 
-/// <summary>KV2-K6: the line rows of the reads (meal, plan and recipe names in a fixed number of queries).</summary>
+/// <summary>KV2-K6: the line rows of the reads (meal and recipe names in a fixed number of queries).</summary>
 internal static class ProductionReads
 {
     public static async Task<List<ProductionLineSummary>> LinesAsync(
@@ -127,17 +124,14 @@ internal static class ProductionReads
     {
         List<ProductionLine> rows = await lines.AsNoTracking().OrderBy(l => l.PlannedDate).ThenBy(l => l.Number).ToListAsync(ct);
         List<Guid> meals = [.. rows.Select(l => l.MealId).Distinct()];
-        List<Guid> plans = [.. rows.Where(l => l.OperationalPlanId != null).Select(l => l.OperationalPlanId!.Value).Distinct()];
         List<Guid> versions = [.. rows.Select(l => l.RecipeVersionId).Distinct()];
         Dictionary<Guid, string> mealNames = await db.Meals.AsNoTracking().Where(m => meals.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
-        Dictionary<Guid, string> planNumbers = await db.OperationalPlans.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(p => plans.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.Number, ct);
         Dictionary<Guid, string> codes = await db.RecipeVersions.AsNoTracking().Where(v => versions.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Code, ct);
         List<Guid> requestIds = [.. rows.Select(l => l.RequestId).Distinct()];
         Dictionary<Guid, string> requestNames = await db.ProductionRequests.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(r => requestIds.Contains(r.Id))
             .ToDictionaryAsync(r => r.Id, r => r.NameAr, ct);
         return [.. rows.Select(l => new ProductionLineSummary(
-            l.Id, l.Number, l.RequestId, l.MealId, mealNames.GetValueOrDefault(l.MealId), l.MealPlanId, l.OperationalPlanId,
-            l.OperationalPlanId is { } p ? planNumbers.GetValueOrDefault(p) : null, l.SponsorSupplierId, l.RecipeVersionId, codes.GetValueOrDefault(l.RecipeVersionId),
+            l.Id, l.Number, l.RequestId, l.MealId, mealNames.GetValueOrDefault(l.MealId), l.SponsorSupplierId, l.RecipeVersionId, codes.GetValueOrDefault(l.RecipeVersionId),
             l.PlannedServings, l.ProducedServings, l.OpenServings, l.PlannedDate, LineStatusView.Display(l.Status).ToString(), l.ClosedReason, l.EstCost, l.EstPerServing, l.EstReadyDate,
             l.ApprovedAtUtc, l.RunCount, l.NameAr, requestNames.GetValueOrDefault(l.RequestId), l.Status.ToString(),
             LineStatusView.IsShort(l.Status, l.ProducedServings, l.PlannedServings)))];

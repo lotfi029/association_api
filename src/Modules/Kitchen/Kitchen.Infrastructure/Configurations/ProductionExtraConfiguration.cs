@@ -1,7 +1,6 @@
 using BuildingBlocks;
 using Kitchen.Domain.Kitchens;
 using Kitchen.Domain.Meals;
-using Kitchen.Domain.Planning;
 using Kitchen.Domain.Production;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -48,10 +47,9 @@ internal sealed class ProductionExtraConfiguration : IEntityTypeConfiguration<Pr
         builder.Property(e => e.EstimatedUnitValue).HasPrecision(18, 4);
         builder.Property(e => e.EstimatedValue).HasPrecision(18, 2);
 
-        // KV2: an extra belongs to a production LINE (was an order); PlanId is the line's operational plan, no FK.
+        // KV2: an extra belongs to a production LINE (was an order).
         builder.HasOne<Kitchen.Domain.Lines.ProductionLine>().WithMany().HasForeignKey(e => e.ProductionLineId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(e => e.ProductionLineId);
-        builder.HasIndex(e => e.PlanId);
         builder.HasOne<Meal>().WithMany().HasForeignKey(e => e.MealId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(e => new { e.MealId, e.ProductId });
         // KX-A2: MaterialRequestId is a POINTER to the extra's live request, not a foreign key - the request already points
