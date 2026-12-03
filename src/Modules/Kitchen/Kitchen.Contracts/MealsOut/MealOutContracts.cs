@@ -9,7 +9,7 @@ namespace Kitchen.Contracts.MealsOut;
 public sealed record MealBatchSummary(
     Guid Id, string Number, Guid KitchenId, Guid SeasonId, Guid MealId, string? MealNameAr, Guid LineId, string? LineNumber, Guid RequestId,
     Guid? SponsorSupplierId, DateTime ProducedAtUtc, DateTime UseByUtc, int Produced, int Distributed, int Wasted, int Remaining, decimal? UnitCost,
-    string Status, decimal HoursLeft);
+    string Status, decimal HoursLeft, decimal? MaterialsUnitCost = null, decimal? OtherUnitCost = null);
 
 public sealed record GetMealBatchesQuery(Guid? KitchenId, Guid? MealId, Guid? LineId, string? Status, int? ExpiringWithinHours) : IQuery<IReadOnlyList<MealBatchSummary>>;
 

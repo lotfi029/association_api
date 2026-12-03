@@ -464,16 +464,20 @@ internal sealed class GetExpiryReportHandler(KitchenDbContext db, IKitchenContex
             .OrderBy(b => b.UseByUtc).ThenBy(b => b.Id).ToListAsync(ct);
         var losses = await db.MealWaste.ApplyKitchenScope(kitchenContext).AsNoTracking()
             .Where(w => w.Reason == MealWasteReason.Expired && (kitchen == null || w.KitchenId == kitchen) && (season == null || w.SeasonId == season))
-            .Join(db.MealBatches.Where(b => meal == null || b.MealId == meal), w => w.MealBatchId, b => b.Id, (w, b) => new { b.MealId, w.Quantity, b.UnitCost })
+            .Join(db.MealBatches.Where(b => meal == null || b.MealId == meal), w => w.MealBatchId, b => b.Id, (w, b) => new { b.MealId, w.Quantity, b.UnitCost, b.ProductionLineId })
             .ToListAsync(ct);
         Dictionary<Guid, string> meals = await ReportFilters.MealNamesAsync(db, batches.Select(b => b.MealId).Concat(losses.Select(l => l.MealId)), ct);
+        // Owner (2026-12-03): a batch is valued at its full cost - materials + the line's other costs per serving.
+        Dictionary<Guid, decimal> otherPer = cost
+            ? await LineOtherCosts.PerProducedServingAsync(db, [.. batches.Select(b => b.ProductionLineId).Concat(losses.Select(l => l.ProductionLineId))], ct)
+            : [];
         return new ExpiryReport(
             hours,
             [.. batches.Select(b => new ExpiryBatchRow(
                 b.Id, b.Number, b.MealId, meals.GetValueOrDefault(b.MealId), b.ProductionLineId, b.ProducedQty, b.RemainingQty, b.UseByUtc, b.UseByUtc <= now,
-                ReportFilters.Money(cost, b.UnitCost is { } u ? decimal.Round(u * b.RemainingQty, 2) : null)))],
+                ReportFilters.Money(cost, LineOtherCosts.BatchUnitCost(b.UnitCost, otherPer.GetValueOrDefault(b.ProductionLineId)) is { } u ? decimal.Round(u * b.RemainingQty, 2) : null)))],
             [.. losses.GroupBy(l => l.MealId).Select(g => new ExpiryLossRow(
-                g.Key, meals.GetValueOrDefault(g.Key), g.Sum(l => l.Quantity), ReportFilters.Money(cost, decimal.Round(g.Sum(l => (l.UnitCost ?? 0) * l.Quantity), 2))))
+                g.Key, meals.GetValueOrDefault(g.Key), g.Sum(l => l.Quantity), ReportFilters.Money(cost, decimal.Round(g.Sum(l => (LineOtherCosts.BatchUnitCost(l.UnitCost, otherPer.GetValueOrDefault(l.ProductionLineId)) ?? 0) * l.Quantity), 2))))
                 .OrderBy(r => r.MealNameAr, StringComparer.Ordinal).ThenBy(r => r.MealId)]);
     }
 }

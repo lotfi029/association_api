@@ -122,5 +122,32 @@ export default async function koc(admin) {
     await api('POST', base, t, { lineId: null, nameAr: 'x', unitAmount: 1, quantity: 1, note: null }, [403]);
   });
 
+  await s.proof('KOC.7', 'the meal cost includes other costs everywhere: a line of 100 servings with 700 other costs shows actual = materials + 700 and per serving +7 on the card and on its meal batch', async () => {
+    const req = (await api('POST', '/api/kitchen/production-requests', admin, {
+      kitchenId: w.kitchenId, seasonId: null, sponsorSupplierId: null, requestedOn: null, periodFrom: null, periodTo: null, responsibleEmployeeId: null,
+      notes: 'KPROOF KOC.7', nameAr: `KPROOF تكلفة الوجبة ${w.t}`, lines: [{ ...line(m.lentilSoup.id, 100), plannedDate: addDays(0) }],
+    })).id;
+    await api('POST', `/api/kitchen/production-requests/${req}/approve?supply=false`, admin, {});
+    const soup = (await api('GET', `/api/kitchen/production-requests/${req}`, admin)).lines[0].id;
+    const mr = await api('POST', '/api/kitchen/dev/line-transfer', admin, { lineId: soup, sourceWarehouseId: w.main });
+    await api('POST', `/api/inventory/stock-transfers/${mr.transferDocumentId}/dispatch`, admin, {});
+    await api('POST', `/api/kitchen/transfers/${mr.transferDocumentId}/receive`, admin, { lines: null, shortfallReason: null });
+    await api('POST', `/api/kitchen/production-lines/${soup}/other-costs`, admin, { nameAr: 'عمالة', unitAmount: 700, quantity: 1, note: 'KPROOF' }, [201]);
+    const before = (await api('GET', `/api/kitchen/production-lines/${soup}/card`, admin)).cost;
+    eq(before.estTotalCost, Number(((before.estCost ?? 0) + 700).toFixed(2)), 'estimate total = materials estimate + 700');
+    await api('POST', `/api/kitchen/production-lines/${soup}/start`, admin, {});
+    await api('POST', `/api/kitchen/production-lines/${soup}/finish`, admin, { servings: 100, ingredients: null, notes: 'KPROOF' });
+    const c = (await api('GET', `/api/kitchen/production-lines/${soup}/card`, admin)).cost;
+    ok(c.actualCost !== null && c.actualCost > 0, 'materials have a value');
+    eq(c.totalCost, Number((c.actualCost + 700).toFixed(2)), 'total = materials + other');
+    eq(c.actualTotalPerServing, Number(((c.actualCost + 700) / 100).toFixed(2)), 'actual per serving includes other costs');
+    eq(c.totalPerServing, c.actualTotalPerServing, 'the headline per meal is the same figure');
+    eq(c.variance, Number((c.actualTotalPerServing - c.estTotalPerServing).toFixed(2)), 'variance compares totals per serving');
+    const [b] = await api('GET', `/api/kitchen/meal-batches?lineId=${soup}`, admin);
+    eq(b.otherUnitCost, 7, 'batch: other costs 700 ÷ 100');
+    eq(b.unitCost, Number((b.materialsUnitCost + 7).toFixed(4)), 'batch unit cost = materials + other per serving');
+    log(`  card ${c.actualCost} + 700 = ${c.totalCost} → ${c.actualTotalPerServing}/serving; batch ${b.materialsUnitCost} + 7 = ${b.unitCost}`);
+  });
+
   return s.results;
 }

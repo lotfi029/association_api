@@ -20406,3 +20406,13 @@ Proved live on the dev database:
 - GET/POST `/api/kitchens/{id}/staff`, `/api/kitchen/staff-dashboard`, `/api/kitchens/staff-candidates` → 410, replacedBy
   `/api/kitchens/mine`; a Cook with no staff row gets `/api/kitchens/mine` hasAll true and all 38 active kitchens.
 - kv2 runners kpw, koc, kn, kr (3/3, KR.5 retired), kw, kz, rv, kd pass; build `-warnaserror`, format-check, resx-check clean.
+
+## KMC — the meal cost includes other costs (2026-12-03)
+
+Line card: `EstTotalCost`, `EstTotalPerServing`, `ActualTotalPerServing` (materials + other); `Variance` compares the totals
+per serving. Meal batches: `UnitCost` = materials per serving + the line's other costs ÷ produced servings, on read
+(`MaterialsUnitCost`, `OtherUnitCost` beside it); expiry and meal-waste reports value batches the same way.
+
+Proof `kv2 koc` KOC.7 (fresh cloud database): a 100-serving soup line with a 700 other cost - card `460 + 700 = 1160 →
+11.6/serving`, batch `4.6 + 7 = 11.6`, variance = actual total − estimated total per serving. `koc` 7/7, `kpw` 5/5, `kn`
+4/4; build -warnaserror, format check, resx check clean.

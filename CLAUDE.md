@@ -6180,3 +6180,17 @@ Owner request (2026-12-03): every holder of a kitchen permission works in every 
 - **AMS0002:** Kitchen handler-class pragmas drop the staff handlers (Assign/Remove/GetEmployeeKitchens).
 - **Retired proofs** (`RETIRED_PROOFS`, `R_KST`): ks1 6, fix1 7, rv4 11, kx 42/49, japi 4.3, kv2-kw KW.9, kv2-kr KR.5; other
   proofs lost their staff setup lines and "another kitchen 404" checks.
+
+### KMC (the meal cost includes other costs everywhere)
+
+Owner request (2026-12-03): one «تكلفة الوجبة» card, and every meal cost includes the line's other costs. Proof `kv2 koc` KOC.7.
+
+- **The line card:** `LineCardCost` appends `EstTotalCost` (estimate + other), `EstTotalPerServing` (÷ planned) and
+  `ActualTotalPerServing` ((materials + other) ÷ produced); `Variance` = actual total per serving − estimated total per
+  serving. `ActualCost` / `EstCost` / `*PerServing` stay materials only.
+- **A meal batch's cost per serving is computed on read:** stored `MealBatch.UnitCost` (materials, recorded at finish) +
+  the line's other costs ÷ the line's produced servings (`LineOtherCosts.PerProducedServingAsync` / `BatchUnitCost`), so a
+  cost added later (labour) still counts. `MealBatchSummary` appends `MaterialsUnitCost`, `OtherUnitCost`. The expiry and
+  meal-waste reports value batches the same way. **A new read that values a meal batch uses `BatchUnitCost`.**
+- **AMS0002:** Kitchen non-handler list + one statement in `LineOtherCosts.PerProducedServingAsync` (produced servings of
+  line ids the caller read through `ApplyKitchenScope`).
