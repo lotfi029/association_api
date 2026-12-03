@@ -130,9 +130,6 @@ export default async function rv(admin) {
 
   await s.proof('RV2.7', 'a Cook (no Kitchen.Costing.View) sees no money on the kitchen\'s transfers', async () => {
     const cook = await roleOnlyUser(admin, 'Cook', 'kv2cook');
-    if (!(await api('GET', `/api/kitchens/${w.kitchenId}/staff`, admin)).some((x) => x.employeeId === cook.id)) {
-      await api('POST', `/api/kitchens/${w.kitchenId}/staff`, admin, { employeeId: cook.id }, [204]);
-    }
     const token = await userToken(admin, cook);
     const rows = await api('GET', `/api/kitchen/transfers?kitchenId=${w.kitchenId}`, token);
     const lines = rows.flatMap((r) => r.lines);

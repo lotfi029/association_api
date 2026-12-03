@@ -36,7 +36,8 @@ internal sealed class DeletePlan(string entity, Guid entityId)
 
     public Dictionary<string, HashSet<Guid>> Rows { get; } = [];
 
-    /// <summary>KitchenStaff has a composite key: its rows are deleted by kitchen id.</summary>
+    /// <summary>KitchenStaff has a composite key: its rows are deleted by kitchen id. KST: the table is unmapped but kept
+    /// (BR-007), so a kitchen delete still removes its old staff rows through raw SQL.</summary>
     public HashSet<Guid> StaffOfKitchens { get; } = [];
 
     public HashSet<Guid> InvDocs { get; } = [];

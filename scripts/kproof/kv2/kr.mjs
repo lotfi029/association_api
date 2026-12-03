@@ -82,15 +82,12 @@ export default async function kr(admin) {
     ok(b.body.expiringBatches.some((x) => x.remaining === 30 && x.mealNameAr), 'the 6-hour batch is expiring within 24 h');
   });
 
-  await s.proof('KR.4', 'board: money is null without Kitchen.Costing.View; a Cook of another kitchen sees none of these lines', async () => {
+  await s.proof('KR.4', 'board: money is null without Kitchen.Costing.View; a Cook sees the cards without money', async () => {
     const cook = await roleOnlyUser(admin, 'Cook', 'kv2krcook');
     const t = await userToken(admin, cook);
-    const b = await get(t, `/api/kitchen/board?${k}`);
-    log(`  Cook (not staffed): ${b.status}, cards ${b.body?.cards?.length}`);
-    ok(b.status === 200 && b.body.cards.length === 0, 'out of scope');
-    await api('POST', `/api/kitchens/${w.kitchenId}/staff`, admin, { employeeId: cook.id }, [204]);
+    // KST: kitchen staff are removed - every Cook sees every kitchen, so only the money check stays.
     const b2 = await get(t, `/api/kitchen/board?${k}`);
-    ok(b2.body.cards.length > 0 && b2.body.cards.every((c) => c.line.estCost === null && c.line.estPerServing === null), 'staffed: cards, no money');
+    ok(b2.body.cards.length > 0 && b2.body.cards.every((c) => c.line.estCost === null && c.line.estPerServing === null), 'Cook: cards, no money');
   });
 
   await s.proof('KR.5', 'store item movements: newest first, by line, at most 200; values null without Kitchen.Costing.View; a Cook of another kitchen gets 404', async () => {

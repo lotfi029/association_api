@@ -150,16 +150,14 @@ internal sealed class GetReturnReportHandler(KitchenDbContext db, IKitchenContex
 /// Inventory contract, attributed to lines from <see cref="LineMaterials.AttributedAsync"/>, shared = balance − attributed) for
 /// every kitchen in scope (or the one asked). One kitchen query, then one store read and one attribution read per KITCHEN (a
 /// handful), never per item. Rate and value null without Costing.View.</summary>
-internal sealed class GetStoreStockReportHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
+internal sealed class GetStoreStockReportHandler(KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetStoreStockReportQuery, IReadOnlyList<StoreStockReportRow>>
 {
     public async Task<Result<IReadOnlyList<StoreStockReportRow>>> HandleAsync(GetStoreStockReportQuery q, CancellationToken ct = default)
     {
         Guid? kitchen = q.KitchenId;
-        IReadOnlyCollection<Guid> staffed = kitchenContext.StaffedKitchenIds;
-        bool all = kitchenContext.HasAllKitchens;
         var kitchens = await db.Kitchens.AsNoTracking()
-            .Where(k => (all || staffed.Contains(k.Id)) && (kitchen == null || k.Id == kitchen))
+            .Where(k => kitchen == null || k.Id == kitchen)
             .OrderBy(k => k.NameAr).ThenBy(k => k.Id)
             .Select(k => new { k.Id, k.NameAr }).ToListAsync(ct);
 

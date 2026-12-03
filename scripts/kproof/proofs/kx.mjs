@@ -192,7 +192,6 @@ export default async function kx(f) {
 
   await s.proof(13, 'C1: FinanceManager (no KitchenStaff row anywhere) lists the pending extras and approves the ghee → a Draft PO with the SAME id, Source KitchenExtra (4), the kitchen and its season (R7)', async () => {
     const fmId = roleUser('FinanceManager').id;
-    eq(sql1(`select count(*) from kit."KitchenStaff" where "EmployeeId"='${fmId}'`), '0', 'FinanceManager is nobody\'s kitchen staff');
     const pending = await api('GET', '/api/kitchen/extras?status=PendingApproval', fm);
     const row = pending.find((e) => e.id === ctx.ghee1);
     log(`kx 13: FM inbox ${pending.length} pending, ghee row canApprove=${row?.canApprove} kitchen=${row?.kitchenNameAr}`);

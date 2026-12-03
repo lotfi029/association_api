@@ -60,6 +60,13 @@ internal static partial class KitchenRoleSeeder
         "Kitchen.MaterialReturns.Create", "Kitchen.MaterialReturns.Cancel",
     ];
 
+    /// <summary>KST (2026-12-03): kitchen staff removed - every holder of a kitchen permission works in every kitchen.</summary>
+    private const string KitchenStaffCleanupMarkerV1 = "Seed.KitchenStaffCleanupV1";
+    private static readonly string[] RemovedStaffPermissions =
+    [
+        "Kitchen.Kitchens.AssignStaff", "Kitchen.Kitchens.ViewAll", "Kitchen.Kitchens.OperateAll",
+    ];
+
     public static async Task SeedAsync(
         HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
     {
@@ -153,6 +160,10 @@ internal static partial class KitchenRoleSeeder
         // KPC: four permissions that gated nothing - delete them everywhere, once.
         await CleanupRemovedPermissionsAsync(db, timeProvider, logger, KitchenUnusedCleanupMarkerV1, RemovedUnusedPermissions,
             "KPC: removed Kitchen.MaterialRequests.Create/Reject and Kitchen.MaterialReturns.Create/Cancel", ct);
+
+        // KST: kitchen staff and the cross-kitchen pair are gone - delete them everywhere, once.
+        await CleanupRemovedPermissionsAsync(db, timeProvider, logger, KitchenStaffCleanupMarkerV1, RemovedStaffPermissions,
+            "KST: removed Kitchen.Kitchens.AssignStaff/ViewAll/OperateAll (kitchen staff removed)", ct);
     }
 
     /// <summary>
@@ -320,7 +331,8 @@ internal static partial class KitchenRoleSeeder
     /// <c>AssignStaff</c> (staff visibility itself), <c>ViewAll</c>/<c>OperateAll</c> (the
     /// cross-kitchen escalation pair - a manager sees and operates only the kitchens they staff,
     /// matching D-KIT-3), and the Admin-only deletes. (<c>MaterialRequests.Reject</c> was also left out
-    /// until KPC removed it.) 43 - 4 = 39 at K1; 49 - 4 = 45 since FIX-5 (KX: the V5 step then removes
+    /// until KPC removed it.) KST (2026-12-03): the first three are no longer in the registry; their exclusions stay
+    /// harmless so the frozen V1 list reads as it did. 43 - 4 = 39 at K1; 49 - 4 = 45 since FIX-5 (KX: the V5 step then removes
     /// <c>Kitchen.Extras.Approve</c> again - see <see cref="SeedV5ExtrasAsync"/>).</summary>
     private static IEnumerable<string> KitchenManagerPermissions(IPermissionRegistry registry) =>
         registry.All

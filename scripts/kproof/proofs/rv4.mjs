@@ -154,7 +154,6 @@ export default async function rv4(f) {
   });
 
   await s.proof(11, 'KIT-L8 removing kitchen staff is the recorded BR-007 exception: the row goes, the audit log keeps it', async () => {
-    await api('POST', `/api/kitchens/${k2}/staff`, admin, { employeeId: f.users.cook.id });
     await api('DELETE', `/api/kitchens/${k2}/staff/${f.users.cook.id}`, admin, undefined, [204]);
     eq(sql1(`select count(*) from kit."KitchenStaff" where "KitchenId"='${k2}' and "EmployeeId"='${f.users.cook.id}'`), 0, 'assignment row removed');
     ok(Number(sql1(`select count(*) from shared.audit_logs where entity_name='KitchenStaff' and old_values::text like '%${f.users.cook.id}%'`)) >= 1, 'the removal is in the audit log');

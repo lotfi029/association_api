@@ -41,12 +41,11 @@ public interface IWarehouseContext
 
     /// <summary>KS-A1 (S7): the warehouses a list is narrowed to when the caller does not see every
     /// warehouse - the kept ones, plus the kitchen stores the caller may VIEW from the kitchen side
-    /// (<c>Kitchen.Store.View</c> and the store's kitchen in their kitchen scope; <c>Kitchen.Kitchens.ViewAll</c>
-    /// means every kitchen). Every <c>ApplyWarehouseScope</c> overload and the read guard use this.</summary>
+    /// (KST: <c>Kitchen.Store.View</c> means every kitchen store). Every <c>ApplyWarehouseScope</c> overload and the read guard use this.</summary>
     IReadOnlyCollection<Guid> ScopedWarehouseIds { get; }
 
     /// <summary>KS-A1 (S7): kitchen stores the caller may OPERATE from the kitchen side
-    /// (<c>Kitchen.Store.Operate</c> plus kitchen scope, or <c>Kitchen.Kitchens.OperateAll</c>). Whether
+    /// (KST: <c>Kitchen.Store.Operate</c> means every kitchen store). Whether
     /// that side may write at all depends on the <c>KitchenStoreManagedFrom</c> setting - see
     /// <c>WarehouseScopeGuard.EnsureWarehouseWritableAsync</c>.</summary>
     IReadOnlyCollection<Guid> KitchenSideOperableStoreIds { get; }

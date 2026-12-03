@@ -4,8 +4,8 @@ using SharedKernel;
 namespace Finance.Domain.Funds;
 
 /// <summary>
-/// Plan §1, table 2 - the fund-scope source (D-FIN-19), the same composite-key shape as
-/// <c>Kitchen.Domain.Kitchens.KitchenStaff</c>. A caller without <c>Finance.Funds.AllFunds</c> sees and operates only the
+/// Plan §1, table 2 - the fund-scope source (D-FIN-19), the composite-key shape the old
+/// kitchen staff table had (removed by KST). A caller without <c>Finance.Funds.AllFunds</c> sees and operates only the
 /// funds they have a row for. <see cref="EmployeeId"/> and <see cref="GrantedBy"/> are bare Guids into Hr - no foreign
 /// key across schemas.
 /// </summary>

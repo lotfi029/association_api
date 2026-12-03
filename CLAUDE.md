@@ -6158,6 +6158,29 @@ Owner request (2026-12-02). Reverses the KW2 AF-K3 "kept declared" decision for 
   a line. **A new enum value on a column with a range CHECK widens that CHECK in the same change** (grep `HasCheckConstraint`
   for the column), and a proof exercises the new value end to end.
 
+### KST (kitchen staff removed)
+
+Owner request (2026-12-03): every holder of a kitchen permission works in every kitchen. Branch
+`claude/project-thread-lzq6zx` in both repos; release API and web together. **The staff text above (K2's staff handlers,
+`KitchenStaffScope`, the KS staff dashboard, "a Cook sees only the kitchens they staff", the `Kitchens.ViewAll` /
+`OperateAll` gates) is history.**
+
+- **Routes 410** (`KitchenGoneEndpoints.Gone`, `replacedBy: /api/kitchens/mine`): `/api/kitchens/{id}/staff[/{employeeId}]`,
+  `/api/kitchens/staff-candidates`, `/api/kitchen/staff-dashboard`, `/api/kitchen/staff/by-employee/{employeeId}`.
+- **Scope by permission only:** `IKitchenContext` answers every kitchen to a holder of any kitchen permission;
+  `ApplyKitchenScope` / `EnsureKitchenWritableAsync` keep their names (AMS0002 gates) and still check existence, the
+  inactive kitchen (409) and the kitchen row lock order. A kitchen store's kitchen side is `Kitchen.Store.View` / `Operate`
+  alone. `/api/kitchens/mine` answers every active kitchen with `hasAll` and `canOperateAll` true.
+- **Removed permissions:** `Kitchen.Kitchens.AssignStaff`, `ViewAll`, `OperateAll`, deleted from role claims, user claims and
+  overrides by `Seed.KitchenStaffCleanupV1` (`KitchenRoleSeeder`, the FIX-5 rule). Catalog **194** (Kitchen 60); Admin 194,
+  KitchenManager 56, Cook 25 (counts in `lib.mjs`, `cloud-verify.sh`, `cloud-fresh-check.sh`, `expect.env`).
+- **`kit.KitchenStaff` stays, unmapped** (BR-007): migration `KSTUnmapKitchenStaff` has empty bodies; the delete engine's raw
+  SQL still removes a deleted kitchen's rows. `IEmployeeDirectory.GetProfilesAsync` / `GetIdsInDepartmentsAsync` (staff
+  dashboard only) are gone.
+- **AMS0002:** Kitchen handler-class pragmas drop the staff handlers (Assign/Remove/GetEmployeeKitchens).
+- **Retired proofs** (`RETIRED_PROOFS`, `R_KST`): ks1 6, fix1 7, rv4 11, kx 42/49, japi 4.3, kv2-kw KW.9, kv2-kr KR.5; other
+  proofs lost their staff setup lines and "another kitchen 404" checks.
+
 ### KMC (the meal cost includes other costs everywhere)
 
 Owner request (2026-12-03): one «تكلفة الوجبة» card, and every meal cost includes the line's other costs. Proof `kv2 koc` KOC.7.

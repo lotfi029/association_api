@@ -10,9 +10,6 @@ const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
 
 async function staffed(admin, role, key, kitchenId) {
   const u = await roleOnlyUser(admin, role, key);
-  if (!(await api('GET', `/api/kitchens/${kitchenId}/staff`, admin)).some((x) => x.employeeId === u.id)) {
-    await api('POST', `/api/kitchens/${kitchenId}/staff`, admin, { employeeId: u.id }, [204]);
-  }
   return userToken(admin, u);
 }
 

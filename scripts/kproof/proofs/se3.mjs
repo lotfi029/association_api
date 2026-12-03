@@ -52,7 +52,6 @@ export default async function se3(f) {
 
   // A season to close: its own kitchen + store, a donor's in-kind receipt, one sponsored order, leftovers wasted.
   const K = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ التقارير ${f.tag}`, location: null })).id;
-  await api('POST', `/api/kitchens/${K}/staff`, admin, { employeeId: f.users.km.id });
   const W = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-RPT-${f.tag}`, nameAr: `KPROOF-مخزن التقارير ${f.tag}`, warehouseType: 'Main', address: null, notes: null, kitchenId: K })).id;
   km = await userToken(admin, f.users.km);
   const S3 = (await api('POST', '/api/kitchen/seasons', km, { kitchenId: K, nameAr: `KPROOF-موسم التقارير ${f.tag}`, startDate: today(), endDate: dayOffset(30) })).id;

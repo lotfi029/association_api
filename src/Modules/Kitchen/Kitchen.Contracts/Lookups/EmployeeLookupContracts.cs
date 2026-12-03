@@ -11,10 +11,6 @@ namespace Kitchen.Contracts.Lookups;
 /// </summary>
 public sealed record EmployeeLookupItem(Guid Id, string EmployeeNumber, string FullNameAr, bool IsActive);
 
-/// <summary>Kitchen.Kitchens.AssignStaff - the assign-staff screen's own candidate picker.
-/// <paramref name="Take"/> is clamped to [1, 50] (default 20 when &lt;= 0), never rejected.</summary>
-public sealed record GetKitchenStaffCandidatesQuery(string? Search, int Take) : IQuery<IReadOnlyList<EmployeeLookupItem>>;
-
 /// <summary>Kitchen.Kitchens.View - resolves the actor of a Kitchen document by id. No
 /// <see cref="EmployeeLookupItem.IsActive"/> filter (a former employee's name must still resolve on
 /// an old document); capped at 200 ids by <see cref="GetKitchenEmployeeNamesValidator"/>.</summary>

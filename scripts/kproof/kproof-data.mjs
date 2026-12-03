@@ -111,13 +111,7 @@ run(async () => {
     const user = userFor(s.role);
     const employee = await findEmployee(token, user) ?? fail(`${user.userName} missing - run cloud-seed-users.sh first`);
     const kitchenId = kitchenIds[s.kitchenNameAr];
-    const staff = await call('GET', `/api/kitchens/${kitchenId}/staff`, { token });
-    if (staff.some((k) => k.employeeId === employee.id)) {
-      log(`exists  kitchen staff ${user.userName}`);
-    } else {
-      await call('POST', `/api/kitchens/${kitchenId}/staff`, { token, body: { employeeId: employee.id } });
-      log(`assigned kitchen staff ${user.userName}`);
-    }
+    // KST: kitchen staff removed - a holder of a kitchen permission sees every kitchen.
     scoped.push({ user, path: '/api/kitchens/mine', key: 'kitchens', id: kitchenId });
   }
 

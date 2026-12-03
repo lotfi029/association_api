@@ -44,15 +44,6 @@ public interface IEmployeeDirectory
     /// </summary>
     Task<IReadOnlyList<EmployeeDirectoryRef>> SearchAsync(string? search, int take, bool activeOnly, CancellationToken ct = default);
 
-    /// <summary>KS-A1 (S11): number, Arabic name, job title and department for the kitchen staff
-    /// dashboard - org-wide like <see cref="GetAsync"/>, active and inactive alike.</summary>
-    Task<IReadOnlyList<EmployeeProfileRef>> GetProfilesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
-
-    /// <summary>FIX-1 (A6): the ids of every employee (active or not) whose department is one of
-    /// <paramref name="departmentIds"/> - for a department-scoped caller's view of another module's staff (the kitchen
-    /// staff dashboard). Org-wide read like the other members; the caller narrows by its own departments.</summary>
-    Task<IReadOnlyList<Guid>> GetIdsInDepartmentsAsync(IReadOnlyCollection<Guid> departmentIds, CancellationToken ct = default);
-
     /// <summary>Finance rev. 2 L7 (payroll sheet): every department (only the active ones with
     /// <paramref name="activeOnly"/>) with its headcount = employees whose <c>EmploymentStatus</c> is Active. Counts only -
     /// never an employee id or name (SR-8.5). Org-wide like the other members.</summary>
@@ -60,7 +51,5 @@ public interface IEmployeeDirectory
 }
 
 public sealed record DepartmentHeadcountRef(Guid Id, string Code, string NameAr, bool IsActive, int Headcount);
-
-public sealed record EmployeeProfileRef(Guid Id, string EmployeeNumber, string FullNameAr, string? DepartmentAr, bool IsActive);
 
 public sealed record EmployeeDirectoryRef(Guid Id, string EmployeeNumber, string FullNameAr, bool IsActive);

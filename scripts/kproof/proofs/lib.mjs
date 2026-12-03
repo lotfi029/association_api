@@ -166,13 +166,20 @@ export const dayOffset = (n) => cairo(new Date(Date.now() + n * 86400000));
 // permissions gone with SpnRemoveOldSponsorships). Each is skipped and logged, never counted; the new engine is proved
 // by spn1-spn5. Whole runners that were only about them are in run.mjs RETIRED.
 const R_KPW = 'KPW: drives the removed planning / production-run / kitchen-approve routes (410); kv2 kpw and koc prove the replacements';
+// KST (2026-12-03): kitchen staff removed - every holder of a kitchen permission works in every kitchen.
+const R_KST = 'KST: kitchen staff (and Kitchens.ViewAll/OperateAll) removed';
 export const RETIRED_PROOFS = {
+  ks1: { '6': R_KST },
+  fix1: { '7': R_KST },
+  rv4: { '11': R_KST },
+  kx: { '42': R_KST, '49': R_KST },
+  japi: { '4.3': R_KST },
   'kv2-kd': { 'KD.2': R_KPW, 'KD.3': R_KPW, 'KD.4': R_KPW, 'KD.5': R_KPW, 'KD.6': R_KPW },
-  'kv2-kr': { 'KR.3': R_KPW },
+  'kv2-kr': { 'KR.3': R_KPW, 'KR.5': R_KST },
   'kv2-k6': { 'K6.1': R_KPW, 'K6.4': R_KPW, 'K6.7': R_KPW, 'K6.8': R_KPW, 'K6.10': R_KPW, 'K6.2': R_KPW, 'K6.3': R_KPW, 'K6.5': R_KPW, 'K6.6': R_KPW, 'K6.9': R_KPW },
   'kv2-kz': { 'KZ.1': R_KPW, 'KZ.2': R_KPW, 'KZ.4': R_KPW, 'KZ.5': R_KPW },
   'kv2-rv': { 'RV2.2': R_KPW, 'RV2.4': R_KPW, 'RV2.6': R_KPW, 'RV2.8': R_KPW, 'RV2.9': R_KPW },
-  'kv2-kw': { 'KW.1': R_KPW, 'KW.2': R_KPW, 'KW.3': R_KPW, 'KW.4': R_KPW, 'KW.6': R_KPW, 'KW.7': R_KPW, 'KW.8': R_KPW },
+  'kv2-kw': { 'KW.9': R_KST, 'KW.1': R_KPW, 'KW.2': R_KPW, 'KW.3': R_KPW, 'KW.4': R_KPW, 'KW.6': R_KPW, 'KW.7': R_KPW, 'KW.8': R_KPW },
   // SPN-REMOVE (2026-12-01): proofs of the removed Finance sponsorships / SPM need links. spn1-spn5 prove the new engine.
   fin9: { '1': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '2': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '3': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables', '9': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables' },
   fin8: { '6': 'SPN-REMOVE: uses the removed Finance sponsorship routes/tables' },
@@ -231,7 +238,6 @@ export async function fixture() {
   const store = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-S-${tag}`, nameAr: `KPROOF-مخزن المطبخ ${tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF suite', kitchenId: kitchen })).id;
   const vendor = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-مورد ${tag}`, supplierType: 'Vendor', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF suite' })).id;
   const donor = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-متبرع ${tag}`, supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF suite' })).id;
-  for (const u of [km, cook]) await api('POST', `/api/kitchens/${kitchen}/staff`, admin, { employeeId: u.id });
   for (const w of [main, store]) await api('POST', `/api/inventory/warehouses/${w}/keepers`, admin, { employeeId: sk.id });
 
   const tokens = { admin, km: await userToken(admin, km), cook: await userToken(admin, cook), sk: await userToken(admin, sk), hr: await userToken(admin, hr), im: await userToken(admin, im) };
@@ -437,9 +443,9 @@ export function freshNationalId(gender = 'Male') {
 export const familyHead = (fullNameAr, extra = {}) =>
   ({ fullNameAr, relation: 'Head', gender: 'Male', ...extra, nationalId: 'nationalId' in extra ? extra.nationalId : freshNationalId(extra.gender ?? 'Male') });
 
-export const EXPECTED_CATALOG = 197; // KPC: -4 (Kitchen.MaterialRequests.Create/Reject, Kitchen.MaterialReturns.Create/Cancel, gated nothing). KPW: -5 Kitchen.Plans.*, -1 Kitchen.Purchases.Approve. KD-3: +3 Kitchen.Purchases.Approve/Receive, Inventory.PurchaseOrders.FinanceApprove. SPN-REMOVE: -8 (Finance.Sponsorships.View/Manage/RecordPayment, Finance.Programs.*). SPN: +9 Beneficiaries.Sponsorships.* / SponsorNeeds / SponsorPayments / SponsorOrders.// SE-1: +5 Finance.Programs.*. FIX-I3: +1 Identity.Audit.View (Admin only). HR-REDESIGN: -16 (8 HR.Leaves.*, 4 employee files, Identity.PasswordPolicy.*/AccessPolicy.*). KV2-K9: +15 Kitchen deletes (11 groups, WithEffects, ClosedSeason, Season, Kitchen). KV2-K8: +1 Kitchen.MealDistributions.OverrideBatch. KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 (OpeningBalances.*, Adjustments.Approve, Receipts.OverReceive). INV3 P2: +3 ItemAttributes.*. INV2-S6: -29 old document permissions (INV2-S2: 217 with +9 StockEntries.* / StockCounts.*; LR L1: 208)
+export const EXPECTED_CATALOG = 194; // KST: -3 (Kitchen.Kitchens.AssignStaff/ViewAll/OperateAll, kitchen staff removed). KPC: -4 (Kitchen.MaterialRequests.Create/Reject, Kitchen.MaterialReturns.Create/Cancel, gated nothing). KPW: -5 Kitchen.Plans.*, -1 Kitchen.Purchases.Approve. KD-3: +3 Kitchen.Purchases.Approve/Receive, Inventory.PurchaseOrders.FinanceApprove. SPN-REMOVE: -8 (Finance.Sponsorships.View/Manage/RecordPayment, Finance.Programs.*). SPN: +9 Beneficiaries.Sponsorships.* / SponsorNeeds / SponsorPayments / SponsorOrders.// SE-1: +5 Finance.Programs.*. FIX-I3: +1 Identity.Audit.View (Admin only). HR-REDESIGN: -16 (8 HR.Leaves.*, 4 employee files, Identity.PasswordPolicy.*/AccessPolicy.*). KV2-K9: +15 Kitchen deletes (11 groups, WithEffects, ClosedSeason, Season, Kitchen). KV2-K8: +1 Kitchen.MealDistributions.OverrideBatch. KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 (OpeningBalances.*, Adjustments.Approve, Receipts.OverReceive). INV3 P2: +3 ItemAttributes.*. INV2-S6: -29 old document permissions (INV2-S2: 217 with +9 StockEntries.* / StockCounts.*; LR L1: 208)
 export const EXPECTED_ROLE_CLAIMS = {
-  Admin: 197, KitchenManager: 56, InventoryManager: 74, Cook: 25, Storekeeper: 23, HR: 15, Manager: 1, Employee: 0,
+  Admin: 194, KitchenManager: 56, InventoryManager: 74, Cook: 25, Storekeeper: 23, HR: 15, Manager: 1, Employee: 0,
   FinanceManager: 43, Accountant: 24, LoansOfficer: 3,
 };
 

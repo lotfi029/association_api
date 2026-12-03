@@ -72,9 +72,6 @@ export default async function kfix(admin) {
     || sql1(`select "Id" from sup."Suppliers" where "IsActive" order by "CreatedAtUtc" desc limit 1`);
   await api('POST', `/api/kitchen/seasons/${w.season}/sponsors`, admin, { supplierId: donor, role: 'Meals', contributionAr: 'KPROOF وجبات kfix', pledgedAmount: 4321, notes: null }, [200, 201]);
   const cook = await roleOnlyUser(admin, 'Cook', 'kv2cook');
-  if (!(await api('GET', `/api/kitchens/${w.kitchenId}/staff`, admin)).some((x) => x.employeeId === cook.id)) {
-    await api('POST', `/api/kitchens/${w.kitchenId}/staff`, admin, { employeeId: cook.id }, [204]);
-  }
   const cookToken = await userToken(admin, cook);
   const k = `kitchenId=${w.kitchenId}`;
 

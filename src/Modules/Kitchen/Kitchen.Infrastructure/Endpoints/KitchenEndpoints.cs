@@ -12,7 +12,7 @@ using SharedKernel;
 
 namespace Kitchen.Infrastructure.Endpoints;
 
-/// <summary>K2. Kitchen CRUD plus staff assign/remove - deliberately unscoped (K0 disagreement
+/// <summary>K2. Kitchen CRUD (KST: the staff routes answer 410) - deliberately unscoped (K0 disagreement
 /// 6), mirroring Inventory's own WarehouseEndpoints exactly.</summary>
 internal sealed class KitchenEndpoints : IEndpoint
 {
@@ -38,17 +38,6 @@ internal sealed class KitchenEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequireAuthorization();
 
-        // B1: the assign-staff screen's own candidate picker (search, not the staff-of-one-kitchen
-        // read below). Gated identically to the write side, matching Inventory's own
-        // keeper-candidates precedent.
-        kitchens.MapGet("/staff-candidates", async (
-            IQueryHandler<GetKitchenStaffCandidatesQuery, IReadOnlyList<EmployeeLookupItem>> handler, CancellationToken ct,
-            string? search = null, int take = 20) =>
-        {
-            Result<IReadOnlyList<EmployeeLookupItem>> result = await handler.HandleAsync(new GetKitchenStaffCandidatesQuery(search, take), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(KitchenPermissions.Kitchens.AssignStaff);
-
         kitchens.MapPost("/", async (
             CreateKitchenCommand command, ICommandHandler<CreateKitchenCommand, Guid> handler, CancellationToken ct) =>
         {
@@ -69,32 +58,10 @@ internal sealed class KitchenEndpoints : IEndpoint
             Result result = await handler.HandleAsync(new SetKitchenActiveCommand(id, request.IsActive), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(KitchenPermissions.Kitchens.ChangeStatus);
-
-        kitchens.MapGet("/{id:guid}/staff", async (
-            Guid id, IQueryHandler<GetKitchenStaffQuery, IReadOnlyList<KitchenStaffItem>> handler, CancellationToken ct) =>
-        {
-            Result<IReadOnlyList<KitchenStaffItem>> result = await handler.HandleAsync(new GetKitchenStaffQuery(id), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(KitchenPermissions.Kitchens.AssignStaff);
-
-        kitchens.MapPost("/{id:guid}/staff", async (
-            Guid id, AssignStaffRequest request, ICommandHandler<AssignKitchenStaffCommand> handler, CancellationToken ct) =>
-        {
-            Result result = await handler.HandleAsync(new AssignKitchenStaffCommand(id, request.EmployeeId), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(KitchenPermissions.Kitchens.AssignStaff);
-
-        kitchens.MapDelete("/{id:guid}/staff/{employeeId:guid}", async (
-            Guid id, Guid employeeId, ICommandHandler<RemoveKitchenStaffCommand> handler, CancellationToken ct) =>
-        {
-            Result result = await handler.HandleAsync(new RemoveKitchenStaffCommand(id, employeeId), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(KitchenPermissions.Kitchens.AssignStaff);
     }
 
     private sealed record UpdateKitchenRequest(string NameAr, string? Location);
 
     private sealed record SetActiveRequest(bool IsActive);
 
-    private sealed record AssignStaffRequest(Guid EmployeeId);
 }
