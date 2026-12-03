@@ -6,10 +6,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Inventory.Infrastructure.Access;
 
 /// <summary>N2. Per-request, lazy: the caller's kept warehouses are read once. KS-A1 (S7) adds the
-/// kitchen-store side: the kitchen stores (warehouses with a <c>KitchenId</c>) are read once, and the
-/// caller's kitchen scope comes from Kitchen's own <see cref="IKitchenContext"/> (Kitchen.Contracts,
-/// already referenced) - synchronous, like this class's own read, so no async-over-sync is needed.</summary>
-internal sealed class WarehouseContext(InventoryDbContext db, ICurrentUser currentUser, IKitchenContext kitchenContext) : IWarehouseContext
+/// kitchen-store side: the kitchen stores (warehouses with a <c>KitchenId</c>) are read once. KST (2026-12-03):
+/// kitchen staff were removed, so the kitchen side is the permission alone - <c>Kitchen.Store.View</c> sees every
+/// kitchen store, <c>Kitchen.Store.Operate</c> operates every kitchen store.</summary>
+internal sealed class WarehouseContext(InventoryDbContext db, ICurrentUser currentUser) : IWarehouseContext
 {
     private List<Guid>? _keptWarehouseIds;
     private List<(Guid Id, Guid KitchenId)>? _kitchenStores;
@@ -33,24 +33,17 @@ internal sealed class WarehouseContext(InventoryDbContext db, ICurrentUser curre
             return [];
         }
 
-        return [.. KitchenStores()
-            .Where(s => kitchenContext.HasAllKitchens || kitchenContext.StaffedKitchenIds.Contains(s.KitchenId))
-            .Select(s => s.Id)];
+        return [.. KitchenStores().Select(s => s.Id)];
     }
 
     private List<Guid> LoadKitchenSideOperableStoreIds()
     {
-        if (kitchenContext.CanOperateAllKitchens)
-        {
-            return [.. KitchenStores().Select(s => s.Id)];
-        }
-
         if (!currentUser.HasPermission(KitchenPermissions.Store.Operate))
         {
             return [];
         }
 
-        return [.. KitchenStores().Where(s => kitchenContext.StaffedKitchenIds.Contains(s.KitchenId)).Select(s => s.Id)];
+        return [.. KitchenStores().Select(s => s.Id)];
     }
 
     private List<(Guid Id, Guid KitchenId)> KitchenStores() => _kitchenStores ??= [.. db.Warehouses

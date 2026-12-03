@@ -116,7 +116,6 @@ export default async function koc(admin) {
     const names = await api('GET', `/api/kitchen/other-cost-names?kitchenId=${w.kitchenId}`, admin);
     ok(names.includes('عمالة طبخ') && names.includes('غاز'), `names ${JSON.stringify(names)}`);
     const cook = await roleOnlyUser(admin, 'Cook', 'koccook');
-    await api('POST', `/api/kitchens/${w.kitchenId}/staff`, admin, { employeeId: cook.id }, [204, 409]);
     const t = await userToken(admin, cook);
     const seen = await api('GET', base, t);
     ok(seen.length === 1 && seen[0].total == null && seen[0].unitAmount == null, 'money hidden');

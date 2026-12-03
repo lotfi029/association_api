@@ -99,7 +99,6 @@ export default async function fix5(f) {
     await api('PUT', `/api/production-orders/${c}/cancel`, km, undefined, [204]);
     eq((await setMoney(c, 5, 'KPROOF', km, [409])).title, 'Costing.OrderCancelled', 'cancelled');
     const K = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ FIX5 ${f.tag}`, location: null })).id;
-    await api('POST', `/api/kitchens/${K}/staff`, admin, { employeeId: f.users.km.id });
     const k2 = await userToken(admin, f.users.km);
     const S = (await api('POST', '/api/kitchen/seasons', k2, { kitchenId: K, nameAr: `KPROOF-موسم FIX5 ${f.tag}`, startDate: today(), endDate: dayOffset(10) })).id;
     await api('POST', `/api/kitchen/seasons/${S}/activate`, k2, undefined, [204]);

@@ -140,9 +140,6 @@ export default async function k10(admin) {
 
   await s.proof('K10.8', 'cost visibility: a Cook staffed on the kitchen reads the reports with every money field null', async () => {
     const cook = await roleOnlyUser(admin, 'Cook', 'kv2cook');
-    if (!(await api('GET', `/api/kitchens/${w.kitchenId}/staff`, admin)).some((x) => x.employeeId === cook.id)) {
-      await api('POST', `/api/kitchens/${w.kitchenId}/staff`, admin, { employeeId: cook.id }, [204]);
-    }
     const token = await userToken(admin, cook);
     const row = (await api('GET', `/api/kitchen/reports/production-cost?seasonId=${w.season}`, token)).find((r) => r.lineId === lineId);
     const season = await api('GET', `/api/kitchen/reports/season/${w.season}`, token);

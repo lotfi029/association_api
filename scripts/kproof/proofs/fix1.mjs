@@ -111,7 +111,6 @@ export default async function fix1(f) {
     await api('PUT', `/api/departments/${dept}/manager`, admin, { managerId: mgr.id }, [204]);
     const nid = `290010101${Date.now().toString().slice(-4)}5`; // 2|900101|01 (Cairo)|NNNN|5
     const emp = (await api('POST', '/api/employees', admin, { firstNameAr: 'KPROOF', lastNameAr: `طاهي القسم ${f.tag}`, nationalId: nid, departmentId: dept, hireDate: '2026-01-01', notes: 'KPROOF', email: null }, [201])).id;
-    await api('POST', `/api/kitchens/${kitchen}/staff`, admin, { employeeId: emp });
     const mt = await userToken(admin, mgr);
     const dm = await api('GET', '/api/kitchen/staff-dashboard', mt);
     const allowed = sql(`select u."Id" from hr."AspNetUsers" u join hr.departments d on d."Id"=u."DepartmentId" where d."ManagerId"='${mgr.id}'`).split('\n');
@@ -148,7 +147,6 @@ export default async function fix1(f) {
 
   await s.proof(9, 'A8: a closed-season kitchen refuses edit plan / generate / cancel / produce (409 Kitchen.Inactive); a new season → 200', async () => {
     const K = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ مغلق ${f.tag}`, location: null })).id;
-    await api('POST', `/api/kitchens/${K}/staff`, admin, { employeeId: f.users.km.id });
     const k2 = await userToken(admin, f.users.km);
     const S = (await api('POST', '/api/kitchen/seasons', k2, { kitchenId: K, nameAr: `KPROOF-موسم ${f.tag}`, startDate: today(), endDate: dayOffset(10) })).id;
     await api('POST', `/api/kitchen/seasons/${S}/activate`, k2, undefined, [204]);

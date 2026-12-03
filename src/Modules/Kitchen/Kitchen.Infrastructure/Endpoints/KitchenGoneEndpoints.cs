@@ -59,6 +59,12 @@ internal sealed class KitchenGoneEndpoints : IEndpoint
         ("/api/kitchen/production-lines/{id}/close-short", "/api/kitchen/production-lines/{id}/finish"),
         ("/api/kitchen/reports/season/{seasonId}/sponsor/{supplierId}", "/api/kitchen/reports/season/{seasonId} (sponsors are a section of the season report)"),
         ("/api/kitchen/lookups/production-meals", "/api/kitchen/production-lines"),
+        // KST (2026-12-03): kitchen staff were removed - every holder of a kitchen permission works in every kitchen.
+        ("/api/kitchens/{id}/staff", "/api/kitchens/mine"),
+        ("/api/kitchens/{id}/staff/{employeeId}", "/api/kitchens/mine"),
+        ("/api/kitchens/staff-candidates", "/api/kitchens/mine"),
+        ("/api/kitchen/staff-dashboard", "/api/kitchens/mine"),
+        ("/api/kitchen/staff/by-employee/{employeeId}", "/api/kitchens/mine"),
     ];
 
     public void MapEndpoint(IEndpointRouteBuilder app)

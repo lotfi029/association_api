@@ -5,12 +5,8 @@ namespace Kitchen.Contracts;
 /// (matching every other module's own convention). Plan §4's own 39, plus K0 disagreement 10's
 /// <see cref="MaterialReturns"/> group (4, D-KIT-17/18's returns-in-v1 amendment) = 43, then KS/SE/FIX-5 (49) and KX's
 /// <see cref="Extras"/> (4) = 53 total, matched exactly by <c>KitchenPermissionSource.ExpectedCount</c>. Every non-View action is
-/// <c>ImpliedBy</c> its own entity's <c>View</c>; <see cref="Kitchens.OperateAll"/> is
-/// <c>ImpliedBy</c> <see cref="Kitchens.ViewAll"/>, itself <c>ImpliedBy</c>
-/// <see cref="Kitchens.View"/> - the identical two-level chain Inventory's own
-/// <c>Warehouses.OperateAll</c>/<c>Stock.ViewAllWarehouses</c> pair established (INV-FIX-1/H2/D2),
-/// re-used here for the identical reason (a scope read-grant implying its own write escalation
-/// must never be blind to the entity it acts on).
+/// <c>ImpliedBy</c> its own entity's <c>View</c>. KST (2026-12-03): <c>Kitchens.AssignStaff</c>, <c>Kitchens.ViewAll</c> and
+/// <c>Kitchens.OperateAll</c> are gone with kitchen staff - every holder of a kitchen permission works in every kitchen.
 /// </summary>
 public static class KitchenPermissions
 {
@@ -20,16 +16,6 @@ public static class KitchenPermissions
         public const string Create = "Kitchen.Kitchens.Create";
         public const string Update = "Kitchen.Kitchens.Update";
         public const string ChangeStatus = "Kitchen.Kitchens.ChangeStatus";
-        public const string AssignStaff = "Kitchen.Kitchens.AssignStaff";
-
-        /// <summary>Read-only, mirroring <c>Inventory.Contracts.InventoryPermissions.Stock.ViewAllWarehouses</c>'s
-        /// own reasoning exactly - grants visibility across every kitchen, never the right to act
-        /// in one the caller isn't staff of.</summary>
-        public const string ViewAll = "Kitchen.Kitchens.ViewAll";
-
-        /// <summary>The distinct cross-kitchen WRITE grant, mirroring
-        /// <c>InventoryPermissions.Warehouses.OperateAll</c>.</summary>
-        public const string OperateAll = "Kitchen.Kitchens.OperateAll";
     }
 
     public static class Meals

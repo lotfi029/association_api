@@ -23,7 +23,6 @@ namespace Kitchen.Infrastructure;
 internal sealed class KitchenDbContext(DbContextOptions<KitchenDbContext> options) : DbContext(options)
 {
     public DbSet<KitchenSite> Kitchens => Set<KitchenSite>();
-    public DbSet<KitchenStaff> KitchenStaff => Set<KitchenStaff>();
     public DbSet<Season> Seasons => Set<Season>();
     public DbSet<SeasonSponsor> SeasonSponsors => Set<SeasonSponsor>();
     public DbSet<SeasonReportSnapshot> SeasonReportSnapshots => Set<SeasonReportSnapshot>();

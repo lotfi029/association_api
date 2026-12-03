@@ -45,14 +45,11 @@ export default async function kd(admin) {
     ok(near(onion.toBuyValue, 20 * 15), 'value to buy');
     ok(near(r.totalValue, r.items.reduce((a, x) => a + Number(x.value ?? 0), 0)), 'total = sum of values');
     const cook = await roleOnlyUser(admin, 'Cook', 'kdcook');
-    await api('POST', `/api/kitchens/${w.kitchenId}/staff`, admin, { employeeId: cook.id }, [204, 409]);
     const t = await userToken(admin, cook);
     const c = await api('GET', `/api/kitchen/production-requests/${q}/materials`, t);
     ok(c.totalValue === null && c.toBuyValue === null && c.items.every((x) => x.unitPrice === null && x.value === null && x.toBuyValue === null), 'Cook: no money');
     ok(near(c.items.find((x) => x.itemId === i.chicken).toBuy, 1000), 'Cook: quantities kept');
-    const other = await roleOnlyUser(admin, 'Cook', 'kdcook2');
-    const out = await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}/api/kitchen/production-requests/${q}/materials`, { headers: { Authorization: `Bearer ${await userToken(admin, other)}` } });
-    eq(out.status, 404, 'Cook of another kitchen');
+    // KST: no 'Cook of another kitchen' - every holder of a kitchen permission works in every kitchen.
   });
 
   // KD-2: a second main warehouse holds 300 chicken - never used (KD-7). Request 4600 rice-chicken (rice 690, chicken 1150,
@@ -118,7 +115,6 @@ export default async function kd(admin) {
     const fm = await roleOnlyUser(admin, 'FinanceManager', 'kdfm');
     const fmT = await userToken(admin, fm);
     const km = await roleOnlyUser(admin, 'KitchenManager', 'kdkm');
-    await api('POST', `/api/kitchens/${w.kitchenId}/staff`, admin, { employeeId: km.id }, [204, 409]);
     const kmT = await userToken(admin, km);
     await expectError('PUT', `/api/inventory/purchase-orders/${poId}/send`, fmT, {}, 409, 'PurchaseOrder.KitchenApprovalRequired');
     const draft = await api('GET', `/api/inventory/purchase-orders/${poId}`, kmT);
@@ -150,7 +146,6 @@ export default async function kd(admin) {
     // A separate kitchen manager, granted the finance approval for this check only (the override is reset after it,
     // so the role-only user stays role-only on the next run).
     const both = await roleOnlyUser(admin, 'KitchenManager', 'kdboth');
-    await api('POST', `/api/kitchens/${w.kitchenId}/staff`, admin, { employeeId: both.id }, [204, 409]);
     await grantPermission(admin, both, 'Inventory.PurchaseOrders.FinanceApprove');
     const kmBothT = await userToken(admin, both);
     const po4 = await kdPo(6000, 'KPROOF KD same approver');
