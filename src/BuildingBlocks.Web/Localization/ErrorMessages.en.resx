@@ -3322,4 +3322,10 @@
   <data name="Line.OtherCostNoFund" xml:space="preserve">
     <value>Choose the production line's fund before adding a cost.</value>
   </data>
+  <data name="Line.SourcesRequired" xml:space="preserve">
+    <value>Choose the line's fund and warehouse before approving it.</value>
+  </data>
+  <data name="Line.SourcesLocked" xml:space="preserve">
+    <value>The fund and the warehouse are fixed once production starts.</value>
+  </data>
 </root>

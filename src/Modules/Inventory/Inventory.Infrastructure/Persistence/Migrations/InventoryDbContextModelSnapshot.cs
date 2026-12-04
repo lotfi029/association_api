@@ -301,13 +301,7 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<byte?>("IssueTo")
                         .HasColumnType("smallint");
 
-                    b.Property<Guid?>("KitchenId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid?>("KitchenLineId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("KitchenRequestId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("Notes")
@@ -343,9 +337,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(100)");
 
                     b.Property<Guid?>("ReturnAgainstId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("SeasonId")
                         .HasColumnType("uuid");
 
                     b.Property<string>("ShortfallReason")
@@ -416,7 +407,7 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_Doc_InTransit", "\"Status\" <> 3 OR \"DocType\" = 4");
 
-                            t.HasCheckConstraint("CK_Doc_Issue", "\"DocType\" <> 3 OR \"IsReturn\" OR (\"IssueTo\" = 1 AND \"FamilyId\" IS NOT NULL) OR (\"IssueTo\" = 2 AND \"KitchenId\" IS NOT NULL) OR (\"IssueTo\" = 3 AND \"Reason\" IS NOT NULL) OR (\"IssueTo\" = 4 AND \"SupplierId\" IS NOT NULL)");
+                            t.HasCheckConstraint("CK_Doc_Issue", "\"DocType\" <> 3 OR \"IsReturn\" OR (\"IssueTo\" = 1 AND \"FamilyId\" IS NOT NULL) OR (\"IssueTo\" = 2 AND \"ExternalRefType\" IS NOT NULL) OR (\"IssueTo\" = 3 AND \"Reason\" IS NOT NULL) OR (\"IssueTo\" = 4 AND \"SupplierId\" IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_Doc_Receipt", "(\"DocType\" = 2 AND NOT \"IsReturn\" AND \"SupplierId\" IS NOT NULL AND \"ReceiptKind\" IS NOT NULL) OR ((\"DocType\" <> 2 OR \"IsReturn\") AND \"ReceiptKind\" IS NULL)");
 
@@ -1607,6 +1598,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)");
 
+                    b.Property<Guid?>("FundId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
@@ -1628,9 +1622,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly?>("RequestedDeliveryDate")
                         .HasColumnType("date");
 
-                    b.Property<Guid?>("SeasonId")
-                        .HasColumnType("uuid");
-
                     b.Property<DateTime?>("SentAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -1639,10 +1630,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.Property<byte>("Source")
                         .HasColumnType("smallint");
-
-                    b.Property<Guid?>("SourceKitchenId")
-                        .HasColumnType("uuid")
-                        .HasColumnName("KitchenId");
 
                     b.Property<byte>("Status")
                         .HasColumnType("smallint");
@@ -1664,12 +1651,10 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("FundId");
+
                     b.HasIndex("Number")
                         .IsUnique();
-
-                    b.HasIndex("SeasonId");
-
-                    b.HasIndex("SourceKitchenId");
 
                     b.HasIndex("SupplierId");
 
@@ -1918,6 +1903,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("character varying(300)");
 
+                    b.Property<Guid>("CategoryId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("Code")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -1932,8 +1920,10 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
-                    b.Property<Guid?>("KitchenId")
-                        .HasColumnType("uuid");
+                    b.Property<bool>("IsKitchenStore")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
 
                     b.Property<string>("NameAr")
                         .IsRequired()
@@ -1964,12 +1954,69 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CategoryId");
+
                     b.HasIndex("Code")
                         .IsUnique();
 
-                    b.HasIndex("KitchenId");
+                    b.HasIndex("IsKitchenStore")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Warehouses_KitchenStore")
+                        .HasFilter("\"IsKitchenStore\"");
 
                     b.ToTable("Warehouses", "inv");
+                });
+
+            modelBuilder.Entity("Inventory.Domain.Warehouses.WarehouseCategory", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .UseCollation("ar_eg_icu");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<bool>("OutsideMainStock")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("SortOrder")
+                        .HasDatabaseName("IX_WarehouseCategories_SortOrder");
+
+                    b.ToTable("WarehouseCategories", "inv");
                 });
 
             modelBuilder.Entity("Inventory.Domain.Warehouses.WarehouseKeeper", b =>
@@ -2368,6 +2415,15 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.HasOne("Inventory.Domain.Warehouses.Warehouse", null)
                         .WithMany()
                         .HasForeignKey("WarehouseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Inventory.Domain.Warehouses.Warehouse", b =>
+                {
+                    b.HasOne("Inventory.Domain.Warehouses.WarehouseCategory", null)
+                        .WithMany()
+                        .HasForeignKey("CategoryId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

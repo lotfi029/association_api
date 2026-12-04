@@ -3334,4 +3334,10 @@
   <data name="Line.OtherCostNoFund" xml:space="preserve">
     <value>اختر صندوق بند الإنتاج قبل إضافة تكلفة.</value>
   </data>
+  <data name="Line.SourcesRequired" xml:space="preserve">
+    <value>اختر الصندوق والمخزن للبند قبل اعتماده.</value>
+  </data>
+  <data name="Line.SourcesLocked" xml:space="preserve">
+    <value>لا يمكن تغيير الصندوق والمخزن بعد بدء الإنتاج.</value>
+  </data>
 </root>

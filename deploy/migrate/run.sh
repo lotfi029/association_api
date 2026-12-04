@@ -49,7 +49,8 @@ history_count() {
 # KV2-K0 (V1): the data-reset migrations. INV3_P1_Reset truncates every inv table and KV2Reset every transactional kit
 # table, on whatever database they run. Refuse to apply either while it is still pending unless the operator set
 # AMS_ALLOW_DATA_RESET=1 for this one deploy (docs/KV2-RELEASE-RUNBOOK.md). Applied already = no-op, no variable needed.
-RESET_MIGRATIONS="INV3_P1_Reset KV2Reset"
+# Production without kitchens: PNKProductionWithoutKitchens (Kitchen) drops every kitchen row but the deletion log.
+RESET_MIGRATIONS="INV3_P1_Reset KV2Reset PNKProductionWithoutKitchens"
 pending_resets() {
   hist_exists="$(psql -X -At -c "SELECT to_regclass('public.\"__EFMigrationsHistory\"') IS NOT NULL")"
   for m in $RESET_MIGRATIONS; do

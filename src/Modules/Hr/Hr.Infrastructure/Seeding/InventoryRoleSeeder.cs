@@ -170,7 +170,7 @@ internal static partial class InventoryRoleSeeder
             if (await roleManager.FindByNameAsync(InventoryRoleNames.InventoryManager) is not null)
             {
                 await RoleClaimSeeder.SeedRoleAsync(
-                    db, roleManager, ["Kitchen.Seasons.View"], InventoryRoleNames.InventoryManager, registry, ct);
+                    db, roleManager, [] /* Production without kitchens: Kitchen.Seasons.View removed */, InventoryRoleNames.InventoryManager, registry, ct);
             }
 
             db.Settings.Add(Setting.Seed(
@@ -599,7 +599,6 @@ internal static partial class InventoryRoleSeeder
         "Inventory.StockEntries.Create",
         "Inventory.StockEntries.Submit",
         "Inventory.StockEntries.Receive",
-        "Kitchen.Kitchens.View",
     ];
 
     /// <summary>D-KIT-13: every <c>KitchenIssues</c>/<c>KitchenReturns</c> permission (org-wide,
@@ -615,7 +614,6 @@ internal static partial class InventoryRoleSeeder
         "Inventory.StockEntries.Cancel",
         "Inventory.StockEntries.Receive",
         "Kitchen.MaterialRequests.View",
-        "Kitchen.Kitchens.View",
     ];
 
     /// <summary>
