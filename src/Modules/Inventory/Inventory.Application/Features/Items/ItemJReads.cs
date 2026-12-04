@@ -63,7 +63,7 @@ internal sealed class GetItemStockLevelsHandler(InventoryDbContext db, IWarehous
         Guid[] warehouseIds = [.. keys.Select(k => k.Warehouse).Distinct()];
         Guid[] unitIds = [.. keys.Select(k => k.Unit).Distinct()];
         var warehouses = await db.Warehouses.AsNoTracking().Where(w => warehouseIds.Contains(w.Id))
-            .ToDictionaryAsync(w => w.Id, w => new { w.Code, w.NameAr, w.KitchenId }, ct);
+            .ToDictionaryAsync(w => w.Id, w => new { w.Code, w.NameAr, w.IsKitchenStore }, ct);
         Dictionary<Guid, string> unitNames = await db.UnitsOfMeasure.AsNoTracking().Where(u => unitIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.NameAr, ct);
 
         List<ItemStockLevel> rows = [.. keys.Where(k => warehouses.ContainsKey(k.Warehouse))
@@ -74,7 +74,7 @@ internal sealed class GetItemStockLevelsHandler(InventoryDbContext db, IWarehous
                 decimal transit = inTransit.GetValueOrDefault(k), order = onOrder.GetValueOrDefault(k);
                 decimal? min = minimum.TryGetValue(k, out decimal m) ? m : null;
                 decimal projected = have - res + transit + order;
-                return new ItemStockLevel(k.Warehouse, w.Code, w.NameAr, w.KitchenId is not null, have, res, transit, order, min, projected,
+                return new ItemStockLevel(k.Warehouse, w.Code, w.NameAr, w.IsKitchenStore, have, res, transit, order, min, projected,
                     min is { } floor && have < floor, k.Unit, unitNames.GetValueOrDefault(k.Unit));
             })
             .OrderBy(r => r.IsKitchenStore).ThenBy(r => r.WarehouseCode, StringComparer.Ordinal).ThenBy(r => r.UomNameAr, StringComparer.Ordinal)];

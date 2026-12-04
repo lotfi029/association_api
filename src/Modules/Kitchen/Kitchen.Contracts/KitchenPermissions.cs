@@ -10,12 +10,12 @@ namespace Kitchen.Contracts;
 /// </summary>
 public static class KitchenPermissions
 {
-    public static class Kitchens
+    /// <summary>Production without kitchens (2026-12-04): the production settings - the default fund and warehouse a new line
+    /// starts with. Replaces the removed <c>Kitchen.Kitchens.*</c> and <c>Kitchen.Seasons.*</c>.</summary>
+    public static class Settings
     {
-        public const string View = "Kitchen.Kitchens.View";
-        public const string Create = "Kitchen.Kitchens.Create";
-        public const string Update = "Kitchen.Kitchens.Update";
-        public const string ChangeStatus = "Kitchen.Kitchens.ChangeStatus";
+        public const string View = "Kitchen.Settings.View";
+        public const string Update = "Kitchen.Settings.Update";
     }
 
     public static class Meals
@@ -104,14 +104,6 @@ public static class KitchenPermissions
         public const string Operate = "Kitchen.Store.Operate";
     }
 
-    /// <summary>SE-A1 (§2.3): seasons - one kitchen's working period; Manage creates, activates and closes
-    /// them (closing deactivates the kitchen). Scoped by the caller's kitchens.</summary>
-    public static class Seasons
-    {
-        public const string View = "Kitchen.Seasons.View";
-        public const string Manage = "Kitchen.Seasons.Manage";
-    }
-
     /// <summary>FIX-5: the cost of one meal in a batch. <c>View</c> = see meal cost and batch money (and every money field
     /// in Kitchen reads); <c>Manage</c> = edit (override) a batch's money. Management only: the Cook gets none. (MC-A1's
     /// price list, extras, standard costs and dashboard were removed in FIX-5.)</summary>
@@ -147,11 +139,10 @@ public static class KitchenPermissions
         public const string Manage = "Kitchen.Destinations.Manage";
     }
 
-    /// <summary>KV2-K9 (BRD §19.4, D8): one delete permission per group, plus the dangerous "with effects" (a delete that cancels an
-    /// Inventory document or removes a posted record) and the Admin-only closed-season / season / kitchen deletes.</summary>
+    /// <summary>KV2-K9 (BRD §19.4, D8): one delete permission per group, production without kitchens: no cascade,
+    /// no "with effects" and no season / kitchen deletes - a delete is refused while anything depends on the row.</summary>
     public static class Delete
     {
-        public const string Requests = "Kitchen.Requests.Delete";
         public const string Production = "Kitchen.Production.Delete";
         public const string Meals = "Kitchen.Meals.Delete";
         public const string MaterialRequests = "Kitchen.MaterialRequests.Delete";
@@ -161,9 +152,5 @@ public static class KitchenPermissions
         public const string MealWaste = "Kitchen.MealWaste.Delete";
         public const string Extras = "Kitchen.Extras.Delete";
         public const string Masters = "Kitchen.Masters.Delete";
-        public const string WithEffects = "Kitchen.Delete.WithEffects";
-        public const string ClosedSeason = "Kitchen.Delete.ClosedSeason";
-        public const string Season = "Kitchen.Delete.Season";
-        public const string Kitchen = "Kitchen.Delete.Kitchen";
     }
 }

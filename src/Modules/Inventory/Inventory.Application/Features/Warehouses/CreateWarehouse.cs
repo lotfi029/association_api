@@ -7,7 +7,6 @@ using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Warehouses;
 using Inventory.Infrastructure;
-using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -20,6 +19,7 @@ internal sealed class CreateWarehouseValidator : AbstractValidator<CreateWarehou
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.WarehouseType).Must(s => EnumInput.TryParseDefined<WarehouseType>(s, out _))
             .WithMessage("اختر نوع المخزن.");
+        RuleFor(c => c.CategoryId).NotEmpty().WithMessage("اختر فئة المخزن.");
         RuleFor(c => c.Address).MaximumLength(300);
         RuleFor(c => c.Notes).MaximumLength(500);
     }
@@ -28,7 +28,7 @@ internal sealed class CreateWarehouseValidator : AbstractValidator<CreateWarehou
 /// <summary>Inventory.Warehouses.Create. Org-wide administration - not warehouse-scoped, matching
 /// Hr's own CreateEmployeeHandler precedent (an org-wide create is never restricted by the
 /// caller's own scope).</summary>
-internal sealed class CreateWarehouseHandler(InventoryDbContext db, IKitchenDirectory kitchens, IFundDirectory funds) : ICommandHandler<CreateWarehouseCommand, Guid>
+internal sealed class CreateWarehouseHandler(InventoryDbContext db, IFundDirectory funds) : ICommandHandler<CreateWarehouseCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateWarehouseCommand command, CancellationToken ct = default)
     {
@@ -39,13 +39,13 @@ internal sealed class CreateWarehouseHandler(InventoryDbContext db, IKitchenDire
             return Result.Failure<Guid>(Error.Unexpected($"'{command.WarehouseType}' is not a valid WarehouseType despite validation."));
         }
 
-        // KS-A1 (S1): a kitchen store links to an existing, active kitchen.
-        if (command.KitchenId is { } kitchenId && !await WarehouseKitchenLink.KitchenIsActiveAsync(kitchens, kitchenId, ct))
+        Result category = await WarehouseFunds.CheckCategoryAsync(db, command.CategoryId, null, ct);
+        if (category.IsFailure)
         {
-            return Result.Failure<Guid>(WarehouseErrors.KitchenNotFound);
+            return category.Error;
         }
 
-        Result<Guid?> fund = await WarehouseFunds.ResolveAsync(funds, command.FundId, null, command.KitchenId is not null, ct);
+        Result<Guid?> fund = await WarehouseFunds.ResolveAsync(funds, command.FundId, null, ct);
         if (fund.IsFailure)
         {
             return fund.Error;
@@ -57,20 +57,9 @@ internal sealed class CreateWarehouseHandler(InventoryDbContext db, IKitchenDire
             return warehouseResult.Error;
         }
 
-        // KV2 (BRD KC-5, R1): one store per kitchen, and a kitchen store always requires receiving (supply arrives as V3
-        // two-step transfers the kitchen confirms - SU-2).
-        if (command.KitchenId is { } storeKitchen && await db.Warehouses.AnyAsync(w => w.KitchenId == storeKitchen && w.IsActive, ct))
-        {
-            return Result.Failure<Guid>(WarehouseErrors.KitchenStoreExists);
-        }
-
         Warehouse warehouse = warehouseResult.Value!;
-        warehouse.LinkToKitchen(command.KitchenId);
+        warehouse.SetCategory(command.CategoryId);
         warehouse.SetFund(fund.Value);
-        if (command.KitchenId is not null)
-        {
-            warehouse.SetRequireReceiving(true);
-        }
 
         db.Warehouses.Add(warehouse);
         await db.SaveChangesAsync(ct);

@@ -25,7 +25,7 @@ internal static class LineClosing
 #pragma warning disable AMS0002 // stages documents for a line the caller already loaded through its kitchen gate
     /// <summary>KM-2: a confirmed return transfer (KM-2a with a line, KM-2b without) - its lines, the transfer, the movements.</summary>
     public static async Task<Result<KitchenReturn>> ReturnAsync(
-        KitchenDbContext db, IKitchenStockPosting stock, Guid storeWarehouseId, Guid kitchenId, Guid seasonId, ProductionLine? line, Guid targetWarehouseId,
+        KitchenDbContext db, IKitchenStockPosting stock, Guid storeWarehouseId, ProductionLine? line, Guid targetWarehouseId,
         string? reason, IReadOnlyList<MaterialQtyInput> lines, Guid? employeeId, DateTime nowUtc, CancellationToken ct)
     {
         if (targetWarehouseId == storeWarehouseId)
@@ -34,7 +34,7 @@ internal static class LineClosing
         }
 
         Result<KitchenReturn> created = KitchenReturn.Create(
-            await DocumentNumbering.NextAsync(db, "krt_number_seq", "KRT", 6, ct), kitchenId, seasonId, line?.Id, targetWarehouseId, reason);
+            await DocumentNumbering.NextAsync(db, "krt_number_seq", "KRT", 6, ct), line?.Id, targetWarehouseId, reason);
         if (created.IsFailure)
         {
             return created;
@@ -44,7 +44,7 @@ internal static class LineClosing
         db.KitchenReturns.Add(ret);
         Result<KitchenPostedDoc> doc = await stock.PostReturnAsync(
             db, storeWarehouseId, targetWarehouseId, [.. lines.Select(l => new KitchenStockLine(l.ItemId, l.Qty))],
-            new KitchenDocRef(kitchenId, seasonId, line?.RequestId, line?.Id, "KitchenReturn", ret.Id, ret.Number), ct);
+            new KitchenDocRef(line?.Id, "KitchenReturn", ret.Id, ret.Number), ct);
         if (doc.IsFailure)
         {
             return doc.Error;
@@ -74,8 +74,8 @@ internal static class LineClosing
         Guid? employeeId, DateTime nowUtc, CancellationToken ct)
     {
         Result<LineTakeResult> taken = await LineStock.TakeAsync(
-            db, stock, wo.KitchenId, storeWarehouseId, line, [.. lines.Select(l => new LineTake(l.ItemId, 0, l.Qty))], "شطب مواد " + wo.Number,
-            new KitchenDocRef(wo.KitchenId, wo.SeasonId, line?.RequestId, line?.Id, "KitchenWriteOff", wo.Id, wo.Number), nameof(MaterialWriteOff), wo.Id, nowUtc, ct);
+            db, stock, storeWarehouseId, line, [.. lines.Select(l => new LineTake(l.ItemId, 0, l.Qty))], "شطب مواد " + wo.Number,
+            new KitchenDocRef(line?.Id, "KitchenWriteOff", wo.Id, wo.Number), nameof(MaterialWriteOff), wo.Id, nowUtc, ct);
         if (taken.IsFailure)
         {
             return taken.Error;
@@ -101,10 +101,7 @@ internal static class LineClosing
         if (card is not null && !await db.LineSnapshots.AnyAsync(s => s.LineId == line.Id, ct))
         {
             db.LineSnapshots.Add(LineSnapshot.Freeze(line.Id, LineCardBuilder.Serialize(card), nowUtc));
+            await db.SaveChangesAsync(ct);
         }
-
-        // KD-5: the request's cost sheet freezes with its last line.
-        await db.SaveChangesAsync(ct);
-        await Production.RequestCostSheets.TryFreezeAsync(db, stock, line.RequestId, nowUtc, ct);
     }
 }

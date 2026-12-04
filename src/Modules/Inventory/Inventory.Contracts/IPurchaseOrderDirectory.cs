@@ -1,25 +1,5 @@
 namespace Inventory.Contracts;
 
-/// <summary>KV2-K11: the Inventory side of a kitchen season close (availability moved to <c>IKitchenStockPosting</c>, KV2-K3).</summary>
-public interface IKitchenStoreStockReader
-{
-    /// <summary>SE-A1 (N7): the Inventory side of a season close check - stock left in the kitchen's
-    /// stores and open purchase orders for the kitchen.</summary>
-    Task<KitchenStoreCloseState> GetCloseStateAsync(Guid kitchenId, CancellationToken ct = default);
-}
-
-public sealed record KitchenStoreStockLine(Guid WarehouseId, string WarehouseCode, Guid ProductId, string ProductNameAr, decimal Quantity);
-
-public sealed record KitchenStoreOpenPurchaseOrder(Guid Id, string Number, string Status, Guid WarehouseId);
-
-/// <summary>KV2-K10: a Draft or InTransit V3 document into or out of a kitchen store (named for its SE-A1 origin; the record is
-/// kept so the contract shape does not change).</summary>
-public sealed record KitchenStorePendingReturn(Guid Id, string Number, Guid WarehouseId);
-
-public sealed record KitchenStoreCloseState(
-    IReadOnlyList<KitchenStoreStockLine> Stock, IReadOnlyList<KitchenStoreOpenPurchaseOrder> OpenPurchaseOrders,
-    IReadOnlyList<KitchenStorePendingReturn> PendingReturns);
-
 /// <summary>KS-A2 (P14): purchase-order numbers and status for the kitchen's order DTOs.</summary>
 public interface IPurchaseOrderDirectory
 {
@@ -29,13 +9,11 @@ public interface IPurchaseOrderDirectory
     /// factor) - a line removed from a Draft PO is no longer on its way to the kitchen.</summary>
     Task<IReadOnlyList<PurchaseOrderItemTotal>> GetItemTotalsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 
-    /// <summary>KH: the open purchase orders (<see cref="PurchaseOrderStatuses.Open"/>) of the given kitchens - into one of
-    /// their stores, or raised by the kitchen (<c>SourceKitchenId</c>) - whoever made them. Null = every kitchen. Each row
-    /// names its kitchen (the store's, else the source kitchen).</summary>
-    Task<IReadOnlyList<KitchenOpenPurchaseOrder>> ListOpenForKitchensAsync(IReadOnlyCollection<Guid>? kitchenIds, CancellationToken ct = default);
+    /// <summary>KH / production without kitchens: the open purchase orders (<see cref="PurchaseOrderStatuses.Open"/>) of
+    /// production - into the kitchen store, or raised by a production line (<c>ExternalRefType</c> starting "Kitchen") -
+    /// whoever made them.</summary>
+    Task<IReadOnlyList<PurchaseOrderRef>> ListOpenForKitchenAsync(CancellationToken ct = default);
 }
-
-public sealed record KitchenOpenPurchaseOrder(Guid KitchenId, PurchaseOrderRef Order);
 
 public sealed record PurchaseOrderItemTotal(Guid PurchaseOrderId, Guid ItemId, decimal Ordered, decimal Received);
 

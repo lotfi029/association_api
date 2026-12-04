@@ -4,16 +4,18 @@ using Microsoft.EntityFrameworkCore;
 namespace Kitchen.Infrastructure.Deletion;
 
 /// <summary>
-/// KV2-K9 (BRD §19.2): one planner per deletable entity; planners compose (a line asks its runs, a run its batch, a batch its
-/// distributions). Reads ids only (no tracking). <b>AMS0002 (Kitchen non-handler list):</b> the engine's caller loaded the root
-/// through its kitchen gate; every row added here belongs to that root's kitchen.
+/// KV2-K9 + D11 (production without kitchens): one planner per deletable entity. A row takes its OWN parts with it (a run its run
+/// lines, movements, documents and meal batch; a line its runs, batches, extras, other costs and history; a distribution its lines,
+/// allocations, ledger rows and waste). Anything else that points at it is a <see cref="PlanBlocker"/>: no cascade - the delete is
+/// refused until those records are deleted first, in the order the blockers give. Reads ids only (no tracking).
+/// <b>AMS0002 (Kitchen non-handler list):</b> production has no kitchen scope any more (every holder of a kitchen permission sees
+/// every row); the engine's caller checked the delete permission of the root.
 /// </summary>
-#pragma warning disable AMS0002 // see the class doc: the root was scope-checked by the caller; children follow it
+#pragma warning disable AMS0002 // see the class doc
 internal static class KitchenDeletePlanner
 {
     public const string Run = "ProductionRun";
     public const string Line = "ProductionLine";
-    public const string Request = "ProductionRequest";
     public const string MaterialRequest = "MaterialRequest";
     public const string Return = "KitchenReturn";
     public const string WriteOff = "MaterialWriteOff";
@@ -27,81 +29,87 @@ internal static class KitchenDeletePlanner
     public const string Category = "MealCategory";
     public const string RecipeVersion = "RecipeVersion";
     public const string Meal = "Meal";
-    public const string Sponsor = "SeasonSponsor";
-    public const string Season = "Season";
-    public const string Kitchen = "Kitchen";
+
+    /// <summary>Delete order of the blockers: the deepest dependents first.</summary>
+    private const int OrderMealsOut = 1;
+    private const int OrderMaterials = 2;
+    private const int OrderLines = 3;
+    private const int OrderMeals = 4;
 
     /// <summary>Builds the plan of <paramref name="entity"/>; null when the root does not exist.</summary>
     public static async Task<DeletePlan?> PlanAsync(KitchenDbContext db, string entity, Guid id, CancellationToken ct)
     {
         DeletePlan plan = new(entity, id);
-        bool found = entity switch
+        string? number = entity switch
         {
-            Run => await RootAsync(plan, db.ProductionRuns.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.SeasonId, x.Number)), ct) && await RunAsync(db, plan, id, ct),
-            Line => await RootAsync(plan, db.ProductionLines.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.SeasonId, x.Number)), ct) && await LineAsync(db, plan, id, ct),
-            Request => await RootAsync(plan, db.ProductionRequests.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.SeasonId, x.Number)), ct) && await RequestAsync(db, plan, id, ct),
-            MaterialRequest => await RootAsync(plan, db.MaterialRequests.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.SeasonId, x.Number)), ct) && await MaterialRequestAsync(db, plan, id, ct),
-            Return => await RootAsync(plan, db.KitchenReturns.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.SeasonId, x.Number)), ct) && await ReturnAsync(db, plan, id, ct),
-            WriteOff => await RootAsync(plan, db.MaterialWriteOffs.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.SeasonId, x.Number)), ct) && await WriteOffAsync(db, plan, id, ct),
-            Extra => await RootAsync(plan, db.ProductionExtras.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.SeasonId, x.Number)), ct) && await ExtraAsync(db, plan, id, ct),
-            Batch => await RootAsync(plan, db.MealBatches.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.SeasonId, x.Number)), ct) && await BatchAsync(db, plan, id, ct),
-            Distribution => await RootAsync(plan, db.MealDistributions.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.SeasonId, x.Number)), ct) && await DistributionAsync(db, plan, id, ct),
-            Waste => await RootAsync(plan, db.MealWaste.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.SeasonId, x.Number)), ct) && await WasteAsync(db, plan, id, ct),
-            Sponsor => await RootAsync(plan, db.SeasonSponsors.Where(x => x.Id == id).Join(db.Seasons, s => s.SeasonId, x => x.Id, (s, x) => new Root(x.KitchenId, x.Id, null)), ct) && plan.Add("SeasonSponsors", id),
-            Season => await RootAsync(plan, db.Seasons.Where(x => x.Id == id).Select(x => new Root(x.KitchenId, x.Id, x.Code)), ct) && await SeasonAsync(db, plan, id, ct),
-            Kitchen => await RootAsync(plan, db.Kitchens.Where(x => x.Id == id).Select(x => new Root(x.Id, null, null)), ct) && await KitchenAsync(db, plan, id, ct),
-            Destination => await GlobalAsync(plan, db.DistributionDestinations.AnyAsync(x => x.Id == id, ct)) && Add(plan, "DistributionDestinations", id, () => plan.ClearDestinations.Add(id)),
-            Category => await GlobalAsync(plan, db.MealCategories.AnyAsync(x => x.Id == id, ct)) && Add(plan, "MealCategories", id, () => plan.ClearCategories.Add(id)),
-            RecipeVersion => await GlobalAsync(plan, db.RecipeVersions.AnyAsync(x => x.Id == id, ct)) && await RecipeVersionAsync(db, plan, id, ct),
-            Meal => await GlobalAsync(plan, db.Meals.AnyAsync(x => x.Id == id, ct)) && await MealAsync(db, plan, id, ct),
-            _ => false,
+            Run => await db.ProductionRuns.Where(x => x.Id == id).Select(x => x.Number).FirstOrDefaultAsync(ct),
+            Line => await db.ProductionLines.Where(x => x.Id == id).Select(x => x.Number).FirstOrDefaultAsync(ct),
+            MaterialRequest => await db.MaterialRequests.Where(x => x.Id == id).Select(x => x.Number).FirstOrDefaultAsync(ct),
+            Return => await db.KitchenReturns.Where(x => x.Id == id).Select(x => x.Number).FirstOrDefaultAsync(ct),
+            WriteOff => await db.MaterialWriteOffs.Where(x => x.Id == id).Select(x => x.Number).FirstOrDefaultAsync(ct),
+            Extra => await db.ProductionExtras.Where(x => x.Id == id).Select(x => x.Number).FirstOrDefaultAsync(ct),
+            Batch => await db.MealBatches.Where(x => x.Id == id).Select(x => x.Number).FirstOrDefaultAsync(ct),
+            Distribution => await db.MealDistributions.Where(x => x.Id == id).Select(x => x.Number).FirstOrDefaultAsync(ct),
+            Waste => await db.MealWaste.Where(x => x.Id == id).Select(x => x.Number).FirstOrDefaultAsync(ct),
+            Destination => await db.DistributionDestinations.Where(x => x.Id == id).Select(x => x.NameAr).FirstOrDefaultAsync(ct),
+            Category => await db.MealCategories.Where(x => x.Id == id).Select(x => x.NameAr).FirstOrDefaultAsync(ct),
+            RecipeVersion => await db.RecipeVersions.Where(x => x.Id == id).Select(x => x.Code).FirstOrDefaultAsync(ct),
+            Meal => await db.Meals.Where(x => x.Id == id).Select(x => x.NameAr).FirstOrDefaultAsync(ct),
+            _ => null,
         };
-        return found ? plan : null;
-    }
-
-    private sealed record Root(Guid KitchenId, Guid? SeasonId, string? Number);
-
-    private static async Task<bool> RootAsync(DeletePlan plan, IQueryable<Root> query, CancellationToken ct)
-    {
-        Root? root = await query.AsNoTracking().FirstOrDefaultAsync(ct);
-        if (root is null)
+        if (number is null)
         {
-            return false;
+            return null;
         }
 
-        plan.KitchenId = root.KitchenId;
-        plan.SeasonId = root.SeasonId;
-        plan.Number = root.Number;
-        plan.Kitchens.Add(root.KitchenId);
-        if (root.SeasonId is { } s)
+        plan.Number = number;
+        switch (entity)
         {
-            plan.Seasons.Add(s);
+            case Run: await RunAsync(db, plan, id, ct); break;
+            case Line: await LineAsync(db, plan, id, ct); break;
+            case MaterialRequest: await MaterialRequestAsync(db, plan, id, ct); break;
+            case Return: await ReturnAsync(db, plan, id, ct); break;
+            case WriteOff: await WriteOffAsync(db, plan, id, ct); break;
+            case Extra: await ExtraAsync(db, plan, id, ct); break;
+            case Batch: await BatchAsync(db, plan, id, ct); break;
+            case Distribution: await DistributionAsync(db, plan, id, ct); break;
+            case Waste: await WasteAsync(db, plan, id, ct); break;
+            case Destination: await DestinationAsync(db, plan, id, ct); break;
+            case Category: await CategoryAsync(db, plan, id, ct); break;
+            case RecipeVersion: await RecipeVersionAsync(db, plan, id, ct); break;
+            case Meal: await MealAsync(db, plan, id, ct); break;
         }
 
-        return true;
+        return plan;
     }
 
-    private static async Task<bool> GlobalAsync(DeletePlan plan, Task<bool> exists)
+    /// <summary>The Arabic words the delete message uses for each entity (arg 0 of <c>Delete.HasDependents</c>).</summary>
+    public static string What(string entity, string? number) => entity switch
     {
-        plan.KitchenId = Guid.Empty;
-        return await exists;
-    }
+        Run => $"تشغيل الإنتاج {number}",
+        Line => $"بند الإنتاج {number}",
+        MaterialRequest => $"طلب المواد {number}",
+        Return => $"المرتجع {number}",
+        WriteOff => $"شطب المواد {number}",
+        Extra => $"المادة الإضافية {number}",
+        Batch => $"دفعة الوجبات {number}",
+        Distribution => $"التوزيع {number}",
+        Waste => $"هدر الوجبات {number}",
+        Destination => $"جهة التوزيع «{number}»",
+        Category => $"تصنيف الوجبات «{number}»",
+        RecipeVersion => $"نسخة الوصفة {number}",
+        Meal => $"الوجبة «{number}»",
+        _ => number ?? entity,
+    };
 
-    private static bool Add(DeletePlan plan, string table, Guid id, Action then)
-    {
-        plan.Add(table, id);
-        then();
-        return true;
-    }
-
-    private static async Task<bool> RunAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
+    private static async Task RunAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
     {
         if (!plan.Add("ProductionRuns", id))
         {
-            return true;
+            return;
         }
 
-        var run = await db.ProductionRuns.AsNoTracking().Where(r => r.Id == id).Select(r => new { r.LineId, r.KitchenId, r.SeasonId, r.SiDocumentId, r.SaDocumentId, r.BatchId })
+        var run = await db.ProductionRuns.AsNoTracking().Where(r => r.Id == id).Select(r => new { r.LineId, r.SiDocumentId, r.SaDocumentId, r.BatchId })
             .FirstAsync(ct);
         plan.AddRange("ProductionRunLines", await db.ProductionRunLines.Where(l => l.RunId == id).Select(l => l.Id).ToListAsync(ct));
         plan.AddRange("LineMaterialMovements", await db.LineMaterialMovements.Where(m => m.SourceType == "ProductionRun" && m.SourceId == id).Select(m => m.Id).ToListAsync(ct));
@@ -116,35 +124,40 @@ internal static class KitchenDeletePlanner
             plan.RecalcLines.Add(run.LineId);
             plan.AddRange("LineSnapshots", await db.LineSnapshots.Where(s => s.LineId == run.LineId).Select(s => s.Id).ToListAsync(ct));
         }
-
-        plan.Kitchens.Add(run.KitchenId);
-        plan.Seasons.Add(run.SeasonId);
-        return true;
     }
 
-    private static async Task<bool> BatchAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
+    /// <summary>A batch takes its own ledger rows; the distributions that took from it and the waste recorded on it by hand (or by
+    /// the expiry job) depend on it.</summary>
+    private static async Task BatchAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
     {
         if (!plan.Add("MealBatches", id))
         {
-            return true;
+            return;
         }
 
         plan.BatchRestores.Remove(id);
         plan.AddRange("MealTransactions", await db.MealTransactions.Where(t => t.MealBatchId == id).Select(t => t.Id).ToListAsync(ct));
-        plan.AddRange("MealWaste", await db.MealWaste.Where(w => w.MealBatchId == id).Select(w => w.Id).ToListAsync(ct));
-        foreach (Guid d in await db.MealDistributionAllocations.Where(a => a.MealBatchId == id).Select(a => a.DistributionId).Distinct().ToListAsync(ct))
+        var distributions = await db.MealDistributionAllocations.Where(a => a.MealBatchId == id)
+            .Join(db.MealDistributions, a => a.DistributionId, d => d.Id, (a, d) => new { d.Id, d.Number })
+            .Distinct().ToListAsync(ct);
+        foreach (var d in distributions)
         {
-            await DistributionAsync(db, plan, d, ct);
+            plan.Block(Distribution, d.Id, What(Distribution, d.Number), OrderMealsOut);
         }
 
-        return true;
+        foreach (var w in await db.MealWaste.Where(w => w.MealBatchId == id && w.SourceDistributionId == null).Select(w => new { w.Id, w.Number }).ToListAsync(ct))
+        {
+            plan.Block(Waste, w.Id, What(Waste, w.Number), OrderMealsOut);
+        }
+
+        // A distribution's own waste (a shortfall, an expired cancel) goes with that distribution; while it blocks, the batch stays.
     }
 
-    private static async Task<bool> DistributionAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
+    private static async Task DistributionAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
     {
         if (!plan.Add("MealDistributions", id))
         {
-            return true;
+            return;
         }
 
         MealDistributionStatus status = await db.MealDistributions.Where(d => d.Id == id).Select(d => d.Status).FirstAsync(ct);
@@ -164,7 +177,7 @@ internal static class KitchenDeletePlanner
         }
 
         // MD-10: the servings still out (a dispatched or delivered distribution's allocations; a cancelled one's expired part that
-        // became waste) go back to their batches - unless the batch is deleted too.
+        // became waste) go back to their batches.
         IEnumerable<(Guid Batch, int Qty)> back = status is MealDistributionStatus.Dispatched or MealDistributionStatus.Delivered
             ? allocations.Select(a => (a.MealBatchId, a.Qty))
             : status == MealDistributionStatus.Cancelled ? waste.Select(w => (w.MealBatchId, w.Quantity)) : [];
@@ -175,36 +188,39 @@ internal static class KitchenDeletePlanner
                 plan.BatchRestores[batch] = plan.BatchRestores.GetValueOrDefault(batch) + qty;
             }
         }
-
-        // A delivery shortfall's waste did not take from the batch but the allocation did: restoring the allocation brings those back.
-
-        return true;
     }
 
-    private static async Task<bool> WasteAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
+    private static async Task WasteAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
     {
         var w = await db.MealWaste.Where(x => x.Id == id).Select(x => new { x.MealBatchId, x.Quantity, x.SourceDistributionId }).FirstAsync(ct);
+        if (w.SourceDistributionId is { } source)
+        {
+            // A distribution's own waste is part of that distribution: delete the distribution instead.
+            string? number = await db.MealDistributions.Where(d => d.Id == source).Select(d => d.Number).FirstOrDefaultAsync(ct);
+            plan.Block(Distribution, source, What(Distribution, number), OrderMealsOut);
+            return;
+        }
+
         plan.Add("MealWaste", id);
         plan.AddRange("MealTransactions", await db.MealTransactions
             .Where(t => t.SourceDocumentType == WasteSource && t.SourceDocumentId == id).Select(t => t.Id).ToListAsync(ct));
-        if (w.SourceDistributionId is null && !plan.Has("MealBatches", w.MealBatchId))
+        if (!plan.Has("MealBatches", w.MealBatchId))
         {
             plan.BatchRestores[w.MealBatchId] = plan.BatchRestores.GetValueOrDefault(w.MealBatchId) + w.Quantity;
         }
-
-        return true;
     }
 
-    private static async Task<bool> LineAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
+    /// <summary>A line takes its runs, batches, extras, other costs, ingredients, history and movements; its material requests,
+    /// returns and write-offs (and whatever depends on its batches) must be deleted first.</summary>
+    private static async Task LineAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
     {
         if (!plan.Add("ProductionLines", id))
         {
-            return true;
+            return;
         }
 
         plan.RecalcLines.Remove(id);
-        plan.AddRange("ProductionRequestOtherCosts", await db.ProductionRequestOtherCosts.Where(o => o.LineId == id).Select(o => o.Id).ToListAsync(ct));
-        var line = await db.ProductionLines.AsNoTracking().Where(l => l.Id == id).Select(l => new { l.KitchenId, l.SeasonId }).FirstAsync(ct);
+        plan.AddRange("LineOtherCosts", await db.LineOtherCosts.Where(o => o.LineId == id).Select(o => o.Id).ToListAsync(ct));
         foreach (Guid run in await db.ProductionRuns.Where(r => r.LineId == id).Select(r => r.Id).ToListAsync(ct))
         {
             await RunAsync(db, plan, run, ct);
@@ -215,19 +231,19 @@ internal static class KitchenDeletePlanner
             await BatchAsync(db, plan, batch, ct);
         }
 
-        foreach (Guid mr in await db.MaterialRequests.Where(r => r.LineId == id).Select(r => r.Id).ToListAsync(ct))
+        foreach (var mr in await db.MaterialRequests.Where(r => r.LineId == id).Select(r => new { r.Id, r.Number }).ToListAsync(ct))
         {
-            await MaterialRequestAsync(db, plan, mr, ct);
+            plan.Block(MaterialRequest, mr.Id, What(MaterialRequest, mr.Number), OrderMaterials);
         }
 
-        foreach (Guid ret in await db.KitchenReturns.Where(r => r.LineId == id).Select(r => r.Id).ToListAsync(ct))
+        foreach (var ret in await db.KitchenReturns.Where(r => r.LineId == id).Select(r => new { r.Id, r.Number }).ToListAsync(ct))
         {
-            await ReturnAsync(db, plan, ret, ct);
+            plan.Block(Return, ret.Id, What(Return, ret.Number), OrderMaterials);
         }
 
-        foreach (Guid wo in await db.MaterialWriteOffs.Where(w => w.LineId == id).Select(w => w.Id).ToListAsync(ct))
+        foreach (var wo in await db.MaterialWriteOffs.Where(w => w.LineId == id).Select(w => new { w.Id, w.Number }).ToListAsync(ct))
         {
-            await WriteOffAsync(db, plan, wo, ct);
+            plan.Block(WriteOff, wo.Id, What(WriteOff, wo.Number), OrderMaterials);
         }
 
         foreach (Guid extra in await db.ProductionExtras.Where(x => x.ProductionLineId == id).Select(x => x.Id).ToListAsync(ct))
@@ -239,40 +255,18 @@ internal static class KitchenDeletePlanner
         plan.AddRange("ProductionLineStatusHistory", await db.ProductionLineStatusHistory.Where(h => h.LineId == id).Select(h => h.Id).ToListAsync(ct));
         plan.AddRange("LineMaterialMovements", await db.LineMaterialMovements.Where(m => m.LineId == id).Select(m => m.Id).ToListAsync(ct));
         plan.AddRange("LineSnapshots", await db.LineSnapshots.Where(s => s.LineId == id).Select(s => s.Id).ToListAsync(ct));
-        plan.Kitchens.Add(line.KitchenId);
-        plan.Seasons.Add(line.SeasonId);
         if (await db.LineMaterialMovements.AnyAsync(m => m.LineId == id && m.InvDocumentId != null && m.SourceType == "PurchaseOrder", ct))
         {
             plan.Notes.Add("PurchaseReceiptKept");
         }
-
-        return true;
     }
 
-    private static async Task<bool> RequestAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
-    {
-        if (!plan.Add("ProductionRequests", id))
-        {
-            return true;
-        }
-
-        plan.AddRange("ProductionRequestOtherCosts", await db.ProductionRequestOtherCosts.Where(o => o.RequestId == id).Select(o => o.Id).ToListAsync(ct));
-        plan.AddRange("ProductionRequestPriceOverrides", await db.ProductionRequestPriceOverrides.Where(o => o.RequestId == id).Select(o => o.Id).ToListAsync(ct));
-        plan.AddRange("ProductionRequestCostSheets", await db.ProductionRequestCostSheets.Where(o => o.RequestId == id).Select(o => o.Id).ToListAsync(ct));
-
-        foreach (Guid line in await db.ProductionLines.Where(l => l.RequestId == id).Select(l => l.Id).ToListAsync(ct))
-        {
-            await LineAsync(db, plan, line, ct);
-        }
-
-        return true;
-    }
-
-    private static async Task<bool> MaterialRequestAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
+    /// <summary>A material request takes its lines, movements and transfer; a sibling sharing that transfer must go first.</summary>
+    private static async Task MaterialRequestAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
     {
         if (!plan.Add("MaterialRequests", id))
         {
-            return true;
+            return;
         }
 
         var mr = await db.MaterialRequests.AsNoTracking().Where(r => r.Id == id).Select(r => new { r.LineId, r.TransferDocumentId }).FirstAsync(ct);
@@ -284,25 +278,21 @@ internal static class KitchenDeletePlanner
             plan.RecalcLines.Add(line);
         }
 
-        // KD-2: one transfer per warehouse is shared by the requests of one production request -
-        // cancelling it removes every sibling's supply, so the siblings join the plan.
         if (mr.TransferDocumentId is { } doc)
         {
-            foreach (Guid sibling in await db.MaterialRequests.AsNoTracking()
-                .Where(r => r.TransferDocumentId == doc && r.Id != id).Select(r => r.Id).ToListAsync(ct))
+            foreach (var sibling in await db.MaterialRequests.AsNoTracking()
+                .Where(r => r.TransferDocumentId == doc && r.Id != id).Select(r => new { r.Id, r.Number }).ToListAsync(ct))
             {
-                await MaterialRequestAsync(db, plan, sibling, ct);
+                plan.Block(MaterialRequest, sibling.Id, What(MaterialRequest, sibling.Number), OrderMaterials);
             }
         }
-
-        return true;
     }
 
-    private static async Task<bool> ReturnAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
+    private static async Task ReturnAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
     {
         if (!plan.Add("KitchenReturns", id))
         {
-            return true;
+            return;
         }
 
         var ret = await db.KitchenReturns.AsNoTracking().Where(r => r.Id == id).Select(r => new { r.LineId, r.TransferDocumentId }).FirstAsync(ct);
@@ -313,15 +303,13 @@ internal static class KitchenDeletePlanner
         {
             plan.RecalcLines.Add(line);
         }
-
-        return true;
     }
 
-    private static async Task<bool> WriteOffAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
+    private static async Task WriteOffAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
     {
         if (!plan.Add("MaterialWriteOffs", id))
         {
-            return true;
+            return;
         }
 
         var wo = await db.MaterialWriteOffs.AsNoTracking().Where(r => r.Id == id).Select(r => new { r.LineId, r.SaDocumentId }).FirstAsync(ct);
@@ -332,109 +320,69 @@ internal static class KitchenDeletePlanner
         {
             plan.RecalcLines.Add(line);
         }
-
-        return true;
     }
 
-    private static async Task<bool> ExtraAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
+    private static async Task ExtraAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
     {
         if (!plan.Add("ProductionExtras", id))
         {
-            return true;
+            return;
         }
 
         plan.AddRange("ProductionExtraStatusHistory", await db.ProductionExtraStatusHistory.Where(h => h.ExtraId == id).Select(h => h.Id).ToListAsync(ct));
         plan.AddRange("ProductionLineIngredients", await db.ProductionLineIngredients.Where(i => i.ExtraId == id).Select(i => i.Id).ToListAsync(ct));
-        return true;
     }
 
-    private static async Task<bool> RecipeVersionAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
+    private static async Task DestinationAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
     {
-        foreach (var line in await db.ProductionLines.Where(l => l.RecipeVersionId == id).Select(l => new { l.Id, l.KitchenId }).ToListAsync(ct))
+        plan.Add("DistributionDestinations", id);
+        foreach (var d in await db.MealDistributions.Where(d => d.DestinationId == id).Select(d => new { d.Id, d.Number }).ToListAsync(ct))
         {
-            await LineAsync(db, plan, line.Id, ct);
+            plan.Block(Distribution, d.Id, What(Distribution, d.Number), OrderMealsOut);
+        }
+    }
+
+    private static async Task CategoryAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
+    {
+        plan.Add("MealCategories", id);
+        foreach (var m in await db.Meals.Where(m => m.CategoryId == id).Select(m => new { m.Id, m.NameAr }).ToListAsync(ct))
+        {
+            plan.Block(Meal, m.Id, What(Meal, m.NameAr), OrderMeals);
+        }
+    }
+
+    private static async Task RecipeVersionAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
+    {
+        if (!plan.Add("RecipeVersions", id))
+        {
+            return;
         }
 
-        plan.Add("RecipeVersions", id);
         plan.AddRange("RecipeVersionIngredients", await db.RecipeVersionIngredients.Where(i => i.VersionId == id).Select(i => i.Id).ToListAsync(ct));
-        return true;
+        foreach (var line in await db.ProductionLines.Where(l => l.RecipeVersionId == id).Select(l => new { l.Id, l.Number }).ToListAsync(ct))
+        {
+            plan.Block(Line, line.Id, What(Line, line.Number), OrderLines);
+        }
     }
 
-    private static async Task<bool> MealAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
+    private static async Task MealAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
     {
-        foreach (Guid d in await db.MealDistributionLines.Where(l => l.MealId == id).Select(l => l.DistributionId).Distinct().ToListAsync(ct))
+        plan.Add("Meals", id);
+        foreach (var d in await db.MealDistributionLines.Where(l => l.MealId == id)
+            .Join(db.MealDistributions, l => l.DistributionId, d => d.Id, (l, d) => new { d.Id, d.Number }).Distinct().ToListAsync(ct))
         {
-            await DistributionAsync(db, plan, d, ct);
+            plan.Block(Distribution, d.Id, What(Distribution, d.Number), OrderMealsOut);
         }
 
-        foreach (Guid line in await db.ProductionLines.Where(l => l.MealId == id).Select(l => l.Id).ToListAsync(ct))
+        foreach (var line in await db.ProductionLines.Where(l => l.MealId == id).Select(l => new { l.Id, l.Number }).ToListAsync(ct))
         {
-            await LineAsync(db, plan, line, ct);
-        }
-
-        foreach (Guid extra in await db.ProductionExtras.Where(x => x.MealId == id).Select(x => x.Id).ToListAsync(ct))
-        {
-            await ExtraAsync(db, plan, extra, ct);
+            plan.Block(Line, line.Id, What(Line, line.Number), OrderLines);
         }
 
         foreach (Guid v in await db.RecipeVersions.Where(v => v.MealId == id).Select(v => v.Id).ToListAsync(ct))
         {
             await RecipeVersionAsync(db, plan, v, ct);
         }
-
-        plan.Add("Meals", id);
-        return true;
-    }
-
-    private static async Task<bool> SeasonAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
-    {
-        foreach (Guid d in await db.MealDistributions.Where(d => d.SeasonId == id).Select(d => d.Id).ToListAsync(ct))
-        {
-            await DistributionAsync(db, plan, d, ct);
-        }
-
-        foreach (Guid r in await db.ProductionRequests.Where(r => r.SeasonId == id).Select(r => r.Id).ToListAsync(ct))
-        {
-            await RequestAsync(db, plan, r, ct);
-        }
-
-        foreach (Guid w in await db.MealWaste.Where(w => w.SeasonId == id).Select(w => w.Id).ToListAsync(ct))
-        {
-            await WasteAsync(db, plan, w, ct);
-        }
-
-        foreach (Guid mr in await db.MaterialRequests.Where(r => r.SeasonId == id).Select(r => r.Id).ToListAsync(ct))
-        {
-            await MaterialRequestAsync(db, plan, mr, ct);
-        }
-
-        foreach (Guid ret in await db.KitchenReturns.Where(r => r.SeasonId == id).Select(r => r.Id).ToListAsync(ct))
-        {
-            await ReturnAsync(db, plan, ret, ct);
-        }
-
-        foreach (Guid wo in await db.MaterialWriteOffs.Where(w => w.SeasonId == id).Select(w => w.Id).ToListAsync(ct))
-        {
-            await WriteOffAsync(db, plan, wo, ct);
-        }
-
-        plan.AddRange("SeasonSponsors", await db.SeasonSponsors.Where(s => s.SeasonId == id).Select(s => s.Id).ToListAsync(ct));
-        plan.AddRange("SeasonReportSnapshots", await db.SeasonReportSnapshots.Where(s => s.SeasonId == id).Select(s => s.Id).ToListAsync(ct));
-        plan.Add("Seasons", id);
-        return true;
-    }
-
-    private static async Task<bool> KitchenAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
-    {
-        foreach (Guid season in await db.Seasons.Where(s => s.KitchenId == id).OrderBy(s => s.Id).Select(s => s.Id).ToListAsync(ct))
-        {
-            plan.Seasons.Add(season);
-            await SeasonAsync(db, plan, season, ct);
-        }
-
-        plan.StaffOfKitchens.Add(id);
-        plan.Add("Kitchens", id);
-        return true;
     }
 
     private static void AddDocs(DeletePlan plan, params Guid?[] docs)

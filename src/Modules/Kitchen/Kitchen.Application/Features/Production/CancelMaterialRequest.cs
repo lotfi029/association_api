@@ -35,13 +35,8 @@ internal sealed class CancelMaterialRequestHandler(
             return RequestErrors.NotFound;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, request.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope;
-        }
 
-        await KitchenReadinessLock.AcquireAsync(db, request.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         Result done = await MaterialRequestCancel.CancelAsync(db, stock, purchaseOrders, request, command.Reason, ct);
         if (done.IsFailure)
         {
@@ -49,7 +44,7 @@ internal sealed class CancelMaterialRequestHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, request.KitchenId, ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

@@ -43,13 +43,8 @@ internal sealed class CreateRequestPurchaseOrderHandler(
             return ProductionRequestErrors.NotFound;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, request.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
-        await KitchenReadinessLock.AcquireAsync(db, request.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         // KPW: the chosen supplier, else the request's default, else the seeded «الجمعية».
         Guid supplierId = command.SupplierId ?? request.SupplierId ?? SystemSuppliers.Association;
         SupplierRef? supplier = (await suppliers.GetAsync([supplierId], ct)).FirstOrDefault();
@@ -151,7 +146,7 @@ internal sealed class CreateRequestPurchaseOrderHandler(
             null, null, request.SeasonId, delivery, request.Id, request.Number, supplierId, append ? true : null,
             Guid.TryParse(currentUser.UserId, out Guid me) ? me : null));
         await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, request.KitchenId, ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
 
         return new RequestPurchaseResult(poId, append, delivery,

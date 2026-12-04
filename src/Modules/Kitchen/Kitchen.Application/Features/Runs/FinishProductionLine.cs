@@ -56,13 +56,8 @@ internal sealed class FinishProductionLineHandler(
             return LineErrors.NotFound;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, line.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
-        await KitchenReadinessLock.AcquireAsync(db, line.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         DateTime now = time.GetUtcNow().UtcDateTime;
         if (!line.CanFinish)
         {
@@ -74,7 +69,7 @@ internal sealed class FinishProductionLineHandler(
             return LineErrors.ExtrasPending;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(line.KitchenId, ct);
+        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         if (store is null)
         {
             return SupplyErrors.StoreMissing;
@@ -169,7 +164,7 @@ internal sealed class FinishProductionLineHandler(
         await LineClosing.FreezeAsync(db, kitchenContext, stock, purchaseOrders, line, now, ct);
 
         await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, line.KitchenId, ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
         return CostVisibility.Redact((await ProductionReads.LinesAsync(db, kitchenContext, db.ProductionLines.Where(l => l.Id == line.Id), ct))[0], CostVisibility.Visible(currentUser));
     }

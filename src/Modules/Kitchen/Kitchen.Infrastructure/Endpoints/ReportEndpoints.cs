@@ -27,20 +27,16 @@ internal sealed class ReportEndpoints : IEndpoint
         r.MapGet("/dashboard", async (IQueryHandler<GetKitchenDashboardQuery, KitchenDashboard> handler, CancellationToken ct, Guid? kitchenId = null) =>
             (await handler.HandleAsync(new GetKitchenDashboardQuery(kitchenId), ct)).Match(Results.Ok, e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Dashboard.View);
-        r.MapGet("/season/{seasonId:guid}", async (Guid seasonId, IQueryHandler<GetSeasonReportQuery, SeasonReport> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new GetSeasonReportQuery(seasonId), ct)).Match(Results.Ok, e => e.ToProblem()))
-            .RequirePermission(KitchenPermissions.Reports.View);
-
-        // FIX-K1: «خطاب الكافل» - one season sponsor's letter (PDF / Word, the official letterhead), from the season report.
-        r.MapGet("/season/{seasonId:guid}/letters/{supplierId:guid}", async (
-            Guid seasonId, Guid supplierId, IQueryHandler<GetSponsorLetterQuery, SponsorLetterFile> handler, CancellationToken ct, string? format = null) =>
-            (await handler.HandleAsync(new GetSponsorLetterQuery(seasonId, supplierId, format), ct))
+        // PWK (D15): «خطاب الكافل» - one sponsor's letter for a date range (PDF / Word, the official letterhead).
+        r.MapGet("/sponsors/{supplierId:guid}/letter", async (
+            Guid supplierId, DateOnly from, DateOnly to, IQueryHandler<GetSponsorLetterQuery, SponsorLetterFile> handler, CancellationToken ct, string? format = null) =>
+            (await handler.HandleAsync(new GetSponsorLetterQuery(supplierId, from, to, format), ct))
                 .Match(f => Results.File(f.Content, f.ContentType, f.FileName), e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Reports.View);
 
         r.MapGet("/sponsors/{supplierId:guid}", async (Guid supplierId, IQueryHandler<GetSponsorKitchenSummaryQuery, SponsorKitchenSummary> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetSponsorKitchenSummaryQuery(supplierId), ct)).Match(Results.Ok, e => e.ToProblem()))
-            .RequireAnyPermission(KitchenPermissions.Production.View, KitchenPermissions.Seasons.View, KitchenPermissions.MealDistributions.View);
+            .RequireAnyPermission(KitchenPermissions.Production.View, KitchenPermissions.MealDistributions.View);
 
         r.MapGet("/production-cost", (IQueryHandler<GetProductionCostReportQuery, IReadOnlyList<ProductionCostRow>> h, ICurrentUser user, HttpContext http, CancellationToken ct,
             Guid? kitchenId = null, Guid? seasonId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
@@ -59,12 +55,6 @@ internal sealed class ReportEndpoints : IEndpoint
             string? format = null) =>
             Rows(h, user, format, export => new GetProductionTimeReportQuery(kitchenId, seasonId, mealId, from, to, export ? null : page, export ? null : pageSize), http,
                 KitchenReportCsv.ProductionTime, "kitchen-production-time", ct))
-            .RequirePermission(KitchenPermissions.Reports.View);
-        r.MapGet("/production-requests", (IQueryHandler<GetRequestsReportQuery, IReadOnlyList<RequestReportRow>> h, ICurrentUser user, HttpContext http, CancellationToken ct,
-            Guid? kitchenId = null, Guid? seasonId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
-            string? format = null) =>
-            Rows(h, user, format, export => new GetRequestsReportQuery(kitchenId, seasonId, mealId, from, to, export ? null : page, export ? null : pageSize), http,
-                KitchenReportCsv.Requests, "kitchen-production-requests", ct))
             .RequirePermission(KitchenPermissions.Reports.View);
         r.MapGet("/cost-per-serving", (IQueryHandler<GetCostPerServingReportQuery, IReadOnlyList<CostPerServingRow>> h, ICurrentUser user, HttpContext http, CancellationToken ct,
             Guid? kitchenId = null, Guid? seasonId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,

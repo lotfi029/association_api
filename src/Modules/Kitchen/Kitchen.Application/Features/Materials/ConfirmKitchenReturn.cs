@@ -13,7 +13,6 @@ using Kitchen.Domain.Returns;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
 using Kitchen.Infrastructure.Lines;
-using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -23,7 +22,6 @@ internal sealed class CreateKitchenReturnValidator : AbstractValidator<CreateKit
 {
     public CreateKitchenReturnValidator()
     {
-        RuleFor(c => c.KitchenId).NotEmpty();
         RuleFor(c => c.TargetWarehouseId).NotEmpty().WithMessage("اختر المخزن المرتجع إليه.");
         RuleFor(c => c.Reason).MaximumLength(500);
         RuleFor(c => c.Lines).NotEmpty().WithMessage("المرتجع لا يحتوي على أصناف.").Must(l => l.Count <= 200);
@@ -44,31 +42,26 @@ internal sealed class CreateKitchenReturnHandler(
 {
     public async Task<Result<KitchenReturnSummary>> HandleAsync(CreateKitchenReturnCommand command, CancellationToken ct = default)
     {
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, command.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
-        await KitchenReadinessLock.AcquireAsync(db, command.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         ProductionLine? line = null;
         if (command.LineId is { } lineId)
         {
-            line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == lineId && l.KitchenId == command.KitchenId, ct);
+            line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == lineId, ct);
             if (line is null)
             {
                 return LineErrors.NotFound;
             }
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(command.KitchenId, ct);
+        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         if (store is null)
         {
             return SupplyErrors.StoreMissing;
         }
 
         List<MaterialQtyInput> lines = [.. command.Lines.GroupBy(l => l.ItemId).Select(g => new MaterialQtyInput(g.Key, g.Sum(l => l.Qty)))];
-        Dictionary<Guid, (decimal Retained, decimal Shared)> available = await LineStock.AvailableAsync(db, stock, command.KitchenId, store.WarehouseId, line?.Id, ct);
+        Dictionary<Guid, (decimal Retained, decimal Shared)> available = await LineStock.AvailableAsync(db, stock, store.WarehouseId, line?.Id, ct);
         var names = (await stock.GetItemsAsync([.. lines.Select(l => l.ItemId)], ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
         foreach (MaterialQtyInput l in lines)
         {
@@ -84,24 +77,8 @@ internal sealed class CreateKitchenReturnHandler(
             }
         }
 
-        Guid seasonId;
-        if (line is not null)
-        {
-            seasonId = line.SeasonId;
-        }
-        else
-        {
-            Result<Guid> season = await SeasonGuard.ResolveAsync(db, command.KitchenId, null, ct);
-            if (season.IsFailure)
-            {
-                return season.Error;
-            }
-
-            seasonId = season.Value;
-        }
-
         Result<KitchenReturn> ret = await LineClosing.ReturnAsync(
-            db, stock, store.WarehouseId, command.KitchenId, seasonId, line, command.TargetWarehouseId, command.Reason, lines,
+            db, stock, store.WarehouseId, line, command.TargetWarehouseId, command.Reason, lines,
             Guid.TryParse(currentUser.UserId, out Guid e) ? e : null, time.GetUtcNow().UtcDateTime, ct);
         if (ret.IsFailure)
         {
@@ -109,7 +86,7 @@ internal sealed class CreateKitchenReturnHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, command.KitchenId, ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
         return CostVisibility.Redact((await MaterialReads.ReturnsAsync(db, kitchenContext, stock, db.KitchenReturns.Where(r => r.Id == ret.Value!.Id), ct))[0], CostVisibility.Visible(currentUser));
     }

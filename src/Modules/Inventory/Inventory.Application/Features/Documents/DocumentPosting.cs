@@ -386,7 +386,7 @@ internal static class DocumentPosting
         {
             await VendorReceiptEvents.ConfirmedAsync(
                 db, s.Suppliers, doc.Id, doc.Number, doc.PostingDate, doc.SupplierId!.Value, doc.TargetWarehouseId!.Value, doc.PurchaseOrderId,
-                doc.SeasonId, [.. lines.Select(l => (l.StockQty, l.ValuationRate))], s.Time.GetUtcNow(), ct);
+                [.. lines.Select(l => (l.StockQty, l.ValuationRate))], s.Time.GetUtcNow(), ct);
 
             // KPW (owner decision 2): «تحديث سعر الصنف؟» - the ticked lines' price becomes the supplier's last known price.
             List<SupplierPriceLine> prices = [.. lines.Where(l => l.UpdateSupplierPrice && l.ValuationRate is > 0)

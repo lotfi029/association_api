@@ -80,11 +80,6 @@ internal sealed class GetDeletePreviewHandler(KitchenDbContext db, IKitchenConte
 
         if (plan.KitchenId != Guid.Empty)
         {
-            Result scope = await KitchenScopeGuard.EnsureKitchenInScopeAsync(db, kitchenContext, plan.KitchenId, ct);
-            if (scope.IsFailure)
-            {
-                return scope.Error;
-            }
         }
 
         Result cascade = await DeleteRules.EnsureCascadeInScopeAsync(db, kitchenContext, plan, write: false, ct);

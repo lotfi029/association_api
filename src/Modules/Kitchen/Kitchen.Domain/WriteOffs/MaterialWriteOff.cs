@@ -1,21 +1,18 @@
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
-using Kitchen.Domain.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Domain.WriteOffs;
 
 /// <summary>KV2 (BRD KM-4, R9): <c>KMW_</c>, Draft → Confirmed (a V3 SA on the kitchen store) or Cancelled. It may reference a
 /// line - then it counts as that line's waste (§12.3).</summary>
-internal sealed class MaterialWriteOff : Entity, IAuditable, IKitchenScoped
+internal sealed class MaterialWriteOff : Entity, IAuditable
 {
     private MaterialWriteOff()
     {
     }
 
     public string Number { get; private set; } = null!;
-    public Guid KitchenId { get; private set; }
-    public Guid SeasonId { get; private set; }
     public Guid? LineId { get; private set; }
     public MaterialWriteOffReason Reason { get; private set; }
     public string? Notes { get; private set; }
@@ -25,17 +22,13 @@ internal sealed class MaterialWriteOff : Entity, IAuditable, IKitchenScoped
     public Guid? ConfirmedByEmployeeId { get; private set; }
     public DateTime? ConfirmedAtUtc { get; private set; }
 
-    public static Result<MaterialWriteOff> Create(string number, Guid kitchenId, Guid seasonId, Guid? lineId, MaterialWriteOffReason reason, string? notes)
+    public static Result<MaterialWriteOff> Create(string number, Guid? lineId, MaterialWriteOffReason reason, string? notes)
     {
         if (DomainErrors.Blank(number))
         {
             return DomainErrors.NumberRequired;
         }
 
-        if (kitchenId == Guid.Empty || seasonId == Guid.Empty)
-        {
-            return DomainErrors.IdRequired;
-        }
 
         if (!Enum.IsDefined(reason))
         {
@@ -45,8 +38,6 @@ internal sealed class MaterialWriteOff : Entity, IAuditable, IKitchenScoped
         return new MaterialWriteOff
         {
             Number = number,
-            KitchenId = kitchenId,
-            SeasonId = seasonId,
             LineId = lineId,
             Reason = reason,
             Status = DocumentStatus.Draft,

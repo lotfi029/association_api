@@ -33,13 +33,13 @@ internal static class SupplyPlanner
             return LineErrors.NotApproved;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(line.KitchenId, ct);
+        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         if (store is null)
         {
             return SupplyErrors.StoreMissing;
         }
 
-        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, line.KitchenId, store.WarehouseId, null, ct);
+        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, store.WarehouseId, null, ct);
         if (!states.TryGetValue(line.Id, out LineSupplyState? state))
         {
             return LineErrors.NotOpen;
@@ -161,13 +161,8 @@ internal sealed class GetKitchenStoreHandler(KitchenDbContext db, IKitchenContex
 {
     public async Task<Result<KitchenStoreView>> HandleAsync(GetKitchenStoreQuery query, CancellationToken ct = default)
     {
-        Result scope = await KitchenScopeGuard.EnsureKitchenInScopeAsync(db, kitchenContext, query.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(query.KitchenId, ct);
+        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         if (store is null)
         {
             return new KitchenStoreView(query.KitchenId, null, null, []);
@@ -202,11 +197,6 @@ internal sealed class GetKitchenStoreItemHandler(KitchenDbContext db, IKitchenCo
 {
     public async Task<Result<KitchenStoreItemMovements>> HandleAsync(GetKitchenStoreItemQuery query, CancellationToken ct = default)
     {
-        Result scope = await KitchenScopeGuard.EnsureKitchenInScopeAsync(db, kitchenContext, query.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
         var rows = await db.LineMaterialMovements.AsNoTracking()
             .Where(m => m.KitchenId == query.KitchenId && m.ItemId == query.ItemId)

@@ -18,7 +18,7 @@ internal sealed class PurchaseOrder : Entity, IAuditable
     }
 
     private PurchaseOrder(
-        Guid id, string number, Guid warehouseId, Guid? supplierId, PurchaseOrderSource source, Guid? sourceKitchenId,
+        Guid id, string number, Guid warehouseId, Guid? supplierId, PurchaseOrderSource source,
         string? externalRefType, Guid? externalRefId, string? externalRefNumber, string? notes, Guid? createdByEmployeeId)
         : base(id)
     {
@@ -27,7 +27,6 @@ internal sealed class PurchaseOrder : Entity, IAuditable
         SupplierId = supplierId;
         Status = PurchaseOrderStatus.Draft;
         Source = source;
-        SourceKitchenId = sourceKitchenId;
         ExternalRefType = externalRefType;
         ExternalRefId = externalRefId;
         ExternalRefNumber = externalRefNumber;
@@ -40,19 +39,17 @@ internal sealed class PurchaseOrder : Entity, IAuditable
     public Guid? SupplierId { get; private set; }
     public PurchaseOrderStatus Status { get; private set; }
     public PurchaseOrderSource Source { get; private set; }
-    public Guid? SourceKitchenId { get; private set; }
     /// <summary>INV3 (D10, ERD §6): the origin of a non-manual order. KV2-K6: a kitchen line purchase sets
     /// <c>ExternalRefType = "KitchenLine"</c> (<see cref="KitchenLineId"/>); manual orders leave it null.</summary>
     public string? ExternalRefType { get; private set; }
     public Guid? ExternalRefId { get; private set; }
     public string? ExternalRefNumber { get; private set; }
 
+    /// <summary>D8: the fund that pays for this order's receipts. Defaults from the destination warehouse's fund and can
+    /// be changed while Draft; null on an order made before the change (the warehouse's fund applies).</summary>
+    public Guid? FundId { get; private set; }
 
-    /// <summary>SE-A1 (N4): the kitchen's Active season when the PO is for a kitchen store or raised by a
-    /// kitchen (bare Guid into <c>kit.Seasons</c>); null otherwise.</summary>
-    public Guid? SeasonId { get; private set; }
-
-    public void StampSeason(Guid? seasonId) => SeasonId = seasonId;
+    public void SetFund(Guid? fundId) => FundId = fundId;
 
     /// <summary>KV2-K6 (SU-4): the date the kitchen asked the goods for (a kitchen line's purchase); null otherwise.</summary>
     public DateOnly? RequestedDeliveryDate { get; private set; }
@@ -89,7 +86,7 @@ internal sealed class PurchaseOrder : Entity, IAuditable
         or PurchaseOrderStatus.Sent or PurchaseOrderStatus.PartiallyReceived;
 
     public static Result<PurchaseOrder> Create(
-        Guid id, string number, Guid warehouseId, Guid? supplierId, PurchaseOrderSource source, Guid? sourceKitchenId,
+        Guid id, string number, Guid warehouseId, Guid? supplierId, PurchaseOrderSource source,
         string? externalRefType, Guid? externalRefId, string? externalRefNumber, string? notes, Guid? createdByEmployeeId)
     {
         if (DomainErrors.Blank(number))
@@ -103,7 +100,7 @@ internal sealed class PurchaseOrder : Entity, IAuditable
         }
 
         return new PurchaseOrder(
-            id, number, warehouseId, supplierId, source, sourceKitchenId, externalRefType, externalRefId, externalRefNumber, notes, createdByEmployeeId);
+            id, number, warehouseId, supplierId, source, externalRefType, externalRefId, externalRefNumber, notes, createdByEmployeeId);
     }
 
     /// <summary>Draft only - the handler checks the status first.</summary>

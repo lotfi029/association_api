@@ -89,7 +89,3 @@ public sealed record UpdateDestinationRequest(string Type, string NameAr, string
 
 public sealed record SetDestinationActiveCommand(Guid Id, bool IsActive) : ICommand;
 
-/// <summary>The kitchen ↔ store link (KC-5): the one V3 store warehouse, read from Inventory.</summary>
-public sealed record KitchenStoreLink(Guid KitchenId, Guid? StoreWarehouseId, string? StoreCode, string? StoreNameAr, bool? StoreIsActive, bool? RequireReceiving);
-
-public sealed record GetKitchenStoreLinkQuery(Guid KitchenId) : IQuery<KitchenStoreLink>;

@@ -6,13 +6,13 @@ using Microsoft.EntityFrameworkCore;
 namespace Inventory.Infrastructure.Access;
 
 /// <summary>N2. Per-request, lazy: the caller's kept warehouses are read once. KS-A1 (S7) adds the
-/// kitchen-store side: the kitchen stores (warehouses with a <c>KitchenId</c>) are read once. KST (2026-12-03):
+/// kitchen-store side: the kitchen store (the one system warehouse with <c>IsKitchenStore</c>, production without kitchens) is read once. KST (2026-12-03):
 /// kitchen staff were removed, so the kitchen side is the permission alone - <c>Kitchen.Store.View</c> sees every
 /// kitchen store, <c>Kitchen.Store.Operate</c> operates every kitchen store.</summary>
 internal sealed class WarehouseContext(InventoryDbContext db, ICurrentUser currentUser) : IWarehouseContext
 {
     private List<Guid>? _keptWarehouseIds;
-    private List<(Guid Id, Guid KitchenId)>? _kitchenStores;
+    private List<Guid>? _kitchenStores;
     private List<Guid>? _scopedWarehouseIds;
     private List<Guid>? _kitchenSideOperableStoreIds;
 
@@ -33,7 +33,7 @@ internal sealed class WarehouseContext(InventoryDbContext db, ICurrentUser curre
             return [];
         }
 
-        return [.. KitchenStores().Select(s => s.Id)];
+        return [.. KitchenStores()];
     }
 
     private List<Guid> LoadKitchenSideOperableStoreIds()
@@ -43,14 +43,12 @@ internal sealed class WarehouseContext(InventoryDbContext db, ICurrentUser curre
             return [];
         }
 
-        return [.. KitchenStores().Select(s => s.Id)];
+        return [.. KitchenStores()];
     }
 
-    private List<(Guid Id, Guid KitchenId)> KitchenStores() => _kitchenStores ??= [.. db.Warehouses
-        .Where(w => w.KitchenId != null)
-        .Select(w => new { w.Id, KitchenId = w.KitchenId!.Value })
-        .AsEnumerable()
-        .Select(w => (w.Id, w.KitchenId))];
+    private List<Guid> KitchenStores() => _kitchenStores ??= [.. db.Warehouses
+        .Where(w => w.IsKitchenStore)
+        .Select(w => w.Id)];
 
     private List<Guid> LoadKeptWarehouseIds()
     {

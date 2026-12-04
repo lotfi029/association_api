@@ -8,15 +8,20 @@ namespace Inventory.Contracts.Kitchen;
 /// command posts it in its own transaction. Every write method takes the kitchen's <see cref="DbContext"/> (its open
 /// connection and current transaction are shared); the implementation calls only <c>DocumentPosting</c> /
 /// <c>StockPoster</c>, so Inventory's validation, moving average, ledger trigger and outbox run unchanged. Quantities are
-/// stock units. Every document carries <see cref="KitchenDocRef"/> (kitchen, season, request, line).
+/// stock units. Every document carries <see cref="KitchenDocRef"/> (line and external reference).
 /// </summary>
 public interface IKitchenStockPosting
 {
-    /// <summary>The kitchen's one store warehouse (<c>Warehouses.KitchenId</c>), or null.</summary>
-    Task<KitchenStoreInfo?> GetStoreAsync(Guid kitchenId, CancellationToken ct = default);
+    /// <summary>The one system kitchen store (<c>Warehouses.IsKitchenStore</c>), or null before it is seeded.</summary>
+    Task<KitchenStoreInfo?> GetStoreAsync(CancellationToken ct = default);
 
     /// <summary>SU-2: an ST Draft from <paramref name="fromWarehouseId"/> into the kitchen store; Inventory dispatches it.</summary>
     Task<Result<KitchenPostedDoc>> CreateTransferRequestAsync(
+        DbContext caller, Guid fromWarehouseId, Guid storeWarehouseId, IReadOnlyList<KitchenStockLine> lines, KitchenDocRef reference, CancellationToken ct = default);
+
+    /// <summary>D6: a line's approval - an ST from <paramref name="fromWarehouseId"/> into the kitchen store, submitted at once
+    /// (the store takes no receiving step).</summary>
+    Task<Result<KitchenPostedDoc>> PostTransferInAsync(
         DbContext caller, Guid fromWarehouseId, Guid storeWarehouseId, IReadOnlyList<KitchenStockLine> lines, KitchenDocRef reference, CancellationToken ct = default);
 
     /// <summary>The kitchen receives an InTransit ST into its store; a shortfall needs a reason (V3 two-step receive).</summary>
@@ -53,7 +58,7 @@ public interface IKitchenStockPosting
     /// quantity and the real unit price per PO line, submitted at once (Inventory publishes <c>PurchaseOrderReceived</c> and
     /// <c>VendorReceiptConfirmed</c>). The optional file is the receipt's Proof attachment (magic bytes checked).</summary>
     Task<Result<KitchenPostedDoc>> ReceivePurchaseAsync(
-        DbContext caller, Guid kitchenId, Guid purchaseOrderId, IReadOnlyList<KitchenPurchaseReceiveLine> lines, string? notes,
+        DbContext caller, Guid purchaseOrderId, IReadOnlyList<KitchenPurchaseReceiveLine> lines, string? notes,
         KitchenAttachmentInput? attachment, CancellationToken ct = default);
 
     /// <summary>Store balances (stock units, value, moving-average rate); all items when <paramref name="itemIds"/> is null.</summary>
@@ -73,9 +78,8 @@ public interface IKitchenStockPosting
     Task<decimal?> GetConversionFactorAsync(Guid itemId, Guid uomId, CancellationToken ct = default);
 }
 
-/// <summary>What a kitchen document points back to (plan §C.1).</summary>
-public sealed record KitchenDocRef(
-    Guid KitchenId, Guid SeasonId, Guid? RequestId, Guid? LineId, string ExternalRefType, Guid? ExternalRefId, string? ExternalRefNumber);
+/// <summary>What a production document points back to: the line and the external reference (production without kitchens).</summary>
+public sealed record KitchenDocRef(Guid? LineId, string ExternalRefType, Guid? ExternalRefId, string? ExternalRefNumber);
 
 public sealed record KitchenStockLine(Guid ItemId, decimal Qty);
 

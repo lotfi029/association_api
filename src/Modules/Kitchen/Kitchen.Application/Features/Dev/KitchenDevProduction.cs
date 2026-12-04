@@ -7,7 +7,6 @@ using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Lines;
 using Kitchen.Domain.Meals;
-using Kitchen.Domain.Seasons;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
@@ -26,19 +25,7 @@ internal sealed class KitchenDevProductionHandler(KitchenDbContext db, IKitchenC
             return RunErrors.ServingsRequired;
         }
 
-        Season? season = await db.Seasons.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(s => s.Id == command.SeasonId, ct);
-        if (season is null)
-        {
-            return SeasonErrors.NotFound;
-        }
-
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, season.KitchenId, ct, allowInactive: true);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
-
-        await KitchenReadinessLock.AcquireAsync(db, season.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         DateTime now = time.GetUtcNow().UtcDateTime;
         Guid? employee = PlanningRules.Employee(currentUser);
         ProductionLine? line;
@@ -65,17 +52,9 @@ internal sealed class KitchenDevProductionHandler(KitchenDbContext db, IKitchenC
             }
 
             DateOnly date = command.PlannedDate ?? OrganizationCalendar.Today(time);
-            Result<ProductionRequest> request = ProductionRequest.Create(
-                await DocumentNumbering.NextAsync(db, "kpq_number_seq", "KPQ", 6, ct), "تجهيز تجريبي", season.KitchenId, season.Id, null, date, date, date, null, "dev fixture", employee);
-            if (request.IsFailure)
-            {
-                return request.Error;
-            }
-
-            db.ProductionRequests.Add(request.Value!);
             Result<ProductionLine> created = ProductionLine.Create(
-                await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct), request.Value!, command.MealId, null,
-                recipe.Value, command.Servings, date);
+                await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct), command.MealId, null,
+                recipe.Value, command.Servings, date, null, null, "تجهيز تجريبي");
             if (created.IsFailure)
             {
                 return created.Error;
@@ -95,6 +74,6 @@ internal sealed class KitchenDevProductionHandler(KitchenDbContext db, IKitchenC
         line.ChangeStatus(line.ProducedServings >= line.PlannedServings ? ProductionLineStatus.Produced : ProductionLineStatus.PartiallyProduced, "بيانات تجربة (تطوير)", bySystem: true);
         await db.SaveChangesAsync(ct);
 
-        return new KitchenDevProductionResult(line.RequestId, line.Id, line.Number, line.ProducedServings);
+        return new KitchenDevProductionResult(line.Id, line.Number, line.ProducedServings);
     }
 }

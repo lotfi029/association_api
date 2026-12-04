@@ -54,7 +54,7 @@ internal static class RequestMaterialsPlanner
     public static async Task<Result<RequestPlan>> BuildAsync(
         KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ProductionRequest request, CancellationToken ct)
     {
-        KitchenStoreInfo? store = await stock.GetStoreAsync(request.KitchenId, ct);
+        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         if (store is null)
         {
             return SupplyErrors.StoreMissing;
@@ -79,7 +79,7 @@ internal static class RequestMaterialsPlanner
             }
         }
 
-        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, request.KitchenId, store.WarehouseId, extras, ct);
+        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, store.WarehouseId, extras, ct);
         HashSet<Guid> mine = [.. lines.Select(l => l.Id)];
         List<LineSupplyState> ordered = [.. states.Values.Where(s => mine.Contains(s.LineId))]; // AllocateAsync keeps the FIFO order
         List<Guid> itemIds = [.. ordered.SelectMany(s => s.Items).Select(i => i.ItemId).Distinct()];

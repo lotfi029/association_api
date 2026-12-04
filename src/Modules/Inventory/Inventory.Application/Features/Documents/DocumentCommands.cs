@@ -11,7 +11,6 @@ using Inventory.Domain.Errors;
 using Inventory.Domain.Stock;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
-using Inventory.Infrastructure.Seasons;
 using Inventory.Infrastructure.Stock;
 using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -51,11 +50,10 @@ internal sealed class CreateDocumentValidator : AbstractValidator<CreateDocument
 }
 
 /// <summary>Create a draft (WORKFLOWS §0): number reserved from the type's series (OB-2026-0001, …), the header checked
-/// (warehouse scope 404 → shape → parties), the lines built with their frozen factors. A kitchen-store target stamps
-/// the kitchen's active season (receipts and transfers into a store).</summary>
-internal sealed class CreateDocumentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families, IKitchenSeasonReader seasons) : ICommandHandler<CreateDocumentCommand, DocumentCreated>
+/// (warehouse scope 404 → shape → parties), the lines built with their frozen factors.</summary>
+internal sealed class CreateDocumentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : ICommandHandler<CreateDocumentCommand, DocumentCreated>
 {
-    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families, seasons);
+    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
 
     public async Task<Result<DocumentCreated>> HandleAsync(CreateDocumentCommand command, CancellationToken ct = default)
     {
@@ -82,11 +80,6 @@ internal sealed class CreateDocumentHandler(InventoryDbContext db, IWarehouseCon
         }
 
         s.Db.StockDocuments.Add(doc);
-        Result season = await DocumentNumber.StampSeasonAsync(s, doc, ct);
-        if (season.IsFailure)
-        {
-            return Result.Failure<DocumentCreated>(season.Error);
-        }
 
         if (command.Lines is { Count: > 0 } inputs)
         {
@@ -109,9 +102,9 @@ internal sealed class UpdateDocumentHeaderValidator : AbstractValidator<UpdateDo
     public UpdateDocumentHeaderValidator() => DocumentInputRules.Header(this, c => c.Header);
 }
 
-internal sealed class UpdateDocumentHeaderHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families, IKitchenSeasonReader seasons) : ICommandHandler<UpdateDocumentHeaderCommand>
+internal sealed class UpdateDocumentHeaderHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : ICommandHandler<UpdateDocumentHeaderCommand>
 {
-    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families, seasons);
+    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
 
     public async Task<Result> HandleAsync(UpdateDocumentHeaderCommand command, CancellationToken ct = default)
     {
@@ -138,11 +131,6 @@ internal sealed class UpdateDocumentHeaderHandler(InventoryDbContext db, IWareho
             return updated;
         }
 
-        Result season = await DocumentNumber.StampSeasonAsync(s, doc.Value, ct);
-        if (season.IsFailure)
-        {
-            return season;
-        }
 
         await s.Db.SaveChangesAsync(ct);
         return Result.Success();
@@ -157,9 +145,9 @@ internal sealed class ReplaceDocumentLinesValidator : AbstractValidator<ReplaceD
 /// <summary><c>PUT /{id}/lines</c>: replace all lines (draft only). The header is touched (xmin), so a submit that races
 /// this edit fails with 409. BR-007 exception (recorded, like a draft receipt line): a draft's lines are hard-deleted -
 /// nothing has moved yet.</summary>
-internal sealed class ReplaceDocumentLinesHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families, IKitchenSeasonReader seasons) : ICommandHandler<ReplaceDocumentLinesCommand>
+internal sealed class ReplaceDocumentLinesHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : ICommandHandler<ReplaceDocumentLinesCommand>
 {
-    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families, seasons);
+    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
 
     public async Task<Result> HandleAsync(ReplaceDocumentLinesCommand command, CancellationToken ct = default)
     {
@@ -193,9 +181,9 @@ internal sealed class ReplaceDocumentLinesHandler(InventoryDbContext db, IWareho
     }
 }
 
-internal sealed class DeleteDocumentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families, IKitchenSeasonReader seasons) : ICommandHandler<DeleteDocumentCommand>
+internal sealed class DeleteDocumentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : ICommandHandler<DeleteDocumentCommand>
 {
-    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families, seasons);
+    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
 
     public async Task<Result> HandleAsync(DeleteDocumentCommand command, CancellationToken ct = default)
     {
@@ -221,9 +209,9 @@ internal sealed class DeleteDocumentHandler(InventoryDbContext db, IWarehouseCon
     }
 }
 
-internal sealed class SubmitDocumentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families, IKitchenSeasonReader seasons) : ICommandHandler<SubmitDocumentCommand, DocumentCreated>
+internal sealed class SubmitDocumentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : ICommandHandler<SubmitDocumentCommand, DocumentCreated>
 {
-    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families, seasons);
+    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
 
     /// <summary>INV3-W AF-6: set only by the lending register (object initializer), never by the route - an OB the user makes
     /// keeps <c>OpeningBalance.ItemHasHistory</c>.</summary>
@@ -258,9 +246,9 @@ internal sealed class SubmitDocumentHandler(InventoryDbContext db, IWarehouseCon
     }
 }
 
-internal sealed class DispatchTransferHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families, IKitchenSeasonReader seasons) : ICommandHandler<DispatchTransferCommand, DocumentCreated>
+internal sealed class DispatchTransferHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : ICommandHandler<DispatchTransferCommand, DocumentCreated>
 {
-    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families, seasons);
+    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
 
     public async Task<Result<DocumentCreated>> HandleAsync(DispatchTransferCommand command, CancellationToken ct = default)
     {
@@ -296,9 +284,9 @@ internal sealed class ReceiveTransferValidator : AbstractValidator<ReceiveTransf
 }
 
 /// <summary>Receive (two-step transfer): the gate is the TARGET warehouse (a keeper of the source only gets 404).</summary>
-internal sealed class ReceiveTransferHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families, IKitchenSeasonReader seasons) : ICommandHandler<ReceiveTransferCommand, DocumentCreated>
+internal sealed class ReceiveTransferHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : ICommandHandler<ReceiveTransferCommand, DocumentCreated>
 {
-    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families, seasons);
+    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
 
     public async Task<Result<DocumentCreated>> HandleAsync(ReceiveTransferCommand command, CancellationToken ct = default)
     {
@@ -329,9 +317,9 @@ internal sealed class CancelDocumentValidator : AbstractValidator<CancelDocument
     public CancelDocumentValidator() => RuleFor(c => c.Reason).NotEmpty().WithMessage("سبب الإلغاء مطلوب.").MaximumLength(500);
 }
 
-internal sealed class CancelDocumentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families, IKitchenSeasonReader seasons) : ICommandHandler<CancelDocumentCommand, DocumentCreated>
+internal sealed class CancelDocumentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : ICommandHandler<CancelDocumentCommand, DocumentCreated>
 {
-    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families, seasons);
+    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
 
     public async Task<Result<DocumentCreated>> HandleAsync(CancelDocumentCommand command, CancellationToken ct = default)
     {
@@ -363,9 +351,9 @@ internal sealed class CancelDocumentHandler(InventoryDbContext db, IWarehouseCon
 }
 
 /// <summary>Amend a cancelled document into a new draft <c>Number-n</c> (one live amendment - UX_Doc_Amend).</summary>
-internal sealed class AmendDocumentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families, IKitchenSeasonReader seasons) : ICommandHandler<AmendDocumentCommand, DocumentCreated>
+internal sealed class AmendDocumentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : ICommandHandler<AmendDocumentCommand, DocumentCreated>
 {
-    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families, seasons);
+    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
 
     public async Task<Result<DocumentCreated>> HandleAsync(AmendDocumentCommand command, CancellationToken ct = default)
     {
@@ -421,9 +409,9 @@ internal sealed class AmendDocumentHandler(InventoryDbContext db, IWarehouseCont
 
 /// <summary><c>POST /{id}/return</c> (PR, SI): a draft return against a submitted original; its lines are prefilled with
 /// what is left on each original line (received / issued − already returned), in the stock unit.</summary>
-internal sealed class CreateReturnHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families, IKitchenSeasonReader seasons) : ICommandHandler<CreateReturnCommand, DocumentCreated>
+internal sealed class CreateReturnHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : ICommandHandler<CreateReturnCommand, DocumentCreated>
 {
-    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families, seasons);
+    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
 
     public async Task<Result<DocumentCreated>> HandleAsync(CreateReturnCommand command, CancellationToken ct = default)
     {
@@ -487,11 +475,11 @@ internal sealed class CreateReturnHandler(InventoryDbContext db, IWarehouseConte
 
 /// <summary>SA <c>POST /{id}/load-lines</c>: every item with stock in the warehouse (or of a group, or the picked items),
 /// one line each in the stock unit, with the balance as the system quantity snapshot (counted left empty).</summary>
-internal sealed class LoadAdjustmentLinesHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families, IKitchenSeasonReader seasons) : ICommandHandler<LoadAdjustmentLinesCommand, int>
+internal sealed class LoadAdjustmentLinesHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : ICommandHandler<LoadAdjustmentLinesCommand, int>
 {
     private const int MaxLoadedLines = 2000;
 
-    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families, seasons);
+    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
 
     public async Task<Result<int>> HandleAsync(LoadAdjustmentLinesCommand command, CancellationToken ct = default)
     {
@@ -570,9 +558,9 @@ internal sealed class UploadDocumentAttachmentValidator : AbstractValidator<Uplo
 
 /// <summary>A proof / signature / photo file on a document: draft, or a signature on a submitted one. Magic bytes checked;
 /// the temp write is committed only after the save returns. A new proof replaces the previous one (marked removed).</summary>
-internal sealed class UploadDocumentAttachmentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families, IKitchenSeasonReader seasons, IFileStorage files) : ICommandHandler<UploadDocumentAttachmentCommand, Guid>
+internal sealed class UploadDocumentAttachmentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families, IFileStorage files) : ICommandHandler<UploadDocumentAttachmentCommand, Guid>
 {
-    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families, seasons);
+    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
 
     public async Task<Result<Guid>> HandleAsync(UploadDocumentAttachmentCommand command, CancellationToken ct = default)
     {
@@ -642,9 +630,9 @@ internal sealed class UploadDocumentAttachmentHandler(InventoryDbContext db, IWa
 }
 
 /// <summary>Metadata-only removal (BR-007: the file stays) - draft documents only.</summary>
-internal sealed class RemoveDocumentAttachmentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families, IKitchenSeasonReader seasons) : ICommandHandler<RemoveDocumentAttachmentCommand>
+internal sealed class RemoveDocumentAttachmentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : ICommandHandler<RemoveDocumentAttachmentCommand>
 {
-    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families, seasons);
+    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
 
     public async Task<Result> HandleAsync(RemoveDocumentAttachmentCommand command, CancellationToken ct = default)
     {
@@ -677,7 +665,7 @@ internal sealed class RemoveDocumentAttachmentHandler(InventoryDbContext db, IWa
     }
 }
 
-/// <summary>Numbering and the kitchen-store season stamp.</summary>
+/// <summary>Numbering.</summary>
 internal static class DocumentNumber
 {
     public static readonly HashSet<string> AllowedExtensions = [".jpg", ".jpeg", ".png", ".pdf"];
@@ -685,25 +673,4 @@ internal static class DocumentNumber
     /// <summary>OB-2026-0001: the type's own sequence, the posting year of today.</summary>
     public static Task<string> NextAsync(DocumentServices s, DocType type, CancellationToken ct) =>
         DocumentNumbering.NextAsync(s.Db, DocTypes.Sequence(type), $"{DocTypes.Prefix(type)}-{s.Today.Year}", 4, "-", ct);
-
-    /// <summary>A receipt or a transfer INTO a kitchen store carries the kitchen's active season (Finance's vendor draft
-    /// reads it). KV2 (INV3 follow-up 6): a kitchen-contract document carries its season from the kitchen itself
-    /// (`SetKitchenRef`); an Inventory user document into a store takes the Active one, and none is not an error.</summary>
-    public static async Task<Result> StampSeasonAsync(DocumentServices s, StockDocument doc, CancellationToken ct)
-    {
-        if (doc.TargetWarehouseId is not { } target || doc.DocType is not (DocType.PurchaseReceipt or DocType.StockTransfer))
-        {
-            doc.StampSeason(null);
-            return Result.Success();
-        }
-
-        Result<Guid?> season = await KitchenStoreSeason.ResolveAsync(s.Db, s.Seasons, target, null, required: false, ct);
-        if (season.IsFailure)
-        {
-            return season.Error;
-        }
-
-        doc.StampSeason(season.Value);
-        return Result.Success();
-    }
 }

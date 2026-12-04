@@ -8,9 +8,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Kitchen.Infrastructure.Discovery;
 
-/// <summary>DA-2 (KV2): Kitchen's document numbers - production requests (<c>KPQ_</c>) and lines (<c>KPO_</c>) with
-/// <c>Kitchen.Production.View</c>, each only in the caller's
-/// kitchens (<c>ApplyKitchenScope</c>); extras (<c>KXR_</c>) through <c>ApplyKitchenApprovalScope</c>.</summary>
+/// <summary>DA-2 (KV2): Kitchen's document numbers - production lines (<c>KPO_</c>) with <c>Kitchen.Production.View</c>;
+/// extras (<c>KXR_</c>) with <c>Kitchen.Extras.View</c>.</summary>
 internal sealed class KitchenSearchSource(KitchenDbContext db, ICurrentUser currentUser, IKitchenContext kitchenContext) : IGlobalSearchSource
 {
     public async Task<IReadOnlyList<SearchGroup>> SearchAsync(string text, int take, CancellationToken ct = default)
@@ -20,13 +19,6 @@ internal sealed class KitchenSearchSource(KitchenDbContext db, ICurrentUser curr
 
         if (currentUser.HasPermission(KitchenPermissions.Production.View))
         {
-            var requests = await db.ProductionRequests.ApplyKitchenScope(kitchenContext)
-                .Where(r => EF.Functions.ILike(r.Number, pattern, LikePattern.EscapeChar))
-                .OrderByDescending(r => r.CreatedAtUtc).Take(take)
-                .Select(r => new { r.Id, r.Number, r.CreatedAtUtc })
-                .ToListAsync(ct);
-            docs.AddRange(requests.Select(r => (r.CreatedAtUtc, new SearchHit(r.Id, r.Number, "طلب إنتاج", "production-request"))));
-
             var lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext)
                 .Where(l => EF.Functions.ILike(l.Number, pattern, LikePattern.EscapeChar))
                 .OrderByDescending(l => l.CreatedAtUtc).Take(take)
@@ -52,7 +44,7 @@ internal sealed class KitchenSearchSource(KitchenDbContext db, ICurrentUser curr
 }
 
 /// <summary>DA-3 (KV2): Kitchen's activity - production line status changes (insert-only history), only with
-/// <c>Kitchen.Production.View</c> and only for lines of the caller's kitchens; Arabic words from <see cref="KitchenLabels"/>.</summary>
+/// <c>Kitchen.Production.View</c>; Arabic words from <see cref="KitchenLabels"/>.</summary>
 internal sealed class KitchenActivitySource(KitchenDbContext db, ICurrentUser currentUser, IKitchenContext kitchenContext) : IRecentActivitySource
 {
     public async Task<IReadOnlyList<ActivityEntry>> RecentAsync(int take, CancellationToken ct = default)

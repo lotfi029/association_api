@@ -47,14 +47,15 @@ public sealed record MaterialsReturnedFromKitchenLine(Guid WarehouseId, Guid Pro
 /// <summary>KS-A2 (P10/P13): the kitchen asks Inventory for a Draft purchase order for the missing
 /// quantities. <see cref="PurchaseOrderId"/> is pre-assigned by the kitchen (stored on its orders and
 /// plan before the PO exists); Inventory creates the PO with exactly that id, idempotently.
-/// <see cref="Source"/> is <c>KitchenMealCheck</c>, <c>KitchenPlanRelease</c> or (KX) <c>KitchenExtra</c>. Never rename or move
+/// Production without kitchens: <see cref="KitchenId"/> is always <c>Guid.Empty</c>; <see cref="StoreWarehouseId"/> is the PO's
+/// destination (a warehouse, or the kitchen store) and <see cref="FundId"/> its fund. <see cref="Source"/> is <c>KitchenMealCheck</c>, <c>KitchenPlanRelease</c> or (KX) <c>KitchenExtra</c>. Never rename or move
 /// this type (the outbox stores its assembly-qualified name - K0).</summary>
 public sealed record KitchenPurchaseRequested(
     Guid EventId, DateTimeOffset OccurredAtUtc, Guid PurchaseOrderId, Guid KitchenId, Guid StoreWarehouseId, string Source,
     Guid? ProductionOrderId, Guid? PlanId, Guid? MealId, int? Servings, IReadOnlyList<KitchenPurchaseRequestedLine> Lines,
     Guid? ProductionLineId = null, string? ProductionLineNumber = null, Guid? SeasonId = null, DateOnly? RequestedDeliveryDate = null,
     Guid? ProductionRequestId = null, string? ProductionRequestNumber = null, Guid? SupplierId = null, bool? AppendToExisting = null,
-    Guid? RequestedByEmployeeId = null) : IIntegrationEvent;
+    Guid? RequestedByEmployeeId = null, Guid? FundId = null) : IIntegrationEvent;
 
 /// <summary>KV2-K6 adds the nullable estimate (never remove a property, K0).</summary>
 public sealed record KitchenPurchaseRequestedLine(Guid ProductId, decimal Quantity, decimal? EstimatedUnitCost = null);

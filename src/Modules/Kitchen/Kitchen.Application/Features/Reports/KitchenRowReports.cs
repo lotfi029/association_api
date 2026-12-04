@@ -165,7 +165,7 @@ internal sealed class GetStoreStockReportHandler(KitchenDbContext db, IKitchenSt
         List<(Guid Kitchen, string KitchenName, string? StoreName, KitchenStoreBalance? Balance, Guid ItemId, decimal Attributed)> raw = [];
         foreach (var k in kitchens)
         {
-            KitchenStoreInfo? store = await stock.GetStoreAsync(k.Id, ct);
+            KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
             if (store is null)
             {
                 continue;

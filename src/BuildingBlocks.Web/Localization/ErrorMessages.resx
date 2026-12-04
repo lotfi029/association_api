@@ -3307,4 +3307,31 @@
   <data name="MealDistribution.SponsorIsVendor" xml:space="preserve">
     <value>لا تُوزَّع الوجبات على مورد؛ اختر كفيلًا أو متبرعًا.</value>
   </data>
+  <data name="Delete.HasDependents" xml:space="preserve">
+    <value>لا يمكن حذف {0} لأنه مستخدم في: {1}. احذف أولًا: {2}.</value>
+  </data>
+  <data name="Line.FundInvalid" xml:space="preserve">
+    <value>الصندوق المختار غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Line.WarehouseInvalid" xml:space="preserve">
+    <value>المخزن المختار غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Line.OtherCostNotFound" xml:space="preserve">
+    <value>هذه التكلفة غير موجودة في بند الإنتاج.</value>
+  </data>
+  <data name="Line.OtherCostLineCancelled" xml:space="preserve">
+    <value>بند الإنتاج ملغى، ولا تُضاف إليه تكاليف.</value>
+  </data>
+  <data name="Line.OtherCostPaymentRecording" xml:space="preserve">
+    <value>مصروف هذه التكلفة لم يُسجَّل في صندوق البند بعد. حاول بعد لحظات.</value>
+  </data>
+  <data name="Line.OtherCostPaymentPending" xml:space="preserve">
+    <value>مصروف هذه التكلفة بانتظار الاعتماد، فلا يمكن تعديلها. يمكنك حذفها فقط.</value>
+  </data>
+  <data name="Line.OtherCostPaid" xml:space="preserve">
+    <value>صُرفت هذه التكلفة من صندوق البند، فلا يمكن تعديلها أو حذفها.</value>
+  </data>
+  <data name="Line.OtherCostNoFund" xml:space="preserve">
+    <value>اختر صندوق بند الإنتاج قبل إضافة تكلفة.</value>
+  </data>
 </root>

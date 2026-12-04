@@ -1,6 +1,5 @@
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
-using Kitchen.Domain.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Domain.Requests;
@@ -10,15 +9,13 @@ namespace Kitchen.Domain.Requests;
 /// <see cref="SourceWarehouseId"/> into the kitchen store, carrying the line reference (SU-2). Draft → Submitted →
 /// PartiallyFulfilled → Fulfilled, or Rejected / Cancelled / Closed.
 /// </summary>
-internal sealed class MaterialRequest : Entity, IAuditable, IKitchenScoped
+internal sealed class MaterialRequest : Entity, IAuditable
 {
     private MaterialRequest()
     {
     }
 
     public string Number { get; private set; } = null!;
-    public Guid KitchenId { get; private set; }
-    public Guid SeasonId { get; private set; }
     public Guid? LineId { get; private set; }
     public Guid? ExtraId { get; private set; }
     public Guid SourceWarehouseId { get; private set; }
@@ -44,17 +41,13 @@ internal sealed class MaterialRequest : Entity, IAuditable, IKitchenScoped
     public bool IsOpen => Status is MaterialRequestStatus.Draft or MaterialRequestStatus.Submitted or MaterialRequestStatus.PartiallyFulfilled;
 
     public static Result<MaterialRequest> Create(
-        string number, Guid kitchenId, Guid seasonId, Guid? lineId, Guid? extraId, Guid sourceWarehouseId, DateOnly neededBy, string? notes)
+        string number, Guid? lineId, Guid? extraId, Guid sourceWarehouseId, DateOnly neededBy, string? notes)
     {
         if (DomainErrors.Blank(number))
         {
             return DomainErrors.NumberRequired;
         }
 
-        if (kitchenId == Guid.Empty || seasonId == Guid.Empty)
-        {
-            return DomainErrors.IdRequired;
-        }
 
         if (sourceWarehouseId == Guid.Empty)
         {
@@ -64,8 +57,6 @@ internal sealed class MaterialRequest : Entity, IAuditable, IKitchenScoped
         return new MaterialRequest
         {
             Number = number,
-            KitchenId = kitchenId,
-            SeasonId = seasonId,
             LineId = lineId,
             ExtraId = extraId,
             SourceWarehouseId = sourceWarehouseId,

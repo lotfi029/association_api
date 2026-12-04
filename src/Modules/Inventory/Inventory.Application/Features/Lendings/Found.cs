@@ -54,7 +54,7 @@ internal sealed class MarkLendableUnitFoundHandler(
             return active;
         }
 
-        if (await db.Warehouses.AnyAsync(w => w.Id == command.WarehouseId && w.KitchenId != null, ct))
+        if (await db.Warehouses.AnyAsync(w => w.Id == command.WarehouseId && w.IsKitchenStore, ct))
         {
             return Result.Failure(LendingErrors.NotMainWarehouse);
         }

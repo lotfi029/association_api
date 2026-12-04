@@ -60,7 +60,7 @@ internal sealed class GetRunPreviewHandler(KitchenDbContext db, IKitchenContext 
             return line.IsOpen ? LineErrors.NotApproved : LineErrors.NotOpen;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(line.KitchenId, ct);
+        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         if (store is null)
         {
             return SupplyErrors.StoreMissing;

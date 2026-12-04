@@ -47,13 +47,8 @@ internal sealed class CreateProductionExtraHandler(
             return LineErrors.NotFound;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, line.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
-        await KitchenReadinessLock.AcquireAsync(db, line.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         if (!line.IsApproved)
         {
             return line.IsOpen ? LineErrors.NotApproved : LineErrors.NotOpen;
@@ -108,7 +103,7 @@ internal sealed class CreateProductionExtraHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, line.KitchenId, ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
         return new ProductionExtraCreated(extra.Id, extra.Number, extra.Status.ToString());
     }

@@ -10,7 +10,7 @@ using SharedKernel;
 namespace Inventory.Infrastructure.IntegrationEvents;
 
 /// <summary>
-/// KV2-K6 (V3, BRD SU-4): the kitchen asked to buy what a production line is missing - a Draft PO into the kitchen store with
+/// KV2-K6 (V3, BRD SU-4): the kitchen asked to buy what a production line is missing - a Draft PO into the chosen destination (the kitchen store or a warehouse, D8) with
 /// the id the kitchen pre-assigned, <c>Source = KitchenLine</c>, <c>ExternalRef*</c> = the line, the requested delivery date
 /// and the estimate per line (the kitchen's V3 rate). Sending it is the approval (Inventory's normal PO flow).
 /// <para>Idempotent: an existing PO with the event's id is a no-op (the inbox dedupes too). Never throws for a business
@@ -57,13 +57,13 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
         // KD-2: a whole production request's purchase (one PO per request) is referenced by the request, not by one line.
         PurchaseOrder order = (@event.ProductionRequestId is { } requestId
                 ? PurchaseOrder.Create(
-                    @event.PurchaseOrderId, number, @event.StoreWarehouseId, @event.SupplierId, PurchaseOrderSource.KitchenRequest, @event.KitchenId,
+                    @event.PurchaseOrderId, number, @event.StoreWarehouseId, @event.SupplierId, PurchaseOrderSource.KitchenRequest,
                     PurchaseOrder.KitchenRequestRefType, requestId, @event.ProductionRequestNumber, $"شراء مطبخ لطلب الإنتاج {@event.ProductionRequestNumber}", @event.RequestedByEmployeeId)
                 : PurchaseOrder.Create(
-                    @event.PurchaseOrderId, number, @event.StoreWarehouseId, null, PurchaseOrderSource.KitchenLine, @event.KitchenId,
+                    @event.PurchaseOrderId, number, @event.StoreWarehouseId, null, PurchaseOrderSource.KitchenLine,
                     PurchaseOrder.KitchenLineRefType, @event.ProductionLineId, @event.ProductionLineNumber, $"شراء مطبخ لبند {@event.ProductionLineNumber}", null))
             .ValueOrThrow();
-        order.StampSeason(@event.SeasonId);
+        order.SetFund(@event.FundId); // D8: the fund chosen on the line's PO
         order.SetRequestedDeliveryDate(@event.RequestedDeliveryDate);
         db.PurchaseOrders.Add(order);
         foreach (KitchenPurchaseRequestedLine l in lines)

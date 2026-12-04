@@ -26,19 +26,15 @@ internal sealed class KitchenModule : IModule
 
         services.AddSingleton<IPermissionSource, KitchenPermissionSource>();
 
-        // Scoped, matching KitchenDbContext's own lifetime - IKitchenContext is a per-request
-        // read (mirrors WarehouseContext); IKitchenDirectory is an AsNoTracking read-only view for
-        // another module's own write-time checks (mirrors Inventory's ProductDirectory).
+        // Scoped, matching KitchenDbContext's own lifetime - IKitchenContext is a per-request read.
         services.AddScoped<IKitchenContext, KitchenContext>();
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyUsageProbe, Beneficiaries.KitchenFamilyUsageProbe>(); // BS-A4
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyRestructureBlockerProbe, Beneficiaries.KitchenFamilyRestructureBlockerProbe>(); // FAM-A4
         services.AddScoped<global::Suppliers.Contracts.ISupplierUsageProbe, Distributions.KitchenSupplierUsageProbe>(); // MSP
-        services.AddScoped<IKitchenDirectory, KitchenDirectory>();
         // DA-2 / DA-3 (association_web design v2): Kitchen's part of the global search and the recent activity feed.
         services.AddScoped<IGlobalSearchSource, Discovery.KitchenSearchSource>();
         services.AddScoped<IRecentActivitySource, Discovery.KitchenActivitySource>();
-        services.AddScoped<IKitchenSeasonReader, Seasons.KitchenSeasonReader>();
-        services.AddScoped<IKitchenSponsorReader, Seasons.KitchenSponsorReader>(); // RD2 (P5)
+        services.AddScoped<IKitchenSponsorReader, KitchenSponsorReader>(); // RD2 (P5)
 
         services.AddHostedService<Jobs.MealExpiryJob>(); // KV2-K8 (MB-6)
 

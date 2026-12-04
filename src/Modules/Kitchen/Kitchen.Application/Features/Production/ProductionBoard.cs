@@ -56,9 +56,9 @@ internal sealed class GetKitchenBoardHandler(
         Dictionary<Guid, LineSupplyState> supply = [];
         foreach (Guid kitchenId in rows.Where(l => l.IsApproved).Select(l => l.KitchenId).Distinct())
         {
-            if (await stock.GetStoreAsync(kitchenId, ct) is { } store)
+            if (await stock.GetStoreAsync(ct) is { } store)
             {
-                foreach ((Guid lineId, LineSupplyState state) in await LineReadiness.AllocateAsync(db, stock, purchaseOrders, kitchenId, store.WarehouseId, null, ct))
+                foreach ((Guid lineId, LineSupplyState state) in await LineReadiness.AllocateAsync(db, stock, purchaseOrders, store.WarehouseId, null, ct))
                 {
                     supply[lineId] = state;
                 }

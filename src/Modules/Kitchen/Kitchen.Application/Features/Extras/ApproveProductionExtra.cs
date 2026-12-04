@@ -41,7 +41,7 @@ internal sealed class ApproveProductionExtraHandler(
             return scope;
         }
 
-        await KitchenReadinessLock.AcquireAsync(db, extra.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         if (ExtraRules.Employee(currentUser) is not { } me)
         {
             return DomainErrors.IdRequired;
@@ -68,7 +68,7 @@ internal sealed class ApproveProductionExtraHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, extra.KitchenId, ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

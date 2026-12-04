@@ -80,7 +80,7 @@ internal sealed class StockDocumentConfiguration : IEntityTypeConfiguration<Stoc
                 + " OR ((\"DocType\" <> 2 OR \"IsReturn\") AND \"ReceiptKind\" IS NULL)");
             t.HasCheckConstraint("CK_Doc_Issue",
                 "\"DocType\" <> 3 OR \"IsReturn\""
-                + " OR (\"IssueTo\" = 1 AND \"FamilyId\" IS NOT NULL) OR (\"IssueTo\" = 2 AND \"KitchenId\" IS NOT NULL)"
+                + " OR (\"IssueTo\" = 1 AND \"FamilyId\" IS NOT NULL) OR (\"IssueTo\" = 2 AND \"ExternalRefType\" IS NOT NULL)"
                 + " OR (\"IssueTo\" = 3 AND \"Reason\" IS NOT NULL) OR (\"IssueTo\" = 4 AND \"SupplierId\" IS NOT NULL)");
             t.HasCheckConstraint("CK_Doc_Adjustment", "\"DocType\" <> 5 OR \"Reason\" IS NOT NULL");
         });

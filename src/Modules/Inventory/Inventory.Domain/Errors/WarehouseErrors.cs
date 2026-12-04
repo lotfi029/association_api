@@ -16,21 +16,12 @@ internal static class WarehouseErrors
 
     public static readonly Error Inactive = Error.Conflict("Warehouse.Inactive", "The warehouse is inactive - no stock can move into or out of it.");
 
-    /// <summary>KS-A1 (S1): the kitchen link can change only while the warehouse holds no stock and no
-    /// open document.</summary>
-    public static readonly Error KitchenLinkLocked = Error.Conflict(
-        "Warehouse.KitchenLinkLocked", "The kitchen link can change only while the warehouse has no stock and no open documents.");
-
-    /// <summary>KV2 (KC-5, R1): one store per kitchen.</summary>
-    public static readonly Error KitchenStoreExists = Error.Conflict(
-        "Warehouse.KitchenStoreExists", "This kitchen already has an active kitchen store.");
-
     /// <summary>KV2 (KC-5, SU-2): a kitchen store always requires receiving.</summary>
     public static readonly Error KitchenStoreRequiresReceiving = Error.Conflict(
         "Warehouse.KitchenStoreRequiresReceiving", "A kitchen store always requires receiving.");
 
-    /// <summary>KS-A1 (S1): the kitchen to link must exist and be active.</summary>
-    public static readonly Error KitchenNotFound = Error.BadRequest("Warehouse.KitchenNotFound", "Kitchen was not found or is inactive.");
+    /// <summary>D12: a warehouse's category must exist, and be active unless the warehouse already has it.</summary>
+    public static readonly Error CategoryInvalid = Error.BadRequest("Warehouse.CategoryInvalid", "The category was not found or is inactive.");
 
     /// <summary>KPW: a warehouse's fund must exist and be active.</summary>
     public static readonly Error FundInvalid = Error.BadRequest("Warehouse.FundInvalid", "The fund was not found or is inactive.");

@@ -32,11 +32,6 @@ internal sealed class DispatchMealDistributionHandler(KitchenDbContext db, IKitc
         }
 
         MealDistribution d = loaded.Value!;
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, d.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope;
-        }
 
         DateTime now = time.GetUtcNow().UtcDateTime;
         Result dispatched = d.Dispatch(now);
@@ -53,7 +48,7 @@ internal sealed class DispatchMealDistributionHandler(KitchenDbContext db, IKitc
 
         List<Guid> meals = [.. lines.Select(l => l.MealId).Distinct()];
         List<Guid> candidateIds = await db.MealBatches.ApplyKitchenScope(kitchenContext)
-            .Where(b => b.KitchenId == d.KitchenId && meals.Contains(b.MealId) && b.RemainingQty > 0).OrderBy(b => b.Id).Select(b => b.Id).ToListAsync(ct);
+            .Where(b => meals.Contains(b.MealId) && b.RemainingQty > 0).OrderBy(b => b.Id).Select(b => b.Id).ToListAsync(ct);
         Guid[] lockIds = [.. candidateIds];
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM kit.\"MealBatches\" WHERE \"Id\" = ANY({lockIds}) ORDER BY \"Id\" FOR UPDATE", ct);

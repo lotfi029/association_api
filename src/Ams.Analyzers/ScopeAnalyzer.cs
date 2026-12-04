@@ -108,10 +108,8 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         "Employee",
         // INV3-P3: the V3 engine and documents (StockBalance, StockLedgerEntry, StockDocument) replace the INV2 engine and documents.
         "StockBalance", "StockLedgerEntry", "StockDocument",
-        // KV2-K2: KitchenStock / KitchenStockTransaction / KitchenDelivery / ProductionPlan / ProductionOrder /
-        // KitchenMaterialReturn are dropped; the KV2 headers join (checked for a simple-name collision over src/: none).
-        "MaterialRequest", "MaterialWriteOff", "MealBatch", "MealTransaction", "MealDistribution", "MealWaste", "Season",
-        "ProductionRequest", "ProductionLine", "ProductionRun", "KitchenReturn", "DeletionLog",
+        // PWK (production without kitchens, D1): the kitchen-scoped sets left with kitchens - production is org-wide,
+        // gated by permission only, so no kitchen type is watched any more.
         // KS-A2: purchase orders are warehouse-scoped like every other inventory document.
         "PurchaseOrder",
         // Finance F2 (D-FIN-19): the fund-scoped sets. Checked for a simple-name collision before adding - none of the
@@ -123,9 +121,6 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         "PayrollPosting", "PayrollPostingLine",
         // SE-1's program sets ("SupportProgram", "ProgramSponsor", "ProgramEnrollment", "ProgramOrder") were removed with
         // the old engine (SPN-REMOVE); the new spn engine is org-wide by owner decision and adds no watched set.
-        // KX (FR-017, exec review R5): extra materials are kitchen-scoped (by KitchenId), with the approver's org-wide
-        // read through KitchenApprovalScope. Checked for a simple-name collision before adding (grep over src/): none.
-        "ProductionExtra",
         // LR (D-L8): the lending documents and units are warehouse-scoped (a unit on loan by its open lending's warehouse).
         // Checked for a simple-name collision before adding (grep over src/): none.
         "LendableUnit", "Lending", "LendingReturn", "RetirementRequest");

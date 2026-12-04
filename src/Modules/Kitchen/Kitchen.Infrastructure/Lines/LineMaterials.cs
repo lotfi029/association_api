@@ -54,10 +54,9 @@ internal static class LineMaterials
     }
 
     /// <summary>Σ retained per item over every line of the kitchen (what is attributed - the rest of the store is shared).</summary>
-    public static async Task<Dictionary<Guid, decimal>> AttributedAsync(KitchenDbContext db, Guid kitchenId, CancellationToken ct)
+    public static async Task<Dictionary<Guid, decimal>> AttributedAsync(KitchenDbContext db, CancellationToken ct)
     {
         var rows = await db.LineMaterialMovements.AsNoTracking()
-            .Where(m => m.KitchenId == kitchenId)
             .GroupBy(m => new { m.LineId, m.ItemId, m.Kind })
             .Select(g => new { g.Key.LineId, g.Key.ItemId, g.Key.Kind, Qty = g.Sum(m => m.Qty) })
             .ToListAsync(ct);
@@ -71,9 +70,9 @@ internal static class LineMaterials
 
     /// <summary>The store's shared stock per item (never below zero).</summary>
     public static async Task<Dictionary<Guid, decimal>> SharedAsync(
-        KitchenDbContext db, IKitchenStockPosting stock, Guid kitchenId, Guid storeWarehouseId, CancellationToken ct)
+        KitchenDbContext db, IKitchenStockPosting stock, Guid storeWarehouseId, CancellationToken ct)
     {
-        Dictionary<Guid, decimal> attributed = await AttributedAsync(db, kitchenId, ct);
+        Dictionary<Guid, decimal> attributed = await AttributedAsync(db, ct);
         IReadOnlyList<KitchenStoreBalance> store = await stock.GetStoreBalancesAsync(storeWarehouseId, null, ct);
         return store.ToDictionary(b => b.ItemId, b => Math.Max(0, b.Qty - attributed.GetValueOrDefault(b.ItemId)));
     }
@@ -155,9 +154,9 @@ internal static class LineMaterials
     }
 
     /// <summary>The kitchen's other approved, open lines (FIFO by approval) - competing claims on shared stock.</summary>
-    public static Task<List<ProductionLine>> OpenApprovedLinesAsync(KitchenDbContext db, Guid kitchenId, CancellationToken ct) =>
+    public static Task<List<ProductionLine>> OpenApprovedLinesAsync(KitchenDbContext db, CancellationToken ct) =>
         db.ProductionLines.AsNoTracking()
-            .Where(l => l.KitchenId == kitchenId && l.ApprovedAtUtc != null
+            .Where(l => l.ApprovedAtUtc != null
                 && l.Status != ProductionLineStatus.Produced && l.Status != ProductionLineStatus.ClosedShort && l.Status != ProductionLineStatus.Cancelled)
             .OrderBy(l => l.ApprovedAtUtc).ThenBy(l => l.Id)
             .ToListAsync(ct);

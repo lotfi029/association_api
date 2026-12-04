@@ -9,8 +9,7 @@ namespace Kitchen.Contracts.Lookups;
 /// <summary>KW2: <see cref="StockUomId"/> and <see cref="IsTemplate"/> appended (a recipe ingredient's unit picker; a template is never stocked).</summary>
 public sealed record ProductLookupItem(Guid Id, string Sku, string NameAr, string UnitNameAr, bool AllowsFractions, bool IsActive, Guid? StockUomId = null, bool IsTemplate = false);
 
-/// <summary>KS-A1: <see cref="KitchenId"/> appended - set for a kitchen store.</summary>
-public sealed record WarehouseLookupItem(Guid Id, string Code, string NameAr, bool IsActive, Guid? KitchenId = null);
+public sealed record WarehouseLookupItem(Guid Id, string Code, string NameAr, bool IsActive, Guid? FundId = null);
 
 /// <summary>FC A1: <see cref="IsSuspended"/> = the family is «موقوفة» (allowed, with a warning).</summary>
 public sealed record BeneficiaryLookupItem(Guid Id, string Number, string FullNameAr, bool IsActive, bool IsSuspended = false);
@@ -25,7 +24,7 @@ public sealed record BeneficiaryLookupItem(Guid Id, string Number, string FullNa
 /// </summary>
 public sealed record GetProductLookupQuery(string? Search, IReadOnlyCollection<Guid>? Ids, int Take) : IQuery<IReadOnlyList<ProductLookupItem>>;
 
-/// <summary>Kitchen.Kitchens.View - the whole warehouse catalogue, unfiltered (both active and
+/// <summary>The whole warehouse catalogue, unfiltered (both active and
 /// inactive; the client greys out inactive rows using <see cref="WarehouseLookupItem.IsActive"/>).</summary>
 public sealed record GetWarehouseLookupQuery(string? Kind = null) : IQuery<IReadOnlyList<WarehouseLookupItem>>;
 

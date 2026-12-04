@@ -108,7 +108,7 @@ internal static class LendingWrites
 #pragma warning restore AMS0002
 
     public static async Task<Result> EnsureMainWarehouseAsync(InventoryDbContext db, Guid warehouseId, CancellationToken ct) =>
-        await db.Warehouses.AnyAsync(w => w.Id == warehouseId && w.KitchenId != null, ct)
+        await db.Warehouses.AnyAsync(w => w.Id == warehouseId && w.IsKitchenStore, ct)
             ? Result.Failure(LendingErrors.NotMainWarehouse)
             : Result.Success();
 }

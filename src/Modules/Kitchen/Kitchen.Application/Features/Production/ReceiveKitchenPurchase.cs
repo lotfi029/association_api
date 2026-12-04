@@ -51,11 +51,6 @@ internal sealed class ReceiveKitchenPurchaseHandler(
             return SupplyErrors.PurchaseOrderNotFound;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, kitchenId.Value, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
         if (command.FileTooLarge)
         {
@@ -63,7 +58,7 @@ internal sealed class ReceiveKitchenPurchaseHandler(
         }
 
         // Stock enters the kitchen store: the same key every kitchen-stock writer takes before its first write.
-        await KitchenReadinessLock.AcquireAsync(db, kitchenId.Value, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
 
         KitchenAttachmentInput? file = command.FileContent is { Length: > 0 } content && !string.IsNullOrWhiteSpace(command.FileName)
             ? new KitchenAttachmentInput(command.FileName!, content)

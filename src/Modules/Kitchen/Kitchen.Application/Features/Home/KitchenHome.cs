@@ -33,11 +33,6 @@ internal sealed class GetKitchenHomeHandler(
         Guid? kitchen = query.KitchenId;
         if (kitchen is { } named)
         {
-            Result scope = await KitchenScopeGuard.EnsureKitchenInScopeAsync(db, kitchenContext, named, ct);
-            if (scope.IsFailure)
-            {
-                return scope.Error;
-            }
         }
 
         DateOnly today = OrganizationCalendar.Today(time);
@@ -169,7 +164,7 @@ internal sealed class GetKitchenHomeHandler(
     internal static async Task<KitchenHomeFund?> FundAsync(
         KitchenDbContext db, IKitchenStockPosting stock, IKitchenFundReader funds, Guid kitchen, Guid? seasonId, DateOnly? seasonStart, DateOnly date, int warnDays, CancellationToken ct)
     {
-        KitchenStoreInfo? store = await stock.GetStoreAsync(kitchen, ct);
+        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         KitchenFundSnapshot? snapshot = await funds.GetFundAsync(store?.FundId, kitchen, seasonId, ct);
         if (snapshot is null)
         {

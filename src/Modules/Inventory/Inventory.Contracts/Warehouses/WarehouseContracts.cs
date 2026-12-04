@@ -2,13 +2,13 @@ using BuildingBlocks.Messaging;
 
 namespace Inventory.Contracts.Warehouses;
 
-/// <summary>KS-A1 (S2): <see cref="KitchenId"/>/<see cref="KitchenNameAr"/>/<see cref="IsKitchenStore"/>
-/// appended - a kitchen store (مخزن المطبخ) is a warehouse linked to a kitchen. INV2-S8: <see cref="RequireReceiving"/>
-/// appended (D2: a transfer into it waits in transit until received).</summary>
+/// <summary><see cref="IsKitchenStore"/> marks the one system kitchen store (D7). INV2-S8: <see cref="RequireReceiving"/>
+/// (D2: a transfer into it waits in transit until received). D12: <see cref="CategoryId"/> / <see cref="CategoryNameAr"/>
+/// replace the removed kitchen link; <see cref="OutsideMainStock"/> is the category's flag.</summary>
 public sealed record WarehouseSummary(
     Guid Id, string Code, string NameAr, string WarehouseType, string? Address, string? Notes, bool IsActive,
-    Guid? KitchenId = null, string? KitchenNameAr = null, bool IsKitchenStore = false, bool RequireReceiving = false,
-    Guid? FundId = null, string? FundNameAr = null);
+    bool IsKitchenStore, bool RequireReceiving, Guid? FundId, string? FundNameAr,
+    Guid CategoryId, string? CategoryNameAr, bool OutsideMainStock);
 
 /// <summary>B1: <see cref="EmployeeNumber"/>/<see cref="FullNameAr"/> appended at the end (never
 /// inserted), resolved through <c>Hr.Contracts.IEmployeeDirectory</c> in one batch call per
@@ -16,9 +16,9 @@ public sealed record WarehouseSummary(
 /// or a deleted employee) falls back to <see cref="string.Empty"/> for both.</summary>
 public sealed record WarehouseKeeperItem(Guid EmployeeId, DateOnly AssignedOn, string EmployeeNumber, string FullNameAr);
 
-/// <summary>KS-A1 (S2): <paramref name="Kind"/> Main (default) | Kitchen | All; <paramref name="KitchenId"/>
-/// narrows to one kitchen's stores.</summary>
-public sealed record GetWarehousesQuery(bool IncludeInactive, string? Kind = null, Guid? KitchenId = null) : IQuery<IReadOnlyList<WarehouseSummary>>;
+/// <summary>KS-A1 (S2): <paramref name="Kind"/> Main (default) | Kitchen | All; <paramref name="CategoryId"/> narrows to one
+/// category (D12 - an "outside main stock" category's warehouses show only when it is named or the kind is All).</summary>
+public sealed record GetWarehousesQuery(bool IncludeInactive, string? Kind = null, Guid? CategoryId = null) : IQuery<IReadOnlyList<WarehouseSummary>>;
 
 /// <summary>B1 (G3), redesigned per the plan review's B1-4 correction: a bare <c>{ids[]}</c> shape
 /// would force the client into a second call the caller's own role might not be permitted to make.
@@ -41,16 +41,15 @@ public sealed record MyWarehouseScope(bool HasAll, bool CanOperateAll, IReadOnly
 /// <summary>KS-A1 (S2): <paramref name="Kind"/> Main (default) | Kitchen | All.</summary>
 public sealed record GetMyWarehouseScopeQuery(string? Kind = null) : IQuery<MyWarehouseScope>;
 
-/// <summary>KS-A1 (S1): <paramref name="KitchenId"/> makes the warehouse a kitchen store. J (D-6, R7):
-/// <paramref name="Code"/> is obsolete - optional and ignored; the server generates <c>WH-0001</c>.</summary>
+/// <summary>D12: <paramref name="CategoryId"/> is required. J (D-6, R7): <paramref name="Code"/> is obsolete - optional and
+/// ignored; the server generates <c>WH-0001</c>. No fund = the General fund.</summary>
 public sealed record CreateWarehouseCommand(
-    string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null, Guid? FundId = null) : ICommand<Guid>;
+    string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid CategoryId, Guid? FundId = null) : ICommand<Guid>;
 
-/// <summary>KS-A1 (S1): the kitchen link changes only while the warehouse holds no stock and no open
-/// document (409 <c>Warehouse.KitchenLinkLocked</c>).</summary>
-/// J (R7): <c>Code</c> is obsolete - optional and ignored; a warehouse's code never changes.
+/// <summary>D12: <paramref name="CategoryId"/> is required; an inactive category the warehouse already has stays allowed.
+/// J (R7): <c>Code</c> is obsolete - optional and ignored; a warehouse's code never changes.</summary>
 public sealed record UpdateWarehouseCommand(
-    Guid Id, string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null, Guid? FundId = null) : ICommand;
+    Guid Id, string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid CategoryId, Guid? FundId = null) : ICommand;
 
 public sealed record SetWarehouseActiveCommand(Guid Id, bool IsActive) : ICommand;
 

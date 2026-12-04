@@ -19,7 +19,7 @@ namespace Inventory.Application.Features.Documents;
 /// <summary>The services every document handler uses.</summary>
 internal sealed record DocumentServices(
     InventoryDbContext Db, IWarehouseContext Warehouses, ICurrentUser User, TimeProvider Time, ISupplierDirectory Suppliers,
-    IFamilyDirectory Families, IKitchenSeasonReader Seasons)
+    IFamilyDirectory Families)
 {
     public Guid? EmployeeId => Guid.TryParse(User.UserId, out Guid id) ? id : null;
 
@@ -200,7 +200,7 @@ internal static class DocumentRules
 
             case DocType.StockIssue when h.IssueTo == IssueTo.Family && h.FamilyId is { } familyId:
                 {
-                    if (await db.Warehouses.AnyAsync(w => w.Id == h.SourceWarehouseId && w.KitchenId != null, ct))
+                    if (await db.Warehouses.AnyAsync(w => w.Id == h.SourceWarehouseId && w.IsKitchenStore, ct))
                     {
                         return Result.Failure(StockErrors.IssueFromKitchenStore);
                     }

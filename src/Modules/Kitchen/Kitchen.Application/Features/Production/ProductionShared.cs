@@ -7,7 +7,6 @@ using Kitchen.Domain.Errors;
 using Kitchen.Domain.Lines;
 using Kitchen.Domain.Masters;
 using Kitchen.Domain.Meals;
-using Kitchen.Domain.Seasons;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
@@ -21,50 +20,11 @@ internal static class ProductionRules
 {
     public const int MaxServings = 1_000_000;
 
-    /// <summary>PQ-5: a request's status, derived from its lines.</summary>
-    public static ProductionRequestStatus Derive(IReadOnlyCollection<(ProductionLineStatus Status, int RunCount)> lines)
-    {
-        // KPW (2026-12-02): a request shows only Draft → Approved → Completed (plus Cancelled). Completed = every live line
-        // is Produced (ClosedShort included - shown as Produced «أقل من المطلوب»).
-        List<(ProductionLineStatus Status, int RunCount)> live = [.. lines.Where(l => l.Status != ProductionLineStatus.Cancelled)];
-        if (lines.Count == 0 || lines.All(l => l.Status == ProductionLineStatus.Draft))
-        {
-            return lines.Count > 0 && live.Count == 0 ? ProductionRequestStatus.Cancelled : ProductionRequestStatus.Draft;
-        }
-
-        if (live.Count == 0)
-        {
-            return ProductionRequestStatus.Cancelled;
-        }
-
-        return live.All(l => LineStatusView.Display(l.Status) == ProductionLineStatus.Produced)
-            ? ProductionRequestStatus.Completed
-            : ProductionRequestStatus.Approved;
-    }
-
-    /// <summary>Loads a line for a write: in scope (404) and its kitchen writable (404 / 409 inactive).</summary>
+    /// <summary>Loads a line for a write (404).</summary>
     public static async Task<Result<ProductionLine>> LineForWriteAsync(KitchenDbContext db, IKitchenContext kitchenContext, Guid id, CancellationToken ct)
     {
         ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == id, ct);
-        if (line is null)
-        {
-            return LineErrors.NotFound;
-        }
-
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, line.KitchenId, ct);
-        return scope.IsFailure ? scope.Error : line;
-    }
-
-    public static async Task<Result<ProductionRequest>> RequestForWriteAsync(KitchenDbContext db, IKitchenContext kitchenContext, Guid id, CancellationToken ct)
-    {
-        ProductionRequest? request = await db.ProductionRequests.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(r => r.Id == id, ct);
-        if (request is null)
-        {
-            return ProductionRequestErrors.NotFound;
-        }
-
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, request.KitchenId, ct);
-        return scope.IsFailure ? scope.Error : request;
+        return line is null ? LineErrors.NotFound : line;
     }
 
     /// <summary>The recipe version a line uses: the given one (of the meal), else the meal's current version.</summary>
@@ -79,10 +39,9 @@ internal static class ProductionRules
         return current is { } c ? c : LineErrors.NoRecipe;
     }
 
-#pragma warning disable AMS0002 // stages the Add of a line under a request the caller already loaded through its kitchen gate
-    /// <summary>PQ-2/PQ-3: stages one Draft line of the request (meal active, recipe, sponsor; KPW: no plan).</summary>
+/// <summary>D3: stages one Draft line (meal active, recipe, sponsor, fund, warehouse).</summary>
     public static async Task<Result<ProductionLine>> NewLineAsync(
-        KitchenDbContext db, ISupplierDirectory suppliers, ProductionRequest request, NewProductionLine input, CancellationToken ct)
+        KitchenDbContext db, ISupplierDirectory suppliers, CreateProductionLineCommand input, Guid? fundId, Guid? warehouseId, CancellationToken ct)
     {
         Result<Meal> meal = await PlanningRules.ActiveMealAsync(db, input.MealId, ct);
         if (meal.IsFailure)
@@ -103,7 +62,7 @@ internal static class ProductionRules
 
         string number = await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct);
         Result<ProductionLine> line = ProductionLine.Create(
-            number, request, input.MealId, input.SponsorSupplierId, recipe.Value, input.Servings, input.PlannedDate, input.NameAr);
+            number, input.MealId, input.SponsorSupplierId, recipe.Value, input.Servings, input.PlannedDate, fundId, warehouseId, input.NameAr);
         if (line.IsSuccess)
         {
             db.ProductionLines.Add(line.Value!);
@@ -111,14 +70,50 @@ internal static class ProductionRules
 
         return line;
     }
-#pragma warning restore AMS0002
 
     public static Guid? Employee(ICurrentUser user) => Guid.TryParse(user.UserId, out Guid id) ? id : null;
+}
+
+/// <summary>D3: a line's fund must exist and be active; its warehouse must be an active main warehouse (never the hidden
+/// kitchen store). A null side is allowed (a Draft may leave it empty).</summary>
+internal static class LineSources
+{
+    public static async Task<Result> CheckAsync(
+        Finance.Contracts.Funds.IFundDirectory funds, Inventory.Contracts.IWarehouseDirectory warehouses, Guid? fundId, Guid? warehouseId, CancellationToken ct)
+    {
+        if (fundId is { } f && !(await funds.GetAsync([f], ct)).Any(x => x.Id == f && x.IsActive))
+        {
+            return LineErrors.FundInvalid;
+        }
+
+        if (warehouseId is { } w && !(await warehouses.GetAllAsync("All", ct)).Any(x => x.Id == w && x.IsActive && !x.IsKitchenStore))
+        {
+            return LineErrors.WarehouseInvalid;
+        }
+
+        return Result.Success();
+    }
 }
 
 /// <summary>KV2-K6: the line rows of the reads (meal and recipe names in a fixed number of queries).</summary>
 internal static class ProductionReads
 {
+    /// <summary>Fills the fund and warehouse names of the given rows (two reads whatever the row count).</summary>
+    public static async Task<List<ProductionLineSummary>> NamedAsync(
+        IReadOnlyList<ProductionLineSummary> rows, Finance.Contracts.Funds.IFundDirectory funds, Inventory.Contracts.IWarehouseDirectory warehouses, CancellationToken ct)
+    {
+        List<Guid> fundIds = [.. rows.Where(r => r.FundId is not null).Select(r => r.FundId!.Value).Distinct()];
+        Dictionary<Guid, string> fundNames = fundIds.Count == 0 ? [] : (await funds.GetAsync(fundIds, ct)).ToDictionary(f => f.Id, f => f.NameAr);
+        Dictionary<Guid, string> warehouseNames = rows.Any(r => r.WarehouseId is not null)
+            ? (await warehouses.GetAllAsync("All", ct)).ToDictionary(w => w.Id, w => w.NameAr)
+            : [];
+        return [.. rows.Select(r => r with
+        {
+            FundNameAr = r.FundId is { } f ? fundNames.GetValueOrDefault(f) : null,
+            WarehouseNameAr = r.WarehouseId is { } w ? warehouseNames.GetValueOrDefault(w) : null,
+        })];
+    }
+
     public static async Task<List<ProductionLineSummary>> LinesAsync(
         KitchenDbContext db, IKitchenContext kitchenContext, IQueryable<ProductionLine> lines, CancellationToken ct)
     {
@@ -127,13 +122,10 @@ internal static class ProductionReads
         List<Guid> versions = [.. rows.Select(l => l.RecipeVersionId).Distinct()];
         Dictionary<Guid, string> mealNames = await db.Meals.AsNoTracking().Where(m => meals.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
         Dictionary<Guid, string> codes = await db.RecipeVersions.AsNoTracking().Where(v => versions.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Code, ct);
-        List<Guid> requestIds = [.. rows.Select(l => l.RequestId).Distinct()];
-        Dictionary<Guid, string> requestNames = await db.ProductionRequests.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(r => requestIds.Contains(r.Id))
-            .ToDictionaryAsync(r => r.Id, r => r.NameAr, ct);
         return [.. rows.Select(l => new ProductionLineSummary(
-            l.Id, l.Number, l.RequestId, l.MealId, mealNames.GetValueOrDefault(l.MealId), l.SponsorSupplierId, l.RecipeVersionId, codes.GetValueOrDefault(l.RecipeVersionId),
+            l.Id, l.Number, l.MealId, mealNames.GetValueOrDefault(l.MealId), l.SponsorSupplierId, l.RecipeVersionId, codes.GetValueOrDefault(l.RecipeVersionId),
             l.PlannedServings, l.ProducedServings, l.OpenServings, l.PlannedDate, LineStatusView.Display(l.Status).ToString(), l.ClosedReason, l.EstCost, l.EstPerServing, l.EstReadyDate,
-            l.ApprovedAtUtc, l.RunCount, l.NameAr, requestNames.GetValueOrDefault(l.RequestId), l.Status.ToString(),
-            LineStatusView.IsShort(l.Status, l.ProducedServings, l.PlannedServings)))];
+            l.ApprovedAtUtc, l.RunCount, l.NameAr, l.Status.ToString(),
+            LineStatusView.IsShort(l.Status, l.ProducedServings, l.PlannedServings), l.FundId, null, l.WarehouseId))];
     }
 }

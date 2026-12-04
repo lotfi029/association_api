@@ -218,7 +218,7 @@ internal sealed class RegisterLendableUnitsValidator : AbstractValidator<Registe
 /// </summary>
 internal sealed class RegisterLendableUnitsHandler(
     InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time,
-    Suppliers.Contracts.ISupplierDirectory suppliers, Beneficiaries.Contracts.IFamilyDirectory families, Kitchen.Contracts.IKitchenSeasonReader seasons)
+    Suppliers.Contracts.ISupplierDirectory suppliers, Beneficiaries.Contracts.IFamilyDirectory families)
     : ICommandHandler<RegisterLendableUnitsCommand, IReadOnlyList<Guid>>
 {
     public async Task<Result<IReadOnlyList<Guid>>> HandleAsync(RegisterLendableUnitsCommand command, CancellationToken ct = default)
@@ -241,14 +241,14 @@ internal sealed class RegisterLendableUnitsHandler(
         var input = new Contracts.Documents.DocumentLineInput(
             command.ProductId, null, command.Count, command.UnitValue ?? 0, null, null, null,
             serials ? [.. command.SerialNumbers!.Select(x => x.Trim())] : null, !serials, null, null);
-        Result<Contracts.Documents.DocumentCreated> created = await new Documents.CreateDocumentHandler(db, warehouses, user, time, suppliers, families, seasons)
+        Result<Contracts.Documents.DocumentCreated> created = await new Documents.CreateDocumentHandler(db, warehouses, user, time, suppliers, families)
             .HandleAsync(new Contracts.Documents.CreateDocumentCommand("OpeningBalance", header, [input]), ct);
         if (created.IsFailure)
         {
             return Result.Failure<IReadOnlyList<Guid>>(created.Error);
         }
 
-        Result<Contracts.Documents.DocumentCreated> submitted = await new Documents.SubmitDocumentHandler(db, warehouses, user, time, suppliers, families, seasons) { AllowOpeningOverHistory = true }
+        Result<Contracts.Documents.DocumentCreated> submitted = await new Documents.SubmitDocumentHandler(db, warehouses, user, time, suppliers, families) { AllowOpeningOverHistory = true }
             .HandleAsync(new Contracts.Documents.SubmitDocumentCommand("OpeningBalance", created.Value!.Id), ct);
         if (submitted.IsFailure)
         {

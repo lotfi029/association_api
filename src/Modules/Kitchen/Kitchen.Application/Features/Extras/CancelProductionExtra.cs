@@ -36,13 +36,8 @@ internal sealed class CancelProductionExtraHandler(
             return ExtraErrors.NotFound;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, extra.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope;
-        }
 
-        await KitchenReadinessLock.AcquireAsync(db, extra.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == extra.ProductionLineId, ct);
         if (extra.Status == ExtraStatus.Approved && line is { RunCount: > 0 })
         {
@@ -61,7 +56,7 @@ internal sealed class CancelProductionExtraHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, extra.KitchenId, ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

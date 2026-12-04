@@ -34,7 +34,7 @@ internal sealed class LookupEndpoints : IEndpoint
         {
             Result<IReadOnlyList<EmployeeLookupItem>> result = await handler.HandleAsync(new GetKitchenEmployeeNamesQuery(ids), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(KitchenPermissions.Kitchens.View);
+        }).RequireAnyPermission(KitchenPermissions.Production.View, KitchenPermissions.Meals.View, KitchenPermissions.Stock.View, KitchenPermissions.Settings.View);
 
         lookups.MapGet("/products", async (
             IQueryHandler<GetProductLookupQuery, IReadOnlyList<ProductLookupItem>> handler, CancellationToken ct,
@@ -42,14 +42,14 @@ internal sealed class LookupEndpoints : IEndpoint
         {
             Result<IReadOnlyList<ProductLookupItem>> result = await handler.HandleAsync(new GetProductLookupQuery(search, ids, take), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(KitchenPermissions.Kitchens.View);
+        }).RequireAnyPermission(KitchenPermissions.Production.View, KitchenPermissions.Meals.View, KitchenPermissions.Stock.View, KitchenPermissions.Settings.View);
 
         lookups.MapGet("/warehouses", async (
             IQueryHandler<GetWarehouseLookupQuery, IReadOnlyList<WarehouseLookupItem>> handler, CancellationToken ct, string? kind = null) =>
         {
             Result<IReadOnlyList<WarehouseLookupItem>> result = await handler.HandleAsync(new GetWarehouseLookupQuery(kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(KitchenPermissions.Kitchens.View);
+        }).RequireAnyPermission(KitchenPermissions.Production.View, KitchenPermissions.Meals.View, KitchenPermissions.Stock.View, KitchenPermissions.Settings.View);
 
         lookups.MapGet("/beneficiaries", async (
             IQueryHandler<GetBeneficiaryLookupQuery, IReadOnlyList<BeneficiaryLookupItem>> handler, CancellationToken ct,

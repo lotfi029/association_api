@@ -45,13 +45,8 @@ internal sealed class ReceiveKitchenTransferHandler(
             return SupplyErrors.TransferNotFound;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, request.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
-        await KitchenReadinessLock.AcquireAsync(db, request.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         Result<KitchenPostedDoc> received = await stock.ReceiveTransferAsync(
             db, command.DocumentId, command.Lines?.Select(l => new KitchenReceiveLine(l.DocumentLineId, l.ReceivedQty)).ToList(), command.ShortfallReason, ct);
         if (received.IsFailure)
@@ -117,7 +112,7 @@ internal sealed class ReceiveKitchenTransferHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, request.KitchenId, ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
         return new ReceiveTransferResult(received.Value.DocumentId, received.Value.Number, [.. received.Value.Lines.Select(TransferLines.Item).Select(i => CostVisibility.Redact(i, CostVisibility.Visible(currentUser)))]);
     }

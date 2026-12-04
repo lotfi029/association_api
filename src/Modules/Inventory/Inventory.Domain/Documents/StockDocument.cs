@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Inventory.Domain.Errors;
 using SharedKernel;
 
@@ -38,9 +39,17 @@ internal enum IssueTo : byte
     Sponsor = 4,
 }
 
-/// <summary>KV2: what a kitchen document points back to (plan §C.1 <c>KitchenRef</c>).</summary>
-internal sealed record KitchenReference(
-    Guid KitchenId, Guid SeasonId, Guid? RequestId, Guid? LineId, string ExternalRefType, Guid? ExternalRefId, string? ExternalRefNumber);
+/// <summary>KV2: what a production document points back to (the line and the external reference). Production without
+/// kitchens: no kitchen, season or request.</summary>
+internal sealed record KitchenReference(Guid? LineId, string ExternalRefType, Guid? ExternalRefId, string? ExternalRefNumber);
+
+/// <summary>Production without kitchens: a production document is a kitchen issue, a document of a production line, or one
+/// whose external reference type starts with «Kitchen» (every production writer uses such a type).</summary>
+internal static class KitchenDocs
+{
+    public static readonly Expression<Func<StockDocument, bool>> Is = d =>
+        d.IssueTo == IssueTo.Kitchen || d.KitchenLineId != null || d.ExternalRefType != null && d.ExternalRefType.StartsWith("Kitchen");
+}
 
 /// <summary>
 /// INV3 (ERD §5, WORKFLOWS §0): one header for OB / PR / SI / ST / SA. Draft → Submitted (→ Cancelled, reversal);
@@ -65,8 +74,6 @@ internal sealed class StockDocument : Entity, IAuditable
     public IssueTo? IssueTo { get; private set; }
     public Guid? FamilyId { get; private set; }
     public Guid? BeneficiaryId { get; private set; }
-    public Guid? KitchenId { get; private set; }
-    public Guid? KitchenRequestId { get; private set; }
     public Guid? PurchaseOrderId { get; private set; }
     public bool IsReturn { get; private set; }
     public Guid? ReturnAgainstId { get; private set; }
@@ -78,7 +85,6 @@ internal sealed class StockDocument : Entity, IAuditable
     public string? ShortfallReason { get; private set; }
     public string? ReferenceNumber { get; private set; }
     public string? Notes { get; private set; }
-    public Guid? SeasonId { get; private set; }
 
     /// <summary>KV2 (plan §C.1, V2): the kitchen production line a kitchen document serves (attribution, §12.3). Nullable,
     /// indexed; set only through <see cref="CreateForKitchen"/> / <see cref="SetKitchenRef"/>.</summary>
@@ -168,18 +174,15 @@ internal sealed class StockDocument : Entity, IAuditable
         return doc;
     }
 
-    /// <summary>KV2 (V2): the kitchen reference on a kitchen document - kitchen, season (INV3 follow-up 6), request, line and the
+    /// <summary>KV2 (V2): the reference on a production document - the line and the
     /// external reference (type / id / number) the kitchen and its reports read back.</summary>
     public Result SetKitchenRef(KitchenReference reference)
     {
-        if (reference.KitchenId == Guid.Empty || reference.SeasonId == Guid.Empty || DomainErrors.Blank(reference.ExternalRefType))
+        if (DomainErrors.Blank(reference.ExternalRefType))
         {
             return DomainErrors.IdRequired;
         }
 
-        KitchenId = reference.KitchenId;
-        SeasonId = reference.SeasonId;
-        KitchenRequestId = reference.RequestId;
         KitchenLineId = reference.LineId;
         ExternalRefType = reference.ExternalRefType;
         ExternalRefId = reference.ExternalRefId;
@@ -349,8 +352,6 @@ internal sealed class StockDocument : Entity, IAuditable
         Notes = h.Notes;
         return Result.Success();
     }
-
-    public void StampSeason(Guid? seasonId) => SeasonId = seasonId;
 
     /// <summary>A line edit touches the header (xmin), so a submit that races an edit fails with 409.</summary>
     public void MarkLinesChanged() => Touch();

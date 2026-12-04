@@ -19,13 +19,13 @@ internal static class WarehouseFundSeeder
         SystemFundIds system = await funds.GetSystemFundsAsync(ct);
         if (system.General is { } general)
         {
-            await db.Warehouses.Where(w => w.FundId == null && w.KitchenId == null)
+            await db.Warehouses.Where(w => w.FundId == null && !w.IsKitchenStore)
                 .ExecuteUpdateAsync(s => s.SetProperty(w => w.FundId, general), ct);
         }
 
         if ((system.Kitchen ?? system.General) is { } kitchen)
         {
-            await db.Warehouses.Where(w => w.FundId == null && w.KitchenId != null)
+            await db.Warehouses.Where(w => w.FundId == null && w.IsKitchenStore)
                 .ExecuteUpdateAsync(s => s.SetProperty(w => w.FundId, kitchen), ct);
         }
     }

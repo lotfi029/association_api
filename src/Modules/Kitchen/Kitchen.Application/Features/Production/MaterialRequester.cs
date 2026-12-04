@@ -41,7 +41,7 @@ internal static class MaterialRequester
             return SupplyErrors.NothingToRequest;
         }
 
-        KitchenStoreInfo store = (await stock.GetStoreAsync(line.KitchenId, ct))!;
+        KitchenStoreInfo store = (await stock.GetStoreAsync(ct))!;
         DateTime now = time.GetUtcNow().UtcDateTime;
         DateOnly today = OrganizationCalendar.Today(time);
         string number = await DocumentNumbering.NextAsync(db, "kmr_number_seq", "KMR", 6, ct);

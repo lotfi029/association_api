@@ -13,7 +13,6 @@ using Kitchen.Domain.Meals;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
 using Kitchen.Infrastructure.MealOut;
-using Kitchen.Infrastructure.Seasons;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -41,8 +40,8 @@ internal static class MealOutReads
             int w = wasted.GetValueOrDefault(b.Id);
             decimal o = otherPer.GetValueOrDefault(b.ProductionLineId);
             return new MealBatchSummary(
-                b.Id, b.Number, b.KitchenId, b.SeasonId, b.MealId, mealNames.GetValueOrDefault(b.MealId), b.ProductionLineId, lineNumbers.GetValueOrDefault(b.ProductionLineId),
-                b.RequestId, b.SponsorSupplierId, b.ProducedAtUtc, b.UseByUtc, b.ProducedQty, b.ProducedQty - b.RemainingQty - w, w, b.RemainingQty,
+                b.Id, b.Number, b.MealId, mealNames.GetValueOrDefault(b.MealId), b.ProductionLineId, lineNumbers.GetValueOrDefault(b.ProductionLineId),
+                b.SponsorSupplierId, b.ProducedAtUtc, b.UseByUtc, b.ProducedQty, b.ProducedQty - b.RemainingQty - w, w, b.RemainingQty,
                 Production.LineOtherCosts.BatchUnitCost(b.UnitCost, o), b.StatusAt(nowUtc), decimal.Round(Math.Max(0, (decimal)(b.UseByUtc - nowUtc).TotalHours), 2),
                 b.UnitCost, o);
         })];
@@ -71,7 +70,7 @@ internal static class MealOutReads
         {
             List<MealDistributionLine> own = [.. lines.Where(l => l.DistributionId == d.Id).OrderBy(l => l.Id)];
             return new MealDistributionSummary(
-                d.Id, d.Number, d.KitchenId, d.SeasonId, d.Mode.ToString(), d.DestinationId, d.DestinationNameCopy, d.RecipientNote, d.PlannedDate,
+                d.Id, d.Number, d.Mode.ToString(), d.DestinationId, d.DestinationNameCopy, d.RecipientNote, d.PlannedDate,
                 d.ActualDate, d.Status.ToString(), d.ReceiverName, d.ShortfallReason, d.CancelReason, d.DispatchedAtUtc, own.Sum(l => l.RequestedQty),
                 own.Sum(l => l.DispatchedQty), own.All(l => l.DeliveredQty is null) ? null : own.Sum(l => l.DeliveredQty ?? 0),
                 [.. own.Select(l => new MealDistributionLineItem(
@@ -102,7 +101,6 @@ internal sealed class GetMealBatchesHandler(KitchenDbContext db, IKitchenContext
     {
         DateTime now = time.GetUtcNow().UtcDateTime;
         IQueryable<MealBatch> rows = db.MealBatches.ApplyKitchenScope(kitchenContext);
-        rows = query.KitchenId is { } k ? rows.Where(b => b.KitchenId == k) : rows;
         rows = query.MealId is { } m ? rows.Where(b => b.MealId == m) : rows;
         rows = query.LineId is { } l ? rows.Where(b => b.ProductionLineId == l) : rows;
         rows = query.Status switch
@@ -137,7 +135,6 @@ internal sealed class CreateMealDistributionValidator : AbstractValidator<Create
 {
     public CreateMealDistributionValidator()
     {
-        RuleFor(c => c.KitchenId).NotEmpty();
         RuleFor(c => c.Mode).Must(m => EnumInput.TryParseDefined(m, out MealDistributionMode _)).WithMessage("نوع التوزيع غير صالح.");
         RuleFor(c => c.RecipientNote).MaximumLength(500);
         RuleFor(c => c.Lines).NotEmpty().WithMessage("التوزيع لا يحتوي على بنود.").Must(l => l.Count <= 500);
@@ -153,17 +150,6 @@ internal sealed class CreateMealDistributionHandler(
 {
     public async Task<Result<Guid>> HandleAsync(CreateMealDistributionCommand command, CancellationToken ct = default)
     {
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, command.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
-
-        Result<Guid> season = await SeasonGuard.ResolveAsync(db, command.KitchenId, command.SeasonId, ct);
-        if (season.IsFailure)
-        {
-            return season.Error;
-        }
 
         if (command.Lines.Any(l => l.OverrideBatchId is not null) && !currentUser.HasPermission(KitchenPermissions.MealDistributions.OverrideBatch))
         {
@@ -223,7 +209,7 @@ internal sealed class CreateMealDistributionHandler(
         }
 
         Result<MealDistribution> created = MealDistribution.Create(
-            await DocumentNumbering.NextAsync(db, "kmd_number_seq", "KMD", 6, ct), command.KitchenId, season.Value, mode, command.DestinationId, destinationName,
+            await DocumentNumbering.NextAsync(db, "kmd_number_seq", "KMD", 6, ct), mode, command.DestinationId, destinationName,
             command.RecipientNote, command.PlannedDate, MealOutReads.Employee(currentUser));
         if (created.IsFailure)
         {
@@ -302,11 +288,6 @@ internal static class DistributionLoad
             return MealDistributionErrors.NotFound;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, d.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM kit.\"MealDistributions\" WHERE \"Id\" = {id} FOR UPDATE", ct);
         await db.Entry(d).ReloadAsync(ct);
@@ -324,11 +305,6 @@ internal sealed class ApproveMealDistributionHandler(KitchenDbContext db, IKitch
             return d.Error;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, d.Value!.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope;
-        }
 
         Result approved = d.Value!.Approve();
         if (approved.IsFailure)
@@ -368,11 +344,6 @@ internal sealed class DeliverMealDistributionHandler(KitchenDbContext db, IKitch
         }
 
         MealDistribution d = loaded.Value!;
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, d.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope;
-        }
 
         List<MealDistributionLine> lines = await db.MealDistributionLines.Where(l => l.DistributionId == d.Id).ToListAsync(ct);
         var given = (command.Lines ?? []).ToDictionary(l => l.LineId, l => l.Delivered);
@@ -448,11 +419,6 @@ internal sealed class CancelMealDistributionHandler(KitchenDbContext db, IKitche
         }
 
         MealDistribution d = loaded.Value!;
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, d.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope;
-        }
 
         bool dispatched = d.Status == MealDistributionStatus.Dispatched;
         Result cancelled = d.Cancel(command.Reason);
@@ -506,7 +472,6 @@ internal sealed class GetMealDistributionsHandler(KitchenDbContext db, IKitchenC
     public async Task<Result<IReadOnlyList<MealDistributionSummary>>> HandleAsync(GetMealDistributionsQuery query, CancellationToken ct = default)
     {
         IQueryable<MealDistribution> rows = db.MealDistributions.ApplyKitchenScope(kitchenContext);
-        rows = query.KitchenId is { } k ? rows.Where(d => d.KitchenId == k) : rows;
         if (EnumInput.TryParseDefined(query.Status, out MealDistributionStatus status))
         {
             rows = rows.Where(d => d.Status == status);
@@ -558,11 +523,6 @@ internal sealed class CreateMealWasteHandler(KitchenDbContext db, IKitchenContex
             return MealWasteErrors.BatchNotFound;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, batch.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM kit.\"MealBatches\" WHERE \"Id\" = {batch.Id} FOR UPDATE", ct);
         await db.Entry(batch).ReloadAsync(ct);
@@ -584,11 +544,10 @@ internal sealed class GetMealWasteHandler(KitchenDbContext db, IKitchenContext k
     public async Task<Result<IReadOnlyList<MealWasteSummary>>> HandleAsync(GetMealWasteQuery query, CancellationToken ct = default)
     {
         IQueryable<MealWaste> rows = db.MealWaste.ApplyKitchenScope(kitchenContext);
-        rows = query.KitchenId is { } k ? rows.Where(w => w.KitchenId == k) : rows;
         rows = query.MealBatchId is { } b ? rows.Where(w => w.MealBatchId == b) : rows;
         return await rows.AsNoTracking().OrderByDescending(w => w.CreatedAtUtc).Take(500)
             .Join(db.MealBatches, w => w.MealBatchId, x => x.Id, (w, x) => new MealWasteSummary(
-                w.Id, w.Number, w.KitchenId, w.MealBatchId, x.Number, w.ProductionLineId, w.Quantity, w.Reason.ToString(), w.Notes, w.EmployeeId, w.SourceDistributionId,
+                w.Id, w.Number, w.MealBatchId, x.Number, w.ProductionLineId, w.Quantity, w.Reason.ToString(), w.Notes, w.EmployeeId, w.SourceDistributionId,
                 w.CreatedAtUtc))
             .ToListAsync(ct);
     }

@@ -25,11 +25,6 @@ internal sealed class GetKitchenFundHandler(KitchenDbContext db, IKitchenContext
 {
     public async Task<Result<KitchenFundSummary>> HandleAsync(GetKitchenFundQuery query, CancellationToken ct = default)
     {
-        Result scope = await KitchenScopeGuard.EnsureKitchenInScopeAsync(db, kitchenContext, query.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
         Guid? seasonId = query.SeasonId ?? await SeasonGuard.ActiveSeasonIdAsync(db, query.KitchenId, ct);
         if (query.SeasonId is { } named && !await db.Seasons.ApplyKitchenScope(kitchenContext).AnyAsync(s => s.Id == named && s.KitchenId == query.KitchenId, ct))

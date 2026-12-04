@@ -11,8 +11,6 @@ internal sealed class DeletionLog
     }
 
     public Guid Id { get; private set; }
-    public Guid KitchenId { get; private set; }
-    public Guid? SeasonId { get; private set; }
     public string Entity { get; private set; } = null!;
     public Guid EntityId { get; private set; }
     public string? Number { get; private set; }
@@ -24,7 +22,7 @@ internal sealed class DeletionLog
     public DateTime AtUtc { get; private set; }
 
     public static Result<DeletionLog> Record(
-        Guid kitchenId, Guid? seasonId, string entity, Guid entityId, string? number, string reason, string snapshotJson, string? cancelledInvDocs,
+        string entity, Guid entityId, string? number, string reason, string snapshotJson, string? cancelledInvDocs,
         int rowCount, Guid? employeeId, DateTime atUtc)
     {
         if (string.IsNullOrWhiteSpace(reason))
@@ -35,8 +33,6 @@ internal sealed class DeletionLog
         return new DeletionLog
         {
             Id = Guid.CreateVersion7(),
-            KitchenId = kitchenId,
-            SeasonId = seasonId,
             Entity = entity,
             EntityId = entityId,
             Number = number,

@@ -35,11 +35,6 @@ internal sealed class GetKitchenDecisionsHandler(
         Guid? kitchen = query.KitchenId;
         if (kitchen is { } named)
         {
-            Result scope = await KitchenScopeGuard.EnsureKitchenInScopeAsync(db, kitchenContext, named, ct);
-            if (scope.IsFailure)
-            {
-                return scope.Error;
-            }
         }
 
         DateTime now = time.GetUtcNow().UtcDateTime;

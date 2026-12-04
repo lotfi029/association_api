@@ -17,14 +17,14 @@ internal sealed class WarehouseDirectory(InventoryDbContext db) : IWarehouseDire
         IQueryable<Domain.Warehouses.Warehouse> warehouses = db.Warehouses.AsNoTracking();
         warehouses = WarehouseKinds.Parse(kind) switch
         {
-            WarehouseKind.Main => warehouses.Where(w => w.KitchenId == null),
-            WarehouseKind.Kitchen => warehouses.Where(w => w.KitchenId != null),
+            WarehouseKind.Main => warehouses.Where(w => !w.IsKitchenStore),
+            WarehouseKind.Kitchen => warehouses.Where(w => w.IsKitchenStore),
             _ => warehouses,
         };
 
         return await warehouses
             .OrderBy(w => w.Code).ThenBy(w => w.Id)
-            .Select(w => new WarehouseRef(w.Id, w.Code, w.NameAr, w.IsActive, w.KitchenId))
+            .Select(w => new WarehouseRef(w.Id, w.Code, w.NameAr, w.IsActive, w.IsKitchenStore))
             .ToListAsync(ct);
     }
 }

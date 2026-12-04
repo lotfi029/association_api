@@ -94,11 +94,5 @@ internal sealed class MasterEndpoints : IEndpoint
         kitchen.MapPut("/destinations/{id:guid}/active", async (Guid id, SetActiveRequest request, ICommandHandler<SetDestinationActiveCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new SetDestinationActiveCommand(id, request.IsActive), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Destinations.Manage);
-
-        // The kitchen ↔ store link (KC-5).
-        app.MapGet("/api/kitchens/{id:guid}/store", async (Guid id, IQueryHandler<GetKitchenStoreLinkQuery, KitchenStoreLink> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new GetKitchenStoreLinkQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
-            .WithTags("Kitchen.Kitchens")
-            .RequirePermission(KitchenPermissions.Kitchens.View);
     }
 }

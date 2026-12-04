@@ -41,13 +41,8 @@ internal sealed class ApproveProductionRequestHandler(
             return ProductionRequestErrors.NotFound;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, request.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
-        await KitchenReadinessLock.AcquireAsync(db, request.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         List<ProductionLine> lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext)
             .Where(l => l.RequestId == request.Id && l.Status == ProductionLineStatus.Draft).OrderBy(l => l.Number).ToListAsync(ct);
         if (lines.Count == 0)
@@ -55,7 +50,7 @@ internal sealed class ApproveProductionRequestHandler(
             return ProductionRequestErrors.NoLines;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(request.KitchenId, ct);
+        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         if (store is null)
         {
             return SupplyErrors.StoreMissing;
@@ -113,7 +108,7 @@ internal sealed class ApproveProductionRequestHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, request.KitchenId, ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         foreach (ProductionLine line in lines.Where(l => l.Status == ProductionLineStatus.Ready))
         {
             line.SetEstReadyDate(today);

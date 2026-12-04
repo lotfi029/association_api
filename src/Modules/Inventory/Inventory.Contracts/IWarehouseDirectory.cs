@@ -18,5 +18,5 @@ public interface IWarehouseDirectory
     Task<IReadOnlyList<WarehouseRef>> GetAllAsync(string? kind, CancellationToken ct = default);
 }
 
-/// <summary>KS-A1: <see cref="KitchenId"/> appended - set for a kitchen store.</summary>
-public sealed record WarehouseRef(Guid Id, string Code, string NameAr, bool IsActive, Guid? KitchenId = null);
+/// <summary>Production without kitchens: <see cref="IsKitchenStore"/> marks the one system kitchen store.</summary>
+public sealed record WarehouseRef(Guid Id, string Code, string NameAr, bool IsActive, bool IsKitchenStore = false);

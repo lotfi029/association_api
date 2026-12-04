@@ -6,6 +6,12 @@ namespace Kitchen.Domain.Errors;
 internal static class LineErrors
 {
     public static readonly Error NotFound = Error.NotFound("Line.NotFound", "Production line not found.");
+    public static readonly Error OtherCostNotFound = Error.NotFound("Line.OtherCostNotFound", "Other cost not found on this production line.");
+    public static readonly Error OtherCostLineCancelled = Error.Conflict("Line.OtherCostLineCancelled", "The production line is cancelled - it takes no other costs.");
+    public static readonly Error OtherCostPaymentRecording = Error.Conflict("Line.OtherCostPaymentRecording", "The cost's expense is still being recorded in the line's fund - try again in a moment.");
+    public static readonly Error OtherCostPaymentPending = Error.Conflict("Line.OtherCostPaymentPending", "The cost's expense is waiting for approval - it can only be removed.");
+    public static readonly Error OtherCostPaid = Error.Conflict("Line.OtherCostPaid", "The cost was paid from the line's fund - it can't be changed or removed.");
+    public static readonly Error OtherCostNoFund = Error.Conflict("Line.OtherCostNoFund", "Choose the production line's fund before adding a cost.");
     public static readonly Error NotDraft = Error.Conflict("Line.NotDraft", "Only a draft production line can be changed this way.");
     public static readonly Error NotOpen = Error.Conflict("Line.NotOpen", "The production line is closed or cancelled.");
     public static readonly Error QuantityLocked = Error.Conflict("Line.QuantityLocked", "The planned servings are locked after the first confirmed run.");
@@ -22,6 +28,10 @@ internal static class LineErrors
     public static readonly Error InProduction = Error.Conflict("Line.InProduction", "A line in production can't be cancelled.");
     public static readonly Error NothingReady = Error.Conflict("Line.NothingReady", "No line of this request is ready for production.");
     public static readonly Error NotProduced = Error.Conflict("Line.NotProduced", "Leftover is returned after «تم الإنتاج».");
+    public static readonly Error SourcesRequired = Error.Conflict("Line.SourcesRequired", "Choose the line's fund and warehouse before approving it.");
+    public static readonly Error FundInvalid = Error.Conflict("Line.FundInvalid", "The chosen fund doesn't exist or is inactive.");
+    public static readonly Error WarehouseInvalid = Error.Conflict("Line.WarehouseInvalid", "The chosen warehouse doesn't exist or is inactive.");
+    public static readonly Error SourcesLocked = Error.Conflict("Line.SourcesLocked", "The fund and the warehouse are fixed once production starts.");
     public static readonly Error ReturnExceedsLeft = Error.Conflict("Line.ReturnExceedsLeft", "You can return at most {1} of {0}.");
 }
 
@@ -97,7 +107,8 @@ internal static class DeleteErrors
     public static readonly Error PlanChanged = Error.Conflict("Delete.PlanChanged", "What this delete takes with it has changed since the preview - review the new preview.");
     public static readonly Error CascadeRequired = Error.Conflict("Delete.CascadeRequired", "This delete also removes related records - confirm «delete the related records too».");
     public static readonly Error StockUsedElsewhere = Error.Conflict("Delete.StockUsedElsewhere", "The materials were already consumed by line {0} - delete or reverse its run first.");
-    public static readonly Error SeasonClosed = Error.Forbidden("Delete.SeasonClosed", "The season is closed.");
+    /// <summary>D11: no cascade - records still depend on the row ({0} = the row, {1} = the blockers, {2} = the delete order).</summary>
+    public static readonly Error HasDependents = Error.Conflict("Delete.HasDependents", "Can't delete {0}: {1} depend on it. Delete first: {2}.");
     public static readonly Error ReasonRequired = Error.BadRequest("Delete.ReasonRequired", "A reason is required to delete.");
     public static readonly Error OutsideScope = Error.Forbidden(
         "Delete.OutsideScope", "This delete would also remove records of a kitchen you don't manage - it needs a user who manages every kitchen involved.");

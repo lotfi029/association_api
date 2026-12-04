@@ -44,11 +44,6 @@ internal sealed class DeleteKitchenRecordHandler(
 
         if (first.KitchenId != Guid.Empty)
         {
-            Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, first.KitchenId, ct, allowInactive: true);
-            if (scope.IsFailure)
-            {
-                return scope.Error;
-            }
         }
 
         // KV2-RV (14): every kitchen the cascade reaches is locked up front, in one sorted pass - never one at a time in the
@@ -61,7 +56,7 @@ internal sealed class DeleteKitchenRecordHandler(
 
         foreach (Guid kitchen in touched.Order())
         {
-            await KitchenReadinessLock.AcquireAsync(db, kitchen, ct);
+            await KitchenReadinessLock.AcquireAsync(db, ct);
         }
 
         DeletePlan? plan = await KitchenDeletePlanner.PlanAsync(db, command.Entity, command.Id, ct);

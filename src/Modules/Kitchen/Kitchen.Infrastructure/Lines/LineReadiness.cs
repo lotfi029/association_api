@@ -44,10 +44,10 @@ internal static class LineReadiness
     /// <summary>The supply picture of every open approved line of the kitchen, plus <paramref name="extras"/> (lines not
     /// approved yet, each planned from its own requirement) taken last, in the given order (KD-1).</summary>
     public static async Task<Dictionary<Guid, LineSupplyState>> AllocateAsync(
-        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, Guid kitchenId, Guid storeWarehouseId,
+        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, Guid storeWarehouseId,
         IReadOnlyList<(Guid LineId, IReadOnlyDictionary<Guid, decimal> Requirement)>? extras, CancellationToken ct)
     {
-        List<ProductionLine> lines = await LineMaterials.OpenApprovedLinesAsync(db, kitchenId, ct);
+        List<ProductionLine> lines = await LineMaterials.OpenApprovedLinesAsync(db, ct);
         List<Guid> ids = [.. lines.Select(l => l.Id)];
         foreach ((Guid x, _) in extras ?? [])
         {
@@ -71,7 +71,7 @@ internal static class LineReadiness
         Dictionary<(Guid, Guid), LineItemBalance> balances = (await LineMaterials.BalancesAsync(db, ids, ct)).ToDictionary(b => (b.LineId, b.ItemId));
         List<LinePending> pendingRows = await LineMaterials.PendingAsync(db, stock, purchaseOrders, ids, ct);
         Dictionary<(Guid, Guid), LinePending> pending = pendingRows.ToDictionary(p => (p.LineId, p.ItemId));
-        Dictionary<Guid, decimal> shared = await LineMaterials.SharedAsync(db, stock, kitchenId, storeWarehouseId, ct);
+        Dictionary<Guid, decimal> shared = await LineMaterials.SharedAsync(db, stock, storeWarehouseId, ct);
 
         Dictionary<Guid, LineSupplyState> result = [];
         foreach (Guid lineId in ids)
@@ -107,16 +107,16 @@ internal static class LineReadiness
 
     /// <summary>Re-derives the status of every open approved line of the kitchen that has not started yet (SU-5). Does not save.</summary>
     public static async Task RefreshAsync(
-        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, Guid kitchenId, CancellationToken ct)
+        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, CancellationToken ct)
     {
-        KitchenStoreInfo? store = await stock.GetStoreAsync(kitchenId, ct);
+        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         if (store is null)
         {
             return;
         }
 
         await db.SaveChangesAsync(ct);
-        Dictionary<Guid, LineSupplyState> states = await AllocateAsync(db, stock, purchaseOrders, kitchenId, store.WarehouseId, null, ct);
+        Dictionary<Guid, LineSupplyState> states = await AllocateAsync(db, stock, purchaseOrders, store.WarehouseId, null, ct);
         List<Guid> ids = [.. states.Keys];
         // KPW (2026-12-02): readiness writes only Ready or AwaitingMaterials; a line the cook started (InProduction) is left alone.
         List<ProductionLine> lines = await db.ProductionLines

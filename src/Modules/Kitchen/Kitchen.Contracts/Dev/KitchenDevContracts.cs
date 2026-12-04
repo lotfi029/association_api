@@ -6,7 +6,7 @@ namespace Kitchen.Contracts.Dev;
 /// kitchen features that call it exist, and as a fixture helper after. Ops: transfer-request, receive, consume, waste,
 /// return, cancel. Never mapped outside Development.</summary>
 public sealed record KitchenDevStockCommand(
-    string Op, Guid KitchenId, Guid? WarehouseId, Guid? DocumentId, IReadOnlyList<KitchenDevLine>? Lines, string? Reason) : ICommand<KitchenDevStockResult>;
+    string Op, Guid? WarehouseId, Guid? DocumentId, IReadOnlyList<KitchenDevLine>? Lines, string? Reason) : ICommand<KitchenDevStockResult>;
 
 /// <summary>A line: <see cref="Id"/> is the item id (post ops) or the document line id (receive).</summary>
 public sealed record KitchenDevLine(Guid Id, decimal Qty);
@@ -15,13 +15,12 @@ public sealed record KitchenDevStockResult(Guid? DocumentId, string? Number, str
 
 public sealed record KitchenDevPostedLine(Guid DocumentLineId, Guid ItemId, decimal Qty, decimal Rate, decimal Value, decimal? SentQty);
 
-/// <summary>KV2-K5 (D-13, Development only): stands in for K6/K7 so the planning rules can be proved before runs exist - adds
-/// <see cref="Servings"/> produced servings to an existing line (<see cref="LineId"/>) or to a new approved request + line of
-/// the meal (optionally linked to an operational plan), then runs the late-production hook. K7 re-proves the same with real runs.</summary>
+/// <summary>Development only: adds <see cref="Servings"/> produced servings to an existing line (<see cref="LineId"/>) or to a new
+/// approved line of the meal, with no runs or stock.</summary>
 public sealed record KitchenDevProductionCommand(
-    Guid SeasonId, Guid MealId, Guid? LineId, int Servings, DateOnly? PlannedDate) : ICommand<KitchenDevProductionResult>;
+    Guid MealId, Guid? LineId, int Servings, DateOnly? PlannedDate) : ICommand<KitchenDevProductionResult>;
 
-public sealed record KitchenDevProductionResult(Guid RequestId, Guid LineId, string LineNumber, int ProducedServings);
+public sealed record KitchenDevProductionResult(Guid LineId, string LineNumber, int ProducedServings);
 
 /// <summary>KD-8 (Development only): the kitchen never takes materials from a main warehouse any more (a request counts only
 /// the kitchen store and buys the rest), but the kv2 proofs still need stock in the store through a real two-step transfer.

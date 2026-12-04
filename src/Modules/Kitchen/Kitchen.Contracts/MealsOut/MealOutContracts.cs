@@ -7,22 +7,21 @@ namespace Kitchen.Contracts.MealsOut;
 
 /// <summary>MB-2/MB-8: produced = distributed + wasted + remaining; status Available / Expired / Depleted.</summary>
 public sealed record MealBatchSummary(
-    Guid Id, string Number, Guid KitchenId, Guid SeasonId, Guid MealId, string? MealNameAr, Guid LineId, string? LineNumber, Guid RequestId,
+    Guid Id, string Number, Guid MealId, string? MealNameAr, Guid LineId, string? LineNumber,
     Guid? SponsorSupplierId, DateTime ProducedAtUtc, DateTime UseByUtc, int Produced, int Distributed, int Wasted, int Remaining, decimal? UnitCost,
-    string Status, decimal HoursLeft, decimal? MaterialsUnitCost = null, decimal? OtherUnitCost = null);
+    string Status, decimal HoursLeft, decimal? MaterialsUnitCost = null, decimal? OtherUnitCost = null, string? LineNameAr = null, int InWarehouse = 0);
 
-public sealed record GetMealBatchesQuery(Guid? KitchenId, Guid? MealId, Guid? LineId, string? Status, int? ExpiringWithinHours) : IQuery<IReadOnlyList<MealBatchSummary>>;
+public sealed record GetMealBatchesQuery(Guid? MealId, Guid? LineId, string? Status, int? ExpiringWithinHours) : IQuery<IReadOnlyList<MealBatchSummary>>;
 
 public sealed record GetMealBatchQuery(Guid Id) : IQuery<MealBatchSummary>;
 
 /// <summary>MSP: <c>SupplierId</c> is the donor who receives the line (Sponsor mode only, never a vendor).</summary>
-public sealed record NewMealDistributionLine(Guid MealId, Guid? FamilyId, int Quantity, Guid? OverrideBatchId, Guid? SupplierId = null);
+/// <summary>Production rework (D10): <c>LineId</c> limits FEFO to that production line's batches.</summary>
+public sealed record NewMealDistributionLine(Guid MealId, Guid? FamilyId, int Quantity, Guid? OverrideBatchId, Guid? SupplierId = null, Guid? LineId = null);
 
-/// <summary>MD-2/MD-4: kitchen + season (default: the kitchen's Active one), mode, the destination (Destination mode) or a
-/// recipient note (Bulk), the planned date and the lines. MSP: the old «الطريقة» (method) is gone - a client that still sends it is
-/// ignored.</summary>
+/// <summary>MD-2/MD-4: mode, the destination (Destination mode) or a recipient note (Bulk), the planned date and the lines.</summary>
 public sealed record CreateMealDistributionCommand(
-    Guid KitchenId, Guid? SeasonId, string Mode, Guid? DestinationId, string? RecipientNote, DateOnly PlannedDate,
+    string Mode, Guid? DestinationId, string? RecipientNote, DateOnly PlannedDate,
     IReadOnlyList<NewMealDistributionLine> Lines) : ICommand<Guid>;
 
 public sealed record ApproveMealDistributionCommand(Guid Id) : ICommand;
@@ -52,23 +51,35 @@ public sealed record MealDistributionLineItem(
 public sealed record MealAllocationItem(Guid BatchId, string? BatchNumber, int Qty);
 
 public sealed record MealDistributionSummary(
-    Guid Id, string Number, Guid KitchenId, Guid SeasonId, string Mode, Guid? DestinationId, string? DestinationNameAr, string? RecipientNote,
+    Guid Id, string Number, string Mode, Guid? DestinationId, string? DestinationNameAr, string? RecipientNote,
     DateOnly PlannedDate, DateOnly? ActualDate, string Status, string? ReceiverName, string? ShortfallReason, string? CancelReason, DateTime? DispatchedAtUtc,
     int Requested, int Dispatched, int? Delivered, IReadOnlyList<MealDistributionLineItem> Lines, string? ProofFileName);
 
 /// <summary>MSP: <c>SupplierId</c> = the distributions with a line for that sponsor.</summary>
-public sealed record GetMealDistributionsQuery(Guid? KitchenId, string? Status, string? Mode, Guid? SupplierId = null) : IQuery<IReadOnlyList<MealDistributionSummary>>;
+public sealed record GetMealDistributionsQuery(string? Status, string? Mode, Guid? SupplierId = null) : IQuery<IReadOnlyList<MealDistributionSummary>>;
 
 public sealed record GetMealDistributionQuery(Guid Id) : IQuery<MealDistributionSummary>;
 
-/// <summary>MB-7: meal waste (<c>KMX_</c>) of one batch: Expired / Spoiled / Leftover / Other.</summary>
-public sealed record CreateMealWasteCommand(Guid MealBatchId, int Quantity, string Reason, string? Notes) : ICommand<Guid>;
+/// <summary>MB-7: meal waste (<c>KMX_</c>) of one batch, or of a production line's batches FEFO (D10): Expired / Spoiled /
+/// Leftover / Other. Exactly one of <c>MealBatchId</c> and <c>LineId</c>.</summary>
+public sealed record CreateMealWasteCommand(Guid? MealBatchId, int Quantity, string Reason, string? Notes, Guid? LineId = null) : ICommand<Guid>;
+
+/// <summary>D10 «نقل إلى مخزن»: servings of a line's meals become a meal-named stock item in a warehouse, valued at the line's
+/// cost per serving (one V3 adjustment in).</summary>
+public sealed record MoveMealsToWarehouseCommand(Guid LineId, int Quantity, Guid WarehouseId, string? Notes) : ICommand<MealStockMove>;
+
+public sealed record MoveMealsToWarehouseRequest(int Quantity, Guid WarehouseId, string? Notes);
+
+/// <summary>D10 «إرجاع للمطبخ»: servings that were moved to a warehouse come back to the line's batch (one V3 adjustment out).</summary>
+public sealed record ReturnMealsToKitchenCommand(Guid LineId, int Quantity, Guid WarehouseId, string? Notes) : ICommand<MealStockMove>;
+
+public sealed record MealStockMove(Guid LineId, Guid ItemId, Guid WarehouseId, int Quantity, Guid DocumentId, string DocumentNumber, decimal? UnitCost);
 
 public sealed record MealWasteSummary(
-    Guid Id, string Number, Guid KitchenId, Guid MealBatchId, string? BatchNumber, Guid? LineId, int Quantity, string Reason, string? Notes, Guid? EmployeeId,
+    Guid Id, string Number, Guid MealBatchId, string? BatchNumber, Guid? LineId, int Quantity, string Reason, string? Notes, Guid? EmployeeId,
     Guid? SourceDistributionId, DateTime CreatedAtUtc);
 
-public sealed record GetMealWasteQuery(Guid? KitchenId, Guid? MealBatchId) : IQuery<IReadOnlyList<MealWasteSummary>>;
+public sealed record GetMealWasteQuery(Guid? MealBatchId, Guid? LineId = null) : IQuery<IReadOnlyList<MealWasteSummary>>;
 
 /// <summary>MB-6 (Development only): the expiry job's logic as of an instant.</summary>
 public sealed record RunMealExpiryCommand(DateTime AsOfUtc) : ICommand<int>;
