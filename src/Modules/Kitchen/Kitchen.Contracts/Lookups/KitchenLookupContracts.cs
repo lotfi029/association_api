@@ -9,6 +9,9 @@ namespace Kitchen.Contracts.Lookups;
 /// <summary>KW2: <see cref="StockUomId"/> and <see cref="IsTemplate"/> appended (a recipe ingredient's unit picker; a template is never stocked).</summary>
 public sealed record ProductLookupItem(Guid Id, string Sku, string NameAr, string UnitNameAr, bool AllowsFractions, bool IsActive, Guid? StockUomId = null, bool IsTemplate = false);
 
+/// <summary>A fund a production line or a line purchase order can pick (PNK), read through Finance's fund directory.</summary>
+public sealed record FundLookupItem(Guid Id, string Code, string NameAr, bool IsActive);
+
 public sealed record WarehouseLookupItem(Guid Id, string Code, string NameAr, bool IsActive, Guid? FundId = null);
 
 /// <summary>FC A1: <see cref="IsSuspended"/> = the family is «موقوفة» (allowed, with a warning).</summary>
