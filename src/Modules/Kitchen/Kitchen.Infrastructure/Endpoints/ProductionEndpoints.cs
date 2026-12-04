@@ -73,7 +73,7 @@ internal sealed class ProductionEndpoints : IEndpoint
             Guid? sourceWarehouseId = null) =>
             (await handler.HandleAsync(new GetSupplyPlanQuery(id, sourceWarehouseId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
-        k.MapGet("/production-lines/{id:guid}/materials", async (Guid id, IQueryHandler<GetLineMaterialsQuery, LineMaterials> handler, CancellationToken ct) =>
+        k.MapGet("/production-lines/{id:guid}/materials", async (Guid id, IQueryHandler<GetLineMaterialsQuery, LineMaterialsView> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetLineMaterialsQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
         // D8: a purchase order for what approved lines still lack - to a warehouse or to the kitchen.

@@ -246,9 +246,9 @@ public sealed record LineMaterialItem(
     Guid ItemId, string? ItemNameAr, decimal Needed, decimal FromStore, decimal FromWarehouse, decimal Consumed, decimal OnOrder, decimal ToBuy,
     decimal? UnitPrice, decimal? Value);
 
-public sealed record LineMaterials(Guid LineId, string Number, bool Approved, IReadOnlyList<LineMaterialItem> Items, decimal? TotalValue);
+public sealed record LineMaterialsView(Guid LineId, string Number, bool Approved, IReadOnlyList<LineMaterialItem> Items, decimal? TotalValue);
 
-public sealed record GetLineMaterialsQuery(Guid LineId) : IQuery<LineMaterials>;
+public sealed record GetLineMaterialsQuery(Guid LineId) : IQuery<LineMaterialsView>;
 
 // ---------------------------------------------------------------- other costs (KOC, on lines only)
 
