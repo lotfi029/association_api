@@ -94,7 +94,7 @@ public sealed record LineCardCost(
 
 public sealed record LineCardRun(Guid Id, string Number, DateOnly RunDate, DateTime StartAtUtc, DateTime EndAtUtc, int Servings, decimal? Cost, decimal? WasteCost, Guid? EmployeeId);
 
-public sealed record LineCardBatch(Guid Id, string Number, int Produced, int Remaining, DateTime UseByUtc);
+public sealed record LineCardBatch(Guid Id, string Number, int Produced, int Remaining, DateTime UseByUtc, int InWarehouse = 0);
 
 public sealed record LineCardSupply(string Kind, string Number, string? Status, decimal Sent, decimal Received, decimal TransitLoss, decimal? TransitLossValue);
 

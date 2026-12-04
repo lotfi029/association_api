@@ -99,7 +99,7 @@ internal static class LineCardBuilder
             .ToListAsync(ct));
 
         List<LineCardBatch> batches = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(b => b.ProductionLineId == lineId).OrderBy(b => b.ProducedAtUtc)
-            .Select(b => new LineCardBatch(b.Id, b.Number, b.ProducedQty, b.RemainingQty, b.UseByUtc)).ToListAsync(ct);
+            .Select(b => new LineCardBatch(b.Id, b.Number, b.ProducedQty, b.RemainingQty, b.UseByUtc, b.InWarehouseQty)).ToListAsync(ct);
         List<LineStatusItem> timeline = await db.ProductionLineStatusHistory.AsNoTracking().Where(h => h.LineId == lineId).OrderBy(h => h.AtUtc).ThenBy(h => h.Id)
             .Select(h => new LineStatusItem(h.FromStatus.ToString(), h.ToStatus.ToString(), h.Note, h.EmployeeId, h.AtUtc)).ToListAsync(ct);
         decimal? perServing = produced == 0 ? null : decimal.Round(actual / produced, 4);
