@@ -1,23 +1,20 @@
 namespace Finance.Contracts.Funds;
 
-/// <summary>KD-6: what the kitchen may read about its own fund (the one active fund of kind Kitchen) - the balance of its
-/// active accounts, the kitchen expenses still waiting (Draft / PendingApproval), what was spent in a season (approved
-/// expenses net of approved reversals), and the expenses made from given purchase receipts (the request timeline).
-/// Org-wide by design: the Kitchen fund only, totals and document numbers; the kitchen gates it with Costing.View.</summary>
+/// <summary>KD-6 / D14: what production may read about a fund - the balance of its active accounts, its expenses still
+/// waiting (Draft / PendingApproval), what it spent in a date range (approved expenses net of approved reversals), and the
+/// expenses made from given purchase receipts or production other costs. Org-wide by design: one fund's totals and document
+/// numbers; production gates it with Costing.View. No kitchen or season (D14).</summary>
 public interface IKitchenFundReader
 {
-    Task<KitchenFundSnapshot?> GetAsync(Guid? kitchenId, Guid? seasonId, CancellationToken ct = default);
+    /// <summary>The snapshot of <paramref name="fundId"/>; the spent figures cover [<paramref name="spentFrom"/>,
+    /// <paramref name="spentTo"/>]. Null when the fund doesn't exist.</summary>
+    Task<KitchenFundSnapshot?> GetFundAsync(Guid fundId, DateOnly spentFrom, DateOnly spentTo, CancellationToken ct = default);
 
-    /// <summary>KH (B9): the same snapshot for a named fund (the kitchen store's <c>Warehouses.FundId</c>), whatever its kind;
-    /// null <paramref name="fundId"/> = the Kitchen fund (<see cref="GetAsync"/>). The balance is the whole fund's; the waiting
-    /// and season figures are this kitchen's expenses only.</summary>
-    Task<KitchenFundSnapshot?> GetFundAsync(Guid? fundId, Guid? kitchenId, Guid? seasonId, CancellationToken ct = default);
-
-    /// <summary>KH (B2): the kitchen's approved spending from a fund per day in [<paramref name="from"/>, <paramref name="to"/>],
-    /// net of approved reversals (a reversal counts negative on its own date, under its original's kind). Kind: <c>Materials</c>
-    /// (a purchase receipt's expense, or the kitchen / store purchase category), <c>OtherCost</c> (a kitchen «تكلفة أخرى»,
+    /// <summary>KH (B2): a fund's approved spending per day in [<paramref name="from"/>, <paramref name="to"/>], net of approved
+    /// reversals (a reversal counts negative on its own date, under its original's kind). Kind: <c>Materials</c> (a purchase
+    /// receipt's expense, or the kitchen / store purchase category), <c>OtherCost</c> (a production «تكلفة أخرى»,
     /// <see cref="KitchenSpendDay.SourceKitchenCostId"/> names it), <c>Other</c> (anything else).</summary>
-    Task<IReadOnlyList<KitchenSpendDay>> GetSpendAsync(Guid fundId, Guid? kitchenId, DateOnly from, DateOnly to, CancellationToken ct = default);
+    Task<IReadOnlyList<KitchenSpendDay>> GetSpendAsync(Guid fundId, DateOnly from, DateOnly to, CancellationToken ct = default);
 
     Task<IReadOnlyList<KitchenExpenseRef>> GetByReceiptsAsync(IReadOnlyCollection<Guid> receiptIds, CancellationToken ct = default);
 
@@ -36,9 +33,9 @@ public sealed record KitchenSpendDay(DateOnly Date, string Kind, Guid? SourceKit
 
 public sealed record KitchenFundSnapshot(
     Guid FundId, string FundNameAr, bool IsActive, int AccountCount, decimal Balance,
-    decimal PendingExpenses, int PendingCount, int NeedsReviewCount, decimal SpentInSeason, int SpentCount);
+    decimal PendingExpenses, int PendingCount, int NeedsReviewCount, decimal Spent, int SpentCount);
 
-/// <summary>An expense of the Kitchen fund made from a purchase receipt (<see cref="SourceReceiptId"/>). Status is the
+/// <summary>An expense made from a purchase receipt (<see cref="SourceReceiptId"/>). Status is the
 /// Finance status name (Draft, PendingApproval, Approved, Rejected, Cancelled); <see cref="Reversed"/> = an approved reversal exists.</summary>
 public sealed record KitchenExpenseRef(
     Guid Id, string Number, Guid SourceReceiptId, string Status, decimal Amount, bool NeedsReview, bool Reversed,
