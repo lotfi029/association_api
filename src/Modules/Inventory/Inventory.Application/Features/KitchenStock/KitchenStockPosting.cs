@@ -1,8 +1,10 @@
 using System.Globalization;
 using Beneficiaries.Contracts;
 using BuildingBlocks;
+using BuildingBlocks.Persistence;
 using BuildingBlocks.Web.Files;
 using Inventory.Application.Features.Documents;
+using Inventory.Application.Features.Ordering;
 using Inventory.Contracts;
 using Inventory.Contracts.Documents;
 using Inventory.Contracts.Kitchen;
@@ -11,6 +13,7 @@ using Inventory.Domain.Documents;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Items;
+using Inventory.Domain.Lookups;
 using Inventory.Domain.Stock;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Items;
@@ -423,6 +426,122 @@ internal sealed class KitchenStockPosting(
         Result<UomFactor> factor = item.Resolve(uomId);
         return factor.IsSuccess ? factor.Value.Factor : null;
     }
+
+    public const string MealUnitNameAr = "حصة";
+    public const string MealGroupNameAr = "وجبات جاهزة";
+    public const string MealsInReasonAr = "نقل وجبات جاهزة من الإنتاج";
+    public const string MealsOutReasonAr = "إرجاع وجبات جاهزة للإنتاج";
+
+#pragma warning disable AMS0002 // master data (an item, its unit and group) - org-wide by design
+    public async Task<Guid> EnsureMealItemAsync(DbContext caller, string mealNameAr, Guid? existingItemId, CancellationToken ct = default)
+    {
+        _caller ??= caller;
+        await using InventoryDbContext db = KitchenInventoryScope.Open(services, caller);
+        if (existingItemId is { } known && await db.Items.AnyAsync(i => i.Id == known, ct))
+        {
+            return known;
+        }
+
+        await LookupOrder.LockAsync(db, LookupOrder.UnitsKey, ct);
+        string unitKey = UnitNames.Normalize(MealUnitNameAr);
+        List<(Guid Id, string NameAr)> units = [.. (await db.UnitsOfMeasure.Select(u => new { u.Id, u.NameAr }).ToListAsync(ct)).Select(u => (u.Id, u.NameAr))];
+        Guid unitId = units.FirstOrDefault(u => UnitNames.Normalize(u.NameAr) == unitKey).Id;
+        if (unitId == Guid.Empty)
+        {
+            UnitOfMeasure unit = UnitOfMeasure.Create(await LookupCodes.UnitAsync(db, ct), MealUnitNameAr, null, false).ValueOrThrow();
+            unit.SetSortOrder(await LookupOrder.NextAsync(db.UnitsOfMeasure.Select(u => u.SortOrder), ct)).ThrowIfFailed();
+            db.UnitsOfMeasure.Add(unit);
+            unitId = unit.Id;
+        }
+
+        await LookupOrder.LockAsync(db, LookupOrder.GroupsKey, ct);
+        Guid groupId = await db.ItemGroups.Where(g => g.ParentId == null && g.NameAr == MealGroupNameAr).Select(g => g.Id).FirstOrDefaultAsync(ct);
+        if (groupId == Guid.Empty)
+        {
+            ItemGroup group = ItemGroup.Create(await LookupCodes.ItemGroupAsync(db, ct), MealGroupNameAr, null).ValueOrThrow();
+            group.SetSortOrder(await LookupOrder.NextAsync(db.ItemGroups.Where(g => g.ParentId == null).Select(g => g.SortOrder), ct)).ThrowIfFailed();
+            db.ItemGroups.Add(group);
+            groupId = group.Id;
+        }
+
+        string code = await DocumentNumbering.NextAsync(db, "sku_number_seq", "ITM", 5, "-", ct);
+        Item item = Item.CreatePlain(code, mealNameAr, groupId, unitId, null).ValueOrThrow();
+        db.Items.Add(item);
+        await db.SaveChangesAsync(ct);
+        return item.Id;
+    }
+
+    public Task<Result<KitchenPostedDoc>> PostMealsInAsync(
+        DbContext caller, Guid warehouseId, Guid itemId, decimal qty, decimal? rate, KitchenDocRef reference, CancellationToken ct = default) =>
+        PostMealsAsync(caller, warehouseId, itemId, qty, rate, reference with { ExternalRefType = KitchenDocs.MealsInRef }, ct);
+
+    public Task<Result<KitchenPostedDoc>> PostMealsOutAsync(
+        DbContext caller, Guid warehouseId, Guid itemId, decimal qty, KitchenDocRef reference, CancellationToken ct = default) =>
+        PostMealsAsync(caller, warehouseId, itemId, -qty, null, reference with { ExternalRefType = KitchenDocs.MealsOutRef }, ct);
+
+    /// <summary>One SA on an active ordinary warehouse: +qty (meals in, at <paramref name="rate"/>) or −qty (meals back).</summary>
+    private async Task<Result<KitchenPostedDoc>> PostMealsAsync(
+        DbContext caller, Guid warehouseId, Guid itemId, decimal signedQty, decimal? rate, KitchenDocRef reference, CancellationToken ct)
+    {
+        _caller ??= caller;
+        if (signedQty == 0)
+        {
+            return DomainLineError;
+        }
+
+        await using InventoryDbContext db = KitchenInventoryScope.Open(services, caller);
+        if (!await db.Warehouses.AnyAsync(w => w.Id == warehouseId && w.IsActive && !w.IsKitchenStore, ct))
+        {
+            return StockErrors.KitchenReturnTargetInvalid;
+        }
+
+        DocumentServices s = Services(db, warehouseId);
+        await StockPoster.LockKeysAsync(db, [(itemId, warehouseId)], s.NowUtc, ct);
+        Dictionary<(Guid, Guid), MovingAverage.State> balances = await StockPoster.ReadAsync(db, [(itemId, warehouseId)], ct);
+        decimal system = balances.GetValueOrDefault((itemId, warehouseId)).Qty;
+        if (system + signedQty < 0)
+        {
+            string name = await db.Items.Where(i => i.Id == itemId).Select(i => i.NameAr).FirstOrDefaultAsync(ct) ?? "";
+            return StockErrors.KitchenStoreInsufficient with
+            {
+                Args = [name, (-signedQty).ToString("0.###", CultureInfo.InvariantCulture), system.ToString("0.###", CultureInfo.InvariantCulture)],
+            };
+        }
+
+        List<DocumentLineInput> inputs = [new(itemId, null, 0, signedQty > 0 ? rate : null, system + signedQty, null, null, null, false, null, null)];
+        StockDocument.Header header = new(
+            OrganizationCalendar.Today(time), null, warehouseId, null, null, null, null, null, null,
+            signedQty > 0 ? MealsInReasonAr : MealsOutReasonAr, reference.ExternalRefNumber, null);
+        string number = await DocumentNumber.NextAsync(s, DocType.StockAdjustment, ct);
+        Result<StockDocument> created = StockDocument.CreateForKitchen(
+            DocType.StockAdjustment, number, header,
+            new KitchenReference(reference.LineId, reference.ExternalRefType, reference.ExternalRefId, reference.ExternalRefNumber),
+            s.EmployeeId);
+        if (created.IsFailure)
+        {
+            return created.Error;
+        }
+
+        StockDocument doc = created.Value!;
+        db.StockDocuments.Add(doc);
+        Result<List<StockDocumentItem>> built = await DocumentRules.BuildLinesAsync(s, doc, inputs, ct);
+        if (built.IsFailure)
+        {
+            return built.Error;
+        }
+
+        db.StockDocumentItems.AddRange(built.Value!);
+        await db.SaveChangesAsync(ct);
+        Result posted = await DocumentPosting.SubmitAsync(s, doc, dispatch: false, ct);
+        if (posted.IsFailure)
+        {
+            return posted.Error;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return await ReadPostedAsync(db, doc, received: false, ct);
+    }
+#pragma warning restore AMS0002
 
     private enum Mode
     {

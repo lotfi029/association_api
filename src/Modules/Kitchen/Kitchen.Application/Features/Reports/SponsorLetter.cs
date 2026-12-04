@@ -50,7 +50,7 @@ internal sealed class GetSponsorLetterHandler(
         List<Guid> ids = [.. lines.Select(l => l.Id)];
         int distributed = ids.Count == 0 ? 0 : await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
             .Where(b => ids.Contains(b.ProductionLineId))
-            .SumAsync(b => (int?)(b.ProducedQty - b.RemainingQty - (db.MealWaste.Where(w => w.MealBatchId == b.Id).Sum(w => (int?)w.Quantity) ?? 0)), ct) ?? 0;
+            .SumAsync(b => (int?)(b.ProducedQty - b.RemainingQty - b.InWarehouseQty - (db.MealWaste.Where(w => w.MealBatchId == b.Id).Sum(w => (int?)w.Quantity) ?? 0)), ct) ?? 0;
 
         int planned = lines.Sum(l => l.PlannedServings);
         int produced = lines.Sum(l => l.ProducedServings);

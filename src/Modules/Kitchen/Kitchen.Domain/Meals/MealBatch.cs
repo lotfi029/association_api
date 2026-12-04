@@ -25,6 +25,10 @@ internal sealed class MealBatch : Entity
     public int RemainingQty { get; private set; }
     public decimal? UnitCost { get; private set; }
 
+    /// <summary>Servings moved into an ordinary warehouse as stock (still the batch's, not distributed or wasted). Made =
+    /// distributed + wasted + remaining + in warehouse.</summary>
+    public int InWarehouseQty { get; private set; }
+
     public static Result<MealBatch> Create(
         string number, Guid mealId, Guid runId, Guid lineId, Guid? sponsorSupplierId,
         DateTime producedAtUtc, DateTime useByUtc, int producedQty, decimal? unitCost)
@@ -66,4 +70,18 @@ internal sealed class MealBatch : Entity
     public void ReduceRemaining(int quantity) => RemainingQty -= quantity;
 
     public void Restore(int quantity) => RemainingQty += quantity;
+
+    /// <summary>Servings leave the batch's remaining for a warehouse.</summary>
+    public void MoveToWarehouse(int quantity)
+    {
+        RemainingQty -= quantity;
+        InWarehouseQty += quantity;
+    }
+
+    /// <summary>Servings come back from a warehouse to the batch's remaining.</summary>
+    public void ReturnFromWarehouse(int quantity)
+    {
+        InWarehouseQty -= quantity;
+        RemainingQty += quantity;
+    }
 }

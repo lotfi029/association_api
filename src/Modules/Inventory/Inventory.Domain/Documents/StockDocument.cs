@@ -47,6 +47,13 @@ internal sealed record KitchenReference(Guid? LineId, string ExternalRefType, Gu
 /// whose external reference type starts with «Kitchen» (every production writer uses such a type).</summary>
 internal static class KitchenDocs
 {
+    /// <summary>Ready meals moved from production into an ordinary warehouse: an SA increase carrying the meal's cost per serving
+    /// as its line rate (the only SA whose increase is valued at its own rate, not the current one).</summary>
+    public const string MealsInRef = "KitchenMealsIn";
+
+    /// <summary>Ready meals taken back from a warehouse to production: an SA decrease at the current rate.</summary>
+    public const string MealsOutRef = "KitchenMealsOut";
+
     public static readonly Expression<Func<StockDocument, bool>> Is = d =>
         d.IssueTo == IssueTo.Kitchen || d.KitchenLineId != null || d.ExternalRefType != null && d.ExternalRefType.StartsWith("Kitchen");
 }

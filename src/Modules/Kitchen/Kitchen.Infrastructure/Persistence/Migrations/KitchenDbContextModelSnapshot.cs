@@ -382,6 +382,9 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("OverrideBatchId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ProductionLineId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("RequestedQty")
                         .HasColumnType("integer");
 
@@ -1136,6 +1139,9 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<byte>("ShelfLifeUnit")
                         .HasColumnType("smallint");
 
+                    b.Property<Guid?>("StockItemId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("UnitLabel")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -1172,6 +1178,9 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("InWarehouseQty")
+                        .HasColumnType("integer");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
@@ -1234,7 +1243,7 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.ToTable("MealBatches", "kit", t =>
                         {
-                            t.HasCheckConstraint("CK_MealBatches_Qty", "\"ProducedQty\" > 0 AND \"RemainingQty\" >= 0 AND \"RemainingQty\" <= \"ProducedQty\"");
+                            t.HasCheckConstraint("CK_MealBatches_Qty", "\"ProducedQty\" > 0 AND \"RemainingQty\" >= 0 AND \"InWarehouseQty\" >= 0 AND \"RemainingQty\" + \"InWarehouseQty\" <= \"ProducedQty\"");
                         });
                 });
 

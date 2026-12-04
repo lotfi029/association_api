@@ -3370,4 +3370,19 @@
   <data name="SupplierType.NotFound" xml:space="preserve">
     <value>نوع المورد غير موجود.</value>
   </data>
+  <data name="MealDistribution.ProductionLineInvalid" xml:space="preserve">
+    <value>بند الإنتاج غير موجود أو ليس لهذه الوجبة.</value>
+  </data>
+  <data name="MealWaste.SourceRequired" xml:space="preserve">
+    <value>اختر دفعة وجبات أو بند إنتاج.</value>
+  </data>
+  <data name="MealWaste.LineNotFound" xml:space="preserve">
+    <value>بند الإنتاج غير موجود.</value>
+  </data>
+  <data name="MealWaste.MoveInsufficient" xml:space="preserve">
+    <value>لا يوجد لدى بند الإنتاج هذا العدد من الحصص الصالحة للنقل.</value>
+  </data>
+  <data name="MealWaste.ReturnExceedsMoved" xml:space="preserve">
+    <value>لا يوجد لدى بند الإنتاج هذا العدد من الحصص في المخازن لإرجاعه.</value>
+  </data>
 </root>

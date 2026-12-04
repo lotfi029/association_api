@@ -76,6 +76,19 @@ public interface IKitchenStockPosting
 
     /// <summary>A unit's factor to the item's stock unit (1 for the stock unit itself); null = no conversion.</summary>
     Task<decimal?> GetConversionFactorAsync(Guid itemId, Guid uomId, CancellationToken ct = default);
+
+    /// <summary>Ready meals as stock: the meal's stock item - <paramref name="existingItemId"/> when it still exists, else a new
+    /// plain item named after the meal (unit «حصة», whole numbers; group «وجبات جاهزة»), both created on first use.</summary>
+    Task<Guid> EnsureMealItemAsync(DbContext caller, string mealNameAr, Guid? existingItemId, CancellationToken ct = default);
+
+    /// <summary>Ready meals moved into an active ordinary warehouse: an SA increase valued at <paramref name="rate"/> (the meal's
+    /// cost per serving; null = the current rate).</summary>
+    Task<Result<KitchenPostedDoc>> PostMealsInAsync(
+        DbContext caller, Guid warehouseId, Guid itemId, decimal qty, decimal? rate, KitchenDocRef reference, CancellationToken ct = default);
+
+    /// <summary>Ready meals taken back from a warehouse to production: an SA decrease, refused when the warehouse holds too few.</summary>
+    Task<Result<KitchenPostedDoc>> PostMealsOutAsync(
+        DbContext caller, Guid warehouseId, Guid itemId, decimal qty, KitchenDocRef reference, CancellationToken ct = default);
 }
 
 /// <summary>What a production document points back to: the line and the external reference (production without kitchens).</summary>

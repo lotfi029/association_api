@@ -105,7 +105,6 @@ internal static class DestinationErrors
 internal static class DeleteErrors
 {
     public static readonly Error PlanChanged = Error.Conflict("Delete.PlanChanged", "What this delete takes with it has changed since the preview - review the new preview.");
-    public static readonly Error CascadeRequired = Error.Conflict("Delete.CascadeRequired", "This delete also removes related records - confirm «delete the related records too».");
     public static readonly Error StockUsedElsewhere = Error.Conflict("Delete.StockUsedElsewhere", "The materials were already consumed by line {0} - delete or reverse its run first.");
     /// <summary>D11: no cascade - records still depend on the row ({0} = the row, {1} = the blockers, {2} = the delete order).</summary>
     public static readonly Error HasDependents = Error.Conflict("Delete.HasDependents", "Can't delete {0}: {1} depend on it. Delete first: {2}.");
@@ -114,7 +113,6 @@ internal static class DeleteErrors
         "Delete.OutsideScope", "This delete would also remove records of a kitchen you don't manage - it needs a user who manages every kitchen involved.");
     /// <summary>FIX-K5: an execute with no token - the preview's token is required (BRD §19.1 hardened).</summary>
     public static readonly Error TokenRequired = Error.Conflict("Delete.TokenRequired", "Review the delete preview first - its token is required to delete.");
-    public static readonly Error WithEffectsRequired = Error.Forbidden("Delete.WithEffectsRequired", "This delete cancels inventory documents - it needs Kitchen.Delete.WithEffects.");
 }
 
 internal static class MasterErrors

@@ -16,6 +16,10 @@ internal static class MealDistributionErrors
 
     public static readonly Error MealNotFound = Error.BadRequest("MealDistribution.MealNotFound", "Meal was not found.");
 
+    /// <summary>Production rework (D10): a line names a production line of another meal, or one that doesn't exist.</summary>
+    public static readonly Error ProductionLineInvalid = Error.BadRequest(
+        "MealDistribution.ProductionLineInvalid", "The production line was not found or is not of this meal.");
+
     public static readonly Error BeneficiaryRequired = Error.BadRequest(
         "MealDistribution.BeneficiaryRequired", "A beneficiary id is required for a line on a Beneficiaries-mode distribution.");
 

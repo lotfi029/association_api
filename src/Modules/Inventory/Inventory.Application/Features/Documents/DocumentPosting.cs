@@ -65,7 +65,8 @@ internal static class DocumentPosting
             doc.DocType, doc.IsReturn, doc.ReceiptKind, doc.SourceWarehouseId, doc.TargetWarehouseId, twoStep, stage,
             items, balances, history, returnSources, dispatchRates, threshold, s.User.HasPermission(InventoryPermissions.Adjustments.Approve));
         List<PlanLine> planLines = [.. lines.Select(l => new PlanLine(
-            l.Id, l.ItemId, l.Qty, fractions.GetValueOrDefault(l.UomId, true), l.ConversionFactor, l.StockQty, l.Rate, l.SystemQty, l.CountedQty,
+            l.Id, l.ItemId, l.Qty, fractions.GetValueOrDefault(l.UomId, true), l.ConversionFactor, l.StockQty,
+            doc.DocType == DocType.StockAdjustment && doc.ExternalRefType != KitchenDocs.MealsInRef ? null : l.Rate, l.SystemQty, l.CountedQty,
             l.ReceivedQty, l.ReturnAgainstLineId, l.SerialNumbers?.Count ?? (int)l.StockQty, l.UnitIds?.Count ?? 0))];
         return StockDocumentPlanner.Plan(context, planLines);
     }

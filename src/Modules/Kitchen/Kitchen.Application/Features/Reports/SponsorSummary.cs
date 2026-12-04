@@ -40,7 +40,7 @@ internal sealed class GetSponsorKitchenSummaryHandler(KitchenDbContext db, IKitc
                 .FirstOrDefaultAsync(cancellationToken);
             int distributed = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
                 .Where(b => b.SponsorSupplierId == supplierId)
-                .SumAsync(b => (int?)(b.ProducedQty - b.RemainingQty - (db.MealWaste.Where(w => w.MealBatchId == b.Id).Sum(w => (int?)w.Quantity) ?? 0)),
+                .SumAsync(b => (int?)(b.ProducedQty - b.RemainingQty - b.InWarehouseQty - (db.MealWaste.Where(w => w.MealBatchId == b.Id).Sum(w => (int?)w.Quantity) ?? 0)),
                     cancellationToken) ?? 0; // MB-8: distributed = produced - remaining - wasted (RP-8's rule)
             var latest = await sponsored.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number).Take(LatestLines)
                 .Select(l => new { l.Id, l.Number, l.MealId, l.PlannedServings, l.ProducedServings, l.Status, l.PlannedDate })

@@ -70,7 +70,7 @@ internal sealed class DispatchMealDistributionHandler(KitchenDbContext db, IKitc
             if (line.OverrideBatchId is { } forced)
             {
                 MealBatch? b = batches.FirstOrDefault(x => x.Id == forced);
-                if (b is null || b.MealId != line.MealId || b.IsExpired(now) || remaining[b.Id] < line.RequestedQty)
+                if (b is null || b.MealId != line.MealId || line.ProductionLineId is { } own && b.ProductionLineId != own || b.IsExpired(now) || remaining[b.Id] < line.RequestedQty)
                 {
                     return MealDistributionErrors.OverrideBatchInvalid;
                 }
@@ -80,7 +80,8 @@ internal sealed class DispatchMealDistributionHandler(KitchenDbContext db, IKitc
                 continue;
             }
 
-            List<MealBatchCandidate> candidates = [.. batches.Where(b => b.MealId == line.MealId && remaining[b.Id] > 0)
+            List<MealBatchCandidate> candidates = [.. batches.Where(b => b.MealId == line.MealId && remaining[b.Id] > 0
+                && (line.ProductionLineId == null || b.ProductionLineId == line.ProductionLineId))
                 .Select(b => new MealBatchCandidate(b.Id, b.UseByUtc, b.ProducedAtUtc, remaining[b.Id]))];
             Result<MealAllocationResult> allocation = MealBatchAllocator.Allocate(candidates, line.RequestedQty, now);
             if (allocation.IsFailure || !allocation.Value!.IsSufficient)

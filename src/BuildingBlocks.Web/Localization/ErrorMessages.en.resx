@@ -3358,4 +3358,19 @@
   <data name="SupplierType.NotFound" xml:space="preserve">
     <value>Supplier type was not found.</value>
   </data>
+  <data name="MealDistribution.ProductionLineInvalid" xml:space="preserve">
+    <value>The production line was not found or is not of this meal.</value>
+  </data>
+  <data name="MealWaste.SourceRequired" xml:space="preserve">
+    <value>Choose either a meal batch or a production line.</value>
+  </data>
+  <data name="MealWaste.LineNotFound" xml:space="preserve">
+    <value>Production line was not found.</value>
+  </data>
+  <data name="MealWaste.MoveInsufficient" xml:space="preserve">
+    <value>The production line does not have that many in-date servings to move.</value>
+  </data>
+  <data name="MealWaste.ReturnExceedsMoved" xml:space="preserve">
+    <value>The production line does not have that many servings in warehouses to return.</value>
+  </data>
 </root>

@@ -313,7 +313,7 @@ internal sealed class GetDistributionReportHandler(KitchenDbContext db, IKitchen
                 b.MealId,
                 b.SponsorSupplierId,
                 b.ProducedQty,
-                b.RemainingQty,
+                RemainingQty = b.RemainingQty + b.InWarehouseQty, // D10: servings moved to a warehouse are not distributed
                 Wasted = db.MealWaste.Where(w => w.MealBatchId == b.Id).Sum(w => (int?)w.Quantity) ?? 0,
             })
             .ToListAsync(ct);

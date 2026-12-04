@@ -163,7 +163,11 @@ internal sealed class MealDistributionLine : Entity
     public int? DeliveredQty { get; private set; }
     public Guid? OverrideBatchId { get; private set; }
 
-    public static Result<MealDistributionLine> Create(Guid distributionId, Guid mealId, Guid? familyId, Guid? supplierId, int requestedQty, Guid? overrideBatchId)
+    /// <summary>Production rework (D10): when set, FEFO draws only from this production line's batches.</summary>
+    public Guid? ProductionLineId { get; private set; }
+
+    public static Result<MealDistributionLine> Create(
+        Guid distributionId, Guid mealId, Guid? familyId, Guid? supplierId, int requestedQty, Guid? overrideBatchId, Guid? productionLineId = null)
     {
         if (distributionId == Guid.Empty || mealId == Guid.Empty)
         {
@@ -172,7 +176,7 @@ internal sealed class MealDistributionLine : Entity
 
         return requestedQty <= 0
             ? MealDistributionErrors.QuantityMustBePositive
-            : new MealDistributionLine { DistributionId = distributionId, MealId = mealId, FamilyId = familyId, SupplierId = supplierId, RequestedQty = requestedQty, OverrideBatchId = overrideBatchId };
+            : new MealDistributionLine { DistributionId = distributionId, MealId = mealId, FamilyId = familyId, SupplierId = supplierId, RequestedQty = requestedQty, OverrideBatchId = overrideBatchId, ProductionLineId = productionLineId };
     }
 
     public void SetDispatched(int qty) => DispatchedQty = qty;

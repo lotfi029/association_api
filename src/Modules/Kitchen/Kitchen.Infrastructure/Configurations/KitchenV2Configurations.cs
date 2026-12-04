@@ -351,7 +351,7 @@ internal sealed class MealBatchConfiguration : IEntityTypeConfiguration<MealBatc
 {
     public void Configure(EntityTypeBuilder<MealBatch> b)
     {
-        b.ToTable("MealBatches", t => t.HasCheckConstraint("CK_MealBatches_Qty", "\"ProducedQty\" > 0 AND \"RemainingQty\" >= 0 AND \"RemainingQty\" <= \"ProducedQty\""));
+        b.ToTable("MealBatches", t => t.HasCheckConstraint("CK_MealBatches_Qty", "\"ProducedQty\" > 0 AND \"RemainingQty\" >= 0 AND \"InWarehouseQty\" >= 0 AND \"RemainingQty\" + \"InWarehouseQty\" <= \"ProducedQty\""));
         b.ConfigureEntityConventions();
         KitchenV2Model.Header(b);
         b.Property(x => x.UnitCost).HasPrecision(18, 4);
