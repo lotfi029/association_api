@@ -23,6 +23,14 @@ internal static class WarehouseErrors
     /// <summary>D12: a warehouse's category must exist, and be active unless the warehouse already has it.</summary>
     public static readonly Error CategoryInvalid = Error.BadRequest("Warehouse.CategoryInvalid", "The category was not found or is inactive.");
 
+    /// <summary>D12: a category's name is unique after trimming.</summary>
+    public static readonly Error CategoryNameTaken = Error.Conflict("WarehouseCategory.NameTaken", "Another warehouse category already has this name.");
+
+    public static readonly Error CategoryNotFound = Error.NotFound("WarehouseCategory.NotFound", "The warehouse category was not found.");
+
+    /// <summary>D12: the seeded «عام» category is the default and stays active.</summary>
+    public static readonly Error CategoryGeneralLocked = Error.Conflict("WarehouseCategory.GeneralLocked", "The general category can't be deactivated.");
+
     /// <summary>KPW: a warehouse's fund must exist and be active.</summary>
     public static readonly Error FundInvalid = Error.BadRequest("Warehouse.FundInvalid", "The fund was not found or is inactive.");
 

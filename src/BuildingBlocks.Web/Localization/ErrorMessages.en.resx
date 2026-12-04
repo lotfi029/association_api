@@ -3328,4 +3328,13 @@
   <data name="Line.SourcesLocked" xml:space="preserve">
     <value>The fund and the warehouse are fixed once production starts.</value>
   </data>
+  <data name="WarehouseCategory.NameTaken" xml:space="preserve">
+    <value>Another warehouse category already has this name.</value>
+  </data>
+  <data name="WarehouseCategory.NotFound" xml:space="preserve">
+    <value>The warehouse category was not found.</value>
+  </data>
+  <data name="WarehouseCategory.GeneralLocked" xml:space="preserve">
+    <value>The general category can't be deactivated.</value>
+  </data>
 </root>

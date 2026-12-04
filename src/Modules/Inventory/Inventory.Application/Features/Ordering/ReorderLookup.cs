@@ -93,6 +93,27 @@ internal sealed class ReorderLookupHandler(InventoryDbContext db) : ICommandHand
                     break;
                 }
 
+            case "WarehouseCategories":
+                {
+                    await LookupOrder.LockAsync(db, LookupOrder.WarehouseCategoriesKey, ct);
+                    List<Domain.Warehouses.WarehouseCategory> rows = await db.WarehouseCategories.Where(c => ids.Contains(c.Id)).ToListAsync(ct);
+                    if (rows.Count != ids.Count)
+                    {
+                        return LookupErrors.ReorderScope;
+                    }
+
+                    foreach (Domain.Warehouses.WarehouseCategory row in rows)
+                    {
+                        Result set = row.SetSortOrder(wanted[row.Id]);
+                        if (set.IsFailure)
+                        {
+                            return set;
+                        }
+                    }
+
+                    break;
+                }
+
             default:
                 return Error.Unexpected($"Unknown lookup {command.Lookup}.");
         }

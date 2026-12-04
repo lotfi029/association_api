@@ -3340,4 +3340,13 @@
   <data name="Line.SourcesLocked" xml:space="preserve">
     <value>لا يمكن تغيير الصندوق والمخزن بعد بدء الإنتاج.</value>
   </data>
+  <data name="WarehouseCategory.NameTaken" xml:space="preserve">
+    <value>توجد فئة مخازن أخرى بهذا الاسم.</value>
+  </data>
+  <data name="WarehouseCategory.NotFound" xml:space="preserve">
+    <value>فئة المخازن غير موجودة.</value>
+  </data>
+  <data name="WarehouseCategory.GeneralLocked" xml:space="preserve">
+    <value>لا يمكن إيقاف الفئة العامة.</value>
+  </data>
 </root>

@@ -24,6 +24,7 @@ internal static class LookupOrder
     public const long UnitsKey = 0x4A4F_0000_0000_0001;
     public const long AttributesKey = 0x4A4F_0000_0000_0002;
     public const long AttributeValuesKey = 0x4A4F_0000_0000_0003;
+    public const long WarehouseCategoriesKey = 0x4A4F_0000_0000_0004;
 
     /// <summary>Item groups share the tree's key: every tree edit already takes it.</summary>
     public const long GroupsKey = CategoryTree.LockKey;

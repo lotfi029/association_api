@@ -18,4 +18,8 @@ internal static class LookupCodes
 
     public static Task<string> ItemAttributeAsync(InventoryDbContext db, CancellationToken ct) =>
         DocumentNumbering.NextAsync(db, "att_code_seq", "ATT", 4, "-", ct);
+
+    /// <summary>D12: warehouse categories, <c>WC-0001</c> (migration PNKProductionWithoutKitchens).</summary>
+    public static Task<string> WarehouseCategoryAsync(InventoryDbContext db, CancellationToken ct) =>
+        DocumentNumbering.NextAsync(db, "wc_code_seq", "WC", 4, "-", ct);
 }
