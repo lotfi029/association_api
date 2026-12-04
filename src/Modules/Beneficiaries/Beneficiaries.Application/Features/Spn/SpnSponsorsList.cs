@@ -36,8 +36,7 @@ internal static class SpnSponsorsList
     public static bool CanSeeMoney(ICurrentUser user) => user.HasPermission(BeneficiariesPermissions.Sponsorships.View);
 
     public static bool CanSeeKitchen(ICurrentUser user) =>
-        user.HasPermission(KitchenPermissions.Meals.View) || user.HasPermission(KitchenPermissions.Production.View)
-        || user.HasPermission(KitchenPermissions.Seasons.View);
+        user.HasPermission(KitchenPermissions.Meals.View) || user.HasPermission(KitchenPermissions.Production.View);
 
     public static async Task<List<SpnSponsorListItem>> LoadAsync(
         BeneficiariesDbContext db, ISupplierDirectory suppliers, IKitchenSponsorReader kitchen, ICurrentUser user, TimeProvider timeProvider,

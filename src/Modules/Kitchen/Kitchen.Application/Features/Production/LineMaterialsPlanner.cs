@@ -52,19 +52,13 @@ internal static class LineMaterialsPlanner
         }
 
         List<Guid> itemIds = [.. state.Items.Select(i => i.ItemId)];
-        Dictionary<Guid, decimal> fromWarehouse;
-        if (draft)
-        {
-            fromWarehouse = line.WarehouseId is { } wh && wh != storeWarehouseId
+        Dictionary<Guid, decimal> fromWarehouse = draft
+            ? line.WarehouseId is { } wh && wh != storeWarehouseId
                 ? (await stock.GetWarehouseBalancesAsync(itemIds, ct)).Where(b => b.WarehouseId == wh).ToDictionary(b => b.ItemId, b => b.Qty)
-                : [];
-        }
-        else
-        {
-            fromWarehouse = await db.LineMaterialMovements.AsNoTracking()
+                : []
+            : await db.LineMaterialMovements.AsNoTracking()
                 .Where(m => m.LineId == line.Id && m.Kind == LineMaterialKind.Received && m.SourceType == ApproveProductionLineHandler.ApprovalRefType)
                 .GroupBy(m => m.ItemId).Select(g => new { g.Key, Qty = g.Sum(m => m.Qty) }).ToDictionaryAsync(x => x.Key, x => x.Qty, ct);
-        }
 
         List<LineItemPlan> items = [];
         foreach (LineItemSupply i in state.Items)
@@ -132,7 +126,7 @@ internal sealed class GetLineMaterialsHandler(
         List<Guid> itemIds = [.. plan.Value!.Select(i => i.ItemId)];
         Dictionary<Guid, (decimal? Price, string Source)> prices = await LineMaterialsPlanner.PricesAsync(stock, estimator, store.WarehouseId, itemIds, ct);
         var names = (await stock.GetItemsAsync(itemIds, ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
-        List<LineMaterialItem> items = [.. plan.Value
+        List<LineMaterialItem> items = [.. plan.Value!
             .Select(i =>
             {
                 decimal? price = prices.GetValueOrDefault(i.ItemId).Price;

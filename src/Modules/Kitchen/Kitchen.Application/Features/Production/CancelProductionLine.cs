@@ -46,7 +46,6 @@ internal sealed class CancelProductionLineHandler(
 
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
-        await RequestCostSheets.TryFreezeAsync(db, stock, line.RequestId, now, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -70,7 +69,7 @@ internal static class LineCancel
         foreach (LineItemBalance b in (await LineMaterials.BalancesAsync(db, [line.Id], ct)).Where(b => b.Retained > 0))
         {
             Result<LineMaterialMovement> released = LineMaterialMovement.Create(
-                line.Id, line.KitchenId, b.ItemId, LineMaterialKind.Released, b.Retained, 0, null, null, nameof(ProductionLine), line.Id, now);
+                line.Id, b.ItemId, LineMaterialKind.Released, b.Retained, 0, null, null, nameof(ProductionLine), line.Id, now);
             if (released.IsFailure)
             {
                 return released.Error;

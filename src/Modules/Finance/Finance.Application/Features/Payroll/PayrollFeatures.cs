@@ -300,7 +300,7 @@ internal sealed class PostPayrollValidator : AbstractValidator<PostPayrollComman
 /// </summary>
 internal sealed class PostPayrollHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries, IKitchenDirectory kitchens, IKitchenSeasonReader seasons)
+    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
     : ICommandHandler<PostPayrollCommand, PayrollPostResult>
 {
     public const string SocialInsurance = "التأمينات الاجتماعية";
@@ -369,7 +369,7 @@ internal sealed class PostPayrollHandler(
         string label = PayrollRules.MonthLabel(posting.Year, posting.Month);
         var poster = Guid.Parse(currentUser.UserId!);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-        var refs = new TransactionRefs(suppliers, beneficiaries, kitchens, seasons);
+        var refs = new TransactionRefs(suppliers, beneficiaries);
         Dictionary<string, Guid> categories = await db.TransactionCategories.AsNoTracking()
             .Where(c => c.Code == TransactionCategory.SystemCodes.Payroll || c.Code == TransactionCategory.SystemCodes.PayrollInsurance)
             .ToDictionaryAsync(c => c.Code!, c => c.Id, ct);

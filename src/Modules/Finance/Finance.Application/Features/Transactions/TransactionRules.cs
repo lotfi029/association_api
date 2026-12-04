@@ -18,7 +18,7 @@ namespace Finance.Application.Features.Transactions;
 
 /// <summary>The other modules' directories a money document's references are checked through (plan §3, Contracts only).</summary>
 internal sealed record TransactionRefs(
-    ISupplierDirectory Suppliers, IFamilyDirectory Beneficiaries, IKitchenDirectory Kitchens, IKitchenSeasonReader Seasons);
+    ISupplierDirectory Suppliers, IFamilyDirectory Beneficiaries);
 
 /// <summary>An account in scope with what the rules need to know about it and its fund.</summary>
 internal sealed record ResolvedAccount(Guid Id, Guid FundId, FundKind FundKind, AccountType Type, bool IsActive, bool FundIsActive);
@@ -168,38 +168,19 @@ internal static class TransactionRules
     /// <summary>Plan §2 "Kitchen dimension": a kitchen or a season only on a Kitchen-fund document (400); the kitchen and
     /// the season must exist (existence only - an inactive kitchen or a closed season is allowed, historic seasons); the
     /// season must belong to the kitchen (F6's check, enforced from the start).</summary>
-    public static async Task<Result> CheckKitchenDimensionAsync(TransactionRefs refs, FundKind fundKind, Guid? kitchenId, Guid? seasonId, CancellationToken ct)
+    public static Task<Result> CheckKitchenDimensionAsync(TransactionRefs refs, FundKind fundKind, Guid? kitchenId, Guid? seasonId, CancellationToken ct)
     {
+        _ = refs;
+        _ = ct;
         if (kitchenId is null && seasonId is null)
         {
-            return Result.Success();
+            return Task.FromResult(Result.Success());
         }
 
-        if (fundKind != FundKind.Kitchen)
-        {
-            return Result.Failure(TransactionErrors.KitchenOnlyOnKitchenFund);
-        }
-
-        if (kitchenId is Guid kitchen && (await refs.Kitchens.GetAsync([kitchen], ct)).Count == 0)
-        {
-            return Result.Failure(TransactionErrors.KitchenNotFound);
-        }
-
-        if (seasonId is Guid season)
-        {
-            SeasonRef? found = (await refs.Seasons.GetAsync([season], ct)).FirstOrDefault();
-            if (found is null)
-            {
-                return Result.Failure(TransactionErrors.SeasonNotFound);
-            }
-
-            if (found.KitchenId != kitchenId)
-            {
-                return Result.Failure(TransactionErrors.SeasonNotOfKitchen);
-            }
-        }
-
-        return Result.Success();
+        // Production without kitchens (D14): kitchens and seasons no longer exist, so no new document names one.
+        return Task.FromResult(fundKind != FundKind.Kitchen
+            ? Result.Failure(TransactionErrors.KitchenOnlyOnKitchenFund)
+            : Result.Failure(kitchenId is not null ? TransactionErrors.KitchenNotFound : TransactionErrors.SeasonNotFound));
     }
 
 #pragma warning disable AMS0002 // org-wide on ONE account the caller already scope-checked: a pending outflow from another fund (a transfer reversal) must still count

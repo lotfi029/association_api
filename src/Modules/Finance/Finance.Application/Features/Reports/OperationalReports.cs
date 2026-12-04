@@ -36,7 +36,7 @@ internal sealed class GetKitchenReportValidator : AbstractValidator<GetKitchenRe
 /// review; the fund's balance at To. With no kitchen/season filter, the expense total equals the Kitchen-fund statement's.
 /// </summary>
 internal sealed class GetKitchenReportHandler(
-    FinanceDbContext db, IFundContext fundContext, IKitchenDirectory kitchens, IKitchenSeasonReader seasons) : IQueryHandler<GetKitchenReportQuery, KitchenReport>
+    FinanceDbContext db, IFundContext fundContext) : IQueryHandler<GetKitchenReportQuery, KitchenReport>
 {
     public async Task<Result<KitchenReport>> HandleAsync(GetKitchenReportQuery query, CancellationToken ct = default)
     {
@@ -87,10 +87,9 @@ internal sealed class GetKitchenReportHandler(
         decimal balance = await ledger.Where(e => e.Date <= query.To).SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
 
         Dictionary<Guid, string> categories = await LedgerMath.CategoryNamesAsync(db, ct);
-        Guid[] kitchenIds = [.. expenses.Where(x => x.KitchenId is not null).Select(x => x.KitchenId!.Value).Distinct()];
-        Guid[] seasonIds = [.. expenses.Where(x => x.SeasonId is not null).Select(x => x.SeasonId!.Value).Distinct()];
-        Dictionary<Guid, string> kitchenNames = kitchenIds.Length == 0 ? [] : (await kitchens.GetAsync(kitchenIds, ct)).ToDictionary(k => k.Id, k => k.NameAr);
-        Dictionary<Guid, string> seasonNames = seasonIds.Length == 0 ? [] : (await seasons.GetAsync(seasonIds, ct)).ToDictionary(s => s.Id, s => s.NameAr);
+        // Production without kitchens (D14): old kitchen and season ids stay on historic rows, with no name to show.
+        Dictionary<Guid, string> kitchenNames = [];
+        Dictionary<Guid, string> seasonNames = [];
 
         return Result.Success(new KitchenReport(
             fund.Id, query.From, query.To, funding, expenses.Sum(x => x.Amount),

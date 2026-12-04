@@ -242,7 +242,7 @@ internal sealed class GetSpnWarehousesHandler(IWarehouseDirectory warehouses) : 
     public async Task<Result<IReadOnlyList<SpnWarehouseItem>>> HandleAsync(GetSpnWarehousesQuery query, CancellationToken ct)
     {
         IReadOnlyList<WarehouseRef> rows = await warehouses.GetAllAsync("Main", ct);
-        return rows.Where(w => w.KitchenId is null).OrderBy(w => w.NameAr).ThenBy(w => w.Id)
+        return rows.Where(w => !w.IsKitchenStore).OrderBy(w => w.NameAr).ThenBy(w => w.Id)
             .Select(w => new SpnWarehouseItem(w.Id, w.Code, w.NameAr, w.IsActive)).ToList();
     }
 }

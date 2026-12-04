@@ -146,7 +146,7 @@ internal sealed class CreateMealDistributionValidator : AbstractValidator<Create
 /// active destination (its name is copied, MD-1); Bulk: a recipient note. A line's override batch needs
 /// <c>Kitchen.MealDistributions.OverrideBatch</c> (MB-5). MSP: Sponsor mode - every line names an active donor (never a vendor).</summary>
 internal sealed class CreateMealDistributionHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IFamilyDirectory families, ISupplierDirectory suppliers, ICurrentUser currentUser) : ICommandHandler<CreateMealDistributionCommand, Guid>
+    KitchenDbContext db, IFamilyDirectory families, ISupplierDirectory suppliers, ICurrentUser currentUser) : ICommandHandler<CreateMealDistributionCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateMealDistributionCommand command, CancellationToken ct = default)
     {

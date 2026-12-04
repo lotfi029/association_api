@@ -67,7 +67,7 @@ internal sealed class GetRunPreviewHandler(KitchenDbContext db, IKitchenContext 
         }
 
         List<RunRules.Need> needs = await RunRules.NeedsAsync(db, line, ct);
-        Dictionary<Guid, (decimal Retained, decimal Shared)> available = await LineStock.AvailableAsync(db, stock, line.KitchenId, store.WarehouseId, line.Id, ct);
+        Dictionary<Guid, (decimal Retained, decimal Shared)> available = await LineStock.AvailableAsync(db, stock, store.WarehouseId, line.Id, ct);
         IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync(store.WarehouseId, [.. needs.Select(n => n.ItemId)], ct);
         var names = (await stock.GetItemsAsync([.. needs.Select(n => n.ItemId)], ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
         int servings = query.Servings ?? Math.Max(1, line.OpenServings);
@@ -113,11 +113,6 @@ internal sealed class GetProductionRunsHandler(KitchenDbContext db, IKitchenCont
     public async Task<Result<IReadOnlyList<ProductionRunSummary>>> HandleAsync(GetProductionRunsQuery query, CancellationToken ct = default)
     {
         IQueryable<ProductionRun> runs = db.ProductionRuns.ApplyKitchenScope(kitchenContext);
-        if (query.KitchenId is { } k)
-        {
-            runs = runs.Where(r => r.KitchenId == k);
-        }
-
         if (query.LineId is { } l)
         {
             runs = runs.Where(r => r.LineId == l);

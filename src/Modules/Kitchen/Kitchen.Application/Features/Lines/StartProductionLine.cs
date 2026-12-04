@@ -45,7 +45,7 @@ internal sealed class StartProductionLineHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        return CostVisibility.Redact((await ProductionReads.LinesAsync(db, kitchenContext, db.ProductionLines.Where(l => l.Id == line.Id), ct))[0], CostVisibility.Visible(currentUser));
+        return CostVisibility.Redact((await ProductionReads.LinesAsync(db, db.ProductionLines.Where(l => l.Id == line.Id), ct))[0], CostVisibility.Visible(currentUser));
     }
 }
 
@@ -100,6 +100,6 @@ internal sealed class ReturnLineLeftoverHandler(
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
-        return CostVisibility.Redact((await ProductionReads.LinesAsync(db, kitchenContext, db.ProductionLines.Where(l => l.Id == line.Id), ct))[0], CostVisibility.Visible(currentUser));
+        return CostVisibility.Redact((await ProductionReads.LinesAsync(db, db.ProductionLines.Where(l => l.Id == line.Id), ct))[0], CostVisibility.Visible(currentUser));
     }
 }

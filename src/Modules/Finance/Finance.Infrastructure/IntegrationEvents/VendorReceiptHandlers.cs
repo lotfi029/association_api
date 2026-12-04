@@ -28,7 +28,7 @@ namespace Finance.Infrastructure.IntegrationEvents;
 /// <para><b>AMS0002-exempt, per-method</b>: a system-authored reaction to an Inventory event - there is no caller to scope
 /// by (the Kitchen <c>PurchaseOrderReceivedHandler</c> precedent). Listed in CLAUDE.md.</para>
 /// </summary>
-internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db, IKitchenSeasonReader seasons) : IIntegrationEventHandler<VendorReceiptConfirmed>
+internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db) : IIntegrationEventHandler<VendorReceiptConfirmed>
 {
 #pragma warning disable AMS0002 // system-authored reaction to an Inventory event - see class doc comment
     public async Task HandleAsync(VendorReceiptConfirmed @event, CancellationToken ct)
@@ -61,16 +61,7 @@ internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db, IKitche
             reasons.Add("تصنيف المشتريات غير موجود أو غير نشط");
         }
 
-        Guid? seasonId = @event.SeasonId;
-        if (seasonId is Guid sid)
-        {
-            SeasonRef? season = (await seasons.GetAsync([sid], ct)).FirstOrDefault();
-            if (season is null || season.KitchenId != @event.KitchenId)
-            {
-                seasonId = null;
-                reasons.Add("الموسم لا يخص المطبخ");
-            }
-        }
+        Guid? seasonId = null; // production without kitchens: no season dimension (D14)
 
         if (@event.UnvaluedLineCount > 0)
         {

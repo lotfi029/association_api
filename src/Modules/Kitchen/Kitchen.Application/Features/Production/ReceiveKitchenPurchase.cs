@@ -38,15 +38,15 @@ internal sealed class ReceiveKitchenPurchaseValidator : AbstractValidator<Receiv
 /// Order: the PO resolves to its kitchen (404 when not a kitchen store's) → kitchen write scope (404 / 409) → file size → readiness lock → post.
 /// </summary>
 internal sealed class ReceiveKitchenPurchaseHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, IWarehouseDirectory warehouses, ICurrentUser currentUser)
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser)
     : ICommandHandler<ReceiveKitchenPurchaseCommand, ReceiveTransferResult>
 {
     public async Task<Result<ReceiveTransferResult>> HandleAsync(ReceiveKitchenPurchaseCommand command, CancellationToken ct = default)
     {
         PurchaseOrderRef? po = (await purchaseOrders.GetAsync([command.PurchaseOrderId], ct)).FirstOrDefault();
-        // The kitchen comes from the PO's warehouse (a kitchen store carries its KitchenId; StoreWarehouseId is only a cache).
-        Guid? kitchenId = po is null ? null : (await warehouses.GetAllAsync("Kitchen", ct)).FirstOrDefault(w => w.Id == po.WarehouseId)?.KitchenId;
-        if (kitchenId is null)
+        // D7/D8: the kitchen receives only a PO bound for its own store; a PO to a main warehouse is received in Inventory.
+        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
+        if (po is null || store is null || po.WarehouseId != store.WarehouseId)
         {
             return SupplyErrors.PurchaseOrderNotFound;
         }
@@ -64,7 +64,7 @@ internal sealed class ReceiveKitchenPurchaseHandler(
             ? new KitchenAttachmentInput(command.FileName!, content)
             : null;
         Result<KitchenPostedDoc> received = await stock.ReceivePurchaseAsync(
-            db, kitchenId.Value, command.PurchaseOrderId, [.. command.Lines.Select(l => new KitchenPurchaseReceiveLine(l.PurchaseOrderLineId, l.Qty, l.Rate, l.UpdatePrice))],
+            db, command.PurchaseOrderId, [.. command.Lines.Select(l => new KitchenPurchaseReceiveLine(l.PurchaseOrderLineId, l.Qty, l.Rate, l.UpdatePrice))],
             string.IsNullOrWhiteSpace(command.Notes) ? null : command.Notes.Trim(), file, ct);
         if (received.IsFailure)
         {

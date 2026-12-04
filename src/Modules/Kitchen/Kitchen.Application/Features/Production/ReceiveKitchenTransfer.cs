@@ -58,7 +58,7 @@ internal sealed class ReceiveKitchenTransferHandler(
         // KD-2: one transfer may serve several material requests (a production request's approval sends one transfer per
         // warehouse for all its lines); each posted line belongs to the request row it was created for.
         List<MaterialRequest> requests = await db.MaterialRequests
-            .Where(r => r.TransferDocumentId == command.DocumentId && r.KitchenId == request.KitchenId).ToListAsync(ct);
+            .Where(r => r.TransferDocumentId == command.DocumentId).ToListAsync(ct);
         List<Guid> requestIds = [.. requests.Select(r => r.Id)];
         var byId = requests.ToDictionary(r => r.Id);
         List<Guid> lineIds = [.. requests.Where(r => r.LineId != null).Select(r => r.LineId!.Value).Distinct()];
@@ -81,7 +81,7 @@ internal sealed class ReceiveKitchenTransferHandler(
             if (owner.LineId is { } lineId && posted.Qty > 0)
             {
                 Result<LineMaterialMovement> movement = LineMaterialMovement.Create(
-                    lineId, owner.KitchenId, posted.ItemId, LineMaterialKind.Received, posted.Qty, posted.Qty * posted.Rate, received.Value.DocumentId,
+                    lineId, posted.ItemId, LineMaterialKind.Received, posted.Qty, posted.Qty * posted.Rate, received.Value.DocumentId,
                     received.Value.Number, nameof(MaterialRequest), owner.Id, now);
                 if (movement.IsFailure)
                 {
@@ -92,7 +92,7 @@ internal sealed class ReceiveKitchenTransferHandler(
                 if (!openLines.Contains(lineId) || owner.Status == MaterialRequestStatus.Cancelled)
                 {
                     Result<LineMaterialMovement> released = LineMaterialMovement.Create(
-                        lineId, owner.KitchenId, posted.ItemId, LineMaterialKind.Released, posted.Qty, 0, received.Value.DocumentId,
+                        lineId, posted.ItemId, LineMaterialKind.Released, posted.Qty, 0, received.Value.DocumentId,
                         received.Value.Number, nameof(MaterialRequest), owner.Id, now);
                     if (released.IsFailure)
                     {

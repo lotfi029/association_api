@@ -43,8 +43,18 @@ internal sealed class GetWarehousesHandler(InventoryDbContext db, IFundDirectory
             .GroupJoin(db.WarehouseCategories, w => w.CategoryId, c => c.Id, (w, cs) => new { w, cs })
             .SelectMany(x => x.cs.DefaultIfEmpty(), (x, c) => new
             {
-                x.w.Id, x.w.Code, x.w.NameAr, WarehouseType = x.w.WarehouseType.ToString(), x.w.Address, x.w.Notes, x.w.IsActive,
-                x.w.IsKitchenStore, x.w.RequireReceiving, x.w.FundId, x.w.CategoryId, CategoryNameAr = c == null ? null : c.NameAr,
+                x.w.Id,
+                x.w.Code,
+                x.w.NameAr,
+                WarehouseType = x.w.WarehouseType.ToString(),
+                x.w.Address,
+                x.w.Notes,
+                x.w.IsActive,
+                x.w.IsKitchenStore,
+                x.w.RequireReceiving,
+                x.w.FundId,
+                x.w.CategoryId,
+                CategoryNameAr = c == null ? null : c.NameAr,
                 OutsideMainStock = c != null && c.OutsideMainStock,
             })
             .ToListAsync(ct);

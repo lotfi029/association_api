@@ -272,7 +272,7 @@ internal sealed class GetProductionLinesHandler(
             ? await ordered.Skip(page * (query.PageSize ?? OptionalPaging.DefaultPageSize)).Take(query.PageSize ?? OptionalPaging.DefaultPageSize).Select(l => l.Id).ToListAsync(ct)
             : await ordered.Take(Max).Select(l => l.Id).ToListAsync(ct);
         List<ProductionLineSummary> rows = await ProductionReads.NamedAsync(
-            await ProductionReads.LinesAsync(db, kitchenContext, db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => ids.Contains(l.Id)), ct), funds, warehouses, ct);
+            await ProductionReads.LinesAsync(db, db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => ids.Contains(l.Id)), ct), funds, warehouses, ct);
         bool money = CostVisibility.Visible(currentUser);
         return new PagedList<ProductionLineSummary>(
             [.. rows.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number, StringComparer.Ordinal).ThenBy(l => l.Id).Select(l => CostVisibility.Redact(l, money))], total);
@@ -301,7 +301,7 @@ internal sealed class GetProductionLineHandler(
 {
     public async Task<Result<ProductionLineDetail>> HandleAsync(GetProductionLineQuery query, CancellationToken ct = default)
     {
-        List<ProductionLineSummary> rows = await ProductionReads.LinesAsync(db, kitchenContext, db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => l.Id == query.Id), ct);
+        List<ProductionLineSummary> rows = await ProductionReads.LinesAsync(db, db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => l.Id == query.Id), ct);
         if (rows.Count == 0)
         {
             return LineErrors.NotFound;

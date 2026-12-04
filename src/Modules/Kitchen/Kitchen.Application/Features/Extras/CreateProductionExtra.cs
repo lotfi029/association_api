@@ -75,7 +75,7 @@ internal sealed class CreateProductionExtraHandler(
         EnumInput.TryParseDefined(command.Charge, out ExtraCharge charge);
         DateTime now = time.GetUtcNow().UtcDateTime;
         Result<ProductionExtra> created = ProductionExtra.Create(
-            await DocumentNumbering.NextAsync(db, "kxr_number_seq", "KXR", 6, ct), line.KitchenId, line.Id, line.MealId, command.ItemId,
+            await DocumentNumbering.NextAsync(db, "kxr_number_seq", "KXR", 6, ct), line.Id, line.MealId, command.ItemId,
             kind, command.Quantity, reason, command.ReasonText, charge, me, now);
         if (created.IsFailure)
         {
@@ -83,7 +83,6 @@ internal sealed class CreateProductionExtraHandler(
         }
 
         ProductionExtra extra = created.Value!;
-        extra.StampSeason(line.SeasonId);
         ExtraRules.Valuation value = await ExtraRules.ValueAsync(stock, settings, line, command.ItemId, command.Quantity, ct);
         Result split = extra.SetSplit(0, command.Quantity, 0, value.UnitValue, value.Value, value.ApprovalRequired);
         if (split.IsFailure)

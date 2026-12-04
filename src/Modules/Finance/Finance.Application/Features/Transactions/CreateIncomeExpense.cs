@@ -56,8 +56,7 @@ internal sealed class CreateIncomeValidator : AbstractValidator<CreateIncomeComm
 /// payment is recorded on the sponsorship (F5), never as a plain income.</summary>
 internal sealed class CreateIncomeHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    Suppliers.Contracts.ISupplierDirectory suppliers, Beneficiaries.Contracts.IFamilyDirectory beneficiaries,
-    Kitchen.Contracts.IKitchenDirectory kitchens, Kitchen.Contracts.IKitchenSeasonReader seasons)
+    Suppliers.Contracts.ISupplierDirectory suppliers, Beneficiaries.Contracts.IFamilyDirectory beneficiaries)
     : ICommandHandler<CreateIncomeCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateIncomeCommand command, CancellationToken ct = default)
@@ -74,7 +73,7 @@ internal sealed class CreateIncomeHandler(
         Guid? sourceSupplier = target is null ? command.SourceSupplierId : target.PartySupplierId;
         string? sourceText = target is null ? command.SourceText : target.PartyText;
         Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
-            db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries, kitchens, seasons), TransactionType.Income,
+            db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries), TransactionType.Income,
             command.Date, command.AccountId, categoryId, method, sourceSupplier, null, null,
             command.KitchenId, command.SeasonId, allowReservedCategory: target is not null, ct);
         if (checkd.IsFailure)
@@ -140,8 +139,7 @@ internal sealed class CreateExpenseValidator : AbstractValidator<CreateExpenseCo
 /// The balance is not checked here - submit reserves it, approval enforces it.</summary>
 internal sealed class CreateExpenseHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    Suppliers.Contracts.ISupplierDirectory suppliers, Beneficiaries.Contracts.IFamilyDirectory beneficiaries,
-    Kitchen.Contracts.IKitchenDirectory kitchens, Kitchen.Contracts.IKitchenSeasonReader seasons)
+    Suppliers.Contracts.ISupplierDirectory suppliers, Beneficiaries.Contracts.IFamilyDirectory beneficiaries)
     : ICommandHandler<CreateExpenseCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateExpenseCommand command, CancellationToken ct = default)
@@ -170,7 +168,7 @@ internal sealed class CreateExpenseHandler(
         Guid? payeeBeneficiary = target is null ? command.PayeeFamilyId : null;
         string? payeeText = target is null ? command.PayeeText : target.PartyText;
         Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
-            db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries, kitchens, seasons), TransactionType.Expense,
+            db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries), TransactionType.Expense,
             command.Date, command.AccountId, categoryId, method, null, payeeSupplier, payeeBeneficiary,
             command.KitchenId, command.SeasonId, allowReservedCategory: target is not null, ct);
         if (checkd.IsFailure)

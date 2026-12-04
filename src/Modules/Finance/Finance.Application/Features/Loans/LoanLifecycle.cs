@@ -561,7 +561,7 @@ internal sealed class CancelLoanHandler(FinanceDbContext db, IFundContext fundCo
 /// </summary>
 internal sealed class RequestLoanPayoutHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries, IKitchenDirectory kitchens, IKitchenSeasonReader seasons)
+    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
     : ICommandHandler<RequestLoanPayoutCommand, LoanDocumentResult>
 {
     public async Task<Result<LoanDocumentResult>> HandleAsync(RequestLoanPayoutCommand command, CancellationToken ct = default)
@@ -579,7 +579,7 @@ internal sealed class RequestLoanPayoutHandler(
         }
 
         Result<LoanDocumentResult> created = await LoanDocuments.CreateAsync(
-            db, fundContext, currentUser, timeProvider, new TransactionRefs(suppliers, beneficiaries, kitchens, seasons), loan,
+            db, fundContext, currentUser, timeProvider, new TransactionRefs(suppliers, beneficiaries), loan,
             TransactionType.Expense, command.Date, loan.Amount, command.AccountId, command.PaymentMethod, command.Reference, notes: null, ct);
         if (created.IsFailure)
         {

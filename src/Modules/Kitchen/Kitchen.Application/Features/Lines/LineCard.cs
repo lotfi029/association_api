@@ -32,7 +32,7 @@ internal static class LineCardBuilder
     public static async Task<ProductionLineCard?> BuildAsync(
         KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, Guid lineId, CancellationToken ct)
     {
-        List<ProductionLineSummary> rows = await ProductionReads.LinesAsync(db, kitchenContext, db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => l.Id == lineId), ct);
+        List<ProductionLineSummary> rows = await ProductionReads.LinesAsync(db, db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => l.Id == lineId), ct);
         if (rows.Count == 0)
         {
             return null;
@@ -40,7 +40,6 @@ internal static class LineCardBuilder
 
         ProductionLineSummary line = rows[0];
         ProductionLine entity = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().FirstAsync(l => l.Id == lineId, ct);
-        string requestNumber = await db.ProductionRequests.ApplyKitchenScope(kitchenContext).Where(r => r.Id == entity.RequestId).Select(r => r.Number).FirstAsync(ct);
         List<ProductionLineIngredient> ingredients = await LineMaterials.IngredientsAsync(db, [lineId], ct);
         var balances = (await LineMaterials.BalancesAsync(db, [lineId], ct)).ToDictionary(b => b.ItemId);
         var values = await db.LineMaterialMovements.AsNoTracking().Where(m => m.LineId == lineId)
@@ -105,7 +104,7 @@ internal static class LineCardBuilder
             .Select(h => new LineStatusItem(h.FromStatus.ToString(), h.ToStatus.ToString(), h.Note, h.EmployeeId, h.AtUtc)).ToListAsync(ct);
         decimal? perServing = produced == 0 ? null : decimal.Round(actual / produced, 4);
         return new ProductionLineCard(
-            line, requestNumber, entity.PlannedServings, produced, entity.OpenServings, Math.Max(0, produced - entity.PlannedServings),
+            line, entity.PlannedServings, produced, entity.OpenServings, Math.Max(0, produced - entity.PlannedServings),
             entity.RunCount, entity.FirstRunAtUtc, entity.LastRunAtUtc, decimal.Round(runs.Sum(r => (decimal)(r.EndAtUtc - r.StartAtUtc).TotalHours), 2), materials,
             oneServing,
             new LineCardCost(

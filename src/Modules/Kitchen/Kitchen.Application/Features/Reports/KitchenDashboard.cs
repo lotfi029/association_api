@@ -42,7 +42,7 @@ internal static class KitchenDashboardBuilder
         IQueryable<Guid> lineIds = lines.Select(l => l.Id);
 
         var byStatus = await lines.GroupBy(l => l.Status).Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync(ct);
-        var runs = db.ProductionRuns.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(r => lineIds.Contains(r.LineId));
+        IQueryable<Domain.Lines.ProductionRun> runs = db.ProductionRuns.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(r => lineIds.Contains(r.LineId));
         int producedToday = await runs.Where(r => r.EndAtUtc >= dayStart && r.EndAtUtc < dayEnd).SumAsync(r => (int?)r.Servings, ct) ?? 0;
         int producedPeriod = await runs.Where(r => r.EndAtUtc >= periodStart && r.EndAtUtc < dayEnd).SumAsync(r => (int?)r.Servings, ct) ?? 0;
         int plannedPeriod = await lines.Where(l => l.PlannedDate > today.AddDays(-PeriodDays) && l.PlannedDate <= today
@@ -52,7 +52,7 @@ internal static class KitchenDashboardBuilder
             .Where(b => b.RemainingQty > 0 && lineIds.Contains(b.ProductionLineId))
             .Select(b => new { b.RemainingQty, b.UseByUtc }).ToListAsync(ct);
         IQueryable<Domain.Requests.MaterialRequest> requests = db.MaterialRequests.ApplyKitchenScope(kitchenContext)
-            .Where(r => warehouse == null || (r.LineId != null && lineIds.Contains(r.LineId.Value)));
+            .Where(r => warehouse == null || r.LineId != null && lineIds.Contains(r.LineId.Value));
         int openRequests = await requests.CountAsync(r =>
             r.Status == MaterialRequestStatus.Draft || r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyFulfilled, ct);
         int transfersToReceive = await requests.CountAsync(r => r.TransferDocumentId != null

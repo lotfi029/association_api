@@ -87,7 +87,7 @@ internal static class MaterialRequestReads
         {
             PurchaseOrderRef? po = r.PurchaseOrderId is { } p ? pos.GetValueOrDefault(p) : null;
             return new MaterialRequestSummary(
-                r.Id, r.Number, r.KitchenId, r.SeasonId, r.LineId, r.LineId is { } l ? lineNumbers.GetValueOrDefault(l) : null, r.SourceWarehouseId, r.NeededBy,
+                r.Id, r.Number, r.LineId, r.LineId is { } l ? lineNumbers.GetValueOrDefault(l) : null, r.SourceWarehouseId, r.NeededBy,
                 r.Status.ToString(), r.TransferDocumentId, r.TransferDocumentNumber, r.TransferDocumentId is { } t ? transfers.GetValueOrDefault(t) : null,
                 r.PurchaseOrderId, po?.Number, po?.Status ?? (r.PurchaseOrderId is null ? null : "Pending"), r.RequestedDeliveryDate, r.RejectReason,
                 r.SubmittedAtUtc,
@@ -121,16 +121,6 @@ internal sealed class GetMaterialRequestsHandler(KitchenDbContext db, IKitchenCo
     public async Task<Result<IReadOnlyList<MaterialRequestSummary>>> HandleAsync(GetMaterialRequestsQuery query, CancellationToken ct = default)
     {
         IQueryable<MaterialRequest> rows = db.MaterialRequests.ApplyKitchenScope(kitchenContext);
-        if (query.KitchenId is { } k)
-        {
-            rows = rows.Where(r => r.KitchenId == k);
-        }
-
-        if (query.SeasonId is { } s)
-        {
-            rows = rows.Where(r => r.SeasonId == s);
-        }
-
         if (query.LineId is { } l)
         {
             rows = rows.Where(r => r.LineId == l);
@@ -165,13 +155,13 @@ internal sealed class GetKitchenStoreHandler(KitchenDbContext db, IKitchenContex
         KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         if (store is null)
         {
-            return new KitchenStoreView(query.KitchenId, null, null, []);
+            return new KitchenStoreView(null, null, []);
         }
 
         IReadOnlyList<KitchenStoreBalance> balances = await stock.GetStoreBalancesAsync(store.WarehouseId, null, ct);
-        Dictionary<Guid, decimal> attributed = await LineMaterials.AttributedAsync(db, query.KitchenId, ct);
+        Dictionary<Guid, decimal> attributed = await LineMaterials.AttributedAsync(db, ct);
         List<Guid> transfers = await db.MaterialRequests.ApplyKitchenScope(kitchenContext)
-            .Where(r => r.KitchenId == query.KitchenId && r.TransferDocumentId != null
+            .Where(r => r.TransferDocumentId != null
                 && (r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyFulfilled))
             .Select(r => r.TransferDocumentId!.Value).Distinct().ToListAsync(ct);
         var inTransit = (await stock.GetDocumentsAsync(transfers, ct)).Where(d => d.Status == "InTransit")
@@ -187,7 +177,7 @@ internal sealed class GetKitchenStoreHandler(KitchenDbContext db, IKitchenContex
             return new KitchenStoreItem(id, names.GetValueOrDefault(id), qty, b?.Rate ?? 0, b?.Value ?? 0, attr, Math.Max(0, qty - attr), inTransit.GetValueOrDefault(id));
         }).Where(i => i.Qty != 0 || i.InTransit != 0 || i.Attributed != 0).OrderBy(i => i.ItemNameAr, StringComparer.Ordinal)];
         bool cost = CostVisibility.Visible(currentUser);
-        return new KitchenStoreView(query.KitchenId, store.WarehouseId, store.NameAr, [.. items.Select(i => CostVisibility.Redact(i, cost))]);
+        return new KitchenStoreView(store.WarehouseId, store.NameAr, [.. items.Select(i => CostVisibility.Redact(i, cost))]);
     }
 }
 
@@ -199,7 +189,7 @@ internal sealed class GetKitchenStoreItemHandler(KitchenDbContext db, IKitchenCo
     {
 
         var rows = await db.LineMaterialMovements.AsNoTracking()
-            .Where(m => m.KitchenId == query.KitchenId && m.ItemId == query.ItemId)
+            .Where(m => m.ItemId == query.ItemId)
             .OrderByDescending(m => m.AtUtc).ThenByDescending(m => m.Id).Take(200)
             .Select(m => new { m.AtUtc, m.LineId, m.Kind, m.Qty, m.Value, m.InvDocumentNumber })
             .ToListAsync(ct);
@@ -208,7 +198,7 @@ internal sealed class GetKitchenStoreItemHandler(KitchenDbContext db, IKitchenCo
             .Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Number, ct);
         string? name = (await stock.GetItemsAsync([query.ItemId], ct)).FirstOrDefault()?.NameAr;
         bool cost = CostVisibility.Visible(currentUser);
-        return new KitchenStoreItemMovements(query.KitchenId, query.ItemId, name, [.. rows.Select(r => new KitchenStoreItemMovement(
+        return new KitchenStoreItemMovements(query.ItemId, name, [.. rows.Select(r => new KitchenStoreItemMovement(
             r.AtUtc, r.LineId, numbers.GetValueOrDefault(r.LineId), r.Kind.ToString(), r.Qty, cost ? r.Value : null, r.InvDocumentNumber))]);
     }
 }
@@ -220,11 +210,6 @@ internal sealed class GetKitchenTransfersHandler(KitchenDbContext db, IKitchenCo
     public async Task<Result<IReadOnlyList<KitchenTransferItem>>> HandleAsync(GetKitchenTransfersQuery query, CancellationToken ct = default)
     {
         IQueryable<MaterialRequest> rows = db.MaterialRequests.ApplyKitchenScope(kitchenContext).Where(r => r.TransferDocumentId != null);
-        if (query.KitchenId is { } k)
-        {
-            rows = rows.Where(r => r.KitchenId == k);
-        }
-
         if (query.LineId is { } l)
         {
             rows = rows.Where(r => r.LineId == l);

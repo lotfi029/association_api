@@ -32,7 +32,7 @@ public sealed record DeleteRequest(string Reason, string? Token = null);
 public sealed record DeletionResult(Guid LogId, string Entity, string? Number, int RowCount, IReadOnlyList<string> CancelledDocuments);
 
 public sealed record DeletionLogItem(
-    Guid Id, Guid? KitchenId, Guid? SeasonId, string Entity, Guid EntityId, string? Number, string Reason, string? CancelledInvDocs, int RowCount,
+    Guid Id, string Entity, Guid EntityId, string? Number, string Reason, string? CancelledInvDocs, int RowCount,
     Guid? EmployeeId, DateTime AtUtc);
 
 public sealed record GetDeletionLogQuery(string? Entity, Guid? EntityId) : IQuery<IReadOnlyList<DeletionLogItem>>;

@@ -35,12 +35,6 @@ internal sealed class ApproveProductionExtraHandler(
             return ExtraErrors.NotFound;
         }
 
-        Result scope = await KitchenApprovalScope.EnsureKitchenApprovalScopeAsync(db, kitchenContext, currentUser, extra.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope;
-        }
-
         await KitchenReadinessLock.AcquireAsync(db, ct);
         if (ExtraRules.Employee(currentUser) is not { } me)
         {

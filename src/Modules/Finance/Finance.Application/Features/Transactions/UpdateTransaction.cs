@@ -38,7 +38,7 @@ internal sealed class UpdateTransactionValidator : AbstractValidator<UpdateTrans
 /// </summary>
 internal sealed class UpdateTransactionHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries, IKitchenDirectory kitchens, IKitchenSeasonReader seasons)
+    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
     : ICommandHandler<UpdateTransactionCommand>
 {
     public async Task<Result> HandleAsync(UpdateTransactionCommand command, CancellationToken ct = default)
@@ -67,7 +67,7 @@ internal sealed class UpdateTransactionHandler(
             case TransactionType.Income or TransactionType.Expense:
                 {
                     Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
-                        db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries, kitchens, seasons), doc.Type,
+                        db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries), doc.Type,
                         command.Date, command.AccountId, command.CategoryId, method,
                         doc.Type == TransactionType.Income ? command.SourceSupplierId : null,
                         doc.Type == TransactionType.Expense ? command.PayeeSupplierId : null,

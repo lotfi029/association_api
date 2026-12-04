@@ -9,6 +9,7 @@ using Inventory.Contracts.Kitchen;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Reports;
 using Kitchen.Domain.Enums;
+using Kitchen.Domain.Settings;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
 using Kitchen.Infrastructure.Endpoints;
@@ -21,7 +22,7 @@ namespace Kitchen.Application.Features.Home;
 /// holds the permission that acts on it (a kind they can't act on is never read). At most 20 rows, most severe first, then the oldest;
 /// <see cref="KitchenDecisions.Total"/> counts every row. A named kitchen must be in scope (404).</summary>
 internal sealed class GetKitchenDecisionsHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider time, IKitchenStockPosting stock,
+    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider time,
     IKitchenFundReader funds, IKitchenExtraSettingsReader settings, IPurchaseOrderDirectory purchaseOrders, IProductDirectory products)
     : IQueryHandler<GetKitchenDecisionsQuery, KitchenDecisions>
 {
@@ -32,10 +33,7 @@ internal sealed class GetKitchenDecisionsHandler(
 
     public async Task<Result<KitchenDecisions>> HandleAsync(GetKitchenDecisionsQuery query, CancellationToken ct = default)
     {
-        Guid? kitchen = query.KitchenId;
-        if (kitchen is { } named)
-        {
-        }
+        Guid? kitchen = query.WarehouseId;
 
         DateTime now = time.GetUtcNow().UtcDateTime;
         DateOnly today = OrganizationCalendar.Today(time);
@@ -68,19 +66,14 @@ internal sealed class GetKitchenDecisionsHandler(
             rows.AddRange(await ExtrasAsync(kitchen, ct));
         }
 
-        if (kitchen is { } k && currentUser.HasPermission(KitchenPermissions.Costing.View))
+        if (currentUser.HasPermission(KitchenPermissions.Costing.View))
         {
-            rows.AddRange(await FundLowAsync(k, today, ct));
+            rows.AddRange(await FundLowAsync(today, ct));
         }
 
         if (currentUser.HasPermission(KitchenPermissions.Production.Produce))
         {
             rows.AddRange(await LinesToFinishAsync(kitchen, now, ct));
-        }
-
-        if (currentUser.HasPermission(KitchenPermissions.Seasons.Manage))
-        {
-            rows.AddRange(await SeasonsEndedAsync(kitchen, today, ct));
         }
 
         List<KitchenDecision> items = [.. rows.OrderBy(r => HomeInsights.Rank(r.Decision.Severity)).ThenBy(r => r.Since).ThenBy(r => r.Decision.Key, StringComparer.Ordinal)
@@ -99,8 +92,8 @@ internal sealed class GetKitchenDecisionsHandler(
     {
         DateTime until = now.AddHours(ExpiringHours);
         var batches = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(b => (kitchen == null || b.KitchenId == kitchen) && b.RemainingQty > 0 && b.UseByUtc > now && b.UseByUtc <= until)
-            .Join(db.Meals, b => b.MealId, m => m.Id, (b, m) => new { b.Id, b.Number, b.KitchenId, b.RemainingQty, b.ProducedQty, b.UseByUtc, b.ProducedAtUtc, Meal = m.NameAr })
+            .Where(b => (kitchen == null || db.ProductionLines.Any(l => l.Id == b.ProductionLineId && l.WarehouseId == kitchen)) && b.RemainingQty > 0 && b.UseByUtc > now && b.UseByUtc <= until)
+            .Join(db.Meals, b => b.MealId, m => m.Id, (b, m) => new { b.Id, b.Number, b.RemainingQty, b.ProducedQty, b.UseByUtc, b.ProducedAtUtc, Meal = m.NameAr })
             .ToListAsync(ct);
         return batches.Select(b =>
         {
@@ -108,7 +101,7 @@ internal sealed class GetKitchenDecisionsHandler(
             return new Row(new KitchenDecision(
                 "MealsExpiring", hours <= 6 ? "Danger" : "Warning", KitchenLabels.DecisionMealsExpiringTitle,
                 F(KitchenLabels.DecisionMealsExpiringDetail, N(b.RemainingQty), b.Meal, b.Number, F(KitchenLabels.DecisionWithinHours, hours)),
-                $"MealsExpiring:{b.Id}:{N(b.RemainingQty)}", b.KitchenId, b.Id, b.Number, ["distribute", "waste"]), b.ProducedAtUtc);
+                $"MealsExpiring:{b.Id}:{N(b.RemainingQty)}", b.Id, b.Number, ["distribute", "waste"]), b.ProducedAtUtc);
         });
     }
 
@@ -118,24 +111,24 @@ internal sealed class GetKitchenDecisionsHandler(
     {
         DateOnly until = today.AddDays(MissingDaysAhead);
         var lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(l => (kitchen == null || l.KitchenId == kitchen) && l.Status == ProductionLineStatus.AwaitingMaterials && l.PlannedDate <= until
+            .Where(l => (kitchen == null || l.WarehouseId == kitchen) && l.Status == ProductionLineStatus.AwaitingMaterials && l.PlannedDate <= until
                 && !db.MaterialRequests.Any(r => r.LineId == l.Id
                     && (r.Status == MaterialRequestStatus.Draft || r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyFulfilled)))
-            .Join(db.Meals, l => l.MealId, m => m.Id, (l, m) => new { l.Id, l.Number, l.NameAr, l.KitchenId, l.PlannedDate, l.ApprovedAtUtc, l.CreatedAtUtc, Meal = m.NameAr })
+            .Join(db.Meals, l => l.MealId, m => m.Id, (l, m) => new { l.Id, l.Number, l.NameAr, l.PlannedDate, l.ApprovedAtUtc, l.CreatedAtUtc, Meal = m.NameAr })
             .ToListAsync(ct);
         return lines.Select(l => new Row(new KitchenDecision(
             "LineMissingMaterials", l.PlannedDate <= today ? "Danger" : "Warning", KitchenLabels.DecisionLineMissingTitle,
             F(KitchenLabels.DecisionLineMissingDetail, l.NameAr ?? l.Meal, l.Meal, ArabicFormat.Date(l.PlannedDate)),
-            $"LineMissingMaterials:{l.Id}:{l.PlannedDate:yyyyMMdd}", l.KitchenId, l.Id, l.Number, ["buy", "openLine"]), l.ApprovedAtUtc ?? l.CreatedAtUtc));
+            $"LineMissingMaterials:{l.Id}:{l.PlannedDate:yyyyMMdd}", l.Id, l.Number, ["buy", "openLine"]), l.ApprovedAtUtc ?? l.CreatedAtUtc));
     }
 
     /// <summary>The kitchen's open purchase orders (into its store or raised by it, however made): a Draft waits for finance (shown to readers of
     /// production, Warning after 2 days), a Sent / PartiallyReceived one waits to be received (shown to who receives).</summary>
     private async Task<IEnumerable<Row>> PurchaseOrdersAsync(Guid? kitchen, DateTime now, bool view, bool receive, CancellationToken ct)
     {
-        IReadOnlyList<KitchenOpenPurchaseOrder> open = await purchaseOrders.ListOpenForKitchensAsync(kitchen is { } k ? [k] : null, ct);
+        IReadOnlyList<PurchaseOrderRef> open = await purchaseOrders.ListOpenForKitchenAsync(ct);
         List<Row> rows = [];
-        foreach ((Guid kitchenId, PurchaseOrderRef po) in open)
+        foreach (PurchaseOrderRef po in open.Where(p => kitchen == null || p.WarehouseId == kitchen))
         {
             DateTime created = po.CreatedAtUtc ?? now;
             if (view && po.Status is "Draft" or "KitchenApproved")
@@ -143,7 +136,7 @@ internal sealed class GetKitchenDecisionsHandler(
                 int days = Math.Max(0, (int)(now - created).TotalDays);
                 rows.Add(new Row(new KitchenDecision(
                     "PoAwaitingFinance", days >= FinanceWaitDays ? "Warning" : "Info", KitchenLabels.DecisionPoFinanceTitle,
-                    F(KitchenLabels.DecisionPoFinanceDetail, po.Number, days), $"PoAwaitingFinance:{po.Id}:{po.Status}", kitchenId, po.Id, po.Number,
+                    F(KitchenLabels.DecisionPoFinanceDetail, po.Number, days), $"PoAwaitingFinance:{po.Id}:{po.Status}", po.Id, po.Number,
                     ["openPurchaseOrder"]), created));
             }
             else if (receive && po.Status is "Sent" or "PartiallyReceived")
@@ -152,7 +145,7 @@ internal sealed class GetKitchenDecisionsHandler(
                 rows.Add(new Row(new KitchenDecision(
                     "PoReadyToReceive", "Info", KitchenLabels.DecisionPoReceiveTitle,
                     F(KitchenLabels.DecisionPoReceiveDetail, po.Number, ArabicFormat.Date(OrganizationCalendar.ToLocalDate(sent))),
-                    $"PoReadyToReceive:{po.Id}:{po.Status}", kitchenId, po.Id, po.Number, ["receive", "openPurchaseOrder"]), sent));
+                    $"PoReadyToReceive:{po.Id}:{po.Status}", po.Id, po.Number, ["receive", "openPurchaseOrder"]), sent));
             }
         }
 
@@ -163,13 +156,13 @@ internal sealed class GetKitchenDecisionsHandler(
     private async Task<IEnumerable<Row>> TransfersAsync(Guid? kitchen, CancellationToken ct)
     {
         var requests = await db.MaterialRequests.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(r => (kitchen == null || r.KitchenId == kitchen) && r.TransferDocumentId != null
+            .Where(r => (kitchen == null || db.ProductionLines.Any(l => l.Id == r.LineId && l.WarehouseId == kitchen)) && r.TransferDocumentId != null
                 && (r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyFulfilled))
-            .Select(r => new { r.Id, r.Number, r.KitchenId, r.TransferDocumentId, r.TransferDocumentNumber, r.SubmittedAtUtc, r.CreatedAtUtc })
+            .Select(r => new { r.Id, r.Number, r.TransferDocumentId, r.TransferDocumentNumber, r.SubmittedAtUtc, r.CreatedAtUtc })
             .ToListAsync(ct);
         return requests.Select(r => new Row(new KitchenDecision(
             "TransferToReceive", "Info", KitchenLabels.DecisionTransferTitle, F(KitchenLabels.DecisionTransferDetail, r.Number),
-            $"TransferToReceive:{r.TransferDocumentId}", r.KitchenId, r.TransferDocumentId, r.TransferDocumentNumber, ["openTransfer"]),
+            $"TransferToReceive:{r.TransferDocumentId}", r.TransferDocumentId, r.TransferDocumentNumber, ["openTransfer"]),
             r.SubmittedAtUtc ?? r.CreatedAtUtc));
     }
 
@@ -178,8 +171,9 @@ internal sealed class GetKitchenDecisionsHandler(
     {
         Guid me = Guid.TryParse(currentUser.UserId, out Guid id) ? id : Guid.Empty;
         var extras = await db.ProductionExtras.ApplyKitchenApprovalScope(kitchenContext, currentUser).AsNoTracking()
-            .Where(e => (kitchen == null || e.KitchenId == kitchen) && e.Status == ExtraStatus.PendingApproval && e.RequestedByEmployeeId != me)
-            .Join(db.ProductionLines, e => e.ProductionLineId, l => l.Id, (e, l) => new { e.Id, e.Number, e.KitchenId, e.ProductId, e.Quantity, e.CreatedAtUtc, Line = l.Number, LineName = l.NameAr })
+            .Where(e => e.Status == ExtraStatus.PendingApproval && e.RequestedByEmployeeId != me)
+            .Join(db.ProductionLines, e => e.ProductionLineId, l => l.Id, (e, l) => new { e.Id, e.Number, l.WarehouseId, e.ProductId, e.Quantity, e.CreatedAtUtc, Line = l.Number, LineName = l.NameAr })
+            .Where(x => kitchen == null || x.WarehouseId == kitchen)
             .ToListAsync(ct);
         if (extras.Count == 0)
         {
@@ -190,16 +184,20 @@ internal sealed class GetKitchenDecisionsHandler(
         return extras.Select(e => new Row(new KitchenDecision(
             "ExtraPending", "Warning", KitchenLabels.DecisionExtraTitle,
             F(KitchenLabels.DecisionExtraDetail, e.Number, e.LineName ?? e.Line, $"{N(e.Quantity)} {names.GetValueOrDefault(e.ProductId, "—")}"),
-            $"ExtraPending:{e.Id}", e.KitchenId, e.Id, e.Number, ["approve", "reject"]), e.CreatedAtUtc));
+            $"ExtraPending:{e.Id}", e.Id, e.Number, ["approve", "reject"]), e.CreatedAtUtc));
     }
 
     /// <summary>The home's fund rule (B9): low = balance ≤ 0, or fewer days of cover than <c>Kitchen.FundWarnDays</c>.</summary>
-    private async Task<IEnumerable<Row>> FundLowAsync(Guid kitchen, DateOnly today, CancellationToken ct)
+    private async Task<IEnumerable<Row>> FundLowAsync(DateOnly today, CancellationToken ct)
     {
         KitchenHomeSettings config = await settings.GetHomeAsync(ct);
-        var season = await db.Seasons.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(s => s.KitchenId == kitchen && s.Status == SeasonStatus.Active).Select(s => new { s.Id, s.StartDate }).FirstOrDefaultAsync(ct);
-        KitchenHomeFund? fund = await GetKitchenHomeHandler.FundAsync(db, stock, funds, kitchen, season?.Id, season?.StartDate, today, config.FundWarnDays, ct);
+        if (await db.ProductionSettings.AsNoTracking().Where(s => s.Id == ProductionSetting.SingletonId)
+                .Select(s => s.DefaultFundId).FirstOrDefaultAsync(ct) is not { } fundId)
+        {
+            return [];
+        }
+
+        KitchenHomeFund? fund = await GetKitchenHomeHandler.FundAsync(db, funds, fundId, today, config.FundWarnDays, ct);
         if (fund is not { Low: true })
         {
             return [];
@@ -208,7 +206,7 @@ internal sealed class GetKitchenDecisionsHandler(
         return [new Row(new KitchenDecision(
             "FundLow", fund.Balance <= 0 ? "Danger" : "Warning", KitchenLabels.DecisionFundLowTitle,
             FundDetail(fund),
-            $"FundLow:{fund.FundId}:{(fund.Balance <= 0 ? "empty" : "low")}", kitchen, fund.FundId, null, ["openFund"]), DateTime.MinValue)];
+            $"FundLow:{fund.FundId}:{(fund.Balance <= 0 ? "empty" : "low")}", fund.FundId, null, ["openFund"]), DateTime.MinValue)];
     }
 
     /// <summary>KH-FIX: no "0 days" when nothing was spent yet - an empty fund says it can't pay, an unspent one says so.</summary>
@@ -217,31 +215,17 @@ internal sealed class GetKitchenDecisionsHandler(
         : fund.DaysOfCover is { } d ? F(KitchenLabels.DecisionFundLowDetail, N(fund.Balance), N(d))
         : F(KitchenLabels.DecisionFundNoSpendDetail, N(fund.Balance));
 
-    /// <summary>KH-FIX: an Active season whose end date has passed - closing it is the owner's decision, so the home only
-    /// says so (Warning; Danger after 14 days).</summary>
-    private async Task<IEnumerable<Row>> SeasonsEndedAsync(Guid? kitchen, DateOnly today, CancellationToken ct)
-    {
-        var seasons = await db.Seasons.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(s => (kitchen == null || s.KitchenId == kitchen) && s.Status == SeasonStatus.Active && s.EndDate < today)
-            .Select(s => new { s.Id, s.Code, s.NameAr, s.KitchenId, s.EndDate })
-            .ToListAsync(ct);
-        return seasons.Select(s => new Row(new KitchenDecision(
-            "SeasonEnded", today.DayNumber - s.EndDate.DayNumber > 14 ? "Danger" : "Warning", KitchenLabels.DecisionSeasonEndedTitle,
-            F(KitchenLabels.DecisionSeasonEndedDetail, s.NameAr, CsvFormat.Date(s.EndDate)),
-            $"SeasonEnded:{s.Id}", s.KitchenId, s.Id, s.Code, ["openSeason"]), s.EndDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc)));
-    }
-
     /// <summary>Lines in production for more than 2 hours - did the cooking finish? Warning after a day.</summary>
     private async Task<IEnumerable<Row>> LinesToFinishAsync(Guid? kitchen, DateTime now, CancellationToken ct)
     {
         DateTime before = now.AddHours(-2);
         var lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(l => (kitchen == null || l.KitchenId == kitchen) && l.Status == ProductionLineStatus.InProduction && l.FirstRunAtUtc != null && l.FirstRunAtUtc <= before)
-            .Join(db.Meals, l => l.MealId, m => m.Id, (l, m) => new { l.Id, l.Number, l.NameAr, l.KitchenId, Started = l.FirstRunAtUtc!.Value, Meal = m.NameAr })
+            .Where(l => (kitchen == null || l.WarehouseId == kitchen) && l.Status == ProductionLineStatus.InProduction && l.FirstRunAtUtc != null && l.FirstRunAtUtc <= before)
+            .Join(db.Meals, l => l.MealId, m => m.Id, (l, m) => new { l.Id, l.Number, l.NameAr, Started = l.FirstRunAtUtc!.Value, Meal = m.NameAr })
             .ToListAsync(ct);
         return lines.Select(l => new Row(new KitchenDecision(
             "LineToFinish", now - l.Started >= TimeSpan.FromDays(1) ? "Warning" : "Info", KitchenLabels.DecisionLineFinishTitle,
             F(KitchenLabels.DecisionLineFinishDetail, l.NameAr ?? l.Meal, l.Meal, ArabicFormat.Instant(l.Started)),
-            $"LineToFinish:{l.Id}", l.KitchenId, l.Id, l.Number, ["finish", "openLine"]), l.Started));
+            $"LineToFinish:{l.Id}", l.Id, l.Number, ["finish", "openLine"]), l.Started));
     }
 }

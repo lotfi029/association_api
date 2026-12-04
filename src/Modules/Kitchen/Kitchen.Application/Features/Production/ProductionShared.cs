@@ -39,7 +39,7 @@ internal static class ProductionRules
         return current is { } c ? c : LineErrors.NoRecipe;
     }
 
-/// <summary>D3: stages one Draft line (meal active, recipe, sponsor, fund, warehouse).</summary>
+    /// <summary>D3: stages one Draft line (meal active, recipe, sponsor, fund, warehouse).</summary>
     public static async Task<Result<ProductionLine>> NewLineAsync(
         KitchenDbContext db, ISupplierDirectory suppliers, CreateProductionLineCommand input, Guid? fundId, Guid? warehouseId, CancellationToken ct)
     {
@@ -115,7 +115,7 @@ internal static class ProductionReads
     }
 
     public static async Task<List<ProductionLineSummary>> LinesAsync(
-        KitchenDbContext db, IKitchenContext kitchenContext, IQueryable<ProductionLine> lines, CancellationToken ct)
+        KitchenDbContext db, IQueryable<ProductionLine> lines, CancellationToken ct)
     {
         List<ProductionLine> rows = await lines.AsNoTracking().OrderBy(l => l.PlannedDate).ThenBy(l => l.Number).ToListAsync(ct);
         List<Guid> meals = [.. rows.Select(l => l.MealId).Distinct()];

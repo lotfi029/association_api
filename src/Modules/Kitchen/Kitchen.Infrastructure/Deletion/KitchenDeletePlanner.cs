@@ -65,19 +65,45 @@ internal static class KitchenDeletePlanner
         plan.Number = number;
         switch (entity)
         {
-            case Run: await RunAsync(db, plan, id, ct); break;
-            case Line: await LineAsync(db, plan, id, ct); break;
-            case MaterialRequest: await MaterialRequestAsync(db, plan, id, ct); break;
-            case Return: await ReturnAsync(db, plan, id, ct); break;
-            case WriteOff: await WriteOffAsync(db, plan, id, ct); break;
-            case Extra: await ExtraAsync(db, plan, id, ct); break;
-            case Batch: await BatchAsync(db, plan, id, ct); break;
-            case Distribution: await DistributionAsync(db, plan, id, ct); break;
-            case Waste: await WasteAsync(db, plan, id, ct); break;
-            case Destination: await DestinationAsync(db, plan, id, ct); break;
-            case Category: await CategoryAsync(db, plan, id, ct); break;
-            case RecipeVersion: await RecipeVersionAsync(db, plan, id, ct); break;
-            case Meal: await MealAsync(db, plan, id, ct); break;
+            case Run:
+                await RunAsync(db, plan, id, ct);
+                break;
+            case Line:
+                await LineAsync(db, plan, id, ct);
+                break;
+            case MaterialRequest:
+                await MaterialRequestAsync(db, plan, id, ct);
+                break;
+            case Return:
+                await ReturnAsync(db, plan, id, ct);
+                break;
+            case WriteOff:
+                await WriteOffAsync(db, plan, id, ct);
+                break;
+            case Extra:
+                await ExtraAsync(db, plan, id, ct);
+                break;
+            case Batch:
+                await BatchAsync(db, plan, id, ct);
+                break;
+            case Distribution:
+                await DistributionAsync(db, plan, id, ct);
+                break;
+            case Waste:
+                await WasteAsync(db, plan, id, ct);
+                break;
+            case Destination:
+                await DestinationAsync(db, plan, id, ct);
+                break;
+            case Category:
+                await CategoryAsync(db, plan, id, ct);
+                break;
+            case RecipeVersion:
+                await RecipeVersionAsync(db, plan, id, ct);
+                break;
+            case Meal:
+                await MealAsync(db, plan, id, ct);
+                break;
         }
 
         return plan;

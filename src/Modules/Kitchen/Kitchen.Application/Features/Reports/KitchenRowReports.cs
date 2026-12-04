@@ -30,10 +30,10 @@ internal static class RowReportNames
     public static (DateTime? FromUtc, DateTime? ToUtc) Window(IKitchenReportQuery q) =>
         (q.From is { } f ? OrganizationCalendar.LocalDayStartUtc(f) : null, q.To is { } t ? OrganizationCalendar.LocalDayStartUtc(t.AddDays(1)) : null);
 
-    public static async Task<Dictionary<Guid, string>> LinesAsync(KitchenDbContext db, IKitchenContext ctx, IEnumerable<Guid?> ids, CancellationToken ct)
+    public static async Task<Dictionary<Guid, string>> LinesAsync(KitchenDbContext db, IEnumerable<Guid?> ids, CancellationToken ct)
     {
         List<Guid> list = [.. ids.Where(i => i != null).Select(i => i!.Value).Distinct()];
-        return list.Count == 0 ? [] : await db.ProductionLines.ApplyKitchenScope(ctx).AsNoTracking().Where(l => list.Contains(l.Id))
+        return list.Count == 0 ? [] : await db.ProductionLines.AsNoTracking().Where(l => list.Contains(l.Id))
             .ToDictionaryAsync(l => l.Id, l => l.Number, ct);
     }
 
@@ -64,7 +64,7 @@ internal sealed class GetMealWasteReportHandler(KitchenDbContext db, IKitchenCon
         var page = await query.ToPagedListAsync(q.Page, q.PageSize, ct);
 
         bool money = CostVisibility.Visible(currentUser);
-        Dictionary<Guid, string> lines = await RowReportNames.LinesAsync(db, kitchenContext, page.Select(x => x.LineId), ct);
+        Dictionary<Guid, string> lines = await RowReportNames.LinesAsync(db, page.Select(x => x.LineId), ct);
         Dictionary<Guid, string> meals = await ReportFilters.MealNamesAsync(db, page.Select(x => x.MealId), ct);
         // Owner (2026-12-03): a wasted meal is valued at its full cost - materials + the line's other costs per serving.
         Dictionary<Guid, decimal> otherPer = money ? await Production.LineOtherCosts.PerProducedServingAsync(db, [.. page.Select(x => x.BatchLine)], ct) : [];
@@ -98,7 +98,7 @@ internal sealed class GetWriteOffReportHandler(KitchenDbContext db, IKitchenCont
         var page = await query.ToPagedListAsync(q.Page, q.PageSize, ct);
 
         bool money = CostVisibility.Visible(currentUser);
-        Dictionary<Guid, string> lines = await RowReportNames.LinesAsync(db, kitchenContext, page.Select(x => x.LineId), ct);
+        Dictionary<Guid, string> lines = await RowReportNames.LinesAsync(db, page.Select(x => x.LineId), ct);
         Dictionary<Guid, string> items = await RowReportNames.ItemsAsync(stock, page.Select(x => x.ItemId), ct);
         List<WriteOffReportRow> rows = [.. page.Select(x => new WriteOffReportRow(
             x.Id, x.Number, ReportFilters.LocalDate(x.CreatedAtUtc),
@@ -130,7 +130,7 @@ internal sealed class GetReturnReportHandler(KitchenDbContext db, IKitchenContex
         var page = await query.ToPagedListAsync(q.Page, q.PageSize, ct);
 
         bool money = CostVisibility.Visible(currentUser);
-        Dictionary<Guid, string> lines = await RowReportNames.LinesAsync(db, kitchenContext, page.Select(x => x.LineId), ct);
+        Dictionary<Guid, string> lines = await RowReportNames.LinesAsync(db, page.Select(x => x.LineId), ct);
         Dictionary<Guid, string> items = await RowReportNames.ItemsAsync(stock, page.Select(x => x.ItemId), ct);
         List<ReturnReportRow> rows = [.. page.Select(x => new ReturnReportRow(
             x.Id, x.Number, ReportFilters.LocalDate(x.CreatedAtUtc),
@@ -206,7 +206,7 @@ internal sealed class GetExtraReportHandler(KitchenDbContext db, IKitchenContext
             .ToPagedListAsync(q.Page, q.PageSize, ct);
 
         bool money = CostVisibility.Visible(currentUser);
-        Dictionary<Guid, string> lines = await RowReportNames.LinesAsync(db, kitchenContext, page.Select(x => (Guid?)x.ProductionLineId), ct);
+        Dictionary<Guid, string> lines = await RowReportNames.LinesAsync(db, page.Select(x => (Guid?)x.ProductionLineId), ct);
         Dictionary<Guid, string> meals = await ReportFilters.MealNamesAsync(db, page.Select(x => x.MealId), ct);
         Dictionary<Guid, string> items = await RowReportNames.ItemsAsync(stock, page.Select(x => x.ProductId), ct);
         List<ExtraReportRow> rows = [.. page.Select(x => new ExtraReportRow(

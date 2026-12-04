@@ -251,7 +251,7 @@ internal sealed class GetTransfersReportHandler(KitchenDbContext db, IKitchenCon
         var requests = await db.MaterialRequests.ApplyKitchenScope(kitchenContext).AsNoTracking()
             .Where(r => r.TransferDocumentId != null && (from == null || r.NeededBy >= from) && (to == null || r.NeededBy <= to)
                 && (meal == null || db.ProductionLines.Any(l => l.Id == r.LineId && l.MealId == meal))
-                && (!narrow || (r.LineId != null && onLines.Contains(r.LineId.Value))))
+                && (!narrow || r.LineId != null && onLines.Contains(r.LineId.Value)))
             .Select(r => new { r.Id, r.LineId, DocumentId = r.TransferDocumentId!.Value }).ToListAsync(ct);
         IReadOnlyList<KitchenDocInfo> docs = await stock.GetDocumentsAsync([.. requests.Select(r => r.DocumentId).Distinct()], ct);
         // KD-2: a shared transfer's lines each belong to the line whose request row they were created for.

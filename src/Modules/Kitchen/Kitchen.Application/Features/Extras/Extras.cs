@@ -99,11 +99,6 @@ internal sealed class GetProductionExtrasHandler(KitchenDbContext db, IKitchenCo
     public async Task<Result<IReadOnlyList<ProductionExtraSummary>>> HandleAsync(GetProductionExtrasQuery query, CancellationToken ct = default)
     {
         IQueryable<ProductionExtra> rows = db.ProductionExtras.ApplyKitchenApprovalScope(kitchenContext, currentUser);
-        if (query.KitchenId is { } k)
-        {
-            rows = rows.Where(x => x.KitchenId == k);
-        }
-
         if (query.LineId is { } l)
         {
             rows = rows.Where(x => x.ProductionLineId == l);
@@ -156,10 +151,10 @@ internal static class ExtraReads
                 .GroupBy(x => new { x.MealId, x.ProductId }).Where(g => g.Count() >= 3).Select(g => g.Key).ToListAsync(ct))
             .Select(k => (k.MealId, k.ProductId))];
         Guid? me = ExtraRules.Employee(currentUser);
-        bool approver = KitchenApprovalScope.IsApprover(currentUser);
+        bool approver = currentUser.HasPermission(KitchenPermissions.Extras.Approve);
         bool money = CostVisibility.ExtraMoneyVisible(currentUser);
         return [.. rows.Select(x => new ProductionExtraSummary(
-            x.Id, x.Number, x.KitchenId, x.ProductionLineId, lines.GetValueOrDefault(x.ProductionLineId), x.MealId, meals.GetValueOrDefault(x.MealId), x.ProductId,
+            x.Id, x.Number, x.ProductionLineId, lines.GetValueOrDefault(x.ProductionLineId), x.MealId, meals.GetValueOrDefault(x.MealId), x.ProductId,
             items.GetValueOrDefault(x.ProductId), x.Kind.ToString(), x.Quantity, x.ReasonCategory.ToString(), x.ReasonText, x.Charge.ToString(), money ? x.EstimatedValue : null,
             x.ApprovalRequired, x.Status.ToString(), x.RequestedByEmployeeId, x.RequestedAtUtc, x.DecidedByEmployeeId, x.DecidedAtUtc, x.DecisionNote,
             approver && x.Status == ExtraStatus.PendingApproval && x.RequestedByEmployeeId != me, repeats.Contains((x.MealId, x.ProductId)),
@@ -183,12 +178,6 @@ internal sealed class RejectProductionExtraHandler(KitchenDbContext db, IKitchen
         if (extra is null)
         {
             return ExtraErrors.NotFound;
-        }
-
-        Result scope = await KitchenApprovalScope.EnsureKitchenApprovalScopeAsync(db, kitchenContext, currentUser, extra.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope;
         }
 
         if (ExtraRules.Employee(currentUser) is not { } me)
@@ -231,7 +220,7 @@ internal sealed class GetProductionExtraBadgeHandler(KitchenDbContext db, IKitch
     public async Task<Result<ProductionExtraBadge>> HandleAsync(GetProductionExtraBadgeQuery query, CancellationToken ct = default)
     {
         Guid? me = ExtraRules.Employee(currentUser);
-        int pendingApproval = KitchenApprovalScope.IsApprover(currentUser)
+        int pendingApproval = currentUser.HasPermission(KitchenPermissions.Extras.Approve)
             ? await db.ProductionExtras.ApplyKitchenApprovalScope(kitchenContext, currentUser).AsNoTracking()
                 .CountAsync(x => x.Status == ExtraStatus.PendingApproval && x.RequestedByEmployeeId != me, ct)
             : 0;

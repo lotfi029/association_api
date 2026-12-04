@@ -70,16 +70,12 @@ internal sealed class GetFinanceKitchenLookupValidator : AbstractValidator<GetFi
         RuleFor(q => q.Ids).Must(ids => ids is null || ids.Count <= DimensionLookup.MaxIds).WithMessage("لا يجوز أن تتجاوز المعرّفات 200 معرّفًا.");
 }
 
-internal sealed class GetFinanceKitchenLookupHandler(IKitchenDirectory kitchens)
+internal sealed class GetFinanceKitchenLookupHandler
     : IQueryHandler<GetFinanceKitchenLookupQuery, IReadOnlyList<FinanceKitchenLookupItem>>
 {
-    public async Task<Result<IReadOnlyList<FinanceKitchenLookupItem>>> HandleAsync(GetFinanceKitchenLookupQuery query, CancellationToken ct = default)
-    {
-        IReadOnlyList<KitchenRef> found = query.Ids is { Count: > 0 }
-            ? await kitchens.GetAsync(query.Ids, ct)
-            : await kitchens.SearchAsync(query.Search, DimensionLookup.Take(query.Take), activeOnly: true, ct);
-        return Result.Success<IReadOnlyList<FinanceKitchenLookupItem>>([.. found.Select(k => new FinanceKitchenLookupItem(k.Id, k.NameAr, k.IsActive))]);
-    }
+    // Production without kitchens (D1/D14): there are no kitchens to pick; the route answers an empty list for one release.
+    public Task<Result<IReadOnlyList<FinanceKitchenLookupItem>>> HandleAsync(GetFinanceKitchenLookupQuery query, CancellationToken ct = default) =>
+        Task.FromResult(Result.Success<IReadOnlyList<FinanceKitchenLookupItem>>([]));
 }
 
 internal sealed class GetFinanceSeasonLookupValidator : AbstractValidator<GetFinanceSeasonLookupQuery>
@@ -111,14 +107,10 @@ internal sealed class GetFinanceEmployeeLookupHandler(IEmployeeDirectory employe
 
 /// <summary>Seasons: search-mode returns every status (plan §2: a closed season is a valid historic dimension; submit
 /// checks existence and that the season is the kitchen's), optionally one kitchen's.</summary>
-internal sealed class GetFinanceSeasonLookupHandler(IKitchenSeasonReader seasons)
+internal sealed class GetFinanceSeasonLookupHandler
     : IQueryHandler<GetFinanceSeasonLookupQuery, IReadOnlyList<FinanceSeasonLookupItem>>
 {
-    public async Task<Result<IReadOnlyList<FinanceSeasonLookupItem>>> HandleAsync(GetFinanceSeasonLookupQuery query, CancellationToken ct = default)
-    {
-        IReadOnlyList<SeasonRef> found = query.Ids is { Count: > 0 }
-            ? await seasons.GetAsync(query.Ids, ct)
-            : await seasons.SearchAsync(query.KitchenId, query.Search, DimensionLookup.Take(query.Take), ct);
-        return Result.Success<IReadOnlyList<FinanceSeasonLookupItem>>([.. found.Select(s => new FinanceSeasonLookupItem(s.Id, s.Code, s.NameAr, s.KitchenId, s.Status))]);
-    }
+    // Production without kitchens (D1/D14): there are no seasons to pick; the route answers an empty list for one release.
+    public Task<Result<IReadOnlyList<FinanceSeasonLookupItem>>> HandleAsync(GetFinanceSeasonLookupQuery query, CancellationToken ct = default) =>
+        Task.FromResult(Result.Success<IReadOnlyList<FinanceSeasonLookupItem>>([]));
 }
