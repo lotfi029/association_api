@@ -23,8 +23,8 @@ internal sealed record TransactionStatusChanged(
 /// </para>
 /// <para>
 /// <see cref="FundId"/> is a copy of the account's fund (a transfer: the source fund, with <see cref="ToFundId"/> the
-/// destination); <see cref="FundKind"/> is a copy of that fund's kind, so the kitchen-dimension CHECK
-/// (<see cref="KitchenId"/>/<see cref="SeasonId"/> only on the Kitchen fund) can be enforced by the database.
+/// destination); <see cref="FundKind"/> is a copy of that fund's kind. PNK D14: the kitchen and season dimension is gone
+/// (the old <c>KitchenId</c>/<c>SeasonId</c> columns stay in the table, unmapped - BR-007).
 /// </para>
 /// </summary>
 internal sealed class FinancialTransaction : Entity, IAuditable
@@ -67,9 +67,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     public string? PayeeText { get; private set; }
     public string? Reference { get; private set; }
     public string? Notes { get; private set; }
-
-    public Guid? KitchenId { get; private set; }
-    public Guid? SeasonId { get; private set; }
 
     /// <summary>Rev. 2: a loan payout (Expense) or collection (Income), and the reversal of one.</summary>
     public Guid? LoanId { get; private set; }
@@ -123,7 +120,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     public static Result<FinancialTransaction> NewIncome(
         string number, DateOnly date, decimal amount, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
         PaymentMethod? paymentMethod, Guid? sourceSupplierId, string? sourceText, string? reference, string? notes,
-        Guid? kitchenId, Guid? seasonId, Guid createdBy, Guid? loanId = null, Guid? settlesEntryId = null)
+        Guid createdBy, Guid? loanId = null, Guid? settlesEntryId = null)
     {
         Result<FinancialTransaction> created = Base(number, TransactionType.Income, date, amount, fundId, fundKind, createdBy);
         if (created.IsFailure)
@@ -139,8 +136,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.SourceText = sourceText;
         t.Reference = reference;
         t.Notes = notes;
-        t.KitchenId = kitchenId;
-        t.SeasonId = seasonId;
         t.LoanId = loanId;
         t.SettlesEntryId = settlesEntryId;
         return t.Created(TransactionStatus.Draft, createdBy);
@@ -149,7 +144,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     public static Result<FinancialTransaction> NewExpense(
         string number, DateOnly date, decimal amount, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
         PaymentMethod? paymentMethod, Guid? payeeSupplierId, Guid? payeeFamilyId, string? payeeText, string? reference,
-        string? notes, Guid? kitchenId, Guid? seasonId, Guid? productionOrderId, Guid createdBy,
+        string? notes, Guid? productionOrderId, Guid createdBy,
         Guid? loanId = null, Guid? settlesEntryId = null, Guid? payrollPostingId = null)
     {
         Result<FinancialTransaction> created = Base(number, TransactionType.Expense, date, amount, fundId, fundKind, createdBy);
@@ -167,8 +162,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.PayeeText = payeeText;
         t.Reference = reference;
         t.Notes = notes;
-        t.KitchenId = kitchenId;
-        t.SeasonId = seasonId;
         t.ProductionOrderId = productionOrderId;
         t.LoanId = loanId;
         t.SettlesEntryId = settlesEntryId;
@@ -181,7 +174,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     /// <paramref name="amount"/> may be 0 («بلا سعر») - submit refuses it until an amount is set.</summary>
     public static Result<FinancialTransaction> NewSystemExpenseDraft(
         string number, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? categoryId, Guid payeeSupplierId,
-        Guid? kitchenId, Guid? seasonId, Guid sourceReceiptId, Guid? sourcePurchaseOrderId, string reference, string? notes,
+        Guid sourceReceiptId, Guid? sourcePurchaseOrderId, string reference, string? notes,
         string? needsReviewReason)
     {
         Result<FinancialTransaction> created = Base(number, TransactionType.Expense, date, amount, fundId, fundKind, createdBy: null);
@@ -194,8 +187,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.IsSystemGenerated = true;
         t.CategoryId = categoryId;
         t.PayeeSupplierId = payeeSupplierId;
-        t.KitchenId = kitchenId;
-        t.SeasonId = seasonId;
         t.SourceReceiptId = sourceReceiptId;
         t.SourcePurchaseOrderId = sourcePurchaseOrderId;
         t.Reference = reference;
@@ -214,9 +205,9 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     /// submits. Amount, kitchen and season stay as the kitchen set them (<see cref="IsKitchenCost"/>).</summary>
     public static Result<FinancialTransaction> NewKitchenCostDraft(
         Guid id, string number, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? categoryId, Guid kitchenCostId,
-        Guid kitchenId, Guid? seasonId, string payeeText, string reference, string? notes, string? needsReviewReason)
+        string payeeText, string reference, string? notes, string? needsReviewReason)
     {
-        if (id == Guid.Empty || kitchenCostId == Guid.Empty || kitchenId == Guid.Empty)
+        if (id == Guid.Empty || kitchenCostId == Guid.Empty)
         {
             return DomainErrors.IdRequired;
         }
@@ -236,8 +227,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.IsSystemGenerated = true;
         t.CategoryId = categoryId;
         t.SourceKitchenCostId = kitchenCostId;
-        t.KitchenId = kitchenId;
-        t.SeasonId = seasonId;
         t.PayeeText = payeeText;
         t.Reference = reference;
         t.Notes = notes;
@@ -359,8 +348,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.CategoryId = original.CategoryId;
         t.AdjustmentSign = original.AdjustmentSign;
         t.PaymentMethod = original.PaymentMethod;
-        t.KitchenId = original.KitchenId;
-        t.SeasonId = original.SeasonId;
         t.LoanId = original.LoanId;
         t.SettlesEntryId = original.SettlesEntryId;
         t.ReversesTransactionId = original.Id;
@@ -414,7 +401,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     public Result UpdateIncomeOrExpenseDraft(
         DateOnly date, decimal amount, Guid? accountId, Guid fundId, FundKind fundKind, Guid? categoryId, PaymentMethod? paymentMethod,
         Guid? sourceSupplierId, string? sourceText, Guid? payeeSupplierId, Guid? payeeFamilyId, string? payeeText,
-        string? reference, string? notes, Guid? kitchenId, Guid? seasonId)
+        string? reference, string? notes)
     {
         Result ensureDraftResult4 = EnsureDraft();
         if (ensureDraftResult4.IsFailure)
@@ -441,8 +428,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         PayeeText = Type == TransactionType.Expense ? payeeText : null;
         Reference = reference;
         Notes = notes;
-        KitchenId = kitchenId;
-        SeasonId = seasonId;
 
         return Result.Success();
     }

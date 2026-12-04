@@ -14,7 +14,6 @@ using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Settings;
 using FluentValidation;
 using Hr.Contracts;
-using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -35,8 +34,8 @@ internal sealed class GetTransactionsValidator : AbstractValidator<GetTransactio
 
 /// <summary>
 /// Finance.Transactions.View - the register (plan §3): every status (FR-48), fund-scoped (a transfer from either side),
-/// newest first, paged. Filters by type, status, fund (either side of a transfer), account (any side), category, kitchen,
-/// season, date range, needs-review and a number/reference search. Names come from one join per page, never one query
+/// newest first, paged. Filters by type, status, fund (either side of a transfer), account (any side), category,
+/// date range, needs-review and a number/reference search. Names come from one join per page, never one query
 /// per row.
 /// </summary>
 internal sealed class GetTransactionsHandler(FinanceDbContext db, IFundContext fundContext) : IQueryHandler<GetTransactionsQuery, TransactionPage>
@@ -53,8 +52,6 @@ internal sealed class GetTransactionsHandler(FinanceDbContext db, IFundContext f
             .Where(x => query.FundId == null || x.FundId == query.FundId || x.ToFundId == query.FundId)
             .Where(x => query.AccountId == null || x.AccountId == query.AccountId || x.FromAccountId == query.AccountId || x.ToAccountId == query.AccountId)
             .Where(x => query.CategoryId == null || x.CategoryId == query.CategoryId)
-            .Where(x => query.KitchenId == null || x.KitchenId == query.KitchenId)
-            .Where(x => query.SeasonId == null || x.SeasonId == query.SeasonId)
             .Where(x => query.From == null || x.Date >= query.From)
             .Where(x => query.To == null || x.Date <= query.To)
             .Where(x => query.NeedsReview == null || x.NeedsReview == query.NeedsReview)
@@ -90,7 +87,7 @@ internal sealed class GetApprovalsHandler(FinanceDbContext db, IFundContext fund
 }
 
 /// <summary>Finance.Transactions.View. One document with every name the screen shows - accounts, funds, category from
-/// Finance; supplier, beneficiary, kitchen, season, creator and approver through the other modules' Contracts (one call
+/// Finance; supplier, beneficiary, creator and approver through the other modules' Contracts (one call
 /// each). Out of scope → 404.</summary>
 internal sealed class GetTransactionHandler(
     FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries,
@@ -114,8 +111,6 @@ internal sealed class GetTransactionHandler(
 
         var supplierNames = (await suppliers.GetAsync([.. new[] { t.SourceSupplierId, t.PayeeSupplierId }.OfType<Guid>()], ct)).ToDictionary(x => x.Id, x => x.NameAr);
         string? beneficiary = t.PayeeFamilyId is Guid b ? (await beneficiaries.GetAsync([b], ct)).FirstOrDefault()?.FullNameAr : null;
-        string? kitchen = null; // production without kitchens (D14): no name for an old kitchen or season id
-        string? season = null;
         var people = (await employees.GetAsync([.. new[] { t.CreatedBy, t.ApprovedBy }.OfType<Guid>()], ct)).ToDictionary(e => e.Id, e => e.FullNameAr);
         Dictionary<Guid, LoanLink> loans = await TransactionMap.LoanLinksAsync(db, fundContext, [t.LoanId], ct);
         LoanLink? loan = TransactionMap.Link(loans, t.LoanId);
@@ -130,7 +125,7 @@ internal sealed class GetTransactionHandler(
             t.CategoryId, category, t.AdjustmentSign, t.PaymentMethod?.ToString(),
             t.SourceSupplierId, Name(supplierNames, t.SourceSupplierId), t.SourceText,
             t.PayeeSupplierId, Name(supplierNames, t.PayeeSupplierId), t.PayeeFamilyId, beneficiary, t.PayeeText,
-            t.Reference, t.Notes, t.KitchenId, kitchen, t.SeasonId, season,
+            t.Reference, t.Notes,
             t.SourceReceiptId, t.SourcePurchaseOrderId, t.ProductionOrderId, t.ReconciliationId,
             t.ReversesTransactionId, Name(numbers, t.ReversesTransactionId), t.ReversedByTransactionId, Name(numbers, t.ReversedByTransactionId), t.ReversalReason,
             t.IsSystemGenerated, t.NeedsReview, t.NeedsReviewReason, t.AttachmentPath is not null, t.AttachmentFileName,
@@ -199,7 +194,7 @@ internal static class TransactionMap
             t.Id, t.Number, t.Type.ToString(), t.Status.ToString(), t.Date, t.Amount,
             t.FundId, Name(funds, t.FundId) ?? string.Empty, t.ToFundId, t.IsInterFund,
             t.AccountId, Name(accounts, t.AccountId), t.FromAccountId, Name(accounts, t.FromAccountId), t.ToAccountId, Name(accounts, t.ToAccountId),
-            t.CategoryId, Name(categories, t.CategoryId), t.KitchenId, t.SeasonId,
+            t.CategoryId, Name(categories, t.CategoryId),
             t.IsSystemGenerated, t.NeedsReview, t.ReversesTransactionId, t.ReversedByTransactionId,
             t.CreatedBy, t.CreatedAtUtc, t.ApprovedBy, t.ApprovedAtUtc,
             t.LoanId, Link(loans, t.LoanId)?.Number, Link(loans, t.LoanId)?.BorrowerName, t.SettlesEntryId, t.PayrollPostingId))];

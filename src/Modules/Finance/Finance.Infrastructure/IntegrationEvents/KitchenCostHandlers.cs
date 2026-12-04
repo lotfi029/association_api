@@ -5,17 +5,15 @@ using Finance.Domain.Categories;
 using Finance.Domain.Enums;
 using Finance.Domain.Funds;
 using Finance.Domain.Transactions;
-using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Finance.Infrastructure.IntegrationEvents;
 
 /// <summary>
-/// KOC: a kitchen production request got a «تكلفة أخرى» - record a system Draft expense on the Kitchen fund under
+/// KOC: a production line got a «تكلفة أخرى» - record a system Draft expense on the line's fund (else the Kitchen fund) under
 /// «تكاليف تشغيل المطبخ», with the id the kitchen assigned. No account - the finance manager picks it and submits.
 /// <para>
-/// <b>Never throws for a business reason</b> (K0): an inactive fund, a missing category or a season that isn't the
-/// kitchen's still records the draft, flagged <c>NeedsReview</c>. <b>Idempotent</b>: the inbox dedupes the event id, and an
+/// <b>Never throws for a business reason</b> (K0): an inactive fund or a missing category still records the draft, flagged <c>NeedsReview</c>. <b>Idempotent</b>: the inbox dedupes the event id, and an
 /// existing row with the assigned id makes a replay a no-op (the primary key is the backstop).
 /// </para>
 /// <para><b>AMS0002-exempt, per-method</b>: a system-authored reaction to a Kitchen event (the vendor-receipt precedent).
@@ -31,7 +29,9 @@ internal sealed class KitchenOtherCostRecordedHandler(FinanceDbContext db) : IIn
             return;
         }
 
-        Fund? fund = await db.Funds.Where(f => f.IsSystem && f.Kind == FundKind.Kitchen).OrderBy(f => f.CreatedAtUtc).FirstOrDefaultAsync(ct);
+        // PNK D14: the production line names its own fund; the system Kitchen fund only when it doesn't (an older event).
+        Fund? fund = @event.FundId is { } fundId ? await db.Funds.FirstOrDefaultAsync(f => f.Id == fundId, ct) : null;
+        fund ??= await db.Funds.Where(f => f.IsSystem && f.Kind == FundKind.Kitchen).OrderBy(f => f.CreatedAtUtc).FirstOrDefaultAsync(ct);
         if (fund is null)
         {
             return;
@@ -50,13 +50,11 @@ internal sealed class KitchenOtherCostRecordedHandler(FinanceDbContext db) : IIn
             reasons.Add("تصنيف «تكاليف تشغيل المطبخ» غير موجود أو غير نشط");
         }
 
-        Guid? seasonId = null; // production without kitchens: no season dimension (D14)
-
         string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
         decimal amount = Math.Clamp(@event.Amount, 0.01m, FinancialTransaction.MaxAmount);
         db.FinancialTransactions.Add(FinancialTransaction.NewKitchenCostDraft(
             @event.ExpenseId, number, @event.Date, amount, fund.Id, fund.Kind, category?.IsActive == true ? category.Id : null,
-            @event.CostId, @event.KitchenId, seasonId, @event.CostNameAr, @event.RequestNumber,
+            @event.CostId, @event.CostNameAr, @event.RequestNumber,
             KitchenCostText.Notes(@event.RequestNumber, @event.CostNameAr, @event.Notes),
             reasons.Count == 0 ? null : string.Join("؛ ", reasons)).ValueOrThrow());
         await db.SaveChangesAsync(ct);

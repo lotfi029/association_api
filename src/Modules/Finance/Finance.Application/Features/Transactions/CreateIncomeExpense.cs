@@ -75,7 +75,7 @@ internal sealed class CreateIncomeHandler(
         Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
             db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries), TransactionType.Income,
             command.Date, command.AccountId, categoryId, method, sourceSupplier, null, null,
-            command.KitchenId, command.SeasonId, allowReservedCategory: target is not null, ct);
+            allowReservedCategory: target is not null, ct);
         if (checkd.IsFailure)
         {
             return Result.Failure<Guid>(checkd.Error);
@@ -91,7 +91,7 @@ internal sealed class CreateIncomeHandler(
         string number = await DocumentNumbering.NextAsync(db, "inc", "INC", ct);
         Result<FinancialTransaction> incomeResult = FinancialTransaction.NewIncome(
             number, command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, categoryId, method,
-            sourceSupplier, sourceText, command.Reference, command.Notes, command.KitchenId, command.SeasonId,
+            sourceSupplier, sourceText, command.Reference, command.Notes,
             Guid.Parse(currentUser.UserId!), settlesEntryId: target?.EntryId).AddTo(db.FinancialTransactions);
         if (incomeResult.IsFailure)
         {
@@ -170,7 +170,7 @@ internal sealed class CreateExpenseHandler(
         Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
             db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries), TransactionType.Expense,
             command.Date, command.AccountId, categoryId, method, null, payeeSupplier, payeeBeneficiary,
-            command.KitchenId, command.SeasonId, allowReservedCategory: target is not null, ct);
+            allowReservedCategory: target is not null, ct);
         if (checkd.IsFailure)
         {
             return Result.Failure<Guid>(checkd.Error);
@@ -187,7 +187,7 @@ internal sealed class CreateExpenseHandler(
         Result<FinancialTransaction> expenseResult = FinancialTransaction.NewExpense(
             number, command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, categoryId, method,
             payeeSupplier, payeeBeneficiary, payeeText, command.Reference, command.Notes,
-            command.KitchenId, command.SeasonId, command.ProductionOrderId, Guid.Parse(currentUser.UserId!),
+            command.ProductionOrderId, Guid.Parse(currentUser.UserId!),
             settlesEntryId: target?.EntryId).AddTo(db.FinancialTransactions);
         if (expenseResult.IsFailure)
         {

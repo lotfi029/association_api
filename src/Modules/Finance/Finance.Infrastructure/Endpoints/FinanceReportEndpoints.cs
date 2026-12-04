@@ -66,24 +66,24 @@ internal sealed class FinanceReportEndpoints : IEndpoint
 
         reports.MapGet("/income-expense", async (
             ICurrentUser user, IQueryHandler<GetIncomeExpenseQuery, IncomeExpenseReport> handler, CancellationToken ct,
-            DateOnly from, DateOnly to, Guid? fundId = null, Guid? accountId = null, Guid? categoryId = null, Guid? kitchenId = null, string? format = null) =>
-            await Respond(user, format, _ => handler.HandleAsync(new GetIncomeExpenseQuery(from, to, fundId, accountId, categoryId, kitchenId), ct),
+            DateOnly from, DateOnly to, Guid? fundId = null, Guid? accountId = null, Guid? categoryId = null, string? format = null) =>
+            await Respond(user, format, _ => handler.HandleAsync(new GetIncomeExpenseQuery(from, to, fundId, accountId, categoryId), ct),
                 FinanceReportCsv.IncomeExpense, r => $"income-expense-{r.From:yyyyMMdd}-{r.To:yyyyMMdd}.csv"))
             .RequirePermission(FinancePermissions.Reports.View);
 
         reports.MapGet("/kitchen", async (
             ICurrentUser user, IQueryHandler<GetKitchenReportQuery, KitchenReport> handler, CancellationToken ct,
-            DateOnly from, DateOnly to, Guid? kitchenId = null, Guid? seasonId = null, string? format = null) =>
-            await Respond(user, format, _ => handler.HandleAsync(new GetKitchenReportQuery(from, to, kitchenId, seasonId), ct), FinanceReportCsv.Kitchen,
+            DateOnly from, DateOnly to, Guid? fundId = null, string? format = null) =>
+            await Respond(user, format, _ => handler.HandleAsync(new GetKitchenReportQuery(from, to, fundId), ct), FinanceReportCsv.Kitchen,
                 r => $"kitchen-{r.From:yyyyMMdd}-{r.To:yyyyMMdd}.csv"))
             .RequirePermission(FinancePermissions.Reports.View);
 
         reports.MapGet("/register", async (
             ICurrentUser user, IQueryHandler<GetRegisterQuery, RegisterPage> handler, CancellationToken ct,
             DateOnly? from = null, DateOnly? to = null, string? type = null, string? status = null, Guid? fundId = null, Guid? accountId = null,
-            Guid? categoryId = null, Guid? kitchenId = null, Guid? seasonId = null, int page = 1, int size = 20, string? format = null) =>
+            Guid? categoryId = null, int page = 1, int size = 20, string? format = null) =>
             await Respond(user, format, export => handler.HandleAsync(new GetRegisterQuery(
-                    from, to, type, status, fundId, accountId, categoryId, kitchenId, seasonId, page, size, export), ct),
+                    from, to, type, status, fundId, accountId, categoryId, page, size, export), ct),
                 FinanceReportCsv.Register, _ => "register.csv"))
             .RequirePermission(FinancePermissions.Reports.View);
 
@@ -234,18 +234,6 @@ internal static class FinanceReportCsv
         foreach (CategoryAmount c in r.ExpenseByCategory)
         {
             Row(c.CategoryNameAr, c.Amount);
-        }
-
-        Row("حسب المطبخ", "المبلغ");
-        foreach (KitchenAmount k in r.ByKitchen)
-        {
-            Row(k.NameAr, k.Amount);
-        }
-
-        Row("حسب الموسم", "المبلغ");
-        foreach (KitchenAmount s in r.BySeason)
-        {
-            Row(s.NameAr, s.Amount);
         }
 
         return sb.ToString();

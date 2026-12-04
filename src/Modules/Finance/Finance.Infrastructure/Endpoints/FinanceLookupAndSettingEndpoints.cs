@@ -35,24 +35,18 @@ internal sealed class FinanceLookupAndSettingEndpoints : IEndpoint
             .RequirePermission(FinancePermissions.Transactions.View);
 
         // F6: the dimension pickers, same gate. Ids-mode (?ids=...) resolves inactive rows too; search-mode is active-only
-        // (seasons: every status).
         lookups.MapGet("/beneficiaries", async (
             IQueryHandler<GetFinanceFamilyLookupQuery, IReadOnlyList<FinanceFamilyLookupItem>> handler, CancellationToken ct,
             string? search = null, Guid[]? ids = null, int take = 20) =>
             (await handler.HandleAsync(new GetFinanceFamilyLookupQuery(search, ids, take), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.View);
 
-        lookups.MapGet("/kitchens", async (
-            IQueryHandler<GetFinanceKitchenLookupQuery, IReadOnlyList<FinanceKitchenLookupItem>> handler, CancellationToken ct,
-            string? search = null, Guid[]? ids = null, int take = 20) =>
-            (await handler.HandleAsync(new GetFinanceKitchenLookupQuery(search, ids, take), ct)).Match(Results.Ok, r => r.ToProblem()))
-            .RequirePermission(FinancePermissions.Transactions.View);
-
-        lookups.MapGet("/seasons", async (
-            IQueryHandler<GetFinanceSeasonLookupQuery, IReadOnlyList<FinanceSeasonLookupItem>> handler, CancellationToken ct,
-            Guid? kitchenId = null, string? search = null, Guid[]? ids = null, int take = 20) =>
-            (await handler.HandleAsync(new GetFinanceSeasonLookupQuery(kitchenId, search, ids, take), ct)).Match(Results.Ok, r => r.ToProblem()))
-            .RequirePermission(FinancePermissions.Transactions.View);
+        // PNK D14: kitchens and seasons are gone - the two pickers answer 410 for one release.
+        foreach (string gone in new[] { "/kitchens", "/seasons" })
+        {
+            lookups.MapGet(gone, () => Results.Problem(statusCode: StatusCodes.Status410Gone, title: "Route.Gone", detail: "لم يعد هذا المسار متاحًا."))
+                .RequirePermission(FinancePermissions.Transactions.View);
+        }
 
         // WA (web chain, G-A1): the employee picker of the fund access list and of an account's custodian - the only
         // employee read a Finance role can reach (HR's /api/employees needs HR.Employees.View). Same ids/search split.

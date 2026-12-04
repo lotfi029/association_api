@@ -79,7 +79,7 @@ internal sealed class CreateAccountHandler(
         if (command.OpeningBalance > 0)
         {
             Result posted = await MoneyLedgerEngine.PostAsync(
-                db, [new Posting(account.Id, command.OpeningBalance, LedgerEntryType.Opening, null, command.OpeningDate, null, null)],
+                db, [new Posting(account.Id, command.OpeningBalance, LedgerEntryType.Opening, null, command.OpeningDate, null)],
                 Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, ct);
             if (posted.IsFailure)
             {

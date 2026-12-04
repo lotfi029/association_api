@@ -4,12 +4,11 @@ using Finance.Contracts.Lookups;
 using Finance.Domain.Errors;
 using FluentValidation;
 using Hr.Contracts;
-using Kitchen.Contracts;
 using SharedKernel;
 
 namespace Finance.Application.Features.Lookups;
 
-/// <summary>F6: the three dimension pickers - beneficiary, kitchen, season - through the owning modules' Contracts
+/// <summary>F6: the beneficiary dimension picker (PNK D14: kitchens and seasons are gone) through the owning modules' Contracts
 /// directories (Finance holds no kitchen or beneficiary scope; only names and ids leave those modules). The Kitchen B1
 /// <c>GetBeneficiaryLookupHandler</c> shape: ids-mode resolves active AND inactive (an existing document still shows the
 /// name), search-mode returns active only, at most 50 rows (default 20).</summary>
@@ -64,26 +63,6 @@ internal sealed class GetFinanceBeneficiariesLookupHandler(IFamilyDirectory bene
     }
 }
 
-internal sealed class GetFinanceKitchenLookupValidator : AbstractValidator<GetFinanceKitchenLookupQuery>
-{
-    public GetFinanceKitchenLookupValidator() =>
-        RuleFor(q => q.Ids).Must(ids => ids is null || ids.Count <= DimensionLookup.MaxIds).WithMessage("لا يجوز أن تتجاوز المعرّفات 200 معرّفًا.");
-}
-
-internal sealed class GetFinanceKitchenLookupHandler
-    : IQueryHandler<GetFinanceKitchenLookupQuery, IReadOnlyList<FinanceKitchenLookupItem>>
-{
-    // Production without kitchens (D1/D14): there are no kitchens to pick; the route answers an empty list for one release.
-    public Task<Result<IReadOnlyList<FinanceKitchenLookupItem>>> HandleAsync(GetFinanceKitchenLookupQuery query, CancellationToken ct = default) =>
-        Task.FromResult(Result.Success<IReadOnlyList<FinanceKitchenLookupItem>>([]));
-}
-
-internal sealed class GetFinanceSeasonLookupValidator : AbstractValidator<GetFinanceSeasonLookupQuery>
-{
-    public GetFinanceSeasonLookupValidator() =>
-        RuleFor(q => q.Ids).Must(ids => ids is null || ids.Count <= DimensionLookup.MaxIds).WithMessage("لا يجوز أن تتجاوز المعرّفات 200 معرّفًا.");
-}
-
 internal sealed class GetFinanceEmployeeLookupValidator : AbstractValidator<GetFinanceEmployeeLookupQuery>
 {
     public GetFinanceEmployeeLookupValidator() =>
@@ -103,14 +82,4 @@ internal sealed class GetFinanceEmployeeLookupHandler(IEmployeeDirectory employe
             : await employees.SearchAsync(query.Search, DimensionLookup.Take(query.Take), activeOnly: true, ct);
         return Result.Success<IReadOnlyList<EmployeeLookupItem>>([.. found.Select(e => new EmployeeLookupItem(e.Id, e.EmployeeNumber, e.FullNameAr, e.IsActive))]);
     }
-}
-
-/// <summary>Seasons: search-mode returns every status (plan §2: a closed season is a valid historic dimension; submit
-/// checks existence and that the season is the kitchen's), optionally one kitchen's.</summary>
-internal sealed class GetFinanceSeasonLookupHandler
-    : IQueryHandler<GetFinanceSeasonLookupQuery, IReadOnlyList<FinanceSeasonLookupItem>>
-{
-    // Production without kitchens (D1/D14): there are no seasons to pick; the route answers an empty list for one release.
-    public Task<Result<IReadOnlyList<FinanceSeasonLookupItem>>> HandleAsync(GetFinanceSeasonLookupQuery query, CancellationToken ct = default) =>
-        Task.FromResult(Result.Success<IReadOnlyList<FinanceSeasonLookupItem>>([]));
 }

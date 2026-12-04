@@ -10,7 +10,6 @@ using Finance.Domain.Transactions;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using FluentValidation;
-using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -67,7 +66,7 @@ internal sealed class SubmitTransactionHandler(
             Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
                 db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries), doc.Type,
                 doc.Date, doc.AccountId, doc.CategoryId, doc.PaymentMethod, doc.SourceSupplierId, doc.PayeeSupplierId, doc.PayeeFamilyId,
-                doc.KitchenId, doc.SeasonId, allowReservedCategory: TransactionRules.UsesSystemPath(doc), ct);
+                allowReservedCategory: TransactionRules.UsesSystemPath(doc), ct);
             if (checkd.IsFailure)
             {
                 return checkd;

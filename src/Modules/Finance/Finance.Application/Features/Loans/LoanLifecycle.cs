@@ -15,7 +15,6 @@ using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Settings;
 using FluentValidation;
-using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -623,7 +622,7 @@ internal static class LoanDocuments
         DateOnly day = date ?? OrganizationCalendar.Today(timeProvider);
         PaymentMethod? method = TransactionInput.Method(paymentMethod);
         Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
-            db, fundContext, timeProvider, refs, type, day, accountId, categoryId, method, null, null, null, null, null,
+            db, fundContext, timeProvider, refs, type, day, accountId, categoryId, method, null, null, null,
             allowReservedCategory: true, ct);
         if (checkd.IsFailure)
         {
@@ -656,7 +655,7 @@ internal static class LoanDocuments
             string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
             Result<FinancialTransaction> created = FinancialTransaction.NewExpense(
                 number, day, amount, accountId, loan.FundId, checkd.Value!.FundKind, categoryId, method, null, null, partyText,
-                reference ?? loan.Number, notes, null, null, null, recorder, loanId: loan.Id);
+                reference ?? loan.Number, notes, null, recorder, loanId: loan.Id);
             if (created.IsFailure)
             {
                 return created.Error;
@@ -669,7 +668,7 @@ internal static class LoanDocuments
             string number = await DocumentNumbering.NextAsync(db, "inc", "INC", ct);
             Result<FinancialTransaction> created = FinancialTransaction.NewIncome(
                 number, day, amount, accountId, loan.FundId, checkd.Value!.FundKind, categoryId, method, null, partyText,
-                reference ?? loan.Number, notes, null, null, recorder, loanId: loan.Id);
+                reference ?? loan.Number, notes, recorder, loanId: loan.Id);
             if (created.IsFailure)
             {
                 return created.Error;

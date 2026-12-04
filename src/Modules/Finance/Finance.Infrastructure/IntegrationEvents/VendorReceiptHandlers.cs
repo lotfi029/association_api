@@ -6,20 +6,19 @@ using Finance.Domain.Categories;
 using Finance.Domain.Enums;
 using Finance.Domain.Funds;
 using Finance.Domain.Transactions;
-using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Finance.Infrastructure.IntegrationEvents;
 
 /// <summary>
-/// F6 (D-FIN-20, O5, R9): a vendor receipt was confirmed in Inventory - record a Draft expense for it. A kitchen receipt
-/// (<see cref="VendorReceiptConfirmed.KitchenId"/> set) goes to the Kitchen fund under «مشتريات المطبخ» with the kitchen and
-/// season dimension; a main-warehouse receipt to the General fund under «مشتريات المخزن». No account is picked - the
+/// F6 (D-FIN-20, O5, R9): a vendor receipt was confirmed in Inventory - record a Draft expense for it, on the receiving
+/// warehouse's fund (KPW; else the General fund). A Kitchen-kind fund books it under «مشتريات المطبخ», any other under
+/// «مشتريات المخزن». PNK D14: no kitchen or season dimension (the event's <c>KitchenId</c> is always null now). No account is picked - the
 /// accountant chooses it before submitting. The amount is the valued total (0 «بلا سعر» when no line is valued; submit
 /// refuses it until an amount is set).
 /// <para>
 /// <b>Never throws for a business reason</b> (the outbox retries a thrown handler forever, K0): a missing or inactive
-/// category, an inactive fund, a season that isn't the kitchen's, or unvalued lines still record the draft, with
+/// category, an inactive fund, or unvalued lines still record the draft, with
 /// <c>NeedsReview</c> and the reasons. <b>Idempotent twice over</b>: the inbox dedupes the event id, and a draft already
 /// carrying this <c>SourceReceiptId</c> makes a replay (a reset outbox row with the inbox row deleted) a no-op; the partial
 /// unique index <c>UX_FinancialTransactions_SourceReceiptId</c> is the backstop. Stages and saves inside
@@ -40,7 +39,7 @@ internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db) : IInte
 
         // KPW: the receiving warehouse's own fund when it names one; otherwise the system fund by kind.
         Fund? fund = @event.FundId is Guid fundId ? await db.Funds.FirstOrDefaultAsync(f => f.Id == fundId, ct) : null;
-        FundKind kind = fund?.Kind ?? (@event.KitchenId is null ? FundKind.General : FundKind.Kitchen);
+        FundKind kind = fund?.Kind ?? FundKind.General;
         fund ??= await db.Funds.Where(f => f.IsSystem && f.Kind == kind).OrderBy(f => f.CreatedAtUtc).FirstOrDefaultAsync(ct);
         if (fund is null)
         {
@@ -61,8 +60,6 @@ internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db) : IInte
             reasons.Add("تصنيف المشتريات غير موجود أو غير نشط");
         }
 
-        Guid? seasonId = null; // production without kitchens: no season dimension (D14)
-
         if (@event.UnvaluedLineCount > 0)
         {
             reasons.Add(@event.ValuedLineCount == 0
@@ -80,7 +77,7 @@ internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db) : IInte
         decimal amount = Math.Clamp(@event.ValuedTotal, 0m, FinancialTransaction.MaxAmount);
         db.FinancialTransactions.Add(FinancialTransaction.NewSystemExpenseDraft(
             number, @event.ReceiptDate, amount, fund.Id, fund.Kind, category?.IsActive == true ? category.Id : null, @event.SupplierId,
-            kind == FundKind.Kitchen ? @event.KitchenId : null, kind == FundKind.Kitchen ? seasonId : null, @event.ReceiptId, @event.PurchaseOrderId,
+            @event.ReceiptId, @event.PurchaseOrderId,
             @event.ReceiptNumber, $"إيصال استلام {@event.ReceiptNumber}", reasons.Count == 0 ? null : string.Join("؛ ", reasons)).ValueOrThrow());
         await db.SaveChangesAsync(ct);
     }

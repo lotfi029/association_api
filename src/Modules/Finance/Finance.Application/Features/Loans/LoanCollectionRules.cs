@@ -13,7 +13,6 @@ using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using FluentValidation;
 using Hr.Contracts;
-using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;

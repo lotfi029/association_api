@@ -9,7 +9,6 @@ using Finance.Domain.Transactions;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using FluentValidation;
-using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -72,7 +71,7 @@ internal sealed class UpdateTransactionHandler(
                         doc.Type == TransactionType.Income ? command.SourceSupplierId : null,
                         doc.Type == TransactionType.Expense ? command.PayeeSupplierId : null,
                         doc.Type == TransactionType.Expense ? command.PayeeFamilyId : null,
-                        command.KitchenId, command.SeasonId, allowReservedCategory: TransactionRules.UsesSystemPath(doc), ct);
+                        allowReservedCategory: TransactionRules.UsesSystemPath(doc), ct);
                     if (checkd.IsFailure)
                     {
                         return checkd;
@@ -86,8 +85,7 @@ internal sealed class UpdateTransactionHandler(
                     }
 
                     // KOC: a kitchen cost's expense - the amount is changed in the kitchen, never here.
-                    if (doc.IsKitchenCost && (command.Amount != doc.Amount || command.KitchenId != doc.KitchenId
-                        || command.SeasonId != doc.SeasonId || checkd.Value!.FundId != doc.FundId))
+                    if (doc.IsKitchenCost && (command.Amount != doc.Amount || checkd.Value!.FundId != doc.FundId))
                     {
                         return Result.Failure(TransactionErrors.KitchenCostLocked);
                     }
@@ -95,7 +93,7 @@ internal sealed class UpdateTransactionHandler(
                     Result updateIncomeOrExpenseDraftResult = doc.UpdateIncomeOrExpenseDraft(
                         command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, command.CategoryId, method,
                         command.SourceSupplierId, command.SourceText, command.PayeeSupplierId, command.PayeeFamilyId, command.PayeeText,
-                        command.Reference, command.Notes, command.KitchenId, command.SeasonId);
+                        command.Reference, command.Notes);
                     if (updateIncomeOrExpenseDraftResult.IsFailure)
                     {
                         return updateIncomeOrExpenseDraftResult.Error;

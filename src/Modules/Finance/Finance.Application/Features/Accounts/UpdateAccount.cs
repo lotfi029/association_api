@@ -140,7 +140,7 @@ internal sealed class UpdateAccountHandler(
         if (delta != 0)
         {
             Result posted = await MoneyLedgerEngine.PostAsync(
-                db, [new Posting(account.Id, delta, LedgerEntryType.Opening, null, command.OpeningDate, null, null)],
+                db, [new Posting(account.Id, delta, LedgerEntryType.Opening, null, command.OpeningDate, null)],
                 Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, ct);
             if (posted.IsFailure)
             {

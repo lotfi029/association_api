@@ -60,22 +60,20 @@ public sealed record IncomeExpenseReport(
     DateOnly From, DateOnly To, decimal Income, decimal Expense, decimal ReversedIncome, decimal ReversedExpense,
     IReadOnlyList<IncomeExpenseRow> Rows, IReadOnlyList<IncomeExpenseGroup> ByFund, IReadOnlyList<IncomeExpenseGroup> ByAccount);
 
-public sealed record GetIncomeExpenseQuery(DateOnly From, DateOnly To, Guid? FundId, Guid? AccountId, Guid? CategoryId, Guid? KitchenId) : IQuery<IncomeExpenseReport>;
+public sealed record GetIncomeExpenseQuery(DateOnly From, DateOnly To, Guid? FundId, Guid? AccountId, Guid? CategoryId) : IQuery<IncomeExpenseReport>;
 
-public sealed record KitchenAmount(Guid? Id, string? NameAr, decimal Amount);
-
-/// <summary>Kitchen report (FR-27): the Kitchen fund's funding received (inter-fund transfers in), expenses by category, by
-/// kitchen and by season, the automatic drafts still open and those needing review, and the fund's balance at To. With no
-/// kitchen/season filter, <c>Expense</c> equals the Kitchen-fund statement's Expense.</summary>
+/// <summary>Production fund report (FR-27; PNK D14): one fund's funding received (inter-fund transfers in), expenses by
+/// category, the automatic drafts still open and those needing review, and the fund's balance at To. <c>Expense</c> equals
+/// the fund statement's Expense. No fund named = the system Kitchen fund.</summary>
 public sealed record KitchenReport(
     Guid FundId, DateOnly From, DateOnly To, decimal FundingReceived, decimal Expense, IReadOnlyList<CategoryAmount> ExpenseByCategory,
-    IReadOnlyList<KitchenAmount> ByKitchen, IReadOnlyList<KitchenAmount> BySeason, int OpenAutoDrafts, decimal OpenAutoDraftsAmount,
+    int OpenAutoDrafts, decimal OpenAutoDraftsAmount,
     int NeedsReview, decimal Balance,
     // RV5 (FIN-F4): appended - money a reversal took back, in the same period and filters. Expense and FundingReceived stay
     // gross (so they still equal the fund statement's Expense / TransferIn); net = gross - reversed.
     decimal ExpenseReversed = 0m, decimal FundingReversed = 0m);
 
-public sealed record GetKitchenReportQuery(DateOnly From, DateOnly To, Guid? KitchenId, Guid? SeasonId) : IQuery<KitchenReport>;
+public sealed record GetKitchenReportQuery(DateOnly From, DateOnly To, Guid? FundId) : IQuery<KitchenReport>;
 
 /// <summary>The register: every document in any status, with who did what and when.</summary>
 public sealed record RegisterRow(
@@ -87,8 +85,8 @@ public sealed record RegisterRow(
 public sealed record RegisterPage(IReadOnlyList<RegisterRow> Rows, int TotalCount, int Page, int PageSize);
 
 public sealed record GetRegisterQuery(
-    DateOnly? From, DateOnly? To, string? Type, string? Status, Guid? FundId, Guid? AccountId, Guid? CategoryId, Guid? KitchenId,
-    Guid? SeasonId, int Page, int PageSize, bool Export) : IQuery<RegisterPage>;
+    DateOnly? From, DateOnly? To, string? Type, string? Status, Guid? FundId, Guid? AccountId, Guid? CategoryId,
+    int Page, int PageSize, bool Export) : IQuery<RegisterPage>;
 
 public sealed record StaleAccount(Guid AccountId, string Number, string NameAr, string Type, DateOnly? LastReconciled);
 

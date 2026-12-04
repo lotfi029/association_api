@@ -9,7 +9,6 @@ using Finance.Domain.Transactions;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Ledger;
-using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -60,11 +59,11 @@ internal static class TransactionRules
     }
 
     /// <summary>Everything an income or an expense must satisfy, in the response order: date (400) → account (404/409) →
-    /// category (404/409) → payment method (409) → kitchen/season (400/404/409) → source/payee (404).</summary>
+    /// category (404/409) → payment method (409) → source/payee (404).</summary>
     public static async Task<Result<ResolvedAccount>> CheckIncomeOrExpenseAsync(
         FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, TransactionRefs refs,
         TransactionType type, DateOnly date, Guid? accountId, Guid? categoryId, PaymentMethod? method,
-        Guid? sourceSupplierId, Guid? payeeSupplierId, Guid? payeeFamilyId, Guid? kitchenId, Guid? seasonId,
+        Guid? sourceSupplierId, Guid? payeeSupplierId, Guid? payeeFamilyId,
         bool allowReservedCategory, CancellationToken ct)
     {
         if (date > OrganizationCalendar.Today(timeProvider))
@@ -127,12 +126,6 @@ internal static class TransactionRules
             return Result.Failure<ResolvedAccount>(methodCheck.Error);
         }
 
-        Result dimension = await CheckKitchenDimensionAsync(refs, account.FundKind, kitchenId, seasonId, ct);
-        if (dimension.IsFailure)
-        {
-            return Result.Failure<ResolvedAccount>(dimension.Error);
-        }
-
         Guid[] suppliers = [.. new[] { sourceSupplierId, payeeSupplierId }.OfType<Guid>()];
         if (suppliers.Length > 0 && (await refs.Suppliers.GetAsync(suppliers, ct)).Count != suppliers.Distinct().Count())
         {
@@ -164,24 +157,6 @@ internal static class TransactionRules
             Result.Failure(TransactionErrors.PaymentMethodMismatch),
         _ => Result.Success(),
     };
-
-    /// <summary>Plan §2 "Kitchen dimension": a kitchen or a season only on a Kitchen-fund document (400); the kitchen and
-    /// the season must exist (existence only - an inactive kitchen or a closed season is allowed, historic seasons); the
-    /// season must belong to the kitchen (F6's check, enforced from the start).</summary>
-    public static Task<Result> CheckKitchenDimensionAsync(TransactionRefs refs, FundKind fundKind, Guid? kitchenId, Guid? seasonId, CancellationToken ct)
-    {
-        _ = refs;
-        _ = ct;
-        if (kitchenId is null && seasonId is null)
-        {
-            return Task.FromResult(Result.Success());
-        }
-
-        // Production without kitchens (D14): kitchens and seasons no longer exist, so no new document names one.
-        return Task.FromResult(fundKind != FundKind.Kitchen
-            ? Result.Failure(TransactionErrors.KitchenOnlyOnKitchenFund)
-            : Result.Failure(kitchenId is not null ? TransactionErrors.KitchenNotFound : TransactionErrors.SeasonNotFound));
-    }
 
 #pragma warning disable AMS0002 // org-wide on ONE account the caller already scope-checked: a pending outflow from another fund (a transfer reversal) must still count
     /// <summary>

@@ -294,7 +294,6 @@ internal sealed class GetIncomeExpenseHandler(FinanceDbContext db, IFundContext 
                     && (query.FundId == null || e.FundId == query.FundId)
                     && (query.AccountId == null || e.AccountId == query.AccountId)
                     && (query.CategoryId == null || e.CategoryId == query.CategoryId)
-                    && (query.KitchenId == null || e.KitchenId == query.KitchenId)
                 join t in db.FinancialTransactions on e.TransactionId equals t.Id
                 join o in db.FinancialTransactions on t.ReversesTransactionId equals o.Id into oo
                 from o in oo.DefaultIfEmpty()

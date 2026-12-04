@@ -23,11 +23,11 @@ internal static class TransactionPostings
 
             return [.. For(original, null).Select(p => new Posting(
                 p.AccountId, -p.Amount, p.Amount > 0 ? LedgerEntryType.ReversalOut : LedgerEntryType.ReversalIn,
-                t.Id, t.Date, t.CategoryId, t.KitchenId))];
+                t.Id, t.Date, t.CategoryId))];
         }
 
         Posting P(Guid? accountId, decimal amount, LedgerEntryType type) =>
-            new(accountId ?? throw new InvalidOperationException($"{t.Number} has no account to post to."), amount, type, t.Id, t.Date, t.CategoryId, t.KitchenId);
+            new(accountId ?? throw new InvalidOperationException($"{t.Number} has no account to post to."), amount, type, t.Id, t.Date, t.CategoryId);
 
         return t.Type switch
         {

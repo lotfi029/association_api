@@ -11,7 +11,7 @@ public sealed record TransactionSummary(
     Guid Id, string Number, string Type, string Status, DateOnly Date, decimal Amount,
     Guid FundId, string FundNameAr, Guid? ToFundId, bool IsInterFund,
     Guid? AccountId, string? AccountNameAr, Guid? FromAccountId, string? FromAccountNameAr, Guid? ToAccountId, string? ToAccountNameAr,
-    Guid? CategoryId, string? CategoryNameAr, Guid? KitchenId, Guid? SeasonId,
+    Guid? CategoryId, string? CategoryNameAr,
     bool IsSystemGenerated, bool NeedsReview, Guid? ReversesTransactionId, Guid? ReversedByTransactionId,
     Guid? CreatedBy, DateTime CreatedAtUtc, Guid? ApprovedBy, DateTime? ApprovedAtUtc,
     Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? SettlesEntryId = null, Guid? PayrollPostingId = null);
@@ -28,7 +28,7 @@ public sealed record TransactionDetail(
     Guid? CategoryId, string? CategoryNameAr, short? AdjustmentSign, string? PaymentMethod,
     Guid? SourceSupplierId, string? SourceSupplierNameAr, string? SourceText,
     Guid? PayeeSupplierId, string? PayeeSupplierNameAr, Guid? PayeeFamilyId, string? PayeeFamilyNameAr, string? PayeeText,
-    string? Reference, string? Notes, Guid? KitchenId, string? KitchenNameAr, Guid? SeasonId, string? SeasonNameAr,
+    string? Reference, string? Notes,
     Guid? SourceReceiptId, Guid? SourcePurchaseOrderId, Guid? ProductionOrderId, Guid? ReconciliationId,
     Guid? ReversesTransactionId, string? ReversesNumber, Guid? ReversedByTransactionId, string? ReversedByNumber, string? ReversalReason,
     bool IsSystemGenerated, bool NeedsReview, string? NeedsReviewReason, bool HasAttachment, string? AttachmentFileName,
@@ -40,7 +40,7 @@ public sealed record TransactionDetail(
 /// <summary>Filters (plan §3): all optional; <see cref="Type"/>/<see cref="Status"/> by name (an unknown one is a 400).
 /// <see cref="From"/>/<see cref="To"/> bound the document date, inclusive.</summary>
 public sealed record GetTransactionsQuery(
-    string? Type, string? Status, Guid? FundId, Guid? AccountId, Guid? CategoryId, Guid? KitchenId, Guid? SeasonId,
+    string? Type, string? Status, Guid? FundId, Guid? AccountId, Guid? CategoryId,
     DateOnly? From, DateOnly? To, bool? NeedsReview, string? Search, int Page, int PageSize) : IQuery<TransactionPage>;
 
 public sealed record GetTransactionQuery(Guid Id) : IQuery<TransactionDetail>;
@@ -51,13 +51,13 @@ public sealed record GetApprovalsQuery(int Page, int PageSize) : IQuery<Transact
 
 public sealed record CreateIncomeCommand(
     DateOnly Date, decimal Amount, Guid AccountId, Guid CategoryId, string? PaymentMethod, Guid? SourceSupplierId, string? SourceText,
-    string? Reference, string? Notes, Guid? KitchenId, Guid? SeasonId, Guid? SettlesEntryId = null) : ICommand<Guid>;
+    string? Reference, string? Notes, Guid? SettlesEntryId = null) : ICommand<Guid>;
 
 /// <summary>Rev. 2: with <c>SettlesEntryId</c> the expense pays an approved WeOwe entry - its category is forced to «سداد
 /// مستحقات» and its payee to the entry's party (<see cref="CategoryId"/> is then ignored).</summary>
 public sealed record CreateExpenseCommand(
     DateOnly Date, decimal Amount, Guid AccountId, Guid CategoryId, string? PaymentMethod, Guid? PayeeSupplierId, Guid? PayeeFamilyId,
-    string? PayeeText, string? Reference, string? Notes, Guid? KitchenId, Guid? SeasonId, Guid? ProductionOrderId, Guid? SettlesEntryId = null) : ICommand<Guid>;
+    string? PayeeText, string? Reference, string? Notes, Guid? ProductionOrderId, Guid? SettlesEntryId = null) : ICommand<Guid>;
 
 public sealed record CreateTransferCommand(
     DateOnly Date, decimal Amount, Guid FromAccountId, Guid ToAccountId, string? PaymentMethod, string? Reference, string? Notes) : ICommand<Guid>;
@@ -67,7 +67,7 @@ public sealed record CreateTransferCommand(
 public sealed record UpdateTransactionCommand(
     Guid Id, DateOnly Date, decimal Amount, Guid? AccountId, Guid? CategoryId, string? PaymentMethod,
     Guid? SourceSupplierId, string? SourceText, Guid? PayeeSupplierId, Guid? PayeeFamilyId, string? PayeeText,
-    string? Reference, string? Notes, Guid? KitchenId, Guid? SeasonId, Guid? FromAccountId, Guid? ToAccountId) : ICommand;
+    string? Reference, string? Notes, Guid? FromAccountId, Guid? ToAccountId) : ICommand;
 
 public sealed record SubmitTransactionCommand(Guid Id) : ICommand;
 
