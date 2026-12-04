@@ -2126,7 +2126,7 @@
     <value>Set the product's default unit first.</value>
   </data>
   <data name="Supplier.HasSponsorships" xml:space="preserve">
-    <value>The supplier has open sponsorships or meal distributions ({0}) and can't become a vendor.</value>
+    <value>The party is named by open documents ({0}) whose rules don't allow the new type.</value>
   </data>
   <data name="NeedLine.Linked" xml:space="preserve">
     <value>Other documents point at this line ({0}) - cancel it instead of deleting it.</value>
@@ -3336,5 +3336,26 @@
   </data>
   <data name="WarehouseCategory.GeneralLocked" xml:space="preserve">
     <value>The general category can't be deactivated.</value>
+  </data>
+  <data name="Supplier.TypeNotAllowed" xml:space="preserve">
+    <value>This party's type is not allowed for {0}.</value>
+  </data>
+  <data name="Warehouse.CategoryInvalid" xml:space="preserve">
+    <value>The category was not found or is inactive.</value>
+  </data>
+  <data name="SupplierRule.Empty" xml:space="preserve">
+    <value>A rule must allow at least one active supplier type.</value>
+  </data>
+  <data name="SupplierRule.FeatureUnknown" xml:space="preserve">
+    <value>Unknown supplier rule.</value>
+  </data>
+  <data name="SupplierType.Inactive" xml:space="preserve">
+    <value>The supplier type is inactive.</value>
+  </data>
+  <data name="SupplierType.NameTaken" xml:space="preserve">
+    <value>Another supplier type has this name.</value>
+  </data>
+  <data name="SupplierType.NotFound" xml:space="preserve">
+    <value>Supplier type was not found.</value>
   </data>
 </root>

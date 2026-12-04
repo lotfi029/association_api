@@ -11,10 +11,8 @@ public interface ISupplierDirectory
 {
     Task<IReadOnlyList<SupplierRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 
-    /// <summary>Returns every supplier id whose <c>SupplierType</c> matches, or an empty list if
-    /// <paramref name="supplierType"/> does not name a defined member - the identical "undefined
-    /// string means no match" shape <c>EnumInput.TryParseDefined</c> already gives every other
-    /// enum-string filter in this codebase (INV-FIX-4/M4).</summary>
+    /// <summary>Returns every supplier id whose type code matches (case-insensitive), or an empty list for an unknown
+    /// code. PNK D13: Donor = the Sponsorship rule's types, Vendor = the purchase order rule's.</summary>
     Task<IReadOnlyList<Guid>> GetIdsByTypeAsync(string supplierType, CancellationToken ct = default);
 
     /// <summary>BS-A9: name, phone and email for a batch of suppliers, in one call (the sponsorship dashboard and its
@@ -22,16 +20,24 @@ public interface ISupplierDirectory
     /// other users are unchanged. Inactive suppliers are returned too (a sponsor's history keeps its name).</summary>
     Task<IReadOnlyList<SupplierContactRef>> GetContactsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 
-    /// <summary>RD2 (redesign v2, M2): every sponsor - every supplier whose type is not <c>Vendor</c>, active and inactive,
+    /// <summary>RD2 (redesign v2, M2): every sponsor - every supplier whose type the Sponsorship rule allows (PNK D13), active and inactive,
     /// with its contact fields and registration date, in one call (the «الكفلاء والمتبرعون» list; a few hundred rows).</summary>
     Task<IReadOnlyList<SupplierDonorRef>> ListDonorsAsync(CancellationToken ct = default);
+
+    /// <summary>PNK D13: the type ids a rule (<see cref="SupplierFeatures"/>) allows; empty for an unknown feature.</summary>
+    Task<IReadOnlyList<Guid>> GetAllowedTypeIdsAsync(string feature, CancellationToken ct = default);
 }
 
-public sealed record SupplierRef(Guid Id, string NameAr, string SupplierType, bool IsActive);
+/// <summary>PNK D13: <see cref="SupplierType"/> is the type's code; <see cref="AllowedFor"/> lists the
+/// <see cref="SupplierFeatures"/> whose rules allow the type - a consumer checks <c>Allows(feature)</c>.</summary>
+public sealed record SupplierRef(Guid Id, string NameAr, string SupplierType, bool IsActive, Guid SupplierTypeId = default, IReadOnlyList<string>? AllowedFor = null)
+{
+    public bool Allows(string feature) => AllowedFor?.Contains(feature) == true;
+}
 
 public sealed record SupplierContactRef(Guid Id, string NameAr, string? Phone, string? Email, bool IsActive);
 
-/// <summary>RD2: a sponsor (a non-Vendor supplier) for the sponsors list.</summary>
+/// <summary>RD2: a sponsor for the sponsors list. PNK D13: a supplier whose type the Sponsorship rule allows.</summary>
 public sealed record SupplierDonorRef(
     Guid Id, string NameAr, string SupplierType, string? Phone, string? Email, string? ContactPerson, bool IsActive, DateTime CreatedAtUtc,
-    string? Address = null, string? TaxNumber = null, string? Notes = null);
+    string? Address = null, string? TaxNumber = null, string? Notes = null, Guid? SupplierTypeId = null, string? SupplierTypeNameAr = null);

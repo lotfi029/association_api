@@ -4,7 +4,7 @@ using FluentValidation;
 using SharedKernel;
 using Suppliers.Contracts;
 using Suppliers.Domain;
-using Suppliers.Domain.Enums;
+using Suppliers.Domain.Types;
 using Suppliers.Infrastructure;
 
 namespace Suppliers.Application.Features;
@@ -14,8 +14,9 @@ internal sealed class CreateSupplierValidator : AbstractValidator<CreateSupplier
     public CreateSupplierValidator()
     {
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.SupplierType).Must(s => EnumInput.TryParseDefined<SupplierType>(s, out _))
-            .WithMessage("اختر نوع المورد.");
+        RuleFor(c => c).Must(c => c.SupplierTypeId is { } id && id != Guid.Empty || !string.IsNullOrWhiteSpace(c.SupplierType))
+            .WithName("SupplierType").WithMessage("اختر نوع المورد.");
+        RuleFor(c => c.SupplierType).MaximumLength(40);
         RuleFor(c => c.Phone).MaximumLength(30);
         RuleFor(c => c.Email).MaximumLength(200);
         RuleFor(c => c.Address).MaximumLength(300);
@@ -25,23 +26,20 @@ internal sealed class CreateSupplierValidator : AbstractValidator<CreateSupplier
     }
 }
 
-/// <summary>Inventory.Suppliers.Create. ADR-INV-007: Vendor is a <see cref="SupplierType"/>
-/// value, not a separate entity - a donor and a supplier are the same table.</summary>
+/// <summary>Inventory.Suppliers.Create. ADR-INV-007: a donor and a supplier are the same table; PNK D13: the type is a
+/// user-managed row.</summary>
 internal sealed class CreateSupplierHandler(SuppliersDbContext db) : ICommandHandler<CreateSupplierCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateSupplierCommand command, CancellationToken ct = default)
     {
-        // INV-FIX-7/R4: the validator already accepts case-insensitively via EnumInput.TryParseDefined;
-        // a case-sensitive Enum.Parse here rejected a value the validator had just approved
-        // ("food" passed validation, then Enum.Parse("food") threw -> 500). Parsed the same way
-        // the validator checked it, with a defensive failure branch that should be unreachable.
-        if (!EnumInput.TryParseDefined(command.SupplierType, out SupplierType supplierType))
+        Result<SupplierType> type = await SupplierTypeInput.ResolveAsync(db, command.SupplierTypeId, command.SupplierType, null, ct);
+        if (type.IsFailure)
         {
-            return Result.Failure<Guid>(Error.Unexpected($"'{command.SupplierType}' is not a valid SupplierType despite validation."));
+            return type.Error;
         }
 
         Result<Supplier> supplierResult = Supplier.Create(
-            command.NameAr, supplierType, command.Phone, command.Email,
+            command.NameAr, type.Value!.Id, command.Phone, command.Email,
             command.Address, command.ContactPerson, command.TaxNumber, command.Notes);
         if (supplierResult.IsFailure)
         {

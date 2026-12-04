@@ -263,7 +263,7 @@ internal sealed class CreateMealDistributionHandler(
                 return MealDistributionErrors.SponsorNotFound;
             }
 
-            if (s.SupplierType == "Vendor")
+            if (!s.Allows(SupplierFeatures.MealRecipient))
             {
                 return MealDistributionErrors.SponsorIsVendor;
             }

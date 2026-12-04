@@ -222,8 +222,8 @@ namespace Suppliers.Infrastructure.Persistence.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
-                    b.Property<byte>("SupplierType")
-                        .HasColumnType("smallint");
+                    b.Property<Guid>("SupplierTypeId")
+                        .HasColumnType("uuid");
 
                     b.Property<string>("TaxNumber")
                         .HasMaxLength(50)
@@ -239,6 +239,8 @@ namespace Suppliers.Infrastructure.Persistence.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SupplierTypeId");
 
                     b.ToTable("Suppliers", "sup");
                 });
@@ -297,11 +299,95 @@ namespace Suppliers.Infrastructure.Persistence.Migrations
                     b.ToTable("SupplierProducts", "sup");
                 });
 
+            modelBuilder.Entity("Suppliers.Domain.Types.SupplierType", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .UseCollation("ar_eg_icu");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<uint>("xmin")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("xid")
+                        .HasColumnName("xmin");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique();
+
+                    b.HasIndex("SortOrder")
+                        .HasDatabaseName("IX_SupplierTypes_SortOrder");
+
+                    b.ToTable("SupplierTypes", "sup", t =>
+                        {
+                            t.HasCheckConstraint("CK_SupplierTypes_SortOrder", "\"SortOrder\" >= 1");
+                        });
+                });
+
+            modelBuilder.Entity("Suppliers.Domain.Types.SupplierTypeRule", b =>
+                {
+                    b.Property<string>("Feature")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<Guid>("SupplierTypeId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Feature", "SupplierTypeId");
+
+                    b.HasIndex("SupplierTypeId");
+
+                    b.ToTable("SupplierTypeRules", "sup");
+                });
+
+            modelBuilder.Entity("Suppliers.Domain.Supplier", b =>
+                {
+                    b.HasOne("Suppliers.Domain.Types.SupplierType", "Type")
+                        .WithMany()
+                        .HasForeignKey("SupplierTypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Type");
+                });
+
             modelBuilder.Entity("Suppliers.Domain.SupplierProduct", b =>
                 {
                     b.HasOne("Suppliers.Domain.Supplier", null)
                         .WithMany()
                         .HasForeignKey("SupplierId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Suppliers.Domain.Types.SupplierTypeRule", b =>
+                {
+                    b.HasOne("Suppliers.Domain.Types.SupplierType", null)
+                        .WithMany()
+                        .HasForeignKey("SupplierTypeId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

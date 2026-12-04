@@ -131,9 +131,9 @@ internal sealed class SetLineSponsorHandler(KitchenDbContext db, IKitchenContext
         }
 
 
-        if (!await Sponsors.IsActiveAsync(suppliers, command.SponsorSupplierId, ct))
+        if (await Sponsors.CheckAsync(suppliers, command.SponsorSupplierId, ct) is { IsFailure: true } sponsor)
         {
-            return MealErrors.SponsorNotFound;
+            return sponsor.Error;
         }
 
         line.SetSponsor(command.SponsorSupplierId);

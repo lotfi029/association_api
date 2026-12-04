@@ -2,6 +2,7 @@ using BuildingBlocks.Auditing;
 using BuildingBlocks.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Suppliers.Domain;
+using Suppliers.Domain.Types;
 
 namespace Suppliers.Infrastructure;
 
@@ -15,6 +16,8 @@ internal sealed class SuppliersDbContext(DbContextOptions<SuppliersDbContext> op
 {
     public DbSet<Supplier> Suppliers => Set<Supplier>();
     public DbSet<SupplierProduct> SupplierProducts => Set<SupplierProduct>();
+    public DbSet<SupplierType> SupplierTypes => Set<SupplierType>();
+    public DbSet<SupplierTypeRule> SupplierTypeRules => Set<SupplierTypeRule>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

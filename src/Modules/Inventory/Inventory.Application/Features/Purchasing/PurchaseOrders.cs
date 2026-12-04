@@ -35,10 +35,18 @@ internal static class PurchaseOrderReads
         return distinct.Length == 0 ? [] : (await suppliers.GetAsync(distinct, ct)).ToDictionary(s => s.Id, s => s.NameAr);
     }
 
-    public static async Task<bool> SupplierIsActiveAsync(ISupplierDirectory suppliers, Guid supplierId, CancellationToken ct)
+    /// <summary>PNK D13: active, and its type allowed by the purchase-order rule.</summary>
+    public static async Task<Error?> SupplierProblemAsync(ISupplierDirectory suppliers, Guid supplierId, CancellationToken ct)
     {
         IReadOnlyList<SupplierRef> found = await suppliers.GetAsync([supplierId], ct);
-        return found.Count > 0 && found[0].IsActive;
+        if (found.Count == 0 || !found[0].IsActive)
+        {
+            return PurchaseOrderErrors.SupplierNotFound;
+        }
+
+        return found[0].Allows(SupplierFeatures.PurchaseOrderSupplier)
+            ? null
+            : PurchaseOrderErrors.SupplierTypeNotAllowed(SupplierFeatures.NameAr(SupplierFeatures.PurchaseOrderSupplier));
     }
 }
 
@@ -188,9 +196,9 @@ internal sealed class CreatePurchaseOrderHandler(
             return Result.Failure<Guid>(active.Error);
         }
 
-        if (command.SupplierId is { } supplierId && !await PurchaseOrderReads.SupplierIsActiveAsync(suppliers, supplierId, ct))
+        if (command.SupplierId is { } supplierId && await PurchaseOrderReads.SupplierProblemAsync(suppliers, supplierId, ct) is { } supplierProblem)
         {
-            return Result.Failure<Guid>(PurchaseOrderErrors.SupplierNotFound);
+            return Result.Failure<Guid>(supplierProblem);
         }
 
         string number = await DocumentNumbering.NextAsync(db, "po_number_seq", "PO", 6, ct);
@@ -267,9 +275,9 @@ internal sealed class UpdatePurchaseOrderHeaderHandler(
             }
         }
 
-        if (command.SupplierId is { } supplierId && !await PurchaseOrderReads.SupplierIsActiveAsync(suppliers, supplierId, ct))
+        if (command.SupplierId is { } supplierId && await PurchaseOrderReads.SupplierProblemAsync(suppliers, supplierId, ct) is { } supplierProblem)
         {
-            return Result.Failure(PurchaseOrderErrors.SupplierNotFound);
+            return Result.Failure(supplierProblem);
         }
 
         if (command.WarehouseId != order.WarehouseId)
@@ -497,9 +505,9 @@ internal sealed class SendPurchaseOrderHandler(
         }
 
         Guid supplierId = order.SupplierId ?? SystemSuppliers.Association;
-        if (!await PurchaseOrderReads.SupplierIsActiveAsync(suppliers, supplierId, ct))
+        if (await PurchaseOrderReads.SupplierProblemAsync(suppliers, supplierId, ct) is { } supplierProblem)
         {
-            return Result.Failure(PurchaseOrderErrors.SupplierNotFound);
+            return Result.Failure(supplierProblem);
         }
 
         if (!await db.PurchaseOrderLines.AnyAsync(l => l.PurchaseOrderId == order.Id, ct))

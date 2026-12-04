@@ -2,7 +2,6 @@ using BuildingBlocks;
 using Microsoft.EntityFrameworkCore;
 using Suppliers.Contracts;
 using Suppliers.Domain;
-using Suppliers.Domain.Enums;
 
 namespace Suppliers.Infrastructure;
 
@@ -28,9 +27,10 @@ internal sealed class SupplierCatalogue(SuppliersDbContext db) : ISupplierCatalo
             catalogue = catalogue.Where(c => productIds.Contains(c.ProductId));
         }
 
-        if (supplierType is not null && EnumInput.TryParseDefined(supplierType, out SupplierType type))
+        if (!string.IsNullOrWhiteSpace(supplierType))
         {
-            catalogue = catalogue.Where(c => db.Suppliers.Any(s => s.Id == c.SupplierId && s.SupplierType == type));
+            IQueryable<Guid> typeIds = SupplierTypeRules.TypeIdsFor(db, supplierType);
+            catalogue = catalogue.Where(c => db.Suppliers.Any(s => s.Id == c.SupplierId && typeIds.Contains(s.SupplierTypeId)));
         }
 
         int totalCount = await catalogue.CountAsync(ct);

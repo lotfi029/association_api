@@ -55,5 +55,5 @@ internal static class VendorReceiptEvents
     }
 
     private static async Task<bool> IsVendorAsync(ISupplierDirectory suppliers, Guid supplierId, CancellationToken ct) =>
-        (await suppliers.GetAsync([supplierId], ct)).FirstOrDefault()?.SupplierType == "Vendor";
+        (await suppliers.GetAsync([supplierId], ct)).FirstOrDefault()?.Allows(SupplierFeatures.PurchaseOrderSupplier) == true;
 }

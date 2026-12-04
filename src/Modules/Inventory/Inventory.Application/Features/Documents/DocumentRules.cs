@@ -177,13 +177,16 @@ internal static class DocumentRules
                         return Result.Failure(StockErrors.ReceiptSupplierInactive);
                     }
 
-                    bool vendor = supplier.SupplierType == "Vendor";
+                    // PNK D13: the type rules decide - a purchase needs the PO rule; a donation is refused only from a type
+                    // the PO rule allows and the sponsorship rule doesn't.
+                    bool vendor = supplier.Allows(SupplierFeatures.PurchaseOrderSupplier);
+                    bool donor = supplier.Allows(SupplierFeatures.Sponsorship);
                     if (h.ReceiptKind == ReceiptKind.Purchase && !vendor)
                     {
                         return Result.Failure(StockErrors.ReceiptSupplierNotVendor);
                     }
 
-                    if (h.ReceiptKind == ReceiptKind.Donation && vendor)
+                    if (h.ReceiptKind == ReceiptKind.Donation && vendor && !donor)
                     {
                         return Result.Failure(StockErrors.ReceiptSupplierIsVendor);
                     }

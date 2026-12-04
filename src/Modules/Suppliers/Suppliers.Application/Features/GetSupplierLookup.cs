@@ -6,7 +6,6 @@ using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
 using Suppliers.Domain;
-using Suppliers.Domain.Enums;
 using Suppliers.Infrastructure;
 
 namespace Suppliers.Application.Features;
@@ -15,9 +14,9 @@ internal sealed class GetSupplierLookupValidator : AbstractValidator<GetSupplier
 {
     public GetSupplierLookupValidator()
     {
-        RuleFor(q => q.Type)
-            .Must(t => t is "Donor" or "Vendor" || EnumInput.TryParseDefined<SupplierType>(t, out _)).When(q => q.Type is not null)
-            .WithMessage("النوع: Donor أو Vendor أو نوع مورد صالح.");
+        RuleFor(q => q.Type).MaximumLength(40);
+        RuleFor(q => q.Feature).Must(SupplierFeatures.IsKnown).When(q => q.Feature is not null)
+            .WithMessage("قاعدة استخدام غير معروفة.");
         RuleFor(q => q.Search).MaximumLength(100);
         RuleFor(q => q.Ids).Must(ids => ids is null || ids.Count <= 200).WithMessage("200 معرّفاً على الأكثر.");
     }
@@ -29,7 +28,7 @@ internal sealed class GetSupplierLookupValidator : AbstractValidator<GetSupplier
 /// <c>Inventory.Suppliers.View</c> OR <c>Kitchen.Store.View</c> at the route; <c>GET /api/suppliers</c> (the full record)
 /// is back to <c>Inventory.Suppliers.View</c> only. <c>ids</c> resolves exactly those suppliers (active or not - an old
 /// document's sponsor still needs its name); otherwise <c>search</c> (Arabic name, LIKE-escaped), <c>type</c>
-/// (Donor = both donor types, Vendor, or one supplier type) and <c>activeOnly</c> (default true), 200 at most.
+/// (Donor, Vendor, or a type code - PNK D13: through the type rules; <c>feature</c> = one rule) and <c>activeOnly</c> (default true), 200 at most.
 /// </summary>
 internal sealed class GetSupplierLookupHandler(SuppliersDbContext db) : IQueryHandler<GetSupplierLookupQuery, IReadOnlyList<SupplierLookupItem>>
 {
@@ -53,19 +52,23 @@ internal sealed class GetSupplierLookupHandler(SuppliersDbContext db) : IQueryHa
             }
         }
 
-        if (query.Type == "Donor")
+        // PNK D13: Donor / Vendor / a type code (SupplierTypeRules), and a rule name narrows to the types it allows.
+        if (!string.IsNullOrWhiteSpace(query.Type))
         {
-            suppliers = suppliers.Where(s => s.SupplierType == SupplierType.DonorIndividual || s.SupplierType == SupplierType.DonorOrganisation);
+            IQueryable<Guid> typeIds = SupplierTypeRules.TypeIdsFor(db, query.Type);
+            suppliers = suppliers.Where(s => typeIds.Contains(s.SupplierTypeId));
         }
-        else if (query.Type is not null && EnumInput.TryParseDefined(query.Type, out SupplierType type))
+
+        if (query.Feature is { } feature)
         {
-            suppliers = suppliers.Where(s => s.SupplierType == type);
+            IQueryable<Guid> allowed = SupplierTypeRules.AllowedIds(db, feature);
+            suppliers = suppliers.Where(s => allowed.Contains(s.SupplierTypeId));
         }
 
         List<SupplierLookupItem> items = await suppliers
             .OrderBy(s => s.NameAr).ThenBy(s => s.Id)
             .Take(200)
-            .Select(s => new SupplierLookupItem(s.Id, s.NameAr, s.SupplierType.ToString(), s.IsActive))
+            .Select(s => new SupplierLookupItem(s.Id, s.NameAr, s.Type.Code, s.IsActive, s.SupplierTypeId, s.Type.NameAr))
             .ToListAsync(ct);
         return Result.Success<IReadOnlyList<SupplierLookupItem>>(items);
     }

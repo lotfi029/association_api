@@ -13,7 +13,8 @@ internal sealed class SupplierConfiguration : IEntityTypeConfiguration<Supplier>
         builder.ConfigureEntityConventions();
 
         builder.Property(s => s.NameAr).HasMaxLength(150).IsRequired().UseCollation("ar_eg_icu");
-        builder.Property(s => s.SupplierType).HasConversion<byte>();
+        // PNK D13: the type is a row; the old byte column "SupplierType" stays in the table, nullable and unmapped (BR-007).
+        builder.HasOne(s => s.Type).WithMany().HasForeignKey(s => s.SupplierTypeId).OnDelete(DeleteBehavior.Restrict);
         builder.Property(s => s.Phone).HasMaxLength(30);
         builder.Property(s => s.Email).HasMaxLength(200);
         builder.Property(s => s.Address).HasMaxLength(300);

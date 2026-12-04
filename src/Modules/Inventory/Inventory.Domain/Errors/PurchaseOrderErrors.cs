@@ -18,6 +18,10 @@ internal static class PurchaseOrderErrors
     public static readonly Error ProductNotFound = Error.BadRequest("PurchaseOrder.ProductNotFound", "Product was not found.");
     public static readonly Error SupplierNotFound = Error.BadRequest("PurchaseOrder.SupplierNotFound", "Supplier was not found or is inactive.");
 
+    /// <summary>PNK D13: the supplier's type is not allowed by the purchase-order rule (Args = the rule's Arabic name).</summary>
+    public static Error SupplierTypeNotAllowed(string featureNameAr) =>
+        Error.Conflict("Supplier.TypeNotAllowed", "This party's type is not allowed for {0}.") with { Args = [featureNameAr] };
+
     // FIX-1
     public static readonly Error NotPartiallyReceived = Error.Conflict("PurchaseOrder.NotPartiallyReceived", "Only a partially received purchase order can be closed short.");
     public static readonly Error HasDraftReceipts = Error.Conflict("PurchaseOrder.HasDraftReceipts", "A draft receipt is linked to this purchase order; submit or delete it first.");

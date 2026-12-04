@@ -55,9 +55,9 @@ internal static class ProductionRules
             return recipe.Error;
         }
 
-        if (!await Sponsors.IsActiveAsync(suppliers, input.SponsorSupplierId, ct))
+        if (await Sponsors.CheckAsync(suppliers, input.SponsorSupplierId, ct) is { IsFailure: true } sponsor)
         {
-            return MealErrors.SponsorNotFound;
+            return sponsor.Error;
         }
 
         string number = await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct);

@@ -9,9 +9,26 @@ internal static class SupplierErrors
     /// <summary>KPW: the seeded «الجمعية» supplier stays active and keeps its type.</summary>
     public static readonly Error SystemLocked = Error.Conflict("Supplier.SystemLocked", "The association supplier can't be deactivated or change type.");
 
-    /// <summary>RVF: a supplier that still sponsors (an open sponsorship) can't become a Vendor; Args = the numbers.</summary>
+    /// <summary>RVF / PNK D13: a supplier named by live documents keeps a type those documents' rules allow; Args = the
+    /// numbers.</summary>
     public static Error HasSponsorships(IEnumerable<string> numbers) =>
-        Error.Conflict("Supplier.HasSponsorships", "The supplier has open sponsorships or meal distributions ({0}) and can't become a vendor.")
+        Error.Conflict("Supplier.HasSponsorships", "The supplier is named by open documents ({0}) whose rules don't allow the new type.")
         with
         { Args = [string.Join("، ", numbers)] };
+
+    public static readonly Error TypeNotFound = Error.NotFound("SupplierType.NotFound", "Supplier type was not found.");
+    public static readonly Error TypeInactive = Error.Conflict("SupplierType.Inactive", "The supplier type is inactive.");
+    public static readonly Error TypeNameTaken = Error.Conflict("SupplierType.NameTaken", "Another supplier type has this name.");
+    public static readonly Error FeatureUnknown = Error.NotFound("SupplierRule.FeatureUnknown", "Unknown supplier rule.");
+    public static readonly Error RuleEmpty = Error.BadRequest("SupplierRule.Empty", "A rule must allow at least one supplier type.");
+
+    /// <summary>The shared lookup-order codes (J), reused so one resx entry serves every module.</summary>
+    public static Error SortOrderTaken(int sortOrder, string holderNameAr) =>
+        Error.Conflict("Lookup.SortOrderTaken", "Order {0} is already used by {1}.") with { Args = [sortOrder.ToString(System.Globalization.CultureInfo.InvariantCulture), holderNameAr] };
+
+    public static readonly Error ReorderInvalid = Error.BadRequest(
+        "Lookup.ReorderInvalid", "The new order must name each row once, with distinct orders of 1 or more.");
+
+    public static readonly Error ReorderScope = Error.BadRequest(
+        "Lookup.ReorderScope", "Every row of a reorder must exist and share one scope.");
 }
