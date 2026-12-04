@@ -110,42 +110,10 @@ internal sealed class ApproveProductionLineHandler(
         await db.SaveChangesAsync(ct);
 
         // D6: what the kitchen store's extra doesn't cover comes from the line's warehouse (as much as it holds).
-        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, store.WarehouseId, null, ct);
-        if (states.TryGetValue(line.Id, out LineSupplyState? state) && line.WarehouseId != store.WarehouseId)
+        Result taken = await LineWarehouseTake.TakeMissingAsync(db, stock, purchaseOrders, line, store.WarehouseId, ApprovalRefType, line.Id, now, ct);
+        if (taken.IsFailure)
         {
-            List<LineItemSupply> missing = [.. state.Items.Where(i => i.Need > 0)];
-            if (missing.Count > 0)
-            {
-                var balances = (await stock.GetWarehouseBalancesAsync([.. missing.Select(i => i.ItemId)], ct))
-                    .Where(b => b.WarehouseId == line.WarehouseId).ToDictionary(b => b.ItemId, b => b.Qty);
-                List<KitchenStockLine> take = [.. missing
-                    .Select(i => new KitchenStockLine(i.ItemId, Math.Round(Math.Min(i.Need, balances.GetValueOrDefault(i.ItemId)), 3)))
-                    .Where(t => t.Qty > 0)];
-                if (take.Count > 0)
-                {
-                    Result<KitchenPostedDoc> moved = await stock.PostTransferInAsync(
-                        db, line.WarehouseId!.Value, store.WarehouseId, take, new KitchenDocRef(line.Id, ApprovalRefType, line.Id, line.Number), ct);
-                    if (moved.IsFailure)
-                    {
-                        return moved.Error;
-                    }
-
-                    foreach (KitchenPostedLine posted in moved.Value!.Lines)
-                    {
-                        Result<LineMaterialMovement> movement = LineMaterialMovement.Create(
-                            line.Id, posted.ItemId, LineMaterialKind.Received, posted.Qty, posted.Qty * posted.Rate, moved.Value.DocumentId,
-                            moved.Value.Number, ApprovalRefType, line.Id, now);
-                        if (movement.IsFailure)
-                        {
-                            return movement.Error;
-                        }
-
-                        db.LineMaterialMovements.Add(movement.Value!);
-                    }
-
-                    await db.SaveChangesAsync(ct);
-                }
-            }
+            return taken.Error;
         }
 
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);

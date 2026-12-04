@@ -102,6 +102,15 @@ internal sealed class CreateProductionExtraHandler(
         }
 
         await db.SaveChangesAsync(ct);
+        if (extra.Status == ExtraStatus.Approved)
+        {
+            Result taken = await ExtraRules.TakeFromLineWarehouseAsync(db, stock, purchaseOrders, line, extra.Id, now, ct);
+            if (taken.IsFailure)
+            {
+                return taken.Error;
+            }
+        }
+
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
         return new ProductionExtraCreated(extra.Id, extra.Number, extra.Status.ToString());

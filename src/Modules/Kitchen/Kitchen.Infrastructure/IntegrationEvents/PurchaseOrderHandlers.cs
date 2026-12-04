@@ -57,7 +57,8 @@ internal sealed class PurchaseOrderReceivedHandler(
             .Select(l => l.Id).ToListAsync(ct)];
         List<MaterialRequestLine> rows = await db.MaterialRequestLines.Where(l => requestIds.Contains(l.RequestId)).ToListAsync(ct);
         var byId = requests.ToDictionary(r => r.Id);
-        // The rows that bought each item, in request number order (the last one takes any excess).
+        // The rows that bought each item, in request number order. PNK: each row takes at most what it bought - a surplus stays
+        // in the kitchen store as shared stock (owner plan 2026-12-04: "the need goes to the line, the surplus to the store").
         var buyers = rows.Where(r => r.PurchaseQty > 0)
             .GroupBy(r => r.ItemId)
             .ToDictionary(g => g.Key, g => g.OrderBy(r => byId[r.RequestId].Number).ToList());
@@ -81,14 +82,14 @@ internal sealed class PurchaseOrderReceivedHandler(
 
                 decimal total = item.Sum(l => l.Qty);
                 decimal rate = total > 0 ? item.Sum(l => l.Value) / total : 0;
-                // Fill the rows in order up to what each bought; the last row takes any excess.
+                // Fill the rows in order up to what each bought; any excess stays shared.
                 decimal left = live ? total : 0;
                 Dictionary<MaterialRequestLine, decimal> share = [];
                 for (int i = 0; i < itemRows.Count; i++)
                 {
                     MaterialRequestLine row = itemRows[i];
                     decimal room = Math.Max(0, row.PurchaseQty - filled.GetValueOrDefault(row.Id));
-                    decimal take = i == itemRows.Count - 1 ? left : Math.Min(left, room);
+                    decimal take = Math.Min(left, room);
                     share[row] = take;
                     filled[row.Id] = filled.GetValueOrDefault(row.Id) + take;
                     left -= take;

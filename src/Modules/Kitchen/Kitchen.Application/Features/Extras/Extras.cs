@@ -24,6 +24,22 @@ namespace Kitchen.Application.Features.Extras;
 /// </summary>
 internal static class ExtraRules
 {
+    public const string ExtraRefType = "KitchenLineExtra";
+
+    /// <summary>PWK D6: an approved extra on an open line is covered like the line's approval - the store's free extra first,
+    /// then the line's own warehouse, at once (<see cref="Production.LineWarehouseTake"/>).</summary>
+    public static async Task<Result> TakeFromLineWarehouseAsync(
+        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ProductionLine line, Guid extraId, DateTime now,
+        CancellationToken ct)
+    {
+        if (await stock.GetStoreAsync(ct) is not { } store)
+        {
+            return Result.Success();
+        }
+
+        return await Production.LineWarehouseTake.TakeMissingAsync(db, stock, purchaseOrders, line, store.WarehouseId, ExtraRefType, extraId, now, ct);
+    }
+
     public sealed record Valuation(decimal? UnitValue, decimal? Value, bool ApprovalRequired, decimal Limit, decimal Percent);
 
     /// <summary>EX-3: automatic within the limit (the EGP limit and the % of the line's frozen estimated material cost); an

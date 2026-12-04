@@ -75,6 +75,7 @@ internal sealed class MoveMealsToWarehouseHandler(
 {
     public async Task<Result<MealStockMove>> HandleAsync(MoveMealsToWarehouseCommand command, CancellationToken ct = default)
     {
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
         if (line is null)
         {
@@ -143,6 +144,7 @@ internal sealed class ReturnMealsToKitchenHandler(
 {
     public async Task<Result<MealStockMove>> HandleAsync(ReturnMealsToKitchenCommand command, CancellationToken ct = default)
     {
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
         if (line is null)
         {

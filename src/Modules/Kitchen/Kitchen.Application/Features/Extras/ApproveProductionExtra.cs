@@ -62,6 +62,12 @@ internal sealed class ApproveProductionExtraHandler(
         }
 
         await db.SaveChangesAsync(ct);
+        Result taken = await ExtraRules.TakeFromLineWarehouseAsync(db, stock, purchaseOrders, line, extra.Id, time.GetUtcNow().UtcDateTime, ct);
+        if (taken.IsFailure)
+        {
+            return taken;
+        }
+
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();

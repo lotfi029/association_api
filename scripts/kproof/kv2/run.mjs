@@ -23,8 +23,9 @@ import koc from './koc.mjs';
 import kpw from './kpw.mjs';
 import kh from './kh.mjs';
 import msp from './msp.mjs';
+import pnk from './pnk.mjs';
 
-const RUNNERS = { k3, k4, k5, k6, k7, k8, k9, k10, kz, rv, kw, kfix, kr, kd, kn, koc, kpw, kh, msp };
+const RUNNERS = { k3, k4, k5, k6, k7, k8, k9, k10, kz, rv, kw, kfix, kr, kd, kn, koc, kpw, kh, msp, pnk };
 // KPW (2026-12-02): whole runners that drive the removed planning / production-run routes (410). kpw and koc prove the
 // replacements (start, finish, manual return, purchase orders per line, other costs). Their source stays as history.
 const RETIRED = {
@@ -34,6 +35,19 @@ const RETIRED = {
   k9: 'KPW: its fixture produces through the removed production-runs route',
   k10: 'KPW: its fixture uses the removed plans and production runs',
   kfix: 'KPW: its fixture produces through the removed production-runs route',
+  k3: 'PNK: kitchens, seasons and production requests removed (410) - pnk proves the stand-alone line',
+  k4: 'PNK: kitchens, seasons and production requests removed (410) - pnk proves the stand-alone line',
+  k6: 'PNK: kitchens, seasons and production requests removed (410) - pnk proves the stand-alone line',
+  kz: 'PNK: kitchens, seasons and production requests removed (410) - pnk proves the stand-alone line',
+  rv: 'PNK: kitchens, seasons and production requests removed (410) - pnk proves the stand-alone line',
+  kw: 'PNK: kitchens, seasons and production requests removed (410) - pnk proves the stand-alone line',
+  kr: 'PNK: kitchens, seasons and production requests removed (410) - pnk proves the stand-alone line',
+  kd: 'PNK: kitchens, seasons and production requests removed (410) - pnk proves the stand-alone line',
+  kn: 'PNK: kitchens, seasons and production requests removed (410) - pnk proves the stand-alone line',
+  koc: 'PNK: kitchens, seasons and production requests removed (410) - pnk proves the stand-alone line',
+  kpw: 'PNK: kitchens, seasons and production requests removed (410) - pnk proves the stand-alone line',
+  kh: 'PNK: kitchens, seasons and production requests removed (410) - pnk proves the stand-alone line',
+  msp: 'PNK: kitchens, seasons and production requests removed (410) - pnk proves the stand-alone line',
 };
 // FIX: fileURLToPath (a URL pathname is /D:/... on Windows).
 execFileSync('node', [fileURLToPath(new URL('../check-readiness-lock.mjs', import.meta.url))], { stdio: 'inherit' });
