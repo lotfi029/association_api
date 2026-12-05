@@ -1,7 +1,7 @@
 using BuildingBlocks;
-using FluentValidation;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Outbox;
+using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
 using Kitchen.Contracts;
