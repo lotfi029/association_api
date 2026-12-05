@@ -38,11 +38,9 @@ internal static class InventorySettingsSeeder
         // KH: the kitchen home settings, in the same "Kitchen" category (KL removed the two extra-approval limits).
         foreach ((string key, string value, string description) in new[]
         {
-            // KH: the kitchen home's meal cost target and fund warning.
+            // KH: the kitchen home's meal cost target (KL retired the fund warning).
             (SettingKeys.KitchenMealCostTarget, "(none)",
                 "Kitchen home: the target cost per serving (EGP) the meal cost chart compares against; (none) = no target."),
-            (SettingKeys.KitchenFundWarnDays, "10",
-                "Kitchen home: warn when the kitchen fund's balance covers fewer than this many days of average spend."),
         })
         {
             if (!await db.Settings.AnyAsync(s => s.Key == key, ct))

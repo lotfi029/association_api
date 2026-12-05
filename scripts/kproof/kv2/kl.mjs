@@ -91,5 +91,47 @@ export default async function kl(admin) {
     await api('POST', `/api/kitchen/production-lines/${id}/purchase-order`, admin, { items: [{ itemId: i.onion, quantity: 0, uomId: null, unitPrice: null, lineId: null }] }, [400]);
   });
 
+  await s.proof('KL.4', 'the home by period: from/to/groupBy buckets, the 3-year limit, money only with Costing.View', async () => {
+    const from = addDays(-6), to = addDays(0);
+    const d = await api('GET', `/api/kitchen/home?from=${from}&to=${to}&groupBy=day`, admin);
+    eq(d.from, from, 'from echoed'); eq(d.to, to, 'to echoed'); eq(d.groupBy, 'day', 'groupBy echoed');
+    eq(d.series.length, 7, 'seven day buckets');
+    eq(d.linesByStatus.length, 6, 'five display statuses + cancelled');
+    ok(!d.linesByStatus.some((x) => ['AwaitingPurchase', 'MaterialsRejected', 'PartiallyProduced', 'ToClose', 'ClosedShort'].includes(x.status)), 'display statuses only');
+    eq(d.kpis.producedInPeriod.value, d.series.reduce((a, b) => a + b.produced, 0), 'the period total = the buckets');
+    ok(d.lineCosts, 'the admin sees line costs');
+    ok(Array.isArray(d.distributedByRecipient), 'recipients split given');
+    ok(!('fund' in d) && !('season' in d), 'no fund and no season on the home');
+    const m = await api('GET', `/api/kitchen/home?from=${addDays(-89)}&to=${to}&groupBy=month`, admin);
+    ok(m.series.length >= 3 && m.series.length <= 4, 'three or four month buckets');
+    const y = await api('GET', `/api/kitchen/home?from=${addDays(-1000)}&to=${to}&groupBy=year`, admin);
+    ok(y.series.length >= 3 && y.series.length <= 4, 'year buckets');
+    const def = await api('GET', '/api/kitchen/home', admin);
+    eq(def.to, to, 'default to = today'); eq(def.from, addDays(-29), 'default from = 30 days');
+    await api('GET', `/api/kitchen/home?from=${addDays(-1100)}&to=${to}`, admin, undefined, [400]);
+    await api('GET', `/api/kitchen/home?from=${to}&to=${from}`, admin, undefined, [400]);
+    await api('GET', `/api/kitchen/home?groupBy=hour`, admin, undefined, [400]);
+    const { roleOnlyUser } = await import('../inv3/inv3lib.mjs');
+    const { userToken } = await import('../proofs/lib.mjs');
+    const cook = await userToken(admin, await roleOnlyUser(admin, 'Cook', 'klcook'));
+    const c = await api('GET', `/api/kitchen/home?from=${from}&to=${to}&groupBy=week`, cook);
+    eq(c.lineCosts, null, 'no line costs without Costing.View');
+    eq(c.kpis.costPerServing, null, 'no cost KPI without Costing.View');
+    ok(c.series.every((b) => b.costPerServing === null), 'no bucket cost without Costing.View');
+  });
+
+  await s.proof('KL.5', 'dashboard and decisions have no warehouse, transfer, fund or season parts; the board searches', async () => {
+    const dash = await api('GET', '/api/kitchen/reports/dashboard', admin);
+    ok(!('warehouseId' in dash) && !('transfersToReceive' in dash), 'no warehouse or transfers on the dashboard');
+    eq(dash.linesByStatus.length, 6, 'dashboard lines by display status');
+    const dec = await api('GET', '/api/kitchen/decisions', admin);
+    ok(!dec.items.some((x) => ['TransferToReceive', 'FundLow', 'SeasonEnded'].includes(x.kind) || /Transfer|Fund|Season/.test(x.kind)), 'no transfer, fund or season decisions');
+    const id = lineId(await newLine(admin, m.lentilSoup.id, 7, { fundId: w.general, warehouseId: w.main, nameAr: `KPROOF KL بحث ${w.t}` }));
+    const date = sql1(`select "PlannedDate" from kit."ProductionLines" where "Id"='${id}'`);
+    const b = await api('GET', `/api/kitchen/board?date=${date}&search=${encodeURIComponent(`بحث ${w.t}`)}`, admin);
+    const cards = b.cards;
+    ok(cards.length === 1 && cards[0].line.id === id, 'the search finds only the named line');
+  });
+
   return s.results;
 }

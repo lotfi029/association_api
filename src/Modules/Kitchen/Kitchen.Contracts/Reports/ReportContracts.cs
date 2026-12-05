@@ -113,12 +113,12 @@ public sealed record GetProductionPeriodReportQuery(DateOnly From, DateOnly To, 
 public sealed record KitchenDashboardLineCount(string Status, int Count);
 
 public sealed record KitchenDashboard(
-    Guid? WarehouseId, IReadOnlyList<KitchenDashboardLineCount> LinesByStatus, int ProducedToday, int ProducedLast30Days, int PlannedLast30Days,
-    int ServingsOnHand, int BatchesExpiringIn24h, int ExpiredServingsOnHand, int OpenMaterialRequests, int TransfersToReceive,
+    IReadOnlyList<KitchenDashboardLineCount> LinesByStatus, int ProducedToday, int ProducedLast30Days, int PlannedLast30Days,
+    int ServingsOnHand, int BatchesExpiringIn24h, int ExpiredServingsOnHand, int OpenMaterialRequests,
     int DistributionsOpen, decimal? CostLast30Days, decimal? CostPerServingLast30Days,
     int PlannedServingsToday = 0, int DistributedServingsToday = 0);
 
-public sealed record GetKitchenDashboardQuery(Guid? WarehouseId) : IQuery<KitchenDashboard>;
+public sealed record GetKitchenDashboardQuery : IQuery<KitchenDashboard>;
 
 /// <summary>KW2/AF-K1: one sponsor's kitchen footprint for the sponsor profile. <see cref="Lines"/> is null without
 /// Kitchen.Production.View. Lines are the latest 20 by planned date; totals cover all.</summary>

@@ -81,15 +81,17 @@ public sealed record ProductionLineFacets(int Total, IReadOnlyDictionary<string,
 /// <summary>K-R0 (dashboard B): the production board of one kitchen for a day. Open lines planned on or before the date plus
 /// the lines that finished that day, each in a lane, with material coverage (retained ÷ what the open servings need, the lowest
 /// ingredient, 0..100; null when the line is not approved or needs nothing); and the meal batches that expire within 24 hours.</summary>
-public sealed record GetKitchenBoardQuery(Guid? WarehouseId, DateOnly? Date) : IQuery<KitchenBoard>;
+public sealed record GetKitchenBoardQuery(DateOnly? Date, string? Search = null) : IQuery<KitchenBoard>;
 
-public sealed record KitchenBoardCard(ProductionLineSummary Line, string Lane, int? CoveragePercent, int MissingItems);
+/// <summary><see cref="Status"/> is the line's display status (Draft, AwaitingMaterials, Ready, InProduction, Produced) - the list's
+/// groups (KL-A4, Q1). <see cref="Lane"/> is the older four-lane name.</summary>
+public sealed record KitchenBoardCard(ProductionLineSummary Line, string Lane, int? CoveragePercent, int MissingItems, string Status);
 
 public sealed record KitchenBoardBatch(
     Guid Id, string Number, Guid MealId, string? MealNameAr, int Remaining, DateTime UseByUtc, decimal HoursLeft);
 
 public sealed record KitchenBoard(
-    DateOnly Date, Guid? WarehouseId, IReadOnlyList<KitchenBoardCard> Cards, IReadOnlyList<KitchenBoardBatch> ExpiringBatches,
+    DateOnly Date, IReadOnlyList<KitchenBoardCard> Cards, IReadOnlyList<KitchenBoardBatch> ExpiringBatches,
     int PlannedServings, int ProducedServings);
 
 

@@ -2,57 +2,69 @@ using BuildingBlocks.Messaging;
 
 namespace Kitchen.Contracts.Reports;
 
-/// <summary>KH: <c>GET /api/kitchen/home?warehouseId&amp;date</c> - the kitchen home (charts, figures, insights). No warehouse = every line;
-/// no date = today. A future date is read as today.</summary>
-public sealed record GetKitchenHomeQuery(Guid? WarehouseId, DateOnly? Date) : IQuery<KitchenHome>;
+/// <summary>KL-A4 (2026-12-05): <c>GET /api/kitchen/home?from&amp;to&amp;groupBy</c> - the kitchen home on one period picked by the user.
+/// No warehouse and no kitchen: every production line. Defaults: <c>to</c> = today, <c>from</c> = <c>to</c> − 29, <c>groupBy</c> =
+/// <c>week</c>; a future <c>to</c> is read as today; the period is at most 3 years (1096 days). <c>groupBy</c>: <c>day</c> | <c>week</c>
+/// (Saturday to Friday) | <c>month</c> | <c>year</c> - one bar per unit, clamped to the period.</summary>
+public sealed record GetKitchenHomeQuery(DateOnly? From, DateOnly? To, string? GroupBy) : IQuery<KitchenHome>;
 
-/// <summary>KH: the kitchen home. <see cref="Dashboard"/> is the dashboard route's own figures for <see cref="Date"/> (one builder).
-/// <see cref="MealCost"/> and <see cref="Fund"/> are null without Kitchen.Costing.View; <see cref="Fund"/> also with no default production fund.</summary>
+/// <summary>KL-A4: the kitchen home. Money (<see cref="KitchenHomeKpis.CostPerServing"/>, each bucket's cost, <see cref="LineCosts"/>)
+/// is null without Kitchen.Costing.View. <see cref="ReadyMeals"/> is as of now; everything else covers the period.</summary>
 public sealed record KitchenHome(
-    Guid? WarehouseId, DateOnly Date, KitchenDashboard Dashboard, KitchenHomeKpis Kpis, IReadOnlyList<KitchenHomeDay> Daily,
-    KitchenHomeMealCost? MealCost, KitchenHomeFund? Fund, IReadOnlyList<KitchenHomeInsight> Insights);
+    DateOnly From, DateOnly To, string GroupBy, KitchenHomeKpis Kpis, IReadOnlyList<KitchenDashboardLineCount> LinesByStatus,
+    IReadOnlyList<KitchenHomeBucket> Series, decimal? MealCostTarget, KitchenHomeLineCosts? LineCosts, KitchenHomeReadyMeals ReadyMeals,
+    IReadOnlyList<KitchenHomeRecipient> DistributedByRecipient, IReadOnlyList<KitchenHomeInsight> Insights);
 
-/// <summary>One figure and its comparison (B6): <see cref="Previous"/> is the same weekday last week for a "today" figure, the value
-/// 7 days ago for a 30-day figure; <see cref="ChangePercent"/> is null when <see cref="Previous"/> is 0 or unknown.</summary>
+/// <summary>One figure and its comparison: <see cref="Previous"/> is the same weekday a week earlier for a day figure, the previous
+/// period of the same length for a period figure; <see cref="ChangePercent"/> is null when <see cref="Previous"/> is 0 or unknown.</summary>
 public sealed record KitchenHomeKpi(decimal Value, decimal? Previous, decimal? ChangePercent);
 
-/// <summary><see cref="CostPerServing"/> is null without Kitchen.Costing.View.</summary>
+/// <summary>The "today" figures are for the period's last day (<c>to</c>). <see cref="CostPerServing"/> = the meal batches produced in
+/// the period, each at its materials unit cost + its line's other costs per produced serving, weighted by servings; null without
+/// Kitchen.Costing.View or when nothing produced has a cost.</summary>
 public sealed record KitchenHomeKpis(
-    KitchenHomeKpi PlannedToday, KitchenHomeKpi ProducedToday, KitchenHomeKpi DistributedToday, KitchenHomeKpi ProducedLast30Days,
-    KitchenHomeKpi? CostPerServing, int ServingsOnHand, int BatchesExpiringIn24h);
+    KitchenHomeKpi PlannedToday, KitchenHomeKpi ProducedToday, KitchenHomeKpi DistributedToday, KitchenHomeKpi PlannedInPeriod,
+    KitchenHomeKpi ProducedInPeriod, KitchenHomeKpi DistributedInPeriod, KitchenHomeKpi? CostPerServing);
 
-/// <summary>One day of the 7-day chart: planned servings (lines planned that day, not cancelled), produced (finished that day),
-/// distributed (servings that left batches that day).</summary>
-public sealed record KitchenHomeDay(DateOnly Date, int Planned, int Produced, int Distributed);
+/// <summary>One bar of the period chart: planned servings (lines planned in the bar, not cancelled), produced (runs that ended in it),
+/// distributed (net servings that left meal batches in it), and the cost of one meal of the batches produced in it.</summary>
+public sealed record KitchenHomeBucket(DateOnly From, DateOnly To, int Planned, int Produced, int Distributed, decimal? CostPerServing);
 
-/// <summary>The cost of one serving per week (8 weeks ending on the date): the batches produced that week, each at its stored materials
-/// cost + its line's other costs (KMC). <see cref="Target"/> = the setting <c>Kitchen.MealCostTarget</c> (null = none).</summary>
-public sealed record KitchenHomeMealCost(IReadOnlyList<KitchenHomeCostWeek> Weeks, decimal? Target);
+/// <summary>The production lines planned in the period (not cancelled) with their cost. A line that has produced reads its actual
+/// cost (materials + extras + other costs) ÷ produced servings; one that has not reads its estimate + other costs ÷ planned servings,
+/// <see cref="KitchenHomeLineCost.Estimated"/> true («تقديري»). <see cref="Lines"/> holds at most 500 rows (newest planned date
+/// first); <see cref="LineCount"/>, <see cref="Total"/>, <see cref="Servings"/> and <see cref="PerServing"/> cover every line.</summary>
+public sealed record KitchenHomeLineCosts(IReadOnlyList<KitchenHomeLineCost> Lines, int LineCount, decimal Total, int Servings, decimal? PerServing);
 
-public sealed record KitchenHomeCostWeek(DateOnly From, DateOnly To, int Servings, decimal? CostPerServing);
+public sealed record KitchenHomeLineCost(
+    Guid LineId, string Number, string? DisplayNameAr, DateOnly PlannedDate, string Status, int Servings, decimal Materials, decimal Other,
+    decimal Total, decimal? PerServing, bool Estimated);
 
-/// <summary>The default production fund (production settings). <see cref="DaysOfCover"/> = balance ÷ the average daily spend of the
-/// last 14 days (null with no spend); <see cref="Low"/> when below <see cref="WarnDays"/>. <see cref="Spend"/> splits production
-/// spending on that fund from <see cref="SpendFrom"/> (30 days back) to the date: Materials, Labour, Gas, Other.</summary>
-public sealed record KitchenHomeFund(
-    Guid FundId, string NameAr, decimal Balance, decimal Pending, int PendingCount, decimal AverageDailySpend, decimal? DaysOfCover,
-    int WarnDays, bool Low, DateOnly SpendFrom, IReadOnlyList<KitchenHomeSpendPart> Spend);
+/// <summary>Ready meals as of now. <see cref="Warnings"/> = the batches that expire within 24 hours, soonest first (at most 5);
+/// <see cref="ExpiredServings"/> = servings past their use-by not written off yet.</summary>
+public sealed record KitchenHomeReadyMeals(
+    int ServingsOnHand, int BatchesExpiring, int ServingsExpiring, int ExpiredServings, int OpenDistributions,
+    IReadOnlyList<KitchenHomeExpiryWarning> Warnings);
 
-public sealed record KitchenHomeSpendPart(string Kind, string LabelAr, decimal Amount);
+public sealed record KitchenHomeExpiryWarning(Guid BatchId, string Number, Guid MealId, string? MealNameAr, int Remaining, DateTime UseByUtc);
+
+/// <summary>The servings distributed in the period by who received them. <see cref="Mode"/>: <c>Beneficiaries</c> | <c>Bulk</c> |
+/// <c>Destination</c> | <c>Sponsor</c> | <c>Other</c>.</summary>
+public sealed record KitchenHomeRecipient(string Mode, string LabelAr, int Servings);
 
 /// <summary>One sentence the home shows (at most 3, most severe first). Severity: <c>Danger</c> | <c>Warning</c> | <c>Info</c> |
-/// <c>Good</c>. <see cref="Action"/> names the page the web opens (<c>lines</c>, <c>meals</c>, <c>fund</c>, <c>costs</c>), or null.</summary>
+/// <c>Good</c>. <see cref="Action"/> names the page the web opens (<c>lines</c>, <c>meals</c>, <c>costs</c>), or null.</summary>
 public sealed record KitchenHomeInsight(string Kind, string Severity, string TextAr, string? Action);
 
-/// <summary>KH: <c>GET /api/kitchen/decisions?warehouseId</c> - what needs the caller's decision, each kind only to who can act on it.
+/// <summary>KH: <c>GET /api/kitchen/decisions</c> - what needs the caller's decision, each kind only to who can act on it.
 /// At most 20 rows, most severe first; <see cref="Total"/> counts every row.</summary>
-public sealed record GetKitchenDecisionsQuery(Guid? WarehouseId) : IQuery<KitchenDecisions>;
+public sealed record GetKitchenDecisionsQuery : IQuery<KitchenDecisions>;
 
 public sealed record KitchenDecisions(int Total, IReadOnlyList<KitchenDecision> Items);
 
 /// <summary>One question. <see cref="Key"/> changes when the facts change (the web hides a dismissed key until then).
 /// <see cref="Actions"/> are codes the web turns into buttons: <c>distribute</c>, <c>waste</c>, <c>buy</c>, <c>openLine</c>,
-/// <c>openPurchaseOrder</c>, <c>receive</c>, <c>openTransfer</c>, <c>approve</c>, <c>reject</c>, <c>openFund</c>, <c>finish</c>.</summary>
+/// <c>openPurchaseOrder</c>, <c>receive</c>, <c>finish</c>.</summary>
 public sealed record KitchenDecision(
     string Kind, string Severity, string TitleAr, string DetailAr, string Key, Guid? EntityId, string? EntityNumber,
     IReadOnlyList<string> Actions);

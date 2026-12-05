@@ -5,10 +5,10 @@ namespace Inventory.Contracts;
 /// extra-material approval limits are gone (an extra never needs approval).</summary>
 public interface IKitchenExtraSettingsReader
 {
-    /// <summary>KH: the kitchen home's two settings, read on every call.</summary>
+    /// <summary>KH: the kitchen home's setting, read on every call.</summary>
     Task<KitchenHomeSettings> GetHomeAsync(CancellationToken ct = default);
 }
 
-/// <summary>KH: <paramref name="MealCostTarget"/> null = no target; <paramref name="FundWarnDays"/> 1..365 (default 10).</summary>
-public sealed record KitchenHomeSettings(decimal? MealCostTarget, int FundWarnDays);
+/// <summary>KH: <paramref name="MealCostTarget"/> null = no target. KL (2026-12-05) retired the fund warning setting.</summary>
+public sealed record KitchenHomeSettings(decimal? MealCostTarget);
 

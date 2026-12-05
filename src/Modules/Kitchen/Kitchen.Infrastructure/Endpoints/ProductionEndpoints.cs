@@ -46,8 +46,8 @@ internal sealed class ProductionEndpoints : IEndpoint
             (await handler.HandleAsync(new GetProductionLineFacetsQuery(new GetProductionLinesQuery(fundId, warehouseId, mealId, status, from, to, null, null, search)), ct))
                 .Match(Results.Ok, e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
-        k.MapGet("/board", async (IQueryHandler<GetKitchenBoardQuery, KitchenBoard> handler, CancellationToken ct, Guid? warehouseId = null, DateOnly? date = null) =>
-            (await handler.HandleAsync(new GetKitchenBoardQuery(warehouseId, date), ct)).Match(Results.Ok, e => e.ToProblem()))
+        k.MapGet("/board", async (IQueryHandler<GetKitchenBoardQuery, KitchenBoard> handler, CancellationToken ct, DateOnly? date = null, string? search = null) =>
+            (await handler.HandleAsync(new GetKitchenBoardQuery(date, search), ct)).Match(Results.Ok, e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
         k.MapGet("/production-lines/preview", async (Guid mealId, int servings, IQueryHandler<GetProductionLinePreviewQuery, ProductionLinePreview> handler,
             CancellationToken ct, Guid? recipeVersionId = null, Guid? warehouseId = null) =>
