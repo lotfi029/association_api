@@ -23,8 +23,8 @@ export default async function engine(admin) {
   const piece = await unit(admin, 'قطعة', 'pc', false);
   const food = await group(admin, 'مواد غذائية');
   const item = await plainItem(admin, `KPROOF زيت ${t}`, food, piece, `KP-OIL-${t}`);
-  const main = (await api('POST', '/api/inventory/warehouses', admin, { code: `KP3M-${t}`, nameAr: `KPROOF مخزن رئيسي ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF INV3' })).id;
-  const kitchenA = (await api('POST', '/api/inventory/warehouses', admin, { code: `KP3K-${t}`, nameAr: `KPROOF مخزن المطبخ أ ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF INV3' })).id;
+  const main = (await api('POST', '/api/inventory/warehouses', admin, { code: `KP3M-${t}`, nameAr: `KPROOF مخزن رئيسي ${t}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF INV3' })).id;
+  const kitchenA = (await api('POST', '/api/inventory/warehouses', admin, { code: `KP3K-${t}`, nameAr: `KPROOF مخزن المطبخ أ ${t}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF INV3' })).id;
   await api('PUT', `/api/inventory/warehouses/${kitchenA}/require-receiving`, admin, { requireReceiving: true });
   const donor = await supplier(admin, false);
   const [family] = await families(admin, 1);

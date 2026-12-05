@@ -24,7 +24,7 @@ export default async function docs(admin) {
   const bag = await unit(admin, 'شيكارة', 'bag', false);
   const kg = await unit(admin, 'كيلو', 'kg', true);
   const food = await group(admin, 'مواد غذائية');
-  const wh = async (code, name) => (await api('POST', '/api/inventory/warehouses', admin, { code: `${code}-${t}`, nameAr: `${name} ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF INV3' })).id;
+  const wh = async (code, name) => (await api('POST', '/api/inventory/warehouses', admin, { code: `${code}-${t}`, nameAr: `${name} ${t}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF INV3' })).id;
   const main = await wh('KP3D-M', 'KPROOF مخزن رئيسي');
   const storeA = await wh('KP3D-A', 'KPROOF مخزن أ');
   await api('PUT', `/api/inventory/warehouses/${storeA}/require-receiving`, admin, { requireReceiving: true });
@@ -56,7 +56,6 @@ export default async function docs(admin) {
   });
 
   const sk = roleUser('Storekeeper');
-  await api('POST', `/api/inventory/warehouses/${main}/keepers`, admin, { employeeId: sk.id });
   for (const p of ['Inventory.StockCounts.View', 'Inventory.StockCounts.Create', 'Inventory.StockCounts.Submit']) await grantPermission(admin, sk, p);
   const skToken = await userToken(admin, sk);
 

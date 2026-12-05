@@ -33,14 +33,14 @@ export default async function webaf(admin) {
     eq(rows.find((r) => r.id === tpl).kind, 'Template', 'the template is returned');
   });
 
-  await s.proof('AF-2.2', 'kind=Stock lists plain items and variants, never a template', async () => {
+  await s.proof('AF-2.2', 'kind=Stock lists every stocked item: plain, variant and (ITEM-ATTR) an item with attributes', async () => {
     const a = await attribute(admin, `KPROOF سمة ويب ${t}`, [['A', 'أ'], ['B', 'ب']]);
     const tpl = (await api('GET', `/api/inventory/items?search=KPW-T-${t}&kind=Template`, admin))[0].id;
     await api('POST', `/api/inventory/items/${tpl}/variants`, admin, { combos: [[a.values.A]] });
     await plainItem(admin, `KPROOF صنف نشط ${t}`, g, piece, `KPW-Q-${t}`);
     const rows = await api('GET', `/api/inventory/items?search=${t}&kind=Stock`, admin);
     ok(rows.length >= 2, `kind=Stock rows: ${rows.length}`);
-    ok(rows.every((r) => r.kind !== 'Template'), 'no template under kind=Stock');
+    ok(rows.some((r) => r.kind === 'Template'), 'an item with attributes is stocked (ITEM-ATTR)');
     ok(rows.some((r) => r.kind === 'Variant') && rows.some((r) => r.kind === 'Plain'), 'plain and variant both listed');
   });
 
@@ -62,9 +62,8 @@ export default async function webaf(admin) {
   });
 
   // ---- AF-1 + AF-5: one document by id whatever its type; the PO and receipt-kind filters; the reason on a row ----
-  const wh = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPW-WH-${t}`, nameAr: `KPROOF مخزن ويب ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF' })).id;
+  const wh = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPW-WH-${t}`, nameAr: `KPROOF مخزن ويب ${t}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF' })).id;
   const skUser = await roleOnlyUser(admin, 'Storekeeper', 'storekeeper');
-  await api('POST', `/api/inventory/warehouses/${wh}/keepers`, admin, { employeeId: skUser.id });
   const tea = await plainItem(admin, `KPROOF شاي ويب ${t}`, g, piece, `KPW-TEA-${t}`);
   const vendor = await supplier(admin, true);
   const donor = await supplier(admin, false);
@@ -157,7 +156,7 @@ export default async function webaf(admin) {
 
   // ---- AF-10: stock-balance itemIds (the item list's column and the item page's balances) ----
   await s.proof('AF-10.1', 'stock-balance?itemIds= narrows to named items; a template id takes in its variants; groupBy=warehouse works with it', async () => {
-    const wh10 = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPW-B-${t}`, nameAr: `KPROOF مخزن أرصدة ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF' })).id;
+    const wh10 = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPW-B-${t}`, nameAr: `KPROOF مخزن أرصدة ${t}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF' })).id;
     const coffee = await plainItem(admin, `KPROOF بن ويب ${t}`, g, piece, `KPW-C-${t}`);
     const tpl = (await api('GET', `/api/inventory/items?search=KPW-T-${t}&kind=Template`, admin))[0].id;
     const variant = (await api('GET', `/api/inventory/items?templateId=${tpl}`, admin))[0].id;
@@ -184,7 +183,7 @@ export default async function webaf(admin) {
 
   // ---- AF-6: the lending register works again for the same item and warehouse ----
   await s.proof('AF-6.1', 'register 2 then 1 of the same item in the same warehouse: 3 units, balance 3, reconcile clean; a hand-made OB still 409', async () => {
-    const wh6 = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPW-L-${t}`, nameAr: `KPROOF مخزن عهدة ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF' })).id;
+    const wh6 = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPW-L-${t}`, nameAr: `KPROOF مخزن عهدة ${t}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF' })).id;
     const bed = await plainItem(admin, `KPROOF سرير ويب ${t}`, g, piece, `KPW-BED-${t}`);
     await api('PUT', `/api/inventory/items/${bed}/lendable`, admin, { isLendable: true, defaultLoanDays: 30 });
     const reg = (count, serials) => api('POST', '/api/inventory/lendable-units/register', admin, {
@@ -208,7 +207,7 @@ export default async function webaf(admin) {
   // ---- AF-4: a family's issues across every warehouse (no warehouse scope); drafts left out; a return listed ----
   await s.proof('AF-4.1', '/families/{id}/issues: org-wide for a StockEntries.View holder who keeps no warehouse; drafts left out; the return listed', async () => {
     const [fam] = await families(admin, 1);
-    const wh4 = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPW-F-${t}`, nameAr: `KPROOF مخزن أسرة ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF' })).id;
+    const wh4 = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPW-F-${t}`, nameAr: `KPROOF مخزن أسرة ${t}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF' })).id;
     const rice = await plainItem(admin, `KPROOF أرز أسرة ${t}`, g, piece, `KPW-R-${t}`);
     const pr = await api('POST', '/api/inventory/purchase-receipts', admin, {
       header: header({ targetWarehouseId: wh4, receiptKind: 'Donation', supplierId: donor }), lines: [line(rice, 10, { rate: 5 })],

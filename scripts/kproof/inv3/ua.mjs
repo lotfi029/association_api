@@ -70,7 +70,7 @@ export default async function ua(admin) {
   });
 
   const code = (suffix) => `KPUA-RICE-${t}-${suffix}`;
-  const wh = (await api('POST', '/api/inventory/warehouses', admin, { nameAr: `KPROOF مخزن الوحدات ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF INV3-UA' })).id;
+  const wh = (await api('POST', '/api/inventory/warehouses', admin, { nameAr: `KPROOF مخزن الوحدات ${t}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF INV3-UA' })).id;
 
   await s.proof('UA.3b', 'N2: a receipt per variant in its own unit; ledger in each unit; balance and levels per unit; كيس on the carton variant → Uom.NoConversion', async () => {
     const dohaBag = variants.items[code('DOHA-BAG')], dohaCtn = variants.items[code('DOHA-CTN')];

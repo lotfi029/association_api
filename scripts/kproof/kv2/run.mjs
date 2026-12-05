@@ -25,8 +25,9 @@ import kh from './kh.mjs';
 import msp from './msp.mjs';
 import pnk from './pnk.mjs';
 import kl from './kl.mjs';
+import kla6 from './kla6.mjs';
 
-const RUNNERS = { k3, k4, k5, k6, k7, k8, k9, k10, kz, rv, kw, kfix, kr, kd, kn, koc, kpw, kh, msp, pnk, kl };
+const RUNNERS = { k3, k4, k5, k6, k7, k8, k9, k10, kz, rv, kw, kfix, kr, kd, kn, koc, kpw, kh, msp, pnk, kl, kla6 };
 // KPW (2026-12-02): whole runners that drive the removed planning / production-run routes (410). kpw and koc prove the
 // replacements (start, finish, manual return, purchase orders per line, other costs). Their source stays as history.
 const RETIRED = {

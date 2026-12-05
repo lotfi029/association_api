@@ -3,7 +3,7 @@
 //   node scripts/kproof/kv2/run.mjs kl
 // Stock figures are read back from psql, never from the API's echo.
 import { suite } from '../proofs/lib.mjs';
-import { addDays, api, eq, ok, opening, sql1 } from './kv2lib.mjs';
+import { addDays, api, eq, ok, sql1 } from './kv2lib.mjs';
 import { pnkWorld } from './pnk.mjs';
 import { unit } from '../inv3/inv3lib.mjs';
 
@@ -17,8 +17,7 @@ export default async function kl(admin) {
   const w = await pnkWorld(admin);
   const { items: i, meals: m } = w;
 
-  await s.proof('KL.2a', 'the add-line preview: needed per ingredient = recipe × servings, balances of the store and the chosen warehouse, money', async () => {
-    await opening(admin, w.store, [[i.rice, 5, 30]]);
+  await s.proof('KL.2a', 'the add-line preview: needed per ingredient = recipe × servings, the chosen warehouse\'s shared stock, money (KL-A6: no kitchen store)', async () => {
     const p = await api('GET', `/api/kitchen/production-lines/preview?mealId=${m.riceChicken.id}&servings=100&warehouseId=${w.main}`, admin);
     eq(p.items.length, 4, 'four ingredients');
     const rice = p.items.find((x) => x.itemId === i.rice);
@@ -26,8 +25,8 @@ export default async function kl(admin) {
     eq(Number(rice.inWarehouse), 100, 'rice in the main warehouse');
     ok(rice.unitNameAr, 'the unit name is given');
     ok(rice.enough, 'rice is enough');
-    eq(Number(rice.inStore) >= 5, true, 'rice in the kitchen store');
-    eq(Number(rice.unitPrice), 30, 'the price is the kitchen store rate (KD-8)');
+    eq(Number(rice.inStore), 0, 'no kitchen store any more');
+    eq(Number(rice.unitPrice), 30, 'the price is the line warehouse\'s rate');
     eq(Number(rice.value), 450, 'value = 15 × 30');
     ok(Number(p.estimatedTotal) >= 450, 'the total includes the priced items');
     const many = await api('GET', `/api/kitchen/production-lines/preview?mealId=${m.riceChicken.id}&servings=100000&warehouseId=${w.main}`, admin);
