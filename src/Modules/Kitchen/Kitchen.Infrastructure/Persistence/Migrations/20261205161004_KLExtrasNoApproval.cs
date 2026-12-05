@@ -13,12 +13,16 @@ public partial class KLExtrasNoApproval : Migration
     {
         // Plan A1 / Q2 (owner-directed BR-007 exception, pg_dump first): extras need no approval any more, so the pending (1)
         // and rejected (3) extras and their status history are deleted; approved (2) and cancelled (4) extras are kept.
+        // A bare SELECT fails inside the idempotent script's DO block (production deploy 2026-12-05), hence PERFORM.
         // History rows are insert-only and leave only through kit.purge_rows. None of these extras ever reached a line.
         migrationBuilder.Sql("""
-            SELECT kit.purge_rows('ProductionExtraStatusHistory',
-                COALESCE((SELECT array_agg(h."Id") FROM kit."ProductionExtraStatusHistory" h
-                          JOIN kit."ProductionExtras" e ON e."Id" = h."ExtraId" WHERE e."Status" IN (1, 3)), '{}'::uuid[]));
-            DELETE FROM kit."ProductionExtras" WHERE "Status" IN (1, 3);
+            DO $kl$
+            BEGIN
+                PERFORM kit.purge_rows('ProductionExtraStatusHistory',
+                    COALESCE((SELECT array_agg(h."Id") FROM kit."ProductionExtraStatusHistory" h
+                              JOIN kit."ProductionExtras" e ON e."Id" = h."ExtraId" WHERE e."Status" IN (1, 3)), '{}'::uuid[]));
+                DELETE FROM kit."ProductionExtras" WHERE "Status" IN (1, 3);
+            END $kl$;
             """);
 
         migrationBuilder.DropCheckConstraint(
