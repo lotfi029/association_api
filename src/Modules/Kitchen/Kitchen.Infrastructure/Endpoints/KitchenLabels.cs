@@ -21,25 +21,22 @@ internal static class KitchenLabels
 
     public static string Line(string status) => LineStatus.GetValueOrDefault(status, status);
 
-    // KH: the kitchen home - the spend parts and the insight / decision sentences. Twins of web `util/enum-labels.ts`
-    // (`kitchenSpendKind`) and the home page's copy; a word changed here changes there.
-    private static readonly Dictionary<string, string> SpendKind = new()
+    // KL (2026-12-05): the kitchen home - the recipient groups and the insight / decision sentences. Twins of web
+    // `util/enum-labels.ts` (`kitchenRecipient`) and the home page's copy; a word changed here changes there.
+    private static readonly Dictionary<string, string> RecipientKind = new()
     {
-        ["Materials"] = "مواد خام",
-        ["Labour"] = "عمالة",
-        ["Gas"] = "غاز",
+        ["Beneficiaries"] = "أسر",
+        ["Bulk"] = "بالجملة",
+        ["Destination"] = "جهات",
+        ["Sponsor"] = "كفلاء",
         ["Other"] = "أخرى",
     };
 
-    public static string Spend(string kind) => SpendKind.GetValueOrDefault(kind, kind);
+    public static string Recipient(string mode) => RecipientKind.GetValueOrDefault(mode, mode);
 
-    public const string InsightFundLow = "رصيد الصندوق يكفي {0} يومًا فقط بمتوسط الصرف الحالي (الحد {1} أيام).";
-    public const string InsightFundEmpty = "رصيد صندوق المطبخ {0} ج.م ولا يكفي لأي صرف جديد.";
     public const string InsightExpiring = "{0} دفعة وجبات تنتهي صلاحيتها خلال 24 ساعة ({1} وجبة).";
-    public const string InsightCostAbove = "تكلفة الوجبة هذا الأسبوع {0} ج.م، أعلى من المستهدف {1} ج.م بنسبة {2}%.";
-    public const string InsightCostBelow = "تكلفة الوجبة هذا الأسبوع {0} ج.م، ضمن المستهدف {1} ج.م.";
-    public const string InsightSeasonBehind = "الموسم متأخر: أُنتج {0}% من المخطط بعد مرور {1}% من مدته.";
-    public const string InsightSeasonAhead = "الموسم يسبق خطته: أُنتج {0}% من المخطط بعد مرور {1}% من مدته.";
+    public const string InsightCostAbove = "تكلفة الوجبة في الفترة {0} ج.م، أعلى من المستهدف {1} ج.م بنسبة {2}%.";
+    public const string InsightCostBelow = "تكلفة الوجبة في الفترة {0} ج.م، ضمن المستهدف {1} ج.م.";
     public const string InsightProductionUp = "إنتاج اليوم أعلى بنسبة {0}% من نفس اليوم الأسبوع الماضي.";
     public const string InsightProductionDown = "إنتاج اليوم أقل بنسبة {0}% من نفس اليوم الأسبوع الماضي.";
 
@@ -51,16 +48,6 @@ internal static class KitchenLabels
     public const string DecisionPoFinanceDetail = "أمر الشراء {0} مسودة منذ {1} يومًا ولم تعتمده المالية بعد.";
     public const string DecisionPoReceiveTitle = "أمر شراء جاهز للاستلام";
     public const string DecisionPoReceiveDetail = "أمر الشراء {0} مُرسل للمورد منذ {1}. هل وصلت البضاعة؟";
-    public const string DecisionTransferTitle = "تحويل مواد بانتظار الاستلام";
-    public const string DecisionTransferDetail = "طلب المواد {0} له تحويل لم يُستلم في مخزن المطبخ بعد.";
-    public const string DecisionExtraTitle = "مادة إضافية تنتظر اعتمادك";
-    public const string DecisionExtraDetail = "الطلب {0} على البند {1}: {2}.";
-    public const string DecisionFundLowTitle = "رصيد صندوق المطبخ منخفض";
-    public const string DecisionFundLowDetail = "الرصيد {0} ج.م يكفي {1} يومًا بمتوسط الصرف الحالي. هل تطلب تمويلًا؟";
-    public const string DecisionFundEmptyDetail = "الرصيد {0} ج.م ولا يكفي لأي صرف جديد. هل تطلب تمويلًا؟";
-    public const string DecisionFundNoSpendDetail = "الرصيد {0} ج.م ولم يُصرف منه شيء بعد.";
-    public const string DecisionSeasonEndedTitle = "موسم انتهت مدته ولم يُغلق";
-    public const string DecisionSeasonEndedDetail = "انتهت مدة الموسم «{0}» في {1} وما زال نشطًا. راجعه وأغلقه من «الإعداد والسجلات».";
     public const string DecisionLineFinishTitle = "بند أُنتج ولم يُنهَ";
     public const string DecisionWithinHours = "خلال {0} ساعة";
     public const string DecisionLineFinishDetail = "البند {0} ({1}) قيد الإنتاج منذ {2}. هل انتهى الإنتاج؟";

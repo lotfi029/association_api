@@ -22,7 +22,7 @@ export default async function rv(admin) {
   const t = tag();
   const piece = await unit(admin, 'قطعة', 'pc', false);
   const food = await group(admin, 'مواد غذائية');
-  const wh = async (code, name) => (await api('POST', '/api/inventory/warehouses', admin, { code: `${code}-${t}`, nameAr: `${name} ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF KV2-RV' })).id;
+  const wh = async (code, name) => (await api('POST', '/api/inventory/warehouses', admin, { code: `${code}-${t}`, nameAr: `${name} ${t}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF KV2-RV' })).id;
   const main = await wh('KPRV-M', 'KPROOF مخزن مراجعة');
   const other = await wh('KPRV-O', 'KPROOF مخزن مراجعة آخر');
   const twoStep = await wh('KPRV-T', 'KPROOF مخزن استلام');

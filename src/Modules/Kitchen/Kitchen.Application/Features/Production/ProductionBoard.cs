@@ -1,5 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
+using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
 using Kitchen.Application.Features.Shared;
@@ -15,9 +17,15 @@ using SharedKernel;
 
 namespace Kitchen.Application.Features.Production;
 
-/// <summary>K-R0 (kitchen redesign, dashboard B): the production board of one day - every open line planned on or before the day,
+/// <summary>K-R0 (kitchen redesign, dashboard B); KL-A4: no warehouse filter (all production), a search (line number, line name or
+/// meal name), and each card's display status (the board list groups by the five statuses). The production board of one day - every open line planned on or before the day,
 /// plus the lines finished that day, each in its lane (Waiting / Ready / InProduction / Done), with the share of its open servings
 /// its retained materials cover, and the meal batches that expire within 24 hours. Set-based: a fixed number of queries.</summary>
+internal sealed class GetKitchenBoardValidator : AbstractValidator<GetKitchenBoardQuery>
+{
+    public GetKitchenBoardValidator() => RuleFor(q => q.Search).MaximumLength(100);
+}
+
 internal sealed class GetKitchenBoardHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
     TimeProvider time)
@@ -35,9 +43,11 @@ internal sealed class GetKitchenBoardHandler(
         DateTime dayEnd = OrganizationCalendar.LocalDayStartUtc(date.AddDays(1));
 
         IQueryable<ProductionLine> scoped = db.ProductionLines.ApplyKitchenScope(kitchenContext);
-        if (query.WarehouseId is { } w)
+        if (LikePattern.Contains(query.Search) is { } pattern)
         {
-            scoped = scoped.Where(l => l.WarehouseId == w);
+            IQueryable<Guid> meals = db.Meals.Where(m => EF.Functions.ILike(m.NameAr, pattern, LikePattern.EscapeChar)).Select(m => m.Id);
+            scoped = scoped.Where(l => EF.Functions.ILike(l.Number, pattern, LikePattern.EscapeChar) || meals.Contains(l.MealId)
+                || l.NameAr != null && EF.Functions.ILike(l.NameAr, pattern, LikePattern.EscapeChar));
         }
 
         IQueryable<Guid> open = scoped.Where(l => l.Status != ProductionLineStatus.Produced && l.Status != ProductionLineStatus.ClosedShort
@@ -52,11 +62,11 @@ internal sealed class GetKitchenBoardHandler(
         var byId = summaries.ToDictionary(s => s.Id);
 
         // Coverage reads the ONE allocation (LineReadiness, SU-6) so the board agrees with the Ready status: what the line retains
-        // plus the shared stock it is given, against what it still needs. One allocation for the store.
+        // plus the shared stock it is given, against what it still needs. One allocation across the kitchen warehouses (each line against its own warehouse).
         Dictionary<Guid, LineSupplyState> supply = [];
-        if (rows.Any(l => l.IsApproved) && await stock.GetStoreAsync(ct) is { } store)
+        if (rows.Any(l => l.IsApproved))
         {
-            foreach ((Guid lineId, LineSupplyState state) in await LineReadiness.AllocateAsync(db, stock, purchaseOrders, store.WarehouseId, null, ct))
+            foreach ((Guid lineId, LineSupplyState state) in await LineReadiness.AllocateAsync(db, stock, purchaseOrders, null, ct))
             {
                 supply[lineId] = state;
             }
@@ -72,7 +82,7 @@ internal sealed class GetKitchenBoardHandler(
             }
 
             (int? coverage, int missing) = line.IsApproved && supply.TryGetValue(line.Id, out LineSupplyState? state) ? Coverage(state) : (null, 0);
-            cards.Add(new KitchenBoardCard(CostVisibility.Redact(summary, money), LaneOf(line.Status), coverage, missing));
+            cards.Add(new KitchenBoardCard(CostVisibility.Redact(summary, money), LaneOf(line.Status), coverage, missing, LineStatusView.Display(line.Status).ToString()));
         }
 
         DateTime now = time.GetUtcNow().UtcDateTime;
@@ -88,7 +98,7 @@ internal sealed class GetKitchenBoardHandler(
             decimal.Round((decimal)(b.UseByUtc - now).TotalHours, 1)))];
 
         List<ProductionLine> today = [.. rows.Where(l => l.PlannedDate == date)];
-        return new KitchenBoard(date, query.WarehouseId, cards, expiring, today.Sum(l => l.PlannedServings), today.Sum(l => l.ProducedServings));
+        return new KitchenBoard(date, cards, expiring, today.Sum(l => l.PlannedServings), today.Sum(l => l.ProducedServings));
     }
 
     private static string LaneOf(ProductionLineStatus status) => LineStatusView.Display(status) switch

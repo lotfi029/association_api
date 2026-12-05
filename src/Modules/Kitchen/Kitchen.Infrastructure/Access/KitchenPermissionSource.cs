@@ -10,7 +10,7 @@ namespace Kitchen.Infrastructure.Access;
 /// is no WBF source to cite.</summary>
 internal sealed class KitchenPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 51; // Production without kitchens: − Kitchens.* (4), − Seasons.* (2), − 5 deletes (requests, with effects, closed season, season, kitchen); + Settings.View/Update. KST: − Kitchens.AssignStaff/ViewAll/OperateAll (kitchen staff removed). KPC: − MaterialRequests.Create/Reject, − MaterialReturns.Create/Cancel (gated nothing). KPW: − Plans.* (5), − Purchases.Approve. KD-3: + Purchases.Approve/Receive. // KV2-K4: + Destinations.View/Manage; KV2-K8: + MealDistributions.OverrideBatch; KV2-K9: + 15 deletes
+    public int ExpectedCount => 50; // KL: − Extras.Approve (extras need no approval). Production without kitchens: − Kitchens.* (4), − Seasons.* (2), − 5 deletes (requests, with effects, closed season, season, kitchen); + Settings.View/Update. KST: − Kitchens.AssignStaff/ViewAll/OperateAll (kitchen staff removed). KPC: − MaterialRequests.Create/Reject, − MaterialReturns.Create/Cancel (gated nothing). KPW: − Plans.* (5), − Purchases.Approve. KD-3: + Purchases.Approve/Receive. // KV2-K4: + Destinations.View/Manage; KV2-K8: + MealDistributions.OverrideBatch; KV2-K9: + 15 deletes
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -130,10 +130,8 @@ internal sealed class KitchenPermissionSource : IPermissionSource
     private static IReadOnlyList<PermissionDefinition> DeclareExtras() =>
     [
         Def(KitchenPermissions.Extras.View, "Extras", "View", "عرض المواد الإضافية"),
-        Def(KitchenPermissions.Extras.Create, "Extras", "Create", "طلب مادة إضافية", impliedBy: KitchenPermissions.Extras.View),
-        Def(KitchenPermissions.Extras.Approve, "Extras", "Approve", "اعتماد المواد الإضافية فوق الحد",
-            isDangerous: true, impliedBy: KitchenPermissions.Extras.View),
-        Def(KitchenPermissions.Extras.Cancel, "Extras", "Cancel", "إلغاء أو تخفيض مادة إضافية", impliedBy: KitchenPermissions.Extras.View),
+        Def(KitchenPermissions.Extras.Create, "Extras", "Create", "إضافة مادة إضافية وتعديلها", impliedBy: KitchenPermissions.Extras.View),
+        Def(KitchenPermissions.Extras.Cancel, "Extras", "Cancel", "إزالة مادة إضافية من البند", impliedBy: KitchenPermissions.Extras.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareDestinations() =>

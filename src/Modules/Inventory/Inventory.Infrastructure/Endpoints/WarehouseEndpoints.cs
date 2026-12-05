@@ -3,7 +3,6 @@ using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
-using Inventory.Contracts.Lookups;
 using Inventory.Contracts.Warehouses;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -12,9 +11,7 @@ using SharedKernel;
 
 namespace Inventory.Infrastructure.Endpoints;
 
-/// <summary>N2. Warehouse CRUD plus keeper assign/remove - the security session's own real
-/// endpoints, proving <c>ApplyWarehouseScope</c>/<c>EnsureWarehouseInScopeAsync</c> against live
-/// data rather than only against unit-shaped reasoning.</summary>
+/// <summary>N2. Warehouse CRUD. KL-A6: the keeper routes answer 410.</summary>
 internal sealed class WarehouseEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
@@ -40,17 +37,6 @@ internal sealed class WarehouseEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequireAuthorization();
 
-        // B1: the assign-keeper screen's own candidate picker (search, not the keepers-of-one-
-        // warehouse read below). Gated identically to the write side, matching this file's own
-        // existing picker-gating precedent.
-        warehouses.MapGet("/keeper-candidates", async (
-            IQueryHandler<GetWarehouseKeeperCandidatesQuery, IReadOnlyList<EmployeeLookupItem>> handler, CancellationToken ct,
-            string? search = null, int take = 20) =>
-        {
-            Result<IReadOnlyList<EmployeeLookupItem>> result = await handler.HandleAsync(new GetWarehouseKeeperCandidatesQuery(search, take), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Warehouses.AssignKeeper);
-
         warehouses.MapPost("/", async (
             CreateWarehouseCommand command, ICommandHandler<CreateWarehouseCommand, Guid> handler, CancellationToken ct) =>
         {
@@ -73,32 +59,25 @@ internal sealed class WarehouseEndpoints : IEndpoint
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Warehouses.ChangeStatus);
 
-        warehouses.MapGet("/{id:guid}/keepers", async (
-            Guid id, IQueryHandler<GetWarehouseKeepersQuery, IReadOnlyList<WarehouseKeeperItem>> handler, CancellationToken ct) =>
-        {
-            Result<IReadOnlyList<WarehouseKeeperItem>> result = await handler.HandleAsync(new GetWarehouseKeepersQuery(id), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Warehouses.AssignKeeper);
-
-        warehouses.MapPost("/{id:guid}/keepers", async (
-            Guid id, AssignKeeperRequest request, ICommandHandler<AssignWarehouseKeeperCommand> handler, CancellationToken ct) =>
-        {
-            Result result = await handler.HandleAsync(new AssignWarehouseKeeperCommand(id, request.EmployeeId), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Warehouses.AssignKeeper);
-
-        warehouses.MapDelete("/{id:guid}/keepers/{employeeId:guid}", async (
-            Guid id, Guid employeeId, ICommandHandler<RemoveWarehouseKeeperCommand> handler, CancellationToken ct) =>
-        {
-            Result result = await handler.HandleAsync(new RemoveWarehouseKeeperCommand(id, employeeId), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Warehouses.AssignKeeper);
+        // KL-A6 (2026-12-05): warehouse keepers removed - every holder of an inventory permission manages every warehouse.
+        warehouses.MapGet("/keeper-candidates", KeepersGone).RequireAuthorization().ExcludeFromDescription();
+        warehouses.MapGet("/{id:guid}/keepers", KeepersGone).RequireAuthorization().ExcludeFromDescription();
+        warehouses.MapPost("/{id:guid}/keepers", KeepersGone).RequireAuthorization().ExcludeFromDescription();
+        warehouses.MapDelete("/{id:guid}/keepers/{employeeId:guid}", KeepersGone).RequireAuthorization().ExcludeFromDescription();
     }
+
+    private static IResult KeepersGone() => Results.Json(
+        new
+        {
+            type = "https://tools.ietf.org/html/rfc9110#section-15.5.11",
+            title = "Warehouse.KeepersGone",
+            status = StatusCodes.Status410Gone,
+            detail = "أُزيل أمناء المخازن - كل من يملك صلاحية في المخزون يدير جميع المخازن.",
+        },
+        statusCode: StatusCodes.Status410Gone);
 
     private sealed record UpdateWarehouseRequest(
         string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid CategoryId, Guid? FundId = null);
 
     private sealed record SetActiveRequest(bool IsActive);
-
-    private sealed record AssignKeeperRequest(Guid EmployeeId);
 }

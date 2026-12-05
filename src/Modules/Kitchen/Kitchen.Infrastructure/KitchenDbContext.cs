@@ -22,6 +22,7 @@ internal sealed class KitchenDbContext(DbContextOptions<KitchenDbContext> option
 {
     // PNK (D4): the production settings (one row).
     public DbSet<ProductionSetting> ProductionSettings => Set<ProductionSetting>();
+    public DbSet<KitchenWarehouse> KitchenWarehouses => Set<KitchenWarehouse>();
 
     // KV2 (plan §C.2): masters.
     public DbSet<MealCategory> MealCategories => Set<MealCategory>();

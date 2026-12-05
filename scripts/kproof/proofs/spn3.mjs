@@ -195,7 +195,7 @@ export default async function spn3(f) {
     const piece = await unit(admin, 'قطعة', 'pc', false);
     const food = await group(admin, 'مواد غذائية');
     const item = await plainItem(admin, `KPROOF أرز كفالة ${tag}`, food, piece, `KP-SPO-${tag}`);
-    const wh = (await api('POST', '/api/inventory/warehouses', admin, { code: null, nameAr: `KPROOF مخزن كفالات ${tag}`, warehouseType: 'Main', address: null, notes: 'KPROOF spn3' })).id;
+    const wh = (await api('POST', '/api/inventory/warehouses', admin, { code: null, nameAr: `KPROOF مخزن كفالات ${tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF spn3' })).id;
     const ob = await api('POST', '/api/inventory/opening-balances', admin, { header: { postingDate: today, sourceWarehouseId: null, targetWarehouseId: wh,
       receiptKind: null, supplierId: null, issueTo: null, familyId: null, beneficiaryId: null, purchaseOrderId: null, reason: null, referenceNumber: null, notes: 'KPROOF spn3' },
     lines: [{ itemId: item, uomId: null, qty: 20, rate: 10, countedQty: null, returnAgainstLineId: null, purchaseOrderLineId: null, serialNumbers: null,

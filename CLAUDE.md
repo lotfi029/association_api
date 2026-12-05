@@ -6298,3 +6298,28 @@ conflicts.**
   `ClosedSeason`, `Season`, `Kitchen` - `Seed.KitchensRemovedCleanupV1` deleted them from role claims, user claims and
   overrides (the FIX-5 rule); `Kitchen.Settings.View` / `Update` added (`Seed.KitchenRolesV10`). Catalog **185**.
 - **Migrations delete data** and their `Down` cannot bring it back - restore the pre-PNK dump.
+
+## KL (the combined kitchen plan; kitchen warehouses, no warehouse keepers)
+
+Owner plan 2026-12-05 (https://claude.ai/artifact/UJwQvV53txMHnHrZKAWETQ, Q1-Q12). Branch `claude/project-thread-pbd2iv` in
+both repos; release API and web together, after a `pg_dump`. Proofs PROGRESS `## KL`; runners `kv2 kl`, `kv2 kla6`, `kv2 pnk`.
+**The KX/KXF approval text, the warehouse-keeper text (N2, `IWarehouseContext.HasAllWarehouses`, `AssignWarehouseKeeper`,
+`Warehouses.OperateAll`, `Stock.ViewAllWarehouses`) and PNK's "kitchen store record" are history where they conflict.**
+
+- **Extras need no approval (A1):** an extra goes straight onto its line; editable and removable until the line is Produced.
+  `Kitchen.Extras.Approve` is gone; `KLExtrasNoApproval` deleted pending / rejected extras (owner-directed BR-007 exception).
+- **Kitchen warehouses (A6):** `kit.KitchenWarehouses` lists the warehouses production may use, one default
+  (`KitchenWarehouseList`). A line picks only a listed warehouse and draws on that warehouse's shared stock (balance − what
+  lines retain there; no reservation, no move at approval). A line PO is delivered to the line's warehouse. A kitchen document
+  with no line uses the default.
+- **No warehouse keepers:** any holder of an inventory permission works in every warehouse (like KST for kitchens). The three
+  removed permission names were deleted by `Seed.WarehouseKeepersCleanupV1` (the FIX-5 rule); the keeper routes answer 410;
+  `inv.WarehouseKeepers` stays, unmapped. `ApplyWarehouseScope` / `EnsureWarehouse*Async` keep their names (AMS0002 gates) and
+  still check existence and the inactive warehouse.
+- **The hidden kitchen store is retired once at boot** (`KitchenStoreRetirement.RunAsync`, its own scope): stock to the default
+  kitchen warehouse through `IKitchenStockPosting.RetireStoreAsync`, open POs repointed (`PurchaseOrder.MoveToWarehouse`), store
+  inactive. Idempotent (nothing left to move on the next boot).
+- **Counts:** catalog **181**; Admin 181, KitchenManager 50, InventoryManager 70, Cook 24, Storekeeper 22 (`lib.mjs`,
+  `cloud-verify.sh`, `cloud-fresh-check.sh`, `deploy/migrate/expect.env`).
+- **AMS0002:** no handler-class pragma. Kitchen non-handler list + `KitchenStoreRetirement.RunAsync` (system boot step);
+  Inventory non-handler list + `KitchenStockPosting.RetireStoreAsync` (system boot step on the one hidden store).

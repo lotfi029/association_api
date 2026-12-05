@@ -1,14 +1,16 @@
 using System.Globalization;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
-using Finance.Contracts.Funds;
+using FluentValidation;
 using Inventory.Contracts;
 using Kitchen.Application.Features.Production;
 using Kitchen.Application.Features.Reports;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Reports;
+using Kitchen.Domain.Distributions;
 using Kitchen.Domain.Enums;
-using Kitchen.Domain.Settings;
+using Kitchen.Domain.Lines;
+using Kitchen.Domain.Meals;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
 using Kitchen.Infrastructure.Endpoints;
@@ -17,168 +19,242 @@ using SharedKernel;
 
 namespace Kitchen.Application.Features.Home;
 
-/// <summary>KH: <c>GET /api/kitchen/home?warehouseId&amp;date</c> - the production home. A warehouse narrows to the lines produced in
-/// it. The "today" figures are for <c>date</c> (default today, a future date is read as today); stock figures (meals on hand, expiring)
-/// are as of now. Money (cost per serving, meal cost, the fund) is null without Kitchen.Costing.View; the fund is the default
-/// production fund (production settings). Produced servings are the runs' servings by their end time.</summary>
-internal sealed class GetKitchenHomeHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider time,
-    IKitchenFundReader funds, IKitchenExtraSettingsReader settings) : IQueryHandler<GetKitchenHomeQuery, KitchenHome>
+internal sealed class GetKitchenHomeValidator : AbstractValidator<GetKitchenHomeQuery>
 {
-    private const int CostWeeks = 8;
-    private const int SpendAverageDays = 14;
+    public GetKitchenHomeValidator()
+    {
+        RuleFor(x => x.GroupBy).Must(g => g is null || KitchenHomePeriod.Units.Contains(g))
+            .WithMessage("التجميع يجب أن يكون يومًا أو أسبوعًا أو شهرًا أو سنة.");
+        RuleFor(x => x).Must(x => x.From is null || x.To is null || x.From <= x.To)
+            .WithMessage("تاريخ البداية يجب ألا يكون بعد تاريخ النهاية.");
+        RuleFor(x => x).Must(x => x.From is null || x.To is null || x.To.Value.DayNumber - x.From.Value.DayNumber < KitchenHomePeriod.MaxDays)
+            .WithMessage("الفترة لا تزيد عن 3 سنوات.");
+    }
+}
+
+/// <summary>KL-A4 (2026-12-05): <c>GET /api/kitchen/home?from&amp;to&amp;groupBy</c> - the kitchen home on one period, every production
+/// line (no warehouse, no kitchen, no fund). Every meal cost goes through <see cref="LineOtherCosts.BatchUnitCost"/> (materials +
+/// extras + other costs); the "today" figures compare with the same weekday a week earlier through the same daily maps. Set-based:
+/// a fixed number of queries whatever the period.</summary>
+internal sealed class GetKitchenHomeHandler(
+    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider time, IKitchenExtraSettingsReader settings)
+    : IQueryHandler<GetKitchenHomeQuery, KitchenHome>
+{
+    private const int MaxLineRows = 500;
+    private const int MaxWarnings = 5;
 
     public async Task<Result<KitchenHome>> HandleAsync(GetKitchenHomeQuery query, CancellationToken ct = default)
     {
-        Guid? warehouse = query.WarehouseId;
         DateOnly today = OrganizationCalendar.Today(time);
-        DateOnly date = query.Date is { } d && d < today ? d : today;
+        DateOnly to = query.To is { } t && t < today ? t : today;
+        DateOnly from = query.From is { } f ? (f > to ? to : f) : to.AddDays(-29);
+        if (to.DayNumber - from.DayNumber >= KitchenHomePeriod.MaxDays)
+        {
+            from = to.AddDays(1 - KitchenHomePeriod.MaxDays);
+        }
+
+        string groupBy = query.GroupBy ?? "week";
         DateTime now = time.GetUtcNow().UtcDateTime;
         bool cost = currentUser.HasPermission(KitchenPermissions.Costing.View);
 
-        KitchenDashboard dashboard = await KitchenDashboardBuilder.BuildAsync(db, kitchenContext, cost, warehouse, date, now, ct);
-        KitchenHomeSettings config = await settings.GetHomeAsync(ct);
-        IQueryable<Guid> lineIds = db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(l => warehouse == null || l.WarehouseId == warehouse).Select(l => l.Id);
+        int length = to.DayNumber - from.DayNumber + 1;
+        DateOnly prevFrom = from.AddDays(-length);
+        DateOnly prevTo = from.AddDays(-1);
+        DateOnly weekAgo = to.AddDays(-7);
+        DateOnly dataFrom = prevFrom < weekAgo ? prevFrom : weekAgo;
+        DateTime dataFromUtc = OrganizationCalendar.LocalDayStartUtc(dataFrom);
+        DateTime dataToUtc = OrganizationCalendar.LocalDayStartUtc(to.AddDays(1));
 
-        // The 14 days ending on the date: the chart shows the last 7, the KPIs compare with the same day a week earlier.
-        DateOnly first = date.AddDays(-13);
-        DateTime fromUtc = OrganizationCalendar.LocalDayStartUtc(first);
-        DateTime toUtc = OrganizationCalendar.LocalDayStartUtc(date.AddDays(1));
-        Dictionary<DateOnly, int> planned = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(l => (warehouse == null || l.WarehouseId == warehouse) && l.PlannedDate >= first && l.PlannedDate <= date
-                && l.Status != ProductionLineStatus.Cancelled)
+        IQueryable<ProductionLine> lines = db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking();
+
+        Dictionary<DateOnly, int> planned = await lines
+            .Where(l => l.PlannedDate >= dataFrom && l.PlannedDate <= to && l.Status != ProductionLineStatus.Cancelled)
             .GroupBy(l => l.PlannedDate).Select(g => new { g.Key, Servings = g.Sum(l => l.PlannedServings) })
             .ToDictionaryAsync(g => g.Key, g => g.Servings, ct);
+
         var runs = await db.ProductionRuns.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(r => lineIds.Contains(r.LineId) && r.EndAtUtc >= fromUtc && r.EndAtUtc < toUtc)
+            .Where(r => r.EndAtUtc >= dataFromUtc && r.EndAtUtc < dataToUtc)
             .Select(r => new { r.EndAtUtc, r.Servings }).ToListAsync(ct);
-        var produced = runs.GroupBy(r => OrganizationCalendar.ToLocalDate(r.EndAtUtc)).ToDictionary(g => g.Key, g => g.Sum(r => r.Servings));
-        var distributedRows = await db.MealTransactions.ApplyKitchenScope(db, kitchenContext)
-            .Where(t => t.TransactionType == MealTransactionType.Distributed && t.TransactionDate >= fromUtc && t.TransactionDate < toUtc
-                && db.MealBatches.Any(b => b.Id == t.MealBatchId && lineIds.Contains(b.ProductionLineId)))
-            .Select(t => new { t.TransactionDate, t.Quantity }).ToListAsync(ct);
-        var distributed = distributedRows.GroupBy(t => OrganizationCalendar.ToLocalDate(t.TransactionDate))
-            .ToDictionary(g => g.Key, g => (int)Math.Max(0, -g.Sum(t => t.Quantity)));
+        var produced = runs.GroupBy(r => OrganizationCalendar.ToLocalDate(r.EndAtUtc))
+            .ToDictionary(g => g.Key, g => g.Sum(r => r.Servings));
 
-        List<KitchenHomeDay> daily = [.. Enumerable.Range(0, 7).Select(i => date.AddDays(i - 6))
-            .Select(day => new KitchenHomeDay(day, planned.GetValueOrDefault(day), produced.GetValueOrDefault(day), distributed.GetValueOrDefault(day)))];
-        DateOnly weekAgo = date.AddDays(-7);
+        var ledger = await db.MealTransactions.ApplyKitchenScope(db, kitchenContext)
+            .Where(x => x.TransactionType == MealTransactionType.Distributed && x.TransactionDate >= dataFromUtc && x.TransactionDate < dataToUtc)
+            .Select(x => new { x.TransactionDate, x.Quantity, x.SourceDocumentType, x.SourceDocumentId }).ToListAsync(ct);
+        var ledgerByDate = ledger.Select(x => new { Date = OrganizationCalendar.ToLocalDate(x.TransactionDate), x.Quantity, x.SourceDocumentType, x.SourceDocumentId }).ToList();
+        var distributedNet = ledgerByDate.GroupBy(x => x.Date).ToDictionary(g => g.Key, g => -g.Sum(x => x.Quantity));
+        int Distributed(DateOnly a, DateOnly b) => (int)Math.Max(0, distributedNet.Where(kv => kv.Key >= a && kv.Key <= b).Sum(kv => kv.Value));
 
-        // The 30-day figure a week ago: the 30 days ending 7 days earlier.
-        DateTime prevFrom = OrganizationCalendar.LocalDayStartUtc(weekAgo.AddDays(1 - KitchenDashboardBuilder.PeriodDays));
-        DateTime prevTo = OrganizationCalendar.LocalDayStartUtc(weekAgo.AddDays(1));
-        var previousRuns = await db.ProductionRuns.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(r => lineIds.Contains(r.LineId) && r.EndAtUtc >= prevFrom && r.EndAtUtc < prevTo)
-            .GroupBy(_ => 1).Select(g => new { Servings = g.Sum(r => r.Servings), Cost = g.Sum(r => r.Cost) }).FirstOrDefaultAsync(ct);
-        int periodProduced = dashboard.ProducedLast30Days;
+        List<CostedBatch> batches = cost ? await BatchesAsync(prevFrom, to, ct) : [];
 
-        KitchenHomeKpi? costPerServing = null;
-        if (cost && dashboard.CostLast30Days is { } runCost)
+        KitchenHomeKpi? costKpi = null;
+        if (cost && CostPerServing(batches, from, to) is { } current)
         {
-            DateTime periodFrom = OrganizationCalendar.LocalDayStartUtc(date.AddDays(1 - KitchenDashboardBuilder.PeriodDays));
-            List<Guid> periodLines = await db.ProductionRuns.AsNoTracking()
-                .Where(r => lineIds.Contains(r.LineId) && r.EndAtUtc >= periodFrom && r.EndAtUtc < toUtc).Select(r => r.LineId).Distinct().ToListAsync(ct);
-            Dictionary<Guid, decimal> otherPer = await LineOtherCosts.PerProducedServingAsync(db, periodLines, ct);
-            var servingsByLine = await db.ProductionRuns.AsNoTracking()
-                .Where(r => periodLines.Contains(r.LineId) && r.EndAtUtc >= periodFrom && r.EndAtUtc < toUtc)
-                .GroupBy(r => r.LineId).Select(g => new { g.Key, Servings = g.Sum(r => r.Servings) }).ToListAsync(ct);
-            decimal other = servingsByLine.Sum(s => otherPer.GetValueOrDefault(s.Key) * s.Servings);
-            decimal? value = periodProduced > 0 ? decimal.Round((runCost + other) / periodProduced, 2) : null;
-            decimal? previous = previousRuns is { Servings: > 0 } p ? decimal.Round(p.Cost / p.Servings + (periodProduced > 0 ? other / periodProduced : 0), 2) : null;
-            costPerServing = value is { } v ? Kpi(v, previous) : null;
+            costKpi = Kpi(current, CostPerServing(batches, prevFrom, prevTo));
         }
-
-        int servingsExpiring = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(b => lineIds.Contains(b.ProductionLineId) && b.RemainingQty > 0 && b.UseByUtc > now && b.UseByUtc <= now.AddHours(24))
-            .SumAsync(b => (int?)b.RemainingQty, ct) ?? 0;
 
         KitchenHomeKpis kpis = new(
-            Kpi(dashboard.PlannedServingsToday, planned.GetValueOrDefault(weekAgo)),
-            Kpi(dashboard.ProducedToday, produced.GetValueOrDefault(weekAgo)),
-            Kpi(dashboard.DistributedServingsToday, distributed.GetValueOrDefault(weekAgo)),
-            Kpi(periodProduced, previousRuns?.Servings ?? 0),
-            costPerServing, dashboard.ServingsOnHand, dashboard.BatchesExpiringIn24h);
+            Kpi(planned.GetValueOrDefault(to), planned.GetValueOrDefault(weekAgo)),
+            Kpi(produced.GetValueOrDefault(to), produced.GetValueOrDefault(weekAgo)),
+            Kpi(Distributed(to, to), Distributed(weekAgo, weekAgo)),
+            Kpi(Sum(planned, from, to), Sum(planned, prevFrom, prevTo)),
+            Kpi(Sum(produced, from, to), Sum(produced, prevFrom, prevTo)),
+            Kpi(Distributed(from, to), Distributed(prevFrom, prevTo)),
+            costKpi);
 
-        KitchenHomeMealCost? mealCost = cost ? await MealCostAsync(lineIds, date, config.MealCostTarget, ct) : null;
-        KitchenHomeFund? fund = null;
-        if (cost && await db.ProductionSettings.AsNoTracking().Where(s => s.Id == ProductionSetting.SingletonId)
-                .Select(s => s.DefaultFundId).FirstOrDefaultAsync(ct) is { } fundId)
-        {
-            fund = await FundAsync(db, funds, fundId, date, config.FundWarnDays, ct);
-        }
+        List<KitchenHomeBucket> series = [.. KitchenHomePeriod.Buckets(from, to, groupBy).Select(b => new KitchenHomeBucket(
+            b.From, b.To, Sum(planned, b.From, b.To), Sum(produced, b.From, b.To), Distributed(b.From, b.To),
+            cost ? CostPerServing(batches, b.From, b.To) : null))];
 
-        List<KitchenHomeInsight> insights = HomeInsights.Build(kpis, mealCost, fund, dashboard.BatchesExpiringIn24h, servingsExpiring);
-        return new KitchenHome(warehouse, date, dashboard, kpis, daily, mealCost, fund, insights);
+        var byStatus = await lines.Where(l => l.PlannedDate >= from && l.PlannedDate <= to)
+            .GroupBy(l => l.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
+        List<KitchenDashboardLineCount> linesByStatus = [.. LineStatusView.Shown.Select(s => new KitchenDashboardLineCount(
+            s.ToString(), byStatus.Where(x => LineStatusView.Display(x.Key) == s).Sum(x => x.Count)))];
+
+        KitchenHomeLineCosts? lineCosts = cost ? await LineCostsAsync(lines, from, to, ct) : null;
+        KitchenHomeReadyMeals ready = await ReadyMealsAsync(now, ct);
+
+        var inPeriod = ledgerByDate.Where(x => x.Date >= from && x.Date <= to).ToList();
+        List<KitchenHomeRecipient> recipients = await RecipientsAsync(
+            [.. inPeriod.Select(x => (x.SourceDocumentType, x.SourceDocumentId, x.Quantity))], ct);
+
+        KitchenHomeSettings config = await settings.GetHomeAsync(ct);
+        List<KitchenHomeInsight> insights = HomeInsights.Build(kpis, config.MealCostTarget, ready);
+        return new KitchenHome(from, to, groupBy, kpis, linesByStatus, series, config.MealCostTarget, lineCosts, ready, recipients, insights);
     }
+
+    private static int Sum(Dictionary<DateOnly, int> map, DateOnly a, DateOnly b) => map.Where(kv => kv.Key >= a && kv.Key <= b).Sum(kv => kv.Value);
 
     private static KitchenHomeKpi Kpi(decimal value, decimal? previous) =>
         new(value, previous, previous is > 0 ? decimal.Round((value - previous.Value) * 100m / previous.Value, 1) : null);
 
-    /// <summary>The cost of one meal per week: the batches produced that week, each at its stored materials unit cost + its line's
-    /// other costs per produced serving (KMC), weighted by servings. Batches with no cost at all are left out of the average.</summary>
-    private async Task<KitchenHomeMealCost> MealCostAsync(IQueryable<Guid> lineIds, DateOnly date, decimal? target, CancellationToken ct)
+    private sealed record CostedBatch(DateOnly Date, int Qty, decimal? Unit);
+
+    /// <summary>The meal batches produced from <paramref name="a"/> to <paramref name="b"/>, each at its materials unit cost + its
+    /// line's other costs per produced serving (KMC).</summary>
+    private async Task<List<CostedBatch>> BatchesAsync(DateOnly a, DateOnly b, CancellationToken ct)
     {
-        DateOnly first = date.AddDays(-(7 * CostWeeks) + 1);
-        DateTime fromUtc = OrganizationCalendar.LocalDayStartUtc(first);
-        DateTime toUtc = OrganizationCalendar.LocalDayStartUtc(date.AddDays(1));
-        var batches = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(b => lineIds.Contains(b.ProductionLineId) && b.ProducedAtUtc >= fromUtc && b.ProducedAtUtc < toUtc)
-            .Select(b => new { b.ProducedAtUtc, b.ProducedQty, b.UnitCost, b.ProductionLineId }).ToListAsync(ct);
-        Dictionary<Guid, decimal> other = await LineOtherCosts.PerProducedServingAsync(db, [.. batches.Select(b => b.ProductionLineId).Distinct()], ct);
-
-        List<KitchenHomeCostWeek> weeks = [];
-        for (int w = 0; w < CostWeeks; w++)
-        {
-            DateOnly from = first.AddDays(7 * w);
-            DateOnly to = from.AddDays(6);
-            var inWeek = batches.Where(b => OrganizationCalendar.ToLocalDate(b.ProducedAtUtc) is var day && day >= from && day <= to)
-                .Select(b => new { b.ProducedQty, Unit = LineOtherCosts.BatchUnitCost(b.UnitCost, other.GetValueOrDefault(b.ProductionLineId)) }).ToList();
-            int costed = inWeek.Where(b => b.Unit is not null).Sum(b => b.ProducedQty);
-            decimal? perServing = costed > 0 ? decimal.Round(inWeek.Where(b => b.Unit is not null).Sum(b => b.Unit!.Value * b.ProducedQty) / costed, 2) : null;
-            weeks.Add(new KitchenHomeCostWeek(from, to, inWeek.Sum(b => b.ProducedQty), perServing));
-        }
-
-        return new KitchenHomeMealCost(weeks, target);
+        DateTime fromUtc = OrganizationCalendar.LocalDayStartUtc(a);
+        DateTime toUtc = OrganizationCalendar.LocalDayStartUtc(b.AddDays(1));
+        var rows = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
+            .Where(x => x.ProducedAtUtc >= fromUtc && x.ProducedAtUtc < toUtc)
+            .Select(x => new { x.ProducedAtUtc, x.ProducedQty, x.UnitCost, x.ProductionLineId }).ToListAsync(ct);
+        Dictionary<Guid, decimal> other = await LineOtherCosts.PerProducedServingAsync(db, [.. rows.Select(x => x.ProductionLineId).Distinct()], ct);
+        return [.. rows.Select(x => new CostedBatch(
+            OrganizationCalendar.ToLocalDate(x.ProducedAtUtc), x.ProducedQty,
+            LineOtherCosts.BatchUnitCost(x.UnitCost, other.GetValueOrDefault(x.ProductionLineId))))];
     }
 
-    /// <summary>The default production fund. Average daily spend = the last 14 days' production spending ÷ 14; days of cover = balance ÷
-    /// that average. The split covers the last 30 days.</summary>
-    internal static async Task<KitchenHomeFund?> FundAsync(
-        KitchenDbContext db, IKitchenFundReader funds, Guid fundId, DateOnly date, int warnDays, CancellationToken ct)
+    /// <summary>The cost of one meal of the batches produced in the range, weighted by servings; batches with no cost are left out.</summary>
+    private static decimal? CostPerServing(List<CostedBatch> batches, DateOnly a, DateOnly b)
     {
-        DateOnly spendFrom = date.AddDays(-29);
-        KitchenFundSnapshot? snapshot = await funds.GetFundAsync(fundId, spendFrom, date, ct);
-        if (snapshot is null)
+        List<CostedBatch> costed = [.. batches.Where(x => x.Date >= a && x.Date <= b && x.Unit is not null)];
+        int qty = costed.Sum(x => x.Qty);
+        return qty > 0 ? decimal.Round(costed.Sum(x => x.Unit!.Value * x.Qty) / qty, 2) : null;
+    }
+
+    private async Task<KitchenHomeLineCosts> LineCostsAsync(IQueryable<ProductionLine> lines, DateOnly from, DateOnly to, CancellationToken ct)
+    {
+        var rows = await lines.Where(l => l.PlannedDate >= from && l.PlannedDate <= to && l.Status != ProductionLineStatus.Cancelled)
+            .Select(l => new { l.Id, l.Number, l.NameAr, l.MealId, l.PlannedDate, l.Status, l.PlannedServings, l.ProducedServings, l.EstCost })
+            .ToListAsync(ct);
+        Dictionary<Guid, LineMoney> money = await LineMoneyReader.ReadAsync(db, [.. rows.Select(r => r.Id)], ct);
+
+        List<KitchenHomeLineCost> all = [.. rows.Select(r =>
         {
-            return null;
+            LineMoney m = money[r.Id];
+            bool done = r.ProducedServings > 0;
+            decimal materials = done ? m.Materials : r.EstCost ?? 0;
+            (decimal? perServing, bool estimated) = LineOtherCosts.PerServing(m.Materials, m.Other, r.ProducedServings, r.EstCost, r.PlannedServings);
+            return new KitchenHomeLineCost(
+                r.Id, r.Number, r.NameAr, r.PlannedDate, LineStatusView.Display(r.Status).ToString(), done ? r.ProducedServings : r.PlannedServings,
+                decimal.Round(materials, 2), decimal.Round(m.Other, 2), decimal.Round(materials + m.Other, 2), perServing, estimated);
+        })];
+
+        List<KitchenHomeLineCost> shown = [.. all.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number, StringComparer.Ordinal).Take(MaxLineRows)];
+        var mealOf = rows.Where(r => r.NameAr is null).ToDictionary(r => r.Id, r => r.MealId);
+        Dictionary<Guid, string> meals = await ReportFilters.MealNamesAsync(db, shown.Where(l => mealOf.ContainsKey(l.LineId)).Select(l => mealOf[l.LineId]), ct);
+        shown = [.. shown.Select(l => l.DisplayNameAr is null && mealOf.TryGetValue(l.LineId, out Guid meal) ? l with { DisplayNameAr = meals.GetValueOrDefault(meal) } : l)];
+
+        decimal total = all.Sum(l => l.Total);
+        int servings = all.Sum(l => l.Servings);
+        return new KitchenHomeLineCosts(shown, all.Count, total, servings, servings > 0 ? decimal.Round(total / servings, 4) : null);
+    }
+
+    private async Task<KitchenHomeReadyMeals> ReadyMealsAsync(DateTime now, CancellationToken ct)
+    {
+        var onHand = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(b => b.RemainingQty > 0)
+            .Select(b => new { b.Id, b.Number, b.MealId, b.RemainingQty, b.UseByUtc }).ToListAsync(ct);
+        var expiring = onHand.Where(b => b.UseByUtc > now && b.UseByUtc <= now.AddHours(24)).OrderBy(b => b.UseByUtc).ThenBy(b => b.Number, StringComparer.Ordinal).ToList();
+        Dictionary<Guid, string> meals = await ReportFilters.MealNamesAsync(db, expiring.Take(MaxWarnings).Select(b => b.MealId), ct);
+        int open = await db.MealDistributions.ApplyKitchenScope(kitchenContext)
+            .CountAsync(d => d.Status != MealDistributionStatus.Delivered && d.Status != MealDistributionStatus.Cancelled, ct);
+
+        return new KitchenHomeReadyMeals(
+            onHand.Where(b => b.UseByUtc > now).Sum(b => b.RemainingQty), expiring.Count, expiring.Sum(b => b.RemainingQty),
+            onHand.Where(b => b.UseByUtc <= now).Sum(b => b.RemainingQty), open,
+            [.. expiring.Take(MaxWarnings).Select(b => new KitchenHomeExpiryWarning(b.Id, b.Number, b.MealId, meals.GetValueOrDefault(b.MealId), b.RemainingQty, b.UseByUtc))]);
+    }
+
+    /// <summary>Net distributed servings by recipient group: a distribution's own ledger rows count for its mode, a waste
+    /// reclassification (a delivery shortfall) counts against the distribution it came from.</summary>
+    private async Task<List<KitchenHomeRecipient>> RecipientsAsync(List<(string? Type, Guid? Id, decimal Qty)> rows, CancellationToken ct)
+    {
+        List<Guid> wasteIds = [.. rows.Where(r => r.Type == nameof(MealWaste) && r.Id is not null).Select(r => r.Id!.Value).Distinct()];
+        Dictionary<Guid, Guid?> wasteSource = wasteIds.Count == 0 ? [] : await db.MealWaste.AsNoTracking()
+            .Where(w => wasteIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.SourceDistributionId, ct);
+
+        Guid? DistributionOf((string? Type, Guid? Id, decimal Qty) r) =>
+            r.Id is not { } id ? null
+            : r.Type == nameof(MealDistribution) ? id
+            : r.Type == nameof(MealWaste) ? wasteSource.GetValueOrDefault(id)
+            : null;
+
+        List<Guid> distributionIds = [.. rows.Select(DistributionOf).Where(id => id is not null).Select(id => id!.Value).Distinct()];
+        Dictionary<Guid, MealDistributionMode> modes = distributionIds.Count == 0 ? [] : await db.MealDistributions.AsNoTracking()
+            .Where(d => distributionIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Mode, ct);
+
+        Dictionary<string, decimal> net = new() { ["Beneficiaries"] = 0, ["Bulk"] = 0, ["Destination"] = 0, ["Sponsor"] = 0, ["Other"] = 0 };
+        foreach ((string? Type, Guid? Id, decimal Qty) r in rows)
+        {
+            string mode = DistributionOf(r) is { } d && modes.TryGetValue(d, out MealDistributionMode m) ? m.ToString() : "Other";
+            net[mode] -= r.Qty;
         }
 
-        DateOnly averageFrom = date.AddDays(-(SpendAverageDays - 1));
-        IReadOnlyList<KitchenSpendDay> spend = await funds.GetSpendAsync(snapshot.FundId, spendFrom, date, ct);
+        return [.. net.Where(kv => kv.Key != "Other" || kv.Value > 0)
+            .Select(kv => new KitchenHomeRecipient(kv.Key, KitchenLabels.Recipient(kv.Key), (int)Math.Max(0, kv.Value)))];
+    }
+}
 
-        decimal average = decimal.Round(spend.Where(x => x.Date >= averageFrom).Sum(x => x.Amount) / SpendAverageDays, 2);
-        decimal? cover = average > 0 ? decimal.Round(snapshot.Balance / average, 1) : null;
-        bool low = snapshot.Balance <= 0 || cover < warnDays;
+/// <summary>KL-A4: the home's period - the allowed units and the bars.</summary>
+internal static class KitchenHomePeriod
+{
+    public const int MaxDays = 1096;
 
-        List<Guid> costIds = [.. spend.Where(x => x.SourceKitchenCostId is not null).Select(x => x.SourceKitchenCostId!.Value).Distinct()];
-        Dictionary<Guid, string> costNames = costIds.Count == 0 ? [] : await db.LineOtherCosts.AsNoTracking()
-            .Where(c => costIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.NameAr, ct);
-        Dictionary<string, decimal> parts = new() { ["Materials"] = 0, ["Labour"] = 0, ["Gas"] = 0, ["Other"] = 0 };
-        foreach (KitchenSpendDay x in spend)
+    public static readonly string[] Units = ["day", "week", "month", "year"];
+
+    /// <summary>One bar per unit from <paramref name="from"/> to <paramref name="to"/>, the first and last clamped to the period. A week
+    /// runs Saturday to Friday.</summary>
+    public static IEnumerable<(DateOnly From, DateOnly To)> Buckets(DateOnly from, DateOnly to, string groupBy)
+    {
+        DateOnly start = from;
+        while (start <= to)
         {
-            string kind = x.Kind switch
+            DateOnly end = groupBy switch
             {
-                "Materials" => "Materials",
-                "OtherCost" when x.SourceKitchenCostId is { } id => HomeInsights.CostBucket(costNames.GetValueOrDefault(id)),
-                _ => "Other",
+                "day" => start,
+                "week" => start.AddDays(((int)DayOfWeek.Friday - (int)start.DayOfWeek + 7) % 7),
+                "month" => new DateOnly(start.Year, start.Month, 1).AddMonths(1).AddDays(-1),
+                _ => new DateOnly(start.Year, 12, 31),
             };
-            parts[kind] += x.Amount;
-        }
+            if (end > to)
+            {
+                end = to;
+            }
 
-        return new KitchenHomeFund(
-            snapshot.FundId, snapshot.FundNameAr, snapshot.Balance, snapshot.PendingExpenses, snapshot.PendingCount, average, cover, warnDays, low,
-            spendFrom, [.. parts.Select(p => new KitchenHomeSpendPart(p.Key, KitchenLabels.Spend(p.Key), decimal.Round(p.Value, 2)))]);
+            yield return (start, end);
+            start = end.AddDays(1);
+        }
     }
 }
 
@@ -187,41 +263,20 @@ internal static class HomeInsights
 {
     private const decimal ProductionChangePercent = 20;
 
-    private static readonly string[] LabourWords = ["عمال", "أجر", "أجور", "عمالة", "رواتب"];
-
-    /// <summary>A kitchen «تكلفة أخرى» goes to a spend bucket by its name: labour words → Labour, «غاز» → Gas, else Other.</summary>
-    public static string CostBucket(string? name) =>
-        name is null ? "Other"
-        : LabourWords.Any(w => name.Contains(w, StringComparison.Ordinal)) ? "Labour"
-        : name.Contains("غاز", StringComparison.Ordinal) ? "Gas"
-        : "Other";
-
-    public static List<KitchenHomeInsight> Build(
-        KitchenHomeKpis kpis, KitchenHomeMealCost? mealCost, KitchenHomeFund? fund, int batchesExpiring, int servingsExpiring)
+    public static List<KitchenHomeInsight> Build(KitchenHomeKpis kpis, decimal? target, KitchenHomeReadyMeals ready)
     {
         List<KitchenHomeInsight> all = [];
-        if (fund is not null)
+        if (ready.BatchesExpiring > 0)
         {
-            if (fund.Balance <= 0)
-            {
-                all.Add(new("FundEmpty", "Danger", string.Format(CultureInfo.InvariantCulture, KitchenLabels.InsightFundEmpty, N(fund.Balance)), "fund"));
-            }
-            else if (fund.Low && fund.DaysOfCover is { } cover)
-            {
-                all.Add(new("FundLow", "Danger", string.Format(CultureInfo.InvariantCulture, KitchenLabels.InsightFundLow, N(cover), fund.WarnDays), "fund"));
-            }
+            all.Add(new("Expiring", "Warning", string.Format(CultureInfo.InvariantCulture, KitchenLabels.InsightExpiring, ready.BatchesExpiring, ready.ServingsExpiring), "meals"));
         }
 
-        if (batchesExpiring > 0)
+        if (target is > 0 && kpis.CostPerServing?.Value is { } period)
         {
-            all.Add(new("Expiring", "Warning", string.Format(CultureInfo.InvariantCulture, KitchenLabels.InsightExpiring, batchesExpiring, servingsExpiring), "meals"));
-        }
-
-        if (mealCost is { Target: { } target } && target > 0 && mealCost.Weeks.Count > 0 && mealCost.Weeks[^1].CostPerServing is { } week)
-        {
-            all.Add(week > target
-                ? new("CostAbove", "Warning", string.Format(CultureInfo.InvariantCulture, KitchenLabels.InsightCostAbove, N(week), N(target), N(decimal.Round((week - target) * 100 / target, 1))), "costs")
-                : new("CostBelow", "Good", string.Format(CultureInfo.InvariantCulture, KitchenLabels.InsightCostBelow, N(week), N(target)), "costs"));
+            decimal t = target.Value;
+            all.Add(period > t
+                ? new("CostAbove", "Warning", string.Format(CultureInfo.InvariantCulture, KitchenLabels.InsightCostAbove, N(period), N(t), N(decimal.Round((period - t) * 100 / t, 1))), "costs")
+                : new("CostBelow", "Good", string.Format(CultureInfo.InvariantCulture, KitchenLabels.InsightCostBelow, N(period), N(t)), "costs"));
         }
 
         if (kpis.ProducedToday.ChangePercent is { } change)

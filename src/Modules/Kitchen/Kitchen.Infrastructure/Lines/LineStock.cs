@@ -25,9 +25,9 @@ internal static class LineStock
 {
     /// <summary>Per item: what the line retains (0 without a line) and the store's shared stock.</summary>
     public static async Task<Dictionary<Guid, (decimal Retained, decimal Shared)>> AvailableAsync(
-        KitchenDbContext db, IKitchenStockPosting stock, Guid storeWarehouseId, Guid? lineId, CancellationToken ct)
+        KitchenDbContext db, IKitchenStockPosting stock, Guid warehouseId, Guid? lineId, CancellationToken ct)
     {
-        Dictionary<Guid, decimal> shared = await LineMaterials.SharedAsync(db, stock, storeWarehouseId, ct);
+        Dictionary<Guid, decimal> shared = await LineMaterials.SharedAsync(db, stock, warehouseId, ct);
         Dictionary<Guid, decimal> retained = lineId is { } l
             ? (await LineMaterials.BalancesAsync(db, [l], ct)).ToDictionary(b => b.ItemId, b => Math.Max(0, b.Retained))
             : [];
@@ -37,14 +37,14 @@ internal static class LineStock
     /// <summary>Checks every item first (all or nothing), then posts the SI (consumed) and the SA (wasted) and stages the movements.
     /// <paramref name="sharedOnly"/>: a general document (no line) - the shared stock is the only source.</summary>
     public static async Task<Result<LineTakeResult>> TakeAsync(
-        KitchenDbContext db, IKitchenStockPosting stock, Guid storeWarehouseId, ProductionLine? line, IReadOnlyList<LineTake> takes,
+        KitchenDbContext db, IKitchenStockPosting stock, Guid warehouseId, ProductionLine? line, IReadOnlyList<LineTake> takes,
         string wasteReason, KitchenDocRef reference, string sourceType, Guid sourceId, DateTime nowUtc, CancellationToken ct)
     {
         // KV2-RV (19): quantities are the store's precision (3 dp) before anything is checked or posted; a line that rounds to
         // nothing moves nothing.
         takes = [.. takes.Select(t => t with { Consumed = Math.Round(t.Consumed, 3, MidpointRounding.AwayFromZero), Wasted = Math.Round(t.Wasted, 3, MidpointRounding.AwayFromZero) })
             .Where(t => t.Consumed > 0 || t.Wasted > 0)];
-        Dictionary<Guid, (decimal Retained, decimal Shared)> available = await AvailableAsync(db, stock, storeWarehouseId, line?.Id, ct);
+        Dictionary<Guid, (decimal Retained, decimal Shared)> available = await AvailableAsync(db, stock, warehouseId, line?.Id, ct);
         var names = (await stock.GetItemsAsync([.. takes.Select(t => t.ItemId)], ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
         Dictionary<Guid, decimal> fromShared = [];
         foreach (LineTake t in takes)
@@ -63,7 +63,7 @@ internal static class LineStock
         List<KitchenStockLine> consumed = [.. takes.Where(t => t.Consumed > 0).Select(t => new KitchenStockLine(t.ItemId, t.Consumed))];
         if (consumed.Count > 0)
         {
-            issue = await stock.PostConsumptionAsync(db, storeWarehouseId, consumed, reference, ct);
+            issue = await stock.PostConsumptionAsync(db, warehouseId, consumed, reference, ct);
             if (issue.IsFailure)
             {
                 return issue.Error;
@@ -74,7 +74,7 @@ internal static class LineStock
         List<KitchenStockLine> wasted = [.. takes.Where(t => t.Wasted > 0).Select(t => new KitchenStockLine(t.ItemId, t.Wasted))];
         if (wasted.Count > 0)
         {
-            waste = await stock.PostWasteAsync(db, storeWarehouseId, wasted, wasteReason, reference with { ExternalRefType = reference.ExternalRefType + "Waste" }, ct);
+            waste = await stock.PostWasteAsync(db, warehouseId, wasted, wasteReason, reference with { ExternalRefType = reference.ExternalRefType + "Waste" }, ct);
             if (waste.IsFailure)
             {
                 return waste.Error;

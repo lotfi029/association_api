@@ -20459,3 +20459,37 @@ repos; release API and web together.
 - Proofs: runner `kv2 msp` 6/6 (after restart); kh 6/6, kpw 5/5, koc 7/7, kn 4/4, kd 3/3, kr 3/3, kw 1/1, rv 4/4, kz 1/1,
   k3 8/8, k4 10/10. Build `-warnaserror`, format check, resx check (0 missing), check-ledgers OK.
 - Not done here: closing the «شهر 10» season (ended 31/10, still Active) is the owner's decision.
+
+## KL — the combined kitchen plan: extras, line card, PO request, home by period, kitchen warehouses (2026-12-05)
+
+Owner plan https://claude.ai/artifact/UJwQvV53txMHnHrZKAWETQ, approved 2026-12-05 (Q1-Q12). Branch `claude/project-thread-pbd2iv`
+in both repos; release API and web together. **Take a `pg_dump` before deploying** (A1 deletes extras approval data; A6 moves
+the hidden store's stock).
+- **A1 (`0db77ab`):** extras need no approval - added straight onto the line, editable / removable until «تم الإنتاج».
+  `Kitchen.Extras.Approve` removed (`Seed.ExtrasApproveCleanupV1`); migration `KLExtrasNoApproval` deletes pending / rejected
+  extras, their history and the two approval settings (owner-directed BR-007 exception; approved extras kept).
+- **A2 (`48f397c`):** line card estimated / current / actual cost, units and display status, line notes (`KLLineNotes`),
+  add-line preview.
+- **A3 (`342ef9d`):** the line PO request (items in any unit, supplier, notes; no sponsor) and the kitchen's
+  «أُرسل للاعتماد» mark.
+- **A4 (`71a46a8`):** `GET /api/kitchen/home?from&to&groupBy` (≤ 3 years), no warehouse / fund / season; `Kitchen.FundWarnDays`
+  retired. Proofs KL.4, KL.5.
+- **A6 - kitchen warehouses, keepers removed:**
+  - «مخازن المطبخ» (`kit.KitchenWarehouses`, migration `KLA6KitchenWarehouses`): any warehouse can be listed, one default; a
+    line's warehouse must be listed (409 `KitchenWarehouse.NotOnList`), twice → 409 `AlreadyListed`, in use → 409 `InUse`.
+  - A line draws on its own warehouse's shared stock (balance − what lines retain there); nothing moves at approval. A line
+    PO lands in the line's warehouse (409 `Supply.PurchaseWarehouseMismatch`). A document with no line uses the default.
+  - Keepers removed: the keeper routes answer 410; `Inventory.Warehouses.AssignKeeper`, `Inventory.Warehouses.OperateAll`,
+    `Inventory.Stock.ViewAllWarehouses` deleted from every permission table by `Seed.WarehouseKeepersCleanupV1`; any inventory
+    permission covers every warehouse. `inv.WarehouseKeepers` stays, unmapped (`KLA6UnmapWarehouseKeepers`, empty bodies).
+  - The hidden kitchen store is retired at boot (`KitchenStoreRetirement.RunAsync`): its stock transfers to the default kitchen
+    warehouse (`ExternalRefType` KitchenStoreRetire), its open POs are repointed, the store is deactivated. Dev: 13 lines'
+    stock moved, 6 POs repointed, WH-0001 inactive.
+  - Catalog **181**; Admin 181, KitchenManager 50, InventoryManager 70, Cook 24, Storekeeper 22.
+- **Proofs:** `kv2` pnk 8/8, kl 5/5, kla6 6/6 (new: Storekeeper transfers with no keeper row, removed permissions gone, list
+  rules, shared stock = balance, PO mismatch, retirement); `inv3` masters 7/7, engine 9/9, docs 5/5, lending 14/14, reports 7/7,
+  webaf 14/14, ua 11/11, rv 7/7. Fixture fixes: every warehouse body now sends `categoryId` (PNK made it required); AF-2.2
+  asserts a template is listed as stock (ITEM-ATTR). Retired as R_KEEP (keeper scope no longer exists): inv3-docs P3.13,
+  inv3-webaf AF-4.1, rv3 6/10, rvf 4.4.
+- **Known break, not fixed here:** `proofs/run.mjs`'s shared fixture still posts `/api/kitchens` (410 since PNK), so the older
+  `proofs` runners (rv3 and others) can't start. Pre-existing; needs a fixture rewrite.

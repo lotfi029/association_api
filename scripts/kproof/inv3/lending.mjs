@@ -24,7 +24,7 @@ export default async function lending(admin) {
   const t = tag();
   const piece = await unit(admin, 'قطعة', 'pc', false);
   const g = await group(admin, 'أجهزة تعويضية');
-  const wh = async (code, name) => (await api('POST', '/api/inventory/warehouses', admin, { code: `${code}-${t}`, nameAr: `${name} ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF INV3' })).id;
+  const wh = async (code, name) => (await api('POST', '/api/inventory/warehouses', admin, { code: `${code}-${t}`, nameAr: `${name} ${t}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF INV3' })).id;
   const main = await wh('KP4-M', 'KPROOF مخزن رئيسي');
   const branch = await wh('KP4-B', 'KPROOF فرع');
   const donor = await supplier(admin, false);

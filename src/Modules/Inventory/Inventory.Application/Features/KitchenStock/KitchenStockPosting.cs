@@ -15,6 +15,7 @@ using Inventory.Domain.Errors;
 using Inventory.Domain.Items;
 using Inventory.Domain.Lookups;
 using Inventory.Domain.Stock;
+using Inventory.Domain.Warehouses;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Items;
 using Inventory.Infrastructure.Stock;
@@ -76,6 +77,31 @@ internal sealed class KitchenStockPosting(
             .FirstOrDefaultAsync(ct);
 #pragma warning restore AMS0002
 
+#pragma warning disable AMS0002 // a system step at boot on the one hidden store - see the class doc comment
+    public async Task<Result<int>> RetireStoreAsync(DbContext caller, Guid storeWarehouseId, Guid targetWarehouseId, CancellationToken ct = default)
+    {
+        _caller ??= caller;
+        await using InventoryDbContext db = KitchenInventoryScope.Open(services, caller);
+        Warehouse? store = await db.Warehouses.FirstOrDefaultAsync(w => w.Id == storeWarehouseId && w.IsKitchenStore, ct);
+        if (store is null || !await db.Warehouses.AnyAsync(w => w.Id == targetWarehouseId && w.IsActive && !w.IsKitchenStore, ct))
+        {
+            return StockErrors.KitchenReturnTargetInvalid;
+        }
+
+        PurchaseOrderStatus[] open = [PurchaseOrderStatus.Draft, PurchaseOrderStatus.Sent, PurchaseOrderStatus.PartiallyReceived, PurchaseOrderStatus.KitchenApproved];
+        List<Domain.Purchasing.PurchaseOrder> orders = await db.PurchaseOrders
+            .Where(o => o.WarehouseId == storeWarehouseId && open.Contains(o.Status)).ToListAsync(ct);
+        foreach (Domain.Purchasing.PurchaseOrder order in orders)
+        {
+            order.MoveToWarehouse(targetWarehouseId);
+        }
+
+        store.Deactivate();
+        await db.SaveChangesAsync(ct);
+        return orders.Count;
+    }
+#pragma warning restore AMS0002
+
     public Task<Result<KitchenPostedDoc>> CreateTransferRequestAsync(
         DbContext caller, Guid fromWarehouseId, Guid storeWarehouseId, IReadOnlyList<KitchenStockLine> lines, KitchenDocRef reference, CancellationToken ct = default) =>
         PostAsync(caller, DocType.StockTransfer, fromWarehouseId, storeWarehouseId, storeWarehouseId, null, lines, reference, Mode.Draft, ct);
@@ -96,11 +122,11 @@ internal sealed class KitchenStockPosting(
     public async Task<Result<KitchenPostedDoc>> PostReturnAsync(
         DbContext caller, Guid storeWarehouseId, Guid toWarehouseId, IReadOnlyList<KitchenStockLine> lines, KitchenDocRef reference, CancellationToken ct = default)
     {
-        // KZ review: the kitchen may return only to an active main warehouse - never to another kitchen's store or a warehouse
-        // that doesn't exist (the kitchen caller is granted both sides of the warehouses it names, so this is the only gate).
+        // KZ review / KL-A6: the kitchen may return only to another active warehouse that exists (the kitchen caller is granted
+        // both sides of the warehouses it names, so this is the only gate).
         var target = await ReadDb.Warehouses.AsNoTracking().Where(w => w.Id == toWarehouseId)
-            .Select(w => new { w.IsActive, w.IsKitchenStore, w.RequireReceiving }).FirstOrDefaultAsync(ct);
-        if (target is null || !target.IsActive || target.IsKitchenStore)
+            .Select(w => new { w.IsActive, w.RequireReceiving }).FirstOrDefaultAsync(ct);
+        if (target is null || !target.IsActive || toWarehouseId == storeWarehouseId)
         {
             return StockErrors.KitchenReturnTargetInvalid;
         }
@@ -160,7 +186,8 @@ internal sealed class KitchenStockPosting(
             return StockErrors.DocNotFound;
         }
 
-        if (!await db.Warehouses.AnyAsync(w => w.Id == po.WarehouseId && w.IsKitchenStore, ct)
+        // KL-A6: the Kitchen side checks the PO's warehouse is one of the kitchen warehouses; here it must still be active.
+        if (!await db.Warehouses.AnyAsync(w => w.Id == po.WarehouseId && w.IsActive, ct)
             || po.SupplierId is null || po.Status is not (PurchaseOrderStatus.Sent or PurchaseOrderStatus.PartiallyReceived))
         {
             return StockErrors.KitchenPurchaseNotReceivable;
@@ -412,7 +439,7 @@ internal sealed class KitchenStockPosting(
             ? []
             : await ReadDb.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id))
                 .Join(ReadDb.UnitsOfMeasure, i => i.StockUomId, u => u.Id,
-                    (i, u) => new KitchenItemRef(i.Id, i.Code, i.NameAr, i.StockUomId, u.AllowsFractions, i.IsTemplate, i.IsActive))
+                    (i, u) => new KitchenItemRef(i.Id, i.Code, i.NameAr, i.StockUomId, u.AllowsFractions, i.IsTemplate, i.IsActive, u.NameAr))
                 .ToListAsync(ct);
 
     public async Task<decimal?> GetConversionFactorAsync(Guid itemId, Guid uomId, CancellationToken ct = default)
@@ -562,15 +589,15 @@ internal sealed class KitchenStockPosting(
         }
 
         await using InventoryDbContext db = KitchenInventoryScope.Open(services, caller);
-        // KV2-RV (28): the caller is granted both sides of the warehouses it names, so the contract checks them itself - the store
-        // is the referenced kitchen's own, and a transfer into it comes from an active main warehouse.
-        if (!await db.Warehouses.AnyAsync(w => w.Id == storeWarehouseId && w.IsKitchenStore, ct))
+        // KV2-RV (28) / KL-A6: the caller is granted both sides of the warehouses it names, so the contract checks them itself -
+        // the line's warehouse exists and is active, and a transfer into it comes from another active warehouse.
+        if (!await db.Warehouses.AnyAsync(w => w.Id == storeWarehouseId && w.IsActive, ct))
         {
             return StockErrors.KitchenStoreMismatch;
         }
 
         if (type == DocType.StockTransfer && target == storeWarehouseId
-            && !await db.Warehouses.AnyAsync(w => w.Id == source && w.IsActive && !w.IsKitchenStore, ct))
+            && (source == storeWarehouseId || !await db.Warehouses.AnyAsync(w => w.Id == source && w.IsActive, ct)))
         {
             return StockErrors.KitchenTransferSourceInvalid;
         }
@@ -694,8 +721,6 @@ internal sealed class KitchenCallerWarehouses(IReadOnlyCollection<Guid> warehous
     public bool CanOperateAllWarehouses => false;
 
     public IReadOnlyCollection<Guid> ScopedWarehouseIds => KeptWarehouseIds;
-
-    public IReadOnlyCollection<Guid> KitchenSideOperableStoreIds => KeptWarehouseIds;
 }
 
 /// <summary>V6: the kitchen caller as an Inventory user - its own identity, plus the adjustment approval a kitchen waste

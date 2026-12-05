@@ -22,10 +22,9 @@ namespace Kitchen.Application.Features.Production;
 /// <list type="bullet">
 /// <item>The line needs a fund and a warehouse (409 <c>Line.SourcesRequired</c>).</item>
 /// <item>Its ingredients are copied from the recipe version in stock units and the version is frozen (RC-4).</item>
-/// <item>The estimated cost is frozen at the kitchen store's rate, else the estimate (<see cref="LineMaterialsPlanner.PricesAsync"/>).</item>
-/// <item>D6: the kitchen store's free extra is given first (first approved, first served, <see cref="LineReadiness.AllocateAsync"/>);
-/// what is still missing is taken from the line's own warehouse by one transfer into the store, attributed to the line
-/// (<c>Received</c> movements). The rest is to buy (a PO from the line, D8).</item>
+/// <item>The estimated cost is frozen at the line warehouse's rate, else the estimate (<see cref="LineMaterialsPlanner.PricesAsync"/>).</item>
+/// <item>KL-A6 (Q10): no stock moves at approval. The line draws on its own warehouse's shared stock (first approved, first
+/// served, <see cref="LineReadiness.AllocateAsync"/>); the rest is to buy (a PO from the line, D8).</item>
 /// </list>
 /// Lock order: the readiness lock → the recipe version row → the writes.
 /// </summary>
@@ -54,12 +53,6 @@ internal sealed class ApproveProductionLineHandler(
             return LineErrors.SourcesRequired;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
-        if (store is null)
-        {
-            return SupplyErrors.StoreMissing;
-        }
-
         // KV2-RV (26): the version is locked before its ingredients are copied (an edit holds the same row).
         await db.Database.SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM kit.\"RecipeVersions\" WHERE \"Id\" = {line.RecipeVersionId} FOR UPDATE").ToListAsync(ct);
         RecipeVersion? version = await db.RecipeVersions.FirstOrDefaultAsync(v => v.Id == line.RecipeVersionId, ct);
@@ -75,7 +68,7 @@ internal sealed class ApproveProductionLineHandler(
         }
 
         Dictionary<Guid, (decimal? Price, string Source)> prices = await LineMaterialsPlanner.PricesAsync(
-            stock, estimator, store.WarehouseId, [.. rows.Select(i => i.ItemId).Distinct()], ct);
+            stock, estimator, line.WarehouseId.Value, [.. rows.Select(i => i.ItemId).Distinct()], ct);
         DateTime now = time.GetUtcNow().UtcDateTime;
         DateOnly today = OrganizationCalendar.Today(time);
 
@@ -108,14 +101,6 @@ internal sealed class ApproveProductionLineHandler(
         }
 
         await db.SaveChangesAsync(ct);
-
-        // D6: what the kitchen store's extra doesn't cover comes from the line's warehouse (as much as it holds).
-        Result taken = await LineWarehouseTake.TakeMissingAsync(db, stock, purchaseOrders, line, store.WarehouseId, ApprovalRefType, line.Id, now, ct);
-        if (taken.IsFailure)
-        {
-            return taken.Error;
-        }
-
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         if (line.Status == ProductionLineStatus.Ready)
         {

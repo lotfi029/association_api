@@ -18,13 +18,13 @@ internal sealed class ProductionExtraConfiguration : IEntityTypeConfiguration<Pr
             t.HasCheckConstraint("CK_ProductionExtras_Kind", "\"Kind\" BETWEEN 1 AND 2");
             t.HasCheckConstraint("CK_ProductionExtras_ReasonCategory", "\"ReasonCategory\" BETWEEN 1 AND 5");
             t.HasCheckConstraint("CK_ProductionExtras_Charge", "\"Charge\" BETWEEN 1 AND 2");
-            t.HasCheckConstraint("CK_ProductionExtras_Status", "\"Status\" BETWEEN 1 AND 4");
+            t.HasCheckConstraint("CK_ProductionExtras_Status", "\"Status\" IN (2, 4)");
             t.HasCheckConstraint("CK_ProductionExtras_SourceStatus", "\"SourceStatus\" IS NULL OR \"SourceStatus\" BETWEEN 1 AND 3");
             t.HasCheckConstraint("CK_ProductionExtras_Quantity", "\"Quantity\" > 0");
             t.HasCheckConstraint("CK_ProductionExtras_Split",
                 "\"FromKitchenQty\" >= 0 AND \"FromStoreQty\" >= 0 AND \"ToPurchaseQty\" >= 0 "
                 + "AND \"FromKitchenQty\" + \"FromStoreQty\" + \"ToPurchaseQty\" = \"Quantity\"");
-            t.HasCheckConstraint("CK_ProductionExtras_ReasonText", "char_length(btrim(\"ReasonText\")) BETWEEN 3 AND 500");
+            t.HasCheckConstraint("CK_ProductionExtras_ReasonText", "\"ReasonText\" IS NULL OR char_length(btrim(\"ReasonText\")) BETWEEN 3 AND 500");
         });
         builder.ConfigureEntityConventions();
 
@@ -36,8 +36,7 @@ internal sealed class ProductionExtraConfiguration : IEntityTypeConfiguration<Pr
         builder.Property(e => e.Charge).HasConversion<byte>();
         builder.Property(e => e.Status).HasConversion<byte>();
         builder.Property(e => e.SourceStatus).HasConversion<byte?>();
-        builder.Property(e => e.ReasonText).HasMaxLength(ProductionExtra.ReasonTextMax).IsRequired();
-        builder.Property(e => e.DecisionNote).HasMaxLength(500);
+        builder.Property(e => e.ReasonText).HasMaxLength(ProductionExtra.ReasonTextMax);
 
         builder.Property(e => e.Quantity).HasPrecision(18, 3);
         builder.Property(e => e.FromKitchenQty).HasPrecision(18, 3);

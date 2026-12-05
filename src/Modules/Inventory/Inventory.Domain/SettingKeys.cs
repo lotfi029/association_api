@@ -14,25 +14,18 @@ internal static class SettingKeys
     /// <summary>RVF-LOW (A7): seeded once but read by nothing - <see cref="DefaultWarehouseId"/> and
     /// <see cref="TransactionRetentionYears"/>. Their rows stay (BR-007); the settings list leaves them out and an update
     /// answers 404, so nobody tunes a value that changes nothing. Fresh databases no longer seed them.</summary>
-    public static readonly IReadOnlySet<string> Unused = new HashSet<string>(StringComparer.Ordinal) { DefaultWarehouseId, TransactionRetentionYears, ExpiryWarningDays }; // INV3 P5: ExpiryWarningDays - no expiry in V3
+    public static readonly IReadOnlySet<string> Unused = new HashSet<string>(StringComparer.Ordinal) { DefaultWarehouseId, TransactionRetentionYears, ExpiryWarningDays, KitchenFundWarnDays, KitchenStoreManagedFrom }; // INV3 P5: ExpiryWarningDays - no expiry in V3; KL (2026-12-05): KitchenFundWarnDays - no fund panel on the kitchen home
 
-    /// <summary>KS-A1 (S6/D2): <c>Kitchen</c> (default) | <c>Inventory</c> | <c>Both</c> - which module
-    /// may operate the kitchen stores. Category <c>Kitchen</c>.</summary>
+    /// <summary>KS-A1 (S6/D2), retired by KL-A6 (2026-12-05): the managed-from mode is gone with the hidden
+    /// kitchen store. In <see cref="Unused"/>; its row stays (BR-007).</summary>
     public const string KitchenStoreManagedFrom = "Inventory.KitchenStoreManagedFrom";
-
-    /// <summary>KX (FR-017.7, X-D2/X-D14): an extra material above this value (EGP) needs approval. Category
-    /// <c>Kitchen</c>; a decimal ≥ 0.</summary>
-    public const string KitchenExtraApprovalLimit = "Kitchen.ExtraApprovalLimit";
-
-    /// <summary>KX: ... or above this percentage of the order's planned material cost. Category <c>Kitchen</c>; 0..100.</summary>
-    public const string KitchenExtraApprovalPercent = "Kitchen.ExtraApprovalPercent";
 
     /// <summary>KH (kitchen home): the target cost per serving (EGP) the dashboard compares against. Category
     /// <c>Kitchen</c>; <c>(none)</c> (no target) or a decimal 0..1e9.</summary>
     public const string KitchenMealCostTarget = "Kitchen.MealCostTarget";
 
-    /// <summary>KH: the kitchen fund is «low» when its balance covers fewer than this many days of average spend.
-    /// Category <c>Kitchen</c>; 1..365.</summary>
+    /// <summary>KH: the kitchen fund warning in days. Retired by KL (2026-12-05: no fund panel on the kitchen home) - listed in
+    /// <see cref="Unused"/>; its row stays (BR-007), fresh databases no longer seed it.</summary>
     public const string KitchenFundWarnDays = "Kitchen.FundWarnDays";
 
     /// <summary>LR (D8): a Fixed lending's default period in days (a product's <c>DefaultLoanDays</c> overrides it). Category

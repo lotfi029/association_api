@@ -21,7 +21,6 @@ internal static class LineErrors
     public static readonly Error PlanMismatch = Error.Conflict("Line.PlanMismatch", "The operational plan belongs to another meal or season, or is not open.");
     public static readonly Error HasRuns = Error.Conflict("Line.HasRuns", "The line already has confirmed runs.");
     public static readonly Error CloseReasonRequired = Error.BadRequest("Line.CloseReasonRequired", "A reason is required to close a line short.");
-    public static readonly Error ExtrasPending = Error.Conflict("Line.ExtrasPending", "An extra of this line is still waiting for approval.");
     public static readonly Error NotApproved = Error.Conflict("Line.NotApproved", "Approve the production line first.");
     public static readonly Error NotReady = Error.Conflict("Line.NotReady", "Only a line ready for production can start production.");
     public static readonly Error NotInProduction = Error.Conflict("Line.NotInProduction", "Press «إنتاج» before finishing production.");
@@ -31,6 +30,7 @@ internal static class LineErrors
     public static readonly Error SourcesRequired = Error.Conflict("Line.SourcesRequired", "Choose the line's fund and warehouse before approving it.");
     public static readonly Error FundInvalid = Error.Conflict("Line.FundInvalid", "The chosen fund doesn't exist or is inactive.");
     public static readonly Error WarehouseInvalid = Error.Conflict("Line.WarehouseInvalid", "The chosen warehouse doesn't exist or is inactive.");
+    public static readonly Error WarehouseLocked = Error.Conflict("Line.WarehouseLocked", "The warehouse is fixed once the line is approved.");
     public static readonly Error SourcesLocked = Error.Conflict("Line.SourcesLocked", "The fund and the warehouse are fixed once production starts.");
     public static readonly Error ReturnExceedsLeft = Error.Conflict("Line.ReturnExceedsLeft", "You can return at most {1} of {0}.");
 }
@@ -77,9 +77,9 @@ internal static class ProductionRequestErrors
 internal static class SupplyErrors
 {
     public static readonly Error SourceRequired = Error.BadRequest("Supply.SourceRequired", "Choose the warehouse to request from.");
-    public static readonly Error SourceIsStore = Error.Conflict("Supply.SourceIsStore", "Request from a main warehouse, not the kitchen store.");
+    public static readonly Error SourceIsStore = Error.Conflict("Supply.SourceIsStore", "Request from another warehouse, not the line's own.");
     public static readonly Error NothingToRequest = Error.Conflict("Supply.NothingToRequest", "Nothing is missing for this line.");
-    public static readonly Error StoreMissing = Error.Conflict("KitchenStock.StoreMissing", "The kitchen has no kitchen store warehouse.");
+    public static readonly Error StoreMissing = Error.Conflict("KitchenStock.StoreMissing", "No default kitchen warehouse is set; choose one in the kitchen warehouses list.");
     public static readonly Error TransferNotFound = Error.NotFound("Supply.TransferNotFound", "Kitchen transfer not found.");
     public static readonly Error PurchaseOrderNotFound = Error.NotFound("Supply.PurchaseOrderNotFound", "Purchase order not found, or it is not for one of your kitchens.");
     public static readonly Error NothingToBuy = Error.Conflict("Supply.NothingToBuy", "Nothing is left to buy for the chosen lines.");
@@ -87,6 +87,11 @@ internal static class SupplyErrors
         "Supply.PurchaseOrderNotDraft", "Lines can be added only to a draft purchase order into this kitchen's store.");
     public static readonly Error SupplierInvalid = Error.Conflict("Supply.SupplierInvalid", "Choose an active supplier.");
     public static readonly Error LineNotPurchasable = Error.Conflict("Supply.LineNotPurchasable", "Only an approved line waiting for materials can be bought for.");
+    public static readonly Error PurchaseWarehouseMismatch = Error.Conflict(
+        "Supply.PurchaseWarehouseMismatch", "A purchase order goes to the lines' own warehouse; pick lines of one warehouse.");
+    public static readonly Error PurchaseItemInvalid = Error.BadRequest(
+        "Supply.PurchaseItemInvalid", "An item on the purchase order is missing or inactive, its unit can't be converted, or its quantity is not above zero.");
+    public static readonly Error PurchaseItemLineInvalid = Error.BadRequest("Supply.PurchaseItemLineInvalid", "An item names a production line that isn't one of the chosen lines.");
     public static readonly Error PurchaseFileTooLarge = Error.BadRequest("Supply.PurchaseFileTooLarge", "The receipt file is larger than 10 MB.");
 }
 
@@ -137,4 +142,14 @@ internal static class KitchenReportErrors
 {
     public static readonly Error ExportNotPermitted = Error.Forbidden("Report.ExportNotPermitted", "You do not hold permission to export this report.");
     public static readonly Error FormatInvalid = Error.BadRequest("Report.FormatInvalid", "The format must be json or csv.");
+}
+
+/// <summary>KL-A6: «مخازن المطبخ».</summary>
+internal static class KitchenWarehouseErrors
+{
+    public static readonly Error NotFound = Error.NotFound("KitchenWarehouse.NotFound", "The warehouse is not on the kitchen's warehouse list.");
+    public static readonly Error WarehouseInvalid = Error.Conflict("KitchenWarehouse.WarehouseInvalid", "The warehouse doesn't exist or is inactive.");
+    public static readonly Error AlreadyListed = Error.Conflict("KitchenWarehouse.AlreadyListed", "The warehouse is already on the kitchen's warehouse list.");
+    public static readonly Error InUse = Error.Conflict("KitchenWarehouse.InUse", "Open production lines use this warehouse: {0}. Close or move them first.");
+    public static readonly Error NotOnList = Error.Conflict("KitchenWarehouse.NotOnList", "Choose one of the kitchen's warehouses («مخازن المطبخ»).");
 }

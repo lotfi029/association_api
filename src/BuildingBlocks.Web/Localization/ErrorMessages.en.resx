@@ -1237,6 +1237,9 @@
   <data name="Extra.RejectNoteRequired" xml:space="preserve">
     <value>Write the reason for rejecting the extra.</value>
   </data>
+  <data name="Extra.AlreadyProduced" xml:space="preserve">
+    <value>The line has already produced this extra; it can't be changed or removed.</value>
+  </data>
   <data name="Extra.AlreadyInUse" xml:space="preserve">
     <value>Part of this extra has already been issued, received or consumed; it can't be cancelled.</value>
   </data>
@@ -2444,7 +2447,7 @@
     <value>Kitchen return not found.</value>
   </data>
   <data name="KitchenStock.StoreMissing" xml:space="preserve">
-    <value>The kitchen has no kitchen store warehouse.</value>
+    <value>No default kitchen warehouse is set; choose one in the kitchen warehouses list.</value>
   </data>
   <data name="Line.CloseReasonRequired" xml:space="preserve">
     <value>A reason is required to close a line short.</value>
@@ -2609,7 +2612,7 @@
     <value>Nothing is missing for this line.</value>
   </data>
   <data name="Supply.SourceIsStore" xml:space="preserve">
-    <value>Request from a main warehouse, not the kitchen store.</value>
+    <value>Request from another warehouse, not the line&apos;s own.</value>
   </data>
   <data name="Supply.SourceRequired" xml:space="preserve">
     <value>Choose the warehouse to request from.</value>
@@ -3372,5 +3375,38 @@
   </data>
   <data name="MealWaste.ReturnExceedsMoved" xml:space="preserve">
     <value>The production line does not have that many servings in warehouses to return.</value>
+  </data>
+  <data name="PurchaseOrder.NotSentForApproval" xml:space="preserve">
+    <value>The kitchen has not sent this purchase order for approval yet.</value>
+  </data>
+  <data name="PurchaseOrder.NotKitchenDraft" xml:space="preserve">
+    <value>Only a kitchen purchase order in draft can be sent for approval.</value>
+  </data>
+  <data name="Supply.PurchaseItemInvalid" xml:space="preserve">
+    <value>A purchase item is invalid: check the item, quantity, unit and price.</value>
+  </data>
+  <data name="Supply.PurchaseItemLineInvalid" xml:space="preserve">
+    <value>The production line chosen for an item is not one of this request's lines.</value>
+  </data>
+  <data name="Line.WarehouseLocked" xml:space="preserve">
+    <value>The warehouse is fixed once the line is approved.</value>
+  </data>
+  <data name="KitchenWarehouse.NotFound" xml:space="preserve">
+    <value>The warehouse is not on the kitchen's warehouse list.</value>
+  </data>
+  <data name="KitchenWarehouse.WarehouseInvalid" xml:space="preserve">
+    <value>The warehouse doesn't exist or is inactive.</value>
+  </data>
+  <data name="KitchenWarehouse.AlreadyListed" xml:space="preserve">
+    <value>The warehouse is already on the kitchen's warehouse list.</value>
+  </data>
+  <data name="KitchenWarehouse.InUse" xml:space="preserve">
+    <value>Open production lines use this warehouse: {0}. Close or move them first.</value>
+  </data>
+  <data name="KitchenWarehouse.NotOnList" xml:space="preserve">
+    <value>Choose one of the kitchen's warehouses («مخازن المطبخ»).</value>
+  </data>
+  <data name="Supply.PurchaseWarehouseMismatch" xml:space="preserve">
+    <value>A purchase order goes to the lines' own warehouse; pick lines of one warehouse.</value>
   </data>
 </root>

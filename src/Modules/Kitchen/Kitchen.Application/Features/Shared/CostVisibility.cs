@@ -58,8 +58,8 @@ internal static class CostVisibility
         NewPerServing = null,
     };
 
-    /// <summary>KXF-3 (H3) kept: an approver sees the extra's value without <c>Kitchen.Costing.View</c>.</summary>
-    public static bool ExtraMoneyVisible(ICurrentUser user) => Visible(user) || user.HasPermission(KitchenPermissions.Extras.Approve);
+    /// <summary>Plan A1: extras have no approver any more - their value follows <c>Kitchen.Costing.View</c> like every other kitchen figure.</summary>
+    public static bool ExtraMoneyVisible(ICurrentUser user) => Visible(user);
 
     public static ProductionLineCard Redact(ProductionLineCard c, bool visible) => visible ? c : c with
     {

@@ -9,15 +9,17 @@ namespace Kitchen.Contracts.Production;
 /// planned date, an optional sponsor, fund, warehouse and name. Fund and warehouse may stay empty while Draft.</summary>
 public sealed record CreateProductionLineCommand(
     Guid MealId, int Servings, DateOnly PlannedDate, Guid? RecipeVersionId, Guid? SponsorSupplierId, Guid? FundId, Guid? WarehouseId,
-    string? NameAr = null) : ICommand<Guid>;
+    string? NameAr = null, string? Notes = null) : ICommand<Guid>;
 
 /// <summary>D3: fund and warehouse change until the line is In production (409 <c>Line.SourcesLocked</c> after).</summary>
 public sealed record UpdateProductionLineCommand(
-    Guid Id, int Servings, DateOnly PlannedDate, Guid? RecipeVersionId, Guid? FundId = null, Guid? WarehouseId = null, bool SetSources = false) : ICommand;
+    Guid Id, int Servings, DateOnly PlannedDate, Guid? RecipeVersionId, Guid? FundId = null, Guid? WarehouseId = null, bool SetSources = false,
+    string? Notes = null, bool SetNotes = false) : ICommand;
 
 /// <summary><c>FundId</c>/<c>WarehouseId</c> are applied only when <c>SetSources</c> is true (older clients send neither).</summary>
 public sealed record UpdateProductionLineRequest(
-    int Servings, DateOnly PlannedDate, Guid? RecipeVersionId, Guid? FundId = null, Guid? WarehouseId = null, bool SetSources = false);
+    int Servings, DateOnly PlannedDate, Guid? RecipeVersionId, Guid? FundId = null, Guid? WarehouseId = null, bool SetSources = false,
+    string? Notes = null, bool SetNotes = false);
 
 /// <summary>Owner (2026-12-02): a line's own name, in any status; null or blank shows the meal name.</summary>
 public sealed record RenameProductionLineCommand(Guid Id, string? NameAr) : ICommand;
@@ -42,7 +44,7 @@ public sealed record ProductionLineSummary(
     Guid? SponsorSupplierId, Guid RecipeVersionId, string? RecipeVersionCode, int PlannedServings, int ProducedServings, int OpenServings,
     DateOnly PlannedDate, string Status, string? ClosedReason, decimal? EstCost, decimal? EstPerServing, DateOnly? EstReadyDate, DateTime? ApprovedAtUtc,
     int RunCount, string? NameAr = null, string? StoredStatus = null, bool IsShort = false, Guid? FundId = null, string? FundNameAr = null,
-    Guid? WarehouseId = null, string? WarehouseNameAr = null, Guid? CreatedByEmployeeId = null)
+    Guid? WarehouseId = null, string? WarehouseNameAr = null, Guid? CreatedByEmployeeId = null, string? Notes = null)
 {
     /// <summary>The line's own name, else its meal's name - what every screen shows before the number.</summary>
     public string? DisplayNameAr => NameAr ?? MealNameAr;
@@ -79,15 +81,17 @@ public sealed record ProductionLineFacets(int Total, IReadOnlyDictionary<string,
 /// <summary>K-R0 (dashboard B): the production board of one kitchen for a day. Open lines planned on or before the date plus
 /// the lines that finished that day, each in a lane, with material coverage (retained ÷ what the open servings need, the lowest
 /// ingredient, 0..100; null when the line is not approved or needs nothing); and the meal batches that expire within 24 hours.</summary>
-public sealed record GetKitchenBoardQuery(Guid? WarehouseId, DateOnly? Date) : IQuery<KitchenBoard>;
+public sealed record GetKitchenBoardQuery(DateOnly? Date, string? Search = null) : IQuery<KitchenBoard>;
 
-public sealed record KitchenBoardCard(ProductionLineSummary Line, string Lane, int? CoveragePercent, int MissingItems);
+/// <summary><see cref="Status"/> is the line's display status (Draft, AwaitingMaterials, Ready, InProduction, Produced) - the list's
+/// groups (KL-A4, Q1). <see cref="Lane"/> is the older four-lane name.</summary>
+public sealed record KitchenBoardCard(ProductionLineSummary Line, string Lane, int? CoveragePercent, int MissingItems, string Status);
 
 public sealed record KitchenBoardBatch(
     Guid Id, string Number, Guid MealId, string? MealNameAr, int Remaining, DateTime UseByUtc, decimal HoursLeft);
 
 public sealed record KitchenBoard(
-    DateOnly Date, Guid? WarehouseId, IReadOnlyList<KitchenBoardCard> Cards, IReadOnlyList<KitchenBoardBatch> ExpiringBatches,
+    DateOnly Date, IReadOnlyList<KitchenBoardCard> Cards, IReadOnlyList<KitchenBoardBatch> ExpiringBatches,
     int PlannedServings, int ProducedServings);
 
 
@@ -109,14 +113,20 @@ public sealed record GetSupplyPlanQuery(Guid LineId, Guid? SourceWarehouseId) : 
 /// <summary>D8: «أمر شراء» on approved lines - what each line still has to buy. <c>DestinationWarehouseId</c> null = the kitchen
 /// (the kitchen store); <c>FundId</c> defaults from the destination (kitchen → the first line's fund, a warehouse → its fund);
 /// <c>SupplierId</c> defaults to «الجمعية» (PO-supplier rule). <c>PurchaseOrderId</c> appends to an existing Draft PO of the same
-/// destination. One purchase-only material request per line links it to the PO. 409 <c>Supply.NothingToBuy</c>.</summary>
+/// destination. One purchase-only material request per line links it to the PO. 409 <c>Supply.NothingToBuy</c>.
+/// KL-A3: <c>Items</c>, when sent, replace the computed buys (quantity in any of the item's units, an optional unit price in that unit,
+/// the line it is for - default the first chosen line); <c>Notes</c> go on the PO; <c>SendForApproval</c> sends it to finance at once
+/// (otherwise the draft stays with the kitchen). A PO's creation date is never taken from the caller.</summary>
 public sealed record CreateLinePurchaseOrderCommand(
-    IReadOnlyList<Guid> LineIds, Guid? DestinationWarehouseId, Guid? FundId, Guid? SupplierId, Guid? PurchaseOrderId, DateOnly? RequestedDeliveryDate)
+    IReadOnlyList<Guid> LineIds, Guid? DestinationWarehouseId, Guid? FundId, Guid? SupplierId, Guid? PurchaseOrderId, DateOnly? RequestedDeliveryDate,
+    IReadOnlyList<LinePurchaseItem>? Items = null, string? Notes = null, bool SendForApproval = false)
     : ICommand<RequestPurchaseResult>;
+
+public sealed record LinePurchaseItem(Guid ItemId, decimal Quantity, Guid? UomId = null, decimal? UnitPrice = null, Guid? LineId = null);
 
 public sealed record CreateLinePurchaseOrderRequest(
     IReadOnlyList<Guid>? LineIds = null, Guid? DestinationWarehouseId = null, Guid? FundId = null, Guid? SupplierId = null, Guid? PurchaseOrderId = null,
-    DateOnly? RequestedDeliveryDate = null);
+    DateOnly? RequestedDeliveryDate = null, IReadOnlyList<LinePurchaseItem>? Items = null, string? Notes = null, bool SendForApproval = false);
 
 public sealed record RequestPurchaseLine(Guid LineId, string LineNumber, Guid ItemId, decimal Quantity);
 
@@ -172,11 +182,12 @@ public sealed record KitchenTransferItem(
     Guid DocumentId, string Number, string Status, Guid? SourceWarehouseId, Guid MaterialRequestId, string MaterialRequestNumber, Guid? LineId,
     string? LineNumber, DateTime? DispatchedAtUtc, DateTime? ReceivedAtUtc, string? ShortfallReason, IReadOnlyList<ReceivedTransferItem> Lines);
 
-/// <summary>D7 «مخزن المطبخ»: per item - the store balance, what lines hold (attributed), the free extra (shared), and in transit.</summary>
-public sealed record GetKitchenStoreQuery : IQuery<KitchenStoreView>;
+/// <summary>KL-A6 «مواد المطبخ»: per item of one kitchen warehouse (default: the list's default) - its balance, what lines hold
+/// (attributed), the free stock (shared), and in transit to it.</summary>
+public sealed record GetKitchenStoreQuery(Guid? WarehouseId = null) : IQuery<KitchenStoreView>;
 
 /// <summary>K-R3 (store A): one item's line movements in a kitchen store, newest first (at most 200).</summary>
-public sealed record GetKitchenStoreItemQuery(Guid ItemId) : IQuery<KitchenStoreItemMovements>;
+public sealed record GetKitchenStoreItemQuery(Guid ItemId, Guid? WarehouseId = null) : IQuery<KitchenStoreItemMovements>;
 
 public sealed record KitchenStoreItemMovements(Guid ItemId, string? ItemNameAr, IReadOnlyList<KitchenStoreItemMovement> Movements);
 
@@ -194,38 +205,34 @@ public sealed record KitchenStoreItem(Guid ItemId, string? ItemNameAr, decimal Q
 public sealed record PreviewProductionExtraQuery(Guid LineId, Guid ItemId, decimal Quantity) : IQuery<ProductionExtraPreview>;
 
 public sealed record ProductionExtraPreview(
-    Guid LineId, Guid ItemId, decimal Quantity, decimal? UnitValue, decimal? Value, decimal? EstCost, decimal? EstPerServing, decimal? NewPerServing,
-    bool ApprovalRequired, decimal ApprovalLimit, decimal ApprovalPercent);
+    Guid LineId, Guid ItemId, decimal Quantity, decimal? UnitValue, decimal? Value, decimal? EstCost, decimal? EstPerServing, decimal? NewPerServing);
 
+/// <summary>Plan A1: an extra goes on the line at once (no approval). Kind / reason / charge are optional: the kind defaults to
+/// RecipeIncrease when the item is already in the recipe, else OutsideRecipe; the reason to Other; the charge to Production.</summary>
 public sealed record CreateProductionExtraCommand(
-    Guid LineId, Guid ItemId, decimal Quantity, string Kind, string ReasonCategory, string ReasonText, string Charge) : ICommand<ProductionExtraCreated>;
+    Guid LineId, Guid ItemId, decimal Quantity, string? Kind, string? ReasonCategory, string? ReasonText, string? Charge) : ICommand<ProductionExtraCreated>;
 
 public sealed record ProductionExtraCreated(Guid Id, string Number, string Status);
 
-public sealed record ApproveProductionExtraCommand(Guid Id, string? Note) : ICommand;
+/// <summary>Plan A1 (Q3): change an extra's quantity and details while its line has not produced it.</summary>
+public sealed record EditProductionExtraCommand(
+    Guid Id, decimal Quantity, string? Kind, string? ReasonCategory, string? ReasonText, string? Charge) : ICommand;
 
-public sealed record RejectProductionExtraCommand(Guid Id, string? Note) : ICommand;
+public sealed record EditProductionExtraRequest(decimal Quantity, string? Kind, string? ReasonCategory, string? ReasonText, string? Charge);
 
+/// <summary>Plan A1: «حذف من البند» (the route name stays <c>cancel</c>); the reason is optional.</summary>
 public sealed record CancelProductionExtraCommand(Guid Id, string? Reason) : ICommand;
-
-public sealed record ExtraNoteRequest(string? Note);
 
 public sealed record GetProductionExtrasQuery(Guid? LineId, string? Status) : IQuery<IReadOnlyList<ProductionExtraSummary>>;
 
-/// <summary>EX-6: <see cref="SuggestRecipeUpdate"/> = the same meal and item had 3+ approved extras in the last 30 days.</summary>
+/// <summary>EX-6: <see cref="SuggestRecipeUpdate"/> = the same meal and item had 3+ extras in the last 30 days.
+/// <see cref="Editable"/> = still on the line and the line has not produced it (edit and remove allowed).</summary>
 public sealed record ProductionExtraSummary(
     Guid Id, string Number, Guid LineId, string? LineNumber, Guid MealId, string? MealNameAr, Guid ItemId, string? ItemNameAr,
-    string Kind, decimal Quantity, string ReasonCategory, string ReasonText, string Charge, decimal? EstimatedValue, bool ApprovalRequired, string Status,
-    Guid RequestedByEmployeeId, DateTime RequestedAtUtc, Guid? DecidedByEmployeeId, DateTime? DecidedAtUtc, string? DecisionNote, bool CanApprove,
-    bool SuggestRecipeUpdate, bool Cancellable);
+    string Kind, decimal Quantity, string ReasonCategory, string? ReasonText, string Charge, decimal? EstimatedValue, string Status,
+    Guid RequestedByEmployeeId, DateTime RequestedAtUtc, bool SuggestRecipeUpdate, bool Cancellable, bool Editable);
 
 public sealed record GetProductionExtraQuery(Guid Id) : IQuery<ProductionExtraSummary>;
-
-/// <summary>KW2/AF-K4: the bell badge. <see cref="PendingApproval"/> = pending extras the caller may approve (approver scope, never
-/// the caller's own); <see cref="PendingMine"/> = the caller's own pending requests in their kitchen scope.</summary>
-public sealed record ProductionExtraBadge(int PendingApproval, int PendingMine);
-
-public sealed record GetProductionExtraBadgeQuery : IQuery<ProductionExtraBadge>;
 
 // ---------------------------------------------------------------- D4: production settings
 
@@ -237,6 +244,24 @@ public sealed record GetProductionSettingsQuery : IQuery<ProductionSettings>;
 public sealed record UpdateProductionSettingsCommand(Guid? DefaultFundId, Guid? DefaultWarehouseId) : ICommand<ProductionSettings>;
 
 public sealed record UpdateProductionSettingsRequest(Guid? DefaultFundId, Guid? DefaultWarehouseId);
+
+// ---------------------------------------------------------------- KL-A6: «مخازن المطبخ»
+
+/// <summary>KL-A6: one warehouse on the kitchen's list. <c>OpenLines</c> = open production lines that use it (it can't be
+/// removed while any).</summary>
+public sealed record KitchenWarehouseItem(
+    Guid Id, Guid WarehouseId, string? WarehouseCode, string? WarehouseNameAr, bool WarehouseIsActive, bool IsDefault, int SortOrder, int OpenLines);
+
+public sealed record GetKitchenWarehousesQuery : IQuery<IReadOnlyList<KitchenWarehouseItem>>;
+
+/// <summary>Adds a warehouse (active). The first one becomes the default; <c>MakeDefault</c> makes it the default.</summary>
+public sealed record AddKitchenWarehouseCommand(Guid WarehouseId, bool MakeDefault) : ICommand<Guid>;
+
+public sealed record AddKitchenWarehouseRequest(Guid WarehouseId, bool MakeDefault = false);
+
+public sealed record RemoveKitchenWarehouseCommand(Guid Id) : ICommand;
+
+public sealed record SetDefaultKitchenWarehouseCommand(Guid Id) : ICommand;
 
 // ---------------------------------------------------------------- materials of one line
 
@@ -277,3 +302,13 @@ public sealed record GetOtherCostNamesQuery(string? Search) : IQuery<IReadOnlyLi
 public sealed record GetProductionLineNamesQuery(IReadOnlyList<Guid> Ids) : IQuery<IReadOnlyList<ProductionLineName>>;
 
 public sealed record ProductionLineName(Guid Id, string Number, string? NameAr);
+
+/// <summary>KL-A2: what a new line would need before it is added - per ingredient, in stock units, money null without Costing.View.</summary>
+public sealed record GetProductionLinePreviewQuery(Guid MealId, Guid? RecipeVersionId, int Servings, Guid? WarehouseId) : IQuery<ProductionLinePreview>;
+
+public sealed record ProductionLinePreviewItem(
+    Guid ItemId, string? ItemNameAr, string? UnitNameAr, decimal Needed, decimal InStore, decimal InWarehouse, bool Enough,
+    decimal? UnitPrice, string PriceSource, decimal? Value);
+
+public sealed record ProductionLinePreview(
+    Guid RecipeVersionId, int Servings, IReadOnlyList<ProductionLinePreviewItem> Items, bool AllEnough, decimal? EstimatedTotal, decimal? EstimatedPerServing);

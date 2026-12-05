@@ -30,9 +30,8 @@ internal enum ExtraCharge : byte
 /// Rejected and Cancelled are final. Append only.</summary>
 internal enum ExtraStatus : byte
 {
-    PendingApproval = 1,
+    // Plan A1 (2026-12-05): extras need no approval - PendingApproval (1) and Rejected (3) are gone, their rows deleted.
     Approved = 2,
-    Rejected = 3,
     Cancelled = 4,
 }
 

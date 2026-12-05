@@ -79,6 +79,10 @@ internal static partial class KitchenRoleSeeder
 
     private const string SeedMarkerV10 = "Seed.KitchenRolesV10";
 
+    /// <summary>KL (owner, 2026-12-05): an extra never needs approval - the approve permission is gone.</summary>
+    private const string ExtrasApproveCleanupMarkerV1 = "Seed.ExtrasApproveCleanupV1";
+    private static readonly string[] RemovedExtrasPermissions = [ExtrasApprove];
+
     public static async Task SeedAsync(
         HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
     {
@@ -179,6 +183,11 @@ internal static partial class KitchenRoleSeeder
         // Production without kitchens: kitchens, seasons, requests and the cascade deletes are gone - delete them everywhere, once.
         await CleanupRemovedPermissionsAsync(db, timeProvider, logger, KitchensCleanupMarkerV1, RemovedKitchenPermissions,
             "Production without kitchens: removed Kitchen.Kitchens.*, Kitchen.Seasons.*, Kitchen.Requests.Delete and Kitchen.Delete.*", ct);
+
+        // KL: extras need no approval - delete Kitchen.Extras.Approve everywhere, once (FinanceManager held it through
+        // Seed.FinanceRolesV3, which no longer names it).
+        await CleanupRemovedPermissionsAsync(db, timeProvider, logger, ExtrasApproveCleanupMarkerV1, RemovedExtrasPermissions,
+            "KL: removed Kitchen.Extras.Approve (extras need no approval)", ct);
 
         // D4: the production settings (default fund and warehouse) - KitchenManager reads and edits them, the Cook reads them
         // (a fresh KitchenManager already holds both through V1's "all Kitchen" filter).

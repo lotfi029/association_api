@@ -1249,6 +1249,9 @@
   <data name="Extra.RejectNoteRequired" xml:space="preserve">
     <value>اكتب سبب رفض المادة الإضافية.</value>
   </data>
+  <data name="Extra.AlreadyProduced" xml:space="preserve">
+    <value>تم إنتاج البند، فلا يمكن تعديل هذه المادة الإضافية أو حذفها.</value>
+  </data>
   <data name="Extra.AlreadyInUse" xml:space="preserve">
     <value>صُرف أو استُلم أو استُهلك جزء من هذه المادة الإضافية؛ لا يمكن إلغاؤها.</value>
   </data>
@@ -2456,7 +2459,7 @@
     <value>مرتجع المطبخ غير موجود.</value>
   </data>
   <data name="KitchenStock.StoreMissing" xml:space="preserve">
-    <value>لا يوجد مخزن مطبخ لهذا المطبخ.</value>
+    <value>لم يُحدَّد مخزن مطبخ افتراضي؛ اختره من «مخازن المطبخ».</value>
   </data>
   <data name="Line.CloseReasonRequired" xml:space="preserve">
     <value>سبب الإغلاق الناقص مطلوب.</value>
@@ -2621,7 +2624,7 @@
     <value>لا ينقص هذا البند شيء.</value>
   </data>
   <data name="Supply.SourceIsStore" xml:space="preserve">
-    <value>اطلب من مخزن رئيسي، لا من مخزن المطبخ.</value>
+    <value>اطلب من مخزن آخر غير مخزن البند نفسه.</value>
   </data>
   <data name="Supply.SourceRequired" xml:space="preserve">
     <value>اختر المخزن المطلوب منه.</value>
@@ -3384,5 +3387,38 @@
   </data>
   <data name="MealWaste.ReturnExceedsMoved" xml:space="preserve">
     <value>لا يوجد لدى بند الإنتاج هذا العدد من الحصص في المخازن لإرجاعه.</value>
+  </data>
+  <data name="PurchaseOrder.NotSentForApproval" xml:space="preserve">
+    <value>لم يُرسل المطبخ أمر الشراء للاعتماد بعد.</value>
+  </data>
+  <data name="PurchaseOrder.NotKitchenDraft" xml:space="preserve">
+    <value>يُرسل للاعتماد أمر شراء المطبخ وهو مسودة فقط.</value>
+  </data>
+  <data name="Supply.PurchaseItemInvalid" xml:space="preserve">
+    <value>صنف الشراء غير صالح: تأكد من الصنف والكمية والوحدة والسعر.</value>
+  </data>
+  <data name="Supply.PurchaseItemLineInvalid" xml:space="preserve">
+    <value>بند الإنتاج المختار للصنف ليس من بنود هذا الطلب.</value>
+  </data>
+  <data name="Line.WarehouseLocked" xml:space="preserve">
+    <value>لا يمكن تغيير مخزن البند بعد اعتماده.</value>
+  </data>
+  <data name="KitchenWarehouse.NotFound" xml:space="preserve">
+    <value>المخزن غير موجود في قائمة مخازن المطبخ.</value>
+  </data>
+  <data name="KitchenWarehouse.WarehouseInvalid" xml:space="preserve">
+    <value>المخزن غير موجود أو غير نشط.</value>
+  </data>
+  <data name="KitchenWarehouse.AlreadyListed" xml:space="preserve">
+    <value>المخزن موجود بالفعل في قائمة مخازن المطبخ.</value>
+  </data>
+  <data name="KitchenWarehouse.InUse" xml:space="preserve">
+    <value>بنود إنتاج مفتوحة تستخدم هذا المخزن: {0}. أغلقها أو انقلها أولًا.</value>
+  </data>
+  <data name="KitchenWarehouse.NotOnList" xml:space="preserve">
+    <value>اختر أحد مخازن المطبخ («مخازن المطبخ»).</value>
+  </data>
+  <data name="Supply.PurchaseWarehouseMismatch" xml:space="preserve">
+    <value>أمر الشراء يذهب إلى مخزن البند نفسه؛ اختر بنودًا من مخزن واحد.</value>
   </data>
 </root>

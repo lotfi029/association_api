@@ -128,7 +128,8 @@ internal static class FinanceRoleSeeder
 
     /// <summary>
     /// KX (FR-017.7, X-D4/X-D17, review C2): marker <c>Seed.FinanceRolesV3</c>, once: FinanceManager approves extra
-    /// materials above the kitchen manager's limit - <c>Kitchen.Extras.View</c> + <c>Kitchen.Extras.Approve</c>. Here and
+    /// materials above the kitchen manager's limit - <c>Kitchen.Extras.View</c> + <c>Kitchen.Extras.Approve</c>. KL (2026-12-05):
+    /// extras need no approval, so only <c>View</c> is granted now (<c>Seed.ExtrasApproveCleanupV1</c> removed Approve). Here and
     /// not in <c>KitchenRoleSeeder</c> V5: that seeder runs first (<c>HrModule</c>), before this one has created the role on
     /// a fresh database. A renamed or deleted FinanceManager is skipped. Bare strings - the documented exception
     /// (<c>Hr.Infrastructure</c> cannot reference <c>Kitchen.Contracts</c>); <c>registry.Exists</c> catches a typo.
@@ -145,7 +146,7 @@ internal static class FinanceRoleSeeder
         if (await roleManager.FindByNameAsync(FinanceRoleNames.FinanceManager) is not null)
         {
             await RoleClaimSeeder.SeedRoleAsync(
-                db, roleManager, ["Kitchen.Extras.View", "Kitchen.Extras.Approve"], FinanceRoleNames.FinanceManager, registry, ct);
+                db, roleManager, ["Kitchen.Extras.View"], FinanceRoleNames.FinanceManager, registry, ct);
         }
 
         db.Settings.Add(Setting.Seed(

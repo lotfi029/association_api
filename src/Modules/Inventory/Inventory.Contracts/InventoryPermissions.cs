@@ -4,9 +4,9 @@ namespace Inventory.Contracts;
 /// Permission constants the Inventory module owns, referenced by symbol - never as a bare string
 /// (matching `HrPermissions`' own convention). The permission string begins "Inventory." (the
 /// module's identifier). `INVENTORY-Functional-Requirements-v1.md` §15 (FR-PER-INV-001) is the
-/// source of the original 65 constants across 18 entity groups; INV-FIX-1/H2/D2 added a 66th,
-/// <see cref="Warehouses.OperateAll"/>, with no FR precedent - a post-review owner decision, not
-/// a functional requirement. Atomic - one action, one permission, no <c>Manage</c>
+/// source of the original 65 constants across 18 entity groups. KL-A6 removed
+/// <c>Warehouses.AssignKeeper</c>, <c>Warehouses.OperateAll</c> and <c>Stock.ViewAllWarehouses</c>: warehouse
+/// keepers are gone, and any holder of an inventory permission sees and manages every warehouse. Atomic - one action, one permission, no <c>Manage</c>
 /// bundles - and every non-View action is <c>ImpliedBy</c> its entity's <c>View</c> (FR-PER-INV-001)
 /// so a role granted an action is never blind to the screen it acts on.
 /// <para>
@@ -59,17 +59,6 @@ public static class InventoryPermissions
         public const string Create = "Inventory.Warehouses.Create";
         public const string Update = "Inventory.Warehouses.Update";
         public const string ChangeStatus = "Inventory.Warehouses.ChangeStatus";
-        public const string AssignKeeper = "Inventory.Warehouses.AssignKeeper";
-
-        /// <summary>INV-FIX-1/H2/D2. <see cref="Stock.ViewAllWarehouses"/> is read-only by
-        /// design - a keeper of warehouse A who is separately granted it to look at other
-        /// warehouses' stock must not thereby be able to confirm, dispatch, or otherwise write in
-        /// a warehouse they don't keep. This is the distinct cross-warehouse WRITE grant,
-        /// <c>ImpliedBy</c> <see cref="Stock.ViewAllWarehouses"/> (so a holder is never blind to
-        /// the stock they can act on) and consumed by
-        /// <c>WarehouseScopeGuard.EnsureWarehouseWritableAsync</c>, never by the read-only
-        /// <c>EnsureWarehouseInScopeAsync</c>/<c>ApplyWarehouseScope</c> gates.</summary>
-        public const string OperateAll = "Inventory.Warehouses.OperateAll";
     }
 
     /// <summary>INV2 (plan §2.7, §4): the one movement document. Granted from the old document permissions by
@@ -117,9 +106,6 @@ public static class InventoryPermissions
     {
         public const string View = "Inventory.Stock.View";
 
-        /// <summary>The all-scope permission passed to <c>ApplyWarehouseScope</c> (N2) - the
-        /// Inventory analogue of HR's view-all permission in <c>ApplyScope</c>.</summary>
-        public const string ViewAllWarehouses = "Inventory.Stock.ViewAllWarehouses";
     }
 
     /// <summary>INV3 P6: obsolete - V3 has no batches. Never renamed (permission strings are stable); hidden from the catalog,

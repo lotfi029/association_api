@@ -1628,6 +1628,12 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("SentByEmployeeId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("SentForApprovalAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("SentForApprovalByEmployeeId")
+                        .HasColumnType("uuid");
+
                     b.Property<byte>("Source")
                         .HasColumnType("smallint");
 
@@ -2019,30 +2025,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.ToTable("WarehouseCategories", "inv");
                 });
 
-            modelBuilder.Entity("Inventory.Domain.Warehouses.WarehouseKeeper", b =>
-                {
-                    b.Property<Guid>("WarehouseId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("EmployeeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateOnly>("AssignedOn")
-                        .HasColumnType("date");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("WarehouseId", "EmployeeId");
-
-                    b.HasIndex("EmployeeId");
-
-                    b.ToTable("WarehouseKeepers", "inv");
-                });
-
             modelBuilder.Entity("Inventory.Domain.Documents.StockDocument", b =>
                 {
                     b.HasOne("Inventory.Domain.Documents.StockDocument", null)
@@ -2424,15 +2406,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.HasOne("Inventory.Domain.Warehouses.WarehouseCategory", null)
                         .WithMany()
                         .HasForeignKey("CategoryId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Inventory.Domain.Warehouses.WarehouseKeeper", b =>
-                {
-                    b.HasOne("Inventory.Domain.Warehouses.Warehouse", null)
-                        .WithMany()
-                        .HasForeignKey("WarehouseId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });

@@ -1,65 +1,18 @@
-using BuildingBlocks;
 using Inventory.Contracts;
-using Kitchen.Contracts;
-using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Infrastructure.Access;
 
-/// <summary>N2. Per-request, lazy: the caller's kept warehouses are read once. KS-A1 (S7) adds the
-/// kitchen-store side: the kitchen store (the one system warehouse with <c>IsKitchenStore</c>, production without kitchens) is read once. KST (2026-12-03):
-/// kitchen staff were removed, so the kitchen side is the permission alone - <c>Kitchen.Store.View</c> sees every
-/// kitchen store, <c>Kitchen.Store.Operate</c> operates every kitchen store.</summary>
-internal sealed class WarehouseContext(InventoryDbContext db, ICurrentUser currentUser) : IWarehouseContext
+/// <summary>N2, made permission-only by KL-A6 (2026-12-05): warehouse keepers are gone, so every holder of
+/// an inventory permission sees and operates every warehouse. The route permission is the gate; this
+/// context answers "all" so every <c>ApplyWarehouseScope</c> overload passes through and every by-id gate
+/// only checks that the warehouse exists. The names stay so the AMS0002 gates keep working.</summary>
+internal sealed class WarehouseContext : IWarehouseContext
 {
-    private List<Guid>? _keptWarehouseIds;
-    private List<Guid>? _kitchenStores;
-    private List<Guid>? _scopedWarehouseIds;
-    private List<Guid>? _kitchenSideOperableStoreIds;
+    public IReadOnlyCollection<Guid> KeptWarehouseIds => [];
 
-    public IReadOnlyCollection<Guid> KeptWarehouseIds => _keptWarehouseIds ??= LoadKeptWarehouseIds();
+    public bool HasAllWarehouses => true;
 
-    public bool HasAllWarehouses => currentUser.HasPermission(InventoryPermissions.Stock.ViewAllWarehouses);
+    public bool CanOperateAllWarehouses => true;
 
-    public bool CanOperateAllWarehouses => currentUser.HasPermission(InventoryPermissions.Warehouses.OperateAll);
-
-    public IReadOnlyCollection<Guid> ScopedWarehouseIds => _scopedWarehouseIds ??= [.. KeptWarehouseIds.Union(KitchenSideViewableStoreIds())];
-
-    public IReadOnlyCollection<Guid> KitchenSideOperableStoreIds => _kitchenSideOperableStoreIds ??= LoadKitchenSideOperableStoreIds();
-
-    private List<Guid> KitchenSideViewableStoreIds()
-    {
-        if (!currentUser.HasPermission(KitchenPermissions.Store.View))
-        {
-            return [];
-        }
-
-        return [.. KitchenStores()];
-    }
-
-    private List<Guid> LoadKitchenSideOperableStoreIds()
-    {
-        if (!currentUser.HasPermission(KitchenPermissions.Store.Operate))
-        {
-            return [];
-        }
-
-        return [.. KitchenStores()];
-    }
-
-    private List<Guid> KitchenStores() => _kitchenStores ??= [.. db.Warehouses
-        .Where(w => w.IsKitchenStore)
-        .Select(w => w.Id)];
-
-    private List<Guid> LoadKeptWarehouseIds()
-    {
-        if (!Guid.TryParse(currentUser.UserId, out Guid employeeId))
-        {
-            return [];
-        }
-
-        return db.WarehouseKeepers
-            .Where(k => k.EmployeeId == employeeId)
-            .Select(k => k.WarehouseId)
-            .ToList();
-    }
+    public IReadOnlyCollection<Guid> ScopedWarehouseIds => [];
 }

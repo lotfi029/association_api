@@ -72,6 +72,10 @@ internal sealed class KitchenGoneEndpoints : IEndpoint
         ("/api/kitchen/fund", "/api/finance/reports/kitchen"),
         ("/api/kitchen/staff-dashboard", "/api/kitchen/production-lines"),
         ("/api/kitchen/staff/by-employee/{employeeId}", "/api/kitchen/production-lines"),
+        // KL (owner, 2026-12-05): an extra never needs approval - it is added, edited or removed on its line.
+        ("/api/kitchen/extras/badge", "/api/kitchen/extras"),
+        ("/api/kitchen/extras/{id}/approve", "/api/kitchen/extras/{id}"),
+        ("/api/kitchen/extras/{id}/reject", "/api/kitchen/extras/{id}/cancel"),
     ];
 
     public void MapEndpoint(IEndpointRouteBuilder app)

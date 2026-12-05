@@ -42,11 +42,6 @@ internal static class WarehouseErrors
     public static readonly Error InventoryPermissionRequired = Error.Forbidden(
         "Warehouse.InventoryPermissionRequired", "This action on this warehouse needs the inventory permission, not the kitchen-store one.");
 
-    public static Error ManagedFromOtherModule(string managingModuleKey) =>
-        Error.Forbidden("Warehouse.ManagedFromOtherModule", "This kitchen store is managed from {0}; this action is not allowed here.")
-        with
-        { Args = [managingModuleKey] };
-
     public static readonly Error CodeTaken =
         Error.Conflict("Warehouse.CodeTaken", "This warehouse code is already in use.");
 

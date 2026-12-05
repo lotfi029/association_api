@@ -47,4 +47,8 @@ internal sealed class KitchenModule : IModule
 
     public IEndpointRouteBuilder MapEndpoints(IEndpointRouteBuilder app) =>
         app.MapModuleEndpoints(typeof(KitchenModule).Assembly);
+
+    /// <summary>KL-A6 (Q12): retires the hidden kitchen store once (its stock, open purchase orders and active flag).</summary>
+    public Task SeedAsync(IServiceProvider services, CancellationToken ct = default) =>
+        Seeding.KitchenStoreRetirement.RunAsync(services, ct);
 }

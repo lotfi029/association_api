@@ -24,8 +24,8 @@ internal sealed class ReportEndpoints : IEndpoint
     {
         RouteGroupBuilder r = app.MapGroup("/api/kitchen/reports").WithTags("Kitchen.Reports");
 
-        r.MapGet("/dashboard", async (IQueryHandler<GetKitchenDashboardQuery, KitchenDashboard> handler, CancellationToken ct, Guid? warehouseId = null) =>
-            (await handler.HandleAsync(new GetKitchenDashboardQuery(warehouseId), ct)).Match(Results.Ok, e => e.ToProblem()))
+        r.MapGet("/dashboard", async (IQueryHandler<GetKitchenDashboardQuery, KitchenDashboard> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetKitchenDashboardQuery(), ct)).Match(Results.Ok, e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Dashboard.View);
         // PWK (D15): «خطاب الكافل» - one sponsor's letter for a date range (PDF / Word, the official letterhead).
         r.MapGet("/sponsors/{supplierId:guid}/letter", async (

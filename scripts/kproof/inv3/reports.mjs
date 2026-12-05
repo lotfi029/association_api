@@ -23,7 +23,7 @@ export default async function reports(admin) {
   const t = tag();
   const piece = await unit(admin, 'قطعة', 'pc', false);
   const g = await group(admin, `KPROOF مجموعة تقارير ${t}`);
-  const main = (await api('POST', '/api/inventory/warehouses', admin, { code: `KP5-M-${t}`, nameAr: `KPROOF مخزن تقارير ${t}`, warehouseType: 'Main', address: null, notes: 'KPROOF INV3' })).id;
+  const main = (await api('POST', '/api/inventory/warehouses', admin, { code: `KP5-M-${t}`, nameAr: `KPROOF مخزن تقارير ${t}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF INV3' })).id;
   const donor = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF متبرع تقارير ${t}`, supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: null })).id;
   const family = (await families(admin, 8))[7];
   const item = await plainItem(admin, `KPROOF أرز تقارير ${t}`, g, piece, `KP5-RICE-${t}`);

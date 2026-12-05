@@ -12,19 +12,22 @@ public sealed record PurchaseOrderLineDetail(
 /// <see cref="ToKitchen"/> = delivered to the kitchen store.</summary>
 public sealed record PurchaseOrderSummary(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? FundId, Guid? SupplierId, string? SupplierNameAr,
-    string Source, string Status, int LineCount, decimal OrderedQuantity, decimal ReceivedQuantity, DateTime CreatedAtUtc, bool ToKitchen = false);
+    string Source, string Status, int LineCount, decimal OrderedQuantity, decimal ReceivedQuantity, DateTime CreatedAtUtc, bool ToKitchen = false,
+    DateTime? SentForApprovalAtUtc = null, bool AwaitsFinance = false);
 
 /// <summary>A production purchase carries <see cref="KitchenLineId"/> (the first line it serves); <see cref="FundId"/> pays (D8).</summary>
 public sealed record PurchaseOrderDetail(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? FundId, Guid? SupplierId, string? SupplierNameAr,
     string Source, string Status, string? Notes, string? CancelReason, DateTime CreatedAtUtc, DateTime? SentAtUtc,
     IReadOnlyList<PurchaseOrderLineDetail> Lines, bool ToKitchen = false, Guid? KitchenLineId = null, string? KitchenLineNumber = null,
-    DateOnly? RequestedDeliveryDate = null, Guid? SentByEmployeeId = null);
+    DateOnly? RequestedDeliveryDate = null, Guid? SentByEmployeeId = null,
+    DateTime? SentForApprovalAtUtc = null, Guid? SentForApprovalByEmployeeId = null, bool AwaitsFinance = false, bool KitchenRaised = false);
 
 /// <summary>Filters: status, warehouse, <c>kind</c> (Main | Kitchen | All, default All here - a PO list
 /// is not a stock list), supplier, source.</summary>
 public sealed record GetPurchaseOrdersQuery(
-    string? Status, Guid? WarehouseId, string? Kind, Guid? SupplierId, string? Source, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
+    string? Status, Guid? WarehouseId, string? Kind, Guid? SupplierId, string? Source, int? Page = null, int? PageSize = null,
+    bool? AwaitsFinance = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
 
 public sealed record GetPurchaseOrderQuery(Guid Id) : IQuery<PurchaseOrderDetail>;
 
@@ -42,6 +45,11 @@ public sealed record RemovePurchaseOrderLineCommand(Guid LineId) : ICommand;
 
 /// <summary>Draft → Sent; a supplier is required (400 <c>PurchaseOrder.SupplierRequired</c>).</summary>
 public sealed record SendPurchaseOrderCommand(Guid Id) : ICommand;
+
+/// <summary>KL-A3 (Q4): the kitchen sends its Draft order to finance («إرسال للاعتماد»). Kitchen-raised Drafts only (409
+/// <c>PurchaseOrder.NotKitchenDraft</c>); a second call is a no-op. Until then finance can't send it (409
+/// <c>PurchaseOrder.NotSentForApproval</c>).</summary>
+public sealed record SendPurchaseOrderForApprovalCommand(Guid Id) : ICommand;
 
 /// <summary>Draft/Sent with a reason; a PO with receipts → 409 <c>PurchaseOrder.HasReceipts</c>.</summary>
 public sealed record CancelPurchaseOrderCommand(Guid Id, string Reason) : ICommand;

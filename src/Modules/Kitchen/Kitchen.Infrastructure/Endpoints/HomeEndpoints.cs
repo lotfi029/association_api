@@ -18,12 +18,12 @@ internal sealed class HomeEndpoints : IEndpoint
     {
         RouteGroupBuilder r = app.MapGroup("/api/kitchen").WithTags("Kitchen.Home");
 
-        r.MapGet("/home", async (IQueryHandler<GetKitchenHomeQuery, KitchenHome> handler, CancellationToken ct, Guid? warehouseId = null, DateOnly? date = null) =>
-            (await handler.HandleAsync(new GetKitchenHomeQuery(warehouseId, date), ct)).Match(Results.Ok, e => e.ToProblem()))
+        r.MapGet("/home", async (IQueryHandler<GetKitchenHomeQuery, KitchenHome> handler, CancellationToken ct, DateOnly? from = null, DateOnly? to = null, string? groupBy = null) =>
+            (await handler.HandleAsync(new GetKitchenHomeQuery(from, to, groupBy), ct)).Match(Results.Ok, e => e.ToProblem()))
             .RequireAnyPermission(KitchenPermissions.Dashboard.View, KitchenPermissions.Production.View);
 
-        r.MapGet("/decisions", async (IQueryHandler<GetKitchenDecisionsQuery, KitchenDecisions> handler, CancellationToken ct, Guid? warehouseId = null) =>
-            (await handler.HandleAsync(new GetKitchenDecisionsQuery(warehouseId), ct)).Match(Results.Ok, e => e.ToProblem()))
+        r.MapGet("/decisions", async (IQueryHandler<GetKitchenDecisionsQuery, KitchenDecisions> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetKitchenDecisionsQuery(), ct)).Match(Results.Ok, e => e.ToProblem()))
             .RequireAnyPermission(KitchenPermissions.Dashboard.View, KitchenPermissions.Production.View);
     }
 }

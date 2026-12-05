@@ -148,10 +148,7 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         // is the write-side gate, mirroring EnsureWarehouseWritableAsync).
         "ApplyKitchenScope", "EnsureKitchenInScopeAsync", "EnsureKitchenWritableAsync",
         // Finance F2: the fund-scope pair (read-side list narrowing, by-id membership check).
-        "ApplyFundScope", "EnsureFundInScopeAsync",
-        // KX (C1/R5): KitchenApprovalScope - an Extras.Approve holder acts on extras org-wide (no staff row); everyone else
-        // falls through to ApplyKitchenScope / EnsureKitchenWritableAsync inside these two.
-        "ApplyKitchenApprovalScope", "EnsureKitchenApprovalScopeAsync");
+        "ApplyFundScope", "EnsureFundInScopeAsync");
 
     private static readonly DiagnosticDescriptor Rule = new(
         DiagnosticId,

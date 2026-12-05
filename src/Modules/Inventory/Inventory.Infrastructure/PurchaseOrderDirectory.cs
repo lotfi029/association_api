@@ -15,7 +15,7 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
     {
         var orders = await db.PurchaseOrders.AsNoTracking()
             .Where(p => ids.Contains(p.Id))
-            .Select(p => new { p.Id, p.Number, p.Status, p.WarehouseId, p.SupplierId, p.SentAtUtc, p.KitchenApprovedAtUtc, p.CreatedAtUtc })
+            .Select(p => new { p.Id, p.Number, p.Status, p.WarehouseId, p.SupplierId, p.SentAtUtc, p.KitchenApprovedAtUtc, p.CreatedAtUtc, p.SentForApprovalAtUtc, Manual = p.Source == PurchaseOrderSource.Manual })
             .ToListAsync(ct);
 
         // FIX-4 (m10): a Received or ClosedShort PO was received when its latest confirmed linked receipt was confirmed
@@ -34,7 +34,8 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
 
         return [.. orders.Select(p => new PurchaseOrderRef(
             p.Id, p.Number, p.Status.ToString(), p.WarehouseId, p.SupplierId, p.SentAtUtc,
-            receivedAt.TryGetValue(p.Id, out DateTime at) ? at : null, p.KitchenApprovedAtUtc, p.CreatedAtUtc))];
+            receivedAt.TryGetValue(p.Id, out DateTime at) ? at : null, p.KitchenApprovedAtUtc, p.CreatedAtUtc,
+            p.SentForApprovalAtUtc, AwaitsFinance(p.Status, p.Manual, p.SentForApprovalAtUtc)))];
     }
 
     public async Task<IReadOnlyList<PurchaseOrderItemTotal>> GetItemTotalsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
@@ -62,10 +63,15 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
                 && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.KitchenApproved
                     || p.Status == PurchaseOrderStatus.Sent || p.Status == PurchaseOrderStatus.PartiallyReceived))
             .OrderBy(p => p.Number).ThenBy(p => p.Id)
-            .Select(p => new { p.Id, p.Number, p.Status, p.WarehouseId, p.SupplierId, p.SentAtUtc, p.KitchenApprovedAtUtc, p.CreatedAtUtc })
+            .Select(p => new { p.Id, p.Number, p.Status, p.WarehouseId, p.SupplierId, p.SentAtUtc, p.KitchenApprovedAtUtc, p.CreatedAtUtc, p.SentForApprovalAtUtc, Manual = p.Source == PurchaseOrderSource.Manual })
             .ToListAsync(ct);
         return [.. orders.Select(p => new PurchaseOrderRef(
-            p.Id, p.Number, p.Status.ToString(), p.WarehouseId, p.SupplierId, p.SentAtUtc, null, p.KitchenApprovedAtUtc, p.CreatedAtUtc))];
+            p.Id, p.Number, p.Status.ToString(), p.WarehouseId, p.SupplierId, p.SentAtUtc, null, p.KitchenApprovedAtUtc, p.CreatedAtUtc,
+            p.SentForApprovalAtUtc, AwaitsFinance(p.Status, p.Manual, p.SentForApprovalAtUtc)))];
     }
 #pragma warning restore AMS0002
+
+    /// <summary>KL-A3: the same rule as <c>PurchaseOrder.AwaitsFinance</c>, on projected columns.</summary>
+    private static bool AwaitsFinance(PurchaseOrderStatus status, bool manual, DateTime? sentForApprovalAtUtc) =>
+        status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.KitchenApproved && (manual || sentForApprovalAtUtc is not null);
 }

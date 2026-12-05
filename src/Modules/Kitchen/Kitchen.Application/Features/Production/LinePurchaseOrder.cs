@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Outbox;
+using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
 using Kitchen.Contracts;
@@ -23,13 +24,25 @@ namespace Kitchen.Application.Features.Production;
 /// D8: «أمر شراء» from one or more approved lines (waiting for materials or ready). Each line buys its own
 /// <see cref="LineItemPlan.ToBuy"/> (<see cref="LineMaterialsPlanner"/>, which already subtracts what is on its way).
 /// <list type="bullet">
-/// <item>Destination: a warehouse, or the kitchen (the hidden kitchen store) when none is given.</item>
-/// <item>Fund: the given one; else, for the kitchen, the first line's fund; for a warehouse Inventory uses the warehouse's fund.</item>
+/// <item>KL-A6 destination: the lines' own warehouse (one of «مخازن المطبخ», Q11). The chosen lines must share it, and a given
+/// destination must be it (409 <c>Supply.PurchaseWarehouseMismatch</c>): received goods are attributed to the line in its warehouse.</item>
+/// <item>Fund: the given one, else the first line's fund.</item>
 /// <item>Supplier: the given one, else «الجمعية» (<see cref="SystemSuppliers.Association"/>). Finance approves the PO.</item>
 /// <item>One purchase-only material request (<c>KMR_</c>, Submitted, source = the destination) per line links it to the PO.</item>
+/// <item>KL-A3: the caller may send its own items (any unit, optional price), notes, and send the PO to finance at once; else it
+/// stays a kitchen draft (editable on the PO screens) until «إرسال للاعتماد».</item>
 /// </list>
 /// Lock order: the readiness lock first, then the writes.
 /// </summary>
+internal sealed class CreateLinePurchaseOrderValidator : AbstractValidator<CreateLinePurchaseOrderCommand>
+{
+    public CreateLinePurchaseOrderValidator()
+    {
+        RuleFor(c => c.Notes).MaximumLength(500).WithMessage("الملاحظات 500 حرف على الأكثر.");
+        RuleFor(c => c.Items).Must(i => i is null || i.Count <= 200).WithMessage("200 صنف على الأكثر في أمر الشراء.");
+    }
+}
+
 internal sealed class CreateLinePurchaseOrderHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders,
     ISupplierDirectory suppliers, IUnitCostEstimator estimator, ICurrentUser currentUser, TimeProvider time)
@@ -59,19 +72,55 @@ internal sealed class CreateLinePurchaseOrderHandler(
             return SupplyErrors.SupplierInvalid;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
-        if (store is null)
+        if (lines[0].WarehouseId is not { } destination || lines.Any(l => l.WarehouseId != destination)
+            || command.DestinationWarehouseId is { } chosen && chosen != destination)
         {
-            return SupplyErrors.StoreMissing;
+            return SupplyErrors.PurchaseWarehouseMismatch;
         }
 
-        Guid destination = command.DestinationWarehouseId ?? store.WarehouseId;
-        Guid? fundId = command.FundId ?? (destination == store.WarehouseId ? lines[0].FundId : null);
+        Guid? fundId = command.FundId ?? lines[0].FundId;
 
         List<(ProductionLine Line, Guid ItemId, decimal Qty)> buys = [];
-        foreach (ProductionLine line in lines)
+        Dictionary<Guid, decimal> givenPrices = [];
+        if (command.Items is { Count: > 0 } given)
         {
-            Result<IReadOnlyList<LineItemPlan>> plan = await LineMaterialsPlanner.BuildAsync(db, stock, purchaseOrders, line, store.WarehouseId, ct);
+            // KL-A3: the kitchen chose the items itself - converted to each item's stock unit (a price per stock unit = price ÷ factor).
+            var refs = (await stock.GetItemsAsync([.. given.Select(i => i.ItemId).Distinct()], ct)).ToDictionary(i => i.ItemId);
+            foreach (LinePurchaseItem item in given)
+            {
+                if (item.Quantity <= 0 || item.UnitPrice is < 0 || !refs.TryGetValue(item.ItemId, out KitchenItemRef? itemRef) || !itemRef.IsActive || itemRef.IsTemplate)
+                {
+                    return SupplyErrors.PurchaseItemInvalid;
+                }
+
+                ProductionLine? forLine = item.LineId is { } lineId ? lines.FirstOrDefault(l => l.Id == lineId) : lines[0];
+                if (forLine is null)
+                {
+                    return SupplyErrors.PurchaseItemLineInvalid;
+                }
+
+                decimal factor = 1m;
+                if (item.UomId is { } uomId && uomId != itemRef.StockUomId)
+                {
+                    if (await stock.GetConversionFactorAsync(item.ItemId, uomId, ct) is not { } f || f <= 0)
+                    {
+                        return SupplyErrors.PurchaseItemInvalid;
+                    }
+
+                    factor = f;
+                }
+
+                buys.Add((forLine, item.ItemId, decimal.Round(item.Quantity * factor, 3)));
+                if (item.UnitPrice is > 0 and { } price)
+                {
+                    givenPrices[item.ItemId] = decimal.Round(price / factor, 6);
+                }
+            }
+        }
+
+        foreach (ProductionLine line in command.Items is { Count: > 0 } ? [] : lines)
+        {
+            Result<IReadOnlyList<LineItemPlan>> plan = await LineMaterialsPlanner.BuildAsync(db, stock, purchaseOrders, line, ct);
             if (plan.IsFailure)
             {
                 return plan.Error;
@@ -149,13 +198,15 @@ internal sealed class CreateLinePurchaseOrderHandler(
         }
 
         List<Guid> itemIds = [.. buys.Select(b => b.ItemId).Distinct()];
-        Dictionary<Guid, (decimal? Price, string Source)> prices = await LineMaterialsPlanner.PricesAsync(stock, estimator, store.WarehouseId, itemIds, ct);
+        Dictionary<Guid, (decimal? Price, string Source)> prices = await LineMaterialsPlanner.PricesAsync(stock, estimator, destination, itemIds, ct);
         ProductionLine first = lines[0];
         db.Outbox().Enqueue(new KitchenPurchaseRequested(
             Guid.CreateVersion7(), time.GetUtcNow(), poId, Guid.Empty, destination, "KitchenLine", null, null, null, null,
-            [.. itemIds.Select(i => new KitchenPurchaseRequestedLine(i, buys.Where(b => b.ItemId == i).Sum(b => b.Qty), prices.GetValueOrDefault(i).Price is > 0 and var p ? p : null))],
+            [.. itemIds.Select(i => new KitchenPurchaseRequestedLine(i, buys.Where(b => b.ItemId == i).Sum(b => b.Qty),
+                givenPrices.TryGetValue(i, out decimal given) ? given : prices.GetValueOrDefault(i).Price is > 0 and var p ? p : null))],
             lines.Count == 1 ? first.Id : null, lines.Count == 1 ? first.Number : null, null, delivery, null, null, supplierId, append ? true : null,
-            Guid.TryParse(currentUser.UserId, out Guid me) ? me : null, fundId));
+            Guid.TryParse(currentUser.UserId, out Guid me) ? me : null, fundId,
+            string.IsNullOrWhiteSpace(command.Notes) ? null : command.Notes.Trim(), command.SendForApproval ? true : null));
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);

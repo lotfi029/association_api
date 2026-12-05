@@ -29,7 +29,7 @@ internal sealed class KitchenSearchSource(KitchenDbContext db, ICurrentUser curr
 
         if (currentUser.HasPermission(KitchenPermissions.Extras.View))
         {
-            var extras = await db.ProductionExtras.ApplyKitchenApprovalScope(kitchenContext, currentUser)
+            var extras = await db.ProductionExtras.ApplyKitchenScope(kitchenContext)
                 .Where(e => EF.Functions.ILike(e.Number, pattern, LikePattern.EscapeChar))
                 .OrderByDescending(e => e.RequestedAtUtc).Take(take)
                 .Select(e => new { e.Id, e.Number, e.RequestedAtUtc })

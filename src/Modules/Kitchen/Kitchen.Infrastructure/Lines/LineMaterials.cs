@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Kitchen.Infrastructure.Lines;
 
 /// <summary>§12.3 for one (line, item): what the line received, took from shared, returned, consumed, wasted, released and
-/// lost to a cancelled receipt; <see cref="Retained"/> is what it still holds in the kitchen store.</summary>
+/// lost to a cancelled receipt; <see cref="Retained"/> is what it still holds in its warehouse.</summary>
 internal sealed record LineItemBalance(
     Guid LineId, Guid ItemId, decimal Received, decimal FromShared, decimal Returned, decimal Consumed, decimal Wasted, decimal Released,
     decimal ReceiptCancelled)
@@ -23,7 +23,7 @@ internal sealed record LinePending(Guid LineId, Guid ItemId, decimal TransferPen
 /// <summary>
 /// KV2-K6 (BRD §12.3, SU-1, SU-6, plan §C.3): the ONE definition of a line's materials balance, the kitchen's shared stock
 /// and what is still on its way. Every read (supply plan, readiness, the store view, the line card, runs) goes through here.
-/// <para><b>Shared</b> = the store balance − Σ every line's retained (SU-6). <b>Pending</b> = open material requests of the line:
+/// <para><b>Shared</b> (KL-A6) = a warehouse's balance − Σ retained of the lines working in it (SU-6). <b>Pending</b> = open material requests of the line:
 /// a transfer part not yet received (its ST not cancelled) and a purchase part not yet received while its PO is still open (a
 /// PO the outbox has not created yet counts as open).</para>
 /// <para><b>AMS0002 (non-handler list):</b> reads lines and material requests by ids a caller already scoped to its kitchen, or
@@ -53,13 +53,17 @@ internal static class LineMaterials
         })];
     }
 
-    /// <summary>Σ retained per item over every line of the kitchen (what is attributed - the rest of the store is shared).</summary>
-    public static async Task<Dictionary<Guid, decimal>> AttributedAsync(KitchenDbContext db, CancellationToken ct)
+    /// <summary>Σ retained per item over every line that works in <paramref name="warehouseId"/> (KL-A6: what is attributed in
+    /// that warehouse - the rest of its stock is shared).</summary>
+    public static async Task<Dictionary<Guid, decimal>> AttributedAsync(KitchenDbContext db, Guid warehouseId, CancellationToken ct)
     {
-        var rows = await db.LineMaterialMovements.AsNoTracking()
-            .GroupBy(m => new { m.LineId, m.ItemId, m.Kind })
-            .Select(g => new { g.Key.LineId, g.Key.ItemId, g.Key.Kind, Qty = g.Sum(m => m.Qty) })
-            .ToListAsync(ct);
+        var rows = await (
+                from m in db.LineMaterialMovements
+                join l in db.ProductionLines on m.LineId equals l.Id
+                where l.WarehouseId == warehouseId
+                group m by new { m.LineId, m.ItemId, m.Kind } into g
+                select new { g.Key.LineId, g.Key.ItemId, g.Key.Kind, Qty = g.Sum(m => m.Qty) })
+            .AsNoTracking().ToListAsync(ct);
         // KV2-RV (22): each line's balance is floored at zero before the lines are added - a line that is short (a cancelled
         // receipt after release) never lends its deficit to another line's attribution.
         return rows.GroupBy(r => (r.LineId, r.ItemId))
@@ -68,13 +72,14 @@ internal static class LineMaterials
             .ToDictionary(g => g.Key, g => g.Sum(x => x.Qty));
     }
 
-    /// <summary>The store's shared stock per item (never below zero).</summary>
+    /// <summary>KL-A6 (Q10): a warehouse's shared stock per item - its balance less what its lines retain (never below zero).
+    /// Shared stock is not reserved: an inventory issue from the same warehouse can take it.</summary>
     public static async Task<Dictionary<Guid, decimal>> SharedAsync(
-        KitchenDbContext db, IKitchenStockPosting stock, Guid storeWarehouseId, CancellationToken ct)
+        KitchenDbContext db, IKitchenStockPosting stock, Guid warehouseId, CancellationToken ct)
     {
-        Dictionary<Guid, decimal> attributed = await AttributedAsync(db, ct);
-        IReadOnlyList<KitchenStoreBalance> store = await stock.GetStoreBalancesAsync(storeWarehouseId, null, ct);
-        return store.ToDictionary(b => b.ItemId, b => Math.Max(0, b.Qty - attributed.GetValueOrDefault(b.ItemId)));
+        Dictionary<Guid, decimal> attributed = await AttributedAsync(db, warehouseId, ct);
+        IReadOnlyList<KitchenStoreBalance> balances = await stock.GetStoreBalancesAsync(warehouseId, null, ct);
+        return balances.ToDictionary(b => b.ItemId, b => Math.Max(0, b.Qty - attributed.GetValueOrDefault(b.ItemId)));
     }
 
     /// <summary>The open supplies of the given lines (transfer and purchase parts still to arrive).</summary>

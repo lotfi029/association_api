@@ -97,7 +97,7 @@ public static class KitchenPermissions
 
     /// <summary>KS-A1 (S7/S8): the kitchen side of a kitchen store (مخزن المطبخ) - read its stock and
     /// documents, and operate it (receipts, counts, issues, receiving transfers/returns) when the
-    /// <c>KitchenStoreManagedFrom</c> setting allows the kitchen module. Scoped by the caller's kitchens.</summary>
+    /// warehouse is on the kitchen warehouses list (KL-A6: the managed-from mode is gone).</summary>
     public static class Store
     {
         public const string View = "Kitchen.Store.View";
@@ -113,14 +113,13 @@ public static class KitchenPermissions
         public const string Manage = "Kitchen.Costing.Manage";
     }
 
-    /// <summary>KX (FR-017, plan §3.8): extra materials on a production order. <c>Create</c>/<c>Cancel</c> = the kitchen
-    /// manager (X-D1); <c>Approve</c> (dangerous) = above the limit, organisation-wide (X-D16/C1) - FinanceManager and Admin;
-    /// <c>View</c> = everyone working with extras, including the Cook. Every action is implied by <c>View</c>.</summary>
+    /// <summary>KX (FR-017): extra materials on a production line. <c>Create</c> = add or edit, <c>Cancel</c> = remove (the kitchen
+    /// manager); <c>View</c> = everyone working with extras, including the Cook. KL (owner, 2026-12-05): an extra never needs
+    /// approval - <c>Kitchen.Extras.Approve</c> was removed. Every action is implied by <c>View</c>.</summary>
     public static class Extras
     {
         public const string View = "Kitchen.Extras.View";
         public const string Create = "Kitchen.Extras.Create";
-        public const string Approve = "Kitchen.Extras.Approve";
         public const string Cancel = "Kitchen.Extras.Cancel";
     }
 

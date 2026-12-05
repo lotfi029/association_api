@@ -18,10 +18,10 @@ using SharedKernel;
 namespace Kitchen.Application.Features.Production;
 
 /// <summary>
-/// KV2-K6 (BRD SU-1, plan §C.3 "Supply plan"): the ONE supply split of a line - the store's free shared stock (after the lines
-/// approved before it, <see cref="LineReadiness.AllocateAsync"/>), then purchase. KD-8 (owner, 2026-12-02): a kitchen takes stock
-/// only from its own store - no main warehouse is offered or used; the rate is the store's own moving average. No zero lines;
-/// nothing duplicated against what is already on its way (pending supplies are subtracted first).
+/// KV2-K6 (BRD SU-1, plan §C.3 "Supply plan"): the ONE supply split of a line - its own warehouse's free shared stock (after the
+/// lines approved before it, <see cref="LineReadiness.AllocateAsync"/>), then purchase. KL-A6: the line takes stock only from its
+/// own warehouse (one of «مخازن المطبخ»); the rate is that warehouse's moving average. No zero lines; nothing duplicated against
+/// what is already on its way (pending supplies are subtracted first).
 /// </summary>
 internal static class SupplyPlanner
 {
@@ -33,20 +33,19 @@ internal static class SupplyPlanner
             return LineErrors.NotApproved;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
-        if (store is null)
+        if (line.WarehouseId is not { } warehouseId)
         {
-            return SupplyErrors.StoreMissing;
+            return LineErrors.SourcesRequired;
         }
 
-        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, store.WarehouseId, null, ct);
+        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, null, ct);
         if (!states.TryGetValue(line.Id, out LineSupplyState? state))
         {
             return LineErrors.NotOpen;
         }
 
         List<Guid> itemIds = [.. state.Items.Select(i => i.ItemId)];
-        IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync(store.WarehouseId, itemIds, ct);
+        IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync(warehouseId, itemIds, ct);
         var names = (await stock.GetItemsAsync(itemIds, ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
 
         List<SupplyPlanItem> items = [];
@@ -57,7 +56,7 @@ internal static class SupplyPlanner
                 rates.TryGetValue(i.ItemId, out decimal rate) ? rate : null, []));
         }
 
-        return new LineSupplyPlan(line.Id, line.Number, store.WarehouseId, items);
+        return new LineSupplyPlan(line.Id, line.Number, warehouseId, items);
     }
 
 }
@@ -145,23 +144,30 @@ internal sealed class GetMaterialRequestHandler(KitchenDbContext db, IKitchenCon
     }
 }
 
-/// <summary>Plan §C.6 "/store": per item - store balance, attributed to lines, shared, in transit to the store.</summary>
-internal sealed class GetKitchenStoreHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
+/// <summary>Plan §C.6 "/store", KL-A6: per item of one kitchen warehouse - its balance, attributed to its lines, shared, in transit.</summary>
+internal sealed class GetKitchenStoreHandler(
+    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IWarehouseDirectory warehouses, ICurrentUser currentUser)
     : IQueryHandler<GetKitchenStoreQuery, KitchenStoreView>
 {
     public async Task<Result<KitchenStoreView>> HandleAsync(GetKitchenStoreQuery query, CancellationToken ct = default)
     {
+        Result<Guid?> resolved = await KitchenWarehouseList.ResolveAsync(db, query.WarehouseId, ct);
+        if (resolved.IsFailure)
+        {
+            return resolved.Error;
+        }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
-        if (store is null)
+        if (resolved.Value is not { } warehouseId)
         {
             return new KitchenStoreView(null, null, []);
         }
 
-        IReadOnlyList<KitchenStoreBalance> balances = await stock.GetStoreBalancesAsync(store.WarehouseId, null, ct);
-        Dictionary<Guid, decimal> attributed = await LineMaterials.AttributedAsync(db, ct);
+        string? warehouseName = (await warehouses.GetAllAsync("All", ct)).FirstOrDefault(w => w.Id == warehouseId)?.NameAr;
+        IReadOnlyList<KitchenStoreBalance> balances = await stock.GetStoreBalancesAsync(warehouseId, null, ct);
+        Dictionary<Guid, decimal> attributed = await LineMaterials.AttributedAsync(db, warehouseId, ct);
         List<Guid> transfers = await db.MaterialRequests.ApplyKitchenScope(kitchenContext)
             .Where(r => r.TransferDocumentId != null
+                && db.ProductionLines.Any(l => l.Id == r.LineId && l.WarehouseId == warehouseId)
                 && (r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyFulfilled))
             .Select(r => r.TransferDocumentId!.Value).Distinct().ToListAsync(ct);
         var inTransit = (await stock.GetDocumentsAsync(transfers, ct)).Where(d => d.Status == "InTransit")
@@ -177,7 +183,7 @@ internal sealed class GetKitchenStoreHandler(KitchenDbContext db, IKitchenContex
             return new KitchenStoreItem(id, names.GetValueOrDefault(id), qty, b?.Rate ?? 0, b?.Value ?? 0, attr, Math.Max(0, qty - attr), inTransit.GetValueOrDefault(id));
         }).Where(i => i.Qty != 0 || i.InTransit != 0 || i.Attributed != 0).OrderBy(i => i.ItemNameAr, StringComparer.Ordinal)];
         bool cost = CostVisibility.Visible(currentUser);
-        return new KitchenStoreView(store.WarehouseId, store.NameAr, [.. items.Select(i => CostVisibility.Redact(i, cost))]);
+        return new KitchenStoreView(warehouseId, warehouseName, [.. items.Select(i => CostVisibility.Redact(i, cost))]);
     }
 }
 
@@ -187,9 +193,15 @@ internal sealed class GetKitchenStoreItemHandler(KitchenDbContext db, IKitchenCo
 {
     public async Task<Result<KitchenStoreItemMovements>> HandleAsync(GetKitchenStoreItemQuery query, CancellationToken ct = default)
     {
+        Result<Guid?> resolved = await KitchenWarehouseList.ResolveAsync(db, query.WarehouseId, ct);
+        if (resolved.IsFailure)
+        {
+            return resolved.Error;
+        }
 
+        Guid? warehouseId = resolved.Value;
         var rows = await db.LineMaterialMovements.AsNoTracking()
-            .Where(m => m.ItemId == query.ItemId)
+            .Where(m => m.ItemId == query.ItemId && db.ProductionLines.Any(l => l.Id == m.LineId && l.WarehouseId == warehouseId))
             .OrderByDescending(m => m.AtUtc).ThenByDescending(m => m.Id).Take(200)
             .Select(m => new { m.AtUtc, m.LineId, m.Kind, m.Qty, m.Value, m.InvDocumentNumber })
             .ToListAsync(ct);
