@@ -35,13 +35,7 @@ internal sealed class ApproveProductionExtraHandler(
             return ExtraErrors.NotFound;
         }
 
-        Result scope = await KitchenApprovalScope.EnsureKitchenApprovalScopeAsync(db, kitchenContext, currentUser, extra.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope;
-        }
-
-        await KitchenReadinessLock.AcquireAsync(db, extra.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         if (ExtraRules.Employee(currentUser) is not { } me)
         {
             return DomainErrors.IdRequired;
@@ -68,7 +62,13 @@ internal sealed class ApproveProductionExtraHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, extra.KitchenId, ct);
+        Result taken = await ExtraRules.TakeFromLineWarehouseAsync(db, stock, purchaseOrders, line, extra.Id, time.GetUtcNow().UtcDateTime, ct);
+        if (taken.IsFailure)
+        {
+            return taken;
+        }
+
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

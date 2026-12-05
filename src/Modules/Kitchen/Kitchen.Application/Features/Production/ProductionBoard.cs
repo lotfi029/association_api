@@ -35,9 +35,9 @@ internal sealed class GetKitchenBoardHandler(
         DateTime dayEnd = OrganizationCalendar.LocalDayStartUtc(date.AddDays(1));
 
         IQueryable<ProductionLine> scoped = db.ProductionLines.ApplyKitchenScope(kitchenContext);
-        if (query.KitchenId is { } k)
+        if (query.WarehouseId is { } w)
         {
-            scoped = scoped.Where(l => l.KitchenId == k);
+            scoped = scoped.Where(l => l.WarehouseId == w);
         }
 
         IQueryable<Guid> open = scoped.Where(l => l.Status != ProductionLineStatus.Produced && l.Status != ProductionLineStatus.ClosedShort
@@ -48,20 +48,17 @@ internal sealed class GetKitchenBoardHandler(
 
         List<ProductionLine> rows = await lines.AsNoTracking().Take(500).ToListAsync(ct);
         List<Guid> ids = [.. rows.Select(l => l.Id)];
-        List<ProductionLineSummary> summaries = await ProductionReads.LinesAsync(db, kitchenContext, scoped.Where(l => ids.Contains(l.Id)), ct);
+        List<ProductionLineSummary> summaries = await ProductionReads.LinesAsync(db, scoped.Where(l => ids.Contains(l.Id)), ct);
         var byId = summaries.ToDictionary(s => s.Id);
 
         // Coverage reads the ONE allocation (LineReadiness, SU-6) so the board agrees with the Ready status: what the line retains
-        // plus the shared stock it is given, against what it still needs. One allocation per kitchen on the board.
+        // plus the shared stock it is given, against what it still needs. One allocation for the store.
         Dictionary<Guid, LineSupplyState> supply = [];
-        foreach (Guid kitchenId in rows.Where(l => l.IsApproved).Select(l => l.KitchenId).Distinct())
+        if (rows.Any(l => l.IsApproved) && await stock.GetStoreAsync(ct) is { } store)
         {
-            if (await stock.GetStoreAsync(kitchenId, ct) is { } store)
+            foreach ((Guid lineId, LineSupplyState state) in await LineReadiness.AllocateAsync(db, stock, purchaseOrders, store.WarehouseId, null, ct))
             {
-                foreach ((Guid lineId, LineSupplyState state) in await LineReadiness.AllocateAsync(db, stock, purchaseOrders, kitchenId, store.WarehouseId, null, ct))
-                {
-                    supply[lineId] = state;
-                }
+                supply[lineId] = state;
             }
         }
 
@@ -82,11 +79,6 @@ internal sealed class GetKitchenBoardHandler(
         DateTime soon = now.AddHours(24);
         IQueryable<Kitchen.Domain.Meals.MealBatch> batchQuery = db.MealBatches.ApplyKitchenScope(kitchenContext)
             .Where(b => b.RemainingQty > 0 && b.UseByUtc > now && b.UseByUtc <= soon);
-        if (query.KitchenId is { } bk)
-        {
-            batchQuery = batchQuery.Where(b => b.KitchenId == bk);
-        }
-
         var batchRows = await batchQuery.AsNoTracking().OrderBy(b => b.UseByUtc).ThenBy(b => b.Id).Take(50)
             .Select(b => new { b.Id, b.Number, b.MealId, b.RemainingQty, b.UseByUtc }).ToListAsync(ct);
         List<Guid> batchMeals = [.. batchRows.Select(b => b.MealId).Distinct()];
@@ -96,7 +88,7 @@ internal sealed class GetKitchenBoardHandler(
             decimal.Round((decimal)(b.UseByUtc - now).TotalHours, 1)))];
 
         List<ProductionLine> today = [.. rows.Where(l => l.PlannedDate == date)];
-        return new KitchenBoard(date, query.KitchenId, cards, expiring, today.Sum(l => l.PlannedServings), today.Sum(l => l.ProducedServings));
+        return new KitchenBoard(date, query.WarehouseId, cards, expiring, today.Sum(l => l.PlannedServings), today.Sum(l => l.ProducedServings));
     }
 
     private static string LaneOf(ProductionLineStatus status) => LineStatusView.Display(status) switch

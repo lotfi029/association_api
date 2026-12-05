@@ -65,14 +65,14 @@ internal static class WarehouseScopeGuard
     private static async Task<Result> EnsureWritableCoreAsync(
         InventoryDbContext db, IWarehouseContext warehouseContext, Guid warehouseId, bool holdsInventoryPermission, CancellationToken ct)
     {
-        var warehouse = await db.Warehouses.Where(w => w.Id == warehouseId).Select(w => new { w.KitchenId }).FirstOrDefaultAsync(ct);
+        var warehouse = await db.Warehouses.Where(w => w.Id == warehouseId).Select(w => new { w.IsKitchenStore }).FirstOrDefaultAsync(ct);
         if (warehouse is null)
         {
             return Result.Failure(WarehouseErrors.NotFound);
         }
 
         bool inventoryScope = warehouseContext.KeptWarehouseIds.Contains(warehouseId) || warehouseContext.CanOperateAllWarehouses;
-        if (warehouse.KitchenId is null)
+        if (!warehouse.IsKitchenStore)
         {
             if (!inventoryScope)
             {

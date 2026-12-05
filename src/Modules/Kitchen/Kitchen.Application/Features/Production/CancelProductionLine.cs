@@ -35,13 +35,8 @@ internal sealed class CancelProductionLineHandler(
             return LineErrors.NotFound;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, line.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope;
-        }
 
-        await KitchenReadinessLock.AcquireAsync(db, line.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         DateTime now = time.GetUtcNow().UtcDateTime;
         Result cancelled = await LineCancel.CancelAsync(db, stock, purchaseOrders, line, command.Reason, now, ct);
         if (cancelled.IsFailure)
@@ -50,8 +45,7 @@ internal sealed class CancelProductionLineHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, line.KitchenId, ct);
-        await RequestCostSheets.TryFreezeAsync(db, stock, line.RequestId, now, ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -75,7 +69,7 @@ internal static class LineCancel
         foreach (LineItemBalance b in (await LineMaterials.BalancesAsync(db, [line.Id], ct)).Where(b => b.Retained > 0))
         {
             Result<LineMaterialMovement> released = LineMaterialMovement.Create(
-                line.Id, line.KitchenId, b.ItemId, LineMaterialKind.Released, b.Retained, 0, null, null, nameof(ProductionLine), line.Id, now);
+                line.Id, b.ItemId, LineMaterialKind.Released, b.Retained, 0, null, null, nameof(ProductionLine), line.Id, now);
             if (released.IsFailure)
             {
                 return released.Error;

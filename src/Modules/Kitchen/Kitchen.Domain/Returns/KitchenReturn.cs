@@ -1,6 +1,5 @@
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
-using Kitchen.Domain.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Domain.Returns;
@@ -8,15 +7,13 @@ namespace Kitchen.Domain.Returns;
 /// <summary>KV2 (BRD KM-2, D6): <c>KRT_</c>, a V3 transfer from the kitchen store back to a main warehouse, dispatched at
 /// confirm (InTransit; the warehouse receives it in Inventory). (a) with <see cref="LineId"/>: subtracted from that line's
 /// materials and its issued total; (b) without: reduces only the store's shared stock.</summary>
-internal sealed class KitchenReturn : Entity, IAuditable, IKitchenScoped
+internal sealed class KitchenReturn : Entity, IAuditable
 {
     private KitchenReturn()
     {
     }
 
     public string Number { get; private set; } = null!;
-    public Guid KitchenId { get; private set; }
-    public Guid SeasonId { get; private set; }
     public Guid? LineId { get; private set; }
     public Guid TargetWarehouseId { get; private set; }
     public string? Reason { get; private set; }
@@ -26,14 +23,14 @@ internal sealed class KitchenReturn : Entity, IAuditable, IKitchenScoped
     public Guid? ConfirmedByEmployeeId { get; private set; }
     public DateTime? ConfirmedAtUtc { get; private set; }
 
-    public static Result<KitchenReturn> Create(string number, Guid kitchenId, Guid seasonId, Guid? lineId, Guid targetWarehouseId, string? reason)
+    public static Result<KitchenReturn> Create(string number, Guid? lineId, Guid targetWarehouseId, string? reason)
     {
         if (DomainErrors.Blank(number))
         {
             return DomainErrors.NumberRequired;
         }
 
-        if (kitchenId == Guid.Empty || seasonId == Guid.Empty || targetWarehouseId == Guid.Empty)
+        if (targetWarehouseId == Guid.Empty)
         {
             return DomainErrors.IdRequired;
         }
@@ -41,8 +38,6 @@ internal sealed class KitchenReturn : Entity, IAuditable, IKitchenScoped
         return new KitchenReturn
         {
             Number = number,
-            KitchenId = kitchenId,
-            SeasonId = seasonId,
             LineId = lineId,
             TargetWarehouseId = targetWarehouseId,
             Reason = string.IsNullOrWhiteSpace(reason) ? null : reason.Trim(),

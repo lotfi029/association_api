@@ -1,3 +1,5 @@
+using Kitchen.Domain.Errors;
+using SharedKernel;
 using Suppliers.Contracts;
 
 namespace Kitchen.Application.Features.Shared;
@@ -6,15 +8,23 @@ namespace Kitchen.Application.Features.Shared;
 /// active when set, and named server-side because kitchen roles don't hold <c>Suppliers.View</c>.</summary>
 internal static class Sponsors
 {
-    public static async Task<bool> IsActiveAsync(ISupplierDirectory suppliers, Guid? sponsorId, CancellationToken ct)
+    /// <summary>PNK D13: active, and its type allowed by the line-sponsor rule.</summary>
+    public static async Task<Result> CheckAsync(ISupplierDirectory suppliers, Guid? sponsorId, CancellationToken ct)
     {
         if (sponsorId is not { } id)
         {
-            return true;
+            return Result.Success();
         }
 
         IReadOnlyList<SupplierRef> found = await suppliers.GetAsync([id], ct);
-        return found.Count > 0 && found[0].IsActive;
+        if (found.Count == 0 || !found[0].IsActive)
+        {
+            return MealErrors.SponsorNotFound;
+        }
+
+        return found[0].Allows(SupplierFeatures.LineSponsor)
+            ? Result.Success()
+            : MealErrors.SponsorTypeNotAllowed(SupplierFeatures.NameAr(SupplierFeatures.LineSponsor));
     }
 
     public static async Task<Dictionary<Guid, string>> NamesAsync(ISupplierDirectory suppliers, IEnumerable<Guid?> ids, CancellationToken ct)

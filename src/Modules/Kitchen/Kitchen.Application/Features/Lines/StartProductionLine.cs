@@ -31,13 +31,8 @@ internal sealed class StartProductionLineHandler(
             return LineErrors.NotFound;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, line.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
-        await KitchenReadinessLock.AcquireAsync(db, line.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         if (await db.ProductionExtras.ApplyKitchenScope(kitchenContext).AnyAsync(x => x.ProductionLineId == line.Id && x.Status == ExtraStatus.PendingApproval, ct))
         {
             return LineErrors.ExtrasPending;
@@ -50,55 +45,7 @@ internal sealed class StartProductionLineHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        return CostVisibility.Redact((await ProductionReads.LinesAsync(db, kitchenContext, db.ProductionLines.Where(l => l.Id == line.Id), ct))[0], CostVisibility.Visible(currentUser));
-    }
-}
-
-/// <summary>KPW «إنتاج الكل»: every ready line of a request (no pending extra) moves to «قيد الإنتاج»; none ready → 409
-/// <c>Line.NothingReady</c>.</summary>
-internal sealed class StartProductionRequestHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider time)
-    : ICommandHandler<StartProductionRequestCommand, IReadOnlyList<ProductionLineSummary>>
-{
-    public async Task<Result<IReadOnlyList<ProductionLineSummary>>> HandleAsync(StartProductionRequestCommand command, CancellationToken ct = default)
-    {
-        Guid? kitchenId = await db.ProductionRequests.ApplyKitchenScope(kitchenContext).Where(r => r.Id == command.RequestId).Select(r => (Guid?)r.KitchenId)
-            .FirstOrDefaultAsync(ct);
-        if (kitchenId is null)
-        {
-            return ProductionRequestErrors.NotFound;
-        }
-
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, kitchenId.Value, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
-
-        await KitchenReadinessLock.AcquireAsync(db, kitchenId.Value, ct);
-        List<Guid> pending = await db.ProductionExtras.ApplyKitchenScope(kitchenContext)
-            .Where(x => x.Status == ExtraStatus.PendingApproval).Select(x => x.ProductionLineId).ToListAsync(ct);
-        List<ProductionLine> ready = await db.ProductionLines.ApplyKitchenScope(kitchenContext)
-            .Where(l => l.RequestId == command.RequestId && l.Status == ProductionLineStatus.Ready && !pending.Contains(l.Id)).ToListAsync(ct);
-        if (ready.Count == 0)
-        {
-            return LineErrors.NothingReady;
-        }
-
-        DateTime now = time.GetUtcNow().UtcDateTime;
-        foreach (ProductionLine line in ready)
-        {
-            Result started = line.Start(now);
-            if (started.IsFailure)
-            {
-                return started.Error;
-            }
-        }
-
-        await db.SaveChangesAsync(ct);
-        List<Guid> ids = [.. ready.Select(l => l.Id)];
-        bool visible = CostVisibility.Visible(currentUser);
-        return (await ProductionReads.LinesAsync(db, kitchenContext, db.ProductionLines.Where(l => ids.Contains(l.Id)), ct)).Select(l => CostVisibility.Redact(l, visible)).ToList();
+        return CostVisibility.Redact((await ProductionReads.LinesAsync(db, db.ProductionLines.Where(l => l.Id == line.Id), ct))[0], CostVisibility.Visible(currentUser));
     }
 }
 
@@ -117,19 +64,14 @@ internal sealed class ReturnLineLeftoverHandler(
             return LineErrors.NotFound;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, line.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
-        await KitchenReadinessLock.AcquireAsync(db, line.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         if (LineStatusView.Display(line.Status) != ProductionLineStatus.Produced)
         {
             return LineErrors.NotProduced;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(line.KitchenId, ct);
+        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         if (store is null)
         {
             return SupplyErrors.StoreMissing;
@@ -156,8 +98,8 @@ internal sealed class ReturnLineLeftoverHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, line.KitchenId, ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
-        return CostVisibility.Redact((await ProductionReads.LinesAsync(db, kitchenContext, db.ProductionLines.Where(l => l.Id == line.Id), ct))[0], CostVisibility.Visible(currentUser));
+        return CostVisibility.Redact((await ProductionReads.LinesAsync(db, db.ProductionLines.Where(l => l.Id == line.Id), ct))[0], CostVisibility.Visible(currentUser));
     }
 }

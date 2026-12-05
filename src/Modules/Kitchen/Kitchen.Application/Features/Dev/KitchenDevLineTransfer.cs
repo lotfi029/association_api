@@ -31,19 +31,14 @@ internal sealed class KitchenDevLineTransferHandler(
             return LineErrors.NotFound;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, line.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
-        await KitchenReadinessLock.AcquireAsync(db, line.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         if (!line.IsApproved)
         {
             return LineErrors.NotApproved;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(line.KitchenId, ct);
+        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         if (store is null)
         {
             return SupplyErrors.StoreMissing;
@@ -54,7 +49,7 @@ internal sealed class KitchenDevLineTransferHandler(
             return SupplyErrors.SourceIsStore;
         }
 
-        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, line.KitchenId, store.WarehouseId, null, ct);
+        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, store.WarehouseId, null, ct);
         if (!states.TryGetValue(line.Id, out LineSupplyState? state))
         {
             return LineErrors.NotOpen;
@@ -70,7 +65,7 @@ internal sealed class KitchenDevLineTransferHandler(
         }
 
         string number = await DocumentNumbering.NextAsync(db, "kmr_number_seq", "KMR", 6, ct);
-        Result<MaterialRequest> created = MaterialRequest.Create(number, line.KitchenId, line.SeasonId, line.Id, null, command.SourceWarehouseId, line.PlannedDate, "dev transfer");
+        Result<MaterialRequest> created = MaterialRequest.Create(number, line.Id, null, command.SourceWarehouseId, line.PlannedDate, "dev transfer");
         if (created.IsFailure)
         {
             return created.Error;
@@ -93,7 +88,7 @@ internal sealed class KitchenDevLineTransferHandler(
 
         Result<KitchenPostedDoc> doc = await stock.CreateTransferRequestAsync(
             db, command.SourceWarehouseId, store.WarehouseId, [.. transfer.Select(t => new KitchenStockLine(t.ItemId, t.Qty))],
-            new KitchenDocRef(line.KitchenId, line.SeasonId, line.RequestId, line.Id, MaterialRequester.TransferRefType, request.Id, request.Number), ct);
+            new KitchenDocRef(line.Id, MaterialRequester.TransferRefType, request.Id, request.Number), ct);
         if (doc.IsFailure)
         {
             return doc.Error;
@@ -111,7 +106,7 @@ internal sealed class KitchenDevLineTransferHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, line.KitchenId, ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
         return (await MaterialRequestReads.SummariesAsync(db, kitchenContext, stock, purchaseOrders, db.MaterialRequests.Where(r => r.Id == request.Id), ct))[0];
     }

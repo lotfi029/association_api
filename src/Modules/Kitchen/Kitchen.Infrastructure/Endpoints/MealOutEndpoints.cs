@@ -21,16 +21,16 @@ internal sealed class MealOutEndpoints : IEndpoint
         RouteGroupBuilder k = app.MapGroup("/api/kitchen").WithTags("Kitchen.MealsOut");
 
         k.MapGet("/meal-batches", async (IQueryHandler<GetMealBatchesQuery, IReadOnlyList<MealBatchSummary>> handler, CancellationToken ct,
-            Guid? kitchenId = null, Guid? mealId = null, Guid? lineId = null, string? status = null, int? expiringWithinHours = null) =>
-            (await handler.HandleAsync(new GetMealBatchesQuery(kitchenId, mealId, lineId, status, expiringWithinHours), ct)).Match(Results.Ok, r => r.ToProblem()))
+            Guid? mealId = null, Guid? lineId = null, string? status = null, int? expiringWithinHours = null) =>
+            (await handler.HandleAsync(new GetMealBatchesQuery(mealId, lineId, status, expiringWithinHours), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Stock.View);
         k.MapGet("/meal-batches/{id:guid}", async (Guid id, IQueryHandler<GetMealBatchQuery, MealBatchSummary> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetMealBatchQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Stock.View);
 
         k.MapGet("/meal-distributions", async (IQueryHandler<GetMealDistributionsQuery, IReadOnlyList<MealDistributionSummary>> handler, CancellationToken ct,
-            Guid? kitchenId = null, string? status = null, string? mode = null, Guid? supplierId = null) =>
-            (await handler.HandleAsync(new GetMealDistributionsQuery(kitchenId, status, mode, supplierId), ct)).Match(Results.Ok, r => r.ToProblem()))
+            string? status = null, string? mode = null, Guid? supplierId = null) =>
+            (await handler.HandleAsync(new GetMealDistributionsQuery(status, mode, supplierId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.MealDistributions.View);
         k.MapGet("/meal-distributions/{id:guid}", async (Guid id, IQueryHandler<GetMealDistributionQuery, MealDistributionSummary> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetMealDistributionQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
@@ -61,11 +61,21 @@ internal sealed class MealOutEndpoints : IEndpoint
             (await handler.HandleAsync(new CancelMealDistributionCommand(id, r.Reason), ct)).Match(Results.NoContent, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.MealDistributions.Cancel);
 
-        k.MapGet("/meal-waste", async (IQueryHandler<GetMealWasteQuery, IReadOnlyList<MealWasteSummary>> handler, CancellationToken ct, Guid? kitchenId = null, Guid? mealBatchId = null) =>
-            (await handler.HandleAsync(new GetMealWasteQuery(kitchenId, mealBatchId), ct)).Match(Results.Ok, r => r.ToProblem()))
+        k.MapGet("/meal-waste", async (IQueryHandler<GetMealWasteQuery, IReadOnlyList<MealWasteSummary>> handler, CancellationToken ct, Guid? mealBatchId = null, Guid? lineId = null) =>
+            (await handler.HandleAsync(new GetMealWasteQuery(mealBatchId, lineId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.MealWaste.View);
         k.MapPost("/meal-waste", async (CreateMealWasteCommand command, ICommandHandler<CreateMealWasteCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/kitchen/meal-waste/{id}", new { id }), r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.MealWaste.Create);
+
+        // Production rework (D10): ready servings of a line into a warehouse («نقل إلى مخزن») and back («إرجاع للمطبخ»).
+        k.MapPost("/production-lines/{id:guid}/meals/to-warehouse", async (
+            Guid id, MoveMealsToWarehouseRequest r, ICommandHandler<MoveMealsToWarehouseCommand, MealStockMove> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new MoveMealsToWarehouseCommand(id, r.Quantity, r.WarehouseId, r.Notes), ct)).Match(Results.Ok, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.MealDistributions.Confirm);
+        k.MapPost("/production-lines/{id:guid}/meals/from-warehouse", async (
+            Guid id, MoveMealsToWarehouseRequest r, ICommandHandler<ReturnMealsToKitchenCommand, MealStockMove> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new ReturnMealsToKitchenCommand(id, r.Quantity, r.WarehouseId, r.Notes), ct)).Match(Results.Ok, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.MealDistributions.Confirm);
     }
 }

@@ -25,7 +25,7 @@ public sealed record ProductionRunSummary(
 public sealed record ProductionRunLineItem(
     Guid ItemId, string? ItemNameAr, decimal Planned, decimal Consumed, decimal Wasted, decimal? Rate, decimal FromShared, string? VarianceReason);
 
-public sealed record GetProductionRunsQuery(Guid? KitchenId, Guid? LineId) : IQuery<IReadOnlyList<ProductionRunSummary>>;
+public sealed record GetProductionRunsQuery(Guid? LineId) : IQuery<IReadOnlyList<ProductionRunSummary>>;
 
 public sealed record GetProductionRunQuery(Guid Id) : IQuery<ProductionRunSummary>;
 
@@ -36,19 +36,19 @@ public sealed record MaterialQtyInput(Guid ItemId, decimal Qty);
 /// <summary>KM-2: a return to a main warehouse by V3 transfer - (a) with a line: from that line's retained stock only (KM-3);
 /// (b) general: from the store's shared stock only. Created and confirmed in one step.</summary>
 public sealed record CreateKitchenReturnCommand(
-    Guid KitchenId, Guid? LineId, Guid TargetWarehouseId, string? Reason, IReadOnlyList<MaterialQtyInput> Lines) : ICommand<KitchenReturnSummary>;
+    Guid? LineId, Guid TargetWarehouseId, string? Reason, IReadOnlyList<MaterialQtyInput> Lines) : ICommand<KitchenReturnSummary>;
 
 public sealed record KitchenReturnSummary(
-    Guid Id, string Number, Guid KitchenId, Guid? LineId, string? LineNumber, Guid TargetWarehouseId, string? Reason, string Status,
+    Guid Id, string Number, Guid? LineId, string? LineNumber, Guid TargetWarehouseId, string? Reason, string Status,
     Guid? TransferDocumentId, string? TransferDocumentNumber, DateTime? ConfirmedAtUtc, IReadOnlyList<MaterialQtyValue> Lines);
 
 public sealed record MaterialQtyValue(Guid ItemId, string? ItemNameAr, decimal Qty, decimal? Value);
 
-public sealed record GetKitchenReturnsQuery(Guid? KitchenId, Guid? LineId) : IQuery<IReadOnlyList<KitchenReturnSummary>>;
+public sealed record GetKitchenReturnsQuery(Guid? LineId) : IQuery<IReadOnlyList<KitchenReturnSummary>>;
 
 /// <summary>KM-4: a write-off Draft (Expired / Spoiled / Damaged / Other), optionally against a line (then it is that line's
 /// waste); confirmed by the KitchenManager it posts an SA.</summary>
-public sealed record CreateMaterialWriteOffCommand(Guid KitchenId, Guid? LineId, string Reason, string? Notes, IReadOnlyList<MaterialQtyInput> Lines)
+public sealed record CreateMaterialWriteOffCommand(Guid? LineId, string Reason, string? Notes, IReadOnlyList<MaterialQtyInput> Lines)
     : ICommand<Guid>;
 
 public sealed record ConfirmMaterialWriteOffCommand(Guid Id) : ICommand<MaterialWriteOffSummary>;
@@ -56,10 +56,10 @@ public sealed record ConfirmMaterialWriteOffCommand(Guid Id) : ICommand<Material
 public sealed record CancelMaterialWriteOffCommand(Guid Id) : ICommand;
 
 public sealed record MaterialWriteOffSummary(
-    Guid Id, string Number, Guid KitchenId, Guid? LineId, string? LineNumber, string Reason, string? Notes, string Status, Guid? SaDocumentId,
+    Guid Id, string Number, Guid? LineId, string? LineNumber, string Reason, string? Notes, string Status, Guid? SaDocumentId,
     string? SaDocumentNumber, DateTime? ConfirmedAtUtc, IReadOnlyList<MaterialQtyValue> Lines);
 
-public sealed record GetMaterialWriteOffsQuery(Guid? KitchenId, Guid? LineId, string? Status) : IQuery<IReadOnlyList<MaterialWriteOffSummary>>;
+public sealed record GetMaterialWriteOffsQuery(Guid? LineId, string? Status) : IQuery<IReadOnlyList<MaterialWriteOffSummary>>;
 
 public sealed record GetMaterialWriteOffQuery(Guid Id) : IQuery<MaterialWriteOffSummary>;
 
@@ -67,9 +67,6 @@ public sealed record GetMaterialWriteOffQuery(Guid Id) : IQuery<MaterialWriteOff
 
 /// <summary>KPW: «إنتاج» - a ready line moves to «قيد الإنتاج».</summary>
 public sealed record StartProductionLineCommand(Guid LineId) : ICommand<ProductionLineSummary>;
-
-/// <summary>KPW: «إنتاج الكل» - every ready line of the request moves to «قيد الإنتاج».</summary>
-public sealed record StartProductionRequestCommand(Guid RequestId) : ICommand<IReadOnlyList<ProductionLineSummary>>;
 
 /// <summary>KPW: «تم الإنتاج» - one run (servings, materials actually used, waste) and the line is finished; fewer servings than
 /// planned are accepted («أقل من المطلوب»). What is left stays held for the line until it is returned by hand.</summary>
@@ -97,13 +94,13 @@ public sealed record LineCardCost(
 
 public sealed record LineCardRun(Guid Id, string Number, DateOnly RunDate, DateTime StartAtUtc, DateTime EndAtUtc, int Servings, decimal? Cost, decimal? WasteCost, Guid? EmployeeId);
 
-public sealed record LineCardBatch(Guid Id, string Number, int Produced, int Remaining, DateTime UseByUtc);
+public sealed record LineCardBatch(Guid Id, string Number, int Produced, int Remaining, DateTime UseByUtc, int InWarehouse = 0);
 
 public sealed record LineCardSupply(string Kind, string Number, string? Status, decimal Sent, decimal Received, decimal TransitLoss, decimal? TransitLossValue);
 
 /// <summary>§9.1: live while the line is open, the frozen snapshot once it closes (<see cref="Frozen"/>).</summary>
 public sealed record ProductionLineCard(
-    ProductionLineSummary Line, string RequestNumber, int PlannedServings, int ProducedServings, int OpenServings,
+    ProductionLineSummary Line, int PlannedServings, int ProducedServings, int OpenServings,
     int OverPlan, int RunCount, DateTime? FirstRunAtUtc, DateTime? LastRunAtUtc, decimal ProductionHours, IReadOnlyList<LineCardMaterial> Materials,
     IReadOnlyList<LineCardMaterial> OneServing, LineCardCost Cost, IReadOnlyList<LineCardSupply> Supply, IReadOnlyList<LineCardRun> Runs,
     IReadOnlyList<LineCardBatch> Batches, IReadOnlyList<LineStatusItem> Timeline, bool Frozen, DateTime? FrozenAtUtc);

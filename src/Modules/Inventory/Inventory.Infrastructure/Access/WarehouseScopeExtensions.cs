@@ -118,8 +118,8 @@ internal static class WarehouseScopeExtensions
             ? null
             : WarehouseKinds.Parse(kind) switch
             {
-                WarehouseKind.Main => warehouses.Where(w => w.KitchenId == null).Select(w => w.Id),
-                WarehouseKind.Kitchen => warehouses.Where(w => w.KitchenId != null).Select(w => w.Id),
+                WarehouseKind.Main => warehouses.Where(w => !w.IsKitchenStore).Select(w => w.Id),
+                WarehouseKind.Kitchen => warehouses.Where(w => w.IsKitchenStore).Select(w => w.Id),
                 _ => null,
             };
 }

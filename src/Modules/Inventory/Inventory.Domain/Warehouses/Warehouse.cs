@@ -26,15 +26,16 @@ internal sealed class Warehouse : Entity, IAuditable
     public string? Address { get; private set; }
     public string? Notes { get; private set; }
 
-    /// <summary>KS-A1 (S1/D1): set ⇔ this warehouse is a KITCHEN STORE (مخزن المطبخ) of that kitchen -
-    /// the same stock engine, excluded from the main inventory's lists by default and managed per the
-    /// <c>KitchenStoreManagedFrom</c> setting. The handler only lets it change while the warehouse
-    /// holds no stock and no open document.</summary>
-    public Guid? KitchenId { get; private set; }
+    /// <summary>Production without kitchens (D7): the one hidden system warehouse that holds the purchase surplus of
+    /// production lines (مخزن المطبخ). Seeded by Inventory, never a line's warehouse, never listed with the others.</summary>
+    public bool IsKitchenStore { get; private set; }
 
-    public bool IsKitchenStore => KitchenId is not null;
+    public void MarkKitchenStore() => IsKitchenStore = true;
 
-    public void LinkToKitchen(Guid? kitchenId) => KitchenId = kitchenId;
+    /// <summary>D12: the warehouse's category (فئة المخزن). Required; existing warehouses were put in «عام».</summary>
+    public Guid CategoryId { get; private set; }
+
+    public void SetCategory(Guid categoryId) => CategoryId = categoryId;
 
     /// <summary>INV2 D2: a transfer INTO this warehouse waits InTransit until someone here receives it (two-step); off =
     /// a transfer moves stock in one step.</summary>

@@ -26,11 +26,17 @@ internal static class ReportFilters
 {
     public static IQueryable<ProductionLine> Lines(KitchenDbContext db, IKitchenContext ctx, IKitchenReportQuery q)
     {
-        (Guid? kitchen, Guid? season, Guid? meal, DateOnly? from, DateOnly? to) = (q.KitchenId, q.SeasonId, q.MealId, q.From, q.To);
+        (Guid? fund, Guid? warehouse, Guid? meal, DateOnly? from, DateOnly? to) = (q.FundId, q.WarehouseId, q.MealId, q.From, q.To);
         return db.ProductionLines.ApplyKitchenScope(ctx).AsNoTracking()
-            .Where(l => (kitchen == null || l.KitchenId == kitchen) && (season == null || l.SeasonId == season) && (meal == null || l.MealId == meal)
+            .Where(l => (fund == null || l.FundId == fund) && (warehouse == null || l.WarehouseId == warehouse) && (meal == null || l.MealId == meal)
                 && (from == null || l.PlannedDate >= from) && (to == null || l.PlannedDate <= to));
     }
+
+    /// <summary>D15: the ids of the lines on a fund and / or warehouse. <c>Narrow</c> is false when neither is given - then nothing is
+    /// narrowed and rows with no line stay.</summary>
+    public static (bool Narrow, IQueryable<Guid> Ids) LineIds(KitchenDbContext db, Guid? fund, Guid? warehouse) =>
+        (fund is not null || warehouse is not null,
+            db.ProductionLines.Where(l => (fund == null || l.FundId == fund) && (warehouse == null || l.WarehouseId == warehouse)).Select(l => l.Id));
 
     public static async Task<Dictionary<Guid, string>> MealNamesAsync(KitchenDbContext db, IEnumerable<Guid> ids, CancellationToken ct)
     {
@@ -61,8 +67,6 @@ internal sealed class GetMaterialsReportValidator : KitchenReportValidator<GetMa
 internal sealed class GetProductionTimeReportValidator : KitchenReportValidator<GetProductionTimeReportQuery>;
 
 internal sealed class GetDistributionReportValidator : KitchenReportValidator<GetDistributionReportQuery>;
-
-internal sealed class GetRequestsReportValidator : KitchenReportValidator<GetRequestsReportQuery>;
 
 internal sealed class GetCostPerServingReportValidator : KitchenReportValidator<GetCostPerServingReportQuery>;
 
@@ -141,7 +145,7 @@ internal sealed class GetProductionCostReportHandler(KitchenDbContext db, IKitch
             LineMoney m = money[l.Id];
             decimal? per = LineMoneyReader.PerServing(m.Actual, l.ProducedServings);
             return new ProductionCostRow(
-                l.Id, l.Number, l.SeasonId, l.MealId, meals.GetValueOrDefault(l.MealId), l.Status.ToString(), l.PlannedDate, l.PlannedServings, l.ProducedServings,
+                l.Id, l.Number, l.MealId, meals.GetValueOrDefault(l.MealId), l.Status.ToString(), l.PlannedDate, l.PlannedServings, l.ProducedServings,
                 ReportFilters.Money(cost, l.EstCost), ReportFilters.Money(cost, l.EstPerServing), ReportFilters.Money(cost, m.Actual), ReportFilters.Money(cost, per),
                 ReportFilters.Money(cost, m.Waste), ReportFilters.Money(cost, m.Extras), ReportFilters.Money(cost, m.Overhead),
                 ReportFilters.Money(cost, per is { } p && l.EstPerServing is { } e ? p - e : null),
@@ -158,7 +162,7 @@ internal sealed class GetMaterialsReportHandler(KitchenDbContext db, IKitchenCon
     public async Task<Result<IReadOnlyList<MaterialsReconciliationRow>>> HandleAsync(GetMaterialsReportQuery q, CancellationToken ct = default)
     {
         var lines = await ReportFilters.Lines(db, kitchenContext, q).Where(l => l.Status != ProductionLineStatus.Cancelled || l.RunCount > 0)
-            .Select(l => new { l.Id, l.Number, l.SeasonId, l.MealId, l.PlannedDate }).ToListAsync(ct);
+            .Select(l => new { l.Id, l.Number, l.MealId, l.PlannedDate }).ToListAsync(ct);
         List<Guid> ids = [.. lines.Select(l => l.Id)];
         List<LineItemBalance> balances = await LineMaterials.BalancesAsync(db, ids, ct);
         var planned = (await LineMaterials.IngredientsAsync(db, ids, ct)).GroupBy(i => (i.LineId, i.ItemId)).ToDictionary(g => g.Key, g => g.Sum(i => i.PlannedTotal));
@@ -175,7 +179,7 @@ internal sealed class GetMaterialsReportHandler(KitchenDbContext db, IKitchenCon
                 LineItemBalance b = byKey.GetValueOrDefault(k) ?? new LineItemBalance(k.Item1, k.Item2, 0, 0, 0, 0, 0, 0, 0);
                 decimal received = b.Received - b.ReceiptCancelled;
                 return (l.PlannedDate, l.Number, Row: new MaterialsReconciliationRow(
-                    l.Id, l.Number, l.SeasonId, l.MealId, meals.GetValueOrDefault(l.MealId), k.Item2, items.GetValueOrDefault(k.Item2), planned.GetValueOrDefault(k),
+                    l.Id, l.Number, l.MealId, meals.GetValueOrDefault(l.MealId), k.Item2, items.GetValueOrDefault(k.Item2), planned.GetValueOrDefault(k),
                     received, b.FromShared, b.Returned, received + b.FromShared - b.Returned, b.Consumed, b.Wasted, b.Released, b.Retained));
             })
             .OrderBy(x => x.PlannedDate).ThenBy(x => x.Number, StringComparer.Ordinal).ThenBy(x => x.Row.ItemNameAr, StringComparer.Ordinal).ThenBy(x => x.Row.ItemId)
@@ -204,47 +208,6 @@ internal sealed class GetProductionTimeReportHandler(KitchenDbContext db, IKitch
                 l.RunCount, hours, l.ProducedServings, hours == 0 ? null : decimal.Round(l.ProducedServings / hours, 2), delay);
         })];
         return Result.Success<IReadOnlyList<ProductionTimeRow>>(rows.ToPagedList(q.Page, q.PageSize));
-    }
-}
-
-/// <summary>RP-13: each request (filtered on RequestedOn) with its lines - planned vs produced, over / under, cost and waste.</summary>
-internal sealed class GetRequestsReportHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser)
-    : IQueryHandler<GetRequestsReportQuery, IReadOnlyList<RequestReportRow>>
-{
-    public async Task<Result<IReadOnlyList<RequestReportRow>>> HandleAsync(GetRequestsReportQuery q, CancellationToken ct = default)
-    {
-        (Guid? kitchen, Guid? season, Guid? meal, DateOnly? from, DateOnly? to) = (q.KitchenId, q.SeasonId, q.MealId, q.From, q.To);
-        var requests = await db.ProductionRequests.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(r => (kitchen == null || r.KitchenId == kitchen) && (season == null || r.SeasonId == season) && (from == null || r.RequestedOn >= from)
-                && (to == null || r.RequestedOn <= to)
-                && (meal == null || db.ProductionLines.Any(l => l.RequestId == r.Id && l.MealId == meal)))
-            .OrderByDescending(r => r.RequestedOn).ThenByDescending(r => r.Number).ThenBy(r => r.Id)
-            .Select(r => new { r.Id, r.Number, r.SeasonId, r.RequestedOn }).ToListAsync(ct);
-        var page = PagedPage<Guid>.Of([.. requests.Select(r => r.Id)], q.Page, q.PageSize);
-        List<Guid> pageIds = [.. page.Items];
-        List<ProductionLine> lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(l => pageIds.Contains(l.RequestId))
-            .OrderBy(l => l.PlannedDate).ThenBy(l => l.Number).ThenBy(l => l.Id).ToListAsync(ct);
-        Dictionary<Guid, LineMoney> money = await LineMoneyReader.ReadAsync(db, [.. lines.Select(l => l.Id)], ct);
-        Dictionary<Guid, string> meals = await ReportFilters.MealNamesAsync(db, lines.Select(l => l.MealId), ct);
-        bool cost = currentUser.HasPermission(KitchenPermissions.Costing.View);
-
-        List<RequestReportRow> rows = [.. requests.Where(r => pageIds.Contains(r.Id)).Select(r =>
-        {
-            List<ProductionLine> own = [.. lines.Where(l => l.RequestId == r.Id)];
-            List<ProductionLine> live = [.. own.Where(l => l.Status != ProductionLineStatus.Cancelled)];
-            decimal actual = live.Sum(l => money[l.Id].Actual);
-            int produced = live.Sum(l => l.ProducedServings);
-            int planned = live.Sum(l => l.PlannedServings);
-            return new RequestReportRow(
-                r.Id, r.Number, r.SeasonId, r.RequestedOn, ProductionRules.Derive([.. own.Select(l => (l.Status, l.RunCount))]).ToString(), planned, produced,
-                produced - planned, ReportFilters.Money(cost, actual), ReportFilters.Money(cost, LineMoneyReader.PerServing(actual, produced)),
-                ReportFilters.Money(cost, live.Sum(l => money[l.Id].Waste)),
-                [.. own.Select(l => new RequestReportLine(
-                    l.Id, l.Number, l.MealId, meals.GetValueOrDefault(l.MealId), l.Status.ToString(), l.PlannedDate, l.PlannedServings, l.ProducedServings,
-                    l.ProducedServings - l.PlannedServings, l.FirstRunAtUtc, l.LastRunAtUtc,
-                    ReportFilters.Money(cost, LineMoneyReader.PerServing(money[l.Id].Actual, l.ProducedServings)), ReportFilters.Money(cost, money[l.Id].Waste)))]);
-        })];
-        return Result.Success<IReadOnlyList<RequestReportRow>>(new PagedList<RequestReportRow>(rows, page.Total));
     }
 }
 
@@ -283,11 +246,12 @@ internal sealed class GetTransfersReportHandler(KitchenDbContext db, IKitchenCon
 {
     public async Task<Result<IReadOnlyList<TransferReportRow>>> HandleAsync(GetTransfersReportQuery q, CancellationToken ct = default)
     {
-        (Guid? kitchen, Guid? season, Guid? meal, DateOnly? from, DateOnly? to) = (q.KitchenId, q.SeasonId, q.MealId, q.From, q.To);
+        (Guid? meal, DateOnly? from, DateOnly? to) = (q.MealId, q.From, q.To);
+        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.FundId, q.WarehouseId);
         var requests = await db.MaterialRequests.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(r => r.TransferDocumentId != null && (kitchen == null || r.KitchenId == kitchen) && (season == null || r.SeasonId == season)
-                && (from == null || r.NeededBy >= from) && (to == null || r.NeededBy <= to)
-                && (meal == null || db.ProductionLines.Any(l => l.Id == r.LineId && l.MealId == meal)))
+            .Where(r => r.TransferDocumentId != null && (from == null || r.NeededBy >= from) && (to == null || r.NeededBy <= to)
+                && (meal == null || db.ProductionLines.Any(l => l.Id == r.LineId && l.MealId == meal))
+                && (!narrow || r.LineId != null && onLines.Contains(r.LineId.Value)))
             .Select(r => new { r.Id, r.LineId, DocumentId = r.TransferDocumentId!.Value }).ToListAsync(ct);
         IReadOnlyList<KitchenDocInfo> docs = await stock.GetDocumentsAsync([.. requests.Select(r => r.DocumentId).Distinct()], ct);
         // KD-2: a shared transfer's lines each belong to the line whose request row they were created for.
@@ -337,26 +301,28 @@ internal sealed class GetDistributionReportHandler(KitchenDbContext db, IKitchen
 {
     public async Task<Result<DistributionReport>> HandleAsync(GetDistributionReportQuery q, CancellationToken ct = default)
     {
-        (Guid? kitchen, Guid? season, Guid? meal, DateOnly? from, DateOnly? to) = (q.KitchenId, q.SeasonId, q.MealId, q.From, q.To);
+        (Guid? meal, DateOnly? from, DateOnly? to) = (q.MealId, q.From, q.To);
+        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.FundId, q.WarehouseId);
         DateTime? fromUtc = from is { } f ? OrganizationCalendar.LocalDayStartUtc(f) : null;
         DateTime? toUtc = to is { } t ? OrganizationCalendar.LocalDayStartUtc(t.AddDays(1)) : null;
         var batches = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(b => (kitchen == null || b.KitchenId == kitchen) && (season == null || b.SeasonId == season) && (meal == null || b.MealId == meal)
+            .Where(b => (!narrow || onLines.Contains(b.ProductionLineId)) && (meal == null || b.MealId == meal)
                 && (fromUtc == null || b.ProducedAtUtc >= fromUtc) && (toUtc == null || b.ProducedAtUtc < toUtc))
             .Select(b => new
             {
                 b.MealId,
                 b.SponsorSupplierId,
                 b.ProducedQty,
-                b.RemainingQty,
+                RemainingQty = b.RemainingQty + b.InWarehouseQty, // D10: servings moved to a warehouse are not distributed
                 Wasted = db.MealWaste.Where(w => w.MealBatchId == b.Id).Sum(w => (int?)w.Quantity) ?? 0,
             })
             .ToListAsync(ct);
 
         var dist = await db.MealDistributions.ApplyKitchenScope(kitchenContext).AsNoTracking()
             .Where(d => d.Status != MealDistributionStatus.Cancelled && d.Status != MealDistributionStatus.Draft
-                && (kitchen == null || d.KitchenId == kitchen) && (season == null || d.SeasonId == season) && (from == null || d.PlannedDate >= from)
-                && (to == null || d.PlannedDate <= to))
+                && (from == null || d.PlannedDate >= from) && (to == null || d.PlannedDate <= to)
+                && (!narrow || db.MealDistributionAllocations.Any(a => a.DistributionId == d.Id
+                    && db.MealBatches.Any(b => b.Id == a.MealBatchId && onLines.Contains(b.ProductionLineId)))))
             .Join(db.MealDistributionLines.Where(l => meal == null || l.MealId == meal), d => d.Id, l => l.DistributionId,
                 (d, l) => new { d.Id, d.Mode, d.DestinationId, d.DestinationNameCopy, l.MealId, l.FamilyId, l.DispatchedQty, l.DeliveredQty })
             .ToListAsync(ct);
@@ -391,18 +357,18 @@ internal sealed class GetExpiryReportHandler(KitchenDbContext db, IKitchenContex
 {
     public async Task<Result<ExpiryReport>> HandleAsync(GetExpiryReportQuery q, CancellationToken ct = default)
     {
-        (Guid? kitchen, Guid? season, Guid? meal) = (q.KitchenId, q.SeasonId, q.MealId);
+        Guid? meal = q.MealId;
+        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.FundId, q.WarehouseId);
         int hours = q.WithinHours ?? 24;
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         DateTime until = now.AddHours(hours);
         bool cost = currentUser.HasPermission(KitchenPermissions.Costing.View);
         List<MealBatch> batches = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(b => b.RemainingQty > 0 && b.UseByUtc <= until && (kitchen == null || b.KitchenId == kitchen) && (season == null || b.SeasonId == season)
-                && (meal == null || b.MealId == meal))
+            .Where(b => b.RemainingQty > 0 && b.UseByUtc <= until && (!narrow || onLines.Contains(b.ProductionLineId)) && (meal == null || b.MealId == meal))
             .OrderBy(b => b.UseByUtc).ThenBy(b => b.Id).ToListAsync(ct);
         var losses = await db.MealWaste.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .Where(w => w.Reason == MealWasteReason.Expired && (kitchen == null || w.KitchenId == kitchen) && (season == null || w.SeasonId == season))
-            .Join(db.MealBatches.Where(b => meal == null || b.MealId == meal), w => w.MealBatchId, b => b.Id, (w, b) => new { b.MealId, w.Quantity, b.UnitCost, b.ProductionLineId })
+            .Where(w => w.Reason == MealWasteReason.Expired)
+            .Join(db.MealBatches.Where(b => (meal == null || b.MealId == meal) && (!narrow || onLines.Contains(b.ProductionLineId))), w => w.MealBatchId, b => b.Id, (w, b) => new { b.MealId, w.Quantity, b.UnitCost, b.ProductionLineId })
             .ToListAsync(ct);
         Dictionary<Guid, string> meals = await ReportFilters.MealNamesAsync(db, batches.Select(b => b.MealId).Concat(losses.Select(l => l.MealId)), ct);
         // Owner (2026-12-03): a batch is valued at its full cost - materials + the line's other costs per serving.

@@ -1,15 +1,12 @@
 using Inventory.Domain.Documents;
 using Inventory.Domain.Enums;
-using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Infrastructure;
 
 /// <summary>
-/// KS-A1 (S1): the rules around a warehouse's kitchen link. The kitchen must exist and be active
-/// (<see cref="IKitchenDirectory"/>), and the link may change only while the warehouse holds no stock
-/// and no open document - a warehouse's history must never silently move between "main" and
-/// "kitchen store".
+/// What keeps a warehouse from being deactivated: stock, open documents and purchase orders, lending
+/// work (production without kitchens: no kitchen link any more).
 /// <para>
 /// <b>AMS0002-exempt, per-method</b> (<see cref="IsLockedAsync"/>): an org-wide administrative check on
 /// ONE named warehouse ("is anything still open here?"), called only from the Warehouses.Create/Update
@@ -20,12 +17,6 @@ namespace Inventory.Infrastructure;
 /// </summary>
 internal static class WarehouseKitchenLink
 {
-    public static async Task<bool> KitchenIsActiveAsync(IKitchenDirectory kitchens, Guid kitchenId, CancellationToken ct)
-    {
-        IReadOnlyList<KitchenRef> found = await kitchens.GetAsync([kitchenId], ct);
-        return found.Count > 0 && found[0].IsActive;
-    }
-
 #pragma warning disable AMS0002 // org-wide admin check on one named warehouse - see class doc comment
     public static async Task<bool> IsLockedAsync(InventoryDbContext db, Guid warehouseId, CancellationToken ct) =>
         await db.StockBalances.AnyAsync(s => s.WarehouseId == warehouseId && s.ActualQty > 0, ct)

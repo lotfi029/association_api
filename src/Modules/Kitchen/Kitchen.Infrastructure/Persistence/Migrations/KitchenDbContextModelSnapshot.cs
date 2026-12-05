@@ -205,9 +205,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("EntityId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("KitchenId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("Number")
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
@@ -220,9 +217,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<int>("RowCount")
                         .HasColumnType("integer");
 
-                    b.Property<Guid?>("SeasonId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("SnapshotJson")
                         .IsRequired()
                         .HasColumnType("jsonb");
@@ -230,8 +224,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("AtUtc");
-
-                    b.HasIndex("KitchenId");
 
                     b.HasIndex("Entity", "EntityId");
 
@@ -269,9 +261,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
-                    b.Property<Guid>("KitchenId")
-                        .HasColumnType("uuid");
-
                     b.Property<byte>("Mode")
                         .HasColumnType("smallint");
 
@@ -298,9 +287,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
-                    b.Property<Guid>("SeasonId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("ShortfallReason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -321,12 +307,8 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("DestinationId");
 
-                    b.HasIndex("KitchenId");
-
                     b.HasIndex("Number")
                         .IsUnique();
-
-                    b.HasIndex("SeasonId");
 
                     b.ToTable("MealDistributions", "kit", t =>
                         {
@@ -400,6 +382,9 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("OverrideBatchId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("ProductionLineId")
+                        .HasColumnType("uuid");
+
                     b.Property<int>("RequestedQty")
                         .HasColumnType("integer");
 
@@ -425,46 +410,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_MealDistributionLines_Recipient", "\"FamilyId\" IS NULL OR \"SupplierId\" IS NULL");
                         });
-                });
-
-            modelBuilder.Entity("Kitchen.Domain.Kitchens.KitchenSite", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("Location")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)");
-
-                    b.Property<string>("NameAr")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .UseCollation("ar_eg_icu");
-
-                    b.Property<Guid?>("StoreWarehouseId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("StoreWarehouseId");
-
-                    b.ToTable("Kitchens", "kit");
                 });
 
             modelBuilder.Entity("Kitchen.Domain.Lines.LineMaterialMovement", b =>
@@ -494,9 +439,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<byte>("Kind")
                         .HasColumnType("smallint");
 
-                    b.Property<Guid>("KitchenId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid>("LineId")
                         .HasColumnType("uuid");
 
@@ -522,7 +464,7 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("InvDocumentId");
 
-                    b.HasIndex("KitchenId", "ItemId");
+                    b.HasIndex("ItemId");
 
                     b.HasIndex("LineId", "ItemId");
 
@@ -533,6 +475,73 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_LineMaterialMovements_Kind", "\"Kind\" BETWEEN 1 AND 7");
 
                             t.HasCheckConstraint("CK_LineMaterialMovements_Qty", "\"Qty\" > 0");
+                        });
+                });
+
+            modelBuilder.Entity("Kitchen.Domain.Lines.LineOtherCost", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("ByEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("ExpenseId")
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid>("LineId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .UseCollation("ar_eg_icu");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<decimal>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("numeric(18,3)");
+
+                    b.Property<DateTime?>("RemovedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RemovedByEmployeeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<decimal>("Total")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<decimal>("UnitAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("numeric(18,2)");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpenseId")
+                        .IsUnique();
+
+                    b.HasIndex("LineId");
+
+                    b.ToTable("LineOtherCosts", "kit", t =>
+                        {
+                            t.HasCheckConstraint("CK_LineOtherCosts_Amounts", "\"UnitAmount\" > 0 AND \"Quantity\" > 0 AND \"Total\" > 0");
                         });
                 });
 
@@ -567,6 +576,9 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("ApprovedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("ApprovedByEmployeeId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTime?>("ClosedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -591,11 +603,11 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("FirstRunAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("FundId")
+                        .HasColumnType("uuid");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
-
-                    b.Property<Guid>("KitchenId")
-                        .HasColumnType("uuid");
 
                     b.Property<DateTime?>("LastRunAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -625,14 +637,8 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("RecipeVersionId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid>("RequestId")
-                        .HasColumnType("uuid");
-
                     b.Property<int>("RunCount")
                         .HasColumnType("integer");
-
-                    b.Property<Guid>("SeasonId")
-                        .HasColumnType("uuid");
 
                     b.Property<Guid?>("SponsorSupplierId")
                         .HasColumnType("uuid");
@@ -643,6 +649,9 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<Guid?>("WarehouseId")
+                        .HasColumnType("uuid");
+
                     b.Property<uint>("xmin")
                         .IsConcurrencyToken()
                         .ValueGeneratedOnAddOrUpdate()
@@ -651,7 +660,7 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("KitchenId");
+                    b.HasIndex("FundId");
 
                     b.HasIndex("MealId");
 
@@ -660,11 +669,9 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("RecipeVersionId");
 
-                    b.HasIndex("RequestId");
-
-                    b.HasIndex("SeasonId");
-
                     b.HasIndex("SponsorSupplierId");
+
+                    b.HasIndex("WarehouseId");
 
                     b.HasIndex("Status", "PlannedDate");
 
@@ -756,224 +763,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.ToTable("ProductionLineStatusHistory", "kit");
                 });
 
-            modelBuilder.Entity("Kitchen.Domain.Lines.ProductionRequest", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("CreatedByEmployeeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<Guid>("KitchenId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("NameAr")
-                        .IsRequired()
-                        .HasMaxLength(120)
-                        .HasColumnType("character varying(120)")
-                        .UseCollation("ar_eg_icu");
-
-                    b.Property<string>("Notes")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)");
-
-                    b.Property<string>("Number")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.Property<DateOnly?>("PeriodFrom")
-                        .HasColumnType("date");
-
-                    b.Property<DateOnly?>("PeriodTo")
-                        .HasColumnType("date");
-
-                    b.Property<DateOnly>("RequestedOn")
-                        .HasColumnType("date");
-
-                    b.Property<Guid?>("ResponsibleEmployeeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("SeasonId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("SponsorSupplierId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("SupplierId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("KitchenId");
-
-                    b.HasIndex("Number")
-                        .IsUnique();
-
-                    b.HasIndex("SeasonId");
-
-                    b.HasIndex("SponsorSupplierId");
-
-                    b.ToTable("ProductionRequests", "kit", t =>
-                        {
-                            t.HasCheckConstraint("CK_ProductionRequests_Period", "\"PeriodTo\" IS NULL OR \"PeriodFrom\" IS NULL OR \"PeriodTo\" >= \"PeriodFrom\"");
-                        });
-                });
-
-            modelBuilder.Entity("Kitchen.Domain.Lines.ProductionRequestCostSheet", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("FrozenAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<string>("Json")
-                        .IsRequired()
-                        .HasColumnType("jsonb");
-
-                    b.Property<Guid>("RequestId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("RequestId")
-                        .IsUnique();
-
-                    b.ToTable("ProductionRequestCostSheets", "kit");
-                });
-
-            modelBuilder.Entity("Kitchen.Domain.Lines.ProductionRequestOtherCost", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("AtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("ByEmployeeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid>("ExpenseId")
-                        .HasColumnType("uuid");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<Guid?>("LineId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("NameAr")
-                        .IsRequired()
-                        .HasMaxLength(120)
-                        .HasColumnType("character varying(120)");
-
-                    b.Property<string>("Note")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<decimal>("Quantity")
-                        .HasPrecision(18, 3)
-                        .HasColumnType("numeric(18,3)");
-
-                    b.Property<DateTime?>("RemovedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("RemovedByEmployeeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("RequestId")
-                        .HasColumnType("uuid");
-
-                    b.Property<decimal>("Total")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
-
-                    b.Property<decimal>("UnitAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
-
-                    b.Property<DateTime?>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("ExpenseId")
-                        .IsUnique();
-
-                    b.HasIndex("LineId");
-
-                    b.HasIndex("RequestId");
-
-                    b.ToTable("ProductionRequestOtherCosts", "kit", t =>
-                        {
-                            t.HasCheckConstraint("CK_ProductionRequestOtherCosts_Amounts", "\"UnitAmount\" > 0 AND \"Quantity\" > 0 AND \"Total\" > 0");
-                        });
-                });
-
-            modelBuilder.Entity("Kitchen.Domain.Lines.ProductionRequestPriceOverride", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("AtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("ByEmployeeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<Guid>("ItemId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Note")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<decimal>("Price")
-                        .HasPrecision(18, 6)
-                        .HasColumnType("numeric(18,6)");
-
-                    b.Property<Guid>("RequestId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("RequestId", "ItemId")
-                        .IsUnique();
-
-                    b.ToTable("ProductionRequestPriceOverrides", "kit", t =>
-                        {
-                            t.HasCheckConstraint("CK_ProductionRequestPriceOverrides_Price", "\"Price\" > 0");
-                        });
-                });
-
             modelBuilder.Entity("Kitchen.Domain.Lines.ProductionRun", b =>
                 {
                     b.Property<Guid>("Id")
@@ -998,9 +787,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
-                    b.Property<Guid>("KitchenId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid>("LineId")
                         .HasColumnType("uuid");
 
@@ -1022,9 +808,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<string>("SaDocumentNumber")
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
-
-                    b.Property<Guid>("SeasonId")
-                        .HasColumnType("uuid");
 
                     b.Property<int>("Servings")
                         .HasColumnType("integer");
@@ -1057,16 +840,12 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("KitchenId");
-
                     b.HasIndex("LineId");
 
                     b.HasIndex("Number")
                         .IsUnique();
 
                     b.HasIndex("RunDate");
-
-                    b.HasIndex("SeasonId");
 
                     b.ToTable("ProductionRuns", "kit", t =>
                         {
@@ -1360,6 +1139,9 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<byte>("ShelfLifeUnit")
                         .HasColumnType("smallint");
 
+                    b.Property<Guid?>("StockItemId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("UnitLabel")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -1397,11 +1179,11 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
+                    b.Property<int>("InWarehouseQty")
+                        .HasColumnType("integer");
+
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
-
-                    b.Property<Guid>("KitchenId")
-                        .HasColumnType("uuid");
 
                     b.Property<Guid>("MealId")
                         .HasColumnType("uuid");
@@ -1426,12 +1208,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<int>("RemainingQty")
                         .HasColumnType("integer");
 
-                    b.Property<Guid>("RequestId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("SeasonId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid?>("SponsorSupplierId")
                         .HasColumnType("uuid");
 
@@ -1453,8 +1229,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("KitchenId");
-
                     b.HasIndex("Number")
                         .IsUnique();
 
@@ -1463,15 +1237,13 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.HasIndex("ProductionRunId")
                         .IsUnique();
 
-                    b.HasIndex("SeasonId");
-
                     b.HasIndex("SponsorSupplierId");
 
                     b.HasIndex("MealId", "UseByUtc");
 
                     b.ToTable("MealBatches", "kit", t =>
                         {
-                            t.HasCheckConstraint("CK_MealBatches_Qty", "\"ProducedQty\" > 0 AND \"RemainingQty\" >= 0 AND \"RemainingQty\" <= \"ProducedQty\"");
+                            t.HasCheckConstraint("CK_MealBatches_Qty", "\"ProducedQty\" > 0 AND \"RemainingQty\" >= 0 AND \"InWarehouseQty\" >= 0 AND \"RemainingQty\" + \"InWarehouseQty\" <= \"ProducedQty\"");
                         });
                 });
 
@@ -1544,9 +1316,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
-                    b.Property<Guid>("KitchenId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid>("MealBatchId")
                         .HasColumnType("uuid");
 
@@ -1568,9 +1337,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<byte>("Reason")
                         .HasColumnType("smallint");
 
-                    b.Property<Guid>("SeasonId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid?>("SourceDistributionId")
                         .HasColumnType("uuid");
 
@@ -1585,16 +1351,12 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("KitchenId");
-
                     b.HasIndex("MealBatchId");
 
                     b.HasIndex("Number")
                         .IsUnique();
 
                     b.HasIndex("ProductionLineId");
-
-                    b.HasIndex("SeasonId");
 
                     b.HasIndex("SourceDistributionId");
 
@@ -1650,9 +1412,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<byte>("Kind")
                         .HasColumnType("smallint");
 
-                    b.Property<Guid>("KitchenId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid?>("MaterialRequestId")
                         .HasColumnType("uuid");
 
@@ -1694,9 +1453,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("RequestedByEmployeeId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("SeasonId")
-                        .HasColumnType("uuid");
-
                     b.Property<DateTime?>("SourceResolvedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -1720,8 +1476,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .HasColumnName("xmin");
 
                     b.HasKey("Id");
-
-                    b.HasIndex("KitchenId");
 
                     b.HasIndex("MaterialRequestId");
 
@@ -1801,9 +1555,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
-                    b.Property<Guid>("KitchenId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid?>("LineId")
                         .HasColumnType("uuid");
 
@@ -1828,9 +1579,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.Property<DateOnly?>("RequestedDeliveryDate")
                         .HasColumnType("date");
-
-                    b.Property<Guid>("SeasonId")
-                        .HasColumnType("uuid");
 
                     b.Property<Guid>("SourceWarehouseId")
                         .HasColumnType("uuid");
@@ -1861,16 +1609,12 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ExtraId");
 
-                    b.HasIndex("KitchenId");
-
                     b.HasIndex("LineId");
 
                     b.HasIndex("Number")
                         .IsUnique();
 
                     b.HasIndex("PurchaseOrderId");
-
-                    b.HasIndex("SeasonId");
 
                     b.HasIndex("TransferDocumentId");
 
@@ -1947,9 +1691,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
-                    b.Property<Guid>("KitchenId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid?>("LineId")
                         .HasColumnType("uuid");
 
@@ -1961,9 +1702,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<string>("Reason")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
-
-                    b.Property<Guid>("SeasonId")
-                        .HasColumnType("uuid");
 
                     b.Property<byte>("Status")
                         .HasColumnType("smallint");
@@ -1989,14 +1727,10 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("KitchenId");
-
                     b.HasIndex("LineId");
 
                     b.HasIndex("Number")
                         .IsUnique();
-
-                    b.HasIndex("SeasonId");
 
                     b.HasIndex("TransferDocumentId");
 
@@ -2042,60 +1776,22 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         });
                 });
 
-            modelBuilder.Entity("Kitchen.Domain.Seasons.Season", b =>
+            modelBuilder.Entity("Kitchen.Domain.Settings.ProductionSetting", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
-                    b.Property<string>("CancelReason")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
-
-                    b.Property<Guid?>("CarryOverToSeasonId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("CloseNotes")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)");
-
-                    b.Property<DateTime?>("ClosedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("ClosedByEmployeeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Code")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<string>("Description")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)");
+                    b.Property<Guid?>("DefaultFundId")
+                        .HasColumnType("uuid");
 
-                    b.Property<DateOnly>("EndDate")
-                        .HasColumnType("date");
+                    b.Property<Guid?>("DefaultWarehouseId")
+                        .HasColumnType("uuid");
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
-
-                    b.Property<Guid>("KitchenId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("NameAr")
-                        .IsRequired()
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)")
-                        .UseCollation("ar_eg_icu");
-
-                    b.Property<DateOnly>("StartDate")
-                        .HasColumnType("date");
-
-                    b.Property<byte>("Status")
-                        .HasColumnType("smallint");
 
                     b.Property<DateTime?>("UpdatedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -2108,106 +1804,7 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CarryOverToSeasonId");
-
-                    b.HasIndex("Code")
-                        .IsUnique();
-
-                    b.HasIndex("KitchenId");
-
-                    b.HasIndex(new[] { "KitchenId" }, "UX_Seasons_Kitchen_Active")
-                        .IsUnique()
-                        .HasFilter("\"Status\" = 2");
-
-                    b.ToTable("Seasons", "kit", t =>
-                        {
-                            t.HasCheckConstraint("CK_Seasons_Dates", "\"EndDate\" >= \"StartDate\"");
-                        });
-                });
-
-            modelBuilder.Entity("Kitchen.Domain.Seasons.SeasonReportSnapshot", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("IsStale")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("PayloadJson")
-                        .IsRequired()
-                        .HasColumnType("jsonb");
-
-                    b.Property<Guid>("SeasonId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Section")
-                        .IsRequired()
-                        .HasMaxLength(20)
-                        .HasColumnType("character varying(20)");
-
-                    b.Property<Guid?>("SupplierId")
-                        .HasColumnType("uuid");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("SeasonId", "Section", "SupplierId");
-
-                    b.ToTable("SeasonReportSnapshots", "kit");
-                });
-
-            modelBuilder.Entity("Kitchen.Domain.Seasons.SeasonSponsor", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("ContributionAr")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)")
-                        .UseCollation("ar_eg_icu");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("Notes")
-                        .HasMaxLength(1000)
-                        .HasColumnType("character varying(1000)");
-
-                    b.Property<decimal?>("PledgedAmount")
-                        .HasPrecision(18, 2)
-                        .HasColumnType("numeric(18,2)");
-
-                    b.Property<byte>("Role")
-                        .HasColumnType("smallint");
-
-                    b.Property<Guid>("SeasonId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid>("SupplierId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id");
-
-                    b.HasIndex("SupplierId");
-
-                    b.HasIndex("SeasonId", "SupplierId", "Role")
-                        .IsUnique();
-
-                    b.ToTable("SeasonSponsors", "kit");
+                    b.ToTable("ProductionSettings", "kit");
                 });
 
             modelBuilder.Entity("Kitchen.Domain.WriteOffs.MaterialWriteOff", b =>
@@ -2226,9 +1823,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
-
-                    b.Property<Guid>("KitchenId")
-                        .HasColumnType("uuid");
 
                     b.Property<Guid?>("LineId")
                         .HasColumnType("uuid");
@@ -2252,9 +1846,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
 
-                    b.Property<Guid>("SeasonId")
-                        .HasColumnType("uuid");
-
                     b.Property<byte>("Status")
                         .HasColumnType("smallint");
 
@@ -2269,14 +1860,10 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("KitchenId");
-
                     b.HasIndex("LineId");
 
                     b.HasIndex("Number")
                         .IsUnique();
-
-                    b.HasIndex("SeasonId");
 
                     b.ToTable("MaterialWriteOffs", "kit");
                 });
@@ -2318,21 +1905,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_MaterialWriteOffLines_Qty", "\"Qty\" > 0");
                         });
-                });
-
-            modelBuilder.Entity("Kitchen.Domain.Distributions.MealDistribution", b =>
-                {
-                    b.HasOne("Kitchen.Domain.Kitchens.KitchenSite", null)
-                        .WithMany()
-                        .HasForeignKey("KitchenId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Kitchen.Domain.Seasons.Season", null)
-                        .WithMany()
-                        .HasForeignKey("SeasonId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("Kitchen.Domain.Distributions.MealDistributionAllocation", b =>
@@ -2380,6 +1952,15 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("Kitchen.Domain.Lines.LineOtherCost", b =>
+                {
+                    b.HasOne("Kitchen.Domain.Lines.ProductionLine", null)
+                        .WithMany()
+                        .HasForeignKey("LineId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Kitchen.Domain.Lines.LineSnapshot", b =>
                 {
                     b.HasOne("Kitchen.Domain.Lines.ProductionLine", null)
@@ -2391,12 +1972,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Kitchen.Domain.Lines.ProductionLine", b =>
                 {
-                    b.HasOne("Kitchen.Domain.Kitchens.KitchenSite", null)
-                        .WithMany()
-                        .HasForeignKey("KitchenId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("Kitchen.Domain.Meals.Meal", null)
                         .WithMany()
                         .HasForeignKey("MealId")
@@ -2406,18 +1981,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.HasOne("Kitchen.Domain.Masters.RecipeVersion", null)
                         .WithMany()
                         .HasForeignKey("RecipeVersionId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Kitchen.Domain.Lines.ProductionRequest", null)
-                        .WithMany()
-                        .HasForeignKey("RequestId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Kitchen.Domain.Seasons.Season", null)
-                        .WithMany()
-                        .HasForeignKey("SeasonId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -2440,70 +2003,11 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Kitchen.Domain.Lines.ProductionRequest", b =>
-                {
-                    b.HasOne("Kitchen.Domain.Kitchens.KitchenSite", null)
-                        .WithMany()
-                        .HasForeignKey("KitchenId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Kitchen.Domain.Seasons.Season", null)
-                        .WithMany()
-                        .HasForeignKey("SeasonId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Kitchen.Domain.Lines.ProductionRequestCostSheet", b =>
-                {
-                    b.HasOne("Kitchen.Domain.Lines.ProductionRequest", null)
-                        .WithMany()
-                        .HasForeignKey("RequestId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Kitchen.Domain.Lines.ProductionRequestOtherCost", b =>
-                {
-                    b.HasOne("Kitchen.Domain.Lines.ProductionLine", null)
-                        .WithMany()
-                        .HasForeignKey("LineId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("Kitchen.Domain.Lines.ProductionRequest", null)
-                        .WithMany()
-                        .HasForeignKey("RequestId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Kitchen.Domain.Lines.ProductionRequestPriceOverride", b =>
-                {
-                    b.HasOne("Kitchen.Domain.Lines.ProductionRequest", null)
-                        .WithMany()
-                        .HasForeignKey("RequestId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("Kitchen.Domain.Lines.ProductionRun", b =>
                 {
-                    b.HasOne("Kitchen.Domain.Kitchens.KitchenSite", null)
-                        .WithMany()
-                        .HasForeignKey("KitchenId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("Kitchen.Domain.Lines.ProductionLine", null)
                         .WithMany()
                         .HasForeignKey("LineId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Kitchen.Domain.Seasons.Season", null)
-                        .WithMany()
-                        .HasForeignKey("SeasonId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
@@ -2545,12 +2049,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Kitchen.Domain.Meals.MealBatch", b =>
                 {
-                    b.HasOne("Kitchen.Domain.Kitchens.KitchenSite", null)
-                        .WithMany()
-                        .HasForeignKey("KitchenId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("Kitchen.Domain.Meals.Meal", null)
                         .WithMany()
                         .HasForeignKey("MealId")
@@ -2568,12 +2066,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ProductionRunId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
-
-                    b.HasOne("Kitchen.Domain.Seasons.Season", null)
-                        .WithMany()
-                        .HasForeignKey("SeasonId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("Kitchen.Domain.Meals.MealTransaction", b =>
@@ -2587,33 +2079,15 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Kitchen.Domain.Meals.MealWaste", b =>
                 {
-                    b.HasOne("Kitchen.Domain.Kitchens.KitchenSite", null)
-                        .WithMany()
-                        .HasForeignKey("KitchenId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("Kitchen.Domain.Meals.MealBatch", null)
                         .WithMany()
                         .HasForeignKey("MealBatchId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.HasOne("Kitchen.Domain.Seasons.Season", null)
-                        .WithMany()
-                        .HasForeignKey("SeasonId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
                 });
 
             modelBuilder.Entity("Kitchen.Domain.Production.ProductionExtra", b =>
                 {
-                    b.HasOne("Kitchen.Domain.Kitchens.KitchenSite", null)
-                        .WithMany()
-                        .HasForeignKey("KitchenId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("Kitchen.Domain.Meals.Meal", null)
                         .WithMany()
                         .HasForeignKey("MealId")
@@ -2638,22 +2112,10 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Kitchen.Domain.Requests.MaterialRequest", b =>
                 {
-                    b.HasOne("Kitchen.Domain.Kitchens.KitchenSite", null)
-                        .WithMany()
-                        .HasForeignKey("KitchenId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("Kitchen.Domain.Lines.ProductionLine", null)
                         .WithMany()
                         .HasForeignKey("LineId")
                         .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("Kitchen.Domain.Seasons.Season", null)
-                        .WithMany()
-                        .HasForeignKey("SeasonId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("Kitchen.Domain.Requests.MaterialRequestLine", b =>
@@ -2667,22 +2129,10 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Kitchen.Domain.Returns.KitchenReturn", b =>
                 {
-                    b.HasOne("Kitchen.Domain.Kitchens.KitchenSite", null)
-                        .WithMany()
-                        .HasForeignKey("KitchenId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("Kitchen.Domain.Lines.ProductionLine", null)
                         .WithMany()
                         .HasForeignKey("LineId")
                         .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("Kitchen.Domain.Seasons.Season", null)
-                        .WithMany()
-                        .HasForeignKey("SeasonId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("Kitchen.Domain.Returns.KitchenReturnLine", b =>
@@ -2694,56 +2144,12 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .IsRequired();
                 });
 
-            modelBuilder.Entity("Kitchen.Domain.Seasons.Season", b =>
-                {
-                    b.HasOne("Kitchen.Domain.Seasons.Season", null)
-                        .WithMany()
-                        .HasForeignKey("CarryOverToSeasonId")
-                        .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("Kitchen.Domain.Kitchens.KitchenSite", null)
-                        .WithMany()
-                        .HasForeignKey("KitchenId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Kitchen.Domain.Seasons.SeasonReportSnapshot", b =>
-                {
-                    b.HasOne("Kitchen.Domain.Seasons.Season", null)
-                        .WithMany()
-                        .HasForeignKey("SeasonId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
-            modelBuilder.Entity("Kitchen.Domain.Seasons.SeasonSponsor", b =>
-                {
-                    b.HasOne("Kitchen.Domain.Seasons.Season", null)
-                        .WithMany()
-                        .HasForeignKey("SeasonId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-                });
-
             modelBuilder.Entity("Kitchen.Domain.WriteOffs.MaterialWriteOff", b =>
                 {
-                    b.HasOne("Kitchen.Domain.Kitchens.KitchenSite", null)
-                        .WithMany()
-                        .HasForeignKey("KitchenId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
                     b.HasOne("Kitchen.Domain.Lines.ProductionLine", null)
                         .WithMany()
                         .HasForeignKey("LineId")
                         .OnDelete(DeleteBehavior.Restrict);
-
-                    b.HasOne("Kitchen.Domain.Seasons.Season", null)
-                        .WithMany()
-                        .HasForeignKey("SeasonId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
                 });
 
             modelBuilder.Entity("Kitchen.Domain.WriteOffs.MaterialWriteOffLine", b =>

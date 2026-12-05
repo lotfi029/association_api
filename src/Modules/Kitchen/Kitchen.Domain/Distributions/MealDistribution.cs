@@ -1,6 +1,5 @@
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
-using Kitchen.Domain.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Domain.Distributions;
@@ -11,15 +10,13 @@ namespace Kitchen.Domain.Distributions;
 /// nothing) → Delivered (receiver name, optional proof, a shortfall needs a reason), or Cancelled (after dispatch the servings
 /// go back to their batches, or to waste when the batch has expired - R10).
 /// </summary>
-internal sealed class MealDistribution : Entity, IAuditable, IKitchenScoped
+internal sealed class MealDistribution : Entity, IAuditable
 {
     private MealDistribution()
     {
     }
 
     public string Number { get; private set; } = null!;
-    public Guid KitchenId { get; private set; }
-    public Guid SeasonId { get; private set; }
     public MealDistributionMode Mode { get; private set; }
     public Guid? DestinationId { get; private set; }
     public string? DestinationNameCopy { get; private set; }
@@ -36,7 +33,7 @@ internal sealed class MealDistribution : Entity, IAuditable, IKitchenScoped
     public DateTime? DispatchedAtUtc { get; private set; }
 
     public static Result<MealDistribution> Create(
-        string number, Guid kitchenId, Guid seasonId, MealDistributionMode mode, Guid? destinationId,
+        string number, MealDistributionMode mode, Guid? destinationId,
         string? destinationName, string? recipientNote, DateOnly plannedDate, Guid? employeeId)
     {
         if (DomainErrors.Blank(number))
@@ -44,10 +41,6 @@ internal sealed class MealDistribution : Entity, IAuditable, IKitchenScoped
             return DomainErrors.NumberRequired;
         }
 
-        if (kitchenId == Guid.Empty || seasonId == Guid.Empty)
-        {
-            return DomainErrors.IdRequired;
-        }
 
         if (!Enum.IsDefined(mode))
         {
@@ -67,8 +60,6 @@ internal sealed class MealDistribution : Entity, IAuditable, IKitchenScoped
         return new MealDistribution
         {
             Number = number,
-            KitchenId = kitchenId,
-            SeasonId = seasonId,
             Mode = mode,
             DestinationId = mode == MealDistributionMode.Destination ? destinationId : null,
             DestinationNameCopy = mode == MealDistributionMode.Destination ? destinationName : null,
@@ -172,7 +163,11 @@ internal sealed class MealDistributionLine : Entity
     public int? DeliveredQty { get; private set; }
     public Guid? OverrideBatchId { get; private set; }
 
-    public static Result<MealDistributionLine> Create(Guid distributionId, Guid mealId, Guid? familyId, Guid? supplierId, int requestedQty, Guid? overrideBatchId)
+    /// <summary>Production rework (D10): when set, FEFO draws only from this production line's batches.</summary>
+    public Guid? ProductionLineId { get; private set; }
+
+    public static Result<MealDistributionLine> Create(
+        Guid distributionId, Guid mealId, Guid? familyId, Guid? supplierId, int requestedQty, Guid? overrideBatchId, Guid? productionLineId = null)
     {
         if (distributionId == Guid.Empty || mealId == Guid.Empty)
         {
@@ -181,7 +176,7 @@ internal sealed class MealDistributionLine : Entity
 
         return requestedQty <= 0
             ? MealDistributionErrors.QuantityMustBePositive
-            : new MealDistributionLine { DistributionId = distributionId, MealId = mealId, FamilyId = familyId, SupplierId = supplierId, RequestedQty = requestedQty, OverrideBatchId = overrideBatchId };
+            : new MealDistributionLine { DistributionId = distributionId, MealId = mealId, FamilyId = familyId, SupplierId = supplierId, RequestedQty = requestedQty, OverrideBatchId = overrideBatchId, ProductionLineId = productionLineId };
     }
 
     public void SetDispatched(int qty) => DispatchedQty = qty;

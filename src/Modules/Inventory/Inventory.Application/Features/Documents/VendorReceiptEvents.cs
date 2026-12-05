@@ -10,8 +10,8 @@ namespace Inventory.Application.Features.Documents;
 /// Finance F6 (O5): the two vendor-receipt events, published in the caller's own save - after the existing confirm or
 /// cancel writes, changing none of them (the F6 before/after proof: the same confirm gives an identical response and
 /// identical stock rows). Only a <b>Vendor</b> supplier's receipt is published (through <see cref="ISupplierDirectory"/>);
-/// a donor's never is. The kitchen is the warehouse's <c>KitchenId</c> (a kitchen store) or the linked purchase order's
-/// source kitchen; the season is the receipt's, else the purchase order's.
+/// a donor's never is. Production without kitchens: no kitchen and no season; the fund is the purchase order's
+/// <c>FundId</c>, else the receiving warehouse's.
 /// <para><b>AMS0002-exempt, per-method</b> (<see cref="ConfirmedAsync"/>): both callers already passed
 /// <c>WarehouseScopeGuard</c> on the receipt's warehouse, and the only watched read is the receipt's own linked purchase
 /// order (which shares that warehouse) - the <c>PurchaseOrderReceiving.ApplyAsync</c> shape. Listed in CLAUDE.md.</para>
@@ -23,7 +23,7 @@ internal static class VendorReceiptEvents
     /// (P1: the payload is unchanged).</summary>
     public static async Task ConfirmedAsync(
         InventoryDbContext db, ISupplierDirectory suppliers, Guid receiptId, string receiptNumber, DateOnly receiptDate, Guid supplierId,
-        Guid warehouseId, Guid? purchaseOrderId, Guid? receiptSeasonId, IReadOnlyList<(decimal Quantity, decimal? UnitValue)> items,
+        Guid warehouseId, Guid? purchaseOrderId, IReadOnlyList<(decimal Quantity, decimal? UnitValue)> items,
         DateTimeOffset now, CancellationToken ct)
     {
         if (!await IsVendorAsync(suppliers, supplierId, ct))
@@ -31,22 +31,17 @@ internal static class VendorReceiptEvents
             return;
         }
 
-        var target = await db.Warehouses.Where(w => w.Id == warehouseId).Select(w => new { w.KitchenId, w.FundId }).FirstOrDefaultAsync(ct);
-        Guid? kitchenId = target?.KitchenId;
-        Guid? seasonId = receiptSeasonId;
-        if (purchaseOrderId is Guid poId)
-        {
-            var po = await db.PurchaseOrders.AsNoTracking().Where(p => p.Id == poId).Select(p => new { p.SourceKitchenId, p.SeasonId }).FirstOrDefaultAsync(ct);
-            kitchenId ??= po?.SourceKitchenId;
-            seasonId ??= po?.SeasonId;
-        }
+        Guid? fundId = purchaseOrderId is Guid poId
+            ? await db.PurchaseOrders.AsNoTracking().Where(p => p.Id == poId).Select(p => p.FundId).FirstOrDefaultAsync(ct)
+            : null;
+        fundId ??= await db.Warehouses.Where(w => w.Id == warehouseId).Select(w => w.FundId).FirstOrDefaultAsync(ct);
 
         List<(decimal Quantity, decimal? UnitValue)> valued = [.. items.Where(i => i.UnitValue is not null)];
         decimal total = Math.Round(valued.Sum(i => i.Quantity * i.UnitValue!.Value), 2, MidpointRounding.AwayFromZero);
 
         db.Outbox().Enqueue(new VendorReceiptConfirmed(
             Guid.CreateVersion7(), now, receiptId, receiptNumber, receiptDate, supplierId, warehouseId,
-            kitchenId, purchaseOrderId, kitchenId is null ? null : seasonId, total, valued.Count, items.Count - valued.Count, target?.FundId));
+            null, purchaseOrderId, null, total, valued.Count, items.Count - valued.Count, fundId));
     }
 #pragma warning restore AMS0002
 
@@ -60,5 +55,5 @@ internal static class VendorReceiptEvents
     }
 
     private static async Task<bool> IsVendorAsync(ISupplierDirectory suppliers, Guid supplierId, CancellationToken ct) =>
-        (await suppliers.GetAsync([supplierId], ct)).FirstOrDefault()?.SupplierType == "Vendor";
+        (await suppliers.GetAsync([supplierId], ct)).FirstOrDefault()?.Allows(SupplierFeatures.PurchaseOrderSupplier) == true;
 }

@@ -16,4 +16,15 @@ internal static class MealWasteErrors
     /// (<c>MealErrors.QuantityMustBeInteger</c>, <c>RequestErrors.QuantityMustBeInteger</c>).</summary>
     public static readonly Error QuantityMustBeWhole = Error.BadRequest(
         "MealWaste.QuantityMustBeWhole", "Meal quantities are whole servings.");
+
+    /// <summary>Production rework (D10): a write-off names exactly one of a batch or a production line.</summary>
+    public static readonly Error SourceRequired = Error.BadRequest("MealWaste.SourceRequired", "Choose either a meal batch or a production line.");
+
+    public static readonly Error LineNotFound = Error.NotFound("MealWaste.LineNotFound", "Production line was not found.");
+
+    public static readonly Error MoveInsufficient = Error.Conflict(
+        "MealWaste.MoveInsufficient", "The production line does not have that many in-date servings to move.");
+
+    public static readonly Error ReturnExceedsMoved = Error.Conflict(
+        "MealWaste.ReturnExceedsMoved", "The production line does not have that many servings in warehouses to return.");
 }

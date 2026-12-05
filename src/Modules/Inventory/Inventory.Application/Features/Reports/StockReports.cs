@@ -378,7 +378,7 @@ internal sealed class GetInventoryDashboardHandler(InventoryDbContext db, IWareh
             docs = docs.Where(d => d.SourceWarehouseId == w || d.TargetWarehouseId == w);
         }
 
-        var values = await balances.Join(db.Warehouses, b => b.WarehouseId, wh => wh.Id, (b, wh) => new { Kitchen = wh.KitchenId != null, b.StockValue })
+        var values = await balances.Join(db.Warehouses, b => b.WarehouseId, wh => wh.Id, (b, wh) => new { Kitchen = wh.IsKitchenStore, b.StockValue })
             .GroupBy(x => x.Kitchen).Select(g => new { g.Key, Value = g.Sum(x => x.StockValue) }).ToListAsync(ct);
         int below = (await LowStock.RowsAsync(db, warehouses, q.WarehouseId, ct)).Count;
         var drafts = await docs.Where(d => d.Status == DocStatus.Draft).GroupBy(d => d.DocType).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct);

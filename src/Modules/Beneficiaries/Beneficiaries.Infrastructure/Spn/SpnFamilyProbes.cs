@@ -133,12 +133,12 @@ internal sealed class SpnFamilySponsorshipReader(BeneficiariesDbContext db) : IF
 #pragma warning restore AMS0002
 }
 
-/// <summary>A supplier can't become a Vendor while it sponsors through a live sponsorship, or while it has a live need of its
+/// <summary>PNK D13: under the <c>Sponsorship</c> rule. A supplier can't become a Vendor while it sponsors through a live sponsorship, or while it has a live need of its
 /// own (SPN-R: a need for a sponsor) - Suppliers' type change asks.</summary>
 internal sealed class SpnSupplierUsageProbe(BeneficiariesDbContext db) : Suppliers.Contracts.ISupplierUsageProbe
 {
 #pragma warning disable AMS0002 // one supplier's live sponsorship and need numbers, for a master-data rule
-    public async Task<IReadOnlyList<string>> LiveDonorDocumentsAsync(Guid supplierId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<Suppliers.Contracts.SupplierUsage>> LiveUsageAsync(Guid supplierId, CancellationToken ct = default)
     {
         List<string> sponsorships = await db.Sponsorships
             .Where(s => s.Status != SponsorshipStatus.Closed
@@ -147,7 +147,7 @@ internal sealed class SpnSupplierUsageProbe(BeneficiariesDbContext db) : Supplie
         List<string> needs = await db.SponsorNeeds
             .Where(n => n.RecipientSupplierId == supplierId && SpnProbeWords.LiveNeed.Contains(n.Status))
             .OrderBy(n => n.Number).Select(n => n.Number).ToListAsync(ct);
-        return [.. sponsorships, .. needs];
+        return [.. sponsorships.Concat(needs).Select(n => new Suppliers.Contracts.SupplierUsage(Suppliers.Contracts.SupplierFeatures.Sponsorship, n))];
     }
 #pragma warning restore AMS0002
 }

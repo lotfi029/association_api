@@ -20,6 +20,11 @@ internal sealed class Meal : Entity, IAuditable
     public ShelfLifeUnit ShelfLifeUnit { get; private set; }
     public string? Description { get; private set; }
 
+    /// <summary>The inventory item its ready meals are held as in a warehouse, created on the first move.</summary>
+    public Guid? StockItemId { get; private set; }
+
+    public void SetStockItem(Guid itemId) => StockItemId = itemId;
+
     public static Result<Meal> Create(string code, string nameAr, Guid? categoryId, string? unitLabel, int shelfLife, ShelfLifeUnit unit, string? description)
     {
         if (DomainErrors.Blank(code))

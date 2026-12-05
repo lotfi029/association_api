@@ -33,12 +33,11 @@ internal static class CostVisibility
 
     public static SupplyPlanItem Redact(SupplyPlanItem i, bool visible) => visible ? i : i with { Rate = null };
 
-    /// <summary>KD-1: the request's materials - the price source stays, the figures go.</summary>
-    public static RequestMaterials Redact(RequestMaterials m, bool visible) => visible ? m : m with
+    /// <summary>PWK: a line's materials - the figures stay, the money goes.</summary>
+    public static LineMaterialsView Redact(LineMaterialsView m, bool visible) => visible ? m : m with
     {
         TotalValue = null,
-        ToBuyValue = null,
-        Items = [.. m.Items.Select(i => i with { UnitPrice = null, Value = null, ToBuyValue = null })],
+        Items = [.. m.Items.Select(i => i with { UnitPrice = null, Value = null })],
     };
 
     // KV2-RV (17): the remaining kitchen reads that carried money.

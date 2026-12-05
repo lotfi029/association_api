@@ -9,7 +9,7 @@ namespace Finance.Infrastructure.Ledger;
 
 /// <summary>One signed movement of one account: positive into it, negative out of it.</summary>
 internal sealed record Posting(
-    Guid AccountId, decimal Amount, LedgerEntryType EntryType, Guid? TransactionId, DateOnly Date, Guid? CategoryId, Guid? KitchenId);
+    Guid AccountId, decimal Amount, LedgerEntryType EntryType, Guid? TransactionId, DateOnly Date, Guid? CategoryId);
 
 /// <summary>
 /// The only writer of <c>FinancialAccounts.Balance</c> and of <c>MoneyLedger</c> rows (D-FIN-10, the
@@ -100,7 +100,7 @@ internal static class MoneyLedgerEngine
         foreach (Posting p in postings)
         {
             db.MoneyLedger.Add(MoneyLedgerEntry.Record(
-                p.AccountId, fundOf[p.AccountId], p.TransactionId, p.Amount, p.EntryType, p.Date, p.CategoryId, p.KitchenId, nowUtc, postedBy).ValueOrThrow());
+                p.AccountId, fundOf[p.AccountId], p.TransactionId, p.Amount, p.EntryType, p.Date, p.CategoryId, nowUtc, postedBy).ValueOrThrow());
         }
 
         return Result.Success();

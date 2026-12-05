@@ -3,7 +3,7 @@
 #
 # CLOUD-0A fresh-database bring-up (K1/K10 method): create ams_modular_fresh, apply the six
 # idempotent migration scripts, boot a second API instance on :5281 with the connection-string env
-# override, check /health = 200 and catalog = 194 (KST), then stop it and drop ams_modular_fresh.
+# override, check /health = 200 and catalog = 185 (PNK), then stop it and drop ams_modular_fresh.
 # Touches nothing in ams_modular. Needs scripts/cloud-setup.sh to have run (SDK, build, env).
 set -euo pipefail
 
@@ -52,7 +52,17 @@ AMS_API_URL="$FRESH_URL" node --input-type=module -e "
     const token = await loginAdmin();
     const catalog = await call('GET', '/api/permissions/catalog', { token });
     log('fresh catalog count = ' + catalog.length);
-    if (catalog.length !== 194) fail('fresh catalog count ' + catalog.length + ' != 194');
+    if (catalog.length !== 185) fail('fresh catalog count ' + catalog.length + ' != 185');
   });
 "
+role_sets() {
+  psql_db "$1" -tAc "SELECT r.\"Name\" || ':' || c.\"ClaimValue\" FROM hr.\"AspNetRoleClaims\" c
+    JOIN hr.\"AspNetRoles\" r ON r.\"Id\" = c.\"RoleId\" WHERE c.\"ClaimType\" = 'permissions' ORDER BY 1"
+}
+if diff <(role_sets "$PG_DB") <(role_sets "$FRESH_DB") >/dev/null; then
+  log "role permission sets: dev = fresh ($(role_sets "$FRESH_DB" | wc -l) role claims)"
+else
+  diff <(role_sets "$PG_DB") <(role_sets "$FRESH_DB") | head -20 >&2
+  die "role permission sets differ between $PG_DB and $FRESH_DB"
+fi
 log "fresh-database bring-up OK"

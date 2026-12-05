@@ -1,6 +1,5 @@
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
-using Kitchen.Domain.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Domain.Lines;
@@ -13,7 +12,7 @@ internal sealed record ProductionLineStatusChanged(Guid LineId, ProductionLineSt
 /// frozen at approval (R5). <see cref="PlannedServings"/> locks after the first confirmed run (PQ-9, R8).
 /// <see cref="ProducedServings"/> is the sum of its confirmed runs, kept by the run confirm and the run delete.
 /// </summary>
-internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
+internal sealed class ProductionLine : Entity, IAuditable
 {
     private ProductionLine()
     {
@@ -25,9 +24,14 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
 
     /// <summary>Optional human name (owner, 2026-12-02); a reader shows the meal name when it is null.</summary>
     public string? NameAr { get; private set; }
-    public Guid RequestId { get; private set; }
-    public Guid KitchenId { get; private set; }
-    public Guid SeasonId { get; private set; }
+    /// <summary>PNK (owner, 2026-12-04): the fund that pays for the line (its purchases, other costs). Optional while
+    /// Draft, required to approve, fixed from «إنتاج».</summary>
+    public Guid? FundId { get; private set; }
+
+    /// <summary>PNK: the main warehouse materials come from at approval and leftovers go back to by default.</summary>
+    public Guid? WarehouseId { get; private set; }
+
+    public Guid? ApprovedByEmployeeId { get; private set; }
     public Guid MealId { get; private set; }
     public Guid? SponsorSupplierId { get; private set; }
     public Guid RecipeVersionId { get; private set; }
@@ -52,8 +56,8 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
     public int OpenServings => IsOpen ? Math.Max(0, PlannedServings - ProducedServings) : 0;
 
     public static Result<ProductionLine> Create(
-        string number, ProductionRequest request, Guid mealId, Guid? sponsorSupplierId,
-        Guid recipeVersionId, int plannedServings, DateOnly plannedDate, string? nameAr = null)
+        string number, Guid mealId, Guid? sponsorSupplierId, Guid recipeVersionId, int plannedServings, DateOnly plannedDate,
+        Guid? fundId, Guid? warehouseId, string? nameAr = null)
     {
         if (DomainErrors.Blank(number))
         {
@@ -73,11 +77,10 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
         ProductionLine line = new()
         {
             Number = number,
-            RequestId = request.Id,
-            KitchenId = request.KitchenId,
-            SeasonId = request.SeasonId,
             MealId = mealId,
-            SponsorSupplierId = sponsorSupplierId ?? request.SponsorSupplierId,
+            SponsorSupplierId = sponsorSupplierId,
+            FundId = fundId,
+            WarehouseId = warehouseId,
             RecipeVersionId = recipeVersionId,
             PlannedServings = plannedServings,
             PlannedDate = plannedDate,
@@ -148,13 +151,38 @@ internal sealed class ProductionLine : Entity, IAuditable, IKitchenScoped
 
     public void SetSponsor(Guid? sponsorSupplierId) => SponsorSupplierId = sponsorSupplierId;
 
+    /// <summary>PNK: the fund and the warehouse are changed until «إنتاج» (D3).</summary>
+    public Result SetFundAndWarehouse(Guid? fundId, Guid? warehouseId)
+    {
+        if (!IsOpen)
+        {
+            return LineErrors.NotOpen;
+        }
+
+        if (Status == ProductionLineStatus.InProduction || RunCount > 0)
+        {
+            return LineErrors.SourcesLocked;
+        }
+
+        FundId = fundId;
+        WarehouseId = warehouseId;
+        return Result.Success();
+    }
+
     /// <summary>PQ-7 (R5): estimates frozen at approval.</summary>
-    public Result Approve(decimal? estCost, DateOnly? estReadyDate, DateTime nowUtc)
+    public Result Approve(decimal? estCost, DateOnly? estReadyDate, DateTime nowUtc, Guid? by = null)
     {
         if (Status != ProductionLineStatus.Draft)
         {
             return LineErrors.NotDraft;
         }
+
+        if (FundId is null || WarehouseId is null)
+        {
+            return LineErrors.SourcesRequired;
+        }
+
+        ApprovedByEmployeeId = by;
 
         EstCost = estCost is null ? null : decimal.Round(estCost.Value, 2);
         EstPerServing = estCost is null ? null : decimal.Round(estCost.Value / PlannedServings, 4);

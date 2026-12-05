@@ -30,6 +30,7 @@ internal sealed class InventoryModule : IModule
         // N2: the warehouse-scope seam, scoped (per-request) matching IEmployeeContext's own
         // lifetime.
         services.AddScoped<IWarehouseContext, WarehouseContext>();
+        services.AddScoped<global::Suppliers.Contracts.ISupplierUsageProbe, Purchasing.PurchaseOrderSupplierUsageProbe>(); // PNK D13
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyUsageProbe, Beneficiaries.InventoryFamilyUsageProbe>();
         services.AddScoped<global::Beneficiaries.Contracts.IBeneficiaryUsageProbe, Beneficiaries.InventoryPersonUsageProbe>(); // LR (R1)
         services.AddScoped<global::Beneficiaries.Contracts.INeedLineUsageProbe, Beneficiaries.InventoryNeedLineUsageProbe>(); // RVF (H5)
@@ -48,7 +49,6 @@ internal sealed class InventoryModule : IModule
         services.AddScoped<IProgramIssueReader, ProgramIssueReader>(); // SE-3 (program order issues)
 
         // KS-A2 (P5/P14): the kitchen reads store availability and purchase-order numbers through these.
-        services.AddScoped<IKitchenStoreStockReader, KitchenStoreStockReader>();
         services.AddScoped<IGoodsContributionReader, Reports.GoodsContributionReader>(); // INV3 P5
         services.AddScoped<IKitchenExtraSettingsReader, Settings.KitchenExtraSettingsReader>();
         services.AddScoped<IPurchaseOrderDirectory, PurchaseOrderDirectory>();

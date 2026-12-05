@@ -67,6 +67,18 @@ internal static partial class KitchenRoleSeeder
         "Kitchen.Kitchens.AssignStaff", "Kitchen.Kitchens.ViewAll", "Kitchen.Kitchens.OperateAll",
     ];
 
+    /// <summary>Production without kitchens (2026-12-04): kitchens, seasons and production requests are gone, and a delete
+    /// never cascades (D11) - delete their permissions everywhere, once.</summary>
+    private const string KitchensCleanupMarkerV1 = "Seed.KitchensRemovedCleanupV1";
+    private static readonly string[] RemovedKitchenPermissions =
+    [
+        "Kitchen.Kitchens.View", "Kitchen.Kitchens.Create", "Kitchen.Kitchens.Update", "Kitchen.Kitchens.ChangeStatus",
+        "Kitchen.Seasons.View", "Kitchen.Seasons.Manage", "Kitchen.Requests.Delete",
+        "Kitchen.Delete.WithEffects", "Kitchen.Delete.ClosedSeason", "Kitchen.Delete.Season", "Kitchen.Delete.Kitchen",
+    ];
+
+    private const string SeedMarkerV10 = "Seed.KitchenRolesV10";
+
     public static async Task SeedAsync(
         HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
     {
@@ -95,8 +107,7 @@ internal static partial class KitchenRoleSeeder
             "SE-A1: present means KitchenManager (Kitchen.Seasons.View/Manage) and Cook (Kitchen.Seasons.View) " +
             "were granted the season permissions once.",
             [
-                (KitchenRoleNames.KitchenManager, ["Kitchen.Seasons.View", "Kitchen.Seasons.Manage"]),
-                (KitchenRoleNames.Cook, ["Kitchen.Seasons.View"]),
+                // Production without kitchens: the season permissions are gone - nothing left to grant.
             ],
             ct);
 
@@ -139,7 +150,7 @@ internal static partial class KitchenRoleSeeder
         await GrantOnceAsync(
             db, roleManager, registry, timeProvider, SeedMarkerV8,
             "KV2-K9: present means KitchenManager was granted the group deletes + Kitchen.Delete.WithEffects once (the Admin-only deletes removed).",
-            [(KitchenRoleNames.KitchenManager, ["Kitchen.Requests.Delete", "Kitchen.Production.Delete", "Kitchen.Meals.Delete", "Kitchen.MaterialRequests.Delete", "Kitchen.MaterialWriteOffs.Delete", "Kitchen.MaterialReturns.Delete", "Kitchen.MealDistributions.Delete", "Kitchen.MealWaste.Delete", "Kitchen.Extras.Delete", "Kitchen.Masters.Delete", "Kitchen.Delete.WithEffects"])],
+            [(KitchenRoleNames.KitchenManager, ["Kitchen.Production.Delete", "Kitchen.Meals.Delete", "Kitchen.MaterialRequests.Delete", "Kitchen.MaterialWriteOffs.Delete", "Kitchen.MaterialReturns.Delete", "Kitchen.MealDistributions.Delete", "Kitchen.MealWaste.Delete", "Kitchen.Extras.Delete", "Kitchen.Masters.Delete"])],
             ct);
 
         // KD-3/KD-4: the kitchen purchase order - KitchenManager approves and receives, the Cook receives (a fresh KitchenManager
@@ -164,6 +175,21 @@ internal static partial class KitchenRoleSeeder
         // KST: kitchen staff and the cross-kitchen pair are gone - delete them everywhere, once.
         await CleanupRemovedPermissionsAsync(db, timeProvider, logger, KitchenStaffCleanupMarkerV1, RemovedStaffPermissions,
             "KST: removed Kitchen.Kitchens.AssignStaff/ViewAll/OperateAll (kitchen staff removed)", ct);
+
+        // Production without kitchens: kitchens, seasons, requests and the cascade deletes are gone - delete them everywhere, once.
+        await CleanupRemovedPermissionsAsync(db, timeProvider, logger, KitchensCleanupMarkerV1, RemovedKitchenPermissions,
+            "Production without kitchens: removed Kitchen.Kitchens.*, Kitchen.Seasons.*, Kitchen.Requests.Delete and Kitchen.Delete.*", ct);
+
+        // D4: the production settings (default fund and warehouse) - KitchenManager reads and edits them, the Cook reads them
+        // (a fresh KitchenManager already holds both through V1's "all Kitchen" filter).
+        await GrantOnceAsync(
+            db, roleManager, registry, timeProvider, SeedMarkerV10,
+            "Production without kitchens: present means KitchenManager (Kitchen.Settings.View/Update) and Cook (Kitchen.Settings.View) were granted the production settings permissions once.",
+            [
+                (KitchenRoleNames.KitchenManager, ["Kitchen.Settings.View", "Kitchen.Settings.Update"]),
+                (KitchenRoleNames.Cook, ["Kitchen.Settings.View"]),
+            ],
+            ct);
     }
 
     /// <summary>
@@ -353,7 +379,6 @@ internal static partial class KitchenRoleSeeder
     /// check is what catches a typo here, since nothing else can.</summary>
     private static IEnumerable<string> CookPermissions() =>
     [
-        "Kitchen.Kitchens.View",
         "Kitchen.Meals.View",
         "Kitchen.MaterialRequests.View",
         "Kitchen.Deliveries.View",

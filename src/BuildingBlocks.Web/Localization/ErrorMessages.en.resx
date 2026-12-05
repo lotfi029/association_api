@@ -2126,7 +2126,7 @@
     <value>Set the product's default unit first.</value>
   </data>
   <data name="Supplier.HasSponsorships" xml:space="preserve">
-    <value>The supplier has open sponsorships or meal distributions ({0}) and can't become a vendor.</value>
+    <value>The party is named by open documents ({0}) whose rules don't allow the new type.</value>
   </data>
   <data name="NeedLine.Linked" xml:space="preserve">
     <value>Other documents point at this line ({0}) - cancel it instead of deleting it.</value>
@@ -3294,5 +3294,83 @@
   </data>
   <data name="MealDistribution.SponsorIsVendor" xml:space="preserve">
     <value>A vendor can't receive meals; choose a sponsor or donor.</value>
+  </data>
+  <data name="Delete.HasDependents" xml:space="preserve">
+    <value>Can't delete {0}: {1} depend on it. Delete first: {2}.</value>
+  </data>
+  <data name="Line.FundInvalid" xml:space="preserve">
+    <value>The chosen fund doesn't exist or is inactive.</value>
+  </data>
+  <data name="Line.WarehouseInvalid" xml:space="preserve">
+    <value>The chosen warehouse doesn't exist or is inactive.</value>
+  </data>
+  <data name="Line.OtherCostNotFound" xml:space="preserve">
+    <value>Other cost not found on this production line.</value>
+  </data>
+  <data name="Line.OtherCostLineCancelled" xml:space="preserve">
+    <value>The production line is cancelled - it takes no other costs.</value>
+  </data>
+  <data name="Line.OtherCostPaymentRecording" xml:space="preserve">
+    <value>The cost's expense is still being recorded in the line's fund - try again in a moment.</value>
+  </data>
+  <data name="Line.OtherCostPaymentPending" xml:space="preserve">
+    <value>The cost's expense is waiting for approval - it can only be removed.</value>
+  </data>
+  <data name="Line.OtherCostPaid" xml:space="preserve">
+    <value>The cost was paid from the line's fund - it can't be changed or removed.</value>
+  </data>
+  <data name="Line.OtherCostNoFund" xml:space="preserve">
+    <value>Choose the production line's fund before adding a cost.</value>
+  </data>
+  <data name="Line.SourcesRequired" xml:space="preserve">
+    <value>Choose the line's fund and warehouse before approving it.</value>
+  </data>
+  <data name="Line.SourcesLocked" xml:space="preserve">
+    <value>The fund and the warehouse are fixed once production starts.</value>
+  </data>
+  <data name="WarehouseCategory.NameTaken" xml:space="preserve">
+    <value>Another warehouse category already has this name.</value>
+  </data>
+  <data name="WarehouseCategory.NotFound" xml:space="preserve">
+    <value>The warehouse category was not found.</value>
+  </data>
+  <data name="WarehouseCategory.GeneralLocked" xml:space="preserve">
+    <value>The general category can't be deactivated.</value>
+  </data>
+  <data name="Supplier.TypeNotAllowed" xml:space="preserve">
+    <value>This party's type is not allowed for {0}.</value>
+  </data>
+  <data name="Warehouse.CategoryInvalid" xml:space="preserve">
+    <value>The category was not found or is inactive.</value>
+  </data>
+  <data name="SupplierRule.Empty" xml:space="preserve">
+    <value>A rule must allow at least one active supplier type.</value>
+  </data>
+  <data name="SupplierRule.FeatureUnknown" xml:space="preserve">
+    <value>Unknown supplier rule.</value>
+  </data>
+  <data name="SupplierType.Inactive" xml:space="preserve">
+    <value>The supplier type is inactive.</value>
+  </data>
+  <data name="SupplierType.NameTaken" xml:space="preserve">
+    <value>Another supplier type has this name.</value>
+  </data>
+  <data name="SupplierType.NotFound" xml:space="preserve">
+    <value>Supplier type was not found.</value>
+  </data>
+  <data name="MealDistribution.ProductionLineInvalid" xml:space="preserve">
+    <value>The production line was not found or is not of this meal.</value>
+  </data>
+  <data name="MealWaste.SourceRequired" xml:space="preserve">
+    <value>Choose either a meal batch or a production line.</value>
+  </data>
+  <data name="MealWaste.LineNotFound" xml:space="preserve">
+    <value>Production line was not found.</value>
+  </data>
+  <data name="MealWaste.MoveInsufficient" xml:space="preserve">
+    <value>The production line does not have that many in-date servings to move.</value>
+  </data>
+  <data name="MealWaste.ReturnExceedsMoved" xml:space="preserve">
+    <value>The production line does not have that many servings in warehouses to return.</value>
   </data>
 </root>

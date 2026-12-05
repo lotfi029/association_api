@@ -26,14 +26,12 @@ internal sealed class PurchaseOrderConfiguration : IEntityTypeConfiguration<Purc
 
         builder.HasOne<Warehouse>().WithMany().HasForeignKey(p => p.WarehouseId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(p => p.SupplierId);
-        builder.HasIndex(p => p.SourceKitchenId);
-        builder.HasIndex(p => p.SeasonId);
+        builder.HasIndex(p => p.FundId);
         // INV3 (D10, ERD §6): the kitchen-sourced columns became an external reference.
         builder.Property(p => p.ExternalRefType).HasMaxLength(50);
         builder.Property(p => p.ExternalRefNumber).HasMaxLength(50);
         builder.Ignore(p => p.KitchenLineId); // KV2-K6: computed from the external reference
         builder.Ignore(p => p.KitchenRequestId); // KD-2: computed from the external reference
-        builder.Property(p => p.SourceKitchenId).HasColumnName("KitchenId");
         builder.HasIndex(p => new { p.ExternalRefType, p.ExternalRefId });
 
         builder.Property<uint>("xmin").IsRowVersion();

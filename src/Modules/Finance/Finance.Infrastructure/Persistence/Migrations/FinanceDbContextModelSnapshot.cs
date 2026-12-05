@@ -1832,9 +1832,6 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsSystemGenerated")
                         .HasColumnType("boolean");
 
-                    b.Property<Guid?>("KitchenId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid?>("LoanId")
                         .HasColumnType("uuid");
 
@@ -1900,9 +1897,6 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ReversesTransactionId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("SeasonId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid?>("SettlesEntryId")
                         .HasColumnType("uuid");
 
@@ -1957,8 +1951,6 @@ namespace Finance.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("FromAccountId");
 
-                    b.HasIndex("KitchenId");
-
                     b.HasIndex("LoanId");
 
                     b.HasIndex("Number")
@@ -1997,8 +1989,6 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_FinancialTransactions_Amount", "\"Amount\" <= 100000000 AND (\"Amount\" > 0 OR (\"Amount\" = 0 AND \"IsSystemGenerated\" AND \"Status\" IN (1, 5)))");
 
-                            t.HasCheckConstraint("CK_FinancialTransactions_Kitchen", "(\"KitchenId\" IS NULL AND \"SeasonId\" IS NULL) OR \"FundKind\" = 2");
-
                             t.HasCheckConstraint("CK_FinancialTransactions_OneLink", "num_nonnulls(\"LoanId\", \"SettlesEntryId\") <= 1");
 
                             t.HasCheckConstraint("CK_FinancialTransactions_Shape", "(\"Type\" IN (1, 2) AND \"FromAccountId\" IS NULL AND \"ToAccountId\" IS NULL AND ((\"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL) OR (\"IsSystemGenerated\" AND \"Status\" IN (1, 5)))) OR (\"Type\" = 3 AND \"FromAccountId\" IS NOT NULL AND \"ToAccountId\" IS NOT NULL AND \"FromAccountId\" <> \"ToAccountId\" AND \"ToFundId\" IS NOT NULL AND \"AccountId\" IS NULL AND \"CategoryId\" IS NULL) OR (\"Type\" = 4 AND \"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL AND \"AdjustmentSign\" IN (-1, 1)) OR (\"Type\" = 5 AND \"ReversesTransactionId\" IS NOT NULL)");
@@ -2029,9 +2019,6 @@ namespace Finance.Infrastructure.Persistence.Migrations
                         .HasColumnType("smallint");
 
                     b.Property<Guid>("FundId")
-                        .HasColumnType("uuid");
-
-                    b.Property<Guid?>("KitchenId")
                         .HasColumnType("uuid");
 
                     b.Property<DateTime>("PostedAtUtc")

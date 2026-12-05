@@ -191,7 +191,7 @@ internal sealed class GetDocumentHandler(InventoryDbContext db, IWarehouseContex
             d.ReceiptKind?.ToString(), d.SupplierId, d.IssueTo?.ToString(), d.FamilyId, d.IsReturn, d.ReturnAgainstId, d.AmendedFromId,
             lines.Count, lines.Sum(x => x.l.Amount), d.CreatedByEmployeeId, d.CreatedAtUtc, d.SubmittedAtUtc, d.Reason);
         return new DocumentDetail(
-            summary, d.BeneficiaryId, d.PurchaseOrderId, d.Reason, d.ShortfallReason, d.ReferenceNumber, d.Notes, d.CancelReason, d.SeasonId, twoStep,
+            summary, d.BeneficiaryId, d.PurchaseOrderId, d.Reason, d.ShortfallReason, d.ReferenceNumber, d.Notes, d.CancelReason, twoStep,
             [.. lines.Select(x => new DocumentLine(
                 x.l.Id, x.l.LineNo, x.l.ItemId, x.Code, x.NameAr, x.l.UomId, x.l.Qty, x.l.ConversionFactor, x.l.StockQty, x.StockUomId, x.l.Rate,
                 x.l.ValuationRate, x.l.Amount, x.l.SystemQty, x.l.CountedQty, x.l.CountedQty is { } c && x.l.SystemQty is { } sq ? c - sq : null,
@@ -207,10 +207,9 @@ internal sealed class GetDocumentHandler(InventoryDbContext db, IWarehouseContex
 /// shortage.
 /// </summary>
 internal sealed class PreviewDocumentHandler(
-    InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families,
-    IKitchenSeasonReader seasons) : IQueryHandler<PreviewDocumentQuery, DocumentPreview>
+    InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : IQueryHandler<PreviewDocumentQuery, DocumentPreview>
 {
-    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families, seasons);
+    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
 
     public async Task<Result<DocumentPreview>> HandleAsync(PreviewDocumentQuery query, CancellationToken ct = default)
     {

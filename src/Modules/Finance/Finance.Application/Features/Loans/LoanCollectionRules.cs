@@ -13,7 +13,6 @@ using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using FluentValidation;
 using Hr.Contracts;
-using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -106,7 +105,7 @@ internal sealed class RecordLoanCollectionValidator : AbstractValidator<RecordLo
 /// </summary>
 internal sealed class RecordLoanCollectionHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries, IKitchenDirectory kitchens, IKitchenSeasonReader seasons)
+    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
     : ICommandHandler<RecordLoanCollectionCommand, LoanCollectionResult>
 {
     public async Task<Result<LoanCollectionResult>> HandleAsync(RecordLoanCollectionCommand command, CancellationToken ct = default)
@@ -135,7 +134,7 @@ internal sealed class RecordLoanCollectionHandler(
 
         bool review = p.Check == "AmountDiffers";
         Result<LoanDocumentResult> created = await LoanDocuments.CreateAsync(
-            db, fundContext, currentUser, timeProvider, new TransactionRefs(suppliers, beneficiaries, kitchens, seasons), loan,
+            db, fundContext, currentUser, timeProvider, new TransactionRefs(suppliers, beneficiaries), loan,
             TransactionType.Income, command.Date, command.Amount, command.AccountId, command.PaymentMethod, reference: null, command.Notes, ct,
             needsReview: review);
         if (created.IsFailure)

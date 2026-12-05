@@ -1,112 +1,96 @@
 using BuildingBlocks;
 using BuildingBlocks.Documents;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Validation;
 using FluentValidation;
+using Kitchen.Application.Features.Shared;
+using Kitchen.Contracts;
 using Kitchen.Contracts.Reports;
-using Kitchen.Contracts.Seasons;
 using Kitchen.Domain.Errors;
+using Kitchen.Infrastructure;
+using Kitchen.Infrastructure.Access;
+using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using Suppliers.Contracts;
 
 namespace Kitchen.Application.Features.Reports;
 
 internal sealed class GetSponsorLetterValidator : AbstractValidator<GetSponsorLetterQuery>
 {
-    public GetSponsorLetterValidator() =>
+    public GetSponsorLetterValidator()
+    {
+        this.ApplyDateRangeRules(q => (DateOnly?)q.From, q => (DateOnly?)q.To);
         RuleFor(q => q.Format).Must(f => f is null || f.Equals("pdf", StringComparison.OrdinalIgnoreCase) || f.Equals("docx", StringComparison.OrdinalIgnoreCase))
             .WithMessage("صيغة الخطاب بي دي إف أو وورد.");
+    }
 }
 
 /// <summary>
-/// FIX-K1 «خطاب الكافل» - Kitchen.Reports.View. One letter per season sponsor, built ONLY from the season report the season
-/// report route answers (<see cref="GetSeasonReportHandler"/>: the frozen snapshot after close, live before; kitchen scope 404;
-/// money redacted on read) - so the letter can never show a figure the report does not. Money (the pledge, the season cost and
-/// the cost per serving) follows <c>CostVisibility</c>: without Kitchen.Costing.View those lines are left out, never printed as
-/// 0. PDF and Word through <c>BuildingBlocks.Documents</c> with the official letterhead (<see cref="IOrganizationBrandingSource"/>,
-/// read per request). A sponsor that is not on the season is 404 <c>Season.SponsorNotFound</c>.
+/// FIX-K1 «خطاب الكافل», production without kitchens (D15): one letter to a line sponsor for a date range, built from the lines he
+/// sponsored whose planned date falls in it (read through <c>ApplyKitchenScope</c>). Money (the cost and the cost per serving) only
+/// with <c>Kitchen.Costing.View</c>, never printed as 0. PDF and Word with the official letterhead, read per request. An unknown
+/// supplier is 404 <c>Supplier.NotFound</c>.
 /// </summary>
 internal sealed class GetSponsorLetterHandler(
-    IQueryHandler<GetSeasonReportQuery, SeasonReport> seasonReport, IOrganizationBrandingSource brandingSource, ICurrentUser currentUser, TimeProvider timeProvider)
-    : IQueryHandler<GetSponsorLetterQuery, SponsorLetterFile>
+    KitchenDbContext db, IKitchenContext kitchenContext, ISupplierDirectory suppliers, IOrganizationBrandingSource brandingSource,
+    ICurrentUser currentUser, TimeProvider timeProvider) : IQueryHandler<GetSponsorLetterQuery, SponsorLetterFile>
 {
-    /// <summary>Twin of web <c>util/enum-labels.ts</c> <c>seasonSponsorRole</c>.</summary>
-    private static readonly Dictionary<string, string> RoleAr = new()
-    {
-        ["Main"] = "راعٍ رئيسي",
-        ["Meals"] = "راعي وجبات",
-        ["InKind"] = "دعم عيني",
-        ["Cash"] = "دعم نقدي",
-        ["Other"] = "أخرى",
-    };
-
     public async Task<Result<SponsorLetterFile>> HandleAsync(GetSponsorLetterQuery query, CancellationToken ct = default)
     {
-        Result<SeasonReport> report = await seasonReport.HandleAsync(new GetSeasonReportQuery(query.SeasonId), ct);
-        if (report.IsFailure)
+        SupplierRef? sponsor = (await suppliers.GetAsync([query.SupplierId], ct)).FirstOrDefault();
+        if (sponsor is null)
         {
-            return report.Error;
+            return ReportErrors.SupplierNotFound;
         }
 
-        SeasonReport r = report.Value!;
-        List<SeasonSponsorItem> mine = [.. r.Sponsors.Where(s => s.SupplierId == query.SupplierId)];
-        if (mine.Count == 0)
+        var lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking()
+            .Where(l => l.SponsorSupplierId == query.SupplierId && l.PlannedDate >= query.From && l.PlannedDate <= query.To)
+            .Select(l => new { l.Id, l.PlannedServings, l.ProducedServings })
+            .ToListAsync(ct);
+        List<Guid> ids = [.. lines.Select(l => l.Id)];
+        int distributed = ids.Count == 0 ? 0 : await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
+            .Where(b => ids.Contains(b.ProductionLineId))
+            .SumAsync(b => (int?)(b.ProducedQty - b.RemainingQty - b.InWarehouseQty - (db.MealWaste.Where(w => w.MealBatchId == b.Id).Sum(w => (int?)w.Quantity) ?? 0)), ct) ?? 0;
+
+        int planned = lines.Sum(l => l.PlannedServings);
+        int produced = lines.Sum(l => l.ProducedServings);
+        bool money = CostVisibility.Visible(currentUser);
+        decimal? cost = null;
+        if (money && ids.Count > 0)
         {
-            return SeasonErrors.SponsorNotFound;
+            cost = (await LineMoneyReader.ReadAsync(db, ids, ct)).Values.Sum(m => m.Actual);
         }
 
-        string sponsorName = mine[0].SupplierNameAr ?? "—";
         string today = ArabicFormat.Date(OrganizationCalendar.Today(timeProvider));
-        decimal? pledged = mine.Any(s => s.PledgedAmount is not null) ? mine.Sum(s => s.PledgedAmount ?? 0m) : null;
-        string roles = string.Join("، ", mine.Select(s => RoleAr.GetValueOrDefault(s.Role, s.Role)).Distinct());
-        string contributions = string.Join("، ", mine.Select(s => s.ContributionAr).Where(c => !string.IsNullOrWhiteSpace(c)).Distinct());
-
-        List<(string, string)> about =
-        [
-            ("الكافل", sponsorName), ("الموسم", $"{r.SeasonNameAr} ({ArabicFormat.Ltr(r.SeasonCode)})"), ("المطبخ", ArabicFormat.Text(r.KitchenNameAr)),
-            ("فترة الموسم", $"{ArabicFormat.Date(r.StartDate)} - {ArabicFormat.Date(r.EndDate)}"), ("صفة المشاركة", roles),
-        ];
-        if (contributions.Length > 0)
-        {
-            about.Add(("المساهمة", contributions));
-        }
-
-        if (pledged is decimal p)
-        {
-            about.Add(("المبلغ المتعهد به", ArabicFormat.Money(p)));
-        }
-
+        string period = $"{ArabicFormat.Date(query.From)} - {ArabicFormat.Date(query.To)}";
         List<IReadOnlyList<string>> figures =
         [
-            ["الحصص المخططة", ArabicFormat.Number(r.Production.Planned)],
-            ["الحصص المنتجة", ArabicFormat.Number(r.Production.Produced)],
-            ["الحصص المصروفة للمستفيدين", ArabicFormat.Number(r.Meals.Distributed)],
-            ["بنود الإنتاج", ArabicFormat.Number(r.Production.Lines)],
+            ["بنود الإنتاج", ArabicFormat.Number(lines.Count)],
+            ["الحصص المخططة", ArabicFormat.Number(planned)],
+            ["الحصص المنتجة", ArabicFormat.Number(produced)],
+            ["الحصص المصروفة للمستفيدين", ArabicFormat.Number(distributed)],
         ];
-        if (r.Production.Cost is decimal cost)
+        if (cost is decimal c)
         {
-            figures.Add(["تكلفة الإنتاج", ArabicFormat.Money(cost)]);
+            figures.Add(["تكلفة الإنتاج", ArabicFormat.Money(c)]);
+            if (produced > 0)
+            {
+                figures.Add(["تكلفة الحصة", ArabicFormat.Money(Math.Round(c / produced, 2))]);
+            }
         }
 
-        if (r.Production.CostPerServing is decimal perServing)
-        {
-            figures.Add(["تكلفة الحصة", ArabicFormat.Money(perServing)]);
-        }
-
-        string basis = r.Frozen && !r.Stale
-            ? $"الأرقام من تقرير الموسم المعتمد عند إغلاقه في {ArabicFormat.Instant(r.FrozenAtUtc ?? r.ClosedAtUtc)}."
-            : $"الأرقام حتى {today}، والموسم لم يُغلق بعد.";
+        string reference = $"{query.From:yyyyMMdd}-{query.To:yyyyMMdd}";
         var model = new DocumentModel(
-            new PdfPageInfo("خطاب الكافل", r.SeasonCode, r.SeasonCode, $"{r.SeasonCode} · {today}", "خطاب رسمي من الجمعية",
+            new PdfPageInfo("خطاب الكافل", reference, reference, $"{reference} · {today}", "خطاب رسمي من الجمعية",
                 currentUser.DisplayName, timeProvider.GetUtcNow().UtcDateTime),
             [
-                new DocTitle($"خطاب شكر وتقدير إلى {sponsorName}", []),
-                new DocKeyValues(about),
-                new DocText($"السادة / {sponsorName} المحترمين،"),
-                new DocText(
-                    $"تحية طيبة وبعد، تتقدم الجمعية بخالص الشكر والتقدير على مشاركتكم في موسم «{r.SeasonNameAr}» بمطبخ «{ArabicFormat.Text(r.KitchenNameAr)}»، " +
-                    "ويسرّنا أن نطلعكم على ما تحقق خلال الموسم:"),
-                new DocSection(1, "ما تحقق في الموسم"),
+                new DocTitle($"خطاب شكر وتقدير إلى {sponsor.NameAr}", []),
+                new DocKeyValues([("الكافل", sponsor.NameAr), ("الفترة", period)]),
+                new DocText($"السادة / {sponsor.NameAr} المحترمين،"),
+                new DocText($"تحية طيبة وبعد، تتقدم الجمعية بخالص الشكر والتقدير على كفالتكم بنود إنتاج الوجبات في الفترة من {period}، ويسرّنا أن نطلعكم على ما تحقق:"),
+                new DocSection(1, "ما تحقق في الفترة"),
                 new DocTable([new PdfColumn("البيان", 3), new PdfColumn("القيمة", 2)], figures),
-                new DocText(basis, DocTextStyle.Bold),
+                new DocText($"الأرقام حتى {today}.", DocTextStyle.Bold),
                 new DocText("وتفضلوا بقبول فائق الاحترام والتقدير،"),
                 new DocColumns([
                     [new DocText("رئيس مجلس الإدارة: ........................")],
@@ -116,7 +100,7 @@ internal sealed class GetSponsorLetterHandler(
 
         OrganizationBranding branding = await brandingSource.GetAsync(ct);
         bool word = string.Equals(query.Format, "docx", StringComparison.OrdinalIgnoreCase);
-        string name = $"خطاب-الكافل-{r.SeasonCode}";
+        string name = $"خطاب-الكافل-{reference}";
         return word
             ? new SponsorLetterFile(DocxDocumentRenderer.Render(model, branding), "application/vnd.openxmlformats-officedocument.wordprocessingml.document", $"{name}.docx")
             : new SponsorLetterFile(PdfDocumentRenderer.Render(model, branding), "application/pdf", $"{name}.pdf");

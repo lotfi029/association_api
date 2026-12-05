@@ -16,7 +16,6 @@
          IKitchenSeasonReader), creator/approver names (IEmployeeDirectory). -->
     <ProjectReference Include="..\..\Suppliers\Suppliers.Contracts\Suppliers.Contracts.csproj" />
     <ProjectReference Include="..\..\Beneficiaries\Beneficiaries.Contracts\Beneficiaries.Contracts.csproj" />
-    <ProjectReference Include="..\..\Kitchen\Kitchen.Contracts\Kitchen.Contracts.csproj" />
     <ProjectReference Include="..\..\Hr\Hr.Contracts\Hr.Contracts.csproj" />
     <!-- SE-1: a program item names an Inventory item and warehouse (IProductDirectory, IWarehouseDirectory). -->
     <ProjectReference Include="..\..\Inventory\Inventory.Contracts\Inventory.Contracts.csproj" />

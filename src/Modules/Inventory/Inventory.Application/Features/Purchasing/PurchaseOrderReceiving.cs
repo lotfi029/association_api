@@ -47,16 +47,18 @@ internal static class PurchaseOrderReceiving
     }
 #pragma warning restore AMS0002
 
-    /// <summary>The kitchen a PO serves: its warehouse's kitchen (a kitchen store), else the kitchen that raised it.</summary>
-    public static async Task<Guid?> KitchenIdAsync(InventoryDbContext db, PurchaseOrder order, CancellationToken ct) =>
-        await db.Warehouses.Where(w => w.Id == order.WarehouseId).Select(w => w.KitchenId).FirstOrDefaultAsync(ct) ?? order.SourceKitchenId;
+    /// <summary>Production without kitchens: a PO serves production when it is delivered to the kitchen store or was raised
+    /// from production (an external reference type starting with «Kitchen»).</summary>
+    public static async Task<bool> IsKitchenAsync(InventoryDbContext db, PurchaseOrder order, CancellationToken ct) =>
+        order.ExternalRefType?.StartsWith("Kitchen", StringComparison.Ordinal) == true
+        || await db.Warehouses.AnyAsync(w => w.Id == order.WarehouseId && w.IsKitchenStore, ct);
 
     /// <summary>KS-A2 (P9) / FIX-1 (A1, C4): publish the PO's progress. <paramref name="fullyReceived"/> is the status
     /// after this change (Received, or ClosedShort - the kitchen tops up from what arrived); false on a cancelled
     /// receipt (the kitchen only refreshes readiness).</summary>
     public static async Task PublishReceivedAsync(InventoryDbContext db, PurchaseOrder order, DateTimeOffset now, CancellationToken ct)
     {
-        Guid? kitchenId = await KitchenIdAsync(db, order, ct);
+        Guid? kitchenId = await IsKitchenAsync(db, order, ct) ? Guid.Empty : null; // the event keeps its KitchenId (K0); no kitchens now
         bool closedShort = order.Status == PurchaseOrderStatus.ClosedShort;
         db.Outbox().Enqueue(new PurchaseOrderReceived(
             Guid.CreateVersion7(), now, order.Id, order.WarehouseId, kitchenId, null, // KV2-K11: no production orders; KitchenLineId carries the line

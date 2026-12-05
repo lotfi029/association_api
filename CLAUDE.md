@@ -6260,3 +6260,41 @@ Owner plan rev. 7 (2026-12-03). Branch `claude/project-thread-hzo43x` in both re
 - **Planning is gone:** OperationalPlan, SeasonMealPlan, their tables, routes and reports (410 in `KitchenGoneEndpoints.Gone`).
   The KV2-K5 planning text above is history. Migration `MSPSponsorsNoPlanning` drops data; its `Down` throws.
 - **Home:** an Active season past its `EndDate` is a `SeasonEnded` decision («فتح الموسم»); the fund text covers "nothing spent".
+
+## PNK (production without kitchens)
+
+Owner plan «Production without kitchens — final plan» (2026-12-04, https://claude.ai/artifact/QCU2ENU6xatfgaxKcPJc1S,
+decisions D1-D15). Branch `claude/project-thread-d6vuyn` in both repos; **release API and web together, after a `pg_dump`**
+(the migrations delete data). **Every kitchen, season and production-request text above (K2 … MSP) is history where it
+conflicts.**
+
+- **D1 - gone:** kitchens, seasons and production requests (entities, routes, reports, the season close, the sponsor letter by
+  season). Their routes answer 410 in `KitchenGoneEndpoints.Gone` (`/api/kitchens`, `/api/kitchen/seasons`,
+  `/production-requests`, …). Never map a route under them again.
+- **D2 - masters start empty:** meals, recipes, meal categories and destinations were emptied by
+  `PNKProductionWithoutKitchens` (Kitchen); their screens and routes stay.
+- **D3 - the production line is the document:** meal, recipe version, servings, planned date, **warehouse, fund**, optional
+  sponsor and name. **D4:** `GET|PUT /api/kitchen/settings` (`Kitchen.Settings.View` / `Update`) hold the default production
+  fund and warehouse.
+- **D5/D6 - approval per line** (`Kitchen.Production.Create`; the creator may approve; fund and warehouse required). Stock is
+  taken at approval: the kitchen store record first, then the line's warehouse; first approved, first served.
+- **D7 - the kitchen store is a record, not a warehouse:** the surplus of POs delivered to the kitchen; any approved line may
+  draw on it; it stays until returned by hand.
+- **D8 - POs from a line:** destination = a warehouse or the kitchen; the fund follows it and can be edited; finance approves
+  every PO (KPW-7 unchanged).
+- **D9 - meal cost** = (materials + extras + other costs) ÷ servings produced (`LineOtherCosts`, `BatchUnitCost`).
+- **D10 - ready meals stay in the kitchen;** leftovers move by hand to a warehouse as a stock item and back
+  (`POST /api/kitchen/production-lines/{id}/meals/to-warehouse|from-warehouse`, migration `PNKMealsToWarehouse`).
+- **D11 - no cascade delete:** a delete is refused while anything depends on the row; the message names each blocker by type
+  and number and the order to delete them. «حذف مع آثار» and `Kitchen.Delete.WithEffects` are gone.
+- **D12 - warehouse categories** (`/api/inventory/warehouse-categories`, `WC-` codes through `LookupCodes`) replace the linked
+  kitchen; a category flag keeps its warehouses out of the main lists.
+- **D13 - supplier types are a table** (`/api/suppliers/types`, reorder) and `/api/suppliers/type-rules/{feature}` sets which
+  types each feature accepts (several allowed). Migration `PNKSupplierTypes`.
+- **D14 - Finance and Inventory lost the kitchen and season fields** (`PNKFinanceNoKitchenDimension`,
+  `PNKProductionWithoutKitchens` in Inventory); the Kitchen fund is an ordinary fund.
+- **D15 - reports by date range, fund and warehouse** replace the season report; the sponsor letter takes a date range.
+- **Permissions:** removed `Kitchen.Kitchens.*`, `Kitchen.Seasons.*`, `Kitchen.Requests.Delete`, `Kitchen.Delete.WithEffects`,
+  `ClosedSeason`, `Season`, `Kitchen` - `Seed.KitchensRemovedCleanupV1` deleted them from role claims, user claims and
+  overrides (the FIX-5 rule); `Kitchen.Settings.View` / `Update` added (`Seed.KitchenRolesV10`). Catalog **185**.
+- **Migrations delete data** and their `Down` cannot bring it back - restore the pre-PNK dump.

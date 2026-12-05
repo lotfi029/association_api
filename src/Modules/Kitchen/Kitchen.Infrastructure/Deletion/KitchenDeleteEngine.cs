@@ -19,12 +19,13 @@ namespace Kitchen.Infrastructure.Deletion;
 internal sealed record DeleteOutcome(DeletionLog Log, IReadOnlyList<Guid> RefreezeLines, IReadOnlyList<string> CancelledDocuments);
 
 /// <summary>
-/// KV2-K9 (ADR-KV2-2, plan §C.4, BRD §19): the ONE delete engine for kitchen rows. Preview = the plan + the V3 documents + blockers.
-/// Execute (one transaction, under the caller's kitchen-row and readiness locks; the other kitchens of the plan are locked here in id
-/// order): re-plan and compare the token → blockers → JSON snapshot of every row → cancel the V3 documents (stock coming back first)
-/// → servings back to their batches → rows deleted leaves first (<c>kit.purge_rows</c> for the insert-only tables) → recalculation
-/// (lines' produced and status, readiness, season snapshots stale) → <see cref="DeletionLog"/>.
-/// Inventory ledger rows are never deleted - the documents are cancelled (exact reversals at the original rates).
+/// KV2-K9 (ADR-KV2-2, plan §C.4, BRD §19) + D11 (production without kitchens): the ONE delete engine for kitchen rows. No cascade:
+/// a row that other records depend on is refused (409 <c>Delete.HasDependents</c>, naming each blocker and the delete order).
+/// Preview = the plan + the V3 documents + blockers. Execute (one transaction, under the global readiness lock): re-plan and compare
+/// the token → blockers → JSON snapshot of the row and its own parts → cancel its V3 documents (stock coming back first) → servings
+/// back to their batches → rows deleted leaves first (<c>kit.purge_rows</c> for the insert-only tables) → recalculation (lines'
+/// produced and status, readiness) → <see cref="DeletionLog"/>. Inventory ledger rows are never deleted - the documents are
+/// cancelled (exact reversals at the original rates).
 /// <para><b>AMS0002 (Kitchen non-handler list):</b> runs only for a root the caller loaded through its kitchen gate.</para>
 /// </summary>
 #pragma warning disable AMS0002 // see the class doc
@@ -33,33 +34,32 @@ internal static class KitchenDeleteEngine
     public static async Task<DeletePreview> PreviewAsync(KitchenDbContext db, IKitchenStockPosting stock, DeletePlan plan, CancellationToken ct)
     {
         IReadOnlyList<KitchenDocInfo> docs = await stock.GetDocumentsAsync([.. plan.InvDocs], ct);
-        List<DeleteBlocker> blockers = await BlockersAsync(db, stock, plan, ct);
-        bool closed = await db.Seasons.AnyAsync(s => plan.Seasons.Contains(s.Id) && s.Status == SeasonStatus.Closed, ct);
+        List<DeleteBlocker> blockers = [.. DependentBlockers(plan), .. await StockBlockersAsync(db, stock, plan, ct)];
         List<string> recalc = [];
         if (plan.RecalcLines.Count > 0)
         {
             recalc.Add("LineMaterialsAndProduced");
         }
 
-        if (plan.Kitchens.Count > 0)
+        if (plan.RowCount > 0)
         {
             recalc.Add("Readiness");
         }
 
-        if (closed)
-        {
-            recalc.Add("SeasonSnapshotStale");
-        }
-
         return new DeletePreview(
-            plan.Entity, plan.EntityId, plan.Number, plan.Token, plan.Cascades, plan.WithEffects, closed, plan.RowCount,
+            plan.Entity, plan.EntityId, plan.Number, plan.Token, plan.RowCount,
             [.. plan.Rows.Where(kv => kv.Value.Count > 0).OrderBy(kv => Array.IndexOf(DeletePlan.Order, kv.Key)).Select(kv => new DeleteRowGroup(kv.Key, kv.Value.Count))],
             [.. docs.OrderBy(d => d.Number, StringComparer.Ordinal).Select(d => new DeleteInvDoc(d.DocumentId, d.Number, d.DocType, d.Status))],
             plan.BatchRestores.Values.Sum(), recalc, blockers, plan.Notes);
     }
 
+    /// <summary>D11: every record that depends on the row, deeper first (the order they must be deleted in).</summary>
+    private static IEnumerable<DeleteBlocker> DependentBlockers(DeletePlan plan) =>
+        plan.Blockers.OrderBy(b => b.Order).ThenBy(b => b.Label, StringComparer.Ordinal)
+            .Select(b => new DeleteBlocker("Delete.HasDependents", b.Label, null, null, null, null, null, b.Entity, b.Id, b.Order));
+
     /// <summary>§19.3: reversing the plan's documents (all of them together) would take out of a warehouse more than it holds.</summary>
-    private static async Task<List<DeleteBlocker>> BlockersAsync(KitchenDbContext db, IKitchenStockPosting stock, DeletePlan plan, CancellationToken ct)
+    private static async Task<List<DeleteBlocker>> StockBlockersAsync(KitchenDbContext db, IKitchenStockPosting stock, DeletePlan plan, CancellationToken ct)
     {
         IReadOnlyList<KitchenCancelBlocker> raw = await stock.PreviewCancelAsync([.. plan.InvDocs], ct);
         if (raw.Count == 0)
@@ -83,12 +83,19 @@ internal static class KitchenDeleteEngine
         KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, DeletePlan plan, string reason, Guid? employeeId, DateTime nowUtc,
         CancellationToken ct)
     {
-        foreach (Guid kitchen in plan.Kitchens.Where(k => k != Guid.Empty).Order())
+        await KitchenReadinessLock.AcquireAsync(db, ct);
+
+        if (plan.Blockers.Count > 0)
         {
-            await KitchenReadinessLock.AcquireAsync(db, kitchen, ct);
+            List<PlanBlocker> ordered = [.. plan.Blockers.OrderBy(b => b.Order).ThenBy(b => b.Label, StringComparer.Ordinal)];
+            string order = string.Join("، ", ordered.Select((b, i) => $"{i + 1}) {b.Label}"));
+            return DeleteErrors.HasDependents with
+            {
+                Args = [KitchenDeletePlanner.What(plan.Entity, plan.Number), string.Join("، ", ordered.Select(b => b.Label)), order],
+            };
         }
 
-        List<DeleteBlocker> blockers = await BlockersAsync(db, stock, plan, ct);
+        List<DeleteBlocker> blockers = await StockBlockersAsync(db, stock, plan, ct);
         if (blockers.Count > 0)
         {
             DeleteBlocker b = blockers[0];
@@ -99,6 +106,7 @@ internal static class KitchenDeleteEngine
         IReadOnlyList<KitchenDocInfo> docs = await stock.GetDocumentsAsync([.. plan.InvDocs], ct);
         List<string> cancelled = [];
         string why = $"حذف {plan.Number ?? plan.Entity}: {reason.Trim()}";
+        string shortWhy = why.Length > 450 ? why[..450] : why;
         foreach (KitchenDocInfo doc in docs.OrderBy(CancelOrder).ThenBy(d => d.Number, StringComparer.Ordinal))
         {
             if (doc.Status == "Cancelled")
@@ -106,7 +114,7 @@ internal static class KitchenDeleteEngine
                 continue;
             }
 
-            Result done = await stock.CancelAsync(db, doc.DocumentId, why.Length > 450 ? why[..450] : why, ct);
+            Result done = await stock.CancelAsync(db, doc.DocumentId, shortWhy, ct);
             if (done.IsFailure)
             {
                 return done.Error;
@@ -115,19 +123,18 @@ internal static class KitchenDeleteEngine
             cancelled.Add(doc.Number);
         }
 
-        // KOC: every live other cost that goes with this delete cancels its Kitchen-fund draft (Finance refuses nothing here -
-        // an approved payment is flagged for review, never reversed).
-        HashSet<Guid> costIds = plan.Rows.GetValueOrDefault("ProductionRequestOtherCosts") ?? [];
+        // KOC: every live other cost of a deleted line cancels its fund draft (Finance refuses nothing here - an approved
+        // payment is flagged for review, never reversed).
+        HashSet<Guid> costIds = plan.Rows.GetValueOrDefault("LineOtherCosts") ?? [];
         if (costIds.Count > 0)
         {
-            var costs = await db.ProductionRequestOtherCosts.AsNoTracking()
+            var costs = await db.LineOtherCosts.AsNoTracking()
                 .Where(c => costIds.Contains(c.Id) && c.RemovedAtUtc == null)
-                .Join(db.ProductionRequests, c => c.RequestId, r => r.Id, (c, r) => new { c.Id, c.ExpenseId, r.Number })
+                .Join(db.ProductionLines, c => c.LineId, l => l.Id, (c, l) => new { c.Id, c.ExpenseId, l.Number })
                 .ToListAsync(ct);
             foreach (var c in costs)
             {
-                db.Outbox().Enqueue(new KitchenOtherCostRemoved(Guid.CreateVersion7(), new DateTimeOffset(nowUtc, TimeSpan.Zero), c.Id, c.ExpenseId, c.Number,
-                    why.Length > 450 ? why[..450] : why));
+                db.Outbox().Enqueue(new KitchenOtherCostRemoved(Guid.CreateVersion7(), new DateTimeOffset(nowUtc, TimeSpan.Zero), c.Id, c.ExpenseId, c.Number, shortWhy));
             }
 
             // The outbox rows are tracked entities: save them now, before the ChangeTracker.Clear() below drops them.
@@ -139,21 +146,8 @@ internal static class KitchenDeleteEngine
             await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE kit.\"MealBatches\" SET \"RemainingQty\" = \"RemainingQty\" + {qty} WHERE \"Id\" = {batch}", ct);
         }
 
-        await UpdateAsync(db, "MealDistributions", "\"DestinationId\" = NULL", "DestinationId", plan.ClearDestinations, ct);
-        await UpdateAsync(db, "Meals", "\"CategoryId\" = NULL", "CategoryId", plan.ClearCategories, ct);
-
         foreach (string table in DeletePlan.Order)
         {
-            if (table == "KitchenStaff")
-            {
-                if (plan.StaffOfKitchens.Count > 0)
-                {
-                    await db.Database.ExecuteSqlRawAsync("DELETE FROM kit.\"KitchenStaff\" WHERE \"KitchenId\" = ANY(@p0)", [Ids(plan.StaffOfKitchens)], ct);
-                }
-
-                continue;
-            }
-
             if (!plan.Rows.TryGetValue(table, out HashSet<Guid>? ids) || ids.Count == 0)
             {
                 continue;
@@ -173,16 +167,10 @@ internal static class KitchenDeleteEngine
         db.ChangeTracker.Clear();
         List<Guid> refreeze = await RecalculateLinesAsync(db, plan, ct);
         await db.SaveChangesAsync(ct);
-        await db.Database.ExecuteSqlRawAsync(
-            "UPDATE kit.\"SeasonReportSnapshots\" SET \"IsStale\" = true WHERE \"SeasonId\" = ANY(@p0)", [Ids(plan.Seasons)], ct);
-        await db.SaveChangesAsync(ct);
-        foreach (Guid kitchen in plan.Kitchens.Where(k => k != Guid.Empty && !plan.Has("Kitchens", k)).Order())
-        {
-            await LineReadiness.RefreshAsync(db, stock, purchaseOrders, kitchen, ct);
-        }
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
 
         Result<DeletionLog> log = DeletionLog.Record(
-            plan.KitchenId, plan.SeasonId is { } s && !plan.Has("Seasons", s) ? s : null, plan.Entity, plan.EntityId, plan.Number, reason, snapshot,
+            plan.Entity, plan.EntityId, plan.Number, reason, snapshot,
             cancelled.Count == 0 ? null : string.Join(", ", cancelled), plan.RowCount, employeeId, nowUtc);
         if (log.IsFailure)
         {
@@ -212,13 +200,7 @@ internal static class KitchenDeleteEngine
         foreach (string table in DeletePlan.Order)
         {
             string? json = null;
-            if (table == "KitchenStaff" && plan.StaffOfKitchens.Count > 0)
-            {
-                json = await db.Database.SqlQueryRaw<string>(
-                    "SELECT coalesce(json_agg(row_to_json(t)), '[]'::json)::text AS \"Value\" FROM kit.\"KitchenStaff\" t WHERE t.\"KitchenId\" = ANY(@p0)",
-                    Ids(plan.StaffOfKitchens)).FirstAsync(ct);
-            }
-            else if (plan.Rows.TryGetValue(table, out HashSet<Guid>? ids) && ids.Count > 0)
+            if (plan.Rows.TryGetValue(table, out HashSet<Guid>? ids) && ids.Count > 0)
             {
                 string sql = "SELECT coalesce(json_agg(row_to_json(t)), '[]'::json)::text AS \"Value\" FROM kit." + Table(table) + " t WHERE t.\"Id\" = ANY(@p0)";
                 json = await db.Database.SqlQueryRaw<string>(sql, Ids(ids)).FirstAsync(ct);
@@ -231,15 +213,6 @@ internal static class KitchenDeleteEngine
         }
 
         return "{" + string.Join(",", parts) + "}";
-    }
-
-    private static async Task UpdateAsync(KitchenDbContext db, string table, string set, string keyColumn, HashSet<Guid> ids, CancellationToken ct)
-    {
-        if (ids.Count > 0)
-        {
-            string sql = "UPDATE kit." + Table(table) + " SET " + set + " WHERE \"" + keyColumn + "\" = ANY(@p0)";
-            await db.Database.ExecuteSqlRawAsync(sql, [Ids(ids)], ct);
-        }
     }
 
     /// <summary>PR-8: a line that lost runs takes their servings back and reopens when it no longer reaches its plan; its card is

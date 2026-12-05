@@ -4,7 +4,6 @@ using Kitchen.Contracts;
 using Kitchen.Contracts.Dev;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
-using Kitchen.Infrastructure.Seasons;
 using Kitchen.Infrastructure.Stock;
 using SharedKernel;
 
@@ -12,33 +11,21 @@ namespace Kitchen.Application.Features.Dev;
 
 /// <summary>KV2 (Development only): one call into <see cref="IKitchenStockPosting"/> in a kitchen transaction - the same
 /// lock order every kitchen stock handler uses (kitchen row → readiness lock → post).</summary>
-internal sealed class KitchenDevStockHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock)
+internal sealed class KitchenDevStockHandler(KitchenDbContext db, IKitchenStockPosting stock)
     : ICommandHandler<KitchenDevStockCommand, KitchenDevStockResult>
 {
     public async Task<Result<KitchenDevStockResult>> HandleAsync(KitchenDevStockCommand command, CancellationToken ct = default)
     {
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, command.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
-
-        await KitchenReadinessLock.AcquireAsync(db, command.KitchenId, ct);
-        Result<Guid> store = await KitchenStore.ResolveAsync(db, stock, command.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
+        Result<Guid> store = await KitchenStore.ResolveAsync(stock, ct);
         if (store.IsFailure)
         {
             return store.Error;
         }
 
-        Result<Guid> season = await SeasonGuard.ResolveAsync(db, command.KitchenId, null, ct);
-        if (season.IsFailure)
-        {
-            return season.Error;
-        }
-
         await db.SaveChangesAsync(ct);
         List<KitchenStockLine> lines = [.. (command.Lines ?? []).Select(l => new KitchenStockLine(l.Id, l.Qty))];
-        KitchenDocRef reference = new(command.KitchenId, season.Value, null, null, $"KitchenDev.{command.Op}", Guid.CreateVersion7(), "KPROOF-KV2");
+        KitchenDocRef reference = new(null, $"KitchenDev.{command.Op}", Guid.CreateVersion7(), "KPROOF-KV2");
         Result<KitchenPostedDoc> posted;
         switch (command.Op)
         {

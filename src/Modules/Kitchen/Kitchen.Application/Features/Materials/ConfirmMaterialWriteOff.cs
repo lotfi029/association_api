@@ -31,19 +31,14 @@ internal sealed class ConfirmMaterialWriteOffHandler(
             return MaterialWriteOffErrors.NotFound;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, wo.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
-        await KitchenReadinessLock.AcquireAsync(db, wo.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         if (wo.Status != Domain.Enums.DocumentStatus.Draft)
         {
             return MaterialWriteOffErrors.NotDraft;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(wo.KitchenId, ct);
+        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         if (store is null)
         {
             return SupplyErrors.StoreMissing;
@@ -67,7 +62,7 @@ internal sealed class ConfirmMaterialWriteOffHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, wo.KitchenId, ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
         return CostVisibility.Redact((await MaterialReads.WriteOffsAsync(db, kitchenContext, stock, db.MaterialWriteOffs.Where(w => w.Id == wo.Id), ct))[0], CostVisibility.Visible(currentUser));
     }

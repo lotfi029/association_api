@@ -15,7 +15,7 @@ namespace Finance.Contracts.Events;
 public sealed record KitchenOtherCostRecorded(
     Guid EventId, DateTimeOffset OccurredAtUtc,
     Guid CostId, Guid ExpenseId, Guid KitchenId, Guid? SeasonId, Guid RequestId, string RequestNumber, string CostNameAr,
-    decimal Amount, DateOnly Date, string? Notes) : IIntegrationEvent;
+    decimal Amount, DateOnly Date, string? Notes, Guid? FundId = null) : IIntegrationEvent;
 
 /// <summary>KOC. The kitchen changed a cost whose expense is still a Draft: Finance updates its amount and texts; any other
 /// state is flagged <c>NeedsReview</c>. Same shipping rule.</summary>

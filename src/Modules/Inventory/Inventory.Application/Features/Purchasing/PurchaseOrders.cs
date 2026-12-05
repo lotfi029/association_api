@@ -17,7 +17,6 @@ using Inventory.Domain.Purchasing;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Inventory.Infrastructure.Items;
-using Inventory.Infrastructure.Seasons;
 using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -36,10 +35,18 @@ internal static class PurchaseOrderReads
         return distinct.Length == 0 ? [] : (await suppliers.GetAsync(distinct, ct)).ToDictionary(s => s.Id, s => s.NameAr);
     }
 
-    public static async Task<bool> SupplierIsActiveAsync(ISupplierDirectory suppliers, Guid supplierId, CancellationToken ct)
+    /// <summary>PNK D13: active, and its type allowed by the purchase-order rule.</summary>
+    public static async Task<Error?> SupplierProblemAsync(ISupplierDirectory suppliers, Guid supplierId, CancellationToken ct)
     {
         IReadOnlyList<SupplierRef> found = await suppliers.GetAsync([supplierId], ct);
-        return found.Count > 0 && found[0].IsActive;
+        if (found.Count == 0 || !found[0].IsActive)
+        {
+            return PurchaseOrderErrors.SupplierNotFound;
+        }
+
+        return found[0].Allows(SupplierFeatures.PurchaseOrderSupplier)
+            ? null
+            : PurchaseOrderErrors.SupplierTypeNotAllowed(SupplierFeatures.NameAr(SupplierFeatures.PurchaseOrderSupplier));
     }
 }
 
@@ -90,11 +97,6 @@ internal sealed class GetPurchaseOrdersHandler(
             orders = orders.Where(p => p.SupplierId == supplierId);
         }
 
-        if (query.KitchenId is { } kitchenId)
-        {
-            orders = orders.Where(p => p.SourceKitchenId == kitchenId || db.Warehouses.Any(w => w.Id == p.WarehouseId && w.KitchenId == kitchenId));
-        }
-
         var rows = await orders
             .OrderByDescending(p => p.Number).ThenBy(p => p.Id)
             .Select(p => new
@@ -105,10 +107,11 @@ internal sealed class GetPurchaseOrdersHandler(
                 p.SupplierId,
                 p.Source,
                 p.Status,
-                p.SourceKitchenId,
+                p.FundId,
                 p.CreatedAtUtc,
                 WarehouseNameAr = db.Warehouses.Where(w => w.Id == p.WarehouseId).Select(w => w.NameAr).FirstOrDefault(),
-                StoreKitchenId = db.Warehouses.Where(w => w.Id == p.WarehouseId).Select(w => w.KitchenId).FirstOrDefault(),
+                ToKitchen = db.Warehouses.Any(w => w.Id == p.WarehouseId && w.IsKitchenStore),
+                WarehouseFundId = db.Warehouses.Where(w => w.Id == p.WarehouseId).Select(w => w.FundId).FirstOrDefault(),
                 LineCount = db.PurchaseOrderLines.Count(l => l.PurchaseOrderId == p.Id),
                 Ordered = db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == p.Id).Sum(l => (decimal?)l.Quantity) ?? 0,
                 Received = db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == p.Id).Sum(l => (decimal?)l.ReceivedQuantity) ?? 0,
@@ -119,9 +122,9 @@ internal sealed class GetPurchaseOrdersHandler(
         List<PurchaseOrderSummary> items =
         [
             .. rows.Select(r => new PurchaseOrderSummary(
-                r.Id, r.Number, r.WarehouseId, r.WarehouseNameAr, r.StoreKitchenId ?? r.SourceKitchenId, r.SupplierId,
+                r.Id, r.Number, r.WarehouseId, r.WarehouseNameAr, r.FundId ?? r.WarehouseFundId, r.SupplierId,
                 r.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, r.Source.ToString(), r.Status.ToString(),
-                r.LineCount, r.Ordered, r.Received, r.CreatedAtUtc)),
+                r.LineCount, r.Ordered, r.Received, r.CreatedAtUtc, r.ToKitchen)),
         ];
 
         return Result.Success<IReadOnlyList<PurchaseOrderSummary>>(new PagedList<PurchaseOrderSummary>(items, rows.TotalCount));
@@ -147,7 +150,7 @@ internal sealed class GetPurchaseOrderHandler(
             return Result.Failure<PurchaseOrderDetail>(PurchaseOrderErrors.NotFound);
         }
 
-        var warehouse = await db.Warehouses.Where(w => w.Id == order.WarehouseId).Select(w => new { w.NameAr, w.KitchenId }).FirstAsync(ct);
+        var warehouse = await db.Warehouses.Where(w => w.Id == order.WarehouseId).Select(w => new { w.NameAr, w.IsKitchenStore, w.FundId }).FirstAsync(ct);
         List<PurchaseOrderLineDetail> lines = await db.PurchaseOrderLines
             .Where(l => l.PurchaseOrderId == order.Id)
             .OrderBy(l => l.CreatedAtUtc).ThenBy(l => l.Id)
@@ -158,13 +161,10 @@ internal sealed class GetPurchaseOrderHandler(
         Dictionary<Guid, string> supplierNames = await PurchaseOrderReads.SupplierNamesAsync(suppliers, [order.SupplierId], ct);
 
         return Result.Success(new PurchaseOrderDetail(
-            order.Id, order.Number, order.WarehouseId, warehouse.NameAr, warehouse.KitchenId ?? order.SourceKitchenId, order.SupplierId,
+            order.Id, order.Number, order.WarehouseId, warehouse.NameAr, order.FundId ?? warehouse.FundId, order.SupplierId,
             order.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, order.Source.ToString(), order.Status.ToString(),
-            order.SourceKitchenId, null, null, null, null, order.Notes, // KV2-K11: the pre-V2 kitchen origin fields are always null (KitchenLineId replaces them)
-            order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines, order.SeasonId, order.KitchenLineId,
-            order.KitchenLineId is null ? null : order.ExternalRefNumber, order.RequestedDeliveryDate,
-            order.KitchenRequestId, order.KitchenRequestId is null ? null : order.ExternalRefNumber,
-            order.KitchenApprovedByEmployeeId, order.KitchenApprovedAtUtc, order.SentByEmployeeId));
+            order.Notes, order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines, warehouse.IsKitchenStore, order.KitchenLineId,
+            order.KitchenLineId is null ? null : order.ExternalRefNumber, order.RequestedDeliveryDate, order.SentByEmployeeId));
     }
 }
 
@@ -179,7 +179,7 @@ internal sealed class CreatePurchaseOrderValidator : AbstractValidator<CreatePur
 
 /// <summary>A manual purchase order (Draft, <c>PO_</c> numbering).</summary>
 internal sealed class CreatePurchaseOrderHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, ISupplierDirectory suppliers, IKitchenSeasonReader seasons)
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, ISupplierDirectory suppliers)
     : ICommandHandler<CreatePurchaseOrderCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreatePurchaseOrderCommand command, CancellationToken ct = default)
@@ -196,29 +196,23 @@ internal sealed class CreatePurchaseOrderHandler(
             return Result.Failure<Guid>(active.Error);
         }
 
-        if (command.SupplierId is { } supplierId && !await PurchaseOrderReads.SupplierIsActiveAsync(suppliers, supplierId, ct))
+        if (command.SupplierId is { } supplierId && await PurchaseOrderReads.SupplierProblemAsync(suppliers, supplierId, ct) is { } supplierProblem)
         {
-            return Result.Failure<Guid>(PurchaseOrderErrors.SupplierNotFound);
-        }
-
-        // SE-A1 (E3/N4): a PO for a kitchen store needs, and is stamped with, the kitchen's Active season.
-        Result<Guid?> season = await KitchenStoreSeason.ResolveAsync(db, seasons, command.WarehouseId, null, required: true, ct);
-        if (season.IsFailure)
-        {
-            return Result.Failure<Guid>(season.Error);
+            return Result.Failure<Guid>(supplierProblem);
         }
 
         string number = await DocumentNumbering.NextAsync(db, "po_number_seq", "PO", 6, ct);
         Result<PurchaseOrder> orderResult = PurchaseOrder.Create(
             Guid.CreateVersion7(), number, command.WarehouseId, command.SupplierId, PurchaseOrderSource.Manual,
-            null, null, null, null, command.Notes, Guid.Parse(currentUser.UserId!));
+            null, null, null, command.Notes, Guid.Parse(currentUser.UserId!));
         if (orderResult.IsFailure)
         {
             return orderResult.Error;
         }
 
         PurchaseOrder order = orderResult.Value!;
-        order.StampSeason(season.Value);
+        // D8: the order pays from its destination's fund.
+        order.SetFund(await db.Warehouses.Where(w => w.Id == command.WarehouseId).Select(w => w.FundId).FirstOrDefaultAsync(ct));
         db.PurchaseOrders.Add(order);
         await db.SaveChangesAsync(ct);
         return Result.Success(order.Id);
@@ -238,7 +232,7 @@ internal sealed class UpdatePurchaseOrderHeaderValidator : AbstractValidator<Upd
 /// <summary>Draft only (409 <c>PurchaseOrder.NotEditable</c>) - typically to pick the supplier before
 /// sending. A warehouse change is scope-checked on both warehouses.</summary>
 internal sealed class UpdatePurchaseOrderHeaderHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, ISupplierDirectory suppliers, IKitchenSeasonReader seasons)
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, ISupplierDirectory suppliers)
     : ICommandHandler<UpdatePurchaseOrderHeaderCommand>
 {
     public async Task<Result> HandleAsync(UpdatePurchaseOrderHeaderCommand command, CancellationToken ct = default)
@@ -281,21 +275,15 @@ internal sealed class UpdatePurchaseOrderHeaderHandler(
             }
         }
 
-        if (command.SupplierId is { } supplierId && !await PurchaseOrderReads.SupplierIsActiveAsync(suppliers, supplierId, ct))
+        if (command.SupplierId is { } supplierId && await PurchaseOrderReads.SupplierProblemAsync(suppliers, supplierId, ct) is { } supplierProblem)
         {
-            return Result.Failure(PurchaseOrderErrors.SupplierNotFound);
+            return Result.Failure(supplierProblem);
         }
 
         if (command.WarehouseId != order.WarehouseId)
         {
-            // SE-A1 (N4): a warehouse change re-derives the season (a kitchen-raised PO keeps its kitchen).
-            Result<Guid?> season = await KitchenStoreSeason.ResolveAsync(db, seasons, command.WarehouseId, order.SourceKitchenId, required: true, ct);
-            if (season.IsFailure)
-            {
-                return Result.Failure(season.Error);
-            }
-
-            order.StampSeason(season.Value);
+            // D8: a warehouse change takes the new destination's fund.
+            order.SetFund(await db.Warehouses.Where(w => w.Id == command.WarehouseId).Select(w => w.FundId).FirstOrDefaultAsync(ct));
         }
 
         order.UpdateHeader(command.WarehouseId, command.SupplierId, command.Notes);
@@ -517,9 +505,9 @@ internal sealed class SendPurchaseOrderHandler(
         }
 
         Guid supplierId = order.SupplierId ?? SystemSuppliers.Association;
-        if (!await PurchaseOrderReads.SupplierIsActiveAsync(suppliers, supplierId, ct))
+        if (await PurchaseOrderReads.SupplierProblemAsync(suppliers, supplierId, ct) is { } supplierProblem)
         {
-            return Result.Failure(PurchaseOrderErrors.SupplierNotFound);
+            return Result.Failure(supplierProblem);
         }
 
         if (!await db.PurchaseOrderLines.AnyAsync(l => l.PurchaseOrderId == order.Id, ct))
@@ -587,9 +575,9 @@ internal sealed class CancelPurchaseOrderHandler(InventoryDbContext db, IWarehou
             return cancelResult.Error;
         }
 
-        if (await PurchaseOrderReceiving.KitchenIdAsync(db, order, ct) is { } kitchenId)
+        if (await PurchaseOrderReceiving.IsKitchenAsync(db, order, ct))
         {
-            db.Outbox().Enqueue(new PurchaseOrderCancelled(Guid.CreateVersion7(), timeProvider.GetUtcNow(), order.Id, order.WarehouseId, kitchenId, order.KitchenLineId));
+            db.Outbox().Enqueue(new PurchaseOrderCancelled(Guid.CreateVersion7(), timeProvider.GetUtcNow(), order.Id, order.WarehouseId, Guid.Empty, order.KitchenLineId));
         }
 
         await db.SaveChangesAsync(ct);

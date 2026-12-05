@@ -1,30 +1,25 @@
 using BuildingBlocks;
 using Kitchen.Domain.Deletion;
 using Kitchen.Domain.Distributions;
-using Kitchen.Domain.Kitchens;
 using Kitchen.Domain.Lines;
 using Kitchen.Domain.Masters;
 using Kitchen.Domain.Meals;
 using Kitchen.Domain.Requests;
 using Kitchen.Domain.Returns;
-using Kitchen.Domain.Seasons;
+using Kitchen.Domain.Settings;
 using Kitchen.Domain.WriteOffs;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace Kitchen.Infrastructure.Configurations;
 
-/// <summary>KV2 (plan §C.2): the rebuilt `kit` model. Every header carries KitchenId + a non-null SeasonId (FKs Restrict -
-/// the delete engine removes leaves first). Item / warehouse / supplier / employee ids are bare Guids (G-7).</summary>
+/// <summary>KV2 (plan §C.2) / PNK: the `kit` model. Production has no kitchens or seasons (PNK D1); a header carries its
+/// unique number and a row version. Item / warehouse / fund / supplier / employee ids are bare Guids (G-7).</summary>
 internal static class KitchenV2Model
 {
     public static void Header<T>(EntityTypeBuilder<T> b, string numberProperty = "Number")
-        where T : class, IKitchenScoped
+        where T : class
     {
-        b.HasOne<KitchenSite>().WithMany().HasForeignKey(x => x.KitchenId).OnDelete(DeleteBehavior.Restrict);
-        b.HasOne<Season>().WithMany().HasForeignKey(x => x.SeasonId).OnDelete(DeleteBehavior.Restrict);
-        b.HasIndex(x => x.KitchenId);
-        b.HasIndex(x => x.SeasonId);
         if (b.Metadata.FindProperty(numberProperty) is not null)
         {
             b.Property<string>(numberProperty).HasMaxLength(20).IsRequired();
@@ -121,19 +116,6 @@ internal sealed class RecipeVersionIngredientConfiguration : IEntityTypeConfigur
     }
 }
 
-internal sealed class ProductionRequestConfiguration : IEntityTypeConfiguration<ProductionRequest>
-{
-    public void Configure(EntityTypeBuilder<ProductionRequest> b)
-    {
-        b.ToTable("ProductionRequests", t => t.HasCheckConstraint("CK_ProductionRequests_Period", "\"PeriodTo\" IS NULL OR \"PeriodFrom\" IS NULL OR \"PeriodTo\" >= \"PeriodFrom\""));
-        b.ConfigureEntityConventions();
-        KitchenV2Model.Header(b);
-        b.Property(x => x.NameAr).HasMaxLength(ProductionRequest.NameMaxLength).IsRequired().UseCollation("ar_eg_icu");
-        b.Property(x => x.Notes).HasMaxLength(1000);
-        b.HasIndex(x => x.SponsorSupplierId);
-    }
-}
-
 internal sealed class ProductionLineConfiguration : IEntityTypeConfiguration<ProductionLine>
 {
     public void Configure(EntityTypeBuilder<ProductionLine> b)
@@ -153,12 +135,12 @@ internal sealed class ProductionLineConfiguration : IEntityTypeConfiguration<Pro
         b.Ignore(x => x.IsOpen);
         b.Ignore(x => x.IsApproved);
         b.Ignore(x => x.OpenServings);
-        b.HasOne<ProductionRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<Meal>().WithMany().HasForeignKey(x => x.MealId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne<RecipeVersion>().WithMany().HasForeignKey(x => x.RecipeVersionId).OnDelete(DeleteBehavior.Restrict);
-        b.HasIndex(x => x.RequestId);
         b.HasIndex(x => x.MealId);
         b.HasIndex(x => x.RecipeVersionId);
+        b.HasIndex(x => x.FundId);
+        b.HasIndex(x => x.WarehouseId);
         b.HasIndex(x => x.SponsorSupplierId);
         b.HasIndex(x => new { x.Status, x.PlannedDate });
     }
@@ -251,7 +233,7 @@ internal sealed class LineMaterialMovementConfiguration : IEntityTypeConfigurati
         b.Property(x => x.SourceType).HasMaxLength(40);
         b.HasOne<ProductionLine>().WithMany().HasForeignKey(x => x.LineId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.LineId, x.ItemId });
-        b.HasIndex(x => new { x.KitchenId, x.ItemId });
+        b.HasIndex(x => x.ItemId);
         b.HasIndex(x => x.InvDocumentId);
         b.HasIndex(x => new { x.SourceType, x.SourceId });
     }
@@ -267,52 +249,6 @@ internal sealed class LineSnapshotConfiguration : IEntityTypeConfiguration<LineS
         b.Property(x => x.Json).HasColumnType("jsonb").IsRequired();
         b.HasOne<ProductionLine>().WithMany().HasForeignKey(x => x.LineId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => x.LineId).IsUnique();
-    }
-}
-
-internal sealed class ProductionRequestPriceOverrideConfiguration : IEntityTypeConfiguration<ProductionRequestPriceOverride>
-{
-    public void Configure(EntityTypeBuilder<ProductionRequestPriceOverride> b)
-    {
-        b.ToTable("ProductionRequestPriceOverrides", t => t.HasCheckConstraint("CK_ProductionRequestPriceOverrides_Price", "\"Price\" > 0"));
-        b.ConfigureEntityConventions();
-        b.Property(x => x.Price).HasPrecision(18, 6);
-        b.Property(x => x.Note).HasMaxLength(ProductionRequestPriceOverride.NoteMaxLength);
-        b.HasOne<ProductionRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
-        b.HasIndex(x => new { x.RequestId, x.ItemId }).IsUnique();
-    }
-}
-
-internal sealed class ProductionRequestOtherCostConfiguration : IEntityTypeConfiguration<ProductionRequestOtherCost>
-{
-    public void Configure(EntityTypeBuilder<ProductionRequestOtherCost> b)
-    {
-        b.ToTable("ProductionRequestOtherCosts", t => t.HasCheckConstraint(
-            "CK_ProductionRequestOtherCosts_Amounts", "\"UnitAmount\" > 0 AND \"Quantity\" > 0 AND \"Total\" > 0"));
-        b.ConfigureEntityConventions();
-        b.Property(x => x.NameAr).HasMaxLength(ProductionRequestOtherCost.NameMaxLength).IsRequired();
-        b.Property(x => x.UnitAmount).HasPrecision(18, 2);
-        b.Property(x => x.Quantity).HasPrecision(18, 3);
-        b.Property(x => x.Total).HasPrecision(18, 2);
-        b.Property(x => x.Note).HasMaxLength(ProductionRequestOtherCost.NoteMaxLength);
-        b.HasOne<ProductionRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
-        b.HasOne<ProductionLine>().WithMany().HasForeignKey(x => x.LineId).OnDelete(DeleteBehavior.Restrict);
-        b.HasIndex(x => x.RequestId);
-        b.HasIndex(x => x.LineId);
-        b.HasIndex(x => x.ExpenseId).IsUnique();
-    }
-}
-
-internal sealed class ProductionRequestCostSheetConfiguration : IEntityTypeConfiguration<ProductionRequestCostSheet>
-{
-    public void Configure(EntityTypeBuilder<ProductionRequestCostSheet> b)
-    {
-        b.ToTable("ProductionRequestCostSheets");
-        b.HasKey(x => x.Id);
-        b.Property(x => x.Id).ValueGeneratedNever();
-        b.Property(x => x.Json).HasColumnType("jsonb").IsRequired();
-        b.HasOne<ProductionRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
-        b.HasIndex(x => x.RequestId).IsUnique();
     }
 }
 
@@ -415,7 +351,7 @@ internal sealed class MealBatchConfiguration : IEntityTypeConfiguration<MealBatc
 {
     public void Configure(EntityTypeBuilder<MealBatch> b)
     {
-        b.ToTable("MealBatches", t => t.HasCheckConstraint("CK_MealBatches_Qty", "\"ProducedQty\" > 0 AND \"RemainingQty\" >= 0 AND \"RemainingQty\" <= \"ProducedQty\""));
+        b.ToTable("MealBatches", t => t.HasCheckConstraint("CK_MealBatches_Qty", "\"ProducedQty\" > 0 AND \"RemainingQty\" >= 0 AND \"InWarehouseQty\" >= 0 AND \"RemainingQty\" + \"InWarehouseQty\" <= \"ProducedQty\""));
         b.ConfigureEntityConventions();
         KitchenV2Model.Header(b);
         b.Property(x => x.UnitCost).HasPrecision(18, 4);
@@ -517,8 +453,35 @@ internal sealed class DeletionLogConfiguration : IEntityTypeConfiguration<Deleti
         b.Property(x => x.Reason).HasMaxLength(500).IsRequired();
         b.Property(x => x.SnapshotJson).HasColumnType("jsonb").IsRequired();
         b.Property(x => x.CancelledInvDocs).HasMaxLength(2000);
-        b.HasIndex(x => x.KitchenId);
         b.HasIndex(x => x.AtUtc);
         b.HasIndex(x => new { x.Entity, x.EntityId });
+    }
+}
+
+internal sealed class LineOtherCostConfiguration : IEntityTypeConfiguration<LineOtherCost>
+{
+    public void Configure(EntityTypeBuilder<LineOtherCost> b)
+    {
+        b.ToTable("LineOtherCosts", t => t.HasCheckConstraint(
+            "CK_LineOtherCosts_Amounts", "\"UnitAmount\" > 0 AND \"Quantity\" > 0 AND \"Total\" > 0"));
+        b.ConfigureEntityConventions();
+        b.Property(x => x.NameAr).HasMaxLength(LineOtherCost.NameMaxLength).IsRequired().UseCollation("ar_eg_icu");
+        b.Property(x => x.UnitAmount).HasPrecision(18, 2);
+        b.Property(x => x.Quantity).HasPrecision(18, 3);
+        b.Property(x => x.Total).HasPrecision(18, 2);
+        b.Property(x => x.Note).HasMaxLength(LineOtherCost.NoteMaxLength);
+        b.HasOne<ProductionLine>().WithMany().HasForeignKey(x => x.LineId).OnDelete(DeleteBehavior.Restrict);
+        b.HasIndex(x => x.LineId);
+        b.HasIndex(x => x.ExpenseId).IsUnique();
+    }
+}
+
+internal sealed class ProductionSettingConfiguration : IEntityTypeConfiguration<ProductionSetting>
+{
+    public void Configure(EntityTypeBuilder<ProductionSetting> b)
+    {
+        b.ToTable("ProductionSettings");
+        b.ConfigureEntityConventions();
+        b.Property<uint>("xmin").IsRowVersion();
     }
 }

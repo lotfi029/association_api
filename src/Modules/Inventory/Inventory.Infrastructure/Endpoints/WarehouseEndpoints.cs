@@ -23,9 +23,9 @@ internal sealed class WarehouseEndpoints : IEndpoint
 
         warehouses.MapGet("/", async (
             IQueryHandler<GetWarehousesQuery, IReadOnlyList<WarehouseSummary>> handler, CancellationToken ct, bool includeInactive = false,
-            string? kind = null, Guid? kitchenId = null) =>
+            string? kind = null, Guid? categoryId = null) =>
         {
-            Result<IReadOnlyList<WarehouseSummary>> result = await handler.HandleAsync(new GetWarehousesQuery(includeInactive, kind, kitchenId), ct);
+            Result<IReadOnlyList<WarehouseSummary>> result = await handler.HandleAsync(new GetWarehousesQuery(includeInactive, kind, categoryId), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Warehouses.View);
 
@@ -62,7 +62,7 @@ internal sealed class WarehouseEndpoints : IEndpoint
             Guid id, UpdateWarehouseRequest request, ICommandHandler<UpdateWarehouseCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(
-                new UpdateWarehouseCommand(id, request.Code, request.NameAr, request.WarehouseType, request.Address, request.Notes, request.KitchenId, request.FundId), ct);
+                new UpdateWarehouseCommand(id, request.Code, request.NameAr, request.WarehouseType, request.Address, request.Notes, request.CategoryId, request.FundId), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Warehouses.Update);
 
@@ -96,7 +96,7 @@ internal sealed class WarehouseEndpoints : IEndpoint
     }
 
     private sealed record UpdateWarehouseRequest(
-        string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid? KitchenId = null, Guid? FundId = null);
+        string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid CategoryId, Guid? FundId = null);
 
     private sealed record SetActiveRequest(bool IsActive);
 

@@ -41,11 +41,11 @@ internal static class MaterialRequester
             return SupplyErrors.NothingToRequest;
         }
 
-        KitchenStoreInfo store = (await stock.GetStoreAsync(line.KitchenId, ct))!;
+        KitchenStoreInfo store = (await stock.GetStoreAsync(ct))!;
         DateTime now = time.GetUtcNow().UtcDateTime;
         DateOnly today = OrganizationCalendar.Today(time);
         string number = await DocumentNumbering.NextAsync(db, "kmr_number_seq", "KMR", 6, ct);
-        Result<MaterialRequest> created = MaterialRequest.Create(number, line.KitchenId, line.SeasonId, line.Id, null, store.WarehouseId, line.PlannedDate, notes);
+        Result<MaterialRequest> created = MaterialRequest.Create(number, line.Id, null, store.WarehouseId, line.PlannedDate, notes);
         if (created.IsFailure)
         {
             return created;
@@ -74,9 +74,9 @@ internal static class MaterialRequester
         DateOnly delivery = requestedDeliveryDate ?? (line.PlannedDate > today ? line.PlannedDate.AddDays(-1) : today.AddDays(1));
         request.AttachPurchase(poId, delivery);
         db.Outbox().Enqueue(new KitchenPurchaseRequested(
-            Guid.CreateVersion7(), time.GetUtcNow(), poId, line.KitchenId, store.WarehouseId, "KitchenLine", null, null, line.MealId, line.PlannedServings,
+            Guid.CreateVersion7(), time.GetUtcNow(), poId, Guid.Empty, store.WarehouseId, "KitchenLine", null, null, line.MealId, line.PlannedServings,
             [.. buy.Select(i => new KitchenPurchaseRequestedLine(i.ItemId, i.Purchase, i.Rate > 0 ? i.Rate : null))],
-            line.Id, line.Number, line.SeasonId, delivery));
+            line.Id, line.Number, null, delivery, FundId: line.FundId));
         if (line.EstReadyDate is null || line.EstReadyDate < delivery)
         {
             line.SetEstReadyDate(delivery);

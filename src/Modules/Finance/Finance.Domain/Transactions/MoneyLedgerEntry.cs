@@ -23,7 +23,7 @@ internal sealed class MoneyLedgerEntry
 
     private MoneyLedgerEntry(
         Guid accountId, Guid fundId, Guid? transactionId, decimal amount, LedgerEntryType entryType, DateOnly date,
-        Guid? categoryId, Guid? kitchenId, DateTime postedAtUtc, Guid postedBy)
+        Guid? categoryId, DateTime postedAtUtc, Guid postedBy)
     {
         Id = Guid.CreateVersion7();
         AccountId = accountId;
@@ -33,7 +33,6 @@ internal sealed class MoneyLedgerEntry
         EntryType = entryType;
         Date = date;
         CategoryId = categoryId;
-        KitchenId = kitchenId;
         PostedAtUtc = postedAtUtc;
         PostedBy = postedBy;
     }
@@ -49,13 +48,12 @@ internal sealed class MoneyLedgerEntry
     public LedgerEntryType EntryType { get; private set; }
     public DateOnly Date { get; private set; }
     public Guid? CategoryId { get; private set; }
-    public Guid? KitchenId { get; private set; }
     public DateTime PostedAtUtc { get; private set; }
     public Guid PostedBy { get; private set; }
 
     public static Result<MoneyLedgerEntry> Record(
         Guid accountId, Guid fundId, Guid? transactionId, decimal amount, LedgerEntryType entryType, DateOnly date,
-        Guid? categoryId, Guid? kitchenId, DateTime postedAtUtc, Guid postedBy)
+        Guid? categoryId, DateTime postedAtUtc, Guid postedBy)
     {
         if (accountId == Guid.Empty)
         {
@@ -72,6 +70,6 @@ internal sealed class MoneyLedgerEntry
             return DomainErrors.IdRequired;
         }
 
-        return new MoneyLedgerEntry(accountId, fundId, transactionId, amount, entryType, date, categoryId, kitchenId, postedAtUtc, postedBy);
+        return new MoneyLedgerEntry(accountId, fundId, transactionId, amount, entryType, date, categoryId, postedAtUtc, postedBy);
     }
 }

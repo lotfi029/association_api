@@ -32,11 +32,6 @@ internal sealed class DispatchMealDistributionHandler(KitchenDbContext db, IKitc
         }
 
         MealDistribution d = loaded.Value!;
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, d.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope;
-        }
 
         DateTime now = time.GetUtcNow().UtcDateTime;
         Result dispatched = d.Dispatch(now);
@@ -53,7 +48,7 @@ internal sealed class DispatchMealDistributionHandler(KitchenDbContext db, IKitc
 
         List<Guid> meals = [.. lines.Select(l => l.MealId).Distinct()];
         List<Guid> candidateIds = await db.MealBatches.ApplyKitchenScope(kitchenContext)
-            .Where(b => b.KitchenId == d.KitchenId && meals.Contains(b.MealId) && b.RemainingQty > 0).OrderBy(b => b.Id).Select(b => b.Id).ToListAsync(ct);
+            .Where(b => meals.Contains(b.MealId) && b.RemainingQty > 0).OrderBy(b => b.Id).Select(b => b.Id).ToListAsync(ct);
         Guid[] lockIds = [.. candidateIds];
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM kit.\"MealBatches\" WHERE \"Id\" = ANY({lockIds}) ORDER BY \"Id\" FOR UPDATE", ct);
@@ -75,7 +70,7 @@ internal sealed class DispatchMealDistributionHandler(KitchenDbContext db, IKitc
             if (line.OverrideBatchId is { } forced)
             {
                 MealBatch? b = batches.FirstOrDefault(x => x.Id == forced);
-                if (b is null || b.MealId != line.MealId || b.IsExpired(now) || remaining[b.Id] < line.RequestedQty)
+                if (b is null || b.MealId != line.MealId || line.ProductionLineId is { } own && b.ProductionLineId != own || b.IsExpired(now) || remaining[b.Id] < line.RequestedQty)
                 {
                     return MealDistributionErrors.OverrideBatchInvalid;
                 }
@@ -85,7 +80,8 @@ internal sealed class DispatchMealDistributionHandler(KitchenDbContext db, IKitc
                 continue;
             }
 
-            List<MealBatchCandidate> candidates = [.. batches.Where(b => b.MealId == line.MealId && remaining[b.Id] > 0)
+            List<MealBatchCandidate> candidates = [.. batches.Where(b => b.MealId == line.MealId && remaining[b.Id] > 0
+                && (line.ProductionLineId == null || b.ProductionLineId == line.ProductionLineId))
                 .Select(b => new MealBatchCandidate(b.Id, b.UseByUtc, b.ProducedAtUtc, remaining[b.Id]))];
             Result<MealAllocationResult> allocation = MealBatchAllocator.Allocate(candidates, line.RequestedQty, now);
             if (allocation.IsFailure || !allocation.Value!.IsSufficient)

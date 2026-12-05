@@ -36,11 +36,6 @@ internal sealed class FinancialTransactionConfiguration : IEntityTypeConfigurati
                 + "OR (\"Type\" = 4 AND \"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL AND \"AdjustmentSign\" IN (-1, 1)) "
                 + "OR (\"Type\" = 5 AND \"ReversesTransactionId\" IS NOT NULL)");
 
-            // Plan §2 "Kitchen dimension": KitchenId/SeasonId only on a Kitchen-fund document (FundKind copy = 2).
-            t.HasCheckConstraint(
-                "CK_FinancialTransactions_Kitchen",
-                "(\"KitchenId\" IS NULL AND \"SeasonId\" IS NULL) OR \"FundKind\" = 2");
-
             // A destination fund and the inter-fund flag belong to a transfer (and the reversal of one) only.
             t.HasCheckConstraint(
                 "CK_FinancialTransactions_ToFund",
@@ -105,7 +100,6 @@ internal sealed class FinancialTransactionConfiguration : IEntityTypeConfigurati
         builder.HasIndex(t => new { t.Status, t.Type });
         builder.HasIndex(t => new { t.FundId, t.Date });
         builder.HasIndex(t => t.SourcePurchaseOrderId);
-        builder.HasIndex(t => t.KitchenId);
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

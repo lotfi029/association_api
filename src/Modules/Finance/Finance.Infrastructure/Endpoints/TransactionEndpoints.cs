@@ -26,9 +26,9 @@ internal sealed class TransactionEndpoints : IEndpoint
         finance.MapGet("/transactions", async (
             IQueryHandler<GetTransactionsQuery, TransactionPage> handler, CancellationToken ct,
             string? type = null, string? status = null, Guid? fundId = null, Guid? accountId = null, Guid? categoryId = null,
-            Guid? kitchenId = null, Guid? seasonId = null, DateOnly? from = null, DateOnly? to = null, bool? needsReview = null,
+            DateOnly? from = null, DateOnly? to = null, bool? needsReview = null,
             string? search = null, int page = 1, int size = 20) =>
-            (await handler.HandleAsync(new GetTransactionsQuery(type, status, fundId, accountId, categoryId, kitchenId, seasonId, from, to, needsReview, search, page, size), ct))
+            (await handler.HandleAsync(new GetTransactionsQuery(type, status, fundId, accountId, categoryId, from, to, needsReview, search, page, size), ct))
                 .Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.View);
 
@@ -59,7 +59,7 @@ internal sealed class TransactionEndpoints : IEndpoint
         finance.MapPut("/transactions/{id:guid}", async (Guid id, UpdateRequest r, ICommandHandler<UpdateTransactionCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new UpdateTransactionCommand(
                 id, r.Date, r.Amount, r.AccountId, r.CategoryId, r.PaymentMethod, r.SourceSupplierId, r.SourceText, r.PayeeSupplierId,
-                r.PayeeFamilyId, r.PayeeText, r.Reference, r.Notes, r.KitchenId, r.SeasonId, r.FromAccountId, r.ToAccountId), ct))
+                r.PayeeFamilyId, r.PayeeText, r.Reference, r.Notes, r.FromAccountId, r.ToAccountId), ct))
                 .Match(Results.NoContent, x => x.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.Create);
 
@@ -112,6 +112,6 @@ internal sealed class TransactionEndpoints : IEndpoint
 
     private sealed record UpdateRequest(
         DateOnly Date, decimal Amount, Guid? AccountId, Guid? CategoryId, string? PaymentMethod, Guid? SourceSupplierId, string? SourceText,
-        Guid? PayeeSupplierId, Guid? PayeeFamilyId, string? PayeeText, string? Reference, string? Notes, Guid? KitchenId, Guid? SeasonId,
+        Guid? PayeeSupplierId, Guid? PayeeFamilyId, string? PayeeText, string? Reference, string? Notes,
         Guid? FromAccountId, Guid? ToAccountId);
 }

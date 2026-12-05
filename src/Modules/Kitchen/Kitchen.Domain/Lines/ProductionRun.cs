@@ -1,6 +1,5 @@
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
-using Kitchen.Domain.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Domain.Lines;
@@ -10,7 +9,7 @@ namespace Kitchen.Domain.Lines;
 /// waste (V3 SA) in the kitchen transaction (ADR-KV2-1) and creates one meal batch (MB-1). Cost = Σ consumed × the V3 rate
 /// (PR-7); waste cost separately.
 /// </summary>
-internal sealed class ProductionRun : Entity, IAuditable, IKitchenScoped
+internal sealed class ProductionRun : Entity, IAuditable
 {
     private ProductionRun()
     {
@@ -18,8 +17,6 @@ internal sealed class ProductionRun : Entity, IAuditable, IKitchenScoped
 
     public string Number { get; private set; } = null!;
     public Guid LineId { get; private set; }
-    public Guid KitchenId { get; private set; }
-    public Guid SeasonId { get; private set; }
     public DateOnly RunDate { get; private set; }
     public DateTime StartAtUtc { get; private set; }
     public DateTime EndAtUtc { get; private set; }
@@ -57,8 +54,6 @@ internal sealed class ProductionRun : Entity, IAuditable, IKitchenScoped
         {
             Number = number,
             LineId = line.Id,
-            KitchenId = line.KitchenId,
-            SeasonId = line.SeasonId,
             RunDate = runDate,
             StartAtUtc = startAtUtc,
             EndAtUtc = endAtUtc,
@@ -141,7 +136,6 @@ internal sealed class LineMaterialMovement : Entity
     }
 
     public Guid LineId { get; private set; }
-    public Guid KitchenId { get; private set; }
     public Guid ItemId { get; private set; }
     public LineMaterialKind Kind { get; private set; }
     public decimal Qty { get; private set; }
@@ -153,7 +147,7 @@ internal sealed class LineMaterialMovement : Entity
     public DateTime AtUtc { get; private set; }
 
     public static Result<LineMaterialMovement> Create(
-        Guid lineId, Guid kitchenId, Guid itemId, LineMaterialKind kind, decimal qty, decimal value, Guid? invDocumentId, string? invDocumentNumber,
+        Guid lineId, Guid itemId, LineMaterialKind kind, decimal qty, decimal value, Guid? invDocumentId, string? invDocumentNumber,
         string? sourceType, Guid? sourceId, DateTime atUtc)
     {
         if (lineId == Guid.Empty || itemId == Guid.Empty)
@@ -169,7 +163,6 @@ internal sealed class LineMaterialMovement : Entity
         return new LineMaterialMovement
         {
             LineId = lineId,
-            KitchenId = kitchenId,
             ItemId = itemId,
             Kind = kind,
             Qty = decimal.Round(qty, 3),

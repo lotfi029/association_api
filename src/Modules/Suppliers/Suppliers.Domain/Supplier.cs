@@ -1,11 +1,11 @@
 using SharedKernel;
-using Suppliers.Domain.Enums;
 using Suppliers.Domain.Errors;
+using Suppliers.Domain.Types;
 
 namespace Suppliers.Domain;
 
-/// <summary>FR-SUP-001. ADR-INV-007: Vendor is a <see cref="SupplierType"/> value, not a separate
-/// entity - donor and supplier are the same table.</summary>
+/// <summary>FR-SUP-001. ADR-INV-007: donor and supplier are the same table. PNK D13: the type is a row of
+/// <see cref="Types.SupplierType"/> (user-managed); what it may be used for is decided by the type rules.</summary>
 internal sealed class Supplier : Entity, IAuditable
 {
     private Supplier()
@@ -13,11 +13,11 @@ internal sealed class Supplier : Entity, IAuditable
     }
 
     private Supplier(
-        string nameAr, SupplierType supplierType, string? phone, string? email,
+        string nameAr, Guid supplierTypeId, string? phone, string? email,
         string? address, string? contactPerson, string? taxNumber, string? notes)
     {
         NameAr = nameAr;
-        SupplierType = supplierType;
+        SupplierTypeId = supplierTypeId;
         Phone = phone;
         Email = email;
         Address = address;
@@ -27,7 +27,8 @@ internal sealed class Supplier : Entity, IAuditable
     }
 
     public string NameAr { get; private set; } = null!;
-    public SupplierType SupplierType { get; private set; }
+    public Guid SupplierTypeId { get; private set; }
+    public SupplierType Type { get; private set; } = null!;
     public string? Phone { get; private set; }
     public string? Email { get; private set; }
     public string? Address { get; private set; }
@@ -39,7 +40,7 @@ internal sealed class Supplier : Entity, IAuditable
     public bool IsSystem { get; private set; }
 
     public static Result<Supplier> Create(
-        string nameAr, SupplierType supplierType, string? phone, string? email,
+        string nameAr, Guid supplierTypeId, string? phone, string? email,
         string? address, string? contactPerson, string? taxNumber, string? notes)
     {
         if (DomainErrors.Blank(nameAr))
@@ -47,11 +48,16 @@ internal sealed class Supplier : Entity, IAuditable
             return DomainErrors.NameRequired;
         }
 
-        return new Supplier(nameAr, supplierType, phone, email, address, contactPerson, taxNumber, notes);
+        if (supplierTypeId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        return new Supplier(nameAr, supplierTypeId, phone, email, address, contactPerson, taxNumber, notes);
     }
 
     public Result Update(
-        string nameAr, SupplierType supplierType, string? phone, string? email,
+        string nameAr, Guid supplierTypeId, string? phone, string? email,
         string? address, string? contactPerson, string? taxNumber, string? notes)
     {
         if (DomainErrors.Blank(nameAr))
@@ -59,13 +65,18 @@ internal sealed class Supplier : Entity, IAuditable
             return DomainErrors.NameRequired;
         }
 
-        if (IsSystem && supplierType != SupplierType)
+        if (supplierTypeId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        if (IsSystem && supplierTypeId != SupplierTypeId)
         {
             return SupplierErrors.SystemLocked;
         }
 
         NameAr = nameAr;
-        SupplierType = supplierType;
+        SupplierTypeId = supplierTypeId;
         Phone = phone;
         Email = email;
         Address = address;

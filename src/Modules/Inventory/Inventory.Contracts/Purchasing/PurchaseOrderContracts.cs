@@ -8,25 +8,23 @@ public sealed record PurchaseOrderLineDetail(
     Guid Id, Guid ProductId, string? ProductNameAr, decimal Quantity, decimal ReceivedQuantity, string? Notes, decimal? EstimatedUnitCost = null,
     Guid? UomId = null, decimal? ConversionFactor = null);
 
-/// <summary><see cref="KitchenId"/> is the store's kitchen (or the kitchen that raised the PO).</summary>
+/// <summary>D8: <see cref="FundId"/> pays for the order's receipts (the destination's fund when null);
+/// <see cref="ToKitchen"/> = delivered to the kitchen store.</summary>
 public sealed record PurchaseOrderSummary(
-    Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? KitchenId, Guid? SupplierId, string? SupplierNameAr,
-    string Source, string Status, int LineCount, decimal OrderedQuantity, decimal ReceivedQuantity, DateTime CreatedAtUtc);
+    Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? FundId, Guid? SupplierId, string? SupplierNameAr,
+    string Source, string Status, int LineCount, decimal OrderedQuantity, decimal ReceivedQuantity, DateTime CreatedAtUtc, bool ToKitchen = false);
 
-/// <summary>KV2-K11: <see cref="SourceProductionOrderId"/>, <see cref="SourcePlanId"/>, <see cref="SourceMealId"/> and
-/// <see cref="Servings"/> are always null (the pre-V2 kitchen origin); a kitchen purchase carries <see cref="KitchenLineId"/>.</summary>
+/// <summary>A production purchase carries <see cref="KitchenLineId"/> (the first line it serves); <see cref="FundId"/> pays (D8).</summary>
 public sealed record PurchaseOrderDetail(
-    Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? KitchenId, Guid? SupplierId, string? SupplierNameAr,
-    string Source, string Status, Guid? SourceKitchenId, Guid? SourceProductionOrderId, Guid? SourcePlanId, Guid? SourceMealId,
-    int? Servings, string? Notes, string? CancelReason, DateTime CreatedAtUtc, DateTime? SentAtUtc, IReadOnlyList<PurchaseOrderLineDetail> Lines,
-    Guid? SeasonId = null, Guid? KitchenLineId = null, string? KitchenLineNumber = null, DateOnly? RequestedDeliveryDate = null,
-    Guid? KitchenRequestId = null, string? KitchenRequestNumber = null, Guid? KitchenApprovedByEmployeeId = null,
-    DateTime? KitchenApprovedAtUtc = null, Guid? SentByEmployeeId = null);
+    Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? FundId, Guid? SupplierId, string? SupplierNameAr,
+    string Source, string Status, string? Notes, string? CancelReason, DateTime CreatedAtUtc, DateTime? SentAtUtc,
+    IReadOnlyList<PurchaseOrderLineDetail> Lines, bool ToKitchen = false, Guid? KitchenLineId = null, string? KitchenLineNumber = null,
+    DateOnly? RequestedDeliveryDate = null, Guid? SentByEmployeeId = null);
 
 /// <summary>Filters: status, warehouse, <c>kind</c> (Main | Kitchen | All, default All here - a PO list
-/// is not a stock list), kitchen, supplier, source.</summary>
+/// is not a stock list), supplier, source.</summary>
 public sealed record GetPurchaseOrdersQuery(
-    string? Status, Guid? WarehouseId, string? Kind, Guid? KitchenId, Guid? SupplierId, string? Source, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
+    string? Status, Guid? WarehouseId, string? Kind, Guid? SupplierId, string? Source, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
 
 public sealed record GetPurchaseOrderQuery(Guid Id) : IQuery<PurchaseOrderDetail>;
 

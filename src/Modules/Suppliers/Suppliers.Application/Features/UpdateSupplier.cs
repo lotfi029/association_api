@@ -5,8 +5,8 @@ using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
 using Suppliers.Domain;
-using Suppliers.Domain.Enums;
 using Suppliers.Domain.Errors;
+using Suppliers.Domain.Types;
 using Suppliers.Infrastructure;
 
 namespace Suppliers.Application.Features;
@@ -17,8 +17,9 @@ internal sealed class UpdateSupplierValidator : AbstractValidator<UpdateSupplier
     {
         RuleFor(c => c.Id).NotEmpty();
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.SupplierType).Must(s => EnumInput.TryParseDefined<SupplierType>(s, out _))
-            .WithMessage("اختر نوع المورد.");
+        RuleFor(c => c).Must(c => c.SupplierTypeId is { } id && id != Guid.Empty || !string.IsNullOrWhiteSpace(c.SupplierType))
+            .WithName("SupplierType").WithMessage("اختر نوع المورد.");
+        RuleFor(c => c.SupplierType).MaximumLength(40);
         RuleFor(c => c.Phone).MaximumLength(30);
         RuleFor(c => c.Email).MaximumLength(200);
         RuleFor(c => c.Address).MaximumLength(300);
@@ -38,31 +39,32 @@ internal sealed class UpdateSupplierHandler(SuppliersDbContext db, IEnumerable<I
             return Result.Failure(SupplierErrors.NotFound);
         }
 
-        // INV-FIX-7/R4: parsed the same way the validator checked it (case-insensitive,
-        // EnumInput.TryParseDefined), not a case-sensitive Enum.Parse - see CreateSupplierHandler's
-        // own doc comment for the regression this closes.
-        if (!EnumInput.TryParseDefined(command.SupplierType, out SupplierType supplierType))
+        Result<SupplierType> type = await SupplierTypeInput.ResolveAsync(db, command.SupplierTypeId, command.SupplierType, supplier.SupplierTypeId, ct);
+        if (type.IsFailure)
         {
-            return Result.Failure(Error.Unexpected($"'{command.SupplierType}' is not a valid SupplierType despite validation."));
+            return type.Error;
         }
 
-        // RVF: a sponsor with open sponsorships stays a sponsor - switching it to Vendor would strand them (D-FIN-2).
-        if (supplierType == SupplierType.Vendor && supplier.SupplierType != SupplierType.Vendor)
+        // RVF / PNK D13: a supplier named by live documents keeps a type every one of those documents' rules allows.
+        if (type.Value!.Id != supplier.SupplierTypeId)
         {
-            List<string> live = [];
+            HashSet<string> allowed = [.. await db.SupplierTypeRules.AsNoTracking()
+                .Where(r => r.SupplierTypeId == type.Value.Id).Select(r => r.Feature).ToListAsync(ct)];
+            List<string> blocking = [];
             foreach (ISupplierUsageProbe probe in probes)
             {
-                live.AddRange(await probe.LiveDonorDocumentsAsync(supplier.Id, ct));
+                blocking.AddRange((await probe.LiveUsageAsync(supplier.Id, ct))
+                    .Where(u => !allowed.Contains(u.Feature)).Select(u => u.Number));
             }
 
-            if (live.Count > 0)
+            if (blocking.Count > 0)
             {
-                return Result.Failure(SupplierErrors.HasSponsorships(live));
+                return Result.Failure(SupplierErrors.HasSponsorships(blocking.Distinct()));
             }
         }
 
         Result updateResult = supplier.Update(
-            command.NameAr, supplierType, command.Phone, command.Email,
+            command.NameAr, type.Value.Id, command.Phone, command.Email,
             command.Address, command.ContactPerson, command.TaxNumber, command.Notes);
         if (updateResult.IsFailure)
         {

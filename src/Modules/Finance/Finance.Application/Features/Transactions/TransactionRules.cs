@@ -9,7 +9,6 @@ using Finance.Domain.Transactions;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Ledger;
-using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -18,7 +17,7 @@ namespace Finance.Application.Features.Transactions;
 
 /// <summary>The other modules' directories a money document's references are checked through (plan §3, Contracts only).</summary>
 internal sealed record TransactionRefs(
-    ISupplierDirectory Suppliers, IFamilyDirectory Beneficiaries, IKitchenDirectory Kitchens, IKitchenSeasonReader Seasons);
+    ISupplierDirectory Suppliers, IFamilyDirectory Beneficiaries);
 
 /// <summary>An account in scope with what the rules need to know about it and its fund.</summary>
 internal sealed record ResolvedAccount(Guid Id, Guid FundId, FundKind FundKind, AccountType Type, bool IsActive, bool FundIsActive);
@@ -60,11 +59,11 @@ internal static class TransactionRules
     }
 
     /// <summary>Everything an income or an expense must satisfy, in the response order: date (400) → account (404/409) →
-    /// category (404/409) → payment method (409) → kitchen/season (400/404/409) → source/payee (404).</summary>
+    /// category (404/409) → payment method (409) → source/payee (404).</summary>
     public static async Task<Result<ResolvedAccount>> CheckIncomeOrExpenseAsync(
         FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, TransactionRefs refs,
         TransactionType type, DateOnly date, Guid? accountId, Guid? categoryId, PaymentMethod? method,
-        Guid? sourceSupplierId, Guid? payeeSupplierId, Guid? payeeFamilyId, Guid? kitchenId, Guid? seasonId,
+        Guid? sourceSupplierId, Guid? payeeSupplierId, Guid? payeeFamilyId,
         bool allowReservedCategory, CancellationToken ct)
     {
         if (date > OrganizationCalendar.Today(timeProvider))
@@ -127,12 +126,6 @@ internal static class TransactionRules
             return Result.Failure<ResolvedAccount>(methodCheck.Error);
         }
 
-        Result dimension = await CheckKitchenDimensionAsync(refs, account.FundKind, kitchenId, seasonId, ct);
-        if (dimension.IsFailure)
-        {
-            return Result.Failure<ResolvedAccount>(dimension.Error);
-        }
-
         Guid[] suppliers = [.. new[] { sourceSupplierId, payeeSupplierId }.OfType<Guid>()];
         if (suppliers.Length > 0 && (await refs.Suppliers.GetAsync(suppliers, ct)).Count != suppliers.Distinct().Count())
         {
@@ -164,43 +157,6 @@ internal static class TransactionRules
             Result.Failure(TransactionErrors.PaymentMethodMismatch),
         _ => Result.Success(),
     };
-
-    /// <summary>Plan §2 "Kitchen dimension": a kitchen or a season only on a Kitchen-fund document (400); the kitchen and
-    /// the season must exist (existence only - an inactive kitchen or a closed season is allowed, historic seasons); the
-    /// season must belong to the kitchen (F6's check, enforced from the start).</summary>
-    public static async Task<Result> CheckKitchenDimensionAsync(TransactionRefs refs, FundKind fundKind, Guid? kitchenId, Guid? seasonId, CancellationToken ct)
-    {
-        if (kitchenId is null && seasonId is null)
-        {
-            return Result.Success();
-        }
-
-        if (fundKind != FundKind.Kitchen)
-        {
-            return Result.Failure(TransactionErrors.KitchenOnlyOnKitchenFund);
-        }
-
-        if (kitchenId is Guid kitchen && (await refs.Kitchens.GetAsync([kitchen], ct)).Count == 0)
-        {
-            return Result.Failure(TransactionErrors.KitchenNotFound);
-        }
-
-        if (seasonId is Guid season)
-        {
-            SeasonRef? found = (await refs.Seasons.GetAsync([season], ct)).FirstOrDefault();
-            if (found is null)
-            {
-                return Result.Failure(TransactionErrors.SeasonNotFound);
-            }
-
-            if (found.KitchenId != kitchenId)
-            {
-                return Result.Failure(TransactionErrors.SeasonNotOfKitchen);
-            }
-        }
-
-        return Result.Success();
-    }
 
 #pragma warning disable AMS0002 // org-wide on ONE account the caller already scope-checked: a pending outflow from another fund (a transfer reversal) must still count
     /// <summary>

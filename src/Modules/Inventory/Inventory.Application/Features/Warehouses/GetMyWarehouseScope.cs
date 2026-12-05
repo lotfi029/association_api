@@ -33,14 +33,14 @@ internal sealed class GetMyWarehouseScopeHandler(InventoryDbContext db, IWarehou
 
         warehouses = WarehouseKinds.Parse(query.Kind) switch
         {
-            WarehouseKind.Main => warehouses.Where(w => w.KitchenId == null),
-            WarehouseKind.Kitchen => warehouses.Where(w => w.KitchenId != null),
+            WarehouseKind.Main => warehouses.Where(w => !w.IsKitchenStore),
+            WarehouseKind.Kitchen => warehouses.Where(w => w.IsKitchenStore),
             _ => warehouses,
         };
 
         var rows = await warehouses
             .OrderBy(w => w.Code).ThenBy(w => w.Id)
-            .Select(w => new { w.Id, w.Code, w.NameAr, w.IsActive, w.KitchenId })
+            .Select(w => new { w.Id, w.Code, w.NameAr, w.IsActive, w.IsKitchenStore })
             .ToListAsync(ct);
 
         KitchenStoreManagedFrom mode = await WarehouseScopeGuard.ManagedFromAsync(db, ct);
@@ -48,8 +48,8 @@ internal sealed class GetMyWarehouseScopeHandler(InventoryDbContext db, IWarehou
         [
             .. rows.Select(w => new ScopeItem(
                 w.Id, w.Code, w.NameAr, w.IsActive,
-                WarehouseScopeGuard.CanOperate(warehouseContext, w.Id, w.KitchenId is not null, mode),
-                w.KitchenId is not null)),
+                WarehouseScopeGuard.CanOperate(warehouseContext, w.Id, w.IsKitchenStore, mode),
+                w.IsKitchenStore)),
         ];
 
         return Result.Success(new MyWarehouseScope(

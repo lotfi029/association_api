@@ -13,7 +13,6 @@ using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using FluentValidation;
 using Hr.Contracts;
-using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -36,11 +35,14 @@ internal sealed class GetKitchenReportValidator : AbstractValidator<GetKitchenRe
 /// review; the fund's balance at To. With no kitchen/season filter, the expense total equals the Kitchen-fund statement's.
 /// </summary>
 internal sealed class GetKitchenReportHandler(
-    FinanceDbContext db, IFundContext fundContext, IKitchenDirectory kitchens, IKitchenSeasonReader seasons) : IQueryHandler<GetKitchenReportQuery, KitchenReport>
+    FinanceDbContext db, IFundContext fundContext) : IQueryHandler<GetKitchenReportQuery, KitchenReport>
 {
     public async Task<Result<KitchenReport>> HandleAsync(GetKitchenReportQuery query, CancellationToken ct = default)
     {
-        Fund? fund = await db.Funds.AsNoTracking().FirstOrDefaultAsync(f => f.IsSystem && f.Kind == FundKind.Kitchen, ct);
+        // PNK D14: the named fund (a production line's fund), else the system Kitchen fund.
+        Fund? fund = query.FundId is { } fundId
+            ? await db.Funds.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fundId, ct)
+            : await db.Funds.AsNoTracking().FirstOrDefaultAsync(f => f.IsSystem && f.Kind == FundKind.Kitchen, ct);
         if (fund is null || (await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, fund.Id, ct)).IsFailure)
         {
             return Result.Failure<KitchenReport>(FinanceErrors.FundNotFound);
@@ -58,14 +60,11 @@ internal sealed class GetKitchenReportHandler(
         var expenses = await (
                 from e in ledger
                 where e.EntryType == LedgerEntryType.Expense && e.Date >= query.From && e.Date <= query.To
-                    && (query.KitchenId == null || e.KitchenId == query.KitchenId)
-                join t in db.FinancialTransactions on e.TransactionId equals t.Id
-                where query.SeasonId == null || t.SeasonId == query.SeasonId
-                group e by new { e.CategoryId, e.KitchenId, t.SeasonId } into g
-                select new { g.Key.CategoryId, g.Key.KitchenId, g.Key.SeasonId, Amount = -g.Sum(x => x.Amount) })
+                group e by e.CategoryId into g
+                select new { CategoryId = g.Key, Amount = -g.Sum(x => x.Amount) })
             .ToListAsync(ct);
 
-        // RV5 (FIN-F4): reversals in the period, attributed through their ORIGINAL document (its type, kitchen and season):
+        // RV5 (FIN-F4): reversals in the period, attributed through their ORIGINAL document (its type):
         // a reversed kitchen expense comes back as ReversalIn, reversed funding goes out as ReversalOut. Before, the report
         // showed a reversed 5,000 expense as spent and nothing said it had been undone.
         var reversals = await (
@@ -73,33 +72,24 @@ internal sealed class GetKitchenReportHandler(
                 where (e.EntryType == LedgerEntryType.ReversalIn || e.EntryType == LedgerEntryType.ReversalOut) && e.Date >= query.From && e.Date <= query.To
                 join r in db.FinancialTransactions on e.TransactionId equals r.Id
                 join o in db.FinancialTransactions on r.ReversesTransactionId equals o.Id
-                where (query.KitchenId == null || o.KitchenId == query.KitchenId) && (query.SeasonId == null || o.SeasonId == query.SeasonId)
                 select new { e.Amount, o.Type, o.IsInterFund })
             .ToListAsync(ct);
         decimal expenseReversed = reversals.Where(x => x.Type == TransactionType.Expense).Sum(x => x.Amount);
         decimal fundingReversed = -reversals.Where(x => x.Type == TransactionType.Transfer && x.IsInterFund).Sum(x => x.Amount);
 
         IQueryable<FinancialTransaction> docs = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(t => t.FundId == fund.Id && (query.KitchenId == null || t.KitchenId == query.KitchenId) && (query.SeasonId == null || t.SeasonId == query.SeasonId));
+            .Where(t => t.FundId == fund.Id);
         var drafts = await docs.Where(t => t.IsSystemGenerated && (t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval))
             .GroupBy(_ => 1).Select(g => new { Count = g.Count(), Amount = g.Sum(t => t.Amount) }).FirstOrDefaultAsync(ct);
         int review = await docs.CountAsync(t => t.NeedsReview && t.Status != TransactionStatus.Rejected && t.Status != TransactionStatus.Cancelled, ct);
         decimal balance = await ledger.Where(e => e.Date <= query.To).SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
 
         Dictionary<Guid, string> categories = await LedgerMath.CategoryNamesAsync(db, ct);
-        Guid[] kitchenIds = [.. expenses.Where(x => x.KitchenId is not null).Select(x => x.KitchenId!.Value).Distinct()];
-        Guid[] seasonIds = [.. expenses.Where(x => x.SeasonId is not null).Select(x => x.SeasonId!.Value).Distinct()];
-        Dictionary<Guid, string> kitchenNames = kitchenIds.Length == 0 ? [] : (await kitchens.GetAsync(kitchenIds, ct)).ToDictionary(k => k.Id, k => k.NameAr);
-        Dictionary<Guid, string> seasonNames = seasonIds.Length == 0 ? [] : (await seasons.GetAsync(seasonIds, ct)).ToDictionary(s => s.Id, s => s.NameAr);
 
         return Result.Success(new KitchenReport(
             fund.Id, query.From, query.To, funding, expenses.Sum(x => x.Amount),
             [.. expenses.GroupBy(x => x.CategoryId).Select(g => new CategoryAmount(g.Key, g.Key is Guid c ? categories.GetValueOrDefault(c) : null, g.Sum(x => x.Amount)))
                 .OrderByDescending(x => x.Amount).ThenBy(x => x.CategoryNameAr)],
-            [.. expenses.GroupBy(x => x.KitchenId).Select(g => new KitchenAmount(g.Key, g.Key is Guid k ? kitchenNames.GetValueOrDefault(k) : null, g.Sum(x => x.Amount)))
-                .OrderByDescending(x => x.Amount).ThenBy(x => x.NameAr)],
-            [.. expenses.GroupBy(x => x.SeasonId).Select(g => new KitchenAmount(g.Key, g.Key is Guid s ? seasonNames.GetValueOrDefault(s) : null, g.Sum(x => x.Amount)))
-                .OrderByDescending(x => x.Amount).ThenBy(x => x.NameAr)],
             drafts?.Count ?? 0, drafts?.Amount ?? 0m, review, balance, expenseReversed, fundingReversed));
     }
 }
@@ -130,8 +120,7 @@ internal sealed class GetRegisterHandler(FinanceDbContext db, IFundContext fundC
             .Where(t => (type == null || t.Type == type) && (status == null || t.Status == status))
             .Where(t => query.FundId == null || t.FundId == query.FundId || t.ToFundId == query.FundId)
             .Where(t => query.AccountId == null || t.AccountId == query.AccountId || t.FromAccountId == query.AccountId || t.ToAccountId == query.AccountId)
-            .Where(t => (query.CategoryId == null || t.CategoryId == query.CategoryId) && (query.KitchenId == null || t.KitchenId == query.KitchenId)
-                && (query.SeasonId == null || t.SeasonId == query.SeasonId));
+            .Where(t => query.CategoryId == null || t.CategoryId == query.CategoryId);
         int total = await docs.CountAsync(ct);
         var page = await docs
             .OrderByDescending(t => t.Date).ThenByDescending(t => t.Number)

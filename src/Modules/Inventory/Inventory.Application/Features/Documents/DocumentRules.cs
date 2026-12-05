@@ -19,7 +19,7 @@ namespace Inventory.Application.Features.Documents;
 /// <summary>The services every document handler uses.</summary>
 internal sealed record DocumentServices(
     InventoryDbContext Db, IWarehouseContext Warehouses, ICurrentUser User, TimeProvider Time, ISupplierDirectory Suppliers,
-    IFamilyDirectory Families, IKitchenSeasonReader Seasons)
+    IFamilyDirectory Families)
 {
     public Guid? EmployeeId => Guid.TryParse(User.UserId, out Guid id) ? id : null;
 
@@ -177,13 +177,16 @@ internal static class DocumentRules
                         return Result.Failure(StockErrors.ReceiptSupplierInactive);
                     }
 
-                    bool vendor = supplier.SupplierType == "Vendor";
+                    // PNK D13: the type rules decide - a purchase needs the PO rule; a donation is refused only from a type
+                    // the PO rule allows and the sponsorship rule doesn't.
+                    bool vendor = supplier.Allows(SupplierFeatures.PurchaseOrderSupplier);
+                    bool donor = supplier.Allows(SupplierFeatures.Sponsorship);
                     if (h.ReceiptKind == ReceiptKind.Purchase && !vendor)
                     {
                         return Result.Failure(StockErrors.ReceiptSupplierNotVendor);
                     }
 
-                    if (h.ReceiptKind == ReceiptKind.Donation && vendor)
+                    if (h.ReceiptKind == ReceiptKind.Donation && vendor && !donor)
                     {
                         return Result.Failure(StockErrors.ReceiptSupplierIsVendor);
                     }
@@ -200,7 +203,7 @@ internal static class DocumentRules
 
             case DocType.StockIssue when h.IssueTo == IssueTo.Family && h.FamilyId is { } familyId:
                 {
-                    if (await db.Warehouses.AnyAsync(w => w.Id == h.SourceWarehouseId && w.KitchenId != null, ct))
+                    if (await db.Warehouses.AnyAsync(w => w.Id == h.SourceWarehouseId && w.IsKitchenStore, ct))
                     {
                         return Result.Failure(StockErrors.IssueFromKitchenStore);
                     }

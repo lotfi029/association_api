@@ -173,7 +173,7 @@ internal sealed class GetSpnSponsorsHandler(ISupplierDirectory suppliers) : IQue
         {
             IReadOnlyList<SupplierRef> refs = await suppliers.GetAsync(ids, ct);
             var contacts = (await suppliers.GetContactsAsync(ids, ct)).ToDictionary(c => c.Id);
-            return refs.Where(r => r.SupplierType != SpnSponsors.Vendor)
+            return refs.Where(r => r.Allows(SupplierFeatures.Sponsorship))
                 .Select(r => new SpnSponsorItem(r.Id, r.NameAr, r.SupplierType, contacts.GetValueOrDefault(r.Id)?.Phone, r.IsActive))
                 .OrderBy(r => r.NameAr).ToList();
         }
@@ -181,7 +181,7 @@ internal sealed class GetSpnSponsorsHandler(ISupplierDirectory suppliers) : IQue
         string? search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim();
         IReadOnlyList<SupplierDonorRef> donors = await suppliers.ListDonorsAsync(ct);
         return donors
-            .Where(d => d.SupplierType != SpnSponsors.Vendor && (!query.ActiveOnly || d.IsActive))
+            .Where(d => !query.ActiveOnly || d.IsActive)
             .Where(d => search is null || d.NameAr.Contains(search, StringComparison.OrdinalIgnoreCase) || (d.Phone?.Contains(search) ?? false))
             .OrderBy(d => d.NameAr).ThenBy(d => d.Id).Take(50)
             .Select(d => new SpnSponsorItem(d.Id, d.NameAr, d.SupplierType, d.Phone, d.IsActive)).ToList();
@@ -190,13 +190,11 @@ internal sealed class GetSpnSponsorsHandler(ISupplierDirectory suppliers) : IQue
 
 internal static class SpnSponsors
 {
-    public const string Vendor = "Vendor";
-
     /// <summary>A sponsor must exist, be active and not be a vendor.</summary>
     public static async Task<Result> CheckAsync(ISupplierDirectory suppliers, Guid supplierId, CancellationToken ct)
     {
         SupplierRef? found = (await suppliers.GetAsync([supplierId], ct)).FirstOrDefault();
-        return found is null || !found.IsActive || found.SupplierType == Vendor ? SponsorErrors.SponsorNotFound : Result.Success();
+        return found is null || !found.IsActive || !found.Allows(SupplierFeatures.Sponsorship) ? SponsorErrors.SponsorNotFound : Result.Success();
     }
 
     /// <summary>SPN-R: a need's sponsor recipient must exist and be a donor; active too when the need is new (A3, A4).</summary>
@@ -208,7 +206,7 @@ internal static class SpnSponsors
             return SponsorErrors.RecipientSupplierNotFound;
         }
 
-        if (found.SupplierType == Vendor)
+        if (!found.Allows(SupplierFeatures.Sponsorship))
         {
             return SponsorErrors.RecipientSupplierVendor;
         }
@@ -242,7 +240,7 @@ internal sealed class GetSpnWarehousesHandler(IWarehouseDirectory warehouses) : 
     public async Task<Result<IReadOnlyList<SpnWarehouseItem>>> HandleAsync(GetSpnWarehousesQuery query, CancellationToken ct)
     {
         IReadOnlyList<WarehouseRef> rows = await warehouses.GetAllAsync("Main", ct);
-        return rows.Where(w => w.KitchenId is null).OrderBy(w => w.NameAr).ThenBy(w => w.Id)
+        return rows.Where(w => !w.IsKitchenStore).OrderBy(w => w.NameAr).ThenBy(w => w.Id)
             .Select(w => new SpnWarehouseItem(w.Id, w.Code, w.NameAr, w.IsActive)).ToList();
     }
 }

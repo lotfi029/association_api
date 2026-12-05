@@ -1,0 +1,167 @@
+using BuildingBlocks;
+using BuildingBlocks.Messaging;
+using BuildingBlocks.Outbox;
+using Inventory.Contracts;
+using Inventory.Contracts.Kitchen;
+using Kitchen.Contracts;
+using Kitchen.Contracts.Events;
+using Kitchen.Contracts.Production;
+using Kitchen.Domain.Enums;
+using Kitchen.Domain.Errors;
+using Kitchen.Domain.Lines;
+using Kitchen.Domain.Requests;
+using Kitchen.Infrastructure;
+using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Lines;
+using Microsoft.EntityFrameworkCore;
+using SharedKernel;
+using Suppliers.Contracts;
+
+namespace Kitchen.Application.Features.Production;
+
+/// <summary>
+/// D8: «أمر شراء» from one or more approved lines (waiting for materials or ready). Each line buys its own
+/// <see cref="LineItemPlan.ToBuy"/> (<see cref="LineMaterialsPlanner"/>, which already subtracts what is on its way).
+/// <list type="bullet">
+/// <item>Destination: a warehouse, or the kitchen (the hidden kitchen store) when none is given.</item>
+/// <item>Fund: the given one; else, for the kitchen, the first line's fund; for a warehouse Inventory uses the warehouse's fund.</item>
+/// <item>Supplier: the given one, else «الجمعية» (<see cref="SystemSuppliers.Association"/>). Finance approves the PO.</item>
+/// <item>One purchase-only material request (<c>KMR_</c>, Submitted, source = the destination) per line links it to the PO.</item>
+/// </list>
+/// Lock order: the readiness lock first, then the writes.
+/// </summary>
+internal sealed class CreateLinePurchaseOrderHandler(
+    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders,
+    ISupplierDirectory suppliers, IUnitCostEstimator estimator, ICurrentUser currentUser, TimeProvider time)
+    : ICommandHandler<CreateLinePurchaseOrderCommand, RequestPurchaseResult>
+{
+    public async Task<Result<RequestPurchaseResult>> HandleAsync(CreateLinePurchaseOrderCommand command, CancellationToken ct = default)
+    {
+        await KitchenReadinessLock.AcquireAsync(db, ct);
+        if (command.LineIds.Count == 0)
+        {
+            return SupplyErrors.LineNotPurchasable;
+        }
+
+        List<Guid> ids = [.. command.LineIds.Distinct()];
+        List<ProductionLine> lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext)
+            .Where(l => ids.Contains(l.Id) && l.ApprovedAtUtc != null).OrderBy(l => l.Number).ToListAsync(ct);
+        if (lines.Count != ids.Count
+            || lines.Any(l => LineStatusView.Display(l.Status) is not (ProductionLineStatus.AwaitingMaterials or ProductionLineStatus.Ready)))
+        {
+            return SupplyErrors.LineNotPurchasable;
+        }
+
+        Guid supplierId = command.SupplierId ?? SystemSuppliers.Association;
+        SupplierRef? supplier = (await suppliers.GetAsync([supplierId], ct)).FirstOrDefault();
+        if (supplier is not { IsActive: true })
+        {
+            return SupplyErrors.SupplierInvalid;
+        }
+
+        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
+        if (store is null)
+        {
+            return SupplyErrors.StoreMissing;
+        }
+
+        Guid destination = command.DestinationWarehouseId ?? store.WarehouseId;
+        Guid? fundId = command.FundId ?? (destination == store.WarehouseId ? lines[0].FundId : null);
+
+        List<(ProductionLine Line, Guid ItemId, decimal Qty)> buys = [];
+        foreach (ProductionLine line in lines)
+        {
+            Result<IReadOnlyList<LineItemPlan>> plan = await LineMaterialsPlanner.BuildAsync(db, stock, purchaseOrders, line, store.WarehouseId, ct);
+            if (plan.IsFailure)
+            {
+                return plan.Error;
+            }
+
+            buys.AddRange(plan.Value!.Where(p => p.ToBuy > 0).Select(p => (line, p.ItemId, decimal.Round(p.ToBuy, 3))));
+        }
+
+        buys = [.. buys.Where(b => b.Qty > 0)];
+        if (buys.Count == 0)
+        {
+            return SupplyErrors.NothingToBuy;
+        }
+
+        Guid poId;
+        bool append = command.PurchaseOrderId is not null;
+        if (command.PurchaseOrderId is { } existingId)
+        {
+            PurchaseOrderRef? po = (await purchaseOrders.GetAsync([existingId], ct)).FirstOrDefault();
+            if (po is null || po.Status != "Draft" || po.WarehouseId != destination)
+            {
+                return SupplyErrors.PurchaseOrderNotDraft;
+            }
+
+            poId = existingId;
+        }
+        else
+        {
+            poId = Guid.CreateVersion7();
+        }
+
+        DateTime now = time.GetUtcNow().UtcDateTime;
+        DateOnly today = OrganizationCalendar.Today(time);
+        DateOnly earliest = lines.Select(l => l.PlannedDate).Min();
+        DateOnly delivery = command.RequestedDeliveryDate ?? (earliest > today ? earliest.AddDays(-1) : today.AddDays(1));
+        if (delivery < today)
+        {
+            delivery = today;
+        }
+
+        foreach (IGrouping<Guid, (ProductionLine Line, Guid ItemId, decimal Qty)> forLine in buys.GroupBy(b => b.Line.Id))
+        {
+            ProductionLine line = forLine.First().Line;
+            string number = await DocumentNumbering.NextAsync(db, "kmr_number_seq", "KMR", 6, ct);
+            Result<MaterialRequest> created = MaterialRequest.Create(number, line.Id, null, destination, line.PlannedDate, $"شراء لبند الإنتاج {line.Number}");
+            if (created.IsFailure)
+            {
+                return created.Error;
+            }
+
+            MaterialRequest kmr = created.Value!;
+            db.MaterialRequests.Add(kmr);
+            foreach (IGrouping<Guid, (ProductionLine Line, Guid ItemId, decimal Qty)> item in forLine.GroupBy(b => b.ItemId))
+            {
+                Result<MaterialRequestLine> row = MaterialRequestLine.Create(kmr.Id, item.Key, 0, item.Sum(b => b.Qty));
+                if (row.IsFailure)
+                {
+                    return row.Error;
+                }
+
+                db.MaterialRequestLines.Add(row.Value!);
+            }
+
+            Result submitted = kmr.Submit(null, null, now);
+            if (submitted.IsFailure)
+            {
+                return submitted.Error;
+            }
+
+            kmr.AttachPurchase(poId, delivery);
+            if (line.EstReadyDate is null || line.EstReadyDate < delivery)
+            {
+                line.SetEstReadyDate(delivery);
+            }
+        }
+
+        List<Guid> itemIds = [.. buys.Select(b => b.ItemId).Distinct()];
+        Dictionary<Guid, (decimal? Price, string Source)> prices = await LineMaterialsPlanner.PricesAsync(stock, estimator, store.WarehouseId, itemIds, ct);
+        ProductionLine first = lines[0];
+        db.Outbox().Enqueue(new KitchenPurchaseRequested(
+            Guid.CreateVersion7(), time.GetUtcNow(), poId, Guid.Empty, destination, "KitchenLine", null, null, null, null,
+            [.. itemIds.Select(i => new KitchenPurchaseRequestedLine(i, buys.Where(b => b.ItemId == i).Sum(b => b.Qty), prices.GetValueOrDefault(i).Price is > 0 and var p ? p : null))],
+            lines.Count == 1 ? first.Id : null, lines.Count == 1 ? first.Number : null, null, delivery, null, null, supplierId, append ? true : null,
+            Guid.TryParse(currentUser.UserId, out Guid me) ? me : null, fundId));
+        await db.SaveChangesAsync(ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
+        await db.SaveChangesAsync(ct);
+
+        return new RequestPurchaseResult(poId, append, delivery,
+            [.. buys.GroupBy(b => (b.Line.Id, b.Line.Number, b.ItemId)).Select(g => new RequestPurchaseLine(g.Key.Id, g.Key.Number, g.Key.ItemId, g.Sum(b => b.Qty)))],
+            destination, fundId);
+    }
+}

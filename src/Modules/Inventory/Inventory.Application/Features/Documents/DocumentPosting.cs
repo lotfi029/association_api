@@ -65,7 +65,8 @@ internal static class DocumentPosting
             doc.DocType, doc.IsReturn, doc.ReceiptKind, doc.SourceWarehouseId, doc.TargetWarehouseId, twoStep, stage,
             items, balances, history, returnSources, dispatchRates, threshold, s.User.HasPermission(InventoryPermissions.Adjustments.Approve));
         List<PlanLine> planLines = [.. lines.Select(l => new PlanLine(
-            l.Id, l.ItemId, l.Qty, fractions.GetValueOrDefault(l.UomId, true), l.ConversionFactor, l.StockQty, l.Rate, l.SystemQty, l.CountedQty,
+            l.Id, l.ItemId, l.Qty, fractions.GetValueOrDefault(l.UomId, true), l.ConversionFactor, l.StockQty,
+            doc.DocType == DocType.StockAdjustment && doc.ExternalRefType != KitchenDocs.MealsInRef ? null : l.Rate, l.SystemQty, l.CountedQty,
             l.ReceivedQty, l.ReturnAgainstLineId, l.SerialNumbers?.Count ?? (int)l.StockQty, l.UnitIds?.Count ?? 0))];
         return StockDocumentPlanner.Plan(context, planLines);
     }
@@ -386,7 +387,7 @@ internal static class DocumentPosting
         {
             await VendorReceiptEvents.ConfirmedAsync(
                 db, s.Suppliers, doc.Id, doc.Number, doc.PostingDate, doc.SupplierId!.Value, doc.TargetWarehouseId!.Value, doc.PurchaseOrderId,
-                doc.SeasonId, [.. lines.Select(l => (l.StockQty, l.ValuationRate))], s.Time.GetUtcNow(), ct);
+                [.. lines.Select(l => (l.StockQty, l.ValuationRate))], s.Time.GetUtcNow(), ct);
 
             // KPW (owner decision 2): «تحديث سعر الصنف؟» - the ticked lines' price becomes the supplier's last known price.
             List<SupplierPriceLine> prices = [.. lines.Where(l => l.UpdateSupplierPrice && l.ValuationRate is > 0)

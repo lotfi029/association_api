@@ -15,7 +15,6 @@ using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Settings;
 using FluentValidation;
-using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -561,7 +560,7 @@ internal sealed class CancelLoanHandler(FinanceDbContext db, IFundContext fundCo
 /// </summary>
 internal sealed class RequestLoanPayoutHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries, IKitchenDirectory kitchens, IKitchenSeasonReader seasons)
+    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
     : ICommandHandler<RequestLoanPayoutCommand, LoanDocumentResult>
 {
     public async Task<Result<LoanDocumentResult>> HandleAsync(RequestLoanPayoutCommand command, CancellationToken ct = default)
@@ -579,7 +578,7 @@ internal sealed class RequestLoanPayoutHandler(
         }
 
         Result<LoanDocumentResult> created = await LoanDocuments.CreateAsync(
-            db, fundContext, currentUser, timeProvider, new TransactionRefs(suppliers, beneficiaries, kitchens, seasons), loan,
+            db, fundContext, currentUser, timeProvider, new TransactionRefs(suppliers, beneficiaries), loan,
             TransactionType.Expense, command.Date, loan.Amount, command.AccountId, command.PaymentMethod, command.Reference, notes: null, ct);
         if (created.IsFailure)
         {
@@ -623,7 +622,7 @@ internal static class LoanDocuments
         DateOnly day = date ?? OrganizationCalendar.Today(timeProvider);
         PaymentMethod? method = TransactionInput.Method(paymentMethod);
         Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
-            db, fundContext, timeProvider, refs, type, day, accountId, categoryId, method, null, null, null, null, null,
+            db, fundContext, timeProvider, refs, type, day, accountId, categoryId, method, null, null, null,
             allowReservedCategory: true, ct);
         if (checkd.IsFailure)
         {
@@ -656,7 +655,7 @@ internal static class LoanDocuments
             string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
             Result<FinancialTransaction> created = FinancialTransaction.NewExpense(
                 number, day, amount, accountId, loan.FundId, checkd.Value!.FundKind, categoryId, method, null, null, partyText,
-                reference ?? loan.Number, notes, null, null, null, recorder, loanId: loan.Id);
+                reference ?? loan.Number, notes, null, recorder, loanId: loan.Id);
             if (created.IsFailure)
             {
                 return created.Error;
@@ -669,7 +668,7 @@ internal static class LoanDocuments
             string number = await DocumentNumbering.NextAsync(db, "inc", "INC", ct);
             Result<FinancialTransaction> created = FinancialTransaction.NewIncome(
                 number, day, amount, accountId, loan.FundId, checkd.Value!.FundKind, categoryId, method, null, partyText,
-                reference ?? loan.Number, notes, null, null, recorder, loanId: loan.Id);
+                reference ?? loan.Number, notes, recorder, loanId: loan.Id);
             if (created.IsFailure)
             {
                 return created.Error;

@@ -15,7 +15,6 @@ using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using FluentValidation;
 using Hr.Contracts;
-using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -300,7 +299,7 @@ internal sealed class PostPayrollValidator : AbstractValidator<PostPayrollComman
 /// </summary>
 internal sealed class PostPayrollHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries, IKitchenDirectory kitchens, IKitchenSeasonReader seasons)
+    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
     : ICommandHandler<PostPayrollCommand, PayrollPostResult>
 {
     public const string SocialInsurance = "التأمينات الاجتماعية";
@@ -369,7 +368,7 @@ internal sealed class PostPayrollHandler(
         string label = PayrollRules.MonthLabel(posting.Year, posting.Month);
         var poster = Guid.Parse(currentUser.UserId!);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-        var refs = new TransactionRefs(suppliers, beneficiaries, kitchens, seasons);
+        var refs = new TransactionRefs(suppliers, beneficiaries);
         Dictionary<string, Guid> categories = await db.TransactionCategories.AsNoTracking()
             .Where(c => c.Code == TransactionCategory.SystemCodes.Payroll || c.Code == TransactionCategory.SystemCodes.PayrollInsurance)
             .ToDictionaryAsync(c => c.Code!, c => c.Id, ct);
@@ -382,7 +381,7 @@ internal sealed class PostPayrollHandler(
             Guid accountId = command.Accounts.First(a => a.FundId == fund.FundId).AccountId;
             string fundName = fundNames.GetValueOrDefault(fund.FundId, "");
             Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
-                db, fundContext, timeProvider, refs, TransactionType.Expense, today, accountId, payrollCategory, null, null, null, null, null, null,
+                db, fundContext, timeProvider, refs, TransactionType.Expense, today, accountId, payrollCategory, null, null, null, null,
                 allowReservedCategory: false, ct);
             if (checkd.IsFailure)
             {
@@ -399,7 +398,7 @@ internal sealed class PostPayrollHandler(
             string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
             Result<FinancialTransaction> expenseResult = FinancialTransaction.NewExpense(
                 number, today, fund.Net, accountId, fund.FundId, checkd.Value!.FundKind, payrollCategory, null, null, null, $"رواتب {label}",
-                posting.Number, $"صافي رواتب {label}", null, null, null, poster, payrollPostingId: posting.Id);
+                posting.Number, $"صافي رواتب {label}", null, poster, payrollPostingId: posting.Id);
             if (expenseResult.IsFailure)
             {
                 return expenseResult.Error;

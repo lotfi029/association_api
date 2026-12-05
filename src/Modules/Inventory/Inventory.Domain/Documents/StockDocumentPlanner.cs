@@ -207,7 +207,9 @@ internal static class StockDocumentPlanner
 
                         differences[line.LineId] = diff;
                         adjustmentValue += MovingAverage.Round(Math.Abs(diff) * balance.Rate, MovingAverage.ValueScale);
-                        moves.Add(new PlannedMove(line.ItemId, ctx.Target!.Value, diff, null, line.LineId, false));
+                        // A meals-in SA (and only it - DocumentPosting passes no rate for any other SA) values its increase at its own rate.
+                        decimal? inRate = diff > 0 && line.Rate is { } r ? StockRate(r, line.Factor) : null;
+                        moves.Add(new PlannedMove(line.ItemId, ctx.Target!.Value, diff, inRate, line.LineId, false));
                         break;
                     }
             }

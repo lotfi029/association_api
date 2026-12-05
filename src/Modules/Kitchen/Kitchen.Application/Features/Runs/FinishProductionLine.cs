@@ -56,13 +56,8 @@ internal sealed class FinishProductionLineHandler(
             return LineErrors.NotFound;
         }
 
-        Result scope = await KitchenScopeGuard.EnsureKitchenWritableAsync(db, kitchenContext, line.KitchenId, ct);
-        if (scope.IsFailure)
-        {
-            return scope.Error;
-        }
 
-        await KitchenReadinessLock.AcquireAsync(db, line.KitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         DateTime now = time.GetUtcNow().UtcDateTime;
         if (!line.CanFinish)
         {
@@ -74,14 +69,14 @@ internal sealed class FinishProductionLineHandler(
             return LineErrors.ExtrasPending;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(line.KitchenId, ct);
+        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         if (store is null)
         {
             return SupplyErrors.StoreMissing;
         }
 
         List<RunRules.Need> needs = await RunRules.NeedsAsync(db, line, ct);
-        Dictionary<Guid, (decimal Retained, decimal Shared)> available = await LineStock.AvailableAsync(db, stock, line.KitchenId, store.WarehouseId, line.Id, ct);
+        Dictionary<Guid, (decimal Retained, decimal Shared)> available = await LineStock.AvailableAsync(db, stock, store.WarehouseId, line.Id, ct);
         int max = RunRules.MaxProducible(needs, available);
         var given = (command.Ingredients ?? []).GroupBy(i => i.ItemId).ToDictionary(g => g.Key, g => g.Last());
         // KV2-RV (21): the servings are bounded by the line's materials whether or not actual quantities are given - entering a
@@ -128,8 +123,8 @@ internal sealed class FinishProductionLineHandler(
 
         ProductionRun run = created.Value!;
         Result<LineTakeResult> taken = await LineStock.TakeAsync(
-            db, stock, line.KitchenId, store.WarehouseId, line, takes, "هالك تشغيل إنتاج",
-            new Inventory.Contracts.Kitchen.KitchenDocRef(line.KitchenId, line.SeasonId, line.RequestId, line.Id, "KitchenRun", run.Id, run.Number),
+            db, stock, store.WarehouseId, line, takes, "هالك تشغيل إنتاج",
+            new Inventory.Contracts.Kitchen.KitchenDocRef(line.Id, "KitchenRun", run.Id, run.Number),
             nameof(ProductionRun), run.Id, now, ct);
         if (taken.IsFailure)
         {
@@ -152,7 +147,7 @@ internal sealed class FinishProductionLineHandler(
 
         Meal meal = await db.Meals.FirstAsync(m => m.Id == line.MealId, ct);
         Result<MealBatch> batch = MealBatch.Create(
-            await DocumentNumbering.NextAsync(db, "kmb_number_seq", "KMB", 6, ct), line.KitchenId, line.SeasonId, line.MealId, run.Id, line.Id, line.RequestId,
+            await DocumentNumbering.NextAsync(db, "kmb_number_seq", "KMB", 6, ct), line.MealId, run.Id, line.Id,
             line.SponsorSupplierId, now, now.AddHours(meal.ShelfLifeHours), command.Servings, cost / command.Servings);
         if (batch.IsFailure)
         {
@@ -169,8 +164,8 @@ internal sealed class FinishProductionLineHandler(
         await LineClosing.FreezeAsync(db, kitchenContext, stock, purchaseOrders, line, now, ct);
 
         await db.SaveChangesAsync(ct);
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, line.KitchenId, ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
-        return CostVisibility.Redact((await ProductionReads.LinesAsync(db, kitchenContext, db.ProductionLines.Where(l => l.Id == line.Id), ct))[0], CostVisibility.Visible(currentUser));
+        return CostVisibility.Redact((await ProductionReads.LinesAsync(db, db.ProductionLines.Where(l => l.Id == line.Id), ct))[0], CostVisibility.Visible(currentUser));
     }
 }

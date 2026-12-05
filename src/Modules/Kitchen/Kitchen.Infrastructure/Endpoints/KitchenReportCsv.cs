@@ -10,21 +10,11 @@ internal sealed record KitchenCsvColumn<T>(string Header, Func<T, object?> Cell)
 /// <summary>
 /// FIX-K4: the CSV of every kitchen ROW report (<c>?format=csv</c>). The headers are the report screen's own column labels
 /// (web <c>features/kitchen/reports/report-registry.ts</c>), every enum value through the Arabic tables below - twins of web
-/// <c>util/enum-labels.ts</c> (<c>kitchenRequestStatus</c>, <c>kitchenTransferStatus</c>, <c>kitchenDocumentStatus</c>,
+/// <c>util/enum-labels.ts</c> (<c>kitchenTransferStatus</c>, <c>kitchenDocumentStatus</c>,
 /// <c>mealWasteReason</c>, <c>materialWriteOffReason</c>, <c>extra*</c>) and of <see cref="KitchenLabels"/> (lines): an Arabic label change updates both repos (CSV-1). Ids are never a column.
 /// </summary>
 internal static class KitchenReportCsv
 {
-    private static readonly Dictionary<string, string> RequestStatus = new()
-    {
-        ["Draft"] = "مسودة",
-        ["Approved"] = "معتمد",
-        ["InProgress"] = "قيد التنفيذ",
-        ["Completed"] = "مكتمل",
-        ["PartiallyCompleted"] = "مكتمل جزئيًا",
-        ["Cancelled"] = "ملغى",
-    };
-
     private static readonly Dictionary<string, string> TransferStatus = new()
     {
         ["Draft"] = "مسودة",
@@ -110,13 +100,6 @@ internal static class KitchenReportCsv
         new("حصص في الساعة", r => r.ServingsPerHour), new("التأخير (يوم)", r => r.DelayDays),
     ];
 
-    public static readonly KitchenCsvColumn<RequestReportRow>[] Requests =
-    [
-        new("الطلب", r => r.Number), new("تاريخ الطلب", r => r.RequestedOn), new("الحالة", r => Ar(RequestStatus, r.Status)), new("البنود", r => r.Lines.Count),
-        new("المخطط", r => r.PlannedServings), new("المنتج", r => r.ProducedServings), new("زيادة / نقص", r => r.OverUnder),
-        new("التكلفة الفعلية", r => r.ActualCost), new("تكلفة الحصة", r => r.ActualPerServing), new("الهدر", r => r.WasteCost),
-    ];
-
     public static readonly KitchenCsvColumn<CostPerServingRow>[] CostPerServing =
     [
         new("الوجبة", r => r.MealNameAr), new("البنود", r => r.Lines), new("الحصص", r => r.Servings), new("الأدنى", r => r.Min), new("المتوسط", r => r.Average),
@@ -132,34 +115,34 @@ internal static class KitchenReportCsv
 
     public static readonly KitchenCsvColumn<MealWasteReportRow>[] MealWaste =
     [
-        new("الرقم", r => r.Number), new("المطبخ", r => r.KitchenNameAr), new("التاريخ", r => r.Date), new("الوجبة", r => r.MealNameAr), new("الدفعة", r => r.BatchNumber),
+        new("الرقم", r => r.Number), new("التاريخ", r => r.Date), new("الوجبة", r => r.MealNameAr), new("الدفعة", r => r.BatchNumber),
         new("البند", r => r.LineNumber), new("الحصص", r => r.Quantity), new("السبب", r => Ar(WasteReason, r.Reason)), new("القيمة", r => r.Value),
         new("ملاحظات", r => r.Notes),
     ];
 
     public static readonly KitchenCsvColumn<WriteOffReportRow>[] WriteOffs =
     [
-        new("الرقم", r => r.Number), new("المطبخ", r => r.KitchenNameAr), new("التاريخ", r => r.Date), new("البند", r => r.LineNumber),
+        new("الرقم", r => r.Number), new("التاريخ", r => r.Date), new("البند", r => r.LineNumber),
         new("السبب", r => Ar(WriteOffReason, r.Reason)), new("الحالة", r => Ar(DocumentStatus, r.Status)), new("الصنف", r => r.ItemNameAr), new("الكمية", r => r.Qty),
         new("القيمة", r => r.Value), new("مستند المخزن", r => r.DocumentNumber),
     ];
 
     public static readonly KitchenCsvColumn<ReturnReportRow>[] Returns =
     [
-        new("الرقم", r => r.Number), new("المطبخ", r => r.KitchenNameAr), new("التاريخ", r => r.Date), new("البند", r => r.LineNumber),
+        new("الرقم", r => r.Number), new("التاريخ", r => r.Date), new("البند", r => r.LineNumber),
         new("الحالة", r => Ar(DocumentStatus, r.Status)), new("الصنف", r => r.ItemNameAr), new("الكمية", r => r.Qty), new("القيمة", r => r.Value),
         new("السبب", r => r.Reason), new("مستند التحويل", r => r.DocumentNumber),
     ];
 
     public static readonly KitchenCsvColumn<StoreStockReportRow>[] StoreStock =
     [
-        new("المطبخ", r => r.KitchenNameAr), new("المخزن", r => r.StoreNameAr), new("الصنف", r => r.ItemNameAr), new("الرصيد", r => r.Qty),
+        new("المخزن", r => r.StoreNameAr), new("الصنف", r => r.ItemNameAr), new("الرصيد", r => r.Qty),
         new("المحتجز للبنود", r => r.Attributed), new("المشترك", r => r.Shared), new("السعر", r => r.Rate), new("القيمة", r => r.Value),
     ];
 
     public static readonly KitchenCsvColumn<ExtraReportRow>[] Extras =
     [
-        new("الرقم", r => r.Number), new("المطبخ", r => r.KitchenNameAr), new("التاريخ", r => r.Date), new("البند", r => r.LineNumber), new("الوجبة", r => r.MealNameAr),
+        new("الرقم", r => r.Number), new("التاريخ", r => r.Date), new("البند", r => r.LineNumber), new("الوجبة", r => r.MealNameAr),
         new("الصنف", r => r.ItemNameAr), new("النوع", r => Ar(ExtraKind, r.Kind)), new("الكمية", r => r.Quantity), new("السبب", r => Ar(ExtraReason, r.Reason)),
         new("التحميل", r => Ar(ExtraCharge, r.Charge)), new("الحالة", r => Ar(ExtraStatus, r.Status)), new("القيمة التقديرية", r => r.EstimatedValue),
     ];

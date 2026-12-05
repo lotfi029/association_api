@@ -1,6 +1,5 @@
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
-using Kitchen.Domain.Seasons;
 using SharedKernel;
 
 namespace Kitchen.Domain.Production;
@@ -33,10 +32,7 @@ internal sealed class ProductionExtra : Entity, IAuditable
     }
 
     public string Number { get; private set; } = null!;
-    public Guid KitchenId { get; private set; }
-    public Guid? SeasonId { get; private set; }
 
-    public void StampSeason(Guid seasonId) => SeasonId = seasonId;
 
     public Guid ProductionLineId { get; private set; }
     public Guid MealId { get; private set; }
@@ -91,7 +87,7 @@ internal sealed class ProductionExtra : Entity, IAuditable
     public bool ChargeToOverhead => Charge == ExtraCharge.KitchenOverhead;
 
     public static Result<ProductionExtra> Create(
-        string number, Guid kitchenId, Guid productionLineId, Guid mealId, Guid productId, ExtraKind kind,
+        string number, Guid productionLineId, Guid mealId, Guid productId, ExtraKind kind,
         decimal quantity, ExtraReason reasonCategory, string reasonText, ExtraCharge charge, Guid requestedBy, DateTime nowUtc)
     {
         if (DomainErrors.Blank(number))
@@ -104,7 +100,7 @@ internal sealed class ProductionExtra : Entity, IAuditable
             return DomainErrors.ValueRequired;
         }
 
-        if (kitchenId == Guid.Empty || productionLineId == Guid.Empty || mealId == Guid.Empty || productId == Guid.Empty
+        if (productionLineId == Guid.Empty || mealId == Guid.Empty || productId == Guid.Empty
             || requestedBy == Guid.Empty)
         {
             return DomainErrors.IdRequired;
@@ -123,7 +119,6 @@ internal sealed class ProductionExtra : Entity, IAuditable
         var extra = new ProductionExtra
         {
             Number = number,
-            KitchenId = kitchenId,
             ProductionLineId = productionLineId,
             MealId = mealId,
             ProductId = productId,

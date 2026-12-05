@@ -1,8 +1,10 @@
 using System.Globalization;
 using Beneficiaries.Contracts;
 using BuildingBlocks;
+using BuildingBlocks.Persistence;
 using BuildingBlocks.Web.Files;
 using Inventory.Application.Features.Documents;
+using Inventory.Application.Features.Ordering;
 using Inventory.Contracts;
 using Inventory.Contracts.Documents;
 using Inventory.Contracts.Kitchen;
@@ -11,6 +13,7 @@ using Inventory.Domain.Documents;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Items;
+using Inventory.Domain.Lookups;
 using Inventory.Domain.Stock;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Items;
@@ -34,7 +37,7 @@ namespace Inventory.Application.Features.KitchenStock;
 /// </summary>
 internal sealed class KitchenStockPosting(
     IServiceProvider services, InventoryDbContext ownDb, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers,
-    IFamilyDirectory families, IKitchenSeasonReader seasons, IFileStorage files) : IKitchenStockPosting, IAsyncDisposable
+    IFamilyDirectory families, IFileStorage files) : IKitchenStockPosting, IAsyncDisposable
 {
     // KV2-K6: once a write of this request opened the kitchen's connection + transaction, every later read joins it too - a
     // read on Inventory's own connection would not see the documents and balances the kitchen transaction just wrote (a fresh
@@ -66,10 +69,9 @@ internal sealed class KitchenStockPosting(
     public const string ConsumptionReasonAr = "استهلاك إنتاج";
 
 #pragma warning disable AMS0002 // the kitchen's own store by kitchen id - see the class doc comment
-    public async Task<KitchenStoreInfo?> GetStoreAsync(Guid kitchenId, CancellationToken ct = default) =>
+    public async Task<KitchenStoreInfo?> GetStoreAsync(CancellationToken ct = default) =>
         await ReadDb.Warehouses.AsNoTracking()
-            .Where(w => w.KitchenId == kitchenId)
-            .OrderByDescending(w => w.IsActive).ThenBy(w => w.CreatedAtUtc)
+            .Where(w => w.IsKitchenStore)
             .Select(w => new KitchenStoreInfo(w.Id, w.Code, w.NameAr, w.IsActive, w.RequireReceiving, w.FundId))
             .FirstOrDefaultAsync(ct);
 #pragma warning restore AMS0002
@@ -77,6 +79,10 @@ internal sealed class KitchenStockPosting(
     public Task<Result<KitchenPostedDoc>> CreateTransferRequestAsync(
         DbContext caller, Guid fromWarehouseId, Guid storeWarehouseId, IReadOnlyList<KitchenStockLine> lines, KitchenDocRef reference, CancellationToken ct = default) =>
         PostAsync(caller, DocType.StockTransfer, fromWarehouseId, storeWarehouseId, storeWarehouseId, null, lines, reference, Mode.Draft, ct);
+
+    public Task<Result<KitchenPostedDoc>> PostTransferInAsync(
+        DbContext caller, Guid fromWarehouseId, Guid storeWarehouseId, IReadOnlyList<KitchenStockLine> lines, KitchenDocRef reference, CancellationToken ct = default) =>
+        PostAsync(caller, DocType.StockTransfer, fromWarehouseId, storeWarehouseId, storeWarehouseId, null, lines, reference, Mode.Submit, ct);
 
     public Task<Result<KitchenPostedDoc>> PostConsumptionAsync(
         DbContext caller, Guid storeWarehouseId, IReadOnlyList<KitchenStockLine> lines, KitchenDocRef reference, CancellationToken ct = default) =>
@@ -93,8 +99,8 @@ internal sealed class KitchenStockPosting(
         // KZ review: the kitchen may return only to an active main warehouse - never to another kitchen's store or a warehouse
         // that doesn't exist (the kitchen caller is granted both sides of the warehouses it names, so this is the only gate).
         var target = await ReadDb.Warehouses.AsNoTracking().Where(w => w.Id == toWarehouseId)
-            .Select(w => new { w.IsActive, w.KitchenId, w.RequireReceiving }).FirstOrDefaultAsync(ct);
-        if (target is null || !target.IsActive || target.KitchenId != null)
+            .Select(w => new { w.IsActive, w.IsKitchenStore, w.RequireReceiving }).FirstOrDefaultAsync(ct);
+        if (target is null || !target.IsActive || target.IsKitchenStore)
         {
             return StockErrors.KitchenReturnTargetInvalid;
         }
@@ -113,8 +119,8 @@ internal sealed class KitchenStockPosting(
         _caller ??= caller;
         await using InventoryDbContext db = KitchenInventoryScope.Open(services, caller);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM inv.\"StockDocuments\" WHERE \"Id\" = {documentId} FOR UPDATE", ct);
-        StockDocument? doc = await db.StockDocuments.FirstOrDefaultAsync(
-            d => d.Id == documentId && d.DocType == DocType.StockTransfer && d.KitchenId != null && d.IsActive, ct);
+        StockDocument? doc = await db.StockDocuments.Where(KitchenDocs.Is).FirstOrDefaultAsync(
+            d => d.Id == documentId && d.DocType == DocType.StockTransfer && d.IsActive, ct);
         if (doc is null)
         {
             return StockErrors.DocNotFound;
@@ -135,7 +141,7 @@ internal sealed class KitchenStockPosting(
 
 #pragma warning disable AMS0002 // the kitchen's own document by id - see the class doc comment
     public async Task<Result<KitchenPostedDoc>> ReceivePurchaseAsync(
-        DbContext caller, Guid kitchenId, Guid purchaseOrderId, IReadOnlyList<KitchenPurchaseReceiveLine> lines, string? notes,
+        DbContext caller, Guid purchaseOrderId, IReadOnlyList<KitchenPurchaseReceiveLine> lines, string? notes,
         KitchenAttachmentInput? attachment, CancellationToken ct = default)
     {
         _caller ??= caller;
@@ -154,7 +160,7 @@ internal sealed class KitchenStockPosting(
             return StockErrors.DocNotFound;
         }
 
-        if (!await db.Warehouses.AnyAsync(w => w.Id == po.WarehouseId && w.KitchenId == kitchenId, ct)
+        if (!await db.Warehouses.AnyAsync(w => w.Id == po.WarehouseId && w.IsKitchenStore, ct)
             || po.SupplierId is null || po.Status is not (PurchaseOrderStatus.Sent or PurchaseOrderStatus.PartiallyReceived))
         {
             return StockErrors.KitchenPurchaseNotReceivable;
@@ -256,7 +262,7 @@ internal sealed class KitchenStockPosting(
         _caller ??= caller;
         await using InventoryDbContext db = KitchenInventoryScope.Open(services, caller);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM inv.\"StockDocuments\" WHERE \"Id\" = {documentId} FOR UPDATE", ct);
-        StockDocument? doc = await db.StockDocuments.FirstOrDefaultAsync(d => d.Id == documentId && d.KitchenId != null, ct);
+        StockDocument? doc = await db.StockDocuments.Where(KitchenDocs.Is).FirstOrDefaultAsync(d => d.Id == documentId, ct);
         if (doc is null)
         {
             return StockErrors.DocNotFound;
@@ -381,7 +387,7 @@ internal sealed class KitchenStockPosting(
             ? []
             : await ReadDb.StockBalances.AsNoTracking()
                 .Where(b => itemIds.Contains(b.ItemId) && b.ActualQty > 0)
-                .Join(ReadDb.Warehouses.Where(w => w.IsActive && w.KitchenId == null), b => b.WarehouseId, w => w.Id,
+                .Join(ReadDb.Warehouses.Where(w => w.IsActive && !w.IsKitchenStore), b => b.WarehouseId, w => w.Id,
                     (b, w) => new KitchenWarehouseBalance(w.Id, w.NameAr, b.ItemId, b.ActualQty, b.ValuationRate))
                 .ToListAsync(ct);
 
@@ -421,6 +427,122 @@ internal sealed class KitchenStockPosting(
         return factor.IsSuccess ? factor.Value.Factor : null;
     }
 
+    public const string MealUnitNameAr = "حصة";
+    public const string MealGroupNameAr = "وجبات جاهزة";
+    public const string MealsInReasonAr = "نقل وجبات جاهزة من الإنتاج";
+    public const string MealsOutReasonAr = "إرجاع وجبات جاهزة للإنتاج";
+
+#pragma warning disable AMS0002 // master data (an item, its unit and group) - org-wide by design
+    public async Task<Guid> EnsureMealItemAsync(DbContext caller, string mealNameAr, Guid? existingItemId, CancellationToken ct = default)
+    {
+        _caller ??= caller;
+        await using InventoryDbContext db = KitchenInventoryScope.Open(services, caller);
+        if (existingItemId is { } known && await db.Items.AnyAsync(i => i.Id == known, ct))
+        {
+            return known;
+        }
+
+        await LookupOrder.LockAsync(db, LookupOrder.UnitsKey, ct);
+        string unitKey = UnitNames.Normalize(MealUnitNameAr);
+        List<(Guid Id, string NameAr)> units = [.. (await db.UnitsOfMeasure.Select(u => new { u.Id, u.NameAr }).ToListAsync(ct)).Select(u => (u.Id, u.NameAr))];
+        Guid unitId = units.FirstOrDefault(u => UnitNames.Normalize(u.NameAr) == unitKey).Id;
+        if (unitId == Guid.Empty)
+        {
+            UnitOfMeasure unit = UnitOfMeasure.Create(await LookupCodes.UnitAsync(db, ct), MealUnitNameAr, null, false).ValueOrThrow();
+            unit.SetSortOrder(await LookupOrder.NextAsync(db.UnitsOfMeasure.Select(u => u.SortOrder), ct)).ThrowIfFailed();
+            db.UnitsOfMeasure.Add(unit);
+            unitId = unit.Id;
+        }
+
+        await LookupOrder.LockAsync(db, LookupOrder.GroupsKey, ct);
+        Guid groupId = await db.ItemGroups.Where(g => g.ParentId == null && g.NameAr == MealGroupNameAr).Select(g => g.Id).FirstOrDefaultAsync(ct);
+        if (groupId == Guid.Empty)
+        {
+            ItemGroup group = ItemGroup.Create(await LookupCodes.ItemGroupAsync(db, ct), MealGroupNameAr, null).ValueOrThrow();
+            group.SetSortOrder(await LookupOrder.NextAsync(db.ItemGroups.Where(g => g.ParentId == null).Select(g => g.SortOrder), ct)).ThrowIfFailed();
+            db.ItemGroups.Add(group);
+            groupId = group.Id;
+        }
+
+        string code = await DocumentNumbering.NextAsync(db, "sku_number_seq", "ITM", 5, "-", ct);
+        Item item = Item.CreatePlain(code, mealNameAr, groupId, unitId, null).ValueOrThrow();
+        db.Items.Add(item);
+        await db.SaveChangesAsync(ct);
+        return item.Id;
+    }
+
+    public Task<Result<KitchenPostedDoc>> PostMealsInAsync(
+        DbContext caller, Guid warehouseId, Guid itemId, decimal qty, decimal? rate, KitchenDocRef reference, CancellationToken ct = default) =>
+        PostMealsAsync(caller, warehouseId, itemId, qty, rate, reference with { ExternalRefType = KitchenDocs.MealsInRef }, ct);
+
+    public Task<Result<KitchenPostedDoc>> PostMealsOutAsync(
+        DbContext caller, Guid warehouseId, Guid itemId, decimal qty, KitchenDocRef reference, CancellationToken ct = default) =>
+        PostMealsAsync(caller, warehouseId, itemId, -qty, null, reference with { ExternalRefType = KitchenDocs.MealsOutRef }, ct);
+
+    /// <summary>One SA on an active ordinary warehouse: +qty (meals in, at <paramref name="rate"/>) or −qty (meals back).</summary>
+    private async Task<Result<KitchenPostedDoc>> PostMealsAsync(
+        DbContext caller, Guid warehouseId, Guid itemId, decimal signedQty, decimal? rate, KitchenDocRef reference, CancellationToken ct)
+    {
+        _caller ??= caller;
+        if (signedQty == 0)
+        {
+            return DomainLineError;
+        }
+
+        await using InventoryDbContext db = KitchenInventoryScope.Open(services, caller);
+        if (!await db.Warehouses.AnyAsync(w => w.Id == warehouseId && w.IsActive && !w.IsKitchenStore, ct))
+        {
+            return StockErrors.KitchenReturnTargetInvalid;
+        }
+
+        DocumentServices s = Services(db, warehouseId);
+        await StockPoster.LockKeysAsync(db, [(itemId, warehouseId)], s.NowUtc, ct);
+        Dictionary<(Guid, Guid), MovingAverage.State> balances = await StockPoster.ReadAsync(db, [(itemId, warehouseId)], ct);
+        decimal system = balances.GetValueOrDefault((itemId, warehouseId)).Qty;
+        if (system + signedQty < 0)
+        {
+            string name = await db.Items.Where(i => i.Id == itemId).Select(i => i.NameAr).FirstOrDefaultAsync(ct) ?? "";
+            return StockErrors.KitchenStoreInsufficient with
+            {
+                Args = [name, (-signedQty).ToString("0.###", CultureInfo.InvariantCulture), system.ToString("0.###", CultureInfo.InvariantCulture)],
+            };
+        }
+
+        List<DocumentLineInput> inputs = [new(itemId, null, 0, signedQty > 0 ? rate : null, system + signedQty, null, null, null, false, null, null)];
+        StockDocument.Header header = new(
+            OrganizationCalendar.Today(time), null, warehouseId, null, null, null, null, null, null,
+            signedQty > 0 ? MealsInReasonAr : MealsOutReasonAr, reference.ExternalRefNumber, null);
+        string number = await DocumentNumber.NextAsync(s, DocType.StockAdjustment, ct);
+        Result<StockDocument> created = StockDocument.CreateForKitchen(
+            DocType.StockAdjustment, number, header,
+            new KitchenReference(reference.LineId, reference.ExternalRefType, reference.ExternalRefId, reference.ExternalRefNumber),
+            s.EmployeeId);
+        if (created.IsFailure)
+        {
+            return created.Error;
+        }
+
+        StockDocument doc = created.Value!;
+        db.StockDocuments.Add(doc);
+        Result<List<StockDocumentItem>> built = await DocumentRules.BuildLinesAsync(s, doc, inputs, ct);
+        if (built.IsFailure)
+        {
+            return built.Error;
+        }
+
+        db.StockDocumentItems.AddRange(built.Value!);
+        await db.SaveChangesAsync(ct);
+        Result posted = await DocumentPosting.SubmitAsync(s, doc, dispatch: false, ct);
+        if (posted.IsFailure)
+        {
+            return posted.Error;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return await ReadPostedAsync(db, doc, received: false, ct);
+    }
+#pragma warning restore AMS0002
+
     private enum Mode
     {
         Draft,
@@ -442,13 +564,13 @@ internal sealed class KitchenStockPosting(
         await using InventoryDbContext db = KitchenInventoryScope.Open(services, caller);
         // KV2-RV (28): the caller is granted both sides of the warehouses it names, so the contract checks them itself - the store
         // is the referenced kitchen's own, and a transfer into it comes from an active main warehouse.
-        if (!await db.Warehouses.AnyAsync(w => w.Id == storeWarehouseId && w.KitchenId == reference.KitchenId, ct))
+        if (!await db.Warehouses.AnyAsync(w => w.Id == storeWarehouseId && w.IsKitchenStore, ct))
         {
             return StockErrors.KitchenStoreMismatch;
         }
 
         if (type == DocType.StockTransfer && target == storeWarehouseId
-            && !await db.Warehouses.AnyAsync(w => w.Id == source && w.IsActive && w.KitchenId == null, ct))
+            && !await db.Warehouses.AnyAsync(w => w.Id == source && w.IsActive && !w.IsKitchenStore, ct))
         {
             return StockErrors.KitchenTransferSourceInvalid;
         }
@@ -486,7 +608,7 @@ internal sealed class KitchenStockPosting(
         string number = await DocumentNumber.NextAsync(s, type, ct);
         Result<StockDocument> created = StockDocument.CreateForKitchen(
             type, number, header,
-            new KitchenReference(reference.KitchenId, reference.SeasonId, reference.RequestId, reference.LineId, reference.ExternalRefType, reference.ExternalRefId, reference.ExternalRefNumber),
+            new KitchenReference(reference.LineId, reference.ExternalRefType, reference.ExternalRefId, reference.ExternalRefNumber),
             s.EmployeeId);
         if (created.IsFailure)
         {
@@ -558,7 +680,7 @@ internal sealed class KitchenStockPosting(
 
     private DocumentServices Services(InventoryDbContext db, Guid storeWarehouseId, params Guid?[] others) =>
         new(db, new KitchenCallerWarehouses([storeWarehouseId, .. others.Where(o => o is not null).Select(o => o!.Value)]), new KitchenCaller(user),
-            time, suppliers, families, seasons);
+            time, suppliers, families);
 }
 
 /// <summary>V6: the kitchen caller's warehouse view - both sides of the store (and the other warehouse of its transfer), and

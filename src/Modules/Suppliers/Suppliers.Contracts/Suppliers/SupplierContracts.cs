@@ -9,7 +9,10 @@ public sealed record SupplierSummary(
     // catalogue per supplier before.
     int? CatalogueCount = null,
     // KPW: the seeded «الجمعية» supplier - it can't be deactivated or change type.
-    bool IsSystem = false);
+    bool IsSystem = false,
+    // PNK D13: the type row (SupplierType above is its code).
+    Guid? SupplierTypeId = null,
+    string? SupplierTypeNameAr = null);
 
 /// <summary>KPW (2026-12-02): the system supplier «الجمعية», seeded once by migration. A purchase order with no supplier
 /// names it.</summary>
@@ -22,18 +25,20 @@ public static class SystemSuppliers
 public sealed record GetSuppliersQuery(bool IncludeInactive, string? SupplierType, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<SupplierSummary>>;
 
 /// <summary>FIX-3 (C8): the slim picker row - no contact or tax details.</summary>
-public sealed record SupplierLookupItem(Guid Id, string NameAr, string SupplierType, bool IsActive);
+public sealed record SupplierLookupItem(Guid Id, string NameAr, string SupplierType, bool IsActive, Guid? SupplierTypeId = null, string? SupplierTypeNameAr = null);
 
 /// <summary>FIX-3 (C8): <see cref="Ids"/> resolves exactly those; otherwise <see cref="Search"/> / <see cref="ActiveOnly"/>.
-/// <see cref="Type"/>: Donor (both donor types), Vendor, or one supplier type.</summary>
-public sealed record GetSupplierLookupQuery(string? Search, IReadOnlyList<Guid>? Ids, string? Type, bool ActiveOnly) : IQuery<IReadOnlyList<SupplierLookupItem>>;
+/// <see cref="Type"/>: Donor (the Sponsorship rule's types), Vendor (the purchase order rule's), or one type code.
+/// PNK D13: <see cref="Feature"/> (a <see cref="SupplierFeatures"/> name) narrows to the types that rule allows.</summary>
+public sealed record GetSupplierLookupQuery(string? Search, IReadOnlyList<Guid>? Ids, string? Type, bool ActiveOnly, string? Feature = null) : IQuery<IReadOnlyList<SupplierLookupItem>>;
 
+/// <summary>PNK D13: the type by <see cref="SupplierTypeId"/>, else by its code in <see cref="SupplierType"/>.</summary>
 public sealed record CreateSupplierCommand(
-    string NameAr, string SupplierType, string? Phone, string? Email,
-    string? Address, string? ContactPerson, string? TaxNumber, string? Notes) : ICommand<Guid>;
+    string NameAr, string? SupplierType, string? Phone, string? Email,
+    string? Address, string? ContactPerson, string? TaxNumber, string? Notes, Guid? SupplierTypeId = null) : ICommand<Guid>;
 
 public sealed record UpdateSupplierCommand(
-    Guid Id, string NameAr, string SupplierType, string? Phone, string? Email,
-    string? Address, string? ContactPerson, string? TaxNumber, string? Notes) : ICommand;
+    Guid Id, string NameAr, string? SupplierType, string? Phone, string? Email,
+    string? Address, string? ContactPerson, string? TaxNumber, string? Notes, Guid? SupplierTypeId = null) : ICommand;
 
 public sealed record SetSupplierActiveCommand(Guid Id, bool IsActive) : ICommand;

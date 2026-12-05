@@ -2,6 +2,7 @@ using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
+using Finance.Contracts.Funds;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Lookups;
 using Microsoft.AspNetCore.Builder;
@@ -34,7 +35,7 @@ internal sealed class LookupEndpoints : IEndpoint
         {
             Result<IReadOnlyList<EmployeeLookupItem>> result = await handler.HandleAsync(new GetKitchenEmployeeNamesQuery(ids), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(KitchenPermissions.Kitchens.View);
+        }).RequireAnyPermission(KitchenPermissions.Production.View, KitchenPermissions.Meals.View, KitchenPermissions.Stock.View, KitchenPermissions.Settings.View);
 
         lookups.MapGet("/products", async (
             IQueryHandler<GetProductLookupQuery, IReadOnlyList<ProductLookupItem>> handler, CancellationToken ct,
@@ -42,14 +43,22 @@ internal sealed class LookupEndpoints : IEndpoint
         {
             Result<IReadOnlyList<ProductLookupItem>> result = await handler.HandleAsync(new GetProductLookupQuery(search, ids, take), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(KitchenPermissions.Kitchens.View);
+        }).RequireAnyPermission(KitchenPermissions.Production.View, KitchenPermissions.Meals.View, KitchenPermissions.Stock.View, KitchenPermissions.Settings.View);
 
         lookups.MapGet("/warehouses", async (
             IQueryHandler<GetWarehouseLookupQuery, IReadOnlyList<WarehouseLookupItem>> handler, CancellationToken ct, string? kind = null) =>
         {
             Result<IReadOnlyList<WarehouseLookupItem>> result = await handler.HandleAsync(new GetWarehouseLookupQuery(kind), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(KitchenPermissions.Kitchens.View);
+        }).RequireAnyPermission(KitchenPermissions.Production.View, KitchenPermissions.Meals.View, KitchenPermissions.Stock.View, KitchenPermissions.Settings.View);
+
+        // PNK: a production line picks its own fund; kitchen roles hold no Finance view, so the active
+        // funds (names only, no balances) are re-exposed here under the same gate as the warehouses.
+        lookups.MapGet("/funds", async (IFundDirectory funds, CancellationToken ct) =>
+        {
+            IReadOnlyList<FundRef> rows = await funds.ListAsync(activeOnly: true, ct);
+            return Results.Ok(rows.Select(f => new FundLookupItem(f.Id, f.Code, f.NameAr, f.IsActive)).ToList());
+        }).RequireAnyPermission(KitchenPermissions.Production.View, KitchenPermissions.Meals.View, KitchenPermissions.Stock.View, KitchenPermissions.Settings.View);
 
         lookups.MapGet("/beneficiaries", async (
             IQueryHandler<GetBeneficiaryLookupQuery, IReadOnlyList<BeneficiaryLookupItem>> handler, CancellationToken ct,

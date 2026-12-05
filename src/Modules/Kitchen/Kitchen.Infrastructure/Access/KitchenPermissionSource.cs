@@ -10,17 +10,16 @@ namespace Kitchen.Infrastructure.Access;
 /// is no WBF source to cite.</summary>
 internal sealed class KitchenPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 60; // KST: − Kitchens.AssignStaff/ViewAll/OperateAll (kitchen staff removed). KPC: − MaterialRequests.Create/Reject, − MaterialReturns.Create/Cancel (gated nothing). KPW: − Plans.* (5), − Purchases.Approve. KD-3: + Purchases.Approve/Receive. // KV2-K4: + Destinations.View/Manage; KV2-K8: + MealDistributions.OverrideBatch; KV2-K9: + 15 deletes
+    public int ExpectedCount => 51; // Production without kitchens: − Kitchens.* (4), − Seasons.* (2), − 5 deletes (requests, with effects, closed season, season, kitchen); + Settings.View/Update. KST: − Kitchens.AssignStaff/ViewAll/OperateAll (kitchen staff removed). KPC: − MaterialRequests.Create/Reject, − MaterialReturns.Create/Cancel (gated nothing). KPW: − Plans.* (5), − Purchases.Approve. KD-3: + Purchases.Approve/Receive. // KV2-K4: + Destinations.View/Manage; KV2-K8: + MealDistributions.OverrideBatch; KV2-K9: + 15 deletes
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
-        .. DeclareKitchens(),
+        .. DeclareSettings(),
         .. DeclareMeals(),
         .. DeclareMaterialRequests(),
         .. DeclareDeliveries(),
         .. DeclareStock(),
         .. DeclareMaterialWriteOffs(),
-        .. DeclarePlans(),
         .. DeclareProduction(),
         .. DeclareMealDistributions(),
         .. DeclareMealWaste(),
@@ -28,7 +27,6 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         .. DeclareReports(),
         .. DeclareDashboard(),
         .. DeclareStore(),
-        .. DeclareSeasons(),
         .. DeclareCosting(),
         .. DeclareExtras(),
         .. DeclareDestinations(),
@@ -36,12 +34,10 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         .. DeclareDeletes(),
     ];
 
-    private static IReadOnlyList<PermissionDefinition> DeclareKitchens() =>
+    private static IReadOnlyList<PermissionDefinition> DeclareSettings() =>
     [
-        Def(KitchenPermissions.Kitchens.View, "Kitchens", "View", "عرض المطابخ"),
-        Def(KitchenPermissions.Kitchens.Create, "Kitchens", "Create", "إضافة مطبخ", impliedBy: KitchenPermissions.Kitchens.View),
-        Def(KitchenPermissions.Kitchens.Update, "Kitchens", "Update", "تعديل بيانات المطبخ", impliedBy: KitchenPermissions.Kitchens.View),
-        Def(KitchenPermissions.Kitchens.ChangeStatus, "Kitchens", "ChangeStatus", "تغيير حالة المطبخ", impliedBy: KitchenPermissions.Kitchens.View),
+        Def(KitchenPermissions.Settings.View, "Settings", "View", "عرض إعدادات الإنتاج"),
+        Def(KitchenPermissions.Settings.Update, "Settings", "Update", "تعديل إعدادات الإنتاج", impliedBy: KitchenPermissions.Settings.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareMeals() =>
@@ -77,14 +73,10 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         Def(KitchenPermissions.MaterialWriteOffs.Confirm, "MaterialWriteOffs", "Confirm", "اعتماد إتلاف المواد", isDangerous: true, impliedBy: KitchenPermissions.MaterialWriteOffs.View),
     ];
 
-    private static IReadOnlyList<PermissionDefinition> DeclarePlans() =>
-    [
-    ];
-
     private static IReadOnlyList<PermissionDefinition> DeclareProduction() =>
     [
-        Def(KitchenPermissions.Production.View, "Production", "View", "عرض طلبات وبنود الإنتاج"),
-        Def(KitchenPermissions.Production.Create, "Production", "Create", "إنشاء طلب إنتاج", impliedBy: KitchenPermissions.Production.View),
+        Def(KitchenPermissions.Production.View, "Production", "View", "عرض بنود الإنتاج"),
+        Def(KitchenPermissions.Production.Create, "Production", "Create", "إنشاء بند إنتاج واعتماده", impliedBy: KitchenPermissions.Production.View),
         Def(KitchenPermissions.Production.Produce, "Production", "Produce", "بدء الإنتاج وإنهاؤه وإرجاع المتبقي", isDangerous: true, impliedBy: KitchenPermissions.Production.View),
         Def(KitchenPermissions.Production.Cancel, "Production", "Cancel", "إلغاء بند إنتاج", impliedBy: KitchenPermissions.Production.View),
     ];
@@ -128,12 +120,6 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         Def(KitchenPermissions.Store.Operate, "Store", "Operate", "إدارة مخزن المطبخ", impliedBy: KitchenPermissions.Store.View),
     ];
 
-    private static IReadOnlyList<PermissionDefinition> DeclareSeasons() =>
-    [
-        Def(KitchenPermissions.Seasons.View, "Seasons", "View", "عرض المواسم"),
-        Def(KitchenPermissions.Seasons.Manage, "Seasons", "Manage", "إدارة المواسم", isDangerous: true, impliedBy: KitchenPermissions.Seasons.View),
-    ];
-
     private static IReadOnlyList<PermissionDefinition> DeclareCosting() =>
     [
         // FIX-5: the donation-quote pair is removed; Costing now means "the cost of one meal in a batch".
@@ -158,12 +144,11 @@ internal sealed class KitchenPermissionSource : IPermissionSource
 
     private static IReadOnlyList<PermissionDefinition> DeclarePurchases() =>
     [
-        Def(KitchenPermissions.Purchases.Receive, "Purchases", "Receive", "استلام أمر الشراء في مخزن المطبخ", impliedBy: KitchenPermissions.Stock.View),
+        Def(KitchenPermissions.Purchases.Receive, "Purchases", "Receive", "استلام أمر الشراء في المطبخ", impliedBy: KitchenPermissions.Stock.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareDeletes() =>
     [
-        Def(KitchenPermissions.Delete.Requests, "Requests", "Delete", "حذف طلبات الإنتاج"),
         Def(KitchenPermissions.Delete.Production, "Production", "Delete", "حذف بنود الإنتاج"),
         Def(KitchenPermissions.Delete.Meals, "Meals", "Delete", "حذف الوجبات والوصفات والتصنيفات"),
         Def(KitchenPermissions.Delete.MaterialRequests, "MaterialRequests", "Delete", "حذف طلبات المواد"),
@@ -172,11 +157,7 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         Def(KitchenPermissions.Delete.MealDistributions, "MealDistributions", "Delete", "حذف توزيعات الوجبات"),
         Def(KitchenPermissions.Delete.MealWaste, "MealWaste", "Delete", "حذف دفعات وهالك الوجبات"),
         Def(KitchenPermissions.Delete.Extras, "Extras", "Delete", "حذف المواد الإضافية"),
-        Def(KitchenPermissions.Delete.Masters, "Masters", "Delete", "حذف جهات التوزيع ورعاة الموسم"),
-        Def(KitchenPermissions.Delete.WithEffects, "Delete", "WithEffects", "حذف مع إلغاء مستندات المخزون أو سجلات مُرحّلة", isDangerous: true),
-        Def(KitchenPermissions.Delete.ClosedSeason, "Delete", "ClosedSeason", "الحذف في موسم مغلق", isDangerous: true),
-        Def(KitchenPermissions.Delete.Season, "Delete", "Season", "حذف موسم بكل محتواه", isDangerous: true),
-        Def(KitchenPermissions.Delete.Kitchen, "Delete", "Kitchen", "حذف مطبخ بكل محتواه", isDangerous: true),
+        Def(KitchenPermissions.Delete.Masters, "Masters", "Delete", "حذف جهات التوزيع"),
     ];
 
     private static PermissionDefinition Def(

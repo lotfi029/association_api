@@ -28,12 +28,13 @@ internal sealed class PurchaseOrderReceivedHandler(
 #pragma warning disable AMS0002 // system inbox reaction (see the class doc)
     public async Task HandleAsync(PurchaseOrderReceived @event, CancellationToken ct)
     {
-        if (@event.KitchenId is not { } kitchenId)
+        // PWK (D1): no kitchens - the PO's own material requests decide whether the kitchen cares.
+        if (!await db.MaterialRequests.AnyAsync(r => r.PurchaseOrderId == @event.PurchaseOrderId, ct))
         {
             return;
         }
 
-        await KitchenReadinessLock.AcquireAsync(db, kitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         // KD-2: one PO may serve several material requests (a production request's approval buys for all its lines at once).
         List<MaterialRequest> requests = await db.MaterialRequests
             .Where(r => r.PurchaseOrderId == @event.PurchaseOrderId && r.LineId != null).OrderBy(r => r.Number).ToListAsync(ct);
@@ -56,7 +57,8 @@ internal sealed class PurchaseOrderReceivedHandler(
             .Select(l => l.Id).ToListAsync(ct)];
         List<MaterialRequestLine> rows = await db.MaterialRequestLines.Where(l => requestIds.Contains(l.RequestId)).ToListAsync(ct);
         var byId = requests.ToDictionary(r => r.Id);
-        // The rows that bought each item, in request number order (the last one takes any excess).
+        // The rows that bought each item, in request number order. PNK: each row takes at most what it bought - a surplus stays
+        // in the kitchen store as shared stock (owner plan 2026-12-04: "the need goes to the line, the surplus to the store").
         var buyers = rows.Where(r => r.PurchaseQty > 0)
             .GroupBy(r => r.ItemId)
             .ToDictionary(g => g.Key, g => g.OrderBy(r => byId[r.RequestId].Number).ToList());
@@ -80,14 +82,14 @@ internal sealed class PurchaseOrderReceivedHandler(
 
                 decimal total = item.Sum(l => l.Qty);
                 decimal rate = total > 0 ? item.Sum(l => l.Value) / total : 0;
-                // Fill the rows in order up to what each bought; the last row takes any excess.
+                // Fill the rows in order up to what each bought; any excess stays shared.
                 decimal left = live ? total : 0;
                 Dictionary<MaterialRequestLine, decimal> share = [];
                 for (int i = 0; i < itemRows.Count; i++)
                 {
                     MaterialRequestLine row = itemRows[i];
                     decimal room = Math.Max(0, row.PurchaseQty - filled.GetValueOrDefault(row.Id));
-                    decimal take = i == itemRows.Count - 1 ? left : Math.Min(left, room);
+                    decimal take = Math.Min(left, room);
                     share[row] = take;
                     filled[row.Id] = filled.GetValueOrDefault(row.Id) + take;
                     left -= take;
@@ -108,12 +110,12 @@ internal sealed class PurchaseOrderReceivedHandler(
                     MaterialRequest owner = byId[perLine.First().Key.RequestId];
                     LineMaterialKind kind = diff > 0 ? LineMaterialKind.Received : LineMaterialKind.ReceiptCancelled;
                     db.LineMaterialMovements.Add(LineMaterialMovement.Create(
-                        lineId, kitchenId, item.Key, kind, Math.Abs(diff), Math.Abs(diff) * rate, doc.DocumentId, doc.Number, "PurchaseOrder",
+                        lineId, item.Key, kind, Math.Abs(diff), Math.Abs(diff) * rate, doc.DocumentId, doc.Number, "PurchaseOrder",
                         @event.PurchaseOrderId, now).Value!);
                     if (diff > 0 && (!openLines.Contains(lineId) || owner.Status == MaterialRequestStatus.Cancelled))
                     {
                         db.LineMaterialMovements.Add(LineMaterialMovement.Create(
-                            lineId, kitchenId, item.Key, LineMaterialKind.Released, diff, 0, doc.DocumentId, doc.Number, "PurchaseOrder",
+                            lineId, item.Key, LineMaterialKind.Released, diff, 0, doc.DocumentId, doc.Number, "PurchaseOrder",
                             @event.PurchaseOrderId, now).Value!);
                     }
                 }
@@ -139,7 +141,7 @@ internal sealed class PurchaseOrderReceivedHandler(
                 any: own.Any(r => r.PurchaseReceivedQty > 0 || r.ReceivedQty > 0));
         }
 
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, kitchenId, ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
     }
 #pragma warning restore AMS0002
 }
@@ -152,12 +154,12 @@ internal sealed class PurchaseOrderCancelledHandler(KitchenDbContext db, IKitche
 #pragma warning disable AMS0002 // KV2-RV: system inbox reaction - the PO names its own request (Kitchen non-handler list)
     public async Task HandleAsync(PurchaseOrderCancelled @event, CancellationToken ct)
     {
-        if (@event.KitchenId is not { } kitchenId)
+        if (!await db.MaterialRequests.AnyAsync(r => r.PurchaseOrderId == @event.PurchaseOrderId, ct))
         {
             return;
         }
 
-        await KitchenReadinessLock.AcquireAsync(db, kitchenId, ct);
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         List<MaterialRequest> requests = await db.MaterialRequests
             .Where(r => r.PurchaseOrderId == @event.PurchaseOrderId && r.Status != MaterialRequestStatus.Cancelled).ToListAsync(ct);
         // KV2-RV (16): nothing more comes on this PO - each request is fulfilled as far as its transfer goes (KD-2: a PO may
@@ -170,7 +172,7 @@ internal sealed class PurchaseOrderCancelledHandler(KitchenDbContext db, IKitche
             request.SetFulfilment(complete: transferDone, any: any);
         }
 
-        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, kitchenId, ct);
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
     }
 #pragma warning restore AMS0002
 }
