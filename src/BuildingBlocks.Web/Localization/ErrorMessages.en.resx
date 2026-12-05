@@ -3376,4 +3376,16 @@
   <data name="MealWaste.ReturnExceedsMoved" xml:space="preserve">
     <value>The production line does not have that many servings in warehouses to return.</value>
   </data>
+  <data name="PurchaseOrder.NotSentForApproval" xml:space="preserve">
+    <value>The kitchen has not sent this purchase order for approval yet.</value>
+  </data>
+  <data name="PurchaseOrder.NotKitchenDraft" xml:space="preserve">
+    <value>Only a kitchen purchase order in draft can be sent for approval.</value>
+  </data>
+  <data name="Supply.PurchaseItemInvalid" xml:space="preserve">
+    <value>A purchase item is invalid: check the item, quantity, unit and price.</value>
+  </data>
+  <data name="Supply.PurchaseItemLineInvalid" xml:space="preserve">
+    <value>The production line chosen for an item is not one of this request's lines.</value>
+  </data>
 </root>

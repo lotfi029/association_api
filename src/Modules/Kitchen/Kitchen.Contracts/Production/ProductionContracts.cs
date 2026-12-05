@@ -111,14 +111,20 @@ public sealed record GetSupplyPlanQuery(Guid LineId, Guid? SourceWarehouseId) : 
 /// <summary>D8: «أمر شراء» on approved lines - what each line still has to buy. <c>DestinationWarehouseId</c> null = the kitchen
 /// (the kitchen store); <c>FundId</c> defaults from the destination (kitchen → the first line's fund, a warehouse → its fund);
 /// <c>SupplierId</c> defaults to «الجمعية» (PO-supplier rule). <c>PurchaseOrderId</c> appends to an existing Draft PO of the same
-/// destination. One purchase-only material request per line links it to the PO. 409 <c>Supply.NothingToBuy</c>.</summary>
+/// destination. One purchase-only material request per line links it to the PO. 409 <c>Supply.NothingToBuy</c>.
+/// KL-A3: <c>Items</c>, when sent, replace the computed buys (quantity in any of the item's units, an optional unit price in that unit,
+/// the line it is for - default the first chosen line); <c>Notes</c> go on the PO; <c>SendForApproval</c> sends it to finance at once
+/// (otherwise the draft stays with the kitchen). A PO's creation date is never taken from the caller.</summary>
 public sealed record CreateLinePurchaseOrderCommand(
-    IReadOnlyList<Guid> LineIds, Guid? DestinationWarehouseId, Guid? FundId, Guid? SupplierId, Guid? PurchaseOrderId, DateOnly? RequestedDeliveryDate)
+    IReadOnlyList<Guid> LineIds, Guid? DestinationWarehouseId, Guid? FundId, Guid? SupplierId, Guid? PurchaseOrderId, DateOnly? RequestedDeliveryDate,
+    IReadOnlyList<LinePurchaseItem>? Items = null, string? Notes = null, bool SendForApproval = false)
     : ICommand<RequestPurchaseResult>;
+
+public sealed record LinePurchaseItem(Guid ItemId, decimal Quantity, Guid? UomId = null, decimal? UnitPrice = null, Guid? LineId = null);
 
 public sealed record CreateLinePurchaseOrderRequest(
     IReadOnlyList<Guid>? LineIds = null, Guid? DestinationWarehouseId = null, Guid? FundId = null, Guid? SupplierId = null, Guid? PurchaseOrderId = null,
-    DateOnly? RequestedDeliveryDate = null);
+    DateOnly? RequestedDeliveryDate = null, IReadOnlyList<LinePurchaseItem>? Items = null, string? Notes = null, bool SendForApproval = false);
 
 public sealed record RequestPurchaseLine(Guid LineId, string LineNumber, Guid ItemId, decimal Quantity);
 

@@ -33,5 +33,11 @@ internal static class PurchaseOrderErrors
     public static readonly Error VendorRequired = Error.Conflict("PurchaseOrder.VendorRequired", "Choose an active vendor before the kitchen approval.");
     public static readonly Error KitchenApprovalRequired = Error.Conflict("PurchaseOrder.KitchenApprovalRequired", "The kitchen manager must approve this purchase order before the finance approval.");
     public static readonly Error FinanceApprovalRequired = Error.Forbidden("PurchaseOrder.FinanceApprovalRequired", "Only a finance approver can approve and send a purchase order.");
+    /// <summary>KL-A3 (Q4): finance can't send a kitchen order the kitchen hasn't sent for approval yet.</summary>
+    public static readonly Error NotSentForApproval = Error.Conflict("PurchaseOrder.NotSentForApproval", "The kitchen has not sent this purchase order for approval yet.");
+
+    /// <summary>KL-A3: only a kitchen-raised Draft order is sent for approval.</summary>
+    public static readonly Error NotKitchenDraft = Error.Conflict("PurchaseOrder.NotKitchenDraft", "Only a kitchen purchase order that is still a draft can be sent for approval.");
+
     public static readonly Error SameApprover = Error.Conflict("PurchaseOrder.SameApprover", "The person who made the purchase order cannot also approve it.");
 }

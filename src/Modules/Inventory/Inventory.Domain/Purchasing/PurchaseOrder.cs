@@ -82,6 +82,27 @@ internal sealed class PurchaseOrder : Entity, IAuditable
     /// finance approval (the send).</summary>
     public bool IsKitchenRaised => Source != PurchaseOrderSource.Manual;
 
+    /// <summary>KL-A3 (Q4): when the kitchen sent its Draft order to finance («أُرسل للاعتماد»). A kitchen-raised Draft stays with
+    /// the kitchen (editable, not in finance's waiting list) until then; a manual order needs no mark.</summary>
+    public DateTime? SentForApprovalAtUtc { get; private set; }
+    public Guid? SentForApprovalByEmployeeId { get; private set; }
+
+    /// <summary>KL-A3: waiting for finance's send - a manual Draft, or a kitchen-raised Draft that was sent for approval.</summary>
+    public bool AwaitsFinance => Status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.KitchenApproved
+        && (!IsKitchenRaised || SentForApprovalAtUtc is not null);
+
+    /// <summary>Draft only - the handler checks the status first. A second call keeps the first mark.</summary>
+    public void MarkSentForApproval(Guid? employeeId, DateTime nowUtc)
+    {
+        if (SentForApprovalAtUtc is not null)
+        {
+            return;
+        }
+
+        SentForApprovalAtUtc = nowUtc;
+        SentForApprovalByEmployeeId = employeeId;
+    }
+
     public bool IsOpen => Status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.KitchenApproved
         or PurchaseOrderStatus.Sent or PurchaseOrderStatus.PartiallyReceived;
 

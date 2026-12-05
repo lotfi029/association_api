@@ -59,12 +59,18 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
                 ? PurchaseOrder.Create(
                     @event.PurchaseOrderId, number, @event.StoreWarehouseId, @event.SupplierId, PurchaseOrderSource.KitchenRequest,
                     PurchaseOrder.KitchenRequestRefType, requestId, @event.ProductionRequestNumber, $"شراء مطبخ لطلب الإنتاج {@event.ProductionRequestNumber}", @event.RequestedByEmployeeId)
-                : PurchaseOrder.Create(
-                    @event.PurchaseOrderId, number, @event.StoreWarehouseId, null, PurchaseOrderSource.KitchenLine,
-                    PurchaseOrder.KitchenLineRefType, @event.ProductionLineId, @event.ProductionLineNumber, $"شراء مطبخ لبند {@event.ProductionLineNumber}", null))
+                : PurchaseOrder.Create( // KL-A3: the supplier and the notes the kitchen chose
+                    @event.PurchaseOrderId, number, @event.StoreWarehouseId, @event.SupplierId, PurchaseOrderSource.KitchenLine,
+                    PurchaseOrder.KitchenLineRefType, @event.ProductionLineId, @event.ProductionLineNumber,
+                    @event.Notes ?? (@event.ProductionLineNumber is null ? "شراء مطبخ" : $"شراء مطبخ لبند {@event.ProductionLineNumber}"), @event.RequestedByEmployeeId))
             .ValueOrThrow();
         order.SetFund(@event.FundId); // D8: the fund chosen on the line's PO
         order.SetRequestedDeliveryDate(@event.RequestedDeliveryDate);
+        if (@event.SendForApproval == true)
+        {
+            order.MarkSentForApproval(@event.RequestedByEmployeeId, @event.OccurredAtUtc.UtcDateTime); // KL-A3 (Q4)
+        }
+
         db.PurchaseOrders.Add(order);
         foreach (KitchenPurchaseRequestedLine l in lines)
         {
@@ -105,6 +111,11 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
         if (@event.SupplierId is { } supplierId && order.SupplierId is null)
         {
             order.UpdateHeader(order.WarehouseId, supplierId, order.Notes);
+        }
+
+        if (@event.SendForApproval == true)
+        {
+            order.MarkSentForApproval(@event.RequestedByEmployeeId, @event.OccurredAtUtc.UtcDateTime); // KL-A3 (Q4)
         }
 
         order.MarkLinesChanged();

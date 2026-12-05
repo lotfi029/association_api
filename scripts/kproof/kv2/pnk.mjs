@@ -104,6 +104,7 @@ export default async function pnk(admin) {
     const chickenLine = draft.lines.find((x) => x.productId === i.chicken);
     ok(chickenLine, 'the PO names the chicken');
     await api('PUT', `/api/inventory/purchase-orders/lines/${chickenLine.id}`, admin, { lineId: chickenLine.id, quantity: Number(chickenLine.quantity) + 1, notes: null });
+    await api('PUT', `/api/inventory/purchase-orders/${poId}/send-for-approval`, admin, {}, [204]); // KL-A3
     await api('PUT', `/api/inventory/purchase-orders/${poId}/send`, admin, {}, [200, 204]);
     const detail = await api('GET', `/api/inventory/purchase-orders/${poId}`, admin);
     const chickenBefore = qty(i.chicken, w.store);

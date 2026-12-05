@@ -84,12 +84,12 @@ internal sealed class ProductionEndpoints : IEndpoint
         k.MapPost("/production-lines/purchase-order", async (CreateLinePurchaseOrderRequest r,
             ICommandHandler<CreateLinePurchaseOrderCommand, RequestPurchaseResult> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new CreateLinePurchaseOrderCommand(r.LineIds ?? [], r.DestinationWarehouseId, r.FundId, r.SupplierId, r.PurchaseOrderId,
-                r.RequestedDeliveryDate), ct)).Match(Results.Ok, p => p.ToProblem()))
+                r.RequestedDeliveryDate, r.Items, r.Notes, r.SendForApproval), ct)).Match(Results.Ok, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.MaterialRequests.Submit);
         k.MapPost("/production-lines/{id:guid}/purchase-order", async (Guid id, CreateLinePurchaseOrderRequest r,
             ICommandHandler<CreateLinePurchaseOrderCommand, RequestPurchaseResult> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new CreateLinePurchaseOrderCommand([id], r.DestinationWarehouseId, r.FundId, r.SupplierId, r.PurchaseOrderId,
-                r.RequestedDeliveryDate), ct)).Match(Results.Ok, p => p.ToProblem()))
+                r.RequestedDeliveryDate, r.Items, r.Notes, r.SendForApproval), ct)).Match(Results.Ok, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.MaterialRequests.Submit);
 
         // KOC: the other costs of one production line (labour, gas, ...), paid from the line's fund.

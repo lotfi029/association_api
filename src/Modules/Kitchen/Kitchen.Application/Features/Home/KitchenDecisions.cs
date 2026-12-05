@@ -117,7 +117,7 @@ internal sealed class GetKitchenDecisionsHandler(
             $"LineMissingMaterials:{l.Id}:{l.PlannedDate:yyyyMMdd}", l.Id, l.Number, ["buy", "openLine"]), l.ApprovedAtUtc ?? l.CreatedAtUtc));
     }
 
-    /// <summary>The kitchen's open purchase orders (into its store or raised by it, however made): a Draft waits for finance (shown to readers of
+    /// <summary>The kitchen's open purchase orders (into its store or raised by it, however made): a Draft sent for approval waits for finance (shown to readers of
     /// production, Warning after 2 days), a Sent / PartiallyReceived one waits to be received (shown to who receives).</summary>
     private async Task<IEnumerable<Row>> PurchaseOrdersAsync(Guid? kitchen, DateTime now, bool view, bool receive, CancellationToken ct)
     {
@@ -126,8 +126,9 @@ internal sealed class GetKitchenDecisionsHandler(
         foreach (PurchaseOrderRef po in open.Where(p => kitchen == null || p.WarehouseId == kitchen))
         {
             DateTime created = po.CreatedAtUtc ?? now;
-            if (view && po.Status is "Draft" or "KitchenApproved")
+            if (view && po.AwaitsFinance) // KL-A3 (Q4): a kitchen draft waits for finance only once the kitchen sent it
             {
+                created = po.SentForApprovalAtUtc ?? created;
                 int days = Math.Max(0, (int)(now - created).TotalDays);
                 rows.Add(new Row(new KitchenDecision(
                     "PoAwaitingFinance", days >= FinanceWaitDays ? "Warning" : "Info", KitchenLabels.DecisionPoFinanceTitle,

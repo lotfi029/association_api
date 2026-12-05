@@ -23,19 +23,19 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
 
         orders.MapGet("/", async (
             IQueryHandler<GetPurchaseOrdersQuery, IReadOnlyList<PurchaseOrderSummary>> handler, HttpContext http, CancellationToken ct,
-            string? status = null, Guid? warehouseId = null, string? kind = null, Guid? supplierId = null, string? source = null, int? page = null, int? pageSize = null) =>
+            string? status = null, Guid? warehouseId = null, string? kind = null, Guid? supplierId = null, string? source = null, int? page = null, int? pageSize = null, bool? awaitsFinance = null) =>
         {
             Result<IReadOnlyList<PurchaseOrderSummary>> result = await handler.HandleAsync(
-                new GetPurchaseOrdersQuery(status, warehouseId, kind, supplierId, source, page, pageSize), ct);
+                new GetPurchaseOrdersQuery(status, warehouseId, kind, supplierId, source, page, pageSize, awaitsFinance), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
-        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, InventoryPermissions.PurchaseOrders.FinanceApprove, KitchenPermissions.Purchases.Receive);
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, InventoryPermissions.PurchaseOrders.FinanceApprove, KitchenPermissions.Purchases.Receive, KitchenPermissions.MaterialRequests.Submit);
 
         orders.MapGet("/{id:guid}", async (
             Guid id, IQueryHandler<GetPurchaseOrderQuery, PurchaseOrderDetail> handler, CancellationToken ct) =>
         {
             Result<PurchaseOrderDetail> result = await handler.HandleAsync(new GetPurchaseOrderQuery(id), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, InventoryPermissions.PurchaseOrders.FinanceApprove, KitchenPermissions.Purchases.Receive);
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, InventoryPermissions.PurchaseOrders.FinanceApprove, KitchenPermissions.Purchases.Receive, KitchenPermissions.MaterialRequests.Submit);
 
         orders.MapPost("/", async (
             CreatePurchaseOrderCommand command, ICommandHandler<CreatePurchaseOrderCommand, Guid> handler, CancellationToken ct) =>
@@ -49,28 +49,36 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
         {
             Result result = await handler.HandleAsync(new UpdatePurchaseOrderHeaderCommand(id, request.WarehouseId, request.SupplierId, request.Notes), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.PurchaseOrders.Manage);
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.Manage, KitchenPermissions.MaterialRequests.Submit); // KL-A3: the kitchen edits its unsent drafts
 
         orders.MapPost("/{id:guid}/lines", async (
             Guid id, LineRequest request, ICommandHandler<AddPurchaseOrderLineCommand, Guid> handler, CancellationToken ct) =>
         {
             Result<Guid> result = await handler.HandleAsync(new AddPurchaseOrderLineCommand(id, request.ProductId, request.Quantity, request.Notes, request.UomId), ct);
             return result.Match(lineId => Results.Created($"/api/inventory/purchase-orders/{id}", new { id = lineId }), r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.PurchaseOrders.Manage);
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.Manage, KitchenPermissions.MaterialRequests.Submit); // KL-A3: the kitchen edits its unsent drafts
 
         orders.MapPut("/lines/{lineId:guid}", async (
             Guid lineId, LineUpdateRequest request, ICommandHandler<UpdatePurchaseOrderLineCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new UpdatePurchaseOrderLineCommand(lineId, request.Quantity, request.Notes), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.PurchaseOrders.Manage);
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.Manage, KitchenPermissions.MaterialRequests.Submit); // KL-A3: the kitchen edits its unsent drafts
 
         orders.MapDelete("/lines/{lineId:guid}", async (
             Guid lineId, ICommandHandler<RemovePurchaseOrderLineCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new RemovePurchaseOrderLineCommand(lineId), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.PurchaseOrders.Manage);
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.Manage, KitchenPermissions.MaterialRequests.Submit); // KL-A3: the kitchen edits its unsent drafts
+
+        // KL-A3 (Q4): the kitchen sends its own draft to finance; until then finance can't send it.
+        orders.MapPut("/{id:guid}/send-for-approval", async (
+            Guid id, ICommandHandler<SendPurchaseOrderForApprovalCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new SendPurchaseOrderForApprovalCommand(id), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.Manage, KitchenPermissions.MaterialRequests.Submit);
 
         orders.MapPut("/{id:guid}/send", async (
             Guid id, ICommandHandler<SendPurchaseOrderCommand> handler, CancellationToken ct) =>

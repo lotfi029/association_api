@@ -72,7 +72,9 @@ internal sealed class GetPurchaseOrdersHandler(
         // KPW: the finance approver sends every order, so it sees every order (org-wide).
         IQueryable<PurchaseOrder> orders = currentUser.HasPermission(InventoryPermissions.PurchaseOrders.FinanceApprove)
             ? db.PurchaseOrders
-            : scoped;
+            : KitchenPurchaseOrderAccess.KitchenSees(currentUser) // KL-A3: the kitchen also sees the orders it raised
+                ? scoped.Union(db.PurchaseOrders.Where(p => p.Source != PurchaseOrderSource.Manual))
+                : scoped;
         if (query.WarehouseId is { } warehouseId)
         {
             orders = orders.Where(p => p.WarehouseId == warehouseId);
@@ -97,6 +99,16 @@ internal sealed class GetPurchaseOrdersHandler(
             orders = orders.Where(p => p.SupplierId == supplierId);
         }
 
+        // KL-A3 (Q4): finance's waiting list - a manual Draft, or a kitchen Draft the kitchen has sent for approval.
+        if (query.AwaitsFinance is { } awaits)
+        {
+            orders = awaits
+                ? orders.Where(p => (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.KitchenApproved)
+                    && (p.Source == PurchaseOrderSource.Manual || p.SentForApprovalAtUtc != null))
+                : orders.Where(p => !((p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.KitchenApproved)
+                    && (p.Source == PurchaseOrderSource.Manual || p.SentForApprovalAtUtc != null)));
+        }
+
         var rows = await orders
             .OrderByDescending(p => p.Number).ThenBy(p => p.Id)
             .Select(p => new
@@ -109,6 +121,7 @@ internal sealed class GetPurchaseOrdersHandler(
                 p.Status,
                 p.FundId,
                 p.CreatedAtUtc,
+                p.SentForApprovalAtUtc,
                 WarehouseNameAr = db.Warehouses.Where(w => w.Id == p.WarehouseId).Select(w => w.NameAr).FirstOrDefault(),
                 ToKitchen = db.Warehouses.Any(w => w.Id == p.WarehouseId && w.IsKitchenStore),
                 WarehouseFundId = db.Warehouses.Where(w => w.Id == p.WarehouseId).Select(w => w.FundId).FirstOrDefault(),
@@ -124,7 +137,9 @@ internal sealed class GetPurchaseOrdersHandler(
             .. rows.Select(r => new PurchaseOrderSummary(
                 r.Id, r.Number, r.WarehouseId, r.WarehouseNameAr, r.FundId ?? r.WarehouseFundId, r.SupplierId,
                 r.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, r.Source.ToString(), r.Status.ToString(),
-                r.LineCount, r.Ordered, r.Received, r.CreatedAtUtc, r.ToKitchen)),
+                r.LineCount, r.Ordered, r.Received, r.CreatedAtUtc, r.ToKitchen, r.SentForApprovalAtUtc,
+                r.Status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.KitchenApproved
+                    && (r.Source == PurchaseOrderSource.Manual || r.SentForApprovalAtUtc != null))),
         ];
 
         return Result.Success<IReadOnlyList<PurchaseOrderSummary>>(new PagedList<PurchaseOrderSummary>(items, rows.TotalCount));
@@ -144,7 +159,8 @@ internal sealed class GetPurchaseOrderHandler(
         }
 
         Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, order.WarehouseId, ct);
-        bool financeSees = currentUser.HasPermission(InventoryPermissions.PurchaseOrders.FinanceApprove); // KPW: finance sends every order
+        bool financeSees = currentUser.HasPermission(InventoryPermissions.PurchaseOrders.FinanceApprove) // KPW: finance sends every order
+            || order.IsKitchenRaised && KitchenPurchaseOrderAccess.KitchenSees(currentUser); // KL-A3: the kitchen sees what it raised
         if (scope.IsFailure && !financeSees)
         {
             return Result.Failure<PurchaseOrderDetail>(PurchaseOrderErrors.NotFound);
@@ -164,7 +180,8 @@ internal sealed class GetPurchaseOrderHandler(
             order.Id, order.Number, order.WarehouseId, warehouse.NameAr, order.FundId ?? warehouse.FundId, order.SupplierId,
             order.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, order.Source.ToString(), order.Status.ToString(),
             order.Notes, order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines, warehouse.IsKitchenStore, order.KitchenLineId,
-            order.KitchenLineId is null ? null : order.ExternalRefNumber, order.RequestedDeliveryDate, order.SentByEmployeeId));
+            order.KitchenLineId is null ? null : order.ExternalRefNumber, order.RequestedDeliveryDate, order.SentByEmployeeId,
+            order.SentForApprovalAtUtc, order.SentForApprovalByEmployeeId, order.AwaitsFinance, order.IsKitchenRaised));
     }
 }
 
@@ -243,7 +260,9 @@ internal sealed class UpdatePurchaseOrderHeaderHandler(
             return Result.Failure(PurchaseOrderErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
+        Result scope = KitchenPurchaseOrderAccess.KitchenMayEdit(currentUser, order) // KL-A3: the kitchen edits its own unsent Draft
+            ? Result.Success()
+            : await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
         if (scope.IsFailure)
         {
             return scope;
@@ -315,7 +334,9 @@ internal sealed class AddPurchaseOrderLineHandler(InventoryDbContext db, IWareho
             return Result.Failure<Guid>(PurchaseOrderErrors.NotFound);
         }
 
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
+        Result scope = KitchenPurchaseOrderAccess.KitchenMayEdit(currentUser, order) // KL-A3: the kitchen edits its own unsent Draft
+            ? Result.Success()
+            : await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
         if (scope.IsFailure)
         {
             return Result.Failure<Guid>(scope.Error);
@@ -396,7 +417,9 @@ internal sealed class UpdatePurchaseOrderLineHandler(InventoryDbContext db, IWar
         }
 
         PurchaseOrder order = await db.PurchaseOrders.FirstAsync(p => p.Id == line.PurchaseOrderId, ct);
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
+        Result scope = KitchenPurchaseOrderAccess.KitchenMayEdit(currentUser, order) // KL-A3: the kitchen edits its own unsent Draft
+            ? Result.Success()
+            : await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
         if (scope.IsFailure)
         {
             return scope;
@@ -444,7 +467,9 @@ internal sealed class RemovePurchaseOrderLineHandler(InventoryDbContext db, IWar
         }
 
         PurchaseOrder order = await db.PurchaseOrders.FirstAsync(p => p.Id == line.PurchaseOrderId, ct);
-        Result scope = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
+        Result scope = KitchenPurchaseOrderAccess.KitchenMayEdit(currentUser, order) // KL-A3: the kitchen edits its own unsent Draft
+            ? Result.Success()
+            : await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
         if (scope.IsFailure)
         {
             return scope;
@@ -498,6 +523,12 @@ internal sealed class SendPurchaseOrderHandler(
             return Result.Failure(PurchaseOrderErrors.NotEditable);
         }
 
+        // KL-A3 (Q4): a kitchen Draft reaches finance only once the kitchen sends it for approval.
+        if (order.IsKitchenRaised && order.SentForApprovalAtUtc is null)
+        {
+            return Result.Failure(PurchaseOrderErrors.NotSentForApproval);
+        }
+
         var me = Guid.Parse(currentUser.UserId!);
         if (order.CreatedByEmployeeId == me && !currentUser.HasPermission(IdentityPermissions.Roles.AssignPermissions))
         {
@@ -524,6 +555,65 @@ internal sealed class SendPurchaseOrderHandler(
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
+}
+
+internal sealed class SendPurchaseOrderForApprovalValidator : AbstractValidator<SendPurchaseOrderForApprovalCommand>
+{
+    public SendPurchaseOrderForApprovalValidator() => RuleFor(c => c.Id).NotEmpty();
+}
+
+/// <summary>
+/// KL-A3 (Q4): «إرسال للاعتماد» - the kitchen hands its Draft order to finance. A kitchen-raised Draft only (409
+/// <c>NotKitchenDraft</c>); a repeat keeps the first mark. Who: a holder of <c>Kitchen.MaterialRequests.Submit</c> (every
+/// kitchen order - the kitchen has no warehouse scope), or <c>PurchaseOrders.Manage</c> within the order's warehouse scope.
+/// </summary>
+internal sealed class SendPurchaseOrderForApprovalHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider)
+    : ICommandHandler<SendPurchaseOrderForApprovalCommand>
+{
+    public async Task<Result> HandleAsync(SendPurchaseOrderForApprovalCommand command, CancellationToken ct = default)
+    {
+        PurchaseOrder? order = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == command.Id, ct);
+        if (order is null)
+        {
+            return Result.Failure(PurchaseOrderErrors.NotFound);
+        }
+
+        Result access = currentUser.HasPermission(KitchenPermissions.MaterialRequests.Submit) && order.IsKitchenRaised
+            ? Result.Success() // KL-A3: the kitchen sends what it raised
+            : await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouseContext, currentUser, order.WarehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
+        if (access.IsFailure)
+        {
+            return access;
+        }
+
+        if (!order.IsKitchenRaised || order.Status != PurchaseOrderStatus.Draft)
+        {
+            return Result.Failure(PurchaseOrderErrors.NotKitchenDraft);
+        }
+
+        if (!await db.PurchaseOrderLines.AnyAsync(l => l.PurchaseOrderId == order.Id, ct))
+        {
+            return Result.Failure(PurchaseOrderErrors.NoLines);
+        }
+
+        order.MarkSentForApproval(Guid.TryParse(currentUser.UserId, out Guid me) ? me : null, timeProvider.GetUtcNow().UtcDateTime);
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+/// <summary>KL-A3: who may work on a Draft order. The kitchen (<c>Kitchen.MaterialRequests.Submit</c>) edits its own
+/// kitchen-raised Draft while it is not yet sent for approval, wherever it is delivered (the kitchen has no warehouse scope);
+/// anyone else needs <c>PurchaseOrders.Manage</c> within the order's warehouse scope (the old rule).</summary>
+internal static class KitchenPurchaseOrderAccess
+{
+    public static bool KitchenSees(ICurrentUser currentUser) =>
+        currentUser.HasPermission(KitchenPermissions.MaterialRequests.Submit) || currentUser.HasPermission(KitchenPermissions.Purchases.Receive);
+
+    public static bool KitchenMayEdit(ICurrentUser currentUser, PurchaseOrder order) =>
+        currentUser.HasPermission(KitchenPermissions.MaterialRequests.Submit) && order.IsKitchenRaised
+        && order.Status == PurchaseOrderStatus.Draft && order.SentForApprovalAtUtc is null;
 }
 
 internal sealed class CancelPurchaseOrderValidator : AbstractValidator<CancelPurchaseOrderCommand>

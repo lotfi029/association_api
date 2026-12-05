@@ -3388,4 +3388,16 @@
   <data name="MealWaste.ReturnExceedsMoved" xml:space="preserve">
     <value>لا يوجد لدى بند الإنتاج هذا العدد من الحصص في المخازن لإرجاعه.</value>
   </data>
+  <data name="PurchaseOrder.NotSentForApproval" xml:space="preserve">
+    <value>لم يُرسل المطبخ أمر الشراء للاعتماد بعد.</value>
+  </data>
+  <data name="PurchaseOrder.NotKitchenDraft" xml:space="preserve">
+    <value>يُرسل للاعتماد أمر شراء المطبخ وهو مسودة فقط.</value>
+  </data>
+  <data name="Supply.PurchaseItemInvalid" xml:space="preserve">
+    <value>صنف الشراء غير صالح: تأكد من الصنف والكمية والوحدة والسعر.</value>
+  </data>
+  <data name="Supply.PurchaseItemLineInvalid" xml:space="preserve">
+    <value>بند الإنتاج المختار للصنف ليس من بنود هذا الطلب.</value>
+  </data>
 </root>

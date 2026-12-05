@@ -86,6 +86,9 @@ internal static class SupplyErrors
         "Supply.PurchaseOrderNotDraft", "Lines can be added only to a draft purchase order into this kitchen's store.");
     public static readonly Error SupplierInvalid = Error.Conflict("Supply.SupplierInvalid", "Choose an active supplier.");
     public static readonly Error LineNotPurchasable = Error.Conflict("Supply.LineNotPurchasable", "Only an approved line waiting for materials can be bought for.");
+    public static readonly Error PurchaseItemInvalid = Error.BadRequest(
+        "Supply.PurchaseItemInvalid", "An item on the purchase order is missing or inactive, its unit can't be converted, or its quantity is not above zero.");
+    public static readonly Error PurchaseItemLineInvalid = Error.BadRequest("Supply.PurchaseItemLineInvalid", "An item names a production line that isn't one of the chosen lines.");
     public static readonly Error PurchaseFileTooLarge = Error.BadRequest("Supply.PurchaseFileTooLarge", "The receipt file is larger than 10 MB.");
 }
 

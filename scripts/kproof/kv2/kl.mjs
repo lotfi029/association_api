@@ -5,6 +5,7 @@
 import { suite } from '../proofs/lib.mjs';
 import { addDays, api, eq, ok, opening, sql1 } from './kv2lib.mjs';
 import { pnkWorld } from './pnk.mjs';
+import { unit } from '../inv3/inv3lib.mjs';
 
 const newLine = (admin, mealId, servings, extra = {}) => api('POST', '/api/kitchen/production-lines', admin, {
   mealId, servings, plannedDate: addDays(1), recipeVersionId: null, sponsorSupplierId: null, fundId: null, warehouseId: null, nameAr: null, ...extra,
@@ -45,6 +46,49 @@ export default async function kl(admin) {
     ok(card.materials.every((x) => x.unitNameAr && x.status), 'every material has its unit and status');
     ok(Array.isArray(card.cost.parts) && card.cost.parts.length === 3, 'the cost has three parts (recipe, extras, other)');
     ok(card.cost.currentCost !== null, 'the current cost is given');
+  });
+
+  await s.proof('KL.3', 'the line PO request: chosen items in their own unit, a supplier and notes; the kitchen sends the draft for approval before finance can send it', async () => {
+    const vendor = (await api('POST', '/api/suppliers', admin, {
+      nameAr: `KPROOF KL مورد ${w.t}`, supplierType: null, phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF KL',
+      supplierTypeId: '019ae000-0000-7000-8000-000000005701',
+    }, [201])).id;
+    const box = await unit(admin, `كرتونة KL ${w.t}`, `KLB${w.t}`.slice(0, 10), false);
+    await api('POST', `/api/inventory/items/${i.oil}/uoms`, admin, { uomId: box, factor: 10 }, [200, 201, 204]);
+    const id = lineId(await newLine(admin, m.lentilSoup.id, 10, { fundId: w.general, warehouseId: w.empty }));
+    await api('POST', `/api/kitchen/production-lines/${id}/approve`, admin, {});
+    const waitPo = async (poId) => { for (let k = 0; k < 40 && sql1(`select count(*) from inv."PurchaseOrders" where "Id"='${poId}'`) === '0'; k++) await new Promise((r) => setTimeout(r, 500)); };
+
+    // an item the kitchen picks, in boxes of 10 stock units, with a price per box
+    const r = await api('POST', `/api/kitchen/production-lines/${id}/purchase-order`, admin, {
+      supplierId: vendor, notes: 'KPROOF KL طلب شراء', sendForApproval: false,
+      items: [{ itemId: i.oil, quantity: 2, uomId: box, unitPrice: 50, lineId: null }],
+    });
+    await waitPo(r.purchaseOrderId);
+    const po = await api('GET', `/api/inventory/purchase-orders/${r.purchaseOrderId}`, admin);
+    eq(po.supplierId, vendor, 'the chosen supplier is on the PO');
+    eq(po.notes, 'KPROOF KL طلب شراء', 'the notes reach the PO');
+    const oil = po.lines.find((x) => x.productId === i.oil);
+    eq(Number(oil.quantity), 20, '2 boxes = 20 stock units');
+    eq(Number(oil.estimatedUnitCost), 5, 'price per stock unit = 50 ÷ 10');
+    eq(po.sentForApprovalAtUtc ?? null, null, 'not sent yet');
+    eq(po.awaitsFinance, false, 'a kitchen draft not sent does not wait for finance');
+    const waiting = await api('GET', '/api/inventory/purchase-orders?awaitsFinance=true&pageSize=500', admin);
+    ok(!(waiting.items ?? waiting).some((x) => x.id === r.purchaseOrderId), 'not in finance\'s waiting list');
+    await api('PUT', `/api/inventory/purchase-orders/${r.purchaseOrderId}/send`, admin, {}, [409]);
+    await api('PUT', `/api/inventory/purchase-orders/${r.purchaseOrderId}/send-for-approval`, admin, {}, [204]);
+    const waiting2 = await api('GET', '/api/inventory/purchase-orders?awaitsFinance=true&pageSize=500', admin);
+    ok((waiting2.items ?? waiting2).some((x) => x.id === r.purchaseOrderId), 'in finance\'s waiting list once sent');
+    await api('PUT', `/api/inventory/purchase-orders/${r.purchaseOrderId}/send`, admin, {}, [200, 204]);
+    eq(sql1(`select "Status" from inv."PurchaseOrders" where "Id"='${r.purchaseOrderId}'`), '2', 'finance sent it');
+
+    // sendForApproval: true marks it at once; a bad item is refused
+    const r2 = await api('POST', `/api/kitchen/production-lines/${id}/purchase-order`, admin, {
+      supplierId: null, notes: null, sendForApproval: true, items: [{ itemId: i.onion, quantity: 3, uomId: null, unitPrice: null, lineId: id }],
+    });
+    await waitPo(r2.purchaseOrderId);
+    ok(sql1(`select "SentForApprovalAtUtc" is not null from inv."PurchaseOrders" where "Id"='${r2.purchaseOrderId}'`) === 't', 'marked sent at once');
+    await api('POST', `/api/kitchen/production-lines/${id}/purchase-order`, admin, { items: [{ itemId: i.onion, quantity: 0, uomId: null, unitPrice: null, lineId: null }] }, [400]);
   });
 
   return s.results;

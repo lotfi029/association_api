@@ -1628,6 +1628,12 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("SentByEmployeeId")
                         .HasColumnType("uuid");
 
+                    b.Property<DateTime?>("SentForApprovalAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("SentForApprovalByEmployeeId")
+                        .HasColumnType("uuid");
+
                     b.Property<byte>("Source")
                         .HasColumnType("smallint");
 
