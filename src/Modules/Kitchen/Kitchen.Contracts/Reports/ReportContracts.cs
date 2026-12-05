@@ -115,7 +115,7 @@ public sealed record KitchenDashboardLineCount(string Status, int Count);
 public sealed record KitchenDashboard(
     Guid? WarehouseId, IReadOnlyList<KitchenDashboardLineCount> LinesByStatus, int ProducedToday, int ProducedLast30Days, int PlannedLast30Days,
     int ServingsOnHand, int BatchesExpiringIn24h, int ExpiredServingsOnHand, int OpenMaterialRequests, int TransfersToReceive,
-    int DistributionsOpen, int PendingExtras, decimal? CostLast30Days, decimal? CostPerServingLast30Days,
+    int DistributionsOpen, decimal? CostLast30Days, decimal? CostPerServingLast30Days,
     int PlannedServingsToday = 0, int DistributedServingsToday = 0);
 
 public sealed record GetKitchenDashboardQuery(Guid? WarehouseId) : IQuery<KitchenDashboard>;

@@ -18,14 +18,15 @@ namespace Kitchen.Application.Features.Extras;
 
 internal sealed class CancelProductionExtraValidator : AbstractValidator<CancelProductionExtraCommand>
 {
-    public CancelProductionExtraValidator() => RuleFor(c => c.Reason).NotEmpty().WithMessage("سبب الإلغاء مطلوب.").MaximumLength(500);
+    public CancelProductionExtraValidator() => RuleFor(c => c.Reason).MaximumLength(500);
 }
 
-/// <summary>Cancel a pending or approved extra while its line has not run (409 <c>Extra.AlreadyInUse</c> after a run). An approved
-/// one's extra ingredient row is removed (a recorded BR-007 exception: a configuration row of an unproduced line, the K4
-/// draft-recipe precedent); readiness runs. Lock order: kitchen row → readiness lock → writes.</summary>
+/// <summary>Plan A1 (Q3): «حذف من البند» while the line has not produced the extra (409 <c>Extra.AlreadyProduced</c> after). Its extra
+/// ingredient row is removed (a recorded BR-007 exception: a configuration row of an unproduced line, the K4 draft-recipe
+/// precedent); what the line held for it beyond its other needs goes back to the store's shared stock; readiness runs.
+/// Lock order: kitchen row → readiness lock → writes.</summary>
 internal sealed class CancelProductionExtraHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders)
+    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, TimeProvider time)
     : ICommandHandler<CancelProductionExtraCommand>
 {
     public async Task<Result> HandleAsync(CancelProductionExtraCommand command, CancellationToken ct = default)
@@ -36,15 +37,19 @@ internal sealed class CancelProductionExtraHandler(
             return ExtraErrors.NotFound;
         }
 
-
         await KitchenReadinessLock.AcquireAsync(db, ct);
         ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == extra.ProductionLineId, ct);
-        if (extra.Status == ExtraStatus.Approved && line is { RunCount: > 0 })
+        if (line is null)
         {
-            return ExtraErrors.AlreadyInUse;
+            return LineErrors.NotFound;
         }
 
-        Result cancelled = extra.Cancel(command.Reason ?? string.Empty, bySystem: false);
+        if (extra.IsOpen && ExtraRules.Produced(line))
+        {
+            return ExtraErrors.AlreadyProduced;
+        }
+
+        Result cancelled = extra.Cancel(command.Reason, bySystem: false);
         if (cancelled.IsFailure)
         {
             return cancelled;
@@ -55,6 +60,8 @@ internal sealed class CancelProductionExtraHandler(
             await db.ProductionLineIngredients.Where(i => i.Id == rowId).ExecuteDeleteAsync(ct);
         }
 
+        await db.SaveChangesAsync(ct);
+        await ExtraRules.ReleaseSurplusAsync(db, stock, line, extra.ProductId, extra.Id, time.GetUtcNow().UtcDateTime, ct);
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);

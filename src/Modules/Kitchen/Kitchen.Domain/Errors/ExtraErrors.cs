@@ -18,17 +18,12 @@ internal static class ExtraErrors
     public static readonly Error ProductInactive = Error.Conflict(
         "Extra.ProductInactive", "This material is inactive and can't be requested.");
 
-    public static readonly Error NotPending = Error.Conflict(
-        "Extra.NotPending", "This extra is not pending approval.");
-
     public static readonly Error NotOpen = Error.Conflict(
         "Extra.NotOpen", "This extra is already rejected or cancelled.");
 
-    public static readonly Error SelfApproval = Error.Conflict(
-        "Extra.SelfApproval", "The requester of an extra can't approve it.");
-
-    public static readonly Error RejectNoteRequired = Error.BadRequest(
-        "Extra.RejectNoteRequired", "Write the reason for rejecting the extra.");
+    /// <summary>Plan A1 (Q3): an extra is changed or removed only before its line produced it.</summary>
+    public static readonly Error AlreadyProduced = Error.Conflict(
+        "Extra.AlreadyProduced", "The line has already produced this extra; it can't be changed or removed.");
 
     public static readonly Error AlreadyInUse = Error.Conflict(
         "Extra.AlreadyInUse", "Part of this extra has already been issued, received or consumed; it can't be cancelled.");

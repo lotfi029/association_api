@@ -60,8 +60,6 @@ internal static class KitchenDashboardBuilder
         int openDistributions = await db.MealDistributions.ApplyKitchenScope(kitchenContext)
             .CountAsync(d => d.Status != MealDistributionStatus.Delivered && d.Status != MealDistributionStatus.Cancelled
                 && (warehouse == null || db.MealDistributionAllocations.Any(a => a.DistributionId == d.Id && lineIds.Contains(a.LineId))), ct);
-        int pendingExtras = await db.ProductionExtras.ApplyKitchenScope(kitchenContext)
-            .CountAsync(e => e.Status == ExtraStatus.PendingApproval && lineIds.Contains(e.ProductionLineId), ct);
 
         int plannedToday = await lines.Where(l => l.PlannedDate == today && l.Status != ProductionLineStatus.Cancelled)
             .SumAsync(l => (int?)l.PlannedServings, ct) ?? 0;
@@ -80,7 +78,7 @@ internal static class KitchenDashboardBuilder
             warehouse, [.. byStatus.OrderBy(s => s.Status).Select(s => new KitchenDashboardLineCount(s.Status.ToString(), s.Count))], producedToday,
             producedPeriod, plannedPeriod,
             onHand.Where(b => b.UseByUtc > now).Sum(b => b.RemainingQty), onHand.Count(b => b.UseByUtc > now && b.UseByUtc <= now.AddHours(24)),
-            onHand.Where(b => b.UseByUtc <= now).Sum(b => b.RemainingQty), openRequests, transfersToReceive, openDistributions, pendingExtras,
+            onHand.Where(b => b.UseByUtc <= now).Sum(b => b.RemainingQty), openRequests, transfersToReceive, openDistributions,
             periodCost is { } c ? decimal.Round(c, 2) : null, periodCost is { } pc ? LineMoneyReader.PerServing(pc, producedPeriod) : null,
             plannedToday, (int)Math.Max(0, distributedToday));
     }

@@ -180,9 +180,6 @@ internal sealed class ProductionEndpoints : IEndpoint
             Guid? lineId = null, string? status = null) =>
             (await handler.HandleAsync(new GetProductionExtrasQuery(lineId, status), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Extras.View);
-        k.MapGet("/extras/badge", async (IQueryHandler<GetProductionExtraBadgeQuery, ProductionExtraBadge> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new GetProductionExtraBadgeQuery(), ct)).Match(Results.Ok, e => e.ToProblem()))
-            .RequirePermission(KitchenPermissions.Extras.View);
         k.MapGet("/extras/preview", async (Guid lineId, Guid itemId, decimal quantity, IQueryHandler<PreviewProductionExtraQuery, ProductionExtraPreview> handler,
             CancellationToken ct) =>
             (await handler.HandleAsync(new PreviewProductionExtraQuery(lineId, itemId, quantity), ct)).Match(Results.Ok, r => r.ToProblem()))
@@ -193,14 +190,12 @@ internal sealed class ProductionEndpoints : IEndpoint
         k.MapPost("/extras", async (CreateProductionExtraCommand command, ICommandHandler<CreateProductionExtraCommand, ProductionExtraCreated> handler, CancellationToken ct) =>
             (await handler.HandleAsync(command, ct)).Match(x => Results.Created($"/api/kitchen/extras/{x.Id}", x), r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Extras.Create);
-        k.MapPost("/extras/{id:guid}/approve", async (Guid id, ExtraNoteRequest r, ICommandHandler<ApproveProductionExtraCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new ApproveProductionExtraCommand(id, r.Note), ct)).Match(Results.NoContent, p => p.ToProblem()))
-            .RequirePermission(KitchenPermissions.Extras.Approve);
-        k.MapPost("/extras/{id:guid}/reject", async (Guid id, ExtraNoteRequest r, ICommandHandler<RejectProductionExtraCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new RejectProductionExtraCommand(id, r.Note), ct)).Match(Results.NoContent, p => p.ToProblem()))
-            .RequirePermission(KitchenPermissions.Extras.Approve);
-        k.MapPost("/extras/{id:guid}/cancel", async (Guid id, LineReasonRequest r, ICommandHandler<CancelProductionExtraCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new CancelProductionExtraCommand(id, r.Reason), ct)).Match(Results.NoContent, p => p.ToProblem()))
+        k.MapPut("/extras/{id:guid}", async (Guid id, EditProductionExtraRequest r, ICommandHandler<EditProductionExtraCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new EditProductionExtraCommand(id, r.Quantity, r.Kind, r.ReasonCategory, r.ReasonText, r.Charge), ct))
+                .Match(Results.NoContent, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Extras.Create);
+        k.MapPost("/extras/{id:guid}/cancel", async (Guid id, LineReasonRequest? r, ICommandHandler<CancelProductionExtraCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new CancelProductionExtraCommand(id, r?.Reason), ct)).Match(Results.NoContent, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Extras.Cancel);
     }
 }

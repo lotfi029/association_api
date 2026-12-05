@@ -64,11 +64,6 @@ internal sealed class FinishProductionLineHandler(
             return line.IsOpen ? LineErrors.NotInProduction : LineErrors.NotOpen;
         }
 
-        if (await db.ProductionExtras.ApplyKitchenScope(kitchenContext).AnyAsync(x => x.ProductionLineId == line.Id && x.Status == ExtraStatus.PendingApproval, ct))
-        {
-            return LineErrors.ExtrasPending;
-        }
-
         KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         if (store is null)
         {

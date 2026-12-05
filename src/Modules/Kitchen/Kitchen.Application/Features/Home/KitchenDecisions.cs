@@ -23,7 +23,7 @@ namespace Kitchen.Application.Features.Home;
 /// <see cref="KitchenDecisions.Total"/> counts every row. A named kitchen must be in scope (404).</summary>
 internal sealed class GetKitchenDecisionsHandler(
     KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider time,
-    IKitchenFundReader funds, IKitchenExtraSettingsReader settings, IPurchaseOrderDirectory purchaseOrders, IProductDirectory products)
+    IKitchenFundReader funds, IKitchenExtraSettingsReader settings, IPurchaseOrderDirectory purchaseOrders)
     : IQueryHandler<GetKitchenDecisionsQuery, KitchenDecisions>
 {
     private const int MaxRows = 20;
@@ -59,11 +59,6 @@ internal sealed class GetKitchenDecisionsHandler(
         if (currentUser.HasPermission(KitchenPermissions.Deliveries.Receive))
         {
             rows.AddRange(await TransfersAsync(kitchen, ct));
-        }
-
-        if (currentUser.HasPermission(KitchenPermissions.Extras.Approve))
-        {
-            rows.AddRange(await ExtrasAsync(kitchen, ct));
         }
 
         if (currentUser.HasPermission(KitchenPermissions.Costing.View))
@@ -164,27 +159,6 @@ internal sealed class GetKitchenDecisionsHandler(
             "TransferToReceive", "Info", KitchenLabels.DecisionTransferTitle, F(KitchenLabels.DecisionTransferDetail, r.Number),
             $"TransferToReceive:{r.TransferDocumentId}", r.TransferDocumentId, r.TransferDocumentNumber, ["openTransfer"]),
             r.SubmittedAtUtc ?? r.CreatedAtUtc));
-    }
-
-    /// <summary>Extras waiting for approval that the caller may approve - never their own (C1, approval scope).</summary>
-    private async Task<IEnumerable<Row>> ExtrasAsync(Guid? kitchen, CancellationToken ct)
-    {
-        Guid me = Guid.TryParse(currentUser.UserId, out Guid id) ? id : Guid.Empty;
-        var extras = await db.ProductionExtras.ApplyKitchenApprovalScope(kitchenContext, currentUser).AsNoTracking()
-            .Where(e => e.Status == ExtraStatus.PendingApproval && e.RequestedByEmployeeId != me)
-            .Join(db.ProductionLines, e => e.ProductionLineId, l => l.Id, (e, l) => new { e.Id, e.Number, l.WarehouseId, e.ProductId, e.Quantity, e.CreatedAtUtc, Line = l.Number, LineName = l.NameAr })
-            .Where(x => kitchen == null || x.WarehouseId == kitchen)
-            .ToListAsync(ct);
-        if (extras.Count == 0)
-        {
-            return [];
-        }
-
-        var names = (await products.GetAsync([.. extras.Select(e => e.ProductId).Distinct()], ct)).ToDictionary(p => p.Id, p => p.NameAr);
-        return extras.Select(e => new Row(new KitchenDecision(
-            "ExtraPending", "Warning", KitchenLabels.DecisionExtraTitle,
-            F(KitchenLabels.DecisionExtraDetail, e.Number, e.LineName ?? e.Line, $"{N(e.Quantity)} {names.GetValueOrDefault(e.ProductId, "—")}"),
-            $"ExtraPending:{e.Id}", e.Id, e.Number, ["approve", "reject"]), e.CreatedAtUtc));
     }
 
     /// <summary>The home's fund rule (B9): low = balance ≤ 0, or fewer days of cover than <c>Kitchen.FundWarnDays</c>.</summary>

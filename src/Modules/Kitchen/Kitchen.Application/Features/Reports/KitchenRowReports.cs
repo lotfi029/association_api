@@ -174,8 +174,7 @@ internal sealed class GetStoreStockReportHandler(KitchenDbContext db, IKitchenSt
 }
 
 /// <summary>FIX-K3 «المواد الإضافية» - Kitchen.Reports.View. One paged query (extras, kitchen-scoped), then one read each for
-/// lines, meals and items. The estimated value is null without Costing.View (the report rule; the extras screen also
-/// shows it to Extras.Approve).</summary>
+/// lines, meals and items. The estimated value is null without Costing.View (the extras screen uses the same rule).</summary>
 internal sealed class GetExtraReportHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetExtraReportQuery, IReadOnlyList<ExtraReportRow>>
 {

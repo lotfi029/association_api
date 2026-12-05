@@ -194,38 +194,34 @@ public sealed record KitchenStoreItem(Guid ItemId, string? ItemNameAr, decimal Q
 public sealed record PreviewProductionExtraQuery(Guid LineId, Guid ItemId, decimal Quantity) : IQuery<ProductionExtraPreview>;
 
 public sealed record ProductionExtraPreview(
-    Guid LineId, Guid ItemId, decimal Quantity, decimal? UnitValue, decimal? Value, decimal? EstCost, decimal? EstPerServing, decimal? NewPerServing,
-    bool ApprovalRequired, decimal ApprovalLimit, decimal ApprovalPercent);
+    Guid LineId, Guid ItemId, decimal Quantity, decimal? UnitValue, decimal? Value, decimal? EstCost, decimal? EstPerServing, decimal? NewPerServing);
 
+/// <summary>Plan A1: an extra goes on the line at once (no approval). Kind / reason / charge are optional: the kind defaults to
+/// RecipeIncrease when the item is already in the recipe, else OutsideRecipe; the reason to Other; the charge to Production.</summary>
 public sealed record CreateProductionExtraCommand(
-    Guid LineId, Guid ItemId, decimal Quantity, string Kind, string ReasonCategory, string ReasonText, string Charge) : ICommand<ProductionExtraCreated>;
+    Guid LineId, Guid ItemId, decimal Quantity, string? Kind, string? ReasonCategory, string? ReasonText, string? Charge) : ICommand<ProductionExtraCreated>;
 
 public sealed record ProductionExtraCreated(Guid Id, string Number, string Status);
 
-public sealed record ApproveProductionExtraCommand(Guid Id, string? Note) : ICommand;
+/// <summary>Plan A1 (Q3): change an extra's quantity and details while its line has not produced it.</summary>
+public sealed record EditProductionExtraCommand(
+    Guid Id, decimal Quantity, string? Kind, string? ReasonCategory, string? ReasonText, string? Charge) : ICommand;
 
-public sealed record RejectProductionExtraCommand(Guid Id, string? Note) : ICommand;
+public sealed record EditProductionExtraRequest(decimal Quantity, string? Kind, string? ReasonCategory, string? ReasonText, string? Charge);
 
+/// <summary>Plan A1: «حذف من البند» (the route name stays <c>cancel</c>); the reason is optional.</summary>
 public sealed record CancelProductionExtraCommand(Guid Id, string? Reason) : ICommand;
-
-public sealed record ExtraNoteRequest(string? Note);
 
 public sealed record GetProductionExtrasQuery(Guid? LineId, string? Status) : IQuery<IReadOnlyList<ProductionExtraSummary>>;
 
-/// <summary>EX-6: <see cref="SuggestRecipeUpdate"/> = the same meal and item had 3+ approved extras in the last 30 days.</summary>
+/// <summary>EX-6: <see cref="SuggestRecipeUpdate"/> = the same meal and item had 3+ extras in the last 30 days.
+/// <see cref="Editable"/> = still on the line and the line has not produced it (edit and remove allowed).</summary>
 public sealed record ProductionExtraSummary(
     Guid Id, string Number, Guid LineId, string? LineNumber, Guid MealId, string? MealNameAr, Guid ItemId, string? ItemNameAr,
-    string Kind, decimal Quantity, string ReasonCategory, string ReasonText, string Charge, decimal? EstimatedValue, bool ApprovalRequired, string Status,
-    Guid RequestedByEmployeeId, DateTime RequestedAtUtc, Guid? DecidedByEmployeeId, DateTime? DecidedAtUtc, string? DecisionNote, bool CanApprove,
-    bool SuggestRecipeUpdate, bool Cancellable);
+    string Kind, decimal Quantity, string ReasonCategory, string? ReasonText, string Charge, decimal? EstimatedValue, string Status,
+    Guid RequestedByEmployeeId, DateTime RequestedAtUtc, bool SuggestRecipeUpdate, bool Cancellable, bool Editable);
 
 public sealed record GetProductionExtraQuery(Guid Id) : IQuery<ProductionExtraSummary>;
-
-/// <summary>KW2/AF-K4: the bell badge. <see cref="PendingApproval"/> = pending extras the caller may approve (approver scope, never
-/// the caller's own); <see cref="PendingMine"/> = the caller's own pending requests in their kitchen scope.</summary>
-public sealed record ProductionExtraBadge(int PendingApproval, int PendingMine);
-
-public sealed record GetProductionExtraBadgeQuery : IQuery<ProductionExtraBadge>;
 
 // ---------------------------------------------------------------- D4: production settings
 

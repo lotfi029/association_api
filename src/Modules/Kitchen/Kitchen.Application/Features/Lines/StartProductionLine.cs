@@ -33,11 +33,6 @@ internal sealed class StartProductionLineHandler(
 
 
         await KitchenReadinessLock.AcquireAsync(db, ct);
-        if (await db.ProductionExtras.ApplyKitchenScope(kitchenContext).AnyAsync(x => x.ProductionLineId == line.Id && x.Status == ExtraStatus.PendingApproval, ct))
-        {
-            return LineErrors.ExtrasPending;
-        }
-
         Result started = line.Start(time.GetUtcNow().UtcDateTime);
         if (started.IsFailure)
         {

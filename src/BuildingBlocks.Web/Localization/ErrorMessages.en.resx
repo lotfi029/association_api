@@ -1237,6 +1237,9 @@
   <data name="Extra.RejectNoteRequired" xml:space="preserve">
     <value>Write the reason for rejecting the extra.</value>
   </data>
+  <data name="Extra.AlreadyProduced" xml:space="preserve">
+    <value>The line has already produced this extra; it can't be changed or removed.</value>
+  </data>
   <data name="Extra.AlreadyInUse" xml:space="preserve">
     <value>Part of this extra has already been issued, received or consumed; it can't be cancelled.</value>
   </data>

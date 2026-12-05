@@ -56,10 +56,9 @@ internal static class KitchenReportCsv
 
     private static readonly Dictionary<string, string> ExtraStatus = new()
     {
-        ["PendingApproval"] = "بانتظار الاعتماد",
-        ["Approved"] = "معتمدة",
-        ["Rejected"] = "مرفوض",
-        ["Cancelled"] = "ملغي",
+        // Plan A1: extras need no approval - an extra is on its line (Approved) or removed (Cancelled). Twin of web enum-labels.
+        ["Approved"] = "مضافة",
+        ["Cancelled"] = "ملغاة",
     };
 
     private static string? Ar(Dictionary<string, string> table, string? value) => value is null ? null : table.GetValueOrDefault(value, value);

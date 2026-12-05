@@ -20,13 +20,6 @@ internal static class SettingKeys
     /// may operate the kitchen stores. Category <c>Kitchen</c>.</summary>
     public const string KitchenStoreManagedFrom = "Inventory.KitchenStoreManagedFrom";
 
-    /// <summary>KX (FR-017.7, X-D2/X-D14): an extra material above this value (EGP) needs approval. Category
-    /// <c>Kitchen</c>; a decimal ≥ 0.</summary>
-    public const string KitchenExtraApprovalLimit = "Kitchen.ExtraApprovalLimit";
-
-    /// <summary>KX: ... or above this percentage of the order's planned material cost. Category <c>Kitchen</c>; 0..100.</summary>
-    public const string KitchenExtraApprovalPercent = "Kitchen.ExtraApprovalPercent";
-
     /// <summary>KH (kitchen home): the target cost per serving (EGP) the dashboard compares against. Category
     /// <c>Kitchen</c>; <c>(none)</c> (no target) or a decimal 0..1e9.</summary>
     public const string KitchenMealCostTarget = "Kitchen.MealCostTarget";

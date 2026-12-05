@@ -53,8 +53,6 @@ internal static class KitchenLabels
     public const string DecisionPoReceiveDetail = "أمر الشراء {0} مُرسل للمورد منذ {1}. هل وصلت البضاعة؟";
     public const string DecisionTransferTitle = "تحويل مواد بانتظار الاستلام";
     public const string DecisionTransferDetail = "طلب المواد {0} له تحويل لم يُستلم في مخزن المطبخ بعد.";
-    public const string DecisionExtraTitle = "مادة إضافية تنتظر اعتمادك";
-    public const string DecisionExtraDetail = "الطلب {0} على البند {1}: {2}.";
     public const string DecisionFundLowTitle = "رصيد صندوق المطبخ منخفض";
     public const string DecisionFundLowDetail = "الرصيد {0} ج.م يكفي {1} يومًا بمتوسط الصرف الحالي. هل تطلب تمويلًا؟";
     public const string DecisionFundEmptyDetail = "الرصيد {0} ج.م ولا يكفي لأي صرف جديد. هل تطلب تمويلًا؟";

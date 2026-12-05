@@ -12,21 +12,22 @@ using Kitchen.Domain.Lines;
 using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Lines;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Kitchen.Application.Features.Extras;
 
 /// <summary>
-/// KV2-K6 (BRD §10.4, FR-017 re-pointed to production lines): the extra's value and its approval rule (EX-2/EX-3), one place.
-/// An extra's supply goes through its line: once approved it is an <c>IsExtra</c> ingredient row of the line (EX-4) and the
+/// KV2-K6 (BRD §10.4, FR-017 re-pointed to production lines): the extra's value and its rules, one place. Plan A1 (2026-12-05):
+/// no approval - an extra is an <c>IsExtra</c> ingredient row of the line at once (EX-4) and the
 /// line's own supply plan / material request covers it - there is no separate extra request or extra PO any more.
 /// </summary>
 internal static class ExtraRules
 {
     public const string ExtraRefType = "KitchenLineExtra";
 
-    /// <summary>PWK D6: an approved extra on an open line is covered like the line's approval - the store's free extra first,
+    /// <summary>PWK D6: an extra on an open line is covered like the line's approval - the store's free extra first,
     /// then the line's own warehouse, at once (<see cref="Production.LineWarehouseTake"/>).</summary>
     public static async Task<Result> TakeFromLineWarehouseAsync(
         KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ProductionLine line, Guid extraId, DateTime now,
@@ -40,25 +41,65 @@ internal static class ExtraRules
         return await Production.LineWarehouseTake.TakeMissingAsync(db, stock, purchaseOrders, line, store.WarehouseId, ExtraRefType, extraId, now, ct);
     }
 
-    public sealed record Valuation(decimal? UnitValue, decimal? Value, bool ApprovalRequired, decimal Limit, decimal Percent);
+    public sealed record Valuation(decimal? UnitValue, decimal? Value);
 
-    /// <summary>EX-3: automatic within the limit (the EGP limit and the % of the line's frozen estimated material cost); an
-    /// unknown value always needs approval.</summary>
-    public static async Task<Valuation> ValueAsync(
-        IKitchenStockPosting stock, IKitchenExtraSettingsReader settings, ProductionLine line, Guid itemId, decimal quantity, CancellationToken ct)
+    /// <summary>EX-2: the extra's value at the kitchen store's V3 rate (null when the store has none).</summary>
+    public static async Task<Valuation> ValueAsync(IKitchenStockPosting stock, Guid itemId, decimal quantity, CancellationToken ct)
     {
-        KitchenExtraLimits limits = await settings.GetAsync(ct);
         KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         IReadOnlyDictionary<Guid, decimal> rates = store is null ? new Dictionary<Guid, decimal>() : await stock.GetRatesAsync(store.WarehouseId, [itemId], ct);
         decimal? rate = rates.TryGetValue(itemId, out decimal r) && r > 0 ? r : null;
-        decimal? value = rate is { } u ? decimal.Round(u * quantity, 2) : null;
-        bool required = value is not { } v
-            || v > limits.ApprovalLimit
-            || line.EstCost is { } est && est > 0 && v > est * limits.ApprovalPercent / 100m;
-        return new Valuation(rate, value, required, limits.ApprovalLimit, limits.ApprovalPercent);
+        return new Valuation(rate, rate is { } u ? decimal.Round(u * quantity, 2) : null);
     }
 
-    /// <summary>EX-4: an approved extra becomes an extra ingredient row of its line.</summary>
+    /// <summary>Plan A1 (Q3): an extra is changed or removed only while its line has not produced it.</summary>
+    public static bool Produced(ProductionLine line) => line.RunCount > 0 || !line.IsOpen;
+
+    /// <summary>Plan A1: the optional fields' defaults - the kind from the line's own recipe rows, the reason Other, the charge
+    /// Production. A value that is given must be valid (the validator checks).</summary>
+    public static async Task<(ExtraKind Kind, ExtraReason Reason, ExtraCharge Charge)> DefaultsAsync(
+        KitchenDbContext db, Guid lineId, Guid itemId, string? kind, string? reason, string? charge, CancellationToken ct)
+    {
+        if (!EnumInput.TryParseDefined(kind, out ExtraKind k))
+        {
+            bool inRecipe = await db.ProductionLineIngredients.AsNoTracking().AnyAsync(i => i.LineId == lineId && i.ItemId == itemId && !i.IsExtra, ct);
+            k = inRecipe ? ExtraKind.RecipeIncrease : ExtraKind.OutsideRecipe;
+        }
+
+        ExtraReason r = EnumInput.TryParseDefined(reason, out ExtraReason pr) ? pr : ExtraReason.Other;
+        ExtraCharge c = EnumInput.TryParseDefined(charge, out ExtraCharge pc) ? pc : ExtraCharge.Production;
+        return (k, r, c);
+    }
+
+    /// <summary>Plan A1: after an extra is lowered or removed, what the line still holds of the item beyond what it now needs
+    /// goes back to the kitchen store's shared stock (a <c>Released</c> movement at the store rate). The caller has saved the
+    /// ingredient change first.</summary>
+    public static async Task ReleaseSurplusAsync(
+        KitchenDbContext db, IKitchenStockPosting stock, ProductionLine line, Guid itemId, Guid extraId, DateTime now, CancellationToken ct)
+    {
+        decimal required = (await LineMaterials.IngredientsAsync(db, [line.Id], ct)).Where(i => i.ItemId == itemId).Sum(i => i.PlannedTotal);
+        LineItemBalance? balance = (await LineMaterials.BalancesAsync(db, [line.Id], ct)).FirstOrDefault(b => b.ItemId == itemId);
+        if (balance is null)
+        {
+            return;
+        }
+
+        decimal surplus = Math.Round(balance.Retained - Math.Max(0, required - balance.Consumed), 3);
+        if (surplus <= 0)
+        {
+            return;
+        }
+
+        decimal rate = 0;
+        if (await stock.GetStoreAsync(ct) is { } store)
+        {
+            rate = (await stock.GetRatesAsync(store.WarehouseId, [itemId], ct)).GetValueOrDefault(itemId);
+        }
+
+        LineStock.Add(db, line, itemId, LineMaterialKind.Released, surplus, decimal.Round(surplus * rate, 2), null, null, ExtraRefType, extraId, now);
+    }
+
+    /// <summary>EX-4: an extra becomes an extra ingredient row of its line.</summary>
     public static Result Apply(KitchenDbContext db, ProductionExtra extra, ProductionLine line)
     {
         Result<ProductionLineIngredient> row = ProductionLineIngredient.Create(
@@ -84,7 +125,7 @@ internal sealed class PreviewProductionExtraValidator : AbstractValidator<Previe
 
 /// <summary>EX-2: the value and its effect on the line's estimated cost per serving.</summary>
 internal sealed class PreviewProductionExtraHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IKitchenExtraSettingsReader settings, ICurrentUser currentUser)
+    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<PreviewProductionExtraQuery, ProductionExtraPreview>
 {
     public async Task<Result<ProductionExtraPreview>> HandleAsync(PreviewProductionExtraQuery query, CancellationToken ct = default)
@@ -95,10 +136,10 @@ internal sealed class PreviewProductionExtraHandler(
             return LineErrors.NotFound;
         }
 
-        ExtraRules.Valuation v = await ExtraRules.ValueAsync(stock, settings, line, query.ItemId, query.Quantity, ct);
+        ExtraRules.Valuation v = await ExtraRules.ValueAsync(stock, query.ItemId, query.Quantity, ct);
         decimal? newPer = line.EstCost is { } est && v.Value is { } val ? decimal.Round((est + val) / line.PlannedServings, 4) : null;
         return CostVisibility.Redact(new ProductionExtraPreview(
-            line.Id, query.ItemId, query.Quantity, v.UnitValue, v.Value, line.EstCost, line.EstPerServing, newPer, v.ApprovalRequired, v.Limit, v.Percent),
+            line.Id, query.ItemId, query.Quantity, v.UnitValue, v.Value, line.EstCost, line.EstPerServing, newPer),
             CostVisibility.ExtraMoneyVisible(currentUser));
     }
 }
@@ -114,7 +155,7 @@ internal sealed class GetProductionExtrasHandler(KitchenDbContext db, IKitchenCo
 {
     public async Task<Result<IReadOnlyList<ProductionExtraSummary>>> HandleAsync(GetProductionExtrasQuery query, CancellationToken ct = default)
     {
-        IQueryable<ProductionExtra> rows = db.ProductionExtras.ApplyKitchenApprovalScope(kitchenContext, currentUser);
+        IQueryable<ProductionExtra> rows = db.ProductionExtras.ApplyKitchenScope(kitchenContext);
         if (query.LineId is { } l)
         {
             rows = rows.Where(x => x.ProductionLineId == l);
@@ -135,15 +176,15 @@ internal sealed class GetProductionExtraHandler(KitchenDbContext db, IKitchenCon
     public async Task<Result<ProductionExtraSummary>> HandleAsync(GetProductionExtraQuery query, CancellationToken ct = default)
     {
         IReadOnlyList<ProductionExtraSummary> rows = await ExtraReads.SummariesAsync(
-            db, kitchenContext, stock, currentUser, time, db.ProductionExtras.ApplyKitchenApprovalScope(kitchenContext, currentUser).Where(x => x.Id == query.Id), ct);
+            db, kitchenContext, stock, currentUser, time, db.ProductionExtras.ApplyKitchenScope(kitchenContext).Where(x => x.Id == query.Id), ct);
         return rows.Count == 0 ? ExtraErrors.NotFound : rows[0];
     }
 }
 
 internal static class ExtraReads
 {
-    /// <summary>The rows with line, meal and item names, whether the caller may approve (an approver who is not the requester,
-    /// SoD) and EX-6's «اقتراح تحديث الوصفة» (3+ approved extras of the same meal and item in 30 days).</summary>
+    /// <summary>The rows with line, meal and item names and EX-6's «اقتراح تحديث الوصفة» (3+ extras of the same meal and
+    /// item in 30 days).</summary>
     public static async Task<IReadOnlyList<ProductionExtraSummary>> SummariesAsync(
         KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser, TimeProvider time,
         IQueryable<ProductionExtra> query, CancellationToken ct)
@@ -156,9 +197,10 @@ internal static class ExtraReads
 
         List<Guid> lineIds = [.. rows.Select(x => x.ProductionLineId).Distinct()];
         List<Guid> mealIds = [.. rows.Select(x => x.MealId).Distinct()];
-        var lineRows = await db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).Select(l => new { l.Id, l.Number, l.RunCount }).ToListAsync(ct);
+        List<ProductionLine> lineRows = await db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToListAsync(ct);
         var lines = lineRows.ToDictionary(l => l.Id, l => l.Number);
-        HashSet<Guid> runLines = [.. lineRows.Where(l => l.RunCount > 0).Select(l => l.Id)];
+        // Plan A1 (Q3): editable / removable only while the line has not produced the extra (ExtraRules.Produced).
+        HashSet<Guid> openLines = [.. lineRows.Where(l => !ExtraRules.Produced(l)).Select(l => l.Id)];
         Dictionary<Guid, string> meals = await db.Meals.AsNoTracking().Where(m => mealIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
         var items = (await stock.GetItemsAsync([.. rows.Select(x => x.ProductId).Distinct()], ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
         DateTime since = time.GetUtcNow().UtcDateTime.AddDays(-30);
@@ -166,54 +208,16 @@ internal static class ExtraReads
                 .Where(x => x.Status == ExtraStatus.Approved && x.RequestedAtUtc >= since && mealIds.Contains(x.MealId))
                 .GroupBy(x => new { x.MealId, x.ProductId }).Where(g => g.Count() >= 3).Select(g => g.Key).ToListAsync(ct))
             .Select(k => (k.MealId, k.ProductId))];
-        Guid? me = ExtraRules.Employee(currentUser);
-        bool approver = currentUser.HasPermission(KitchenPermissions.Extras.Approve);
         bool money = CostVisibility.ExtraMoneyVisible(currentUser);
-        return [.. rows.Select(x => new ProductionExtraSummary(
-            x.Id, x.Number, x.ProductionLineId, lines.GetValueOrDefault(x.ProductionLineId), x.MealId, meals.GetValueOrDefault(x.MealId), x.ProductId,
-            items.GetValueOrDefault(x.ProductId), x.Kind.ToString(), x.Quantity, x.ReasonCategory.ToString(), x.ReasonText, x.Charge.ToString(), money ? x.EstimatedValue : null,
-            x.ApprovalRequired, x.Status.ToString(), x.RequestedByEmployeeId, x.RequestedAtUtc, x.DecidedByEmployeeId, x.DecidedAtUtc, x.DecisionNote,
-            approver && x.Status == ExtraStatus.PendingApproval && x.RequestedByEmployeeId != me, repeats.Contains((x.MealId, x.ProductId)),
-            // CancelProductionExtra's state rule: pending, or approved while its line has not run (else 409 Extra.AlreadyInUse).
-            x.Status == ExtraStatus.PendingApproval || x.Status == ExtraStatus.Approved && !runLines.Contains(x.ProductionLineId)))];
-    }
-}
-
-internal sealed class RejectProductionExtraValidator : AbstractValidator<RejectProductionExtraCommand>
-{
-    public RejectProductionExtraValidator() => RuleFor(c => c.Note).NotEmpty().WithMessage("سبب الرفض مطلوب.").MaximumLength(500);
-}
-
-/// <summary>EX-3: an approver (not the requester) rejects a pending extra; nothing was added to the line.</summary>
-internal sealed class RejectProductionExtraHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider time)
-    : ICommandHandler<RejectProductionExtraCommand>
-{
-    public async Task<Result> HandleAsync(RejectProductionExtraCommand command, CancellationToken ct = default)
-    {
-        ProductionExtra? extra = await db.ProductionExtras.ApplyKitchenApprovalScope(kitchenContext, currentUser).FirstOrDefaultAsync(x => x.Id == command.Id, ct);
-        if (extra is null)
+        return [.. rows.Select(x =>
         {
-            return ExtraErrors.NotFound;
-        }
-
-        if (ExtraRules.Employee(currentUser) is not { } me)
-        {
-            return DomainErrors.IdRequired;
-        }
-
-        if (me == extra.RequestedByEmployeeId)
-        {
-            return ExtraErrors.SelfApproval;
-        }
-
-        Result rejected = extra.Reject(me, time.GetUtcNow().UtcDateTime, command.Note ?? string.Empty);
-        if (rejected.IsFailure)
-        {
-            return rejected;
-        }
-
-        await db.SaveChangesAsync(ct);
-        return Result.Success();
+            bool editable = x.Status == ExtraStatus.Approved && openLines.Contains(x.ProductionLineId);
+            return new ProductionExtraSummary(
+                x.Id, x.Number, x.ProductionLineId, lines.GetValueOrDefault(x.ProductionLineId), x.MealId, meals.GetValueOrDefault(x.MealId), x.ProductId,
+                items.GetValueOrDefault(x.ProductId), x.Kind.ToString(), x.Quantity, x.ReasonCategory.ToString(), x.ReasonText, x.Charge.ToString(),
+                money ? x.EstimatedValue : null, x.Status.ToString(), x.RequestedByEmployeeId, x.RequestedAtUtc, repeats.Contains((x.MealId, x.ProductId)),
+                editable, editable);
+        })];
     }
 }
 
@@ -227,21 +231,5 @@ internal sealed class ProductionExtraStatusHistoryHandler(KitchenDbContext db, I
         db.ProductionExtraStatusHistory.Add(ProductionExtraStatusHistory.Record(
             domainEvent.ExtraId, domainEvent.FromStatus, domainEvent.ToStatus, time.GetUtcNow().UtcDateTime, employee, domainEvent.Note));
         return Task.CompletedTask;
-    }
-}
-
-internal sealed class GetProductionExtraBadgeHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser)
-    : IQueryHandler<GetProductionExtraBadgeQuery, ProductionExtraBadge>
-{
-    public async Task<Result<ProductionExtraBadge>> HandleAsync(GetProductionExtraBadgeQuery query, CancellationToken ct = default)
-    {
-        Guid? me = ExtraRules.Employee(currentUser);
-        int pendingApproval = currentUser.HasPermission(KitchenPermissions.Extras.Approve)
-            ? await db.ProductionExtras.ApplyKitchenApprovalScope(kitchenContext, currentUser).AsNoTracking()
-                .CountAsync(x => x.Status == ExtraStatus.PendingApproval && x.RequestedByEmployeeId != me, ct)
-            : 0;
-        int pendingMine = me is null ? 0 : await db.ProductionExtras.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            .CountAsync(x => x.Status == ExtraStatus.PendingApproval && x.RequestedByEmployeeId == me, ct);
-        return new ProductionExtraBadge(pendingApproval, pendingMine);
     }
 }

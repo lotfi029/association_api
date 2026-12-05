@@ -35,13 +35,9 @@ internal static class InventorySettingsSeeder
                 "Which module operates the kitchen stores: Kitchen, Inventory or Both (KS-A1/D2).").ValueOrThrow());
         }
 
-        // KX (X-D14): the extra-material approval limits, in the same "Kitchen" category.
+        // KH: the kitchen home settings, in the same "Kitchen" category (KL removed the two extra-approval limits).
         foreach ((string key, string value, string description) in new[]
         {
-            (SettingKeys.KitchenExtraApprovalLimit, "300",
-                "Kitchen extra materials: an extra worth more than this (EGP) needs approval by Kitchen.Extras.Approve (FR-017.7)."),
-            (SettingKeys.KitchenExtraApprovalPercent, "10",
-                "Kitchen extra materials: an extra worth more than this percentage of the order's planned material cost needs approval (FR-017.7)."),
             // KH: the kitchen home's meal cost target and fund warning.
             (SettingKeys.KitchenMealCostTarget, "(none)",
                 "Kitchen home: the target cost per serving (EGP) the meal cost chart compares against; (none) = no target."),

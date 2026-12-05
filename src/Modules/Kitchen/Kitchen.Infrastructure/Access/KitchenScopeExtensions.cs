@@ -15,9 +15,4 @@ internal static class KitchenScopeExtensions
 
     public static IQueryable<MealTransaction> ApplyKitchenScope(
         this IQueryable<MealTransaction> query, KitchenDbContext db, IKitchenContext kitchenContext) => query;
-
-    /// <summary>KX: the approver's read of extras - every extra (no kitchens to narrow by).</summary>
-    public static IQueryable<T> ApplyKitchenApprovalScope<T>(
-        this IQueryable<T> query, IKitchenContext kitchenContext, BuildingBlocks.ICurrentUser currentUser)
-        where T : class => query;
 }

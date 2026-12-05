@@ -1249,6 +1249,9 @@
   <data name="Extra.RejectNoteRequired" xml:space="preserve">
     <value>اكتب سبب رفض المادة الإضافية.</value>
   </data>
+  <data name="Extra.AlreadyProduced" xml:space="preserve">
+    <value>تم إنتاج البند، فلا يمكن تعديل هذه المادة الإضافية أو حذفها.</value>
+  </data>
   <data name="Extra.AlreadyInUse" xml:space="preserve">
     <value>صُرف أو استُلم أو استُهلك جزء من هذه المادة الإضافية؛ لا يمكن إلغاؤها.</value>
   </data>

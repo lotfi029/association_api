@@ -21,7 +21,6 @@ internal static class LineErrors
     public static readonly Error PlanMismatch = Error.Conflict("Line.PlanMismatch", "The operational plan belongs to another meal or season, or is not open.");
     public static readonly Error HasRuns = Error.Conflict("Line.HasRuns", "The line already has confirmed runs.");
     public static readonly Error CloseReasonRequired = Error.BadRequest("Line.CloseReasonRequired", "A reason is required to close a line short.");
-    public static readonly Error ExtrasPending = Error.Conflict("Line.ExtrasPending", "An extra of this line is still waiting for approval.");
     public static readonly Error NotApproved = Error.Conflict("Line.NotApproved", "Approve the production line first.");
     public static readonly Error NotReady = Error.Conflict("Line.NotReady", "Only a line ready for production can start production.");
     public static readonly Error NotInProduction = Error.Conflict("Line.NotInProduction", "Press «إنتاج» before finishing production.");

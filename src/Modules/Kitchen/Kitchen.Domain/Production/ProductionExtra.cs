@@ -21,7 +21,6 @@ internal sealed class ProductionExtra : Entity, IAuditable
 {
     public const int ReasonTextMin = 3;
     public const int ReasonTextMax = 500;
-    public const string WithinLimitNote = "ضمن صلاحية مدير المطبخ (≤ الحد)";
 
     /// <summary>KXF-6 (P5): the create row's note, stored in Arabic. Rows written before KXF-6 hold the key
     /// <c>"created"</c>; the extras history read maps them through <c>KitchenSystemNotes.ExtraNote</c>.</summary>
@@ -43,7 +42,7 @@ internal sealed class ProductionExtra : Entity, IAuditable
     public ExtraKind Kind { get; private set; }
     public decimal Quantity { get; private set; }
     public ExtraReason ReasonCategory { get; private set; }
-    public string ReasonText { get; private set; } = null!;
+    public string? ReasonText { get; private set; }
     public ExtraCharge Charge { get; private set; }
 
     public decimal FromKitchenQty { get; private set; }
@@ -51,17 +50,10 @@ internal sealed class ProductionExtra : Entity, IAuditable
     public decimal ToPurchaseQty { get; private set; }
     public decimal? EstimatedUnitValue { get; private set; }
     public decimal? EstimatedValue { get; private set; }
-    public bool ApprovalRequired { get; private set; }
 
     public ExtraStatus Status { get; private set; }
     public Guid RequestedByEmployeeId { get; private set; }
     public DateTime RequestedAtUtc { get; private set; }
-
-    /// <summary>Null on an auto-approval (the system decided, X-D2).</summary>
-    public Guid? DecidedByEmployeeId { get; private set; }
-
-    public DateTime? DecidedAtUtc { get; private set; }
-    public string? DecisionNote { get; private set; }
 
     /// <summary>KXF-1 (H1): the store request raised AT APPROVAL - written once, shown on the detail, never read for logic.
     /// The extra's requests are found by <c>MaterialRequest.SourceExtraId</c> (<c>ExtraRequests.OutstandingAsync</c>);
@@ -82,22 +74,23 @@ internal sealed class ProductionExtra : Entity, IAuditable
     /// what happened (history); this says it needs nothing more. Null = not resolved (or nothing to resolve).</summary>
     public DateTime? SourceResolvedAtUtc { get; private set; }
 
-    public bool IsOpen => Status is ExtraStatus.PendingApproval or ExtraStatus.Approved;
+    public bool IsOpen => Status == ExtraStatus.Approved;
 
     public bool ChargeToOverhead => Charge == ExtraCharge.KitchenOverhead;
 
     public static Result<ProductionExtra> Create(
         string number, Guid productionLineId, Guid mealId, Guid productId, ExtraKind kind,
-        decimal quantity, ExtraReason reasonCategory, string reasonText, ExtraCharge charge, Guid requestedBy, DateTime nowUtc)
+        decimal quantity, ExtraReason reasonCategory, string? reasonText, ExtraCharge charge, Guid requestedBy, DateTime nowUtc)
     {
         if (DomainErrors.Blank(number))
         {
             return DomainErrors.NumberRequired;
         }
 
-        if (DomainErrors.Blank(reasonText))
+        string? reason = string.IsNullOrWhiteSpace(reasonText) ? null : reasonText.Trim();
+        if (reason is { Length: < ReasonTextMin or > ReasonTextMax })
         {
-            return DomainErrors.ValueRequired;
+            return DomainErrors.ValueOutOfRange;
         }
 
         if (productionLineId == Guid.Empty || mealId == Guid.Empty || productId == Guid.Empty
@@ -125,18 +118,18 @@ internal sealed class ProductionExtra : Entity, IAuditable
             Kind = kind,
             Quantity = quantity,
             ReasonCategory = reasonCategory,
-            ReasonText = reasonText.Trim(),
+            ReasonText = reason,
             Charge = charge,
-            Status = ExtraStatus.PendingApproval,
+            Status = ExtraStatus.Approved,
             RequestedByEmployeeId = requestedBy,
             RequestedAtUtc = nowUtc,
         };
-        extra.AddDomainEvent(new ProductionExtraStatusChanged(extra.Id, null, ExtraStatus.PendingApproval, BySystem: false, CreatedNote));
+        extra.AddDomainEvent(new ProductionExtraStatusChanged(extra.Id, null, ExtraStatus.Approved, BySystem: false, CreatedNote));
         return extra;
     }
 
     /// <summary>The split and value the handler just computed (X-D5); frozen on the row until the next computation.</summary>
-    public Result SetSplit(decimal fromKitchen, decimal fromStore, decimal toPurchase, decimal? unitValue, decimal? value, bool approvalRequired)
+    public Result SetSplit(decimal fromKitchen, decimal fromStore, decimal toPurchase, decimal? unitValue, decimal? value)
     {
         if (fromKitchen < 0 || fromStore < 0 || toPurchase < 0 || fromKitchen + fromStore + toPurchase != Quantity)
         {
@@ -148,79 +141,52 @@ internal sealed class ProductionExtra : Entity, IAuditable
         ToPurchaseQty = toPurchase;
         EstimatedUnitValue = unitValue;
         EstimatedValue = value;
-        ApprovalRequired = approvalRequired;
 
         return Result.Success();
     }
 
-    /// <summary>X-D2: within the kitchen manager's limit - approved by the system on submit (a system history row).</summary>
-    public Result ApproveWithinLimit(DateTime nowUtc)
-    {
-        if (Status != ExtraStatus.PendingApproval)
-        {
-            return Result.Failure(ExtraErrors.NotPending);
-        }
-
-        DecidedAtUtc = nowUtc;
-        ChangeStatus(ExtraStatus.Approved, bySystem: true, WithinLimitNote);
-        return Result.Success();
-    }
-
-    /// <summary>X-D4: a human approval; the approver must not be the requester (SoD).</summary>
-    public Result Approve(Guid approverId, DateTime nowUtc, string? note)
-    {
-        if (Status != ExtraStatus.PendingApproval)
-        {
-            return Result.Failure(ExtraErrors.NotPending);
-        }
-
-        if (approverId == RequestedByEmployeeId)
-        {
-            return Result.Failure(ExtraErrors.SelfApproval);
-        }
-
-        DecidedByEmployeeId = approverId;
-        DecidedAtUtc = nowUtc;
-        DecisionNote = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
-        ChangeStatus(ExtraStatus.Approved, bySystem: false, DecisionNote);
-        return Result.Success();
-    }
-
-    /// <summary>FR-017.13: a rejection needs a note; nothing was reserved, so nothing is released.</summary>
-    public Result Reject(Guid approverId, DateTime nowUtc, string note)
-    {
-        if (Status != ExtraStatus.PendingApproval)
-        {
-            return Result.Failure(ExtraErrors.NotPending);
-        }
-
-        if (string.IsNullOrWhiteSpace(note))
-        {
-            return Result.Failure(ExtraErrors.RejectNoteRequired);
-        }
-
-        DecidedByEmployeeId = approverId;
-        DecidedAtUtc = nowUtc;
-        DecisionNote = note.Trim();
-        ChangeStatus(ExtraStatus.Rejected, bySystem: false, DecisionNote);
-        return Result.Success();
-    }
-
-    /// <summary>From PendingApproval or Approved - the caller checks C9 (nothing issued, received or consumed) and
-    /// handles the line and the request first.</summary>
-    public Result Cancel(string reason, bool bySystem)
+    /// <summary>Plan A1 (Q3): change an extra while its line has not produced it - the caller checks the line and moves
+    /// the stock. A same-status history row records the change.</summary>
+    public Result Edit(decimal quantity, ExtraKind kind, ExtraReason reasonCategory, string? reasonText, ExtraCharge charge, string note)
     {
         if (!IsOpen)
         {
             return Result.Failure(ExtraErrors.NotOpen);
         }
 
-        if (DomainErrors.Blank(reason))
+        if (quantity <= 0 || !Enum.IsDefined(kind) || !Enum.IsDefined(reasonCategory) || !Enum.IsDefined(charge))
         {
-            return DomainErrors.ValueRequired;
+            return DomainErrors.ValueOutOfRange;
         }
 
-        ChangeStatus(ExtraStatus.Cancelled, bySystem, reason.Trim());
+        string? reason = string.IsNullOrWhiteSpace(reasonText) ? null : reasonText.Trim();
+        if (reason is { Length: < ReasonTextMin or > ReasonTextMax })
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        Quantity = quantity;
+        Kind = kind;
+        ReasonCategory = reasonCategory;
+        ReasonText = reason;
+        Charge = charge;
+        FromKitchenQty = 0;
+        FromStoreQty = quantity;
+        ToPurchaseQty = 0;
+        EstimatedValue = EstimatedUnitValue is { } unit ? Math.Round(unit * quantity, 2) : null;
+        Note(note, bySystem: false);
+        return Result.Success();
+    }
+
+    /// <summary>Plan A1: «حذف من البند» - only before the line produced it (the caller checks). The reason is optional.</summary>
+    public Result Cancel(string? reason, bool bySystem)
+    {
+        if (!IsOpen)
+        {
+            return Result.Failure(ExtraErrors.NotOpen);
+        }
+
+        ChangeStatus(ExtraStatus.Cancelled, bySystem, string.IsNullOrWhiteSpace(reason) ? "حُذفت من البند" : reason.Trim());
         return Result.Success();
     }
 

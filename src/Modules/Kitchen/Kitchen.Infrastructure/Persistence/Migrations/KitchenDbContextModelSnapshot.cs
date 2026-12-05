@@ -1371,24 +1371,11 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
 
-                    b.Property<bool>("ApprovalRequired")
-                        .HasColumnType("boolean");
-
                     b.Property<byte>("Charge")
                         .HasColumnType("smallint");
 
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
-
-                    b.Property<DateTime?>("DecidedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("DecidedByEmployeeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("DecisionNote")
-                        .HasMaxLength(500)
-                        .HasColumnType("character varying(500)");
 
                     b.Property<decimal?>("EstimatedUnitValue")
                         .HasPrecision(18, 4)
@@ -1443,7 +1430,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .HasColumnType("smallint");
 
                     b.Property<string>("ReasonText")
-                        .IsRequired()
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
@@ -1500,13 +1486,13 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_ProductionExtras_ReasonCategory", "\"ReasonCategory\" BETWEEN 1 AND 5");
 
-                            t.HasCheckConstraint("CK_ProductionExtras_ReasonText", "char_length(btrim(\"ReasonText\")) BETWEEN 3 AND 500");
+                            t.HasCheckConstraint("CK_ProductionExtras_ReasonText", "\"ReasonText\" IS NULL OR char_length(btrim(\"ReasonText\")) BETWEEN 3 AND 500");
 
                             t.HasCheckConstraint("CK_ProductionExtras_SourceStatus", "\"SourceStatus\" IS NULL OR \"SourceStatus\" BETWEEN 1 AND 3");
 
                             t.HasCheckConstraint("CK_ProductionExtras_Split", "\"FromKitchenQty\" >= 0 AND \"FromStoreQty\" >= 0 AND \"ToPurchaseQty\" >= 0 AND \"FromKitchenQty\" + \"FromStoreQty\" + \"ToPurchaseQty\" = \"Quantity\"");
 
-                            t.HasCheckConstraint("CK_ProductionExtras_Status", "\"Status\" BETWEEN 1 AND 4");
+                            t.HasCheckConstraint("CK_ProductionExtras_Status", "\"Status\" IN (2, 4)");
                         });
                 });
 
