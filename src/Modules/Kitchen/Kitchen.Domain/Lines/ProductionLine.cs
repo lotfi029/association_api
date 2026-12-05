@@ -181,6 +181,12 @@ internal sealed class ProductionLine : Entity, IAuditable
             return LineErrors.SourcesLocked;
         }
 
+        // KL-A6 (Q11): an approved line's materials are counted in its warehouse - the warehouse is fixed from approval on.
+        if (ApprovedAtUtc != null && warehouseId != WarehouseId)
+        {
+            return LineErrors.WarehouseLocked;
+        }
+
         FundId = fundId;
         WarehouseId = warehouseId;
         return Result.Success();

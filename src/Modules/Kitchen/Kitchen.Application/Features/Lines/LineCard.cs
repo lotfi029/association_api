@@ -154,7 +154,7 @@ internal sealed class GetProductionLineCardHandler(
 
     /// <summary>KPW + plan A2: the line's «تكاليف أخرى» are read live, also over a frozen card (labour is often known after production).
     /// Three figures, each split Recipe / Extras / Other: estimated = the approval-day estimate + the extras at their value when added +
-    /// other; current = the planned quantities at today's prices (kitchen-store rate → E4 → none) + other; actual = consumption + other
+    /// other; current = the planned quantities at today's prices (the line warehouse's rate → E4 → none) + other; actual = consumption + other
     /// (null before production). The cost of one meal = total ÷ produced, else (estimate + other) ÷ planned, marked estimated.</summary>
     private async Task<ProductionLineCard> WithOtherCostsAsync(ProductionLineCard card, CancellationToken ct)
     {
@@ -166,9 +166,8 @@ internal sealed class GetProductionLineCardHandler(
         // Current: the planned quantities (recipe rows and extra rows apart) at today's prices.
         List<ProductionLineIngredient> ingredients = await LineMaterials.IngredientsAsync(db, [lineId], ct);
         List<Guid> itemIds = [.. ingredients.Select(i => i.ItemId).Distinct()];
-        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         Dictionary<Guid, (decimal? Price, string Source)> prices = itemIds.Count == 0 ? []
-            : await LineMaterialsPlanner.PricesAsync(stock, estimator, store?.WarehouseId ?? Guid.Empty, itemIds, ct);
+            : await LineMaterialsPlanner.PricesAsync(stock, estimator, card.Line.WarehouseId ?? Guid.Empty, itemIds, ct);
         decimal? CurrentOf(bool extra)
         {
             List<ProductionLineIngredient> rows = [.. ingredients.Where(i => i.IsExtra == extra)];

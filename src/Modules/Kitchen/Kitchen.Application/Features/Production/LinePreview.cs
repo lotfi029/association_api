@@ -7,6 +7,7 @@ using Kitchen.Contracts.Production;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Masters;
 using Kitchen.Infrastructure;
+using Kitchen.Infrastructure.Lines;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -14,8 +15,8 @@ namespace Kitchen.Application.Features.Production;
 
 /// <summary>
 /// KL-A2: the add-line preview. Needed = the recipe version's requirement for the servings (the approval's scaling rule,
-/// <see cref="RecipeVersion.Requirement"/>); in the kitchen store and in the chosen warehouse are today's balances (shared
-/// stock, no reservation - Q10); the price order is the approval's (<see cref="LineMaterialsPlanner.PricesAsync"/>).
+/// <see cref="RecipeVersion.Requirement"/>); in the line's warehouse is its shared stock today
+/// (no reservation - Q10); the price order is the approval's (<see cref="LineMaterialsPlanner.PricesAsync"/>).
 /// Nothing is written.
 /// </summary>
 internal sealed class GetProductionLinePreviewHandler(
@@ -43,20 +44,16 @@ internal sealed class GetProductionLinePreviewHandler(
 
         List<RecipeVersionIngredient> rows = await db.RecipeVersionIngredients.AsNoTracking().Where(i => i.VersionId == version.Id).ToListAsync(ct);
         List<Guid> itemIds = [.. rows.Select(r => r.ItemId).Distinct()];
-        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
-        Guid storeId = store?.WarehouseId ?? Guid.Empty;
-
-        Dictionary<Guid, decimal> inStore = itemIds.Count == 0 || store is null
+        // KL-A6: the line's warehouse is the chosen one, else the default kitchen warehouse; what it offers is its shared stock
+        // (balance − what other lines retain there - Q10, no reservation). There is no kitchen store any more (InStore = 0).
+        Guid? warehouseId = query.WarehouseId ?? await KitchenWarehouseList.DefaultAsync(db, ct);
+        Dictionary<Guid, decimal> inWarehouse = itemIds.Count == 0 || warehouseId is not { } wh
             ? []
-            : (await stock.GetStoreBalancesAsync(storeId, itemIds, ct)).GroupBy(b => b.ItemId).ToDictionary(g => g.Key, g => g.Sum(b => b.Qty));
-        Dictionary<Guid, decimal> inWarehouse = itemIds.Count == 0 || query.WarehouseId is not { } warehouseId || warehouseId == storeId
-            ? []
-            : (await stock.GetWarehouseBalancesAsync(itemIds, ct)).Where(b => b.WarehouseId == warehouseId)
-                .GroupBy(b => b.ItemId).ToDictionary(g => g.Key, g => g.Sum(b => b.Qty));
+            : await LineMaterials.SharedAsync(db, stock, wh, ct);
         Dictionary<Guid, KitchenItemRef> refs = itemIds.Count == 0 ? [] : (await stock.GetItemsAsync(itemIds, ct)).ToDictionary(r => r.ItemId);
         Dictionary<Guid, (decimal? Price, string Source)> prices = itemIds.Count == 0
             ? []
-            : await LineMaterialsPlanner.PricesAsync(stock, estimator, storeId, itemIds, ct);
+            : await LineMaterialsPlanner.PricesAsync(stock, estimator, warehouseId ?? Guid.Empty, itemIds, ct);
 
         bool money = CostVisibility.Visible(currentUser);
         decimal? total = null;
@@ -64,7 +61,7 @@ internal sealed class GetProductionLinePreviewHandler(
         foreach (IGrouping<Guid, RecipeVersionIngredient> item in rows.GroupBy(r => r.ItemId))
         {
             decimal needed = decimal.Round(version.Requirement(item.Sum(r => r.StockQty), query.Servings), 3);
-            decimal s = inStore.GetValueOrDefault(item.Key);
+            decimal s = 0;
             decimal w = inWarehouse.GetValueOrDefault(item.Key);
             (decimal? price, string source) = prices.GetValueOrDefault(item.Key, (null, "None"));
             decimal? value = price is { } p ? decimal.Round(needed * p, 2) : null;

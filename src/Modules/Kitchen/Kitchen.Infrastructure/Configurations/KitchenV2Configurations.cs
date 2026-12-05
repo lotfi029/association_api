@@ -486,3 +486,15 @@ internal sealed class ProductionSettingConfiguration : IEntityTypeConfiguration<
         b.Property<uint>("xmin").IsRowVersion();
     }
 }
+
+/// <summary>KL-A6: «مخازن المطبخ» - one row per warehouse, at most one default.</summary>
+internal sealed class KitchenWarehouseConfiguration : IEntityTypeConfiguration<KitchenWarehouse>
+{
+    public void Configure(EntityTypeBuilder<KitchenWarehouse> b)
+    {
+        b.ToTable("KitchenWarehouses");
+        b.ConfigureEntityConventions();
+        b.HasIndex(x => x.WarehouseId).IsUnique();
+        b.HasIndex(x => x.IsDefault).IsUnique().HasFilter("\"IsDefault\"").HasDatabaseName("UX_KitchenWarehouses_Default");
+    }
+}

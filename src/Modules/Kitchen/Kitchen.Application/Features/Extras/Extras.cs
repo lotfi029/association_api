@@ -27,27 +27,12 @@ internal static class ExtraRules
 {
     public const string ExtraRefType = "KitchenLineExtra";
 
-    /// <summary>PWK D6: an extra on an open line is covered like the line's approval - the store's free extra first,
-    /// then the line's own warehouse, at once (<see cref="Production.LineWarehouseTake"/>).</summary>
-    public static async Task<Result> TakeFromLineWarehouseAsync(
-        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ProductionLine line, Guid extraId, DateTime now,
-        CancellationToken ct)
-    {
-        if (await stock.GetStoreAsync(ct) is not { } store)
-        {
-            return Result.Success();
-        }
-
-        return await Production.LineWarehouseTake.TakeMissingAsync(db, stock, purchaseOrders, line, store.WarehouseId, ExtraRefType, extraId, now, ct);
-    }
-
     public sealed record Valuation(decimal? UnitValue, decimal? Value);
 
-    /// <summary>EX-2: the extra's value at the kitchen store's V3 rate (null when the store has none).</summary>
-    public static async Task<Valuation> ValueAsync(IKitchenStockPosting stock, Guid itemId, decimal quantity, CancellationToken ct)
+    /// <summary>EX-2: the extra's value at the line warehouse's V3 rate (null when it has none, KL-A6).</summary>
+    public static async Task<Valuation> ValueAsync(IKitchenStockPosting stock, Guid? warehouseId, Guid itemId, decimal quantity, CancellationToken ct)
     {
-        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
-        IReadOnlyDictionary<Guid, decimal> rates = store is null ? new Dictionary<Guid, decimal>() : await stock.GetRatesAsync(store.WarehouseId, [itemId], ct);
+        IReadOnlyDictionary<Guid, decimal> rates = warehouseId is { } w ? await stock.GetRatesAsync(w, [itemId], ct) : new Dictionary<Guid, decimal>();
         decimal? rate = rates.TryGetValue(itemId, out decimal r) && r > 0 ? r : null;
         return new Valuation(rate, rate is { } u ? decimal.Round(u * quantity, 2) : null);
     }
@@ -72,7 +57,7 @@ internal static class ExtraRules
     }
 
     /// <summary>Plan A1: after an extra is lowered or removed, what the line still holds of the item beyond what it now needs
-    /// goes back to the kitchen store's shared stock (a <c>Released</c> movement at the store rate). The caller has saved the
+    /// goes back to the warehouse's shared stock (a <c>Released</c> movement at the warehouse rate). The caller has saved the
     /// ingredient change first.</summary>
     public static async Task ReleaseSurplusAsync(
         KitchenDbContext db, IKitchenStockPosting stock, ProductionLine line, Guid itemId, Guid extraId, DateTime now, CancellationToken ct)
@@ -91,9 +76,9 @@ internal static class ExtraRules
         }
 
         decimal rate = 0;
-        if (await stock.GetStoreAsync(ct) is { } store)
+        if (line.WarehouseId is { } warehouseId)
         {
-            rate = (await stock.GetRatesAsync(store.WarehouseId, [itemId], ct)).GetValueOrDefault(itemId);
+            rate = (await stock.GetRatesAsync(warehouseId, [itemId], ct)).GetValueOrDefault(itemId);
         }
 
         LineStock.Add(db, line, itemId, LineMaterialKind.Released, surplus, decimal.Round(surplus * rate, 2), null, null, ExtraRefType, extraId, now);
@@ -136,7 +121,7 @@ internal sealed class PreviewProductionExtraHandler(
             return LineErrors.NotFound;
         }
 
-        ExtraRules.Valuation v = await ExtraRules.ValueAsync(stock, query.ItemId, query.Quantity, ct);
+        ExtraRules.Valuation v = await ExtraRules.ValueAsync(stock, line.WarehouseId, query.ItemId, query.Quantity, ct);
         decimal? newPer = line.EstCost is { } est && v.Value is { } val ? decimal.Round((est + val) / line.PlannedServings, 4) : null;
         return CostVisibility.Redact(new ProductionExtraPreview(
             line.Id, query.ItemId, query.Quantity, v.UnitValue, v.Value, line.EstCost, line.EstPerServing, newPer),

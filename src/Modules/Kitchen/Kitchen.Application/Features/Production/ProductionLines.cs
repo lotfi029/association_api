@@ -43,8 +43,9 @@ internal sealed class CreateProductionLineHandler(
     {
         ProductionSetting? settings = await db.ProductionSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Id == ProductionSetting.SingletonId, ct);
         Guid? fundId = command.FundId ?? settings?.DefaultFundId;
-        Guid? warehouseId = command.WarehouseId ?? settings?.DefaultWarehouseId;
-        Result sources = await LineSources.CheckAsync(funds, warehouses, fundId, warehouseId, ct);
+        Guid? warehouseId = command.WarehouseId
+            ?? await db.KitchenWarehouses.AsNoTracking().Where(k => k.IsDefault).Select(k => (Guid?)k.WarehouseId).FirstOrDefaultAsync(ct);
+        Result sources = await LineSources.CheckAsync(db, funds, warehouses, fundId, warehouseId, ct);
         if (sources.IsFailure)
         {
             return sources.Error;
@@ -91,7 +92,9 @@ internal sealed class UpdateProductionLineHandler(
 
         if (command.SetSources)
         {
-            Result sources = await LineSources.CheckAsync(funds, warehouses, command.FundId, command.WarehouseId, ct);
+            // KL-A6: an unchanged warehouse is not re-checked against the list (a line keeps one that was removed later).
+            Result sources = await LineSources.CheckAsync(
+                db, funds, warehouses, command.FundId, command.WarehouseId == line.WarehouseId ? null : command.WarehouseId, ct);
             if (sources.IsFailure)
             {
                 return sources;

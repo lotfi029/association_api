@@ -62,11 +62,11 @@ internal sealed class GetKitchenBoardHandler(
         var byId = summaries.ToDictionary(s => s.Id);
 
         // Coverage reads the ONE allocation (LineReadiness, SU-6) so the board agrees with the Ready status: what the line retains
-        // plus the shared stock it is given, against what it still needs. One allocation for the store.
+        // plus the shared stock it is given, against what it still needs. One allocation across the kitchen warehouses (each line against its own warehouse).
         Dictionary<Guid, LineSupplyState> supply = [];
-        if (rows.Any(l => l.IsApproved) && await stock.GetStoreAsync(ct) is { } store)
+        if (rows.Any(l => l.IsApproved))
         {
-            foreach ((Guid lineId, LineSupplyState state) in await LineReadiness.AllocateAsync(db, stock, purchaseOrders, store.WarehouseId, null, ct))
+            foreach ((Guid lineId, LineSupplyState state) in await LineReadiness.AllocateAsync(db, stock, purchaseOrders, null, ct))
             {
                 supply[lineId] = state;
             }

@@ -97,7 +97,7 @@ public static class KitchenPermissions
 
     /// <summary>KS-A1 (S7/S8): the kitchen side of a kitchen store (مخزن المطبخ) - read its stock and
     /// documents, and operate it (receipts, counts, issues, receiving transfers/returns) when the
-    /// <c>KitchenStoreManagedFrom</c> setting allows the kitchen module. Scoped by the caller's kitchens.</summary>
+    /// warehouse is on the kitchen warehouses list (KL-A6: the managed-from mode is gone).</summary>
     public static class Store
     {
         public const string View = "Kitchen.Store.View";

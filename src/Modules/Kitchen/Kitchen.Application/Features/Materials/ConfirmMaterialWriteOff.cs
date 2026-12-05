@@ -3,6 +3,7 @@ using BuildingBlocks.Messaging;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
 using Kitchen.Application.Features.Lines;
+using Kitchen.Application.Features.Production;
 using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
@@ -38,13 +39,15 @@ internal sealed class ConfirmMaterialWriteOffHandler(
             return MaterialWriteOffErrors.NotDraft;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
-        if (store is null)
+        ProductionLine? line = wo.LineId is { } lineId ? await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == lineId, ct) : null;
+
+        // A line's materials live in its own warehouse; a write-off with no line uses the default kitchen warehouse (A6).
+        Guid? warehouseId = line?.WarehouseId ?? await KitchenWarehouseList.DefaultAsync(db, ct);
+        if (warehouseId is null)
         {
             return SupplyErrors.StoreMissing;
         }
 
-        ProductionLine? line = wo.LineId is { } lineId ? await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == lineId, ct) : null;
         List<MaterialWriteOffLine> draft = await db.MaterialWriteOffLines.Where(l => l.WriteOffId == wo.Id).ToListAsync(ct);
         if (draft.Count == 0)
         {
@@ -54,7 +57,7 @@ internal sealed class ConfirmMaterialWriteOffHandler(
         // The draft rows are replaced by the posted ones (with their values) - a Draft's lines are configuration (BR-007 exception, K6/K7).
         db.MaterialWriteOffLines.RemoveRange(draft);
         Result posted = await LineClosing.WriteOffAsync(
-            db, stock, store.WarehouseId, wo, line, [.. draft.Select(d => new MaterialQtyInput(d.ItemId, d.Qty))], Guid.TryParse(currentUser.UserId, out Guid e) ? e : null,
+            db, stock, warehouseId.Value, wo, line, [.. draft.Select(d => new MaterialQtyInput(d.ItemId, d.Qty))], Guid.TryParse(currentUser.UserId, out Guid e) ? e : null,
             time.GetUtcNow().UtcDateTime, ct);
         if (posted.IsFailure)
         {

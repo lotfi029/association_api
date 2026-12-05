@@ -17,7 +17,7 @@ internal sealed class KitchenDevStockHandler(KitchenDbContext db, IKitchenStockP
     public async Task<Result<KitchenDevStockResult>> HandleAsync(KitchenDevStockCommand command, CancellationToken ct = default)
     {
         await KitchenReadinessLock.AcquireAsync(db, ct);
-        Result<Guid> store = await KitchenStore.ResolveAsync(stock, ct);
+        Result<Guid> store = await KitchenStore.ResolveAsync(db, ct);
         if (store.IsFailure)
         {
             return store.Error;

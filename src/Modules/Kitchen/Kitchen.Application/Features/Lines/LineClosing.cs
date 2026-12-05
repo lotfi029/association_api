@@ -25,10 +25,10 @@ internal static class LineClosing
 #pragma warning disable AMS0002 // stages documents for a line the caller already loaded through its kitchen gate
     /// <summary>KM-2: a confirmed return transfer (KM-2a with a line, KM-2b without) - its lines, the transfer, the movements.</summary>
     public static async Task<Result<KitchenReturn>> ReturnAsync(
-        KitchenDbContext db, IKitchenStockPosting stock, Guid storeWarehouseId, ProductionLine? line, Guid targetWarehouseId,
+        KitchenDbContext db, IKitchenStockPosting stock, Guid warehouseId, ProductionLine? line, Guid targetWarehouseId,
         string? reason, IReadOnlyList<MaterialQtyInput> lines, Guid? employeeId, DateTime nowUtc, CancellationToken ct)
     {
-        if (targetWarehouseId == storeWarehouseId)
+        if (targetWarehouseId == warehouseId)
         {
             return SupplyErrors.SourceIsStore;
         }
@@ -43,7 +43,7 @@ internal static class LineClosing
         KitchenReturn ret = created.Value!;
         db.KitchenReturns.Add(ret);
         Result<KitchenPostedDoc> doc = await stock.PostReturnAsync(
-            db, storeWarehouseId, targetWarehouseId, [.. lines.Select(l => new KitchenStockLine(l.ItemId, l.Qty))],
+            db, warehouseId, targetWarehouseId, [.. lines.Select(l => new KitchenStockLine(l.ItemId, l.Qty))],
             new KitchenDocRef(line?.Id, "KitchenReturn", ret.Id, ret.Number), ct);
         if (doc.IsFailure)
         {
@@ -70,11 +70,11 @@ internal static class LineClosing
 
     /// <summary>KM-4: a write-off's SA and, with a line, its <c>Wasted</c> movements (retained first, then shared).</summary>
     public static async Task<Result> WriteOffAsync(
-        KitchenDbContext db, IKitchenStockPosting stock, Guid storeWarehouseId, MaterialWriteOff wo, ProductionLine? line, IReadOnlyList<MaterialQtyInput> lines,
+        KitchenDbContext db, IKitchenStockPosting stock, Guid warehouseId, MaterialWriteOff wo, ProductionLine? line, IReadOnlyList<MaterialQtyInput> lines,
         Guid? employeeId, DateTime nowUtc, CancellationToken ct)
     {
         Result<LineTakeResult> taken = await LineStock.TakeAsync(
-            db, stock, storeWarehouseId, line, [.. lines.Select(l => new LineTake(l.ItemId, 0, l.Qty))], "شطب مواد " + wo.Number,
+            db, stock, warehouseId, line, [.. lines.Select(l => new LineTake(l.ItemId, 0, l.Qty))], "شطب مواد " + wo.Number,
             new KitchenDocRef(line?.Id, "KitchenWriteOff", wo.Id, wo.Number), nameof(MaterialWriteOff), wo.Id, nowUtc, ct);
         if (taken.IsFailure)
         {

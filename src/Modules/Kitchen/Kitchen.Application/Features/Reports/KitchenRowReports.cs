@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
+using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
 using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
@@ -142,23 +143,28 @@ internal sealed class GetReturnReportHandler(KitchenDbContext db, IKitchenContex
 
 /// <summary>FIX-K3 «مخزون مخزن المطبخ» - Kitchen.Reports.View. The `/api/kitchen/store` figures (balance, rate and value from the
 /// Inventory contract, attributed to lines from <see cref="LineMaterials.AttributedAsync"/>, shared = balance − attributed) for
-/// the one kitchen store (D7). One store read and one attribution read, never per item. Rate and value null without Costing.View.</summary>
-internal sealed class GetStoreStockReportHandler(KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser)
+/// every kitchen warehouse (KL-A6). One balance read and one attribution read per warehouse, never per item. Rate and value null without Costing.View.</summary>
+internal sealed class GetStoreStockReportHandler(
+    KitchenDbContext db, IKitchenStockPosting stock, IWarehouseDirectory warehouses, ICurrentUser currentUser)
     : IQueryHandler<GetStoreStockReportQuery, IReadOnlyList<StoreStockReportRow>>
 {
     public async Task<Result<IReadOnlyList<StoreStockReportRow>>> HandleAsync(GetStoreStockReportQuery q, CancellationToken ct = default)
     {
         bool money = CostVisibility.Visible(currentUser);
         List<(string? StoreName, KitchenStoreBalance? Balance, Guid ItemId, decimal Attributed)> raw = [];
-        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
-        if (store is not null)
+        // KL-A6: one row set per kitchen warehouse («مخازن المطبخ»), or the one the filter names.
+        List<Guid> listed = await db.KitchenWarehouses.AsNoTracking()
+            .Where(w => q.WarehouseId == null || w.WarehouseId == q.WarehouseId).OrderBy(w => w.SortOrder).Select(w => w.WarehouseId).ToListAsync(ct);
+        Dictionary<Guid, string> names = listed.Count == 0 ? []
+            : (await warehouses.GetAllAsync("All", ct)).Where(w => listed.Contains(w.Id)).ToDictionary(w => w.Id, w => w.NameAr);
+        foreach (Guid warehouseId in listed)
         {
-            IReadOnlyList<KitchenStoreBalance> balances = await stock.GetStoreBalancesAsync(store.WarehouseId, null, ct);
-            Dictionary<Guid, decimal> attributed = await LineMaterials.AttributedAsync(db, ct);
+            IReadOnlyList<KitchenStoreBalance> balances = await stock.GetStoreBalancesAsync(warehouseId, null, ct);
+            Dictionary<Guid, decimal> attributed = await LineMaterials.AttributedAsync(db, warehouseId, ct);
             var byItem = balances.ToDictionary(b => b.ItemId);
             foreach (Guid item in byItem.Keys.Union(attributed.Keys))
             {
-                raw.Add((store.NameAr, byItem.GetValueOrDefault(item), item, attributed.GetValueOrDefault(item)));
+                raw.Add((names.GetValueOrDefault(warehouseId), byItem.GetValueOrDefault(item), item, attributed.GetValueOrDefault(item)));
             }
         }
 

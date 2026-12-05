@@ -34,7 +34,6 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     public DbSet<ItemGroup> ItemGroups => Set<ItemGroup>();
 
     public DbSet<Warehouse> Warehouses => Set<Warehouse>();
-    public DbSet<WarehouseKeeper> WarehouseKeepers => Set<WarehouseKeeper>();
     public DbSet<WarehouseCategory> WarehouseCategories => Set<WarehouseCategory>();
 
     public DbSet<Item> Items => Set<Item>();

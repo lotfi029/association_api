@@ -79,19 +79,25 @@ internal static class ProductionRules
     public static Guid? Employee(ICurrentUser user) => Guid.TryParse(user.UserId, out Guid id) ? id : null;
 }
 
-/// <summary>D3: a line's fund must exist and be active; its warehouse must be an active main warehouse (never the hidden
-/// kitchen store). A null side is allowed (a Draft may leave it empty).</summary>
+/// <summary>D3 / KL-A6: a line's fund must exist and be active; its warehouse must be active and on «مخازن المطبخ». A null side
+/// is allowed (a Draft may leave it empty).</summary>
 internal static class LineSources
 {
     public static async Task<Result> CheckAsync(
-        Finance.Contracts.Funds.IFundDirectory funds, Inventory.Contracts.IWarehouseDirectory warehouses, Guid? fundId, Guid? warehouseId, CancellationToken ct)
+        KitchenDbContext db, Finance.Contracts.Funds.IFundDirectory funds, Inventory.Contracts.IWarehouseDirectory warehouses, Guid? fundId,
+        Guid? warehouseId, CancellationToken ct)
     {
+        if (warehouseId is { } listed && !await db.KitchenWarehouses.AnyAsync(k => k.WarehouseId == listed, ct))
+        {
+            return KitchenWarehouseErrors.NotOnList;
+        }
+
         if (fundId is { } f && !(await funds.GetAsync([f], ct)).Any(x => x.Id == f && x.IsActive))
         {
             return LineErrors.FundInvalid;
         }
 
-        if (warehouseId is { } w && !(await warehouses.GetAllAsync("All", ct)).Any(x => x.Id == w && x.IsActive && !x.IsKitchenStore))
+        if (warehouseId is { } w && !(await warehouses.GetAllAsync("All", ct)).Any(x => x.Id == w && x.IsActive))
         {
             return LineErrors.WarehouseInvalid;
         }

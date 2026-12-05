@@ -77,7 +77,7 @@ internal sealed class EditProductionExtraHandler(
             return edited;
         }
 
-        ExtraRules.Valuation value = await ExtraRules.ValueAsync(stock, extra.ProductId, command.Quantity, ct);
+        ExtraRules.Valuation value = await ExtraRules.ValueAsync(stock, line.WarehouseId, extra.ProductId, command.Quantity, ct);
         Result split = extra.SetSplit(0, command.Quantity, 0, value.UnitValue, value.Value);
         if (split.IsFailure)
         {
@@ -97,15 +97,7 @@ internal sealed class EditProductionExtraHandler(
 
         await db.SaveChangesAsync(ct);
         DateTime now = time.GetUtcNow().UtcDateTime;
-        if (command.Quantity > before)
-        {
-            Result taken = await ExtraRules.TakeFromLineWarehouseAsync(db, stock, purchaseOrders, line, extra.Id, now, ct);
-            if (taken.IsFailure)
-            {
-                return taken;
-            }
-        }
-        else if (command.Quantity < before)
+        if (command.Quantity < before)
         {
             await ExtraRules.ReleaseSurplusAsync(db, stock, line, extra.ProductId, extra.Id, now, ct);
             await db.SaveChangesAsync(ct);

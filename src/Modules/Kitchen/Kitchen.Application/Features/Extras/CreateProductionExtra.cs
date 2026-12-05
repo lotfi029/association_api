@@ -99,7 +99,7 @@ internal sealed class CreateProductionExtraHandler(
         }
 
         ProductionExtra extra = created.Value!;
-        ExtraRules.Valuation value = await ExtraRules.ValueAsync(stock, command.ItemId, command.Quantity, ct);
+        ExtraRules.Valuation value = await ExtraRules.ValueAsync(stock, line.WarehouseId, command.ItemId, command.Quantity, ct);
         Result split = extra.SetSplit(0, command.Quantity, 0, value.UnitValue, value.Value);
         if (split.IsFailure)
         {
@@ -114,12 +114,6 @@ internal sealed class CreateProductionExtraHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        Result taken = await ExtraRules.TakeFromLineWarehouseAsync(db, stock, purchaseOrders, line, extra.Id, now, ct);
-        if (taken.IsFailure)
-        {
-            return taken.Error;
-        }
-
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
         return new ProductionExtraCreated(extra.Id, extra.Number, extra.Status.ToString());

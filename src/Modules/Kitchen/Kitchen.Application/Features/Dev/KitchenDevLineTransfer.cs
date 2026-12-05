@@ -38,18 +38,17 @@ internal sealed class KitchenDevLineTransferHandler(
             return LineErrors.NotApproved;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
-        if (store is null)
+        if (line.WarehouseId is not { } warehouseId)
         {
-            return SupplyErrors.StoreMissing;
+            return LineErrors.SourcesRequired;
         }
 
-        if (command.SourceWarehouseId == store.WarehouseId)
+        if (command.SourceWarehouseId == warehouseId)
         {
             return SupplyErrors.SourceIsStore;
         }
 
-        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, store.WarehouseId, null, ct);
+        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, null, ct);
         if (!states.TryGetValue(line.Id, out LineSupplyState? state))
         {
             return LineErrors.NotOpen;
@@ -87,7 +86,7 @@ internal sealed class KitchenDevLineTransferHandler(
         }
 
         Result<KitchenPostedDoc> doc = await stock.CreateTransferRequestAsync(
-            db, command.SourceWarehouseId, store.WarehouseId, [.. transfer.Select(t => new KitchenStockLine(t.ItemId, t.Qty))],
+            db, command.SourceWarehouseId, warehouseId, [.. transfer.Select(t => new KitchenStockLine(t.ItemId, t.Qty))],
             new KitchenDocRef(line.Id, MaterialRequester.TransferRefType, request.Id, request.Number), ct);
         if (doc.IsFailure)
         {

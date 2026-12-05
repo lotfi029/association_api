@@ -1766,6 +1766,42 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Kitchen.Domain.Settings.KitchenWarehouse", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("boolean");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("boolean");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("integer");
+
+                    b.Property<DateTime?>("UpdatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("IsDefault")
+                        .IsUnique()
+                        .HasDatabaseName("UX_KitchenWarehouses_Default")
+                        .HasFilter("\"IsDefault\"");
+
+                    b.HasIndex("WarehouseId")
+                        .IsUnique();
+
+                    b.ToTable("KitchenWarehouses", "kit");
+                });
+
             modelBuilder.Entity("Kitchen.Domain.Settings.ProductionSetting", b =>
                 {
                     b.Property<Guid>("Id")

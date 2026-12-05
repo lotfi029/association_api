@@ -17,23 +17,23 @@ using SharedKernel;
 
 namespace Kitchen.Application.Features.Production;
 
-/// <summary>PWK: one item of one line - needed, from the kitchen store's extra, from the line's warehouse, used, on order, to buy.</summary>
+/// <summary>PWK / KL-A6: one item of one line - needed, from the kitchen store (always 0 since KL-A6: there is no kitchen store),
+/// from the line's own warehouse (retained + its share of the warehouse's free stock), used, on order, to buy.</summary>
 internal sealed record LineItemPlan(Guid ItemId, decimal Needed, decimal FromStore, decimal FromWarehouse, decimal Consumed, decimal OnOrder, decimal ToBuy);
 
 /// <summary>
-/// PWK D6: the ONE materials split of a line. An approved line reads its own ingredients; a Draft line its recipe version
-/// (<see cref="RecipeVersion.Requirement"/>), planned after every approved line (<see cref="LineReadiness.AllocateAsync"/>, so the
-/// store's extra goes first approved, first served). What the store doesn't cover comes from the line's warehouse (a Draft line:
-/// as much as it holds now; an approved line: what approval moved), the rest is to buy.
+/// PWK D6 / KL-A6: the ONE materials split of a line. An approved line reads its own ingredients; a Draft line its recipe version
+/// (<see cref="RecipeVersion.Requirement"/>), planned after every approved line of the same warehouse
+/// (<see cref="LineReadiness.AllocateAsync"/>: first approved, first served). What the line's warehouse covers is
+/// <c>FromWarehouse</c>; the rest is to buy. No stock moves (Q10).
 /// </summary>
 internal static class LineMaterialsPlanner
 {
     public static async Task<Result<IReadOnlyList<LineItemPlan>>> BuildAsync(
-        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ProductionLine line, Guid storeWarehouseId, CancellationToken ct)
+        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ProductionLine line, CancellationToken ct)
     {
-        List<(Guid LineId, IReadOnlyDictionary<Guid, decimal> Requirement)> extras = [];
-        bool draft = line.Status == ProductionLineStatus.Draft;
-        if (draft)
+        List<(Guid LineId, Guid WarehouseId, IReadOnlyDictionary<Guid, decimal> Requirement)> extras = [];
+        if (line.Status == ProductionLineStatus.Draft && line.WarehouseId is { } warehouseId)
         {
             RecipeVersion? version = await db.RecipeVersions.AsNoTracking().FirstOrDefaultAsync(v => v.Id == line.RecipeVersionId, ct);
             if (version is null)
@@ -42,40 +42,25 @@ internal static class LineMaterialsPlanner
             }
 
             List<RecipeVersionIngredient> recipe = await db.RecipeVersionIngredients.AsNoTracking().Where(i => i.VersionId == version.Id).ToListAsync(ct);
-            extras.Add((line.Id, recipe.GroupBy(i => i.ItemId).ToDictionary(g => g.Key, g => version.Requirement(g.Sum(r => r.StockQty), line.PlannedServings))));
+            extras.Add((line.Id, warehouseId, recipe.GroupBy(i => i.ItemId).ToDictionary(g => g.Key, g => version.Requirement(g.Sum(r => r.StockQty), line.PlannedServings))));
         }
 
-        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, storeWarehouseId, extras, ct);
+        Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, extras, ct);
         if (!states.TryGetValue(line.Id, out LineSupplyState? state))
         {
             return Result.Success<IReadOnlyList<LineItemPlan>>([]);
         }
 
-        List<Guid> itemIds = [.. state.Items.Select(i => i.ItemId)];
-        Dictionary<Guid, decimal> fromWarehouse = draft
-            ? line.WarehouseId is { } wh && wh != storeWarehouseId
-                ? (await stock.GetWarehouseBalancesAsync(itemIds, ct)).Where(b => b.WarehouseId == wh).ToDictionary(b => b.ItemId, b => b.Qty)
-                : []
-            : await db.LineMaterialMovements.AsNoTracking()
-                .Where(m => m.LineId == line.Id && m.Kind == LineMaterialKind.Received && m.SourceType == ApproveProductionLineHandler.ApprovalRefType)
-                .GroupBy(m => m.ItemId).Select(g => new { g.Key, Qty = g.Sum(m => m.Qty) }).ToDictionaryAsync(x => x.Key, x => x.Qty, ct);
-
-        List<LineItemPlan> items = [];
-        foreach (LineItemSupply i in state.Items)
-        {
-            decimal warehouse = draft ? Math.Min(i.Need, fromWarehouse.GetValueOrDefault(i.ItemId)) : fromWarehouse.GetValueOrDefault(i.ItemId);
-            decimal store = Math.Max(0, i.Retained + i.FromShared - (draft ? 0 : warehouse));
-            items.Add(new LineItemPlan(i.ItemId, i.Required, store, warehouse, i.Consumed, i.Pending, Math.Max(0, i.Need - (draft ? warehouse : 0))));
-        }
-
+        List<LineItemPlan> items = [.. state.Items.Select(i =>
+            new LineItemPlan(i.ItemId, i.Required, 0, i.Retained + i.FromShared, i.Consumed, i.Pending, i.Need))];
         return items;
     }
 
-    /// <summary>KD-8: the price of each item - the kitchen store's moving-average rate (&gt; 0), else the estimate.</summary>
+    /// <summary>KD-8 / KL-A6: the price of each item - the line warehouse's moving-average rate (&gt; 0), else the estimate.</summary>
     public static async Task<Dictionary<Guid, (decimal? Price, string Source)>> PricesAsync(
-        IKitchenStockPosting stock, IUnitCostEstimator estimator, Guid storeWarehouseId, IReadOnlyCollection<Guid> itemIds, CancellationToken ct)
+        IKitchenStockPosting stock, IUnitCostEstimator estimator, Guid warehouseId, IReadOnlyCollection<Guid> itemIds, CancellationToken ct)
     {
-        IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync(storeWarehouseId, itemIds, ct);
+        IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync(warehouseId, itemIds, ct);
         List<Guid> rest = [.. itemIds.Where(i => rates.GetValueOrDefault(i) <= 0)];
         IReadOnlyDictionary<Guid, UnitCostEstimate> estimates = rest.Count == 0 ? new Dictionary<Guid, UnitCostEstimate>() : await estimator.EstimateAsync(rest, ct);
         Dictionary<Guid, (decimal?, string)> result = [];
@@ -111,20 +96,16 @@ internal sealed class GetLineMaterialsHandler(
             return LineErrors.NotFound;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
-        if (store is null)
-        {
-            return SupplyErrors.StoreMissing;
-        }
-
-        Result<IReadOnlyList<LineItemPlan>> plan = await LineMaterialsPlanner.BuildAsync(db, stock, purchaseOrders, line, store.WarehouseId, ct);
+        Result<IReadOnlyList<LineItemPlan>> plan = await LineMaterialsPlanner.BuildAsync(db, stock, purchaseOrders, line, ct);
         if (plan.IsFailure)
         {
             return plan.Error;
         }
 
         List<Guid> itemIds = [.. plan.Value!.Select(i => i.ItemId)];
-        Dictionary<Guid, (decimal? Price, string Source)> prices = await LineMaterialsPlanner.PricesAsync(stock, estimator, store.WarehouseId, itemIds, ct);
+        Dictionary<Guid, (decimal? Price, string Source)> prices = line.WarehouseId is { } wh
+            ? await LineMaterialsPlanner.PricesAsync(stock, estimator, wh, itemIds, ct)
+            : itemIds.ToDictionary(i => i, _ => ((decimal?)null, PriceSources.None));
         var names = (await stock.GetItemsAsync(itemIds, ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
         List<LineMaterialItem> items = [.. plan.Value!
             .Select(i =>

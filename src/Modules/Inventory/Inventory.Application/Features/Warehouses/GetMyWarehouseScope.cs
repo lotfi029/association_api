@@ -20,8 +20,7 @@ internal sealed class GetMyWarehouseScopeValidator : AbstractValidator<GetMyWare
 /// <see cref="IWarehouseContext.HasAllWarehouses"/>, every active warehouse; otherwise the caller's
 /// scoped ones, active OR inactive. KS-A1 (S2/S7): <c>kind</c> Main (default) | Kitchen | All, and the
 /// scoped set now includes the kitchen stores the caller sees from the kitchen side; each row's
-/// <c>CanOperate</c> follows the same rule the write guard enforces (for a kitchen store, the
-/// <c>KitchenStoreManagedFrom</c> mode).</summary>
+/// <c>CanOperate</c> follows the write guard (KL-A6: every warehouse).</summary>
 internal sealed class GetMyWarehouseScopeHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
     : IQueryHandler<GetMyWarehouseScopeQuery, MyWarehouseScope>
 {
@@ -43,12 +42,11 @@ internal sealed class GetMyWarehouseScopeHandler(InventoryDbContext db, IWarehou
             .Select(w => new { w.Id, w.Code, w.NameAr, w.IsActive, w.IsKitchenStore })
             .ToListAsync(ct);
 
-        KitchenStoreManagedFrom mode = await WarehouseScopeGuard.ManagedFromAsync(db, ct);
         List<ScopeItem> items =
         [
             .. rows.Select(w => new ScopeItem(
                 w.Id, w.Code, w.NameAr, w.IsActive,
-                WarehouseScopeGuard.CanOperate(warehouseContext, w.Id, w.IsKitchenStore, mode),
+                WarehouseScopeGuard.CanOperate(warehouseContext, w.Id),
                 w.IsKitchenStore)),
         ];
 

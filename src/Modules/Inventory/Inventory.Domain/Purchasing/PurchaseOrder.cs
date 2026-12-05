@@ -132,6 +132,9 @@ internal sealed class PurchaseOrder : Entity, IAuditable
         Notes = notes;
     }
 
+    /// <summary>KL-A6 (Q12): the hidden kitchen store is retired - an open order is pointed at the warehouse its goods now go to.</summary>
+    public void MoveToWarehouse(Guid warehouseId) => WarehouseId = warehouseId;
+
     public void Send(Guid employeeId, DateTime nowUtc)
     {
         Status = PurchaseOrderStatus.Sent;

@@ -97,13 +97,8 @@ run(async () => {
     const user = userFor(s.role);
     const employee = await findEmployee(token, user) ?? fail(`${user.userName} missing - run cloud-seed-users.sh first`);
     const warehouseId = warehouseIds[s.warehouseCode];
-    const keepers = await call('GET', `/api/inventory/warehouses/${warehouseId}/keepers`, { token });
-    if (keepers.some((k) => k.employeeId === employee.id)) {
-      log(`exists  keeper ${user.userName} -> ${s.warehouseCode}`);
-    } else {
-      await call('POST', `/api/inventory/warehouses/${warehouseId}/keepers`, { token, body: { employeeId: employee.id } });
-      log(`assigned keeper ${user.userName} -> ${s.warehouseCode}`);
-    }
+    // KL-A6: warehouse keepers were removed - every holder of an inventory permission sees every warehouse.
+    void employee;
     scoped.push({ user, path: '/api/inventory/warehouses/mine', key: 'warehouses', id: warehouseId });
   }
 

@@ -120,7 +120,7 @@ internal sealed class GetLendingItemEventsHandler(InventoryDbContext db, IWareho
 }
 
 /// <summary>
-/// D18 (plan P4 step 10): <c>GET /api/inventory/lending/reconcile</c> (Stock.ViewAllWarehouses) - every (lending item,
+/// D18 (plan P4 step 10): <c>GET /api/inventory/lending/reconcile</c> (Stock.View; KL-A6: every holder sees every warehouse) - every (lending item,
 /// warehouse) whose balance differs from its in-warehouse units. Empty when the invariant holds. Org-wide by its permission:
 /// the check must see every warehouse, so it reads through the caller's all-warehouse scope (a caller without it is refused
 /// at the route).

@@ -44,7 +44,7 @@ internal sealed class StartProductionLineHandler(
     }
 }
 
-/// <summary>KPW «إرجاع للمخزن» (owner decision 1): leftover of a finished line goes back to the kitchen store's shared stock by hand
+/// <summary>KPW «إرجاع للمخزن» (owner decision 1): leftover of a finished line goes back to the line's warehouse as shared stock by hand
 /// - a <c>Released</c> movement per item, up to what the line still holds (409 <c>Line.ReturnExceedsLeft</c>). Then readiness for the
 /// kitchen, so a waiting line may become ready. Lock order: kitchen row → readiness lock → the line's movements.</summary>
 internal sealed class ReturnLineLeftoverHandler(
@@ -66,10 +66,9 @@ internal sealed class ReturnLineLeftoverHandler(
             return LineErrors.NotProduced;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
-        if (store is null)
+        if (line.WarehouseId is not { } warehouseId)
         {
-            return SupplyErrors.StoreMissing;
+            return LineErrors.SourcesRequired;
         }
 
         var left = (await LineMaterials.BalancesAsync(db, [line.Id], ct)).ToDictionary(b => b.ItemId, b => b.Retained);
@@ -85,7 +84,7 @@ internal sealed class ReturnLineLeftoverHandler(
         }
 
         DateTime now = time.GetUtcNow().UtcDateTime;
-        IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync(store.WarehouseId, [.. asked.Select(a => a.ItemId)], ct);
+        IReadOnlyDictionary<Guid, decimal> rates = await stock.GetRatesAsync(warehouseId, [.. asked.Select(a => a.ItemId)], ct);
         foreach ((Guid itemId, decimal qty) in asked)
         {
             LineStock.Add(db, line, itemId, LineMaterialKind.Released, qty, decimal.Round(qty * rates.GetValueOrDefault(itemId), 2), null, null,

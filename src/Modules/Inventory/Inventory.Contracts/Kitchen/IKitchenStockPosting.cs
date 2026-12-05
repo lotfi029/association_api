@@ -15,6 +15,11 @@ public interface IKitchenStockPosting
     /// <summary>The one system kitchen store (<c>Warehouses.IsKitchenStore</c>), or null before it is seeded.</summary>
     Task<KitchenStoreInfo?> GetStoreAsync(CancellationToken ct = default);
 
+    /// <summary>KL-A6 (Q12): the hidden kitchen store's last step - its open purchase orders are pointed at
+    /// <paramref name="targetWarehouseId"/> and the store is deactivated. Run after its stock was moved out; returns the
+    /// number of orders moved.</summary>
+    Task<Result<int>> RetireStoreAsync(DbContext caller, Guid storeWarehouseId, Guid targetWarehouseId, CancellationToken ct = default);
+
     /// <summary>SU-2: an ST Draft from <paramref name="fromWarehouseId"/> into the kitchen store; Inventory dispatches it.</summary>
     Task<Result<KitchenPostedDoc>> CreateTransferRequestAsync(
         DbContext caller, Guid fromWarehouseId, Guid storeWarehouseId, IReadOnlyList<KitchenStockLine> lines, KitchenDocRef reference, CancellationToken ct = default);

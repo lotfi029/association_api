@@ -64,14 +64,13 @@ internal sealed class FinishProductionLineHandler(
             return line.IsOpen ? LineErrors.NotInProduction : LineErrors.NotOpen;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
-        if (store is null)
+        if (line.WarehouseId is not { } warehouseId)
         {
-            return SupplyErrors.StoreMissing;
+            return LineErrors.SourcesRequired;
         }
 
         List<RunRules.Need> needs = await RunRules.NeedsAsync(db, line, ct);
-        Dictionary<Guid, (decimal Retained, decimal Shared)> available = await LineStock.AvailableAsync(db, stock, store.WarehouseId, line.Id, ct);
+        Dictionary<Guid, (decimal Retained, decimal Shared)> available = await LineStock.AvailableAsync(db, stock, warehouseId, line.Id, ct);
         int max = RunRules.MaxProducible(needs, available);
         var given = (command.Ingredients ?? []).GroupBy(i => i.ItemId).ToDictionary(g => g.Key, g => g.Last());
         // KV2-RV (21): the servings are bounded by the line's materials whether or not actual quantities are given - entering a
@@ -118,7 +117,7 @@ internal sealed class FinishProductionLineHandler(
 
         ProductionRun run = created.Value!;
         Result<LineTakeResult> taken = await LineStock.TakeAsync(
-            db, stock, store.WarehouseId, line, takes, "هالك تشغيل إنتاج",
+            db, stock, warehouseId, line, takes, "هالك تشغيل إنتاج",
             new Inventory.Contracts.Kitchen.KitchenDocRef(line.Id, "KitchenRun", run.Id, run.Number),
             nameof(ProductionRun), run.Id, now, ct);
         if (taken.IsFailure)

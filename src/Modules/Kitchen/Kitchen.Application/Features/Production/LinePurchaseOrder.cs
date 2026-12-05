@@ -24,8 +24,9 @@ namespace Kitchen.Application.Features.Production;
 /// D8: «أمر شراء» from one or more approved lines (waiting for materials or ready). Each line buys its own
 /// <see cref="LineItemPlan.ToBuy"/> (<see cref="LineMaterialsPlanner"/>, which already subtracts what is on its way).
 /// <list type="bullet">
-/// <item>Destination: a warehouse, or the kitchen (the hidden kitchen store) when none is given.</item>
-/// <item>Fund: the given one; else, for the kitchen, the first line's fund; for a warehouse Inventory uses the warehouse's fund.</item>
+/// <item>KL-A6 destination: the lines' own warehouse (one of «مخازن المطبخ», Q11). The chosen lines must share it, and a given
+/// destination must be it (409 <c>Supply.PurchaseWarehouseMismatch</c>): received goods are attributed to the line in its warehouse.</item>
+/// <item>Fund: the given one, else the first line's fund.</item>
 /// <item>Supplier: the given one, else «الجمعية» (<see cref="SystemSuppliers.Association"/>). Finance approves the PO.</item>
 /// <item>One purchase-only material request (<c>KMR_</c>, Submitted, source = the destination) per line links it to the PO.</item>
 /// <item>KL-A3: the caller may send its own items (any unit, optional price), notes, and send the PO to finance at once; else it
@@ -71,14 +72,13 @@ internal sealed class CreateLinePurchaseOrderHandler(
             return SupplyErrors.SupplierInvalid;
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
-        if (store is null)
+        if (lines[0].WarehouseId is not { } destination || lines.Any(l => l.WarehouseId != destination)
+            || command.DestinationWarehouseId is { } chosen && chosen != destination)
         {
-            return SupplyErrors.StoreMissing;
+            return SupplyErrors.PurchaseWarehouseMismatch;
         }
 
-        Guid destination = command.DestinationWarehouseId ?? store.WarehouseId;
-        Guid? fundId = command.FundId ?? (destination == store.WarehouseId ? lines[0].FundId : null);
+        Guid? fundId = command.FundId ?? lines[0].FundId;
 
         List<(ProductionLine Line, Guid ItemId, decimal Qty)> buys = [];
         Dictionary<Guid, decimal> givenPrices = [];
@@ -120,7 +120,7 @@ internal sealed class CreateLinePurchaseOrderHandler(
 
         foreach (ProductionLine line in command.Items is { Count: > 0 } ? [] : lines)
         {
-            Result<IReadOnlyList<LineItemPlan>> plan = await LineMaterialsPlanner.BuildAsync(db, stock, purchaseOrders, line, store.WarehouseId, ct);
+            Result<IReadOnlyList<LineItemPlan>> plan = await LineMaterialsPlanner.BuildAsync(db, stock, purchaseOrders, line, ct);
             if (plan.IsFailure)
             {
                 return plan.Error;
@@ -198,7 +198,7 @@ internal sealed class CreateLinePurchaseOrderHandler(
         }
 
         List<Guid> itemIds = [.. buys.Select(b => b.ItemId).Distinct()];
-        Dictionary<Guid, (decimal? Price, string Source)> prices = await LineMaterialsPlanner.PricesAsync(stock, estimator, store.WarehouseId, itemIds, ct);
+        Dictionary<Guid, (decimal? Price, string Source)> prices = await LineMaterialsPlanner.PricesAsync(stock, estimator, destination, itemIds, ct);
         ProductionLine first = lines[0];
         db.Outbox().Enqueue(new KitchenPurchaseRequested(
             Guid.CreateVersion7(), time.GetUtcNow(), poId, Guid.Empty, destination, "KitchenLine", null, null, null, null,

@@ -60,9 +60,6 @@ internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurr
                 int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) && number is >= 0 and <= 10080
                     ? (Result.Success(), number.ToString(CultureInfo.InvariantCulture))
                     : (Result.Failure(SettingErrors.InvalidValue), null),
-            SettingKeys.KitchenStoreManagedFrom => EnumInput.TryParseDefined(command.Value, out KitchenStoreManagedFrom managedFrom)
-                ? (Result.Success(), managedFrom.ToString())
-                : (Result.Failure(SettingErrors.InvalidValue), null),
             // KH: the kitchen home's cost target ((none) or a decimal 0..1e9).
             SettingKeys.KitchenMealCostTarget => command.Value == "(none)"
                 ? (Result.Success(), "(none)")

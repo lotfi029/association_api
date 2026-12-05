@@ -24,8 +24,8 @@ internal sealed record LineSupplyState(Guid LineId, IReadOnlyList<LineItemSupply
 }
 
 /// <summary>
-/// KV2-K6 (BRD SU-1, SU-5, SU-6, PQ-6, plan §C.3): the ONE allocation of a kitchen's shared stock among its open approved lines
-/// (FIFO by approval) and the line statuses that follow from it.
+/// KV2-K6 (BRD SU-1, SU-5, SU-6, PQ-6, plan §C.3): the ONE allocation of shared stock among the open approved lines (FIFO by
+/// approval; KL-A6: each line draws only on its own warehouse) and the line statuses that follow from it.
 /// <list type="bullet">
 /// <item>Deficit = required − consumed − retained; a line takes shared stock for its deficit in approval order - fully when it
 /// is covered (it can start), else only for what its open supplies won't bring.</item>
@@ -44,23 +44,27 @@ internal static class LineReadiness
     /// <summary>The supply picture of every open approved line of the kitchen, plus <paramref name="extras"/> (lines not
     /// approved yet, each planned from its own requirement) taken last, in the given order (KD-1).</summary>
     public static async Task<Dictionary<Guid, LineSupplyState>> AllocateAsync(
-        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, Guid storeWarehouseId,
-        IReadOnlyList<(Guid LineId, IReadOnlyDictionary<Guid, decimal> Requirement)>? extras, CancellationToken ct)
+        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders,
+        IReadOnlyList<(Guid LineId, Guid WarehouseId, IReadOnlyDictionary<Guid, decimal> Requirement)>? extras, CancellationToken ct)
     {
         List<ProductionLine> lines = await LineMaterials.OpenApprovedLinesAsync(db, ct);
         List<Guid> ids = [.. lines.Select(l => l.Id)];
-        foreach ((Guid x, _) in extras ?? [])
+        // KL-A6: every line draws on its own warehouse's shared stock.
+        var warehouseOf = lines.ToDictionary(l => l.Id, l => l.WarehouseId);
+        foreach ((Guid x, Guid w, _) in extras ?? [])
         {
             if (!ids.Contains(x))
             {
                 ids.Add(x);
             }
+
+            warehouseOf[x] = w;
         }
 
         var required = (await LineMaterials.IngredientsAsync(db, ids, ct))
             .GroupBy(i => i.LineId)
             .ToDictionary(g => g.Key, g => g.GroupBy(i => i.ItemId).ToDictionary(i => i.Key, i => i.Sum(r => r.PlannedTotal)));
-        foreach ((Guid e, IReadOnlyDictionary<Guid, decimal> extraRequirement) in extras ?? [])
+        foreach ((Guid e, _, IReadOnlyDictionary<Guid, decimal> extraRequirement) in extras ?? [])
         {
             if (!required.ContainsKey(e))
             {
@@ -71,12 +75,24 @@ internal static class LineReadiness
         Dictionary<(Guid, Guid), LineItemBalance> balances = (await LineMaterials.BalancesAsync(db, ids, ct)).ToDictionary(b => (b.LineId, b.ItemId));
         List<LinePending> pendingRows = await LineMaterials.PendingAsync(db, stock, purchaseOrders, ids, ct);
         Dictionary<(Guid, Guid), LinePending> pending = pendingRows.ToDictionary(p => (p.LineId, p.ItemId));
-        Dictionary<Guid, decimal> shared = await LineMaterials.SharedAsync(db, stock, storeWarehouseId, ct);
+        Dictionary<Guid, Dictionary<Guid, decimal>> sharedByWarehouse = [];
 
         Dictionary<Guid, LineSupplyState> result = [];
         foreach (Guid lineId in ids)
         {
             Dictionary<Guid, decimal> req = required.GetValueOrDefault(lineId) ?? [];
+            Dictionary<Guid, decimal> shared = [];
+            if (warehouseOf.GetValueOrDefault(lineId) is { } warehouseId)
+            {
+                if (!sharedByWarehouse.TryGetValue(warehouseId, out Dictionary<Guid, decimal>? s))
+                {
+                    s = await LineMaterials.SharedAsync(db, stock, warehouseId, ct);
+                    sharedByWarehouse[warehouseId] = s;
+                }
+
+                shared = s;
+            }
+
             List<LineItemSupply> items = [];
             foreach ((Guid item, decimal r) in req)
             {
@@ -109,14 +125,8 @@ internal static class LineReadiness
     public static async Task RefreshAsync(
         KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, CancellationToken ct)
     {
-        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
-        if (store is null)
-        {
-            return;
-        }
-
         await db.SaveChangesAsync(ct);
-        Dictionary<Guid, LineSupplyState> states = await AllocateAsync(db, stock, purchaseOrders, store.WarehouseId, null, ct);
+        Dictionary<Guid, LineSupplyState> states = await AllocateAsync(db, stock, purchaseOrders, null, ct);
         List<Guid> ids = [.. states.Keys];
         // KPW (2026-12-02): readiness writes only Ready or AwaitingMaterials; a line the cook started (InProduction) is left alone.
         List<ProductionLine> lines = await db.ProductionLines

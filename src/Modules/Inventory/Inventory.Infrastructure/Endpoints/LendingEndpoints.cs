@@ -418,6 +418,6 @@ internal sealed class LendingEndpoints : IEndpoint
         {
             Result<IReadOnlyList<LendingReconcileRow>> result = await handler.HandleAsync(new GetLendingReconcileQuery(), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Stock.ViewAllWarehouses).WithTags("Inventory.Lending");
+        }).RequirePermission(InventoryPermissions.Stock.View).WithTags("Inventory.Lending");
     }
 }

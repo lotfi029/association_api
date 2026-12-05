@@ -182,11 +182,12 @@ public sealed record KitchenTransferItem(
     Guid DocumentId, string Number, string Status, Guid? SourceWarehouseId, Guid MaterialRequestId, string MaterialRequestNumber, Guid? LineId,
     string? LineNumber, DateTime? DispatchedAtUtc, DateTime? ReceivedAtUtc, string? ShortfallReason, IReadOnlyList<ReceivedTransferItem> Lines);
 
-/// <summary>D7 «مخزن المطبخ»: per item - the store balance, what lines hold (attributed), the free extra (shared), and in transit.</summary>
-public sealed record GetKitchenStoreQuery : IQuery<KitchenStoreView>;
+/// <summary>KL-A6 «مواد المطبخ»: per item of one kitchen warehouse (default: the list's default) - its balance, what lines hold
+/// (attributed), the free stock (shared), and in transit to it.</summary>
+public sealed record GetKitchenStoreQuery(Guid? WarehouseId = null) : IQuery<KitchenStoreView>;
 
 /// <summary>K-R3 (store A): one item's line movements in a kitchen store, newest first (at most 200).</summary>
-public sealed record GetKitchenStoreItemQuery(Guid ItemId) : IQuery<KitchenStoreItemMovements>;
+public sealed record GetKitchenStoreItemQuery(Guid ItemId, Guid? WarehouseId = null) : IQuery<KitchenStoreItemMovements>;
 
 public sealed record KitchenStoreItemMovements(Guid ItemId, string? ItemNameAr, IReadOnlyList<KitchenStoreItemMovement> Movements);
 
@@ -243,6 +244,24 @@ public sealed record GetProductionSettingsQuery : IQuery<ProductionSettings>;
 public sealed record UpdateProductionSettingsCommand(Guid? DefaultFundId, Guid? DefaultWarehouseId) : ICommand<ProductionSettings>;
 
 public sealed record UpdateProductionSettingsRequest(Guid? DefaultFundId, Guid? DefaultWarehouseId);
+
+// ---------------------------------------------------------------- KL-A6: «مخازن المطبخ»
+
+/// <summary>KL-A6: one warehouse on the kitchen's list. <c>OpenLines</c> = open production lines that use it (it can't be
+/// removed while any).</summary>
+public sealed record KitchenWarehouseItem(
+    Guid Id, Guid WarehouseId, string? WarehouseCode, string? WarehouseNameAr, bool WarehouseIsActive, bool IsDefault, int SortOrder, int OpenLines);
+
+public sealed record GetKitchenWarehousesQuery : IQuery<IReadOnlyList<KitchenWarehouseItem>>;
+
+/// <summary>Adds a warehouse (active). The first one becomes the default; <c>MakeDefault</c> makes it the default.</summary>
+public sealed record AddKitchenWarehouseCommand(Guid WarehouseId, bool MakeDefault) : ICommand<Guid>;
+
+public sealed record AddKitchenWarehouseRequest(Guid WarehouseId, bool MakeDefault = false);
+
+public sealed record RemoveKitchenWarehouseCommand(Guid Id) : ICommand;
+
+public sealed record SetDefaultKitchenWarehouseCommand(Guid Id) : ICommand;
 
 // ---------------------------------------------------------------- materials of one line
 

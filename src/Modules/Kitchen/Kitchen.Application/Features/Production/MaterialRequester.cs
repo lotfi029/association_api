@@ -13,12 +13,12 @@ using SharedKernel;
 namespace Kitchen.Application.Features.Production;
 
 /// <summary>
-/// KV2-K6 (BRD SU-1..SU-4): turns a line's supply plan into ONE material request (<c>KMR_</c>, Submitted, source = the kitchen
-/// store). KD-8 (owner, 2026-12-02): a kitchen takes stock only from its own store, so the request is purchase-only - what the
-/// store lacks becomes <c>KitchenPurchaseRequested</c> on the outbox with a pre-assigned PO id (Inventory creates the Draft PO
+/// KV2-K6 (BRD SU-1..SU-4): turns a line's supply plan into ONE material request (<c>KMR_</c>, Submitted, source = the line's
+/// warehouse). KL-A6: a line takes stock only from its own warehouse, so the request is purchase-only - what the
+/// warehouse lacks becomes <c>KitchenPurchaseRequested</c> on the outbox with a pre-assigned PO id (Inventory creates the Draft PO
 /// after commit). No main-warehouse transfer is ever raised here.
 /// No zero lines; nothing already on its way is asked again (the plan subtracts it). Runs only under a caller that took the
-/// readiness lock (the store and the line's balances must not move between the plan and the request).
+/// readiness lock (the warehouse and the line's balances must not move between the plan and the request).
 /// </summary>
 internal static class MaterialRequester
 {
@@ -41,11 +41,11 @@ internal static class MaterialRequester
             return SupplyErrors.NothingToRequest;
         }
 
-        KitchenStoreInfo store = (await stock.GetStoreAsync(ct))!;
+        Guid warehouseId = plan.Value.SourceWarehouseId!.Value;
         DateTime now = time.GetUtcNow().UtcDateTime;
         DateOnly today = OrganizationCalendar.Today(time);
         string number = await DocumentNumbering.NextAsync(db, "kmr_number_seq", "KMR", 6, ct);
-        Result<MaterialRequest> created = MaterialRequest.Create(number, line.Id, null, store.WarehouseId, line.PlannedDate, notes);
+        Result<MaterialRequest> created = MaterialRequest.Create(number, line.Id, null, warehouseId, line.PlannedDate, notes);
         if (created.IsFailure)
         {
             return created;
@@ -74,7 +74,7 @@ internal static class MaterialRequester
         DateOnly delivery = requestedDeliveryDate ?? (line.PlannedDate > today ? line.PlannedDate.AddDays(-1) : today.AddDays(1));
         request.AttachPurchase(poId, delivery);
         db.Outbox().Enqueue(new KitchenPurchaseRequested(
-            Guid.CreateVersion7(), time.GetUtcNow(), poId, Guid.Empty, store.WarehouseId, "KitchenLine", null, null, line.MealId, line.PlannedServings,
+            Guid.CreateVersion7(), time.GetUtcNow(), poId, Guid.Empty, warehouseId, "KitchenLine", null, null, line.MealId, line.PlannedServings,
             [.. buy.Select(i => new KitchenPurchaseRequestedLine(i.ItemId, i.Purchase, i.Rate > 0 ? i.Rate : null))],
             line.Id, line.Number, null, delivery, FundId: line.FundId));
         if (line.EstReadyDate is null || line.EstReadyDate < delivery)

@@ -29,7 +29,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
 {
     /// <summary>INV2-S6: the old document permissions (Receipts, Distributions, Returns, Transfers, Adjustments, KitchenIssues,
     /// KitchenReturns - 29) are gone; StockEntries/StockCounts (S2) replace them.</summary>
-    public int ExpectedCount => 48; // KD-3: + PurchaseOrders.FinanceApprove. // INV3 P6: - Batches.View/OverrideAllocation (obsolete). INV3 P3: + OpeningBalances.* (4), Adjustments.Approve, Receipts.OverReceive. P2: + ItemAttributes.* (INV2-S6: 40)
+    public int ExpectedCount => 45; // KL-A6: − Warehouses.AssignKeeper/OperateAll, − Stock.ViewAllWarehouses (keepers removed). KD-3: + PurchaseOrders.FinanceApprove. // INV3 P6: - Batches.View/OverrideAllocation (obsolete). INV3 P3: + OpeningBalances.* (4), Adjustments.Approve, Receipts.OverReceive. P2: + ItemAttributes.* (INV2-S6: 40)
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -103,8 +103,6 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         Def(InventoryPermissions.Warehouses.Create, "Warehouses", "Create", "إضافة مخزن", impliedBy: InventoryPermissions.Warehouses.View),
         Def(InventoryPermissions.Warehouses.Update, "Warehouses", "Update", "تعديل بيانات المخزن", impliedBy: InventoryPermissions.Warehouses.View),
         Def(InventoryPermissions.Warehouses.ChangeStatus, "Warehouses", "ChangeStatus", "تغيير حالة المخزن", impliedBy: InventoryPermissions.Warehouses.View),
-        Def(InventoryPermissions.Warehouses.AssignKeeper, "Warehouses", "AssignKeeper", "تعيين أمين المخزن", isDangerous: true, impliedBy: InventoryPermissions.Warehouses.View),
-        Def(InventoryPermissions.Warehouses.OperateAll, "Warehouses", "OperateAll", "العمل في جميع المخازن", isDangerous: true, impliedBy: InventoryPermissions.Stock.ViewAllWarehouses),
     ];
 
     // INV2 §4: the unified movement document and the count. Submit, Receive and Cancel move stock, so Cancel is dangerous
@@ -130,7 +128,6 @@ internal sealed class InventoryPermissionSource : IPermissionSource
     private static IReadOnlyList<PermissionDefinition> DeclareStock() =>
     [
         Def(InventoryPermissions.Stock.View, "Stock", "View", "عرض الرصيد الحالي"),
-        Def(InventoryPermissions.Stock.ViewAllWarehouses, "Stock", "ViewAllWarehouses", "عرض رصيد جميع المخازن", impliedBy: InventoryPermissions.Stock.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareTransactions() =>

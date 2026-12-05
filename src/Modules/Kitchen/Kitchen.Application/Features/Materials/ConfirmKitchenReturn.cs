@@ -4,6 +4,7 @@ using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
 using Kitchen.Application.Features.Lines;
+using Kitchen.Application.Features.Production;
 using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
@@ -54,14 +55,15 @@ internal sealed class CreateKitchenReturnHandler(
             }
         }
 
-        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
-        if (store is null)
+        // A line's materials live in its own warehouse; a general return uses the default kitchen warehouse (A6).
+        Guid? warehouseId = line?.WarehouseId ?? await KitchenWarehouseList.DefaultAsync(db, ct);
+        if (warehouseId is null)
         {
             return SupplyErrors.StoreMissing;
         }
 
         List<MaterialQtyInput> lines = [.. command.Lines.GroupBy(l => l.ItemId).Select(g => new MaterialQtyInput(g.Key, g.Sum(l => l.Qty)))];
-        Dictionary<Guid, (decimal Retained, decimal Shared)> available = await LineStock.AvailableAsync(db, stock, store.WarehouseId, line?.Id, ct);
+        Dictionary<Guid, (decimal Retained, decimal Shared)> available = await LineStock.AvailableAsync(db, stock, warehouseId.Value, line?.Id, ct);
         var names = (await stock.GetItemsAsync([.. lines.Select(l => l.ItemId)], ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
         foreach (MaterialQtyInput l in lines)
         {
@@ -78,7 +80,7 @@ internal sealed class CreateKitchenReturnHandler(
         }
 
         Result<KitchenReturn> ret = await LineClosing.ReturnAsync(
-            db, stock, store.WarehouseId, line, command.TargetWarehouseId, command.Reason, lines,
+            db, stock, warehouseId.Value, line, command.TargetWarehouseId, command.Reason, lines,
             Guid.TryParse(currentUser.UserId, out Guid e) ? e : null, time.GetUtcNow().UtcDateTime, ct);
         if (ret.IsFailure)
         {

@@ -123,6 +123,20 @@ internal sealed class ProductionEndpoints : IEndpoint
             (await handler.HandleAsync(new UpdateProductionSettingsCommand(r.DefaultFundId, r.DefaultWarehouseId), ct)).Match(Results.Ok, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Settings.Update);
 
+        // KL-A6 «مخازن المطبخ»: the warehouses a production line may use.
+        k.MapGet("/warehouses", async (IQueryHandler<GetKitchenWarehousesQuery, IReadOnlyList<KitchenWarehouseItem>> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetKitchenWarehousesQuery(), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequireAnyPermission(KitchenPermissions.Settings.View, KitchenPermissions.Production.Create);
+        k.MapPost("/warehouses", async (AddKitchenWarehouseRequest r, ICommandHandler<AddKitchenWarehouseCommand, Guid> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new AddKitchenWarehouseCommand(r.WarehouseId, r.MakeDefault), ct)).Match(id => Results.Ok(new { id }), p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Settings.Update);
+        k.MapDelete("/warehouses/{id:guid}", async (Guid id, ICommandHandler<RemoveKitchenWarehouseCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new RemoveKitchenWarehouseCommand(id), ct)).Match(Results.NoContent, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Settings.Update);
+        k.MapPut("/warehouses/{id:guid}/default", async (Guid id, ICommandHandler<SetDefaultKitchenWarehouseCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new SetDefaultKitchenWarehouseCommand(id), ct)).Match(Results.NoContent, p => p.ToProblem()))
+            .RequirePermission(KitchenPermissions.Settings.Update);
+
         // Material requests (SU-3), transfers (SU-2), the store (§C.6).
         k.MapGet("/material-requests", async (IQueryHandler<GetMaterialRequestsQuery, IReadOnlyList<MaterialRequestSummary>> handler, CancellationToken ct,
             Guid? lineId = null, string? status = null) =>
@@ -172,11 +186,11 @@ internal sealed class ProductionEndpoints : IEndpoint
             return (await handler.HandleAsync(new ReceiveKitchenPurchaseCommand(id, body?.Lines ?? [], body?.Notes, content, fileName, tooLarge), ct))
                 .Match(Results.Ok, p => p.ToProblem());
         }).RequirePermission(KitchenPermissions.Purchases.Receive).DisableAntiforgery();
-        k.MapGet("/store", async (IQueryHandler<GetKitchenStoreQuery, KitchenStoreView> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new GetKitchenStoreQuery(), ct)).Match(Results.Ok, r => r.ToProblem()))
+        k.MapGet("/store", async (Guid? warehouseId, IQueryHandler<GetKitchenStoreQuery, KitchenStoreView> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetKitchenStoreQuery(warehouseId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Stock.View);
-        k.MapGet("/store/items/{itemId:guid}", async (Guid itemId, IQueryHandler<GetKitchenStoreItemQuery, KitchenStoreItemMovements> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new GetKitchenStoreItemQuery(itemId), ct)).Match(Results.Ok, r => r.ToProblem()))
+        k.MapGet("/store/items/{itemId:guid}", async (Guid itemId, Guid? warehouseId, IQueryHandler<GetKitchenStoreItemQuery, KitchenStoreItemMovements> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetKitchenStoreItemQuery(itemId, warehouseId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Stock.View);
 
         // Extras (§10.4, FR-017 on lines).

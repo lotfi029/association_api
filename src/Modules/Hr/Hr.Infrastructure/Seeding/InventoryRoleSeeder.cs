@@ -56,6 +56,12 @@ internal static partial class InventoryRoleSeeder
     private const string SeedMarkerV6 = "Seed.InventoryRolesV6";
     private const string NeedsCleanupMarkerV1 = "Seed.NeedsCleanupV1";
     private const string Inv3BatchesCleanupMarkerV1 = "Seed.Inv3BatchesCleanupV1";
+    private const string WarehouseKeepersCleanupMarkerV1 = "Seed.WarehouseKeepersCleanupV1";
+
+    /// <summary>KL-A6: warehouse keepers are removed - any holder of an inventory permission sees and manages every
+    /// warehouse, so the keeper grant and the two all-warehouse grants are gone.</summary>
+    private static readonly string[] RemovedWarehouseScopePermissions =
+        ["Inventory.Warehouses.AssignKeeper", "Inventory.Warehouses.OperateAll", "Inventory.Stock.ViewAllWarehouses"];
 
     /// <summary>INV3 P6: the batch permissions - no batches in V3 (obsolete, hidden from the catalog).</summary>
     private static readonly string[] RemovedBatchPermissions = ["Inventory.Batches.View", "Inventory.Batches.OverrideAllocation"];
@@ -240,7 +246,43 @@ internal static partial class InventoryRoleSeeder
              "Beneficiaries.Sponsorships.Settings"],
             "SPN: the sponsorship engine to the roles holding Beneficiaries.Update", ct);
         await RemoveInventorySimplifiedPermissionsAsync(db, roleManager, registry, timeProvider, logger, ct);
+        // KL-A6: last, so no earlier one-time step on an older database can put a removed name back.
+        await CleanupWarehouseKeeperPermissionsAsync(db, timeProvider, logger, ct);
     }
+
+    /// <summary>
+    /// KL-A6: <c>Seed.WarehouseKeepersCleanupV1</c> - deletes <c>Inventory.Warehouses.AssignKeeper</c>,
+    /// <c>Inventory.Warehouses.OperateAll</c> and <c>Inventory.Stock.ViewAllWarehouses</c> once from role claims (every role),
+    /// user claims and user permission overrides (the <c>Seed.NeedsCleanupV1</c> shape), counts logged and kept in the marker.
+    /// </summary>
+    private static async Task CleanupWarehouseKeeperPermissionsAsync(HrDbContext db, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == WarehouseKeepersCleanupMarkerV1, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        int roleClaims = await db.RoleClaims
+            .Where(c => c.ClaimType == PermissionClaim.Type && RemovedWarehouseScopePermissions.Contains(c.ClaimValue!))
+            .ExecuteDeleteAsync(ct);
+        int userClaims = await db.UserClaims
+            .Where(c => c.ClaimType == PermissionClaim.Type && RemovedWarehouseScopePermissions.Contains(c.ClaimValue!))
+            .ExecuteDeleteAsync(ct);
+        int overrides = await db.UserPermissionOverrides.Where(o => RemovedWarehouseScopePermissions.Contains(o.Permission)).ExecuteDeleteAsync(ct);
+
+        db.Settings.Add(Setting.Seed(
+            WarehouseKeepersCleanupMarkerV1, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            $"KL-A6: removed Warehouses.AssignKeeper/OperateAll and Stock.ViewAllWarehouses - role claims {roleClaims}, " +
+            $"user claims {userClaims}, user permission overrides {overrides}.").ValueOrThrow());
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+        LogWarehouseKeepersCleanup(logger, roleClaims, userClaims, overrides);
+    }
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Seed.WarehouseKeepersCleanupV1: removed the warehouse keeper permissions - role claims {RoleClaims}, user claims {UserClaims}, overrides {Overrides}.")]
+    private static partial void LogWarehouseKeepersCleanup(ILogger logger, int roleClaims, int userClaims, int overrides);
 
     /// <summary>INV2-S6 (A5): the old document permission names - every <see cref="InventorySimplifyMap"/> "Old" name. The
     /// registry no longer declares them.</summary>
@@ -559,7 +601,9 @@ internal static partial class InventoryRoleSeeder
             return;
         }
 
-        await RoleClaimSeeder.SeedRoleAsync(db, roleManager, ["Inventory.Warehouses.OperateAll"], InventoryRoleNames.InventoryManager, registry, ct);
+        // KL-A6: OperateAll is no longer in the registry (SeedRoleAsync would throw); every database that needed this grant
+        // ran it before KL-A6, and Seed.WarehouseKeepersCleanupV1 removes the name again.
+        _ = registry;
     }
 
     /// <summary>K0/R1 (owner review): guarded exactly like <see cref="GrantOperateAllToExistingInventoryManagerAsync"/>
