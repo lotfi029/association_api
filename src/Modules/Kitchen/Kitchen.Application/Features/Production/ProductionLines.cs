@@ -30,6 +30,7 @@ internal sealed class CreateProductionLineValidator : AbstractValidator<CreatePr
         RuleFor(l => l.MealId).NotEmpty().WithMessage("اختر الوجبة.");
         RuleFor(l => l.Servings).InclusiveBetween(1, ProductionRules.MaxServings).WithMessage("عدد الحصص يجب أن يكون عددًا صحيحًا أكبر من صفر.");
         RuleFor(l => l.NameAr).MaximumLength(ProductionLine.NameMaxLength).WithMessage("اسم البند طويل جدًا (120 حرفًا على الأكثر).");
+        RuleFor(l => l.Notes).MaximumLength(ProductionLine.NotesMaxLength).WithMessage("الملاحظات طويلة جدًا (500 حرف على الأكثر).");
     }
 }
 
@@ -62,8 +63,11 @@ internal sealed class CreateProductionLineHandler(
 
 internal sealed class UpdateProductionLineValidator : AbstractValidator<UpdateProductionLineCommand>
 {
-    public UpdateProductionLineValidator() =>
+    public UpdateProductionLineValidator()
+    {
         RuleFor(c => c.Servings).InclusiveBetween(1, ProductionRules.MaxServings).WithMessage("عدد الحصص يجب أن يكون عددًا صحيحًا أكبر من صفر.");
+        RuleFor(c => c.Notes).MaximumLength(ProductionLine.NotesMaxLength).WithMessage("الملاحظات طويلة جدًا (500 حرف على الأكثر).");
+    }
 }
 
 /// <summary>A Draft line: servings, date and recipe version.</summary>
@@ -100,6 +104,11 @@ internal sealed class UpdateProductionLineHandler(
             }
         }
 
+        if (command.SetNotes && line.SetNotes(command.Notes) is { IsFailure: true } notes)
+        {
+            return notes;
+        }
+
         if (line.Status == ProductionLineStatus.Draft)
         {
             Result updated = line.UpdateDraft(command.Servings, command.PlannedDate, recipe.Value);
@@ -108,7 +117,7 @@ internal sealed class UpdateProductionLineHandler(
                 return updated;
             }
         }
-        else if (!command.SetSources)
+        else if (!command.SetSources && !command.SetNotes)
         {
             return LineErrors.NotDraft;
         }

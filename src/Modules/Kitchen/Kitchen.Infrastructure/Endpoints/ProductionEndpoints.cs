@@ -49,11 +49,15 @@ internal sealed class ProductionEndpoints : IEndpoint
         k.MapGet("/board", async (IQueryHandler<GetKitchenBoardQuery, KitchenBoard> handler, CancellationToken ct, Guid? warehouseId = null, DateOnly? date = null) =>
             (await handler.HandleAsync(new GetKitchenBoardQuery(warehouseId, date), ct)).Match(Results.Ok, e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
+        k.MapGet("/production-lines/preview", async (Guid mealId, int servings, IQueryHandler<GetProductionLinePreviewQuery, ProductionLinePreview> handler,
+            CancellationToken ct, Guid? recipeVersionId = null, Guid? warehouseId = null) =>
+                (await handler.HandleAsync(new GetProductionLinePreviewQuery(mealId, recipeVersionId, servings, warehouseId), ct)).Match(Results.Ok, e => e.ToProblem()))
+            .RequirePermission(KitchenPermissions.Production.Create);
         k.MapGet("/production-lines/{id:guid}", async (Guid id, IQueryHandler<GetProductionLineQuery, ProductionLineDetail> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetProductionLineQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
         k.MapPut("/production-lines/{id:guid}", async (Guid id, UpdateProductionLineRequest r, ICommandHandler<UpdateProductionLineCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new UpdateProductionLineCommand(id, r.Servings, r.PlannedDate, r.RecipeVersionId, r.FundId, r.WarehouseId, r.SetSources), ct))
+            (await handler.HandleAsync(new UpdateProductionLineCommand(id, r.Servings, r.PlannedDate, r.RecipeVersionId, r.FundId, r.WarehouseId, r.SetSources, r.Notes, r.SetNotes), ct))
                 .Match(Results.NoContent, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Create);
         k.MapPut("/production-lines/{id:guid}/name", async (Guid id, RenameProductionLineRequest r, ICommandHandler<RenameProductionLineCommand> handler, CancellationToken ct) =>

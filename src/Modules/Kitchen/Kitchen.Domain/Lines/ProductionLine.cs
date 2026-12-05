@@ -19,11 +19,15 @@ internal sealed class ProductionLine : Entity, IAuditable
     }
 
     public const int NameMaxLength = 120;
+    public const int NotesMaxLength = 500;
 
     public string Number { get; private set; } = null!;
 
     /// <summary>Optional human name (owner, 2026-12-02); a reader shows the meal name when it is null.</summary>
     public string? NameAr { get; private set; }
+
+    /// <summary>Plan A2: optional notes (≤ 500), editable in any status.</summary>
+    public string? Notes { get; private set; }
     /// <summary>PNK (owner, 2026-12-04): the fund that pays for the line (its purchases, other costs). Optional while
     /// Draft, required to approve, fixed from «إنتاج».</summary>
     public Guid? FundId { get; private set; }
@@ -106,6 +110,19 @@ internal sealed class ProductionLine : Entity, IAuditable
         }
 
         NameAr = name;
+        return Result.Success();
+    }
+
+    /// <summary>Plan A2: the line's notes; blank clears them.</summary>
+    public Result SetNotes(string? notes)
+    {
+        string? text = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
+        if (text is { Length: > NotesMaxLength })
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        Notes = text;
         return Result.Success();
     }
 

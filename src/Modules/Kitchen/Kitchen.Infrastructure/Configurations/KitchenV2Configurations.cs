@@ -129,6 +129,7 @@ internal sealed class ProductionLineConfiguration : IEntityTypeConfiguration<Pro
         KitchenV2Model.Header(b);
         b.Property(x => x.Status).HasConversion<byte>();
         b.Property(x => x.NameAr).HasMaxLength(ProductionLine.NameMaxLength).UseCollation("ar_eg_icu");
+        b.Property(x => x.Notes).HasMaxLength(ProductionLine.NotesMaxLength);
         b.Property(x => x.ClosedReason).HasMaxLength(500);
         b.Property(x => x.EstCost).HasPrecision(18, 2);
         b.Property(x => x.EstPerServing).HasPrecision(18, 4);

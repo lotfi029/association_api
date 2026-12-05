@@ -412,7 +412,7 @@ internal sealed class KitchenStockPosting(
             ? []
             : await ReadDb.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id))
                 .Join(ReadDb.UnitsOfMeasure, i => i.StockUomId, u => u.Id,
-                    (i, u) => new KitchenItemRef(i.Id, i.Code, i.NameAr, i.StockUomId, u.AllowsFractions, i.IsTemplate, i.IsActive))
+                    (i, u) => new KitchenItemRef(i.Id, i.Code, i.NameAr, i.StockUomId, u.AllowsFractions, i.IsTemplate, i.IsActive, u.NameAr))
                 .ToListAsync(ct);
 
     public async Task<decimal?> GetConversionFactorAsync(Guid itemId, Guid uomId, CancellationToken ct = default)

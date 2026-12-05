@@ -9,15 +9,17 @@ namespace Kitchen.Contracts.Production;
 /// planned date, an optional sponsor, fund, warehouse and name. Fund and warehouse may stay empty while Draft.</summary>
 public sealed record CreateProductionLineCommand(
     Guid MealId, int Servings, DateOnly PlannedDate, Guid? RecipeVersionId, Guid? SponsorSupplierId, Guid? FundId, Guid? WarehouseId,
-    string? NameAr = null) : ICommand<Guid>;
+    string? NameAr = null, string? Notes = null) : ICommand<Guid>;
 
 /// <summary>D3: fund and warehouse change until the line is In production (409 <c>Line.SourcesLocked</c> after).</summary>
 public sealed record UpdateProductionLineCommand(
-    Guid Id, int Servings, DateOnly PlannedDate, Guid? RecipeVersionId, Guid? FundId = null, Guid? WarehouseId = null, bool SetSources = false) : ICommand;
+    Guid Id, int Servings, DateOnly PlannedDate, Guid? RecipeVersionId, Guid? FundId = null, Guid? WarehouseId = null, bool SetSources = false,
+    string? Notes = null, bool SetNotes = false) : ICommand;
 
 /// <summary><c>FundId</c>/<c>WarehouseId</c> are applied only when <c>SetSources</c> is true (older clients send neither).</summary>
 public sealed record UpdateProductionLineRequest(
-    int Servings, DateOnly PlannedDate, Guid? RecipeVersionId, Guid? FundId = null, Guid? WarehouseId = null, bool SetSources = false);
+    int Servings, DateOnly PlannedDate, Guid? RecipeVersionId, Guid? FundId = null, Guid? WarehouseId = null, bool SetSources = false,
+    string? Notes = null, bool SetNotes = false);
 
 /// <summary>Owner (2026-12-02): a line's own name, in any status; null or blank shows the meal name.</summary>
 public sealed record RenameProductionLineCommand(Guid Id, string? NameAr) : ICommand;
@@ -42,7 +44,7 @@ public sealed record ProductionLineSummary(
     Guid? SponsorSupplierId, Guid RecipeVersionId, string? RecipeVersionCode, int PlannedServings, int ProducedServings, int OpenServings,
     DateOnly PlannedDate, string Status, string? ClosedReason, decimal? EstCost, decimal? EstPerServing, DateOnly? EstReadyDate, DateTime? ApprovedAtUtc,
     int RunCount, string? NameAr = null, string? StoredStatus = null, bool IsShort = false, Guid? FundId = null, string? FundNameAr = null,
-    Guid? WarehouseId = null, string? WarehouseNameAr = null, Guid? CreatedByEmployeeId = null)
+    Guid? WarehouseId = null, string? WarehouseNameAr = null, Guid? CreatedByEmployeeId = null, string? Notes = null)
 {
     /// <summary>The line's own name, else its meal's name - what every screen shows before the number.</summary>
     public string? DisplayNameAr => NameAr ?? MealNameAr;
@@ -273,3 +275,13 @@ public sealed record GetOtherCostNamesQuery(string? Search) : IQuery<IReadOnlyLi
 public sealed record GetProductionLineNamesQuery(IReadOnlyList<Guid> Ids) : IQuery<IReadOnlyList<ProductionLineName>>;
 
 public sealed record ProductionLineName(Guid Id, string Number, string? NameAr);
+
+/// <summary>KL-A2: what a new line would need before it is added - per ingredient, in stock units, money null without Costing.View.</summary>
+public sealed record GetProductionLinePreviewQuery(Guid MealId, Guid? RecipeVersionId, int Servings, Guid? WarehouseId) : IQuery<ProductionLinePreview>;
+
+public sealed record ProductionLinePreviewItem(
+    Guid ItemId, string? ItemNameAr, string? UnitNameAr, decimal Needed, decimal InStore, decimal InWarehouse, bool Enough,
+    decimal? UnitPrice, string PriceSource, decimal? Value);
+
+public sealed record ProductionLinePreview(
+    Guid RecipeVersionId, int Servings, IReadOnlyList<ProductionLinePreviewItem> Items, bool AllEnough, decimal? EstimatedTotal, decimal? EstimatedPerServing);

@@ -85,12 +85,17 @@ public sealed record ReturnLineLeftoverRequest(IReadOnlyList<MaterialQtyInput> I
 
 public sealed record LineCardMaterial(
     Guid ItemId, string? ItemNameAr, decimal PlannedPerServing, decimal PlannedTotal, decimal Received, decimal FromShared, decimal Returned, decimal NetIssued,
-    decimal Consumed, decimal Wasted, decimal Released, decimal Retained, decimal ActualPerServing, decimal? ConsumedValue, decimal? WastedValue, bool IsExtra);
+    decimal Consumed, decimal Wasted, decimal Released, decimal Retained, decimal ActualPerServing, decimal? ConsumedValue, decimal? WastedValue, bool IsExtra, string? UnitNameAr = null, string? Status = null);
+
+/// <summary>Plan A2: one cost part of a line (<see cref="Part"/> = Recipe / Extras / Other) - estimated (approval day, extras at their
+/// value when added), current (the planned quantities at today's prices) and actual (what was spent; null before production).</summary>
+public sealed record LineCardCostPart(string Part, decimal? Estimated, decimal? Current, decimal? Actual);
 
 public sealed record LineCardCost(
     decimal? EstCost, decimal? EstPerServing, decimal? ActualCost, decimal? ActualPerServing, decimal? WasteCost, decimal? ExtrasCost, decimal? OverheadExtras,
     decimal? TransitLossValue, decimal? Variance, decimal? OtherCost = null, decimal? TotalCost = null, decimal? TotalPerServing = null,
-    bool PerServingEstimated = false, decimal? EstTotalCost = null, decimal? EstTotalPerServing = null, decimal? ActualTotalPerServing = null);
+    bool PerServingEstimated = false, decimal? EstTotalCost = null, decimal? EstTotalPerServing = null, decimal? ActualTotalPerServing = null,
+    decimal? CurrentCost = null, decimal? CurrentPerServing = null, IReadOnlyList<LineCardCostPart>? Parts = null);
 
 public sealed record LineCardRun(Guid Id, string Number, DateOnly RunDate, DateTime StartAtUtc, DateTime EndAtUtc, int Servings, decimal? Cost, decimal? WasteCost, Guid? EmployeeId);
 

@@ -620,6 +620,10 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(120)")
                         .UseCollation("ar_eg_icu");
 
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
                     b.Property<string>("Number")
                         .IsRequired()
                         .HasMaxLength(20)

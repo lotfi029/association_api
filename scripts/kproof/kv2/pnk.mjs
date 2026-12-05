@@ -18,7 +18,7 @@ const moved = (line, item, kind) =>
   num(`select coalesce(sum("Qty"),0) from kit."LineMaterialMovements" where "LineId"='${line}' and "ItemId"='${item}' and "Kind"=${kind}`);
 const RECEIVED = 1; // LineMaterialKind.Received
 
-async function pnkWorld(admin) {
+export async function pnkWorld(admin) {
   const t = Date.now().toString(36).toUpperCase();
   const kg = await unit(admin, 'كيلو', 'kg', true);
   const grp = await group(admin, 'مواد غذائية');

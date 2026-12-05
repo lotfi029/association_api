@@ -63,6 +63,11 @@ internal static class ProductionRules
         string number = await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct);
         Result<ProductionLine> line = ProductionLine.Create(
             number, input.MealId, input.SponsorSupplierId, recipe.Value, input.Servings, input.PlannedDate, fundId, warehouseId, input.NameAr);
+        if (line.IsSuccess && line.Value!.SetNotes(input.Notes) is { IsFailure: true } notes)
+        {
+            return notes.Error;
+        }
+
         if (line.IsSuccess)
         {
             db.ProductionLines.Add(line.Value!);
@@ -126,6 +131,6 @@ internal static class ProductionReads
             l.Id, l.Number, l.MealId, mealNames.GetValueOrDefault(l.MealId), l.SponsorSupplierId, l.RecipeVersionId, codes.GetValueOrDefault(l.RecipeVersionId),
             l.PlannedServings, l.ProducedServings, l.OpenServings, l.PlannedDate, LineStatusView.Display(l.Status).ToString(), l.ClosedReason, l.EstCost, l.EstPerServing, l.EstReadyDate,
             l.ApprovedAtUtc, l.RunCount, l.NameAr, l.Status.ToString(),
-            LineStatusView.IsShort(l.Status, l.ProducedServings, l.PlannedServings), l.FundId, null, l.WarehouseId))];
+            LineStatusView.IsShort(l.Status, l.ProducedServings, l.PlannedServings), l.FundId, null, l.WarehouseId, null, null, l.Notes))];
     }
 }

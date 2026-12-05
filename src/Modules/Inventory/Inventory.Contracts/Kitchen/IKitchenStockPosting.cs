@@ -121,4 +121,4 @@ public sealed record KitchenDocInfo(
     string? ExternalRefType, Guid? ExternalRefId, string? ShortfallReason, DateTime? SubmittedAtUtc, DateTime? ReceivedAtUtc,
     IReadOnlyList<KitchenPostedLine> Lines);
 
-public sealed record KitchenItemRef(Guid ItemId, string Code, string NameAr, Guid StockUomId, bool AllowsFractions, bool IsTemplate, bool IsActive);
+public sealed record KitchenItemRef(Guid ItemId, string Code, string NameAr, Guid StockUomId, bool AllowsFractions, bool IsTemplate, bool IsActive, string? StockUomNameAr = null);

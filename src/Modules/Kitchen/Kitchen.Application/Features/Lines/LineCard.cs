@@ -46,7 +46,7 @@ internal static class LineCardBuilder
             .GroupBy(m => new { m.ItemId, m.Kind }).Select(g => new { g.Key.ItemId, g.Key.Kind, Value = g.Sum(m => m.Value) }).ToListAsync(ct);
         decimal V(Guid item, LineMaterialKind kind) => values.Where(v => v.ItemId == item && v.Kind == kind).Sum(v => v.Value);
         List<Guid> items = [.. ingredients.Select(i => i.ItemId).Union(balances.Keys).Distinct()];
-        var names = (await stock.GetItemsAsync(items, ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
+        var refs = (await stock.GetItemsAsync(items, ct)).ToDictionary(i => i.ItemId);
         int produced = entity.ProducedServings;
 
         List<LineCardMaterial> materials = [.. items.Select(item =>
@@ -55,10 +55,10 @@ internal static class LineCardBuilder
             LineItemBalance b = balances.GetValueOrDefault(item) ?? new LineItemBalance(lineId, item, 0, 0, 0, 0, 0, 0, 0);
             decimal planned = rowsOf.Sum(i => i.PlannedTotal);
             return new LineCardMaterial(
-                item, names.GetValueOrDefault(item), entity.PlannedServings == 0 ? 0 : decimal.Round(planned / entity.PlannedServings, 6), planned,
+                item, refs.GetValueOrDefault(item)?.NameAr, entity.PlannedServings == 0 ? 0 : decimal.Round(planned / entity.PlannedServings, 6), planned,
                 b.Received - b.ReceiptCancelled, b.FromShared, b.Returned, b.Received - b.ReceiptCancelled + b.FromShared - b.Returned, b.Consumed, b.Wasted, b.Released,
                 b.Retained, produced == 0 ? 0 : decimal.Round(b.Consumed / produced, 6), V(item, LineMaterialKind.Consumed), V(item, LineMaterialKind.Wasted),
-                rowsOf.Count > 0 && rowsOf.All(i => i.IsExtra));
+                rowsOf.Count > 0 && rowsOf.All(i => i.IsExtra), refs.GetValueOrDefault(item)?.StockUomNameAr, MaterialStatus(planned, b));
         }).OrderBy(m => m.IsExtra).ThenBy(m => m.ItemNameAr, StringComparer.Ordinal)];
         List<LineCardMaterial> oneServing = [.. materials.Where(m => m.Consumed > 0).Select(m => m with
         {
@@ -117,6 +117,12 @@ internal static class LineCardBuilder
             batches, timeline, false, null);
     }
 
+    /// <summary>Plan A2: «استُهلك» once the planned quantity is used, «كافٍ» while what the line holds and used covers it, else «ناقص».</summary>
+    public static string MaterialStatus(decimal planned, LineItemBalance b) =>
+        planned > 0 && b.Consumed >= planned ? "Consumed"
+        : b.Retained + b.Consumed >= planned ? "Enough"
+        : "Short";
+
     public static string Serialize(ProductionLineCard card) => JsonSerializer.Serialize(card, Json);
 
     public static ProductionLineCard? Deserialize(string json) => JsonSerializer.Deserialize<ProductionLineCard>(json, Json);
@@ -124,7 +130,8 @@ internal static class LineCardBuilder
 
 /// <summary>§9.1: the card - the frozen snapshot of a closed line, else built live.</summary>
 internal sealed class GetProductionLineCardHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser)
+    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, IUnitCostEstimator estimator,
+    ICurrentUser currentUser)
     : IQueryHandler<GetProductionLineCardQuery, ProductionLineCard>
 {
     public async Task<Result<ProductionLineCard>> HandleAsync(GetProductionLineCardQuery query, CancellationToken ct = default)
@@ -145,17 +152,56 @@ internal sealed class GetProductionLineCardHandler(
         return card is null ? LineErrors.NotFound : CostVisibility.Redact(await WithOtherCostsAsync(card, ct), CostVisibility.Visible(currentUser));
     }
 
-    /// <summary>KPW: the line's «تكاليف أخرى» are read live, also over a frozen card (labour is often known after production): total =
-    /// materials + other costs, the cost of one meal = total ÷ produced, else (estimate + other) ÷ planned, marked estimated.</summary>
+    /// <summary>KPW + plan A2: the line's «تكاليف أخرى» are read live, also over a frozen card (labour is often known after production).
+    /// Three figures, each split Recipe / Extras / Other: estimated = the approval-day estimate + the extras at their value when added +
+    /// other; current = the planned quantities at today's prices (kitchen-store rate → E4 → none) + other; actual = consumption + other
+    /// (null before production). The cost of one meal = total ÷ produced, else (estimate + other) ÷ planned, marked estimated.</summary>
     private async Task<ProductionLineCard> WithOtherCostsAsync(ProductionLineCard card, CancellationToken ct)
     {
-        decimal other = (await Production.LineOtherCosts.ReadAsync(db, [card.Line.Id], ct)).GetValueOrDefault(card.Line.Id);
+        Guid lineId = card.Line.Id;
+        decimal other = (await Production.LineOtherCosts.ReadAsync(db, [lineId], ct)).GetValueOrDefault(lineId);
         decimal materials = card.Cost.ActualCost ?? 0;
         (decimal? per, bool estimated) = Production.LineOtherCosts.PerServing(materials, other, card.ProducedServings, card.Cost.EstCost, card.PlannedServings);
+
+        // Current: the planned quantities (recipe rows and extra rows apart) at today's prices.
+        List<ProductionLineIngredient> ingredients = await LineMaterials.IngredientsAsync(db, [lineId], ct);
+        List<Guid> itemIds = [.. ingredients.Select(i => i.ItemId).Distinct()];
+        KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
+        Dictionary<Guid, (decimal? Price, string Source)> prices = itemIds.Count == 0 ? []
+            : await LineMaterialsPlanner.PricesAsync(stock, estimator, store?.WarehouseId ?? Guid.Empty, itemIds, ct);
+        decimal? CurrentOf(bool extra)
+        {
+            List<ProductionLineIngredient> rows = [.. ingredients.Where(i => i.IsExtra == extra)];
+            if (rows.Count == 0)
+            {
+                return extra ? null : 0;
+            }
+
+            return rows.All(i => prices.GetValueOrDefault(i.ItemId).Price is null)
+                ? null
+                : decimal.Round(rows.Sum(i => i.PlannedTotal * (prices.GetValueOrDefault(i.ItemId).Price ?? 0)), 2);
+        }
+
+        decimal? recipeCurrent = CurrentOf(false);
+        decimal? extrasCurrent = CurrentOf(true);
+        decimal? extrasEstimated = await db.ProductionExtras.AsNoTracking()
+            .Where(e => e.ProductionLineId == lineId && e.Status == ExtraStatus.Approved && e.EstimatedValue != null)
+            .SumAsync(e => (decimal?)e.EstimatedValue, ct);
+        bool produced = card.ProducedServings > 0;
+        decimal extrasActual = (card.Cost.ExtrasCost ?? 0) + (card.Cost.OverheadExtras ?? 0);
+        List<LineCardCostPart> parts =
+        [
+            new("Recipe", card.Cost.EstCost, recipeCurrent, produced ? decimal.Round(materials - extrasActual, 2) : null),
+            new("Extras", extrasEstimated is { } xe ? decimal.Round(xe, 2) : null, extrasCurrent, produced ? decimal.Round(extrasActual, 2) : null),
+            new("Other", other, other, produced ? other : null),
+        ];
+
         // Owner (2026-12-03): the estimate, the actual and «الفرق» all include the line's other costs, so they compare like for like.
-        decimal? estTotal = card.Cost.EstCost is { } est ? decimal.Round(est + other, 2) : other > 0 ? other : null;
+        decimal? estMaterials = card.Cost.EstCost is null && extrasEstimated is null ? null : (card.Cost.EstCost ?? 0) + (extrasEstimated ?? 0);
+        decimal? estTotal = estMaterials is { } est ? decimal.Round(est + other, 2) : other > 0 ? other : null;
         decimal? estPer = estTotal is { } et && card.PlannedServings > 0 ? decimal.Round(et / card.PlannedServings, 4) : null;
-        decimal? actualPer = card.ProducedServings > 0 ? decimal.Round((materials + other) / card.ProducedServings, 4) : null;
+        decimal? actualPer = produced ? decimal.Round((materials + other) / card.ProducedServings, 4) : null;
+        decimal? current = recipeCurrent is null && extrasCurrent is null ? null : decimal.Round((recipeCurrent ?? 0) + (extrasCurrent ?? 0) + other, 2);
         return card with
         {
             Cost = card.Cost with
@@ -168,6 +214,9 @@ internal sealed class GetProductionLineCardHandler(
                 EstTotalPerServing = estPer,
                 ActualTotalPerServing = actualPer,
                 Variance = actualPer is { } ap && estPer is { } ep ? ap - ep : null,
+                CurrentCost = current,
+                CurrentPerServing = current is { } c && card.PlannedServings > 0 ? decimal.Round(c / card.PlannedServings, 4) : null,
+                Parts = parts,
             },
         };
     }
