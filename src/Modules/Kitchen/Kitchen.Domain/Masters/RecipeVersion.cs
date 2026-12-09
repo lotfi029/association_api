@@ -76,11 +76,12 @@ internal sealed class RecipeVersion : Entity, IAuditable
         return Result.Success();
     }
 
-    /// <summary>RC-3: batches needed for <paramref name="servings"/> (Per Meal: servings; Per Batch: ceil(servings ÷ batch)).</summary>
-    public int Batches(int servings) => Mode == RecipeMode.PerMeal ? servings : (int)Math.Ceiling(servings / (decimal)YieldServings);
-
-    /// <summary>RC-3: one ingredient's total for <paramref name="servings"/>, in the quantity's own unit.</summary>
-    public decimal Requirement(decimal qty, int servings) => qty * Batches(servings);
+    /// <summary>
+    /// RC-3 (MCS, owner 2026-12-09): one ingredient's total for <paramref name="servings"/>, in the quantity's own unit - the
+    /// recipe scaled by meals, never rounded up to whole batches: qty ÷ batch size × servings (Per Meal: batch size 1).
+    /// Whole-unit items are rounded up by the caller (<c>RecipeScaling</c>), which knows the item's unit.
+    /// </summary>
+    public decimal Requirement(decimal qty, int servings) => qty * servings / YieldServings;
 
     /// <summary>RC-3: the per-serving figure shown next to every total.</summary>
     public decimal PerServing(decimal qty) => Mode == RecipeMode.PerMeal ? qty : qty / YieldServings;

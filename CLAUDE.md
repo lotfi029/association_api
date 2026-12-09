@@ -6323,3 +6323,18 @@ both repos; release API and web together, after a `pg_dump`. Proofs PROGRESS `##
   `cloud-verify.sh`, `cloud-fresh-check.sh`, `deploy/migrate/expect.env`).
 - **AMS0002:** no handler-class pragma. Kitchen non-handler list + `KitchenStoreRetirement.RunAsync` (system boot step);
   Inventory non-handler list + `KitchenStockPosting.RetireStoreAsync` (system boot step on the one hidden store).
+
+## MCS (recipe cost per meal; lines scale by meals)
+
+Owner decision (2026-12-09): a recipe's quantities and cost are per one meal; a production line takes them × its meals,
+never in whole batches. Runner `kv2 mcs` (4).
+
+- **One scaling rule: `Kitchen.Application/Features/Production/RecipeScaling`** - qty ÷ the recipe's batch size × meals
+  (`RecipeVersion.Requirement`), summed per item, rounded to 3 dp; an item whose stock unit takes no fractions rounds UP to
+  the next whole unit (32.5 eggs → 33); a positive need never rounds to 0 (0.001). Line preview, the Draft materials read
+  and approval all call it - never scale a recipe anywhere else. `RecipeVersion.Batches` (the ceiling) is gone.
+- **Approved lines keep their stored quantities;** Draft lines recompute live. No migration.
+- **The recipe version read** carries, per ingredient, `UnitPrice`, `PriceSource`, `CostPerServing`, and totals
+  `CostPerServing` (one meal), `CostPerBatch` (× batch size), `UnpricedCount` - priced through
+  `LineMaterialsPlanner.PricesAsync` at the default kitchen warehouse (its rate, else the estimate); money null without
+  `Kitchen.Costing.View`.
