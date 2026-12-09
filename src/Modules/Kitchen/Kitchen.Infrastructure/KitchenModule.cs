@@ -35,6 +35,7 @@ internal sealed class KitchenModule : IModule
         services.AddScoped<IGlobalSearchSource, Discovery.KitchenSearchSource>();
         services.AddScoped<IRecentActivitySource, Discovery.KitchenActivitySource>();
         services.AddScoped<IKitchenSponsorReader, KitchenSponsorReader>(); // RD2 (P5)
+        services.AddScoped<IKitchenWarehouseReader, KitchenWarehouseReader>(); // KLF (M6)
 
         services.AddHostedService<Jobs.MealExpiryJob>(); // KV2-K8 (MB-6)
 

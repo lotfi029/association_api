@@ -29,6 +29,7 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
             return;
         }
 
+        await PurchaseOrderLock.LockAsync(db, @event.PurchaseOrderId, ct); // KLF (M4)
         PurchaseOrder? existing = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == @event.PurchaseOrderId, ct);
         if (existing is not null)
         {
@@ -85,9 +86,9 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
     /// rows then wait on nothing, so the line can be bought for again.</summary>
     private async Task AppendAsync(PurchaseOrder order, KitchenPurchaseRequested @event, CancellationToken ct)
     {
-        if (order.Status != PurchaseOrderStatus.Draft || order.WarehouseId != @event.StoreWarehouseId)
+        if (order.Status != PurchaseOrderStatus.Draft || order.WarehouseId != @event.StoreWarehouseId || order.SentForApprovalAtUtc is not null)
         {
-            logger.LogWarning("Kitchen purchase {PurchaseOrderId}: lines not added, the order is no longer a draft of the kitchen store", order.Id);
+            logger.LogWarning("Kitchen purchase {PurchaseOrderId}: lines not added, the order is no longer an unsent draft of that warehouse", order.Id);
             return;
         }
 

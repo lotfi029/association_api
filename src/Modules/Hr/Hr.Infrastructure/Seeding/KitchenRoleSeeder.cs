@@ -79,6 +79,10 @@ internal static partial class KitchenRoleSeeder
 
     private const string SeedMarkerV10 = "Seed.KitchenRolesV10";
 
+    /// <summary>KLF (2026-12-09): distribution destinations removed - meals go to families, sponsors or general (Bulk).</summary>
+    private const string DestinationsCleanupMarkerV1 = "Seed.KitchenDestinationsCleanupV1";
+    private static readonly string[] RemovedDestinationPermissions = ["Kitchen.Destinations.View", "Kitchen.Destinations.Manage", "Kitchen.Masters.Delete"];
+
     /// <summary>KL (owner, 2026-12-05): an extra never needs approval - the approve permission is gone.</summary>
     private const string ExtrasApproveCleanupMarkerV1 = "Seed.ExtrasApproveCleanupV1";
     private static readonly string[] RemovedExtrasPermissions = [ExtrasApprove];
@@ -136,10 +140,8 @@ internal static partial class KitchenRoleSeeder
             db, roleManager, registry, timeProvider, SeedMarkerV6,
             "KV2-K4: present means KitchenManager (Kitchen.Destinations.View/Manage) and Cook (Kitchen.Destinations.View) " +
             "were granted the destination permissions once.",
-            [
-                (KitchenRoleNames.KitchenManager, ["Kitchen.Destinations.View", "Kitchen.Destinations.Manage"]),
-                (KitchenRoleNames.Cook, ["Kitchen.Destinations.View"]),
-            ],
+            // KLF: destinations were removed - the step only writes its marker now (a fresh database stays in step).
+            [],
             ct);
 
         // KV2-K8: the batch override at dispatch (MB-5) for KitchenManager (a fresh database's V1 "all Kitchen" filter has it).
@@ -154,7 +156,7 @@ internal static partial class KitchenRoleSeeder
         await GrantOnceAsync(
             db, roleManager, registry, timeProvider, SeedMarkerV8,
             "KV2-K9: present means KitchenManager was granted the group deletes + Kitchen.Delete.WithEffects once (the Admin-only deletes removed).",
-            [(KitchenRoleNames.KitchenManager, ["Kitchen.Production.Delete", "Kitchen.Meals.Delete", "Kitchen.MaterialRequests.Delete", "Kitchen.MaterialWriteOffs.Delete", "Kitchen.MaterialReturns.Delete", "Kitchen.MealDistributions.Delete", "Kitchen.MealWaste.Delete", "Kitchen.Extras.Delete", "Kitchen.Masters.Delete"])],
+            [(KitchenRoleNames.KitchenManager, ["Kitchen.Production.Delete", "Kitchen.Meals.Delete", "Kitchen.MaterialRequests.Delete", "Kitchen.MaterialWriteOffs.Delete", "Kitchen.MaterialReturns.Delete", "Kitchen.MealDistributions.Delete", "Kitchen.MealWaste.Delete", "Kitchen.Extras.Delete"])] /* KLF: Kitchen.Masters.Delete removed */,
             ct);
 
         // KD-3/KD-4: the kitchen purchase order - KitchenManager approves and receives, the Cook receives (a fresh KitchenManager
@@ -188,6 +190,10 @@ internal static partial class KitchenRoleSeeder
         // Seed.FinanceRolesV3, which no longer names it).
         await CleanupRemovedPermissionsAsync(db, timeProvider, logger, ExtrasApproveCleanupMarkerV1, RemovedExtrasPermissions,
             "KL: removed Kitchen.Extras.Approve (extras need no approval)", ct);
+
+        // KLF (2026-12-09): distribution destinations («جهات الصرف») were removed - delete their permissions everywhere, once.
+        await CleanupRemovedPermissionsAsync(db, timeProvider, logger, DestinationsCleanupMarkerV1, RemovedDestinationPermissions,
+            "KLF: removed Kitchen.Destinations.View/Manage and Kitchen.Masters.Delete (distribution destinations removed)", ct);
 
         // D4: the production settings (default fund and warehouse) - KitchenManager reads and edits them, the Cook reads them
         // (a fresh KitchenManager already holds both through V1's "all Kitchen" filter).

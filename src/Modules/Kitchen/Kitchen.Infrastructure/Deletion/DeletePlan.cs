@@ -22,7 +22,7 @@ internal sealed class DeletePlan(string entity, Guid entityId)
         "ProductionRunLines", "ProductionRuns", "LineMaterialMovements", "LineSnapshots", "ProductionLineStatusHistory", "ProductionExtraStatusHistory",
         "ProductionExtras", "ProductionLineIngredients", "MaterialRequestLines", "MaterialRequests", "KitchenReturnLines", "KitchenReturns",
         "MaterialWriteOffLines", "MaterialWriteOffs", "LineOtherCosts", "ProductionLines",
-        "RecipeVersionIngredients", "RecipeVersions", "Meals", "MealCategories", "DistributionDestinations",
+        "RecipeVersionIngredients", "RecipeVersions", "Meals", "MealCategories",
     ];
 
     /// <summary>Insert-only tables: deleted only through <c>kit.purge_rows</c>.</summary>

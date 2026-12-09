@@ -80,6 +80,8 @@ internal static class SupplyErrors
     public static readonly Error SourceIsStore = Error.Conflict("Supply.SourceIsStore", "Request from another warehouse, not the line's own.");
     public static readonly Error NothingToRequest = Error.Conflict("Supply.NothingToRequest", "Nothing is missing for this line.");
     public static readonly Error StoreMissing = Error.Conflict("KitchenStock.StoreMissing", "No default kitchen warehouse is set; choose one in the kitchen warehouses list.");
+    public static readonly Error DefaultInactive = Error.Conflict(
+        "KitchenStore.DefaultInactive", "The default kitchen warehouse is inactive; choose an active default in the kitchen warehouses list.");
     public static readonly Error TransferNotFound = Error.NotFound("Supply.TransferNotFound", "Kitchen transfer not found.");
     public static readonly Error PurchaseOrderNotFound = Error.NotFound("Supply.PurchaseOrderNotFound", "Purchase order not found, or it is not for one of your kitchens.");
     public static readonly Error NothingToBuy = Error.Conflict("Supply.NothingToBuy", "Nothing is left to buy for the chosen lines.");
@@ -91,6 +93,10 @@ internal static class SupplyErrors
         "Supply.PurchaseWarehouseMismatch", "A purchase order goes to the lines' own warehouse; pick lines of one warehouse.");
     public static readonly Error PurchaseItemInvalid = Error.BadRequest(
         "Supply.PurchaseItemInvalid", "An item on the purchase order is missing or inactive, its unit can't be converted, or its quantity is not above zero.");
+    public static readonly Error PurchaseItemNotWhole = Error.BadRequest(
+        "Supply.PurchaseItemNotWhole", "An item's stock unit takes no fractions - the quantity in that unit must be a whole number.");
+    public static readonly Error PurchaseItemPriceConflict = Error.BadRequest(
+        "Supply.PurchaseItemPriceConflict", "The same item is listed twice with different prices.");
     public static readonly Error PurchaseItemLineInvalid = Error.BadRequest("Supply.PurchaseItemLineInvalid", "An item names a production line that isn't one of the chosen lines.");
     public static readonly Error PurchaseFileTooLarge = Error.BadRequest("Supply.PurchaseFileTooLarge", "The receipt file is larger than 10 MB.");
 }
@@ -101,11 +107,6 @@ internal static class KitchenReturnErrors
     public static readonly Error ExceedsShared = Error.Conflict("Return.ExceedsShared", "More than the kitchen store's shared stock of {0}: {1}.");
 }
 
-internal static class DestinationErrors
-{
-    public static readonly Error NotFound = Error.NotFound("Destination.NotFound", "Destination not found.");
-    public static readonly Error Inactive = Error.Conflict("Destination.Inactive", "The destination is inactive.");
-}
 
 internal static class DeleteErrors
 {

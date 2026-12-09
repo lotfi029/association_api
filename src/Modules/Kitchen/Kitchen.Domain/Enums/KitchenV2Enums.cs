@@ -85,12 +85,12 @@ internal enum MaterialRequestStatus : byte
     Closed = 7,
 }
 
-/// <summary>KV2 (BRD MD-2): Beneficiaries (named family members), Destination (K6), Bulk (free text), Sponsor (MSP: a donor per line).</summary>
+/// <summary>KV2 (BRD MD-2): Beneficiaries (named family members), Bulk «عام» (free text), Sponsor (MSP: a donor per line).
+/// KLF: Destination = 3 removed (never reuse the value).</summary>
 internal enum MealDistributionMode : byte
 {
     Beneficiaries = 1,
     Bulk = 2,
-    Destination = 3,
     Sponsor = 4,
 }
 
@@ -102,14 +102,4 @@ internal enum MealDistributionStatus : byte
     Dispatched = 3,
     Delivered = 4,
     Cancelled = 5,
-}
-
-/// <summary>KV2 (BRD MD-1).</summary>
-internal enum DestinationType : byte
-{
-    Branch = 1,
-    School = 2,
-    Hospital = 3,
-    Centre = 4,
-    ExternalPoint = 5,
 }

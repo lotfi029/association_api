@@ -324,29 +324,23 @@ internal sealed class GetDistributionReportHandler(KitchenDbContext db, IKitchen
                 && (!narrow || db.MealDistributionAllocations.Any(a => a.DistributionId == d.Id
                     && db.MealBatches.Any(b => b.Id == a.MealBatchId && onLines.Contains(b.ProductionLineId)))))
             .Join(db.MealDistributionLines.Where(l => meal == null || l.MealId == meal), d => d.Id, l => l.DistributionId,
-                (d, l) => new { d.Id, d.Mode, d.DestinationId, d.DestinationNameCopy, l.MealId, l.FamilyId, l.DispatchedQty, l.DeliveredQty })
+                (d, l) => new { d.Id, d.Mode, l.MealId, l.FamilyId, l.DispatchedQty, l.DeliveredQty })
             .ToListAsync(ct);
-        List<Guid?> destIds = [.. dist.Select(d => d.DestinationId).Distinct()];
-        var destinations = await db.DistributionDestinations.AsNoTracking().Where(d => destIds.Contains(d.Id))
-            .ToDictionaryAsync(d => d.Id, d => new { d.NameAr, d.Type }, ct);
         Dictionary<Guid, string> meals = await ReportFilters.MealNamesAsync(db, batches.Select(b => b.MealId).Concat(dist.Select(d => d.MealId)), ct);
         Dictionary<Guid, string> sponsors = await Sponsors.NamesAsync(suppliers, batches.Select(b => b.SponsorSupplierId), ct);
 
         List<DistributionMealRow> byMeal = [.. batches.GroupBy(b => b.MealId).Select(g => new DistributionMealRow(
             g.Key, meals.GetValueOrDefault(g.Key), g.Sum(b => b.ProducedQty), g.Sum(b => b.ProducedQty - b.RemainingQty - b.Wasted), g.Sum(b => b.Wasted),
             g.Sum(b => b.RemainingQty))).OrderBy(r => r.MealNameAr, StringComparer.Ordinal).ThenBy(r => r.MealId)];
-        List<DistributionDestinationRow> byDestination = [.. dist.GroupBy(d => (d.Mode, d.DestinationId, d.MealId)).Select(g =>
-        {
-            var dest = g.Key.DestinationId is { } id ? destinations.GetValueOrDefault(id) : null;
-            return new DistributionDestinationRow(
-                g.Key.Mode.ToString(), g.Key.DestinationId, dest?.NameAr ?? g.First().DestinationNameCopy, dest?.Type.ToString(), g.Key.MealId, meals.GetValueOrDefault(g.Key.MealId),
-                g.Select(x => x.Id).Distinct().Count(), g.Sum(x => x.DispatchedQty), g.Sum(x => x.DeliveredQty ?? 0), g.Where(x => x.FamilyId != null).Select(x => x.FamilyId).Distinct().Count());
-        }).OrderBy(r => r.Mode, StringComparer.Ordinal).ThenBy(r => r.DestinationNameAr, StringComparer.Ordinal).ThenBy(r => r.MealNameAr, StringComparer.Ordinal).ThenBy(r => r.MealId)];
+        List<DistributionModeRow> byMode = [.. dist.GroupBy(d => (d.Mode, d.MealId)).Select(g => new DistributionModeRow(
+                g.Key.Mode.ToString(), g.Key.MealId, meals.GetValueOrDefault(g.Key.MealId),
+                g.Select(x => x.Id).Distinct().Count(), g.Sum(x => x.DispatchedQty), g.Sum(x => x.DeliveredQty ?? 0), g.Where(x => x.FamilyId != null).Select(x => x.FamilyId).Distinct().Count()))
+            .OrderBy(r => r.Mode, StringComparer.Ordinal).ThenBy(r => r.MealNameAr, StringComparer.Ordinal).ThenBy(r => r.MealId)];
         List<DistributionSponsorRow> bySponsor = [.. batches.GroupBy(b => (b.SponsorSupplierId, b.MealId)).Select(g => new DistributionSponsorRow(
             g.Key.SponsorSupplierId, Sponsors.Name(sponsors, g.Key.SponsorSupplierId), g.Key.MealId, meals.GetValueOrDefault(g.Key.MealId), g.Sum(b => b.ProducedQty),
             g.Sum(b => b.ProducedQty - b.RemainingQty - b.Wasted), g.Sum(b => b.Wasted)))
             .OrderBy(r => r.SponsorNameAr, StringComparer.Ordinal).ThenBy(r => r.MealNameAr, StringComparer.Ordinal).ThenBy(r => r.MealId)];
-        return new DistributionReport(byMeal, byDestination, bySponsor);
+        return new DistributionReport(byMeal, byMode, bySponsor);
     }
 }
 

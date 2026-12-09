@@ -1,5 +1,5 @@
 // KV2-K8 proofs - meals out: one batch per run (use-by = end + 6 h); FEFO across batches skipping an expired one; an expired
-// batch refused as an override; the expiry job wastes it (idempotent); Destination mode with a delivery shortfall (reason → waste);
+// batch refused as an override; the expiry job wastes it (idempotent); general («عام») mode with a delivery shortfall (reason → waste);
 // cancel after dispatch returns the servings; Beneficiaries mode through the family link guard; meal waste; MB-8 on every batch.
 import { suite } from '../proofs/lib.mjs';
 import { families } from '../inv3/inv3lib.mjs';
@@ -14,7 +14,7 @@ export default async function k8(admin) {
   const soup = m.lentilSoup.id;
   const batch = {};
   const dist = (body) => api('POST', '/api/kitchen/meal-distributions', admin, {
-    kitchenId: w.kitchenId, seasonId: null, method: 'Direct', destinationId: null, recipientNote: null, plannedDate: addDays(0), ...body,
+    kitchenId: w.kitchenId, seasonId: null, recipientNote: null, plannedDate: addDays(0), ...body,
   });
   const go = async (id) => {
     await api('POST', `/api/kitchen/meal-distributions/${id}/approve`, admin, {});
@@ -47,7 +47,7 @@ export default async function k8(admin) {
   });
 
   await s.proof('K8.2', 'MB-5/MB-6 FEFO: a 50-serving Bulk distribution skips the expired batch → A 40 + B 10; an override to the expired batch is 409', async () => {
-    await expectError('POST', '/api/kitchen/meal-distributions', admin, { kitchenId: w.kitchenId, seasonId: null, mode: 'Bulk', method: 'Direct', destinationId: null, recipientNote: null, plannedDate: addDays(0), lines: [{ mealId: soup, familyId: null, quantity: 5, overrideBatchId: null }] }, 400, 'MealDistribution.RecipientNoteRequired');
+    await expectError('POST', '/api/kitchen/meal-distributions', admin, { kitchenId: w.kitchenId, seasonId: null, mode: 'Bulk', recipientNote: null, plannedDate: addDays(0), lines: [{ mealId: soup, familyId: null, quantity: 5, overrideBatchId: null }] }, 400, 'MealDistribution.RecipientNoteRequired');
     const d = await go((await dist({ mode: 'Bulk', recipientNote: 'KPROOF مدرسة الحي', lines: [{ mealId: soup, familyId: null, quantity: 50, overrideBatchId: null }] })).id);
     const alloc = d.lines[0].allocations.map((a) => `${a.batchId === batch.a ? 'A' : a.batchId === batch.b ? 'B' : 'C'}${a.qty}`).join(' ');
     log(`  ${d.number} ${d.status}: ${alloc}`);
@@ -67,15 +67,14 @@ export default async function k8(admin) {
     eq(`${c.status}|${c.wasted}|${c.remaining}|${waste[0].reason}|${mb8(c)}`, 'Depleted|20|0|Expired|true', 'C');
   });
 
-  await s.proof('K8.4', 'Destination mode: 20 to a destination (its name copied); delivered 18 without a reason → 400; with one → the 2 become waste; MB-8 holds on B', async () => {
-    const dest = (await api('POST', '/api/kitchen/destinations', admin, { type: 'School', nameAr: `KPROOF مدرسة ${w.t}`, address: null, contact: null })).id;
-    const d = await go((await dist({ mode: 'Destination', destinationId: dest, lines: [{ mealId: soup, familyId: null, quantity: 20, overrideBatchId: null }] })).id);
+  await s.proof('K8.4', 'general («عام») mode: 20 with a note; delivered 18 without a reason → 400; with one → the 2 become waste; MB-8 holds on B', async () => {
+    const d = await go((await dist({ mode: 'Bulk', recipientNote: `KPROOF مدرسة ${w.t}`, lines: [{ mealId: soup, familyId: null, quantity: 20, overrideBatchId: null }] })).id);
     await expectError('POST', `/api/kitchen/meal-distributions/${d.id}/deliver`, admin, { actualDate: null, receiverName: 'KPROOF مدير المدرسة', lines: [{ lineId: d.lines[0].id, delivered: 18 }], shortfallReason: null }, 400, 'MealDistribution.ShortfallReasonRequired');
     await api('POST', `/api/kitchen/meal-distributions/${d.id}/deliver`, admin, { actualDate: null, receiverName: 'KPROOF مدير المدرسة', lines: [{ lineId: d.lines[0].id, delivered: 18 }], shortfallReason: 'KPROOF انسكب' });
     const after = await api('GET', `/api/kitchen/meal-distributions/${d.id}`, admin);
     const b = await getBatch(batch.b);
-    log(`  ${after.number} ${after.status} to «${after.destinationNameAr}» delivered ${after.delivered} by ${after.receiverName}; B produced ${b.produced} = distributed ${b.distributed} + wasted ${b.wasted} + remaining ${b.remaining}`);
-    eq(`${after.status}|${after.delivered}|${after.destinationNameAr === `KPROOF مدرسة ${w.t}`}`, 'Delivered|18|true', 'delivered');
+    log(`  ${after.number} ${after.status} «${after.recipientNote}» delivered ${after.delivered} by ${after.receiverName}; B produced ${b.produced} = distributed ${b.distributed} + wasted ${b.wasted} + remaining ${b.remaining}`);
+    eq(`${after.status}|${after.delivered}|${'destinationId' in after}`, 'Delivered|18|false', 'delivered, no destination field');
     eq(`${b.distributed}|${b.wasted}|${b.remaining}|${mb8(b)}`, '28|2|30|true', 'MB-8');
   });
 
@@ -89,7 +88,7 @@ export default async function k8(admin) {
   });
 
   await s.proof('K8.6', 'Beneficiaries mode: a line needs a family (400); an active family → dispatched; an override needs the batch to be of the meal; meal waste by hand; MB-8 on A', async () => {
-    await expectError('POST', '/api/kitchen/meal-distributions', admin, { kitchenId: w.kitchenId, seasonId: null, mode: 'Beneficiaries', method: 'Direct', destinationId: null, recipientNote: null, plannedDate: addDays(0), lines: [{ mealId: soup, familyId: null, quantity: 1, overrideBatchId: null }] }, 400, 'MealDistribution.BeneficiaryRequired');
+    await expectError('POST', '/api/kitchen/meal-distributions', admin, { kitchenId: w.kitchenId, seasonId: null, mode: 'Beneficiaries', recipientNote: null, plannedDate: addDays(0), lines: [{ mealId: soup, familyId: null, quantity: 1, overrideBatchId: null }] }, 400, 'MealDistribution.BeneficiaryRequired');
     const [family] = await families(admin, 1);
     const d = await go((await dist({ mode: 'Beneficiaries', lines: [{ mealId: soup, familyId: family, quantity: 3, overrideBatchId: batch.b }] })).id);
     eq(`${d.status}|${d.lines[0].allocations[0].batchId === batch.b}`, 'Dispatched|true', 'override honoured (MB-5)');

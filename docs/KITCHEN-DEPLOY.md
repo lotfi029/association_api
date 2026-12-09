@@ -187,3 +187,45 @@ pg_restore -h <host> -p <port> -U postgres -d ams_modular --no-owner ams_modular
 ```
 
 Then deploy the previous API build.
+
+## 6. KL and KLF (kitchen warehouses, extras without approval, «جهات الصرف» removed)
+
+`KLExtrasNoApproval` and `KLA6KitchenWarehouses` already ran in production on 2026-12-05 (see the comment in
+`KLExtrasNoApproval`); they are shipped and never edited. This section is for any other copy (UAT, a restored dump) and for
+`KLFRemoveDestinations`.
+
+1. **Dump first** (section 1). `KLExtrasNoApproval` deletes Pending and Rejected extras and their history;
+   `KLFRemoveDestinations` drops the destinations table and two columns. Neither `Down` brings data back.
+2. **Pre-checks** (read-only):
+
+```sql
+-- KLExtrasNoApproval (only if it has not run yet): the extras it will delete. Stop if the second count is not 0 -
+-- an extra that already reached a line or a request must not be deleted.
+SELECT count(*) AS extras_to_delete FROM kit."ProductionExtras" WHERE "Status" IN (1, 3);
+SELECT count(*) AS referenced FROM kit."ProductionExtras" e
+ WHERE e."Status" IN (1, 3)
+   AND (EXISTS (SELECT 1 FROM kit."ProductionLineIngredients" i WHERE i."ExtraId" = e."Id")
+     OR EXISTS (SELECT 1 FROM kit."MaterialRequests" r WHERE r."ExtraId" = e."Id"));
+
+-- KLFRemoveDestinations: both must be 0, or the migration stops with a message.
+SELECT count(*) AS destinations FROM kit."DistributionDestinations";
+SELECT count(*) AS destination_mode FROM kit."MealDistributions" WHERE "Mode" = 3;
+
+-- The kitchen warehouse list and the default the store retirement will use.
+SELECT kw."WarehouseId", w."NameAr", w."IsActive", kw."IsDefault", kw."IsActive" AS listed
+  FROM kit."KitchenWarehouses" kw JOIN inv."Warehouses" w ON w."Id" = kw."WarehouseId" ORDER BY kw."SortOrder";
+
+-- What the hidden kitchen store still holds (moved to the default at the first boot).
+SELECT w."NameAr", b."ItemId", b."ActualQty" FROM inv."StockBalances" b
+  JOIN inv."Warehouses" w ON w."Id" = b."WarehouseId"
+ WHERE w."KitchenId" IS NOT NULL AND w."IsActive" AND b."ActualQty" <> 0;
+```
+
+3. `KLFRemoveDestinations` also fixes an inactive default kitchen warehouse: it moves the default to the first active
+   listed warehouse. If none is active it leaves the list alone and the store retirement reports the problem.
+4. **After the first boot:** `GET /api/kitchen/warehouses/store-retirement` must answer `None` or `Done`. `Failed` gives the
+   code and the message - fix it (usually: set an active default in «مخازن المطبخ») and run
+   `POST /api/kitchen/warehouses/store-retirement/run`. The boot log line `KitchenStoreRetirement` also prints how many
+   closed lines still hold materials; they stay with their line until returned by hand (owner decision 2026-12-09) and
+   are listed at `GET /api/kitchen/production-lines/leftovers`.
+5. **Counts after deploy:** catalog 178 (`deploy/migrate/expect.env`).

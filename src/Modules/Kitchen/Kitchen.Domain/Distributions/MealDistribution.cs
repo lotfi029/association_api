@@ -5,8 +5,8 @@ using SharedKernel;
 namespace Kitchen.Domain.Distributions;
 
 /// <summary>
-/// KV2 (BRD §14): <c>KMD_</c>. Modes Beneficiaries (named active family members), Destination (K6, with a text copy of its
-/// name), Bulk (free text); methods Direct / Transfer. Draft → Approved → Dispatched (batches allocated FEFO, deducted all or
+/// KV2 (BRD §14): <c>KMD_</c>. Modes Beneficiaries (named active family members), Bulk «عام» (free text) and Sponsor
+/// (a donor per line); KLF: the Destination mode and its master list were removed. Draft → Approved → Dispatched (batches allocated FEFO, deducted all or
 /// nothing) → Delivered (receiver name, optional proof, a shortfall needs a reason), or Cancelled (after dispatch the servings
 /// go back to their batches, or to waste when the batch has expired - R10).
 /// </summary>
@@ -18,8 +18,6 @@ internal sealed class MealDistribution : Entity, IAuditable
 
     public string Number { get; private set; } = null!;
     public MealDistributionMode Mode { get; private set; }
-    public Guid? DestinationId { get; private set; }
-    public string? DestinationNameCopy { get; private set; }
     public string? RecipientNote { get; private set; }
     public DateOnly PlannedDate { get; private set; }
     public DateOnly? ActualDate { get; private set; }
@@ -33,8 +31,7 @@ internal sealed class MealDistribution : Entity, IAuditable
     public DateTime? DispatchedAtUtc { get; private set; }
 
     public static Result<MealDistribution> Create(
-        string number, MealDistributionMode mode, Guid? destinationId,
-        string? destinationName, string? recipientNote, DateOnly plannedDate, Guid? employeeId)
+        string number, MealDistributionMode mode, string? recipientNote, DateOnly plannedDate, Guid? employeeId)
     {
         if (DomainErrors.Blank(number))
         {
@@ -47,11 +44,6 @@ internal sealed class MealDistribution : Entity, IAuditable
             return DomainErrors.ValueInvalid;
         }
 
-        if (mode == MealDistributionMode.Destination && destinationId is null)
-        {
-            return MealDistributionErrors.DestinationRequired;
-        }
-
         if (mode == MealDistributionMode.Bulk && DomainErrors.Blank(recipientNote))
         {
             return MealDistributionErrors.RecipientNoteRequired;
@@ -61,8 +53,6 @@ internal sealed class MealDistribution : Entity, IAuditable
         {
             Number = number,
             Mode = mode,
-            DestinationId = mode == MealDistributionMode.Destination ? destinationId : null,
-            DestinationNameCopy = mode == MealDistributionMode.Destination ? destinationName : null,
             RecipientNote = string.IsNullOrWhiteSpace(recipientNote) ? null : recipientNote.Trim(),
             PlannedDate = plannedDate,
             Status = MealDistributionStatus.Draft,

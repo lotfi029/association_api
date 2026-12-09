@@ -5,6 +5,7 @@ using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Settings;
 using Kitchen.Infrastructure;
+using Kitchen.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -48,6 +49,13 @@ internal static class KitchenWarehouseList
         if (warehouseId is not { } w)
         {
             return await DefaultAsync(db, ct);
+        }
+
+        // A write (inside the command's transaction) holds the list key so a concurrent removal can't slip in; a read has no
+        // transaction and needs no lock.
+        if (db.Database.CurrentTransaction is not null)
+        {
+            await KitchenWarehouseListLock.AcquireAsync(db, ct);
         }
 
         return await db.KitchenWarehouses.AsNoTracking().AnyAsync(x => x.WarehouseId == w, ct)
@@ -96,6 +104,7 @@ internal sealed class AddKitchenWarehouseHandler(KitchenDbContext db, IWarehouse
             return KitchenWarehouseErrors.WarehouseInvalid;
         }
 
+        await KitchenWarehouseListLock.AcquireAsync(db, ct);
         List<KitchenWarehouse> rows = await db.KitchenWarehouses.ToListAsync(ct);
         if (rows.Any(r => r.WarehouseId == command.WarehouseId))
         {
@@ -131,6 +140,7 @@ internal sealed class RemoveKitchenWarehouseHandler(KitchenDbContext db) : IComm
 {
     public async Task<Result> HandleAsync(RemoveKitchenWarehouseCommand command, CancellationToken ct = default)
     {
+        await KitchenWarehouseListLock.AcquireAsync(db, ct);
         KitchenWarehouse? row = await db.KitchenWarehouses.FirstOrDefaultAsync(r => r.Id == command.Id, ct);
         if (row is null)
         {
@@ -164,6 +174,7 @@ internal sealed class SetDefaultKitchenWarehouseHandler(KitchenDbContext db) : I
 {
     public async Task<Result> HandleAsync(SetDefaultKitchenWarehouseCommand command, CancellationToken ct = default)
     {
+        await KitchenWarehouseListLock.AcquireAsync(db, ct);
         KitchenWarehouse? row = await db.KitchenWarehouses.AsNoTracking().FirstOrDefaultAsync(r => r.Id == command.Id, ct);
         if (row is null)
         {

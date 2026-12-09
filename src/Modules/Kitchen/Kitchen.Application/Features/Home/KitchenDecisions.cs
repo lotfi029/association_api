@@ -10,6 +10,7 @@ using Kitchen.Domain.Enums;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
 using Kitchen.Infrastructure.Endpoints;
+using Kitchen.Infrastructure.Lines;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -54,6 +55,7 @@ internal sealed class GetKitchenDecisionsHandler(
         if (currentUser.HasPermission(KitchenPermissions.Production.Produce))
         {
             rows.AddRange(await LinesToFinishAsync(now, ct));
+            rows.AddRange(await LeftoversAsync(now, ct));
         }
 
         List<KitchenDecision> items = [.. rows.OrderBy(r => HomeInsights.Rank(r.Decision.Severity)).ThenBy(r => r.Since).ThenBy(r => r.Decision.Key, StringComparer.Ordinal)
@@ -145,5 +147,26 @@ internal sealed class GetKitchenDecisionsHandler(
             "LineToFinish", now - l.Started >= TimeSpan.FromDays(1) ? "Warning" : "Info", KitchenLabels.DecisionLineFinishTitle,
             F(KitchenLabels.DecisionLineFinishDetail, l.NameAr ?? l.Meal, l.Meal, ArabicFormat.Instant(l.Started)),
             $"LineToFinish:{l.Id}", l.Id, l.Number, ["finish", "openLine"]), l.Started));
+    }
+
+    /// <summary>KLF (H3): a closed line that still keeps materials - they stay with it until someone returns them by hand.</summary>
+    private async Task<IEnumerable<Row>> LeftoversAsync(DateTime now, CancellationToken ct)
+    {
+        List<(Guid LineId, Guid ItemId, decimal Qty)> left = await LineLeftovers.ReadAsync(db, db.ProductionLines.ApplyKitchenScope(kitchenContext), ct);
+        if (left.Count == 0)
+        {
+            return [];
+        }
+
+        List<Guid> ids = [.. left.Select(x => x.LineId).Distinct()];
+        var lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(l => ids.Contains(l.Id))
+            .Join(db.Meals, l => l.MealId, m => m.Id, (l, m) => new { l.Id, l.Number, l.NameAr, Closed = l.ClosedAtUtc ?? l.LastRunAtUtc, Meal = m.NameAr })
+            .ToListAsync(ct);
+        ILookup<Guid, (Guid LineId, Guid ItemId, decimal Qty)> byLine = left.ToLookup(x => x.LineId);
+        return lines.Select(l => new Row(new KitchenDecision(
+            "LineLeftovers", "Info", KitchenLabels.DecisionLeftoversTitle,
+            F(KitchenLabels.DecisionLeftoversDetail, l.NameAr ?? l.Meal, byLine[l.Id].Count()),
+            $"LineLeftovers:{l.Id}:{string.Join(",", byLine[l.Id].OrderBy(x => x.ItemId).Select(x => N(x.Qty)))}", l.Id, l.Number,
+            ["returnLeftover", "openLine"]), l.Closed ?? now));
     }
 }

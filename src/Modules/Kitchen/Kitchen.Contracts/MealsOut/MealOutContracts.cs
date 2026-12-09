@@ -2,7 +2,7 @@ using BuildingBlocks.Messaging;
 
 namespace Kitchen.Contracts.MealsOut;
 
-// KV2-K8 (BRD §13, §14): ready meals (one batch per run), meal distributions (Beneficiaries / Destination / Bulk / Sponsor; Draft → Approved
+// KV2-K8 (BRD §13, §14): ready meals (one batch per run), meal distributions (Beneficiaries / Bulk «عام» / Sponsor; KLF: Destination removed; Draft → Approved
 // → Dispatched → Delivered, or Cancelled) and meal waste.
 
 /// <summary>MB-2/MB-8: produced = distributed + wasted + remaining; status Available / Expired / Depleted.</summary>
@@ -19,9 +19,9 @@ public sealed record GetMealBatchQuery(Guid Id) : IQuery<MealBatchSummary>;
 /// <summary>Production rework (D10): <c>LineId</c> limits FEFO to that production line's batches.</summary>
 public sealed record NewMealDistributionLine(Guid MealId, Guid? FamilyId, int Quantity, Guid? OverrideBatchId, Guid? SupplierId = null, Guid? LineId = null);
 
-/// <summary>MD-2/MD-4: mode, the destination (Destination mode) or a recipient note (Bulk), the planned date and the lines.</summary>
+/// <summary>MD-2/MD-4: mode, a recipient note (Bulk «عام»), the planned date and the lines.</summary>
 public sealed record CreateMealDistributionCommand(
-    string Mode, Guid? DestinationId, string? RecipientNote, DateOnly PlannedDate,
+    string Mode, string? RecipientNote, DateOnly PlannedDate,
     IReadOnlyList<NewMealDistributionLine> Lines) : ICommand<Guid>;
 
 public sealed record ApproveMealDistributionCommand(Guid Id) : ICommand;
@@ -51,7 +51,7 @@ public sealed record MealDistributionLineItem(
 public sealed record MealAllocationItem(Guid BatchId, string? BatchNumber, int Qty);
 
 public sealed record MealDistributionSummary(
-    Guid Id, string Number, string Mode, Guid? DestinationId, string? DestinationNameAr, string? RecipientNote,
+    Guid Id, string Number, string Mode, string? RecipientNote,
     DateOnly PlannedDate, DateOnly? ActualDate, string Status, string? ReceiverName, string? ShortfallReason, string? CancelReason, DateTime? DispatchedAtUtc,
     int Requested, int Dispatched, int? Delivered, IReadOnlyList<MealDistributionLineItem> Lines, string? ProofFileName);
 

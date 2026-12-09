@@ -32,7 +32,7 @@ export default async function msp(admin) {
 
   const donor = (await api('POST', '/api/suppliers', admin, supplierBody(`KPROOF متبرع وجبات ${w.t}`, 'DonorIndividual'))).id;
   const vendor = await supplier(admin, true);
-  const dist = (mode, lines) => ({ kitchenId: w.kitchenId, seasonId: null, mode, destinationId: null, recipientNote: null, plannedDate: today(), lines });
+  const dist = (mode, lines) => ({ kitchenId: w.kitchenId, seasonId: null, mode, recipientNote: null, plannedDate: today(), lines });
   const sponsorLine = (supplierId, quantity = 5) => ({ mealId: m.lentilSoup.id, familyId: null, quantity, overrideBatchId: null, supplierId });
 
   let distId;

@@ -25,7 +25,6 @@ internal static class KitchenDeletePlanner
     public const string Batch = "MealBatch";
     public const string Distribution = "MealDistribution";
     public const string Waste = "MealWaste";
-    public const string Destination = "DistributionDestination";
     public const string Category = "MealCategory";
     public const string RecipeVersion = "RecipeVersion";
     public const string Meal = "Meal";
@@ -51,7 +50,6 @@ internal static class KitchenDeletePlanner
             Batch => await db.MealBatches.Where(x => x.Id == id).Select(x => x.Number).FirstOrDefaultAsync(ct),
             Distribution => await db.MealDistributions.Where(x => x.Id == id).Select(x => x.Number).FirstOrDefaultAsync(ct),
             Waste => await db.MealWaste.Where(x => x.Id == id).Select(x => x.Number).FirstOrDefaultAsync(ct),
-            Destination => await db.DistributionDestinations.Where(x => x.Id == id).Select(x => x.NameAr).FirstOrDefaultAsync(ct),
             Category => await db.MealCategories.Where(x => x.Id == id).Select(x => x.NameAr).FirstOrDefaultAsync(ct),
             RecipeVersion => await db.RecipeVersions.Where(x => x.Id == id).Select(x => x.Code).FirstOrDefaultAsync(ct),
             Meal => await db.Meals.Where(x => x.Id == id).Select(x => x.NameAr).FirstOrDefaultAsync(ct),
@@ -92,9 +90,6 @@ internal static class KitchenDeletePlanner
             case Waste:
                 await WasteAsync(db, plan, id, ct);
                 break;
-            case Destination:
-                await DestinationAsync(db, plan, id, ct);
-                break;
             case Category:
                 await CategoryAsync(db, plan, id, ct);
                 break;
@@ -121,7 +116,6 @@ internal static class KitchenDeletePlanner
         Batch => $"دفعة الوجبات {number}",
         Distribution => $"التوزيع {number}",
         Waste => $"هدر الوجبات {number}",
-        Destination => $"جهة التوزيع «{number}»",
         Category => $"تصنيف الوجبات «{number}»",
         RecipeVersion => $"نسخة الوصفة {number}",
         Meal => $"الوجبة «{number}»",
@@ -357,15 +351,6 @@ internal static class KitchenDeletePlanner
 
         plan.AddRange("ProductionExtraStatusHistory", await db.ProductionExtraStatusHistory.Where(h => h.ExtraId == id).Select(h => h.Id).ToListAsync(ct));
         plan.AddRange("ProductionLineIngredients", await db.ProductionLineIngredients.Where(i => i.ExtraId == id).Select(i => i.Id).ToListAsync(ct));
-    }
-
-    private static async Task DestinationAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)
-    {
-        plan.Add("DistributionDestinations", id);
-        foreach (var d in await db.MealDistributions.Where(d => d.DestinationId == id).Select(d => new { d.Id, d.Number }).ToListAsync(ct))
-        {
-            plan.Block(Distribution, d.Id, What(Distribution, d.Number), OrderMealsOut);
-        }
     }
 
     private static async Task CategoryAsync(KitchenDbContext db, DeletePlan plan, Guid id, CancellationToken ct)

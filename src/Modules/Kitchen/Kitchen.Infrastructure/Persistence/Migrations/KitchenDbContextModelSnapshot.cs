@@ -245,13 +245,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.Property<DateTime>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
-                    b.Property<Guid?>("DestinationId")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("DestinationNameCopy")
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)");
-
                     b.Property<DateTime?>("DispatchedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -305,16 +298,12 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DestinationId");
-
                     b.HasIndex("Number")
                         .IsUnique();
 
                     b.ToTable("MealDistributions", "kit", t =>
                         {
-                            t.HasCheckConstraint("CK_MealDistributions_Destination", "\"Mode\" <> 3 OR \"DestinationNameCopy\" IS NOT NULL");
-
-                            t.HasCheckConstraint("CK_MealDistributions_Mode", "\"Mode\" BETWEEN 1 AND 4");
+                            t.HasCheckConstraint("CK_MealDistributions_Mode", "\"Mode\" IN (1, 2, 4)");
 
                             t.HasCheckConstraint("CK_MealDistributions_RecipientNote", "\"Mode\" <> 2 OR \"RecipientNote\" IS NOT NULL");
 
@@ -911,51 +900,6 @@ namespace Kitchen.Infrastructure.Persistence.Migrations
                     b.ToTable("ProductionRunLines", "kit", t =>
                         {
                             t.HasCheckConstraint("CK_ProductionRunLines_Qty", "\"Consumed\" >= 0 AND \"Wasted\" >= 0 AND \"FromShared\" >= 0");
-                        });
-                });
-
-            modelBuilder.Entity("Kitchen.Domain.Masters.DistributionDestination", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .HasColumnType("uuid");
-
-                    b.Property<string>("Address")
-                        .HasMaxLength(300)
-                        .HasColumnType("character varying(300)");
-
-                    b.Property<string>("Contact")
-                        .HasMaxLength(150)
-                        .HasColumnType("character varying(150)");
-
-                    b.Property<DateTime>("CreatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("boolean");
-
-                    b.Property<string>("NameAr")
-                        .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .UseCollation("ar_eg_icu");
-
-                    b.Property<byte>("Type")
-                        .HasColumnType("smallint");
-
-                    b.Property<DateTime?>("UpdatedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<uint>("xmin")
-                        .IsConcurrencyToken()
-                        .ValueGeneratedOnAddOrUpdate()
-                        .HasColumnType("xid")
-                        .HasColumnName("xmin");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("DistributionDestinations", "kit", t =>
-                        {
-                            t.HasCheckConstraint("CK_DistributionDestinations_Type", "\"Type\" BETWEEN 1 AND 5");
                         });
                 });
 

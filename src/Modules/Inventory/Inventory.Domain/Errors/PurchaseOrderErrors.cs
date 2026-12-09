@@ -37,6 +37,8 @@ internal static class PurchaseOrderErrors
     public static readonly Error NotSentForApproval = Error.Conflict("PurchaseOrder.NotSentForApproval", "The kitchen has not sent this purchase order for approval yet.");
 
     /// <summary>KL-A3: only a kitchen-raised Draft order is sent for approval.</summary>
+    public static readonly Error SentForApproval = Error.Conflict("PurchaseOrder.SentForApproval", "The kitchen already sent this purchase order for approval - it can no longer be edited.");
+
     public static readonly Error NotKitchenDraft = Error.Conflict("PurchaseOrder.NotKitchenDraft", "Only a kitchen purchase order that is still a draft can be sent for approval.");
 
     public static readonly Error SameApprover = Error.Conflict("PurchaseOrder.SameApprover", "The person who made the purchase order cannot also approve it.");

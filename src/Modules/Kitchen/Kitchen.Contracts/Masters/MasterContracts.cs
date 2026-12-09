@@ -82,15 +82,4 @@ public sealed record ActivateRecipeVersionCommand(Guid Id) : ICommand;
 /// <summary>RC-4: freeze a version by hand (a version used by a production line is frozen automatically).</summary>
 public sealed record FreezeRecipeVersionCommand(Guid Id) : ICommand;
 
-public sealed record DestinationItem(Guid Id, string Type, string NameAr, string? Address, string? Contact, bool IsActive);
-
-public sealed record GetDestinationsQuery(string? Search, string? Type, bool IncludeInactive) : IQuery<IReadOnlyList<DestinationItem>>;
-
-public sealed record CreateDestinationCommand(string Type, string NameAr, string? Address, string? Contact) : ICommand<Guid>;
-
-public sealed record UpdateDestinationCommand(Guid Id, string Type, string NameAr, string? Address, string? Contact) : ICommand;
-
-public sealed record UpdateDestinationRequest(string Type, string NameAr, string? Address, string? Contact);
-
-public sealed record SetDestinationActiveCommand(Guid Id, bool IsActive) : ICommand;
 

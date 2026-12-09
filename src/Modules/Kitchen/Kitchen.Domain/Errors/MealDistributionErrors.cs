@@ -44,7 +44,6 @@ internal static class MealDistributionErrors
         with
     { Args = [string.Join("، ", mealNames)] }; // RV6 (INV-F12)
 
-    public static readonly Error DestinationRequired = Error.BadRequest("MealDistribution.DestinationRequired", "Choose the destination.");
     public static readonly Error RecipientNoteRequired = Error.BadRequest("MealDistribution.RecipientNoteRequired", "A bulk distribution needs a description of who received it.");
     public static readonly Error InvalidTransition = Error.Conflict("MealDistribution.InvalidTransition", "The distribution can't do that in its current status.");
     public static readonly Error CancelReasonRequired = Error.BadRequest("MealDistribution.CancelReasonRequired", "A reason is required to cancel a dispatched distribution.");

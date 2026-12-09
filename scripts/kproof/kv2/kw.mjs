@@ -54,7 +54,7 @@ export default async function kw(admin) {
 
   await s.proof('KW.2', 'AF-K2 (MD-8): a proof is refused on a draft (409), refused as a renamed file (400), stored once dispatched and read back byte for byte', async () => {
     const d = (await api('POST', '/api/kitchen/meal-distributions', admin, {
-      kitchenId: w.kitchenId, seasonId: null, method: 'Direct', destinationId: null, recipientNote: 'KPROOF KW دليل', plannedDate: addDays(0), mode: 'Bulk',
+      kitchenId: w.kitchenId, seasonId: null, recipientNote: 'KPROOF KW دليل', plannedDate: addDays(0), mode: 'Bulk',
       lines: [{ mealId: m.lentilSoup.id, familyId: null, quantity: 5, overrideBatchId: null }],
     })).id;
     proofDistribution = d;
@@ -146,7 +146,7 @@ export default async function kw(admin) {
 
   await s.proof('KW.8', 'review fix: a body over 10 MB is refused (400) by the shared upload cap before the route runs, so no state leaks; a proof whose file is gone from disk is 404, never a 500', async () => {
     const d = (await api('POST', '/api/kitchen/meal-distributions', admin, {
-      kitchenId: w.kitchenId, seasonId: null, method: 'Direct', destinationId: null, recipientNote: 'KPROOF KW كبير', plannedDate: addDays(0), mode: 'Bulk',
+      kitchenId: w.kitchenId, seasonId: null, recipientNote: 'KPROOF KW كبير', plannedDate: addDays(0), mode: 'Bulk',
       lines: [{ mealId: m.lentilSoup.id, familyId: null, quantity: 2, overrideBatchId: null }],
     })).id;
     const big = Buffer.concat([PNG, Buffer.alloc(10 * 1024 * 1024 + 10)]);

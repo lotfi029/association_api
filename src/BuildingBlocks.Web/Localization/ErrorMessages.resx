@@ -3421,4 +3421,19 @@
   <data name="Supply.PurchaseWarehouseMismatch" xml:space="preserve">
     <value>أمر الشراء يذهب إلى مخزن البند نفسه؛ اختر بنودًا من مخزن واحد.</value>
   </data>
+  <data name="KitchenStore.DefaultInactive" xml:space="preserve">
+    <value>مخزن المطبخ الافتراضي غير نشط؛ اختر مخزنًا نشطًا افتراضيًا في قائمة مخازن المطبخ.</value>
+  </data>
+  <data name="Warehouse.KitchenDefault" xml:space="preserve">
+    <value>هذا المخزن هو مخزن المطبخ الافتراضي؛ اختر مخزنًا افتراضيًا آخر في قائمة مخازن المطبخ أولًا.</value>
+  </data>
+  <data name="PurchaseOrder.SentForApproval" xml:space="preserve">
+    <value>أرسل المطبخ أمر الشراء للاعتماد؛ لم يعد تعديله ممكنًا.</value>
+  </data>
+  <data name="Supply.PurchaseItemNotWhole" xml:space="preserve">
+    <value>وحدة مخزون الصنف لا تقبل الكسور؛ يجب أن تكون الكمية بعد التحويل عددًا صحيحًا.</value>
+  </data>
+  <data name="Supply.PurchaseItemPriceConflict" xml:space="preserve">
+    <value>الصنف نفسه مذكور مرتين بسعرين مختلفين.</value>
+  </data>
 </root>

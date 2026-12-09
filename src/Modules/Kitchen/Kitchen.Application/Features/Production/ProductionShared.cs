@@ -87,6 +87,11 @@ internal static class LineSources
         KitchenDbContext db, Finance.Contracts.Funds.IFundDirectory funds, Inventory.Contracts.IWarehouseDirectory warehouses, Guid? fundId,
         Guid? warehouseId, CancellationToken ct)
     {
+        if (warehouseId is not null)
+        {
+            await Kitchen.Infrastructure.Access.KitchenWarehouseListLock.AcquireAsync(db, ct);
+        }
+
         if (warehouseId is { } listed && !await db.KitchenWarehouses.AnyAsync(k => k.WarehouseId == listed, ct))
         {
             return KitchenWarehouseErrors.NotOnList;
