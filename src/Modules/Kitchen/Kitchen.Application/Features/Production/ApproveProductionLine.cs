@@ -73,17 +73,17 @@ internal sealed class ApproveProductionLineHandler(
         DateOnly today = OrganizationCalendar.Today(time);
 
         decimal? cost = null;
-        foreach (IGrouping<Guid, RecipeVersionIngredient> item in rows.GroupBy(r => r.ItemId))
+        Dictionary<Guid, decimal> totals = await RecipeScaling.TotalsAsync(stock, version, rows, line.PlannedServings, ct);
+        foreach ((Guid itemId, decimal total) in totals)
         {
-            decimal total = version.Requirement(item.Sum(r => r.StockQty), line.PlannedServings);
-            Result<ProductionLineIngredient> ingredient = ProductionLineIngredient.Create(line.Id, item.Key, total, line.PlannedServings, false, null, false);
+            Result<ProductionLineIngredient> ingredient = ProductionLineIngredient.Create(line.Id, itemId, total, line.PlannedServings, false, null, false);
             if (ingredient.IsFailure)
             {
                 return ingredient.Error;
             }
 
             db.ProductionLineIngredients.Add(ingredient.Value!);
-            if (prices.GetValueOrDefault(item.Key).Price is { } rate)
+            if (prices.GetValueOrDefault(itemId).Price is { } rate)
             {
                 cost = (cost ?? 0) + total * rate;
             }

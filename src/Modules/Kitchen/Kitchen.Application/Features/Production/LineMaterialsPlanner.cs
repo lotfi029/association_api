@@ -42,7 +42,7 @@ internal static class LineMaterialsPlanner
             }
 
             List<RecipeVersionIngredient> recipe = await db.RecipeVersionIngredients.AsNoTracking().Where(i => i.VersionId == version.Id).ToListAsync(ct);
-            extras.Add((line.Id, warehouseId, recipe.GroupBy(i => i.ItemId).ToDictionary(g => g.Key, g => version.Requirement(g.Sum(r => r.StockQty), line.PlannedServings))));
+            extras.Add((line.Id, warehouseId, await RecipeScaling.TotalsAsync(stock, version, recipe, line.PlannedServings, ct)));
         }
 
         Dictionary<Guid, LineSupplyState> states = await LineReadiness.AllocateAsync(db, stock, purchaseOrders, extras, ct);

@@ -1,13 +1,17 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
+using Kitchen.Application.Features.Production;
+using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts.Masters;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Masters;
 using Kitchen.Domain.Meals;
 using Kitchen.Infrastructure;
+using Kitchen.Infrastructure.Lines;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -67,7 +71,9 @@ internal static class RecipeReads
     }
 }
 
-internal sealed class GetRecipeVersionHandler(KitchenDbContext db, IKitchenStockPosting stock) : IQueryHandler<GetRecipeVersionQuery, RecipeVersionDetail>
+internal sealed class GetRecipeVersionHandler(
+    KitchenDbContext db, IKitchenStockPosting stock, IUnitCostEstimator estimator, ICurrentUser currentUser)
+    : IQueryHandler<GetRecipeVersionQuery, RecipeVersionDetail>
 {
     public async Task<Result<RecipeVersionDetail>> HandleAsync(GetRecipeVersionQuery query, CancellationToken ct = default)
     {
@@ -80,16 +86,43 @@ internal sealed class GetRecipeVersionHandler(KitchenDbContext db, IKitchenStock
         string mealName = await db.Meals.Where(m => m.Id == version.MealId).Select(m => m.NameAr).FirstAsync(ct);
         List<RecipeVersionIngredient> ingredients = await db.RecipeVersionIngredients.AsNoTracking()
             .Where(i => i.VersionId == version.Id).OrderBy(i => i.CreatedAtUtc).ThenBy(i => i.Id).ToListAsync(ct);
-        var items = (await stock.GetItemsAsync([.. ingredients.Select(i => i.ItemId).Distinct()], ct)).ToDictionary(i => i.ItemId);
-        return new RecipeVersionDetail(
-            RecipeReads.Summary(version, ingredients.Count), version.MealId, mealName,
-            [.. ingredients.Select(i =>
+        List<Guid> itemIds = [.. ingredients.Select(i => i.ItemId).Distinct()];
+        var items = (await stock.GetItemsAsync(itemIds, ct)).ToDictionary(i => i.ItemId);
+
+        // MCS: the cost of one meal, priced like a new line in the default kitchen warehouse (LineMaterialsPlanner.PricesAsync).
+        bool money = CostVisibility.Visible(currentUser);
+        Dictionary<Guid, (decimal? Price, string Source)> prices = itemIds.Count == 0
+            ? []
+            : await LineMaterialsPlanner.PricesAsync(stock, estimator, await KitchenWarehouseList.DefaultAsync(db, ct) ?? Guid.Empty, itemIds, ct);
+        decimal? perMeal = null;
+        int unpriced = 0;
+        List<RecipeIngredientItem> rows = [];
+        foreach (RecipeVersionIngredient i in ingredients)
+        {
+            KitchenItemRef? item = items.GetValueOrDefault(i.ItemId);
+            decimal perServing = version.PerServing(i.StockQty);
+            (decimal? price, string source) = prices.GetValueOrDefault(i.ItemId, (null, PriceSources.None));
+            decimal? cost = price is { } p ? perServing * p : null;
+            if (cost is { } c)
             {
-                KitchenItemRef? item = items.GetValueOrDefault(i.ItemId);
-                return new RecipeIngredientItem(
-                    i.Id, i.ItemId, item?.Code, item?.NameAr, item?.IsTemplate ?? false, i.UomId, i.Qty, i.ConversionFactor, i.StockQty,
-                    decimal.Round(version.PerServing(i.StockQty), 6), i.Notes);
-            })]);
+                perMeal = (perMeal ?? 0) + c;
+            }
+            else
+            {
+                unpriced++;
+            }
+
+            rows.Add(new RecipeIngredientItem(
+                i.Id, i.ItemId, item?.Code, item?.NameAr, item?.IsTemplate ?? false, i.UomId, i.Qty, i.ConversionFactor, i.StockQty,
+                decimal.Round(perServing, 6), i.Notes,
+                money ? price : null, source, money && cost is { } x ? decimal.Round(x, 4) : null));
+        }
+
+        return new RecipeVersionDetail(
+            RecipeReads.Summary(version, ingredients.Count), version.MealId, mealName, rows,
+            money && perMeal is { } m ? decimal.Round(m, 2) : null,
+            money && perMeal is { } b ? decimal.Round(b * version.YieldServings, 2) : null,
+            unpriced);
     }
 }
 

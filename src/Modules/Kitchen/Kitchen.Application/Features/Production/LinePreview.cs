@@ -55,12 +55,13 @@ internal sealed class GetProductionLinePreviewHandler(
             ? []
             : await LineMaterialsPlanner.PricesAsync(stock, estimator, warehouseId ?? Guid.Empty, itemIds, ct);
 
+        Dictionary<Guid, decimal> totals = await RecipeScaling.TotalsAsync(stock, version, rows, query.Servings, ct);
         bool money = CostVisibility.Visible(currentUser);
         decimal? total = null;
         List<ProductionLinePreviewItem> items = [];
         foreach (IGrouping<Guid, RecipeVersionIngredient> item in rows.GroupBy(r => r.ItemId))
         {
-            decimal needed = decimal.Round(version.Requirement(item.Sum(r => r.StockQty), query.Servings), 3);
+            decimal needed = totals[item.Key];
             decimal s = 0;
             decimal w = inWarehouse.GetValueOrDefault(item.Key);
             (decimal? price, string source) = prices.GetValueOrDefault(item.Key, (null, "None"));

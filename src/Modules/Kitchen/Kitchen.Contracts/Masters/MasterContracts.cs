@@ -45,9 +45,14 @@ public sealed record SetMealActiveCommand(Guid Id, bool IsActive) : ICommand;
 /// equivalent and the per-serving figure (RC-3).</summary>
 public sealed record RecipeIngredientItem(
     Guid Id, Guid ItemId, string? ItemCode, string? ItemNameAr, bool IsTemplate, Guid UomId, decimal Qty, decimal ConversionFactor, decimal StockQty,
-    decimal PerServingStockQty, string? Notes);
+    decimal PerServingStockQty, string? Notes, decimal? UnitPrice = null, string PriceSource = "None", decimal? CostPerServing = null);
 
-public sealed record RecipeVersionDetail(RecipeVersionSummary Version, Guid MealId, string MealNameAr, IReadOnlyList<RecipeIngredientItem> Ingredients);
+/// <summary>MCS: <c>CostPerServing</c> = Σ the priced ingredients' cost for one meal (the line's price order - the default kitchen
+/// warehouse's rate, else the estimate); <c>CostPerBatch</c> = that × the batch size; <c>UnpricedCount</c> = ingredients with no
+/// price (the totals leave them out). Money is null without <c>Kitchen.Costing.View</c>.</summary>
+public sealed record RecipeVersionDetail(
+    RecipeVersionSummary Version, Guid MealId, string MealNameAr, IReadOnlyList<RecipeIngredientItem> Ingredients,
+    decimal? CostPerServing = null, decimal? CostPerBatch = null, int UnpricedCount = 0);
 
 public sealed record GetRecipeVersionQuery(Guid Id) : IQuery<RecipeVersionDetail>;
 
