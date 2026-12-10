@@ -4,10 +4,12 @@ using BuildingBlocks.Web.Results;
 using Inventory.Contracts.Kitchen;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Production;
+using Kitchen.Domain.Settings;
 using Kitchen.Infrastructure.Seeding;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Kitchen.Infrastructure.Endpoints;
@@ -23,32 +25,36 @@ internal sealed class StoreRetirementEndpoints : IEndpoint
     {
         RouteGroupBuilder k = app.MapGroup("/api/kitchen/warehouses/store-retirement").WithTags("Kitchen.Production");
 
-        k.MapGet("", async (IKitchenStockPosting stock, CancellationToken ct) => Results.Ok(await StatusAsync(stock, ct)))
+        k.MapGet("", async (IKitchenStockPosting stock, KitchenDbContext db, CancellationToken ct) => Results.Ok(await StatusAsync(stock, db, ct)))
             .RequirePermission(KitchenPermissions.Settings.View);
 
-        k.MapPost("/run", async (IServiceProvider services, IKitchenStockPosting stock, CancellationToken ct) =>
+        k.MapPost("/run", async (IServiceProvider services, IKitchenStockPosting stock, KitchenDbContext db, CancellationToken ct) =>
             {
                 Result run = await KitchenStoreRetirement.RunAsync(services, ct);
-                return run.IsFailure ? run.ToProblem() : Results.Ok(await StatusAsync(stock, ct));
+                return run.IsFailure ? run.ToProblem() : Results.Ok(await StatusAsync(stock, db, ct));
             })
             .RequirePermission(KitchenPermissions.Settings.Update);
     }
 
-    private static async Task<StoreRetirementStatus> StatusAsync(IKitchenStockPosting stock, CancellationToken ct)
+    /// <summary>KLF-2: the status reads the stored attempt (production settings row), so it survives a restart.</summary>
+    private static async Task<StoreRetirementStatus> StatusAsync(IKitchenStockPosting stock, KitchenDbContext db, CancellationToken ct)
     {
+        ProductionSetting? row = await db.ProductionSettings.AsNoTracking()
+            .FirstOrDefaultAsync(s => s.Id == ProductionSetting.SingletonId, ct);
+        DateTime? at = row?.StoreRetirementAttemptAtUtc;
         KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         if (store is null)
         {
-            return new StoreRetirementStatus("None", null, null, KitchenStoreRetirement.LastAttemptUtc);
+            return new StoreRetirementStatus("None", null, null, at);
         }
 
         if (!store.IsActive)
         {
-            return new StoreRetirementStatus("Done", null, null, KitchenStoreRetirement.LastAttemptUtc);
+            return new StoreRetirementStatus("Done", null, null, at);
         }
 
-        return KitchenStoreRetirement.LastFailure is { } failure
-            ? new StoreRetirementStatus("Failed", failure.Code, failure.LocalizedMessage(), KitchenStoreRetirement.LastAttemptUtc)
-            : new StoreRetirementStatus("Pending", null, null, KitchenStoreRetirement.LastAttemptUtc);
+        return row?.StoreRetirementFailure() is { } failure
+            ? new StoreRetirementStatus("Failed", failure.Code, failure.LocalizedMessage(), at)
+            : new StoreRetirementStatus("Pending", null, null, at);
     }
 }

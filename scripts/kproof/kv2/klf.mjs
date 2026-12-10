@@ -1,8 +1,13 @@
 // KLF (the KL review fixes, owner plan 2026-12-09): materials left on a closed line stay with it until returned by hand
 // (H3), a PO sent for approval is locked (M4), a line PO's items are whole and priced once (M3), the default kitchen
 // warehouse can't be deactivated (M6), a large extra puts a Ready line back to waiting (L4), and «جهات الصرف» are gone.
+// KLF-2: the store-retirement status is stored and survives a restart (H2), the kitchen warehouse list serialises
+// concurrent changes (M5), and the home answers 3 years by day within the plan's time (M1).
 //   node scripts/kproof/kv2/run.mjs klf
-import { suite } from '../proofs/lib.mjs';
+// AMS_KLF_RESTART (optional) is a shell command that restarts the API under test (scripts/kproof/restart-api.sh ...); with
+// it KLF.7 also reads the status after a real restart.
+import { spawnSync } from 'node:child_process';
+import { log, REPO, suite } from '../proofs/lib.mjs';
 import { expectError } from '../proofs/finlib.mjs';
 import { plainItem, unit, group } from '../inv3/inv3lib.mjs';
 import { addDays, api, eq, ok, sql1 } from './kv2lib.mjs';
@@ -88,6 +93,81 @@ export default async function klf(admin) {
     eq(names.length, 178, 'catalog');
     eq(sql1(`select count(*) from information_schema.tables where table_schema='kit' and table_name='DistributionDestinations'`), '0', 'table dropped');
     eq(sql1(`select count(*) from hr."AspNetRoleClaims" where "ClaimValue" like 'Kitchen.Destinations.%'`), '0', 'no role claim left');
+  });
+
+  await s.proof('KLF.7', 'H2: a failed store retirement is stored with its reason, survives a restart, and «تشغيل الآن» finishes it', async () => {
+    const store = sql1(`select "Id" from inv."Warehouses" where "IsKitchenStore" order by "Id" limit 1`);
+    ok(store, 'a hidden kitchen store exists (seeded by the migrations)');
+    const def = sql1(`select "WarehouseId" from kit."KitchenWarehouses" where "IsDefault"`);
+    ok(def, 'a default kitchen warehouse');
+    // Proof set-up on a scratch database: the store active again (an earlier run may have retired it) and the default
+    // made inactive behind the API's back (M6 refuses it through the API), so the run must fail.
+    sql1(`update inv."Warehouses" set "IsActive"=true where "Id"='${store}'`);
+    sql1(`update inv."Warehouses" set "IsActive"=false where "Id"='${def}'`);
+    try {
+      await expectError('POST', '/api/kitchen/warehouses/store-retirement/run', admin, {}, 409, 'KitchenStore.DefaultInactive');
+      const failed = await api('GET', '/api/kitchen/warehouses/store-retirement', admin);
+      eq(failed.status, 'Failed', 'status');
+      eq(failed.code, 'KitchenStore.DefaultInactive', 'code');
+      ok(failed.message && /[\u0600-\u06FF]/.test(failed.message), 'an Arabic reason');
+      ok(failed.atUtc, 'the attempt time');
+      eq(sql1(`select "StoreRetirementFailureCode" from kit."ProductionSettings"`), 'KitchenStore.DefaultInactive', 'stored on the settings row');
+      const restart = process.env.AMS_KLF_RESTART;
+      if (restart) {
+        const r = spawnSync('bash', ['-c', restart], { cwd: REPO, encoding: 'utf8' });
+        if (r.status !== 0) throw new Error(`restart failed: ${r.stderr || r.stdout}`);
+        let after;
+        for (let k = 0; k < 5; k++) {
+          try { after = await api('GET', '/api/kitchen/warehouses/store-retirement', admin); break; } catch { await wait(500); }
+        }
+        eq(after?.status, 'Failed', 'still Failed after a restart');
+        eq(after.code, 'KitchenStore.DefaultInactive', 'the reason is kept after a restart');
+      } else {
+        log('KLF.7: AMS_KLF_RESTART not set - the restart case is skipped (the stored row above is what a restart reads)');
+      }
+    } finally {
+      sql1(`update inv."Warehouses" set "IsActive"=true where "Id"='${def}'`);
+    }
+    const done = await api('POST', '/api/kitchen/warehouses/store-retirement/run', admin, {});
+    eq(done.status, 'Done', 'the manual run finishes it');
+    eq(sql1(`select "IsActive" from inv."Warehouses" where "Id"='${store}'`), 'f', 'the store is inactive');
+    eq(sql1(`select coalesce("StoreRetirementFailureCode", 'none') from kit."ProductionSettings"`), 'none', 'the stored failure is cleared');
+  });
+
+  await s.proof('KLF.8', 'M5: concurrent «اجعله الافتراضي» on different kitchen warehouses all succeed and leave exactly one default', async () => {
+    const before = sql1(`select "Id" from kit."KitchenWarehouses" where "IsDefault"`);
+    const rows = (await api('GET', '/api/kitchen/warehouses', admin)).filter((x) => x.isActive !== false);
+    ok(rows.length >= 2, 'at least two listed warehouses');
+    const calls = Array.from({ length: 12 }, (_, k) => rows[k % rows.length].id)
+      .map((id) => api('PUT', `/api/kitchen/warehouses/${id}/default`, admin, {}, [204]).then(() => 204, (e) => String(e)));
+    const res = await Promise.all(calls);
+    eq(res.filter((x) => x === 204).length, res.length, `every call 204 (got ${res.filter((x) => x !== 204).join(' | ')})`);
+    eq(sql1(`select count(*) from kit."KitchenWarehouses" where "IsDefault"`), '1', 'exactly one default');
+    await api('PUT', `/api/kitchen/warehouses/${before}/default`, admin, {}, [204]);
+  });
+
+  await s.proof('KLF.9', 'M1: the home keeps «يوم» for three years (one bar a day) and answers within 300 ms (p95, 20 calls)', async () => {
+    const to = addDays(0);
+    const from = sql1(`select ('${to}'::date - interval '3 years' + interval '1 day')::date`); // ≤ MaxDays (1096) even across a leap day
+    const days = Number(sql1(`select '${to}'::date - '${from}'::date + 1`));
+    const path = `/api/kitchen/home?from=${from}&to=${to}&groupBy=day`;
+    const h = await api('GET', path, admin);
+    eq(h.groupBy.toLowerCase(), 'day', 'the grouping is kept');
+    eq(h.series.length, days, 'one bar per day');
+    const BASE = process.env.AMS_API_URL ?? 'http://localhost:5280';
+    const ms = [];
+    for (let k = 0; k < 20; k++) {
+      const t0 = performance.now();
+      const r = await fetch(`${BASE}${path}`, { headers: { Authorization: `Bearer ${admin}` } });
+      await r.arrayBuffer();
+      eq(r.status, 200, 'home');
+      ms.push(performance.now() - t0);
+    }
+    ms.sort((a, b) => a - b);
+    const p95 = ms[18];
+    const lines = sql1(`select count(*) from kit."ProductionLines"`);
+    log(`KLF.9: ${days} days, ${lines} production lines in the database: p50 ${ms[9].toFixed(0)} ms, p95 ${p95.toFixed(0)} ms, max ${ms[19].toFixed(0)} ms`);
+    ok(p95 <= 300, `p95 ${p95.toFixed(0)} ms ≤ 300 ms`);
   });
 
   return s.results;

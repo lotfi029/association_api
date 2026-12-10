@@ -6356,6 +6356,12 @@ in both repos; release API and web together. Runner `kv2 klf` (6). The shipped m
   check. Inventory asks Kitchen through `Kitchen.Contracts.IKitchenWarehouseReader`.
 - **`KitchenWarehouseList.ResolveAsync` takes its advisory lock only inside a transaction** (a GET read has none).
 - **The store retirement can be run by hand:** `GET|POST /api/kitchen/warehouses/store-retirement[/run]`.
+- **The retirement's last attempt is stored on the `kit.ProductionSettings` row** (migration `KLF2StoreRetirementStatus`:
+  time, failure code, description, args), written in its own scope after the run with `TimeProvider`; only a real attempt
+  (the store was active) is recorded, and a success clears the failure. So the status survives a restart (proof KLF.7).
+- **Proofs KLF.7-9:** a failed retirement is stored and survives a restart (`AMS_KLF_RESTART` restarts the API under test,
+  the `AMS_LD1_RESTART` shape); concurrent «اجعله الافتراضي» leave exactly one default; the home keeps `day` for 1096 days
+  with p95 ≤ 300 ms.
 - **«جهات الصرف» are gone:** `MealDistributionMode.Destination`, `kit.DistributionDestinations`, its columns and
   `Kitchen.Destinations.*` (removed by `Seed.KitchenDestinationsCleanupV1`, the FIX-5 rule). Routes answer 410. A meal
   distribution goes to families, sponsors or general (`Bulk`, now «عام» in every label - the enum value stays). Migration

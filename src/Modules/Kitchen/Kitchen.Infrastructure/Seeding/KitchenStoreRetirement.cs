@@ -23,20 +23,18 @@ internal static class KitchenStoreRetirement
 
     private static readonly SemaphoreSlim Gate = new(1, 1);
 
-    /// <summary>KLF (H2): the last failure of this process, shown by <c>GET /api/kitchen/warehouses/store-retirement</c>.</summary>
-    public static Error? LastFailure { get; private set; }
-
-    public static DateTime? LastAttemptUtc { get; private set; }
-
     /// <summary>KLF (H2): one run at a time - the boot step and <c>POST …/store-retirement/run</c> share it.</summary>
     public static async Task<Result> RunAsync(IServiceProvider services, CancellationToken ct)
     {
         await Gate.WaitAsync(ct);
         try
         {
-            Result result = await RunOnceAsync(services, ct);
-            LastAttemptUtc = DateTime.UtcNow;
-            LastFailure = result.IsFailure ? result.Error : null;
+            (Result result, bool attempted) = await RunOnceAsync(services, ct);
+            if (attempted)
+            {
+                await RecordAsync(services, result, ct);
+            }
+
             return result;
         }
         finally
@@ -45,8 +43,30 @@ internal static class KitchenStoreRetirement
         }
     }
 
+    /// <summary>
+    /// KLF-2 (H2): the attempt is stored on the production settings row, in its own scope (the run's transaction is already
+    /// rolled back on a failure), so the settings page still shows the reason after a restart. Only a real attempt (the store
+    /// was active) is stored - a boot with nothing to retire writes nothing.
+    /// </summary>
+    private static async Task RecordAsync(IServiceProvider services, Result result, CancellationToken ct)
+    {
+        await using AsyncServiceScope scope = services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
+        KitchenDbContext db = scope.ServiceProvider.GetRequiredService<KitchenDbContext>();
+        TimeProvider clock = scope.ServiceProvider.GetRequiredService<TimeProvider>();
+        Domain.Settings.ProductionSetting? row = await db.ProductionSettings
+            .FirstOrDefaultAsync(s => s.Id == Domain.Settings.ProductionSetting.SingletonId, ct);
+        if (row is null)
+        {
+            row = Domain.Settings.ProductionSetting.New();
+            db.ProductionSettings.Add(row);
+        }
+
+        row.RecordStoreRetirement(clock.GetUtcNow().UtcDateTime, result.IsFailure ? result.Error : null);
+        await db.SaveChangesAsync(ct);
+    }
+
 #pragma warning disable AMS0002 // system-authored boot step over every line of the one hidden store - no caller to scope
-    private static async Task<Result> RunOnceAsync(IServiceProvider services, CancellationToken ct)
+    private static async Task<(Result Result, bool Attempted)> RunOnceAsync(IServiceProvider services, CancellationToken ct)
     {
         // Its own async scope: the kitchen stock contract is IAsyncDisposable only, which the host's sync seed scope can't dispose.
         await using AsyncServiceScope scope = services.GetRequiredService<IServiceScopeFactory>().CreateAsyncScope();
@@ -57,14 +77,14 @@ internal static class KitchenStoreRetirement
         KitchenStoreInfo? store = await stock.GetStoreAsync(ct);
         if (store is not { IsActive: true })
         {
-            return Result.Success();
+            return (Result.Success(), false);
         }
 
         Result<Guid> target = await KitchenStore.ResolveAsync(db, ct);
         if (target.IsFailure)
         {
             logger.LogWarning("Kitchen store retirement skipped: no default kitchen warehouse is set.");
-            return target.Error;
+            return (target.Error, true);
         }
 
         // KLF (H1): stock never moves into an inactive warehouse - the default must be active, and a line whose own warehouse
@@ -75,7 +95,7 @@ internal static class KitchenStoreRetirement
         if (!active.Contains(defaultWarehouse))
         {
             logger.LogWarning("Kitchen store retirement skipped: the default kitchen warehouse is inactive.");
-            return SupplyErrors.DefaultInactive;
+            return (SupplyErrors.DefaultInactive, true);
         }
 
         await using Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction tx = await db.Database.BeginTransactionAsync(ct);
@@ -124,7 +144,7 @@ internal static class KitchenStoreRetirement
             if (moved.IsFailure)
             {
                 logger.LogWarning("Kitchen store retirement stopped: moving stock to {Warehouse} failed with {Code}.", warehouseId, moved.Error.Code);
-                return moved.Error;
+                return (moved.Error, true);
             }
         }
 
@@ -132,7 +152,7 @@ internal static class KitchenStoreRetirement
         if (retired.IsFailure)
         {
             logger.LogWarning("Kitchen store retirement stopped: {Code}.", retired.Error.Code);
-            return retired.Error;
+            return (retired.Error, true);
         }
 
         await tx.CommitAsync(ct);
@@ -147,7 +167,7 @@ internal static class KitchenStoreRetirement
             logger.LogInformation("{Lines} closed production line(s) still keep materials; return them from the leftovers list.", closedHolding);
         }
 
-        return Result.Success();
+        return (Result.Success(), true);
     }
 #pragma warning restore AMS0002
 }
