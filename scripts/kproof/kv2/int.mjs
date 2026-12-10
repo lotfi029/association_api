@@ -65,6 +65,7 @@ export default async function int(admin) {
     const body = { date: d.date, amount: 999, accountId: account, categoryId: d.categoryId, paymentMethod: null, sourceSupplierId: d.sourceSupplierId,
       sourceText: null, payeeSupplierId: null, payeeFamilyId: null, payeeText: null, reference: d.reference, notes: d.notes, fromAccountId: null, toAccountId: null };
     await expectError('PUT', `/api/finance/transactions/${incomeId}`, admin, body, 409, 'Finance.SponsorshipDocumentLocked');
+    eq((await api('GET', `/api/finance/transactions/${incomeId}`, admin)).lockedBy, 'Sponsorship', 'the detail says Beneficiaries owns the amount and fund');
     await api('PUT', `/api/finance/transactions/${incomeId}`, admin, { ...body, amount: 1000 }, [204]);
     eq(sql1(`select "AccountId" from fin."FinancialTransactions" where "Id" = '${incomeId}'`), account, 'the account can still be picked');
   });

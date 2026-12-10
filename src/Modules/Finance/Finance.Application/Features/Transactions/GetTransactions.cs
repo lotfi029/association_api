@@ -112,7 +112,9 @@ internal sealed class GetTransactionHandler(
             t.CreatedBy, Name(people, t.CreatedBy), t.CreatedAtUtc, t.SubmittedBy, t.SubmittedAtUtc,
             t.ApprovedBy, Name(people, t.ApprovedBy), t.ApprovedAtUtc, t.RejectedBy, t.RejectedAtUtc, t.RejectReason,
             t.CancelledBy, t.CancelledAtUtc, t.CancelReason,
-            t.LoanId, loan?.Number, loan?.BorrowerName, t.SettlesEntryId, t.PayrollPostingId));
+            t.LoanId, loan?.Number, loan?.BorrowerName, t.SettlesEntryId, t.PayrollPostingId,
+            // INT: the module that owns this document's amount and fund («Sponsorship» / «KitchenCost»), null when Finance does.
+            t.IsSponsorshipDocument ? "Sponsorship" : t.IsKitchenCost ? "KitchenCost" : null));
     }
 }
 

@@ -6413,7 +6413,7 @@ together. Runner `kv2 int` (3).
   General fund if it is gone), with no account - Finance picks the account and submits. Idempotent on
   `FinancialTransactions.SourceSponsorshipDocumentId` (unique filtered index, migration `INTSponsorshipDocuments`). Goods
   orders are not money (stock leaves through the existing goods-issue event).
-- **A sponsorship document's amount and fund are locked in Finance** (409 `Finance.SponsorshipDocumentLocked`); the account,
+- **A sponsorship document's amount and fund are locked in Finance** (409 `Finance.SponsorshipDocumentLocked`; `TransactionDetail.LockedBy` = `Sponsorship`, or `KitchenCost` for a kitchen other cost); the account,
   date, notes and the rest stay editable. `SPONSOR-OUT` is reserved (never on a user document).
 - **A production line moved to another fund takes its other costs with it:** `UpdateProductionLine` enqueues
   `KitchenOtherCostChanged` (with the appended nullable `FundId`) for each live cost; Finance moves a Draft expense to the new
