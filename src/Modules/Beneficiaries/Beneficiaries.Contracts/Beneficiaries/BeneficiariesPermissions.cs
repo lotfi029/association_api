@@ -55,20 +55,13 @@ public static class BeneficiariesPermissions
         public const string Settings = "Beneficiaries.Sponsorships.Settings";
     }
 
-    public static class SponsorNeeds
-    {
-        public const string Approve = "Beneficiaries.SponsorNeeds.Approve";
-    }
-
     public static class SponsorPayments
     {
         public const string Record = "Beneficiaries.SponsorPayments.Record";
-        public const string Approve = "Beneficiaries.SponsorPayments.Approve";
     }
 
     public static class SponsorOrders
     {
         public const string Prepare = "Beneficiaries.SponsorOrders.Prepare";
-        public const string Approve = "Beneficiaries.SponsorOrders.Approve";
     }
 }

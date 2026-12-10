@@ -34,28 +34,23 @@ internal static class FinanceRoleSeeder
         await SeedV3Async(db, roleManager, registry, timeProvider, ct);
         await SeedV4Async(db, roleManager, registry, timeProvider, ct);
         await SeedV5Async(db, roleManager, registry, timeProvider, ct);
-        await SeedV6Async(db, roleManager, registry, timeProvider, ct);
+        await SeedV6Async(db, timeProvider, ct);
     }
 
     /// <summary>
     /// KD-3 (the kitchen purchase order's two approvals), marker <c>Seed.FinanceRolesV6</c>, once: FinanceManager gets
     /// <c>Inventory.PurchaseOrders.FinanceApprove</c> (sends a kitchen-approved order). A renamed or deleted role is skipped.
     /// </summary>
-    private static async Task SeedV6Async(
-        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
+    private static async Task SeedV6Async(HrDbContext db, TimeProvider timeProvider, CancellationToken ct)
     {
         if (await db.Settings.AnyAsync(s => s.Key == SeedMarkerV6, ct))
         {
             return;
         }
 
+        // APPROVALS-REMOVED: the FinanceApprove permission no longer exists, so this step only writes its marker on a fresh
+        // database (the name was removed from existing ones by ApprovalsCleanupSeeder).
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
-        if (await roleManager.FindByNameAsync(FinanceRoleNames.FinanceManager) is not null)
-        {
-            await RoleClaimSeeder.SeedRoleAsync(
-                db, roleManager, ["Inventory.PurchaseOrders.FinanceApprove"], FinanceRoleNames.FinanceManager, registry, ct);
-        }
-
         db.Settings.Add(Setting.Seed(
             SeedMarkerV6, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
             "KD-3: present means FinanceManager was granted the kitchen purchase order finance approval once.").ValueOrThrow());
@@ -81,8 +76,7 @@ internal static class FinanceRoleSeeder
         {
             await RoleClaimSeeder.SeedRoleAsync(
                 db, roleManager,
-                ["Beneficiaries.Sponsorships.View", "Beneficiaries.SponsorPayments.Approve", "Beneficiaries.SponsorOrders.Approve",
-                 "Beneficiaries.Sponsorships.Export"],
+                ["Beneficiaries.Sponsorships.View", "Beneficiaries.Sponsorships.Export"],
                 FinanceRoleNames.FinanceManager, registry, ct);
         }
 
@@ -285,12 +279,10 @@ internal static class FinanceRoleSeeder
         "Finance.Loans.View",
         "Finance.Loans.Manage",
         "Finance.Loans.Collect",
-        "Finance.Loans.Approve",
         "Finance.Loans.WriteOff",
         "Finance.Loans.Setup",
         "Finance.Entries.View",
         "Finance.Entries.Create",
-        "Finance.Entries.Approve",
         "Finance.Entries.Free",
         "Finance.Assets.View",
         "Finance.Assets.Manage",

@@ -29,7 +29,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
 {
     /// <summary>INV2-S6: the old document permissions (Receipts, Distributions, Returns, Transfers, Adjustments, KitchenIssues,
     /// KitchenReturns - 29) are gone; StockEntries/StockCounts (S2) replace them.</summary>
-    public int ExpectedCount => 45; // KL-A6: − Warehouses.AssignKeeper/OperateAll, − Stock.ViewAllWarehouses (keepers removed). KD-3: + PurchaseOrders.FinanceApprove. // INV3 P6: - Batches.View/OverrideAllocation (obsolete). INV3 P3: + OpeningBalances.* (4), Adjustments.Approve, Receipts.OverReceive. P2: + ItemAttributes.* (INV2-S6: 40)
+    public int ExpectedCount => 42; // APPROVALS-REMOVED: − Retirement.Approve, Adjustments.Approve, PurchaseOrders.FinanceApprove. KL-A6: − Warehouses.AssignKeeper/OperateAll, − Stock.ViewAllWarehouses (keepers removed). KD-3: + PurchaseOrders.FinanceApprove. // INV3 P6: - Batches.View/OverrideAllocation (obsolete). INV3 P3: + OpeningBalances.* (4), Adjustments.Approve, Receipts.OverReceive. P2: + ItemAttributes.* (INV2-S6: 40)
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -53,8 +53,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
     [
         Def(InventoryPermissions.Lending.View, "Lending", "View", "عرض الإعارات والأجهزة"),
         Def(InventoryPermissions.Lending.Manage, "Lending", "Manage", "إدارة الإعارات والأجهزة", impliedBy: InventoryPermissions.Lending.View),
-        Def(InventoryPermissions.Retirement.Request, "Retirement", "Request", "طلب تكهين", impliedBy: InventoryPermissions.Lending.View),
-        Def(InventoryPermissions.Retirement.Approve, "Retirement", "Approve", "اعتماد التكهين", isDangerous: true, impliedBy: InventoryPermissions.Retirement.Request),
+        Def(InventoryPermissions.Retirement.Request, "Retirement", "Request", "طلب التكهين وإتمامه", impliedBy: InventoryPermissions.Lending.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareProducts() =>
@@ -79,7 +78,6 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         Def(InventoryPermissions.OpeningBalances.Create, "OpeningBalances", "Create", "إنشاء رصيد أول المدة", impliedBy: InventoryPermissions.OpeningBalances.View),
         Def(InventoryPermissions.OpeningBalances.Submit, "OpeningBalances", "Submit", "اعتماد رصيد أول المدة", isDangerous: true, impliedBy: InventoryPermissions.OpeningBalances.View),
         Def(InventoryPermissions.OpeningBalances.Cancel, "OpeningBalances", "Cancel", "إلغاء رصيد أول المدة", isDangerous: true, impliedBy: InventoryPermissions.OpeningBalances.View),
-        Def(InventoryPermissions.Adjustments.Approve, "Adjustments", "Approve", "اعتماد تسوية فوق حد الموافقة", isDangerous: true, impliedBy: InventoryPermissions.StockCounts.Submit),
         Def(InventoryPermissions.Receipts.OverReceive, "Receipts", "OverReceive", "استلام أكثر من المتبقي في أمر الشراء", isDangerous: true, impliedBy: InventoryPermissions.StockEntries.Submit),
     ];
 
@@ -139,8 +137,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
     private static IReadOnlyList<PermissionDefinition> DeclarePurchaseOrders() =>
     [
         Def(InventoryPermissions.PurchaseOrders.View, "PurchaseOrders", "View", "عرض أوامر الشراء"),
-        Def(InventoryPermissions.PurchaseOrders.Manage, "PurchaseOrders", "Manage", "إدارة أوامر الشراء", impliedBy: InventoryPermissions.PurchaseOrders.View),
-        Def(InventoryPermissions.PurchaseOrders.FinanceApprove, "PurchaseOrders", "FinanceApprove", "الاعتماد المالي لأمر شراء المطبخ", isDangerous: true, impliedBy: InventoryPermissions.PurchaseOrders.View),
+        Def(InventoryPermissions.PurchaseOrders.Manage, "PurchaseOrders", "Manage", "إنشاء أوامر الشراء وإرسالها", impliedBy: InventoryPermissions.PurchaseOrders.View),
     ];
 
 

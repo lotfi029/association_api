@@ -288,28 +288,6 @@ internal static class DistributionLoad
     }
 }
 
-internal sealed class ApproveMealDistributionHandler(KitchenDbContext db, IKitchenContext kitchenContext) : ICommandHandler<ApproveMealDistributionCommand>
-{
-    public async Task<Result> HandleAsync(ApproveMealDistributionCommand command, CancellationToken ct = default)
-    {
-        Result<MealDistribution> d = await DistributionLoad.ForWriteAsync(db, kitchenContext, command.Id, ct);
-        if (d.IsFailure)
-        {
-            return d.Error;
-        }
-
-
-        Result approved = d.Value!.Approve();
-        if (approved.IsFailure)
-        {
-            return approved;
-        }
-
-        await db.SaveChangesAsync(ct);
-        return Result.Success();
-    }
-}
-
 internal sealed class DeliverMealDistributionValidator : AbstractValidator<DeliverMealDistributionCommand>
 {
     public DeliverMealDistributionValidator()

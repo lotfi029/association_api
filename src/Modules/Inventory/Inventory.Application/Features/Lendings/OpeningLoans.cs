@@ -43,7 +43,7 @@ internal sealed class CreateOpeningLendingValidator : AbstractValidator<CreateOp
 
 /// <summary>
 /// LR-FIX-1 «قرض قائم» (owner decision; replaces LR-DEV-Z3's SQL date move): a device that was already with a household when
-/// the system started. Lending.Manage + Retirement.Approve (403 <c>Lending.HistoricalNotPermitted</c>). One transaction:
+/// the system started. Lending.Manage (APPROVALS-REMOVED) (403 <c>Lending.HistoricalNotPermitted</c>). One transaction:
 /// the units are created through <see cref="LendableUnitWriter"/> in the lending's warehouse with an <c>OpeningLoan</c> event
 /// and handed over at once (Available → OnLoan, warehouse cleared) - <b>no stock row and no ledger row</b>: they never were
 /// warehouse stock (D7 stays true at commit; a later return adds +1). The batch is the product's implicit batch for the

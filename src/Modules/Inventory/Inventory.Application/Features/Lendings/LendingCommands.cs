@@ -80,7 +80,7 @@ internal static class LendingTargetGuard
 internal static class LendingWrites
 {
     public static bool IsManager(ICurrentUser user) =>
-        user.HasPermission(InventoryPermissions.Lending.Manage) && user.HasPermission(InventoryPermissions.Retirement.Approve);
+        user.HasPermission(InventoryPermissions.Lending.Manage); // APPROVALS-REMOVED: Lending.Manage alone
 
     /// <summary>dd/MM/yyyy, Gregorian, Latin digits (change #9) - never the request culture.</summary>
     public static string Date(DateOnly? date) => date?.ToString("dd/MM/yyyy", CultureInfo.InvariantCulture) ?? "—";
@@ -435,7 +435,7 @@ internal sealed class HandOverLendingHandler(
         DateOnly lentOn = command.LentOn ?? (lending.IsHistorical ? lending.LentOn : today);
         List<Guid> unitIds = [.. items.Select(i => i.UnitId)];
         DateOnly latestAcquired = await db.LendableUnits.Where(u => unitIds.Contains(u.Id)).MaxAsync(u => u.AcquiredOn, ct);
-        // LR-FIX-1: a past lending date only for a historical lending (Lending.Manage + Retirement.Approve at create).
+        // LR-FIX-1: a past lending date only for a historical lending (Lending.Manage (APPROVALS-REMOVED) at create).
         if (lentOn > today || lentOn < latestAcquired || lentOn < today && !lending.IsHistorical)
         {
             return Result.Failure(LendingErrors.InvalidLentOn);

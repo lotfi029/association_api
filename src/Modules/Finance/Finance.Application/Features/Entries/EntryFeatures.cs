@@ -23,8 +23,8 @@ using Suppliers.Contracts;
 namespace Finance.Application.Features.Entries;
 
 // Rev. 2 L5 - simple entries «التسويات البسيطة» (§3.4, SR-6). An entry never writes MoneyLedger: approving it only changes
-// its own status and open amount (and, for a loan's write-off, the loan). Fund scope is 404; maker-checker follows
-// Finance.RequireDifferentApprover, except a loan's write-off, which always needs another person (A3, D-R2-3).
+// its own status and open amount (and, for a loan's write-off, the loan). Fund scope is 404; there is no approver -
+// «ترحيل» finishes a draft in one step (NOAPP).
 
 internal static class EntryInputRules
 {
@@ -103,7 +103,7 @@ internal sealed class UpdateEntryHandler(FinanceDbContext db, IFundContext fundC
             return Result.Failure(EntryErrors.NotFound);
         }
 
-        if (entry.Status != EntryStatus.Draft || entry.LoanId is not null)
+        if (entry.Status != EntryStatus.Draft || entry.LoanId is not null || entry.ReversalOfId is not null)
         {
             return Result.Failure(EntryErrors.NotEditable);
         }
@@ -138,47 +138,6 @@ internal sealed class UpdateEntryHandler(FinanceDbContext db, IFundContext fundC
     }
 }
 
-/// <summary>Draft → Pending: the template re-checked, the attachment of E4/E5/E6 (409 <c>Entry.AttachmentRequired</c>),
-/// the date rule (D-R2-14).</summary>
-internal sealed class SubmitEntryHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider)
-    : ICommandHandler<SubmitEntryCommand>
-{
-    public async Task<Result> HandleAsync(SubmitEntryCommand command, CancellationToken ct = default)
-    {
-        await EntryLock.LockAsync(db, [command.Id], ct);
-        SimpleEntry? entry = await db.SimpleEntries.ApplyFundScope(fundContext).FirstOrDefaultAsync(e => e.Id == command.Id, ct);
-        if (entry is null)
-        {
-            return Result.Failure(EntryErrors.NotFound);
-        }
-
-        if (entry.Status != EntryStatus.Draft)
-        {
-            return Result.Failure(EntryErrors.InvalidTransition);
-        }
-
-        Result check = await EntryWorkflow.RecheckAsync(db, fundContext, currentUser, timeProvider, entry, ct);
-        if (check.IsFailure)
-        {
-            return check;
-        }
-
-        if (EntryRules.NeedsAttachment(entry) && entry.AttachmentPath is null)
-        {
-            return Result.Failure(EntryErrors.AttachmentRequired);
-        }
-
-        Result submitResult2 = entry.Submit(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
-        if (submitResult2.IsFailure)
-        {
-            return submitResult2.Error;
-        }
-
-        await db.SaveChangesAsync(ct);
-        return Result.Success();
-    }
-}
-
 internal static class EntryWorkflow
 {
     /// <summary>The template and the date rule again, against the entry as stored (submit and approval).</summary>
@@ -200,9 +159,11 @@ internal static class EntryWorkflow
 }
 
 /// <summary>
-/// Finance.Entries.Approve. Pending → Approved, under the row locks (plan §6: entry → loan, nothing else; an entry and the
-/// entry it reverses or forgives are locked together, by id). Maker-checker per the setting - a loan's write-off always
-/// (A3). Then by kind:
+/// «ترحيل» (NOAPP: no second approver). Draft → Approved in one call - the template re-checked, the attachment of E4/E5/E6
+/// (409 <c>Entry.AttachmentRequired</c>), the date rule (D-R2-14) - and an entry left Pending from before is finished the
+/// same way. Row locks as before (plan §6: entry → loan, nothing else; an entry and the entry it reverses or forgives are
+/// locked together, by id). A loan's write-off is posted by <c>Finance.Loans.Manage</c>; any other entry by its writers.
+/// Then by kind:
 /// <list type="bullet">
 /// <item>a loan's write-off (§3.3): no pending collection, T unchanged since the request (409 <c>Loan.WriteOffStale</c>),
 /// then the loan is WrittenOff;</item>
@@ -212,10 +173,10 @@ internal static class EntryWorkflow
 /// <item>otherwise: approved, and a WeOwe / OwedToUs entry opens its full amount.</item>
 /// </list>
 /// </summary>
-internal sealed class ApproveEntryHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider)
-    : ICommandHandler<ApproveEntryCommand>
+internal sealed class SubmitEntryHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider)
+    : ICommandHandler<SubmitEntryCommand>
 {
-    public async Task<Result> HandleAsync(ApproveEntryCommand command, CancellationToken ct = default)
+    public async Task<Result> HandleAsync(SubmitEntryCommand command, CancellationToken ct = default)
     {
         var refs = await db.SimpleEntries.AsNoTracking().ApplyFundScope(fundContext).Where(e => e.Id == command.Id)
             .Select(e => new { e.ReversalOfId, e.SourceEntryId }).FirstOrDefaultAsync(ct);
@@ -235,26 +196,42 @@ internal sealed class ApproveEntryHandler(FinanceDbContext db, IFundContext fund
             return Result.Failure(EntryErrors.NotFound);
         }
 
-        if (entry.Status != EntryStatus.Pending)
+        if (entry.Status is not (EntryStatus.Draft or EntryStatus.Pending))
         {
             return Result.Failure(EntryErrors.InvalidTransition);
         }
 
         var approver = Guid.Parse(currentUser.UserId!);
         bool loanWriteOff = entry.Template == EntryTemplate.Forgive && entry.LoanId is not null && entry.ReversalOfId is null;
-        if ((entry.CreatedBy ?? entry.SubmittedBy) == approver
-            && (loanWriteOff || await FinanceSettingsReader.GetBoolAsync(db, FinanceSettingKeys.RequireDifferentApprover, false, ct)))
+        bool allowed = entry.LoanId is not null
+            ? currentUser.HasPermission(FinancePermissions.Loans.Manage)
+            : currentUser.HasPermission(FinancePermissions.Entries.Create) || currentUser.HasPermission(FinancePermissions.Entries.Free);
+        if (!allowed)
         {
-            return Result.Failure(EntryErrors.SelfApproval);
+            return Result.Failure(EntryErrors.NotPermitted);
         }
 
-        Result recheck = await EntryWorkflow.RecheckAsync(db, fundContext, currentUser, timeProvider, entry, ct, approving: true);
+        Result recheck = await EntryWorkflow.RecheckAsync(db, fundContext, currentUser, timeProvider, entry, ct, approving: entry.LoanId is not null);
         if (recheck.IsFailure)
         {
             return recheck;
         }
 
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+        if (entry.Status == EntryStatus.Draft)
+        {
+            if (EntryRules.NeedsAttachment(entry) && entry.AttachmentPath is null)
+            {
+                return Result.Failure(EntryErrors.AttachmentRequired);
+            }
+
+            Result submitResult = entry.Submit(approver, now);
+            if (submitResult.IsFailure)
+            {
+                return submitResult.Error;
+            }
+        }
+
         if (entry.ReversalOfId is Guid originalId)
         {
             SimpleEntry original = await db.SimpleEntries.FirstAsync(e => e.Id == originalId, ct);
@@ -353,40 +330,7 @@ internal sealed class ApproveEntryHandler(FinanceDbContext db, IFundContext fund
     }
 }
 
-internal sealed class RejectEntryValidator : AbstractValidator<RejectEntryCommand>
-{
-    public RejectEntryValidator() => RuleFor(c => c.Reason).NotEmpty().WithMessage("سبب الرفض مطلوب.").MaximumLength(500);
-}
-
-internal sealed class RejectEntryHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider)
-    : ICommandHandler<RejectEntryCommand>
-{
-    public async Task<Result> HandleAsync(RejectEntryCommand command, CancellationToken ct = default)
-    {
-        await EntryLock.LockAsync(db, [command.Id], ct);
-        SimpleEntry? entry = await db.SimpleEntries.ApplyFundScope(fundContext).FirstOrDefaultAsync(e => e.Id == command.Id, ct);
-        if (entry is null)
-        {
-            return Result.Failure(EntryErrors.NotFound);
-        }
-
-        if (entry.Status != EntryStatus.Pending)
-        {
-            return Result.Failure(EntryErrors.InvalidTransition);
-        }
-
-        Result rejectResult = entry.Reject(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, command.Reason.Trim());
-        if (rejectResult.IsFailure)
-        {
-            return rejectResult.Error;
-        }
-
-        await db.SaveChangesAsync(ct);
-        return Result.Success();
-    }
-}
-
-/// <summary>Draft or Pending → Cancelled, by its creator or an <c>Entries.Approve</c> holder. A payroll entry is cancelled
+/// <summary>Draft or Pending → Cancelled, by its creator or a holder of <c>Entries.Create</c> / <c>Loans.Manage</c>. A payroll entry is cancelled
 /// only by its posting (409).</summary>
 internal sealed class CancelEntryHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<CancelEntryCommand>
@@ -406,7 +350,7 @@ internal sealed class CancelEntryHandler(FinanceDbContext db, IFundContext fundC
         }
 
         var caller = Guid.Parse(currentUser.UserId!);
-        if (entry.CreatedBy != caller && !currentUser.HasPermission(FinancePermissions.Entries.Approve))
+        if (entry.CreatedBy != caller && !currentUser.HasPermission(FinancePermissions.Entries.Create) && !currentUser.HasPermission(FinancePermissions.Loans.Manage))
         {
             return Result.Failure(TransactionErrors.NotCreator);
         }
@@ -427,8 +371,8 @@ internal sealed class ReverseEntryValidator : AbstractValidator<ReverseEntryComm
     public ReverseEntryValidator() => RuleFor(c => c.Reason).NotEmpty().WithMessage("سبب العكس مطلوب.").MaximumLength(500);
 }
 
-/// <summary>A correction is the mirror entry (§3.4 Reverse): From/To swapped, dated today, Pending. An entry with
-/// settlements is refused at once (409 <c>Entry.HasSettlements</c>) and again at approval; a payroll entry is reversed by
+/// <summary>A correction is the mirror entry (§3.4 Reverse): From/To swapped, dated today, Draft. An entry with
+/// settlements is refused at once (409 <c>Entry.HasSettlements</c>) and again when it is posted; a payroll entry is reversed by
 /// its posting only; E5/E6 need <c>Entries.Free</c>.</summary>
 internal sealed class ReverseEntryHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<ReverseEntryCommand, Guid>
@@ -464,7 +408,7 @@ internal sealed class ReverseEntryHandler(FinanceDbContext db, IFundContext fund
 
         string number = await DocumentNumbering.NextAsync(db, "stl", "STL", ct);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-        Result<SimpleEntry> mirrorResult = SimpleEntry.MirrorOf(number, entry, OrganizationCalendar.Today(timeProvider), command.Reason.Trim(), Guid.Parse(currentUser.UserId!), now);
+        Result<SimpleEntry> mirrorResult = SimpleEntry.MirrorOf(number, entry, OrganizationCalendar.Today(timeProvider), command.Reason.Trim(), Guid.Parse(currentUser.UserId!));
         if (mirrorResult.IsFailure)
         {
             return mirrorResult.Error;
@@ -698,8 +642,8 @@ internal sealed class RequestLoanWriteOffValidator : AbstractValidator<RequestLo
 
 /// <summary>
 /// Finance.Loans.WriteOff. §3.3: the loan must be Active with something remaining and no pending collection (409
-/// <c>Loan.HasPendingCollections</c>). An E5 entry is created Pending: Loans → «إعفاءات وديون معدومة», amount = T, the
-/// loan fund; approving it needs another person (A3). The attachment is optional (D-4).
+/// <c>Loan.HasPendingCollections</c>). An E5 entry is created Draft: Loans → «إعفاءات وديون معدومة», amount = T, the
+/// loan fund; «ترحيل» by <c>Loans.Manage</c> posts it (NOAPP). The attachment is optional (D-4).
 /// </summary>
 internal sealed class RequestLoanWriteOffHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider, IFileStorage fileStorage)
@@ -723,7 +667,7 @@ internal sealed class RequestLoanWriteOffHandler(
             return Result.Failure<Guid>(LoanErrors.HasPendingCollections);
         }
 
-        if (await db.SimpleEntries.ApplyFundScope(fundContext).AnyAsync(e => e.LoanId == loan.Id && e.Status == EntryStatus.Pending && e.ReversalOfId == null, ct))
+        if (await db.SimpleEntries.ApplyFundScope(fundContext).AnyAsync(e => e.LoanId == loan.Id && (e.Status == EntryStatus.Draft || e.Status == EntryStatus.Pending) && e.ReversalOfId == null, ct))
         {
             return Result.Failure<Guid>(EntryErrors.InvalidTransition);
         }
@@ -767,13 +711,7 @@ internal sealed class RequestLoanWriteOffHandler(
             fileStorage.Commit(pending);
         }
 
-        Result submitResult = entry.Submit(creator, timeProvider.GetUtcNow().UtcDateTime);
-        if (submitResult.IsFailure)
-        {
-            return submitResult.Error;
-        }
-
-        db.Add(entry);
+        db.SimpleEntries.Add(entry);
         await db.SaveChangesAsync(ct);
         return Result.Success(entry.Id);
     }

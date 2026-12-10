@@ -11,8 +11,8 @@ using SharedKernel;
 
 namespace Finance.Infrastructure.Endpoints;
 
-/// <summary>Plan §3 "Reconciliation" (F7): reads under <c>Reconciliation.View</c>, preparation steps under
-/// <c>Reconciliation.Prepare</c>, approve under <c>Reconciliation.Approve</c>.</summary>
+/// <summary>Plan §3 "Reconciliation" (F7): reads under <c>Reconciliation.View</c>, preparation and
+/// the one-step post under <c>Reconciliation.Prepare</c>; approve answers 410 (no approval step).</summary>
 internal sealed class ReconciliationEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
@@ -51,18 +51,15 @@ internal sealed class ReconciliationEndpoints : IEndpoint
             (await handler.HandleAsync(new SetClearedItemsCommand(id, request.LedgerEntryIds), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Reconciliation.Prepare);
 
-        group.MapPost("/{id:guid}/submit", async (Guid id, OptionalReasonRequest? request, ICommandHandler<SubmitReconciliationCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new SubmitReconciliationCommand(id, request?.Reason), ct)).Match(Results.NoContent, r => r.ToProblem()))
+        group.MapPost("/{id:guid}/submit", async (Guid id, OptionalReasonRequest? request, ICommandHandler<SubmitReconciliationCommand, ReconciliationApproved> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new SubmitReconciliationCommand(id, request?.Reason), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Reconciliation.Prepare);
 
         group.MapPost("/{id:guid}/return-to-draft", async (Guid id, ICommandHandler<ReturnReconciliationToDraftCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new ReturnReconciliationToDraftCommand(id), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Reconciliation.Prepare);
 
-        group.MapPost("/{id:guid}/approve", async (
-            Guid id, ICommandHandler<ApproveReconciliationCommand, ReconciliationApproved> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new ApproveReconciliationCommand(id), ct)).Match(Results.Ok, r => r.ToProblem()))
-            .RequirePermission(FinancePermissions.Reconciliation.Approve);
+        ApprovalGone.Map(group, "/{id:guid}/approve", "POST /api/finance/reconciliations/{id}/submit");
 
         group.MapPost("/{id:guid}/cancel", async (Guid id, OptionalReasonRequest? request, ICommandHandler<CancelReconciliationCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new CancelReconciliationCommand(id, request?.Reason), ct)).Match(Results.NoContent, r => r.ToProblem()))

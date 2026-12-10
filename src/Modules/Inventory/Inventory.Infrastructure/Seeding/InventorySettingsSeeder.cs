@@ -15,7 +15,6 @@ internal static class InventorySettingsSeeder
         (string Key, string Value, string Description)[] defaults =
         [
             (SettingKeys.RequireDistributionProof, "false", "Whether proof of receipt is mandatory before confirming a distribution (FR-DST-005)."),
-            (SettingKeys.AdjustmentApprovalThreshold, "0", "Absolute value above which a second confirmer is required for an adjustment; 0 = off (FR-ADJ-003)."),
             (SettingKeys.LowStockCheckIntervalMinutes, "60", "Low-stock background job poll interval, in minutes."),
         ];
 

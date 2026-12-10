@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using Finance.Contracts.Settings;
@@ -17,7 +17,7 @@ internal sealed class GetFinanceSettingsHandler(FinanceDbContext db) : IQueryHan
 {
     public async Task<Result<IReadOnlyList<FinanceSettingItem>>> HandleAsync(GetFinanceSettingsQuery query, CancellationToken ct = default)
     {
-        List<Setting> rows = await db.Settings.AsNoTracking().OrderBy(s => s.Key).ToListAsync(ct);
+        List<Setting> rows = await db.Settings.AsNoTracking().Where(s => !FinanceSettingKeys.Unused.Contains(s.Key)).OrderBy(s => s.Key).ToListAsync(ct);
         return Result.Success<IReadOnlyList<FinanceSettingItem>>([.. rows.Select(s =>
             new FinanceSettingItem(s.Key, s.Value, s.Category, s.Description, s.ModifiedAt, s.ModifiedBy))]);
     }
@@ -44,7 +44,9 @@ internal sealed class UpdateFinanceSettingHandler(FinanceDbContext db, ICurrentU
 
     public async Task<Result> HandleAsync(UpdateFinanceSettingCommand command, CancellationToken ct = default)
     {
-        Setting? setting = await db.Settings.FirstOrDefaultAsync(s => s.Key == command.Key, ct);
+        Setting? setting = FinanceSettingKeys.Unused.Contains(command.Key)
+            ? null
+            : await db.Settings.FirstOrDefaultAsync(s => s.Key == command.Key, ct);
         if (setting is null)
         {
             return Result.Failure(FinanceErrors.SettingNotFound);
@@ -52,7 +54,6 @@ internal sealed class UpdateFinanceSettingHandler(FinanceDbContext db, ICurrentU
 
         string? normalized = command.Key switch
         {
-            FinanceSettingKeys.RequireDifferentApprover => bool.TryParse(command.Value, out bool flag) ? flag.ToString(CultureInfo.InvariantCulture).ToLowerInvariant() : null,
             FinanceSettingKeys.AttachmentMaxMb => Int(command.Value, 1, 50),
             FinanceSettingKeys.CashDenominations => Denominations(command.Value),
             FinanceSettingKeys.AttachmentAllowedExtensions => Extensions(command.Value),

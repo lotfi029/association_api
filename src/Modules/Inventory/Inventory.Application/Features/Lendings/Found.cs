@@ -29,7 +29,7 @@ internal sealed class MarkLendableUnitFoundValidator : AbstractValidator<MarkLen
 }
 
 /// <summary>
-/// LR-FIX-1 «عُثر عليه» (owner decision), Inventory.Retirement.Approve: a unit Retired by an approved request's LOST line is
+/// LR-FIX-1 «عُثر عليه» (owner decision), Inventory.Lending.Manage (APPROVALS-REMOVED, was Retirement.Approve): a unit Retired by an approved request's LOST line is
 /// found. It comes back to <c>WarehouseId</c> (a main warehouse in the caller's write scope): Available, or UnderMaintenance
 /// when its condition is Damaged; stock +1 (<c>LendingReturn</c> ledger row, the same as a return - D7); a <c>Found</c>
 /// event; <c>LentUnitFound</c> for the household's timeline. A unit retired for any other reason is 409

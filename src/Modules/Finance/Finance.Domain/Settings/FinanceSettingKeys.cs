@@ -1,11 +1,14 @@
-namespace Finance.Domain.Settings;
+﻿namespace Finance.Domain.Settings;
 
 /// <summary>The keys of <c>fin.Settings</c>, seeded by <c>FinanceSeeder</c>.</summary>
 internal static class FinanceSettingKeys
 {
-    /// <summary>O3: false (default) lets a creator who holds the approve permission approve their own document;
-    /// true restores the strict maker-checker rule (409 <c>Finance.SelfApproval</c> / <c>Reconciliation.SelfApproval</c>).</summary>
+    /// <summary>Retired by NOAPP (2026-12-10: no approval step, so no maker-checker): never read, listed or seeded; an
+    /// existing row stays (BR-007).</summary>
     public const string RequireDifferentApprover = "Finance.RequireDifferentApprover";
+
+    /// <summary>Keys kept in the table but no longer used - hidden from the settings list and refused on update.</summary>
+    public static readonly string[] Unused = [RequireDifferentApprover];
 
     /// <summary>The cash-count denominations, comma-separated, invariant culture.</summary>
     public const string CashDenominations = "Finance.CashDenominations";

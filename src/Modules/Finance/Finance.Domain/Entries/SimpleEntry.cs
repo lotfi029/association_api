@@ -13,7 +13,7 @@ namespace Finance.Domain.Entries;
 /// <see cref="Amount"/> and is lowered by approved settling documents (an Expense / Income with <c>SettlesEntryId</c>);
 /// their reversal restores it. CHECK <c>OpenAmount BETWEEN 0 AND Amount</c>.
 /// </para>
-/// <para>A correction is a mirror entry (<see cref="ReversalOfId"/>), Pending until approved; then the original becomes
+/// <para>A correction is a mirror entry (<see cref="ReversalOfId"/>), Draft until posted; then the original becomes
 /// <see cref="EntryStatus.Reversed"/>. Payroll's system entries (E7) are reversed by the posting directly (D-20).</para>
 /// </summary>
 internal sealed class SimpleEntry : Entity, IAuditable
@@ -95,8 +95,8 @@ internal sealed class SimpleEntry : Entity, IAuditable
         return entry;
     }
 
-    /// <summary>The mirror of an approved entry - From/To swapped, Pending, created by the reverser.</summary>
-    public static Result<SimpleEntry> MirrorOf(string number, SimpleEntry original, DateOnly date, string reason, Guid createdBy, DateTime nowUtc)
+    /// <summary>The mirror of an approved entry - From/To swapped, Draft, created by the reverser.</summary>
+    public static Result<SimpleEntry> MirrorOf(string number, SimpleEntry original, DateOnly date, string reason, Guid createdBy)
     {
         if (DomainErrors.Blank(reason))
         {
@@ -114,9 +114,6 @@ internal sealed class SimpleEntry : Entity, IAuditable
 
         SimpleEntry mirror = created.Value!;
         mirror.ReversalOfId = original.Id;
-        mirror.Status = EntryStatus.Pending;
-        mirror.SubmittedBy = createdBy;
-        mirror.SubmittedAtUtc = nowUtc;
         return mirror;
     }
 

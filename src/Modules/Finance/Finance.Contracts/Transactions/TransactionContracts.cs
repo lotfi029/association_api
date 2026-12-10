@@ -1,4 +1,4 @@
-using BuildingBlocks.Messaging;
+﻿using BuildingBlocks.Messaging;
 
 namespace Finance.Contracts.Transactions;
 
@@ -45,10 +45,6 @@ public sealed record GetTransactionsQuery(
 
 public sealed record GetTransactionQuery(Guid Id) : IQuery<TransactionDetail>;
 
-/// <summary>My approval queue: PendingApproval documents in scope that the caller may approve (their own excluded when
-/// <c>Finance.RequireDifferentApprover</c> is on), oldest first.</summary>
-public sealed record GetApprovalsQuery(int Page, int PageSize) : IQuery<TransactionPage>;
-
 public sealed record CreateIncomeCommand(
     DateOnly Date, decimal Amount, Guid AccountId, Guid CategoryId, string? PaymentMethod, Guid? SourceSupplierId, string? SourceText,
     string? Reference, string? Notes, Guid? SettlesEntryId = null) : ICommand<Guid>;
@@ -71,13 +67,9 @@ public sealed record UpdateTransactionCommand(
 
 public sealed record SubmitTransactionCommand(Guid Id) : ICommand;
 
-public sealed record ApproveTransactionCommand(Guid Id) : ICommand;
-
-public sealed record RejectTransactionCommand(Guid Id, string Reason) : ICommand;
-
 public sealed record CancelTransactionCommand(Guid Id, string? Reason) : ICommand;
 
-/// <summary>D-FIN-13: creates the Reversal (PendingApproval, dated today) and returns its id.</summary>
+/// <summary>D-FIN-13: creates the Reversal (Draft, dated today; posted by submit - NOAPP) and returns its id.</summary>
 public sealed record ReverseTransactionCommand(Guid Id, string Reason) : ICommand<Guid>;
 
 /// <summary>One line of a document's trail (FR-51): a status change (<see cref="Kind"/> <c>Status</c>) or an audit row of

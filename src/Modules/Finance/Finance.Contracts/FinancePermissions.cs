@@ -41,9 +41,6 @@ public static class FinancePermissions
 
         public const string Submit = "Finance.Transactions.Submit";
 
-        /// <summary>Approve and reject.</summary>
-        public const string Approve = "Finance.Transactions.Approve";
-
         public const string Cancel = "Finance.Transactions.Cancel";
         public const string Reverse = "Finance.Transactions.Reverse";
     }
@@ -52,7 +49,6 @@ public static class FinancePermissions
     {
         public const string View = "Finance.Reconciliation.View";
         public const string Prepare = "Finance.Reconciliation.Prepare";
-        public const string Approve = "Finance.Reconciliation.Approve";
     }
 
     public static class Reports
@@ -77,9 +73,6 @@ public static class FinancePermissions
         /// <summary>Collections and contact log.</summary>
         public const string Collect = "Finance.Loans.Collect";
 
-        /// <summary>Concurrent loans, collection review.</summary>
-        public const string Approve = "Finance.Loans.Approve";
-
         /// <summary>Request a write-off of the remaining balance (D-R2-3).</summary>
         public const string WriteOff = "Finance.Loans.WriteOff";
 
@@ -94,8 +87,6 @@ public static class FinancePermissions
 
         /// <summary>Templates E1-E4.</summary>
         public const string Create = "Finance.Entries.Create";
-
-        public const string Approve = "Finance.Entries.Approve";
 
         /// <summary>E5 forgive and E6 free entry.</summary>
         public const string Free = "Finance.Entries.Free";

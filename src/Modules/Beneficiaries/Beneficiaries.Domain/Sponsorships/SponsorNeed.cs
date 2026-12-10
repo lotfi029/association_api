@@ -321,6 +321,23 @@ internal sealed class NeedCost : Entity, IAuditable
         };
     }
 
+    /// <summary>APPROVALS-REMOVED: whoever manages the need applies a proposed cost in one action; a date already past
+    /// applies from <paramref name="today"/> (what has passed keeps its old price).</summary>
+    public Result Apply(Guid employeeId, DateOnly today, DateTime nowUtc)
+    {
+        if (Status != ChangeStatus.Proposed)
+        {
+            return SponsorErrors.CostNotProposed;
+        }
+
+        if (EffectiveFrom < today)
+        {
+            EffectiveFrom = today;
+        }
+
+        return Decide(true, employeeId, null, nowUtc);
+    }
+
     public Result Decide(bool approve, Guid employeeId, string? note, DateTime nowUtc)
     {
         if (Status != ChangeStatus.Proposed)

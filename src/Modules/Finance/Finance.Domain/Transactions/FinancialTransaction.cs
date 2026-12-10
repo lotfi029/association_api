@@ -1,4 +1,4 @@
-using Finance.Domain.Enums;
+﻿using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using SharedKernel;
 
@@ -317,7 +317,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         return t.Created(TransactionStatus.PendingApproval, createdBy);
     }
 
-    /// <summary>D-FIN-13: the reversal of an Approved document - created PendingApproval, dated
+    /// <summary>D-FIN-13: the reversal of an Approved document - created Draft (NOAPP), dated
     /// <paramref name="date"/> (today, R11), mirroring the original's accounts, amount, category and dimensions. Its
     /// approval posts the exact opposite ledger rows.</summary>
     public static Result<FinancialTransaction> NewReversal(
@@ -355,7 +355,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.Reference = original.Number;
         t.SubmittedBy = createdBy;
         t.SubmittedAtUtc = nowUtc;
-        return t.Created(TransactionStatus.PendingApproval, createdBy);
+        return t.Created(TransactionStatus.Draft, createdBy);
     }
 
     private static Result<FinancialTransaction> Base(

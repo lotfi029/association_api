@@ -151,11 +151,6 @@ internal sealed class RetirementRequest : Entity, IAuditable
             return RetirementErrors.NotPending;
         }
 
-        if (by == RequestedByEmployeeId)
-        {
-            return RetirementErrors.SelfApproval;
-        }
-
         Status = RetirementStatus.Approved;
         DecidedByEmployeeId = by;
         DecidedAtUtc = atUtc;

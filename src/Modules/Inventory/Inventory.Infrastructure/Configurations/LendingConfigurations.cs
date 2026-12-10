@@ -189,7 +189,6 @@ internal sealed class RetirementRequestConfiguration : IEntityTypeConfiguration<
     {
         builder.ToTable("RetirementRequests", t =>
         {
-            t.HasCheckConstraint("CK_RetirementRequests_Decider", "\"DecidedByEmployeeId\" IS NULL OR \"DecidedByEmployeeId\" <> \"RequestedByEmployeeId\"");
             t.HasCheckConstraint("CK_RetirementRequests_Status", "\"Status\" BETWEEN 1 AND 4");
             t.HasCheckConstraint("CK_RetirementRequests_Reason", "\"Reason\" BETWEEN 1 AND 6");
         });

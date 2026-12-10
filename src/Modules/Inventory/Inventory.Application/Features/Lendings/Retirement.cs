@@ -452,7 +452,7 @@ internal static class RetirementReads
         InventoryDbContext db, IQueryable<RetirementRequest> requests, ICurrentUser user, CancellationToken ct)
     {
         Guid me = Guid.TryParse(user.UserId, out Guid id) ? id : Guid.Empty;
-        bool approver = user.HasPermission(InventoryPermissions.Retirement.Approve);
+        bool approver = user.HasPermission(InventoryPermissions.Retirement.Request); // APPROVALS-REMOVED: the requester finishes it
         var rows = await requests.Select(r => new
         {
             r.Id,
@@ -474,7 +474,7 @@ internal static class RetirementReads
             r.Id, r.Number, r.WarehouseId, r.Reason.ToString(), LendingLabels.Ar(r.Reason), r.DisposalMethod?.ToString(),
             r.DisposalMethod is { } dm ? LendingLabels.Ar(dm) : null, r.Status.ToString(), LendingLabels.Ar(r.Status), r.RequestedByEmployeeId,
             r.RequestedAtUtc, r.DecidedByEmployeeId, r.DecidedAtUtc, r.Lines, r.Value, r.SourceReturnId,
-            approver && r.Status == RetirementStatus.Pending && r.RequestedByEmployeeId != me, lost.Any(x => x.RequestId == r.Id),
+            approver && r.Status == RetirementStatus.Pending, lost.Any(x => x.RequestId == r.Id),
             r.RequestedByEmployeeId == me))];
     }
 }

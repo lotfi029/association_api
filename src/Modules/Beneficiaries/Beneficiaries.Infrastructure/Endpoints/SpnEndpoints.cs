@@ -16,8 +16,8 @@ namespace Beneficiaries.Infrastructure.Endpoints;
 /// <list type="bullet">
 /// <item>Setup: <c>duration-types</c>, <c>settings</c> (Sponsorships.Settings to change, View to read).</item>
 /// <item>Lookups: <c>lookups/{funds|sponsors|items|warehouses|inventory-rate}</c> (View).</item>
-/// <item>Needs: list / get / pending (View); create, edit, submit, end, propose a cost (Manage); approve, return, decide
-/// a cost (SponsorNeeds.Approve).</item>
+/// <item>Needs: list / get / pending (View); create, edit, «تفعيل» (submit), return to draft, end, propose / apply /
+/// withdraw a cost (Manage). APPROVALS-REMOVED: approve and decide answer 410.</item>
 /// <item>Sponsorships: list / get (View); every write (Manage) - create, edit, activate|suspend|resume, close, members,
 /// amounts, assignments.</item>
 /// </list></summary>
@@ -26,7 +26,6 @@ internal sealed class SpnEndpoints : IEndpoint
     private const string View = BeneficiariesPermissions.Sponsorships.View;
     private const string Manage = BeneficiariesPermissions.Sponsorships.Manage;
     private const string Settings = BeneficiariesPermissions.Sponsorships.Settings;
-    private const string Approve = BeneficiariesPermissions.SponsorNeeds.Approve;
     private const string SupplierView = Suppliers.Contracts.SuppliersPermissions.Suppliers.View;
 
     public void MapEndpoint(IEndpointRouteBuilder app)
@@ -158,13 +157,11 @@ internal sealed class SpnEndpoints : IEndpoint
             (await h.HandleAsync(new SubmitSpnNeedCommand(id), ct)).Match(status => Results.Ok(new { status }), r => r.ToProblem()))
             .RequirePermission(Manage);
 
-        spn.MapPost("/needs/{id:guid}/approve", async (Guid id, SpnDecisionRequest r, ICommandHandler<ApproveSpnNeedCommand> h, CancellationToken ct) =>
-            NoContent(await h.HandleAsync(new ApproveSpnNeedCommand(id, r.Note), ct)))
-            .RequirePermission(Approve);
+        ApprovalGone.Map(spn, "/needs/{id:guid}/approve", "POST /api/spn/needs/{id}/submit");
 
         spn.MapPost("/needs/{id:guid}/return", async (Guid id, SpnReasonRequest r, ICommandHandler<ReturnSpnNeedCommand> h, CancellationToken ct) =>
             NoContent(await h.HandleAsync(new ReturnSpnNeedCommand(id, r.Reason), ct)))
-            .RequirePermission(Approve);
+            .RequirePermission(Manage);
 
         spn.MapPost("/needs/{id:guid}/end", async (Guid id, SpnEndRequest r, ICommandHandler<EndSpnNeedCommand> h, CancellationToken ct) =>
             NoContent(await h.HandleAsync(new EndSpnNeedCommand(id, r.On, r.Reason), ct)))
@@ -174,9 +171,15 @@ internal sealed class SpnEndpoints : IEndpoint
             Created(await h.HandleAsync(new ProposeSpnCostCommand(id, r.Kind, r.Cost, r.EffectiveFrom, r.Reason), ct), "/api/spn/costs"))
             .RequirePermission(Manage);
 
-        spn.MapPost("/costs/{id:guid}/decide", async (Guid id, SpnDecisionRequest r, ICommandHandler<DecideSpnCostCommand> h, CancellationToken ct) =>
-            NoContent(await h.HandleAsync(new DecideSpnCostCommand(id, r.Approve, r.Note), ct)))
-            .RequirePermission(Approve);
+        spn.MapPost("/costs/{id:guid}/apply", async (Guid id, ICommandHandler<DecideSpnCostCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new DecideSpnCostCommand(id, true, null), ct)))
+            .RequirePermission(Manage);
+
+        spn.MapPost("/costs/{id:guid}/withdraw", async (Guid id, SpnReasonRequest r, ICommandHandler<DecideSpnCostCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new DecideSpnCostCommand(id, false, r.Reason), ct)))
+            .RequirePermission(Manage);
+
+        ApprovalGone.Map(spn, "/costs/{id:guid}/decide", "POST /api/spn/costs/{id}/apply");
     }
 
     private static void MapSponsorships(RouteGroupBuilder spn)
@@ -245,16 +248,18 @@ internal sealed class SpnEndpoints : IEndpoint
     private static void MapPayments(RouteGroupBuilder spn)
     {
         const string record = BeneficiariesPermissions.SponsorPayments.Record;
-        const string approvePayment = BeneficiariesPermissions.SponsorPayments.Approve;
 
         spn.MapPost("/sponsorships/{id:guid}/payments", async (Guid id, SpnPaymentRequest r, ICommandHandler<RecordSpnPaymentCommand, Guid> h,
             CancellationToken ct) =>
             Created(await h.HandleAsync(new RecordSpnPaymentCommand(id, r.MemberId, r.Amount, r.PaidOn, r.Reference, r.Notes), ct), "/api/spn/payments"))
             .RequirePermission(record);
 
-        spn.MapPost("/payments/{id:guid}/decide", async (Guid id, SpnDecisionRequest r, ICommandHandler<DecideSpnPaymentCommand> h, CancellationToken ct) =>
-            NoContent(await h.HandleAsync(new DecideSpnPaymentCommand(id, r.Approve, r.Note), ct)))
-            .RequirePermission(approvePayment);
+        // APPROVALS-REMOVED: a payment is confirmed in one action by whoever records payments.
+        spn.MapPost("/payments/{id:guid}/confirm", async (Guid id, ICommandHandler<DecideSpnPaymentCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new DecideSpnPaymentCommand(id, true, null), ct)))
+            .RequirePermission(record);
+
+        ApprovalGone.Map(spn, "/payments/{id:guid}/decide", "POST /api/spn/payments/{id}/confirm");
 
         spn.MapPost("/payments/{id:guid}/cancel", async (Guid id, SpnReasonRequest r, ICommandHandler<CancelSpnPaymentCommand> h, CancellationToken ct) =>
             NoContent(await h.HandleAsync(new CancelSpnPaymentCommand(id, r.Reason), ct)))
@@ -286,7 +291,6 @@ internal sealed class SpnEndpoints : IEndpoint
     private static void MapOrders(RouteGroupBuilder spn)
     {
         const string prepare = BeneficiariesPermissions.SponsorOrders.Prepare;
-        const string approveOrder = BeneficiariesPermissions.SponsorOrders.Approve;
 
         spn.MapGet("/due", async (IQueryHandler<GetSpnDueQuery, SpnDueList> h, CancellationToken ct, Guid? sponsorshipId = null, Guid? fundId = null,
             DateOnly? from = null, DateOnly? to = null, string? kind = null) =>
@@ -297,13 +301,11 @@ internal sealed class SpnEndpoints : IEndpoint
             Created(await h.HandleAsync(command, ct), "/api/spn/orders"))
             .RequirePermission(prepare);
 
-        spn.MapPost("/orders/{id:guid}/approve", async (Guid id, ICommandHandler<ApproveSpnOrderCommand> h, CancellationToken ct) =>
-            NoContent(await h.HandleAsync(new ApproveSpnOrderCommand(id), ct)))
-            .RequirePermission(approveOrder);
+        ApprovalGone.Map(spn, "/orders/{id:guid}/approve", "POST /api/spn/orders/{id}/execute");
 
         spn.MapPost("/orders/{id:guid}/execute", async (Guid id, ICommandHandler<ExecuteSpnOrderCommand> h, CancellationToken ct) =>
             NoContent(await h.HandleAsync(new ExecuteSpnOrderCommand(id), ct)))
-            .RequirePermission(approveOrder);
+            .RequirePermission(prepare);
 
         spn.MapPost("/orders/{id:guid}/cancel", async (Guid id, SpnReasonRequest r, ICommandHandler<CancelSpnOrderCommand> h, CancellationToken ct) =>
             NoContent(await h.HandleAsync(new CancelSpnOrderCommand(id, r.Reason), ct)))

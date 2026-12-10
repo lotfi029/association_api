@@ -69,8 +69,9 @@ internal sealed class ProductionEndpoints : IEndpoint
         k.MapPut("/production-lines/{id:guid}/sponsor", async (Guid id, SetLineSponsorRequest r, ICommandHandler<SetLineSponsorCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new SetLineSponsorCommand(id, r.SponsorSupplierId), ct)).Match(Results.NoContent, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Create);
-        // D5/D6: approve one line - stock from the kitchen store's extra, then the line's warehouse; the rest is to buy.
-        k.MapPost("/production-lines/{id:guid}/approve", async (Guid id, ICommandHandler<ApproveProductionLineCommand, LineSupplyPlan> handler, CancellationToken ct) =>
+        // D5/D6, NOAPP: activate one Draft line («تفعيل») - its ingredients are fixed and it draws on its warehouse; the rest is to buy.
+        ApprovalGone.Map(k, "/production-lines/{id:guid}/approve", "POST /api/kitchen/production-lines/{id}/activate");
+        k.MapPost("/production-lines/{id:guid}/activate", async (Guid id, ICommandHandler<ApproveProductionLineCommand, LineSupplyPlan> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new ApproveProductionLineCommand(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Create);
         k.MapPost("/production-lines/{id:guid}/cancel", async (Guid id, LineReasonRequest r, ICommandHandler<CancelProductionLineCommand> handler, CancellationToken ct) =>

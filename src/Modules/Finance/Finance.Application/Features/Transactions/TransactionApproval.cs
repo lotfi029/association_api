@@ -1,4 +1,4 @@
-using BuildingBlocks;
+﻿using BuildingBlocks;
 using BuildingBlocks.Persistence;
 using Finance.Application.Features.Entries;
 using Finance.Application.Features.Loans;
@@ -29,14 +29,13 @@ internal static class TransactionLock
 }
 
 /// <summary>
-/// The one approval path of every money document - income, expense, transfer, adjustment and reversal; the approve
-/// endpoint and the reconciliation adjustment (F7) all come through here. The order is R4/S1:
+/// The one posting path of every money document - income, expense, transfer, adjustment and reversal; submit («ترحيل»,
+/// NOAPP: no separate approval) and the reconciliation adjustment (F7) all come through here. The order is R4/S1:
 /// <list type="number">
 /// <item><c>FOR UPDATE</c> on the document (R2) - skipped for a new document the caller already owns (N3: the reconciliation
 /// adjustment, serialised by the reconciliation row lock).</item>
 /// <item>fund scope, both sides of a transfer - 404, never 409 for an out-of-scope document;</item>
 /// <item>status PendingApproval - 409 <c>Finance.InvalidTransition</c>;</item>
-/// <item>O3 self-approval - 409 <c>Finance.SelfApproval</c>, only when <c>Finance.RequireDifferentApprover</c> is true;</item>
 /// <item>(rev. 2) the loan row and its installments of a payout, a collection or the reversal of one - plan §6's order:
 /// document → loan → loan installments → accounts; the checks (payout pending, overpay re-check,
 /// no live collection on a payout reversal) run before anything is posted;</item>
@@ -54,7 +53,7 @@ internal static class TransactionApproval
 {
     public static async Task<Result<FinancialTransaction>> ApproveAsync(
         FinanceDbContext db, IFundContext fundContext, Guid transactionId, Guid approverId, DateTime nowUtc, CancellationToken ct,
-        FinancialTransaction? ownedDocument = null, bool checkSelfApproval = true)
+        FinancialTransaction? ownedDocument = null)
     {
         FinancialTransaction? doc = ownedDocument;
         if (doc is null)
@@ -72,13 +71,6 @@ internal static class TransactionApproval
         if (doc.Status != TransactionStatus.PendingApproval)
         {
             return Result.Failure<FinancialTransaction>(TransactionErrors.InvalidTransition);
-        }
-
-        if (checkSelfApproval
-            && (doc.CreatedBy ?? doc.SubmittedBy) == approverId
-            && await FinanceSettingsReader.GetBoolAsync(db, FinanceSettingKeys.RequireDifferentApprover, false, ct))
-        {
-            return Result.Failure<FinancialTransaction>(TransactionErrors.SelfApproval);
         }
 
         FinancialTransaction? original = null;

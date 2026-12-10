@@ -39,12 +39,11 @@ public sealed record SetStatementBalanceCommand(Guid Id, decimal StatementBalanc
 
 public sealed record SetClearedItemsCommand(Guid Id, IReadOnlyList<Guid> LedgerEntryIds) : ICommand;
 
-public sealed record SubmitReconciliationCommand(Guid Id, string? Reason) : ICommand;
+public sealed record SubmitReconciliationCommand(Guid Id, string? Reason) : ICommand<ReconciliationApproved>;
 
 public sealed record ReturnReconciliationToDraftCommand(Guid Id) : ICommand;
 
 /// <summary>Returns the adjustment's id when a non-zero difference was posted, else null.</summary>
-public sealed record ApproveReconciliationCommand(Guid Id) : ICommand<ReconciliationApproved>;
 
 public sealed record ReconciliationApproved(Guid Id, decimal Difference, Guid? AdjustmentTransactionId, string? AdjustmentNumber);
 

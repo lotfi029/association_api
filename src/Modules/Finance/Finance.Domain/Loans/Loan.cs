@@ -69,7 +69,7 @@ internal sealed class Loan : Entity, IAuditable
     public decimal Remaining => Math.Max(0m, NetDue - CollectedAmount - WrittenOffAmount);
 
     /// <summary>Registration (§3.1). A loan for a borrower who already holds an Active or PayoutPending loan is
-    /// <paramref name="isConcurrent"/> and waits in AwaitingApproval (D-R2-6); otherwise it starts as a Draft.</summary>
+    /// <paramref name="isConcurrent"/> (recorded only); every new loan starts as a Draft (approvals removed, 2026-12-10).</summary>
     public static Result<Loan> Register(
         string number, Guid borrowerId, LoanProduct product, Guid projectId, Guid fundId, DateOnly registrationDate,
         DateOnly? executionDateOverride, DateOnly executionDate, string? guarantorName, string? guarantorNationalId,
@@ -94,7 +94,7 @@ internal sealed class Loan : Entity, IAuditable
             InstallmentAmount = product.Installment,
             LastInstallmentAmount = product.LastInstallment,
             IsConcurrent = isConcurrent,
-            Status = isConcurrent ? LoanStatus.AwaitingApproval : LoanStatus.Draft,
+            Status = LoanStatus.Draft,
             CreatedBy = createdBy,
         };
         Result updateResult = loan.Update(projectId, registrationDate, executionDateOverride, executionDate, guarantorName, guarantorNationalId, guarantorPhone, notes);
@@ -131,8 +131,8 @@ internal sealed class Loan : Entity, IAuditable
 
     public bool IsEditable => Status is LoanStatus.Draft or LoanStatus.AwaitingApproval;
 
-    /// <summary>R2-FIX-1 (I-1): an existing loan entered at go-live - Active at once (AwaitingApproval when concurrent,
-    /// D-R2-6), with <paramref name="collectedToDate"/> already collected (0 ≤ collected &lt; NetDue: an ended loan is not
+    /// <summary>R2-FIX-1 (I-1): an existing loan entered at go-live - it waits in AwaitingApproval («مسودة» on screen) until
+    /// someone activates it (one step, approvals removed 2026-12-10), with <paramref name="collectedToDate"/> already collected (0 ≤ collected &lt; NetDue: an ended loan is not
     /// entered). The caller lays the schedule and the opening allocations (<c>LoanLedger.LayOpening</c>).</summary>
     public static Result<Loan> RegisterOpening(
         string number, Guid borrowerId, LoanProduct product, Guid projectId, Guid fundId, DateOnly registrationDate,
@@ -149,7 +149,7 @@ internal sealed class Loan : Entity, IAuditable
 
         Loan loan = registered.Value!;
         loan.IsOpeningBalance = true;
-        loan.Status = isConcurrent ? LoanStatus.AwaitingApproval : LoanStatus.Active;
+        loan.Status = LoanStatus.AwaitingApproval;
         Result setOpeningResult = loan.SetOpening(collectedToDate, asOfDate);
         if (setOpeningResult.IsFailure)
         {
@@ -178,8 +178,8 @@ internal sealed class Loan : Entity, IAuditable
         return Result.Success();
     }
 
-    /// <summary>D-R2-6: a concurrent loan approved by a manager - AwaitingApproval → Draft (an opening loan, which has no
-    /// payout step, → Active).</summary>
+    /// <summary>Activate: AwaitingApproval → Draft (a concurrent loan registered before approvals were removed); an opening
+    /// loan, which has no payout step, → Active.</summary>
     public Result ApproveConcurrent(Guid approverId, DateTime nowUtc)
     {
         Result expectResult4 = Expect(LoanStatus.AwaitingApproval);

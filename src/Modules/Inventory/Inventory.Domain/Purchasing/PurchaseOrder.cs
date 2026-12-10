@@ -82,26 +82,13 @@ internal sealed class PurchaseOrder : Entity, IAuditable
     /// finance approval (the send).</summary>
     public bool IsKitchenRaised => Source != PurchaseOrderSource.Manual;
 
-    /// <summary>KL-A3 (Q4): when the kitchen sent its Draft order to finance («أُرسل للاعتماد»). A kitchen-raised Draft stays with
-    /// the kitchen (editable, not in finance's waiting list) until then; a manual order needs no mark.</summary>
+    /// <summary>KL-A3 (Q4): history only since APPROVALS-REMOVED - when an older kitchen Draft was handed to finance. Nothing
+    /// writes it any more and nothing reads it for a rule.</summary>
     public DateTime? SentForApprovalAtUtc { get; private set; }
     public Guid? SentForApprovalByEmployeeId { get; private set; }
 
-    /// <summary>KL-A3: waiting for finance's send - a manual Draft, or a kitchen-raised Draft that was sent for approval.</summary>
-    public bool AwaitsFinance => Status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.KitchenApproved
-        && (!IsKitchenRaised || SentForApprovalAtUtc is not null);
-
-    /// <summary>Draft only - the handler checks the status first. A second call keeps the first mark.</summary>
-    public void MarkSentForApproval(Guid? employeeId, DateTime nowUtc)
-    {
-        if (SentForApprovalAtUtc is not null)
-        {
-            return;
-        }
-
-        SentForApprovalAtUtc = nowUtc;
-        SentForApprovalByEmployeeId = employeeId;
-    }
+    /// <summary>APPROVALS-REMOVED: not sent yet (Draft, or an older KitchenApproved order). The name is kept for the contract.</summary>
+    public bool AwaitsFinance => Status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.KitchenApproved;
 
     public bool IsOpen => Status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.KitchenApproved
         or PurchaseOrderStatus.Sent or PurchaseOrderStatus.PartiallyReceived;

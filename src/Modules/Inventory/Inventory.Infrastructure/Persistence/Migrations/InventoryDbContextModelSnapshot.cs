@@ -1459,8 +1459,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.ToTable("RetirementRequests", "inv", t =>
                         {
-                            t.HasCheckConstraint("CK_RetirementRequests_Decider", "\"DecidedByEmployeeId\" IS NULL OR \"DecidedByEmployeeId\" <> \"RequestedByEmployeeId\"");
-
                             t.HasCheckConstraint("CK_RetirementRequests_Reason", "\"Reason\" BETWEEN 1 AND 6");
 
                             t.HasCheckConstraint("CK_RetirementRequests_Status", "\"Status\" BETWEEN 1 AND 4");

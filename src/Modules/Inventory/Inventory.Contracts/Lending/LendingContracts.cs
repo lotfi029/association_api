@@ -97,7 +97,7 @@ public sealed record LendingCreated(Guid Id, string Number, IReadOnlyList<string
 
 /// <summary>D2 target + D4b period. <see cref="ExpectedReturnDate"/> null on a Fixed lending = prefilled from the product's
 /// <c>DefaultLoanDays</c> or the <c>Lending.DefaultPeriodDays</c> setting (D8). <see cref="IsHistorical"/> (R2) needs
-/// Lending.Manage + Retirement.Approve.</summary>
+/// Lending.Manage (APPROVALS-REMOVED).</summary>
 public sealed record CreateLendingCommand(
     Guid FamilyId, Guid? BeneficiaryId, Guid? NeedLineId, Guid WarehouseId, string Purpose, string PeriodType, DateOnly? LentOn,
     DateOnly? ExpectedReturnDate, string ReceiverName, string? ReceiverNationalId, string? ReceiverPhone, bool IsHistorical,
@@ -105,7 +105,7 @@ public sealed record CreateLendingCommand(
 
 /// <summary>LR-FIX-1 «قرض قائم» (owner decision): devices already with a household when the system started. Creates
 /// <see cref="Count"/> units of <see cref="ProductId"/> directly on loan (no stock row, no ledger row), the lending handed
-/// over at <see cref="LentOn"/> (≤ today). Lending.Manage + Retirement.Approve. <see cref="WarehouseId"/> is where the units
+/// over at <see cref="LentOn"/> (≤ today). Lending.Manage (APPROVALS-REMOVED). <see cref="WarehouseId"/> is where the units
 /// come back to on return; <see cref="SupplierId"/> the donor (optional).</summary>
 public sealed record CreateOpeningLendingCommand(
     Guid FamilyId, Guid? BeneficiaryId, Guid? NeedLineId, Guid WarehouseId, Guid ProductId, Guid? SupplierId, int Count,

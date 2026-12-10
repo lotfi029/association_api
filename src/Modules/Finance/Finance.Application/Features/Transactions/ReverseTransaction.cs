@@ -22,7 +22,7 @@ internal sealed class ReverseTransactionValidator : AbstractValidator<ReverseTra
 /// <summary>
 /// Finance.Transactions.Reverse (D-FIN-13, FR-50). On an Approved document, not already reversed and with no live reversal
 /// (409 <c>Finance.AlreadyReversed</c>), not itself a reversal (409 <c>Finance.CannotReverseReversal</c>): creates the
-/// Reversal - PendingApproval, dated <c>OrganizationCalendar.Today</c> (R11), mirroring the accounts, amount, category and
+/// Reversal - Draft (NOAPP; posted by submit), dated <c>OrganizationCalendar.Today</c> (R11), mirroring the accounts, amount, category and
 /// dimensions. Its approval posts the opposite rows (reversing an income that was already spent is then a 409 from the
 /// conditional update).
 /// <para>

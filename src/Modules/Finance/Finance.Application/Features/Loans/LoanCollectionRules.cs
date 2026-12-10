@@ -98,8 +98,8 @@ internal sealed class RecordLoanCollectionValidator : AbstractValidator<RecordLo
 }
 
 /// <summary>
-/// Finance.Loans.Collect. §3.2 Create: the sheet's checks in order, then an Income created PendingApproval (the creator is
-/// the recorder) - category «سداد قرض حسن», source = the borrower - flagged NeedsReview when the amount differs from the
+/// Finance.Loans.Collect. §3.2 Create: the sheet's checks in order, then an Income created and posted at once (the creator is
+/// the recorder; approvals removed 2026-12-10) - category «سداد قرض حسن», source = the borrower - flagged NeedsReview when the amount differs from the
 /// installment (D-R2-13). The overpay check here is the early warning (pending collections counted, unlocked); the
 /// approval re-checks it under the loan lock and is the definitive one (D-17).
 /// </summary>
@@ -110,6 +110,9 @@ internal sealed class RecordLoanCollectionHandler(
 {
     public async Task<Result<LoanCollectionResult>> HandleAsync(RecordLoanCollectionCommand command, CancellationToken ct = default)
     {
+        // Approvals removed (2026-12-10): the collection posts in this request, so the loan is locked before any read of it
+        // (the preview, the tracked loan) - the reads below see what concurrent collections committed.
+        await LoanLedger.LockAsync(db, fundContext, command.Id, ct);
         Result<LoanCollectionPreview> preview = await LoanCollectionRules.PreviewAsync(db, fundContext, timeProvider, command.Id, command.Amount, command.Date, ct);
         if (preview.IsFailure)
         {
@@ -143,11 +146,17 @@ internal sealed class RecordLoanCollectionHandler(
         }
 
         await db.SaveChangesAsync(ct);
+        Result posted = await LoanDocuments.PostAsync(db, fundContext, currentUser, timeProvider, created.Value!.TransactionId, ct);
+        if (posted.IsFailure)
+        {
+            return Result.Failure<LoanCollectionResult>(posted.Error);
+        }
+
         return Result.Success(new LoanCollectionResult(created.Value!.TransactionId, created.Value!.Number, review, p));
     }
 }
 
-/// <summary>Finance.Loans.Approve. D-R2-13 «تمت المراجعة»: clears the review flag of a loan collection - only the loan's
+/// <summary>Finance.Loans.Manage. D-R2-13 «تمت المراجعة»: clears the review flag of a loan collection - only the loan's
 /// own reason; any other document → 409 <c>Loan.NotCollection</c>. Idempotent.</summary>
 internal sealed class ReviewLoanCollectionHandler(FinanceDbContext db, IFundContext fundContext) : ICommandHandler<ReviewLoanCollectionCommand>
 {

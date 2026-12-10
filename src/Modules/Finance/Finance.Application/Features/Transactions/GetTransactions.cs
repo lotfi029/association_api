@@ -1,4 +1,4 @@
-using Beneficiaries.Contracts;
+﻿using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Messaging;
@@ -63,26 +63,6 @@ internal sealed class GetTransactionsHandler(FinanceDbContext db, IFundContext f
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToListAsync(ct);
 
         return Result.Success(new TransactionPage(await TransactionMap.SummariesAsync(db, fundContext, page, ct), total, query.Page, query.PageSize));
-    }
-}
-
-/// <summary>Finance.Transactions.View. My approval queue: PendingApproval documents in scope that I may approve - a transfer
-/// needs both funds in scope, and with <c>Finance.RequireDifferentApprover</c> on my own are left out (O3). Oldest first.</summary>
-internal sealed class GetApprovalsHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser) : IQueryHandler<GetApprovalsQuery, TransactionPage>
-{
-    public async Task<Result<TransactionPage>> HandleAsync(GetApprovalsQuery query, CancellationToken ct = default)
-    {
-        var caller = Guid.Parse(currentUser.UserId!);
-        bool strict = await FinanceSettingsReader.GetBoolAsync(db, FinanceSettingKeys.RequireDifferentApprover, false, ct);
-        List<FinancialTransaction> pending = await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(x => x.Status == TransactionStatus.PendingApproval)
-            .OrderBy(x => x.SubmittedAtUtc).ThenBy(x => x.Id)
-            .ToListAsync(ct);
-        List<FinancialTransaction> mine = [.. pending.Where(x =>
-            fundContext.CanAccess(x.FundId) && (x.ToFundId is not Guid to || fundContext.CanAccess(to))
-            && (!strict || (x.CreatedBy ?? x.SubmittedBy) != caller))];
-        List<FinancialTransaction> page = [.. mine.Skip((Math.Max(query.Page, 1) - 1) * query.PageSize).Take(Math.Clamp(query.PageSize, 1, 200))];
-        return Result.Success(new TransactionPage(await TransactionMap.SummariesAsync(db, fundContext, page, ct), mine.Count, query.Page, query.PageSize));
     }
 }
 

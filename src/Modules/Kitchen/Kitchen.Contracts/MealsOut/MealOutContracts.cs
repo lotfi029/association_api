@@ -24,7 +24,6 @@ public sealed record CreateMealDistributionCommand(
     string Mode, string? RecipientNote, DateOnly PlannedDate,
     IReadOnlyList<NewMealDistributionLine> Lines) : ICommand<Guid>;
 
-public sealed record ApproveMealDistributionCommand(Guid Id) : ICommand;
 
 /// <summary>MD-6/MD-7: allocate batches FEFO per line (or the line's override batch, with permission) and deduct them, all or
 /// nothing.</summary>

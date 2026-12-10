@@ -43,7 +43,7 @@ public sealed record UpdateOpeningLoanCommand(
 public sealed record UpdateLoanCommand(
     Guid Id, Guid ProjectId, DateOnly RegistrationDate, DateOnly? ExecutionDateOverride, GuarantorInput? Guarantor, string? Notes) : ICommand;
 
-/// <summary>D-R2-6: a manager (Loans.Approve) approves a concurrent loan - AwaitingApproval → Draft.</summary>
+/// <summary>«تفعيل» (Loans.Manage or Setup): an opening loan AwaitingApproval → Active; any other waiting loan → Draft.</summary>
 public sealed record ApproveConcurrentLoanCommand(Guid Id) : ICommand;
 
 /// <summary>D-R2-5: Draft, AwaitingApproval or PayoutPending → Cancelled (a pending payout document is cancelled too).</summary>
