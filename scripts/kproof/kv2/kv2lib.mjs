@@ -84,12 +84,8 @@ export async function acceptanceMeals(admin, w) {
 /** FIX-K5: the delete token is required - an execute sends the preview's (`GET <path>/delete-preview`). */
 export const previewToken = async (admin, path) => (await api('GET', `${path}/delete-preview`, admin)).token;
 
-// KD-3: a kitchen-raised PO goes Draft → «اعتماد المطبخ» (here the admin) → «اعتماد المالية» (the send, by a different person:
-// a FinanceManager-only user, who holds Inventory.PurchaseOrders.FinanceApprove).
-export async function kitchenApproveAndSend(admin, poId, supplierId) {
-  const { roleOnlyUser } = await import('../inv3/inv3lib.mjs');
-  const { userToken } = await import('../proofs/lib.mjs');
-  await api('POST', `/api/inventory/purchase-orders/${poId}/kitchen-approve`, admin, { supplierId: supplierId ?? null, lines: null }, [200, 204]);
-  const fm = await roleOnlyUser(admin, 'FinanceManager', 'kdfm');
-  await api('PUT', `/api/inventory/purchase-orders/${poId}/send`, await userToken(admin, fm), {}, [200, 204]);
+// NOAPP: a kitchen-raised PO is sent in one step by whoever may manage purchase orders (the old kitchen and finance
+// approvals are gone). The name is kept for the older runners.
+export async function kitchenApproveAndSend(admin, poId) {
+  await api('PUT', `/api/inventory/purchase-orders/${poId}/send`, admin, {}, [200, 204]);
 }

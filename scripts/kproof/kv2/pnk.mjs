@@ -80,10 +80,10 @@ export default async function pnk(admin) {
   let l1;
   await s.proof('PNK.3', 'approval needs a fund and a warehouse; then the line draws on its own warehouse - no stock moves (KL-A6)', async () => {
     l1 = lineId(await newLine(admin, m.lentilSoup.id, 10));
-    await api('POST', `/api/kitchen/production-lines/${l1}/approve`, admin, {}, [409]);
+    await api('POST', `/api/kitchen/production-lines/${l1}/activate`, admin, {}, [409]);
     const before = qty(i.lentils, w.main);
     await api('PUT', `/api/kitchen/production-lines/${l1}`, admin, { servings: 10, plannedDate: addDays(1), recipeVersionId: null, fundId: w.general, warehouseId: w.main, setSources: true });
-    await api('POST', `/api/kitchen/production-lines/${l1}/approve`, admin, {});
+    await api('POST', `/api/kitchen/production-lines/${l1}/activate`, admin, {});
     eq(moved(l1, i.lentils, RECEIVED), 0, 'nothing is moved at approval');
     eq(qty(i.lentils, w.main), before, 'the warehouse balance is unchanged');
     eq(await status(admin, l1), 'Ready', 'line ready from its own warehouse');
@@ -92,7 +92,7 @@ export default async function pnk(admin) {
   let l2;
   await s.proof('PNK.4', 'a PO from the line lands in the line\'s warehouse; the line takes its need and the surplus stays shared there', async () => {
     l2 = lineId(await newLine(admin, m.riceChicken.id, 20, { fundId: w.general, warehouseId: w.empty }));
-    await api('POST', `/api/kitchen/production-lines/${l2}/approve`, admin, {});
+    await api('POST', `/api/kitchen/production-lines/${l2}/activate`, admin, {});
     ok((await status(admin, l2)) !== 'Ready', 'nothing to give from an empty warehouse');
     const po = await api('POST', `/api/kitchen/production-lines/${l2}/purchase-order`, admin, {});
     const poId = po.purchaseOrderId;
@@ -104,7 +104,6 @@ export default async function pnk(admin) {
     const chickenLine = draft.lines.find((x) => x.productId === i.chicken);
     ok(chickenLine, 'the PO names the chicken');
     await api('PUT', `/api/inventory/purchase-orders/lines/${chickenLine.id}`, admin, { lineId: chickenLine.id, quantity: Number(chickenLine.quantity) + 1, notes: null });
-    await api('PUT', `/api/inventory/purchase-orders/${poId}/send-for-approval`, admin, {}, [204]); // KL-A3
     await api('PUT', `/api/inventory/purchase-orders/${poId}/send`, admin, {}, [200, 204]);
     const detail = await api('GET', `/api/inventory/purchase-orders/${poId}`, admin);
     const chickenBefore = qty(i.chicken, w.empty);

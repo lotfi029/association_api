@@ -247,7 +247,7 @@ internal sealed class UpdateLineOtherCostHandler(
         if (state == OtherCostRules.PaymentState.Draft)
         {
             db.Outbox().Enqueue(new KitchenOtherCostChanged(
-                Guid.CreateVersion7(), time.GetUtcNow(), cost.Id, cost.ExpenseId, line.Number, cost.NameAr, cost.Total, cost.Note));
+                Guid.CreateVersion7(), time.GetUtcNow(), cost.Id, cost.ExpenseId, line.Number, cost.NameAr, cost.Total, cost.Note, line.FundId));
         }
         else
         {

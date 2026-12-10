@@ -46,7 +46,7 @@ export default async function mcs(admin) {
     const id = await newLine(130);
     const m = await api('GET', `/api/kitchen/production-lines/${id}/materials`, admin);
     eq(Number(m.items.find((x) => x.itemId === i.rice).needed), 19.5, 'Draft materials rice 19.5');
-    await api('POST', `/api/kitchen/production-lines/${id}/approve`, admin, {});
+    await api('POST', `/api/kitchen/production-lines/${id}/activate`, admin, {});
     const q = (item) => Number(sql1(`select "PlannedTotal" from kit."ProductionLineIngredients" where "LineId"='${id}' and "ItemId"='${item}'`));
     eq(q(i.rice), 19.5, 'approved rice 19.500');
     eq(q(i.oil), 2.6, 'approved oil 2.600');

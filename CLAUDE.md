@@ -6398,3 +6398,27 @@ SPN needs / costs / payments / orders, retirement approval, the adjustment thres
   entries stay.
 - **Follow-up, recorded:** the older proof runners (≈ 55 files: fin3, fin7, rv5, spn2, spn3, kx, l4l5, …) still call the removed
   approve / reject routes and now get 410; they must be ported to the one-step actions or listed in `RETIRED_PROOFS`.
+
+## INT (modules talk to each other: sponsorship money reaches Finance; a line's fund change moves its costs)
+
+Owner request (2026-12-10): review how Kitchen, Inventory, Finance and Beneficiaries integrate and fix what is missing. Plan
+https://claude.ai/artifact/UKV2RQdP27T2HNS3gFvKWg. Branch `claude/project-thread-ggpjuq` in both repos; release API and web
+together. Runner `kv2 int` (3).
+
+- **SPN money reaches Finance as system Draft documents** (decision 15 of SPN is now implemented one way: SPN never writes
+  `fin`). A confirmed sponsor payment enqueues `SponsorPaymentConfirmed`; an executed CASH order enqueues
+  `SponsorOrderExecuted` (both in `Finance.Contracts.Events`, declared by the consumer; never rename, move or shrink - K0).
+  `SponsorshipMoney.RecordAsync` (Finance.Infrastructure) makes one Draft income (category `SPONSOR`) or expense (new system
+  category `SPONSOR-OUT` «صرف كفالات», payee = the order's one family or sponsor recipient) on the sponsorship's fund (the
+  General fund if it is gone), with no account - Finance picks the account and submits. Idempotent on
+  `FinancialTransactions.SourceSponsorshipDocumentId` (unique filtered index, migration `INTSponsorshipDocuments`). Goods
+  orders are not money (stock leaves through the existing goods-issue event).
+- **A sponsorship document's amount and fund are locked in Finance** (409 `Finance.SponsorshipDocumentLocked`); the account,
+  date, notes and the rest stay editable. `SPONSOR-OUT` is reserved (never on a user document).
+- **A production line moved to another fund takes its other costs with it:** `UpdateProductionLine` enqueues
+  `KitchenOtherCostChanged` (with the appended nullable `FundId`) for each live cost; Finance moves a Draft expense to the new
+  fund (account cleared) and flags a sent one `NeedsReview` once. Wording: «بند الإنتاج», never «طلب الإنتاج».
+- **AMS0002:** no handler-class pragma. Finance non-handler list + `SponsorshipMoney.RecordAsync` (system inbox reaction).
+- **Proofs:** the live kitchen runners (pnk, kl, kla6, klf, mcs) were ported to the one-step NOAPP actions (`activate`,
+  `send`); `kitchenApproveAndSend` is now one `send`. Still open: `scripts/kproof/proofs/run.mjs`'s shared fixture creates a
+  kitchen (`POST /api/kitchens`, 410 since PNK), so its runners (spn1-spn7 included) can't start.

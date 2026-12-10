@@ -37,7 +37,7 @@ export default async function kla6(admin) {
     const catalog = await api('GET', '/api/permissions/catalog', admin);
     const names = (catalog.items ?? catalog).flatMap((g) => g.permissions ? g.permissions.map((p) => p.permission ?? p.name) : [g.permission ?? g.name]);
     ok(REMOVED.every((p) => !names.includes(p)), 'not in the catalog');
-    eq(names.length, 178, 'catalog 178');
+    eq(names.length, 168, 'catalog 168 (NOAPP)');
     eq(sql1(`select count(*) from hr."AspNetRoleClaims" where "ClaimValue" in (${list(REMOVED)})`), '0', 'no role claim');
     eq(sql1(`select count(*) from hr."AspNetUserClaims" where "ClaimValue" in (${list(REMOVED)})`), '0', 'no user claim');
     eq(sql1(`select count(*) from hr.user_permission_overrides where "Permission" in (${list(REMOVED)})`), '0', 'no override');
@@ -70,7 +70,7 @@ export default async function kla6(admin) {
   await s.proof('KLA6.5', 'a purchase order goes to the lines\' own warehouse: lines of two warehouses, or another destination, are refused', async () => {
     const a = lineId(await newLine(admin, m.riceChicken.id, 2000, { fundId: w.general, warehouseId: w.main }));
     const b = lineId(await newLine(admin, m.riceChicken.id, 20, { fundId: w.general, warehouseId: w.empty }));
-    for (const id of [a, b]) await api('POST', `/api/kitchen/production-lines/${id}/approve`, admin, {});
+    for (const id of [a, b]) await api('POST', `/api/kitchen/production-lines/${id}/activate`, admin, {});
     await api('POST', '/api/kitchen/production-lines/purchase-order', admin, { lineIds: [a, b] }, [409]);
     await api('POST', `/api/kitchen/production-lines/${b}/purchase-order`, admin, { destinationWarehouseId: w.main }, [409]);
   });

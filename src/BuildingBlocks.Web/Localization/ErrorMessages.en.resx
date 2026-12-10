@@ -3227,7 +3227,7 @@
     <value>The cost was paid from the Kitchen fund - it can't be changed or removed.</value>
   </data>
   <data name="Finance.KitchenCostLocked" xml:space="preserve">
-    <value>This expense pays a kitchen cost - its amount, kitchen, season and fund are changed from the production request only.</value>
+    <value>This expense pays a kitchen cost - its amount, kitchen, season and fund are changed from the production line only.</value>
   </data>
   <data name="Line.NotReady" xml:space="preserve">
     <value>Only a line ready for production can start production.</value>
@@ -3423,5 +3423,8 @@
   </data>
   <data name="Supply.PurchaseItemPriceConflict" xml:space="preserve">
     <value>The same item is listed twice with different prices.</value>
+  </data>
+  <data name="Finance.SponsorshipDocumentLocked" xml:space="preserve">
+    <value>This document records a sponsorship payment or order - its amount and fund come from the sponsorship and are not changed here.</value>
   </data>
 </root>

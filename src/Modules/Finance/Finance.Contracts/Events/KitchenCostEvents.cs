@@ -18,10 +18,11 @@ public sealed record KitchenOtherCostRecorded(
     decimal Amount, DateOnly Date, string? Notes, Guid? FundId = null) : IIntegrationEvent;
 
 /// <summary>KOC. The kitchen changed a cost whose expense is still a Draft: Finance updates its amount and texts; any other
-/// state is flagged <c>NeedsReview</c>. Same shipping rule.</summary>
+/// state is flagged <c>NeedsReview</c>. INT-2: <see cref="FundId"/> (when set) is the line's fund now - a Draft moves to it,
+/// a submitted expense is flagged. Same shipping rule.</summary>
 public sealed record KitchenOtherCostChanged(
     Guid EventId, DateTimeOffset OccurredAtUtc,
-    Guid CostId, Guid ExpenseId, string RequestNumber, string CostNameAr, decimal Amount, string? Notes) : IIntegrationEvent;
+    Guid CostId, Guid ExpenseId, string RequestNumber, string CostNameAr, decimal Amount, string? Notes, Guid? FundId = null) : IIntegrationEvent;
 
 /// <summary>KOC. The kitchen removed a cost (or deleted its request): Finance cancels a Draft or Pending expense, flags an
 /// approved one <c>NeedsReview</c>. Same shipping rule.</summary>

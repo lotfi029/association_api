@@ -37,7 +37,7 @@ export default async function kl(admin) {
   await s.proof('KL.2b', 'a line keeps its notes (500 at most) and they can be changed after approval', async () => {
     const id = lineId(await newLine(admin, m.lentilSoup.id, 10, { fundId: w.general, warehouseId: w.main, notes: 'KPROOF ملاحظة أولى' }));
     eq(sql1(`select "Notes" from kit."ProductionLines" where "Id"='${id}'`), 'KPROOF ملاحظة أولى', 'notes stored');
-    await api('POST', `/api/kitchen/production-lines/${id}/approve`, admin, {});
+    await api('POST', `/api/kitchen/production-lines/${id}/activate`, admin, {});
     await api('PUT', `/api/kitchen/production-lines/${id}`, admin, { servings: 10, plannedDate: addDays(1), recipeVersionId: null, notes: 'KPROOF ملاحظة ثانية', setNotes: true }, [204]);
     eq(sql1(`select "Notes" from kit."ProductionLines" where "Id"='${id}'`), 'KPROOF ملاحظة ثانية', 'notes changed on an approved line');
     await api('PUT', `/api/kitchen/production-lines/${id}`, admin, { servings: 10, plannedDate: addDays(1), recipeVersionId: null, notes: 'x'.repeat(501), setNotes: true }, [400]);
@@ -55,7 +55,7 @@ export default async function kl(admin) {
     const box = await unit(admin, `كرتونة KL ${w.t}`, `KLB${w.t}`.slice(0, 10), false);
     await api('POST', `/api/inventory/items/${i.oil}/uoms`, admin, { uomId: box, factor: 10 }, [200, 201, 204]);
     const id = lineId(await newLine(admin, m.lentilSoup.id, 10, { fundId: w.general, warehouseId: w.empty }));
-    await api('POST', `/api/kitchen/production-lines/${id}/approve`, admin, {});
+    await api('POST', `/api/kitchen/production-lines/${id}/activate`, admin, {});
     const waitPo = async (poId) => { for (let k = 0; k < 40 && sql1(`select count(*) from inv."PurchaseOrders" where "Id"='${poId}'`) === '0'; k++) await new Promise((r) => setTimeout(r, 500)); };
 
     // an item the kitchen picks, in boxes of 10 stock units, with a price per box
@@ -71,22 +71,15 @@ export default async function kl(admin) {
     eq(Number(oil.quantity), 20, '2 boxes = 20 stock units');
     eq(Number(oil.estimatedUnitCost), 5, 'price per stock unit = 50 ÷ 10');
     eq(po.sentForApprovalAtUtc ?? null, null, 'not sent yet');
-    eq(po.awaitsFinance, false, 'a kitchen draft not sent does not wait for finance');
-    const waiting = await api('GET', '/api/inventory/purchase-orders?awaitsFinance=true&pageSize=500', admin);
-    ok(!(waiting.items ?? waiting).some((x) => x.id === r.purchaseOrderId), 'not in finance\'s waiting list');
-    await api('PUT', `/api/inventory/purchase-orders/${r.purchaseOrderId}/send`, admin, {}, [409]);
-    await api('PUT', `/api/inventory/purchase-orders/${r.purchaseOrderId}/send-for-approval`, admin, {}, [204]);
-    const waiting2 = await api('GET', '/api/inventory/purchase-orders?awaitsFinance=true&pageSize=500', admin);
-    ok((waiting2.items ?? waiting2).some((x) => x.id === r.purchaseOrderId), 'in finance\'s waiting list once sent');
+    // NOAPP: one step - whoever may manage purchase orders sends it.
     await api('PUT', `/api/inventory/purchase-orders/${r.purchaseOrderId}/send`, admin, {}, [200, 204]);
     eq(sql1(`select "Status" from inv."PurchaseOrders" where "Id"='${r.purchaseOrderId}'`), '2', 'finance sent it');
 
-    // sendForApproval: true marks it at once; a bad item is refused
+    // a bad item is refused (sendForApproval is ignored since NOAPP: the send is its own one step)
     const r2 = await api('POST', `/api/kitchen/production-lines/${id}/purchase-order`, admin, {
       supplierId: null, notes: null, sendForApproval: true, items: [{ itemId: i.onion, quantity: 3, uomId: null, unitPrice: null, lineId: id }],
     });
     await waitPo(r2.purchaseOrderId);
-    ok(sql1(`select "SentForApprovalAtUtc" is not null from inv."PurchaseOrders" where "Id"='${r2.purchaseOrderId}'`) === 't', 'marked sent at once');
     await api('POST', `/api/kitchen/production-lines/${id}/purchase-order`, admin, { items: [{ itemId: i.onion, quantity: 0, uomId: null, unitPrice: null, lineId: null }] }, [400]);
   });
 

@@ -84,6 +84,12 @@ internal sealed class UpdateTransactionHandler(
                         return Result.Failure(TransactionErrors.CategoryMismatch);
                     }
 
+                    // INT-1: a sponsorship's payment or cash order - amount and fund are the sponsorship's, never changed here.
+                    if (doc.IsSponsorshipDocument && (command.Amount != doc.Amount || checkd.Value!.FundId != doc.FundId))
+                    {
+                        return Result.Failure(TransactionErrors.SponsorshipDocumentLocked);
+                    }
+
                     // KOC: a kitchen cost's expense - the amount is changed in the kitchen, never here.
                     if (doc.IsKitchenCost && (command.Amount != doc.Amount || checkd.Value!.FundId != doc.FundId))
                     {

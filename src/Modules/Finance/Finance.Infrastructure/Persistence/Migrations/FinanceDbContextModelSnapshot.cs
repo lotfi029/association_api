@@ -18,7 +18,7 @@ namespace Finance.Infrastructure.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("fin")
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -1909,6 +1909,9 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("SourceReceiptId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("SourceSponsorshipDocumentId")
+                        .HasColumnType("uuid");
+
                     b.Property<Guid?>("SourceSupplierId")
                         .HasColumnType("uuid");
 
@@ -1984,6 +1987,10 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.HasIndex(new[] { "SourceReceiptId" }, "UX_FinancialTransactions_SourceReceiptId")
                         .IsUnique()
                         .HasFilter("\"SourceReceiptId\" IS NOT NULL");
+
+                    b.HasIndex(new[] { "SourceSponsorshipDocumentId" }, "UX_FinancialTransactions_SourceSponsorshipDocumentId")
+                        .IsUnique()
+                        .HasFilter("\"SourceSponsorshipDocumentId\" IS NOT NULL");
 
                     b.ToTable("FinancialTransactions", "fin", t =>
                         {

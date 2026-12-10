@@ -3239,7 +3239,7 @@
     <value>صُرفت هذه التكلفة من صندوق المطبخ، فلا يمكن تعديلها أو حذفها.</value>
   </data>
   <data name="Finance.KitchenCostLocked" xml:space="preserve">
-    <value>هذا المصروف لتكلفة من المطبخ: المبلغ والمطبخ والموسم والصندوق تُعدَّل من طلب الإنتاج فقط.</value>
+    <value>هذا المصروف لتكلفة من المطبخ: المبلغ والمطبخ والموسم والصندوق تُعدَّل من بند الإنتاج فقط.</value>
   </data>
   <data name="Line.NotReady" xml:space="preserve">
     <value>لا يبدأ الإنتاج إلا لبند جاهز للإنتاج.</value>
@@ -3435,5 +3435,8 @@
   </data>
   <data name="Supply.PurchaseItemPriceConflict" xml:space="preserve">
     <value>الصنف نفسه مذكور مرتين بسعرين مختلفين.</value>
+  </data>
+  <data name="Finance.SponsorshipDocumentLocked" xml:space="preserve">
+    <value>هذا المستند لدفعة أو صرف كفالة: المبلغ والصندوق يأتيان من الكفالة ولا يُعدَّلان هنا.</value>
   </data>
 </root>

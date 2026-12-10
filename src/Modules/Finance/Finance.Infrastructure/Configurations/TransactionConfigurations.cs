@@ -91,6 +91,12 @@ internal sealed class FinancialTransactionConfiguration : IEntityTypeConfigurati
         builder.HasIndex(t => t.SourceKitchenCostId, "IX_FinancialTransactions_SourceKitchenCostId")
             .HasFilter("\"SourceKitchenCostId\" IS NOT NULL");
 
+        // INT-1: one Finance document per sponsorship payment or cash order (the inbox handler checks first; this is the
+        // backstop for a replayed event).
+        builder.Ignore(t => t.IsSponsorshipDocument);
+        builder.HasIndex(t => t.SourceSponsorshipDocumentId, "UX_FinancialTransactions_SourceSponsorshipDocumentId")
+            .IsUnique().HasFilter("\"SourceSponsorshipDocumentId\" IS NOT NULL");
+
         // D-FIN-13: a document is reversed at most once. F3: counted over LIVE reversals only (not Rejected = 4, not
         // Cancelled = 5) - a rejected or cancelled reversal request must not block a new one. The handler checks first
         // under the original's row lock; this is the backstop.

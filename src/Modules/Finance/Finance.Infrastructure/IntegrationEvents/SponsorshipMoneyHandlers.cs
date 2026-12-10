@@ -1,0 +1,113 @@
+using System.Globalization;
+using BuildingBlocks.Events;
+using BuildingBlocks.Persistence;
+using Finance.Contracts.Events;
+using Finance.Domain.Categories;
+using Finance.Domain.Enums;
+using Finance.Domain.Funds;
+using Finance.Domain.Transactions;
+using Microsoft.EntityFrameworkCore;
+
+namespace Finance.Infrastructure.IntegrationEvents;
+
+/// <summary>
+/// INT-1: the money a sponsorship moves reaches the ledger. A confirmed sponsor payment becomes a Draft income («كفالات») and
+/// an executed cash order a Draft expense («صرف كفالات»), both on the sponsorship's fund, with no account - the accountant
+/// picks it and submits («ترحيل»); amount and fund stay as the sponsorship set them (<c>Finance.SponsorshipDocumentLocked</c>).
+/// <para>
+/// <b>Never throws for a business reason</b> (K0): a missing fund falls back to the General system fund, an inactive fund or
+/// category is recorded with <c>NeedsReview</c>. <b>Idempotent</b>: the inbox dedupes the event id, an existing
+/// <c>SourceSponsorshipDocumentId</c> makes a replay a no-op, and <c>UX_FinancialTransactions_SourceSponsorshipDocumentId</c>
+/// is the backstop. No backfill: payments and orders finished before this release stay out of the ledger.
+/// </para>
+/// <para><b>AMS0002-exempt, per-method</b>: system-authored reactions to a Beneficiaries event - no caller to scope by
+/// (the <c>VendorReceiptConfirmedHandler</c> precedent). Listed in CLAUDE.md.</para>
+/// </summary>
+internal static class SponsorshipMoney
+{
+#pragma warning disable AMS0002 // system-authored reaction to a Beneficiaries event - see class doc comment
+    public static async Task RecordAsync(
+        FinanceDbContext db, TransactionType type, Guid sourceId, Guid fundId, decimal amount, DateOnly date,
+        Guid? supplierId, Guid? familyId, string reference, string notes, string? extraReason, CancellationToken ct)
+    {
+        if (await db.FinancialTransactions.AnyAsync(t => t.SourceSponsorshipDocumentId == sourceId, ct))
+        {
+            return;
+        }
+
+        List<string> reasons = [];
+        Fund? fund = await db.Funds.FirstOrDefaultAsync(f => f.Id == fundId, ct);
+        if (fund is null)
+        {
+            reasons.Add("صندوق الكفالة غير موجود - سُجِّل على الصندوق العام");
+            fund = await db.Funds.Where(f => f.IsSystem && f.Kind == FundKind.General).OrderBy(f => f.CreatedAtUtc).FirstOrDefaultAsync(ct);
+            if (fund is null)
+            {
+                // The General fund is seeded on every boot (FinanceSeeder); nothing to record against without one.
+                return;
+            }
+        }
+
+        if (!fund.IsActive)
+        {
+            reasons.Add("الصندوق غير نشط");
+        }
+
+        string code = type == TransactionType.Income ? TransactionCategory.SystemCodes.Sponsorships : TransactionCategory.SystemCodes.SponsorshipPayouts;
+        TransactionCategory? category = await db.TransactionCategories.FirstOrDefaultAsync(c => c.Code == code, ct);
+        if (category is null || !category.IsActive)
+        {
+            reasons.Add("تصنيف الكفالات غير موجود أو غير نشط");
+        }
+
+        if (amount > FinancialTransaction.MaxAmount)
+        {
+            reasons.Add($"المبلغ {amount.ToString("0.00", CultureInfo.InvariantCulture)} يتجاوز الحد الأقصى للحركة");
+        }
+
+        if (extraReason is not null)
+        {
+            reasons.Add(extraReason);
+        }
+
+        if (amount <= 0)
+        {
+            return;
+        }
+
+        string number = type == TransactionType.Income
+            ? await DocumentNumbering.NextAsync(db, "inc", "INC", ct)
+            : await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
+        db.FinancialTransactions.Add(FinancialTransaction.NewSponsorshipDraft(
+            type, number, date, Math.Min(amount, FinancialTransaction.MaxAmount), fund.Id, fund.Kind,
+            category?.IsActive == true ? category.Id : null, sourceId,
+            sourceSupplierId: type == TransactionType.Income ? supplierId : null,
+            payeeSupplierId: type == TransactionType.Expense ? supplierId : null,
+            payeeFamilyId: type == TransactionType.Expense ? familyId : null,
+            partyText: null, reference, notes, reasons.Count == 0 ? null : string.Join("؛ ", reasons)).ValueOrThrow());
+        await db.SaveChangesAsync(ct);
+    }
+#pragma warning restore AMS0002
+}
+
+/// <summary>INT-1: a sponsor payment was confirmed («تأكيد») - a Draft income on the sponsorship's fund. See <see cref="SponsorshipMoney"/>.</summary>
+internal sealed class SponsorPaymentConfirmedHandler(FinanceDbContext db) : IIntegrationEventHandler<SponsorPaymentConfirmed>
+{
+    public Task HandleAsync(SponsorPaymentConfirmed @event, CancellationToken ct) =>
+        SponsorshipMoney.RecordAsync(
+            db, TransactionType.Income, @event.PaymentId, @event.FundId, @event.Amount, @event.PaidOn, @event.SponsorSupplierId, null,
+            @event.PaymentNumber, $"دفعة كفالة {@event.PaymentNumber} - {@event.SponsorshipNumber}", null, ct);
+}
+
+/// <summary>INT-1: a sponsorship's cash order was executed («تنفيذ») - a Draft expense on the sponsorship's fund. One payee is
+/// named when every line goes to the same family or sponsor; otherwise the notes say how many lines it covers. See
+/// <see cref="SponsorshipMoney"/>.</summary>
+internal sealed class SponsorOrderExecutedHandler(FinanceDbContext db) : IIntegrationEventHandler<SponsorOrderExecuted>
+{
+    public Task HandleAsync(SponsorOrderExecuted @event, CancellationToken ct) =>
+        SponsorshipMoney.RecordAsync(
+            db, TransactionType.Expense, @event.OrderId, @event.FundId, @event.Total, @event.Date, @event.PayeeSupplierId, @event.PayeeFamilyId,
+            @event.OrderNumber,
+            $"صرف كفالة {@event.OrderNumber} - {@event.SponsorshipNumber} ({@event.LineCount.ToString(CultureInfo.InvariantCulture)} بند)",
+            null, ct);
+}
