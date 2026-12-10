@@ -110,10 +110,24 @@ internal sealed class CreateLinePurchaseOrderHandler(
                     factor = f;
                 }
 
-                buys.Add((forLine, item.ItemId, decimal.Round(item.Quantity * factor, 3)));
+                // KLF M3: the whole-number rule applies to the quantity in the stock unit (what the PO and the receipt carry).
+                decimal stockQty = decimal.Round(item.Quantity * factor, 3);
+                if (!itemRef.AllowsFractions && stockQty != decimal.Truncate(stockQty))
+                {
+                    return SupplyErrors.PurchaseItemNotWhole;
+                }
+
+                buys.Add((forLine, item.ItemId, stockQty));
                 if (item.UnitPrice is > 0 and { } price)
                 {
-                    givenPrices[item.ItemId] = decimal.Round(price / factor, 6);
+                    // KLF M3: the same item twice is merged into one PO line, so it can carry only one price per stock unit.
+                    decimal perStock = decimal.Round(price / factor, 6);
+                    if (givenPrices.TryGetValue(item.ItemId, out decimal earlier) && earlier != perStock)
+                    {
+                        return SupplyErrors.PurchaseItemPriceConflict;
+                    }
+
+                    givenPrices[item.ItemId] = perStock;
                 }
             }
         }

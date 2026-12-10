@@ -168,6 +168,7 @@ export const dayOffset = (n) => cairo(new Date(Date.now() + n * 86400000));
 const R_KPW = 'KPW: drives the removed planning / production-run / kitchen-approve routes (410); kv2 kpw and koc prove the replacements';
 // KST (2026-12-03): kitchen staff removed - every holder of a kitchen permission works in every kitchen.
 const R_KST = 'KST: kitchen staff (and Kitchens.ViewAll/OperateAll) removed';
+const R_KLF = 'KLF: «جهات الصرف» (destinations) removed (410); kv2 klf proves it';
 const R_KEEP = 'KL-A6: warehouse keepers (and Warehouses.AssignKeeper/OperateAll, Stock.ViewAllWarehouses) removed; kv2 kla6 proves the replacement';
 export const RETIRED_PROOFS = {
   ks1: { '6': R_KST },
@@ -178,6 +179,7 @@ export const RETIRED_PROOFS = {
   'inv3-webaf': { 'AF-4.1': R_KEEP },
   kx: { '42': R_KST, '49': R_KST },
   japi: { '4.3': R_KST },
+  'kv2-k4': { 'K4.7': R_KLF },
   'kv2-kd': { 'KD.2': R_KPW, 'KD.3': R_KPW, 'KD.4': R_KPW, 'KD.5': R_KPW, 'KD.6': R_KPW },
   'kv2-kr': { 'KR.3': R_KPW, 'KR.5': R_KST },
   'kv2-k6': { 'K6.1': R_KPW, 'K6.4': R_KPW, 'K6.7': R_KPW, 'K6.8': R_KPW, 'K6.10': R_KPW, 'K6.2': R_KPW, 'K6.3': R_KPW, 'K6.5': R_KPW, 'K6.6': R_KPW, 'K6.9': R_KPW },
@@ -446,9 +448,9 @@ export function freshNationalId(gender = 'Male') {
 export const familyHead = (fullNameAr, extra = {}) =>
   ({ fullNameAr, relation: 'Head', gender: 'Male', ...extra, nationalId: 'nationalId' in extra ? extra.nationalId : freshNationalId(extra.gender ?? 'Male') });
 
-export const EXPECTED_CATALOG = 181; // KL-A6: -3 (Inventory.Warehouses.AssignKeeper/OperateAll, Inventory.Stock.ViewAllWarehouses - warehouse keepers removed). KL: -1 Kitchen.Extras.Approve (extras need no approval). PNK: -9 (kitchens, seasons and production requests removed). KST: -3 (Kitchen.Kitchens.AssignStaff/ViewAll/OperateAll, kitchen staff removed). KPC: -4 (Kitchen.MaterialRequests.Create/Reject, Kitchen.MaterialReturns.Create/Cancel, gated nothing). KPW: -5 Kitchen.Plans.*, -1 Kitchen.Purchases.Approve. KD-3: +3 Kitchen.Purchases.Approve/Receive, Inventory.PurchaseOrders.FinanceApprove. SPN-REMOVE: -8 (Finance.Sponsorships.View/Manage/RecordPayment, Finance.Programs.*). SPN: +9 Beneficiaries.Sponsorships.* / SponsorNeeds / SponsorPayments / SponsorOrders.// SE-1: +5 Finance.Programs.*. FIX-I3: +1 Identity.Audit.View (Admin only). HR-REDESIGN: -16 (8 HR.Leaves.*, 4 employee files, Identity.PasswordPolicy.*/AccessPolicy.*). KV2-K9: +15 Kitchen deletes (11 groups, WithEffects, ClosedSeason, Season, Kitchen). KV2-K8: +1 Kitchen.MealDistributions.OverrideBatch. KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 (OpeningBalances.*, Adjustments.Approve, Receipts.OverReceive). INV3 P2: +3 ItemAttributes.*. INV2-S6: -29 old document permissions (INV2-S2: 217 with +9 StockEntries.* / StockCounts.*; LR L1: 208)
+export const EXPECTED_CATALOG = 178; // KLF: -3 (Kitchen.Destinations.View/Manage, Kitchen.Masters.Delete - destinations removed). KL-A6: -3 (Inventory.Warehouses.AssignKeeper/OperateAll, Inventory.Stock.ViewAllWarehouses - warehouse keepers removed). KL: -1 Kitchen.Extras.Approve (extras need no approval). PNK: -9 (kitchens, seasons and production requests removed). KST: -3 (Kitchen.Kitchens.AssignStaff/ViewAll/OperateAll, kitchen staff removed). KPC: -4 (Kitchen.MaterialRequests.Create/Reject, Kitchen.MaterialReturns.Create/Cancel, gated nothing). KPW: -5 Kitchen.Plans.*, -1 Kitchen.Purchases.Approve. KD-3: +3 Kitchen.Purchases.Approve/Receive, Inventory.PurchaseOrders.FinanceApprove. SPN-REMOVE: -8 (Finance.Sponsorships.View/Manage/RecordPayment, Finance.Programs.*). SPN: +9 Beneficiaries.Sponsorships.* / SponsorNeeds / SponsorPayments / SponsorOrders.// SE-1: +5 Finance.Programs.*. FIX-I3: +1 Identity.Audit.View (Admin only). HR-REDESIGN: -16 (8 HR.Leaves.*, 4 employee files, Identity.PasswordPolicy.*/AccessPolicy.*). KV2-K9: +15 Kitchen deletes (11 groups, WithEffects, ClosedSeason, Season, Kitchen). KV2-K8: +1 Kitchen.MealDistributions.OverrideBatch. KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 (OpeningBalances.*, Adjustments.Approve, Receipts.OverReceive). INV3 P2: +3 ItemAttributes.*. INV2-S6: -29 old document permissions (INV2-S2: 217 with +9 StockEntries.* / StockCounts.*; LR L1: 208)
 export const EXPECTED_ROLE_CLAIMS = {
-  Admin: 181, KitchenManager: 50, InventoryManager: 70, Cook: 24, Storekeeper: 22, HR: 15, Manager: 1, Employee: 0,
+  Admin: 178, KitchenManager: 47, InventoryManager: 70, Cook: 23, Storekeeper: 22, HR: 15, Manager: 1, Employee: 0,
   FinanceManager: 42, Accountant: 24, LoansOfficer: 3,
 };
 

@@ -115,7 +115,7 @@ export default async function rv(admin) {
     await api('POST', `/api/kitchen/transfers/${mr.transferDocumentId}/receive`, admin, { lines: null, shortfallReason: null });
     const batch = (await api('POST', '/api/kitchen/production-runs', admin, { lineId: line, runDate: null, startAtUtc: hoursAgo(2), endAtUtc: hoursAgo(1), servings: 30, ingredients: null, notes: null })).batchId;
     const d = (await api('POST', '/api/kitchen/meal-distributions', admin, {
-      kitchenId: w.kitchenId, seasonId: null, mode: 'Bulk', method: 'Direct', destinationId: null, recipientNote: 'KPROOF', plannedDate: addDays(0),
+      kitchenId: w.kitchenId, seasonId: null, mode: 'Bulk', recipientNote: 'KPROOF', plannedDate: addDays(0),
       lines: [{ mealId: m.lentilSoup.id, familyId: null, quantity: 10, overrideBatchId: batch }],
     })).id;
     await api('POST', `/api/kitchen/meal-distributions/${d}/approve`, admin, {});

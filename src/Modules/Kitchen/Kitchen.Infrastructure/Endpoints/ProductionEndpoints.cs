@@ -40,6 +40,9 @@ internal sealed class ProductionEndpoints : IEndpoint
         k.MapGet("/production-lines/names", async (Guid[] ids, IQueryHandler<GetProductionLineNamesQuery, IReadOnlyList<ProductionLineName>> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetProductionLineNamesQuery(ids), ct)).Match(Results.Ok, e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
+        k.MapGet("/production-lines/leftovers", async (IQueryHandler<GetLineLeftoversQuery, IReadOnlyList<LineLeftover>> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetLineLeftoversQuery(), ct)).Match(Results.Ok, e => e.ToProblem()))
+            .RequirePermission(KitchenPermissions.Production.View);
         k.MapGet("/production-lines/facets", async (IQueryHandler<GetProductionLineFacetsQuery, ProductionLineFacets> handler, CancellationToken ct,
             Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, string? status = null, DateOnly? from = null,
             DateOnly? to = null, string? search = null) =>

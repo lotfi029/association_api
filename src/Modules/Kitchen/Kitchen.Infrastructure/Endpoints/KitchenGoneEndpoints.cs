@@ -76,6 +76,9 @@ internal sealed class KitchenGoneEndpoints : IEndpoint
         ("/api/kitchen/extras/badge", "/api/kitchen/extras"),
         ("/api/kitchen/extras/{id}/approve", "/api/kitchen/extras/{id}"),
         ("/api/kitchen/extras/{id}/reject", "/api/kitchen/extras/{id}/cancel"),
+        // KLF (2026-12-09): distribution destinations removed - a meal goes to families, sponsors or general («عام»).
+        ("/api/kitchen/destinations", "/api/kitchen/meal-distributions"),
+        ("/api/kitchen/destinations/{**rest}", "/api/kitchen/meal-distributions"),
     ];
 
     public void MapEndpoint(IEndpointRouteBuilder app)

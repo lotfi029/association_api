@@ -70,7 +70,7 @@ internal static class MealOutReads
         {
             List<MealDistributionLine> own = [.. lines.Where(l => l.DistributionId == d.Id).OrderBy(l => l.Id)];
             return new MealDistributionSummary(
-                d.Id, d.Number, d.Mode.ToString(), d.DestinationId, d.DestinationNameCopy, d.RecipientNote, d.PlannedDate,
+                d.Id, d.Number, d.Mode.ToString(), d.RecipientNote, d.PlannedDate,
                 d.ActualDate, d.Status.ToString(), d.ReceiverName, d.ShortfallReason, d.CancelReason, d.DispatchedAtUtc, own.Sum(l => l.RequestedQty),
                 own.Sum(l => l.DispatchedQty), own.All(l => l.DeliveredQty is null) ? null : own.Sum(l => l.DeliveredQty ?? 0),
                 [.. own.Select(l => new MealDistributionLineItem(
@@ -142,8 +142,8 @@ internal sealed class CreateMealDistributionValidator : AbstractValidator<Create
     }
 }
 
-/// <summary>MD-1..MD-4: a Draft distribution. Beneficiaries: every line names an active family (the link guard); Destination: an
-/// active destination (its name is copied, MD-1); Bulk: a recipient note. A line's override batch needs
+/// <summary>MD-1..MD-4: a Draft distribution. Beneficiaries: every line names an active family (the link guard); Bulk («عام»): a
+/// recipient note (KLF: the Destination mode was removed). A line's override batch needs
 /// <c>Kitchen.MealDistributions.OverrideBatch</c> (MB-5). MSP: Sponsor mode - every line names an active donor (never a vendor).</summary>
 internal sealed class CreateMealDistributionHandler(
     KitchenDbContext db, IFamilyDirectory families, ISupplierDirectory suppliers, ICurrentUser currentUser) : ICommandHandler<CreateMealDistributionCommand, Guid>
@@ -157,23 +157,6 @@ internal sealed class CreateMealDistributionHandler(
         }
 
         EnumInput.TryParseDefined(command.Mode, out MealDistributionMode mode);
-        string? destinationName = null;
-        if (mode == MealDistributionMode.Destination && command.DestinationId is { } did)
-        {
-            DistributionDestination? destination = await db.DistributionDestinations.FirstOrDefaultAsync(d => d.Id == did, ct);
-            if (destination is null)
-            {
-                return DestinationErrors.NotFound;
-            }
-
-            if (!destination.IsActive)
-            {
-                return DestinationErrors.Inactive;
-            }
-
-            destinationName = destination.NameAr;
-        }
-
         foreach (NewMealDistributionLine l in command.Lines)
         {
             if (mode == MealDistributionMode.Beneficiaries && l.FamilyId is not { })
@@ -219,7 +202,7 @@ internal sealed class CreateMealDistributionHandler(
         }
 
         Result<MealDistribution> created = MealDistribution.Create(
-            await DocumentNumbering.NextAsync(db, "kmd_number_seq", "KMD", 6, ct), mode, command.DestinationId, destinationName,
+            await DocumentNumbering.NextAsync(db, "kmd_number_seq", "KMD", 6, ct), mode,
             command.RecipientNote, command.PlannedDate, MealOutReads.Employee(currentUser));
         if (created.IsFailure)
         {

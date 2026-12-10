@@ -312,3 +312,17 @@ public sealed record ProductionLinePreviewItem(
 
 public sealed record ProductionLinePreview(
     Guid RecipeVersionId, int Servings, IReadOnlyList<ProductionLinePreviewItem> Items, bool AllEnough, decimal? EstimatedTotal, decimal? EstimatedPerServing);
+
+/// <summary>KLF (H3): what closed lines still keep, returned by hand through <c>POST /production-lines/{id}/return-leftover</c>.</summary>
+public sealed record GetLineLeftoversQuery : IQuery<IReadOnlyList<LineLeftover>>;
+
+public sealed record LineLeftover(
+    Guid LineId, string Number, string? NameAr, Guid? WarehouseId, string? WarehouseNameAr, DateOnly PlannedDate, DateTime? ClosedAtUtc,
+    IReadOnlyList<LineLeftoverItem> Items);
+
+public sealed record LineLeftoverItem(Guid ItemId, string ItemNameAr, string? StockUomNameAr, decimal Qty);
+
+/// <summary>KLF (H2): the hidden kitchen store's retirement - <c>None</c> (there is no store), <c>Pending</c> (still active, not
+/// tried yet in this process), <c>Failed</c> (the last try failed - <see cref="Code"/> and its Arabic <see cref="Message"/>),
+/// <c>Done</c> (the store is retired).</summary>
+public sealed record StoreRetirementStatus(string Status, string? Code, string? Message, DateTime? AtUtc);

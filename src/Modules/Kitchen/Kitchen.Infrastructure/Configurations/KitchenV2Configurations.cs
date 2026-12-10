@@ -42,20 +42,6 @@ internal sealed class MealCategoryConfiguration : IEntityTypeConfiguration<MealC
     }
 }
 
-internal sealed class DistributionDestinationConfiguration : IEntityTypeConfiguration<DistributionDestination>
-{
-    public void Configure(EntityTypeBuilder<DistributionDestination> b)
-    {
-        b.ToTable("DistributionDestinations", t => t.HasCheckConstraint("CK_DistributionDestinations_Type", "\"Type\" BETWEEN 1 AND 5"));
-        b.ConfigureEntityConventions();
-        b.Property(x => x.Type).HasConversion<byte>();
-        b.Property(x => x.NameAr).HasMaxLength(200).IsRequired().UseCollation("ar_eg_icu");
-        b.Property(x => x.Address).HasMaxLength(300);
-        b.Property(x => x.Contact).HasMaxLength(150);
-        b.Property<uint>("xmin").IsRowVersion();
-    }
-}
-
 internal sealed class MealConfiguration : IEntityTypeConfiguration<Meal>
 {
     public void Configure(EntityTypeBuilder<Meal> b)
@@ -388,22 +374,19 @@ internal sealed class MealDistributionConfiguration : IEntityTypeConfiguration<M
     {
         b.ToTable("MealDistributions", t =>
         {
-            t.HasCheckConstraint("CK_MealDistributions_Mode", "\"Mode\" BETWEEN 1 AND 4");
+            t.HasCheckConstraint("CK_MealDistributions_Mode", "\"Mode\" IN (1, 2, 4)");
             t.HasCheckConstraint("CK_MealDistributions_Status", "\"Status\" BETWEEN 1 AND 5");
             t.HasCheckConstraint("CK_MealDistributions_RecipientNote", "\"Mode\" <> 2 OR \"RecipientNote\" IS NOT NULL");
-            t.HasCheckConstraint("CK_MealDistributions_Destination", "\"Mode\" <> 3 OR \"DestinationNameCopy\" IS NOT NULL");
         });
         b.ConfigureEntityConventions();
         KitchenV2Model.Header(b);
         b.Property(x => x.Mode).HasConversion<byte>();
         b.Property(x => x.Status).HasConversion<byte>();
-        b.Property(x => x.DestinationNameCopy).HasMaxLength(200);
         b.Property(x => x.RecipientNote).HasMaxLength(500);
         b.Property(x => x.ReceiverName).HasMaxLength(150);
         b.Property(x => x.ProofFileName).HasMaxLength(255);
         b.Property(x => x.ShortfallReason).HasMaxLength(500);
         b.Property(x => x.CancelReason).HasMaxLength(500);
-        b.HasIndex(x => x.DestinationId);
     }
 }
 
@@ -484,6 +467,8 @@ internal sealed class ProductionSettingConfiguration : IEntityTypeConfiguration<
         b.ToTable("ProductionSettings");
         b.ConfigureEntityConventions();
         b.Property<uint>("xmin").IsRowVersion();
+        b.Property(x => x.StoreRetirementFailureCode).HasMaxLength(200);
+        b.Property(x => x.StoreRetirementFailureDescription).HasMaxLength(2000);
     }
 }
 

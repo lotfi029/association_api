@@ -45,17 +45,16 @@ public sealed record ProductionTimeRow(
 public sealed record GetProductionTimeReportQuery(Guid? FundId, Guid? WarehouseId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
     : IQuery<IReadOnlyList<ProductionTimeRow>>, IKitchenReportQuery;
 
-/// <summary>RP-8: per meal - produced, distributed, wasted, remaining (MB-8 holds per row); then the split by destination / mode and by sponsor.</summary>
+/// <summary>RP-8: per meal - produced, distributed, wasted, remaining (MB-8 holds per row); then the split by mode and by sponsor.</summary>
 public sealed record DistributionMealRow(Guid MealId, string? MealNameAr, int Produced, int Distributed, int Wasted, int Remaining);
 
-public sealed record DistributionDestinationRow(
-    string Mode, Guid? DestinationId, string? DestinationNameAr, string? DestinationType, Guid MealId, string? MealNameAr, int Distributions, int Dispatched, int Delivered,
-    int Families);
+/// <summary>KLF: one row per (mode, meal) - the destinations list was removed (families, sponsors or general «عام»).</summary>
+public sealed record DistributionModeRow(string Mode, Guid MealId, string? MealNameAr, int Distributions, int Dispatched, int Delivered, int Families);
 
 public sealed record DistributionSponsorRow(Guid? SponsorSupplierId, string? SponsorNameAr, Guid MealId, string? MealNameAr, int Produced, int Distributed, int Wasted);
 
 public sealed record DistributionReport(
-    IReadOnlyList<DistributionMealRow> ByMeal, IReadOnlyList<DistributionDestinationRow> ByDestination, IReadOnlyList<DistributionSponsorRow> BySponsor);
+    IReadOnlyList<DistributionMealRow> ByMeal, IReadOnlyList<DistributionModeRow> ByMode, IReadOnlyList<DistributionSponsorRow> BySponsor);
 
 public sealed record GetDistributionReportQuery(Guid? FundId, Guid? WarehouseId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
     : IQuery<DistributionReport>, IKitchenReportQuery;

@@ -48,8 +48,8 @@ public sealed record KitchenHomeReadyMeals(
 
 public sealed record KitchenHomeExpiryWarning(Guid BatchId, string Number, Guid MealId, string? MealNameAr, int Remaining, DateTime UseByUtc);
 
-/// <summary>The servings distributed in the period by who received them. <see cref="Mode"/>: <c>Beneficiaries</c> | <c>Bulk</c> |
-/// <c>Destination</c> | <c>Sponsor</c> | <c>Other</c>.</summary>
+/// <summary>The servings distributed in the period by who received them. <see cref="Mode"/>: <c>Beneficiaries</c> | <c>Bulk</c> («عام») |
+/// <c>Sponsor</c> | <c>Other</c>.</summary>
 public sealed record KitchenHomeRecipient(string Mode, string LabelAr, int Servings);
 
 /// <summary>One sentence the home shows (at most 3, most severe first). Severity: <c>Danger</c> | <c>Warning</c> | <c>Info</c> |

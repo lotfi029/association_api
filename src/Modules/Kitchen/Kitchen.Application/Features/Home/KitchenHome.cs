@@ -82,29 +82,61 @@ internal sealed class GetKitchenHomeHandler(
             .Where(x => x.TransactionType == MealTransactionType.Distributed && x.TransactionDate >= dataFromUtc && x.TransactionDate < dataToUtc)
             .Select(x => new { x.TransactionDate, x.Quantity, x.SourceDocumentType, x.SourceDocumentId }).ToListAsync(ct);
         var ledgerByDate = ledger.Select(x => new { Date = OrganizationCalendar.ToLocalDate(x.TransactionDate), x.Quantity, x.SourceDocumentType, x.SourceDocumentId }).ToList();
-        var distributedNet = ledgerByDate.GroupBy(x => x.Date).ToDictionary(g => g.Key, g => -g.Sum(x => x.Quantity));
-        int Distributed(DateOnly a, DateOnly b) => (int)Math.Max(0, distributedNet.Where(kv => kv.Key >= a && kv.Key <= b).Sum(kv => kv.Value));
+        // KLF M1: every range sum is a prefix-sum lookup, so the series costs one pass over the days whatever the grouping.
+        DailySums plannedSums = new(dataFrom, to);
+        foreach (KeyValuePair<DateOnly, int> kv in planned)
+        {
+            plannedSums.Add(kv.Key, kv.Value);
+        }
+
+        DailySums producedSums = new(dataFrom, to);
+        foreach (KeyValuePair<DateOnly, int> kv in produced)
+        {
+            producedSums.Add(kv.Key, kv.Value);
+        }
+
+        DailySums distributedSums = new(dataFrom, to);
+        foreach (var x in ledgerByDate)
+        {
+            distributedSums.Add(x.Date, -x.Quantity);
+        }
+
+        int Distributed(DateOnly a, DateOnly b) => (int)Math.Max(0, distributedSums.Sum(a, b));
+        int Sum(DailySums sums, DateOnly a, DateOnly b) => (int)sums.Sum(a, b);
 
         List<CostedBatch> batches = cost ? await BatchesAsync(prevFrom, to, ct) : [];
+        DailySums costValue = new(dataFrom, to);
+        DailySums costQty = new(dataFrom, to);
+        foreach (CostedBatch b in batches.Where(b => b.Unit is not null))
+        {
+            costValue.Add(b.Date, b.Unit!.Value * b.Qty);
+            costQty.Add(b.Date, b.Qty);
+        }
+
+        decimal? CostPerServing(DateOnly a, DateOnly b)
+        {
+            decimal qty = costQty.Sum(a, b);
+            return qty > 0 ? decimal.Round(costValue.Sum(a, b) / qty, 2) : null;
+        }
 
         KitchenHomeKpi? costKpi = null;
-        if (cost && CostPerServing(batches, from, to) is { } current)
+        if (cost && CostPerServing(from, to) is { } current)
         {
-            costKpi = Kpi(current, CostPerServing(batches, prevFrom, prevTo));
+            costKpi = Kpi(current, CostPerServing(prevFrom, prevTo));
         }
 
         KitchenHomeKpis kpis = new(
             Kpi(planned.GetValueOrDefault(to), planned.GetValueOrDefault(weekAgo)),
             Kpi(produced.GetValueOrDefault(to), produced.GetValueOrDefault(weekAgo)),
             Kpi(Distributed(to, to), Distributed(weekAgo, weekAgo)),
-            Kpi(Sum(planned, from, to), Sum(planned, prevFrom, prevTo)),
-            Kpi(Sum(produced, from, to), Sum(produced, prevFrom, prevTo)),
+            Kpi(Sum(plannedSums, from, to), Sum(plannedSums, prevFrom, prevTo)),
+            Kpi(Sum(producedSums, from, to), Sum(producedSums, prevFrom, prevTo)),
             Kpi(Distributed(from, to), Distributed(prevFrom, prevTo)),
             costKpi);
 
         List<KitchenHomeBucket> series = [.. KitchenHomePeriod.Buckets(from, to, groupBy).Select(b => new KitchenHomeBucket(
-            b.From, b.To, Sum(planned, b.From, b.To), Sum(produced, b.From, b.To), Distributed(b.From, b.To),
-            cost ? CostPerServing(batches, b.From, b.To) : null))];
+            b.From, b.To, Sum(plannedSums, b.From, b.To), Sum(producedSums, b.From, b.To), Distributed(b.From, b.To),
+            cost ? CostPerServing(b.From, b.To) : null))];
 
         var byStatus = await lines.Where(l => l.PlannedDate >= from && l.PlannedDate <= to)
             .GroupBy(l => l.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
@@ -122,8 +154,6 @@ internal sealed class GetKitchenHomeHandler(
         List<KitchenHomeInsight> insights = HomeInsights.Build(kpis, config.MealCostTarget, ready);
         return new KitchenHome(from, to, groupBy, kpis, linesByStatus, series, config.MealCostTarget, lineCosts, ready, recipients, insights);
     }
-
-    private static int Sum(Dictionary<DateOnly, int> map, DateOnly a, DateOnly b) => map.Where(kv => kv.Key >= a && kv.Key <= b).Sum(kv => kv.Value);
 
     private static KitchenHomeKpi Kpi(decimal value, decimal? previous) =>
         new(value, previous, previous is > 0 ? decimal.Round((value - previous.Value) * 100m / previous.Value, 1) : null);
@@ -143,14 +173,6 @@ internal sealed class GetKitchenHomeHandler(
         return [.. rows.Select(x => new CostedBatch(
             OrganizationCalendar.ToLocalDate(x.ProducedAtUtc), x.ProducedQty,
             LineOtherCosts.BatchUnitCost(x.UnitCost, other.GetValueOrDefault(x.ProductionLineId))))];
-    }
-
-    /// <summary>The cost of one meal of the batches produced in the range, weighted by servings; batches with no cost are left out.</summary>
-    private static decimal? CostPerServing(List<CostedBatch> batches, DateOnly a, DateOnly b)
-    {
-        List<CostedBatch> costed = [.. batches.Where(x => x.Date >= a && x.Date <= b && x.Unit is not null)];
-        int qty = costed.Sum(x => x.Qty);
-        return qty > 0 ? decimal.Round(costed.Sum(x => x.Unit!.Value * x.Qty) / qty, 2) : null;
     }
 
     private async Task<KitchenHomeLineCosts> LineCostsAsync(IQueryable<ProductionLine> lines, DateOnly from, DateOnly to, CancellationToken ct)
@@ -214,7 +236,7 @@ internal sealed class GetKitchenHomeHandler(
         Dictionary<Guid, MealDistributionMode> modes = distributionIds.Count == 0 ? [] : await db.MealDistributions.AsNoTracking()
             .Where(d => distributionIds.Contains(d.Id)).ToDictionaryAsync(d => d.Id, d => d.Mode, ct);
 
-        Dictionary<string, decimal> net = new() { ["Beneficiaries"] = 0, ["Bulk"] = 0, ["Destination"] = 0, ["Sponsor"] = 0, ["Other"] = 0 };
+        Dictionary<string, decimal> net = new() { ["Beneficiaries"] = 0, ["Bulk"] = 0, ["Sponsor"] = 0, ["Other"] = 0 };
         foreach ((string? Type, Guid? Id, decimal Qty) r in rows)
         {
             string mode = DistributionOf(r) is { } d && modes.TryGetValue(d, out MealDistributionMode m) ? m.ToString() : "Other";
@@ -223,6 +245,40 @@ internal sealed class GetKitchenHomeHandler(
 
         return [.. net.Where(kv => kv.Key != "Other" || kv.Value > 0)
             .Select(kv => new KitchenHomeRecipient(kv.Key, KitchenLabels.Recipient(kv.Key), (int)Math.Max(0, kv.Value)))];
+    }
+}
+
+/// <summary>KLF M1: per-day values with prefix sums - <see cref="Sum"/> of any day range is two lookups. Days outside
+/// [start, end] are ignored on add and clamped on read.</summary>
+internal sealed class DailySums(DateOnly start, DateOnly end)
+{
+    private readonly decimal[] _days = new decimal[Math.Max(0, end.DayNumber - start.DayNumber + 1)];
+    private decimal[]? _prefix;
+
+    public void Add(DateOnly date, decimal value)
+    {
+        int i = date.DayNumber - start.DayNumber;
+        if (i >= 0 && i < _days.Length)
+        {
+            _days[i] += value;
+            _prefix = null;
+        }
+    }
+
+    public decimal Sum(DateOnly a, DateOnly b)
+    {
+        if (_prefix is null)
+        {
+            _prefix = new decimal[_days.Length + 1];
+            for (int i = 0; i < _days.Length; i++)
+            {
+                _prefix[i + 1] = _prefix[i] + _days[i];
+            }
+        }
+
+        int lo = Math.Max(0, a.DayNumber - start.DayNumber);
+        int hi = Math.Min(_days.Length - 1, b.DayNumber - start.DayNumber);
+        return hi < lo ? 0 : _prefix[hi + 1] - _prefix[lo];
     }
 }
 

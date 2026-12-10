@@ -37,7 +37,7 @@ export default async function kla6(admin) {
     const catalog = await api('GET', '/api/permissions/catalog', admin);
     const names = (catalog.items ?? catalog).flatMap((g) => g.permissions ? g.permissions.map((p) => p.permission ?? p.name) : [g.permission ?? g.name]);
     ok(REMOVED.every((p) => !names.includes(p)), 'not in the catalog');
-    eq(names.length, 181, 'catalog 181');
+    eq(names.length, 178, 'catalog 178');
     eq(sql1(`select count(*) from hr."AspNetRoleClaims" where "ClaimValue" in (${list(REMOVED)})`), '0', 'no role claim');
     eq(sql1(`select count(*) from hr."AspNetUserClaims" where "ClaimValue" in (${list(REMOVED)})`), '0', 'no user claim');
     eq(sql1(`select count(*) from hr.user_permission_overrides where "Permission" in (${list(REMOVED)})`), '0', 'no override');

@@ -103,7 +103,7 @@ export default async function k10(admin) {
     const hoursAgo = (h) => new Date(Date.now() - h * 3600_000).toISOString();
     const fresh = await api('POST', '/api/kitchen/production-runs', admin, { lineId, runDate: null, startAtUtc: hoursAgo(2), endAtUtc: hoursAgo(1), servings: 20, ingredients: null, notes: null });
     const d = (await api('POST', '/api/kitchen/meal-distributions', admin, {
-      kitchenId: w.kitchenId, seasonId: null, mode: 'Bulk', method: 'Direct', destinationId: null, recipientNote: 'KPROOF', plannedDate: addDays(0),
+      kitchenId: w.kitchenId, seasonId: null, mode: 'Bulk', recipientNote: 'KPROOF', plannedDate: addDays(0),
       lines: [{ mealId: m.riceChicken.id, familyId: null, quantity: 10, overrideBatchId: fresh.batchId }],
     })).id;
     await api('POST', `/api/kitchen/meal-distributions/${d}/approve`, admin, {});
@@ -113,11 +113,11 @@ export default async function k10(admin) {
     const meal = rep.byMeal.find((r) => r.mealId === m.riceChicken.id);
     const sqlProduced = sql1(`select sum("ProducedQty") from kit."MealBatches" where "SeasonId"='${w.season}' and "MealId"='${m.riceChicken.id}'`);
     const sqlRemaining = sql1(`select sum("RemainingQty") from kit."MealBatches" where "SeasonId"='${w.season}' and "MealId"='${m.riceChicken.id}'`);
-    log(`  produced ${meal.produced}, distributed ${meal.distributed}, wasted ${meal.wasted}, remaining ${meal.remaining}; bulk ${JSON.stringify(rep.byDestination.map((r) => `${r.mode} ${r.dispatched}/${r.delivered}`))}`);
+    log(`  produced ${meal.produced}, distributed ${meal.distributed}, wasted ${meal.wasted}, remaining ${meal.remaining}; bulk ${JSON.stringify(rep.byMode.map((r) => `${r.mode} ${r.dispatched}/${r.delivered}`))}`);
     eq(`${meal.produced}|${meal.remaining}`, `${sqlProduced}|${sqlRemaining}`, 'produced / remaining = SQL');
     eq(meal.produced, meal.distributed + meal.wasted + meal.remaining, 'MB-8');
     eq(meal.distributed, 10, 'distributed');
-    const bulk = rep.byDestination.find((r) => r.mode === 'Bulk' && r.mealId === m.riceChicken.id);
+    const bulk = rep.byMode.find((r) => r.mode === 'Bulk' && r.mealId === m.riceChicken.id);
     eq(`${bulk.dispatched}|${bulk.delivered}`, '10|10', 'bulk row');
     const exp = await R(`expiry?seasonId=${w.season}&withinHours=24`);
     const expired = exp.batches.filter((b) => b.isExpired).reduce((a, b) => a + b.remaining, 0);

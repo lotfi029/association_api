@@ -29,7 +29,6 @@ internal sealed class KitchenDbContext(DbContextOptions<KitchenDbContext> option
     public DbSet<Meal> Meals => Set<Meal>();
     public DbSet<RecipeVersion> RecipeVersions => Set<RecipeVersion>();
     public DbSet<RecipeVersionIngredient> RecipeVersionIngredients => Set<RecipeVersionIngredient>();
-    public DbSet<DistributionDestination> DistributionDestinations => Set<DistributionDestination>();
 
     // KV2 / PNK: lines, runs, line materials.
     public DbSet<ProductionLine> ProductionLines => Set<ProductionLine>();

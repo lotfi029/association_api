@@ -3409,4 +3409,19 @@
   <data name="Supply.PurchaseWarehouseMismatch" xml:space="preserve">
     <value>A purchase order goes to the lines' own warehouse; pick lines of one warehouse.</value>
   </data>
+  <data name="KitchenStore.DefaultInactive" xml:space="preserve">
+    <value>The default kitchen warehouse is inactive; choose an active default in the kitchen warehouses list.</value>
+  </data>
+  <data name="Warehouse.KitchenDefault" xml:space="preserve">
+    <value>The warehouse is the default kitchen warehouse - choose another default in the kitchen warehouses list first.</value>
+  </data>
+  <data name="PurchaseOrder.SentForApproval" xml:space="preserve">
+    <value>The kitchen already sent this purchase order for approval - it can no longer be edited.</value>
+  </data>
+  <data name="Supply.PurchaseItemNotWhole" xml:space="preserve">
+    <value>An item's stock unit takes no fractions - the quantity in that unit must be a whole number.</value>
+  </data>
+  <data name="Supply.PurchaseItemPriceConflict" xml:space="preserve">
+    <value>The same item is listed twice with different prices.</value>
+  </data>
 </root>

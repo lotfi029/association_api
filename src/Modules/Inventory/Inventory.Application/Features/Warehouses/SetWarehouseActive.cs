@@ -4,6 +4,7 @@ using Inventory.Contracts.Warehouses;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Warehouses;
 using Inventory.Infrastructure;
+using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -16,7 +17,7 @@ internal sealed class SetWarehouseActiveValidator : AbstractValidator<SetWarehou
 
 /// <summary>Inventory.Warehouses.ChangeStatus. Org-wide administration - not warehouse-scoped,
 /// same reasoning as <see cref="CreateWarehouseHandler"/>.</summary>
-internal sealed class SetWarehouseActiveHandler(InventoryDbContext db) : ICommandHandler<SetWarehouseActiveCommand>
+internal sealed class SetWarehouseActiveHandler(InventoryDbContext db, IKitchenWarehouseReader kitchenWarehouses) : ICommandHandler<SetWarehouseActiveCommand>
 {
     public async Task<Result> HandleAsync(SetWarehouseActiveCommand command, CancellationToken ct = default)
     {
@@ -32,6 +33,12 @@ internal sealed class SetWarehouseActiveHandler(InventoryDbContext db) : IComman
         }
         else
         {
+            // KLF (M6): the default kitchen warehouse stays active - choose another default in «مخازن المطبخ» first.
+            if (warehouse.IsActive && await kitchenWarehouses.IsDefaultAsync(warehouse.Id, ct))
+            {
+                return Result.Failure(WarehouseErrors.KitchenDefault);
+            }
+
             // RVF: a warehouse with stock, open documents, units or lendings can't be switched off - they would be stranded.
             if (warehouse.IsActive && await WarehouseKitchenLink.HasOpenItemsAsync(db, warehouse.Id, ct))
             {

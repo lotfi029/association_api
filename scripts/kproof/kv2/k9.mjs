@@ -78,7 +78,7 @@ export default async function k9(admin) {
     const fresh = await api('POST', '/api/kitchen/production-runs', admin, { lineId, runDate: null, startAtUtc: hoursAgo(2), endAtUtc: hoursAgo(1), servings: 20, ingredients: null, notes: null });
     run1 = { ...run1, batchId: fresh.batchId };
     const d = (await api('POST', '/api/kitchen/meal-distributions', admin, {
-      kitchenId: w.kitchenId, seasonId: null, mode: 'Bulk', method: 'Direct', destinationId: null, recipientNote: 'KPROOF', plannedDate: addDays(0),
+      kitchenId: w.kitchenId, seasonId: null, mode: 'Bulk', recipientNote: 'KPROOF', plannedDate: addDays(0),
       lines: [{ mealId: m.riceChicken.id, familyId: null, quantity: 5, overrideBatchId: run1.batchId }],
     })).id;
     await api('POST', `/api/kitchen/meal-distributions/${d}/approve`, admin, {});

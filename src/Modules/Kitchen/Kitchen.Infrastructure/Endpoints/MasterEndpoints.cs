@@ -79,20 +79,5 @@ internal sealed class MasterEndpoints : IEndpoint
         kitchen.MapPost("/recipe-versions/{id:guid}/freeze", async (Guid id, ICommandHandler<FreezeRecipeVersionCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new FreezeRecipeVersionCommand(id), ct)).Match(Results.NoContent, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Meals.Update);
-
-        // Destinations (MD-1, K6).
-        kitchen.MapGet("/destinations", async (IQueryHandler<GetDestinationsQuery, IReadOnlyList<DestinationItem>> handler, CancellationToken ct,
-            string? search = null, string? type = null, bool includeInactive = false) =>
-            (await handler.HandleAsync(new GetDestinationsQuery(search, type, includeInactive), ct)).Match(Results.Ok, r => r.ToProblem()))
-            .RequirePermission(KitchenPermissions.Destinations.View);
-        kitchen.MapPost("/destinations", async (CreateDestinationCommand command, ICommandHandler<CreateDestinationCommand, Guid> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/kitchen/destinations/{id}", new { id }), r => r.ToProblem()))
-            .RequirePermission(KitchenPermissions.Destinations.Manage);
-        kitchen.MapPut("/destinations/{id:guid}", async (Guid id, UpdateDestinationRequest r, ICommandHandler<UpdateDestinationCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new UpdateDestinationCommand(id, r.Type, r.NameAr, r.Address, r.Contact), ct)).Match(Results.NoContent, p => p.ToProblem()))
-            .RequirePermission(KitchenPermissions.Destinations.Manage);
-        kitchen.MapPut("/destinations/{id:guid}/active", async (Guid id, SetActiveRequest request, ICommandHandler<SetDestinationActiveCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new SetDestinationActiveCommand(id, request.IsActive), ct)).Match(Results.NoContent, r => r.ToProblem()))
-            .RequirePermission(KitchenPermissions.Destinations.Manage);
     }
 }

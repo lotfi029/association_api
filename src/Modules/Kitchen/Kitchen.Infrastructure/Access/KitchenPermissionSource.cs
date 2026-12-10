@@ -10,7 +10,7 @@ namespace Kitchen.Infrastructure.Access;
 /// is no WBF source to cite.</summary>
 internal sealed class KitchenPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 50; // KL: − Extras.Approve (extras need no approval). Production without kitchens: − Kitchens.* (4), − Seasons.* (2), − 5 deletes (requests, with effects, closed season, season, kitchen); + Settings.View/Update. KST: − Kitchens.AssignStaff/ViewAll/OperateAll (kitchen staff removed). KPC: − MaterialRequests.Create/Reject, − MaterialReturns.Create/Cancel (gated nothing). KPW: − Plans.* (5), − Purchases.Approve. KD-3: + Purchases.Approve/Receive. // KV2-K4: + Destinations.View/Manage; KV2-K8: + MealDistributions.OverrideBatch; KV2-K9: + 15 deletes
+    public int ExpectedCount => 47; // KLF: − Destinations.View/Manage, − Masters.Delete (destinations removed; it deleted only them). KL: − Extras.Approve (extras need no approval). Production without kitchens: − Kitchens.* (4), − Seasons.* (2), − 5 deletes (requests, with effects, closed season, season, kitchen); + Settings.View/Update. KST: − Kitchens.AssignStaff/ViewAll/OperateAll (kitchen staff removed). KPC: − MaterialRequests.Create/Reject, − MaterialReturns.Create/Cancel (gated nothing). KPW: − Plans.* (5), − Purchases.Approve. KD-3: + Purchases.Approve/Receive. // KV2-K4: + Destinations.View/Manage; KV2-K8: + MealDistributions.OverrideBatch; KV2-K9: + 15 deletes
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -29,7 +29,6 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         .. DeclareStore(),
         .. DeclareCosting(),
         .. DeclareExtras(),
-        .. DeclareDestinations(),
         .. DeclarePurchases(),
         .. DeclareDeletes(),
     ];
@@ -134,12 +133,6 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         Def(KitchenPermissions.Extras.Cancel, "Extras", "Cancel", "إزالة مادة إضافية من البند", impliedBy: KitchenPermissions.Extras.View),
     ];
 
-    private static IReadOnlyList<PermissionDefinition> DeclareDestinations() =>
-    [
-        Def(KitchenPermissions.Destinations.View, "Destinations", "View", "عرض جهات التوزيع"),
-        Def(KitchenPermissions.Destinations.Manage, "Destinations", "Manage", "إدارة جهات التوزيع", impliedBy: KitchenPermissions.Destinations.View),
-    ];
-
     private static IReadOnlyList<PermissionDefinition> DeclarePurchases() =>
     [
         Def(KitchenPermissions.Purchases.Receive, "Purchases", "Receive", "استلام أمر الشراء في المطبخ", impliedBy: KitchenPermissions.Stock.View),
@@ -155,7 +148,6 @@ internal sealed class KitchenPermissionSource : IPermissionSource
         Def(KitchenPermissions.Delete.MealDistributions, "MealDistributions", "Delete", "حذف توزيعات الوجبات"),
         Def(KitchenPermissions.Delete.MealWaste, "MealWaste", "Delete", "حذف دفعات وهالك الوجبات"),
         Def(KitchenPermissions.Delete.Extras, "Extras", "Delete", "حذف المواد الإضافية"),
-        Def(KitchenPermissions.Delete.Masters, "Masters", "Delete", "حذف جهات التوزيع"),
     ];
 
     private static PermissionDefinition Def(

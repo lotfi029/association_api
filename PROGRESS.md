@@ -20493,3 +20493,15 @@ the hidden store's stock).
   inv3-webaf AF-4.1, rv3 6/10, rvf 4.4.
 - **Known break, not fixed here:** `proofs/run.mjs`'s shared fixture still posts `/api/kitchens` (410 since PNK), so the older
   `proofs` runners (rv3 and others) can't start. Pre-existing; needs a fixture rewrite.
+
+## KLF-2 — review follow-ups on PR #75 (2026-12-10)
+
+- **Retirement status persisted:** the in-memory `LastFailure` / `LastAttemptUtc` are gone; the attempt is stored on
+  `kit.ProductionSettings` (migration `KLF2StoreRetirementStatus`, 4 nullable columns) and read by the GET / POST status.
+- **Proofs (cloud, fresh DB, `kv2 pnk kl kla6 klf` all PASS):**
+  - KLF.7 — store re-activated and the default kitchen warehouse deactivated by SQL: run → 409 `KitchenStore.DefaultInactive`;
+    GET = Failed with the code, Arabic text and time; still Failed after an API restart; default re-activated → run Done,
+    store inactive, failure cleared.
+  - KLF.8 — 12 concurrent `PUT …/default` → all 204, exactly one default.
+  - KLF.9 — home 1096 days `groupBy=day`: 1096 bars; p50 16 ms, p95 30 ms, max 48 ms (15 production lines in the database —
+    a small data set).

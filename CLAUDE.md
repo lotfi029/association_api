@@ -6338,3 +6338,32 @@ never in whole batches. Runner `kv2 mcs` (4).
   `CostPerServing` (one meal), `CostPerBatch` (× batch size), `UnpricedCount` - priced through
   `LineMaterialsPlanner.PricesAsync` at the default kitchen warehouse (its rate, else the estimate); money null without
   `Kitchen.Costing.View`.
+
+## KLF (fixes from the review of KL PRs #72/#63; «جهات الصرف» removed)
+
+Owner-approved fix plan 2026-12-09 (https://claude.ai/artifact/KH45uFQbD7v2mPXRP52YFS). Branch `claude/project-thread-exlbve`
+in both repos; release API and web together. Runner `kv2 klf` (6). The shipped migrations `KLA6KitchenWarehouses` and
+`KLExtrasNoApproval` are never edited - every change is a new migration.
+
+- **Materials left on a closed line stay with it (H3)** until someone returns them with «إرجاع للمخزن» - no automatic release.
+  `LineLeftovers` is the one read (Produced / ClosedShort lines that still retain stock); the «مخازن المطبخ» tab and the line
+  card list them.
+- **A kitchen PO sent for approval is locked (M4):** its line edits and deletes → 409 `PurchaseOrder.SentForApproval`; every
+  PO line write takes the PO row first (`PurchaseOrderLock`).
+- **A line PO item (M3):** a whole number in a stock unit without fractions (400 `Supply.PurchaseItemNotWhole`); one item
+  has one price (400 `Supply.PurchaseItemPriceConflict`).
+- **The default kitchen warehouse can't be deactivated (M6):** 409 `Warehouse.KitchenDefault`, checked before the open-items
+  check. Inventory asks Kitchen through `Kitchen.Contracts.IKitchenWarehouseReader`.
+- **`KitchenWarehouseList.ResolveAsync` takes its advisory lock only inside a transaction** (a GET read has none).
+- **The store retirement can be run by hand:** `GET|POST /api/kitchen/warehouses/store-retirement[/run]`.
+- **The retirement's last attempt is stored on the `kit.ProductionSettings` row** (migration `KLF2StoreRetirementStatus`:
+  time, failure code, description, args), written in its own scope after the run with `TimeProvider`; only a real attempt
+  (the store was active) is recorded, and a success clears the failure. So the status survives a restart (proof KLF.7).
+- **Proofs KLF.7-9:** a failed retirement is stored and survives a restart (`AMS_KLF_RESTART` restarts the API under test,
+  the `AMS_LD1_RESTART` shape); concurrent «اجعله الافتراضي» leave exactly one default; the home keeps `day` for 1096 days
+  with p95 ≤ 300 ms.
+- **«جهات الصرف» are gone:** `MealDistributionMode.Destination`, `kit.DistributionDestinations`, its columns and
+  `Kitchen.Destinations.*` (removed by `Seed.KitchenDestinationsCleanupV1`, the FIX-5 rule). Routes answer 410. A meal
+  distribution goes to families, sponsors or general (`Bulk`, now «عام» in every label - the enum value stays). Migration
+  `KLFRemoveDestinations` refuses if any Destination row exists. Catalog **178**; Admin 178, KitchenManager 47, Cook 23.
+- **The home keeps the chosen grouping for any period (M1);** long charts scroll sideways on the web.

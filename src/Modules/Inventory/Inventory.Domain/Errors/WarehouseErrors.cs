@@ -8,6 +8,9 @@ internal static class WarehouseErrors
 
     /// <summary>RVF: stock never moves into or out of an inactive warehouse (WarehouseActiveRule).</summary>
     /// <summary>RVF: deactivation refused while the warehouse holds stock, open documents, lendable units or lendings.</summary>
+    public static readonly Error KitchenDefault = Error.Conflict(
+        "Warehouse.KitchenDefault", "The warehouse is the default kitchen warehouse - choose another default in the kitchen warehouses list first.");
+
     public static readonly Error HasOpenItems = Error.Conflict(
         "Warehouse.HasOpenItems", "The warehouse still holds stock, open documents, lendable units or lendings - move or close them first.");
 

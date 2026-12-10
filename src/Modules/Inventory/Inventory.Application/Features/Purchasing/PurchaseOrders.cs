@@ -254,6 +254,7 @@ internal sealed class UpdatePurchaseOrderHeaderHandler(
 {
     public async Task<Result> HandleAsync(UpdatePurchaseOrderHeaderCommand command, CancellationToken ct = default)
     {
+        await PurchaseOrderLock.LockAsync(db, command.Id, ct); // KLF (M4)
         PurchaseOrder? order = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == command.Id, ct);
         if (order is null)
         {
@@ -271,6 +272,11 @@ internal sealed class UpdatePurchaseOrderHeaderHandler(
         if (order.Status != PurchaseOrderStatus.Draft)
         {
             return Result.Failure(PurchaseOrderErrors.NotEditable);
+        }
+
+        if (order.IsKitchenRaised && order.SentForApprovalAtUtc is not null)
+        {
+            return Result.Failure(PurchaseOrderErrors.SentForApproval); // KLF (M4): finance approves what was sent
         }
 
         // FIX-1 (A7): a PO raised by the kitchen stays on its kitchen's warehouse - the kitchen's orders wait on it there.
@@ -328,6 +334,7 @@ internal sealed class AddPurchaseOrderLineHandler(InventoryDbContext db, IWareho
 {
     public async Task<Result<Guid>> HandleAsync(AddPurchaseOrderLineCommand command, CancellationToken ct = default)
     {
+        await PurchaseOrderLock.LockAsync(db, command.PurchaseOrderId, ct); // KLF (M4)
         PurchaseOrder? order = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == command.PurchaseOrderId, ct);
         if (order is null)
         {
@@ -345,6 +352,11 @@ internal sealed class AddPurchaseOrderLineHandler(InventoryDbContext db, IWareho
         if (order.Status != PurchaseOrderStatus.Draft)
         {
             return Result.Failure<Guid>(PurchaseOrderErrors.NotEditable);
+        }
+
+        if (order.IsKitchenRaised && order.SentForApprovalAtUtc is not null)
+        {
+            return Result.Failure<Guid>(PurchaseOrderErrors.SentForApproval); // KLF (M4)
         }
 
         var item = await db.Items.Where(p => p.Id == command.ProductId).Select(p => new { p.Id }).FirstOrDefaultAsync(ct);
@@ -410,6 +422,7 @@ internal sealed class UpdatePurchaseOrderLineHandler(InventoryDbContext db, IWar
 {
     public async Task<Result> HandleAsync(UpdatePurchaseOrderLineCommand command, CancellationToken ct = default)
     {
+        await PurchaseOrderLock.LockForLineAsync(db, command.LineId, ct); // KLF (M4)
         PurchaseOrderLine? line = await db.PurchaseOrderLines.FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
         if (line is null)
         {
@@ -428,6 +441,11 @@ internal sealed class UpdatePurchaseOrderLineHandler(InventoryDbContext db, IWar
         if (order.Status != PurchaseOrderStatus.Draft)
         {
             return Result.Failure(PurchaseOrderErrors.NotEditable);
+        }
+
+        if (order.IsKitchenRaised && order.SentForApprovalAtUtc is not null)
+        {
+            return Result.Failure(PurchaseOrderErrors.SentForApproval); // KLF (M4): finance approves what was sent
         }
 
         // RV3 (INV-F5): FR-UOM-002 on purchase-order lines.
@@ -460,6 +478,7 @@ internal sealed class RemovePurchaseOrderLineHandler(InventoryDbContext db, IWar
 {
     public async Task<Result> HandleAsync(RemovePurchaseOrderLineCommand command, CancellationToken ct = default)
     {
+        await PurchaseOrderLock.LockForLineAsync(db, command.LineId, ct); // KLF (M4)
         PurchaseOrderLine? line = await db.PurchaseOrderLines.FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
         if (line is null)
         {
@@ -478,6 +497,11 @@ internal sealed class RemovePurchaseOrderLineHandler(InventoryDbContext db, IWar
         if (order.Status != PurchaseOrderStatus.Draft)
         {
             return Result.Failure(PurchaseOrderErrors.NotEditable);
+        }
+
+        if (order.IsKitchenRaised && order.SentForApprovalAtUtc is not null)
+        {
+            return Result.Failure(PurchaseOrderErrors.SentForApproval); // KLF (M4): finance approves what was sent
         }
 
         db.PurchaseOrderLines.Remove(line);
@@ -505,6 +529,7 @@ internal sealed class SendPurchaseOrderHandler(
 {
     public async Task<Result> HandleAsync(SendPurchaseOrderCommand command, CancellationToken ct = default)
     {
+        await PurchaseOrderLock.LockAsync(db, command.Id, ct); // KLF (M4)
         PurchaseOrder? order = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == command.Id, ct);
         if (order is null)
         {
@@ -573,6 +598,7 @@ internal sealed class SendPurchaseOrderForApprovalHandler(
 {
     public async Task<Result> HandleAsync(SendPurchaseOrderForApprovalCommand command, CancellationToken ct = default)
     {
+        await PurchaseOrderLock.LockAsync(db, command.Id, ct); // KLF (M4)
         PurchaseOrder? order = await db.PurchaseOrders.FirstOrDefaultAsync(p => p.Id == command.Id, ct);
         if (order is null)
         {

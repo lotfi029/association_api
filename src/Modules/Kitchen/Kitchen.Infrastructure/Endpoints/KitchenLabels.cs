@@ -26,8 +26,7 @@ internal static class KitchenLabels
     private static readonly Dictionary<string, string> RecipientKind = new()
     {
         ["Beneficiaries"] = "أسر",
-        ["Bulk"] = "بالجملة",
-        ["Destination"] = "جهات",
+        ["Bulk"] = "عام", // KLF: was «بالجملة»; the Destination group was removed
         ["Sponsor"] = "كفلاء",
         ["Other"] = "أخرى",
     };
@@ -51,4 +50,6 @@ internal static class KitchenLabels
     public const string DecisionLineFinishTitle = "بند أُنتج ولم يُنهَ";
     public const string DecisionWithinHours = "خلال {0} ساعة";
     public const string DecisionLineFinishDetail = "البند {0} ({1}) قيد الإنتاج منذ {2}. هل انتهى الإنتاج؟";
+    public const string DecisionLeftoversTitle = "مواد متبقية على بند مغلق";
+    public const string DecisionLeftoversDetail = "البند {0} ما زال يحتفظ بـ {1} صنف. أرجعها للمخزن.";
 }

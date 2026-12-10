@@ -131,13 +131,6 @@ public static class KitchenPermissions
         public const string Receive = "Kitchen.Purchases.Receive";
     }
 
-    /// <summary>KV2-K4 (BRD MD-1, K6): distribution destinations - a master.</summary>
-    public static class Destinations
-    {
-        public const string View = "Kitchen.Destinations.View";
-        public const string Manage = "Kitchen.Destinations.Manage";
-    }
-
     /// <summary>KV2-K9 (BRD §19.4, D8): one delete permission per group, production without kitchens: no cascade,
     /// no "with effects" and no season / kitchen deletes - a delete is refused while anything depends on the row.</summary>
     public static class Delete
@@ -150,6 +143,5 @@ public static class KitchenPermissions
         public const string MealDistributions = "Kitchen.MealDistributions.Delete";
         public const string MealWaste = "Kitchen.MealWaste.Delete";
         public const string Extras = "Kitchen.Extras.Delete";
-        public const string Masters = "Kitchen.Masters.Delete";
     }
 }

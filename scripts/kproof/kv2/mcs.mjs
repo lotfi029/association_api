@@ -23,15 +23,20 @@ export default async function mcs(admin) {
     mealId, servings, plannedDate: addDays(1), recipeVersionId: null, sponsorSupplierId: null, fundId: w.general, warehouseId: w.main, nameAr: null,
   }).then((r) => r.id ?? r);
 
-  await s.proof('MCS.1', 'the recipe shows the cost of one meal and of one batch (the line warehouse\'s price order)', async () => {
-    const r = await api('GET', `/api/kitchen/recipe-versions/${version}`, admin);
-    const rice = r.ingredients.find((x) => x.itemId === i.rice);
-    eq(Number(rice.perServingStockQty), 0.15, 'rice per meal = 15 ÷ 100');
-    eq(r.unpricedCount, 0, 'every ingredient priced');
-    // the default kitchen warehouse may not hold these items: the expected price is whatever the read reports
-    const perMeal = r.ingredients.reduce((t, x) => t + Number(x.perServingStockQty) * Number(x.unitPrice), 0);
-    eq(Number(r.costPerServing), Math.round(perMeal * 100) / 100, 'cost per meal = Σ per-meal qty × price');
-    eq(Number(r.costPerBatch), Math.round(perMeal * 100 * 100) / 100, 'cost per batch = cost per meal × 100');
+  await s.proof('MCS.1', 'the recipe shows the cost of one meal and of one batch (the default kitchen warehouse\'s price)', async () => {
+    // KLF: price against the main warehouse (rice 30, oil 70, eggs 2): make it the default for this read, then put the old one back
+    const row = (wh) => sql1(`select "Id" from kit."KitchenWarehouses" where "WarehouseId"='${wh}'`);
+    await api('PUT', `/api/kitchen/warehouses/${row(w.main)}/default`, admin, {});
+    try {
+      const r = await api('GET', `/api/kitchen/recipe-versions/${version}`, admin);
+      const rice = r.ingredients.find((x) => x.itemId === i.rice);
+      eq(Number(rice.perServingStockQty), 0.15, 'rice per meal = 15 ÷ 100');
+      eq(r.unpricedCount, 0, 'every ingredient priced');
+      eq(Number(r.costPerServing), 6.4, 'cost per meal = 0.15 × 30 + 0.02 × 70 + 0.25 × 2');
+      eq(Number(r.costPerBatch), 640, 'cost per batch = cost per meal × 100');
+    } finally {
+      await api('PUT', `/api/kitchen/warehouses/${row(w.store)}/default`, admin, {});
+    }
   });
 
   await s.proof('MCS.2', '130 meals from a 100-meal recipe take 1.3 × the recipe (not 2 batches); eggs 32.5 round up to 33', async () => {

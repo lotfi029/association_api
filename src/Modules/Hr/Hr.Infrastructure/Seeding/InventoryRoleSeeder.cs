@@ -234,6 +234,9 @@ internal static partial class InventoryRoleSeeder
             "INV3 P3: OpeningBalances.* to the roles holding StockCounts.Submit", ct);
         await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.Inv3OpeningBalancesViewV1", "Inventory.StockCounts.View",
             ["Inventory.OpeningBalances.View"], "INV3 P3: OpeningBalances.View to the roles holding StockCounts.View", ct);
+        // KLF L5: Warehouses.OperateAll was removed at KL-A6, so on a fresh database no role holds it and this step grants nothing;
+        // InventoryManager gets both through its V1 "every Inventory permission" seed instead. On older databases the marker already
+        // ran while the name still existed. Never key a new step on a removed name.
         await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.Inv3ManagerDocumentsV1", "Inventory.Warehouses.OperateAll",
             ["Inventory.Adjustments.Approve", "Inventory.Receipts.OverReceive"],
             "INV3 P3: Adjustments.Approve and Receipts.OverReceive to the roles holding Warehouses.OperateAll", ct);
