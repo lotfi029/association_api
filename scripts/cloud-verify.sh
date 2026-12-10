@@ -4,7 +4,7 @@
 # CLOUD-0A exit checks, and the first thing every cloud API session runs. Exits non-zero on the
 # first failure; if it fails, fix the environment before writing any feature code.
 #   1. setup -> seed-users -> kproof-data, TWICE (the second pass must succeed as a no-op)
-#   2. every kproof.<role>@local logs in (200); GET /api/permissions/catalog = EXPECTED_CATALOG below (KLF: 178)
+#   2. every kproof.<role>@local logs in (200); GET /api/permissions/catalog = EXPECTED_CATALOG below (NOAPP: 168)
 #   3. role-claim counts; \dt kit.* = 31 tables (FIX-5 dropped the 6 costing tables), inv.* = 28 (rev R16)
 #   4. scripts/cloud-fresh-check.sh (scratch database bring-up, then dropped)
 #   5. scripts/format-check.sh (the format gate on a CRLF copy of the tree, untracked files included)
@@ -15,11 +15,11 @@ source "$(dirname "${BASH_SOURCE[0]}")/cloud-common.sh"
 cd "$REPO_ROOT"
 require_secret_vars
 
-EXPECTED_CATALOG=178  # KLF: -3 destination permissions. KL-A6: -3 warehouse keeper permissions. KL: -1 Kitchen.Extras.Approve. PNK: -9 kitchens/seasons/requests. KST: -3 kitchen staff permissions. KPC: -4 kitchen permissions that gated nothing. KPW: -6 (Kitchen.Plans.*, Kitchen.Purchases.Approve). KD-3: +3 kitchen purchase order approvals/receive. SPN-REMOVE: -8 old Finance sponsorship/program permissions. SPN: +9 sponsorship engine. SE-1: +5 Finance.Programs.*. FIX-I3: +1 Identity.Audit.View (Admin only). HR-REDESIGN: -16 (8 HR.Leaves.*, 4 employee files, Identity.PasswordPolicy.*/AccessPolicy.*). KV2-K9: +15 Kitchen deletes. KV2-K8: +1 Kitchen.MealDistributions.OverrideBatch. KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 OpeningBalances.* (4), Adjustments.Approve, Receipts.OverReceive. INV3 P2: +3 Inventory.ItemAttributes.*. INV2-S6: -29 old document permissions. INV2-S2 (217): +9 Inventory.StockEntries.* / StockCounts.* (S6 removes the old document permissions). LR L1: +4 Lending.View/Manage, Retirement.Request/Approve. FC A4 (release 2): +1 Inventory.Beneficiaries.Export (FC A1 release 1: 203). BS-A1: −6 (Needs); BS-A3: +2 Attachments.View/.Manage; BS-A4: +1 Inventory.Beneficiaries.Delete; FAM-A2: +2 Members.Health, Restructure
+EXPECTED_CATALOG=168  # NOAPP: -10 Approve permissions (approval steps removed). KLF: -3 destination permissions. KL-A6: -3 warehouse keeper permissions. KL: -1 Kitchen.Extras.Approve. PNK: -9 kitchens/seasons/requests. KST: -3 kitchen staff permissions. KPC: -4 kitchen permissions that gated nothing. KPW: -6 (Kitchen.Plans.*, Kitchen.Purchases.Approve). KD-3: +3 kitchen purchase order approvals/receive. SPN-REMOVE: -8 old Finance sponsorship/program permissions. SPN: +9 sponsorship engine. SE-1: +5 Finance.Programs.*. FIX-I3: +1 Identity.Audit.View (Admin only). HR-REDESIGN: -16 (8 HR.Leaves.*, 4 employee files, Identity.PasswordPolicy.*/AccessPolicy.*). KV2-K9: +15 Kitchen deletes. KV2-K8: +1 Kitchen.MealDistributions.OverrideBatch. KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 OpeningBalances.* (4), Adjustments.Approve, Receipts.OverReceive. INV3 P2: +3 Inventory.ItemAttributes.*. INV2-S6: -29 old document permissions. INV2-S2 (217): +9 Inventory.StockEntries.* / StockCounts.* (S6 removes the old document permissions). LR L1: +4 Lending.View/Manage, Retirement.Request/Approve. FC A4 (release 2): +1 Inventory.Beneficiaries.Export (FC A1 release 1: 203). BS-A1: −6 (Needs); BS-A3: +2 Attachments.View/.Manage; BS-A4: +1 Inventory.Beneficiaries.Delete; FAM-A2: +2 Members.Health, Restructure
 declare -A EXPECTED_CLAIMS=(
-  [Admin]=178 [Storekeeper]=22 [InventoryManager]=70 [KitchenManager]=47
+  [Admin]=168 [Storekeeper]=22 [InventoryManager]=67 [KitchenManager]=47
   [Cook]=23 [HR]=15 [Manager]=1 [Employee]=0
-  [FinanceManager]=42 [Accountant]=24 [LoansOfficer]=3
+  [FinanceManager]=35 [Accountant]=24 [LoansOfficer]=3
 )
 EXPECTED_KIT_TABLES=29  # PNK: kitchens/seasons/requests removed. KV2-K2: the rebuilt kitchen (plan §C.2)
 EXPECTED_INV_TABLES=29  # INV3 P3: the ERD set (engine, 5 documents in StockDocuments, Attachments merged). INV3 P2: -3 (Products, ProductCategories, ProductStockLevels) Items, ItemGroups, ItemReorderLevels replace them, +6 new masters; P3 replaces the engine, P7 = 29. INV2: +5 (S1: StockEntries, StockEntryItems, StockCounts, StockCountItems, Attachments), -15 to inv_legacy (S5). LR L1: 38

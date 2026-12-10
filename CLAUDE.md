@@ -6367,3 +6367,34 @@ in both repos; release API and web together. Runner `kv2 klf` (6). The shipped m
   distribution goes to families, sponsors or general (`Bulk`, now «عام» in every label - the enum value stays). Migration
   `KLFRemoveDestinations` refuses if any Destination row exists. Catalog **178**; Admin 178, KitchenManager 47, Cook 23.
 - **The home keeps the chosen grouping for any period (M1);** long charts scroll sideways on the web.
+
+## NOAPP (no approval engine anywhere)
+
+Owner decision 2026-12-10 (plan rev. 2, https://claude.ai/artifact/Q8crH25ZpEraUjDhritkMD). Branch `claude/project-thread-smpxen`
+in both repos; **release API and web together**. Probe: `node scripts/kproof/noapp/probe.mjs` (catalog, the 410 routes, a
+one-step Finance post). **Every approve / reject / maker-checker text above (D-FIN-12, O3, KD-3, KPW-7, KX/KXF approval,
+SPN needs / costs / payments / orders, retirement approval, the adjustment threshold) is history.**
+
+- **Every record still starts as Draft; whoever may do a thing finishes it in one action.** No second approver, no reject, no
+  "different person" rule anywhere. Statuses are unchanged (no rename, no migration of data): a record already waiting in an
+  approval status keeps it and gets the finishing action. Nothing moves automatically.
+- **Business rules stay:** a production line starts only with its ingredients; balance, period-lock and stock checks; the
+  two-step transfer receive; the SPN fund check at execute; cancel and reverse; BR-007.
+- **The finishing actions:** Finance transactions, entries and reconciliations - `submit` posts; payroll posts in one step;
+  a loan is created Draft and `POST /loans/{id}/activate` runs it (an opening loan too). Purchase orders - `send` is one step
+  (Manage). Retirement - `approve` needs only `Retirement.Request`. Adjustments - no threshold (`AdjustmentApprovalThreshold`
+  retired in `SettingKeys.Unused`). SPN - need `submit` = «تفعيل» (also applies proposed costs), cost `/apply` and
+  `/withdraw`, payment `/confirm`, order `execute` from Prepared (or an old Approved). Kitchen - `POST
+  /production-lines/{id}/activate`; a meal distribution is dispatched straight from Draft.
+- **Removed routes answer 410 `Approval.RouteGone` with `replacedBy`** (`BuildingBlocks.Web.Results.ApprovalGone`); never map
+  an approve / reject / pending route again.
+- **Permissions:** the 10 Approve names (Finance Transactions / Entries / Reconciliation / Loans, Inventory
+  PurchaseOrders.FinanceApprove / Adjustments.Approve / Retirement.Approve, Beneficiaries SponsorNeeds / SponsorPayments /
+  SponsorOrders.Approve) were deleted from role claims, user claims and overrides by `Seed.ApprovalsCleanupV1`
+  (`ApprovalsCleanupSeeder`, the FIX-5 rule). Catalog **168**; Admin 168, FinanceManager 35, InventoryManager 67 (counts in
+  `lib.mjs`, `cloud-verify.sh`, `cloud-fresh-check.sh`, `deploy/migrate/expect.env`).
+- **Migration `NOAPPRetirementDecider`** drops `CK_RetirementRequests_Decider` (the requester may decide his own request).
+- **Error codes kept declared but no longer raised** (`PurchaseOrder.SameApprover`, the self-approval codes): their resx
+  entries stay.
+- **Follow-up, recorded:** the older proof runners (≈ 55 files: fin3, fin7, rv5, spn2, spn3, kx, l4l5, …) still call the removed
+  approve / reject routes and now get 410; they must be ported to the one-step actions or listed in `RETIRED_PROOFS`.
