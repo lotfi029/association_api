@@ -1,8 +1,10 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Outbox;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Persistence;
 using BuildingBlocks.Validation;
+using Finance.Contracts.Events;
 using Finance.Contracts.Funds;
 using FluentValidation;
 using Inventory.Contracts;
@@ -73,7 +75,8 @@ internal sealed class UpdateProductionLineValidator : AbstractValidator<UpdatePr
 
 /// <summary>A Draft line: servings, date and recipe version.</summary>
 internal sealed class UpdateProductionLineHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IFundDirectory funds, IWarehouseDirectory warehouses) : ICommandHandler<UpdateProductionLineCommand>
+    KitchenDbContext db, IKitchenContext kitchenContext, IFundDirectory funds, IWarehouseDirectory warehouses, TimeProvider time)
+    : ICommandHandler<UpdateProductionLineCommand>
 {
     public async Task<Result> HandleAsync(UpdateProductionLineCommand command, CancellationToken ct = default)
     {
@@ -100,10 +103,23 @@ internal sealed class UpdateProductionLineHandler(
                 return sources;
             }
 
+            Guid? oldFundId = line.FundId;
             Result set = line.SetFundAndWarehouse(command.FundId, command.WarehouseId);
             if (set.IsFailure)
             {
                 return set;
+            }
+
+            // INT-2: the line's other costs are paid from its fund - their expenses follow a new fund (Finance moves a
+            // Draft and flags a submitted one).
+            if (line.FundId is Guid newFundId && newFundId != oldFundId)
+            {
+                List<Kitchen.Domain.Lines.LineOtherCost> costs = await db.LineOtherCosts.Where(c => c.LineId == line.Id && c.RemovedAtUtc == null).ToListAsync(ct);
+                foreach (Kitchen.Domain.Lines.LineOtherCost cost in costs)
+                {
+                    db.Outbox().Enqueue(new KitchenOtherCostChanged(
+                        Guid.CreateVersion7(), time.GetUtcNow(), cost.Id, cost.ExpenseId, line.Number, cost.NameAr, cost.Total, cost.Note, newFundId));
+                }
             }
         }
 

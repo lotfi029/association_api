@@ -77,11 +77,26 @@ internal sealed class KitchenOtherCostChangedHandler(FinanceDbContext db) : IInt
             return;
         }
 
+        // INT-2: the line moved to another fund - a Draft follows it, anything later is flagged for a person.
+        Fund? newFund = @event.FundId is Guid fundId && fundId != doc.FundId
+            ? await db.Funds.FirstOrDefaultAsync(f => f.Id == fundId, ct)
+            : null;
         if (doc.Status == TransactionStatus.Draft)
         {
             doc.UpdateKitchenCostDraft(
                 Math.Clamp(@event.Amount, 0.01m, FinancialTransaction.MaxAmount), @event.CostNameAr, @event.RequestNumber,
                 KitchenCostText.Notes(@event.RequestNumber, @event.CostNameAr, @event.Notes)).ThrowIfFailed();
+            if (newFund is not null)
+            {
+                doc.MoveKitchenCostDraftToFund(newFund.Id, newFund.Kind).ThrowIfFailed();
+            }
+        }
+        else if (newFund is not null)
+        {
+            if (doc.NeedsReviewReason?.Contains(FundMovedReason, StringComparison.Ordinal) != true)
+            {
+                doc.FlagNeedsReview(FundMovedReason).ThrowIfFailed();
+            }
         }
         else
         {
@@ -91,6 +106,8 @@ internal sealed class KitchenOtherCostChangedHandler(FinanceDbContext db) : IInt
         await db.SaveChangesAsync(ct);
     }
 #pragma warning restore AMS0002
+
+    private const string FundMovedReason = "نُقل بند الإنتاج إلى صندوق آخر بعد إرسال المصروف - راجِع الصندوق";
 }
 
 /// <summary>KOC: the kitchen removed a cost (or deleted its request). A Draft or Pending expense is cancelled by the system
@@ -98,8 +115,8 @@ internal sealed class KitchenOtherCostChangedHandler(FinanceDbContext db) : IInt
 /// reverses it); a Rejected or Cancelled one, or none, needs nothing. Idempotent. <b>AMS0002-exempt, per-method</b>.</summary>
 internal sealed class KitchenOtherCostRemovedHandler(FinanceDbContext db, TimeProvider timeProvider) : IIntegrationEventHandler<KitchenOtherCostRemoved>
 {
-    public const string CancelReason = "أُزيلت التكلفة من طلب الإنتاج";
-    private const string ApprovedReason = "أُزيلت التكلفة من طلب الإنتاج بعد اعتماد المصروف - راجِع وعكِس إن لزم";
+    public const string CancelReason = "أُزيلت التكلفة من بند الإنتاج";
+    private const string ApprovedReason = "أُزيلت التكلفة من بند الإنتاج بعد اعتماد المصروف - راجِع وعكِس إن لزم";
 
 #pragma warning disable AMS0002 // system-authored reaction to a Kitchen event - see KitchenOtherCostRecordedHandler
     public async Task HandleAsync(KitchenOtherCostRemoved @event, CancellationToken ct)
@@ -132,7 +149,7 @@ internal sealed class KitchenOtherCostRemovedHandler(FinanceDbContext db, TimePr
 internal static class KitchenCostText
 {
     public static string Notes(string requestNumber, string name, string? note) =>
-        string.IsNullOrWhiteSpace(note) ? $"تكلفة أخرى «{name}» - طلب الإنتاج {requestNumber}" : $"تكلفة أخرى «{name}» - طلب الإنتاج {requestNumber}: {note}";
+        string.IsNullOrWhiteSpace(note) ? $"تكلفة أخرى «{name}» - بند الإنتاج {requestNumber}" : $"تكلفة أخرى «{name}» - بند الإنتاج {requestNumber}: {note}";
 
     public static Task LockAsync(FinanceDbContext db, Guid id, CancellationToken ct) =>
         db.Database.SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM fin.\"FinancialTransactions\" WHERE \"Id\" = {id} FOR UPDATE").ToListAsync(ct);

@@ -82,6 +82,10 @@ internal sealed class FinancialTransaction : Entity, IAuditable
 
     /// <summary>KOC: the kitchen «تكلفة أخرى» this system expense pays (its id is the cost's pre-assigned expense id).</summary>
     public Guid? SourceKitchenCostId { get; private set; }
+
+    /// <summary>INT-1: the sponsorship payment (Income) or cash order (Expense) in the Beneficiaries <c>spn</c> engine this
+    /// system document records. Amount, fund and parties stay as the sponsorship set them (<see cref="IsSponsorshipDocument"/>).</summary>
+    public Guid? SourceSponsorshipDocumentId { get; private set; }
     public Guid? ProductionOrderId { get; private set; }
     public Guid? ReconciliationId { get; private set; }
     public Guid? ReversesTransactionId { get; private set; }
@@ -240,6 +244,89 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     }
 
     public bool IsKitchenCost => SourceKitchenCostId is not null;
+
+    /// <summary>INT-1: the Draft income (a confirmed sponsor payment) or expense (an executed cash order) a sponsorship
+    /// sends to its fund. No account yet - the accountant picks it and submits; the amount and the fund stay as the
+    /// sponsorship set them. <paramref name="amount"/> is capped by the caller and must be positive.</summary>
+    public static Result<FinancialTransaction> NewSponsorshipDraft(
+        TransactionType type, string number, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? categoryId,
+        Guid sourceSponsorshipDocumentId, Guid? sourceSupplierId, Guid? payeeSupplierId, Guid? payeeFamilyId, string? partyText,
+        string reference, string? notes, string? needsReviewReason)
+    {
+        if (type is not (TransactionType.Income or TransactionType.Expense))
+        {
+            return DomainErrors.ValueInvalid;
+        }
+
+        if (sourceSponsorshipDocumentId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        if (amount <= 0)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        Result<FinancialTransaction> created = Base(number, type, date, amount, fundId, fundKind, createdBy: null);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        FinancialTransaction t = created.Value!;
+        t.IsSystemGenerated = true;
+        t.CategoryId = categoryId;
+        t.SourceSponsorshipDocumentId = sourceSponsorshipDocumentId;
+        if (type == TransactionType.Income)
+        {
+            t.SourceSupplierId = sourceSupplierId;
+            t.SourceText = partyText;
+        }
+        else
+        {
+            t.PayeeSupplierId = payeeSupplierId;
+            t.PayeeFamilyId = payeeFamilyId;
+            t.PayeeText = partyText;
+        }
+
+        t.Reference = reference;
+        t.Notes = notes;
+        if (needsReviewReason is not null)
+        {
+            t.NeedsReview = true;
+            t.NeedsReviewReason = needsReviewReason;
+        }
+
+        return t.Created(TransactionStatus.Draft, employeeId: null);
+    }
+
+    public bool IsSponsorshipDocument => SourceSponsorshipDocumentId is not null;
+
+    /// <summary>INT-2: the production line moved to another fund while this kitchen cost's expense is still a Draft - the
+    /// expense follows it; the account (of the old fund) is cleared for the accountant to pick again.</summary>
+    public Result MoveKitchenCostDraftToFund(Guid fundId, FundKind fundKind)
+    {
+        Result draft = EnsureDraft();
+        if (draft.IsFailure)
+        {
+            return draft.Error;
+        }
+
+        if (!IsKitchenCost || fundId == Guid.Empty)
+        {
+            return DomainErrors.ValueInvalid;
+        }
+
+        if (FundId != fundId)
+        {
+            FundId = fundId;
+            FundKind = fundKind;
+            AccountId = null;
+        }
+
+        return Result.Success();
+    }
 
     /// <summary>KOC: the kitchen changed its cost while the expense is still a Draft - amount and texts follow it.</summary>
     public Result UpdateKitchenCostDraft(decimal amount, string payeeText, string reference, string? notes)

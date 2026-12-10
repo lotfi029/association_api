@@ -4,9 +4,11 @@ using Beneficiaries.Domain.Sponsorships;
 using Beneficiaries.Infrastructure;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Outbox;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Persistence;
 using BuildingBlocks.Validation;
+using Finance.Contracts.Events;
 using Finance.Contracts.Funds;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -141,6 +143,16 @@ internal sealed class DecideSpnPaymentHandler(BeneficiariesDbContext db, ICurren
 
         SpnRules.Record(db, SpnSubject.Payment, payment.Id, payment.SponsorshipId, null, command.Approve ? "approved" : "rejected",
             command.Approve ? $"أُكّدت الدفعة {payment.Number}" : $"رُفضت الدفعة {payment.Number}: {command.Note?.Trim()}", employee, timeProvider);
+        if (command.Approve)
+        {
+            // INT-1: the confirmed money reaches Finance as a Draft income (account chosen there).
+            string sponsorshipNumber = await db.Sponsorships.Where(s => s.Id == payment.SponsorshipId)
+                .Select(s => s.Number).FirstAsync(ct);
+            db.Outbox().Enqueue(new SponsorPaymentConfirmed(Guid.CreateVersion7(), timeProvider.GetUtcNow(), payment.Id,
+                payment.Number, payment.SponsorshipId, sponsorshipNumber, payment.FundId, payment.SupplierId, payment.Amount,
+                payment.PaidOn, payment.Reference));
+        }
+
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

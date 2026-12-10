@@ -17,6 +17,9 @@ internal static class TransactionErrors
 
     /// <summary>KOC: an expense paying a kitchen «تكلفة أخرى» keeps the kitchen's amount, kitchen and season and stays on the
     /// Kitchen fund - the amount is changed in the kitchen.</summary>
+    public static readonly Error SponsorshipDocumentLocked = Error.Conflict(
+        "Finance.SponsorshipDocumentLocked", "This document records a sponsorship payment or order: its amount and fund come from the sponsorship.");
+
     public static readonly Error KitchenCostLocked = Error.Conflict(
         "Finance.KitchenCostLocked", "This expense pays a kitchen cost: its amount, kitchen and season come from the kitchen, and it stays on the Kitchen fund.");
 

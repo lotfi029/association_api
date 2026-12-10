@@ -9,6 +9,7 @@ using BuildingBlocks.Pagination;
 using BuildingBlocks.Persistence;
 using BuildingBlocks.Validation;
 using BuildingBlocks.Web.Files;
+using Finance.Contracts.Events;
 using Finance.Contracts.Funds;
 using FluentValidation;
 using Inventory.Contracts;
@@ -319,6 +320,18 @@ internal sealed class ExecuteSpnOrderHandler(BeneficiariesDbContext db, ICurrent
         if (executed.IsFailure)
         {
             return executed;
+        }
+
+        if (order.Kind == OrderKind.Cash)
+        {
+            // INT-1: the cash paid out reaches Finance as a Draft expense on the same fund (account chosen there).
+            List<OrderLine> live = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id && l.IsLiveLine).ToListAsync(ct);
+            List<Guid?> families = [.. live.Select(l => l.FamilyId).Distinct()];
+            List<Guid?> recipients = [.. live.Select(l => l.RecipientSupplierId).Distinct()];
+            string sponsorshipNumber = await db.Sponsorships.Where(s => s.Id == order.SponsorshipId).Select(s => s.Number).FirstAsync(ct);
+            db.Outbox().Enqueue(new SponsorOrderExecuted(Guid.CreateVersion7(), timeProvider.GetUtcNow(), order.Id, order.Number,
+                order.SponsorshipId, sponsorshipNumber, order.FundId, order.Total, OrganizationCalendar.Today(timeProvider),
+                families.Count == 1 ? families[0] : null, recipients.Count == 1 ? recipients[0] : null, live.Count));
         }
 
         SpnRules.Record(db, SpnSubject.Order, order.Id, order.SponsorshipId, null, "executed", $"نُفّذ أمر الصرف {order.Number}", employee, timeProvider);

@@ -131,6 +131,9 @@ internal sealed class TransactionCategory : Entity, IAuditable
         /// <summary>«كفالات» - income, any fund (D-FIN-16).</summary>
         public const string Sponsorships = "SPONSOR";
 
+        /// <summary>INT-1: «صرف كفالات» - expense, any fund: a sponsorship's executed cash order.</summary>
+        public const string SponsorshipPayouts = "SPONSOR-OUT";
+
         /// <summary>«مشتريات المطبخ» - expense, Kitchen fund (D-FIN-20).</summary>
         public const string KitchenPurchases = "KITCHEN-PURCH";
 

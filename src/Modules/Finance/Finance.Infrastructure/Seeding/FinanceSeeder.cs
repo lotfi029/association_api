@@ -38,6 +38,7 @@ internal static class FinanceSeeder
         (string Code, string NameAr, CategoryDirection Direction, CategoryAppliesTo AppliesTo, bool IsSystem, CategoryKind Kind)[] categories =
         [
             (TransactionCategory.SystemCodes.Sponsorships, "كفالات", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.SponsorshipPayouts, "صرف كفالات", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
             (TransactionCategory.SystemCodes.KitchenPurchases, "مشتريات المطبخ", CategoryDirection.Expense, CategoryAppliesTo.Kitchen, true, CategoryKind.Normal),
             (TransactionCategory.SystemCodes.KitchenOperating, "تكاليف تشغيل المطبخ", CategoryDirection.Expense, CategoryAppliesTo.Kitchen, true, CategoryKind.Normal),
             (TransactionCategory.SystemCodes.StorePurchases, "مشتريات المخزن", CategoryDirection.Expense, CategoryAppliesTo.General, true, CategoryKind.Normal),

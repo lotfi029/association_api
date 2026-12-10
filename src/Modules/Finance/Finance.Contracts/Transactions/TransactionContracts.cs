@@ -35,7 +35,8 @@ public sealed record TransactionDetail(
     Guid? CreatedBy, string? CreatedByNameAr, DateTime CreatedAtUtc, Guid? SubmittedBy, DateTime? SubmittedAtUtc,
     Guid? ApprovedBy, string? ApprovedByNameAr, DateTime? ApprovedAtUtc, Guid? RejectedBy, DateTime? RejectedAtUtc, string? RejectReason,
     Guid? CancelledBy, DateTime? CancelledAtUtc, string? CancelReason,
-    Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? SettlesEntryId = null, Guid? PayrollPostingId = null);
+    Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? SettlesEntryId = null, Guid? PayrollPostingId = null,
+    string? LockedBy = null);
 
 /// <summary>Filters (plan §3): all optional; <see cref="Type"/>/<see cref="Status"/> by name (an unknown one is a 400).
 /// <see cref="From"/>/<see cref="To"/> bound the document date, inclusive.</summary>

@@ -34,6 +34,7 @@ internal static class TransactionRules
     public static readonly string[] ReservedCodes =
     [
         TransactionCategory.SystemCodes.Sponsorships,
+        TransactionCategory.SystemCodes.SponsorshipPayouts,
         TransactionCategory.SystemCodes.ReconciliationGain,
         TransactionCategory.SystemCodes.ReconciliationLoss,
         TransactionCategory.SystemCodes.WriteOff,

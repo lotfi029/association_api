@@ -25,20 +25,19 @@ export default async function klf(admin) {
   const { items: i, meals: m } = w;
 
   let line, poId;
-  await s.proof('KLF.1', 'M4: a kitchen PO sent for approval can no longer be edited (409 PurchaseOrder.SentForApproval)', async () => {
+  await s.proof('KLF.1', 'M4, NOAPP: a kitchen PO once sent can no longer be edited (409)', async () => {
     line = await newLine(admin, m.riceChicken.id, 20, { fundId: w.general, warehouseId: w.empty });
-    await api('POST', `/api/kitchen/production-lines/${line}/approve`, admin, {});
+    await api('POST', `/api/kitchen/production-lines/${line}/activate`, admin, {});
     poId = (await api('POST', `/api/kitchen/production-lines/${line}/purchase-order`, admin, {})).purchaseOrderId;
     for (let k = 0; k < 40 && sql1(`select count(*) from inv."PurchaseOrders" where "Id"='${poId}'`) === '0'; k++) await wait(500);
-    await api('PUT', `/api/inventory/purchase-orders/${poId}/send-for-approval`, admin, {}, [204]);
+    await api('PUT', `/api/inventory/purchase-orders/${poId}/send`, admin, {}, [200, 204]);
     const d = await api('GET', `/api/inventory/purchase-orders/${poId}`, admin);
     const l = d.lines[0];
-    await expectError('PUT', `/api/inventory/purchase-orders/lines/${l.id}`, admin, { lineId: l.id, quantity: Number(l.quantity) + 1, notes: null }, 409, 'PurchaseOrder.SentForApproval');
-    await expectError('DELETE', `/api/inventory/purchase-orders/lines/${l.id}`, admin, undefined, 409, 'PurchaseOrder.SentForApproval');
+    await api('PUT', `/api/inventory/purchase-orders/lines/${l.id}`, admin, { lineId: l.id, quantity: Number(l.quantity) + 1, notes: null }, [409]);
+    await api('DELETE', `/api/inventory/purchase-orders/lines/${l.id}`, admin, undefined, [409]);
   });
 
   await s.proof('KLF.2', 'H3: a line finished with fewer servings keeps its materials until «إرجاع للمخزن»', async () => {
-    await api('PUT', `/api/inventory/purchase-orders/${poId}/send`, admin, {}, [200, 204]);
     const d = await api('GET', `/api/inventory/purchase-orders/${poId}`, admin);
     await api('POST', `/api/kitchen/purchase-orders/${poId}/receive`, admin, {
       lines: d.lines.map((x) => ({ purchaseOrderLineId: x.id, qty: Number(x.quantity), rate: 10, updatePrice: false })), notes: 'KPROOF KLF',
@@ -62,7 +61,7 @@ export default async function klf(admin) {
     const pc = await unit(admin, 'حبة', 'pc', false);
     const egg = await plainItem(admin, `KPROOF KLF بيض ${w.t}`, await group(admin, 'مواد غذائية'), pc);
     const l2 = await newLine(admin, m.lentilSoup.id, 5, { fundId: w.general, warehouseId: w.empty });
-    await api('POST', `/api/kitchen/production-lines/${l2}/approve`, admin, {});
+    await api('POST', `/api/kitchen/production-lines/${l2}/activate`, admin, {});
     const body = (items) => ({ lineIds: null, destinationWarehouseId: null, fundId: null, supplierId: null, purchaseOrderId: null, requestedDeliveryDate: null, items, notes: null, sendForApproval: false });
     await expectError('POST', `/api/kitchen/production-lines/${l2}/purchase-order`, admin,
       body([{ itemId: egg, quantity: 1.5, uomId: null, unitPrice: null, lineId: null }]), 400, 'Supply.PurchaseItemNotWhole');
@@ -77,7 +76,7 @@ export default async function klf(admin) {
 
   await s.proof('KLF.5', 'L4: an extra larger than the warehouse holds puts a Ready line back to «بانتظار المواد»', async () => {
     const l3 = await newLine(admin, m.lentilSoup.id, 5, { fundId: w.general, warehouseId: w.main });
-    await api('POST', `/api/kitchen/production-lines/${l3}/approve`, admin, {});
+    await api('POST', `/api/kitchen/production-lines/${l3}/activate`, admin, {});
     eq(await status(admin, l3), 'Ready', 'ready from the main warehouse');
     await api('POST', '/api/kitchen/extras', admin, {
       lineId: l3, itemId: i.lentils, quantity: 5000, kind: 'OutsideRecipe', reasonCategory: 'Other', reasonText: 'KPROOF KLF', charge: 'Production',
@@ -85,12 +84,12 @@ export default async function klf(admin) {
     eq(await status(admin, l3), 'AwaitingMaterials', 'waiting for the extra');
   });
 
-  await s.proof('KLF.6', '«جهات الصرف» are gone: the route answers 410, the permissions and the table are removed (catalog 178)', async () => {
+  await s.proof('KLF.6', '«جهات الصرف» are gone: the route answers 410, the permissions and the table are removed (catalog 168 since NOAPP)', async () => {
     await api('GET', '/api/kitchen/destinations', admin, undefined, [410]);
     const cat = await api('GET', '/api/permissions/catalog', admin);
     const names = (cat.items ?? cat).flatMap((g) => g.permissions ? g.permissions.map((p) => p.permission ?? p.name) : [g.permission ?? g.name]);
     ok(!names.some((n) => n.startsWith('Kitchen.Destinations.')), 'no Kitchen.Destinations.* permission');
-    eq(names.length, 178, 'catalog');
+    eq(names.length, 168, 'catalog');
     eq(sql1(`select count(*) from information_schema.tables where table_schema='kit' and table_name='DistributionDestinations'`), '0', 'table dropped');
     eq(sql1(`select count(*) from hr."AspNetRoleClaims" where "ClaimValue" like 'Kitchen.Destinations.%'`), '0', 'no role claim left');
   });
