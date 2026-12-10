@@ -238,13 +238,13 @@ internal static partial class InventoryRoleSeeder
         // InventoryManager gets both through its V1 "every Inventory permission" seed instead. On older databases the marker already
         // ran while the name still existed. Never key a new step on a removed name.
         await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.Inv3ManagerDocumentsV1", "Inventory.Warehouses.OperateAll",
-            ["Inventory.Adjustments.Approve", "Inventory.Receipts.OverReceive"],
+            ["Inventory.Receipts.OverReceive"], // APPROVALS-REMOVED: Adjustments.Approve is gone
             "INV3 P3: Adjustments.Approve and Receipts.OverReceive to the roles holding Warehouses.OperateAll", ct);
         // SPN: the sponsorship engine («الكفالات»). The roles that edit beneficiaries run it day to day: they view, manage,
         // approve need costs, record payments, prepare orders, export and edit its settings. Payment and order approval go
         // to FinanceManager (FinanceRoleSeeder's Seed.FinanceRolesV5), never here.
         await GrantToHoldersOnceAsync(db, roleManager, registry, timeProvider, logger, "Seed.SponsorEngineV1", "Inventory.Beneficiaries.Update",
-            ["Beneficiaries.Sponsorships.View", "Beneficiaries.Sponsorships.Manage", "Beneficiaries.SponsorNeeds.Approve",
+            ["Beneficiaries.Sponsorships.View", "Beneficiaries.Sponsorships.Manage",
              "Beneficiaries.SponsorPayments.Record", "Beneficiaries.SponsorOrders.Prepare", "Beneficiaries.Sponsorships.Export",
              "Beneficiaries.Sponsorships.Settings"],
             "SPN: the sponsorship engine to the roles holding Beneficiaries.Update", ct);
@@ -538,7 +538,7 @@ internal static partial class InventoryRoleSeeder
         {
             await RoleClaimSeeder.SeedRoleAsync(
                 db, roleManager,
-                ["Inventory.Lending.View", "Inventory.Lending.Manage", "Inventory.Retirement.Request", "Inventory.Retirement.Approve"],
+                ["Inventory.Lending.View", "Inventory.Lending.Manage", "Inventory.Retirement.Request"],
                 InventoryRoleNames.InventoryManager, registry, ct);
         }
 
@@ -971,7 +971,6 @@ internal static partial class InventoryRoleSeeder
     /// cross-warehouse write grant is for.</summary>
     private static IEnumerable<string> InventoryManagerPermissions(IPermissionRegistry registry) =>
         registry.All
-            .Where(p => p.Module == "Inventory" && p.Permission != "Inventory.Warehouses.AssignKeeper"
-                && p.Permission != "Inventory.PurchaseOrders.FinanceApprove") // KD-3: the finance approval is the FinanceManager's
+            .Where(p => p.Module == "Inventory" && p.Permission != "Inventory.Warehouses.AssignKeeper")
             .Select(p => p.Permission);
 }

@@ -57,13 +57,12 @@ internal static class DocumentPosting
 
         bool twoStep = doc.DocType == DocType.StockTransfer
             && await db.Warehouses.AnyAsync(w => w.Id == doc.TargetWarehouseId && w.RequireReceiving, ct);
-        decimal threshold = doc.DocType == DocType.StockAdjustment
-            ? await InventorySettingsReader.GetDecimalAsync(db, Domain.SettingKeys.AdjustmentApprovalThreshold, 0m, ct)
-            : 0m;
+        // APPROVALS-REMOVED (2026-12-10): no adjustment threshold, no second confirmer - the creator submits it.
+        const decimal threshold = 0m;
 
         PlanContext context = new(
             doc.DocType, doc.IsReturn, doc.ReceiptKind, doc.SourceWarehouseId, doc.TargetWarehouseId, twoStep, stage,
-            items, balances, history, returnSources, dispatchRates, threshold, s.User.HasPermission(InventoryPermissions.Adjustments.Approve));
+            items, balances, history, returnSources, dispatchRates, threshold, true);
         List<PlanLine> planLines = [.. lines.Select(l => new PlanLine(
             l.Id, l.ItemId, l.Qty, fractions.GetValueOrDefault(l.UomId, true), l.ConversionFactor, l.StockQty,
             doc.DocType == DocType.StockAdjustment && doc.ExternalRefType != KitchenDocs.MealsInRef ? null : l.Rate, l.SystemQty, l.CountedQty,

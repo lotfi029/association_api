@@ -307,65 +307,38 @@ internal sealed class SubmitSpnNeedHandler(BeneficiariesDbContext db, ICurrentUs
             return SponsorErrors.NeedNoCost;
         }
 
+        // APPROVALS-REMOVED: «تفعيل» - Draft (or a need still waiting from before) is approved in one step by whoever manages it;
+        // its proposed costs apply with it.
         Guid employee = SpnRules.Employee(currentUser);
-        Result submitted = need.Submit(employee);
-        if (submitted.IsFailure)
+        if (need.Status == SponsorNeedStatus.Draft)
         {
-            return submitted.Error;
-        }
-
-        SpnRules.Record(db, SpnSubject.Need, need.Id, null, need.FamilyId, "submitted", "أُرسل للاعتماد", employee, timeProvider, need.RecipientSupplierId);
-        SponsorEngineSettings settings = await SpnRules.SettingsAsync(db, ct);
-        if (settings.ApprovalLimit > 0 && proposed.All(c => c.Amount <= settings.ApprovalLimit))
-        {
-            DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-            need.Approve(employee, now);
-            foreach (NeedCost cost in proposed)
+            Result submitted = need.Submit(employee);
+            if (submitted.IsFailure)
             {
-                cost.Decide(true, employee, "اعتماد تلقائي (ضمن حد الاعتماد)", now);
+                return submitted.Error;
             }
-
-            SpnRules.Record(db, SpnSubject.Need, need.Id, null, need.FamilyId, "approved", "اعتُمد تلقائيًا (ضمن حد الاعتماد)", employee, timeProvider, need.RecipientSupplierId);
-        }
-
-        await db.SaveChangesAsync(ct);
-        return need.Status.ToString();
-    }
-}
-
-internal sealed class ApproveSpnNeedHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
-    : ICommandHandler<ApproveSpnNeedCommand>
-{
-    public async Task<Result> HandleAsync(ApproveSpnNeedCommand command, CancellationToken ct)
-    {
-        await SpnRules.LockAsync(db, "SponsorNeeds", [command.Id], ct);
-        SponsorNeed? need = await db.SponsorNeeds.FirstOrDefaultAsync(n => n.Id == command.Id, ct);
-        if (need is null)
-        {
-            return SponsorErrors.NeedNotFound;
-        }
-
-        if (need.Status != SponsorNeedStatus.PendingApproval)
-        {
-            return SponsorErrors.NeedNotPending;
-        }
-
-        Guid employee = SpnRules.Employee(currentUser);
-        if (need.CreatedBy == employee || need.SubmittedBy == employee)
-        {
-            return SponsorErrors.SelfApproval;
         }
 
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
-        need.Approve(employee, now);
-        foreach (NeedCost cost in await db.NeedCosts.Where(c => c.NeedId == need.Id && c.Status == ChangeStatus.Proposed).ToListAsync(ct))
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
+        Result approved = need.Approve(employee, now);
+        if (approved.IsFailure)
         {
-            cost.Decide(true, employee, command.Note, now);
+            return approved.Error;
         }
 
-        SpnRules.Record(db, SpnSubject.Need, need.Id, null, need.FamilyId, "approved", command.Note ?? "اعتُمد الاحتياج", employee, timeProvider, need.RecipientSupplierId);
+        foreach (NeedCost cost in proposed)
+        {
+            Result applied = cost.Apply(employee, today, now);
+            if (applied.IsFailure)
+            {
+                return applied.Error;
+            }
+        }
+
+        SpnRules.Record(db, SpnSubject.Need, need.Id, null, need.FamilyId, "approved", "فُعّل الاحتياج", employee, timeProvider, need.RecipientSupplierId);
         await db.SaveChangesAsync(ct);
-        return Result.Success();
+        return need.Status.ToString();
     }
 }
 
@@ -375,7 +348,7 @@ internal sealed class ReturnSpnNeedValidator : AbstractValidator<ReturnSpnNeedCo
         RuleFor(x => x.Reason).NotEmpty().WithMessage("السبب مطلوب.").MaximumLength(500).WithMessage("السبب 500 حرف على الأكثر.");
 }
 
-/// <summary>Back to Draft: the approver rejecting it, or the person who submitted it withdrawing it.</summary>
+/// <summary>Back to Draft: a need still waiting from before the approvals were removed (Sponsorships.Manage).</summary>
 internal sealed class ReturnSpnNeedHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<ReturnSpnNeedCommand>
 {
@@ -389,11 +362,6 @@ internal sealed class ReturnSpnNeedHandler(BeneficiariesDbContext db, ICurrentUs
         }
 
         Guid employee = SpnRules.Employee(currentUser);
-        if (need.SubmittedBy != employee && !currentUser.HasPermission(BeneficiariesPermissions.SponsorNeeds.Approve))
-        {
-            return SponsorErrors.NeedNotFound;
-        }
-
         Result returned = need.ReturnToDraft();
         if (returned.IsFailure)
         {
@@ -528,25 +496,19 @@ internal sealed class DecideSpnCostHandler(BeneficiariesDbContext db, ICurrentUs
             return SponsorErrors.CostNotProposed;
         }
 
+        // APPROVALS-REMOVED: whoever manages the need applies (or withdraws) a proposed cost; a date already past applies from today.
         Guid employee = SpnRules.Employee(currentUser);
-        if (cost.ProposedBy == employee)
-        {
-            return SponsorErrors.SelfApproval;
-        }
-
-        if (command.Approve && cost.EffectiveFrom < OrganizationCalendar.Today(timeProvider))
-        {
-            return SponsorErrors.DateInPast; // approved too late: dues already passed stay at their price - propose again
-        }
-
-        Result decided = cost.Decide(command.Approve, employee, command.Note, timeProvider.GetUtcNow().UtcDateTime);
+        DateTime nowUtc = timeProvider.GetUtcNow().UtcDateTime;
+        Result decided = command.Approve
+            ? cost.Apply(employee, OrganizationCalendar.Today(timeProvider), nowUtc)
+            : cost.Decide(false, employee, command.Note, nowUtc);
         if (decided.IsFailure)
         {
             return decided;
         }
 
         SpnRules.Record(db, SpnSubject.Need, need.Id, null, need.FamilyId, command.Approve ? "cost-approved" : "cost-rejected",
-            (command.Approve ? "اعتُمد تغيير التكلفة" : "رُفض تغيير التكلفة") + (string.IsNullOrWhiteSpace(command.Note) ? "" : $": {command.Note.Trim()}"),
+            (command.Approve ? "طُبّق تغيير التكلفة" : "سُحب تغيير التكلفة") + (string.IsNullOrWhiteSpace(command.Note) ? "" : $": {command.Note.Trim()}"),
             employee, timeProvider, need.RecipientSupplierId);
         await db.SaveChangesAsync(ct);
         return Result.Success();
@@ -642,10 +604,9 @@ internal sealed class GetSpnNeedHandler(
             .Where(e => e.Subject == SpnSubject.Need && e.SubjectId == need.Id
                 || e.Subject == SpnSubject.Assignment && assignments.Select(a => a.Id).Contains(e.SubjectId))
             .OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.Id).Take(200).ToListAsync(ct);
-        Guid employee = SpnRules.Employee(currentUser);
+        // APPROVALS-REMOVED: a need still waiting from before is finished («تفعيل») by whoever manages needs.
         bool canApprove = need.Status == SponsorNeedStatus.PendingApproval
-            && currentUser.HasPermission(BeneficiariesPermissions.SponsorNeeds.Approve)
-            && need.CreatedBy != employee && need.SubmittedBy != employee;
+            && currentUser.HasPermission(BeneficiariesPermissions.Sponsorships.Manage);
         bool hidden = summary.TitleAr == SpnReads.HiddenTitle && need.TitleAr != SpnReads.HiddenTitle;
         return new SpnNeedDetail(
             summary, need.NeedLineId, need.PriceSource.ToString(), hidden ? null : need.Notes, need.CreatedBy, need.SubmittedBy, need.ApprovedBy,
@@ -675,21 +636,20 @@ internal sealed class GetSpnPendingHandler(
         ILookup<Guid, NeedCost> submittedCosts = (await db.NeedCosts.AsNoTracking()
             .Where(c => submittedIds.Contains(c.NeedId) && c.Status == ChangeStatus.Proposed && c.Kind == NeedCostKind.Cost).ToListAsync(ct)).ToLookup(c => c.NeedId);
         HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(needLines, currentUser, all, ct);
-        Guid employee = SpnRules.Employee(currentUser);
-        bool approver = currentUser.HasPermission(BeneficiariesPermissions.SponsorNeeds.Approve);
+        bool approver = currentUser.HasPermission(BeneficiariesPermissions.Sponsorships.Manage);
         string Title(SponsorNeed n) => hidden.Contains(n.Id) ? SpnReads.HiddenTitle : n.TitleAr;
 
         List<SpnPendingItem> items = [.. submitted.Select(n => new SpnPendingItem(
             n.Id, n.Number, recipients.Label(n.FamilyId, n.RecipientSupplierId), Title(n), null, null,
             submittedCosts[n.Id].FirstOrDefault()?.Amount, n.DueDate, null, n.SubmittedBy ?? n.CreatedBy, n.UpdatedAtUtc ?? n.CreatedAtUtc,
-            approver && n.CreatedBy != employee && n.SubmittedBy != employee, recipients.Of(n.FamilyId, n.RecipientSupplierId)))];
+            approver, recipients.Of(n.FamilyId, n.RecipientSupplierId)))];
         var needOf = changedNeeds.ToDictionary(n => n.Id);
         items.AddRange(changes.Select(c =>
         {
             SponsorNeed n = needOf[c.NeedId];
             return new SpnPendingItem(
                 n.Id, n.Number, recipients.Label(n.FamilyId, n.RecipientSupplierId), Title(n), c.Id, c.Kind.ToString(), c.Amount,
-                c.EffectiveFrom, c.Reason, c.ProposedBy, c.ProposedAtUtc, approver && c.ProposedBy != employee,
+                c.EffectiveFrom, c.Reason, c.ProposedBy, c.ProposedAtUtc, approver,
                 recipients.Of(n.FamilyId, n.RecipientSupplierId));
         }));
         return items;

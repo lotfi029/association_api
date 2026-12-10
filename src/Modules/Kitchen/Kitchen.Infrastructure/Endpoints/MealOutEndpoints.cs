@@ -38,9 +38,8 @@ internal sealed class MealOutEndpoints : IEndpoint
         k.MapPost("/meal-distributions", async (CreateMealDistributionCommand command, ICommandHandler<CreateMealDistributionCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/kitchen/meal-distributions/{id}", new { id }), r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.MealDistributions.Create);
-        k.MapPost("/meal-distributions/{id:guid}/approve", async (Guid id, ICommandHandler<ApproveMealDistributionCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new ApproveMealDistributionCommand(id), ct)).Match(Results.NoContent, r => r.ToProblem()))
-            .RequirePermission(KitchenPermissions.MealDistributions.Confirm);
+        // NOAPP: a Draft distribution is dispatched («صرف») in one step; an older Approved one too.
+        ApprovalGone.Map(k, "/meal-distributions/{id:guid}/approve", "POST /api/kitchen/meal-distributions/{id}/dispatch");
         k.MapPost("/meal-distributions/{id:guid}/dispatch", async (Guid id, ICommandHandler<DispatchMealDistributionCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new DispatchMealDistributionCommand(id), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.MealDistributions.Confirm);

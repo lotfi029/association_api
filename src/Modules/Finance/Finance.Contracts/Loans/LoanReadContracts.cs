@@ -91,7 +91,7 @@ public sealed record RecordLoanCollectionCommand(Guid Id, DateOnly Date, decimal
 
 public sealed record LoanCollectionResult(Guid TransactionId, string Number, bool NeedsReview, LoanCollectionPreview Preview);
 
-/// <summary>D-R2-13: «تمت المراجعة» - clears the loan review flag of a collection (Loans.Approve).</summary>
+/// <summary>D-R2-13: «تمت المراجعة» - clears the loan review flag of a collection (Loans.Manage).</summary>
 public sealed record ReviewLoanCollectionCommand(Guid TransactionId) : ICommand;
 
 /// <summary>SR-5.14: a contact with the borrower. <see cref="Reason"/>: <c>Overdue</c>, <c>DueThisMonth</c>,

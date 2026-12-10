@@ -72,20 +72,10 @@ internal sealed class MealDistribution : Entity, IAuditable
         return Result.Success();
     }
 
-    public Result Approve()
-    {
-        if (Status != MealDistributionStatus.Draft)
-        {
-            return MealDistributionErrors.NotDraft;
-        }
-
-        Status = MealDistributionStatus.Approved;
-        return Result.Success();
-    }
-
     public Result Dispatch(DateTime nowUtc)
     {
-        if (Status != MealDistributionStatus.Approved)
+        // NOAPP: no approval step - a Draft is dispatched directly; one Approved before the change still can be.
+        if (Status is not (MealDistributionStatus.Draft or MealDistributionStatus.Approved))
         {
             return MealDistributionErrors.InvalidTransition;
         }

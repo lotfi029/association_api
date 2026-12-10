@@ -1,4 +1,4 @@
-using Beneficiaries.Contracts;
+﻿using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using Finance.Application.Features.Loans;
@@ -17,11 +17,11 @@ using Suppliers.Contracts;
 namespace Finance.Application.Features.Transactions;
 
 /// <summary>
-/// Finance.Transactions.Submit. Draft → PendingApproval, after every rule again (plan §2 Submit): a complete document (a
-/// system draft needs its account and an amount now), active account and fund, a category that fits, a date not in the
-/// future, and for money going out (an expense, a transfer) the FR-17 early warning:
-/// <c>amount ≤ balance − Σ other pending outflows of that account</c> (reversals included, R3) → else 409
-/// <c>Finance.InsufficientBalance</c>. The document row is locked first.
+/// Finance.Transactions.Submit - «ترحيل» (NOAPP, owner 2026-12-10: no approval step). Draft → Approved in one call: every
+/// rule again (a complete document, active account and fund, a category that fits, a date not in the future, the FR-17
+/// early warning for money going out), then the one posting path, <see cref="TransactionApproval"/> (locks, period lock,
+/// balance, ledger). A document still PendingApproval from before the change is posted by the same call. The document
+/// row is locked first.
 /// </summary>
 internal sealed class SubmitTransactionHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
@@ -37,6 +37,14 @@ internal sealed class SubmitTransactionHandler(
             return Result.Failure(TransactionErrors.NotFound);
         }
 
+        var caller = Guid.Parse(currentUser.UserId!);
+        DateTime nowUtc = timeProvider.GetUtcNow().UtcDateTime;
+        if (doc.Status == TransactionStatus.PendingApproval)
+        {
+            // A document that waited for approval before NOAPP: its submit checks ran then; post it now.
+            return await PostAsync(doc, caller, nowUtc, ct);
+        }
+
         if (doc.Status != TransactionStatus.Draft)
         {
             return Result.Failure(TransactionErrors.InvalidTransition);
@@ -47,6 +55,14 @@ internal sealed class SubmitTransactionHandler(
         if (doc.Amount <= 0)
         {
             return Result.Failure(TransactionErrors.AmountRequired);
+        }
+
+        if (doc.Type is TransactionType.Reversal or TransactionType.Adjustment)
+        {
+            // A reversal mirrors an approved document (its checks are ReversalRules' and the posting's own); an
+            // adjustment is the reconciliation's. Neither has an income/expense rule set - post it.
+            Result moved = doc.Submit(caller, nowUtc);
+            return moved.IsFailure ? moved : await PostAsync(doc, caller, nowUtc, ct);
         }
 
         Guid outflowAccount;
@@ -95,67 +111,26 @@ internal sealed class SubmitTransactionHandler(
             }
         }
 
-        Result submitResult = doc.Submit(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime);
+        Result submitResult = doc.Submit(caller, nowUtc);
         if (submitResult.IsFailure)
         {
             return submitResult.Error;
         }
 
-        await db.SaveChangesAsync(ct);
-        return Result.Success();
+        return await PostAsync(doc, caller, nowUtc, ct);
     }
-}
 
-/// <summary>Finance.Transactions.Approve. Every document type, one path: <see cref="TransactionApproval"/>.</summary>
-internal sealed class ApproveTransactionHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider)
-    : ICommandHandler<ApproveTransactionCommand>
-{
-    public async Task<Result> HandleAsync(ApproveTransactionCommand command, CancellationToken ct = default)
+    private async Task<Result> PostAsync(FinancialTransaction doc, Guid caller, DateTime nowUtc, CancellationToken ct)
     {
-        // Lock, scope, status, self-approval, account lock, period lock and posting are all TransactionApproval's (R2/R4/S1).
-        Result<FinancialTransaction> approved = await TransactionApproval.ApproveAsync(
-            db, fundContext, command.Id, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, ct);
-        if (approved.IsFailure)
+        // The row is already locked (above): the owned document skips the second lock; scope, status, loan / entry
+        // locks, account lock, period lock and posting are TransactionApproval's (R2/R4/S1).
+        Result<FinancialTransaction> posted = await TransactionApproval.ApproveAsync(
+            db, fundContext, doc.Id, caller, nowUtc, ct, ownedDocument: doc);
+        if (posted.IsFailure)
         {
-            return approved;
+            return posted;
         }
 
-        await db.SaveChangesAsync(ct);
-        return Result.Success();
-    }
-}
-
-internal sealed class RejectTransactionValidator : AbstractValidator<RejectTransactionCommand>
-{
-    public RejectTransactionValidator() => RuleFor(c => c.Reason).NotEmpty().WithMessage("سبب الرفض مطلوب.").MaximumLength(500);
-}
-
-/// <summary>Finance.Transactions.Approve (approve + reject, plan §4). PendingApproval → Rejected (final), with a reason.
-/// Nothing is posted. The document row is locked first (R2).</summary>
-internal sealed class RejectTransactionHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider)
-    : ICommandHandler<RejectTransactionCommand>
-{
-    public async Task<Result> HandleAsync(RejectTransactionCommand command, CancellationToken ct = default)
-    {
-        await TransactionLock.LockAsync(db, command.Id, ct);
-        FinancialTransaction? doc = await db.FinancialTransactions.ApplyFundScope(fundContext).FirstOrDefaultAsync(t => t.Id == command.Id, ct);
-        if (doc is null || !fundContext.CanAccess(doc.FundId) || doc.ToFundId is Guid toFund && !fundContext.CanAccess(toFund))
-        {
-            return Result.Failure(TransactionErrors.NotFound);
-        }
-
-        if (doc.Status != TransactionStatus.PendingApproval)
-        {
-            return Result.Failure(TransactionErrors.InvalidTransition);
-        }
-
-        Result rejectResult = doc.Reject(Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, command.Reason.Trim());
-        if (rejectResult.IsFailure)
-        {
-            return rejectResult.Error;
-        }
-
-        await LoanLedger.ReturnPayoutAsync(db, fundContext, doc, ct);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -168,7 +143,7 @@ internal sealed class CancelTransactionValidator : AbstractValidator<CancelTrans
 
 /// <summary>
 /// Finance.Transactions.Cancel. Draft or PendingApproval → Cancelled (plan §2): by the creator, or by a
-/// <c>Transactions.Approve</c> holder; a system-generated draft by any <c>Transactions.Create</c> holder, with a reason (400
+/// <c>Transactions.Submit</c> holder (NOAPP: the one who posts may also drop it); a system-generated draft by any <c>Transactions.Create</c> holder, with a reason (400
 /// <c>Finance.ReasonRequired</c> without one). Anyone else: 403 <c>Finance.NotCreator</c>. The document row is locked first.
 /// A transfer needs BOTH funds in scope (FIN-FIX-1 C3) - the same 404 check as Approve and Reject; seeing it from one side
 /// is not enough to act on it.
@@ -192,7 +167,7 @@ internal sealed class CancelTransactionHandler(FinanceDbContext db, IFundContext
 
         var caller = Guid.Parse(currentUser.UserId!);
         bool isCreator = doc.CreatedBy == caller;
-        bool isApprover = currentUser.HasPermission(FinancePermissions.Transactions.Approve);
+        bool isApprover = currentUser.HasPermission(FinancePermissions.Transactions.Submit);
         bool systemDraftByCreator = doc.IsSystemGenerated && currentUser.HasPermission(FinancePermissions.Transactions.Create);
         if (!isCreator && !isApprover && !systemDraftByCreator)
         {

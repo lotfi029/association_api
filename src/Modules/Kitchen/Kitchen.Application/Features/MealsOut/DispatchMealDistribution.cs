@@ -14,7 +14,7 @@ using SharedKernel;
 namespace Kitchen.Application.Features.MealsOut;
 
 /// <summary>
-/// KV2-K8 (BRD MD-6, MD-7, MB-5, MB-6): dispatch an Approved distribution - every line is allocated FEFO over the kitchen's
+/// KV2-K8 (BRD MD-6, MD-7, MB-5, MB-6): NOAPP: dispatch a Draft (or an older Approved) distribution in one step («صرف») - every line is allocated FEFO over the kitchen's
 /// unexpired batches of its meal (<see cref="MealBatchAllocator"/>, one snapshot shared by every line so two lines never count the
 /// same servings twice), or from its override batch (same meal and kitchen, not expired, enough servings). All or nothing: any line
 /// short → 409 <c>MealDistribution.InsufficientStock</c> naming the meals. The batches are locked <c>FOR UPDATE</c> (id order) before

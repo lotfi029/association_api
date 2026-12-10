@@ -276,8 +276,8 @@ internal static class LoanOpeningRules
 
 /// <summary>
 /// Finance.Loans.Setup. R2-FIX-1 (I-1) «قرض قائم»: a loan that existed before go-live is entered once - the register's
-/// checks (borrower, product, project, dates, the concurrent rule D-R2-6), then the opening figures. It is created Active
-/// (AwaitingApproval when concurrent - approved straight to Active) with <c>IsOpeningBalance</c>, the schedule from the
+/// checks (borrower, product, project, dates, the concurrent rule D-R2-6), then the opening figures. It is created in
+/// AwaitingApproval («مسودة») and «تفعيل» makes it Active, with <c>IsOpeningBalance</c>, the schedule from the
 /// execution date and the collected-so-far laid oldest first as opening allocations. No document and no ledger row: the
 /// loan fund's cash already reflects the past payout and collections. From then on its collections are normal documents.
 /// </summary>
@@ -434,8 +434,8 @@ internal sealed class UpdateLoanHandler(FinanceDbContext db, IFundContext fundCo
     }
 }
 
-/// <summary>Finance.Loans.Approve. D-R2-6: AwaitingApproval → Draft. With <c>Finance.RequireDifferentApprover</c> on, the
-/// person who registered the loan cannot approve it (409 <c>Loan.SelfApproval</c>, A3). The loan row is locked first.</summary>
+/// <summary>Finance.Loans.Manage or Setup. «تفعيل»: AwaitingApproval → Draft (an opening loan → Active), one step by whoever
+/// may manage loans (approvals removed, 2026-12-10). The loan row is locked first.</summary>
 internal sealed class ApproveConcurrentLoanHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<ApproveConcurrentLoanCommand>
 {
@@ -453,11 +453,6 @@ internal sealed class ApproveConcurrentLoanHandler(FinanceDbContext db, IFundCon
         }
 
         var approver = Guid.Parse(currentUser.UserId!);
-        if (state.Loan.CreatedBy == approver && await FinanceSettingsReader.GetBoolAsync(db, FinanceSettingKeys.RequireDifferentApprover, false, ct))
-        {
-            return Result.Failure(LoanErrors.SelfApproval);
-        }
-
         Result approveConcurrentResult = state.Loan.ApproveConcurrent(approver, timeProvider.GetUtcNow().UtcDateTime);
         if (approveConcurrentResult.IsFailure)
         {
@@ -591,12 +586,15 @@ internal sealed class RequestLoanPayoutHandler(
             return requestPayoutResult.Error;
         }
 
+        // Approvals removed (2026-12-10): the payout posts at once - the loan is PayoutPending with this document, so
+        // TransactionApproval's loan check passes and the loan becomes Active in the same transaction.
         await db.SaveChangesAsync(ct);
-        return created;
+        Result posted = await LoanDocuments.PostAsync(db, fundContext, currentUser, timeProvider, created.Value!.TransactionId, ct);
+        return posted.IsFailure ? Result.Failure<LoanDocumentResult>(posted.Error) : created;
     }
 }
 
-/// <summary>The loan's money documents - a payout Expense or a collection Income - created PendingApproval after every v1
+/// <summary>The loan's money documents - a payout Expense or a collection Income - created (then posted by the caller) after every v1
 /// money rule (TransactionRules with the system category allowed), the account in the loan's fund, and (an Expense) the
 /// submit balance reservation. The creator is the recorder.</summary>
 internal static class LoanDocuments
@@ -695,5 +693,28 @@ internal static class LoanDocuments
 
         db.FinancialTransactions.Add(doc);
         return Result.Success(new LoanDocumentResult(doc.Id, doc.Number));
+    }
+
+    /// <summary>Posts a loan document the caller just created and saved (approvals removed, 2026-12-10): the one posting path,
+    /// <c>TransactionApproval</c>, with the owned document (no second document lock), then save.</summary>
+    public static async Task<Result> PostAsync(
+        FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider, Guid transactionId, CancellationToken ct)
+    {
+        FinancialTransaction doc = db.FinancialTransactions.Local.First(t => t.Id == transactionId);
+        Result inScope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, doc.FundId, ct);
+        if (inScope.IsFailure)
+        {
+            return inScope;
+        }
+
+        Result<FinancialTransaction> posted = await TransactionApproval.ApproveAsync(
+            db, fundContext, doc.Id, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, ct, ownedDocument: doc);
+        if (posted.IsFailure)
+        {
+            return posted;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
     }
 }

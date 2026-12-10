@@ -72,10 +72,8 @@ public sealed record SpnNeedRequest(SpnNeedInput Need, SpnCostInput? Cost, SpnCo
 /// <summary>Draft only. A cost given replaces the draft's proposed row of that kind.</summary>
 public sealed record UpdateSpnNeedCommand(Guid Id, SpnNeedInput Need, SpnCostInput? Cost, SpnCostInput? CashAlternative) : ICommand;
 
-/// <summary>Answers the need's status after submit: <c>Approved</c> when the approval limit covered it.</summary>
+/// <summary>Activates the need («تفعيل»): answers its new status, <c>Approved</c>.</summary>
 public sealed record SubmitSpnNeedCommand(Guid Id) : ICommand<string>;
-
-public sealed record ApproveSpnNeedCommand(Guid Id, string? Note) : ICommand;
 
 public sealed record ReturnSpnNeedCommand(Guid Id, string Reason) : ICommand;
 
@@ -270,8 +268,6 @@ public sealed record GetSpnDueQuery(Guid? SponsorshipId, Guid? FundId, DateOnly?
 public sealed record SpnDuePick(Guid AssignmentId, DateOnly Day);
 
 public sealed record CreateSpnOrderCommand(Guid SponsorshipId, string Kind, IReadOnlyList<SpnDuePick> Rows, string? Notes) : ICommand<Guid>;
-
-public sealed record ApproveSpnOrderCommand(Guid Id) : ICommand;
 
 public sealed record ExecuteSpnOrderCommand(Guid Id) : ICommand;
 

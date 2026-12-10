@@ -19,8 +19,8 @@ using SharedKernel;
 namespace Finance.Infrastructure.Endpoints;
 
 /// <summary>Rev. 2 L5: simple entries under <c>/api/finance/entries</c>. Reads need <c>Finance.Entries.View</c>; writing
-/// a draft <c>Entries.Create</c> or <c>Entries.Free</c> (the handler requires Free for E5/E6, 403); approving and rejecting
-/// <c>Entries.Approve</c>. The loan write-off request (<c>Finance.Loans.WriteOff</c>) is <c>POST /api/finance/loans/{id}/write-off</c>.</summary>
+/// a draft <c>Entries.Create</c> or <c>Entries.Free</c> (the handler requires Free for E5/E6, 403); «ترحيل» (submit) posts a draft in one step (NOAPP); a loan's write-off is posted by
+/// <c>Loans.Manage</c>. The loan write-off request (<c>Finance.Loans.WriteOff</c>) is <c>POST /api/finance/loans/{id}/write-off</c>.</summary>
 internal sealed class EntryEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
@@ -58,19 +58,14 @@ internal sealed class EntryEndpoints : IEndpoint
 
         g.MapPost("/{id:guid}/submit", async (Guid id, ICommandHandler<SubmitEntryCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new SubmitEntryCommand(id), ct)).Match(Results.NoContent, r => r.ToProblem()))
-            .RequireAnyPermission(write);
+            .RequireAnyPermission([.. write, FinancePermissions.Loans.Manage]);
 
-        g.MapPost("/{id:guid}/approve", async (Guid id, ICommandHandler<ApproveEntryCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new ApproveEntryCommand(id), ct)).Match(Results.NoContent, r => r.ToProblem()))
-            .RequirePermission(FinancePermissions.Entries.Approve);
-
-        g.MapPost("/{id:guid}/reject", async (Guid id, ReasonRequest request, ICommandHandler<RejectEntryCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new RejectEntryCommand(id, request.Reason), ct)).Match(Results.NoContent, r => r.ToProblem()))
-            .RequirePermission(FinancePermissions.Entries.Approve);
+        ApprovalGone.Map(g, "/{id:guid}/approve", "POST /api/finance/entries/{id}/submit");
+        ApprovalGone.Map(g, "/{id:guid}/reject", "POST /api/finance/entries/{id}/cancel");
 
         g.MapPost("/{id:guid}/cancel", async (Guid id, ICommandHandler<CancelEntryCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new CancelEntryCommand(id), ct)).Match(Results.NoContent, r => r.ToProblem()))
-            .RequireAnyPermission([.. write, FinancePermissions.Entries.Approve]);
+            .RequireAnyPermission([.. write, FinancePermissions.Loans.Manage]);
 
         g.MapPost("/{id:guid}/reverse", async (Guid id, ReasonRequest request, ICommandHandler<ReverseEntryCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new ReverseEntryCommand(id, request.Reason), ct)).Match(mid => Results.Created($"/api/finance/entries/{mid}", new { id = mid }), r => r.ToProblem()))

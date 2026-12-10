@@ -43,13 +43,8 @@ public sealed record UpdatePurchaseOrderLineCommand(Guid LineId, decimal Quantit
 
 public sealed record RemovePurchaseOrderLineCommand(Guid LineId) : ICommand;
 
-/// <summary>Draft → Sent; a supplier is required (400 <c>PurchaseOrder.SupplierRequired</c>).</summary>
+/// <summary>Draft → Sent in one step (PurchaseOrders.Manage, or the kitchen for its own order).</summary>
 public sealed record SendPurchaseOrderCommand(Guid Id) : ICommand;
-
-/// <summary>KL-A3 (Q4): the kitchen sends its Draft order to finance («إرسال للاعتماد»). Kitchen-raised Drafts only (409
-/// <c>PurchaseOrder.NotKitchenDraft</c>); a second call is a no-op. Until then finance can't send it (409
-/// <c>PurchaseOrder.NotSentForApproval</c>).</summary>
-public sealed record SendPurchaseOrderForApprovalCommand(Guid Id) : ICommand;
 
 /// <summary>Draft/Sent with a reason; a PO with receipts → 409 <c>PurchaseOrder.HasReceipts</c>.</summary>
 public sealed record CancelPurchaseOrderCommand(Guid Id, string Reason) : ICommand;

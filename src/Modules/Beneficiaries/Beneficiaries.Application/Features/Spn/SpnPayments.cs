@@ -114,7 +114,7 @@ internal sealed class RecordSpnPaymentHandler(BeneficiariesDbContext db, ICurren
     }
 }
 
-/// <summary>Approve or reject a Pending payment - never by the person who recorded it. Approved = in the fund balance.</summary>
+/// <summary>APPROVALS-REMOVED: «تأكيد» a Pending payment in one action (SponsorPayments.Record). Approved = in the fund balance.</summary>
 internal sealed class DecideSpnPaymentHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<DecideSpnPaymentCommand>
 {
@@ -133,11 +133,6 @@ internal sealed class DecideSpnPaymentHandler(BeneficiariesDbContext db, ICurren
         }
 
         Guid employee = SpnRules.Employee(currentUser);
-        if (employee == payment.RecordedBy)
-        {
-            return SponsorErrors.SelfApproval;
-        }
-
         Result decided = payment.Decide(command.Approve, employee, command.Note, timeProvider.GetUtcNow().UtcDateTime);
         if (decided.IsFailure)
         {
@@ -145,7 +140,7 @@ internal sealed class DecideSpnPaymentHandler(BeneficiariesDbContext db, ICurren
         }
 
         SpnRules.Record(db, SpnSubject.Payment, payment.Id, payment.SponsorshipId, null, command.Approve ? "approved" : "rejected",
-            command.Approve ? $"اعتُمدت الدفعة {payment.Number}" : $"رُفضت الدفعة {payment.Number}: {command.Note?.Trim()}", employee, timeProvider);
+            command.Approve ? $"أُكّدت الدفعة {payment.Number}" : $"رُفضت الدفعة {payment.Number}: {command.Note?.Trim()}", employee, timeProvider);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
@@ -245,8 +240,7 @@ internal static class SpnPaymentReads
             .Select(s => new { s.Id, s.Number, s.NameAr }).ToDictionaryAsync(s => s.Id, ct);
         var names = (await suppliers.GetAsync([.. rows.Select(p => p.SupplierId).Distinct()], ct)).ToDictionary(s => s.Id, s => s.NameAr);
         var fundNames = (await funds.GetAsync([.. rows.Select(p => p.FundId).Distinct()], ct)).ToDictionary(f => f.Id, f => f.NameAr);
-        bool approver = currentUser.HasPermission(BeneficiariesPermissions.SponsorPayments.Approve);
-        Guid? me = Guid.TryParse(currentUser.UserId, out Guid id) ? id : null;
+        bool approver = currentUser.HasPermission(BeneficiariesPermissions.SponsorPayments.Record);
         return [.. rows.Select(p =>
         {
             var sps = sponsorships.GetValueOrDefault(p.SponsorshipId);
@@ -254,7 +248,7 @@ internal static class SpnPaymentReads
                 p.Id, p.Number, p.SponsorshipId, sps?.Number ?? "—", sps?.NameAr ?? "—", p.MemberId, p.SupplierId, names.GetValueOrDefault(p.SupplierId),
                 p.FundId, fundNames.GetValueOrDefault(p.FundId), p.Amount, p.PaidOn, p.Status.ToString(), p.Reference, p.Notes, p.RecordedBy,
                 p.CreatedAtUtc, p.DecidedBy, p.DecidedAtUtc, p.DecisionNote,
-                approver && p.Status == SponsorPaymentStatus.Pending && p.RecordedBy != me);
+                approver && p.Status == SponsorPaymentStatus.Pending);
         })];
     }
 }

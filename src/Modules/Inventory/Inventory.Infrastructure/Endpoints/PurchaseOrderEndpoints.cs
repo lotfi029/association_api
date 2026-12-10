@@ -28,14 +28,14 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
             Result<IReadOnlyList<PurchaseOrderSummary>> result = await handler.HandleAsync(
                 new GetPurchaseOrdersQuery(status, warehouseId, kind, supplierId, source, page, pageSize, awaitsFinance), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
-        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, InventoryPermissions.PurchaseOrders.FinanceApprove, KitchenPermissions.Purchases.Receive, KitchenPermissions.MaterialRequests.Submit);
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, KitchenPermissions.Purchases.Receive, KitchenPermissions.MaterialRequests.Submit);
 
         orders.MapGet("/{id:guid}", async (
             Guid id, IQueryHandler<GetPurchaseOrderQuery, PurchaseOrderDetail> handler, CancellationToken ct) =>
         {
             Result<PurchaseOrderDetail> result = await handler.HandleAsync(new GetPurchaseOrderQuery(id), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, InventoryPermissions.PurchaseOrders.FinanceApprove, KitchenPermissions.Purchases.Receive, KitchenPermissions.MaterialRequests.Submit);
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, KitchenPermissions.Purchases.Receive, KitchenPermissions.MaterialRequests.Submit);
 
         orders.MapPost("/", async (
             CreatePurchaseOrderCommand command, ICommandHandler<CreatePurchaseOrderCommand, Guid> handler, CancellationToken ct) =>
@@ -72,32 +72,19 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.Manage, KitchenPermissions.MaterialRequests.Submit); // KL-A3: the kitchen edits its unsent drafts
 
-        // KL-A3 (Q4): the kitchen sends its own draft to finance; until then finance can't send it.
-        orders.MapPut("/{id:guid}/send-for-approval", async (
-            Guid id, ICommandHandler<SendPurchaseOrderForApprovalCommand> handler, CancellationToken ct) =>
-        {
-            Result result = await handler.HandleAsync(new SendPurchaseOrderForApprovalCommand(id), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.Manage, KitchenPermissions.MaterialRequests.Submit);
+        // APPROVALS-REMOVED: no separate hand-over to finance - the order is sent in one step.
+        ApprovalGone.Map(orders, "/{id:guid}/send-for-approval", "PUT /api/inventory/purchase-orders/{id}/send");
 
         orders.MapPut("/{id:guid}/send", async (
             Guid id, ICommandHandler<SendPurchaseOrderCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new SendPurchaseOrderCommand(id), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.PurchaseOrders.FinanceApprove); // KPW: every send is the finance approval
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.Manage, KitchenPermissions.MaterialRequests.Submit); // APPROVALS-REMOVED: one step by whoever edits the order
 
-        // KPW (owner decision 4): there is no kitchen approval any more - every order is sent by finance («اعتماد وإرسال»).
-        orders.MapPost("/{id:guid}/kitchen-approve", () => Results.Json(
-            new
-            {
-                type = "https://tools.ietf.org/html/rfc9110#section-15.5.11",
-                title = "PurchaseOrder.RouteGone",
-                status = StatusCodes.Status410Gone,
-                detail = "أُزيل اعتماد المطبخ - يعتمد المدير المالي الأمر ويرسله.",
-                replacedBy = "PUT /api/inventory/purchase-orders/{id}/send",
-            },
-            statusCode: StatusCodes.Status410Gone)).RequireAuthorization().ExcludeFromDescription();
+        // KPW: there is no kitchen approval any more.
+        orders.MapPost("/{id:guid}/kitchen-approve", () => ApprovalGone.Result("PUT /api/inventory/purchase-orders/{id}/send"))
+            .RequireAuthorization().ExcludeFromDescription();
 
         orders.MapPut("/{id:guid}/cancel", async (
             Guid id, CancelRequest request, ICommandHandler<CancelPurchaseOrderCommand> handler, CancellationToken ct) =>

@@ -21,9 +21,7 @@ public sealed record UpdateEntryCommand(Guid Id, EntryInput Entry) : ICommand;
 
 public sealed record SubmitEntryCommand(Guid Id) : ICommand;
 
-public sealed record ApproveEntryCommand(Guid Id) : ICommand;
 
-public sealed record RejectEntryCommand(Guid Id, string Reason) : ICommand;
 
 public sealed record CancelEntryCommand(Guid Id) : ICommand;
 

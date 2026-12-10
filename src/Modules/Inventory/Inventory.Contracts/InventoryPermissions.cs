@@ -90,12 +90,6 @@ public static class InventoryPermissions
         public const string Cancel = "Inventory.OpeningBalances.Cancel";
     }
 
-    /// <summary>INV3 P3: an adjustment above Inventory.AdjustmentApprovalThreshold needs this (WORKFLOWS §10).</summary>
-    public static class Adjustments
-    {
-        public const string Approve = "Inventory.Adjustments.Approve";
-    }
-
     /// <summary>INV3 P3: receiving more than a purchase order's remaining quantity (WORKFLOWS §7).</summary>
     public static class Receipts
     {
@@ -135,21 +129,16 @@ public static class InventoryPermissions
         public const string Manage = "Inventory.Lending.Manage";
     }
 
-    /// <summary>LR (plan §6, D3): retirement «التكهين» needs an approval by someone other than the requester.</summary>
+    /// <summary>LR: retirement «التكهين». APPROVALS-REMOVED: the requester finishes it in one step («إتمام التكهين»).</summary>
     public static class Retirement
     {
         public const string Request = "Inventory.Retirement.Request";
-        public const string Approve = "Inventory.Retirement.Approve";
     }
 
     public static class PurchaseOrders
     {
         public const string View = "Inventory.PurchaseOrders.View";
         public const string Manage = "Inventory.PurchaseOrders.Manage";
-
-        /// <summary>KD-3: the finance approval (the send) of a purchase order raised by the kitchen - the finance manager,
-        /// organisation-wide; never the person who gave the kitchen approval.</summary>
-        public const string FinanceApprove = "Inventory.PurchaseOrders.FinanceApprove";
     }
 
     public static class Reports

@@ -175,11 +175,6 @@ internal sealed class DisbursementOrder : Entity, IAuditable
             return SponsorErrors.OrderNotPrepared;
         }
 
-        if (employeeId == PreparedBy)
-        {
-            return SponsorErrors.SelfApproval;
-        }
-
         Status = OrderStatus.Approved;
         ApprovedBy = employeeId;
         ApprovedAtUtc = nowUtc;

@@ -723,8 +723,8 @@ internal sealed class KitchenCallerWarehouses(IReadOnlyCollection<Guid> warehous
     public IReadOnlyCollection<Guid> ScopedWarehouseIds => KeptWarehouseIds;
 }
 
-/// <summary>V6: the kitchen caller as an Inventory user - its own identity, plus the adjustment approval a kitchen waste
-/// posting implies (the kitchen's own waste is never held for an inventory approver). OverReceive is never implied.</summary>
+/// <summary>V6: the kitchen caller as an Inventory user - its own identity, (APPROVALS-REMOVED: no adjustment approval exists any more).
+/// OverReceive is never implied.</summary>
 internal sealed class KitchenCaller(ICurrentUser user) : ICurrentUser
 {
     public string? UserId => user.UserId;
@@ -732,5 +732,5 @@ internal sealed class KitchenCaller(ICurrentUser user) : ICurrentUser
     public bool IsAuthenticated => user.IsAuthenticated;
 
     public bool HasPermission(string permission) =>
-        permission == InventoryPermissions.Adjustments.Approve || permission != InventoryPermissions.Receipts.OverReceive && user.HasPermission(permission);
+        permission != InventoryPermissions.Receipts.OverReceive && user.HasPermission(permission);
 }

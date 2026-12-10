@@ -228,31 +228,6 @@ internal sealed class CreateSpnOrderHandler(BeneficiariesDbContext db, ICurrentU
     }
 }
 
-internal sealed class ApproveSpnOrderHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
-    : ICommandHandler<ApproveSpnOrderCommand>
-{
-    public async Task<Result> HandleAsync(ApproveSpnOrderCommand command, CancellationToken ct)
-    {
-        await SpnRules.LockAsync(db, "DisbursementOrders", [command.Id], ct);
-        DisbursementOrder? order = await db.DisbursementOrders.FirstOrDefaultAsync(o => o.Id == command.Id, ct);
-        if (order is null)
-        {
-            return SponsorErrors.OrderNotFound;
-        }
-
-        Guid employee = SpnRules.Employee(currentUser);
-        Result approved = order.Approve(employee, timeProvider.GetUtcNow().UtcDateTime);
-        if (approved.IsFailure)
-        {
-            return approved;
-        }
-
-        SpnRules.Record(db, SpnSubject.Order, order.Id, order.SponsorshipId, null, "approved", $"اعتُمد أمر الصرف {order.Number}", employee, timeProvider);
-        await db.SaveChangesAsync(ct);
-        return Result.Success();
-    }
-}
-
 internal sealed class CancelSpnOrderHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<CancelSpnOrderCommand>
 {
@@ -284,7 +259,8 @@ internal sealed class CancelSpnOrderHandler(BeneficiariesDbContext db, ICurrentU
     }
 }
 
-/// <summary>Executes an Approved order. Cash: under the fund key, the fund balance (received − spent) must cover the total.
+/// <summary>APPROVALS-REMOVED: «تنفيذ» a Prepared order in one action (SponsorOrders.Prepare); an order approved before
+/// the change executes the same way. Executes the order. Cash: under the fund key, the fund balance (received − spent) must cover the total.
 /// Goods: one Draft stock issue per (family, person, warehouse) is asked of Inventory (outbox, idempotent per group).</summary>
 internal sealed class ExecuteSpnOrderHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<ExecuteSpnOrderCommand>
@@ -298,13 +274,22 @@ internal sealed class ExecuteSpnOrderHandler(BeneficiariesDbContext db, ICurrent
             return SponsorErrors.OrderNotFound;
         }
 
-        if (order.Status != OrderStatus.Approved)
+        if (order.Status is not (OrderStatus.Prepared or OrderStatus.Approved))
         {
             return SponsorErrors.OrderNotApproved;
         }
 
         Guid employee = SpnRules.Employee(currentUser);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
+        if (order.Status == OrderStatus.Prepared)
+        {
+            Result approved = order.Approve(employee, now);
+            if (approved.IsFailure)
+            {
+                return approved;
+            }
+        }
+
         await AdvisoryLock.AcquireXactAsync(db, [SpnFunds.KeyFor(order.FundId)], ct);
         (decimal received, _, decimal spent) = (await SpnFunds.FiguresAsync(db, [order.FundId], ct))[order.FundId];
         decimal balance = received - spent;
@@ -638,8 +623,7 @@ internal static class SpnOrderReads
         var sponsorships = await db.Sponsorships.AsNoTracking().Where(s => spsIds.Contains(s.Id))
             .Select(s => new { s.Id, s.Number, s.NameAr }).ToDictionaryAsync(s => s.Id, ct);
         var fundNames = (await funds.GetAsync([.. orders.Select(o => o.FundId).Distinct()], ct)).ToDictionary(f => f.Id, f => f.NameAr);
-        bool approver = currentUser.HasPermission(BeneficiariesPermissions.SponsorOrders.Approve);
-        Guid? me = Guid.TryParse(currentUser.UserId, out Guid id) ? id : null;
+        bool approver = currentUser.HasPermission(BeneficiariesPermissions.SponsorOrders.Prepare);
         return [.. orders.Select(o =>
         {
             var sps = sponsorships.GetValueOrDefault(o.SponsorshipId);
@@ -648,7 +632,7 @@ internal static class SpnOrderReads
                 o.Id, o.Number, o.SponsorshipId, sps?.Number ?? "—", sps?.NameAr ?? "—", o.FundId, fundNames.GetValueOrDefault(o.FundId),
                 o.Kind.ToString(), o.Status.ToString(), o.Total, count?.Lines ?? 0, count?.Confirmed ?? 0, o.PreparedBy, o.CreatedAtUtc,
                 o.ApprovedBy, o.ApprovedAtUtc, o.ExecutedBy, o.ExecutedAtUtc, o.CancelReason,
-                approver && o.Status == OrderStatus.Prepared && o.PreparedBy != me);
+                approver && o.Status == OrderStatus.Prepared);
         })];
     }
 }

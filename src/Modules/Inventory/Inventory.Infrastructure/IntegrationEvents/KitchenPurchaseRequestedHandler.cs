@@ -6,6 +6,7 @@ using Kitchen.Contracts.Events;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SharedKernel;
+using Suppliers.Contracts;
 
 namespace Inventory.Infrastructure.IntegrationEvents;
 
@@ -67,11 +68,6 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
             .ValueOrThrow();
         order.SetFund(@event.FundId); // D8: the fund chosen on the line's PO
         order.SetRequestedDeliveryDate(@event.RequestedDeliveryDate);
-        if (@event.SendForApproval == true)
-        {
-            order.MarkSentForApproval(@event.RequestedByEmployeeId, @event.OccurredAtUtc.UtcDateTime); // KL-A3 (Q4)
-        }
-
         db.PurchaseOrders.Add(order);
         foreach (KitchenPurchaseRequestedLine l in lines)
         {
@@ -79,6 +75,25 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
             line.SetEstimate(l.EstimatedUnitCost);
             db.PurchaseOrderLines.Add(line);
         }
+
+        SendNowIfAsked(order, @event);
+    }
+
+    /// <summary>APPROVALS-REMOVED: the kitchen's «إرسال الآن» sends the order in the same step (Draft → Sent), with the seeded
+    /// «الجمعية» when no supplier was chosen. There is no finance approval any more.</summary>
+    private static void SendNowIfAsked(PurchaseOrder order, KitchenPurchaseRequested @event)
+    {
+        if (@event.SendForApproval != true || @event.RequestedByEmployeeId is not { } by || order.Status != PurchaseOrderStatus.Draft)
+        {
+            return;
+        }
+
+        if (order.SupplierId is null)
+        {
+            order.UpdateHeader(order.WarehouseId, SystemSuppliers.Association, order.Notes);
+        }
+
+        order.Send(by, @event.OccurredAtUtc.UtcDateTime);
     }
 
     /// <summary>KPW (owner decision 3): the kitchen added lines to one of its Draft POs - each item's quantity is added to its
@@ -86,9 +101,9 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
     /// rows then wait on nothing, so the line can be bought for again.</summary>
     private async Task AppendAsync(PurchaseOrder order, KitchenPurchaseRequested @event, CancellationToken ct)
     {
-        if (order.Status != PurchaseOrderStatus.Draft || order.WarehouseId != @event.StoreWarehouseId || order.SentForApprovalAtUtc is not null)
+        if (order.Status != PurchaseOrderStatus.Draft || order.WarehouseId != @event.StoreWarehouseId)
         {
-            logger.LogWarning("Kitchen purchase {PurchaseOrderId}: lines not added, the order is no longer an unsent draft of that warehouse", order.Id);
+            logger.LogWarning("Kitchen purchase {PurchaseOrderId}: lines not added, the order is no longer a draft of that warehouse", order.Id);
             return;
         }
 
@@ -114,12 +129,8 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
             order.UpdateHeader(order.WarehouseId, supplierId, order.Notes);
         }
 
-        if (@event.SendForApproval == true)
-        {
-            order.MarkSentForApproval(@event.RequestedByEmployeeId, @event.OccurredAtUtc.UtcDateTime); // KL-A3 (Q4)
-        }
-
         order.MarkLinesChanged();
+        SendNowIfAsked(order, @event);
     }
 #pragma warning restore AMS0002
 }

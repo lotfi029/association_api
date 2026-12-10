@@ -126,7 +126,7 @@ internal sealed class LendingEndpoints : IEndpoint
         {
             Result<LendingCreated> result = await handler.HandleAsync(command, ct);
             return result.Match(created => Results.Created($"/api/inventory/lendings/{created.Id}", created), r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Lending.Manage).RequirePermission(InventoryPermissions.Retirement.Approve);
+        }).RequirePermission(InventoryPermissions.Lending.Manage);
 
         lendings.MapPut("/{id:guid}", async (Guid id, UpdateLendingRequest request, ICommandHandler<UpdateLendingCommand, IReadOnlyList<string>> handler, CancellationToken ct) =>
         {
@@ -244,13 +244,10 @@ internal sealed class LendingEndpoints : IEndpoint
         {
             Result result = await handler.HandleAsync(new DecideRetirementCommand(id, true, request?.Note, request?.DisposalMethod), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Retirement.Approve);
+        }).RequirePermission(InventoryPermissions.Retirement.Request);
 
-        requests.MapPut("/{id:guid}/reject", async (Guid id, DecisionRequest request, ICommandHandler<DecideRetirementCommand> handler, CancellationToken ct) =>
-        {
-            Result result = await handler.HandleAsync(new DecideRetirementCommand(id, false, request.Note, null), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Retirement.Approve);
+        // APPROVALS-REMOVED: a request is finished in one step («إتمام التكهين») or cancelled - no reject.
+        ApprovalGone.Map(requests, "/{id:guid}/reject", "PUT /api/inventory/retirement-requests/{id}/cancel");
 
         requests.MapPut("/{id:guid}/cancel", async (Guid id, ICommandHandler<CancelRetirementCommand> handler, CancellationToken ct) =>
         {
@@ -336,7 +333,7 @@ internal sealed class LendingEndpoints : IEndpoint
         {
             Result result = await handler.HandleAsync(new MarkLendableUnitFoundCommand(id, request.WarehouseId, request.Condition, request.Note), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(InventoryPermissions.Retirement.Approve);
+        }).RequirePermission(InventoryPermissions.Lending.Manage);
 
         units.MapPut("/{id:guid}/condition", async (
             Guid id, ConditionRequest request, ICommandHandler<ChangeUnitConditionCommand> handler, CancellationToken ct) =>

@@ -1,4 +1,4 @@
-using BuildingBlocks.Messaging;
+﻿using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Files;
@@ -36,9 +36,8 @@ internal sealed class TransactionEndpoints : IEndpoint
             (await handler.HandleAsync(new GetTransactionQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.View);
 
-        finance.MapGet("/approvals", async (IQueryHandler<GetApprovalsQuery, TransactionPage> handler, CancellationToken ct, int page = 1, int size = 20) =>
-            (await handler.HandleAsync(new GetApprovalsQuery(page, size), ct)).Match(Results.Ok, r => r.ToProblem()))
-            .RequirePermission(FinancePermissions.Transactions.Approve);
+        // NOAPP: the approvals queue is gone - a document is posted by its submit.
+        ApprovalGone.MapGet(finance, "/approvals", "GET /api/finance/transactions?status=Draft");
 
         finance.MapGet("/transactions/{id:guid}/history", async (Guid id, IQueryHandler<GetTransactionHistoryQuery, IReadOnlyList<TransactionHistoryItem>> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetTransactionHistoryQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
@@ -67,13 +66,8 @@ internal sealed class TransactionEndpoints : IEndpoint
             (await handler.HandleAsync(new SubmitTransactionCommand(id), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.Submit);
 
-        finance.MapPost("/transactions/{id:guid}/approve", async (Guid id, ICommandHandler<ApproveTransactionCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new ApproveTransactionCommand(id), ct)).Match(() => Results.Ok(new { id }), r => r.ToProblem()))
-            .RequirePermission(FinancePermissions.Transactions.Approve);
-
-        finance.MapPost("/transactions/{id:guid}/reject", async (Guid id, ReasonRequest request, ICommandHandler<RejectTransactionCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new RejectTransactionCommand(id, request.Reason ?? string.Empty), ct)).Match(Results.NoContent, r => r.ToProblem()))
-            .RequirePermission(FinancePermissions.Transactions.Approve);
+        ApprovalGone.Map(finance, "/transactions/{id:guid}/approve", "POST /api/finance/transactions/{id}/submit");
+        ApprovalGone.Map(finance, "/transactions/{id:guid}/reject", "POST /api/finance/transactions/{id}/cancel");
 
         finance.MapPost("/transactions/{id:guid}/cancel", async (Guid id, ReasonRequest request, ICommandHandler<CancelTransactionCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new CancelTransactionCommand(id, request.Reason), ct)).Match(Results.NoContent, r => r.ToProblem()))

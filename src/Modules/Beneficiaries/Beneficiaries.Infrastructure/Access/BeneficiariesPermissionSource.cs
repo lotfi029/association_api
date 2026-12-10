@@ -13,7 +13,7 @@ namespace Beneficiaries.Infrastructure.Access;
 /// </summary>
 internal sealed class BeneficiariesPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 19; // FC A4: + Export; SPN: + 9 sponsorship-engine permissions
+    public int ExpectedCount => 16; // APPROVALS-REMOVED: − the 3 Spn Approve permissions. FC A4: + Export; SPN: + 9 sponsorship-engine permissions
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -57,14 +57,11 @@ internal sealed class BeneficiariesPermissionSource : IPermissionSource
     private static IReadOnlyList<PermissionDefinition> DeclareSponsorships() =>
     [
         Spn(BeneficiariesPermissions.Sponsorships.View, "Sponsorships", "View", "عرض الكفالات واحتياجات الكفالة"),
-        Spn(BeneficiariesPermissions.Sponsorships.Manage, "Sponsorships", "Manage", "إدارة الكفالات والاحتياجات والكفلاء", impliedBy: BeneficiariesPermissions.Sponsorships.View),
+        Spn(BeneficiariesPermissions.Sponsorships.Manage, "Sponsorships", "Manage", "إدارة الكفالات والاحتياجات والكفلاء وتفعيلها", impliedBy: BeneficiariesPermissions.Sponsorships.View),
         Spn(BeneficiariesPermissions.Sponsorships.Export, "Sponsorships", "Export", "تصدير كشوف وتقارير الكفالات", impliedBy: BeneficiariesPermissions.Sponsorships.View),
         Spn(BeneficiariesPermissions.Sponsorships.Settings, "Sponsorships", "Settings", "إعدادات الكفالات وأنواع المدد", impliedBy: BeneficiariesPermissions.Sponsorships.View),
-        Spn(BeneficiariesPermissions.SponsorNeeds.Approve, "SponsorNeeds", "Approve", "اعتماد احتياجات الكفالة وتغيير تكلفتها", impliedBy: BeneficiariesPermissions.Sponsorships.View),
-        Spn(BeneficiariesPermissions.SponsorPayments.Record, "SponsorPayments", "Record", "تسجيل دفعات الكفلاء", impliedBy: BeneficiariesPermissions.Sponsorships.View),
-        Spn(BeneficiariesPermissions.SponsorPayments.Approve, "SponsorPayments", "Approve", "اعتماد دفعات الكفلاء", impliedBy: BeneficiariesPermissions.Sponsorships.View),
-        Spn(BeneficiariesPermissions.SponsorOrders.Prepare, "SponsorOrders", "Prepare", "إعداد أوامر صرف الكفالات وتأكيد التسليم", impliedBy: BeneficiariesPermissions.Sponsorships.View),
-        Spn(BeneficiariesPermissions.SponsorOrders.Approve, "SponsorOrders", "Approve", "اعتماد وتنفيذ أوامر صرف الكفالات", isDangerous: true, impliedBy: BeneficiariesPermissions.Sponsorships.View),
+        Spn(BeneficiariesPermissions.SponsorPayments.Record, "SponsorPayments", "Record", "تسجيل دفعات الكفلاء وتأكيدها", impliedBy: BeneficiariesPermissions.Sponsorships.View),
+        Spn(BeneficiariesPermissions.SponsorOrders.Prepare, "SponsorOrders", "Prepare", "إعداد أوامر صرف الكفالات وتنفيذها وتأكيد التسليم", impliedBy: BeneficiariesPermissions.Sponsorships.View),
     ];
 
     private static PermissionDefinition Spn(

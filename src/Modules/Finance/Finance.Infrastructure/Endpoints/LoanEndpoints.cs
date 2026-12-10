@@ -15,9 +15,9 @@ using SharedKernel;
 namespace Finance.Infrastructure.Endpoints;
 
 /// <summary>Rev. 2 L3+: the loan lifecycle under <c>/api/finance/loans</c>. Register, edit, cancel and the payout request
-/// need <c>Finance.Loans.Manage</c>; the concurrent-loan approval <c>Finance.Loans.Approve</c>; the opening loans (R2-FIX-1)
-/// <c>Finance.Loans.Setup</c>; the pending work any of Loans.Approve / Transactions.Approve / Entries.Approve. Fund scope (404) and the
-/// loan's state (409) are the handlers' job.</summary>
+/// need <c>Finance.Loans.Manage</c>; «تفعيل» Manage or Setup; the opening loans (R2-FIX-1) <c>Finance.Loans.Setup</c>.
+/// Approvals were removed (2026-12-10): the payout and a collection post at once; <c>/approve</c> and the pending reads
+/// answer 410. Fund scope (404) and the loan's state (409) are the handlers' job.</summary>
 internal sealed class LoanEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
@@ -33,9 +33,11 @@ internal sealed class LoanEndpoints : IEndpoint
                 .Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Loans.Manage);
 
-        loans.MapPost("/{id:guid}/approve", async (Guid id, ICommandHandler<ApproveConcurrentLoanCommand> handler, CancellationToken ct) =>
+        loans.MapPost("/{id:guid}/activate", async (Guid id, ICommandHandler<ApproveConcurrentLoanCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new ApproveConcurrentLoanCommand(id), ct)).Match(Results.NoContent, r => r.ToProblem()))
-            .RequirePermission(FinancePermissions.Loans.Approve);
+            .RequireAnyPermission(FinancePermissions.Loans.Manage, FinancePermissions.Loans.Setup);
+
+        ApprovalGone.Map(loans, "/{id:guid}/approve", "POST /api/finance/loans/{id}/activate");
 
         loans.MapPost("/{id:guid}/cancel", async (Guid id, ReasonRequest request, ICommandHandler<CancelLoanCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new CancelLoanCommand(id, request.Reason), ct)).Match(Results.NoContent, r => r.ToProblem()))
@@ -57,15 +59,9 @@ internal sealed class LoanEndpoints : IEndpoint
                 request.CollectedToDate, request.AsOfDate), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Loans.Setup);
 
-        // ---------------- R2-FIX-1 (A-2, A-3): «تنتظر اعتمادك» and «التحصيلات» ----------------
-        string[] approvers = [FinancePermissions.Loans.Approve, FinancePermissions.Transactions.Approve, FinancePermissions.Entries.Approve];
-        loans.MapGet("/pending", async (IQueryHandler<GetLoanPendingWorkQuery, LoanPendingWork> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new GetLoanPendingWorkQuery(), ct)).Match(Results.Ok, r => r.ToProblem()))
-            .RequireAnyPermission(approvers);
-
-        loans.MapGet("/pending/count", async (IQueryHandler<GetLoanPendingWorkQuery, LoanPendingWork> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new GetLoanPendingWorkQuery(), ct)).Match(w => Results.Ok(new LoanPendingCount(w.Count)), r => r.ToProblem()))
-            .RequireAnyPermission(approvers);
+        // ---------------- R2-FIX-1 (A-3): «التحصيلات»; the pending reads (A-2) are gone with the approvals ----------------
+        ApprovalGone.MapGet(loans, "/pending", "GET /api/finance/loans?status=Draft");
+        ApprovalGone.MapGet(loans, "/pending/count", "GET /api/finance/loans?status=Draft");
 
         loans.MapGet("/collections", async (HttpContext http, IQueryHandler<GetLoanCollectionsQuery, LoanCollectionPage> handler, CancellationToken ct,
                 DateOnly? from = null, DateOnly? to = null, string? status = null, bool? needsReview = null, Guid? centerId = null, Guid? villageId = null,
@@ -121,7 +117,7 @@ internal sealed class LoanEndpoints : IEndpoint
 
         loans.MapPost("/collections/{transactionId:guid}/review", async (Guid transactionId, ICommandHandler<ReviewLoanCollectionCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new ReviewLoanCollectionCommand(transactionId), ct)).Match(Results.NoContent, r => r.ToProblem()))
-            .RequirePermission(FinancePermissions.Loans.Approve);
+            .RequirePermission(FinancePermissions.Loans.Manage);
 
         loans.MapPost("/{id:guid}/contacts", async (Guid id, ContactRequest request, ICommandHandler<AddLoanContactCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new AddLoanContactCommand(id, request.Reason, request.Outcome, request.FollowUpOn, request.Note), ct))

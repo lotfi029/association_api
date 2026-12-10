@@ -290,8 +290,8 @@ internal sealed class PostPayrollValidator : AbstractValidator<PostPayrollComman
 /// <item>R3: everything is dated on the posting day; a fund reconciled on/after it → 409 <c>Finance.PeriodReconciled</c>,
 /// a net that the account can't cover (less what is already reserved) → 409 <c>Finance.InsufficientBalance</c>, each
 /// naming the fund (<c>Extensions.fundId</c>/<c>fundNameAr</c>) - and nothing is created;</item>
-/// <item>one net-pay Expense per fund («الرواتب والأجور», PendingApproval, <c>PayrollPostingId</c>), approved later by
-/// another person through v1;</item>
+/// <item>one net-pay Expense per fund («الرواتب والأجور», <c>PayrollPostingId</c>), posted in the same transaction
+/// (approvals removed, 2026-12-10);</item>
 /// <item>D-19: the owed entries (E7, system, auto-approved by the poster), one per fund and kind, zero skipped: WeOwe
 /// «التأمينات الاجتماعية» → «الرواتب والأجور» (employee insurance), WeOwe «مصلحة الضرائب» → «الرواتب والأجور» (tax),
 /// WeOwe «التأمينات الاجتماعية» → «حصة الجمعية في التأمينات» (employer share).</item>
@@ -463,6 +463,21 @@ internal sealed class PostPayrollHandler(
         if (postResult.IsFailure)
         {
             return postResult.Error;
+        }
+
+        await db.SaveChangesAsync(ct);
+
+        // Approvals removed (2026-12-10): each net-pay expense posts now, through the one posting path (owned document - no
+        // second document lock; the account lock, balance and period checks are TransactionApproval's). One short fund
+        // fails the whole sheet: the command's transaction rolls everything back (S3).
+        foreach (PayrollPostDocument payment in payments)
+        {
+            FinancialTransaction expense = db.FinancialTransactions.Local.First(t => t.Id == payment.TransactionId);
+            Result<FinancialTransaction> posted = await TransactionApproval.ApproveAsync(db, fundContext, expense.Id, poster, now, ct, ownedDocument: expense);
+            if (posted.IsFailure)
+            {
+                return Result.Failure<PayrollPostResult>(PayrollRules.ForFund(posted.Error, payment.FundId, payment.FundNameAr));
+            }
         }
 
         await db.SaveChangesAsync(ct);
