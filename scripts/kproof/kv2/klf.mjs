@@ -7,7 +7,7 @@
 // AMS_KLF_RESTART (optional) is a shell command that restarts the API under test (scripts/kproof/restart-api.sh ...); with
 // it KLF.7 also reads the status after a real restart.
 import { spawnSync } from 'node:child_process';
-import { log, REPO, suite } from '../proofs/lib.mjs';
+import { EXPECTED_CATALOG, log, REPO, suite } from '../proofs/lib.mjs';
 import { expectError } from '../proofs/finlib.mjs';
 import { plainItem, unit, group } from '../inv3/inv3lib.mjs';
 import { addDays, api, eq, ok, sql1 } from './kv2lib.mjs';
@@ -84,12 +84,12 @@ export default async function klf(admin) {
     eq(await status(admin, l3), 'AwaitingMaterials', 'waiting for the extra');
   });
 
-  await s.proof('KLF.6', '«جهات الصرف» are gone: the route answers 410, the permissions and the table are removed (catalog 168 since NOAPP)', async () => {
+  await s.proof('KLF.6', '«جهات الصرف» are gone: the route answers 410, the permissions and the table are removed (catalog = EXPECTED_CATALOG)', async () => {
     await api('GET', '/api/kitchen/destinations', admin, undefined, [410]);
     const cat = await api('GET', '/api/permissions/catalog', admin);
     const names = (cat.items ?? cat).flatMap((g) => g.permissions ? g.permissions.map((p) => p.permission ?? p.name) : [g.permission ?? g.name]);
     ok(!names.some((n) => n.startsWith('Kitchen.Destinations.')), 'no Kitchen.Destinations.* permission');
-    eq(names.length, 168, 'catalog');
+    eq(names.length, EXPECTED_CATALOG, 'catalog');
     eq(sql1(`select count(*) from information_schema.tables where table_schema='kit' and table_name='DistributionDestinations'`), '0', 'table dropped');
     eq(sql1(`select count(*) from hr."AspNetRoleClaims" where "ClaimValue" like 'Kitchen.Destinations.%'`), '0', 'no role claim left');
   });

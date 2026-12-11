@@ -190,7 +190,8 @@ internal sealed class GetKitchenHomeHandler(
             (decimal? perServing, bool estimated) = LineOtherCosts.PerServing(m.Materials, m.Other, r.ProducedServings, r.EstCost, r.PlannedServings);
             return new KitchenHomeLineCost(
                 r.Id, r.Number, r.NameAr, r.PlannedDate, LineStatusView.Display(r.Status).ToString(), done ? r.ProducedServings : r.PlannedServings,
-                decimal.Round(materials, 2), decimal.Round(m.Other, 2), decimal.Round(materials + m.Other, 2), perServing, estimated);
+                decimal.Round(materials, 2), decimal.Round(m.Other, 2), decimal.Round(materials + m.Other, 2), perServing, estimated,
+                done && r.Status is not (ProductionLineStatus.Produced or ProductionLineStatus.ClosedShort));
         })];
 
         List<KitchenHomeLineCost> shown = [.. all.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number, StringComparer.Ordinal).Take(MaxLineRows)];

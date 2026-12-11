@@ -27,7 +27,7 @@ internal sealed class GetKitchenDecisionsHandler(
     private const int MaxRows = 20;
     private const int ExpiringHours = 24;
     private const int MissingDaysAhead = 3;
-    private const int FinanceWaitDays = 2;
+    private const int DraftWaitDays = 3;
 
     public async Task<Result<KitchenDecisions>> HandleAsync(GetKitchenDecisionsQuery query, CancellationToken ct = default)
     {
@@ -113,13 +113,12 @@ internal sealed class GetKitchenDecisionsHandler(
         foreach (PurchaseOrderRef po in open)
         {
             DateTime created = po.CreatedAtUtc ?? now;
-            if (view && po.AwaitsFinance) // KL-A3 (Q4): a kitchen draft waits for finance only once the kitchen sent it
+            if (view && po.Status == "Draft") // KDR fix 2 (NOAPP/PO-6S): every kitchen Draft waits for someone to start it - no finance step
             {
-                created = po.SentForApprovalAtUtc ?? created;
                 int days = Math.Max(0, (int)(now - created).TotalDays);
                 rows.Add(new Row(new KitchenDecision(
-                    "PoAwaitingFinance", days >= FinanceWaitDays ? "Warning" : "Info", KitchenLabels.DecisionPoFinanceTitle,
-                    F(KitchenLabels.DecisionPoFinanceDetail, po.Number, days), $"PoAwaitingFinance:{po.Id}:{po.Status}", po.Id, po.Number,
+                    "PoAwaitingSend", days >= DraftWaitDays ? "Warning" : "Info", KitchenLabels.DecisionPoDraftTitle,
+                    F(KitchenLabels.DecisionPoDraftDetail, po.Number, days), $"PoAwaitingSend:{po.Id}:{po.Status}", po.Id, po.Number,
                     ["openPurchaseOrder"]), created));
             }
             else if (receive && po.Status is "InProgress" or "PartiallyReceived")

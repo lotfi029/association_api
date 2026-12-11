@@ -38,7 +38,7 @@ public sealed record KitchenHomeLineCosts(IReadOnlyList<KitchenHomeLineCost> Lin
 
 public sealed record KitchenHomeLineCost(
     Guid LineId, string Number, string? DisplayNameAr, DateOnly PlannedDate, string Status, int Servings, decimal Materials, decimal Other,
-    decimal Total, decimal? PerServing, bool Estimated);
+    decimal Total, decimal? PerServing, bool Estimated, bool Partial = false);
 
 /// <summary>Ready meals as of now. <see cref="Warnings"/> = the batches that expire within 24 hours, soonest first (at most 5);
 /// <see cref="ExpiredServings"/> = servings past their use-by not written off yet.</summary>
