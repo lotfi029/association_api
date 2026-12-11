@@ -129,6 +129,10 @@ public static class KitchenPermissions
     public static class Purchases
     {
         public const string Receive = "Kitchen.Purchases.Receive";
+
+        /// <summary>PO-6S: full purchase-order management (create, edit lines, start, cancel, close short) from the kitchen
+        /// pages, limited to the kitchen warehouses («مخازن المطبخ»).</summary>
+        public const string Manage = "Kitchen.Purchases.Manage";
     }
 
     /// <summary>KV2-K9 (BRD §19.4, D8): one delete permission per group, production without kitchens: no cascade,

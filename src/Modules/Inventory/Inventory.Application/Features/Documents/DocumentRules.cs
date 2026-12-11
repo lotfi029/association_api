@@ -193,7 +193,7 @@ internal static class DocumentRules
 
                     if (h.PurchaseOrderId is { } poId && !await db.PurchaseOrders.ApplyWarehouseScope(s.Warehouses).AnyAsync(p =>
                             p.Id == poId && p.WarehouseId == h.TargetWarehouseId && p.SupplierId == supplierId
-                            && (p.Status == PurchaseOrderStatus.Sent || p.Status == PurchaseOrderStatus.PartiallyReceived), ct))
+                            && (p.Status == PurchaseOrderStatus.InProgress || p.Status == PurchaseOrderStatus.PartiallyReceived), ct))
                     {
                         return Result.Failure(StockErrors.ReceiptPurchaseOrderMismatch);
                     }

@@ -3187,6 +3187,9 @@
   <data name="PurchaseOrder.FinanceApprovalRequired" xml:space="preserve">
     <value>Approving and sending a purchase order needs the finance approval permission.</value>
   </data>
+  <data name="PurchaseOrder.KitchenWarehouseOnly" xml:space="preserve">
+    <value>The kitchen manages purchase orders for kitchen warehouses only.</value>
+  </data>
   <data name="PurchaseOrder.SameApprover" xml:space="preserve">
     <value>The person who made the purchase order cannot also approve it.</value>
   </data>

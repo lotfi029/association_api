@@ -79,6 +79,9 @@ internal static partial class KitchenRoleSeeder
 
     private const string SeedMarkerV10 = "Seed.KitchenRolesV10";
 
+    /// <summary>PO-6S (owner, 2026-12-11): the kitchen manages its own purchase orders (kitchen warehouses only).</summary>
+    private const string SeedMarkerV11 = "Seed.KitchenRolesV11";
+
     /// <summary>KLF (2026-12-09): distribution destinations removed - meals go to families, sponsors or general (Bulk).</summary>
     private const string DestinationsCleanupMarkerV1 = "Seed.KitchenDestinationsCleanupV1";
     private static readonly string[] RemovedDestinationPermissions = ["Kitchen.Destinations.View", "Kitchen.Destinations.Manage", "Kitchen.Masters.Delete"];
@@ -204,6 +207,14 @@ internal static partial class KitchenRoleSeeder
                 (KitchenRoleNames.KitchenManager, ["Kitchen.Settings.View", "Kitchen.Settings.Update"]),
                 (KitchenRoleNames.Cook, ["Kitchen.Settings.View"]),
             ],
+            ct);
+
+        // PO-6S: purchase-order management from the kitchen pages - KitchenManager only (a fresh KitchenManager already holds it
+        // through V1's "all Kitchen" filter, so both databases converge).
+        await GrantOnceAsync(
+            db, roleManager, registry, timeProvider, SeedMarkerV11,
+            "PO-6S: present means KitchenManager was granted Kitchen.Purchases.Manage once.",
+            [(KitchenRoleNames.KitchenManager, ["Kitchen.Purchases.Manage"])],
             ct);
     }
 

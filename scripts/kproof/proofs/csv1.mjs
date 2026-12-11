@@ -26,7 +26,7 @@ export const FINANCE_LATIN = new RegExp(`\\b(${FINANCE_WORDS.join('|')})\\b`);
 /** N1: every enum name KitchenCsvLabels maps (statuses, estimate sources, timeline kinds, purposes, document kinds). */
 const KITCHEN_WORDS = [
   'Draft', 'Confirmed', 'Cancelled', 'Dispatched', 'Received', 'Pending', 'Submitted', 'PartiallyIssued', 'Issued', 'Rejected', 'Closed',
-  'Produced', 'Approved', 'Active', 'Paused', 'Completed', 'AwaitingMaterials', 'Ready', 'MaterialsRejected', 'AwaitingPurchase', 'Sent',
+  'Produced', 'Approved', 'Active', 'Paused', 'Completed', 'AwaitingMaterials', 'Ready', 'MaterialsRejected', 'AwaitingPurchase', 'Sent', 'InProgress',
   'PartiallyReceived', 'ClosedShort', 'Planned', 'PendingApproval', 'Catalogue', 'LastReceipt', 'None', 'Status', 'RequestSubmitted',
   'DeliveryIssued', 'DeliveryReceived', 'PurchaseSent', 'PurchaseReceived', 'Manual', 'Initial', 'TopUp', 'ReRequest', 'MaterialRequest',
   'KitchenDelivery', 'PurchaseOrder', 'StockReceipt', 'MealBatch', 'MealDistribution',

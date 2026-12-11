@@ -54,6 +54,43 @@ internal static class VendorReceiptEvents
         }
     }
 
+#pragma warning disable AMS0002 // PO-6S G1: same shape as ConfirmedAsync - the caller passed the return's warehouse guard; the only watched read is its own PO
+    /// <summary>PO-6S G1: a submitted vendor purchase return. Total = Σ the lines' posted amounts (a line with no amount is unvalued).</summary>
+    public static async Task ReturnConfirmedAsync(
+        InventoryDbContext db, ISupplierDirectory suppliers, Guid returnId, string returnNumber, DateOnly returnDate, Guid supplierId,
+        Guid warehouseId, Guid? purchaseOrderId, Guid? originalReceiptId, IReadOnlyList<decimal?> amounts, DateTimeOffset now, CancellationToken ct)
+    {
+        if (!await IsVendorAsync(suppliers, supplierId, ct))
+        {
+            return;
+        }
+
+        // A return doesn't copy its receipt's PO: read it from the original receipt.
+        purchaseOrderId ??= originalReceiptId is Guid original
+            ? await db.StockDocuments.AsNoTracking().Where(d => d.Id == original).Select(d => d.PurchaseOrderId).FirstOrDefaultAsync(ct)
+            : null;
+        Guid? fundId = purchaseOrderId is Guid poId
+            ? await db.PurchaseOrders.AsNoTracking().Where(p => p.Id == poId).Select(p => p.FundId).FirstOrDefaultAsync(ct)
+            : null;
+        fundId ??= await db.Warehouses.Where(w => w.Id == warehouseId).Select(w => w.FundId).FirstOrDefaultAsync(ct);
+
+        int valued = amounts.Count(a => a is not null);
+        decimal total = Math.Round(Math.Abs(amounts.Sum(a => a ?? 0)), 2, MidpointRounding.AwayFromZero);
+        db.Outbox().Enqueue(new VendorReturnConfirmed(
+            Guid.CreateVersion7(), now, returnId, returnNumber, returnDate, supplierId, warehouseId, purchaseOrderId, originalReceiptId,
+            total, valued, amounts.Count - valued, fundId));
+    }
+#pragma warning restore AMS0002
+
+    public static async Task ReturnCancelledAsync(
+        InventoryDbContext db, ISupplierDirectory suppliers, Guid returnId, string returnNumber, Guid supplierId, string? reason, DateTimeOffset now, CancellationToken ct)
+    {
+        if (await IsVendorAsync(suppliers, supplierId, ct))
+        {
+            db.Outbox().Enqueue(new VendorReturnCancelled(Guid.CreateVersion7(), now, returnId, returnNumber, reason));
+        }
+    }
+
     private static async Task<bool> IsVendorAsync(ISupplierDirectory suppliers, Guid supplierId, CancellationToken ct) =>
         (await suppliers.GetAsync([supplierId], ct)).FirstOrDefault()?.Allows(SupplierFeatures.PurchaseOrderSupplier) == true;
 }

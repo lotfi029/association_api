@@ -6,4 +6,11 @@ namespace Kitchen.Contracts;
 public interface IKitchenWarehouseReader
 {
     Task<bool> IsDefaultAsync(Guid warehouseId, CancellationToken ct = default);
+
+    /// <summary>PO-6S: is the warehouse on the active kitchen warehouses list («مخازن المطبخ»)? Kitchen purchase-order
+    /// management (<c>Kitchen.Purchases.Manage</c>) is limited to these.</summary>
+    Task<bool> IsKitchenWarehouseAsync(Guid warehouseId, CancellationToken ct = default);
+
+    /// <summary>PO-6S: the active kitchen warehouses' ids (the kitchen purchase-order list).</summary>
+    Task<IReadOnlyList<Guid>> GetIdsAsync(CancellationToken ct = default);
 }

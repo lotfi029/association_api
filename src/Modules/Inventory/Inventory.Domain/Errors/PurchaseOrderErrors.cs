@@ -41,5 +41,7 @@ internal static class PurchaseOrderErrors
 
     public static readonly Error NotKitchenDraft = Error.Conflict("PurchaseOrder.NotKitchenDraft", "Only a kitchen purchase order that is still a draft can be sent for approval.");
 
+    public static readonly Error KitchenWarehouseOnly = Error.Forbidden("PurchaseOrder.KitchenWarehouseOnly", "The kitchen manages purchase orders for kitchen warehouses only.");
+
     public static readonly Error SameApprover = Error.Conflict("PurchaseOrder.SameApprover", "The person who made the purchase order cannot also approve it.");
 }

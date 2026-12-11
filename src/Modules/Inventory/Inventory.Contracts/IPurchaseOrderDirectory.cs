@@ -22,7 +22,7 @@ public sealed record PurchaseOrderItemTotal(Guid PurchaseOrderId, Guid ItemId, d
 /// for readiness, Produce, plan close, the extras and the R1 money.</summary>
 public static class PurchaseOrderStatuses
 {
-    public static readonly IReadOnlyList<string> Open = ["Draft", "KitchenApproved", "Sent", "PartiallyReceived"];
+    public static readonly IReadOnlyList<string> Open = ["Draft", "InProgress", "PartiallyReceived"];
 
     public static bool IsOpen(string status) => Open.Contains(status);
 }

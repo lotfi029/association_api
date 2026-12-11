@@ -18,7 +18,7 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("inv")
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -1666,7 +1666,10 @@ namespace Inventory.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("ExternalRefType", "ExternalRefId");
 
-                    b.ToTable("PurchaseOrders", "inv");
+                    b.ToTable("PurchaseOrders", "inv", t =>
+                        {
+                            t.HasCheckConstraint("CK_PurchaseOrders_Status", "\"Status\" BETWEEN 1 AND 6");
+                        });
                 });
 
             modelBuilder.Entity("Inventory.Domain.Purchasing.PurchaseOrderLine", b =>

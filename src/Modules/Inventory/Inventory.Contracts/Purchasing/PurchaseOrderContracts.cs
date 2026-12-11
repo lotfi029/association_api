@@ -24,10 +24,11 @@ public sealed record PurchaseOrderDetail(
     DateTime? SentForApprovalAtUtc = null, Guid? SentForApprovalByEmployeeId = null, bool AwaitsFinance = false, bool KitchenRaised = false);
 
 /// <summary>Filters: status, warehouse, <c>kind</c> (Main | Kitchen | All, default All here - a PO list
-/// is not a stock list), supplier, source.</summary>
+/// is not a stock list), supplier, source. PO-6S: <c>kitchen</c> true = orders the kitchen raised or delivered to a kitchen
+/// warehouse («مخازن المطبخ»), false = the others.</summary>
 public sealed record GetPurchaseOrdersQuery(
     string? Status, Guid? WarehouseId, string? Kind, Guid? SupplierId, string? Source, int? Page = null, int? PageSize = null,
-    bool? AwaitsFinance = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
+    bool? AwaitsFinance = null, bool? Kitchen = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
 
 public sealed record GetPurchaseOrderQuery(Guid Id) : IQuery<PurchaseOrderDetail>;
 
@@ -43,12 +44,27 @@ public sealed record UpdatePurchaseOrderLineCommand(Guid LineId, decimal Quantit
 
 public sealed record RemovePurchaseOrderLineCommand(Guid LineId) : ICommand;
 
-/// <summary>Draft → Sent in one step (PurchaseOrders.Manage, or the kitchen for its own order).</summary>
+/// <summary>PO-6S: Draft → InProgress («بدء التنفيذ») in one step (PurchaseOrders.Manage, or Kitchen.Purchases.Manage on a kitchen warehouse).</summary>
 public sealed record SendPurchaseOrderCommand(Guid Id) : ICommand;
 
-/// <summary>Draft/Sent with a reason; a PO with receipts → 409 <c>PurchaseOrder.HasReceipts</c>.</summary>
+/// <summary>Draft/InProgress with a reason; a PO with receipts → 409 <c>PurchaseOrder.HasReceipts</c>.</summary>
 public sealed record CancelPurchaseOrderCommand(Guid Id, string Reason) : ICommand;
 
 /// <summary>FIX-1 (A1): PartiallyReceived → ClosedShort (409 <c>PurchaseOrder.NotPartiallyReceived</c> otherwise); the
 /// lines keep their received quantity and the kitchen tops up from what arrived.</summary>
 public sealed record ClosePurchaseOrderShortCommand(Guid Id, string? Reason) : ICommand;
+
+/// <summary>PO-6S (G2/G3): the order's money - <see cref="Estimated"/> = Σ ordered × estimate, <see cref="RemainingEstimated"/>
+/// = what is still to arrive × estimate (null figures = no estimate), <see cref="ReceivedValue"/> / <see cref="ReturnedValue"/>
+/// from the submitted receipts and their returns, the Finance documents made from it, and the paying fund's balance.
+/// <see cref="ExceedsBalance"/> = the remaining estimate is above the fund's balance net of its waiting expenses (a warning only).
+/// Read with <c>Finance.Transactions.View</c>.</summary>
+public sealed record PurchaseOrderMoney(
+    Guid PurchaseOrderId, decimal? Estimated, decimal? RemainingEstimated, int UnpricedLines, decimal ReceivedValue, decimal ReturnedValue,
+    Guid? FundId, string? FundNameAr, decimal? FundBalance, decimal? FundPendingExpenses, bool ExceedsBalance,
+    IReadOnlyList<PurchaseOrderMoneyDocumentItem> Documents);
+
+public sealed record PurchaseOrderMoneyDocumentItem(
+    Guid Id, string Number, string Type, string Status, decimal Amount, bool NeedsReview, bool Reversed, Guid? SourceReceiptId, DateOnly Date);
+
+public sealed record GetPurchaseOrderMoneyQuery(Guid Id) : IQuery<PurchaseOrderMoney>;

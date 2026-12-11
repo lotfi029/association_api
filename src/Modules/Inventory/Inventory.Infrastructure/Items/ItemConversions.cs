@@ -64,6 +64,6 @@ internal static class ItemUsage
                     && (d.Status == Domain.Documents.DocStatus.Draft || d.Status == Domain.Documents.DocStatus.InTransit)), ct)
         || await db.PurchaseOrderLines.AnyAsync(l => itemIds.Contains(l.ProductId)
                 && db.PurchaseOrders.Any(p => p.Id == l.PurchaseOrderId && (p.Status == Domain.Enums.PurchaseOrderStatus.Draft
-                    || p.Status == Domain.Enums.PurchaseOrderStatus.Sent || p.Status == Domain.Enums.PurchaseOrderStatus.PartiallyReceived)), ct);
+                    || p.Status == Domain.Enums.PurchaseOrderStatus.InProgress || p.Status == Domain.Enums.PurchaseOrderStatus.PartiallyReceived)), ct);
 #pragma warning restore AMS0002
 }

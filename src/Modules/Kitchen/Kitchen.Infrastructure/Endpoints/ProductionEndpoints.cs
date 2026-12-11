@@ -130,7 +130,7 @@ internal sealed class ProductionEndpoints : IEndpoint
         // KL-A6 «مخازن المطبخ»: the warehouses a production line may use.
         k.MapGet("/warehouses", async (IQueryHandler<GetKitchenWarehousesQuery, IReadOnlyList<KitchenWarehouseItem>> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetKitchenWarehousesQuery(), ct)).Match(Results.Ok, r => r.ToProblem()))
-            .RequireAnyPermission(KitchenPermissions.Settings.View, KitchenPermissions.Production.Create);
+            .RequireAnyPermission(KitchenPermissions.Settings.View, KitchenPermissions.Production.Create, KitchenPermissions.Purchases.Manage); // PO-6S: the PO page picks a kitchen warehouse
         k.MapPost("/warehouses", async (AddKitchenWarehouseRequest r, ICommandHandler<AddKitchenWarehouseCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new AddKitchenWarehouseCommand(r.WarehouseId, r.MakeDefault), ct)).Match(id => Results.Ok(new { id }), p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Settings.Update);

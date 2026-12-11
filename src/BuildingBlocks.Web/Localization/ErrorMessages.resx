@@ -3199,6 +3199,9 @@
   <data name="PurchaseOrder.FinanceApprovalRequired" xml:space="preserve">
     <value>اعتماد أمر الشراء وإرساله يحتاج صلاحية الاعتماد المالي.</value>
   </data>
+  <data name="PurchaseOrder.KitchenWarehouseOnly" xml:space="preserve">
+    <value>المطبخ يدير أوامر الشراء لمخازن المطبخ فقط.</value>
+  </data>
   <data name="PurchaseOrder.SameApprover" xml:space="preserve">
     <value>لا يعتمد أمرَ الشراء من أنشأه؛ يعتمده شخص آخر.</value>
   </data>

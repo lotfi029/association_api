@@ -25,7 +25,7 @@ internal static class WarehouseKitchenLink
             && (e.Status == DocStatus.Draft || e.Status == DocStatus.InTransit), ct)
         // FIX-3 (C3): an open purchase order delivers into this warehouse - the kitchen link must not move under it.
         || await db.PurchaseOrders.AnyAsync(p => p.WarehouseId == warehouseId
-            && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.KitchenApproved || p.Status == PurchaseOrderStatus.Sent || p.Status == PurchaseOrderStatus.PartiallyReceived), ct);
+            && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.InProgress || p.Status == PurchaseOrderStatus.PartiallyReceived), ct);
 
     /// <summary>RVF: what keeps a warehouse from being deactivated - everything <see cref="IsLockedAsync"/> checks, plus the
     /// lendable units it holds or lends from and its open lendings and pending retirement requests. Same org-wide reasoning.</summary>

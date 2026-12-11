@@ -105,7 +105,7 @@ internal sealed class GetKitchenDecisionsHandler(
     }
 
     /// <summary>The kitchen's open purchase orders (into its store or raised by it, however made): a Draft sent for approval waits for finance (shown to readers of
-    /// production, Warning after 2 days), a Sent / PartiallyReceived one waits to be received (shown to who receives).</summary>
+    /// production, Warning after 2 days), an InProgress / PartiallyReceived one waits to be received (shown to who receives).</summary>
     private async Task<IEnumerable<Row>> PurchaseOrdersAsync(DateTime now, bool view, bool receive, CancellationToken ct)
     {
         IReadOnlyList<PurchaseOrderRef> open = await purchaseOrders.ListOpenForKitchenAsync(ct);
@@ -122,7 +122,7 @@ internal sealed class GetKitchenDecisionsHandler(
                     F(KitchenLabels.DecisionPoFinanceDetail, po.Number, days), $"PoAwaitingFinance:{po.Id}:{po.Status}", po.Id, po.Number,
                     ["openPurchaseOrder"]), created));
             }
-            else if (receive && po.Status is "Sent" or "PartiallyReceived")
+            else if (receive && po.Status is "InProgress" or "PartiallyReceived")
             {
                 DateTime sent = po.SentAtUtc ?? created;
                 rows.Add(new Row(new KitchenDecision(

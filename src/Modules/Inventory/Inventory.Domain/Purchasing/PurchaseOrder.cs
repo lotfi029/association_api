@@ -87,11 +87,10 @@ internal sealed class PurchaseOrder : Entity, IAuditable
     public DateTime? SentForApprovalAtUtc { get; private set; }
     public Guid? SentForApprovalByEmployeeId { get; private set; }
 
-    /// <summary>APPROVALS-REMOVED: not sent yet (Draft, or an older KitchenApproved order). The name is kept for the contract.</summary>
-    public bool AwaitsFinance => Status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.KitchenApproved;
+    /// <summary>APPROVALS-REMOVED: not started yet (Draft). The name is kept for the contract.</summary>
+    public bool AwaitsFinance => Status is PurchaseOrderStatus.Draft;
 
-    public bool IsOpen => Status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.KitchenApproved
-        or PurchaseOrderStatus.Sent or PurchaseOrderStatus.PartiallyReceived;
+    public bool IsOpen => Status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.InProgress or PurchaseOrderStatus.PartiallyReceived;
 
     public static Result<PurchaseOrder> Create(
         Guid id, string number, Guid warehouseId, Guid? supplierId, PurchaseOrderSource source,
@@ -124,7 +123,7 @@ internal sealed class PurchaseOrder : Entity, IAuditable
 
     public void Send(Guid employeeId, DateTime nowUtc)
     {
-        Status = PurchaseOrderStatus.Sent;
+        Status = PurchaseOrderStatus.InProgress;
         SentByEmployeeId = employeeId;
         SentAtUtc = nowUtc;
     }
@@ -158,7 +157,7 @@ internal sealed class PurchaseOrder : Entity, IAuditable
 
     /// <summary>P9: after a linked receipt is confirmed (or cancelled), the status follows the lines -
     /// Received once every line has received at least its quantity, PartiallyReceived when anything
-    /// has been received, otherwise back to Sent.</summary>
+    /// has been received, otherwise back to InProgress.</summary>
     public void RecomputeReceiptStatus(IReadOnlyCollection<PurchaseOrderLine> lines)
     {
         if (Status == PurchaseOrderStatus.ClosedShort)
@@ -168,7 +167,7 @@ internal sealed class PurchaseOrder : Entity, IAuditable
 
         bool all = lines.Count > 0 && lines.All(l => l.ReceivedQuantity >= l.Quantity);
         bool any = lines.Any(l => l.ReceivedQuantity > 0);
-        Status = all ? PurchaseOrderStatus.Received : any ? PurchaseOrderStatus.PartiallyReceived : PurchaseOrderStatus.Sent;
+        Status = all ? PurchaseOrderStatus.Received : any ? PurchaseOrderStatus.PartiallyReceived : PurchaseOrderStatus.InProgress;
     }
 
     public void MarkLinesChanged() => Touch();
