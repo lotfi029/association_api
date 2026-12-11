@@ -22,6 +22,10 @@ internal sealed class HomeEndpoints : IEndpoint
             (await handler.HandleAsync(new GetKitchenHomeQuery(from, to, groupBy), ct)).Match(Results.Ok, e => e.ToProblem()))
             .RequireAnyPermission(KitchenPermissions.Dashboard.View, KitchenPermissions.Production.View);
 
+        r.MapGet("/reports/overview", async (IQueryHandler<GetKitchenReportsOverviewQuery, KitchenReportsOverview> handler, CancellationToken ct, DateOnly? from = null, DateOnly? to = null, string? groupBy = null) =>
+            (await handler.HandleAsync(new GetKitchenReportsOverviewQuery(from, to, groupBy), ct)).Match(Results.Ok, e => e.ToProblem()))
+            .RequireAnyPermission(KitchenPermissions.Dashboard.View, KitchenPermissions.Production.View);
+
         r.MapGet("/decisions", async (IQueryHandler<GetKitchenDecisionsQuery, KitchenDecisions> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetKitchenDecisionsQuery(), ct)).Match(Results.Ok, e => e.ToProblem()))
             .RequireAnyPermission(KitchenPermissions.Dashboard.View, KitchenPermissions.Production.View);

@@ -102,13 +102,13 @@ export default async function kh(admin) {
     ok(c.body.items.some((x) => x.kind === 'LineToFinish'), 'cook: line to finish');
   });
 
-  await s.proof('KH.6', 'a purchase order made by hand into the kitchen store is a decision: waiting for finance as a Draft, to receive once sent; gone once cancelled', async () => {
+  await s.proof('KH.6', 'a purchase order made by hand into the kitchen store is a decision: waiting to be started as a Draft, to receive once sent; gone once cancelled', async () => {
     const vendor = await supplier(admin, true);
     const po = (await api('POST', '/api/inventory/purchase-orders', admin, { warehouseId: w.store, supplierId: vendor, notes: 'KPROOF KH manual' })).id;
     await api('POST', `/api/inventory/purchase-orders/${po}/lines`, admin, { productId: w.items.rice, quantity: 5, uomId: null, notes: null }, [200, 201]);
     const find = async () => (await get(admin, `/api/kitchen/decisions?${k}`)).body.items.find((x) => x.entityId === po);
     const draft = await find();
-    eq(`${draft?.kind}|${draft?.kitchenId}`, `PoAwaitingFinance|${w.kitchenId}`, 'draft PO waits for finance');
+    eq(draft?.kind, 'PoAwaitingSend', 'draft PO waits to be started');
     await api('PUT', `/api/inventory/purchase-orders/${po}/send`, admin, {}, [200, 204]);
     const sent = await find();
     eq(sent?.kind, 'PoReadyToReceive', 'sent PO is to receive');

@@ -6448,3 +6448,22 @@ in both repos; release API and web together.
   `VendorReturnCancelledHandler.HandleAsync` (system inbox reactions), `PurchaseOrderMoneyReader` (one block, org-wide by
   design); Inventory non-handler list + `VendorReceiptEvents.ReturnConfirmedAsync`, and the read block in
   `GetPurchaseOrderMoneyHandler` (the caller passed the PO's warehouse scope).
+
+## KRP (kitchen reports page; the review's 7 dashboard fixes)
+
+Owner request 2026-12-11 (canvas https://claude.ai/artifact/1HNSe5eFHL6RwRFjMcNxzM, board «تقارير المطبخ»; no charts). Branch
+`claude/project-thread-d2ybp8` in both repos; release API and web together. Runner `kv2 krp` (5).
+
+- **`GET /api/kitchen/reports/overview?from&to&groupBy`** (`Dashboard.View` OR `Production.View`, the home's validator) is the
+  reports page: it calls the home handler for the shared figures (`home`) and adds periods, production, cost, materials,
+  purchases, meals and up to 5 notes. Never compute a figure the home already has a second way.
+- **One cost per meal (fix 3):** `BatchUnitCost`, by production date - the tile, the period table and the cost section.
+- **Periods carry `Partial` (fix 5):** a week (Sat..Fri), month or year cut by the period's ends; a day never is.
+- **A partly produced line is `Partial` in the home cost table (fix 4)** - done but not Produced / ClosedShort.
+- **Notes, most severe first, at most 5:** late lines, expired meals not written off (fix 6), Draft POs waiting, cost above the
+  target / up on the previous period, meals expiring, lines over their estimate. Texts in `KitchenLabels`.
+- **A kitchen Draft PO is decision `PoAwaitingSend` «بانتظار الإرسال» (fix 2)** - Warning after 3 days, action `openPurchaseOrder`;
+  `KitchenLabels.PurchaseStatus` is the one status word table for the page.
+- **Money** (cost section, values, PO remaining value, period cost) is null without `Kitchen.Costing.View`.
+- No new permission, table or migration (catalog 169). No AMS0002 pragma (reads go through the home handler and `ApplyKitchenScope`).
+- `kv2 klf` KLF.6 reads `EXPECTED_CATALOG` (it still said 168 after PO-6S).

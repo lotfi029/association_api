@@ -43,8 +43,8 @@ internal static class KitchenLabels
     public const string DecisionMealsExpiringDetail = "{0} وجبة من {1} في الدفعة {2} تنتهي صلاحيتها {3}. توزَّع أم تُسجَّل هالكًا؟";
     public const string DecisionLineMissingTitle = "بند ينقصه مواد";
     public const string DecisionLineMissingDetail = "البند {0} ({1}) مخطط له {2} وما زال بانتظار المواد. هل تنشئ أمر شراء؟";
-    public const string DecisionPoFinanceTitle = "أمر شراء بانتظار اعتماد المالية";
-    public const string DecisionPoFinanceDetail = "أمر الشراء {0} مسودة منذ {1} يومًا ولم تعتمده المالية بعد.";
+    public const string DecisionPoDraftTitle = "أمر شراء بانتظار الإرسال";
+    public const string DecisionPoDraftDetail = "أمر الشراء {0} مسودة منذ {1} يومًا ولم يبدأ تنفيذه بعد.";
     public const string DecisionPoReceiveTitle = "أمر شراء جاهز للاستلام";
     public const string DecisionPoReceiveDetail = "أمر الشراء {0} مُرسل للمورد منذ {1}. هل وصلت البضاعة؟";
     public const string DecisionLineFinishTitle = "بند أُنتج ولم يُنهَ";
@@ -52,4 +52,30 @@ internal static class KitchenLabels
     public const string DecisionLineFinishDetail = "البند {0} ({1}) قيد الإنتاج منذ {2}. هل انتهى الإنتاج؟";
     public const string DecisionLeftoversTitle = "مواد متبقية على بند مغلق";
     public const string DecisionLeftoversDetail = "البند {0} ما زال يحتفظ بـ {1} صنف. أرجعها للمخزن.";
+
+    // KDR (2026-12-11): «تقارير المطبخ» - the period notes. Latin digits, formatted with the invariant culture.
+    public const string NoteLateLines = "{0} بند إنتاج تجاوز تاريخه المخطط ولم يُنهَ.";
+    public const string NoteExpiredMeals = "{0} وجبة انتهت صلاحيتها ولم تُسجَّل هالكًا.";
+    public const string NoteDraftPurchases = "{0} أمر شراء مسودة منذ أكثر من {1} أيام ولم يبدأ تنفيذه.";
+    public const string NoteCostAboveTarget = "تكلفة الوجبة في الفترة {0} ج.م، أعلى من المستهدف {1} ج.م بنسبة {2}%.";
+    public const string NoteCostUp = "تكلفة الوجبة ارتفعت {0}% عن الفترة السابقة.";
+    public const string NoteMealsExpiring = "{0} وجبة تنتهي صلاحيتها خلال 24 ساعة.";
+    public const string NoteOverEstimate = "{0} بند تجاوزت تكلفة الوجبة فيه التكلفة المقدّرة.";
+
+    public static string PurchaseStatus(string status) => status switch
+    {
+        "Draft" => "بانتظار الإرسال",
+        "InProgress" => "قيد التنفيذ",
+        "PartiallyReceived" => "مستلم جزئيًا",
+        _ => status,
+    };
+
+    public static string CostPart(string part) => part switch
+    {
+        "Recipe" => "مواد الوصفة",
+        "Extras" => "مواد إضافية",
+        "Labour" => "عمالة",
+        "Gas" => "غاز",
+        _ => "تكاليف أخرى",
+    };
 }
