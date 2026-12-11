@@ -88,7 +88,7 @@ internal sealed class KitchenStockPosting(
             return StockErrors.KitchenReturnTargetInvalid;
         }
 
-        PurchaseOrderStatus[] open = [PurchaseOrderStatus.Draft, PurchaseOrderStatus.Sent, PurchaseOrderStatus.PartiallyReceived, PurchaseOrderStatus.KitchenApproved];
+        PurchaseOrderStatus[] open = [PurchaseOrderStatus.Draft, PurchaseOrderStatus.InProgress, PurchaseOrderStatus.PartiallyReceived];
         List<Domain.Purchasing.PurchaseOrder> orders = await db.PurchaseOrders
             .Where(o => o.WarehouseId == storeWarehouseId && open.Contains(o.Status)).ToListAsync(ct);
         foreach (Domain.Purchasing.PurchaseOrder order in orders)
@@ -188,7 +188,7 @@ internal sealed class KitchenStockPosting(
 
         // KL-A6: the Kitchen side checks the PO's warehouse is one of the kitchen warehouses; here it must still be active.
         if (!await db.Warehouses.AnyAsync(w => w.Id == po.WarehouseId && w.IsActive, ct)
-            || po.SupplierId is null || po.Status is not (PurchaseOrderStatus.Sent or PurchaseOrderStatus.PartiallyReceived))
+            || po.SupplierId is null || po.Status is not (PurchaseOrderStatus.InProgress or PurchaseOrderStatus.PartiallyReceived))
         {
             return StockErrors.KitchenPurchaseNotReceivable;
         }

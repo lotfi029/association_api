@@ -65,7 +65,7 @@ internal static class MaterialRequestCancel
         }
 
         if (request.PurchaseOrderId is { } po
-            && (await purchaseOrders.GetAsync([po], ct)).FirstOrDefault() is { Status: not ("Draft" or "KitchenApproved" or "Cancelled") })
+            && (await purchaseOrders.GetAsync([po], ct)).FirstOrDefault() is { Status: not ("Draft" or "Cancelled") })
         {
             return RequestErrors.PurchaseLive;
         }
@@ -73,7 +73,7 @@ internal static class MaterialRequestCancel
         if (request.TransferDocumentId is { } transfer)
         {
             KitchenDocInfo? doc = (await stock.GetDocumentsAsync([transfer], ct)).FirstOrDefault();
-            if (doc is { Status: not ("Draft" or "KitchenApproved" or "Cancelled") })
+            if (doc is { Status: not ("Draft" or "Cancelled") })
             {
                 return RequestErrors.NotSubmitted;
             }

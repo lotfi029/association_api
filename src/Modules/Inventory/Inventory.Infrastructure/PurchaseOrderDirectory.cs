@@ -60,8 +60,8 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
         Guid[] storeIds = await db.Warehouses.AsNoTracking().Where(w => w.IsKitchenStore).Select(w => w.Id).ToArrayAsync(ct);
         var orders = await db.PurchaseOrders.AsNoTracking()
             .Where(p => (storeIds.Contains(p.WarehouseId) || p.ExternalRefType != null && p.ExternalRefType.StartsWith("Kitchen"))
-                && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.KitchenApproved
-                    || p.Status == PurchaseOrderStatus.Sent || p.Status == PurchaseOrderStatus.PartiallyReceived))
+                && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.InProgress
+                    || p.Status == PurchaseOrderStatus.PartiallyReceived))
             .OrderBy(p => p.Number).ThenBy(p => p.Id)
             .Select(p => new { p.Id, p.Number, p.Status, p.WarehouseId, p.SupplierId, p.SentAtUtc, p.KitchenApprovedAtUtc, p.CreatedAtUtc, p.SentForApprovalAtUtc, Manual = p.Source == PurchaseOrderSource.Manual })
             .ToListAsync(ct);
@@ -73,5 +73,5 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
 
     /// <summary>KL-A3: the same rule as <c>PurchaseOrder.AwaitsFinance</c>, on projected columns.</summary>
     private static bool AwaitsFinance(PurchaseOrderStatus status, bool manual, DateTime? sentForApprovalAtUtc) =>
-        status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.KitchenApproved && (manual || sentForApprovalAtUtc is not null);
+        status is PurchaseOrderStatus.Draft && (manual || sentForApprovalAtUtc is not null);
 }

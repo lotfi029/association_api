@@ -1,4 +1,4 @@
-﻿using BuildingBlocks.Events;
+using BuildingBlocks.Events;
 
 namespace Finance.Contracts.Events;
 
@@ -30,3 +30,16 @@ public sealed record VendorReceiptConfirmed(
 /// reason «أُلغي إيصال الاستلام») or flags an approved one <c>NeedsReview</c>. Same shipping rule as above.</summary>
 public sealed record VendorReceiptCancelled(
     Guid EventId, DateTimeOffset OccurredAtUtc, Guid ReceiptId, string ReceiptNumber, string? Reason) : IIntegrationEvent;
+
+/// <summary>PO-6S (G1). Raised by Inventory when a return of a vendor's purchase receipt is submitted. Finance records a
+/// Draft income «مرتجع مشتريات» on the same fund rule as the receipt (the PO's fund, else the warehouse's). Same shipping
+/// rule as <see cref="VendorReceiptConfirmed"/> (K0): never rename, move or remove a property.</summary>
+public sealed record VendorReturnConfirmed(
+    Guid EventId, DateTimeOffset OccurredAtUtc,
+    Guid ReturnId, string ReturnNumber, DateOnly ReturnDate, Guid SupplierId, Guid WarehouseId, Guid? PurchaseOrderId,
+    Guid? OriginalReceiptId, decimal ValuedTotal, int ValuedLineCount, int UnvaluedLineCount, Guid? FundId) : IIntegrationEvent;
+
+/// <summary>PO-6S (G1). A submitted purchase return was cancelled: Finance cancels its Draft/Pending income, or flags an
+/// approved one <c>NeedsReview</c> (the receipt-cancel rule). Same shipping rule.</summary>
+public sealed record VendorReturnCancelled(
+    Guid EventId, DateTimeOffset OccurredAtUtc, Guid ReturnId, string ReturnNumber, string? Reason) : IIntegrationEvent;

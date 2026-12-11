@@ -13,7 +13,8 @@ internal sealed class PurchaseOrderConfiguration : IEntityTypeConfiguration<Purc
 {
     public void Configure(EntityTypeBuilder<PurchaseOrder> builder)
     {
-        builder.ToTable("PurchaseOrders");
+        // PO-6S: six statuses only (the BRD list); KitchenApproved = 7 is gone.
+        builder.ToTable("PurchaseOrders", t => t.HasCheckConstraint("CK_PurchaseOrders_Status", "\"Status\" BETWEEN 1 AND 6"));
         builder.ConfigureEntityConventions();
 
         builder.Property(p => p.Number).HasMaxLength(20).IsRequired();

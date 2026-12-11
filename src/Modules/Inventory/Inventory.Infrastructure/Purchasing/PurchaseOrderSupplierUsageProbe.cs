@@ -4,7 +4,7 @@ using Suppliers.Contracts;
 
 namespace Inventory.Infrastructure.Purchasing;
 
-/// <summary>PNK D13: a supplier on an open purchase order (Draft, Sent, PartiallyReceived or KitchenApproved) keeps a type
+/// <summary>PNK D13: a supplier on an open purchase order (Draft, InProgress or PartiallyReceived) keeps a type
 /// the <c>PurchaseOrderSupplier</c> rule allows. Org-wide by design: a supplier-type change must see every warehouse.</summary>
 internal sealed class PurchaseOrderSupplierUsageProbe(InventoryDbContext db) : ISupplierUsageProbe
 {
@@ -12,8 +12,8 @@ internal sealed class PurchaseOrderSupplierUsageProbe(InventoryDbContext db) : I
     public async Task<IReadOnlyList<SupplierUsage>> LiveUsageAsync(Guid supplierId, CancellationToken ct = default) =>
         (await db.PurchaseOrders.AsNoTracking()
             .Where(p => p.SupplierId == supplierId
-                && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.Sent
-                    || p.Status == PurchaseOrderStatus.PartiallyReceived || p.Status == PurchaseOrderStatus.KitchenApproved))
+                && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.InProgress
+                    || p.Status == PurchaseOrderStatus.PartiallyReceived))
             .OrderBy(p => p.Number)
             .Select(p => p.Number)
             .ToListAsync(ct))

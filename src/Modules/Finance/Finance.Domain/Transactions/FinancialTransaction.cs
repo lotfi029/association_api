@@ -1,4 +1,4 @@
-﻿using Finance.Domain.Enums;
+using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using SharedKernel;
 
@@ -192,6 +192,36 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.CategoryId = categoryId;
         t.PayeeSupplierId = payeeSupplierId;
         t.SourceReceiptId = sourceReceiptId;
+        t.SourcePurchaseOrderId = sourcePurchaseOrderId;
+        t.Reference = reference;
+        t.Notes = notes;
+        if (needsReviewReason is not null)
+        {
+            t.NeedsReview = true;
+            t.NeedsReviewReason = needsReviewReason;
+        }
+
+        return t.Created(TransactionStatus.Draft, employeeId: null);
+    }
+
+    /// <summary>PO-6S (G1): the Draft income a confirmed purchase return creates - the vendor owes the association the
+    /// returned goods' value. <c>SourceReceiptId</c> is the return document's id (unique, like a receipt's), so the same
+    /// cancel rule finds it. No account yet; <paramref name="amount"/> may be 0 («بلا سعر»).</summary>
+    public static Result<FinancialTransaction> NewSystemPurchaseReturnDraft(
+        string number, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? categoryId, Guid sourceSupplierId,
+        Guid sourceReturnId, Guid? sourcePurchaseOrderId, string reference, string? notes, string? needsReviewReason)
+    {
+        Result<FinancialTransaction> created = Base(number, TransactionType.Income, date, amount, fundId, fundKind, createdBy: null);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        FinancialTransaction t = created.Value!;
+        t.IsSystemGenerated = true;
+        t.CategoryId = categoryId;
+        t.SourceSupplierId = sourceSupplierId;
+        t.SourceReceiptId = sourceReturnId;
         t.SourcePurchaseOrderId = sourcePurchaseOrderId;
         t.Reference = reference;
         t.Notes = notes;

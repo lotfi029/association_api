@@ -10,7 +10,7 @@ namespace Kitchen.Infrastructure.Access;
 /// is no WBF source to cite.</summary>
 internal sealed class KitchenPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 47; // KLF: − Destinations.View/Manage, − Masters.Delete (destinations removed; it deleted only them). KL: − Extras.Approve (extras need no approval). Production without kitchens: − Kitchens.* (4), − Seasons.* (2), − 5 deletes (requests, with effects, closed season, season, kitchen); + Settings.View/Update. KST: − Kitchens.AssignStaff/ViewAll/OperateAll (kitchen staff removed). KPC: − MaterialRequests.Create/Reject, − MaterialReturns.Create/Cancel (gated nothing). KPW: − Plans.* (5), − Purchases.Approve. KD-3: + Purchases.Approve/Receive. // KV2-K4: + Destinations.View/Manage; KV2-K8: + MealDistributions.OverrideBatch; KV2-K9: + 15 deletes
+    public int ExpectedCount => 48; // PO-6S: + Purchases.Manage (kitchen warehouses only). KLF: − Destinations.View/Manage, − Masters.Delete (destinations removed; it deleted only them). KL: − Extras.Approve (extras need no approval). Production without kitchens: − Kitchens.* (4), − Seasons.* (2), − 5 deletes (requests, with effects, closed season, season, kitchen); + Settings.View/Update. KST: − Kitchens.AssignStaff/ViewAll/OperateAll (kitchen staff removed). KPC: − MaterialRequests.Create/Reject, − MaterialReturns.Create/Cancel (gated nothing). KPW: − Plans.* (5), − Purchases.Approve. KD-3: + Purchases.Approve/Receive. // KV2-K4: + Destinations.View/Manage; KV2-K8: + MealDistributions.OverrideBatch; KV2-K9: + 15 deletes
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -136,6 +136,7 @@ internal sealed class KitchenPermissionSource : IPermissionSource
     private static IReadOnlyList<PermissionDefinition> DeclarePurchases() =>
     [
         Def(KitchenPermissions.Purchases.Receive, "Purchases", "Receive", "استلام أمر الشراء في المطبخ", impliedBy: KitchenPermissions.Stock.View),
+        Def(KitchenPermissions.Purchases.Manage, "Purchases", "Manage", "إدارة أوامر الشراء لمخازن المطبخ", impliedBy: KitchenPermissions.Stock.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareDeletes() =>

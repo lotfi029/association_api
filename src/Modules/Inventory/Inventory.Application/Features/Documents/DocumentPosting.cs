@@ -371,12 +371,34 @@ internal static class DocumentPosting
     /// <summary>A PR's purchase order, its vendor event (C2) and the PO event (C3). <paramref name="sign"/> −1 on cancel.</summary>
     private static async Task AfterReceiptAsync(DocumentServices s, StockDocument doc, List<StockDocumentItem> lines, int sign, CancellationToken ct)
     {
-        if (doc.DocType != DocType.PurchaseReceipt || doc.IsReturn)
+        if (doc.DocType != DocType.PurchaseReceipt)
         {
             return;
         }
 
         InventoryDbContext db = s.Db;
+        if (doc.IsReturn)
+        {
+            if (doc.SupplierId is null)
+            {
+                return;
+            }
+
+            // PO-6S G1: a vendor purchase return becomes a Draft Finance income (money back from the supplier).
+            if (sign > 0)
+            {
+                await VendorReceiptEvents.ReturnConfirmedAsync(
+                    db, s.Suppliers, doc.Id, doc.Number, doc.PostingDate, doc.SupplierId!.Value, doc.SourceWarehouseId!.Value,
+                    doc.PurchaseOrderId, doc.ReturnAgainstId, [.. lines.Select(l => l.Amount)], s.Time.GetUtcNow(), ct);
+            }
+            else
+            {
+                await VendorReceiptEvents.ReturnCancelledAsync(db, s.Suppliers, doc.Id, doc.Number, doc.SupplierId!.Value, doc.CancelReason, s.Time.GetUtcNow(), ct);
+            }
+
+            return;
+        }
+
         if (await PurchaseOrderReceiving.ApplyAsync(db, doc.PurchaseOrderId, lines.Select(l => (l.PurchaseOrderLineId, l.ItemId, l.StockQty)), sign, ct) is { } order)
         {
             await PurchaseOrderReceiving.PublishReceivedAsync(db, order, s.Time.GetUtcNow(), ct);

@@ -6422,3 +6422,29 @@ together. Runner `kv2 int` (3).
 - **Proofs:** the live kitchen runners (pnk, kl, kla6, klf, mcs) were ported to the one-step NOAPP actions (`activate`,
   `send`); `kitchenApproveAndSend` is now one `send`. Still open: `scripts/kproof/proofs/run.mjs`'s shared fixture creates a
   kitchen (`POST /api/kitchens`, 410 since PNK), so its runners (spn1-spn7 included) can't start.
+
+## PO-6S (purchase orders: six statuses, kitchen management, Finance links)
+
+Owner request 2026-12-11 (plan https://claude.ai/artifact/VPtzx8gfizENW9ZPpg8xW7, approved). Branch `claude/project-thread-f0t3u1`
+in both repos; release API and web together.
+
+- **Six statuses only (BRD):** Draft, InProgress (value 2, was Sent), PartiallyReceived, Received, Cancelled, ClosedShort.
+  KitchenApproved (7) is gone; migration `PO6SStatuses` moves any 7 to Draft and adds `CK_PurchaseOrders_Status` (1..6).
+  `PUT /send` is «بدء التنفيذ» (Draft → InProgress, one step). The "Sent" text above is history.
+- **The kitchen manages its POs:** `Kitchen.Purchases.Manage` (granted to KitchenManager by `Seed.KitchenRolesV11`) creates,
+  edits, starts, cancels and closes short a PO whose warehouse is a kitchen warehouse («مخازن المطبخ»,
+  `IKitchenWarehouseReader.IsKitchenWarehouseAsync`) - one rule, `KitchenPurchaseOrderAccess.WritePermissionAsync`; any other
+  warehouse → 403 `PurchaseOrder.KitchenWarehouseOnly`. `GET /purchase-orders?kitchen=true` lists the kitchen's orders;
+  `GET /api/kitchen/warehouses` also admits it. Catalog **169**; KitchenManager 48.
+- **G1 - a purchase return becomes a Draft Finance income** (category `PURCH-RETURN` «مرتجع مشتريات», fund = the PO's):
+  events `VendorReturnConfirmed` / `VendorReturnCancelled` (`Finance.Contracts.Events`; never rename, move or shrink - K0),
+  published by `VendorReceiptEvents.ReturnConfirmedAsync` / `ReturnCancelledAsync` from `DocumentPosting.AfterReceiptAsync`.
+  Same never-throw, idempotent shape as the vendor-receipt handlers.
+- **G2/G3 - `GET /purchase-orders/{id}/money`** (`Finance.Transactions.View`): estimated and remaining-estimated value,
+  unpriced lines, received / returned value, the Finance documents made from the PO, the paying fund's balance and waiting
+  expenses, and `ExceedsBalance` (a warning before «بدء التنفيذ», never a block). Finance answers through
+  `IPurchaseOrderMoneyReader`.
+- **AMS0002 (PO-6S):** no handler-class pragma. Finance non-handler list + `VendorReturnConfirmedHandler.HandleAsync`,
+  `VendorReturnCancelledHandler.HandleAsync` (system inbox reactions), `PurchaseOrderMoneyReader` (one block, org-wide by
+  design); Inventory non-handler list + `VendorReceiptEvents.ReturnConfirmedAsync`, and the read block in
+  `GetPurchaseOrderMoneyHandler` (the caller passed the PO's warehouse scope).

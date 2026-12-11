@@ -46,7 +46,7 @@ internal sealed class GetItemStockLevelsHandler(InventoryDbContext db, IWarehous
             .GroupBy(l => (l.TargetWarehouseId!.Value, unitOf[l.ItemId])).ToDictionary(g => g.Key, g => g.Sum(l => l.StockQty));
 
         var poLines = await db.PurchaseOrders.ApplyWarehouseScope(warehouseContext)
-            .Where(p => p.Status == Domain.Enums.PurchaseOrderStatus.Draft || p.Status == Domain.Enums.PurchaseOrderStatus.KitchenApproved || p.Status == Domain.Enums.PurchaseOrderStatus.Sent
+            .Where(p => p.Status == Domain.Enums.PurchaseOrderStatus.Draft || p.Status == Domain.Enums.PurchaseOrderStatus.InProgress
                 || p.Status == Domain.Enums.PurchaseOrderStatus.PartiallyReceived)
             .Join(db.PurchaseOrderLines.Where(l => itemIds.Contains(l.ProductId)), p => p.Id, l => l.PurchaseOrderId,
                 (p, l) => new { p.WarehouseId, l.ProductId, l.Quantity, l.ReceivedQuantity, l.ConversionFactor })
@@ -100,7 +100,7 @@ internal sealed class GetItemConnectionsHandler(InventoryDbContext db, IWarehous
                 && db.StockDocumentItems.Any(l => l.DocumentId == d.Id && itemIds.Contains(l.ItemId)))
             .GroupBy(d => d.DocType).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
         int openOrders = await db.PurchaseOrders.ApplyWarehouseScope(warehouseContext)
-            .Where(p => (p.Status == Domain.Enums.PurchaseOrderStatus.Draft || p.Status == Domain.Enums.PurchaseOrderStatus.KitchenApproved || p.Status == Domain.Enums.PurchaseOrderStatus.Sent
+            .Where(p => (p.Status == Domain.Enums.PurchaseOrderStatus.Draft || p.Status == Domain.Enums.PurchaseOrderStatus.InProgress
                     || p.Status == Domain.Enums.PurchaseOrderStatus.PartiallyReceived)
                 && db.PurchaseOrderLines.Any(l => l.PurchaseOrderId == p.Id && itemIds.Contains(l.ProductId)))
             .CountAsync(ct);

@@ -32,6 +32,7 @@ internal sealed class FinanceModule : IModule
         services.AddScoped<IFundContext, FundContext>();
         services.AddScoped<global::Finance.Contracts.Funds.IFundDirectory, FundDirectory>(); // SPN
         services.AddScoped<global::Finance.Contracts.Funds.IKitchenFundReader, KitchenFundReader>(); // KD-6
+        services.AddScoped<global::Finance.Contracts.Funds.IPurchaseOrderMoneyReader, PurchaseOrderMoneyReader>(); // PO-6S
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyUsageProbe, Beneficiaries.FinanceFamilyUsageProbe>(); // BS-A4
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyRestructureBlockerProbe, Beneficiaries.FinanceFamilyRestructureBlockerProbe>(); // FAM-A4
         // DA-2 / DA-3 (association_web design v2): Finance's part of the global search and the recent activity feed.
