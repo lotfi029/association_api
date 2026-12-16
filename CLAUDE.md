@@ -6525,3 +6525,5 @@ Owner approved 2026-12-16. Same branch and release as phases 1-2.
   `/api/kitchen/warehouses/store-retirement[/run]`, which the web's kitchen-warehouses tab reads) - a database that has not
   yet run KL still needs it, and the status card shows a failure. Remove both once production reports «Done».
 - `kla6` KLA6.2 reads `EXPECTED_CATALOG` (it still said 168 after PO-6S).
+- **L3:** the SPN contracts' `CanApprove` is renamed to what it now means: `SpnNeedDetail.CanActivate` (a need waiting from
+  before is finished with «تفعيل») and `SpnOrderSummary.CanExecute` (a Prepared order, «تنفيذ»). Release with the web.

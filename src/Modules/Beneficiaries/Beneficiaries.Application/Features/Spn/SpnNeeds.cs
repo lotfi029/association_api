@@ -605,14 +605,14 @@ internal sealed class GetSpnNeedHandler(
                 || e.Subject == SpnSubject.Assignment && assignments.Select(a => a.Id).Contains(e.SubjectId))
             .OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.Id).Take(200).ToListAsync(ct);
         // APPROVALS-REMOVED: a need still waiting from before is finished («تفعيل») by whoever manages needs.
-        bool canApprove = need.Status == SponsorNeedStatus.PendingApproval
+        bool canActivate = need.Status == SponsorNeedStatus.PendingApproval
             && currentUser.HasPermission(BeneficiariesPermissions.Sponsorships.Manage);
         bool hidden = summary.TitleAr == SpnReads.HiddenTitle && need.TitleAr != SpnReads.HiddenTitle;
         return new SpnNeedDetail(
             summary, need.NeedLineId, need.PriceSource.ToString(), hidden ? null : need.Notes, need.CreatedBy, need.SubmittedBy, need.ApprovedBy,
             need.ApprovedAtUtc, need.EndReason, need.EndedOn, [.. costs.Select(SpnReads.Cost)],
             await SpnReads.AssignmentsAsync(db, suppliers, needLines, currentUser, assignments, today, ct), [.. events.Select(SpnReads.Event)],
-            canApprove);
+            canActivate);
     }
 }
 

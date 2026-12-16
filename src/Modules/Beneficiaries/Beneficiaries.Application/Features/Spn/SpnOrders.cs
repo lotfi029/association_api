@@ -636,7 +636,7 @@ internal static class SpnOrderReads
         var sponsorships = await db.Sponsorships.AsNoTracking().Where(s => spsIds.Contains(s.Id))
             .Select(s => new { s.Id, s.Number, s.NameAr }).ToDictionaryAsync(s => s.Id, ct);
         var fundNames = (await funds.GetAsync([.. orders.Select(o => o.FundId).Distinct()], ct)).ToDictionary(f => f.Id, f => f.NameAr);
-        bool approver = currentUser.HasPermission(BeneficiariesPermissions.SponsorOrders.Prepare);
+        bool executor = currentUser.HasPermission(BeneficiariesPermissions.SponsorOrders.Prepare);
         return [.. orders.Select(o =>
         {
             var sps = sponsorships.GetValueOrDefault(o.SponsorshipId);
@@ -645,7 +645,7 @@ internal static class SpnOrderReads
                 o.Id, o.Number, o.SponsorshipId, sps?.Number ?? "—", sps?.NameAr ?? "—", o.FundId, fundNames.GetValueOrDefault(o.FundId),
                 o.Kind.ToString(), o.Status.ToString(), o.Total, count?.Lines ?? 0, count?.Confirmed ?? 0, o.PreparedBy, o.CreatedAtUtc,
                 o.ApprovedBy, o.ApprovedAtUtc, o.ExecutedBy, o.ExecutedAtUtc, o.CancelReason,
-                approver && o.Status == OrderStatus.Prepared);
+                executor && o.Status == OrderStatus.Prepared);
         })];
     }
 }
