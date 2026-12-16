@@ -36,7 +36,7 @@ export default async function spn7(f) {
     const id = (await api('POST', `/api/spn/sponsors/${supplierId}/needs`, admin, needBody(title, extra, cost), [201])).id;
     await api('POST', `/api/spn/needs/${id}/submit`, admin, undefined, [200]);
     if (sql1(`select "Status" from spn."Needs" where "Id"='${id}'`) !== '3') {
-      await api('POST', `/api/spn/needs/${id}/approve`, other, { approve: true, note: null }, [204]);
+      /* NOAPP: submit already activated need ${id} */
     }
     return id;
   };
@@ -141,7 +141,7 @@ export default async function spn7(f) {
     eq(list.rows[0].recipient.kind, 'Sponsor', 'due row recipient');
     const g = (await api('POST', '/api/spn/orders', admin, { sponsorshipId: sp.id, kind: 'Goods',
       rows: list.rows.map((r) => ({ assignmentId: r.assignmentId, day: r.day })), notes: `KPROOF ${tag}` }, [201])).id;
-    await api('POST', `/api/spn/orders/${g}/approve`, other, undefined, [204]);
+    /* NOAPP: an order is executed straight from Prepared */
     await api('POST', `/api/spn/orders/${g}/execute`, other, undefined, [204]);
     const si = await waitFor(() => sql1(`select "IssueTo"||'|'||"SupplierId"||'|'||"Status"||'|'||coalesce("FamilyId"::text,'-') from inv."StockDocuments" where "ExternalRefType"='SponsorOrder' and "SupplierId"='${recipient}'`), 'the sponsor issue');
     eq(si, `4|${recipient}|1|-`, 'IssueTo Sponsor, Draft, no family');
@@ -160,7 +160,7 @@ export default async function spn7(f) {
     const draft = (await api('POST', `/api/spn/sponsors/${recipient}/needs`, admin, needBody('مسودة'), [201])).id;
     const head = '01a23ac0-0000-7000-8000-00000000be01';
     await expectError('PUT', `/api/spn/needs/${draft}`, admin, needBody('مسودة', { beneficiaryId: head }), 400, 'Spn.SponsorRecipientNoPerson');
-    const wh = sql1(`select "Id" from inv."Warehouses" where "IsActive" and "KitchenId" is null limit 1`) || fail('no warehouse');
+    const wh = sql1(`select "Id" from inv."Warehouses" where "IsActive" limit 1`) || fail('no warehouse');
     await expectError('POST', '/api/inventory/stock-issues', admin, { header: { postingDate: today, sourceWarehouseId: wh, targetWarehouseId: null,
       receiptKind: null, supplierId: recipient, issueTo: 'Sponsor', familyId: null, beneficiaryId: null, purchaseOrderId: null, reason: null,
       referenceNumber: null, notes: 'KPROOF spn7' }, lines: [] }, 400, 'Issue.SponsorNotAvailable');

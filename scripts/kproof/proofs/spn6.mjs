@@ -38,7 +38,7 @@ export default async function spn6(f) {
         endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null, ...extra },
       cost: { quantity: null, unitPrice: null, amount: 100 }, cashAlternative: null }, [201])).id;
     await api('POST', `/api/spn/needs/${id}/submit`, admin, undefined, [200]);
-    await api('POST', `/api/spn/needs/${id}/approve`, other, { approve: true, note: null }, [204]);
+    /* NOAPP: submit already activated need ${id} */
     return id;
   };
   const direct = async (supplierId, label) => {

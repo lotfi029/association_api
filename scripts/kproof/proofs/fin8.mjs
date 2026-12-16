@@ -49,7 +49,7 @@ export default async function fin8(f) {
   const rec = (await api('POST', '/api/finance/reconciliations', acc, { accountId: cash, kind: 'CashCount', asOfDate: dayOffset(-3), notes: null })).id;
   await api('PUT', `/api/finance/reconciliations/${rec}/cash-count`, acc, { lines: [{ denomination: 200, count: 4 }, { denomination: 100, count: 1 }, { denomination: 50, count: 1 }, { denomination: 10, count: 1 }] });
   await api('POST', `/api/finance/reconciliations/${rec}/submit`, acc, { reason: 'KPROOF F8: زيادة عشرة' });
-  await api('POST', `/api/finance/reconciliations/${rec}/approve`, fm, undefined, [200]);
+  // NOAPP: submit already posted the reconciliation (no approve step).
   // cash at -3: 1000 + 300 − 100 − 200 − 50 = 950; counted 800 + 100 + 50 + 10 = 960 → +10.
   const kitCash = await createAccount(fm, { nameAr: `KPROOF-F8 خزينة المطبخ ${f.tag}`, fundId: KIT, opening: 200, date: dayOffset(-20) });
   await approved(() => expense(acc, { accountId: kitCash, amount: 40, date: dayOffset(-4), category: 'KITCHEN-PURCH', kitchenId: f.ids.kitchen, seasonId: f.ids.season }));

@@ -6486,3 +6486,7 @@ Owner-approved fix plan 2026-12-16 (review doc https://claude.ai/artifact/Mwwtrg
   inbox reaction; the PO names its own requests).
 - **M7 - the shared proof fixture** (`scripts/kproof/proofs/lib.mjs`) no longer creates a kitchen or a season (410 since PNK):
   `kitchen` and `season` are null and `store` is a second plain Main warehouse.
+- **M7 - old proofs:** `finlib.approve` / `rvf`'s `approve` submit a Draft (one step); `lib.receipt` reads the supplier type
+  from `sup.SupplierTypes`; the SPN runners confirm payments and execute orders directly. Proofs that test a rule a later
+  release removed (NOAPP, PNK, INV3, SPN-REMOVE, KST) or that only pass on a fresh database are in `RETIRED_PROOFS_M7`
+  (`lib.mjs`), one reason each. Rewriting the finance runners (fin1-fin15) on the one-step model is a follow-up.

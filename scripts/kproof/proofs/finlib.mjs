@@ -78,7 +78,15 @@ export async function expense(token, { accountId, amount, date = today(), catego
 }
 
 export const submit = (token, id, expected = [204]) => api('POST', `/api/finance/transactions/${id}/submit`, token, undefined, expected);
-export const approve = (token, id, expected = [200]) => api('POST', `/api/finance/transactions/${id}/approve`, token, undefined, expected);
+// NOAPP (2026-12-10): there is no approve route any more - `submit` posts. `approve` is kept for the older runners: a
+// document already posted is returned as is; a Draft is submitted. A proof that expects approval to FAIL (self-approval,
+// a different approver, a reject) tests a rule that no longer exists and is listed in lib.mjs RETIRED_PROOFS.
+export async function approve(token, id, expected = [200]) {
+  if (!expected.includes(200)) return api('POST', `/api/finance/transactions/${id}/approve`, token, undefined, expected);
+  const doc = await api('GET', `/api/finance/transactions/${id}`, token);
+  if (doc?.status === 'Draft') await api('POST', `/api/finance/transactions/${id}/submit`, token, undefined, [204]);
+  return api('GET', `/api/finance/transactions/${id}`, token);
+}
 export const reverse = async (token, id, reason = 'KPROOF reversal', expected = [201]) =>
   (await api('POST', `/api/finance/transactions/${id}/reverse`, token, { reason }, expected))?.id;
 export const txn = (token, id) => api('GET', `/api/finance/transactions/${id}`, token);
