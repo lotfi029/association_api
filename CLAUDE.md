@@ -6467,3 +6467,22 @@ Owner request 2026-12-11 (canvas https://claude.ai/artifact/1HNSe5eFHL6RwRFjMcNx
 - **Money** (cost section, values, PO remaining value, period cost) is null without `Kitchen.Costing.View`.
 - No new permission, table or migration (catalog 169). No AMS0002 pragma (reads go through the home handler and `ApplyKitchenScope`).
 - `kv2 klf` KLF.6 reads `EXPECTED_CATALOG` (it still said 168 after PO-6S).
+
+## REVIEW-2026-12 (phase 1 of the full module review)
+
+Owner-approved fix plan 2026-12-16 (review doc https://claude.ai/artifact/MwwtrgR22KcBdYh7oiMAG8, phase 1). Branch
+`claude/project-thread-5bw8ay` in both repos; release API and web together. Runner `kv2 rvw`.
+
+- **H2 - a kitchen purchase line Inventory leaves out goes back to the kitchen.** `KitchenPurchaseRequestedHandler` drops a
+  line when its item is gone or inactive, or all lines when an appended-to PO is no longer a Draft of that warehouse; it now
+  enqueues `KitchenPurchaseLinesNotOrdered` (`Kitchen.Contracts.Events`, reasons `ItemInactive` / `OrderNotDraft`; never
+  rename, move or shrink - K0). `KitchenPurchaseLinesNotOrderedHandler` (Kitchen.Infrastructure, readiness lock first) marks
+  the request rows newest request first (`MaterialRequestLine.PurchaseNotOrderedQty` / `PurchaseNotOrderedReason`, migration
+  `ReviewKitchenPurchaseNotOrdered`), rejects a Submitted request that has nothing on its way with
+  `KitchenLabels.NotOrdered(reason)` (twin of web `kitchenNotOrderedReason`), else settles its fulfilment, then refreshes
+  readiness. "On its way" (`LineMaterials.PendingAsync`, the line card's supply) subtracts what was not ordered, so the line
+  can be bought for again.
+- **AMS0002:** no handler-class pragma. Kitchen non-handler list + `KitchenPurchaseLinesNotOrderedHandler.HandleAsync` (system
+  inbox reaction; the PO names its own requests).
+- **M7 - the shared proof fixture** (`scripts/kproof/proofs/lib.mjs`) no longer creates a kitchen or a season (410 since PNK):
+  `kitchen` and `season` are null and `store` is a second plain Main warehouse.

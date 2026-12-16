@@ -91,7 +91,9 @@ internal static class LineCardBuilder
         List<MaterialRequestLine> requestLines = await db.MaterialRequestLines.AsNoTracking().Where(l => requests.Select(r => r.Id).Contains(l.RequestId)).ToListAsync(ct);
         supply.AddRange(requests.Where(r => r.PurchaseOrderId != null).Select(r => new LineCardSupply(
             "Purchase", pos.FirstOrDefault(p => p.Id == r.PurchaseOrderId)?.Number ?? "—", pos.FirstOrDefault(p => p.Id == r.PurchaseOrderId)?.Status,
-            requestLines.Where(l => l.RequestId == r.Id).Sum(l => l.PurchaseQty), requestLines.Where(l => l.RequestId == r.Id).Sum(l => l.PurchaseReceivedQty), 0, 0)));
+            requestLines.Where(l => l.RequestId == r.Id).Sum(l => l.PurchaseQty), requestLines.Where(l => l.RequestId == r.Id).Sum(l => l.PurchaseReceivedQty), 0, 0,
+            requestLines.Where(l => l.RequestId == r.Id).Sum(l => l.PurchaseNotOrderedQty),
+            requestLines.Where(l => l.RequestId == r.Id && l.PurchaseNotOrderedReason != null).Select(l => l.PurchaseNotOrderedReason).FirstOrDefault())));
         supply.AddRange(await db.KitchenReturns.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(r => r.LineId == lineId)
             .Join(db.KitchenReturnLines, r => r.Id, l => l.ReturnId, (r, l) => new { r.Number, r.Status, l.Qty })
             .GroupBy(x => new { x.Number, x.Status })

@@ -70,6 +70,14 @@ internal static class KitchenLabels
         _ => status,
     };
 
+    /// <summary>REVIEW-2026-12 (H2): why a purchase quantity was never put on an order (twin of web <c>kitchenNotOrderedReason</c>).</summary>
+    public static string NotOrdered(string? reason) => reason switch
+    {
+        "ItemInactive" => "تعذّر الشراء: الصنف غير موجود أو غير نشط",
+        "OrderNotDraft" => "تعذّر الشراء: أمر الشراء لم يعد مسودة",
+        _ => "تعذّر الشراء",
+    };
+
     public static string CostPart(string part) => part switch
     {
         "Recipe" => "مواد الوصفة",

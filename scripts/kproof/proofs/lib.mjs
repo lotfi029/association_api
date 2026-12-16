@@ -240,15 +240,15 @@ export async function fixture() {
   if (mode === 'Inventory') await api('PUT', '/api/inventory/settings/Inventory.KitchenStoreManagedFrom', admin, { value: 'Both' }, [204]);
 
   const main = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-M-${tag}`, nameAr: `KPROOF-مخزن رئيسي ${tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF suite' })).id;
-  const kitchen = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ ${tag}`, location: null })).id;
-  const store = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-S-${tag}`, nameAr: `KPROOF-مخزن المطبخ ${tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF suite', kitchenId: kitchen })).id;
+  // REVIEW-2026-12 (M7): kitchens and seasons are gone (PNK, 410) - the fixture has neither; `store` is a second plain warehouse
+  // and `kitchen` / `season` stay null. A proof that still needs a kitchen fails and is listed in RETIRED_PROOFS.
+  const kitchen = null;
+  const store = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-S-${tag}`, nameAr: `KPROOF-مخزن ثانٍ ${tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF suite' })).id;
   const vendor = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-مورد ${tag}`, supplierType: 'Vendor', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF suite' })).id;
   const donor = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-متبرع ${tag}`, supplierType: 'DonorIndividual', phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF suite' })).id;
 
   const tokens = { admin, km: await userToken(admin, km), cook: await userToken(admin, cook), sk: await userToken(admin, sk), hr: await userToken(admin, hr), im: await userToken(admin, im) };
-  const season = (await api('POST', '/api/kitchen/seasons', tokens.km, { kitchenId: kitchen, nameAr: `KPROOF-موسم ${tag}`, startDate: today(), endDate: dayOffset(60) })).id;
-  await api('POST', `/api/kitchen/seasons/${season}/activate`, tokens.km, undefined, [204]);
-  await waitFor(() => sql1(`select 1 from inv."Warehouses" where "Id"='${store}' and "IsActive"`), 'store active');
+  const season = null;
   const social = (await api('POST', '/api/social-statuses', admin, { nameAr: `KPROOF-حالة ${tag}` })).id;
   const caseType = (await api('POST', '/api/case-types', admin, { nameAr: `KPROOF-نوع ${tag}` })).id;
   const beneficiary = (await api('POST', '/api/families', admin, familyBody({ fullNameAr: `KPROOF-مستفيد ${tag}`, socialStatusId: social, caseTypeIds: [caseType], head: familyHead(`KPROOF-مستفيد ${tag}`) }))).id;

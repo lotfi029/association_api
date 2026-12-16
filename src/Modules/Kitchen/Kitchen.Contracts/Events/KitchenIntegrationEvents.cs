@@ -67,3 +67,19 @@ public sealed record KitchenSeasonClosed(Guid EventId, DateTimeOffset OccurredAt
 /// <summary>SE-A1 (N6): a season was activated (the kitchen reactivated if it was inactive) - Inventory
 /// reactivates the kitchen's store(s). Never rename or move this type.</summary>
 public sealed record KitchenSeasonActivated(Guid EventId, DateTimeOffset OccurredAtUtc, Guid KitchenId, Guid SeasonId) : IIntegrationEvent;
+
+/// <summary>REVIEW-2026-12 (H2): Inventory could not put some of a <see cref="KitchenPurchaseRequested"/>'s lines on a purchase
+/// order - the item is missing or inactive (<see cref="KitchenPurchaseNotOrderedReasons.ItemInactive"/>), or the lines were to be
+/// added to an order that is no longer a Draft of that warehouse (<see cref="KitchenPurchaseNotOrderedReasons.OrderNotDraft"/>).
+/// The kitchen marks those quantities "not ordered" on its material request rows, so they stop counting as on their way and the
+/// line can be bought for again. Declared by the consumer; never rename, move or shrink (K0).</summary>
+public sealed record KitchenPurchaseLinesNotOrdered(
+    Guid EventId, DateTimeOffset OccurredAtUtc, Guid PurchaseOrderId, IReadOnlyList<KitchenPurchaseLineNotOrdered> Lines) : IIntegrationEvent;
+
+public sealed record KitchenPurchaseLineNotOrdered(Guid ProductId, decimal Quantity, string Reason);
+
+public static class KitchenPurchaseNotOrderedReasons
+{
+    public const string ItemInactive = "ItemInactive";
+    public const string OrderNotDraft = "OrderNotDraft";
+}

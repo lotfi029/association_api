@@ -96,7 +96,7 @@ internal static class LineMaterials
                 join l in db.MaterialRequestLines on r.Id equals l.RequestId
                 where r.LineId != null && lineIds.Contains(r.LineId.Value)
                     && (r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyFulfilled)
-                select new { LineId = r.LineId!.Value, r.TransferDocumentId, r.PurchaseOrderId, l.ItemId, l.RequestedQty, l.ReceivedQty, l.PurchaseQty, l.PurchaseReceivedQty })
+                select new { LineId = r.LineId!.Value, r.TransferDocumentId, r.PurchaseOrderId, l.ItemId, l.RequestedQty, l.ReceivedQty, l.PurchaseQty, l.PurchaseReceivedQty, l.PurchaseNotOrderedQty })
             .AsNoTracking().ToListAsync(ct);
         if (rows.Count == 0)
         {
@@ -124,7 +124,7 @@ internal static class LineMaterials
                     where r.PurchaseOrderId != null && livePos.Contains(r.PurchaseOrderId.Value)
                         && (r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyFulfilled)
                     orderby r.Number, l.Id
-                    select new { Po = r.PurchaseOrderId!.Value, r.LineId, l.ItemId, Open = l.PurchaseQty - l.PurchaseReceivedQty })
+                    select new { Po = r.PurchaseOrderId!.Value, r.LineId, l.ItemId, Open = l.PurchaseQty - l.PurchaseReceivedQty - l.PurchaseNotOrderedQty })
                 .AsNoTracking().ToListAsync(ct);
             foreach (var group in buyers.GroupBy(b => (b.Po, b.ItemId)))
             {
@@ -148,7 +148,7 @@ internal static class LineMaterials
         return [.. rows.GroupBy(r => (r.LineId, r.ItemId)).Select(g =>
         {
             decimal purchase = g.Where(r => r.PurchaseOrderId != null).GroupBy(r => r.PurchaseOrderId)
-                .Sum(p => PurchasePending(g.Key.LineId, p.Key, g.Key.ItemId, p.Sum(r => r.PurchaseQty - r.PurchaseReceivedQty)));
+                .Sum(p => PurchasePending(g.Key.LineId, p.Key, g.Key.ItemId, p.Sum(r => r.PurchaseQty - r.PurchaseReceivedQty - r.PurchaseNotOrderedQty)));
             return new LinePending(
                 g.Key.LineId,
                 g.Key.ItemId,

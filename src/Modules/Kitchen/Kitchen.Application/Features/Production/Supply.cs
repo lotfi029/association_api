@@ -91,7 +91,7 @@ internal static class MaterialRequestReads
                 r.PurchaseOrderId, po?.Number, po?.Status ?? (r.PurchaseOrderId is null ? null : "Pending"), r.RequestedDeliveryDate, r.RejectReason,
                 r.SubmittedAtUtc,
                 [.. lines.Where(x => x.RequestId == r.Id).OrderBy(x => names.GetValueOrDefault(x.ItemId), StringComparer.Ordinal)
-                    .Select(x => new MaterialRequestLineItem(x.ItemId, names.GetValueOrDefault(x.ItemId), x.RequestedQty, x.ReceivedQty, x.PurchaseQty, x.PurchaseReceivedQty))]);
+                    .Select(x => new MaterialRequestLineItem(x.ItemId, names.GetValueOrDefault(x.ItemId), x.RequestedQty, x.ReceivedQty, x.PurchaseQty, x.PurchaseReceivedQty, x.PurchaseNotOrderedQty, x.PurchaseNotOrderedReason))]);
         })];
     }
 }

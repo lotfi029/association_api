@@ -138,6 +138,27 @@ internal sealed class MaterialRequestLine : Entity
     public decimal PurchaseQty { get; private set; }
     public decimal PurchaseReceivedQty { get; private set; }
 
+    /// <summary>REVIEW-2026-12 (H2): the part of <see cref="PurchaseQty"/> Inventory could not put on a purchase order, and why
+    /// (<c>ItemInactive</c> / <c>OrderNotDraft</c>). It is no longer on its way, so the line can be bought for again.</summary>
+    public decimal PurchaseNotOrderedQty { get; private set; }
+    public string? PurchaseNotOrderedReason { get; private set; }
+
+    /// <summary>What of the purchase part is still to come (never below zero).</summary>
+    public decimal PurchaseOpenQty => Math.Max(0, PurchaseQty - PurchaseReceivedQty - PurchaseNotOrderedQty);
+
+    /// <summary>Marks up to <paramref name="qty"/> of the open purchase part as not ordered; returns how much it took.</summary>
+    public decimal MarkPurchaseNotOrdered(decimal qty, string reason)
+    {
+        decimal take = Math.Min(Math.Max(0, qty), PurchaseOpenQty);
+        if (take > 0)
+        {
+            PurchaseNotOrderedQty += take;
+            PurchaseNotOrderedReason = reason;
+        }
+
+        return take;
+    }
+
     /// <summary><paramref name="requestedQty"/> = the transfer part, <paramref name="purchaseQty"/> = the purchase part; one of
     /// them is above zero (no zero lines, SU-1).</summary>
     public static Result<MaterialRequestLine> Create(Guid requestId, Guid itemId, decimal requestedQty, decimal purchaseQty = 0m)
