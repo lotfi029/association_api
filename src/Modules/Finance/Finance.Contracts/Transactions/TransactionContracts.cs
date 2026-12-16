@@ -29,7 +29,7 @@ public sealed record TransactionDetail(
     Guid? SourceSupplierId, string? SourceSupplierNameAr, string? SourceText,
     Guid? PayeeSupplierId, string? PayeeSupplierNameAr, Guid? PayeeFamilyId, string? PayeeFamilyNameAr, string? PayeeText,
     string? Reference, string? Notes,
-    Guid? SourceReceiptId, Guid? SourcePurchaseOrderId, Guid? ProductionOrderId, Guid? ReconciliationId,
+    Guid? SourceReceiptId, Guid? SourcePurchaseOrderId, Guid? ReconciliationId,
     Guid? ReversesTransactionId, string? ReversesNumber, Guid? ReversedByTransactionId, string? ReversedByNumber, string? ReversalReason,
     bool IsSystemGenerated, bool NeedsReview, string? NeedsReviewReason, bool HasAttachment, string? AttachmentFileName,
     Guid? CreatedBy, string? CreatedByNameAr, DateTime CreatedAtUtc, Guid? SubmittedBy, DateTime? SubmittedAtUtc,
@@ -54,7 +54,7 @@ public sealed record CreateIncomeCommand(
 /// مستحقات» and its payee to the entry's party (<see cref="CategoryId"/> is then ignored).</summary>
 public sealed record CreateExpenseCommand(
     DateOnly Date, decimal Amount, Guid AccountId, Guid CategoryId, string? PaymentMethod, Guid? PayeeSupplierId, Guid? PayeeFamilyId,
-    string? PayeeText, string? Reference, string? Notes, Guid? ProductionOrderId, Guid? SettlesEntryId = null) : ICommand<Guid>;
+    string? PayeeText, string? Reference, string? Notes, Guid? SettlesEntryId = null) : ICommand<Guid>;
 
 public sealed record CreateTransferCommand(
     DateOnly Date, decimal Amount, Guid FromAccountId, Guid ToAccountId, string? PaymentMethod, string? Reference, string? Notes) : ICommand<Guid>;

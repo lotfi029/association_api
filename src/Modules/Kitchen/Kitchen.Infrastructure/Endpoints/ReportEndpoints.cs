@@ -14,8 +14,8 @@ using SharedKernel;
 
 namespace Kitchen.Infrastructure.Endpoints;
 
-/// <summary>KV2-K10 (BRD §15): the kitchen reports under /api/kitchen/reports, gated Kitchen.Reports.View (the dashboard
-/// Kitchen.Dashboard.View). Row reports page optionally (RV6: send <c>page</c> + <c>pageSize</c>, the total in X-Total-Count).
+/// <summary>KV2-K10 (BRD §15): the kitchen reports under /api/kitchen/reports, gated Kitchen.Reports.View
+/// (REVIEW-2026-12 M2: the old /dashboard read is gone - 410, see KitchenGoneEndpoints). Row reports page optionally (RV6: send <c>page</c> + <c>pageSize</c>, the total in X-Total-Count).
 /// Money is null without Kitchen.Costing.View. FIX-K3: + meal-waste, write-offs, returns, store-stock, extras. FIX-K4: every row
 /// report answers <c>?format=csv</c> (Kitchen.Reports.Export, checked before the query). RP-1, RP-2, RP-11, RP-12 and RP-16 are existing routes (see the contracts).</summary>
 internal sealed class ReportEndpoints : IEndpoint
@@ -24,9 +24,6 @@ internal sealed class ReportEndpoints : IEndpoint
     {
         RouteGroupBuilder r = app.MapGroup("/api/kitchen/reports").WithTags("Kitchen.Reports");
 
-        r.MapGet("/dashboard", async (IQueryHandler<GetKitchenDashboardQuery, KitchenDashboard> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new GetKitchenDashboardQuery(), ct)).Match(Results.Ok, e => e.ToProblem()))
-            .RequirePermission(KitchenPermissions.Dashboard.View);
         // PWK (D15): «خطاب الكافل» - one sponsor's letter for a date range (PDF / Word, the official letterhead).
         r.MapGet("/sponsors/{supplierId:guid}/letter", async (
             Guid supplierId, DateOnly from, DateOnly to, IQueryHandler<GetSponsorLetterQuery, SponsorLetterFile> handler, CancellationToken ct, string? format = null) =>

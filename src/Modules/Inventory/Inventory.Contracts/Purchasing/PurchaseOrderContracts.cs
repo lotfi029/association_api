@@ -12,23 +12,21 @@ public sealed record PurchaseOrderLineDetail(
 /// <see cref="ToKitchen"/> = delivered to the kitchen store.</summary>
 public sealed record PurchaseOrderSummary(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? FundId, Guid? SupplierId, string? SupplierNameAr,
-    string Source, string Status, int LineCount, decimal OrderedQuantity, decimal ReceivedQuantity, DateTime CreatedAtUtc, bool ToKitchen = false,
-    DateTime? SentForApprovalAtUtc = null, bool AwaitsFinance = false);
+    string Source, string Status, int LineCount, decimal OrderedQuantity, decimal ReceivedQuantity, DateTime CreatedAtUtc, bool ToKitchen = false);
 
 /// <summary>A production purchase carries <see cref="KitchenLineId"/> (the first line it serves); <see cref="FundId"/> pays (D8).</summary>
 public sealed record PurchaseOrderDetail(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? FundId, Guid? SupplierId, string? SupplierNameAr,
     string Source, string Status, string? Notes, string? CancelReason, DateTime CreatedAtUtc, DateTime? SentAtUtc,
     IReadOnlyList<PurchaseOrderLineDetail> Lines, bool ToKitchen = false, Guid? KitchenLineId = null, string? KitchenLineNumber = null,
-    DateOnly? RequestedDeliveryDate = null, Guid? SentByEmployeeId = null,
-    DateTime? SentForApprovalAtUtc = null, Guid? SentForApprovalByEmployeeId = null, bool AwaitsFinance = false, bool KitchenRaised = false);
+    DateOnly? RequestedDeliveryDate = null, Guid? SentByEmployeeId = null, bool KitchenRaised = false);
 
 /// <summary>Filters: status, warehouse, <c>kind</c> (Main | Kitchen | All, default All here - a PO list
 /// is not a stock list), supplier, source. PO-6S: <c>kitchen</c> true = orders the kitchen raised or delivered to a kitchen
 /// warehouse («مخازن المطبخ»), false = the others.</summary>
 public sealed record GetPurchaseOrdersQuery(
     string? Status, Guid? WarehouseId, string? Kind, Guid? SupplierId, string? Source, int? Page = null, int? PageSize = null,
-    bool? AwaitsFinance = null, bool? Kitchen = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
+    bool? Kitchen = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
 
 public sealed record GetPurchaseOrderQuery(Guid Id) : IQuery<PurchaseOrderDetail>;
 

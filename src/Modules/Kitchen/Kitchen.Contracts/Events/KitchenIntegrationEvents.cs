@@ -21,7 +21,9 @@ namespace Kitchen.Contracts.Events;
 /// with <c>Type.GetType(...)</c> outside any per-message try/catch (head-of-line blocking - K0's
 /// own research finding, CLAUDE.md). Only adding a nullable property is safe.
 /// </para>
+/// <para>REVIEW-2026-12 (L1): nothing publishes or handles it any more (INV3/KV2); kept compiled for old outbox rows.</para>
 /// </summary>
+[Obsolete("REVIEW-2026-12 (L1): no sender or handler since INV3/KV2; kept only so old outbox rows still resolve (K0).")]
 public sealed record MaterialsIssuedToKitchen(
     Guid EventId, DateTimeOffset OccurredAtUtc,
     Guid IssueId, string IssueNumber, Guid KitchenId, Guid WarehouseId, Guid? RequestId,
@@ -37,7 +39,8 @@ public sealed record MaterialsIssuedToKitchenLine(
 /// this one is CONSUMED by Inventory - `Inventory.Application` already references
 /// `Kitchen.Contracts`, so there is nowhere better to put a type both sides must agree on that
 /// avoids a NEW reference in either direction. IDs and primitives only; never rename, move, or
-/// remove a property once shipped (R10).</summary>
+/// remove a property once shipped (R10). REVIEW-2026-12 (L1): nothing publishes or handles it any more.</summary>
+[Obsolete("REVIEW-2026-12 (L1): no sender or handler since INV3/KV2; kept only so old outbox rows still resolve (K0).")]
 public sealed record MaterialsReturnedFromKitchen(
     Guid EventId, DateTimeOffset OccurredAtUtc, Guid ReturnId, string ReturnNumber, Guid KitchenId,
     IReadOnlyList<MaterialsReturnedFromKitchenLine> Lines) : IIntegrationEvent;
@@ -49,7 +52,10 @@ public sealed record MaterialsReturnedFromKitchenLine(Guid WarehouseId, Guid Pro
 /// plan before the PO exists); Inventory creates the PO with exactly that id, idempotently.
 /// Production without kitchens: <see cref="KitchenId"/> is always <c>Guid.Empty</c>; <see cref="StoreWarehouseId"/> is the PO's
 /// destination (a warehouse, or the kitchen store) and <see cref="FundId"/> its fund. <see cref="Source"/> is <c>KitchenMealCheck</c>, <c>KitchenPlanRelease</c> or (KX) <c>KitchenExtra</c>. Never rename or move
-/// this type (the outbox stores its assembly-qualified name - K0).</summary>
+/// this type (the outbox stores its assembly-qualified name - K0).
+/// <para>REVIEW-2026-12 (L1): <see cref="KitchenId"/>, <see cref="ProductionOrderId"/>, <see cref="PlanId"/>, <see cref="MealId"/>,
+/// <see cref="Servings"/> and <see cref="SeasonId"/> are left over from kitchens, plans and seasons - Inventory reads none of them.
+/// They stay (never shrink an event); a sender may pass null / <c>Guid.Empty</c>.</para></summary>
 public sealed record KitchenPurchaseRequested(
     Guid EventId, DateTimeOffset OccurredAtUtc, Guid PurchaseOrderId, Guid KitchenId, Guid StoreWarehouseId, string Source,
     Guid? ProductionOrderId, Guid? PlanId, Guid? MealId, int? Servings, IReadOnlyList<KitchenPurchaseRequestedLine> Lines,
@@ -61,11 +67,14 @@ public sealed record KitchenPurchaseRequested(
 public sealed record KitchenPurchaseRequestedLine(Guid ProductId, decimal Quantity, decimal? EstimatedUnitCost = null);
 
 /// <summary>SE-A1 (N8): a season was closed and its kitchen deactivated - Inventory deactivates the
-/// kitchen's store(s). Never rename or move this type (the outbox stores its assembly-qualified name).</summary>
+/// kitchen's store(s). Never rename or move this type (the outbox stores its assembly-qualified name).
+/// REVIEW-2026-12 (L1): no sender and no handler since PNK.</summary>
+[Obsolete("REVIEW-2026-12 (L1): kitchens and seasons are gone (PNK); nothing publishes it. Kept for old outbox rows (K0).")]
 public sealed record KitchenSeasonClosed(Guid EventId, DateTimeOffset OccurredAtUtc, Guid KitchenId, Guid SeasonId) : IIntegrationEvent;
 
 /// <summary>SE-A1 (N6): a season was activated (the kitchen reactivated if it was inactive) - Inventory
-/// reactivates the kitchen's store(s). Never rename or move this type.</summary>
+/// reactivates the kitchen's store(s). Never rename or move this type. REVIEW-2026-12 (L1): no sender and no handler since PNK.</summary>
+[Obsolete("REVIEW-2026-12 (L1): kitchens and seasons are gone (PNK); nothing publishes it. Kept for old outbox rows (K0).")]
 public sealed record KitchenSeasonActivated(Guid EventId, DateTimeOffset OccurredAtUtc, Guid KitchenId, Guid SeasonId) : IIntegrationEvent;
 
 /// <summary>REVIEW-2026-12 (H2): Inventory could not put some of a <see cref="KitchenPurchaseRequested"/>'s lines on a purchase

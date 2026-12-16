@@ -11,6 +11,8 @@ namespace Finance.Contracts.Events;
 /// Declared by the consumer. IDs and primitives only. <b>Once shipped, never rename this type, move its namespace or
 /// assembly, or remove a property</b> (K0); only adding a nullable property is safe.
 /// </para>
+/// <para>REVIEW-2026-12 (L1): <see cref="KitchenId"/> (always <c>Guid.Empty</c>) and <see cref="SeasonId"/> (always null) are
+/// left over from kitchens and seasons; <see cref="RequestId"/> / <see cref="RequestNumber"/> carry the production LINE.</para>
 /// </summary>
 public sealed record KitchenOtherCostRecorded(
     Guid EventId, DateTimeOffset OccurredAtUtc,

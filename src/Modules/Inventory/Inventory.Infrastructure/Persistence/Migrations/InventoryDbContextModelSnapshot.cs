@@ -1602,12 +1602,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                     b.Property<bool>("IsActive")
                         .HasColumnType("boolean");
 
-                    b.Property<DateTime?>("KitchenApprovedAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("KitchenApprovedByEmployeeId")
-                        .HasColumnType("uuid");
-
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
@@ -1624,12 +1618,6 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone");
 
                     b.Property<Guid?>("SentByEmployeeId")
-                        .HasColumnType("uuid");
-
-                    b.Property<DateTime?>("SentForApprovalAtUtc")
-                        .HasColumnType("timestamp with time zone");
-
-                    b.Property<Guid?>("SentForApprovalByEmployeeId")
                         .HasColumnType("uuid");
 
                     b.Property<byte>("Source")

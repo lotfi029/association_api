@@ -1867,9 +1867,6 @@ namespace Finance.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("PayrollPostingId")
                         .HasColumnType("uuid");
 
-                    b.Property<Guid?>("ProductionOrderId")
-                        .HasColumnType("uuid");
-
                     b.Property<Guid?>("ReconciliationId")
                         .HasColumnType("uuid");
 

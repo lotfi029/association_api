@@ -74,21 +74,12 @@ internal sealed class PurchaseOrder : Entity, IAuditable
     public DateTime? SentAtUtc { get; private set; }
     public Guid? SentByEmployeeId { get; private set; }
 
-    /// <summary>KD-3: who approved a kitchen-raised order on the kitchen side, and when (null otherwise).</summary>
-    public Guid? KitchenApprovedByEmployeeId { get; private set; }
-    public DateTime? KitchenApprovedAtUtc { get; private set; }
-
     /// <summary>KD-3: raised by the kitchen (any non-manual source) - such an order needs the kitchen approval, then the
     /// finance approval (the send).</summary>
     public bool IsKitchenRaised => Source != PurchaseOrderSource.Manual;
 
-    /// <summary>KL-A3 (Q4): history only since APPROVALS-REMOVED - when an older kitchen Draft was handed to finance. Nothing
-    /// writes it any more and nothing reads it for a rule.</summary>
-    public DateTime? SentForApprovalAtUtc { get; private set; }
-    public Guid? SentForApprovalByEmployeeId { get; private set; }
-
-    /// <summary>APPROVALS-REMOVED: not started yet (Draft). The name is kept for the contract.</summary>
-    public bool AwaitsFinance => Status is PurchaseOrderStatus.Draft;
+    // REVIEW-2026-12 (M3): the KD-3 kitchen-approval and KL-A3 sent-for-approval columns are unmapped (migration
+    // ReviewUnmapPurchaseOrderApproval) - kept in the database as history (BR-007), never read or written again.
 
     public bool IsOpen => Status is PurchaseOrderStatus.Draft or PurchaseOrderStatus.InProgress or PurchaseOrderStatus.PartiallyReceived;
 

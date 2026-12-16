@@ -37,7 +37,9 @@ internal sealed class KitchenGoneEndpoints : IEndpoint
         ("/api/production-orders", "/api/kitchen/production-lines"),
         ("/api/production-orders/{**rest}", "/api/kitchen/production-lines (runs: /api/kitchen/production-runs; card: /api/kitchen/production-lines/{id}/card)"),
         ("/api/kitchen-reports/{**rest}", "/api/kitchen/reports"),
-        ("/api/kitchen-dashboard", "/api/kitchen/reports/dashboard"),
+        ("/api/kitchen-dashboard", "/api/kitchen/home"),
+        // REVIEW-2026-12 (M2): the old dashboard read had no caller; the home and the reports page carry its figures.
+        ("/api/kitchen/reports/dashboard", "/api/kitchen/reports/overview"),
         ("/api/kitchen/stock", "/api/kitchen/store"),
         ("/api/kitchen/sponsors/{supplierId}/summary", "/api/kitchen/reports/sponsors/{supplierId}"),
         ("/api/kitchen/meals/{id}/availability", "/api/kitchen/production-lines/{id}/supply-plan"),

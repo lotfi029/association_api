@@ -28,9 +28,8 @@ public static class PurchaseOrderStatuses
 }
 
 /// <summary>SE-A3 appended <see cref="SupplierId"/>, <see cref="SentAtUtc"/> and <see cref="ReceivedAtUtc"/> (the last
-/// change once Received) for R1's purchase lead time. KD-6 appended <see cref="KitchenApprovedAtUtc"/> and
-/// <see cref="CreatedAtUtc"/> for the production request's timeline. KL-A3 appended <see cref="SentForApprovalAtUtc"/>
-/// (a kitchen Draft waits for finance only once sent).</summary>
+/// change once Received) for R1's purchase lead time. KD-6 appended <see cref="CreatedAtUtc"/> for the production
+/// request's timeline. REVIEW-2026-12 (M3) removed the kitchen-approval and sent-for-approval fields (no reader).</summary>
 public sealed record PurchaseOrderRef(
     Guid Id, string Number, string Status, Guid WarehouseId, Guid? SupplierId = null, DateTime? SentAtUtc = null, DateTime? ReceivedAtUtc = null,
-    DateTime? KitchenApprovedAtUtc = null, DateTime? CreatedAtUtc = null, DateTime? SentForApprovalAtUtc = null, bool AwaitsFinance = false);
+    DateTime? CreatedAtUtc = null);

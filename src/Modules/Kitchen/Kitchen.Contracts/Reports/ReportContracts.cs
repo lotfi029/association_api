@@ -106,18 +106,9 @@ public sealed record ProductionPeriodReport(
 
 public sealed record GetProductionPeriodReportQuery(DateOnly From, DateOnly To, Guid? FundId, Guid? WarehouseId, Guid? SponsorSupplierId = null) : IQuery<ProductionPeriodReport>;
 
-/// <summary>The kitchen dashboard: today's work and the last 30 days at a glance (production rework: no seasons). J (R5): <c>PlannedServingsToday</c> = the
-/// planned servings of the lines planned for today (not cancelled); <c>DistributedServingsToday</c> = servings that left batches
-/// today (the meal ledger's net Distributed rows). Appended.</summary>
+/// <summary>One line count by display status (the home and the reports page). REVIEW-2026-12 (M2): the old dashboard read that also
+/// carried it is gone (`/api/kitchen/reports/dashboard` answers 410).</summary>
 public sealed record KitchenDashboardLineCount(string Status, int Count);
-
-public sealed record KitchenDashboard(
-    IReadOnlyList<KitchenDashboardLineCount> LinesByStatus, int ProducedToday, int ProducedLast30Days, int PlannedLast30Days,
-    int ServingsOnHand, int BatchesExpiringIn24h, int ExpiredServingsOnHand, int OpenMaterialRequests,
-    int DistributionsOpen, decimal? CostLast30Days, decimal? CostPerServingLast30Days,
-    int PlannedServingsToday = 0, int DistributedServingsToday = 0);
-
-public sealed record GetKitchenDashboardQuery : IQuery<KitchenDashboard>;
 
 /// <summary>KW2/AF-K1: one sponsor's kitchen footprint for the sponsor profile. <see cref="Lines"/> is null without
 /// Kitchen.Production.View. Lines are the latest 20 by planned date; totals cover all.</summary>
