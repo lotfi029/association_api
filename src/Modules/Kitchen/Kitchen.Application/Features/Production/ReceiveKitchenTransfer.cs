@@ -107,7 +107,7 @@ internal sealed class ReceiveKitchenTransferHandler(
         foreach (MaterialRequest owner in requests.Where(r => r.Status != MaterialRequestStatus.Cancelled))
         {
             List<MaterialRequestLine> own = [.. rows.Where(r => r.RequestId == owner.Id)];
-            bool purchaseDone = owner.PurchaseOrderId is null || own.All(r => r.PurchaseReceivedQty >= r.PurchaseQty);
+            bool purchaseDone = owner.PurchaseOrderId is null || own.All(r => r.PurchaseOpenQty == 0);
             owner.SetFulfilment(complete: purchaseDone, any: true);
         }
 

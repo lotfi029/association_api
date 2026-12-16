@@ -271,6 +271,8 @@ internal sealed class MaterialRequestLineConfiguration : IEntityTypeConfiguratio
         b.Property(x => x.ReceivedQty).HasPrecision(18, 3);
         b.Property(x => x.PurchaseQty).HasPrecision(18, 3);
         b.Property(x => x.PurchaseReceivedQty).HasPrecision(18, 3);
+        b.Property(x => x.PurchaseNotOrderedQty).HasPrecision(18, 3);
+        b.Property(x => x.PurchaseNotOrderedReason).HasMaxLength(40);
         b.HasOne<MaterialRequest>().WithMany().HasForeignKey(x => x.RequestId).OnDelete(DeleteBehavior.Restrict);
         b.HasIndex(x => new { x.RequestId, x.ItemId }).IsUnique();
     }

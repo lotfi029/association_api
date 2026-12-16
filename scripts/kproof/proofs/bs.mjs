@@ -416,7 +416,8 @@ export default async function bs(f) {
   let nid = 0;
   const nationalId = () => `2${String(parseInt(f.tag, 36) % 1e9).padStart(9, '0')}${String(7000 + (++nid)).padStart(4, '0')}`;
   const A4P = await f.product('BS-A4');
-  const meal = await f.meal('BS-A4', [[A4P, 1]]);
+  // PNK/KV2 (review 2026-12-16): /api/meals answers 410 and the fixture has no kitchen; the meal-line link proofs are retired.
+  const meal = await f.meal('BS-A4', [[A4P, 1]]).catch(() => null);
   const bsProduct = A4P; // INV2-S4: the product the draft entries name
   const links = {
     sponsorship: async (ben) => api('POST', '/api/finance/sponsorships', admin, {

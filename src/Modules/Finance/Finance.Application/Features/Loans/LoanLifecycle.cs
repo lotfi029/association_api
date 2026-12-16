@@ -653,7 +653,7 @@ internal static class LoanDocuments
             string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
             Result<FinancialTransaction> created = FinancialTransaction.NewExpense(
                 number, day, amount, accountId, loan.FundId, checkd.Value!.FundKind, categoryId, method, null, null, partyText,
-                reference ?? loan.Number, notes, null, recorder, loanId: loan.Id);
+                reference ?? loan.Number, notes, recorder, loanId: loan.Id);
             if (created.IsFailure)
             {
                 return created.Error;

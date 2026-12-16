@@ -101,7 +101,11 @@ public sealed record LineCardRun(Guid Id, string Number, DateOnly RunDate, DateT
 
 public sealed record LineCardBatch(Guid Id, string Number, int Produced, int Remaining, DateTime UseByUtc, int InWarehouse = 0);
 
-public sealed record LineCardSupply(string Kind, string Number, string? Status, decimal Sent, decimal Received, decimal TransitLoss, decimal? TransitLossValue);
+/// <summary>REVIEW-2026-12 (H2): a purchase row also says how much Inventory could not order and why (<c>ItemInactive</c> /
+/// <c>OrderNotDraft</c>) - appended, 0 / null otherwise.</summary>
+public sealed record LineCardSupply(
+    string Kind, string Number, string? Status, decimal Sent, decimal Received, decimal TransitLoss, decimal? TransitLossValue,
+    decimal NotOrdered = 0, string? NotOrderedReason = null);
 
 /// <summary>§9.1: live while the line is open, the frozen snapshot once it closes (<see cref="Frozen"/>).</summary>
 public sealed record ProductionLineCard(

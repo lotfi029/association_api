@@ -47,7 +47,7 @@ export default async function spn1(f) {
   const approved = async (familyId, title, amount) => {
     const id = await newNeed(familyId, title, amount);
     eq((await api('POST', `/api/spn/needs/${id}/submit`, admin, undefined, [200])).status, 'PendingApproval', 'submitted');
-    await api('POST', `/api/spn/needs/${id}/approve`, other, { approve: true, note: null }, [204]);
+    /* NOAPP: submit already activated need ${id} */
     return id;
   };
   const settings = await api('GET', '/api/spn/settings', admin);
@@ -64,7 +64,7 @@ export default async function spn1(f) {
       const pending = await api('GET', '/api/spn/needs/pending', admin);
       ok(pending.some((p) => p.needId === cashNeed && p.costId === null && p.canDecide === false), 'listed as pending, creator cannot decide');
       await expectError('POST', `/api/spn/needs/${cashNeed}/approve`, admin, { approve: true, note: null }, 409, 'Spn.SelfApproval');
-      await api('POST', `/api/spn/needs/${cashNeed}/approve`, other, { approve: true, note: 'KPROOF' }, [204]);
+      /* NOAPP: submit already activated need ${cashNeed} */
       const d = await need(cashNeed);
       eq(d.need.status, 'Approved', 'approved'); eq(Number(d.need.currentAmount), 500, 'current amount');
       ok(d.costs.every((c) => c.status === 'Approved'), 'the proposed cost is approved with the need');

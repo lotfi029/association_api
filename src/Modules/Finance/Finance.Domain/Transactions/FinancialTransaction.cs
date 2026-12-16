@@ -86,7 +86,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     /// <summary>INT-1: the sponsorship payment (Income) or cash order (Expense) in the Beneficiaries <c>spn</c> engine this
     /// system document records. Amount, fund and parties stay as the sponsorship set them (<see cref="IsSponsorshipDocument"/>).</summary>
     public Guid? SourceSponsorshipDocumentId { get; private set; }
-    public Guid? ProductionOrderId { get; private set; }
+    // REVIEW-2026-12 (M3): ProductionOrderId (never consumed) is unmapped - the column stays as history (BR-007).
     public Guid? ReconciliationId { get; private set; }
     public Guid? ReversesTransactionId { get; private set; }
     public Guid? ReversedByTransactionId { get; private set; }
@@ -148,7 +148,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     public static Result<FinancialTransaction> NewExpense(
         string number, DateOnly date, decimal amount, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
         PaymentMethod? paymentMethod, Guid? payeeSupplierId, Guid? payeeFamilyId, string? payeeText, string? reference,
-        string? notes, Guid? productionOrderId, Guid createdBy,
+        string? notes, Guid createdBy,
         Guid? loanId = null, Guid? settlesEntryId = null, Guid? payrollPostingId = null)
     {
         Result<FinancialTransaction> created = Base(number, TransactionType.Expense, date, amount, fundId, fundKind, createdBy);
@@ -166,7 +166,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.PayeeText = payeeText;
         t.Reference = reference;
         t.Notes = notes;
-        t.ProductionOrderId = productionOrderId;
         t.LoanId = loanId;
         t.SettlesEntryId = settlesEntryId;
         t.PayrollPostingId = payrollPostingId;

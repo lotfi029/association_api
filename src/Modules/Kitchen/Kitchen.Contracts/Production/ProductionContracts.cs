@@ -135,7 +135,8 @@ public sealed record RequestPurchaseResult(
     Guid? FundId = null);
 
 public sealed record MaterialRequestLineItem(
-    Guid ItemId, string? ItemNameAr, decimal TransferQty, decimal ReceivedQty, decimal PurchaseQty, decimal PurchaseReceivedQty);
+    Guid ItemId, string? ItemNameAr, decimal TransferQty, decimal ReceivedQty, decimal PurchaseQty, decimal PurchaseReceivedQty,
+    decimal PurchaseNotOrderedQty = 0, string? PurchaseNotOrderedReason = null);
 
 public sealed record MaterialRequestSummary(
     Guid Id, string Number, Guid? LineId, string? LineNumber, Guid SourceWarehouseId, DateOnly NeededBy, string Status,

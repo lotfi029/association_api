@@ -106,7 +106,7 @@ internal sealed class GetTransactionHandler(
             t.SourceSupplierId, Name(supplierNames, t.SourceSupplierId), t.SourceText,
             t.PayeeSupplierId, Name(supplierNames, t.PayeeSupplierId), t.PayeeFamilyId, beneficiary, t.PayeeText,
             t.Reference, t.Notes,
-            t.SourceReceiptId, t.SourcePurchaseOrderId, t.ProductionOrderId, t.ReconciliationId,
+            t.SourceReceiptId, t.SourcePurchaseOrderId, t.ReconciliationId,
             t.ReversesTransactionId, Name(numbers, t.ReversesTransactionId), t.ReversedByTransactionId, Name(numbers, t.ReversedByTransactionId), t.ReversalReason,
             t.IsSystemGenerated, t.NeedsReview, t.NeedsReviewReason, t.AttachmentPath is not null, t.AttachmentFileName,
             t.CreatedBy, Name(people, t.CreatedBy), t.CreatedAtUtc, t.SubmittedBy, t.SubmittedAtUtc,

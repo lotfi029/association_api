@@ -107,14 +107,6 @@ internal sealed class GetPurchaseOrdersHandler(
             orders = orders.Where(p => p.SupplierId == supplierId);
         }
 
-        // APPROVALS-REMOVED / PO-6S: awaitsFinance means "not started yet" (Draft).
-        if (query.AwaitsFinance is { } awaits)
-        {
-            orders = awaits
-                ? orders.Where(p => p.Status == PurchaseOrderStatus.Draft)
-                : orders.Where(p => p.Status != PurchaseOrderStatus.Draft);
-        }
-
         var rows = await orders
             .OrderByDescending(p => p.Number).ThenBy(p => p.Id)
             .Select(p => new
@@ -127,7 +119,6 @@ internal sealed class GetPurchaseOrdersHandler(
                 p.Status,
                 p.FundId,
                 p.CreatedAtUtc,
-                p.SentForApprovalAtUtc,
                 WarehouseNameAr = db.Warehouses.Where(w => w.Id == p.WarehouseId).Select(w => w.NameAr).FirstOrDefault(),
                 ToKitchen = db.Warehouses.Any(w => w.Id == p.WarehouseId && w.IsKitchenStore),
                 WarehouseFundId = db.Warehouses.Where(w => w.Id == p.WarehouseId).Select(w => w.FundId).FirstOrDefault(),
@@ -143,8 +134,7 @@ internal sealed class GetPurchaseOrdersHandler(
             .. rows.Select(r => new PurchaseOrderSummary(
                 r.Id, r.Number, r.WarehouseId, r.WarehouseNameAr, r.FundId ?? r.WarehouseFundId, r.SupplierId,
                 r.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, r.Source.ToString(), r.Status.ToString(),
-                r.LineCount, r.Ordered, r.Received, r.CreatedAtUtc, r.ToKitchen, r.SentForApprovalAtUtc,
-                r.Status is PurchaseOrderStatus.Draft)),
+                r.LineCount, r.Ordered, r.Received, r.CreatedAtUtc, r.ToKitchen)),
         ];
 
         return Result.Success<IReadOnlyList<PurchaseOrderSummary>>(new PagedList<PurchaseOrderSummary>(items, rows.TotalCount));
@@ -186,7 +176,7 @@ internal sealed class GetPurchaseOrderHandler(
             order.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, order.Source.ToString(), order.Status.ToString(),
             order.Notes, order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines, warehouse.IsKitchenStore, order.KitchenLineId,
             order.KitchenLineId is null ? null : order.ExternalRefNumber, order.RequestedDeliveryDate, order.SentByEmployeeId,
-            order.SentForApprovalAtUtc, order.SentForApprovalByEmployeeId, order.AwaitsFinance, order.IsKitchenRaised));
+            order.IsKitchenRaised));
     }
 }
 

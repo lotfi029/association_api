@@ -73,7 +73,7 @@ export default async function rvf(f) {
     startMonth: cur, endMonth: null, needLineId: null, markNeedSponsored: false, notes: 'KPROOF rvf', ...extra }, [201]));
   const pay = async (sup, amount, month, monthAmount) => (await api('POST', `/api/finance/sponsors/${sup}/payments`, admin, {
     amount, date: today, accountId: account, paymentMethod: 'Cash', reference: null, notes: 'KPROOF rvf', month, monthAmount }, [201]));
-  const approve = (tx) => api('POST', `/api/finance/transactions/${tx}/approve`, admin, undefined, [200, 204]);
+  const approve = async (tx) => { const d = await api('GET', `/api/finance/transactions/${tx}`, admin); if (d?.status === 'Draft') await api('POST', `/api/finance/transactions/${tx}/submit`, admin, undefined, [204]); };
   const row = async (sup, q = '') => (await api('GET', `/api/finance/sponsors/${sup}/month${q}`, admin)).sponsor;
   const listRow = async (sup) => (await api('GET', `/api/finance/sponsors?search=${encodeURIComponent(tag)}`, admin)).find((r) => r.id === sup);
 

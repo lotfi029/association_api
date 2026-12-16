@@ -47,7 +47,7 @@ export default async function spn2(f) {
         dueDate: start, endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null },
       cost: { quantity: null, unitPrice: null, amount }, cashAlternative: null }, [201])).id;
     await api('POST', `/api/spn/needs/${needId}/submit`, admin, undefined, [200]);
-    await api('POST', `/api/spn/needs/${needId}/approve`, other, { approve: true, note: null }, [204]);
+    /* NOAPP: submit already activated need ${needId} */
     await api('POST', `/api/spn/sponsorships/${id}/activate`, admin, undefined, [204]);
     await api('POST', `/api/spn/sponsorships/${id}/assignments`, admin, { needId, memberId: null, fromDate: start }, [201]);
     const d = await api('GET', `/api/spn/sponsorships/${id}`, admin);
@@ -64,17 +64,15 @@ export default async function spn2(f) {
     sp = await directSponsorship('أ', await family(1), 300);
     const fundBefore = await fundMoney();
 
-    await s.proof('1', 'a payment is Pending; its recorder cannot approve it; another does and it counts', async () => {
+    await s.proof('1', 'a payment is Pending until someone confirms it (NOAPP: one step, the recorder may confirm); then it counts', async () => {
       await expectError('POST', `/api/spn/sponsorships/${sp.id}/payments`, admin,
         { memberId: sp.memberId, amount: 400, paidOn: tomorrow, reference: null, notes: null }, 400, 'Spn.FutureDate');
       const id = (await pay(sp, 400)).id;
       let list = await api('GET', `/api/spn/payments?sponsorshipId=${sp.id}`, admin);
-      eq(list.length, 1, 'one payment'); eq(list[0].status, 'Pending', 'Pending'); eq(list[0].canDecide, false, 'recorder cannot decide');
+      eq(list.length, 1, 'one payment'); eq(list[0].status, 'Pending', 'Pending');
       ok(/^SPP_\d{6}$/.test(list[0].number), `number ${list[0].number}`);
       eq(Number((await money(sp)).pending), 400, 'pending 400');
-      await expectError('POST', `/api/spn/payments/${id}/decide`, admin, { approve: true, note: null }, 409, 'Spn.SelfApproval');
-      ok((await api('GET', `/api/spn/payments?sponsorshipId=${sp.id}`, other))[0].canDecide, 'another can decide');
-      await api('POST', `/api/spn/payments/${id}/decide`, other, { approve: true, note: 'KPROOF' }, [204]);
+      await api('POST', `/api/spn/payments/${id}/confirm`, admin, undefined, [204]);
       const m = await money(sp);
       eq(Number(m.received), 400, 'received 400'); eq(Number(m.pending), 0, 'nothing pending');
       const fund = await fundMoney();
@@ -91,7 +89,7 @@ export default async function spn2(f) {
 
     await s.proof('3', 'advance: paying beyond today\'s dues is an advance; nothing is late', async () => {
       const id = (await pay(sp, 1000)).id;
-      await api('POST', `/api/spn/payments/${id}/decide`, other, { approve: true, note: null }, [204]);
+      await api('POST', `/api/spn/payments/${id}/confirm`, other, undefined, [204]);
       const m = (await money(sp)).members[0];
       eq(Number(m.paid), 1400, 'paid 1400'); eq(Number(m.late), 0, 'nothing late'); eq(m.lateCount, 0, 'no late due');
       eq(Number(m.advance), 500, 'advance 500');

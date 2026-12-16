@@ -187,7 +187,7 @@ internal sealed class CreateExpenseHandler(
         Result<FinancialTransaction> expenseResult = FinancialTransaction.NewExpense(
             number, command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, categoryId, method,
             payeeSupplier, payeeBeneficiary, payeeText, command.Reference, command.Notes,
-            command.ProductionOrderId, Guid.Parse(currentUser.UserId!),
+            Guid.Parse(currentUser.UserId!),
             settlesEntryId: target?.EntryId).AddTo(db.FinancialTransactions);
         if (expenseResult.IsFailure)
         {

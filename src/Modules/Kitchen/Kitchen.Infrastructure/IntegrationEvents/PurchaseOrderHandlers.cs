@@ -1,11 +1,14 @@
 using BuildingBlocks.Events;
+using BuildingBlocks.Persistence;
 using Inventory.Contracts;
 using Inventory.Contracts.Events;
 using Inventory.Contracts.Kitchen;
+using Kitchen.Contracts.Events;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Lines;
 using Kitchen.Domain.Requests;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Endpoints;
 using Kitchen.Infrastructure.Lines;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -88,7 +91,7 @@ internal sealed class PurchaseOrderReceivedHandler(
                 for (int i = 0; i < itemRows.Count; i++)
                 {
                     MaterialRequestLine row = itemRows[i];
-                    decimal room = Math.Max(0, row.PurchaseQty - filled.GetValueOrDefault(row.Id));
+                    decimal room = Math.Max(0, row.PurchaseQty - row.PurchaseNotOrderedQty - filled.GetValueOrDefault(row.Id));
                     decimal take = Math.Min(left, room);
                     share[row] = take;
                     filled[row.Id] = filled.GetValueOrDefault(row.Id) + take;
@@ -137,7 +140,7 @@ internal sealed class PurchaseOrderReceivedHandler(
             bool transferDone = request.TransferDocumentId is not { } transfer
                 || transferStatus.GetValueOrDefault(transfer) is "Submitted" or "Cancelled";
             request.SetFulfilment(
-                complete: transferDone && (@event.IsFullyReceived || own.All(r => r.PurchaseReceivedQty >= r.PurchaseQty)),
+                complete: transferDone && (@event.IsFullyReceived || own.All(r => r.PurchaseOpenQty == 0)),
                 any: own.Any(r => r.PurchaseReceivedQty > 0 || r.ReceivedQty > 0));
         }
 
@@ -170,6 +173,76 @@ internal sealed class PurchaseOrderCancelledHandler(KitchenDbContext db, IKitche
                 || (await stock.GetDocumentsAsync([transfer], ct)).FirstOrDefault()?.Status is "Submitted" or "Cancelled";
             bool any = await db.MaterialRequestLines.AnyAsync(l => l.RequestId == request.Id && (l.ReceivedQty > 0 || l.PurchaseReceivedQty > 0), ct);
             request.SetFulfilment(complete: transferDone, any: any);
+        }
+
+        await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
+    }
+#pragma warning restore AMS0002
+}
+
+/// <summary>REVIEW-2026-12 (H2): Inventory could not put some kitchen purchase lines on the order (the item is inactive, or the
+/// order was no longer a Draft to add to). Those quantities are marked not ordered on the material request rows - newest request
+/// first, the one that asked - so they stop counting as on their way; a request left with nothing to wait for is rejected with
+/// the reason (nothing arrived) or settled. Readiness runs, so the line can be bought for again. Never throws for a business
+/// reason; the readiness lock first. Stages only.</summary>
+internal sealed class KitchenPurchaseLinesNotOrderedHandler(KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders)
+    : IIntegrationEventHandler<KitchenPurchaseLinesNotOrdered>
+{
+#pragma warning disable AMS0002 // REVIEW-2026-12: system inbox reaction - the PO names its own requests (Kitchen non-handler list)
+    public async Task HandleAsync(KitchenPurchaseLinesNotOrdered @event, CancellationToken ct)
+    {
+        if (!await db.MaterialRequests.AnyAsync(r => r.PurchaseOrderId == @event.PurchaseOrderId, ct))
+        {
+            return;
+        }
+
+        await KitchenReadinessLock.AcquireAsync(db, ct);
+        List<MaterialRequest> requests = await db.MaterialRequests
+            .Where(r => r.PurchaseOrderId == @event.PurchaseOrderId
+                && (r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyFulfilled))
+            .OrderByDescending(r => r.Number).ToListAsync(ct);
+        List<Guid> requestIds = [.. requests.Select(r => r.Id)];
+        List<MaterialRequestLine> rows = await db.MaterialRequestLines.Where(l => requestIds.Contains(l.RequestId)).ToListAsync(ct);
+        var order = requests.Select((r, i) => (r.Id, i)).ToDictionary(x => x.Id, x => x.i);
+        HashSet<Guid> touched = [];
+        foreach (KitchenPurchaseLineNotOrdered line in @event.Lines)
+        {
+            decimal left = line.Quantity;
+            foreach (MaterialRequestLine row in rows.Where(r => r.ItemId == line.ProductId).OrderBy(r => order[r.RequestId]))
+            {
+                if (left <= 0)
+                {
+                    break;
+                }
+
+                decimal take = row.MarkPurchaseNotOrdered(left, line.Reason);
+                if (take > 0)
+                {
+                    left -= take;
+                    touched.Add(row.RequestId);
+                }
+            }
+        }
+
+        foreach (MaterialRequest request in requests.Where(r => touched.Contains(r.Id)))
+        {
+            List<MaterialRequestLine> own = [.. rows.Where(r => r.RequestId == request.Id)];
+            bool transferDone = request.TransferDocumentId is not { } transfer
+                || (await stock.GetDocumentsAsync([transfer], ct)).FirstOrDefault()?.Status is "Submitted" or "Cancelled";
+            if (!transferDone || own.Any(r => r.PurchaseOpenQty > 0))
+            {
+                continue;
+            }
+
+            bool any = own.Any(r => r.ReceivedQty > 0 || r.PurchaseReceivedQty > 0);
+            if (!any && request.TransferDocumentId is null && request.Status == MaterialRequestStatus.Submitted)
+            {
+                string reason = own.Select(r => r.PurchaseNotOrderedReason).FirstOrDefault(r => r != null) ?? KitchenPurchaseNotOrderedReasons.ItemInactive;
+                request.Reject(KitchenLabels.NotOrdered(reason)).ThrowIfFailed();
+                continue;
+            }
+
+            request.SetFulfilment(complete: true, any: any);
         }
 
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);

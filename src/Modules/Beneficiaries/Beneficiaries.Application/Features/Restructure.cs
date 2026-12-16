@@ -286,7 +286,7 @@ internal sealed class MoveBeneficiariesValidator : AbstractValidator<MoveBenefic
 /// <summary>
 /// Inventory.Families.Restructure (plan §4.4): move members to an existing family, or split them into a new one
 /// (a new <c>BEN_</c> number). The moved members keep their <c>BEN_FAM_</c> numbers. The source family is never left
-/// without an active head. Sponsorships naming a moved member follow it through <see cref="FamilyMembersMoved"/>.
+/// without an active head. (REVIEW-2026-12 M1: no event is published - the sponsorship engine refuses a move while a moved member has a live need.)
 /// </summary>
 internal sealed class MoveBeneficiariesHandler(
     BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IEnumerable<IFamilyRestructureBlockerProbe> probes)
@@ -575,8 +575,6 @@ internal sealed class MoveBeneficiariesHandler(
 
         }
 
-        db.Outbox().Enqueue(new FamilyMembersMoved(
-            Guid.CreateVersion7(), timeProvider.GetUtcNow(), sourceEvent.Id, [.. moved.Select(m => m.Id)], source.Id, target.Id));
         await db.SaveChangesAsync(ct);
         await CaseDataLifecycle.FollowPeopleAsync(db, [.. moved.Select(m => m.Id)], source.Id, target.Id, ct); // FC A3
         return Result.Success(new MoveResult(target.Id, target.FamilyNumber));

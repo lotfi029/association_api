@@ -46,7 +46,7 @@ export default async function spn3(f) {
       cost: goods ? { quantity: goods.qty, unitPrice: 10, amount: goods.qty * 10 } : { quantity: null, unitPrice: null, amount },
       cashAlternative: null }, [201])).id;
     await api('POST', `/api/spn/needs/${id}/submit`, admin, undefined, [200]);
-    await api('POST', `/api/spn/needs/${id}/approve`, other, { approve: true, note: null }, [204]);
+    /* NOAPP: submit already activated need ${id} */
     return id;
   };
   const member = (sps, label, share, extra = {}) => sponsor(label).then((supplierId) => api('POST', `/api/spn/sponsorships/${sps}/members`, admin, {
@@ -54,7 +54,7 @@ export default async function spn3(f) {
     .then((r) => r.id);
   const pay = async (sps, memberId, amount) => {
     const id = (await api('POST', `/api/spn/sponsorships/${sps}/payments`, admin, { memberId, amount, paidOn: today, reference: `KPROOF ${tag}`, notes: null }, [201])).id;
-    await api('POST', `/api/spn/payments/${id}/decide`, other, { approve: true, note: null }, [204]);
+    await api('POST', `/api/spn/payments/${id}/confirm`, other, undefined, [204]);
   };
   const due = (q) => api('GET', `/api/spn/due?${q}`, admin);
   const order = (sponsorshipId, kind, rows, token = admin, codes = [201]) =>
@@ -144,8 +144,8 @@ export default async function spn3(f) {
     await expectError('POST', `/api/spn/orders/${x}/execute`, other, undefined, 409, 'Spn.OrderNotApproved');
     await expectError('POST', `/api/spn/orders/${x}/approve`, admin, undefined, 409, 'Spn.SelfApproval');
     ok((await api('GET', `/api/spn/orders?sponsorshipId=${a}`, other))[0].canApprove, 'another can approve');
-    await api('POST', `/api/spn/orders/${x}/approve`, other, undefined, [204]);
-    await api('POST', `/api/spn/orders/${y}/approve`, other, undefined, [204]);
+    /* NOAPP: an order is executed straight from Prepared */
+    /* NOAPP: an order is executed straight from Prepared */
     const before = await api('GET', `/api/spn/funds/${fund}/money`, admin);
     await api('POST', `/api/spn/orders/${x}/execute`, other, undefined, [204]);
     const fundAfter = await api('GET', `/api/spn/funds/${fund}/money`, admin);
@@ -157,7 +157,7 @@ export default async function spn3(f) {
   await s.proof('4', 'execute refuses a short fund; cancel releases the rows', async () => {
     const open = await due(`fundId=${fund}`);
     const z = (await order(b, 'Cash', [rowOf(open, bResp), rowOf(open, bPool)])).id;
-    await api('POST', `/api/spn/orders/${z}/approve`, other, undefined, [204]);
+    /* NOAPP: an order is executed straight from Prepared */
     await api('POST', `/api/spn/orders/${z}/execute`, other, undefined, [204]);
     eq(Number((await api('GET', `/api/spn/funds/${fund}/money`, admin)).balance), 50, 'fund left with 50');
     await expectError('POST', `/api/spn/orders/${y}/execute`, other, undefined, 409, 'Spn.FundInsufficient');
@@ -214,7 +214,7 @@ export default async function spn3(f) {
     eq(list.rows.length, 1, 'one goods row'); eq(list.rows[0].kind, 'Goods', 'Goods'); eq(Number(list.rows[0].quantity), 4, 'quantity 4');
     ok(list.rows[0].funding !== 'Held', 'goods are never held');
     const g = (await order(c, 'Goods', list.rows)).id;
-    await api('POST', `/api/spn/orders/${g}/approve`, other, undefined, [204]);
+    /* NOAPP: an order is executed straight from Prepared */
     await api('POST', `/api/spn/orders/${g}/execute`, other, undefined, [204]);
     const issueId = await waitFor(() => sql1(`select "Id" from inv."StockDocuments" where "ExternalRefType"='SponsorOrder' and "FamilyId"='${famC}'`), 'the stock issue');
     const line = (await detail(g)).lines[0];

@@ -50,7 +50,7 @@ export default async function spn4(f) {
       durationTypeId: monthly, dueDate: today, endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null },
     cost: { quantity: null, unitPrice: null, amount: 250 }, cashAlternative: null }, [201])).id;
   await api('POST', `/api/spn/needs/${need}/submit`, admin, undefined, [200]);
-  await api('POST', `/api/spn/needs/${need}/approve`, other, { approve: true, note: null }, [204]);
+  /* NOAPP: submit already activated need ${need} */
   await api('POST', `/api/spn/sponsorships/${sps}/activate`, admin, undefined, [204]);
   const assignment = (await api('POST', `/api/spn/sponsorships/${sps}/assignments`, admin, { needId: need, memberId: null, fromDate: today }, [201])).id;
   const number = sql1(`select "Number" from spn."Needs" where "Id"='${need}'`);

@@ -5874,7 +5874,7 @@ Proofs PROGRESS `## SE-4`; runner `prg4` (7 proofs). Migration `SEProgramInsight
   contributions) and `ProgramGoodsCounting` - never a second copy. Statement range ≤ 24 months (default the last 6);
   `hideNames` shows «أسرة n» and no ids. Reminders run from the commitment's start (≤ 24 months back); the web builds the
   WhatsApp link. Forecast 1..6 months. The timeline is fund-scoped through the enrollments.
-- **AMS0002:** no handler-class pragma. Inventory non-handler list + `ProgramGoodsDonatedHandler.HandleAsync` (system inbox
+- **AMS0002:** no handler-class pragma. Inventory non-handler list + `ProgramGoodsDonatedHandler.HandleAsync` (deleted in REVIEW-2026-12 phase 2; system inbox
   reaction); `ProgramIssueReader.GetDonationsAsync` sits in its existing block.
 
 
@@ -6467,3 +6467,45 @@ Owner request 2026-12-11 (canvas https://claude.ai/artifact/1HNSe5eFHL6RwRFjMcNx
 - **Money** (cost section, values, PO remaining value, period cost) is null without `Kitchen.Costing.View`.
 - No new permission, table or migration (catalog 169). No AMS0002 pragma (reads go through the home handler and `ApplyKitchenScope`).
 - `kv2 klf` KLF.6 reads `EXPECTED_CATALOG` (it still said 168 after PO-6S).
+
+## REVIEW-2026-12 (phase 1 of the full module review)
+
+Owner-approved fix plan 2026-12-16 (review doc https://claude.ai/artifact/MwwtrgR22KcBdYh7oiMAG8, phase 1). Branch
+`claude/project-thread-5bw8ay` in both repos; release API and web together. Runner `kv2 rvw`.
+
+- **H2 - a kitchen purchase line Inventory leaves out goes back to the kitchen.** `KitchenPurchaseRequestedHandler` drops a
+  line when its item is gone or inactive, or all lines when an appended-to PO is no longer a Draft of that warehouse; it now
+  enqueues `KitchenPurchaseLinesNotOrdered` (`Kitchen.Contracts.Events`, reasons `ItemInactive` / `OrderNotDraft`; never
+  rename, move or shrink - K0). `KitchenPurchaseLinesNotOrderedHandler` (Kitchen.Infrastructure, readiness lock first) marks
+  the request rows newest request first (`MaterialRequestLine.PurchaseNotOrderedQty` / `PurchaseNotOrderedReason`, migration
+  `ReviewKitchenPurchaseNotOrdered`), rejects a Submitted request that has nothing on its way with
+  `KitchenLabels.NotOrdered(reason)` (twin of web `kitchenNotOrderedReason`), else settles its fulfilment, then refreshes
+  readiness. "On its way" (`LineMaterials.PendingAsync`, the line card's supply) subtracts what was not ordered, so the line
+  can be bought for again.
+- **AMS0002:** no handler-class pragma. Kitchen non-handler list + `KitchenPurchaseLinesNotOrderedHandler.HandleAsync` (system
+  inbox reaction; the PO names its own requests).
+- **M7 - the shared proof fixture** (`scripts/kproof/proofs/lib.mjs`) no longer creates a kitchen or a season (410 since PNK):
+  `kitchen` and `season` are null and `store` is a second plain Main warehouse.
+- **M7 - old proofs:** `finlib.approve` / `rvf`'s `approve` submit a Draft (one step); `lib.receipt` reads the supplier type
+  from `sup.SupplierTypes`; the SPN runners confirm payments and execute orders directly. Proofs that test a rule a later
+  release removed (NOAPP, PNK, INV3, SPN-REMOVE, KST) or that only pass on a fresh database are in `RETIRED_PROOFS_M7`
+  (`lib.mjs`), one reason each. Rewriting the finance runners (fin1-fin15) on the one-step model is a follow-up.
+
+### REVIEW-2026-12 phase 2 (dead events, an unused route, leftover fields)
+
+Owner approved 2026-12-16. Same branch and release as phase 1.
+
+- **M1 - dead events:** `FamilyMembersMoved` is no longer enqueued by a restructure (no reader since SPN-REMOVE); `FamilyMerged`
+  still is. `ProgramGoodsDonated` has no sender (SE programs removed) and its Inventory handler is deleted. Both types stay
+  compiled, `[Obsolete]` (K0). Also `[Obsolete]`: `MaterialsIssuedToKitchen`, `MaterialsReturnedFromKitchen` (no sender or
+  handler since INV3/KV2), `KitchenSeasonClosed`, `KitchenSeasonActivated` (no sender since PNK; their Inventory handlers stay
+  until a later cleanup).
+- **M2:** `/api/kitchen/reports/dashboard` is gone (410, `replacedBy` `/api/kitchen/reports/overview`); its handler and contract
+  are deleted. The kitchen dashboard figures live only in the home and the overview.
+- **M3 + L1 - leftover fields:** `KitchenPurchaseRequested.KitchenId`, `ProductionOrderId`, `PlanId`, `MealId`, `Servings`,
+  `SeasonId` and `KitchenOtherCostRecorded.KitchenId` / `SeasonId` are documented as unread (an event property is never removed).
+  Unmapped, not dropped (BR-007, empty migrations): `inv.PurchaseOrders.KitchenApprovedByEmployeeId`, `KitchenApprovedAtUtc`,
+  `SentForApprovalAtUtc`, `SentForApprovalByEmployeeId` (`ReviewUnmapPurchaseOrderApproval`) and
+  `fin.FinancialTransactions.ProductionOrderId` (`ReviewUnmapProductionOrderId`). Gone from the contracts: the PO list's
+  `awaitsFinance` filter and `sentForApproval*` fields, `TransactionDetail.ProductionOrderId` and the expense command's
+  `productionOrderId` (a body that still sends it is ignored).

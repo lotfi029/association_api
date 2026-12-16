@@ -33,7 +33,7 @@ public sealed record MoveTargetInput(Guid? ExistingFamilyId, NewFamilyInput? New
 /// they keep their <c>BEN_FAM_</c> numbers. <see cref="Relations"/>: every moved member except a split's new head, relative
 /// to the target's head. Moving the source's head needs <see cref="SourceNewHeadId"/> (an active member who stays) and
 /// <see cref="SourceRelations"/> for every other remaining active member (409 <c>Family.HeadMoveNeedsReplacement</c>
-/// otherwise). Sponsorships naming a moved member follow it (the <c>FamilyMembersMoved</c> outbox event).
+/// otherwise). No sponsorship follows a moved member (REVIEW-2026-12 M1): the sponsorship engine refuses the move while one has a live need.
 /// </summary>
 public sealed record MoveBeneficiariesCommand(
     Guid FamilyId, IReadOnlyList<Guid> BeneficiaryIds, MoveTargetInput Target, IReadOnlyList<RelationInput> Relations,

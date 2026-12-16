@@ -113,9 +113,11 @@ export default async function kl(admin) {
   });
 
   await s.proof('KL.5', 'dashboard and decisions have no warehouse, transfer, fund or season parts; the board searches', async () => {
-    const dash = await api('GET', '/api/kitchen/reports/dashboard', admin);
-    ok(!('warehouseId' in dash) && !('transfersToReceive' in dash), 'no warehouse or transfers on the dashboard');
-    eq(dash.linesByStatus.length, 6, 'dashboard lines by display status');
+    // REVIEW-2026-12 (M2): the old /reports/dashboard is gone (410); the home carries the line counts.
+    await api('GET', '/api/kitchen/reports/dashboard', admin, undefined, [410]);
+    const dash = await api('GET', '/api/kitchen/home', admin);
+    ok(!('warehouseId' in dash) && !('transfersToReceive' in dash), 'no warehouse or transfers on the home');
+    eq(dash.linesByStatus.length, 6, 'home lines by display status');
     const dec = await api('GET', '/api/kitchen/decisions', admin);
     ok(!dec.items.some((x) => ['TransferToReceive', 'FundLow', 'SeasonEnded'].includes(x.kind) || /Transfer|Fund|Season/.test(x.kind)), 'no transfer, fund or season decisions');
     const id = lineId(await newLine(admin, m.lentilSoup.id, 7, { fundId: w.general, warehouseId: w.main, nameAr: `KPROOF KL بحث ${w.t}` }));

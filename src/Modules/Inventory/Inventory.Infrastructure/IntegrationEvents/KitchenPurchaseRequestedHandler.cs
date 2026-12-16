@@ -1,4 +1,5 @@
 using BuildingBlocks.Events;
+using BuildingBlocks.Outbox;
 using BuildingBlocks.Persistence;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Purchasing;
@@ -15,11 +16,12 @@ namespace Inventory.Infrastructure.IntegrationEvents;
 /// the id the kitchen pre-assigned, <c>Source = KitchenLine</c>, <c>ExternalRef*</c> = the line, the requested delivery date
 /// and the estimate per line (the kitchen's V3 rate). Sending it is the approval (Inventory's normal PO flow).
 /// <para>Idempotent: an existing PO with the event's id is a no-op (the inbox dedupes too). Never throws for a business
-/// reason (the outbox would retry forever): an item that is gone is left out and logged; nothing at all → no PO.
+/// reason (the outbox would retry forever): an item that is gone is left out; nothing at all → no PO. REVIEW-2026-12 (H2): every
+/// line left out goes back to the kitchen as <see cref="KitchenPurchaseLinesNotOrdered"/>, so it stops waiting on it.
 /// Stages only - <c>InboxDedupeDecorator</c> owns the commit.</para>
 /// <para><b>AMS0002 (Inventory non-handler list):</b> a system-authored inbox reaction with no caller to scope by.</para>
 /// </summary>
-internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILogger<KitchenPurchaseRequestedHandler> logger)
+internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, TimeProvider time, ILogger<KitchenPurchaseRequestedHandler> logger)
     : IIntegrationEventHandler<KitchenPurchaseRequested>
 {
 #pragma warning disable AMS0002 // system inbox reaction (see the class doc)
@@ -48,6 +50,7 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
         if (lines.Count < @event.Lines.Count)
         {
             logger.LogWarning("Kitchen purchase {PurchaseOrderId}: {Count} line(s) left out (item missing or inactive)", @event.PurchaseOrderId, @event.Lines.Count - lines.Count);
+            NotOrdered(@event, [.. @event.Lines.Where(l => l.Quantity > 0 && !uoms.ContainsKey(l.ProductId))], KitchenPurchaseNotOrderedReasons.ItemInactive);
         }
 
         if (lines.Count == 0)
@@ -104,11 +107,13 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
         if (order.Status != PurchaseOrderStatus.Draft || order.WarehouseId != @event.StoreWarehouseId)
         {
             logger.LogWarning("Kitchen purchase {PurchaseOrderId}: lines not added, the order is no longer a draft of that warehouse", order.Id);
+            NotOrdered(@event, [.. @event.Lines.Where(l => l.Quantity > 0)], KitchenPurchaseNotOrderedReasons.OrderNotDraft);
             return;
         }
 
         List<Guid> ids = [.. @event.Lines.Select(l => l.ProductId).Distinct()];
         Dictionary<Guid, Guid> uoms = await db.Items.Where(i => ids.Contains(i.Id) && i.IsActive).ToDictionaryAsync(i => i.Id, i => i.StockUomId, ct);
+        NotOrdered(@event, [.. @event.Lines.Where(l => l.Quantity > 0 && !uoms.ContainsKey(l.ProductId))], KitchenPurchaseNotOrderedReasons.ItemInactive);
         List<PurchaseOrderLine> current = await db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == order.Id).ToListAsync(ct);
         foreach (KitchenPurchaseRequestedLine l in @event.Lines.Where(l => l.Quantity > 0 && uoms.ContainsKey(l.ProductId)))
         {
@@ -133,4 +138,17 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, ILo
         SendNowIfAsked(order, @event);
     }
 #pragma warning restore AMS0002
+
+    /// <summary>REVIEW-2026-12 (H2): tells the kitchen which of its lines are on no purchase order, and why.</summary>
+    private void NotOrdered(KitchenPurchaseRequested @event, IReadOnlyList<KitchenPurchaseRequestedLine> lines, string reason)
+    {
+        if (lines.Count == 0)
+        {
+            return;
+        }
+
+        db.Outbox().Enqueue(new KitchenPurchaseLinesNotOrdered(
+            Guid.CreateVersion7(), time.GetUtcNow(), @event.PurchaseOrderId,
+            [.. lines.Select(l => new KitchenPurchaseLineNotOrdered(l.ProductId, l.Quantity, reason))]));
+    }
 }

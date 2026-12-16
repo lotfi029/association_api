@@ -48,15 +48,15 @@ export default async function spn5(f) {
       durationTypeId: monthly, dueDate: start, endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null },
     cost: { quantity: null, unitPrice: null, amount: 300 }, cashAlternative: null }, [201])).id;
   await api('POST', `/api/spn/needs/${needId}/submit`, admin, undefined, [200]);
-  await api('POST', `/api/spn/needs/${needId}/approve`, other, { approve: true, note: null }, [204]);
+  /* NOAPP: submit already activated need ${needId} */
   await api('POST', `/api/spn/sponsorships/${a}/activate`, admin, undefined, [204]);
   await api('POST', `/api/spn/sponsorships/${a}/assignments`, admin, { needId, memberId: null, fromDate: start }, [201]);
   const pay = (await api('POST', `/api/spn/sponsorships/${a}/payments`, admin, { memberId, amount: 300, paidOn: today, reference: `KPROOF ${tag}`, notes: null }, [201])).id;
-  await api('POST', `/api/spn/payments/${pay}/decide`, other, { approve: true, note: null }, [204]);
+  await api('POST', `/api/spn/payments/${pay}/confirm`, other, undefined, [204]);
   const dueRows = (await api('GET', `/api/spn/due?sponsorshipId=${a}`, admin)).rows;
   eq(dueRows.length, 3, 'three dues in the fixture');
   const orderId = (await api('POST', '/api/spn/orders', admin, { sponsorshipId: a, kind: 'Cash', rows: [{ assignmentId: dueRows[0].assignmentId, day: dueRows[0].day }], notes: `KPROOF ${tag}` }, [201])).id;
-  await api('POST', `/api/spn/orders/${orderId}/approve`, other, undefined, [204]);
+  /* NOAPP: an order is executed straight from Prepared */
   await api('POST', `/api/spn/orders/${orderId}/execute`, other, undefined, [204]);
   const number = sql1(`select "Number" from spn."Sponsorships" where "Id"='${a}'`);
   log(`  fixture: fund ${fund}, sponsorship ${number}, need ${needId}, order ${orderId}`);
