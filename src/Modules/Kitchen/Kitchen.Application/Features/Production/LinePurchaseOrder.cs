@@ -44,7 +44,7 @@ internal sealed class CreateLinePurchaseOrderValidator : AbstractValidator<Creat
 }
 
 internal sealed class CreateLinePurchaseOrderHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders,
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders,
     ISupplierDirectory suppliers, IUnitCostEstimator estimator, ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<CreateLinePurchaseOrderCommand, RequestPurchaseResult>
 {
@@ -57,7 +57,7 @@ internal sealed class CreateLinePurchaseOrderHandler(
         }
 
         List<Guid> ids = [.. command.LineIds.Distinct()];
-        List<ProductionLine> lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext)
+        List<ProductionLine> lines = await db.ProductionLines
             .Where(l => ids.Contains(l.Id) && l.ApprovedAtUtc != null).OrderBy(l => l.Number).ToListAsync(ct);
         if (lines.Count != ids.Count
             || lines.Any(l => LineStatusView.Display(l.Status) is not (ProductionLineStatus.AwaitingMaterials or ProductionLineStatus.Ready)))

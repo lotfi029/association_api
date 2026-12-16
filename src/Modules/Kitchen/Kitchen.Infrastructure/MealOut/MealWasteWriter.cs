@@ -12,7 +12,6 @@ namespace Kitchen.Infrastructure.MealOut;
 /// </summary>
 internal static class MealWasteWriter
 {
-#pragma warning disable AMS0002 // the caller loaded the batch through its kitchen scope, or is the system expiry job
     public static async Task<Result<MealWaste>> WasteAsync(
         KitchenDbContext db, MealBatch batch, int quantity, MealWasteReason reason, string? notes, Guid? employeeId, Guid? sourceDistributionId,
         bool takeFromBatch, DateTime nowUtc, CancellationToken ct)
@@ -47,5 +46,4 @@ internal static class MealWasteWriter
             .SetLine(batch.ProductionLineId);
         return waste;
     }
-#pragma warning restore AMS0002
 }

@@ -10,7 +10,7 @@ namespace Kitchen.Infrastructure.Discovery;
 
 /// <summary>DA-2 (KV2): Kitchen's document numbers - production lines (<c>KPO_</c>) with <c>Kitchen.Production.View</c>;
 /// extras (<c>KXR_</c>) with <c>Kitchen.Extras.View</c>.</summary>
-internal sealed class KitchenSearchSource(KitchenDbContext db, ICurrentUser currentUser, IKitchenContext kitchenContext) : IGlobalSearchSource
+internal sealed class KitchenSearchSource(KitchenDbContext db, ICurrentUser currentUser) : IGlobalSearchSource
 {
     public async Task<IReadOnlyList<SearchGroup>> SearchAsync(string text, int take, CancellationToken ct = default)
     {
@@ -19,7 +19,7 @@ internal sealed class KitchenSearchSource(KitchenDbContext db, ICurrentUser curr
 
         if (currentUser.HasPermission(KitchenPermissions.Production.View))
         {
-            var lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext)
+            var lines = await db.ProductionLines
                 .Where(l => EF.Functions.ILike(l.Number, pattern, LikePattern.EscapeChar))
                 .OrderByDescending(l => l.CreatedAtUtc).Take(take)
                 .Select(l => new { l.Id, l.Number, l.CreatedAtUtc })
@@ -29,7 +29,7 @@ internal sealed class KitchenSearchSource(KitchenDbContext db, ICurrentUser curr
 
         if (currentUser.HasPermission(KitchenPermissions.Extras.View))
         {
-            var extras = await db.ProductionExtras.ApplyKitchenScope(kitchenContext)
+            var extras = await db.ProductionExtras
                 .Where(e => EF.Functions.ILike(e.Number, pattern, LikePattern.EscapeChar))
                 .OrderByDescending(e => e.RequestedAtUtc).Take(take)
                 .Select(e => new { e.Id, e.Number, e.RequestedAtUtc })
@@ -45,7 +45,7 @@ internal sealed class KitchenSearchSource(KitchenDbContext db, ICurrentUser curr
 
 /// <summary>DA-3 (KV2): Kitchen's activity - production line status changes (insert-only history), only with
 /// <c>Kitchen.Production.View</c>; Arabic words from <see cref="KitchenLabels"/>.</summary>
-internal sealed class KitchenActivitySource(KitchenDbContext db, ICurrentUser currentUser, IKitchenContext kitchenContext) : IRecentActivitySource
+internal sealed class KitchenActivitySource(KitchenDbContext db, ICurrentUser currentUser) : IRecentActivitySource
 {
     public async Task<IReadOnlyList<ActivityEntry>> RecentAsync(int take, CancellationToken ct = default)
     {
@@ -55,7 +55,7 @@ internal sealed class KitchenActivitySource(KitchenDbContext db, ICurrentUser cu
         }
 
         var rows = await db.ProductionLineStatusHistory
-            .Join(db.ProductionLines.ApplyKitchenScope(kitchenContext), h => h.LineId, l => l.Id, (h, l) => new { h.AtUtc, h.EmployeeId, h.ToStatus, l.Id, l.Number })
+            .Join(db.ProductionLines, h => h.LineId, l => l.Id, (h, l) => new { h.AtUtc, h.EmployeeId, h.ToStatus, l.Id, l.Number })
             .OrderByDescending(x => x.AtUtc).Take(take)
             .ToListAsync(ct);
 

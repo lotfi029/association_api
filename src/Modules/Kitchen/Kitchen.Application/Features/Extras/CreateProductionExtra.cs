@@ -48,13 +48,13 @@ internal static class ExtraInputRules
 /// readiness runs. Allowed while the line is approved and has not produced (Q3: InProduction included).
 /// Lock order: kitchen row → readiness lock → writes.</summary>
 internal sealed class CreateProductionExtraHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders,
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders,
     ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<CreateProductionExtraCommand, ProductionExtraCreated>
 {
     public async Task<Result<ProductionExtraCreated>> HandleAsync(CreateProductionExtraCommand command, CancellationToken ct = default)
     {
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
+        ProductionLine? line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
         if (line is null)
         {
             return LineErrors.NotFound;

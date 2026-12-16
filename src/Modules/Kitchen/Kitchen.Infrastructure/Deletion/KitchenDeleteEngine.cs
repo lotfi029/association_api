@@ -28,7 +28,6 @@ internal sealed record DeleteOutcome(DeletionLog Log, IReadOnlyList<Guid> Refree
 /// cancelled (exact reversals at the original rates).
 /// <para><b>AMS0002 (Kitchen non-handler list):</b> runs only for a root the caller loaded through its kitchen gate.</para>
 /// </summary>
-#pragma warning disable AMS0002 // see the class doc
 internal static class KitchenDeleteEngine
 {
     public static async Task<DeletePreview> PreviewAsync(KitchenDbContext db, IKitchenStockPosting stock, DeletePlan plan, CancellationToken ct)
@@ -255,4 +254,3 @@ internal static class KitchenDeleteEngine
 
     private static NpgsqlParameter Ids(IEnumerable<Guid> ids, string name = "p0") => new(name, ids.ToArray());
 }
-#pragma warning restore AMS0002

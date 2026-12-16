@@ -45,12 +45,12 @@ internal sealed class FinishProductionLineValidator : AbstractValidator<FinishPr
 /// the line still holds stays held until «إرجاع للمخزن» (owner decision 1: nothing moves automatically).
 /// </summary>
 internal sealed class FinishProductionLineHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
     TimeProvider time) : ICommandHandler<FinishProductionLineCommand, ProductionLineSummary>
 {
     public async Task<Result<ProductionLineSummary>> HandleAsync(FinishProductionLineCommand command, CancellationToken ct = default)
     {
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
+        ProductionLine? line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
         if (line is null)
         {
             return LineErrors.NotFound;
@@ -155,7 +155,7 @@ internal sealed class FinishProductionLineHandler(
 
         line.RunConfirmed(command.Servings, now);
         line.MarkProduced(now, bySystem: false);
-        await LineClosing.FreezeAsync(db, kitchenContext, stock, purchaseOrders, line, now, ct);
+        await LineClosing.FreezeAsync(db, stock, purchaseOrders, line, now, ct);
 
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);

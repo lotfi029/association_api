@@ -20,12 +20,12 @@ namespace Kitchen.Application.Features.Materials;
 internal static class MaterialReads
 {
     public static async Task<IReadOnlyList<KitchenReturnSummary>> ReturnsAsync(
-        KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IQueryable<KitchenReturn> query, CancellationToken ct)
+        KitchenDbContext db, IKitchenStockPosting stock, IQueryable<KitchenReturn> query, CancellationToken ct)
     {
-        List<KitchenReturn> rows = await query.ApplyKitchenScope(kitchenContext).AsNoTracking().OrderByDescending(r => r.CreatedAtUtc).ThenByDescending(r => r.Id).ToListAsync(ct);
+        List<KitchenReturn> rows = await query.AsNoTracking().OrderByDescending(r => r.CreatedAtUtc).ThenByDescending(r => r.Id).ToListAsync(ct);
         List<Guid> ids = [.. rows.Select(r => r.Id)];
         List<KitchenReturnLine> lines = await db.KitchenReturnLines.AsNoTracking().Where(l => ids.Contains(l.ReturnId)).ToListAsync(ct);
-        Dictionary<Guid, string> lineNumbers = await LineNumbersAsync(db, kitchenContext, rows.Select(r => r.LineId), ct);
+        Dictionary<Guid, string> lineNumbers = await LineNumbersAsync(db, rows.Select(r => r.LineId), ct);
         var names = (await stock.GetItemsAsync([.. lines.Select(l => l.ItemId).Distinct()], ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
         return [.. rows.Select(r => new KitchenReturnSummary(
             r.Id, r.Number, r.LineId, r.LineId is { } l ? lineNumbers.GetValueOrDefault(l) : null, r.TargetWarehouseId, r.Reason, r.Status.ToString(),
@@ -34,12 +34,12 @@ internal static class MaterialReads
     }
 
     public static async Task<IReadOnlyList<MaterialWriteOffSummary>> WriteOffsAsync(
-        KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IQueryable<MaterialWriteOff> query, CancellationToken ct)
+        KitchenDbContext db, IKitchenStockPosting stock, IQueryable<MaterialWriteOff> query, CancellationToken ct)
     {
-        List<MaterialWriteOff> rows = await query.ApplyKitchenScope(kitchenContext).AsNoTracking().OrderByDescending(r => r.CreatedAtUtc).ThenByDescending(r => r.Id).ToListAsync(ct);
+        List<MaterialWriteOff> rows = await query.AsNoTracking().OrderByDescending(r => r.CreatedAtUtc).ThenByDescending(r => r.Id).ToListAsync(ct);
         List<Guid> ids = [.. rows.Select(r => r.Id)];
         List<MaterialWriteOffLine> lines = await db.MaterialWriteOffLines.AsNoTracking().Where(l => ids.Contains(l.WriteOffId)).ToListAsync(ct);
-        Dictionary<Guid, string> lineNumbers = await LineNumbersAsync(db, kitchenContext, rows.Select(r => r.LineId), ct);
+        Dictionary<Guid, string> lineNumbers = await LineNumbersAsync(db, rows.Select(r => r.LineId), ct);
         var names = (await stock.GetItemsAsync([.. lines.Select(l => l.ItemId).Distinct()], ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
         return [.. rows.Select(r => new MaterialWriteOffSummary(
             r.Id, r.Number, r.LineId, r.LineId is { } l ? lineNumbers.GetValueOrDefault(l) : null, r.Reason.ToString(), r.Notes, r.Status.ToString(),
@@ -47,26 +47,26 @@ internal static class MaterialReads
             [.. lines.Where(x => x.WriteOffId == r.Id).Select(x => new MaterialQtyValue(x.ItemId, names.GetValueOrDefault(x.ItemId), x.Qty, x.Value))]))];
     }
 
-    private static async Task<Dictionary<Guid, string>> LineNumbersAsync(KitchenDbContext db, IKitchenContext kitchenContext, IEnumerable<Guid?> ids, CancellationToken ct)
+    private static async Task<Dictionary<Guid, string>> LineNumbersAsync(KitchenDbContext db, IEnumerable<Guid?> ids, CancellationToken ct)
     {
         List<Guid> list = [.. ids.Where(i => i != null).Select(i => i!.Value).Distinct()];
-        return await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(l => list.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Number, ct);
+        return await db.ProductionLines.AsNoTracking().Where(l => list.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Number, ct);
     }
 }
 
-internal sealed class GetKitchenReturnsHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
+internal sealed class GetKitchenReturnsHandler(KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetKitchenReturnsQuery, IReadOnlyList<KitchenReturnSummary>>
 {
     public async Task<Result<IReadOnlyList<KitchenReturnSummary>>> HandleAsync(GetKitchenReturnsQuery query, CancellationToken ct = default)
     {
-        IQueryable<KitchenReturn> rows = db.KitchenReturns.ApplyKitchenScope(kitchenContext);
+        IQueryable<KitchenReturn> rows = db.KitchenReturns;
         if (query.LineId is { } l)
         {
             rows = rows.Where(r => r.LineId == l);
         }
 
         bool cost = CostVisibility.Visible(currentUser);
-        return Result.Success<IReadOnlyList<KitchenReturnSummary>>([.. (await MaterialReads.ReturnsAsync(db, kitchenContext, stock, rows.OrderByDescending(r => r.CreatedAtUtc).Take(500), ct)).Select(r => CostVisibility.Redact(r, cost))]);
+        return Result.Success<IReadOnlyList<KitchenReturnSummary>>([.. (await MaterialReads.ReturnsAsync(db, stock, rows.OrderByDescending(r => r.CreatedAtUtc).Take(500), ct)).Select(r => CostVisibility.Redact(r, cost))]);
     }
 }
 
@@ -83,12 +83,12 @@ internal sealed class CreateMaterialWriteOffValidator : AbstractValidator<Create
 }
 
 /// <summary>KM-4: a Draft write-off (<c>KMW_</c>), optionally against a line of the kitchen; confirmed separately.</summary>
-internal sealed class CreateMaterialWriteOffHandler(KitchenDbContext db, IKitchenContext kitchenContext) : ICommandHandler<CreateMaterialWriteOffCommand, Guid>
+internal sealed class CreateMaterialWriteOffHandler(KitchenDbContext db) : ICommandHandler<CreateMaterialWriteOffCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateMaterialWriteOffCommand command, CancellationToken ct = default)
     {
 
-        if (command.LineId is { } lineId && !await db.ProductionLines.ApplyKitchenScope(kitchenContext).AnyAsync(l => l.Id == lineId, ct))
+        if (command.LineId is { } lineId && !await db.ProductionLines.AnyAsync(l => l.Id == lineId, ct))
         {
             return LineErrors.NotFound;
         }
@@ -118,11 +118,11 @@ internal sealed class CreateMaterialWriteOffHandler(KitchenDbContext db, IKitche
     }
 }
 
-internal sealed class CancelMaterialWriteOffHandler(KitchenDbContext db, IKitchenContext kitchenContext) : ICommandHandler<CancelMaterialWriteOffCommand>
+internal sealed class CancelMaterialWriteOffHandler(KitchenDbContext db) : ICommandHandler<CancelMaterialWriteOffCommand>
 {
     public async Task<Result> HandleAsync(CancelMaterialWriteOffCommand command, CancellationToken ct = default)
     {
-        MaterialWriteOff? wo = await db.MaterialWriteOffs.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(w => w.Id == command.Id, ct);
+        MaterialWriteOff? wo = await db.MaterialWriteOffs.FirstOrDefaultAsync(w => w.Id == command.Id, ct);
         if (wo is null)
         {
             return MaterialWriteOffErrors.NotFound;
@@ -146,12 +146,12 @@ internal sealed class GetMaterialWriteOffsValidator : AbstractValidator<GetMater
         RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out DocumentStatus _)).WithMessage("الحالة غير صالحة.");
 }
 
-internal sealed class GetMaterialWriteOffsHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
+internal sealed class GetMaterialWriteOffsHandler(KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetMaterialWriteOffsQuery, IReadOnlyList<MaterialWriteOffSummary>>
 {
     public async Task<Result<IReadOnlyList<MaterialWriteOffSummary>>> HandleAsync(GetMaterialWriteOffsQuery query, CancellationToken ct = default)
     {
-        IQueryable<MaterialWriteOff> rows = db.MaterialWriteOffs.ApplyKitchenScope(kitchenContext);
+        IQueryable<MaterialWriteOff> rows = db.MaterialWriteOffs;
         if (query.LineId is { } l)
         {
             rows = rows.Where(r => r.LineId == l);
@@ -163,16 +163,16 @@ internal sealed class GetMaterialWriteOffsHandler(KitchenDbContext db, IKitchenC
         }
 
         bool cost = CostVisibility.Visible(currentUser);
-        return Result.Success<IReadOnlyList<MaterialWriteOffSummary>>([.. (await MaterialReads.WriteOffsAsync(db, kitchenContext, stock, rows.OrderByDescending(r => r.CreatedAtUtc).Take(500), ct)).Select(w => CostVisibility.Redact(w, cost))]);
+        return Result.Success<IReadOnlyList<MaterialWriteOffSummary>>([.. (await MaterialReads.WriteOffsAsync(db, stock, rows.OrderByDescending(r => r.CreatedAtUtc).Take(500), ct)).Select(w => CostVisibility.Redact(w, cost))]);
     }
 }
 
-internal sealed class GetMaterialWriteOffHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
+internal sealed class GetMaterialWriteOffHandler(KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetMaterialWriteOffQuery, MaterialWriteOffSummary>
 {
     public async Task<Result<MaterialWriteOffSummary>> HandleAsync(GetMaterialWriteOffQuery query, CancellationToken ct = default)
     {
-        IReadOnlyList<MaterialWriteOffSummary> rows = await MaterialReads.WriteOffsAsync(db, kitchenContext, stock, db.MaterialWriteOffs.ApplyKitchenScope(kitchenContext).Where(w => w.Id == query.Id), ct);
+        IReadOnlyList<MaterialWriteOffSummary> rows = await MaterialReads.WriteOffsAsync(db, stock, db.MaterialWriteOffs.Where(w => w.Id == query.Id), ct);
         return rows.Count == 0 ? MaterialWriteOffErrors.NotFound : CostVisibility.Redact(rows[0], CostVisibility.Visible(currentUser));
     }
 }

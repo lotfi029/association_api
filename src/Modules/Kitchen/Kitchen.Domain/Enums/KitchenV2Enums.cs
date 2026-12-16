@@ -42,17 +42,6 @@ internal enum ProductionLineStatus : byte
     InProduction = 11,
 }
 
-/// <summary>KV2 (BRD PQ-5): derived from the lines, never stored.</summary>
-internal enum ProductionRequestStatus : byte
-{
-    Draft = 1,
-    Approved = 2,
-    InProgress = 3,
-    Completed = 4,
-    PartiallyCompleted = 5,
-    Cancelled = 6,
-}
-
 /// <summary>KV2 (BRD §18): a run exists only once confirmed (the preview is computed).</summary>
 internal enum ProductionRunStatus : byte
 {

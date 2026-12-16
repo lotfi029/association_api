@@ -11,7 +11,6 @@ namespace Kitchen.Infrastructure.Deletion;
 /// <b>AMS0002 (Kitchen non-handler list):</b> production has no kitchen scope any more (every holder of a kitchen permission sees
 /// every row); the engine's caller checked the delete permission of the root.
 /// </summary>
-#pragma warning disable AMS0002 // see the class doc
 internal static class KitchenDeletePlanner
 {
     public const string Run = "ProductionRun";
@@ -407,4 +406,3 @@ internal static class KitchenDeletePlanner
         }
     }
 }
-#pragma warning restore AMS0002

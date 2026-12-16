@@ -65,7 +65,6 @@ internal static class KitchenStoreRetirement
         await db.SaveChangesAsync(ct);
     }
 
-#pragma warning disable AMS0002 // system-authored boot step over every line of the one hidden store - no caller to scope
     private static async Task<(Result Result, bool Attempted)> RunOnceAsync(IServiceProvider services, CancellationToken ct)
     {
         // Its own async scope: the kitchen stock contract is IAsyncDisposable only, which the host's sync seed scope can't dispose.
@@ -169,5 +168,4 @@ internal static class KitchenStoreRetirement
 
         return (Result.Success(), true);
     }
-#pragma warning restore AMS0002
 }

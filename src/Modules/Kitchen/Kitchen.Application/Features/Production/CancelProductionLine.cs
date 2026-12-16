@@ -24,12 +24,12 @@ internal sealed class CancelProductionLineValidator : AbstractValidator<CancelPr
 /// <summary>PQ-5/PQ-6: cancel a line that has not run. Anything it still retains is released to the store's shared stock
 /// (<c>Released</c> movements, SU-6); readiness runs for the kitchen (its claim on shared stock is gone).</summary>
 internal sealed class CancelProductionLineHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, TimeProvider time)
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, TimeProvider time)
     : ICommandHandler<CancelProductionLineCommand>
 {
     public async Task<Result> HandleAsync(CancelProductionLineCommand command, CancellationToken ct = default)
     {
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == command.Id, ct);
+        ProductionLine? line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == command.Id, ct);
         if (line is null)
         {
             return LineErrors.NotFound;
@@ -56,7 +56,6 @@ internal sealed class CancelProductionLineHandler(
 /// readiness after saving.</summary>
 internal static class LineCancel
 {
-#pragma warning disable AMS0002 // the line's own requests; every caller loaded the line through ApplyKitchenScope and its write gate
     public static async Task<Result> CancelAsync(
         KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ProductionLine line, string? reason, DateTime now, CancellationToken ct)
     {
@@ -88,5 +87,4 @@ internal static class LineCancel
 
         return Result.Success();
     }
-#pragma warning restore AMS0002
 }

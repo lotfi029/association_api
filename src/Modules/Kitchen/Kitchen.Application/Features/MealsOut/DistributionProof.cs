@@ -26,12 +26,12 @@ internal static class DistributionProofRules
         Path.Combine("Kitchen", "MealDistribution", distributionId.ToString(), $"{fileId}{Path.GetExtension(fileName).ToLowerInvariant()}");
 }
 
-internal sealed class UploadMealDistributionProofHandler(KitchenDbContext db, IKitchenContext kitchenContext, IFileStorage fileStorage)
+internal sealed class UploadMealDistributionProofHandler(KitchenDbContext db, IFileStorage fileStorage)
     : ICommandHandler<UploadMealDistributionProofCommand>
 {
     public async Task<Result> HandleAsync(UploadMealDistributionProofCommand command, CancellationToken ct = default)
     {
-        Result<MealDistribution> loaded = await DistributionLoad.ForWriteAsync(db, kitchenContext, command.Id, ct);
+        Result<MealDistribution> loaded = await DistributionLoad.ForWriteAsync(db, command.Id, ct);
         if (loaded.IsFailure)
         {
             return loaded.Error;
@@ -91,12 +91,12 @@ internal sealed class UploadMealDistributionProofHandler(KitchenDbContext db, IK
     }
 }
 
-internal sealed class GetMealDistributionProofHandler(KitchenDbContext db, IKitchenContext kitchenContext, IFileStorage fileStorage)
+internal sealed class GetMealDistributionProofHandler(KitchenDbContext db, IFileStorage fileStorage)
     : IQueryHandler<GetMealDistributionProofQuery, MealDistributionProofFile>
 {
     public async Task<Result<MealDistributionProofFile>> HandleAsync(GetMealDistributionProofQuery query, CancellationToken ct = default)
     {
-        var d = await db.MealDistributions.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(x => x.Id == query.Id)
+        var d = await db.MealDistributions.AsNoTracking().Where(x => x.Id == query.Id)
             .Select(x => new { x.Id, x.ProofFileId, x.ProofFileName }).FirstOrDefaultAsync(ct);
         if (d is null)
         {

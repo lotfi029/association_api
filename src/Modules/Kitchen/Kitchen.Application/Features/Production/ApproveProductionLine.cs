@@ -29,7 +29,7 @@ namespace Kitchen.Application.Features.Production;
 /// Lock order: the readiness lock → the recipe version row → the writes.
 /// </summary>
 internal sealed class ApproveProductionLineHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
     IUnitCostEstimator estimator, TimeProvider time) : ICommandHandler<ApproveProductionLineCommand, LineSupplyPlan>
 {
     public const string ApprovalRefType = "KitchenLineApproval";
@@ -37,7 +37,7 @@ internal sealed class ApproveProductionLineHandler(
     public async Task<Result<LineSupplyPlan>> HandleAsync(ApproveProductionLineCommand command, CancellationToken ct = default)
     {
         await KitchenReadinessLock.AcquireAsync(db, ct);
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == command.Id, ct);
+        ProductionLine? line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == command.Id, ct);
         if (line is null)
         {
             return LineErrors.NotFound;

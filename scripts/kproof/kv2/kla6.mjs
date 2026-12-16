@@ -1,7 +1,7 @@
 // KL-A6 (owner 2026-12-05): warehouse keepers removed; «مخازن المطبخ» (kit.KitchenWarehouses) replaces the hidden kitchen store.
 //   node scripts/kproof/kv2/run.mjs kla6
 // Every stock and permission figure is read back from psql, never from the API's own echo.
-import { suite } from '../proofs/lib.mjs';
+import { EXPECTED_CATALOG, suite } from '../proofs/lib.mjs';
 import { roleOnlyUser } from '../inv3/inv3lib.mjs';
 import { userToken } from '../proofs/lib.mjs';
 import { addDays, api, eq, ok, sql1, v3 } from './kv2lib.mjs';
@@ -37,7 +37,7 @@ export default async function kla6(admin) {
     const catalog = await api('GET', '/api/permissions/catalog', admin);
     const names = (catalog.items ?? catalog).flatMap((g) => g.permissions ? g.permissions.map((p) => p.permission ?? p.name) : [g.permission ?? g.name]);
     ok(REMOVED.every((p) => !names.includes(p)), 'not in the catalog');
-    eq(names.length, 168, 'catalog 168 (NOAPP)');
+    eq(names.length, EXPECTED_CATALOG, 'catalog = EXPECTED_CATALOG');
     eq(sql1(`select count(*) from hr."AspNetRoleClaims" where "ClaimValue" in (${list(REMOVED)})`), '0', 'no role claim');
     eq(sql1(`select count(*) from hr."AspNetUserClaims" where "ClaimValue" in (${list(REMOVED)})`), '0', 'no user claim');
     eq(sql1(`select count(*) from hr.user_permission_overrides where "Permission" in (${list(REMOVED)})`), '0', 'no override');

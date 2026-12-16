@@ -21,9 +21,9 @@ internal static class ProductionRules
     public const int MaxServings = 1_000_000;
 
     /// <summary>Loads a line for a write (404).</summary>
-    public static async Task<Result<ProductionLine>> LineForWriteAsync(KitchenDbContext db, IKitchenContext kitchenContext, Guid id, CancellationToken ct)
+    public static async Task<Result<ProductionLine>> LineForWriteAsync(KitchenDbContext db, Guid id, CancellationToken ct)
     {
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == id, ct);
+        ProductionLine? line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == id, ct);
         return line is null ? LineErrors.NotFound : line;
     }
 

@@ -28,8 +28,6 @@ internal static class LineLeftovers
             .Where(x => x.Qty > 0)];
     }
 
-#pragma warning disable AMS0002 // system boot log: a count of every closed line that keeps materials, no caller to scope
     public static async Task<int> CountAsync(KitchenDbContext db, CancellationToken ct) =>
         (await ReadAsync(db, db.ProductionLines, ct)).Select(x => x.LineId).Distinct().Count();
-#pragma warning restore AMS0002
 }

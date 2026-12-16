@@ -75,12 +75,12 @@ internal sealed class UpdateProductionLineValidator : AbstractValidator<UpdatePr
 
 /// <summary>A Draft line: servings, date and recipe version.</summary>
 internal sealed class UpdateProductionLineHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IFundDirectory funds, IWarehouseDirectory warehouses, TimeProvider time)
+    KitchenDbContext db, IFundDirectory funds, IWarehouseDirectory warehouses, TimeProvider time)
     : ICommandHandler<UpdateProductionLineCommand>
 {
     public async Task<Result> HandleAsync(UpdateProductionLineCommand command, CancellationToken ct = default)
     {
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == command.Id, ct);
+        ProductionLine? line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == command.Id, ct);
         if (line is null)
         {
             return LineErrors.NotFound;
@@ -147,12 +147,12 @@ internal sealed class UpdateProductionLineHandler(
 }
 
 /// <summary>PQ-12 (D2): the line's sponsor (any time - its runs, batches and distributions follow it).</summary>
-internal sealed class SetLineSponsorHandler(KitchenDbContext db, IKitchenContext kitchenContext, ISupplierDirectory suppliers)
+internal sealed class SetLineSponsorHandler(KitchenDbContext db, ISupplierDirectory suppliers)
     : ICommandHandler<SetLineSponsorCommand>
 {
     public async Task<Result> HandleAsync(SetLineSponsorCommand command, CancellationToken ct = default)
     {
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == command.Id, ct);
+        ProductionLine? line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == command.Id, ct);
         if (line is null)
         {
             return LineErrors.NotFound;
@@ -177,11 +177,11 @@ internal sealed class RenameProductionLineValidator : AbstractValidator<RenamePr
 }
 
 /// <summary>A line's own name (any status; empty = the meal's name is shown).</summary>
-internal sealed class RenameProductionLineHandler(KitchenDbContext db, IKitchenContext kitchenContext) : ICommandHandler<RenameProductionLineCommand>
+internal sealed class RenameProductionLineHandler(KitchenDbContext db) : ICommandHandler<RenameProductionLineCommand>
 {
     public async Task<Result> HandleAsync(RenameProductionLineCommand command, CancellationToken ct = default)
     {
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == command.Id, ct);
+        ProductionLine? line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == command.Id, ct);
         if (line is null)
         {
             return LineErrors.NotFound;
@@ -206,13 +206,13 @@ internal sealed class GetProductionLineNamesValidator : AbstractValidator<GetPro
     public GetProductionLineNamesValidator() => RuleFor(q => q.Ids).Must(i => i.Count <= 150).WithMessage("حد أقصى 150 معرّفًا.");
 }
 
-internal sealed class GetProductionLineNamesHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+internal sealed class GetProductionLineNamesHandler(KitchenDbContext db)
     : IQueryHandler<GetProductionLineNamesQuery, IReadOnlyList<ProductionLineName>>
 {
     public async Task<Result<IReadOnlyList<ProductionLineName>>> HandleAsync(GetProductionLineNamesQuery query, CancellationToken ct = default)
     {
         List<Guid> ids = [.. query.Ids.Distinct()];
-        var lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(l => ids.Contains(l.Id))
+        var lines = await db.ProductionLines.AsNoTracking().Where(l => ids.Contains(l.Id))
             .Select(l => new { l.Id, l.Number, l.NameAr, l.MealId }).ToListAsync(ct);
         List<Guid> meals = [.. lines.Select(l => l.MealId).Distinct()];
         Dictionary<Guid, string> mealNames = await db.Meals.AsNoTracking().Where(m => meals.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
@@ -259,9 +259,9 @@ internal static class LineFilters
     }
 
     public static IQueryable<ProductionLine> Apply(
-        KitchenDbContext db, IKitchenContext kitchenContext, GetProductionLinesQuery query, bool withStatus)
+        KitchenDbContext db, GetProductionLinesQuery query, bool withStatus)
     {
-        IQueryable<ProductionLine> lines = db.ProductionLines.ApplyKitchenScope(kitchenContext);
+        IQueryable<ProductionLine> lines = db.ProductionLines;
         (Guid? f, Guid? w, Guid? m, DateOnly? from, DateOnly? to) = (query.FundId, query.WarehouseId, query.MealId, query.From, query.To);
         lines = lines.Where(l => (f == null || l.FundId == f) && (w == null || l.WarehouseId == w) && (m == null || l.MealId == m)
             && (from == null || l.PlannedDate >= from) && (to == null || l.PlannedDate <= to));
@@ -286,21 +286,21 @@ internal static class LineFilters
 /// <summary>KW2: the lines list for the «بنود الإنتاج» page - one scoped query, then the shared name lookups. With a page
 /// (K-R0) it answers that page; without one, the newest 500 (X-Total-Count says how many match).</summary>
 internal sealed class GetProductionLinesHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, IFundDirectory funds, IWarehouseDirectory warehouses)
+    KitchenDbContext db, ICurrentUser currentUser, IFundDirectory funds, IWarehouseDirectory warehouses)
     : IQueryHandler<GetProductionLinesQuery, IReadOnlyList<ProductionLineSummary>>
 {
     private const int Max = 500;
 
     public async Task<Result<IReadOnlyList<ProductionLineSummary>>> HandleAsync(GetProductionLinesQuery query, CancellationToken ct = default)
     {
-        IQueryable<ProductionLine> lines = LineFilters.Apply(db, kitchenContext, query, withStatus: true);
+        IQueryable<ProductionLine> lines = LineFilters.Apply(db, query, withStatus: true);
         int total = await lines.CountAsync(ct);
         IQueryable<ProductionLine> ordered = lines.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number).ThenBy(l => l.Id);
         List<Guid> ids = query.Page is { } page
             ? await ordered.Skip(page * (query.PageSize ?? OptionalPaging.DefaultPageSize)).Take(query.PageSize ?? OptionalPaging.DefaultPageSize).Select(l => l.Id).ToListAsync(ct)
             : await ordered.Take(Max).Select(l => l.Id).ToListAsync(ct);
         List<ProductionLineSummary> rows = await ProductionReads.NamedAsync(
-            await ProductionReads.LinesAsync(db, db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => ids.Contains(l.Id)), ct), funds, warehouses, ct);
+            await ProductionReads.LinesAsync(db, db.ProductionLines.Where(l => ids.Contains(l.Id)), ct), funds, warehouses, ct);
         bool money = CostVisibility.Visible(currentUser);
         return new PagedList<ProductionLineSummary>(
             [.. rows.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number, StringComparer.Ordinal).ThenBy(l => l.Id).Select(l => CostVisibility.Redact(l, money))], total);
@@ -308,12 +308,12 @@ internal sealed class GetProductionLinesHandler(
 }
 
 /// <summary>K-R0: the status counts of the lines list (every filter but the status).</summary>
-internal sealed class GetProductionLineFacetsHandler(KitchenDbContext db, IKitchenContext kitchenContext)
+internal sealed class GetProductionLineFacetsHandler(KitchenDbContext db)
     : IQueryHandler<GetProductionLineFacetsQuery, ProductionLineFacets>
 {
     public async Task<Result<ProductionLineFacets>> HandleAsync(GetProductionLineFacetsQuery query, CancellationToken ct = default)
     {
-        IQueryable<ProductionLine> lines = LineFilters.Apply(db, kitchenContext, query.Filter, withStatus: false);
+        IQueryable<ProductionLine> lines = LineFilters.Apply(db, query.Filter, withStatus: false);
         var counts = await lines.GroupBy(l => l.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
         IReadOnlyDictionary<string, int> status = counts.GroupBy(c => LineStatusView.Display(c.Key))
             .ToDictionary(g => g.Key.ToString(), g => g.Sum(c => c.Count));
@@ -323,13 +323,13 @@ internal sealed class GetProductionLineFacetsHandler(KitchenDbContext db, IKitch
 
 /// <summary>A line with its ingredients' §12.3 balance, its material requests, movements and status history.</summary>
 internal sealed class GetProductionLineHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
     IFundDirectory funds, IWarehouseDirectory warehouses)
     : IQueryHandler<GetProductionLineQuery, ProductionLineDetail>
 {
     public async Task<Result<ProductionLineDetail>> HandleAsync(GetProductionLineQuery query, CancellationToken ct = default)
     {
-        List<ProductionLineSummary> rows = await ProductionReads.LinesAsync(db, db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => l.Id == query.Id), ct);
+        List<ProductionLineSummary> rows = await ProductionReads.LinesAsync(db, db.ProductionLines.Where(l => l.Id == query.Id), ct);
         if (rows.Count == 0)
         {
             return LineErrors.NotFound;
@@ -359,7 +359,7 @@ internal sealed class GetProductionLineHandler(
         List<ProductionLineStatusHistory> history = await db.ProductionLineStatusHistory.AsNoTracking().Where(h => h.LineId == query.Id)
             .OrderBy(h => h.AtUtc).ThenBy(h => h.Id).ToListAsync(ct);
         IReadOnlyList<MaterialRequestSummary> requests = await MaterialRequestReads.SummariesAsync(
-            db, kitchenContext, stock, purchaseOrders, db.MaterialRequests.ApplyKitchenScope(kitchenContext).Where(r => r.LineId == query.Id), ct);
+            db, stock, purchaseOrders, db.MaterialRequests.Where(r => r.LineId == query.Id), ct);
         bool cost = CostVisibility.Visible(currentUser);
         return new ProductionLineDetail(
             CostVisibility.Redact(line, cost), items, requests, [.. movements.Select(m => CostVisibility.Redact(m, cost))],

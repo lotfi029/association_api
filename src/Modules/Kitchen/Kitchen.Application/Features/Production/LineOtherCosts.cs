@@ -9,7 +9,6 @@ namespace Kitchen.Application.Features.Production;
 /// </summary>
 internal static class LineOtherCosts
 {
-#pragma warning disable AMS0002 // the line ids come from lines the caller already read through ApplyKitchenScope.
     public static async Task<Dictionary<Guid, decimal>> ReadAsync(KitchenDbContext db, IReadOnlyCollection<Guid> lineIds, CancellationToken ct)
     {
         var result = lineIds.Distinct().ToDictionary(id => id, _ => 0m);
@@ -31,7 +30,6 @@ internal static class LineOtherCosts
 
         return result;
     }
-#pragma warning restore AMS0002
 
     /// <summary>The cost of one meal: (materials + other) ÷ produced; with nothing produced, (estimate + other) ÷ planned, marked
     /// estimated.</summary>
@@ -51,10 +49,8 @@ internal static class LineOtherCosts
         }
 
         List<Guid> ids = [.. other.Keys];
-#pragma warning disable AMS0002 // the line ids come from batches or lines the caller already read through ApplyKitchenScope.
         Dictionary<Guid, int> produced = await db.ProductionLines.AsNoTracking().Where(l => ids.Contains(l.Id))
             .ToDictionaryAsync(l => l.Id, l => l.ProducedServings, ct);
-#pragma warning restore AMS0002
         return other.ToDictionary(kv => kv.Key, kv => produced.GetValueOrDefault(kv.Key) is > 0 and var n ? decimal.Round(kv.Value / n, 4) : 0m);
     }
 

@@ -14,19 +14,19 @@ namespace Kitchen.Application.Features.Lines;
 /// <summary>KLF (H3): every closed line that still keeps materials, oldest close first - the «مواد متبقية على بنود مغلقة» list.
 /// At most 500 lines.</summary>
 internal sealed class GetLineLeftoversHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IWarehouseDirectory warehouses)
+    KitchenDbContext db, IKitchenStockPosting stock, IWarehouseDirectory warehouses)
     : IQueryHandler<GetLineLeftoversQuery, IReadOnlyList<LineLeftover>>
 {
     public async Task<Result<IReadOnlyList<LineLeftover>>> HandleAsync(GetLineLeftoversQuery query, CancellationToken ct = default)
     {
-        List<(Guid LineId, Guid ItemId, decimal Qty)> rows = await LineLeftovers.ReadAsync(db, db.ProductionLines.ApplyKitchenScope(kitchenContext), ct);
+        List<(Guid LineId, Guid ItemId, decimal Qty)> rows = await LineLeftovers.ReadAsync(db, db.ProductionLines, ct);
         if (rows.Count == 0)
         {
             return Result.Success<IReadOnlyList<LineLeftover>>([]);
         }
 
         List<Guid> lineIds = [.. rows.Select(r => r.LineId).Distinct()];
-        var lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(l => lineIds.Contains(l.Id))
+        var lines = await db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id))
             .Select(l => new { l.Id, l.Number, l.NameAr, l.MealId, l.WarehouseId, l.PlannedDate, l.ClosedAtUtc, l.LastRunAtUtc })
             .ToListAsync(ct);
         List<Guid> mealIds = [.. lines.Select(l => l.MealId).Distinct()];

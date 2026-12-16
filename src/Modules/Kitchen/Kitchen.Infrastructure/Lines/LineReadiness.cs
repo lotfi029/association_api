@@ -40,7 +40,6 @@ internal sealed record LineSupplyState(Guid LineId, IReadOnlyList<LineItemSupply
 /// </summary>
 internal static class LineReadiness
 {
-#pragma warning disable AMS0002 // one kitchen the caller already passed its gate for (see the class doc)
     /// <summary>The supply picture of every open approved line of the kitchen, plus <paramref name="extras"/> (lines not
     /// approved yet, each planned from its own requirement) taken last, in the given order (KD-1).</summary>
     public static async Task<Dictionary<Guid, LineSupplyState>> AllocateAsync(
@@ -137,5 +136,4 @@ internal static class LineReadiness
             line.ChangeStatus(states[line.Id].Covered ? ProductionLineStatus.Ready : ProductionLineStatus.AwaitingMaterials, null, bySystem: true);
         }
     }
-#pragma warning restore AMS0002
 }

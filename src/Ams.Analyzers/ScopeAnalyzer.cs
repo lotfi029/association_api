@@ -143,10 +143,8 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         // write handler that calls this instead of EnsureWarehouseInScopeAsync is still calling a
         // real scope gate, not bypassing one.
         "EnsureWarehouseWritableAsync",
-        // Kitchen K2: the kitchen-scope gate trio, matching N2's own read/write split
-        // (ApplyKitchenScope/EnsureKitchenInScopeAsync are read-side; EnsureKitchenWritableAsync
-        // is the write-side gate, mirroring EnsureWarehouseWritableAsync).
-        "ApplyKitchenScope", "EnsureKitchenInScopeAsync", "EnsureKitchenWritableAsync",
+        // REVIEW-2026-12 removed Kitchen K2's kitchen-scope gates: since KST every holder of a kitchen
+        // permission works in every kitchen, and no kitchen type is in the watched set any more.
         // Finance F2: the fund-scope pair (read-side list narrowing, by-id membership check).
         "ApplyFundScope", "EnsureFundInScopeAsync");
 
@@ -155,8 +153,7 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         title: "Scoped code must call its module's scope gate",
         messageFormat: "{0} {1}, but no reachable call to a scope gate " +
                        "(ApplyScope/EnsureInScopeAsync for Hr, ApplyWarehouseScope/EnsureWarehouseInScopeAsync " +
-                       "for Inventory, ApplyKitchenScope/EnsureKitchenInScopeAsync/EnsureKitchenWritableAsync " +
-                       "for Kitchen, ApplyFundScope/EnsureFundInScopeAsync for Finance) exists - a caller must " +
+                       "for Inventory, ApplyFundScope/EnsureFundInScopeAsync for Finance) exists - a caller must " +
                        "not read or act outside their scope, even with " +
                        "an explicit id",
         category: "Design",
@@ -164,13 +161,12 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         isEnabledByDefault: true,
         description: "Every method that queries a watched entity (Employee/LeaveRequest/ " +
                       "EmployeeLeaveEntitlement for Hr, one of Inventory's warehouse-scoped entities, or " +
-                      "one of Kitchen's kitchen-scoped entities), in ANY class - not only a CQRS handler, " +
+                      "one of Finance's fund-scoped entities), in ANY class - not only a CQRS handler, " +
                       "since FIX-5 - and every Hr handler whose command/query carries an EmployeeId, must " +
                       "narrow the result or check membership with its module's scope gate " +
                       "(ApplyScope/EnsureInScopeAsync for Hr, ApplyWarehouseScope/EnsureWarehouseInScopeAsync " +
-                      "for Inventory, ApplyKitchenScope/EnsureKitchenInScopeAsync/EnsureKitchenWritableAsync " +
-                      "for Kitchen, ApplyFundScope/EnsureFundInScopeAsync for Finance), or an out-of-scope " +
-                      "caller sees or acts on the whole workforce, every warehouse, every kitchen or every " +
+                      "for Inventory, ApplyFundScope/EnsureFundInScopeAsync for Finance), or an out-of-scope " +
+                      "caller sees or acts on the whole workforce, every warehouse or every " +
                       "fund - CLAUDE.md's manager-scope rule, H8 in " +
                       "HR-IDENTITY-MODULE-PLAN.md, widened at SEC-2/B2 (per-class, command-shape, " +
                       "Hr-specific condition (b)) after a review found the original rule invisible to a " +
@@ -180,8 +176,8 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
                       "FIX-5 (per-method, past the handler-class boundary on condition (a) in every " +
                       "module) after a further review found the original rule invisible to any " +
                       "non-handler helper class regardless of what it read; and at Kitchen K2, which " +
-                      "extended condition (a) to Kitchen's own kitchen-scoped entities and " +
-                      "ApplyKitchenScope/EnsureKitchenInScopeAsync/EnsureKitchenWritableAsync; and at " +
+                      "extended condition (a) to Kitchen's own kitchen-scoped entities (removed again at " +
+                      "KST / REVIEW-2026-12); and at " +
                       "Finance F2, which extended it to the fund-scoped sets and ApplyFundScope/" +
                       "EnsureFundInScopeAsync.");
 

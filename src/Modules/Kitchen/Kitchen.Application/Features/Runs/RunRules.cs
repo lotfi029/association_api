@@ -45,11 +45,11 @@ internal static class RunRules
 
 /// <summary>PR-2: the run preview - per ingredient the planned quantity for the servings, what the line retains and the shared
 /// stock, and the maximum producible servings.</summary>
-internal sealed class GetRunPreviewHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock) : IQueryHandler<GetRunPreviewQuery, RunPreview>
+internal sealed class GetRunPreviewHandler(KitchenDbContext db, IKitchenStockPosting stock) : IQueryHandler<GetRunPreviewQuery, RunPreview>
 {
     public async Task<Result<RunPreview>> HandleAsync(GetRunPreviewQuery query, CancellationToken ct = default)
     {
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().FirstOrDefaultAsync(l => l.Id == query.LineId, ct);
+        ProductionLine? line = await db.ProductionLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == query.LineId, ct);
         if (line is null)
         {
             return LineErrors.NotFound;
@@ -85,16 +85,16 @@ internal sealed class GetRunPreviewHandler(KitchenDbContext db, IKitchenContext 
 internal static class RunReads
 {
     public static async Task<IReadOnlyList<ProductionRunSummary>> SummariesAsync(
-        KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IQueryable<ProductionRun> query, CancellationToken ct)
+        KitchenDbContext db, IKitchenStockPosting stock, IQueryable<ProductionRun> query, CancellationToken ct)
     {
-        List<ProductionRun> runs = await query.ApplyKitchenScope(kitchenContext).AsNoTracking().OrderBy(r => r.EndAtUtc).ThenBy(r => r.Number).ToListAsync(ct);
+        List<ProductionRun> runs = await query.AsNoTracking().OrderBy(r => r.EndAtUtc).ThenBy(r => r.Number).ToListAsync(ct);
         List<Guid> ids = [.. runs.Select(r => r.Id)];
         List<ProductionRunLine> lines = await db.ProductionRunLines.AsNoTracking().Where(l => ids.Contains(l.RunId)).ToListAsync(ct);
         List<Guid> lineIds = [.. runs.Select(r => r.LineId).Distinct()];
-        Dictionary<Guid, string> lineNumbers = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(l => lineIds.Contains(l.Id))
+        Dictionary<Guid, string> lineNumbers = await db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id))
             .ToDictionaryAsync(l => l.Id, l => l.Number, ct);
         List<Guid> batchIds = [.. runs.Where(r => r.BatchId != null).Select(r => r.BatchId!.Value)];
-        Dictionary<Guid, string> batches = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(b => batchIds.Contains(b.Id))
+        Dictionary<Guid, string> batches = await db.MealBatches.AsNoTracking().Where(b => batchIds.Contains(b.Id))
             .ToDictionaryAsync(b => b.Id, b => b.Number, ct);
         var names = (await stock.GetItemsAsync([.. lines.Select(l => l.ItemId).Distinct()], ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
         return [.. runs.Select(r => new ProductionRunSummary(
@@ -106,28 +106,28 @@ internal static class RunReads
     }
 }
 
-internal sealed class GetProductionRunsHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
+internal sealed class GetProductionRunsHandler(KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetProductionRunsQuery, IReadOnlyList<ProductionRunSummary>>
 {
     public async Task<Result<IReadOnlyList<ProductionRunSummary>>> HandleAsync(GetProductionRunsQuery query, CancellationToken ct = default)
     {
-        IQueryable<ProductionRun> runs = db.ProductionRuns.ApplyKitchenScope(kitchenContext);
+        IQueryable<ProductionRun> runs = db.ProductionRuns;
         if (query.LineId is { } l)
         {
             runs = runs.Where(r => r.LineId == l);
         }
 
         bool cost = CostVisibility.Visible(currentUser);
-        return Result.Success<IReadOnlyList<ProductionRunSummary>>([.. (await RunReads.SummariesAsync(db, kitchenContext, stock, runs.OrderByDescending(r => r.EndAtUtc).Take(500), ct)).Select(r => CostVisibility.Redact(r, cost))]);
+        return Result.Success<IReadOnlyList<ProductionRunSummary>>([.. (await RunReads.SummariesAsync(db, stock, runs.OrderByDescending(r => r.EndAtUtc).Take(500), ct)).Select(r => CostVisibility.Redact(r, cost))]);
     }
 }
 
-internal sealed class GetProductionRunHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
+internal sealed class GetProductionRunHandler(KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetProductionRunQuery, ProductionRunSummary>
 {
     public async Task<Result<ProductionRunSummary>> HandleAsync(GetProductionRunQuery query, CancellationToken ct = default)
     {
-        IReadOnlyList<ProductionRunSummary> rows = await RunReads.SummariesAsync(db, kitchenContext, stock, db.ProductionRuns.ApplyKitchenScope(kitchenContext).Where(r => r.Id == query.Id), ct);
+        IReadOnlyList<ProductionRunSummary> rows = await RunReads.SummariesAsync(db, stock, db.ProductionRuns.Where(r => r.Id == query.Id), ct);
         return rows.Count == 0 ? RunErrors.NotFound : CostVisibility.Redact(rows[0], CostVisibility.Visible(currentUser));
     }
 }

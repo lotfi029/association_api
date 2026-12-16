@@ -31,7 +31,6 @@ internal sealed record LinePending(Guid LineId, Guid ItemId, decimal TransferPen
 /// </summary>
 internal static class LineMaterials
 {
-#pragma warning disable AMS0002 // ids / kitchen the caller already passed its kitchen gate for
     public static async Task<List<LineItemBalance>> BalancesAsync(KitchenDbContext db, IReadOnlyCollection<Guid> lineIds, CancellationToken ct)
     {
         if (lineIds.Count == 0)
@@ -168,5 +167,4 @@ internal static class LineMaterials
 
     public static Task<List<ProductionLineIngredient>> IngredientsAsync(KitchenDbContext db, IReadOnlyCollection<Guid> lineIds, CancellationToken ct) =>
         db.ProductionLineIngredients.AsNoTracking().Where(i => lineIds.Contains(i.LineId)).ToListAsync(ct);
-#pragma warning restore AMS0002
 }

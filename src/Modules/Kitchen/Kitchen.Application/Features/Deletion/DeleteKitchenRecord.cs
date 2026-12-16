@@ -28,7 +28,7 @@ internal sealed class DeleteKitchenRecordValidator : AbstractValidator<DeleteKit
 /// - no cascade - and cancels the row's own V3 documents. Lines still closed get their card frozen again.
 /// </summary>
 internal sealed class DeleteKitchenRecordHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
     TimeProvider time) : ICommandHandler<DeleteKitchenRecordCommand, DeletionResult>
 {
     public async Task<Result<DeletionResult>> HandleAsync(DeleteKitchenRecordCommand command, CancellationToken ct = default)
@@ -60,8 +60,8 @@ internal sealed class DeleteKitchenRecordHandler(
 
         foreach (Guid lineId in outcome.Value!.RefreezeLines)
         {
-            ProductionLine line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstAsync(l => l.Id == lineId, ct);
-            await LineClosing.FreezeAsync(db, kitchenContext, stock, purchaseOrders, line, now, ct);
+            ProductionLine line = await db.ProductionLines.FirstAsync(l => l.Id == lineId, ct);
+            await LineClosing.FreezeAsync(db, stock, purchaseOrders, line, now, ct);
         }
 
         await db.SaveChangesAsync(ct);

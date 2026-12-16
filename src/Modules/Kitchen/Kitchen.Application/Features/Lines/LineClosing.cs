@@ -22,7 +22,6 @@ namespace Kitchen.Application.Features.Lines;
 /// </summary>
 internal static class LineClosing
 {
-#pragma warning disable AMS0002 // stages documents for a line the caller already loaded through its kitchen gate
     /// <summary>KM-2: a confirmed return transfer (KM-2a with a line, KM-2b without) - its lines, the transfer, the movements.</summary>
     public static async Task<Result<KitchenReturn>> ReturnAsync(
         KitchenDbContext db, IKitchenStockPosting stock, Guid warehouseId, ProductionLine? line, Guid targetWarehouseId,
@@ -66,7 +65,6 @@ internal static class LineClosing
         return confirmed.IsFailure ? confirmed.Error : ret;
     }
 
-#pragma warning restore AMS0002
 
     /// <summary>KM-4: a write-off's SA and, with a line, its <c>Wasted</c> movements (retained first, then shared).</summary>
     public static async Task<Result> WriteOffAsync(
@@ -93,11 +91,11 @@ internal static class LineClosing
 
     /// <summary>Freezes the card of a line that just closed (Produced / ClosedShort). Saves first so the card reads the final state.</summary>
     public static async Task FreezeAsync(
-        KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ProductionLine line, DateTime nowUtc,
+        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ProductionLine line, DateTime nowUtc,
         CancellationToken ct)
     {
         await db.SaveChangesAsync(ct);
-        ProductionLineCard? card = await LineCardBuilder.BuildAsync(db, kitchenContext, stock, purchaseOrders, line.Id, ct);
+        ProductionLineCard? card = await LineCardBuilder.BuildAsync(db, stock, purchaseOrders, line.Id, ct);
         if (card is not null && !await db.LineSnapshots.AnyAsync(s => s.LineId == line.Id, ct))
         {
             db.LineSnapshots.Add(LineSnapshot.Freeze(line.Id, LineCardBuilder.Serialize(card), nowUtc));

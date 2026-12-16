@@ -14,7 +14,6 @@ namespace Kitchen.Infrastructure;
 /// </summary>
 internal static class MealLedgerWriter
 {
-#pragma warning disable AMS0002 // engine primitive - the caller already scope-checked this kitchen; see class doc comment
     public static MealTransaction Record(
         KitchenDbContext db, Guid mealBatchId, decimal signedQuantity, MealTransactionType transactionType,
         DateTime transactionDate, string sourceDocumentType, Guid sourceDocumentId, Guid? employeeId)
@@ -23,5 +22,4 @@ internal static class MealLedgerWriter
         db.MealTransactions.Add(transaction);
         return transaction;
     }
-#pragma warning restore AMS0002
 }

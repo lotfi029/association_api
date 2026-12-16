@@ -65,7 +65,7 @@ internal static class SupplyPlanner
 internal static class MaterialRequestReads
 {
     public static async Task<IReadOnlyList<MaterialRequestSummary>> SummariesAsync(
-        KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, IQueryable<MaterialRequest> requests, CancellationToken ct)
+        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, IQueryable<MaterialRequest> requests, CancellationToken ct)
     {
         List<MaterialRequest> rows = await requests.AsNoTracking().OrderByDescending(r => r.CreatedAtUtc).ThenByDescending(r => r.Id).ToListAsync(ct);
         if (rows.Count == 0)
@@ -76,7 +76,7 @@ internal static class MaterialRequestReads
         List<Guid> ids = [.. rows.Select(r => r.Id)];
         List<MaterialRequestLine> lines = await db.MaterialRequestLines.AsNoTracking().Where(l => ids.Contains(l.RequestId)).ToListAsync(ct);
         List<Guid> lineIds = [.. rows.Where(r => r.LineId != null).Select(r => r.LineId!.Value).Distinct()];
-        Dictionary<Guid, string> lineNumbers = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Number, ct);
+        Dictionary<Guid, string> lineNumbers = await db.ProductionLines.AsNoTracking().Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Number, ct);
         var transfers = (await stock.GetDocumentsAsync([.. rows.Where(r => r.TransferDocumentId != null).Select(r => r.TransferDocumentId!.Value).Distinct()], ct))
             .ToDictionary(d => d.DocumentId, d => d.Status);
         var pos = (await purchaseOrders.GetAsync([.. rows.Where(r => r.PurchaseOrderId != null).Select(r => r.PurchaseOrderId!.Value).Distinct()], ct))
@@ -97,12 +97,12 @@ internal static class MaterialRequestReads
 }
 
 internal sealed class GetSupplyPlanHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser)
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser)
     : IQueryHandler<GetSupplyPlanQuery, LineSupplyPlan>
 {
     public async Task<Result<LineSupplyPlan>> HandleAsync(GetSupplyPlanQuery query, CancellationToken ct = default)
     {
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().FirstOrDefaultAsync(l => l.Id == query.LineId, ct);
+        ProductionLine? line = await db.ProductionLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == query.LineId, ct);
         if (line is null)
         {
             return LineErrors.NotFound;
@@ -114,12 +114,12 @@ internal sealed class GetSupplyPlanHandler(
     }
 }
 
-internal sealed class GetMaterialRequestsHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders)
+internal sealed class GetMaterialRequestsHandler(KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders)
     : IQueryHandler<GetMaterialRequestsQuery, IReadOnlyList<MaterialRequestSummary>>
 {
     public async Task<Result<IReadOnlyList<MaterialRequestSummary>>> HandleAsync(GetMaterialRequestsQuery query, CancellationToken ct = default)
     {
-        IQueryable<MaterialRequest> rows = db.MaterialRequests.ApplyKitchenScope(kitchenContext);
+        IQueryable<MaterialRequest> rows = db.MaterialRequests;
         if (query.LineId is { } l)
         {
             rows = rows.Where(r => r.LineId == l);
@@ -130,23 +130,23 @@ internal sealed class GetMaterialRequestsHandler(KitchenDbContext db, IKitchenCo
             rows = rows.Where(r => r.Status == status);
         }
 
-        return Result.Success(await MaterialRequestReads.SummariesAsync(db, kitchenContext, stock, purchaseOrders, rows.Take(500), ct));
+        return Result.Success(await MaterialRequestReads.SummariesAsync(db, stock, purchaseOrders, rows.Take(500), ct));
     }
 }
 
-internal sealed class GetMaterialRequestHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders)
+internal sealed class GetMaterialRequestHandler(KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders)
     : IQueryHandler<GetMaterialRequestQuery, MaterialRequestSummary>
 {
     public async Task<Result<MaterialRequestSummary>> HandleAsync(GetMaterialRequestQuery query, CancellationToken ct = default)
     {
-        IReadOnlyList<MaterialRequestSummary> rows = await MaterialRequestReads.SummariesAsync(db, kitchenContext, stock, purchaseOrders, db.MaterialRequests.ApplyKitchenScope(kitchenContext).Where(r => r.Id == query.Id), ct);
+        IReadOnlyList<MaterialRequestSummary> rows = await MaterialRequestReads.SummariesAsync(db, stock, purchaseOrders, db.MaterialRequests.Where(r => r.Id == query.Id), ct);
         return rows.Count == 0 ? RequestErrors.NotFound : rows[0];
     }
 }
 
 /// <summary>Plan §C.6 "/store", KL-A6: per item of one kitchen warehouse - its balance, attributed to its lines, shared, in transit.</summary>
 internal sealed class GetKitchenStoreHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IWarehouseDirectory warehouses, ICurrentUser currentUser)
+    KitchenDbContext db, IKitchenStockPosting stock, IWarehouseDirectory warehouses, ICurrentUser currentUser)
     : IQueryHandler<GetKitchenStoreQuery, KitchenStoreView>
 {
     public async Task<Result<KitchenStoreView>> HandleAsync(GetKitchenStoreQuery query, CancellationToken ct = default)
@@ -165,7 +165,7 @@ internal sealed class GetKitchenStoreHandler(
         string? warehouseName = (await warehouses.GetAllAsync("All", ct)).FirstOrDefault(w => w.Id == warehouseId)?.NameAr;
         IReadOnlyList<KitchenStoreBalance> balances = await stock.GetStoreBalancesAsync(warehouseId, null, ct);
         Dictionary<Guid, decimal> attributed = await LineMaterials.AttributedAsync(db, warehouseId, ct);
-        List<Guid> transfers = await db.MaterialRequests.ApplyKitchenScope(kitchenContext)
+        List<Guid> transfers = await db.MaterialRequests
             .Where(r => r.TransferDocumentId != null
                 && db.ProductionLines.Any(l => l.Id == r.LineId && l.WarehouseId == warehouseId)
                 && (r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyFulfilled))
@@ -188,7 +188,7 @@ internal sealed class GetKitchenStoreHandler(
 }
 
 /// <summary>K-R3 (store A): one item's line movements in the kitchen store - the rows behind its attributed figure.</summary>
-internal sealed class GetKitchenStoreItemHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
+internal sealed class GetKitchenStoreItemHandler(KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetKitchenStoreItemQuery, KitchenStoreItemMovements>
 {
     public async Task<Result<KitchenStoreItemMovements>> HandleAsync(GetKitchenStoreItemQuery query, CancellationToken ct = default)
@@ -206,7 +206,7 @@ internal sealed class GetKitchenStoreItemHandler(KitchenDbContext db, IKitchenCo
             .Select(m => new { m.AtUtc, m.LineId, m.Kind, m.Qty, m.Value, m.InvDocumentNumber })
             .ToListAsync(ct);
         List<Guid> lineIds = [.. rows.Select(r => r.LineId).Distinct()];
-        Dictionary<Guid, string> numbers = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        Dictionary<Guid, string> numbers = await db.ProductionLines.AsNoTracking()
             .Where(l => lineIds.Contains(l.Id)).ToDictionaryAsync(l => l.Id, l => l.Number, ct);
         string? name = (await stock.GetItemsAsync([query.ItemId], ct)).FirstOrDefault()?.NameAr;
         bool cost = CostVisibility.Visible(currentUser);
@@ -216,12 +216,12 @@ internal sealed class GetKitchenStoreItemHandler(KitchenDbContext db, IKitchenCo
 }
 
 /// <summary>The kitchen's transfers (from its material requests), with what was sent and received and the transit loss (V5).</summary>
-internal sealed class GetKitchenTransfersHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
+internal sealed class GetKitchenTransfersHandler(KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetKitchenTransfersQuery, IReadOnlyList<KitchenTransferItem>>
 {
     public async Task<Result<IReadOnlyList<KitchenTransferItem>>> HandleAsync(GetKitchenTransfersQuery query, CancellationToken ct = default)
     {
-        IQueryable<MaterialRequest> rows = db.MaterialRequests.ApplyKitchenScope(kitchenContext).Where(r => r.TransferDocumentId != null);
+        IQueryable<MaterialRequest> rows = db.MaterialRequests.Where(r => r.TransferDocumentId != null);
         if (query.LineId is { } l)
         {
             rows = rows.Where(r => r.LineId == l);
@@ -230,7 +230,7 @@ internal sealed class GetKitchenTransfersHandler(KitchenDbContext db, IKitchenCo
         var requests = await rows.AsNoTracking().OrderByDescending(r => r.CreatedAtUtc).Take(500)
             .Select(r => new { r.Id, r.Number, r.LineId, TransferId = r.TransferDocumentId!.Value }).ToListAsync(ct);
         List<Guid> lineIds = [.. requests.Where(r => r.LineId != null).Select(r => r.LineId!.Value).Distinct()];
-        Dictionary<Guid, string> lineNumbers = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(x => lineIds.Contains(x.Id))
+        Dictionary<Guid, string> lineNumbers = await db.ProductionLines.AsNoTracking().Where(x => lineIds.Contains(x.Id))
             .ToDictionaryAsync(x => x.Id, x => x.Number, ct);
         var docs = (await stock.GetDocumentsAsync([.. requests.Select(r => r.TransferId).Distinct()], ct)).ToDictionary(d => d.DocumentId);
         Dictionary<Guid, HashSet<Guid>> own = await TransferLines.OwnLinesAsync(db, [.. requests.Select(r => r.Id)], ct);

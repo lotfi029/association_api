@@ -30,9 +30,9 @@ internal static class MealStockMoves
     public const string MoveSource = "MealsToWarehouse";
     public const string ReturnSource = "MealsFromWarehouse";
 
-    public static async Task<List<MealBatch>> LockLineBatchesAsync(KitchenDbContext db, IKitchenContext kitchenContext, Guid lineId, bool inWarehouse, CancellationToken ct)
+    public static async Task<List<MealBatch>> LockLineBatchesAsync(KitchenDbContext db, Guid lineId, bool inWarehouse, CancellationToken ct)
     {
-        Guid[] ids = [.. await db.MealBatches.ApplyKitchenScope(kitchenContext)
+        Guid[] ids = [.. await db.MealBatches
             .Where(b => b.ProductionLineId == lineId && (inWarehouse ? b.InWarehouseQty > 0 : b.RemainingQty > 0)).OrderBy(b => b.Id).Select(b => b.Id).ToListAsync(ct)];
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM kit.\"MealBatches\" WHERE \"Id\" = ANY({ids}) ORDER BY \"Id\" FOR UPDATE", ct);
         List<MealBatch> batches = await db.MealBatches.Where(b => ids.Contains(b.Id)).ToListAsync(ct);
@@ -70,20 +70,20 @@ internal sealed class ReturnMealsToKitchenValidator : AbstractValidator<ReturnMe
 /// <summary>In-date servings only, earliest use-by first; the rate is the moved servings' weighted cost per serving (materials + the
 /// line's other costs), none when any batch has no cost yet.</summary>
 internal sealed class MoveMealsToWarehouseHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser, TimeProvider time)
+    KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<MoveMealsToWarehouseCommand, MealStockMove>
 {
     public async Task<Result<MealStockMove>> HandleAsync(MoveMealsToWarehouseCommand command, CancellationToken ct = default)
     {
         await KitchenReadinessLock.AcquireAsync(db, ct);
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
+        ProductionLine? line = await db.ProductionLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
         if (line is null)
         {
             return MealWasteErrors.LineNotFound;
         }
 
         DateTime now = time.GetUtcNow().UtcDateTime;
-        List<MealBatch> batches = [.. (await MealStockMoves.LockLineBatchesAsync(db, kitchenContext, line.Id, inWarehouse: false, ct)).Where(b => !b.IsExpired(now))];
+        List<MealBatch> batches = [.. (await MealStockMoves.LockLineBatchesAsync(db, line.Id, inWarehouse: false, ct)).Where(b => !b.IsExpired(now))];
         if (batches.Sum(b => b.RemainingQty) < command.Quantity)
         {
             return MealWasteErrors.MoveInsufficient;
@@ -139,19 +139,19 @@ internal sealed class MoveMealsToWarehouseHandler(
 /// <summary>Servings come back from a warehouse into the line's batches (those holding servings in warehouses, earliest use-by first).
 /// The warehouse must hold the meal item (the inventory check refuses a short warehouse).</summary>
 internal sealed class ReturnMealsToKitchenHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser, TimeProvider time)
+    KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<ReturnMealsToKitchenCommand, MealStockMove>
 {
     public async Task<Result<MealStockMove>> HandleAsync(ReturnMealsToKitchenCommand command, CancellationToken ct = default)
     {
         await KitchenReadinessLock.AcquireAsync(db, ct);
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
+        ProductionLine? line = await db.ProductionLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
         if (line is null)
         {
             return MealWasteErrors.LineNotFound;
         }
 
-        List<MealBatch> batches = await MealStockMoves.LockLineBatchesAsync(db, kitchenContext, line.Id, inWarehouse: true, ct);
+        List<MealBatch> batches = await MealStockMoves.LockLineBatchesAsync(db, line.Id, inWarehouse: true, ct);
         Meal? meal = await db.Meals.AsNoTracking().FirstOrDefaultAsync(m => m.Id == line.MealId, ct);
         if (batches.Sum(b => b.InWarehouseQty) < command.Quantity || meal?.StockItemId is not { } itemId)
         {

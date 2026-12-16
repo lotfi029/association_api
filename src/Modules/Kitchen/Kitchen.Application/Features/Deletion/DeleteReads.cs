@@ -33,11 +33,11 @@ internal sealed class GetDeletePreviewHandler(KitchenDbContext db, IKitchenStock
     }
 }
 
-internal sealed class GetDeletionLogHandler(KitchenDbContext db, IKitchenContext kitchenContext) : IQueryHandler<GetDeletionLogQuery, IReadOnlyList<DeletionLogItem>>
+internal sealed class GetDeletionLogHandler(KitchenDbContext db) : IQueryHandler<GetDeletionLogQuery, IReadOnlyList<DeletionLogItem>>
 {
     public async Task<Result<IReadOnlyList<DeletionLogItem>>> HandleAsync(GetDeletionLogQuery query, CancellationToken ct = default)
     {
-        IQueryable<Domain.Deletion.DeletionLog> rows = db.DeletionLog.ApplyKitchenScope(kitchenContext).AsNoTracking();
+        IQueryable<Domain.Deletion.DeletionLog> rows = db.DeletionLog.AsNoTracking();
         rows = query.Entity is { } e ? rows.Where(r => r.Entity == e) : rows;
         rows = query.EntityId is { } id ? rows.Where(r => r.EntityId == id) : rows;
         return await rows.OrderByDescending(r => r.AtUtc).ThenByDescending(r => r.Id).Take(500)
@@ -46,11 +46,11 @@ internal sealed class GetDeletionLogHandler(KitchenDbContext db, IKitchenContext
     }
 }
 
-internal sealed class GetDeletionLogEntryHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser) : IQueryHandler<GetDeletionLogEntryQuery, DeletionLogEntry>
+internal sealed class GetDeletionLogEntryHandler(KitchenDbContext db, ICurrentUser currentUser) : IQueryHandler<GetDeletionLogEntryQuery, DeletionLogEntry>
 {
     public async Task<Result<DeletionLogEntry>> HandleAsync(GetDeletionLogEntryQuery query, CancellationToken ct = default)
     {
-        Domain.Deletion.DeletionLog? r = await db.DeletionLog.ApplyKitchenScope(kitchenContext).AsNoTracking().FirstOrDefaultAsync(x => x.Id == query.Id, ct);
+        Domain.Deletion.DeletionLog? r = await db.DeletionLog.AsNoTracking().FirstOrDefaultAsync(x => x.Id == query.Id, ct);
         if (r is null)
         {
             return DeleteRules.NotFound;

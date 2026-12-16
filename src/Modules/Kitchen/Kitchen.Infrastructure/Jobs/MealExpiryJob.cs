@@ -63,7 +63,6 @@ internal sealed class MealExpiryJob(
         }
     }
 
-#pragma warning disable AMS0002 // system-wide background work, no caller to scope by
     /// <summary>Wastes the remaining servings of every batch expired as of <paramref name="asOfUtc"/>. Saves; returns the batches.</summary>
     public static async Task<int> RunAsync(KitchenDbContext db, DateTime asOfUtc, CancellationToken ct)
     {
@@ -80,5 +79,4 @@ internal sealed class MealExpiryJob(
         await db.SaveChangesAsync(ct);
         return expired.Count;
     }
-#pragma warning restore AMS0002
 }

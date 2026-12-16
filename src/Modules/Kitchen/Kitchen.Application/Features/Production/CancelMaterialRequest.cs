@@ -24,12 +24,12 @@ internal sealed class CancelMaterialRequestValidator : AbstractValidator<CancelM
 /// the contract) and whose purchase was not sent yet (a Draft PO is left to Inventory to cancel - the kitchen stops counting it
 /// once the request is cancelled). Readiness runs.</summary>
 internal sealed class CancelMaterialRequestHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders)
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders)
     : ICommandHandler<CancelMaterialRequestCommand>
 {
     public async Task<Result> HandleAsync(CancelMaterialRequestCommand command, CancellationToken ct = default)
     {
-        MaterialRequest? request = await db.MaterialRequests.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(r => r.Id == command.Id, ct);
+        MaterialRequest? request = await db.MaterialRequests.FirstOrDefaultAsync(r => r.Id == command.Id, ct);
         if (request is null)
         {
             return RequestErrors.NotFound;
@@ -55,7 +55,6 @@ internal sealed class CancelMaterialRequestHandler(
 /// or Cancelled (<c>Request.PurchaseLive</c> once it was sent - its receipt would arrive for a request no one counts).</summary>
 internal static class MaterialRequestCancel
 {
-#pragma warning disable AMS0002 // KD-2: the siblings sharing this request's transfer; the caller loaded the request through its kitchen gate
     public static async Task<Result> CancelAsync(
         KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, MaterialRequest request, string? reason, CancellationToken ct)
     {
@@ -94,5 +93,4 @@ internal static class MaterialRequestCancel
 
         return request.Cancel();
     }
-#pragma warning restore AMS0002
 }

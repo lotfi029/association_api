@@ -37,7 +37,7 @@ internal sealed class GetKitchenHomeValidator : AbstractValidator<GetKitchenHome
 /// extras + other costs); the "today" figures compare with the same weekday a week earlier through the same daily maps. Set-based:
 /// a fixed number of queries whatever the period.</summary>
 internal sealed class GetKitchenHomeHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider time, IKitchenExtraSettingsReader settings)
+    KitchenDbContext db, ICurrentUser currentUser, TimeProvider time, IKitchenExtraSettingsReader settings)
     : IQueryHandler<GetKitchenHomeQuery, KitchenHome>
 {
     private const int MaxLineRows = 500;
@@ -65,20 +65,20 @@ internal sealed class GetKitchenHomeHandler(
         DateTime dataFromUtc = OrganizationCalendar.LocalDayStartUtc(dataFrom);
         DateTime dataToUtc = OrganizationCalendar.LocalDayStartUtc(to.AddDays(1));
 
-        IQueryable<ProductionLine> lines = db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking();
+        IQueryable<ProductionLine> lines = db.ProductionLines.AsNoTracking();
 
         Dictionary<DateOnly, int> planned = await lines
             .Where(l => l.PlannedDate >= dataFrom && l.PlannedDate <= to && l.Status != ProductionLineStatus.Cancelled)
             .GroupBy(l => l.PlannedDate).Select(g => new { g.Key, Servings = g.Sum(l => l.PlannedServings) })
             .ToDictionaryAsync(g => g.Key, g => g.Servings, ct);
 
-        var runs = await db.ProductionRuns.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        var runs = await db.ProductionRuns.AsNoTracking()
             .Where(r => r.EndAtUtc >= dataFromUtc && r.EndAtUtc < dataToUtc)
             .Select(r => new { r.EndAtUtc, r.Servings }).ToListAsync(ct);
         var produced = runs.GroupBy(r => OrganizationCalendar.ToLocalDate(r.EndAtUtc))
             .ToDictionary(g => g.Key, g => g.Sum(r => r.Servings));
 
-        var ledger = await db.MealTransactions.ApplyKitchenScope(db, kitchenContext)
+        var ledger = await db.MealTransactions
             .Where(x => x.TransactionType == MealTransactionType.Distributed && x.TransactionDate >= dataFromUtc && x.TransactionDate < dataToUtc)
             .Select(x => new { x.TransactionDate, x.Quantity, x.SourceDocumentType, x.SourceDocumentId }).ToListAsync(ct);
         var ledgerByDate = ledger.Select(x => new { Date = OrganizationCalendar.ToLocalDate(x.TransactionDate), x.Quantity, x.SourceDocumentType, x.SourceDocumentId }).ToList();
@@ -166,7 +166,7 @@ internal sealed class GetKitchenHomeHandler(
     {
         DateTime fromUtc = OrganizationCalendar.LocalDayStartUtc(a);
         DateTime toUtc = OrganizationCalendar.LocalDayStartUtc(b.AddDays(1));
-        var rows = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        var rows = await db.MealBatches.AsNoTracking()
             .Where(x => x.ProducedAtUtc >= fromUtc && x.ProducedAtUtc < toUtc)
             .Select(x => new { x.ProducedAtUtc, x.ProducedQty, x.UnitCost, x.ProductionLineId }).ToListAsync(ct);
         Dictionary<Guid, decimal> other = await LineOtherCosts.PerProducedServingAsync(db, [.. rows.Select(x => x.ProductionLineId).Distinct()], ct);
@@ -206,11 +206,11 @@ internal sealed class GetKitchenHomeHandler(
 
     private async Task<KitchenHomeReadyMeals> ReadyMealsAsync(DateTime now, CancellationToken ct)
     {
-        var onHand = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(b => b.RemainingQty > 0)
+        var onHand = await db.MealBatches.AsNoTracking().Where(b => b.RemainingQty > 0)
             .Select(b => new { b.Id, b.Number, b.MealId, b.RemainingQty, b.UseByUtc }).ToListAsync(ct);
         var expiring = onHand.Where(b => b.UseByUtc > now && b.UseByUtc <= now.AddHours(24)).OrderBy(b => b.UseByUtc).ThenBy(b => b.Number, StringComparer.Ordinal).ToList();
         Dictionary<Guid, string> meals = await ReportFilters.MealNamesAsync(db, expiring.Take(MaxWarnings).Select(b => b.MealId), ct);
-        int open = await db.MealDistributions.ApplyKitchenScope(kitchenContext)
+        int open = await db.MealDistributions
             .CountAsync(d => d.Status != MealDistributionStatus.Delivered && d.Status != MealDistributionStatus.Cancelled, ct);
 
         return new KitchenHomeReadyMeals(

@@ -20,7 +20,7 @@ namespace Kitchen.Application.Features.Home;
 /// no transfer, extra or fund decisions). Each kind is read only when the caller holds the permission that acts on it. At most 20 rows,
 /// most severe first, then the oldest; <see cref="KitchenDecisions.Total"/> counts every row.</summary>
 internal sealed class GetKitchenDecisionsHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider time,
+    KitchenDbContext db, ICurrentUser currentUser, TimeProvider time,
     IPurchaseOrderDirectory purchaseOrders)
     : IQueryHandler<GetKitchenDecisionsQuery, KitchenDecisions>
 {
@@ -73,7 +73,7 @@ internal sealed class GetKitchenDecisionsHandler(
     private async Task<IEnumerable<Row>> MealsExpiringAsync(DateTime now, CancellationToken ct)
     {
         DateTime until = now.AddHours(ExpiringHours);
-        var batches = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        var batches = await db.MealBatches.AsNoTracking()
             .Where(b => b.RemainingQty > 0 && b.UseByUtc > now && b.UseByUtc <= until)
             .Join(db.Meals, b => b.MealId, m => m.Id, (b, m) => new { b.Id, b.Number, b.RemainingQty, b.ProducedQty, b.UseByUtc, b.ProducedAtUtc, Meal = m.NameAr })
             .ToListAsync(ct);
@@ -92,7 +92,7 @@ internal sealed class GetKitchenDecisionsHandler(
     private async Task<IEnumerable<Row>> LinesMissingAsync(DateOnly today, CancellationToken ct)
     {
         DateOnly until = today.AddDays(MissingDaysAhead);
-        var lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        var lines = await db.ProductionLines.AsNoTracking()
             .Where(l => l.Status == ProductionLineStatus.AwaitingMaterials && l.PlannedDate <= until
                 && !db.MaterialRequests.Any(r => r.LineId == l.Id
                     && (r.Status == MaterialRequestStatus.Draft || r.Status == MaterialRequestStatus.Submitted || r.Status == MaterialRequestStatus.PartiallyFulfilled)))
@@ -138,7 +138,7 @@ internal sealed class GetKitchenDecisionsHandler(
     private async Task<IEnumerable<Row>> LinesToFinishAsync(DateTime now, CancellationToken ct)
     {
         DateTime before = now.AddHours(-2);
-        var lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        var lines = await db.ProductionLines.AsNoTracking()
             .Where(l => l.Status == ProductionLineStatus.InProduction && l.FirstRunAtUtc != null && l.FirstRunAtUtc <= before)
             .Join(db.Meals, l => l.MealId, m => m.Id, (l, m) => new { l.Id, l.Number, l.NameAr, Started = l.FirstRunAtUtc!.Value, Meal = m.NameAr })
             .ToListAsync(ct);
@@ -151,14 +151,14 @@ internal sealed class GetKitchenDecisionsHandler(
     /// <summary>KLF (H3): a closed line that still keeps materials - they stay with it until someone returns them by hand.</summary>
     private async Task<IEnumerable<Row>> LeftoversAsync(DateTime now, CancellationToken ct)
     {
-        List<(Guid LineId, Guid ItemId, decimal Qty)> left = await LineLeftovers.ReadAsync(db, db.ProductionLines.ApplyKitchenScope(kitchenContext), ct);
+        List<(Guid LineId, Guid ItemId, decimal Qty)> left = await LineLeftovers.ReadAsync(db, db.ProductionLines, ct);
         if (left.Count == 0)
         {
             return [];
         }
 
         List<Guid> ids = [.. left.Select(x => x.LineId).Distinct()];
-        var lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(l => ids.Contains(l.Id))
+        var lines = await db.ProductionLines.AsNoTracking().Where(l => ids.Contains(l.Id))
             .Join(db.Meals, l => l.MealId, m => m.Id, (l, m) => new { l.Id, l.Number, l.NameAr, Closed = l.ClosedAtUtc ?? l.LastRunAtUtc, Meal = m.NameAr })
             .ToListAsync(ct);
         ILookup<Guid, (Guid LineId, Guid ItemId, decimal Qty)> byLine = left.ToLookup(x => x.LineId);

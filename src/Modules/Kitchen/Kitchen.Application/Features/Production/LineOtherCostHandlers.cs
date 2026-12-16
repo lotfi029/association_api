@@ -56,9 +56,9 @@ internal static class OtherCostRules
     };
 
     /// <summary>The line, tracked, through the kitchen gate (404).</summary>
-    public static async Task<Result<ProductionLine>> LineAsync(KitchenDbContext db, IKitchenContext kitchenContext, Guid lineId, CancellationToken ct)
+    public static async Task<Result<ProductionLine>> LineAsync(KitchenDbContext db, Guid lineId, CancellationToken ct)
     {
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == lineId, ct);
+        ProductionLine? line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == lineId, ct);
         return line is null ? LineErrors.NotFound : line;
     }
 
@@ -125,12 +125,12 @@ internal abstract class OtherCostValidatorBase<T> : AbstractValidator<T>
 
 /// <summary><c>GET /api/kitchen/production-lines/{id}/other-costs</c> (Production.View) - the line's live costs, newest first, each
 /// with its payment state; money only with <c>Kitchen.Costing.View</c>.</summary>
-internal sealed class GetLineOtherCostsHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenFundReader fund, ICurrentUser currentUser)
+internal sealed class GetLineOtherCostsHandler(KitchenDbContext db, IKitchenFundReader fund, ICurrentUser currentUser)
     : IQueryHandler<GetLineOtherCostsQuery, IReadOnlyList<CostView>>
 {
     public async Task<Result<IReadOnlyList<CostView>>> HandleAsync(GetLineOtherCostsQuery query, CancellationToken ct = default)
     {
-        var line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        var line = await db.ProductionLines.AsNoTracking()
             .Where(l => l.Id == query.LineId)
             .Select(l => new { l.Id, l.Number, Name = l.NameAr ?? db.Meals.Where(m => m.Id == l.MealId).Select(m => m.NameAr).FirstOrDefault() })
             .FirstOrDefaultAsync(ct);
@@ -160,12 +160,12 @@ internal sealed class GetLineOtherCostsHandler(KitchenDbContext db, IKitchenCont
 
 /// <summary><c>POST /api/kitchen/production-lines/{id}/other-costs</c> (Costing.Manage) - adds a cost and asks the line's fund for
 /// its Draft expense. Allowed while the line is not cancelled (labour is often known after production); the line needs a fund.</summary>
-internal sealed class AddLineOtherCostHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider time)
+internal sealed class AddLineOtherCostHandler(KitchenDbContext db, ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<AddLineOtherCostCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(AddLineOtherCostCommand command, CancellationToken ct = default)
     {
-        Result<ProductionLine> loaded = await OtherCostRules.LineAsync(db, kitchenContext, command.LineId, ct);
+        Result<ProductionLine> loaded = await OtherCostRules.LineAsync(db, command.LineId, ct);
         if (loaded.IsFailure)
         {
             return loaded.Error;
@@ -200,12 +200,12 @@ internal sealed class AddLineOtherCostHandler(KitchenDbContext db, IKitchenConte
 /// <summary><c>PUT /api/kitchen/production-lines/{id}/other-costs/{costId}</c> (Costing.Manage). A Draft expense follows the change;
 /// a Pending or paid one refuses it (409); a rejected, cancelled or reversed one is sent again as a new expense.</summary>
 internal sealed class UpdateLineOtherCostHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenFundReader fund, ICurrentUser currentUser, TimeProvider time)
+    KitchenDbContext db, IKitchenFundReader fund, ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<UpdateLineOtherCostCommand>
 {
     public async Task<Result> HandleAsync(UpdateLineOtherCostCommand command, CancellationToken ct = default)
     {
-        Result<ProductionLine> loaded = await OtherCostRules.LineAsync(db, kitchenContext, command.LineId, ct);
+        Result<ProductionLine> loaded = await OtherCostRules.LineAsync(db, command.LineId, ct);
         if (loaded.IsFailure)
         {
             return loaded.Error;
@@ -263,12 +263,12 @@ internal sealed class UpdateLineOtherCostHandler(
 /// <summary><c>DELETE /api/kitchen/production-lines/{id}/other-costs/{costId}</c> (Costing.Manage) - a soft remove (BR-007). A
 /// Draft or Pending expense is cancelled with it; a paid one refuses (409); a rejected, cancelled or reversed one needs nothing.</summary>
 internal sealed class RemoveLineOtherCostHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenFundReader fund, ICurrentUser currentUser, TimeProvider time)
+    KitchenDbContext db, IKitchenFundReader fund, ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<RemoveLineOtherCostCommand>
 {
     public async Task<Result> HandleAsync(RemoveLineOtherCostCommand command, CancellationToken ct = default)
     {
-        Result<ProductionLine> loaded = await OtherCostRules.LineAsync(db, kitchenContext, command.LineId, ct);
+        Result<ProductionLine> loaded = await OtherCostRules.LineAsync(db, command.LineId, ct);
         if (loaded.IsFailure)
         {
             return loaded.Error;
@@ -307,11 +307,11 @@ internal sealed class RemoveLineOtherCostHandler(
 }
 
 /// <summary><c>GET /api/kitchen/other-cost-names?search</c> (Production.View) - names used before, most used first.</summary>
-internal sealed class GetOtherCostNamesHandler(KitchenDbContext db, IKitchenContext kitchenContext) : IQueryHandler<GetOtherCostNamesQuery, IReadOnlyList<string>>
+internal sealed class GetOtherCostNamesHandler(KitchenDbContext db) : IQueryHandler<GetOtherCostNamesQuery, IReadOnlyList<string>>
 {
     public async Task<Result<IReadOnlyList<string>>> HandleAsync(GetOtherCostNamesQuery query, CancellationToken ct = default)
     {
-        IQueryable<ProductionLine> lines = db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking();
+        IQueryable<ProductionLine> lines = db.ProductionLines.AsNoTracking();
         IQueryable<CostRow> costs = db.LineOtherCosts.AsNoTracking().Where(c => lines.Any(l => l.Id == c.LineId));
         if (LikePattern.Contains(query.Search) is { } pattern)
         {

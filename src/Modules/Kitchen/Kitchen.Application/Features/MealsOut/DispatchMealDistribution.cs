@@ -20,12 +20,12 @@ namespace Kitchen.Application.Features.MealsOut;
 /// short → 409 <c>MealDistribution.InsufficientStock</c> naming the meals. The batches are locked <c>FOR UPDATE</c> (id order) before
 /// they are read; each allocation is a conditional decrement, an allocation row and a meal-ledger row.
 /// </summary>
-internal sealed class DispatchMealDistributionHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider time)
+internal sealed class DispatchMealDistributionHandler(KitchenDbContext db, ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<DispatchMealDistributionCommand>
 {
     public async Task<Result> HandleAsync(DispatchMealDistributionCommand command, CancellationToken ct = default)
     {
-        Result<MealDistribution> loaded = await DistributionLoad.ForWriteAsync(db, kitchenContext, command.Id, ct);
+        Result<MealDistribution> loaded = await DistributionLoad.ForWriteAsync(db, command.Id, ct);
         if (loaded.IsFailure)
         {
             return loaded.Error;
@@ -47,7 +47,7 @@ internal sealed class DispatchMealDistributionHandler(KitchenDbContext db, IKitc
         }
 
         List<Guid> meals = [.. lines.Select(l => l.MealId).Distinct()];
-        List<Guid> candidateIds = await db.MealBatches.ApplyKitchenScope(kitchenContext)
+        List<Guid> candidateIds = await db.MealBatches
             .Where(b => meals.Contains(b.MealId) && b.RemainingQty > 0).OrderBy(b => b.Id).Select(b => b.Id).ToListAsync(ct);
         Guid[] lockIds = [.. candidateIds];
         await db.Database.ExecuteSqlInterpolatedAsync(
@@ -56,7 +56,7 @@ internal sealed class DispatchMealDistributionHandler(KitchenDbContext db, IKitc
         // KZ review: a row the context did not track yet comes back fresh from this query (after the lock); only an instance tracked
         // earlier in the handler can be stale, so only those are reloaded (was one reload per candidate batch).
         HashSet<Guid> trackedBefore = [.. db.ChangeTracker.Entries<MealBatch>().Select(e => e.Entity.Id)];
-        List<MealBatch> batches = await db.MealBatches.ApplyKitchenScope(kitchenContext).Where(b => candidateIds.Contains(b.Id)).ToListAsync(ct);
+        List<MealBatch> batches = await db.MealBatches.Where(b => candidateIds.Contains(b.Id)).ToListAsync(ct);
         foreach (MealBatch b in batches.Where(b => trackedBefore.Contains(b.Id)))
         {
             await db.Entry(b).ReloadAsync(ct);
