@@ -21,12 +21,12 @@ namespace Kitchen.Application.Features.Materials;
 /// <summary>KM-4: confirm a Draft write-off - an SA on the store; with a line it is that line's waste (retained first, then
 /// shared); without, it takes shared stock only. Lock order: kitchen row → readiness lock → the contract's writes.</summary>
 internal sealed class ConfirmMaterialWriteOffHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
     TimeProvider time) : ICommandHandler<ConfirmMaterialWriteOffCommand, MaterialWriteOffSummary>
 {
     public async Task<Result<MaterialWriteOffSummary>> HandleAsync(ConfirmMaterialWriteOffCommand command, CancellationToken ct = default)
     {
-        MaterialWriteOff? wo = await db.MaterialWriteOffs.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(w => w.Id == command.Id, ct);
+        MaterialWriteOff? wo = await db.MaterialWriteOffs.FirstOrDefaultAsync(w => w.Id == command.Id, ct);
         if (wo is null)
         {
             return MaterialWriteOffErrors.NotFound;
@@ -39,7 +39,7 @@ internal sealed class ConfirmMaterialWriteOffHandler(
             return MaterialWriteOffErrors.NotDraft;
         }
 
-        ProductionLine? line = wo.LineId is { } lineId ? await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == lineId, ct) : null;
+        ProductionLine? line = wo.LineId is { } lineId ? await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == lineId, ct) : null;
 
         // A line's materials live in its own warehouse; a write-off with no line uses the default kitchen warehouse (A6).
         Guid? warehouseId = line?.WarehouseId ?? await KitchenWarehouseList.DefaultAsync(db, ct);
@@ -67,6 +67,6 @@ internal sealed class ConfirmMaterialWriteOffHandler(
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
-        return CostVisibility.Redact((await MaterialReads.WriteOffsAsync(db, kitchenContext, stock, db.MaterialWriteOffs.Where(w => w.Id == wo.Id), ct))[0], CostVisibility.Visible(currentUser));
+        return CostVisibility.Redact((await MaterialReads.WriteOffsAsync(db, stock, db.MaterialWriteOffs.Where(w => w.Id == wo.Id), ct))[0], CostVisibility.Visible(currentUser));
     }
 }

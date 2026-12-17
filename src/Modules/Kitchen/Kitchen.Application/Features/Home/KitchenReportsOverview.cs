@@ -37,7 +37,7 @@ internal sealed class GetKitchenReportsOverviewValidator : AbstractValidator<Get
 /// estimate, materials, purchases and meals. Cost per meal has ONE definition: meal batches by production date through
 /// <see cref="LineOtherCosts.BatchUnitCost"/> (review fix 3). Set-based: a fixed number of queries whatever the period.</summary>
 internal sealed class GetKitchenReportsOverviewHandler(
-    IQueryHandler<GetKitchenHomeQuery, KitchenHome> homeHandler, KitchenDbContext db, IKitchenContext kitchenContext,
+    IQueryHandler<GetKitchenHomeQuery, KitchenHome> homeHandler, KitchenDbContext db,
     ICurrentUser currentUser, TimeProvider time, IProductDirectory products, IUnitCostEstimator estimator,
     IPurchaseOrderDirectory purchaseOrders)
     : IQueryHandler<GetKitchenReportsOverviewQuery, KitchenReportsOverview>
@@ -67,7 +67,7 @@ internal sealed class GetKitchenReportsOverviewHandler(
         List<KitchenReportPeriod> periods = [.. home.Series.Select(b => new KitchenReportPeriod(
             b.From, b.To, IsPartial(b.From, b.To, home.GroupBy), b.Planned, b.Produced, b.Distributed, b.CostPerServing))];
 
-        IQueryable<ProductionLine> lines = db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking();
+        IQueryable<ProductionLine> lines = db.ProductionLines.AsNoTracking();
         KitchenReportProduction production = await ProductionAsync(home, lines, today, ct);
 
         List<Guid> periodLineIds = await lines
@@ -177,11 +177,11 @@ internal sealed class GetKitchenReportsOverviewHandler(
             .Select(g => new { ItemId = g.Key, Qty = g.Sum(m => Math.Abs(m.Qty)), Value = g.Sum(m => Math.Abs(m.Value)), Lines = g.Select(m => m.LineId).Distinct().Count() })
             .OrderByDescending(x => x.Value).ThenByDescending(x => x.Qty).ThenBy(x => x.ItemId).Take(MaxRows).ToList();
 
-        var writeOffs = await db.MaterialWriteOffs.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        var writeOffs = await db.MaterialWriteOffs.AsNoTracking()
             .Where(w => w.Status == DocumentStatus.Confirmed && w.ConfirmedAtUtc >= fromUtc && w.ConfirmedAtUtc < toUtc)
             .Select(w => new { w.Id, Value = db.MaterialWriteOffLines.Where(x => x.WriteOffId == w.Id).Sum(x => x.Value ?? 0) })
             .ToListAsync(ct);
-        var returns = await db.KitchenReturns.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        var returns = await db.KitchenReturns.AsNoTracking()
             .Where(r => r.Status == DocumentStatus.Confirmed && r.ConfirmedAtUtc >= fromUtc && r.ConfirmedAtUtc < toUtc)
             .Select(r => new { r.Id, Value = db.KitchenReturnLines.Where(x => x.ReturnId == r.Id).Sum(x => x.Value ?? 0) })
             .ToListAsync(ct);
@@ -249,14 +249,14 @@ internal sealed class GetKitchenReportsOverviewHandler(
 
     private async Task<KitchenReportMeals> MealsAsync(KitchenHome home, DateTime fromUtc, DateTime toUtc, DateOnly from, DateOnly to, DateTime now, CancellationToken ct)
     {
-        int delivered = await db.MealDistributions.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        int delivered = await db.MealDistributions.AsNoTracking()
             .CountAsync(d => d.Status == MealDistributionStatus.Delivered && d.ActualDate >= from && d.ActualDate <= to, ct);
-        var ledger = await db.MealTransactions.ApplyKitchenScope(db, kitchenContext)
+        var ledger = await db.MealTransactions
             .Where(x => (x.TransactionType == MealTransactionType.Wasted || x.TransactionType == MealTransactionType.MovedToWarehouse)
                 && x.TransactionDate >= fromUtc && x.TransactionDate < toUtc)
             .GroupBy(x => x.TransactionType).Select(g => new { g.Key, Qty = g.Sum(x => x.Quantity) }).ToListAsync(ct);
 
-        var batches = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        var batches = await db.MealBatches.AsNoTracking()
             .Where(b => b.RemainingQty > 0 && b.UseByUtc <= now.AddHours(24))
             .OrderBy(b => b.UseByUtc).ThenBy(b => b.Number).Take(MaxRows)
             .Select(b => new { b.Id, b.Number, b.MealId, b.RemainingQty, b.UseByUtc }).ToListAsync(ct);

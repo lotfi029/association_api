@@ -20,12 +20,12 @@ namespace Kitchen.Application.Features.Dev;
 /// <summary>KD-8 (Development only): see <see cref="KitchenDevLineTransferCommand"/>. Never mapped outside Development.
 /// Lock order as the user routes: kitchen row → readiness lock → writes.</summary>
 internal sealed class KitchenDevLineTransferHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, TimeProvider time)
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, TimeProvider time)
     : ICommandHandler<KitchenDevLineTransferCommand, MaterialRequestSummary>
 {
     public async Task<Result<MaterialRequestSummary>> HandleAsync(KitchenDevLineTransferCommand command, CancellationToken ct = default)
     {
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
+        ProductionLine? line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
         if (line is null)
         {
             return LineErrors.NotFound;
@@ -107,6 +107,6 @@ internal sealed class KitchenDevLineTransferHandler(
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
-        return (await MaterialRequestReads.SummariesAsync(db, kitchenContext, stock, purchaseOrders, db.MaterialRequests.Where(r => r.Id == request.Id), ct))[0];
+        return (await MaterialRequestReads.SummariesAsync(db, stock, purchaseOrders, db.MaterialRequests.Where(r => r.Id == request.Id), ct))[0];
     }
 }

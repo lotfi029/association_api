@@ -111,7 +111,7 @@ public sealed record SpnEventItem(Guid Id, string Subject, Guid SubjectId, strin
 public sealed record SpnNeedDetail(
     SpnNeedSummary Need, Guid? NeedLineId, string PriceSource, string? Notes, Guid CreatedBy, Guid? SubmittedBy, Guid? ApprovedBy,
     DateTime? ApprovedAtUtc, string? EndReason, DateOnly? EndedOn, IReadOnlyList<SpnCostItem> Costs,
-    IReadOnlyList<SpnAssignmentItem> Assignments, IReadOnlyList<SpnEventItem> Events, bool CanApprove);
+    IReadOnlyList<SpnAssignmentItem> Assignments, IReadOnlyList<SpnEventItem> Events, bool CanActivate);
 
 public sealed record GetSpnNeedQuery(Guid Id) : IQuery<SpnNeedDetail>;
 
@@ -281,7 +281,7 @@ public sealed record ConfirmSpnOrderLineCommand(Guid OrderId, Guid LineId, bool 
 public sealed record SpnOrderSummary(
     Guid Id, string Number, Guid SponsorshipId, string SponsorshipNumber, string SponsorshipNameAr, Guid FundId, string? FundNameAr, string Kind,
     string Status, decimal Total, int LineCount, int ConfirmedCount, Guid PreparedBy, DateTime CreatedAtUtc, Guid? ApprovedBy,
-    DateTime? ApprovedAtUtc, Guid? ExecutedBy, DateTime? ExecutedAtUtc, string? CancelReason, bool CanApprove);
+    DateTime? ApprovedAtUtc, Guid? ExecutedBy, DateTime? ExecutedAtUtc, string? CancelReason, bool CanExecute);
 
 public sealed record GetSpnOrdersQuery(
     Guid? SponsorshipId, Guid? FundId, string? Status, string? Kind, int? Page, int? PageSize) : IQuery<IReadOnlyList<SpnOrderSummary>>;

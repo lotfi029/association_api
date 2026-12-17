@@ -9,7 +9,6 @@ namespace Kitchen.Infrastructure.Distributions;
 /// <c>LineSponsor</c> rule) keeps a type those rules allow. Org-wide by design: the supplier check must see every line.</summary>
 internal sealed class KitchenSupplierUsageProbe(KitchenDbContext db) : ISupplierUsageProbe
 {
-#pragma warning disable AMS0002 // MSP / PNK D13: org-wide numbers of live documents naming one supplier - a supplier-type change must see them all.
     public async Task<IReadOnlyList<SupplierUsage>> LiveUsageAsync(Guid supplierId, CancellationToken ct = default)
     {
         List<string> distributions = await db.MealDistributions.AsNoTracking()
@@ -30,5 +29,4 @@ internal sealed class KitchenSupplierUsageProbe(KitchenDbContext db) : ISupplier
             .. lines.Select(n => new SupplierUsage(SupplierFeatures.LineSponsor, n)),
         ];
     }
-#pragma warning restore AMS0002
 }

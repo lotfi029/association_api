@@ -30,16 +30,16 @@ internal static class LineCardBuilder
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public static async Task<ProductionLineCard?> BuildAsync(
-        KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, Guid lineId, CancellationToken ct)
+        KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, Guid lineId, CancellationToken ct)
     {
-        List<ProductionLineSummary> rows = await ProductionReads.LinesAsync(db, db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => l.Id == lineId), ct);
+        List<ProductionLineSummary> rows = await ProductionReads.LinesAsync(db, db.ProductionLines.Where(l => l.Id == lineId), ct);
         if (rows.Count == 0)
         {
             return null;
         }
 
         ProductionLineSummary line = rows[0];
-        ProductionLine entity = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().FirstAsync(l => l.Id == lineId, ct);
+        ProductionLine entity = await db.ProductionLines.AsNoTracking().FirstAsync(l => l.Id == lineId, ct);
         List<ProductionLineIngredient> ingredients = await LineMaterials.IngredientsAsync(db, [lineId], ct);
         var balances = (await LineMaterials.BalancesAsync(db, [lineId], ct)).ToDictionary(b => b.ItemId);
         var values = await db.LineMaterialMovements.AsNoTracking().Where(m => m.LineId == lineId)
@@ -68,7 +68,7 @@ internal static class LineCardBuilder
             WastedValue = produced == 0 ? 0 : decimal.Round((m.WastedValue ?? 0) / produced, 4),
         })];
 
-        var runs = await db.ProductionRuns.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(r => r.LineId == lineId).OrderBy(r => r.EndAtUtc)
+        var runs = await db.ProductionRuns.AsNoTracking().Where(r => r.LineId == lineId).OrderBy(r => r.EndAtUtc)
             .Select(r => new { r.Id, r.Number, r.RunDate, r.StartAtUtc, r.EndAtUtc, r.Servings, r.Cost, r.WasteCost, r.EmployeeId }).ToListAsync(ct);
         HashSet<Guid> overhead = [.. ingredients.GroupBy(i => i.ItemId).Where(g => g.All(i => i.IsExtra && i.ChargeToOverhead)).Select(g => g.Key)];
         HashSet<Guid> extras = [.. ingredients.GroupBy(i => i.ItemId).Where(g => g.All(i => i.IsExtra)).Select(g => g.Key)];
@@ -76,7 +76,7 @@ internal static class LineCardBuilder
         decimal waste = materials.Sum(m => m.WastedValue ?? 0);
 
         // Supply: the line's transfers (sent / received / transit loss at the dispatch rate), purchases and returns.
-        List<MaterialRequest> requests = await db.MaterialRequests.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(r => r.LineId == lineId).ToListAsync(ct);
+        List<MaterialRequest> requests = await db.MaterialRequests.AsNoTracking().Where(r => r.LineId == lineId).ToListAsync(ct);
         IReadOnlyList<KitchenDocInfo> transfers = await stock.GetDocumentsAsync([.. requests.Where(r => r.TransferDocumentId != null).Select(r => r.TransferDocumentId!.Value).Distinct()], ct);
         // KD-2: a shared transfer shows only this line's own lines.
         Dictionary<Guid, HashSet<Guid>> ownLines = await TransferLines.OwnLinesAsync(db, [.. requests.Select(r => r.Id)], ct);
@@ -94,13 +94,13 @@ internal static class LineCardBuilder
             requestLines.Where(l => l.RequestId == r.Id).Sum(l => l.PurchaseQty), requestLines.Where(l => l.RequestId == r.Id).Sum(l => l.PurchaseReceivedQty), 0, 0,
             requestLines.Where(l => l.RequestId == r.Id).Sum(l => l.PurchaseNotOrderedQty),
             requestLines.Where(l => l.RequestId == r.Id && l.PurchaseNotOrderedReason != null).Select(l => l.PurchaseNotOrderedReason).FirstOrDefault())));
-        supply.AddRange(await db.KitchenReturns.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(r => r.LineId == lineId)
+        supply.AddRange(await db.KitchenReturns.AsNoTracking().Where(r => r.LineId == lineId)
             .Join(db.KitchenReturnLines, r => r.Id, l => l.ReturnId, (r, l) => new { r.Number, r.Status, l.Qty })
             .GroupBy(x => new { x.Number, x.Status })
             .Select(g => new LineCardSupply("Return", g.Key.Number, g.Key.Status.ToString(), g.Sum(x => x.Qty), g.Sum(x => x.Qty), 0, 0))
             .ToListAsync(ct));
 
-        List<LineCardBatch> batches = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(b => b.ProductionLineId == lineId).OrderBy(b => b.ProducedAtUtc)
+        List<LineCardBatch> batches = await db.MealBatches.AsNoTracking().Where(b => b.ProductionLineId == lineId).OrderBy(b => b.ProducedAtUtc)
             .Select(b => new LineCardBatch(b.Id, b.Number, b.ProducedQty, b.RemainingQty, b.UseByUtc, b.InWarehouseQty)).ToListAsync(ct);
         List<LineStatusItem> timeline = await db.ProductionLineStatusHistory.AsNoTracking().Where(h => h.LineId == lineId).OrderBy(h => h.AtUtc).ThenBy(h => h.Id)
             .Select(h => new LineStatusItem(h.FromStatus.ToString(), h.ToStatus.ToString(), h.Note, h.EmployeeId, h.AtUtc)).ToListAsync(ct);
@@ -132,13 +132,13 @@ internal static class LineCardBuilder
 
 /// <summary>§9.1: the card - the frozen snapshot of a closed line, else built live.</summary>
 internal sealed class GetProductionLineCardHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, IUnitCostEstimator estimator,
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, IUnitCostEstimator estimator,
     ICurrentUser currentUser)
     : IQueryHandler<GetProductionLineCardQuery, ProductionLineCard>
 {
     public async Task<Result<ProductionLineCard>> HandleAsync(GetProductionLineCardQuery query, CancellationToken ct = default)
     {
-        if (!await db.ProductionLines.ApplyKitchenScope(kitchenContext).AnyAsync(l => l.Id == query.LineId, ct))
+        if (!await db.ProductionLines.AnyAsync(l => l.Id == query.LineId, ct))
         {
             return LineErrors.NotFound;
         }
@@ -150,7 +150,7 @@ internal sealed class GetProductionLineCardHandler(
             return CostVisibility.Redact(f, CostVisibility.Visible(currentUser));
         }
 
-        ProductionLineCard? card = await LineCardBuilder.BuildAsync(db, kitchenContext, stock, purchaseOrders, query.LineId, ct);
+        ProductionLineCard? card = await LineCardBuilder.BuildAsync(db, stock, purchaseOrders, query.LineId, ct);
         return card is null ? LineErrors.NotFound : CostVisibility.Redact(await WithOtherCostsAsync(card, ct), CostVisibility.Visible(currentUser));
     }
 

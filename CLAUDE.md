@@ -6509,3 +6509,21 @@ Owner approved 2026-12-16. Same branch and release as phase 1.
   `fin.FinancialTransactions.ProductionOrderId` (`ReviewUnmapProductionOrderId`). Gone from the contracts: the PO list's
   `awaitsFinance` filter and `sentForApproval*` fields, `TransactionDetail.ProductionOrderId` and the expense command's
   `productionOrderId` (a body that still sends it is ignored).
+
+### REVIEW-2026-12 phase 3 (kitchen scope gates, leftover kitchen types)
+
+Owner approved 2026-12-16. Same branch and release as phases 1-2.
+
+- **M4 - the kitchen scope gates are gone.** `IKitchenContext`, `KitchenContext`, `KitchenScopeExtensions`
+  (`ApplyKitchenScope`, `EnsureKitchenInScopeAsync`, `EnsureKitchenWritableAsync`) were deleted: since KST every kitchen
+  permission covers everything and since PNK there is no kitchen to scope to, so they filtered nothing. AMS0002's gate list
+  lost the three names; no kitchen type was in the watched set, so every Kitchen `#pragma warning disable AMS0002` was dead
+  and was removed. **The K2 … KPW text above about `ApplyKitchenScope`, kitchen gates and Kitchen AMS0002 pragma lists is
+  history.** Kitchen reads are gated by route permission only; a new kitchen read needs no scope call.
+- **L5:** `ProductionRequestStatus` and `ProductionRequestErrors` (no reader since PNK) were deleted; their resx entries stay
+  (harmless). **Kept on purpose:** the hidden-store retirement (`KitchenStoreRetirement` boot step and
+  `/api/kitchen/warehouses/store-retirement[/run]`, which the web's kitchen-warehouses tab reads) - a database that has not
+  yet run KL still needs it, and the status card shows a failure. Remove both once production reports «Done».
+- `kla6` KLA6.2 reads `EXPECTED_CATALOG` (it still said 168 after PO-6S).
+- **L3:** the SPN contracts' `CanApprove` is renamed to what it now means: `SpnNeedDetail.CanActivate` (a need waiting from
+  before is finished with «تفعيل») and `SpnOrderSummary.CanExecute` (a Prepared order, «تنفيذ»). Release with the web.

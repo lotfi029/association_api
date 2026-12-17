@@ -27,7 +27,7 @@ internal sealed class GetKitchenBoardValidator : AbstractValidator<GetKitchenBoa
 }
 
 internal sealed class GetKitchenBoardHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
     TimeProvider time)
     : IQueryHandler<GetKitchenBoardQuery, KitchenBoard>
 {
@@ -42,7 +42,7 @@ internal sealed class GetKitchenBoardHandler(
         DateTime dayStart = OrganizationCalendar.LocalDayStartUtc(date);
         DateTime dayEnd = OrganizationCalendar.LocalDayStartUtc(date.AddDays(1));
 
-        IQueryable<ProductionLine> scoped = db.ProductionLines.ApplyKitchenScope(kitchenContext);
+        IQueryable<ProductionLine> scoped = db.ProductionLines;
         if (LikePattern.Contains(query.Search) is { } pattern)
         {
             IQueryable<Guid> meals = db.Meals.Where(m => EF.Functions.ILike(m.NameAr, pattern, LikePattern.EscapeChar)).Select(m => m.Id);
@@ -87,7 +87,7 @@ internal sealed class GetKitchenBoardHandler(
 
         DateTime now = time.GetUtcNow().UtcDateTime;
         DateTime soon = now.AddHours(24);
-        IQueryable<Kitchen.Domain.Meals.MealBatch> batchQuery = db.MealBatches.ApplyKitchenScope(kitchenContext)
+        IQueryable<Kitchen.Domain.Meals.MealBatch> batchQuery = db.MealBatches
             .Where(b => b.RemainingQty > 0 && b.UseByUtc > now && b.UseByUtc <= soon);
         var batchRows = await batchQuery.AsNoTracking().OrderBy(b => b.UseByUtc).ThenBy(b => b.Id).Take(50)
             .Select(b => new { b.Id, b.Number, b.MealId, b.RemainingQty, b.UseByUtc }).ToListAsync(ct);

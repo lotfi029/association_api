@@ -15,7 +15,7 @@ namespace Kitchen.Infrastructure;
 
 /// <summary>The module's composition root, mirroring <c>BeneficiariesModule</c>'s exact shape.
 /// K1 registered the DbContext, the permission source, and CQRS/integration-event scanning; K2
-/// adds <c>IKitchenDirectory</c>/<c>IKitchenContext</c>.</summary>
+/// adds <c>IKitchenDirectory</c>. REVIEW-2026-12 removed <c>IKitchenContext</c> (KST left it answering every kitchen).</summary>
 internal sealed class KitchenModule : IModule
 {
     public string Name => "Kitchen";
@@ -26,8 +26,6 @@ internal sealed class KitchenModule : IModule
 
         services.AddSingleton<IPermissionSource, KitchenPermissionSource>();
 
-        // Scoped, matching KitchenDbContext's own lifetime - IKitchenContext is a per-request read.
-        services.AddScoped<IKitchenContext, KitchenContext>();
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyUsageProbe, Beneficiaries.KitchenFamilyUsageProbe>(); // BS-A4
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyRestructureBlockerProbe, Beneficiaries.KitchenFamilyRestructureBlockerProbe>(); // FAM-A4
         services.AddScoped<global::Suppliers.Contracts.ISupplierUsageProbe, Distributions.KitchenSupplierUsageProbe>(); // MSP

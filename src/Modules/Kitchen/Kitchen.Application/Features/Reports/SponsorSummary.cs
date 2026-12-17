@@ -12,9 +12,8 @@ using Suppliers.Contracts;
 
 namespace Kitchen.Application.Features.Reports;
 
-/// <summary>KW2/AF-K1: the sponsor profile's kitchen part (replaces the KS-A2 order/meal summary). Fixed number of queries.
-/// Lines and batches read through <c>ApplyKitchenScope</c>; season sponsors through the scoped seasons.</summary>
-internal sealed class GetSponsorKitchenSummaryHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, ISupplierDirectory suppliers)
+/// <summary>KW2/AF-K1: the sponsor profile's kitchen part (replaces the KS-A2 order/meal summary). Fixed number of queries.</summary>
+internal sealed class GetSponsorKitchenSummaryHandler(KitchenDbContext db, ICurrentUser currentUser, ISupplierDirectory suppliers)
     : IQueryHandler<GetSponsorKitchenSummaryQuery, SponsorKitchenSummary>
 {
     private const int LatestLines = 20;
@@ -33,12 +32,12 @@ internal sealed class GetSponsorKitchenSummaryHandler(KitchenDbContext db, IKitc
         List<SponsorKitchenLine>? lines = null;
         if (linesVisible)
         {
-            IQueryable<Domain.Lines.ProductionLine> sponsored = db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking()
+            IQueryable<Domain.Lines.ProductionLine> sponsored = db.ProductionLines.AsNoTracking()
                 .Where(l => l.SponsorSupplierId == supplierId);
             var sums = await sponsored.GroupBy(_ => 1)
                 .Select(g => new { Count = g.Count(), Planned = g.Sum(l => l.PlannedServings), Produced = g.Sum(l => l.ProducedServings) })
                 .FirstOrDefaultAsync(cancellationToken);
-            int distributed = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
+            int distributed = await db.MealBatches.AsNoTracking()
                 .Where(b => b.SponsorSupplierId == supplierId)
                 .SumAsync(b => (int?)(b.ProducedQty - b.RemainingQty - b.InWarehouseQty - (db.MealWaste.Where(w => w.MealBatchId == b.Id).Sum(w => (int?)w.Quantity) ?? 0)),
                     cancellationToken) ?? 0; // MB-8: distributed = produced - remaining - wasted (RP-8's rule)

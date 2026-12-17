@@ -28,7 +28,6 @@ internal sealed class PurchaseOrderReceivedHandler(
     KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, TimeProvider time, ILogger<PurchaseOrderReceivedHandler> logger)
     : IIntegrationEventHandler<PurchaseOrderReceived>
 {
-#pragma warning disable AMS0002 // system inbox reaction (see the class doc)
     public async Task HandleAsync(PurchaseOrderReceived @event, CancellationToken ct)
     {
         // PWK (D1): no kitchens - the PO's own material requests decide whether the kitchen cares.
@@ -146,7 +145,6 @@ internal sealed class PurchaseOrderReceivedHandler(
 
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
     }
-#pragma warning restore AMS0002
 }
 
 /// <summary>KV2-K6: a kitchen line's PO was cancelled in Inventory - its purchase part is no longer on its way, so readiness runs
@@ -154,7 +152,6 @@ internal sealed class PurchaseOrderReceivedHandler(
 internal sealed class PurchaseOrderCancelledHandler(KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders)
     : IIntegrationEventHandler<PurchaseOrderCancelled>
 {
-#pragma warning disable AMS0002 // KV2-RV: system inbox reaction - the PO names its own request (Kitchen non-handler list)
     public async Task HandleAsync(PurchaseOrderCancelled @event, CancellationToken ct)
     {
         if (!await db.MaterialRequests.AnyAsync(r => r.PurchaseOrderId == @event.PurchaseOrderId, ct))
@@ -177,7 +174,6 @@ internal sealed class PurchaseOrderCancelledHandler(KitchenDbContext db, IKitche
 
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
     }
-#pragma warning restore AMS0002
 }
 
 /// <summary>REVIEW-2026-12 (H2): Inventory could not put some kitchen purchase lines on the order (the item is inactive, or the
@@ -188,7 +184,6 @@ internal sealed class PurchaseOrderCancelledHandler(KitchenDbContext db, IKitche
 internal sealed class KitchenPurchaseLinesNotOrderedHandler(KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders)
     : IIntegrationEventHandler<KitchenPurchaseLinesNotOrdered>
 {
-#pragma warning disable AMS0002 // REVIEW-2026-12: system inbox reaction - the PO names its own requests (Kitchen non-handler list)
     public async Task HandleAsync(KitchenPurchaseLinesNotOrdered @event, CancellationToken ct)
     {
         if (!await db.MaterialRequests.AnyAsync(r => r.PurchaseOrderId == @event.PurchaseOrderId, ct))
@@ -247,5 +242,4 @@ internal sealed class KitchenPurchaseLinesNotOrderedHandler(KitchenDbContext db,
 
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
     }
-#pragma warning restore AMS0002
 }

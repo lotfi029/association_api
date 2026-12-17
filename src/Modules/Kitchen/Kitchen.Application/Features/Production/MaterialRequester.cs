@@ -24,7 +24,6 @@ internal static class MaterialRequester
 {
     public const string TransferRefType = "KitchenMaterialRequest";
 
-#pragma warning disable AMS0002 // stages a request for a line the caller already loaded through its kitchen gate
     public static async Task<Result<MaterialRequest>> RequestAsync(
         KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ProductionLine line,
         DateOnly? requestedDeliveryDate, string? notes, TimeProvider time, CancellationToken ct)
@@ -84,5 +83,4 @@ internal static class MaterialRequester
 
         return request;
     }
-#pragma warning restore AMS0002
 }

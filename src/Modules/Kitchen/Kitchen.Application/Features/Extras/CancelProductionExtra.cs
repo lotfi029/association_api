@@ -26,19 +26,19 @@ internal sealed class CancelProductionExtraValidator : AbstractValidator<CancelP
 /// precedent); what the line held for it beyond its other needs goes back to the store's shared stock; readiness runs.
 /// Lock order: kitchen row → readiness lock → writes.</summary>
 internal sealed class CancelProductionExtraHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, TimeProvider time)
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, TimeProvider time)
     : ICommandHandler<CancelProductionExtraCommand>
 {
     public async Task<Result> HandleAsync(CancelProductionExtraCommand command, CancellationToken ct = default)
     {
-        ProductionExtra? extra = await db.ProductionExtras.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(x => x.Id == command.Id, ct);
+        ProductionExtra? extra = await db.ProductionExtras.FirstOrDefaultAsync(x => x.Id == command.Id, ct);
         if (extra is null)
         {
             return ExtraErrors.NotFound;
         }
 
         await KitchenReadinessLock.AcquireAsync(db, ct);
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == extra.ProductionLineId, ct);
+        ProductionLine? line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == extra.ProductionLineId, ct);
         if (line is null)
         {
             return LineErrors.NotFound;

@@ -56,24 +56,6 @@ internal static class RecipeErrors
     public static readonly Error DuplicateIngredient = Error.Conflict("Recipe.DuplicateIngredient", "The item is already an ingredient of this version.");
 }
 
-internal static class ProductionRequestErrors
-{
-    public static readonly Error NotFound = Error.NotFound("ProductionRequest.NotFound", "Production request not found.");
-    public static readonly Error SeasonRequired = Error.Conflict("ProductionRequest.SeasonRequired", "The kitchen has no active season - choose a season.");
-    public static readonly Error SeasonNotActive = Error.Conflict("ProductionRequest.SeasonNotActive", "The season is not active in this kitchen.");
-    public static readonly Error NoLines = Error.Conflict("ProductionRequest.NoLines", "The request has no lines.");
-    public static readonly Error PeriodInvalid = Error.BadRequest("ProductionRequest.PeriodInvalid", "The production period's end must be on or after its start.");
-    public static readonly Error Closed = Error.Conflict("ProductionRequest.Closed", "The request is closed - its cost sheet is frozen.");
-    public static readonly Error PriceNotFound = Error.NotFound("ProductionRequest.PriceNotFound", "The request has no price of its own for this item.");
-    public static readonly Error PriceItemNotOnRequest = Error.BadRequest("ProductionRequest.PriceItemNotOnRequest", "The item is not a material of this request.");
-    public static readonly Error OtherCostNotFound = Error.NotFound("ProductionRequest.OtherCostNotFound", "Other cost not found on this request.");
-    public static readonly Error OtherCostLineInvalid = Error.BadRequest("ProductionRequest.OtherCostLineInvalid", "The line is not a live line of this request.");
-    public static readonly Error OtherCostRequestCancelled = Error.Conflict("ProductionRequest.OtherCostRequestCancelled", "The request is cancelled - it takes no other costs.");
-    public static readonly Error OtherCostPaymentRecording = Error.Conflict("ProductionRequest.OtherCostPaymentRecording", "The cost's expense is still being recorded in the Kitchen fund - try again in a moment.");
-    public static readonly Error OtherCostPaymentPending = Error.Conflict("ProductionRequest.OtherCostPaymentPending", "The cost's expense is waiting for approval - it can only be removed.");
-    public static readonly Error OtherCostPaid = Error.Conflict("ProductionRequest.OtherCostPaid", "The cost was paid from the Kitchen fund - it can't be changed or removed.");
-}
-
 internal static class SupplyErrors
 {
     public static readonly Error SourceRequired = Error.BadRequest("Supply.SourceRequired", "Choose the warehouse to request from.");

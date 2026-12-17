@@ -143,7 +143,7 @@ export default async function spn3(f) {
   await s.proof('3', 'approve and execute: not by the preparer; executing spends the fund', async () => {
     await expectError('POST', `/api/spn/orders/${x}/execute`, other, undefined, 409, 'Spn.OrderNotApproved');
     await expectError('POST', `/api/spn/orders/${x}/approve`, admin, undefined, 409, 'Spn.SelfApproval');
-    ok((await api('GET', `/api/spn/orders?sponsorshipId=${a}`, other))[0].canApprove, 'another can approve');
+    ok((await api('GET', `/api/spn/orders?sponsorshipId=${a}`, other))[0].canExecute, 'another can execute');
     /* NOAPP: an order is executed straight from Prepared */
     /* NOAPP: an order is executed straight from Prepared */
     const before = await api('GET', `/api/spn/funds/${fund}/money`, admin);

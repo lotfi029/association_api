@@ -38,7 +38,7 @@ internal sealed class CreateKitchenReturnValidator : AbstractValidator<CreateKit
 /// Lock order: kitchen row → readiness lock → the contract's writes.
 /// </summary>
 internal sealed class CreateKitchenReturnHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
     TimeProvider time) : ICommandHandler<CreateKitchenReturnCommand, KitchenReturnSummary>
 {
     public async Task<Result<KitchenReturnSummary>> HandleAsync(CreateKitchenReturnCommand command, CancellationToken ct = default)
@@ -48,7 +48,7 @@ internal sealed class CreateKitchenReturnHandler(
         ProductionLine? line = null;
         if (command.LineId is { } lineId)
         {
-            line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == lineId, ct);
+            line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == lineId, ct);
             if (line is null)
             {
                 return LineErrors.NotFound;
@@ -90,6 +90,6 @@ internal sealed class CreateKitchenReturnHandler(
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
-        return CostVisibility.Redact((await MaterialReads.ReturnsAsync(db, kitchenContext, stock, db.KitchenReturns.Where(r => r.Id == ret.Value!.Id), ct))[0], CostVisibility.Visible(currentUser));
+        return CostVisibility.Redact((await MaterialReads.ReturnsAsync(db, stock, db.KitchenReturns.Where(r => r.Id == ret.Value!.Id), ct))[0], CostVisibility.Visible(currentUser));
     }
 }

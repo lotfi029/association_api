@@ -1,7 +1,7 @@
 namespace Finance.Contracts;
 
 /// <summary>
-/// D-FIN-19: the signed-in employee's fund scope, the Finance analogue of <c>Kitchen.Contracts.IKitchenContext</c>.
+/// D-FIN-19: the signed-in employee's fund scope, the Finance analogue of Inventory's warehouse scope.
 /// Implemented as <c>FundContext</c> in <c>Finance.Infrastructure</c>, registered scoped (per request) - it reads
 /// <c>fin.FundAccess</c> for the caller once per request, synchronously, and caches it.
 /// </summary>

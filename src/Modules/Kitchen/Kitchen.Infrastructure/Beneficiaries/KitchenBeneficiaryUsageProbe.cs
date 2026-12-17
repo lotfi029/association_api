@@ -8,7 +8,6 @@ namespace Kitchen.Infrastructure.Beneficiaries;
 /// design: a delete must see every kitchen.</summary>
 internal sealed class KitchenFamilyUsageProbe(KitchenDbContext db) : IFamilyUsageProbe
 {
-#pragma warning disable AMS0002 // BS-A8 (M3): the cancelled share joins the line's header (a watched set) - org-wide by design, counts only.
     public async Task<IReadOnlyList<FamilyUsage>> CountAsync(Guid beneficiaryId, CancellationToken ct = default) =>
     [
         new("المطبخ", "وجبات موزعة", await db.MealDistributionLines.CountAsync(l => l.FamilyId == beneficiaryId, ct),
@@ -16,5 +15,4 @@ internal sealed class KitchenFamilyUsageProbe(KitchenDbContext db) : IFamilyUsag
                 l => l.FamilyId == beneficiaryId
                     && db.MealDistributions.Any(d => d.Id == l.DistributionId && d.Status == MealDistributionStatus.Cancelled), ct)),
     ];
-#pragma warning restore AMS0002
 }

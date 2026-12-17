@@ -33,8 +33,8 @@ namespace Inventory.Application.Features.KitchenStock;
 /// both sides of the kitchen store (the kitchen command already passed its own kitchen scope gate for this kitchen, so the
 /// store's managed-from mode never blocks it) and <see cref="KitchenCaller"/> answers the two inventory permissions a kitchen
 /// document implies (an adjustment's approval threshold; never OverReceive). <b>AMS0002:</b> the per-method pragmas below
-/// are the "caller already scoped it" shape of <c>StockEngine</c> - every caller is a kitchen handler past
-/// <c>EnsureKitchenWritableAsync</c> / <c>ApplyKitchenScope</c> for the kitchen whose store (or line document) this is.
+/// are the "caller already scoped it" shape of <c>StockEngine</c> - every caller is a kitchen handler that already
+/// loaded the line or document this posting is for.
 /// </summary>
 internal sealed class KitchenStockPosting(
     IServiceProvider services, InventoryDbContext ownDb, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers,

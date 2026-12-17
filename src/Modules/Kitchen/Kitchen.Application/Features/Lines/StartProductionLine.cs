@@ -20,12 +20,12 @@ namespace Kitchen.Application.Features.Lines;
 /// <summary>KPW (2026-12-02) «إنتاج»: a ready line moves to «قيد الإنتاج». Lock order: kitchen row → readiness lock → the line.
 /// Readiness never touches a line in production, so its stock stays with it until «تم الإنتاج».</summary>
 internal sealed class StartProductionLineHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider time)
+    KitchenDbContext db, ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<StartProductionLineCommand, ProductionLineSummary>
 {
     public async Task<Result<ProductionLineSummary>> HandleAsync(StartProductionLineCommand command, CancellationToken ct = default)
     {
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
+        ProductionLine? line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
         if (line is null)
         {
             return LineErrors.NotFound;
@@ -48,12 +48,12 @@ internal sealed class StartProductionLineHandler(
 /// - a <c>Released</c> movement per item, up to what the line still holds (409 <c>Line.ReturnExceedsLeft</c>). Then readiness for the
 /// kitchen, so a waiting line may become ready. Lock order: kitchen row → readiness lock → the line's movements.</summary>
 internal sealed class ReturnLineLeftoverHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
     TimeProvider time) : ICommandHandler<ReturnLineLeftoverCommand, ProductionLineSummary>
 {
     public async Task<Result<ProductionLineSummary>> HandleAsync(ReturnLineLeftoverCommand command, CancellationToken ct = default)
     {
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
+        ProductionLine? line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
         if (line is null)
         {
             return LineErrors.NotFound;

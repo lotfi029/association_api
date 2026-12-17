@@ -28,13 +28,13 @@ internal sealed class GetProductionPeriodReportValidator : AbstractValidator<Get
 /// Kitchen.Costing.View. A fixed number of queries whatever the row count.
 /// </summary>
 internal sealed class GetProductionPeriodReportHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ISupplierDirectory suppliers, ICurrentUser currentUser)
+    KitchenDbContext db, IKitchenStockPosting stock, ISupplierDirectory suppliers, ICurrentUser currentUser)
     : IQueryHandler<GetProductionPeriodReportQuery, ProductionPeriodReport>
 {
     public async Task<Result<ProductionPeriodReport>> HandleAsync(GetProductionPeriodReportQuery q, CancellationToken ct = default)
     {
         (DateOnly from, DateOnly to, Guid? fund, Guid? warehouse, Guid? sponsor) = (q.From, q.To, q.FundId, q.WarehouseId, q.SponsorSupplierId);
-        List<ProductionLine> lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        List<ProductionLine> lines = await db.ProductionLines.AsNoTracking()
             .Where(l => l.PlannedDate >= from && l.PlannedDate <= to && (fund == null || l.FundId == fund) && (warehouse == null || l.WarehouseId == warehouse)
                 && (sponsor == null || l.SponsorSupplierId == sponsor) && (l.Status != ProductionLineStatus.Cancelled || l.RunCount > 0))
             .ToListAsync(ct);
@@ -43,18 +43,18 @@ internal sealed class GetProductionPeriodReportHandler(
         Dictionary<Guid, LineMoney> money = await LineMoneyReader.ReadAsync(db, lineIds, ct);
         decimal cost = money.Values.Sum(m => m.Actual);
         int produced = lines.Sum(l => l.ProducedServings);
-        int runs = await db.ProductionRuns.ApplyKitchenScope(kitchenContext).CountAsync(r => lineIds.Contains(r.LineId), ct);
+        int runs = await db.ProductionRuns.CountAsync(r => lineIds.Contains(r.LineId), ct);
 
-        List<Guid> transfers = await db.MaterialRequests.ApplyKitchenScope(kitchenContext)
+        List<Guid> transfers = await db.MaterialRequests
             .Where(r => r.LineId != null && lineIds.Contains(r.LineId.Value) && r.TransferDocumentId != null)
             .Select(r => r.TransferDocumentId!.Value).Distinct().ToListAsync(ct);
         decimal transitLoss = transfers.Count == 0 ? 0
             : (await stock.GetDocumentsAsync(transfers, ct)).SelectMany(d => d.Lines).Select(Production.TransferLines.Item).Sum(i => i.TransitLossValue ?? 0);
 
-        var batches = await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(b => lineIds.Contains(b.ProductionLineId))
+        var batches = await db.MealBatches.AsNoTracking().Where(b => lineIds.Contains(b.ProductionLineId))
             .Select(b => new { b.Id, b.ProductionLineId, b.ProducedQty, b.RemainingQty, b.InWarehouseQty }).ToListAsync(ct);
         List<Guid> batchIds = [.. batches.Select(b => b.Id)];
-        var waste = await db.MealWaste.ApplyKitchenScope(kitchenContext).AsNoTracking().Where(w => batchIds.Contains(w.MealBatchId))
+        var waste = await db.MealWaste.AsNoTracking().Where(w => batchIds.Contains(w.MealBatchId))
             .GroupBy(w => new { w.MealBatchId, w.Reason }).Select(g => new { g.Key.MealBatchId, g.Key.Reason, Qty = g.Sum(w => w.Quantity) }).ToListAsync(ct);
         var wastedByBatch = waste.GroupBy(w => w.MealBatchId).ToDictionary(g => g.Key, g => g.Sum(w => w.Qty));
 

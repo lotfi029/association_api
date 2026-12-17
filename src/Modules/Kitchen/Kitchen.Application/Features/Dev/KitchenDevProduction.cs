@@ -15,7 +15,7 @@ using SharedKernel;
 namespace Kitchen.Application.Features.Dev;
 
 /// <summary>KV2-K5 (D-13, Development only): see <see cref="KitchenDevProductionCommand"/>. Never mapped outside Development.</summary>
-internal sealed class KitchenDevProductionHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser, TimeProvider time)
+internal sealed class KitchenDevProductionHandler(KitchenDbContext db, ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<KitchenDevProductionCommand, KitchenDevProductionResult>
 {
     public async Task<Result<KitchenDevProductionResult>> HandleAsync(KitchenDevProductionCommand command, CancellationToken ct = default)
@@ -31,7 +31,7 @@ internal sealed class KitchenDevProductionHandler(KitchenDbContext db, IKitchenC
         ProductionLine? line;
         if (command.LineId is { } lineId)
         {
-            line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(l => l.Id == lineId, ct);
+            line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == lineId, ct);
             if (line is null)
             {
                 return LineErrors.NotFound;

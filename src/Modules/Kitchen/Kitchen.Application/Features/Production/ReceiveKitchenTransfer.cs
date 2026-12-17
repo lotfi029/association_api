@@ -34,12 +34,12 @@ internal sealed class ReceiveKitchenTransferValidator : AbstractValidator<Receiv
 /// PartiallyFulfilled; readiness runs. Lock order: kitchen row → readiness lock → the contract's writes.
 /// </summary>
 internal sealed class ReceiveKitchenTransferHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, TimeProvider time, ICurrentUser currentUser)
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, TimeProvider time, ICurrentUser currentUser)
     : ICommandHandler<ReceiveKitchenTransferCommand, ReceiveTransferResult>
 {
     public async Task<Result<ReceiveTransferResult>> HandleAsync(ReceiveKitchenTransferCommand command, CancellationToken ct = default)
     {
-        MaterialRequest? request = await db.MaterialRequests.ApplyKitchenScope(kitchenContext).FirstOrDefaultAsync(r => r.TransferDocumentId == command.DocumentId, ct);
+        MaterialRequest? request = await db.MaterialRequests.FirstOrDefaultAsync(r => r.TransferDocumentId == command.DocumentId, ct);
         if (request is null)
         {
             return SupplyErrors.TransferNotFound;

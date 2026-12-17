@@ -27,12 +27,12 @@ internal sealed class GetSponsorLetterValidator : AbstractValidator<GetSponsorLe
 
 /// <summary>
 /// FIX-K1 «خطاب الكافل», production without kitchens (D15): one letter to a line sponsor for a date range, built from the lines he
-/// sponsored whose planned date falls in it (read through <c>ApplyKitchenScope</c>). Money (the cost and the cost per serving) only
+/// sponsored whose planned date falls in it. Money (the cost and the cost per serving) only
 /// with <c>Kitchen.Costing.View</c>, never printed as 0. PDF and Word with the official letterhead, read per request. An unknown
 /// supplier is 404 <c>Supplier.NotFound</c>.
 /// </summary>
 internal sealed class GetSponsorLetterHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, ISupplierDirectory suppliers, IOrganizationBrandingSource brandingSource,
+    KitchenDbContext db, ISupplierDirectory suppliers, IOrganizationBrandingSource brandingSource,
     ICurrentUser currentUser, TimeProvider timeProvider) : IQueryHandler<GetSponsorLetterQuery, SponsorLetterFile>
 {
     public async Task<Result<SponsorLetterFile>> HandleAsync(GetSponsorLetterQuery query, CancellationToken ct = default)
@@ -43,12 +43,12 @@ internal sealed class GetSponsorLetterHandler(
             return ReportErrors.SupplierNotFound;
         }
 
-        var lines = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        var lines = await db.ProductionLines.AsNoTracking()
             .Where(l => l.SponsorSupplierId == query.SupplierId && l.PlannedDate >= query.From && l.PlannedDate <= query.To)
             .Select(l => new { l.Id, l.PlannedServings, l.ProducedServings })
             .ToListAsync(ct);
         List<Guid> ids = [.. lines.Select(l => l.Id)];
-        int distributed = ids.Count == 0 ? 0 : await db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        int distributed = ids.Count == 0 ? 0 : await db.MealBatches.AsNoTracking()
             .Where(b => ids.Contains(b.ProductionLineId))
             .SumAsync(b => (int?)(b.ProducedQty - b.RemainingQty - b.InWarehouseQty - (db.MealWaste.Where(w => w.MealBatchId == b.Id).Sum(w => (int?)w.Quantity) ?? 0)), ct) ?? 0;
 

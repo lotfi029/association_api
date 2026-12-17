@@ -47,7 +47,7 @@ internal static class RowReportNames
 
 /// <summary>FIX-K3 «هالك الوجبات» - Kitchen.Reports.View. Set-based: one paged join (waste × batch, both kitchen-scoped), then one
 /// read each for lines and meals. The value is servings × the batch's unit cost, null without Costing.View.</summary>
-internal sealed class GetMealWasteReportHandler(KitchenDbContext db, IKitchenContext kitchenContext, ICurrentUser currentUser)
+internal sealed class GetMealWasteReportHandler(KitchenDbContext db, ICurrentUser currentUser)
     : IQueryHandler<GetMealWasteReportQuery, IReadOnlyList<MealWasteReportRow>>
 {
     public async Task<Result<IReadOnlyList<MealWasteReportRow>>> HandleAsync(GetMealWasteReportQuery q, CancellationToken ct = default)
@@ -56,8 +56,8 @@ internal sealed class GetMealWasteReportHandler(KitchenDbContext db, IKitchenCon
         Guid? meal = q.MealId;
         (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.FundId, q.WarehouseId);
         var query =
-            from w in db.MealWaste.ApplyKitchenScope(kitchenContext).AsNoTracking()
-            join b in db.MealBatches.ApplyKitchenScope(kitchenContext).AsNoTracking() on w.MealBatchId equals b.Id
+            from w in db.MealWaste.AsNoTracking()
+            join b in db.MealBatches.AsNoTracking() on w.MealBatchId equals b.Id
             where (!narrow || onLines.Contains(b.ProductionLineId)) && (meal == null || b.MealId == meal)
                 && (fromUtc == null || w.CreatedAtUtc >= fromUtc) && (toUtc == null || w.CreatedAtUtc < toUtc)
             orderby w.CreatedAtUtc descending, w.Id
@@ -79,7 +79,7 @@ internal sealed class GetMealWasteReportHandler(KitchenDbContext db, IKitchenCon
 
 /// <summary>FIX-K3 «شطب المواد» - Kitchen.Reports.View. One paged join (write-off × line rows, the header kitchen-scoped); the meal
 /// filter reads the write-off's production line (kitchen-scoped). Values null without Costing.View.</summary>
-internal sealed class GetWriteOffReportHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
+internal sealed class GetWriteOffReportHandler(KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetWriteOffReportQuery, IReadOnlyList<WriteOffReportRow>>
 {
     public async Task<Result<IReadOnlyList<WriteOffReportRow>>> HandleAsync(GetWriteOffReportQuery q, CancellationToken ct = default)
@@ -87,9 +87,9 @@ internal sealed class GetWriteOffReportHandler(KitchenDbContext db, IKitchenCont
         (DateTime? fromUtc, DateTime? toUtc) = RowReportNames.Window(q);
         Guid? meal = q.MealId;
         (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.FundId, q.WarehouseId);
-        IQueryable<Guid> mealLines = db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => l.MealId == meal).Select(l => l.Id);
+        IQueryable<Guid> mealLines = db.ProductionLines.Where(l => l.MealId == meal).Select(l => l.Id);
         var query =
-            from w in db.MaterialWriteOffs.ApplyKitchenScope(kitchenContext).AsNoTracking()
+            from w in db.MaterialWriteOffs.AsNoTracking()
             join l in db.MaterialWriteOffLines.AsNoTracking() on w.Id equals l.WriteOffId
             where (!narrow || w.LineId != null && onLines.Contains(w.LineId.Value))
                 && (meal == null || w.LineId != null && mealLines.Contains(w.LineId.Value))
@@ -111,7 +111,7 @@ internal sealed class GetWriteOffReportHandler(KitchenDbContext db, IKitchenCont
 
 /// <summary>FIX-K3 «المرتجعات» - Kitchen.Reports.View. One paged join (return × line rows, the header kitchen-scoped). Values null
 /// without Costing.View.</summary>
-internal sealed class GetReturnReportHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
+internal sealed class GetReturnReportHandler(KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetReturnReportQuery, IReadOnlyList<ReturnReportRow>>
 {
     public async Task<Result<IReadOnlyList<ReturnReportRow>>> HandleAsync(GetReturnReportQuery q, CancellationToken ct = default)
@@ -119,9 +119,9 @@ internal sealed class GetReturnReportHandler(KitchenDbContext db, IKitchenContex
         (DateTime? fromUtc, DateTime? toUtc) = RowReportNames.Window(q);
         Guid? meal = q.MealId;
         (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.FundId, q.WarehouseId);
-        IQueryable<Guid> mealLines = db.ProductionLines.ApplyKitchenScope(kitchenContext).Where(l => l.MealId == meal).Select(l => l.Id);
+        IQueryable<Guid> mealLines = db.ProductionLines.Where(l => l.MealId == meal).Select(l => l.Id);
         var query =
-            from r in db.KitchenReturns.ApplyKitchenScope(kitchenContext).AsNoTracking()
+            from r in db.KitchenReturns.AsNoTracking()
             join l in db.KitchenReturnLines.AsNoTracking() on r.Id equals l.ReturnId
             where (!narrow || r.LineId != null && onLines.Contains(r.LineId.Value))
                 && (meal == null || r.LineId != null && mealLines.Contains(r.LineId.Value))
@@ -181,7 +181,7 @@ internal sealed class GetStoreStockReportHandler(
 
 /// <summary>FIX-K3 «المواد الإضافية» - Kitchen.Reports.View. One paged query (extras, kitchen-scoped), then one read each for
 /// lines, meals and items. The estimated value is null without Costing.View (the extras screen uses the same rule).</summary>
-internal sealed class GetExtraReportHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
+internal sealed class GetExtraReportHandler(KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<GetExtraReportQuery, IReadOnlyList<ExtraReportRow>>
 {
     public async Task<Result<IReadOnlyList<ExtraReportRow>>> HandleAsync(GetExtraReportQuery q, CancellationToken ct = default)
@@ -189,7 +189,7 @@ internal sealed class GetExtraReportHandler(KitchenDbContext db, IKitchenContext
         (DateTime? fromUtc, DateTime? toUtc) = RowReportNames.Window(q);
         Guid? meal = q.MealId;
         (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.FundId, q.WarehouseId);
-        var page = await db.ProductionExtras.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        var page = await db.ProductionExtras.AsNoTracking()
             .Where(e => (!narrow || onLines.Contains(e.ProductionLineId)) && (meal == null || e.MealId == meal)
                 && (fromUtc == null || e.RequestedAtUtc >= fromUtc) && (toUtc == null || e.RequestedAtUtc < toUtc))
             .OrderByDescending(e => e.RequestedAtUtc).ThenBy(e => e.Id)

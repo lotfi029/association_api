@@ -85,12 +85,12 @@ internal static class PriceSources
 
 /// <summary>PWK: <c>GET /api/kitchen/production-lines/{id}/materials</c> - works on a Draft line too.</summary>
 internal sealed class GetLineMaterialsHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, IUnitCostEstimator estimator,
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, IUnitCostEstimator estimator,
     ICurrentUser currentUser) : IQueryHandler<GetLineMaterialsQuery, LineMaterialsView>
 {
     public async Task<Result<LineMaterialsView>> HandleAsync(GetLineMaterialsQuery query, CancellationToken ct = default)
     {
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().FirstOrDefaultAsync(l => l.Id == query.LineId, ct);
+        ProductionLine? line = await db.ProductionLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == query.LineId, ct);
         if (line is null)
         {
             return LineErrors.NotFound;

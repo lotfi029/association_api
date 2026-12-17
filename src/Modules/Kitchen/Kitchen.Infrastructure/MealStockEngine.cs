@@ -17,7 +17,6 @@ namespace Kitchen.Infrastructure;
 /// </summary>
 internal static class MealStockEngine
 {
-#pragma warning disable AMS0002 // engine primitive - the caller already scope-checked this kitchen (or is system-wide background work); see class doc comment
     public static async Task<bool> TryDecrementAsync(KitchenDbContext db, Guid mealBatchId, decimal quantity, CancellationToken ct)
     {
         if (quantity <= 0)
@@ -31,5 +30,4 @@ internal static class MealStockEngine
 
         return rows > 0;
     }
-#pragma warning restore AMS0002
 }

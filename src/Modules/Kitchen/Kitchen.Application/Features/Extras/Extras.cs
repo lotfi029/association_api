@@ -110,12 +110,12 @@ internal sealed class PreviewProductionExtraValidator : AbstractValidator<Previe
 
 /// <summary>EX-2: the value and its effect on the line's estimated cost per serving.</summary>
 internal sealed class PreviewProductionExtraHandler(
-    KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser)
+    KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser)
     : IQueryHandler<PreviewProductionExtraQuery, ProductionExtraPreview>
 {
     public async Task<Result<ProductionExtraPreview>> HandleAsync(PreviewProductionExtraQuery query, CancellationToken ct = default)
     {
-        ProductionLine? line = await db.ProductionLines.ApplyKitchenScope(kitchenContext).AsNoTracking().FirstOrDefaultAsync(l => l.Id == query.LineId, ct);
+        ProductionLine? line = await db.ProductionLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == query.LineId, ct);
         if (line is null)
         {
             return LineErrors.NotFound;
@@ -135,12 +135,12 @@ internal sealed class GetProductionExtrasValidator : AbstractValidator<GetProduc
         RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out ExtraStatus _)).WithMessage("حالة الطلب غير صالحة.");
 }
 
-internal sealed class GetProductionExtrasHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser, TimeProvider time)
+internal sealed class GetProductionExtrasHandler(KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser, TimeProvider time)
     : IQueryHandler<GetProductionExtrasQuery, IReadOnlyList<ProductionExtraSummary>>
 {
     public async Task<Result<IReadOnlyList<ProductionExtraSummary>>> HandleAsync(GetProductionExtrasQuery query, CancellationToken ct = default)
     {
-        IQueryable<ProductionExtra> rows = db.ProductionExtras.ApplyKitchenScope(kitchenContext);
+        IQueryable<ProductionExtra> rows = db.ProductionExtras;
         if (query.LineId is { } l)
         {
             rows = rows.Where(x => x.ProductionLineId == l);
@@ -151,17 +151,17 @@ internal sealed class GetProductionExtrasHandler(KitchenDbContext db, IKitchenCo
             rows = rows.Where(x => x.Status == status);
         }
 
-        return Result.Success(await ExtraReads.SummariesAsync(db, kitchenContext, stock, currentUser, time, rows.OrderByDescending(x => x.RequestedAtUtc).Take(500), ct));
+        return Result.Success(await ExtraReads.SummariesAsync(db, stock, currentUser, time, rows.OrderByDescending(x => x.RequestedAtUtc).Take(500), ct));
     }
 }
 
-internal sealed class GetProductionExtraHandler(KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser, TimeProvider time)
+internal sealed class GetProductionExtraHandler(KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser, TimeProvider time)
     : IQueryHandler<GetProductionExtraQuery, ProductionExtraSummary>
 {
     public async Task<Result<ProductionExtraSummary>> HandleAsync(GetProductionExtraQuery query, CancellationToken ct = default)
     {
         IReadOnlyList<ProductionExtraSummary> rows = await ExtraReads.SummariesAsync(
-            db, kitchenContext, stock, currentUser, time, db.ProductionExtras.ApplyKitchenScope(kitchenContext).Where(x => x.Id == query.Id), ct);
+            db, stock, currentUser, time, db.ProductionExtras.Where(x => x.Id == query.Id), ct);
         return rows.Count == 0 ? ExtraErrors.NotFound : rows[0];
     }
 }
@@ -171,7 +171,7 @@ internal static class ExtraReads
     /// <summary>The rows with line, meal and item names and EX-6's «اقتراح تحديث الوصفة» (3+ extras of the same meal and
     /// item in 30 days).</summary>
     public static async Task<IReadOnlyList<ProductionExtraSummary>> SummariesAsync(
-        KitchenDbContext db, IKitchenContext kitchenContext, IKitchenStockPosting stock, ICurrentUser currentUser, TimeProvider time,
+        KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser, TimeProvider time,
         IQueryable<ProductionExtra> query, CancellationToken ct)
     {
         List<ProductionExtra> rows = await query.AsNoTracking().ToListAsync(ct);
@@ -189,7 +189,7 @@ internal static class ExtraReads
         Dictionary<Guid, string> meals = await db.Meals.AsNoTracking().Where(m => mealIds.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
         var items = (await stock.GetItemsAsync([.. rows.Select(x => x.ProductId).Distinct()], ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
         DateTime since = time.GetUtcNow().UtcDateTime.AddDays(-30);
-        HashSet<(Guid, Guid)> repeats = [.. (await db.ProductionExtras.ApplyKitchenScope(kitchenContext).AsNoTracking()
+        HashSet<(Guid, Guid)> repeats = [.. (await db.ProductionExtras.AsNoTracking()
                 .Where(x => x.Status == ExtraStatus.Approved && x.RequestedAtUtc >= since && mealIds.Contains(x.MealId))
                 .GroupBy(x => new { x.MealId, x.ProductId }).Where(g => g.Count() >= 3).Select(g => g.Key).ToListAsync(ct))
             .Select(k => (k.MealId, k.ProductId))];
