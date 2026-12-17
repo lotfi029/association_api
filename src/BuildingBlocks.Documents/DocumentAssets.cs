@@ -8,7 +8,6 @@ public static class DocumentAssets
 {
     private static readonly Lazy<byte[]> Mark = new(() => Read("brand/rowad-mark.png"));
     private static readonly Lazy<byte[]> Logo = new(() => Read("brand/rowad-logo.png"));
-    private static readonly Lazy<byte[]> Faded = new(() => Read("brand/rowad-watermark.png"));
     private static readonly Lazy<byte[]> Letterhead = new(() => Read("brand/rowad-letterhead.png"));
 
     /// <summary>The square mark used in every page header.</summary>
@@ -20,9 +19,6 @@ public static class DocumentAssets
     /// background, cropped to the drawing (386 × 591).</summary>
     public static byte[] RowadLetterhead => Letterhead.Value;
 
-    /// <summary>The Excel sheet background (design B): the logo's mark in navy at about 7 % on a white 1500 × 1100 canvas,
-    /// made from <c>rowad-logo.png</c>.</summary>
-    public static byte[] RowadWatermark => Faded.Value;
 
     public static IReadOnlyList<string> FontResources =>
         [.. typeof(DocumentAssets).Assembly.GetManifestResourceNames().Where(n => n.StartsWith("fonts/", StringComparison.Ordinal))];

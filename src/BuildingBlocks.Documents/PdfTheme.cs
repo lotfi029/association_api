@@ -12,8 +12,6 @@ public static class PdfTheme
     public const string Paper = "#FFFFFF";
     public const string Gold = "#B8862E";
 
-    /// <summary>Design A's watermark ink: navy at about 7 % (alpha 0x12).</summary>
-    public const string Watermark = "#120B3F52";
     public const string Danger = "#B42318";
     public const string Success = "#1E7B43";
     public const string Warning = "#B54708";

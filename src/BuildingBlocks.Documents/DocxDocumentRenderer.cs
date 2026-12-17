@@ -11,7 +11,7 @@ namespace BuildingBlocks.Documents;
 /// <summary>FC A5 (plan §6, D3) + EXP-1 design A: draws a <see cref="DocumentModel"/> as DOCX - one right-to-left section
 /// (<c>w:bidi</c>), A4. First page (<c>w:titlePg</c>): the letterhead (the Rowad mark centred, the organisation in navy, the
 /// contact line, a double navy rule); the body opens with the title in teal and the information box. Later pages: one compact
-/// line. Every page: the organisation's name as a diagonal watermark (VML WordArt, navy at 7 %) and the footer
+/// line. Every page: the organisation's logo as a centred faded watermark (<see cref="LogoWatermark"/>, WM) and the footer
 /// «سري … · صفحة PAGE من NUMPAGES». Tables: <c>w:bidiVisual</c>, a navy repeating header row (<c>w:tblHeader</c>), zebra
 /// rows that never split (<c>w:cantSplit</c>), a total row under a navy rule, fixed widths. Font Arial (D3); text through
 /// <see cref="BidiRuns"/>.</summary>
@@ -503,7 +503,7 @@ public static class DocxDocumentRenderer
                 Cell(logo, [logoPara]),
                 Cell(side, Side(branding.LatinLines, branding.NameLatin, rtl: false))));
 
-        var header = new Header(Watermark(branding.Name, "1"), table);
+        var header = new Header(Watermark(part, branding, "1"), table);
         if (branding.ContactLine.Length > 0)
         {
             header.Append(Para(branding.ContactLine, color: PdfTheme.Muted, halfPoints: 15, align: JustificationValues.Center, before: "40", after: "0"));
@@ -531,30 +531,41 @@ public static class DocxDocumentRenderer
             new TableRow(logoCell, nameCell, titleCell));
         var rule = new Paragraph(new ParagraphProperties(
             new ParagraphBorders(new BottomBorder { Val = BorderValues.Single, Size = 12, Color = PdfTheme.Navy.TrimStart('#') }), new BiDi(), new SpacingBetweenLines { After = "120" }));
-        return new Header(Watermark(branding.Name, "2"), table, rule);
+        return new Header(Watermark(part, branding, "2"), table, rule);
     }
 
-    /// <summary>The organisation's name across the page, turned 35° (rotation 325), navy at 7 % - Word's own watermark shape
-    /// (VML WordArt in the header, centred on the margins), so it shows on every page and behind the text.</summary>
-    private static Paragraph Watermark(string name, string id)
+    /// <summary>WM (owner pick A): the organisation's logo, centred on the page margins, large (up to 340 × 450 pt) and
+    /// already faded to navy at 7 % (<see cref="LogoWatermark"/>) - Word's own picture-watermark shape (a VML picture in the
+    /// header, behind the text), so it shows on every page. A logo that can't be faded leaves an empty paragraph.</summary>
+    private static Paragraph Watermark(HeaderPart part, OrganizationBranding branding, string id)
     {
-        string text = System.Security.SecurityElement.Escape(name);
-        string navy = PdfTheme.Navy;
+        var props = new ParagraphProperties(new BiDi(), new SpacingBetweenLines { Before = "0", After = "0", Line = "20", LineRule = LineSpacingRuleValues.Exact });
+        if (LogoWatermark.Png(branding.Logo) is not { } faded)
+        {
+            return new Paragraph(props);
+        }
+
+        ImagePart image = part.AddImagePart(ImagePartType.Png);
+        using (var ms = new MemoryStream(faded))
+        {
+            image.FeedData(ms);
+        }
+
+        (long w, long h) = ImageInfo.Fit(faded, 340, 450);
+        string relId = part.GetIdOfPart(image);
         string xml =
-            "<w:pict xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\">" +
-            "<v:shapetype id=\"_x0000_t136\" coordsize=\"21600,21600\" o:spt=\"136\" adj=\"10800\" path=\"m@7,l@8,m@5,21600l@6,21600e\">" +
-            "<v:formulas><v:f eqn=\"sum #0 0 10800\"/><v:f eqn=\"prod #0 2 1\"/><v:f eqn=\"sum 21600 0 @1\"/><v:f eqn=\"sum 0 0 @2\"/>" +
-            "<v:f eqn=\"sum 21600 0 @3\"/><v:f eqn=\"if @0 @3 0\"/><v:f eqn=\"if @0 21600 @1\"/><v:f eqn=\"if @0 0 @2\"/><v:f eqn=\"if @0 @4 21600\"/>" +
-            "<v:f eqn=\"mid @5 @6\"/><v:f eqn=\"mid @8 @5\"/><v:f eqn=\"mid @7 @8\"/><v:f eqn=\"mid @6 @7\"/><v:f eqn=\"sum @6 0 @5\"/></v:formulas>" +
-            "<v:path textpathok=\"t\" o:connecttype=\"custom\" o:connectlocs=\"@9,0;@10,10800;@11,21600;@12,10800\" o:connectangles=\"270,180,90,0\"/>" +
-            "<v:textpath on=\"t\" fitshape=\"t\"/><o:lock v:ext=\"edit\" text=\"t\" shapetype=\"t\"/></v:shapetype>" +
-            $"<v:shape id=\"RowadWatermark{id}\" o:spid=\"_x0000_s20{id}\" type=\"#_x0000_t136\" " +
-            "style=\"position:absolute;margin-left:0;margin-top:0;width:430pt;height:70pt;rotation:325;z-index:-251657216;" +
+            "<w:pict xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\" xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:o=\"urn:schemas-microsoft-com:office:office\" xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\">" +
+            "<v:shapetype id=\"_x0000_t75\" coordsize=\"21600,21600\" o:spt=\"75\" o:preferrelative=\"t\" path=\"m@4@5l@4@11@9@11@9@5xe\" filled=\"f\" stroked=\"f\">" +
+            "<v:stroke joinstyle=\"miter\"/><v:formulas><v:f eqn=\"if lineDrawn pixelLineWidth 0\"/><v:f eqn=\"sum @0 1 0\"/><v:f eqn=\"sum 0 0 @1\"/>" +
+            "<v:f eqn=\"prod @2 1 2\"/><v:f eqn=\"prod @3 21600 pixelWidth\"/><v:f eqn=\"prod @3 21600 pixelHeight\"/><v:f eqn=\"sum @0 0 1\"/>" +
+            "<v:f eqn=\"prod @6 1 2\"/><v:f eqn=\"prod @7 21600 pixelWidth\"/><v:f eqn=\"sum @8 21600 0\"/><v:f eqn=\"prod @7 21600 pixelHeight\"/>" +
+            "<v:f eqn=\"sum @10 21600 0\"/></v:formulas><v:path o:extrusionok=\"f\" gradientshapeok=\"t\" o:connecttype=\"rect\"/>" +
+            "<o:lock v:ext=\"edit\" aspectratio=\"t\"/></v:shapetype>" +
+            $"<v:shape id=\"WordPictureWatermark{id}\" o:spid=\"_x0000_s20{id}\" type=\"#_x0000_t75\" " +
+            $"style=\"position:absolute;margin-left:0;margin-top:0;width:{w}pt;height:{h}pt;z-index:-251657216;" +
             "mso-position-horizontal:center;mso-position-horizontal-relative:margin;mso-position-vertical:center;mso-position-vertical-relative:margin\" " +
-            $"o:allowincell=\"f\" fillcolor=\"{navy}\" stroked=\"f\"><v:fill opacity=\".07\"/>" +
-            $"<v:textpath style=\"font-family:&quot;{BidiRuns.Font}&quot;;font-size:1pt;font-weight:bold\" string=\"{text}\"/></v:shape></w:pict>";
-        return new Paragraph(new ParagraphProperties(new BiDi(), new SpacingBetweenLines { Before = "0", After = "0", Line = "20", LineRule = LineSpacingRuleValues.Exact }),
-            new Run(new Picture(xml)));
+            $"o:allowincell=\"f\"><v:imagedata r:id=\"{relId}\" o:title=\"\"/></v:shape></w:pict>";
+        return new Paragraph(props, new Run(new Picture(xml)));
     }
 
     private static Footer BuildFooter(PdfPageInfo info)

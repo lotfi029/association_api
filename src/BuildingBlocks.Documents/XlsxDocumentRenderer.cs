@@ -17,7 +17,7 @@ public sealed record XlsxReport(string Title, IReadOnlyList<(string Key, string 
 /// rows (label grey, value navy bold), a blank row and the table: header in teal bold over a medium teal rule, data rows
 /// over a thin rule (numbers are real numbers), a total row in navy bold. A CSV with several parts (separated by an empty
 /// line) gives several tables, each with its own header; a part whose first row is a single cell gets it as its title.
-/// The watermark is the faded Rowad logo as the sheet background (<see cref="DocumentAssets.RowadWatermark"/>, default logo only) and the printed page
+/// The watermark is the organisation's own logo, faded (<see cref="LogoWatermark.SheetPng"/>), as the sheet background - on screen only, Excel never prints a background - and the printed page
 /// header is the letterhead: English lines left, the logo centre, Arabic lines right. The first table's header row is frozen, filtered and repeated on every printed page; the
 /// footer prints «سري — للاستخدام الداخلي» and «X / Y» (two sections: Arabic text and page numbers in one section mix their order). Text is never a formula: every text cell is an inline string, and
 /// the CSV formula guard's leading apostrophe is dropped.</summary>
@@ -267,14 +267,14 @@ public static partial class XlsxDocumentRenderer
             }
 
             worksheet.Append(new LegacyDrawingHeaderFooter { Id = sheetPart.GetIdOfPart(vml) });
-            // The faded Rowad mark belongs to the default letterhead only: with an uploaded logo the sheet has no
-            // background (another association's sheet must never carry Rowad's mark).
-            if (branding.LogoBytes is null)
+            // WM: the watermark is the organisation's own logo, faded (any logo, default or uploaded). A sheet background
+            // shows on screen only - Excel never prints it; the printed page carries the logo in the header.
+            if (LogoWatermark.SheetPng(branding.Logo) is { } faded)
             {
                 ImagePart background = sheetPart.AddImagePart(ImagePartType.Png);
-                using (var faded = new MemoryStream(DocumentAssets.RowadWatermark))
+                using (var fadedStream = new MemoryStream(faded))
                 {
-                    background.FeedData(faded);
+                    background.FeedData(fadedStream);
                 }
 
                 worksheet.Append(new Picture { Id = sheetPart.GetIdOfPart(background) });
