@@ -147,7 +147,7 @@ internal sealed class CreateRecipeVersionHandler(KitchenDbContext db) : ICommand
         }
 
         // Serialise version numbers per meal (two concurrent creates would otherwise pick the same next number).
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM kit.\"Meals\" WHERE \"Id\" = {meal.Id} FOR UPDATE", ct);
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM kit.\"Meals\" WHERE \"Id\" = {meal.Id} FOR UPDATE", ct);
         int next = (await db.RecipeVersions.Where(v => v.MealId == meal.Id).MaxAsync(v => (int?)v.Version, ct) ?? 0) + 1;
         EnumInput.TryParseDefined(command.Mode, out RecipeMode mode);
         string code = await DocumentNumbering.NextAsync(db, "rcp_number_seq", "RCP", 4, ct);
@@ -344,7 +344,7 @@ internal sealed class ActivateRecipeVersionHandler(KitchenDbContext db) : IComma
             return RecipeErrors.NoIngredients;
         }
 
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM kit.\"Meals\" WHERE \"Id\" = {version.MealId} FOR UPDATE", ct);
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM kit.\"Meals\" WHERE \"Id\" = {version.MealId} FOR UPDATE", ct);
         List<RecipeVersion> current = await db.RecipeVersions.Where(v => v.MealId == version.MealId && v.IsActive && v.Id != version.Id).ToListAsync(ct);
         foreach (RecipeVersion other in current)
         {

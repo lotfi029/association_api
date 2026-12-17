@@ -3,7 +3,7 @@
 #
 # CLOUD-0A: brings up the API dev environment in an empty cloud container. Idempotent - every step
 # checks before acting, so a second run is a no-op.
-#   a) .NET SDK 10.0.4xx (global.json) + dotnet-ef (version from Directory.Packages.props)
+#   a) .NET SDK 11.0.1xx (global.json) + dotnet-ef (version from Directory.Packages.props)
 #   b) PostgreSQL on localhost:5544 (docker compose postgres:17 first; apt cluster as fallback)
 #   c) build once, then the six migration sets in SchemaOrder via idempotent scripts + psql
 #   d) runtime config in $HOME/.ams-env (outside the repo, chmod 600)
@@ -21,20 +21,20 @@ sdk_ok() { dotnet --version 2>/dev/null | grep -Eq '^10\.0\.4[0-9]{2}'; }
 if sdk_ok; then
   log ".NET SDK $(dotnet --version) already present"
 else
-  log "installing .NET SDK 10.0.4xx into $HOME/.dotnet"
+  log "installing .NET SDK 11.0.1xx into $HOME/.dotnet"
   installer="$(mktemp)"
   curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$installer" \
     || die "cannot download dotnet-install.sh - allowlist dot.net, builds.dotnet.microsoft.com, dotnetcli.azureedge.net, dotnetcli.blob.core.windows.net and ci.dot.net in the environment's network settings (see docs/CLOUD-SETUP.md)."
-  bash "$installer" --channel 10.0 --install-dir "$HOME/.dotnet" \
-    || die "dotnet-install.sh --channel 10.0 failed (network allowlist? see docs/CLOUD-SETUP.md)."
+  bash "$installer" --channel 11.0 --install-dir "$HOME/.dotnet" \
+    || die "dotnet-install.sh --channel 11.0 failed (network allowlist? see docs/CLOUD-SETUP.md)."
   use_dotnet_path
   if ! sdk_ok; then
-    log "channel 10.0 gave $(dotnet --version 2>/dev/null || echo none); installing the global.json version instead"
+    log "channel 11.0 gave $(dotnet --version 2>/dev/null || echo none); installing the global.json version instead"
     bash "$installer" --jsonfile "$REPO_ROOT/global.json" --install-dir "$HOME/.dotnet" \
       || die "dotnet-install.sh --jsonfile global.json failed."
   fi
   rm -f "$installer"
-  sdk_ok || die "no 10.0.4xx SDK after install (got $(dotnet --version 2>/dev/null || echo none))."
+  sdk_ok || die "no 11.0.1xx SDK after install (got $(dotnet --version 2>/dev/null || echo none))."
   log ".NET SDK $(dotnet --version) installed"
 fi
 

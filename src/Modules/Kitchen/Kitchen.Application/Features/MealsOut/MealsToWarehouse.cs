@@ -34,7 +34,7 @@ internal static class MealStockMoves
     {
         Guid[] ids = [.. await db.MealBatches
             .Where(b => b.ProductionLineId == lineId && (inWarehouse ? b.InWarehouseQty > 0 : b.RemainingQty > 0)).OrderBy(b => b.Id).Select(b => b.Id).ToListAsync(ct)];
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM kit.\"MealBatches\" WHERE \"Id\" = ANY({ids}) ORDER BY \"Id\" FOR UPDATE", ct);
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM kit.\"MealBatches\" WHERE \"Id\" = ANY({ids}) ORDER BY \"Id\" FOR UPDATE", ct);
         List<MealBatch> batches = await db.MealBatches.Where(b => ids.Contains(b.Id)).ToListAsync(ct);
         foreach (MealBatch b in batches)
         {

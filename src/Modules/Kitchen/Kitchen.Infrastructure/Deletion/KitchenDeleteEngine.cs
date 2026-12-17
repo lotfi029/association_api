@@ -142,7 +142,7 @@ internal static class KitchenDeleteEngine
 
         foreach ((Guid batch, int qty) in plan.BatchRestores)
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"UPDATE kit.\"MealBatches\" SET \"RemainingQty\" = \"RemainingQty\" + {qty} WHERE \"Id\" = {batch}", ct);
+            await db.Database.ExecuteSqlAsync($"UPDATE kit.\"MealBatches\" SET \"RemainingQty\" = \"RemainingQty\" + {qty} WHERE \"Id\" = {batch}", ct);
         }
 
         foreach (string table in DeletePlan.Order)

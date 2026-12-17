@@ -33,7 +33,7 @@ public static class AdvisoryLock
 
         foreach (long key in keys.Distinct().Order())
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock({key})", ct);
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({key})", ct);
         }
     }
 
@@ -55,7 +55,7 @@ public static class AdvisoryLock
 
         foreach (long key in keys.Distinct().Order())
         {
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock_shared({key})", ct);
+            await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock_shared({key})", ct);
         }
     }
 }

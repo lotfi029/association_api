@@ -158,13 +158,13 @@ internal static class StockPoster
         List<(Guid ItemId, Guid WarehouseId)> ordered = [.. keys.Distinct().OrderBy(k => k.ItemId).ThenBy(k => k.WarehouseId)];
         Guid[] items = [.. ordered.Select(k => k.ItemId)];
         Guid[] warehouses = [.. ordered.Select(k => k.WarehouseId)];
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             INSERT INTO inv."StockBalances" ("ItemId", "WarehouseId", "ActualQty", "ValuationRate", "StockValue", "UpdatedAtUtc")
             SELECT k.i, k.w, 0, 0, 0, {nowUtc} FROM unnest({items}, {warehouses}) AS k(i, w)
             ORDER BY k.i, k.w
             ON CONFLICT ("ItemId", "WarehouseId") DO NOTHING
             """, ct);
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             SELECT 1 FROM inv."StockBalances" b JOIN unnest({items}, {warehouses}) AS k(i, w) ON b."ItemId" = k.i AND b."WarehouseId" = k.w
             ORDER BY b."ItemId", b."WarehouseId" FOR UPDATE OF b
             """, ct);

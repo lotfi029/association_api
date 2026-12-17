@@ -65,7 +65,7 @@ internal static class OtherCostRules
     /// <summary>The cost row locked <c>FOR UPDATE</c>, then read tracked (a live cost of this line only).</summary>
     public static async Task<Result<CostRow>> LockAsync(KitchenDbContext db, Guid lineId, Guid costId, CancellationToken ct)
     {
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM kit.\"LineOtherCosts\" WHERE \"Id\" = {costId} FOR UPDATE", ct);
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM kit.\"LineOtherCosts\" WHERE \"Id\" = {costId} FOR UPDATE", ct);
         CostRow? cost = await db.LineOtherCosts.FirstOrDefaultAsync(c => c.Id == costId && c.LineId == lineId && c.RemovedAtUtc == null, ct);
         return cost is null ? LineErrors.OtherCostNotFound : cost;
     }

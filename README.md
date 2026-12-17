@@ -95,7 +95,7 @@ sets that this modular-monolith's own "one schema per module" rule is designed t
 
 ## Prerequisites
 
-- .NET 10 SDK (`10.0.400`, see `global.json`)
+- .NET 11 SDK (`11.0.100`, see `global.json`)
 - Docker, for the Postgres 17 database
 
 ## Getting started

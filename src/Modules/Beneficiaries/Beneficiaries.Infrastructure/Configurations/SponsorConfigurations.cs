@@ -49,6 +49,10 @@ internal sealed class SponsorNeedConfiguration : IEntityTypeConfiguration<Sponso
             t.HasCheckConstraint("CK_Needs_SponsorNoPerson", "\"RecipientSupplierId\" IS NULL OR (\"BeneficiaryId\" IS NULL AND \"NeedLineId\" IS NULL)");
         });
         builder.ConfigureEntityConventions();
+        // EF Core 10 named this key "PK_Needs1" because ben."Needs" already used "PK_Needs" in the same
+        // model. EF Core 11 scopes key names per schema and would rename it to "PK_Needs". Pinned to
+        // the name the live database already has, so the .NET 11 upgrade needs no migration.
+        builder.HasKey(n => n.Id).HasName("PK_Needs1");
         builder.Property(n => n.Number).HasMaxLength(20).IsRequired();
         builder.HasIndex(n => n.Number).IsUnique().HasDatabaseName("UX_SpnNeeds_Number");
         builder.Property(n => n.TitleAr).HasMaxLength(200).IsRequired().UseCollation("ar_eg_icu");
