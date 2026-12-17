@@ -42,7 +42,7 @@ public sealed record PdfPageInfo(
 /// <summary>EXP-1 (design A, «الخطاب الرسمي»): the page frame - A4, margins 12 (top) / 12 (bottom) / 18 (sides) mm, right
 /// to left. First page: the letterhead (LH: the Arabic lines on the right, the logo in the centre, the English lines on the
 /// left, a thin rule under each side; the contact line; a double navy rule), the title in teal and the information box. Later pages: one compact line (name · title). Every page: the
-/// organisation's name across the page, diagonal, navy at about 7 % (<see cref="PdfTheme.Watermark"/>), and the footer
+/// organisation's logo, centred and faded to navy at about 7 % (<see cref="LogoWatermark"/>, WM), and the footer
 /// «سري — للاستخدام الداخلي · codes · صفحة X من Y».</summary>
 public static class PdfLayout
 {
@@ -57,7 +57,7 @@ public static class PdfLayout
         page.PageColor(PdfTheme.Paper);
         page.DefaultTextStyle(x => x.FontFamily(DocumentFonts.Arabic, DocumentFonts.Latin).FontSize(8.5f).FontColor(PdfTheme.Ink).LineHeight(1.25f));
 
-        page.Foreground().Element(c => Watermark(c, branding.Name));
+        page.Foreground().Element(c => Watermark(c, branding));
 
         page.Header().PaddingBottom(6).Column(col =>
         {
@@ -157,12 +157,17 @@ public static class PdfLayout
         });
     }
 
-    /// <summary>The organisation's name, centred on the page and turned 35° (design A). Drawn in the foreground at about
-    /// 7 % so table fills don't hide it. QuestPDF's <c>Rotate</c> turns about the element's centre and keeps the layout, so
-    /// the box only has to fit the content area unrotated.</summary>
-    private static void Watermark(IContainer container, string name) =>
-        container.AlignCenter().AlignMiddle().Width(170, Unit.Millimetre).Height(24, Unit.Millimetre)
-            .Rotate(-35)
-            .AlignCenter().AlignMiddle()
-            .Text(name).FontSize(48).ExtraBold().FontColor(PdfTheme.Watermark);
+    /// <summary>WM (owner pick A): the organisation's logo, centred on the page, large (up to 120 × 160 mm) and faded to navy
+    /// at 7 % (<see cref="LogoWatermark"/>). Drawn in the foreground so table fills don't hide it; the faded PNG is
+    /// transparent, so the text under it stays crisp. A logo that can't be faded leaves the page without a watermark.</summary>
+    private static void Watermark(IContainer container, OrganizationBranding branding)
+    {
+        if (LogoWatermark.Png(branding.Logo) is not { } faded)
+        {
+            return;
+        }
+
+        container.AlignCenter().AlignMiddle().Width(120, Unit.Millimetre).Height(160, Unit.Millimetre)
+            .AlignCenter().AlignMiddle().Image(faded).FitArea();
+    }
 }

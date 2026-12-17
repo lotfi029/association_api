@@ -5744,6 +5744,12 @@ the app. Branch `claude/project-thread-5wpgn9` in both repos; release API and we
   (the navy band: Arabic name right, English left, the ministry and registration lines under them, each half widened to fit
   its text; the printed page header is the letterhead). The faded Rowad mark is the sheet background only with the default
   logo - an uploaded logo gets no background.
+- **WM (2026-12-17) - the watermark is the logo itself, faded; the name watermark and the Rowad-only sheet mark are gone.**
+  One routine, `BuildingBlocks.Documents.LogoWatermark` (any logo - default or uploaded, PNG or JPEG): an SVG filter turns
+  the logo into navy at 7 % opacity, rasterised once by QuestPDF and cached by the logo's SHA-256. `Png` = transparent
+  (PDF: `page.Foreground()`, centred; Word: a VML picture in each header, behind the text), `SheetPng` = the faded logo
+  centred on a 2400×1600 white canvas (Excel: the sheet background - Excel tiles it, and never prints it; the printed
+  header already carries the logo). Never draw a second watermark elsewhere.
 
 ## FIX (the owner's fix plan: S1, I1–I5, K1–K5, S2 / V1 / B1)
 
