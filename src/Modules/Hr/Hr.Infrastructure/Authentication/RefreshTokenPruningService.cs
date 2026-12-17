@@ -80,7 +80,7 @@ internal sealed class RefreshTokenPruningService(
         // SEC-3: login throttle rows (hr.login_throttles, raw SQL - not an EF entity) older than a
         // day and no longer blocking are dead weight.
         DateTimeOffset cutoff = now.AddDays(-1);
-        int throttles = await db.Database.ExecuteSqlInterpolatedAsync(
+        int throttles = await db.Database.ExecuteSqlAsync(
             $"""DELETE FROM hr.login_throttles WHERE "WindowStartedAt" < {cutoff} AND ("BlockedUntil" IS NULL OR "BlockedUntil" < {now})""",
             ct);
         if (throttles > 0)

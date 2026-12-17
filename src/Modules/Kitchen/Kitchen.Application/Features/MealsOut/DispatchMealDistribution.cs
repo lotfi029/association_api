@@ -50,7 +50,7 @@ internal sealed class DispatchMealDistributionHandler(KitchenDbContext db, ICurr
         List<Guid> candidateIds = await db.MealBatches
             .Where(b => meals.Contains(b.MealId) && b.RemainingQty > 0).OrderBy(b => b.Id).Select(b => b.Id).ToListAsync(ct);
         Guid[] lockIds = [.. candidateIds];
-        await db.Database.ExecuteSqlInterpolatedAsync(
+        await db.Database.ExecuteSqlAsync(
             $"SELECT 1 FROM kit.\"MealBatches\" WHERE \"Id\" = ANY({lockIds}) ORDER BY \"Id\" FOR UPDATE", ct);
 
         // KZ review: a row the context did not track yet comes back fresh from this query (after the lock); only an instance tracked

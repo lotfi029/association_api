@@ -87,7 +87,7 @@ internal static class MoneyLedgerEngine
 
         foreach ((Guid accountId, decimal delta) in deltas.Where(d => d.Delta < 0).Concat(deltas.Where(d => d.Delta > 0)))
         {
-            int rows = await db.Database.ExecuteSqlInterpolatedAsync(
+            int rows = await db.Database.ExecuteSqlAsync(
                 $"UPDATE fin.\"FinancialAccounts\" SET \"Balance\" = \"Balance\" + {delta} WHERE \"Id\" = {accountId} AND \"Balance\" + {delta} >= 0 AND \"IsActive\"",
                 ct);
             if (rows == 0)

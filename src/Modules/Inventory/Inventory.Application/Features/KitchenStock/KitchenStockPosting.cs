@@ -144,7 +144,7 @@ internal sealed class KitchenStockPosting(
     {
         _caller ??= caller;
         await using InventoryDbContext db = KitchenInventoryScope.Open(services, caller);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM inv.\"StockDocuments\" WHERE \"Id\" = {documentId} FOR UPDATE", ct);
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM inv.\"StockDocuments\" WHERE \"Id\" = {documentId} FOR UPDATE", ct);
         StockDocument? doc = await db.StockDocuments.Where(KitchenDocs.Is).FirstOrDefaultAsync(
             d => d.Id == documentId && d.DocType == DocType.StockTransfer && d.IsActive, ct);
         if (doc is null)
@@ -288,7 +288,7 @@ internal sealed class KitchenStockPosting(
     {
         _caller ??= caller;
         await using InventoryDbContext db = KitchenInventoryScope.Open(services, caller);
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM inv.\"StockDocuments\" WHERE \"Id\" = {documentId} FOR UPDATE", ct);
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM inv.\"StockDocuments\" WHERE \"Id\" = {documentId} FOR UPDATE", ct);
         StockDocument? doc = await db.StockDocuments.Where(KitchenDocs.Is).FirstOrDefaultAsync(d => d.Id == documentId, ct);
         if (doc is null)
         {

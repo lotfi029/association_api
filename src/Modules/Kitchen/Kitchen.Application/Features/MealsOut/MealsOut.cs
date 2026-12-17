@@ -282,7 +282,7 @@ internal static class DistributionLoad
         }
 
 
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM kit.\"MealDistributions\" WHERE \"Id\" = {id} FOR UPDATE", ct);
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM kit.\"MealDistributions\" WHERE \"Id\" = {id} FOR UPDATE", ct);
         await db.Entry(d).ReloadAsync(ct);
         return d;
     }
@@ -505,7 +505,7 @@ internal sealed class CreateMealWasteHandler(KitchenDbContext db, ICurrentUser c
                 return MealWasteErrors.BatchNotFound;
             }
 
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM kit.\"MealBatches\" WHERE \"Id\" = {batch.Id} FOR UPDATE", ct);
+            await db.Database.ExecuteSqlAsync($"SELECT 1 FROM kit.\"MealBatches\" WHERE \"Id\" = {batch.Id} FOR UPDATE", ct);
             await db.Entry(batch).ReloadAsync(ct);
             Result<MealWaste> waste = await MealWasteWriter.WasteAsync(
                 db, batch, command.Quantity, reason, command.Notes, employee, null, takeFromBatch: true, now, ct);
@@ -526,7 +526,7 @@ internal sealed class CreateMealWasteHandler(KitchenDbContext db, ICurrentUser c
 
         Guid[] ids = [.. await db.MealBatches
             .Where(b => b.ProductionLineId == lineId && b.RemainingQty > 0).OrderBy(b => b.Id).Select(b => b.Id).ToListAsync(ct)];
-        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM kit.\"MealBatches\" WHERE \"Id\" = ANY({ids}) ORDER BY \"Id\" FOR UPDATE", ct);
+        await db.Database.ExecuteSqlAsync($"SELECT 1 FROM kit.\"MealBatches\" WHERE \"Id\" = ANY({ids}) ORDER BY \"Id\" FOR UPDATE", ct);
         List<MealBatch> batches = await db.MealBatches.Where(b => ids.Contains(b.Id)).ToListAsync(ct);
         foreach (MealBatch b in batches)
         {

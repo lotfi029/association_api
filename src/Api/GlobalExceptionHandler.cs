@@ -23,7 +23,7 @@ namespace Api;
 /// </para>
 /// <para>
 /// <b>INV-FIX-7/R8:</b> M6 only ever mapped a 23505 WRAPPED in <see cref="DbUpdateException"/> - the
-/// shape EF Core's own <c>SaveChangesAsync</c> throws. Raw SQL (<c>db.Database.ExecuteSqlInterpolatedAsync</c>,
+/// shape EF Core's own <c>SaveChangesAsync</c> throws. Raw SQL (<c>db.Database.ExecuteSqlAsync</c>,
 /// <c>SqlQuery</c>) and <c>ExecuteUpdateAsync</c>/<c>ExecuteDeleteAsync</c> throw a BARE
 /// <see cref="PostgresException"/> instead - invisible to the old pattern, and confirmed reachable
 /// now that confirms take <c>FOR UPDATE</c>/advisory locks in varying line order (deadlock, 40P01)

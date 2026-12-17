@@ -127,8 +127,8 @@ fi
 # ---------------------------------------------------------------- 5. .NET SDK (global.json) + dotnet-ef
 if [ -f "$API_DIR/global.json" ]; then
   export DOTNET_ROOT="$HOME/.dotnet" PATH="$HOME/.dotnet:$HOME/.dotnet/tools:$PATH"
-  want="$(jq -r '.sdk.version' "$API_DIR/global.json")"   # 10.0.400, rollForward latestPatch -> any 10.0.4xx
-  band="^${want%??}[0-9]{2}$"                               # ^10.0.4[0-9]{2}$
+  want="$(jq -r '.sdk.version' "$API_DIR/global.json")"   # 11.0.100, rollForward latestPatch -> any 11.0.1xx
+  band="^${want%??}[0-9]{2}$"                               # ^11.0.1[0-9]{2}$
   sdk_ok() { dotnet --list-sdks 2>/dev/null | awk '{print $1}' | grep -Eq "$band"; }
   if sdk_ok; then
     log ".NET SDK band ${want%??}xx present"
@@ -136,9 +136,9 @@ if [ -f "$API_DIR/global.json" ]; then
     log "installing .NET SDK per global.json ($want, latestPatch) into \$HOME/.dotnet"
     inst="$(mktemp)"
     if curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$inst"; then
-      bash "$inst" --channel 10.0 --install-dir "$HOME/.dotnet" >/dev/null 2>&1 || true
+      bash "$inst" --channel 11.0 --install-dir "$HOME/.dotnet" >/dev/null 2>&1 || true
       sdk_ok || bash "$inst" --jsonfile "$API_DIR/global.json" --install-dir "$HOME/.dotnet" >/dev/null 2>&1 || true
-      sdk_ok || warn "no 10.0.4xx SDK after install"
+      sdk_ok || warn "no 11.0.1xx SDK after install"
     else
       warn ".NET install failed (allowlist dot.net, builds.dotnet.microsoft.com, dotnetcli.azureedge.net, dotnetcli.blob.core.windows.net, ci.dot.net)"
     fi

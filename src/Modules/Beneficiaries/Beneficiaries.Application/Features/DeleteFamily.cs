@@ -161,7 +161,7 @@ internal sealed class DeleteFamilyHandler(BeneficiariesDbContext db, IEnumerable
             // FamilyEvents is insert-only; its trigger lets exactly this family's rows go for this transaction (R12 - the
             // family delete is the one exception, FamiliesV1). Set-based on purpose: FamilyEvent is not IAuditable - the
             // event count is in the family's Delete snapshot above.
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT set_config('ben.family_delete', {command.Id.ToString()}, true)", ct);
+            await db.Database.ExecuteSqlAsync($"SELECT set_config('ben.family_delete', {command.Id.ToString()}, true)", ct);
             await db.FamilyEvents.Where(e => e.FamilyId == command.Id).ExecuteDeleteAsync(ct);
         }
 

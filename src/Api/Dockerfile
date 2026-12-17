@@ -4,7 +4,7 @@
 # Multi-stage: the SDK restores and publishes; the runtime stage holds only the published app, runs as the image's
 # non-root user ($APP_UID), listens on :8080 and keeps ICU on (Arabic collation and sorting need it).
 
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 
@@ -25,7 +25,7 @@ RUN --mount=type=secret,id=extra_ca,required=false \
 COPY src/ src/
 RUN dotnet publish src/Api/Api.csproj -c Release -o /app --no-restore /p:UseAppHost=false
 
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS runtime
 # curl: the HEALTHCHECK below and deploy.sh's readiness probe (the aspnet image ships neither curl nor wget).
 RUN apt-get update \
     && apt-get install -y --no-install-recommends curl \

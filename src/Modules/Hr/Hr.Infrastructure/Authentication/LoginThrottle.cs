@@ -34,7 +34,7 @@ internal static class LoginThrottle
         int limit = options.IpFailureLimit;
 
         // One statement: a window that has passed starts again at 1; reaching the limit sets the block.
-        await db.Database.ExecuteSqlInterpolatedAsync($"""
+        await db.Database.ExecuteSqlAsync($"""
             INSERT INTO hr.login_throttles ("Key", "Failures", "WindowStartedAt", "BlockedUntil")
             VALUES ({key}, 1, {now}, NULL)
             ON CONFLICT ("Key") DO UPDATE SET

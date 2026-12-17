@@ -13,7 +13,7 @@ AMS_API_URL="http://localhost:5280"
 # from a shell that sourced this file with no extra variables.
 : "${AMS_API_LOG:=$HOME/ams-api.log}"; export AMS_API_LOG
 AMS_API_PID="$HOME/ams-api.pid"
-AMS_API_DLL="$REPO_ROOT/src/Api/bin/Debug/net10.0/Api.dll"
+AMS_API_DLL="$REPO_ROOT/src/Api/bin/Debug/net11.0/Api.dll"
 
 PG_HOST=localhost
 PG_PORT=5544

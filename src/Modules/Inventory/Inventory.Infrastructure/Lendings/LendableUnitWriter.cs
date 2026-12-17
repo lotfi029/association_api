@@ -63,7 +63,7 @@ internal static class LendableUnitWriter
         InventoryDbContext db, Guid unitId, LendableUnitStatus expected, UnitChange change, UnitEventContext context, CancellationToken ct)
     {
         LendableUnit? current = await db.LendableUnits
-            .FromSqlInterpolated($"SELECT *, xmin FROM inv.\"LendableUnits\" WHERE \"Id\" = {unitId} FOR UPDATE")
+            .FromSql($"SELECT *, xmin FROM inv.\"LendableUnits\" WHERE \"Id\" = {unitId} FOR UPDATE")
             .AsNoTracking()
             .FirstOrDefaultAsync(ct);
         if (current is null)
