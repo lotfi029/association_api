@@ -46,8 +46,8 @@
 // Every money proof ends with fin_balance_check.sql AND fin_party_check.sql (0 rows each).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, eq, fail, familyBody, familyHead, log, ok, REPO, roleUser, sql1, suite, today, userToken, waitFor } from './lib.mjs';
-import { apiLogCount, assertBalanced, categoryId, concurrently, createAccount, expectError, financeFixture, FUND, grantPermission, income, postSpnPayment, reverse, sqlScript, submit } from './finlib.mjs';
+import { api, eq, fail, familyBody, familyHead, log, ok, REPO, sql1, suite, today, userToken, waitFor } from './lib.mjs';
+import { apiLogCount, assertBalanced, categoryId, concurrently, createAccount, employeeRefs, expectError, financeFixture, FUND, grantPermission, income, postSpnPayment, reverse, sqlScript, submit } from './finlib.mjs';
 
 export function assertParty(label) {
   assertBalanced(label);
@@ -59,6 +59,29 @@ export function assertParty(label) {
 const rows = (txId) => sql1(`select coalesce(string_agg(a."PartyType" || ':' || e."Kind" || ':' || e."Direction" || ':' || e."Amount"
   || ':' || coalesce(e."SponsorshipId"::text, '-'), ',' order by a."PartyType", e."Direction"), '')
   from fin."PartyLedger" e join fin."PartyAccounts" a on a."Id" = e."PartyAccountId" where e."TransactionId" = '${txId}'`);
+
+/** The sponsorship-only reader of proofs 37-38 (and the web's e2e/cloud/pty.mjs): a DEDICATED KPROOF employee with no role and
+ * one per-user grant, Beneficiaries.Sponsorships.View - never a shared role user, whose permissions other proofs rely on.
+ * Found by e-mail or created (idempotent); system access and its password come from userToken. */
+async function sponsorshipReader(admin) {
+  const email = 'kproof.ptyreader@local';
+  const find = () => sql1(`select "Id", "UserName" from hr."AspNetUsers" where lower("Email") = '${email}' limit 1`);
+  let row = find();
+  if (!row) {
+    const { department } = await employeeRefs(admin);
+    await api('POST', '/api/employees', admin, {
+      firstNameAr: 'KPROOF-PTY', lastNameAr: 'قارئ الكفالات', nationalId: '29001010199911', departmentId: department.id,
+      hireDate: '2026-01-01', notes: 'KPROOF pty: Beneficiaries.Sponsorships.View only, no role', email,
+    }, [201]);
+    row = find() || fail('the reader was not created');
+    log(`created the sponsorship-only reader ${row}`);
+  }
+  const [id, userName] = row.split(' | ');
+  const user = { id, userName };
+  await userToken(admin, user); // grants system access the first time (sets the kproof password)
+  await grantPermission(admin, user, 'Beneficiaries.Sponsorships.View');
+  return user;
+}
 
 export default async function pty(f) {
   const s = suite('pty');
@@ -734,8 +757,7 @@ export default async function pty(f) {
     ok(fs2.rows.some((r) => r.kind === 'Received' && r.counterpartNameAr), 'a family Received row names who paid');
   });
 
-  const sponsorOnly = roleUser('Employee');
-  await grantPermission(admin, sponsorOnly, 'Beneficiaries.Sponsorships.View');
+  const sponsorOnly = await sponsorshipReader(admin);
   const so = await userToken(admin, sponsorOnly);
 
   await s.proof('37', 'statement CSV: the formula guard; no Reports.Export is 403', async () => {
