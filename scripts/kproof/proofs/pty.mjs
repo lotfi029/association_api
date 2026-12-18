@@ -13,6 +13,16 @@
 //  10  (P2) an empty pocket refuses the order (409 Spn.PocketsInsufficient); no charge, the order stays Prepared
 //  11  (P2) a waiting (Draft) expense holds its money: a second order is refused until that expense is cancelled
 //  12  (P2) two orders that each fit alone, executed at once: one 204, one 409, no deadlock (no 40P01 in the API log)
+//  13  (P3) execute-check on a short order: the shortfall, the association's money, the choice and the accounts to post to
+//  14  (P3) a bad choice is 400 Spn.ChargeChoiceInvalid; AssociationPaysRest without a reason is 400 Spn.ChargeReasonRequired
+//  15  (P3) AssociationPaysRest without SponsorOrders.ChargeAssociation is 403 Spn.ChargeAssociationNotPermitted
+//  16  (P3) posting at once without Finance.Transactions.Submit is 403 Spn.PostNotPermitted
+//  17  (P3, decisions 12+14) AssociationPaysRest with a reason and an account: the order executes, the association pays the
+//      rest, and the expense is posted at once (Approved, no Draft): sponsor + association Spending, family Received
+//  18  (P3) an account that can't pay: 409 Finance.InsufficientBalance, nothing written, the order stays Prepared
+//  19  (P3, decision 13) a pocket cap limits what the sponsorship pocket gives; removing it lets the order through
+//  20  (P3) the association has nothing in the order's fund: 409 Party.AssociationInsufficient, nothing written
+//  21  (P3, decision 14) a payment confirmed with an account is posted at once; the outbox replay adds no second document
 // Every money proof ends with fin_balance_check.sql AND fin_party_check.sql (0 rows each).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -98,11 +108,11 @@ export default async function pty(f) {
     assertParty('opening');
   });
 
-  let sp; let memberId; let need; let monthly;
+  let sp; let memberId; let need; let monthly; let sponsorSupplier;
   await s.proof('8', 'an SPN payment lands in the sponsor\'s pocket of that sponsorship', async () => {
     const start = today();
     monthly = sql1(`select "Id" from spn."DurationTypes" where "Unit" = 3 and "Every" = 1 and "IsActive" limit 1`) || fail('no monthly duration type');
-    const supplierId = (await api('POST', '/api/suppliers', admin, {
+    const supplierId = sponsorSupplier = (await api('POST', '/api/suppliers', admin, {
       nameAr: `KPROOF-كافل PTY ${f.tag}`, supplierType: 'DonorIndividual', phone: '0101' + String(Math.floor(Math.random() * 9e6) + 1e6),
       email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF pty' }, [201])).id;
     sp = (await api('POST', '/api/spn/sponsorships', admin, {
@@ -202,6 +212,134 @@ export default async function pty(f) {
     eq(codes.join(','), '204,409', 'one executed, one refused');
     if (deadlocks !== null) eq(apiLogCount('40P01'), deadlocks, 'no 40P01 in the API log');
     assertParty('race');
+  });
+
+  // ---------- P3: the association pays the rest, post at once, the pocket cap ----------
+  const { im } = f.tokens;
+  const exec = (o, token, body) => fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}/api/spn/orders/${o}/execute`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const status = (o) => sql1(`select "Status" from spn."Orders" where "Id" = '${o}'`);
+  const docsFor = (source) => sql1(`select count(*) from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${source}'`);
+  const docStatus = (source) => sql1(`select "Status" from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${source}'`);
+  const reason = 'KPROOF pty: the association pays the rest';
+  let short;
+  await s.proof('13', 'execute-check shows the shortfall and the choices', async () => {
+    await submit(fm, await income(fm, { accountId: cash, amount: 1000 }));
+    const n = await addNeed('عجز', 200);
+    await payIn(50);
+    short = await orderFor(n);
+    const c = await api('GET', `/api/spn/orders/${short}/execute-check`, admin);
+    eq(Number(c.total).toFixed(2), '200.00', 'total');
+    eq(Number(c.sponsorsAvailable).toFixed(2), '50.00', 'the sponsor has 50');
+    eq(Number(c.shortfall).toFixed(2), '150.00', 'short 150');
+    ok(Number(c.associationAvailable) >= 150, `the association has ${c.associationAvailable}`);
+    ok(c.canChargeAssociation === true && c.canPost === true, 'admin may choose and post');
+    ok(c.accounts.some((a) => a.id === cash && Number(a.available) >= 200), 'the cash account is offered');
+    const ci = await api('GET', `/api/spn/orders/${short}/execute-check`, im);
+    ok(ci.canPost === false && ci.accounts.length === 0, 'no accounts for a user without Submit');
+  });
+
+  await s.proof('14', 'a bad choice and a missing reason are refused', async () => {
+    await expectError('POST', `/api/spn/orders/${short}/execute`, admin, { choice: 'Other', reason: null, accountId: null }, 400, 'Spn.ChargeChoiceInvalid');
+    await expectError('POST', `/api/spn/orders/${short}/execute`, admin, { choice: 'AssociationPaysRest', reason: '  ', accountId: null }, 400, 'Spn.ChargeReasonRequired');
+    eq(status(short), '1', 'still Prepared');
+  });
+
+  await s.proof('15', 'the association choice needs its permission', async () => {
+    await expectError('POST', `/api/spn/orders/${short}/execute`, im, { choice: 'AssociationPaysRest', reason, accountId: null }, 403, 'Spn.ChargeAssociationNotPermitted');
+  });
+
+  await s.proof('16', 'posting at once needs Finance.Transactions.Submit', async () => {
+    await expectError('POST', `/api/spn/orders/${short}/execute`, im, { choice: 'Own', reason: null, accountId: cash }, 403, 'Spn.PostNotPermitted');
+    eq(charges(short), '0:0.00', 'no charge');
+  });
+
+  await s.proof('17', 'the association pays the rest and the expense is posted at once', async () => {
+    const r = await exec(short, admin, { choice: 'AssociationPaysRest', reason, accountId: cash });
+    eq(r.status, 204, `execute ${await r.text()}`);
+    eq(charges(short), '2:200.00', 'two charges (sponsor 50, association 150)');
+    eq(sql1(`select coalesce(sum("Amount"), 0)::numeric(18,2) from spn."OrderCharges" where "OrderId" = '${short}' and "PayerKind" = 2`), '150.00', 'association charge 150');
+    eq(docsFor(short), '1', 'one Finance document');
+    eq(docStatus(short), '3', 'posted at once (Approved)');
+    const doc = sql1(`select "Id" from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${short}'`);
+    eq(rows(doc), `1:4:2:50.00:${sp},2:5:1:200.00:-,3:8:2:150.00:-`, 'sponsor Spending 50, family Received 200, association ChargedForOther 150');
+    eq(sql1(`select count(*) from fin."PartyLedger" l join fin."PartyAccounts" a on a."Id" = l."ForPartyAccountId" where l."TransactionId" = '${doc}' and l."Kind" = 8 and a."PartyType" = 2`), '1', 'the association row names the family it paid for');
+    await new Promise((res) => setTimeout(res, 4000)); // the outbox delivers SponsorOrderExecuted: a no-op now
+    eq(docsFor(short), '1', 'still one document after the outbox');
+    assertParty('association pays the rest');
+  });
+
+  let fits;
+  await s.proof('18', 'an account that can\'t pay refuses the whole execute', async () => {
+    const n = await addNeed('حساب فارغ', 100);
+    await payIn(100);
+    fits = await orderFor(n);
+    const empty = await createAccount(fm, { nameAr: `KPROOF-PTY فارغ ${f.tag}`, fundId: GEN, opening: 0 });
+    await expectError('POST', `/api/spn/orders/${fits}/execute`, admin, { choice: 'Own', reason: null, accountId: empty }, 409, 'Finance.InsufficientBalance');
+    eq(status(fits), '1', 'still Prepared');
+    eq(charges(fits), '0:0.00', 'no charge');
+    eq(docsFor(fits), '0', 'no Finance document');
+    assertParty('short account');
+  });
+
+  await s.proof('19', 'a pocket cap limits the sponsorship pocket', async () => {
+    const party = sql1(`select "Id" from fin."PartyAccounts" where "PartyType" = 1 and "PartyId" = '${sponsorSupplier}'`) || fail('no sponsor account');
+    await api('PUT', `/api/finance/party-accounts/${party}/pockets/limit`, fm, { fundId: GEN, sponsorshipId: sp, spendLimit: 50 }, [204]);
+    await expectError('POST', `/api/spn/orders/${fits}/execute`, admin, { choice: 'Own', reason: null, accountId: null }, 409, 'Spn.PocketsInsufficient');
+    await api('PUT', `/api/finance/party-accounts/${party}/pockets/limit`, fm, { fundId: GEN, sponsorshipId: sp, spendLimit: null }, [204]);
+    eq(sql1(`select count(*) from fin."PartyPocketLimits" where "PartyAccountId" = '${party}' and "SponsorshipId" = '${sp}'`), '0', 'the cap is removed');
+    await api('POST', `/api/spn/orders/${fits}/execute`, admin, { choice: 'Own', reason: null, accountId: null }, [204]);
+    eq(charges(fits), '1:100.00', 'the order took his 100');
+    let st = '';
+    for (let i = 0; i < 20 && st === ''; i++) { st = docStatus(fits) ?? ''; if (st === '') await new Promise(r => setTimeout(r, 500)); }
+    eq(st, '1', 'no account picked: Finance gets a Draft (through the outbox)');
+  });
+
+  await s.proof('20', 'the association has nothing in the order\'s fund', async () => {
+    const start = today();
+    const supplierId = (await api('POST', '/api/suppliers', admin, {
+      nameAr: `KPROOF-كافل صندوق PTY ${f.tag}`, supplierType: 'DonorIndividual', phone: '0102' + String(Math.floor(Math.random() * 9e6) + 1e6),
+      email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF pty' }, [201])).id;
+    const sp2 = (await api('POST', '/api/spn/sponsorships', admin, {
+      type: 'Direct',
+      sponsorship: { nameAr: `KPROOF-كفالة صندوق PTY ${f.tag}`, fundId: null, createFund: true, targetFamilies: null, startDate: start, endDate: null, notes: null },
+      sponsor: { supplierId, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
+    }, [201])).id;
+    const fund = sql1(`select "FundId" from spn."Sponsorships" where "Id" = '${sp2}'`);
+    await waitFor(() => sql1(`select "Id" from fin."Funds" where "Id" = '${fund}'`), 'the sponsorship fund');
+    const n = (await api('POST', `/api/spn/families/${f.ids.beneficiary}/needs`, admin, {
+      need: { beneficiaryId: null, needLineId: null, titleAr: `KPROOF صندوق PTY ${f.tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
+        dueDate: start, endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null },
+      cost: { quantity: null, unitPrice: null, amount: 80 }, cashAlternative: null }, [201])).id;
+    await api('POST', `/api/spn/needs/${n}/submit`, admin, undefined, [200]);
+    await api('POST', `/api/spn/sponsorships/${sp2}/activate`, admin, undefined, [204]);
+    await api('POST', `/api/spn/sponsorships/${sp2}/assignments`, admin, { needId: n, memberId: null, fromDate: start }, [201]);
+    const member = (await api('GET', `/api/spn/sponsorships/${sp2}`, admin)).members[0].id;
+    // Confirmed but not posted: the SPN fund figures see 80, the party ledger sees nothing.
+    const pay = (await api('POST', `/api/spn/sponsorships/${sp2}/payments`, admin, { memberId: member, amount: 80, paidOn: start, reference: `KPROOF ${f.tag}`, notes: null }, [201])).id;
+    await api('POST', `/api/spn/payments/${pay}/confirm`, admin, undefined, [204]);
+    const list = await api('GET', `/api/spn/due?sponsorshipId=${sp2}`, admin);
+    const row = list.rows.find((r) => r.needId === n) ?? fail('no due row');
+    const o = (await api('POST', '/api/spn/orders', admin, { sponsorshipId: sp2, kind: 'Cash', rows: [{ assignmentId: row.assignmentId, day: row.day }],
+      notes: `KPROOF pty ${f.tag}` }, [201])).id;
+    await expectError('POST', `/api/spn/orders/${o}/execute`, admin, { choice: 'AssociationPaysRest', reason, accountId: null }, 409, 'Party.AssociationInsufficient');
+    eq(status(o), '1', 'still Prepared');
+    eq(charges(o), '0:0.00', 'no charge');
+    assertParty('association short');
+  });
+
+  await s.proof('21', 'a payment confirmed with an account is posted at once', async () => {
+    const pay = (await api('POST', `/api/spn/sponsorships/${sp}/payments`, admin, { memberId, amount: 70, paidOn: today(), reference: `KPROOF ${f.tag}`, notes: null }, [201])).id;
+    const opts = await api('GET', `/api/spn/payments/${pay}/post-options`, admin);
+    ok(opts.canPost === true && opts.accounts.some((a) => a.id === cash), 'the cash account is offered');
+    await expectError('POST', `/api/spn/payments/${pay}/confirm`, im, { accountId: cash }, 403, 'Spn.PostNotPermitted');
+    await api('POST', `/api/spn/payments/${pay}/confirm`, admin, { accountId: cash }, [204]);
+    eq(docStatus(pay), '3', 'posted at once (Approved)');
+    const doc = sql1(`select "Id" from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${pay}'`);
+    eq(rows(doc), `1:1:1:70.00:${sp}`, 'sponsor Payment In 70 in the sponsorship pocket');
+    await new Promise((res) => setTimeout(res, 4000));
+    eq(docsFor(pay), '1', 'still one document after the outbox');
+    assertParty('payment posted at once');
   });
 
   return s.results;

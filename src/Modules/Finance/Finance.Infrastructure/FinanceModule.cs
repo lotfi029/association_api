@@ -42,6 +42,11 @@ internal sealed class FinanceModule : IModule
 
         services.AddModuleCqrs<FinanceDbContext>(Assembly.Load("Finance.Application"));
 
+        // PTY phase 3 (decision 14): the second written synchronous contract after ADR-KV2-1 - SPN posts its own money
+        // document at once when the caller holds Finance.Transactions.Submit.
+        services.AddScoped(typeof(global::Finance.Contracts.Parties.ISponsorshipPosting),
+            Assembly.Load("Finance.Application").GetType("Finance.Application.Features.Parties.SponsorshipPosting", throwOnError: true)!);
+
         services.AddModuleIntegrationEvents<FinanceDbContext>(typeof(FinanceModule).Assembly);
 
         return services;

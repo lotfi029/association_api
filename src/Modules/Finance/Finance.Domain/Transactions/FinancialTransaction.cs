@@ -336,6 +336,25 @@ internal sealed class FinancialTransaction : Entity, IAuditable
 
     public bool IsSponsorshipDocument => SourceSponsorshipDocumentId is not null;
 
+    /// <summary>PTY decision 14: the sponsorship posts its own Draft at once - the account the user picked is set here
+    /// (Draft only), then the document goes through the normal submit + approval path.</summary>
+    public Result AssignAccount(Guid accountId)
+    {
+        Result draft = EnsureDraft();
+        if (draft.IsFailure)
+        {
+            return draft.Error;
+        }
+
+        if (accountId == Guid.Empty || Type is not (TransactionType.Income or TransactionType.Expense))
+        {
+            return DomainErrors.ValueInvalid;
+        }
+
+        AccountId = accountId;
+        return Result.Success();
+    }
+
     /// <summary>INT-2: the production line moved to another fund while this kitchen cost's expense is still a Draft - the
     /// expense follows it; the account (of the old fund) is cleared for the accountant to pick again.</summary>
     public Result MoveKitchenCostDraftToFund(Guid fundId, FundKind fundKind)

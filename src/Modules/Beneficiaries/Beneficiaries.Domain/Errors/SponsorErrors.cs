@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using SharedKernel;
 
 namespace Beneficiaries.Domain.Errors;
@@ -78,6 +78,20 @@ internal static class SponsorErrors
     public static readonly Error LineHeld = Error.Conflict("Spn.LineHeld", "Some rows are held: their sponsor has not paid and the pool cannot cover them.");
     public static readonly Error FundInsufficient = Error.Conflict("Spn.FundInsufficient", "The fund balance does not cover the order total.");
     public static readonly Error ChargeReasonRequired = Error.BadRequest("Spn.ChargeReasonRequired", "A reason is required when the association pays the rest of the order.");
+
+    public static readonly Error ChargeChoiceInvalid = Error.BadRequest("Spn.ChargeChoiceInvalid", "The choice must be Own or AssociationPaysRest.");
+
+    /// <summary>PTY decision 14: posting at once (an account picked) needs Finance.Transactions.Submit; without it the
+    /// action still finishes and Finance gets a Draft.</summary>
+    public static readonly Error PostNotPermitted = Error.Forbidden(
+        "Spn.PostNotPermitted", "Posting the money document at once needs Finance.Transactions.Submit.");
+
+    public static readonly Error ChargeAssociationNotPermitted = Error.Forbidden(
+        "Spn.ChargeAssociationNotPermitted", "Paying the rest from the association's money needs Beneficiaries.SponsorOrders.ChargeAssociation.");
+
+    /// <summary>PTY decision 12: the association's money in the order's fund does not cover the rest. Args = the rest, the money found.</summary>
+    public static Error AssociationInsufficient(decimal rest, decimal available) =>
+        Error.Conflict("Party.AssociationInsufficient", "The association's money in this fund does not cover the rest: {0} needed ({1} available).") with { Args = [rest.ToString("0.00", CultureInfo.InvariantCulture), available.ToString("0.00", CultureInfo.InvariantCulture)] };
 
     /// <summary>PTY: the sponsors' money in the order's fund (posted in Finance, net of orders still waiting there, within the
     /// pocket spending caps) does not cover the order. Args = the shortfall, the money found.</summary>

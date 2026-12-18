@@ -6,6 +6,8 @@ using BuildingBlocks.Web.Files;
 using BuildingBlocks.Web.Results;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Net.Http.Headers;
 using SharedKernel;
@@ -255,11 +257,19 @@ internal sealed class SpnEndpoints : IEndpoint
             .RequirePermission(record);
 
         // APPROVALS-REMOVED: a payment is confirmed in one action by whoever records payments.
-        spn.MapPost("/payments/{id:guid}/confirm", async (Guid id, ICommandHandler<DecideSpnPaymentCommand> h, CancellationToken ct) =>
-            NoContent(await h.HandleAsync(new DecideSpnPaymentCommand(id, true, null), ct)))
+        spn.MapPost("/payments/{id:guid}/confirm", async (
+                Guid id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SpnPostRequest? r,
+                ICommandHandler<DecideSpnPaymentCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new DecideSpnPaymentCommand(id, true, null) { AccountId = r?.AccountId }, ct)))
             .RequirePermission(record);
 
         ApprovalGone.Map(spn, "/payments/{id:guid}/decide", "POST /api/spn/payments/{id}/confirm");
+
+        // PTY decision 14: may the caller post the income at once, and to which accounts.
+        spn.MapGet("/payments/{id:guid}/post-options", async (
+                Guid id, IQueryHandler<GetSpnPaymentPostOptionsQuery, SpnPostOptions> h, CancellationToken ct) =>
+            Ok(await h.HandleAsync(new GetSpnPaymentPostOptionsQuery(id), ct)))
+            .RequirePermission(record);
 
         spn.MapPost("/payments/{id:guid}/cancel", async (Guid id, SpnReasonRequest r, ICommandHandler<CancelSpnPaymentCommand> h, CancellationToken ct) =>
             NoContent(await h.HandleAsync(new CancelSpnPaymentCommand(id, r.Reason), ct)))
@@ -303,8 +313,16 @@ internal sealed class SpnEndpoints : IEndpoint
 
         ApprovalGone.Map(spn, "/orders/{id:guid}/approve", "POST /api/spn/orders/{id}/execute");
 
-        spn.MapPost("/orders/{id:guid}/execute", async (Guid id, ICommandHandler<ExecuteSpnOrderCommand> h, CancellationToken ct) =>
-            NoContent(await h.HandleAsync(new ExecuteSpnOrderCommand(id), ct)))
+        // PTY phase 3: the execute window's preview - sponsors' money, the shortfall, the association, post-at-once accounts.
+        spn.MapGet("/orders/{id:guid}/execute-check", async (
+                Guid id, IQueryHandler<GetSpnOrderExecuteCheckQuery, SpnExecuteCheck> h, CancellationToken ct) =>
+            Ok(await h.HandleAsync(new GetSpnOrderExecuteCheckQuery(id), ct)))
+            .RequirePermission(prepare);
+
+        spn.MapPost("/orders/{id:guid}/execute", async (
+                Guid id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SpnExecuteRequest? r,
+                ICommandHandler<ExecuteSpnOrderCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new ExecuteSpnOrderCommand(id, r?.Choice, r?.Reason, r?.AccountId), ct)))
             .RequirePermission(prepare);
 
         spn.MapPost("/orders/{id:guid}/cancel", async (Guid id, SpnReasonRequest r, ICommandHandler<CancelSpnOrderCommand> h, CancellationToken ct) =>

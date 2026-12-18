@@ -1,4 +1,4 @@
-using Beneficiaries.Contracts;
+﻿using Beneficiaries.Contracts;
 using Beneficiaries.Domain.Errors;
 using Beneficiaries.Domain.Sponsorships;
 using Beneficiaries.Infrastructure;
@@ -9,6 +9,7 @@ using BuildingBlocks.Pagination;
 using BuildingBlocks.Persistence;
 using BuildingBlocks.Validation;
 using BuildingBlocks.Web.Files;
+using Finance.Contracts;
 using Finance.Contracts.Events;
 using Finance.Contracts.Funds;
 using Finance.Contracts.Parties;
@@ -265,11 +266,44 @@ internal sealed class CancelSpnOrderHandler(BeneficiariesDbContext db, ICurrentU
 /// the change executes the same way. Executes the order. Cash: under the fund key, the fund balance (received − spent) must cover the total.
 /// Goods: one Draft stock issue per (family, person, warehouse) is asked of Inventory (outbox, idempotent per group).</summary>
 internal sealed class ExecuteSpnOrderHandler(
-    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IPartyBalanceReader partyBalances)
+    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IPartyBalanceReader partyBalances,
+    ISponsorshipPosting posting)
     : ICommandHandler<ExecuteSpnOrderCommand>
 {
     public async Task<Result> HandleAsync(ExecuteSpnOrderCommand command, CancellationToken ct)
     {
+        // PTY decision 14: an account picked = post the expense at once, which needs Finance.Transactions.Submit.
+        if (command.AccountId is not null && !currentUser.HasPermission(FinancePermissions.Transactions.Submit))
+        {
+            return SponsorErrors.PostNotPermitted;
+        }
+
+        OrderChargeChoice choice;
+        switch (command.Choice?.Trim())
+        {
+            case null or "" or "Own":
+                choice = OrderChargeChoice.Own;
+                break;
+            case "AssociationPaysRest":
+                choice = OrderChargeChoice.AssociationPaysRest;
+                break;
+            default:
+                return SponsorErrors.ChargeChoiceInvalid;
+        }
+
+        if (choice == OrderChargeChoice.AssociationPaysRest)
+        {
+            if (!currentUser.HasPermission(BeneficiariesPermissions.SponsorOrders.ChargeAssociation))
+            {
+                return SponsorErrors.ChargeAssociationNotPermitted;
+            }
+
+            if (string.IsNullOrWhiteSpace(command.Reason))
+            {
+                return SponsorErrors.ChargeReasonRequired;
+            }
+        }
+
         await SpnRules.LockAsync(db, "DisbursementOrders", [command.Id], ct);
         DisbursementOrder? order = await db.DisbursementOrders.FirstOrDefaultAsync(o => o.Id == command.Id, ct);
         if (order is null)
@@ -302,13 +336,31 @@ internal sealed class ExecuteSpnOrderHandler(
             // PTY phase 2 (decisions 12-13): the money comes from the sponsors' pockets in this fund, never from the fund
             // as a whole. A shortfall is refused here; phase 3 lets the user have the association pay the rest.
             live = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id && l.IsLiveLine).ToListAsync(ct);
-            plan = await SpnCharges.PlanAsync(db, partyBalances, order, live, ct);
+            plan = await SpnCharges.PlanAsync(db, partyBalances, order, live, ct,
+                withAssociation: choice == OrderChargeChoice.AssociationPaysRest);
             if (plan.Shortfall > 0)
             {
-                return SponsorErrors.PocketsInsufficient(plan.Shortfall, plan.Available);
+                if (choice == OrderChargeChoice.Own)
+                {
+                    return SponsorErrors.PocketsInsufficient(plan.Shortfall, plan.Available);
+                }
+
+                // PTY phase 3 (decision 12): only the association's money in this same fund may pay the rest.
+                if (plan.AssociationAccountId is null || plan.Shortfall > plan.AssociationAvailable)
+                {
+                    return SponsorErrors.AssociationInsufficient(plan.Shortfall, plan.AssociationAvailable);
+                }
+            }
+            else
+            {
+                choice = OrderChargeChoice.Own;
             }
 
-            balance = plan.Available;
+            balance = plan.Available + (choice == OrderChargeChoice.AssociationPaysRest ? plan.AssociationAvailable : 0);
+        }
+        else
+        {
+            choice = OrderChargeChoice.Own;
         }
 
         if (order.Kind == OrderKind.Goods)
@@ -328,7 +380,8 @@ internal sealed class ExecuteSpnOrderHandler(
             }
         }
 
-        Result executed = order.Execute(employee, balance, now);
+        Result executed = order.Execute(employee, balance, choice,
+            choice == OrderChargeChoice.AssociationPaysRest ? command.Reason : null, now);
         if (executed.IsFailure)
         {
             return executed;
@@ -354,18 +407,47 @@ internal sealed class ExecuteSpnOrderHandler(
                 charges.Add(new SponsorOrderCharge(line.Id, draw.SupplierId, draw.SponsorshipId, added.Amount));
             }
 
+            if (choice == OrderChargeChoice.AssociationPaysRest)
+            {
+                foreach ((Guid lineId, decimal rest) in plan.Uncovered.OrderBy(u => u.Key))
+                {
+                    OrderLine line = lineById[lineId];
+                    Result<OrderCharge> charge = OrderCharge.Create(order.Id, line.Id, OrderPayerKind.Association, null,
+                        plan.AssociationAccountId!.Value, order.FundId, null, rest, line.FamilyId, line.RecipientSupplierId);
+                    if (charge.IsFailure)
+                    {
+                        return charge.Error;
+                    }
+
+                    OrderCharge added = charge.Value!;
+                    db.OrderCharges.Add(added);
+                    charges.Add(new SponsorOrderCharge(line.Id, null, null, added.Amount));
+                }
+            }
+
             List<SponsorOrderPayee> payees = [.. live.Where(l => l.FamilyId is not null && l.Amount > 0)
                 .Select(l => new SponsorOrderPayee(l.Id, l.FamilyId!.Value, l.Amount))];
             List<Guid?> families = [.. live.Select(l => l.FamilyId).Distinct()];
             List<Guid?> recipients = [.. live.Select(l => l.RecipientSupplierId).Distinct()];
             string sponsorshipNumber = await db.Sponsorships.Where(s => s.Id == order.SponsorshipId).Select(s => s.Number).FirstAsync(ct);
-            db.Outbox().Enqueue(new SponsorOrderExecuted(Guid.CreateVersion7(), timeProvider.GetUtcNow(), order.Id, order.Number,
+            var executedEvent = new SponsorOrderExecuted(Guid.CreateVersion7(), timeProvider.GetUtcNow(), order.Id, order.Number,
                 order.SponsorshipId, sponsorshipNumber, order.FundId, order.Total, OrganizationCalendar.Today(timeProvider),
                 families.Count == 1 ? families[0] : null, recipients.Count == 1 ? recipients[0] : null, live.Count)
             {
                 Charges = charges,
                 Payees = payees,
-            });
+            };
+            if (command.AccountId is { } accountId)
+            {
+                // Decision 14: posted in this same transaction - a refusal (short account, wrong fund) fails the whole execute.
+                Result<Guid> posted = await posting.PostOrderAsync(db, executedEvent, accountId, employee, ct);
+                if (posted.IsFailure)
+                {
+                    return posted.Error;
+                }
+            }
+
+            db.Outbox().Enqueue(executedEvent);
         }
 
         SpnRules.Record(db, SpnSubject.Order, order.Id, order.SponsorshipId, null, "executed", $"نُفّذ أمر الصرف {order.Number}", employee, timeProvider);

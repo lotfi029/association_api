@@ -1,4 +1,4 @@
-using SharedKernel;
+﻿using SharedKernel;
 
 namespace Finance.Domain.Errors;
 
@@ -19,6 +19,15 @@ internal static class TransactionErrors
     /// Kitchen fund - the amount is changed in the kitchen.</summary>
     public static readonly Error SponsorshipDocumentLocked = Error.Conflict(
         "Finance.SponsorshipDocumentLocked", "This document records a sponsorship payment or order: its amount and fund come from the sponsorship.");
+
+    /// <summary>PTY decision 14: a sponsorship document flagged for review (a capped amount, an inactive fund or category)
+    /// is never posted at once - the accountant reviews it in Finance.</summary>
+    public static readonly Error SponsorshipNeedsReview = Error.Conflict(
+        "Finance.SponsorshipNeedsReview", "This sponsorship document needs review in Finance before it can be posted.");
+
+    /// <summary>PTY decision 14: the account picked to post a sponsorship document belongs to another fund.</summary>
+    public static readonly Error SponsorshipAccountFund = Error.Conflict(
+        "Finance.SponsorshipAccountFund", "The account picked is not in the sponsorship's fund.");
 
     public static readonly Error KitchenCostLocked = Error.Conflict(
         "Finance.KitchenCostLocked", "This expense pays a kitchen cost: its amount, kitchen and season come from the kitchen, and it stays on the Kitchen fund.");

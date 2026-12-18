@@ -3475,4 +3475,19 @@
   <data name="Spn.PocketsInsufficient" xml:space="preserve">
     <value>أموال الكفلاء في هذا الصندوق لا تغطي الأمر: ينقص {0} (المتاح {1}).</value>
   </data>
+  <data name="Spn.ChargeChoiceInvalid" xml:space="preserve">
+    <value>اختيار الدفع غير صحيح.</value>
+  </data>
+  <data name="Spn.ChargeAssociationNotPermitted" xml:space="preserve">
+    <value>ليست لديك صلاحية دفع الباقي من مال الجمعية.</value>
+  </data>
+  <data name="Spn.PostNotPermitted" xml:space="preserve">
+    <value>ترحيل المستند المالي فورًا يحتاج صلاحية ترحيل المعاملات.</value>
+  </data>
+  <data name="Finance.SponsorshipNeedsReview" xml:space="preserve">
+    <value>مستند الكفالة يحتاج مراجعة في المالية قبل ترحيله.</value>
+  </data>
+  <data name="Finance.SponsorshipAccountFund" xml:space="preserve">
+    <value>الحساب المختار ليس في صندوق الكفالة.</value>
+  </data>
 </root>

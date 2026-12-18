@@ -9,7 +9,7 @@ namespace Finance.Infrastructure.Access;
 /// <see cref="FinancePermissions.Assets.Depreciate"/>. The catalog goes from 184 to 200.</summary>
 internal sealed class FinancePermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 32;
+    public int ExpectedCount => 33;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -55,6 +55,8 @@ internal sealed class FinancePermissionSource : IPermissionSource
 
         Def(FinancePermissions.Payroll.View, "Payroll", "View", "عرض ترحيل الرواتب"),
         Def(FinancePermissions.Payroll.Post, "Payroll", "Post", "ترحيل الرواتب", impliedBy: FinancePermissions.Payroll.View),
+
+        Def(FinancePermissions.PartyAccounts.Move, "PartyAccounts", "Move", "نقل بين جيوب الكفيل", isDangerous: true, impliedBy: FinancePermissions.Transactions.View),
     ];
 
     private static PermissionDefinition Def(

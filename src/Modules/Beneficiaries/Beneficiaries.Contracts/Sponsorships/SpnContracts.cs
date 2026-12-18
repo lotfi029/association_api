@@ -79,6 +79,12 @@ public sealed record ReturnSpnNeedCommand(Guid Id, string Reason) : ICommand;
 
 public sealed record SpnReasonRequest(string Reason);
 
+/// <summary>PTY: the optional body of «تنفيذ» - the charge choice, its reason, and an account to post the expense at once.</summary>
+public sealed record SpnExecuteRequest(string? Choice, string? Reason, Guid? AccountId);
+
+/// <summary>PTY decision 14: the optional body of «تأكيد» a payment - an account to post the income at once.</summary>
+public sealed record SpnPostRequest(Guid? AccountId);
+
 public sealed record SpnEndRequest(DateOnly On, string Reason);
 
 public sealed record EndSpnNeedCommand(Guid Id, DateOnly On, string Reason) : ICommand;
@@ -205,7 +211,11 @@ public sealed record SpnPaymentRequest(Guid MemberId, decimal Amount, DateOnly P
 public sealed record RecordSpnPaymentCommand(Guid SponsorshipId, Guid MemberId, decimal Amount, DateOnly PaidOn, string? Reference, string? Notes)
     : ICommand<Guid>;
 
-public sealed record DecideSpnPaymentCommand(Guid Id, bool Approve, string? Note) : ICommand;
+/// <summary>PTY decision 14: <see cref="AccountId"/> posts the income at once from that account (Finance.Transactions.Submit).</summary>
+public sealed record DecideSpnPaymentCommand(Guid Id, bool Approve, string? Note) : ICommand
+{
+    public Guid? AccountId { get; init; }
+}
 
 public sealed record CancelSpnPaymentCommand(Guid Id, string Reason) : ICommand;
 
@@ -269,7 +279,10 @@ public sealed record SpnDuePick(Guid AssignmentId, DateOnly Day);
 
 public sealed record CreateSpnOrderCommand(Guid SponsorshipId, string Kind, IReadOnlyList<SpnDuePick> Rows, string? Notes) : ICommand<Guid>;
 
-public sealed record ExecuteSpnOrderCommand(Guid Id) : ICommand;
+/// <summary>PTY phase 3: <paramref name="Choice"/> "Own" (default) or "AssociationPaysRest" (decision 12: the association's money
+/// in the same fund pays what the sponsors' money can't, with a reason); <paramref name="AccountId"/> (decision 14) posts the cash
+/// expense at once from that account when the caller holds Finance.Transactions.Submit.</summary>
+public sealed record ExecuteSpnOrderCommand(Guid Id, string? Choice = null, string? Reason = null, Guid? AccountId = null) : ICommand;
 
 public sealed record CancelSpnOrderCommand(Guid Id, string Reason) : ICommand;
 
@@ -423,3 +436,23 @@ public sealed record SpnSponsorFacets(int Total, IReadOnlyDictionary<string, IRe
 public sealed record GetSpnSponsorFacetsQuery(GetSpnSponsorListQuery Filter) : IQuery<SpnSponsorFacets>;
 
 public sealed record GetSpnSponsorQuery(Guid SupplierId) : IQuery<SpnSponsorListItem>;
+
+/// <summary>PTY decision 14: an account a sponsorship document can be posted to at once (Finance's own list, copied - no
+/// Contracts project references another's). <see cref="Available"/> = balance − what waiting expenses already hold.</summary>
+public sealed record SpnPostAccount(Guid Id, string Number, string NameAr, decimal Balance, decimal Available);
+
+/// <summary>PTY phase 3: what the execute window needs before the user executes a cash order. A goods order answers zeros.
+/// <see cref="SponsorsAvailable"/> = what the paying sponsors' pockets can give (caps applied); <see cref="Shortfall"/> =
+/// what no sponsor can pay; <see cref="AssociationAvailable"/> = the association's usable money in the order's fund
+/// (decision 12: the only money that may pay the rest, when the user chooses it). <see cref="Accounts"/> is empty unless
+/// <see cref="CanPost"/>.</summary>
+public sealed record SpnExecuteCheck(
+    decimal Total, decimal SponsorsAvailable, decimal Shortfall, decimal AssociationAvailable,
+    bool CanChargeAssociation, bool CanPost, IReadOnlyList<SpnPostAccount> Accounts);
+
+public sealed record GetSpnOrderExecuteCheckQuery(Guid Id) : IQuery<SpnExecuteCheck>;
+
+/// <summary>PTY decision 14: whether the caller may post a payment's income at once, and to which accounts.</summary>
+public sealed record SpnPostOptions(bool CanPost, IReadOnlyList<SpnPostAccount> Accounts);
+
+public sealed record GetSpnPaymentPostOptionsQuery(Guid Id) : IQuery<SpnPostOptions>;

@@ -24,6 +24,12 @@ internal sealed record SpnDraw(Guid OrderLineId, Guid SupplierId, Guid AccountId
 internal sealed record SpnChargePlan(IReadOnlyList<SpnDraw> Draws, IReadOnlyDictionary<Guid, decimal> Uncovered, decimal Available)
 {
     public decimal Shortfall => Uncovered.Values.Sum();
+
+    /// <summary>PTY phase 3: the association's account (null while not opened), read only when the caller asked for it.</summary>
+    public Guid? AssociationAccountId { get; init; }
+
+    /// <summary>PTY phase 3: what the association can pay in the order's fund now (posted − held, never below 0).</summary>
+    public decimal AssociationAvailable { get; init; }
 }
 
 /// <summary>
@@ -163,9 +169,11 @@ internal static class SpnChargeAllocator
 /// </summary>
 internal static class SpnCharges
 {
+    /// <param name="withAssociation">PTY phase 3 (decision 12): also lock and read the association's money in the order's
+    /// fund - its pocket key joins the same sorted set, so it is never taken out of order.</param>
     public static async Task<SpnChargePlan> PlanAsync(
         BeneficiariesDbContext db, IPartyBalanceReader reader, DisbursementOrder order, IReadOnlyList<OrderLine> cashLines,
-        CancellationToken ct)
+        CancellationToken ct, bool withAssociation = false)
     {
         List<SponsorshipMember> members = await db.SponsorshipMembers.AsNoTracking()
             .Where(m => m.SponsorshipId == order.SponsorshipId).ToListAsync(ct);
@@ -191,15 +199,24 @@ internal static class SpnCharges
             suppliers.UnionWith(poolPayers);
         }
 
+        Guid? association = withAssociation ? await reader.GetAssociationAccountIdAsync(ct) : null;
         if (lines.Count == 0 || suppliers.Count == 0)
         {
-            return SpnChargeAllocator.Allocate(lines, [], poolPayers);
+            SpnChargePlan bare = SpnChargeAllocator.Allocate(lines, [], poolPayers);
+            return association is Guid only && lines.Count > 0
+                ? bare with
+                {
+                    AssociationAccountId = only,
+                    AssociationAvailable = await AssociationAvailableAsync(db, reader, order.FundId, only, lockFirst: true, ct),
+                }
+                : bare with { AssociationAccountId = association };
         }
 
         IReadOnlyList<SponsorPartyAccount> accounts = await reader.GetSponsorAccountsAsync([.. suppliers], ct);
         var accountOf = accounts.ToDictionary(a => a.SupplierId, a => a.AccountId);
         List<Guid> accountIds = [.. accountOf.Values];
-        await AdvisoryLock.AcquireXactAsync(db, accountIds.Select(a => PartyLocks.PocketKey(a, order.FundId)), ct);
+        List<Guid> locked = association is Guid a0 ? [.. accountIds, a0] : accountIds;
+        await LockAsync(db, locked.Distinct().Select(a => PartyLocks.PocketKey(a, order.FundId)), ct);
 
         Dictionary<(Guid AccountId, Guid? SponsorshipId), decimal> held = await HeldAsync(db, reader, order.FundId, accountIds, ct);
         IReadOnlyList<PartyPocketBalance> pockets = accountIds.Count == 0 ? [] : await reader.GetPocketsAsync(order.FundId, accountIds, ct);
@@ -232,8 +249,34 @@ internal static class SpnCharges
             payers.Add(new SpnPayer(supplier, mine, cap));
         }
 
-        return SpnChargeAllocator.Allocate(lines, payers, poolPayers);
+        SpnChargePlan plan = SpnChargeAllocator.Allocate(lines, payers, poolPayers);
+        return association is Guid assoc
+            ? plan with
+            {
+                AssociationAccountId = assoc,
+                AssociationAvailable = await AssociationAvailableAsync(db, reader, order.FundId, assoc, lockFirst: false, ct),
+            }
+            : plan;
     }
+
+    /// <summary>PTY phase 3: the association's usable money in one fund = its posted pockets − what earlier orders it paid
+    /// still hold (their expense not posted yet).</summary>
+    private static async Task<decimal> AssociationAvailableAsync(
+        BeneficiariesDbContext db, IPartyBalanceReader reader, Guid fundId, Guid account, bool lockFirst, CancellationToken ct)
+    {
+        if (lockFirst)
+        {
+            await LockAsync(db, [PartyLocks.PocketKey(account, fundId)], ct);
+        }
+
+        Dictionary<(Guid AccountId, Guid? SponsorshipId), decimal> held = await HeldAsync(db, reader, fundId, [account], ct);
+        IReadOnlyList<PartyPocketBalance> pockets = await reader.GetPocketsAsync(fundId, [account], ct);
+        return Math.Max(0, pockets.Sum(p => p.Posted) - held.Values.Sum());
+    }
+
+    /// <summary>The pocket keys - only inside a transaction (a command); a read (the execute check) has none and takes no lock.</summary>
+    private static Task LockAsync(BeneficiariesDbContext db, IEnumerable<long> keys, CancellationToken ct) =>
+        db.Database.CurrentTransaction is null ? Task.CompletedTask : AdvisoryLock.AcquireXactAsync(db, keys, ct);
 
     /// <summary>What earlier executed orders still hold in each pocket: their charges while the order's Finance expense is not
     /// posted yet (no document, or waiting). A posted expense already took the money in the ledger; a rejected, cancelled or

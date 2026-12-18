@@ -3463,4 +3463,19 @@
   <data name="Spn.PocketsInsufficient" xml:space="preserve">
     <value>The sponsors' money does not cover the order: {0} short ({1} available).</value>
   </data>
+  <data name="Spn.ChargeChoiceInvalid" xml:space="preserve">
+    <value>The payment choice is not valid.</value>
+  </data>
+  <data name="Spn.ChargeAssociationNotPermitted" xml:space="preserve">
+    <value>You may not have the association pay the rest.</value>
+  </data>
+  <data name="Spn.PostNotPermitted" xml:space="preserve">
+    <value>Posting the money document at once needs the post-transactions permission.</value>
+  </data>
+  <data name="Finance.SponsorshipNeedsReview" xml:space="preserve">
+    <value>The sponsorship document needs review in Finance before it is posted.</value>
+  </data>
+  <data name="Finance.SponsorshipAccountFund" xml:space="preserve">
+    <value>The chosen account is not in the sponsorship's fund.</value>
+  </data>
 </root>

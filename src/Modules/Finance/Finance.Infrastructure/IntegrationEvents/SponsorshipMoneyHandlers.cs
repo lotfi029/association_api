@@ -27,14 +27,15 @@ namespace Finance.Infrastructure.IntegrationEvents;
 internal static class SponsorshipMoney
 {
 #pragma warning disable AMS0002 // system-authored reaction to a Beneficiaries event - see class doc comment
-    public static async Task RecordAsync(
+    public static async Task<FinancialTransaction?> RecordAsync(
         FinanceDbContext db, TransactionType type, Guid sourceId, Guid fundId, decimal amount, DateOnly date,
         Guid? supplierId, Guid? familyId, string reference, string notes, string? extraReason, CancellationToken ct,
         Guid? sponsorshipId = null, IReadOnlyList<SponsorOrderCharge>? charges = null, IReadOnlyList<SponsorOrderPayee>? payees = null)
     {
-        if (await db.FinancialTransactions.AnyAsync(t => t.SourceSponsorshipDocumentId == sourceId, ct))
+        FinancialTransaction? existing = await db.FinancialTransactions.FirstOrDefaultAsync(t => t.SourceSponsorshipDocumentId == sourceId, ct);
+        if (existing is not null)
         {
-            return;
+            return existing;
         }
 
         List<string> reasons = [];
@@ -46,7 +47,7 @@ internal static class SponsorshipMoney
             if (fund is null)
             {
                 // The General fund is seeded on every boot (FinanceSeeder); nothing to record against without one.
-                return;
+                return null;
             }
         }
 
@@ -74,7 +75,7 @@ internal static class SponsorshipMoney
 
         if (amount <= 0)
         {
-            return;
+            return null;
         }
 
         string number = type == TransactionType.Income
@@ -125,17 +126,29 @@ internal static class SponsorshipMoney
         }
 
         await db.SaveChangesAsync(ct);
+        return doc;
     }
 #pragma warning restore AMS0002
+
+    /// <summary>The Draft income of a confirmed sponsor payment (or the one already recorded for it).</summary>
+    public static Task<FinancialTransaction?> ForPaymentAsync(FinanceDbContext db, SponsorPaymentConfirmed e, CancellationToken ct) =>
+        RecordAsync(
+            db, TransactionType.Income, e.PaymentId, e.FundId, e.Amount, e.PaidOn, e.SponsorSupplierId, null,
+            e.PaymentNumber, $"دفعة كفالة {e.PaymentNumber} - {e.SponsorshipNumber}", null, ct, e.SponsorshipId);
+
+    /// <summary>The Draft expense of an executed cash order (or the one already recorded for it).</summary>
+    public static Task<FinancialTransaction?> ForOrderAsync(FinanceDbContext db, SponsorOrderExecuted e, CancellationToken ct) =>
+        RecordAsync(
+            db, TransactionType.Expense, e.OrderId, e.FundId, e.Total, e.Date, e.PayeeSupplierId, e.PayeeFamilyId,
+            e.OrderNumber,
+            $"صرف كفالة {e.OrderNumber} - {e.SponsorshipNumber} ({e.LineCount.ToString(CultureInfo.InvariantCulture)} بند)",
+            null, ct, e.SponsorshipId, e.Charges, e.Payees);
 }
 
 /// <summary>INT-1: a sponsor payment was confirmed («تأكيد») - a Draft income on the sponsorship's fund. See <see cref="SponsorshipMoney"/>.</summary>
 internal sealed class SponsorPaymentConfirmedHandler(FinanceDbContext db) : IIntegrationEventHandler<SponsorPaymentConfirmed>
 {
-    public Task HandleAsync(SponsorPaymentConfirmed @event, CancellationToken ct) =>
-        SponsorshipMoney.RecordAsync(
-            db, TransactionType.Income, @event.PaymentId, @event.FundId, @event.Amount, @event.PaidOn, @event.SponsorSupplierId, null,
-            @event.PaymentNumber, $"دفعة كفالة {@event.PaymentNumber} - {@event.SponsorshipNumber}", null, ct, @event.SponsorshipId);
+    public Task HandleAsync(SponsorPaymentConfirmed @event, CancellationToken ct) => SponsorshipMoney.ForPaymentAsync(db, @event, ct);
 }
 
 /// <summary>INT-1: a sponsorship's cash order was executed («تنفيذ») - a Draft expense on the sponsorship's fund. One payee is
@@ -143,10 +156,5 @@ internal sealed class SponsorPaymentConfirmedHandler(FinanceDbContext db) : IInt
 /// <see cref="SponsorshipMoney"/>.</summary>
 internal sealed class SponsorOrderExecutedHandler(FinanceDbContext db) : IIntegrationEventHandler<SponsorOrderExecuted>
 {
-    public Task HandleAsync(SponsorOrderExecuted @event, CancellationToken ct) =>
-        SponsorshipMoney.RecordAsync(
-            db, TransactionType.Expense, @event.OrderId, @event.FundId, @event.Total, @event.Date, @event.PayeeSupplierId, @event.PayeeFamilyId,
-            @event.OrderNumber,
-            $"صرف كفالة {@event.OrderNumber} - {@event.SponsorshipNumber} ({@event.LineCount.ToString(CultureInfo.InvariantCulture)} بند)",
-            null, ct, @event.SponsorshipId, @event.Charges, @event.Payees);
+    public Task HandleAsync(SponsorOrderExecuted @event, CancellationToken ct) => SponsorshipMoney.ForOrderAsync(db, @event, ct);
 }

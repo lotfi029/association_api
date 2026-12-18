@@ -1,4 +1,4 @@
-using Beneficiaries.Contracts;
+﻿using Beneficiaries.Contracts;
 using Beneficiaries.Domain.Errors;
 using Beneficiaries.Domain.Sponsorships;
 using Beneficiaries.Infrastructure;
@@ -8,8 +8,10 @@ using BuildingBlocks.Outbox;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Persistence;
 using BuildingBlocks.Validation;
+using Finance.Contracts;
 using Finance.Contracts.Events;
 using Finance.Contracts.Funds;
+using Finance.Contracts.Parties;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -117,11 +119,18 @@ internal sealed class RecordSpnPaymentHandler(BeneficiariesDbContext db, ICurren
 }
 
 /// <summary>APPROVALS-REMOVED: «تأكيد» a Pending payment in one action (SponsorPayments.Record). Approved = in the fund balance.</summary>
-internal sealed class DecideSpnPaymentHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class DecideSpnPaymentHandler(
+    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, ISponsorshipPosting posting)
     : ICommandHandler<DecideSpnPaymentCommand>
 {
     public async Task<Result> HandleAsync(DecideSpnPaymentCommand command, CancellationToken ct)
     {
+        // PTY decision 14: an account picked = post the income at once, which needs Finance.Transactions.Submit.
+        if (command.Approve && command.AccountId is not null && !currentUser.HasPermission(FinancePermissions.Transactions.Submit))
+        {
+            return SponsorErrors.PostNotPermitted;
+        }
+
         await SpnRules.LockAsync(db, "SponsorPayments", [command.Id], ct);
         SponsorPayment? payment = await db.SponsorPayments.FirstOrDefaultAsync(p => p.Id == command.Id, ct);
         if (payment is null)
@@ -148,9 +157,20 @@ internal sealed class DecideSpnPaymentHandler(BeneficiariesDbContext db, ICurren
             // INT-1: the confirmed money reaches Finance as a Draft income (account chosen there).
             string sponsorshipNumber = await db.Sponsorships.Where(s => s.Id == payment.SponsorshipId)
                 .Select(s => s.Number).FirstAsync(ct);
-            db.Outbox().Enqueue(new SponsorPaymentConfirmed(Guid.CreateVersion7(), timeProvider.GetUtcNow(), payment.Id,
+            var confirmed = new SponsorPaymentConfirmed(Guid.CreateVersion7(), timeProvider.GetUtcNow(), payment.Id,
                 payment.Number, payment.SponsorshipId, sponsorshipNumber, payment.FundId, payment.SupplierId, payment.Amount,
-                payment.PaidOn, payment.Reference));
+                payment.PaidOn, payment.Reference);
+            if (command.AccountId is { } accountId)
+            {
+                // Decision 14: posted in this same transaction - a refusal fails the whole confirm.
+                Result<Guid> posted = await posting.PostPaymentAsync(db, confirmed, accountId, employee, ct);
+                if (posted.IsFailure)
+                {
+                    return posted.Error;
+                }
+            }
+
+            db.Outbox().Enqueue(confirmed);
         }
 
         await db.SaveChangesAsync(ct);
