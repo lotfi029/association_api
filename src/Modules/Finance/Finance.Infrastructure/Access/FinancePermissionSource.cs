@@ -3,13 +3,13 @@ using Finance.Contracts;
 
 namespace Finance.Infrastructure.Access;
 
-/// <summary>Declares the 32 Finance permissions (APPROVALS-REMOVED: no Approve permission) (plan §4 + rev. 2 §4), <c>Module: "Finance"</c> throughout. Every non-View
-/// action is <c>ImpliedBy</c> its group's View. Dangerous: <see cref="FinancePermissions.Funds.AllFunds"/>, and rev. 2's
-/// <see cref="FinancePermissions.Loans.WriteOff"/>, <see cref="FinancePermissions.Entries.Free"/>,
-/// <see cref="FinancePermissions.Assets.Depreciate"/>. The catalog goes from 184 to 200.</summary>
+/// <summary>Declares the 27 Finance permissions (APPROVALS-REMOVED: no Approve permission; RAP 2026-12: no Assets or Payroll
+/// group, -6) (plan §4 + rev. 2 §4), <c>Module: "Finance"</c> throughout. Every non-View action is <c>ImpliedBy</c> its
+/// group's View. Dangerous: <see cref="FinancePermissions.Funds.AllFunds"/>, and rev. 2's
+/// <see cref="FinancePermissions.Loans.WriteOff"/> and <see cref="FinancePermissions.Entries.Free"/>.</summary>
 internal sealed class FinancePermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 33;
+    public int ExpectedCount => 27;
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -47,14 +47,6 @@ internal sealed class FinancePermissionSource : IPermissionSource
         Def(FinancePermissions.Entries.View, "Entries", "View", "عرض التسويات البسيطة"),
         Def(FinancePermissions.Entries.Create, "Entries", "Create", "تسجيل التسويات البسيطة وترحيلها", impliedBy: FinancePermissions.Entries.View),
         Def(FinancePermissions.Entries.Free, "Entries", "Free", "الإعفاء والتسوية الحرة", isDangerous: true, impliedBy: FinancePermissions.Entries.View),
-
-        Def(FinancePermissions.Assets.View, "Assets", "View", "عرض الأصول الثابتة"),
-        Def(FinancePermissions.Assets.Manage, "Assets", "Manage", "إدارة الأصول الثابتة", impliedBy: FinancePermissions.Assets.View),
-        Def(FinancePermissions.Assets.Dispose, "Assets", "Dispose", "استبعاد أصل", impliedBy: FinancePermissions.Assets.View),
-        Def(FinancePermissions.Assets.Depreciate, "Assets", "Depreciate", "تشغيل نقص القيمة الشهري", isDangerous: true, impliedBy: FinancePermissions.Assets.View),
-
-        Def(FinancePermissions.Payroll.View, "Payroll", "View", "عرض ترحيل الرواتب"),
-        Def(FinancePermissions.Payroll.Post, "Payroll", "Post", "ترحيل الرواتب", impliedBy: FinancePermissions.Payroll.View),
 
         Def(FinancePermissions.PartyAccounts.Move, "PartyAccounts", "Move", "نقل بين جيوب الكفيل", isDangerous: true, impliedBy: FinancePermissions.Transactions.View),
     ];

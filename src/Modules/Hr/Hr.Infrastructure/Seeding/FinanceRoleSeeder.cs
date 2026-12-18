@@ -305,7 +305,10 @@ internal static class FinanceRoleSeeder
     ];
 
     /// <summary>Rev. 2 §4: the 16 new permissions (FinanceManager's V2 grant). Bare strings, the same documented exception
-    /// as <see cref="AccountantPermissions"/>.</summary>
+    /// as <see cref="AccountantPermissions"/>. RAP (2026-12): the 6 Assets / Payroll names left the registry, so they leave
+    /// this list too - it only runs on a fresh database (an existing one holds <c>Seed.FinanceRolesV2</c>, and
+    /// <c>Seed.AssetsPayrollCleanupV1</c> removes the names there), and <see cref="RoleClaimSeeder.SeedRoleAsync"/> throws on
+    /// a name the registry does not declare.</summary>
     private static IEnumerable<string> RevisionTwoPermissions() =>
     [
         "Finance.Loans.View",
@@ -316,15 +319,10 @@ internal static class FinanceRoleSeeder
         "Finance.Entries.View",
         "Finance.Entries.Create",
         "Finance.Entries.Free",
-        "Finance.Assets.View",
-        "Finance.Assets.Manage",
-        "Finance.Assets.Dispose",
-        "Finance.Assets.Depreciate",
-        "Finance.Payroll.View",
-        "Finance.Payroll.Post",
     ];
 
-    /// <summary>Rev. 2 §4: Accountant 17 + 8 = 25. No approve, write-off, free entry, dispose, depreciate or post.</summary>
+    /// <summary>Rev. 2 §4: Accountant 17 + 8 = 25. No approve, write-off, free entry, dispose, depreciate or post. RAP
+    /// (2026-12): Assets View/Manage and Payroll View left with fixed assets and payroll (fresh databases only, as above).</summary>
     private static IEnumerable<string> AccountantRevisionTwoPermissions() =>
     [
         "Finance.Loans.View",
@@ -332,9 +330,6 @@ internal static class FinanceRoleSeeder
         "Finance.Loans.Collect",
         "Finance.Entries.View",
         "Finance.Entries.Create",
-        "Finance.Assets.View",
-        "Finance.Assets.Manage",
-        "Finance.Payroll.View",
     ];
 
     /// <summary>Rev. 2 (D-R2-17): «مسؤول القروض» - 3.</summary>
