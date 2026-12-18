@@ -71,6 +71,10 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     /// <summary>Rev. 2: a loan payout (Expense) or collection (Income), and the reversal of one.</summary>
     public Guid? LoanId { get; private set; }
 
+    /// <summary>PTY: the pocket move a cross-fund transfer belongs to - its party rows are the move's, never the
+    /// Association's.</summary>
+    public Guid? PartyMoveId { get; private set; }
+
     /// <summary>Rev. 2: the WeOwe / OwedToUs simple entry this expense pays or this income collects.</summary>
     public Guid? SettlesEntryId { get; private set; }
 
@@ -331,6 +335,25 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     }
 
     public bool IsSponsorshipDocument => SourceSponsorshipDocumentId is not null;
+
+    /// <summary>PTY decision 14: the sponsorship posts its own Draft at once - the account the user picked is set here
+    /// (Draft only), then the document goes through the normal submit + approval path.</summary>
+    public Result AssignAccount(Guid accountId)
+    {
+        Result draft = EnsureDraft();
+        if (draft.IsFailure)
+        {
+            return draft.Error;
+        }
+
+        if (accountId == Guid.Empty || Type is not (TransactionType.Income or TransactionType.Expense))
+        {
+            return DomainErrors.ValueInvalid;
+        }
+
+        AccountId = accountId;
+        return Result.Success();
+    }
 
     /// <summary>INT-2: the production line moved to another fund while this kitchen cost's expense is still a Draft - the
     /// expense follows it; the account (of the old fund) is cleared for the accountant to pick again.</summary>
@@ -615,6 +638,29 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         AttachmentFileName = null;
         AttachmentContentType = null;
 
+        return Result.Success();
+    }
+
+    /// <summary>PTY phase 4: marks a Draft transfer as one pocket move (its party rows carry the move id).</summary>
+    public Result SetPartyMove(Guid moveId)
+    {
+        if (moveId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        if (Type != TransactionType.Transfer)
+        {
+            return DomainErrors.ValueInvalid;
+        }
+
+        Result draft = EnsureDraft();
+        if (draft.IsFailure)
+        {
+            return draft;
+        }
+
+        PartyMoveId = moveId;
         return Result.Success();
     }
 

@@ -388,3 +388,10 @@ docs/kx-baseline/
 
 # KV2 (K0 onward): pg_dump -n kit of the dev database before KV2Reset - local only
 docs/kv2-baseline/*.dump
+
+# 2026-12-18 clean-up: proof screenshots and scratch diffs never go in git (old ones are in git history;
+# plans and reviews moved to lotfi029/association_docs history/api/).
+docs/proof-shots/
+docs/*.diff
+docs/*-log.txt
+docs/*-stat.txt

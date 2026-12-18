@@ -18,6 +18,9 @@ namespace SharedKernel;
 /// <item><c>UserPermissionOverride</c> (and role/user claims, not auditable) - <c>InventoryRoleSeeder</c>'s one-time
 /// <c>Seed.NeedsCleanupV1</c> (BS-A1) and <c>Seed.InventorySimplifyV1</c> (INV2-S6) deletes of removed permission names;
 /// the counts (and, for INV2, every deny carried to a new name) are recorded in each marker's description.</item>
+/// <item><c>PartyAccount</c> (PTY) - <c>PartyAccounts.EnsureAsync</c>'s raw <c>INSERT … ON CONFLICT DO NOTHING</c>, which
+/// opens a party's account on its first money movement without racing a second opener; the account's first
+/// <c>fin.PartyLedger</c> row (insert-only, same transaction) is the trail.</item>
 /// </list>
 /// </summary>
 public interface IAuditable { }

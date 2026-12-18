@@ -134,6 +134,10 @@ internal sealed class DisbursementOrder : Entity, IAuditable
     public decimal? FundBalanceAtExecution { get; private set; }
     public string? CancelReason { get; private set; }
 
+    /// <summary>PTY: how the money of an executed cash order was found (own money, or the association paid the rest).</summary>
+    public OrderChargeChoice ChargeChoice { get; private set; } = OrderChargeChoice.Own;
+    public string? ChargeReason { get; private set; }
+
     public bool IsLive => Status is not OrderStatus.Cancelled;
     public bool IsSpent => Status is OrderStatus.Executed or OrderStatus.Completed;
 
@@ -182,12 +186,23 @@ internal sealed class DisbursementOrder : Entity, IAuditable
         return Result.Success();
     }
 
-    public Result Execute(Guid employeeId, decimal fundBalance, DateTime nowUtc)
+    public Result Execute(Guid employeeId, decimal fundBalance, DateTime nowUtc) =>
+        Execute(employeeId, fundBalance, OrderChargeChoice.Own, null, nowUtc);
+
+    public Result Execute(Guid employeeId, decimal fundBalance, OrderChargeChoice choice, string? reason, DateTime nowUtc)
     {
         if (Status != OrderStatus.Approved)
         {
             return SponsorErrors.OrderNotApproved;
         }
+
+        if (!Enum.IsDefined(choice) || choice == OrderChargeChoice.AssociationPaysRest && DomainErrors.Blank(reason))
+        {
+            return SponsorErrors.ChargeReasonRequired;
+        }
+
+        ChargeChoice = choice;
+        ChargeReason = choice == OrderChargeChoice.AssociationPaysRest ? reason!.Trim() : null;
 
         Status = OrderStatus.Executed;
         ExecutedBy = employeeId;
@@ -377,5 +392,72 @@ internal static class SponsorSchedule
                 yield return day;
             }
         }
+    }
+}
+
+/// <summary>PTY: who pays an order line - a sponsor's pocket, or (P3) the association for the rest of a short pocket.</summary>
+internal enum OrderPayerKind : byte
+{
+    Member = 1,
+    Association = 2,
+}
+
+/// <summary>PTY: how an executed order was paid - from the sponsors' own money only, or the association paid what they lacked
+/// (the user's choice, same fund, with a reason).</summary>
+internal enum OrderChargeChoice : byte
+{
+    Own = 1,
+    AssociationPaysRest = 2,
+}
+
+/// <summary>
+/// PTY phase 2 - «من دفع», table <c>spn.OrderCharges</c>: one row per (order line, pocket drawn), written when a cash order is
+/// executed. A charge holds its pocket's money until the order's Finance expense is posted (then the posted Out rows take
+/// over) or rejected / cancelled (then the money is free again). Never changed after it is written.
+/// </summary>
+internal sealed class OrderCharge : Entity, IAuditable
+{
+    private OrderCharge()
+    {
+    }
+
+    public Guid OrderId { get; private set; }
+    public Guid OrderLineId { get; private set; }
+    public OrderPayerKind PayerKind { get; private set; }
+    public Guid? SupplierId { get; private set; }
+    public Guid PartyAccountId { get; private set; }
+    public Guid FundId { get; private set; }
+    public Guid? SponsorshipId { get; private set; }
+    public decimal Amount { get; private set; }
+    public Guid? ForFamilyId { get; private set; }
+    public Guid? ForSupplierId { get; private set; }
+
+    public static Result<OrderCharge> Create(
+        Guid orderId, Guid orderLineId, OrderPayerKind payerKind, Guid? supplierId, Guid partyAccountId, Guid fundId,
+        Guid? sponsorshipId, decimal amount, Guid? forFamilyId, Guid? forSupplierId)
+    {
+        if (orderId == Guid.Empty || orderLineId == Guid.Empty || fundId == Guid.Empty || partyAccountId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        if (!Enum.IsDefined(payerKind) || amount <= 0 || payerKind == OrderPayerKind.Member != supplierId is not null)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        return new OrderCharge
+        {
+            OrderId = orderId,
+            OrderLineId = orderLineId,
+            PayerKind = payerKind,
+            SupplierId = supplierId,
+            PartyAccountId = partyAccountId,
+            FundId = fundId,
+            SponsorshipId = sponsorshipId,
+            Amount = decimal.Round(amount, 2),
+            ForFamilyId = forFamilyId,
+            ForSupplierId = forSupplierId,
+        };
     }
 }

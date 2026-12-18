@@ -107,4 +107,12 @@ public static class FinancePermissions
         public const string View = "Finance.Payroll.View";
         public const string Post = "Finance.Payroll.Post";
     }
+
+    /// <summary>PTY: sponsor and family accounts «حسابات الأطراف».</summary>
+    public static class PartyAccounts
+    {
+        /// <summary>Move money between one sponsor's pockets, set a pocket's spending cap, change the free fund, close.
+        /// Dangerous.</summary>
+        public const string Move = "Finance.PartyAccounts.Move";
+    }
 }

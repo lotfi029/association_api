@@ -63,5 +63,9 @@ public static class BeneficiariesPermissions
     public static class SponsorOrders
     {
         public const string Prepare = "Beneficiaries.SponsorOrders.Prepare";
+
+        /// <summary>PTY decision 12: execute a cash order whose sponsors are short by paying the rest from the association's
+        /// money in the same fund. Dangerous.</summary>
+        public const string ChargeAssociation = "Beneficiaries.SponsorOrders.ChargeAssociation";
     }
 }

@@ -181,7 +181,11 @@ internal sealed class DisbursementOrderConfiguration : IEntityTypeConfiguration<
 {
     public void Configure(EntityTypeBuilder<DisbursementOrder> builder)
     {
-        builder.ToTable("Orders", Spn.Schema, t => t.HasCheckConstraint("CK_Orders_Enums", "\"Kind\" IN (1, 2) AND \"Status\" BETWEEN 1 AND 5 AND \"Total\" >= 0"));
+        builder.ToTable("Orders", Spn.Schema, t =>
+        {
+            t.HasCheckConstraint("CK_Orders_Enums", "\"Kind\" IN (1, 2) AND \"Status\" BETWEEN 1 AND 5 AND \"Total\" >= 0");
+            t.HasCheckConstraint("CK_Orders_ChargeChoice", "\"ChargeChoice\" IN (1, 2)");
+        });
         builder.ConfigureEntityConventions();
         builder.Property(o => o.Number).HasMaxLength(20).IsRequired();
         builder.HasIndex(o => o.Number).IsUnique().HasDatabaseName("UX_Orders_Number");
@@ -189,6 +193,8 @@ internal sealed class DisbursementOrderConfiguration : IEntityTypeConfiguration<
         builder.Property(o => o.FundBalanceAtExecution).HasPrecision(18, 2);
         builder.Property(o => o.Notes).HasMaxLength(500);
         builder.Property(o => o.CancelReason).HasMaxLength(500);
+        builder.Property(o => o.ChargeChoice).HasDefaultValue(OrderChargeChoice.Own);
+        builder.Property(o => o.ChargeReason).HasMaxLength(500);
         builder.HasIndex(o => new { o.FundId, o.Status }).HasDatabaseName("IX_Orders_Fund");
         builder.HasIndex(o => o.SponsorshipId).HasDatabaseName("IX_Orders_SponsorshipId");
         builder.HasOne<Sponsorship>().WithMany().HasForeignKey(o => o.SponsorshipId).OnDelete(DeleteBehavior.Restrict);
@@ -220,6 +226,26 @@ internal sealed class OrderLineConfiguration : IEntityTypeConfiguration<OrderLin
         builder.HasOne<DisbursementOrder>().WithMany().HasForeignKey(l => l.OrderId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<NeedAssignment>().WithMany().HasForeignKey(l => l.AssignmentId).OnDelete(DeleteBehavior.Restrict);
         builder.Property<uint>("xmin").IsRowVersion();
+    }
+}
+
+// PTY phase 2: who paid each cash line of an executed order, pocket by pocket.
+internal sealed class OrderChargeConfiguration : IEntityTypeConfiguration<OrderCharge>
+{
+    public void Configure(EntityTypeBuilder<OrderCharge> builder)
+    {
+        builder.ToTable("OrderCharges", Spn.Schema, t =>
+        {
+            t.HasCheckConstraint("CK_OrderCharges_Payer", "(\"PayerKind\" = 1 AND \"SupplierId\" IS NOT NULL) OR (\"PayerKind\" = 2 AND \"SupplierId\" IS NULL)");
+            t.HasCheckConstraint("CK_OrderCharges_Amount", "\"Amount\" > 0");
+        });
+        builder.ConfigureEntityConventions();
+        builder.Property(c => c.Amount).HasPrecision(18, 2);
+        builder.HasIndex(c => c.OrderId).HasDatabaseName("IX_OrderCharges_OrderId");
+        builder.HasIndex(c => c.OrderLineId).HasDatabaseName("IX_OrderCharges_OrderLineId");
+        builder.HasIndex(c => new { c.FundId, c.PartyAccountId }).HasDatabaseName("IX_OrderCharges_Pocket");
+        builder.HasOne<DisbursementOrder>().WithMany().HasForeignKey(c => c.OrderId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<OrderLine>().WithMany().HasForeignKey(c => c.OrderLineId).OnDelete(DeleteBehavior.Restrict);
     }
 }
 

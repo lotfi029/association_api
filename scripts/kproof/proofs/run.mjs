@@ -12,11 +12,9 @@
 // never prints a password or token.
 
 import { adminToken, api, DB, fixture, log, MODE, sql1 } from './lib.mjs';
-import ds from './ds.mjs';
 import fin1 from './fin1.mjs';
 import fin2 from './fin2.mjs';
 import fin3 from './fin3.mjs';
-import fin4 from './fin4.mjs';
 import fin6 from './fin6.mjs';
 import fin7 from './fin7.mjs';
 import fin8 from './fin8.mjs';
@@ -33,14 +31,12 @@ import rv1 from './rv1.mjs';
 import rv2 from './rv2.mjs';
 import sec3 from './sec3.mjs';
 import rv3 from './rv3.mjs';
-import rv4 from './rv4.mjs';
 import rv5 from './rv5.mjs';
 import rv6 from './rv6.mjs';
 import da1 from './da1.mjs';
 import ld1 from './ld1.mjs';
 import inv2 from './inv2.mjs';
 import cat from './cat.mjs';
-import uom from './uom.mjs';
 import fam from './fam.mjs';
 import bs from './bs.mjs';
 import fc1 from './fc1.mjs';
@@ -61,12 +57,18 @@ import spn4 from './spn4.mjs';
 import spn5 from './spn5.mjs';
 import spn6 from './spn6.mjs';
 import spn7 from './spn7.mjs';
+import pty from './pty.mjs';
 import { refreshTokens } from './rvlib.mjs';
 
 // KV2-K0 (E5): runners whose PURPOSE is a kitchen feature KV2 removes. They called the old production-plan / production-order
 // / delivery / kitchen-stock routes (now 410 Gone) and the INV3-deferred issue helpers that already failed on the inv-v3 base.
 // The kv2 runners (scripts/kproof/kv2/run.mjs) prove the replacements. Kept here so the regression total stays honest.
 export const RETIRED = {
+  // PTY close-out (E2): four runners that failed at setup in the P5 full run because the features they prove are gone.
+  ds: 'INV3: reads inv."Stock" and batches (the pre-V3 stock engine); V3 has one stock engine with StockBalances and no batches - inv2/cat/the INV3 proofs cover it',
+  fin4: 'NOAPP: grants Finance.Transactions.Approve, removed with the approval engine (no approve route, 410 Approval.RouteGone); posting is the submit - fin1-fin3/fin6 prove it',
+  rv4: 'KPC/PNK: needs /api/material-requests (410 Kitchen.RouteGone) and kitchens; the kitchen material-request flow was removed',
+  uom: 'INV3: proves V2 multi-unit balances per (item, unit), batches and /api/inventory/products; V3 has one stock unit per item (other units only through a conversion) and no batches',
   fin5: 'SPN-REMOVE: the old Finance installment sponsorships (/api/finance/sponsorships) were removed - spn1-spn5 prove the new engine',
   fixs1: 'SPN-REMOVE: the Monthly sponsorship late rule (/api/finance/sponsors/*) was removed',
   spm: 'SPN-REMOVE: the Monthly sponsorship model (SPM) was removed',
@@ -87,7 +89,7 @@ export const RETIRED = {
   kxf6: 'extras follow-ups on orders: /api/kitchen/extras/*',
 };
 
-const RUNNERS = { ds, fin1, fin2, fin3, fin4, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin13, fin14, fin15, wa, csv1, rv1, rv2, rv3, rv4, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, uom, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5, spn6, spn7 };
+const RUNNERS = { fin1, fin2, fin3, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin13, fin14, fin15, wa, csv1, rv1, rv2, rv3, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5, spn6, spn7, pty };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (RETIRED[n]) throw new Error(`runner ${n} is retired (KV2): ${RETIRED[n]}`);

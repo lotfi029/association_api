@@ -1,4 +1,5 @@
 ﻿using BuildingBlocks.Messaging;
+using Finance.Contracts.Parties;
 
 namespace Finance.Contracts.Transactions;
 
@@ -14,7 +15,8 @@ public sealed record TransactionSummary(
     Guid? CategoryId, string? CategoryNameAr,
     bool IsSystemGenerated, bool NeedsReview, Guid? ReversesTransactionId, Guid? ReversedByTransactionId,
     Guid? CreatedBy, DateTime CreatedAtUtc, Guid? ApprovedBy, DateTime? ApprovedAtUtc,
-    Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? SettlesEntryId = null, Guid? PayrollPostingId = null);
+    Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? SettlesEntryId = null, Guid? PayrollPostingId = null,
+    TransactionParty? Party = null);
 
 public sealed record TransactionPage(IReadOnlyList<TransactionSummary> Items, int TotalCount, int Page, int PageSize);
 
@@ -36,13 +38,14 @@ public sealed record TransactionDetail(
     Guid? ApprovedBy, string? ApprovedByNameAr, DateTime? ApprovedAtUtc, Guid? RejectedBy, DateTime? RejectedAtUtc, string? RejectReason,
     Guid? CancelledBy, DateTime? CancelledAtUtc, string? CancelReason,
     Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? SettlesEntryId = null, Guid? PayrollPostingId = null,
-    string? LockedBy = null);
+    string? LockedBy = null, IReadOnlyList<TransactionPartyLineItem>? PartyLines = null);
 
 /// <summary>Filters (plan §3): all optional; <see cref="Type"/>/<see cref="Status"/> by name (an unknown one is a 400).
 /// <see cref="From"/>/<see cref="To"/> bound the document date, inclusive.</summary>
 public sealed record GetTransactionsQuery(
     string? Type, string? Status, Guid? FundId, Guid? AccountId, Guid? CategoryId,
-    DateOnly? From, DateOnly? To, bool? NeedsReview, string? Search, int Page, int PageSize) : IQuery<TransactionPage>;
+    DateOnly? From, DateOnly? To, bool? NeedsReview, string? Search, int Page, int PageSize,
+    string? PartyType = null, Guid? PartyId = null) : IQuery<TransactionPage>;
 
 public sealed record GetTransactionQuery(Guid Id) : IQuery<TransactionDetail>;
 

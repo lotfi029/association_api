@@ -1,5 +1,7 @@
 using System.Collections.Frozen;
+using Finance.Contracts.Parties;
 using Finance.Domain.Enums;
+using Finance.Domain.Parties;
 
 namespace Finance.Infrastructure.Endpoints;
 
@@ -136,6 +138,31 @@ internal static class FinanceEnumLabels
         [PayrollStatus.Draft] = "مسودة",
         [PayrollStatus.Posted] = "مرحّل",
         [PayrollStatus.Reversed] = "معكوس",
+        // PTY P5: partyType / partyLedgerKind - the words of association_docs party-accounts/05-web.md «Labels», the web twins
+        // in enum-labels.ts (P6); partyStatus / partyDirection are new words, added to the web in P6 too.
+        [PartyType.Sponsor] = "كفيل",
+        [PartyType.Family] = "أسرة",
+        [PartyType.Association] = "الجمعية",
+        [PartyLedgerKind.Payment] = "دفعة كفالة",
+        [PartyLedgerKind.Donation] = "تبرع",
+        [PartyLedgerKind.GeneralIncome] = "إيراد عام",
+        [PartyLedgerKind.Spending] = "صرف",
+        [PartyLedgerKind.Received] = "استلم",
+        [PartyLedgerKind.Loan] = "قرض",
+        [PartyLedgerKind.LoanRepaid] = "سداد قرض",
+        [PartyLedgerKind.ChargedForOther] = "صرف عن غيره",
+        [PartyLedgerKind.Move] = "نقل بين الجيوب",
+        [PartyLedgerKind.Reversal] = "عكس",
+        [PartyStatus.Active] = "نشط",
+        [PartyStatus.Closed] = "مغلق",
+        [PartyDirection.In] = "وارد",
+        [PartyDirection.Out] = "صادر",
+        // PTY close-out B: an SPN document's state in Finance - twin of web enum-labels `financeState` (05-web «Labels»).
+        [SponsorshipDocumentState.Waiting] = "بانتظار الترحيل",
+        [SponsorshipDocumentState.Posted] = "مرحّل",
+        [SponsorshipDocumentState.Rejected] = "مرفوض في المالية",
+        [SponsorshipDocumentState.Cancelled] = "أُلغي في المالية",
+        [SponsorshipDocumentState.Reversed] = "معكوس",
     }.ToFrozenDictionary();
 
     /// <summary>The Arabic label of the <typeparamref name="TEnum"/> value named <paramref name="name"/>, or the name itself

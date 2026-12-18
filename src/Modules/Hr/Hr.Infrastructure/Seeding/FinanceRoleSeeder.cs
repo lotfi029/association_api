@@ -24,6 +24,7 @@ internal static class FinanceRoleSeeder
     private const string SeedMarkerV4 = "Seed.FinanceRolesV4";
     private const string SeedMarkerV5 = "Seed.FinanceRolesV5";
     private const string SeedMarkerV6 = "Seed.FinanceRolesV6";
+    private const string SeedMarkerV7 = "Seed.FinanceRolesV7";
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
@@ -35,6 +36,37 @@ internal static class FinanceRoleSeeder
         await SeedV4Async(db, roleManager, registry, timeProvider, ct);
         await SeedV5Async(db, roleManager, registry, timeProvider, ct);
         await SeedV6Async(db, timeProvider, ct);
+        await SeedV7Async(db, roleManager, registry, timeProvider, ct);
+    }
+
+    /// <summary>
+    /// PTY (sponsor and family accounts), marker <c>Seed.FinanceRolesV7</c>, once: FinanceManager gets
+    /// <c>Finance.PartyAccounts.Move</c> and <c>Beneficiaries.SponsorOrders.ChargeAssociation</c> (both dangerous; Admin gets
+    /// them through the registry). A renamed or deleted role is skipped. (V6 was already taken by KD-3, so the party grants
+    /// are V7.)
+    /// </summary>
+    private static async Task SeedV7Async(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == SeedMarkerV7, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        if (await roleManager.FindByNameAsync(FinanceRoleNames.FinanceManager) is not null)
+        {
+            await RoleClaimSeeder.SeedRoleAsync(
+                db, roleManager,
+                ["Finance.PartyAccounts.Move", "Beneficiaries.SponsorOrders.ChargeAssociation"],
+                FinanceRoleNames.FinanceManager, registry, ct);
+        }
+
+        db.Settings.Add(Setting.Seed(
+            SeedMarkerV7, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            "PTY: present means FinanceManager was granted the party-account move and the association charge once.").ValueOrThrow());
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
     }
 
     /// <summary>

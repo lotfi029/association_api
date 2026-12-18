@@ -146,7 +146,7 @@ internal sealed class RecordLoanCollectionHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        Result posted = await LoanDocuments.PostAsync(db, fundContext, currentUser, timeProvider, created.Value!.TransactionId, ct);
+        Result posted = await LoanDocuments.PostAsync(db, fundContext, currentUser, timeProvider, created.Value!.TransactionId, beneficiaries, ct);
         if (posted.IsFailure)
         {
             return Result.Failure<LoanCollectionResult>(posted.Error);

@@ -13,7 +13,7 @@ namespace Beneficiaries.Infrastructure.Access;
 /// </summary>
 internal sealed class BeneficiariesPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 16; // APPROVALS-REMOVED: − the 3 Spn Approve permissions. FC A4: + Export; SPN: + 9 sponsorship-engine permissions
+    public int ExpectedCount => 17; // APPROVALS-REMOVED: − the 3 Spn Approve permissions. FC A4: + Export; SPN: + 9 sponsorship-engine permissions
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -62,6 +62,7 @@ internal sealed class BeneficiariesPermissionSource : IPermissionSource
         Spn(BeneficiariesPermissions.Sponsorships.Settings, "Sponsorships", "Settings", "إعدادات الكفالات وأنواع المدد", impliedBy: BeneficiariesPermissions.Sponsorships.View),
         Spn(BeneficiariesPermissions.SponsorPayments.Record, "SponsorPayments", "Record", "تسجيل دفعات الكفلاء وتأكيدها", impliedBy: BeneficiariesPermissions.Sponsorships.View),
         Spn(BeneficiariesPermissions.SponsorOrders.Prepare, "SponsorOrders", "Prepare", "إعداد أوامر صرف الكفالات وتنفيذها وتأكيد التسليم", impliedBy: BeneficiariesPermissions.Sponsorships.View),
+        Spn(BeneficiariesPermissions.SponsorOrders.ChargeAssociation, "SponsorOrders", "ChargeAssociation", "صرف باقي أمر الكفالة من أموال الجمعية", isDangerous: true, impliedBy: BeneficiariesPermissions.SponsorOrders.Prepare),
     ];
 
     private static PermissionDefinition Spn(

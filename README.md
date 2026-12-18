@@ -6,14 +6,12 @@
 no WPF source - they are specified fresh in `D:\Freelance\Association\docs\KITCHEN-MODULE-PLAN.md`
 and `FINANCE-MODULE-PLAN.md`.
 
-See `CLAUDE.md` for the rules, `HR-IDENTITY-MODULE-PLAN.md` for Hr's own scope and session plan,
-`D:\Freelance\Association\docs\INVENTORY-MODULE-PLAN.md` for Inventory's (N0-N9),
-`D:\Freelance\Association\docs\SUPPLIERS-BENEFICIARIES-SPLIT-PLAN.md` for the Suppliers/
-Beneficiaries extraction, and `D:\Freelance\Association\docs\KITCHEN-MODULE-PLAN.md` for Kitchen's
-(K0-K10) and `FINANCE-MODULE-PLAN.md` for Finance's (F0-F9, executed as
-`docs/FINANCE-EXEC-PLAN.md`; the deploy runbook is `docs/FINANCE-DEPLOY.md`, the tables and ERD are
-`FINANCE-TABLES.md` and `FINANCE-ERD.md` in the same external docs folder). Progress is tracked in
-`PROGRESS.md`.
+See `CLAUDE.md` for the rules in force. Plans, reviews, prompts, the old session log (`PROGRESS.md`) and
+`HR-IDENTITY-MODULE-PLAN.md` moved on 2026-12-18 to the `lotfi029/association_docs` repo, under
+`history/api/` with their old paths kept (for example `history/api/docs/FINANCE-EXEC-PLAN.md`). A path such as
+`docs/X.md` or `PROGRESS ## A1` in a code comment points there. Ongoing feature plans live in that repo too.
+Only the docs that scripts and deploy use stay here: `docs/DEPLOY-HOSTINGER.md`, `docs/KV2-RELEASE-RUNBOOK.md`,
+`docs/CLOUD-SETUP.md` and `docs/CLAUDE-HISTORY.md`.
 
 ## Modules
 

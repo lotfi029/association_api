@@ -1,3 +1,4 @@
+﻿using System.Globalization;
 using SharedKernel;
 
 namespace Beneficiaries.Domain.Errors;
@@ -76,6 +77,29 @@ internal static class SponsorErrors
     public static readonly Error DueTaken = Error.Conflict("Spn.DueTaken", "A picked row is already on another order.");
     public static readonly Error LineHeld = Error.Conflict("Spn.LineHeld", "Some rows are held: their sponsor has not paid and the pool cannot cover them.");
     public static readonly Error FundInsufficient = Error.Conflict("Spn.FundInsufficient", "The fund balance does not cover the order total.");
+    // PTY rule 10: the engine refuses new money out of an inactive sponsor or a closed party account (Finance's codes; one resx key).
+    public static readonly Error SponsorInactive = Error.Conflict("Party.Inactive", "The sponsor is inactive: no new money moves for him.");
+    public static readonly Error SponsorAccountClosed = Error.Conflict("Party.AccountClosed", "The sponsor's party account is closed.");
+    public static readonly Error ChargeReasonRequired = Error.BadRequest("Spn.ChargeReasonRequired", "A reason is required when the association pays the rest of the order.");
+
+    public static readonly Error ChargeChoiceInvalid = Error.BadRequest("Spn.ChargeChoiceInvalid", "The choice must be Own or AssociationPaysRest.");
+
+    /// <summary>PTY decision 14: posting at once (an account picked) needs Finance.Transactions.Submit; without it the
+    /// action still finishes and Finance gets a Draft.</summary>
+    public static readonly Error PostNotPermitted = Error.Forbidden(
+        "Spn.PostNotPermitted", "Posting the money document at once needs Finance.Transactions.Submit.");
+
+    public static readonly Error ChargeAssociationNotPermitted = Error.Forbidden(
+        "Spn.ChargeAssociationNotPermitted", "Paying the rest from the association's money needs Beneficiaries.SponsorOrders.ChargeAssociation.");
+
+    /// <summary>PTY decision 12: the association's money in the order's fund does not cover the rest. Args = the rest, the money found.</summary>
+    public static Error AssociationInsufficient(decimal rest, decimal available) =>
+        Error.Conflict("Party.AssociationInsufficient", "The association's money in this fund does not cover the rest: {0} needed ({1} available).") with { Args = [rest.ToString("0.00", CultureInfo.InvariantCulture), available.ToString("0.00", CultureInfo.InvariantCulture)] };
+
+    /// <summary>PTY: the sponsors' money in the order's fund (posted in Finance, net of orders still waiting there, within the
+    /// pocket spending caps) does not cover the order. Args = the shortfall, the money found.</summary>
+    public static Error PocketsInsufficient(decimal shortfall, decimal available) =>
+        Error.Conflict("Spn.PocketsInsufficient", "The sponsors' money does not cover the order: {0} short ({1} available).") with { Args = [shortfall.ToString("0.00", CultureInfo.InvariantCulture), available.ToString("0.00", CultureInfo.InvariantCulture)] };
     public static readonly Error LineNotFound = Error.NotFound("Spn.LineNotFound", "The order line was not found.");
     public static readonly Error LineConfirmed = Error.Conflict("Spn.LineConfirmed", "Delivery of this line is already confirmed.");
     public static readonly Error ProofRequired = Error.BadRequest("Spn.ProofRequired", "Delivery needs a proof file (image or PDF).");

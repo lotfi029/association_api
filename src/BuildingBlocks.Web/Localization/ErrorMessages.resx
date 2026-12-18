@@ -2140,6 +2140,9 @@
   <data name="Product.DefaultUnitMissing" xml:space="preserve">
     <value>حدّد الوحدة الافتراضية للصنف أولًا.</value>
   </data>
+  <data name="SupplierType.RuleInUse" xml:space="preserve">
+    <value>لا يمكن إزالة هذا النوع من القاعدة: موردون من هذا النوع ما زالوا مذكورين في ({0}).</value>
+  </data>
   <data name="Supplier.HasSponsorships" xml:space="preserve">
     <value>هذا الطرف مذكور في مستندات مفتوحة ({0}) لا تسمح قواعدها بالنوع الجديد. أنهِها أو ألغها أولًا.</value>
   </data>
@@ -3441,5 +3444,68 @@
   </data>
   <data name="Finance.SponsorshipDocumentLocked" xml:space="preserve">
     <value>هذا المستند لدفعة أو صرف كفالة: المبلغ والصندوق يأتيان من الكفالة ولا يُعدَّلان هنا.</value>
+  </data>
+  <data name="Party.NotFound" xml:space="preserve">
+    <value>حساب الطرف غير موجود.</value>
+  </data>
+  <data name="Party.NotSponsor" xml:space="preserve">
+    <value>الجيوب تخص حساب الكفيل فقط.</value>
+  </data>
+  <data name="Party.AccountClosed" xml:space="preserve">
+    <value>حساب الطرف مغلق.</value>
+  </data>
+  <data name="Party.AssociationCannotClose" xml:space="preserve">
+    <value>لا يمكن إغلاق حساب الجمعية.</value>
+  </data>
+  <data name="Party.NotZero" xml:space="preserve">
+    <value>لا يُغلق حساب الطرف إلا ورصيده صفر.</value>
+  </data>
+  <data name="Party.PocketInsufficient" xml:space="preserve">
+    <value>الجيب لا يحتوي على هذا المبلغ.</value>
+  </data>
+  <data name="Party.AssociationInsufficient" xml:space="preserve">
+    <value>مال الجمعية في هذا الصندوق لا يكفي لدفع الباقي.</value>
+  </data>
+  <data name="Party.MoveSamePocket" xml:space="preserve">
+    <value>اختر جيبين مختلفين.</value>
+  </data>
+  <data name="Party.SponsorIsVendor" xml:space="preserve">
+    <value>المورد ليس له حساب طرف.</value>
+  </data>
+  <data name="Spn.ChargeReasonRequired" xml:space="preserve">
+    <value>اكتب سبب دفع الجمعية لباقي الأمر.</value>
+  </data>
+  <data name="Spn.PocketsInsufficient" xml:space="preserve">
+    <value>أموال الكفلاء في هذا الصندوق لا تغطي الأمر: ينقص {0} (المتاح {1}).</value>
+  </data>
+  <data name="Spn.ChargeChoiceInvalid" xml:space="preserve">
+    <value>اختيار الدفع غير صحيح.</value>
+  </data>
+  <data name="Spn.ChargeAssociationNotPermitted" xml:space="preserve">
+    <value>ليست لديك صلاحية دفع الباقي من مال الجمعية.</value>
+  </data>
+  <data name="Spn.PostNotPermitted" xml:space="preserve">
+    <value>ترحيل المستند المالي فورًا يحتاج صلاحية ترحيل المعاملات.</value>
+  </data>
+  <data name="Finance.SponsorshipNeedsReview" xml:space="preserve">
+    <value>مستند الكفالة يحتاج مراجعة في المالية قبل ترحيله.</value>
+  </data>
+  <data name="Finance.SponsorshipAccountFund" xml:space="preserve">
+    <value>الحساب المختار ليس في صندوق الكفالة.</value>
+  </data>
+  <data name="Party.MoveOtherParty" xml:space="preserve">
+    <value>النقل يكون بين جيوب الكفيل نفسه فقط.</value>
+  </data>
+  <data name="Party.MoveFundMismatch" xml:space="preserve">
+    <value>جيب هذه الكفالة في صندوق آخر.</value>
+  </data>
+  <data name="Party.Inactive" xml:space="preserve">
+    <value>الطرف غير نشط؛ لا تُسجَّل له حركة جديدة.</value>
+  </data>
+  <data name="Party.FreeFundNotEmpty" xml:space="preserve">
+    <value>لا يتغير صندوق الرصيد الحر إلا وهو صفر.</value>
+  </data>
+  <data name="Party.HasMovement" xml:space="preserve">
+    <value>لهذا الطرف حركة في حسابه لدى الجمعية.</value>
   </data>
 </root>

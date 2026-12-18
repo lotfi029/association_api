@@ -48,6 +48,9 @@ internal sealed class UpdateSupplierHandler(SuppliersDbContext db, IEnumerable<I
         // RVF / PNK D13: a supplier named by live documents keeps a type every one of those documents' rules allows.
         if (type.Value!.Id != supplier.SupplierTypeId)
         {
+            // The type key, as the rule handlers take it: a rule edit and a supplier moving into one of its types never
+            // pass their usage checks at the same time.
+            await SupplierTypeLocks.LockAsync(db, ct);
             HashSet<string> allowed = [.. await db.SupplierTypeRules.AsNoTracking()
                 .Where(r => r.SupplierTypeId == type.Value.Id).Select(r => r.Feature).ToListAsync(ct)];
             List<string> blocking = [];

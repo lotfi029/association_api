@@ -6,14 +6,23 @@
 // resx string would drop the real values (the LEAVE-2 convention). A code with no entry falls back to the English
 // Error.Description, so an Arabic caller gets English.
 //
-// Usage: node scripts/kproof/check-resx.mjs [Module...]   (default: Finance Kitchen; exit 1 on a missing code).
-// Was an ad-hoc scratchpad script (Finance only) until API-POLISH; Kitchen added there.
+// Usage: node scripts/kproof/check-resx.mjs [Module...]   (default: every src/Modules/* folder plus every src/BuildingBlocks*
+// project; exit 1 on a missing code). Was an ad-hoc scratchpad script (Finance only) until API-POLISH; Kitchen added there;
+// PTY close-out (E3): widened to every module and the building blocks (0 missing at the widening).
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
-const MODULES = process.argv.slice(2).length ? process.argv.slice(2) : ['Finance', 'Kitchen'];
+const SRC = join(ROOT, 'src');
+/** A name → its folder: src/Modules/<name>, else src/<name> (the BuildingBlocks* projects). */
+const folderOf = (name) => (statSync(join(SRC, 'Modules', name), { throwIfNoEntry: false })?.isDirectory() ? join(SRC, 'Modules', name) : join(SRC, name));
+const MODULES = process.argv.slice(2).length
+  ? process.argv.slice(2)
+  : [
+      ...readdirSync(join(SRC, 'Modules')).filter((n) => statSync(join(SRC, 'Modules', n)).isDirectory()).sort(),
+      ...readdirSync(SRC).filter((n) => n.startsWith('BuildingBlocks') && statSync(join(SRC, n)).isDirectory()).sort(),
+    ];
 const FACTORY = /Error\.(?:BadRequest|NotFound|Conflict|Unauthorized|Forbidden|FromException)\(\s*"([A-Za-z0-9.]+)"\s*,\s*(\$?)"/g;
 
 function* walk(dir) {
@@ -37,7 +46,7 @@ let missingTotal = 0;
 for (const module of MODULES) {
   const fixed = new Set();
   const exempt = new Set();
-  for (const file of walk(join(ROOT, 'src', 'Modules', module))) {
+  for (const file of walk(folderOf(module))) {
     for (const m of readFileSync(file, 'utf8').matchAll(FACTORY)) (m[2] === '$' ? exempt : fixed).add(m[1]);
   }
   for (const c of exempt) fixed.delete(c);

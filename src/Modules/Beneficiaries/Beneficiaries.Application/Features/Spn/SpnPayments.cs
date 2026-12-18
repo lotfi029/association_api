@@ -1,4 +1,4 @@
-using Beneficiaries.Contracts;
+﻿using Beneficiaries.Contracts;
 using Beneficiaries.Domain.Errors;
 using Beneficiaries.Domain.Sponsorships;
 using Beneficiaries.Infrastructure;
@@ -8,8 +8,10 @@ using BuildingBlocks.Outbox;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Persistence;
 using BuildingBlocks.Validation;
+using Finance.Contracts;
 using Finance.Contracts.Events;
 using Finance.Contracts.Funds;
+using Finance.Contracts.Parties;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -117,11 +119,18 @@ internal sealed class RecordSpnPaymentHandler(BeneficiariesDbContext db, ICurren
 }
 
 /// <summary>APPROVALS-REMOVED: «تأكيد» a Pending payment in one action (SponsorPayments.Record). Approved = in the fund balance.</summary>
-internal sealed class DecideSpnPaymentHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class DecideSpnPaymentHandler(
+    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, ISponsorshipPosting posting)
     : ICommandHandler<DecideSpnPaymentCommand>
 {
     public async Task<Result> HandleAsync(DecideSpnPaymentCommand command, CancellationToken ct)
     {
+        // PTY decision 14: an account picked = post the income at once, which needs Finance.Transactions.Submit.
+        if (command.Approve && command.AccountId is not null && !currentUser.HasPermission(FinancePermissions.Transactions.Submit))
+        {
+            return SponsorErrors.PostNotPermitted;
+        }
+
         await SpnRules.LockAsync(db, "SponsorPayments", [command.Id], ct);
         SponsorPayment? payment = await db.SponsorPayments.FirstOrDefaultAsync(p => p.Id == command.Id, ct);
         if (payment is null)
@@ -148,9 +157,20 @@ internal sealed class DecideSpnPaymentHandler(BeneficiariesDbContext db, ICurren
             // INT-1: the confirmed money reaches Finance as a Draft income (account chosen there).
             string sponsorshipNumber = await db.Sponsorships.Where(s => s.Id == payment.SponsorshipId)
                 .Select(s => s.Number).FirstAsync(ct);
-            db.Outbox().Enqueue(new SponsorPaymentConfirmed(Guid.CreateVersion7(), timeProvider.GetUtcNow(), payment.Id,
+            var confirmed = new SponsorPaymentConfirmed(Guid.CreateVersion7(), timeProvider.GetUtcNow(), payment.Id,
                 payment.Number, payment.SponsorshipId, sponsorshipNumber, payment.FundId, payment.SupplierId, payment.Amount,
-                payment.PaidOn, payment.Reference));
+                payment.PaidOn, payment.Reference);
+            if (command.AccountId is { } accountId)
+            {
+                // Decision 14: posted in this same transaction - a refusal fails the whole confirm.
+                Result<Guid> posted = await posting.PostPaymentAsync(db, confirmed, accountId, employee, ct);
+                if (posted.IsFailure)
+                {
+                    return posted.Error;
+                }
+            }
+
+            db.Outbox().Enqueue(confirmed);
         }
 
         await db.SaveChangesAsync(ct);
@@ -187,7 +207,8 @@ internal sealed class CancelSpnPaymentHandler(BeneficiariesDbContext db, ICurren
 // ---------- reads ----------
 
 internal sealed class GetSpnPaymentsHandler(
-    BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider)
+    BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider,
+    IPartyBalanceReader partyBalances)
     : IQueryHandler<GetSpnPaymentsQuery, IReadOnlyList<SpnPaymentItem>>
 {
     public async Task<Result<IReadOnlyList<SpnPaymentItem>>> HandleAsync(GetSpnPaymentsQuery query, CancellationToken ct)
@@ -231,16 +252,19 @@ internal sealed class GetSpnPaymentsHandler(
 
         PagedList<SponsorPayment> page = await rows.OrderByDescending(p => p.PaidOn).ThenByDescending(p => p.Number).ThenBy(p => p.Id)
             .ToPagedListAsync(query.Page, query.PageSize, ct);
-        List<SpnPaymentItem> items = await SpnPaymentReads.ItemsAsync(db, funds, suppliers, currentUser, page, ct);
+        List<SpnPaymentItem> items = await SpnPaymentReads.ItemsAsync(db, funds, suppliers, currentUser, partyBalances, page, ct);
         return new PagedList<SpnPaymentItem>(items, page.TotalCount);
     }
 }
 
 internal static class SpnPaymentReads
 {
+    /// <summary>PTY close-out B: <c>FinanceState</c> - where a confirmed payment's income stands in Finance (one state read for the
+    /// page, never per row): Posted / Waiting (a Draft, or not delivered yet) / Rejected / Cancelled / Reversed; null while
+    /// the payment isn't confirmed (no Finance document is expected).</summary>
     public static async Task<List<SpnPaymentItem>> ItemsAsync(
-        BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, ICurrentUser currentUser, IReadOnlyList<SponsorPayment> rows,
-        CancellationToken ct)
+        BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, ICurrentUser currentUser, IPartyBalanceReader partyBalances,
+        IReadOnlyList<SponsorPayment> rows, CancellationToken ct)
     {
         if (rows.Count == 0)
         {
@@ -253,6 +277,8 @@ internal static class SpnPaymentReads
         var names = (await suppliers.GetAsync([.. rows.Select(p => p.SupplierId).Distinct()], ct)).ToDictionary(s => s.Id, s => s.NameAr);
         var fundNames = (await funds.GetAsync([.. rows.Select(p => p.FundId).Distinct()], ct)).ToDictionary(f => f.Id, f => f.NameAr);
         bool approver = currentUser.HasPermission(BeneficiariesPermissions.SponsorPayments.Record);
+        IReadOnlyDictionary<Guid, SponsorshipDocumentState> states = await SpnFinanceStates.ReadAsync(
+            partyBalances, rows.Where(p => p.Status == SponsorPaymentStatus.Approved).Select(p => p.Id), ct);
         return [.. rows.Select(p =>
         {
             var sps = sponsorships.GetValueOrDefault(p.SponsorshipId);
@@ -260,9 +286,27 @@ internal static class SpnPaymentReads
                 p.Id, p.Number, p.SponsorshipId, sps?.Number ?? "—", sps?.NameAr ?? "—", p.MemberId, p.SupplierId, names.GetValueOrDefault(p.SupplierId),
                 p.FundId, fundNames.GetValueOrDefault(p.FundId), p.Amount, p.PaidOn, p.Status.ToString(), p.Reference, p.Notes, p.RecordedBy,
                 p.CreatedAtUtc, p.DecidedBy, p.DecidedAtUtc, p.DecisionNote,
-                approver && p.Status == SponsorPaymentStatus.Pending);
+                approver && p.Status == SponsorPaymentStatus.Pending, SpnFinanceStates.Name(states, p.Id));
         })];
     }
+}
+
+/// <summary>PTY close-out B: the Finance state of SPN documents, read once per page through Finance's own contract.</summary>
+internal static class SpnFinanceStates
+{
+    public static async Task<IReadOnlyDictionary<Guid, SponsorshipDocumentState>> ReadAsync(
+        IPartyBalanceReader reader, IEnumerable<Guid> sourceIds, CancellationToken ct)
+    {
+        Guid[] ids = [.. sourceIds.Distinct()];
+        return ids.Length == 0 ? new Dictionary<Guid, SponsorshipDocumentState>() : await reader.GetDocumentStatesAsync(ids, ct);
+    }
+
+    /// <summary>The state's name, None (the outbox has not delivered the document yet) shown as Waiting; null when the
+    /// document isn't one that goes to Finance.</summary>
+    public static string? Name(IReadOnlyDictionary<Guid, SponsorshipDocumentState> states, Guid id) =>
+        states.TryGetValue(id, out SponsorshipDocumentState s)
+            ? (s == SponsorshipDocumentState.None ? SponsorshipDocumentState.Waiting : s).ToString()
+            : null;
 }
 
 /// <summary>SPN: a sponsorship's sponsors' figures as of today, from <see cref="SpnDues"/> and <see cref="SpnCover"/>.</summary>

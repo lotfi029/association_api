@@ -59,7 +59,7 @@ check "catalog (Admin role claims)" "$EXPECT_CATALOG" \
 check "fin tables" "$EXPECT_FIN_TABLES" "$(q "SELECT count(*) FROM pg_tables WHERE schemaname = 'fin'")"
 check "fin sequences" "$EXPECT_FIN_SEQUENCES" "$(q "SELECT count(*) FROM pg_sequences WHERE schemaname = 'fin'")"
 
-for f in fin_balance_check fin_sponsorship_check fin_loan_check; do
+for f in fin_balance_check fin_sponsorship_check fin_loan_check fin_party_check; do
   if ! sql="$(image_file "/migrate/checks/$f.sql")" || [ -z "$sql" ]; then
     sql=""
     for local_copy in "$DEPLOY_DIR/checks/$f.sql" "$DEPLOY_DIR/migrate/checks/$f.sql"; do

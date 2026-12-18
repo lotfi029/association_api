@@ -53,7 +53,7 @@ jobs:
           # D1: 99-grants.sql's insert-only ledgers = the migrations' REVOKE ... FROM PUBLIC tables
           bash deploy/migrate/check-ledgers.sh
           # the migrate image ships copies of the money checks; the kproof originals are the source of truth
-          for f in fin_balance_check fin_sponsorship_check fin_loan_check; do
+          for f in fin_balance_check fin_sponsorship_check fin_loan_check fin_party_check; do
             diff -u "scripts/kproof/sql/$f.sql" "deploy/migrate/checks/$f.sql"
           done
           # DEPLOY-FIX-1: the counts checks.sh reads from the image = the counts cloud-verify.sh proves

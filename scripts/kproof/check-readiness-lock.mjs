@@ -104,9 +104,11 @@ for (const c of extraChecked) console.log(`  extra lock after readiness: ${c}`);
 
 // ---------------- Finance rev. 2 (plan §6): the money-approval lock order ----------------
 // Rule: payroll posting (PayrollLock) → document row (TransactionLock) → sponsorship (SponsorshipLedger.LockAsync) →
-// sponsor key (SponsorLock.AcquireAsync, RVF) → settled entry / entry (EntryLock.LockAsync) → loan + installments (LoanLedger.LockAsync / ReturnPayoutAsync) → accounts
-// (LockAccountsAsync). In TransactionApproval.cs the text order must be document → sponsorship → loan → entry → accounts
-// (a document carries at most one of the three, CK_FinancialTransactions_OneLink); in every other Finance handler (each
+// sponsor key (SponsorLock.AcquireAsync, RVF) → settled entry / entry (EntryLock.LockAsync) → loan + installments (LoanLedger.LockAsync / ReturnPayoutAsync) →
+// PTY party keys (PartyLocks.AccountKey / PocketKey: the party pocket keys, sorted, both funds of a move) → accounts (LockAccountsAsync;
+// TransactionApproval.ApproveAsync ends in it). The CLAUDE.md global order: document → loan / entry → party pocket keys → accounts. In TransactionApproval.cs the text order must be document → sponsorship → loan → entry → accounts
+// (a document carries at most one of the three, CK_FinancialTransactions_OneLink), with PTY's PartyLedgerWriter.PlanAsync (which
+// takes the party keys) between the entry and the accounts; in every other Finance handler (each
 // HandleAsync segment) no lock may come after one that ranks lower. An entry approval takes the entry before the loan.
 // --finance-root=<dir> checks another tree (the positive control).
 const financeArg = process.argv.find((a) => a.startsWith('--finance-root='));
@@ -119,15 +121,27 @@ const RANK = [
   ['EntryLock.LockAsync(', 3],
   ['LoanLedger.LockAsync(', 4],
   ['LoanLedger.ReturnPayoutAsync(', 4],
+  ['PartyLocks.AccountKey(', 4.5], // PTY: party keys - after the loan / entry, before the accounts
+  ['PartyLocks.PocketKey(', 4.5],
   ['MoneyLedgerEngine.LockAccountsAsync(', 5],
+  ['TransactionApproval.ApproveAsync(', 5], // PTY: posts (and so locks the accounts) - e.g. a cross-fund move after its pocket keys
 ];
-const APPROVAL_ORDER = ['TransactionLock.LockAsync(', 'SponsorshipLedger.LockAsync(', 'LoanLedger.LockAsync(', 'EntryLock.LockAsync(', 'MoneyLedgerEngine.LockAccountsAsync('];
+const APPROVAL_ORDER = ['TransactionLock.LockAsync(', 'SponsorshipLedger.LockAsync(', 'LoanLedger.LockAsync(', 'EntryLock.LockAsync(', 'PartyLedgerWriter.PlanAsync(', 'MoneyLedgerEngine.LockAccountsAsync('];
 const financeChecked = [];
 for (const file of walk(FINANCE)) {
   const name = file.split(/[\\/]/).pop();
   if (name === 'LoanLedger.cs' || name === 'MoneyLedgerEngine.cs') continue;
   const src = code(readFileSync(file, 'utf8'));
   const rel = relative(ROOT, file).replaceAll('\\', '/');
+  if (name === 'PartyLedgerWriter.cs') {
+    // PTY: the writer takes party keys only - it runs BEFORE the account lock (APPROVAL_ORDER), so it must never lock or post
+    // accounts itself, and it must take at least one party key.
+    const party = src.indexOf('PartyLocks.');
+    const engine = src.search(/MoneyLedgerEngine\.(LockAccountsAsync|PostAsync)\(/);
+    if (party < 0 || engine >= 0) failures.push(`${rel}: the party writer must take party keys and never lock or post accounts`);
+    else financeChecked.push(`${rel} (party keys only)`);
+    continue;
+  }
   if (name === 'TransactionApproval.cs') {
     const at = APPROVAL_ORDER.map((n) => src.indexOf(n)).filter((i) => i >= 0);
     if (at.length < 4 || at.some((v, i) => i > 0 && v < at[i - 1])) failures.push(`${rel}: approval locks are not in the order ${APPROVAL_ORDER.join(' → ')}`);

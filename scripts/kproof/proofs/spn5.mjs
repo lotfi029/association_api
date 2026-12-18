@@ -10,6 +10,7 @@
 //   7  exports: csv (BOM + title), pdf, docx, xlsx; a bad format is 400; a user without Export is 403
 import { pathToFileURL } from 'node:url';
 import { adminToken, api, eq, fail, familyBody, familyHead, log, ok, sql1, suite, userToken, waitFor } from './lib.mjs';
+import { createAccount, financeFixture, postSpnPayment } from './finlib.mjs';
 import { ensureUser, expectError } from './finlib.mjs';
 import { secondApprover } from './spn1.mjs';
 
@@ -53,6 +54,9 @@ export default async function spn5(f) {
   await api('POST', `/api/spn/sponsorships/${a}/assignments`, admin, { needId, memberId: null, fromDate: start }, [201]);
   const pay = (await api('POST', `/api/spn/sponsorships/${a}/payments`, admin, { memberId, amount: 300, paidOn: today, reference: `KPROOF ${tag}`, notes: null }, [201])).id;
   await api('POST', `/api/spn/payments/${pay}/confirm`, other, undefined, [204]);
+  // PTY P2: an order takes the money from the sponsor's pocket, so the payment is posted in Finance first.
+  const fm = (await financeFixture(f)).tokens.financemanager;
+  await postSpnPayment(fm, pay, await createAccount(fm, { nameAr: `KPROOF-SPR خزينة ${tag}`, fundId: fund, opening: 0 }));
   const dueRows = (await api('GET', `/api/spn/due?sponsorshipId=${a}`, admin)).rows;
   eq(dueRows.length, 3, 'three dues in the fixture');
   const orderId = (await api('POST', '/api/spn/orders', admin, { sponsorshipId: a, kind: 'Cash', rows: [{ assignmentId: dueRows[0].assignmentId, day: dueRows[0].day }], notes: `KPROOF ${tag}` }, [201])).id;
