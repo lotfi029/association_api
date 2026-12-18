@@ -7,9 +7,9 @@ no WPF source - they are specified fresh in `D:\Freelance\Association\docs\KITCH
 and `FINANCE-MODULE-PLAN.md`.
 
 See `CLAUDE.md` for the rules in force. Plans, reviews, prompts, the old session log (`PROGRESS.md`) and
-`HR-IDENTITY-MODULE-PLAN.md` moved on 2026-12-18 to the `lotfi029/association_docs` repo, under
-`history/api/` with their old paths kept (for example `history/api/docs/FINANCE-EXEC-PLAN.md`). A path such as
-`docs/X.md` or `PROGRESS ## A1` in a code comment points there. Ongoing feature plans live in that repo too.
+`HR-IDENTITY-MODULE-PLAN.md` were removed on 2026-12-18/19. They remain in git history: here, and in the
+`lotfi029/association_docs` repo at commit `66e2d8f` under `history/api/` (old paths kept). A path such as `docs/X.md` or
+`PROGRESS ## A1` in a code comment points there. The docs of the app as built live in `lotfi029/association_docs`.
 Only the docs that scripts and deploy use stay here: `docs/DEPLOY-HOSTINGER.md`, `docs/KV2-RELEASE-RUNBOOK.md`,
 `docs/CLOUD-SETUP.md` and `docs/CLAUDE-HISTORY.md`.
 

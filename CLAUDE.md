@@ -4,8 +4,8 @@ This file lists only the rules that are still in force. The full history (every 
 600 KB) is in [docs/CLAUDE-HISTORY.md](docs/CLAUDE-HISTORY.md).
 - Read a section there only when you touch that area and need the reasoning.
 - Where the history disagrees with this file, **this file wins**.
-- Ongoing feature plans live in the `lotfi029/association_docs` repo. For example, the party accounts plan is in
-  `party-accounts/`; start with its `10-progress.md`.
+- The `lotfi029/association_docs` repo describes the app as built. For example, party accounts are in `party-accounts/`
+  (01-06 spec, 09 decisions, `10-as-built.md` for where the code differs from the spec).
 
 Modular monolith on .NET 10 and PostgreSQL, API only. The front end is the sibling repo `association_web`. The UI is
 Arabic only. Owner preference: a plan is approved before it is built, and API and web are released together.
@@ -109,7 +109,7 @@ are public.
 - Never change a tracked `FinancialAccount` after the engine has run in the same handler.
 - A reversal is the only way to undo approved money. It is dated today.
 - Loans: `LoanLedger` is the only writer of loan state. `fin_loan_check.sql` must return 0 rows.
-- Party accounts: see `## PTY` below; the plan and its history are in `association_docs/party-accounts/`.
+- Party accounts: see `## PTY` below; the spec and decisions are in `association_docs/party-accounts/`.
 
 ## PTY (party accounts)
 
