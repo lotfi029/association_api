@@ -151,3 +151,44 @@ internal sealed class SpnSupplierUsageProbe(BeneficiariesDbContext db) : Supplie
     }
 #pragma warning restore AMS0002
 }
+
+/// <summary>PTY phase 4: <see cref="ISponsorPocketDirectory"/> - the sponsorships a sponsor belongs to, for Finance's pocket
+/// moves. Org-wide by design; ids, numbers and names only.</summary>
+internal sealed class SpnSponsorPocketDirectory(BeneficiariesDbContext db) : ISponsorPocketDirectory
+{
+#pragma warning disable AMS0002 // org-wide membership read for Finance's pocket moves; no amounts leave
+    public async Task<IReadOnlyList<SponsorPocketRef>> GetForSuppliersAsync(IReadOnlyCollection<Guid> supplierIds, CancellationToken ct = default)
+    {
+        if (supplierIds.Count == 0)
+        {
+            return [];
+        }
+
+        Guid[] ids = [.. supplierIds];
+        return await db.SponsorshipMembers.AsNoTracking()
+            .Where(m => ids.Contains(m.SupplierId))
+            .Join(db.Sponsorships, m => m.SponsorshipId, s => s.Id, (m, s) => new { s.Id, s.Number, s.NameAr, s.FundId, m.SupplierId })
+            .Distinct()
+            .OrderBy(x => x.Number).ThenBy(x => x.SupplierId)
+            .Select(x => new SponsorPocketRef(x.Id, x.Number, x.NameAr, x.FundId, x.SupplierId))
+            .ToListAsync(ct);
+    }
+
+    public async Task<IReadOnlyList<SponsorPocketRef>> GetAsync(IReadOnlyCollection<Guid> sponsorshipIds, CancellationToken ct = default)
+    {
+        if (sponsorshipIds.Count == 0)
+        {
+            return [];
+        }
+
+        Guid[] ids = [.. sponsorshipIds];
+        return await db.SponsorshipMembers.AsNoTracking()
+            .Where(m => ids.Contains(m.SponsorshipId))
+            .Join(db.Sponsorships, m => m.SponsorshipId, s => s.Id, (m, s) => new { s.Id, s.Number, s.NameAr, s.FundId, m.SupplierId })
+            .Distinct()
+            .OrderBy(x => x.Number).ThenBy(x => x.SupplierId)
+            .Select(x => new SponsorPocketRef(x.Id, x.Number, x.NameAr, x.FundId, x.SupplierId))
+            .ToListAsync(ct);
+    }
+#pragma warning restore AMS0002
+}

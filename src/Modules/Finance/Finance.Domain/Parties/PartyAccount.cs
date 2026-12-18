@@ -82,7 +82,7 @@ internal sealed class PartyAccount : Entity, IAuditable
 
         if (Status == PartyStatus.Closed)
         {
-            return PartyErrors.Closed;
+            return PartyErrors.AccountClosed;
         }
 
         Status = PartyStatus.Closed;

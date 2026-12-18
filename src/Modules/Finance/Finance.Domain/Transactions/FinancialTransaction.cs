@@ -641,6 +641,29 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         return Result.Success();
     }
 
+    /// <summary>PTY phase 4: marks a Draft transfer as one pocket move (its party rows carry the move id).</summary>
+    public Result SetPartyMove(Guid moveId)
+    {
+        if (moveId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        if (Type != TransactionType.Transfer)
+        {
+            return DomainErrors.ValueInvalid;
+        }
+
+        Result draft = EnsureDraft();
+        if (draft.IsFailure)
+        {
+            return draft;
+        }
+
+        PartyMoveId = moveId;
+        return Result.Success();
+    }
+
     private Result EnsureDraft()
     {
         if (Status != TransactionStatus.Draft)

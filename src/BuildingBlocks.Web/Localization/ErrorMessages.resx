@@ -3448,13 +3448,13 @@
   <data name="Party.NotSponsor" xml:space="preserve">
     <value>الجيوب تخص حساب الكفيل فقط.</value>
   </data>
-  <data name="Party.Closed" xml:space="preserve">
+  <data name="Party.AccountClosed" xml:space="preserve">
     <value>حساب الطرف مغلق.</value>
   </data>
   <data name="Party.AssociationCannotClose" xml:space="preserve">
     <value>لا يمكن إغلاق حساب الجمعية.</value>
   </data>
-  <data name="Party.BalanceNotZero" xml:space="preserve">
+  <data name="Party.NotZero" xml:space="preserve">
     <value>لا يُغلق حساب الطرف إلا ورصيده صفر.</value>
   </data>
   <data name="Party.PocketInsufficient" xml:space="preserve">
@@ -3463,7 +3463,7 @@
   <data name="Party.AssociationInsufficient" xml:space="preserve">
     <value>مال الجمعية في هذا الصندوق لا يكفي لدفع الباقي.</value>
   </data>
-  <data name="Party.SamePocket" xml:space="preserve">
+  <data name="Party.MoveSamePocket" xml:space="preserve">
     <value>اختر جيبين مختلفين.</value>
   </data>
   <data name="Party.SponsorIsVendor" xml:space="preserve">
@@ -3489,5 +3489,20 @@
   </data>
   <data name="Finance.SponsorshipAccountFund" xml:space="preserve">
     <value>الحساب المختار ليس في صندوق الكفالة.</value>
+  </data>
+  <data name="Party.MoveOtherParty" xml:space="preserve">
+    <value>النقل يكون بين جيوب الكفيل نفسه فقط.</value>
+  </data>
+  <data name="Party.MoveFundMismatch" xml:space="preserve">
+    <value>جيب هذه الكفالة في صندوق آخر.</value>
+  </data>
+  <data name="Party.Inactive" xml:space="preserve">
+    <value>الطرف غير نشط؛ لا تُسجَّل له حركة جديدة.</value>
+  </data>
+  <data name="Party.FreeFundNotEmpty" xml:space="preserve">
+    <value>لا يتغير صندوق الرصيد الحر إلا وهو صفر.</value>
+  </data>
+  <data name="Party.HasMovement" xml:space="preserve">
+    <value>لهذا الطرف حركة في حسابه لدى الجمعية.</value>
   </data>
 </root>

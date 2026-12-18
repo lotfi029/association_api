@@ -3436,13 +3436,13 @@
   <data name="Party.NotSponsor" xml:space="preserve">
     <value>Only a sponsor account has pockets to manage.</value>
   </data>
-  <data name="Party.Closed" xml:space="preserve">
+  <data name="Party.AccountClosed" xml:space="preserve">
     <value>The party account is closed.</value>
   </data>
   <data name="Party.AssociationCannotClose" xml:space="preserve">
     <value>The association's account cannot be closed.</value>
   </data>
-  <data name="Party.BalanceNotZero" xml:space="preserve">
+  <data name="Party.NotZero" xml:space="preserve">
     <value>The party account can be closed only at a zero balance.</value>
   </data>
   <data name="Party.PocketInsufficient" xml:space="preserve">
@@ -3451,7 +3451,7 @@
   <data name="Party.AssociationInsufficient" xml:space="preserve">
     <value>The association's money in this fund is not enough to pay the rest.</value>
   </data>
-  <data name="Party.SamePocket" xml:space="preserve">
+  <data name="Party.MoveSamePocket" xml:space="preserve">
     <value>Choose two different pockets.</value>
   </data>
   <data name="Party.SponsorIsVendor" xml:space="preserve">
@@ -3477,5 +3477,20 @@
   </data>
   <data name="Finance.SponsorshipAccountFund" xml:space="preserve">
     <value>The chosen account is not in the sponsorship's fund.</value>
+  </data>
+  <data name="Party.MoveOtherParty" xml:space="preserve">
+    <value>A move stays inside one sponsor's own pockets.</value>
+  </data>
+  <data name="Party.MoveFundMismatch" xml:space="preserve">
+    <value>The sponsorship's pocket is in another fund.</value>
+  </data>
+  <data name="Party.Inactive" xml:space="preserve">
+    <value>The party is inactive; no new movement is allowed.</value>
+  </data>
+  <data name="Party.FreeFundNotEmpty" xml:space="preserve">
+    <value>The free pocket's fund changes only while the free pocket is zero.</value>
+  </data>
+  <data name="Party.HasMovement" xml:space="preserve">
+    <value>The party has movement in its party account.</value>
   </data>
 </root>

@@ -179,6 +179,17 @@ internal static class PartyLedgerWriter
         }
     }
 
+    /// <summary>PTY phase 4 - a same-fund pocket move: two rows (Out of one pocket, In to the other) sharing the move id, no
+    /// document, no cash (the per-fund invariant holds: their sum is zero). The caller took the pocket key and checked the
+    /// available balance.</summary>
+    public static void StageMove(
+        FinanceDbContext db, Guid accountId, Guid fundId, Guid? fromSponsorshipId, Guid? toSponsorshipId, decimal amount, DateOnly date,
+        Guid moveId, Guid postedBy, DateTime nowUtc)
+    {
+        Add(db, accountId, fundId, fromSponsorshipId, PartyDirection.Out, amount, date, PartyLedgerKind.Move, null, null, null, moveId, postedBy, nowUtc);
+        Add(db, accountId, fundId, toSponsorshipId, PartyDirection.In, amount, date, PartyLedgerKind.Move, null, null, null, moveId, postedBy, nowUtc);
+    }
+
     /// <summary>An account's opening balance (or a change to it) is the association's money in that fund.</summary>
     public static async Task StageOpeningAsync(
         FinanceDbContext db, Guid fundId, decimal delta, DateOnly date, Guid? postedBy, DateTime nowUtc, CancellationToken ct)
