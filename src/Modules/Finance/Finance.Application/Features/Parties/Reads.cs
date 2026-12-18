@@ -188,7 +188,10 @@ internal sealed class GetPartyAccountFacetsValidator : AbstractValidator<GetPart
 }
 
 /// <summary>PTY phase 5: <c>GET /api/finance/party-accounts/facets</c> - one build of the whole set (association included),
-/// then each facet counts the set filtered by every OTHER filter, so a count always equals what the list would return.</summary>
+/// then each facet counts the set filtered by every OTHER filter, so a count always equals what the list would return.
+/// Close-out C: <c>totals</c> sum the list's own filtered set from the same build - the per-account sums are the SQL
+/// group-bys of <see cref="PartyList.BuildAsync"/> (no extra query; the name search comes from the directories, so the
+/// final filter and sum run here). Null for a reader without Finance.Transactions.View.</summary>
 internal sealed class GetPartyAccountFacetsHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, ISupplierDirectory suppliers, IFamilyDirectory families)
     : IQueryHandler<GetPartyAccountFacetsQuery, PartyAccountFacets>
@@ -196,8 +199,8 @@ internal sealed class GetPartyAccountFacetsHandler(
     public async Task<Result<PartyAccountFacets>> HandleAsync(GetPartyAccountFacetsQuery query, CancellationToken ct = default)
     {
         PartyType? type = PartyTypes.TryParse(query.Type, out PartyType t) ? t : null;
-        List<PartyAccountRow> all = await PartyList.BuildAsync(
-            db, PartyMoneyView.For(currentUser, fundContext), suppliers, families, null, query.Search, ct);
+        var view = PartyMoneyView.For(currentUser, fundContext);
+        List<PartyAccountRow> all = await PartyList.BuildAsync(db, view, suppliers, families, null, query.Search, ct);
 
         Dictionary<string, int> byType = Enum.GetValues<PartyType>().ToDictionary(p => p.ToString(), _ => 0);
         foreach (PartyAccountRow r in PartyList.Filter(all, null, query.HasWaiting))
@@ -211,8 +214,14 @@ internal sealed class GetPartyAccountFacetsHandler(
             byWaiting[r.HasWaiting ? "true" : "false"]++;
         }
 
-        int total = PartyList.Filter(all, type, query.HasWaiting).Count();
-        return Result.Success(new PartyAccountFacets(total, new PartyAccountFacetGroups(byType, byWaiting)));
+        List<PartyAccountRow> listed = [.. PartyList.Filter(all, type, query.HasWaiting)];
+        PartyAccountTotals? totals = view.Money
+            ? new PartyAccountTotals(
+                listed.Where(r => r.PartyType == nameof(PartyType.Sponsor)).Sum(r => r.Balance ?? 0m),
+                listed.Where(r => r.PartyType == nameof(PartyType.Association)).Sum(r => r.Balance ?? 0m),
+                listed.Where(r => r.PartyType != nameof(PartyType.Family)).Sum(r => r.Waiting ?? 0m))
+            : null;
+        return Result.Success(new PartyAccountFacets(listed.Count, new PartyAccountFacetGroups(byType, byWaiting), totals));
     }
 }
 

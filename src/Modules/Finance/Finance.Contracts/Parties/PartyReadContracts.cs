@@ -24,8 +24,14 @@ public sealed record PartyAccountRow(
     Guid? Id, string? Number, string PartyType, Guid? PartyId, string NameAr, string Status, bool PartyActive,
     decimal? Balance, decimal? Waiting, bool HasWaiting, DateOnly? LastMovementOn);
 
-/// <summary>The facet counts: <see cref="Type"/> per party type, <see cref="HasWaiting"/> keyed "true" / "false".</summary>
-public sealed record PartyAccountFacets(int Total, PartyAccountFacetGroups Facets);
+/// <summary>The facet counts: <see cref="Type"/> per party type, <see cref="HasWaiting"/> keyed "true" / "false". PTY close-out C:
+/// <c>Totals</c> - the KPI figures of the list with the same filters (null without Finance.Transactions.View).</summary>
+public sealed record PartyAccountFacets(int Total, PartyAccountFacetGroups Facets, PartyAccountTotals? Totals = null);
+
+/// <summary>PTY close-out C: the sponsors' total, the association's money and what waits for posting (Σ the waiting of the
+/// sponsors and the association), over exactly the parties the list returns for the same type / search / hasWaiting and
+/// the caller's fund scope.</summary>
+public sealed record PartyAccountTotals(decimal Sponsors, decimal Association, decimal Waiting);
 
 public sealed record PartyAccountFacetGroups(IReadOnlyDictionary<string, int> Type, IReadOnlyDictionary<string, int> HasWaiting);
 

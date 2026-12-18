@@ -44,6 +44,7 @@
 //  40  (P5) party-balances, association-money, family-received tie back to the ledger (+ CSV)
 //  41  (rule 10) a feature can't be taken off a supplier type its suppliers still use (SupplierType.RuleInUse); restored in a finally
 //  42  (close-out B) financeState on the SPN payment and order lists: Posted / Waiting / null; an inactive sponsor's payment = Waiting
+//  43  (close-out C) the party list totals on the facets: the list's own filters, equal to the list rows' sums; null for a non-money reader
 // Every money proof ends with fin_balance_check.sql AND fin_party_check.sql (0 rows each).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -885,6 +886,32 @@ export default async function pty(f) {
     const kept = (await api('POST', `/api/spn/sponsorships/${s3.sp}/payments`, admin, { memberId: s3.member, amount: 15, paidOn: today(), reference: `KPROOF ${f.tag}`, notes: null }, [201])).id;
     await api('POST', `/api/spn/payments/${kept}/confirm`, admin, { accountId: cash }, [204]);
     eq(await payState(s3.sp, kept), 'Waiting', 'the payment of an inactive sponsor, confirmed with an account: Waiting');
+  });
+
+  // ---------------- close-out C: the party list totals ----------------
+  await s.proof('43', 'party list totals: the facets answer sponsors / association / waiting for the list’s own filters; null for a non-money reader', async () => {
+    const sum = (rows, keep, pick) => rows.filter(keep).reduce((a, r) => a + Number(pick(r) ?? 0), 0).toFixed(2);
+    const check = async (qs, label) => {
+      const rows = await api('GET', `${PA}${qs ? '?' + qs : ''}`, fm);
+      const fac = await api('GET', `${PA}/facets${qs ? '?' + qs : ''}`, fm);
+      ok(fac.totals, `${label}: totals present`);
+      eq(Number(fac.totals.sponsors).toFixed(2), sum(rows, (r) => r.partyType === 'Sponsor', (r) => r.balance), `${label}: sponsors = Σ the listed sponsors`);
+      eq(Number(fac.totals.association).toFixed(2), sum(rows, (r) => r.partyType === 'Association', (r) => r.balance), `${label}: association = the listed association row`);
+      eq(Number(fac.totals.waiting).toFixed(2), sum(rows, (r) => r.partyType !== 'Family', (r) => r.waiting), `${label}: waiting = Σ the listed non-family waiting`);
+    };
+    await check('', 'no filter');
+    await check('type=Sponsor', 'type=Sponsor');
+    await check(`search=${encodeURIComponent('PTY ' + f.tag)}`, 'a search');
+    await check('hasWaiting=true', 'hasWaiting');
+    // Against SQL: the ledger sum of exactly the listed sponsors' accounts (the list shows sponsor-type suppliers only; a
+    // supplier switched to a non-sponsor type keeps its PTY_ account but is not a listed sponsor).
+    const all = await api('GET', `${PA}/facets`, fm);
+    const listedIds = (await api('GET', `${PA}?type=Sponsor`, fm)).filter((r) => r.id).map((r) => `'${r.id}'`);
+    const sponsorsSql = sql1(`select coalesce(sum(case when e."Direction" = 1 then e."Amount" else -e."Amount" end), 0)::numeric(18,2)
+      from fin."PartyLedger" e where e."PartyAccountId" in (${listedIds.join(',') || 'null'})`);
+    eq(Number(all.totals.sponsors).toFixed(2), sponsorsSql, 'sponsors total = the SQL ledger sum of the listed sponsors (an all-funds reader)');
+    const redacted = await api('GET', `${PA}/facets`, so);
+    eq(redacted.totals ?? null, null, 'a sponsorship-only reader: totals null');
   });
   return s.results;
 }
