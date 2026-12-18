@@ -35,11 +35,18 @@
 //  31  (P4, rule 10) merge: the merged family keeps its rows; no new money can reach it (the observable rule; see the proof)
 //  32  (P4, rule 10) an inactive sponsor: new money refused at submit (Party.Inactive); moves and reversals allowed
 //  33  (P4, rule 10) SPN paths with an inactive sponsor: payments stay Drafts (outbox: processed, no error); execute 409
+//  34  (P5) the list: association once / only with no type, paging on a unique key, X-Total-Count after hasWaiting, facets
+//  35  (P5) header, by-party and pockets agree; a party with no account shows at zero
+//  36  (P5) statement: opening + rows = closing = Σ rows; counterparts (family helped / payer)
+//  37  (P5) statement CSV: the formula guard; without Finance.Reports.Export 403
+//  38  (P5) a Beneficiaries.Sponsorships.View-only reader: every party present, every amount null (never zero)
+//  39  (P5) the transaction party filter and the detail's party lines
+//  40  (P5) party-balances, association-money, family-received tie back to the ledger (+ CSV)
 // Every money proof ends with fin_balance_check.sql AND fin_party_check.sql (0 rows each).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, eq, fail, familyBody, familyHead, log, ok, REPO, sql1, suite, today, waitFor } from './lib.mjs';
-import { apiLogCount, assertBalanced, categoryId, concurrently, createAccount, expectError, financeFixture, FUND, income, postSpnPayment, reverse, sqlScript, submit } from './finlib.mjs';
+import { api, eq, fail, familyBody, familyHead, log, ok, REPO, roleUser, sql1, suite, today, userToken, waitFor } from './lib.mjs';
+import { apiLogCount, assertBalanced, categoryId, concurrently, createAccount, expectError, financeFixture, FUND, grantPermission, income, postSpnPayment, reverse, sqlScript, submit } from './finlib.mjs';
 
 export function assertParty(label) {
   assertBalanced(label);
@@ -651,6 +658,145 @@ export default async function pty(f) {
     eq(charges(order3), '0:0.00', 'no charge');
     eq(docsFor(order3), '0', 'no Finance document');
     assertParty('inactive sponsor, SPN');
+  });
+
+  // ---------------- P5: reads, statement, reports, party filter ----------------
+  const API = process.env.AMS_API_URL ?? 'http://localhost:5280';
+  const withTotal = async (path, token) => {
+    const r = await fetch(`${API}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+    if (r.status !== 200) fail(`GET ${path} -> ${r.status}`);
+    return { rows: await r.json(), total: Number(r.headers.get('x-total-count')) };
+  };
+  const PA = '/api/finance/party-accounts';
+  const balanceOf = (account) => sql1(`select coalesce(sum(case when "Direction" = 1 then "Amount" else -"Amount" end), 0)::numeric(18,2)
+    from fin."PartyLedger" where "PartyAccountId" = '${account}'`);
+  const s2Supplier = sql1(`select "Id" from sup."Suppliers" where "NameAr" = 'KPROOF-كافل إعادة فتح PTY ${f.tag}'`) || fail('no s2 sponsor');
+  const p2 = partyOf(s2Supplier);
+  const money = (v) => (v === null || v === undefined ? v : Number(v).toFixed(2));
+
+  await s.proof('34', 'the party list: association once and only with no type; paging stable on a unique key; totals after hasWaiting; facets agree', async () => {
+    const all = await withTotal(PA, fm);
+    eq(all.total, all.rows.length, 'no page: the whole list, X-Total-Count = its length');
+    eq(all.rows.filter((r) => r.partyType === 'Association').length, 1, 'the association row once with no type');
+    const sponsorsOnly = await withTotal(`${PA}?type=Sponsor`, fm);
+    eq(sponsorsOnly.rows.filter((r) => r.partyType === 'Association').length, 0, 'no association row with type=Sponsor');
+    eq(sponsorsOnly.total, all.rows.filter((r) => r.partyType === 'Sponsor').length, 'type=Sponsor counts the sponsors only (association not counted)');
+    const p0 = await withTotal(`${PA}?type=Sponsor&page=0&pageSize=5`, fm);
+    const p1 = await withTotal(`${PA}?type=Sponsor&page=1&pageSize=5`, fm);
+    eq(p0.total, sponsorsOnly.total, 'paged X-Total-Count = the unpaged count');
+    const key = (r) => `${r.partyType}:${r.partyId}`;
+    ok(!p1.rows.some((r) => p0.rows.map(key).includes(key(r))), 'pages 0 and 1 share no row');
+    eq([...p0.rows, ...p1.rows].map(key).join('|'), sponsorsOnly.rows.slice(0, 10).map(key).join('|'), 'pages 0+1 = the first 10 of the unpaged list, same order');
+    const waiting = await withTotal(`${PA}?hasWaiting=true&page=0&pageSize=500`, fm);
+    ok(waiting.rows.every((r) => r.hasWaiting === true), 'hasWaiting=true keeps only parties with waiting lines');
+    eq(waiting.total, all.rows.filter((r) => r.hasWaiting).length, 'X-Total-Count counts after the hasWaiting filter');
+    ok(waiting.rows.some((r) => r.partyId === s3.supplier), 'the inactive sponsor\'s Drafts make him waiting');
+    const facets = await api('GET', `${PA}/facets`, fm);
+    eq(facets.total, all.rows.length, 'facets total = the list');
+    for (const t of ['Sponsor', 'Family', 'Association']) {
+      eq(facets.facets.type[t], all.rows.filter((r) => r.partyType === t).length, `facet type ${t} = the list's ${t} rows`);
+    }
+    eq(facets.facets.hasWaiting.true, waiting.total, 'facet hasWaiting=true = the filtered total');
+    const row = all.rows.find((r) => r.id === p2) ?? fail('s2 not in the list');
+    eq(money(row.balance), balanceOf(p2), 'a row\'s balance = Σ its party rows');
+  });
+
+  await s.proof('35', 'header, by-party and pockets agree; a party with no account shows at zero', async () => {
+    const head = await api('GET', `${PA}/${p2}`, fm);
+    const byParty = await api('GET', `${PA}/by-party?type=Sponsor&partyId=${s2Supplier}`, fm);
+    eq(byParty.id, p2, 'by-party finds the account');
+    eq(money(head.balance), balanceOf(p2), 'header balance = Σ rows');
+    eq(money(byParty.balance), money(head.balance), 'by-party = header');
+    eq(money(Number(head.totalIn) - Number(head.totalOut)), money(head.balance), 'in − out = balance');
+    const pockets = await api('GET', `${PA}/${p2}/pockets`, fm);
+    eq(money(pockets.reduce((a, p) => a + Number(p.balance), 0)), money(head.balance), 'Σ pockets = balance');
+    ok(pockets.some((p) => p.sponsorshipNumber && p.fundNameAr), 'a sponsorship pocket carries its number and fund name');
+    const fresh = (await api('POST', '/api/suppliers', admin, { nameAr: `KPROOF-كافل بلا حساب PTY ${f.tag}`, supplierType: 'DonorIndividual',
+      phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF pty p5' }, [201])).id;
+    const zero = await api('GET', `${PA}/by-party?type=Sponsor&partyId=${fresh}`, fm);
+    eq(`${zero.id}|${zero.number}|${money(zero.balance)}`, 'null|null|0.00', 'no account yet: id and number null, balance 0');
+    const listed = (await api('GET', `${PA}?type=Sponsor&search=${encodeURIComponent('بلا حساب PTY ' + f.tag)}`, fm));
+    eq(listed.length === 1 && listed[0].id === null && money(listed[0].balance) === '0.00', true, 'the list shows him at zero');
+    await api('GET', `${PA}/by-party?type=Association`, fm);
+  });
+
+  await s.proof('36', 'statement: opening + rows = closing = the pocket sum; the counterpart names the family helped / the payer', async () => {
+    const st = await api('GET', `${PA}/${p2}/statement?from=${today()}&to=${today()}`, fm);
+    const net = st.rows.reduce((a, r) => a + Number(r.in ?? 0) - Number(r.out ?? 0), 0);
+    eq(money(Number(st.opening) + net), money(st.closing), 'opening + Σ(in − out) = closing');
+    eq(money(st.closing), balanceOf(p2), 'closing = Σ the account\'s rows (all dated today)');
+    eq(money(st.rows.at(-1).running), money(st.closing), 'the last running balance = closing');
+    const famName = sql1(`select "NameAr" from ben."Families" where "Id" = '${f.ids.beneficiary}'`);
+    ok(st.rows.some((r) => r.kind === 'Spending' && r.counterpartNameAr === famName), `the order's Spending row names the family «${famName}»`);
+    const famAccount = sql1(`select "Id" from fin."PartyAccounts" where "PartyType" = 2 and "PartyId" = '${f.ids.beneficiary}'`);
+    const fs2 = await api('GET', `${PA}/${famAccount}/statement`, fm);
+    ok(fs2.rows.some((r) => r.kind === 'Received' && r.counterpartNameAr), 'a family Received row names who paid');
+  });
+
+  const sponsorOnly = roleUser('Employee');
+  await grantPermission(admin, sponsorOnly, 'Beneficiaries.Sponsorships.View');
+  const so = await userToken(admin, sponsorOnly);
+
+  await s.proof('37', 'statement CSV: the formula guard; no Reports.Export is 403', async () => {
+    const formula = (await api('POST', '/api/suppliers', admin, { nameAr: `=KPROOF-كافل CSV PTY ${f.tag}`, supplierType: 'DonorIndividual',
+      phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF pty p5' }, [201])).id;
+    const gift = (await api('POST', '/api/finance/incomes', fm, {
+      date: today(), amount: 12, accountId: cash, categoryId: categoryId('DONATIONS'), paymentMethod: null, sourceSupplierId: formula,
+      sourceText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null }, [201])).id;
+    await submit(fm, gift);
+    const acct = partyOf(formula);
+    const r = await fetch(`${API}${PA}/${acct}/statement?format=csv`, { headers: { Authorization: `Bearer ${fm}` } });
+    eq(r.status, 200, 'CSV 200');
+    const text = await r.text();
+    ok(text.includes(`'=KPROOF-كافل CSV PTY`), 'the formula-looking name starts with an apostrophe');
+    ok(text.includes('تبرع'), 'the kind is the Arabic word');
+    await expectError('GET', `${PA}/${acct}/statement?format=csv`, so, undefined, 403, 'Report.ExportNotPermitted');
+  });
+
+  await s.proof('38', 'a Sponsorships.View-only reader: every party present (no fund scope), every amount null - never zero', async () => {
+    await expectError('GET', '/api/finance/transactions', so, undefined, 403, undefined);
+    const list = await api('GET', `${PA}?type=Sponsor`, so);
+    const row = list.find((r) => r.id === p2) ?? fail('the sponsor is missing for the redacted reader');
+    eq(`${row.balance}|${row.waiting}`, 'null|null', 'list amounts null');
+    const head = await api('GET', `${PA}/by-party?type=Sponsor&partyId=${s2Supplier}`, so);
+    eq(`${head.balance}|${head.totalIn}|${head.totalOut}|${head.waiting}`, 'null|null|null|null', 'header amounts null');
+    const pockets = await api('GET', `${PA}/${p2}/pockets`, so);
+    ok(pockets.length > 0 && pockets.every((p) => p.balance === null && p.waiting === null && p.spendLimit === null), 'pockets listed, amounts null');
+    const st = await api('GET', `${PA}/${p2}/statement`, so);
+    ok(st.rows.length > 0 && st.opening === null && st.closing === null && st.rows.every((x) => x.in === null && x.out === null && x.running === null),
+      'statement rows listed, amounts null');
+    await expectError('GET', '/api/finance/reports/party-balances', so, undefined, 403, undefined);
+  });
+
+  await s.proof('39', 'the transaction party filter returns only that party\'s documents; the detail carries its party lines', async () => {
+    const page = await api('GET', `/api/finance/transactions?partyType=Sponsor&partyId=${s2Supplier}&size=200`, fm);
+    ok(page.items.length > 0 && page.items.every((t) => t.party?.id === s2Supplier && t.party.type === 'Sponsor'), 'every row is his');
+    const ids = sql1(`select string_agg(distinct "TransactionId"::text, ',') from fin."PartyLedger" where "PartyAccountId" = '${p2}' and "TransactionId" is not null`).split(',');
+    ok(ids.every((id) => page.items.some((t) => t.id === id)), 'every document with his party rows is listed');
+    eq(page.totalCount, page.items.length, 'the total counts the filtered rows');
+    await expectError('GET', `/api/finance/transactions?partyType=Sponsor`, fm, undefined, 400, undefined);
+    const detail = await api('GET', `/api/finance/transactions/${ids[0]}`, fm);
+    ok(detail.partyLines?.length > 0 && detail.partyLines.every((l) => l.posted === true), 'a posted document lists its party rows');
+  });
+
+  await s.proof('40', 'reports tie back to the ledger: party-balances, association-money, family-received (+ CSV)', async () => {
+    const pb = await api('GET', '/api/finance/reports/party-balances?type=Sponsor', fm);
+    eq(money(pb.lines.filter((l) => l.accountId === p2).reduce((a, l) => a + Number(l.balance), 0)), balanceOf(p2), 'his lines = his balance');
+    eq(money(pb.total), money(pb.lines.reduce((a, l) => a + Number(l.balance), 0)), 'total = Σ lines');
+    const am = await api('GET', '/api/finance/reports/association-money', fm);
+    const assoc = sql1(`select coalesce(sum(case when e."Direction" = 1 then e."Amount" else -e."Amount" end), 0)::numeric(18,2)
+      from fin."PartyLedger" e join fin."PartyAccounts" a on a."Id" = e."PartyAccountId" where a."PartyType" = 3 and e."FundId" = '${GEN}'`);
+    eq(money(am.lines.find((l) => l.fundId === GEN)?.balance), assoc, 'the General fund line = the association pocket');
+    const fr = await api('GET', `/api/finance/reports/family-received?familyId=${f.ids.beneficiary}`, fm);
+    const first = `${today().slice(0, 8)}01`;
+    const received = sql1(`select coalesce(sum(case when e."Direction" = 1 then e."Amount" else -e."Amount" end), 0)::numeric(18,2)
+      from fin."PartyLedger" e join fin."PartyAccounts" a on a."Id" = e."PartyAccountId"
+      where a."PartyType" = 2 and a."PartyId" = '${f.ids.beneficiary}' and e."Kind" in (5, 10) and e."Date" between '${first}' and '${today()}'`);
+    eq(money(fr.total), received, 'family-received total = Σ Received (less reversals) this month');
+    ok(fr.lines.some((l) => l.payerType === 'Sponsor'), 'a sponsor is named as payer');
+    const csv = await fetch(`${API}/api/finance/reports/party-balances?format=csv`, { headers: { Authorization: `Bearer ${fm}` } });
+    eq(csv.status, 200, 'party-balances CSV 200');
+    ok((await csv.text()).includes('أرصدة الكفلاء'), 'the CSV has its Arabic title');
   });
 
   return s.results;

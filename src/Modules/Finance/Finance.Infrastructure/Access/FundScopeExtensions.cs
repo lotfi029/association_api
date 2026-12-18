@@ -56,6 +56,18 @@ internal static class FundScopeExtensions
             : query.Where(a => fundContext.AccessibleFundIds.Contains(a.FreeFundId)
                 || db.PartyLedger.ApplyFundScope(fundContext).Any(e => e.PartyAccountId == a.Id));
 
+    // PTY phase 5 (P5 rule B): a party read by a caller WITHOUT Finance.Transactions.View (Beneficiaries.Sponsorships.View
+    // only) has no fund access rows and sees no amount - it is org-wide with every amount redacted, never "everyone at zero".
+    // `scoped` carries that one per-request decision (PartyMoneyView.Money); true = the ordinary fund scope above.
+    public static IQueryable<PartyLedgerEntry> ApplyFundScope(this IQueryable<PartyLedgerEntry> query, IFundContext fundContext, bool scoped) =>
+        scoped ? query.ApplyFundScope(fundContext) : query;
+
+    public static IQueryable<PartyAccount> ApplyFundScope(this IQueryable<PartyAccount> query, FinanceDbContext db, IFundContext fundContext, bool scoped) =>
+        scoped ? query.ApplyFundScope(db, fundContext) : query;
+
+    public static IQueryable<FinancialTransaction> ApplyFundScope(this IQueryable<FinancialTransaction> query, IFundContext fundContext, bool scoped) =>
+        scoped ? query.ApplyFundScope(fundContext) : query;
+
     // ---------------- rev. 2 ----------------
     // Loans, entries, assets and payroll lines carry their own FundId. The child sets (installments, allocations, contacts,
     // depreciation rows) and a payroll posting (its funds are its lines' funds) are scoped through their parent: each

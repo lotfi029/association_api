@@ -6,6 +6,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Csv;
 using BuildingBlocks.Web.Results;
 using Finance.Contracts;
+using Finance.Contracts.Parties;
 using Finance.Contracts.Reports;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
@@ -85,6 +86,28 @@ internal sealed class FinanceReportEndpoints : IEndpoint
             await Respond(user, format, export => handler.HandleAsync(new GetRegisterQuery(
                     from, to, type, status, fundId, accountId, categoryId, page, size, export), ct),
                 FinanceReportCsv.Register, _ => "register.csv"))
+            .RequirePermission(FinancePermissions.Reports.View);
+
+        // PTY phase 5: the party reports - fund-scoped, JSON or CSV (PartyCsv).
+        reports.MapGet("/party-balances", async (
+            ICurrentUser user, IQueryHandler<GetPartyBalancesReportQuery, PartyBalancesReport> handler, CancellationToken ct,
+            DateOnly? asOf = null, string? type = null, Guid? fundId = null, string? format = null) =>
+            await Respond(user, format, _ => handler.HandleAsync(new GetPartyBalancesReportQuery(asOf, type, fundId), ct),
+                PartyCsv.Balances, r => $"party-balances-{r.AsOf:yyyyMMdd}.csv"))
+            .RequirePermission(FinancePermissions.Reports.View);
+
+        reports.MapGet("/family-received", async (
+            ICurrentUser user, IQueryHandler<GetFamilyReceivedReportQuery, FamilyReceivedReport> handler, CancellationToken ct,
+            DateOnly? from = null, DateOnly? to = null, Guid? familyId = null, string? format = null) =>
+            await Respond(user, format, _ => handler.HandleAsync(new GetFamilyReceivedReportQuery(from, to, familyId), ct),
+                PartyCsv.FamilyReceived, r => $"family-received-{r.From:yyyyMMdd}-{r.To:yyyyMMdd}.csv"))
+            .RequirePermission(FinancePermissions.Reports.View);
+
+        reports.MapGet("/association-money", async (
+            ICurrentUser user, IQueryHandler<GetAssociationMoneyReportQuery, AssociationMoneyReport> handler, CancellationToken ct,
+            DateOnly? asOf = null, string? format = null) =>
+            await Respond(user, format, _ => handler.HandleAsync(new GetAssociationMoneyReportQuery(asOf), ct),
+                PartyCsv.AssociationMoney, r => $"association-money-{r.AsOf:yyyyMMdd}.csv"))
             .RequirePermission(FinancePermissions.Reports.View);
 
         app.MapGet("/api/finance/dashboard", async (IQueryHandler<GetFinanceDashboardQuery, FinanceDashboard> handler, CancellationToken ct) =>

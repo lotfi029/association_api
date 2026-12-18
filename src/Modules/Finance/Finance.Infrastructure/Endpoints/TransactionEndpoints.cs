@@ -27,8 +27,8 @@ internal sealed class TransactionEndpoints : IEndpoint
             IQueryHandler<GetTransactionsQuery, TransactionPage> handler, CancellationToken ct,
             string? type = null, string? status = null, Guid? fundId = null, Guid? accountId = null, Guid? categoryId = null,
             DateOnly? from = null, DateOnly? to = null, bool? needsReview = null,
-            string? search = null, int page = 1, int size = 20) =>
-            (await handler.HandleAsync(new GetTransactionsQuery(type, status, fundId, accountId, categoryId, from, to, needsReview, search, page, size), ct))
+            string? search = null, int page = 1, int size = 20, string? partyType = null, Guid? partyId = null) =>
+            (await handler.HandleAsync(new GetTransactionsQuery(type, status, fundId, accountId, categoryId, from, to, needsReview, search, page, size, partyType, partyId), ct))
                 .Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.View);
 

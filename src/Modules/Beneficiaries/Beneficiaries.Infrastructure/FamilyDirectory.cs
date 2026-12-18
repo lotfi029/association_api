@@ -40,6 +40,12 @@ internal sealed class FamilyDirectory(BeneficiariesDbContext db) : IFamilyDirect
             .ToListAsync(ct), ct);
     }
 
+    public async Task<IReadOnlyList<FamilyListRef>> ListAllAsync(CancellationToken ct = default) =>
+        await db.Families.AsNoTracking()
+            .OrderBy(b => b.Id)
+            .Select(b => new FamilyListRef(b.Id, b.FamilyNumber, b.NameAr, b.IsActive))
+            .ToListAsync(ct);
+
     /// <summary>FAM-A2: any status, never filtered; no health data leaves.</summary>
     public Task<IReadOnlyList<BeneficiaryRef>> GetBeneficiariesByIdAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
         ToMemberRefsAsync(db.Beneficiaries.AsNoTracking().Where(m => ids.Contains(m.Id)), ct);

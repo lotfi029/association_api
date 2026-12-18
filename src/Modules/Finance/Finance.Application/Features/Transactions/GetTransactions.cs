@@ -3,10 +3,13 @@ using BuildingBlocks;
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
+using Finance.Application.Features.Parties;
 using Finance.Contracts;
+using Finance.Contracts.Parties;
 using Finance.Contracts.Transactions;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
+using Finance.Domain.Parties;
 using Finance.Domain.Settings;
 using Finance.Domain.Transactions;
 using Finance.Infrastructure;
@@ -29,6 +32,10 @@ internal sealed class GetTransactionsValidator : AbstractValidator<GetTransactio
         RuleFor(q => q.Type).Must(t => t is null || EnumInput.TryParseDefined(t, out TransactionType _)).WithMessage("نوع الحركة غير معروف.");
         RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out TransactionStatus _)).WithMessage("حالة الحركة غير معروفة.");
         RuleFor(q => q).Must(q => q.From is null || q.To is null || q.From <= q.To).WithMessage("تاريخ البداية يجب أن يكون قبل تاريخ النهاية.");
+        RuleFor(q => q.PartyType).Must(t => t is null || PartyTypes.TryParse(t, out _)).WithMessage("نوع الطرف غير معروف.");
+        RuleFor(q => q).Must(q => q.PartyType is null && q.PartyId is null
+                || PartyTypes.TryParse(q.PartyType, out PartyType t) && t == PartyType.Association == q.PartyId is null)
+            .WithName("PartyId").WithMessage("حدّد الكفيل أو الأسرة (الجمعية بلا رقم).");
     }
 }
 
@@ -38,7 +45,10 @@ internal sealed class GetTransactionsValidator : AbstractValidator<GetTransactio
 /// date range, needs-review and a number/reference search. Names come from one join per page, never one query
 /// per row.
 /// </summary>
-internal sealed class GetTransactionsHandler(FinanceDbContext db, IFundContext fundContext) : IQueryHandler<GetTransactionsQuery, TransactionPage>
+/// PTY phase 5: <c>partyType</c> + <c>partyId</c> keep the documents that name that party - a posted party row, a planned
+/// line, a family payee or a sponsor source - filtered on the raw rows; each row carries its <c>party</c> (TransactionParties).
+internal sealed class GetTransactionsHandler(
+    FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory families) : IQueryHandler<GetTransactionsQuery, TransactionPage>
 {
     public async Task<Result<TransactionPage>> HandleAsync(GetTransactionsQuery query, CancellationToken ct = default)
     {
@@ -57,12 +67,24 @@ internal sealed class GetTransactionsHandler(FinanceDbContext db, IFundContext f
             .Where(x => query.NeedsReview == null || x.NeedsReview == query.NeedsReview)
             .Where(x => pattern == null || EF.Functions.ILike(x.Number, pattern, LikePattern.EscapeChar)
                 || x.Reference != null && EF.Functions.ILike(x.Reference, pattern, LikePattern.EscapeChar));
+        if (PartyTypes.TryParse(query.PartyType, out PartyType partyType))
+        {
+            Guid? partyId = query.PartyId;
+            q = q.Where(x => db.PartyLedger.Any(e => e.TransactionId == x.Id
+                        && db.PartyAccounts.Any(a => a.Id == e.PartyAccountId && a.PartyType == partyType && a.PartyId == partyId))
+                || db.TransactionPartyLines.Any(l => l.TransactionId == x.Id && l.PartyType == partyType && l.PartyId == partyId)
+                || partyType == PartyType.Family && x.PayeeFamilyId == partyId
+                || partyType == PartyType.Sponsor && x.SourceSupplierId == partyId);
+        }
 
         int total = await q.CountAsync(ct);
         List<FinancialTransaction> page = await q.OrderByDescending(x => x.Date).ThenByDescending(x => x.CreatedAtUtc).ThenBy(x => x.Id)
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToListAsync(ct);
 
-        return Result.Success(new TransactionPage(await TransactionMap.SummariesAsync(db, fundContext, page, ct), total, query.Page, query.PageSize));
+        IReadOnlyList<TransactionSummary> rows = await TransactionMap.SummariesAsync(db, fundContext, page, ct);
+        Dictionary<Guid, TransactionParty> parties = await TransactionParties.ForAsync(db, fundContext, suppliers, families, page, ct);
+        return Result.Success(new TransactionPage(
+            [.. rows.Select(r => parties.TryGetValue(r.Id, out TransactionParty? p) ? r with { Party = p } : r)], total, query.Page, query.PageSize));
     }
 }
 
@@ -114,7 +136,8 @@ internal sealed class GetTransactionHandler(
             t.CancelledBy, t.CancelledAtUtc, t.CancelReason,
             t.LoanId, loan?.Number, loan?.BorrowerName, t.SettlesEntryId, t.PayrollPostingId,
             // INT: the module that owns this document's amount and fund («Sponsorship» / «KitchenCost»), null when Finance does.
-            t.IsSponsorshipDocument ? "Sponsorship" : t.IsKitchenCost ? "KitchenCost" : null));
+            t.IsSponsorshipDocument ? "Sponsorship" : t.IsKitchenCost ? "KitchenCost" : null,
+            await TransactionParties.LinesAsync(db, fundContext, beneficiaries, suppliers, t.Id, ct)));
     }
 }
 
@@ -195,6 +218,104 @@ internal static class TransactionMap
     }
 
     public static LoanLink? Link(Dictionary<Guid, LoanLink> map, Guid? id) => id is Guid g && map.TryGetValue(g, out LoanLink? l) ? l : null;
+}
+
+/// <summary>PTY phase 5: the party of each register row and the party lines of one document - a fixed number of queries
+/// (posted rows, planned lines, one call per directory), never one per row.</summary>
+internal static class TransactionParties
+{
+    /// <summary>The sponsor (preferred) or family each document names: its posted party rows, else its planned lines, else its
+    /// family payee or a sponsor-capable source. The association alone gives no party.</summary>
+    public static async Task<Dictionary<Guid, TransactionParty>> ForAsync(
+        FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory families,
+        IReadOnlyList<FinancialTransaction> page, CancellationToken ct)
+    {
+        Guid[] ids = [.. page.Select(t => t.Id)];
+        if (ids.Length == 0)
+        {
+            return [];
+        }
+
+        var posted = await db.PartyLedger.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(e => e.TransactionId != null && ids.Contains(e.TransactionId.Value))
+            .Join(db.PartyAccounts.AsNoTracking().Where(a => a.PartyType != PartyType.Association), e => e.PartyAccountId, a => a.Id,
+                (e, a) => new { TransactionId = e.TransactionId!.Value, a.PartyType, a.PartyId })
+            .Distinct().ToListAsync(ct);
+        var planned = await db.TransactionPartyLines.AsNoTracking()
+            .Where(l => ids.Contains(l.TransactionId) && l.PartyType != PartyType.Association)
+            .Select(l => new { l.TransactionId, l.PartyType, l.PartyId })
+            .Distinct().ToListAsync(ct);
+        Guid[] sources = [.. page.Select(t => t.SourceSupplierId).OfType<Guid>().Distinct()];
+        HashSet<Guid> sponsorSources = sources.Length == 0 ? []
+            : [.. (await suppliers.GetAsync(sources, ct)).Where(s => s.Allows(SupplierFeatures.Sponsorship)).Select(s => s.Id)];
+
+        Dictionary<Guid, (PartyType Type, Guid? Id)> chosen = [];
+        foreach (FinancialTransaction t in page)
+        {
+            var named = posted.Where(p => p.TransactionId == t.Id).Select(p => (p.PartyType, p.PartyId)).ToList();
+            if (named.Count == 0)
+            {
+                named = [.. planned.Where(p => p.TransactionId == t.Id).Select(p => (p.PartyType, p.PartyId))];
+            }
+
+            if (named.Count == 0 && t.PayeeFamilyId is Guid payee)
+            {
+                named.Add((PartyType.Family, payee));
+            }
+
+            if (named.Count == 0 && t.SourceSupplierId is Guid source && sponsorSources.Contains(source))
+            {
+                named.Add((PartyType.Sponsor, source));
+            }
+
+            if (named.Count > 0)
+            {
+                chosen[t.Id] = named.OrderBy(n => n.PartyType == PartyType.Sponsor ? 0 : 1).ThenBy(n => n.PartyId).First();
+            }
+        }
+
+        Dictionary<(PartyType Type, Guid? Id), string> names = await PartyNames.ResolveAsync(suppliers, families, chosen.Values, ct);
+        return chosen.ToDictionary(c => c.Key, c => new TransactionParty(c.Value.Type.ToString(), c.Value.Id, PartyNames.Of(names, c.Value.Type, c.Value.Id)));
+    }
+
+    /// <summary>One document's party lines: the posted rows when it has any, else its planned lines (a Draft).</summary>
+    public static async Task<IReadOnlyList<TransactionPartyLineItem>> LinesAsync(
+        FinanceDbContext db, IFundContext fundContext, IFamilyDirectory families, ISupplierDirectory suppliers, Guid transactionId, CancellationToken ct)
+    {
+        var posted = await db.PartyLedger.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(e => e.TransactionId == transactionId)
+            .Join(db.PartyAccounts.AsNoTracking(), e => e.PartyAccountId, a => a.Id, (e, a) => new { e, a.PartyType, a.PartyId })
+            .OrderBy(x => x.e.Direction).ThenBy(x => x.PartyType).ThenBy(x => x.e.Id)
+            .ToListAsync(ct);
+        Guid[] forIds = [.. posted.Select(p => p.e.ForPartyAccountId).OfType<Guid>().Distinct()];
+        var forAccounts = forIds.Length == 0 ? []
+            : await db.PartyAccounts.AsNoTracking().ApplyFundScope(db, fundContext, false).Where(a => forIds.Contains(a.Id))
+                .Select(a => new { a.Id, a.PartyType, a.PartyId }).ToListAsync(ct);
+        List<TransactionPartyLine> planned = posted.Count > 0 ? []
+            : await db.TransactionPartyLines.AsNoTracking().Where(l => l.TransactionId == transactionId).OrderBy(l => l.Id).ToListAsync(ct);
+
+        Dictionary<(PartyType Type, Guid? Id), string> names = await PartyNames.ResolveAsync(suppliers, families,
+            posted.Select(p => (p.PartyType, p.PartyId))
+                .Concat(forAccounts.Select(a => (a.PartyType, a.PartyId)))
+                .Concat(planned.Select(l => (l.PartyType, l.PartyId)))
+                .Concat(planned.Where(l => l.ForPartyType is not null).Select(l => (l.ForPartyType!.Value, l.ForPartyId))), ct);
+
+        if (posted.Count > 0)
+        {
+            return [.. posted.Select(p =>
+            {
+                var helped = p.e.ForPartyAccountId is Guid f ? forAccounts.FirstOrDefault(a => a.Id == f) : null;
+                return new TransactionPartyLineItem(
+                    true, p.PartyType.ToString(), p.PartyId, PartyNames.Of(names, p.PartyType, p.PartyId), p.e.FundId, p.e.SponsorshipId,
+                    p.e.Kind.ToString(), p.e.Direction.ToString(), p.e.Amount, helped is null ? null : PartyNames.Of(names, helped.PartyType, helped.PartyId));
+            })];
+        }
+
+        return [.. planned.Select(l => new TransactionPartyLineItem(
+            false, l.PartyType.ToString(), l.PartyId, PartyNames.Of(names, l.PartyType, l.PartyId), l.FundId, l.SponsorshipId,
+            l.Kind.ToString(), l.Direction.ToString(), l.Amount,
+            l.ForPartyType is PartyType ft ? PartyNames.Of(names, ft, l.ForPartyId) : null))];
+    }
 }
 
 /// <summary>R2-FIX-1 (A-1): a document's loan, as the register shows it.</summary>
