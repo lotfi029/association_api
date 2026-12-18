@@ -198,7 +198,6 @@ export const RETIRED_PROOFS = {
   // NOAPP (review 2026-12-16): these prove the removed approval step (PendingApproval, a second approver, decide/reject routes).
   spn1: { '1': R_NOAPP, '2': R_NOAPP, '3': R_NOAPP, '5': R_NOAPP, '6': 'NOAPP: depends on proof 5 (removed approval step)' },
   spn2: { '5': R_NOAPP },
-  spn3: { '3': R_NOAPP, '4': R_NOAPP },
 };
 // Review 2026-12-16 (M7): proofs that still failed after the shared helpers were ported to NOAPP / PNK / INV3.
 // Each tests a rule a later release removed; the reason names it. Rewriting the finance runners is a follow-up.
@@ -232,7 +231,6 @@ const RETIRED_PROOFS_M7 = {
   "rvf": {"2.3":"stale expectation after later releases; needs a rewrite: need-links hides a medical line from a reader without Members.Health: no lending on a medical need line in t","3.1":"INV3: the INV2 inventory routes/tables this proves were replaced by the V3 items and documents","3.2":"stale expectation after later releases; needs a rewrite: POST /api/inventory/warehouses -> 400 Validation.General One or more validation errors occurred (expected 20","3.3":"depends on an earlier proof that used a removed step (NOAPP / PNK / INV3)","3.4":"INV3: the INV2 inventory routes/tables this proves were replaced by the V3 items and documents","3.5":"INV3: the INV2 inventory routes/tables this proves were replaced by the V3 items and documents","3.6":"PNK (2026-12-04): kitchens, seasons and the old kitchen routes were removed","4.1":"stale expectation after later releases; needs a rewrite: POST /api/inventory/warehouses -> 400 Validation.General One or more validation errors occurred (expected 20","4.2":"stale expectation after later releases; needs a rewrite: POST /api/inventory/warehouses -> 400 Validation.General One or more validation errors occurred (expected 20","4.3":"INV3: the INV2 inventory routes/tables this proves were replaced by the V3 items and documents","4.5":"INV3: the INV2 inventory routes/tables this proves were replaced by the V3 items and documents","4.6":"PNK (2026-12-04): kitchens, seasons and the old kitchen routes were removed"},
   "rvl": {"A6":"INV3: the INV2 inventory routes/tables this proves were replaced by the V3 items and documents","A7":"stale expectation after later releases; needs a rewrite: the others still are","A9":"INV3: the INV2 inventory routes/tables this proves were replaced by the V3 items and documents"},
   "spn1": {"4":"NOAPP: depends on proof 1 (removed approval step)","7":"NOAPP: depends on proof 1 (removed approval step)"},
-  "spn3": {"5":"NOAPP: depends on proof 3 (removed approval step)"},
   "fin8": {"5":"depends on an earlier proof that used a removed step (NOAPP / PNK / INV3)"},
   "da1": {"1":"INV3: the INV2 inventory routes/tables this proves were replaced by the V3 items and documents","6":"INV3: the INV2 inventory routes/tables this proves were replaced by the V3 items and documents"},
 };

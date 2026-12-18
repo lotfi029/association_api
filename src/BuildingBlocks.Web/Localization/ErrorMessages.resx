@@ -3469,4 +3469,10 @@
   <data name="Party.SponsorIsVendor" xml:space="preserve">
     <value>المورد ليس له حساب طرف.</value>
   </data>
+  <data name="Spn.ChargeReasonRequired" xml:space="preserve">
+    <value>اكتب سبب دفع الجمعية لباقي الأمر.</value>
+  </data>
+  <data name="Spn.PocketsInsufficient" xml:space="preserve">
+    <value>أموال الكفلاء في هذا الصندوق لا تغطي الأمر: ينقص {0} (المتاح {1}).</value>
+  </data>
 </root>

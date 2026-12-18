@@ -3457,4 +3457,10 @@
   <data name="Party.SponsorIsVendor" xml:space="preserve">
     <value>A vendor has no party account.</value>
   </data>
+  <data name="Spn.ChargeReasonRequired" xml:space="preserve">
+    <value>A reason is required when the association pays the rest of the order.</value>
+  </data>
+  <data name="Spn.PocketsInsufficient" xml:space="preserve">
+    <value>The sponsors' money does not cover the order: {0} short ({1} available).</value>
+  </data>
 </root>

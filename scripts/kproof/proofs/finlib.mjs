@@ -16,7 +16,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, DB, fail, log, MODE, REPO, request, sql1, today, userToken } from './lib.mjs';
+import { api, DB, fail, log, MODE, REPO, request, sql1, today, userToken, waitFor } from './lib.mjs';
 
 /** Calls the API and fails unless it answers `status` with the error code `code` (ProblemDetails `title`). Returns the body. */
 export async function expectError(method, path, token, body, status, code) {
@@ -223,4 +223,20 @@ export async function scopeKitchenAccountant(admin, user) {
   if (!access.some((a) => a.employeeId === user.id)) {
     await api('PUT', `/api/finance/funds/${kitchenFund}/access`, admin, { employeeIds: [...access.map((a) => a.employeeId), user.id] }, [204]);
   }
+}
+
+/** PTY phase 2: a confirmed SPN payment becomes a Draft income in Finance; only posted money is in the sponsor's pocket.
+ * Waits for the draft, puts it on `accountId` and posts it. Returns the document id. */
+export async function postSpnPayment(token, paymentId, accountId) {
+  const doc = await waitFor(() => sql1(`select "Id" from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${paymentId}'`),
+    'finance draft of the sponsor payment');
+  const d = await api('GET', `/api/finance/transactions/${doc}`, token);
+  if (d.status !== 'Approved') {
+    await api('PUT', `/api/finance/transactions/${doc}`, token, {
+      date: d.date, amount: d.amount, accountId, categoryId: d.categoryId, paymentMethod: null, sourceSupplierId: d.sourceSupplierId,
+      sourceText: d.sourceText, payeeSupplierId: d.payeeSupplierId ?? null, payeeFamilyId: d.payeeFamilyId ?? null, payeeText: d.payeeText ?? null,
+      reference: d.reference, notes: d.notes, fromAccountId: null, toAccountId: null }, [204]);
+    await submit(token, doc);
+  }
+  return doc;
 }

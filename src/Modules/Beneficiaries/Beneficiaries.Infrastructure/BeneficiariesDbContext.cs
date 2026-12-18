@@ -62,6 +62,7 @@ internal sealed class BeneficiariesDbContext(DbContextOptions<BeneficiariesDbCon
     public DbSet<SponsorPayment> SponsorPayments => Set<SponsorPayment>();
     public DbSet<DisbursementOrder> DisbursementOrders => Set<DisbursementOrder>();
     public DbSet<OrderLine> OrderLines => Set<OrderLine>();
+    public DbSet<OrderCharge> OrderCharges => Set<OrderCharge>();
     public DbSet<SpnEvent> SpnEvents => Set<SpnEvent>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)

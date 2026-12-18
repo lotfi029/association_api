@@ -30,7 +30,7 @@ internal static class SponsorshipMoney
     public static async Task RecordAsync(
         FinanceDbContext db, TransactionType type, Guid sourceId, Guid fundId, decimal amount, DateOnly date,
         Guid? supplierId, Guid? familyId, string reference, string notes, string? extraReason, CancellationToken ct,
-        Guid? sponsorshipId = null)
+        Guid? sponsorshipId = null, IReadOnlyList<SponsorOrderCharge>? charges = null, IReadOnlyList<SponsorOrderPayee>? payees = null)
     {
         if (await db.FinancialTransactions.AnyAsync(t => t.SourceSponsorshipDocumentId == sourceId, ct))
         {
@@ -98,6 +98,32 @@ internal static class SponsorshipMoney
                 null, null, null, null).ValueOrThrow());
         }
 
+        // PTY phase 2: an executed order names who paid each line - the sponsors' pockets (Spending) and, phase 3, the
+        // association (ChargedForOther) - and which family received it (the family's statement). Lines are written only when
+        // they describe this very document: the sponsorship's own fund and the whole amount (no fallback, no cap); otherwise
+        // the posting leaves the money to the association's account, as before party accounts.
+        if (type == TransactionType.Expense && charges is { Count: > 0 } && fund.Id == fundId && recorded == amount
+            && charges.Sum(c => c.Amount) == amount)
+        {
+            var familyOf = (payees ?? []).ToDictionary(p => p.OrderLineId, p => p.FamilyId);
+            foreach (SponsorOrderCharge charge in charges.Where(c => c.Amount > 0))
+            {
+                Guid? forFamily = familyOf.TryGetValue(charge.OrderLineId, out Guid f) ? f : null;
+                db.TransactionPartyLines.Add(TransactionPartyLine.Create(
+                    doc.Id, charge.SupplierId is null ? PartyType.Association : PartyType.Sponsor, charge.SupplierId, fund.Id,
+                    charge.SupplierId is null ? null : charge.SponsorshipId, PartyDirection.Out, charge.Amount,
+                    charge.SupplierId is null ? PartyLedgerKind.ChargedForOther : PartyLedgerKind.Spending,
+                    forFamily is null ? null : PartyType.Family, forFamily, sourceId, charge.OrderLineId).ValueOrThrow());
+            }
+
+            foreach (SponsorOrderPayee payee in (payees ?? []).Where(p => p.Amount > 0))
+            {
+                db.TransactionPartyLines.Add(TransactionPartyLine.Create(
+                    doc.Id, PartyType.Family, payee.FamilyId, fund.Id, null, PartyDirection.In, payee.Amount, PartyLedgerKind.Received,
+                    null, null, sourceId, payee.OrderLineId).ValueOrThrow());
+            }
+        }
+
         await db.SaveChangesAsync(ct);
     }
 #pragma warning restore AMS0002
@@ -122,5 +148,5 @@ internal sealed class SponsorOrderExecutedHandler(FinanceDbContext db) : IIntegr
             db, TransactionType.Expense, @event.OrderId, @event.FundId, @event.Total, @event.Date, @event.PayeeSupplierId, @event.PayeeFamilyId,
             @event.OrderNumber,
             $"صرف كفالة {@event.OrderNumber} - {@event.SponsorshipNumber} ({@event.LineCount.ToString(CultureInfo.InvariantCulture)} بند)",
-            null, ct);
+            null, ct, @event.SponsorshipId, @event.Charges, @event.Payees);
 }

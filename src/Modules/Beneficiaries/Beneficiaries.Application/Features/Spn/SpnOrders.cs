@@ -11,6 +11,7 @@ using BuildingBlocks.Validation;
 using BuildingBlocks.Web.Files;
 using Finance.Contracts.Events;
 using Finance.Contracts.Funds;
+using Finance.Contracts.Parties;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Events;
@@ -263,7 +264,8 @@ internal sealed class CancelSpnOrderHandler(BeneficiariesDbContext db, ICurrentU
 /// <summary>APPROVALS-REMOVED: «تنفيذ» a Prepared order in one action (SponsorOrders.Prepare); an order approved before
 /// the change executes the same way. Executes the order. Cash: under the fund key, the fund balance (received − spent) must cover the total.
 /// Goods: one Draft stock issue per (family, person, warehouse) is asked of Inventory (outbox, idempotent per group).</summary>
-internal sealed class ExecuteSpnOrderHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class ExecuteSpnOrderHandler(
+    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IPartyBalanceReader partyBalances)
     : ICommandHandler<ExecuteSpnOrderCommand>
 {
     public async Task<Result> HandleAsync(ExecuteSpnOrderCommand command, CancellationToken ct)
@@ -292,11 +294,21 @@ internal sealed class ExecuteSpnOrderHandler(BeneficiariesDbContext db, ICurrent
         }
 
         await AdvisoryLock.AcquireXactAsync(db, [SpnFunds.KeyFor(order.FundId)], ct);
-        (decimal received, _, decimal spent) = (await SpnFunds.FiguresAsync(db, [order.FundId], ct))[order.FundId];
-        decimal balance = received - spent;
-        if (order.Kind == OrderKind.Cash && balance < order.Total)
+        decimal balance = 0;
+        SpnChargePlan? plan = null;
+        List<OrderLine> live = [];
+        if (order.Kind == OrderKind.Cash)
         {
-            return SponsorErrors.FundInsufficient;
+            // PTY phase 2 (decisions 12-13): the money comes from the sponsors' pockets in this fund, never from the fund
+            // as a whole. A shortfall is refused here; phase 3 lets the user have the association pay the rest.
+            live = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id && l.IsLiveLine).ToListAsync(ct);
+            plan = await SpnCharges.PlanAsync(db, partyBalances, order, live, ct);
+            if (plan.Shortfall > 0)
+            {
+                return SponsorErrors.PocketsInsufficient(plan.Shortfall, plan.Available);
+            }
+
+            balance = plan.Available;
         }
 
         if (order.Kind == OrderKind.Goods)
@@ -325,13 +337,35 @@ internal sealed class ExecuteSpnOrderHandler(BeneficiariesDbContext db, ICurrent
         if (order.Kind == OrderKind.Cash)
         {
             // INT-1: the cash paid out reaches Finance as a Draft expense on the same fund (account chosen there).
-            List<OrderLine> live = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id && l.IsLiveLine).ToListAsync(ct);
+            var lineById = live.ToDictionary(l => l.Id);
+            List<SponsorOrderCharge> charges = [];
+            foreach (SpnDraw draw in plan!.Draws)
+            {
+                OrderLine line = lineById[draw.OrderLineId];
+                Result<OrderCharge> charge = OrderCharge.Create(order.Id, line.Id, OrderPayerKind.Member, draw.SupplierId,
+                    draw.AccountId, order.FundId, draw.SponsorshipId, draw.Amount, line.FamilyId, line.RecipientSupplierId);
+                if (charge.IsFailure)
+                {
+                    return charge.Error;
+                }
+
+                OrderCharge added = charge.Value!;
+                db.OrderCharges.Add(added);
+                charges.Add(new SponsorOrderCharge(line.Id, draw.SupplierId, draw.SponsorshipId, added.Amount));
+            }
+
+            List<SponsorOrderPayee> payees = [.. live.Where(l => l.FamilyId is not null && l.Amount > 0)
+                .Select(l => new SponsorOrderPayee(l.Id, l.FamilyId!.Value, l.Amount))];
             List<Guid?> families = [.. live.Select(l => l.FamilyId).Distinct()];
             List<Guid?> recipients = [.. live.Select(l => l.RecipientSupplierId).Distinct()];
             string sponsorshipNumber = await db.Sponsorships.Where(s => s.Id == order.SponsorshipId).Select(s => s.Number).FirstAsync(ct);
             db.Outbox().Enqueue(new SponsorOrderExecuted(Guid.CreateVersion7(), timeProvider.GetUtcNow(), order.Id, order.Number,
                 order.SponsorshipId, sponsorshipNumber, order.FundId, order.Total, OrganizationCalendar.Today(timeProvider),
-                families.Count == 1 ? families[0] : null, recipients.Count == 1 ? recipients[0] : null, live.Count));
+                families.Count == 1 ? families[0] : null, recipients.Count == 1 ? recipients[0] : null, live.Count)
+            {
+                Charges = charges,
+                Payees = payees,
+            });
         }
 
         SpnRules.Record(db, SpnSubject.Order, order.Id, order.SponsorshipId, null, "executed", $"نُفّذ أمر الصرف {order.Number}", employee, timeProvider);

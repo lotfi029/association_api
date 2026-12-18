@@ -1,3 +1,4 @@
+using System.Globalization;
 using SharedKernel;
 
 namespace Beneficiaries.Domain.Errors;
@@ -76,6 +77,12 @@ internal static class SponsorErrors
     public static readonly Error DueTaken = Error.Conflict("Spn.DueTaken", "A picked row is already on another order.");
     public static readonly Error LineHeld = Error.Conflict("Spn.LineHeld", "Some rows are held: their sponsor has not paid and the pool cannot cover them.");
     public static readonly Error FundInsufficient = Error.Conflict("Spn.FundInsufficient", "The fund balance does not cover the order total.");
+    public static readonly Error ChargeReasonRequired = Error.BadRequest("Spn.ChargeReasonRequired", "A reason is required when the association pays the rest of the order.");
+
+    /// <summary>PTY: the sponsors' money in the order's fund (posted in Finance, net of orders still waiting there, within the
+    /// pocket spending caps) does not cover the order. Args = the shortfall, the money found.</summary>
+    public static Error PocketsInsufficient(decimal shortfall, decimal available) =>
+        Error.Conflict("Spn.PocketsInsufficient", "The sponsors' money does not cover the order: {0} short ({1} available).") with { Args = [shortfall.ToString("0.00", CultureInfo.InvariantCulture), available.ToString("0.00", CultureInfo.InvariantCulture)] };
     public static readonly Error LineNotFound = Error.NotFound("Spn.LineNotFound", "The order line was not found.");
     public static readonly Error LineConfirmed = Error.Conflict("Spn.LineConfirmed", "Delivery of this line is already confirmed.");
     public static readonly Error ProofRequired = Error.BadRequest("Spn.ProofRequired", "Delivery needs a proof file (image or PDF).");
