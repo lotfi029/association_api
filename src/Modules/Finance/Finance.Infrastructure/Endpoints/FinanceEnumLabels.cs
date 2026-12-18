@@ -124,20 +124,8 @@ internal static class FinanceEnumLabels
         [EntryStatus.Rejected] = "مرفوضة",
         [EntryStatus.Cancelled] = "ملغاة",
         [EntryStatus.Reversed] = "معكوسة",
-        // assetSource / assetStatus / disposalType
-        [AssetSource.Purchase] = "شراء",
-        [AssetSource.InKind] = "تبرع عيني",
-        [AssetSource.Opening] = "رصيد افتتاحي",
-        [AssetStatus.Active] = "قائم",
-        [AssetStatus.Disposed] = "مستبعد",
-        [DisposalType.Sold] = "بيع",
-        [DisposalType.Scrapped] = "تكهين",
-        [DisposalType.Donated] = "تبرع",
-        [DisposalType.Lost] = "فقد",
-        // payrollStatus
-        [PayrollStatus.Draft] = "مسودة",
-        [PayrollStatus.Posted] = "مرحّل",
-        [PayrollStatus.Reversed] = "معكوس",
+        // RAP (2026-12): assetSource / assetStatus / disposalType / payrollStatus left with fixed assets and payroll. The
+        // CategoryKind, EntryTemplate and EntryPlace values above stay - old rows still show them.
         // PTY P5: partyType / partyLedgerKind - the words of association_docs modules/finance/party-accounts/05-web.md «Labels», the web twins
         // in enum-labels.ts (P6); partyStatus / partyDirection are new words, added to the web in P6 too.
         [PartyType.Sponsor] = "كفيل",
@@ -174,8 +162,8 @@ internal static class FinanceEnumLabels
             ? label
             : name;
 
-    /// <summary>R2-FIX-2 (F-6, the web's C7 follow-ups): the groups of the string codes the loan and payroll reads return -
-    /// not C# enums, so they are keyed by (group, code).</summary>
+    /// <summary>R2-FIX-2 (F-6, the web's C7 follow-ups): the groups of the string codes the loan reads return - not C# enums,
+    /// so they are keyed by (group, code). RAP (2026-12): the payroll group left with payroll.</summary>
     public static class Groups
     {
         /// <summary><c>LoanInstallmentItem.State</c>: Paid / Partial / Late / Due / Upcoming.</summary>
@@ -186,9 +174,6 @@ internal static class FinanceEnumLabels
 
         /// <summary><c>BorrowerDetail.Status</c> when the borrower has no loan: NoFunding (else a <see cref="LoanDisplayStatus"/>).</summary>
         public const string BorrowerStatus = "borrowerStatus";
-
-        /// <summary><c>PayrollDocumentItem.Kind</c>: Payment / Owed.</summary>
-        public const string PayrollDocumentKind = "payrollDocumentKind";
     }
 
     /// <summary>The words of web <c>enum-labels.ts</c> (R2W9 «Follow-ups for the API»), copied verbatim. No route and no
@@ -203,8 +188,6 @@ internal static class FinanceEnumLabels
         [(Groups.LoanPaymentCheck, "Ok")] = "✔ سليم",
         [(Groups.LoanPaymentCheck, "AmountDiffers")] = "⚠ المبلغ يختلف عن القسط",
         [(Groups.BorrowerStatus, "NoFunding")] = "بدون تمويل",
-        [(Groups.PayrollDocumentKind, "Payment")] = "مصروف الصافي",
-        [(Groups.PayrollDocumentKind, "Owed")] = "مستحقات علينا",
     }.ToFrozenDictionary();
 
     /// <summary>The Arabic label of the string <paramref name="code"/> in <paramref name="group"/> (<see cref="Groups"/>), or

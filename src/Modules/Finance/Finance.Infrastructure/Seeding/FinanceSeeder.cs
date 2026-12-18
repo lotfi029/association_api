@@ -1,5 +1,4 @@
 using BuildingBlocks.Persistence;
-using Finance.Domain.Assets;
 using Finance.Domain.Categories;
 using Finance.Domain.Enums;
 using Finance.Domain.Funds;
@@ -81,19 +80,7 @@ internal static class FinanceSeeder
             db.TransactionCategories.Add(TransactionCategory.Seed(code, nameAr, direction, appliesTo, isSystem, kind).ValueOrThrow());
         }
 
-        // Rev. 2 (SR-7.1, Q-A1): asset categories with their default useful life (0 = never depreciated).
-        (string NameAr, int Life)[] assetCategories =
-        [
-            ("أجهزة كمبيوتر", 3), ("أثاث", 5), ("أجهزة ومعدات", 5), ("معدات مطبخ", 5), ("سيارات", 5), ("مبانٍ", 20), ("أراضٍ", 0),
-        ];
-
-        foreach ((string nameAr, int life) in assetCategories)
-        {
-            if (!await db.AssetCategories.AnyAsync(c => c.NameAr == nameAr, ct))
-            {
-                db.AssetCategories.Add(AssetCategory.Create(nameAr, life).ValueOrThrow());
-            }
-        }
+        // RAP (2026-12): asset categories are no longer seeded (fixed assets removed); existing rows stay (BR-007).
 
         (string Key, string Value, string Description)[] settings =
         [
@@ -107,8 +94,6 @@ internal static class FinanceSeeder
                 "Rev. 2 (SR-5.1): days from registration to the execution date of a new loan."),
             (FinanceSettingKeys.LoansLateGraceDays, "5",
                 "Rev. 2 (SR-5.1): grace days before a loan installment counts as late (applies to every loan on read)."),
-            (FinanceSettingKeys.AssetsMinValue, "5000",
-                "Rev. 2 (SR-7.3): the smallest cost of a fixed asset; anything cheaper is an ordinary expense."),
             (FinanceSettingKeys.EntriesOpeningBalancesUntil, FinanceSettingKeys.NoDate,
                 "Rev. 2: the last date an opening-balance entry (E4) may carry; (none) refuses every E4."),
         ];

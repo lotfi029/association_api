@@ -7,8 +7,12 @@ internal static class FinanceSettingKeys
     /// existing row stays (BR-007).</summary>
     public const string RequireDifferentApprover = "Finance.RequireDifferentApprover";
 
+    /// <summary>Rev. 2 (D-R2-18, SR-7.3): the smallest cost an asset could have. Retired by RAP (2026-12: fixed assets
+    /// removed): never read or seeded; an existing row stays (BR-007).</summary>
+    public const string AssetsMinValue = "Finance.Assets.MinValue";
+
     /// <summary>Keys kept in the table but no longer used - hidden from the settings list and refused on update.</summary>
-    public static readonly string[] Unused = [RequireDifferentApprover];
+    public static readonly string[] Unused = [RequireDifferentApprover, AssetsMinValue];
 
     /// <summary>The cash-count denominations, comma-separated, invariant culture.</summary>
     public const string CashDenominations = "Finance.CashDenominations";
@@ -25,9 +29,6 @@ internal static class FinanceSettingKeys
     /// <summary>Rev. 2 (D-R2-18, SR-5.1): grace days before an installment is late (default 5). Statuses are computed on
     /// read, so a change applies to every loan at once - as in the sheet.</summary>
     public const string LoansLateGraceDays = "Finance.Loans.LateGraceDays";
-
-    /// <summary>Rev. 2 (D-R2-18, SR-7.3): the smallest cost an asset may have (default 5,000).</summary>
-    public const string AssetsMinValue = "Finance.Assets.MinValue";
 
     /// <summary>Rev. 2 (D-R2-18): the last date an E4 opening-balance entry may carry. <see cref="NoDate"/> (the
     /// default) refuses every E4 (409 <c>Entry.OpeningClosed</c>).</summary>

@@ -1,12 +1,10 @@
 ﻿using Finance.Contracts;
 using Finance.Domain.Accounts;
-using Finance.Domain.Assets;
 using Finance.Domain.Contacts;
 using Finance.Domain.Entries;
 using Finance.Domain.Funds;
 using Finance.Domain.Loans;
 using Finance.Domain.Parties;
-using Finance.Domain.Payroll;
 using Finance.Domain.Reconciliations;
 using Finance.Domain.Transactions;
 
@@ -87,17 +85,6 @@ internal static class FundScopeExtensions
     public static IQueryable<SimpleEntry> ApplyFundScope(this IQueryable<SimpleEntry> query, IFundContext fundContext) =>
         fundContext.HasAllFunds ? query : query.Where(e => fundContext.AccessibleFundIds.Contains(e.FundId));
 
-    public static IQueryable<FixedAsset> ApplyFundScope(this IQueryable<FixedAsset> query, IFundContext fundContext) =>
-        fundContext.HasAllFunds ? query : query.Where(a => fundContext.AccessibleFundIds.Contains(a.FundId));
-
-    public static IQueryable<AssetDepreciation> ApplyFundScope(this IQueryable<AssetDepreciation> query, FinanceDbContext db, IFundContext fundContext) =>
-        fundContext.HasAllFunds ? query : query.Where(d => db.FixedAssets.ApplyFundScope(fundContext).Any(a => a.Id == d.AssetId));
-
-    public static IQueryable<PayrollPostingLine> ApplyFundScope(this IQueryable<PayrollPostingLine> query, IFundContext fundContext) =>
-        fundContext.HasAllFunds ? query : query.Where(l => fundContext.AccessibleFundIds.Contains(l.FundId));
-
-    /// <summary>D-13: a posting is visible with AllFunds or when at least one of its lines is in scope (so a posting with
-    /// no lines - a NoPayroll month - is AllFunds-only). Post and reverse additionally need every line fund.</summary>
-    public static IQueryable<PayrollPosting> ApplyFundScope(this IQueryable<PayrollPosting> query, FinanceDbContext db, IFundContext fundContext) =>
-        fundContext.HasAllFunds ? query : query.Where(p => db.PayrollPostingLines.ApplyFundScope(fundContext).Any(l => l.PostingId == p.Id));
+    // RAP (2026-12): the FixedAsset, AssetDepreciation, PayrollPostingLine and PayrollPosting gates left with their only
+    // callers (fixed assets and payroll). The position report's PayrollPostings read sits inside a gated entry query.
 }
