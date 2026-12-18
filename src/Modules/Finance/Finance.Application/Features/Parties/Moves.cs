@@ -79,7 +79,7 @@ internal sealed class MovePocketHandler(
             return PartyErrors.NotFound;
         }
 
-        Result usable = await PartyMoveRules.CheckSponsorAsync(account, suppliers, ct);
+        Result usable = PartyMoveRules.CheckSponsor(account);
         if (usable.IsFailure)
         {
             return usable.Error;
@@ -278,20 +278,28 @@ internal sealed class ClosePartyAccountHandler(FinanceDbContext db, IFundContext
 {
     public async Task<Result> HandleAsync(ClosePartyAccountCommand command, CancellationToken ct)
     {
-        PartyAccount? account = await db.PartyAccounts.ApplyFundScope(db, fundContext)
-            .FirstOrDefaultAsync(a => a.Id == command.PartyAccountId, ct);
-        if (account is null)
+        // The key comes from an untracked read; the tracked row is read only after the account key and the row lock (the
+        // lock-read rule) - a reversal reopening the account takes the same key (PartyLedgerWriter).
+        var key = await db.PartyAccounts.AsNoTracking().ApplyFundScope(db, fundContext)
+            .Where(a => a.Id == command.PartyAccountId)
+            .Select(a => new { a.PartyType, a.PartyId, a.FreeFundId })
+            .FirstOrDefaultAsync(ct);
+        if (key is null)
         {
             return PartyErrors.NotFound;
         }
 
-        Result inScope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, account.FreeFundId, ct);
+        Result inScope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, key.FreeFundId, ct);
         if (inScope.IsFailure)
         {
             return inScope;
         }
 
-        await AdvisoryLock.AcquireXactAsync(db, [PartyLocks.AccountKey((byte)account.PartyType, account.PartyId)], ct);
+        await AdvisoryLock.AcquireXactAsync(db, [PartyLocks.AccountKey((byte)key.PartyType, key.PartyId)], ct);
+        await db.Database
+            .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM fin.\"PartyAccounts\" WHERE \"Id\" = {command.PartyAccountId} FOR UPDATE")
+            .ToListAsync(ct);
+        PartyAccount account = await db.PartyAccounts.ApplyFundScope(db, fundContext).FirstAsync(a => a.Id == command.PartyAccountId, ct);
         IReadOnlyList<PocketBalance> all = await PartyPockets.AllAsync(db, account.Id, ct);
         if (all.Any(p => p.Posted != 0))
         {
@@ -316,20 +324,16 @@ internal sealed class ClosePartyAccountHandler(FinanceDbContext db, IFundContext
 /// <summary>The shared checks of the move commands.</summary>
 internal static class PartyMoveRules
 {
-    public static async Task<Result> CheckSponsorAsync(PartyAccount account, ISupplierDirectory suppliers, CancellationToken ct)
+    /// <summary>A move is a sponsor's own money between his pockets. Rule 10: an INACTIVE sponsor may still move (and so
+    /// empty his pockets and close the account) - only new money in or out is refused for him; a closed account may not.</summary>
+    public static Result CheckSponsor(PartyAccount account)
     {
         if (account.PartyType != PartyType.Sponsor || account.PartyId is null)
         {
             return PartyErrors.NotSponsor;
         }
 
-        if (account.Status == PartyStatus.Closed)
-        {
-            return PartyErrors.AccountClosed;
-        }
-
-        IReadOnlyList<SupplierRef> refs = await suppliers.GetAsync([account.PartyId.Value], ct);
-        return refs.FirstOrDefault() is { IsActive: true } ? Result.Success() : PartyErrors.Inactive;
+        return account.Status == PartyStatus.Closed ? PartyErrors.AccountClosed : Result.Success();
     }
 
     /// <summary>Every named sponsorship must be this sponsor's and live in the pocket's fund.</summary>

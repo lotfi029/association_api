@@ -267,7 +267,7 @@ internal sealed class CancelSpnOrderHandler(BeneficiariesDbContext db, ICurrentU
 /// Goods: one Draft stock issue per (family, person, warehouse) is asked of Inventory (outbox, idempotent per group).</summary>
 internal sealed class ExecuteSpnOrderHandler(
     BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IPartyBalanceReader partyBalances,
-    ISponsorshipPosting posting)
+    ISponsorshipPosting posting, ISupplierDirectory suppliers)
     : ICommandHandler<ExecuteSpnOrderCommand>
 {
     public async Task<Result> HandleAsync(ExecuteSpnOrderCommand command, CancellationToken ct)
@@ -336,6 +336,14 @@ internal sealed class ExecuteSpnOrderHandler(
             // PTY phase 2 (decisions 12-13): the money comes from the sponsors' pockets in this fund, never from the fund
             // as a whole. A shortfall is refused here; phase 3 lets the user have the association pay the rest.
             live = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id && l.IsLiveLine).ToListAsync(ct);
+
+            // PTY rule 10: no new money out of an inactive sponsor or a closed party account - refused before any charge.
+            Result payers = await CheckPayersAsync(order.SponsorshipId, ct);
+            if (payers.IsFailure)
+            {
+                return payers;
+            }
+
             plan = await SpnCharges.PlanAsync(db, partyBalances, order, live, ct,
                 withAssociation: choice == OrderChargeChoice.AssociationPaysRest);
             if (plan.Shortfall > 0)
@@ -453,6 +461,29 @@ internal sealed class ExecuteSpnOrderHandler(
         SpnRules.Record(db, SpnSubject.Order, order.Id, order.SponsorshipId, null, "executed", $"نُفّذ أمر الصرف {order.Number}", employee, timeProvider);
         await db.SaveChangesAsync(ct);
         return Result.Success();
+    }
+
+    /// <summary>PTY rule 10: every active sponsor of the order's sponsorship (the ones its charges may draw on) must be active,
+    /// and his party account (if opened) not closed. A confirmed payment from an inactive sponsor is kept (a Finance Draft);
+    /// an execute, which spends, is refused.</summary>
+    private async Task<Result> CheckPayersAsync(Guid sponsorshipId, CancellationToken ct)
+    {
+        Guid[] supplierIds = [.. await db.SponsorshipMembers.AsNoTracking()
+            .Where(m => m.SponsorshipId == sponsorshipId && m.Status == MemberStatus.Active)
+            .Select(m => m.SupplierId).Distinct().ToListAsync(ct)];
+        if (supplierIds.Length == 0)
+        {
+            return Result.Success();
+        }
+
+        if ((await suppliers.GetAsync(supplierIds, ct)).Any(s => !s.IsActive))
+        {
+            return SponsorErrors.SponsorInactive;
+        }
+
+        return (await partyBalances.GetSponsorAccountsAsync(supplierIds, ct)).Any(a => a.Closed)
+            ? SponsorErrors.SponsorAccountClosed
+            : Result.Success();
     }
 }
 

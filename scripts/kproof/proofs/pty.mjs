@@ -1,4 +1,4 @@
-// PTY phase 1 (party accounts): the party ledger follows every posted money document, and per fund the cash equals the
+// PTY (party accounts): the party ledger follows every posted money document, and per fund the cash equals the
 // sponsor + association party rows (fin_party_check.sql). Proofs:
 //   1  the party ledger is insert-only (row trigger)
 //   2  the association account exists and the invariant holds before anything is posted
@@ -23,10 +23,22 @@
 //  19  (P3, decision 13) a pocket cap limits what the sponsorship pocket gives; removing it lets the order through
 //  20  (P3) the association has nothing in the order's fund: 409 Party.AssociationInsufficient, nothing written
 //  21  (P3, decision 14) a payment confirmed with an account is posted at once; the outbox replay adds no second document
+//  22  (P4) a same-fund move: two Move rows sharing the move id, no document
+//  23  (P4) a cross-fund move: one transfer posted at once with its move id and the two party rows
+//  24  (P4) an over-move is 409 Party.PocketInsufficient with extensions.available; same pocket 400; a family is Party.NotSponsor
+//  25  (P4) two moves at once that each fit alone: one 200, one 409, no 40P01 in the API log
+//  26  (P4) the free pocket's fund changes only while the free pocket is empty (Party.FreeFundNotEmpty)
+//  27  (P4) close: Party.NotZero until zero; closed = no move and no new money (Party.AccountClosed, the Draft stays)
+//  28  (P4, rule 10) a reversal reopens a closed account
+//  29  (P4, rule 10) a family with party movement can't be deleted: Beneficiary.InUse names «حساب أطراف PTY_…»
+//  30  (P4, rule 10) a sponsor with party movement can't become a Vendor: Supplier.HasSponsorships names PTY_…
+//  31  (P4, rule 10) merge: the merged family keeps its rows; no new money can reach it (the observable rule; see the proof)
+//  32  (P4, rule 10) an inactive sponsor: new money refused at submit (Party.Inactive); moves and reversals allowed
+//  33  (P4, rule 10) SPN paths with an inactive sponsor: payments stay Drafts (outbox: processed, no error); execute 409
 // Every money proof ends with fin_balance_check.sql AND fin_party_check.sql (0 rows each).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, eq, fail, log, ok, REPO, sql1, suite, today, waitFor } from './lib.mjs';
+import { api, eq, fail, familyBody, familyHead, log, ok, REPO, sql1, suite, today, waitFor } from './lib.mjs';
 import { apiLogCount, assertBalanced, categoryId, concurrently, createAccount, expectError, financeFixture, FUND, income, postSpnPayment, reverse, sqlScript, submit } from './finlib.mjs';
 
 export function assertParty(label) {
@@ -49,15 +61,32 @@ export default async function pty(f) {
   const cash = await createAccount(fm, { nameAr: `KPROOF-PTY خزينة ${f.tag}`, fundId: GEN, opening: 0 });
 
   await s.proof('1', 'the party ledger is insert-only', async () => {
+    // A fresh database has no party row yet (the seed writes one only for existing cash), so the row trigger has nothing to
+    // fire on: the statement-level TRUNCATE trigger is the proof there. Both run inside an explicit transaction that is
+    // always rolled back: sqlScript is psql with ON_ERROR_STOP and no --single-transaction, so a refusal ends the session
+    // (the open transaction is discarded) and, were the trigger missing, the trailing ROLLBACK undoes the statement.
+    // lock_timeout keeps the ACCESS EXCLUSIVE request of TRUNCATE from waiting behind the running API.
+    const before = sql1(`select count(*) from fin."PartyLedger"`);
+    const empty = before === '0';
     let refused = false;
     try {
-      sqlScript(`begin; update fin."PartyLedger" set "Amount" = "Amount" where "Id" = (select "Id" from fin."PartyLedger" limit 1); rollback;`);
-    } catch { refused = true; }
-    ok(refused, 'UPDATE on fin.PartyLedger refused');
+      sqlScript(empty
+        ? `begin; set local lock_timeout = '5s'; truncate fin."PartyLedger"; rollback;`
+        : `begin; update fin."PartyLedger" set "Amount" = "Amount" where "Id" = (select "Id" from fin."PartyLedger" limit 1); rollback;`);
+    } catch (e) {
+      // Only the trigger's own refusal counts (a lock timeout or any other error is not a proof).
+      refused = /fin\.PartyLedger is insert-only/.test(`${e.stderr ?? ''}${e.message ?? ''}`);
+      if (!refused) fail(`unexpected error: ${(e.stderr ?? e.message ?? '').toString().slice(0, 300)}`);
+    }
+    ok(refused, empty ? 'TRUNCATE on fin.PartyLedger refused (empty ledger)' : 'UPDATE on fin.PartyLedger refused');
+    eq(sql1(`select count(*) from fin."PartyLedger"`), before, 'the party ledger is unchanged');
   });
 
-  await s.proof('2', 'the association account exists; the invariant holds', async () => {
-    eq(sql1(`select count(*) from fin."PartyAccounts" where "PartyType" = 3`), '1', 'one association account');
+  await s.proof('2', 'at most one association account; the invariant holds', async () => {
+    // UX_PartyAccounts_Party (NULLS NOT DISTINCT) allows one association row. A fresh database with no cash has none yet: the
+    // seed opens it only for existing cash, and the first association movement opens it (proof 3).
+    const assoc = sql1(`select count(*) from fin."PartyAccounts" where "PartyType" = 3`);
+    ok(assoc === '0' || assoc === '1', `at most one association account (${assoc})`);
     assertParty('start');
   });
 
@@ -176,8 +205,36 @@ export default async function pty(f) {
     assertParty('order expense');
   });
 
+  // Fresh-database setup for 10-19: an order is created only for rows the SPN fund can fund (SpnDisbursement: the fund's
+  // running balance, received - spent, advances a row its sponsor has not paid). On a long-lived database older spn runs
+  // leave room in the General fund; a fresh one has only proof 8's 200, spent by proof 9. So ANOTHER KPROOF sponsor confirms
+  // 1000 in the General fund (an SPN receipt; its Finance Draft is left unposted). It lands in that sponsor's pocket only,
+  // never in ours - our sponsor's pockets stay empty, so 10-19 still prove the same pocket refusals.
+  {
+    const start = today();
+    const other = (await api('POST', '/api/suppliers', admin, {
+      nameAr: `KPROOF-كافل رصيد PTY ${f.tag}`, supplierType: 'DonorIndividual', phone: '0103' + String(Math.floor(Math.random() * 9e6) + 1e6),
+      email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF pty headroom' }, [201])).id;
+    const spH = (await api('POST', '/api/spn/sponsorships', admin, {
+      type: 'Direct',
+      sponsorship: { nameAr: `KPROOF-كفالة رصيد PTY ${f.tag}`, fundId: GEN, createFund: false, targetFamilies: null, startDate: start, endDate: null, notes: null },
+      sponsor: { supplierId: other, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
+    }, [201])).id;
+    const nH = (await api('POST', `/api/spn/families/${f.ids.beneficiary}/needs`, admin, {
+      need: { beneficiaryId: null, needLineId: null, titleAr: `KPROOF رصيد PTY ${f.tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
+        dueDate: start, endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null },
+      cost: { quantity: null, unitPrice: null, amount: 10 }, cashAlternative: null }, [201])).id;
+    await api('POST', `/api/spn/needs/${nH}/submit`, admin, undefined, [200]);
+    await api('POST', `/api/spn/sponsorships/${spH}/activate`, admin, undefined, [204]);
+    await api('POST', `/api/spn/sponsorships/${spH}/assignments`, admin, { needId: nH, memberId: null, fromDate: start }, [201]);
+    const mH = (await api('GET', `/api/spn/sponsorships/${spH}`, admin)).members[0].id;
+    const payH = (await api('POST', `/api/spn/sponsorships/${spH}/payments`, admin, { memberId: mH, amount: 1000, paidOn: start, reference: `KPROOF ${f.tag}`, notes: null }, [201])).id;
+    await api('POST', `/api/spn/payments/${payH}/confirm`, admin, undefined, [204]);
+    log('  setup: another sponsor confirmed 1000 in the General fund (SPN headroom for orders)');
+  }
+
   let held; let second;
-  await s.proof('10', 'an empty pocket refuses the order', async () => {
+  await s.proof('10','an empty pocket refuses the order', async () => {
     held = await addNeed('محجوز', 150);
     second = await addNeed('ثان', 150);
     const o = await orderFor(held);
@@ -340,6 +397,260 @@ export default async function pty(f) {
     await new Promise((res) => setTimeout(res, 4000));
     eq(docsFor(pay), '1', 'still one document after the outbox');
     assertParty('payment posted at once');
+  });
+
+  // ---------------- P4: moves, free fund, close, rule 10 ----------------
+  const KIT = FUND.kitchen();
+  const kitCash = await createAccount(fm, { nameAr: `KPROOF-PTY خزينة مطبخ ${f.tag}`, fundId: KIT, opening: 0 });
+  await submit(fm, await income(fm, { accountId: cash, amount: 2000 })); // room for the expenses below (association money)
+  const partyOf = (supplierId) => sql1(`select "Id" from fin."PartyAccounts" where "PartyType" = 1 and "PartyId" = '${supplierId}'`);
+  const pocket = (account, fund, sponsorship) => sql1(`select coalesce(sum(case when "Direction" = 1 then "Amount" else -"Amount" end), 0)::numeric(18,2)
+    from fin."PartyLedger" where "PartyAccountId" = '${account}' and "FundId" = '${fund}' and "SponsorshipId" ${sponsorship ? `= '${sponsorship}'` : 'is null'}`);
+  const accountStatus = (account) => sql1(`select "Status" from fin."PartyAccounts" where "Id" = '${account}'`);
+  const txStatus = (id) => sql1(`select "Status" from fin."FinancialTransactions" where "Id" = '${id}'`);
+  const move = (account, body, expected = [200]) => api('POST', `/api/finance/party-accounts/${account}/moves`, fm,
+    { fromSponsorshipId: null, toSponsorshipId: null, date: null, fromAccountId: null, toAccountId: null, ...body }, expected);
+  // A Direct sponsorship in the General fund with one monthly cash need for the fixture family; returns its ids.
+  const sponsorWith = async (label, needAmount) => {
+    const start = today();
+    const supplier = (await api('POST', '/api/suppliers', admin, {
+      nameAr: `KPROOF-كافل ${label} PTY ${f.tag}`, supplierType: 'DonorIndividual', phone: '0104' + String(Math.floor(Math.random() * 9e6) + 1e6),
+      email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF pty p4' }, [201])).id;
+    const spId = (await api('POST', '/api/spn/sponsorships', admin, {
+      type: 'Direct',
+      sponsorship: { nameAr: `KPROOF-كفالة ${label} PTY ${f.tag}`, fundId: GEN, createFund: false, targetFamilies: null, startDate: start, endDate: null, notes: null },
+      sponsor: { supplierId: supplier, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
+    }, [201])).id;
+    const needId = (await api('POST', `/api/spn/families/${f.ids.beneficiary}/needs`, admin, {
+      need: { beneficiaryId: null, needLineId: null, titleAr: `KPROOF ${label} PTY ${f.tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
+        dueDate: start, endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null },
+      cost: { quantity: null, unitPrice: null, amount: needAmount }, cashAlternative: null }, [201])).id;
+    await api('POST', `/api/spn/needs/${needId}/submit`, admin, undefined, [200]);
+    await api('POST', `/api/spn/sponsorships/${spId}/activate`, admin, undefined, [204]);
+    await api('POST', `/api/spn/sponsorships/${spId}/assignments`, admin, { needId, memberId: null, fromDate: start }, [201]);
+    const member = (await api('GET', `/api/spn/sponsorships/${spId}`, admin)).members[0].id;
+    return { supplier, sp: spId, need: needId, member };
+  };
+  // A payment of `amount`, confirmed and posted at once into the sponsorship's pocket; returns the payment id.
+  const paid = async (x, amount) => {
+    const pay = (await api('POST', `/api/spn/sponsorships/${x.sp}/payments`, admin, { memberId: x.member, amount, paidOn: today(), reference: `KPROOF ${f.tag}`, notes: null }, [201])).id;
+    await api('POST', `/api/spn/payments/${pay}/confirm`, admin, { accountId: cash }, [204]);
+    return pay;
+  };
+  const social = (await api('POST', '/api/social-statuses', admin, { nameAr: `KPROOF-حالة PTY ${f.tag}` })).id;
+  const caseType = (await api('POST', '/api/case-types', admin, { nameAr: `KPROOF-نوع PTY ${f.tag}` })).id;
+  const docOf = (source) => sql1(`select "Id" from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${source}'`);
+
+  let s1; let p1; let pay1;
+  await s.proof('22', 'a same-fund move: two Move rows sharing the move id, no document; the invariant holds', async () => {
+    s1 = await sponsorWith('نقل', 50);
+    pay1 = await paid(s1, 300);
+    p1 = partyOf(s1.supplier) || fail('no party account after the posted payment');
+    const r = await move(p1, { fromFundId: GEN, fromSponsorshipId: s1.sp, toFundId: GEN, amount: 100 });
+    eq(r.transferId, null, 'no money document for a same-fund move');
+    eq(Number(r.fromBalance).toFixed(2), '200.00', 'the sponsorship pocket 300 -> 200');
+    eq(Number(r.toBalance).toFixed(2), '100.00', 'the free pocket 0 -> 100');
+    eq(sql1(`select count(*) || ':' || string_agg(distinct "Kind"::text, ',') || ':' || count(distinct "Direction")
+      from fin."PartyLedger" where "MoveId" = '${r.moveId}' and "TransactionId" is null`), '2:9:2', 'two Move rows (Out + In) with one move id');
+    assertParty('same-fund move');
+  });
+
+  await s.proof('23', 'a cross-fund move: one transfer posted at once with its move id and the two party rows', async () => {
+    const r = await move(p1, { fromFundId: GEN, toFundId: KIT, amount: 60 });
+    ok(r.transferId && r.transferNumber, `a transfer ${r.transferNumber}`);
+    eq(txStatus(r.transferId), '3', 'the transfer is posted (Approved)');
+    eq(sql1(`select "PartyMoveId" from fin."FinancialTransactions" where "Id" = '${r.transferId}'`), r.moveId, 'the transfer carries the move id');
+    eq(rows(r.transferId), '1:9:1:60.00:-,1:9:2:60.00:-', 'sponsor Move In 60 (Kitchen fund) and Out 60 (General fund); no association row');
+    eq(pocket(p1, GEN, null), '40.00', 'free pocket in the General fund 100 -> 40');
+    eq(pocket(p1, KIT, null), '60.00', 'free pocket in the Kitchen fund 0 -> 60');
+    assertParty('cross-fund move');
+  });
+
+  await s.proof('24', 'an over-move is refused with the available amount; same pocket 400; a family account is not a sponsor', async () => {
+    const body = await expectError('POST', `/api/finance/party-accounts/${p1}/moves`, fm, { fromFundId: GEN, fromSponsorshipId: s1.sp, toFundId: GEN,
+      toSponsorshipId: null, amount: 500, date: null, fromAccountId: null, toAccountId: null }, 409, 'Party.PocketInsufficient');
+    eq(Number(body.available).toFixed(2), '200.00', 'extensions.available = the sponsorship pocket (200)');
+    await expectError('POST', `/api/finance/party-accounts/${p1}/moves`, fm, { fromFundId: GEN, fromSponsorshipId: s1.sp, toFundId: GEN,
+      toSponsorshipId: s1.sp, amount: 10, date: null, fromAccountId: null, toAccountId: null }, 400, 'Party.MoveSamePocket');
+    const family = sql1(`select "Id" from fin."PartyAccounts" where "PartyType" = 2 and "PartyId" = '${f.ids.beneficiary}'`) || fail('no family account');
+    await expectError('POST', `/api/finance/party-accounts/${family}/moves`, fm, { fromFundId: GEN, fromSponsorshipId: null, toFundId: GEN,
+      toSponsorshipId: s1.sp, amount: 10, date: null, fromAccountId: null, toAccountId: null }, 409, 'Party.NotSponsor');
+    assertParty('refused moves');
+  });
+
+  await s.proof('25', 'two moves at once that each fit alone: one 200, one 409, no deadlock', async () => {
+    const deadlocks = process.env.AMS_API_LOG ? apiLogCount('40P01') : null;
+    const go = () => () => fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}/api/finance/party-accounts/${p1}/moves`, {
+      method: 'POST', headers: { Authorization: `Bearer ${fm}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fromFundId: GEN, fromSponsorshipId: s1.sp, toFundId: GEN, toSponsorshipId: null, amount: 150, date: null, fromAccountId: null, toAccountId: null }),
+    }).then((r) => r.status);
+    const codes = (await concurrently(go(), go())).sort();
+    eq(codes.join(','), '200,409', 'one moved, one refused');
+    if (deadlocks !== null) eq(apiLogCount('40P01'), deadlocks, 'no 40P01 in the API log');
+    eq(pocket(p1, GEN, s1.sp), '50.00', 'the sponsorship pocket 200 -> 50, never below zero');
+    assertParty('concurrent moves');
+  });
+
+  await s.proof('26', 'the free pocket\'s fund changes only while the free pocket is empty', async () => {
+    await expectError('PUT', `/api/finance/party-accounts/${p1}/free-fund`, fm, { fundId: KIT }, 409, 'Party.FreeFundNotEmpty');
+    await move(p1, { fromFundId: GEN, toFundId: GEN, toSponsorshipId: s1.sp, amount: Number(pocket(p1, GEN, null)) });
+    eq(pocket(p1, GEN, null), '0.00', 'the General free pocket is emptied');
+    await api('PUT', `/api/finance/party-accounts/${p1}/free-fund`, fm, { fundId: KIT }, [204]);
+    eq(sql1(`select "FreeFundId" from fin."PartyAccounts" where "Id" = '${p1}'`), KIT, 'the free pocket is now in the Kitchen fund');
+    assertParty('free fund');
+  });
+
+  await s.proof('27', 'close: refused while not zero; at zero it closes; no move and no new money afterwards', async () => {
+    await expectError('POST', `/api/finance/party-accounts/${p1}/close`, fm, undefined, 409, 'Party.NotZero');
+    await move(p1, { fromFundId: KIT, toFundId: GEN, toSponsorshipId: s1.sp, amount: 60 }); // all of it back where it was paid in
+    eq(pocket(p1, GEN, s1.sp), '300.00', 'the sponsorship pocket holds the whole 300 again');
+    const rev = await reverse(fm, docOf(pay1));
+    await submit(fm, rev);
+    eq(pocket(p1, GEN, s1.sp), '0.00', 'the payment reversed: the pocket is zero');
+    await api('POST', `/api/finance/party-accounts/${p1}/close`, fm, undefined, [204]);
+    eq(accountStatus(p1), '2', 'Closed');
+    await expectError('POST', `/api/finance/party-accounts/${p1}/moves`, fm, { fromFundId: GEN, fromSponsorshipId: s1.sp, toFundId: GEN,
+      toSponsorshipId: null, amount: 1, date: null, fromAccountId: null, toAccountId: null }, 409, 'Party.AccountClosed');
+    const gift = (await api('POST', '/api/finance/incomes', fm, {
+      date: today(), amount: 25, accountId: cash, categoryId: categoryId('DONATIONS'), paymentMethod: null, sourceSupplierId: s1.supplier,
+      sourceText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null }, [201])).id;
+    await expectError('POST', `/api/finance/transactions/${gift}/submit`, fm, undefined, 409, 'Party.AccountClosed');
+    eq(txStatus(gift), '1', 'the donation stays a Draft');
+    assertParty('closed account');
+  });
+
+  await s.proof('28', 'a reversal reopens a closed account (a reversal is the only undo and is never refused for the party\'s state)', async () => {
+    const s2 = await sponsorWith('إعادة فتح', 100);
+    await paid(s2, 100);
+    const p2 = partyOf(s2.supplier);
+    const list = await api('GET', `/api/spn/due?sponsorshipId=${s2.sp}`, admin);
+    const row = list.rows.find((r) => r.needId === s2.need) ?? fail('no due row');
+    const o = (await api('POST', '/api/spn/orders', admin, { sponsorshipId: s2.sp, kind: 'Cash', rows: [{ assignmentId: row.assignmentId, day: row.day }],
+      notes: `KPROOF pty ${f.tag}` }, [201])).id;
+    await api('POST', `/api/spn/orders/${o}/execute`, admin, { choice: 'Own', reason: null, accountId: cash }, [204]);
+    const expense = docOf(o) || fail('no order expense');
+    eq(txStatus(expense), '3', 'the order expense is posted at once');
+    eq(pocket(p2, GEN, s2.sp), '0.00', 'the order spent the whole pocket');
+    await api('POST', `/api/finance/party-accounts/${p2}/close`, fm, undefined, [204]);
+    eq(accountStatus(p2), '2', 'Closed');
+    const rev = await reverse(fm, expense);
+    await submit(fm, rev);
+    eq(txStatus(rev), '3', 'the reversal is posted');
+    eq(accountStatus(p2), '1', 'the account is Active again');
+    eq(pocket(p2, GEN, s2.sp), '100.00', 'the pocket holds the money again');
+    ok(rows(rev).includes(`1:10:1:100.00:${s2.sp}`), `sponsor Reversal In 100 (${rows(rev)})`);
+    assertParty('reversal reopens');
+  });
+
+  await s.proof('29', 'a family with party movement cannot be deleted: Beneficiary.InUse names its party account', async () => {
+    const fam = (await api('POST', '/api/families', admin, familyBody({ fullNameAr: `KPROOF-أسرة حذف PTY ${f.tag}`, socialStatusId: social,
+      caseTypeIds: [caseType], head: familyHead(`KPROOF-أسرة حذف PTY ${f.tag}`) }))).id;
+    const e = (await api('POST', '/api/finance/expenses', fm, {
+      date: today(), amount: 30, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null,
+      payeeFamilyId: fam, payeeText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null, productionOrderId: null }, [201])).id;
+    await submit(fm, e);
+    const number = sql1(`select "Number" from fin."PartyAccounts" where "PartyType" = 2 and "PartyId" = '${fam}'`) || fail('no family party account');
+    await api('PUT', `/api/families/${fam}/active`, admin, { isActive: false }, [204]);
+    const body = await expectError('DELETE', `/api/families/${fam}`, admin, undefined, 409, 'Beneficiary.InUse');
+    ok((body.usages ?? []).some((u) => u.kindAr === `حساب أطراف ${number}` && u.count === 1), `the usages list «حساب أطراف ${number}: 1»`);
+    eq(sql1(`select count(*) from ben."Families" where "Id" = '${fam}'`), '1', 'the family is still there');
+  });
+
+  await s.proof('30', 'a sponsor with party movement cannot become a Vendor: Supplier.HasSponsorships names his PTY_ account', async () => {
+    // The fixture donor gave a Donation in proof 4 and has no sponsorship: only the party ledger names him.
+    const number = sql1(`select "Number" from fin."PartyAccounts" where "PartyType" = 1 and "PartyId" = '${f.ids.donor}'`) || fail('no donor account');
+    const name = sql1(`select "NameAr" from sup."Suppliers" where "Id" = '${f.ids.donor}'`);
+    const body = await expectError('PUT', `/api/suppliers/${f.ids.donor}`, admin, { nameAr: name, supplierType: 'Vendor', phone: null, email: null,
+      address: null, contactPerson: null, taxNumber: null, notes: null }, 409, 'Supplier.HasSponsorships');
+    ok(JSON.stringify(body).includes(number), `the refusal names ${number}`);
+    eq(sql1(`select t."Code" from sup."Suppliers" s join sup."SupplierTypes" t on t."Id" = s."SupplierTypeId" where s."Id" = '${f.ids.donor}'`), 'DonorIndividual',
+      'the type is unchanged');
+  });
+
+  await s.proof('31', 'merge (rule 10): a merged family keeps its rows; no new money can reach it (path recorded)', async () => {
+    // Path used: none can post new money to a merged family - the expense payee guard refuses an inactive family at create
+    // (Finance.BeneficiaryInactive), the merge refuses pending payee documents, open loans and live sponsorship needs. So the
+    // survivor-first resolution in PartyLedgerWriter is defensive; this proof asserts what is observable (recorded as a gap).
+    const mk = async (label) => {
+      const id = (await api('POST', '/api/families', admin, familyBody({ fullNameAr: `KPROOF-${label} PTY ${f.tag}`, socialStatusId: social,
+        caseTypeIds: [caseType], head: familyHead(`KPROOF-${label} PTY ${f.tag}`) }))).id;
+      return { id, head: sql1(`select "Id" from ben."Beneficiaries" where "FamilyId" = '${id}' and "IsHead"`) };
+    };
+    const a = await mk('دمج مصدر');
+    const b = await mk('دمج هدف');
+    const e = (await api('POST', '/api/finance/expenses', fm, {
+      date: today(), amount: 40, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null,
+      payeeFamilyId: a.id, payeeText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null, productionOrderId: null }, [201])).id;
+    await submit(fm, e);
+    const accountA = sql1(`select "Id" from fin."PartyAccounts" where "PartyType" = 2 and "PartyId" = '${a.id}'`) || fail('no account for A');
+    const before = sql1(`select count(*) from fin."PartyLedger" where "PartyAccountId" = '${accountA}'`);
+    await api('POST', `/api/families/${a.id}/merge`, admin, { intoFamilyId: b.id, relations: [{ beneficiaryId: a.head, relation: 'Brother' }],
+      reasonKind: 'Other', reasonText: 'KPROOF pty دمج' }, [204]);
+    eq(sql1(`select coalesce("MergedIntoId"::text, '-') from ben."Families" where "Id" = '${a.id}'`), b.id, 'A is merged into B');
+    eq(sql1(`select count(*) from fin."PartyLedger" where "PartyAccountId" = '${accountA}'`), before, 'A keeps its party rows (BR-007)');
+    await expectError('POST', '/api/finance/expenses', fm, {
+      date: today(), amount: 5, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null,
+      payeeFamilyId: a.id, payeeText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null, productionOrderId: null },
+      409, 'Finance.BeneficiaryInactive');
+    eq(sql1(`select count(*) from fin."PartyAccounts" where "PartyType" = 2 and "PartyId" = '${b.id}'`), '0', 'nothing was attributed to B either');
+    assertParty('merge');
+  });
+
+  let s3; let p3; let draftBefore; let order3;
+  await s.proof('32', 'an inactive sponsor: new money refused at submit; moves and reversals still allowed', async () => {
+    s3 = await sponsorWith('موقوف', 70);
+    const big = await paid(s3, 200);
+    await paid(s3, 50);
+    p3 = partyOf(s3.supplier);
+    // Prepared while active: a donation Draft, a payment (confirmed after), and an order (executed after).
+    draftBefore = (await api('POST', '/api/finance/incomes', fm, {
+      date: today(), amount: 15, accountId: cash, categoryId: categoryId('DONATIONS'), paymentMethod: null, sourceSupplierId: s3.supplier,
+      sourceText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null }, [201])).id;
+    const list = await api('GET', `/api/spn/due?sponsorshipId=${s3.sp}`, admin);
+    const row = list.rows.find((r) => r.needId === s3.need) ?? fail('no due row');
+    order3 = (await api('POST', '/api/spn/orders', admin, { sponsorshipId: s3.sp, kind: 'Cash', rows: [{ assignmentId: row.assignmentId, day: row.day }],
+      notes: `KPROOF pty ${f.tag}` }, [201])).id;
+    await api('PUT', `/api/suppliers/${s3.supplier}/active`, admin, { isActive: false }, [204]);
+    await expectError('POST', `/api/finance/transactions/${draftBefore}/submit`, fm, undefined, 409, 'Party.Inactive');
+    eq(txStatus(draftBefore), '1', 'the donation stays a Draft');
+    await move(p3, { fromFundId: GEN, fromSponsorshipId: s3.sp, toFundId: GEN, amount: 50 });
+    eq(pocket(p3, GEN, null), '50.00', 'an inactive sponsor may still move his own money');
+    const rev = await reverse(fm, docOf(big));
+    await submit(fm, rev);
+    eq(txStatus(rev), '3', 'the reversal of his payment is posted');
+    eq(pocket(p3, GEN, s3.sp), '0.00', 'the sponsorship pocket 200 -> 0');
+    assertParty('inactive sponsor');
+  });
+
+  await s.proof('33', 'SPN paths with an inactive sponsor: payments kept as Drafts (never a retry loop), the order refused', async () => {
+    // (a) confirmed WITH an account: 204, the document stays a Draft (Waiting), no party row.
+    const payA = (await api('POST', `/api/spn/sponsorships/${s3.sp}/payments`, admin, { memberId: s3.member, amount: 20, paidOn: today(), reference: `KPROOF ${f.tag}`, notes: null }, [201])).id;
+    await api('POST', `/api/spn/payments/${payA}/confirm`, admin, { accountId: cash }, [204]);
+    const docA = docOf(payA) || fail('no document for the payment');
+    eq(txStatus(docA), '1', 'post at once fell back to a Draft');
+    eq(rows(docA), '', 'no party row');
+    // (b) confirmed WITHOUT an account: the outbox Draft is made, the message is processed once, with no error.
+    const payB = (await api('POST', `/api/spn/sponsorships/${s3.sp}/payments`, admin, { memberId: s3.member, amount: 30, paidOn: today(), reference: `KPROOF ${f.tag}`, notes: null }, [201])).id;
+    await api('POST', `/api/spn/payments/${payB}/confirm`, admin, undefined, [204]);
+    const docB = await waitFor(() => docOf(payB), 'the outbox Draft');
+    eq(txStatus(docB), '1', 'the outbox made a Draft');
+    eq(sql1(`select count(*) || ':' || count(*) filter (where processed_utc is not null and error is null) from shared.outbox_messages
+      where type like '%SponsorPaymentConfirmed%' and content->>'paymentId' = '${payB}'`), '1:1', 'one message, processed, no error');
+    // (c) submitting either Draft is refused while he is inactive (the outbox Draft gets its account first, as in Finance).
+    const d = await api('GET', `/api/finance/transactions/${docB}`, fm);
+    await api('PUT', `/api/finance/transactions/${docB}`, fm, {
+      date: d.date, amount: d.amount, accountId: cash, categoryId: d.categoryId, paymentMethod: null, sourceSupplierId: d.sourceSupplierId,
+      sourceText: d.sourceText, payeeSupplierId: null, payeeFamilyId: null, payeeText: null, reference: d.reference, notes: d.notes,
+      fromAccountId: null, toAccountId: null }, [204]);
+    for (const d of [docA, docB]) {
+      await expectError('POST', `/api/finance/transactions/${d}/submit`, fm, undefined, 409, 'Party.Inactive');
+      eq(txStatus(d), '1', 'still a Draft');
+    }
+    // (d) an order that spends for him is refused, nothing written.
+    await expectError('POST', `/api/spn/orders/${order3}/execute`, admin, { choice: 'Own', reason: null, accountId: null }, 409, 'Party.Inactive');
+    eq(charges(order3), '0:0.00', 'no charge');
+    eq(docsFor(order3), '0', 'no Finance document');
+    assertParty('inactive sponsor, SPN');
   });
 
   return s.results;

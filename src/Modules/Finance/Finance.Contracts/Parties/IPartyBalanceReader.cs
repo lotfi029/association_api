@@ -1,7 +1,8 @@
 namespace Finance.Contracts.Parties;
 
 /// <summary>A sponsor's party account (opened the first time money was attributed to him).</summary>
-public sealed record SponsorPartyAccount(Guid SupplierId, Guid AccountId);
+/// <para>PTY rule 10: <c>Closed</c> - a closed account takes no new money (the engine refuses an execute for it).</para>
+public sealed record SponsorPartyAccount(Guid SupplierId, Guid AccountId, bool Closed = false);
 
 /// <summary>One pocket of a party in one fund: its posted balance (Σ In − Σ Out of <c>fin.PartyLedger</c>). A null
 /// <see cref="SponsorshipId"/> is the free pocket «رصيد حر».</summary>

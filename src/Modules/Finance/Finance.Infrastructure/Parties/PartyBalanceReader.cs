@@ -20,10 +20,10 @@ internal sealed class PartyBalanceReader(FinanceDbContext db) : IPartyBalanceRea
 
         var rows = await db.PartyAccounts.AsNoTracking()
             .Where(a => a.PartyType == PartyType.Sponsor && a.PartyId != null && supplierIds.Contains(a.PartyId.Value))
-            .Select(a => new { SupplierId = a.PartyId!.Value, a.Id })
+            .Select(a => new { SupplierId = a.PartyId!.Value, a.Id, Closed = a.Status == PartyStatus.Closed })
             .ToListAsync(ct);
 
-        return rows.Select(r => new SponsorPartyAccount(r.SupplierId, r.Id)).ToList();
+        return rows.Select(r => new SponsorPartyAccount(r.SupplierId, r.Id, r.Closed)).ToList();
     }
 
     public Task<Guid?> GetAssociationAccountIdAsync(CancellationToken ct) =>

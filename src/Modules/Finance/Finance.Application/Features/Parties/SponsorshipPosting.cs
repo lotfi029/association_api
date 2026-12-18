@@ -10,6 +10,7 @@ using Finance.Domain.Transactions;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.IntegrationEvents;
+using Finance.Infrastructure.Parties;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -113,6 +114,16 @@ internal sealed class SponsorshipPosting(
         // The posting reads the draft's party lines from the database: they and the account are saved first.
         await db.SaveChangesAsync(ct);
 
+        // PTY rule 10: a party that may not take new money (inactive sponsor or family, closed account) leaves the document a
+        // Draft with the picked account - the confirm or execute still succeeds (the cash really arrived / the order stands)
+        // and its finance state stays Waiting. Approving here would fail and roll back the caller's whole command; the
+        // refusal surfaces when someone submits the Draft (409 Party.Inactive / Party.AccountClosed).
+        Result partyState = await PartyLedgerWriter.CheckPlannedLinesAsync(db, doc.Id, suppliers, families, ct);
+        if (partyState.IsFailure)
+        {
+            return Result.Success(doc.Id);
+        }
+
         Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
             db, fundContext, timeProvider, new TransactionRefs(suppliers, families), doc.Type,
             doc.Date, doc.AccountId, doc.CategoryId, doc.PaymentMethod, doc.SourceSupplierId, doc.PayeeSupplierId, doc.PayeeFamilyId,
@@ -141,7 +152,7 @@ internal sealed class SponsorshipPosting(
         }
 
         Result<FinancialTransaction> posted = await TransactionApproval.ApproveAsync(
-            db, fundContext, doc.Id, employeeId, nowUtc, ct, ownedDocument: doc, suppliers: suppliers);
+            db, fundContext, doc.Id, employeeId, nowUtc, ct, ownedDocument: doc, suppliers: suppliers, families: families);
         if (posted.IsFailure)
         {
             return Result.Failure<Guid>(posted.Error!);

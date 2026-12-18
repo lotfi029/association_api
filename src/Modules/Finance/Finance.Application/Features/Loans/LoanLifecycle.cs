@@ -589,7 +589,7 @@ internal sealed class RequestLoanPayoutHandler(
         // Approvals removed (2026-12-10): the payout posts at once - the loan is PayoutPending with this document, so
         // TransactionApproval's loan check passes and the loan becomes Active in the same transaction.
         await db.SaveChangesAsync(ct);
-        Result posted = await LoanDocuments.PostAsync(db, fundContext, currentUser, timeProvider, created.Value!.TransactionId, ct);
+        Result posted = await LoanDocuments.PostAsync(db, fundContext, currentUser, timeProvider, created.Value!.TransactionId, beneficiaries, ct);
         return posted.IsFailure ? Result.Failure<LoanDocumentResult>(posted.Error) : created;
     }
 }
@@ -698,7 +698,8 @@ internal static class LoanDocuments
     /// <summary>Posts a loan document the caller just created and saved (approvals removed, 2026-12-10): the one posting path,
     /// <c>TransactionApproval</c>, with the owned document (no second document lock), then save.</summary>
     public static async Task<Result> PostAsync(
-        FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider, Guid transactionId, CancellationToken ct)
+        FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider, Guid transactionId,
+        IFamilyDirectory families, CancellationToken ct)
     {
         FinancialTransaction doc = db.FinancialTransactions.Local.First(t => t.Id == transactionId);
         Result inScope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, doc.FundId, ct);
@@ -708,7 +709,7 @@ internal static class LoanDocuments
         }
 
         Result<FinancialTransaction> posted = await TransactionApproval.ApproveAsync(
-            db, fundContext, doc.Id, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, ct, ownedDocument: doc);
+            db, fundContext, doc.Id, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, ct, ownedDocument: doc, families: families);
         if (posted.IsFailure)
         {
             return posted;

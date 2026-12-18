@@ -77,6 +77,9 @@ internal static class SponsorErrors
     public static readonly Error DueTaken = Error.Conflict("Spn.DueTaken", "A picked row is already on another order.");
     public static readonly Error LineHeld = Error.Conflict("Spn.LineHeld", "Some rows are held: their sponsor has not paid and the pool cannot cover them.");
     public static readonly Error FundInsufficient = Error.Conflict("Spn.FundInsufficient", "The fund balance does not cover the order total.");
+    // PTY rule 10: the engine refuses new money out of an inactive sponsor or a closed party account (Finance's codes; one resx key).
+    public static readonly Error SponsorInactive = Error.Conflict("Party.Inactive", "The sponsor is inactive: no new money moves for him.");
+    public static readonly Error SponsorAccountClosed = Error.Conflict("Party.AccountClosed", "The sponsor's party account is closed.");
     public static readonly Error ChargeReasonRequired = Error.BadRequest("Spn.ChargeReasonRequired", "A reason is required when the association pays the rest of the order.");
 
     public static readonly Error ChargeChoiceInvalid = Error.BadRequest("Spn.ChargeChoiceInvalid", "The choice must be Own or AssociationPaysRest.");

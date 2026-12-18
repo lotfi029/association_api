@@ -492,7 +492,7 @@ export default async function bs(f) {
     eq(snap.priorityAr, 'عالية', 'priority name');
     eq(snap.attachments[0].title, 'وثيقة الحذف', 'attachment title');
     eq(snap.attachments[0].sizeBytes, PDF.length, 'attachment size');
-    eq(snap.usages.length, 7, 'seven probe counts (LR added the lendings probe)');
+    eq(snap.usages.length, 8, 'eight probe counts (LR added the lendings probe; PTY rule 10 the party account row)');
     ok(snap.usages.every((u) => u.count === 0), 'every probe count is 0');
     ok(deletes.includes('Attachment:3') && deletes.includes('FamilyCaseType:3'), 'each removed row has its own Delete row'); // FC A1: the renamed entities
     const history = sql1(`select count(*) from shared.audit_logs where entity_id='${ben}' and action in (1,2)`);

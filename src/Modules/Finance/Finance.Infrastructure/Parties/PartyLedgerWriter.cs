@@ -1,4 +1,5 @@
-﻿using BuildingBlocks.Persistence;
+﻿using Beneficiaries.Contracts;
+using BuildingBlocks.Persistence;
 using Finance.Contracts.Parties;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
@@ -38,6 +39,12 @@ internal sealed record PartyPlan(IReadOnlyList<PartyRow> Rows, Guid AssociationA
 /// <item><see cref="Stage"/> (after <c>PostAsync</c>): per fund, whatever the cash moved that no sponsor row explains
 /// belongs to the association (Q3: general money is the association's); stages every row.</item>
 /// </list>
+/// <para>PTY rule 10, in <see cref="PlanAsync"/>, for <b>new money</b> only (not a reversal, not a pocket move's own transfer):
+/// a family is first resolved to its merge survivor (<c>ResolveSurvivingFamilyAsync</c>) - BEFORE the active check, since a
+/// merged family is inactive - then a closed party account gives <c>Party.AccountClosed</c> and an inactive sponsor or
+/// family <c>Party.Inactive</c> (a suspended family is only a warning, as before). A reversal is the only way to undo posted
+/// money, so it is never refused for the party's state; it lands on the original's accounts (old rows stay where they
+/// were) and reopens a closed one (<c>PartyAccount.Reopen</c>, under the account key, row locked before it is read).</para>
 /// A non-handler helper reading <c>PartyLedger</c> / <c>PartyAccounts</c> for pockets of a document its caller already
 /// fund-scoped: per-method AMS0002 suppressions, the <c>MoneyLedgerEngine</c> shape.
 /// </summary>
@@ -46,11 +53,28 @@ internal static class PartyLedgerWriter
 #pragma warning disable AMS0002 // engine primitive - the caller fund-scope-checked the document whose pockets are read; see the class comment
     public static async Task<Result<PartyPlan>> PlanAsync(
         FinanceDbContext db, FinancialTransaction doc, FinancialTransaction? original, ISupplierDirectory? suppliers,
-        DateTime nowUtc, CancellationToken ct)
+        DateTime nowUtc, CancellationToken ct, IFamilyDirectory? families = null)
     {
         Guid general = await PartyAccounts.GeneralFundIdAsync(db, ct);
         PartyAccountRef association = await PartyAccounts.EnsureAsync(db, PartyType.Association, null, general, nowUtc, ct);
         List<PartyRow> rows = [];
+
+        // Rule 10: new money is checked against the party's state; a reversal or a move's own transfer never is.
+        bool newMoney = doc.Type != TransactionType.Reversal && doc.PartyMoveId is null;
+        Dictionary<Guid, PartyAccountRef> named = [];
+        // checkState = false: a loan collection repays an existing debt, so (like a reversal) it is never refused for the
+        // family's state; its family is still resolved to the merge survivor.
+        async Task<PartyAccountRef> Open(PartyType type, Guid? partyId, bool checkState = true)
+        {
+            Guid? id = type == PartyType.Family && newMoney ? await SurvivorAsync(families, partyId, ct) : partyId;
+            PartyAccountRef account = await AccountForAsync(db, type, id, general, association, nowUtc, ct);
+            if (checkState && account.PartyType != PartyType.Association)
+            {
+                named[account.Id] = account;
+            }
+
+            return account;
+        }
 
         if (doc.Type == TransactionType.Reversal && original is not null)
         {
@@ -80,9 +104,9 @@ internal static class PartyLedgerWriter
             {
                 foreach (TransactionPartyLine line in lines)
                 {
-                    PartyAccountRef account = await AccountForAsync(db, line.PartyType, line.PartyId, general, association, nowUtc, ct);
+                    PartyAccountRef account = await Open(line.PartyType, line.PartyId);
                     Guid? forAccount = line.ForPartyType is PartyType forType
-                        ? (await AccountForAsync(db, forType, line.ForPartyId, general, association, nowUtc, ct)).Id
+                        ? (await Open(forType, line.ForPartyId)).Id
                         : null;
                     rows.Add(new PartyRow(
                         account.Id, line.PartyType, line.FundId, line.SponsorshipId, line.Direction, line.Amount, line.Kind,
@@ -96,7 +120,7 @@ internal static class PartyLedgerWriter
                     .FirstOrDefaultAsync(ct);
                 if (familyId is Guid family)
                 {
-                    PartyAccountRef account = await PartyAccounts.EnsureAsync(db, PartyType.Family, family, general, nowUtc, ct);
+                    PartyAccountRef account = await Open(PartyType.Family, family, checkState: doc.Type == TransactionType.Expense);
                     rows.Add(doc.Type == TransactionType.Expense
                         ? new PartyRow(account.Id, PartyType.Family, doc.FundId, null, PartyDirection.In, doc.Amount, PartyLedgerKind.Loan, null, null)
                         : new PartyRow(account.Id, PartyType.Family, doc.FundId, null, PartyDirection.Out, doc.Amount, PartyLedgerKind.LoanRepaid, null, null));
@@ -112,15 +136,28 @@ internal static class PartyLedgerWriter
                 SupplierRef? supplier = (await suppliers.GetAsync([supplierId], ct)).FirstOrDefault();
                 if (supplier is not null && supplier.Allows(SupplierFeatures.Sponsorship))
                 {
-                    PartyAccountRef account = await PartyAccounts.EnsureAsync(db, PartyType.Sponsor, supplierId, general, nowUtc, ct);
+                    PartyAccountRef account = await Open(PartyType.Sponsor, supplierId);
                     rows.Add(new PartyRow(account.Id, PartyType.Sponsor, doc.FundId, null, PartyDirection.In, doc.Amount, PartyLedgerKind.Donation, null, null));
                 }
             }
             else if (doc.Type == TransactionType.Expense && doc.PayeeFamilyId is Guid payee)
             {
-                PartyAccountRef account = await PartyAccounts.EnsureAsync(db, PartyType.Family, payee, general, nowUtc, ct);
+                PartyAccountRef account = await Open(PartyType.Family, payee);
                 rows.Add(new PartyRow(account.Id, PartyType.Family, doc.FundId, null, PartyDirection.In, doc.Amount, PartyLedgerKind.Received, null, null));
             }
+        }
+
+        if (newMoney)
+        {
+            Result state = await CheckStateAsync(named.Values, suppliers, families, ct);
+            if (state.IsFailure)
+            {
+                return Result.Failure<PartyPlan>(state.Error);
+            }
+        }
+        else if (doc.Type == TransactionType.Reversal)
+        {
+            await ReopenClosedAsync(db, [.. rows.Select(r => r.AccountId).Distinct()], ct);
         }
 
         // A pocket that gives money is locked and checked; families are a statement and may show what they owe.
@@ -148,6 +185,120 @@ internal static class PartyLedgerWriter
         }
 
         return Result.Success(new PartyPlan(rows, association.Id));
+    }
+
+    /// <summary>Rule 10, read only (opens no account): would posting this document's planned party lines be refused for a
+    /// party's state (closed account, inactive sponsor or family after merge resolution)? <c>ISponsorshipPosting</c> asks
+    /// this BEFORE approving, so an SPN document of an inactive party stays a Draft instead of failing the whole confirm.</summary>
+    public static async Task<Result> CheckPlannedLinesAsync(
+        FinanceDbContext db, Guid transactionId, ISupplierDirectory suppliers, IFamilyDirectory families, CancellationToken ct)
+    {
+        var lines = await db.TransactionPartyLines.AsNoTracking()
+            .Where(l => l.TransactionId == transactionId && l.PartyType != PartyType.Association && l.PartyId != null)
+            .Select(l => new { l.PartyType, l.PartyId })
+            .Distinct()
+            .ToListAsync(ct);
+        List<(PartyType Type, Guid Id)> parties = [];
+        foreach (var line in lines)
+        {
+            Guid id = line.PartyType == PartyType.Family
+                ? (await SurvivorAsync(families, line.PartyId, ct))!.Value
+                : line.PartyId!.Value;
+            parties.Add((line.PartyType, id));
+        }
+
+        Guid[] ids = [.. parties.Select(p => p.Id).Distinct()];
+        var statuses = await db.PartyAccounts.AsNoTracking()
+            .Where(a => a.PartyId != null && ids.Contains(a.PartyId.Value))
+            .Select(a => new { a.PartyType, a.PartyId, a.Status })
+            .ToListAsync(ct);
+        List<PartyAccountRef> refs = [.. parties.Distinct().Select(p => new PartyAccountRef(
+            Guid.Empty, p.Type, p.Id, Guid.Empty,
+            statuses.FirstOrDefault(s => s.PartyType == p.Type && s.PartyId == p.Id)?.Status ?? PartyStatus.Active))];
+        return await CheckStateAsync(refs, suppliers, families, ct);
+    }
+
+    /// <summary>Rule 10 (merge): the family new money is attributed to - the surviving family of a merge chain.</summary>
+    private static async Task<Guid?> SurvivorAsync(IFamilyDirectory? families, Guid? familyId, CancellationToken ct)
+    {
+        if (familyId is not Guid id)
+        {
+            return null;
+        }
+
+        return families is null
+            ? throw new InvalidOperationException("A document with family party rows is posted only by a caller that passes the family directory.")
+            : await families.ResolveSurvivingFamilyAsync(id, ct);
+    }
+
+    /// <summary>Rule 10: no new money for a closed account (<c>Party.AccountClosed</c>) or an inactive sponsor or family
+    /// (<c>Party.Inactive</c>). Families are already resolved to their merge survivor.</summary>
+    private static async Task<Result> CheckStateAsync(
+        IReadOnlyCollection<PartyAccountRef> accounts, ISupplierDirectory? suppliers, IFamilyDirectory? families, CancellationToken ct)
+    {
+        if (accounts.Any(a => a.Status == PartyStatus.Closed))
+        {
+            return PartyErrors.AccountClosed;
+        }
+
+        Guid[] sponsors = [.. accounts.Where(a => a.PartyType == PartyType.Sponsor && a.PartyId is not null).Select(a => a.PartyId!.Value)];
+        if (sponsors.Length > 0)
+        {
+            if (suppliers is null)
+            {
+                throw new InvalidOperationException("A document with sponsor party rows is posted only by a caller that passes the supplier directory.");
+            }
+
+            if ((await suppliers.GetAsync(sponsors, ct)).Any(s => !s.IsActive))
+            {
+                return PartyErrors.Inactive;
+            }
+        }
+
+        Guid[] familyIds = [.. accounts.Where(a => a.PartyType == PartyType.Family && a.PartyId is not null).Select(a => a.PartyId!.Value)];
+        if (familyIds.Length > 0)
+        {
+            if (families is null)
+            {
+                throw new InvalidOperationException("A document with family party rows is posted only by a caller that passes the family directory.");
+            }
+
+            if ((await families.GetAsync(familyIds, ct)).Any(f => !f.IsActive))
+            {
+                return PartyErrors.Inactive;
+            }
+        }
+
+        return Result.Success();
+    }
+
+    /// <summary>Rule 10: a reversal that lands on a closed account reopens it. Account keys (sorted) first, then the row lock,
+    /// then the tracked read (the lock-read rule); <see cref="PartyAccount.Reopen"/> is audited (IAuditable).</summary>
+    private static async Task ReopenClosedAsync(FinanceDbContext db, IReadOnlyCollection<Guid> accountIds, CancellationToken ct)
+    {
+        if (accountIds.Count == 0)
+        {
+            return;
+        }
+
+        var closed = await db.PartyAccounts.AsNoTracking()
+            .Where(a => accountIds.Contains(a.Id) && a.Status == PartyStatus.Closed)
+            .Select(a => new { a.Id, a.PartyType, a.PartyId })
+            .ToListAsync(ct);
+        if (closed.Count == 0)
+        {
+            return;
+        }
+
+        await AdvisoryLock.AcquireXactAsync(db, closed.Select(a => PartyLocks.AccountKey((byte)a.PartyType, a.PartyId)).Order(), ct);
+        foreach (Guid id in closed.Select(a => a.Id).Order())
+        {
+            await db.Database
+                .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM fin.\"PartyAccounts\" WHERE \"Id\" = {id} FOR UPDATE")
+                .ToListAsync(ct);
+            PartyAccount account = await db.PartyAccounts.FirstAsync(a => a.Id == id, ct);
+            account.Reopen().ThrowIfFailed();
+        }
     }
 #pragma warning restore AMS0002
 

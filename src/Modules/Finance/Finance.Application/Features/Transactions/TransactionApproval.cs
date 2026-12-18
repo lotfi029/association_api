@@ -1,4 +1,5 @@
-﻿using BuildingBlocks;
+﻿using Beneficiaries.Contracts;
+using BuildingBlocks;
 using BuildingBlocks.Persistence;
 using Finance.Application.Features.Entries;
 using Finance.Application.Features.Loans;
@@ -56,7 +57,7 @@ internal static class TransactionApproval
 {
     public static async Task<Result<FinancialTransaction>> ApproveAsync(
         FinanceDbContext db, IFundContext fundContext, Guid transactionId, Guid approverId, DateTime nowUtc, CancellationToken ct,
-        FinancialTransaction? ownedDocument = null, ISupplierDirectory? suppliers = null)
+        FinancialTransaction? ownedDocument = null, ISupplierDirectory? suppliers = null, IFamilyDirectory? families = null)
     {
         FinancialTransaction? doc = ownedDocument;
         if (doc is null)
@@ -139,7 +140,7 @@ internal static class TransactionApproval
 
         // PTY: the party rows are planned (accounts opened, giving pockets locked and checked) after the document, loan and
         // entry locks and before the account locks - document → loan / entry → party pockets → accounts.
-        Result<PartyPlan> partyPlan = await PartyLedgerWriter.PlanAsync(db, doc, original, suppliers, nowUtc, ct);
+        Result<PartyPlan> partyPlan = await PartyLedgerWriter.PlanAsync(db, doc, original, suppliers, nowUtc, ct, families);
         if (partyPlan.IsFailure)
         {
             return Result.Failure<FinancialTransaction>(partyPlan.Error);
