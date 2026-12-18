@@ -1,11 +1,12 @@
 # association_api: working rules
 
 This file lists only the rules that are still in force. The full history (every session's corrections, B1 … KRP, about
-600 KB) is in [docs/CLAUDE-HISTORY.md](docs/CLAUDE-HISTORY.md).
+600 KB) is in the `lotfi029/association_docs` repo, `engineering-history/api.md`.
 - Read a section there only when you touch that area and need the reasoning.
 - Where the history disagrees with this file, **this file wins**.
-- The `lotfi029/association_docs` repo describes the app as built. For example, party accounts are in `party-accounts/`
-  (01-06 spec, 09 decisions, `10-as-built.md` for where the code differs from the spec).
+- **All documentation lives in `lotfi029/association_docs`**: `architecture/`, `database/`, `modules/<module>/`
+  (README, api, database, web), `operations/` (development, proofs, the Hostinger runbook). Party accounts are in
+  `modules/finance/party-accounts/`. Never add a Markdown document to this repo; write it there.
 
 Modular monolith on .NET 10 and PostgreSQL, API only. The front end is the sibling repo `association_web`. The UI is
 Arabic only. Owner preference: a plan is approved before it is built, and API and web are released together.
@@ -109,7 +110,7 @@ are public.
 - Never change a tracked `FinancialAccount` after the engine has run in the same handler.
 - A reversal is the only way to undo approved money. It is dated today.
 - Loans: `LoanLedger` is the only writer of loan state. `fin_loan_check.sql` must return 0 rows.
-- Party accounts: see `## PTY` below; the spec and decisions are in `association_docs/party-accounts/`.
+- Party accounts: see `## PTY` below; the spec and decisions are in `association_docs/modules/finance/party-accounts/`.
 
 ## PTY (party accounts)
 
@@ -181,4 +182,4 @@ family's statement (received, loans; outside the invariant).
 - Format: `bash scripts/format-check.sh` (it runs dotnet format on a CRLF copy, then the domain-throws and nameEn gates)
 - Resx: `node scripts/kproof/check-resx.mjs`
 - Database: `docker compose up -d` (dev Postgres on 127.0.0.1:5544)
-- Production deploy and migrations: `docs/DEPLOY-HOSTINGER.md`, `deploy/migrate/`
+- Production deploy and migrations: `association_docs/operations/deploy-hostinger.md`, `deploy/migrate/`

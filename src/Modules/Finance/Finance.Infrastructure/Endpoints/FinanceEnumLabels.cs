@@ -138,7 +138,7 @@ internal static class FinanceEnumLabels
         [PayrollStatus.Draft] = "مسودة",
         [PayrollStatus.Posted] = "مرحّل",
         [PayrollStatus.Reversed] = "معكوس",
-        // PTY P5: partyType / partyLedgerKind - the words of association_docs party-accounts/05-web.md «Labels», the web twins
+        // PTY P5: partyType / partyLedgerKind - the words of association_docs modules/finance/party-accounts/05-web.md «Labels», the web twins
         // in enum-labels.ts (P6); partyStatus / partyDirection are new words, added to the web in P6 too.
         [PartyType.Sponsor] = "كفيل",
         [PartyType.Family] = "أسرة",

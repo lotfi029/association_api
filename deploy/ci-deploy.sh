@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # DEPLOY-API: the CI auto-deploy entry point, on the VPS, from /opt/ams. Never run by hand - use deploy.sh.
-# It is the forced command of the CI key in /home/deploy/.ssh/authorized_keys (docs/DEPLOY-HOSTINGER.md §9),
+# It is the forced command of the CI key in /home/deploy/.ssh/authorized_keys (association_docs operations/deploy-hostinger.md §9),
 # so that key can run this script and nothing else. The command the workflow sends arrives in SSH_ORIGINAL_COMMAND:
 #   api <sha>    ./deploy.sh <sha>                      (web keeps its current tag)
 #   web <sha>    ./deploy.sh <current IMAGE_TAG> <sha>  (api keeps its current tag)
