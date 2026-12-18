@@ -19,7 +19,7 @@ require_env_file() {
   # deploy.sh writes them. Prints key names only, never values.
   local left
   left="$(grep -E '^[A-Za-z_][A-Za-z0-9_]*=.*<[^>]*>' "$ENV_FILE" | cut -d= -f1 | grep -vxE 'IMAGE_TAG|WEB_IMAGE_TAG' | paste -sd' ' || true)"
-  [ -z "$left" ] || die "$ENV_FILE still has template placeholders in: $left - fill them in (docs/DEPLOY-HOSTINGER.md §2)"
+  [ -z "$left" ] || die "$ENV_FILE still has template placeholders in: $left - fill them in (association_docs operations/deploy-hostinger.md §2)"
 }
 
 # Reads one key from .env without sourcing it (values may hold $ and quotes).

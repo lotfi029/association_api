@@ -24,9 +24,9 @@ else
   log "installing .NET SDK 11.0.1xx into $HOME/.dotnet"
   installer="$(mktemp)"
   curl -fsSL https://dot.net/v1/dotnet-install.sh -o "$installer" \
-    || die "cannot download dotnet-install.sh - allowlist dot.net, builds.dotnet.microsoft.com, dotnetcli.azureedge.net, dotnetcli.blob.core.windows.net and ci.dot.net in the environment's network settings (see docs/CLOUD-SETUP.md)."
+    || die "cannot download dotnet-install.sh - allowlist dot.net, builds.dotnet.microsoft.com, dotnetcli.azureedge.net, dotnetcli.blob.core.windows.net and ci.dot.net in the environment's network settings (see association_docs operations/cloud-setup.md)."
   bash "$installer" --channel 11.0 --install-dir "$HOME/.dotnet" \
-    || die "dotnet-install.sh --channel 11.0 failed (network allowlist? see docs/CLOUD-SETUP.md)."
+    || die "dotnet-install.sh --channel 11.0 failed (network allowlist? see association_docs operations/cloud-setup.md)."
   use_dotnet_path
   if ! sdk_ok; then
     log "channel 11.0 gave $(dotnet --version 2>/dev/null || echo none); installing the global.json version instead"

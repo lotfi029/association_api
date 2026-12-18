@@ -48,7 +48,7 @@ history_count() {
 
 # KV2-K0 (V1): the data-reset migrations. INV3_P1_Reset truncates every inv table and KV2Reset every transactional kit
 # table, on whatever database they run. Refuse to apply either while it is still pending unless the operator set
-# AMS_ALLOW_DATA_RESET=1 for this one deploy (docs/KV2-RELEASE-RUNBOOK.md). Applied already = no-op, no variable needed.
+# AMS_ALLOW_DATA_RESET=1 for this one deploy (association_docs operations/release-history/kv2-release-runbook.md). Applied already = no-op, no variable needed.
 # Production without kitchens: PNKProductionWithoutKitchens (Kitchen) drops every kitchen row but the deletion log.
 RESET_MIGRATIONS="INV3_P1_Reset KV2Reset PNKProductionWithoutKitchens"
 pending_resets() {
@@ -68,7 +68,7 @@ if [ -n "$pending" ]; then
     log "WARNING: applying data-reset migrations ($pending) - AMS_ALLOW_DATA_RESET=1 is set; unset it after this deploy"
   else
     log "ERROR: data-reset migrations pending ($pending) - they delete inventory/kitchen data. Take a pg_dump, count the"
-    log "       kit rows, then re-run with AMS_ALLOW_DATA_RESET=1 for this one deploy (docs/KV2-RELEASE-RUNBOOK.md)"
+    log "       kit rows, then re-run with AMS_ALLOW_DATA_RESET=1 for this one deploy (association_docs operations/release-history/kv2-release-runbook.md)"
     exit 1
   fi
 fi

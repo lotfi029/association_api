@@ -1,4 +1,4 @@
-# DEPLOY-API: the production stack (docs/DEPLOY-HOSTINGER.md). Lives in /opt/ams next to .env (chmod 600) on the VPS.
+# DEPLOY-API: the production stack (association_docs operations/deploy-hostinger.md). Lives in /opt/ams next to .env (chmod 600) on the VPS.
 #   ./deploy.sh <api-sha> [web-sha]     never `docker compose up` by hand on a new tag - deploy.sh dumps first.
 # Only `web` (Caddy) publishes ports. Docker bypasses ufw for published ports, so nothing else is reachable from outside.
 name: ams
