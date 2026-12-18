@@ -109,7 +109,45 @@ are public.
 - Never change a tracked `FinancialAccount` after the engine has run in the same handler.
 - A reversal is the only way to undo approved money. It is dated today.
 - Loans: `LoanLedger` is the only writer of loan state. `fin_loan_check.sql` must return 0 rows.
-- Party accounts: the plan and the current progress are in `association_docs/party-accounts/`.
+- Party accounts: see `## PTY` below; the plan and its history are in `association_docs/party-accounts/`.
+
+## PTY (party accounts)
+
+Whose money it is: a sponsor's pockets (fund + sponsorship, or «رصيد حر»), the association's money per fund, and a
+family's statement (received, loans; outside the invariant).
+
+- **Writers.** `PartyLedgerWriter` only (`PlanAsync` before the account lock, `Stage` after `PostAsync`, `StageMove`,
+  `StageOpeningAsync`). Accounts open lazily (`PartyAccounts.EnsureAsync`, `ON CONFLICT`). `PartyLedger` is insert-only.
+- **Lock order.** Document → loan / entry → party keys (`PartyLocks.AccountKey` / `PocketKey`, sorted; a move takes both
+  funds' pocket keys) → accounts. `check-readiness-lock.mjs` checks the finance block, `TransactionApproval`'s order and
+  that `PartyLedgerWriter` never locks or posts accounts.
+- **ADR-PTY-1.** `Finance.Contracts.Parties.ISponsorshipPosting` is the second written exception to "cross-module writes are
+  events", after ADR-KV2-1: SPN posts its own payment / order document at once, on its own transaction, when the caller
+  holds `Finance.Transactions.Submit` and picks an account. Without an account the outbox makes a Draft.
+- **New money vs undo (rule 10).** In `PlanAsync`, for new money only (not a reversal, not a move's own transfer, not a
+  loan collection):
+  - a family resolves to its merge survivor first;
+  - then a closed account → 409 `Party.AccountClosed`, an inactive sponsor / family → 409 `Party.Inactive`; the
+    document stays Draft.
+
+  A reversal is never refused for the party's state and reopens a closed account. An inactive sponsor may still move and
+  close. Post at once with an inactive party falls back to a Draft (the confirm succeeds); an order execute for him is
+  409. The engine never throws from an outbox handler.
+- **Refusal shapes.** A family with party rows can't be deleted (`Beneficiary.InUse`, «حساب أطراف PTY_…»). A sponsor with
+  movement can't become a non-sponsor type (`Supplier.HasSponsorships`). A feature can't leave a supplier type whose
+  suppliers still use it (`SupplierType.RuleInUse`: the first 20 numbers in `{0}`, all in the `numbers` extension).
+  `Party.PocketInsufficient` carries `extensions.available`.
+- **Reads (`PartyMoneyView`).** One money decision per request: with `Finance.Transactions.View` the reads are fund-scoped
+  with amounts; with only `Beneficiaries.Sponsorships.View` they are org-wide with every amount null, never 0. The
+  conditional `ApplyFundScope(…, bool scoped)` overloads carry that decision and are only ever passed `view.Money`, never a
+  literal. The list's association row appears only with no type or `Association`; order `nameAr` (ordinal) → type →
+  party id. The facets' `totals` sum the list's own filtered set.
+- **SPN reads.** `SpnPaymentItem` / `SpnOrderSummary` carry `FinanceState` (Posted / Waiting / Rejected / Cancelled /
+  Reversed; null before confirm / execute) from one `IPartyBalanceReader.GetDocumentStatesAsync` call per page.
+- **Kept on purpose.** The spending cap doesn't apply to moves. "Available" counts Finance pending documents only. Close
+  may race a concurrent donation. The execute-check answers totals, not a per-pocket draw. Finance has no Draft delete.
+- **Proofs.** `pty` (43): `fin_party_check.sql` and `fin_balance_check.sql` after every money step; zero 40P01 under
+  concurrency. The sponsorship-only reader is `kproof.ptyreader@local` (no role, one grant), never a shared role user.
 
 ## Inventory and Kitchen (short)
 
