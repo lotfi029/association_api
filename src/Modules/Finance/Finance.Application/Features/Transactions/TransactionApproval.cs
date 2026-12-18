@@ -10,9 +10,11 @@ using Finance.Domain.Transactions;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Ledger;
+using Finance.Infrastructure.Parties;
 using Finance.Infrastructure.Settings;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using Suppliers.Contracts;
 
 namespace Finance.Application.Features.Transactions;
 
@@ -43,6 +45,7 @@ internal static class TransactionLock
 /// <item>active account and fund - 409 (S1: after the account lock);</item>
 /// <item>(FIN-FIX-1 C6) a reversal is re-dated to today and its postings rebuilt;</item>
 /// <item>period lock - 409 <c>Finance.PeriodReconciled</c> (S1: after the account lock);</item>
+/// <item>(PTY) <see cref="PartyLedgerWriter.PlanAsync"/> - before the account lock; its rows are staged right after the post;</item>
 /// <item><see cref="MoneyLedgerEngine.PostAsync"/> - 409 <c>Finance.InsufficientBalance</c>/<c>AccountInactive</c>;</item>
 /// <item>status + history, and a reversal marks its original.</item>
 /// </list>
@@ -53,7 +56,7 @@ internal static class TransactionApproval
 {
     public static async Task<Result<FinancialTransaction>> ApproveAsync(
         FinanceDbContext db, IFundContext fundContext, Guid transactionId, Guid approverId, DateTime nowUtc, CancellationToken ct,
-        FinancialTransaction? ownedDocument = null)
+        FinancialTransaction? ownedDocument = null, ISupplierDirectory? suppliers = null)
     {
         FinancialTransaction? doc = ownedDocument;
         if (doc is null)
@@ -134,6 +137,14 @@ internal static class TransactionApproval
             }
         }
 
+        // PTY: the party rows are planned (accounts opened, giving pockets locked and checked) after the document, loan and
+        // entry locks and before the account locks - document → loan / entry → party pockets → accounts.
+        Result<PartyPlan> partyPlan = await PartyLedgerWriter.PlanAsync(db, doc, original, suppliers, nowUtc, ct);
+        if (partyPlan.IsFailure)
+        {
+            return Result.Failure<FinancialTransaction>(partyPlan.Error);
+        }
+
         IReadOnlyList<Posting> postings = TransactionPostings.For(doc, original);
         Guid[] accountIds = [.. postings.Select(p => p.AccountId).Distinct()];
         await MoneyLedgerEngine.LockAccountsAsync(db, accountIds, ct);
@@ -196,6 +207,8 @@ internal static class TransactionApproval
         {
             return Result.Failure<FinancialTransaction>(posted.Error);
         }
+
+        PartyLedgerWriter.Stage(db, partyPlan.Value!, postings, states.ToDictionary(s => s.Id, s => s.FundId), doc, approverId, nowUtc);
 
         Result approveResult = doc.Approve(approverId, nowUtc);
         if (approveResult.IsFailure)

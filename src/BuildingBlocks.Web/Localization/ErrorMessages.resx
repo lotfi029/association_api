@@ -3442,4 +3442,31 @@
   <data name="Finance.SponsorshipDocumentLocked" xml:space="preserve">
     <value>هذا المستند لدفعة أو صرف كفالة: المبلغ والصندوق يأتيان من الكفالة ولا يُعدَّلان هنا.</value>
   </data>
+  <data name="Party.NotFound" xml:space="preserve">
+    <value>حساب الطرف غير موجود.</value>
+  </data>
+  <data name="Party.NotSponsor" xml:space="preserve">
+    <value>الجيوب تخص حساب الكفيل فقط.</value>
+  </data>
+  <data name="Party.Closed" xml:space="preserve">
+    <value>حساب الطرف مغلق.</value>
+  </data>
+  <data name="Party.AssociationCannotClose" xml:space="preserve">
+    <value>لا يمكن إغلاق حساب الجمعية.</value>
+  </data>
+  <data name="Party.BalanceNotZero" xml:space="preserve">
+    <value>لا يُغلق حساب الطرف إلا ورصيده صفر.</value>
+  </data>
+  <data name="Party.PocketInsufficient" xml:space="preserve">
+    <value>الجيب لا يحتوي على هذا المبلغ.</value>
+  </data>
+  <data name="Party.AssociationInsufficient" xml:space="preserve">
+    <value>مال الجمعية في هذا الصندوق لا يكفي لدفع الباقي.</value>
+  </data>
+  <data name="Party.SamePocket" xml:space="preserve">
+    <value>اختر جيبين مختلفين.</value>
+  </data>
+  <data name="Party.SponsorIsVendor" xml:space="preserve">
+    <value>المورد ليس له حساب طرف.</value>
+  </data>
 </root>

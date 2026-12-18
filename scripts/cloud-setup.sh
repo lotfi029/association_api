@@ -16,7 +16,7 @@ cd "$REPO_ROOT"
 
 # --- a) .NET --------------------------------------------------------------------------------
 use_dotnet_path
-sdk_ok() { dotnet --version 2>/dev/null | grep -Eq '^10\.0\.4[0-9]{2}'; }
+sdk_ok() { dotnet --version 2>/dev/null | grep -Eq '^11\.0\.1[0-9]{2}'; }
 
 if sdk_ok; then
   log ".NET SDK $(dotnet --version) already present"

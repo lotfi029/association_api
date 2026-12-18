@@ -3430,4 +3430,31 @@
   <data name="Finance.SponsorshipDocumentLocked" xml:space="preserve">
     <value>This document records a sponsorship payment or order - its amount and fund come from the sponsorship and are not changed here.</value>
   </data>
+  <data name="Party.NotFound" xml:space="preserve">
+    <value>The party account was not found.</value>
+  </data>
+  <data name="Party.NotSponsor" xml:space="preserve">
+    <value>Only a sponsor account has pockets to manage.</value>
+  </data>
+  <data name="Party.Closed" xml:space="preserve">
+    <value>The party account is closed.</value>
+  </data>
+  <data name="Party.AssociationCannotClose" xml:space="preserve">
+    <value>The association's account cannot be closed.</value>
+  </data>
+  <data name="Party.BalanceNotZero" xml:space="preserve">
+    <value>The party account can be closed only at a zero balance.</value>
+  </data>
+  <data name="Party.PocketInsufficient" xml:space="preserve">
+    <value>The pocket does not hold this much.</value>
+  </data>
+  <data name="Party.AssociationInsufficient" xml:space="preserve">
+    <value>The association's money in this fund is not enough to pay the rest.</value>
+  </data>
+  <data name="Party.SamePocket" xml:space="preserve">
+    <value>Choose two different pockets.</value>
+  </data>
+  <data name="Party.SponsorIsVendor" xml:space="preserve">
+    <value>A vendor has no party account.</value>
+  </data>
 </root>

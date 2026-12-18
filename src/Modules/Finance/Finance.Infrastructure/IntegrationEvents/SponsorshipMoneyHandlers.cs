@@ -1,10 +1,11 @@
-using System.Globalization;
+﻿using System.Globalization;
 using BuildingBlocks.Events;
 using BuildingBlocks.Persistence;
 using Finance.Contracts.Events;
 using Finance.Domain.Categories;
 using Finance.Domain.Enums;
 using Finance.Domain.Funds;
+using Finance.Domain.Parties;
 using Finance.Domain.Transactions;
 using Microsoft.EntityFrameworkCore;
 
@@ -28,7 +29,8 @@ internal static class SponsorshipMoney
 #pragma warning disable AMS0002 // system-authored reaction to a Beneficiaries event - see class doc comment
     public static async Task RecordAsync(
         FinanceDbContext db, TransactionType type, Guid sourceId, Guid fundId, decimal amount, DateOnly date,
-        Guid? supplierId, Guid? familyId, string reference, string notes, string? extraReason, CancellationToken ct)
+        Guid? supplierId, Guid? familyId, string reference, string notes, string? extraReason, CancellationToken ct,
+        Guid? sponsorshipId = null)
     {
         if (await db.FinancialTransactions.AnyAsync(t => t.SourceSponsorshipDocumentId == sourceId, ct))
         {
@@ -78,13 +80,24 @@ internal static class SponsorshipMoney
         string number = type == TransactionType.Income
             ? await DocumentNumbering.NextAsync(db, "inc", "INC", ct)
             : await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
-        db.FinancialTransactions.Add(FinancialTransaction.NewSponsorshipDraft(
-            type, number, date, Math.Min(amount, FinancialTransaction.MaxAmount), fund.Id, fund.Kind,
+        decimal recorded = Math.Min(amount, FinancialTransaction.MaxAmount);
+        FinancialTransaction doc = FinancialTransaction.NewSponsorshipDraft(
+            type, number, date, recorded, fund.Id, fund.Kind,
             category?.IsActive == true ? category.Id : null, sourceId,
             sourceSupplierId: type == TransactionType.Income ? supplierId : null,
             payeeSupplierId: type == TransactionType.Expense ? supplierId : null,
             payeeFamilyId: type == TransactionType.Expense ? familyId : null,
-            partyText: null, reference, notes, reasons.Count == 0 ? null : string.Join("؛ ", reasons)).ValueOrThrow());
+            partyText: null, reference, notes, reasons.Count == 0 ? null : string.Join("؛ ", reasons)).ValueOrThrow();
+        db.FinancialTransactions.Add(doc);
+
+        // PTY: a sponsor payment goes into the sponsor's pocket for this sponsorship in this fund once it is posted.
+        if (type == TransactionType.Income && supplierId is { } sponsor)
+        {
+            db.TransactionPartyLines.Add(TransactionPartyLine.Create(
+                doc.Id, PartyType.Sponsor, sponsor, fund.Id, sponsorshipId, PartyDirection.In, recorded, PartyLedgerKind.Payment,
+                null, null, null, null).ValueOrThrow());
+        }
+
         await db.SaveChangesAsync(ct);
     }
 #pragma warning restore AMS0002
@@ -96,7 +109,7 @@ internal sealed class SponsorPaymentConfirmedHandler(FinanceDbContext db) : IInt
     public Task HandleAsync(SponsorPaymentConfirmed @event, CancellationToken ct) =>
         SponsorshipMoney.RecordAsync(
             db, TransactionType.Income, @event.PaymentId, @event.FundId, @event.Amount, @event.PaidOn, @event.SponsorSupplierId, null,
-            @event.PaymentNumber, $"دفعة كفالة {@event.PaymentNumber} - {@event.SponsorshipNumber}", null, ct);
+            @event.PaymentNumber, $"دفعة كفالة {@event.PaymentNumber} - {@event.SponsorshipNumber}", null, ct, @event.SponsorshipId);
 }
 
 /// <summary>INT-1: a sponsorship's cash order was executed («تنفيذ») - a Draft expense on the sponsorship's fund. One payee is

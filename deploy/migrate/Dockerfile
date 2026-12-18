@@ -9,7 +9,7 @@ COPY checks/ /migrate/checks/
 RUN chmod 0755 /migrate /migrate/sql /migrate/checks /migrate/run.sh \
     && chmod 0644 /migrate/*.sql /migrate/sql/*.sql /migrate/expect.env /migrate/checks/*.sql \
     && [ "$(ls /migrate/sql/[0-9][0-9]-*.sql | wc -l)" -eq 7 ] \
-    && for f in fin_balance_check fin_sponsorship_check fin_loan_check; do [ -s "/migrate/checks/$f.sql" ]; done \
+    && for f in fin_balance_check fin_sponsorship_check fin_loan_check fin_party_check; do [ -s "/migrate/checks/$f.sql" ]; done \
     && grep -qxE 'EXPECT_CATALOG=[0-9]+' /migrate/expect.env
 USER postgres
 WORKDIR /migrate

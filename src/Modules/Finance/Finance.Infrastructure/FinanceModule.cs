@@ -1,4 +1,4 @@
-using System.Reflection;
+﻿using System.Reflection;
 using BuildingBlocks;
 using BuildingBlocks.Access;
 using BuildingBlocks.Discovery;
@@ -32,6 +32,7 @@ internal sealed class FinanceModule : IModule
         services.AddScoped<IFundContext, FundContext>();
         services.AddScoped<global::Finance.Contracts.Funds.IFundDirectory, FundDirectory>(); // SPN
         services.AddScoped<global::Finance.Contracts.Funds.IKitchenFundReader, KitchenFundReader>(); // KD-6
+        services.AddScoped<global::Finance.Contracts.Parties.IPartyBalanceReader, Parties.PartyBalanceReader>(); // PTY phase 2
         services.AddScoped<global::Finance.Contracts.Funds.IPurchaseOrderMoneyReader, PurchaseOrderMoneyReader>(); // PO-6S
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyUsageProbe, Beneficiaries.FinanceFamilyUsageProbe>(); // BS-A4
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyRestructureBlockerProbe, Beneficiaries.FinanceFamilyRestructureBlockerProbe>(); // FAM-A4
@@ -58,5 +59,6 @@ internal sealed class FinanceModule : IModule
         await LoanFundAccountSeeder.SeedAsync(db, clock, loggers?.CreateLogger(typeof(LoanFundAccountSeeder).FullName!) ?? NullLogger.Instance, ct);
         ILogger logger = services.GetService<ILoggerFactory>()?.CreateLogger(typeof(LoanRepackSeeder).FullName!) ?? NullLogger.Instance;
         await LoanRepackSeeder.SeedAsync(db, services.GetService<TimeProvider>() ?? TimeProvider.System, logger, ct);
+        await PartyAccountsSeeder.SeedAsync(db, clock, loggers?.CreateLogger(typeof(PartyAccountsSeeder).FullName!) ?? NullLogger.Instance, ct);
     }
 }

@@ -125,7 +125,7 @@ internal sealed class SubmitTransactionHandler(
         // The row is already locked (above): the owned document skips the second lock; scope, status, loan / entry
         // locks, account lock, period lock and posting are TransactionApproval's (R2/R4/S1).
         Result<FinancialTransaction> posted = await TransactionApproval.ApproveAsync(
-            db, fundContext, doc.Id, caller, nowUtc, ct, ownedDocument: doc);
+            db, fundContext, doc.Id, caller, nowUtc, ct, ownedDocument: doc, suppliers: suppliers);
         if (posted.IsFailure)
         {
             return posted;

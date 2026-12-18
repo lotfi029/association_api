@@ -71,6 +71,10 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     /// <summary>Rev. 2: a loan payout (Expense) or collection (Income), and the reversal of one.</summary>
     public Guid? LoanId { get; private set; }
 
+    /// <summary>PTY: the pocket move a cross-fund transfer belongs to - its party rows are the move's, never the
+    /// Association's.</summary>
+    public Guid? PartyMoveId { get; private set; }
+
     /// <summary>Rev. 2: the WeOwe / OwedToUs simple entry this expense pays or this income collects.</summary>
     public Guid? SettlesEntryId { get; private set; }
 

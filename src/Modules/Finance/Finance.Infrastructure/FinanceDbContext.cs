@@ -7,6 +7,7 @@ using Finance.Domain.Contacts;
 using Finance.Domain.Entries;
 using Finance.Domain.Funds;
 using Finance.Domain.Loans;
+using Finance.Domain.Parties;
 using Finance.Domain.Payroll;
 using Finance.Domain.Reconciliations;
 using Finance.Domain.Settings;
@@ -47,6 +48,10 @@ internal sealed class FinanceDbContext(DbContextOptions<FinanceDbContext> option
     public DbSet<AssetDepreciation> AssetDepreciation => Set<AssetDepreciation>();
     public DbSet<PayrollPosting> PayrollPostings => Set<PayrollPosting>();
     public DbSet<PayrollPostingLine> PayrollPostingLines => Set<PayrollPostingLine>();
+    public DbSet<PartyAccount> PartyAccounts => Set<PartyAccount>();
+    public DbSet<PartyLedgerEntry> PartyLedger => Set<PartyLedgerEntry>();
+    public DbSet<PartyPocketLimit> PartyPocketLimits => Set<PartyPocketLimit>();
+    public DbSet<TransactionPartyLine> TransactionPartyLines => Set<TransactionPartyLine>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
