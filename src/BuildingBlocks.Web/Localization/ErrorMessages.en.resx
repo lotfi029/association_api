@@ -2128,6 +2128,9 @@
   <data name="Product.DefaultUnitMissing" xml:space="preserve">
     <value>Set the product's default unit first.</value>
   </data>
+  <data name="SupplierType.RuleInUse" xml:space="preserve">
+    <value>Suppliers of this type are still named by ({0}); the type can't be removed from this rule.</value>
+  </data>
   <data name="Supplier.HasSponsorships" xml:space="preserve">
     <value>The party is named by open documents ({0}) whose rules don't allow the new type.</value>
   </data>

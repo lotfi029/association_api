@@ -208,7 +208,13 @@ internal sealed class GetSupplierTypeRulesHandler(SuppliersDbContext db) : IQuer
     }
 }
 
-internal sealed class SetSupplierTypeRuleHandler(SuppliersDbContext db) : ICommandHandler<SetSupplierTypeRuleCommand>
+/// <summary>PNK D13: replaces the type list of one feature's rule. PTY rule 10 follow-up: a type is taken OFF the rule only
+/// while none of its suppliers (active or inactive - money can sit on an inactive sponsor) is still named under that feature
+/// by another module's live usage (<see cref="ISupplierUsageProbe"/>: open documents, a party account with movement); else
+/// 409 <c>SupplierType.RuleInUse</c> with the numbers, and nothing changes. Under the type key, which a supplier's own type
+/// change takes too (<c>UpdateSupplierHandler</c>), so the two checks never miss each other.</summary>
+internal sealed class SetSupplierTypeRuleHandler(SuppliersDbContext db, IEnumerable<ISupplierUsageProbe> probes)
+    : ICommandHandler<SetSupplierTypeRuleCommand>
 {
     public async Task<Result> HandleAsync(SetSupplierTypeRuleCommand command, CancellationToken ct = default)
     {
@@ -232,6 +238,27 @@ internal sealed class SetSupplierTypeRuleHandler(SuppliersDbContext db) : IComma
 
         // A configuration set, replaced as a whole (recorded BR-007 exception).
         List<SupplierTypeRule> current = await db.SupplierTypeRules.Where(r => r.Feature == command.Feature).ToListAsync(ct);
+        Guid[] removed = [.. current.Select(r => r.SupplierTypeId).Where(id => !ids.Contains(id))];
+        if (removed.Length > 0)
+        {
+            List<Guid> suppliers = await db.Suppliers.AsNoTracking()
+                .Where(s => removed.Contains(s.SupplierTypeId)).Select(s => s.Id).ToListAsync(ct);
+            SortedSet<string> inUse = new(StringComparer.Ordinal);
+            foreach (Guid supplierId in suppliers)
+            {
+                foreach (ISupplierUsageProbe probe in probes)
+                {
+                    inUse.UnionWith((await probe.LiveUsageAsync(supplierId, ct))
+                        .Where(u => u.Feature == command.Feature).Select(u => u.Number));
+                }
+            }
+
+            if (inUse.Count > 0)
+            {
+                return SupplierErrors.TypeRuleInUse([.. inUse]);
+            }
+        }
+
         db.SupplierTypeRules.RemoveRange(current.Where(r => !ids.Contains(r.SupplierTypeId)));
         foreach (Guid id in ids.Where(id => current.All(r => r.SupplierTypeId != id)))
         {

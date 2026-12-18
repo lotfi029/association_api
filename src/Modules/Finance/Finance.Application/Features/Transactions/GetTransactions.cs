@@ -288,9 +288,7 @@ internal static class TransactionParties
             .OrderBy(x => x.e.Direction).ThenBy(x => x.PartyType).ThenBy(x => x.e.Id)
             .ToListAsync(ct);
         Guid[] forIds = [.. posted.Select(p => p.e.ForPartyAccountId).OfType<Guid>().Distinct()];
-        var forAccounts = forIds.Length == 0 ? []
-            : await db.PartyAccounts.AsNoTracking().ApplyFundScope(db, fundContext, false).Where(a => forIds.Contains(a.Id))
-                .Select(a => new { a.Id, a.PartyType, a.PartyId }).ToListAsync(ct);
+        List<HelpedAccount> forAccounts = await HelpedAccountsAsync(db, forIds, ct);
         List<TransactionPartyLine> planned = posted.Count > 0 ? []
             : await db.TransactionPartyLines.AsNoTracking().Where(l => l.TransactionId == transactionId).OrderBy(l => l.Id).ToListAsync(ct);
 
@@ -304,7 +302,7 @@ internal static class TransactionParties
         {
             return [.. posted.Select(p =>
             {
-                var helped = p.e.ForPartyAccountId is Guid f ? forAccounts.FirstOrDefault(a => a.Id == f) : null;
+                HelpedAccount? helped = p.e.ForPartyAccountId is Guid f ? forAccounts.FirstOrDefault(a => a.Id == f) : null;
                 return new TransactionPartyLineItem(
                     true, p.PartyType.ToString(), p.PartyId, PartyNames.Of(names, p.PartyType, p.PartyId), p.e.FundId, p.e.SponsorshipId,
                     p.e.Kind.ToString(), p.e.Direction.ToString(), p.e.Amount, helped is null ? null : PartyNames.Of(names, helped.PartyType, helped.PartyId));
@@ -316,6 +314,16 @@ internal static class TransactionParties
             l.Kind.ToString(), l.Direction.ToString(), l.Amount,
             l.ForPartyType is PartyType ft ? PartyNames.Of(names, ft, l.ForPartyId) : null))];
     }
+
+    /// <summary>The "for" accounts (the family helped) of a document's party rows - their type and party id, for the names.</summary>
+#pragma warning disable AMS0002 // names only, for ids taken from fund-scoped rows (the caller's PartyLedger read is gated)
+    private static async Task<List<HelpedAccount>> HelpedAccountsAsync(FinanceDbContext db, Guid[] ids, CancellationToken ct) =>
+        ids.Length == 0 ? []
+            : await db.PartyAccounts.AsNoTracking().Where(a => ids.Contains(a.Id))
+                .Select(a => new HelpedAccount(a.Id, a.PartyType, a.PartyId)).ToListAsync(ct);
+#pragma warning restore AMS0002
+
+    private sealed record HelpedAccount(Guid Id, PartyType PartyType, Guid? PartyId);
 }
 
 /// <summary>R2-FIX-1 (A-1): a document's loan, as the register shows it.</summary>

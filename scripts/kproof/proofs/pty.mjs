@@ -42,6 +42,7 @@
 //  38  (P5) a Beneficiaries.Sponsorships.View-only reader: every party present, every amount null (never zero)
 //  39  (P5) the transaction party filter and the detail's party lines
 //  40  (P5) party-balances, association-money, family-received tie back to the ledger (+ CSV)
+//  41  (rule 10) a feature can't be taken off a supplier type its suppliers still use (SupplierType.RuleInUse); restored in a finally
 // Every money proof ends with fin_balance_check.sql AND fin_party_check.sql (0 rows each).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -797,6 +798,39 @@ export default async function pty(f) {
     const csv = await fetch(`${API}/api/finance/reports/party-balances?format=csv`, { headers: { Authorization: `Bearer ${fm}` } });
     eq(csv.status, 200, 'party-balances CSV 200');
     ok((await csv.text()).includes('أرصدة الكفلاء'), 'the CSV has its Arabic title');
+  });
+
+  // ---------------- the supplier-type rule (rule 10 follow-up) ----------------
+  await s.proof('41', 'a feature cannot be taken off a supplier type its suppliers still use (SupplierType.RuleInUse); the rule is always restored', async () => {
+    const RULE = '/api/suppliers/type-rules/Sponsorship';
+    const rule = async () => (await api('GET', '/api/suppliers/type-rules', admin)).find((r) => r.feature === 'Sponsorship') ?? fail('no Sponsorship rule');
+    const sorted = (ids) => [...ids].sort().join(',');
+    const original = (await rule()).supplierTypeIds;
+    const donorType = sql1(`select "SupplierTypeId" from sup."Suppliers" where "Id" = '${f.ids.donor}'`);
+    const number = sql1(`select "Number" from fin."PartyAccounts" where "PartyType" = 1 and "PartyId" = '${f.ids.donor}'`) || fail('no donor account');
+    ok(original.includes(donorType), 'the type of the fixture donor is in the Sponsorship rule');
+    // The proof edits the real rule: whatever happens below (a refusal, a crash, the fail-first run that really removes the
+    // type), the finally puts the original rule back and reads it back.
+    try {
+      const t0 = Date.now();
+      const body = await expectError('PUT', RULE, admin, { supplierTypeIds: original.filter((id) => id !== donorType) }, 409, 'SupplierType.RuleInUse');
+      log(`  the refused check took ${Date.now() - t0} ms for ${(body.numbers ?? []).length} numbers`);
+      ok((body.numbers ?? []).includes(number), `the numbers extension names ${number}`);
+      eq(body.numbers.join(','), [...new Set(body.numbers)].sort().join(','), 'numbers are distinct and sorted');
+      ok(body.numbers.length > 20 ? String(body.detail).includes('غيرها') : !String(body.detail).includes('غيرها'),
+        `the message lists at most 20 (${body.numbers.length} in use)`);
+      eq(sorted((await rule()).supplierTypeIds), sorted(original), 'the rule is unchanged');
+      const unused = (await api('POST', '/api/suppliers/types', admin, { nameAr: `KPROOF-نوع قاعدة PTY ${f.tag}`, sortOrder: null }, [201])).id;
+      await api('PUT', RULE, admin, { supplierTypeIds: [...original, unused] }, [204]);
+      ok((await rule()).supplierTypeIds.includes(unused), 'a type with no supplier is added');
+      await api('PUT', RULE, admin, { supplierTypeIds: original }, [204]);
+      eq(sorted((await rule()).supplierTypeIds), sorted(original), 'and removed again (204): the rule is the original');
+    } finally {
+      await api('PUT', RULE, admin, { supplierTypeIds: original }, [204]);
+      const back = sorted((await rule()).supplierTypeIds) === sorted(original);
+      log(`  finally: the Sponsorship rule is the original again: ${back}`);
+      if (!back) fail('the Sponsorship rule was not restored');
+    }
   });
 
   return s.results;

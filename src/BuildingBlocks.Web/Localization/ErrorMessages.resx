@@ -2140,6 +2140,9 @@
   <data name="Product.DefaultUnitMissing" xml:space="preserve">
     <value>حدّد الوحدة الافتراضية للصنف أولًا.</value>
   </data>
+  <data name="SupplierType.RuleInUse" xml:space="preserve">
+    <value>لا يمكن إزالة هذا النوع من القاعدة: موردون من هذا النوع ما زالوا مذكورين في ({0}).</value>
+  </data>
   <data name="Supplier.HasSponsorships" xml:space="preserve">
     <value>هذا الطرف مذكور في مستندات مفتوحة ({0}) لا تسمح قواعدها بالنوع الجديد. أنهِها أو ألغها أولًا.</value>
   </data>
