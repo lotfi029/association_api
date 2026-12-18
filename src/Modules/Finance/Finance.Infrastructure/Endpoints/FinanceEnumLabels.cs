@@ -1,4 +1,5 @@
 using System.Collections.Frozen;
+using Finance.Contracts.Parties;
 using Finance.Domain.Enums;
 using Finance.Domain.Parties;
 
@@ -156,6 +157,12 @@ internal static class FinanceEnumLabels
         [PartyStatus.Closed] = "مغلق",
         [PartyDirection.In] = "وارد",
         [PartyDirection.Out] = "صادر",
+        // PTY close-out B: an SPN document's state in Finance - twin of web enum-labels `financeState` (05-web «Labels»).
+        [SponsorshipDocumentState.Waiting] = "بانتظار الترحيل",
+        [SponsorshipDocumentState.Posted] = "مرحّل",
+        [SponsorshipDocumentState.Rejected] = "مرفوض في المالية",
+        [SponsorshipDocumentState.Cancelled] = "أُلغي في المالية",
+        [SponsorshipDocumentState.Reversed] = "معكوس",
     }.ToFrozenDictionary();
 
     /// <summary>The Arabic label of the <typeparamref name="TEnum"/> value named <paramref name="name"/>, or the name itself

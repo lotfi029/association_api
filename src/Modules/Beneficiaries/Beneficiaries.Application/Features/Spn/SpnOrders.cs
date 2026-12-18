@@ -597,7 +597,7 @@ internal sealed class ConfirmSpnOrderLineHandler(
 
 // ---------- reads ----------
 
-internal sealed class GetSpnOrdersHandler(BeneficiariesDbContext db, IFundDirectory funds, ICurrentUser currentUser)
+internal sealed class GetSpnOrdersHandler(BeneficiariesDbContext db, IFundDirectory funds, ICurrentUser currentUser, IPartyBalanceReader partyBalances)
     : IQueryHandler<GetSpnOrdersQuery, IReadOnlyList<SpnOrderSummary>>
 {
     public async Task<Result<IReadOnlyList<SpnOrderSummary>>> HandleAsync(GetSpnOrdersQuery query, CancellationToken ct)
@@ -625,14 +625,15 @@ internal sealed class GetSpnOrdersHandler(BeneficiariesDbContext db, IFundDirect
 
         PagedList<DisbursementOrder> page = await rows.OrderByDescending(o => o.CreatedAtUtc).ThenByDescending(o => o.Number).ThenBy(o => o.Id)
             .ToPagedListAsync(query.Page, query.PageSize, ct);
-        List<SpnOrderSummary> items = await SpnOrderReads.SummariesAsync(db, funds, currentUser, page, ct);
+        List<SpnOrderSummary> items = await SpnOrderReads.SummariesAsync(db, funds, currentUser, partyBalances, page, ct);
         return new PagedList<SpnOrderSummary>(items, page.TotalCount);
     }
 }
 
 internal sealed class GetSpnOrderHandler(
     BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, IProductDirectory products, IWarehouseDirectory warehouses,
-    IProgramIssueReader issues, INeedLineDirectory needLines, ICurrentUser currentUser) : IQueryHandler<GetSpnOrderQuery, SpnOrderDetail>
+    IProgramIssueReader issues, INeedLineDirectory needLines, ICurrentUser currentUser, IPartyBalanceReader partyBalances)
+    : IQueryHandler<GetSpnOrderQuery, SpnOrderDetail>
 {
     public async Task<Result<SpnOrderDetail>> HandleAsync(GetSpnOrderQuery query, CancellationToken ct)
     {
@@ -642,7 +643,7 @@ internal sealed class GetSpnOrderHandler(
             return SponsorErrors.OrderNotFound;
         }
 
-        SpnOrderSummary summary = (await SpnOrderReads.SummariesAsync(db, funds, currentUser, [order], ct))[0];
+        SpnOrderSummary summary = (await SpnOrderReads.SummariesAsync(db, funds, currentUser, partyBalances, [order], ct))[0];
         List<OrderLine> lines = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id)
             .OrderBy(l => l.DueDate).ThenBy(l => l.Id).ToListAsync(ct);
         Guid[] needIds = [.. lines.Select(l => l.NeedId).Distinct()];
@@ -767,8 +768,11 @@ internal static class SpnOrderReads
         })];
     }
 
+    /// <summary>PTY close-out B: <c>FinanceState</c> of an executed (or completed) cash order's expense - one state read for the page;
+    /// null before execution and for a goods order (no Finance document).</summary>
     public static async Task<List<SpnOrderSummary>> SummariesAsync(
-        BeneficiariesDbContext db, IFundDirectory funds, ICurrentUser currentUser, IReadOnlyList<DisbursementOrder> orders, CancellationToken ct)
+        BeneficiariesDbContext db, IFundDirectory funds, ICurrentUser currentUser, IPartyBalanceReader partyBalances,
+        IReadOnlyList<DisbursementOrder> orders, CancellationToken ct)
     {
         if (orders.Count == 0)
         {
@@ -784,6 +788,10 @@ internal static class SpnOrderReads
             .Select(s => new { s.Id, s.Number, s.NameAr }).ToDictionaryAsync(s => s.Id, ct);
         var fundNames = (await funds.GetAsync([.. orders.Select(o => o.FundId).Distinct()], ct)).ToDictionary(f => f.Id, f => f.NameAr);
         bool executor = currentUser.HasPermission(BeneficiariesPermissions.SponsorOrders.Prepare);
+        IReadOnlyDictionary<Guid, SponsorshipDocumentState> states = await SpnFinanceStates.ReadAsync(
+            partyBalances,
+            orders.Where(o => o.Kind == OrderKind.Cash && o.Status is OrderStatus.Executed or OrderStatus.Completed).Select(o => o.Id),
+            ct);
         return [.. orders.Select(o =>
         {
             var sps = sponsorships.GetValueOrDefault(o.SponsorshipId);
@@ -792,7 +800,7 @@ internal static class SpnOrderReads
                 o.Id, o.Number, o.SponsorshipId, sps?.Number ?? "—", sps?.NameAr ?? "—", o.FundId, fundNames.GetValueOrDefault(o.FundId),
                 o.Kind.ToString(), o.Status.ToString(), o.Total, count?.Lines ?? 0, count?.Confirmed ?? 0, o.PreparedBy, o.CreatedAtUtc,
                 o.ApprovedBy, o.ApprovedAtUtc, o.ExecutedBy, o.ExecutedAtUtc, o.CancelReason,
-                executor && o.Status == OrderStatus.Prepared);
+                executor && o.Status == OrderStatus.Prepared, SpnFinanceStates.Name(states, o.Id));
         })];
     }
 }

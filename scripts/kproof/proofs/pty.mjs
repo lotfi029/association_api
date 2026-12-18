@@ -43,6 +43,7 @@
 //  39  (P5) the transaction party filter and the detail's party lines
 //  40  (P5) party-balances, association-money, family-received tie back to the ledger (+ CSV)
 //  41  (rule 10) a feature can't be taken off a supplier type its suppliers still use (SupplierType.RuleInUse); restored in a finally
+//  42  (close-out B) financeState on the SPN payment and order lists: Posted / Waiting / null; an inactive sponsor's payment = Waiting
 // Every money proof ends with fin_balance_check.sql AND fin_party_check.sql (0 rows each).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -855,5 +856,35 @@ export default async function pty(f) {
     }
   });
 
+
+  // ---------------- close-out B: financeState on the SPN payment and order lists ----------------
+  await s.proof('42', 'financeState on the SPN lists: Posted / Waiting / null, one state read per page; an inactive sponsor stays Waiting', async () => {
+    const x = await sponsorWith('حالة المالية', 60);
+    const payState = async (spId, id) => {
+      const list = await api('GET', `/api/spn/payments?sponsorshipId=${spId}&page=0&pageSize=100`, admin);
+      return (list.find((r) => r.id === id) ?? fail(`payment ${id} not listed`)).financeState ?? null;
+    };
+    const posted = await paid(x, 100);
+    eq(await payState(x.sp, posted), 'Posted', 'confirmed with an account: Posted');
+    const draft = (await api('POST', `/api/spn/sponsorships/${x.sp}/payments`, admin, { memberId: x.member, amount: 20, paidOn: today(), reference: `KPROOF ${f.tag}`, notes: null }, [201])).id;
+    await api('POST', `/api/spn/payments/${draft}/confirm`, admin, undefined, [204]);
+    await waitFor(() => docOf(draft), 'the outbox Draft');
+    eq(await payState(x.sp, draft), 'Waiting', 'confirmed without an account: Waiting (a Finance Draft)');
+    const pending = (await api('POST', `/api/spn/sponsorships/${x.sp}/payments`, admin, { memberId: x.member, amount: 5, paidOn: today(), reference: `KPROOF ${f.tag}`, notes: null }, [201])).id;
+    eq(await payState(x.sp, pending), null, 'a pending payment: null (no Finance document expected)');
+    const due = await api('GET', `/api/spn/due?sponsorshipId=${x.sp}`, admin);
+    const row = due.rows.find((r) => r.needId === x.need) ?? fail('no due row');
+    const o = (await api('POST', '/api/spn/orders', admin, { sponsorshipId: x.sp, kind: 'Cash', rows: [{ assignmentId: row.assignmentId, day: row.day }],
+      notes: `KPROOF pty ${f.tag}` }, [201])).id;
+    const orderState = async () => ((await api('GET', `/api/spn/orders?sponsorshipId=${x.sp}&page=0&pageSize=100`, admin)).find((r) => r.id === o) ?? fail('order not listed')).financeState ?? null;
+    eq(await orderState(), null, 'a prepared order: null');
+    await api('POST', `/api/spn/orders/${o}/execute`, admin, { choice: 'Own', reason: null, accountId: cash }, [204]);
+    eq(await orderState(), 'Posted', 'executed with an account: Posted (the list)');
+    eq((await api('GET', `/api/spn/orders/${o}`, admin)).order.financeState, 'Posted', 'and the order detail');
+    // The inactive sponsor of proof 32 (s3): his payment confirmed WITH an account stays a Draft - Waiting, not Posted.
+    const kept = (await api('POST', `/api/spn/sponsorships/${s3.sp}/payments`, admin, { memberId: s3.member, amount: 15, paidOn: today(), reference: `KPROOF ${f.tag}`, notes: null }, [201])).id;
+    await api('POST', `/api/spn/payments/${kept}/confirm`, admin, { accountId: cash }, [204]);
+    eq(await payState(s3.sp, kept), 'Waiting', 'the payment of an inactive sponsor, confirmed with an account: Waiting');
+  });
   return s.results;
 }

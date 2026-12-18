@@ -207,7 +207,8 @@ internal sealed class CancelSpnPaymentHandler(BeneficiariesDbContext db, ICurren
 // ---------- reads ----------
 
 internal sealed class GetSpnPaymentsHandler(
-    BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider)
+    BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider,
+    IPartyBalanceReader partyBalances)
     : IQueryHandler<GetSpnPaymentsQuery, IReadOnlyList<SpnPaymentItem>>
 {
     public async Task<Result<IReadOnlyList<SpnPaymentItem>>> HandleAsync(GetSpnPaymentsQuery query, CancellationToken ct)
@@ -251,16 +252,19 @@ internal sealed class GetSpnPaymentsHandler(
 
         PagedList<SponsorPayment> page = await rows.OrderByDescending(p => p.PaidOn).ThenByDescending(p => p.Number).ThenBy(p => p.Id)
             .ToPagedListAsync(query.Page, query.PageSize, ct);
-        List<SpnPaymentItem> items = await SpnPaymentReads.ItemsAsync(db, funds, suppliers, currentUser, page, ct);
+        List<SpnPaymentItem> items = await SpnPaymentReads.ItemsAsync(db, funds, suppliers, currentUser, partyBalances, page, ct);
         return new PagedList<SpnPaymentItem>(items, page.TotalCount);
     }
 }
 
 internal static class SpnPaymentReads
 {
+    /// <summary>PTY close-out B: <c>FinanceState</c> - where a confirmed payment's income stands in Finance (one state read for the
+    /// page, never per row): Posted / Waiting (a Draft, or not delivered yet) / Rejected / Cancelled / Reversed; null while
+    /// the payment isn't confirmed (no Finance document is expected).</summary>
     public static async Task<List<SpnPaymentItem>> ItemsAsync(
-        BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, ICurrentUser currentUser, IReadOnlyList<SponsorPayment> rows,
-        CancellationToken ct)
+        BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, ICurrentUser currentUser, IPartyBalanceReader partyBalances,
+        IReadOnlyList<SponsorPayment> rows, CancellationToken ct)
     {
         if (rows.Count == 0)
         {
@@ -273,6 +277,8 @@ internal static class SpnPaymentReads
         var names = (await suppliers.GetAsync([.. rows.Select(p => p.SupplierId).Distinct()], ct)).ToDictionary(s => s.Id, s => s.NameAr);
         var fundNames = (await funds.GetAsync([.. rows.Select(p => p.FundId).Distinct()], ct)).ToDictionary(f => f.Id, f => f.NameAr);
         bool approver = currentUser.HasPermission(BeneficiariesPermissions.SponsorPayments.Record);
+        IReadOnlyDictionary<Guid, SponsorshipDocumentState> states = await SpnFinanceStates.ReadAsync(
+            partyBalances, rows.Where(p => p.Status == SponsorPaymentStatus.Approved).Select(p => p.Id), ct);
         return [.. rows.Select(p =>
         {
             var sps = sponsorships.GetValueOrDefault(p.SponsorshipId);
@@ -280,9 +286,27 @@ internal static class SpnPaymentReads
                 p.Id, p.Number, p.SponsorshipId, sps?.Number ?? "—", sps?.NameAr ?? "—", p.MemberId, p.SupplierId, names.GetValueOrDefault(p.SupplierId),
                 p.FundId, fundNames.GetValueOrDefault(p.FundId), p.Amount, p.PaidOn, p.Status.ToString(), p.Reference, p.Notes, p.RecordedBy,
                 p.CreatedAtUtc, p.DecidedBy, p.DecidedAtUtc, p.DecisionNote,
-                approver && p.Status == SponsorPaymentStatus.Pending);
+                approver && p.Status == SponsorPaymentStatus.Pending, SpnFinanceStates.Name(states, p.Id));
         })];
     }
+}
+
+/// <summary>PTY close-out B: the Finance state of SPN documents, read once per page through Finance's own contract.</summary>
+internal static class SpnFinanceStates
+{
+    public static async Task<IReadOnlyDictionary<Guid, SponsorshipDocumentState>> ReadAsync(
+        IPartyBalanceReader reader, IEnumerable<Guid> sourceIds, CancellationToken ct)
+    {
+        Guid[] ids = [.. sourceIds.Distinct()];
+        return ids.Length == 0 ? new Dictionary<Guid, SponsorshipDocumentState>() : await reader.GetDocumentStatesAsync(ids, ct);
+    }
+
+    /// <summary>The state's name, None (the outbox has not delivered the document yet) shown as Waiting; null when the
+    /// document isn't one that goes to Finance.</summary>
+    public static string? Name(IReadOnlyDictionary<Guid, SponsorshipDocumentState> states, Guid id) =>
+        states.TryGetValue(id, out SponsorshipDocumentState s)
+            ? (s == SponsorshipDocumentState.None ? SponsorshipDocumentState.Waiting : s).ToString()
+            : null;
 }
 
 /// <summary>SPN: a sponsorship's sponsors' figures as of today, from <see cref="SpnDues"/> and <see cref="SpnCover"/>.</summary>

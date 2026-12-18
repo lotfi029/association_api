@@ -222,7 +222,8 @@ public sealed record CancelSpnPaymentCommand(Guid Id, string Reason) : ICommand;
 public sealed record SpnPaymentItem(
     Guid Id, string Number, Guid SponsorshipId, string SponsorshipNumber, string SponsorshipNameAr, Guid MemberId, Guid SupplierId,
     string? SupplierNameAr, Guid FundId, string? FundNameAr, decimal Amount, DateOnly PaidOn, string Status, string? Reference, string? Notes,
-    Guid RecordedBy, DateTime RecordedAtUtc, Guid? DecidedBy, DateTime? DecidedAtUtc, string? DecisionNote, bool CanDecide);
+    Guid RecordedBy, DateTime RecordedAtUtc, Guid? DecidedBy, DateTime? DecidedAtUtc, string? DecisionNote, bool CanDecide,
+    string? FinanceState = null);
 
 public sealed record GetSpnPaymentsQuery(
     Guid? SponsorshipId, Guid? MemberId, Guid? SupplierId, Guid? FundId, string? Status, DateOnly? From, DateOnly? To, int? Page, int? PageSize)
@@ -294,7 +295,8 @@ public sealed record ConfirmSpnOrderLineCommand(Guid OrderId, Guid LineId, bool 
 public sealed record SpnOrderSummary(
     Guid Id, string Number, Guid SponsorshipId, string SponsorshipNumber, string SponsorshipNameAr, Guid FundId, string? FundNameAr, string Kind,
     string Status, decimal Total, int LineCount, int ConfirmedCount, Guid PreparedBy, DateTime CreatedAtUtc, Guid? ApprovedBy,
-    DateTime? ApprovedAtUtc, Guid? ExecutedBy, DateTime? ExecutedAtUtc, string? CancelReason, bool CanExecute);
+    DateTime? ApprovedAtUtc, Guid? ExecutedBy, DateTime? ExecutedAtUtc, string? CancelReason, bool CanExecute,
+    string? FinanceState = null);
 
 public sealed record GetSpnOrdersQuery(
     Guid? SponsorshipId, Guid? FundId, string? Status, string? Kind, int? Page, int? PageSize) : IQuery<IReadOnlyList<SpnOrderSummary>>;
