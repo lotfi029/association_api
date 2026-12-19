@@ -45,7 +45,7 @@ public sealed record TransactionDetail(
 public sealed record GetTransactionsQuery(
     string? Type, string? Status, Guid? FundId, Guid? AccountId, Guid? CategoryId,
     DateOnly? From, DateOnly? To, bool? NeedsReview, string? Search, int Page, int PageSize,
-    string? PartyType = null, Guid? PartyId = null) : IQuery<TransactionPage>;
+    string? PartyType = null, Guid? PartyId = null, bool? NeedsAction = null) : IQuery<TransactionPage>;
 
 public sealed record GetTransactionQuery(Guid Id) : IQuery<TransactionDetail>;
 

@@ -42,7 +42,7 @@ internal sealed class GetTransactionsValidator : AbstractValidator<GetTransactio
 /// <summary>
 /// Finance.Transactions.View - the register (plan §3): every status (FR-48), fund-scoped (a transfer from either side),
 /// newest first, paged. Filters by type, status, fund (either side of a transfer), account (any side), category,
-/// date range, needs-review and a number/reference search. Names come from one join per page, never one query
+/// date range, needs-review, needs-action (FRD-A2) and a number/reference/statement search. Names come from one join per page, never one query
 /// per row.
 /// </summary>
 /// PTY phase 5: <c>partyType</c> + <c>partyId</c> keep the documents that name that party - a posted party row, a planned
@@ -66,7 +66,16 @@ internal sealed class GetTransactionsHandler(
             .Where(x => query.To == null || x.Date <= query.To)
             .Where(x => query.NeedsReview == null || x.NeedsReview == query.NeedsReview)
             .Where(x => pattern == null || EF.Functions.ILike(x.Number, pattern, LikePattern.EscapeChar)
-                || x.Reference != null && EF.Functions.ILike(x.Reference, pattern, LikePattern.EscapeChar));
+                || x.Reference != null && EF.Functions.ILike(x.Reference, pattern, LikePattern.EscapeChar)
+                || x.Notes != null && EF.Functions.ILike(x.Notes, pattern, LikePattern.EscapeChar));
+        if (query.NeedsAction == true)
+        {
+            // FRD-A2 «تحتاج إجراء»: still waiting (a Draft, or a PendingApproval left from before NOAPP, which can still be
+            // posted), or flagged for review and not closed (the dashboard's review count).
+            q = q.Where(x => x.Status == TransactionStatus.Draft || x.Status == TransactionStatus.PendingApproval
+                || x.NeedsReview && x.Status != TransactionStatus.Rejected && x.Status != TransactionStatus.Cancelled);
+        }
+
         if (PartyTypes.TryParse(query.PartyType, out PartyType partyType))
         {
             Guid? partyId = query.PartyId;
