@@ -22,8 +22,6 @@ import fin9 from './fin9.mjs';
 import fin10 from './fin10.mjs';
 import fin11 from './fin11.mjs';
 import fin12 from './fin12.mjs';
-import fin13 from './fin13.mjs';
-import fin14 from './fin14.mjs';
 import fin15 from './fin15.mjs';
 import wa from './wa.mjs';
 import csv1 from './csv1.mjs';
@@ -58,6 +56,7 @@ import spn5 from './spn5.mjs';
 import spn6 from './spn6.mjs';
 import spn7 from './spn7.mjs';
 import pty from './pty.mjs';
+import rap from './rap.mjs';
 import { refreshTokens } from './rvlib.mjs';
 
 // KV2-K0 (E5): runners whose PURPOSE is a kitchen feature KV2 removes. They called the old production-plan / production-order
@@ -66,6 +65,8 @@ import { refreshTokens } from './rvlib.mjs';
 export const RETIRED = {
   // PTY close-out (E2): four runners that failed at setup in the P5 full run because the features they prove are gone.
   ds: 'INV3: reads inv."Stock" and batches (the pre-V3 stock engine); V3 has one stock engine with StockBalances and no batches - inv2/cat/the INV3 proofs cover it',
+  fin13: 'RAP 2026-12: fixed assets removed (the routes, rules and permissions are gone; the rap runner proves the removal)',
+  fin14: 'RAP 2026-12: payroll removed (the routes, rules and permissions are gone; the rap runner proves the removal)',
   fin4: 'NOAPP: grants Finance.Transactions.Approve, removed with the approval engine (no approve route, 410 Approval.RouteGone); posting is the submit - fin1-fin3/fin6 prove it',
   rv4: 'KPC/PNK: needs /api/material-requests (410 Kitchen.RouteGone) and kitchens; the kitchen material-request flow was removed',
   uom: 'INV3: proves V2 multi-unit balances per (item, unit), batches and /api/inventory/products; V3 has one stock unit per item (other units only through a conversion) and no batches',
@@ -89,7 +90,7 @@ export const RETIRED = {
   kxf6: 'extras follow-ups on orders: /api/kitchen/extras/*',
 };
 
-const RUNNERS = { fin1, fin2, fin3, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin13, fin14, fin15, wa, csv1, rv1, rv2, rv3, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5, spn6, spn7, pty };
+const RUNNERS = { fin1, fin2, fin3, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin15, wa, csv1, rv1, rv2, rv3, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5, spn6, spn7, pty, rap };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (RETIRED[n]) throw new Error(`runner ${n} is retired (KV2): ${RETIRED[n]}`);
