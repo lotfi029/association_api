@@ -76,7 +76,8 @@ internal sealed class GetLoanDashboardHandler(FinanceDbContext db, IFundContext 
             all.GroupBy(r => r.Figures.DisplayStatus.ToString()).ToDictionary(g => g.Key, g => g.Count()),
             last12,
             [.. all.Where(r => r.Figures.Late > 0).OrderByDescending(r => r.Figures.Late).ThenByDescending(r => r.Figures.Remaining).ThenBy(r => r.Item.Number)
-                .Take(10).Select(r => new LoanLateRow(r.Loan.Id, r.Item.Number, r.Item.BorrowerName, r.Item.Phone, r.Figures.Late, r.Figures.Remaining, r.Figures.FirstUnpaid))]));
+                .Take(10).Select(r => new LoanLateRow(r.Loan.Id, r.Item.Number, r.Item.BorrowerName, r.Item.Phone, r.Figures.Late, r.Figures.Remaining, r.Figures.FirstUnpaid,
+                    r.Item.CenterNameAr, r.Item.VillageNameAr))]));
     }
 
     private static decimal Rate(decimal part, decimal whole) => whole == 0 ? 0 : Math.Round(part / whole, 4, MidpointRounding.AwayFromZero);
