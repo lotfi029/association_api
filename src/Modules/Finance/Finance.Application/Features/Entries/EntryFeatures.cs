@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
@@ -450,7 +451,8 @@ internal sealed class GetEntriesValidator : AbstractValidator<GetEntriesQuery>
     }
 }
 
-/// <summary>Finance.Entries.View: the register, in the caller's funds, newest first.</summary>
+/// <summary>Finance.Entries.View: the register, in the caller's funds, newest first. FRD-A5: <c>open=true</c> keeps the open
+/// entries of both sides (<see cref="OpenEntries.Any"/>, the rule of <c>GET /entries/open</c>).</summary>
 internal sealed class GetEntriesHandler(FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers) : IQueryHandler<GetEntriesQuery, IReadOnlyList<EntryItem>>
 {
     public async Task<Result<IReadOnlyList<EntryItem>>> HandleAsync(GetEntriesQuery query, CancellationToken ct = default)
@@ -462,8 +464,13 @@ internal sealed class GetEntriesHandler(FinanceDbContext db, IFundContext fundCo
             .Where(e => status == null || e.Status == status)
             .Where(e => query.FundId == null || e.FundId == query.FundId)
             .Where(e => query.From == null || e.Date >= query.From)
-            .Where(e => query.To == null || e.Date <= query.To)
-            .OrderByDescending(e => e.Date).ThenByDescending(e => e.Number);
+            .Where(e => query.To == null || e.Date <= query.To);
+        if (query.Open == true)
+        {
+            entries = entries.Where(OpenEntries.Any);
+        }
+
+        entries = entries.OrderByDescending(e => e.Date).ThenByDescending(e => e.Number);
         List<SimpleEntry> rows = query.Export ? await entries.ToListAsync(ct) : [.. await entries.ToPagedListAsync(query.Page, query.PageSize, ct)];
         IReadOnlyList<EntryItem> items = await EntryReads.MapAsync(db, suppliers, rows, ct);
         int total = query.Export || query.Page is null ? items.Count : await entries.CountAsync(ct);
@@ -493,8 +500,8 @@ internal sealed class GetOpenAmountsHandler(FinanceDbContext db, IFundContext fu
     {
         bool weOwe = query.Side == "weOwe";
         List<SimpleEntry> rows = await db.SimpleEntries.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(e => e.Status == EntryStatus.Approved && e.OpenAmount > 0 && (query.FundId == null || e.FundId == query.FundId)
-                && (weOwe ? e.FromPlace == EntryPlace.WeOwe : e.ToPlace == EntryPlace.OwedToUs))
+            .Where(weOwe ? OpenEntries.WeOwe : OpenEntries.OwedToUs)
+            .Where(e => query.FundId == null || e.FundId == query.FundId)
             .OrderBy(e => e.Date).ThenBy(e => e.Number)
             .ToListAsync(ct);
         IReadOnlyList<EntryItem> items = await EntryReads.MapAsync(db, suppliers, rows, ct);
@@ -502,6 +509,20 @@ internal sealed class GetOpenAmountsHandler(FinanceDbContext db, IFundContext fu
             i.Id, i.Number, i.Template, i.Date, i.PartySupplierId, i.PartyName ?? "", i.Amount, i.OpenAmount ?? 0, i.FundId, i.FundNameAr, i.Description,
             i.PayrollPostingId, i.LoanId))]);
     }
+}
+
+/// <summary>SR-6.8 / FRD-A5: an open entry is an approved WeOwe / OwedToUs entry with something still open. The one rule for
+/// <c>GET /entries/open</c> (one side) and the register's <c>open=true</c> (both sides).</summary>
+internal static class OpenEntries
+{
+    public static readonly Expression<Func<SimpleEntry, bool>> WeOwe =
+        e => e.Status == EntryStatus.Approved && e.OpenAmount > 0 && e.FromPlace == EntryPlace.WeOwe;
+
+    public static readonly Expression<Func<SimpleEntry, bool>> OwedToUs =
+        e => e.Status == EntryStatus.Approved && e.OpenAmount > 0 && e.ToPlace == EntryPlace.OwedToUs;
+
+    public static readonly Expression<Func<SimpleEntry, bool>> Any =
+        e => e.Status == EntryStatus.Approved && e.OpenAmount > 0 && (e.FromPlace == EntryPlace.WeOwe || e.ToPlace == EntryPlace.OwedToUs);
 }
 
 internal static class EntryReads
