@@ -5,14 +5,15 @@ namespace Finance.Contracts.Accounts;
 /// <summary><see cref="Type"/> is <c>Cash</c> or <c>Bank</c>.</summary>
 public sealed record AccountSummary(
     Guid Id, string Number, string NameAr, string Type, Guid FundId, string FundNameAr, string? BankName, string? AccountNumber,
-    decimal Balance, bool IsActive);
+    decimal Balance, bool IsActive, DateOnly? LastReconciledOn = null, decimal PendingIn = 0, decimal PendingOut = 0);
 
 /// <summary><see cref="HasMovements"/>: the account has a ledger row other than an Opening one (its opening balance and
 /// fund are then locked).</summary>
 public sealed record AccountDetail(
     Guid Id, string Number, string NameAr, string Type, Guid FundId, string FundNameAr, string? BankName, string? BankBranch,
     string? AccountNumber, string? Iban, Guid? CustodianEmployeeId, string? CustodianNameAr, decimal OpeningBalance,
-    DateOnly OpeningDate, decimal Balance, string? Notes, bool IsActive, bool HasMovements, DateTime CreatedAtUtc);
+    DateOnly OpeningDate, decimal Balance, string? Notes, bool IsActive, bool HasMovements, DateTime CreatedAtUtc,
+    DateOnly? LastReconciledOn = null, decimal PendingIn = 0, decimal PendingOut = 0);
 
 public sealed record GetAccountsQuery(Guid? FundId, string? Type, bool ActiveOnly) : IQuery<IReadOnlyList<AccountSummary>>;
 

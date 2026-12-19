@@ -3,6 +3,7 @@ using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Validation;
+using Finance.Application.Features.Accounts;
 using Finance.Contracts;
 using Finance.Contracts.Reports;
 using Finance.Domain.Enums;
@@ -168,10 +169,12 @@ internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundConte
                 a.FundId,
                 a.Balance,
                 a.OpeningDate,
-                LastReconciled = db.Reconciliations.Where(r => r.AccountId == a.Id && r.Status == ReconciliationStatus.Approved).Max(r => (DateOnly?)r.AsOfDate),
             })
             .OrderBy(a => a.Type).ThenBy(a => a.Number)
             .ToListAsync(ct);
+        // FRD-A3: the one «last reconciled» rule, shared with the accounts list and window.
+        Dictionary<Guid, DateOnly> reconciled = await AccountFigures.LastReconciledAsync(db, fundContext, [.. accounts.Select(a => a.Id)], ct);
+        DateOnly? LastReconciled(Guid id) => reconciled.TryGetValue(id, out DateOnly asOf) ? asOf : null;
         Guid[] fundIds = [.. accounts.Select(a => a.FundId).Distinct()];
         List<Fund> funds = await db.Funds.AsNoTracking().Where(f => fundIds.Contains(f.Id)).OrderBy(f => f.Kind).ThenBy(f => f.Code).ToListAsync(ct);
         List<FundBalance> byFund = [.. funds.Select(f =>
@@ -202,7 +205,7 @@ internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundConte
             byFund, byFund.Sum(f => f.Cash), byFund.Sum(f => f.Bank), counts?.Pending ?? 0, counts?.PendingAmount ?? 0m,
             counts?.Drafts ?? 0, counts?.DraftsAmount ?? 0m,
             counts?.Review ?? 0,
-            [.. accounts.Where(a => a.IsActive && (a.LastReconciled ?? a.OpeningDate) < staleBefore)
-                .Select(a => new StaleAccount(a.Id, a.Number, a.NameAr, a.Type.ToString(), a.LastReconciled))]));
+            [.. accounts.Where(a => a.IsActive && (LastReconciled(a.Id) ?? a.OpeningDate) < staleBefore)
+                .Select(a => new StaleAccount(a.Id, a.Number, a.NameAr, a.Type.ToString(), LastReconciled(a.Id)))]));
     }
 }
