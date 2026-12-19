@@ -60,19 +60,22 @@ ${problems}`);
 /** The id of a category by its immutable code (SPONSOR, DONATIONS, GENERAL-EXP, KITCHEN-PURCH, …). */
 export const categoryId = (code) => sql1(`select "Id" from fin."TransactionCategories" where "Code" = '${code}'`);
 
-/** Draft income / expense through the API; returns the id. */
-export async function income(token, { accountId, amount, date = today(), category = 'DONATIONS', method = null, kitchenId = null, seasonId = null, expected = [201] }) {
+/** Draft income / expense through the API; returns the id. FRD-A6: the counterparty and statement fields are optional; their
+ * defaults keep the body every other runner sends (no supplier / family, «KPROOF» text and notes). */
+export async function income(token, { accountId, amount, date = today(), category = 'DONATIONS', method = null, kitchenId = null, seasonId = null, expected = [201],
+  sourceSupplierId = null, sourceText = 'KPROOF', notes = 'KPROOF' }) {
   const r = await api('POST', '/api/finance/incomes', token, {
-    date, amount, accountId, categoryId: categoryId(category), paymentMethod: method, sourceSupplierId: null, sourceText: 'KPROOF',
-    reference: null, notes: 'KPROOF', kitchenId, seasonId,
+    date, amount, accountId, categoryId: categoryId(category), paymentMethod: method, sourceSupplierId, sourceText,
+    reference: null, notes, kitchenId, seasonId,
   }, expected);
   return r?.id;
 }
 
-export async function expense(token, { accountId, amount, date = today(), category = 'GENERAL-EXP', method = null, kitchenId = null, seasonId = null, expected = [201] }) {
+export async function expense(token, { accountId, amount, date = today(), category = 'GENERAL-EXP', method = null, kitchenId = null, seasonId = null, expected = [201],
+  payeeSupplierId = null, payeeFamilyId = null, payeeText = 'KPROOF', notes = 'KPROOF' }) {
   const r = await api('POST', '/api/finance/expenses', token, {
-    date, amount, accountId, categoryId: categoryId(category), paymentMethod: method, payeeSupplierId: null, payeeFamilyId: null,
-    payeeText: 'KPROOF', reference: null, notes: 'KPROOF', kitchenId, seasonId, productionOrderId: null,
+    date, amount, accountId, categoryId: categoryId(category), paymentMethod: method, payeeSupplierId, payeeFamilyId,
+    payeeText, reference: null, notes, kitchenId, seasonId, productionOrderId: null,
   }, expected);
   return r?.id;
 }
