@@ -103,7 +103,7 @@ for (const file of walk(KITCHEN)) {
 for (const c of extraChecked) console.log(`  extra lock after readiness: ${c}`);
 
 // ---------------- Finance rev. 2 (plan §6): the money-approval lock order ----------------
-// Rule: payroll posting (PayrollLock) → document row (TransactionLock) → sponsorship (SponsorshipLedger.LockAsync) →
+// Rule (RAP 2026-12: PayrollLock, rank 0, left with payroll): document row (TransactionLock) → sponsorship (SponsorshipLedger.LockAsync) →
 // sponsor key (SponsorLock.AcquireAsync, RVF) → settled entry / entry (EntryLock.LockAsync) → loan + installments (LoanLedger.LockAsync / ReturnPayoutAsync) →
 // PTY party keys (PartyLocks.AccountKey / PocketKey: the party pocket keys, sorted, both funds of a move) → accounts (LockAccountsAsync;
 // TransactionApproval.ApproveAsync ends in it). The CLAUDE.md global order: document → loan / entry → party pocket keys → accounts. In TransactionApproval.cs the text order must be document → sponsorship → loan → entry → accounts
@@ -114,7 +114,6 @@ for (const c of extraChecked) console.log(`  extra lock after readiness: ${c}`);
 const financeArg = process.argv.find((a) => a.startsWith('--finance-root='));
 const FINANCE = financeArg ? financeArg.slice('--finance-root='.length) : join(ROOT, 'src', 'Modules', 'Finance');
 const RANK = [
-  ['PayrollLock.LockAsync(', 0],
   ['TransactionLock.LockAsync(', 1],
   ['SponsorshipLedger.LockAsync(', 2],
   ['SponsorLock.AcquireAsync(', 2], // RVF (H3): the per-sponsor key - after the document (and sponsorship row), before accounts
