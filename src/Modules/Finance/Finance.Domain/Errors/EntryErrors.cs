@@ -26,9 +26,9 @@ internal static class EntryErrors
     public static readonly Error InvalidPlaces = Error.BadRequest("Entry.InvalidPlaces", "These places cannot be used together for this template.");
 
     /// <summary>R2-FIX-1 (I-3): E4/E6 refuse a user-chosen <c>Assets</c> or <c>Loans</c> place - no register reads them.
-    /// Opening assets are assets of source Opening; existing loans are opening loans.</summary>
+    /// Existing loans are opening loans. RAP (2026-12): the hint to an opening asset left with fixed assets.</summary>
     public static readonly Error SystemPlaceNotAllowed = Error.BadRequest(
-        "Entry.SystemPlaceNotAllowed", "Assets and Loans cannot be chosen as an entry place; enter an opening asset or an existing loan instead.");
+        "Entry.SystemPlaceNotAllowed", "Assets and Loans cannot be chosen as an entry place; enter an existing loan instead.");
 
     public static readonly Error CategoryMismatch = Error.Conflict("Entry.CategoryMismatch", "The category does not fit the place, the direction or the fund.");
 

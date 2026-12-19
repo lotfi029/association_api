@@ -1080,7 +1080,7 @@ export default async function bs(f) {
     const routes = [
       [`/api/kitchen/reports/production/${order}/csv?section=timeline`, true],
       ['/api/kitchen-reports/extras?format=csv', false],
-      [`${F}/assets?format=csv`, true],
+      // RAP (2026-12): the asset register CSV left with fixed assets.
       [`${F}/entries?format=csv`, true],
       [`${F}/loans?format=csv`, true],
       [`${F}/reports/fund-statement?fundId=${GEN}&from=${from}&to=${to}&format=csv`, true],

@@ -43,13 +43,6 @@ public interface IEmployeeDirectory
     /// offer a former employee as a new assignment candidate.
     /// </summary>
     Task<IReadOnlyList<EmployeeDirectoryRef>> SearchAsync(string? search, int take, bool activeOnly, CancellationToken ct = default);
-
-    /// <summary>Finance rev. 2 L7 (payroll sheet): every department (only the active ones with
-    /// <paramref name="activeOnly"/>) with its headcount = employees whose <c>EmploymentStatus</c> is Active. Counts only -
-    /// never an employee id or name (SR-8.5). Org-wide like the other members.</summary>
-    Task<IReadOnlyList<DepartmentHeadcountRef>> GetDepartmentHeadcountsAsync(bool activeOnly, CancellationToken ct = default);
 }
-
-public sealed record DepartmentHeadcountRef(Guid Id, string Code, string NameAr, bool IsActive, int Headcount);
 
 public sealed record EmployeeDirectoryRef(Guid Id, string EmployeeNumber, string FullNameAr, bool IsActive);

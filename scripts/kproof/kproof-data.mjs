@@ -2,9 +2,9 @@
 //
 // CLOUD-0A: minimum KPROOF master data for the DS/KW/KS/SE/MC sessions, created through the API
 // (never SQL), each item only if missing, from the UTF-8 JSON files next to this script. Then the
-// scopes: Storekeeper -> KPROOF warehouse keeper, KitchenManager + Cook -> KPROOF kitchen staff;
-// those three log in again afterwards and their own /mine scope is checked. Needs the users from
+// Storekeeper logs in again and its own /mine warehouse scope is checked. Needs the users from
 // seed-users.mjs. One node process holds every token.
+// The KPROOF kitchen and the kitchen-staff scopes are gone: PNK removed kitchens (`/api/kitchens`) and KST kitchen staff.
 
 import {
   call, fail, findEmployee, getOrCreate, log, login, loginAdmin, readKproof, requireEnv, run,
@@ -14,16 +14,13 @@ run(async () => {
   const token = await loginAdmin();
   const all = '?includeInactive=true';
 
-  // Warehouse + kitchen
+  // Warehouse. D12: a warehouse needs a category - the seeded general one («عام», isGeneral), never a new one.
+  const categories = await call('GET', `/api/inventory/warehouse-categories${all}`, { token });
+  const general = categories.find((c) => c.isGeneral) ?? fail('no general warehouse category («عام») - the Inventory seeder did not run');
   const warehouseIds = {};
   for (const w of readKproof('warehouses.json')) {
     warehouseIds[w.code] = await getOrCreate(token, `warehouse ${w.code}`,
-      `/api/inventory/warehouses${all}`, (x) => x.code === w.code, '/api/inventory/warehouses', w);
-  }
-  const kitchenIds = {};
-  for (const k of readKproof('kitchens.json')) {
-    kitchenIds[k.nameAr] = await getOrCreate(token, `kitchen ${k.nameAr}`,
-      `/api/kitchens${all}`, (x) => x.nameAr === k.nameAr, '/api/kitchens', k);
+      `/api/inventory/warehouses${all}`, (x) => x.code === w.code, '/api/inventory/warehouses', { ...w, categoryId: general.id });
   }
 
   // Suppliers
@@ -100,14 +97,6 @@ run(async () => {
     // KL-A6: warehouse keepers were removed - every holder of an inventory permission sees every warehouse.
     void employee;
     scoped.push({ user, path: '/api/inventory/warehouses/mine', key: 'warehouses', id: warehouseId });
-  }
-
-  for (const s of scopes.kitchenStaff) {
-    const user = userFor(s.role);
-    const employee = await findEmployee(token, user) ?? fail(`${user.userName} missing - run cloud-seed-users.sh first`);
-    const kitchenId = kitchenIds[s.kitchenNameAr];
-    // KST: kitchen staff removed - a holder of a kitchen permission sees every kitchen.
-    scoped.push({ user, path: '/api/kitchens/mine', key: 'kitchens', id: kitchenId });
   }
 
   // Fresh logins after the scope assignments, then each user's own scope read.

@@ -59,7 +59,6 @@ internal sealed class UpdateFinanceSettingHandler(FinanceDbContext db, ICurrentU
             FinanceSettingKeys.AttachmentAllowedExtensions => Extensions(command.Value),
             FinanceSettingKeys.LoansDaysToExecution => Int(command.Value, 0, 365),
             FinanceSettingKeys.LoansLateGraceDays => Int(command.Value, 0, 365),
-            FinanceSettingKeys.AssetsMinValue => Money(command.Value),
             FinanceSettingKeys.EntriesOpeningBalancesUntil => OptionalDate(command.Value),
             _ => null,
         };
@@ -82,12 +81,6 @@ internal sealed class UpdateFinanceSettingHandler(FinanceDbContext db, ICurrentU
     private static string? Int(string raw, int min, int max) =>
         int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) && n >= min && n <= max
             ? n.ToString(CultureInfo.InvariantCulture)
-            : null;
-
-    /// <summary>Rev. 2: a non-negative amount, at most 2 decimals, up to 100,000,000.</summary>
-    private static string? Money(string raw) =>
-        decimal.TryParse(raw, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal d) && d >= 0 && d <= 100_000_000 && d == Math.Round(d, 2)
-            ? d.ToString("0.##", CultureInfo.InvariantCulture)
             : null;
 
     /// <summary>Rev. 2 (D-2): "(none)" or a <c>yyyy-MM-dd</c> date.</summary>

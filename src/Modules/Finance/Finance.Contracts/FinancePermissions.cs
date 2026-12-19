@@ -5,8 +5,8 @@ namespace Finance.Contracts;
 /// <c>FinancePermissionSource.ExpectedCount</c>. Referenced by symbol, never as a bare string (the seeded Accountant list
 /// in <c>Hr.Infrastructure.Seeding.FinanceRoleSeeder</c> is the one documented exception, since Hr cannot reference
 /// <c>Finance.Contracts</c>). Every non-View action is <c>ImpliedBy</c> its group's View. Dangerous: <see cref="Funds.AllFunds"/>
-/// (it bypasses fund scope, D-FIN-19) and, rev. 2, <see cref="Loans.WriteOff"/>, <see cref="Entries.Free"/> and
-/// <see cref="Assets.Depreciate"/>.
+/// (it bypasses fund scope, D-FIN-19) and, rev. 2, <see cref="Loans.WriteOff"/> and <see cref="Entries.Free"/>.
+/// RAP (2026-12): the Assets and Payroll groups (6) left with fixed assets and payroll posting.
 /// </summary>
 public static class FinancePermissions
 {
@@ -90,22 +90,6 @@ public static class FinancePermissions
 
         /// <summary>E5 forgive and E6 free entry.</summary>
         public const string Free = "Finance.Entries.Free";
-    }
-
-    /// <summary>Rev. 2: fixed assets «الأصول الثابتة».</summary>
-    public static class Assets
-    {
-        public const string View = "Finance.Assets.View";
-        public const string Manage = "Finance.Assets.Manage";
-        public const string Dispose = "Finance.Assets.Dispose";
-        public const string Depreciate = "Finance.Assets.Depreciate";
-    }
-
-    /// <summary>Rev. 2: payroll posting «ترحيل الرواتب».</summary>
-    public static class Payroll
-    {
-        public const string View = "Finance.Payroll.View";
-        public const string Post = "Finance.Payroll.Post";
     }
 
     /// <summary>PTY: sponsor and family accounts «حسابات الأطراف».</summary>

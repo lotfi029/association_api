@@ -3,7 +3,6 @@ using BuildingBlocks.Messaging;
 using Finance.Application.Features.Loans;
 using Finance.Contracts;
 using Finance.Contracts.Reports;
-using Finance.Domain.Assets;
 using Finance.Domain.Entries;
 using Finance.Domain.Enums;
 using Finance.Infrastructure;
@@ -28,11 +27,10 @@ internal sealed class GetPositionValidator : AbstractValidator<GetPositionQuery>
 /// <item>loans = what borrowers owe as of the date (<see cref="LoanBalances.OutstandingAsync"/>: payouts, collections and
 /// write-offs by their own dates, each counted until its reversal's date; R2-FIX-1: the opening loans from their as-of
 /// date, of which «قروض قائمة عند البدء» is shown on its own - <see cref="LoanBalances.OpeningAsync"/>);</item>
-/// <item>assets = book value: cost − opening depreciation − Σ depreciation months ≤ the as-of month, for assets acquired
-/// by then and not disposed of by then;</item>
 /// <item>owed to us / we owe = each approved entry's open amount as of the date: its amount less the settlements and the
 /// forgiveness dated ≤ as-of, each counted until its reversal's date; an entry reversed by then is gone.</item>
 /// </list>
+/// Net = cash + loans + owed to us − we owe. RAP (2026-12): fixed assets were removed, so the report has no assets figure.
 /// A fixed number of queries whatever the data size.
 /// </summary>
 internal sealed class GetPositionHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider) : IQueryHandler<GetPositionQuery, PositionReport>
@@ -59,19 +57,6 @@ internal sealed class GetPositionHandler(FinanceDbContext db, IFundContext fundC
             openingLoans[fundId] = await LoanBalances.OpeningAsync(db, fundContext, asOf, fundId, ct);
         }
 
-        // Assets.
-        int asOfMonth = AssetDepreciationCalculator.Index(asOf.Year, asOf.Month);
-        var assets = await db.FixedAssets.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(a => a.IsActive && a.AcquiredOn <= asOf && (a.Status == AssetStatus.Active || a.DisposedOn > asOf))
-            .Select(a => new
-            {
-                a.FundId,
-                Book = a.Cost - a.OpeningDepreciation
-                    - (db.AssetDepreciation.Where(d => d.AssetId == a.Id && d.Year * 12 + d.Month - 1 <= asOfMonth).Sum(d => (decimal?)d.Amount) ?? 0m),
-            })
-            .ToListAsync(ct);
-        var assetBook = assets.GroupBy(a => a.FundId).ToDictionary(g => g.Key, g => g.Sum(a => a.Book));
-
         // Open amounts.
         (Dictionary<Guid, decimal> owedToUs, Dictionary<Guid, decimal> weOwe) = await OpenAmountsAsync(asOf, ct);
 
@@ -80,15 +65,14 @@ internal sealed class GetPositionHandler(FinanceDbContext db, IFundContext fundC
             {
                 decimal c = cash.GetValueOrDefault(f.Id);
                 decimal l = loans.GetValueOrDefault(f.Id);
-                decimal a = assetBook.GetValueOrDefault(f.Id);
                 decimal o = owedToUs.GetValueOrDefault(f.Id);
                 decimal w = weOwe.GetValueOrDefault(f.Id);
-                return new PositionFundRow(f.Id, f.NameAr, f.Kind.ToString(), c, l, a, o, w, c + l + a + o - w, openingLoans.GetValueOrDefault(f.Id));
+                return new PositionFundRow(f.Id, f.NameAr, f.Kind.ToString(), c, l, o, w, c + l + o - w, openingLoans.GetValueOrDefault(f.Id));
             })
-            .Where(r => funds.First(f => f.Id == r.FundId).IsActive || r.Cash != 0 || r.Loans != 0 || r.Assets != 0 || r.OwedToUs != 0 || r.WeOwe != 0)
+            .Where(r => funds.First(f => f.Id == r.FundId).IsActive || r.Cash != 0 || r.Loans != 0 || r.OwedToUs != 0 || r.WeOwe != 0)
             .ToList();
         return Result.Success(new PositionReport(
-            asOf, rows, rows.Sum(r => r.Cash), rows.Sum(r => r.Loans), rows.Sum(r => r.Assets), rows.Sum(r => r.OwedToUs), rows.Sum(r => r.WeOwe),
+            asOf, rows, rows.Sum(r => r.Cash), rows.Sum(r => r.Loans), rows.Sum(r => r.OwedToUs), rows.Sum(r => r.WeOwe),
             rows.Sum(r => r.Net), rows.Sum(r => r.OpeningLoans)));
     }
 

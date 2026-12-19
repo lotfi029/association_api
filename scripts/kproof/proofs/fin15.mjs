@@ -106,7 +106,7 @@ export default async function fin15(f) {
     eq(Math.round((a.openingLoans - b.openingLoans) * 100) / 100, 7200, 'position «قروض قائمة عند البدء» + 7,200');
     eq(Math.round((posAfter.net - ctx.posBefore.net) * 100) / 100, 7200, 'position net + 7,200');
     for (const p of [posAfter]) {
-      eq(Math.round((p.cash + p.loans + p.assets + p.owedToUs - p.weOwe - p.net) * 100), 0, 'position totals tie (net = cash + loans + assets + owedToUs − weOwe)');
+      eq(Math.round((p.cash + p.loans + p.owedToUs - p.weOwe - p.net) * 100), 0, 'position totals tie (RAP: net = cash + loans + owedToUs − weOwe)');
       eq(Math.round((p.funds.reduce((x, r2) => x + r2.loans, 0) - p.loans) * 100), 0, 'Σ fund loans = total loans');
     }
     eq(Math.round((sumAfter.outstandingWithBorrowers - ctx.sumBefore.outstandingWithBorrowers) * 100) / 100, 7200, 'fund summary outstanding + 7,200');
@@ -271,7 +271,7 @@ export default async function fin15(f) {
   });
 
   // ---------------- I-3 entry places ----------------
-  await s.proof(9, 'I-3: E4 with ToPlace Assets → 400 Entry.SystemPlaceNotAllowed (ar «قرض قائم» / en «Existing loan»); E6 with FromPlace Loans → 400; dev rows listed (ids only)', async () => {
+  await s.proof(9, 'I-3: E4 with ToPlace Assets → 400 Entry.SystemPlaceNotAllowed (ar «قرض قائم» / en «existing loan»); E6 with FromPlace Loans → 400; dev rows listed (ids only)', async () => {
     const rows = sql(`select "Id" from fin."SimpleEntries" where ("FromPlace" in (5, 6) or "ToPlace" in (5, 6)) and "LoanId" is null`);
     log(`fin15 9: psql entries with a user-chosen Assets/Loans place (not a loan write-off): ${rows ? rows.split('\n').join(', ') : 'none'} (no data changed)`);
     const entry = (o) => ({
@@ -286,7 +286,7 @@ export default async function fin15(f) {
     const en = await res.json();
     log(`  POST /api/finance/entries (en) -> ${res.status} ${en.title} «${en.detail}»`);
     eq(res.status, 400, 'en status');
-    ok(String(en.detail).includes('Existing loan'), 'en detail names “Existing loan”');
+    ok(String(en.detail).includes('existing loan'), 'en detail names “existing loan” (RAP: the opening-asset hint is gone)');
     await expectError('POST', '/api/finance/entries', fm, entry({ template: 'Free', from: 'Loans', to: 'Opening' }), 400, 'Entry.SystemPlaceNotAllowed');
   });
 
@@ -433,65 +433,8 @@ export default async function fin15(f) {
     eq(officer.status, 200, 'Loans.View reads the register');
   });
 
-  // ---------------- A-4 ----------------
-  await s.proof(15, 'A-4: an unlinked asset purchase is listed (with meetsMinValue); after an asset is built on it, it is not', async () => {
-    const fund = (await api('POST', '/api/finance/funds', fm, { code: `F15${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق F15 ${f.tag}`, notes: null })).id;
-    const cash = await createAccount(fm, { nameAr: `KPROOF-خزينة F15 ${f.tag}`, fundId: fund, opening: 100000, date: '2026-01-01' });
-    const buy = async (amount) => { const id = await expense(acc, { accountId: cash, amount, date: day, category: 'ASSET-PURCH' }); await submit(acc, id); await approve(fm, id); return id; };
-    const big = await buy(20000);
-    const small = await buy(1000);
-    let list = await api('GET', `/api/finance/assets/purchase-candidates?fundId=${fund}`, fm);
-    log(`fin15 15: candidates ${JSON.stringify(list.map((x) => [x.number, x.amount, x.meetsMinValue]))}`);
-    ok(list.some((x) => x.transactionId === big && x.meetsMinValue), 'the 20,000 purchase, meetsMinValue');
-    ok(list.some((x) => x.transactionId === small && !x.meetsMinValue), 'the 1,000 purchase, below MinValue');
-    const category = (await api('POST', '/api/finance/assets/categories', fm, { nameAr: `KPROOF-أجهزة F15 ${f.tag}`, defaultLifeYears: 5 })).id;
-    await api('POST', '/api/finance/assets', acc, {
-      source: 'Purchase', nameAr: `KPROOF-جهاز F15 ${f.tag}`, categoryId: category, fundId: null, acquiredOn: null, cost: null, openingDepreciation: null,
-      lifeYears: null, purchaseTransactionId: big, donorSupplierId: null, location: null, custodianEmployeeId: null, notes: 'KPROOF',
-    }, [201]);
-    list = await api('GET', `/api/finance/assets/purchase-candidates?fundId=${fund}`, fm);
-    log(`fin15 15: after linking ${JSON.stringify(list.map((x) => x.number))}`);
-    ok(!list.some((x) => x.transactionId === big), 'the linked purchase is gone');
-    await expectError('GET', '/api/finance/assets/purchase-candidates', fin.tokens.loansofficer, undefined, 403);
-    ctx.f15 = { fund, cash };
-  });
-
-  // ---------------- A-5 ----------------
-  await s.proof(16, 'A-5: a two-fund sheet → two groups; available = /accounts balance − the pending outflow', async () => {
-    const fundB = (await api('POST', '/api/finance/funds', fm, { code: `F15B${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق F15B ${f.tag}`, notes: null })).id;
-    const cashB = await createAccount(fm, { nameAr: `KPROOF-خزينة F15B ${f.tag}`, fundId: fundB, opening: 50000, date: '2026-01-01' });
-    const deps = [];
-    for (const i of [1, 2]) deps.push((await api('POST', '/api/departments', admin, { code: `F15${f.tag}${i}`.slice(0, 20), nameAr: `KPROOF-قسم F15 ${i} ${f.tag}` })).id);
-    let slot = null;
-    for (let n = 0; n < 120 && !slot; n += 1) {
-      const year = 2090 + Math.floor(n / 12);
-      const month = (n % 12) + 1;
-      if (sql1(`select count(*) from fin."PayrollPostings" where "Year" = ${year} and "Month" = ${month} and "Status" <> 3`) === '0') slot = { year, month };
-    }
-    const sheet = (await api('POST', '/api/finance/payroll', fm, slot)).id;
-    await api('PUT', `/api/finance/payroll/${sheet}/lines`, fm, { lines: [
-      { departmentId: deps[0], gross: 3000, insurance: 0, tax: 0, other: 0, employerShare: 0, fundId: ctx.f15.fund },
-      { departmentId: deps[1], gross: 2000, insurance: 0, tax: 0, other: 0, employerShare: 0, fundId: fundB },
-    ] }, [204]);
-    const reserve = await expense(acc, { accountId: ctx.f15.cash, amount: 500, date: day });
-    await submit(acc, reserve);
-    const groups = await api('GET', `/api/finance/payroll/${sheet}/accounts`, fm);
-    const accounts = await api('GET', `/api/finance/accounts?fundId=${ctx.f15.fund}`, fm);
-    const a = groups.find((g) => g.fundId === ctx.f15.fund);
-    const b = groups.find((g) => g.fundId === fundB);
-    log(`fin15 16: sheet ${slot.year}-${slot.month}; groups ${JSON.stringify(groups.filter((g) => [ctx.f15.fund, fundB].includes(g.fundId)).map((g) => [g.fundNameAr, g.net, g.accounts.map((x) => [x.nameAr, x.balance, x.available])]))}`);
-    ok(a && b, 'two groups for the two funds');
-    eq(a.net, 3000, 'fund A net');
-    eq(b.net, 2000, 'fund B net');
-    const accA = a.accounts.find((x) => x.id === ctx.f15.cash);
-    const listed = accounts.find((x) => x.id === ctx.f15.cash);
-    eq(accA.balance, listed.balance, 'balance = /accounts');
-    eq(accA.available, listed.balance - 500, 'available = balance − the pending 500');
-    eq(b.accounts.find((x) => x.id === cashB).available, 50000, 'fund B: nothing pending');
-    await api('POST', `/api/finance/transactions/${reserve}/cancel`, fm, { reason: 'KPROOF' }, [204]);
-    await expectError('GET', `/api/finance/payroll/${sheet}/accounts`, acc, undefined, 403);
-    await api('POST', `/api/finance/payroll/${sheet}/no-payroll`, fm, undefined, [204]).catch(() => log('  (the KPROOF sheet stays Draft)'));
-  });
+  // RAP (2026-12): A-4 (asset purchase candidates, proof 15) and A-5 (payroll accounts, proof 16) were cut - fixed assets
+  // and payroll posting left the app. Their numbers are not reused.
 
   // ---------------- I-6 ----------------
   await s.proof(17, 'I-6: the read-only residue SELECT runs; its output quoted', async () => {
@@ -501,10 +444,13 @@ export default async function fin15(f) {
   });
 
   // ---------------- R2-FIX-2 ----------------
-  await s.proof(18, 'R2-FIX-2 F-1: /lookups/employees - the accountant (Assets.Manage) 200; the loans officer (none of the three) 403', async () => {
-    const r = await request('GET', '/api/finance/lookups/employees?take=5', { token: acc });
-    log(`fin15 18: accountant → ${r.status}, ${Array.isArray(r.data) ? r.data.length : '-'} rows`);
-    eq(r.status, 200, 'the accountant reads the employee picker');
+  // RAP (2026-12): Finance.Assets.Manage left the gate with fixed assets, so the accountant (who held it for the asset
+  // custodian picker) is now 403 like the loans officer; the finance manager (Accounts.Manage) still reads it.
+  await s.proof(18, 'R2-FIX-2 F-1 + RAP: /lookups/employees - the finance manager (Accounts.Manage) 200; the accountant and the loans officer (neither of the two) 403', async () => {
+    const r = await request('GET', '/api/finance/lookups/employees?take=5', { token: fm });
+    log(`fin15 18: finance manager → ${r.status}, ${Array.isArray(r.data) ? r.data.length : '-'} rows`);
+    eq(r.status, 200, 'the finance manager reads the employee picker');
+    await expectError('GET', '/api/finance/lookups/employees?take=5', acc, undefined, 403);
     await expectError('GET', '/api/finance/lookups/employees?take=5', fin.tokens.loansofficer, undefined, 403);
   });
 

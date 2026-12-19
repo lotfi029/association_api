@@ -116,9 +116,11 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         // five names exists anywhere else in src/.
         "FinancialAccount", "FinancialTransaction", "MoneyLedgerEntry", "Reconciliation", "PartyAccount", "PartyLedgerEntry",
         // Finance rev. 2: the loan, entry, asset and payroll sets - fund-scoped through their own FundId or their loan /
-        // asset / posting. Checked for a simple-name collision before adding (grep over src/): none.
-        "Loan", "LoanInstallment", "LoanAllocation", "ContactLog", "SimpleEntry", "FixedAsset", "AssetDepreciation",
-        "PayrollPosting", "PayrollPostingLine",
+        // asset / posting. Checked for a simple-name collision before adding (grep over src/): none. RAP (2026-12):
+        // FixedAsset, AssetDepreciation and PayrollPostingLine left with fixed assets and payroll (nothing reads them);
+        // PayrollPosting stays watched - the position report still reads it, inside a gated method.
+        "Loan", "LoanInstallment", "LoanAllocation", "ContactLog", "SimpleEntry",
+        "PayrollPosting",
         // SE-1's program sets ("SupportProgram", "ProgramSponsor", "ProgramEnrollment", "ProgramOrder") were removed with
         // the old engine (SPN-REMOVE); the new spn engine is org-wide by owner decision and adds no watched set.
         // LR (D-L8): the lending documents and units are warehouse-scoped (a unit on loan by its open lending's warehouse).

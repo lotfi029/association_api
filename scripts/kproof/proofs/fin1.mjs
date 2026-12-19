@@ -13,26 +13,31 @@ export default async function fin1(f) {
   const s = suite('fin1');
   const admin = f.tokens.admin;
 
-  await s.proof(1, 'Catalog 200: 39 Finance permissions (rev. 2 +16), every non-View implied by its View, 4 dangerous', async () => {
+  // RAP (2026-12): rewritten from the lib.mjs counts (catalog 165, Finance 27 after RAP -6) and un-retired. Every non-View
+  // action is implied by its own View, except PTY's PartyAccounts.Move (implied by Transactions.View).
+  await s.proof(1, `Catalog ${EXPECTED_CATALOG}: 27 Finance permissions (RAP: no Assets / Payroll), every non-View implied by its View (PTY: Move by Transactions.View), 4 dangerous`, async () => {
     const catalog = await api('GET', '/api/permissions/catalog', admin);
     eq(catalog.length, EXPECTED_CATALOG, 'catalog'); // KX: + Kitchen.Extras.*; BS: lib.mjs EXPECTED_CATALOG
     const fin = catalog.filter((p) => p.module === 'Finance');
-    eq(fin.length, 39, 'Finance permissions');
+    eq(fin.length, 27, 'Finance permissions');
+    eq(fin.filter((p) => /^Finance\.(Assets|Payroll)\./.test(p.permission)).length, 0, 'no Assets / Payroll permission (RAP)');
     for (const p of fin) {
-      const view = `Finance.${p.entity}.View`;
+      const view = p.permission === 'Finance.PartyAccounts.Move' ? 'Finance.Transactions.View' : `Finance.${p.entity}.View`;
       if (p.action === 'View') eq(p.impliedBy, null, `${p.permission} impliedBy`);
       else eq(p.impliedBy, view, `${p.permission} impliedBy`);
     }
     eq(fin.filter((p) => p.isDangerous).map((p) => p.permission).sort().join(','),
-      'Finance.Assets.Depreciate,Finance.Entries.Free,Finance.Funds.AllFunds,Finance.Loans.WriteOff', 'dangerous');
+      'Finance.Entries.Free,Finance.Funds.AllFunds,Finance.Loans.WriteOff,Finance.PartyAccounts.Move', 'dangerous');
     log(`fin1 1: catalog ${catalog.length}, Finance ${fin.length}`);
   });
 
-  await s.proof(2, `Role claims: Admin ${EXPECTED_ROLE_CLAIMS.Admin}, FinanceManager 41 (KX +2 Kitchen.Extras), Accountant 25, LoansOfficer 3; every other role unchanged`, async () => {
+  // RAP (2026-12): every count from lib.mjs EXPECTED_ROLE_CLAIMS (FinanceManager 31, Accountant 21 after RAP) and un-retired.
+  await s.proof(2, `Role claims = lib.mjs: Admin ${EXPECTED_ROLE_CLAIMS.Admin}, FinanceManager ${EXPECTED_ROLE_CLAIMS.FinanceManager}, Accountant ${EXPECTED_ROLE_CLAIMS.Accountant}, LoansOfficer ${EXPECTED_ROLE_CLAIMS.LoansOfficer}; no role holds an Assets / Payroll name`, async () => {
     const roles = Object.fromEntries(sql(`select r."Name", count(c."Id") from hr."AspNetRoles" r left join hr."AspNetRoleClaims" c on c."RoleId" = r."Id" group by 1`)
       .split('\n').map((l) => l.split(' | ')));
     log(`fin1 2: ${JSON.stringify(roles)}`);
-    for (const [role, n] of Object.entries({ Admin: EXPECTED_ROLE_CLAIMS.Admin, FinanceManager: 41, Accountant: 25, LoansOfficer: 3, ...OTHER_ROLES })) eq(Number(roles[role]), n, `${role} claims`);
+    for (const [role, n] of Object.entries({ Admin: EXPECTED_ROLE_CLAIMS.Admin, FinanceManager: EXPECTED_ROLE_CLAIMS.FinanceManager, Accountant: EXPECTED_ROLE_CLAIMS.Accountant, LoansOfficer: EXPECTED_ROLE_CLAIMS.LoansOfficer, ...OTHER_ROLES })) eq(Number(roles[role] ?? 0), n, `${role} claims`);
+    eq(sql1(`select count(*) from hr."AspNetRoleClaims" where "ClaimValue" like 'Finance.Assets.%' or "ClaimValue" like 'Finance.Payroll.%'`), '0', 'no role claim names an Assets / Payroll permission (RAP)');
     const accountant = sql(`select c."ClaimValue" from hr."AspNetRoleClaims" c join hr."AspNetRoles" r on r."Id" = c."RoleId" where r."Name" = 'Accountant' order by 1`).split('\n');
     for (const forbidden of ['Finance.Transactions.Approve', 'Finance.Reconciliation.Approve', 'Finance.Accounts.Manage', 'Finance.Funds.Manage', 'Finance.Funds.AssignAccess', 'Finance.Categories.Manage']) {
       ok(!accountant.includes(forbidden), `Accountant must not hold ${forbidden}`);
@@ -104,7 +109,7 @@ ROLLBACK;
     log(`fin1 5: fin foreign keys (all inside fin): ${sql1(`select count(*) from pg_constraint c join pg_class t on t.oid = c.conrelid join pg_namespace n on n.oid = t.relnamespace where c.contype = 'f' and n.nspname = 'fin'`)}`);
   });
 
-  await s.proof(6, 'Seed: three system funds (rev. 2 loan fund; Arabic round-trip), 15 system + 2 starter categories, 7 asset categories, 10 settings', async () => {
+  await s.proof(6, 'Seed: three system funds (rev. 2 loan fund; Arabic round-trip), 15 system + 2 starter categories (RAP: no asset categories), settings', async () => {
     eq(sql(`select "Code" || ' ' || "NameAr" || ' ' || "IsSystem" from fin."Funds" where "IsSystem" order by "Kind"`),
       'GEN صندوق الخير العام true\nKIT صندوق المطبخ true\nLOAN صندوق القرض الحسن true', 'system funds');
     eq(sql1(`select count(*) from fin."TransactionCategories" where "IsSystem"`), '15', 'system categories');
@@ -112,13 +117,12 @@ ROLLBACK;
       'ASSET-PURCH:3,ASSET-SALE:0,KITCHEN-PURCH:0,LOAN-DONATIONS:0,LOAN-PAYOUT:1,LOAN-REPAY:2,PAYROLL:4,PAYROLL-INS:4,RECON-IN:0,RECON-OUT:0,SETTLE-COLLECT:5,SETTLE-PAY:5,SPONSOR:0,STORE-PURCH:0,WRITE-OFF:0',
       'system category codes and kinds');
     eq(sql1(`select "NameAr" from fin."TransactionCategories" where "Code" = 'PAYROLL'`), 'الرواتب والأجور', 'payroll category (Arabic round-trip)');
-    eq(sql1(`select string_agg("NameAr" || ' ' || "DefaultLifeYears", ',' order by "NameAr") from fin."AssetCategories" where "NameAr" in ('أجهزة كمبيوتر','أراضٍ','مبانٍ')`),
-      'أجهزة كمبيوتر 3,أراضٍ 0,مبانٍ 20', 'asset categories (ar_eg_icu order)');
+    // RAP (2026-12): asset categories are no longer seeded (fixed assets removed); old rows stay.
     const settings = Object.fromEntries(sql(`select "Key", "Value" from fin."Settings"`).split('\n').map((l) => l.split(' | ')));
     eq(Object.keys(settings).length, 9, 'settings (BS-A5: the overpayment policy row is gone)');
     eq(settings['Finance.Loans.LateGraceDays'], '5', 'loan grace');
     eq(settings['Finance.Loans.DaysToExecution'], '0', 'days to execution');
-    eq(settings['Finance.Assets.MinValue'], '5000', 'asset min value');
+    // RAP (2026-12): Finance.Assets.MinValue is no longer seeded (an old row stays, unused).
     eq(settings['Finance.Entries.OpeningBalancesUntil'], '(none)', 'opening balances until');
     eq(settings['Finance.RequireDifferentApprover'], 'false', 'O3 default');
     eq(settings['Finance.SponsorshipGraceDays'], '0', 'grace (BS-A9 D1a: 0 - late from the first day)');
