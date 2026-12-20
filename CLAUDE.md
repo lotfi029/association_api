@@ -81,7 +81,7 @@ are public.
 - **Removing a permission.** Add a one-time `Seed.*` marker step that deletes the name from role claims, user claims and
   overrides. The FIX-5 rule: role lists that are already frozen are never edited for existing databases.
 - **Permission counts** live in four places that must agree: `scripts/kproof/proofs/lib.mjs`, `scripts/cloud-verify.sh`,
-  `scripts/cloud-fresh-check.sh` and `deploy/migrate/expect.env`. The current catalog is **171**.
+  `scripts/cloud-fresh-check.sh` and `deploy/migrate/expect.env`. The current catalog is **165**.
 - **Arabic first.**
   - `Error.Code` is a resx key. Every fixed-text code goes in both `ErrorMessages.resx` (ar) and `.en.resx`; check
     with `node scripts/kproof/check-resx.mjs`.

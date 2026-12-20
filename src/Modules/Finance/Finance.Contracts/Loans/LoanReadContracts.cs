@@ -118,7 +118,9 @@ public sealed record LoanGroupRow(
 
 public sealed record LoanMonthRow(int Year, int Month, decimal Amount, int Count);
 
-public sealed record LoanLateRow(Guid LoanId, string Number, string BorrowerName, string? Phone, int Late, decimal Remaining, DateOnly? FirstUnpaid);
+public sealed record LoanLateRow(
+    Guid LoanId, string Number, string BorrowerName, string? Phone, int Late, decimal Remaining, DateOnly? FirstUnpaid,
+    string? CenterNameAr = null, string? VillageNameAr = null);
 
 public sealed record LoanDashboard(
     DateOnly Today, LoanOverallKpis Overall, LoanMonthKpis Month, IReadOnlyList<LoanRequiredRow> RequiredThisMonth,

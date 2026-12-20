@@ -410,18 +410,33 @@ export default async function fin15(f) {
   });
 
   // ---------------- A-3 ----------------
-  await s.proof(14, 'A-3: the collections register lists every loan collection (TotalCount = psql); needsReview=true → only flagged; paging over > 50 rows', async () => {
+  await s.proof(14, 'A-3: the collections register lists every loan collection (TotalCount = psql); needsReview=true → only flagged; paging over > 50 rows; a borrower\'s collections found by name', async () => {
+    // The step makes its own rows: the fin11 seed it used to lean on is retired (NOAPP), so a database without old seed
+    // data had 12 collections. One KPROOF loan gets enough 100.00 collections to pass 50 rows (at least 2).
+    const countSql = `select count(*) from fin."FinancialTransactions" where "LoanId" is not null and "Type" = 1`;
+    const k = Math.max(2, 51 - Number(sql1(countSql)));
+    const name = 'سجل التحصيل';
+    const b = await newBorrower(name);
+    const loan = await registerLoan(acc, { borrowerId: b, productId: ctx.t1, projectId: ctx.base.project });
+    await payout(acc, fm, loan, ctx.account);
+    // 100.00 is not the installment (1,100.00), so each collection comes flagged: mark it reviewed, as a finance manager
+    // would, so the run leaves nothing in the review queue.
+    for (let i = 0; i < k; i++) {
+      const c = await collect(acc, fm, loan, ctx.account, 100);
+      await api('POST', `${L}/collections/${c}/review`, fm, undefined, [204]);
+    }
+    log(`fin15 14: ${k} collections of 100.00 on loan ${loan}, each reviewed`);
     const all = await api('GET', `${L}/collections?page=1&pageSize=50`, fm);
-    const psqlTotal = Number(sql1(`select count(*) from fin."FinancialTransactions" where "LoanId" is not null and "Type" = 1`));
+    const psqlTotal = Number(sql1(countSql));
     log(`fin15 14: totalCount ${all.totalCount} (psql ${psqlTotal}); page 1 ${all.items.length} rows`);
     eq(all.totalCount, psqlTotal, 'TotalCount = psql');
-    ok(all.totalCount > 50, 'more than 50 rows (the fin11 seed + this run)');
+    ok(all.totalCount > 50, 'more than 50 rows');
     const p2 = await api('GET', `${L}/collections?page=2&pageSize=50`, fm);
     ok(p2.items.length > 0 && p2.items.every((x) => !all.items.some((y) => y.transactionId === x.transactionId)), 'page 2 disjoint from page 1');
-    const fin11 = await api('GET', `${L}/collections?search=${encodeURIComponent('KPROOF-مستفيد')}&page=1&pageSize=200`, fm);
-    const loansListed = new Set(fin11.items.map((x) => x.loanId)).size;
-    log(`fin15 14: fin11 borrowers' collections ${fin11.totalCount} over ${loansListed} loans`);
-    ok(loansListed >= 8, 'the fin11 loans with collections are listed');
+    const own = await api('GET', `${L}/collections?search=${encodeURIComponent(`KPROOF-${name} ${f.tag}`)}&page=1&pageSize=200`, fm);
+    log(`fin15 14: the borrower's name search → ${own.totalCount} collections`);
+    eq(own.totalCount, k, 'the borrower\'s collections, found by name');
+    ok(own.items.every((x) => x.loanId === loan), 'only that borrower\'s loan');
     const flagged = await api('GET', `${L}/collections?needsReview=true&page=1&pageSize=200`, fm);
     const psqlFlagged = Number(sql1(`select count(*) from fin."FinancialTransactions" where "LoanId" is not null and "Type" = 1 and "NeedsReview"`));
     log(`fin15 14: needsReview=true → ${flagged.totalCount} (psql ${psqlFlagged})`);

@@ -45,6 +45,16 @@ internal static class TransactionPostings
         };
     }
 
+    /// <summary>FRD-A3: whether <see cref="For"/> can build <paramref name="t"/>'s postings yet - every account it posts to is
+    /// set (a system Draft may still wait for its account) and a reversal has its original.</summary>
+    public static bool HasAccounts(FinancialTransaction t, FinancialTransaction? original) => t.Type switch
+    {
+        TransactionType.Reversal => original is not null && original.Id == t.ReversesTransactionId && HasAccounts(original, null),
+        TransactionType.Income or TransactionType.Expense or TransactionType.Adjustment => t.AccountId is not null,
+        TransactionType.Transfer => t.FromAccountId is not null && t.ToAccountId is not null,
+        _ => false,
+    };
+
     /// <summary>How much <paramref name="t"/> takes out of <paramref name="accountId"/> when approved (0 when it only puts
     /// money in, or does not touch it).</summary>
     public static decimal OutflowFrom(FinancialTransaction t, FinancialTransaction? original, Guid accountId) =>

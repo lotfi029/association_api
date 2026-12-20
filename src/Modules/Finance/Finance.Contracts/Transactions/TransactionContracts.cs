@@ -16,7 +16,7 @@ public sealed record TransactionSummary(
     bool IsSystemGenerated, bool NeedsReview, Guid? ReversesTransactionId, Guid? ReversedByTransactionId,
     Guid? CreatedBy, DateTime CreatedAtUtc, Guid? ApprovedBy, DateTime? ApprovedAtUtc,
     Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? SettlesEntryId = null, Guid? PayrollPostingId = null,
-    TransactionParty? Party = null);
+    TransactionParty? Party = null, string? CounterpartyNameAr = null, string? Notes = null);
 
 public sealed record TransactionPage(IReadOnlyList<TransactionSummary> Items, int TotalCount, int Page, int PageSize);
 
@@ -45,7 +45,7 @@ public sealed record TransactionDetail(
 public sealed record GetTransactionsQuery(
     string? Type, string? Status, Guid? FundId, Guid? AccountId, Guid? CategoryId,
     DateOnly? From, DateOnly? To, bool? NeedsReview, string? Search, int Page, int PageSize,
-    string? PartyType = null, Guid? PartyId = null) : IQuery<TransactionPage>;
+    string? PartyType = null, Guid? PartyId = null, bool? NeedsAction = null) : IQuery<TransactionPage>;
 
 public sealed record GetTransactionQuery(Guid Id) : IQuery<TransactionDetail>;
 

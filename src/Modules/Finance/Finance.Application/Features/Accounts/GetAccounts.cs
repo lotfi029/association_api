@@ -15,7 +15,8 @@ namespace Finance.Application.Features.Accounts;
 
 /// <summary>Finance.Accounts.View. The accounts of the funds in scope (D-FIN-19), optionally one fund / one type /
 /// active only. An unknown <c>type</c> filter is a 400 (the INV-FIX-4/M4 rule: an undefined enum never silently means
-/// "no filter").</summary>
+/// "no filter"). FRD-A3: each row also carries its last reconciliation and the pending in / out of its waiting documents
+/// (<see cref="AccountFigures"/>, two queries for the whole list).</summary>
 internal sealed class GetAccountsHandler(FinanceDbContext db, IFundContext fundContext) : IQueryHandler<GetAccountsQuery, IReadOnlyList<AccountSummary>>
 {
     public async Task<Result<IReadOnlyList<AccountSummary>>> HandleAsync(GetAccountsQuery query, CancellationToken ct = default)
@@ -39,8 +40,16 @@ internal sealed class GetAccountsHandler(FinanceDbContext db, IFundContext fundC
             .OrderBy(x => x.Kind).ThenBy(x => x.a.Number)
             .ToListAsync(ct);
 
-        return Result.Success<IReadOnlyList<AccountSummary>>([.. rows.Select(x => new AccountSummary(
-            x.a.Id, x.a.Number, x.a.NameAr, x.a.Type.ToString(), x.a.FundId, x.NameAr, x.a.BankName, x.a.AccountNumber, x.a.Balance, x.a.IsActive))]);
+        Guid[] ids = [.. rows.Select(x => x.a.Id)];
+        Dictionary<Guid, DateOnly> reconciled = await AccountFigures.LastReconciledAsync(db, fundContext, ids, ct);
+        Dictionary<Guid, (decimal In, decimal Out)> pending = await AccountFigures.PendingAsync(db, fundContext, ids, ct);
+        return Result.Success<IReadOnlyList<AccountSummary>>([.. rows.Select(x =>
+        {
+            (decimal pendingIn, decimal pendingOut) = pending.GetValueOrDefault(x.a.Id);
+            return new AccountSummary(
+                x.a.Id, x.a.Number, x.a.NameAr, x.a.Type.ToString(), x.a.FundId, x.NameAr, x.a.BankName, x.a.AccountNumber, x.a.Balance, x.a.IsActive,
+                reconciled.TryGetValue(x.a.Id, out DateOnly asOf) ? asOf : null, pendingIn, pendingOut);
+        })]);
     }
 }
 
@@ -66,8 +75,11 @@ internal sealed class GetAccountHandler(FinanceDbContext db, IFundContext fundCo
         }
 
         FinancialAccount a = row.a;
+        Dictionary<Guid, DateOnly> reconciled = await AccountFigures.LastReconciledAsync(db, fundContext, [a.Id], ct);
+        (decimal pendingIn, decimal pendingOut) = (await AccountFigures.PendingAsync(db, fundContext, [a.Id], ct)).GetValueOrDefault(a.Id);
         return Result.Success(new AccountDetail(
             a.Id, a.Number, a.NameAr, a.Type.ToString(), a.FundId, row.NameAr, a.BankName, a.BankBranch, a.AccountNumber, a.Iban,
-            a.CustodianEmployeeId, custodian, a.OpeningBalance, a.OpeningDate, a.Balance, a.Notes, a.IsActive, hasMovements, a.CreatedAtUtc));
+            a.CustodianEmployeeId, custodian, a.OpeningBalance, a.OpeningDate, a.Balance, a.Notes, a.IsActive, hasMovements, a.CreatedAtUtc,
+            reconciled.TryGetValue(a.Id, out DateOnly asOf) ? asOf : null, pendingIn, pendingOut));
     }
 }
