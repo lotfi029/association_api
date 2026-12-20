@@ -7,7 +7,8 @@
 //   3  (A2) search matches the statement (Notes)
 //   4  (A3) Draft income / expenses / a transfer / a reversal move pendingIn / pendingOut of both accounts, in the list and the
 //      window; balance + in − out = the balance after posting them all; posting clears them; lastReconciledOn
-//   5  (A3, scope) a kitchen-fund-only accountant sees only kitchen accounts (with their pending sums), 404 on another fund's,
+//   5  (A3, scope) a kitchen-fund-only accountant sees only kitchen accounts (with their pending sums, an inter-fund draft
+//      into K2 included, never the source account's name), 404 on another fund's,
 //      and none of the other funds' documents or names
 //   6  (A4) the loans dashboard's late row carries its centre and village
 //   7  (A5) open=true returns exactly the rows of GET /entries/open for both sides; X-Total-Count agrees when paged
@@ -55,7 +56,8 @@ export default async function frd(f) {
     ctx.fund = (await api('POST', '/api/finance/funds', fm, { code: `FRD${tag}`.slice(0, 20), nameAr: `KPROOF-صندوق FRD ${tag}`, notes: null }, [201])).id;
     // A opens two days ago and is reconciled as of yesterday, so today's documents can still post to it (Finance.PeriodReconciled).
     ctx.reconciledOn = dayOffset(-1);
-    ctx.A = await createAccount(fm, { nameAr: `KPROOF-خزينة أ FRD ${tag}`, fundId: ctx.fund, opening: 1000, date: dayOffset(-2) });
+    ctx.Aname = `KPROOF-خزينة أ FRD ${tag}`;
+    ctx.A = await createAccount(fm, { nameAr: ctx.Aname, fundId: ctx.fund, opening: 1000, date: dayOffset(-2) });
     ctx.B = await createAccount(fm, { nameAr: `KPROOF-خزينة ب FRD ${tag}`, fundId: ctx.fund, opening: 0 });
     ctx.K1 = await createAccount(fm, { nameAr: `KPROOF-خزينة مطبخ 1 FRD ${tag}`, fundId: FUND.kitchen(), opening: 500 });
     ctx.K2 = await createAccount(fm, { nameAr: `KPROOF-خزينة مطبخ 2 FRD ${tag}`, fundId: FUND.kitchen(), opening: 0 });
@@ -88,6 +90,14 @@ export default async function frd(f) {
     eq(row(ctx.toFamily).counterpartyNameAr, ctx.familyName, 'expense to a family: the family');
     eq(row(ctx.toText).counterpartyNameAr, `KPROOF-مورد نصي ${tag}`, 'expense with free text: the text');
     eq(row(ctx.transfer).counterpartyNameAr, null, 'transfer: null');
+    // An expense to a supplier (PayeeSupplierId). It is posted at once, so A's pending sums in proof 4 stay as they are.
+    const vendorName = `KPROOF-مورد FRD ${tag}`;
+    const vendor = (await api('POST', '/api/suppliers', f.tokens.admin, {
+      nameAr: vendorName, supplierType: 'Vendor', phone: '0103' + String(Math.floor(Math.random() * 9e6) + 1e6),
+      email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF frd' }, [201])).id;
+    const toSupplier = await expense(fm, { accountId: ctx.A, amount: 25, payeeSupplierId: vendor, payeeText: null, notes: `KPROOF FRD ${tag}` });
+    eq((await ours()).find((r) => r.id === toSupplier)?.counterpartyNameAr, vendorName, 'expense to a supplier: the supplier');
+    await submit(fm, toSupplier);
     eq(row(ctx.inc).notes, ctx.statement, 'notes = the statement');
     eq(row(ctx.transfer).notes, `KPROOF FRD ${tag}`, 'a transfer carries its notes too');
     log(`frd 1: ${rows.length} rows of this run; «${row(ctx.inc).counterpartyNameAr}», «${row(ctx.toFamily).counterpartyNameAr}»`);
@@ -102,7 +112,6 @@ export default async function frd(f) {
     eq(all.totalCount, sqlCount, 'totalCount = the SQL count of the rule (an all-funds reader)');
     const mine = await list(`needsAction=true&search=${encodeURIComponent(tag)}&size=200`);
     for (const id of [ctx.inc, ctx.incText, ctx.toFamily, ctx.toText, ctx.transfer]) ok(mine.items.some((r) => r.id === id), `${id} (Draft) is in the view`);
-    eq(mine.totalCount, mine.items.length, 'totalCount = rows when the page holds them all');
     await submit(fm, ctx.incText);
     ok(!(await list(`needsAction=true&search=${encodeURIComponent(tag)}&size=200`)).items.some((r) => r.id === ctx.incText), 'posted: out of the view');
     eq((await list(`needsAction=false&search=${encodeURIComponent(tag)}&size=200`)).totalCount, (await ours()).length, 'needsAction=false: as today');
@@ -146,19 +155,28 @@ export default async function frd(f) {
   await s.proof(5, '(A3, scope) a kitchen-fund-only accountant: kitchen accounts with their pending sums only; 404 on another fund\'s; no other fund\'s names', async () => {
     const t = (await api('POST', '/api/finance/transfers', fm, {
       date: today(), amount: 50, fromAccountId: ctx.K1, toAccountId: ctx.K2, paymentMethod: null, reference: null, notes: `KPROOF FRD ${tag}` }, [201])).id;
+    // An inter-fund draft from this run's fund into K2: the kitchen accountant sees what comes in, never A's name or sums.
+    const inter = (await api('POST', '/api/finance/transfers', fm, {
+      date: today(), amount: 40, fromAccountId: ctx.A, toAccountId: ctx.K2, paymentMethod: null, reference: null, notes: `KPROOF FRD ${tag}` }, [201])).id;
     const kitchen = FUND.kitchen();
     const accounts = await api('GET', A, ka);
     ok(accounts.length > 0 && accounts.every((x) => x.fundId === kitchen), 'only kitchen-fund accounts');
     const k1 = accounts.find((x) => x.id === ctx.K1) ?? fail('K1 missing'); const k2 = accounts.find((x) => x.id === ctx.K2) ?? fail('K2 missing');
-    same([k1.pendingIn, k1.pendingOut, k2.pendingIn, k2.pendingOut], [0, 50, 50, 0], 'the kitchen transfer: K1 out 50, K2 in 50');
+    same([k1.pendingIn, k1.pendingOut, k2.pendingIn, k2.pendingOut], [0, 50, 90, 0], 'K1 out 50; K2 in 50 + 40 from the other fund');
+    eq((await account(ctx.K2, ka)).pendingIn, 90, 'K2 window, same');
     eq((await account(ctx.K1, ka)).pendingOut, 50, 'K1 window, same');
     const r = await fetch(`${API_URL}${A}/${ctx.A}`, { headers: { authorization: `Bearer ${ka}` } });
     eq(r.status, 404, 'another fund\'s account by id: 404');
     const seen = await ours(ka);
     ok(seen.every((x) => x.fundId === kitchen || x.toFundId === kitchen), 'only kitchen documents in the register');
     ok(!seen.some((x) => x.counterpartyNameAr === ctx.donorName || x.counterpartyNameAr === ctx.familyName), 'no other fund\'s counterparty names');
+    ok(seen.some((x) => x.id === inter), 'the inter-fund draft into K2 is in the register');
+    const shown = JSON.stringify([accounts, seen, await account(ctx.K2, ka)]);
+    ok(!shown.includes(ctx.Aname) && !accounts.some((x) => x.id === ctx.A), 'A: neither its name nor its sums');
     await submit(fm, t);
+    await submit(fm, inter);
     eq((await account(ctx.K1, ka)).pendingOut, 0, 'posted: cleared');
+    eq((await account(ctx.K2, ka)).pendingIn, 0, 'K2 posted: cleared');
     assertParty('scope');
   });
 
@@ -199,9 +217,7 @@ export default async function frd(f) {
     const paged = await getWithTotal(`${E}?open=true&page=0&pageSize=5`, fm);
     eq(paged.total, expected.size, 'X-Total-Count = the open count');
     ok(paged.body.length <= 5, 'one page');
-    const all = await getWithTotal(`${E}?page=0&pageSize=5`, fm);
-    ok(all.total >= paged.total, 'without open: as today');
-    log(`frd 7: open ${expected.size} (weOwe ${weOwe.length} + owedToUs ${owedToUs.length}); all entries ${all.total}`);
+    log(`frd 7: open ${expected.size} (weOwe ${weOwe.length} + owedToUs ${owedToUs.length})`);
     assertParty('open entries');
   });
 

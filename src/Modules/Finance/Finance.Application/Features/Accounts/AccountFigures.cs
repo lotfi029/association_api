@@ -34,7 +34,8 @@ internal static class AccountFigures
     /// <summary>Per account, what its waiting documents would bring in and take out once posted. Waiting = Draft, or a
     /// PendingApproval left from before NOAPP (it can still be posted). Direction comes from
     /// <see cref="TransactionPostings.For"/>: a positive leg is in, a negative leg is out, so transfers, adjustments and
-    /// reversals need no second rule. A document whose accounts are not all set yet is skipped.</summary>
+    /// reversals need no second rule (a reversal carries its original's accounts, <c>NewReversal</c>, so the three account
+    /// columns find it too). A document whose accounts are not all set yet is skipped.</summary>
     public static async Task<Dictionary<Guid, (decimal In, decimal Out)>> PendingAsync(
         FinanceDbContext db, IFundContext fundContext, IReadOnlyCollection<Guid> accountIds, CancellationToken ct)
     {
@@ -48,11 +49,7 @@ internal static class AccountFigures
             .Where(t => t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval)
             .Where(t => t.AccountId != null && ids.Contains(t.AccountId.Value)
                 || t.FromAccountId != null && ids.Contains(t.FromAccountId.Value)
-                || t.ToAccountId != null && ids.Contains(t.ToAccountId.Value)
-                || t.Type == TransactionType.Reversal && db.FinancialTransactions.Any(o => o.Id == t.ReversesTransactionId
-                    && (o.AccountId != null && ids.Contains(o.AccountId.Value)
-                        || o.FromAccountId != null && ids.Contains(o.FromAccountId.Value)
-                        || o.ToAccountId != null && ids.Contains(o.ToAccountId.Value))))
+                || t.ToAccountId != null && ids.Contains(t.ToAccountId.Value))
             .ToListAsync(ct);
         Guid[] originalIds = [.. docs.Where(t => t.Type == TransactionType.Reversal).Select(t => t.ReversesTransactionId).OfType<Guid>().Distinct()];
         Dictionary<Guid, FinancialTransaction> originals = originalIds.Length == 0 ? []

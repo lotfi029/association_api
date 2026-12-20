@@ -521,8 +521,15 @@ internal static class OpenEntries
     public static readonly Expression<Func<SimpleEntry, bool>> OwedToUs =
         e => e.Status == EntryStatus.Approved && e.OpenAmount > 0 && e.ToPlace == EntryPlace.OwedToUs;
 
-    public static readonly Expression<Func<SimpleEntry, bool>> Any =
-        e => e.Status == EntryStatus.Approved && e.OpenAmount > 0 && (e.FromPlace == EntryPlace.WeOwe || e.ToPlace == EntryPlace.OwedToUs);
+    /// <summary>Either side: <see cref="WeOwe"/> OR <see cref="OwedToUs"/>, built from the two so the rule is written once.</summary>
+    public static readonly Expression<Func<SimpleEntry, bool>> Any = Expression.Lambda<Func<SimpleEntry, bool>>(
+        Expression.OrElse(WeOwe.Body, new Rebind(OwedToUs.Parameters[0], WeOwe.Parameters[0]).Visit(OwedToUs.Body)),
+        WeOwe.Parameters[0]);
+
+    private sealed class Rebind(ParameterExpression from, ParameterExpression to) : ExpressionVisitor
+    {
+        protected override Expression VisitParameter(ParameterExpression node) => node == from ? to : node;
+    }
 }
 
 internal static class EntryReads
