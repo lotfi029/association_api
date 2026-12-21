@@ -68,3 +68,18 @@ internal sealed class PurchaseOrderLineConfiguration : IEntityTypeConfiguration<
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }
+
+/// <summary>NWF (03-schema): `inv.PurchaseOrderNeeds` - which needs a PO line buys for; one row per (line, need).</summary>
+internal sealed class PurchaseOrderNeedConfiguration : IEntityTypeConfiguration<PurchaseOrderNeed>
+{
+    public void Configure(EntityTypeBuilder<PurchaseOrderNeed> builder)
+    {
+        builder.ToTable("PurchaseOrderNeeds", t => t.HasCheckConstraint("CK_PurchaseOrderNeeds_Quantity", "\"Quantity\" > 0"));
+        builder.ConfigureEntityConventions();
+        builder.Property(n => n.Quantity).HasPrecision(18, 3);
+        builder.HasOne<PurchaseOrderLine>().WithMany().HasForeignKey(n => n.PurchaseOrderLineId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(n => new { n.PurchaseOrderLineId, n.NeedId }).IsUnique();
+        builder.HasIndex(n => n.NeedId);
+        builder.Property<uint>("xmin").IsRowVersion();
+    }
+}

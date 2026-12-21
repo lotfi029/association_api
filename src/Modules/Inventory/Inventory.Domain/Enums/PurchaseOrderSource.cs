@@ -17,4 +17,7 @@ internal enum PurchaseOrderSource : byte
     /// <summary>KD-2: the purchase part of a whole production request, raised at its approval (event Source "KitchenRequest",
     /// <c>ExternalRefType = "KitchenRequest"</c>, <c>ExternalRefId</c> = the request).</summary>
     KitchenRequest = 6,
+
+    /// <summary>NWF (D8, «شراء»): made from family needs; each need it buys for is a <c>PurchaseOrderNeed</c> row.</summary>
+    Needs = 7,
 }

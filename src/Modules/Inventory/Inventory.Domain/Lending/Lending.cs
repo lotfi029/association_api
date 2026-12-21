@@ -23,6 +23,10 @@ internal sealed class Lending : Entity, IAuditable
     /// <summary>NWF: the pre-NWF need line; cleared by the migration and no longer written (03-schema).</summary>
     public Guid? NeedLineId { get; private set; }
 
+    /// <summary>NWF (03-schema): the family need this lending supplies (a Lending-kind need). Set only by
+    /// <see cref="ForNeed"/>; one live (not Cancelled) lending per need (partial unique index).</summary>
+    public Guid? NeedId { get; private set; }
+
     /// <summary>NWF: the purpose is health data (the lending pointed at a sensitive need line before NWF). Set by the migration
     /// only; <c>LendingPurpose</c> hides the purpose (and the pledge) without Members.Health (LR-FIX-1/2, D15).</summary>
     public bool PurposeIsSensitive { get; private set; }
@@ -107,6 +111,29 @@ internal sealed class Lending : Entity, IAuditable
             Notes = notes,
             CreatedByEmployeeId = createdByEmployeeId,
         };
+    }
+
+    /// <summary>NWF (D23): a lending made by the «تنفيذ» press for one need - the same rules as <see cref="Create"/>.</summary>
+    public static Result<Lending> ForNeed(
+        Guid needId, string number, Guid familyId, Guid? beneficiaryId, Guid warehouseId, string purpose,
+        LendingPeriodType periodType, DateOnly lentOn, DateOnly? expectedReturnDate, string receiverName,
+        string? receiverNationalId, string? receiverPhone, Guid createdByEmployeeId)
+    {
+        if (needId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        Result<Lending> created = Create(
+            number, familyId, beneficiaryId, warehouseId, purpose, periodType, lentOn, expectedReturnDate, receiverName,
+            receiverNationalId, receiverPhone, isHistorical: false, notes: null, createdByEmployeeId);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        created.Value!.NeedId = needId;
+        return created;
     }
 
     public Result UpdateDraft(

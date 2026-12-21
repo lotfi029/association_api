@@ -477,6 +477,10 @@ internal sealed class StockDocumentItem : Entity
     /// item's price for the receipt's supplier (<c>SupplierPricesReceived</c>). Never changes stock or money.</summary>
     public bool UpdateSupplierPrice { get; private set; }
 
+    /// <summary>NWF (03-schema, D4): the family need this issue line supplies. Set only by <see cref="ForNeed"/> (the
+    /// «تنفيذ» press); a bare Guid into Beneficiaries, no cross-schema FK.</summary>
+    public Guid? NeedId { get; private set; }
+
     public record Input(
         Guid ItemId, Guid UomId, decimal Qty, decimal Factor, decimal? Rate, decimal? SystemQty, decimal? CountedQty,
         Guid? ReturnAgainstLineId, Guid? PurchaseOrderLineId, IReadOnlyList<string>? SerialNumbers, IReadOnlyList<Guid>? UnitIds, string? Notes, bool UpdateSupplierPrice = false);
@@ -512,6 +516,29 @@ internal sealed class StockDocumentItem : Entity
             Notes = input.Notes,
             UpdateSupplierPrice = input.UpdateSupplierPrice,
         };
+    }
+
+    /// <summary>NWF (D23): one stock-issue line for one need - the need's item, quantity in the stock unit.</summary>
+    public static Result<StockDocumentItem> ForNeed(Guid documentId, int lineNo, Guid needId, Guid itemId, Guid stockUomId, decimal qty)
+    {
+        if (needId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        if (qty <= 0)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        Result<StockDocumentItem> created = Create(documentId, lineNo, new Input(itemId, stockUomId, qty, 1m, null, null, null, null, null, null, null, null));
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        created.Value!.NeedId = needId;
+        return created;
     }
 
     /// <summary>The rate and amount used at posting (per stock unit; amount = stock qty × rate).</summary>

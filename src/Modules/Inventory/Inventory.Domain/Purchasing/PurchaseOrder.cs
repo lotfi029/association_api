@@ -233,3 +233,41 @@ internal sealed class PurchaseOrderLine : Entity
     /// <summary>+ on a confirmed receipt, - on its cancellation (never below zero).</summary>
     public void AddReceived(decimal quantity) => ReceivedQuantity = Math.Max(0, ReceivedQuantity + quantity);
 }
+
+/// <summary>NWF (03-schema, D8): one need a purchase-order line buys for, with the missing quantity it counted (stock unit).
+/// History only: a need on an open PO is not "live" (06), but its number blocks a delete (D13).</summary>
+internal sealed class PurchaseOrderNeed : Entity, IAuditable
+{
+    private PurchaseOrderNeed()
+    {
+    }
+
+    public Guid PurchaseOrderLineId { get; private set; }
+
+    /// <summary>A bare Guid into Beneficiaries (no cross-schema FK).</summary>
+    public Guid NeedId { get; private set; }
+
+    public decimal Quantity { get; private set; }
+    public Guid? CreatedByEmployeeId { get; private set; }
+
+    public static Result<PurchaseOrderNeed> Create(Guid purchaseOrderLineId, Guid needId, decimal quantity, Guid? createdByEmployeeId)
+    {
+        if (purchaseOrderLineId == Guid.Empty || needId == Guid.Empty)
+        {
+            return DomainErrors.IdRequired;
+        }
+
+        if (quantity <= 0)
+        {
+            return DomainErrors.ValueOutOfRange;
+        }
+
+        return new PurchaseOrderNeed
+        {
+            PurchaseOrderLineId = purchaseOrderLineId,
+            NeedId = needId,
+            Quantity = quantity,
+            CreatedByEmployeeId = createdByEmployeeId,
+        };
+    }
+}
