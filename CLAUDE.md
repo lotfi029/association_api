@@ -41,6 +41,8 @@ are public.
 - **Payloads** carry ids and primitives only.
 - **Event handlers.** An integration-event handler lives in `*.Infrastructure`, because that is the assembly the scan
   reads. It never throws for a business reason: the outbox retries forever. Record or flag the problem instead.
+  - Exception: Beneficiaries' need handlers (`NeedDocumentCompleted` / `NeedDocumentReversed`) live in
+    `Beneficiaries.Application`, because they use `FamilyTotalsService`; that module also scans Application.
 - **Commands and queries:**
   - Command and query records live in `.Contracts`.
   - Features are laid out as `Features/<Noun>/<Verb>.cs`, with the validator and handler in one file.
@@ -76,12 +78,15 @@ are public.
 
 - **BR-007: never delete business data.** Deactivate, soft-delete or correct instead. Each recorded exception is named
   in the history file; the Kitchen delete engine (ADR-KV2-2) is one.
+  - NWF (D13, Q5): a family's **need** may be deleted (`Inventory.Beneficiaries.Needs.Delete`, Admin only) when nothing
+    in another module points at it (`INeedUsageProbe`, `Need.InUse`). This exception covers needs only; delete rules
+    elsewhere are unchanged.
 - **No approval engine anywhere (NOAPP).** Every record starts as Draft, and whoever holds the permission finishes it in
   one action. Removed approve/reject routes answer 410 `Approval.RouteGone`.
 - **Removing a permission.** Add a one-time `Seed.*` marker step that deletes the name from role claims, user claims and
   overrides. The FIX-5 rule: role lists that are already frozen are never edited for existing databases.
 - **Permission counts** live in four places that must agree: `scripts/kproof/proofs/lib.mjs`, `scripts/cloud-verify.sh`,
-  `scripts/cloud-fresh-check.sh` and `deploy/migrate/expect.env`. The current catalog is **165**.
+  `scripts/cloud-fresh-check.sh` and `deploy/migrate/expect.env`. The current catalog is **166**.
 - **Arabic first.**
   - `Error.Code` is a resx key. Every fixed-text code goes in both `ErrorMessages.resx` (ar) and `.en.resx`; check
     with `node scripts/kproof/check-resx.mjs`.
