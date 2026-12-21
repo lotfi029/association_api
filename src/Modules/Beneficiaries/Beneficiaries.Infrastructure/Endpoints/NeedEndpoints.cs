@@ -1,4 +1,5 @@
 using Beneficiaries.Contracts;
+using Beneficiaries.Contracts.Needs;
 using Beneficiaries.Domain.Errors;
 using Beneficiaries.Infrastructure.Attachments;
 using BuildingBlocks.Messaging;
@@ -15,17 +16,18 @@ using SharedKernel;
 
 namespace Beneficiaries.Infrastructure.Endpoints;
 
-/// <summary>FC A3 (plan §4): the needs.
+/// <summary>FC A3 (plan §4), rebuilt by NWF (04 "Beneficiaries"): the needs.
 /// <list type="bullet">
 /// <item>Tree: <c>GET /api/need-categories/tree</c> (Settings.View, with inactive), <c>POST /api/need-categories</c>,
 /// <c>PUT /{id}</c>, <c>POST /{id}/active</c> (Settings.Update); the picker <c>GET /api/families/lookups/need-tree</c>
 /// (Beneficiaries.View, active only).</item>
-/// <item>Needs: <c>GET /api/families/{id}/needs?rootId&amp;beneficiaryId&amp;status</c>, <c>GET /api/needs/{id}</c> (View);
-/// <c>POST /api/families/{id}/need-lines</c>, <c>PUT /api/need-lines/{id}</c>, <c>POST /api/need-lines/{id}/status</c>,
-/// <c>DELETE /api/need-lines/{id}</c>, <c>PUT /api/needs/{id}</c> (Update).</item>
+/// <item>Needs: <c>GET /api/families/{id}/needs?beneficiaryId&amp;status</c>, <c>GET /api/needs/{id}</c> (View);
+/// <c>POST /api/families/{id}/needs</c>, <c>PUT /api/needs/{id}</c>, <c>POST /api/needs/{id}/cancel</c> (Update);
+/// <c>DELETE /api/needs/{id}</c> (Needs.Delete, D13); <c>POST /api/families/{id}/expenses/to-needs</c> (Update, D26). The line-era routes answer 410 <c>Need.RouteGone</c>
+/// (<see cref="NeedGoneEndpoints"/>).</item>
 /// <item>Documents: <c>POST /api/needs/{id}/documents</c> (multipart), <c>DELETE /api/needs/{id}/documents/{docId}</c>
 /// (Attachments.Manage) - the attachment pipeline's rules, the file moved/deleted after commit.</item>
-/// <item>Waiting list: <c>GET /api/waiting-list?kind=family|beneficiary|line</c>, <c>GET /api/waiting-list/counts</c> (View).</item>
+/// <item>Waiting list: <c>GET /api/waiting-list?kind=family|beneficiary|need</c>, <c>GET /api/waiting-list/counts</c> (View).</item>
 /// </list>
 /// Health (F4): sensitive needs exist only with <c>Members.Health</c> - checked in every handler.</summary>
 internal sealed class NeedEndpoints : IEndpoint
@@ -68,62 +70,64 @@ internal sealed class NeedEndpoints : IEndpoint
 
         families.MapGet("/{id:guid}/needs", async (
             Guid id, IQueryHandler<GetFamilyNeedsQuery, IReadOnlyList<NeedDto>> handler, CancellationToken ct,
-            Guid? rootId = null, Guid? beneficiaryId = null, string? status = null) =>
+            Guid? beneficiaryId = null, string? status = null) =>
         {
-            Result<IReadOnlyList<NeedDto>> result = await handler.HandleAsync(new GetFamilyNeedsQuery(id, rootId, beneficiaryId, status), ct);
+            Result<IReadOnlyList<NeedDto>> result = await handler.HandleAsync(new GetFamilyNeedsQuery(id, beneficiaryId, status), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
-        families.MapPost("/{id:guid}/need-lines", async (
-            Guid id, NeedLineInput request, ICommandHandler<AddNeedLineCommand, AddNeedLineResult> handler, CancellationToken ct) =>
+        families.MapPost("/{id:guid}/needs", async (
+            Guid id, NeedInput request, ICommandHandler<CreateNeedCommand, NeedCreated> handler, CancellationToken ct) =>
         {
-            Result<AddNeedLineResult> result = await handler.HandleAsync(new AddNeedLineCommand(id, request), ct);
-            return result.Match(r => Results.Created($"/api/needs/{r.NeedId}", r), r => r.ToProblem());
+            Result<NeedCreated> result = await handler.HandleAsync(new CreateNeedCommand(id, request), ct);
+            return result.Match(r => Results.Created($"/api/needs/{r.Id}", r), r => r.ToProblem());
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
+
+        // D26-D28: family expense lines → needs (all or nothing).
+        families.MapPost("/{id:guid}/expenses/to-needs", async (
+            Guid id, ConvertExpensesToNeedsRequest request, ICommandHandler<ConvertExpensesToNeedsCommand, IReadOnlyList<NeedCreated>> handler,
+            CancellationToken ct) =>
+        {
+            Result<IReadOnlyList<NeedCreated>> result = await handler.HandleAsync(new ConvertExpensesToNeedsCommand(id, request.Lines ?? []), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
         RouteGroupBuilder needs = app.MapGroup("/api/needs").WithTags("Families");
-        needs.MapGet("/{id:guid}", async (Guid id, IQueryHandler<GetNeedQuery, NeedDto> handler, CancellationToken ct) =>
+        needs.MapGet("/{id:guid}", async (Guid id, IQueryHandler<GetNeedQuery, NeedDetailDto> handler, CancellationToken ct) =>
         {
-            Result<NeedDto> result = await handler.HandleAsync(new GetNeedQuery(id), ct);
+            Result<NeedDetailDto> result = await handler.HandleAsync(new GetNeedQuery(id), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
-        needs.MapPut("/{id:guid}", async (Guid id, NeedEditRequest request, ICommandHandler<UpdateNeedCommand> handler, CancellationToken ct) =>
+        needs.MapPut("/{id:guid}", async (Guid id, NeedInput request, ICommandHandler<UpdateNeedCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new UpdateNeedCommand(id, request), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
-        RouteGroupBuilder lines = app.MapGroup("/api/need-lines").WithTags("Families");
-        lines.MapPut("/{id:guid}", async (Guid id, NeedLineEdit request, ICommandHandler<UpdateNeedLineCommand> handler, CancellationToken ct) =>
+        needs.MapPost("/{id:guid}/cancel", async (Guid id, NeedCancelRequest request, ICommandHandler<CancelNeedCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new UpdateNeedLineCommand(id, request), ct);
+            Result result = await handler.HandleAsync(new CancelNeedCommand(id, request.Reason), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
-        lines.MapPost("/{id:guid}/status", async (Guid id, NeedLineStatusRequest request, ICommandHandler<ChangeNeedLineStatusCommand> handler, CancellationToken ct) =>
+        needs.MapDelete("/{id:guid}", async (
+            Guid id, ICommandHandler<DeleteNeedCommand, IReadOnlyList<string>> handler, IFileStorage fileStorage, ILoggerFactory loggers, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new ChangeNeedLineStatusCommand(id, request), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
-
-        lines.MapDelete("/{id:guid}", async (
-            Guid id, ICommandHandler<DeleteNeedLineCommand, IReadOnlyList<string>> handler, IFileStorage fileStorage, ILoggerFactory loggers, CancellationToken ct) =>
-        {
-            Result<IReadOnlyList<string>> result = await handler.HandleAsync(new DeleteNeedLineCommand(id), ct);
+            Result<IReadOnlyList<string>> result = await handler.HandleAsync(new DeleteNeedCommand(id), ct);
             if (result.IsFailure)
             {
                 return result.ToProblem();
             }
 
-            // RVF: the documents removed with the need's last line - their files go after the commit, like every attachment delete.
+            // The need's own documents go with it - their files after the commit, like every attachment delete.
             foreach (string path in result.Value!)
             {
                 await AttachmentEndpoints.DeleteFileAsync(fileStorage, loggers.CreateLogger<NeedEndpoints>(), path);
             }
 
             return Results.NoContent();
-        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
+        }).RequirePermission(BeneficiariesPermissions.Needs.Delete);
 
         // The same upload flow as the family attachments (read the form here; 413 above 10 MB; the file is moved into place
         // only after the transaction commits).
@@ -152,7 +156,6 @@ internal sealed class NeedEndpoints : IEndpoint
                 return Result.Failure(CaseDataErrors.DocumentTypeNotFound).ToProblem();
             }
 
-            Guid? lineId = Guid.TryParse(form["needLineId"], out Guid l) ? l : null;
             // RVF: a date that does not parse is a 400 - never silently dropped.
             string? rawDate = NullIfBlank(form["documentDate"]);
             DateOnly? date = null;
@@ -175,7 +178,7 @@ internal sealed class NeedEndpoints : IEndpoint
             try
             {
                 result = await handler.HandleAsync(new UploadNeedDocumentCommand(
-                    id, typeId, lineId, date, NullIfBlank(form["note"]), NullIfBlank(form["title"]), file.FileName, content), ct);
+                    id, typeId, date, NullIfBlank(form["note"]), NullIfBlank(form["title"]), file.FileName, content), ct);
             }
             catch
             {
