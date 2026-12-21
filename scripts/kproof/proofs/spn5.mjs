@@ -45,7 +45,7 @@ export default async function spn5(f) {
   await waitFor(() => sql1(`select 1 from fin."Funds" where "Id"='${fund}' and "IsActive"`), 'the new fund');
   const memberId = aDetail.members[0].id;
   const needId = (await api('POST', `/api/spn/families/${famId}/needs`, admin, {
-    need: { beneficiaryId: null, needLineId: null, titleAr: `KPROOF مصروف ${tag}`, kind: 'Repeating', nature: 'Cash',
+    need: { beneficiaryId: null, titleAr: `KPROOF مصروف ${tag}`, kind: 'Repeating', nature: 'Cash',
       durationTypeId: monthly, dueDate: start, endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null },
     cost: { quantity: null, unitPrice: null, amount: 300 }, cashAlternative: null }, [201])).id;
   await api('POST', `/api/spn/needs/${needId}/submit`, admin, undefined, [200]);

@@ -131,7 +131,7 @@ export default async function docs(admin) {
     // Lend one of the remaining units (the P4 rules are proved there): a unit no longer Available locks the PR.
     const other = sql1(`select "Id" from inv."LendableUnits" where "ItemId"='${chair}' and "WarehouseId"='${main}' order by "UnitNumber" limit 1`);
     const lending = await api('POST', '/api/inventory/lendings', admin, {
-      familyId: family, beneficiaryId: null, needLineId: null, warehouseId: main, purpose: 'KPROOF', periodType: 'Open', lentOn: null,
+      familyId: family, beneficiaryId: null, warehouseId: main, purpose: 'KPROOF', periodType: 'Open', lentOn: null,
       expectedReturnDate: null, receiverName: 'KPROOF', receiverNationalId: null, receiverPhone: null, isHistorical: false, notes: null, unitIds: [other],
     });
     await api('PUT', '/api/inventory/settings/Lending.PledgeRequired', admin, { value: 'false' }, [200, 204]);

@@ -45,7 +45,7 @@ export default async function spn3(f) {
   };
   const need = async (familyId, title, amount, from, goods = null) => {
     const id = (await api('POST', `/api/spn/families/${familyId}/needs`, admin, {
-      need: { beneficiaryId: null, needLineId: null, titleAr: `KPROOF ${title} ${tag}`, kind: 'Repeating', nature: goods ? 'Goods' : 'Cash',
+      need: { beneficiaryId: null, titleAr: `KPROOF ${title} ${tag}`, kind: 'Repeating', nature: goods ? 'Goods' : 'Cash',
         durationTypeId: monthly, dueDate: from, endDate: null, itemId: goods?.itemId ?? null, warehouseId: goods?.warehouseId ?? null,
         priceSource: 'Manual', notes: null },
       cost: goods ? { quantity: goods.qty, unitPrice: 10, amount: goods.qty * 10 } : { quantity: null, unitPrice: null, amount },

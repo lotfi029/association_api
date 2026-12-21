@@ -34,7 +34,7 @@ export default async function spn6(f) {
     email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF spn6' }, [201])).id;
   const need = async (title, extra = {}) => {
     const id = (await api('POST', `/api/spn/families/${famId}/needs`, admin, {
-      need: { beneficiaryId: null, needLineId: null, titleAr: title, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly, dueDate: start,
+      need: { beneficiaryId: null, titleAr: title, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly, dueDate: start,
         endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null, ...extra },
       cost: { quantity: null, unitPrice: null, amount: 100 }, cashAlternative: null }, [201])).id;
     await api('POST', `/api/spn/needs/${id}/submit`, admin, undefined, [200]);

@@ -42,7 +42,12 @@ export default async function fcfix1(f) {
   noHealth.token = await userToken(admin, noHealth);
   const nh = noHealth.token;
 
-  await s.proof('1', 'H1: merge ∥ need-line adds on the target and the source - no 5xx, zero 40P01', async () => {
+  // NWF: one need = one item with a type (POST /api/families/{id}/needs); a finance need with no account is enough here.
+  const needBody = (categoryId) => ({ beneficiaryId: null, categoryId, kind: 'Finance', itemId: null, quantity: null, warehouseId: null, receiverName: null,
+    receiverNationalId: null, receiverPhone: null, periodType: null, amount: 100, accountId: null, expenseCategoryId: null, description: null,
+    priority: null, neededBy: null, notes: null });
+
+  await s.proof('1', 'H1: merge ∥ need adds (NWF: one need per add) on the target and the source - no 5xx, zero 40P01', async () => {
     const before = apiLogCount('40P01');
     const statuses = [];
     for (let round = 0; round < 3; round++) {
@@ -51,12 +56,12 @@ export default async function fcfix1(f) {
       const srcHead = await headOf(source);
       const calls = [
         request('POST', `/api/families/${source}/merge`, { token: admin, body: { intoFamilyId: target, relations: [{ beneficiaryId: srcHead, relation: 'Brother' }], ...reason } }),
-        ...Array.from({ length: 6 }, (_, i) => request('POST', `/api/families/${target}/need-lines`, { token: admin, body: { rootId: ROOT.appliances, categoryId: node(3, 1 + (i % 3)) } })),
-        ...Array.from({ length: 3 }, () => request('POST', `/api/families/${source}/need-lines`, { token: admin, body: { rootId: ROOT.appliances, categoryId: node(3, 2) } })),
+        ...Array.from({ length: 6 }, (_, i) => request('POST', `/api/families/${target}/needs`, { token: admin, body: needBody(node(3, 1 + (i % 3))) })),
+        ...Array.from({ length: 3 }, () => request('POST', `/api/families/${source}/needs`, { token: admin, body: needBody(node(3, 2)) })),
       ];
       const res = await Promise.all(calls);
       statuses.push(...res.map((r) => r.status));
-      eq(sql1(`select "OpenNeedsCount" = (select count(*) from ben."Needs" n where n."FamilyId"=f."Id" and n."Status" in (1,2,3)) from ben."Families" f where f."Id"='${target}'`), 't', 'target totals = a fresh count');
+      eq(sql1(`select "OpenNeedsCount" = (select count(*) from ben."Needs" n where n."FamilyId"=f."Id" and n."Status" = 1) from ben."Families" f where f."Id"='${target}'`), 't', 'target totals = a fresh count of Draft needs (NWF)');
     }
     log(`fcfix1 1: statuses ${statuses.join(',')}`);
     ok(statuses.every((x) => x < 500), 'no 5xx');
@@ -88,13 +93,14 @@ export default async function fcfix1(f) {
   });
 
   await s.proof('3', 'H3: a medical document\'s attachment row is redacted in the history (title, file name)', async () => {
-    const { medFam, medLine } = f.fcfix;
+    // NWF: the medical need is made here (proof 2, the need line's waiting note, is retired with the lines).
+    const medFam = await register(`KPROOF-FCFIX طبي مستند ${f.tag}`);
+    const medNeed = (await api('POST', `/api/families/${medFam}/needs`, admin, { ...needBody(node(1, 1, 2)), beneficiaryId: await headOf(medFam) }, [201])).id;
     const form = new FormData();
     form.append('file', new Blob([PDF], { type: 'application/pdf' }), 'KPROOF-FCFIX-oncology.pdf');
     form.append('documentTypeId', sql1(`select "Id" from ben."DocumentTypes" where "NameAr"='تقرير طبي'`));
-    form.append('needLineId', medLine.lineId);
     form.append('title', 'KPROOF-FCFIX تقرير أورام');
-    const res = await fetch(`${API}/api/needs/${medLine.needId}/documents`, { method: 'POST', headers: { Authorization: `Bearer ${admin}` }, body: form });
+    const res = await fetch(`${API}/api/needs/${medNeed}/documents`, { method: 'POST', headers: { Authorization: `Bearer ${admin}` }, body: form });
     eq(res.status, 200, 'admin uploads the report');
     const hist = JSON.stringify(await api('GET', `/api/families/${medFam}/history`, nh));
     ok(!hist.includes('KPROOF-FCFIX-oncology') && !hist.includes('أورام'), 'neither the file name nor the title in the history without Health');

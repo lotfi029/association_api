@@ -72,12 +72,12 @@ export async function ensureMoney(admin, id) {
   const people = await api('GET', `/api/families/${id}/beneficiaries`, admin);
   const who = (name) => people.find((p) => p.fullNameAr === name)?.id ?? null;
   await api('PUT', `/api/families/${id}/incomes`, admin, { lines: [
-    { beneficiaryId: who('KPROOF-FC الأب'), typeId: typeId('IncomeTypes', 'عمل الأب (الزوج)'), needLineId: null, amount: 2000, note: null },
-    { beneficiaryId: who('KPROOF-FC الابن المتزوج'), typeId: typeId('IncomeTypes', 'عمل الأبناء'), needLineId: null, amount: 1000, note: null },
+    { beneficiaryId: who('KPROOF-FC الأب'), typeId: typeId('IncomeTypes', 'عمل الأب (الزوج)'), amount: 2000, note: null },
+    { beneficiaryId: who('KPROOF-FC الابن المتزوج'), typeId: typeId('IncomeTypes', 'عمل الأبناء'), amount: 1000, note: null },
   ] }, [200]);
   const totals = await api('PUT', `/api/families/${id}/expenses`, admin, { lines: [
-    { beneficiaryId: null, typeId: typeId('ExpenseTypes', 'إيجار / كهرباء / مياه / غاز / صرف'), needLineId: null, amount: 2000, note: null },
-    { beneficiaryId: who('KPROOF-FC الأم'), typeId: typeId('ExpenseTypes', 'كشف طبي / علاج / تحاليل / أشعة'), needLineId: null, amount: 1500, note: null },
+    { beneficiaryId: null, typeId: typeId('ExpenseTypes', 'إيجار / كهرباء / مياه / غاز / صرف'), amount: 2000, note: null },
+    { beneficiaryId: who('KPROOF-FC الأم'), typeId: typeId('ExpenseTypes', 'كشف طبي / علاج / تحاليل / أشعة'), amount: 1500, note: null },
   ] }, [200]);
   await api('PUT', `/api/families/${id}/housing`, admin, { dwellingType: 'House', tenure: 'Rented', floorsCount: 1, roomsCount: 2,
     bathroom: 'Shared', roof: 'Wood', walls: 'RedBrick', flooring: 'Cement', paint: 'PlasterOnly', overallCondition: 'Modest', notes: null }, [204]);
@@ -93,14 +93,18 @@ const node = (r, i = 0, j = 0) => `0f1c0205-0000-7000-8000-0000${r.toString(16).
 /** A3: the sample family's needs - a fridge for the family (أجهزة), a chronic heart follow-up for the mother (طبي, monthly),
  * a bride's equipment for the 19-year-old daughter (زواج). Added only when the family has no needs yet. */
 export async function ensureNeeds(admin, id) {
-  if (sql1(`select count(*) from ben."Needs" where "FamilyId"='${id}'`) !== '0') { log('sample family needs exist'); return; }
+  // Its own three needs, not any need: other proofs (the NWF perf seed) add needs to the KPROOF families too.
+  if (sql1(`select count(*) from ben."Needs" where "FamilyId"='${id}' and "Description"='KPROOF متابعة قلب'`) !== '0') { log('sample family needs exist'); return; }
   const people = await api('GET', `/api/families/${id}/beneficiaries`, admin);
   const who = (name) => people.find((p) => p.fullNameAr === name)?.id ?? null;
-  await api('POST', `/api/families/${id}/need-lines`, admin, { rootId: ROOT.appliances, categoryId: node(3, 1), quantity: 1 }, [201]);
-  await api('POST', `/api/families/${id}/need-lines`, admin, { rootId: ROOT.medical, beneficiaryId: who('KPROOF-FC الأم'), categoryId: node(1, 2, 2),
-    description: 'KPROOF متابعة قلب', quantity: 1, unitCost: 600, frequency: 'Monthly', providerOrPlace: 'KPROOF مستشفى' }, [201]);
-  await api('POST', `/api/families/${id}/need-lines`, admin, { rootId: ROOT.marriage, beneficiaryId: who('KPROOF-FC الابنة'), categoryId: node(2, 1),
-    description: 'KPROOF تجهيز', quantity: 1, unitCost: 15000, neededBy: null }, [201]);
+  // NWF: one need = one item with a type (POST /api/families/{id}/needs). Finance needs with no account: «بيانات ناقصة».
+  const need = (o) => api('POST', `/api/families/${id}/needs`, admin, {
+    beneficiaryId: null, kind: 'Finance', itemId: null, quantity: null, warehouseId: null, receiverName: null, receiverNationalId: null,
+    receiverPhone: null, periodType: null, amount: null, accountId: null, expenseCategoryId: null, description: null, priority: null,
+    neededBy: null, notes: null, ...o }, [201]);
+  await need({ categoryId: node(3, 1), amount: 8000, description: 'KPROOF ثلاجة' });
+  await need({ categoryId: node(1, 2, 2), beneficiaryId: who('KPROOF-FC الأم'), amount: 600, description: 'KPROOF متابعة قلب' });
+  await need({ categoryId: node(2, 1), beneficiaryId: who('KPROOF-FC الابنة'), amount: 15000, description: 'KPROOF تجهيز' });
   log('sample family needs added (أجهزة, طبي, زواج)');
 }
 
@@ -109,7 +113,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const id = await ensurePeople(admin);
   const parts = process.argv.slice(2);
   if ((parts.length === 0 || parts.includes('money')) && sql1(`select to_regclass('ben."FamilyIncomes"') is not null`) === 't') await ensureMoney(admin, id);
-  if ((parts.length === 0 || parts.includes('needs')) && sql1(`select count(*) from information_schema.tables where table_schema='ben' and table_name='NeedLines'`) === '1') await ensureNeeds(admin, id);
+  if (parts.length === 0 || parts.includes('needs')) await ensureNeeds(admin, id);
   const n = sql1(`select count(*) from ben."Beneficiaries" b join ben."Families" f on f."Id"=b."FamilyId" where f."NameAr"='${SAMPLE_NAME}'`);
   log(`sample family people: ${n}`);
 }

@@ -183,7 +183,7 @@ export default async function pty(f) {
       sponsor: { supplierId, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
     }, [201])).id;
     need = (await api('POST', `/api/spn/families/${f.ids.beneficiary}/needs`, admin, {
-      need: { beneficiaryId: null, needLineId: null, titleAr: `KPROOF مصروف PTY ${f.tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
+      need: { beneficiaryId: null, titleAr: `KPROOF مصروف PTY ${f.tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
         dueDate: start, endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null },
       cost: { quantity: null, unitPrice: null, amount: 200 }, cashAlternative: null }, [201])).id;
     await api('POST', `/api/spn/needs/${need}/submit`, admin, undefined, [200]);
@@ -205,7 +205,7 @@ export default async function pty(f) {
 
   const addNeed = async (title, amount) => {
     const id = (await api('POST', `/api/spn/families/${f.ids.beneficiary}/needs`, admin, {
-      need: { beneficiaryId: null, needLineId: null, titleAr: `KPROOF ${title} PTY ${f.tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
+      need: { beneficiaryId: null, titleAr: `KPROOF ${title} PTY ${f.tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
         dueDate: today(), endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null },
       cost: { quantity: null, unitPrice: null, amount }, cashAlternative: null }, [201])).id;
     await api('POST', `/api/spn/needs/${id}/submit`, admin, undefined, [200]);
@@ -254,7 +254,7 @@ export default async function pty(f) {
       sponsor: { supplierId: other, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
     }, [201])).id;
     const nH = (await api('POST', `/api/spn/families/${f.ids.beneficiary}/needs`, admin, {
-      need: { beneficiaryId: null, needLineId: null, titleAr: `KPROOF رصيد PTY ${f.tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
+      need: { beneficiaryId: null, titleAr: `KPROOF رصيد PTY ${f.tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
         dueDate: start, endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null },
       cost: { quantity: null, unitPrice: null, amount: 10 }, cashAlternative: null }, [201])).id;
     await api('POST', `/api/spn/needs/${nH}/submit`, admin, undefined, [200]);
@@ -398,7 +398,7 @@ export default async function pty(f) {
     const fund = sql1(`select "FundId" from spn."Sponsorships" where "Id" = '${sp2}'`);
     await waitFor(() => sql1(`select "Id" from fin."Funds" where "Id" = '${fund}'`), 'the sponsorship fund');
     const n = (await api('POST', `/api/spn/families/${f.ids.beneficiary}/needs`, admin, {
-      need: { beneficiaryId: null, needLineId: null, titleAr: `KPROOF صندوق PTY ${f.tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
+      need: { beneficiaryId: null, titleAr: `KPROOF صندوق PTY ${f.tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
         dueDate: start, endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null },
       cost: { quantity: null, unitPrice: null, amount: 80 }, cashAlternative: null }, [201])).id;
     await api('POST', `/api/spn/needs/${n}/submit`, admin, undefined, [200]);
@@ -455,7 +455,7 @@ export default async function pty(f) {
       sponsor: { supplierId: supplier, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
     }, [201])).id;
     const needId = (await api('POST', `/api/spn/families/${f.ids.beneficiary}/needs`, admin, {
-      need: { beneficiaryId: null, needLineId: null, titleAr: `KPROOF ${label} PTY ${f.tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
+      need: { beneficiaryId: null, titleAr: `KPROOF ${label} PTY ${f.tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
         dueDate: start, endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null },
       cost: { quantity: null, unitPrice: null, amount: needAmount }, cashAlternative: null }, [201])).id;
     await api('POST', `/api/spn/needs/${needId}/submit`, admin, undefined, [200]);

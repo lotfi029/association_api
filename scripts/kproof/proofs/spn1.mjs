@@ -39,7 +39,7 @@ export default async function spn1(f) {
   const fam = [await family(1), await family(2), await family(3)];
 
   const needBody = (title, amount, extra = {}) => ({
-    need: { beneficiaryId: null, needLineId: null, titleAr: `KPROOF ${title} ${tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
+    need: { beneficiaryId: null, titleAr: `KPROOF ${title} ${tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
       dueDate: today, endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null, ...extra },
     cost: { quantity: null, unitPrice: null, amount }, cashAlternative: null });
   const newNeed = async (familyId, title, amount) => (await api('POST', `/api/spn/families/${familyId}/needs`, admin, needBody(title, amount), [201])).id;

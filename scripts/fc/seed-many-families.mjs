@@ -66,14 +66,15 @@ async function one(i) {
   const r = await api('POST', '/api/families', admin, body, [201]);
   const id = r.id;
   if (i % 3 !== 0) { // money: income, and an expense that sometimes exceeds it
-    await api('PUT', `/api/families/${id}/incomes`, admin, { lines: [{ beneficiaryId: null, typeId: pick(incomeTypes, i), needLineId: null, amount: 500 + rnd(3000), note: null }] }, [200]);
-    await api('PUT', `/api/families/${id}/expenses`, admin, { lines: [{ beneficiaryId: null, typeId: pick(expenseTypes, i), needLineId: null, amount: 300 + rnd(3500), note: null }] }, [200]);
+    await api('PUT', `/api/families/${id}/incomes`, admin, { lines: [{ beneficiaryId: null, typeId: pick(incomeTypes, i), amount: 500 + rnd(3000), note: null }] }, [200]);
+    await api('PUT', `/api/families/${id}/expenses`, admin, { lines: [{ beneficiaryId: null, typeId: pick(expenseTypes, i), amount: 300 + rnd(3500), note: null }] }, [200]);
   }
-  if (i % 4 === 1) await api('POST', `/api/families/${id}/need-lines`, admin, { rootId: ROOT.appliances, categoryId: node(3, 1), quantity: 1, ...(i % 8 === 1 ? { status: 'Waiting' } : {}) }, [201]).catch(() => null);
-  if (i % 9 === 2) { // medical: for the head (sensitive root), sometimes Waiting - the M4 proof needs medical-only waiting families
+  // NWF: one need = one item with a type; Finance needs with no account («بيانات ناقصة»). Needs have no Waiting status any more.
+  const need = (o) => api('POST', `/api/families/${id}/needs`, admin, { beneficiaryId: null, kind: 'Finance', itemId: null, quantity: null, warehouseId: null, receiverName: null, receiverNationalId: null, receiverPhone: null, periodType: null, amount: null, accountId: null, expenseCategoryId: null, description: null, priority: null, neededBy: null, notes: null, ...o }, [201]).catch(() => null);
+  if (i % 4 === 1) await need({ categoryId: node(3, 1), amount: 5000 });
+  if (i % 9 === 2) { // medical: for the head (sensitive root)
     const head = (await api('GET', `/api/families/${id}/beneficiaries`, admin)).find((p) => p.isHead)?.id;
-    await api('POST', `/api/families/${id}/need-lines`, admin, { rootId: ROOT.medical, beneficiaryId: head, categoryId: node(1, 2, 2),
-      description: 'KPROOF-RD2 متابعة', quantity: 1, unitCost: 400, frequency: 'Monthly', ...(i % 18 === 2 ? { status: 'Waiting' } : {}) }, [201]).catch(() => null);
+    await need({ categoryId: node(1, 2, 2), beneficiaryId: head, amount: 400, description: 'KPROOF-RD2 متابعة' });
   }
   if (i % 10 === 3) await api('POST', `/api/families/${id}/status`, admin, { status: 'Waiting', reason: 'KPROOF-RD2 انتظار' }, [204]).catch(() => null);
   else if (i % 25 === 4) await api('POST', `/api/families/${id}/status`, admin, { status: 'Suspended', reason: 'KPROOF-RD2 إيقاف' }, [204]).catch(() => null);

@@ -43,12 +43,17 @@ export default async function fcfix2(f) {
     return (await res.json()).id;
   };
 
+  // NWF: one need = one item with a type (POST /api/families/{id}/needs); a finance need with no account is enough here.
+  const addNeed = (fam, o) => api('POST', `/api/families/${fam}/needs`, admin, { beneficiaryId: null, kind: 'Finance', itemId: null, quantity: null,
+    warehouseId: null, receiverName: null, receiverNationalId: null, receiverPhone: null, periodType: null, amount: 100, accountId: null,
+    expenseCategoryId: null, description: null, priority: null, neededBy: null, notes: null, ...o }, [201]);
+
   await s.proof('1', 'R-H1: an inactive family with case data is deleted with all of it', async () => {
     const fam = await register(`KPROOF-FCFIX2 حذف ${f.tag}`, [son('KPROOF-FCFIX2 ابن حذف')]);
     const kid = await personOf(fam);
-    const line = await api('POST', `/api/families/${fam}/need-lines`, admin, { rootId: ROOT.medical, beneficiaryId: kid, categoryId: node(1, 1, 2) }, [201]);
-    await upload(line.needId);
-    await api('PUT', `/api/families/${fam}/incomes`, admin, { lines: [{ beneficiaryId: kid, typeId: incomeType, needLineId: null, amount: 300 }] }, [200]);
+    const need = await addNeed(fam, { beneficiaryId: kid, categoryId: node(1, 1, 2) });
+    await upload(need.id);
+    await api('PUT', `/api/families/${fam}/incomes`, admin, { lines: [{ beneficiaryId: kid, typeId: incomeType, amount: 300 }] }, [200]);
     await api('PUT', `/api/families/${fam}/housing`, admin, { dwellingType: 'Apartment', tenure: 'Rented', roomsCount: 2 }, [204]);
     await api('PUT', `/api/families/${fam}/research`, admin, { researcherName: 'KPROOF', researcherOpinion: 'Deserving', aidInKind: false, aidCash: true }, [204]);
     await api('POST', `/api/families/${fam}/status`, admin, { status: 'Inactive', reason: 'KPROOF-FCFIX2 حذف' }, [204]);
@@ -66,8 +71,8 @@ export default async function fcfix2(f) {
   await s.proof('2', 'R-M4: a person with their own need / money line is 409 FamilyMember.InUse, not a raw FK', async () => {
     const fam = await register(`KPROOF-FCFIX2 فرد ${f.tag}`, [son('KPROOF-FCFIX2 ابن فرد')]);
     const kid = await personOf(fam);
-    await api('POST', `/api/families/${fam}/need-lines`, admin, { rootId: ROOT.medical, beneficiaryId: kid, categoryId: node(1, 1, 2) }, [201]);
-    await api('PUT', `/api/families/${fam}/incomes`, admin, { lines: [{ beneficiaryId: kid, typeId: incomeType, needLineId: null, amount: 50 }] }, [200]);
+    await addNeed(fam, { beneficiaryId: kid, categoryId: node(1, 1, 2) });
+    await api('PUT', `/api/families/${fam}/incomes`, admin, { lines: [{ beneficiaryId: kid, typeId: incomeType, amount: 50 }] }, [200]);
     const e = await expectError('DELETE', `/api/families/${fam}/beneficiaries/${kid}`, admin, undefined, 409, 'FamilyMember.InUse');
     log(`fcfix2 2: ${e.detail}`);
     ok((e.detail ?? '').includes('احتياجات') && (e.detail ?? '').includes('بنود دخل ومصروفات'), 'the refusal names the needs and the money lines');
@@ -102,7 +107,7 @@ export default async function fcfix2(f) {
 
   await s.proof('5', 'R-H3: MonthlyIncome = TotalIncome once income lines exist; 0 when the last one is removed', async () => {
     const fam = await register(`KPROOF-FCFIX2 دخل ${f.tag}`);
-    await api('PUT', `/api/families/${fam}/incomes`, admin, { lines: [{ beneficiaryId: null, typeId: incomeType, needLineId: null, amount: 1500 }] }, [200]);
+    await api('PUT', `/api/families/${fam}/incomes`, admin, { lines: [{ beneficiaryId: null, typeId: incomeType, amount: 1500 }] }, [200]);
     const g = await api('GET', `/api/families/${fam}`, admin);
     await api('PUT', `/api/families/${fam}`, admin, { nameAr: g.nameAr, phone: g.phone, declaredHouseholdSize: g.declaredHouseholdSize, address: g.address, notes: g.notes,
       caseTypeIds: g.caseTypes.map((c) => c.id), priorityId: null, incomeStatusId: g.incomeStatusId, monthlyIncome: 99, incomeSources: g.incomeSources,

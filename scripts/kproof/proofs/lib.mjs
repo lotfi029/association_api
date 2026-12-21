@@ -235,6 +235,22 @@ const RETIRED_PROOFS_M7 = {
   "da1": {"1":"INV3: the INV2 inventory routes/tables this proves were replaced by the V3 items and documents","6":"INV3: the INV2 inventory routes/tables this proves were replaced by the V3 items and documents"},
 };
 for (const [r, m] of Object.entries(RETIRED_PROOFS_M7)) RETIRED_PROOFS[r] = { ...m, ...RETIRED_PROOFS[r] };
+// NWF N1 (2026-12-20): a need is one item with a type now; need lines, their statuses (Waiting / Fulfilled / reopen), their
+// costs and the line links (SPN, lendings, money) are gone. nwf proves the new needs; where a step only used a need as
+// setup it was ported instead (ex1 6, fc2 2.1, fcfix1 1 / 3, fcfix2 1 / 2 / 5, spn4 5, the fc seed scripts).
+const R_NWF = 'NWF: need lines removed (one need = one item with a type); nwf proves the new needs';
+const RETIRED_PROOFS_NWF = {
+  fc3: { '3.2': R_NWF, '3.3': R_NWF, '3.4': `${R_NWF} (no line costs)`, '3.5': `${R_NWF} (nwf 2 / 8 / 10 prove health on the new needs)`, '3.6': R_NWF,
+    '3.7': `${R_NWF} (nwf 7 proves death and merge)`, '3.8': `${R_NWF} (the waiting-line filter and facet are gone; nwf 8)`, '3.9': R_NWF },
+  fcfix1: { '2': `${R_NWF} (a need has no waiting note)`, '6': R_NWF, '7': `${R_NWF} (a need closes only through its document - N2/N3)`,
+    '8': `${R_NWF} (nwf 7 proves death; no reopen exists)` },
+  fcfix2: { '3': `${R_NWF} (no reopen, Q6)`, '4': `${R_NWF} (a need has no Waiting status)`, '7': R_NWF, '8': `${R_NWF} (nwf 2 proves the sensitive root without Health)`,
+    '9': R_NWF },
+  spn4: { '2': `${R_NWF} (Q2: an SPN need no longer links to a line)` },
+  spn6: { '5': `${R_NWF} (Q2: a new SPN need can't link to a medical line; the migration's marked ones stay hidden - nwf 13)` },
+  rd2: { '4': `${R_NWF} (the needs.waiting facet counted waiting lines)` },
+};
+for (const [r, m] of Object.entries(RETIRED_PROOFS_NWF)) RETIRED_PROOFS[r] = { ...RETIRED_PROOFS[r], ...m };
 
 
 export function suite(name) {
@@ -490,9 +506,9 @@ export function freshNationalId(gender = 'Male') {
 export const familyHead = (fullNameAr, extra = {}) =>
   ({ fullNameAr, relation: 'Head', gender: 'Male', ...extra, nationalId: 'nationalId' in extra ? extra.nationalId : freshNationalId(extra.gender ?? 'Male') });
 
-export const EXPECTED_CATALOG = 165; // RAP: -6 (Finance.Assets.*, Finance.Payroll.*). PTY: +2 (Finance.PartyAccounts.Move, Beneficiaries.SponsorOrders.ChargeAssociation). PO-6S: +1 Kitchen.Purchases.Manage. NOAPP: -10 Approve permissions (approval steps removed). KLF: -3 (Kitchen.Destinations.View/Manage, Kitchen.Masters.Delete - destinations removed). KL-A6: -3 (Inventory.Warehouses.AssignKeeper/OperateAll, Inventory.Stock.ViewAllWarehouses - warehouse keepers removed). KL: -1 Kitchen.Extras.Approve (extras need no approval). PNK: -9 (kitchens, seasons and production requests removed). KST: -3 (Kitchen.Kitchens.AssignStaff/ViewAll/OperateAll, kitchen staff removed). KPC: -4 (Kitchen.MaterialRequests.Create/Reject, Kitchen.MaterialReturns.Create/Cancel, gated nothing). KPW: -5 Kitchen.Plans.*, -1 Kitchen.Purchases.Approve. KD-3: +3 Kitchen.Purchases.Approve/Receive, Inventory.PurchaseOrders.FinanceApprove. SPN-REMOVE: -8 (Finance.Sponsorships.View/Manage/RecordPayment, Finance.Programs.*). SPN: +9 Beneficiaries.Sponsorships.* / SponsorNeeds / SponsorPayments / SponsorOrders.// SE-1: +5 Finance.Programs.*. FIX-I3: +1 Identity.Audit.View (Admin only). HR-REDESIGN: -16 (8 HR.Leaves.*, 4 employee files, Identity.PasswordPolicy.*/AccessPolicy.*). KV2-K9: +15 Kitchen deletes (11 groups, WithEffects, ClosedSeason, Season, Kitchen). KV2-K8: +1 Kitchen.MealDistributions.OverrideBatch. KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 (OpeningBalances.*, Adjustments.Approve, Receipts.OverReceive). INV3 P2: +3 ItemAttributes.*. INV2-S6: -29 old document permissions (INV2-S2: 217 with +9 StockEntries.* / StockCounts.*; LR L1: 208)
+export const EXPECTED_CATALOG = 166; // NWF: +1 Inventory.Beneficiaries.Needs.Delete (Admin only). RAP: -6 (Finance.Assets.*, Finance.Payroll.*). PTY: +2 (Finance.PartyAccounts.Move, Beneficiaries.SponsorOrders.ChargeAssociation). PO-6S: +1 Kitchen.Purchases.Manage. NOAPP: -10 Approve permissions (approval steps removed). KLF: -3 (Kitchen.Destinations.View/Manage, Kitchen.Masters.Delete - destinations removed). KL-A6: -3 (Inventory.Warehouses.AssignKeeper/OperateAll, Inventory.Stock.ViewAllWarehouses - warehouse keepers removed). KL: -1 Kitchen.Extras.Approve (extras need no approval). PNK: -9 (kitchens, seasons and production requests removed). KST: -3 (Kitchen.Kitchens.AssignStaff/ViewAll/OperateAll, kitchen staff removed). KPC: -4 (Kitchen.MaterialRequests.Create/Reject, Kitchen.MaterialReturns.Create/Cancel, gated nothing). KPW: -5 Kitchen.Plans.*, -1 Kitchen.Purchases.Approve. KD-3: +3 Kitchen.Purchases.Approve/Receive, Inventory.PurchaseOrders.FinanceApprove. SPN-REMOVE: -8 (Finance.Sponsorships.View/Manage/RecordPayment, Finance.Programs.*). SPN: +9 Beneficiaries.Sponsorships.* / SponsorNeeds / SponsorPayments / SponsorOrders.// SE-1: +5 Finance.Programs.*. FIX-I3: +1 Identity.Audit.View (Admin only). HR-REDESIGN: -16 (8 HR.Leaves.*, 4 employee files, Identity.PasswordPolicy.*/AccessPolicy.*). KV2-K9: +15 Kitchen deletes (11 groups, WithEffects, ClosedSeason, Season, Kitchen). KV2-K8: +1 Kitchen.MealDistributions.OverrideBatch. KV2-K4: +2 Kitchen.Destinations.View/Manage. INV3 P6: -2 Batches.* (obsolete). INV3 P3: +6 (OpeningBalances.*, Adjustments.Approve, Receipts.OverReceive). INV3 P2: +3 ItemAttributes.*. INV2-S6: -29 old document permissions (INV2-S2: 217 with +9 StockEntries.* / StockCounts.*; LR L1: 208)
 export const EXPECTED_ROLE_CLAIMS = {
-  Admin: 165, KitchenManager: 48, InventoryManager: 67, Cook: 23, Storekeeper: 22, HR: 15, Manager: 1, Employee: 0,
+  Admin: 166, KitchenManager: 48, InventoryManager: 67, Cook: 23, Storekeeper: 22, HR: 15, Manager: 1, Employee: 0,
   FinanceManager: 31, Accountant: 21, LoansOfficer: 3, // RAP: FinanceManager -6, Accountant -3 (Assets.View/Manage, Payroll.View)
 };
 
