@@ -1,5 +1,7 @@
 using System.Globalization;
+using Beneficiaries.Application.Features.FamilyMoney;
 using Beneficiaries.Contracts;
+using Beneficiaries.Contracts.Needs;
 using BuildingBlocks.Documents;
 using static BuildingBlocks.Documents.ArabicFormat;
 
@@ -37,7 +39,7 @@ internal static class FamilyDossierModel
             ("إجمالي المصروفات", Money(t.TotalExpenses), false),
             ("صافي الدخل", Money(t.NetIncome), t.NetIncome < 0),
             ("نصيب الفرد", Money(t.IncomePerCapita), t.IncomePerCapita < 0),
-            ("احتياجات مفتوحة / بنود انتظار", $"{t.OpenNeedsCount} / {t.WaitingLinesCount}", false),
+            ("احتياجات مفتوحة", t.OpenNeedsCount.ToString(CultureInfo.InvariantCulture), false),
         ]));
         if (sections.Contains(1))
         {
@@ -157,64 +159,64 @@ internal static class FamilyDossierModel
 
     private static void MoneySection(List<DocBlock> blocks, FamilyDossier d)
     {
-        IReadOnlyList<string> Row(MoneyLineDto l) =>
-        [
-            l.BeneficiaryNameAr is null ? "الأسرة" : PersonLabel(d, l.BeneficiaryId, l.BeneficiaryNameAr), l.TypeAr,
-            l.IsRestricted ? Dash : Text(l.NeedLineAr), Money(l.Amount), l.IsRestricted ? Dash : Text(l.Note),
-        ];
+        string Person(MoneyLineDto l) => l.BeneficiaryNameAr is null ? "الأسرة" : PersonLabel(d, l.BeneficiaryId, l.BeneficiaryNameAr);
+        string Note(MoneyLineDto l) => l.IsRestricted ? Dash : Text(l.Note);
         FamilyTotals t = d.Family.Totals;
         blocks.Add(new DocSection(3, "الدخل والمصروفات الشهرية"));
+        // D26: income has no need link.
         blocks.Add(new DocTable(
-            [new("لمن", 2), new("نوع الدخل", 2), new("مرتبط ببند احتياج", 1.8f), new("المبلغ", 1), new("ملاحظة", 1.4f)],
-            [.. d.Incomes.Lines.Select(Row)], ["إجمالي الدخل", "", "", Money(d.Incomes.Total), ""]));
+            [new("لمن", 2), new("نوع الدخل", 2), new("المبلغ", 1), new("ملاحظة", 1.4f)],
+            [.. d.Incomes.Lines.Select(l => (IReadOnlyList<string>)[Person(l), l.TypeAr, Money(l.Amount), Note(l)])],
+            ["إجمالي الدخل", "", Money(d.Incomes.Total), ""]));
+        // D28: a completed expense line is shown «لا يُحتسب» and left out of the total.
         blocks.Add(new DocTable(
-            [new("لمن", 2), new("نوع المصروف", 2), new("مرتبط ببند احتياج", 1.8f), new("المبلغ", 1), new("ملاحظة", 1.4f)],
-            [.. d.Expenses.Lines.Select(Row)], ["إجمالي المصروفات", "", "", Money(d.Expenses.Total), ""]));
+            [new("لمن", 2), new("نوع المصروف", 2), new("الحالة", 1.8f), new("المبلغ", 1), new("ملاحظة", 1.4f)],
+            [.. d.Expenses.Lines.Select(l => (IReadOnlyList<string>)[Person(l), l.TypeAr, FamilyMoneyReader.StatusAr(l.Status), Money(l.Amount), Note(l)])],
+            ["إجمالي المصروفات", "", "", Money(d.Expenses.Total), ""]));
         blocks.Add(new DocText($"صافي الدخل / نصيب الفرد (÷ {t.MembersCount}): {Money(t.NetIncome)} / {Money(t.IncomePerCapita)}", DocTextStyle.Bold));
         blocks.Add(new DocText("بنود المتوفين ومن تركوا الأسرة لا تدخل في الإجماليات.", DocTextStyle.Note));
     }
 
     private static void Needs(List<DocBlock> blocks, FamilyDossier d, bool sensitive, int number)
     {
-        List<NeedDto> needs = [.. d.Needs.Where(n => n.IsSensitive == sensitive)];
+        List<NeedDetailDto> needs = [.. d.Needs.Where(n => n.Need.IsSensitive == sensitive)];
         blocks.Add(new DocSection(number, sensitive ? "الاحتياجات الطبية" : "الاحتياجات", sensitive ? "بيانات صحية — صلاحية صحية" : null));
         if (needs.Count == 0)
         {
             blocks.Add(new DocText(PdfBlocks.Empty, DocTextStyle.Center));
         }
-
-        foreach (NeedDto n in needs)
+        else
         {
-            var inner = new List<DocBlock>
-            {
-                new DocText($"{n.RootAr} — {n.BeneficiaryNameAr ?? "الأسرة"} {n.NeedNumber} · {n.StatusAr} · مرة واحدة {Money(n.OneTimeCost)} · شهريًا {Money(n.MonthlyCost)}", DocTextStyle.Bold),
-                new DocTable(
-                    [new("البند", 1.6f), new("الوصف", 1.8f), new("الكمية × السعر", 1.3f), new("الإجمالي", 0.9f), new("التكرار", 0.7f), new("منذ / مطلوب قبل", 1), new("الجهة", 1), new("الحالة", 1.4f)],
-                    [.. n.Lines.Select(l => (IReadOnlyList<string>)
-                    [
-                        LinePath(l.CategoryPathAr), Text(l.Description), $"{Number(l.Quantity)} {l.Unit ?? ""} × {Money(l.UnitCost)}".Replace("  ", " ", StringComparison.Ordinal),
-                        Money(l.TotalCost), l.FrequencyAr, $"{Date(l.StartDate)}\n{Date(l.NeededBy)}", Text(l.ProviderOrPlace),
-                        l.Status is "Waiting" or "Cancelled" ? $"{l.StatusAr}\nمنذ {Date(l.StatusDate)}{(l.StatusNote is null ? "" : $" — {l.StatusNote}")}" : l.StatusAr,
-                    ])]),
-            };
-            if (n.Documents.Count > 0)
-            {
-                inner.Add(new DocText("المستندات: " + string.Join(" · ", n.Documents.Select(x => $"{x.DocumentTypeAr}: {x.Title} ({Date(x.DocumentDate)})")), DocTextStyle.Small));
-            }
+            blocks.Add(new DocTable(
+                // The number column fits NED-yyyy-nnnnnn on one line.
+                [new("الرقم", 1.6f), new("لمن", 1.4f), new("الاحتياج", 1.6f), new("النوع", 0.8f), new("الكمية / المبلغ", 1.1f), new("الأولوية", 0.8f), new("مطلوب قبل", 0.9f), new("الحالة", 1.2f)],
+                [.. needs.Select(n => NeedRow(n.Need))]));
+        }
 
-            blocks.Add(new DocBox(inner));
+        foreach (NeedDetailDto n in needs.Where(n => n.Documents.Count > 0))
+        {
+            blocks.Add(new DocText($"مستندات {n.Need.Number}: " + string.Join(" · ", n.Documents.Select(x => $"{x.DocumentTypeAr}: {x.Title} ({Date(x.DocumentDate)})")), DocTextStyle.Small));
         }
 
         if (!sensitive)
         {
+            // NWF Q3: the open count and the open finance amount replace the old line figures.
             FamilyTotals t = d.Family.Totals;
             blocks.Add(new DocText(
-                $"الاحتياجات (عدا الملغاة): {t.TotalNeedsCount} — المفتوحة: {t.OpenNeedsCount} — بنود في الانتظار: {t.WaitingLinesCount} — تكلفة البنود المفتوحة: مرة واحدة {Money(t.OpenNeedsOneTimeCost)}، شهريًا {Money(t.OpenNeedsMonthlyCost)}."
+                $"الاحتياجات (عدا الملغاة): {t.TotalNeedsCount} — المفتوحة: {t.OpenNeedsCount} — مبلغ الاحتياجات المالية المفتوحة: {Money(t.OpenFinanceAmount)}."
                 + (d.IncludeHealth ? " الاحتياجات الطبية في القسم التالي." : ""), DocTextStyle.Note));
         }
     }
 
-    /// <summary>The line's item without its root («باطنة › متابعة مرض مزمن» under طبي).</summary>
+    private static IReadOnlyList<string> NeedRow(NeedDto n) =>
+    [
+        n.Number, Text(n.BeneficiaryNameAr ?? "الأسرة"), Text(n.Description is null ? LinePath(n.CategoryPathAr) : $"{LinePath(n.CategoryPathAr)}\n{n.Description}"),
+        n.KindAr, n.Amount is null && n.Quantity is null ? Dash : n.Quantity is decimal q ? $"{Number(q)} {n.UnitNameAr ?? ""}".TrimEnd() : Money(n.Amount),
+        n.PriorityAr, Date(n.NeededBy),
+        n.Status == "Draft" ? n.StatusAr : $"{n.StatusAr}\nمنذ {Date(n.StatusDate)}{(n.StatusReason is null ? "" : $" — {n.StatusReason}")}",
+    ];
+
+    /// <summary>The need's node without its root («باطنة › متابعة مرض مزمن» under طبي).</summary>
     public static string LinePath(string path)
     {
         int i = path.IndexOf(" › ", StringComparison.Ordinal);

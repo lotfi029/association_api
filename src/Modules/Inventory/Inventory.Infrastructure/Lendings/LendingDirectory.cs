@@ -16,7 +16,7 @@ namespace Inventory.Infrastructure.Lendings;
 /// the Beneficiaries / Suppliers route that calls it (the <c>IFamilySponsorshipReader</c> precedent).</para>
 /// </summary>
 internal sealed class LendingDirectory(
-    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider, INeedLineDirectory needLines,
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider,
     BuildingBlocks.Web.Files.IFileStorage fileStorage)
     : ILendingDirectory
 {
@@ -33,7 +33,7 @@ internal sealed class LendingDirectory(
         public string ProductNameAr { get; init; } = "";
         public string? SerialNumber { get; init; }
         public Guid? BeneficiaryId { get; init; }
-        public Guid? NeedLineId { get; init; }
+        public bool PurposeIsSensitive { get; init; }
         public string Purpose { get; init; } = "";
         public Guid WarehouseId { get; init; }
         public DateOnly LentOn { get; init; }
@@ -68,7 +68,7 @@ internal sealed class LendingDirectory(
             ProductNameAr = p.NameAr,
             SerialNumber = u.SerialNumber,
             BeneficiaryId = l.BeneficiaryId,
-            NeedLineId = l.NeedLineId,
+            PurposeIsSensitive = l.PurposeIsSensitive,
             Purpose = l.Purpose,
             WarehouseId = l.WarehouseId,
             LentOn = l.LentOn,
@@ -146,10 +146,10 @@ internal sealed class LendingDirectory(
         LendingDueSettings due = await LendingDue.SettingsAsync(db, ct);
         bool manager = currentUser.HasPermission(InventoryPermissions.Lending.Manage);
         List<Row> rows = await q.ToListAsync(ct);
-        HashSet<Guid> hidden = await LendingPurpose.HiddenLinesAsync(needLines, currentUser, rows.Select(r => r.NeedLineId), ct);
+        bool health = LendingPurpose.CanSeeHealth(currentUser);
         return ([.. rows.Select(r => new FamilyLendingItem(
             r.LendingId, r.Number, r.LendingStatus.ToString(), r.ItemId, r.UnitId, r.UnitNumber, r.ProductId, r.ProductNameAr, r.SerialNumber,
-            r.BeneficiaryId, r.NeedLineId, LendingPurpose.Show(r.Purpose, r.NeedLineId, hidden), r.WarehouseId, r.LentOn, r.PeriodType.ToString(), LendingLabels.Ar(r.PeriodType), r.Expected,
+            r.BeneficiaryId, LendingPurpose.Show(r.Purpose, r.PurposeIsSensitive, health), r.WarehouseId, r.LentOn, r.PeriodType.ToString(), LendingLabels.Ar(r.PeriodType), r.Expected,
             r.ReturnedOn, (r.ReturnedOn ?? today).DayNumber - r.LentOn.DayNumber, r.ConditionOut.ToString(), LendingLabels.Ar(r.ConditionOut),
             r.ConditionIn?.ToString(), r.ConditionIn is { } ci ? LendingLabels.Ar(ci) : null, r.ClosedAtUtc is null ? "open" : "closed",
             r.Outcome?.ToString(), OutcomeAr(r), r.ReturnId, r.ReturnNumber,
@@ -186,10 +186,10 @@ internal sealed class LendingDirectory(
                           join l in db.Lendings on a.OwnerId equals l.Id
                           where a.OwnerType == AttachmentOwnerType.Lending && a.Kind == AttachmentKind.Pledge && a.IsActive && familyIds.Contains(l.FamilyId)
                           orderby a.CreatedAtUtc descending
-                          select new { a.Id, LendingId = l.Id, l.Number, a.OriginalName, a.CreatedAtUtc, l.NeedLineId }).ToListAsync(ct);
-        // LR-FIX-2 (D15): a pledge of a lending on a sensitive need line carries its purpose - left out without Health.
-        HashSet<Guid> hidden = await LendingPurpose.HiddenLinesAsync(needLines, currentUser, rows.Select(r => r.NeedLineId), ct);
-        return [.. rows.Where(r => r.NeedLineId is not { } line || !hidden.Contains(line))
+                          select new { a.Id, LendingId = l.Id, l.Number, a.OriginalName, a.CreatedAtUtc, l.PurposeIsSensitive }).ToListAsync(ct);
+        // LR-FIX-2 (D15): a pledge of a lending with a health purpose carries that purpose - left out without Health.
+        bool health = LendingPurpose.CanSeeHealth(currentUser);
+        return [.. rows.Where(r => health || !r.PurposeIsSensitive)
             .Select(r => new FamilyPledge(r.Id, r.LendingId, r.Number, r.OriginalName, r.CreatedAtUtc))];
     }
 #pragma warning restore AMS0002
@@ -201,8 +201,8 @@ internal sealed class LendingDirectory(
                        join l in db.Lendings on x.OwnerId equals l.Id
                        where x.Id == attachmentId && x.OwnerType == AttachmentOwnerType.Lending && x.Kind == AttachmentKind.Pledge && x.IsActive
                            && familyIds.Contains(l.FamilyId)
-                       select new { x.RelativePath, x.ContentType, x.OriginalName, l.NeedLineId }).FirstOrDefaultAsync(ct);
-        if (a is not null && (await LendingPurpose.HiddenLinesAsync(needLines, currentUser, [a.NeedLineId], ct)).Count > 0)
+                       select new { x.RelativePath, x.ContentType, x.OriginalName, l.PurposeIsSensitive }).FirstOrDefaultAsync(ct);
+        if (a is not null && a.PurposeIsSensitive && !LendingPurpose.CanSeeHealth(currentUser))
         {
             return null; // LR-FIX-2 (D15)
         }
@@ -254,13 +254,6 @@ internal sealed class LendingDirectory(
                 where i.HandedOverAtUtc != null && i.ClosedAtUtc == null && l.BeneficiaryId != null && memberIds.Contains(l.BeneficiaryId.Value)
                 group i by l.BeneficiaryId!.Value into g
                 select new { g.Key, N = g.Count() }).ToListAsync(ct)).ToDictionary(x => x.Key, x => x.N);
-#pragma warning restore AMS0002
-
-#pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
-    public async Task<IReadOnlyList<NeedLineLendingLink>> GetNeedLineLinksAsync(IReadOnlyCollection<Guid> needLineIds, CancellationToken ct = default) =>
-        [.. (await db.Lendings.Where(l => l.NeedLineId != null && needLineIds.Contains(l.NeedLineId.Value) && l.Status != LendingStatus.Cancelled && l.Status != LendingStatus.Draft)
-            .OrderBy(l => l.LentOn).Select(l => new { NeedLineId = l.NeedLineId!.Value, l.Id, l.Number, l.LentOn, l.Status, l.ActualEndDate }).ToListAsync(ct))
-            .Select(x => new NeedLineLendingLink(x.NeedLineId, x.Id, x.Number, x.LentOn, x.Status.ToString(), LendingLabels.Ar(x.Status), x.ActualEndDate))];
 #pragma warning restore AMS0002
 
 #pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc

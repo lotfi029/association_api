@@ -49,7 +49,7 @@ internal sealed class UploadNeedDocumentHandler(
         }
 
         bool health = currentUser.HasHealth();
-        Result<Need> loaded = await NeedWrites.LoadNeedAsync(db, command.NeedId, health, ct);
+        Result<Need> loaded = await Needs.NeedLoad.ForWriteAsync(db, command.NeedId, health, ct);
         if (loaded.IsFailure)
         {
             return Result.Failure<Guid>(loaded.Error);
@@ -61,11 +61,6 @@ internal sealed class UploadNeedDocumentHandler(
             return Result.Failure<Guid>(CaseDataErrors.DocumentTypeNotFound);
         }
 
-        if (command.NeedLineId is Guid lineId && !await db.NeedLines.AnyAsync(l => l.Id == lineId && l.NeedId == need.Id, ct))
-        {
-            return Result.Failure<Guid>(CaseDataErrors.NeedLineNotFound);
-        }
-
         await AdvisoryLock.AcquireXactAsync(db, [AttachmentLock.KeyFor(need.FamilyId)], ct);
         if (await db.Attachments.CountAsync(a => a.FamilyId == need.FamilyId, ct) >= Attachment.MaxPerFamily)
         {
@@ -73,7 +68,7 @@ internal sealed class UploadNeedDocumentHandler(
         }
 
         string title = string.IsNullOrWhiteSpace(command.Title)
-            ? $"{need.NeedNumber} — {await db.DocumentTypes.Where(t => t.Id == command.DocumentTypeId).Select(t => t.NameAr).FirstAsync(ct)}"
+            ? $"{need.Number} — {await db.DocumentTypes.Where(t => t.Id == command.DocumentTypeId).Select(t => t.NameAr).FirstAsync(ct)}"
             : command.Title.Trim();
         PendingFileWrite pending = await fileStorage.WriteTempAsync("Beneficiaries", "Beneficiary", need.FamilyId, extension, command.Content, ct);
         Result<Attachment> created = Attachment.Create(
@@ -89,7 +84,7 @@ internal sealed class UploadNeedDocumentHandler(
         Attachment attachment = created.Value!;
         attachment.AboutBeneficiary(need.BeneficiaryId); // ERD rule 14: stored with the need's family AND person
         db.Attachments.Add(attachment);
-        Result<NeedDocument> document = NeedDocument.Create(need.Id, command.NeedLineId, attachment.Id, command.DocumentTypeId, command.DocumentDate, command.Note);
+        Result<NeedDocument> document = NeedDocument.Create(need.Id, attachment.Id, command.DocumentTypeId, command.DocumentDate, command.Note);
         if (document.IsFailure)
         {
             return Result.Failure<Guid>(document.Error);
@@ -117,7 +112,7 @@ internal sealed class DeleteNeedDocumentHandler(BeneficiariesDbContext db, ICurr
 {
     public async Task<Result<string>> HandleAsync(DeleteNeedDocumentCommand command, CancellationToken ct = default)
     {
-        Result<Need> loaded = await NeedWrites.LoadNeedAsync(db, command.NeedId, currentUser.HasHealth(), ct);
+        Result<Need> loaded = await Needs.NeedLoad.ForWriteAsync(db, command.NeedId, currentUser.HasHealth(), ct);
         if (loaded.IsFailure)
         {
             return Result.Failure<string>(loaded.Error);

@@ -902,7 +902,7 @@ internal sealed class GetSpnSponsorshipsHandler(BeneficiariesDbContext db, IFund
 }
 
 internal sealed class GetSpnSponsorshipHandler(
-    BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, INeedLineDirectory needLines, ICurrentUser currentUser,
+    BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, ICurrentUser currentUser,
     TimeProvider timeProvider)
     : IQueryHandler<GetSpnSponsorshipQuery, SpnSponsorshipDetail>
 {
@@ -928,7 +928,7 @@ internal sealed class GetSpnSponsorshipHandler(
             .OrderBy(a => a.Status).ThenByDescending(a => a.FromDate).ThenBy(a => a.Id).ToListAsync(ct);
         var needsOf = assignments.Where(a => a.Status == AssignmentStatus.Active && a.MemberId is not null)
             .GroupBy(a => a.MemberId!.Value).ToDictionary(g => g.Key, g => g.Count());
-        List<SpnAssignmentItem> assignmentItems = await SpnReads.AssignmentsAsync(db, suppliers, needLines, currentUser, assignments, today, ct);
+        List<SpnAssignmentItem> assignmentItems = await SpnReads.AssignmentsAsync(db, suppliers, currentUser, assignments, today, ct);
         List<SpnEventItem> events = await db.SpnEvents.AsNoTracking().Where(e => e.SponsorshipId == sponsorship.Id)
             .OrderByDescending(e => e.AtUtc).ThenByDescending(e => e.Id).Take(200).Select(e => SpnReads.Event(e)).ToListAsync(ct);
 

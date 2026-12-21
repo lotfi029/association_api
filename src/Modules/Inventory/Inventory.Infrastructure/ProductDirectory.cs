@@ -34,5 +34,6 @@ internal sealed class ProductDirectory(InventoryDbContext db) : IProductDirector
         from p in products
         join u in db.UnitsOfMeasure on p.StockUomId equals u.Id
         select new ProductRef(
-            p.Id, p.Code, p.NameAr, p.IsActive, u.Id, u.NameAr, u.AllowsFractions, true, p.IsTemplate, p.VariantOfId, p.StockUomId);
+            p.Id, p.Code, p.NameAr, p.IsActive, u.Id, u.NameAr, u.AllowsFractions, true, p.IsTemplate, p.VariantOfId, p.StockUomId,
+            p.IsLendable); // NWF (D2): the need's kind - Lending for a lendable item, else Issue
 }

@@ -75,7 +75,7 @@ internal sealed class GetSpnOrdersValidator : AbstractValidator<GetSpnOrdersQuer
 /// <summary>The due list (computed on read): funding is decided fund-wide (<see cref="SpnDisbursement"/>), then narrowed to the
 /// sponsorship / kind / date filters. Due on or before today only.</summary>
 internal sealed class GetSpnDueHandler(
-    BeneficiariesDbContext db, ISupplierDirectory suppliers, INeedLineDirectory needLines, ICurrentUser currentUser, TimeProvider timeProvider)
+    BeneficiariesDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider)
     : IQueryHandler<GetSpnDueQuery, SpnDueList>
 {
     public async Task<Result<SpnDueList>> HandleAsync(GetSpnDueQuery query, CancellationToken ct)
@@ -121,7 +121,7 @@ internal sealed class GetSpnDueHandler(
         List<SpnDueFunded> rows = [.. picked];
         int total = rows.Count;
         List<SpnDueFunded> shown = [.. rows.Take(SpnDisbursement.MaxRows)];
-        List<SpnDueRow> mapped = await SpnOrderReads.DueRowsAsync(db, suppliers, needLines, currentUser, shown, ct);
+        List<SpnDueRow> mapped = await SpnOrderReads.DueRowsAsync(db, suppliers, currentUser, shown, ct);
         return new SpnDueList(
             to, total, rows.Where(r => r.Kind == OrderKind.Cash && !r.IsHeld).Sum(r => r.Due.Amount),
             rows.Where(r => r.IsHeld).Sum(r => r.Due.Amount), mapped);
@@ -632,7 +632,7 @@ internal sealed class GetSpnOrdersHandler(BeneficiariesDbContext db, IFundDirect
 
 internal sealed class GetSpnOrderHandler(
     BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, IProductDirectory products, IWarehouseDirectory warehouses,
-    IProgramIssueReader issues, INeedLineDirectory needLines, ICurrentUser currentUser, IPartyBalanceReader partyBalances)
+    IProgramIssueReader issues, ICurrentUser currentUser, IPartyBalanceReader partyBalances)
     : IQueryHandler<GetSpnOrderQuery, SpnOrderDetail>
 {
     public async Task<Result<SpnOrderDetail>> HandleAsync(GetSpnOrderQuery query, CancellationToken ct)
@@ -649,7 +649,7 @@ internal sealed class GetSpnOrderHandler(
         Guid[] needIds = [.. lines.Select(l => l.NeedId).Distinct()];
         Dictionary<Guid, SpnNeedRef> needs = await db.SponsorNeeds.AsNoTracking().Where(n => needIds.Contains(n.Id))
             .Select(n => new SpnNeedRef(n.Id, n.Number, n.TitleAr)).ToDictionaryAsync(n => n.Id, ct);
-        HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(db, needLines, currentUser, needIds, ct);
+        HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(db, currentUser, needIds, ct);
         SpnRecipientNames recipients = await SpnRecipientNames.LoadAsync(db, suppliers, lines.Select(l => (l.FamilyId, l.RecipientSupplierId)), ct);
         Dictionary<Guid, string> people = await SpnOrderReads.PeopleAsync(db, lines.Select(l => l.BeneficiaryId), ct);
         Dictionary<Guid, string> members = await SpnOrderReads.MemberNamesAsync(db, suppliers, lines.Select(l => l.MemberId), ct);
@@ -740,7 +740,7 @@ internal static class SpnOrderReads
     }
 
     public static async Task<List<SpnDueRow>> DueRowsAsync(
-        BeneficiariesDbContext db, ISupplierDirectory suppliers, INeedLineDirectory needLines, ICurrentUser currentUser,
+        BeneficiariesDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser,
         IReadOnlyList<SpnDueFunded> rows, CancellationToken ct)
     {
         if (rows.Count == 0)
@@ -754,7 +754,7 @@ internal static class SpnOrderReads
         SpnRecipientNames recipients = await SpnRecipientNames.LoadAsync(db, suppliers, rows.Select(r => (r.Due.FamilyId, r.Due.RecipientSupplierId)), ct);
         Dictionary<Guid, string> people = await PeopleAsync(db, rows.Select(r => r.Due.BeneficiaryId), ct);
         Dictionary<Guid, string> members = await MemberNamesAsync(db, suppliers, rows.Select(r => r.Due.MemberId), ct);
-        HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(db, needLines, currentUser, rows.Select(r => r.Due.NeedId!.Value), ct);
+        HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(db, currentUser, rows.Select(r => r.Due.NeedId!.Value), ct);
         return [.. rows.Select(r =>
         {
             SpnDue d = r.Due;

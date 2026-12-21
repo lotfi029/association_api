@@ -60,13 +60,13 @@ internal sealed class UpdateSpnNeedValidator : AbstractValidator<UpdateSpnNeedCo
 }
 
 internal sealed record SpnNeedFields(
-    Guid? BeneficiaryId, Guid? NeedLineId, string TitleAr, SponsorNeedKind Kind, SponsorNeedNature Nature, Guid? DurationTypeId,
+    Guid? BeneficiaryId, string TitleAr, SponsorNeedKind Kind, SponsorNeedNature Nature, Guid? DurationTypeId,
     DateOnly DueDate, DateOnly? EndDate, Guid? ItemId, Guid? WarehouseId, PriceSource PriceSource, string? Notes);
 
-/// <summary>SPN: the checks a need's fields pass at create and edit (recipient, person, need line, duration, item). The
-/// recipient is a family or (SPN-R) a sponsor; a sponsor need has no person and no need line.</summary>
+/// <summary>SPN: the checks a need's fields pass at create and edit (recipient, person, duration, item). The
+/// recipient is a family or (SPN-R) a sponsor; a sponsor need has no person.</summary>
 internal sealed class SpnNeedChecks(
-    BeneficiariesDbContext db, IFamilyDirectory families, INeedLineDirectory needLines, ICurrentUser currentUser, IProductDirectory products,
+    BeneficiariesDbContext db, IFamilyDirectory families, IProductDirectory products,
     ISupplierDirectory suppliers)
 {
     /// <param name="recipientIsNew">True at create: a sponsor recipient must be active then; a draft edit keeps an inactive one (A3).</param>
@@ -80,7 +80,7 @@ internal sealed class SpnNeedChecks(
 
         if (recipientSupplierId is { } supplierId)
         {
-            if (input.BeneficiaryId is not null || input.NeedLineId is not null)
+            if (input.BeneficiaryId is not null)
             {
                 return SponsorErrors.SponsorRecipientNoPerson;
             }
@@ -109,11 +109,6 @@ internal sealed class SpnNeedChecks(
                 && await BeneficiaryLinkGuard.CheckAsync(db, families, person, family, ct) != BeneficiaryLinkState.Ok)
             {
                 return SponsorErrors.BeneficiaryNotInFamily;
-            }
-
-            if (input.NeedLineId is { } line && await needLines.CheckAsync(line, family, currentUser.HasHealth(), ct) != NeedLineCheck.Ok)
-            {
-                return SponsorErrors.NeedLineNotFound;
             }
         }
 
@@ -154,7 +149,7 @@ internal sealed class SpnNeedChecks(
         }
 
         return new SpnNeedFields(
-            input.BeneficiaryId, input.NeedLineId, input.TitleAr, kind, nature, kind == SponsorNeedKind.Repeating ? input.DurationTypeId : null,
+            input.BeneficiaryId, input.TitleAr, kind, nature, kind == SponsorNeedKind.Repeating ? input.DurationTypeId : null,
             input.DueDate, input.EndDate, nature == SponsorNeedNature.Goods ? input.ItemId : null,
             nature == SponsorNeedNature.Goods ? input.WarehouseId : null, priceSource, input.Notes);
     }
@@ -163,12 +158,12 @@ internal sealed class SpnNeedChecks(
 // ---------- commands ----------
 
 internal sealed class CreateSpnNeedHandler(
-    BeneficiariesDbContext db, IFamilyDirectory families, INeedLineDirectory needLines, ICurrentUser currentUser, IProductDirectory products,
+    BeneficiariesDbContext db, IFamilyDirectory families, ICurrentUser currentUser, IProductDirectory products,
     IStockAvailabilityReader stock, ISupplierDirectory suppliers, TimeProvider timeProvider) : ICommandHandler<CreateSpnNeedCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateSpnNeedCommand command, CancellationToken ct)
     {
-        Result<SpnNeedFields> fields = await new SpnNeedChecks(db, families, needLines, currentUser, products, suppliers)
+        Result<SpnNeedFields> fields = await new SpnNeedChecks(db, families, products, suppliers)
             .CheckAsync(command.FamilyId, command.RecipientSupplierId, command.Need, true, ct);
         if (fields.IsFailure)
         {
@@ -180,7 +175,7 @@ internal sealed class CreateSpnNeedHandler(
         SpnNeedFields f = fields.Value!;
         string number = await DocumentNumbering.NextAsync(db, "spn", SponsorNeed.NumberSequence, SponsorNeed.NumberPrefix, 6, ct);
         Result<SponsorNeed> created = SponsorNeed.Create(
-            number, command.FamilyId, command.RecipientSupplierId, f.BeneficiaryId, f.NeedLineId, f.TitleAr, f.Kind, f.Nature, f.DurationTypeId, f.DueDate, f.EndDate,
+            number, command.FamilyId, command.RecipientSupplierId, f.BeneficiaryId, f.TitleAr, f.Kind, f.Nature, f.DurationTypeId, f.DueDate, f.EndDate,
             f.ItemId, f.WarehouseId, f.PriceSource, f.Notes, employee).AddTo(db.SponsorNeeds);
         if (created.IsFailure)
         {
@@ -211,7 +206,7 @@ internal sealed class CreateSpnNeedHandler(
 }
 
 internal sealed class UpdateSpnNeedHandler(
-    BeneficiariesDbContext db, IFamilyDirectory families, INeedLineDirectory needLines, ICurrentUser currentUser, IProductDirectory products,
+    BeneficiariesDbContext db, IFamilyDirectory families, ICurrentUser currentUser, IProductDirectory products,
     IStockAvailabilityReader stock, ISupplierDirectory suppliers, TimeProvider timeProvider) : ICommandHandler<UpdateSpnNeedCommand>
 {
     private const string ReplacedNote = "استُبدل في المسودة";
@@ -230,7 +225,7 @@ internal sealed class UpdateSpnNeedHandler(
             return SponsorErrors.NeedNotDraft;
         }
 
-        Result<SpnNeedFields> fields = await new SpnNeedChecks(db, families, needLines, currentUser, products, suppliers)
+        Result<SpnNeedFields> fields = await new SpnNeedChecks(db, families, products, suppliers)
             .CheckAsync(need.FamilyId, need.RecipientSupplierId, command.Need, false, ct);
         if (fields.IsFailure)
         {
@@ -240,7 +235,7 @@ internal sealed class UpdateSpnNeedHandler(
         SpnNeedFields f = fields.Value!;
         bool shapeChanged = need.Nature != f.Nature || need.ItemId != f.ItemId || need.WarehouseId != f.WarehouseId || need.PriceSource != f.PriceSource;
         Result updated = need.Update(
-            f.BeneficiaryId, f.NeedLineId, f.TitleAr, f.Kind, f.Nature, f.DurationTypeId, f.DueDate, f.EndDate, f.ItemId, f.WarehouseId,
+            f.BeneficiaryId, f.TitleAr, f.Kind, f.Nature, f.DurationTypeId, f.DueDate, f.EndDate, f.ItemId, f.WarehouseId,
             f.PriceSource, f.Notes);
         if (updated.IsFailure)
         {
@@ -529,7 +524,7 @@ internal sealed class GetSpnNeedsValidator : AbstractValidator<GetSpnNeedsQuery>
 }
 
 internal sealed class GetSpnNeedsHandler(
-    BeneficiariesDbContext db, ISupplierDirectory suppliers, INeedLineDirectory needLines, ICurrentUser currentUser, TimeProvider timeProvider)
+    BeneficiariesDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider)
     : IQueryHandler<GetSpnNeedsQuery, IReadOnlyList<SpnNeedSummary>>
 {
     public async Task<Result<IReadOnlyList<SpnNeedSummary>>> HandleAsync(GetSpnNeedsQuery query, CancellationToken ct)
@@ -567,23 +562,23 @@ internal sealed class GetSpnNeedsHandler(
 
         if (LikePattern.Contains(query.Search) is { } like)
         {
-            // Without Members.Health a title tied to a need line is never matched (it may be a medical line's - fail closed).
+            // Without Members.Health a hidden title is never matched (F4: a search must not confirm it).
             bool health = currentUser.HasHealth();
             needs = needs.Where(n => EF.Functions.ILike(n.Number, like, LikePattern.EscapeChar)
-                || (health || n.NeedLineId == null) && EF.Functions.ILike(n.TitleAr, like, LikePattern.EscapeChar)
+                || (health || !db.LegacySensitiveIds.Any(l => l.Id == n.Id)) && EF.Functions.ILike(n.TitleAr, like, LikePattern.EscapeChar)
                 || db.Families.Any(f => f.Id == n.FamilyId
                     && (EF.Functions.ILike(f.FamilyNumber, like, LikePattern.EscapeChar) || EF.Functions.ILike(f.NameAr, like, LikePattern.EscapeChar))));
         }
 
         PagedList<SponsorNeed> page = await needs.OrderByDescending(n => n.CreatedAtUtc).ThenByDescending(n => n.Id)
             .ToPagedListAsync(query.Page, query.PageSize, ct);
-        List<SpnNeedSummary> rows = await SpnReads.NeedSummariesAsync(db, suppliers, needLines, currentUser, page, OrganizationCalendar.Today(timeProvider), ct);
+        List<SpnNeedSummary> rows = await SpnReads.NeedSummariesAsync(db, suppliers, currentUser, page, OrganizationCalendar.Today(timeProvider), ct);
         return new PagedList<SpnNeedSummary>(rows, page.TotalCount);
     }
 }
 
 internal sealed class GetSpnNeedHandler(
-    BeneficiariesDbContext db, INeedLineDirectory needLines, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider)
+    BeneficiariesDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider)
     : IQueryHandler<GetSpnNeedQuery, SpnNeedDetail>
 {
     public async Task<Result<SpnNeedDetail>> HandleAsync(GetSpnNeedQuery query, CancellationToken ct)
@@ -595,7 +590,7 @@ internal sealed class GetSpnNeedHandler(
         }
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        SpnNeedSummary summary = (await SpnReads.NeedSummariesAsync(db, suppliers, needLines, currentUser, [need], today, ct))[0];
+        SpnNeedSummary summary = (await SpnReads.NeedSummariesAsync(db, suppliers, currentUser, [need], today, ct))[0];
         List<NeedCost> costs = await db.NeedCosts.AsNoTracking().Where(c => c.NeedId == need.Id)
             .OrderBy(c => c.EffectiveFrom).ThenBy(c => c.ProposedAtUtc).ThenBy(c => c.Id).ToListAsync(ct);
         List<NeedAssignment> assignments = await db.NeedAssignments.AsNoTracking().Where(a => a.NeedId == need.Id)
@@ -609,15 +604,15 @@ internal sealed class GetSpnNeedHandler(
             && currentUser.HasPermission(BeneficiariesPermissions.Sponsorships.Manage);
         bool hidden = summary.TitleAr == SpnReads.HiddenTitle && need.TitleAr != SpnReads.HiddenTitle;
         return new SpnNeedDetail(
-            summary, need.NeedLineId, need.PriceSource.ToString(), hidden ? null : need.Notes, need.CreatedBy, need.SubmittedBy, need.ApprovedBy,
+            summary, need.PriceSource.ToString(), hidden ? null : need.Notes, need.CreatedBy, need.SubmittedBy, need.ApprovedBy,
             need.ApprovedAtUtc, need.EndReason, need.EndedOn, [.. costs.Select(SpnReads.Cost)],
-            await SpnReads.AssignmentsAsync(db, suppliers, needLines, currentUser, assignments, today, ct), [.. events.Select(SpnReads.Event)],
+            await SpnReads.AssignmentsAsync(db, suppliers, currentUser, assignments, today, ct), [.. events.Select(SpnReads.Event)],
             canActivate);
     }
 }
 
 internal sealed class GetSpnPendingHandler(
-    BeneficiariesDbContext db, ISupplierDirectory suppliers, INeedLineDirectory needLines, ICurrentUser currentUser)
+    BeneficiariesDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser)
     : IQueryHandler<GetSpnPendingQuery, IReadOnlyList<SpnPendingItem>>
 {
     public async Task<Result<IReadOnlyList<SpnPendingItem>>> HandleAsync(GetSpnPendingQuery query, CancellationToken ct)
@@ -635,7 +630,7 @@ internal sealed class GetSpnPendingHandler(
         Guid[] submittedIds = [.. submitted.Select(n => n.Id)];
         ILookup<Guid, NeedCost> submittedCosts = (await db.NeedCosts.AsNoTracking()
             .Where(c => submittedIds.Contains(c.NeedId) && c.Status == ChangeStatus.Proposed && c.Kind == NeedCostKind.Cost).ToListAsync(ct)).ToLookup(c => c.NeedId);
-        HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(needLines, currentUser, all, ct);
+        HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(db, currentUser, all.Select(n => n.Id), ct);
         bool approver = currentUser.HasPermission(BeneficiariesPermissions.Sponsorships.Manage);
         string Title(SponsorNeed n) => hidden.Contains(n.Id) ? SpnReads.HiddenTitle : n.TitleAr;
 

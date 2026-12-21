@@ -1,4 +1,5 @@
 using Beneficiaries.Contracts;
+using Beneficiaries.Contracts.Needs;
 using Beneficiaries.Domain;
 using Beneficiaries.Domain.CaseData;
 using Beneficiaries.Domain.Errors;
@@ -38,7 +39,8 @@ internal sealed class DeleteFamilyValidator : AbstractValidator<DeleteFamilyComm
 /// </list>
 /// The audit rows already written about the beneficiary stay (history). Returns the attachments' stored paths.
 /// </summary>
-internal sealed class DeleteFamilyHandler(BeneficiariesDbContext db, IEnumerable<IFamilyUsageProbe> probes)
+internal sealed class DeleteFamilyHandler(
+    BeneficiariesDbContext db, IEnumerable<IFamilyUsageProbe> probes, IEnumerable<INeedUsageProbe> needProbes)
     : ICommandHandler<DeleteFamilyCommand, IReadOnlyList<string>>
 {
     public async Task<Result<IReadOnlyList<string>>> HandleAsync(DeleteFamilyCommand command, CancellationToken ct = default)
@@ -73,6 +75,19 @@ internal sealed class DeleteFamilyHandler(BeneficiariesDbContext db, IEnumerable
             used.Add(new FamilyUsage("المستفيدون", "دمج أسر", merges));
         }
 
+        // NWF (D13): a need that another module's document points at keeps the family - delete or cancel that document first.
+        Guid[] familyNeedIds = await db.Needs.Where(n => n.FamilyId == command.Id).Select(n => n.Id).ToArrayAsync(ct);
+        int linkedNeeds = 0;
+        foreach (INeedUsageProbe probe in needProbes)
+        {
+            linkedNeeds += familyNeedIds.Length == 0 ? 0 : (await probe.GetAsync(familyNeedIds, ct)).Count(u => u.Numbers.Count > 0);
+        }
+
+        if (linkedNeeds > 0)
+        {
+            used.Add(new FamilyUsage("المستفيدون", "احتياجات لها مستندات", linkedNeeds));
+        }
+
         if (used.Count > 0)
         {
             // BS-A8 (M3): «كفالات: 2 (منها 1 ملغاة)» - the cancelled share is shown, and still blocks.
@@ -91,12 +106,11 @@ internal sealed class DeleteFamilyHandler(BeneficiariesDbContext db, IEnumerable
         List<Beneficiary> members = await db.Beneficiaries.Where(m => m.FamilyId == command.Id).OrderBy(m => m.BeneficiaryNumber).ToListAsync(ct);
         int eventCount = await db.FamilyEvents.CountAsync(e => e.FamilyId == command.Id, ct);
 
-        // FC-FIX-2 (R-H1, ERD rule 16): the case study goes with the family - needs, their lines and documents, the income
+        // FC-FIX-2 (R-H1, ERD rule 16): the case study goes with the family - needs and their documents, the income
         // and expense lines, housing and research. Tracked deletes (each writes its own audit row) loaded BEFORE the
         // people: the person foreign keys are RESTRICT, and EF orders the tracked deletes dependents-first.
-        List<Need> needs = await db.Needs.Where(n => n.FamilyId == command.Id).OrderBy(n => n.NeedNumber).ToListAsync(ct);
+        List<Need> needs = await db.Needs.Where(n => n.FamilyId == command.Id).OrderBy(n => n.Number).ToListAsync(ct);
         Guid[] needIds = [.. needs.Select(n => n.Id)];
-        List<NeedLine> needLines = needIds.Length == 0 ? [] : await db.NeedLines.Where(l => needIds.Contains(l.NeedId)).ToListAsync(ct);
         List<NeedDocument> needDocuments = needIds.Length == 0 ? [] : await db.NeedDocuments.Where(d => needIds.Contains(d.NeedId)).ToListAsync(ct);
         List<FamilyIncome> incomes = await db.FamilyIncomes.Where(m => m.FamilyId == command.Id).ToListAsync(ct);
         List<FamilyExpense> expenses = await db.FamilyExpenses.Where(m => m.FamilyId == command.Id).ToListAsync(ct);
@@ -127,8 +141,7 @@ internal sealed class DeleteFamilyHandler(BeneficiariesDbContext db, IEnumerable
             // FC-FIX-2 (R-H1): the case study that goes with it (counts and need numbers; each row has its own Delete audit row).
             caseStudy = new
             {
-                needs = needs.Select(n => n.NeedNumber).ToList(),
-                needLines = needLines.Count,
+                needs = needs.Select(n => n.Number).ToList(),
                 needDocuments = needDocuments.Count,
                 incomeLines = incomes.Count,
                 expenseLines = expenses.Count,
@@ -141,7 +154,6 @@ internal sealed class DeleteFamilyHandler(BeneficiariesDbContext db, IEnumerable
         db.NeedDocuments.RemoveRange(needDocuments);
         db.FamilyIncomes.RemoveRange(incomes);
         db.FamilyExpenses.RemoveRange(expenses);
-        db.NeedLines.RemoveRange(needLines);
         db.Needs.RemoveRange(needs);
         if (housing is not null)
         {

@@ -8,32 +8,15 @@ using Suppliers.Contracts;
 namespace Beneficiaries.Application.Features.Spn;
 
 /// <summary>SPN: the set-based builders every read shares - need summaries and assignment rows. A fixed number of queries
-/// whatever the row count; a need tied to a medical need line shows «احتياج مخفي» without Members.Health (fail closed).</summary>
+/// whatever the row count; a need that was tied to a medical need line shows «احتياج مخفي» without Members.Health (fail closed).</summary>
 internal static class SpnReads
 {
     public const string HiddenTitle = "احتياج مخفي";
 
+    /// <summary>NWF (F4, Q2): the link to the case need line is gone, so the migration kept the ids of the sponsorship needs it
+    /// hid (medical, or a line it could not find) in <c>LegacySensitiveIds</c>. Empty with Members.Health. One query.</summary>
     public static async Task<HashSet<Guid>> HiddenNeedIdsAsync(
-        INeedLineDirectory needLines, ICurrentUser currentUser, IReadOnlyCollection<SponsorNeed> needs, CancellationToken ct)
-    {
-        if (currentUser.HasHealth())
-        {
-            return [];
-        }
-
-        var lineOf = needs.Where(n => n.NeedLineId is not null).ToDictionary(n => n.Id, n => n.NeedLineId!.Value);
-        if (lineOf.Count == 0)
-        {
-            return [];
-        }
-
-        var lines = (await needLines.GetAsync([.. lineOf.Values.Distinct()], true, ct)).ToDictionary(l => l.Id);
-        return [.. lineOf.Where(p => !lines.TryGetValue(p.Value, out NeedLineRef? line) || line.IsSensitive).Select(p => p.Key)];
-    }
-
-    /// <summary>The hidden set for need ids (loads the needs first - two queries at most).</summary>
-    public static async Task<HashSet<Guid>> HiddenNeedIdsAsync(
-        BeneficiariesDbContext db, INeedLineDirectory needLines, ICurrentUser currentUser, IEnumerable<Guid> needIds, CancellationToken ct)
+        BeneficiariesDbContext db, ICurrentUser currentUser, IEnumerable<Guid> needIds, CancellationToken ct)
     {
         if (currentUser.HasHealth())
         {
@@ -41,17 +24,11 @@ internal static class SpnReads
         }
 
         Guid[] ids = [.. needIds.Distinct()];
-        if (ids.Length == 0)
-        {
-            return [];
-        }
-
-        List<SponsorNeed> needs = await db.SponsorNeeds.AsNoTracking().Where(n => ids.Contains(n.Id) && n.NeedLineId != null).ToListAsync(ct);
-        return await HiddenNeedIdsAsync(needLines, currentUser, needs, ct);
+        return ids.Length == 0 ? [] : [.. await SensitiveNeeds.LegacyIds(db).Where(id => ids.Contains(id)).ToListAsync(ct)];
     }
 
     public static async Task<List<SpnNeedSummary>> NeedSummariesAsync(
-        BeneficiariesDbContext db, ISupplierDirectory suppliers, INeedLineDirectory needLines, ICurrentUser currentUser, IReadOnlyList<SponsorNeed> needs, DateOnly today,
+        BeneficiariesDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser, IReadOnlyList<SponsorNeed> needs, DateOnly today,
         CancellationToken ct)
     {
         if (needs.Count == 0)
@@ -73,7 +50,7 @@ internal static class SpnReads
             where ids.Contains(a.NeedId) && a.Status == AssignmentStatus.Active
             select new { a.NeedId, s.Id, s.Number, s.NameAr }).ToListAsync(ct);
         var assignedOf = assigned.GroupBy(a => a.NeedId).ToDictionary(g => g.Key, g => g.First());
-        HashSet<Guid> hidden = await HiddenNeedIdsAsync(needLines, currentUser, needs, ct);
+        HashSet<Guid> hidden = await HiddenNeedIdsAsync(db, currentUser, ids, ct);
 
         return [.. needs.Select(n =>
         {
@@ -92,7 +69,7 @@ internal static class SpnReads
     }
 
     public static async Task<List<SpnAssignmentItem>> AssignmentsAsync(
-        BeneficiariesDbContext db, ISupplierDirectory suppliers, INeedLineDirectory needLines, ICurrentUser currentUser,
+        BeneficiariesDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser,
         IReadOnlyList<NeedAssignment> rows, DateOnly today, CancellationToken ct)
     {
         if (rows.Count == 0)
@@ -116,7 +93,7 @@ internal static class SpnReads
             .Select(m => new { m.Id, m.SupplierId }).ToDictionaryAsync(m => m.Id, m => m.SupplierId, ct);
         var supplierNames = (await suppliers.GetAsync([.. members.Values.Distinct()], ct)).ToDictionary(s => s.Id, s => s.NameAr);
         ILookup<Guid, NeedCost> costs = (await db.NeedCosts.AsNoTracking().Where(c => needIds.Contains(c.NeedId)).ToListAsync(ct)).ToLookup(c => c.NeedId);
-        HashSet<Guid> hidden = await HiddenNeedIdsAsync(needLines, currentUser, needs, ct);
+        HashSet<Guid> hidden = await HiddenNeedIdsAsync(db, currentUser, needIds, ct);
 
         return [.. rows.Select(a =>
         {
