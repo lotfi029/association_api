@@ -570,13 +570,15 @@ export default async function nwf(f) {
   await s.proof('25', 'a need moved with its person is edited under the new family; one moved while the edit waited is 409 Need.Moved', async () => {
     const fam = await makeFamily('نقل', [['ابن', 'Son', 'Male']]);
     const son = fam.by('Son');
-    const n = await issueNeed(fam.id, stocked, { beneficiaryId: son.id });
+    // A person's need (appliances are family-level only, Need.TargetFamilyOnly): a medical finance need, as in 7.
+    const personNeed = (amount) => ({ categoryId: leaf.medical, beneficiaryId: son.id, kind: 'Finance', amount, accountId: account, expenseCategoryId: expense });
+    const n = await create(fam.id, personNeed(50));
     const move = await api('POST', `/api/families/${fam.id}/members/move`, admin, {
       beneficiaryIds: [son.id], target: { existingFamilyId: null, newFamily: { nameAr: `KPROOF-NWF منقولة ${tag}`, caseTypeIds: [caseType], headMemberId: son.id } },
       relations: [], sourceNewHeadId: null, sourceRelations: null, reasonKind: 'Marriage', reasonText: 'KPROOF-NWF نقل' }, [200]);
     eq(sql1(`select "FamilyId" from ben."Needs" where "Id"='${n.id}'`), move.targetFamilyId, 'the Draft need moved with its person');
-    await api('PUT', `/api/needs/${n.id}`, admin, input({ categoryId: leaf.appliances, beneficiaryId: son.id, itemId: stocked, quantity: 3 }), [204]);
-    eq(sql1(`select "Quantity"::int || ' | ' || "FamilyId" from ben."Needs" where "Id"='${n.id}'`), `3 | ${move.targetFamilyId}`, 'edited under the new family');
+    await api('PUT', `/api/needs/${n.id}`, admin, input(personNeed(70)), [204]);
+    eq(sql1(`select "Amount"::int || ' | ' || "FamilyId" from ben."Needs" where "Id"='${n.id}'`), `70 | ${move.targetFamilyId}`, 'edited under the new family');
 
     const other = await makeFamily('نقل أثناء الانتظار');
     const m = await issueNeed(fam.id, stocked);
