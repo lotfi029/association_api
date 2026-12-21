@@ -43,6 +43,8 @@ REVOKE UPDATE, DELETE ON fin."ContactLog" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."MoneyLedger" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."PartyLedger" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."TransactionStatusHistory" FROM ams_app;
+-- NWF N3: which needs an expense paid for (history).
+REVOKE UPDATE, DELETE ON fin."TransactionNeeds" FROM ams_app;
 -- SPN: the sponsorship engine history («سجل»).
 REVOKE UPDATE, DELETE ON spn."Events" FROM ams_app;
 -- INV3-P3: inv."StockLedgerEntries" replaces the dropped inv."StockTransactions".

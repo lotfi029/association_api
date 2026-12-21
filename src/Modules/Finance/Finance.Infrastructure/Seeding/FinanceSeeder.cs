@@ -58,6 +58,9 @@ internal static class FinanceSeeder
             (TransactionCategory.SystemCodes.SettlePay, "سداد مستحقات", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Settlement),
             (TransactionCategory.SystemCodes.SettleCollect, "تحصيل مستحقات", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Settlement),
             (TransactionCategory.SystemCodes.WriteOff, "إعفاءات وديون معدومة", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
+
+            // NWF N3.
+            (TransactionCategory.SystemCodes.NeedAid, "مساعدات احتياجات الأسر", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
         ];
 
         foreach ((string code, string nameAr, CategoryDirection direction, CategoryAppliesTo appliesTo, bool isSystem, CategoryKind kind) in categories)

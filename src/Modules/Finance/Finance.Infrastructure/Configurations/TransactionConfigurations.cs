@@ -128,6 +128,20 @@ internal sealed class TransactionStatusHistoryConfiguration : IEntityTypeConfigu
     }
 }
 
+/// <summary>NWF N3 (03-schema): `fin.TransactionNeeds` - which needs an expense pays for; one row per (need, expense).</summary>
+internal sealed class TransactionNeedConfiguration : IEntityTypeConfiguration<TransactionNeed>
+{
+    public void Configure(EntityTypeBuilder<TransactionNeed> builder)
+    {
+        builder.ToTable("TransactionNeeds", t => t.HasCheckConstraint("CK_TransactionNeeds_Amount", "\"Amount\" > 0"));
+        builder.ConfigureEntityConventions();
+        builder.Property(n => n.Amount).HasPrecision(12, 2);
+        builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(n => n.TransactionId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(n => new { n.NeedId, n.TransactionId }).IsUnique();
+        builder.HasIndex(n => n.TransactionId);
+    }
+}
+
 /// <summary>The insert-only money ledger, <c>fin.MoneyLedger</c> - no <c>xmin</c> (nothing ever updates a row). REVOKE +
 /// row trigger + statement-level no-truncate trigger are raw SQL in <c>InitialFin</c>, the <c>InitialKit</c> shape.</summary>
 internal sealed class MoneyLedgerEntryConfiguration : IEntityTypeConfiguration<MoneyLedgerEntry>
