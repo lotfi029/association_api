@@ -1,5 +1,8 @@
 ﻿using Beneficiaries.Contracts;
+using Beneficiaries.Contracts.Events;
+using Beneficiaries.Contracts.Needs;
 using BuildingBlocks;
+using BuildingBlocks.Outbox;
 using BuildingBlocks.Persistence;
 using Finance.Application.Features.Entries;
 using Finance.Application.Features.Loans;
@@ -226,6 +229,8 @@ internal static class TransactionApproval
             }
         }
 
+        await StageNeedEventsAsync(db, doc, original, nowUtc, ct);
+
         if (settled is not null)
         {
             if (doc.Type == TransactionType.Reversal)
@@ -269,5 +274,37 @@ internal static class TransactionApproval
         }
 
         return Result.Success(doc);
+    }
+
+    /// <summary>NWF N3 (S1): the one place an expense made from needs tells Beneficiaries. A posted expense with
+    /// <c>TransactionNeeds</c> completes its needs; a posted reversal of one reverses them (under NOAPP the reversal is a Draft
+    /// until it posts here, so a cancelled Draft reversal changes nothing). The event names the ORIGINAL expense (the need
+    /// keeps that document); the reversal's number travels as <c>ReversalNumber</c>. Staged on this context's outbox, so it
+    /// commits with the posting.</summary>
+    private static async Task StageNeedEventsAsync(
+        FinanceDbContext db, FinancialTransaction doc, FinancialTransaction? original, DateTime nowUtc, CancellationToken ct)
+    {
+        FinancialTransaction expense = original ?? doc;
+        if (expense.Type != TransactionType.Expense)
+        {
+            return;
+        }
+
+        List<Guid> needIds = await db.TransactionNeeds.AsNoTracking()
+            .Where(n => n.TransactionId == expense.Id).OrderBy(n => n.NeedId).Select(n => n.NeedId).ToListAsync(ct);
+        if (needIds.Count == 0)
+        {
+            return;
+        }
+
+        if (original is null)
+        {
+            db.Outbox().Enqueue(new NeedDocumentCompleted(
+                Guid.CreateVersion7(), nowUtc, needIds, NeedDocTypes.Expense, doc.Id, doc.Number, doc.Date));
+            return;
+        }
+
+        db.Outbox().Enqueue(new NeedDocumentReversed(
+            Guid.CreateVersion7(), nowUtc, needIds, NeedDocTypes.Expense, original.Id, original.Number, doc.Number, doc.Date, doc.ReversalReason));
     }
 }

@@ -78,15 +78,20 @@ export default async function bs(f) {
     }
   });
 
-  await s.proof('A1.1', 'Needs routes are gone: /api/needs, /api/needs/{id}, /api/beneficiaries/{id}/needs, /api/inventory/reports/needs-fulfilment → 404', async () => {
+  await s.proof('A1.1', 'The old needs routes are gone: POST /api/needs, /api/needs/{id}/pause, /api/beneficiaries/{id}/needs, /api/inventory/reports/needs-fulfilment; GET /api/needs is the NWF board now', async () => {
     const any = '00000000-0000-0000-0000-000000000001';
-    for (const [m, path] of [['GET', '/api/needs'], ['POST', '/api/needs'], ['GET', `/api/needs/${any}`], ['PUT', `/api/needs/${any}/pause`],
-      ['GET', `/api/beneficiaries/${f.ids.beneficiary}/needs`], ['GET', '/api/inventory/reports/needs-fulfilment']]) {
+    // NWF N4 brought GET /api/needs and GET /api/needs/{id} back as the needs board (nwf 53-66 prove them). An unknown
+    // id answers 404 Need.NotFound; the old write routes stay gone (POST on the board path is 405, not a create).
+    for (const [m, path, want] of [['POST', '/api/needs', [404, 405]], ['GET', `/api/needs/${any}`, [404]], ['PUT', `/api/needs/${any}/pause`, [404, 405]],
+      ['GET', `/api/beneficiaries/${f.ids.beneficiary}/needs`, [410]], ['GET', '/api/inventory/reports/needs-fulfilment', [404]]]) {
       const r = await request(m, path, { token: admin, body: m === 'GET' ? undefined : {} });
       log(`bs A1.1: ${m} ${path} -> ${r.status}`);
       // FIX-B1: the whole /api/beneficiaries alias answers 410 Gone now (the needs path under it included).
-      eq(r.status, path.startsWith('/api/beneficiaries/') ? 410 : 404, `${m} ${path}`);
+      ok(want.includes(r.status), `${m} ${path}: got ${r.status}, expected ${want.join(' or ')}`);
     }
+    const board = await request('GET', '/api/needs?page=0&pageSize=1', { token: admin });
+    log(`bs A1.1: GET /api/needs -> ${board.status} (the NWF board)`);
+    eq(board.status, 200, 'GET /api/needs is the NWF board');
   });
 
   await s.proof('A1.2', 'A distribution with two lines of the same product confirms with no entitlement check (stock −7, both lines kept, no needId/entitlementOverrideReason in the read)', async () => {
@@ -114,7 +119,8 @@ export default async function bs(f) {
     eq(catalog.filter((p) => p.permission.startsWith('Inventory.Beneficiaries.') && !p.permission.startsWith('Inventory.Beneficiaries.Attachments.')
       && p.permission !== 'Inventory.Beneficiaries.Delete' && p.permission !== 'Inventory.Beneficiaries.Restructure'
       && p.permission !== 'Inventory.Beneficiaries.Export'
-      && !p.permission.startsWith('Inventory.Beneficiaries.Members.')).length, 4, 'Beneficiaries permissions'); // FAM-A2 added Restructure + Members.Health; FC A4 Export
+      && p.permission !== 'Inventory.Beneficiaries.Needs.Delete'
+      && !p.permission.startsWith('Inventory.Beneficiaries.Members.')).length, 4, 'Beneficiaries permissions'); // FAM-A2 added Restructure + Members.Health; FC A4 Export; NWF N1 Needs.Delete
     for (const p of REMOVED_PERMISSIONS) ok(!names.has(p), `${p} not in the catalog`);
     const list = REMOVED_PERMISSIONS.map((p) => `'${p}'`).join(',');
     const counts = sql1(`select (select count(*) from hr."AspNetRoleClaims" where "ClaimValue" in (${list})) || ' ' ||

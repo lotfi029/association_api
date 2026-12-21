@@ -78,7 +78,7 @@ public sealed record LendingDetail(
     LendingSummary Lending, string? ReceiverNationalId, Guid? PledgeAttachmentId, Guid CreatedByEmployeeId,
     Guid? HandedOverByEmployeeId, string? CancelReason, string? Notes, Guid? MergedFromFamilyId,
     IReadOnlyList<LendingItemDetail> Items, IReadOnlyList<PeriodChangeItem> PeriodChanges, IReadOnlyList<LendingReturnSummary> Returns,
-    IReadOnlyList<LendingAttachmentItem> Attachments);
+    IReadOnlyList<LendingAttachmentItem> Attachments, IReadOnlyList<Needs.DocumentNeedChip>? Needs = null);
 
 /// <summary><see cref="Due"/>: <c>overdue</c> | <c>dueSoon</c> | <c>openFollowUp</c>. From/To bound <c>LentOn</c>.</summary>
 public sealed record GetLendingsQuery(

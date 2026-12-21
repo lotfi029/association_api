@@ -115,7 +115,9 @@ internal sealed class GetDocumentsHandler(InventoryDbContext db, IWarehouseConte
 }
 
 /// <summary>One document of the route's type, visible from either of its warehouses (404 otherwise).</summary>
-internal sealed class GetDocumentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user) : IQueryHandler<GetDocumentQuery, DocumentDetail>
+internal sealed class GetDocumentHandler(
+    InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, Beneficiaries.Contracts.Needs.INeedDirectory needs)
+    : IQueryHandler<GetDocumentQuery, DocumentDetail>
 {
     public async Task<Result<DocumentDetail>> HandleAsync(GetDocumentQuery query, CancellationToken ct = default)
     {
@@ -197,7 +199,8 @@ internal sealed class GetDocumentHandler(InventoryDbContext db, IWarehouseContex
                 x.l.ValuationRate, x.l.Amount, x.l.SystemQty, x.l.CountedQty, x.l.CountedQty is { } c && x.l.SystemQty is { } sq ? c - sq : null,
                 x.l.ReceivedQty, x.l.ReceivedQty is { } r ? x.l.Qty - r : null, x.l.ReturnAgainstLineId, x.l.PurchaseOrderLineId,
                 x.l.SerialNumbers, x.l.UnitIds, x.IsLendable, x.l.Notes, x.l.UpdateSupplierPrice))],
-            attachments, actions, version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            attachments, actions, version.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            await Needs.NeedChips.ForAsync(needs, user, lines.Select(x => x.l.NeedId), ct));
     }
 }
 

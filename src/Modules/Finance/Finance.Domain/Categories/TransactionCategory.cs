@@ -181,5 +181,9 @@ internal sealed class TransactionCategory : Entity, IAuditable
 
         /// <summary>Rev. 2: «إعفاءات وديون معدومة» - expense, any fund; used by entries only (E5).</summary>
         public const string WriteOff = "WRITE-OFF";
+
+        /// <summary>NWF N3 (03-schema): «مساعدات احتياجات الأسر» - expense, any fund: the need form's default category for a
+        /// money need. A Normal category, not reserved: a person may pick it by hand too.</summary>
+        public const string NeedAid = "NEED-AID";
     }
 }

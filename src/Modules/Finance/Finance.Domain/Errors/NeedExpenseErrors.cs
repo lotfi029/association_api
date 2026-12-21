@@ -1,0 +1,23 @@
+using SharedKernel;
+
+namespace Finance.Domain.Errors;
+
+/// <summary>NWF N3: the need errors the expense press answers. The codes are Beneficiaries' own (one resx key each, shared
+/// with Inventory's presses); none is new here.</summary>
+internal static class NeedExpenseErrors
+{
+    public static readonly Error NotFound = Error.NotFound("Need.NotFound", "Need was not found.");
+    public static readonly Error NotDraft = Error.Conflict("Need.NotDraft", "This need is final - only its notes can change.");
+    public static readonly Error KindMismatch = Error.Conflict("Need.KindMismatch", "The need's type does not fit this document.");
+    public static readonly Error FamilyInactive = Error.Conflict("Need.FamilyInactive", "The family is not active.");
+    public static readonly Error Moved = Error.Conflict("Need.Moved", "This need was just moved to another family. Try again.");
+    public static readonly Error Changed = Error.Conflict("Need.Changed", "This need changed while the press ran. Try again.");
+    public static readonly Error BeneficiariesViewRequired = Error.Forbidden(
+        "Need.ViewRequired", "Making a document from needs needs the permission to view beneficiaries.");
+
+    public static Error HasLiveDocument(string documents) =>
+        Error.Conflict("Need.HasLiveDocument", "A Draft document made from this need ({0}) waits to be finished - finish or cancel it first.") with { Args = [documents] };
+
+    public static Error Incomplete(string number, string fields) =>
+        Error.Conflict("Need.Incomplete", "Need {0} is missing: {1}. Complete it first.") with { Args = [number, fields] };
+}

@@ -27,6 +27,7 @@ namespace Beneficiaries.Infrastructure.Endpoints;
 /// (<see cref="NeedGoneEndpoints"/>).</item>
 /// <item>Documents: <c>POST /api/needs/{id}/documents</c> (multipart), <c>DELETE /api/needs/{id}/documents/{docId}</c>
 /// (Attachments.Manage) - the attachment pipeline's rules, the file moved/deleted after commit.</item>
+/// <item>Dashboard (N4): <c>GET /api/needs</c>, <c>GET /api/needs/facets</c>, <c>GET /api/needs/became-available</c> (View).</item>
 /// <item>Waiting list: <c>GET /api/waiting-list?kind=family|beneficiary|need</c>, <c>GET /api/waiting-list/counts</c> (View).</item>
 /// </list>
 /// Health (F4): sensitive needs exist only with <c>Members.Health</c> - checked in every handler.</summary>
@@ -93,6 +94,29 @@ internal sealed class NeedEndpoints : IEndpoint
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
         RouteGroupBuilder needs = app.MapGroup("/api/needs").WithTags("Families");
+        // NWF N4: the dashboard. The list and the facets bind the same filters (NeedBoardFilter) the same way.
+        needs.MapGet("/", async (
+            [AsParameters] NeedBoardParams f, IQueryHandler<GetNeedsQuery, IReadOnlyList<NeedDto>> handler, HttpContext http, CancellationToken ct,
+            int? page = null, int? pageSize = null) =>
+        {
+            Result<IReadOnlyList<NeedDto>> result = await handler.HandleAsync(new GetNeedsQuery(f.ToFilter(), page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+
+        needs.MapGet("/facets", async ([AsParameters] NeedBoardParams f, IQueryHandler<GetNeedFacetsQuery, NeedFacets> handler, CancellationToken ct) =>
+        {
+            Result<NeedFacets> result = await handler.HandleAsync(new GetNeedFacetsQuery(f.ToFilter()), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+
+        needs.MapGet("/became-available", async (
+            IQueryHandler<GetNeedsBecameAvailableQuery, IReadOnlyList<NeedDto>> handler, HttpContext http, CancellationToken ct,
+            int? page = null, int? pageSize = null) =>
+        {
+            Result<IReadOnlyList<NeedDto>> result = await handler.HandleAsync(new GetNeedsBecameAvailableQuery(page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+
         needs.MapGet("/{id:guid}", async (Guid id, IQueryHandler<GetNeedQuery, NeedDetailDto> handler, CancellationToken ct) =>
         {
             Result<NeedDetailDto> result = await handler.HandleAsync(new GetNeedQuery(id), ct);
@@ -234,7 +258,18 @@ internal sealed class NeedEndpoints : IEndpoint
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
     }
 
-    private static string? NullIfBlank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s;
+    private static string? NullIfBlank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+
+    /// <summary>The dashboard's query string (04): <c>familyId, beneficiaryId, kind, status, tag, itemId, priority, from, to,
+    /// search</c>. A malformed id or date is the framework's 400; an unknown kind / status / tag / priority is the validator's.</summary>
+    internal sealed record NeedBoardParams(
+        Guid? FamilyId, Guid? BeneficiaryId, string? Kind, string? Status, string? Tag, Guid? ItemId, string? Priority,
+        DateOnly? From, DateOnly? To, string? Search)
+    {
+        public NeedBoardFilter ToFilter() => new(
+            FamilyId, BeneficiaryId, NullIfBlank(Kind), NullIfBlank(Status), NullIfBlank(Tag), ItemId, NullIfBlank(Priority), From, To,
+            NullIfBlank(Search));
+    }
 
     private static async Task DeleteTempAsync(IFileStorage fileStorage, AttachmentUploadState uploadState)
     {

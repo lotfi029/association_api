@@ -5,6 +5,7 @@ using Beneficiaries.Domain.Needs;
 using Beneficiaries.Infrastructure;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using Finance.Contracts.Needs;
 using Inventory.Contracts;
 using Inventory.Contracts.Needs;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +15,8 @@ namespace Beneficiaries.Application.Features.Needs;
 
 /// <summary>Inventory.Beneficiaries.View. <c>GET /api/families/{id}/needs?beneficiaryId&amp;status</c>: the family's
 /// needs (the family tab - the same rows as the dashboard, D20).</summary>
-internal sealed class GetFamilyNeedsHandler(BeneficiariesDbContext db, ICurrentUser currentUser, IProductDirectory products, INeedSupplyReader supply)
+internal sealed class GetFamilyNeedsHandler(
+    BeneficiariesDbContext db, ICurrentUser currentUser, IProductDirectory products, INeedSupplyReader supply, INeedExpenseReader expenses)
     : IQueryHandler<GetFamilyNeedsQuery, IReadOnlyList<NeedDto>>
 {
     public async Task<Result<IReadOnlyList<NeedDto>>> HandleAsync(GetFamilyNeedsQuery query, CancellationToken ct = default)
@@ -40,25 +42,40 @@ internal sealed class GetFamilyNeedsHandler(BeneficiariesDbContext db, ICurrentU
             needs = needs.Where(n => n.Status == status);
         }
 
-        return await new NeedView(db, products, supply).ReadAsync(needs, currentUser.HasHealth(), NeedView.CanSeeMoney(currentUser), ct);
+        return await new NeedView(db, products, supply, expenses).ReadAsync(needs, currentUser.HasHealth(), NeedView.CanSeeMoney(currentUser), ct);
     }
 }
 
-/// <summary>Inventory.Beneficiaries.View. <c>GET /api/needs/{id}</c>: one need and its documents; 404 for a sensitive need
-/// without Members.Health. The stock card and the made-document list join in N2/N3.</summary>
-internal sealed class GetNeedHandler(BeneficiariesDbContext db, ICurrentUser currentUser, IProductDirectory products, INeedSupplyReader supply)
+/// <summary>Inventory.Beneficiaries.View. <c>GET /api/needs/{id}</c>: one need, its attachments, the stock card of a Draft
+/// inventory need (free per warehouse, D7) and every document made from it (Inventory + Finance, N4); 404 for a sensitive
+/// need without Members.Health.</summary>
+internal sealed class GetNeedHandler(
+    BeneficiariesDbContext db, ICurrentUser currentUser, IProductDirectory products, INeedSupplyReader supply, INeedExpenseReader expenses)
     : IQueryHandler<GetNeedQuery, NeedDetailDto>
 {
     public async Task<Result<NeedDetailDto>> HandleAsync(GetNeedQuery query, CancellationToken ct = default)
     {
-        List<NeedDto> rows = await new NeedView(db, products, supply).ReadAsync(
+        List<NeedDto> rows = await new NeedView(db, products, supply, expenses).ReadAsync(
             db.Needs.Where(n => n.Id == query.NeedId), currentUser.HasHealth(), NeedView.CanSeeMoney(currentUser), ct);
         if (rows.Count == 0)
         {
             return CaseDataErrors.NeedNotFound;
         }
 
+        NeedDto need = rows[0];
         ILookup<Guid, NeedDocumentDto> documents = await NeedDocumentRead.ForNeedsAsync(db, [query.NeedId], ct);
-        return new NeedDetailDto(rows[0], [.. documents[query.NeedId]]);
+        NeedStockCard? stock = null;
+        if (need is { Status: NeedStatusNames.Draft, ItemId: Guid item } && need.Kind != NeedKindNames.Finance)
+        {
+            NeedItemSupply? s = (await supply.GetItemsAsync([item], ct)).FirstOrDefault();
+            stock = s is null
+                ? new NeedStockCard(0, 0, [], [])
+                : new NeedStockCard(s.FreeQty, s.FreeUnits, [.. s.Warehouses.Select(w => new NeedStockWarehouse(w.WarehouseId, w.WarehouseNameAr, w.FreeQty, w.FreeUnits))], s.OpenOrderNumbers);
+        }
+
+        List<NeedMadeDocument> made = need.Kind == NeedKindNames.Finance
+            ? [.. (await expenses.GetAsync([query.NeedId], ct)).Select(e => new NeedMadeDocument("Finance", NeedDocTypes.Expense, e.ExpenseId, e.Number, e.State))]
+            : [.. (await supply.GetDocumentsAsync([query.NeedId], ct)).Select(d => new NeedMadeDocument("Inventory", d.DocType, d.DocId, d.Number, d.Status))];
+        return new NeedDetailDto(need, [.. documents[query.NeedId]], stock, made);
     }
 }

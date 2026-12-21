@@ -19,7 +19,8 @@ public sealed record PurchaseOrderDetail(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? FundId, Guid? SupplierId, string? SupplierNameAr,
     string Source, string Status, string? Notes, string? CancelReason, DateTime CreatedAtUtc, DateTime? SentAtUtc,
     IReadOnlyList<PurchaseOrderLineDetail> Lines, bool ToKitchen = false, Guid? KitchenLineId = null, string? KitchenLineNumber = null,
-    DateOnly? RequestedDeliveryDate = null, Guid? SentByEmployeeId = null, bool KitchenRaised = false);
+    DateOnly? RequestedDeliveryDate = null, Guid? SentByEmployeeId = null, bool KitchenRaised = false,
+    IReadOnlyList<Needs.DocumentNeedChip>? Needs = null);
 
 /// <summary>Filters: status, warehouse, <c>kind</c> (Main | Kitchen | All, default All here - a PO list
 /// is not a stock list), supplier, source. PO-6S: <c>kitchen</c> true = orders the kitchen raised or delivered to a kitchen

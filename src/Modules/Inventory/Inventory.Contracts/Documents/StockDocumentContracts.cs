@@ -33,7 +33,8 @@ public sealed record DocumentSummary(
 public sealed record DocumentDetail(
     DocumentSummary Header, Guid? BeneficiaryId, Guid? PurchaseOrderId, string? Reason, string? ShortfallReason, string? ReferenceNumber,
     string? Notes, string? CancelReason, bool TwoStep, IReadOnlyList<DocumentLine> Lines,
-    IReadOnlyList<DocumentAttachment> Attachments, IReadOnlyList<string> AllowedActions, string? Version = null);
+    IReadOnlyList<DocumentAttachment> Attachments, IReadOnlyList<string> AllowedActions, string? Version = null,
+    IReadOnlyList<Needs.DocumentNeedChip>? Needs = null);
 
 /// <summary>The prototype's "effect on stock" panel: per (item, warehouse) the quantity and value before and after.</summary>
 public sealed record DocumentPreviewRow(

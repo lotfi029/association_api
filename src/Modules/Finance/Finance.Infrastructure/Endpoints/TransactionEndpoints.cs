@@ -4,6 +4,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Files;
 using BuildingBlocks.Web.Results;
 using Finance.Contracts;
+using Finance.Contracts.Needs;
 using Finance.Contracts.Transactions;
 using Finance.Domain.Errors;
 using Microsoft.AspNetCore.Builder;
@@ -19,6 +20,8 @@ namespace Finance.Infrastructure.Endpoints;
 /// <c>.RequirePermission(...)</c> (AMS0001); scope (404) and state (409) are the handlers'.</summary>
 internal sealed class TransactionEndpoints : IEndpoint
 {
+    public sealed record NeedIdsRequest(IReadOnlyList<Guid>? NeedIds);
+
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
         RouteGroupBuilder finance = app.MapGroup("/api/finance").WithTags("Finance.Transactions");
@@ -49,6 +52,12 @@ internal sealed class TransactionEndpoints : IEndpoint
 
         finance.MapPost("/expenses", async (CreateExpenseCommand command, ICommandHandler<CreateExpenseCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/finance/transactions/{id}", new { id }), r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Transactions.Create);
+
+        // NWF N3 (04): «تنفيذ» of money needs - 200 with what was made and what was refused per need (no If-Match: it creates).
+        finance.MapPost("/expenses/from-needs", async (
+            NeedIdsRequest request, ICommandHandler<ExpenseFromNeedsCommand, NeedExpenseResult> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new ExpenseFromNeedsCommand(request.NeedIds ?? []), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.Create);
 
         finance.MapPost("/transfers", async (CreateTransferCommand command, ICommandHandler<CreateTransferCommand, Guid> handler, CancellationToken ct) =>

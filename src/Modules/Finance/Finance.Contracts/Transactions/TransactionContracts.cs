@@ -38,7 +38,11 @@ public sealed record TransactionDetail(
     Guid? ApprovedBy, string? ApprovedByNameAr, DateTime? ApprovedAtUtc, Guid? RejectedBy, DateTime? RejectedAtUtc, string? RejectReason,
     Guid? CancelledBy, DateTime? CancelledAtUtc, string? CancelReason,
     Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? SettlesEntryId = null, Guid? PayrollPostingId = null,
-    string? LockedBy = null, IReadOnlyList<TransactionPartyLineItem>? PartyLines = null);
+    string? LockedBy = null, IReadOnlyList<TransactionPartyLineItem>? PartyLines = null, IReadOnlyList<TransactionNeedChip>? Needs = null);
+
+/// <summary>NWF N3 (05 chips): a need this expense pays for. A health-sensitive need read without Members.Health has
+/// <see cref="Hidden"/> true and no number («احتياج محجوب»).</summary>
+public sealed record TransactionNeedChip(Guid? Id, string? Number, bool Hidden);
 
 /// <summary>Filters (plan §3): all optional; <see cref="Type"/>/<see cref="Status"/> by name (an unknown one is a 400).
 /// <see cref="From"/>/<see cref="To"/> bound the document date, inclusive.</summary>

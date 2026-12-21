@@ -49,7 +49,7 @@ internal static class RestructureRules
     /// keys (after the family keys the caller holds), so a «تنفيذ» press can't add a document between this check and the move.</summary>
     public static async Task<List<string>> NeedDocumentHoldersAsync(
         BeneficiariesDbContext db, IEnumerable<Beneficiaries.Contracts.Needs.INeedUsageProbe> needProbes,
-        IQueryable<Domain.Needs.Need> candidates, CancellationToken ct)
+        IQueryable<Domain.Needs.Need> candidates, bool health, CancellationToken ct)
     {
         var drafts = await candidates.Where(n => n.Status == Domain.Needs.NeedStatus.Draft)
             .Select(n => new { n.Id, n.BeneficiaryId }).ToListAsync(ct);
@@ -66,11 +66,24 @@ internal static class RestructureRules
             waiting.UnionWith((await probe.GetAsync(ids, ct)).Where(u => u.DraftNumbers.Count > 0).Select(u => u.NeedId));
         }
 
-        Guid?[] people = [.. drafts.Where(d => waiting.Contains(d.Id)).Select(d => d.BeneficiaryId).Distinct()];
-        if (people.Length == 0)
+        if (waiting.Count == 0)
         {
             return [];
         }
+
+        // Owner, N2 review: without Members.Health a hidden need names nobody. Only the visible holders are named; when every
+        // waiting need is hidden the refusal is the generic «الأسرة» text, so the caller learns no name and no need.
+        if (!health)
+        {
+            List<Guid> waitingIds = [.. waiting];
+            waiting.ExceptWith(await SensitiveNeeds.NeedIds(db).Where(id => waitingIds.Contains(id)).ToListAsync(ct));
+            if (waiting.Count == 0)
+            {
+                return ["الأسرة"];
+            }
+        }
+
+        Guid?[] people = [.. drafts.Where(d => waiting.Contains(d.Id)).Select(d => d.BeneficiaryId).Distinct()];
 
         Guid[] personIds = [.. people.OfType<Guid>()];
         Dictionary<Guid, string> names = await db.Beneficiaries.Where(b => personIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.FullNameAr, ct);
@@ -467,7 +480,7 @@ internal sealed class MoveBeneficiariesHandler(
 
         // NWF N2 (D24): a moved person's Draft need that waits on a Draft document would strand that document on this family.
         List<string> needHolders = await RestructureRules.NeedDocumentHoldersAsync(
-            db, needProbes, db.Needs.Where(n => n.FamilyId == source.Id && n.BeneficiaryId != null && movedIds.Contains(n.BeneficiaryId.Value)), ct);
+            db, needProbes, db.Needs.Where(n => n.FamilyId == source.Id && n.BeneficiaryId != null && movedIds.Contains(n.BeneficiaryId.Value)), currentUser.HasHealth(), ct);
         if (needHolders.Count > 0)
         {
             return Result.Failure<MoveResult>(FamilyErrors.HasOpenNeedDocuments(needHolders));
@@ -688,7 +701,7 @@ internal sealed class MergeFamilyHandler(
         }
 
         // NWF N2 (D24): every Draft need of the source moves with the merge; one waiting on a Draft document refuses it.
-        List<string> needHolders = await RestructureRules.NeedDocumentHoldersAsync(db, needProbes, db.Needs.Where(n => n.FamilyId == source.Id), ct);
+        List<string> needHolders = await RestructureRules.NeedDocumentHoldersAsync(db, needProbes, db.Needs.Where(n => n.FamilyId == source.Id), currentUser.HasHealth(), ct);
         if (needHolders.Count > 0)
         {
             return Result.Failure(FamilyErrors.HasOpenNeedDocuments(needHolders));

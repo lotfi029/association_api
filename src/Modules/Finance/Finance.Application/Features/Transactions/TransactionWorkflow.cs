@@ -37,12 +37,35 @@ internal sealed class SubmitTransactionHandler(
             return Result.Failure(TransactionErrors.NotFound);
         }
 
-        var caller = Guid.Parse(currentUser.UserId!);
+        Result posted = await TransactionSubmit.SubmitAndPostAsync(
+            db, fundContext, timeProvider, suppliers, beneficiaries, doc, Guid.Parse(currentUser.UserId!), ct);
+        if (posted.IsFailure)
+        {
+            return posted;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+/// <summary>
+/// The one «ترحيل» money path (owner, NWF N3 plan: never copied). The caller holds the document's row lock
+/// (<see cref="TransactionLock"/>) and read it after the lock; this runs every submit rule again and posts through
+/// <see cref="TransactionApproval"/>. It does not save: the caller does, in the same transaction. Used by
+/// <see cref="SubmitTransactionHandler"/> and by the NWF expense press.
+/// </summary>
+internal static class TransactionSubmit
+{
+    public static async Task<Result> SubmitAndPostAsync(
+        FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers,
+        IFamilyDirectory beneficiaries, FinancialTransaction doc, Guid caller, CancellationToken ct)
+    {
         DateTime nowUtc = timeProvider.GetUtcNow().UtcDateTime;
         if (doc.Status == TransactionStatus.PendingApproval)
         {
             // A document that waited for approval before NOAPP: its submit checks ran then; post it now.
-            return await PostAsync(doc, caller, nowUtc, ct);
+            return await PostAsync(db, fundContext, suppliers, beneficiaries, doc, caller, nowUtc, ct);
         }
 
         if (doc.Status != TransactionStatus.Draft)
@@ -62,7 +85,7 @@ internal sealed class SubmitTransactionHandler(
             // A reversal mirrors an approved document (its checks are ReversalRules' and the posting's own); an
             // adjustment is the reconciliation's. Neither has an income/expense rule set - post it.
             Result moved = doc.Submit(caller, nowUtc);
-            return moved.IsFailure ? moved : await PostAsync(doc, caller, nowUtc, ct);
+            return moved.IsFailure ? moved : await PostAsync(db, fundContext, suppliers, beneficiaries, doc, caller, nowUtc, ct);
         }
 
         Guid outflowAccount;
@@ -117,24 +140,21 @@ internal sealed class SubmitTransactionHandler(
             return submitResult.Error;
         }
 
-        return await PostAsync(doc, caller, nowUtc, ct);
+        return await PostAsync(db, fundContext, suppliers, beneficiaries, doc, caller, nowUtc, ct);
     }
 
-    private async Task<Result> PostAsync(FinancialTransaction doc, Guid caller, DateTime nowUtc, CancellationToken ct)
+    private static async Task<Result> PostAsync(
+        FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries,
+        FinancialTransaction doc, Guid caller, DateTime nowUtc, CancellationToken ct)
     {
         // The row is already locked (above): the owned document skips the second lock; scope, status, loan / entry
         // locks, account lock, period lock and posting are TransactionApproval's (R2/R4/S1).
         Result<FinancialTransaction> posted = await TransactionApproval.ApproveAsync(
             db, fundContext, doc.Id, caller, nowUtc, ct, ownedDocument: doc, suppliers: suppliers, families: beneficiaries);
-        if (posted.IsFailure)
-        {
-            return posted;
-        }
-
-        await db.SaveChangesAsync(ct);
-        return Result.Success();
+        return posted.IsFailure ? posted : Result.Success();
     }
 }
+
 
 internal sealed class CancelTransactionValidator : AbstractValidator<CancelTransactionCommand>
 {

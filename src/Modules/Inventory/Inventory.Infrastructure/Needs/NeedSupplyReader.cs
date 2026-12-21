@@ -1,4 +1,6 @@
 using Inventory.Contracts.Needs;
+using Inventory.Domain.Documents;
+using Inventory.Domain.Enums;
 using Inventory.Domain.Lending;
 using Microsoft.EntityFrameworkCore;
 
@@ -95,7 +97,37 @@ internal sealed class NeedSupplyReader(InventoryDbContext db) : INeedSupplyReade
             (free >= n.Quantity ? available : unavailable).Add(n.NeedId);
         }
 
-        return new NeedSupplyClasses(available, unavailable, buying, awaiting, partly, documents);
+        return new NeedSupplyClasses(available, unavailable, buying, awaiting, partly, documents) { Items = supply };
+    }
+
+    public async Task<IReadOnlyList<NeedInventoryDocument>> GetDocumentsAsync(IReadOnlyCollection<Guid> needIds, CancellationToken ct = default)
+    {
+        Guid[] ids = [.. needIds.Distinct()];
+        if (ids.Length == 0)
+        {
+            return [];
+        }
+
+        var issues = await db.StockDocumentItems.AsNoTracking()
+            .Where(l => l.NeedId != null && ids.Contains(l.NeedId.Value))
+            .Join(db.StockDocuments.Where(d => d.IsActive && !d.IsReturn && d.DocType == DocType.StockIssue), l => l.DocumentId, d => d.Id,
+                (l, d) => new { NeedId = l.NeedId!.Value, d.Id, d.Number, d.Status })
+            .Distinct()
+            .ToListAsync(ct);
+        var lendings = await db.Lendings.AsNoTracking()
+            .Where(l => l.NeedId != null && ids.Contains(l.NeedId.Value))
+            .Select(l => new { NeedId = l.NeedId!.Value, l.Id, l.Number, l.Status })
+            .ToListAsync(ct);
+        var orders = await db.PurchaseOrderNeeds.AsNoTracking()
+            .Where(n => ids.Contains(n.NeedId))
+            .Join(db.PurchaseOrderLines, n => n.PurchaseOrderLineId, l => l.Id, (n, l) => new { n.NeedId, l.PurchaseOrderId })
+            .Join(db.PurchaseOrders, x => x.PurchaseOrderId, p => p.Id, (x, p) => new { x.NeedId, p.Id, p.Number, p.Status })
+            .Distinct()
+            .ToListAsync(ct);
+        return [.. issues.Select(d => new NeedInventoryDocument(d.NeedId, "StockIssue", d.Id, d.Number, d.Status.ToString(), d.Status == DocStatus.Draft))
+            .Concat(lendings.Select(l => new NeedInventoryDocument(l.NeedId, "Lending", l.Id, l.Number, l.Status.ToString(), l.Status == LendingStatus.Draft)))
+            .Concat(orders.Select(o => new NeedInventoryDocument(o.NeedId, "PurchaseOrder", o.Id, o.Number, o.Status.ToString(), o.Status == PurchaseOrderStatus.Draft)))
+            .OrderBy(d => d.Number, StringComparer.Ordinal).ThenBy(d => d.NeedId)];
     }
 #pragma warning restore AMS0002
 }

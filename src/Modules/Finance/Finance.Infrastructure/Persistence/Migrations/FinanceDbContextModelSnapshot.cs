@@ -16,7 +16,7 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218084214_PartyAccountsV1";
+    public override string LastMigrationId => "20261221154914_NwfN3TransactionNeeds";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2291,6 +2291,46 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Finance.Domain.Transactions.TransactionNeed", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<decimal>("Amount")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("numeric(12,2)");
+
+                b.Property<DateTime>("CreatedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid?>("CreatedByEmployeeId")
+                    .HasColumnType("uuid");
+
+                b.Property<bool>("IsActive")
+                    .HasColumnType("boolean");
+
+                b.Property<Guid>("NeedId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("TransactionId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime?>("UpdatedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TransactionId");
+
+                b.HasIndex("NeedId", "TransactionId")
+                    .IsUnique();
+
+                b.ToTable("TransactionNeeds", "fin", t =>
+                    {
+                        t.HasCheckConstraint("CK_TransactionNeeds_Amount", "\"Amount\" > 0");
+                    });
+            });
+
         modelBuilder.Entity("Finance.Domain.Transactions.TransactionStatusHistory", b =>
             {
                 b.Property<Guid>("Id")
@@ -2744,6 +2784,15 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("TransactionId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("Finance.Domain.Transactions.TransactionNeed", b =>
+            {
+                b.HasOne("Finance.Domain.Transactions.FinancialTransaction", null)
+                    .WithMany()
+                    .HasForeignKey("TransactionId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Finance.Domain.Transactions.TransactionStatusHistory", b =>

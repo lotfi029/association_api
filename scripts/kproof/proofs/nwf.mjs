@@ -55,12 +55,45 @@
 //  38  a health-hidden need is Need.NotFound with no number on every press, like an unknown id
 //  39  201 ids → 400 (Arabic), duplicates / empty → 400; kitchen stores and inactive warehouses are never used (O3)
 //  40  a death keeps a need with a live Draft; a move is refused (Family.HasOpenNeedDocuments), a merge too; /needs/supply = psql
+// N3 (Finance makes expenses from needs; 07's N3 list, renumbered 41-52; every money step ends with fin_balance_check.sql
+// and fin_party_check.sql at 0 rows):
+//  41  «تنفيذ» money need: the expense is created and posted in one call, payee the family, dated today, reference the
+//      need number; the need is Completed; the family's party statement shows the money (Received)
+//  42  one expense per (family, account, category): two needs share one, a third with another category gets its own
+//  43  the account short of money: Finance.InsufficientBalance, nothing is created, the needs stay Draft
+//  44  without Finance.Transactions.Submit: a Draft («بانتظار الإكمال»), a second press refused, a Submit user posts it → Completed
+//  45  an account outside the caller's funds: Finance.AccountNotFound (404 class), nothing created
+//  46  reverse the expense and post the reversal → «معكوس», the money back
+//  47  cancelling a Draft expense frees the need (a new press works)
+//  48  three identical presses at once: one expense, the others refused, zero 40P01
+//  49  a health-hidden need is Need.NotFound with no number, like an unknown id; with Health the notes skip its number
+//  50  input bars: 201 ids → 400 (Arabic); «بيانات ناقصة» (no account / category) → Need.Incomplete; an Inventory need → KindMismatch
+//  51  deleting a need with an expense → Need.InUse naming it («المالية»); the expense read carries need chips (hidden
+//      chip without Health)
+//  52  the generic move refusal (owner, N2 review): without Members.Health and only hidden blocking needs, the 409 names
+//      «الأسرة», never the person; with Health it names the person
+// N4 (the dashboard reads; 07's N4 list, renumbered 53-66):
+//  53  GET /api/needs in the board order (Priority → CreatedAtUtc → Id) = psql; X-Total-Count
+//  54  each tag filter = the rows carrying the tag; «بيانات ناقصة», «قيد الشراء», «بانتظار الإكمال» (Inventory + Finance) = psql
+//  55  facets = the list: each status, each Draft tag, the total, completedThisMonth (psql); status and tag are ignored
+//  56  «أصبح متاحًا»: Draft inventory needs tagged «متاح» with no document; the badge = facets.available; a press removes it
+//  57  a finance amount is null (never 0) on the board without Finance.Transactions.View
+//  58  paging: none = all; 0-based pages; 1..500; bad bounds 400 (Arabic)
+//  59  a medical need is absent without Members.Health: list, search, by id, facets, band, waitingOnItem, the issue chip
+//  60  filters (familyId, beneficiaryId, kind, itemId, priority, status, from/to, search) = psql
+//  61  by id: the stock card = /needs/supply; «المستندات» lists the PO, the issue and the expense with their states
+//  62  freeQty and waitingOnItem on the rows = the card and psql
+//  63  unknown filter values, from after to, a long search: 400 with Arabic messages (list and facets)
+//  64  5,000 KPROOF perf needs (seeded once, never deleted): list and facets ≤ 300 ms, by id ≤ 150 ms, tag timing reported
+//  65  a page of 20 and a page of 500 run the same number of SQL statements (EF's command log)
+//  66  403 on every board route without Inventory.Beneficiaries.View
 // 07's "reopen refused on a duplicate open line" is not a step: D29 removed expense uniqueness, so there is nothing to refuse.
 import { spawn } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { api, DB, eq, familyBody, familyHead, freshNationalId, log, MODE, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
-import { expectError, grantPermission } from './finlib.mjs';
-import { attempt, newUser } from './rvlib.mjs';
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { api, DB, eq, fail, familyBody, familyHead, freshNationalId, log, MODE, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
+import { assertBalanced, balanceOf, categoryId, createAccount, expectError, FUND, grantPermission, reverse, sqlScript, submit, txn } from './finlib.mjs';
+import { assertParty } from './pty.mjs';
+import { attempt, newUser, refreshTokens } from './rvlib.mjs';
 import { download, pdfText } from './ex1.mjs';
 
 const ROOT = { medical: '0f1c0205-0000-7000-8000-000001000000', marriage: '0f1c0205-0000-7000-8000-000002000000', appliances: '0f1c0205-0000-7000-8000-000003000000' };
@@ -72,10 +105,22 @@ export default async function nwf(f) {
   // --nwf-from=<n>: while building, run only the steps from n on (the setup still runs); the full suite runs them all.
   const from = Number(process.argv.find((x) => x.startsWith('--nwf-from='))?.slice('--nwf-from='.length) ?? 0);
   const runStep = s.proof;
-  s.proof = (id, title, fn) => (Number(id) >= from ? runStep(id, title, fn) : Promise.resolve(log(`SKIP nwf ${id} (--nwf-from=${from})`)));
-  const admin = f.tokens.admin;
-  const im = f.tokens.im; // Beneficiaries View/Update/Health, no Finance.Transactions.View, no Needs.Delete
-  const sk = f.tokens.sk; // Beneficiaries View only, no Health
+  let admin = f.tokens.admin;
+  let im = f.tokens.im; // Beneficiaries View/Update/Health, no Finance.Transactions.View, no Needs.Delete
+  let sk = f.tokens.sk; // Beneficiaries View only, no Health
+  // The runner outlives the 15-minute access token (the event waits): re-issue the fixture tokens every 10 minutes,
+  // before a proof or a section's setup (the helpers read admin / im / sk at call time).
+  let minted = Date.now();
+  const fresh = async () => {
+    if (Date.now() - minted < 10 * 60000) return;
+    ({ admin, im, sk } = await refreshTokens(f));
+    minted = Date.now();
+  };
+  s.proof = async (id, title, fn) => {
+    if (Number(id) < from) return log(`SKIP nwf ${id} (--nwf-from=${from})`);
+    await fresh();
+    return runStep(id, title, fn);
+  };
   const tag = `NWF${Date.now().toString(36).toUpperCase()}`;
   mkdirSync(OUT, { recursive: true });
 
@@ -627,6 +672,7 @@ export default async function nwf(f) {
     ok((r.split(' | ')[2] ?? '').includes('moved to another family'), 'the first delivery failed as NeedMovedRetryException');
     eq(`${status(n.id)} | ${sql1(`select "FamilyId" from ben."Needs" where "Id"='${n.id}'`)}`, `2 | KPROOF-ISS-MV-${tag} | ∅ | ${to.id}`, 'Completed under its new family');
   });
+  await fresh();
   // ======================= N2: Inventory makes documents from needs (07 N2, renumbered 27-40) =======================
   const ROUTE = { issue: 'stock-issues', lend: 'lendings', buy: 'purchase-orders' };
   const timings = [];
@@ -930,6 +976,516 @@ export default async function nwf(f) {
     await expectError('GET', `/api/inventory/needs/supply?itemIds=${item}`, f.tokens.hr, undefined, 403, null);
     const t = timings.filter((x) => x.docs > 0).map((x) => x.ms / x.docs);
     log(`nwf timings: ${timings.length} presses, per document max ${Math.max(...t).toFixed(0)} ms, median ${t.sort((p, q) => p - q)[Math.floor(t.length / 2)].toFixed(0)} ms`);
+  });
+
+  await fresh();
+  // ======================= N3: Finance makes expenses from needs (07 N3, renumbered 41-52) =======================
+  const ftimings = [];
+  const spend = async (needIds, token = admin, expected = [200]) => {
+    const started = Date.now();
+    const r = await api('POST', '/api/finance/expenses/from-needs', token, { needIds }, expected);
+    const ms = Date.now() - started;
+    if (r?.made) ftimings.push({ ms, docs: r.made.length });
+    log(`nwf spend [${needIds.length}] ${ms} ms -> made ${JSON.stringify(r?.made?.map((d) => `${d.number} ${d.status} x${d.needIds.length}`) ?? [])} refused ${JSON.stringify(r?.refused?.map((x) => `${x.number ?? '∅'} ${x.code}`) ?? [])}`);
+    return r;
+  };
+  const needAid = categoryId('NEED-AID');
+  const otherExpense = categoryId('GENERAL-EXP');
+  ok(needAid && otherExpense, 'NEED-AID is seeded («مساعدات احتياجات الأسر»)');
+  eq(sql1(`select "NameAr" || ' | ' || "Kind" || ' | ' || "AppliesTo" from fin."TransactionCategories" where "Id"='${needAid}'`), 'مساعدات احتياجات الأسر | 0 | 0', 'a Normal, any-fund expense category');
+  const cash = await createAccount(admin, { nameAr: `KPROOF-NWF صندوق ${tag}`, fundId: FUND.general(), opening: 5000 });
+  const poor = await createAccount(admin, { nameAr: `KPROOF-NWF صندوق فارغ ${tag}`, fundId: FUND.general(), opening: 10 });
+  const moneyNeed = (fam, amount, o = {}) => create(fam, { categoryId: leaf.appliances, kind: 'Finance', amount, accountId: cash, expenseCategoryId: needAid, ...o });
+  const n3 = await makeFamily('صرف', [['ابنة', 'Daughter', 'Female']]);
+  const number = (id) => sql1(`select "Number" from ben."Needs" where "Id"='${id}'`);
+  const txOf = (needId) => sql(`select t."Number" || ' ' || t."Status" from fin."TransactionNeeds" n join fin."FinancialTransactions" t on t."Id"=n."TransactionId" where n."NeedId"='${needId}' order by t."Number"`);
+
+  await s.proof('41', '«تنفيذ» money need: one call creates and posts the expense (payee the family, today, the need number); the need is Completed; the family statement shows it', async () => {
+    const need = await moneyNeed(n3.id, 120);
+    const before = balanceOf(cash);
+    const r = await spend([need.id]);
+    eq(`${r.made.length} ${r.refused.length}`, '1 0', 'one expense, nothing refused');
+    const doc = r.made[0];
+    eq(`${doc.docType} ${doc.status} ${doc.needIds.join()}`, `Expense Approved ${need.id}`, 'a posted expense for the need');
+    const t = await txn(admin, doc.id);
+    eq(`${t.type} ${t.amount} ${t.payeeFamilyId} ${t.categoryId} ${t.date}`, `Expense 120 ${n3.id} ${needAid} ${sql1(`select (now() at time zone 'Africa/Cairo')::date`)}`, 'payee the family, today, NEED-AID');
+    eq(t.reference, number(need.id), 'the reference is the need number');
+    eq(`${t.needs?.length} ${t.needs?.[0]?.number} ${t.needs?.[0]?.hidden}`, `1 ${number(need.id)} false`, 'the expense read carries the need chip');
+    eq(balanceOf(cash), before - 120, 'the money left the account');
+    eq(sql1(`select "NeedId" || ' ' || "Amount"::int from fin."TransactionNeeds" where "TransactionId"='${doc.id}'`), `${need.id} 120`, 'one TransactionNeeds row');
+    await becomes(need.id, 2, 'the need Completed by NeedDocumentCompleted');
+    eq(status(need.id), `2 | ${doc.number} | ∅`, 'Completed by the expense');
+    eq(sql1(`select e."Kind" || ' ' || e."Direction" || ' ' || e."Amount"::int from fin."PartyLedger" e join fin."PartyAccounts" a on a."Id"=e."PartyAccountId"
+      where a."PartyType"=2 and a."PartyId"='${n3.id}' and e."TransactionId"='${doc.id}'`), '5 1 120', 'the family statement: Received 120 (in)');
+    ok(sql1(`select count(*) from shared.audit_logs where entity_name='TransactionNeed'`) !== '0', 'TransactionNeeds rows are audited');
+    assertParty('nwf 41');
+  });
+
+  await s.proof('42', 'one expense per (family, account, category): two needs share one, another category gets its own', async () => {
+    const a = await moneyNeed(n3.id, 10);
+    const b = await moneyNeed(n3.id, 15);
+    const c = await moneyNeed(n3.id, 20, { expenseCategoryId: otherExpense });
+    const r = await spend([a.id, b.id, c.id]);
+    eq(r.made.length, 2, 'two expenses');
+    const shared = r.made.find((d) => d.needIds.includes(a.id));
+    eq(`${shared.needIds.length} ${shared.needIds.includes(b.id)}`, '2 true', 'a and b share one expense');
+    eq(sql1(`select "Amount"::int from fin."FinancialTransactions" where "Id"='${shared.id}'`), '25', 'its amount is the sum');
+    eq(sql1(`select "Reference" from fin."FinancialTransactions" where "Id"='${shared.id}'`), [number(a.id), number(b.id)].sort().join('، '), 'the reference lists both needs');
+    assertParty('nwf 42');
+  });
+
+  await s.proof('43', 'the account short of money: Finance.InsufficientBalance, nothing is created, the needs stay Draft', async () => {
+    const need = await moneyNeed(n3.id, 50, { accountId: poor });
+    const r = await spend([need.id]);
+    eq(`${r.made.length} ${r.refused[0]?.code} ${r.refused[0]?.number}`, `0 Finance.InsufficientBalance ${number(need.id)}`, 'refused, naming the need');
+    eq(sql1(`select count(*) from fin."TransactionNeeds" where "NeedId"='${need.id}'`), '0', 'no link row (the unit rolled back)');
+    eq(sql1(`select count(*) from fin."FinancialTransactions" where "AccountId"='${poor}' and "Type"=2`), '0', 'no expense on the account');
+    eq(`${needStatus(need.id)} ${balanceOf(poor)}`, '1 10', 'still Draft, the money untouched');
+    assertParty('nwf 43');
+  });
+
+  await s.proof('44', 'without Finance.Transactions.Submit: a Draft («بانتظار الإكمال»), a second press refused, a Submit user posts it → Completed', async () => {
+    const need = await moneyNeed(n3.id, 30);
+    const clerk = await caller('nwffin', ['Finance.Transactions.Create', 'Finance.Transactions.View', 'Finance.Funds.AllFunds', 'Inventory.Beneficiaries.View']);
+    const r = await spend([need.id], clerk);
+    eq(r.made[0]?.status, 'Draft', 'a Draft expense');
+    const again = await spend([need.id]);
+    eq(again.refused[0]?.code, 'Need.HasLiveDocument', 'a second press is refused while the Draft waits');
+    ok(again.refused[0].detail.includes(r.made[0].number), 'naming the Draft');
+    await submit(admin, r.made[0].id);
+    await becomes(need.id, 2, 'Completed once the Draft is posted («ترحيل»)');
+    eq(status(need.id), `2 | ${r.made[0].number} | ∅`, 'by that expense');
+    const noView = await caller('nwffinnoview', ['Finance.Transactions.Create', 'Finance.Funds.AllFunds']);
+    await expectError('POST', '/api/finance/expenses/from-needs', noView, { needIds: [need.id] }, 403, 'Need.ViewRequired');
+    await expectError('POST', '/api/finance/expenses/from-needs', sk, { needIds: [need.id] }, 403, null);
+    assertParty('nwf 44');
+  });
+
+  await s.proof('45', 'an account outside the caller\'s funds: Finance.AccountNotFound, nothing created', async () => {
+    const need = await moneyNeed(n3.id, 5);
+    const outsider = await caller('nwffinscope', ['Finance.Transactions.Create', 'Finance.Transactions.Submit', 'Inventory.Beneficiaries.View']);
+    const r = await spend([need.id], outsider);
+    eq(`${r.made.length} ${r.refused[0]?.code}`, '0 Finance.AccountNotFound', 'refused as not found (scope 404)');
+    eq(sql1(`select count(*) from fin."TransactionNeeds" where "NeedId"='${need.id}'`), '0', 'nothing created');
+    eq(needStatus(need.id), '1', 'still Draft');
+  });
+
+  await s.proof('46', 'reverse the expense and post the reversal → «معكوس», the money back', async () => {
+    const need = await moneyNeed(n3.id, 40);
+    const r = await spend([need.id]);
+    await becomes(need.id, 2, 'Completed');
+    const before = balanceOf(cash);
+    const rev = await reverse(admin, r.made[0].id, 'KPROOF-NWF عكس');
+    eq(needStatus(need.id), '2', 'a Draft reversal changes nothing yet');
+    await submit(admin, rev);
+    await becomes(need.id, 4, 'Reversed by NeedDocumentReversed');
+    eq(status(need.id).split(' | ')[0], '4', '«معكوس»');
+    eq(balanceOf(cash), before + 40, 'the money came back');
+    assertParty('nwf 46');
+  });
+
+  await s.proof('47', 'cancelling a Draft expense frees the need: a new press works', async () => {
+    const need = await moneyNeed(n3.id, 8);
+    const clerk = await caller('nwffin', ['Finance.Transactions.Create', 'Finance.Transactions.View', 'Finance.Funds.AllFunds', 'Inventory.Beneficiaries.View']);
+    const r = await spend([need.id], clerk);
+    await api('POST', `/api/finance/transactions/${r.made[0].id}/cancel`, admin, { reason: 'KPROOF-NWF إلغاء' }, [204]);
+    const again = await spend([need.id]);
+    eq(`${again.made.length} ${again.made[0]?.status}`, '1 Approved', 'a new expense is made and posted');
+    await becomes(need.id, 2, 'Completed by the second expense');
+    eq(txOf(need.id).split('\n').length, 2, 'both expenses keep their link (insert-only)');
+    assertParty('nwf 47');
+  });
+
+  await s.proof('48', 'three identical presses at once: one expense, the others refused, zero 40P01', async () => {
+    const needs = [await moneyNeed(n3.id, 3), await moneyNeed(n3.id, 4)].map((n) => n.id);
+    const deadlocks = () => Number(sql1(`select deadlocks from pg_stat_database where datname = current_database()`));
+    const d0 = deadlocks();
+    const all = await Promise.all([1, 2, 3].map(() => attempt('POST', '/api/finance/expenses/from-needs', admin, { needIds: needs })));
+    log(`nwf 48: ${all.map((b) => `${b.status} made ${b.data?.made?.length} refused ${b.data?.refused?.map((x) => x.code)}`).join(' / ')}`);
+    ok(all.every((b) => b.status === 200), 'every press answers 200');
+    eq(all.filter((b) => b.data.made.length === 1).length, 1, 'exactly one press made an expense');
+    ok(all.filter((b) => b.data.made.length === 0).every((b) => b.data.refused.length === 2
+      && b.data.refused.every((x) => ['Need.HasLiveDocument', 'Need.NotDraft'].includes(x.code))), 'the others refused both needs');
+    eq(sql1(`select count(distinct "TransactionId") from fin."TransactionNeeds" where "NeedId" in ('${needs.join("','")}')`), '1', 'one expense in the database');
+    eq(deadlocks() - d0, 0, 'zero deadlocks (40P01)');
+    assertParty('nwf 48');
+  });
+
+  await s.proof('49', 'a health-hidden need is Need.NotFound with no number, like an unknown id; with Health the notes skip its number', async () => {
+    const daughter = n3.by('Daughter');
+    const med = await moneyNeed(n3.id, 6, { categoryId: leaf.medical, beneficiaryId: daughter.id });
+    const plain = await moneyNeed(n3.id, 7);
+    const random = sql1('select gen_random_uuid()');
+    const blind = await caller('nwffinblind', ['Finance.Transactions.Create', 'Finance.Transactions.Submit', 'Finance.Transactions.View', 'Finance.Funds.AllFunds', 'Inventory.Beneficiaries.View']);
+    const r = await spend([med.id, random], blind);
+    const hidden = r.refused.find((x) => x.needId === med.id);
+    const unknown = r.refused.find((x) => x.needId === random);
+    eq(`${r.made.length} ${hidden?.code} ${hidden?.number} | ${unknown?.code} ${unknown?.number}`, '0 Need.NotFound null | Need.NotFound null', 'hidden = unknown');
+    eq(hidden.detail, unknown.detail, 'the same text');
+    const both = await spend([med.id, plain.id]); // admin holds Health
+    eq(both.made.length, 1, 'with Members.Health the press runs (one expense for both)');
+    const t = sql1(`select coalesce("Reference", '∅') || ' # ' || coalesce("Notes", '∅') from fin."FinancialTransactions" where "Id"='${both.made[0].id}'`);
+    ok(!t.includes(number(med.id)) && t.includes(number(plain.id)), `reference and notes name the plain need only (${t})`);
+    const chips = (await txn(blind, both.made[0].id)).needs;
+    eq(chips.map((c) => `${c.number ?? '∅'}:${c.hidden}`).sort().join(' '), [`${number(plain.id)}:false`, '∅:true'].sort().join(' '), 'without Health: one hidden chip («احتياج محجوب»), no number');
+    assertParty('nwf 49');
+  });
+
+  await s.proof('50', 'input bars: 201 ids → 400 (Arabic); no account / category → Need.Incomplete; an Inventory need → Need.KindMismatch', async () => {
+    const many = Array.from({ length: 201 }, () => sql1('select gen_random_uuid()'));
+    const e = await expectError('POST', '/api/finance/expenses/from-needs', admin, { needIds: many }, 400, null);
+    ok(JSON.stringify(e).includes('مئتا احتياج'), 'the Arabic message');
+    await expectError('POST', '/api/finance/expenses/from-needs', admin, { needIds: [many[0], many[0]] }, 400, null);
+    const bare = await create(n3.id, { categoryId: leaf.appliances, kind: 'Finance', amount: 9 });
+    const stock = await issueNeed(n3.id, stocked, { quantity: 1 });
+    const r = await spend([bare.id, stock.id]);
+    const by = (id) => r.refused.find((x) => x.needId === id);
+    eq(`${r.made.length} ${by(bare.id)?.code} ${by(stock.id)?.code}`, '0 Need.Incomplete Need.KindMismatch', 'refused per need');
+    ok(by(bare.id).detail.includes('الحساب'), `names the missing field: ${by(bare.id).detail}`);
+  });
+
+  await s.proof('51', 'deleting a need with an expense → Need.InUse naming it («المالية»)', async () => {
+    const need = await moneyNeed(n3.id, 2);
+    const r = await spend([need.id]);
+    const e = await expectError('DELETE', `/api/needs/${need.id}`, admin, undefined, 409, 'Need.InUse');
+    ok(e.detail.includes(r.made[0].number) && e.detail.includes('المالية'), `names ${r.made[0].number} under المالية: ${e.detail}`);
+    const t = ftimings.filter((x) => x.docs > 0).map((x) => x.ms / x.docs);
+    log(`nwf finance timings: ${ftimings.length} presses, per expense max ${Math.max(...t).toFixed(0)} ms, median ${t.sort((p, q) => p - q)[Math.floor(t.length / 2)].toFixed(0)} ms`);
+    ok(t[Math.floor(t.length / 2)] <= 500, 'median ≤ 500 ms per expense');
+  });
+
+  await s.proof('52', 'the generic move refusal: without Members.Health and only hidden blocking needs the 409 names «الأسرة»; with Health the person', async () => {
+    const item = await f.product('NWF52');
+    await f.receipt(f.ids.main, [[item, 2, 10]]);
+    const fam = await makeFamily('نقل محجوب', [['ابن', 'Son', 'Male']]);
+    const son = fam.by('Son');
+    const med = await create(fam.id, { categoryId: leaf.medical, beneficiaryId: son.id, itemId: item, quantity: 1 });
+    const creator = await caller('nwfdraft', ['Inventory.StockEntries.Create', 'Inventory.StockEntries.View', 'Inventory.Beneficiaries.View', 'Inventory.Beneficiaries.Members.Health']);
+    eq((await press('issue', [med.id], creator)).made[0]?.status, 'Draft', 'a Draft issue for the son\'s medical need');
+    const body = { beneficiaryIds: [son.id], target: { existingFamilyId: null, newFamily: { nameAr: `KPROOF-NWF محجوب ${tag}`, caseTypeIds: [caseType], headMemberId: son.id } },
+      relations: [], sourceNewHeadId: null, sourceRelations: null, reasonKind: 'Marriage', reasonText: 'KPROOF-NWF نقل' };
+    const mover = await caller('nwfmover', ['Inventory.Beneficiaries.View', 'Inventory.Beneficiaries.Update', 'Inventory.Beneficiaries.Restructure']);
+    const blind = await attempt('POST', `/api/families/${fam.id}/members/move`, mover, body);
+    log(`nwf 52: without Health ${blind.status} ${blind.code}: ${blind.data?.detail}`);
+    eq(`${blind.status} ${blind.code}`, '409 Family.HasOpenNeedDocuments', 'refused');
+    ok(blind.data.detail.includes('الأسرة') && !blind.data.detail.includes(son.fullNameAr), 'the generic «الأسرة» text, no name');
+    const seen = await attempt('POST', `/api/families/${fam.id}/members/move`, admin, body);
+    ok(seen.status === 409 && seen.data.detail.includes(son.fullNameAr), `with Health the person is named: ${seen.data?.detail}`);
+  });
+
+  await fresh();
+  // ======================= N4: the dashboard reads (07 N4, renumbered 53-66) =======================
+  // fetch directly: the board answers X-Total-Count, which api() does not return.
+  const board = async (path, token = admin) => {
+    const started = Date.now();
+    const r = await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}${path}`, { headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' } });
+    const text = await r.text();
+    return { status: r.status, total: r.headers.get('x-total-count') === null ? null : Number(r.headers.get('x-total-count')), data: text ? JSON.parse(text) : null, ms: Date.now() - started };
+  };
+  const list = async (query, token = admin) => {
+    const r = await board(`/api/needs?${query}`, token);
+    eq(r.status, 200, `GET /api/needs?${query}`);
+    return r;
+  };
+  const facets = async (query = '', token = admin) => {
+    const r = await board(`/api/needs/facets?${query}`, token);
+    eq(r.status, 200, `GET /api/needs/facets?${query}`);
+    return r.data;
+  };
+  const ids4 = (rows) => rows.map((n) => n.id).join(',');
+  const psqlIds = (where, order = '"Priority", "CreatedAtUtc", "Id"') => sql(`select "Id" from ben."Needs" where ${where} order by ${order}`).split('\n').filter(Boolean).join(',');
+  const TAGS = ['Available', 'Unavailable', 'Buying', 'Incomplete', 'AwaitingCompletion', 'PartlyReturned'];
+  const STATUSES = ['Draft', 'Completed', 'Cancelled', 'Reversed', 'Returned'];
+  const n4 = await makeFamily('لوحة', [['ابن', 'Son', 'Male']]);
+  const b4 = {};
+  const s4 = await f.product('NWF4 مخزني');
+  await f.receipt(f.ids.main, [[s4, 20, 10]]);
+  const e4 = await f.product('NWF4 بلا رصيد');
+
+  await s.proof('53', 'GET /api/needs: the board order Priority → CreatedAtUtc → Id, the same as psql', async () => {
+    b4.normal = await issueNeed(n4.id, s4, { quantity: 1, priority: 'Normal' });
+    b4.urgent = await issueNeed(n4.id, s4, { quantity: 1, priority: 'Urgent' });
+    b4.money = await moneyNeed(n4.id, 12);
+    const r = await list(`familyId=${n4.id}`);
+    eq(ids4(r.data), psqlIds(`"FamilyId"='${n4.id}'`), 'the family rows in the board order');
+    eq(r.data[0].id, b4.urgent.id, 'the urgent need first, though made later');
+    const page = await list('page=0&pageSize=50');
+    eq(ids4(page.data), sql(`select "Id" from ben."Needs" order by "Priority", "CreatedAtUtc", "Id" limit 50`).split('\n').filter(Boolean).join(','), 'the first page of the whole board = psql (admin sees every need)');
+    eq(page.total, Number(sql1('select count(*) from ben."Needs"')), 'X-Total-Count = every need');
+  });
+
+  await s.proof('54', 'each tag filter: the ids equal the rows carrying that tag, and psql for «بيانات ناقصة», «قيد الشراء», «بانتظار الإكمال»', async () => {
+    b4.unavailable = await issueNeed(n4.id, e4, { quantity: 3 });
+    b4.buying = await issueNeed(n4.id, e4, { quantity: 2 });
+    await press('buy', [b4.buying.id]);
+    const drafter = await caller('nwfdraft', ['Inventory.StockEntries.Create', 'Inventory.StockEntries.View', 'Inventory.Beneficiaries.View']);
+    b4.awaiting = await issueNeed(n4.id, s4, { quantity: 1 });
+    eq((await press('issue', [b4.awaiting.id], drafter)).made[0]?.status, 'Draft', 'a Draft issue waits');
+    b4.moneyDraft = await moneyNeed(n4.id, 7);
+    const clerk = await caller('nwffin', ['Finance.Transactions.Create', 'Finance.Transactions.View', 'Finance.Funds.AllFunds', 'Inventory.Beneficiaries.View']);
+    eq((await spend([b4.moneyDraft.id], clerk)).made[0]?.status, 'Draft', 'a Draft expense waits');
+    b4.incomplete = await create(n4.id, { categoryId: leaf.appliances, kind: 'Finance', amount: 5 }, im);
+    const all = (await list(`familyId=${n4.id}`)).data;
+    const carrying = (t) => all.filter((n) => n.tags.includes(t)).map((n) => n.id).sort().join(',');
+    for (const t of TAGS) {
+      const r = await list(`familyId=${n4.id}&tag=${t}`);
+      log(`nwf 54: tag ${t} -> ${r.total} (${r.ms} ms)`);
+      eq(r.data.map((n) => n.id).sort().join(','), carrying(t), `tag=${t} = the rows carrying ${t}`);
+      eq(r.total, r.data.length, `tag=${t}: X-Total-Count`);
+    }
+    const tagged = (t) => (all.find((n) => n.id === t.id) ?? fail('row missing')).tags;
+    ok(tagged(b4.normal).includes('Available'), '«متاح» for the stocked need');
+    ok(tagged(b4.unavailable).includes('Unavailable'), '«غير متاح» for the empty item');
+    ok(tagged(b4.buying).includes('Buying'), '«قيد الشراء» after «شراء»');
+    ok(tagged(b4.awaiting).includes('AwaitingCompletion'), '«بانتظار الإكمال» for the Draft issue');
+    ok(tagged(b4.moneyDraft).includes('AwaitingCompletion'), '«بانتظار الإكمال» for the Draft expense (Finance, N3)');
+    ok(tagged(b4.incomplete).includes('Incomplete'), '«بيانات ناقصة» for the finance need without an account');
+    const fam = `n."FamilyId"='${n4.id}' and n."Status"=1`;
+    const sorted = (q) => sql(q).split('\n').filter(Boolean).sort().join(',');
+    eq(carrying('Incomplete'), sorted(`select n."Id" from ben."Needs" n where ${fam} and ((n."Kind" in (1,2) and n."WarehouseId" is null) or (n."Kind"=2 and coalesce(trim(n."ReceiverName"),'')='') or (n."Kind"=3 and (n."AccountId" is null or n."ExpenseCategoryId" is null)))`), '«بيانات ناقصة» = psql');
+    eq(carrying('Buying'), sorted(`select distinct n."Id" from ben."Needs" n join inv."PurchaseOrderNeeds" pn on pn."NeedId"=n."Id" join inv."PurchaseOrderLines" l on l."Id"=pn."PurchaseOrderLineId" join inv."PurchaseOrders" p on p."Id"=l."PurchaseOrderId" where ${fam} and p."Status" in (1,2,3)`), '«قيد الشراء» = psql');
+    eq(carrying('AwaitingCompletion'), sorted(`select n."Id" from ben."Needs" n where ${fam} and (exists (select 1 from inv."StockDocumentItems" i join inv."StockDocuments" d on d."Id"=i."DocumentId" where i."NeedId"=n."Id" and d."Status"=1 and d."IsActive")
+      or exists (select 1 from fin."TransactionNeeds" t join fin."FinancialTransactions" x on x."Id"=t."TransactionId" where t."NeedId"=n."Id" and x."Status" in (1,2)))`), '«بانتظار الإكمال» = psql (Inventory + Finance)');
+    const drafts = (await list('status=Draft')).data;
+    for (const t of TAGS) {
+      const r = await list(`status=Draft&tag=${t}&page=0&pageSize=1`);
+      eq(r.total, drafts.filter((n) => n.tags.includes(t)).length, `whole board: status=Draft&tag=${t} total = the Draft rows carrying it`);
+    }
+  });
+
+  await s.proof('55', 'facets = the list: each status count, each Draft tag count, the total and completedThisMonth (psql)', async () => {
+    for (const q of [`familyId=${n4.id}`, '']) {
+      const fc = await facets(q);
+      log(`nwf 55: facets(${q || 'all'}) ${JSON.stringify(fc)}`);
+      for (const st of STATUSES) eq(fc.byStatus[st], (await list(`${q}&status=${st}&page=0&pageSize=1`)).total, `${q || 'all'}: byStatus.${st} = the list`);
+      eq(fc.total, (await list(`${q}&page=0&pageSize=1`)).total, `${q || 'all'}: total = the list`);
+      for (const [key, t] of [['available', 'Available'], ['unavailable', 'Unavailable'], ['buying', 'Buying'], ['incomplete', 'Incomplete'], ['awaitingCompletion', 'AwaitingCompletion']]) {
+        eq(fc[key], (await list(`${q}&status=Draft&tag=${t}&page=0&pageSize=1`)).total, `${q || 'all'}: ${key} = the list's status=Draft&tag=${t}`);
+      }
+      const month = `date_trunc('month', (now() at time zone 'Africa/Cairo'))::date`;
+      eq(String(fc.completedThisMonth), sql1(`select count(*) from ben."Needs" where "Status"=2 and "StatusDate" >= ${month} and "StatusDate" < (${month} + interval '1 month')${q ? ` and "FamilyId"='${n4.id}'` : ''}`), `${q || 'all'}: completedThisMonth = psql`);
+    }
+    const sts = await facets(`familyId=${n4.id}&status=Completed&tag=Buying`);
+    eq(JSON.stringify(sts), JSON.stringify(await facets(`familyId=${n4.id}`)), 'the facets ignore status and tag (their own dimensions)');
+  });
+
+  await s.proof('56', '«أصبح متاحًا»: Draft inventory needs tagged «متاح», no document; its X-Total-Count (the badge) = facets.available; a press takes the need out', async () => {
+    const band = await board('/api/needs/became-available?page=0&pageSize=500');
+    eq(band.status, 200, 'the band answers');
+    eq(band.total, (await facets()).available, 'the badge = facets.available');
+    // The band holds every family's needs (the perf seed alone gives thousands): read it whole, 500 a page.
+    const all = [...band.data];
+    for (let p = 1; p * 500 < band.total; p++) all.push(...(await board(`/api/needs/became-available?page=${p}&pageSize=500`)).data);
+    eq(all.length, band.total, 'the pages hold the whole band');
+    ok(all.every((n) => n.status === 'Draft' && n.kind !== 'Finance' && n.tags.includes('Available')), 'every row is a Draft inventory need tagged «متاح»');
+    ok(all.some((n) => n.id === b4.normal.id), 'the stocked need is in the band');
+    ok(!all.some((n) => n.id === b4.awaiting.id), 'a need with a Draft document is not');
+    eq(ids4(band.data), psqlIds(`"Id" in (${band.data.map((n) => `'${n.id}'`).join(',') || 'null'})`), 'in the board order');
+    await press('issue', [b4.normal.id]);
+    const after = await board('/api/needs/became-available');
+    ok(!after.data.some((n) => n.id === b4.normal.id), 'gone once the issue is made');
+    eq(after.total, band.total - 1, 'the badge drops by one');
+  });
+
+  await s.proof('57', 'money: a finance amount is null (never 0) on the board without Finance.Transactions.View', async () => {
+    const seen = (await list(`familyId=${n4.id}&kind=Finance`)).data;
+    const blind = (await list(`familyId=${n4.id}&kind=Finance`, im)).data;
+    ok(seen.length >= 2 && seen.every((n) => n.amount > 0), 'amounts with the permission');
+    eq(ids4(blind), ids4(seen), 'the same rows without it');
+    ok(blind.every((n) => n.amount === null), 'null, never 0');
+  });
+
+  await s.proof('58', 'paging: none = the whole list; 0-based pages with X-Total-Count; size 1..500; bad bounds are 400', async () => {
+    const whole = await list(`familyId=${n4.id}`);
+    eq(whole.data.length, whole.total, 'no page: every row, the total in the header');
+    const p0 = await list(`familyId=${n4.id}&page=0&pageSize=2`);
+    const p1 = await list(`familyId=${n4.id}&page=1&pageSize=2`);
+    eq(`${p0.data.length} ${p1.data.length} ${p0.total}`, `2 2 ${whole.total}`, 'two pages of two');
+    eq(ids4([...p0.data, ...p1.data]), ids4(whole.data.slice(0, 4)), 'the pages follow the order');
+    eq((await list(`familyId=${n4.id}&page=99&pageSize=20`)).data.length, 0, 'past the end: empty');
+    eq((await list('page=0&pageSize=500')).status, 200, 'pageSize 500 is allowed');
+    for (const q of ['page=0&pageSize=501', 'page=-1', 'page=0&pageSize=0']) {
+      for (const path of ['/api/needs', '/api/needs/became-available']) {
+        const r = await board(`${path}?${q}`);
+        eq(r.status, 400, `${path}?${q} → 400`);
+        ok(/[\u0600-\u06FF]/.test(JSON.stringify(r.data)), 'an Arabic message');
+      }
+    }
+  });
+
+  await s.proof('59', 'health: a medical need is absent from the list, the search, by-id, the facets, the band, «منتظرون على الصنف» and the issue chip without Members.Health', async () => {
+    const son = n4.by('Son');
+    const med = await create(n4.id, { categoryId: leaf.medical, beneficiaryId: son.id, itemId: s4, quantity: 1 });
+    const num = number(med.id);
+    ok(!(await list(`familyId=${n4.id}`, sk)).data.some((n) => n.id === med.id), 'not in the list');
+    eq((await list(`search=${num}`, sk)).total, 0, 'no search hit on its number');
+    eq((await list(`search=${num}`)).total, 1, 'admin finds it');
+    eq((await board(`/api/needs/${med.id}`, sk)).status, 404, 'by id: 404');
+    const [fa, fs] = [await facets(`familyId=${n4.id}`), await facets(`familyId=${n4.id}`, sk)];
+    eq(`${fa.total - fs.total} ${fa.byStatus.Draft - fs.byStatus.Draft} ${fa.available - fs.available}`, '1 1 1', 'the facets count it only with Health');
+    ok((await board('/api/needs/became-available', admin)).data.some((n) => n.id === med.id), 'admin: in the band');
+    const blindBand = await board('/api/needs/became-available', sk);
+    ok(!blindBand.data.some((n) => n.id === med.id), 'not in the band');
+    eq(blindBand.total, (await facets('', sk)).available, 'the blind badge = the blind facets');
+    const peer = await issueNeed(n4.id, s4, { quantity: 1 });
+    const wa = (await list(`familyId=${n4.id}&itemId=${s4}&status=Draft`)).data.find((n) => n.id === peer.id).waitingOnItem;
+    const ws = (await list(`familyId=${n4.id}&itemId=${s4}&status=Draft`, sk)).data.find((n) => n.id === peer.id).waitingOnItem;
+    eq(wa - ws, 1, `«منتظرون على الصنف» counts the medical need only with Health (${wa} vs ${ws})`);
+    const r = await press('issue', [med.id, peer.id]);
+    eq(r.made.length, 1, 'one issue for both');
+    const chips = (await api('GET', `/api/inventory/stock-issues/${r.made[0].id}`, sk)).needs;
+    log(`nwf 59: chips without Health ${JSON.stringify(chips)}`);
+    ok(chips.some((c) => c.hidden && c.id === null && c.number === null) && chips.some((c) => c.id === peer.id && !c.hidden), '«احتياج محجوب» for the medical need, the number for the other');
+    ok(!JSON.stringify(chips).includes(num), 'its number never appears');
+  });
+
+  await s.proof('60', 'filters: familyId, beneficiaryId, kind, itemId, priority, from/to and search agree with psql', async () => {
+    const son = n4.by('Son');
+    const fam = `"FamilyId"='${n4.id}'`;
+    const checks = [
+      ['kind=Finance', `${fam} and "Kind"=3`], ['kind=Inventory', `${fam} and "Kind" in (1,2)`], ['kind=Issue', `${fam} and "Kind"=1`],
+      ['priority=Urgent', `${fam} and "Priority"=1`], [`itemId=${s4}`, `${fam} and "ItemId"='${s4}'`],
+      [`beneficiaryId=${son.id}`, `${fam} and "BeneficiaryId"='${son.id}'`], ['status=Completed', `${fam} and "Status"=2`],
+    ];
+    for (const [q, where] of checks) eq(ids4((await list(`familyId=${n4.id}&${q}`)).data), psqlIds(where), `${q} = psql`);
+    const day = sql1(`select (now() at time zone 'Africa/Cairo')::date`);
+    const next = sql1(`select ((now() at time zone 'Africa/Cairo')::date + 1)`);
+    eq(ids4((await list(`familyId=${n4.id}&from=${day}&to=${day}`)).data), psqlIds(`${fam} and ("CreatedAtUtc" at time zone 'Africa/Cairo')::date = '${day}'`), 'from/to today = psql (Cairo day)');
+    eq((await list(`familyId=${n4.id}&from=${next}`)).total, 0, 'from tomorrow: nothing');
+    eq(ids4((await list(`search=${encodeURIComponent(`لوحة ${tag}`)}`)).data), psqlIds(fam), 'search by the family name');
+    eq((await list(`search=${number(b4.money.id)}`)).data.map((n) => n.id).join(), b4.money.id, 'search by the need number');
+    eq((await list(`search=${encodeURIComponent('%')}&familyId=${n4.id}`)).total, 0, 'a % is matched literally (escaped)');
+  });
+
+  await s.proof('61', 'by id: the stock card agrees with /needs/supply; «المستندات» lists every document made (Inventory and Finance) with its state', async () => {
+    const card = (await read(b4.urgent.id)).stock;
+    const supply = (await api('GET', `/api/inventory/needs/supply?itemIds=${s4}`, admin))[0];
+    log(`nwf 61: card ${JSON.stringify(card)}`);
+    eq(JSON.stringify({ q: card.freeQty, w: card.warehouses.map((w) => `${w.warehouseId} ${w.freeQty}`) }),
+      JSON.stringify({ q: supply.freeQty, w: supply.warehouses.map((w) => `${w.warehouseId} ${w.freeQty}`) }), 'the card = /needs/supply');
+    eq((await read(b4.money.id)).stock, null, 'no stock card for a finance need');
+    const made = (id) => read(id).then((d) => d.madeDocuments.map((m) => `${m.module} ${m.docType} ${m.number} ${m.status}`).join(' ; '));
+    const po = sql1(`select p."Number" || ' ' || (array['Draft','InProgress','PartiallyReceived','Received','Cancelled','ClosedShort'])[p."Status"] from inv."PurchaseOrderNeeds" pn join inv."PurchaseOrderLines" l on l."Id"=pn."PurchaseOrderLineId" join inv."PurchaseOrders" p on p."Id"=l."PurchaseOrderId" where pn."NeedId"='${b4.buying.id}'`);
+    eq(await made(b4.buying.id), `Inventory PurchaseOrder ${po}`, 'the purchase order');
+    const issued = sql1(`select d."Number" from inv."StockDocumentItems" i join inv."StockDocuments" d on d."Id"=i."DocumentId" where i."NeedId"='${b4.normal.id}'`);
+    eq(await made(b4.normal.id), `Inventory StockIssue ${issued} Submitted`, 'the submitted issue');
+    const exp = sql1(`select x."Number" from fin."TransactionNeeds" t join fin."FinancialTransactions" x on x."Id"=t."TransactionId" where t."NeedId"='${b4.moneyDraft.id}'`);
+    eq(await made(b4.moneyDraft.id), `Finance Expense ${exp} Draft`, 'the Draft expense');
+    eq(await made(b4.unavailable.id), '', 'none yet');
+  });
+
+  await s.proof('62', '«المتاح» (freeQty) and «منتظرون على الصنف» (waitingOnItem) on the rows agree with the card and psql', async () => {
+    const rows = (await list(`familyId=${n4.id}&status=Draft&kind=Inventory`)).data;
+    for (const n of rows) {
+      eq(n.waitingOnItem, Number(sql1(`select count(*) from ben."Needs" where "Status"=1 and "Kind" in (1,2) and "ItemId"='${n.itemId}'`)), `${n.number}: waitingOnItem = psql (admin sees all)`);
+      eq(n.freeQty, (await read(n.id)).stock.freeQty, `${n.number}: freeQty = its stock card`);
+    }
+    ok((await list(`familyId=${n4.id}&kind=Finance`)).data.every((n) => n.freeQty === null && n.waitingOnItem === null), 'null on finance needs');
+  });
+
+  await s.proof('63', 'input bars: an unknown kind / status / tag / priority, from after to and a long search are 400 with Arabic messages, on the list and the facets', async () => {
+    for (const q of ['kind=Bogus', 'status=Open', 'tag=Ready', 'priority=High', 'from=2026-12-22&to=2026-12-01', `search=${'ا'.repeat(101)}`, 'familyId=not-a-guid']) {
+      for (const path of ['/api/needs', '/api/needs/facets']) {
+        const r = await board(`${path}?${encodeURI(q)}`);
+        eq(r.status, 400, `${path}?${q.slice(0, 30)} → 400`);
+        if (!q.startsWith('familyId')) ok(/[\u0600-\u06FF]/.test(JSON.stringify(r.data.errors ?? {})), `${q.slice(0, 20)}: an Arabic message`);
+      }
+    }
+  });
+
+  await s.proof('64', 'scale: 5,000 KPROOF Draft needs; list and facets ≤ 300 ms, by-id ≤ 150 ms; the tag filter timing reported', async () => {
+    const PERF = 'KPROOF-NWF-PERF';
+    const have = Number(sql1(`select count(*) from ben."Needs" where "Description"='${PERF}'`));
+    log(`nwf 64: ${have} perf needs already seeded`);
+    if (have < 5000) {
+      let fams = sql(`select "Id" from ben."Families" where "NameAr" like 'KPROOF-NWF-PERF أسرة %' order by "NameAr"`).split('\n').filter(Boolean);
+      for (let k = fams.length; k < 50; k++) {
+        fams.push((await api('POST', '/api/families', admin, familyBody({
+          fullNameAr: `KPROOF-NWF-PERF أسرة ${String(k).padStart(2, '0')}`, caseTypeIds: [caseType], head: familyHead(`KPROOF-NWF-PERF رب ${String(k).padStart(2, '0')}`), members: [],
+        }), [201])).id);
+      }
+      const items = sql(`select "Id" from inv."Items" where "NameAr" like 'KPROOF-مكوّن NWF-PERF%' order by "NameAr"`).split('\n').filter(Boolean);
+      for (let k = items.length; k < 20; k++) {
+        const item = await f.product(`NWF-PERF ${String(k).padStart(2, '0')}`);
+        if (k % 2 === 0) await f.receipt(f.ids.main, [[item, 300, 5]]);
+        items.push(item);
+      }
+      let next = have;
+      const worker = async () => {
+        for (let i = next++; i < 5000; i = next++) {
+          const fam = fams[i % fams.length];
+          const o = i % 7 === 0
+            ? { categoryId: leaf.appliances, kind: 'Finance', amount: (i % 90) + 10, accountId: cash, expenseCategoryId: needAid }
+            : { categoryId: leaf.appliances, itemId: items[i % items.length], quantity: (i % 5) + 1 };
+          await create(fam, { ...o, description: PERF, priority: i % 11 === 0 ? 'Urgent' : 'Normal' });
+        }
+      };
+      const started = Date.now();
+      await Promise.all(Array.from({ length: 8 }, worker));
+      log(`nwf 64: seeded ${5000 - have} needs in ${((Date.now() - started) / 1000).toFixed(0)} s`);
+    }
+    eq(Number(sql1(`select count(*) from ben."Needs" where "Description"='${PERF}' and "Status"=1`)) >= 4990, true, '5,000 perf needs, Draft');
+    const median = async (path, n = 5) => {
+      await board(path); // warm
+      const t = [];
+      for (let i = 0; i < n; i++) t.push((await board(path)).ms);
+      return t.sort((p, q) => p - q)[Math.floor(n / 2)];
+    };
+    const one = sql1(`select "Id" from ben."Needs" where "Description"='${PERF}' and "Kind"=1 order by "Id" limit 1`);
+    const m = {
+      list: await median('/api/needs?page=0&pageSize=20'),
+      list500: await median('/api/needs?page=0&pageSize=500'),
+      facets: await median('/api/needs/facets'),
+      tagAvailable: await median('/api/needs?status=Draft&tag=Available&page=0&pageSize=20'),
+      tagUnavailable: await median('/api/needs?status=Draft&tag=Unavailable&page=0&pageSize=20'),
+      band: await median('/api/needs/became-available?page=0&pageSize=20'),
+      byId: await median(`/api/needs/${one}`),
+    };
+    const drafts = sql1('select count(*) from ben."Needs" where "Status"=1');
+    log(`nwf 64 timings (median of 5, ${drafts} Draft needs): ${JSON.stringify(m)}`);
+    for (const k of ['tagAvailable', 'tagUnavailable', 'band']) if (m[k] > 300) log(`nwf 64: REPORT - ${k} took ${m[k]} ms (> 300 ms); no cache added (owner)`);
+    ok(m.list <= 300 && m.facets <= 300, `list ${m.list} ms and facets ${m.facets} ms ≤ 300 ms`);
+    ok(m.byId <= 150, `by id ${m.byId} ms ≤ 150 ms`);
+    const plan = sql(`explain select "Id" from ben."Needs" where "Status"=1 order by "Priority", "CreatedAtUtc", "Id" limit 20`);
+    log(`nwf 64: plan ${plan.split('\n')[0]}`);
+  });
+
+  await s.proof('65', 'a page of 20 and a page of 500 run the same number of SQL statements (list and band)', async () => {
+    const LOGF = process.env.AMS_API_LOG ?? `${process.env.HOME}/ams-api.log`;
+    if (!existsSync(LOGF)) {
+      log(`nwf 65: SKIP - no API log at ${LOGF} (the count reads EF's Executed DbCommand lines)`);
+      return;
+    }
+    // Each command is logged as "[hh:mm:ss INF] Executed DbCommand (..ms)" followed by its SQL; the outbox poller's
+    // commands are left out (background, not the request).
+    const statements = async (path) => {
+      let best = Infinity;
+      for (let i = 0; i < 3; i++) {
+        const start = statSync(LOGF).size;
+        eq((await board(path)).status, 200, path);
+        await new Promise((res) => setTimeout(res, 400));
+        const chunk = readFileSync(LOGF).subarray(start).toString('utf8');
+        const n = chunk.split(/\[\d\d:\d\d:\d\d INF\] Executed DbCommand \(/).slice(1).filter((c) => !/outbox_messages|inbox_messages/.test(c.split(/\[\d\d:\d\d:\d\d /)[0])).length;
+        best = Math.min(best, n);
+      }
+      return best;
+    };
+    // The perf rows (seeded by 64) give both pages the same mix - issues with items and finance needs - so an optional
+    // batched read (Finance states, source lines) runs for both or for neither.
+    const perf = `search=${encodeURIComponent('KPROOF-NWF-PERF')}&`;
+    for (const base of [`/api/needs?${perf}`, '/api/needs/became-available?', `/api/needs?${perf}status=Draft&tag=Unavailable&`]) {
+      const [a, b] = [await statements(`${base}page=0&pageSize=20`), await statements(`${base}page=0&pageSize=500`)];
+      log(`nwf 65: ${base} 20 → ${a} statements, 500 → ${b}`);
+      ok(a > 0, 'the log shows the commands');
+      eq(a, b, `${base}: the same statement count for 20 and 500 rows`);
+    }
+  });
+
+  await s.proof('66', 'every board route is 403 without Inventory.Beneficiaries.View', async () => {
+    const none = await caller('nwfnoboard', ['Inventory.StockEntries.View']);
+    for (const path of ['/api/needs', '/api/needs/facets', '/api/needs/became-available', `/api/needs/${sql1(`select "Id" from ben."Needs" order by "Id" limit 1`)}`]) {
+      eq((await board(path, none)).status, 403, `${path} → 403`);
+    }
   });
   return s.results;
 }
