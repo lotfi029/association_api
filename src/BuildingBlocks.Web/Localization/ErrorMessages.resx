@@ -3446,4 +3446,7 @@
   <data name="Need.ConvertTooMany" xml:space="preserve">
     <value>يمكن تحويل 50 مصروفًا على الأكثر في المرة الواحدة.</value>
   </data>
+  <data name="Expense.CannotConvert" xml:space="preserve">
+    <value>لا يمكن تحويل هذا المصروف الآن.</value>
+  </data>
 </root>

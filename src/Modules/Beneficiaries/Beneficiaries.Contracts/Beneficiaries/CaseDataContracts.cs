@@ -1,4 +1,3 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 using BuildingBlocks.Messaging;
 
@@ -58,52 +57,10 @@ public sealed record MoneyLineDto(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? StatusDate = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExpenseLineNeedDto>? Needs = null);
 
-/// <summary>D27: a need made from an expense line. A health-hidden need is <c>{ hidden: true }</c> and nothing else; a finance
-/// need's <see cref="Amount"/> is null (never 0, never left out) without Finance.Transactions.View - see
-/// <see cref="ExpenseLineNeedJsonConverter"/>.</summary>
-[JsonConverter(typeof(ExpenseLineNeedJsonConverter))]
-public sealed record ExpenseLineNeedDto(Guid? Id, string? Number, string? Kind, string? Status, decimal? Amount, bool Hidden)
-{
-    public static ExpenseLineNeedDto HiddenNeed { get; } = new(null, null, null, null, null, true);
-}
-
-/// <summary>Writes a hidden need as <c>{"hidden":true}</c> only, and a visible one with every field, <c>amount</c> included
-/// as null - the same money rule as the need reads. Read-only DTO: the API never accepts it.</summary>
-public sealed class ExpenseLineNeedJsonConverter : JsonConverter<ExpenseLineNeedDto>
-{
-    public override ExpenseLineNeedDto Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-        throw new NotSupportedException("ExpenseLineNeedDto is written only.");
-
-    public override void Write(Utf8JsonWriter writer, ExpenseLineNeedDto value, JsonSerializerOptions options)
-    {
-        writer.WriteStartObject();
-        if (value.Hidden)
-        {
-            writer.WriteBoolean(Name("Hidden", options), true);
-            writer.WriteEndObject();
-            return;
-        }
-
-        writer.WriteString(Name("Id", options), value.Id?.ToString());
-        writer.WriteString(Name("Number", options), value.Number);
-        writer.WriteString(Name("Kind", options), value.Kind);
-        writer.WriteString(Name("Status", options), value.Status);
-        writer.WritePropertyName(Name("Amount", options));
-        if (value.Amount is { } amount)
-        {
-            writer.WriteNumberValue(amount);
-        }
-        else
-        {
-            writer.WriteNullValue();
-        }
-
-        writer.WriteBoolean(Name("Hidden", options), false);
-        writer.WriteEndObject();
-    }
-
-    private static string Name(string name, JsonSerializerOptions options) => options.PropertyNamingPolicy?.ConvertName(name) ?? name;
-}
+/// <summary>D27: a need made from an expense line. A health-hidden need is left out for a reader without Members.Health
+/// (owner, N1 review: 08 §3.3 wins over 04's <c>{ hidden: true }</c>); a finance need's <see cref="Amount"/> is null (never 0)
+/// without Finance.Transactions.View.</summary>
+public sealed record ExpenseLineNeedDto(Guid Id, string Number, string Kind, string Status, decimal? Amount);
 
 /// <summary>D28 (names on the wire).</summary>
 public static class ExpenseLineStatusNames

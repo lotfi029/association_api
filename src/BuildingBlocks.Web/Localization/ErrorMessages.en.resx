@@ -3434,4 +3434,7 @@
   <data name="Need.ConvertTooMany" xml:space="preserve">
     <value>Convert at most 50 expenses at a time.</value>
   </data>
+  <data name="Expense.CannotConvert" xml:space="preserve">
+    <value>This expense can't be converted now.</value>
+  </data>
 </root>

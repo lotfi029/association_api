@@ -43,8 +43,6 @@ internal sealed class ConvertExpensesToNeedsHandler(
     BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, NeedSources sources)
     : ICommandHandler<ConvertExpensesToNeedsCommand, IReadOnlyList<NeedCreated>>
 {
-    private const string HiddenNumber = "احتياج مخفي";
-
     public async Task<Result<IReadOnlyList<NeedCreated>>> HandleAsync(ConvertExpensesToNeedsCommand command, CancellationToken ct = default)
     {
         if (command.Lines.Count > ConvertExpensesToNeedsValidator.MaxLines)
@@ -82,18 +80,19 @@ internal sealed class ConvertExpensesToNeedsHandler(
         Guid[] lineIds = [.. command.Lines.Select(l => l.ExpenseLineId)];
         Dictionary<Guid, FamilyExpense> lines = await db.FamilyExpenses
             .Where(l => lineIds.Contains(l.Id) && l.FamilyId == command.FamilyId).ToDictionaryAsync(l => l.Id, ct);
-        // F4: the refusal names a medical Draft need only to a Members.Health caller («احتياج مخفي» otherwise).
+        // F4 / 08 §3.3: a medical Draft need is not named to a caller without Members.Health - the line answers the generic
+        // Expense.CannotConvert (the line can't take a second Draft need: UX_Needs_SourceExpense_Open).
         bool health = currentUser.HasHealth();
         IQueryable<Guid> sensitive = SensitiveNeeds.CategoryIds(db);
-        Dictionary<Guid, string> openNeeds = await db.Needs.AsNoTracking()
+        Dictionary<Guid, string?> openNeeds = await db.Needs.AsNoTracking()
             .Where(n => n.Status == NeedStatus.Draft && n.SourceExpenseLineId != null && lineIds.Contains(n.SourceExpenseLineId.Value))
-            .Select(n => new { Line = n.SourceExpenseLineId!.Value, Number = health || !sensitive.Contains(n.CategoryId) ? n.Number : HiddenNumber })
+            .Select(n => new { Line = n.SourceExpenseLineId!.Value, Number = health || !sensitive.Contains(n.CategoryId) ? n.Number : null })
             .ToDictionaryAsync(n => n.Line, n => n.Number, ct);
         var resolver = new NeedInputResolver(db, currentUser, sources);
         var rows = new List<ConvertRow>(command.Lines.Count);
         foreach (ExpenseToNeedLine input in command.Lines)
         {
-            Error? lineError = LineError(lines.GetValueOrDefault(input.ExpenseLineId), openNeeds.GetValueOrDefault(input.ExpenseLineId));
+            Error? lineError = LineError(lines.GetValueOrDefault(input.ExpenseLineId), openNeeds.TryGetValue(input.ExpenseLineId, out string? number), number);
             Result<NeedFields> fields = lineError is null
                 ? await resolver.ResolveAsync(command.FamilyId, input.Need, null, today, ct)
                 : lineError;
@@ -105,7 +104,7 @@ internal sealed class ConvertExpensesToNeedsHandler(
 
     /// <summary>04: the line is this family's (404 otherwise, never revealing another family's line), Open (D28), and has no
     /// Draft need yet (D27).</summary>
-    private static Error? LineError(FamilyExpense? line, string? openNeedNumber)
+    private static Error? LineError(FamilyExpense? line, bool hasOpenNeed, string? openNeedNumber)
     {
         if (line is null)
         {
@@ -117,7 +116,12 @@ internal sealed class ConvertExpensesToNeedsHandler(
             return CaseDataErrors.ExpenseLineNotOpen;
         }
 
-        return openNeedNumber is null ? null : CaseDataErrors.ExpenseHasOpenNeed(openNeedNumber);
+        if (!hasOpenNeed)
+        {
+            return null;
+        }
+
+        return openNeedNumber is null ? CaseDataErrors.ExpenseCannotConvert : CaseDataErrors.ExpenseHasOpenNeed(openNeedNumber);
     }
 
     private async Task<Result<List<NeedCreated>>> CreateAsync(Guid familyId, List<ConvertRow> rows, DateOnly today, CancellationToken ct)

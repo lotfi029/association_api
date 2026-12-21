@@ -33,6 +33,9 @@ internal static class CaseDataErrors
     public static Error ExpenseHasOpenNeed(string number) =>
         Error.Conflict("Expense.HasOpenNeed", "A Draft need ({0}) was made from this expense line - complete or cancel it before converting again.") with { Args = [number] };
 
+    /// <summary>NWF (owner, N1 review; 08 §3.3): the line has a Draft need the caller can't read - refused without naming it.</summary>
+    public static readonly Error ExpenseCannotConvert = Error.Conflict("Expense.CannotConvert", "This expense line can't be converted now.");
+
     public static readonly Error NeedConvertTooMany = Error.BadRequest("Need.ConvertTooMany", "Convert at most 50 expense lines at a time.");
 
     public static readonly Error EnumInvalid = Error.BadRequest("FamilyCaseData.ValueInvalid", "A value is not one of the allowed choices.");

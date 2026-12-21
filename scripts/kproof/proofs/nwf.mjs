@@ -32,7 +32,8 @@
 //  22  deleting the line leaves the need with no source
 //  23  the list save keeps a line's id and status; an id that is not this family's line is 404; a write's totals hide the
 //      open finance amount without Finance.Transactions.View
-//  24  a medical need shows only as hidden under its line without Members.Health, and the HasOpenNeed refusal doesn't name it
+//  24  a medical need is left out under its line without Members.Health (owner: 08 §3.3 over 04), and converting the line
+//      again answers the generic Expense.CannotConvert, which names no need
 // 07's "reopen refused on a duplicate open line" is not a step: D29 removed expense uniqueness, so there is nothing to refuse.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { api, eq, familyBody, familyHead, freshNationalId, log, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
@@ -402,6 +403,7 @@ export default async function nwf(f) {
     const lines = (await expenses(fam.id)).lines;
     const under = lines.find((l) => l.id === a).needs;
     log(`nwf 16: under line ${JSON.stringify(under)}`);
+    ok(!('hidden' in under[0]), 'no hidden flag on a visible need');
     eq(`${under.length} ${under[0].id} ${under[0].status} ${under[0].amount}`, `1 ${created[0].id} Draft 100`, 'the need is listed under its line');
     eq(lines.find((l) => l.id === a).status, 'Open', 'Keep leaves the line Open');
     const imUnder = (await expenses(fam.id, im)).lines.find((l) => l.id === a).needs[0];
@@ -521,7 +523,7 @@ export default async function nwf(f) {
     eq(sql1(`select "Amount"::numeric(12,0) from ben."FamilyExpenses" where "Id"='${foreign}'`), '5', 'the other family\'s line is untouched');
   });
 
-  await s.proof('24', 'a medical need is only «hidden» under its line without Members.Health; HasOpenNeed doesn\'t name it', async () => {
+  await s.proof('24', 'a medical need is left out under its line without Members.Health; converting again names no need', async () => {
     const fam = await makeFamily('مخفي');
     await saveExpenses(fam.id, [{ beneficiaryId: fam.head.id, amount: 120 }]);
     const [line] = await lineIds(fam.id);
@@ -529,13 +531,14 @@ export default async function nwf(f) {
     const reader = await noHealth();
     const under = (await expenses(fam.id, reader)).lines.find((l) => l.id === line).needs;
     log(`nwf 24: reader sees ${JSON.stringify(under)}`);
-    eq(JSON.stringify(under), '[{"hidden":true}]', 'only {hidden:true}');
+    eq(JSON.stringify(under ?? []), '[]', 'nothing under the line, not even a hidden marker');
     eq((await expenses(fam.id, admin)).lines.find((l) => l.id === line).needs[0].number, med.number, 'Admin (Health) sees the need');
     const u = await newUser(admin, 'nwfupdnohealth', ['Storekeeper']);
     await grantPermission(admin, u, 'Inventory.Beneficiaries.Update');
     const updater = await userToken(admin, u);
-    const r = await expectError('POST', `/api/families/${fam.id}/expenses/to-needs`, updater, { lines: [financeRow(line, 120)] }, 409, 'Expense.HasOpenNeed');
-    ok(!r.detail.includes(med.number) && r.detail.includes('احتياج مخفي'), 'the refusal does not name the medical need');
+    const r = await expectError('POST', `/api/families/${fam.id}/expenses/to-needs`, updater, { lines: [financeRow(line, 120)] }, 409, 'Expense.CannotConvert');
+    ok(!r.detail.includes(med.number) && !r.detail.includes('احتياج'), 'the refusal names no need');
+    await expectError('POST', `/api/families/${fam.id}/expenses/to-needs`, admin, { lines: [financeRow(line, 120)] }, 409, 'Expense.HasOpenNeed');
   });
 
   return s.results;

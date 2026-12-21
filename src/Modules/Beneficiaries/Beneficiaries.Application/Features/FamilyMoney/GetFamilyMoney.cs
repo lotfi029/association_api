@@ -101,21 +101,20 @@ internal static class FamilyMoneyReader
             ? await db.IncomeTypes.AsNoTracking().Where(t => typeIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.NameAr, ct)
             : await db.ExpenseTypes.AsNoTracking().Where(t => typeIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, t => t.NameAr, ct);
 
-    /// <summary>D27: the needs made from each line, newest first - one query. A health-hidden need is <c>{ hidden: true }</c>;
-    /// a finance amount is null without Finance.Transactions.View (never 0).</summary>
+    /// <summary>D27: the needs made from each line, newest first - one query. A health-hidden need is left out without
+    /// Members.Health (08 §3.3: its existence is not shown); a finance amount is null without Finance.Transactions.View.</summary>
     private static async Task<ILookup<Guid, ExpenseLineNeedDto>> LineNeedsAsync(
         BeneficiariesDbContext db, Guid[] lineIds, MoneyViewer viewer, CancellationToken ct)
     {
         IQueryable<Guid> sensitive = SensitiveNeeds.CategoryIds(db);
         var rows = await db.Needs.AsNoTracking()
-            .Where(n => n.SourceExpenseLineId != null && lineIds.Contains(n.SourceExpenseLineId.Value))
+            .Where(n => n.SourceExpenseLineId != null && lineIds.Contains(n.SourceExpenseLineId.Value)
+                && (viewer.Health || !sensitive.Contains(n.CategoryId)))
             .OrderByDescending(n => n.CreatedAtUtc).ThenByDescending(n => n.Id)
-            .Select(n => new { Line = n.SourceExpenseLineId ?? Guid.Empty, n.Id, n.Number, n.Kind, n.Status, n.Amount, Hidden = sensitive.Contains(n.CategoryId) })
+            .Select(n => new { Line = n.SourceExpenseLineId ?? Guid.Empty, n.Id, n.Number, n.Kind, n.Status, n.Amount })
             .ToListAsync(ct);
         return rows.ToLookup(
             r => r.Line,
-            r => !viewer.Health && r.Hidden
-                ? ExpenseLineNeedDto.HiddenNeed
-                : new ExpenseLineNeedDto(r.Id, r.Number, r.Kind.ToString(), r.Status.ToString(), viewer.Money ? r.Amount : null, false));
+            r => new ExpenseLineNeedDto(r.Id, r.Number, r.Kind.ToString(), r.Status.ToString(), viewer.Money ? r.Amount : null));
     }
 }
