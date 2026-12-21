@@ -6,7 +6,7 @@ namespace Beneficiaries.Domain.Needs;
 /// «مالي» = Finance. A Draft edit may re-derive it (D4: one method per need; change it by editing while nothing is made).</summary>
 internal enum NeedKind : byte { Issue = 1, Lending = 2, Finance = 3 }
 
-/// <summary>NWF (D11): مسودة → مكتمل → (معكوس | مُسترد), مسودة → ملغى. Only Draft and Cancelled are set by hand; the rest
+/// <summary>NWF (D11): مسودة → مكتمل → (معكوس | مُعاد), مسودة → ملغى. Only Draft and Cancelled are set by hand; the rest
 /// come from the document's module through events (06 "How the status comes back").</summary>
 internal enum NeedStatus : byte { Draft = 1, Completed = 2, Cancelled = 3, Reversed = 4, Returned = 5 }
 
@@ -27,7 +27,7 @@ internal static class NeedLabels
         NeedStatus.Completed => "مكتمل",
         NeedStatus.Cancelled => "ملغى",
         NeedStatus.Reversed => "معكوس",
-        NeedStatus.Returned => "مُسترد",
+        NeedStatus.Returned => "مُعاد",
         _ => s.ToString(),
     };
 
