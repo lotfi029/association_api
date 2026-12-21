@@ -37,6 +37,8 @@ $legacy$;
 -- the privilege check first. No runtime path locks a ledger (no SELECT ... FOR UPDATE/SHARE on one - DEPLOY-API grep),
 -- so none needs UPDATE kept.
 REVOKE UPDATE, DELETE ON ben."FamilyExports" FROM ams_app;
+-- NWF: the pre-NWF medical ids, recorded once and kept.
+REVOKE UPDATE, DELETE ON ben."LegacySensitiveIds" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."ContactLog" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."MoneyLedger" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."PartyLedger" FROM ams_app;

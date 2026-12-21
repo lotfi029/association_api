@@ -46,8 +46,8 @@ internal sealed class BeneficiariesDbContext(DbContextOptions<BeneficiariesDbCon
     public DbSet<FamilyResearch> FamilyResearch => Set<FamilyResearch>();
     public DbSet<NeedCategory> NeedCategories => Set<NeedCategory>();
     public DbSet<Need> Needs => Set<Need>();
-    public DbSet<NeedLine> NeedLines => Set<NeedLine>();
     public DbSet<NeedDocument> NeedDocuments => Set<NeedDocument>();
+    public DbSet<LegacySensitiveId> LegacySensitiveIds => Set<LegacySensitiveId>();
     public DbSet<FamilyExport> FamilyExports => Set<FamilyExport>(); // FC A4
 
     // SPN: the sponsorship engine (schema spn).
