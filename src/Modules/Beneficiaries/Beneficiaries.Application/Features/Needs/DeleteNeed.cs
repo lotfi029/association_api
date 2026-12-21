@@ -12,8 +12,9 @@ namespace Beneficiaries.Application.Features.Needs;
 
 /// <summary>Inventory.Beneficiaries.Needs.Delete. <c>DELETE /api/needs/{id}</c> (D13 - the recorded BR-007 exception for
 /// needs): any status, when nothing in another module points at it (<c>Need.InUse</c> lists what does, by number). Its own
-/// documents and their attachment rows go with it (tracked, so audited); the endpoint deletes the files after commit. A
-/// family income or expense that named it keeps its row and loses the link (FK SET NULL, 03).</summary>
+/// documents and their attachment rows go with it (tracked, so audited); the endpoint deletes the files after commit. It
+/// never touches an income or expense line (D26): the line a need was made from keeps its row and its status, so a
+/// completed line stays completed.</summary>
 internal sealed class DeleteNeedHandler(BeneficiariesDbContext db, ICurrentUser currentUser, IEnumerable<INeedUsageProbe> probes)
     : ICommandHandler<DeleteNeedCommand, IReadOnlyList<string>>
 {
