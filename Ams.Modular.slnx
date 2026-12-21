@@ -49,4 +49,7 @@
     <Project Path="src/Modules/Finance/Finance.Infrastructure/Finance.Infrastructure.csproj" />
     <Project Path="src/Modules/Finance/Finance.Application/Finance.Application.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Beneficiaries.Domain.Tests/Beneficiaries.Domain.Tests.csproj" />
+  </Folder>
 </Solution>

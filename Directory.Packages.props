@@ -34,6 +34,12 @@
     <PackageVersion Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
     <PackageVersion Include="Serilog.AspNetCore" Version="11.0.1" />
   </ItemGroup>
+  <ItemGroup Label="Tests">
+    <!-- NWF N1: tests/Beneficiaries.Domain.Tests (xUnit, no database). -->
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageVersion Include="xunit" Version="2.9.3" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.5" />
+  </ItemGroup>
   <ItemGroup Label="Analyzers">
     <!-- Ams.Analyzers only (AMS0001/AMS0002, B2). Pinned below the SDK's own compiler - observed
          Microsoft.CodeAnalysis.CSharp.dll assembly version 5.9.0.0 on the one SDK installed here,
