@@ -73,16 +73,56 @@ public sealed record NeedDto(
     Guid? ExpenseCategoryId, string? Description, string Priority, string PriorityAr, DateOnly? NeededBy, string Status,
     string StatusAr, DateOnly StatusDate, string? StatusReason, string? CompletedByDocType, Guid? CompletedByDocId,
     string? CompletedByDocNumber, string? Notes, DateTime CreatedAtUtc, IReadOnlyList<string> Tags, IReadOnlyList<string> Missing,
-    NeedSourceExpenseLineDto? SourceExpenseLine);
+    NeedSourceExpenseLineDto? SourceExpenseLine, decimal? FreeQty = null, int? WaitingOnItem = null);
 
 /// <summary>D27: the expense line a need was converted from (null when made directly, or when the line was deleted).</summary>
 public sealed record NeedSourceExpenseLineDto(Guid Id, string TypeNameAr);
 
-public sealed record NeedDetailDto(NeedDto Need, IReadOnlyList<NeedDocumentDto> Documents);
+/// <summary>One need for the window. <see cref="Documents"/> are its attachments; <see cref="Stock"/> the stock card of a
+/// Draft inventory need (null otherwise); <see cref="MadeDocuments"/> every document made from it (N4).</summary>
+public sealed record NeedDetailDto(
+    NeedDto Need, IReadOnlyList<NeedDocumentDto> Documents, NeedStockCard? Stock = null, IReadOnlyList<NeedMadeDocument>? MadeDocuments = null);
 
 public sealed record GetFamilyNeedsQuery(Guid FamilyId, Guid? BeneficiaryId, string? Status) : IQuery<IReadOnlyList<NeedDto>>;
 
 public sealed record GetNeedQuery(Guid NeedId) : IQuery<NeedDetailDto>;
+
+/// <summary>NWF N4: the need window's stock card - free stock of the need's item (all family warehouses, D7), per
+/// warehouse, and the open purchase orders for it. Free quantity in the stock unit; free units for a lendable item.</summary>
+public sealed record NeedStockCard(decimal FreeQty, int FreeUnits, IReadOnlyList<NeedStockWarehouse> Warehouses, IReadOnlyList<string> OpenOrderNumbers);
+
+public sealed record NeedStockWarehouse(Guid WarehouseId, string WarehouseNameAr, decimal FreeQty, int FreeUnits);
+
+/// <summary>NWF N4: one document made from a need. <see cref="Module"/>: <c>Inventory</c> | <c>Finance</c>;
+/// <see cref="DocType"/>: <c>StockIssue</c> | <c>Lending</c> | <c>PurchaseOrder</c> | <c>Expense</c>; <see cref="Status"/>
+/// is the module's own code (Finance: Draft | Posted | Reversed | Cancelled | Rejected).</summary>
+public sealed record NeedMadeDocument(string Module, string DocType, Guid Id, string Number, string Status);
+
+/// <summary>NWF N4 (04 "Beneficiaries"): the dashboard filters, shared by the list and the facets. <see cref="Kind"/>:
+/// <c>Issue</c> | <c>Lending</c> | <c>Finance</c> | <c>Inventory</c> (issue or lending); <see cref="Status"/> a need status;
+/// <see cref="Tag"/> a live tag (<see cref="NeedTagNames"/>); <see cref="Priority"/> <c>Urgent</c> | <c>Normal</c>;
+/// <see cref="From"/> / <see cref="To"/> the creation day (Cairo), inclusive; <see cref="Search"/> the need number, the family
+/// name or number, or the person's name.</summary>
+public sealed record NeedBoardFilter(
+    Guid? FamilyId = null, Guid? BeneficiaryId = null, string? Kind = null, string? Status = null, string? Tag = null,
+    Guid? ItemId = null, string? Priority = null, DateOnly? From = null, DateOnly? To = null, string? Search = null);
+
+/// <summary><c>GET /api/needs</c>: the dashboard list, ordered Priority → CreatedAtUtc → Id; optional paging.</summary>
+public sealed record GetNeedsQuery(NeedBoardFilter Filter, int? Page, int? PageSize) : IQuery<IReadOnlyList<NeedDto>>;
+
+/// <summary><c>GET /api/needs/facets</c>: the tiles. <see cref="ByStatus"/> counts every status (the status chips); the
+/// Draft tags count Draft needs only; <see cref="CompletedThisMonth"/> = Completed with a status date in the current Cairo
+/// month. The facets apply every filter except <c>status</c> and <c>tag</c> (their own dimensions), so each count equals the
+/// list's total for that status or for <c>status=Draft&amp;tag=…</c>.</summary>
+public sealed record NeedFacets(
+    IReadOnlyDictionary<string, int> ByStatus, int Total, int Available, int Unavailable, int Buying, int Incomplete,
+    int AwaitingCompletion, int CompletedThisMonth);
+
+public sealed record GetNeedFacetsQuery(NeedBoardFilter Filter) : IQuery<NeedFacets>;
+
+/// <summary><c>GET /api/needs/became-available</c>: Draft inventory needs tagged «متاح» (so with no document), in the
+/// dashboard order; its <c>X-Total-Count</c> is the sidebar badge <c>needsAvailable</c>.</summary>
+public sealed record GetNeedsBecameAvailableQuery(int? Page, int? PageSize) : IQuery<IReadOnlyList<NeedDto>>;
 
 /// <summary>Live tag names (01-product.md "Tags"); computed on read, never stored.</summary>
 public static class NeedTagNames

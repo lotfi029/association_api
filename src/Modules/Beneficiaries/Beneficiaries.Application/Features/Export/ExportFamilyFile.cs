@@ -23,7 +23,7 @@ namespace Beneficiaries.Application.Features.Export;
 internal sealed class ExportFamilyFileHandler(
     BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IEmployeeDirectory employees,
     IEnumerable<IFamilyUsageProbe> probes, IOrganizationBrandingSource brandingSource,
-    IProductDirectory products, INeedSupplyReader supply) : ICommandHandler<ExportFamilyFileCommand, ExportedFile>
+    IProductDirectory products, INeedSupplyReader supply, Finance.Contracts.Needs.INeedExpenseReader expenses) : ICommandHandler<ExportFamilyFileCommand, ExportedFile>
 {
     public async Task<Result<ExportedFile>> HandleAsync(ExportFamilyFileCommand command, CancellationToken ct = default)
     {
@@ -45,7 +45,7 @@ internal sealed class ExportFamilyFileHandler(
         FamilyDossier? dossier = null;
         if (command.FamilyId is Guid familyId)
         {
-            var sources = new DossierSources(employees, probes, products, supply, Needs.NeedView.CanSeeMoney(currentUser));
+            var sources = new DossierSources(employees, probes, products, supply, expenses, Needs.NeedView.CanSeeMoney(currentUser));
             dossier = await FamilyDossierReader.ReadAsync(db, sources, familyId, health, today, ct);
             if (dossier is null)
             {

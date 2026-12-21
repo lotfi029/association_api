@@ -2,6 +2,7 @@ using Beneficiaries.Contracts.Needs;
 using Beneficiaries.Domain.Needs;
 using Beneficiaries.Infrastructure;
 using Finance.Contracts;
+using Finance.Contracts.Needs;
 using Inventory.Contracts;
 using Inventory.Contracts.Needs;
 using Microsoft.EntityFrameworkCore;
@@ -10,20 +11,28 @@ namespace Beneficiaries.Application.Features.Needs;
 
 /// <summary>NWF: the needs of a query as <see cref="NeedDto"/>s - health-filtered (F4: a sensitive need is absent without
 /// Members.Health), the amount null without Finance.Transactions.View (never 0), and a fixed number of commands whatever the
-/// count: the needs, the families, the people, the tree, and one batched item read from Inventory. Order: Draft first, then
-/// priority, then creation, then id (the dashboard's order, D8, inside each status group).</summary>
-internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory products, INeedSupplyReader supply)
+/// count: the needs, the families, the people, the tree, the source lines, one batched item read and one classify call
+/// from Inventory, one expense-state read from Finance and one grouped «منتظرون على الصنف» count. <see cref="ReadAsync"/>
+/// orders Draft first, then priority, then creation, then id (the family tab, D8 inside each status group); the board
+/// (<see cref="NeedBoardQuery"/>) pages in its own order and calls <see cref="ProjectAsync"/>.</summary>
+internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory products, INeedSupplyReader supply, INeedExpenseReader expenses)
 {
     public async Task<List<NeedDto>> ReadAsync(IQueryable<Need> needs, bool health, bool money, CancellationToken ct)
     {
-        if (!health)
-        {
-            needs = needs.Where(n => !SensitiveNeeds.NeedIds(db).Contains(n.Id));
-        }
-
-        List<Need> rows = await needs.AsNoTracking()
+        List<Need> rows = await Visible(db, needs, health).AsNoTracking()
             .OrderBy(n => n.Status == NeedStatus.Draft ? 0 : 1).ThenBy(n => n.Priority).ThenBy(n => n.CreatedAtUtc).ThenBy(n => n.Id)
             .ToListAsync(ct);
+        return await ProjectAsync(rows, health, money, ct);
+    }
+
+    /// <summary>F4: drops the needs under a sensitive root unless the caller holds Members.Health.</summary>
+    public static IQueryable<Need> Visible(BeneficiariesDbContext db, IQueryable<Need> needs, bool health) =>
+        health ? needs : needs.Where(n => !SensitiveNeeds.NeedIds(db).Contains(n.Id));
+
+    /// <summary>The rows (already health-filtered and ordered) as DTOs, with their live tags, «المتاح» and «منتظرون على
+    /// الصنف».</summary>
+    public async Task<List<NeedDto>> ProjectAsync(List<Need> rows, bool health, bool money, CancellationToken ct)
+    {
         if (rows.Count == 0)
         {
             return [];
@@ -31,7 +40,35 @@ internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory prod
 
         NeedNames names = await NamesAsync(rows, ct);
         NeedSupplyClasses classes = await ClassifyAsync(supply, rows, ct);
-        return [.. rows.Select(n => Dto(n, names, money, classes))];
+        IReadOnlySet<Guid> financeDrafts = await FinanceDraftsAsync(expenses, rows, ct);
+        Dictionary<Guid, int> waiting = await WaitingOnItemsAsync(db, rows, health, ct);
+        return [.. rows.Select(n => Dto(n, names, money, classes, financeDrafts, waiting))];
+    }
+
+    /// <summary>NWF N3/N4: the Draft Finance needs whose expense is still a Draft («بانتظار الإكمال») - one Finance read.</summary>
+    public static async Task<IReadOnlySet<Guid>> FinanceDraftsAsync(INeedExpenseReader expenses, IEnumerable<Need> rows, CancellationToken ct)
+    {
+        Guid[] ids = [.. rows.Where(n => n.Kind == NeedKind.Finance && n.Status == NeedStatus.Draft).Select(n => n.Id)];
+        return ids.Length == 0
+            ? new HashSet<Guid>()
+            : (await expenses.GetAsync(ids, ct)).Where(e => e.State == "Draft").Select(e => e.NeedId).ToHashSet();
+    }
+
+    /// <summary>06 "Tags at scale": <c>waitingOnItem</c> = the Draft inventory needs on the same item (index
+    /// <c>IX_Needs_Item_Open</c>), one grouped count for the page; a hidden need is not counted for a caller without
+    /// Members.Health.</summary>
+    private static async Task<Dictionary<Guid, int>> WaitingOnItemsAsync(BeneficiariesDbContext db, List<Need> rows, bool health, CancellationToken ct)
+    {
+        Guid[] items = [.. rows.Where(n => n.Kind != NeedKind.Finance).Select(n => n.ItemId).OfType<Guid>().Distinct()];
+        if (items.Length == 0)
+        {
+            return [];
+        }
+
+        IQueryable<Need> open = Visible(db, db.Needs.Where(n => n.Status == NeedStatus.Draft && n.Kind != NeedKind.Finance), health);
+        var counts = await open.Where(n => n.ItemId != null && items.Contains(n.ItemId.Value))
+            .GroupBy(n => n.ItemId!.Value).Select(g => new { Item = g.Key, Count = g.Count() }).ToListAsync(ct);
+        return counts.ToDictionary(c => c.Item, c => c.Count);
     }
 
     private async Task<NeedNames> NamesAsync(List<Need> rows, CancellationToken ct)
@@ -54,7 +91,8 @@ internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory prod
             itemRows.ToDictionary(i => i.Id), await NeedTreeIndex.LoadAsync(db, ct), sourceTypes);
     }
 
-    private static NeedDto Dto(Need n, NeedNames names, bool money, NeedSupplyClasses classes)
+    private static NeedDto Dto(
+        Need n, NeedNames names, bool money, NeedSupplyClasses classes, IReadOnlySet<Guid> financeDrafts, Dictionary<Guid, int> waiting)
     {
         (string number, string name) = names.Families.GetValueOrDefault(n.FamilyId, ("—", "—"));
         ProductRef? item = n.ItemId is Guid i ? names.Items.GetValueOrDefault(i) : null;
@@ -68,13 +106,20 @@ internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory prod
             n.ReceiverName, n.ReceiverNationalId, n.ReceiverPhone, n.PeriodType?.ToString(), money ? n.Amount : null,
             n.AccountId, n.FundId, n.ExpenseCategoryId, n.Description, n.Priority.ToString(), NeedLabels.Ar(n.Priority), n.NeededBy,
             n.Status.ToString(), NeedLabels.Ar(n.Status), n.StatusDate, n.StatusReason, n.CompletedByDocType, n.CompletedByDocId,
-            n.CompletedByDocNumber, n.Notes, n.CreatedAtUtc, Tags(n, missing, classes), missing, Source(n, names));
+            n.CompletedByDocNumber, n.Notes, n.CreatedAtUtc, Tags(n, missing, classes, financeDrafts), missing, Source(n, names),
+            FreeQty(n, classes), n.Kind != NeedKind.Finance && n.ItemId is Guid w ? waiting.GetValueOrDefault(w) : null);
     }
 
+    /// <summary>«المتاح» of a Draft inventory need: free quantity (units for a lending) across every family warehouse (D7).</summary>
+    private static decimal? FreeQty(Need n, NeedSupplyClasses classes) =>
+        n.IsDraft && n.ItemId is Guid item && classes.Items.TryGetValue(item, out NeedItemSupply? s)
+            ? n.Kind == NeedKind.Lending ? s.FreeUnits : s.FreeQty
+            : null;
+
     /// <summary>NWF N2: «بيانات ناقصة» from the need itself; «متاح / غير متاح» (D6, D7), «قيد الشراء», «بانتظار الإكمال» and
-    /// «مرتجع جزئيًا» from one <see cref="INeedSupplyReader.ClassifyAsync"/> call per page. «بانتظار الإكمال» for Finance
-    /// documents joins in N3.</summary>
-    private static IReadOnlyList<string> Tags(Need n, IReadOnlyList<string> missing, NeedSupplyClasses c)
+    /// «مرتجع جزئيًا» from one <see cref="INeedSupplyReader.ClassifyAsync"/> call per page; «بانتظار الإكمال» of a Finance
+    /// need from its Draft expense (N3).</summary>
+    public static IReadOnlyList<string> Tags(Need n, IReadOnlyList<string> missing, NeedSupplyClasses c, IReadOnlySet<Guid> financeDrafts)
     {
         List<string> tags = [];
         if (NeedReadiness.Incomplete(n.IsDraft, missing))
@@ -97,7 +142,7 @@ internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory prod
             tags.Add(NeedTagNames.Buying);
         }
 
-        if (c.AwaitingCompletion.Contains(n.Id))
+        if (c.AwaitingCompletion.Contains(n.Id) || financeDrafts.Contains(n.Id))
         {
             tags.Add(NeedTagNames.AwaitingCompletion);
         }
