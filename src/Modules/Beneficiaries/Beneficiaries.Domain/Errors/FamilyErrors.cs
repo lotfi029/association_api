@@ -131,6 +131,11 @@ internal static partial class FamilyErrors
         "Family.HasOpenLendings", "This person uses lent items; return them before moving the person.") with
     { Args = [string.Join("، ", names)] };
 
+    /// <summary>NWF N2 (D24): Args = the people (or «الأسرة») whose Draft need waits on a Draft document.</summary>
+    public static Error HasOpenNeedDocuments(IEnumerable<string> names) => Error.Conflict(
+        "Family.HasOpenNeedDocuments", "A need waits on a Draft document; finish or cancel it before the move or merge.") with
+    { Args = [string.Join("، ", names)] };
+
     public static Error HasOpenSponsorshipNeeds(IEnumerable<string> names) => Error.Conflict(
         "Family.HasOpenSponsorshipNeeds", "This person has a live sponsorship need; end it before moving the person.") with
     { Args = [string.Join("، ", names)] };

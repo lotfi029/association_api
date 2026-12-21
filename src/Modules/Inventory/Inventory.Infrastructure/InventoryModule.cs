@@ -35,6 +35,7 @@ internal sealed class InventoryModule : IModule
         services.AddScoped<global::Beneficiaries.Contracts.IBeneficiaryUsageProbe, Beneficiaries.InventoryPersonUsageProbe>(); // LR (R1)
         services.AddScoped<Contracts.Lending.ILendingDirectory, Lendings.LendingDirectory>(); // LR (plan §7.1) // BS-A4
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyRestructureBlockerProbe, Beneficiaries.InventoryFamilyRestructureBlockerProbe>(); // FAM-A4
+        services.AddScoped<global::Beneficiaries.Contracts.Needs.INeedUsageProbe, Beneficiaries.InventoryNeedUsageProbe>(); // NWF N2
 
         // split-sup-ben Phase 3, plan §2: a read-only view of Products for another module's own
         // write-time existence checks (Suppliers' LinkSupplierProductHandler; Kitchen's readers).

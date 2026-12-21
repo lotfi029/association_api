@@ -44,6 +44,39 @@ internal sealed class RelationInputValidator : AbstractValidator<RelationInput>
 /// </summary>
 internal static class RestructureRules
 {
+    /// <summary>NWF N2 (D24, 06 "Moves and merges"): who among <paramref name="candidates"/> (Draft needs that would move) has a
+    /// Draft document waiting in another module - the person's name, or «الأسرة» for a family-level need. Taken under the need
+    /// keys (after the family keys the caller holds), so a «تنفيذ» press can't add a document between this check and the move.</summary>
+    public static async Task<List<string>> NeedDocumentHoldersAsync(
+        BeneficiariesDbContext db, IEnumerable<Beneficiaries.Contracts.Needs.INeedUsageProbe> needProbes,
+        IQueryable<Domain.Needs.Need> candidates, CancellationToken ct)
+    {
+        var drafts = await candidates.Where(n => n.Status == Domain.Needs.NeedStatus.Draft)
+            .Select(n => new { n.Id, n.BeneficiaryId }).ToListAsync(ct);
+        if (drafts.Count == 0)
+        {
+            return [];
+        }
+
+        Guid[] ids = [.. drafts.Select(d => d.Id)];
+        await AdvisoryLock.AcquireXactAsync(db, Beneficiaries.Contracts.Needs.NeedLocks.Keys(ids), ct);
+        HashSet<Guid> waiting = [];
+        foreach (Beneficiaries.Contracts.Needs.INeedUsageProbe probe in needProbes)
+        {
+            waiting.UnionWith((await probe.GetAsync(ids, ct)).Where(u => u.DraftNumbers.Count > 0).Select(u => u.NeedId));
+        }
+
+        Guid?[] people = [.. drafts.Where(d => waiting.Contains(d.Id)).Select(d => d.BeneficiaryId).Distinct()];
+        if (people.Length == 0)
+        {
+            return [];
+        }
+
+        Guid[] personIds = [.. people.OfType<Guid>()];
+        Dictionary<Guid, string> names = await db.Beneficiaries.Where(b => personIds.Contains(b.Id)).ToDictionaryAsync(b => b.Id, b => b.FullNameAr, ct);
+        return [.. people.Select(p => p is Guid id ? names.GetValueOrDefault(id, "—") : "الأسرة").Order(StringComparer.Ordinal)];
+    }
+
     public static void Reason<T>(
         AbstractValidator<T> v, System.Linq.Expressions.Expression<Func<T, string>> kind, System.Linq.Expressions.Expression<Func<T, string>> text)
     {
@@ -125,7 +158,7 @@ internal sealed class ChangeFamilyHeadValidator : AbstractValidator<ChangeFamily
 /// <c>Beneficiary.HasLiveSponsorship</c>).</summary>
 internal sealed class ChangeFamilyHeadHandler(
     BeneficiariesDbContext db, IEnumerable<IBeneficiaryUsageProbe> probes, IEnumerable<IFamilyRestructureBlockerProbe> blockers,
-    ICurrentUser currentUser, TimeProvider timeProvider)
+    ICurrentUser currentUser, TimeProvider timeProvider, IEnumerable<Beneficiaries.Contracts.Needs.INeedUsageProbe> needProbes)
     : ICommandHandler<ChangeFamilyHeadCommand, IReadOnlyList<string>>
 {
     public async Task<Result<IReadOnlyList<string>>> HandleAsync(ChangeFamilyHeadCommand command, CancellationToken ct = default)
@@ -193,7 +226,7 @@ internal sealed class ChangeFamilyHeadHandler(
             }
 
             await db.SaveChangesAsync(ct);
-            await Needs.NeedLifecycle.CancelDraftNeedsAsync(db, oldHead.Id, status, command.StatusDate ?? today, ct); // ERD rule 15
+            await Needs.NeedLifecycle.CancelDraftNeedsAsync(db, needProbes, oldHead.Id, status, command.StatusDate ?? today, ct); // ERD rule 15
             if (status is BeneficiaryStatus.Deceased or BeneficiaryStatus.Left)
             {
                 warnings = await LendingWarnings.ForMemberAsync(db, blockers, oldHead, status, currentUser, timeProvider, ct); // LR-FIX-1
@@ -289,7 +322,8 @@ internal sealed class MoveBeneficiariesValidator : AbstractValidator<MoveBenefic
 /// without an active head. (REVIEW-2026-12 M1: no event is published - the sponsorship engine refuses a move while a moved member has a live need.)
 /// </summary>
 internal sealed class MoveBeneficiariesHandler(
-    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IEnumerable<IFamilyRestructureBlockerProbe> probes)
+    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IEnumerable<IFamilyRestructureBlockerProbe> probes,
+    IEnumerable<Beneficiaries.Contracts.Needs.INeedUsageProbe> needProbes)
     : ICommandHandler<MoveBeneficiariesCommand, MoveResult>
 {
     /// <summary>What refuses moving a person out, in this order: lent units he holds (LR R1), a live sponsorship need of his
@@ -429,6 +463,14 @@ internal sealed class MoveBeneficiariesHandler(
             {
                 return Result.Failure<MoveResult>(error(holders));
             }
+        }
+
+        // NWF N2 (D24): a moved person's Draft need that waits on a Draft document would strand that document on this family.
+        List<string> needHolders = await RestructureRules.NeedDocumentHoldersAsync(
+            db, needProbes, db.Needs.Where(n => n.FamilyId == source.Id && n.BeneficiaryId != null && movedIds.Contains(n.BeneficiaryId.Value)), ct);
+        if (needHolders.Count > 0)
+        {
+            return Result.Failure<MoveResult>(FamilyErrors.HasOpenNeedDocuments(needHolders));
         }
 
         // A split's new family: the family-create checks, then its row.
@@ -600,7 +642,8 @@ internal sealed class MergeFamilyValidator : AbstractValidator<MergeFamilyComman
 /// <see cref="FamilyMerged"/>.
 /// </summary>
 internal sealed class MergeFamilyHandler(
-    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IEnumerable<IFamilyRestructureBlockerProbe> probes)
+    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IEnumerable<IFamilyRestructureBlockerProbe> probes,
+    IEnumerable<Beneficiaries.Contracts.Needs.INeedUsageProbe> needProbes)
     : ICommandHandler<MergeFamilyCommand>
 {
     public async Task<Result> HandleAsync(MergeFamilyCommand command, CancellationToken ct = default)
@@ -642,6 +685,13 @@ internal sealed class MergeFamilyHandler(
             return blockers.Any(b => b.Code == FamilyRestructureBlockerCodes.OpenLoan)
                 ? Result.Failure(FamilyErrors.MergeOpenLoan with { Extensions = new Dictionary<string, object?> { ["blockers"] = rows } })
                 : Result.Failure(FamilyErrors.MergePendingDocuments(string.Join("، ", blockers.Select(b => $"{b.KindAr}: {b.Count}")), rows));
+        }
+
+        // NWF N2 (D24): every Draft need of the source moves with the merge; one waiting on a Draft document refuses it.
+        List<string> needHolders = await RestructureRules.NeedDocumentHoldersAsync(db, needProbes, db.Needs.Where(n => n.FamilyId == source.Id), ct);
+        if (needHolders.Count > 0)
+        {
+            return Result.Failure(FamilyErrors.HasOpenNeedDocuments(needHolders));
         }
 
         List<Beneficiary> moved = await db.Beneficiaries.Where(m => m.FamilyId == source.Id && m.Status == BeneficiaryStatus.Active).ToListAsync(ct);
