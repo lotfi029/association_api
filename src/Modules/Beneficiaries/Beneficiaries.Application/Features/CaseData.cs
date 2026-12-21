@@ -68,6 +68,11 @@ internal static class FamilyTotalsService
     public static FamilyTotals ToDto(Family f, bool money) => new(
         f.MembersCount, f.TotalIncome, f.TotalExpenses, f.NetIncome, f.IncomePerCapita, f.TotalNeedsCount, f.OpenNeedsCount,
         money ? f.OpenFinanceAmount : null);
+
+    /// <summary>NWF (security review): totals sent back to a caller hide the open finance amount without
+    /// Finance.Transactions.View, the same as the family reads.</summary>
+    public static FamilyTotals ForCaller(FamilyTotals totals, ICurrentUser currentUser) =>
+        Needs.NeedView.CanSeeMoney(currentUser) ? totals : totals with { OpenFinanceAmount = null };
 }
 
 /// <summary>FC A2/A3 (lifecycle, ERD rule 15), NWF (06 "Moves and merges"): when people move to another family (move,

@@ -75,7 +75,7 @@ internal sealed class ReplaceFamilyMoneyHandler(BeneficiariesDbContext db, ICurr
         // FC-FIX-2 (R-H3, D4): removing the last income line sets the monthly income to the (now zero) lines' total.
         bool incomeLinesRemoved = incomes && plan.Stored.Count > 0 && command.Lines.Count == 0 && plan.Kept.Count == 0;
         FamilyTotals? totals = await FamilyTotalsService.RecomputeAsync(db, command.FamilyId, ct, incomeLinesRemoved);
-        return totals!;
+        return FamilyTotalsService.ForCaller(totals!, currentUser);
     }
 
     /// <summary>The stored lines, the ones kept as stored (legacy-medical, no Health) and the sent ones to write. Null when a

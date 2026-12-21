@@ -30,7 +30,8 @@
 //  20  «يكتمل عند اكتمال الاحتياج» completes the line when NeedDocumentCompleted is handled
 //  21  two equal expense lines are allowed (D29)
 //  22  deleting the line leaves the need with no source
-//  23  the list save keeps a line's id and status; an id that is not this family's line is 404
+//  23  the list save keeps a line's id and status; an id that is not this family's line is 404; a write's totals hide the
+//      open finance amount without Finance.Transactions.View
 //  24  a medical need shows only as hidden under its line without Members.Health, and the HasOpenNeed refusal doesn't name it
 // 07's "reopen refused on a duplicate open line" is not a step: D29 removed expense uniqueness, so there is nothing to refuse.
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -505,6 +506,12 @@ export default async function nwf(f) {
     const row = (await expenses(fam.id)).lines.find((l) => l.id === a);
     eq(`${row?.amount} ${row?.status} ${lineStatus(a)}`, `95 Completed 2 ${today()}`, 'same id, still Completed');
     eq((await api('GET', `/api/families/${fam.id}`, admin)).totals.totalExpenses, 10, 'a completed line stays out of the total');
+    // Security review: a write's totals hide the open finance amount without Finance.Transactions.View, like the reads.
+    await toNeeds(fam.id, [financeRow(b, 10)]);
+    const imSave = await api('PUT', `/api/families/${fam.id}/expenses`, im, { lines: [{ id: a, beneficiaryId: null, typeId: expType, amount: 95, note: 'KPROOF معدّل' }, { id: b, beneficiaryId: null, typeId: expType, amount: 10, note: null }] }, [200]);
+    const imReopen = await api('POST', `/api/families/${fam.id}/expenses/${a}/reopen`, im, undefined, [200]);
+    const adminDone = await api('POST', `/api/families/${fam.id}/expenses/${a}/complete`, admin, undefined, [200]);
+    eq(`${imSave.openFinanceAmount} ${imReopen.openFinanceAmount} ${adminDone.openFinanceAmount}`, 'null null 10', 'write totals: null without Finance.Transactions.View');
     const other = await makeFamily('أخرى 3');
     await saveExpenses(other.id, [{ amount: 5 }]);
     const foreign = (await lineIds(other.id))[0];
