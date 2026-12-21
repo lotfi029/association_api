@@ -20,7 +20,12 @@ public sealed record NeedInventoryDocument(Guid NeedId, string DocType, Guid Doc
 /// Each set holds need ids; <see cref="Documents"/> the need's Inventory document, if any.</summary>
 public sealed record NeedSupplyClasses(
     IReadOnlySet<Guid> Available, IReadOnlySet<Guid> Unavailable, IReadOnlySet<Guid> Buying, IReadOnlySet<Guid> AwaitingCompletion,
-    IReadOnlySet<Guid> PartlyReturned, IReadOnlyDictionary<Guid, NeedInventoryDocument> Documents);
+    IReadOnlySet<Guid> PartlyReturned, IReadOnlyDictionary<Guid, NeedInventoryDocument> Documents)
+{
+    /// <summary>NWF N4: the supply of every item the classified needs ask for (the board's «المتاح» column), from the same
+    /// call - so a page makes one supply call, not two.</summary>
+    public IReadOnlyDictionary<Guid, NeedItemSupply> Items { get; init; } = new Dictionary<Guid, NeedItemSupply>();
+}
 
 /// <summary>NWF N2 (04 "Contracts"): Inventory's read of supply for needs, batched (one call per page, never per row),
 /// org-wide by design (D7). Consumed by Beneficiaries' need reads, the waiting list and (N4) the dashboard.</summary>
@@ -29,4 +34,9 @@ public interface INeedSupplyReader
     Task<IReadOnlyList<NeedItemSupply>> GetItemsAsync(IReadOnlyCollection<Guid> itemIds, CancellationToken ct = default);
 
     Task<NeedSupplyClasses> ClassifyAsync(IReadOnlyList<NeedSupplyInput> needs, CancellationToken ct = default);
+
+    /// <summary>NWF N4 (the need window's «المستندات»): every Inventory document made for these needs, whatever its state -
+    /// issues (active), lendings and purchase orders - ordered by number. <see cref="NeedInventoryDocument.DocType"/>:
+    /// <c>StockIssue</c> | <c>Lending</c> | <c>PurchaseOrder</c>.</summary>
+    Task<IReadOnlyList<NeedInventoryDocument>> GetDocumentsAsync(IReadOnlyCollection<Guid> needIds, CancellationToken ct = default);
 }
