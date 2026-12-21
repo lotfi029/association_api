@@ -162,8 +162,10 @@ internal sealed class GetTransactionHandler(
             return [];
         }
 
-        var visible = (await needs.GetAsync(ids, user.HasPermission(BeneficiariesPermissions.Members.Health), ct))
-            .ToDictionary(n => n.Id, n => n.Number);
+        // A caller who can't read needs at all (no Inventory.Beneficiaries.View) gets every chip hidden: no id, no number.
+        Dictionary<Guid, string> visible = !user.HasPermission(BeneficiariesPermissions.Beneficiaries.View)
+            ? []
+            : (await needs.GetAsync(ids, user.HasPermission(BeneficiariesPermissions.Members.Health), ct)).ToDictionary(n => n.Id, n => n.Number);
         return [.. ids.Where(visible.ContainsKey).Select(id => new TransactionNeedChip(id, visible[id], false)).OrderBy(c => c.Number, StringComparer.Ordinal)
             .Concat(ids.Where(id => !visible.ContainsKey(id)).Select(_ => new TransactionNeedChip(null, null, true)))];
     }
