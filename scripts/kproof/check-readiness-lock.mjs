@@ -204,6 +204,33 @@ const needsChecked = [];
   if (first(press, NEED_WRITES) !== Infinity) failures.push(`${prel}: the orchestrator writes - every write belongs in a NeedPressUnit scope`);
   else needsChecked.push(prel);
 }
+// NWF N3: the Finance press (one file: the orchestrator ExpenseFromNeedsHandler, then the unit NeedExpenseUnitHandler).
+// Same rule: in the unit the family key, then the need keys, before any write - Finance's own locks (TransactionLock, the
+// shared «ترحيل» path TransactionSubmit, the account lock inside it) and the numbering included; the orchestrator writes
+// nothing. --fin-needs-root=<dir> checks another tree (the positive control).
+const finNeedsArg = process.argv.find((a) => a.startsWith('--fin-needs-root='));
+const FIN_NEEDS = finNeedsArg ? finNeedsArg.slice('--fin-needs-root='.length) : join(ROOT, 'src', 'Modules', 'Finance', 'Finance.Application', 'Features', 'Needs');
+{
+  const file = join(FIN_NEEDS, 'ExpenseFromNeeds.cs');
+  const text = code(readFileSync(file, 'utf8'));
+  const rel = relative(ROOT, file).replaceAll('\\', '/');
+  const unitAt = text.indexOf('class NeedExpenseUnitHandler');
+  const pressAt = text.indexOf('class ExpenseFromNeedsHandler');
+  const writes = NEED_WRITES.concat(['TransactionLock.', 'TransactionSubmit.', 'TransactionApproval.', 'MoneyLedgerEngine.']);
+  if (unitAt < 0 || pressAt < 0 || pressAt > unitAt) failures.push(`${rel}: expected the orchestrator, then NeedExpenseUnitHandler`);
+  else {
+    const press = text.slice(pressAt, unitAt);
+    const unit = text.slice(unitAt);
+    const keys = unit.indexOf(NEED_KEYS);
+    const family = unit.indexOf(FAMILY_KEYS);
+    const write = first(unit, writes);
+    if (first(press, writes) !== Infinity) failures.push(`${rel}: the orchestrator writes - every write belongs in a NeedExpenseUnitHandler scope`);
+    else if (keys < 0) failures.push(`${rel}: no ${NEED_KEYS} in NeedExpenseUnitHandler`);
+    else if (write < keys) failures.push(`${rel}: a write comes before the need keys (${NEED_KEYS})`);
+    else if (family < 0 || family > keys) failures.push(`${rel}: the family link key must come before the need keys`);
+    else needsChecked.push(rel);
+  }
+}
 for (const c of needsChecked) console.log(`  need keys first: ${c}`);
 
 
@@ -213,4 +240,4 @@ if (failures.length > 0) {
   console.error(`check-readiness-lock: ${failures.length} violation(s)`);
   process.exit(1);
 }
-console.log(`check-readiness-lock: ${checked.length} handlers take the readiness lock first; ${extraChecked.length} files take the extra lock after it; ${financeChecked.length} finance lock-order checks pass; ${needsChecked.length} need-press files take the need keys first`);
+console.log(`check-readiness-lock: ${checked.length} handlers take the readiness lock first; ${extraChecked.length} files take the extra lock after it; ${financeChecked.length} finance lock-order checks pass; ${needsChecked.length} need-press files take the need keys first (Inventory + Finance)`);
