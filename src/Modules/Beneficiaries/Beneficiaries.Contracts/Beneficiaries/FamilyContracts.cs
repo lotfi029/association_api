@@ -58,7 +58,7 @@ public sealed record GetFamiliesQuery(
     Guid? GovernorateId = null, Guid? CenterId = null, Guid? VillageId = null, bool? NoStandardAddress = null,
     decimal? NetIncomeMin = null, decimal? NetIncomeMax = null, decimal? IncomePerCapitaMin = null, decimal? IncomePerCapitaMax = null,
     string? ResearcherOpinion = null, Guid? NeedRootId = null, Guid? NeedCategoryId = null, bool? HasOpenNeeds = null,
-    bool? HasWaitingLines = null, bool? HasOpenMarriageNeed = null,
+    bool? HasOpenMarriageNeed = null,
     IReadOnlyList<string>? Statuses = null, IReadOnlyList<Guid>? PriorityIds = null, IReadOnlyList<Guid>? GovernorateIds = null,
     IReadOnlyList<Guid>? CenterIds = null, IReadOnlyList<Guid>? VillageIds = null, IReadOnlyList<Guid>? CaseTypeIds = null,
     IReadOnlyList<string>? Sponsored = null, IReadOnlyList<string>? Needs = null, IReadOnlyList<string>? Income = null,

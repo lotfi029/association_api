@@ -38,6 +38,13 @@ public static class BeneficiariesPermissions
         public const string Health = "Inventory.Beneficiaries.Members.Health";
     }
 
+    /// <summary>NWF (D13): delete a need nothing in another module points at (a recorded BR-007 exception, needs only - Q5).
+    /// Dangerous; Admin only (BS-A4 precedent; FIX-5 keeps the frozen role lists unchanged).</summary>
+    public static class Needs
+    {
+        public const string Delete = "Inventory.Beneficiaries.Needs.Delete";
+    }
+
     /// <summary>BS-A3: a beneficiary's documents and photos (decision 4: the <c>Inventory.</c> prefix, like the rest).</summary>
     public static class Attachments
     {

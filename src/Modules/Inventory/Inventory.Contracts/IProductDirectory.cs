@@ -35,4 +35,4 @@ public interface IProductDirectory
 public sealed record ProductRef(
     Guid Id, string Sku, string NameAr, bool IsActive,
     Guid UnitOfMeasureId, string UnitNameAr, bool AllowsFractions, bool HasUnit = true,
-    bool IsTemplate = false, Guid? VariantOfId = null, Guid? StockUomId = null);
+    bool IsTemplate = false, Guid? VariantOfId = null, Guid? StockUomId = null, bool IsLendable = false);
