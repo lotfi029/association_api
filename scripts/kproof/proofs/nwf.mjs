@@ -55,11 +55,29 @@
 //  38  a health-hidden need is Need.NotFound with no number on every press, like an unknown id
 //  39  201 ids → 400 (Arabic), duplicates / empty → 400; kitchen stores and inactive warehouses are never used (O3)
 //  40  a death keeps a need with a live Draft; a move is refused (Family.HasOpenNeedDocuments), a merge too; /needs/supply = psql
+// N3 (Finance makes expenses from needs; 07's N3 list, renumbered 41-52; every money step ends with fin_balance_check.sql
+// and fin_party_check.sql at 0 rows):
+//  41  «تنفيذ» money need: the expense is created and posted in one call, payee the family, dated today, reference the
+//      need number; the need is Completed; the family's party statement shows the money (Received)
+//  42  one expense per (family, account, category): two needs share one, a third with another category gets its own
+//  43  the account short of money: Finance.InsufficientBalance, nothing is created, the needs stay Draft
+//  44  without Finance.Transactions.Submit: a Draft («بانتظار الإكمال»), a second press refused, a Submit user posts it → Completed
+//  45  an account outside the caller's funds: Finance.AccountNotFound (404 class), nothing created
+//  46  reverse the expense and post the reversal → «معكوس», the money back
+//  47  cancelling a Draft expense frees the need (a new press works)
+//  48  three identical presses at once: one expense, the others refused, zero 40P01
+//  49  a health-hidden need is Need.NotFound with no number, like an unknown id; with Health the notes skip its number
+//  50  input bars: 201 ids → 400 (Arabic); «بيانات ناقصة» (no account / category) → Need.Incomplete; an Inventory need → KindMismatch
+//  51  deleting a need with an expense → Need.InUse naming it («المالية»); the expense read carries need chips (hidden
+//      chip without Health)
+//  52  the generic move refusal (owner, N2 review): without Members.Health and only hidden blocking needs, the 409 names
+//      «الأسرة», never the person; with Health it names the person
 // 07's "reopen refused on a duplicate open line" is not a step: D29 removed expense uniqueness, so there is nothing to refuse.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { api, DB, eq, familyBody, familyHead, freshNationalId, log, MODE, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
-import { expectError, grantPermission } from './finlib.mjs';
+import { assertBalanced, balanceOf, categoryId, createAccount, expectError, FUND, grantPermission, reverse, sqlScript, submit, txn } from './finlib.mjs';
+import { assertParty } from './pty.mjs';
 import { attempt, newUser } from './rvlib.mjs';
 import { download, pdfText } from './ex1.mjs';
 
@@ -930,6 +948,200 @@ export default async function nwf(f) {
     await expectError('GET', `/api/inventory/needs/supply?itemIds=${item}`, f.tokens.hr, undefined, 403, null);
     const t = timings.filter((x) => x.docs > 0).map((x) => x.ms / x.docs);
     log(`nwf timings: ${timings.length} presses, per document max ${Math.max(...t).toFixed(0)} ms, median ${t.sort((p, q) => p - q)[Math.floor(t.length / 2)].toFixed(0)} ms`);
+  });
+
+  // ======================= N3: Finance makes expenses from needs (07 N3, renumbered 41-52) =======================
+  const ftimings = [];
+  const spend = async (needIds, token = admin, expected = [200]) => {
+    const started = Date.now();
+    const r = await api('POST', '/api/finance/expenses/from-needs', token, { needIds }, expected);
+    const ms = Date.now() - started;
+    if (r?.made) ftimings.push({ ms, docs: r.made.length });
+    log(`nwf spend [${needIds.length}] ${ms} ms -> made ${JSON.stringify(r?.made?.map((d) => `${d.number} ${d.status} x${d.needIds.length}`) ?? [])} refused ${JSON.stringify(r?.refused?.map((x) => `${x.number ?? '∅'} ${x.code}`) ?? [])}`);
+    return r;
+  };
+  const needAid = categoryId('NEED-AID');
+  const otherExpense = categoryId('GENERAL-EXP');
+  ok(needAid && otherExpense, 'NEED-AID is seeded («مساعدات احتياجات الأسر»)');
+  eq(sql1(`select "NameAr" || ' | ' || "Kind" || ' | ' || "AppliesTo" from fin."TransactionCategories" where "Id"='${needAid}'`), 'مساعدات احتياجات الأسر | 0 | 0', 'a Normal, any-fund expense category');
+  const cash = await createAccount(admin, { nameAr: `KPROOF-NWF صندوق ${tag}`, fundId: FUND.general(), opening: 5000 });
+  const poor = await createAccount(admin, { nameAr: `KPROOF-NWF صندوق فارغ ${tag}`, fundId: FUND.general(), opening: 10 });
+  const moneyNeed = (fam, amount, o = {}) => create(fam, { categoryId: leaf.appliances, kind: 'Finance', amount, accountId: cash, expenseCategoryId: needAid, ...o });
+  const n3 = await makeFamily('صرف', [['ابنة', 'Daughter', 'Female']]);
+  const number = (id) => sql1(`select "Number" from ben."Needs" where "Id"='${id}'`);
+  const txOf = (needId) => sql(`select t."Number" || ' ' || t."Status" from fin."TransactionNeeds" n join fin."FinancialTransactions" t on t."Id"=n."TransactionId" where n."NeedId"='${needId}' order by t."Number"`);
+
+  await s.proof('41', '«تنفيذ» money need: one call creates and posts the expense (payee the family, today, the need number); the need is Completed; the family statement shows it', async () => {
+    const need = await moneyNeed(n3.id, 120);
+    const before = balanceOf(cash);
+    const r = await spend([need.id]);
+    eq(`${r.made.length} ${r.refused.length}`, '1 0', 'one expense, nothing refused');
+    const doc = r.made[0];
+    eq(`${doc.docType} ${doc.status} ${doc.needIds.join()}`, `Expense Approved ${need.id}`, 'a posted expense for the need');
+    const t = await txn(admin, doc.id);
+    eq(`${t.type} ${t.amount} ${t.payeeFamilyId} ${t.categoryId} ${t.date}`, `Expense 120 ${n3.id} ${needAid} ${sql1(`select (now() at time zone 'Africa/Cairo')::date`)}`, 'payee the family, today, NEED-AID');
+    eq(t.reference, number(need.id), 'the reference is the need number');
+    eq(`${t.needs?.length} ${t.needs?.[0]?.number} ${t.needs?.[0]?.hidden}`, `1 ${number(need.id)} false`, 'the expense read carries the need chip');
+    eq(balanceOf(cash), before - 120, 'the money left the account');
+    eq(sql1(`select "NeedId" || ' ' || "Amount"::int from fin."TransactionNeeds" where "TransactionId"='${doc.id}'`), `${need.id} 120`, 'one TransactionNeeds row');
+    await becomes(need.id, 2, 'the need Completed by NeedDocumentCompleted');
+    eq(status(need.id), `2 | ${doc.number} | ∅`, 'Completed by the expense');
+    eq(sql1(`select e."Kind" || ' ' || e."Direction" || ' ' || e."Amount"::int from fin."PartyLedger" e join fin."PartyAccounts" a on a."Id"=e."PartyAccountId"
+      where a."PartyType"=2 and a."PartyId"='${n3.id}' and e."TransactionId"='${doc.id}'`), '5 1 120', 'the family statement: Received 120 (in)');
+    ok(sql1(`select count(*) from shared.audit_logs where entity_name='TransactionNeed'`) !== '0', 'TransactionNeeds rows are audited');
+    assertParty('nwf 41');
+  });
+
+  await s.proof('42', 'one expense per (family, account, category): two needs share one, another category gets its own', async () => {
+    const a = await moneyNeed(n3.id, 10);
+    const b = await moneyNeed(n3.id, 15);
+    const c = await moneyNeed(n3.id, 20, { expenseCategoryId: otherExpense });
+    const r = await spend([a.id, b.id, c.id]);
+    eq(r.made.length, 2, 'two expenses');
+    const shared = r.made.find((d) => d.needIds.includes(a.id));
+    eq(`${shared.needIds.length} ${shared.needIds.includes(b.id)}`, '2 true', 'a and b share one expense');
+    eq(sql1(`select "Amount"::int from fin."FinancialTransactions" where "Id"='${shared.id}'`), '25', 'its amount is the sum');
+    eq(sql1(`select "Reference" from fin."FinancialTransactions" where "Id"='${shared.id}'`), [number(a.id), number(b.id)].sort().join('، '), 'the reference lists both needs');
+    assertParty('nwf 42');
+  });
+
+  await s.proof('43', 'the account short of money: Finance.InsufficientBalance, nothing is created, the needs stay Draft', async () => {
+    const need = await moneyNeed(n3.id, 50, { accountId: poor });
+    const r = await spend([need.id]);
+    eq(`${r.made.length} ${r.refused[0]?.code} ${r.refused[0]?.number}`, `0 Finance.InsufficientBalance ${number(need.id)}`, 'refused, naming the need');
+    eq(sql1(`select count(*) from fin."TransactionNeeds" where "NeedId"='${need.id}'`), '0', 'no link row (the unit rolled back)');
+    eq(sql1(`select count(*) from fin."FinancialTransactions" where "AccountId"='${poor}' and "Type"=2`), '0', 'no expense on the account');
+    eq(`${needStatus(need.id)} ${balanceOf(poor)}`, '1 10', 'still Draft, the money untouched');
+    assertParty('nwf 43');
+  });
+
+  await s.proof('44', 'without Finance.Transactions.Submit: a Draft («بانتظار الإكمال»), a second press refused, a Submit user posts it → Completed', async () => {
+    const need = await moneyNeed(n3.id, 30);
+    const clerk = await caller('nwffin', ['Finance.Transactions.Create', 'Finance.Transactions.View', 'Finance.Funds.AllFunds', 'Inventory.Beneficiaries.View']);
+    const r = await spend([need.id], clerk);
+    eq(r.made[0]?.status, 'Draft', 'a Draft expense');
+    const again = await spend([need.id]);
+    eq(again.refused[0]?.code, 'Need.HasLiveDocument', 'a second press is refused while the Draft waits');
+    ok(again.refused[0].detail.includes(r.made[0].number), 'naming the Draft');
+    await submit(admin, r.made[0].id);
+    await becomes(need.id, 2, 'Completed once the Draft is posted («ترحيل»)');
+    eq(status(need.id), `2 | ${r.made[0].number} | ∅`, 'by that expense');
+    const noView = await caller('nwffinnoview', ['Finance.Transactions.Create', 'Finance.Funds.AllFunds']);
+    await expectError('POST', '/api/finance/expenses/from-needs', noView, { needIds: [need.id] }, 403, 'Need.ViewRequired');
+    await expectError('POST', '/api/finance/expenses/from-needs', sk, { needIds: [need.id] }, 403, null);
+    assertParty('nwf 44');
+  });
+
+  await s.proof('45', 'an account outside the caller\'s funds: Finance.AccountNotFound, nothing created', async () => {
+    const need = await moneyNeed(n3.id, 5);
+    const outsider = await caller('nwffinscope', ['Finance.Transactions.Create', 'Finance.Transactions.Submit', 'Inventory.Beneficiaries.View']);
+    const r = await spend([need.id], outsider);
+    eq(`${r.made.length} ${r.refused[0]?.code}`, '0 Finance.AccountNotFound', 'refused as not found (scope 404)');
+    eq(sql1(`select count(*) from fin."TransactionNeeds" where "NeedId"='${need.id}'`), '0', 'nothing created');
+    eq(needStatus(need.id), '1', 'still Draft');
+  });
+
+  await s.proof('46', 'reverse the expense and post the reversal → «معكوس», the money back', async () => {
+    const need = await moneyNeed(n3.id, 40);
+    const r = await spend([need.id]);
+    await becomes(need.id, 2, 'Completed');
+    const before = balanceOf(cash);
+    const rev = await reverse(admin, r.made[0].id, 'KPROOF-NWF عكس');
+    eq(needStatus(need.id), '2', 'a Draft reversal changes nothing yet');
+    await submit(admin, rev);
+    await becomes(need.id, 4, 'Reversed by NeedDocumentReversed');
+    eq(status(need.id).split(' | ')[0], '4', '«معكوس»');
+    eq(balanceOf(cash), before + 40, 'the money came back');
+    assertParty('nwf 46');
+  });
+
+  await s.proof('47', 'cancelling a Draft expense frees the need: a new press works', async () => {
+    const need = await moneyNeed(n3.id, 8);
+    const clerk = await caller('nwffin', ['Finance.Transactions.Create', 'Finance.Transactions.View', 'Finance.Funds.AllFunds', 'Inventory.Beneficiaries.View']);
+    const r = await spend([need.id], clerk);
+    await api('POST', `/api/finance/transactions/${r.made[0].id}/cancel`, admin, { reason: 'KPROOF-NWF إلغاء' }, [204]);
+    const again = await spend([need.id]);
+    eq(`${again.made.length} ${again.made[0]?.status}`, '1 Approved', 'a new expense is made and posted');
+    await becomes(need.id, 2, 'Completed by the second expense');
+    eq(txOf(need.id).split('\n').length, 2, 'both expenses keep their link (insert-only)');
+    assertParty('nwf 47');
+  });
+
+  await s.proof('48', 'three identical presses at once: one expense, the others refused, zero 40P01', async () => {
+    const needs = [await moneyNeed(n3.id, 3), await moneyNeed(n3.id, 4)].map((n) => n.id);
+    const deadlocks = () => Number(sql1(`select deadlocks from pg_stat_database where datname = current_database()`));
+    const d0 = deadlocks();
+    const all = await Promise.all([1, 2, 3].map(() => attempt('POST', '/api/finance/expenses/from-needs', admin, { needIds: needs })));
+    log(`nwf 48: ${all.map((b) => `${b.status} made ${b.data?.made?.length} refused ${b.data?.refused?.map((x) => x.code)}`).join(' / ')}`);
+    ok(all.every((b) => b.status === 200), 'every press answers 200');
+    eq(all.filter((b) => b.data.made.length === 1).length, 1, 'exactly one press made an expense');
+    ok(all.filter((b) => b.data.made.length === 0).every((b) => b.data.refused.length === 2
+      && b.data.refused.every((x) => ['Need.HasLiveDocument', 'Need.NotDraft'].includes(x.code))), 'the others refused both needs');
+    eq(sql1(`select count(distinct "TransactionId") from fin."TransactionNeeds" where "NeedId" in ('${needs.join("','")}')`), '1', 'one expense in the database');
+    eq(deadlocks() - d0, 0, 'zero deadlocks (40P01)');
+    assertParty('nwf 48');
+  });
+
+  await s.proof('49', 'a health-hidden need is Need.NotFound with no number, like an unknown id; with Health the notes skip its number', async () => {
+    const daughter = n3.by('Daughter');
+    const med = await moneyNeed(n3.id, 6, { categoryId: leaf.medical, beneficiaryId: daughter.id });
+    const plain = await moneyNeed(n3.id, 7);
+    const random = sql1('select gen_random_uuid()');
+    const blind = await caller('nwffinblind', ['Finance.Transactions.Create', 'Finance.Transactions.Submit', 'Finance.Transactions.View', 'Finance.Funds.AllFunds', 'Inventory.Beneficiaries.View']);
+    const r = await spend([med.id, random], blind);
+    const hidden = r.refused.find((x) => x.needId === med.id);
+    const unknown = r.refused.find((x) => x.needId === random);
+    eq(`${r.made.length} ${hidden?.code} ${hidden?.number} | ${unknown?.code} ${unknown?.number}`, '0 Need.NotFound null | Need.NotFound null', 'hidden = unknown');
+    eq(hidden.detail, unknown.detail, 'the same text');
+    const both = await spend([med.id, plain.id]); // admin holds Health
+    eq(both.made.length, 1, 'with Members.Health the press runs (one expense for both)');
+    const t = sql1(`select coalesce("Reference", '∅') || ' # ' || coalesce("Notes", '∅') from fin."FinancialTransactions" where "Id"='${both.made[0].id}'`);
+    ok(!t.includes(number(med.id)) && t.includes(number(plain.id)), `reference and notes name the plain need only (${t})`);
+    const chips = (await txn(blind, both.made[0].id)).needs;
+    eq(chips.map((c) => `${c.number ?? '∅'}:${c.hidden}`).sort().join(' '), [`${number(plain.id)}:false`, '∅:true'].sort().join(' '), 'without Health: one hidden chip («احتياج محجوب»), no number');
+    assertParty('nwf 49');
+  });
+
+  await s.proof('50', 'input bars: 201 ids → 400 (Arabic); no account / category → Need.Incomplete; an Inventory need → Need.KindMismatch', async () => {
+    const many = Array.from({ length: 201 }, () => sql1('select gen_random_uuid()'));
+    const e = await expectError('POST', '/api/finance/expenses/from-needs', admin, { needIds: many }, 400, null);
+    ok(JSON.stringify(e).includes('مئتا احتياج'), 'the Arabic message');
+    await expectError('POST', '/api/finance/expenses/from-needs', admin, { needIds: [many[0], many[0]] }, 400, null);
+    const bare = await create(n3.id, { categoryId: leaf.appliances, kind: 'Finance', amount: 9 });
+    const stock = await issueNeed(n3.id, stocked, { quantity: 1 });
+    const r = await spend([bare.id, stock.id]);
+    const by = (id) => r.refused.find((x) => x.needId === id);
+    eq(`${r.made.length} ${by(bare.id)?.code} ${by(stock.id)?.code}`, '0 Need.Incomplete Need.KindMismatch', 'refused per need');
+    ok(by(bare.id).detail.includes('الحساب'), `names the missing field: ${by(bare.id).detail}`);
+  });
+
+  await s.proof('51', 'deleting a need with an expense → Need.InUse naming it («المالية»)', async () => {
+    const need = await moneyNeed(n3.id, 2);
+    const r = await spend([need.id]);
+    const e = await expectError('DELETE', `/api/needs/${need.id}`, admin, undefined, 409, 'Need.InUse');
+    ok(e.detail.includes(r.made[0].number) && e.detail.includes('المالية'), `names ${r.made[0].number} under المالية: ${e.detail}`);
+    const t = ftimings.filter((x) => x.docs > 0).map((x) => x.ms / x.docs);
+    log(`nwf finance timings: ${ftimings.length} presses, per expense max ${Math.max(...t).toFixed(0)} ms, median ${t.sort((p, q) => p - q)[Math.floor(t.length / 2)].toFixed(0)} ms`);
+    ok(t[Math.floor(t.length / 2)] <= 500, 'median ≤ 500 ms per expense');
+  });
+
+  await s.proof('52', 'the generic move refusal: without Members.Health and only hidden blocking needs the 409 names «الأسرة»; with Health the person', async () => {
+    const item = await f.product('NWF52');
+    await f.receipt(f.ids.main, [[item, 2, 10]]);
+    const fam = await makeFamily('نقل محجوب', [['ابن', 'Son', 'Male']]);
+    const son = fam.by('Son');
+    const med = await create(fam.id, { categoryId: leaf.medical, beneficiaryId: son.id, itemId: item, quantity: 1 });
+    const creator = await caller('nwfdraft', ['Inventory.StockEntries.Create', 'Inventory.StockEntries.View', 'Inventory.Beneficiaries.View', 'Inventory.Beneficiaries.Members.Health']);
+    eq((await press('issue', [med.id], creator)).made[0]?.status, 'Draft', 'a Draft issue for the son\'s medical need');
+    const body = { beneficiaryIds: [son.id], target: { existingFamilyId: null, newFamily: { nameAr: `KPROOF-NWF محجوب ${tag}`, caseTypeIds: [caseType], headMemberId: son.id } },
+      relations: [], sourceNewHeadId: null, sourceRelations: null, reasonKind: 'Marriage', reasonText: 'KPROOF-NWF نقل' };
+    const mover = await caller('nwfmover', ['Inventory.Beneficiaries.View', 'Inventory.Beneficiaries.Update', 'Inventory.Beneficiaries.Restructure']);
+    const blind = await attempt('POST', `/api/families/${fam.id}/members/move`, mover, body);
+    log(`nwf 52: without Health ${blind.status} ${blind.code}: ${blind.data?.detail}`);
+    eq(`${blind.status} ${blind.code}`, '409 Family.HasOpenNeedDocuments', 'refused');
+    ok(blind.data.detail.includes('الأسرة') && !blind.data.detail.includes(son.fullNameAr), 'the generic «الأسرة» text, no name');
+    const seen = await attempt('POST', `/api/families/${fam.id}/members/move`, admin, body);
+    ok(seen.status === 409 && seen.data.detail.includes(son.fullNameAr), `with Health the person is named: ${seen.data?.detail}`);
   });
   return s.results;
 }

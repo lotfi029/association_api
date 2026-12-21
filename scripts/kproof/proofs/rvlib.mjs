@@ -40,7 +40,7 @@ const EMPLOYEE_NAME_AR = {
   'rv6-nopass': 'بلا كلمة مرور', 'SPM-DEV': 'باحث اجتماعي تجريبي',
   'ld1-custom': 'دور مخصص',
   kxf2op: 'مشغّل المطابخ',
-  famhealth: 'بلا صلاحية صحية', nwfexport: 'تصدير بلا صحة', nwfnohealth: 'قارئ بلا صحة', nwfupdnohealth: 'محرر بلا صحة', nwfcreate: 'منشئ بلا ترحيل', nwfnoview: 'منشئ بلا عرض المستفيدين', nwfdraft: 'منشئ مسودات',
+  famhealth: 'بلا صلاحية صحية', nwfexport: 'تصدير بلا صحة', nwfnohealth: 'قارئ بلا صحة', nwfupdnohealth: 'محرر بلا صحة', nwfcreate: 'منشئ بلا ترحيل', nwfnoview: 'منشئ بلا عرض المستفيدين', nwfdraft: 'منشئ مسودات', nwffin: 'محاسب بلا ترحيل', nwffinnoview: 'محاسب بلا عرض المستفيدين', nwffinscope: 'محاسب خارج الصندوق', nwffinblind: 'محاسب بلا صحة', nwfmover: 'ناقل بلا صحة',
   fama6view: 'عارض الكفالات',
 };
 
