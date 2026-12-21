@@ -1405,11 +1405,8 @@
   <data name="FamilyMoney.BeneficiaryNotInFamily" xml:space="preserve">
     <value>The person is not in this family.</value>
   </data>
-  <data name="FamilyMoney.NeedLineNotInFamily" xml:space="preserve">
-    <value>The need line is not in this family.</value>
-  </data>
   <data name="FamilyMoney.LineDuplicate" xml:space="preserve">
-    <value>The same type is entered twice for the same person and need line.</value>
+    <value>The same type is entered twice for the same person.</value>
   </data>
   <data name="FamilyCaseData.ValueInvalid" xml:space="preserve">
     <value>A value is not one of the allowed choices.</value>
@@ -1431,9 +1428,6 @@
   </data>
   <data name="Need.NotFound" xml:space="preserve">
     <value>The need was not found.</value>
-  </data>
-  <data name="NeedLine.NotFound" xml:space="preserve">
-    <value>The need line was not found.</value>
   </data>
   <data name="Need.RootRequired" xml:space="preserve">
     <value>Choose a root category of the needs tree.</value>
@@ -1459,15 +1453,6 @@
   <data name="Need.SocialStatus" xml:space="preserve">
     <value>The person's social status does not fit this need.</value>
   </data>
-  <data name="NeedLine.StatusInvalid" xml:space="preserve">
-    <value>The status is not one of the allowed choices.</value>
-  </data>
-  <data name="NeedLine.InUse" xml:space="preserve">
-    <value>This line has income, expense lines or documents tied to it - cancel it instead.</value>
-  </data>
-  <data name="NeedLine.Closed" xml:space="preserve">
-    <value>A fulfilled or cancelled line cannot be edited - change its status first.</value>
-  </data>
   <data name="NeedDocument.TypeNotFound" xml:space="preserve">
     <value>The document type was not found.</value>
   </data>
@@ -1477,23 +1462,11 @@
   <data name="Need.HealthRequired" xml:space="preserve">
     <value>Medical (sensitive) needs need the members' health permission.</value>
   </data>
-  <data name="NeedLine.NoteRequired" xml:space="preserve">
-    <value>Write the reason (3 characters at least) for a waiting or cancelled line.</value>
-  </data>
-  <data name="NeedLine.BeneficiaryNotWaitable" xml:space="preserve">
-    <value>This need has no active person to put on the waiting list.</value>
-  </data>
   <data name="Export.InvalidFormat" xml:space="preserve">
     <value>Choose pdf or docx, and dossier or form.</value>
   </data>
   <data name="Export.InvalidSections" xml:space="preserve">
     <value>Sections are numbers from 1 to 10, separated by commas.</value>
-  </data>
-  <data name="NeedLine.MustStartOpen" xml:space="preserve">
-    <value>A new line is open or waiting - cancel or fulfil it through its status afterwards.</value>
-  </data>
-  <data name="NeedLine.BeneficiaryNotActive" xml:space="preserve">
-    <value>This line's person is no longer an active member - it cannot be reopened.</value>
   </data>
   <data name="Need.NotesTooLong" xml:space="preserve">
     <value>The notes are too long.</value>
@@ -1518,12 +1491,6 @@
   </data>
   <data name="NeedCategory.UnitCostNegative" xml:space="preserve">
     <value>The default unit cost cannot be negative.</value>
-  </data>
-  <data name="NeedLine.QuantityInvalid" xml:space="preserve">
-    <value>The quantity must be greater than zero.</value>
-  </data>
-  <data name="NeedLine.UnitCostNegative" xml:space="preserve">
-    <value>The unit cost cannot be negative.</value>
   </data>
   <data name="Attachment.TitleRequired" xml:space="preserve">
     <value>A title is required.</value>
@@ -1668,12 +1635,6 @@
   </data>
   <data name="Lending.MemberInactive" xml:space="preserve">
     <value>This person is not active.</value>
-  </data>
-  <data name="Lending.NeedLineNotFound" xml:space="preserve">
-    <value>Need line was not found in this household.</value>
-  </data>
-  <data name="Lending.NeedLineClosed" xml:space="preserve">
-    <value>This need line is closed.</value>
   </data>
   <data name="Lending.NotMainWarehouse" xml:space="preserve">
     <value>Lending is only from main warehouses.</value>
@@ -2058,12 +2019,6 @@
   </data>
   <data name="Supplier.HasSponsorships" xml:space="preserve">
     <value>The party is named by open documents ({0}) whose rules don't allow the new type.</value>
-  </data>
-  <data name="NeedLine.Linked" xml:space="preserve">
-    <value>Other documents point at this line ({0}) - cancel it instead of deleting it.</value>
-  </data>
-  <data name="NeedLine.HasLiveUsage" xml:space="preserve">
-    <value>A running document points at this line ({0}) - end it first.</value>
   </data>
   <data name="NeedDocument.DateInvalid" xml:space="preserve">
     <value>The document date is not a valid date.</value>
@@ -2941,9 +2896,6 @@
   <data name="Spn.BeneficiaryNotInFamily" xml:space="preserve">
     <value>The person is not an active member of this family.</value>
   </data>
-  <data name="Spn.NeedLineNotFound" xml:space="preserve">
-    <value>The case-study need line was not found in this family.</value>
-  </data>
   <data name="Spn.CostNotFound" xml:space="preserve">
     <value>The cost change was not found.</value>
   </data>
@@ -3420,5 +3372,66 @@
   </data>
   <data name="Party.HasMovement" xml:space="preserve">
     <value>The party has movement in its party account.</value>
+  </data>
+  <!-- NWF: one need = one item (04-api "Errors"); the NeedLine.* codes are gone. -->
+  <data name="Need.NotDraft" xml:space="preserve">
+    <value>This need is final - only its notes can change.</value>
+  </data>
+  <data name="Need.NotAvailable" xml:space="preserve">
+    <value>The free quantity of the item ({0}) is less than needed.</value>
+  </data>
+  <data name="Need.KindMismatch" xml:space="preserve">
+    <value>The need's type does not fit this document.</value>
+  </data>
+  <data name="Need.ItemRequired" xml:space="preserve">
+    <value>Choose the item and quantity of an inventory need.</value>
+  </data>
+  <data name="Need.AmountRequired" xml:space="preserve">
+    <value>Enter the amount of a finance need.</value>
+  </data>
+  <data name="Need.Incomplete" xml:space="preserve">
+    <value>Need {0} is missing: {1}. Complete it first.</value>
+  </data>
+  <data name="Need.InUse" xml:space="preserve">
+    <value>Other documents point at this need ({0}) - delete or cancel them first.</value>
+  </data>
+  <data name="Need.FamilyInactive" xml:space="preserve">
+    <value>The family is not active.</value>
+  </data>
+  <data name="Need.RouteGone" xml:space="preserve">
+    <value>The needs system changed; refresh the page.</value>
+  </data>
+  <data name="Need.HasLiveDocument" xml:space="preserve">
+    <value>A Draft document made from this need ({0}) waits to be finished - finish or cancel it first.</value>
+  </data>
+  <data name="Family.HasOpenNeedDocuments" xml:space="preserve">
+    <value>{0} has a need with a Draft document waiting to be finished - finish or cancel it before the move or merge.</value>
+  </data>
+  <data name="Need.ItemNotFound" xml:space="preserve">
+    <value>The item was not found or is inactive.</value>
+  </data>
+  <data name="Need.WarehouseNotFound" xml:space="preserve">
+    <value>The warehouse was not found or is inactive.</value>
+  </data>
+  <data name="Need.AccountNotFound" xml:space="preserve">
+    <value>The account was not found.</value>
+  </data>
+  <data name="Need.ExpenseCategoryNotFound" xml:space="preserve">
+    <value>The expense category was not found.</value>
+  </data>
+  <data name="FamilyMoney.LineNotFound" xml:space="preserve">
+    <value>The income or expense line was not found.</value>
+  </data>
+  <data name="Expense.LineNotOpen" xml:space="preserve">
+    <value>This expense is completed; reopen it first.</value>
+  </data>
+  <data name="Expense.LineNotCompleted" xml:space="preserve">
+    <value>This expense is not completed, so it cannot be reopened.</value>
+  </data>
+  <data name="Expense.HasOpenNeed" xml:space="preserve">
+    <value>A draft need ({0}) was made from this expense; complete or cancel it before converting again.</value>
+  </data>
+  <data name="Need.ConvertTooMany" xml:space="preserve">
+    <value>Convert at most 50 expenses at a time.</value>
   </data>
 </root>
