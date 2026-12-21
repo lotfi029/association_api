@@ -491,7 +491,7 @@ internal sealed class HandOverLendingHandler(
 
         db.Outbox().Enqueue(new LendingHandedOver(
             Guid.CreateVersion7(), timeProvider.GetUtcNow(), lending.Id, lending.Number, lending.FamilyId, lending.BeneficiaryId,
-            NeedLineId: null, lent, lending.LentOn, lending.PeriodType.ToString(), lending.ExpectedReturnDate, employeeId));
+            NeedLineId: null, lent, lending.LentOn, lending.PeriodType.ToString(), lending.ExpectedReturnDate, employeeId, lending.NeedId));
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
