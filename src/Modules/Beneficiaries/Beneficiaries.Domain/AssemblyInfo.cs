@@ -5,3 +5,6 @@ using System.Runtime.CompilerServices;
 // Grants are to this module's own sibling projects only, never another module's.
 [assembly: InternalsVisibleTo("Beneficiaries.Infrastructure")]
 [assembly: InternalsVisibleTo("Beneficiaries.Application")]
+
+// NWF N1: the domain unit tests (no database).
+[assembly: InternalsVisibleTo("Beneficiaries.Domain.Tests")]

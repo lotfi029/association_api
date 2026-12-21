@@ -26,6 +26,8 @@ internal sealed class SponsorNeed : Entity, IAuditable
     public Guid? RecipientSupplierId { get; private set; }
 
     public Guid? BeneficiaryId { get; private set; }
+    /// <summary>NWF (Q2): the case-study line link is gone - cleared by the migration and never written again. The column
+    /// stays (an event payload still names it, K0).</summary>
     public Guid? NeedLineId { get; private set; }
     public string TitleAr { get; private set; } = null!;
     public SponsorNeedKind Kind { get; private set; }
@@ -50,7 +52,7 @@ internal sealed class SponsorNeed : Entity, IAuditable
     public bool IsClosed => Status is SponsorNeedStatus.Ended or SponsorNeedStatus.Cancelled;
 
     public static Result<SponsorNeed> Create(
-        string number, Guid? familyId, Guid? recipientSupplierId, Guid? beneficiaryId, Guid? needLineId, string titleAr, SponsorNeedKind kind,
+        string number, Guid? familyId, Guid? recipientSupplierId, Guid? beneficiaryId, string titleAr, SponsorNeedKind kind,
         SponsorNeedNature nature, Guid? durationTypeId, DateOnly dueDate, DateOnly? endDate, Guid? itemId, Guid? warehouseId,
         PriceSource priceSource, string? notes, Guid createdBy)
     {
@@ -77,13 +79,13 @@ internal sealed class SponsorNeed : Entity, IAuditable
             CreatedBy = createdBy,
             Status = SponsorNeedStatus.Draft,
         };
-        Result set = need.Set(beneficiaryId, needLineId, titleAr, kind, nature, durationTypeId, dueDate, endDate, itemId, warehouseId, priceSource, notes);
+        Result set = need.Set(beneficiaryId, titleAr, kind, nature, durationTypeId, dueDate, endDate, itemId, warehouseId, priceSource, notes);
         return set.IsFailure ? set.Error : need;
     }
 
     /// <summary>Draft only: every field but the recipient.</summary>
     public Result Update(
-        Guid? beneficiaryId, Guid? needLineId, string titleAr, SponsorNeedKind kind, SponsorNeedNature nature, Guid? durationTypeId,
+        Guid? beneficiaryId, string titleAr, SponsorNeedKind kind, SponsorNeedNature nature, Guid? durationTypeId,
         DateOnly dueDate, DateOnly? endDate, Guid? itemId, Guid? warehouseId, PriceSource priceSource, string? notes)
     {
         if (Status != SponsorNeedStatus.Draft)
@@ -91,11 +93,11 @@ internal sealed class SponsorNeed : Entity, IAuditable
             return SponsorErrors.NeedNotDraft;
         }
 
-        return Set(beneficiaryId, needLineId, titleAr, kind, nature, durationTypeId, dueDate, endDate, itemId, warehouseId, priceSource, notes);
+        return Set(beneficiaryId, titleAr, kind, nature, durationTypeId, dueDate, endDate, itemId, warehouseId, priceSource, notes);
     }
 
     private Result Set(
-        Guid? beneficiaryId, Guid? needLineId, string titleAr, SponsorNeedKind kind, SponsorNeedNature nature, Guid? durationTypeId,
+        Guid? beneficiaryId, string titleAr, SponsorNeedKind kind, SponsorNeedNature nature, Guid? durationTypeId,
         DateOnly dueDate, DateOnly? endDate, Guid? itemId, Guid? warehouseId, PriceSource priceSource, string? notes)
     {
         if (DomainErrors.Blank(titleAr))
@@ -113,7 +115,7 @@ internal sealed class SponsorNeed : Entity, IAuditable
             return DomainErrors.IdRequired;
         }
 
-        if (ForSponsor && (beneficiaryId is not null || needLineId is not null))
+        if (ForSponsor && beneficiaryId is not null)
         {
             return SponsorErrors.SponsorRecipientNoPerson;
         }
@@ -139,7 +141,6 @@ internal sealed class SponsorNeed : Entity, IAuditable
         }
 
         BeneficiaryId = beneficiaryId;
-        NeedLineId = needLineId;
         TitleAr = titleAr.Trim();
         Kind = kind;
         Nature = nature;

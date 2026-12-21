@@ -73,9 +73,9 @@ internal sealed class Family : Entity, IAuditable
     public decimal? IncomePerCapita { get; private set; }
     public int TotalNeedsCount { get; private set; }
     public int OpenNeedsCount { get; private set; }
-    public int WaitingLinesCount { get; private set; }
-    public decimal OpenNeedsOneTimeCost { get; private set; }
-    public decimal OpenNeedsMonthlyCost { get; private set; }
+
+    /// <summary>NWF (Q3): Σ the Draft finance needs' amounts. Stored whole; hidden (null) on read without Finance.Transactions.View.</summary>
+    public decimal OpenFinanceAmount { get; private set; }
 
     /// <summary>FC A2: the address chain (a centre needs its governorate, a village its centre - CK_Families_AddressChain;
     /// the handler checks the parents match).</summary>
@@ -96,7 +96,7 @@ internal sealed class Family : Entity, IAuditable
     /// income once any income line exists (D4); otherwise the legacy typed value is kept untouched.</summary>
     public void ApplyTotals(
         int membersCount, decimal totalIncome, decimal totalExpenses, bool hasIncomeLines, int totalNeeds, int openNeeds,
-        int waitingLines, decimal oneTimeCost, decimal monthlyCost)
+        decimal openFinanceAmount)
     {
         MembersCount = membersCount;
         TotalIncome = totalIncome;
@@ -110,9 +110,7 @@ internal sealed class Family : Entity, IAuditable
 
         TotalNeedsCount = totalNeeds;
         OpenNeedsCount = openNeeds;
-        WaitingLinesCount = waitingLines;
-        OpenNeedsOneTimeCost = oneTimeCost;
-        OpenNeedsMonthlyCost = monthlyCost;
+        OpenFinanceAmount = openFinanceAmount;
     }
 
     public static Result<Family> Create(

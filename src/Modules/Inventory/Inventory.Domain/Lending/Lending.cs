@@ -20,7 +20,12 @@ internal sealed class Lending : Entity, IAuditable
     public string Number { get; private set; } = null!;
     public Guid FamilyId { get; private set; }
     public Guid? BeneficiaryId { get; private set; }
+    /// <summary>NWF: the pre-NWF need line; cleared by the migration and no longer written (03-schema).</summary>
     public Guid? NeedLineId { get; private set; }
+
+    /// <summary>NWF: the purpose is health data (the lending pointed at a sensitive need line before NWF). Set by the migration
+    /// only; <c>LendingPurpose</c> hides the purpose (and the pledge) without Members.Health (LR-FIX-1/2, D15).</summary>
+    public bool PurposeIsSensitive { get; private set; }
     public Guid WarehouseId { get; private set; }
     public string Purpose { get; private set; } = null!;
     public LendingPeriodType PeriodType { get; private set; }
@@ -55,7 +60,7 @@ internal sealed class Lending : Entity, IAuditable
     };
 
     public static Result<Lending> Create(
-        string number, Guid familyId, Guid? beneficiaryId, Guid? needLineId, Guid warehouseId, string purpose,
+        string number, Guid familyId, Guid? beneficiaryId, Guid warehouseId, string purpose,
         LendingPeriodType periodType, DateOnly lentOn, DateOnly? expectedReturnDate, string receiverName,
         string? receiverNationalId, string? receiverPhone, bool isHistorical, string? notes, Guid createdByEmployeeId)
     {
@@ -89,7 +94,6 @@ internal sealed class Lending : Entity, IAuditable
             Number = number,
             FamilyId = familyId,
             BeneficiaryId = beneficiaryId,
-            NeedLineId = needLineId,
             WarehouseId = warehouseId,
             Purpose = purpose.Trim(),
             PeriodType = periodType,
@@ -106,7 +110,7 @@ internal sealed class Lending : Entity, IAuditable
     }
 
     public Result UpdateDraft(
-        Guid? beneficiaryId, Guid? needLineId, string purpose, LendingPeriodType periodType, DateOnly lentOn,
+        Guid? beneficiaryId, string purpose, LendingPeriodType periodType, DateOnly lentOn,
         DateOnly? expectedReturnDate, string receiverName, string? receiverNationalId, string? receiverPhone, string? notes)
     {
         if (Status != LendingStatus.Draft)
@@ -130,7 +134,6 @@ internal sealed class Lending : Entity, IAuditable
         }
 
         BeneficiaryId = beneficiaryId;
-        NeedLineId = needLineId;
         Purpose = purpose.Trim();
         PeriodType = periodType;
         LentOn = lentOn;
