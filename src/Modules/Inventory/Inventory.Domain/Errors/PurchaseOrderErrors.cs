@@ -43,5 +43,8 @@ internal static class PurchaseOrderErrors
 
     public static readonly Error KitchenWarehouseOnly = Error.Forbidden("PurchaseOrder.KitchenWarehouseOnly", "The kitchen manages purchase orders for kitchen warehouses only.");
 
+    /// <summary>NWF N2: a line made by «شراء» carries the needs it buys for (PurchaseOrderNeeds, insert-only); it stays.</summary>
+    public static readonly Error LineHasNeeds = Error.Conflict("PurchaseOrder.LineHasNeeds", "This line was made for family needs; change its quantity instead of removing it.");
+
     public static readonly Error SameApprover = Error.Conflict("PurchaseOrder.SameApprover", "The person who made the purchase order cannot also approve it.");
 }

@@ -5,7 +5,7 @@
 # first failure; if it fails, fix the environment before writing any feature code.
 #   1. setup -> seed-users -> kproof-data, TWICE (the second pass must succeed as a no-op)
 #   2. every kproof.<role>@local logs in (200); GET /api/permissions/catalog = EXPECTED_CATALOG below (NWF: 166)
-#   3. role-claim counts; \dt kit.* = 29 tables, inv.* = 30, fin.* = 30 (the EXPECTED_* constants below)
+#   3. role-claim counts; \dt kit.* = 29 tables, inv.* = 31, fin.* = 30 (the EXPECTED_* constants below)
 #   4. scripts/cloud-fresh-check.sh (scratch database bring-up, then dropped)
 #   5. scripts/format-check.sh (the format gate on a CRLF copy of the tree, untracked files included)
 set -euo pipefail
@@ -22,7 +22,7 @@ declare -A EXPECTED_CLAIMS=(
   [FinanceManager]=31 [Accountant]=21 [LoansOfficer]=3  # RAP: FinanceManager -6, Accountant -3
 )
 EXPECTED_KIT_TABLES=29  # PNK: kitchens/seasons/requests removed. KV2-K2: the rebuilt kitchen (plan §C.2)
-EXPECTED_INV_TABLES=30  # D12: +1 WarehouseCategories. INV3 P3: the ERD set (engine, 5 documents in StockDocuments, Attachments merged). INV3 P2: -3 (Products, ProductCategories, ProductStockLevels) Items, ItemGroups, ItemReorderLevels replace them, +6 new masters; P3 replaces the engine, P7 = 29. INV2: +5 (S1: StockEntries, StockEntryItems, StockCounts, StockCountItems, Attachments), -15 to inv_legacy (S5). LR L1: 38
+EXPECTED_INV_TABLES=31  # NWF N2: +1 PurchaseOrderNeeds. D12: +1 WarehouseCategories. INV3 P3: the ERD set (engine, 5 documents in StockDocuments, Attachments merged). INV3 P2: -3 (Products, ProductCategories, ProductStockLevels) Items, ItemGroups, ItemReorderLevels replace them, +6 new masters; P3 replaces the engine, P7 = 29. INV2: +5 (S1: StockEntries, StockEntryItems, StockCounts, StockCountItems, Attachments), -15 to inv_legacy (S5). LR L1: 38
 EXPECTED_FIN_TABLES=30
 
 for pass in 1 2; do

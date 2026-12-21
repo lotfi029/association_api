@@ -206,7 +206,21 @@ internal static class DocumentPosting
             s.Db.Outbox().Enqueue(new Contracts.Events.GoodsDonationReceived(
                 Guid.CreateVersion7(), now, donor, doc.Id, doc.Number, doc.TargetWarehouseId!.Value, lines.Sum(l => l.Amount ?? 0)));
         }
+
+        // NWF N2 (04, D16): a stock issue that supplies needs completes them - whether the «تنفيذ» press submitted it or a
+        // keeper finished the Draft later in Inventory.
+        if (NeedIdsOf(doc, lines) is { Count: > 0 } needIds)
+        {
+            s.Db.Outbox().Enqueue(new Beneficiaries.Contracts.Events.NeedDocumentCompleted(
+                Guid.CreateVersion7(), now, needIds, Beneficiaries.Contracts.Needs.NeedDocTypes.StockIssue, doc.Id, doc.Number, doc.PostingDate));
+        }
     }
+
+    /// <summary>NWF N2: the needs a (non-return) stock issue supplies, distinct and sorted.</summary>
+    private static List<Guid> NeedIdsOf(StockDocument doc, IReadOnlyList<StockDocumentItem> lines) =>
+        doc.DocType == DocType.StockIssue && !doc.IsReturn
+            ? [.. lines.Where(l => l.NeedId is not null).Select(l => l.NeedId!.Value).Distinct().Order()]
+            : [];
 
     /// <summary>Two-step transfer receive: the target takes the received quantities at the dispatch rate; a shortfall
     /// needs a reason and stays on the line (Sent − Received) - no second document.</summary>
@@ -298,6 +312,14 @@ internal static class DocumentPosting
         if (wasSubmitted)
         {
             await AfterReceiptAsync(s, doc, lines, -1, ct);
+
+            // NWF N2 (04): cancelling a submitted need-linked issue reverses its needs (dated today, like the reversal).
+            if (NeedIdsOf(doc, lines) is { Count: > 0 } needIds)
+            {
+                db.Outbox().Enqueue(new Beneficiaries.Contracts.Events.NeedDocumentReversed(
+                    Guid.CreateVersion7(), s.Time.GetUtcNow(), needIds, Beneficiaries.Contracts.Needs.NeedDocTypes.StockIssue, doc.Id, doc.Number,
+                    ReversalNumber: null, s.Today, reason));
+            }
         }
 
         return Result.Success();

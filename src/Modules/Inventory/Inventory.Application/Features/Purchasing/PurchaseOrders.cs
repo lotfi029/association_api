@@ -485,6 +485,11 @@ internal sealed class RemovePurchaseOrderLineHandler(InventoryDbContext db, IWar
             return Result.Failure(PurchaseOrderErrors.NotEditable);
         }
 
+        // NWF N2: PurchaseOrderNeeds is insert-only and points at the line (FK RESTRICT) - refuse, never a 500.
+        if (await db.PurchaseOrderNeeds.AnyAsync(n => n.PurchaseOrderLineId == line.Id, ct))
+        {
+            return Result.Failure(PurchaseOrderErrors.LineHasNeeds);
+        }
 
         db.PurchaseOrderLines.Remove(line);
         order.MarkLinesChanged();

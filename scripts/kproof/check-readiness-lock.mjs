@@ -166,10 +166,51 @@ for (const file of walk(FINANCE)) {
 for (const c of financeChecked) console.log(`  finance lock order: ${c}`);
 
 
+// ---------------- NWF N2: the from-needs presses take the need keys first ----------------
+// Rule (lock order, N2 report): family link keys (FamilyLinkLock, shared; Beneficiaries' Move / Merge take them exclusive
+// first) → need keys (NeedLocks.Keys, sorted, AcquireXactAsync) → every Inventory row lock, document number, purchase-order
+// lock and save. In NeedPressUnit.cs the need keys come before the first write anywhere in the file (the per-kind helpers
+// sit below HandleAsync and run only from it), the family keys before the need keys, and every helper call after the
+// need keys. The orchestrator (NeedPress.cs) writes nothing: each unit runs in its own scope.
+// --needs-root=<dir> checks another tree (the positive control).
+const needsArg = process.argv.find((a) => a.startsWith('--needs-root='));
+const NEEDS = needsArg ? needsArg.slice('--needs-root='.length) : join(ROOT, 'src', 'Modules', 'Inventory', 'Inventory.Application', 'Features', 'Needs');
+const NEED_KEYS = 'NeedLocks.Keys(';
+const FAMILY_KEYS = 'FamilyLinkLock.KeyFor';
+const NEED_WRITES = ['SaveChangesAsync(', 'ExecuteUpdateAsync(', 'ExecuteDeleteAsync(', 'ExecuteSql', 'SqlQuery', 'FOR UPDATE', 'ForWriteAsync(',
+  'DocumentNumbering.NextAsync(', 'DocumentNumber.NextAsync(', 'PurchaseOrderLock.', 'DocumentPosting.', 'LendingHandOver.ApplyAsync('];
+const NEED_HELPERS = ['IssueAsync(', 'LendAsync(', 'BuyAsync('];
+const needsChecked = [];
+{
+  const unitFile = join(NEEDS, 'NeedPressUnit.cs');
+  const unit = code(readFileSync(unitFile, 'utf8'));
+  const rel = relative(ROOT, unitFile).replaceAll('\\', '/');
+  const keys = unit.indexOf(NEED_KEYS);
+  const family = unit.indexOf(FAMILY_KEYS);
+  const handle = unit.indexOf('HandleAsync(');
+  const write = first(unit, NEED_WRITES);
+  const handleBody = unit.slice(handle, unit.indexOf('private async', handle) < 0 ? undefined : unit.indexOf('private async', handle));
+  const helperCall = first(handleBody, NEED_HELPERS.map((h) => ` ${h}`).concat(NEED_HELPERS.map((h) => `(${h}`)));
+  const keysInHandle = handleBody.indexOf(NEED_KEYS);
+  if (keys < 0 || keysInHandle < 0) failures.push(`${rel}: no ${NEED_KEYS} in HandleAsync`);
+  else if (write < keys) failures.push(`${rel}: a write comes before the need keys (${NEED_KEYS})`);
+  else if (family < 0 || family > keys) failures.push(`${rel}: the family link keys must come before the need keys`);
+  else if (helperCall < keysInHandle) failures.push(`${rel}: a press helper runs before the need keys`);
+  else needsChecked.push(rel);
+
+  const pressFile = join(NEEDS, 'NeedPress.cs');
+  const press = code(readFileSync(pressFile, 'utf8'));
+  const prel = relative(ROOT, pressFile).replaceAll('\\', '/');
+  if (first(press, NEED_WRITES) !== Infinity) failures.push(`${prel}: the orchestrator writes - every write belongs in a NeedPressUnit scope`);
+  else needsChecked.push(prel);
+}
+for (const c of needsChecked) console.log(`  need keys first: ${c}`);
+
+
 for (const c of checked) console.log(`  lock first: ${c}`);
 if (failures.length > 0) {
   for (const f of failures) console.error(`  FAIL ${f}`);
   console.error(`check-readiness-lock: ${failures.length} violation(s)`);
   process.exit(1);
 }
-console.log(`check-readiness-lock: ${checked.length} handlers take the readiness lock first; ${extraChecked.length} files take the extra lock after it; ${financeChecked.length} finance lock-order checks pass`);
+console.log(`check-readiness-lock: ${checked.length} handlers take the readiness lock first; ${extraChecked.length} files take the extra lock after it; ${financeChecked.length} finance lock-order checks pass; ${needsChecked.length} need-press files take the need keys first`);

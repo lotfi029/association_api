@@ -104,6 +104,8 @@ internal sealed class LendingConfiguration : IEntityTypeConfiguration<Lending>
         builder.HasIndex(l => new { l.FamilyId, l.Status });
         builder.HasIndex(l => l.BeneficiaryId);
         builder.HasIndex(l => l.NeedLineId);
+        // NWF (03-schema): one live (not Cancelled = 5) lending per need.
+        builder.HasIndex(l => l.NeedId, "UX_Lendings_LiveNeed").IsUnique().HasFilter("\"NeedId\" IS NOT NULL AND \"Status\" <> 5");
         builder.HasIndex(l => new { l.WarehouseId, l.Status });
 
         builder.Property<uint>("xmin").IsRowVersion();

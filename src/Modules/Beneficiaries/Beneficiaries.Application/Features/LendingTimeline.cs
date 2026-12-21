@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
+using Beneficiaries.Application.Features.Needs;
+using Beneficiaries.Contracts.Needs;
 using Beneficiaries.Domain;
 using Beneficiaries.Domain.Needs;
 using Beneficiaries.Infrastructure;
@@ -32,7 +34,7 @@ internal static class LendingTimelineText
 }
 
 /// <summary>«استلم كرسي متحرك AST_000004 (LND_000012) — مفتوحة حتى الإرجاع».</summary>
-internal sealed class LendingHandedOverHandler(BeneficiariesDbContext db)
+internal sealed class LendingHandedOverHandler(BeneficiariesDbContext db, ILogger<LendingHandedOverHandler> logger)
     : IIntegrationEventHandler<LendingHandedOver>
 {
     public async Task HandleAsync(LendingHandedOver e, CancellationToken ct)
@@ -43,7 +45,15 @@ internal sealed class LendingHandedOverHandler(BeneficiariesDbContext db)
             new { lendingId = e.LendingId, number = e.Number, memberId = e.MemberId, needLineId = e.NeedLineId, units = e.Units.Select(u => u.UnitNumber) },
             e.ByEmployeeId, e.OccurredAtUtc);
 
-        // NWF: need lines are gone and NeedLineId is always null; the lending's own NeedId is handled from N2.
+        // NWF N2 (04): the lending's need → «تم» (Completed), recording the lending, under the family then need keys. NeedLineId
+        // is pre-NWF and always null.
+        if (e.NeedId is { } needId)
+        {
+            var document = new NeedDocumentLink(NeedDocTypes.Lending, e.LendingId, e.Number);
+            await NeedEventBatch.ApplyAsync(db, logger, new NeedEventChange([needId], e.Number, need => need.Complete(document, e.LentOn), null), ct);
+            return;
+        }
+
         await db.SaveChangesAsync(ct);
     }
 }
@@ -66,7 +76,8 @@ internal sealed class LendingPeriodChangedHandler(BeneficiariesDbContext db) : I
 }
 
 /// <summary>«أعاد كرسي متحرك AST_000004 بحالة جيد (LRT_000007) — المدة 74 يومًا» · «أُبلغ عن فقد عكاز AST_000009 (LRT_…)».</summary>
-internal sealed class LendingItemsReturnedHandler(BeneficiariesDbContext db) : IIntegrationEventHandler<LendingItemsReturned>
+internal sealed class LendingItemsReturnedHandler(BeneficiariesDbContext db, ILogger<LendingItemsReturnedHandler> logger)
+    : IIntegrationEventHandler<LendingItemsReturned>
 {
     public async Task HandleAsync(LendingItemsReturned e, CancellationToken ct)
     {
@@ -88,6 +99,17 @@ internal sealed class LendingItemsReturnedHandler(BeneficiariesDbContext db) : I
                 e.ActualEndDate
             },
             e.ByEmployeeId, e.OccurredAtUtc);
+
+        // NWF N2 (D11): every device back → the need «مُرجَع» (Returned). A partial return changes no status (the tag comes from
+        // the supply reader).
+        if (e.NeedId is { } needId && e.AllReturned == true)
+        {
+            DateOnly on = e.ActualEndDate ?? e.ReturnedOn;
+            await NeedEventBatch.ApplyAsync(
+                db, logger, new NeedEventChange([needId], e.LendingNumber, need => need.MarkReturned(e.LendingId, on), null), ct);
+            return;
+        }
+
         await db.SaveChangesAsync(ct);
     }
 }

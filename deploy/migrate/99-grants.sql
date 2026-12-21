@@ -49,6 +49,8 @@ REVOKE UPDATE, DELETE ON spn."Events" FROM ams_app;
 REVOKE UPDATE, DELETE ON inv."StockLedgerEntries" FROM ams_app;
 REVOKE UPDATE, DELETE ON inv."LendableUnitEvents" FROM ams_app;
 REVOKE UPDATE, DELETE ON inv."LendingPeriodChanges" FROM ams_app;
+-- NWF N2: which needs a purchase order bought for (history).
+REVOKE UPDATE, DELETE ON inv."PurchaseOrderNeeds" FROM ams_app;
 -- KV2-K2: kit."KitchenStockTransactions" is dropped (raw materials live only in the V3 ledger). The kitchen's insert-only
 -- tables leave only through kit.purge_rows (SECURITY DEFINER, ADR-KV2-2); kit."DeletionLog" never leaves.
 REVOKE UPDATE, DELETE ON kit."MealTransactions" FROM ams_app;

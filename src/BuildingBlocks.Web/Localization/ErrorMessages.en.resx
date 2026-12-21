@@ -3440,4 +3440,20 @@
   <data name="Expense.CannotConvert" xml:space="preserve">
     <value>This expense can't be converted now.</value>
   </data>
+  <!-- NWF N2: the from-needs presses. -->
+  <data name="Need.NotMissing" xml:space="preserve">
+    <value>The free stock already covers this need; there is nothing to buy.</value>
+  </data>
+  <data name="Need.OnOpenOrder" xml:space="preserve">
+    <value>An open purchase order ({0}) was already made for this need.</value>
+  </data>
+  <data name="Need.Changed" xml:space="preserve">
+    <value>This need changed while the press ran. Try again.</value>
+  </data>
+  <data name="Need.ViewRequired" xml:space="preserve">
+    <value>Making a document from needs needs the permission to view beneficiaries.</value>
+  </data>
+  <data name="PurchaseOrder.LineHasNeeds" xml:space="preserve">
+    <value>This line was made for family needs; change its quantity instead of removing it.</value>
+  </data>
 </root>

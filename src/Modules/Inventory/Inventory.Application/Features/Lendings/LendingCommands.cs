@@ -441,7 +441,26 @@ internal sealed class HandOverLendingHandler(
             return Result.Failure(target.Error);
         }
 
-        var employeeId = Guid.Parse(currentUser.UserId!);
+        Result handed = await LendingHandOver.ApplyAsync(db, lending, items, lentOn, Guid.Parse(currentUser.UserId!), timeProvider, ct);
+        if (handed.IsFailure)
+        {
+            return handed;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+}
+
+/// <summary>The hand-over itself, shared by «مراجعة وتسليم» and the NWF «تنفيذ» press (N2, D23): per unit compare-and-set
+/// Available → OnLoan, stock −1 (<c>LendingOut</c>), the HandedOver unit event; then the lending → Active and the outbox
+/// <c>LendingHandedOver</c>. The caller checked the lending (Draft, scope, pledge, dates, target) and saves.</summary>
+internal static class LendingHandOver
+{
+    public static async Task<Result> ApplyAsync(
+        InventoryDbContext db, LendingEntity lending, IReadOnlyList<LendingItem> items, DateOnly lentOn, Guid employeeId,
+        TimeProvider timeProvider, CancellationToken ct)
+    {
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         List<LentUnitRef> lent = [];
         foreach (LendingItem item in items)
@@ -491,8 +510,7 @@ internal sealed class HandOverLendingHandler(
 
         db.Outbox().Enqueue(new LendingHandedOver(
             Guid.CreateVersion7(), timeProvider.GetUtcNow(), lending.Id, lending.Number, lending.FamilyId, lending.BeneficiaryId,
-            NeedLineId: null, lent, lending.LentOn, lending.PeriodType.ToString(), lending.ExpectedReturnDate, employeeId));
-        await db.SaveChangesAsync(ct);
+            NeedLineId: null, lent, lending.LentOn, lending.PeriodType.ToString(), lending.ExpectedReturnDate, employeeId, lending.NeedId));
         return Result.Success();
     }
 }

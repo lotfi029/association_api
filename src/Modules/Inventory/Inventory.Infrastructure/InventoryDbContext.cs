@@ -57,6 +57,7 @@ internal sealed class InventoryDbContext(DbContextOptions<InventoryDbContext> op
     public DbSet<Inventory.Domain.Purchasing.PurchaseOrder> PurchaseOrders => Set<Inventory.Domain.Purchasing.PurchaseOrder>();
 
     public DbSet<Inventory.Domain.Purchasing.PurchaseOrderLine> PurchaseOrderLines => Set<Inventory.Domain.Purchasing.PurchaseOrderLine>();
+    public DbSet<Inventory.Domain.Purchasing.PurchaseOrderNeed> PurchaseOrderNeeds => Set<Inventory.Domain.Purchasing.PurchaseOrderNeed>();
 
     // LR (plan §4.2): lending & retirement. Units change only through LendableUnitWriter (one CAS + one event row).
     public DbSet<LendableUnit> LendableUnits => Set<LendableUnit>();

@@ -10,10 +10,12 @@ namespace Inventory.Contracts.Events;
 /// <summary>A unit as the events name it.</summary>
 public sealed record LentUnitRef(Guid UnitId, string UnitNumber, string ProductNameAr);
 
-/// <summary>A lending was handed over (units → OnLoan). <see cref="PeriodType"/>: <c>Fixed</c> | <c>Open</c>.</summary>
+/// <summary>A lending was handed over (units → OnLoan). <see cref="PeriodType"/>: <c>Fixed</c> | <c>Open</c>.
+/// NWF N2: <see cref="NeedId"/> is the need the lending supplies (Beneficiaries completes it); <c>NeedLineId</c> is pre-NWF.</summary>
 public sealed record LendingHandedOver(
     Guid EventId, DateTimeOffset OccurredAtUtc, Guid LendingId, string Number, Guid FamilyId, Guid? MemberId, Guid? NeedLineId,
-    IReadOnlyList<LentUnitRef> Units, DateOnly LentOn, string PeriodType, DateOnly? ExpectedReturnDate, Guid? ByEmployeeId) : IIntegrationEvent;
+    IReadOnlyList<LentUnitRef> Units, DateOnly LentOn, string PeriodType, DateOnly? ExpectedReturnDate, Guid? ByEmployeeId,
+    Guid? NeedId = null) : IIntegrationEvent;
 
 /// <summary>D9: <see cref="ChangeType"/>: <c>Extend</c> | <c>ToOpen</c> | <c>SetEndDate</c>.</summary>
 public sealed record LendingPeriodChanged(
@@ -24,9 +26,12 @@ public sealed record LendingPeriodChanged(
 /// too so the timeline sentence needs no Inventory read.</summary>
 public sealed record ReturnedLineRef(string UnitNumber, string ProductNameAr, string ConditionIn, string ConditionInAr, string Outcome, int DaysOut);
 
+/// <summary>NWF N2: <see cref="NeedId"/> is the lending's need; <see cref="AllReturned"/> (= <see cref="LendingClosed"/>) says every
+/// unit is back, so the need becomes «مُرجَع». Both null on events raised before N2.</summary>
 public sealed record LendingItemsReturned(
     Guid EventId, DateTimeOffset OccurredAtUtc, Guid LendingId, string LendingNumber, Guid ReturnId, string ReturnNumber, Guid FamilyId,
-    DateOnly ReturnedOn, IReadOnlyList<ReturnedLineRef> Lines, bool LendingClosed, DateOnly? ActualEndDate, Guid? ByEmployeeId) : IIntegrationEvent;
+    DateOnly ReturnedOn, IReadOnlyList<ReturnedLineRef> Lines, bool LendingClosed, DateOnly? ActualEndDate, Guid? ByEmployeeId,
+    Guid? NeedId = null, bool? AllReturned = null) : IIntegrationEvent;
 
 /// <summary>A Draft lending was cancelled - no timeline row (nothing was handed over).</summary>
 public sealed record LendingCancelled(Guid EventId, DateTimeOffset OccurredAtUtc, Guid LendingId, string Number, Guid FamilyId) : IIntegrationEvent;

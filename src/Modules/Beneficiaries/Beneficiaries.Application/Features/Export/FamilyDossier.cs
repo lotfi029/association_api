@@ -22,7 +22,7 @@ internal sealed record FamilyDossier(
 
 /// <summary>What the dossier reads besides its own tables. <see cref="Money"/>: the caller holds Finance.Transactions.View
 /// (NWF: a need's amount and the open finance amount are null without it, never 0).</summary>
-internal sealed record DossierSources(IEmployeeDirectory Employees, IEnumerable<IFamilyUsageProbe> Probes, IProductDirectory Products, bool Money);
+internal sealed record DossierSources(IEmployeeDirectory Employees, IEnumerable<IFamilyUsageProbe> Probes, IProductDirectory Products, Inventory.Contracts.Needs.INeedSupplyReader Supply, bool Money);
 
 internal sealed record DossierAttachment(string Title, string OwnerAr, string KindAr, DateTime UploadedAtUtc, string? NeedNumber);
 
@@ -44,7 +44,7 @@ internal static class FamilyDossierReader
         var viewer = new MoneyViewer(health, sources.Money);
         List<MoneyLineDto> incomes = await FamilyMoneyReader.ReadAsync(db, familyId, true, viewer, ct);
         List<MoneyLineDto> expenses = await FamilyMoneyReader.ReadAsync(db, familyId, false, viewer, ct);
-        List<NeedDto> needRows = await new NeedView(db, sources.Products).ReadAsync(db.Needs.Where(n => n.FamilyId == familyId), health, sources.Money, ct);
+        List<NeedDto> needRows = await new NeedView(db, sources.Products, sources.Supply).ReadAsync(db.Needs.Where(n => n.FamilyId == familyId), health, sources.Money, ct);
         ILookup<Guid, NeedDocumentDto> documents = await NeedDocumentRead.ForNeedsAsync(db, [.. needRows.Select(n => n.Id)], ct);
         List<NeedDetailDto> needs = [.. needRows.Select(n => new NeedDetailDto(n, [.. documents[n.Id]]))];
         HousingDto housing = HousingRead.From(await db.FamilyHousing.AsNoTracking().FirstOrDefaultAsync(h => h.Id == familyId, ct));

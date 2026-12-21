@@ -150,6 +150,7 @@ internal sealed class StockDocumentItemConfiguration : IEntityTypeConfiguration<
         builder.HasOne<PurchaseOrderLine>().WithMany().HasForeignKey(i => i.PurchaseOrderLineId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(i => new { i.DocumentId, i.LineNo }).IsUnique();
         builder.HasIndex(i => i.ItemId);
+        builder.HasIndex(i => i.NeedId).HasFilter("\"NeedId\" IS NOT NULL"); // NWF: the need → issue link
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }

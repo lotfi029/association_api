@@ -187,7 +187,8 @@ internal sealed class RecordLendingReturnHandler(
 
         db.Outbox().Enqueue(new LendingItemsReturned(
             Guid.CreateVersion7(), timeProvider.GetUtcNow(), lending.Id, lending.Number, ret.Id, ret.Number, lending.FamilyId, ret.ReturnedOn,
-            eventLines, lending.Status == LendingStatus.Returned, lending.ActualEndDate, employeeId));
+            eventLines, lending.Status == LendingStatus.Returned, lending.ActualEndDate, employeeId,
+            lending.NeedId, lending.NeedId is null ? null : lending.Status == LendingStatus.Returned));
         await db.SaveChangesAsync(ct);
         return new LendingReturnCreated(ret.Id, ret.Number, lending.Status.ToString(), request?.Id, request?.Number);
     }

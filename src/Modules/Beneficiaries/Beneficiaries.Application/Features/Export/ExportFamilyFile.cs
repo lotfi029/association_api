@@ -8,6 +8,7 @@ using BuildingBlocks.Documents;
 using BuildingBlocks.Messaging;
 using Hr.Contracts;
 using Inventory.Contracts;
+using Inventory.Contracts.Needs;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using SharedKernel;
@@ -22,7 +23,7 @@ namespace Beneficiaries.Application.Features.Export;
 internal sealed class ExportFamilyFileHandler(
     BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IEmployeeDirectory employees,
     IEnumerable<IFamilyUsageProbe> probes, IOrganizationBrandingSource brandingSource,
-    IProductDirectory products) : ICommandHandler<ExportFamilyFileCommand, ExportedFile>
+    IProductDirectory products, INeedSupplyReader supply) : ICommandHandler<ExportFamilyFileCommand, ExportedFile>
 {
     public async Task<Result<ExportedFile>> HandleAsync(ExportFamilyFileCommand command, CancellationToken ct = default)
     {
@@ -44,7 +45,7 @@ internal sealed class ExportFamilyFileHandler(
         FamilyDossier? dossier = null;
         if (command.FamilyId is Guid familyId)
         {
-            var sources = new DossierSources(employees, probes, products, Needs.NeedView.CanSeeMoney(currentUser));
+            var sources = new DossierSources(employees, probes, products, supply, Needs.NeedView.CanSeeMoney(currentUser));
             dossier = await FamilyDossierReader.ReadAsync(db, sources, familyId, health, today, ct);
             if (dossier is null)
             {

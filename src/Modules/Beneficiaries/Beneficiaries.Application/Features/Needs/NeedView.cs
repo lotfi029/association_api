@@ -3,6 +3,7 @@ using Beneficiaries.Domain.Needs;
 using Beneficiaries.Infrastructure;
 using Finance.Contracts;
 using Inventory.Contracts;
+using Inventory.Contracts.Needs;
 using Microsoft.EntityFrameworkCore;
 
 namespace Beneficiaries.Application.Features.Needs;
@@ -11,7 +12,7 @@ namespace Beneficiaries.Application.Features.Needs;
 /// Members.Health), the amount null without Finance.Transactions.View (never 0), and a fixed number of commands whatever the
 /// count: the needs, the families, the people, the tree, and one batched item read from Inventory. Order: Draft first, then
 /// priority, then creation, then id (the dashboard's order, D8, inside each status group).</summary>
-internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory products)
+internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory products, INeedSupplyReader supply)
 {
     public async Task<List<NeedDto>> ReadAsync(IQueryable<Need> needs, bool health, bool money, CancellationToken ct)
     {
@@ -29,7 +30,8 @@ internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory prod
         }
 
         NeedNames names = await NamesAsync(rows, ct);
-        return [.. rows.Select(n => Dto(n, names, money))];
+        NeedSupplyClasses classes = await ClassifyAsync(supply, rows, ct);
+        return [.. rows.Select(n => Dto(n, names, money, classes))];
     }
 
     private async Task<NeedNames> NamesAsync(List<Need> rows, CancellationToken ct)
@@ -52,7 +54,7 @@ internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory prod
             itemRows.ToDictionary(i => i.Id), await NeedTreeIndex.LoadAsync(db, ct), sourceTypes);
     }
 
-    private static NeedDto Dto(Need n, NeedNames names, bool money)
+    private static NeedDto Dto(Need n, NeedNames names, bool money, NeedSupplyClasses classes)
     {
         (string number, string name) = names.Families.GetValueOrDefault(n.FamilyId, ("—", "—"));
         ProductRef? item = n.ItemId is Guid i ? names.Items.GetValueOrDefault(i) : null;
@@ -66,13 +68,55 @@ internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory prod
             n.ReceiverName, n.ReceiverNationalId, n.ReceiverPhone, n.PeriodType?.ToString(), money ? n.Amount : null,
             n.AccountId, n.FundId, n.ExpenseCategoryId, n.Description, n.Priority.ToString(), NeedLabels.Ar(n.Priority), n.NeededBy,
             n.Status.ToString(), NeedLabels.Ar(n.Status), n.StatusDate, n.StatusReason, n.CompletedByDocType, n.CompletedByDocId,
-            n.CompletedByDocNumber, n.Notes, n.CreatedAtUtc, Tags(n, missing), missing, Source(n, names));
+            n.CompletedByDocNumber, n.Notes, n.CreatedAtUtc, Tags(n, missing, classes), missing, Source(n, names));
     }
 
-    /// <summary>N1 computes «بيانات ناقصة» only; the stock tags (N2), «قيد الشراء» (N2) and «بانتظار الإكمال» (N2/N3) join
-    /// here as their readers land.</summary>
-    private static IReadOnlyList<string> Tags(Need n, IReadOnlyList<string> missing) =>
-        NeedReadiness.Incomplete(n.IsDraft, missing) ? [NeedTagNames.Incomplete] : [];
+    /// <summary>NWF N2: «بيانات ناقصة» from the need itself; «متاح / غير متاح» (D6, D7), «قيد الشراء», «بانتظار الإكمال» and
+    /// «مرتجع جزئيًا» from one <see cref="INeedSupplyReader.ClassifyAsync"/> call per page. «بانتظار الإكمال» for Finance
+    /// documents joins in N3.</summary>
+    private static IReadOnlyList<string> Tags(Need n, IReadOnlyList<string> missing, NeedSupplyClasses c)
+    {
+        List<string> tags = [];
+        if (NeedReadiness.Incomplete(n.IsDraft, missing))
+        {
+            tags.Add(NeedTagNames.Incomplete);
+        }
+
+        if (c.Available.Contains(n.Id))
+        {
+            tags.Add(NeedTagNames.Available);
+        }
+
+        if (c.Unavailable.Contains(n.Id))
+        {
+            tags.Add(NeedTagNames.Unavailable);
+        }
+
+        if (c.Buying.Contains(n.Id))
+        {
+            tags.Add(NeedTagNames.Buying);
+        }
+
+        if (c.AwaitingCompletion.Contains(n.Id))
+        {
+            tags.Add(NeedTagNames.AwaitingCompletion);
+        }
+
+        if (c.PartlyReturned.Contains(n.Id))
+        {
+            tags.Add(NeedTagNames.PartlyReturned);
+        }
+
+        return tags;
+    }
+
+    /// <summary>The needs Inventory can say something about: a Draft issue / lending with an item and a quantity, and a
+    /// Completed lending (its return state).</summary>
+    public static Task<NeedSupplyClasses> ClassifyAsync(INeedSupplyReader supply, IEnumerable<Need> rows, CancellationToken ct) =>
+        supply.ClassifyAsync([.. rows
+            .Where(n => n.ItemId is not null && n.Quantity is > 0 && (n.Kind == NeedKind.Issue || n.Kind == NeedKind.Lending)
+                && (n.Status == NeedStatus.Draft || n.Kind == NeedKind.Lending && n.Status == NeedStatus.Completed))
+            .Select(n => new NeedSupplyInput(n.Id, n.Kind.ToString(), n.ItemId!.Value, n.Quantity!.Value))], ct);
 
     /// <summary>D27: the expense line the need came from, while that line still exists.</summary>
     private static NeedSourceExpenseLineDto? Source(Need n, NeedNames names) =>

@@ -550,7 +550,7 @@ internal sealed class ChangeBeneficiaryStatusValidator : AbstractValidator<Chang
 /// <c>Family.AlreadyMerged</c> (F2 - its remaining members are history; their details stay editable).</summary>
 internal sealed class ChangeBeneficiaryStatusHandler(
     BeneficiariesDbContext db, IEnumerable<IBeneficiaryUsageProbe> probes, IEnumerable<IFamilyRestructureBlockerProbe> blockers,
-    ICurrentUser currentUser, TimeProvider timeProvider)
+    ICurrentUser currentUser, TimeProvider timeProvider, IEnumerable<Beneficiaries.Contracts.Needs.INeedUsageProbe> needProbes)
     : ICommandHandler<ChangeBeneficiaryStatusCommand, IReadOnlyList<string>>
 {
     public async Task<Result<IReadOnlyList<string>>> HandleAsync(ChangeBeneficiaryStatusCommand command, CancellationToken ct = default)
@@ -592,7 +592,7 @@ internal sealed class ChangeBeneficiaryStatusHandler(
             return changed.Error;
         }
 
-        await Needs.NeedLifecycle.CancelDraftNeedsAsync(db, member.Id, status, command.Date ?? today, ct); // ERD rule 15
+        await Needs.NeedLifecycle.CancelDraftNeedsAsync(db, needProbes, member.Id, status, command.Date ?? today, ct); // ERD rule 15
         FamilyReasonKind reasonKind = EnumInput.TryParseDefined(command.ReasonKind, out FamilyReasonKind k)
             ? k
             : status == BeneficiaryStatus.Deceased ? FamilyReasonKind.Death : FamilyReasonKind.Other;
