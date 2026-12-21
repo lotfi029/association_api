@@ -12,6 +12,7 @@ using BuildingBlocks.Pagination;
 using BuildingBlocks.Persistence;
 using BuildingBlocks.Web.Files;
 using FluentValidation;
+using Inventory.Contracts.Needs;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -19,14 +20,14 @@ namespace Beneficiaries.Application.Features;
 
 /// <summary>Inventory.Beneficiaries.View. Waiting families (status Waiting), people (IsWaiting) and, NWF (Q1), Draft
 /// inventory needs that are «غير متاح», by priority then longest waiting first (ERD rule 12); sensitive needs need Health. Lists of this size are read whole and paged in memory.</summary>
-internal sealed class GetWaitingListHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class GetWaitingListHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, INeedSupplyReader supply)
     : IQueryHandler<GetWaitingListQuery, IReadOnlyList<WaitingItem>>
 {
     public async Task<Result<IReadOnlyList<WaitingItem>>> HandleAsync(GetWaitingListQuery query, CancellationToken ct = default)
     {
         bool health = currentUser.HasHealth();
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        (List<WaitingItem> items, int total) = await WaitingList.ReadAsync(db, query, health, today, ct);
+        (List<WaitingItem> items, int total) = await WaitingList.ReadAsync(db, supply, query, health, today, ct);
         return new PagedList<WaitingItem>(items, total);
     }
 }
@@ -40,7 +41,7 @@ internal static class WaitingList
     // IDE0031 suggests p?.Rank - not allowed in an expression tree (EF translates these selects).
 #pragma warning disable IDE0031
     public static async Task<(List<WaitingItem> Items, int Total)> ReadAsync(
-        BeneficiariesDbContext db, GetWaitingListQuery query, bool health, DateOnly today, CancellationToken ct)
+        BeneficiariesDbContext db, INeedSupplyReader supply, GetWaitingListQuery query, bool health, DateOnly today, CancellationToken ct)
     {
         int Days(DateOnly? since) => since is DateOnly s ? Math.Max(0, today.DayNumber - s.DayNumber) : 0;
         string? like = LikePattern.Contains(query.SearchText);
@@ -96,7 +97,7 @@ internal static class WaitingList
 
             default:
                 {
-                    (List<NeedWaitingRow> rows, int total) = await NeedWaitingList.ReadAsync(db, health, like, skip, take, ct);
+                    (List<NeedWaitingRow> rows, int total) = await NeedWaitingList.ReadAsync(db, supply, health, like, skip, take, ct);
                     return ([.. rows.Select(r => new WaitingItem(
                         WaitingKinds.Need, r.FamilyId, r.FamilyNumber, r.FamilyNameAr, r.BeneficiaryId, r.BeneficiaryNameAr, r.NeedId,
                         r.NeedNumber, r.CategoryAr, r.CreatedOn, null, Days(r.CreatedOn), r.FamilyPriority, r.Priority))], total);
@@ -108,13 +109,12 @@ internal static class WaitingList
 
 /// <summary>NWF (Q1): the third waiting kind - Draft inventory needs tagged «غير متاح» (D6: partial stock counts as
 /// unavailable; D7: every warehouse counts). Availability is live (no stock is reserved, D8), so it can't be a SQL filter:
-/// the candidates are read in the dashboard order and the unavailable ones kept, then paged. N1 seam: the availability
-/// reader (<c>INeedSupplyReader</c>) lands in N2, so until then <see cref="UnavailableAsync"/> marks none - the kind and
-/// the count keep their shape and answer empty.</summary>
+/// the candidates are read and classified in one <see cref="INeedSupplyReader.ClassifyAsync"/> call (N2), the unavailable
+/// ones kept, then paged in the dashboard order.</summary>
 internal static class NeedWaitingList
 {
     public static async Task<(List<NeedWaitingRow> Rows, int Total)> ReadAsync(
-        BeneficiariesDbContext db, bool health, string? like, int? skip, int take, CancellationToken ct)
+        BeneficiariesDbContext db, INeedSupplyReader supply, bool health, string? like, int? skip, int take, CancellationToken ct)
     {
         IQueryable<Need> candidates = Candidates(db, health);
         if (like is not null)
@@ -124,7 +124,7 @@ internal static class NeedWaitingList
                 || db.Beneficiaries.Any(b => b.Id == n.BeneficiaryId && EF.Functions.ILike(b.FullNameAr, like, LikePattern.EscapeChar)));
         }
 
-        HashSet<Guid> unavailable = await UnavailableAsync(candidates, ct);
+        IReadOnlySet<Guid> unavailable = await UnavailableAsync(supply, candidates, ct);
         if (unavailable.Count == 0)
         {
             return ([], 0);
@@ -137,20 +137,19 @@ internal static class NeedWaitingList
         return ([.. page.Select(r => r with { CategoryAr = tree.Path(r.CategoryId) })], ids.Length);
     }
 
-    public static async Task<int> CountAsync(BeneficiariesDbContext db, bool health, CancellationToken ct) =>
-        (await UnavailableAsync(Candidates(db, health), ct)).Count;
+    public static async Task<int> CountAsync(BeneficiariesDbContext db, INeedSupplyReader supply, bool health, CancellationToken ct) =>
+        (await UnavailableAsync(supply, Candidates(db, health), ct)).Count;
 
     private static IQueryable<Need> Candidates(BeneficiariesDbContext db, bool health) =>
         db.Needs.Where(n => n.Status == NeedStatus.Draft && (n.Kind == NeedKind.Issue || n.Kind == NeedKind.Lending)
             && (health || !SensitiveNeeds.CategoryIds(db).Contains(n.CategoryId)));
 
-    /// <summary>N2 fills this with one <c>INeedSupplyReader</c> call per page of candidates (free quantity per item across
-    /// all warehouses vs the need's quantity). N1 has no availability yet.</summary>
-    private static Task<HashSet<Guid>> UnavailableAsync(IQueryable<Need> candidates, CancellationToken ct)
+    /// <summary>One <see cref="INeedSupplyReader.ClassifyAsync"/> call for every candidate: free quantity (units for a
+    /// lending) per item across all warehouses vs the need's quantity; a need with a live document is not «غير متاح».</summary>
+    private static async Task<IReadOnlySet<Guid>> UnavailableAsync(INeedSupplyReader supply, IQueryable<Need> candidates, CancellationToken ct)
     {
-        _ = candidates;
-        _ = ct;
-        return Task.FromResult(new HashSet<Guid>());
+        List<Need> rows = await candidates.AsNoTracking().ToListAsync(ct);
+        return rows.Count == 0 ? new HashSet<Guid>() : (await Needs.NeedView.ClassifyAsync(supply, rows, ct)).Unavailable;
     }
 
     // IDE0031 suggests b?.FullNameAr - not allowed in an expression tree (EF translates this select).
@@ -184,14 +183,14 @@ internal sealed class GetWaitingListValidator : AbstractValidator<GetWaitingList
     }
 }
 
-internal sealed class GetWaitingCountsHandler(BeneficiariesDbContext db, ICurrentUser currentUser) : IQueryHandler<GetWaitingCountsQuery, WaitingCounts>
+internal sealed class GetWaitingCountsHandler(BeneficiariesDbContext db, ICurrentUser currentUser, INeedSupplyReader supply) : IQueryHandler<GetWaitingCountsQuery, WaitingCounts>
 {
     public async Task<Result<WaitingCounts>> HandleAsync(GetWaitingCountsQuery query, CancellationToken ct = default)
     {
         bool health = currentUser.HasHealth();
         int families = await db.Families.CountAsync(f => f.Status == FamilyStatus.Waiting, ct);
         int people = await db.Beneficiaries.CountAsync(b => b.IsWaiting, ct);
-        int needs = await NeedWaitingList.CountAsync(db, health, ct);
+        int needs = await NeedWaitingList.CountAsync(db, supply, health, ct);
         return new WaitingCounts(families, people, needs, families + people + needs);
     }
 }

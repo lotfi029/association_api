@@ -66,14 +66,16 @@ internal sealed class NeedSupplyReader(InventoryDbContext db) : INeedSupplyReade
             }
         }
 
+        ILookup<Guid, NeedLiveDocument> byNeed = live.ToLookup(d => d.NeedId);
         foreach (NeedSupplyInput n in needs)
         {
-            if (live.Any(d => d.NeedId == n.NeedId && d.IsDraft))
+            IEnumerable<NeedLiveDocument> docs = byNeed[n.NeedId];
+            if (docs.Any(d => d.IsDraft))
             {
                 awaiting.Add(n.NeedId);
             }
 
-            if (live.Any(d => d.NeedId == n.NeedId && d.DocType == "Lending" && d.Status == nameof(LendingStatus.PartiallyReturned)))
+            if (docs.Any(d => d.DocType == "Lending" && d.Status == nameof(LendingStatus.PartiallyReturned)))
             {
                 partly.Add(n.NeedId);
             }
@@ -83,7 +85,7 @@ internal sealed class NeedSupplyReader(InventoryDbContext db) : INeedSupplyReade
                 buying.Add(n.NeedId);
             }
 
-            if (awaiting.Contains(n.NeedId) || live.Any(d => d.NeedId == n.NeedId))
+            if (docs.Any())
             {
                 continue; // a need with a document is not «متاح / غير متاح» any more
             }
