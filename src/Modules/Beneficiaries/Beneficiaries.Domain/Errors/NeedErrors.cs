@@ -6,6 +6,7 @@ namespace Beneficiaries.Domain.Errors;
 /// fallback. The kept line-era codes (<c>Need.RootRequired</c>, <c>Need.MinAge</c>, …) stay in <see cref="CaseDataErrors"/>.</summary>
 internal static class NeedErrors
 {
+    public static readonly Error Moved = Error.Conflict("Need.Moved", "This need was just moved to another family. Try again.");
     public static readonly Error NotDraft = Error.Conflict("Need.NotDraft", "This need is final - only its notes can change.");
     public static readonly Error KindMismatch = Error.Conflict("Need.KindMismatch", "The need's type does not fit this document.");
     public static readonly Error ItemRequired = Error.BadRequest("Need.ItemRequired", "Choose the item and quantity of an inventory need.");

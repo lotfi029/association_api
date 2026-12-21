@@ -3386,6 +3386,9 @@
     <value>لهذا الطرف حركة في حسابه لدى الجمعية.</value>
   </data>
   <!-- NWF: one need = one item (04-api "Errors"); the NeedLine.* codes are gone. -->
+  <data name="Need.Moved" xml:space="preserve">
+    <value>نُقل هذا الاحتياج إلى أسرة أخرى للتو. أعد المحاولة.</value>
+  </data>
   <data name="Need.NotDraft" xml:space="preserve">
     <value>لا يُعدَّل هذا الاحتياج بعد اكتماله أو إلغائه.</value>
   </data>

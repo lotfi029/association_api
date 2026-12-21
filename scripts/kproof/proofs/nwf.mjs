@@ -34,9 +34,14 @@
 //      open finance amount without Finance.Transactions.View
 //  24  a medical need is left out under its line without Members.Health (owner: 08 §3.3 over 04), and converting the line
 //      again answers the generic Expense.CannotConvert, which names no need
+//  25  review fix 2: a need moved with its person is edited under the new family (204, no deadlock); a need moved while
+//      the edit waited on the old family's key answers 409 Need.Moved (deterministic: a psql session holds the key)
+//  26  review fix 2: a need event whose need moved under a held family key throws NeedMovedRetryException on the first
+//      delivery (rolled back, no inbox row) and completes the need under its new family on the retry
 // 07's "reopen refused on a duplicate open line" is not a step: D29 removed expense uniqueness, so there is nothing to refuse.
+import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { api, eq, familyBody, familyHead, freshNationalId, log, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
+import { api, DB, eq, familyBody, familyHead, freshNationalId, log, MODE, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
 import { expectError, grantPermission } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
 import { download, pdfText } from './ex1.mjs';
@@ -541,5 +546,63 @@ export default async function nwf(f) {
     await expectError('POST', `/api/families/${fam.id}/expenses/to-needs`, admin, { lines: [financeRow(line, 120)] }, 409, 'Expense.HasOpenNeed');
   });
 
+
+  // Review fix 2: a psql session takes the family's advisory key (FamilyLinkLock.KeyFor: tag 0x424C, then the Guid's last
+  // 6 bytes), moves the need to another family by a raw UPDATE (KPROOF data, dev database), and commits only once someone
+  // waits on that key - so the waiter read the old family before the move and wakes up after it.
+  const familyKey = (id) => (0x424Cn << 48n) | BigInt(`0x${id.replace(/-/g, '').slice(20)}`);
+  const waiters = (key) => `select count(*) from pg_locks where locktype='advisory' and ((classid::bigint << 32) | objid::bigint) = ${key}`;
+  const moveUnderKey = async (needId, fromFamily, toFamily) => {
+    const key = familyKey(fromFamily);
+    const q = `begin; select pg_advisory_xact_lock(${key}); update ben."Needs" set "FamilyId"='${toFamily}' where "Id"='${needId}';
+      do $w$ declare i int := 0; begin
+        while i < 900 and not exists (${waiters(key)} and not granted having count(*) > 0) loop perform pg_sleep(0.2); i := i + 1; end loop;
+      end $w$; commit;`;
+    const args = ['-U', 'postgres', '-d', DB, '-v', 'ON_ERROR_STOP=1', '-Atc', q];
+    const holder = MODE === 'LOCAL'
+      ? spawn('docker', ['exec', 'ams-modular-postgres', 'psql', ...args])
+      : spawn('psql', ['-h', 'localhost', '-p', '5544', ...args], { env: process.env });
+    const done = new Promise((resolve) => holder.on('exit', resolve));
+    await waitFor(() => sql1(`${waiters(key)} and granted`) !== '0', 'the holder has the family key', 20000);
+    return { done }; // wrapped: an async function returning the promise itself would wait for the holder to exit
+  };
+
+  await s.proof('25', 'a need moved with its person is edited under the new family; one moved while the edit waited is 409 Need.Moved', async () => {
+    const fam = await makeFamily('نقل', [['ابن', 'Son', 'Male']]);
+    const son = fam.by('Son');
+    const n = await issueNeed(fam.id, stocked, { beneficiaryId: son.id });
+    const move = await api('POST', `/api/families/${fam.id}/members/move`, admin, {
+      beneficiaryIds: [son.id], target: { existingFamilyId: null, newFamily: { nameAr: `KPROOF-NWF منقولة ${tag}`, caseTypeIds: [caseType], headMemberId: son.id } },
+      relations: [], sourceNewHeadId: null, sourceRelations: null, reasonKind: 'Marriage', reasonText: 'KPROOF-NWF نقل' }, [200]);
+    eq(sql1(`select "FamilyId" from ben."Needs" where "Id"='${n.id}'`), move.targetFamilyId, 'the Draft need moved with its person');
+    await api('PUT', `/api/needs/${n.id}`, admin, input({ categoryId: leaf.appliances, beneficiaryId: son.id, itemId: stocked, quantity: 3 }), [204]);
+    eq(sql1(`select "Quantity"::int || ' | ' || "FamilyId" from ben."Needs" where "Id"='${n.id}'`), `3 | ${move.targetFamilyId}`, 'edited under the new family');
+
+    const other = await makeFamily('نقل أثناء الانتظار');
+    const m = await issueNeed(fam.id, stocked);
+    const held = await moveUnderKey(m.id, fam.id, other.id);
+    const started = Date.now();
+    const r = await expectError('PUT', `/api/needs/${m.id}`, admin, input({ categoryId: leaf.appliances, itemId: stocked, quantity: 4 }), 409, 'Need.Moved');
+    log(`nwf 25: holder exit ${await held.done}; edit waited ${Date.now() - started} ms -> 409 ${r.code ?? r.title}: ${r.detail}`);
+    ok(r.detail.includes('نُقل هذا الاحتياج'), 'the Arabic text');
+    eq(sql1(`select "Quantity"::int || ' | ' || "FamilyId" from ben."Needs" where "Id"='${m.id}'`), `2 | ${other.id}`, 'nothing changed');
+  });
+
+  await s.proof('26', 'a need event whose need moved under a held family key is retried, then completes the need under its new family', async () => {
+    const from = await makeFamily('حدث قبل');
+    const to = await makeFamily('حدث بعد');
+    const n = await issueNeed(from.id, stocked);
+    const held = await moveUnderKey(n.id, from.id, to.id);
+    const ev = inject('NeedDocumentCompleted', docEvent([n.id], 'StockIssue', `KPROOF-ISS-MV-${tag}`));
+    log(`nwf 26: holder exit ${await held.done} (it commits once the handler waits on the old family's key)`);
+    const r = await waitFor(() => {
+      const row = sql1(`select coalesce(processed_utc::text, 'null') || ' | ' || attempts || ' | ' || coalesce(error, '') from shared.outbox_messages where id='${ev}'`);
+      return row && !row.startsWith('null') ? row : null;
+    }, 'the retried event processed', 300000);
+    log(`nwf 26: outbox ${r}`);
+    eq(r.split(' | ')[1], '1', 'one failed delivery first (rolled back), then the retry');
+    ok((r.split(' | ')[2] ?? '').includes('moved to another family'), 'the first delivery failed as NeedMovedRetryException');
+    eq(`${status(n.id)} | ${sql1(`select "FamilyId" from ben."Needs" where "Id"='${n.id}'`)}`, `2 | KPROOF-ISS-MV-${tag} | ∅ | ${to.id}`, 'Completed under its new family');
+  });
   return s.results;
 }

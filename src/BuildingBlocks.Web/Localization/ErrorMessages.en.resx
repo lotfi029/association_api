@@ -3374,6 +3374,9 @@
     <value>The party has movement in its party account.</value>
   </data>
   <!-- NWF: one need = one item (04-api "Errors"); the NeedLine.* codes are gone. -->
+  <data name="Need.Moved" xml:space="preserve">
+    <value>This need was just moved to another family. Try again.</value>
+  </data>
   <data name="Need.NotDraft" xml:space="preserve">
     <value>This need is final - only its notes can change.</value>
   </data>

@@ -12,12 +12,13 @@ namespace Beneficiaries.Application.Features.Needs;
 
 /// <summary>NWF: a need loaded for a write. Lock order (06): the family key (moves and merges take it) → the need key
 /// (<see cref="NeedLocks.Key"/>, which Inventory and Finance take before they make a document from the need) → the tracked
-/// read, so the instance is never stale. A sensitive need without Members.Health is 404, like a missing one.</summary>
+/// read, so the instance is never stale. A sensitive need without Members.Health is 404, like a missing one; a need moved to
+/// another family before the family key was ours is 409 <c>Need.Moved</c> (no second family key: it would break the order).</summary>
 internal static class NeedLoad
 {
     public static async Task<Result<Need>> ForWriteAsync(BeneficiariesDbContext db, Guid needId, bool health, CancellationToken ct)
     {
-        Guid? familyId = await db.Needs.Where(n => n.Id == needId).Select(n => (Guid?)n.FamilyId).FirstOrDefaultAsync(ct);
+        Guid? familyId = await FamilyOfAsync(db, needId, ct);
         if (familyId is null)
         {
             return CaseDataErrors.NeedNotFound;
@@ -26,19 +27,31 @@ internal static class NeedLoad
         // Two calls, not one: AcquireXactAsync sorts the keys it gets, and the family key must come first (a merge holds it
         // and then takes the need keys).
         await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(familyId.Value)], ct);
-        await AdvisoryLock.AcquireXactAsync(db, [NeedLocks.Key(needId)], ct);
-        Need? need = await db.Needs.FirstOrDefaultAsync(n => n.Id == needId, ct);
-        if (need is not null && need.FamilyId != familyId)
+        Result recheck = await RecheckAsync(db, needId, familyId.Value, health, ct);
+        if (recheck.IsFailure)
         {
-            // FC-FIX-1: moved by a merge between the unlocked read and the keys - the merge held both keys, so the new
-            // family's key is free of it now; reread under it.
-            await AdvisoryLock.AcquireXactAsync(db, [FamilyLinkLock.KeyFor(need.FamilyId)], ct);
-            await db.Entry(need).ReloadAsync(ct);
+            return recheck.Error;
         }
 
-        return need is null || !health && await SensitiveNeeds.NeedIds(db).ContainsAsync(need.Id, ct)
-            ? CaseDataErrors.NeedNotFound
-            : need;
+        await AdvisoryLock.AcquireXactAsync(db, [NeedLocks.Key(needId)], ct);
+        Need? need = await db.Needs.FirstOrDefaultAsync(n => n.Id == needId, ct);
+        return need is null ? CaseDataErrors.NeedNotFound : need;
+    }
+
+    private static Task<Guid?> FamilyOfAsync(BeneficiariesDbContext db, Guid needId, CancellationToken ct) =>
+        db.Needs.AsNoTracking().Where(n => n.Id == needId).Select(n => (Guid?)n.FamilyId).FirstOrDefaultAsync(ct);
+
+    /// <summary>Under the family key, untracked: gone or hidden → 404 first, so the 409 never tells a reader without
+    /// Members.Health that a hidden need exists; moved by a merge or move before the key was ours → 409.</summary>
+    private static async Task<Result> RecheckAsync(BeneficiariesDbContext db, Guid needId, Guid lockedFamilyId, bool health, CancellationToken ct)
+    {
+        Guid? now = await FamilyOfAsync(db, needId, ct);
+        if (now is null || !health && await SensitiveNeeds.NeedIds(db).ContainsAsync(needId, ct))
+        {
+            return CaseDataErrors.NeedNotFound;
+        }
+
+        return now != lockedFamilyId ? NeedErrors.Moved : Result.Success();
     }
 }
 

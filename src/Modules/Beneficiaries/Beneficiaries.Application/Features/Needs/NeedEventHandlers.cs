@@ -18,27 +18,39 @@ namespace Beneficiaries.Application.Features.Needs;
 /// the module scans this assembly too (<c>BeneficiariesModule</c>).</summary>
 internal static class NeedEventBatch
 {
-    public static async Task<List<Need>> LoadAsync(BeneficiariesDbContext db, IReadOnlyList<Guid> needIds, CancellationToken ct)
+    public static async Task<List<Need>> LoadAsync(BeneficiariesDbContext db, ILogger logger, IReadOnlyList<Guid> needIds, CancellationToken ct)
     {
-        List<Guid> families = await db.Needs.Where(n => needIds.Contains(n.Id)).Select(n => n.FamilyId).Distinct().ToListAsync(ct);
-        if (families.Count == 0)
+        Dictionary<Guid, Guid> before = await FamiliesAsync(db, needIds, ct);
+        if (before.Count == 0)
         {
             return [];
         }
 
-        await AdvisoryLock.AcquireXactAsync(db, [.. families.Select(FamilyLinkLock.KeyFor)], ct);
+        await AdvisoryLock.AcquireXactAsync(db, [.. before.Values.Distinct().Select(FamilyLinkLock.KeyFor)], ct);
+        Dictionary<Guid, Guid> locked = await FamiliesAsync(db, needIds, ct);
+        Guid[] moved = [.. before.Where(p => locked.TryGetValue(p.Key, out Guid now) && now != p.Value).Select(p => p.Key)];
+        if (moved.Length > 0)
+        {
+            // A merge or move took a need to a family whose key we don't hold; taking it now would break the order.
+            logger.LogInformation("NWF: need(s) {NeedIds} moved to another family while loading - the event is retried", moved);
+            throw new NeedMovedRetryException(moved);
+        }
+
         await AdvisoryLock.AcquireXactAsync(db, NeedLocks.Keys(needIds), ct);
         return await db.Needs.Where(n => needIds.Contains(n.Id)).ToListAsync(ct);
     }
 
-    /// <summary>Applies <see cref="NeedEventChange.Change"/> to each need, logs and skips the ones it refuses (never throws: the outbox
-    /// would retry forever), runs <see cref="NeedEventChange.AfterChange"/> on the changed needs, saves, then recomputes the touched
+    private static Task<Dictionary<Guid, Guid>> FamiliesAsync(BeneficiariesDbContext db, IReadOnlyList<Guid> needIds, CancellationToken ct) =>
+        db.Needs.AsNoTracking().Where(n => needIds.Contains(n.Id)).ToDictionaryAsync(n => n.Id, n => n.FamilyId, ct);
+
+    /// <summary>Applies <see cref="NeedEventChange.Change"/> to each need, logs and skips the ones it refuses (never throws for a
+    /// business reason: the outbox would retry forever; the one throw is <see cref="NeedMovedRetryException"/>), runs <see cref="NeedEventChange.AfterChange"/> on the changed needs, saves, then recomputes the touched
     /// families' figures (Q3: the open count and finance amount; D28: the expense total).</summary>
     public static async Task ApplyAsync(BeneficiariesDbContext db, ILogger logger, NeedEventChange e, CancellationToken ct)
     {
         IReadOnlyList<Guid> needIds = e.NeedIds;
         string docNumber = e.DocNumber;
-        List<Need> needs = await LoadAsync(db, needIds, ct);
+        List<Need> needs = await LoadAsync(db, logger, needIds, ct);
         foreach (Guid missing in needIds.Except(needs.Select(n => n.Id)))
         {
             logger.LogWarning("NWF: need {NeedId} named by {DocNumber} was not found - skipped", missing, docNumber);
@@ -122,3 +134,12 @@ internal sealed class NeedDocumentReversedHandler(BeneficiariesDbContext db, ILo
 /// on the needs it changed (in the same transaction).</summary>
 internal sealed record NeedEventChange(
     IReadOnlyList<Guid> NeedIds, string DocNumber, Func<Need, Result> Change, Func<IReadOnlyList<Need>, Task>? AfterChange);
+
+/// <summary>NWF review fix 2: the one throw allowed in a need event handler. A need moved to another family between the unlocked
+/// read and the family keys; the decorator rolls the delivery back with no inbox row and the outbox retries it (5 s, 10 s …),
+/// and the next try reads the new family. A concurrency retry, never a business refusal: those log and skip.</summary>
+internal sealed class NeedMovedRetryException(IReadOnlyList<Guid> needIds)
+    : Exception($"NWF: need(s) {string.Join(", ", needIds)} moved to another family while loading; retried.")
+{
+    public IReadOnlyList<Guid> NeedIds { get; } = needIds;
+}

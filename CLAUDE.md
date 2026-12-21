@@ -43,6 +43,9 @@ are public.
   reads. It never throws for a business reason: the outbox retries forever. Record or flag the problem instead.
   - Exception: Beneficiaries' need handlers (`NeedDocumentCompleted` / `NeedDocumentReversed`) live in
     `Beneficiaries.Application`, because they use `FamilyTotalsService`; that module also scans Application.
+  - The one allowed throw in an event handler: `NeedMovedRetryException` in `NeedEventBatch.LoadAsync`, when a need moved
+    to another family between the read and the family keys. It is a concurrency retry (rollback, no inbox row, the outbox
+    backoff), never a business refusal; every business refusal still logs and skips.
 - **Commands and queries:**
   - Command and query records live in `.Contracts`.
   - Features are laid out as `Features/<Noun>/<Verb>.cs`, with the validator and handler in one file.
