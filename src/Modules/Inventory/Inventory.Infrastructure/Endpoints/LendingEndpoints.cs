@@ -131,7 +131,7 @@ internal sealed class LendingEndpoints : IEndpoint
         lendings.MapPut("/{id:guid}", async (Guid id, UpdateLendingRequest request, ICommandHandler<UpdateLendingCommand, IReadOnlyList<string>> handler, CancellationToken ct) =>
         {
             Result<IReadOnlyList<string>> result = await handler.HandleAsync(new UpdateLendingCommand(
-                id, request.BeneficiaryId, request.NeedLineId, request.Purpose, request.PeriodType, request.LentOn, request.ExpectedReturnDate,
+                id, request.BeneficiaryId, request.Purpose, request.PeriodType, request.LentOn, request.ExpectedReturnDate,
                 request.ReceiverName, request.ReceiverNationalId, request.ReceiverPhone, request.Notes), ct);
             return result.Match(w => Results.Ok(new { warnings = w }), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Lending.Manage);
@@ -344,7 +344,7 @@ internal sealed class LendingEndpoints : IEndpoint
     }
 
     private sealed record UpdateLendingRequest(
-        Guid? BeneficiaryId, Guid? NeedLineId, string Purpose, string PeriodType, DateOnly? LentOn, DateOnly? ExpectedReturnDate, string ReceiverName,
+        Guid? BeneficiaryId, string Purpose, string PeriodType, DateOnly? LentOn, DateOnly? ExpectedReturnDate, string ReceiverName,
         string? ReceiverNationalId, string? ReceiverPhone, string? Notes);
 
     private sealed record AddItemRequest(Guid UnitId, string? Notes);

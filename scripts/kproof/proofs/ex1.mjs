@@ -74,7 +74,7 @@ export default async function ex1(f) {
     eq(missing.join(' | '), '', 'Arabic words present');
     ok(text.includes(people.find((p) => p.isHead).nationalId), 'head national id');
     ok(text.includes('3,000') && text.includes('3,500') && text.includes('-500') && text.includes('-100'), 'money 3,000 / 3,500 / -500 / -100');
-    const ned = needs.map((n) => n.needNumber).filter((n) => !text.includes(n));
+    const ned = needs.map((n) => n.number).filter((n) => !text.includes(n));
     eq(ned.join(','), '', 'every NED_ (admin has Health)');
     ok(text.includes(pdfForm('الاحتياجات الطبية')) && text.includes(pdfForm('متابعة قلب')), 'section 5 with the medical text');
     ok(text.includes(f.ex1.number), 'the export number printed');
@@ -104,7 +104,7 @@ export default async function ex1(f) {
     const text = pdfText(`${OUT}/dossier-nohealth.pdf`);
     ok(!text.includes(pdfForm('الاحتياجات الطبية')) && !text.includes(pdfForm('متابعة قلب')) && !text.includes(pdfForm('يتضمن بيانات صحية')), 'no section 5, no disease text, no health badge');
     const med = needs.find((n) => n.isSensitive);
-    ok(!text.includes(med.needNumber), `the medical ${med.needNumber} appears nowhere`);
+    ok(!text.includes(med.number), `the medical ${med.number} appears nowhere`);
     ok(!text.includes(pdfForm('الصحة')) || !text.includes(pdfForm('مرض')), 'no health column');
     eq(sql1(`select "IncludeHealth" from ben."FamilyExports" where "ExportNumber"='${r.headers.get('x-export-number')}'`), 'f', 'includeHealth false in the audit row');
   });
@@ -117,19 +117,22 @@ export default async function ex1(f) {
     ok(pdfText(`${OUT}/dossier-empty.pdf`).includes(pdfForm('لا توجد بيانات')), '«لا توجد بيانات»');
   });
 
-  await s.proof('6', '20 people + 50 need lines: the export under 2 s (warm)', async () => {
+  await s.proof('6', '20 people + 50 needs: the export under 2 s (warm)', async () => {
     const kids = Array.from({ length: 19 }, (_, i) => ({ fullNameAr: `KPROOF-EX1 فرد ${i + 1}`, relation: 'Son', gender: 'Male', nationalId: freshNationalId('Male') }));
     const id = (await api('POST', '/api/families', admin, { family: { nameAr: `KPROOF-EX1 كبيرة ${f.tag}`, caseTypeIds: [sql1(`select "Id" from ben."CaseTypes" where "IsActive" limit 1`)], governorateId: sql1(`select "Id" from ben."Governorates" where "Code"='01'`) }, head: familyHead(`KPROOF-EX1 رب كبير ${f.tag}`), beneficiaries: kids }, [201])).id;
     const node = (r, i) => `0f1c0205-0000-7000-8000-0000${r.toString(16).padStart(2, '0')}${i.toString(16).padStart(2, '0')}0000`;
     const roots = [[3, 4], [4, 3], [5, 4], [6, 4]];
     for (let n = 0; n < 50; n++) {
       const [r, count] = roots[n % 4];
-      await api('POST', `/api/families/${id}/need-lines`, admin, { rootId: node(r, 0), categoryId: node(r, 1 + (n % count)), description: `KPROOF بند ${n + 1}` }, [201]);
+      // NWF: one need = one item with a type; a finance need with no account is enough for the dossier's volume.
+      await api('POST', `/api/families/${id}/needs`, admin, { beneficiaryId: null, categoryId: node(r, 1 + (n % count)), kind: 'Finance', itemId: null,
+        quantity: null, warehouseId: null, receiverName: null, receiverNationalId: null, receiverPhone: null, periodType: null, amount: 100 + n,
+        accountId: null, expenseCategoryId: null, description: `KPROOF بند ${n + 1}`, priority: null, neededBy: null, notes: null }, [201]);
     }
     await download(admin, `/api/families/${id}/export`);
     const r = await download(admin, `/api/families/${id}/export`);
     eq(r.status, 200, 'status');
-    log(`ex1 6: 20 people + 50 lines: ${r.ms} ms, ${r.body.length} bytes`);
+    log(`ex1 6: 20 people + 50 needs: ${r.ms} ms, ${r.body.length} bytes`);
     ok(r.ms < 2000, `${r.ms} ms < 2000`);
   });
 

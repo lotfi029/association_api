@@ -1417,11 +1417,8 @@
   <data name="FamilyMoney.BeneficiaryNotInFamily" xml:space="preserve">
     <value>هذا الفرد ليس من أفراد الأسرة.</value>
   </data>
-  <data name="FamilyMoney.NeedLineNotInFamily" xml:space="preserve">
-    <value>بند الاحتياج ليس من احتياجات هذا المستفيد.</value>
-  </data>
   <data name="FamilyMoney.LineDuplicate" xml:space="preserve">
-    <value>النوع نفسه مُدخل مرتين لنفس الشخص ونفس بند الاحتياج.</value>
+    <value>النوع نفسه مُدخل مرتين لنفس الشخص.</value>
   </data>
   <data name="FamilyCaseData.ValueInvalid" xml:space="preserve">
     <value>إحدى القيم ليست من الاختيارات المتاحة.</value>
@@ -1443,9 +1440,6 @@
   </data>
   <data name="Need.NotFound" xml:space="preserve">
     <value>الاحتياج غير موجود.</value>
-  </data>
-  <data name="NeedLine.NotFound" xml:space="preserve">
-    <value>بند الاحتياج غير موجود.</value>
   </data>
   <data name="Need.RootRequired" xml:space="preserve">
     <value>اختر تصنيفًا رئيسيًا من شجرة الاحتياجات.</value>
@@ -1471,15 +1465,6 @@
   <data name="Need.SocialStatus" xml:space="preserve">
     <value>الحالة الاجتماعية للشخص لا تناسب هذا الاحتياج.</value>
   </data>
-  <data name="NeedLine.StatusInvalid" xml:space="preserve">
-    <value>الحالة ليست من الاختيارات المتاحة.</value>
-  </data>
-  <data name="NeedLine.InUse" xml:space="preserve">
-    <value>هذا البند مرتبط بدخل أو مصروفات أو مستندات — ألغِه بدلاً من حذفه.</value>
-  </data>
-  <data name="NeedLine.Closed" xml:space="preserve">
-    <value>لا يُعدّل بند تم أو أُلغي — غيّر حالته أولاً.</value>
-  </data>
   <data name="NeedDocument.TypeNotFound" xml:space="preserve">
     <value>نوع المستند غير موجود.</value>
   </data>
@@ -1489,23 +1474,11 @@
   <data name="Need.HealthRequired" xml:space="preserve">
     <value>الاحتياجات الطبية (الحساسة) تحتاج صلاحية البيانات الصحية للأفراد.</value>
   </data>
-  <data name="NeedLine.NoteRequired" xml:space="preserve">
-    <value>اكتب السبب (3 أحرف على الأقل) لبند في الانتظار أو ملغى.</value>
-  </data>
-  <data name="NeedLine.BeneficiaryNotWaitable" xml:space="preserve">
-    <value>لا يوجد فرد نشط في هذا الاحتياج لنقله إلى قائمة الانتظار.</value>
-  </data>
   <data name="Export.InvalidFormat" xml:space="preserve">
     <value>اختر صيغة pdf أو docx، وقالب ملف المستفيد أو الاستمارة.</value>
   </data>
   <data name="Export.InvalidSections" xml:space="preserve">
     <value>الأقسام أرقام من 1 إلى 10 مفصولة بفواصل.</value>
-  </data>
-  <data name="NeedLine.MustStartOpen" xml:space="preserve">
-    <value>يُضاف البند مفتوحًا أو في الانتظار — الإلغاء أو التنفيذ من «الحالة» بعد الإضافة.</value>
-  </data>
-  <data name="NeedLine.BeneficiaryNotActive" xml:space="preserve">
-    <value>صاحب هذا البند لم يعد فردًا نشطًا في الأسرة — لا يمكن إعادة فتحه.</value>
   </data>
   <data name="Need.NotesTooLong" xml:space="preserve">
     <value>الملاحظات أطول من المسموح.</value>
@@ -1530,12 +1503,6 @@
   </data>
   <data name="NeedCategory.UnitCostNegative" xml:space="preserve">
     <value>لا يمكن أن يكون سعر الوحدة الافتراضي سالبًا.</value>
-  </data>
-  <data name="NeedLine.QuantityInvalid" xml:space="preserve">
-    <value>يجب أن تكون الكمية أكبر من صفر.</value>
-  </data>
-  <data name="NeedLine.UnitCostNegative" xml:space="preserve">
-    <value>لا يمكن أن يكون سعر الوحدة سالبًا.</value>
   </data>
   <data name="Attachment.TitleRequired" xml:space="preserve">
     <value>عنوان المرفق مطلوب.</value>
@@ -1680,12 +1647,6 @@
   </data>
   <data name="Lending.MemberInactive" xml:space="preserve">
     <value>هذا الفرد غير نشط.</value>
-  </data>
-  <data name="Lending.NeedLineNotFound" xml:space="preserve">
-    <value>بند الاحتياج غير موجود لدى هذا المستفيد.</value>
-  </data>
-  <data name="Lending.NeedLineClosed" xml:space="preserve">
-    <value>بند الاحتياج مغلق.</value>
   </data>
   <data name="Lending.NotMainWarehouse" xml:space="preserve">
     <value>الإعارة من المخازن الرئيسية فقط.</value>
@@ -2070,12 +2031,6 @@
   </data>
   <data name="Supplier.HasSponsorships" xml:space="preserve">
     <value>هذا الطرف مذكور في مستندات مفتوحة ({0}) لا تسمح قواعدها بالنوع الجديد. أنهِها أو ألغها أولًا.</value>
-  </data>
-  <data name="NeedLine.Linked" xml:space="preserve">
-    <value>مستندات أخرى تشير إلى هذا البند ({0}) - ألغِ البند بدل حذفه.</value>
-  </data>
-  <data name="NeedLine.HasLiveUsage" xml:space="preserve">
-    <value>مستند قائم يشير إلى هذا البند ({0}) - أنهِه أولًا.</value>
   </data>
   <data name="NeedDocument.DateInvalid" xml:space="preserve">
     <value>تاريخ المستند غير صحيح.</value>
@@ -2953,9 +2908,6 @@
   <data name="Spn.BeneficiaryNotInFamily" xml:space="preserve">
     <value>الفرد ليس فردًا نشطًا في هذا المستفيد.</value>
   </data>
-  <data name="Spn.NeedLineNotFound" xml:space="preserve">
-    <value>بند احتياج دراسة الحالة غير موجود في هذا المستفيد.</value>
-  </data>
   <data name="Spn.CostNotFound" xml:space="preserve">
     <value>تغيير التكلفة غير موجود.</value>
   </data>
@@ -3432,5 +3384,72 @@
   </data>
   <data name="Party.HasMovement" xml:space="preserve">
     <value>لهذا الطرف حركة في حسابه لدى الجمعية.</value>
+  </data>
+  <!-- NWF: one need = one item (04-api "Errors"); the NeedLine.* codes are gone. -->
+  <data name="Need.Moved" xml:space="preserve">
+    <value>نُقل هذا الاحتياج إلى أسرة أخرى للتو. أعد المحاولة.</value>
+  </data>
+  <data name="Need.NotDraft" xml:space="preserve">
+    <value>لا يُعدَّل هذا الاحتياج بعد اكتماله أو إلغائه.</value>
+  </data>
+  <data name="Need.NotAvailable" xml:space="preserve">
+    <value>الكمية المتاحة من الصنف ({0}) أقل من المطلوب.</value>
+  </data>
+  <data name="Need.KindMismatch" xml:space="preserve">
+    <value>نوع الاحتياج لا يناسب هذا المستند.</value>
+  </data>
+  <data name="Need.ItemRequired" xml:space="preserve">
+    <value>اختر الصنف والكمية للاحتياج المخزني.</value>
+  </data>
+  <data name="Need.AmountRequired" xml:space="preserve">
+    <value>أدخل المبلغ للاحتياج المالي.</value>
+  </data>
+  <data name="Need.Incomplete" xml:space="preserve">
+    <value>بيانات الاحتياج {0} ناقصة: {1}. أكملها قبل التنفيذ.</value>
+  </data>
+  <data name="Need.InUse" xml:space="preserve">
+    <value>لا يمكن حذف الاحتياج: يرتبط به {0}. احذف أو ألغِ هذه المستندات أولًا.</value>
+  </data>
+  <data name="Need.FamilyInactive" xml:space="preserve">
+    <value>الأسرة غير نشطة.</value>
+  </data>
+  <data name="Need.RouteGone" xml:space="preserve">
+    <value>تغيّر نظام الاحتياجات؛ حدّث الصفحة.</value>
+  </data>
+  <data name="Need.HasLiveDocument" xml:space="preserve">
+    <value>للاحتياج مستند مسودة {0} بانتظار الإكمال؛ أكمله أو ألغِه أولًا.</value>
+  </data>
+  <data name="Family.HasOpenNeedDocuments" xml:space="preserve">
+    <value>لدى {0} احتياج مستند مسودة بانتظار الإكمال؛ أكمله أو ألغِه قبل النقل أو الدمج.</value>
+  </data>
+  <data name="Need.ItemNotFound" xml:space="preserve">
+    <value>الصنف غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Need.WarehouseNotFound" xml:space="preserve">
+    <value>المخزن غير موجود أو غير نشط.</value>
+  </data>
+  <data name="Need.AccountNotFound" xml:space="preserve">
+    <value>الحساب غير موجود.</value>
+  </data>
+  <data name="Need.ExpenseCategoryNotFound" xml:space="preserve">
+    <value>بند المصروف غير موجود أو غير نشط.</value>
+  </data>
+  <data name="FamilyMoney.LineNotFound" xml:space="preserve">
+    <value>بند الدخل أو المصروف غير موجود.</value>
+  </data>
+  <data name="Expense.LineNotOpen" xml:space="preserve">
+    <value>هذا المصروف مكتمل؛ أعد فتحه أولًا.</value>
+  </data>
+  <data name="Expense.LineNotCompleted" xml:space="preserve">
+    <value>هذا المصروف ليس مكتملًا حتى يُعاد فتحه.</value>
+  </data>
+  <data name="Expense.HasOpenNeed" xml:space="preserve">
+    <value>لهذا المصروف احتياج مسودة ({0})؛ أكمله أو ألغِه قبل تحويله مرة أخرى.</value>
+  </data>
+  <data name="Need.ConvertTooMany" xml:space="preserve">
+    <value>يمكن تحويل 50 مصروفًا على الأكثر في المرة الواحدة.</value>
+  </data>
+  <data name="Expense.CannotConvert" xml:space="preserve">
+    <value>لا يمكن تحويل هذا المصروف الآن.</value>
   </data>
 </root>

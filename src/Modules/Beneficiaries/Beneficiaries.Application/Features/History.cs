@@ -36,7 +36,7 @@ internal static class AuditEntityNames
     public static readonly string[] AttachmentNames = [Attachment, "BeneficiaryAttachment"];
 
     /// <summary>FC A2/A3: the case-study rows of a family (new in this release - one name each).</summary>
-    public static readonly string[] CaseDataNames = ["FamilyHousing", "FamilyResearch", "FamilyIncome", "FamilyExpense", "Need", "NeedLine", "NeedDocument"];
+    public static readonly string[] CaseDataNames = ["FamilyHousing", "FamilyResearch", "FamilyIncome", "FamilyExpense", "Need", "NeedLine", "NeedDocument"]; // NWF: "NeedLine" names the pre-NWF rows
 
     /// <summary>F4: the label that replaces a sensitive need row's values without the health permission.</summary>
     public const string HealthRedacted = "بيانات صحية مخفية";
@@ -71,21 +71,20 @@ internal static class FamilyHistory
 
         // FC A2/A3: the family's case-study rows (housing and research are keyed by the family id; the rest by their own).
         List<Guid> needIds = familyRows ? await db.Needs.AsNoTracking().Where(n => n.FamilyId == familyId).Select(n => n.Id).ToListAsync(ct) : [];
-        List<Guid> lineIds = needIds.Count == 0 ? [] : await db.NeedLines.AsNoTracking().Where(l => needIds.Contains(l.NeedId)).Select(l => l.Id).ToListAsync(ct);
         var docs = needIds.Count == 0 ? [] : await db.NeedDocuments.AsNoTracking().Where(d => needIds.Contains(d.NeedId)).Select(d => new { d.Id, d.NeedId, d.AttachmentId }).ToListAsync(ct);
-        var money = familyRows
-            ? await db.FamilyIncomes.AsNoTracking().Where(m => m.FamilyId == familyId).Select(m => new { m.Id, m.NeedLineId })
-                .Concat(db.FamilyExpenses.AsNoTracking().Where(m => m.FamilyId == familyId).Select(m => new { m.Id, m.NeedLineId })).ToListAsync(ct)
+        List<Guid> money = familyRows
+            ? await db.FamilyIncomes.AsNoTracking().Where(m => m.FamilyId == familyId).Select(m => m.Id)
+                .Concat(db.FamilyExpenses.AsNoTracking().Where(m => m.FamilyId == familyId).Select(m => m.Id)).ToListAsync(ct)
             : [];
         HashSet<Guid> sensitiveNeeds = health || needIds.Count == 0 ? [] : [.. await SensitiveNeeds.NeedIds(db).Where(id => needIds.Contains(id)).ToListAsync(ct)];
-        HashSet<Guid> sensitiveLines = sensitiveNeeds.Count == 0 ? [] : [.. await db.NeedLines.AsNoTracking().Where(l => sensitiveNeeds.Contains(l.NeedId)).Select(l => l.Id).ToListAsync(ct)];
-        HashSet<string> redactedIds = [.. sensitiveNeeds.Select(g => g.ToString()), .. sensitiveLines.Select(g => g.ToString()),
+        // NWF: the pre-NWF rows of a sensitive need (old needs, lines, documents, attachments, money links) stay hidden.
+        HashSet<Guid> legacy = health ? [] : [.. await SensitiveNeeds.LegacyIds(db).ToListAsync(ct)];
+        HashSet<string> redactedIds = [.. sensitiveNeeds.Select(g => g.ToString()), .. legacy.Select(g => g.ToString()),
             .. docs.Where(d => sensitiveNeeds.Contains(d.NeedId)).Select(d => d.Id.ToString()),
             // FC-FIX-1 (H3): the attachment behind a sensitive need's document (its title and file name).
-            .. docs.Where(d => sensitiveNeeds.Contains(d.NeedId)).Select(d => d.AttachmentId.ToString()),
-            .. money.Where(m => m.NeedLineId is Guid l && sensitiveLines.Contains(l)).Select(m => m.Id.ToString())];
-        string[] caseIds = [familyId.ToString(), .. needIds.Select(g => g.ToString()), .. lineIds.Select(g => g.ToString()),
-            .. docs.Select(d => d.Id.ToString()), .. money.Select(m => m.Id.ToString())];
+            .. docs.Where(d => sensitiveNeeds.Contains(d.NeedId)).Select(d => d.AttachmentId.ToString())];
+        string[] caseIds = [familyId.ToString(), .. needIds.Select(g => g.ToString()),
+            .. docs.Select(d => d.Id.ToString()), .. money.Select(m => m.ToString())];
         string family = familyId.ToString();
         string caseTypePrefix = family + ",";
 

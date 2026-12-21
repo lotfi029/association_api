@@ -31,10 +31,10 @@ export default async function fc2(f) {
 
   await s.proof('2.1', 'FamilyCaseDataV1: 14 tables, totals columns, F9 seeds by fixed id', async () => {
     const tables = ['Governorates', 'Centers', 'Villages', 'IncomeTypes', 'ExpenseTypes', 'DocumentTypes', 'FamilyIncomes', 'FamilyExpenses',
-      'FamilyHousing', 'FamilyResearch', 'NeedCategories', 'Needs', 'NeedLines', 'NeedDocuments'];
-    eq(sql1(`select count(*) from information_schema.tables where table_schema='ben' and table_name in (${tables.map((t) => `'${t}'`).join(',')})`), '14', 'the 14 new tables');
+      'FamilyHousing', 'FamilyResearch', 'NeedCategories', 'Needs', 'NeedDocuments']; // NWF: NeedLines dropped (13 left)
+    eq(sql1(`select count(*) from information_schema.tables where table_schema='ben' and table_name in (${tables.map((t) => `'${t}'`).join(',')})`), '13', 'the 13 tables still there (NWF dropped NeedLines)');
     eq(sql1(`select count(*) from "__EFMigrationsHistory" where "MigrationId" like '%FamilyCaseDataV1'`), '1', 'FamilyCaseDataV1 applied');
-    eq(sql1(`select count(*) from information_schema.columns where table_schema='ben' and table_name='Families' and column_name in ('GovernorateId','CenterId','VillageId','BenefitsFromFoodBank','HasRationCard','MembersCount','TotalIncome','TotalExpenses','NetIncome','IncomePerCapita','TotalNeedsCount','OpenNeedsCount','WaitingLinesCount','OpenNeedsOneTimeCost','OpenNeedsMonthlyCost')`), '15', 'the 15 family columns');
+    eq(sql1(`select count(*) from information_schema.columns where table_schema='ben' and table_name='Families' and column_name in ('GovernorateId','CenterId','VillageId','BenefitsFromFoodBank','HasRationCard','MembersCount','TotalIncome','TotalExpenses','NetIncome','IncomePerCapita','TotalNeedsCount','OpenNeedsCount','OpenFinanceAmount')`), '13', 'the 13 family columns (NWF: the line figures became OpenFinanceAmount)');
     eq(sql1(`select count(*) from ben."Governorates" where "Id"::text like '0f1c0201-%' and "Code" ~ '^[0-9]{2}$'`), '27', '27 seeded governorates, each with its code');
     eq(sql1(`select count(distinct "Code") from ben."Governorates" where "Id"::text like '0f1c0201-%'`), '27', 'codes unique');
     eq(sql1(`select string_agg(n::text, '/') from (select count(*) n from ben."IncomeTypes" where "Id"::text like '0f1c0202-%' union all select count(*) from ben."ExpenseTypes" where "Id"::text like '0f1c0203-%' union all select count(*) from ben."DocumentTypes" where "Id"::text like '0f1c0204-%') x`), '7/6/8', 'income/expense/document seeds');

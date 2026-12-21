@@ -47,8 +47,6 @@ internal static class LendingErrors
     public static readonly Error FamilyInactive = Error.Conflict("Lending.FamilyInactive", "This beneficiary is inactive.");
     public static readonly Error MemberNotInFamily = Error.BadRequest("Lending.MemberNotInFamily", "This person is not in the beneficiary's household.");
     public static readonly Error MemberInactive = Error.Conflict("Lending.MemberInactive", "This person is not active.");
-    public static readonly Error NeedLineNotFound = Error.BadRequest("Lending.NeedLineNotFound", "Need line was not found in this household.");
-    public static readonly Error NeedLineClosed = Error.Conflict("Lending.NeedLineClosed", "This need line is closed.");
     public static readonly Error NotMainWarehouse = Error.Conflict("Lending.NotMainWarehouse", "Lending is only from main warehouses.");
     public static readonly Error HistoricalNotPermitted = Error.Forbidden(
         "Lending.HistoricalNotPermitted", "Only a manager may record a historical lending.");

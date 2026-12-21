@@ -592,7 +592,7 @@ internal sealed class ChangeBeneficiaryStatusHandler(
             return changed.Error;
         }
 
-        await NeedLifecycle.CancelOpenLinesAsync(db, member.Id, status, command.Date ?? today, ct); // ERD rule 15
+        await Needs.NeedLifecycle.CancelDraftNeedsAsync(db, member.Id, status, command.Date ?? today, ct); // ERD rule 15
         FamilyReasonKind reasonKind = EnumInput.TryParseDefined(command.ReasonKind, out FamilyReasonKind k)
             ? k
             : status == BeneficiaryStatus.Deceased ? FamilyReasonKind.Death : FamilyReasonKind.Other;

@@ -91,10 +91,9 @@ internal sealed class FamilyIncomeConfiguration : IEntityTypeConfiguration<Famil
         builder.HasOne<Family>().WithMany().HasForeignKey(l => l.FamilyId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne<Beneficiary>().WithMany().HasForeignKey(l => l.BeneficiaryId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<IncomeType>().WithMany().HasForeignKey(l => l.IncomeTypeId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<NeedLine>().WithMany().HasForeignKey(l => l.NeedLineId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(l => new { l.FamilyId, l.BeneficiaryId, l.IncomeTypeId, l.NeedLineId }, "UX_FamilyIncomes_Line").IsUnique().AreNullsDistinct(false);
+        // NWF (D26): income has no need link; one line per (family, person, type).
+        builder.HasIndex(l => new { l.FamilyId, l.BeneficiaryId, l.IncomeTypeId }, "UX_FamilyIncomes_Line").IsUnique().AreNullsDistinct(false);
         builder.HasIndex(l => l.BeneficiaryId, "IX_FamilyIncomes_BeneficiaryId");
-        builder.HasIndex(l => l.NeedLineId, "IX_FamilyIncomes_NeedLineId");
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }
@@ -103,17 +102,21 @@ internal sealed class FamilyExpenseConfiguration : IEntityTypeConfiguration<Fami
 {
     public void Configure(EntityTypeBuilder<FamilyExpense> builder)
     {
-        builder.ToTable("FamilyExpenses", t => t.HasCheckConstraint("CK_FamilyExpenses_Amount", "\"Amount\" >= 0"));
+        builder.ToTable("FamilyExpenses", t =>
+        {
+            t.HasCheckConstraint("CK_FamilyExpenses_Amount", "\"Amount\" >= 0");
+            t.HasCheckConstraint("CK_FamilyExpenses_Status", "\"Status\" IN (1, 2)");
+        });
         builder.ConfigureEntityConventions();
         builder.Property(l => l.Amount).HasPrecision(12, 2);
         builder.Property(l => l.Note).HasMaxLength(FamilyMoneyLine.NoteMax);
         builder.HasOne<Family>().WithMany().HasForeignKey(l => l.FamilyId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne<Beneficiary>().WithMany().HasForeignKey(l => l.BeneficiaryId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<ExpenseType>().WithMany().HasForeignKey(l => l.ExpenseTypeId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasOne<NeedLine>().WithMany().HasForeignKey(l => l.NeedLineId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(l => new { l.FamilyId, l.BeneficiaryId, l.ExpenseTypeId, l.NeedLineId }, "UX_FamilyExpenses_Line").IsUnique().AreNullsDistinct(false);
+        builder.Property(l => l.Status).HasConversion<short>().HasDefaultValue(FamilyExpenseStatus.Open).HasSentinel((FamilyExpenseStatus)0);
+        // NWF (D29): no uniqueness - any number of lines, even of the same person and type.
+        builder.HasIndex(l => l.FamilyId, "IX_FamilyExpenses_Family");
         builder.HasIndex(l => l.BeneficiaryId, "IX_FamilyExpenses_BeneficiaryId");
-        builder.HasIndex(l => l.NeedLineId, "IX_FamilyExpenses_NeedLineId");
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }
@@ -188,65 +191,58 @@ internal sealed class NeedCategoryConfiguration : IEntityTypeConfiguration<NeedC
     }
 }
 
+/// <summary>NWF (03-schema.md <c>ben.Needs</c>): one need = one item with a kind. The shape checks mirror
+/// <see cref="NeedShape"/>; readiness («بيانات ناقصة») is the app's, so the database accepts an incomplete need.</summary>
 internal sealed class NeedConfiguration : IEntityTypeConfiguration<Need>
 {
     public void Configure(EntityTypeBuilder<Need> builder)
     {
         builder.ToTable("Needs", t =>
         {
+            t.HasCheckConstraint("CK_Needs_Kind", "\"Kind\" BETWEEN 1 AND 3");
             t.HasCheckConstraint("CK_Needs_Status", "\"Status\" BETWEEN 1 AND 5");
             t.HasCheckConstraint("CK_Needs_Priority", "\"Priority\" IN (1, 2)");
+            t.HasCheckConstraint("CK_Needs_PeriodType", "\"PeriodType\" IS NULL OR \"PeriodType\" IN (1, 2)");
+            t.HasCheckConstraint("CK_Needs_Quantity", "\"Quantity\" IS NULL OR \"Quantity\" > 0");
+            t.HasCheckConstraint("CK_Needs_Amount", "\"Amount\" IS NULL OR \"Amount\" > 0");
+            t.HasCheckConstraint(
+                "CK_Needs_Kind_Shape",
+                "(\"Kind\" IN (1, 2) AND \"ItemId\" IS NOT NULL AND \"Quantity\" IS NOT NULL AND \"Amount\" IS NULL AND \"AccountId\" IS NULL"
+                + " AND \"FundId\" IS NULL AND \"ExpenseCategoryId\" IS NULL)"
+                + " OR (\"Kind\" = 3 AND \"Amount\" IS NOT NULL AND \"ItemId\" IS NULL AND \"Quantity\" IS NULL AND \"WarehouseId\" IS NULL"
+                + " AND \"ReceiverName\" IS NULL AND \"ReceiverNationalId\" IS NULL AND \"ReceiverPhone\" IS NULL AND \"PeriodType\" IS NULL)");
+            t.HasCheckConstraint("CK_Needs_Kind_Status", "(\"Status\" <> 5 OR \"Kind\" = 2) AND (\"Status\" <> 4 OR \"Kind\" IN (1, 3))");
+            t.HasCheckConstraint("CK_Needs_Completed", "(\"Status\" IN (2, 4, 5)) = (\"CompletedByDocId\" IS NOT NULL)");
         });
         builder.ConfigureEntityConventions();
-        builder.Property(n => n.NeedNumber).HasMaxLength(20).IsRequired();
-        builder.HasIndex(n => n.NeedNumber, "UX_Needs_Number").IsUnique();
-        builder.Property(n => n.Status).HasConversion<short>().HasDefaultValue(NeedLineStatus.Open).HasSentinel((NeedLineStatus)0);
+        builder.Property(n => n.Number).HasMaxLength(Need.NumberMax).IsRequired();
+        builder.Property(n => n.Kind).HasConversion<short>();
+        builder.Property(n => n.Status).HasConversion<short>().HasDefaultValue(NeedStatus.Draft).HasSentinel((NeedStatus)0);
         builder.Property(n => n.Priority).HasConversion<short>().HasDefaultValue(NeedPriority.Normal).HasSentinel((NeedPriority)0);
-        builder.Property(n => n.OneTimeCost).HasPrecision(12, 2);
-        builder.Property(n => n.MonthlyCost).HasPrecision(12, 2);
+        builder.Property(n => n.PeriodType).HasConversion<short?>();
+        builder.Property(n => n.Quantity).HasPrecision(18, 3);
+        builder.Property(n => n.Amount).HasPrecision(12, 2);
+        builder.Property(n => n.ReceiverName).HasMaxLength(Need.ReceiverNameMax).UseCollation("ar_eg_icu");
+        builder.Property(n => n.ReceiverNationalId).HasMaxLength(Need.ReceiverNationalIdMax);
+        builder.Property(n => n.ReceiverPhone).HasMaxLength(Need.ReceiverPhoneMax);
+        builder.Property(n => n.Description).HasMaxLength(Need.DescriptionMax).UseCollation("ar_eg_icu");
+        builder.Property(n => n.StatusReason).HasMaxLength(Need.StatusReasonMax);
+        builder.Property(n => n.CompletedByDocType).HasMaxLength(Need.DocTypeMax);
+        builder.Property(n => n.CompletedByDocNumber).HasMaxLength(Need.DocNumberMax);
         builder.Property(n => n.Notes).HasMaxLength(Need.NotesMax);
-        builder.HasOne<Family>().WithMany().HasForeignKey(n => n.FamilyId).OnDelete(DeleteBehavior.Cascade);
+        builder.HasOne<Family>().WithMany().HasForeignKey(n => n.FamilyId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<Beneficiary>().WithMany().HasForeignKey(n => n.BeneficiaryId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<NeedCategory>().WithMany().HasForeignKey(n => n.CategoryId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(n => new { n.FamilyId, n.BeneficiaryId, n.CategoryId }, "UX_Needs_OneOpenPerRoot")
-            .IsUnique().AreNullsDistinct(false).HasFilter("\"Status\" IN (1, 2, 3)");
-        builder.HasIndex(n => n.FamilyId, "IX_Needs_FamilyId");
+        builder.HasIndex(n => n.Number, "UX_Needs_Number").IsUnique();
+        builder.HasIndex(n => new { n.FamilyId, n.Status }, "IX_Needs_Family_Status");
+        builder.HasIndex(n => new { n.Status, n.Priority, n.CreatedAtUtc, n.Id }, "IX_Needs_Board"); // the dashboard order
+        builder.HasIndex(n => n.ItemId, "IX_Needs_Item_Open").HasFilter("\"Status\" = 1"); // waitingOnItem
         builder.HasIndex(n => n.BeneficiaryId, "IX_Needs_BeneficiaryId");
-        builder.HasIndex(n => new { n.CategoryId, n.Status }, "IX_Needs_Category_Status");
-        builder.Property<uint>("xmin").IsRowVersion();
-    }
-}
-
-internal sealed class NeedLineConfiguration : IEntityTypeConfiguration<NeedLine>
-{
-    public void Configure(EntityTypeBuilder<NeedLine> builder)
-    {
-        builder.ToTable("NeedLines", t =>
-        {
-            t.HasCheckConstraint("CK_NeedLines_Quantity", "\"Quantity\" > 0");
-            t.HasCheckConstraint("CK_NeedLines_UnitCost", "\"UnitCost\" >= 0");
-            t.HasCheckConstraint("CK_NeedLines_Total", "\"TotalCost\" = round(\"Quantity\" * \"UnitCost\", 2)");
-            t.HasCheckConstraint("CK_NeedLines_Frequency", "\"Frequency\" BETWEEN 1 AND 3");
-            t.HasCheckConstraint("CK_NeedLines_Priority", "\"Priority\" IN (1, 2)");
-            t.HasCheckConstraint("CK_NeedLines_Status", "\"Status\" BETWEEN 1 AND 5");
-        });
-        builder.ConfigureEntityConventions();
-        builder.Property(l => l.Description).HasMaxLength(NeedLine.DescriptionMax).UseCollation("ar_eg_icu");
-        builder.Property(l => l.Quantity).HasPrecision(10, 2);
-        builder.Property(l => l.Unit).HasMaxLength(NeedLine.UnitMax).UseCollation("ar_eg_icu");
-        builder.Property(l => l.UnitCost).HasPrecision(12, 2);
-        builder.Property(l => l.TotalCost).HasPrecision(12, 2);
-        builder.Property(l => l.Frequency).HasConversion<short>().HasDefaultValue(NeedFrequency.OneTime).HasSentinel((NeedFrequency)0);
-        builder.Property(l => l.Priority).HasConversion<short>().HasDefaultValue(NeedPriority.Normal).HasSentinel((NeedPriority)0);
-        builder.Property(l => l.Status).HasConversion<short>().HasDefaultValue(NeedLineStatus.Open).HasSentinel((NeedLineStatus)0);
-        builder.Property(l => l.ProviderOrPlace).HasMaxLength(NeedLine.ProviderMax).UseCollation("ar_eg_icu");
-        builder.Property(l => l.StatusNote).HasMaxLength(NeedLine.StatusNoteMax);
-        builder.Property(l => l.Notes).HasMaxLength(NeedLine.NotesMax);
-        builder.HasOne<Need>().WithMany().HasForeignKey(l => l.NeedId).OnDelete(DeleteBehavior.Cascade);
-        builder.HasOne<NeedCategory>().WithMany().HasForeignKey(l => l.CategoryId).OnDelete(DeleteBehavior.Restrict);
-        builder.HasIndex(l => l.NeedId, "IX_NeedLines_NeedId");
-        builder.HasIndex(l => l.CategoryId, "IX_NeedLines_CategoryId");
-        builder.HasIndex(l => l.StatusDate, "IX_NeedLines_Waiting").HasFilter("\"Status\" = 2");
+        builder.HasIndex(n => n.CategoryId, "IX_Needs_CategoryId");
+        // D27: the expense line a need came from; a deleted line only drops the reference.
+        builder.HasOne<FamilyExpense>().WithMany().HasForeignKey(n => n.SourceExpenseLineId).OnDelete(DeleteBehavior.SetNull);
+        builder.HasIndex(n => n.SourceExpenseLineId, "UX_Needs_SourceExpense_Open")
+            .IsUnique().HasFilter("\"Status\" = 1 AND \"SourceExpenseLineId\" IS NOT NULL"); // D27: one Draft need per line
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }
@@ -259,12 +255,21 @@ internal sealed class NeedDocumentConfiguration : IEntityTypeConfiguration<NeedD
         builder.ConfigureEntityConventions();
         builder.Property(d => d.Note).HasMaxLength(NeedDocument.NoteMax);
         builder.HasOne<Need>().WithMany().HasForeignKey(d => d.NeedId).OnDelete(DeleteBehavior.Cascade);
-        builder.HasOne<NeedLine>().WithMany().HasForeignKey(d => d.NeedLineId).OnDelete(DeleteBehavior.SetNull);
         builder.HasOne<Attachment>().WithMany().HasForeignKey(d => d.AttachmentId).OnDelete(DeleteBehavior.Cascade);
         builder.HasOne<DocumentType>().WithMany().HasForeignKey(d => d.DocumentTypeId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(d => new { d.NeedId, d.AttachmentId }, "UX_NeedDocuments_Need_Attachment").IsUnique();
-        builder.HasIndex(d => d.NeedLineId, "IX_NeedDocuments_NeedLineId");
         builder.HasIndex(d => d.AttachmentId, "IX_NeedDocuments_AttachmentId");
         builder.Property<uint>("xmin").IsRowVersion();
+    }
+}
+
+/// <summary>NWF: <c>ben.LegacySensitiveIds</c> - filled once by the NWF migration, read by the health filters.</summary>
+internal sealed class LegacySensitiveIdConfiguration : IEntityTypeConfiguration<LegacySensitiveId>
+{
+    public void Configure(EntityTypeBuilder<LegacySensitiveId> builder)
+    {
+        builder.ToTable("LegacySensitiveIds");
+        builder.HasKey(l => l.Id);
+        builder.Property(l => l.Id).ValueGeneratedNever();
     }
 }

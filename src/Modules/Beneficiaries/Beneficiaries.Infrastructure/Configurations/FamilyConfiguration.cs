@@ -59,8 +59,7 @@ internal sealed class FamilyConfiguration : IEntityTypeConfiguration<Family>
         builder.Property(f => f.TotalExpenses).HasPrecision(12, 2);
         builder.Property(f => f.NetIncome).HasPrecision(12, 2);
         builder.Property(f => f.IncomePerCapita).HasPrecision(12, 2);
-        builder.Property(f => f.OpenNeedsOneTimeCost).HasPrecision(12, 2);
-        builder.Property(f => f.OpenNeedsMonthlyCost).HasPrecision(12, 2);
+        builder.Property(f => f.OpenFinanceAmount).HasPrecision(12, 2);
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

@@ -75,7 +75,7 @@ export default async function ex2(f) {
     const pdf = compact(pdfText(`${OUT}/dossier-for-docx.pdf`));
     const { xml, text } = docxText(`${OUT}/dossier.docx`);
     const header = docxText(`${OUT}/dossier.docx`, zipNames(`${OUT}/dossier.docx`).find((n) => /word\/header\d*\.xml/.test(n))).text;
-    const want = [fam.nameAr, ...people.map((p) => p.fullNameAr), ...needs.map((n) => n.needNumber), '3,000 ج.م', '-500 ج.م', 'الاحتياجات الطبية', 'سجل المستفيد'];
+    const want = [fam.nameAr, ...people.map((p) => p.fullNameAr), ...needs.map((n) => n.number), '3,000 ج.م', '-500 ج.م', 'الاحتياجات الطبية', 'سجل المستفيد'];
     eq(want.filter((w) => !text.includes(w)).join(' | '), '', 'the DOCX holds the strings');
     eq(want.filter((w) => !pdf.includes(compact(pdfForm(w)))).join(' | '), '', '… and so does the PDF (one model)');
     ok(header.includes('رواد للأعمال الخيرية') && header.includes('ملف المستفيد') && header.includes(fam.familyNumber), 'header text');

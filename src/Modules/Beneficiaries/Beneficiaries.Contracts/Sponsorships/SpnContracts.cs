@@ -52,8 +52,9 @@ public sealed record GetSpnInventoryRateQuery(Guid ItemId, Guid WarehouseId) : I
 
 // ---------- needs and their costs ----------
 
+/// <summary>NWF (Q2): a sponsorship need no longer names a case-study line - sponsorship is not a need type (D3).</summary>
 public sealed record SpnNeedInput(
-    Guid? BeneficiaryId, Guid? NeedLineId, string TitleAr, string Kind, string Nature, Guid? DurationTypeId, DateOnly DueDate,
+    Guid? BeneficiaryId, string TitleAr, string Kind, string Nature, Guid? DurationTypeId, DateOnly DueDate,
     DateOnly? EndDate, Guid? ItemId, Guid? WarehouseId, string PriceSource, string? Notes);
 
 /// <summary>Either a quantity × a unit price (goods; with an Inventory price the unit price is read, never sent) or an amount.</summary>
@@ -115,7 +116,7 @@ public sealed record SpnCostItem(
 public sealed record SpnEventItem(Guid Id, string Subject, Guid SubjectId, string Kind, string? NoteAr, Guid? EmployeeId, DateTime AtUtc);
 
 public sealed record SpnNeedDetail(
-    SpnNeedSummary Need, Guid? NeedLineId, string PriceSource, string? Notes, Guid CreatedBy, Guid? SubmittedBy, Guid? ApprovedBy,
+    SpnNeedSummary Need, string PriceSource, string? Notes, Guid CreatedBy, Guid? SubmittedBy, Guid? ApprovedBy,
     DateTime? ApprovedAtUtc, string? EndReason, DateOnly? EndedOn, IReadOnlyList<SpnCostItem> Costs,
     IReadOnlyList<SpnAssignmentItem> Assignments, IReadOnlyList<SpnEventItem> Events, bool CanActivate);
 

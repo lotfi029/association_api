@@ -52,7 +52,7 @@ internal sealed class CreateOpeningLendingValidator : AbstractValidator<CreateOp
 /// </summary>
 internal sealed class CreateOpeningLendingHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    IFamilyDirectory families, INeedLineDirectory needLines, ISupplierDirectory suppliers) : ICommandHandler<CreateOpeningLendingCommand, LendingCreated>
+    IFamilyDirectory families, ISupplierDirectory suppliers) : ICommandHandler<CreateOpeningLendingCommand, LendingCreated>
 {
     public async Task<Result<LendingCreated>> HandleAsync(CreateOpeningLendingCommand command, CancellationToken ct = default)
     {
@@ -100,7 +100,7 @@ internal sealed class CreateOpeningLendingHandler(
         }
 
         Result<IReadOnlyList<string>> target = await LendingTargetGuard.CheckAsync(
-            db, families, needLines, currentUser, command.FamilyId, command.BeneficiaryId, command.NeedLineId, ct);
+            db, families, command.FamilyId, command.BeneficiaryId, ct);
         if (target.IsFailure)
         {
             return target.Error;
@@ -111,7 +111,7 @@ internal sealed class CreateOpeningLendingHandler(
         var employeeId = Guid.Parse(currentUser.UserId!);
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         Result<LendingEntity> created = LendingEntity.Create(
-            await DocumentNumbering.NextAsync(db, "lnd_seq", "LND", 6, ct), command.FamilyId, command.BeneficiaryId, command.NeedLineId,
+            await DocumentNumbering.NextAsync(db, "lnd_seq", "LND", 6, ct), command.FamilyId, command.BeneficiaryId,
             command.WarehouseId, command.Purpose, periodType, command.LentOn, command.ExpectedReturnDate, command.ReceiverName,
             command.ReceiverNationalId, command.ReceiverPhone, isHistorical: true, command.Notes, employeeId);
         if (created.IsFailure)
@@ -173,7 +173,7 @@ internal sealed class CreateOpeningLendingHandler(
 
         db.Outbox().Enqueue(new LendingHandedOver(
             Guid.CreateVersion7(), timeProvider.GetUtcNow(), lending.Id, lending.Number, lending.FamilyId, lending.BeneficiaryId,
-            lending.NeedLineId, lent, lending.LentOn, lending.PeriodType.ToString(), lending.ExpectedReturnDate, employeeId));
+            NeedLineId: null, lent, lending.LentOn, lending.PeriodType.ToString(), lending.ExpectedReturnDate, employeeId));
         await db.SaveChangesAsync(ct);
         return new LendingCreated(lending.Id, lending.Number, target.Value!);
     }

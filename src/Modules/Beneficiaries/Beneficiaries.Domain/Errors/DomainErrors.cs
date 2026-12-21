@@ -15,8 +15,6 @@ internal static class DomainErrors
     public static readonly Error IncomeNegative = Error.BadRequest("Family.IncomeNegative", "The monthly income cannot be negative.");
     public static readonly Error AmountNegative = Error.BadRequest("FamilyMoney.AmountNegative", "An amount cannot be negative.");
     public static readonly Error CategoryCostNegative = Error.BadRequest("NeedCategory.UnitCostNegative", "The default unit cost cannot be negative.");
-    public static readonly Error LineQuantityInvalid = Error.BadRequest("NeedLine.QuantityInvalid", "The quantity must be greater than zero.");
-    public static readonly Error LineUnitCostNegative = Error.BadRequest("NeedLine.UnitCostNegative", "The unit cost cannot be negative.");
 
     public static readonly Error AttachmentTitleRequired = Error.BadRequest("Attachment.TitleRequired", "A title is required.");
     public static readonly Error AttachmentFileRequired = Error.BadRequest("Attachment.FileRequired", "The file name, type, path and hash are required.");

@@ -193,7 +193,7 @@ internal sealed class ChangeFamilyHeadHandler(
             }
 
             await db.SaveChangesAsync(ct);
-            await NeedLifecycle.CancelOpenLinesAsync(db, oldHead.Id, status, command.StatusDate ?? today, ct); // ERD rule 15
+            await Needs.NeedLifecycle.CancelDraftNeedsAsync(db, oldHead.Id, status, command.StatusDate ?? today, ct); // ERD rule 15
             if (status is BeneficiaryStatus.Deceased or BeneficiaryStatus.Left)
             {
                 warnings = await LendingWarnings.ForMemberAsync(db, blockers, oldHead, status, currentUser, timeProvider, ct); // LR-FIX-1

@@ -394,7 +394,7 @@ internal sealed class GetSpnFundMoneyHandler(BeneficiariesDbContext db, IFundDir
 }
 
 internal sealed class GetSpnMemberStatementHandler(
-    BeneficiariesDbContext db, ISupplierDirectory suppliers, INeedLineDirectory needLines, ICurrentUser currentUser, TimeProvider timeProvider)
+    BeneficiariesDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider)
     : IQueryHandler<GetSpnMemberStatementQuery, SpnMemberStatement>
 {
     public async Task<Result<SpnMemberStatement>> HandleAsync(GetSpnMemberStatementQuery query, CancellationToken ct)
@@ -422,7 +422,7 @@ internal sealed class GetSpnMemberStatementHandler(
         List<SpnDue> own = [.. all.Where(d => d.MemberId == member.Id)];
         SpnCoverage cover = SpnCover.Apply(own, money.Paid, today, settings.GraceDays);
         HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(
-            db, needLines, currentUser, own.Where(d => d.NeedId is not null).Select(d => d.NeedId!.Value), ct);
+            db, currentUser, own.Where(d => d.NeedId is not null).Select(d => d.NeedId!.Value), ct);
         List<SpnStatementDue> dues = [];
         for (int i = 0; i < own.Count; i++)
         {

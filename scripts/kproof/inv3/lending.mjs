@@ -58,7 +58,7 @@ export default async function lending(admin) {
   };
   const units = (where) => sql1(`select string_agg("Id"::text, ',' order by "UnitNumber") from inv."LendableUnits" where "ItemId"='${chair}' and ${where}`).split(',');
   const newLending = (familyId, unitIds, periodType, expected) => api('POST', '/api/inventory/lendings', admin, {
-    familyId, beneficiaryId: null, needLineId: null, warehouseId: main, purpose: 'KPROOF', periodType, lentOn: null,
+    familyId, beneficiaryId: null, warehouseId: main, purpose: 'KPROOF', periodType, lentOn: null,
     expectedReturnDate: expected, receiverName: 'KPROOF', receiverNationalId: null, receiverPhone: null, isHistorical: false, notes: null, unitIds,
   });
   const pledge = async (lendingId) => {
@@ -161,7 +161,7 @@ export default async function lending(admin) {
   await s.proof('P4.12', 'opening loan: 1 unit already with F3 → balance unchanged (3), 1 more OnLoan, no ledger row', async () => {
     const before = sql1(`select count(*) from inv."StockLedgerEntries" where "ItemId"='${chair}'`);
     const op = await api('POST', '/api/inventory/lendings/opening', admin, {
-      familyId: f3, beneficiaryId: null, needLineId: null, warehouseId: main, productId: chair, supplierId: null, count: 1, serialNumbers: [`WC-${t}-OPEN`],
+      familyId: f3, beneficiaryId: null, warehouseId: main, productId: chair, supplierId: null, count: 1, serialNumbers: [`WC-${t}-OPEN`],
       condition: 'Good', unitValue: 1000, purpose: 'KPROOF', periodType: 'Open', lentOn: plus(-60), expectedReturnDate: null, receiverName: 'KPROOF',
       receiverNationalId: null, receiverPhone: null, notes: null,
     });

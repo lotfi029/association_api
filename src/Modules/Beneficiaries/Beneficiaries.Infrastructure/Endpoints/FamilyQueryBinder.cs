@@ -126,7 +126,7 @@ internal static class FamilyQueryBinder
             NetIncomeMin: Dec("netIncomeMin"), NetIncomeMax: Dec("netIncomeMax"),
             IncomePerCapitaMin: Dec("incomePerCapitaMin"), IncomePerCapitaMax: Dec("incomePerCapitaMax"),
             ResearcherOpinion: Str("researcherOpinion"), NeedRootId: OneGuid("needRootId"), NeedCategoryId: OneGuid("needCategoryId"),
-            HasOpenNeeds: Bool("hasOpenNeeds"), HasWaitingLines: Bool("hasWaitingLines"), HasOpenMarriageNeed: Bool("hasOpenMarriageNeed"),
+            HasOpenNeeds: Bool("hasOpenNeeds"), HasOpenMarriageNeed: Bool("hasOpenMarriageNeed"),
             Statuses: Strings("status"), PriorityIds: Guids("priorityId"), GovernorateIds: Guids("governorateId"),
             CenterIds: Guids("centerId"), VillageIds: Guids("villageId"), CaseTypeIds: Guids("caseTypeId"),
             Sponsored: Strings("sponsored"), Needs: Strings("needs"), Income: Strings("income"), Lending: Strings("lending"));

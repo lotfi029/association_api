@@ -69,7 +69,7 @@ public sealed record LendingAttachmentItem(Guid Id, string Kind, string Original
 /// <summary>D8, owner review R7: <see cref="IsOverdue"/> / <see cref="IsDueSoon"/> / <see cref="IsOpenFollowUp"/> are
 /// computed against the organisation's today (Cairo), never stored. Overdue is Fixed only.</summary>
 public sealed record LendingSummary(
-    Guid Id, string Number, Guid FamilyId, Guid? BeneficiaryId, Guid? NeedLineId, Guid WarehouseId, string Purpose,
+    Guid Id, string Number, Guid FamilyId, Guid? BeneficiaryId, Guid WarehouseId, string Purpose,
     string PeriodType, string PeriodTypeAr, DateOnly LentOn, DateOnly? ExpectedReturnDate, DateOnly? ActualEndDate, string Status,
     string StatusAr, int UnitCount, int OpenUnitCount, bool IsOverdue, bool IsDueSoon, bool IsOpenFollowUp, int? DaysOut,
     bool IsHistorical, string ReceiverName, string? ReceiverPhone, DateTime? HandedOverAtUtc, bool IsOpening = false);
@@ -99,7 +99,7 @@ public sealed record LendingCreated(Guid Id, string Number, IReadOnlyList<string
 /// <c>DefaultLoanDays</c> or the <c>Lending.DefaultPeriodDays</c> setting (D8). <see cref="IsHistorical"/> (R2) needs
 /// Lending.Manage (APPROVALS-REMOVED).</summary>
 public sealed record CreateLendingCommand(
-    Guid FamilyId, Guid? BeneficiaryId, Guid? NeedLineId, Guid WarehouseId, string Purpose, string PeriodType, DateOnly? LentOn,
+    Guid FamilyId, Guid? BeneficiaryId, Guid WarehouseId, string Purpose, string PeriodType, DateOnly? LentOn,
     DateOnly? ExpectedReturnDate, string ReceiverName, string? ReceiverNationalId, string? ReceiverPhone, bool IsHistorical,
     string? Notes, IReadOnlyList<Guid>? UnitIds) : ICommand<LendingCreated>;
 
@@ -108,13 +108,13 @@ public sealed record CreateLendingCommand(
 /// over at <see cref="LentOn"/> (≤ today). Lending.Manage (APPROVALS-REMOVED). <see cref="WarehouseId"/> is where the units
 /// come back to on return; <see cref="SupplierId"/> the donor (optional).</summary>
 public sealed record CreateOpeningLendingCommand(
-    Guid FamilyId, Guid? BeneficiaryId, Guid? NeedLineId, Guid WarehouseId, Guid ProductId, Guid? SupplierId, int Count,
+    Guid FamilyId, Guid? BeneficiaryId, Guid WarehouseId, Guid ProductId, Guid? SupplierId, int Count,
     IReadOnlyList<string>? SerialNumbers, string Condition, decimal? UnitValue, string Purpose, string PeriodType, DateOnly LentOn,
     DateOnly? ExpectedReturnDate, string ReceiverName, string? ReceiverNationalId, string? ReceiverPhone, string? Notes)
     : ICommand<LendingCreated>;
 
 public sealed record UpdateLendingCommand(
-    Guid Id, Guid? BeneficiaryId, Guid? NeedLineId, string Purpose, string PeriodType, DateOnly? LentOn, DateOnly? ExpectedReturnDate,
+    Guid Id, Guid? BeneficiaryId, string Purpose, string PeriodType, DateOnly? LentOn, DateOnly? ExpectedReturnDate,
     string ReceiverName, string? ReceiverNationalId, string? ReceiverPhone, string? Notes) : ICommand<IReadOnlyList<string>>;
 
 public sealed record AddLendingItemCommand(Guid LendingId, Guid UnitId, string? Notes) : ICommand<Guid>;

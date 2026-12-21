@@ -41,7 +41,6 @@ internal static class FamilyFilters
     public const string Yes = "yes";
     public const string No = "no";
     public const string Open = "open";
-    public const string Waiting = "waiting";
     public const string NegativeNet = "negativeNet";
     public const string NoIncome = "noIncome";
 
@@ -205,7 +204,7 @@ internal static class FamilyFilters
         IReadOnlyList<string> needs = q.Needs ?? [];
         if (except != Needs && needs.Count > 0)
         {
-            families = families.Where(NeedsPredicate(db, health, needs.Contains(Open), needs.Contains(Waiting)));
+            families = families.Where(NeedsPredicate(db, health, needs.Contains(Open)));
         }
 
         IReadOnlyList<string> income = q.Income ?? [];
@@ -232,29 +231,28 @@ internal static class FamilyFilters
             return needs;
         }
 
-        IQueryable<Guid> sensitiveRoots = db.NeedCategories.Where(c => c.IsSensitive).Select(c => c.Id);
-        return needs.Where(n => !sensitiveRoots.Contains(n.CategoryId));
+        return needs.Where(n => !SensitiveNeeds.CategoryIds(db).Contains(n.CategoryId));
     }
 
     internal static System.Linq.Expressions.Expression<Func<Family, bool>> Not(System.Linq.Expressions.Expression<Func<Family, bool>> e) =>
         System.Linq.Expressions.Expression.Lambda<Func<Family, bool>>(System.Linq.Expressions.Expression.Not(e.Body), e.Parameters);
 
-    /// <summary>"has an open need" OR-ed with "has a waiting line" (either flag may be off) - one translatable predicate.</summary>
-    internal static System.Linq.Expressions.Expression<Func<Family, bool>> NeedsPredicate(BeneficiariesDbContext db, bool health, bool open, bool waiting)
+    /// <summary>NWF (Q3): "has an open (Draft) need" - one translatable predicate; without Members.Health a sensitive need
+    /// doesn't count (RD2 M4), so the stored count can't answer.</summary>
+    internal static System.Linq.Expressions.Expression<Func<Family, bool>> NeedsPredicate(BeneficiariesDbContext db, bool health, bool open)
     {
-        if (health)
+        if (!open)
         {
-            return b => open && b.OpenNeedsCount > 0 || waiting && b.WaitingLinesCount > 0;
+            return b => false;
         }
 
-        IQueryable<Need> counted = CountedNeeds(db, false);
-        IQueryable<Guid> openFamilies = counted.Where(n => NeedStatuses.Open.Contains(n.Status)).Select(n => n.FamilyId);
-        IQueryable<Guid> waitingFamilies =
-            from l in db.NeedLines
-            where l.Status == NeedLineStatus.Waiting
-            join n in counted on l.NeedId equals n.Id
-            select n.FamilyId;
-        return b => open && openFamilies.Contains(b.Id) || waiting && waitingFamilies.Contains(b.Id);
+        if (health)
+        {
+            return b => b.OpenNeedsCount > 0;
+        }
+
+        IQueryable<Guid> openFamilies = CountedNeeds(db, false).Where(n => n.Status == NeedStatus.Draft).Select(n => n.FamilyId);
+        return b => openFamilies.Contains(b.Id);
     }
 
     private static IQueryable<Family> ApplyIncome(BeneficiariesDbContext db, IQueryable<Family> families, bool negative, bool none, bool health)
@@ -264,12 +262,13 @@ internal static class FamilyFilters
             return families.Where(b => negative && b.NetIncome < 0 || none && b.TotalIncome == 0);
         }
 
-        IQueryable<Guid> restricted = SensitiveNeeds.LineIds(db);
+        IQueryable<Guid> legacy = SensitiveNeeds.LegacyIds(db);
         IQueryable<Guid> gone = db.Beneficiaries.Where(p => p.Status != BeneficiaryStatus.Active).Select(p => p.Id);
         IQueryable<FamilyIncome> incomes = db.FamilyIncomes.Where(l => (l.BeneficiaryId == null || !gone.Contains(l.BeneficiaryId.Value))
-            && (l.NeedLineId == null || !restricted.Contains(l.NeedLineId.Value)));
+            && !legacy.Contains(l.Id));
+        // D28: a completed expense line leaves the total, as in FamilyTotalsService.
         IQueryable<FamilyExpense> expenses = db.FamilyExpenses.Where(l => (l.BeneficiaryId == null || !gone.Contains(l.BeneficiaryId.Value))
-            && (l.NeedLineId == null || !restricted.Contains(l.NeedLineId.Value)));
+            && l.Status == FamilyExpenseStatus.Open && !legacy.Contains(l.Id));
         IQueryable<Guid> negativeFamilies = incomes.Select(l => new { l.FamilyId, l.Amount })
             .Concat(expenses.Select(l => new { l.FamilyId, Amount = -l.Amount }))
             .GroupBy(x => x.FamilyId)
@@ -333,9 +332,9 @@ internal static class FamilyFilters
 
             case Needs:
                 {
-                    int open = await filtered.CountAsync(NeedsPredicate(db, health, true, false), ct);
-                    int waiting = await filtered.CountAsync(NeedsPredicate(db, health, false, true), ct);
-                    return new Dictionary<string, int> { [Open] = open, [Waiting] = waiting };
+                    // NWF: «بها بنود انتظار» went with the need lines; the waiting needs are the waiting list's third kind.
+                    int open = await filtered.CountAsync(NeedsPredicate(db, health, true), ct);
+                    return new Dictionary<string, int> { [Open] = open };
                 }
 
             case Income:

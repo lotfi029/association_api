@@ -1,8 +1,12 @@
+using Beneficiaries.Application.Features.FamilyMoney;
+using Beneficiaries.Application.Features.Needs;
 using Beneficiaries.Contracts;
+using Beneficiaries.Contracts.Needs;
 using Beneficiaries.Domain;
 using Beneficiaries.Infrastructure;
 using BuildingBlocks;
 using Hr.Contracts;
+using Inventory.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Beneficiaries.Application.Features.Export;
@@ -13,8 +17,12 @@ namespace Beneficiaries.Application.Features.Export;
 /// history read redacts - all from the one <see cref="IncludeHealth"/> flag.</summary>
 internal sealed record FamilyDossier(
     FamilySummary Family, IReadOnlyList<BeneficiaryDto> People, FamilyMoneyDto Incomes, FamilyMoneyDto Expenses,
-    IReadOnlyList<NeedDto> Needs, HousingDto Housing, ResearchDto Research, IReadOnlyList<FamilyUsage> Aid,
+    IReadOnlyList<NeedDetailDto> Needs, HousingDto Housing, ResearchDto Research, IReadOnlyList<FamilyUsage> Aid,
     IReadOnlyList<DossierAttachment> Attachments, IReadOnlyList<FamilyHistoryItem> History, bool IncludeHealth);
+
+/// <summary>What the dossier reads besides its own tables. <see cref="Money"/>: the caller holds Finance.Transactions.View
+/// (NWF: a need's amount and the open finance amount are null without it, never 0).</summary>
+internal sealed record DossierSources(IEmployeeDirectory Employees, IEnumerable<IFamilyUsageProbe> Probes, IProductDirectory Products, bool Money);
 
 internal sealed record DossierAttachment(string Title, string OwnerAr, string KindAr, DateTime UploadedAtUtc, string? NeedNumber);
 
@@ -23,10 +31,9 @@ internal static class FamilyDossierReader
     public const int HistoryRows = 50;
 
     public static async Task<FamilyDossier?> ReadAsync(
-        BeneficiariesDbContext db, IEmployeeDirectory employees, IEnumerable<IFamilyUsageProbe> probes, Guid familyId, bool health,
-        DateOnly today, CancellationToken ct)
+        BeneficiariesDbContext db, DossierSources sources, Guid familyId, bool health, DateOnly today, CancellationToken ct)
     {
-        List<FamilyReadModel.Row> rows = await FamilyReadModel.Rows(db, db.Families.Where(f => f.Id == familyId)).ToListAsync(ct);
+        List<FamilyReadModel.Row> rows = await FamilyReadModel.Rows(db, db.Families.Where(f => f.Id == familyId), sources.Money).ToListAsync(ct);
         if (rows.Count == 0)
         {
             return null;
@@ -34,14 +41,17 @@ internal static class FamilyDossierReader
 
         FamilySummary family = (await FamilyReadModel.ToSummariesAsync(db, rows, health, null, ct))[0];
         IReadOnlyList<BeneficiaryDto> people = await BeneficiaryRead.ForFamilyAsync(db, familyId, health, today, ct);
-        List<MoneyLineDto> incomes = await FamilyMoney.ReadAsync(db, familyId, "incomes", health, ct);
-        List<MoneyLineDto> expenses = await FamilyMoney.ReadAsync(db, familyId, "expenses", health, ct);
-        List<NeedDto> needs = await NeedRead.ReadAsync(db, db.Needs.Where(n => n.FamilyId == familyId), health, ct);
+        var viewer = new MoneyViewer(health, sources.Money);
+        List<MoneyLineDto> incomes = await FamilyMoneyReader.ReadAsync(db, familyId, true, viewer, ct);
+        List<MoneyLineDto> expenses = await FamilyMoneyReader.ReadAsync(db, familyId, false, viewer, ct);
+        List<NeedDto> needRows = await new NeedView(db, sources.Products).ReadAsync(db.Needs.Where(n => n.FamilyId == familyId), health, sources.Money, ct);
+        ILookup<Guid, NeedDocumentDto> documents = await NeedDocumentRead.ForNeedsAsync(db, [.. needRows.Select(n => n.Id)], ct);
+        List<NeedDetailDto> needs = [.. needRows.Select(n => new NeedDetailDto(n, [.. documents[n.Id]]))];
         HousingDto housing = HousingRead.From(await db.FamilyHousing.AsNoTracking().FirstOrDefaultAsync(h => h.Id == familyId, ct));
         ResearchDto research = HousingRead.From(await db.FamilyResearch.AsNoTracking().FirstOrDefaultAsync(r => r.Id == familyId, ct));
 
         List<FamilyUsage> aid = [];
-        foreach (IFamilyUsageProbe probe in probes)
+        foreach (IFamilyUsageProbe probe in sources.Probes)
         {
             aid.AddRange(await probe.CountAsync(familyId, ct));
         }
@@ -57,7 +67,7 @@ internal static class FamilyDossierReader
                 a.ContentType,
                 a.IsImage,
                 a.UploadedAtUtc,
-                Need = db.NeedDocuments.Where(d => d.AttachmentId == a.Id).Join(db.Needs, d => d.NeedId, n => n.Id, (d, n) => n.NeedNumber).FirstOrDefault(),
+                Need = db.NeedDocuments.Where(d => d.AttachmentId == a.Id).Join(db.Needs, d => d.NeedId, n => n.Id, (d, n) => n.Number).FirstOrDefault(),
             })
             .ToListAsync(ct);
         var names = people.ToDictionary(p => p.Id, p => p.FullNameAr);
@@ -70,9 +80,9 @@ internal static class FamilyDossierReader
                 a.UploadedAtUtc, a.Need)),
         ];
 
-        IReadOnlyList<FamilyHistoryItem> history = (await FamilyHistory.ReadAsync(db, employees, familyId, null, health, ct)).Take(HistoryRows).ToList();
+        IReadOnlyList<FamilyHistoryItem> history = (await FamilyHistory.ReadAsync(db, sources.Employees, familyId, null, health, ct)).Take(HistoryRows).ToList();
         return new FamilyDossier(
-            family, people, new FamilyMoneyDto(incomes, incomes.Sum(l => l.Amount)), new FamilyMoneyDto(expenses, expenses.Sum(l => l.Amount)),
+            family, people, new FamilyMoneyDto(incomes, incomes.Sum(l => l.Amount)), new FamilyMoneyDto(expenses, FamilyMoneyReader.Total(expenses)),
             needs, housing, research, aid, attachments, history, health);
     }
 }

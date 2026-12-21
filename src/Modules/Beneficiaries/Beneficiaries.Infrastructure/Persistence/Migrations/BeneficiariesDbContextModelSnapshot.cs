@@ -16,7 +16,7 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261218092813_SpnOrderChargesV1";
+    public override string LastMigrationId => "20261221073457_NwfN1Needs";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -459,12 +459,17 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsActive")
                     .HasColumnType("boolean");
 
-                b.Property<Guid?>("NeedLineId")
-                    .HasColumnType("uuid");
-
                 b.Property<string>("Note")
                     .HasMaxLength(300)
                     .HasColumnType("character varying(300)");
+
+                b.Property<short>("Status")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("smallint")
+                    .HasDefaultValue((short)1);
+
+                b.Property<DateOnly?>("StatusDate")
+                    .HasColumnType("date");
 
                 b.Property<DateTime?>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone");
@@ -481,16 +486,13 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex(new[] { "BeneficiaryId" }, "IX_FamilyExpenses_BeneficiaryId");
 
-                b.HasIndex(new[] { "NeedLineId" }, "IX_FamilyExpenses_NeedLineId");
-
-                var index = b.HasIndex(new[] { "FamilyId", "BeneficiaryId", "ExpenseTypeId", "NeedLineId" }, "UX_FamilyExpenses_Line")
-                    .IsUnique();
-
-                NpgsqlIndexBuilderExtensions.AreNullsDistinct(index, false);
+                b.HasIndex(new[] { "FamilyId" }, "IX_FamilyExpenses_Family");
 
                 b.ToTable("FamilyExpenses", "ben", t =>
                     {
                         t.HasCheckConstraint("CK_FamilyExpenses_Amount", "\"Amount\" >= 0");
+
+                        t.HasCheckConstraint("CK_FamilyExpenses_Status", "\"Status\" IN (1, 2)");
                     });
             });
 
@@ -585,9 +587,6 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsActive")
                     .HasColumnType("boolean");
 
-                b.Property<Guid?>("NeedLineId")
-                    .HasColumnType("uuid");
-
                 b.Property<string>("Note")
                     .HasMaxLength(300)
                     .HasColumnType("character varying(300)");
@@ -607,9 +606,7 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex(new[] { "BeneficiaryId" }, "IX_FamilyIncomes_BeneficiaryId");
 
-                b.HasIndex(new[] { "NeedLineId" }, "IX_FamilyIncomes_NeedLineId");
-
-                var index = b.HasIndex(new[] { "FamilyId", "BeneficiaryId", "IncomeTypeId", "NeedLineId" }, "UX_FamilyIncomes_Line")
+                var index = b.HasIndex(new[] { "FamilyId", "BeneficiaryId", "IncomeTypeId" }, "UX_FamilyIncomes_Line")
                     .IsUnique();
 
                 NpgsqlIndexBuilderExtensions.AreNullsDistinct(index, false);
@@ -942,16 +939,12 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(1000)
                     .HasColumnType("character varying(1000)");
 
+                b.Property<decimal>("OpenFinanceAmount")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("numeric(12,2)");
+
                 b.Property<int>("OpenNeedsCount")
                     .HasColumnType("integer");
-
-                b.Property<decimal>("OpenNeedsMonthlyCost")
-                    .HasPrecision(12, 2)
-                    .HasColumnType("numeric(12,2)");
-
-                b.Property<decimal>("OpenNeedsOneTimeCost")
-                    .HasPrecision(12, 2)
-                    .HasColumnType("numeric(12,2)");
 
                 b.Property<string>("Phone")
                     .HasMaxLength(30)
@@ -991,9 +984,6 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid?>("VillageId")
                     .HasColumnType("uuid");
-
-                b.Property<int>("WaitingLinesCount")
-                    .HasColumnType("integer");
 
                 b.Property<uint>("xmin")
                     .IsConcurrencyToken()
@@ -1216,10 +1206,27 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("IncomeStatuses", "ben");
             });
 
+        modelBuilder.Entity("Beneficiaries.Domain.Needs.LegacySensitiveId", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.ToTable("LegacySensitiveIds", "ben");
+            });
+
         modelBuilder.Entity("Beneficiaries.Domain.Needs.Need", b =>
             {
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
+
+                b.Property<Guid?>("AccountId")
+                    .HasColumnType("uuid");
+
+                b.Property<decimal?>("Amount")
+                    .HasPrecision(12, 2)
+                    .HasColumnType("numeric(12,2)");
 
                 b.Property<Guid?>("BeneficiaryId")
                     .HasColumnType("uuid");
@@ -1227,53 +1234,106 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("CategoryId")
                     .HasColumnType("uuid");
 
+                b.Property<Guid?>("CompletedByDocId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("CompletedByDocNumber")
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)");
+
+                b.Property<string>("CompletedByDocType")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<bool>("CompletesSourceExpense")
+                    .HasColumnType("boolean");
+
                 b.Property<DateTime>("CreatedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
+                b.Property<Guid>("CreatedByEmployeeId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Description")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)")
+                    .UseCollation("ar_eg_icu");
+
+                b.Property<Guid?>("ExpenseCategoryId")
+                    .HasColumnType("uuid");
+
                 b.Property<Guid>("FamilyId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid?>("FundId")
                     .HasColumnType("uuid");
 
                 b.Property<bool>("IsActive")
                     .HasColumnType("boolean");
 
-                b.Property<int>("LinesCount")
-                    .HasColumnType("integer");
+                b.Property<Guid?>("ItemId")
+                    .HasColumnType("uuid");
 
-                b.Property<decimal>("MonthlyCost")
-                    .HasPrecision(12, 2)
-                    .HasColumnType("numeric(12,2)");
+                b.Property<short>("Kind")
+                    .HasColumnType("smallint");
 
-                b.Property<string>("NeedNumber")
-                    .IsRequired()
-                    .HasMaxLength(20)
-                    .HasColumnType("character varying(20)");
+                b.Property<DateOnly?>("NeededBy")
+                    .HasColumnType("date");
 
                 b.Property<string>("Notes")
                     .HasMaxLength(1000)
                     .HasColumnType("character varying(1000)");
 
-                b.Property<decimal>("OneTimeCost")
-                    .HasPrecision(12, 2)
-                    .HasColumnType("numeric(12,2)");
+                b.Property<string>("Number")
+                    .IsRequired()
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
 
-                b.Property<int>("OpenLinesCount")
-                    .HasColumnType("integer");
+                b.Property<short?>("PeriodType")
+                    .HasColumnType("smallint");
 
                 b.Property<short>("Priority")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("smallint")
                     .HasDefaultValue((short)2);
 
-                b.Property<DateOnly>("RequestedOn")
-                    .HasColumnType("date");
+                b.Property<decimal?>("Quantity")
+                    .HasPrecision(18, 3)
+                    .HasColumnType("numeric(18,3)");
+
+                b.Property<string>("ReceiverName")
+                    .HasMaxLength(150)
+                    .HasColumnType("character varying(150)")
+                    .UseCollation("ar_eg_icu");
+
+                b.Property<string>("ReceiverNationalId")
+                    .HasMaxLength(20)
+                    .HasColumnType("character varying(20)");
+
+                b.Property<string>("ReceiverPhone")
+                    .HasMaxLength(30)
+                    .HasColumnType("character varying(30)");
+
+                b.Property<Guid?>("SourceExpenseLineId")
+                    .HasColumnType("uuid");
 
                 b.Property<short>("Status")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("smallint")
                     .HasDefaultValue((short)1);
 
+                b.Property<DateOnly>("StatusDate")
+                    .HasColumnType("date");
+
+                b.Property<string>("StatusReason")
+                    .HasMaxLength(300)
+                    .HasColumnType("character varying(300)");
+
                 b.Property<DateTime?>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid?>("WarehouseId")
+                    .HasColumnType("uuid");
 
                 b.Property<uint>("xmin")
                     .IsConcurrencyToken()
@@ -1285,22 +1345,39 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex(new[] { "BeneficiaryId" }, "IX_Needs_BeneficiaryId");
 
-                b.HasIndex(new[] { "CategoryId", "Status" }, "IX_Needs_Category_Status");
+                b.HasIndex(new[] { "Status", "Priority", "CreatedAtUtc", "Id" }, "IX_Needs_Board");
 
-                b.HasIndex(new[] { "FamilyId" }, "IX_Needs_FamilyId");
+                b.HasIndex(new[] { "CategoryId" }, "IX_Needs_CategoryId");
 
-                b.HasIndex(new[] { "NeedNumber" }, "UX_Needs_Number")
+                b.HasIndex(new[] { "FamilyId", "Status" }, "IX_Needs_Family_Status");
+
+                b.HasIndex(new[] { "ItemId" }, "IX_Needs_Item_Open")
+                    .HasFilter("\"Status\" = 1");
+
+                b.HasIndex(new[] { "Number" }, "UX_Needs_Number")
                     .IsUnique();
 
-                var index = b.HasIndex(new[] { "FamilyId", "BeneficiaryId", "CategoryId" }, "UX_Needs_OneOpenPerRoot")
+                b.HasIndex(new[] { "SourceExpenseLineId" }, "UX_Needs_SourceExpense_Open")
                     .IsUnique()
-                    .HasFilter("\"Status\" IN (1, 2, 3)");
-
-                NpgsqlIndexBuilderExtensions.AreNullsDistinct(index, false);
+                    .HasFilter("\"Status\" = 1 AND \"SourceExpenseLineId\" IS NOT NULL");
 
                 b.ToTable("Needs", "ben", t =>
                     {
+                        t.HasCheckConstraint("CK_Needs_Amount", "\"Amount\" IS NULL OR \"Amount\" > 0");
+
+                        t.HasCheckConstraint("CK_Needs_Completed", "(\"Status\" IN (2, 4, 5)) = (\"CompletedByDocId\" IS NOT NULL)");
+
+                        t.HasCheckConstraint("CK_Needs_Kind", "\"Kind\" BETWEEN 1 AND 3");
+
+                        t.HasCheckConstraint("CK_Needs_Kind_Shape", "(\"Kind\" IN (1, 2) AND \"ItemId\" IS NOT NULL AND \"Quantity\" IS NOT NULL AND \"Amount\" IS NULL AND \"AccountId\" IS NULL AND \"FundId\" IS NULL AND \"ExpenseCategoryId\" IS NULL) OR (\"Kind\" = 3 AND \"Amount\" IS NOT NULL AND \"ItemId\" IS NULL AND \"Quantity\" IS NULL AND \"WarehouseId\" IS NULL AND \"ReceiverName\" IS NULL AND \"ReceiverNationalId\" IS NULL AND \"ReceiverPhone\" IS NULL AND \"PeriodType\" IS NULL)");
+
+                        t.HasCheckConstraint("CK_Needs_Kind_Status", "(\"Status\" <> 5 OR \"Kind\" = 2) AND (\"Status\" <> 4 OR \"Kind\" IN (1, 3))");
+
+                        t.HasCheckConstraint("CK_Needs_PeriodType", "\"PeriodType\" IS NULL OR \"PeriodType\" IN (1, 2)");
+
                         t.HasCheckConstraint("CK_Needs_Priority", "\"Priority\" IN (1, 2)");
+
+                        t.HasCheckConstraint("CK_Needs_Quantity", "\"Quantity\" IS NULL OR \"Quantity\" > 0");
 
                         t.HasCheckConstraint("CK_Needs_Status", "\"Status\" BETWEEN 1 AND 5");
                     });
@@ -1418,9 +1495,6 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("NeedId")
                     .HasColumnType("uuid");
 
-                b.Property<Guid?>("NeedLineId")
-                    .HasColumnType("uuid");
-
                 b.Property<string>("Note")
                     .HasMaxLength(300)
                     .HasColumnType("character varying(300)");
@@ -1440,122 +1514,10 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
 
                 b.HasIndex(new[] { "AttachmentId" }, "IX_NeedDocuments_AttachmentId");
 
-                b.HasIndex(new[] { "NeedLineId" }, "IX_NeedDocuments_NeedLineId");
-
                 b.HasIndex(new[] { "NeedId", "AttachmentId" }, "UX_NeedDocuments_Need_Attachment")
                     .IsUnique();
 
                 b.ToTable("NeedDocuments", "ben");
-            });
-
-        modelBuilder.Entity("Beneficiaries.Domain.Needs.NeedLine", b =>
-            {
-                b.Property<Guid>("Id")
-                    .HasColumnType("uuid");
-
-                b.Property<Guid>("CategoryId")
-                    .HasColumnType("uuid");
-
-                b.Property<DateTime>("CreatedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<string>("Description")
-                    .HasMaxLength(300)
-                    .HasColumnType("character varying(300)")
-                    .UseCollation("ar_eg_icu");
-
-                b.Property<short>("Frequency")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("smallint")
-                    .HasDefaultValue((short)1);
-
-                b.Property<bool>("IsActive")
-                    .HasColumnType("boolean");
-
-                b.Property<Guid>("NeedId")
-                    .HasColumnType("uuid");
-
-                b.Property<DateOnly?>("NeededBy")
-                    .HasColumnType("date");
-
-                b.Property<string>("Notes")
-                    .HasMaxLength(1000)
-                    .HasColumnType("character varying(1000)");
-
-                b.Property<short>("Priority")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("smallint")
-                    .HasDefaultValue((short)2);
-
-                b.Property<string>("ProviderOrPlace")
-                    .HasMaxLength(150)
-                    .HasColumnType("character varying(150)")
-                    .UseCollation("ar_eg_icu");
-
-                b.Property<decimal>("Quantity")
-                    .HasPrecision(10, 2)
-                    .HasColumnType("numeric(10,2)");
-
-                b.Property<DateOnly?>("StartDate")
-                    .HasColumnType("date");
-
-                b.Property<short>("Status")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("smallint")
-                    .HasDefaultValue((short)1);
-
-                b.Property<DateOnly>("StatusDate")
-                    .HasColumnType("date");
-
-                b.Property<string>("StatusNote")
-                    .HasMaxLength(300)
-                    .HasColumnType("character varying(300)");
-
-                b.Property<decimal>("TotalCost")
-                    .HasPrecision(12, 2)
-                    .HasColumnType("numeric(12,2)");
-
-                b.Property<string>("Unit")
-                    .HasMaxLength(30)
-                    .HasColumnType("character varying(30)")
-                    .UseCollation("ar_eg_icu");
-
-                b.Property<decimal>("UnitCost")
-                    .HasPrecision(12, 2)
-                    .HasColumnType("numeric(12,2)");
-
-                b.Property<DateTime?>("UpdatedAtUtc")
-                    .HasColumnType("timestamp with time zone");
-
-                b.Property<uint>("xmin")
-                    .IsConcurrencyToken()
-                    .ValueGeneratedOnAddOrUpdate()
-                    .HasColumnType("xid")
-                    .HasColumnName("xmin");
-
-                b.HasKey("Id");
-
-                b.HasIndex(new[] { "CategoryId" }, "IX_NeedLines_CategoryId");
-
-                b.HasIndex(new[] { "NeedId" }, "IX_NeedLines_NeedId");
-
-                b.HasIndex(new[] { "StatusDate" }, "IX_NeedLines_Waiting")
-                    .HasFilter("\"Status\" = 2");
-
-                b.ToTable("NeedLines", "ben", t =>
-                    {
-                        t.HasCheckConstraint("CK_NeedLines_Frequency", "\"Frequency\" BETWEEN 1 AND 3");
-
-                        t.HasCheckConstraint("CK_NeedLines_Priority", "\"Priority\" IN (1, 2)");
-
-                        t.HasCheckConstraint("CK_NeedLines_Quantity", "\"Quantity\" > 0");
-
-                        t.HasCheckConstraint("CK_NeedLines_Status", "\"Status\" BETWEEN 1 AND 5");
-
-                        t.HasCheckConstraint("CK_NeedLines_Total", "\"TotalCost\" = round(\"Quantity\" * \"UnitCost\", 2)");
-
-                        t.HasCheckConstraint("CK_NeedLines_UnitCost", "\"UnitCost\" >= 0");
-                    });
             });
 
         modelBuilder.Entity("Beneficiaries.Domain.SocialStatus", b =>
@@ -2831,11 +2793,6 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("FamilyId")
                     .OnDelete(DeleteBehavior.Cascade)
                     .IsRequired();
-
-                b.HasOne("Beneficiaries.Domain.Needs.NeedLine", null)
-                    .WithMany()
-                    .HasForeignKey("NeedLineId")
-                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("Beneficiaries.Domain.CaseData.FamilyHousing", b =>
@@ -2865,11 +2822,6 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("IncomeTypeId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
-
-                b.HasOne("Beneficiaries.Domain.Needs.NeedLine", null)
-                    .WithMany()
-                    .HasForeignKey("NeedLineId")
-                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("Beneficiaries.Domain.CaseData.FamilyResearch", b =>
@@ -2963,8 +2915,13 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Beneficiaries.Domain.Family", null)
                     .WithMany()
                     .HasForeignKey("FamilyId")
-                    .OnDelete(DeleteBehavior.Cascade)
+                    .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+
+                b.HasOne("Beneficiaries.Domain.CaseData.FamilyExpense", null)
+                    .WithMany()
+                    .HasForeignKey("SourceExpenseLineId")
+                    .OnDelete(DeleteBehavior.SetNull);
             });
 
         modelBuilder.Entity("Beneficiaries.Domain.Needs.NeedCategory", b =>
@@ -2986,26 +2943,6 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Beneficiaries.Domain.CaseData.DocumentType", null)
                     .WithMany()
                     .HasForeignKey("DocumentTypeId")
-                    .OnDelete(DeleteBehavior.Restrict)
-                    .IsRequired();
-
-                b.HasOne("Beneficiaries.Domain.Needs.Need", null)
-                    .WithMany()
-                    .HasForeignKey("NeedId")
-                    .OnDelete(DeleteBehavior.Cascade)
-                    .IsRequired();
-
-                b.HasOne("Beneficiaries.Domain.Needs.NeedLine", null)
-                    .WithMany()
-                    .HasForeignKey("NeedLineId")
-                    .OnDelete(DeleteBehavior.SetNull);
-            });
-
-        modelBuilder.Entity("Beneficiaries.Domain.Needs.NeedLine", b =>
-            {
-                b.HasOne("Beneficiaries.Domain.Needs.NeedCategory", null)
-                    .WithMany()
-                    .HasForeignKey("CategoryId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
 

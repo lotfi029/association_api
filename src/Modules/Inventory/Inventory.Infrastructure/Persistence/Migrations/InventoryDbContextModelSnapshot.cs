@@ -1137,6 +1137,9 @@ namespace Inventory.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("character varying(500)");
 
+                    b.Property<bool>("PurposeIsSensitive")
+                        .HasColumnType("boolean");
+
                     b.Property<string>("ReceiverName")
                         .IsRequired()
                         .HasMaxLength(150)

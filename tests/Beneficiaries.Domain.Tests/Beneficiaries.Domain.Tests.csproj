@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- NWF N1: the first unit-test project in the API (the rest is proof runners). No database: the Need rules and the
+       readiness / tag rules only. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Modules\Beneficiaries\Beneficiaries.Domain\Beneficiaries.Domain.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Beneficiaries\Beneficiaries.Contracts\Beneficiaries.Contracts.csproj" />
+  </ItemGroup>
+
+</Project>

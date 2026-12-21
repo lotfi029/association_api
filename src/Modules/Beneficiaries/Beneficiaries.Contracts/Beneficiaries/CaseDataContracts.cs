@@ -39,23 +39,42 @@ public sealed record FamilyAddressRef(
     Guid? GovernorateId, string? GovernorateAr, Guid? CenterId, string? CenterAr, Guid? VillageId, string? VillageAr, string? Detail);
 
 /// <summary>The stored totals (F8: recomputed from the source rows in the same transaction as any change to them).
-/// <see cref="IncomePerCapita"/> = net ÷ active members (null with no active member).</summary>
+/// <see cref="IncomePerCapita"/> = net ÷ active members (null with no active member). NWF (Q3): «احتياجات مفتوحة: n»
+/// (<see cref="OpenNeedsCount"/> = Draft needs) and the open finance amount (Σ Draft finance needs), which is null (never 0)
+/// for a caller without Finance.Transactions.View.</summary>
 public sealed record FamilyTotals(
     int MembersCount, decimal TotalIncome, decimal TotalExpenses, decimal NetIncome, decimal? IncomePerCapita,
-    int TotalNeedsCount, int OpenNeedsCount, int WaitingLinesCount, decimal OpenNeedsOneTimeCost, decimal OpenNeedsMonthlyCost);
+    int TotalNeedsCount, int OpenNeedsCount, decimal? OpenFinanceAmount);
 
-/// <summary>One income or expense line. <see cref="IsRestricted"/>: the line is tied to a SENSITIVE need line and the
-/// caller has no <c>Members.Health</c> - its note and need line are hidden (F4) and a PUT keeps it as stored.</summary>
+/// <summary>One income or expense line. <see cref="IsRestricted"/>: before NWF the line was tied to a SENSITIVE need line and
+/// the caller has no <c>Members.Health</c> - its note is hidden (F4) and a PUT keeps it as stored. D26: a line has no need
+/// link. Expense lines only (D27/D28): <see cref="Status"/> (<c>Open</c> | <c>Completed</c>), <see cref="StatusDate"/> and the
+/// needs made from the line, newest first; incomes leave the three out.</summary>
 public sealed record MoneyLineDto(
-    Guid Id, Guid? BeneficiaryId, string? BeneficiaryNameAr, Guid TypeId, string TypeAr, Guid? NeedLineId,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? NeedLineAr,
-    decimal Amount, string? Note, bool IsRestricted);
+    Guid Id, Guid? BeneficiaryId, string? BeneficiaryNameAr, Guid TypeId, string TypeAr, decimal Amount, string? Note,
+    bool IsRestricted,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Status = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] DateOnly? StatusDate = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] IReadOnlyList<ExpenseLineNeedDto>? Needs = null);
 
+/// <summary>D27: a need made from an expense line. A health-hidden need is left out for a reader without Members.Health
+/// (owner, N1 review: 08 §3.3 wins over 04's <c>{ hidden: true }</c>); a finance need's <see cref="Amount"/> is null (never 0)
+/// without Finance.Transactions.View.</summary>
+public sealed record ExpenseLineNeedDto(Guid Id, string Number, string Kind, string Status, decimal? Amount);
+
+/// <summary>D28 (names on the wire).</summary>
+public static class ExpenseLineStatusNames
+{
+    public const string Open = "Open";
+    public const string Completed = "Completed";
+}
+
+/// <summary>Expense lines: Σ of the Open lines only (a completed line «لا يُحتسب», D28); incomes: Σ of every line.</summary>
 public sealed record FamilyMoneyDto(IReadOnlyList<MoneyLineDto> Lines, decimal Total);
 
-/// <summary>A line as sent by <c>PUT …/incomes</c> / <c>…/expenses</c> (the list replaces the stored one). <see cref="Id"/>
-/// is optional; it only matters for a restricted line, which is kept as stored.</summary>
-public sealed record MoneyLineInput(Guid? Id, Guid? BeneficiaryId, Guid TypeId, Guid? NeedLineId, decimal Amount, string? Note);
+/// <summary>A line as sent by <c>PUT …/incomes</c> / <c>…/expenses</c>. With <see cref="Id"/> it edits that stored line in
+/// place (its id and an expense line's status are kept); without, it is a new line. A stored line not sent is deleted.</summary>
+public sealed record MoneyLineInput(Guid? Id, Guid? BeneficiaryId, Guid TypeId, decimal Amount, string? Note);
 
 public sealed record MoneyListRequest(IReadOnlyList<MoneyLineInput> Lines);
 
@@ -63,6 +82,12 @@ public sealed record MoneyListRequest(IReadOnlyList<MoneyLineInput> Lines);
 public sealed record GetFamilyMoneyQuery(Guid FamilyId, string Kind) : IQuery<FamilyMoneyDto>;
 
 public sealed record ReplaceFamilyMoneyCommand(Guid FamilyId, string Kind, IReadOnlyList<MoneyLineInput> Lines) : ICommand<FamilyTotals>;
+
+/// <summary>D28: «تعليم كمكتمل» (Open → Completed, today).</summary>
+public sealed record CompleteExpenseLineCommand(Guid FamilyId, Guid LineId) : ICommand<FamilyTotals>;
+
+/// <summary>D28: «إعادة فتح» (Completed → Open).</summary>
+public sealed record ReopenExpenseLineCommand(Guid FamilyId, Guid LineId) : ICommand<FamilyTotals>;
 
 /// <summary>Housing: every field optional; enums as their names (<c>Apartment</c>, <c>Owned</c>, …) with the Arabic label
 /// beside them on reads.</summary>

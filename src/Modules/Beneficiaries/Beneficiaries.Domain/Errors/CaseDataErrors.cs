@@ -20,8 +20,23 @@ internal static class CaseDataErrors
     public static readonly Error MoneyTypeNotFound = Error.BadRequest("FamilyMoney.TypeNotFound", "The income or expense type was not found.");
     public static readonly Error MoneyTypeInactive = Error.Conflict("FamilyMoney.TypeInactive", "This income or expense type is inactive.");
     public static readonly Error MoneyBeneficiaryNotInFamily = Error.BadRequest("FamilyMoney.BeneficiaryNotInFamily", "The person is not in this family.");
-    public static readonly Error MoneyNeedLineNotInFamily = Error.BadRequest("FamilyMoney.NeedLineNotInFamily", "The need line is not in this family.");
-    public static readonly Error MoneyLineDuplicate = Error.BadRequest("FamilyMoney.LineDuplicate", "The same type is entered twice for the same person and need line.");
+    public static readonly Error MoneyLineDuplicate = Error.BadRequest("FamilyMoney.LineDuplicate", "The same type is entered twice for the same person.");
+
+    /// <summary>NWF: a line id in the list save (or a conversion) that is not one of this family's lines of this list.</summary>
+    public static readonly Error MoneyLineNotFound = Error.NotFound("FamilyMoney.LineNotFound", "The income or expense line was not found.");
+
+    // NWF (D26-D28): an expense line's status and its conversion to needs.
+    public static readonly Error ExpenseLineNotOpen = Error.Conflict("Expense.LineNotOpen", "This expense line is completed - reopen it first.");
+    public static readonly Error ExpenseLineNotCompleted = Error.Conflict("Expense.LineNotCompleted", "This expense line is already open.");
+
+    /// <summary>{0} = the number of the Draft need already made from the line (D27).</summary>
+    public static Error ExpenseHasOpenNeed(string number) =>
+        Error.Conflict("Expense.HasOpenNeed", "A Draft need ({0}) was made from this expense line - complete or cancel it before converting again.") with { Args = [number] };
+
+    /// <summary>NWF (owner, N1 review; 08 §3.3): the line has a Draft need the caller can't read - refused without naming it.</summary>
+    public static readonly Error ExpenseCannotConvert = Error.Conflict("Expense.CannotConvert", "This expense line can't be converted now.");
+
+    public static readonly Error NeedConvertTooMany = Error.BadRequest("Need.ConvertTooMany", "Convert at most 50 expense lines at a time.");
 
     public static readonly Error EnumInvalid = Error.BadRequest("FamilyCaseData.ValueInvalid", "A value is not one of the allowed choices.");
 
@@ -32,9 +47,8 @@ internal static class CaseDataErrors
     public static readonly Error CategoryRootRulesOnly = Error.BadRequest("NeedCategory.RootRulesOnly", "Target, sensitivity, minimum age and social status are set on a root only.");
     public static readonly Error CategoryTargetRequired = Error.BadRequest("NeedCategory.TargetRequired", "Choose whom the root's needs are for.");
 
-    // A3: needs and lines.
+    // A3 / NWF: needs (the kept codes; the new ones are NeedErrors).
     public static readonly Error NeedNotFound = Error.NotFound("Need.NotFound", "The need was not found.");
-    public static readonly Error NeedLineNotFound = Error.NotFound("NeedLine.NotFound", "The need line was not found.");
     public static readonly Error NeedRootRequired = Error.BadRequest("Need.RootRequired", "Choose a root category of the needs tree.");
     public static readonly Error NeedCategoryNotSelectable = Error.BadRequest("Need.CategoryNotSelectable", "Choose a selectable item under the chosen root.");
     public static readonly Error NeedCategoryInactive = Error.Conflict("Need.CategoryInactive", "This need category is inactive.");
@@ -43,29 +57,11 @@ internal static class CaseDataErrors
     public static readonly Error NeedBeneficiaryNotInFamily = Error.BadRequest("Need.BeneficiaryNotInFamily", "The person is not an active member of this family.");
     public static readonly Error NeedMinAge = Error.Conflict("Need.MinAge", "The person is younger than this need's minimum age.");
     public static readonly Error NeedSocialStatus = Error.Conflict("Need.SocialStatus", "The person's social status does not fit this need.");
-    public static readonly Error NeedLineStatusInvalid = Error.BadRequest("NeedLine.StatusInvalid", "The status is not one of the allowed choices.");
-    public static readonly Error NeedLineInUse = Error.Conflict("NeedLine.InUse", "This line has income, expense lines or documents tied to it - cancel it instead.");
 
-    /// <summary>RVF (H5): another module's documents name the line (any status) - it can't be deleted; Args = «كفالات: SPN_…».</summary>
-    public static Error NeedLineLinked(string usages) =>
-        Error.Conflict("NeedLine.Linked", "Other documents point at this line ({0}) - cancel it instead of deleting it.") with { Args = [usages] };
-
-    /// <summary>RVF (gap): a running sponsorship or lending names the line - it can't be closed yet; Args = the numbers.</summary>
-    public static Error NeedLineHasLiveUsage(string usages) =>
-        Error.Conflict("NeedLine.HasLiveUsage", "A running document points at this line ({0}) - end it first.") with { Args = [usages] };
-    public static readonly Error NeedLineClosed = Error.Conflict("NeedLine.Closed", "A fulfilled or cancelled line cannot be edited - change its status first.");
     public static readonly Error DocumentTypeNotFound = Error.BadRequest("NeedDocument.TypeNotFound", "The document type was not found.");
     public static readonly Error DocumentDateInvalid = Error.BadRequest("NeedDocument.DateInvalid", "The document date is not a valid date.");
     public static readonly Error NeedHealthRequired = Error.Forbidden("Need.HealthRequired", "Medical (sensitive) needs need the members' health permission.");
-    public static readonly Error NeedNoteRequired = Error.BadRequest("NeedLine.NoteRequired", "Write the reason (3 characters at least) for a waiting or cancelled line.");
-    public static readonly Error NeedBeneficiaryNotWaitable = Error.Conflict("NeedLine.BeneficiaryNotWaitable", "This need has no active person to put on the waiting list.");
     public static readonly Error NeedDocumentNotFound = Error.NotFound("NeedDocument.NotFound", "The document was not found.");
-
-    /// <summary>FC-FIX-2 (R-M1): a new line is Open or Waiting; Cancelled / Fulfilled come through the status change.</summary>
-    public static readonly Error NeedLineMustStartOpen = Error.BadRequest("NeedLine.MustStartOpen", "A new line is open or waiting - cancel or fulfil it through its status afterwards.");
-
-    /// <summary>FC-FIX-1: a line whose person died or left is not reopened.</summary>
-    public static readonly Error NeedBeneficiaryNotActive = Error.Conflict("NeedLine.BeneficiaryNotActive", "This line's person is no longer an active member - it cannot be reopened.");
 
     /// <summary>FC-FIX-2 (ERD rule 7): a root that already has needs keeps its target, sensitivity, minimum age and social statuses.</summary>
     public static readonly Error CategoryRulesLocked = Error.Conflict("NeedCategory.RulesLocked", "This root already has needs - its rules (for whom, sensitive, minimum age, social statuses) can't change.");

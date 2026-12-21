@@ -13,7 +13,7 @@ namespace Beneficiaries.Infrastructure.Access;
 /// </summary>
 internal sealed class BeneficiariesPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 17; // APPROVALS-REMOVED: − the 3 Spn Approve permissions. FC A4: + Export; SPN: + 9 sponsorship-engine permissions
+    public int ExpectedCount => 18; // NWF: + Needs.Delete. APPROVALS-REMOVED: − the 3 Spn Approve permissions. FC A4: + Export; SPN: + 9 sponsorship-engine permissions
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -30,6 +30,8 @@ internal sealed class BeneficiariesPermissionSource : IPermissionSource
         Def(BeneficiariesPermissions.Beneficiaries.Update, "Beneficiaries", "Update", "تعديل بيانات المستفيد وأفراده", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
         Def(BeneficiariesPermissions.Beneficiaries.ChangeStatus, "Beneficiaries", "ChangeStatus", "تغيير حالة المستفيد", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
         Def(BeneficiariesPermissions.Beneficiaries.Delete, "Beneficiaries", "Delete", "حذف مستفيد غير نشط", isDangerous: true, impliedBy: BeneficiariesPermissions.Beneficiaries.View),
+        // NWF D13: deleting a need nothing depends on; Admin only (BS-A4 precedent, Seed.NeedDeleteV1).
+        Def(BeneficiariesPermissions.Needs.Delete, "BeneficiaryNeeds", "Delete", "حذف احتياج لا يعتمد عليه مستند", isDangerous: true, impliedBy: BeneficiariesPermissions.Beneficiaries.View),
     ];
 
     // BS-A3: granted by InventoryRoleSeeder's Seed.BeneficiaryAttachmentsV1 to every role holding Beneficiaries.View / .Update.

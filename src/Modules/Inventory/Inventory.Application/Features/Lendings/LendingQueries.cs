@@ -41,7 +41,7 @@ internal sealed class GetLendingsValidator : AbstractValidator<GetLendingsQuery>
 internal static class LendingRows
 {
     public static async Task<List<LendingSummary>> ToSummariesAsync(
-        InventoryDbContext db, IQueryable<LendingEntity> lendings, DateOnly today, LendingDueSettings due, CancellationToken ct)
+        InventoryDbContext db, IQueryable<LendingEntity> lendings, DateOnly today, LendingDueSettings due, bool health, CancellationToken ct)
     {
         var rows = await lendings.Select(l => new
         {
@@ -49,7 +49,7 @@ internal static class LendingRows
             l.Number,
             l.FamilyId,
             l.BeneficiaryId,
-            l.NeedLineId,
+            l.PurposeIsSensitive,
             l.WarehouseId,
             l.Purpose,
             l.PeriodType,
@@ -66,7 +66,7 @@ internal static class LendingRows
             Open = db.LendingItems.Count(i => i.LendingId == l.Id && i.HandedOverAtUtc != null && i.ClosedAtUtc == null),
         }).ToListAsync(ct);
         return [.. rows.Select(l => new LendingSummary(
-            l.Id, l.Number, l.FamilyId, l.BeneficiaryId, l.NeedLineId, l.WarehouseId, l.Purpose, l.PeriodType.ToString(), LendingLabels.Ar(l.PeriodType),
+            l.Id, l.Number, l.FamilyId, l.BeneficiaryId, l.WarehouseId, LendingPurpose.Show(l.Purpose, l.PurposeIsSensitive, health), l.PeriodType.ToString(), LendingLabels.Ar(l.PeriodType),
             l.LentOn, l.ExpectedReturnDate, l.ActualEndDate, l.Status.ToString(), LendingLabels.Ar(l.Status), l.Units, l.Open,
             LendingDue.IsOverdue(l.Status, l.PeriodType, l.ExpectedReturnDate, today),
             LendingDue.IsDueSoon(l.Status, l.PeriodType, l.ExpectedReturnDate, today, due),
@@ -78,7 +78,7 @@ internal static class LendingRows
 /// <summary>Inventory.Lending.View - GET /api/inventory/lendings (RP2 shape): status, period type, due, the §2.7 pair, household,
 /// product, lent-on range, search (number / receiver). Newest first.</summary>
 internal sealed class GetLendingsHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider, ICurrentUser currentUser, INeedLineDirectory needLines)
+    InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider, ICurrentUser currentUser)
     : IQueryHandler<GetLendingsQuery, IReadOnlyList<LendingSummary>>
 {
     public async Task<Result<IReadOnlyList<LendingSummary>>> HandleAsync(GetLendingsQuery q, CancellationToken ct = default)
@@ -146,15 +146,13 @@ internal sealed class GetLendingsHandler(
             lendings = lendings.Skip(page * size).Take(size);
         }
 
-        List<LendingSummary> rows = await LendingRows.ToSummariesAsync(db, lendings, today, due, ct);
-        HashSet<Guid> hidden = await LendingPurpose.HiddenLinesAsync(needLines, currentUser, rows.Select(r => r.NeedLineId), ct);
-        rows = [.. rows.Select(r => r with { Purpose = LendingPurpose.Show(r.Purpose, r.NeedLineId, hidden) })];
+        List<LendingSummary> rows = await LendingRows.ToSummariesAsync(db, lendings, today, due, LendingPurpose.CanSeeHealth(currentUser), ct);
         return Result.Success<IReadOnlyList<LendingSummary>>(new PagedList<LendingSummary>(rows, total));
     }
 }
 
 internal sealed class GetLendingHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider, ICurrentUser currentUser, INeedLineDirectory needLines)
+    InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider, ICurrentUser currentUser)
     : IQueryHandler<GetLendingQuery, LendingDetail>
 {
     public async Task<Result<LendingDetail>> HandleAsync(GetLendingQuery q, CancellationToken ct = default)
@@ -167,9 +165,8 @@ internal sealed class GetLendingHandler(
         }
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        LendingSummary summary = (await LendingRows.ToSummariesAsync(db, one, today, await LendingDue.SettingsAsync(db, ct), ct))[0];
-        HashSet<Guid> hidden = await LendingPurpose.HiddenLinesAsync(needLines, currentUser, [summary.NeedLineId], ct);
-        summary = summary with { Purpose = LendingPurpose.Show(summary.Purpose, summary.NeedLineId, hidden) };
+        LendingSummary summary = (await LendingRows.ToSummariesAsync(
+            db, one, today, await LendingDue.SettingsAsync(db, ct), LendingPurpose.CanSeeHealth(currentUser), ct))[0];
         List<LendingItemDetail> items = await LendingLines.ReadAsync(db, [lending.Id], ct);
         List<PeriodChangeItem> changes = [.. (await db.LendingPeriodChanges.Where(c => c.LendingId == lending.Id).OrderBy(c => c.AtUtc).ToListAsync(ct))
             .Select(c => new PeriodChangeItem(c.Id, c.ChangeType.ToString(), LendingLabels.Ar(c.ChangeType), c.OldPeriodType.ToString(), c.OldDate,
@@ -180,14 +177,15 @@ internal sealed class GetLendingHandler(
         List<LendingAttachmentItem> attachments = await db.Attachments
             .Where(a => a.OwnerType == AttachmentOwnerType.Lending && a.OwnerId == lending.Id && a.IsActive).OrderBy(a => a.CreatedAtUtc)
             .Select(a => new LendingAttachmentItem(a.Id, a.Kind.ToString(), a.OriginalName, a.ContentType, a.SizeBytes, a.CreatedAtUtc)).ToListAsync(ct);
-        // LR-FIX-2 (D15): the signed pledge of a lending on a sensitive need line carries its purpose - not for a reader without Health.
-        if (hidden.Count > 0)
+        // LR-FIX-2 (D15): the signed pledge of a lending with a health purpose carries that purpose - not for a reader without Health.
+        bool hidden = lending.PurposeIsSensitive && !LendingPurpose.CanSeeHealth(currentUser);
+        if (hidden)
         {
             attachments = [.. attachments.Where(a => a.Kind != nameof(AttachmentKind.Pledge))];
         }
 
         return Result.Success(new LendingDetail(
-            summary, lending.ReceiverNationalId, hidden.Count > 0 ? null : lending.PledgeAttachmentId, // RVF: hidden with the pledge
+            summary, lending.ReceiverNationalId, hidden ? null : lending.PledgeAttachmentId, // RVF: hidden with the pledge
             lending.CreatedByEmployeeId, lending.HandedOverByEmployeeId,
             lending.CancelReason, lending.Notes, lending.MergedFromFamilyId, items, changes, returns, attachments));
     }
@@ -377,7 +375,7 @@ internal sealed class UploadLendingAttachmentHandler(
 
 /// <summary>Download a lending / return / retirement attachment - visible when its document is in the caller's scope.</summary>
 internal sealed class GetLendingAttachmentFileHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, IFileStorage fileStorage, ICurrentUser currentUser, INeedLineDirectory needLines)
+    InventoryDbContext db, IWarehouseContext warehouseContext, IFileStorage fileStorage, ICurrentUser currentUser)
     : IQueryHandler<GetLendingAttachmentFileQuery, LendingFileRef>
 {
     public async Task<Result<LendingFileRef>> HandleAsync(GetLendingAttachmentFileQuery q, CancellationToken ct = default)
@@ -394,11 +392,10 @@ internal sealed class GetLendingAttachmentFileHandler(
             AttachmentOwnerType.LendingReturn => await db.LendingReturns.ApplyWarehouseScope(db.Lendings, warehouseContext).AnyAsync(r => r.Id == a.OwnerId, ct),
             _ => await db.RetirementRequests.ApplyWarehouseScope(warehouseContext).AnyAsync(r => r.Id == a.OwnerId, ct),
         };
-        // LR-FIX-2 (D15): a pledge of a lending on a sensitive need line is 404 without Health, like its purpose.
-        if (visible && a.OwnerType == AttachmentOwnerType.Lending && a.Kind == AttachmentKind.Pledge)
+        // LR-FIX-2 (D15): a pledge of a lending with a health purpose is 404 without Health, like its purpose.
+        if (visible && a.OwnerType == AttachmentOwnerType.Lending && a.Kind == AttachmentKind.Pledge && !LendingPurpose.CanSeeHealth(currentUser))
         {
-            Guid? line = await db.Lendings.Where(l => l.Id == a.OwnerId).Select(l => l.NeedLineId).FirstOrDefaultAsync(ct);
-            visible = (await LendingPurpose.HiddenLinesAsync(needLines, currentUser, [line], ct)).Count == 0;
+            visible = !await db.Lendings.AnyAsync(l => l.Id == a.OwnerId && l.PurposeIsSensitive, ct);
         }
 
         return visible
@@ -412,7 +409,7 @@ internal sealed class GetLendingAttachmentFileHandler(
 /// signatures. Printed from the Draft (or later).</summary>
 internal sealed class GetLendingPledgePdfHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, IFamilyDirectory families, IOrganizationBrandingSource brandingSource, TimeProvider timeProvider,
-    ICurrentUser currentUser, INeedLineDirectory needLines)
+    ICurrentUser currentUser)
     : IQueryHandler<GetLendingPledgePdfQuery, LendingFile>
 {
     public const string PledgeText =
@@ -429,7 +426,7 @@ internal sealed class GetLendingPledgePdfHandler(
 
         FamilyRef? family = (await families.GetAsync([l.FamilyId], ct)).FirstOrDefault();
         List<LendingItemDetail> items = await LendingLines.ReadAsync(db, [l.Id], ct);
-        string purpose = LendingPurpose.Show(l.Purpose, l.NeedLineId, await LendingPurpose.HiddenLinesAsync(needLines, currentUser, [l.NeedLineId], ct));
+        string purpose = LendingPurpose.Show(l.Purpose, l.PurposeIsSensitive, LendingPurpose.CanSeeHealth(currentUser));
         string period = l.PeriodType == LendingPeriodType.Open
             ? "مفتوحة حتى الإرجاع أو طلب الجمعية"
             : $"حتى تاريخ {LendingWrites.Date(l.ExpectedReturnDate)}";

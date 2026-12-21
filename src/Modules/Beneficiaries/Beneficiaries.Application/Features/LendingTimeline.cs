@@ -31,9 +31,8 @@ internal static class LendingTimelineText
             .AddTo(db.FamilyEvents).ThrowIfFailed();
 }
 
-/// <summary>«استلم كرسي متحرك AST_000004 (LND_000012) — مفتوحة حتى الإرجاع». Plus D-L3 (the <c>BenefitRecorded</c> fallback):
-/// the need line it fulfils moves Open / Waiting → Fulfilled «تم» (a one-time line) or InProgress «قيد التنفيذ».</summary>
-internal sealed class LendingHandedOverHandler(BeneficiariesDbContext db, TimeProvider timeProvider, ILogger<LendingHandedOverHandler> logger)
+/// <summary>«استلم كرسي متحرك AST_000004 (LND_000012) — مفتوحة حتى الإرجاع».</summary>
+internal sealed class LendingHandedOverHandler(BeneficiariesDbContext db)
     : IIntegrationEventHandler<LendingHandedOver>
 {
     public async Task HandleAsync(LendingHandedOver e, CancellationToken ct)
@@ -44,23 +43,7 @@ internal sealed class LendingHandedOverHandler(BeneficiariesDbContext db, TimePr
             new { lendingId = e.LendingId, number = e.Number, memberId = e.MemberId, needLineId = e.NeedLineId, units = e.Units.Select(u => u.UnitNumber) },
             e.ByEmployeeId, e.OccurredAtUtc);
 
-        if (e.NeedLineId is { } lineId)
-        {
-            Result<(NeedLine Line, Need Need)> loaded = await NeedWrites.LoadLineAsync(db, lineId, health: true, ct);
-            if (loaded.IsFailure)
-            {
-                logger.LogWarning("LR: need line {LineId} of {Number} not found - status left alone", lineId, e.Number);
-            }
-            else if (loaded.Value.Line.Status is NeedLineStatus.Open or NeedLineStatus.Waiting)
-            {
-                (NeedLine line, Need need) = loaded.Value;
-                NeedLineStatus to = line.Frequency == NeedFrequency.OneTime ? NeedLineStatus.Fulfilled : NeedLineStatus.InProgress;
-                line.ChangeStatus(to, OrganizationCalendar.Today(timeProvider), $"إعارة {e.Number}");
-                await NeedWrites.RecomputeAsync(db, need, ct);
-                return;
-            }
-        }
-
+        // NWF: need lines are gone and NeedLineId is always null; the lending's own NeedId is handled from N2.
         await db.SaveChangesAsync(ct);
     }
 }

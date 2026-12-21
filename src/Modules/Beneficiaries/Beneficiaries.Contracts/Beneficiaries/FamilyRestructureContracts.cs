@@ -80,6 +80,10 @@ public static class FamilyRestructureBlockerCodes
     /// <summary>SPN: a moved person has a live sponsorship need of his own (it stays on the family it was recorded on) - the
     /// move is refused until the need is ended.</summary>
     public const string OpenSponsorshipNeed = "openSponsorshipNeed";
+
+    /// <summary>NWF (D24): a need of the family or of a moved person waits on a Draft document in Inventory or Finance - the
+    /// move or merge is refused (<c>Family.HasOpenNeedDocuments</c>) until that document is finished or cancelled.</summary>
+    public const string OpenNeedDocument = "openNeedDocument";
 }
 
 /// <summary>

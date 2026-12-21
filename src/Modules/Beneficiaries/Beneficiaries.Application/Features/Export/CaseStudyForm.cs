@@ -1,5 +1,7 @@
 using System.Globalization;
+using Beneficiaries.Application.Features.FamilyMoney;
 using Beneficiaries.Contracts;
+using Beneficiaries.Contracts.Needs;
 using Beneficiaries.Domain.CaseData;
 using Beneficiaries.Domain.Needs;
 using Beneficiaries.Infrastructure;
@@ -19,6 +21,9 @@ internal sealed record CaseStudyFormData(
 
 internal static class CaseStudyFormReader
 {
+    private const string OpenStatus = "Draft";
+    private const string CancelledStatus = "Cancelled";
+
     private static readonly Guid MedicalRoot = NeedRoots.Medical;
     private static readonly Guid MarriageRoot = NeedRoots.Marriage;
     private static readonly string[] HouseholdRoots = ["أجهزة", "نجارة", "أثاث", "صيانة"];
@@ -38,36 +43,14 @@ internal static class CaseStudyFormReader
         if (dossier is not null)
         {
             familyCaseTypes = [.. dossier.Family.CaseTypes.Select(c => c.Id)];
-            foreach (NeedDto need in dossier.Needs.Where(n => n.Status != "Cancelled"))
-            {
-                foreach (NeedLineDto line in need.Lines.Where(l => l.Status is "Open" or "Waiting" or "InProgress"))
-                {
-                    openCategories.Add(line.CategoryId);
-                }
-            }
-
-            int m = 0;
+            // NWF Q3: "open" = Draft; one need is one item, so the form ticks the need's own node.
+            openCategories = [.. dossier.Needs.Where(n => n.Need.Status == OpenStatus).Select(n => n.Need.CategoryId)];
             if (health)
             {
-                foreach (NeedDto need in dossier.Needs.Where(n => n.RootId == MedicalRoot))
-                {
-                    foreach (NeedLineDto line in need.Lines.Where(l => l.Status != "Cancelled"))
-                    {
-                        string specialty = tree.ById.TryGetValue(line.CategoryId, out NeedCategory? c) && c.ParentId is Guid p ? tree.Name(p) : Dash;
-                        bool report = need.Documents.Any(d => d.DocumentTypeAr == "تقرير طبي" && (d.NeedLineId is null || d.NeedLineId == line.Id));
-                        medical.Add([(++m).ToString(CultureInfo.InvariantCulture), Text(need.BeneficiaryNameAr), Text(line.Description ?? line.CategoryAr), Date(line.StartDate), specialty, report ? "نعم" : "لا"]);
-                    }
-                }
+                medical = MedicalRows(dossier, tree);
             }
 
-            int k = 0;
-            foreach (NeedDto need in dossier.Needs.Where(n => n.RootId == MarriageRoot && n.Status != "Cancelled"))
-            {
-                BeneficiaryDto? person = dossier.People.FirstOrDefault(p => p.Id == need.BeneficiaryId);
-                DateOnly? date = need.Lines.Select(l => l.NeededBy).Where(x => x is not null).Max();
-                string aids = string.Join("، ", need.Lines.Where(l => l.Status != "Cancelled").Select(l => l.Description ?? l.CategoryAr));
-                marriage.Add([(++k).ToString(CultureInfo.InvariantCulture), Text(need.BeneficiaryNameAr), Age(person?.AgeYears), Text(person?.SocialStatus?.NameAr), Date(date), Text(aids)]);
-            }
+            marriage = MarriageRows(dossier);
         }
 
         List<(string Root, IReadOnlyList<(string Item, bool On)> Items)> household =
@@ -79,12 +62,46 @@ internal static class CaseStudyFormReader
                     .Select(c => (c.NameAr, openCategories.Contains(c.Id)))])),
         ];
 
-        decimal Sum(IEnumerable<MoneyLineDto> lines, Guid type) => lines.Where(l => l.TypeId == type).Sum(l => l.Amount);
+        decimal Sum(IEnumerable<MoneyLineDto> lines, Guid type) => FamilyMoneyReader.Total(lines.Where(l => l.TypeId == type)); // D28
         return new CaseStudyFormData(
             dossier,
             [.. incomeTypes.Select(t => (t.NameAr, dossier is null ? (decimal?)null : Sum(dossier.Incomes.Lines, t.Id)))],
             [.. expenseTypes.Select(t => (t.NameAr, dossier is null ? (decimal?)null : Sum(dossier.Expenses.Lines, t.Id)))],
             household, [.. caseTypes.Select(c => (c.NameAr, familyCaseTypes.Contains(c.Id)))], medical, marriage, health);
+    }
+
+    private static List<IReadOnlyList<string>> MedicalRows(FamilyDossier dossier, NeedTreeIndex tree)
+    {
+        int m = 0;
+        List<IReadOnlyList<string>> rows = [];
+        foreach (NeedDetailDto detail in dossier.Needs.Where(n => n.Need.RootId == MedicalRoot && n.Need.Status != CancelledStatus))
+        {
+            NeedDto need = detail.Need;
+            string specialty = tree.ById.TryGetValue(need.CategoryId, out NeedCategory? c) && c.ParentId is Guid p ? tree.Name(p) : Dash;
+            bool report = detail.Documents.Any(d => d.DocumentTypeAr == "تقرير طبي");
+            var since = DateOnly.FromDateTime(need.CreatedAtUtc);
+            rows.Add([(++m).ToString(CultureInfo.InvariantCulture), Text(need.BeneficiaryNameAr), Text(need.Description ?? need.CategoryAr), Date(since), specialty, report ? "نعم" : "لا"]);
+        }
+
+        return rows;
+    }
+
+    /// <summary>One row per person (the paper form's shape): the latest needed-by date and the person's marriage aids.</summary>
+    private static List<IReadOnlyList<string>> MarriageRows(FamilyDossier dossier)
+    {
+        int k = 0;
+        List<IReadOnlyList<string>> rows = [];
+        foreach (IGrouping<Guid?, NeedDto> group in dossier.Needs.Select(n => n.Need)
+            .Where(n => n.RootId == MarriageRoot && n.Status != CancelledStatus).GroupBy(n => n.BeneficiaryId))
+        {
+            NeedDto first = group.First();
+            BeneficiaryDto? person = dossier.People.FirstOrDefault(p => p.Id == group.Key);
+            DateOnly? date = group.Select(n => n.NeededBy).Where(x => x is not null).Max();
+            string aids = string.Join("، ", group.Select(n => n.Description ?? n.CategoryAr));
+            rows.Add([(++k).ToString(CultureInfo.InvariantCulture), Text(first.BeneficiaryNameAr), Age(person?.AgeYears), Text(person?.SocialStatus?.NameAr), Date(date), Text(aids)]);
+        }
+
+        return rows;
     }
 }
 

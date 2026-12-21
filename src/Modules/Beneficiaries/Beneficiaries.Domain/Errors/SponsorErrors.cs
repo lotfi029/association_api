@@ -27,7 +27,6 @@ internal static class SponsorErrors
     public static readonly Error FamilyNotFound = Error.NotFound("Spn.FamilyNotFound", "The family was not found.");
     public static readonly Error FamilyInactive = Error.Conflict("Spn.FamilyInactive", "The family is not active.");
     public static readonly Error BeneficiaryNotInFamily = Error.BadRequest("Spn.BeneficiaryNotInFamily", "The person is not an active member of this family.");
-    public static readonly Error NeedLineNotFound = Error.NotFound("Spn.NeedLineNotFound", "The case-study need line was not found in this family.");
 
     public static readonly Error CostNotFound = Error.NotFound("Spn.CostNotFound", "The cost change was not found.");
     public static readonly Error CostNotProposed = Error.Conflict("Spn.CostNotProposed", "The change is not waiting for approval.");

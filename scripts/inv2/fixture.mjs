@@ -69,7 +69,7 @@ note('families', { family, fam2 });
 // lend one unit to the family
 const unit = sql1(`select "Id" from inv."LendableUnits" where "ProductId"='${lendable}' and "Status"=1 order by "UnitNumber" limit 1`);
 const lending = (await api('POST', '/api/inventory/lendings', A, {
-  familyId: family, beneficiaryId: null, needLineId: null, warehouseId: main, purpose: 'KPROOF INV2 إعارة', periodType: 'Fixed',
+  familyId: family, beneficiaryId: null, warehouseId: main, purpose: 'KPROOF INV2 إعارة', periodType: 'Fixed',
   lentOn: null, expectedReturnDate: dayOffset(30), receiverName: 'KPROOF مستلم', receiverNationalId: null, receiverPhone: '01000000001',
   isHistorical: false, notes: null, unitIds: [unit] }, [201])).id;
 await uploadPledge(A, lending);

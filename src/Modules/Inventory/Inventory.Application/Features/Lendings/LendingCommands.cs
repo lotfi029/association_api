@@ -25,7 +25,7 @@ namespace Inventory.Application.Features.Lendings;
 
 /// <summary>
 /// LR (plan §5 "Lending", §7.1 fallback D-L1): the target check of a lending - the household (<c>FamilyLinkGuard</c>, shared
-/// advisory key), the optional member (<c>BeneficiaryLinkGuard</c>) and the optional need line (<c>INeedLineDirectory</c>).
+/// advisory key) and the optional member (<c>BeneficiaryLinkGuard</c>). NWF: need lines are gone; a lending names no line.
 /// Owner review R3: a suspended household passes with a warning «المستفيد موقوف» - the distributions rule
 /// (<c>FamilyLinkGuard</c> refuses only Inactive); an inactive one is refused.
 /// </summary>
@@ -34,8 +34,7 @@ internal static class LendingTargetGuard
     public const string SuspendedWarning = "المستفيد موقوف - راجع الحالة قبل التسليم.";
 
     public static async Task<Result<IReadOnlyList<string>>> CheckAsync(
-        InventoryDbContext db, IFamilyDirectory families, INeedLineDirectory needLines, ICurrentUser user,
-        Guid familyId, Guid? beneficiaryId, Guid? needLineId, CancellationToken ct)
+        InventoryDbContext db, IFamilyDirectory families, Guid familyId, Guid? beneficiaryId, CancellationToken ct)
     {
         switch (await FamilyLinkGuard.CheckAsync(db, families, familyId, ct))
         {
@@ -59,17 +58,6 @@ internal static class LendingTargetGuard
                     return LendingErrors.MemberNotInFamily;
                 case BeneficiaryLinkState.Inactive:
                     return LendingErrors.MemberInactive;
-            }
-        }
-
-        if (needLineId is { } line)
-        {
-            switch (await needLines.CheckAsync(line, familyId, user.HasPermission(BeneficiariesPermissions.Members.Health), ct))
-            {
-                case NeedLineCheck.NotFound or NeedLineCheck.NotInFamily or NeedLineCheck.Forbidden:
-                    return LendingErrors.NeedLineNotFound;
-                case NeedLineCheck.Closed:
-                    return LendingErrors.NeedLineClosed;
             }
         }
 
@@ -137,7 +125,7 @@ internal sealed class CreateLendingValidator : AbstractValidator<CreateLendingCo
 /// </summary>
 internal sealed class CreateLendingHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    IFamilyDirectory families, INeedLineDirectory needLines) : ICommandHandler<CreateLendingCommand, LendingCreated>
+    IFamilyDirectory families) : ICommandHandler<CreateLendingCommand, LendingCreated>
 {
     public async Task<Result<LendingCreated>> HandleAsync(CreateLendingCommand command, CancellationToken ct = default)
     {
@@ -164,7 +152,7 @@ internal sealed class CreateLendingHandler(
         }
 
         Result<IReadOnlyList<string>> target = await LendingTargetGuard.CheckAsync(
-            db, families, needLines, currentUser, command.FamilyId, command.BeneficiaryId, command.NeedLineId, ct);
+            db, families, command.FamilyId, command.BeneficiaryId, ct);
         if (target.IsFailure)
         {
             return target.Error;
@@ -174,7 +162,7 @@ internal sealed class CreateLendingHandler(
         DateOnly lentOn = command.LentOn ?? OrganizationCalendar.Today(timeProvider);
         string number = await DocumentNumbering.NextAsync(db, "lnd_seq", "LND", 6, ct);
         Result<LendingEntity> created = LendingEntity.Create(
-            number, command.FamilyId, command.BeneficiaryId, command.NeedLineId, command.WarehouseId, command.Purpose, periodType, lentOn,
+            number, command.FamilyId, command.BeneficiaryId, command.WarehouseId, command.Purpose, periodType, lentOn,
             command.ExpectedReturnDate, command.ReceiverName, command.ReceiverNationalId, command.ReceiverPhone, command.IsHistorical,
             command.Notes, Guid.Parse(currentUser.UserId!));
         if (created.IsFailure)
@@ -218,7 +206,7 @@ internal sealed class UpdateLendingValidator : AbstractValidator<UpdateLendingCo
 
 /// <summary>Inventory.Lending.Manage - Draft header edit (plan §5: lines and header editable only in Draft).</summary>
 internal sealed class UpdateLendingHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, IFamilyDirectory families, INeedLineDirectory needLines)
+    InventoryDbContext db, IWarehouseContext warehouseContext, IFamilyDirectory families)
     : ICommandHandler<UpdateLendingCommand, IReadOnlyList<string>>
 {
     public async Task<Result<IReadOnlyList<string>>> HandleAsync(UpdateLendingCommand command, CancellationToken ct = default)
@@ -241,7 +229,7 @@ internal sealed class UpdateLendingHandler(
         }
 
         Result<IReadOnlyList<string>> target = await LendingTargetGuard.CheckAsync(
-            db, families, needLines, currentUser, lending.FamilyId, command.BeneficiaryId, command.NeedLineId, ct);
+            db, families, lending.FamilyId, command.BeneficiaryId, ct);
         if (target.IsFailure)
         {
             return target.Error;
@@ -249,7 +237,7 @@ internal sealed class UpdateLendingHandler(
 
         EnumInput.TryParseDefined(command.PeriodType, out LendingPeriodType periodType);
         Result updated = lending.UpdateDraft(
-            command.BeneficiaryId, command.NeedLineId, command.Purpose, periodType, command.LentOn ?? lending.LentOn, command.ExpectedReturnDate,
+            command.BeneficiaryId, command.Purpose, periodType, command.LentOn ?? lending.LentOn, command.ExpectedReturnDate,
             command.ReceiverName, command.ReceiverNationalId, command.ReceiverPhone, command.Notes);
         if (updated.IsFailure)
         {
@@ -392,7 +380,7 @@ internal sealed class CancelLendingHandler(
 /// </summary>
 internal sealed class HandOverLendingHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, TimeProvider timeProvider,
-    IFamilyDirectory families, INeedLineDirectory needLines) : ICommandHandler<HandOverLendingCommand>
+    IFamilyDirectory families) : ICommandHandler<HandOverLendingCommand>
 {
     public async Task<Result> HandleAsync(HandOverLendingCommand command, CancellationToken ct = default)
     {
@@ -447,7 +435,7 @@ internal sealed class HandOverLendingHandler(
         }
 
         Result<IReadOnlyList<string>> target = await LendingTargetGuard.CheckAsync(
-            db, families, needLines, currentUser, lending.FamilyId, lending.BeneficiaryId, lending.NeedLineId, ct);
+            db, families, lending.FamilyId, lending.BeneficiaryId, ct);
         if (target.IsFailure)
         {
             return Result.Failure(target.Error);
@@ -503,7 +491,7 @@ internal sealed class HandOverLendingHandler(
 
         db.Outbox().Enqueue(new LendingHandedOver(
             Guid.CreateVersion7(), timeProvider.GetUtcNow(), lending.Id, lending.Number, lending.FamilyId, lending.BeneficiaryId,
-            lending.NeedLineId, lent, lending.LentOn, lending.PeriodType.ToString(), lending.ExpectedReturnDate, employeeId));
+            NeedLineId: null, lent, lending.LentOn, lending.PeriodType.ToString(), lending.ExpectedReturnDate, employeeId));
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

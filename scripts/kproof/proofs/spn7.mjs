@@ -29,7 +29,7 @@ export default async function spn7(f) {
     email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF spn7' });
   const supplier = async (label, type) => (await api('POST', '/api/suppliers', admin, supplierBody(label, type), [201])).id;
   const needBody = (title, extra = {}, cost = { quantity: null, unitPrice: null, amount: 150 }) => ({
-    need: { beneficiaryId: null, needLineId: null, titleAr: `KPROOF ${title} ${tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
+    need: { beneficiaryId: null, titleAr: `KPROOF ${title} ${tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
       dueDate: today, endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null, ...extra },
     cost, cashAlternative: null });
   const sponsorNeed = async (supplierId, title, extra, cost) => {
@@ -192,7 +192,7 @@ async function fetchError(token, supplierId) {
   const BASE = process.env.AMS_API_URL ?? 'http://localhost:5280';
   const r = await fetch(`${BASE}/api/spn/sponsors/${supplierId}/needs`, { method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ need: { beneficiaryId: null, needLineId: null, titleAr: 'KPROOF', kind: 'OneTime', nature: 'Cash', durationTypeId: null,
+    body: JSON.stringify({ need: { beneficiaryId: null, titleAr: 'KPROOF', kind: 'OneTime', nature: 'Cash', durationTypeId: null,
       dueDate: new Date().toISOString().slice(0, 10), endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null },
     cost: { quantity: null, unitPrice: null, amount: 10 }, cashAlternative: null }) });
   return { status: r.status, title: (await r.json().catch(() => ({}))).title };

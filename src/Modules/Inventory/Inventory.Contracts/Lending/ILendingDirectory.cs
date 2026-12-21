@@ -10,7 +10,7 @@ public sealed record FamilyLendingSummary(
 /// in the lending warehouse's scope.</summary>
 public sealed record FamilyLendingItem(
     Guid LendingId, string LendingNumber, string LendingStatus, Guid LendingItemId, Guid UnitId, string UnitNumber, Guid ProductId, string ProductNameAr,
-    string? SerialNumber, Guid? BeneficiaryId, Guid? NeedLineId, string Purpose, Guid WarehouseId, DateOnly LentOn, string PeriodType, string PeriodTypeAr,
+    string? SerialNumber, Guid? BeneficiaryId, string Purpose, Guid WarehouseId, DateOnly LentOn, string PeriodType, string PeriodTypeAr,
     DateOnly? ExpectedReturnDate, DateOnly? ActualEndDate, int DaysWithFamily, string ConditionOut, string ConditionOutAr, string? ConditionIn,
     string? ConditionInAr, string State, string? Outcome, string? OutcomeAr, Guid? ReturnId, string? ReturnNumber, bool IsOverdue, bool IsDueSoon,
     bool IsOpenFollowUp, bool ReturnedLate, bool CanManage, Guid FamilyId);
@@ -27,7 +27,6 @@ public sealed record FamilyPledgeFile(string FullPath, string ContentType, strin
 
 public sealed record FamilyLendingCounts(Guid FamilyId, int OpenUnits, int OverdueUnits, int OpenEndedUnits);
 
-public sealed record NeedLineLendingLink(Guid NeedLineId, Guid LendingId, string Number, DateOnly LentOn, string Status, string StatusAr, DateOnly? ActualEndDate);
 
 public sealed record UnitHolderRef(Guid UnitId, Guid LendingId, string LendingNumber, Guid FamilyId, Guid? BeneficiaryId);
 
@@ -68,7 +67,6 @@ public interface ILendingDirectory
     /// <summary>Open units per person (the «عهدة» badge on the members table).</summary>
     Task<IReadOnlyDictionary<Guid, int>> GetMemberOpenCountsAsync(IReadOnlyCollection<Guid> memberIds, CancellationToken ct = default);
 
-    Task<IReadOnlyList<NeedLineLendingLink>> GetNeedLineLinksAsync(IReadOnlyCollection<Guid> needLineIds, CancellationToken ct = default);
 
     Task<IReadOnlyList<UnitHolderRef>> GetCurrentHolderAsync(IReadOnlyCollection<Guid> unitIds, CancellationToken ct = default);
 

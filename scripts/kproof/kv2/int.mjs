@@ -44,7 +44,7 @@ export default async function int(admin) {
     sponsor: { supplierId, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
   }, [201])).id;
   const needId = (await api('POST', `/api/spn/families/${familyId}/needs`, admin, {
-    need: { beneficiaryId: null, needLineId: null, titleAr: `KPROOF مصروف ${tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
+    need: { beneficiaryId: null, titleAr: `KPROOF مصروف ${tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
       dueDate: start, endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null },
     cost: { quantity: null, unitPrice: null, amount: 250 }, cashAlternative: null }, [201])).id;
   await api('POST', `/api/spn/needs/${needId}/submit`, admin, undefined, [200]);

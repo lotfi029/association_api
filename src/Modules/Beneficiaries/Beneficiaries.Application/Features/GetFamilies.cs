@@ -33,7 +33,7 @@ internal static class FamilyReadModel
         Guid? MergedIntoId, string? MergedIntoNumber, bool HasOrphans, bool HasDisabledMember, int WaitingCount, int IncompleteIdentityCount,
         Guid? GovernorateId, Guid? CenterId, Guid? VillageId, bool? BenefitsFromFoodBank, bool? HasRationCard,
         int StoredMembers, decimal TotalIncome, decimal TotalExpenses, decimal NetIncome, decimal? IncomePerCapita,
-        int TotalNeeds, int OpenNeeds, int WaitingLines, decimal OneTimeCost, decimal MonthlyCost, ResearcherOpinion? Opinion);
+        int TotalNeeds, int OpenNeeds, decimal? OpenFinance, ResearcherOpinion? Opinion);
 
     /// <summary>FC A1 (rule 3): an ACTIVE person whose stored identity is incomplete - no number, no date of birth, no gender,
     /// or an Egyptian national id that isn't 14 digits (rows from before A1; completed on their next edit). The century and
@@ -54,7 +54,7 @@ internal static class FamilyReadModel
     /// members first; then the number either way.</summary>
     // IDE0031 suggests p?.NameAr - not allowed in an expression tree (EF translates this select).
 #pragma warning disable IDE0031
-    public static IQueryable<Row> Rows(BeneficiariesDbContext db, IQueryable<Family> beneficiaries, string? sort = null)
+    public static IQueryable<Row> Rows(BeneficiariesDbContext db, IQueryable<Family> beneficiaries, bool money, string? sort = null)
     {
         var joined =
             from b in beneficiaries
@@ -74,7 +74,8 @@ internal static class FamilyReadModel
             SortByPriorityRank => joined.OrderBy(x => x.p == null).ThenBy(x => x.p.Rank).ThenBy(x => x.b.FamilyNumber),
             SortByMembersCount => joined.OrderByDescending(x => x.b.MembersCount).ThenBy(x => x.b.FamilyNumber),
             SortByNetIncome => joined.OrderBy(x => x.b.NetIncome).ThenBy(x => x.b.FamilyNumber),
-            SortByOpenNeedsCost => joined.OrderByDescending(x => x.b.OpenNeedsOneTimeCost + x.b.OpenNeedsMonthlyCost * 12).ThenBy(x => x.b.FamilyNumber),
+            // NWF (Q3): the open finance needs' amount - money, so without Finance.Transactions.View the sort falls back to the number.
+            SortByOpenNeedsCost when money => joined.OrderByDescending(x => x.b.OpenFinanceAmount).ThenBy(x => x.b.FamilyNumber),
             _ => joined.OrderBy(x => x.b.FamilyNumber),
         };
         return joined.Select(x => new Row(
@@ -95,7 +96,7 @@ internal static class FamilyReadModel
             db.Beneficiaries.Where(m => m.FamilyId == x.b.Id).Count(IdentityIncomplete),
             x.b.GovernorateId, x.b.CenterId, x.b.VillageId, x.b.BenefitsFromFoodBank, x.b.HasRationCard,
             x.b.MembersCount, x.b.TotalIncome, x.b.TotalExpenses, x.b.NetIncome, x.b.IncomePerCapita,
-            x.b.TotalNeedsCount, x.b.OpenNeedsCount, x.b.WaitingLinesCount, x.b.OpenNeedsOneTimeCost, x.b.OpenNeedsMonthlyCost,
+            x.b.TotalNeedsCount, x.b.OpenNeedsCount, money ? x.b.OpenFinanceAmount : null,
             x.r != null ? x.r.ResearcherOpinion : null));
     }
 #pragma warning restore IDE0031
@@ -145,7 +146,7 @@ internal static class FamilyReadModel
             new FamilyAddressRef(r.GovernorateId, Place(r.GovernorateId), r.CenterId, Place(r.CenterId), r.VillageId, Place(r.VillageId), r.Address),
             r.BenefitsFromFoodBank, r.HasRationCard,
             new FamilyTotals(r.StoredMembers, r.TotalIncome, r.TotalExpenses, r.NetIncome, r.IncomePerCapita, r.TotalNeeds, r.OpenNeeds,
-                r.WaitingLines, r.OneTimeCost, r.MonthlyCost),
+                r.OpenFinance),
             r.Opinion?.ToString(), r.Opinion is ResearcherOpinion op ? CaseDataLabels.Ar(op) : null,
             activeSponsorships?.GetValueOrDefault(r.Id) ?? 0,
             lendingCounts?.GetValueOrDefault(r.Id)?.OpenUnits ?? 0, lendingCounts?.GetValueOrDefault(r.Id)?.OverdueUnits ?? 0))];
@@ -177,7 +178,7 @@ internal sealed class GetFamiliesHandler(
         IQueryable<Family> beneficiaries = FamilyFilters.Apply(db, query, health, sponsoredIds, lending: lendingSets);
         FamilySearch.Pattern? search = FamilySearch.For(query.SearchText);
 
-        IQueryable<FamilyReadModel.Row> rows = FamilyReadModel.Rows(db, beneficiaries, query.Sort);
+        IQueryable<FamilyReadModel.Row> rows = FamilyReadModel.Rows(db, beneficiaries, Needs.NeedView.CanSeeMoney(currentUser), query.Sort);
 
         PagedList<FamilyReadModel.Row> page = await rows.ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging
         IReadOnlyDictionary<Guid, int> active = await sponsorships.CountActiveAsync([.. page.Select(r => r.Id)], ct);
@@ -193,7 +194,7 @@ internal sealed class GetFamilyHandler(
 {
     public async Task<Result<FamilySummary>> HandleAsync(GetFamilyQuery query, CancellationToken ct = default)
     {
-        List<FamilyReadModel.Row> rows = await FamilyReadModel.Rows(db, db.Families.Where(b => b.Id == query.Id)).ToListAsync(ct);
+        List<FamilyReadModel.Row> rows = await FamilyReadModel.Rows(db, db.Families.Where(b => b.Id == query.Id), Needs.NeedView.CanSeeMoney(currentUser)).ToListAsync(ct);
         bool health = currentUser.HasHealth();
         return rows.Count == 0
             ? Result.Failure<FamilySummary>(FamilyErrors.NotFound)
@@ -212,8 +213,8 @@ internal sealed class GetFamiliesPagingValidator : AbstractValidator<GetFamilies
             .WithMessage("الحالة: Active أو Waiting أو Suspended أو Inactive.");
         RuleFor(q => q.Sponsored).Must(v => v is null || v.All(x => x is FamilyFilters.Yes or FamilyFilters.No))
             .WithMessage("الكفالة: yes أو no.");
-        RuleFor(q => q.Needs).Must(v => v is null || v.All(x => x is FamilyFilters.Open or FamilyFilters.Waiting))
-            .WithMessage("الاحتياجات: open أو waiting.");
+        RuleFor(q => q.Needs).Must(v => v is null || v.All(x => x is FamilyFilters.Open))
+            .WithMessage("قيمة فلتر الاحتياجات: open.");
         RuleFor(q => q.Income).Must(v => v is null || v.All(x => x is FamilyFilters.NegativeNet or FamilyFilters.NoIncome))
             .WithMessage("الدخل: negativeNet أو noIncome.");
         RuleFor(q => q.Lending).Must(v => v is null || v.All(x => x is FamilyFilters.Has or FamilyFilters.Overdue or FamilyFilters.OpenEnded or FamilyFilters.None))

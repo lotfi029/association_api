@@ -163,7 +163,7 @@ internal sealed class GetSpnDashboardHandler(
 // ---------- one sponsorship ----------
 
 internal sealed class GetSpnSponsorshipReportHandler(
-    BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, INeedLineDirectory needLines, ICurrentUser currentUser,
+    BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, ICurrentUser currentUser,
     TimeProvider timeProvider) : IQueryHandler<GetSpnSponsorshipReportQuery, SpnSponsorshipReport>
 {
     public async Task<Result<SpnSponsorshipReport>> HandleAsync(GetSpnSponsorshipReportQuery query, CancellationToken ct)
@@ -196,7 +196,7 @@ internal sealed class GetSpnSponsorshipReportHandler(
 
         Dictionary<Guid, SponsorNeed> needs = await SpnReportRules.NeedsAsync(
             db, inRange.Select(d => d.NeedId).Concat(spent.Select(x => (Guid?)x.Line.NeedId)), ct);
-        HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(needLines, currentUser, [.. needs.Values], ct);
+        HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(db, currentUser, needs.Keys, ct);
         SpnRecipientNames recipients = await SpnRecipientNames.LoadAsync(db, suppliers, needs.Values.Select(n => (n.FamilyId, n.RecipientSupplierId)), ct);
         List<SpnReportNeedRow> needRows = [.. needs.Values.OrderBy(n => n.Number).Select(n =>
         {
@@ -224,7 +224,7 @@ internal sealed class GetSpnSponsorshipReportHandler(
 // ---------- one sponsor (a supplier) ----------
 
 internal sealed class GetSpnSponsorReportHandler(
-    BeneficiariesDbContext db, ISupplierDirectory suppliers, INeedLineDirectory needLines, ICurrentUser currentUser, TimeProvider timeProvider)
+    BeneficiariesDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider)
     : IQueryHandler<GetSpnSponsorReportQuery, SpnSponsorReport>
 {
     public async Task<Result<SpnSponsorReport>> HandleAsync(GetSpnSponsorReportQuery query, CancellationToken ct)
@@ -274,7 +274,7 @@ internal sealed class GetSpnSponsorReportHandler(
         rows = [.. rows.OrderBy(r => r.Due.Day).ThenBy(r => r.Due.NeedNumber ?? "")];
         List<SponsorPayment> inRange = [.. payments.Where(p => p.PaidOn >= from && p.PaidOn <= to).OrderBy(p => p.PaidOn).ThenBy(p => p.Number)];
         Dictionary<Guid, SponsorNeed> needs = await SpnReportRules.NeedsAsync(db, rows.Select(r => r.Due.NeedId), ct);
-        HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(needLines, currentUser, [.. needs.Values], ct);
+        HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(db, currentUser, needs.Keys, ct);
         Dictionary<Guid, (string Number, string NameAr)> families = await SpnOrderReads.FamiliesAsync(db, rows.Where(r => r.Due.FamilyId is not null).Select(r => r.Due.FamilyId!.Value), ct);
 
         List<string> months = [.. rows.Select(r => SpnReportRules.Month(r.Due.Day)).Concat(inRange.Select(p => SpnReportRules.Month(p.PaidOn)))
@@ -310,7 +310,7 @@ internal sealed class GetSpnSponsorReportHandler(
 // ---------- one family ----------
 
 internal sealed class GetSpnFamilyReportHandler(
-    BeneficiariesDbContext db, ISupplierDirectory suppliers, INeedLineDirectory needLines, ICurrentUser currentUser, TimeProvider timeProvider)
+    BeneficiariesDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider)
     : IQueryHandler<GetSpnFamilyReportQuery, SpnFamilyReport>
 {
     public async Task<Result<SpnFamilyReport>> HandleAsync(GetSpnFamilyReportQuery query, CancellationToken ct)
@@ -341,7 +341,7 @@ internal sealed class GetSpnFamilyReportHandler(
         Guid[] needIds = [.. needs.Select(n => n.Id)];
         ILookup<Guid, NeedCost> costs = (await db.NeedCosts.AsNoTracking().Where(c => needIds.Contains(c.NeedId)).ToListAsync(ct)).ToLookup(c => c.NeedId);
         Dictionary<Guid, DurationType> durations = await db.DurationTypes.AsNoTracking().ToDictionaryAsync(d => d.Id, ct);
-        HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(needLines, currentUser, needs, ct);
+        HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(db, currentUser, needIds, ct);
         Dictionary<Guid, string> people = await SpnOrderReads.PeopleAsync(db, needs.Select(n => n.BeneficiaryId), ct);
         Dictionary<Guid, string> spsNumbers = await db.Sponsorships.AsNoTracking()
             .Where(s => assignments.Select(a => a.SponsorshipId).Contains(s.Id)).ToDictionaryAsync(s => s.Id, s => s.Number, ct);
@@ -396,7 +396,7 @@ internal sealed class GetSpnFamilyReportHandler(
 // ---------- the whole engine ----------
 
 internal sealed class GetSpnOverallReportHandler(
-    BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, INeedLineDirectory needLines, ICurrentUser currentUser,
+    BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, ICurrentUser currentUser,
     TimeProvider timeProvider) : IQueryHandler<GetSpnOverallReportQuery, SpnOverallReport>
 {
     public async Task<Result<SpnOverallReport>> HandleAsync(GetSpnOverallReportQuery query, CancellationToken ct)
@@ -433,7 +433,7 @@ internal sealed class GetSpnOverallReportHandler(
             n => n.Status == SponsorNeedStatus.Approved && !db.NeedAssignments.Any(a => a.NeedId == n.Id && a.Status == AssignmentStatus.Active));
         int unsponsoredCount = await unsponsored.CountAsync(ct);
         List<SponsorNeed> firstUnsponsored = await unsponsored.OrderBy(n => n.DueDate).ThenBy(n => n.Number).Take(50).ToListAsync(ct);
-        List<SpnNeedSummary> summaries = await SpnReads.NeedSummariesAsync(db, suppliers, needLines, currentUser, firstUnsponsored, today, ct);
+        List<SpnNeedSummary> summaries = await SpnReads.NeedSummariesAsync(db, suppliers, currentUser, firstUnsponsored, today, ct);
 
         List<SpnDue> inRange = [.. dues.Where(d => d.Day >= from && d.Day <= to)];
         Guid[] fundIds = [.. sponsorships.Select(s => s.FundId).Distinct()];
@@ -476,7 +476,7 @@ internal sealed class GetSpnOverallReportHandler(
 // ---------- the statement sent to a sponsor ----------
 
 internal sealed class GetSpnSponsorStatementHandler(
-    BeneficiariesDbContext db, ISupplierDirectory suppliers, INeedLineDirectory needLines, ICurrentUser currentUser, TimeProvider timeProvider)
+    BeneficiariesDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider)
     : IQueryHandler<GetSpnSponsorStatementQuery, SpnSponsorStatement>
 {
     public async Task<Result<SpnSponsorStatement>> HandleAsync(GetSpnSponsorStatementQuery query, CancellationToken ct)
@@ -531,7 +531,7 @@ internal sealed class GetSpnSponsorStatementHandler(
             }))];
 
         Dictionary<Guid, SponsorNeed> needs = await SpnReportRules.NeedsAsync(db, assignments.Select(a => (Guid?)a.NeedId), ct);
-        HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(needLines, currentUser, [.. needs.Values], ct);
+        HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(db, currentUser, needs.Keys, ct);
         SpnRecipientNames recipients = await SpnRecipientNames.LoadAsync(db, suppliers, assignments.Select(a => (a.FamilyId, a.RecipientSupplierId)), ct);
         Dictionary<Guid, string> labels = [];
         string Label(Guid? familyId, Guid? supplierId)

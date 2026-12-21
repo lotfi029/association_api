@@ -66,28 +66,25 @@ internal sealed class FamilyAuditRedactor(BeneficiariesDbContext db, ICurrentUse
     private async Task<HashSet<string>> SensitiveRowIdsAsync(Func<string[], Guid[]> ids, CancellationToken ct)
     {
         Guid[] needIds = ids(["Need"]);
-        Guid[] lineIds = ids(["NeedLine"]);
+        Guid[] lineIds = ids(["NeedLine"]); // NWF: pre-NWF rows only (the lines are gone)
         Guid[] docIds = ids(["NeedDocument"]);
         Guid[] attachmentIds = ids([.. AuditEntityNames.AttachmentNames]);
         Guid[] moneyIds = ids(["FamilyIncome", "FamilyExpense"]);
-        if (needIds.Length + lineIds.Length + docIds.Length + attachmentIds.Length + moneyIds.Length == 0)
+        Guid[] all = [.. needIds, .. lineIds, .. docIds, .. attachmentIds, .. moneyIds];
+        if (all.Length == 0)
         {
             return [];
         }
 
         IQueryable<Guid> sensitiveNeeds = SensitiveNeeds.NeedIds(db);
-        IQueryable<Guid> sensitiveLines = SensitiveNeeds.LineIds(db);
         HashSet<string> hidden = [];
         void Add(IEnumerable<Guid> found) => hidden.UnionWith(found.Select(g => g.ToString()));
 
+        // NWF: a row of a pre-NWF sensitive need, line, document, attachment or money line (the migration kept their ids).
+        Add(await SensitiveNeeds.LegacyIds(db).Where(id => all.Contains(id)).ToListAsync(ct));
         if (needIds.Length > 0)
         {
             Add(await sensitiveNeeds.Where(id => needIds.Contains(id)).ToListAsync(ct));
-        }
-
-        if (lineIds.Length > 0)
-        {
-            Add(await sensitiveLines.Where(id => lineIds.Contains(id)).ToListAsync(ct));
         }
 
         if (docIds.Length > 0 || attachmentIds.Length > 0)
@@ -97,14 +94,6 @@ internal sealed class FamilyAuditRedactor(BeneficiariesDbContext db, ICurrentUse
                 .Select(d => new { d.Id, d.AttachmentId }).ToListAsync(ct);
             Add(docs.Select(d => d.Id));
             Add(docs.Select(d => d.AttachmentId)); // FC-FIX-1 (H3): the attachment behind a sensitive need's document
-        }
-
-        if (moneyIds.Length > 0)
-        {
-            Add(await db.FamilyIncomes.AsNoTracking().Where(m => moneyIds.Contains(m.Id) && m.NeedLineId != null && sensitiveLines.Contains(m.NeedLineId.Value))
-                .Select(m => m.Id).Concat(db.FamilyExpenses.AsNoTracking()
-                    .Where(m => moneyIds.Contains(m.Id) && m.NeedLineId != null && sensitiveLines.Contains(m.NeedLineId.Value)).Select(m => m.Id))
-                .ToListAsync(ct));
         }
 
         return hidden;

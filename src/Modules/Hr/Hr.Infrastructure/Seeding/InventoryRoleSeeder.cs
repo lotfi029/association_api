@@ -68,6 +68,7 @@ internal static partial class InventoryRoleSeeder
     private const string InventorySimplifyGrantsMarkerV1 = "Seed.InventorySimplifyGrantsV1";
     private const string BeneficiaryAttachmentsMarkerV1 = "Seed.BeneficiaryAttachmentsV1";
     private const string BeneficiaryDeleteMarkerV1 = "Seed.BeneficiaryDeleteV1";
+    private const string NeedDeleteMarkerV1 = "Seed.NeedDeleteV1";
     private const string FamiliesMarkerV1 = "Seed.FamiliesV1";
     private const string FamilyExportMarkerV1 = "Seed.FamilyExportV1";
     private const string LendingMarkerV1 = "Seed.LendingV1";
@@ -211,7 +212,10 @@ internal static partial class InventoryRoleSeeder
         await CleanupNeedsPermissionsAsync(db, timeProvider, logger, ct);
         await CleanupInv3BatchPermissionsAsync(db, timeProvider, logger, ct);
         await GrantBeneficiaryAttachmentsAsync(db, roleManager, registry, timeProvider, logger, ct);
-        await KeepBeneficiaryDeleteAdminOnlyAsync(db, roleManager, timeProvider, logger, ct);
+        await KeepAdminOnlyOnceAsync(db, roleManager, timeProvider, logger, new(
+            BeneficiaryDeleteMarkerV1, "Inventory.Beneficiaries.Delete", "BS-A4: Inventory.Beneficiaries.Delete kept Admin only"), ct);
+        await KeepAdminOnlyOnceAsync(db, roleManager, timeProvider, logger, new(
+            NeedDeleteMarkerV1, "Inventory.Beneficiaries.Needs.Delete", "NWF: Inventory.Beneficiaries.Needs.Delete kept Admin only"), ct);
         await GrantFamiliesAsync(db, roleManager, registry, timeProvider, logger, ct);
         await GrantToUpdateHoldersOnceAsync(
             db, roleManager, registry, timeProvider, logger, FamilyExportMarkerV1, ["Inventory.Beneficiaries.Export"],
@@ -781,17 +785,19 @@ internal static partial class InventoryRoleSeeder
         LogBeneficiaryAttachments(logger, granted);
     }
 
+    /// <summary>A permission the owner keeps Admin only (BS-A4 <c>Seed.BeneficiaryDeleteV1</c>, NWF <c>Seed.NeedDeleteV1</c>).</summary>
+    private sealed record AdminOnlyStep(string Marker, string Permission, string Note);
+
     /// <summary>
-    /// BS-A4: <c>Seed.BeneficiaryDeleteV1</c>. <c>Inventory.Beneficiaries.Delete</c> is Admin only (the owner's rule), but
-    /// InventoryManager's V1 list is "every Inventory-module permission", so on a fresh database V1 grants it. This step
-    /// removes it from InventoryManager, once - the dev database's InventoryManager never had it (V1 ran before it
-    /// existed), so there it removes nothing. Admin keeps it through <see cref="RoleClaimSeeder"/>. Marker-gated like the
-    /// other steps, so a later deliberate grant by an administrator is never undone.
+    /// BS-A4 / NWF: InventoryManager's V1 list is "every Inventory-module permission", so on a fresh database V1 grants an
+    /// Admin-only permission too. This step removes it from InventoryManager, once - a dev database's InventoryManager never had
+    /// it (V1 ran before it existed), so there it removes nothing. Admin keeps it through <see cref="RoleClaimSeeder"/>.
+    /// Marker-gated like the other steps, so a later deliberate grant by an administrator is never undone.
     /// </summary>
-    private static async Task KeepBeneficiaryDeleteAdminOnlyAsync(
-        HrDbContext db, RoleManager<AppRole> roleManager, TimeProvider timeProvider, ILogger logger, CancellationToken ct)
+    private static async Task KeepAdminOnlyOnceAsync(
+        HrDbContext db, RoleManager<AppRole> roleManager, TimeProvider timeProvider, ILogger logger, AdminOnlyStep step, CancellationToken ct)
     {
-        if (await db.Settings.AnyAsync(s => s.Key == BeneficiaryDeleteMarkerV1, ct))
+        if (await db.Settings.AnyAsync(s => s.Key == step.Marker, ct))
         {
             return;
         }
@@ -801,16 +807,16 @@ internal static partial class InventoryRoleSeeder
         if (await roleManager.FindByNameAsync(InventoryRoleNames.InventoryManager) is AppRole manager)
         {
             removed = await db.RoleClaims
-                .Where(c => c.RoleId == manager.Id && c.ClaimType == PermissionClaim.Type && c.ClaimValue == "Inventory.Beneficiaries.Delete")
+                .Where(c => c.RoleId == manager.Id && c.ClaimType == PermissionClaim.Type && c.ClaimValue == step.Permission)
                 .ExecuteDeleteAsync(ct);
         }
 
         db.Settings.Add(Setting.Seed(
-            BeneficiaryDeleteMarkerV1, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
-            $"BS-A4: Inventory.Beneficiaries.Delete kept Admin only - removed from InventoryManager: {removed}.").ValueOrThrow());
+            step.Marker, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            $"{step.Note} - removed from InventoryManager: {removed}.").ValueOrThrow());
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
-        LogBeneficiaryDelete(logger, removed);
+        LogAdminOnly(logger, step.Marker, removed);
     }
 
     /// <summary>
@@ -923,8 +929,8 @@ internal static partial class InventoryRoleSeeder
     [LoggerMessage(Level = LogLevel.Information, Message = "Seed.FamiliesV1: {Granted} role grant(s).")]
     private static partial void LogFamilies(ILogger logger, int granted);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Seed.BeneficiaryDeleteV1: removed from InventoryManager: {Removed}.")]
-    private static partial void LogBeneficiaryDelete(ILogger logger, int removed);
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Marker}: removed from InventoryManager: {Removed}.")]
+    private static partial void LogAdminOnly(ILogger logger, string marker, int removed);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Seed.BeneficiaryAttachmentsV1: {Granted} role grant(s).")]
     private static partial void LogBeneficiaryAttachments(ILogger logger, int granted);
