@@ -113,9 +113,10 @@ internal sealed class Lending : Entity, IAuditable
         };
     }
 
-    /// <summary>NWF (D23): a lending made by the «تنفيذ» press for one need - the same rules as <see cref="Create"/>.</summary>
+    /// <summary>NWF (D23): a lending made by the «تنفيذ» press for one need - the same rules as <see cref="Create"/>.
+    /// <paramref name="purposeIsSensitive"/>: the need is health data, so the purpose and pledge are hidden (D15).</summary>
     public static Result<Lending> ForNeed(
-        Guid needId, string number, Guid familyId, Guid? beneficiaryId, Guid warehouseId, string purpose,
+        Guid needId, bool purposeIsSensitive, string number, Guid familyId, Guid? beneficiaryId, Guid warehouseId, string purpose,
         LendingPeriodType periodType, DateOnly lentOn, DateOnly? expectedReturnDate, string receiverName,
         string? receiverNationalId, string? receiverPhone, Guid createdByEmployeeId)
     {
@@ -133,6 +134,7 @@ internal sealed class Lending : Entity, IAuditable
         }
 
         created.Value!.NeedId = needId;
+        created.Value.PurposeIsSensitive = purposeIsSensitive;
         return created;
     }
 

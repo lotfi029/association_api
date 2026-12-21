@@ -3452,4 +3452,20 @@
   <data name="Expense.CannotConvert" xml:space="preserve">
     <value>لا يمكن تحويل هذا المصروف الآن.</value>
   </data>
+  <!-- NWF N2: the from-needs presses. -->
+  <data name="Need.NotMissing" xml:space="preserve">
+    <value>المتاح في المخزون يكفي هذا الاحتياج؛ لا شيء لشرائه.</value>
+  </data>
+  <data name="Need.OnOpenOrder" xml:space="preserve">
+    <value>صدر لهذا الاحتياج أمر شراء مفتوح ({0}).</value>
+  </data>
+  <data name="Need.Changed" xml:space="preserve">
+    <value>تغيّر هذا الاحتياج أثناء التنفيذ. أعد المحاولة.</value>
+  </data>
+  <data name="Need.ViewRequired" xml:space="preserve">
+    <value>إنشاء مستند من الاحتياجات يتطلب صلاحية عرض المستفيدين.</value>
+  </data>
+  <data name="PurchaseOrder.LineHasNeeds" xml:space="preserve">
+    <value>هذا البند صدر لاحتياجات أسر؛ عدّل كميته بدل حذفه.</value>
+  </data>
 </root>
