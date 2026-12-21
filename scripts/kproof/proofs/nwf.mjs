@@ -10,7 +10,7 @@
 //   5  delete: 403 without Needs.Delete, 204 with it, then 404; an audit row (the linked → Need.InUse half is N2)
 //   6  the migration's end state on this database (no NeedLines, legacy ids kept, lendings cleared, audit rows)
 //   7  a death cancels the person's Draft needs («وفاة»); a merge moves Draft needs only, final ones stay
-//   8  the waiting list's need kind: shape and health filter (whether a need is «غير متاح» is proven in N2)
+//   8  the waiting list's need kind: the «غير متاح» Draft needs (N2 reader), health filter, the count
 //   9  case figures (Q3): open count and open finance amount; the amount is null without Finance.Transactions.View
 //  10  the dossier export prints the needs section; the medical need is absent without Members.Health
 //  11  NeedDocumentCompleted is idempotent on replay (outbox row inserted by the proof)
@@ -38,12 +38,29 @@
 //      the edit waited on the old family's key answers 409 Need.Moved (deterministic: a psql session holds the key)
 //  26  review fix 2: a need event whose need moved under a held family key throws NeedMovedRetryException on the first
 //      delivery (rolled back, no inbox row) and completes the need under its new family on the retry
+// N2 (Inventory makes documents from needs; 07's N2 list, renumbered 27-40):
+//  27  «تنفيذ» issue: created and submitted in one call, stock moves, the need is Completed, no Draft left
+//  28  one issue per (family, warehouse); a need short in its own warehouse splits over the others, fullest first
+//  29  «غير متاح» (Need.NotAvailable, extensions.free) and «بيانات ناقصة» (Need.Incomplete) refused per need
+//  30  stock held by another Draft issue: nothing is created, the need stays Draft
+//  31  without StockEntries.Submit: a Draft («بانتظار الإكمال»), a second press refused, a Submit user finishes it → Completed;
+//      403 without Inventory.Beneficiaries.View (Need.ViewRequired) and without the press permission
+//  32  Inventory.RequireDistributionProof on → Draft (O2)
+//  33  cancel the submitted issue → «معكوس», stock back
+//  34  three identical presses at once: one document, the others refused, zero deadlocks
+//  35  lending: handed over in the press → Completed; partial return «مرتجع جزئيًا»; full return → «مُعاد»
+//  36  «شراء»: one Draft PO per warehouse (O1), summed missing quantity, need rows, «قيد الشراء», Need.OnOpenOrder,
+//      PurchaseOrder.LineHasNeeds; after the receipt «متاح»
+//  37  deleting a linked need → Need.InUse naming the document
+//  38  a health-hidden need is Need.NotFound with no number on every press, like an unknown id
+//  39  201 ids → 400 (Arabic), duplicates / empty → 400; kitchen stores and inactive warehouses are never used (O3)
+//  40  a death keeps a need with a live Draft; a move is refused (Family.HasOpenNeedDocuments), a merge too; /needs/supply = psql
 // 07's "reopen refused on a duplicate open line" is not a step: D29 removed expense uniqueness, so there is nothing to refuse.
 import { spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { api, DB, eq, familyBody, familyHead, freshNationalId, log, MODE, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
 import { expectError, grantPermission } from './finlib.mjs';
-import { newUser } from './rvlib.mjs';
+import { attempt, newUser } from './rvlib.mjs';
 import { download, pdfText } from './ex1.mjs';
 
 const ROOT = { medical: '0f1c0205-0000-7000-8000-000001000000', marriage: '0f1c0205-0000-7000-8000-000002000000', appliances: '0f1c0205-0000-7000-8000-000003000000' };
@@ -52,6 +69,10 @@ const EVENT = (name) => `Beneficiaries.Contracts.Events.${name}, Beneficiaries.C
 
 export default async function nwf(f) {
   const s = suite('nwf');
+  // --nwf-from=<n>: while building, run only the steps from n on (the setup still runs); the full suite runs them all.
+  const from = Number(process.argv.find((x) => x.startsWith('--nwf-from='))?.slice('--nwf-from='.length) ?? 0);
+  const runStep = s.proof;
+  s.proof = (id, title, fn) => (Number(id) >= from ? runStep(id, title, fn) : Promise.resolve(log(`SKIP nwf ${id} (--nwf-from=${from})`)));
   const admin = f.tokens.admin;
   const im = f.tokens.im; // Beneficiaries View/Update/Health, no Finance.Transactions.View, no Needs.Delete
   const sk = f.tokens.sk; // Beneficiaries View only, no Health
@@ -238,16 +259,16 @@ export default async function nwf(f) {
     eq(sql1(`select "FamilyId" from ben."Needs" where "Id"='${final.id}'`), b.id, 'the final need stays with the family it was finished for');
   });
 
-  await s.proof('8', 'the waiting list need kind: Draft inventory needs, health-filtered (shape only in N1; «غير متاح» is N2)', async () => {
-    // N1: availability (INeedSupplyReader) lands in N2, so no need is «غير متاح» yet and the kind lists nothing; N2 proves
-    // the listing, the health filter on it and the count.
+  await s.proof('8', 'the waiting list need kind: Draft inventory needs that are «غير متاح» (N2: INeedSupplyReader), health-filtered', async () => {
     const waiting = (token) => api('GET', `/api/waiting-list?kind=need&searchText=${encodeURIComponent(`KPROOF-NWF أساسية ${tag}`)}`, token);
     const rows = await waiting(admin);
-    ok(Array.isArray(rows) && rows.length === 0, `the need kind answers a list (${rows.length} rows in N1)`);
+    log(`nwf 8: ${rows.length} rows [${rows.map((r) => r.needNumber).join(', ')}]`);
+    ok(rows.some((r) => r.needId === ids.bare), 'the need with no stock anywhere is listed («غير متاح»)');
+    ok(!rows.some((r) => r.needId === ids.issue), 'a need whose item is in stock is not');
     ok(Array.isArray(await waiting(sk)), 'the need kind answers without Health too');
     const counts = await api('GET', '/api/waiting-list/counts', admin);
     log(`nwf 8: counts ${JSON.stringify(counts)}`);
-    eq(`${typeof counts.needs} ${counts.total === counts.families + counts.beneficiaries + counts.needs}`, 'number true', 'counts carry the need kind in the total');
+    eq(`${typeof counts.needs} ${counts.needs >= 1} ${counts.total === counts.families + counts.beneficiaries + counts.needs}`, 'number true true', 'counts carry the need kind in the total');
   });
 
   await s.proof('9', 'case figures (Q3): open count and open finance amount; null without Finance.Transactions.View', async () => {
@@ -605,6 +626,310 @@ export default async function nwf(f) {
     eq(r.split(' | ')[1], '1', 'one failed delivery first (rolled back), then the retry');
     ok((r.split(' | ')[2] ?? '').includes('moved to another family'), 'the first delivery failed as NeedMovedRetryException');
     eq(`${status(n.id)} | ${sql1(`select "FamilyId" from ben."Needs" where "Id"='${n.id}'`)}`, `2 | KPROOF-ISS-MV-${tag} | ∅ | ${to.id}`, 'Completed under its new family');
+  });
+  // ======================= N2: Inventory makes documents from needs (07 N2, renumbered 27-40) =======================
+  const ROUTE = { issue: 'stock-issues', lend: 'lendings', buy: 'purchase-orders' };
+  const timings = [];
+  const press = async (kind, needIds, token = admin, expected = [200]) => {
+    const started = Date.now();
+    const r = await api('POST', `/api/inventory/${ROUTE[kind]}/from-needs`, token, { needIds }, expected);
+    const ms = Date.now() - started;
+    if (r?.made) timings.push({ kind, ms, docs: r.made.length });
+    log(`nwf press ${kind} [${needIds.length}] ${ms} ms -> made ${JSON.stringify(r?.made?.map((d) => `${d.docType} ${d.number} ${d.status} x${d.needIds.length}`) ?? [])} refused ${JSON.stringify(r?.refused?.map((x) => `${x.number ?? '∅'} ${x.code}`) ?? [])}`);
+    return r;
+  };
+  const needStatus = (id) => sql1(`select "Status" from ben."Needs" where "Id"='${id}'`);
+  const becomes = (id, want, label) => waitFor(() => (needStatus(id) === String(want) ? want : null), label);
+  const free = (item, wh) => sql1(`select coalesce(sum("ActualQty"), 0)::numeric(18,3) from inv."StockBalances" where "ItemId"='${item}'${wh ? ` and "WarehouseId"='${wh}'` : ''}`);
+  const tagsOf = async (id, token = admin) => (await read(id, token)).need.tags;
+  const setSetting = (key, value) => api('PUT', `/api/inventory/settings/${key}`, admin, { value }, [204]);
+  const lendingDetail = (id) => api('GET', `/api/inventory/lendings/${id}`, admin);
+  const returnItems = (lending, items) => api('POST', `/api/inventory/lendings/${lending}/returns`, admin, {
+    returnedOn: sql1(`select (now() at time zone 'Africa/Cairo')::date`), returnedByName: 'KPROOF-NWF مستلم', warehouseId: f.ids.main, notes: null,
+    lines: items.map((i) => ({ lendingItemId: i.id, conditionIn: 'Good', outcome: 'ToStock', note: null })),
+  }, [201]);
+  const registerUnits = (item, count) => api('POST', '/api/inventory/lendable-units/register', admin, {
+    productId: item, warehouseId: f.ids.main, count, condition: 'Good', serialNumbers: null, notes: null, acquiredOn: null, unitValue: 100,
+  });
+  // A caller with exactly these grants (no role): the press permission and Inventory.Beneficiaries.View unless told not to.
+  const caller = async (label, perms) => {
+    const u = await newUser(admin, label, []);
+    for (const p of perms) await grantPermission(admin, u, p);
+    return userToken(admin, u);
+  };
+  const n2 = await makeFamily('تنفيذ', [['ابن', 'Son', 'Male']]);
+
+  await s.proof('27', '«تنفيذ» issue: one call creates and submits the issue, stock moves, the need is Completed, no Draft is left', async () => {
+    const item = await f.product('NWF27');
+    await f.receipt(f.ids.main, [[item, 6, 10]]);
+    const need = await issueNeed(n2.id, item, { quantity: 4 });
+    const before = free(item, f.ids.main);
+    const r = await press('issue', [need.id]);
+    eq(`${r.made.length} ${r.refused.length}`, '1 0', 'one document, nothing refused');
+    const doc = r.made[0];
+    eq(`${doc.docType} ${doc.status} ${doc.needIds.join()}`, `StockIssue Submitted ${need.id}`, 'a submitted stock issue for the need');
+    eq(sql1(`select l."NeedId" || ' ' || l."Qty"::numeric(18,0) from inv."StockDocumentItems" l where l."DocumentId"='${doc.id}'`), `${need.id} 4`, 'its line names the need');
+    eq(`${before} -> ${free(item, f.ids.main)}`, '6.000 -> 2.000', 'stock left the warehouse');
+    await becomes(need.id, 2, 'the need Completed by NeedDocumentCompleted');
+    eq(status(need.id), `2 | ${doc.number} | ∅`, 'Completed by the issue');
+    eq(sql1(`select count(*) from inv."StockDocuments" d join inv."StockDocumentItems" l on l."DocumentId"=d."Id" where l."NeedId"='${need.id}' and d."Status"=1`), '0', 'no Draft is left behind');
+    eq(sql1(`select count(*) from shared.audit_logs where entity_name='StockDocument' and entity_id='${doc.id}'`) !== '0', true, 'the document has its audit row');
+  });
+
+  await s.proof('28', 'one issue per (family, warehouse) for many needs; a need short in its own warehouse splits over the others, fullest first', async () => {
+    const item = await f.product('NWF28');
+    await f.receipt(f.ids.main, [[item, 5, 10]]);
+    await f.receipt(f.ids.store, [[item, 7, 10]]);
+    const fam2 = await makeFamily('تنفيذ ثانية');
+    const a = await issueNeed(n2.id, item, { quantity: 1, warehouseId: f.ids.main });
+    const b = await issueNeed(n2.id, item, { quantity: 2, warehouseId: f.ids.main });
+    const c = await issueNeed(fam2.id, item, { quantity: 1, warehouseId: f.ids.main });
+    const r = await press('issue', [a.id, b.id, c.id]);
+    eq(r.made.length, 2, 'two issues: one per family');
+    const own = r.made.find((d) => d.needIds.includes(a.id));
+    eq(`${own.needIds.length} ${own.needIds.includes(b.id)}`, '2 true', 'the two needs of one family share an issue');
+    const big = await issueNeed(n2.id, item, { quantity: 6, warehouseId: f.ids.main }); // main has 1 left, the store 7
+    const split = await press('issue', [big.id]);
+    eq(split.made.length, 2, 'split into two issues (one per warehouse)');
+    const lines = sql(`select d."SourceWarehouseId" || ' ' || l."Qty"::numeric(18,0) from inv."StockDocumentItems" l join inv."StockDocuments" d on d."Id"=l."DocumentId" where l."NeedId"='${big.id}' order by l."Qty"`).split('\n');
+    eq(lines.join(' | '), `${f.ids.main} 1 | ${f.ids.store} 5`, 'its own warehouse first, the rest from the other');
+    await becomes(big.id, 2, 'the split need Completed');
+  });
+
+  await s.proof('29', '«غير متاح» and «بيانات ناقصة» are refused per need (extensions.free, the missing fields); a valid need in the same call still runs', async () => {
+    const item = await f.product('NWF29');
+    await f.receipt(f.ids.main, [[item, 3, 10]]);
+    const short = await issueNeed(n2.id, item, { quantity: 9 });
+    const incomplete = await issueNeed(n2.id, empty); // no warehouse: «بيانات ناقصة»
+    const fine = await issueNeed(n2.id, item, { quantity: 1 });
+    const r = await press('issue', [short.id, incomplete.id, fine.id]);
+    const by = (id) => r.refused.find((x) => x.needId === id);
+    eq(`${by(short.id)?.code} ${by(short.id)?.extensions?.free}`, 'Need.NotAvailable 3', 'not enough: Need.NotAvailable, free = 3');
+    ok(by(short.id).detail.includes('(3)'), `Arabic detail names the free quantity: ${by(short.id).detail}`);
+    eq(by(incomplete.id)?.code, 'Need.Incomplete', 'incomplete: Need.Incomplete');
+    ok(by(incomplete.id).detail.includes(sql1(`select "Number" from ben."Needs" where "Id"='${incomplete.id}'`)), 'the detail names the need');
+    eq(`${r.made.length} ${r.made[0]?.needIds.join()}`, `1 ${fine.id}`, 'the valid need made its issue');
+    eq(`${needStatus(short.id)} ${needStatus(incomplete.id)}`, '1 1', 'the refused needs stay Draft');
+    ok((await tagsOf(short.id)).includes('Unavailable'), 'the short need reads «غير متاح»');
+  });
+
+  await s.proof('30', 'stock taken by another Draft issue first: nothing is created and the need stays Draft', async () => {
+    const item = await f.product('NWF30');
+    await f.receipt(f.ids.main, [[item, 3, 10]]);
+    const need = await issueNeed(n2.id, item, { quantity: 3 });
+    ok((await tagsOf(need.id)).includes('Available'), 'available before');
+    await f.familyIssue(n2.id, [[item, 1]], { submit: false }); // a hand-made Draft issue holds 1 (free = actual − Draft issues)
+    const r = await press('issue', [need.id]);
+    eq(`${r.made.length} ${r.refused[0]?.code} ${r.refused[0]?.extensions?.free}`, '0 Need.NotAvailable 2', 'refused with free = 2');
+    eq(sql1(`select count(*) from inv."StockDocumentItems" where "NeedId"='${need.id}'`), '0', 'no document line was created');
+    eq(needStatus(need.id), '1', 'still Draft');
+  });
+
+  await s.proof('31', 'without StockEntries.Submit the press makes a Draft («بانتظار الإكمال»); a Submit user finishes it in Inventory → Completed (D16, D24)', async () => {
+    const item = await f.product('NWF31');
+    await f.receipt(f.ids.main, [[item, 4, 10]]);
+    const need = await issueNeed(n2.id, item, { quantity: 2 });
+    const creator = await caller('nwfcreate', ['Inventory.StockEntries.Create', 'Inventory.StockEntries.View', 'Inventory.Beneficiaries.View']);
+    const r = await press('issue', [need.id], creator);
+    eq(`${r.made[0]?.status}`, 'Draft', 'a Draft issue');
+    const tags = await tagsOf(need.id);
+    ok(tags.includes('AwaitingCompletion') && !tags.includes('Available'), `«بانتظار الإكمال», not «متاح» [${tags}]`);
+    const again = await press('issue', [need.id]);
+    eq(again.refused[0]?.code, 'Need.HasLiveDocument', 'a second press is refused while the Draft waits');
+    ok(again.refused[0].detail.includes(r.made[0].number), 'naming the Draft');
+    await api('POST', `/api/inventory/stock-issues/${r.made[0].id}/submit`, admin, {});
+    await becomes(need.id, 2, 'Completed once Inventory submits the Draft');
+    eq(status(need.id), `2 | ${r.made[0].number} | ∅`, 'by that issue');
+
+    const noView = await caller('nwfnoview', ['Inventory.StockEntries.Create']);
+    await expectError('POST', '/api/inventory/stock-issues/from-needs', noView, { needIds: [need.id] }, 403, 'Need.ViewRequired');
+    await expectError('POST', '/api/inventory/stock-issues/from-needs', f.tokens.hr, { needIds: [need.id] }, 403, null);
+  });
+
+  await s.proof('32', 'with Inventory.RequireDistributionProof on, the press makes a Draft (O2)', async () => {
+    const item = await f.product('NWF32');
+    await f.receipt(f.ids.main, [[item, 2, 10]]);
+    const need = await issueNeed(n2.id, item, { quantity: 1 });
+    const was = sql1(`select coalesce((select "Value" from inv."Settings" where "Key"='Inventory.RequireDistributionProof'), 'false')`);
+    await setSetting('Inventory.RequireDistributionProof', 'true');
+    try {
+      const r = await press('issue', [need.id]);
+      eq(r.made[0]?.status, 'Draft', 'Draft, awaiting the proof');
+      ok((await tagsOf(need.id)).includes('AwaitingCompletion'), '«بانتظار الإكمال»');
+    } finally {
+      await setSetting('Inventory.RequireDistributionProof', was);
+    }
+  });
+
+  await s.proof('33', 'cancelling the submitted issue reverses the need («معكوس»)', async () => {
+    const item = await f.product('NWF33');
+    await f.receipt(f.ids.main, [[item, 2, 10]]);
+    const need = await issueNeed(n2.id, item, { quantity: 2 });
+    const r = await press('issue', [need.id]);
+    await becomes(need.id, 2, 'Completed');
+    await f.cancelEntry(r.made[0].id);
+    await becomes(need.id, 4, 'Reversed by NeedDocumentReversed');
+    eq(free(item, f.ids.main), '2.000', 'the stock came back');
+  });
+
+  await s.proof('34', 'two identical presses at once: one makes the issue, the other is refused; one document, zero 40P01', async () => {
+    const item = await f.product('NWF34');
+    await f.receipt(f.ids.main, [[item, 10, 10]]);
+    const needs = [await issueNeed(n2.id, item, { quantity: 1 }), await issueNeed(n2.id, item, { quantity: 1 })].map((n) => n.id);
+    const deadlocks = () => Number(sql1(`select deadlocks from pg_stat_database where datname = current_database()`));
+    const d0 = deadlocks();
+    const both = await Promise.all([1, 2, 3].map(() => attempt('POST', '/api/inventory/stock-issues/from-needs', admin, { needIds: needs })));
+    log(`nwf 34: ${both.map((b) => `${b.status} made ${b.data?.made?.length} refused ${b.data?.refused?.map((x) => x.code)}`).join(' / ')}`);
+    ok(both.every((b) => b.status === 200), 'every press answers 200');
+    eq(both.filter((b) => b.data.made.length === 1).length, 1, 'exactly one press made a document');
+    ok(both.filter((b) => b.data.made.length === 0).every((b) => b.data.refused.length === 2
+      && b.data.refused.every((x) => ['Need.HasLiveDocument', 'Need.NotDraft'].includes(x.code))), 'the others refused both needs');
+    eq(sql1(`select count(distinct "DocumentId") from inv."StockDocumentItems" where "NeedId" in ('${needs.join("','")}')`), '1', 'one document in the database');
+    eq(deadlocks() - d0, 0, 'zero deadlocks (40P01)');
+  });
+
+  await s.proof('35', '«تنفيذ» lending: handed over in the press → Completed; a partial return reads «مرتجع جزئيًا»; the full return → «مُعاد»', async () => {
+    await registerUnits(lendable, 3);
+    const one = await create(n2.id, { categoryId: leaf.appliances, itemId: lendable, quantity: 1 });
+    const r = await press('lend', [one.id]);
+    eq(`${r.made[0]?.docType} ${r.made[0]?.status}`, 'Lending Active', 'an active lending');
+    eq(sql1(`select "NeedId" from inv."Lendings" where "Id"='${r.made[0].id}'`), one.id, 'the lending names the need');
+    await becomes(one.id, 2, 'Completed by LendingHandedOver');
+    const two = await create(n2.id, { categoryId: leaf.appliances, itemId: lendable, quantity: 2 });
+    const r2 = await press('lend', [two.id]);
+    await becomes(two.id, 2, 'the two-unit need Completed');
+    const items = (await lendingDetail(r2.made[0].id)).items;
+    eq(items.length, 2, 'two units handed over');
+    await returnItems(r2.made[0].id, [items[0]]);
+    ok((await tagsOf(two.id)).includes('PartlyReturned'), '«مرتجع جزئيًا» after one of two');
+    eq(needStatus(two.id), '2', 'still Completed');
+    await returnItems(r2.made[0].id, [items[1]]);
+    await becomes(two.id, 5, 'Returned once every unit is back');
+    const again = await press('lend', [one.id]);
+    eq(again.refused[0]?.code, 'Need.NotDraft', 'a Completed need is not lent twice');
+  });
+
+  await s.proof('36', '«شراء»: one Draft PO per warehouse for the summed missing quantity (O1 default main warehouse), need rows written; after the receipt the need reads «متاح»', async () => {
+    const item = await f.product('NWF36');
+    await f.receipt(f.ids.main, [[item, 2, 10]]);
+    const x = await issueNeed(n2.id, item, { quantity: 3, warehouseId: f.ids.main });
+    const y = await issueNeed(n2.id, item, { quantity: 4, warehouseId: f.ids.main });
+    const noWh = await issueNeed(n2.id, empty, { quantity: 2 }); // no stock anywhere: warehouse empty → O1
+    const r = await press('buy', [x.id, y.id, noWh.id]);
+    const o1Default = sql1(`select "Id" from inv."Warehouses" where "IsActive" and not "IsKitchenStore" and "WarehouseType"=1 order by "Code", "Id" limit 1`);
+    eq(r.made.length, o1Default === f.ids.main ? 1 : 2, 'one PO per warehouse');
+    const po = r.made.find((d) => d.needIds.includes(x.id));
+    eq(`${po.docType} ${po.status}`, 'PurchaseOrder Draft', 'a Draft PO');
+    eq(sql1(`select "Source" || ' ' || "SupplierId" from inv."PurchaseOrders" where "Id"='${po.id}'`), '7 019ad5c0-0000-7000-8000-00000000a551', 'source Needs, supplier «الجمعية»');
+    // missing = 3 + 4 − 2 free = 5, given out by need number: x (older) gets 3 − 2 = 1, y gets 4
+    eq(sql(`select pn."NeedId" || ' ' || pn."Quantity"::numeric(18,0) from inv."PurchaseOrderNeeds" pn join inv."PurchaseOrderLines" l on l."Id"=pn."PurchaseOrderLineId" where l."PurchaseOrderId"='${po.id}' and l."ItemId"='${item}' order by pn."Quantity"`).split('\n').join(' | '),
+      `${x.id} 1 | ${y.id} 4`, 'need rows: the missing quantity per need');
+    eq(sql1(`select "Quantity"::numeric(18,0) from inv."PurchaseOrderLines" where "PurchaseOrderId"='${po.id}' and "ItemId"='${item}'`), '5', 'one line for the summed missing quantity');
+    const o1 = r.made.find((d) => d.needIds.includes(noWh.id));
+    eq(sql1(`select "WarehouseId" from inv."PurchaseOrders" where "Id"='${o1.id}'`), o1Default, 'the need with no warehouse is bought into the default main warehouse (O1: active, not a kitchen store, first by code)');
+    eq(sql1(`select "WarehouseId" is null from ben."Needs" where "Id"='${noWh.id}'`), 't', 'its own warehouse stays empty');
+    ok((await tagsOf(x.id)).includes('Buying'), '«قيد الشراء»');
+    const twice = await press('buy', [x.id]);
+    eq(twice.refused[0]?.code, 'Need.OnOpenOrder', 'a need already on an open PO is refused');
+    const line = sql1(`select "Id" from inv."PurchaseOrderLines" where "PurchaseOrderId"='${po.id}' and "ItemId"='${item}'`);
+    await expectError('DELETE', `/api/inventory/purchase-orders/lines/${line}`, admin, undefined, 409, 'PurchaseOrder.LineHasNeeds');
+    await api('PUT', `/api/inventory/purchase-orders/${po.id}/send`, admin, undefined, [204]);
+    await f.receipt(f.ids.main, [[item, 5, 10]], { purchaseOrderId: po.id, supplierId: '019ad5c0-0000-7000-8000-00000000a551' });
+    const tags = await tagsOf(x.id);
+    ok(tags.includes('Available') && !tags.includes('Buying'), `«متاح» after the receipt [${tags}]`);
+  });
+
+  await s.proof('37', 'delete of a linked need → Need.InUse naming the document (N1 proof 5, other half)', async () => {
+    const item = await f.product('NWF37');
+    await f.receipt(f.ids.main, [[item, 1, 10]]);
+    const need = await issueNeed(n2.id, item, { quantity: 1 });
+    const r = await press('issue', [need.id]);
+    const e = await expectError('DELETE', `/api/needs/${need.id}`, admin, undefined, 409, 'Need.InUse');
+    ok(e.detail.includes(r.made[0].number), `names ${r.made[0].number}: ${e.detail}`);
+  });
+
+  await s.proof('38', 'a health-hidden need is refused as Need.NotFound with no number on every press; the caller learns nothing', async () => {
+    const item = await f.product('NWF38');
+    await f.receipt(f.ids.main, [[item, 2, 10]]);
+    const med = await create(n2.id, { categoryId: leaf.medical, beneficiaryId: n2.head.id, itemId: item, quantity: 1 });
+    const random = sql1('select gen_random_uuid()');
+    for (const kind of ['issue', 'lend', 'buy']) {
+      const r = await press(kind, [med.id, random], sk);
+      eq(r.made.length, 0, `${kind}: nothing made`);
+      const hidden = r.refused.find((x) => x.needId === med.id);
+      const unknown = r.refused.find((x) => x.needId === random);
+      eq(`${hidden?.code} ${hidden?.number} | ${unknown?.code} ${unknown?.number}`, 'Need.NotFound null | Need.NotFound null', `${kind}: hidden = unknown`);
+      eq(hidden.detail, unknown.detail, `${kind}: the same text`);
+    }
+    eq(needStatus(med.id), '1', 'untouched');
+    const r = await press('issue', [med.id]); // with Health
+    eq(r.made.length, 1, 'with Members.Health the press runs');
+    const notes = sql1(`select coalesce("Notes", '∅') from inv."StockDocuments" where "Id"='${r.made[0].id}'`);
+    ok(!notes.includes(sql1(`select "Number" from ben."Needs" where "Id"='${med.id}'`)), `the issue's notes never name the medical need (${notes})`);
+  });
+
+  await s.proof('39', 'input bars: 201 needIds → 400 (Arabic), duplicates → 400; a kitchen store or an inactive warehouse is never used (O3)', async () => {
+    const many = Array.from({ length: 201 }, () => sql1('select gen_random_uuid()'));
+    const e = await expectError('POST', '/api/inventory/stock-issues/from-needs', admin, { needIds: many }, 400, null);
+    ok(JSON.stringify(e).includes('مئتا احتياج'), 'the Arabic message');
+    await expectError('POST', '/api/inventory/lendings/from-needs', admin, { needIds: [many[0], many[0]] }, 400, null);
+    await expectError('POST', '/api/inventory/purchase-orders/from-needs', admin, { needIds: [] }, 400, null);
+    const item = await f.product('NWF39');
+    const kitchenStore = sql1(`select "Id" from inv."Warehouses" where "IsActive" and "IsKitchenStore" order by "Code" limit 1`);
+    if (kitchenStore) await f.receipt(kitchenStore, [[item, 9, 10]]).catch((e) => log(`nwf 39: no kitchen-store receipt (${e.message})`));
+    const inactive = (await api('POST', '/api/inventory/warehouses', admin, { code: `KPR-NWF-OFF-${tag}`, nameAr: `KPROOF-NWF موقوف ${tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF' })).id;
+    await f.receipt(inactive, [[item, 9, 10]]);
+    sql(`update inv."Warehouses" set "IsActive" = false where "Id"='${inactive}'`);
+    const need = await issueNeed(n2.id, item, { quantity: 1, warehouseId: f.ids.main });
+    const r = await press('issue', [need.id]);
+    eq(`${r.made.length} ${r.refused[0]?.code} ${r.refused[0]?.extensions?.free}`, '0 Need.NotAvailable 0', `stock only in ${kitchenStore ? 'a kitchen store and ' : ''}an inactive warehouse counts as none`);
+    const supply = await api('GET', `/api/inventory/needs/supply?itemIds=${item}`, admin);
+    eq(`${supply[0].freeQty} ${supply[0].warehouses.length}`, '0 0', 'the supply read agrees (D7: family warehouses only)');
+  });
+
+  await s.proof('40', 'a death keeps a need with a live Draft document; a move is refused (Family.HasOpenNeedDocuments), a merge too; /needs/supply agrees with psql', async () => {
+    const item = await f.product('NWF40');
+    await f.receipt(f.ids.main, [[item, 5, 10]]);
+    await f.receipt(f.ids.store, [[item, 2, 10]]);
+    const fam = await makeFamily('وفاة ودمج', [['ابن', 'Son', 'Male']]);
+    const son = fam.by('Son');
+    const personal = await create(fam.id, { categoryId: leaf.medical, beneficiaryId: son.id, itemId: item, quantity: 1 });
+    const creator = await caller('nwfdraft', ['Inventory.StockEntries.Create', 'Inventory.StockEntries.View', 'Inventory.Beneficiaries.View', 'Inventory.Beneficiaries.Members.Health']);
+    const r = await press('issue', [personal.id], creator);
+    eq(r.made[0]?.status, 'Draft', 'a Draft issue for the son\'s need');
+    await api('POST', `/api/families/${fam.id}/beneficiaries/${son.id}/status`, admin, { status: 'Deceased', date: null, reason: 'KPROOF وفاة' }, [204]);
+    eq(needStatus(personal.id), '1', 'the death kept the need with a live Draft (not cancelled «وفاة»)');
+    // A merge: the older blocker (Family.MergePendingDocuments) already refuses any Draft Inventory document of the family,
+    // and it runs first; the need check stands behind it.
+    const into = await makeFamily('هدف الدمج');
+    const merge = await attempt('POST', `/api/families/${fam.id}/merge`, admin, {
+      intoFamilyId: into.id, relations: [{ beneficiaryId: fam.head.id, relation: 'Brother' }], reasonKind: 'Other', reasonText: 'KPROOF-NWF دمج',
+    });
+    log(`nwf 40: merge ${merge.status} ${merge.code}: ${merge.data?.detail}`);
+    ok(merge.status === 409 && ['Family.MergePendingDocuments', 'Family.HasOpenNeedDocuments'].includes(merge.code), 'the merge is refused');
+    // A move of a person whose need has a live Draft: Family.HasOpenNeedDocuments names the person.
+    const mover = await makeFamily('نقل بمسودة', [['ابن', 'Son', 'Male']]);
+    const moving = mover.by('Son');
+    const held = await create(mover.id, { categoryId: leaf.medical, beneficiaryId: moving.id, itemId: item, quantity: 1 });
+    eq((await press('issue', [held.id], creator)).made[0]?.status, 'Draft', 'a Draft issue for the moving son\'s need');
+    const move = await attempt('POST', `/api/families/${mover.id}/members/move`, admin, {
+      beneficiaryIds: [moving.id], target: { existingFamilyId: null, newFamily: { nameAr: `KPROOF-NWF بمسودة ${tag}`, caseTypeIds: [caseType], headMemberId: moving.id } },
+      relations: [], sourceNewHeadId: null, sourceRelations: null, reasonKind: 'Marriage', reasonText: 'KPROOF-NWF نقل' });
+    log(`nwf 40: move ${move.status} ${move.code}: ${move.data?.detail}`);
+    eq(`${move.status} ${move.code}`, '409 Family.HasOpenNeedDocuments', 'the move is refused for the open need document');
+    ok(move.data.detail.includes(moving.fullNameAr), 'naming the person');
+    eq(sql1(`select "FamilyId" from ben."Needs" where "Id"='${held.id}'`), mover.id, 'the need did not move');
+
+    const supply = await api('GET', `/api/inventory/needs/supply?itemIds=${item}&itemIds=${stocked}`, admin);
+    const row = supply.find((x) => x.itemId === item);
+    const psqlFree = sql1(`select (coalesce(sum(b."ActualQty"), 0) - coalesce((select sum(l."Qty") from inv."StockDocumentItems" l join inv."StockDocuments" d on d."Id"=l."DocumentId" where l."ItemId"='${item}' and d."Status"=1 and d."DocType"=3), 0))::numeric(18,3)
+      from inv."StockBalances" b join inv."Warehouses" w on w."Id"=b."WarehouseId" where b."ItemId"='${item}' and w."IsActive" and not w."IsKitchenStore"`);
+    log(`nwf 40: supply ${JSON.stringify(row)}; psql free ${psqlFree}`);
+    eq(Number(row.freeQty).toFixed(3), psqlFree, '/needs/supply free = psql (actual − Draft issues, family warehouses)');
+    eq(row.warehouses.length, 2, 'per warehouse');
+    await expectError('GET', `/api/inventory/needs/supply?itemIds=${item}`, f.tokens.hr, undefined, 403, null);
+    const t = timings.filter((x) => x.docs > 0).map((x) => x.ms / x.docs);
+    log(`nwf timings: ${timings.length} presses, per document max ${Math.max(...t).toFixed(0)} ms, median ${t.sort((p, q) => p - q)[Math.floor(t.length / 2)].toFixed(0)} ms`);
   });
   return s.results;
 }

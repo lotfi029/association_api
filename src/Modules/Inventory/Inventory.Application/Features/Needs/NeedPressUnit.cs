@@ -39,6 +39,10 @@ internal sealed class NeedPressUnitHandler(
 {
     private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
 
+    /// <summary>The ready needs a caller without Members.Health could not read (health-sensitive): their numbers stay out of
+    /// every text an Inventory reader sees (the notes), and a lending for one hides its purpose (D15).</summary>
+    private HashSet<Guid> sensitive = [];
+
     public async Task<Result<NeedPressResult>> HandleAsync(NeedPressUnitCommand unit, CancellationToken ct = default)
     {
         bool health = NeedPress.CanSeeHealth(user);
@@ -77,10 +81,16 @@ internal sealed class NeedPressUnitHandler(
         }
 
         ready = [.. ready.OrderBy(n => n.Number, StringComparer.Ordinal)];
+        if (health)
+        {
+            HashSet<Guid> plain = [.. (await directory.GetAsync([.. ready.Select(n => n.Id)], includeSensitive: false, ct)).Select(n => n.Id)];
+            sensitive = [.. ready.Where(n => !plain.Contains(n.Id)).Select(n => n.Id)];
+        }
+
         return unit.Kind switch
         {
             NeedPressKinds.Issue => await IssueAsync(ready, refused, ct),
-            NeedPressKinds.Lending => await LendAsync(ready[0], health, refused, ct),
+            NeedPressKinds.Lending => await LendAsync(ready[0], refused, ct),
             _ => await BuyAsync(unit.WarehouseId ?? Guid.Empty, ready, refused, ct),
         };
     }
@@ -136,9 +146,15 @@ internal sealed class NeedPressUnitHandler(
 
     private static NeedPressResult Made(List<NeedPressDocument> made, List<NeedPressRefusal> refused) => new(made, refused);
 
-    private static string NotesFor(IEnumerable<NeedRef> needs)
+    private string? NotesFor(IEnumerable<NeedRef> needs)
     {
-        string text = $"من الاحتياجات: {string.Join("، ", needs.Select(n => n.Number))}";
+        string[] numbers = [.. needs.Where(n => !sensitive.Contains(n.Id)).Select(n => n.Number)];
+        if (numbers.Length == 0)
+        {
+            return null;
+        }
+
+        string text = $"من الاحتياجات: {string.Join("، ", numbers)}";
         return text.Length <= 480 ? text : text[..479] + "…";
     }
 
@@ -256,7 +272,7 @@ internal sealed class NeedPressUnitHandler(
     /// <summary>«تنفيذ» of one lending need: O3 - the need's own warehouse if it has enough free units, else the first writable
     /// main warehouse (by code) that has them all; units picked oldest first; handed over in the press unless the pledge
     /// setting is on (O2: then a Draft lending).</summary>
-    private async Task<Result<NeedPressResult>> LendAsync(NeedRef need, bool health, List<NeedPressRefusal> refused, CancellationToken ct)
+    private async Task<Result<NeedPressResult>> LendAsync(NeedRef need, List<NeedPressRefusal> refused, CancellationToken ct)
     {
         List<NeedWarehouse> writable = await NeedPressWarehouses.WritableAsync(db, warehouses, ct);
         Guid[] writableIds = [.. writable.Select(w => w.Id)];
@@ -292,8 +308,8 @@ internal sealed class NeedPressUnitHandler(
             return Made([], refused);
         }
 
-        // D15: a lending for a health need hides its purpose and pledge - the need is sensitive when it is absent without Health.
-        bool sensitive = health && (await directory.GetAsync([need.Id], includeSensitive: false, ct)).Count == 0;
+        // D15: a lending for a health need hides its purpose and pledge (the need is absent from a read without Health).
+        bool purposeHidden = sensitive.Contains(need.Id);
         DateOnly today = s.Today;
         bool fixedPeriod = need.PeriodType == nameof(LendingPeriodType.Fixed);
         DateOnly? expected = null;
@@ -307,7 +323,7 @@ internal sealed class NeedPressUnitHandler(
         var employeeId = Guid.Parse(user.UserId!);
         string number = await DocumentNumbering.NextAsync(db, "lnd_seq", "LND", 6, ct);
         Result<LendingEntity> created = LendingEntity.ForNeed(
-            need.Id, sensitive, number, need.FamilyId, need.BeneficiaryId, warehouseId, $"تنفيذ الاحتياج {need.Number}",
+            need.Id, purposeHidden, number, need.FamilyId, need.BeneficiaryId, warehouseId, $"تنفيذ الاحتياج {need.Number}",
             fixedPeriod ? LendingPeriodType.Fixed : LendingPeriodType.Open, today, expected, need.ReceiverName!, need.ReceiverNationalId,
             need.ReceiverPhone, employeeId);
         if (created.IsFailure)
