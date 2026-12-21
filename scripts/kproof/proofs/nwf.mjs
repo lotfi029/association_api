@@ -1273,9 +1273,13 @@ export default async function nwf(f) {
     const band = await board('/api/needs/became-available?page=0&pageSize=500');
     eq(band.status, 200, 'the band answers');
     eq(band.total, (await facets()).available, 'the badge = facets.available');
-    ok(band.data.every((n) => n.status === 'Draft' && n.kind !== 'Finance' && n.tags.includes('Available')), 'every row is a Draft inventory need tagged «متاح»');
-    ok(band.data.some((n) => n.id === b4.normal.id), 'the stocked need is in the band');
-    ok(!band.data.some((n) => n.id === b4.awaiting.id), 'a need with a Draft document is not');
+    // The band holds every family's needs (the perf seed alone gives thousands): read it whole, 500 a page.
+    const all = [...band.data];
+    for (let p = 1; p * 500 < band.total; p++) all.push(...(await board(`/api/needs/became-available?page=${p}&pageSize=500`)).data);
+    eq(all.length, band.total, 'the pages hold the whole band');
+    ok(all.every((n) => n.status === 'Draft' && n.kind !== 'Finance' && n.tags.includes('Available')), 'every row is a Draft inventory need tagged «متاح»');
+    ok(all.some((n) => n.id === b4.normal.id), 'the stocked need is in the band');
+    ok(!all.some((n) => n.id === b4.awaiting.id), 'a need with a Draft document is not');
     eq(ids4(band.data), psqlIds(`"Id" in (${band.data.map((n) => `'${n.id}'`).join(',') || 'null'})`), 'in the board order');
     await press('issue', [b4.normal.id]);
     const after = await board('/api/needs/became-available');
