@@ -34,3 +34,7 @@ public sealed record NeedPressUnitCommand(string Kind, IReadOnlyList<Guid> NeedI
 /// <summary>GET /api/inventory/needs/supply: free quantity per item per warehouse and free lendable units per item (D7:
 /// every warehouse that can issue to a family - active, not a kitchen store).</summary>
 public sealed record GetNeedSupplyQuery(IReadOnlyList<Guid> ItemIds) : IQuery<IReadOnlyList<NeedItemSupply>>;
+
+/// <summary>NWF N3/N5 (05 chips): a need a document was made from. A health-sensitive need read without Members.Health has
+/// <see cref="Hidden"/> true, no id and no number («احتياج محجوب»).</summary>
+public sealed record DocumentNeedChip(Guid? Id, string? Number, bool Hidden);

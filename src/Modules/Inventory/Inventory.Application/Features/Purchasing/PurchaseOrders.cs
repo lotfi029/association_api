@@ -142,7 +142,8 @@ internal sealed class GetPurchaseOrdersHandler(
 }
 
 internal sealed class GetPurchaseOrderHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers, ICurrentUser currentUser, IKitchenWarehouseReader kitchenWarehouses)
+    InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers, ICurrentUser currentUser, IKitchenWarehouseReader kitchenWarehouses,
+    Beneficiaries.Contracts.Needs.INeedDirectory needs)
     : IQueryHandler<GetPurchaseOrderQuery, PurchaseOrderDetail>
 {
     public async Task<Result<PurchaseOrderDetail>> HandleAsync(GetPurchaseOrderQuery query, CancellationToken ct = default)
@@ -176,8 +177,15 @@ internal sealed class GetPurchaseOrderHandler(
             order.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, order.Source.ToString(), order.Status.ToString(),
             order.Notes, order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines, warehouse.IsKitchenStore, order.KitchenLineId,
             order.KitchenLineId is null ? null : order.ExternalRefNumber, order.RequestedDeliveryDate, order.SentByEmployeeId,
-            order.IsKitchenRaised));
+            order.IsKitchenRaised,
+            await Needs.NeedChips.ForAsync(needs, currentUser, await NeedIdsAsync(order.Id, ct), ct)));
     }
+
+    /// <summary>NWF N3/N5: the needs the order's lines buy for (history rows), for the «لاحتياجات: n» chip.</summary>
+    private async Task<List<Guid?>> NeedIdsAsync(Guid orderId, CancellationToken ct) =>
+        await db.PurchaseOrderNeeds.AsNoTracking()
+            .Join(db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == orderId), n => n.PurchaseOrderLineId, l => l.Id, (n, l) => (Guid?)n.NeedId)
+            .ToListAsync(ct);
 }
 
 internal sealed class CreatePurchaseOrderValidator : AbstractValidator<CreatePurchaseOrderCommand>

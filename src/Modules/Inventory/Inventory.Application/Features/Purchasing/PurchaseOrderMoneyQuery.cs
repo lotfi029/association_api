@@ -18,12 +18,12 @@ namespace Inventory.Application.Features.Purchasing;
 /// scope and kitchen rules, 404 otherwise); the documents and the fund come from Finance's <see cref="IPurchaseOrderMoneyReader"/>.</summary>
 internal sealed class GetPurchaseOrderMoneyHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers, ICurrentUser currentUser,
-    IKitchenWarehouseReader kitchenWarehouses, IPurchaseOrderMoneyReader money)
+    IKitchenWarehouseReader kitchenWarehouses, IPurchaseOrderMoneyReader money, Beneficiaries.Contracts.Needs.INeedDirectory needs)
     : IQueryHandler<GetPurchaseOrderMoneyQuery, PurchaseOrderMoney>
 {
     public async Task<Result<PurchaseOrderMoney>> HandleAsync(GetPurchaseOrderMoneyQuery query, CancellationToken ct = default)
     {
-        Result<PurchaseOrderDetail> detail = await new GetPurchaseOrderHandler(db, warehouseContext, suppliers, currentUser, kitchenWarehouses)
+        Result<PurchaseOrderDetail> detail = await new GetPurchaseOrderHandler(db, warehouseContext, suppliers, currentUser, kitchenWarehouses, needs)
             .HandleAsync(new GetPurchaseOrderQuery(query.Id), ct);
         if (detail.IsFailure)
         {

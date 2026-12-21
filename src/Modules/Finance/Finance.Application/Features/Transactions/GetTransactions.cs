@@ -1,4 +1,5 @@
 ﻿using Beneficiaries.Contracts;
+using Beneficiaries.Contracts.Needs;
 using BuildingBlocks;
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Messaging;
@@ -102,7 +103,7 @@ internal sealed class GetTransactionsHandler(
 /// each). Out of scope → 404.</summary>
 internal sealed class GetTransactionHandler(
     FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries,
-    IEmployeeDirectory employees) : IQueryHandler<GetTransactionQuery, TransactionDetail>
+    IEmployeeDirectory employees, INeedDirectory needs, ICurrentUser user) : IQueryHandler<GetTransactionQuery, TransactionDetail>
 {
     public async Task<Result<TransactionDetail>> HandleAsync(GetTransactionQuery query, CancellationToken ct = default)
     {
@@ -146,7 +147,25 @@ internal sealed class GetTransactionHandler(
             t.LoanId, loan?.Number, loan?.BorrowerName, t.SettlesEntryId, t.PayrollPostingId,
             // INT: the module that owns this document's amount and fund («Sponsorship» / «KitchenCost»), null when Finance does.
             t.IsSponsorshipDocument ? "Sponsorship" : t.IsKitchenCost ? "KitchenCost" : null,
-            await TransactionParties.LinesAsync(db, fundContext, beneficiaries, suppliers, t.Id, ct)));
+            await TransactionParties.LinesAsync(db, fundContext, beneficiaries, suppliers, t.Id, ct),
+            await NeedChipsAsync(t.Id, ct)));
+    }
+
+    /// <summary>NWF N3 (05): the needs this expense pays for, as chips. A need the caller can't read (health-sensitive without
+    /// Members.Health) is a hidden chip with no id and no number; one call each to Finance and the need directory.</summary>
+    private async Task<IReadOnlyList<TransactionNeedChip>> NeedChipsAsync(Guid transactionId, CancellationToken ct)
+    {
+        List<Guid> ids = await db.TransactionNeeds.AsNoTracking().Where(n => n.TransactionId == transactionId)
+            .OrderBy(n => n.NeedId).Select(n => n.NeedId).ToListAsync(ct);
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var visible = (await needs.GetAsync(ids, user.HasPermission(BeneficiariesPermissions.Members.Health), ct))
+            .ToDictionary(n => n.Id, n => n.Number);
+        return [.. ids.Where(visible.ContainsKey).Select(id => new TransactionNeedChip(id, visible[id], false)).OrderBy(c => c.Number, StringComparer.Ordinal)
+            .Concat(ids.Where(id => !visible.ContainsKey(id)).Select(_ => new TransactionNeedChip(null, null, true)))];
     }
 }
 

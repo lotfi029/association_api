@@ -152,7 +152,8 @@ internal sealed class GetLendingsHandler(
 }
 
 internal sealed class GetLendingHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider, ICurrentUser currentUser)
+    InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider, ICurrentUser currentUser,
+    Beneficiaries.Contracts.Needs.INeedDirectory needs)
     : IQueryHandler<GetLendingQuery, LendingDetail>
 {
     public async Task<Result<LendingDetail>> HandleAsync(GetLendingQuery q, CancellationToken ct = default)
@@ -187,7 +188,8 @@ internal sealed class GetLendingHandler(
         return Result.Success(new LendingDetail(
             summary, lending.ReceiverNationalId, hidden ? null : lending.PledgeAttachmentId, // RVF: hidden with the pledge
             lending.CreatedByEmployeeId, lending.HandedOverByEmployeeId,
-            lending.CancelReason, lending.Notes, lending.MergedFromFamilyId, items, changes, returns, attachments));
+            lending.CancelReason, lending.Notes, lending.MergedFromFamilyId, items, changes, returns, attachments,
+            await Needs.NeedChips.ForAsync(needs, currentUser, [lending.NeedId], ct)));
     }
 }
 
