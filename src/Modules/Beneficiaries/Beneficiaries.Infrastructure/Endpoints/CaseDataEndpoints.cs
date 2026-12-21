@@ -79,6 +79,21 @@ internal sealed class CaseDataEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
 
+        // D28: «تعليم كمكتمل» / «إعادة فتح» on one expense line.
+        families.MapPost("/{id:guid}/expenses/{lineId:guid}/complete", async (
+            Guid id, Guid lineId, ICommandHandler<CompleteExpenseLineCommand, FamilyTotals> handler, CancellationToken ct) =>
+        {
+            Result<FamilyTotals> result = await handler.HandleAsync(new CompleteExpenseLineCommand(id, lineId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
+
+        families.MapPost("/{id:guid}/expenses/{lineId:guid}/reopen", async (
+            Guid id, Guid lineId, ICommandHandler<ReopenExpenseLineCommand, FamilyTotals> handler, CancellationToken ct) =>
+        {
+            Result<FamilyTotals> result = await handler.HandleAsync(new ReopenExpenseLineCommand(id, lineId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Update);
+
         families.MapGet("/{id:guid}/housing", async (
             Guid id, IQueryHandler<GetFamilyHousingQuery, HousingDto> handler, CancellationToken ct) =>
         {
