@@ -22,3 +22,15 @@ public sealed record ExpenseFromNeedsCommand(IReadOnlyList<Guid> NeedIds) : ICom
 /// mapped to a route.</summary>
 public sealed record NeedExpenseUnitCommand(Guid FamilyId, Guid AccountId, Guid CategoryId, IReadOnlyList<Guid> NeedIds)
     : ICommand<NeedExpenseResult>;
+
+/// <summary>NWF N3: one expense made from a need. <see cref="State"/>: <c>Draft</c> (also a pre-NOAPP pending one) |
+/// <c>Posted</c> | <c>Reversed</c> | <c>Cancelled</c> | <c>Rejected</c>. No amount: a reader without Finance.Transactions.View
+/// may hold these.</summary>
+public sealed record NeedExpenseState(Guid NeedId, Guid ExpenseId, string Number, string State);
+
+/// <summary>NWF N3 (04 "Contracts"): the expenses made from needs, for the needs board and a need's window. Batched: one
+/// call per page, never per row; org-wide (a fact about the need, not the caller's funds).</summary>
+public interface INeedExpenseReader
+{
+    Task<IReadOnlyList<NeedExpenseState>> GetAsync(IReadOnlyCollection<Guid> needIds, CancellationToken ct = default);
+}
