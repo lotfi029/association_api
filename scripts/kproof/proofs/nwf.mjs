@@ -4,6 +4,7 @@
 //
 //   1  create the three kinds (Issue / Lending / Finance); default warehouse = most free stock, none → «بيانات ناقصة»;
 //      the lending receiver defaults to the family head; accountId without Finance.Transactions.View is 404
+//  68  the default warehouse and account fill every new need (stock or not); no Finance permission: shown, not changeable
 //   2  root rules (target, selectable) refuse; a sensitive need is 404 / absent without Members.Health, and can't be created
 //   3  edit: a Draft changes every field (the kind too, D4); a final need changes its notes only (409 Need.NotDraft)
 //   4  cancel needs a reason; a cancelled need is final
@@ -758,6 +759,58 @@ export default async function nwf(f) {
     eq(`${r.made.length} ${r.made[0]?.needIds.join()}`, `1 ${fine.id}`, 'the valid need made its issue');
     eq(`${needStatus(short.id)} ${needStatus(incomplete.id)}`, '1 1', 'the refused needs stay Draft');
     ok((await tagsOf(short.id)).includes('Unavailable'), 'the short need reads «غير متاح»');
+  });
+
+  await s.proof('68', 'the default warehouse and account: set in the settings, they fill every new need; without Finance.Transactions.View the account is shown but not changeable; neither can be switched off', async () => {
+    const [WH, ACC] = ['/api/inventory/settings/Inventory.DefaultWarehouseId', '/api/finance/settings/Finance.Needs.DefaultAccountId'];
+    const set = (path, value) => api('PUT', path, admin, { value }, [204]);
+    const field = (id, name) => sql1(`select "${name}" from ben."Needs" where "Id"='${id}'`);
+    const money = (o, token, expected) => create(n2.id, { categoryId: leaf.appliances, kind: 'Finance', amount: 40, expenseCategoryId: expense, ...o }, token, expected);
+    const other = (await api('POST', '/api/finance/accounts', admin, {
+      nameAr: `KPROOF-NWF حساب ثان ${tag}`, type: 'Cash', fundId: sql1(`select "FundId" from fin."FinancialAccounts" where "Id"='${account}'`),
+      bankName: null, bankBranch: null, accountNumber: null, iban: null, custodianEmployeeId: null, openingBalance: 0, openingDate: today(), notes: null,
+    }, [201])).id;
+    try {
+      await expectError('PUT', WH, admin, { value: sql1('select gen_random_uuid()') }, 400, 'Setting.InvalidValue');
+      await expectError('PUT', WH, admin, { value: 'x' }, 400, 'Setting.InvalidValue');
+      await expectError('PUT', ACC, admin, { value: sql1('select gen_random_uuid()') }, 400, null);
+      await set(WH, f.ids.store);
+      await set(ACC, account);
+      const d = await api('GET', '/api/needs/defaults', im);
+      eq(`${d.warehouseId} ${d.accountId}`, `${f.ids.store} ${account}`, 'the form reads both without Finance.Transactions.View');
+      ok(d.warehouseNameAr && d.accountNameAr && d.expenseCategoryNameAr && Object.keys(d).length === 6, 'names only, no balance');
+
+      eq(field((await issueNeed(n2.id, empty)).id, 'WarehouseId'), f.ids.store, 'an item with no stock still gets the default warehouse');
+      const item = await f.product('NWF68');
+      await f.receipt(f.ids.main, [[item, 3, 10]]);
+      const need = await issueNeed(n2.id, item, { quantity: 2 });
+      eq(field(need.id, 'WarehouseId'), f.ids.store, 'the default wins over the warehouse that holds the stock');
+      eq((await press('issue', [need.id])).made.length, 1, 'the press takes it from the warehouse that has it');
+      await becomes(need.id, 2, 'Completed');
+      eq(field((await issueNeed(n2.id, item, { warehouseId: f.ids.main })).id, 'WarehouseId'), f.ids.main, 'a chosen warehouse is kept');
+
+      const plain = await money({ expenseCategoryId: null }, im);
+      eq(field(plain.id, 'ExpenseCategoryId'), d.expenseCategoryId, 'the seeded expense category is filled too');
+      eq(`${field(plain.id, 'AccountId')} ${(await read(plain.id)).need.missing.length}`, `${account} 0`, 'recorded without the Finance permission: default account, nothing missing');
+      eq(field((await money({ accountId: account }, im)).id, 'AccountId'), account, 'the shown default may be sent back');
+      await expectError('POST', `/api/families/${n2.id}/needs`, im, input({ categoryId: leaf.appliances, kind: 'Finance', amount: 40, accountId: other }), 404, 'Need.AccountNotFound');
+      const chosen = await money({ accountId: other });
+      eq(field(chosen.id, 'AccountId'), other, 'an account chosen with the permission is kept');
+      const edit = (accountId, token, expected) => api('PUT', `/api/needs/${chosen.id}`, token, input({ categoryId: leaf.appliances, kind: 'Finance', amount: 40, expenseCategoryId: expense, accountId }), expected);
+      await edit(null, im, [204]);
+      eq(field(chosen.id, 'AccountId'), other, 'an edit without the permission never changes the account');
+      await expectError('PUT', `/api/needs/${chosen.id}`, im, input({ categoryId: leaf.appliances, kind: 'Finance', amount: 40, expenseCategoryId: expense, accountId: account }), 404, 'Need.AccountNotFound');
+
+      await expectError('PUT', `/api/inventory/warehouses/${f.ids.store}/active`, admin, { isActive: false }, 409, 'Warehouse.NeedsDefault');
+      await expectError('POST', `/api/finance/accounts/${account}/status`, admin, { isActive: false }, 409, 'Finance.AccountNeedsDefault');
+
+      await set(ACC, '(none)');
+      await edit(null, admin, [204]);
+      ok(!field(chosen.id, 'AccountId'), 'with no default, a caller who may choose can empty the account');
+    } finally {
+      await set(WH, '(none)');
+      await set(ACC, '(none)');
+    }
   });
 
   await s.proof('30', 'stock taken by another Draft issue first: nothing is created and the need stays Draft', async () => {

@@ -1,4 +1,5 @@
 using Inventory.Contracts;
+using Inventory.Domain;
 using Inventory.Domain.Enums;
 using Inventory.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
@@ -26,5 +27,14 @@ internal sealed class WarehouseDirectory(InventoryDbContext db) : IWarehouseDire
             .OrderBy(w => w.Code).ThenBy(w => w.Id)
             .Select(w => new WarehouseRef(w.Id, w.Code, w.NameAr, w.IsActive, w.IsKitchenStore))
             .ToListAsync(ct);
+    }
+
+    public async Task<WarehouseRef?> GetNeedsDefaultAsync(CancellationToken ct = default)
+    {
+        string? raw = await db.Settings.AsNoTracking().Where(s => s.Key == SettingKeys.DefaultWarehouseId).Select(s => s.Value).FirstOrDefaultAsync(ct);
+        return Guid.TryParse(raw, out Guid id)
+            ? await db.Warehouses.AsNoTracking().Where(w => w.Id == id && w.IsActive && !w.IsKitchenStore)
+                .Select(w => new WarehouseRef(w.Id, w.Code, w.NameAr, w.IsActive, w.IsKitchenStore)).FirstOrDefaultAsync(ct)
+            : null;
     }
 }

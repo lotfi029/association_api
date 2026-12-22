@@ -30,6 +30,9 @@ internal static class FinanceErrors
     public static readonly Error InsufficientBalance = Error.Conflict(
         "Finance.InsufficientBalance", "The account's balance is not enough for this movement.");
 
+    public static readonly Error AccountNeedsDefault = Error.Conflict(
+        "Finance.AccountNeedsDefault", "The account is the default account for needs - choose another default in the finance settings first.");
+
     public static readonly Error AccountNotEmpty = Error.Conflict(
         "Finance.AccountNotEmpty", "The account still has a balance or open documents; it cannot be deactivated.");
 

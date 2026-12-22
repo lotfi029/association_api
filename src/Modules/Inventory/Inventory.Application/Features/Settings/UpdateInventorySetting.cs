@@ -47,11 +47,18 @@ internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurr
             return Result.Failure(SettingErrors.NotFound);
         }
 
+        if (command.Key == SettingKeys.DefaultWarehouseId && command.Value != SettingKeys.None
+            && !(Guid.TryParse(command.Value, out Guid defaultId) && await db.Warehouses.AnyAsync(w => w.Id == defaultId && w.IsActive && !w.IsKitchenStore, ct)))
+        {
+            return Result.Failure(SettingErrors.InvalidValue);
+        }
+
         (Result Result, string? Normalized) validated = command.Key switch
         {
             SettingKeys.RequireDistributionProof => bool.TryParse(command.Value, out bool flag)
                 ? (Result.Success(), flag.ToString(CultureInfo.InvariantCulture))
                 : (Result.Failure(SettingErrors.InvalidValue), null),
+            SettingKeys.DefaultWarehouseId => (Result.Success(), command.Value.ToLowerInvariant()), // checked above
             // INV3 P5 (M3): every numeric setting is bounded - a money threshold to 1e9, minutes to one week.
             SettingKeys.AdjustmentApprovalThreshold => decimal.TryParse(command.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal threshold) && threshold is >= 0 and <= 1_000_000_000
                 ? (Result.Success(), threshold.ToString(CultureInfo.InvariantCulture))

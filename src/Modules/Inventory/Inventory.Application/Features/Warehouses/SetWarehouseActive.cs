@@ -1,5 +1,6 @@
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Inventory.Contracts;
 using Inventory.Contracts.Warehouses;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Warehouses;
@@ -17,7 +18,7 @@ internal sealed class SetWarehouseActiveValidator : AbstractValidator<SetWarehou
 
 /// <summary>Inventory.Warehouses.ChangeStatus. Org-wide administration - not warehouse-scoped,
 /// same reasoning as <see cref="CreateWarehouseHandler"/>.</summary>
-internal sealed class SetWarehouseActiveHandler(InventoryDbContext db, IKitchenWarehouseReader kitchenWarehouses) : ICommandHandler<SetWarehouseActiveCommand>
+internal sealed class SetWarehouseActiveHandler(InventoryDbContext db, IKitchenWarehouseReader kitchenWarehouses, IWarehouseDirectory warehouses) : ICommandHandler<SetWarehouseActiveCommand>
 {
     public async Task<Result> HandleAsync(SetWarehouseActiveCommand command, CancellationToken ct = default)
     {
@@ -37,6 +38,11 @@ internal sealed class SetWarehouseActiveHandler(InventoryDbContext db, IKitchenW
             if (warehouse.IsActive && await kitchenWarehouses.IsDefaultAsync(warehouse.Id, ct))
             {
                 return Result.Failure(WarehouseErrors.KitchenDefault);
+            }
+
+            if (warehouse.IsActive && (await warehouses.GetNeedsDefaultAsync(ct))?.Id == warehouse.Id)
+            {
+                return Result.Failure(WarehouseErrors.NeedsDefault);
             }
 
             // RVF: a warehouse with stock, open documents, units or lendings can't be switched off - they would be stranded.

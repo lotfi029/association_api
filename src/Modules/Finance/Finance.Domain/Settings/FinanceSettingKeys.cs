@@ -34,6 +34,9 @@ internal static class FinanceSettingKeys
     /// default) refuses every E4 (409 <c>Entry.OpeningClosed</c>).</summary>
     public const string EntriesOpeningBalancesUntil = "Finance.Entries.OpeningBalancesUntil";
 
-    /// <summary>The stored form of "no date" (D-2): <c>Setting</c> refuses a blank value.</summary>
+    /// <summary>The account every money need starts with: an account id or <see cref="NoDate"/> (not set).</summary>
+    public const string NeedsDefaultAccountId = "Finance.Needs.DefaultAccountId";
+
+    /// <summary>The stored form of "no date" / "not set" (D-2): <c>Setting</c> refuses a blank value.</summary>
     public const string NoDate = "(none)";
 }

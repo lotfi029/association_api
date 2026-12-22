@@ -16,6 +16,10 @@ public interface IWarehouseDirectory
 
     /// <summary>KS-A1 (S2): <paramref name="kind"/> Main (default) | Kitchen | All.</summary>
     Task<IReadOnlyList<WarehouseRef>> GetAllAsync(string? kind, CancellationToken ct = default);
+
+    /// <summary>The warehouse every need draft starts with (setting <c>Inventory.DefaultWarehouseId</c>), or null when none is
+    /// set or the one set is no longer an active main warehouse.</summary>
+    Task<WarehouseRef?> GetNeedsDefaultAsync(CancellationToken ct = default);
 }
 
 /// <summary>Production without kitchens: <see cref="IsKitchenStore"/> marks the one system kitchen store.</summary>

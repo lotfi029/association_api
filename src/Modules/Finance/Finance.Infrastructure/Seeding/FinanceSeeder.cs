@@ -99,6 +99,8 @@ internal static class FinanceSeeder
                 "Rev. 2 (SR-5.1): grace days before a loan installment counts as late (applies to every loan on read)."),
             (FinanceSettingKeys.EntriesOpeningBalancesUntil, FinanceSettingKeys.NoDate,
                 "Rev. 2: the last date an opening-balance entry (E4) may carry; (none) refuses every E4."),
+            (FinanceSettingKeys.NeedsDefaultAccountId, FinanceSettingKeys.NoDate,
+                "Needs: the account every money need starts with; (none) = the need waits for an account."),
         ];
 
         foreach ((string key, string value, string description) in settings)

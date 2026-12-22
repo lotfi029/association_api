@@ -161,10 +161,10 @@ export default async function rvl(f) {
 
   await s.proof('A7', 'the unused inventory settings are not listed and refuse an update', async () => {
     const keys = (await api('GET', '/api/inventory/settings', admin)).map((x) => x.key);
-    ok(!keys.includes('Inventory.DefaultWarehouseId') && !keys.includes('Inventory.TransactionRetentionYears'), 'neither is listed');
+    ok(!keys.includes('Inventory.TransactionRetentionYears') && !keys.includes('Inventory.ExpiryWarningDays'), 'neither is listed');
     ok(keys.includes('Inventory.ExpiryWarningDays'), 'the others still are');
     await expectError('PUT', '/api/inventory/settings/Inventory.TransactionRetentionYears', admin, { value: '5' }, 404, 'Setting.NotFound');
-    await expectError('PUT', '/api/inventory/settings/Inventory.DefaultWarehouseId', admin, { value: '(none)' }, 404, 'Setting.NotFound');
+    await expectError('PUT', '/api/inventory/settings/Inventory.ExpiryWarningDays', admin, { value: '5' }, 404, 'Setting.NotFound');
   });
 
   await s.proof('A9', 'tracing the untracked number is a 400; a number naming two batches is a 409', async () => {
