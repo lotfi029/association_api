@@ -43,6 +43,12 @@ public static class BeneficiariesPermissions
     public static class Needs
     {
         public const string Delete = "Inventory.Beneficiaries.Needs.Delete";
+
+        /// <summary>Read money needs only - no family file, no stock need, no attachment - and, with
+        /// Finance.Transactions.Create, make their expense. For Finance staff, who don't hold <see cref="Beneficiaries.View"/>
+        /// (which already covers it). Health-sensitive needs still need <see cref="Members.Health"/>. Seeded once to Accountant
+        /// and FinanceManager (FinanceRoleSeeder's <c>Seed.FinanceRolesV8</c>).</summary>
+        public const string ViewMoney = "Beneficiaries.Needs.ViewMoney";
     }
 
     /// <summary>BS-A3: a beneficiary's documents and photos (decision 4: the <c>Inventory.</c> prefix, like the rest).</summary>

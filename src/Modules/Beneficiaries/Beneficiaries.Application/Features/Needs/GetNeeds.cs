@@ -46,7 +46,7 @@ internal sealed class GetFamilyNeedsHandler(
     }
 }
 
-/// <summary>Inventory.Beneficiaries.View. <c>GET /api/needs/{id}</c>: one need, its attachments, the stock card of a Draft
+/// <summary>Inventory.Beneficiaries.View, or Needs.ViewMoney (a money need, without its attachments). <c>GET /api/needs/{id}</c>: one need, its attachments, the stock card of a Draft
 /// inventory need (free per warehouse, D7) and every document made from it (Inventory + Finance, N4); 404 for a sensitive
 /// need without Members.Health.</summary>
 internal sealed class GetNeedHandler(
@@ -56,7 +56,7 @@ internal sealed class GetNeedHandler(
     public async Task<Result<NeedDetailDto>> HandleAsync(GetNeedQuery query, CancellationToken ct = default)
     {
         List<NeedDto> rows = await new NeedView(db, products, supply, expenses).ReadAsync(
-            db.Needs.Where(n => n.Id == query.NeedId), currentUser.HasHealth(), NeedView.CanSeeMoney(currentUser), ct);
+            NeedView.Readable(db.Needs.Where(n => n.Id == query.NeedId), currentUser), currentUser.HasHealth(), NeedView.CanSeeMoney(currentUser), ct);
         if (rows.Count == 0)
         {
             return CaseDataErrors.NeedNotFound;
@@ -76,6 +76,6 @@ internal sealed class GetNeedHandler(
         List<NeedMadeDocument> made = need.Kind == NeedKindNames.Finance
             ? [.. (await expenses.GetAsync([query.NeedId], ct)).Select(e => new NeedMadeDocument("Finance", NeedDocTypes.Expense, e.ExpenseId, e.Number, e.State))]
             : [.. (await supply.GetDocumentsAsync([query.NeedId], ct)).Select(d => new NeedMadeDocument("Inventory", d.DocType, d.DocId, d.Number, d.Status))];
-        return new NeedDetailDto(need, [.. documents[query.NeedId]], stock, made);
+        return new NeedDetailDto(need, NeedView.MoneyOnly(currentUser) ? [] : [.. documents[query.NeedId]], stock, made);
     }
 }

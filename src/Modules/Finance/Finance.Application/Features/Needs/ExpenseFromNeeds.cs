@@ -38,7 +38,7 @@ internal sealed class ExpenseFromNeedsValidator : AbstractValidator<ExpenseFromN
 /// <summary>
 /// NWF N3 (04, D23/D24): POST /api/finance/expenses/from-needs - «تنفيذ» of money needs. The orchestration is Inventory's
 /// (<c>NeedPress</c>), copied because a module never calls another's application code: the route permission
-/// (Finance.Transactions.Create) is the endpoint's; the caller must also read needs (Inventory.Beneficiaries.View, 403). The
+/// (Finance.Transactions.Create) is the endpoint's; the caller must also read needs (Inventory.Beneficiaries.View, or Needs.ViewMoney for money needs only; else 403). The
 /// needs are read through <see cref="INeedDirectory"/> (health-sensitive ones only with Members.Health); one the caller can't
 /// see is refused as Need.NotFound with no number. One unit per (family, account, expense category), each in its own DI
 /// scope and transaction, so a refused unit leaves the others made. This handler writes nothing.
@@ -48,12 +48,18 @@ internal sealed class ExpenseFromNeedsHandler(IServiceScopeFactory scopes, INeed
 {
     public async Task<Result<NeedExpenseResult>> HandleAsync(ExpenseFromNeedsCommand command, CancellationToken ct = default)
     {
-        if (!user.HasPermission(BeneficiariesPermissions.Beneficiaries.View))
+        bool all = user.HasPermission(BeneficiariesPermissions.Beneficiaries.View);
+        if (!all && !user.HasPermission(BeneficiariesPermissions.Needs.ViewMoney))
         {
             return Result.Failure<NeedExpenseResult>(NeedExpenseErrors.BeneficiariesViewRequired);
         }
 
         IReadOnlyList<NeedRef> visible = await directory.GetAsync(command.NeedIds, NeedExpenseUnitHandler.CanSeeHealth(user), ct);
+        if (!all)
+        {
+            visible = [.. visible.Where(n => n.Kind == NeedKindNames.Finance)]; // a stock need is "not found", with no number
+        }
+
         List<NeedExpenseDocument> made = [];
         List<NeedExpenseRefusal> refused =
             [.. command.NeedIds.Where(id => visible.All(n => n.Id != id)).Select(id => NeedExpenseUnitHandler.Refuse(id, null, NeedExpenseErrors.NotFound))];
