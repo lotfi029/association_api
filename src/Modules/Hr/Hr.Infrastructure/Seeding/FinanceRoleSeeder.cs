@@ -25,6 +25,7 @@ internal static class FinanceRoleSeeder
     private const string SeedMarkerV5 = "Seed.FinanceRolesV5";
     private const string SeedMarkerV6 = "Seed.FinanceRolesV6";
     private const string SeedMarkerV7 = "Seed.FinanceRolesV7";
+    private const string SeedMarkerV8 = "Seed.FinanceRolesV8";
     private const string MarkerCategory = "Seed";
 
     public static async Task SeedAsync(
@@ -37,6 +38,7 @@ internal static class FinanceRoleSeeder
         await SeedV5Async(db, roleManager, registry, timeProvider, ct);
         await SeedV6Async(db, timeProvider, ct);
         await SeedV7Async(db, roleManager, registry, timeProvider, ct);
+        await SeedV8Async(db, roleManager, registry, timeProvider, ct);
     }
 
     /// <summary>
@@ -262,6 +264,34 @@ internal static class FinanceRoleSeeder
             MarkerCategory,
             "Finance F1: present means Accountant/FinanceManager and their default claims were seeded once. Never re-read " +
             "after this - a revoked claim, a deleted role, or a renamed role all stay that way across every future restart.").ValueOrThrow());
+        await db.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+    }
+
+    /// <summary>
+    /// Needs journey (owner, 2026-12-22), marker <c>Seed.FinanceRolesV8</c>, once: FinanceManager and Accountant read money
+    /// needs, so they can execute them without opening the families. A renamed or deleted role is skipped.
+    /// </summary>
+    private static async Task SeedV8Async(
+        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
+    {
+        if (await db.Settings.AnyAsync(s => s.Key == SeedMarkerV8, ct))
+        {
+            return;
+        }
+
+        await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
+        foreach (string role in new[] { FinanceRoleNames.FinanceManager, FinanceRoleNames.Accountant })
+        {
+            if (await roleManager.FindByNameAsync(role) is not null)
+            {
+                await RoleClaimSeeder.SeedRoleAsync(db, roleManager, ["Beneficiaries.Needs.ViewMoney"], role, registry, ct);
+            }
+        }
+
+        db.Settings.Add(Setting.Seed(
+            SeedMarkerV8, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
+            "Needs: present means FinanceManager and Accountant were granted the money needs once.").ValueOrThrow());
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
     }

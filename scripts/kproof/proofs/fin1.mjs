@@ -31,7 +31,7 @@ export default async function fin1(f) {
     log(`fin1 1: catalog ${catalog.length}, Finance ${fin.length}`);
   });
 
-  // RAP (2026-12): every count from lib.mjs EXPECTED_ROLE_CLAIMS (FinanceManager 31, Accountant 21 after RAP) and un-retired.
+  // RAP (2026-12): every count from lib.mjs EXPECTED_ROLE_CLAIMS (FinanceManager 32, Accountant 22) and un-retired.
   await s.proof(2, `Role claims = lib.mjs: Admin ${EXPECTED_ROLE_CLAIMS.Admin}, FinanceManager ${EXPECTED_ROLE_CLAIMS.FinanceManager}, Accountant ${EXPECTED_ROLE_CLAIMS.Accountant}, LoansOfficer ${EXPECTED_ROLE_CLAIMS.LoansOfficer}; no role holds an Assets / Payroll name`, async () => {
     const roles = Object.fromEntries(sql(`select r."Name", count(c."Id") from hr."AspNetRoles" r left join hr."AspNetRoleClaims" c on c."RoleId" = r."Id" group by 1`)
       .split('\n').map((l) => l.split(' | ')));

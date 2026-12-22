@@ -181,7 +181,7 @@ internal sealed class GetNeedsBecameAvailableValidator : AbstractValidator<GetNe
     public GetNeedsBecameAvailableValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
 }
 
-/// <summary>Inventory.Beneficiaries.View. <c>GET /api/needs</c>: the dashboard list (04).</summary>
+/// <summary>Inventory.Beneficiaries.View, or Needs.ViewMoney (money needs only). <c>GET /api/needs</c>: the dashboard list (04).</summary>
 internal sealed class GetNeedsHandler(
     BeneficiariesDbContext db, ICurrentUser currentUser, IProductDirectory products, INeedSupplyReader supply, INeedExpenseReader expenses)
     : IQueryHandler<GetNeedsQuery, IReadOnlyList<NeedDto>>
@@ -189,7 +189,7 @@ internal sealed class GetNeedsHandler(
     public async Task<Result<IReadOnlyList<NeedDto>>> HandleAsync(GetNeedsQuery query, CancellationToken ct = default)
     {
         bool health = currentUser.HasHealth();
-        IQueryable<Need> q = NeedBoardQuery.Filter(db, query.Filter, health, withStatus: true);
+        IQueryable<Need> q = NeedView.Readable(NeedBoardQuery.Filter(db, query.Filter, health, withStatus: true), currentUser);
         if (query.Filter.Tag is string tag)
         {
             NeedTagSets sets = await NeedBoardQuery.TagSetsAsync(q, supply, expenses, ct);
@@ -202,14 +202,14 @@ internal sealed class GetNeedsHandler(
     }
 }
 
-/// <summary>Inventory.Beneficiaries.View. <c>GET /api/needs/facets</c>: the tiles and the status chips (04).</summary>
+/// <summary>Inventory.Beneficiaries.View, or Needs.ViewMoney (money needs only). <c>GET /api/needs/facets</c>: the tiles and the status chips (04).</summary>
 internal sealed class GetNeedFacetsHandler(
     BeneficiariesDbContext db, ICurrentUser currentUser, INeedSupplyReader supply, INeedExpenseReader expenses, TimeProvider timeProvider)
     : IQueryHandler<GetNeedFacetsQuery, NeedFacets>
 {
     public async Task<Result<NeedFacets>> HandleAsync(GetNeedFacetsQuery query, CancellationToken ct = default)
     {
-        IQueryable<Need> q = NeedBoardQuery.Filter(db, query.Filter, currentUser.HasHealth(), withStatus: false);
+        IQueryable<Need> q = NeedView.Readable(NeedBoardQuery.Filter(db, query.Filter, currentUser.HasHealth(), withStatus: false), currentUser);
         var groups = await q.GroupBy(n => n.Status).Select(g => new { Status = g.Key, Count = g.Count() }).ToListAsync(ct);
         Dictionary<string, int> byStatus = NeedBoardQuery.Statuses.ToDictionary(s => s, _ => 0, StringComparer.Ordinal);
         foreach (var g in groups)

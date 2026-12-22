@@ -5,6 +5,8 @@
 //   1  create the three kinds (Issue / Lending / Finance); default warehouse = most free stock, none → «بيانات ناقصة»;
 //      the lending receiver defaults to the family head; accountId without Finance.Transactions.View is 404
 //  68  the default warehouse and account fill every new need (stock or not); no Finance permission: shown, not changeable
+//  69  the Accountant (Beneficiaries.Needs.ViewMoney, no Inventory.Beneficiaries.View) reads and executes money needs only:
+//      no stock need, no medical one, no attachment, no family; the FinanceManager holds it too
 //   2  root rules (target, selectable) refuse; a sensitive need is 404 / absent without Members.Health, and can't be created
 //   3  edit: a Draft changes every field (the kind too, D4); a final need changes its notes only (409 Need.NotDraft)
 //   4  cancel needs a reason; a cancelled need is final
@@ -93,7 +95,7 @@
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { api, DB, eq, fail, familyBody, familyHead, freshNationalId, log, MODE, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
-import { assertBalanced, balanceOf, categoryId, createAccount, expectError, FUND, grantPermission, reverse, sqlScript, submit, txn } from './finlib.mjs';
+import { assertBalanced, balanceOf, categoryId, createAccount, expectError, financeFixture, FUND, grantPermission, reverse, sqlScript, submit, txn } from './finlib.mjs';
 import { assertParty } from './pty.mjs';
 import { attempt, newUser, refreshTokens } from './rvlib.mjs';
 import { download, pdfText } from './ex1.mjs';
@@ -1183,6 +1185,49 @@ export default async function nwf(f) {
     const chips = (await txn(blind, both.made[0].id)).needs;
     eq(chips.map((c) => `${c.number ?? '∅'}:${c.hidden}`).sort().join(' '), [`${number(plain.id)}:false`, '∅:true'].sort().join(' '), 'without Health: one hidden chip («احتياج محجوب»), no number');
     assertParty('nwf 49');
+  });
+
+  await s.proof('69', 'Finance staff: the Accountant reads and executes money needs only - no stock need, no medical need, no attachment, no family file', async () => {
+    const fin = (await financeFixture(f)).tokens;
+    const acc = fin.accountant;
+    const claims = (role) => sql1(`select count(*) from hr."AspNetRoleClaims" c join hr."AspNetRoles" r on r."Id"=c."RoleId" where r."Name"='${role}' and c."ClaimValue"='Beneficiaries.Needs.ViewMoney'`);
+    eq(`${claims('Accountant')} ${claims('FinanceManager')} ${claims('Storekeeper')} ${claims('InventoryManager')}`, '1 1 0 0', 'seeded to the two finance roles only');
+    eq(sql1(`select count(*) from hr.settings where "Key"='Seed.FinanceRolesV8'`), '1', 'the one-time marker');
+
+    const fam = await makeFamily('مالية فقط', [['ابنة', 'Daughter', 'Female']]);
+    const cashNeed = await moneyNeed(fam.id, 35);
+    const stock = await issueNeed(fam.id, await f.product('NWF69'));
+    const med = await moneyNeed(fam.id, 6, { categoryId: leaf.medical, beneficiaryId: fam.by('Daughter').id });
+    const form = new FormData();
+    form.append('file', new Blob([Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n')], { type: 'application/pdf' }), 'KPROOF-nwf69.pdf');
+    form.append('documentTypeId', sql1('select "Id" from ben."DocumentTypes" where "IsActive" limit 1'));
+    form.append('title', 'KPROOF NWF69');
+    const up = await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}/api/needs/${cashNeed.id}/documents`, { method: 'POST', headers: { Authorization: `Bearer ${admin}` }, body: form });
+    ok(up.ok, `the upload answers ${up.status}`);
+    eq((await read(cashNeed.id)).documents.length, 1, 'the attachment is there for the admin');
+
+    const list = await api('GET', `/api/needs?familyId=${fam.id}`, acc);
+    eq(list.map((n) => n.id).join(), cashNeed.id, 'the list holds the money need alone');
+    eq(`${list[0].amount} ${list[0].accountId === cash}`, '35 true', 'with its amount and account');
+    const facets = await api('GET', `/api/needs/facets?familyId=${fam.id}`, acc);
+    eq(`${facets.total} ${facets.available} ${facets.unavailable}`, '1 0 0', 'the counts leak no other need');
+    eq((await api('GET', '/api/needs?kind=Inventory', acc)).length, 0, 'no stock need of any family');
+    const detail = await read(cashNeed.id, acc);
+    eq(`${detail.need.number} ${detail.documents.length}`, `${number(cashNeed.id)} 0`, 'the need opens, without its attachment');
+    for (const id of [stock.id, med.id]) await expectError('GET', `/api/needs/${id}`, acc, undefined, 404, null);
+
+    const closed = [['GET', `/api/families/${fam.id}`], ['GET', `/api/families/${fam.id}/needs`], ['GET', '/api/needs/defaults'], ['GET', '/api/needs/became-available'],
+      ['GET', '/api/waiting-list'], ['PUT', `/api/needs/${cashNeed.id}`, input({ categoryId: leaf.appliances, kind: 'Finance', amount: 1 })], ['POST', `/api/needs/${cashNeed.id}/cancel`, { reason: 'KPROOF' }]];
+    for (const [method, path, body] of closed) await expectError(method, path, acc, body, 403, null);
+
+    const r = await spend([cashNeed.id, stock.id, med.id], acc);
+    eq(`${r.made.length} ${r.made[0].status}`, '1 Approved', 'one call makes the posted expense');
+    eq(r.refused.map((x) => `${x.code} ${x.number}`).join(' | '), 'Need.NotFound null | Need.NotFound null', 'the other two read as unknown ids');
+    await becomes(cashNeed.id, 2, 'Completed');
+    eq(`${needStatus(stock.id)} ${needStatus(med.id)}`, '1 1', 'the other two untouched');
+    eq((await txn(acc, r.made[0].id)).needs.map((c) => `${c.number}:${c.hidden}`).join(), `${number(cashNeed.id)}:false`, 'the expense names its need');
+    eq((await api('GET', `/api/needs?familyId=${fam.id}`, fin.financemanager)).length, 1, 'the FinanceManager reads it too');
+    assertParty('nwf 69');
   });
 
   await s.proof('50', 'input bars: 201 ids → 400 (Arabic); no account / category → Need.Incomplete; an Inventory need → Need.KindMismatch', async () => {

@@ -101,13 +101,13 @@ internal sealed class NeedEndpoints : IEndpoint
         {
             Result<IReadOnlyList<NeedDto>> result = await handler.HandleAsync(new GetNeedsQuery(f.ToFilter(), page, pageSize), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+        }).RequireAnyPermission(BeneficiariesPermissions.Beneficiaries.View, BeneficiariesPermissions.Needs.ViewMoney);
 
         needs.MapGet("/facets", async ([AsParameters] NeedBoardParams f, IQueryHandler<GetNeedFacetsQuery, NeedFacets> handler, CancellationToken ct) =>
         {
             Result<NeedFacets> result = await handler.HandleAsync(new GetNeedFacetsQuery(f.ToFilter()), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+        }).RequireAnyPermission(BeneficiariesPermissions.Beneficiaries.View, BeneficiariesPermissions.Needs.ViewMoney);
 
         needs.MapGet("/defaults", async (IQueryHandler<GetNeedDefaultsQuery, NeedDefaults> handler, CancellationToken ct) =>
         {
@@ -127,7 +127,7 @@ internal sealed class NeedEndpoints : IEndpoint
         {
             Result<NeedDetailDto> result = await handler.HandleAsync(new GetNeedQuery(id), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+        }).RequireAnyPermission(BeneficiariesPermissions.Beneficiaries.View, BeneficiariesPermissions.Needs.ViewMoney);
 
         needs.MapPut("/{id:guid}", async (Guid id, NeedInput request, ICommandHandler<UpdateNeedCommand> handler, CancellationToken ct) =>
         {

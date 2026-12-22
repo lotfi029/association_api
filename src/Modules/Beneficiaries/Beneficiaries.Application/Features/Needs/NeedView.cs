@@ -1,3 +1,4 @@
+using Beneficiaries.Contracts;
 using Beneficiaries.Contracts.Needs;
 using Beneficiaries.Domain.Needs;
 using Beneficiaries.Infrastructure;
@@ -28,6 +29,12 @@ internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory prod
     /// <summary>F4: drops the needs under a sensitive root unless the caller holds Members.Health.</summary>
     public static IQueryable<Need> Visible(BeneficiariesDbContext db, IQueryable<Need> needs, bool health) =>
         health ? needs : needs.Where(n => !SensitiveNeeds.NeedIds(db).Contains(n.Id));
+
+    /// <summary>A caller with only Needs.ViewMoney reads money needs; to them a stock need doesn't exist.</summary>
+    public static IQueryable<Need> Readable(IQueryable<Need> needs, BuildingBlocks.ICurrentUser user) =>
+        MoneyOnly(user) ? needs.Where(n => n.Kind == NeedKind.Finance) : needs;
+
+    public static bool MoneyOnly(BuildingBlocks.ICurrentUser user) => !user.HasPermission(BeneficiariesPermissions.Beneficiaries.View);
 
     /// <summary>The rows (already health-filtered and ordered) as DTOs, with their live tags, «المتاح» and «منتظرون على
     /// الصنف».</summary>
