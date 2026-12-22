@@ -1757,7 +1757,11 @@ export default async function nwf(f) {
     eq(paid.made.flatMap((d) => d.needIds).sort().join(), pay.planned.flatMap((d) => d.needIds).sort().join(), 'the press pays what the preview said');
     const left = pay.refused[0].needId;
     const choose = { accounts: [{ needId: left, accountId: cash }] };
-    const blind = await caller('nwfprevblind', ['Finance.Transactions.Create', 'Finance.Funds.AllFunds', 'Beneficiaries.Needs.ViewMoney']);
+    const blindUser = await newUser(admin, 'nwfprevblind', []);
+    for (const p of ['Finance.Transactions.Create', 'Finance.Funds.AllFunds', 'Beneficiaries.Needs.ViewMoney']) await grantPermission(admin, blindUser, p);
+    // Create brings View with it; an explicit deny wins.
+    await api('POST', `/api/employees/${blindUser.id}/permissions/deny`, admin, { permission: 'Finance.Transactions.View', reason: 'KPROOF-NWF', expiresAt: null }, [200, 204]);
+    const blind = await userToken(admin, blindUser);
     const m4 = await moneyNeed(n3.id, 5);
     const hidden = (await ask(SPEND, [m4.id], {}, blind)).planned[0];
     eq(`${hidden.before} ${hidden.after} ${hidden.finishes} ${!!hidden.accountNameAr}`, 'null null false true', 'the account by name, never its balance');
