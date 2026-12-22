@@ -33,6 +33,8 @@ internal static class NeedBoardQuery
         NeedTagNames.PartlyReturned,
     ];
 
+    public static readonly string[] Turns = [NeedTurnNames.Now, NeedTurnNames.Step, NeedTurnNames.Other, NeedTurnNames.Done];
+
     public static readonly string[] Priorities = [nameof(NeedPriority.Urgent), nameof(NeedPriority.Normal)];
 
     /// <summary>The filtered needs, unordered. <paramref name="withStatus"/> false leaves the status filter out (the facets
@@ -104,10 +106,15 @@ internal static class NeedBoardQuery
     public static IOrderedQueryable<Need> Ordered(IQueryable<Need> q) =>
         q.OrderBy(n => n.Priority).ThenBy(n => n.CreatedAtUtc).ThenBy(n => n.Id);
 
+    /// <summary>The finished needs: the newest first.</summary>
+    public static IOrderedQueryable<Need> NewestFirst(IQueryable<Need> q) =>
+        q.OrderByDescending(n => n.StatusDate).ThenByDescending(n => n.CreatedAtUtc).ThenBy(n => n.Id);
+
     /// <summary>The live tags of every candidate in <paramref name="q"/> - the Draft needs and the Completed lendings (their
-    /// return state) - from one classify call and one Finance read, whatever the count.</summary>
+    /// return state) - and whose turn each Draft is for <paramref name="caller"/>, from one classify call and one Finance read,
+    /// whatever the count.</summary>
     public static async Task<NeedTagSets> TagSetsAsync(
-        IQueryable<Need> q, INeedSupplyReader supply, INeedExpenseReader expenses, CancellationToken ct)
+        IQueryable<Need> q, INeedSupplyReader supply, INeedExpenseReader expenses, NeedCaller caller, CancellationToken ct)
     {
         List<Need> rows = await q.Where(n => n.Status == NeedStatus.Draft || n.Kind == NeedKind.Lending && n.Status == NeedStatus.Completed)
             .AsNoTracking().ToListAsync(ct);
@@ -115,8 +122,14 @@ internal static class NeedBoardQuery
         IReadOnlySet<Guid> financeDrafts = await NeedView.FinanceDraftsAsync(expenses, rows, ct);
         Dictionary<string, HashSet<Guid>> all = Tags.ToDictionary(t => t, _ => new HashSet<Guid>(), StringComparer.Ordinal);
         Dictionary<string, int> draft = Tags.ToDictionary(t => t, _ => 0, StringComparer.Ordinal);
+        Dictionary<string, HashSet<Guid>> turns = Turns.ToDictionary(t => t, _ => new HashSet<Guid>(), StringComparer.Ordinal);
         foreach (Need n in rows)
         {
+            if (n.IsDraft)
+            {
+                turns[NeedTurns.Of(n, NeedView.State(n, classes, financeDrafts), caller).Turn.ToString()].Add(n.Id);
+            }
+
             foreach (string tag in NeedView.Tags(n, NeedReadiness.Missing(n), classes, financeDrafts))
             {
                 all[tag].Add(n.Id);
@@ -127,21 +140,23 @@ internal static class NeedBoardQuery
             }
         }
 
-        return new NeedTagSets(all, draft);
+        return new NeedTagSets(all, draft, turns);
     }
 
     /// <summary>Paged in the board order, then projected - one projection for the page whatever its size.</summary>
     public static async Task<PagedList<NeedDto>> PageAsync(
-        NeedView view, IQueryable<Need> q, int? page, int? pageSize, bool health, bool money, CancellationToken ct)
+        NeedView view, IQueryable<Need> q, int? page, int? pageSize, bool health, bool money, NeedCaller caller, CancellationToken ct,
+        bool newestFirst = false)
     {
-        PagedList<Need> rows = await Ordered(q.AsNoTracking()).ToPagedListAsync(page, pageSize, ct);
-        List<NeedDto> dtos = await view.ProjectAsync([.. rows], health, money, ct);
+        PagedList<Need> rows = await (newestFirst ? NewestFirst(q.AsNoTracking()) : Ordered(q.AsNoTracking())).ToPagedListAsync(page, pageSize, ct);
+        List<NeedDto> dtos = await view.ProjectAsync([.. rows], health, money, ct, caller);
         return new PagedList<NeedDto>(dtos, rows.TotalCount);
     }
 }
 
-/// <summary>Each tag's need ids (every candidate) and its count among the Draft needs (the tiles).</summary>
-internal sealed record NeedTagSets(IReadOnlyDictionary<string, HashSet<Guid>> Ids, IReadOnlyDictionary<string, int> DraftCounts);
+/// <summary>Each tag's need ids (every candidate), its count among the Draft needs (the tiles), and each turn's Draft needs.</summary>
+internal sealed record NeedTagSets(IReadOnlyDictionary<string, HashSet<Guid>> Ids, IReadOnlyDictionary<string, int> DraftCounts,
+    IReadOnlyDictionary<string, HashSet<Guid>> Turns);
 
 /// <summary>The board filters, checked server-side with Arabic messages (a value outside the lists is a 400).</summary>
 internal sealed class NeedBoardFilterValidator : AbstractValidator<NeedBoardFilter>
@@ -156,6 +171,8 @@ internal sealed class NeedBoardFilterValidator : AbstractValidator<NeedBoardFilt
             .WithMessage("الوسم غير معروف.");
         RuleFor(f => f.Priority).Must(p => p is null || NeedBoardQuery.Priorities.Contains(p, StringComparer.OrdinalIgnoreCase))
             .WithMessage("الأولوية: Urgent أو Normal.");
+        RuleFor(f => f.Turn).Must(t => t is null || NeedBoardQuery.Turns.Contains(t, StringComparer.OrdinalIgnoreCase))
+            .WithMessage("القائمة: Now أو Step أو Other أو Done.");
         RuleFor(f => f.Search).MaximumLength(100).WithMessage("نص البحث طويل جدًا (100 حرف على الأكثر).");
         RuleFor(f => f).Must(f => f.From is null || f.To is null || f.From <= f.To).WithName("From")
             .WithMessage("تاريخ البداية يجب ألا يكون بعد تاريخ النهاية.");
@@ -190,15 +207,33 @@ internal sealed class GetNeedsHandler(
     {
         bool health = currentUser.HasHealth();
         IQueryable<Need> q = NeedView.Readable(NeedBoardQuery.Filter(db, query.Filter, health, withStatus: true), currentUser);
-        if (query.Filter.Tag is string tag)
+        NeedCaller caller = NeedView.Caller(currentUser);
+        bool done = string.Equals(query.Filter.Turn, NeedTurnNames.Done, StringComparison.OrdinalIgnoreCase);
+        if (done)
         {
-            NeedTagSets sets = await NeedBoardQuery.TagSetsAsync(q, supply, expenses, ct);
-            Guid[] ids = [.. sets.Ids[NeedBoardQuery.Tags.First(t => string.Equals(t, tag, StringComparison.OrdinalIgnoreCase))]];
-            q = q.Where(n => ids.Contains(n.Id));
+            q = q.Where(n => n.Status != NeedStatus.Draft);
+        }
+
+        string? turn = done ? null : query.Filter.Turn;
+        if (query.Filter.Tag is not null || turn is not null)
+        {
+            NeedTagSets sets = await NeedBoardQuery.TagSetsAsync(q, supply, expenses, caller, ct);
+            if (query.Filter.Tag is string tag)
+            {
+                Guid[] ids = [.. sets.Ids[NeedBoardQuery.Tags.First(t => string.Equals(t, tag, StringComparison.OrdinalIgnoreCase))]];
+                q = q.Where(n => ids.Contains(n.Id));
+            }
+
+            if (turn is not null)
+            {
+                Guid[] ids = [.. sets.Turns[NeedBoardQuery.Turns.First(t => string.Equals(t, turn, StringComparison.OrdinalIgnoreCase))]];
+                q = q.Where(n => ids.Contains(n.Id));
+            }
         }
 
         return await NeedBoardQuery.PageAsync(
-            new NeedView(db, products, supply, expenses), q, query.Page, query.PageSize, health, NeedView.CanSeeMoney(currentUser), ct);
+            new NeedView(db, products, supply, expenses), q, query.Page, query.PageSize, health, NeedView.CanSeeMoney(currentUser), caller, ct,
+            newestFirst: done);
     }
 }
 
@@ -221,11 +256,14 @@ internal sealed class GetNeedFacetsHandler(
         var monthStart = new DateOnly(today.Year, today.Month, 1);
         DateOnly nextMonth = monthStart.AddMonths(1);
         int completedThisMonth = await q.CountAsync(n => n.Status == NeedStatus.Completed && n.StatusDate >= monthStart && n.StatusDate < nextMonth, ct);
-        NeedTagSets sets = await NeedBoardQuery.TagSetsAsync(q, supply, expenses, ct);
+        NeedTagSets sets = await NeedBoardQuery.TagSetsAsync(q, supply, expenses, NeedView.Caller(currentUser), ct);
         IReadOnlyDictionary<string, int> d = sets.DraftCounts;
+        int total = byStatus.Values.Sum();
+        Dictionary<string, int> byTurn = NeedBoardQuery.Turns.ToDictionary(t => t, t => sets.Turns[t].Count, StringComparer.Ordinal);
+        byTurn[NeedTurnNames.Done] = total - byStatus[NeedStatusNames.Draft];
         return new NeedFacets(
-            byStatus, byStatus.Values.Sum(), d[NeedTagNames.Available], d[NeedTagNames.Unavailable], d[NeedTagNames.Buying],
-            d[NeedTagNames.Incomplete], d[NeedTagNames.AwaitingCompletion], completedThisMonth);
+            byStatus, total, d[NeedTagNames.Available], d[NeedTagNames.Unavailable], d[NeedTagNames.Buying],
+            d[NeedTagNames.Incomplete], d[NeedTagNames.AwaitingCompletion], completedThisMonth, byTurn);
     }
 }
 
@@ -244,6 +282,6 @@ internal sealed class GetNeedsBecameAvailableHandler(
         Guid[] ids = [.. (await NeedView.ClassifyAsync(supply, rows, ct)).Available];
         return await NeedBoardQuery.PageAsync(
             new NeedView(db, products, supply, expenses), q.Where(n => ids.Contains(n.Id)), query.Page, query.PageSize, health,
-            NeedView.CanSeeMoney(currentUser), ct);
+            NeedView.CanSeeMoney(currentUser), NeedView.Caller(currentUser), ct);
     }
 }

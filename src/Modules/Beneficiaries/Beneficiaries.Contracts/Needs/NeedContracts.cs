@@ -64,7 +64,9 @@ public sealed record NeedDocumentDto(
 
 /// <summary>One need as every read returns it. <see cref="Amount"/> is null (never 0) without Finance.Transactions.View.
 /// <see cref="Missing"/> holds the Arabic names of the empty document fields («بيانات ناقصة»); <see cref="Tags"/> the live
-/// tags computed on read (N1: <c>Incomplete</c> only; the stock and document tags come with N2-N4).</summary>
+/// tags computed on read (N1: <c>Incomplete</c> only; the stock and document tags come with N2-N4). <see cref="Turn"/>
+/// (<see cref="NeedTurnNames"/>) is whose turn the need is for this caller and <see cref="WaitsFor"/> (<c>Stock</c> | <c>Finance</c>
+/// | <c>Data</c>) whom it waits for when it is someone else's; both null where no caller is asked about (the family file).</summary>
 public sealed record NeedDto(
     Guid Id, string Number, Guid FamilyId, string FamilyNumber, string FamilyNameAr, Guid? BeneficiaryId, string? BeneficiaryNameAr,
     Guid CategoryId, string CategoryAr, string CategoryPathAr, Guid RootId, bool IsSensitive, string Kind, string KindAr,
@@ -73,7 +75,8 @@ public sealed record NeedDto(
     Guid? ExpenseCategoryId, string? Description, string Priority, string PriorityAr, DateOnly? NeededBy, string Status,
     string StatusAr, DateOnly StatusDate, string? StatusReason, string? CompletedByDocType, Guid? CompletedByDocId,
     string? CompletedByDocNumber, string? Notes, DateTime CreatedAtUtc, IReadOnlyList<string> Tags, IReadOnlyList<string> Missing,
-    NeedSourceExpenseLineDto? SourceExpenseLine, decimal? FreeQty = null, int? WaitingOnItem = null);
+    NeedSourceExpenseLineDto? SourceExpenseLine, decimal? FreeQty = null, int? WaitingOnItem = null,
+    string? Turn = null, string? WaitsFor = null);
 
 /// <summary>D27: the expense line a need was converted from (null when made directly, or when the line was deleted).</summary>
 public sealed record NeedSourceExpenseLineDto(Guid Id, string TypeNameAr);
@@ -102,21 +105,32 @@ public sealed record NeedMadeDocument(string Module, string DocType, Guid Id, st
 /// <c>Issue</c> | <c>Lending</c> | <c>Finance</c> | <c>Inventory</c> (issue or lending); <see cref="Status"/> a need status;
 /// <see cref="Tag"/> a live tag (<see cref="NeedTagNames"/>); <see cref="Priority"/> <c>Urgent</c> | <c>Normal</c>;
 /// <see cref="From"/> / <see cref="To"/> the creation day (Cairo), inclusive; <see cref="Search"/> the need number, the family
-/// name or number, or the person's name.</summary>
+/// name or number, or the person's name; <see cref="Turn"/> a <see cref="NeedTurnNames"/> (<c>Done</c> is listed newest first).</summary>
 public sealed record NeedBoardFilter(
     Guid? FamilyId = null, Guid? BeneficiaryId = null, string? Kind = null, string? Status = null, string? Tag = null,
-    Guid? ItemId = null, string? Priority = null, DateOnly? From = null, DateOnly? To = null, string? Search = null);
+    Guid? ItemId = null, string? Priority = null, DateOnly? From = null, DateOnly? To = null, string? Search = null,
+    string? Turn = null);
 
 /// <summary><c>GET /api/needs</c>: the dashboard list, ordered Priority → CreatedAtUtc → Id; optional paging.</summary>
 public sealed record GetNeedsQuery(NeedBoardFilter Filter, int? Page, int? PageSize) : IQuery<IReadOnlyList<NeedDto>>;
 
 /// <summary><c>GET /api/needs/facets</c>: the tiles. <see cref="ByStatus"/> counts every status (the status chips); the
 /// Draft tags count Draft needs only; <see cref="CompletedThisMonth"/> = Completed with a status date in the current Cairo
-/// month. The facets apply every filter except <c>status</c> and <c>tag</c> (their own dimensions), so each count equals the
+/// month; <see cref="ByTurn"/> the work list's tabs for this caller. The facets apply every filter except <c>status</c>,
+/// <c>tag</c> and <c>turn</c> (their own dimensions), so each count equals the
 /// list's total for that status or for <c>status=Draft&amp;tag=…</c>.</summary>
 public sealed record NeedFacets(
     IReadOnlyDictionary<string, int> ByStatus, int Total, int Available, int Unavailable, int Buying, int Incomplete,
-    int AwaitingCompletion, int CompletedThisMonth);
+    int AwaitingCompletion, int CompletedThisMonth, IReadOnlyDictionary<string, int> ByTurn);
+
+/// <summary>The work list's tabs: «ما يمكنني تنفيذه الآن», «يحتاج خطوة مني», «بانتظار غيري», «منتهية».</summary>
+public static class NeedTurnNames
+{
+    public const string Now = "Now";
+    public const string Step = "Step";
+    public const string Other = "Other";
+    public const string Done = "Done";
+}
 
 /// <summary>What a new need starts with: the default warehouse, account and expense category, names only (no balance), so the form
 /// can show them to a caller who can't open Inventory or Finance. Null = none set.</summary>

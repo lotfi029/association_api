@@ -91,6 +91,7 @@
 //  65  a page of 20 and a page of 500 run the same number of SQL statements (EF's command log)
 //  66  403 on every board route without Inventory.Beneficiaries.View
 //  67  a Draft made from needs: item, quantity, amount and family are locked, warehouse or account, date and notes are not; it stays linked
+//  71  the work list: each need's turn (Now, Step, Other, Done) per caller, the tabs, their counts and the rows agree
 //  70  «/preview» on the four presses: the plan equals what the press then makes, writes nothing, counts stock and money across
 //      its own documents, gives each refusal's reason; a chosen warehouse or account is used, a bad or forbidden one refused
 // 07's "reopen refused on a duplicate open line" is not a step: D29 removed expense uniqueness, so there is nothing to refuse.
@@ -1485,7 +1486,7 @@ export default async function nwf(f) {
   });
 
   await s.proof('63', 'input bars: an unknown kind / status / tag / priority, from after to and a long search are 400 with Arabic messages, on the list and the facets', async () => {
-    for (const q of ['kind=Bogus', 'status=Open', 'tag=Ready', 'priority=High', 'from=2026-12-22&to=2026-12-01', `search=${'ا'.repeat(101)}`, 'familyId=not-a-guid']) {
+    for (const q of ['kind=Bogus', 'status=Open', 'tag=Ready', 'priority=High', 'turn=Mine', 'from=2026-12-22&to=2026-12-01', `search=${'ا'.repeat(101)}`, 'familyId=not-a-guid']) {
       for (const path of ['/api/needs', '/api/needs/facets']) {
         const r = await board(`${path}?${encodeURI(q)}`);
         eq(r.status, 400, `${path}?${q.slice(0, 30)} → 400`);
@@ -1780,6 +1781,56 @@ export default async function nwf(f) {
     eq((await ask(SPEND, [bare.id])).refused[0]?.code, 'Need.Incomplete', 'no account: left out');
     eq((await api('POST', `${SPEND}/from-needs`, admin, { needIds: [bare.id], accounts: [{ needId: bare.id, accountId: cash }] }, [200])).made.length, 1, 'the chosen account completes it');
     await assertBalanced('70');
+  });
+
+  await s.proof('71', 'the work list: whose turn each need is, for the admin, the store, Finance and who only registers; the tabs, their counts and the rows agree', async () => {
+    const fam = await makeFamily('قائمة عمل');
+    const [full, empty] = [await f.product('NWF71 متاح'), await f.product('NWF71 بلا رصيد')];
+    await f.receipt(f.ids.main, [[full, 20, 10]]);
+    const ready = await issueNeed(fam.id, full, { quantity: 1 });
+    const short = await issueNeed(fam.id, empty, { quantity: 2 });
+    const bought = await issueNeed(fam.id, empty, { quantity: 1 });
+    await press('buy', [bought.id]);
+    const money = await moneyNeed(fam.id, 11);
+    const bare = await moneyNeed(fam.id, 12);
+    const noItem = await moneyNeed(fam.id, 13);
+    sql(`update ben."Needs" set "AccountId"=null, "FundId"=null where "Id"='${bare.id}'; update ben."Needs" set "ExpenseCategoryId"=null where "Id"='${noItem.id}'`);
+    const drafter = await caller('nwfdraft', ['Inventory.StockEntries.Create', 'Inventory.StockEntries.View', 'Inventory.Beneficiaries.View']);
+    const waiting = await issueNeed(fam.id, full, { quantity: 1 });
+    eq((await press('issue', [waiting.id], drafter)).made[0]?.status, 'Draft', 'a Draft issue waits');
+    const [old, last] = [await issueNeed(fam.id, full, { quantity: 1 }), await issueNeed(fam.id, full, { quantity: 1 })];
+    for (const n of [old, last]) {
+      await press('issue', [n.id]);
+      await becomes(n.id, 2, 'finished');
+    }
+    const store = await caller('nwfturnstore', ['Inventory.Beneficiaries.View', 'Inventory.StockEntries.Create', 'Inventory.StockEntries.Submit']);
+    const purse = await caller('nwfturnmoney', ['Beneficiaries.Needs.ViewMoney', 'Finance.Transactions.Create', 'Finance.Funds.AllFunds']);
+    const rec = await caller('nwfturnrec', ['Inventory.Beneficiaries.View', 'Inventory.Beneficiaries.Update']);
+    const named = { ready, short, bought, money, bare, noItem, waiting, old, last };
+    const expected = [
+      [admin, 'admin', { ready: 'Now', short: 'Step', bought: 'Step', money: 'Now', bare: 'Now', noItem: 'Step', waiting: 'Step', old: 'Done', last: 'Done' }],
+      [store, 'store', { ready: 'Now', short: 'Other Stock', bought: 'Other Stock', money: 'Other Finance', bare: 'Other Finance', noItem: 'Other Data', waiting: 'Step', old: 'Done', last: 'Done' }],
+      [drafter, 'drafter', { ready: 'Now', short: 'Other Stock', bought: 'Other Stock', money: 'Other Finance', bare: 'Other Finance', noItem: 'Other Data', waiting: 'Other Stock', old: 'Done', last: 'Done' }],
+      [purse, 'Finance', { money: 'Now', bare: 'Now', noItem: 'Other Data' }],
+      [rec, 'registers only', { ready: 'Other Stock', short: 'Other Stock', bought: 'Other Stock', money: 'Other Finance', bare: 'Other Finance', noItem: 'Step', waiting: 'Other Stock', old: 'Done', last: 'Done' }],
+    ];
+    for (const [token, who, want] of expected) {
+      const rows = (await list(`familyId=${fam.id}`, token)).data;
+      const got = Object.fromEntries(Object.entries(named).flatMap(([k, n]) => rows.filter((r) => r.id === n.id).map((r) => [k, [r.turn, r.waitsFor].filter(Boolean).join(' ')])));
+      eq(JSON.stringify(got), JSON.stringify(want), `${who}: whose turn`);
+      const counts = (await facets(`familyId=${fam.id}`, token)).byTurn;
+      for (const t of ['Now', 'Step', 'Other', 'Done']) {
+        const tab = await list(`familyId=${fam.id}&turn=${t}`, token);
+        eq(tab.data.map((r) => r.id).sort().join(), rows.filter((r) => r.turn === t).map((r) => r.id).sort().join(), `${who}: the tab ${t} = its rows`);
+        eq(`${tab.total} ${counts[t]}`, `${tab.data.length} ${tab.data.length}`, `${who}: the count of ${t}`);
+      }
+      eq((await api('GET', `/api/needs/${money.id}`, token)).need.turn, want.money.split(' ')[0], `${who}: the same turn on the need itself`);
+    }
+    eq((await list(`familyId=${fam.id}&turn=Done`)).data.map((r) => r.id).join(), `${last.id},${old.id}`, 'the finished needs, the newest first');
+    eq((await list(`familyId=${fam.id}&turn=Step&tag=Buying`)).data.map((r) => r.id).join(), bought.id, 'a tab and a tag together');
+    // What the tab promises, the press does.
+    const now = (await list(`familyId=${fam.id}&turn=Now`)).data;
+    eq((await press('issue', now.filter((n) => n.kind === 'Issue').map((n) => n.id))).refused.length, 0, 'every stock need of «الآن» is issued');
   });
   return s.results;
 }

@@ -42,7 +42,7 @@ internal sealed class GetFamilyNeedsHandler(
             needs = needs.Where(n => n.Status == status);
         }
 
-        return await new NeedView(db, products, supply, expenses).ReadAsync(needs, currentUser.HasHealth(), NeedView.CanSeeMoney(currentUser), ct);
+        return await new NeedView(db, products, supply, expenses).ReadAsync(needs, currentUser.HasHealth(), NeedView.CanSeeMoney(currentUser), ct, NeedView.Caller(currentUser));
     }
 }
 

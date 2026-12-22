@@ -18,12 +18,12 @@ namespace Beneficiaries.Application.Features.Needs;
 /// (<see cref="NeedBoardQuery"/>) pages in its own order and calls <see cref="ProjectAsync"/>.</summary>
 internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory products, INeedSupplyReader supply, INeedExpenseReader expenses)
 {
-    public async Task<List<NeedDto>> ReadAsync(IQueryable<Need> needs, bool health, bool money, CancellationToken ct)
+    public async Task<List<NeedDto>> ReadAsync(IQueryable<Need> needs, bool health, bool money, CancellationToken ct, NeedCaller? caller = null)
     {
         List<Need> rows = await Visible(db, needs, health).AsNoTracking()
             .OrderBy(n => n.Status == NeedStatus.Draft ? 0 : 1).ThenBy(n => n.Priority).ThenBy(n => n.CreatedAtUtc).ThenBy(n => n.Id)
             .ToListAsync(ct);
-        return await ProjectAsync(rows, health, money, ct);
+        return await ProjectAsync(rows, health, money, ct, caller);
     }
 
     /// <summary>F4: drops the needs under a sensitive root unless the caller holds Members.Health.</summary>
@@ -38,7 +38,7 @@ internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory prod
 
     /// <summary>The rows (already health-filtered and ordered) as DTOs, with their live tags, «المتاح» and «منتظرون على
     /// الصنف».</summary>
-    public async Task<List<NeedDto>> ProjectAsync(List<Need> rows, bool health, bool money, CancellationToken ct)
+    public async Task<List<NeedDto>> ProjectAsync(List<Need> rows, bool health, bool money, CancellationToken ct, NeedCaller? caller = null)
     {
         if (rows.Count == 0)
         {
@@ -49,7 +49,7 @@ internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory prod
         NeedSupplyClasses classes = await ClassifyAsync(supply, rows, ct);
         IReadOnlySet<Guid> financeDrafts = await FinanceDraftsAsync(expenses, rows, ct);
         Dictionary<Guid, int> waiting = await WaitingOnItemsAsync(db, rows, health, ct);
-        return [.. rows.Select(n => Dto(n, names, money, classes, financeDrafts, waiting))];
+        return [.. rows.Select(n => Dto(n, names, money, classes, financeDrafts, waiting, caller))];
     }
 
     /// <summary>NWF N3/N4: the Draft Finance needs whose expense is still a Draft («بانتظار الإكمال») - one Finance read.</summary>
@@ -99,13 +99,15 @@ internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory prod
     }
 
     private static NeedDto Dto(
-        Need n, NeedNames names, bool money, NeedSupplyClasses classes, IReadOnlySet<Guid> financeDrafts, Dictionary<Guid, int> waiting)
+        Need n, NeedNames names, bool money, NeedSupplyClasses classes, IReadOnlySet<Guid> financeDrafts, Dictionary<Guid, int> waiting,
+        NeedCaller? caller)
     {
         (string number, string name) = names.Families.GetValueOrDefault(n.FamilyId, ("—", "—"));
         ProductRef? item = n.ItemId is Guid i ? names.Items.GetValueOrDefault(i) : null;
         NeedCategory? category = names.Tree.ById.GetValueOrDefault(n.CategoryId);
         NeedCategory? root = category is null ? null : names.Tree.Root(category);
         IReadOnlyList<string> missing = NeedReadiness.Missing(n);
+        (NeedTurn Turn, NeedWaitsFor? WaitsFor)? turn = caller is null ? null : NeedTurns.Of(n, State(n, classes, financeDrafts), caller);
         return new NeedDto(
             n.Id, n.Number, n.FamilyId, number, name, n.BeneficiaryId, n.BeneficiaryId is Guid b ? names.People.GetValueOrDefault(b) : null,
             n.CategoryId, names.Tree.Name(n.CategoryId), names.Tree.Path(n.CategoryId), root?.Id ?? n.CategoryId, root?.IsSensitive == true,
@@ -114,8 +116,22 @@ internal sealed class NeedView(BeneficiariesDbContext db, IProductDirectory prod
             n.AccountId, n.FundId, n.ExpenseCategoryId, n.Description, n.Priority.ToString(), NeedLabels.Ar(n.Priority), n.NeededBy,
             n.Status.ToString(), NeedLabels.Ar(n.Status), n.StatusDate, n.StatusReason, n.CompletedByDocType, n.CompletedByDocId,
             n.CompletedByDocNumber, n.Notes, n.CreatedAtUtc, Tags(n, missing, classes, financeDrafts), missing, Source(n, names),
-            FreeQty(n, classes), n.Kind != NeedKind.Finance && n.ItemId is Guid w ? waiting.GetValueOrDefault(w) : null);
+            FreeQty(n, classes), n.Kind != NeedKind.Finance && n.ItemId is Guid w ? waiting.GetValueOrDefault(w) : null,
+            turn?.Turn.ToString(), turn?.WaitsFor?.ToString());
     }
+
+    public static NeedSupplyState State(Need n, NeedSupplyClasses c, IReadOnlySet<Guid> financeDrafts) =>
+        new(c.Available.Contains(n.Id), c.AwaitingCompletion.Contains(n.Id) || financeDrafts.Contains(n.Id));
+
+    /// <summary>What the caller may do with needs, by the permission of each route.</summary>
+    public static NeedCaller Caller(BuildingBlocks.ICurrentUser user) => new(
+        Issues: user.HasPermission(InventoryPermissions.StockEntries.Create),
+        Lends: user.HasPermission(InventoryPermissions.Lending.Manage),
+        Spends: user.HasPermission(FinancePermissions.Transactions.Create),
+        Buys: user.HasPermission(InventoryPermissions.PurchaseOrders.Manage),
+        Updates: user.HasPermission(BeneficiariesPermissions.Beneficiaries.Update),
+        FinishesIssues: user.HasPermission(InventoryPermissions.StockEntries.Submit),
+        FinishesExpenses: user.HasPermission(FinancePermissions.Transactions.Submit));
 
     /// <summary>«المتاح» of a Draft inventory need: free quantity (units for a lending) across every family warehouse (D7).</summary>
     private static decimal? FreeQty(Need n, NeedSupplyClasses classes) =>
