@@ -10,7 +10,7 @@ namespace Beneficiaries.Application.Features.Needs;
 /// <summary>ERD rule 15 (06 "Moves and merges"): on death or leaving, the person's Draft needs are cancelled («وفاة» / «ترك
 /// الأسرة»); a final need stays as it is - it records what was done. The caller already holds the family key; the need keys
 /// come after it. NWF N2 (D24): a Draft need with a Draft document waiting (an issue or lending made without the finishing
-/// permission) is kept - the document is ordinary from then on (D16) and finishing it completes the need.</summary>
+/// permission) is kept - what the family receives is locked on it (<c>Need.DocumentLocked</c>) and finishing it completes the need.</summary>
 internal static class NeedLifecycle
 {
     public const string DeceasedReason = "وفاة";

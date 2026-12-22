@@ -15,6 +15,10 @@ internal static class NeedPressErrors
     public static readonly Error BeneficiariesViewRequired = Error.Forbidden(
         "Need.ViewRequired", "Making a document from needs needs the permission to view beneficiaries.");
 
+    /// <summary>What the family receives is the need's: it never changes on the waiting Draft (owner, 2026-12-22).</summary>
+    public static readonly Error DocumentLocked = Error.Conflict(
+        "Need.DocumentLocked", "This document was made from a need: the family, the item, the quantity and the amount can't change here. Cancel the Draft, correct the need and execute it again.");
+
     public static Error HasLiveDocument(string documents) =>
         Error.Conflict("Need.HasLiveDocument", "A Draft document made from this need ({0}) waits to be finished - finish or cancel it first.") with { Args = [documents] };
 
