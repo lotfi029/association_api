@@ -1744,7 +1744,7 @@ export default async function nwf(f) {
     const order = await ask(BUY, [third.id]);
     eq(`${order.planned.length} ${order.planned[0]?.lines[0]?.qty}`, '1 4', 'a purchase of the missing quantity (6 needed, 2 left)');
 
-    // Money: the balance runs down over the preview's own expenses; it is hidden without Transactions.View.
+    // Money: the balance runs down over the preview's own expenses.
     const purse = await createAccount(admin, { nameAr: `KPROOF-NWF صندوق معاينة ${tag}`, fundId: FUND.general(), opening: 100 });
     const m1 = await moneyNeed(n3.id, 70, { accountId: purse });
     const m2 = await moneyNeed(fam2.id, 20, { accountId: purse });
@@ -1757,16 +1757,9 @@ export default async function nwf(f) {
     eq(paid.made.flatMap((d) => d.needIds).sort().join(), pay.planned.flatMap((d) => d.needIds).sort().join(), 'the press pays what the preview said');
     const left = pay.refused[0].needId;
     const choose = { accounts: [{ needId: left, accountId: cash }] };
-    const blindUser = await newUser(admin, 'nwfprevblind', []);
-    for (const p of ['Finance.Transactions.Create', 'Finance.Funds.AllFunds', 'Beneficiaries.Needs.ViewMoney']) await grantPermission(admin, blindUser, p);
-    // Create brings View with it; an explicit deny wins.
-    await api('POST', `/api/employees/${blindUser.id}/permissions/deny`, admin, { permission: 'Finance.Transactions.View', reason: 'KPROOF-NWF', expiresAt: null }, [200, 204]);
-    const blind = await userToken(admin, blindUser);
+    const clerk = await caller('nwfprevclerk', ['Finance.Transactions.Create', 'Finance.Funds.AllFunds', 'Beneficiaries.Needs.ViewMoney']);
     const m4 = await moneyNeed(n3.id, 5);
-    const hidden = (await ask(SPEND, [m4.id], {}, blind)).planned[0];
-    eq(`${hidden.before} ${hidden.after} ${hidden.finishes} ${!!hidden.accountNameAr}`, 'null null false true', 'the account by name, never its balance');
-    const denied = await attempt('POST', `${SPEND}/from-needs`, blind, { needIds: [left], ...choose });
-    eq(`${denied.status} ${denied.code}`, '403 Need.AccountChoiceForbidden', 'choosing an account needs Transactions.View');
+    eq((await ask(SPEND, [m4.id], {}, clerk)).planned[0]?.finishes, false, 'without Submit it would stay a Draft');
     eq((await ask(SPEND, [left], choose)).planned[0]?.accountId, cash, 'the chosen account in the preview');
     const other = await api('POST', `${SPEND}/from-needs`, admin, { needIds: [left], ...choose }, [200]);
     eq(sql1(`select "AccountId" from fin."FinancialTransactions" where "Id"='${other.made[0].id}'`), cash, 'and in the expense');

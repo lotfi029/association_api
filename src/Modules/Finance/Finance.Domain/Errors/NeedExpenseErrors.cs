@@ -15,10 +15,6 @@ internal static class NeedExpenseErrors
     public static readonly Error BeneficiariesViewRequired = Error.Forbidden(
         "Need.ViewRequired", "Making a document from needs needs the permission to view beneficiaries.");
 
-    /// <summary>Only who may read accounts chooses one; the need's own account needs no such permission.</summary>
-    public static readonly Error AccountChoiceForbidden = Error.Forbidden(
-        "Need.AccountChoiceForbidden", "Choosing another account needs the permission to view the financial movements.");
-
     /// <summary>What the family receives is the need's: it never changes on the waiting Draft (owner, 2026-12-22).</summary>
     public static readonly Error DocumentLocked = Error.Conflict(
         "Need.DocumentLocked", "This document was made from a need: the family, the item, the quantity and the amount can't change here. Cancel the Draft, correct the need and execute it again.");

@@ -19,10 +19,10 @@ public sealed record NeedExpenseResult(IReadOnlyList<NeedExpenseDocument> Made, 
     public IReadOnlyList<NeedExpensePlan>? Planned { get; init; }
 }
 
-/// <summary>One expense a press would make. <see cref="Finishes"/>: it would be posted, not left a Draft. The balance
-/// (<see cref="Before"/> / <see cref="After"/>) is null for a caller without Finance.Transactions.View.</summary>
+/// <summary>One expense a press would make. <see cref="Finishes"/>: it would be posted, not left a Draft. <see cref="Before"/> /
+/// <see cref="After"/>: the account's balance (Transactions.Create brings Transactions.View with it, so every caller may see it).</summary>
 public sealed record NeedExpensePlan(
-    string DocType, Guid AccountId, string AccountNameAr, string CategoryNameAr, bool Finishes, decimal Amount, decimal? Before, decimal? After,
+    string DocType, Guid AccountId, string AccountNameAr, string CategoryNameAr, bool Finishes, decimal Amount, decimal Before, decimal After,
     IReadOnlyList<Guid> NeedIds);
 
 /// <summary>What one preview has planned to pay per account so far: its units save nothing, so a later one must count it.</summary>

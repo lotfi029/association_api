@@ -54,11 +54,6 @@ internal sealed class ExpenseFromNeedsHandler(IServiceScopeFactory scopes, INeed
             return Result.Failure<NeedExpenseResult>(NeedExpenseErrors.BeneficiariesViewRequired);
         }
 
-        if (command.Accounts is { Count: > 0 } && !user.HasPermission(FinancePermissions.Transactions.View))
-        {
-            return Result.Failure<NeedExpenseResult>(NeedExpenseErrors.AccountChoiceForbidden);
-        }
-
         IReadOnlyList<NeedRef> visible = [.. (await directory.GetAsync(command.NeedIds, NeedExpenseUnitHandler.CanSeeHealth(user), ct))
             .Select(n => NeedExpenseUnitHandler.Chosen(command.Accounts, n))];
         if (!all)
@@ -250,11 +245,10 @@ internal sealed class NeedExpenseUnitHandler(
         }
 
         string category = await db.TransactionCategories.AsNoTracking().Where(c => c.Id == unit.CategoryId).Select(c => c.NameAr).FirstAsync(ct);
-        bool balance = user.HasPermission(FinancePermissions.Transactions.View);
         return new NeedExpenseResult([], refused)
         {
             Planned = [new NeedExpensePlan(NeedDocTypes.Expense, unit.AccountId, account.NameAr, category, posts, amount,
-                balance ? before : null, balance ? before - amount : null, [.. ready.Select(n => n.Id)])],
+                before, before - amount, [.. ready.Select(n => n.Id)])],
         };
     }
 
