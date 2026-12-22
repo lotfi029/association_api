@@ -139,15 +139,6 @@ public sealed record NeedDefaults(
 
 public sealed record GetNeedDefaultsQuery : IQuery<NeedDefaults>;
 
-/// <summary>What a warehouse can give of an item now: <see cref="FreeQty"/> for an issue, <see cref="FreeUnits"/> for a lending.</summary>
-public sealed record NeedWarehouseStock(Guid WarehouseId, decimal FreeQty, int FreeUnits);
-
-public sealed record NeedItemStock(Guid ItemId, IReadOnlyList<NeedWarehouseStock> Warehouses);
-
-/// <summary><c>GET /api/needs/stock?itemIds=…</c> (1-50): the free stock of items a form is about to ask for, before any need
-/// exists. Quantities only, like «المتاح» on a need.</summary>
-public sealed record GetNeedStockQuery(IReadOnlyList<Guid> ItemIds) : IQuery<IReadOnlyList<NeedItemStock>>;
-
 public sealed record GetNeedFacetsQuery(NeedBoardFilter Filter) : IQuery<NeedFacets>;
 
 /// <summary><c>GET /api/needs/became-available</c>: Draft inventory needs tagged «متاح» (so with no document), in the
