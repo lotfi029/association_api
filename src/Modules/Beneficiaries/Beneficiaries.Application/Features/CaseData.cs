@@ -245,17 +245,17 @@ internal static class CaseLookupSets
     public static IQueryable<CaseLookupItem>? Query(BeneficiariesDbContext db, string kind, Guid? parentId = null, bool includeInactive = true) => kind switch
     {
         CaseLookupKinds.Governorates => db.Governorates.Where(x => includeInactive || x.IsActive)
-            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, null, x.Code)),
+            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, null, x.Code, null)),
         CaseLookupKinds.Centers => db.Centers.Where(x => (includeInactive || x.IsActive) && (parentId == null || x.GovernorateId == parentId))
-            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, x.GovernorateId, null)),
+            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, x.GovernorateId, null, null)),
         CaseLookupKinds.Villages => db.Villages.Where(x => (includeInactive || x.IsActive) && (parentId == null || x.CenterId == parentId))
-            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, x.CenterId, null)),
+            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, x.CenterId, null, null)),
         CaseLookupKinds.IncomeTypes => db.IncomeTypes.Where(x => includeInactive || x.IsActive)
-            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, null, null)),
+            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, null, null, null)),
         CaseLookupKinds.ExpenseTypes => db.ExpenseTypes.Where(x => includeInactive || x.IsActive)
-            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, null, null)),
+            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, null, null, x.NeedCategoryId)),
         CaseLookupKinds.DocumentTypes => db.DocumentTypes.Where(x => includeInactive || x.IsActive)
-            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, null, null)),
+            .Select(x => new CaseLookupItem(x.Id, x.NameAr, x.SortOrder, x.IsActive, null, null, null)),
         _ => null,
     };
 
@@ -374,6 +374,15 @@ internal sealed class CreateCaseLookupHandler(BeneficiariesDbContext db) : IComm
             return row.Error;
         }
 
+        if (row.Value is ExpenseType type)
+        {
+            Result suggested = await ExpenseTypeCategory.SetAsync(db, type, command.NeedCategoryId, ct);
+            if (suggested.IsFailure)
+            {
+                return Result.Failure<Guid>(suggested.Error);
+            }
+        }
+
         db.Add(row.Value!);
         await db.SaveChangesAsync(ct);
         return row.Value!.Id;
@@ -381,6 +390,37 @@ internal sealed class CreateCaseLookupHandler(BeneficiariesDbContext db) : IComm
 
     private static Result<CaseLookup> Lift<T>(Result<T> created)
         where T : CaseLookup => created.IsFailure ? created.Error : created.Value!;
+}
+
+/// <summary>An expense type suggests a selectable, active need category. The one it already holds stays accepted, so a
+/// rename is not refused because the category was deactivated since.</summary>
+internal static class ExpenseTypeCategory
+{
+    public static async Task<Result> SetAsync(BeneficiariesDbContext db, ExpenseType type, Guid? categoryId, CancellationToken ct)
+    {
+        if (categoryId is Guid id && id != type.NeedCategoryId)
+        {
+            var category = await db.NeedCategories.AsNoTracking().Where(c => c.Id == id)
+                .Select(c => new { c.IsSelectable, c.IsActive }).FirstOrDefaultAsync(ct);
+            if (category is null)
+            {
+                return Result.Failure(CaseDataErrors.CategoryNotFound);
+            }
+
+            if (!category.IsSelectable)
+            {
+                return Result.Failure(CaseDataErrors.NeedCategoryNotSelectable);
+            }
+
+            if (!category.IsActive)
+            {
+                return Result.Failure(CaseDataErrors.NeedCategoryInactive);
+            }
+        }
+
+        type.SuggestCategory(categoryId);
+        return Result.Success();
+    }
 }
 
 internal sealed class UpdateCaseLookupHandler(BeneficiariesDbContext db) : ICommandHandler<UpdateCaseLookupCommand>
@@ -414,6 +454,15 @@ internal sealed class UpdateCaseLookupHandler(BeneficiariesDbContext db) : IComm
         if (row is Governorate g)
         {
             g.SetCode(command.Code);
+        }
+
+        if (row is ExpenseType type)
+        {
+            Result suggested = await ExpenseTypeCategory.SetAsync(db, type, command.NeedCategoryId, ct);
+            if (suggested.IsFailure)
+            {
+                return suggested;
+            }
         }
 
         row.SetActiveState(command.IsActive);

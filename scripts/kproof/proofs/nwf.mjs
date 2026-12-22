@@ -91,6 +91,8 @@
 //  65  a page of 20 and a page of 500 run the same number of SQL statements (EF's command log)
 //  66  403 on every board route without Inventory.Beneficiaries.View
 //  67  a Draft made from needs: item, quantity, amount and family are locked, warehouse or account, date and notes are not; it stays linked
+//  72  an expense type suggests its need category (set, refused, removed); needs made from expenses stay saved when the money is
+//      short, the expenses stay open; the free-stock read of the form
 //  71  the work list: each need's turn (Now, Step, Other, Done) per caller, the tabs, their counts and the rows agree
 //  70  «/preview» on the four presses: the plan equals what the press then makes, writes nothing, counts stock and money across
 //      its own documents, gives each refusal's reason; a chosen warehouse or account is used, a bad or forbidden one refused
@@ -1831,6 +1833,46 @@ export default async function nwf(f) {
     // What the tab promises, the press does.
     const now = (await list(`familyId=${fam.id}&turn=Now`)).data;
     eq((await press('issue', now.filter((n) => n.kind === 'Issue').map((n) => n.id))).refused.length, 0, 'every stock need of «الآن» is issued');
+  });
+
+  await s.proof('72', 'an expense type suggests its need category; expenses become needs that stay saved when the money is short; the form reads free stock', async () => {
+    const name = `KPROOF-NWF نوع ${tag}`;
+    const body = (o = {}) => ({ nameAr: name, sortOrder: 900, isActive: true, needCategoryId: leaf.appliances, ...o });
+    const type = (await api('POST', '/api/expense-types', admin, body(), [201])).id;
+    const picker = async () => (await api('GET', '/api/families/lookups/case/expense-types', admin)).find((t) => t.id === type);
+    eq((await picker()).needCategoryId, leaf.appliances, 'the picker carries the suggestion');
+    await expectError('PUT', `/api/expense-types/${type}`, admin, body({ needCategoryId: ROOT.appliances }), 400, 'Need.CategoryNotSelectable');
+    await expectError('PUT', `/api/expense-types/${type}`, admin, body({ needCategoryId: sql1('select gen_random_uuid()') }), 404, 'NeedCategory.NotFound');
+    eq((await picker()).needCategoryId, leaf.appliances, 'a refused change keeps it');
+    sql(`update ben."NeedCategories" set "IsActive"=false where "Id"='${leaf.appliances}'`);
+    try {
+      await api('PUT', `/api/expense-types/${type}`, admin, body({ nameAr: `${name} ب` }), [204]);
+      await expectError('POST', '/api/expense-types', admin, body({ nameAr: `${name} ج` }), 409, 'Need.CategoryInactive');
+    } finally {
+      sql(`update ben."NeedCategories" set "IsActive"=true where "Id"='${leaf.appliances}'`);
+    }
+    await api('PUT', `/api/expense-types/${type}`, admin, body({ needCategoryId: null }), [204]);
+    eq((await picker()).needCategoryId, null, 'the suggestion can be removed');
+
+    // «حفظ وتنفيذ»: the needs are saved first, so a short account loses nothing and the expense stays open.
+    const fam = await makeFamily('مصروفات');
+    await saveExpenses(fam.id, [{ amount: 30, note: 'KPROOF إيجار' }, { amount: 900000000, note: 'KPROOF كبير' }]);
+    const lines = (await expenses(fam.id)).lines;
+    const [small, big] = [lines.find((l) => l.amount === 30), lines.find((l) => l.amount === 900000000)];
+    const made = await toNeeds(fam.id, [financeRow(small.id, 30), financeRow(big.id, 900000000)]);
+    const pressed = await press('spend', made.map((n) => n.id));
+    eq(`${pressed.made.length} ${pressed.refused.map((r) => `${r.needId === made[1].id} ${r.code}`).join()}`, '1 true Finance.InsufficientBalance', 'the small one is paid, the big one refused');
+    await becomes(made[0].id, 2, 'paid');
+    eq((await read(made[1].id)).need.status, 'Draft', 'the refused need stays saved');
+    ok((await expenses(fam.id)).lines.every((l) => l.status === 'Open'), 'both monthly expenses stay open');
+    eq((await toNeeds(fam.id, [financeRow(small.id, 30)])).length, 1, 'a paid expense can be converted again');
+
+    const item = await f.product('NWF72 رصيد');
+    const none = await f.product('NWF72 بلا رصيد');
+    await f.receipt(f.ids.main, [[item, 7, 10]]);
+    const stock = await api('GET', `/api/needs/stock?itemIds=${item}&itemIds=${none}`, admin);
+    eq(JSON.stringify(stock.map((i) => [i.itemId, i.warehouses.map((w) => [w.warehouseId, w.freeQty])])), JSON.stringify([[item, [[f.ids.main, 7]]], [none, []]]), 'free stock per warehouse');
+    await expectError('GET', '/api/needs/stock', admin, undefined, 400, null);
   });
   return s.results;
 }
