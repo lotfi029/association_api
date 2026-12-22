@@ -1,6 +1,7 @@
 ﻿using System.Globalization;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using Finance.Contracts.Funds;
 using Finance.Contracts.Settings;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
@@ -37,7 +38,7 @@ internal sealed class UpdateFinanceSettingValidator : AbstractValidator<UpdateFi
 /// INV-FIX-0/I2 rule: a request runs under <c>ar</c>, a stored value must never depend on it). The audit interceptor
 /// records every change (<c>Setting</c> is <c>IAuditable</c>).
 /// </summary>
-internal sealed class UpdateFinanceSettingHandler(FinanceDbContext db, ICurrentUser currentUser, TimeProvider timeProvider) : ICommandHandler<UpdateFinanceSettingCommand>
+internal sealed class UpdateFinanceSettingHandler(FinanceDbContext db, IAccountDirectory accounts, ICurrentUser currentUser, TimeProvider timeProvider) : ICommandHandler<UpdateFinanceSettingCommand>
 {
     /// <summary>D-FIN-23: only the types the magic-byte check recognises can be allowed.</summary>
     private static readonly HashSet<string> KnownExtensions = [".pdf", ".jpg", ".jpeg", ".png"];
@@ -60,6 +61,7 @@ internal sealed class UpdateFinanceSettingHandler(FinanceDbContext db, ICurrentU
             FinanceSettingKeys.LoansDaysToExecution => Int(command.Value, 0, 365),
             FinanceSettingKeys.LoansLateGraceDays => Int(command.Value, 0, 365),
             FinanceSettingKeys.EntriesOpeningBalancesUntil => OptionalDate(command.Value),
+            FinanceSettingKeys.NeedsDefaultAccountId => await DefaultAccountAsync(command.Value, ct),
             _ => null,
         };
 
@@ -77,6 +79,12 @@ internal sealed class UpdateFinanceSettingHandler(FinanceDbContext db, ICurrentU
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
+
+    /// <summary>"(none)" or an active account inside the caller's own funds.</summary>
+    private async Task<string?> DefaultAccountAsync(string raw, CancellationToken ct) =>
+        raw.Trim() == FinanceSettingKeys.NoDate
+            ? FinanceSettingKeys.NoDate
+            : Guid.TryParse(raw, out Guid id) && await accounts.GetInScopeAsync(id, ct) is { IsActive: true } ? id.ToString() : null;
 
     private static string? Int(string raw, int min, int max) =>
         int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) && n >= min && n <= max

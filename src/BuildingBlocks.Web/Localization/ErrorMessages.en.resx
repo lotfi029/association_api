@@ -538,6 +538,9 @@
   <data name="Finance.InsufficientBalance" xml:space="preserve">
     <value>The account's balance is not enough for this movement.</value>
   </data>
+  <data name="Finance.AccountNeedsDefault" xml:space="preserve">
+    <value>The account is the default account for needs - choose another default in the finance settings first.</value>
+  </data>
   <data name="Finance.AccountNotEmpty" xml:space="preserve">
     <value>The account still has a balance or open documents; it cannot be deactivated.</value>
   </data>
@@ -3294,6 +3297,9 @@
   </data>
   <data name="KitchenStore.DefaultInactive" xml:space="preserve">
     <value>The default kitchen warehouse is inactive; choose an active default in the kitchen warehouses list.</value>
+  </data>
+  <data name="Warehouse.NeedsDefault" xml:space="preserve">
+    <value>The warehouse is the default warehouse for needs - choose another default in the inventory settings first.</value>
   </data>
   <data name="Warehouse.KitchenDefault" xml:space="preserve">
     <value>The warehouse is the default kitchen warehouse - choose another default in the kitchen warehouses list first.</value>

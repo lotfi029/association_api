@@ -74,8 +74,9 @@ internal sealed class NeedInputResolver(BeneficiariesDbContext db, ICurrentUser 
         return (kind, new NeedStockFields(itemId, quantity, !item.AllowsFractions, warehouse.Value, receiver, period), null);
     }
 
-    /// <summary>The warehouse must be an active main warehouse (Inventory's, not the kitchen store). None given: the one
-    /// with the most free stock of the item (03), or empty - «بيانات ناقصة» - when no warehouse holds any.</summary>
+    /// <summary>The warehouse must be an active main warehouse (Inventory's, not the kitchen store). None given: the default
+    /// warehouse for needs, with stock or not (owner, 2026-12-22); with no default set, the one with the most free stock of the
+    /// item (03), or empty - «بيانات ناقصة» - when no warehouse holds any.</summary>
     private async Task<Result<Guid?>> WarehouseAsync(Guid itemId, Guid? requested, Need? current, CancellationToken ct)
     {
         if (requested is Guid kept && kept == current?.WarehouseId)
@@ -87,6 +88,11 @@ internal sealed class NeedInputResolver(BeneficiariesDbContext db, ICurrentUser 
         if (requested is Guid id)
         {
             return main.Any(w => w.Id == id) ? requested : NeedErrors.WarehouseNotFound;
+        }
+
+        if (await sources.Warehouses.GetNeedsDefaultAsync(ct) is { } standard)
+        {
+            return standard.Id;
         }
 
         if (main.Count == 0)
@@ -134,30 +140,45 @@ internal sealed class NeedInputResolver(BeneficiariesDbContext db, ICurrentUser 
             return account.Error;
         }
 
-        Guid? category = input.ExpenseCategoryId;
+        bool mayChoose = currentUser.HasPermission(FinancePermissions.Transactions.View);
+        Guid? category = input.ExpenseCategoryId ?? (mayChoose ? null : current?.ExpenseCategoryId);
         if (category is Guid c && c != current?.ExpenseCategoryId && await sources.ExpenseCategories.GetAsync(c, ct) is not { IsActive: true })
         {
             return NeedErrors.ExpenseCategoryNotFound;
         }
 
-        Guid? accountId = account.Value?.Id ?? (input.AccountId is not null ? current?.AccountId : null);
+        category ??= (await sources.ExpenseCategories.GetNeedsDefaultAsync(ct))?.Id;
+
+        // Only a caller who may choose accounts can empty the account (and only when no default is set).
+        bool keep = input.AccountId is not null || !mayChoose;
+        Guid? accountId = account.Value?.Id ?? (keep ? current?.AccountId : null);
         Guid? fundId = account.Value?.FundId ?? (accountId is not null ? current?.FundId : null);
         return (NeedKind.Finance, null, new NeedMoneyFields(value, accountId, fundId, category));
     }
 
     /// <summary>Owner correction (N1 step 4): an account is accepted only from a caller with Finance.Transactions.View and
     /// only inside their funds; anything else is 404, as if the account didn't exist. The account the need already holds is
-    /// kept as is (null result = keep).</summary>
+    /// kept as is (null result = keep).
+    /// None given: the default account for needs (owner, 2026-12-22), whoever the caller is. A caller without that permission
+    /// can send the default back on a need with no account yet, but never changes the account a need holds.</summary>
     private async Task<Result<AccountRef?>> AccountAsync(Guid? requested, Need? current, CancellationToken ct)
     {
-        if (requested is not Guid id || id == current?.AccountId)
+        bool mayChoose = currentUser.HasPermission(FinancePermissions.Transactions.View);
+        if (requested is Guid same && same == current?.AccountId || requested is null && current?.AccountId is not null && !mayChoose)
         {
             return (AccountRef?)null;
         }
 
-        if (!currentUser.HasPermission(FinancePermissions.Transactions.View))
+        if (requested is not Guid id)
         {
-            return NeedErrors.AccountNotFound;
+            return await sources.Accounts.GetNeedsDefaultAsync(ct);
+        }
+
+        if (!mayChoose)
+        {
+            return current?.AccountId is null && await sources.Accounts.GetNeedsDefaultAsync(ct) is { } standard && standard.Id == id
+                ? standard
+                : NeedErrors.AccountNotFound;
         }
 
         AccountRef? account = await sources.Accounts.GetInScopeAsync(id, ct);

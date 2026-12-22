@@ -6,6 +6,10 @@ namespace Finance.Contracts.Funds;
 public interface IAccountDirectory
 {
     Task<AccountRef?> GetInScopeAsync(Guid accountId, CancellationToken ct = default);
+
+    /// <summary>The account every money need starts with (setting <c>Finance.Needs.DefaultAccountId</c>), or null when none is
+    /// set or it is inactive. Org-wide on purpose: whoever records a need sees its name, never its balance.</summary>
+    Task<AccountRef?> GetNeedsDefaultAsync(CancellationToken ct = default);
 }
 
 public sealed record AccountRef(Guid Id, string Number, string NameAr, Guid FundId, bool IsActive);
@@ -15,6 +19,9 @@ public sealed record AccountRef(Guid Id, string Number, string NameAr, Guid Fund
 public interface IExpenseCategoryDirectory
 {
     Task<ExpenseCategoryRef?> GetAsync(Guid categoryId, CancellationToken ct = default);
+
+    /// <summary>The seeded category every money need starts with (<c>NEED-AID</c>), or null when it is inactive.</summary>
+    Task<ExpenseCategoryRef?> GetNeedsDefaultAsync(CancellationToken ct = default);
 }
 
 public sealed record ExpenseCategoryRef(Guid Id, string Code, string NameAr, bool IsActive);

@@ -2,6 +2,7 @@
 using BuildingBlocks.Messaging;
 using Finance.Contracts;
 using Finance.Contracts.Accounts;
+using Finance.Contracts.Funds;
 using Finance.Domain.Accounts;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
@@ -161,7 +162,7 @@ internal sealed class UpdateAccountHandler(
 /// Finance.Accounts.Manage (plan route <c>POST /accounts/{id}/status</c>). Deactivating needs a zero balance and no open
 /// document or reconciliation on the account (409 <c>Finance.AccountNotEmpty</c>, plan §2); activating needs an active fund.
 /// </summary>
-internal sealed class SetAccountActiveHandler(FinanceDbContext db, IFundContext fundContext) : ICommandHandler<SetAccountActiveCommand>
+internal sealed class SetAccountActiveHandler(FinanceDbContext db, IFundContext fundContext, IAccountDirectory accounts) : ICommandHandler<SetAccountActiveCommand>
 {
     public async Task<Result> HandleAsync(SetAccountActiveCommand command, CancellationToken ct = default)
     {
@@ -183,6 +184,11 @@ internal sealed class SetAccountActiveHandler(FinanceDbContext db, IFundContext 
         }
         else
         {
+            if (account.IsActive && (await accounts.GetNeedsDefaultAsync(ct))?.Id == account.Id)
+            {
+                return Result.Failure(FinanceErrors.AccountNeedsDefault);
+            }
+
             bool openDocuments = await db.FinancialTransactions.AnyAsync(t =>
                 (t.AccountId == account.Id || t.FromAccountId == account.Id || t.ToAccountId == account.Id)
                 && (t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval), ct)

@@ -11,6 +11,9 @@ internal static class WarehouseErrors
     public static readonly Error KitchenDefault = Error.Conflict(
         "Warehouse.KitchenDefault", "The warehouse is the default kitchen warehouse - choose another default in the kitchen warehouses list first.");
 
+    public static readonly Error NeedsDefault = Error.Conflict(
+        "Warehouse.NeedsDefault", "The warehouse is the default warehouse for needs - choose another default in the inventory settings first.");
+
     public static readonly Error HasOpenItems = Error.Conflict(
         "Warehouse.HasOpenItems", "The warehouse still holds stock, open documents, lendable units or lendings - move or close them first.");
 

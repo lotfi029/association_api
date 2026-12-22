@@ -550,6 +550,9 @@
   <data name="Finance.InsufficientBalance" xml:space="preserve">
     <value>رصيد الحساب لا يكفي لهذه الحركة.</value>
   </data>
+  <data name="Finance.AccountNeedsDefault" xml:space="preserve">
+    <value>هذا الحساب هو الحساب الافتراضي للاحتياجات؛ اختر حسابًا افتراضيًا آخر في إعدادات الحسابات أولًا.</value>
+  </data>
   <data name="Finance.AccountNotEmpty" xml:space="preserve">
     <value>الحساب به رصيد أو مستندات مفتوحة؛ لا يمكن إيقافه.</value>
   </data>
@@ -3306,6 +3309,9 @@
   </data>
   <data name="KitchenStore.DefaultInactive" xml:space="preserve">
     <value>مخزن المطبخ الافتراضي غير نشط؛ اختر مخزنًا نشطًا افتراضيًا في قائمة مخازن المطبخ.</value>
+  </data>
+  <data name="Warehouse.NeedsDefault" xml:space="preserve">
+    <value>هذا المخزن هو المخزن الافتراضي للاحتياجات؛ اختر مخزنًا افتراضيًا آخر في إعدادات المخزون أولًا.</value>
   </data>
   <data name="Warehouse.KitchenDefault" xml:space="preserve">
     <value>هذا المخزن هو مخزن المطبخ الافتراضي؛ اختر مخزنًا افتراضيًا آخر في قائمة مخازن المطبخ أولًا.</value>

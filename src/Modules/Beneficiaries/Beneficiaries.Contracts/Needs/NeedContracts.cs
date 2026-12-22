@@ -118,6 +118,13 @@ public sealed record NeedFacets(
     IReadOnlyDictionary<string, int> ByStatus, int Total, int Available, int Unavailable, int Buying, int Incomplete,
     int AwaitingCompletion, int CompletedThisMonth);
 
+/// <summary>What a new need starts with: the default warehouse, account and expense category, names only (no balance), so the form
+/// can show them to a caller who can't open Inventory or Finance. Null = none set.</summary>
+public sealed record NeedDefaults(
+    Guid? WarehouseId, string? WarehouseNameAr, Guid? AccountId, string? AccountNameAr, Guid? ExpenseCategoryId, string? ExpenseCategoryNameAr);
+
+public sealed record GetNeedDefaultsQuery : IQuery<NeedDefaults>;
+
 public sealed record GetNeedFacetsQuery(NeedBoardFilter Filter) : IQuery<NeedFacets>;
 
 /// <summary><c>GET /api/needs/became-available</c>: Draft inventory needs tagged «متاح» (so with no document), in the

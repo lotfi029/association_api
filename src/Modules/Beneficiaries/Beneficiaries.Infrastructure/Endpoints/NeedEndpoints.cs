@@ -109,6 +109,12 @@ internal sealed class NeedEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
+        needs.MapGet("/defaults", async (IQueryHandler<GetNeedDefaultsQuery, NeedDefaults> handler, CancellationToken ct) =>
+        {
+            Result<NeedDefaults> result = await handler.HandleAsync(new GetNeedDefaultsQuery(), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+
         needs.MapGet("/became-available", async (
             IQueryHandler<GetNeedsBecameAvailableQuery, IReadOnlyList<NeedDto>> handler, HttpContext http, CancellationToken ct,
             int? page = null, int? pageSize = null) =>
