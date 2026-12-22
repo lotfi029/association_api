@@ -478,7 +478,7 @@ internal sealed class StockDocumentItem : Entity
     public bool UpdateSupplierPrice { get; private set; }
 
     /// <summary>NWF (03-schema, D4): the family need this issue line supplies. Set only by <see cref="ForNeed"/> (the
-    /// «تنفيذ» press); a bare Guid into Beneficiaries, no cross-schema FK.</summary>
+    /// «تنفيذ» press) and carried over by <see cref="KeepNeeds"/> when a draft's lines are replaced; a bare Guid into Beneficiaries, no cross-schema FK.</summary>
     public Guid? NeedId { get; private set; }
 
     public record Input(
@@ -539,6 +539,26 @@ internal sealed class StockDocumentItem : Entity
 
         created.Value!.NeedId = needId;
         return created;
+    }
+
+    /// <summary>NWF (D16): replacing a draft's lines keeps each need on the line that still supplies its item, so finishing
+    /// the document completes the need whatever quantity it finished with. A line with the same item and stock quantity is
+    /// matched first, then the same item in line order (a changed quantity). A need whose item left the document is unlinked.</summary>
+    public static void KeepNeeds(IReadOnlyList<StockDocumentItem> replaced, IReadOnlyList<StockDocumentItem> lines)
+    {
+        List<StockDocumentItem> linked = [.. replaced.Where(l => l.NeedId is not null).OrderBy(l => l.LineNo)];
+        foreach (bool sameQty in (bool[])[true, false])
+        {
+            foreach (StockDocumentItem line in lines.Where(l => l.NeedId is null))
+            {
+                StockDocumentItem? source = linked.FirstOrDefault(l => l.ItemId == line.ItemId && (!sameQty || l.StockQty == line.StockQty));
+                if (source is not null)
+                {
+                    line.NeedId = source.NeedId;
+                    linked.Remove(source);
+                }
+            }
+        }
     }
 
     /// <summary>The rate and amount used at posting (per stock unit; amount = stock qty × rate).</summary>

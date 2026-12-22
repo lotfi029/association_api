@@ -87,6 +87,7 @@
 //  64  5,000 KPROOF perf needs (seeded once, never deleted): list and facets ≤ 300 ms, by id ≤ 150 ms, tag timing reported
 //  65  a page of 20 and a page of 500 run the same number of SQL statements (EF's command log)
 //  66  403 on every board route without Inventory.Beneficiaries.View
+//  67  saving the lines of a Draft issue made from needs keeps each need on its line (no second issue); a removed line frees its need
 // 07's "reopen refused on a duplicate open line" is not a step: D29 removed expense uniqueness, so there is nothing to refuse.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -1486,6 +1487,34 @@ export default async function nwf(f) {
     for (const path of ['/api/needs', '/api/needs/facets', '/api/needs/became-available', `/api/needs/${sql1(`select "Id" from ben."Needs" order by "Id" limit 1`)}`]) {
       eq((await board(path, none)).status, 403, `${path} → 403`);
     }
+  });
+
+  await s.proof('67', 'saving the lines of a Draft issue made from needs keeps each need on its line: no second issue, the submit completes them; a removed line frees its need', async () => {
+    const [a, b] = [await f.product('NWF67A'), await f.product('NWF67B')];
+    await f.receipt(f.ids.main, [[a, 20, 10], [b, 20, 10]]);
+    const five = await issueNeed(n2.id, a, { quantity: 5 });
+    const three = await issueNeed(n2.id, a, { quantity: 3 });
+    const other = await issueNeed(n2.id, b, { quantity: 2 });
+    const creator = await caller('nwfkeep', ['Inventory.StockEntries.Create', 'Inventory.StockEntries.View', 'Inventory.Beneficiaries.View']);
+    const r = await press('issue', [five.id, three.id, other.id], creator);
+    eq(`${r.made.length} ${r.made[0]?.status}`, '1 Draft', 'one Draft issue for the three needs');
+    const doc = r.made[0].id;
+    const save = (lines) => api('PUT', `/api/inventory/stock-issues/${doc}/lines`, admin, { lines: lines.map(([itemId, qty]) => ({ itemId, qty, autoNumber: false })) }, [204]);
+    const linked = () => sql(`select "Qty"::int, "NeedId" from inv."StockDocumentItems" where "DocumentId"='${doc}' and "NeedId" is not null order by "Qty" desc, "LineNo"`).split(/\r?\n/).map((row) => row.replace(' | ', '|')).join(' ');
+
+    // Another line order and a changed quantity (5 → 4): the untouched lines match by quantity, the changed one by item.
+    await save([[a, 3], [b, 2], [a, 4]]);
+    eq(linked(), `4|${five.id} 3|${three.id} 2|${other.id}`, 'each need stays on its own line');
+    const again = await press('issue', [five.id, three.id, other.id]);
+    eq(`${again.made.length} ${again.refused.map((x) => x.code).join(' ')}`, '0 Need.HasLiveDocument Need.HasLiveDocument Need.HasLiveDocument', 'no second issue while the Draft waits');
+
+    // The other item's line is removed: only its need is free again.
+    await save([[a, 3], [a, 4]]);
+    eq(linked(), `4|${five.id} 3|${three.id}`, 'the removed line drops its need only');
+    eq((await press('issue', [other.id])).made.length, 1, 'the freed need gets its own issue');
+    await api('POST', `/api/inventory/stock-issues/${doc}/submit`, admin, {});
+    for (const need of [five, three, other]) await becomes(need.id, 2, 'Completed');
+    eq(`${free(a, f.ids.main)} ${free(b, f.ids.main)}`, '13.000 18.000', 'the stock left once');
   });
   return s.results;
 }

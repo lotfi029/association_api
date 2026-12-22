@@ -173,6 +173,9 @@ internal sealed class ReplaceDocumentLinesHandler(InventoryDbContext db, IWareho
             return lines.Error;
         }
 
+        // NWF: an issue made from needs keeps them on its new lines - losing the link would leave the need open to a second issue.
+        List<StockDocumentItem> replaced = await s.Db.StockDocumentItems.AsNoTracking().Where(l => l.DocumentId == doc.Value.Id && l.NeedId != null).ToListAsync(ct);
+        StockDocumentItem.KeepNeeds(replaced, lines.Value!);
         await s.Db.StockDocumentItems.Where(l => l.DocumentId == doc.Value.Id).ExecuteDeleteAsync(ct);
         s.Db.StockDocumentItems.AddRange(lines.Value!);
         doc.Value.MarkLinesChanged();
