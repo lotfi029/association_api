@@ -90,7 +90,7 @@
 //  64  5,000 KPROOF perf needs (seeded once, never deleted): list and facets ≤ 300 ms, by id ≤ 150 ms, tag timing reported
 //  65  a page of 20 and a page of 500 run the same number of SQL statements (EF's command log)
 //  66  403 on every board route without Inventory.Beneficiaries.View
-//  67  saving the lines of a Draft issue made from needs keeps each need on its line (no second issue); a removed line frees its need
+//  67  a Draft made from needs: item, quantity, amount and family are locked, warehouse or account, date and notes are not; it stays linked
 // 07's "reopen refused on a duplicate open line" is not a step: D29 removed expense uniqueness, so there is nothing to refuse.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -1587,32 +1587,82 @@ export default async function nwf(f) {
     }
   });
 
-  await s.proof('67', 'saving the lines of a Draft issue made from needs keeps each need on its line: no second issue, the submit completes them; a removed line frees its need', async () => {
+  await s.proof('67', 'a Draft made from needs: item, quantity, amount and family are locked (409); warehouse or account, date and notes change; the need stays linked and completes once', async () => {
+    const LOCK = 'Need.DocumentLocked';
     const [a, b] = [await f.product('NWF67A'), await f.product('NWF67B')];
     await f.receipt(f.ids.main, [[a, 20, 10], [b, 20, 10]]);
-    const five = await issueNeed(n2.id, a, { quantity: 5 });
-    const three = await issueNeed(n2.id, a, { quantity: 3 });
-    const other = await issueNeed(n2.id, b, { quantity: 2 });
+    await f.receipt(f.ids.store, [[a, 20, 10], [b, 20, 10]]);
+    const five = await issueNeed(n2.id, a, { quantity: 5, warehouseId: f.ids.main });
+    const three = await issueNeed(n2.id, a, { quantity: 3, warehouseId: f.ids.main });
+    const other = await issueNeed(n2.id, b, { quantity: 2, warehouseId: f.ids.main });
     const creator = await caller('nwfkeep', ['Inventory.StockEntries.Create', 'Inventory.StockEntries.View', 'Inventory.Beneficiaries.View']);
     const r = await press('issue', [five.id, three.id, other.id], creator);
     eq(`${r.made.length} ${r.made[0]?.status}`, '1 Draft', 'one Draft issue for the three needs');
-    const doc = r.made[0].id;
-    const save = (lines) => api('PUT', `/api/inventory/stock-issues/${doc}/lines`, admin, { lines: lines.map(([itemId, qty]) => ({ itemId, qty, autoNumber: false })) }, [204]);
-    const linked = () => sql(`select "Qty"::int, "NeedId" from inv."StockDocumentItems" where "DocumentId"='${doc}' and "NeedId" is not null order by "Qty" desc, "LineNo"`).split(/\r?\n/).map((row) => row.replace(' | ', '|')).join(' ');
+    const path = `/api/inventory/stock-issues/${r.made[0].id}`;
+    const linesOf = (lines) => ({ lines: lines.map(([itemId, qty]) => ({ itemId, qty, autoNumber: false })) });
+    const linked = () => sql(`select "Qty"::int, "NeedId" from inv."StockDocumentItems" where "DocumentId"='${r.made[0].id}' and "NeedId" is not null order by "Qty" desc, "LineNo"`).split(/\r?\n/).map((row) => row.replace(' | ', '|')).join(' ');
+    const all = `5|${five.id} 3|${three.id} 2|${other.id}`;
 
-    // Another line order and a changed quantity (5 → 4): the untouched lines match by quantity, the changed one by item.
-    await save([[a, 3], [b, 2], [a, 4]]);
-    eq(linked(), `4|${five.id} 3|${three.id} 2|${other.id}`, 'each need stays on its own line');
+    for (const [what, lines] of Object.entries({
+      'a changed quantity': [[a, 4], [a, 3], [b, 2]], 'the same total split otherwise': [[a, 6], [a, 2], [b, 2]], 'a removed line': [[a, 5], [a, 3]],
+      'another item': [[a, 5], [a, 3], [a, 2]], 'an added line': [[a, 5], [a, 3], [b, 2], [b, 1]],
+    })) {
+      await expectError('PUT', `${path}/lines`, admin, linesOf(lines), 409, LOCK);
+      eq(linked(), all, `${what} is refused, nothing changed`);
+    }
+    await api('PUT', `${path}/lines`, admin, linesOf([[a, 3], [b, 2], [a, 5]]), [204]);
+    eq(linked(), all, 'the same lines in another order keep each need');
+
+    const { header: h, beneficiaryId } = await api('GET', `/api/inventory/documents/${r.made[0].id}`, admin);
+    const head = (o) => ({ postingDate: h.postingDate, sourceWarehouseId: h.sourceWarehouseId, targetWarehouseId: null, receiptKind: null, supplierId: null, issueTo: 'Family', familyId: n2.id, beneficiaryId, purchaseOrderId: null, reason: null, referenceNumber: null, notes: null, ...o });
+    const stranger = await makeFamily('قفل', [['ابن', 'Son', 'Male']]);
+    await expectError('PUT', path, admin, head({ familyId: stranger.id, beneficiaryId: null }), 409, LOCK);
+    await expectError('PUT', path, admin, head({ issueTo: 'Internal', familyId: null, beneficiaryId: null, reason: 'KPROOF' }), 409, LOCK);
+    await api('PUT', path, admin, head({ sourceWarehouseId: f.ids.store, notes: 'KPROOF ملاحظة' }), [204]);
     const again = await press('issue', [five.id, three.id, other.id]);
     eq(`${again.made.length} ${again.refused.map((x) => x.code).join(' ')}`, '0 Need.HasLiveDocument Need.HasLiveDocument Need.HasLiveDocument', 'no second issue while the Draft waits');
-
-    // The other item's line is removed: only its need is free again.
-    await save([[a, 3], [a, 4]]);
-    eq(linked(), `4|${five.id} 3|${three.id}`, 'the removed line drops its need only');
-    eq((await press('issue', [other.id])).made.length, 1, 'the freed need gets its own issue');
-    await api('POST', `/api/inventory/stock-issues/${doc}/submit`, admin, {});
+    await api('POST', `${path}/submit`, admin, {});
     for (const need of [five, three, other]) await becomes(need.id, 2, 'Completed');
-    eq(`${free(a, f.ids.main)} ${free(b, f.ids.main)}`, '13.000 18.000', 'the stock left once');
+    eq(`${free(a, f.ids.main)} ${free(a, f.ids.store)} ${free(b, f.ids.store)}`, '20.000 12.000 18.000', 'the changed warehouse gave the need\'s own quantities, once');
+
+    // The way out: delete the Draft, and the need can be executed again.
+    const redo = await issueNeed(n2.id, a, { quantity: 1, warehouseId: f.ids.main });
+    const waiting = await press('issue', [redo.id], creator);
+    await api('DELETE', `/api/inventory/stock-issues/${waiting.made[0].id}`, admin, undefined, [204]);
+    eq((await press('issue', [redo.id])).made[0]?.status, 'Submitted', 'a deleted Draft frees its need');
+
+    // Money: amount and payee locked, account and texts free.
+    const need = await moneyNeed(n3.id, 45);
+    const clerk = await caller('nwflockfin', ['Finance.Transactions.Create', 'Finance.Transactions.View', 'Finance.Funds.AllFunds', 'Beneficiaries.Needs.ViewMoney']);
+    const exp = (await spend([need.id], clerk)).made[0];
+    eq(exp?.status, 'Draft', 'a waiting expense');
+    const t = await txn(clerk, exp.id);
+    const second = await createAccount(admin, { nameAr: `KPROOF-NWF صندوق بديل ${tag}`, fundId: FUND.general(), opening: 500 });
+    const edit = (o) => ({ date: t.date, amount: 45, accountId: cash, categoryId: needAid, paymentMethod: null, payeeFamilyId: n3.id, reference: t.reference, notes: null, ...o });
+    for (const o of [{ amount: 44 }, { payeeFamilyId: stranger.id }, { payeeFamilyId: null, payeeText: 'KPROOF' }]) {
+      await expectError('PUT', `/api/finance/transactions/${exp.id}`, clerk, edit(o), 409, LOCK);
+    }
+    await api('PUT', `/api/finance/transactions/${exp.id}`, clerk, edit({ accountId: second, notes: 'KPROOF بيان' }), [204]);
+    await submit(admin, exp.id);
+    await becomes(need.id, 2, 'Completed by the edited expense');
+    eq(balanceOf(second), 455, 'paid from the account chosen on the Draft');
+
+    // A lending that waits for its pledge: its units and person are locked.
+    await registerUnits(lendable, 2);
+    const loan = await create(n2.id, { categoryId: leaf.appliances, itemId: lendable, quantity: 1 });
+    const was = sql1(`select coalesce((select "Value" from inv."Settings" where "Key"='Lending.PledgeRequired'), 'false')`);
+    await setSetting('Lending.PledgeRequired', 'true');
+    try {
+      const made = (await press('lend', [loan.id])).made[0];
+      eq(made?.status, 'Draft', 'a waiting lending');
+      const item = sql1(`select "Id" from inv."LendingItems" where "LendingId"='${made.id}'`);
+      const spare = sql1(`select "Id" from inv."LendableUnits" where "ItemId"='${lendable}' and "Status"=1 and "Id" not in (select "UnitId" from inv."LendingItems" where "LendingId"='${made.id}') limit 1`);
+      ok(spare, 'a spare unit to try');
+      await expectError('DELETE', `/api/inventory/lendings/items/${item}`, admin, undefined, 409, LOCK);
+      await expectError('POST', `/api/inventory/lendings/${made.id}/items`, admin, { unitId: spare, notes: null }, 409, LOCK);
+    } finally {
+      await setSetting('Lending.PledgeRequired', was);
+    }
   });
   return s.results;
 }

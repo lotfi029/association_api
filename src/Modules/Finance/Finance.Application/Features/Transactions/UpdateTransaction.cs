@@ -90,6 +90,13 @@ internal sealed class UpdateTransactionHandler(
                         return Result.Failure(TransactionErrors.SponsorshipDocumentLocked);
                     }
 
+                    // An expense made from needs: the account, date, category and texts may change, never who receives how much.
+                    if ((command.Amount != doc.Amount || command.PayeeFamilyId != doc.PayeeFamilyId || command.PayeeSupplierId != doc.PayeeSupplierId)
+                        && await db.TransactionNeeds.AnyAsync(n => n.TransactionId == doc.Id, ct))
+                    {
+                        return Result.Failure(NeedExpenseErrors.DocumentLocked);
+                    }
+
                     // KOC: a kitchen cost's expense - the amount is changed in the kitchen, never here.
                     if (doc.IsKitchenCost && (command.Amount != doc.Amount || checkd.Value!.FundId != doc.FundId))
                     {

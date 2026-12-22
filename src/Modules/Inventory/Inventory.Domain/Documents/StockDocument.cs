@@ -541,24 +541,35 @@ internal sealed class StockDocumentItem : Entity
         return created;
     }
 
-    /// <summary>NWF (D16): replacing a draft's lines keeps each need on the line that still supplies its item, so finishing
-    /// the document completes the need whatever quantity it finished with. A line with the same item and stock quantity is
-    /// matched first, then the same item in line order (a changed quantity). A need whose item left the document is unlinked.</summary>
-    public static void KeepNeeds(IReadOnlyList<StockDocumentItem> replaced, IReadOnlyList<StockDocumentItem> lines)
+    /// <summary>Replacing the lines of a Draft made from needs: the items and stock quantities must stay as they are (the unit,
+    /// the serials, the notes and the order may change), and each need stays on the line that supplies it - losing the link
+    /// would leave the need open to a second issue. A document with no need changes freely.</summary>
+    public static Result KeepNeeds(IReadOnlyList<StockDocumentItem> replaced, IReadOnlyList<StockDocumentItem> lines)
     {
-        List<StockDocumentItem> linked = [.. replaced.Where(l => l.NeedId is not null).OrderBy(l => l.LineNo)];
-        foreach (bool sameQty in (bool[])[true, false])
+        if (replaced.All(l => l.NeedId is null))
         {
-            foreach (StockDocumentItem line in lines.Where(l => l.NeedId is null))
-            {
-                StockDocumentItem? source = linked.FirstOrDefault(l => l.ItemId == line.ItemId && (!sameQty || l.StockQty == line.StockQty));
-                if (source is not null)
-                {
-                    line.NeedId = source.NeedId;
-                    linked.Remove(source);
-                }
-            }
+            return Result.Success();
         }
+
+        if (replaced.Count != lines.Count)
+        {
+            return Result.Failure(NeedPressErrors.DocumentLocked);
+        }
+
+        List<StockDocumentItem> left = [.. replaced.OrderBy(l => l.LineNo)];
+        foreach (StockDocumentItem line in lines)
+        {
+            StockDocumentItem? source = left.FirstOrDefault(l => l.ItemId == line.ItemId && l.StockQty == line.StockQty);
+            if (source is null)
+            {
+                return Result.Failure(NeedPressErrors.DocumentLocked);
+            }
+
+            line.NeedId = source.NeedId;
+            left.Remove(source);
+        }
+
+        return Result.Success();
     }
 
     /// <summary>The rate and amount used at posting (per stock unit; amount = stock qty × rate).</summary>

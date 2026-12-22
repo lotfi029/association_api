@@ -125,12 +125,18 @@ internal sealed class UpdateDocumentHeaderHandler(InventoryDbContext db, IWareho
             return header.Error;
         }
 
+        (IssueTo?, Guid?, Guid?) receiver = (doc.Value.IssueTo, doc.Value.FamilyId, doc.Value.BeneficiaryId);
         Result updated = doc.Value.UpdateHeader(header.Value!);
         if (updated.IsFailure)
         {
             return updated;
         }
 
+        if (receiver != (doc.Value.IssueTo, doc.Value.FamilyId, doc.Value.BeneficiaryId)
+            && await s.Db.StockDocumentItems.AnyAsync(l => l.DocumentId == doc.Value.Id && l.NeedId != null, ct))
+        {
+            return Result.Failure(NeedPressErrors.DocumentLocked);
+        }
 
         await s.Db.SaveChangesAsync(ct);
         return Result.Success();
@@ -173,9 +179,13 @@ internal sealed class ReplaceDocumentLinesHandler(InventoryDbContext db, IWareho
             return lines.Error;
         }
 
-        // NWF: an issue made from needs keeps them on its new lines - losing the link would leave the need open to a second issue.
-        List<StockDocumentItem> replaced = await s.Db.StockDocumentItems.AsNoTracking().Where(l => l.DocumentId == doc.Value.Id && l.NeedId != null).ToListAsync(ct);
-        StockDocumentItem.KeepNeeds(replaced, lines.Value!);
+        List<StockDocumentItem> replaced = await s.Db.StockDocumentItems.AsNoTracking().Where(l => l.DocumentId == doc.Value.Id).ToListAsync(ct);
+        Result kept = StockDocumentItem.KeepNeeds(replaced, lines.Value!);
+        if (kept.IsFailure)
+        {
+            return kept;
+        }
+
         await s.Db.StockDocumentItems.Where(l => l.DocumentId == doc.Value.Id).ExecuteDeleteAsync(ct);
         s.Db.StockDocumentItems.AddRange(lines.Value!);
         doc.Value.MarkLinesChanged();

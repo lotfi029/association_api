@@ -228,6 +228,11 @@ internal sealed class UpdateLendingHandler(
             return LendingErrors.NotDraft;
         }
 
+        if (lending.NeedId is not null && command.BeneficiaryId != lending.BeneficiaryId)
+        {
+            return NeedPressErrors.DocumentLocked;
+        }
+
         Result<IReadOnlyList<string>> target = await LendingTargetGuard.CheckAsync(
             db, families, lending.FamilyId, command.BeneficiaryId, ct);
         if (target.IsFailure)
@@ -278,6 +283,11 @@ internal sealed class AddLendingItemHandler(InventoryDbContext db, IWarehouseCon
             return LendingErrors.NotDraft;
         }
 
+        if (lending.NeedId is not null)
+        {
+            return NeedPressErrors.DocumentLocked;
+        }
+
         if (await db.LendingItems.AnyAsync(i => i.LendingId == lending.Id && i.UnitId == command.UnitId, ct))
         {
             return LendingErrors.UnitAlreadyOnLending;
@@ -321,6 +331,11 @@ internal sealed class RemoveLendingItemHandler(InventoryDbContext db, IWarehouse
         if (lending.Status != LendingStatus.Draft)
         {
             return Result.Failure(LendingErrors.NotDraft);
+        }
+
+        if (lending.NeedId is not null)
+        {
+            return Result.Failure(NeedPressErrors.DocumentLocked);
         }
 
         db.LendingItems.Remove(item);
