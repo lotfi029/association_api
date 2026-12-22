@@ -179,9 +179,39 @@ internal sealed class NeedExpenseUnitHandler(
             return Result.Failure<NeedExpenseResult>(scope.Error);
         }
 
+        // With «ترحيل» the balance must cover the expense: the needs it covers are paid, oldest first, and only the others are
+        // left out. The post checks again under the account's lock.
+        bool posts = user.HasPermission(FinancePermissions.Transactions.Submit);
+        if (posts)
+        {
+            decimal left = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
+                .Where(a => a.Id == unit.AccountId).Select(a => a.Balance).FirstAsync(ct)
+                - await TransactionRules.PendingOutflowAsync(db, unit.AccountId, Guid.Empty, ct)
+                - (unit.Preview?.Spent.GetValueOrDefault(unit.AccountId) ?? 0);
+            List<NeedRef> covered = [];
+            foreach (NeedRef need in ready)
+            {
+                if (need.Amount!.Value > left)
+                {
+                    refused.Add(Refuse(need.Id, need.Number, FinanceErrors.InsufficientBalance));
+                    continue;
+                }
+
+                left -= need.Amount.Value;
+                covered.Add(need);
+            }
+
+            if (covered.Count == 0)
+            {
+                return new NeedExpenseResult([], refused);
+            }
+
+            ready = covered;
+        }
+
         if (unit.Preview is { } preview)
         {
-            return await PlanAsync(unit, preview, ready, refused, ct);
+            return await PlanAsync(unit, preview, ready, refused, posts, ct);
         }
 
         string[] numbers = [.. ready.Where(n => !sensitive.Contains(n.Id)).Select(n => n.Number)];
@@ -206,7 +236,7 @@ internal sealed class NeedExpenseUnitHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        if (user.HasPermission(FinancePermissions.Transactions.Submit))
+        if (posts)
         {
             // The «ترحيل» path's own lock, then the one money path (balance, submit, TransactionApproval).
             await TransactionLock.LockAsync(db, expense.Id, ct);
@@ -224,23 +254,17 @@ internal sealed class NeedExpenseUnitHandler(
             refused);
     }
 
-    /// <summary>A preview's answer for this unit: the balance check «ترحيل» makes, less what the preview already planned from
-    /// the account. Nothing is written.</summary>
+    /// <summary>A preview's answer for this unit: the account's balance less what the preview already planned to pay from it.
+    /// Nothing is written.</summary>
     private async Task<Result<NeedExpenseResult>> PlanAsync(
-        NeedExpenseUnitCommand unit, NeedExpensePreview preview, List<NeedRef> ready, List<NeedExpenseRefusal> refused, CancellationToken ct)
+        NeedExpenseUnitCommand unit, NeedExpensePreview preview, List<NeedRef> ready, List<NeedExpenseRefusal> refused, bool posts, CancellationToken ct)
     {
         decimal amount = ready.Sum(n => n.Amount!.Value);
-        bool posts = user.HasPermission(FinancePermissions.Transactions.Submit);
         var account = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
             .Where(a => a.Id == unit.AccountId).Select(a => new { a.NameAr, a.Balance }).FirstAsync(ct);
         decimal before = account.Balance - preview.Spent.GetValueOrDefault(unit.AccountId);
         if (posts)
         {
-            if (amount > before - await TransactionRules.PendingOutflowAsync(db, unit.AccountId, Guid.Empty, ct))
-            {
-                return Result.Failure<NeedExpenseResult>(FinanceErrors.InsufficientBalance);
-            }
-
             preview.Spent[unit.AccountId] = preview.Spent.GetValueOrDefault(unit.AccountId) + amount;
         }
 

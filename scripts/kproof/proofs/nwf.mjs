@@ -1765,6 +1765,15 @@ export default async function nwf(f) {
     eq(sql1(`select "AccountId" from fin."FinancialTransactions" where "Id"='${other.made[0].id}'`), cash, 'and in the expense');
     await becomes(left, 2, 'Completed from the chosen account');
 
+    // One family, one account: what the balance covers is paid in one expense, only the rest is left out.
+    const thin = await createAccount(admin, { nameAr: `KPROOF-NWF صندوق محدود ${tag}`, fundId: FUND.general(), opening: 50 });
+    const [s1, s2, s3] = [await moneyNeed(n3.id, 30, { accountId: thin }), await moneyNeed(n3.id, 900, { accountId: thin }), await moneyNeed(n3.id, 20, { accountId: thin })];
+    const split = await ask(SPEND, [s1.id, s2.id, s3.id]);
+    eq(`${split.planned.length} ${split.planned[0]?.amount} ${split.planned[0]?.after} ${split.refused.map((x) => x.needId === s2.id).join()}`, '1 50 0 true', 'the preview leaves out only the need the balance can not cover');
+    const kept = await spend([s1.id, s2.id, s3.id]);
+    eq(`${kept.made.length} ${kept.made[0]?.needIds.length} ${kept.refused.map((x) => `${x.needId === s2.id} ${x.code}`).join()}`, '1 2 true Finance.InsufficientBalance', 'and so does the press');
+    eq(balanceOf(thin), 0, 'the two needs were paid');
+
     // A need with no account at all: refused, then executed with the account chosen in the confirmation.
     const bare = await moneyNeed(n3.id, 7);
     sql(`update ben."Needs" set "AccountId"=null, "FundId"=null where "Id"='${bare.id}'`);
