@@ -14,22 +14,54 @@ public sealed record NeedPressDocument(string DocType, Guid Id, string Number, s
 /// <c>free</c> for Need.NotAvailable).</summary>
 public sealed record NeedPressRefusal(Guid NeedId, string? Number, string Code, string Detail, IReadOnlyDictionary<string, object?>? Extensions = null);
 
-public sealed record NeedPressResult(IReadOnlyList<NeedPressDocument> Made, IReadOnlyList<NeedPressRefusal> Refused);
+public sealed record NeedPressResult(IReadOnlyList<NeedPressDocument> Made, IReadOnlyList<NeedPressRefusal> Refused)
+{
+    /// <summary>A preview's answer (else null): the documents the press would make; <see cref="Made"/> is then empty.</summary>
+    public IReadOnlyList<NeedPressPlan>? Planned { get; init; }
+
+    /// <summary>A preview's answer (else null): the warehouses the caller may choose in the confirmation.</summary>
+    public IReadOnlyList<NeedPressWarehouse>? Warehouses { get; init; }
+}
+
+/// <summary>One document a press would make. <see cref="Finishes"/>: it would be finished in the press, not left a Draft;
+/// <see cref="RequiredFile"/>: <c>DistributionProof</c> | <c>Pledge</c> when only that file keeps the caller from finishing it.</summary>
+public sealed record NeedPressPlan(
+    string DocType, Guid WarehouseId, string WarehouseNameAr, bool Finishes, string? RequiredFile, IReadOnlyList<NeedPressPlanLine> Lines);
+
+/// <summary>One need in a planned document: <see cref="Qty"/> in the stock unit (a lending: units; a purchase: the missing
+/// quantity). <see cref="Before"/> / <see cref="After"/>: the free quantity in that warehouse; null for a purchase.</summary>
+public sealed record NeedPressPlanLine(Guid NeedId, decimal Qty, decimal? Before, decimal? After);
+
+public sealed record NeedPressWarehouse(Guid Id, string NameAr);
+
+/// <summary>What one preview has planned so far: its units run one after another and save nothing, so a later unit must not
+/// count stock an earlier one would take.</summary>
+public sealed class NeedPressPreview
+{
+    public Dictionary<(Guid Item, Guid Warehouse), decimal> Taken { get; } = [];
+
+    public HashSet<Guid> TakenUnits { get; } = [];
+}
 
 /// <summary>POST /api/inventory/stock-issues/from-needs (D23/D24): one stock issue per (family, warehouse).</summary>
-public sealed record IssueFromNeedsCommand(IReadOnlyList<Guid> NeedIds) : ICommand<NeedPressResult>;
+public sealed record IssueFromNeedsCommand(
+    IReadOnlyList<Guid> NeedIds, IReadOnlyDictionary<Guid, Guid>? Warehouses = null, bool Preview = false) : ICommand<NeedPressResult>;
 
 /// <summary>POST /api/inventory/lendings/from-needs (D23): one lending per need, handed over in the press.</summary>
-public sealed record LendFromNeedsCommand(IReadOnlyList<Guid> NeedIds) : ICommand<NeedPressResult>;
+public sealed record LendFromNeedsCommand(
+    IReadOnlyList<Guid> NeedIds, IReadOnlyDictionary<Guid, Guid>? Warehouses = null, bool Preview = false) : ICommand<NeedPressResult>;
 
 /// <summary>POST /api/inventory/purchase-orders/from-needs (D8): one Draft PO per warehouse for the missing quantity.</summary>
-public sealed record BuyFromNeedsCommand(IReadOnlyList<Guid> NeedIds) : ICommand<NeedPressResult>;
+public sealed record BuyFromNeedsCommand(
+    IReadOnlyList<Guid> NeedIds, IReadOnlyDictionary<Guid, Guid>? Warehouses = null, bool Preview = false) : ICommand<NeedPressResult>;
 
 /// <summary>The unit of work of a press, run in its own scope and transaction (a failure rolls back that unit only):
 /// <see cref="Kind"/> <c>Issue</c> (one family's issues - a need split across warehouses stays in one transaction),
 /// <c>Lending</c> (one need), <c>Purchase</c> (one warehouse's order). <see cref="WarehouseId"/>: the Purchase warehouse.
-/// Never mapped to a route.</summary>
-public sealed record NeedPressUnitCommand(string Kind, IReadOnlyList<Guid> NeedIds, Guid? WarehouseId) : ICommand<NeedPressResult>;
+/// <see cref="Warehouses"/>: the confirmation's choice per need, used in place of the need's own warehouse. With
+/// <see cref="Preview"/> the unit runs the same checks and plan and stops before it writes anything. Never mapped to a route.</summary>
+public sealed record NeedPressUnitCommand(
+    string Kind, IReadOnlyList<Guid> NeedIds, Guid? WarehouseId, IReadOnlyDictionary<Guid, Guid>? Warehouses = null, NeedPressPreview? Preview = null) : ICommand<NeedPressResult>;
 
 /// <summary>GET /api/inventory/needs/supply: free quantity per item per warehouse and free lendable units per item (D7:
 /// every warehouse that can issue to a family - active, not a kitchen store).</summary>

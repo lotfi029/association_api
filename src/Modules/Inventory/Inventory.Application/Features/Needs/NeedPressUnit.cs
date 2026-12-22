@@ -53,7 +53,7 @@ internal sealed class NeedPressUnitHandler(
         }
 
         await AdvisoryLock.AcquireXactAsync(db, NeedLocks.Keys(unit.NeedIds), ct);
-        IReadOnlyList<NeedRef> needs = await directory.GetAsync(unit.NeedIds, health, ct);
+        IReadOnlyList<NeedRef> needs = [.. (await directory.GetAsync(unit.NeedIds, health, ct)).Select(n => Chosen(unit, n))];
         Guid? fallback = unit.Kind == NeedPressKinds.Purchase ? await NeedPressWarehouses.DefaultPurchaseWarehouseAsync(db, warehouses, ct) : null;
         List<NeedLiveDocument> live = await NeedStock.LiveDocumentsAsync(db, unit.NeedIds, ct);
         List<(Guid NeedId, string Number)> orders = unit.Kind == NeedPressKinds.Purchase ? await NeedStock.OpenOrdersAsync(db, unit.NeedIds, ct) : [];
@@ -77,7 +77,7 @@ internal sealed class NeedPressUnitHandler(
 
         if (ready.Count == 0)
         {
-            return new NeedPressResult([], refused);
+            return unit.Preview is null ? new NeedPressResult([], refused) : await PlannedAsync([], refused, ct);
         }
 
         ready = [.. ready.OrderBy(n => n.Number, StringComparer.Ordinal)];
@@ -89,11 +89,27 @@ internal sealed class NeedPressUnitHandler(
 
         return unit.Kind switch
         {
-            NeedPressKinds.Issue => await IssueAsync(ready, refused, ct),
-            NeedPressKinds.Lending => await LendAsync(ready[0], refused, ct),
-            _ => await BuyAsync(unit.WarehouseId ?? Guid.Empty, ready, refused, ct),
+            NeedPressKinds.Issue => await IssueAsync(unit, ready, refused, ct),
+            NeedPressKinds.Lending => await LendAsync(unit, ready[0], refused, ct),
+            _ => await BuyAsync(unit, ready, refused, ct),
         };
     }
+
+    /// <summary>The need with the confirmation's warehouse in place of its own.</summary>
+    private static NeedRef Chosen(NeedPressUnitCommand unit, NeedRef need) =>
+        unit.Warehouses is { } chosen && chosen.TryGetValue(need.Id, out Guid warehouse) ? need.WithWarehouse(warehouse) : need;
+
+    /// <summary>A chosen warehouse the caller can't issue from is refused, never quietly replaced by another.</summary>
+    private static bool BadChoice(NeedPressUnitCommand unit, NeedRef need, List<NeedWarehouse> writable) =>
+        unit.Warehouses?.ContainsKey(need.Id) == true && writable.All(w => w.Id != need.WarehouseId);
+
+    /// <summary>A preview's answer: what was planned and the warehouses the caller may choose. Nothing was written.</summary>
+    private async Task<NeedPressResult> PlannedAsync(List<NeedPressPlan> planned, List<NeedPressRefusal> refused, CancellationToken ct) =>
+        new([], refused)
+        {
+            Planned = planned,
+            Warehouses = [.. (await NeedPressWarehouses.WritableAsync(db, warehouses, ct)).Select(w => new NeedPressWarehouse(w.Id, w.NameAr))],
+        };
 
     /// <summary>The checks every press makes under the keys (04 "Rules Inventory enforces").</summary>
     private static Error? Check(
@@ -161,16 +177,28 @@ internal sealed class NeedPressUnitHandler(
     /// <summary>«تنفيذ» of issue needs (one family): one issue per warehouse. O3: only warehouses the caller can write - the
     /// need's own first, then the others fullest first, split only when the first is short; D6: all of it or nothing.</summary>
 #pragma warning disable AMS0002 // NWF O3: stock and items are read only for the caller's writable warehouses (NeedPressWarehouses.WritableAsync); each issue's warehouse passes the write gate below.
-    private async Task<Result<NeedPressResult>> IssueAsync(List<NeedRef> ready, List<NeedPressRefusal> refused, CancellationToken ct)
+    private async Task<Result<NeedPressResult>> IssueAsync(
+        NeedPressUnitCommand unit, List<NeedRef> ready, List<NeedPressRefusal> refused, CancellationToken ct)
     {
         List<NeedWarehouse> writable = await NeedPressWarehouses.WritableAsync(db, warehouses, ct);
         Guid[] items = [.. ready.Select(n => n.ItemId!.Value).Distinct()];
         Dictionary<(Guid Item, Guid Warehouse), decimal> free = await NeedStock.FreeQtyAsync(db, items, [.. writable.Select(w => w.Id)], ct);
+        foreach (((Guid, Guid) key, decimal taken) in unit.Preview?.Taken ?? [])
+        {
+            free[key] = free.GetValueOrDefault(key) - taken;
+        }
+
         Dictionary<Guid, Guid> stockUnits = await db.Items.AsNoTracking().Where(i => items.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => i.StockUomId, ct);
 
-        List<(NeedWarehouse Warehouse, NeedRef Need, decimal Qty)> plan = [];
+        List<(NeedWarehouse Warehouse, NeedRef Need, decimal Qty, decimal Before)> plan = [];
         foreach (NeedRef need in ready)
         {
+            if (BadChoice(unit, need, writable))
+            {
+                refused.Add(NeedPress.Refuse(need.Id, need.Number, WarehouseErrors.NotFound));
+                continue;
+            }
+
             Guid item = need.ItemId!.Value;
             decimal wanted = need.Quantity!.Value;
             List<NeedWarehouse> order = [.. writable
@@ -193,8 +221,9 @@ internal sealed class NeedPressUnitHandler(
                     continue;
                 }
 
-                plan.Add((w, need, take));
-                free[(item, w.Id)] = free.GetValueOrDefault((item, w.Id)) - take;
+                decimal before = free.GetValueOrDefault((item, w.Id));
+                plan.Add((w, need, take, before));
+                free[(item, w.Id)] = before - take;
                 left -= take;
                 if (left == 0)
                 {
@@ -205,14 +234,16 @@ internal sealed class NeedPressUnitHandler(
 
         if (plan.Count == 0)
         {
-            return Made([], refused);
+            return unit.Preview is null ? Made([], refused) : await PlannedAsync([], refused, ct);
         }
 
-        bool finish = user.HasPermission(InventoryPermissions.StockEntries.Submit)
-            && !await InventorySettingsReader.GetBoolAsync(db, SettingKeys.RequireDistributionProof, false, ct);
+        bool submits = user.HasPermission(InventoryPermissions.StockEntries.Submit);
+        bool proof = await InventorySettingsReader.GetBoolAsync(db, SettingKeys.RequireDistributionProof, false, ct);
+        bool finish = submits && !proof;
+        List<NeedPressPlan> planned = [];
         Guid familyId = ready[0].FamilyId;
         List<NeedPressDocument> made = [];
-        foreach (IGrouping<NeedWarehouse, (NeedWarehouse Warehouse, NeedRef Need, decimal Qty)> group in plan
+        foreach (IGrouping<NeedWarehouse, (NeedWarehouse Warehouse, NeedRef Need, decimal Qty, decimal Before)> group in plan
             .GroupBy(p => p.Warehouse).OrderBy(g => g.Key.Code, StringComparer.Ordinal).ThenBy(g => g.Key.Id))
         {
             Guid[] people = [.. group.Select(p => p.Need.BeneficiaryId).Distinct().OfType<Guid>()];
@@ -231,6 +262,19 @@ internal sealed class NeedPressUnitHandler(
                 return Result.Failure<NeedPressResult>(gate.Error);
             }
 
+            if (unit.Preview is { } preview)
+            {
+                planned.Add(new NeedPressPlan(NeedDocTypes.StockIssue, group.Key.Id, group.Key.NameAr, finish, submits && proof ? "DistributionProof" : null,
+                    [.. group.Select(p => new NeedPressPlanLine(p.Need.Id, p.Qty, p.Before, p.Before - p.Qty))]));
+                foreach ((NeedWarehouse w, NeedRef need, decimal qty, decimal _) in group)
+                {
+                    (Guid, Guid) key = (need.ItemId!.Value, w.Id);
+                    preview.Taken[key] = preview.Taken.GetValueOrDefault(key) + qty;
+                }
+
+                continue;
+            }
+
             string number = await DocumentNumber.NextAsync(s, DocType.StockIssue, ct);
             Result<StockDocument> created = StockDocument.Create(DocType.StockIssue, number, header, s.EmployeeId);
             if (created.IsFailure)
@@ -241,7 +285,7 @@ internal sealed class NeedPressUnitHandler(
             StockDocument doc = created.Value!;
             db.StockDocuments.Add(doc);
             int lineNo = 1;
-            foreach ((NeedWarehouse _, NeedRef need, decimal qty) in group)
+            foreach ((NeedWarehouse _, NeedRef need, decimal qty, decimal _) in group)
             {
                 Result<StockDocumentItem> line = StockDocumentItem.ForNeed(doc.Id, lineNo++, need.Id, need.ItemId!.Value, stockUnits[need.ItemId.Value], qty);
                 if (line.IsFailure)
@@ -265,6 +309,11 @@ internal sealed class NeedPressUnitHandler(
             made.Add(new NeedPressDocument(NeedDocTypes.StockIssue, doc.Id, doc.Number, doc.Status.ToString(), [.. group.Select(p => p.Need.Id).Distinct()]));
         }
 
+        if (unit.Preview is not null)
+        {
+            return await PlannedAsync(planned, refused, ct);
+        }
+
         await db.SaveChangesAsync(ct);
         return Made(made, refused);
     }
@@ -272,7 +321,8 @@ internal sealed class NeedPressUnitHandler(
     /// <summary>«تنفيذ» of one lending need: O3 - the need's own warehouse if it has enough free units, else the first writable
     /// main warehouse (by code) that has them all; units picked oldest first; handed over in the press unless the pledge
     /// setting is on (O2: then a Draft lending).</summary>
-    private async Task<Result<NeedPressResult>> LendAsync(NeedRef need, List<NeedPressRefusal> refused, CancellationToken ct)
+    private async Task<Result<NeedPressResult>> LendAsync(
+        NeedPressUnitCommand unit, NeedRef need, List<NeedPressRefusal> refused, CancellationToken ct)
     {
         List<NeedWarehouse> writable = await NeedPressWarehouses.WritableAsync(db, warehouses, ct);
         Guid[] writableIds = [.. writable.Select(w => w.Id)];
@@ -284,6 +334,13 @@ internal sealed class NeedPressUnitHandler(
             .Join(db.Items.Where(i => i.IsLendable), u => u.ProductId, i => i.Id, (u, i) => new { u.Id, WarehouseId = u.WarehouseId!.Value, u.Condition, u.AcquiredOn, u.UnitNumber })
             .OrderBy(u => u.AcquiredOn).ThenBy(u => u.UnitNumber).ThenBy(u => u.Id)
             .ToListAsync(ct);
+        units.RemoveAll(u => unit.Preview?.TakenUnits.Contains(u.Id) == true);
+        if (BadChoice(unit, need, writable))
+        {
+            refused.Add(NeedPress.Refuse(need.Id, need.Number, WarehouseErrors.NotFound));
+            return unit.Preview is null ? Made([], refused) : await PlannedAsync([], refused, ct);
+        }
+
         Guid? chosen = writable.Select(w => w.Id)
             .OrderBy(w => w == need.WarehouseId ? 0 : 1)
             .Cast<Guid?>()
@@ -292,7 +349,7 @@ internal sealed class NeedPressUnitHandler(
         {
             int best = units.GroupBy(u => u.WarehouseId).Select(g => g.Count()).DefaultIfEmpty(0).Max();
             refused.Add(NeedPress.Refuse(need.Id, need.Number, NeedPressErrors.NotAvailable(best)));
-            return Made([], refused);
+            return unit.Preview is null ? Made([], refused) : await PlannedAsync([], refused, ct);
         }
 
         Result gate = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouses, warehouseId, ct);
@@ -305,7 +362,17 @@ internal sealed class NeedPressUnitHandler(
         if (target.IsFailure)
         {
             refused.Add(NeedPress.Refuse(need.Id, need.Number, target.Error));
-            return Made([], refused);
+            return unit.Preview is null ? Made([], refused) : await PlannedAsync([], refused, ct);
+        }
+
+        bool pledge = await InventorySettingsReader.GetBoolAsync(db, SettingKeys.LendingPledgeRequired, false, ct);
+        if (unit.Preview is { } preview)
+        {
+            int before = units.Count(u => u.WarehouseId == warehouseId);
+            preview.TakenUnits.UnionWith(units.Where(u => u.WarehouseId == warehouseId).Take(wanted).Select(u => u.Id));
+            return await PlannedAsync(
+                [new NeedPressPlan(NeedDocTypes.Lending, warehouseId, writable.First(w => w.Id == warehouseId).NameAr, !pledge, pledge ? "Pledge" : null,
+                    [new NeedPressPlanLine(need.Id, wanted, before, before - wanted)])], refused, ct);
         }
 
         // D15: a lending for a health need hides its purpose and pledge (the need is absent from a read without Health).
@@ -347,7 +414,7 @@ internal sealed class NeedPressUnitHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        if (!await InventorySettingsReader.GetBoolAsync(db, SettingKeys.LendingPledgeRequired, false, ct))
+        if (!pledge)
         {
             Result handed = await LendingHandOver.ApplyAsync(db, lending, items, today, employeeId, time, ct);
             if (handed.IsFailure)
@@ -364,8 +431,10 @@ internal sealed class NeedPressUnitHandler(
     /// <summary>«شراء» (D8): one Draft PO into the warehouse, supplier «الجمعية», one line per item for the summed missing
     /// quantity - the need's quantity less the free stock of every warehouse (D7), shared out by need number; a need with
     /// nothing missing is refused (<c>Need.NotMissing</c>). A <c>PurchaseOrderNeeds</c> row per need.</summary>
-    private async Task<Result<NeedPressResult>> BuyAsync(Guid warehouseId, List<NeedRef> ready, List<NeedPressRefusal> refused, CancellationToken ct)
+    private async Task<Result<NeedPressResult>> BuyAsync(
+        NeedPressUnitCommand unit, List<NeedRef> ready, List<NeedPressRefusal> refused, CancellationToken ct)
     {
+        Guid warehouseId = unit.WarehouseId ?? Guid.Empty;
         Result gate = warehouseId == Guid.Empty
             ? Result.Failure(WarehouseErrors.NotFound)
             : await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouses, user, warehouseId, InventoryPermissions.PurchaseOrders.Manage, ct);
@@ -377,7 +446,7 @@ internal sealed class NeedPressUnitHandler(
         if (gate.IsFailure)
         {
             refused.AddRange(ready.Select(n => NeedPress.Refuse(n.Id, n.Number, gate.Error)));
-            return Made([], refused);
+            return unit.Preview is null ? Made([], refused) : await PlannedAsync([], refused, ct);
         }
 
         Guid[] items = [.. ready.Select(n => n.ItemId!.Value).Distinct()];
@@ -403,6 +472,14 @@ internal sealed class NeedPressUnitHandler(
             }
 
             buy.Add((need, missing));
+        }
+
+        if (unit.Preview is not null)
+        {
+            string name = await db.Warehouses.AsNoTracking().Where(w => w.Id == warehouseId).Select(w => w.NameAr).FirstAsync(ct);
+            return await PlannedAsync(
+                buy.Count == 0 ? [] : [new NeedPressPlan("PurchaseOrder", warehouseId, name, false, null,
+                    [.. buy.Select(b => new NeedPressPlanLine(b.Need.Id, b.Missing, null, null))])], refused, ct);
         }
 
         if (buy.Count == 0)

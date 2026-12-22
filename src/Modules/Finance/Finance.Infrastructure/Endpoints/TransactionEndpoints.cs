@@ -20,7 +20,15 @@ namespace Finance.Infrastructure.Endpoints;
 /// <c>.RequirePermission(...)</c> (AMS0001); scope (404) and state (409) are the handlers'.</summary>
 internal sealed class TransactionEndpoints : IEndpoint
 {
-    public sealed record NeedIdsRequest(IReadOnlyList<Guid>? NeedIds);
+    public sealed record NeedIdsRequest(IReadOnlyList<Guid>? NeedIds, IReadOnlyList<NeedAccountChoice>? Accounts = null)
+    {
+        /// <summary>The confirmation's account per need (the last one wins); null when nothing was changed.</summary>
+        public IReadOnlyDictionary<Guid, Guid>? Chosen() => Accounts is not { Count: > 0 } list
+            ? null
+            : list.GroupBy(a => a.NeedId).ToDictionary(g => g.Key, g => g.Last().AccountId);
+    }
+
+    public sealed record NeedAccountChoice(Guid NeedId, Guid AccountId);
 
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
@@ -55,10 +63,14 @@ internal sealed class TransactionEndpoints : IEndpoint
             .RequirePermission(FinancePermissions.Transactions.Create);
 
         // NWF N3 (04): «تنفيذ» of money needs - 200 with what was made and what was refused per need (no If-Match: it creates).
-        finance.MapPost("/expenses/from-needs", async (
-            NeedIdsRequest request, ICommandHandler<ExpenseFromNeedsCommand, NeedExpenseResult> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new ExpenseFromNeedsCommand(request.NeedIds ?? []), ct)).Match(Results.Ok, r => r.ToProblem()))
-            .RequirePermission(FinancePermissions.Transactions.Create);
+        // «/preview»: the same checks and plan, nothing written (the confirmation before «تنفيذ»).
+        foreach (bool preview in new[] { false, true })
+        {
+            finance.MapPost("/expenses/from-needs" + (preview ? "/preview" : ""), async (
+                NeedIdsRequest request, ICommandHandler<ExpenseFromNeedsCommand, NeedExpenseResult> handler, CancellationToken ct) =>
+                (await handler.HandleAsync(new ExpenseFromNeedsCommand(request.NeedIds ?? [], request.Chosen(), preview), ct)).Match(Results.Ok, r => r.ToProblem()))
+                .RequirePermission(FinancePermissions.Transactions.Create);
+        }
 
         finance.MapPost("/transfers", async (CreateTransferCommand command, ICommandHandler<CreateTransferCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/finance/transactions/{id}", new { id }), r => r.ToProblem()))

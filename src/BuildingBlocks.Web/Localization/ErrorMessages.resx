@@ -3468,6 +3468,9 @@
   <data name="Need.Changed" xml:space="preserve">
     <value>تغيّر هذا الاحتياج أثناء التنفيذ. أعد المحاولة.</value>
   </data>
+  <data name="Need.AccountChoiceForbidden" xml:space="preserve">
+    <value>اختيار حساب آخر يحتاج صلاحية عرض الحركات المالية.</value>
+  </data>
   <data name="Need.DocumentLocked" xml:space="preserve">
     <value>صدر هذا المستند من احتياج؛ لا تتغيّر هنا الأسرة ولا الصنف ولا الكمية ولا المبلغ. ألغِ المسودة، ثم عدّل الاحتياج ونفّذه من جديد.</value>
   </data>

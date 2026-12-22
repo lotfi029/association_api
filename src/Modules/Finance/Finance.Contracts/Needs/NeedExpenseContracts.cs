@@ -13,14 +13,33 @@ public sealed record NeedExpenseDocument(string DocType, Guid Id, string Number,
 /// the caller can't read.</summary>
 public sealed record NeedExpenseRefusal(Guid NeedId, string? Number, string Code, string Detail, IReadOnlyDictionary<string, object?>? Extensions = null);
 
-public sealed record NeedExpenseResult(IReadOnlyList<NeedExpenseDocument> Made, IReadOnlyList<NeedExpenseRefusal> Refused);
+public sealed record NeedExpenseResult(IReadOnlyList<NeedExpenseDocument> Made, IReadOnlyList<NeedExpenseRefusal> Refused)
+{
+    /// <summary>A preview's answer (else null): the expenses the press would make; <see cref="Made"/> is then empty.</summary>
+    public IReadOnlyList<NeedExpensePlan>? Planned { get; init; }
+}
+
+/// <summary>One expense a press would make. <see cref="Finishes"/>: it would be posted, not left a Draft. The balance
+/// (<see cref="Before"/> / <see cref="After"/>) is null for a caller without Finance.Transactions.View.</summary>
+public sealed record NeedExpensePlan(
+    string DocType, Guid AccountId, string AccountNameAr, string CategoryNameAr, bool Finishes, decimal Amount, decimal? Before, decimal? After,
+    IReadOnlyList<Guid> NeedIds);
+
+/// <summary>What one preview has planned to pay per account so far: its units save nothing, so a later one must count it.</summary>
+public sealed class NeedExpensePreview
+{
+    public Dictionary<Guid, decimal> Spent { get; } = [];
+}
 
 /// <summary>POST /api/finance/expenses/from-needs: one expense per (family, account, expense category).</summary>
-public sealed record ExpenseFromNeedsCommand(IReadOnlyList<Guid> NeedIds) : ICommand<NeedExpenseResult>;
+public sealed record ExpenseFromNeedsCommand(
+    IReadOnlyList<Guid> NeedIds, IReadOnlyDictionary<Guid, Guid>? Accounts = null, bool Preview = false) : ICommand<NeedExpenseResult>;
 
-/// <summary>One expense's unit of work, run in its own scope and transaction (a failure rolls back that unit only). Never
-/// mapped to a route.</summary>
-public sealed record NeedExpenseUnitCommand(Guid FamilyId, Guid AccountId, Guid CategoryId, IReadOnlyList<Guid> NeedIds)
+/// <summary>One expense's unit of work, run in its own scope and transaction (a failure rolls back that unit only).
+/// <see cref="Accounts"/>: the confirmation's choice per need, used in place of the need's own account. With
+/// <see cref="Preview"/> the unit stops before it writes anything. Never mapped to a route.</summary>
+public sealed record NeedExpenseUnitCommand(Guid FamilyId, Guid AccountId, Guid CategoryId, IReadOnlyList<Guid> NeedIds,
+    IReadOnlyDictionary<Guid, Guid>? Accounts = null, NeedExpensePreview? Preview = null)
     : ICommand<NeedExpenseResult>;
 
 /// <summary>NWF N3: one expense made from a need. <see cref="State"/>: <c>Draft</c> (also a pre-NOAPP pending one) |
