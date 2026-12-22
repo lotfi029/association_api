@@ -91,6 +91,8 @@
 //  65  a page of 20 and a page of 500 run the same number of SQL statements (EF's command log)
 //  66  403 on every board route without Inventory.Beneficiaries.View
 //  67  a Draft made from needs: item, quantity, amount and family are locked, warehouse or account, date and notes are not; it stays linked
+//  70  «/preview» on the four presses: the plan equals what the press then makes, writes nothing, counts stock and money across
+//      its own documents, gives each refusal's reason; a chosen warehouse or account is used, a bad or forbidden one refused
 // 07's "reopen refused on a duplicate open line" is not a step: D29 removed expense uniqueness, so there is nothing to refuse.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -1663,6 +1665,113 @@ export default async function nwf(f) {
     } finally {
       await setSetting('Lending.PledgeRequired', was);
     }
+  });
+
+  await s.proof('70', 'the preview of a press: the same plan the press then makes, nothing written, reasons for the needs left out; a chosen warehouse or account is used', async () => {
+    const [A, B] = [await f.product('NWF70A'), await f.product('NWF70B')];
+    await f.receipt(f.ids.main, [[A, 10, 10]]);
+    await f.receipt(f.ids.store, [[A, 4, 10]]);
+    const fam2 = await makeFamily('معاينة ثانية');
+    const first = await issueNeed(n2.id, A, { quantity: 6, warehouseId: f.ids.main });
+    const second = await issueNeed(fam2.id, A, { quantity: 6, warehouseId: f.ids.main });
+    const third = await issueNeed(fam2.id, A, { quantity: 6, warehouseId: f.ids.main });
+    const none = await issueNeed(n2.id, B, { quantity: 3, warehouseId: f.ids.main });
+    const stock = [first.id, second.id, third.id, none.id];
+    const rows = () => sql1(`select (select count(*) from inv."StockDocuments") || ' ' || (select count(*) from inv."Lendings") || ' ' || (select count(*) from inv."PurchaseOrders")
+      || ' ' || (select count(*) from fin."FinancialTransactions") || ' ' || (select sum("ActualQty") from inv."StockBalances") || ' ' || (select sum("Balance") from fin."FinancialAccounts")`);
+    const ask = (route, needIds, more = {}, token = admin, expected = [200]) => api('POST', `${route}/from-needs/preview`, token, { needIds, ...more }, expected);
+    const [ISSUE, LEND, BUY, SPEND] = ['/api/inventory/stock-issues', '/api/inventory/lendings', '/api/inventory/purchase-orders', '/api/finance/expenses'];
+
+    // Issue: 14 in stock, 6 + 6 fit (the second over two warehouses), the third does not.
+    const before = rows();
+    const plan = await ask(ISSUE, stock);
+    eq(rows(), before, 'the preview wrote nothing');
+    eq(plan.made.length, 0, 'nothing made');
+    eq(plan.planned.flatMap((d) => d.lines).reduce((n, l) => n + l.qty, 0), 12, 'two needs planned');
+    eq(plan.planned.every((d) => d.finishes && d.requiredFile === null), true, 'each would be finished');
+    ok(plan.planned.flatMap((d) => d.lines).every((l) => l.before - l.qty === l.after && l.after >= 0), 'before - quantity = after, never below zero');
+    eq(plan.refused.map((x) => x.code).join(' '), 'Need.NotAvailable Need.NotAvailable', 'the two that do not fit, with the reason');
+    ok(plan.warehouses.some((w) => w.id === f.ids.store && w.nameAr), 'the warehouses to choose from');
+    const shape = (d, needs) => `${d}:${[...needs].sort().join()}`;
+    const done = await press('issue', stock);
+    const real = done.made.map((d) => shape(sql1(`select "SourceWarehouseId" from inv."StockDocuments" where "Id"='${d.id}'`), d.needIds)).sort().join(' ');
+    eq(real, plan.planned.map((d) => shape(d.warehouseId, new Set(d.lines.map((l) => l.needId)))).sort().join(' '), 'the press makes what the preview said');
+    eq(done.refused.map((x) => x.needId).join(), plan.refused.map((x) => x.needId).join(), 'and leaves out the same needs');
+
+    // A chosen warehouse is used; one the caller can't issue from is refused, never replaced.
+    await f.receipt(f.ids.store, [[B, 5, 10]]);
+    await f.receipt(f.ids.main, [[B, 5, 10]]);
+    const pick = { warehouses: [{ needId: none.id, warehouseId: f.ids.store }] };
+    eq((await ask(ISSUE, [none.id], pick)).planned[0]?.warehouseId, f.ids.store, 'the preview takes the chosen warehouse');
+    const bad = { warehouses: [{ needId: none.id, warehouseId: sql1('select gen_random_uuid()') }] };
+    eq((await ask(ISSUE, [none.id], bad)).refused[0]?.code, 'Warehouse.NotFound', 'an unknown warehouse is refused');
+    const chosen = await api('POST', `${ISSUE}/from-needs`, admin, { needIds: [none.id], ...pick }, [200]);
+    eq(sql1(`select "SourceWarehouseId" from inv."StockDocuments" where "Id"='${chosen.made[0].id}'`), f.ids.store, 'the press takes it too');
+    eq(sql1(`select "WarehouseId" from ben."Needs" where "Id"='${none.id}'`), f.ids.main, 'the need keeps its own warehouse');
+
+    // The proof setting: only the file is missing. Without Submit it is a Draft and no file is asked for.
+    const waits = await issueNeed(n2.id, B, { quantity: 1, warehouseId: f.ids.main });
+    const keeper = await caller('nwfprevkeep', ['Inventory.StockEntries.Create', 'Inventory.Beneficiaries.View']);
+    const wasProof = sql1(`select coalesce((select "Value" from inv."Settings" where "Key"='Inventory.RequireDistributionProof'), 'false')`);
+    await setSetting('Inventory.RequireDistributionProof', 'true');
+    try {
+      const d = (await ask(ISSUE, [waits.id])).planned[0];
+      eq(`${d.finishes} ${d.requiredFile}`, 'false DistributionProof', 'the proof is asked for');
+      const k = await ask(ISSUE, [waits.id], {}, keeper);
+      eq(`${k.planned.length} ${k.planned[0]?.finishes} ${k.planned[0]?.requiredFile}`, '1 false null', 'no file asked of someone who could not finish it');
+    } finally {
+      await setSetting('Inventory.RequireDistributionProof', wasProof);
+    }
+
+    // Lending: two needs never plan the same unit; the pledge.
+    const units = await f.product('NWF70L');
+    await api('PUT', `/api/inventory/items/${units}/lendable`, admin, { isLendable: true, defaultLoanDays: 30 }, [204]);
+    await registerUnits(units, 1);
+    const l1 = await create(n2.id, { categoryId: leaf.appliances, itemId: units, quantity: 1 });
+    const l2 = await create(fam2.id, { categoryId: leaf.appliances, itemId: units, quantity: 1, receiverName: 'KPROOF-NWF مستلم' });
+    const quiet = rows();
+    const loans = await ask(LEND, [l1.id, l2.id]);
+    eq(`${loans.planned.length} ${loans.planned[0]?.finishes} ${loans.refused.map((x) => x.code).join()}`, '1 true Need.NotAvailable', 'one unit, one lending');
+    const wasPledge = sql1(`select coalesce((select "Value" from inv."Settings" where "Key"='Lending.PledgeRequired'), 'false')`);
+    await setSetting('Lending.PledgeRequired', 'true');
+    try {
+      eq((await ask(LEND, [l1.id])).planned[0]?.requiredFile, 'Pledge', 'the pledge is asked for');
+    } finally {
+      await setSetting('Lending.PledgeRequired', wasPledge);
+    }
+    const order = await ask(BUY, [third.id]);
+    eq(`${order.planned.length} ${order.planned[0]?.lines[0]?.qty}`, '1 4', 'a purchase of the missing quantity (6 needed, 2 left)');
+
+    // Money: the balance runs down over the preview's own expenses; it is hidden without Transactions.View.
+    const purse = await createAccount(admin, { nameAr: `KPROOF-NWF صندوق معاينة ${tag}`, fundId: FUND.general(), opening: 100 });
+    const m1 = await moneyNeed(n3.id, 70, { accountId: purse });
+    const m2 = await moneyNeed(fam2.id, 20, { accountId: purse });
+    const m3 = await moneyNeed(n2.id, 60, { accountId: purse });
+    const pay = await ask(SPEND, [m1.id, m2.id, m3.id]);
+    eq(rows(), quiet.replace(/\S+$/, sql1('select sum("Balance") from fin."FinancialAccounts"')), 'no document, no stock and no money moved');
+    ok(pay.planned.every((d) => d.accountNameAr && d.categoryNameAr && d.finishes && d.before - d.amount === d.after && d.after >= 0), 'account, category, before and after');
+    ok(pay.refused.length >= 1 && pay.refused.every((x) => x.code === 'Finance.InsufficientBalance'), 'what the balance does not cover is left out');
+    const paid = await spend([m1.id, m2.id, m3.id]);
+    eq(paid.made.flatMap((d) => d.needIds).sort().join(), pay.planned.flatMap((d) => d.needIds).sort().join(), 'the press pays what the preview said');
+    const left = pay.refused[0].needId;
+    const choose = { accounts: [{ needId: left, accountId: cash }] };
+    const blind = await caller('nwfprevblind', ['Finance.Transactions.Create', 'Finance.Funds.AllFunds', 'Beneficiaries.Needs.ViewMoney']);
+    const m4 = await moneyNeed(n3.id, 5);
+    const hidden = (await ask(SPEND, [m4.id], {}, blind)).planned[0];
+    eq(`${hidden.before} ${hidden.after} ${hidden.finishes} ${!!hidden.accountNameAr}`, 'null null false true', 'the account by name, never its balance');
+    const denied = await attempt('POST', `${SPEND}/from-needs`, blind, { needIds: [left], ...choose });
+    eq(`${denied.status} ${denied.code}`, '403 Need.AccountChoiceForbidden', 'choosing an account needs Transactions.View');
+    eq((await ask(SPEND, [left], choose)).planned[0]?.accountId, cash, 'the chosen account in the preview');
+    const other = await api('POST', `${SPEND}/from-needs`, admin, { needIds: [left], ...choose }, [200]);
+    eq(sql1(`select "AccountId" from fin."FinancialTransactions" where "Id"='${other.made[0].id}'`), cash, 'and in the expense');
+    await becomes(left, 2, 'Completed from the chosen account');
+
+    // A need with no account at all: refused, then executed with the account chosen in the confirmation.
+    const bare = await moneyNeed(n3.id, 7);
+    sql(`update ben."Needs" set "AccountId"=null, "FundId"=null where "Id"='${bare.id}'`);
+    eq((await ask(SPEND, [bare.id])).refused[0]?.code, 'Need.Incomplete', 'no account: left out');
+    eq((await api('POST', `${SPEND}/from-needs`, admin, { needIds: [bare.id], accounts: [{ needId: bare.id, accountId: cash }] }, [200])).made.length, 1, 'the chosen account completes it');
+    await assertBalanced('70');
   });
   return s.results;
 }
