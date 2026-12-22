@@ -93,7 +93,8 @@ internal sealed class ExpenseFromNeedsHandler(IServiceScopeFactory scopes, INeed
         List<Guid> order = [.. command.NeedIds];
         return new NeedExpenseResult(
             [.. made.OrderBy(d => d.Number, StringComparer.Ordinal)],
-            [.. refused.OrderBy(r => order.IndexOf(r.NeedId))]) { Planned = command.Preview ? planned : null };
+            [.. refused.OrderBy(r => order.IndexOf(r.NeedId))])
+        { Planned = command.Preview ? planned : null };
     }
 }
 
