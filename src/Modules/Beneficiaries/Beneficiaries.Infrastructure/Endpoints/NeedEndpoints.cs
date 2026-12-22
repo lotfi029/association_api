@@ -270,11 +270,11 @@ internal sealed class NeedEndpoints : IEndpoint
     /// search</c>. A malformed id or date is the framework's 400; an unknown kind / status / tag / priority is the validator's.</summary>
     internal sealed record NeedBoardParams(
         Guid? FamilyId, Guid? BeneficiaryId, string? Kind, string? Status, string? Tag, Guid? ItemId, string? Priority,
-        DateOnly? From, DateOnly? To, string? Search)
+        DateOnly? From, DateOnly? To, string? Search, string? Turn)
     {
         public NeedBoardFilter ToFilter() => new(
             FamilyId, BeneficiaryId, NullIfBlank(Kind), NullIfBlank(Status), NullIfBlank(Tag), ItemId, NullIfBlank(Priority), From, To,
-            NullIfBlank(Search));
+            NullIfBlank(Search), NullIfBlank(Turn));
     }
 
     private static async Task DeleteTempAsync(IFileStorage fileStorage, AttachmentUploadState uploadState)

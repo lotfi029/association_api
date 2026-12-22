@@ -42,7 +42,7 @@ internal sealed class GetFamilyNeedsHandler(
             needs = needs.Where(n => n.Status == status);
         }
 
-        return await new NeedView(db, products, supply, expenses).ReadAsync(needs, currentUser.HasHealth(), NeedView.CanSeeMoney(currentUser), ct);
+        return await new NeedView(db, products, supply, expenses).ReadAsync(needs, currentUser.HasHealth(), NeedView.CanSeeMoney(currentUser), ct, NeedView.Caller(currentUser));
     }
 }
 
@@ -56,7 +56,8 @@ internal sealed class GetNeedHandler(
     public async Task<Result<NeedDetailDto>> HandleAsync(GetNeedQuery query, CancellationToken ct = default)
     {
         List<NeedDto> rows = await new NeedView(db, products, supply, expenses).ReadAsync(
-            NeedView.Readable(db.Needs.Where(n => n.Id == query.NeedId), currentUser), currentUser.HasHealth(), NeedView.CanSeeMoney(currentUser), ct);
+            NeedView.Readable(db.Needs.Where(n => n.Id == query.NeedId), currentUser), currentUser.HasHealth(), NeedView.CanSeeMoney(currentUser), ct,
+            NeedView.Caller(currentUser));
         if (rows.Count == 0)
         {
             return CaseDataErrors.NeedNotFound;
