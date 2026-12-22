@@ -6,7 +6,20 @@ public sealed record NeedRef(
     Guid Id, string Number, Guid FamilyId, Guid? BeneficiaryId, string Kind, string Status, Guid CategoryId, Guid? ItemId,
     decimal? Quantity, Guid? WarehouseId, string? ReceiverName, string? ReceiverNationalId, string? ReceiverPhone, string? PeriodType,
     decimal? Amount, Guid? AccountId, Guid? FundId, Guid? ExpenseCategoryId, string? Description, bool FamilyActive,
-    IReadOnlyList<string> Missing);
+    IReadOnlyList<string> Missing)
+{
+    /// <summary>The names in <see cref="Missing"/> a press's own choice can fill (NeedReadiness in the domain writes them).</summary>
+    public const string WarehouseAr = "المخزن";
+    public const string AccountAr = "الحساب";
+
+    /// <summary>The need as if it held this warehouse: the choice is the press's, the need itself does not change.</summary>
+    public NeedRef WithWarehouse(Guid warehouseId) =>
+        this with { WarehouseId = warehouseId, Missing = [.. Missing.Where(m => m != WarehouseAr)] };
+
+    /// <summary>The need as if it held this account (see <see cref="WithWarehouse"/>).</summary>
+    public NeedRef WithAccount(Guid accountId) =>
+        this with { AccountId = accountId, Missing = [.. Missing.Where(m => m != AccountAr)] };
+}
 
 /// <summary>NWF: read needs by id for a writer in another module (Inventory, Finance), set-based, AsNoTracking, org-wide.
 /// A need under a sensitive root is returned only when <paramref name="includeSensitive"/> is true (the caller holds

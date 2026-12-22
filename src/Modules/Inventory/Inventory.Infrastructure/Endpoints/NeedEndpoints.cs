@@ -17,30 +17,48 @@ namespace Inventory.Infrastructure.Endpoints;
 /// answers 200 with what was made and what was refused per need; a hidden or unreadable need is refused as Need.NotFound.</summary>
 internal sealed class NeedEndpoints : IEndpoint
 {
-    public sealed record NeedIdsRequest(IReadOnlyList<Guid>? NeedIds);
+    public sealed record NeedIdsRequest(IReadOnlyList<Guid>? NeedIds, IReadOnlyList<NeedWarehouseChoice>? Warehouses = null)
+    {
+        /// <summary>The confirmation's warehouse per need (the last one wins); null when nothing was changed.</summary>
+        public IReadOnlyDictionary<Guid, Guid>? Chosen() => Warehouses is not { Count: > 0 } list
+            ? null
+            : list.GroupBy(w => w.NeedId).ToDictionary(g => g.Key, g => g.Last().WarehouseId);
+    }
+
+    public sealed record NeedWarehouseChoice(Guid NeedId, Guid WarehouseId);
 
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
-        app.MapPost("/api/inventory/stock-issues/from-needs", async (
-            NeedIdsRequest request, ICommandHandler<IssueFromNeedsCommand, NeedPressResult> handler, CancellationToken ct) =>
+        // Each press has a «/preview» twin: the same checks and plan, nothing written (the confirmation before «تنفيذ»).
+        foreach (bool preview in new[] { false, true })
         {
-            Result<NeedPressResult> result = await handler.HandleAsync(new IssueFromNeedsCommand(request.NeedIds ?? []), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).WithTags("Inventory.Needs").RequirePermission(InventoryPermissions.StockEntries.Create);
+            app.MapPost("/api/inventory/stock-issues/from-needs" + (preview ? "/preview" : ""), async (
+                NeedIdsRequest request, ICommandHandler<IssueFromNeedsCommand, NeedPressResult> handler, CancellationToken ct) =>
+            {
+                Result<NeedPressResult> result = await handler.HandleAsync(new IssueFromNeedsCommand(request.NeedIds ?? [], request.Chosen(), preview), ct);
+                return result.Match(Results.Ok, r => r.ToProblem());
+            }).WithTags("Inventory.Needs").RequirePermission(InventoryPermissions.StockEntries.Create);
+        }
 
-        app.MapPost("/api/inventory/lendings/from-needs", async (
-            NeedIdsRequest request, ICommandHandler<LendFromNeedsCommand, NeedPressResult> handler, CancellationToken ct) =>
+        foreach (bool preview in new[] { false, true })
         {
-            Result<NeedPressResult> result = await handler.HandleAsync(new LendFromNeedsCommand(request.NeedIds ?? []), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).WithTags("Inventory.Needs").RequirePermission(InventoryPermissions.Lending.Manage);
+            app.MapPost("/api/inventory/lendings/from-needs" + (preview ? "/preview" : ""), async (
+                NeedIdsRequest request, ICommandHandler<LendFromNeedsCommand, NeedPressResult> handler, CancellationToken ct) =>
+            {
+                Result<NeedPressResult> result = await handler.HandleAsync(new LendFromNeedsCommand(request.NeedIds ?? [], request.Chosen(), preview), ct);
+                return result.Match(Results.Ok, r => r.ToProblem());
+            }).WithTags("Inventory.Needs").RequirePermission(InventoryPermissions.Lending.Manage);
+        }
 
-        app.MapPost("/api/inventory/purchase-orders/from-needs", async (
-            NeedIdsRequest request, ICommandHandler<BuyFromNeedsCommand, NeedPressResult> handler, CancellationToken ct) =>
+        foreach (bool preview in new[] { false, true })
         {
-            Result<NeedPressResult> result = await handler.HandleAsync(new BuyFromNeedsCommand(request.NeedIds ?? []), ct);
-            return result.Match(Results.Ok, r => r.ToProblem());
-        }).WithTags("Inventory.Needs").RequirePermission(InventoryPermissions.PurchaseOrders.Manage);
+            app.MapPost("/api/inventory/purchase-orders/from-needs" + (preview ? "/preview" : ""), async (
+                NeedIdsRequest request, ICommandHandler<BuyFromNeedsCommand, NeedPressResult> handler, CancellationToken ct) =>
+            {
+                Result<NeedPressResult> result = await handler.HandleAsync(new BuyFromNeedsCommand(request.NeedIds ?? [], request.Chosen(), preview), ct);
+                return result.Match(Results.Ok, r => r.ToProblem());
+            }).WithTags("Inventory.Needs").RequirePermission(InventoryPermissions.PurchaseOrders.Manage);
+        }
 
         app.MapGet("/api/inventory/needs/supply", async (
             Guid[]? itemIds, IQueryHandler<GetNeedSupplyQuery, IReadOnlyList<NeedItemSupply>> handler, CancellationToken ct) =>

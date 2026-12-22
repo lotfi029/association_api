@@ -56,7 +56,7 @@ internal static class NeedPress
 
     public static async Task<Result<NeedPressResult>> RunAsync(
         IServiceScopeFactory scopes, INeedDirectory directory, ICurrentUser user, IReadOnlyList<Guid> needIds,
-        Func<IReadOnlyList<NeedRef>, Task<IReadOnlyList<NeedPressUnitCommand>>> plan, CancellationToken ct)
+        IReadOnlyDictionary<Guid, Guid>? chosen, bool preview, Func<IReadOnlyList<NeedRef>, Task<IReadOnlyList<NeedPressUnitCommand>>> plan, CancellationToken ct)
     {
         if (!user.HasPermission(BeneficiariesPermissions.Beneficiaries.View))
         {
@@ -64,6 +64,9 @@ internal static class NeedPress
         }
 
         IReadOnlyList<NeedRef> visible = await directory.GetAsync(needIds, CanSeeHealth(user), ct);
+        NeedPressPreview? state = preview ? new() : null;
+        List<NeedPressPlan> planned = [];
+        IReadOnlyList<NeedPressWarehouse>? choices = null;
         List<NeedPressDocument> made = [];
         List<NeedPressRefusal> refused = [.. needIds.Where(id => visible.All(n => n.Id != id)).Select(id => Refuse(id, null, NeedPressErrors.NotFound))];
         foreach (NeedPressUnitCommand unit in await plan(visible))
@@ -71,11 +74,13 @@ internal static class NeedPress
             await using AsyncServiceScope scope = scopes.CreateAsyncScope();
             ICommandHandler<NeedPressUnitCommand, NeedPressResult> handler =
                 scope.ServiceProvider.GetRequiredService<ICommandHandler<NeedPressUnitCommand, NeedPressResult>>();
-            Result<NeedPressResult> done = await handler.HandleAsync(unit, ct);
+            Result<NeedPressResult> done = await handler.HandleAsync(unit with { Warehouses = chosen, Preview = state }, ct);
             if (done.IsSuccess)
             {
                 made.AddRange(done.Value!.Made);
                 refused.AddRange(done.Value.Refused);
+                planned.AddRange(done.Value.Planned ?? []);
+                choices ??= done.Value.Warehouses;
                 continue;
             }
 
@@ -86,7 +91,11 @@ internal static class NeedPress
         List<Guid> order = [.. needIds];
         return new NeedPressResult(
             [.. made.OrderBy(d => d.Number, StringComparer.Ordinal)],
-            [.. refused.OrderBy(r => order.IndexOf(r.NeedId))]);
+            [.. refused.OrderBy(r => order.IndexOf(r.NeedId))])
+        {
+            Planned = preview ? planned : null,
+            Warehouses = preview ? choices ?? [] : null,
+        };
     }
 
     public static NeedPressRefusal Refuse(Guid needId, string? number, Error error) =>
@@ -99,7 +108,7 @@ internal sealed class IssueFromNeedsHandler(IServiceScopeFactory scopes, INeedDi
     : ICommandHandler<IssueFromNeedsCommand, NeedPressResult>
 {
     public Task<Result<NeedPressResult>> HandleAsync(IssueFromNeedsCommand command, CancellationToken ct = default) =>
-        NeedPress.RunAsync(scopes, directory, user, command.NeedIds, visible => Task.FromResult<IReadOnlyList<NeedPressUnitCommand>>(
+        NeedPress.RunAsync(scopes, directory, user, command.NeedIds, command.Warehouses, command.Preview, visible => Task.FromResult<IReadOnlyList<NeedPressUnitCommand>>(
             [.. visible.GroupBy(n => n.FamilyId).OrderBy(g => g.Key)
                 .Select(g => new NeedPressUnitCommand(NeedPressKinds.Issue, [.. g.Select(n => n.Id)], null))]), ct);
 }
@@ -109,7 +118,7 @@ internal sealed class LendFromNeedsHandler(IServiceScopeFactory scopes, INeedDir
     : ICommandHandler<LendFromNeedsCommand, NeedPressResult>
 {
     public Task<Result<NeedPressResult>> HandleAsync(LendFromNeedsCommand command, CancellationToken ct = default) =>
-        NeedPress.RunAsync(scopes, directory, user, command.NeedIds, visible => Task.FromResult<IReadOnlyList<NeedPressUnitCommand>>(
+        NeedPress.RunAsync(scopes, directory, user, command.NeedIds, command.Warehouses, command.Preview, visible => Task.FromResult<IReadOnlyList<NeedPressUnitCommand>>(
             [.. visible.OrderBy(n => n.Number, StringComparer.Ordinal).Select(n => new NeedPressUnitCommand(NeedPressKinds.Lending, [n.Id], null))]), ct);
 }
 
@@ -120,10 +129,10 @@ internal sealed class BuyFromNeedsHandler(
     : ICommandHandler<BuyFromNeedsCommand, NeedPressResult>
 {
     public Task<Result<NeedPressResult>> HandleAsync(BuyFromNeedsCommand command, CancellationToken ct = default) =>
-        NeedPress.RunAsync(scopes, directory, user, command.NeedIds, async visible =>
+        NeedPress.RunAsync(scopes, directory, user, command.NeedIds, command.Warehouses, command.Preview, async visible =>
         {
             Guid? fallback = await NeedPressWarehouses.DefaultPurchaseWarehouseAsync(db, warehouses, ct);
-            return [.. visible.GroupBy(n => n.WarehouseId ?? fallback ?? Guid.Empty).OrderBy(g => g.Key)
+            return [.. visible.GroupBy(n => command.Warehouses?.GetValueOrDefault(n.Id) is Guid w && w != Guid.Empty ? w : n.WarehouseId ?? fallback ?? Guid.Empty).OrderBy(g => g.Key)
                 .Select(g => new NeedPressUnitCommand(NeedPressKinds.Purchase, [.. g.Select(n => n.Id)], g.Key))];
         }, ct);
 }

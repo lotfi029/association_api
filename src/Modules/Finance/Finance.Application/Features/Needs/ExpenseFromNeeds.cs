@@ -54,12 +54,15 @@ internal sealed class ExpenseFromNeedsHandler(IServiceScopeFactory scopes, INeed
             return Result.Failure<NeedExpenseResult>(NeedExpenseErrors.BeneficiariesViewRequired);
         }
 
-        IReadOnlyList<NeedRef> visible = await directory.GetAsync(command.NeedIds, NeedExpenseUnitHandler.CanSeeHealth(user), ct);
+        IReadOnlyList<NeedRef> visible = [.. (await directory.GetAsync(command.NeedIds, NeedExpenseUnitHandler.CanSeeHealth(user), ct))
+            .Select(n => NeedExpenseUnitHandler.Chosen(command.Accounts, n))];
         if (!all)
         {
             visible = [.. visible.Where(n => n.Kind == NeedKindNames.Finance)]; // a stock need is "not found", with no number
         }
 
+        NeedExpensePreview? preview = command.Preview ? new() : null;
+        List<NeedExpensePlan> planned = [];
         List<NeedExpenseDocument> made = [];
         List<NeedExpenseRefusal> refused =
             [.. command.NeedIds.Where(id => visible.All(n => n.Id != id)).Select(id => NeedExpenseUnitHandler.Refuse(id, null, NeedExpenseErrors.NotFound))];
@@ -68,7 +71,7 @@ internal sealed class ExpenseFromNeedsHandler(IServiceScopeFactory scopes, INeed
         IEnumerable<NeedExpenseUnitCommand> units = visible
             .GroupBy(n => (n.FamilyId, Account: n.AccountId ?? Guid.Empty, Category: n.ExpenseCategoryId ?? Guid.Empty))
             .OrderBy(g => g.Key.FamilyId).ThenBy(g => g.Key.Account).ThenBy(g => g.Key.Category)
-            .Select(g => new NeedExpenseUnitCommand(g.Key.FamilyId, g.Key.Account, g.Key.Category, [.. g.Select(n => n.Id)]));
+            .Select(g => new NeedExpenseUnitCommand(g.Key.FamilyId, g.Key.Account, g.Key.Category, [.. g.Select(n => n.Id)], command.Accounts, preview));
         foreach (NeedExpenseUnitCommand unit in units)
         {
             await using AsyncServiceScope scope = scopes.CreateAsyncScope();
@@ -79,6 +82,7 @@ internal sealed class ExpenseFromNeedsHandler(IServiceScopeFactory scopes, INeed
             {
                 made.AddRange(done.Value!.Made);
                 refused.AddRange(done.Value.Refused);
+                planned.AddRange(done.Value.Planned ?? []);
                 continue;
             }
 
@@ -89,7 +93,8 @@ internal sealed class ExpenseFromNeedsHandler(IServiceScopeFactory scopes, INeed
         List<Guid> order = [.. command.NeedIds];
         return new NeedExpenseResult(
             [.. made.OrderBy(d => d.Number, StringComparer.Ordinal)],
-            [.. refused.OrderBy(r => order.IndexOf(r.NeedId))]);
+            [.. refused.OrderBy(r => order.IndexOf(r.NeedId))])
+        { Planned = command.Preview ? planned : null };
     }
 }
 
@@ -110,6 +115,10 @@ internal sealed class NeedExpenseUnitHandler(
 {
     public static bool CanSeeHealth(ICurrentUser user) => user.HasPermission(BeneficiariesPermissions.Members.Health);
 
+    /// <summary>The need with the confirmation's account in place of its own.</summary>
+    public static NeedRef Chosen(IReadOnlyDictionary<Guid, Guid>? accounts, NeedRef need) =>
+        accounts is not null && accounts.TryGetValue(need.Id, out Guid account) ? need.WithAccount(account) : need;
+
     public static NeedExpenseRefusal Refuse(Guid needId, string? number, Error error) =>
         new(needId, number, error.Code, error.LocalizedMessage(), error.Extensions);
 
@@ -118,7 +127,7 @@ internal sealed class NeedExpenseUnitHandler(
         bool health = CanSeeHealth(user);
         await AdvisoryLock.AcquireSharedXactAsync(db, [FamilyLinkLock.KeyFor(unit.FamilyId)], ct);
         await AdvisoryLock.AcquireXactAsync(db, NeedLocks.Keys(unit.NeedIds), ct);
-        IReadOnlyList<NeedRef> needs = await directory.GetAsync(unit.NeedIds, health, ct);
+        IReadOnlyList<NeedRef> needs = [.. (await directory.GetAsync(unit.NeedIds, health, ct)).Select(n => Chosen(unit.Accounts, n))];
         List<NeedExpenseLink> links = await NeedExpenseLinks.ForNeedsAsync(db, unit.NeedIds, ct);
 
         List<NeedExpenseRefusal> refused = [];
@@ -171,6 +180,41 @@ internal sealed class NeedExpenseUnitHandler(
             return Result.Failure<NeedExpenseResult>(scope.Error);
         }
 
+        // With «ترحيل» the balance must cover the expense: the needs it covers are paid, oldest first, and only the others are
+        // left out. The post checks again under the account's lock.
+        bool posts = user.HasPermission(FinancePermissions.Transactions.Submit);
+        if (posts)
+        {
+            decimal left = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
+                .Where(a => a.Id == unit.AccountId).Select(a => a.Balance).FirstAsync(ct)
+                - await TransactionRules.PendingOutflowAsync(db, unit.AccountId, Guid.Empty, ct)
+                - (unit.Preview?.Spent.GetValueOrDefault(unit.AccountId) ?? 0);
+            List<NeedRef> covered = [];
+            foreach (NeedRef need in ready)
+            {
+                if (need.Amount!.Value > left)
+                {
+                    refused.Add(Refuse(need.Id, need.Number, FinanceErrors.InsufficientBalance));
+                    continue;
+                }
+
+                left -= need.Amount.Value;
+                covered.Add(need);
+            }
+
+            if (covered.Count == 0)
+            {
+                return new NeedExpenseResult([], refused);
+            }
+
+            ready = covered;
+        }
+
+        if (unit.Preview is { } preview)
+        {
+            return await PlanAsync(unit, preview, ready, refused, posts, ct);
+        }
+
         string[] numbers = [.. ready.Where(n => !sensitive.Contains(n.Id)).Select(n => n.Number)];
         var caller = Guid.Parse(user.UserId!);
         string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
@@ -193,7 +237,7 @@ internal sealed class NeedExpenseUnitHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        if (user.HasPermission(FinancePermissions.Transactions.Submit))
+        if (posts)
         {
             // The «ترحيل» path's own lock, then the one money path (balance, submit, TransactionApproval).
             await TransactionLock.LockAsync(db, expense.Id, ct);
@@ -209,6 +253,28 @@ internal sealed class NeedExpenseUnitHandler(
         return new NeedExpenseResult(
             [new NeedExpenseDocument(NeedDocTypes.Expense, expense.Id, expense.Number, expense.Status.ToString(), [.. ready.Select(n => n.Id)])],
             refused);
+    }
+
+    /// <summary>A preview's answer for this unit: the account's balance less what the preview already planned to pay from it.
+    /// Nothing is written.</summary>
+    private async Task<Result<NeedExpenseResult>> PlanAsync(
+        NeedExpenseUnitCommand unit, NeedExpensePreview preview, List<NeedRef> ready, List<NeedExpenseRefusal> refused, bool posts, CancellationToken ct)
+    {
+        decimal amount = ready.Sum(n => n.Amount!.Value);
+        var account = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(a => a.Id == unit.AccountId).Select(a => new { a.NameAr, a.Balance }).FirstAsync(ct);
+        decimal before = account.Balance - preview.Spent.GetValueOrDefault(unit.AccountId);
+        if (posts)
+        {
+            preview.Spent[unit.AccountId] = preview.Spent.GetValueOrDefault(unit.AccountId) + amount;
+        }
+
+        string category = await db.TransactionCategories.AsNoTracking().Where(c => c.Id == unit.CategoryId).Select(c => c.NameAr).FirstAsync(ct);
+        return new NeedExpenseResult([], refused)
+        {
+            Planned = [new NeedExpensePlan(NeedDocTypes.Expense, unit.AccountId, account.NameAr, category, posts, amount,
+                before, before - amount, [.. ready.Select(n => n.Id)])],
+        };
     }
 
     /// <summary>The checks under the keys (04 "Rules Finance enforces").</summary>
