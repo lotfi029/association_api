@@ -1724,7 +1724,9 @@ export default async function nwf(f) {
     }
 
     // Lending: two needs never plan the same unit; the pledge.
-    const units = await f.product('NWF70L');
+    const units = (await api('POST', '/api/inventory/items', admin, {
+      code: null, nameAr: `KPROOF-NWF للإعارة معاينة ${tag}`, itemGroupId: f.ids.category, stockUomId: piece, isTemplate: false, attributeIds: null, description: null,
+    })).id;
     await api('PUT', `/api/inventory/items/${units}/lendable`, admin, { isLendable: true, defaultLoanDays: 30 }, [204]);
     await registerUnits(units, 1);
     const l1 = await create(n2.id, { categoryId: leaf.appliances, itemId: units, quantity: 1 });
