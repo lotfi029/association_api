@@ -44,14 +44,14 @@ internal sealed class CaseDataEndpoints : IEndpoint
             group.MapPost("/", async (
                 CaseLookupRequest request, ICommandHandler<CreateCaseLookupCommand, Guid> handler, CancellationToken ct) =>
             {
-                Result<Guid> result = await handler.HandleAsync(new CreateCaseLookupCommand(kind, request.NameAr, request.SortOrder, request.ParentId, request.Code), ct);
+                Result<Guid> result = await handler.HandleAsync(new CreateCaseLookupCommand(kind, request.NameAr, request.SortOrder, request.ParentId, request.Code, request.NeedCategoryId), ct);
                 return result.Match(id => Results.Created($"{route}/{id}", new { id }), r => r.ToProblem());
             }).RequirePermission(BorrowedSettingsPermissions.Update);
 
             group.MapPut("/{id:guid}", async (
                 Guid id, CaseLookupRequest request, ICommandHandler<UpdateCaseLookupCommand> handler, CancellationToken ct) =>
             {
-                Result result = await handler.HandleAsync(new UpdateCaseLookupCommand(kind, id, request.NameAr, request.SortOrder, request.Code, request.IsActive ?? true), ct);
+                Result result = await handler.HandleAsync(new UpdateCaseLookupCommand(kind, id, request.NameAr, request.SortOrder, request.Code, request.IsActive ?? true, request.NeedCategoryId), ct);
                 return result.Match(Results.NoContent, r => r.ToProblem());
             }).RequirePermission(BorrowedSettingsPermissions.Update);
         }

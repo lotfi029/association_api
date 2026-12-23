@@ -114,6 +114,12 @@ internal sealed class ExpenseType : CaseLookup
     {
     }
 
+    /// <summary>«التصنيف المعتاد»: the need category suggested when an expense of this type becomes a need; null = none.
+    /// A suggestion only: the need's own rules are checked when it is made.</summary>
+    public Guid? NeedCategoryId { get; private set; }
+
+    public void SuggestCategory(Guid? needCategoryId) => NeedCategoryId = needCategoryId;
+
     public static Result<ExpenseType> Create(string nameAr, int sortOrder)
     {
         var t = new ExpenseType();

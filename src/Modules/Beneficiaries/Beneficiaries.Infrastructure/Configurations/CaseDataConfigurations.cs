@@ -68,6 +68,8 @@ internal sealed class ExpenseTypeConfiguration : IEntityTypeConfiguration<Expens
     {
         builder.MapLookup("ExpenseTypes");
         builder.HasIndex(t => t.NameAr, "UX_ExpenseTypes_Name").IsUnique();
+        builder.HasOne<NeedCategory>().WithMany().HasForeignKey(t => t.NeedCategoryId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(t => t.NeedCategoryId, "IX_ExpenseTypes_NeedCategoryId");
     }
 }
 

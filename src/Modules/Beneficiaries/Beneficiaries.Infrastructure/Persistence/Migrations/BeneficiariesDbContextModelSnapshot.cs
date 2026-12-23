@@ -16,7 +16,7 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261221073457_NwfN1Needs";
+    public override string LastMigrationId => "20261222215917_NwfExpenseTypeCategory";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -413,6 +413,9 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
                     .HasColumnType("character varying(100)")
                     .UseCollation("ar_eg_icu");
 
+                b.Property<Guid?>("NeedCategoryId")
+                    .HasColumnType("uuid");
+
                 b.Property<int>("SortOrder")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("integer")
@@ -428,6 +431,8 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
                     .HasColumnName("xmin");
 
                 b.HasKey("Id");
+
+                b.HasIndex(new[] { "NeedCategoryId" }, "IX_ExpenseTypes_NeedCategoryId");
 
                 b.HasIndex(new[] { "NameAr" }, "UX_ExpenseTypes_Name")
                     .IsUnique();
@@ -2773,6 +2778,14 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("GovernorateId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
+            });
+
+        modelBuilder.Entity("Beneficiaries.Domain.CaseData.ExpenseType", b =>
+            {
+                b.HasOne("Beneficiaries.Domain.Needs.NeedCategory", null)
+                    .WithMany()
+                    .HasForeignKey("NeedCategoryId")
+                    .OnDelete(DeleteBehavior.Restrict);
             });
 
         modelBuilder.Entity("Beneficiaries.Domain.CaseData.FamilyExpense", b =>

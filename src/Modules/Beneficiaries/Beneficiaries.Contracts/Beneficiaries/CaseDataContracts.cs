@@ -6,8 +6,9 @@ namespace Beneficiaries.Contracts;
 // FC A2 (schema v5 §2-§5, plan §4): the case-study data - lookups, address, money, housing, research, stored totals.
 
 /// <summary>One row of a case-study lookup. <see cref="ParentId"/>: a centre's governorate, a village's centre (null for
-/// the others). <see cref="Code"/>: a governorate's national-id code (null for the others).</summary>
-public sealed record CaseLookupItem(Guid Id, string NameAr, int SortOrder, bool IsActive, Guid? ParentId, string? Code);
+/// the others). <see cref="Code"/>: a governorate's national-id code (null for the others). <see cref="NeedCategoryId"/>: the
+/// need category an expense type suggests (null for the others, or when none is set).</summary>
+public sealed record CaseLookupItem(Guid Id, string NameAr, int SortOrder, bool IsActive, Guid? ParentId, string? Code, Guid? NeedCategoryId);
 
 /// <summary>The lookup kinds: <c>governorates</c>, <c>centers</c> (parent = governorate), <c>villages</c> (parent = centre),
 /// <c>income-types</c>, <c>expense-types</c>, <c>document-types</c>.</summary>
@@ -26,13 +27,15 @@ public static class CaseLookupKinds
 public sealed record GetCaseLookupsQuery(string Kind, Guid? ParentId, bool IncludeInactive) : IQuery<IReadOnlyList<CaseLookupItem>>;
 
 /// <summary>Create a lookup row. <see cref="ParentId"/> is required for centres and villages; <see cref="Code"/> is for
-/// governorates only.</summary>
-public sealed record CreateCaseLookupCommand(string Kind, string NameAr, int? SortOrder, Guid? ParentId, string? Code) : ICommand<Guid>;
+/// governorates only, <see cref="NeedCategoryId"/> for expense types only.</summary>
+public sealed record CreateCaseLookupCommand(
+    string Kind, string NameAr, int? SortOrder, Guid? ParentId, string? Code, Guid? NeedCategoryId = null) : ICommand<Guid>;
 
-public sealed record CaseLookupRequest(string NameAr, int? SortOrder, Guid? ParentId, string? Code, bool? IsActive);
+public sealed record CaseLookupRequest(string NameAr, int? SortOrder, Guid? ParentId, string? Code, bool? IsActive, Guid? NeedCategoryId = null);
 
 /// <summary>Rename / reorder / (de)activate - the parent never moves (a different parent is a new row).</summary>
-public sealed record UpdateCaseLookupCommand(string Kind, Guid Id, string NameAr, int? SortOrder, string? Code, bool IsActive) : ICommand;
+public sealed record UpdateCaseLookupCommand(
+    string Kind, Guid Id, string NameAr, int? SortOrder, string? Code, bool IsActive, Guid? NeedCategoryId = null) : ICommand;
 
 /// <summary>The family's standard address: ids and names (null where not set).</summary>
 public sealed record FamilyAddressRef(
