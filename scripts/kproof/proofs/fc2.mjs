@@ -55,6 +55,16 @@ export default async function fc2(f) {
     const list = await api('GET', `/api/villages?centerId=${c}`, admin);
     eq(list.map((x) => x.nameAr).sort().join('|'), [`KPROOF-FC2 قرية ${f.tag}`, `KPROOF-FC2 قرية ب ${f.tag}`].sort().join('|'), 'villages of the centre');
     await api('PUT', `/api/villages/${v2}`, admin, { nameAr: `KPROOF-FC2 قرية ب ${f.tag}`, sortOrder: 0, isActive: false }, [204]);
+    // The place search: any level, with the levels above it; a switched-off place, or one under it, is not offered.
+    const places = async (text) => (await api('GET', `/api/families/lookups/places?search=${encodeURIComponent(text)}`, admin)).map((x) => [x.villageAr, x.centerAr].filter(Boolean).join(' < '));
+    eq((await places(`قرية ${f.tag}`)).join('|'), `KPROOF-FC2 قرية ${f.tag} < KPROOF-FC2 مركز ${f.tag}`, 'the active village, with its centre');
+    eq((await places(f.tag)).join('|'), [`KPROOF-FC2 قرية ${f.tag} < KPROOF-FC2 مركز ${f.tag}`, `KPROOF-FC2 مركز ${f.tag}`].join('|'), 'villages first, then the centre; not the inactive village');
+    eq((await api('GET', `/api/families/lookups/places?search=${encodeURIComponent('الجيزة')}`, admin)).filter((x) => x.governorateId === giza && x.centerId == null).length, 1, 'a governorate alone');
+    eq((await places('%')).length + (await places(' ')).length, 0, 'no wildcard, and nothing for no text');
+    await expectError('GET', '/api/families/lookups/places?search=x', null, undefined, 401);
+    await api('PUT', `/api/centers/${c}`, admin, { nameAr: `KPROOF-FC2 مركز ${f.tag}`, sortOrder: 5, isActive: false }, [204]);
+    eq((await places(f.tag)).length, 0, 'an inactive centre hides its villages too');
+    await api('PUT', `/api/centers/${c}`, admin, { nameAr: `KPROOF-FC2 مركز ${f.tag}`, sortOrder: 5, isActive: true }, [204]);
     const picker = await api('GET', `/api/families/lookups/case/villages?parentId=${c}`, admin);
     eq(picker.map((x) => x.id).join(), v, 'the picker lists the active village only');
     eq(sql1(`select "IsActive" from ben."Villages" where "Id"='${v2}'`), 'f', 'deactivated, not deleted');

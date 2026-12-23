@@ -26,6 +26,15 @@ public static class CaseLookupKinds
 
 public sealed record GetCaseLookupsQuery(string Kind, Guid? ParentId, bool IncludeInactive) : IQuery<IReadOnlyList<CaseLookupItem>>;
 
+/// <summary>One place a family's address can name: a village, a centre or a governorate, with the levels above it. The ids
+/// are the address the family is saved with; <see cref="CenterId"/> and <see cref="VillageId"/> are null below the level found.</summary>
+public sealed record AddressPlace(
+    Guid GovernorateId, string GovernorateAr, Guid? CenterId, string? CenterAr, Guid? VillageId, string? VillageAr);
+
+/// <summary>Finds a place by part of its name at any level: villages first, then centres, then governorates, names that start
+/// with the text before the others, at most 20. Only places a new address may use (the row and those above it active).</summary>
+public sealed record SearchAddressPlacesQuery(string? Search) : IQuery<IReadOnlyList<AddressPlace>>;
+
 /// <summary>Create a lookup row. <see cref="ParentId"/> is required for centres and villages; <see cref="Code"/> is for
 /// governorates only, <see cref="NeedCategoryId"/> for expense types only.</summary>
 public sealed record CreateCaseLookupCommand(
