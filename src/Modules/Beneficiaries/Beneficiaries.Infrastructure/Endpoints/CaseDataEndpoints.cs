@@ -65,6 +65,13 @@ internal sealed class CaseDataEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
+        families.MapGet("/lookups/places", async (
+            IQueryHandler<SearchAddressPlacesQuery, IReadOnlyList<AddressPlace>> handler, CancellationToken ct, string? search = null) =>
+        {
+            Result<IReadOnlyList<AddressPlace>> result = await handler.HandleAsync(new SearchAddressPlacesQuery(search), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+
         families.MapGet("/{id:guid}/{kind:regex(^(incomes|expenses)$)}", async (
             Guid id, string kind, IQueryHandler<GetFamilyMoneyQuery, FamilyMoneyDto> handler, CancellationToken ct) =>
         {

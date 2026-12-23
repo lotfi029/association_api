@@ -287,6 +287,48 @@ internal sealed class GetCaseLookupsHandler(BeneficiariesDbContext db) : IQueryH
     }
 }
 
+internal sealed class SearchAddressPlacesHandler(BeneficiariesDbContext db) : IQueryHandler<SearchAddressPlacesQuery, IReadOnlyList<AddressPlace>>
+{
+    private const int Limit = 20;
+
+    public async Task<Result<IReadOnlyList<AddressPlace>>> HandleAsync(SearchAddressPlacesQuery query, CancellationToken ct = default)
+    {
+        string? like = LikePattern.Contains(query.Search);
+        if (like is null)
+        {
+            return Array.Empty<AddressPlace>();
+        }
+
+        string starts = like[1..];
+        List<AddressPlace> places = await (
+            from v in db.Villages
+            join c in db.Centers on v.CenterId equals c.Id
+            join g in db.Governorates on c.GovernorateId equals g.Id
+            where v.IsActive && c.IsActive && g.IsActive && EF.Functions.ILike(v.NameAr, like, LikePattern.EscapeChar)
+            orderby EF.Functions.ILike(v.NameAr, starts, LikePattern.EscapeChar) descending, v.NameAr, c.NameAr, v.Id
+            select new AddressPlace(g.Id, g.NameAr, c.Id, c.NameAr, v.Id, v.NameAr)).Take(Limit).ToListAsync(ct);
+        if (places.Count < Limit)
+        {
+            places.AddRange(await (
+                from c in db.Centers
+                join g in db.Governorates on c.GovernorateId equals g.Id
+                where c.IsActive && g.IsActive && EF.Functions.ILike(c.NameAr, like, LikePattern.EscapeChar)
+                orderby EF.Functions.ILike(c.NameAr, starts, LikePattern.EscapeChar) descending, c.NameAr, g.NameAr, c.Id
+                select new AddressPlace(g.Id, g.NameAr, c.Id, c.NameAr, null, null)).Take(Limit - places.Count).ToListAsync(ct));
+        }
+
+        if (places.Count < Limit)
+        {
+            places.AddRange(await db.Governorates
+                .Where(g => g.IsActive && EF.Functions.ILike(g.NameAr, like, LikePattern.EscapeChar))
+                .OrderByDescending(g => EF.Functions.ILike(g.NameAr, starts, LikePattern.EscapeChar)).ThenBy(g => g.NameAr)
+                .Select(g => new AddressPlace(g.Id, g.NameAr, null, null, null, null)).Take(Limit - places.Count).ToListAsync(ct));
+        }
+
+        return places;
+    }
+}
+
 internal sealed class CaseLookupValidator : AbstractValidator<CreateCaseLookupCommand>
 {
     public CaseLookupValidator()
