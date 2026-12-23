@@ -95,6 +95,7 @@
 //      reversed and posted in one call, a waiting Draft reversal is finished, a refused posting leaves none behind
 //  72  an expense type suggests its need category (set, refused, removed); needs made from expenses stay saved when the money is
 //      short, the expenses stay open
+//  74  the families list: the need each family waits for, per caller; the last aid = the tables; the follow-up filter = its count
 //  71  the work list: each need's turn (Now, Step, Other, Done) per caller, the tabs, their counts and the rows agree
 //  70  «/preview» on the four presses: the plan equals what the press then makes, writes nothing, counts stock and money across
 //      its own documents, gives each refusal's reason; a chosen warehouse or account is used, a bad or forbidden one refused
@@ -1947,6 +1948,102 @@ export default async function nwf(f) {
     await expectError('POST', STOCK, keeper, { needId: big.id, reason: 'KPROOF' }, 403, null);
     await expectError('POST', MONEY, keeper, { needId: m1.id, reason: 'KPROOF' }, 403, null);
     await expectError('POST', MONEY, admin, { needId: big.id, reason: 'KPROOF' }, 404, 'Need.NotFound');
+  });
+
+  await s.proof('74', 'the families list: what each family waits for now and when it last got something, for the admin, who only reads and who has no health; follow-up and its count agree', async () => {
+    const today = sql1(`select (now() at time zone 'Africa/Cairo')::date`);
+    const row = async (id, token = admin) => {
+      const number = sql1(`select "FamilyNumber" from ben."Families" where "Id"='${id}'`);
+      const inList = (await api('GET', `/api/families?withNow=true&searchText=${number}`, token)).find((x) => x.id === id);
+      const alone = await api('GET', `/api/families/${id}`, token);
+      eq(JSON.stringify([inList.nextNeed ?? null, inList.lastAidOn ?? null]), JSON.stringify([alone.nextNeed ?? null, alone.lastAidOn ?? null]), 'the list row = the family read');
+      return inList;
+    };
+    const now = async (id, token = admin) => { const x = (await row(id, token)).nextNeed; return x ? [x.number, x.turn, x.waitsFor].filter(Boolean).join(' ') : 'nothing'; };
+    const followed = async (id, token = admin) => {
+      const rows = await api('GET', '/api/families?followUp=true', token);
+      eq((await api('GET', '/api/families/facets', token)).facets.followUp.yes, rows.length, 'the count of follow-up = its list');
+      return rows.some((x) => x.id === id);
+    };
+    const reader = await caller('nwfnowread', ['Inventory.Beneficiaries.View']);
+    const fam = await makeFamily('الآن');
+    eq(`${await now(fam.id)} ${(await row(fam.id)).lastAidOn ?? '-'} ${await followed(fam.id)}`, 'nothing - false', 'a new family');
+    const plain = (await api('GET', `/api/families?searchText=${encodeURIComponent(sql1(`select "FamilyNumber" from ben."Families" where "Id"='${fam.id}'`))}`, admin))[0];
+    ok(plain.nextNeed == null && plain.lastAidOn == null, 'not asked for, not sent');
+
+    const [full, empty] = [await f.product('NWF74 متاح'), await f.product('NWF74 بلا رصيد')];
+    await f.receipt(f.ids.main, [[full, 10, 10]]);
+    const short = await issueNeed(fam.id, empty, { priority: 'Urgent' });
+    eq(await now(fam.id), `${short.number} Step`, 'short of stock: the buyer\'s step');
+    const ready = await issueNeed(fam.id, full, { quantity: 1 });
+    const urgent = await issueNeed(fam.id, full, { quantity: 1, priority: 'Urgent' });
+    eq(await now(fam.id), `${urgent.number} Now`, 'what can be done now first, the urgent before the older');
+    eq((await row(fam.id)).nextNeed.titleAr, sql1(`select "NameAr" from inv."Items" where "Id"='${full}'`), 'named by its item');
+    eq(`${(await now(fam.id, reader)).split(' ').slice(1).join(' ')} ${await followed(fam.id, reader)} ${await followed(fam.id)}`, 'Other Stock false true', 'who only reads: another\'s turn, no follow-up');
+
+    // Aid: an issue counts from its submit, and stops counting once undone.
+    await press('issue', [ready.id, urgent.id]);
+    await becomes(ready.id, 2, 'issued');
+    await becomes(urgent.id, 2, 'issued');
+    eq((await row(fam.id)).lastAidOn, today, 'the issue is the last aid');
+    await api('POST', '/api/inventory/stock-issues/undo-need', admin, { needId: ready.id, reason: 'KPROOF-NWF عكس' });
+    await becomes(ready.id, 4, 'reversed');
+    eq((await row(fam.id)).lastAidOn ?? null, null, 'an undone issue is no aid');
+
+    const paid = await moneyNeed(fam.id, 9);
+    await spend([paid.id]);
+    await becomes(paid.id, 2, 'paid');
+    eq((await row(fam.id, reader)).lastAidOn, today, 'a paid need counts, for who sees no money too');
+    await api('POST', '/api/finance/expenses/undo-need', admin, { needId: paid.id, reason: 'KPROOF-NWF عكس' });
+    await becomes(paid.id, 4, 'reversed');
+    eq((await row(fam.id)).lastAidOn ?? null, null, 'a reversed payment is no aid');
+
+    // The other modules' own rows, straight from the tables: the list's date is the latest of them all.
+    const rows = (await api('GET', '/api/families?withNow=true&includeInactive=true', admin)).filter((x) => x.lastAidOn);
+    const want = new Map(sql(`
+      with own as (
+        select "FamilyId" fid, max("PostingDate") d from inv."StockDocuments" where "DocType"=3 and "Status"=2 and "IsActive" and not "IsReturn" and "FamilyId" is not null group by 1
+        union all select "FamilyId", max("LentOn") from inv."Lendings" where "Status" in (2,3,4) group by 1
+        union all select l."FamilyId", max(coalesce(d."ActualDate", d."PlannedDate")) from kit."MealDistributionLines" l join kit."MealDistributions" d on d."Id"=l."DistributionId" where d."Status"=4 and l."FamilyId" is not null and coalesce(l."DeliveredQty",1)>0 group by 1
+        union all select "PayeeFamilyId", max("Date") from fin."FinancialTransactions" where "Type"=2 and "Status"=3 and "ReversedByTransactionId" is null and "PayeeFamilyId" is not null group by 1
+        union all select "FamilyId", max(("ConfirmedAtUtc" at time zone 'Africa/Cairo')::date) from spn."OrderLines" where "Delivery"=2 and "ConfirmedAtUtc" is not null and "FamilyId" is not null group by 1
+        union all select "FamilyId", max("StatusDate") from ben."Needs" where "Kind"=3 and "Status"=2 group by 1),
+      shown as (select fid, d from own union all select b."MergedIntoId", o.d from own o join ben."Families" b on b."Id"=o.fid where b."MergedIntoId" is not null)
+      select fid || '|' || max(d) from shown group by fid`).split('\n').filter(Boolean).map((x) => x.split('|')));
+    eq(rows.map((x) => `${x.id} ${x.lastAidOn}`).sort().join(), [...want].map(([id, d]) => `${id} ${d}`).sort().join(), `${want.size} families: the same dates as the tables`);
+    log(`nwf 74: ${want.size} families with aid compared with the tables`);
+
+    // A medical need stays hidden: neither what the family waits for, nor a reason to follow it up.
+    const ill = await makeFamily('طبي الآن');
+    await create(ill.id, { beneficiaryId: ill.head.id, categoryId: leaf.medical, itemId: full, quantity: 1 });
+    const store = await caller('nwfnowstore', ['Inventory.Beneficiaries.View', 'Inventory.StockEntries.Create', 'Inventory.StockEntries.Submit']);
+    eq(`${(await now(ill.id)).split(' ')[1]} ${await now(ill.id, store)} ${await followed(ill.id, store)}`, 'Now nothing false', 'the medical need, with and without health');
+
+    const study = await makeFamily('بحث');
+    await api('PUT', `/api/families/${study.id}/research`, admin, { researcherName: 'KPROOF باحث', researchDate: null, researcherOpinion: 'NeedsCompletion', aidInKind: false, aidCash: false }, [204]);
+    eq(`${await followed(study.id, reader)}`, 'true', 'a research to complete is a follow-up');
+
+    // «قائمة الانتظار»: the family itself, or one of its people.
+    const waits = async (id) => {
+      const rows = await api('GET', '/api/families?onWaitingList=true', reader);
+      eq((await api('GET', '/api/families/facets', reader)).facets.onWaitingList.yes, rows.length, 'the count of the waiting = their list');
+      return rows.some((x) => x.id === id);
+    };
+    eq(`${await waits(study.id)} ${await waits(ill.id)}`, 'false false', 'nobody waits');
+    await api('POST', `/api/families/${study.id}/status`, admin, { status: 'Waiting', reason: 'KPROOF' }, [204]);
+    await api('POST', `/api/families/${ill.id}/beneficiaries/${ill.head.id}/waiting`, admin, { isWaiting: true, reason: 'KPROOF' }, [204]);
+    eq(`${await waits(study.id)} ${await waits(ill.id)}`, 'true true', 'a waiting family, and a family with a waiting person');
+
+    // A phone finds its family, however it was typed; four digits are no phone.
+    sql(`update ben."Families" set "Phone"='0109 974-0001' where "Id"='${study.id}'`);
+    sql(`update ben."Beneficiaries" set "Phone"='01099740002' where "Id"='${ill.head.id}'`);
+    const find = async (text) => (await api('GET', `/api/families?searchText=${encodeURIComponent(text)}`, reader)).filter((x) => [study.id, ill.id].includes(x.id));
+    eq((await find('01099740001')).map((x) => `${x.id} ${x.matchedBeneficiary?.id ?? '-'}`).join(), `${study.id} -`, 'by the family phone');
+    eq((await find('٠١٠٩٩ ٧٤٠ ٠٠٢')).map((x) => `${x.id} ${x.matchedBeneficiary?.id ?? '-'}`).join(), `${ill.id} ${ill.head.id}`, 'by a person phone, naming the person');
+    eq((await find('9974')).length, 0, 'too short for a phone');
+
+    await api('POST', `/api/families/${study.id}/status`, admin, { status: 'Suspended', reason: 'KPROOF' }, [204]);
+    eq(`${await followed(study.id, reader)}`, 'false', 'a stopped family is not followed up');
   });
   return s.results;
 }

@@ -8,14 +8,17 @@ namespace Beneficiaries.Infrastructure;
 /// <summary>
 /// FAM-A2 (plan §6): the ONE family search rule - the list, <see cref="FamilyDirectory.SearchAsync"/> and the global
 /// search all use it. A family matches on its own name or <c>BEN_</c> number, or when ANY of its members (any status)
-/// matches on name, <c>BEN_FAM_</c> number or national id. The national id is compared NORMALISED
+/// matches on name, <c>BEN_FAM_</c> number, national id or phone (the family's own phone too). The national id is compared NORMALISED
 /// (<see cref="EgyptianNationalId.Normalize"/>), and only when the text is a number (digits in any script, spaces and
-/// dashes) - so «BEN_0001» never matches every id containing 0001. Escaped like every search (B1's
+/// dashes) - so «BEN_0001» never matches every id containing 0001. A phone needs <see cref="PhoneDigits"/> of them, and is
+/// compared without its spaces and dashes. Escaped like every search (B1's
 /// <see cref="LikePattern"/>).
 /// </summary>
 internal static class FamilySearch
 {
-    public sealed record Pattern(string Like, string? NationalIdLike);
+    private const int PhoneDigits = 5;
+
+    public sealed record Pattern(string Like, string? NationalIdLike, string? PhoneLike);
 
     public static Pattern? For(string? text)
     {
@@ -26,17 +29,20 @@ internal static class FamilySearch
         }
 
         string? digits = IsNumber(text!) ? EgyptianNationalId.Normalize(text) : null;
-        return new Pattern(like, digits is null ? null : $"%{digits}%");
+        string? contains = digits is null ? null : $"%{digits}%";
+        return new Pattern(like, contains, digits?.Length >= PhoneDigits ? contains : null);
     }
 
     public static IQueryable<Family> Apply(BeneficiariesDbContext db, IQueryable<Family> families, Pattern pattern) =>
         families.Where(b =>
             EF.Functions.ILike(b.NameAr, pattern.Like, LikePattern.EscapeChar)
             || EF.Functions.ILike(b.FamilyNumber, pattern.Like, LikePattern.EscapeChar)
+            || pattern.PhoneLike != null && b.Phone != null && EF.Functions.Like(b.Phone.Replace(" ", "").Replace("-", ""), pattern.PhoneLike)
             || db.Beneficiaries.Any(m => m.FamilyId == b.Id
                 && (EF.Functions.ILike(m.FullNameAr, pattern.Like, LikePattern.EscapeChar)
                     || m.Nickname != null && EF.Functions.ILike(m.Nickname, pattern.Like, LikePattern.EscapeChar)
                     || EF.Functions.ILike(m.BeneficiaryNumber, pattern.Like, LikePattern.EscapeChar)
+                    || pattern.PhoneLike != null && m.Phone != null && EF.Functions.Like(m.Phone.Replace(" ", "").Replace("-", ""), pattern.PhoneLike)
                     || pattern.NationalIdLike != null && m.NationalId != null && EF.Functions.Like(m.NationalId, pattern.NationalIdLike))));
 
     /// <summary>The member each family matched on - only for families whose own name and number did NOT match; the first
@@ -49,10 +55,12 @@ internal static class FamilySearch
                 && (EF.Functions.ILike(m.FullNameAr, pattern.Like, LikePattern.EscapeChar)
                     || m.Nickname != null && EF.Functions.ILike(m.Nickname, pattern.Like, LikePattern.EscapeChar)
                     || EF.Functions.ILike(m.BeneficiaryNumber, pattern.Like, LikePattern.EscapeChar)
+                    || pattern.PhoneLike != null && m.Phone != null && EF.Functions.Like(m.Phone.Replace(" ", "").Replace("-", ""), pattern.PhoneLike)
                     || pattern.NationalIdLike != null && m.NationalId != null && EF.Functions.Like(m.NationalId, pattern.NationalIdLike))
                 && !db.Families.Any(b => b.Id == m.FamilyId
                     && (EF.Functions.ILike(b.NameAr, pattern.Like, LikePattern.EscapeChar)
-                        || EF.Functions.ILike(b.FamilyNumber, pattern.Like, LikePattern.EscapeChar))))
+                        || EF.Functions.ILike(b.FamilyNumber, pattern.Like, LikePattern.EscapeChar)
+                        || pattern.PhoneLike != null && b.Phone != null && EF.Functions.Like(b.Phone.Replace(" ", "").Replace("-", ""), pattern.PhoneLike))))
             .OrderBy(m => m.BeneficiaryNumber)
             .Select(m => new { m.FamilyId, m.Id, m.BeneficiaryNumber, m.FullNameAr })
             .ToListAsync(ct);

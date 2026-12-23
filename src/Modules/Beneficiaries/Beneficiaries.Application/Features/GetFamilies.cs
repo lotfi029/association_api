@@ -154,7 +154,8 @@ internal static class FamilyReadModel
 }
 
 internal sealed class GetFamiliesHandler(
-    BeneficiariesDbContext db, ICurrentUser currentUser, IFamilySponsorshipReader sponsorships, Inventory.Contracts.Lending.ILendingDirectory lendings)
+    BeneficiariesDbContext db, ICurrentUser currentUser, IFamilySponsorshipReader sponsorships, Inventory.Contracts.Lending.ILendingDirectory lendings,
+    FamilyNow now)
     : IQueryHandler<GetFamiliesQuery, IReadOnlyList<FamilySummary>>
 {
     public async Task<Result<IReadOnlyList<FamilySummary>>> HandleAsync(GetFamiliesQuery query, CancellationToken ct = default)
@@ -175,7 +176,8 @@ internal sealed class GetFamiliesHandler(
         // RD2 (M3): the one filter builder, shared with the facet counts.
         IReadOnlyList<Guid>? sponsoredIds = FamilyFilters.UsesSponsored(query) ? await sponsorships.ActiveFamilyIdsAsync(ct) : null;
         FamilyLendingSets? lendingSets = FamilyFilters.UsesLending(query) ? await FamilyLendingSets.ReadAsync(lendings, ct) : null;
-        IQueryable<Family> beneficiaries = FamilyFilters.Apply(db, query, health, sponsoredIds, lending: lendingSets);
+        IQueryable<Family> beneficiaries = FamilyFilters.Apply(db, query, health, sponsoredIds, lending: lendingSets,
+            waitingOnCaller: query.FollowUp ? await now.WaitingOnCallerAsync(ct) : null);
         FamilySearch.Pattern? search = FamilySearch.For(query.SearchText);
 
         IQueryable<FamilyReadModel.Row> rows = FamilyReadModel.Rows(db, beneficiaries, Needs.NeedView.CanSeeMoney(currentUser), query.Sort);
@@ -184,12 +186,18 @@ internal sealed class GetFamiliesHandler(
         IReadOnlyDictionary<Guid, int> active = await sponsorships.CountActiveAsync([.. page.Select(r => r.Id)], ct);
         IReadOnlyDictionary<Guid, Inventory.Contracts.Lending.FamilyLendingCounts> lent = await lendings.OpenCountsAsync([.. page.Select(r => r.Id)], ct);
         IReadOnlyList<FamilySummary> summaries = await FamilyReadModel.ToSummariesAsync(db, page, health, search, ct, active, lent);
+        if (query.WithNow)
+        {
+            summaries = await now.FillAsync(summaries, ct);
+        }
+
         return Result.Success<IReadOnlyList<FamilySummary>>(new PagedList<FamilySummary>(summaries, page.TotalCount));
     }
 }
 
 internal sealed class GetFamilyHandler(
-    BeneficiariesDbContext db, ICurrentUser currentUser, IFamilySponsorshipReader sponsorships, Inventory.Contracts.Lending.ILendingDirectory lendings)
+    BeneficiariesDbContext db, ICurrentUser currentUser, IFamilySponsorshipReader sponsorships, Inventory.Contracts.Lending.ILendingDirectory lendings,
+    FamilyNow now)
     : IQueryHandler<GetFamilyQuery, FamilySummary>
 {
     public async Task<Result<FamilySummary>> HandleAsync(GetFamilyQuery query, CancellationToken ct = default)
@@ -198,8 +206,8 @@ internal sealed class GetFamilyHandler(
         bool health = currentUser.HasHealth();
         return rows.Count == 0
             ? Result.Failure<FamilySummary>(FamilyErrors.NotFound)
-            : Result.Success((await FamilyReadModel.ToSummariesAsync(
-                db, rows, health, null, ct, await sponsorships.CountActiveAsync([query.Id], ct), await lendings.OpenCountsAsync([query.Id], ct)))[0]);
+            : Result.Success((await now.FillAsync(await FamilyReadModel.ToSummariesAsync(
+                db, rows, health, null, ct, await sponsorships.CountActiveAsync([query.Id], ct), await lendings.OpenCountsAsync([query.Id], ct)), ct))[0]);
     }
 }
 
@@ -235,7 +243,8 @@ internal sealed class GetFamiliesPagingValidator : AbstractValidator<GetFamilies
 /// chosen and <c>village</c> only when exactly one centre is (dependent groups, v2 §4.2).
 /// </summary>
 internal sealed class GetFamilyFacetsHandler(
-    BeneficiariesDbContext db, ICurrentUser currentUser, IFamilySponsorshipReader sponsorships, Inventory.Contracts.Lending.ILendingDirectory lendings)
+    BeneficiariesDbContext db, ICurrentUser currentUser, IFamilySponsorshipReader sponsorships, Inventory.Contracts.Lending.ILendingDirectory lendings,
+    FamilyNow now)
     : IQueryHandler<GetFamilyFacetsQuery, FamilyFacets>
 {
     public async Task<Result<FamilyFacets>> HandleAsync(GetFamilyFacetsQuery request, CancellationToken ct = default)
@@ -248,7 +257,7 @@ internal sealed class GetFamilyFacetsHandler(
         }
 
         List<string> groups = [FamilyFilters.Status, FamilyFilters.Priority, FamilyFilters.Governorate, FamilyFilters.CaseType,
-            FamilyFilters.Sponsored, FamilyFilters.Needs, FamilyFilters.Income, FamilyFilters.Lending];
+            FamilyFilters.Sponsored, FamilyFilters.Needs, FamilyFilters.Income, FamilyFilters.Lending, FamilyFilters.FollowUp, FamilyFilters.OnWaitingList];
         if (FamilyFilters.Values(query.GovernorateIds, query.GovernorateId).Count == 1)
         {
             groups.Insert(3, FamilyFilters.Center);
@@ -265,12 +274,13 @@ internal sealed class GetFamilyFacetsHandler(
 
         IReadOnlyList<Guid> sponsoredIds = await sponsorships.ActiveFamilyIdsAsync(ct);
         FamilyLendingSets lendingSets = await FamilyLendingSets.ReadAsync(lendings, ct);
-        int total = await FamilyFilters.Apply(db, query, health, sponsoredIds, lending: lendingSets).CountAsync(ct);
+        Guid[] waitingOnCaller = await now.WaitingOnCallerAsync(ct);
+        int total = await FamilyFilters.Apply(db, query, health, sponsoredIds, lending: lendingSets, waitingOnCaller: waitingOnCaller).CountAsync(ct);
         Dictionary<string, IReadOnlyDictionary<string, int>> facets = [];
         foreach (string group in groups)
         {
-            IQueryable<Family> filtered = FamilyFilters.Apply(db, query, health, sponsoredIds, except: group, lending: lendingSets);
-            facets[group] = await FamilyFilters.CountAsync(db, group, filtered, health, sponsoredIds, ct, lendingSets);
+            IQueryable<Family> filtered = FamilyFilters.Apply(db, query, health, sponsoredIds, except: group, lending: lendingSets, waitingOnCaller: waitingOnCaller);
+            facets[group] = await FamilyFilters.CountAsync(db, group, filtered, health, sponsoredIds, ct, lendingSets, waitingOnCaller);
         }
 
         return Result.Success(new FamilyFacets(total, facets));

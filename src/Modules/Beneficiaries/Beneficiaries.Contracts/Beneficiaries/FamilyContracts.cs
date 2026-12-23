@@ -24,7 +24,12 @@ public sealed record FamilySummary(
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] MatchedBeneficiaryRef? MatchedBeneficiary,
     FamilyAddressRef StandardAddress, bool? BenefitsFromFoodBank, bool? HasRationCard, FamilyTotals Totals,
     string? ResearcherOpinion, string? ResearcherOpinionAr,
-    int ActiveSponsorships = 0, int OpenLendingUnits = 0, int OverdueLendingUnits = 0);
+    int ActiveSponsorships = 0, int OpenLendingUnits = 0, int OverdueLendingUnits = 0,
+    FamilyNextNeed? NextNeed = null, DateOnly? LastAidOn = null);
+
+/// <summary>«ما تنتظره الآن»: the open need to look at first - the caller's turn before others', then the urgent, then the oldest.
+/// <see cref="Turn"/> and <see cref="WaitsFor"/> are the needs page's own (<c>NeedTurnNames</c>). A hidden medical need is never it.</summary>
+public sealed record FamilyNextNeed(Guid Id, string Number, string TitleAr, string Kind, string Turn, string? WaitsFor);
 
 public sealed record CaseTypeRef(Guid Id, string NameAr);
 
@@ -49,7 +54,10 @@ public sealed record MatchedBeneficiaryRef(Guid Id, string Number, string FullNa
 /// then the number) or <c>membersCount</c> (most active members first, then the number); the default is the number.
 /// <see cref="SearchText"/> matches the family name and number and ANY member's name, national id (normalised) or
 /// <c>BEN_FAM_</c> number. FAM-A4: <see cref="MergedIntoId"/> lists the families merged into that one («أسر مدمجة» - they
-/// are inactive, so pass <c>includeInactive</c>).</summary>
+/// are inactive, so pass <c>includeInactive</c>). <see cref="FollowUp"/> («تحتاج متابعة»): a need waits for this caller, or the
+/// researcher's opinion is <c>NeedsCompletion</c>. <see cref="OnWaitingList"/>: the family is Waiting, or one of its people is.
+/// <see cref="WithNow"/> fills <see cref="FamilySummary.NextNeed"/> and
+/// <see cref="FamilySummary.LastAidOn"/> (the family read always does).</summary>
 public sealed record GetFamiliesQuery(
     bool IncludeInactive, string? SearchText, int? Page = null, int? PageSize = null,
     Guid? CaseTypeId = null, Guid? PriorityId = null, string? Sort = null,
@@ -62,7 +70,7 @@ public sealed record GetFamiliesQuery(
     IReadOnlyList<string>? Statuses = null, IReadOnlyList<Guid>? PriorityIds = null, IReadOnlyList<Guid>? GovernorateIds = null,
     IReadOnlyList<Guid>? CenterIds = null, IReadOnlyList<Guid>? VillageIds = null, IReadOnlyList<Guid>? CaseTypeIds = null,
     IReadOnlyList<string>? Sponsored = null, IReadOnlyList<string>? Needs = null, IReadOnlyList<string>? Income = null,
-    IReadOnlyList<string>? Lending = null)
+    IReadOnlyList<string>? Lending = null, bool FollowUp = false, bool OnWaitingList = false, bool WithNow = false)
     : IQuery<IReadOnlyList<FamilySummary>>;
 
 /// <summary>RD2 (redesign v2, A2, P2/M3): the facet counts of the families list - <c>GET /api/families/facets</c> takes

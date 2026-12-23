@@ -41,6 +41,7 @@ const EMPLOYEE_NAME_AR = {
   'ld1-custom': 'دور مخصص',
   kxf2op: 'مشغّل المطابخ',
   famhealth: 'بلا صلاحية صحية', nwfexport: 'تصدير بلا صحة', nwfnohealth: 'قارئ بلا صحة', nwfupdnohealth: 'محرر بلا صحة', nwfcreate: 'منشئ بلا ترحيل', nwfkeep: 'حافظ احتياجات الصرف', nwfnoview: 'منشئ بلا عرض المستفيدين', nwfdraft: 'منشئ مسودات', nwffin: 'محاسب بلا ترحيل', nwfprevkeep: 'كاتب معاينة المخزن', nwfprevclerk: 'كاتب معاينة المالية', nwfturnstore: 'أمين مخزن الاحتياجات', nwfturnmoney: 'محاسب الاحتياجات', nwfundohalf: 'عاكس بلا ترحيل', nwfturnrec: 'مسجل الاحتياجات', nwflockfin: 'كاتب مسودات الاحتياج', nwffinnoview: 'محاسب بلا عرض المستفيدين', nwffinscope: 'محاسب خارج الصندوق', nwffinblind: 'محاسب بلا صحة', nwfmover: 'ناقل بلا صحة', nwfnoboard: 'بلا عرض الاحتياجات',
+  nwfnowread: 'قارئ قائمة الأسر', nwfnowstore: 'أمين مخزن قائمة الأسر',
   fama6view: 'عارض الكفالات',
 };
 

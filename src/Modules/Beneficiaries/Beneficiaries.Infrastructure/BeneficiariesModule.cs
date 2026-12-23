@@ -33,6 +33,7 @@ internal sealed class BeneficiariesModule : IModule
         services.AddScoped<Needs.NeedSources>(); // NWF: the reads a need's create and edit check against
         services.AddScoped<global::Beneficiaries.Contracts.Needs.INeedDirectory, Needs.NeedDirectory>(); // NWF
         services.AddScoped<IFamilyUsageProbe, Spn.SpnFamilyUsageProbe>(); // SPN: the engine's rows naming a family
+        services.AddScoped<IFamilyAidReader, Spn.SpnFamilyAidReader>();
         services.AddScoped<IBeneficiaryUsageProbe, Spn.SpnPersonUsageProbe>();
         services.AddScoped<IFamilyRestructureBlockerProbe, Spn.SpnRestructureBlockerProbe>();
         services.AddScoped<IFamilySponsorshipReader, Spn.SpnFamilySponsorshipReader>();
@@ -48,6 +49,9 @@ internal sealed class BeneficiariesModule : IModule
         services.AddScoped(
             typeof(BuildingBlocks.Auditing.IAuditRedactor),
             Assembly.Load("Beneficiaries.Application").GetType("Beneficiaries.Application.Features.FamilyAuditRedactor", throwOnError: true)!);
+
+        // «ما تنتظره الآن» and «آخر مساعدة»: lives in Application, registered by type name (the D-8 shape).
+        services.AddScoped(Assembly.Load("Beneficiaries.Application").GetType("Beneficiaries.Application.Features.FamilyNow", throwOnError: true)!);
 
         services.AddModuleIntegrationEvents<BeneficiariesDbContext>(typeof(BeneficiariesModule).Assembly);
         // LR: the lending timeline handlers live in Application.
