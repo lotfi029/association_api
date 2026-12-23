@@ -1,4 +1,5 @@
 using Beneficiaries.Contracts;
+using Beneficiaries.Contracts.Needs;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
@@ -24,6 +25,8 @@ internal sealed class NeedEndpoints : IEndpoint
             ? null
             : list.GroupBy(w => w.NeedId).ToDictionary(g => g.Key, g => g.Last().WarehouseId);
     }
+
+    public sealed record UndoNeedRequest(Guid NeedId, string? Reason);
 
     public sealed record NeedWarehouseChoice(Guid NeedId, Guid WarehouseId);
 
@@ -58,6 +61,17 @@ internal sealed class NeedEndpoints : IEndpoint
                 Result<NeedPressResult> result = await handler.HandleAsync(new BuyFromNeedsCommand(request.NeedIds ?? [], request.Chosen(), preview), ct);
                 return result.Match(Results.Ok, r => r.ToProblem());
             }).WithTags("Inventory.Needs").RequirePermission(InventoryPermissions.PurchaseOrders.Manage);
+        }
+
+        // «عكس» from a need: its issues and every need they serve; the preview names them, the call cancels all of them or none.
+        foreach (bool preview in new[] { false, true })
+        {
+            app.MapPost("/api/inventory/stock-issues/undo-need" + (preview ? "/preview" : ""), async (
+                UndoNeedRequest request, ICommandHandler<UndoNeedIssuesCommand, NeedUndoResult> handler, CancellationToken ct) =>
+            {
+                Result<NeedUndoResult> result = await handler.HandleAsync(new UndoNeedIssuesCommand(request.NeedId, request.Reason ?? string.Empty, preview), ct);
+                return result.Match(Results.Ok, r => r.ToProblem());
+            }).WithTags("Inventory.Needs").RequirePermission(InventoryPermissions.StockEntries.Cancel);
         }
 
         app.MapGet("/api/inventory/needs/supply", async (
