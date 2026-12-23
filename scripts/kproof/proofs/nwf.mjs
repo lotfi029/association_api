@@ -96,6 +96,8 @@
 //  72  an expense type suggests its need category (set, refused, removed); needs made from expenses stay saved when the money is
 //      short, the expenses stay open
 //  74  the families list: the need each family waits for, per caller; the last aid = the tables; the follow-up filter = its count
+//  75  GET /families/{id}/aid: needs, distributions and lendings in one list, newest first; one gift is one row; a medical need
+//      and every document of it stay hidden without Members.Health; paging, 403, 404 (sponsorships: spn3 7)
 //  71  the work list: each need's turn (Now, Step, Other, Done) per caller, the tabs, their counts and the rows agree
 //  70  «/preview» on the four presses: the plan equals what the press then makes, writes nothing, counts stock and money across
 //      its own documents, gives each refusal's reason; a chosen warehouse or account is used, a bad or forbidden one refused
@@ -2044,6 +2046,66 @@ export default async function nwf(f) {
 
     await api('POST', `/api/families/${study.id}/status`, admin, { status: 'Suspended', reason: 'KPROOF' }, [204]);
     eq(`${await followed(study.id, reader)}`, 'false', 'a stopped family is not followed up');
+  });
+
+  await s.proof('75', 'the family file\'s aid: every kind in one list, newest first, one gift one row; the medical need and its documents hidden without health', async () => {
+    const aid = (id, token = admin, q = '') => api('GET', `/api/families/${id}/aid${q}`, token);
+    const say = (rows) => rows.map((x) => `${x.kind}:${x.id}:${x.state}`).sort().join('\n');
+    const [bed, box, drug] = [await f.product('NWF75 سرير'), await f.product('NWF75 كرتونة'), await f.product('NWF75 دواء')];
+    await f.receipt(f.ids.main, [[bed, 10, 10], [box, 10, 10], [drug, 10, 10]]);
+    const fam = await makeFamily('المساعدات');
+    eq((await aid(fam.id)).length, 0, 'a new family got nothing');
+
+    const open = await issueNeed(fam.id, bed, { quantity: 1 });
+    const given = await issueNeed(fam.id, bed, { quantity: 1 });
+    await press('issue', [given.id]);
+    await becomes(given.id, 2, 'issued');
+    await registerUnits(lendable, 1);
+    const loan = await create(fam.id, { categoryId: leaf.appliances, itemId: lendable, quantity: 1 });
+    const lending = (await press('lend', [loan.id])).made[0].id;
+    await becomes(loan.id, 2, 'lent');
+    const unit = (await lendingDetail(lending)).items[0];
+    const direct = await f.familyIssue(fam.id, [[box, 2]]);
+    const ill = await create(fam.id, { beneficiaryId: fam.head.id, categoryId: leaf.medical, itemId: drug, quantity: 2 });
+    const illIssue = (await press('issue', [ill.id])).made[0].id;
+    await becomes(ill.id, 2, 'the medicine issued');
+    const back = await api('POST', `/api/inventory/stock-issues/${illIssue}/return`, admin, undefined, [201]);
+    await api('POST', `/api/inventory/stock-issues/${back.id}/submit`, admin, {});
+
+    const common = [`Need:${open.id}:Draft`, `Need:${given.id}:Completed`, `Lending:${unit.id}:Open`];
+    const box2 = `Distribution:${direct.id}:Submitted`;
+    const all = await aid(fam.id);
+    eq(say(all), [...common, box2, `Need:${ill.id}:Completed`].sort().join('\n'), 'the admin: five gifts, five rows');
+    ok(all.find((x) => x.id === direct.id).titleAr.includes('NWF75 كرتونة'), 'a distribution is named by its items');
+    eq(all.find((x) => x.id === open.id).need.turn, 'Now', 'a need carries its live state');
+
+    const reader = await caller('nwfaidread', ['Inventory.Beneficiaries.View']);
+    eq(say(await aid(fam.id, reader)), [...common].sort().join('\n'), 'who reads families only: no distribution, no medical need');
+    const store = await caller('nwfaidstore', ['Inventory.Beneficiaries.View', 'Inventory.StockEntries.View']);
+    const seen = await aid(fam.id, store);
+    eq(say(seen), [...common, box2].sort().join('\n'), 'who reads the stock documents too: the box');
+    ok(!JSON.stringify(seen).includes('NWF75 دواء'), 'no document or return names the medicine');
+
+    // Newest first, and the pages are the list.
+    sql(`update ben."Needs" set "StatusDate"="StatusDate" - 40 where "Id"='${given.id}'`);
+    const dated = await aid(fam.id);
+    eq(dated.at(-1).id, given.id, 'the oldest last');
+    eq(dated.map((x) => x.on).join(), dated.map((x) => x.on).sort().reverse().join(), 'newest first');
+    const pages = [...await aid(fam.id, admin, '?page=0&pageSize=2'), ...await aid(fam.id, admin, '?page=1&pageSize=2'), ...await aid(fam.id, admin, '?page=2&pageSize=2')];
+    eq(pages.map((x) => x.id).join(), dated.map((x) => x.id).join(), 'the pages, one after the other, are the list');
+    const paged = await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}/api/families/${fam.id}/aid?page=0&pageSize=2`, { headers: { Authorization: `Bearer ${admin}` } });
+    eq(paged.headers.get('x-total-count'), '5', 'the total');
+    await expectError('GET', `/api/families/${fam.id}/aid?page=0&pageSize=501`, admin, undefined, 400, null);
+
+    await returnItems(lending, [unit]);
+    await becomes(loan.id, 5, 'the device is back');
+    const after = (await aid(fam.id)).filter((x) => x.openId === lending || x.id === loan.id);
+    eq(after.map((x) => `${x.kind} ${x.state} ${!!x.outcomeAr}`).join(), 'Lending Closed true', 'a returned device is still one row');
+    await f.cancelEntry(direct.id);
+    eq((await aid(fam.id)).find((x) => x.id === direct.id).state, 'Cancelled', 'a cancelled issue says so');
+
+    await expectError('GET', `/api/families/${sql1('select gen_random_uuid()')}/aid`, admin, undefined, 404, 'Beneficiary.NotFound');
+    await expectError('GET', `/api/families/${fam.id}/aid`, await caller('nwfaidnone', []), undefined, 403, null);
   });
   return s.results;
 }

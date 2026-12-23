@@ -27,7 +27,7 @@ internal sealed class FamilyLendingEndpoints : IEndpoint
         RouteGroupBuilder g = app.MapGroup("/api/families/{id:guid}/lendings").WithTags("Families.Lending");
 
         g.MapGet("/summary", async (Guid id, BeneficiariesDbContext db, ILendingDirectory lendings, CancellationToken ct) =>
-            await HouseholdAsync(db, id, ct) is { } ids ? Results.Ok(await lendings.GetFamilySummaryAsync(ids, ct)) : NotFound())
+            await FamilyHousehold.IdsAsync(db, id, ct) is { } ids ? Results.Ok(await lendings.GetFamilySummaryAsync(ids, ct)) : NotFound())
             .RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
         g.MapGet("/", async (
@@ -39,7 +39,7 @@ internal sealed class FamilyLendingEndpoints : IEndpoint
                 return Results.Problem(statusCode: 400, title: "Validation.General", detail: "state: open أو closed أو all؛ حجم الصفحة من 1 إلى 200.");
             }
 
-            if (await HouseholdAsync(db, id, ct) is not { } ids)
+            if (await FamilyHousehold.IdsAsync(db, id, ct) is not { } ids)
             {
                 return NotFound();
             }
@@ -57,7 +57,7 @@ internal sealed class FamilyLendingEndpoints : IEndpoint
                 return Results.Problem(statusCode: 400, title: "Validation.General", detail: "رقم الصفحة غير صالح؛ حجم الصفحة من 1 إلى 200.");
             }
 
-            if (await HouseholdAsync(db, id, ct) is not { } ids)
+            if (await FamilyHousehold.IdsAsync(db, id, ct) is not { } ids)
             {
                 return NotFound();
             }
@@ -68,13 +68,13 @@ internal sealed class FamilyLendingEndpoints : IEndpoint
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
         g.MapGet("/attachments", async (Guid id, BeneficiariesDbContext db, ILendingDirectory lendings, CancellationToken ct) =>
-            await HouseholdAsync(db, id, ct) is { } ids ? Results.Ok(await lendings.GetFamilyAttachmentsAsync(ids, ct)) : NotFound())
+            await FamilyHousehold.IdsAsync(db, id, ct) is { } ids ? Results.Ok(await lendings.GetFamilyAttachmentsAsync(ids, ct)) : NotFound())
             .RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
 
         // LR-FIX-1: «طباعة الإقرار» for a Beneficiaries-only reader - a signed pledge of this household's lending.
         g.MapGet("/attachments/{attachmentId:guid}", async (Guid id, Guid attachmentId, BeneficiariesDbContext db, ILendingDirectory lendings, CancellationToken ct) =>
         {
-            if (await HouseholdAsync(db, id, ct) is not { } ids || await lendings.GetPledgeFileAsync(ids, attachmentId, ct) is not { } file)
+            if (await FamilyHousehold.IdsAsync(db, id, ct) is not { } ids || await lendings.GetPledgeFileAsync(ids, attachmentId, ct) is not { } file)
             {
                 return NotFound();
             }
@@ -87,7 +87,7 @@ internal sealed class FamilyLendingEndpoints : IEndpoint
         // The «عهدة» badge on the members table: open units per person.
         g.MapGet("/member-counts", async (Guid id, BeneficiariesDbContext db, ILendingDirectory lendings, CancellationToken ct) =>
         {
-            if (await HouseholdAsync(db, id, ct) is null)
+            if (await FamilyHousehold.IdsAsync(db, id, ct) is null)
             {
                 return NotFound();
             }
@@ -98,7 +98,7 @@ internal sealed class FamilyLendingEndpoints : IEndpoint
 
         g.MapGet("/export.csv", async (Guid id, BeneficiariesDbContext db, ILendingDirectory lendings, CancellationToken ct) =>
         {
-            if (await HouseholdAsync(db, id, ct) is not { } ids)
+            if (await FamilyHousehold.IdsAsync(db, id, ct) is not { } ids)
             {
                 return NotFound();
             }
@@ -119,7 +119,7 @@ internal sealed class FamilyLendingEndpoints : IEndpoint
         g.MapGet("/statement", async (
             Guid id, BeneficiariesDbContext db, ILendingDirectory lendings, IOrganizationBrandingSource brandingSource, TimeProvider timeProvider, BuildingBlocks.ICurrentUser currentUser, HttpContext http, CancellationToken ct) =>
         {
-            if (await HouseholdAsync(db, id, ct) is not { } ids)
+            if (await FamilyHousehold.IdsAsync(db, id, ct) is not { } ids)
             {
                 return NotFound();
             }
@@ -160,7 +160,7 @@ internal sealed class FamilyLendingEndpoints : IEndpoint
         app.MapGet("/api/families/{id:guid}/beneficiaries/{memberId:guid}/lendings", async (
             Guid id, Guid memberId, BeneficiariesDbContext db, ILendingDirectory lendings, HttpContext http, CancellationToken ct, string? state = null) =>
         {
-            if (await HouseholdAsync(db, id, ct) is not { } ids || !await db.Beneficiaries.AnyAsync(m => m.Id == memberId && m.FamilyId == id, ct))
+            if (await FamilyHousehold.IdsAsync(db, id, ct) is not { } ids || !await db.Beneficiaries.AnyAsync(m => m.Id == memberId && m.FamilyId == id, ct))
             {
                 return NotFound();
             }
@@ -172,24 +172,4 @@ internal sealed class FamilyLendingEndpoints : IEndpoint
     }
 
     private static IResult NotFound() => Results.Problem(statusCode: 404, title: "Beneficiary.NotFound", detail: "المستفيد غير موجود.");
-
-    /// <summary>The household and every family merged into it (R6: their closed lendings stay on them), or null when it doesn't exist.</summary>
-    private static async Task<IReadOnlyList<Guid>?> HouseholdAsync(BeneficiariesDbContext db, Guid id, CancellationToken ct)
-    {
-        if (!await db.Families.AnyAsync(f => f.Id == id, ct))
-        {
-            return null;
-        }
-
-        List<Guid> ids = [id];
-        List<Guid> frontier = [id];
-        for (int depth = 0; depth < 10 && frontier.Count > 0; depth++)
-        {
-            List<Guid> current = frontier;
-            frontier = await db.Families.Where(f => f.MergedIntoId != null && current.Contains(f.MergedIntoId.Value)).Select(f => f.Id).ToListAsync(ct);
-            ids.AddRange(frontier.Where(f => !ids.Contains(f)));
-        }
-
-        return ids;
-    }
 }

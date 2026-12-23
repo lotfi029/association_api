@@ -13,9 +13,12 @@
 //      every line is confirmed; the proof can be downloaded
 //   6  goods: executing asks Inventory for one stock issue; delivery waits for it (409 Spn.IssueNotSubmitted); after the
 //      issue is submitted the line is confirmed and the order completes
+//   7  the family file's aid: one row per payment with its delivery; the goods' stock issue is not a second row; who may not read
+//      sponsorships sees the issue, unless the sponsorship need is a hidden medical one
 import { pathToFileURL } from 'node:url';
-import { adminToken, api, eq, fail, familyBody, familyHead, log, ok, sql1, suite, userToken, waitFor } from './lib.mjs';
-import { createAccount, expectError, financeFixture, postSpnPayment } from './finlib.mjs';
+import { adminToken, api, eq, fail, familyBody, familyHead, log, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
+import { createAccount, expectError, financeFixture, grantPermission, postSpnPayment } from './finlib.mjs';
+import { newUser } from './rvlib.mjs';
 import { secondApprover } from './spn1.mjs';
 import { group, plainItem, unit } from '../inv3/inv3lib.mjs';
 
@@ -113,7 +116,7 @@ export default async function spn3(f) {
   log(`  fixture: fund ${fund}, A ${a}, B ${b}`);
 
   const rowOf = (list, needId, day = null) => list.rows.find((r) => r.needId === needId && (!day || r.day === day));
-  let x; let y;
+  let x; let y; let goods;
 
   await s.proof('1', 'the due list: Member, Advance, Pool and Held, decided per fund in due order', async () => {
     const list = await due(`fundId=${fund}`);
@@ -234,6 +237,30 @@ export default async function spn3(f) {
     eq(sql1(`select "ActualQty"::numeric(18,3) from inv."StockBalances" where "ItemId"='${item}' and "WarehouseId"='${wh}'`), '16.000', 'stock 20 - 4');
     eq((await confirm(g, line.id, true, null, { bytes: PNG, name: 'g.png' })).status, 204, 'delivered after the issue');
     eq((await detail(g)).order.status, 'Completed', 'Completed');
+    goods = { family: famC, issue: issueId, line: line.id, need: gNeed };
+  });
+
+  await s.proof('7', 'the family file\'s aid: a row per payment; its goods issue is no second row; a hidden need stays hidden', async () => {
+    const aid = async (id, token) => (await api('GET', `/api/families/${id}/aid`, token)).map((r) => ({ ...r, said: `${r.kind} ${r.state}` }));
+    const reads = async (label, perms) => {
+      const u = await newUser(admin, label, []);
+      for (const p of ['Inventory.Beneficiaries.View', ...perms]) await grantPermission(admin, u, p);
+      return userToken(admin, u);
+    };
+    const paid = await aid(famA, admin);
+    eq(paid.map((r) => r.said).sort().join(), 'Sponsorship Delivered,Sponsorship Delivered,Sponsorship NotReceived', 'three months, three rows');
+    eq(new Set(paid.map((r) => r.dueDate)).size, 3, 'each says its month');
+    ok(paid.every((r) => r.openId === a && r.on === today), 'dated by its confirmation; opens its sponsorship');
+
+    eq((await aid(goods.family, admin)).map((r) => `${r.said} ${r.id}`).join(), `Sponsorship Delivered ${goods.line}`, 'the goods: one row');
+    const store = await reads('spnaidstore', ['Inventory.StockEntries.View']);
+    eq((await aid(goods.family, store)).map((r) => `${r.said} ${r.id}`).join(), `Distribution Submitted ${goods.issue}`, 'without sponsorships: the stock issue');
+    eq((await aid(famA, store)).length, 0, 'and no payment');
+
+    sql(`insert into ben."LegacySensitiveIds" ("Id") values ('${goods.need}')`);
+    eq((await aid(goods.family, store)).length, 0, 'a hidden need: its issue is absent');
+    const sponsors = await reads('spnaidsps', ['Beneficiaries.Sponsorships.View', 'Inventory.StockEntries.View']);
+    eq((await aid(goods.family, sponsors)).map((r) => `${r.kind} ${r.titleAr}`).join(), 'Sponsorship احتياج مخفي', 'its payment names nothing');
   });
 
   return s.results;
