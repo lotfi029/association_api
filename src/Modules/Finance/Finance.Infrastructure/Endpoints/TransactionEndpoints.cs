@@ -1,4 +1,5 @@
-﻿using BuildingBlocks.Messaging;
+﻿using Beneficiaries.Contracts.Needs;
+using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Files;
@@ -20,6 +21,8 @@ namespace Finance.Infrastructure.Endpoints;
 /// <c>.RequirePermission(...)</c> (AMS0001); scope (404) and state (409) are the handlers'.</summary>
 internal sealed class TransactionEndpoints : IEndpoint
 {
+    public sealed record UndoNeedRequest(Guid NeedId, string? Reason);
+
     public sealed record NeedIdsRequest(IReadOnlyList<Guid>? NeedIds, IReadOnlyList<NeedAccountChoice>? Accounts = null)
     {
         /// <summary>The confirmation's account per need (the last one wins); null when nothing was changed.</summary>
@@ -70,6 +73,15 @@ internal sealed class TransactionEndpoints : IEndpoint
                 NeedIdsRequest request, ICommandHandler<ExpenseFromNeedsCommand, NeedExpenseResult> handler, CancellationToken ct) =>
                 (await handler.HandleAsync(new ExpenseFromNeedsCommand(request.NeedIds ?? [], request.Chosen(), preview), ct)).Match(Results.Ok, r => r.ToProblem()))
                 .RequirePermission(FinancePermissions.Transactions.Create);
+        }
+
+        // «عكس» from a need: the preview names every need of the expense; the call reverses and posts, or changes nothing.
+        foreach (bool preview in new[] { false, true })
+        {
+            finance.MapPost("/expenses/undo-need" + (preview ? "/preview" : ""), async (
+                UndoNeedRequest request, ICommandHandler<UndoNeedExpenseCommand, NeedUndoResult> handler, CancellationToken ct) =>
+                (await handler.HandleAsync(new UndoNeedExpenseCommand(request.NeedId, request.Reason ?? string.Empty, preview), ct)).Match(Results.Ok, r => r.ToProblem()))
+                .RequirePermission(FinancePermissions.Transactions.Reverse);
         }
 
         finance.MapPost("/transfers", async (CreateTransferCommand command, ICommandHandler<CreateTransferCommand, Guid> handler, CancellationToken ct) =>

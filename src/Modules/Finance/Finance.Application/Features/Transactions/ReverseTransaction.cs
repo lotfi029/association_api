@@ -38,21 +38,33 @@ internal sealed class ReverseTransactionHandler(FinanceDbContext db, IFundContex
 {
     public async Task<Result<Guid>> HandleAsync(ReverseTransactionCommand command, CancellationToken ct = default)
     {
-        await TransactionLock.LockAsync(db, command.Id, ct);
-        FinancialTransaction? original = await db.FinancialTransactions.ApplyFundScope(fundContext).FirstOrDefaultAsync(t => t.Id == command.Id, ct);
+        Result<FinancialTransaction> reversal = await ReversalDraft.CreateAsync(db, fundContext, timeProvider, command.Id, command.Reason, Guid.Parse(currentUser.UserId!), ct);
+        return reversal.IsFailure ? Result.Failure<Guid>(reversal.Error) : Result.Success(reversal.Value!.Id);
+    }
+}
+
+/// <summary>The one way a Draft reversal is made: from the document's own page, and from a need («عكس»), which posts it in the
+/// same transaction.</summary>
+internal static class ReversalDraft
+{
+    public static async Task<Result<FinancialTransaction>> CreateAsync(
+        FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, Guid id, string reason, Guid caller, CancellationToken ct)
+    {
+        await TransactionLock.LockAsync(db, id, ct);
+        FinancialTransaction? original = await db.FinancialTransactions.ApplyFundScope(fundContext).FirstOrDefaultAsync(t => t.Id == id, ct);
         if (original is null || !fundContext.CanAccess(original.FundId) || original.ToFundId is Guid toFund && !fundContext.CanAccess(toFund))
         {
-            return Result.Failure<Guid>(TransactionErrors.NotFound);
+            return TransactionErrors.NotFound;
         }
 
         if (original.Type == TransactionType.Reversal)
         {
-            return Result.Failure<Guid>(TransactionErrors.CannotReverseReversal);
+            return TransactionErrors.CannotReverseReversal;
         }
 
         if (original.Status != TransactionStatus.Approved)
         {
-            return Result.Failure<Guid>(TransactionErrors.InvalidTransition);
+            return TransactionErrors.InvalidTransition;
         }
 
         bool liveReversal = original.ReversedByTransactionId is not null
@@ -60,19 +72,19 @@ internal sealed class ReverseTransactionHandler(FinanceDbContext db, IFundContex
                 && t.Status != TransactionStatus.Rejected && t.Status != TransactionStatus.Cancelled, ct);
         if (liveReversal)
         {
-            return Result.Failure<Guid>(TransactionErrors.AlreadyReversed);
+            return TransactionErrors.AlreadyReversed;
         }
 
         Result early = await ReversalRules.CheckAsync(db, fundContext, original, ct);
         if (early.IsFailure)
         {
-            return Result.Failure<Guid>(early.Error);
+            return early.Error;
         }
 
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         string number = await DocumentNumbering.NextAsync(db, "rev", "REV", ct);
         Result<FinancialTransaction> reversalResult = FinancialTransaction.NewReversal(
-            number, original, OrganizationCalendar.Today(timeProvider), command.Reason.Trim(), Guid.Parse(currentUser.UserId!), now).AddTo(db.FinancialTransactions);
+            number, original, OrganizationCalendar.Today(timeProvider), reason.Trim(), caller, now).AddTo(db.FinancialTransactions);
         if (reversalResult.IsFailure)
         {
             return reversalResult.Error;
@@ -80,6 +92,6 @@ internal sealed class ReverseTransactionHandler(FinanceDbContext db, IFundContex
 
         FinancialTransaction reversal = reversalResult.Value!;
         await db.SaveChangesAsync(ct);
-        return Result.Success(reversal.Id);
+        return reversal;
     }
 }

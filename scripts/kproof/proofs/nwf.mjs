@@ -91,6 +91,8 @@
 //  65  a page of 20 and a page of 500 run the same number of SQL statements (EF's command log)
 //  66  403 on every board route without Inventory.Beneficiaries.View
 //  67  a Draft made from needs: item, quantity, amount and family are locked, warehouse or account, date and notes are not; it stays linked
+//  73  «عكس» from a need: a split need and every need sharing its issues are reversed together, all or nothing; an expense is
+//      reversed and posted in one call, a waiting Draft reversal is finished, a refused posting leaves none behind
 //  72  an expense type suggests its need category (set, refused, removed); needs made from expenses stay saved when the money is
 //      short, the expenses stay open
 //  71  the work list: each need's turn (Now, Step, Other, Done) per caller, the tabs, their counts and the rows agree
@@ -1866,6 +1868,85 @@ export default async function nwf(f) {
     eq((await read(made[1].id)).need.status, 'Draft', 'the refused need stays saved');
     ok((await expenses(fam.id)).lines.every((l) => l.status === 'Open'), 'both monthly expenses stay open');
     eq((await toNeeds(fam.id, [financeRow(small.id, 30)])).length, 1, 'a paid expense can be converted again');
+  });
+
+  await s.proof('73', '«عكس» from a need: every connected issue and need, all or nothing; an expense reversed and posted in one call', async () => {
+    const STOCK = '/api/inventory/stock-issues/undo-need';
+    const MONEY = '/api/finance/expenses/undo-need';
+    const undo = (route, needId, reason = 'KPROOF-NWF عكس', token = admin) => api('POST', route, token, { needId, reason });
+    const look = (route, needId) => api('POST', `${route}/preview`, admin, { needId });
+    const item = await f.product('NWF73');
+    await f.receipt(f.ids.main, [[item, 3, 10]]);
+    await f.receipt(f.ids.store, [[item, 7, 10]]);
+    const fam = await makeFamily('عكس');
+    const small = await issueNeed(fam.id, item, { quantity: 2, warehouseId: f.ids.main });
+    const big = await issueNeed(fam.id, item, { quantity: 6, warehouseId: f.ids.main });
+    const made = (await press('issue', [small.id, big.id])).made;
+    eq(made.length, 2, 'two issues: the big need is split, the small one shares an issue with it');
+    await becomes(small.id, 2, 'the small need Completed');
+    await becomes(big.id, 2, 'the split need Completed');
+    const seen = await look(STOCK, small.id);
+    eq(`${seen.documents.map((d) => d.id).sort()} ${seen.needs.map((n) => n.id).sort()} ${seen.finishes}`, `${made.map((d) => d.id).sort()} ${[small.id, big.id].sort()} true`, 'the preview names both issues and both needs');
+    eq(needStatus(small.id), '2', 'the preview changes nothing');
+    await expectError('POST', STOCK, admin, { needId: small.id, reason: ' ' }, 400, null);
+
+    // One issue has a return: its cancel is refused, so neither is cancelled.
+    const back = await api('POST', `/api/inventory/stock-issues/${made[1].id}/return`, admin, undefined, [201]);
+    await api('POST', `/api/inventory/stock-issues/${back.id}/submit`, admin, {});
+    await expectError('POST', STOCK, admin, { needId: big.id, reason: 'KPROOF' }, 409, 'Doc.HasReturns');
+    eq(sql(`select "Status" from inv."StockDocuments" where "Id" in ('${made[0].id}','${made[1].id}')`), '2\n2', 'both issues still stand');
+    await f.cancelEntry(back.id);
+    const done = await undo(STOCK, big.id);
+    eq(done.documents.length, 2, 'both issues cancelled in one call');
+    await becomes(small.id, 4, 'the small need is reversed');
+    await becomes(big.id, 4, 'the split need is reversed');
+    eq(`${free(item, f.ids.main)} ${free(item, f.ids.store)}`, '3.000 7.000', 'all the stock came back');
+    await expectError('POST', STOCK, admin, { needId: big.id, reason: 'KPROOF' }, 409, 'Doc.NotSubmitted');
+
+    const [m1, m2] = [await moneyNeed(fam.id, 20), await moneyNeed(fam.id, 30)];
+    await spend([m1.id, m2.id]);
+    await becomes(m1.id, 2, 'paid');
+    const paid = balanceOf(cash);
+    eq((await look(MONEY, m1.id)).needs.map((n) => n.amount).sort().join(), '20,30', 'the preview names both needs of the expense');
+    eq((await undo(MONEY, m1.id)).finishes, true, 'reversed and posted');
+    await becomes(m1.id, 4, 'the need is reversed');
+    await becomes(m2.id, 4, 'and the other need of the expense');
+    eq(balanceOf(cash), paid + 50, 'the money came back');
+    await expectError('POST', MONEY, admin, { needId: m1.id, reason: 'KPROOF' }, 409, 'Finance.InvalidTransition');
+
+    const m3 = await moneyNeed(fam.id, 15);
+    const expense3 = (await spend([m3.id])).made[0].id;
+    await becomes(m3.id, 2, 'paid');
+    await reverse(admin, expense3, 'KPROOF-NWF مسودة');
+    const waiting = await look(MONEY, m3.id);
+    ok(waiting.waitingNumber, 'a Draft reversal already waits');
+    eq((await undo(MONEY, m3.id)).waitingNumber, waiting.waitingNumber, 'the waiting reversal is the one finished');
+    await becomes(m3.id, 4, 'reversed by it');
+
+    // The account was closed after the payment: the posting is refused, and no Draft reversal is left to block the next try.
+    const purse = await createAccount(admin, { nameAr: `KPROOF-NWF صندوق مغلق ${tag}`, fundId: FUND.general(), opening: 40 });
+    const m4 = await moneyNeed(fam.id, 40, { accountId: purse });
+    const expense4 = (await spend([m4.id])).made[0].id;
+    await becomes(m4.id, 2, 'paid');
+    const reversals = () => sql1(`select count(*) from fin."FinancialTransactions" where "ReversesTransactionId"='${expense4}'`);
+    await api('POST', `/api/finance/accounts/${purse}/status`, admin, { isActive: false });
+    await expectError('POST', MONEY, admin, { needId: m4.id, reason: 'KPROOF' }, 409, 'Finance.AccountInactive');
+    eq(`${reversals()} ${needStatus(m4.id)}`, '0 2', 'no Draft reversal left behind, the need still Completed');
+    await api('POST', `/api/finance/accounts/${purse}/status`, admin, { isActive: true });
+
+    // Someone who may reverse but not post: a Draft reversal waits, said so before and after; a second try is refused.
+    const half = await caller('nwfundohalf', ['Beneficiaries.Needs.ViewMoney', 'Finance.Transactions.View', 'Finance.Transactions.Reverse', 'Finance.Funds.AllFunds']);
+    eq((await api('POST', `${MONEY}/preview`, half, { needId: m4.id })).finishes, false, 'the preview says the reversal will wait');
+    const left = await undo(MONEY, m4.id, 'KPROOF-NWF ينتظر', half);
+    eq(`${left.finishes} ${reversals()} ${needStatus(m4.id)}`, 'false 1 2', 'one Draft reversal, the need not reversed yet');
+    await expectError('POST', MONEY, half, { needId: m4.id, reason: 'KPROOF' }, 409, 'Finance.AlreadyReversed');
+    eq((await undo(MONEY, m4.id)).waitingNumber, left.waitingNumber, 'finished by someone who may post');
+    await becomes(m4.id, 4, 'reversed');
+
+    const keeper = f.tokens.hr;
+    await expectError('POST', STOCK, keeper, { needId: big.id, reason: 'KPROOF' }, 403, null);
+    await expectError('POST', MONEY, keeper, { needId: m1.id, reason: 'KPROOF' }, 403, null);
+    await expectError('POST', MONEY, admin, { needId: big.id, reason: 'KPROOF' }, 404, 'Need.NotFound');
   });
   return s.results;
 }
