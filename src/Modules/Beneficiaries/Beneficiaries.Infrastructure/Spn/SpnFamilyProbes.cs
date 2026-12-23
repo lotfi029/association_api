@@ -1,5 +1,6 @@
 using Beneficiaries.Contracts;
 using Beneficiaries.Domain.Sponsorships;
+using BuildingBlocks;
 using Microsoft.EntityFrameworkCore;
 
 namespace Beneficiaries.Infrastructure.Spn;
@@ -87,6 +88,20 @@ internal sealed class SpnRestructureBlockerProbe(BeneficiariesDbContext db) : IF
         int live = await db.SponsorNeeds.CountAsync(
             n => n.FamilyId == familyId && n.BeneficiaryId != null && ids.Contains(n.BeneficiaryId.Value) && SpnProbeWords.LiveNeed.Contains(n.Status), ct);
         return [new(FamilyRestructureBlockerCodes.OpenSponsorshipNeed, SpnProbeWords.Module, "احتياجات كفالة جارية", live)];
+    }
+}
+
+/// <summary>The last sponsorship item each family received (its confirmed delivery's Cairo day).</summary>
+internal sealed class SpnFamilyAidReader(BeneficiariesDbContext db) : IFamilyAidReader
+{
+    public async Task<IReadOnlyDictionary<Guid, DateOnly>> LastAidAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default)
+    {
+        Guid[] ids = [.. familyIds];
+        var rows = await db.OrderLines
+            .Where(l => l.FamilyId != null && ids.Contains(l.FamilyId.Value) && l.Delivery == DeliveryStatus.Delivered && l.ConfirmedAtUtc != null)
+            .GroupBy(l => l.FamilyId!.Value).Select(g => new { g.Key, At = g.Max(l => l.ConfirmedAtUtc!.Value) })
+            .ToListAsync(ct);
+        return rows.ToDictionary(r => r.Key, r => OrganizationCalendar.ToLocalDate(DateTime.SpecifyKind(r.At, DateTimeKind.Utc)));
     }
 }
 

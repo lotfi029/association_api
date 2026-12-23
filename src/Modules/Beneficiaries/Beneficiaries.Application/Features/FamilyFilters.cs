@@ -38,6 +38,12 @@ internal static class FamilyFilters
     public const string OpenEnded = "open-ended";
     public const string None = "none";
 
+    /// <summary>«تحتاج متابعة»: a need waits for the caller, or the research is to be completed. Never a stopped family.</summary>
+    public const string FollowUp = "followUp";
+
+    /// <summary>«قائمة الانتظار»: the family waits, or one of its people does.</summary>
+    public const string OnWaitingList = "onWaitingList";
+
     public const string Yes = "yes";
     public const string No = "no";
     public const string Open = "open";
@@ -65,7 +71,7 @@ internal static class FamilyFilters
 
     public static IQueryable<Family> Apply(
         BeneficiariesDbContext db, GetFamiliesQuery q, bool health, IReadOnlyCollection<Guid>? sponsoredIds, string? except = null,
-        FamilyLendingSets? lending = null)
+        FamilyLendingSets? lending = null, Guid[]? waitingOnCaller = null)
     {
         IQueryable<Family> families = db.Families;
         IReadOnlyList<FamilyStatus> statuses = Statuses(q);
@@ -213,8 +219,25 @@ internal static class FamilyFilters
             families = ApplyIncome(db, families, income.Contains(NegativeNet), income.Contains(NoIncome), health);
         }
 
+        if (except != FollowUp && q.FollowUp)
+        {
+            families = families.Where(NeedsFollowUp(db, waitingOnCaller ?? []));
+        }
+
+        if (except != OnWaitingList && q.OnWaitingList)
+        {
+            families = families.Where(Waits(db));
+        }
+
         return families;
     }
+
+    private static System.Linq.Expressions.Expression<Func<Family, bool>> Waits(BeneficiariesDbContext db) =>
+        b => b.Status == FamilyStatus.Waiting || db.Beneficiaries.Any(m => m.FamilyId == b.Id && m.IsWaiting);
+
+    private static System.Linq.Expressions.Expression<Func<Family, bool>> NeedsFollowUp(BeneficiariesDbContext db, Guid[] waitingOnCaller) =>
+        b => (b.Status == FamilyStatus.Active || b.Status == FamilyStatus.Waiting)
+            && (waitingOnCaller.Contains(b.Id) || db.FamilyResearch.Any(r => r.Id == b.Id && r.ResearcherOpinion == ResearcherOpinion.NeedsCompletion));
 
     // ─── needs / income (M4) ──────────────────────────────────────────────────────────────────────────────────────────
     // With Health the stored totals answer (FamilyTotalsService keeps them - ERD rule 6 included). Without it the rows
@@ -281,7 +304,7 @@ internal static class FamilyFilters
     /// <summary>One facet group's counts over a filtered set - a single grouped query per group (no per-row work).</summary>
     public static async Task<IReadOnlyDictionary<string, int>> CountAsync(
         BeneficiariesDbContext db, string group, IQueryable<Family> filtered, bool health, IReadOnlyCollection<Guid>? sponsoredIds,
-        CancellationToken ct, FamilyLendingSets? lending = null)
+        CancellationToken ct, FamilyLendingSets? lending = null, Guid[]? waitingOnCaller = null)
     {
         switch (group)
         {
@@ -304,6 +327,10 @@ internal static class FamilyFilters
                     };
                 }
 
+            case FollowUp:
+                return new Dictionary<string, int> { [Yes] = await filtered.CountAsync(NeedsFollowUp(db, waitingOnCaller ?? []), ct) };
+            case OnWaitingList:
+                return new Dictionary<string, int> { [Yes] = await filtered.CountAsync(Waits(db), ct) };
             case Status:
                 return (await filtered.GroupBy(b => b.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct))
                     .ToDictionary(x => x.Key.ToString(), x => x.Count);
