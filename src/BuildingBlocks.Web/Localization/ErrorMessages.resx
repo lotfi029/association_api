@@ -2663,7 +2663,7 @@
     <value>متغيرات هذا الصنف تستخدم هذه السمة؛ لا يمكن حذفها.</value>
   </data>
   <data name="Organization.SignInLineTooLong" xml:space="preserve">
-    <value>السطر الواحد في نص صفحة الدخول لا يزيد على 150 حرفًا.</value>
+    <value>السطر الواحد في نص صفحة الدخول لا يزيد على {0} حرفًا.</value>
   </data>
   <data name="Organization.LogoInvalid" xml:space="preserve">
     <value>الشعار صورة PNG أو JPEG لا يزيد حجمها عن 1 ميجابايت.</value>
@@ -3490,9 +3490,9 @@
     <value>هذا التفضيل غير معروف. المتاح: menuPins أو createPins أو reportPins.</value>
   </data>
   <data name="Preference.TooManyIds" xml:space="preserve">
-    <value>لا يمكن تثبيت أكثر من 50 عنصرًا في القائمة الواحدة.</value>
+    <value>لا يمكن تثبيت أكثر من {0} عنصرًا في القائمة الواحدة.</value>
   </data>
   <data name="Preference.InvalidId" xml:space="preserve">
-    <value>معرّف العنصر المثبّت مطلوب، ولا يزيد على 64 حرفًا.</value>
+    <value>معرّف العنصر المثبّت مطلوب، ولا يزيد على {0} حرفًا.</value>
   </data>
 </root>

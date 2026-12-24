@@ -126,24 +126,14 @@ internal sealed class UploadOrganizationLogoHandler(
 
         db.OrganizationLogos.Add(logo.Value!);
 
-        OrganizationProfile? profile = await db.OrganizationProfiles.FirstOrDefaultAsync(p => p.Id == OrganizationProfile.SingletonId, ct);
-        if (profile is null)
+        Result<OrganizationProfile> profile = await OrganizationProfileLoad.ForWriteAsync(db, configuration, ct);
+        if (profile.IsFailure)
         {
-            // First save is a logo: keep the current (default) values with it.
-            var d = OrganizationBranding.From(configuration);
-            Result<OrganizationProfile> created = OrganizationProfile.Create(new OrganizationValues(
-                d.NameAr, d.NameLatin, d.MinistryAr, d.MinistryLatin, d.RegistrationNo, d.RegistrationYear, d.Address, d.Phone));
-            if (created.IsFailure)
-            {
-                return created.Error;
-            }
-
-            profile = created.Value!;
-            db.OrganizationProfiles.Add(profile);
+            return profile.Error;
         }
 
         // EF inserts the logo row before the profile that points at it (the FK is mapped).
-        profile.SetLogo(logo.Value!.Id);
+        profile.Value!.SetLogo(logo.Value!.Id);
         await db.SaveChangesAsync(ct);
         cache.Invalidate();
         return logo.Value!.Id;

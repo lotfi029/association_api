@@ -9,17 +9,6 @@ using SharedKernel;
 
 namespace Hr.Application.Features.Preferences;
 
-/// <summary>OP-71: the caller's own pins (any signed-in employee, no permission).</summary>
-internal sealed class GetMyPreferencesHandler(HrDbContext db, ICurrentUser currentUser) : IQueryHandler<GetMyPreferencesQuery, MyPreferences>
-{
-    public async Task<Result<MyPreferences>> HandleAsync(GetMyPreferencesQuery query, CancellationToken ct = default)
-    {
-        var me = Guid.Parse(currentUser.UserId!);
-        EmployeePreferences? row = await db.EmployeePreferences.AsNoTracking().FirstOrDefaultAsync(p => p.EmployeeId == me, ct);
-        return row is null ? new MyPreferences([], [], []) : row.ToContract();
-    }
-}
-
 /// <summary>OP-71: replaces one of the caller's lists. The row is created on the first save, under the employee's own lock:
 /// two first saves at once (two tabs, two kinds of pin) would otherwise both insert it. The rules, and their refusals in
 /// both languages, are <see cref="EmployeePreferences.Replace"/>.</summary>
@@ -53,27 +42,10 @@ internal sealed class ReplaceMyPreferenceHandler(HrDbContext db, ICurrentUser cu
     }
 }
 
-internal static class EmployeePreferencesMapping
-{
-    public static MyPreferences ToContract(this EmployeePreferences p) => new(p.MenuPins, p.CreatePins, p.ReportPins);
-}
-
-/// <summary>OP-71: "write this employee's preferences" - the <c>FamilyLinkLock</c> shape under its own tag.</summary>
+/// <summary>OP-71: "write this employee's preferences" - an <see cref="AdvisoryLockKey"/> under its own tag.</summary>
 internal static class EmployeePreferencesLock
 {
     private const long NamespaceTag = 0x4550; // "EP"
 
-    public static long KeyFor(Guid employeeId)
-    {
-        Span<byte> bytes = stackalloc byte[16];
-        employeeId.TryWriteBytes(bytes);
-
-        long tail = 0;
-        for (int i = 10; i < 16; i++)
-        {
-            tail = (tail << 8) | bytes[i];
-        }
-
-        return (NamespaceTag << 48) | tail;
-    }
+    public static long KeyFor(Guid employeeId) => AdvisoryLockKey.For(NamespaceTag, employeeId);
 }
