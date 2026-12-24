@@ -30,10 +30,12 @@ internal sealed class GetFamilyAidValidator : AbstractValidator<GetFamilyAidQuer
 /// its own tab: sponsorships need Sponsorships.View, stock issues Inventory.StockEntries.View.
 /// <para>One gift is one row. A stock issue made for a need is the need's row; a lending made for a need is the lending's (it says
 /// whether the family still has the device); a sponsorship's goods are the sponsorship's. Two exceptions: a submitted return is a row
-/// beside its issue (a cancelled one is left out), and an issue amended after its cancel is a row beside its need, which stays Reversed.</para>
+/// beside its issue (a cancelled one is left out), and an issue amended after its cancel is a row beside its need, which stays Reversed.
+/// A sponsorship's goods amended to another family are that family's distribution: the payment is not on it.</para>
 /// <para>Without Members.Health these are absent, and not counted: a need of a sensitive category; the stock issues, amended issues,
-/// returns and lendings made for one; a sponsorship payment whose need is hidden, and its goods' issue and return. A lending from before
-/// needs had their own documents records no need, so it stays, whatever it was for.</para>
+/// returns and lendings made for one; a lending from before needs had their own documents, when its purpose is marked as health data; a
+/// sponsorship payment whose need is hidden, and its goods' issue and return; every sponsorship's goods amended to this family from
+/// another, because nothing here says whether the need behind them is a health need.</para>
 /// Merged and paged in memory: one family's history is short, and it comes from two modules.
 /// </summary>
 internal sealed class GetFamilyAidHandler(
@@ -60,7 +62,7 @@ internal sealed class GetFamilyAidHandler(
         List<FamilyAidItem> rows =
         [
             .. needs.Where(n => !lentNeeds.Contains(n.Id)).Select(Row),
-            .. lent.Where(l => !hidden.Contains(l.NeedId ?? Guid.Empty)).Select(Row),
+            .. lent.Where(l => l.NeedId is Guid need ? !hidden.Contains(need) : !l.PurposeIsSensitive || currentUser.HasHealth()).Select(Row),
             .. Distributions(issued.Where(d => !d.NeedIds.Any(hidden.Contains)), payments),
         ];
         if (currentUser.HasPermission(BeneficiariesPermissions.Sponsorships.View))
@@ -89,14 +91,19 @@ internal sealed class GetFamilyAidHandler(
             : [.. await SensitiveNeeds.NeedIds(db).Where(id => needIds.Contains(id)).ToListAsync(ct)];
 
     /// <summary>A stock issue the sponsorship engine asked for is its payment's row; a reader without sponsorships sees it as a
-    /// distribution, unless its sponsorship need is hidden from them. A cancelled return changed nothing: the family has the goods.</summary>
+    /// distribution, unless its sponsorship need is hidden from them. When the payment is not this household's (the issue was amended to
+    /// this family), it is an ordinary distribution, for a caller with Members.Health only: its need can't be checked here.
+    /// A cancelled return changed nothing: the family has the goods.</summary>
     private IEnumerable<FamilyAidItem> Distributions(IEnumerable<FamilyIssueRef> issued, List<Payment> payments)
     {
         bool sponsorships = currentUser.HasPermission(BeneficiariesPermissions.Sponsorships.View);
+        bool health = currentUser.HasHealth();
+        HashSet<Guid> own = [.. payments.Select(p => p.IssueGroup).OfType<Guid>()];
         HashSet<Guid> hidden = [.. payments.Where(p => p.Hidden).Select(p => p.IssueGroup).OfType<Guid>()];
         return issued
             .Where(d => !d.IsReturn || d.Status == "Submitted")
-            .Where(d => d.ExternalRefType != SpnDisbursement.IssueRefType || !sponsorships && !hidden.Contains(d.ExternalRefId ?? Guid.Empty))
+            .Where(d => d.ExternalRefType != SpnDisbursement.IssueRefType
+                || (d.ExternalRefId is Guid group && own.Contains(group) ? !sponsorships && !hidden.Contains(group) : health))
             .Select(d => new FamilyAidItem(
                 FamilyAidKinds.Distribution, d.Id, d.Id, d.Number, string.Join("، ", d.ItemNamesAr), d.PostingDate,
                 d.IsReturn ? "Returned" : d.Status, WarehouseId: d.WarehouseId));

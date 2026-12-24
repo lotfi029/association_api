@@ -2,7 +2,8 @@ namespace Inventory.Contracts;
 
 /// <summary>A finished stock issue to a family, or a return of one, with the items that were not given for a need.
 /// <see cref="Status"/>: <c>Submitted</c> | <c>Cancelled</c>. <see cref="ExternalRefType"/> and <see cref="ExternalRefId"/> say which
-/// other module asked for it; a return carries those of its issue, an amended document those of the document it was first amended from.
+/// other module asked for it; a return carries those of its issue, an amended document those of the document it was first amended from,
+/// which may have been addressed to another family.
 /// <see cref="NeedIds"/>: the needs that first document was made for (empty otherwise) - the caller checks that its reader may see them.</summary>
 public sealed record FamilyIssueRef(
     Guid Id, string Number, string Status, DateOnly PostingDate, bool IsReturn, Guid? WarehouseId, IReadOnlyList<string> ItemNamesAr,

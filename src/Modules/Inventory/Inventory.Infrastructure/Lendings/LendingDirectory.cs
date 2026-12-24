@@ -158,7 +158,8 @@ internal sealed class LendingDirectory(
             r.ClosedAtUtc is null && LendingDue.IsOverdue(r.LendingStatus, r.PeriodType, r.Expected, today),
             r.ClosedAtUtc is null && LendingDue.IsDueSoon(r.LendingStatus, r.PeriodType, r.Expected, today, due),
             r.ClosedAtUtc is null && LendingDue.IsOpenFollowUp(r.LendingStatus, r.PeriodType, r.LentOn, today, due),
-            Late(r), manager && (warehouseContext.CanOperateAllWarehouses || warehouseContext.KeptWarehouseIds.Contains(r.WarehouseId)), r.FamilyId, r.NeedId))], total);
+            Late(r), manager && (warehouseContext.CanOperateAllWarehouses || warehouseContext.KeptWarehouseIds.Contains(r.WarehouseId)), r.FamilyId, r.NeedId,
+            r.PurposeIsSensitive))], total);
     }
 #pragma warning restore AMS0002
 

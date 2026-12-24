@@ -15,7 +15,7 @@
 //      issue is submitted the line is confirmed and the order completes
 //   7  the family file's aid: one row per payment with its delivery; the goods' stock issue, and a return of it, are not a second
 //      row; who may not read sponsorships sees them, unless the sponsorship need is a hidden medical one: then nobody without
-//      health sees the payment or the goods
+//      health sees the payment or the goods; goods amended to another family are its distribution, for who holds health only
 import { pathToFileURL } from 'node:url';
 import { adminToken, api, eq, fail, familyBody, familyHead, log, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
 import { createAccount, expectError, financeFixture, grantPermission, postSpnPayment } from './finlib.mjs';
@@ -271,6 +271,21 @@ export default async function spn3(f) {
     eq((await aid(goods.family, store)).length, 0, 'a hidden need: its issue and return are absent');
     eq((await aid(goods.family, sponsors)).length, 0, 'and so is its payment, for who reads sponsorships');
     eq((await aid(goods.family, admin)).map((r) => `${r.said} ${r.id}`).join(), `Sponsorship Delivered ${goods.line}`, 'with health the payment is there');
+
+    // The issue cancelled (its return first), amended and re-addressed: the payment is not on the second family, so the goods are its
+    // distribution; whether the need is a health one can't be told there, so who has no health sees nothing.
+    await api('POST', `/api/inventory/stock-issues/${back.id}/cancel`, admin, { reason: 'KPROOF' });
+    await api('POST', `/api/inventory/stock-issues/${goods.issue}/cancel`, admin, { reason: 'KPROOF' });
+    const moved = await api('POST', `/api/inventory/stock-issues/${goods.issue}/amend`, admin, {}, [201]);
+    const famD = await family(4);
+    await api('PUT', `/api/inventory/stock-issues/${moved.id}`, admin, {
+      postingDate: today, sourceWarehouseId: sql1(`select "SourceWarehouseId" from inv."StockDocuments" where "Id"='${moved.id}'`), targetWarehouseId: null,
+      receiptKind: null, supplierId: null, issueTo: 'Family', familyId: famD, beneficiaryId: null, purchaseOrderId: null, reason: null,
+      referenceNumber: null, notes: `KPROOF ${tag}` }, [204]);
+    await api('POST', `/api/inventory/stock-issues/${moved.id}/submit`, admin, {});
+    eq((await aid(famD, admin)).map((r) => `${r.said} ${r.id}`).join(), `Distribution Submitted ${moved.id}`, 'amended to another family: its distribution, for the admin who reads sponsorships');
+    eq(`${(await aid(famD, store)).length} ${(await aid(famD, sponsors)).length}`, '0 0', 'and absent without health, with or without sponsorships');
+    eq((await aid(goods.family, admin)).map((r) => `${r.said} ${r.id}`).join(), `Sponsorship Delivered ${goods.line}`, 'the first family keeps its one row, the payment');
   });
 
   return s.results;

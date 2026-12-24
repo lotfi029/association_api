@@ -97,7 +97,8 @@
 //      short, the expenses stay open
 //  74  the families list: the need each family waits for, per caller; the last aid = the tables; the follow-up filter = its count
 //  75  GET /families/{id}/aid: needs, distributions and lendings in one list, newest first; one gift is one row; a medical need
-//      and every document of it (an amended issue and a lending too) stay hidden without Members.Health; a merged-in family's
+//      and every document of it (an amended issue and a lending too, also an old lending with no need) stay hidden without
+//      Members.Health; a merged-in family's
 //      aid is listed; a cancelled return is not; paging, 403, 404 (sponsorships: spn3 7)
 //  71  the work list: each need's turn (Now, Step, Other, Done) per caller, the tabs, their counts and the rows agree
 //  70  «/preview» on the four presses: the plan equals what the press then makes, writes nothing, counts stock and money across
@@ -2144,6 +2145,24 @@ export default async function nwf(f) {
     eq(say(await aid(device.id)), `Lending:${deviceUnit.id}:Open`, 'and still one once the need is completed');
     eq(`${(await aid(device.id, store)).length} ${await total(device.id, store)}`, '0 0', 'without health: no row, no count');
     ok(!JSON.stringify(await api('GET', `/api/families/${device.id}/lendings`, store)).includes(breath.id), 'the lendings tab does not send the need');
+
+    // A lending from before needs had their own documents: no need id, only the migration's flag says its purpose is health data.
+    // Historical, so it needs no signed pledge.
+    await registerUnits(lendable, 1);
+    const past = await makeFamily('إعارة قديمة');
+    const pastUnit = sql1(`select "Id" from inv."LendableUnits" where "ItemId"='${lendable}' and "WarehouseId"='${f.ids.main}' and "Status"=1 order by "UnitNumber" limit 1`);
+    const pastLoan = await api('POST', '/api/inventory/lendings', admin, {
+      familyId: past.id, beneficiaryId: null, warehouseId: f.ids.main, purpose: 'KPROOF-NWF إعارة قديمة', periodType: 'Open', lentOn: null, expectedReturnDate: null,
+      receiverName: 'KPROOF-NWF مستلم', receiverNationalId: null, receiverPhone: null, isHistorical: true, notes: null, unitIds: [pastUnit],
+    }, [201]);
+    await api('PUT', `/api/inventory/lendings/${pastLoan.id}/handover`, admin, { lentOn: null }, [204]);
+    const pastRow = `Lending:${(await lendingDetail(pastLoan.id)).items[0].id}:Open`;
+    eq(say(await aid(past.id, store)), pastRow, 'an old lending with an ordinary purpose shows without health');
+    sql(`update inv."Lendings" set "PurposeIsSensitive"=true where "Id"='${pastLoan.id}'`);
+    eq(sql1(`select "PurposeIsSensitive" and "NeedId" is null from inv."Lendings" where "Id"='${pastLoan.id}'`), 't', 'flagged, and no need on it');
+    eq(`${(await aid(past.id, store)).length} ${await total(past.id, store)}`, '0 0', 'flagged as health data: absent without health, and not counted');
+    eq(say(await aid(past.id)), pastRow, 'and present with it');
+    ok(!('purposeIsSensitive' in (await api('GET', `/api/families/${past.id}/lendings`, store))[0]), 'the lendings tab does not send the flag');
 
     // A family merged into another: its finished records stay on it, and the other family's file lists them.
     const [into, gone] = [await makeFamily('المدموج فيها'), await makeFamily('المدموجة')];
