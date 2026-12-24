@@ -67,6 +67,14 @@ internal sealed class FamilyEndpoints : IEndpoint
             return result.Match(id => Results.Created($"/api/families/{id}", new { id }), r => r.ToProblem());
         }).RequirePermission(BeneficiariesPermissions.Beneficiaries.Create);
 
+        families.MapGet("/{id:guid}/aid", async (
+            Guid id, IQueryHandler<GetFamilyAidQuery, IReadOnlyList<FamilyAidItem>> handler, HttpContext http, CancellationToken ct,
+            int? page = null, int? pageSize = null) =>
+        {
+            Result<IReadOnlyList<FamilyAidItem>> result = await handler.HandleAsync(new GetFamilyAidQuery(id, page, pageSize), ct);
+            return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
+        }).RequirePermission(BeneficiariesPermissions.Beneficiaries.View);
+
         families.MapPut("/{id:guid}", async (
             Guid id, FamilyInput f, ICommandHandler<UpdateFamilyCommand> handler, CancellationToken ct) =>
         {
