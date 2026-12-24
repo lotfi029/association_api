@@ -1,6 +1,7 @@
 using Inventory.Contracts;
 using Inventory.Domain.Documents;
 using Inventory.Domain.Enums;
+using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Inventory.Infrastructure;
@@ -8,7 +9,7 @@ namespace Inventory.Infrastructure;
 /// <summary>KS-A2 (P14): <see cref="IPurchaseOrderDirectory"/> - number and status by id, for the kitchen's
 /// order DTOs. <b>AMS0002-exempt, per-method</b>: the ids come from material requests / lines the Kitchen caller has
 /// already read through its own kitchen scope; only number/status leave this method.</summary>
-internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseOrderDirectory
+internal sealed class PurchaseOrderDirectory(InventoryDbContext db, IKitchenWarehouseReader kitchenWarehouses) : IPurchaseOrderDirectory
 {
 #pragma warning disable AMS0002 // ids from kitchen-scoped material requests; number/status only - see class doc comment
     public async Task<IReadOnlyList<PurchaseOrderRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default)
@@ -52,13 +53,14 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db) : IPurchaseO
             .Select(g => new PurchaseOrderItemTotal(g.Key.PurchaseOrderId, g.Key.ProductId, g.Sum(r => r.Ordered), g.Sum(r => r.Received)))];
     }
 
-    /// <summary>KH: the open POs of production - into the kitchen store or raised by a production line - one query. Org-wide
-    /// by design: number, status and dates only.</summary>
+    /// <summary>KH: the open POs of production - into a warehouse of «مخازن المطبخ» (or the old kitchen store) or raised by a
+    /// production line. The warehouse rule is the one behind the order's <c>ToKitchen</c>. Org-wide by design: number, status and dates only.</summary>
     public async Task<IReadOnlyList<PurchaseOrderRef>> ListOpenForKitchenAsync(CancellationToken ct = default)
     {
-        Guid[] storeIds = await db.Warehouses.AsNoTracking().Where(w => w.IsKitchenStore).Select(w => w.Id).ToArrayAsync(ct);
+        IReadOnlyList<Guid> kitchenIds = await kitchenWarehouses.GetIdsAsync(ct);
         var orders = await db.PurchaseOrders.AsNoTracking()
-            .Where(p => (storeIds.Contains(p.WarehouseId) || p.ExternalRefType != null && p.ExternalRefType.StartsWith("Kitchen"))
+            .Where(p => (kitchenIds.Contains(p.WarehouseId) || db.Warehouses.Any(w => w.Id == p.WarehouseId && w.IsKitchenStore)
+                    || p.ExternalRefType != null && p.ExternalRefType.StartsWith("Kitchen"))
                 && (p.Status == PurchaseOrderStatus.Draft || p.Status == PurchaseOrderStatus.InProgress
                     || p.Status == PurchaseOrderStatus.PartiallyReceived))
             .OrderBy(p => p.Number).ThenBy(p => p.Id)

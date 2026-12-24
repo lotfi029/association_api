@@ -10,7 +10,7 @@ public interface IPurchaseOrderDirectory
     Task<IReadOnlyList<PurchaseOrderItemTotal>> GetItemTotalsAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 
     /// <summary>KH / production without kitchens: the open purchase orders (<see cref="PurchaseOrderStatuses.Open"/>) of
-    /// production - into the kitchen store, or raised by a production line (<c>ExternalRefType</c> starting "Kitchen") -
+    /// production - into a warehouse of «مخازن المطبخ», or raised by a production line (<c>ExternalRefType</c> starting "Kitchen") -
     /// whoever made them.</summary>
     Task<IReadOnlyList<PurchaseOrderRef>> ListOpenForKitchenAsync(CancellationToken ct = default);
 }
