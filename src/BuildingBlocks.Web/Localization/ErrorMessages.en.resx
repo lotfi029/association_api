@@ -3465,4 +3465,13 @@
   <data name="PurchaseOrder.LineHasNeeds" xml:space="preserve">
     <value>This line was made for family needs; change its quantity instead of removing it.</value>
   </data>
+  <data name="Preference.UnknownKey" xml:space="preserve">
+    <value>This preference is not known. Use menuPins, createPins or reportPins.</value>
+  </data>
+  <data name="Preference.TooManyIds" xml:space="preserve">
+    <value>A list can hold at most 50 pinned items.</value>
+  </data>
+  <data name="Preference.InvalidId" xml:space="preserve">
+    <value>A pinned item's id must be 1 to 64 characters.</value>
+  </data>
 </root>

@@ -3,6 +3,7 @@ using BuildingBlocks.Outbox;
 using Hr.Domain;
 using Hr.Domain.Identity;
 using Hr.Domain.Organization;
+using Hr.Domain.Preferences;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -35,6 +36,7 @@ internal sealed class HrDbContext(DbContextOptions<HrDbContext> options)
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<OrganizationProfile> OrganizationProfiles => Set<OrganizationProfile>();
     public DbSet<OrganizationLogo> OrganizationLogos => Set<OrganizationLogo>();
+    public DbSet<EmployeePreferences> EmployeePreferences => Set<EmployeePreferences>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
