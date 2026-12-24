@@ -100,6 +100,8 @@
 //      and every document of it (an amended issue and a lending too, also an old lending with no need) stay hidden without
 //      Members.Health; a merged-in family's
 //      aid is listed; a cancelled return is not; paging, 403, 404 (sponsorships: spn3 7)
+//  76  the family's lending routes without Members.Health: a device lent for a medical need is absent from the lists and their totals,
+//      the summary, events, counts, pledges, CSV and statement, also when only its need says it is health data; an ordinary one stays
 //  71  the work list: each need's turn (Now, Step, Other, Done) per caller, the tabs, their counts and the rows agree
 //  70  «/preview» on the four presses: the plan equals what the press then makes, writes nothing, counts stock and money across
 //      its own documents, gives each refusal's reason; a chosen warehouse or account is used, a bad or forbidden one refused
@@ -2162,7 +2164,7 @@ export default async function nwf(f) {
     eq(sql1(`select "PurposeIsSensitive" and "NeedId" is null from inv."Lendings" where "Id"='${pastLoan.id}'`), 't', 'flagged, and no need on it');
     eq(`${(await aid(past.id, store)).length} ${await total(past.id, store)}`, '0 0', 'flagged as health data: absent without health, and not counted');
     eq(say(await aid(past.id)), pastRow, 'and present with it');
-    ok(!('purposeIsSensitive' in (await api('GET', `/api/families/${past.id}/lendings`, store))[0]), 'the lendings tab does not send the flag');
+    eq((await api('GET', `/api/families/${past.id}/lendings`, store)).length, 0, 'the lendings tab leaves it out too');
 
     // A family merged into another: its finished records stay on it, and the other family's file lists them.
     const [into, gone] = [await makeFamily('المدموج فيها'), await makeFamily('المدموجة')];
@@ -2180,6 +2182,140 @@ export default async function nwf(f) {
 
     await expectError('GET', `/api/families/${sql1('select gen_random_uuid()')}/aid`, admin, undefined, 404, 'Beneficiary.NotFound');
     await expectError('GET', `/api/families/${fam.id}/aid`, await caller('nwfaidnone', []), undefined, 403, null);
+  });
+
+  await s.proof('76', 'the family\'s lending routes without Members.Health: a device lent for a medical need is nowhere, an ordinary one everywhere', async () => {
+    const name = `KPROOF-NWF عهد صحية ${tag}`; // makeFamily's name: finds this family alone in the families list
+    const fam = await makeFamily('عهد صحية');
+    const secretName = `KPROOF-NWF76 جهاز تنفس ${tag}`;
+    const secret = (await api('POST', '/api/inventory/items', admin, {
+      code: null, nameAr: secretName, itemGroupId: f.ids.category, stockUomId: piece, isTemplate: false, attributeIds: null, description: null,
+    })).id;
+    await api('PUT', `/api/inventory/items/${secret}/lendable`, admin, { isLendable: true, defaultLoanDays: 30 }, [204]);
+    await registerUnits(secret, 1);
+    await registerUnits(lendable, 1);
+
+    // An ordinary device, lent to the head without a need (a need for a person is a medical one).
+    const plainUnit = sql1(`select "Id" from inv."LendableUnits" where "ItemId"='${lendable}' and "WarehouseId"='${f.ids.main}' and "Status"=1 order by "UnitNumber" limit 1`);
+    const plain = (await api('POST', '/api/inventory/lendings', admin, {
+      familyId: fam.id, beneficiaryId: fam.head.id, warehouseId: f.ids.main, purpose: 'KPROOF-NWF عهدة عادية', periodType: 'Open', lentOn: null, expectedReturnDate: null,
+      receiverName: 'KPROOF-NWF مستلم', receiverNationalId: null, receiverPhone: null, isHistorical: true, notes: null, unitIds: [plainUnit],
+    }, [201])).id;
+    await api('PUT', `/api/inventory/lendings/${plain}/handover`, admin, { lentOn: null }, [204]);
+
+    // Two loans of the medical device: the first came back, the second is still out.
+    const lendSecret = async (label) => {
+      const need = await create(fam.id, { beneficiaryId: fam.head.id, categoryId: leaf.medical, itemId: secret, quantity: 1 });
+      const lending = (await press('lend', [need.id])).made[0].id;
+      await becomes(need.id, 2, label);
+      return { need: need.id, lending };
+    };
+    const first = await lendSecret('the medical device lent');
+    await returnItems(first.lending, (await lendingDetail(first.lending)).items);
+    await becomes(first.need, 5, 'the medical device back');
+    const second = await lendSecret('the medical device lent again');
+
+    const upload = async (lending) => {
+      const form = new FormData();
+      const png = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
+      form.append('file', new Blob([png], { type: 'image/png' }), 'kproof-pledge.png');
+      const r = await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}/api/inventory/lendings/${lending}/attachments?kind=Pledge`, { method: 'POST', headers: { Authorization: `Bearer ${admin}` }, body: form });
+      eq(r.status, 200, 'a signed pledge uploaded');
+    };
+    await upload(plain);
+    await upload(second.lending);
+
+    const numberOf = (lending) => sql1(`select "Number" from inv."Lendings" where "Id"='${lending}'`);
+    const plainNumber = numberOf(plain);
+    const secretNumber = numberOf(second.lending);
+    const returnNumber = sql1(`select "Number" from inv."LendingReturns" where "LendingId"='${first.lending}'`);
+    const secretUnit = sql1(`select "UnitNumber" from inv."LendableUnits" where "ItemId"='${secret}'`);
+    const secrets = () => [secretName, secretUnit, secretNumber, numberOf(first.lending), returnNumber, first.need, second.need, first.lending, second.lending,
+      ...sql(`select "Number" from inv."RetirementRequests" where "SourceReturnId" in (select "Id" from inv."LendingReturns" where "LendingId" in ('${first.lending}', '${second.lending}'))`).split('\n').map((x) => x.trim()).filter(Boolean)];
+    const names = (text, label) => { const found = secrets().filter((x) => text.includes(x)); ok(found.length === 0, `without health, ${label} names nothing of it (${found.join('، ') || 'nothing'})`); };
+
+    const reader = await caller('nwflendread', ['Inventory.Beneficiaries.View', 'Inventory.Beneficiaries.Export']);
+    const get = async (token, path) => {
+      const r = await download(token, `/api/families/${fam.id}${path}`);
+      eq(r.status, 200, `GET ${path || 'the family'}`);
+      return r;
+    };
+    const json = async (token, path) => { const r = await get(token, path); return { data: JSON.parse(r.body.toString('utf8')), total: r.headers.get('x-total-count') }; };
+    // Every route's figures on one line, and what the routes say as text.
+    const look = async (token) => {
+      const all = await json(token, '/lendings');
+      const page = await json(token, '/lendings?page=0&pageSize=1');
+      const member = await json(token, `/beneficiaries/${fam.head.id}/lendings`);
+      const sum = (await json(token, '/lendings/summary')).data;
+      const events = await json(token, '/lendings/events');
+      const eventPage = await json(token, '/lendings/events?page=0&pageSize=1');
+      const members = (await json(token, '/lendings/member-counts')).data;
+      const pledges = (await json(token, '/lendings/attachments')).data;
+      const head = (await json(token, '')).data;
+      return {
+        figures: `list ${all.data.length}/${all.total} page ${page.data.length}/${page.total} member ${member.data.length}/${member.total} `
+          + `summary ${sum.openUnits} open ${sum.returnedOnTime + sum.returnedLate} back ${sum.totalUnitsEverLent} ever events ${events.data.length}/${events.total} page ${eventPage.data.length}/${eventPage.total} `
+          + `head ${members[fam.head.id] ?? 0} family ${head.openLendingUnits} pledges ${pledges.length}`,
+        text: JSON.stringify([all.data, member.data, events.data, pledges]),
+        pledges,
+      };
+    };
+    const csv = async (token) => (await get(token, '/lendings/export.csv')).body.toString('utf8');
+    const statement = async (token, file) => {
+      writeFileSync(`${OUT}/${file}`, (await get(token, '/lendings/statement')).body);
+      return pdfText(`${OUT}/${file}`);
+    };
+
+    const full = await look(admin);
+    eq(full.figures, 'list 3/3 page 1/3 member 3/3 summary 2 open 1 back 3 ever events 4/4 page 1/4 head 2 family 2 pledges 2', 'with health: the ordinary device and both loans of the medical one');
+    ok([secretName, secretUnit, secretNumber, returnNumber].every((x) => full.text.includes(x)), 'with health: named');
+    const fullCsv = await csv(admin);
+    ok([secretName, secretNumber, returnNumber, plainNumber].every((x) => fullCsv.includes(x)), 'with health: the CSV has them all');
+    const fullPdf = await statement(admin, 'lendings-admin.pdf');
+    ok([secretNumber, plainNumber].every((x) => fullPdf.includes(x)), 'with health: the statement has them all');
+    const secretPledge = full.pledges.find((x) => x.lendingId === second.lending).attachmentId;
+    const plainPledge = full.pledges.find((x) => x.lendingId === plain).attachmentId;
+    await get(admin, `/lendings/attachments/${secretPledge}`);
+
+    const hidden = async (label) => {
+      const seen = await look(reader);
+      eq(seen.figures, 'list 1/1 page 1/1 member 1/1 summary 1 open 0 back 1 ever events 1/1 page 1/1 head 1 family 1 pledges 1', `without health, ${label}: the ordinary device only, in every count`);
+      ok(seen.text.includes(plainNumber), `without health, ${label}: the ordinary device is named`);
+      names(seen.text, `${label}: the tabs`);
+      const text = await csv(reader);
+      ok(text.includes(plainNumber), `without health, ${label}: the CSV has the ordinary device`);
+      names(text, `${label}: the CSV`);
+      const pdf = await statement(reader, 'lendings-nohealth.pdf');
+      ok(pdf.includes(plainNumber), `without health, ${label}: the statement has the ordinary device`);
+      names(pdf, `${label}: the statement`);
+      await get(reader, `/lendings/attachments/${plainPledge}`);
+      await expectError('GET', `/api/families/${fam.id}/lendings/attachments/${secretPledge}`, reader, undefined, 404, 'Beneficiary.NotFound');
+    };
+    await hidden('just lent');
+
+    // The stored flag says no while the need is a health need (its category became sensitive after the loan): the need decides.
+    sql(`update inv."Lendings" set "PurposeIsSensitive"=false where "Id" in ('${first.lending}', '${second.lending}')`);
+    eq(sql1(`select count(*) from inv."Lendings" where "Id" in ('${first.lending}', '${second.lending}') and not "PurposeIsSensitive" and "NeedId" is not null`), '2', 'both loans: not flagged, only their needs say so');
+    await hidden('not flagged');
+    eq((await look(admin)).figures, full.figures, 'with health nothing changed');
+
+    // Sent to retirement: a return's event and its retirement request's event each lead to their lending.
+    const retire = async (lending) => api('POST', `/api/inventory/lendings/${lending}/returns`, admin, {
+      returnedOn: sql1(`select (now() at time zone 'Africa/Cairo')::date`), returnedByName: 'KPROOF-NWF مستلم', warehouseId: f.ids.main, notes: null,
+      lines: (await lendingDetail(lending)).items.map((i) => ({ lendingItemId: i.id, conditionIn: 'Good', outcome: 'ToRetirement', note: null })),
+    }, [201]);
+    await retire(plain);
+    // The medical device is now the family's only one: the families list's filter and count agree with the file.
+    const holds = async (token) => (await api('GET', `/api/families?lending=has&searchText=${encodeURIComponent(name)}`, token)).some((x) => x.id === fam.id);
+    const facet = async (token) => (await api('GET', `/api/families/facets?searchText=${encodeURIComponent(name)}`, token)).facets.lending.has ?? 0;
+    eq(`${await holds(admin)} ${await facet(admin)}`, 'true 1', 'with health: the family holds a device');
+    eq(`${await holds(reader)} ${await facet(reader)}`, 'false 0', 'without health: it holds none');
+    await retire(second.lending);
+    const types = async (token) => { const r = await json(token, '/lendings/events'); return { said: `${r.data.map((x) => x.documentType).sort().join()} ${r.total}`, text: JSON.stringify(r.data) }; };
+    const seen = await types(reader);
+    eq(seen.said, 'Lending,LendingReturn,RetirementRequest 3', 'without health: the ordinary device\'s handover, return and retirement request');
+    names(seen.text, 'the events');
+    eq((await types(admin)).said, 'Lending,Lending,Lending,LendingReturn,LendingReturn,LendingReturn,RetirementRequest,RetirementRequest 8', 'with health: every event');
   });
   return s.results;
 }

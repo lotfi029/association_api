@@ -5,8 +5,9 @@ namespace Inventory.Infrastructure.Lendings;
 
 /// <summary>
 /// LR-FIX-1 (D15, FC F4): a lending whose purpose is health data shows its free-text purpose only to a caller holding
-/// <c>Inventory.Beneficiaries.Members.Health</c>; anyone else reads «غرض محجوب (بيانات صحية)». The one place every purpose
-/// read (the lendings list and detail, the pledge PDF, the household tabs, CSV and statement) asks. NWF: the flag is stored on
+/// <c>Inventory.Beneficiaries.Members.Health</c>; anyone else reads «غرض محجوب (بيانات صحية)». That is for the Inventory lending
+/// pages (the list, the detail, the pledge PDF): the storekeeper must see the device to manage it. The household reads
+/// (<see cref="LendingDirectory"/>: the tabs, counts, CSV and statement) leave the whole lending out instead. NWF: the flag is stored on
 /// the lending (<c>PurposeIsSensitive</c>, set by the migration from the old sensitive need lines), not looked up.
 /// </summary>
 internal static class LendingPurpose

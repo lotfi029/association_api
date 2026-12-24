@@ -28,7 +28,8 @@ internal sealed class Lending : Entity, IAuditable
     public Guid? NeedId { get; private set; }
 
     /// <summary>NWF: the purpose is health data (the lending pointed at a sensitive need line before NWF). Set by the migration
-    /// only; <c>LendingPurpose</c> hides the purpose (and the pledge) without Members.Health (LR-FIX-1/2, D15).</summary>
+    /// and by <see cref="ForNeed"/>; <c>LendingPurpose</c> hides the purpose (and the pledge) without Members.Health (LR-FIX-1/2, D15),
+    /// and the family's own pages leave the whole lending out.</summary>
     public bool PurposeIsSensitive { get; private set; }
     public Guid WarehouseId { get; private set; }
     public string Purpose { get; private set; } = null!;
@@ -114,7 +115,7 @@ internal sealed class Lending : Entity, IAuditable
     }
 
     /// <summary>NWF (D23): a lending made by the «تنفيذ» press for one need - the same rules as <see cref="Create"/>.
-    /// <paramref name="purposeIsSensitive"/>: the need is health data, so the purpose and pledge are hidden (D15).</summary>
+    /// <paramref name="purposeIsSensitive"/>: the need is health data, see <see cref="PurposeIsSensitive"/>.</summary>
     public static Result<Lending> ForNeed(
         Guid needId, bool purposeIsSensitive, string number, Guid familyId, Guid? beneficiaryId, Guid warehouseId, string purpose,
         LendingPeriodType periodType, DateOnly lentOn, DateOnly? expectedReturnDate, string receiverName,
