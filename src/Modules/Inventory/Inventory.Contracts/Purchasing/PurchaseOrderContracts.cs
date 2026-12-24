@@ -14,7 +14,7 @@ public sealed record PurchaseOrderSummary(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? FundId, Guid? SupplierId, string? SupplierNameAr,
     string Source, string Status, int LineCount, decimal OrderedQuantity, decimal ReceivedQuantity, DateTime CreatedAtUtc, bool ToKitchen = false);
 
-/// <summary>A production purchase carries <see cref="KitchenLineId"/> (the first line it serves); <see cref="FundId"/> pays (D8).</summary>
+/// <summary>A production purchase carries <see cref="KitchenLineId"/> (null when it serves several lines); <see cref="FundId"/> pays (D8).</summary>
 public sealed record PurchaseOrderDetail(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? FundId, Guid? SupplierId, string? SupplierNameAr,
     string Source, string Status, string? Notes, string? CancelReason, DateTime CreatedAtUtc, DateTime? SentAtUtc,

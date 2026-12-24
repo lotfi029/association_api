@@ -13,8 +13,8 @@ namespace Inventory.Infrastructure.IntegrationEvents;
 
 /// <summary>
 /// KV2-K6 (V3, BRD SU-4): the kitchen asked to buy what a production line is missing - a Draft PO into the chosen destination (the kitchen store or a warehouse, D8) with
-/// the id the kitchen pre-assigned, <c>Source = KitchenLine</c>, <c>ExternalRef*</c> = the line, the requested delivery date
-/// and the estimate per line (the kitchen's V3 rate). Sending it is the approval (Inventory's normal PO flow).
+/// the id the kitchen pre-assigned, <c>Source = KitchenLine</c>, <c>ExternalRef*</c> = the line (no id or number when the order serves several
+/// lines: their material requests carry the order's id), the requested delivery date and the estimate per line (the kitchen's V3 rate). Sending it is the approval (Inventory's normal PO flow).
 /// <para>Idempotent: an existing PO with the event's id is a no-op (the inbox dedupes too). Never throws for a business
 /// reason (the outbox would retry forever): an item that is gone is left out; nothing at all → no PO. REVIEW-2026-12 (H2): every
 /// line left out goes back to the kitchen as <see cref="KitchenPurchaseLinesNotOrdered"/>, so it stops waiting on it.
@@ -27,8 +27,11 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, Tim
 #pragma warning disable AMS0002 // system inbox reaction (see the class doc)
     public async Task HandleAsync(KitchenPurchaseRequested @event, CancellationToken ct)
     {
-        if (@event.ProductionLineId is null && @event.ProductionRequestId is null)
+        // Only the retired senders (meal check, plan release, extras) name neither a line nor a request. An order for several lines
+        // names none either, but its source is KitchenLine: dropping it would leave those lines waiting for an order nobody made.
+        if (@event.ProductionLineId is null && @event.ProductionRequestId is null && @event.Source != nameof(PurchaseOrderSource.KitchenLine))
         {
+            logger.LogWarning("Kitchen purchase {PurchaseOrderId}: no order made, its source {Source} is retired", @event.PurchaseOrderId, @event.Source);
             return;
         }
 
