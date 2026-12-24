@@ -18,7 +18,8 @@ public static class FamilyAidKinds
 /// <see cref="State"/> by kind: the need's status; <c>Pending</c> | <c>Delivered</c> | <c>NotReceived</c>; <c>Submitted</c> |
 /// <c>Cancelled</c> | <c>Returned</c>; <c>Open</c> | <c>Overdue</c> | <c>Closed</c> (then <see cref="OutcomeAr"/> says how).
 /// <see cref="Need"/> is the whole need, for its live state. <see cref="DueDate"/> is the period a sponsorship payment is for.
-/// <see cref="WarehouseId"/> is a stock issue's, whose page opens only inside the reader's scope. No amount of any kind but the need's own.
+/// <see cref="WarehouseId"/> is a stock issue's or a lending's, whose page opens only inside the reader's scope. No amount of any kind but the
+/// need's own.
 /// </summary>
 public sealed record FamilyAidItem(
     string Kind, Guid Id, Guid OpenId, string Number, string TitleAr, DateOnly On, string State, string? OutcomeAr = null,
