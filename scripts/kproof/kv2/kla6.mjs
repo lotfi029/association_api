@@ -3,7 +3,7 @@
 // Every stock and permission figure is read back from psql, never from the API's own echo.
 import { EXPECTED_CATALOG, suite } from '../proofs/lib.mjs';
 import { roleOnlyUser } from '../inv3/inv3lib.mjs';
-import { userToken } from '../proofs/lib.mjs';
+import { request, userToken, waitFor } from '../proofs/lib.mjs';
 import { addDays, api, eq, ok, sql1, v3 } from './kv2lib.mjs';
 import { pnkWorld } from './pnk.mjs';
 
@@ -83,6 +83,46 @@ export default async function kla6(admin) {
       eq(sql1(`select count(*) from inv."StockBalances" where "WarehouseId"='${st}' and "ActualQty" <> 0`), '0', 'no stock left in it');
       eq(sql1(`select count(*) from inv."PurchaseOrders" where "WarehouseId"='${st}' and "Status" in (1,2,3,7)`), '0', 'no open PO left on it');
     }
+  });
+
+  await s.proof('KLA6.7', 'an order for a listed warehouse says toKitchen (list and detail); KitchenManager starts it, the Cook receives it; another warehouse\'s order says no', async () => {
+    const outside = await w.warehouse(`KPROOF KLA6 رئيسي ${w.t}`);
+    const km = await userToken(admin, await roleOnlyUser(admin, 'KitchenManager', 'kitchenmanager'));
+    const cook = await userToken(admin, await roleOnlyUser(admin, 'Cook', 'cook'));
+    const order = async (token, warehouseId) => {
+      const { id } = await api('POST', '/api/inventory/purchase-orders', token, { warehouseId, supplierId: null, notes: 'KPROOF KLA6.7' });
+      await api('POST', `/api/inventory/purchase-orders/${id}/lines`, token, { productId: i.rice, quantity: 4, uomId: null, notes: null });
+      return id;
+    };
+    const mine = await order(km, w.main);
+    const other = await order(admin, outside);
+    eq(sql1(`select "IsKitchenStore"::text from inv."Warehouses" where "Id"='${w.main}'`), 'false', 'a listed warehouse is an ordinary one');
+    const listed = await api('GET', '/api/inventory/purchase-orders?kind=All', admin);
+    eq(listed.find((x) => x.id === mine).toKitchen, true, 'list: the kitchen warehouse');
+    eq(listed.find((x) => x.id === other).toKitchen, false, 'list: the other warehouse');
+    eq((await api('GET', `/api/inventory/purchase-orders/${other}`, admin)).toKitchen, false, 'detail: the other warehouse');
+    eq((await api('GET', `/api/inventory/purchase-orders/${mine}`, km)).toKitchen, true, 'detail, KitchenManager');
+    await api('PUT', `/api/inventory/purchase-orders/${mine}/send`, cook, {}, [403]); // the Cook starts only what the kitchen raised
+    await api('PUT', `/api/inventory/purchase-orders/${mine}/send`, km, {});
+    const d = await api('GET', `/api/inventory/purchase-orders/${mine}`, cook);
+    eq(d.toKitchen, true, 'detail, Cook');
+    eq(d.status, 'InProgress', 'started');
+    const before = Number(sql1(`select "ActualQty" from inv."StockBalances" where "ItemId"='${i.rice}' and "WarehouseId"='${w.main}'`));
+    await api('POST', `/api/kitchen/purchase-orders/${mine}/receive`, cook, { lines: [{ purchaseOrderLineId: d.lines[0].id, qty: 4, rate: 30, updatePrice: false }], notes: null });
+    eq(Number(sql1(`select "ActualQty" from inv."StockBalances" where "ItemId"='${i.rice}' and "WarehouseId"='${w.main}'`)), before + 4, 'the stock arrived');
+    eq((await api('GET', `/api/inventory/purchase-orders/${mine}`, km)).status, 'Received', 'received');
+    // A Draft the kitchen raised from a line: the Cook starts it.
+    const line = lineId(await newLine(admin, m.riceChicken.id, 2000, { fundId: w.general, warehouseId: w.main }));
+    await api('POST', `/api/kitchen/production-lines/${line}/activate`, admin, {});
+    const raised = await api('POST', `/api/kitchen/production-lines/${line}/purchase-order`, cook, {});
+    const po = await waitFor(async () => { // the outbox creates the order
+      const r = await request('GET', `/api/inventory/purchase-orders/${raised.purchaseOrderId}`, { token: cook });
+      return r.status === 200 ? r.data : null;
+    }, 'the order raised from the line', 30000);
+    eq(po.kitchenRaised, true, 'raised by the kitchen');
+    eq(po.status, 'Draft', 'waits to be started');
+    await api('PUT', `/api/inventory/purchase-orders/${po.id}/send`, cook, {});
+    eq((await api('GET', `/api/inventory/purchase-orders/${po.id}`, cook)).status, 'InProgress', 'the Cook started it');
   });
   return s.results;
 }

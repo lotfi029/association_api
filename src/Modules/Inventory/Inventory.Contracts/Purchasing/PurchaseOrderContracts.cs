@@ -9,7 +9,7 @@ public sealed record PurchaseOrderLineDetail(
     Guid? UomId = null, decimal? ConversionFactor = null);
 
 /// <summary>D8: <see cref="FundId"/> pays for the order's receipts (the destination's fund when null);
-/// <see cref="ToKitchen"/> = delivered to the kitchen store.</summary>
+/// <see cref="ToKitchen"/> = delivered to a kitchen warehouse («مخازن المطبخ») or the retired kitchen store.</summary>
 public sealed record PurchaseOrderSummary(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? FundId, Guid? SupplierId, string? SupplierNameAr,
     string Source, string Status, int LineCount, decimal OrderedQuantity, decimal ReceivedQuantity, DateTime CreatedAtUtc, bool ToKitchen = false);
