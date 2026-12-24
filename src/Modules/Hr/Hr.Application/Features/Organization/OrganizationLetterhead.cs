@@ -27,12 +27,13 @@ internal sealed class GetOrganizationLetterheadHandler(HrDbContext db, IConfigur
             var d = OrganizationBranding.From(configuration);
             return new OrganizationLetterhead(
                 d.NameAr, d.NameLatin, d.MinistryAr, d.MinistryLatin, d.RegistrationNo, d.RegistrationYear, d.Address, d.Phone,
-                false, null, false, null);
+                false, null, false, null, null, null);
         }
 
         return new OrganizationLetterhead(
             p.NameAr, p.NameLatin, p.MinistryAr, p.MinistryLatin, p.RegistrationNo, p.RegistrationYear, p.Address, p.Phone,
-            p.LogoId is not null, p.LogoId, true, p.UpdatedAtUtc ?? p.CreatedAtUtc);
+            p.LogoId is not null, p.LogoId, true, p.UpdatedAtUtc ?? p.CreatedAtUtc,
+            p.SignInLine1, p.SignInLine2);
     }
 }
 

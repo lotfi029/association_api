@@ -146,7 +146,10 @@ internal sealed record PasswordPolicy(
     {
         if (password.Length < MinLength)
         {
-            return Error.BadRequest("Auth.PasswordTooShort", $"Password must be at least {MinLength} characters.");
+            return Error.BadRequest("Auth.PasswordTooShort", "Password must be at least {0} characters.") with
+            {
+                Args = [MinLength.ToString(CultureInfo.InvariantCulture)],
+            };
         }
 
         if (RequireUppercase && !password.Any(char.IsUpper))

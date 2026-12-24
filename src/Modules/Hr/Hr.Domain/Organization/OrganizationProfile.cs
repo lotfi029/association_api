@@ -11,6 +11,8 @@ namespace Hr.Domain.Organization;
 /// <para>The English fields are <c>*Latin</c>, never <c>*En</c> (the English-name gate): they are the owner's letterhead text.</para></summary>
 internal sealed class OrganizationProfile : Entity, IAuditable
 {
+    public const int MaxSignInLineLength = 150;
+
     /// <summary>The singleton row's id.</summary>
     public static readonly Guid SingletonId = new("0f6a1e0c-6e11-4b7f-9b2a-1e7d5c0a2157");
 
@@ -31,6 +33,11 @@ internal sealed class OrganizationProfile : Entity, IAuditable
     public string? Address { get; private set; }
     public string? Phone { get; private set; }
     public Guid? LogoId { get; private set; }
+
+    /// <summary>OP-80: the two lines about the association on the sign-in panel. Not part of the letterhead: saved on their
+    /// own (<see cref="SetSignInText"/>), and <see cref="Update"/> leaves them alone.</summary>
+    public string? SignInLine1 { get; private set; }
+    public string? SignInLine2 { get; private set; }
 
     public static Result<OrganizationProfile> Create(OrganizationValues values)
     {
@@ -62,6 +69,28 @@ internal sealed class OrganizationProfile : Entity, IAuditable
     {
         LogoId = logoId;
         Touch();
+    }
+
+    /// <summary>OP-80: replaces both lines; a blank one becomes null. The length is counted after trimming.</summary>
+    public Result SetSignInText(string? line1, string? line2)
+    {
+        line1 = Clean(line1);
+        line2 = Clean(line2);
+        if (line1?.Length > MaxSignInLineLength || line2?.Length > MaxSignInLineLength)
+        {
+            return OrganizationErrors.SignInLineTooLong;
+        }
+
+        // One line of text each; and Postgres text can't hold U+0000.
+        if (line1?.Any(char.IsControl) == true || line2?.Any(char.IsControl) == true)
+        {
+            return DomainErrors.ValueInvalid;
+        }
+
+        SignInLine1 = line1;
+        SignInLine2 = line2;
+        Touch();
+        return Result.Success();
     }
 
     private static string? Clean(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();

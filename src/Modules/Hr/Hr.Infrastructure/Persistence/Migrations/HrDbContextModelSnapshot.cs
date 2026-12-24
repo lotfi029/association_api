@@ -16,7 +16,7 @@ partial class HrDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261224154441_HrEmployeePreferences";
+    public override string LastMigrationId => "20261224161505_HrSignInText";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -608,6 +608,14 @@ partial class HrDbContextModelSnapshot : ModelSnapshot
                 b.Property<string>("RegistrationYear")
                     .HasMaxLength(4)
                     .HasColumnType("character varying(4)");
+
+                b.Property<string>("SignInLine1")
+                    .HasMaxLength(150)
+                    .HasColumnType("character varying(150)");
+
+                b.Property<string>("SignInLine2")
+                    .HasMaxLength(150)
+                    .HasColumnType("character varying(150)");
 
                 b.Property<DateTime?>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone");
