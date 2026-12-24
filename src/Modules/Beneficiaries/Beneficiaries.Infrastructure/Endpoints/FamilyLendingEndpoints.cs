@@ -18,6 +18,7 @@ namespace Beneficiaries.Infrastructure.Endpoints;
 /// LR B1 (plan §7.2): a household's lending on the beneficiary pages, gated <c>Beneficiaries.View</c> (no inventory permission
 /// for the rows; unit values never returned - BEN D3). Inventory owns the data; everything is read live through
 /// <c>Inventory.Contracts.ILendingDirectory</c>. The household includes the families merged into it (owner review R6).
+/// Without Members.Health a lending made for a health need is absent from every route here, and from its counts (the directory's rule).
 /// The CSV is gated by <c>Beneficiaries.Export</c> (owner review R11). Lists are bare arrays + <c>X-Total-Count</c>, 0-based paging.
 /// </summary>
 internal sealed class FamilyLendingEndpoints : IEndpoint
