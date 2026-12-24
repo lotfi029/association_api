@@ -2316,6 +2316,20 @@ export default async function nwf(f) {
     eq(seen.said, 'Lending,LendingReturn,RetirementRequest 3', 'without health: the ordinary device\'s handover, return and retirement request');
     names(seen.text, 'the events');
     eq((await types(admin)).said, 'Lending,Lending,Lending,LendingReturn,LendingReturn,LendingReturn,RetirementRequest,RetirementRequest 8', 'with health: every event');
+
+    // A family that holds a medical device is merged in: the open loan moves, its old event stays on the merged family.
+    await registerUnits(secret, 1);
+    const gone = await makeFamily('عهد مدموجة');
+    const goneNeed = await create(gone.id, { beneficiaryId: gone.head.id, categoryId: leaf.medical, itemId: secret, quantity: 1 });
+    const goneLoan = (await press('lend', [goneNeed.id])).made[0].id;
+    await becomes(goneNeed.id, 2, 'lent before the merge');
+    const lists = async (token) => `${(await json(token, '/lendings')).total} ${(await types(token)).said.split(' ').at(-1)}`;
+    const before = [await lists(admin), await lists(reader)];
+    await api('POST', `/api/families/${gone.id}/merge`, admin, {
+      intoFamilyId: fam.id, relations: [{ beneficiaryId: gone.head.id, relation: 'Brother' }], reasonKind: 'Other', reasonText: 'KPROOF-NWF دمج',
+    }, [204]);
+    eq(`${before.join(' / ')} -> ${await lists(admin)} / ${await lists(reader)}`, '3 8 / 1 3 -> 4 9 / 1 3', 'a merged-in medical device: with health one more lending and event, without it none');
+    ok(!(await types(reader)).text.includes(numberOf(goneLoan)), 'without health, its old event names nothing');
   });
   return s.results;
 }
