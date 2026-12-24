@@ -35,9 +35,21 @@ internal sealed class EmployeePreferences
     /// <see cref="MaxIds"/> counts the ids as sent, before the repeats are dropped.</summary>
     public Result Replace(string? key, IReadOnlyList<string?>? ids)
     {
-        if (key is not (PreferenceKeys.MenuPins or PreferenceKeys.CreatePins or PreferenceKeys.ReportPins))
+        // First, so an unknown key is refused as such whatever the list holds.
+        Action<string[]> save;
+        switch (key)
         {
-            return PreferenceErrors.UnknownKey;
+            case PreferenceKeys.MenuPins:
+                save = pins => MenuPins = pins;
+                break;
+            case PreferenceKeys.CreatePins:
+                save = pins => CreatePins = pins;
+                break;
+            case PreferenceKeys.ReportPins:
+                save = pins => ReportPins = pins;
+                break;
+            default:
+                return PreferenceErrors.UnknownKey;
         }
 
         if (ids is null)
@@ -50,7 +62,7 @@ internal sealed class EmployeePreferences
             return PreferenceErrors.TooManyIds;
         }
 
-        List<string> pins = [];
+        List<string> kept = [];
         foreach (string? id in ids)
         {
             // A control character is refused too: Postgres text can't hold U+0000.
@@ -59,25 +71,13 @@ internal sealed class EmployeePreferences
                 return PreferenceErrors.InvalidId;
             }
 
-            if (!pins.Contains(id))
+            if (!kept.Contains(id))
             {
-                pins.Add(id);
+                kept.Add(id);
             }
         }
 
-        switch (key)
-        {
-            case PreferenceKeys.MenuPins:
-                MenuPins = [.. pins];
-                break;
-            case PreferenceKeys.CreatePins:
-                CreatePins = [.. pins];
-                break;
-            default:
-                ReportPins = [.. pins];
-                break;
-        }
-
+        save([.. kept]);
         return Result.Success();
     }
 }

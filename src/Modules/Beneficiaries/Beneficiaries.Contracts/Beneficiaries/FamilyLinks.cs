@@ -6,24 +6,12 @@ namespace Beneficiaries.Contracts;
 /// <summary>BS-A4: the advisory-lock key for "a link to this beneficiary is being written" (shared) versus "this
 /// beneficiary is being deleted" (exclusive). Postgres advisory locks are database-wide, so the same key taken on any
 /// module's connection serialises against the others. A 16-bit tag (<c>0x424C</c>, "BL") in the high bits, the id's
-/// random tail below - built like <c>LeaveEmployeeLock</c>.</summary>
+/// random tail below (<see cref="AdvisoryLockKey"/>).</summary>
 public static class FamilyLinkLock
 {
     private const long NamespaceTag = 0x424C;
 
-    public static long KeyFor(Guid beneficiaryId)
-    {
-        Span<byte> bytes = stackalloc byte[16];
-        beneficiaryId.TryWriteBytes(bytes);
-
-        long tail = 0;
-        for (int i = 10; i < 16; i++)
-        {
-            tail = (tail << 8) | bytes[i];
-        }
-
-        return (NamespaceTag << 48) | tail;
-    }
+    public static long KeyFor(Guid beneficiaryId) => AdvisoryLockKey.For(NamespaceTag, beneficiaryId);
 }
 
 public enum FamilyLinkState

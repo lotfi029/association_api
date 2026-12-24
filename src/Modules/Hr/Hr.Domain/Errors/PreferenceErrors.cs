@@ -1,3 +1,5 @@
+using System.Globalization;
+using Hr.Domain.Preferences;
 using SharedKernel;
 
 namespace Hr.Domain.Errors;
@@ -10,8 +12,12 @@ internal static class PreferenceErrors
         "Preference.UnknownKey", "This preference is not known. Use menuPins, createPins or reportPins.");
 
     public static readonly Error TooManyIds = Error.BadRequest(
-        "Preference.TooManyIds", "A list can hold at most 50 pinned items.");
+        "Preference.TooManyIds", "A list can hold at most {0} pinned items.")
+        with
+    { Args = [EmployeePreferences.MaxIds.ToString(CultureInfo.InvariantCulture)] };
 
     public static readonly Error InvalidId = Error.BadRequest(
-        "Preference.InvalidId", "A pinned item's id must be 1 to 64 characters.");
+        "Preference.InvalidId", "A pinned item's id must be 1 to {0} characters.")
+        with
+    { Args = [EmployeePreferences.MaxIdLength.ToString(CultureInfo.InvariantCulture)] };
 }

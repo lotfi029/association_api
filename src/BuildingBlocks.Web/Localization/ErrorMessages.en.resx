@@ -2651,7 +2651,7 @@
     <value>Variants of this item use this attribute; it can't be removed.</value>
   </data>
   <data name="Organization.SignInLineTooLong" xml:space="preserve">
-    <value>A line of the sign-in page's text can be at most 150 characters.</value>
+    <value>A line of the sign-in page's text can be at most {0} characters.</value>
   </data>
   <data name="Organization.LogoInvalid" xml:space="preserve">
     <value>The logo must be a PNG or JPEG image of at most 1 MB.</value>
@@ -3478,9 +3478,9 @@
     <value>This preference is not known. Use menuPins, createPins or reportPins.</value>
   </data>
   <data name="Preference.TooManyIds" xml:space="preserve">
-    <value>A list can hold at most 50 pinned items.</value>
+    <value>A list can hold at most {0} pinned items.</value>
   </data>
   <data name="Preference.InvalidId" xml:space="preserve">
-    <value>A pinned item's id must be 1 to 64 characters.</value>
+    <value>A pinned item's id must be 1 to {0} characters.</value>
   </data>
 </root>
