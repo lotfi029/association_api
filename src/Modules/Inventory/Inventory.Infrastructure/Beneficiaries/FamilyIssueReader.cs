@@ -27,24 +27,54 @@ internal sealed class FamilyIssueReader(InventoryDbContext db) : IFamilyIssueRea
                 d.PostingDate,
                 d.IsReturn,
                 WarehouseId = d.IsReturn ? d.TargetWarehouseId : d.SourceWarehouseId,
-                d.ReturnAgainstId,
+                SourceId = d.ReturnAgainstId ?? d.AmendedFromId,
                 d.ExternalRefType,
                 d.ExternalRefId,
                 l.LineNo,
                 i.NameAr,
             }).ToListAsync(ct);
-        Guid[] returned = [.. rows.Select(r => r.ReturnAgainstId).OfType<Guid>().Distinct()];
-        var sources = returned.Length == 0 ? [] : await db.StockDocuments.AsNoTracking().Where(d => returned.Contains(d.Id))
-            .Select(d => new { d.Id, d.ExternalRefType, d.ExternalRefId }).ToDictionaryAsync(d => d.Id, ct);
+
+        // The issue a return points to, and every document an amended one goes back to: one read per step of the longest chain.
+        Dictionary<Guid, Source> sources = [];
+        Guid[] next = [.. rows.Select(r => r.SourceId).OfType<Guid>().Distinct()];
+        while (next.Length > 0)
+        {
+            List<Source> read = await db.StockDocuments.AsNoTracking().Where(d => next.Contains(d.Id))
+                .Select(d => new Source(d.Id, d.AmendedFromId, d.ExternalRefType, d.ExternalRefId)).ToListAsync(ct);
+            read.ForEach(s => sources.Add(s.Id, s));
+            next = [.. read.Select(s => s.AmendedFromId).OfType<Guid>().Where(id => !sources.ContainsKey(id)).Distinct()];
+        }
+
+        Guid[] originals = [.. sources.Values.Where(s => s.AmendedFromId is null).Select(s => s.Id)];
+        var made = originals.Length == 0 ? [] : await db.StockDocumentItems.AsNoTracking()
+            .Where(l => originals.Contains(l.DocumentId) && l.NeedId != null)
+            .Select(l => new { l.DocumentId, NeedId = l.NeedId!.Value }).Distinct().ToListAsync(ct);
+        ILookup<Guid, Guid> needs = made.ToLookup(l => l.DocumentId, l => l.NeedId);
+
         return [.. rows.GroupBy(r => r.Id).Select(g =>
         {
             var d = g.First();
-            var source = d.ReturnAgainstId is Guid against ? sources.GetValueOrDefault(against) : null;
+            Source? original = Original(sources, d.SourceId);
             return new FamilyIssueRef(
                 d.Id, d.Number, d.Status.ToString(), d.PostingDate, d.IsReturn, d.WarehouseId,
                 [.. g.OrderBy(l => l.LineNo).Select(l => l.NameAr).Distinct()],
-                source?.ExternalRefType ?? d.ExternalRefType, source?.ExternalRefId ?? d.ExternalRefId);
+                original?.ExternalRefType ?? d.ExternalRefType, original?.ExternalRefId ?? d.ExternalRefId,
+                original is null ? [] : [.. needs[original.Id]]);
         })];
     }
 #pragma warning restore AMS0002
+
+    /// <summary>The first document of the chain: amending copies neither the need of a line nor the external reference.</summary>
+    private static Source? Original(Dictionary<Guid, Source> sources, Guid? id)
+    {
+        Source? source = id is Guid first ? sources[first] : null;
+        while (source?.AmendedFromId is Guid from)
+        {
+            source = sources[from];
+        }
+
+        return source;
+    }
+
+    private sealed record Source(Guid Id, Guid? AmendedFromId, string? ExternalRefType, Guid? ExternalRefId);
 }

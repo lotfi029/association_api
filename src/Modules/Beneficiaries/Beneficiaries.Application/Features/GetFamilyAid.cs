@@ -29,8 +29,11 @@ internal sealed class GetFamilyAidValidator : AbstractValidator<GetFamilyAidQuer
 /// Inventory.Beneficiaries.View. The family file's «المساعدات», every kind in one list, newest first. Each kind keeps the permission of
 /// its own tab: sponsorships need Sponsorships.View, stock issues Inventory.StockEntries.View.
 /// <para>One gift is one row. A stock issue made for a need is the need's row; a lending made for a need is the lending's (it says
-/// whether the family still has the device); a sponsorship's goods are the sponsorship's.</para>
-/// <para>Without Members.Health a sensitive need is absent, and so are the documents that would name it.</para>
+/// whether the family still has the device); a sponsorship's goods are the sponsorship's. Two exceptions: a submitted return is a row
+/// beside its issue (a cancelled one is left out), and an issue amended after its cancel is a row beside its need, which stays Reversed.</para>
+/// <para>Without Members.Health these are absent, and not counted: a need of a sensitive category; the stock issues, amended issues,
+/// returns and lendings made for one; a sponsorship payment whose need is hidden, and its goods' issue and return. A lending from before
+/// needs had their own documents records no need, so it stays, whatever it was for.</para>
 /// Merged and paged in memory: one family's history is short, and it comes from two modules.
 /// </summary>
 internal sealed class GetFamilyAidHandler(
@@ -47,20 +50,22 @@ internal sealed class GetFamilyAidHandler(
 
         Guid[] ids = [.. household];
         (IReadOnlyList<FamilyLendingItem> lent, _) = await lendings.GetFamilyItemsAsync(ids, null, "all", null, null, null, null, ct);
-        HashSet<Guid> lendingIds = [.. lent.Select(l => l.LendingId)];
+        IReadOnlyList<FamilyIssueRef> issued = currentUser.HasPermission(InventoryPermissions.StockEntries.View) ? await issues.GetAsync(ids, ct) : [];
+        HashSet<Guid> lentNeeds = [.. lent.Select(l => l.NeedId).OfType<Guid>()];
+        HashSet<Guid> hidden = await HiddenNeedsAsync([.. lentNeeds, .. issued.SelectMany(d => d.NeedIds)], ct);
         List<NeedDto> needs = await new NeedView(db, products, supply, expenses).ReadAsync(
             db.Needs.Where(n => ids.Contains(n.FamilyId)), currentUser.HasHealth(), NeedView.CanSeeMoney(currentUser), ct, NeedView.Caller(currentUser));
         List<Payment> payments = await PaymentsAsync(ids, ct);
 
         List<FamilyAidItem> rows =
         [
-            .. needs.Where(n => n.CompletedByDocType != NeedDocTypes.Lending || !lendingIds.Contains(n.CompletedByDocId ?? Guid.Empty)).Select(Row),
-            .. lent.Select(Row),
-            .. await DistributionsAsync(ids, payments, ct),
+            .. needs.Where(n => !lentNeeds.Contains(n.Id)).Select(Row),
+            .. lent.Where(l => !hidden.Contains(l.NeedId ?? Guid.Empty)).Select(Row),
+            .. Distributions(issued.Where(d => !d.NeedIds.Any(hidden.Contains)), payments),
         ];
         if (currentUser.HasPermission(BeneficiariesPermissions.Sponsorships.View))
         {
-            rows.AddRange(payments.Select(p => p.Row));
+            rows.AddRange(payments.Where(p => !p.Hidden).Select(p => p.Row));
         }
 
         IReadOnlyList<FamilyAidItem> ordered = [.. rows
@@ -74,24 +79,27 @@ internal sealed class GetFamilyAidHandler(
 
     private static FamilyAidItem Row(FamilyLendingItem l) => new(
         FamilyAidKinds.Lending, l.LendingItemId, l.LendingId, l.LendingNumber, l.ProductNameAr, l.LentOn,
-        l.State != "open" ? "Closed" : l.IsOverdue ? "Overdue" : "Open", l.OutcomeAr);
+        l.State != "open" ? "Closed" : l.IsOverdue ? "Overdue" : "Open", l.OutcomeAr, WarehouseId: l.WarehouseId);
+
+    /// <summary>Which of these needs <see cref="NeedView.Visible"/> hides from the caller: the health rule only, whichever family the
+    /// need is on.</summary>
+    private async Task<HashSet<Guid>> HiddenNeedsAsync(Guid[] needIds, CancellationToken ct) =>
+        needIds.Length == 0 || currentUser.HasHealth()
+            ? []
+            : [.. await SensitiveNeeds.NeedIds(db).Where(id => needIds.Contains(id)).ToListAsync(ct)];
 
     /// <summary>A stock issue the sponsorship engine asked for is its payment's row; a reader without sponsorships sees it as a
-    /// distribution, unless its sponsorship need is hidden from them.</summary>
-    private async Task<IEnumerable<FamilyAidItem>> DistributionsAsync(Guid[] ids, List<Payment> payments, CancellationToken ct)
+    /// distribution, unless its sponsorship need is hidden from them. A cancelled return changed nothing: the family has the goods.</summary>
+    private IEnumerable<FamilyAidItem> Distributions(IEnumerable<FamilyIssueRef> issued, List<Payment> payments)
     {
-        if (!currentUser.HasPermission(InventoryPermissions.StockEntries.View))
-        {
-            return [];
-        }
-
         bool sponsorships = currentUser.HasPermission(BeneficiariesPermissions.Sponsorships.View);
         HashSet<Guid> hidden = [.. payments.Where(p => p.Hidden).Select(p => p.IssueGroup).OfType<Guid>()];
-        return (await issues.GetAsync(ids, ct))
+        return issued
+            .Where(d => !d.IsReturn || d.Status == "Submitted")
             .Where(d => d.ExternalRefType != SpnDisbursement.IssueRefType || !sponsorships && !hidden.Contains(d.ExternalRefId ?? Guid.Empty))
             .Select(d => new FamilyAidItem(
                 FamilyAidKinds.Distribution, d.Id, d.Id, d.Number, string.Join("، ", d.ItemNamesAr), d.PostingDate,
-                d.IsReturn && d.Status == "Submitted" ? "Returned" : d.Status, WarehouseId: d.WarehouseId));
+                d.IsReturn ? "Returned" : d.Status, WarehouseId: d.WarehouseId));
     }
 
     /// <summary>The disbursement lines whose order was executed: dated by their confirmation, else by the execution.</summary>
@@ -121,7 +129,7 @@ internal sealed class GetFamilyAidHandler(
         HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(db, currentUser, lines.Select(l => l.NeedId), ct);
         return [.. lines.Select(l => new Payment(
             new FamilyAidItem(
-                FamilyAidKinds.Sponsorship, l.Id, l.SponsorshipId, l.Number, hidden.Contains(l.NeedId) ? SpnReads.HiddenTitle : l.TitleAr,
+                FamilyAidKinds.Sponsorship, l.Id, l.SponsorshipId, l.Number, l.TitleAr,
                 (l.ConfirmedAtUtc ?? l.ExecutedAtUtc) is DateTime at
                     ? OrganizationCalendar.ToLocalDate(DateTime.SpecifyKind(at, DateTimeKind.Utc))
                     : l.DueDate,
@@ -130,5 +138,6 @@ internal sealed class GetFamilyAidHandler(
             hidden.Contains(l.NeedId)))];
     }
 
+    /// <summary><see cref="Hidden"/>: its need is hidden from the caller, so <see cref="Row"/> is never sent; it only hides its goods' issue.</summary>
     private sealed record Payment(FamilyAidItem Row, Guid? IssueGroup, bool Hidden);
 }

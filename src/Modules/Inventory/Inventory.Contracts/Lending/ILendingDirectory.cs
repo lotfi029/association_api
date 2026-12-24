@@ -7,13 +7,15 @@ public sealed record FamilyLendingSummary(
 
 /// <summary>One unit ever lent to the household (plan §7.2 item row). <see cref="State"/>: <c>open</c> | <c>closed</c>;
 /// <see cref="ActualEndDate"/> = the line's own return date; <see cref="CanManage"/> = the caller holds Inventory.Lending.Manage
-/// in the lending warehouse's scope.</summary>
+/// in the lending warehouse's scope; <see cref="NeedId"/> = the need it was made for, for the server only: the need may be hidden from
+/// the reader, so it is never sent.</summary>
 public sealed record FamilyLendingItem(
     Guid LendingId, string LendingNumber, string LendingStatus, Guid LendingItemId, Guid UnitId, string UnitNumber, Guid ProductId, string ProductNameAr,
     string? SerialNumber, Guid? BeneficiaryId, string Purpose, Guid WarehouseId, DateOnly LentOn, string PeriodType, string PeriodTypeAr,
     DateOnly? ExpectedReturnDate, DateOnly? ActualEndDate, int DaysWithFamily, string ConditionOut, string ConditionOutAr, string? ConditionIn,
     string? ConditionInAr, string State, string? Outcome, string? OutcomeAr, Guid? ReturnId, string? ReturnNumber, bool IsOverdue, bool IsDueSoon,
-    bool IsOpenFollowUp, bool ReturnedLate, bool CanManage, Guid FamilyId);
+    bool IsOpenFollowUp, bool ReturnedLate, bool CanManage, Guid FamilyId,
+    [property: System.Text.Json.Serialization.JsonIgnore] Guid? NeedId);
 
 /// <summary>A unit event raised while lent to the household (handover, period change, return, loss, retirement).</summary>
 public sealed record FamilyLendingEvent(

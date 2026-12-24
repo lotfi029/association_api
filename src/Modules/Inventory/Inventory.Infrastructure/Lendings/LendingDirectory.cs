@@ -47,6 +47,7 @@ internal sealed class LendingDirectory(
         public Guid? ReturnId { get; init; }
         public string? ReturnNumber { get; init; }
         public Guid FamilyId { get; init; }
+        public Guid? NeedId { get; init; }
     }
 
 #pragma warning disable AMS0002 // org-wide household / donor reads behind the Beneficiaries / Suppliers routes - see class doc
@@ -82,6 +83,7 @@ internal sealed class LendingDirectory(
             ReturnId = i.ReturnId,
             ReturnNumber = db.LendingReturns.Where(r => r.Id == i.ReturnId).Select(r => r.Number).FirstOrDefault(),
             FamilyId = l.FamilyId,
+            NeedId = l.NeedId,
         };
 #pragma warning restore AMS0002
 
@@ -156,7 +158,7 @@ internal sealed class LendingDirectory(
             r.ClosedAtUtc is null && LendingDue.IsOverdue(r.LendingStatus, r.PeriodType, r.Expected, today),
             r.ClosedAtUtc is null && LendingDue.IsDueSoon(r.LendingStatus, r.PeriodType, r.Expected, today, due),
             r.ClosedAtUtc is null && LendingDue.IsOpenFollowUp(r.LendingStatus, r.PeriodType, r.LentOn, today, due),
-            Late(r), manager && (warehouseContext.CanOperateAllWarehouses || warehouseContext.KeptWarehouseIds.Contains(r.WarehouseId)), r.FamilyId))], total);
+            Late(r), manager && (warehouseContext.CanOperateAllWarehouses || warehouseContext.KeptWarehouseIds.Contains(r.WarehouseId)), r.FamilyId, r.NeedId))], total);
     }
 #pragma warning restore AMS0002
 
