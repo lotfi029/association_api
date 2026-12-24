@@ -6,3 +6,6 @@ using System.Runtime.CompilerServices;
 // only ever name your OWN module's sibling/test projects."
 [assembly: InternalsVisibleTo("Hr.Infrastructure")]
 [assembly: InternalsVisibleTo("Hr.Application")]
+
+// OP-71: the domain unit tests (no database).
+[assembly: InternalsVisibleTo("Hr.Domain.Tests")]

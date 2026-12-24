@@ -51,5 +51,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Beneficiaries.Domain.Tests/Beneficiaries.Domain.Tests.csproj" />
+    <Project Path="tests/Hr.Domain.Tests/Hr.Domain.Tests.csproj" />
   </Folder>
 </Solution>

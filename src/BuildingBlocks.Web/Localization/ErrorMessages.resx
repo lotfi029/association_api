@@ -805,6 +805,9 @@
   <data name="Finance.AccountFundChanged" xml:space="preserve">
     <value>صندوق الحساب لم يعد يطابق صندوق هذا المستند؛ عدّل المستند وقدّمه من جديد.</value>
   </data>
+  <data name="Auth.PasswordTooShort" xml:space="preserve">
+    <value>يجب ألا يقل عدد أحرف كلمة المرور عن {0}.</value>
+  </data>
   <data name="Auth.PasswordRequiresUppercase" xml:space="preserve">
     <value>يجب أن تحتوي كلمة المرور على حرف كبير.</value>
   </data>
@@ -816,6 +819,9 @@
   </data>
   <data name="Auth.PasswordRequiresSymbol" xml:space="preserve">
     <value>يجب أن تحتوي كلمة المرور على رمز.</value>
+  </data>
+  <data name="Auth.PasswordRejected" xml:space="preserve">
+    <value>لم تُقبل كلمة المرور الجديدة؛ اختر كلمة مرور أخرى.</value>
   </data>
   <data name="Password.RequiresUppercase" xml:space="preserve">
     <value>يجب أن تحتوي كلمة المرور على حرف كبير.</value>
@@ -2656,6 +2662,9 @@
   <data name="Item.AttributeInUse" xml:space="preserve">
     <value>متغيرات هذا الصنف تستخدم هذه السمة؛ لا يمكن حذفها.</value>
   </data>
+  <data name="Organization.SignInLineTooLong" xml:space="preserve">
+    <value>السطر الواحد في نص صفحة الدخول لا يزيد على {0} حرفًا.</value>
+  </data>
   <data name="Organization.LogoInvalid" xml:space="preserve">
     <value>الشعار صورة PNG أو JPEG لا يزيد حجمها عن 1 ميجابايت.</value>
   </data>
@@ -3476,5 +3485,14 @@
   </data>
   <data name="PurchaseOrder.LineHasNeeds" xml:space="preserve">
     <value>هذا البند صدر لاحتياجات أسر؛ عدّل كميته بدل حذفه.</value>
+  </data>
+  <data name="Preference.UnknownKey" xml:space="preserve">
+    <value>هذا التفضيل غير معروف. المتاح: menuPins أو createPins أو reportPins.</value>
+  </data>
+  <data name="Preference.TooManyIds" xml:space="preserve">
+    <value>لا يمكن تثبيت أكثر من {0} عنصرًا في القائمة الواحدة.</value>
+  </data>
+  <data name="Preference.InvalidId" xml:space="preserve">
+    <value>معرّف العنصر المثبّت مطلوب، ولا يزيد على {0} حرفًا.</value>
   </data>
 </root>

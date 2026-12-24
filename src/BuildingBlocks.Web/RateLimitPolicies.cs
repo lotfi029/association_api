@@ -26,6 +26,10 @@ public static class RateLimitPolicies
     /// <summary>/change-password and /revoke: authenticated self-service (20 per minute per IP).</summary>
     public const string HrAccount = "hr-account";
 
+    /// <summary>OP-80: the sign-in panel's public read, one per opening of the page - 120 per minute per IP, apart from
+    /// <see cref="HrLogin"/> so that opening the page never uses up a sign-in attempt (an office shares one IP).</summary>
+    public const string SignInPanel = "sign-in-panel";
+
     /// <summary>FC A4: the family export renders a whole file per call - 20 per minute per IP.</summary>
     public const string FamilyExport = "family-export";
 

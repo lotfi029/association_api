@@ -27,12 +27,13 @@ internal sealed class GetOrganizationLetterheadHandler(HrDbContext db, IConfigur
             var d = OrganizationBranding.From(configuration);
             return new OrganizationLetterhead(
                 d.NameAr, d.NameLatin, d.MinistryAr, d.MinistryLatin, d.RegistrationNo, d.RegistrationYear, d.Address, d.Phone,
-                false, null, false, null);
+                false, null, false, null, null, null);
         }
 
         return new OrganizationLetterhead(
             p.NameAr, p.NameLatin, p.MinistryAr, p.MinistryLatin, p.RegistrationNo, p.RegistrationYear, p.Address, p.Phone,
-            p.LogoId is not null, p.LogoId, true, p.UpdatedAtUtc ?? p.CreatedAtUtc);
+            p.LogoId is not null, p.LogoId, true, p.UpdatedAtUtc ?? p.CreatedAtUtc,
+            p.SignInLine1, p.SignInLine2);
     }
 }
 
@@ -125,24 +126,14 @@ internal sealed class UploadOrganizationLogoHandler(
 
         db.OrganizationLogos.Add(logo.Value!);
 
-        OrganizationProfile? profile = await db.OrganizationProfiles.FirstOrDefaultAsync(p => p.Id == OrganizationProfile.SingletonId, ct);
-        if (profile is null)
+        Result<OrganizationProfile> profile = await OrganizationProfileLoad.ForWriteAsync(db, configuration, ct);
+        if (profile.IsFailure)
         {
-            // First save is a logo: keep the current (default) values with it.
-            var d = OrganizationBranding.From(configuration);
-            Result<OrganizationProfile> created = OrganizationProfile.Create(new OrganizationValues(
-                d.NameAr, d.NameLatin, d.MinistryAr, d.MinistryLatin, d.RegistrationNo, d.RegistrationYear, d.Address, d.Phone));
-            if (created.IsFailure)
-            {
-                return created.Error;
-            }
-
-            profile = created.Value!;
-            db.OrganizationProfiles.Add(profile);
+            return profile.Error;
         }
 
         // EF inserts the logo row before the profile that points at it (the FK is mapped).
-        profile.SetLogo(logo.Value!.Id);
+        profile.Value!.SetLogo(logo.Value!.Id);
         await db.SaveChangesAsync(ct);
         cache.Invalidate();
         return logo.Value!.Id;
