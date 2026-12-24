@@ -68,9 +68,7 @@ internal sealed class GetPurchaseOrdersHandler(
     public async Task<Result<IReadOnlyList<PurchaseOrderSummary>>> HandleAsync(GetPurchaseOrdersQuery query, CancellationToken ct = default)
     {
         IQueryable<PurchaseOrder> scoped = db.PurchaseOrders.ApplyWarehouseScope(warehouseContext);
-        IReadOnlyList<Guid> kitchenIds = KitchenPurchaseOrderAccess.KitchenSees(currentUser) || query.Kitchen is not null
-            ? await kitchenWarehouses.GetIdsAsync(ct)
-            : [];
+        IReadOnlyList<Guid> kitchenIds = await kitchenWarehouses.GetIdsAsync(ct); // every caller: the rows' ToKitchen needs it
         IQueryable<PurchaseOrder> orders = KitchenPurchaseOrderAccess.KitchenSees(currentUser) // KL-A3 / PO-6S: the kitchen also sees what it raised and its warehouses' orders
             ? scoped.Union(db.PurchaseOrders.Where(p => p.Source != PurchaseOrderSource.Manual || kitchenIds.Contains(p.WarehouseId)))
             : scoped;
@@ -120,7 +118,7 @@ internal sealed class GetPurchaseOrdersHandler(
                 p.FundId,
                 p.CreatedAtUtc,
                 WarehouseNameAr = db.Warehouses.Where(w => w.Id == p.WarehouseId).Select(w => w.NameAr).FirstOrDefault(),
-                ToKitchen = db.Warehouses.Any(w => w.Id == p.WarehouseId && w.IsKitchenStore),
+                ToKitchen = kitchenIds.Contains(p.WarehouseId) || db.Warehouses.Any(w => w.Id == p.WarehouseId && w.IsKitchenStore),
                 WarehouseFundId = db.Warehouses.Where(w => w.Id == p.WarehouseId).Select(w => w.FundId).FirstOrDefault(),
                 LineCount = db.PurchaseOrderLines.Count(l => l.PurchaseOrderId == p.Id),
                 Ordered = db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == p.Id).Sum(l => (decimal?)l.Quantity) ?? 0,
@@ -155,8 +153,9 @@ internal sealed class GetPurchaseOrderHandler(
         }
 
         Result scope = await WarehouseScopeGuard.EnsureWarehouseInScopeAsync(db, warehouseContext, order.WarehouseId, ct);
+        bool toKitchenWarehouse = await kitchenWarehouses.IsKitchenWarehouseAsync(order.WarehouseId, ct);
         bool financeSees = KitchenPurchaseOrderAccess.KitchenSees(currentUser) // KL-A3 / PO-6S: the kitchen sees what it raised and its warehouses' orders
-            && (order.IsKitchenRaised || await kitchenWarehouses.IsKitchenWarehouseAsync(order.WarehouseId, ct));
+            && (order.IsKitchenRaised || toKitchenWarehouse);
         if (scope.IsFailure && !financeSees)
         {
             return Result.Failure<PurchaseOrderDetail>(PurchaseOrderErrors.NotFound);
@@ -175,7 +174,7 @@ internal sealed class GetPurchaseOrderHandler(
         return Result.Success(new PurchaseOrderDetail(
             order.Id, order.Number, order.WarehouseId, warehouse.NameAr, order.FundId ?? warehouse.FundId, order.SupplierId,
             order.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, order.Source.ToString(), order.Status.ToString(),
-            order.Notes, order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines, warehouse.IsKitchenStore, order.KitchenLineId,
+            order.Notes, order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines, toKitchenWarehouse || warehouse.IsKitchenStore, order.KitchenLineId,
             order.KitchenLineId is null ? null : order.ExternalRefNumber, order.RequestedDeliveryDate, order.SentByEmployeeId,
             order.IsKitchenRaised,
             await Needs.NeedChips.ForAsync(needs, currentUser, await NeedIdsAsync(order.Id, ct), ct)));
