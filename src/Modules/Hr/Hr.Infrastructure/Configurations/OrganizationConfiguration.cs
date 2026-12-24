@@ -21,6 +21,8 @@ internal sealed class OrganizationProfileConfiguration : IEntityTypeConfiguratio
         builder.Property(p => p.Address).HasMaxLength(250);
         builder.Property(p => p.Phone).HasMaxLength(50);
         builder.Property(p => p.LogoId);
+        builder.Property(p => p.SignInLine1).HasMaxLength(OrganizationProfile.MaxSignInLineLength);
+        builder.Property(p => p.SignInLine2).HasMaxLength(OrganizationProfile.MaxSignInLineLength);
         builder.HasOne<OrganizationLogo>().WithMany().HasForeignKey(p => p.LogoId).OnDelete(DeleteBehavior.Restrict);
     }
 }

@@ -793,6 +793,9 @@
   <data name="Finance.AccountFundChanged" xml:space="preserve">
     <value>The account's fund no longer matches this document's fund; edit the document and submit it again.</value>
   </data>
+  <data name="Auth.PasswordTooShort" xml:space="preserve">
+    <value>Password must be at least {0} characters.</value>
+  </data>
   <data name="Auth.PasswordRequiresUppercase" xml:space="preserve">
     <value>Password must contain an uppercase letter.</value>
   </data>
@@ -804,6 +807,9 @@
   </data>
   <data name="Auth.PasswordRequiresSymbol" xml:space="preserve">
     <value>Password must contain a symbol.</value>
+  </data>
+  <data name="Auth.PasswordRejected" xml:space="preserve">
+    <value>The new password was not accepted; choose a different one.</value>
   </data>
   <data name="Password.RequiresUppercase" xml:space="preserve">
     <value>Password must contain an uppercase letter.</value>
@@ -2643,6 +2649,9 @@
   </data>
   <data name="Item.AttributeInUse" xml:space="preserve">
     <value>Variants of this item use this attribute; it can't be removed.</value>
+  </data>
+  <data name="Organization.SignInLineTooLong" xml:space="preserve">
+    <value>A line of the sign-in page's text can be at most 150 characters.</value>
   </data>
   <data name="Organization.LogoInvalid" xml:space="preserve">
     <value>The logo must be a PNG or JPEG image of at most 1 MB.</value>

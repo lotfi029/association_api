@@ -805,6 +805,9 @@
   <data name="Finance.AccountFundChanged" xml:space="preserve">
     <value>صندوق الحساب لم يعد يطابق صندوق هذا المستند؛ عدّل المستند وقدّمه من جديد.</value>
   </data>
+  <data name="Auth.PasswordTooShort" xml:space="preserve">
+    <value>يجب ألا يقل عدد أحرف كلمة المرور عن {0}.</value>
+  </data>
   <data name="Auth.PasswordRequiresUppercase" xml:space="preserve">
     <value>يجب أن تحتوي كلمة المرور على حرف كبير.</value>
   </data>
@@ -816,6 +819,9 @@
   </data>
   <data name="Auth.PasswordRequiresSymbol" xml:space="preserve">
     <value>يجب أن تحتوي كلمة المرور على رمز.</value>
+  </data>
+  <data name="Auth.PasswordRejected" xml:space="preserve">
+    <value>لم تُقبل كلمة المرور الجديدة؛ اختر كلمة مرور أخرى.</value>
   </data>
   <data name="Password.RequiresUppercase" xml:space="preserve">
     <value>يجب أن تحتوي كلمة المرور على حرف كبير.</value>
@@ -2655,6 +2661,9 @@
   </data>
   <data name="Item.AttributeInUse" xml:space="preserve">
     <value>متغيرات هذا الصنف تستخدم هذه السمة؛ لا يمكن حذفها.</value>
+  </data>
+  <data name="Organization.SignInLineTooLong" xml:space="preserve">
+    <value>السطر الواحد في نص صفحة الدخول لا يزيد على 150 حرفًا.</value>
   </data>
   <data name="Organization.LogoInvalid" xml:space="preserve">
     <value>الشعار صورة PNG أو JPEG لا يزيد حجمها عن 1 ميجابايت.</value>
