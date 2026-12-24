@@ -127,5 +127,67 @@ export default async function kl(admin) {
     ok(cards.length === 1 && cards[0].line.id === id, 'the search finds only the named line');
   });
 
+  await s.proof('KL.6', 'one purchase order for several lines is created, added to, and received into every line it serves', async () => {
+    const until = async (fn, what) => {
+      for (let k = 0; k < 40; k++) { if (await fn()) return; await new Promise((r) => setTimeout(r, 500)); }
+      ok(false, `timeout: ${what}`);
+    };
+    const order = (id) => api('GET', `/api/inventory/purchase-orders/${id}`, admin);
+    const made = (id) => until(() => sql1(`select count(*) from inv."PurchaseOrders" where "Id"='${id}'`) === '1', 'the order the API answered 200 for exists');
+    const status = async (id) => (await api('GET', `/api/kitchen/production-lines/${id}`, admin)).line.status;
+    const approved = async (mealId, servings, warehouseId) => {
+      const id = lineId(await newLine(admin, mealId, servings, { fundId: w.general, warehouseId }));
+      await api('POST', `/api/kitchen/production-lines/${id}/activate`, admin, {});
+      return { id, number: sql1(`select "Number" from kit."ProductionLines" where "Id"='${id}'`) };
+    };
+    const a = await approved(m.riceChicken.id, 20, w.empty);
+    const b = await approved(m.lentilSoup.id, 10, w.empty);
+
+    const poId = (await api('POST', '/api/kitchen/production-lines/purchase-order', admin, { lineIds: [a.id, b.id] })).purchaseOrderId;
+    await made(poId);
+    let po = await order(poId);
+    const qty = (itemId) => Number(po.lines.find((x) => x.productId === itemId)?.quantity ?? 0);
+    eq(po.status, 'Draft', 'a draft');
+    eq(po.source, 'KitchenLine', 'raised by production lines');
+    eq(po.kitchenLineId, null, 'an order for two lines names no single line');
+    ok(po.notes.includes(a.number) && po.notes.includes(b.number), 'the notes name both lines');
+    eq(qty(i.rice), 3, 'rice for the first line');
+    eq(qty(i.lentils), 0.8, 'lentils for the second');
+    eq(qty(i.onion), 0.8, 'onion 0.6 + 0.2 on one row');
+    eq(qty(i.oil), 0.5, 'oil 0.4 + 0.1 on one row');
+
+    const more = await api('POST', '/api/kitchen/production-lines/purchase-order', admin, {
+      lineIds: [a.id, b.id], purchaseOrderId: poId, items: [{ itemId: i.rice, quantity: 2, lineId: a.id }, { itemId: i.lentils, quantity: 1, lineId: b.id }],
+    });
+    ok(more.appended && more.purchaseOrderId === poId, 'added to the same draft');
+    await until(async () => { po = await order(poId); return qty(i.rice) === 5; }, 'the added rice is on the order');
+    eq(qty(i.lentils), 1.8, 'the added lentils too');
+
+    await api('PUT', `/api/inventory/purchase-orders/${poId}/send`, admin, {}, [200, 204]);
+    await api('POST', `/api/kitchen/purchase-orders/${poId}/receive`, admin, {
+      lines: po.lines.map((x) => ({ purchaseOrderLineId: x.id, qty: Number(x.quantity), rate: 10, updatePrice: false })), notes: 'KPROOF KL',
+    });
+    await until(async () => (await status(a.id)) === 'Ready' && (await status(b.id)) === 'Ready', 'both lines are ready after the receipt');
+    const got = (id, itemId) => Number(sql1(`select coalesce(sum("Qty"), 0) from kit."LineMaterialMovements" where "LineId"='${id}' and "ItemId"='${itemId}' and "SourceId"='${poId}' and "Kind"=1`));
+    eq(got(a.id, i.rice), 5, 'the first line got its rice');
+    eq(got(b.id, i.lentils), 1.8, 'the second line got its lentils');
+    eq(got(a.id, i.onion), 0.6, 'the first line\'s part of the onion');
+    eq(got(b.id, i.onion), 0.2, 'the second line\'s part of the onion');
+  });
+
+  await s.proof('KL.7', 'two lines picked and one is covered by its warehouse: the order serves, and names, the other', async () => {
+    const approved = async (mealId, servings) => {
+      const id = lineId(await newLine(admin, mealId, servings, { fundId: w.general, warehouseId: w.main }));
+      await api('POST', `/api/kitchen/production-lines/${id}/activate`, admin, {});
+      return id;
+    };
+    const covered = await approved(m.lentilSoup.id, 10);
+    const lacks = await approved(m.riceChicken.id, 2000);
+    const r = await api('POST', '/api/kitchen/production-lines/purchase-order', admin, { lineIds: [covered, lacks] });
+    ok(r.lines.every((x) => x.lineId === lacks), 'nothing is bought for the covered line');
+    for (let k = 0; k < 40 && sql1(`select count(*) from inv."PurchaseOrders" where "Id"='${r.purchaseOrderId}'`) === '0'; k++) await new Promise((x) => setTimeout(x, 500));
+    eq((await api('GET', `/api/inventory/purchase-orders/${r.purchaseOrderId}`, admin)).kitchenLineId, lacks, 'the line it buys for');
+  });
+
   return s.results;
 }

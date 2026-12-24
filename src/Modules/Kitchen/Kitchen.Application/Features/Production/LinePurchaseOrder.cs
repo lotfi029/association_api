@@ -213,14 +213,18 @@ internal sealed class CreateLinePurchaseOrderHandler(
 
         List<Guid> itemIds = [.. buys.Select(b => b.ItemId).Distinct()];
         Dictionary<Guid, (decimal? Price, string Source)> prices = await LineMaterialsPlanner.PricesAsync(stock, estimator, destination, itemIds, ct);
-        ProductionLine first = lines[0];
+        // The order names its line only when it buys for one; for several, each line's material request links it to the order
+        // and the notes name the lines.
+        List<ProductionLine> served = [.. lines.Where(l => buys.Exists(b => b.Line.Id == l.Id))];
+        ProductionLine? single = served.Count == 1 ? served[0] : null;
+        string? notes = !string.IsNullOrWhiteSpace(command.Notes) ? command.Notes.Trim() : single is null ? NotesFor(served) : null;
         db.Outbox().Enqueue(new KitchenPurchaseRequested(
             Guid.CreateVersion7(), time.GetUtcNow(), poId, Guid.Empty, destination, "KitchenLine", null, null, null, null,
             [.. itemIds.Select(i => new KitchenPurchaseRequestedLine(i, buys.Where(b => b.ItemId == i).Sum(b => b.Qty),
                 givenPrices.TryGetValue(i, out decimal given) ? given : prices.GetValueOrDefault(i).Price is > 0 and var p ? p : null))],
-            lines.Count == 1 ? first.Id : null, lines.Count == 1 ? first.Number : null, null, delivery, null, null, supplierId, append ? true : null,
+            single?.Id, single?.Number, null, delivery, null, null, supplierId, append ? true : null,
             Guid.TryParse(currentUser.UserId, out Guid me) ? me : null, fundId,
-            string.IsNullOrWhiteSpace(command.Notes) ? null : command.Notes.Trim(), command.SendForApproval ? true : null));
+            notes, command.SendForApproval ? true : null));
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
@@ -229,4 +233,8 @@ internal sealed class CreateLinePurchaseOrderHandler(
             [.. buys.GroupBy(b => (b.Line.Id, b.Line.Number, b.ItemId)).Select(g => new RequestPurchaseLine(g.Key.Id, g.Key.Number, g.Key.ItemId, g.Sum(b => b.Qty)))],
             destination, fundId);
     }
+
+    /// <summary>The default notes of an order for several lines: their numbers (the first 20, so it fits the 500 characters).</summary>
+    private static string NotesFor(List<ProductionLine> lines) =>
+        $"شراء مطبخ للبنود {string.Join("، ", lines.Take(20).Select(l => l.Number))}{(lines.Count > 20 ? " وغيرها" : "")}";
 }
