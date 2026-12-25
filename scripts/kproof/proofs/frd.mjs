@@ -1,5 +1,5 @@
 // FRD (Finance UI redesign, direction C), stage 1: the five read-only API additions (association_docs
-// modules/finance/ui-redesign/04-api.md). Proofs:
+// modules/finance/ui-redesign/04-api.md), and «تمت المراجعة» on any posted document (8-10). Proofs:
 //   0  setup: a KPROOF fund with accounts A (reconciled yesterday) and B, kitchen accounts K1 and K2, a KPROOF donor; the run's family
 //   1  (A1) the register row names its counterparty (supplier, family, free text; null on a transfer) and carries its Notes
 //   2  (A2) needsAction=true keeps waiting documents (Draft / PendingApproval) and open needs-review ones only; totalCount
@@ -12,14 +12,19 @@
 //      and none of the other funds' documents or names
 //   6  (A4) the loans dashboard's late row carries its centre and village
 //   7  (A5) open=true returns exactly the rows of GET /entries/open for both sides; X-Total-Count agrees when paged
+//   8  POST /transactions/{id}/review on a posted vendor-receipt expense flagged by the receipt's cancel: 409 while a Draft,
+//      403 without Transactions.Reverse, 404 from another fund (and from one side of a transfer), then 204 twice; it leaves
+//      needsAction, the money stays, the history names who did it, once
+//   9  a flagged loan collection → 409, still flagged; the loans route still clears it
+//  10  a flagged document that was reversed is cleared too
 // Every money proof ends with fin_balance_check.sql AND fin_party_check.sql (0 rows each).
 // Not proved: a PendingApproval document. NOAPP removed every way to make one, so only pre-NOAPP data holds them; the rule
 // is the same predicate as Draft in both A2 and A3.
-import { api, dayOffset, eq, fail, log, ok, sql1, suite, today } from './lib.mjs';
+import { api, dayOffset, eq, fail, log, ok, sql1, suite, today, waitFor } from './lib.mjs';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { createAccount, expense, financeFixture, FUND, income, reverse, submit } from './finlib.mjs';
+import { balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, income, ledgerRows, reverse, submit, txn } from './finlib.mjs';
 import { assertParty } from './pty.mjs';
-import { borrower, product, setup } from './loanlib.mjs';
+import { borrower, collect, loanAccount, payout, product, registerLoan, setup } from './loanlib.mjs';
 
 const T = '/api/finance/transactions';
 const A = '/api/finance/accounts';
@@ -219,6 +224,101 @@ export default async function frd(f) {
     ok(paged.body.length <= 5, 'one page');
     log(`frd 7: open ${expected.size} (weOwe ${weOwe.length} + owedToUs ${owedToUs.length})`);
     assertParty('open entries');
+  });
+
+  const review = (token, id, expected = [204]) => api('POST', `${T}/${id}/review`, token, undefined, expected);
+  const inNeedsAction = async (id) => (await list(`needsAction=true&search=${encodeURIComponent(tag)}&size=200`)).items.some((r) => r.id === id);
+  /** A vendor receipt into the main warehouse (no fund of its own: the general fund) and the Draft expense its event makes. */
+  const receiptExpense = async (label) => {
+    const receipt = await f.receipt(f.ids.main, [[await f.product(label), 2, 15]]);
+    const id = await waitFor(() => sql1(`select "Id" from fin."FinancialTransactions" where "SourceReceiptId" = '${receipt}'`), 'the receipt\'s Draft expense');
+    return { receipt, id };
+  };
+  /** Posts that Draft from the general account G, then cancels the receipt: the posted expense is flagged by the event. */
+  const postAndFlag = async ({ receipt, id }) => {
+    const d = await txn(fm, id);
+    await api('PUT', `${T}/${id}`, fm, {
+      date: d.date, amount: d.amount, accountId: ctx.G, categoryId: d.categoryId ?? categoryId('STORE-PURCH'), paymentMethod: null, sourceSupplierId: null,
+      sourceText: null, payeeSupplierId: d.payeeSupplierId, payeeFamilyId: null, payeeText: null, reference: d.reference, notes: `KPROOF FRD ${tag}`,
+      fromAccountId: null, toAccountId: null }, [204]);
+    await submit(fm, id);
+    eq((await txn(fm, id)).needsReview, false, 'posted, not flagged yet');
+    await f.cancelEntry(receipt);
+    await waitFor(() => sql1(`select 1 from fin."FinancialTransactions" where "Id" = '${id}' and "NeedsReview"`), 'the posted expense flagged');
+  };
+
+  await s.proof(8, 'review: a posted expense flagged by its receipt\'s cancel: Draft 409, no permission 403, another fund 404; 204 twice, out of needsAction, money unchanged, named in the history', async () => {
+    ctx.G = await createAccount(fm, { nameAr: `KPROOF-خزينة عامة FRD ${tag}`, fundId: FUND.general(), opening: 1000 });
+    const doc = await receiptExpense('FRD8');
+    const { id } = doc;
+    await expectError('POST', `${T}/${id}/review`, fm, undefined, 409, 'Finance.ReviewNotPosted');
+    await postAndFlag(doc);
+    const flagged = await txn(fm, id);
+    eq(flagged.status, 'Approved', 'still posted');
+    ok(flagged.needsReview && flagged.needsReviewReason, 'flagged, with its reason');
+    ok(await inNeedsAction(id), 'in needsAction=true');
+
+    // The loans officer holds Loans.Manage, not Transactions.Reverse; the kitchen accountant holds Reverse on the kitchen fund only.
+    await expectError('POST', `${T}/${id}/review`, fin.tokens.loansofficer, undefined, 403);
+    await expectError('POST', `${T}/${id}/review`, ka, undefined, 404, 'Finance.TransactionNotFound');
+    // A transfer needs both funds, as reverse does: the kitchen accountant reads this one from its K2 side.
+    const inter = (await api('POST', '/api/finance/transfers', fm, {
+      date: today(), amount: 10, fromAccountId: ctx.A, toAccountId: ctx.K2, paymentMethod: null, reference: null, notes: `KPROOF FRD ${tag}` }, [201])).id;
+    await submit(fm, inter);
+    eq((await txn(ka, inter)).id, inter, 'the kitchen accountant reads the transfer');
+    await expectError('POST', `${T}/${inter}/review`, ka, undefined, 404, 'Finance.TransactionNotFound');
+    eq((await txn(fm, id)).needsReview, true, 'still flagged after the refusals');
+
+    const money = () => `${balanceOf(ctx.G)} | ${ledgerRows(id)}`;
+    const before = money();
+    await review(fm, id);
+    await review(fm, id);
+    const after = await txn(fm, id);
+    same([after.status, after.needsReview, after.needsReviewReason], ['Approved', false, null], 'posted, the flag and its reason cleared');
+    ok(!await inNeedsAction(id), 'out of needsAction=true');
+    eq(money(), before, 'balance and ledger rows unchanged');
+
+    const me = fin.users.financemanager.id;
+    const audits = (await api('GET', `${T}/${id}/history`, fm)).filter((h) => h.kind === 'Audit' && h.employeeId === me && h.changedColumns?.includes('"NeedsReview"'));
+    eq(audits.length, 1, 'one history row for the review (the second call wrote nothing)');
+    ok(audits[0].employeeNameAr, 'it names who did it');
+    log(`frd 8: ${after.number} «${flagged.needsReviewReason}» reviewed by «${audits[0].employeeNameAr}»; G balance | ledger rows ${before}`);
+    assertParty('review');
+  });
+
+  await s.proof(9, 'review: a flagged loan collection → 409, still flagged; the loans route clears it', async () => {
+    const st = await setup(f, fm, 'FRD9');
+    const p = await product(f, fm, { name: 'FRD9 منتج', amount: 6000, rate: 0.1, months: 6 });
+    const b = (await borrower(f, fm, { center: st.center, village: st.village, name: 'مقترض FRD9' })).id;
+    const account9 = await loanAccount(f, fm, { label: 'خزينة FRD9', fund: 10000 });
+    const loan = await registerLoan(fm, { borrowerId: b, productId: p, projectId: st.project });
+    await payout(fm, fm, loan, account9);
+    // The installment is 900 (5,400 over 6 months); 500 differs by more than 0.50.
+    const c = await collect(fm, fm, loan, account9, 500);
+    const flagged = await txn(fm, c);
+    same([flagged.status, flagged.needsReview], ['Approved', true], 'posted and flagged');
+    await expectError('POST', `${T}/${c}/review`, fm, undefined, 409, 'Finance.ReviewLoanCollection');
+    eq((await txn(fm, c)).needsReview, true, 'still flagged');
+    await api('POST', `/api/finance/loans/collections/${c}/review`, fin.tokens.accountant, undefined, [204]);
+    eq((await txn(fm, c)).needsReview, false, 'the loans route clears it');
+    log(`frd 9: ${flagged.number} «${flagged.needsReviewReason}»`);
+    assertParty('review of a collection');
+  });
+
+  await s.proof(10, 'review: a flagged document that was reversed is cleared too', async () => {
+    const doc = await receiptExpense('FRD10');
+    await postAndFlag(doc);
+    const rev = await reverse(fm, doc.id);
+    await submit(fm, rev);
+    const reversed = await txn(fm, doc.id);
+    same([reversed.status, reversed.reversedByTransactionId, reversed.needsReview], ['Approved', rev, true], 'reversed and still flagged');
+    const balance = balanceOf(ctx.G);
+    await review(fm, doc.id);
+    eq((await txn(fm, doc.id)).needsReview, false, 'cleared');
+    ok(!await inNeedsAction(doc.id), 'out of needsAction=true');
+    eq(balanceOf(ctx.G), balance, 'balance unchanged');
+    log(`frd 10: ${reversed.number} reversed by ${reversed.reversedByNumber}, reviewed`);
+    assertParty('review of a reversed document');
   });
 
   return s.results;

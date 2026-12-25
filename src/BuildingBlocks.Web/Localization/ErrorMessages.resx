@@ -622,6 +622,12 @@
   <data name="Finance.CannotReverseReversal" xml:space="preserve">
     <value>لا يمكن عكس حركة عكس.</value>
   </data>
+  <data name="Finance.ReviewLoanCollection" xml:space="preserve">
+    <value>مراجعة تحصيل القرض تتم من صفحة القروض.</value>
+  </data>
+  <data name="Finance.ReviewNotPosted" xml:space="preserve">
+    <value>المراجعة للحركات المرحَّلة فقط. رحِّل المسودة أو ألغِها.</value>
+  </data>
   <data name="Finance.SameAccount" xml:space="preserve">
     <value>التحويل يحتاج حسابين مختلفين.</value>
   </data>
