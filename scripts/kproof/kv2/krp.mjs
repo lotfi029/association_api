@@ -2,9 +2,11 @@
 // («بانتظار الإرسال»), partial periods, late lines, and money hidden from a Cook. Ticket 102: the value of wasted meals, the value
 // of the store now and each sponsor's lines are compared with the meal-waste, store-stock and production period reports. The home's
 // servings produced of the day's plan are compared with the servings whose production ended that day.
+// Issue 119 (KRP.11 - KRP.15): the ten paged kitchen reports sort by a column title.
 //   node scripts/kproof/kv2/run.mjs krp
 import { suite, userToken } from '../proofs/lib.mjs';
 import { roleOnlyUser } from '../inv3/inv3lib.mjs';
+import { instant, missing, parseCsv, sorted } from '../inv3/reports.mjs';
 import { addDays, api, eq, log, ok, opening, sql1 } from './kv2lib.mjs';
 import { pnkWorld } from './pnk.mjs';
 
@@ -238,5 +240,324 @@ export default async function krp(admin) {
     eq(o.production.produced, Number(h4.kpis.producedInPeriod.value), 'the overview\'s production counts by the day production ended');
   });
 
+  await sorting(s, admin, { w, newLine, day: to });
   return s.results;
+}
+
+// ---------------------------------------------------------------- issue 119: the ten paged reports sort by a column title
+
+/** The words the reports show (twins of KitchenLabels and KitchenReportCsv), written again so the proof does not lean on them. */
+const WORDS = {
+  line: {
+    Draft: 'مسودة', AwaitingMaterials: 'بانتظار المواد', AwaitingPurchase: 'بانتظار الشراء', MaterialsRejected: 'رُفضت المواد', Ready: 'جاهز للإنتاج', InProduction: 'قيد الإنتاج',
+    PartiallyProduced: 'أُنتج جزئيًا', ToClose: 'بانتظار الإغلاق', Produced: 'مكتمل الإنتاج', ClosedShort: 'أُغلق ناقصًا', Cancelled: 'ملغى',
+  },
+  transfer: { Draft: 'مسودة', Submitted: 'مُستلم', InTransit: 'في الطريق', Cancelled: 'ملغى' },
+  document: { Draft: 'مسودة', Confirmed: 'مؤكد', Cancelled: 'ملغى' },
+  waste: { Expired: 'منتهي الصلاحية', Spoiled: 'فاسد', Leftover: 'فائض غير مستهلك', Other: 'غير ذلك' },
+  writeOff: { Expired: 'منتهي الصلاحية', Spoiled: 'فاسد', Damaged: 'تالف', Other: 'غير ذلك' },
+  kind: { OutsideRecipe: 'خارج الوصفة', RecipeIncrease: 'زيادة على الوصفة' },
+  extra: { SponsorTaste: 'ذوق الكفيل', MoreBeneficiaries: 'زيادة المستفيدين', RecipeShortfall: 'نقص في الوصفة', Packaging: 'تغليف', Other: 'أخرى' },
+  charge: { Production: 'على تكلفة الوجبة', KitchenOverhead: 'مصروفات المطبخ العامة' },
+  extraStatus: { Approved: 'مضافة', Cancelled: 'ملغاة' },
+};
+const word = (table, value) => WORDS[table][value] ?? value;
+const map = (q) => JSON.parse(sql1(q) || '{}');
+
+async function sorting(s, admin, { w, newLine, day }) {
+  const { items: i, meals: m, t } = w;
+  const url = (path, query) => `${path}${path.includes('?') ? '&' : '?'}${query}`;
+  const read = async (path, token) => {
+    const r = await fetch(`${BASE}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+    ok(r.status === 200, `GET ${path} -> ${r.status}`);
+    return r;
+  };
+  /** Every row, read page by page; the total in the header must be the rows that came. */
+  const readAll = async (path, sort, size, token = admin) => {
+    const rows = [];
+    for (let page = 0; ; page++) {
+      const r = await read(url(path, `page=${page}&pageSize=${size}${sort ? `&sort=${sort}` : ''}`), token);
+      const part = await r.json();
+      rows.push(...part);
+      if (part.length === size) continue;
+      eq(r.headers.get('x-total-count'), String(rows.length), `${path} sort=${sort}: X-Total-Count`);
+      return rows;
+    }
+  };
+  const csv = async (path, sort) =>
+    parseCsv((await (await read(url(path, `format=csv${sort ? `&sort=${sort}` : ''}`), admin)).text()).replaceAll('\r', '').trimEnd()).slice(1);
+  const same = (actual, expected, what) => {
+    const at = actual.findIndex((x, n) => x !== expected[n]);
+    if (actual.length !== expected.length || at >= 0) ok(false, `${what}: ${actual.length} rows for ${expected.length}, first difference at ${at}: got ${actual[at]}, expected ${expected[at]}`);
+  };
+  const pageOf = (rows) => Math.min(200, Math.max(2, Math.ceil(rows.length / 3)));
+  const both = (key) => [key, `-${key}`];
+
+  /** Filled by KRP.11: what the rows do not say themselves - the instants, and the order of the columns that SQL sorts by. */
+  const from = {};
+
+  await s.proof('KRP.11', 'sort data: lines, transfers, waste, write-offs, returns and extras whose values differ, tie and are missing', async () => {
+    const line = '/api/kitchen/production-lines';
+    const meal = async (nameAr, rows) => {
+      const id = (await api('POST', '/api/kitchen/meals', admin, { nameAr: `${nameAr} ${t}`, categoryId: null, unitLabel: 'وجبة', shelfLife: 6, shelfLifeUnit: 'Hours', description: 'KPROOF KRP' })).id;
+      const version = (await api('POST', `/api/kitchen/meals/${id}/recipe-versions`, admin, { nameAr: `وصفة ${nameAr}`, mode: 'PerMeal', yieldServings: 1, copyFromVersionId: null })).id;
+      for (const [itemId, qty] of rows) await api('POST', `/api/kitchen/recipe-versions/${version}/ingredients`, admin, { itemId, uomId: null, qty, notes: null });
+      await api('POST', `/api/kitchen/recipe-versions/${version}/activate`, admin, {});
+      return id;
+    };
+    const ten = await meal('KPROOF فول 10', [[i.rice, 0.1], [i.oil, 0.01]]);
+    const nine = await meal('KPROOF فول 9', [[i.lentils, 0.05], [i.chicken, 0.1], [i.onion, 0.02]]);
+    const kitchen = async (nameAr) => {
+      const warehouseId = await w.warehouse(`${nameAr} ${t}`);
+      await api('POST', '/api/kitchen/warehouses', admin, { warehouseId, makeDefault: false });
+      return warehouseId;
+    };
+    const stocked = await kitchen('KPROOF KRP إنتاج'), fed = await kitchen('KPROOF KRP تحويلات');
+    const back = await w.warehouse(`KPROOF KRP مرتجعات ${t}`);
+    await opening(admin, stocked, [[i.rice, 100, 31], [i.chicken, 100, 118], [i.oil, 40, 72], [i.onion, 60, 15], [i.lentils, 80, 44]]);
+
+    const approved = async (mealId, servings, days, warehouseId = stocked) => {
+      const id = await newLine(servings, { mealId, warehouseId, plannedDate: addDays(days) });
+      await api('POST', `${line}/${id}/activate`, admin, {});
+      return id;
+    };
+    /** Started `hours` ago (the run takes its start from the line's first run), then finished. Returns the batch. */
+    const produce = async (id, servings, hours, ingredients = null) => {
+      await api('POST', `${line}/${id}/start`, admin, {});
+      if (hours) sql1(`update kit."ProductionLines" set "FirstRunAtUtc" = now() - interval '${hours} hours' where "Id"='${id}' returning 1`);
+      await api('POST', `${line}/${id}/finish`, admin, { servings, ingredients, notes: 'KPROOF KRP' });
+      return sql1(`select "Id" from kit."MealBatches" where "ProductionLineId"='${id}'`);
+    };
+    const extra = async (lineId, itemId, quantity, kind, reasonCategory, charge) =>
+      (await api('POST', '/api/kitchen/extras', admin, { lineId, itemId, quantity, kind, reasonCategory, reasonText: 'KPROOF KRP', charge })).id;
+
+    const a = await approved(m.riceChicken.id, 10, 0);
+    await api('POST', `${line}/${a}/other-costs`, admin, { nameAr: 'عمالة', unitAmount: 12, quantity: 1, note: 'KPROOF KRP' }, [201]);
+    const batchA = await produce(a, 10, 3, [{ itemId: i.rice, consumed: 1.5, wasted: 0.5, varianceReason: null }]);
+    const b = await approved(m.riceChicken.id, 20, 1);
+    await extra(b, i.lentils, 2, 'OutsideRecipe', 'SponsorTaste', 'Production');
+    const batchB = await produce(b, 15, 1, [{ itemId: i.chicken, consumed: 5, wasted: 0.2, varianceReason: 'KPROOF' }]);
+    const c = await approved(m.lentilSoup.id, 12, 0);
+    await extra(c, i.rice, 1, 'OutsideRecipe', 'Packaging', 'KitchenOverhead');
+    const batchC = await produce(c, 12, 0);
+    const batchD = await produce(await approved(ten, 8, 2), 8, 2);
+    await produce(await approved(nine, 6, 0), 6, 0);
+    await newLine(5, { mealId: m.riceChicken.id, warehouseId: stocked, plannedDate: addDays(2) }); // a draft: no estimate, no run
+    const open = await approved(m.lentilSoup.id, 9, 1);
+    sql1(`update kit."ProductionLines" set "EstReadyDate" = "PlannedDate" + 1 where "Id"='${open}' returning 1`);
+    await extra(open, i.rice, 1, 'OutsideRecipe', 'Other', 'Production');
+    await extra(open, i.lentils, 2, 'RecipeIncrease', 'MoreBeneficiaries', 'Production');
+    await extra(open, i.onion, 1.5, 'RecipeIncrease', 'RecipeShortfall', 'KitchenOverhead');
+    await api('POST', `/api/kitchen/extras/${await extra(open, i.chicken, 1, 'OutsideRecipe', 'Packaging', 'Production')}/cancel`, admin, { reason: 'KPROOF KRP' });
+    await extra(await approved(m.riceChicken.id, 4, 3, w.empty), i.rice, 3, 'RecipeIncrease', 'Other', 'Production'); // an empty warehouse: no rate, so no value
+
+    for (const [batch, quantity, reason] of [[batchA, 2, 'Expired'], [batchB, 3, 'Spoiled'], [batchC, 1, 'Leftover'], [batchA, 1, 'Other'], [batchD, 2, 'Spoiled']]) {
+      await api('POST', '/api/kitchen/meal-waste', admin, { mealBatchId: batch, quantity, reason, notes: 'KPROOF KRP' });
+    }
+
+    // Transfers: one received whole, one short, one on its way, one not sent yet.
+    await api('PUT', `/api/inventory/warehouses/${fed}/require-receiving`, admin, { requireReceiving: true });
+    const transfer = async (lineId, sent) => {
+      const { transferDocumentId: id } = await api('POST', '/api/kitchen/dev/line-transfer', admin, { lineId, sourceWarehouseId: w.main });
+      if (sent) await api('POST', `/api/inventory/stock-transfers/${id}/dispatch`, admin, {});
+      return id;
+    };
+    const whole = await approved(m.lentilSoup.id, 100, 0, fed);
+    await api('POST', `/api/kitchen/transfers/${await transfer(whole, true)}/receive`, admin, { lines: null, shortfallReason: null });
+    await produce(whole, 60, 0); // the material of 40 servings stays on the line
+    const short = await approved(m.riceChicken.id, 40, 1, fed);
+    const shortDoc = await transfer(short, true);
+    const documentLineId = sql1(`select "Id" from inv."StockDocumentItems" where "DocumentId"='${shortDoc}' and "ItemId"='${i.chicken}'`);
+    await api('POST', `/api/kitchen/transfers/${shortDoc}/receive`, admin, { lines: [{ documentLineId, receivedQty: 8 }], shortfallReason: 'KPROOF تلف في الطريق' });
+    await transfer(await approved(m.lentilSoup.id, 30, 2, fed), true);
+    await transfer(await approved(m.lentilSoup.id, 20, 3, fed), false);
+
+    // Returns and write-offs, of a line and of no line (then they are the default kitchen warehouse's).
+    // On a fresh database that is this run's own main warehouse, stocked already; on a used one it is an earlier run's.
+    if (w.store !== w.main) await opening(admin, w.store, [[i.rice, 30, 33], [i.onion, 12, 16], [i.oil, 3, 71]]);
+    const rowsOf = (lines) => lines.map(([itemId, qty]) => ({ itemId, qty }));
+    const giveBack = (lineId, lines) => api('POST', '/api/kitchen/returns', admin, { lineId, targetWarehouseId: back, reason: 'KPROOF KRP', lines: rowsOf(lines) });
+    await giveBack(whole, [[i.lentils, 1], [i.onion, 0.3]]);
+    await giveBack(null, [[i.rice, 4], [i.onion, 2], [i.oil, 1]]);
+    await giveBack(short, [[i.rice, 1]]);
+    await giveBack(null, [[i.rice, 4]]);
+    await api('POST', `${line}/${whole}/return-leftover`, admin, { items: rowsOf([[i.lentils, 1]]) });
+    const writeOff = async (lineId, reason, then, lines) => {
+      const { id } = await api('POST', '/api/kitchen/write-offs', admin, { lineId, reason, notes: 'KPROOF KRP', lines: rowsOf(lines) });
+      if (then) await api('POST', `/api/kitchen/write-offs/${id}/${then}`, admin, {});
+    };
+    await writeOff(whole, 'Spoiled', 'confirm', [[i.oil, 0.1]]);
+    await writeOff(null, 'Expired', 'confirm', [[i.onion, 2], [i.rice, 1]]);
+    await writeOff(null, 'Damaged', null, [[i.rice, 2]]);
+    await writeOff(null, 'Other', 'cancel', [[i.oil, 0.5]]);
+    await writeOff(short, 'Damaged', 'confirm', [[i.rice, 0.5]]);
+
+    const at = (table, column) => map(`select json_object_agg("Id", (extract(epoch from "${column}") * 1000000)::bigint) from kit."${table}"`);
+    const rank = (table, key, column) => map(`select json_object_agg(k, n) from (select "${key}" k, dense_rank() over (order by "${column}") n from kit."${table}" where "${column}" is not null) x`);
+    const sent = 'select "TransferDocumentId" from kit."MaterialRequests"';
+    Object.assign(from, {
+      wasteAt: at('MealWaste', 'CreatedAtUtc'), writeOffAt: at('MaterialWriteOffs', 'CreatedAtUtc'), returnAt: at('KitchenReturns', 'CreatedAtUtc'), extraAt: at('ProductionExtras', 'RequestedAtUtc'),
+      meal: rank('Meals', 'Id', 'NameAr'), line: rank('ProductionLines', 'Number', 'Number'), batch: rank('MealBatches', 'Number', 'Number'),
+      returnDoc: rank('KitchenReturns', 'TransferDocumentNumber', 'TransferDocumentNumber'),
+      planned: map('select json_object_agg("Id", "PlannedDate") from kit."ProductionLines"'),
+      transfer: map(`select json_object_agg("Id", n) from (select "Id", row_number() over (order by "SubmittedAtUtc" desc nulls last, "Number" collate "C") n from inv."StockDocuments" where "Id" in (${sent})) x`),
+      transferLine: map(`select json_object_agg("DocumentId" || '/' || "ItemId", "LineNo") from inv."StockDocumentItems" where "DocumentId" in (${sent})`),
+    });
+  });
+
+  const ahead = `from=${day}&to=${addDays(3)}`, now = `from=${day}&to=${day}`;
+  /** Newest first; the lines of one document stay together. */
+  const newest = (times, id) => (a, b) => times[a[id]] > times[b[id]] || a[id] === b[id];
+  const planned = (a, b) => a.plannedDate < b.plannedDate || (a.plannedDate === b.plannedDate && a.number < b.number);
+  /** Each report: its rows' unique key, today's order as pairs that must hold, every key of the web's registry (the money keys
+   * apart, with their field), `gaps` - the keys that must have a row without a value here - and the sort the CSV proof uses, with
+   * what names a row in the list and in the file. */
+  const reports = () => [
+    {
+      name: 'production-cost', query: ahead, id: (r) => r.lineId, before: planned, gaps: ['est', 'per', 'estPer', 'variance'],
+      keys: { meal: (r) => r.mealNameAr, status: (r) => word('line', r.status), date: (r) => r.plannedDate, servings: (r) => r.producedServings * 1e7 + r.plannedServings },
+      money: {
+        est: 'estCost', actual: 'actualCost', per: 'actualPerServing', estPer: 'estPerServing', waste: 'wasteCost', extras: 'extrasCost', overhead: 'overheadExtras', variance: 'variance',
+      },
+      csv: ['-servings', (r) => r.number, (l) => l[0]],
+    },
+    {
+      name: 'materials', query: ahead, id: (r) => `${r.lineId}/${r.itemId}`, gaps: [], money: {},
+      before: (a, b) => (a.lineId === b.lineId ? a.itemNameAr <= b.itemNameAr
+        : planned({ plannedDate: from.planned[a.lineId], number: a.lineNumber }, { plannedDate: from.planned[b.lineId], number: b.lineNumber })),
+      keys: {
+        meal: (r) => r.mealNameAr, item: (r) => r.itemNameAr, planned: (r) => r.planned, received: (r) => r.received, shared: (r) => r.fromShared, returned: (r) => r.returned,
+        net: (r) => r.netIssued, consumed: (r) => r.consumed, wasted: (r) => r.wasted, released: (r) => r.released, retained: (r) => r.retained,
+      },
+      csv: ['-item', (r) => `${r.lineNumber} ${r.itemNameAr}`, (l) => `${l[0]} ${l[2]}`],
+    },
+    {
+      name: 'production-time', query: ahead, id: (r) => r.lineId, before: planned, gaps: ['ready', 'first', 'last', 'perHour', 'delay'], money: {},
+      keys: {
+        meal: (r) => r.mealNameAr, status: (r) => word('line', r.status), planned: (r) => r.plannedDate, ready: (r) => r.estReadyDate, first: (r) => r.firstRunAtUtc && instant(r.firstRunAtUtc),
+        last: (r) => r.lastRunAtUtc && instant(r.lastRunAtUtc), runs: (r) => r.runCount, hours: (r) => r.hours, produced: (r) => r.producedServings, perHour: (r) => r.servingsPerHour,
+        delay: (r) => r.delayDays,
+      },
+      csv: ['-hours', (r) => r.number, (l) => l[0]],
+    },
+    {
+      name: 'cost-per-serving', query: ahead, id: (r) => r.mealId, before: (a, b) => a.mealNameAr <= b.mealNameAr, gaps: [],
+      keys: { meal: (r) => r.mealNameAr, lines: (r) => r.lines, servings: (r) => r.servings },
+      money: { min: 'min', avg: 'average', max: 'max', est: 'estimate', variance: 'variance' },
+      csv: ['-avg', (r) => r.mealNameAr, (l) => l[0]],
+    },
+    {
+      name: 'transfers', query: ahead, id: (r) => `${r.documentId}/${r.itemId}`, gaps: ['reason', 'at'],
+      before: (a, b) => (a.documentId === b.documentId ? from.transferLine[`${a.documentId}/${a.itemId}`] < from.transferLine[`${b.documentId}/${b.itemId}`]
+        : from.transfer[a.documentId] < from.transfer[b.documentId]),
+      keys: {
+        item: (r) => r.itemNameAr, status: (r) => word('transfer', r.status), line: (r) => r.lineNumber, sent: (r) => r.sent, received: (r) => r.received, loss: (r) => r.transitLoss,
+        reason: (r) => r.shortfallReason, at: (r) => r.receivedAtUtc && instant(r.receivedAtUtc),
+      },
+      money: { lossValue: 'transitLossValue' },
+      csv: ['-item', (r) => `${r.number} ${r.itemNameAr}`, (l) => `${l[0]} ${l[3]}`],
+    },
+    {
+      name: 'meal-waste', query: now, id: (r) => r.wasteId, before: newest(from.wasteAt, 'wasteId'), gaps: [],
+      keys: {
+        meal: (r) => from.meal[r.mealId], date: (r) => from.wasteAt[r.wasteId], batch: (r) => from.batch[r.batchNumber], line: (r) => from.line[r.lineNumber], qty: (r) => r.quantity,
+        reason: (r) => word('waste', r.reason),
+      },
+      money: { value: 'value' },
+      csv: ['-value', (r) => r.number, (l) => l[0]],
+    },
+    {
+      name: 'write-offs', query: now, id: (r) => `${r.writeOffId}/${r.itemId}`, before: newest(from.writeOffAt, 'writeOffId'), gaps: ['line', 'value'],
+      keys: {
+        item: (r) => r.itemNameAr, date: (r) => from.writeOffAt[r.writeOffId], line: (r) => from.line[r.lineNumber], reason: (r) => word('writeOff', r.reason),
+        status: (r) => word('document', r.status), qty: (r) => r.qty,
+      },
+      money: { value: 'value' },
+      csv: ['-item', (r) => `${r.number} ${r.itemNameAr}`, (l) => `${l[0]} ${l[5]}`],
+    },
+    {
+      // A return is confirmed as it is made, so its status is one word in every row: that sort must leave today's order.
+      name: 'returns', query: now, id: (r) => `${r.returnId}/${r.itemId}`, before: newest(from.returnAt, 'returnId'), gaps: ['line'], constant: ['status'],
+      keys: {
+        item: (r) => r.itemNameAr, date: (r) => from.returnAt[r.returnId], line: (r) => from.line[r.lineNumber], status: (r) => word('document', r.status), qty: (r) => r.qty,
+        doc: (r) => from.returnDoc[r.documentNumber],
+      },
+      money: { value: 'value' },
+      csv: ['item', (r) => `${r.number} ${r.itemNameAr}`, (l) => `${l[0]} ${l[4]}`],
+    },
+    {
+      name: 'store-stock', query: '', id: (r) => `${r.storeNameAr}/${r.itemId}`, before: (a, b) => a.itemNameAr <= b.itemNameAr, gaps: [],
+      keys: { item: (r) => r.itemNameAr, store: (r) => r.storeNameAr, qty: (r) => r.qty, attributed: (r) => r.attributed, shared: (r) => r.shared },
+      money: { rate: 'rate', value: 'value' },
+      csv: ['-value', (r) => `${r.storeNameAr} ${r.itemNameAr}`, (l) => `${l[0]} ${l[1]}`],
+    },
+    {
+      name: 'extras', query: now, id: (r) => r.extraId, before: newest(from.extraAt, 'extraId'), gaps: ['value'],
+      keys: {
+        item: (r) => r.itemNameAr, date: (r) => from.extraAt[r.extraId], line: (r) => from.line[r.lineNumber], meal: (r) => from.meal[r.mealId], kind: (r) => word('kind', r.kind),
+        qty: (r) => r.quantity, reason: (r) => word('extra', r.reason), charge: (r) => word('charge', r.charge), status: (r) => word('extraStatus', r.status),
+      },
+      money: { value: 'estimatedValue' },
+      csv: ['-item', (r) => r.number, (l) => l[0]],
+    },
+  ].map((r) => ({
+    ...r, path: `/api/kitchen/reports/${r.name}${r.query ? `?${r.query}` : ''}`, seen: Object.keys(r.keys)[0],
+    keys: { ...r.keys, ...Object.fromEntries(Object.entries(r.money).map(([key, field]) => [key, (row) => row[field]])) },
+  }));
+
+  await s.proof('KRP.12', 'no sort: today\'s order; every key both ways over several pages: no row lost or repeated, the order right, a missing value last', async () => {
+    for (const r of reports()) {
+      const all = await readAll(r.path, null, 200);
+      ok(all.length >= 4, `${r.name}: ${all.length} rows are too few to prove an order`);
+      eq(new Set(all.map(r.id)).size, all.length, `${r.name}: the rows' key is unique`);
+      all.slice(1).forEach((b, n) => ok(r.before(all[n], b), `${r.name}: today's order breaks between ${r.id(all[n])} and ${r.id(b)}`));
+      const size = pageOf(all);
+      same((await readAll(r.path, null, size)).map(r.id), all.map(r.id), `${r.name} without a sort, paged by ${size}`);
+      for (const [key, valueOf] of Object.entries(r.keys)) {
+        const values = all.map(valueOf);
+        if (!r.constant?.includes(key)) ok(new Set(values).size > 1, `${r.name} ${key}: one value in every row proves nothing`);
+        if (r.gaps.includes(key)) ok(values.some(missing) && !values.every(missing), `${r.name} ${key}: needs rows with and without a value`);
+        await Promise.all(both(key).map(async (sort) =>
+          same((await readAll(r.path, sort, size)).map(r.id), sorted(all, valueOf, sort !== key).map(r.id), `${r.name} sort=${sort}`)));
+      }
+      log(`  ${r.name}: ${all.length} rows, pages of ${size}, ${Object.keys(r.keys).length} keys both ways`);
+    }
+  });
+
+  await s.proof('KRP.13', 'an unknown or empty key is 400 and the Arabic message lists the keys', async () => {
+    for (const r of reports()) {
+      for (const sort of ['bogus', '', '-', `--${r.seen}`]) {
+        const res = await get(admin, url(r.path, `sort=${sort}`));
+        eq(res.status, 400, `${r.name} sort=«${sort}»`);
+        const text = JSON.stringify(res.body);
+        ok(text.includes('الترتيب المتاح') && Object.keys(r.keys).every((k) => text.includes(k)), `${r.name}: the message lists the keys: ${text}`);
+      }
+    }
+  });
+
+  await s.proof('KRP.14', 'without Kitchen.Costing.View every money key of the ten gives the default order both ways and its column is null; the other keys still sort', async () => {
+    const cook = await userToken(admin, await roleOnlyUser(admin, 'Cook', 'krpcook'));
+    let keys = 0;
+    for (const r of reports()) {
+      const all = await readAll(r.path, null, 200, cook);
+      const size = pageOf(all), plain = all.map(r.id);
+      const orders = (key, token) => Promise.all(both(key).map(async (sort) => (await readAll(r.path, sort, size, token)).map(r.id)));
+      for (const [key, field] of Object.entries(r.money)) {
+        ok(all.every((row) => row[field] === null), `${r.name} ${field}: null for the Cook, never 0`);
+        const [mine, theirs] = await Promise.all([orders(key, cook), orders(key, admin)]);
+        mine.forEach((ids, n) => same(ids, plain, `${r.name} sort=${both(key)[n]} for the Cook`));
+        ok(theirs.some((ids) => ids.join() !== plain.join()), `${r.name} ${key}: the admin's order must differ from the default, or this proves nothing`);
+        keys++;
+      }
+      same((await readAll(r.path, `-${r.seen}`, size, cook)).map(r.id), sorted(all, r.keys[r.seen], true).map(r.id), `${r.name} sort=-${r.seen} for the Cook`);
+    }
+    eq(keys, 20, 'the money keys of the ten reports');
+  });
+
+  await s.proof('KRP.15', 'the CSV follows the sort, and without one keeps today\'s order: the same rows in the same order as the list', async () => {
+    for (const r of reports()) {
+      const [key, ofRow, ofLine] = r.csv;
+      for (const sort of [null, key]) same((await csv(r.path, sort)).map(ofLine), (await readAll(r.path, sort, 200)).map(ofRow), `${r.name} csv sort=${sort}`);
+    }
+  });
 }

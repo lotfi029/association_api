@@ -144,21 +144,21 @@ export default async function reports(admin) {
   return s.results;
 }
 
-// ---------------------------------------------------------------- issue 119: the seven paged reports sort by a column title
+// ---------------------------------------------------------------- issue 119: the seven paged reports sort by a column title (kv2/krp.mjs uses the exported helpers for the kitchen's ten)
 
 /** The API's one rule for sorted text (BuildingBlocks SortText), said again here so the proof does not lean on it: no
  * tashkeel or tatweel, one alef, ؤ and ئ as ء, ى as ي, ة as ت, no case, single spaces, a number by its value; then ordinal. */
 const textKey = (v) => String(v).replace(/[\u0640\u064B-\u065F\u0670]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/[ؤئ]/g, 'ء').replace(/ى/g, 'ي').replace(/ة/g, 'ت')
   .toLowerCase().replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/\d+/g, (d) => d.replace(/^0+(?=\d)/, '').padStart(20, '0'))
   .trim().replace(/\s+/g, ' ');
-const missing = (v) => v === null || v === undefined || v === '' || v === '—';
+export const missing = (v) => v === null || v === undefined || v === '' || v === '—';
 const compare = (a, b) => (typeof a === 'number' ? a - b : textKey(a) < textKey(b) ? -1 : textKey(a) > textKey(b) ? 1 : 0);
 /** The order a sort must give: a missing value last either way, equal rows as the default order has them. */
-const sorted = (rows, valueOf, descending) => rows.map((row) => ({ row, v: valueOf(row) })).sort((a, b) =>
+export const sorted = (rows, valueOf, descending) => rows.map((row) => ({ row, v: valueOf(row) })).sort((a, b) =>
   (missing(a.v) || missing(b.v) ? Number(missing(a.v)) - Number(missing(b.v)) : (descending ? -1 : 1) * compare(a.v, b.v))).map((x) => x.row);
 /** An instant as text that orders by time, whatever number of decimals it was written with. */
-const instant = (iso) => { const [at, part = ''] = iso.replace('Z', '').split('.'); return `${at}.${part.padEnd(7, '0')}`; };
-const parseCsv = (text) => text.replace(/^\uFEFF/, '').split('\n').map((l) =>
+export const instant = (iso) => { const [at, part = ''] = iso.replace('Z', '').split('.'); return `${at}.${part.padEnd(7, '0')}`; };
+export const parseCsv = (text) => text.replace(/^\uFEFF/, '').split('\n').map((l) =>
   [...`,${l}`.matchAll(/,(?:"((?:[^"]|"")*)"|([^,]*))/g)].map((m) => (m[1] === undefined ? m[2] : m[1].replaceAll('""', '"'))));
 
 async function sorting(s, admin, { g, piece, day, submit }) {

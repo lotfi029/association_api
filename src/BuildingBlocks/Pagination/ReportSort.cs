@@ -84,6 +84,15 @@ public static class ReportSorting
         return Expression.Lambda<Func<T, int?>>(place, column.Parameters);
     }
 
+    /// <summary>In SQL: by the Arabic word of an enum column (<see cref="WordOrder"/>), for a query whose row is a join.</summary>
+    public static IOrderedQueryable<T> OrderByWord<T, TEnum>(
+        this IQueryable<T> query, Expression<Func<T, TEnum?>> column, Func<TEnum, string> word, bool descending)
+        where TEnum : struct, Enum => query.OrderBySort(WordOrder(column, word), descending);
+
+    /// <summary>A page whose ids were sorted in memory: the loaded <paramref name="rows"/> in the order of those ids.</summary>
+    public static PagedList<T> InOrder<T>(this PagedList<Guid> ids, IEnumerable<T> rows, Func<T, Guid> idOf) =>
+        new([.. ids.Join(rows, id => id, idOf, (_, row) => row)], ids.TotalCount);
+
     private static readonly Comparer<IComparable?> Values = Comparer<IComparable?>.Create((a, b) =>
         a is string x && b is string y ? string.CompareOrdinal(x, y) : Comparer<IComparable>.Default.Compare(a, b));
 }

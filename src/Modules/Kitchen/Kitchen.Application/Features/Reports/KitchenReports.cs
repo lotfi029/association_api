@@ -59,17 +59,32 @@ internal abstract class KitchenReportValidator<T> : AbstractValidator<T>
     }
 }
 
-internal sealed class GetProductionCostReportValidator : KitchenReportValidator<GetProductionCostReportQuery>;
+internal sealed class GetProductionCostReportValidator : KitchenReportValidator<GetProductionCostReportQuery>
+{
+    public GetProductionCostReportValidator() => this.ApplySortRules(q => q.Sort, KitchenReportSorts.ProductionCost.Keys);
+}
 
-internal sealed class GetMaterialsReportValidator : KitchenReportValidator<GetMaterialsReportQuery>;
+internal sealed class GetMaterialsReportValidator : KitchenReportValidator<GetMaterialsReportQuery>
+{
+    public GetMaterialsReportValidator() => this.ApplySortRules(q => q.Sort, KitchenReportSorts.Materials.Keys);
+}
 
-internal sealed class GetProductionTimeReportValidator : KitchenReportValidator<GetProductionTimeReportQuery>;
+internal sealed class GetProductionTimeReportValidator : KitchenReportValidator<GetProductionTimeReportQuery>
+{
+    public GetProductionTimeReportValidator() => this.ApplySortRules(q => q.Sort, KitchenReportSorts.ProductionTime.Keys);
+}
 
 internal sealed class GetDistributionReportValidator : KitchenReportValidator<GetDistributionReportQuery>;
 
-internal sealed class GetCostPerServingReportValidator : KitchenReportValidator<GetCostPerServingReportQuery>;
+internal sealed class GetCostPerServingReportValidator : KitchenReportValidator<GetCostPerServingReportQuery>
+{
+    public GetCostPerServingReportValidator() => this.ApplySortRules(q => q.Sort, KitchenReportSorts.CostPerServing.Keys);
+}
 
-internal sealed class GetTransfersReportValidator : KitchenReportValidator<GetTransfersReportQuery>;
+internal sealed class GetTransfersReportValidator : KitchenReportValidator<GetTransfersReportQuery>
+{
+    public GetTransfersReportValidator() => this.ApplySortRules(q => q.Sort, KitchenReportSorts.Transfers.Keys);
+}
 
 internal sealed class GetExpiryReportValidator : AbstractValidator<GetExpiryReportQuery>
 {
@@ -148,7 +163,7 @@ internal sealed class GetProductionCostReportHandler(KitchenDbContext db, ICurre
                 ReportFilters.Money(cost, per is { } p && l.EstPerServing is { } e ? p - e : null),
                 ReportFilters.Money(cost, m.Materials), ReportFilters.Money(cost, m.Other));
         })];
-        return Result.Success<IReadOnlyList<ProductionCostRow>>(rows.ToPagedList(q.Page, q.PageSize));
+        return Result.Success<IReadOnlyList<ProductionCostRow>>(rows.Sort(KitchenReportSorts.ProductionCost, q.Sort).ToPagedList(q.Page, q.PageSize));
     }
 }
 
@@ -181,7 +196,7 @@ internal sealed class GetMaterialsReportHandler(KitchenDbContext db, IKitchenSto
             })
             .OrderBy(x => x.PlannedDate).ThenBy(x => x.Number, StringComparer.Ordinal).ThenBy(x => x.Row.ItemNameAr, StringComparer.Ordinal).ThenBy(x => x.Row.ItemId)
             .Select(x => x.Row)];
-        return Result.Success<IReadOnlyList<MaterialsReconciliationRow>>(rows.ToPagedList(q.Page, q.PageSize));
+        return Result.Success<IReadOnlyList<MaterialsReconciliationRow>>(rows.Sort(KitchenReportSorts.Materials, q.Sort).ToPagedList(q.Page, q.PageSize));
     }
 }
 
@@ -204,7 +219,7 @@ internal sealed class GetProductionTimeReportHandler(KitchenDbContext db)
                 l.Id, l.Number, l.MealId, meals.GetValueOrDefault(l.MealId), l.Status.ToString(), l.PlannedDate, l.EstReadyDate, l.FirstRunAtUtc, l.LastRunAtUtc,
                 l.RunCount, hours, l.ProducedServings, hours == 0 ? null : decimal.Round(l.ProducedServings / hours, 2), delay);
         })];
-        return Result.Success<IReadOnlyList<ProductionTimeRow>>(rows.ToPagedList(q.Page, q.PageSize));
+        return Result.Success<IReadOnlyList<ProductionTimeRow>>(rows.Sort(KitchenReportSorts.ProductionTime, q.Sort).ToPagedList(q.Page, q.PageSize));
     }
 }
 
@@ -232,7 +247,7 @@ internal sealed class GetCostPerServingReportHandler(KitchenDbContext db, ICurre
                 g.Key, meals.GetValueOrDefault(g.Key), g.Count(), servings, ReportFilters.Money(cost, decimal.Round(per.Min(), 4)), ReportFilters.Money(cost, average),
                 ReportFilters.Money(cost, decimal.Round(per.Max(), 4)), ReportFilters.Money(cost, estimate), ReportFilters.Money(cost, estimate is { } e ? average - e : null));
         }).OrderBy(r => r.MealNameAr, StringComparer.Ordinal).ThenBy(r => r.MealId)];
-        return Result.Success<IReadOnlyList<CostPerServingRow>>(rows.ToPagedList(q.Page, q.PageSize));
+        return Result.Success<IReadOnlyList<CostPerServingRow>>(rows.Sort(KitchenReportSorts.CostPerServing, q.Sort).ToPagedList(q.Page, q.PageSize));
     }
 }
 
@@ -267,7 +282,8 @@ internal sealed class GetTransfersReportHandler(KitchenDbContext db, IKitchenSto
             .ToDictionary(i => i.ItemId, i => i.NameAr);
         bool cost = currentUser.HasPermission(KitchenPermissions.Costing.View);
 
-        List<TransferReportRow> rows = [.. docs.OrderByDescending(d => d.SubmittedAtUtc).ThenBy(d => d.Number, StringComparer.Ordinal).SelectMany(d =>
+        // The document's id, then its lines in their own order (LineNo, unique in the document), end the order on one row.
+        List<TransferReportRow> rows = [.. docs.OrderByDescending(d => d.SubmittedAtUtc).ThenBy(d => d.Number, StringComparer.Ordinal).ThenBy(d => d.DocumentId).SelectMany(d =>
         {
             Guid? docLine = requests.FirstOrDefault(r => r.DocumentId == d.DocumentId)?.LineId;
             return d.Lines.Select(TransferLines.Item).Select(i =>
@@ -278,7 +294,7 @@ internal sealed class GetTransfersReportHandler(KitchenDbContext db, IKitchenSto
                     i.SentQty, i.ReceivedQty, i.TransitLossQty, ReportFilters.Money(cost, i.TransitLossValue), d.ShortfallReason, d.ReceivedAtUtc);
             });
         })];
-        return Result.Success<IReadOnlyList<TransferReportRow>>(rows.ToPagedList(q.Page, q.PageSize));
+        return Result.Success<IReadOnlyList<TransferReportRow>>(rows.Sort(KitchenReportSorts.Transfers, q.Sort).ToPagedList(q.Page, q.PageSize));
     }
 }
 
