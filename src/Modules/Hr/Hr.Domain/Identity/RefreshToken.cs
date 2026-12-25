@@ -57,7 +57,9 @@ internal sealed class RefreshToken : Entity
 
     /// <summary>Rotation chain: the token that replaced this one, so a reused (already-rotated)
     /// refresh token is detectable - its own row is revoked, and presenting it again is a signal
-    /// worth treating as compromise (H3 rejects it and revokes the whole chain).</summary>
+    /// worth treating as compromise (H3 rejects it and revokes every active token of the employee),
+    /// unless it is a retry (<see cref="CanBeRetried"/>). Null on a token revoked without a
+    /// replacement: logout, a password change, or a sibling nobody used.</summary>
     public Guid? ReplacedByTokenId { get; private set; }
 
     /// <summary>Named to avoid colliding with <c>Entity.IsActive</c> (soft-delete semantics this
@@ -92,4 +94,13 @@ internal sealed class RefreshToken : Entity
         RevokedAt = now;
         ReplacedByTokenId = replacedByTokenId;
     }
+
+    /// <summary>True while a replaced token may be presented again because its answer was lost: it has
+    /// a replacement and was revoked at most <paramref name="window"/> ago (zero = never). The caller
+    /// also checks that the replacement itself is still unused.</summary>
+    public bool CanBeRetried(DateTimeOffset now, TimeSpan window) =>
+        window > TimeSpan.Zero
+        && ReplacedByTokenId is not null
+        && RevokedAt is { } revokedAt
+        && now - revokedAt <= window;
 }

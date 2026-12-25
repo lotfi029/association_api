@@ -9,8 +9,9 @@ namespace Hr.Contracts.Auth;
 public sealed record LoginCommand(string UserNameOrEmail, string Password, string? ClientIp = null) : ICommand<AuthTokenResponse>;
 
 /// <summary>Rotates a refresh token: the presented token is revoked and replaced atomically with
-/// a new (access, refresh) pair. Presenting an already-rotated (reused) token revokes the whole
-/// chain - see the handler's own remarks.</summary>
+/// a new (access, refresh) pair. Presenting an already-rotated (reused) token revokes every active
+/// token of the employee, unless it is a short retry after a lost answer or lost a race - see the
+/// handler's own remarks.</summary>
 public sealed record RefreshTokenCommand(string RefreshToken) : ICommand<AuthTokenResponse>;
 
 /// <summary>Logout. SEC-3: the token comes from the caller's own HttpOnly cookie, so this can only
