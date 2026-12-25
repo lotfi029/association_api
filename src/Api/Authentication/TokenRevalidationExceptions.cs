@@ -4,9 +4,9 @@ namespace Api.Authentication;
 /// SEC-1/A2/R3. The reason <c>OnTokenValidated</c> (<c>DI.cs</c>) rejected an otherwise
 /// signature-valid, unexpired token: the subject no longer resolves to an employee, the token's
 /// <c>security_stamp</c> claim no longer matches the live one, or a forced password change is
-/// outstanding on a route other than <c>/api/auth/change-password</c>. <c>OnChallenge</c> maps
-/// this to <c>401</c> and echoes <see cref="Exception.Message"/> as the
-/// <c>WWW-Authenticate</c> <c>error_description</c> - distinct from
+/// outstanding on a route other than <c>POST /api/auth/change-password</c> and
+/// <c>GET /api/auth/password-rules</c>. <c>OnChallenge</c> maps this to <c>401</c> and echoes
+/// <see cref="Exception.Message"/> as the <c>WWW-Authenticate</c> <c>error_description</c> - distinct from
 /// <see cref="TokenSessionUnavailableException"/>, which is not the token's fault.
 /// </summary>
 internal sealed class TokenRevalidationFailedException(string reason) : Exception(reason);

@@ -44,6 +44,7 @@ const EMPLOYEE_NAME_AR = {
   nwfnowread: 'قارئ قائمة الأسر', nwfnowstore: 'أمين مخزن قائمة الأسر',
   nwfaidread: 'قارئ المساعدات', nwfaidstore: 'أمين مخزن المساعدات', nwfaidnone: 'بلا أسر', nwflendread: 'قارئ العهد', spnaidstore: 'أمين مخزن الكفالات', spnaidsps: 'قارئ الكفالات',
   fama6view: 'عارض الكفالات',
+  op80forced: 'مطالب بتغيير كلمة المرور',
 };
 
 /** A fresh employee; `departmentId` defaults to any active department. Returns { id, userName, email }. */

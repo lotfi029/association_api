@@ -96,6 +96,14 @@ internal sealed class AuthEndpoints : IEndpoint
                 new ChangePasswordCommand(employeeId, request.CurrentPassword, request.NewPassword), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequireAuthorization().RequireRateLimiting(RateLimitPolicies.HrAccount);
+
+        // The rules that page states before the first try. No permission: a person who must change their
+        // password reads them too (TokenSessionRevalidation lets exactly this GET through). No rate limit:
+        // opening the page must not use up HrAccount's change-password and logout attempts.
+        group.MapGet("/password-rules", async (
+            IQueryHandler<GetPasswordRulesQuery, PasswordRules> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetPasswordRulesQuery(), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequireAuthorization();
     }
 
     private static IResult Issue(HttpContext http, AuthTokenResponse tokens)
