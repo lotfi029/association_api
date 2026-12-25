@@ -4,6 +4,7 @@ using Inventory.Contracts.Items;
 using Inventory.Domain.Documents;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Items;
+using Inventory.Domain.Purchasing;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
@@ -52,7 +53,7 @@ internal sealed class GetItemStockLevelsHandler(InventoryDbContext db, IWarehous
                 (p, l) => new { p.WarehouseId, l.ProductId, l.Quantity, l.ReceivedQuantity, l.ConversionFactor })
             .ToListAsync(ct);
         var onOrder = poLines.GroupBy(l => (l.WarehouseId, unitOf[l.ProductId]))
-            .ToDictionary(g => g.Key, g => g.Sum(l => Math.Max(0, l.Quantity - l.ReceivedQuantity) * l.ConversionFactor));
+            .ToDictionary(g => g.Key, g => g.Sum(l => PurchaseOrderLine.RemainingStockQty(l.Quantity, l.ReceivedQuantity, l.ConversionFactor)));
 
         Dictionary<(Guid, Guid), decimal> minimum = (await db.ItemReorderLevels.Where(r => itemIds.Contains(r.ItemId))
                 .Select(r => new { r.WarehouseId, r.ItemId, r.MinQty }).ToListAsync(ct))

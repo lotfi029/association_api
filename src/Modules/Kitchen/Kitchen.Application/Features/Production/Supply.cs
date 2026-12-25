@@ -144,9 +144,11 @@ internal sealed class GetMaterialRequestHandler(KitchenDbContext db, IKitchenSto
     }
 }
 
-/// <summary>Plan §C.6 "/store", KL-A6: per item of one kitchen warehouse - its balance, attributed to its lines, shared, in transit.</summary>
+/// <summary>Plan §C.6 "/store", KL-A6: per item of one kitchen warehouse - its balance, attributed to its lines, shared, and on the
+/// way («في الطريق»): transfers sent and not received, plus what started purchase orders into it have not received yet. The
+/// two never hold the same goods: a transfer carries stock that already left another warehouse, an order what no warehouse has.</summary>
 internal sealed class GetKitchenStoreHandler(
-    KitchenDbContext db, IKitchenStockPosting stock, IWarehouseDirectory warehouses, ICurrentUser currentUser)
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, IWarehouseDirectory warehouses, ICurrentUser currentUser)
     : IQueryHandler<GetKitchenStoreQuery, KitchenStoreView>
 {
     public async Task<Result<KitchenStoreView>> HandleAsync(GetKitchenStoreQuery query, CancellationToken ct = default)
@@ -172,6 +174,11 @@ internal sealed class GetKitchenStoreHandler(
             .Select(r => r.TransferDocumentId!.Value).Distinct().ToListAsync(ct);
         var inTransit = (await stock.GetDocumentsAsync(transfers, ct)).Where(d => d.Status == "InTransit")
             .SelectMany(d => d.Lines).GroupBy(l => l.ItemId).ToDictionary(g => g.Key, g => g.Sum(l => l.SentQty ?? l.Qty));
+        foreach (PurchaseOrderItemOnTheWay ordered in await purchaseOrders.ListOnTheWayAsync(warehouseId, ct))
+        {
+            inTransit[ordered.ItemId] = inTransit.GetValueOrDefault(ordered.ItemId) + ordered.Quantity;
+        }
+
         List<Guid> itemIds = [.. balances.Select(b => b.ItemId).Union(inTransit.Keys).Union(attributed.Keys).Distinct()];
         var names = (await stock.GetItemsAsync(itemIds, ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
         var byItem = balances.ToDictionary(b => b.ItemId);

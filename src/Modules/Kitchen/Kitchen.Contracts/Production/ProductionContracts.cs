@@ -184,7 +184,9 @@ public sealed record KitchenTransferItem(
     string? LineNumber, DateTime? DispatchedAtUtc, DateTime? ReceivedAtUtc, string? ShortfallReason, IReadOnlyList<ReceivedTransferItem> Lines);
 
 /// <summary>KL-A6 «مواد المطبخ»: per item of one kitchen warehouse (default: the list's default) - its balance, what lines hold
-/// (attributed), the free stock (shared), and in transit to it.</summary>
+/// (attributed), the free stock (shared), and what is on its way to it (<see cref="KitchenStoreItem.InTransit"/>: transfers sent and
+/// not received, plus what started purchase orders have not received yet, in the stock unit). An item that is only on its way is
+/// listed with a zero balance.</summary>
 public sealed record GetKitchenStoreQuery(Guid? WarehouseId = null) : IQuery<KitchenStoreView>;
 
 /// <summary>K-R3 (store A): one item's line movements in a kitchen store, newest first (at most 200).</summary>
