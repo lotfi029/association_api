@@ -15,8 +15,8 @@ public static class DocumentAssets
 
     public static byte[] RowadLogo => Logo.Value;
 
-    /// <summary>LH: the default letterhead logo - <c>rowad-logo.png</c> recoloured navy (#0B3F52) on a transparent
-    /// background, cropped to the drawing (386 × 591).</summary>
+    /// <summary>OP-122: the one logo of every file the server makes (header and watermark) -
+    /// <c>rowad-logo.png</c> recoloured navy (#0B3F52) on a transparent background, cropped to the drawing (386 × 591).</summary>
     public static byte[] RowadLetterhead => Letterhead.Value;
 
 

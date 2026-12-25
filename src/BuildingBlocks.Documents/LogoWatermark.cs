@@ -7,14 +7,14 @@ using QuestPDF.Infrastructure;
 namespace BuildingBlocks.Documents;
 
 /// <summary>WM (2026-12-17, owner pick A): the logo itself is the watermark - the organisation's logo, centred, large and
-/// very faint, on every PDF and Word page and behind every Excel sheet. One routine turns any logo (the default letterhead
-/// logo, an uploaded PNG or JPEG) into a navy silhouette at <see cref="Opacity"/> on a transparent background:
+/// very faint, on every PDF and Word page and behind every Excel sheet. One routine turns the built-in logo
+/// (<see cref="DocumentAssets.RowadLetterhead"/>, a PNG) into a navy silhouette at <see cref="Opacity"/> on a
+/// transparent background:
 /// <list type="bullet">
-/// <item>an SVG filter turns each pixel's darkness into alpha (white → transparent, so a JPEG's white background goes away),
-/// keeps the logo's own transparency and paints it <see cref="PdfTheme.Navy"/>;</item>
+/// <item>an SVG filter turns each pixel's darkness into alpha (white → transparent), keeps the logo's own transparency and paints it <see cref="PdfTheme.Navy"/>;</item>
 /// <item>QuestPDF (its own Skia, no new dependency) rasterises it with <c>UseTransparentBackground</c> into an RGBA PNG.</item>
 /// </list>
-/// The result is cached per logo (SHA-256), so a saved logo is faded once per process. A logo whose size can't be read
+/// The result is cached per logo (SHA-256), so the logo is faded once per process. A logo whose size can't be read
 /// gets no watermark (null) - never a failed export.</summary>
 public static class LogoWatermark
 {
@@ -59,18 +59,11 @@ public static class LogoWatermark
             return null;
         }
 
-        bool png = logo.Length > 4 && logo[0] == 0x89 && logo[1] == 0x50;
-        bool jpeg = logo.Length > 2 && logo[0] == 0xFF && logo[1] == 0xD8;
-        if (!png && !jpeg)
-        {
-            return null;
-        }
-
         double scale = (double)(canvas is null ? LongSide : SheetLongSide) / Math.Max(w, h);
         int width = Math.Max(1, (int)Math.Round(w * scale));
         int height = Math.Max(1, (int)Math.Round(h * scale));
         (int pageWidth, int pageHeight) = canvas ?? (width, height);
-        string svg = Svg(logo, png ? "image/png" : "image/jpeg", width, height, pageWidth, pageHeight, canvas is not null);
+        string svg = Svg(logo, width, height, pageWidth, pageHeight, canvas is not null);
 
         DocumentFonts.EnsureRegistered();
         try
@@ -96,7 +89,7 @@ public static class LogoWatermark
     }
 
     /// <summary>The tint: alpha = (1 − luminance) × the logo's own alpha, colour = navy, the whole group at <see cref="Opacity"/>.</summary>
-    private static string Svg(byte[] logo, string mime, int width, int height, int pageWidth, int pageHeight, bool white)
+    private static string Svg(byte[] logo, int width, int height, int pageWidth, int pageHeight, bool white)
     {
         string w = width.ToString(CultureInfo.InvariantCulture);
         string h = height.ToString(CultureInfo.InvariantCulture);
@@ -114,6 +107,6 @@ public static class LogoWatermark
             $"<feFlood flood-color='{PdfTheme.Navy}' result='navy'/>" +
             "<feComposite in='navy' in2='mask' operator='in'/>" +
             "</filter></defs>" +
-            $"<g opacity='{opacity}'><image x='{x}' y='{y}' width='{w}' height='{h}' preserveAspectRatio='none' xlink:href='data:{mime};base64,{Convert.ToBase64String(logo)}' filter='url(#t)'/></g></svg>";
+            $"<g opacity='{opacity}'><image x='{x}' y='{y}' width='{w}' height='{h}' preserveAspectRatio='none' xlink:href='data:image/png;base64,{Convert.ToBase64String(logo)}' filter='url(#t)'/></g></svg>";
     }
 }

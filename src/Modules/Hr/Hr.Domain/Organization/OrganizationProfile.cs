@@ -4,10 +4,9 @@ using SharedKernel;
 namespace Hr.Domain.Organization;
 
 /// <summary>LH (official letterhead): the one row of organisation data every export prints - the ministry and the
-/// organisation's name in Arabic and English, the registration number and year, an optional address and phone, and the
-/// uploaded logo (<see cref="LogoId"/>, null = the default Rowad logo). Edited in «الإعدادات ← بيانات الجمعية والترويسة»
-/// (Settings.Update); audited like any <see cref="IAuditable"/> row. The logo bytes live in <see cref="OrganizationLogo"/>,
-/// so the audit log never stores an image.
+/// organisation's name in Arabic and English, the registration number and year, an optional address and phone. Edited in
+/// «الإعدادات ← بيانات الجمعية والترويسة» (Settings.Update); audited like any <see cref="IAuditable"/> row. The logo is fixed
+/// (OP-122) and isn't read from here: see <see cref="LogoId"/>.
 /// <para>The English fields are <c>*Latin</c>, never <c>*En</c> (the English-name gate): they are the owner's letterhead text.</para></summary>
 internal sealed class OrganizationProfile : Entity, IAuditable
 {
@@ -32,6 +31,9 @@ internal sealed class OrganizationProfile : Entity, IAuditable
     public string? RegistrationYear { get; private set; }
     public string? Address { get; private set; }
     public string? Phone { get; private set; }
+
+    /// <summary>The logo uploaded before OP-122, if any. Nothing reads or sets it any more; it stays mapped so that no migration
+    /// drops the column and with it the link to the saved picture (<see cref="OrganizationLogo"/>).</summary>
     public Guid? LogoId { get; private set; }
 
     /// <summary>OP-80: the two lines about the association on the sign-in panel. Not part of the letterhead: saved on their
@@ -65,12 +67,6 @@ internal sealed class OrganizationProfile : Entity, IAuditable
         return Result.Success();
     }
 
-    public void SetLogo(Guid? logoId)
-    {
-        LogoId = logoId;
-        Touch();
-    }
-
     /// <summary>OP-80: replaces both lines; a blank one becomes null. The length is counted after trimming.</summary>
     public Result SetSignInText(string? line1, string? line2)
     {
@@ -101,9 +97,10 @@ internal sealed record OrganizationValues(
     string NameAr, string? NameLatin, string? MinistryAr, string? MinistryLatin,
     string? RegistrationNo, string? RegistrationYear, string? Address, string? Phone);
 
-/// <summary>LH: an uploaded letterhead logo. One row per upload, never updated or deleted (BR-007) - resetting the logo only
-/// clears <see cref="OrganizationProfile.LogoId"/>. Not audited (the bytes would land in the audit log); the profile's own
-/// audit row records which logo id is current.</summary>
+/// <summary>LH: a letterhead logo uploaded before OP-122 made the logo fixed. <b>Kept on purpose</b>, although no code reads or
+/// writes it: a saved picture is never deleted (BR-007), and removing this class, its DbSet or its configuration would make the
+/// next migration drop <c>hr.organization_logos</c>. One row per upload. Not audited (the bytes would land in the audit
+/// log).</summary>
 internal sealed class OrganizationLogo
 {
     private OrganizationLogo()

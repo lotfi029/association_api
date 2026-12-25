@@ -416,11 +416,11 @@ public static class DocxDocumentRenderer
     }
 
     /// <summary>LH: the organisation's logo as an inline picture, fitted inside <paramref name="maxWidth"/> ×
-    /// <paramref name="maxHeight"/> EMU with its aspect ratio kept (PNG or JPEG).</summary>
-    private static Drawing Mark(HeaderPart part, OrganizationBranding branding, long maxWidth, long maxHeight, uint id)
+    /// <paramref name="maxHeight"/> EMU with its aspect ratio kept.</summary>
+    private static Drawing Mark(HeaderPart part, long maxWidth, long maxHeight, uint id)
     {
-        byte[] bytes = branding.Logo;
-        ImagePart image = part.AddImagePart(branding.LogoIsJpeg ? ImagePartType.Jpeg : ImagePartType.Png);
+        byte[] bytes = DocumentAssets.RowadLetterhead;
+        ImagePart image = part.AddImagePart(ImagePartType.Png);
         using (var ms = new MemoryStream(bytes))
         {
             image.FeedData(ms);
@@ -435,7 +435,7 @@ public static class DocxDocumentRenderer
             new DW.NonVisualGraphicFrameDrawingProperties(new A.GraphicFrameLocks { NoChangeAspect = true }),
             new A.Graphic(new A.GraphicData(
                 new PIC.Picture(
-                    new PIC.NonVisualPictureProperties(new PIC.NonVisualDrawingProperties { Id = 0U, Name = branding.LogoIsJpeg ? "rowad-logo.jpg" : "rowad-logo.png" }, new PIC.NonVisualPictureDrawingProperties()),
+                    new PIC.NonVisualPictureProperties(new PIC.NonVisualDrawingProperties { Id = 0U, Name = "rowad-logo.png" }, new PIC.NonVisualPictureDrawingProperties()),
                     new PIC.BlipFill(new A.Blip { Embed = relId }, new A.Stretch(new A.FillRectangle())),
                     new PIC.ShapeProperties(new A.Transform2D(new A.Offset { X = 0, Y = 0 }, new A.Extents { Cx = cx, Cy = cy }), new A.PresetGeometry(new A.AdjustValueList()) { Preset = A.ShapeTypeValues.Rectangle })))
             { Uri = "http://schemas.openxmlformats.org/drawingml/2006/picture" }))
@@ -495,7 +495,7 @@ public static class DocxDocumentRenderer
         }
 
         var logoPara = new Paragraph(new ParagraphProperties(new SpacingBetweenLines { Before = "0", After = "0" }, new Justification { Val = JustificationValues.Center }),
-            new Run(Mark(part, branding, 28L * 36000, 24L * 36000, 1U)));
+            new Run(Mark(part, 28L * 36000, 24L * 36000, 1U)));
         var table = new Table(TableProps(ContentWidth, borders: false),
             new TableGrid(new GridColumn { Width = side.ToString(CultureInfo.InvariantCulture) }, new GridColumn { Width = logo.ToString(CultureInfo.InvariantCulture) }, new GridColumn { Width = side.ToString(CultureInfo.InvariantCulture) }),
             new TableRow(
@@ -503,7 +503,7 @@ public static class DocxDocumentRenderer
                 Cell(logo, [logoPara]),
                 Cell(side, Side(branding.LatinLines, branding.NameLatin, rtl: false))));
 
-        var header = new Header(Watermark(part, branding, "1"), table);
+        var header = new Header(Watermark(part, "1"), table);
         if (branding.ContactLine.Length > 0)
         {
             header.Append(Para(branding.ContactLine, color: PdfTheme.Muted, halfPoints: 15, align: JustificationValues.Center, before: "40", after: "0"));
@@ -521,7 +521,7 @@ public static class DocxDocumentRenderer
         const int side = 4200;
         int middle = ContentWidth - logo - side;
         var logoCell = new TableCell(new TableCellProperties(new TableCellWidth { Width = logo.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa }, new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center }),
-            new Paragraph(new ParagraphProperties(new BiDi()), new Run(Mark(part, branding, 8L * 36000, 8L * 36000, 2U))));
+            new Paragraph(new ParagraphProperties(new BiDi()), new Run(Mark(part, 8L * 36000, 8L * 36000, 2U))));
         var nameCell = new TableCell(new TableCellProperties(new TableCellWidth { Width = middle.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa }, new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center }),
             Para(branding.Name, bold: true, color: PdfTheme.Navy, halfPoints: 20));
         var titleCell = new TableCell(new TableCellProperties(new TableCellWidth { Width = side.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa }, new TableCellVerticalAlignment { Val = TableVerticalAlignmentValues.Center }),
@@ -531,16 +531,16 @@ public static class DocxDocumentRenderer
             new TableRow(logoCell, nameCell, titleCell));
         var rule = new Paragraph(new ParagraphProperties(
             new ParagraphBorders(new BottomBorder { Val = BorderValues.Single, Size = 12, Color = PdfTheme.Navy.TrimStart('#') }), new BiDi(), new SpacingBetweenLines { After = "120" }));
-        return new Header(Watermark(part, branding, "2"), table, rule);
+        return new Header(Watermark(part, "2"), table, rule);
     }
 
     /// <summary>WM (owner pick A): the organisation's logo, centred on the page margins, large (up to 340 × 450 pt) and
     /// already faded to navy at 7 % (<see cref="LogoWatermark"/>) - Word's own picture-watermark shape (a VML picture in the
     /// header, behind the text), so it shows on every page. A logo that can't be faded leaves an empty paragraph.</summary>
-    private static Paragraph Watermark(HeaderPart part, OrganizationBranding branding, string id)
+    private static Paragraph Watermark(HeaderPart part, string id)
     {
         var props = new ParagraphProperties(new BiDi(), new SpacingBetweenLines { Before = "0", After = "0", Line = "20", LineRule = LineSpacingRuleValues.Exact });
-        if (LogoWatermark.Png(branding.Logo) is not { } faded)
+        if (LogoWatermark.Png(DocumentAssets.RowadLetterhead) is not { } faded)
         {
             return new Paragraph(props);
         }
