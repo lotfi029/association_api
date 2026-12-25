@@ -21,10 +21,13 @@ public sealed record KitchenHomeKpi(decimal Value, decimal? Previous, decimal? C
 
 /// <summary>The "today" figures are for the period's last day (<c>to</c>). <see cref="CostPerServing"/> = the meal batches produced in
 /// the period, each at its materials unit cost + its line's other costs per produced serving, weighted by servings; null without
-/// Kitchen.Costing.View or when nothing produced has a cost.</summary>
+/// Kitchen.Costing.View or when nothing produced has a cost. <see cref="ProducedToday"/> = the runs that ended that day, whatever day
+/// their line was planned for; <see cref="ProducedOfPlannedToday"/> = the servings produced so far, on any day, from the lines
+/// <see cref="PlannedToday"/> counts (planned for that day, not cancelled).</summary>
 public sealed record KitchenHomeKpis(
     KitchenHomeKpi PlannedToday, KitchenHomeKpi ProducedToday, KitchenHomeKpi DistributedToday, KitchenHomeKpi PlannedInPeriod,
-    KitchenHomeKpi ProducedInPeriod, KitchenHomeKpi DistributedInPeriod, KitchenHomeKpi? CostPerServing);
+    KitchenHomeKpi ProducedInPeriod, KitchenHomeKpi DistributedInPeriod, KitchenHomeKpi? CostPerServing,
+    KitchenHomeKpi? ProducedOfPlannedToday = null);
 
 /// <summary>One bar of the period chart: planned servings (lines planned in the bar, not cancelled), produced (runs that ended in it),
 /// distributed (net servings that left meal batches in it), and the cost of one meal of the batches produced in it.</summary>

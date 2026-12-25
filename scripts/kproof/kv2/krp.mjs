@@ -1,6 +1,7 @@
 // KRP (kitchen reports «تقارير المطبخ», 2026-12-11): GET /api/kitchen/reports/overview, the draft-PO decision
 // («بانتظار الإرسال»), partial periods, late lines, and money hidden from a Cook. Ticket 102: the value of wasted meals, the value
-// of the store now and each sponsor's lines are compared with the meal-waste, store-stock and production period reports.
+// of the store now and each sponsor's lines are compared with the meal-waste, store-stock and production period reports. The home's
+// servings produced of the day's plan are compared with the servings whose production ended that day.
 //   node scripts/kproof/kv2/run.mjs krp
 import { suite, userToken } from '../proofs/lib.mjs';
 import { roleOnlyUser } from '../inv3/inv3lib.mjs';
@@ -178,6 +179,63 @@ export default async function krp(admin) {
     }
     ok(o.meals.batches.length > 0, 'a batch expires within 24 hours');
     for (const b of o.meals.batches) eq(b.mealId, sql1(`select "MealId" from kit."MealBatches" where "Id"='${b.batchId}'`), `${b.number}: the meal`);
+  });
+
+  await s.proof('KRP.10', 'the home\'s producedOfPlannedToday counts the lines planned for the day whatever day they finished; producedToday, the notice and the reports count by the day production ended', async () => {
+    const FIGURES = ['plannedToday', 'producedToday', 'producedOfPlannedToday', 'plannedInPeriod', 'producedInPeriod'];
+    const home = (last = to) => api('GET', `/api/kitchen/home?from=${from}&to=${last}&groupBy=day`, admin);
+    // Every figure moves by exactly the given amount (0 when not named): the database holds other lines.
+    const moved = (before, after, by, what) => {
+      for (const f of FIGURES) eq(Number(after.kpis[f].value) - Number(before.kpis[f].value), by[f] ?? 0, `${what}: ${f}`);
+    };
+    const previousMoved = (before, after, by, what) => {
+      for (const f of FIGURES.slice(0, 3)) eq(Number(after.kpis[f].previous) - Number(before.kpis[f].previous), by[f] ?? 0, `${what}: ${f}, a week earlier`);
+    };
+    // A line made for today, moved back by SQL while it waits, then finished today with `servings` of its `planned` meals.
+    const finishToday = async (planned, servings, daysBack = 0) => {
+      const id = await newLine(planned, { warehouseId: w.main, plannedDate: to });
+      await api('POST', `/api/kitchen/production-lines/${id}/activate`, admin, {});
+      if (daysBack) sql1(`update kit."ProductionLines" set "PlannedDate" = '${addDays(-daysBack)}' where "Id"='${id}' returning 1`);
+      await api('POST', `/api/kitchen/production-lines/${id}/start`, admin, {});
+      await api('POST', `/api/kitchen/production-lines/${id}/finish`, admin, { servings, ingredients: null, notes: 'KPROOF KRP' });
+      eq(sql1(`select l."ProducedServings" || ' / ' || (select sum(r."Servings") from kit."ProductionRuns" r where r."LineId"=l."Id") from kit."ProductionLines" l where l."Id"='${id}'`),
+        `${servings} / ${servings}`, 'the line\'s produced servings = its runs');
+    };
+
+    const h0 = await home(), y0 = await home(addDays(-1));
+    ok(h0.kpis.producedOfPlannedToday, 'the home has the figure');
+
+    await finishToday(7, 7, 1);
+    const h1 = await home(), y1 = await home(addDays(-1));
+    moved(h0, h1, { producedToday: 7, plannedInPeriod: 7, producedInPeriod: 7 }, 'planned yesterday, finished today');
+    previousMoved(h0, h1, {}, 'planned yesterday, finished today');
+    moved(y0, y1, { plannedToday: 7, producedOfPlannedToday: 7, plannedInPeriod: 7 }, 'the same line on the home of yesterday');
+
+    await finishToday(8, 5);
+    const h2 = await home();
+    moved(h1, h2, { plannedToday: 8, producedToday: 5, producedOfPlannedToday: 5, plannedInPeriod: 8, producedInPeriod: 5 }, 'planned 8 today, finished today with 5');
+
+    const cancelled = await newLine(4, { warehouseId: w.main, plannedDate: to });
+    moved(h2, await home(), { plannedToday: 4, plannedInPeriod: 4 }, 'a line planned today, not produced');
+    await api('POST', `/api/kitchen/production-lines/${cancelled}/cancel`, admin, { reason: 'KPROOF KRP' });
+    const h3 = await home();
+    moved(h2, h3, {}, 'the line cancelled');
+
+    await finishToday(6, 6, 7);
+    const h4 = await home();
+    moved(h3, h4, { producedToday: 6, plannedInPeriod: 6, producedInPeriod: 6 }, 'planned a week ago, finished today');
+    previousMoved(h3, h4, { plannedToday: 6, producedOfPlannedToday: 6 }, 'planned a week ago, finished today');
+    const kpi = h4.kpis.producedOfPlannedToday;
+    ok(Math.abs(kpi.changePercent - (kpi.value - kpi.previous) * 100 / kpi.previous) < 0.0501, 'the change is against the same weekday a week earlier');
+
+    // At most three notices can apply, so the production one is never cut off the list.
+    const change = h4.kpis.producedToday.changePercent;
+    const notice = change === null ? undefined : change >= 20 ? 'ProductionUp' : change <= -20 ? 'ProductionDown' : undefined;
+    eq(h4.insights.find((x) => x.kind.startsWith('Production'))?.kind, notice, 'the notice follows producedToday');
+    eq(h4.series.reduce((t, b) => t + b.produced, 0), Number(h4.kpis.producedInPeriod.value), 'the bars count by the day production ended');
+    const o = (await get(admin, `/api/kitchen/reports/overview?${q}&groupBy=day`)).body;
+    eq(JSON.stringify(o.home.kpis), JSON.stringify(h4.kpis), 'the overview shares the home\'s figures');
+    eq(o.production.produced, Number(h4.kpis.producedInPeriod.value), 'the overview\'s production counts by the day production ended');
   });
 
   return s.results;

@@ -67,10 +67,14 @@ internal sealed class GetKitchenHomeHandler(
 
         IQueryable<ProductionLine> lines = db.ProductionLines.AsNoTracking();
 
-        Dictionary<DateOnly, int> planned = await lines
+        // Both sums come from the same lines, so what was produced of a day's plan never counts a line the plan leaves out.
+        var byPlannedDate = await lines
             .Where(l => l.PlannedDate >= dataFrom && l.PlannedDate <= to && l.Status != ProductionLineStatus.Cancelled)
-            .GroupBy(l => l.PlannedDate).Select(g => new { g.Key, Servings = g.Sum(l => l.PlannedServings) })
-            .ToDictionaryAsync(g => g.Key, g => g.Servings, ct);
+            .GroupBy(l => l.PlannedDate)
+            .Select(g => new { g.Key, Planned = g.Sum(l => l.PlannedServings), Produced = g.Sum(l => l.ProducedServings) })
+            .ToListAsync(ct);
+        var planned = byPlannedDate.ToDictionary(g => g.Key, g => g.Planned);
+        var producedOfPlanned = byPlannedDate.ToDictionary(g => g.Key, g => g.Produced);
 
         var runs = await db.ProductionRuns.AsNoTracking()
             .Where(r => r.EndAtUtc >= dataFromUtc && r.EndAtUtc < dataToUtc)
@@ -132,7 +136,8 @@ internal sealed class GetKitchenHomeHandler(
             Kpi(Sum(plannedSums, from, to), Sum(plannedSums, prevFrom, prevTo)),
             Kpi(Sum(producedSums, from, to), Sum(producedSums, prevFrom, prevTo)),
             Kpi(Distributed(from, to), Distributed(prevFrom, prevTo)),
-            costKpi);
+            costKpi,
+            Kpi(producedOfPlanned.GetValueOrDefault(to), producedOfPlanned.GetValueOrDefault(weekAgo)));
 
         List<KitchenHomeBucket> series = [.. KitchenHomePeriod.Buckets(from, to, groupBy).Select(b => new KitchenHomeBucket(
             b.From, b.To, Sum(plannedSums, b.From, b.To), Sum(producedSums, b.From, b.To), Distributed(b.From, b.To),
