@@ -6,8 +6,9 @@
 // psql, the CSV guard and export permission, fund scope, and the EF command count per report (the C10 rule).
 // Non-admin users: kproof.accountant, kproof.financemanager, kproof.kitchenaccountant, kproof.cook.
 import { readFileSync } from 'node:fs';
-import { api, dayOffset, eq, log, ok, request, sql1, suite, today, userToken } from './lib.mjs';
-import { approve, assertConsistent, createAccount, expectError, expense, financeFixture, FUND, income, reverse, submit } from './finlib.mjs';
+import { instant, missing, parseCsv, sorted } from '../inv3/reports.mjs';
+import { api, dayOffset, eq, log, ok, request, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
+import { approve, assertConsistent, categoryId, createAccount, expectError, expense, financeFixture, FUND, income, reverse, submit } from './finlib.mjs';
 
 export default async function fin8(f) {
   const s = suite('fin8');
@@ -210,6 +211,173 @@ export default async function fin8(f) {
     log(`  register ${reg.totalCount} = psql Kitchen-fund documents ${psql}`);
     eq(reg.totalCount, psql, 'register in scope');
     assertConsistent('end of fin8');
+  });
+
+  // ---------------- issue 119: the account statement and the register sort by a column title ----------------
+  // After proof 9 on purpose: this adds documents to the fund whose exact figures proofs 1-8 assert.
+  const API_URL = process.env.AMS_API_URL ?? 'http://localhost:5280';
+  const same = (actual, expected, what) => {
+    const at = actual.findIndex((x, i) => x !== expected[i]);
+    if (actual.length !== expected.length || at >= 0) ok(false, `${what}: ${actual.length} rows for ${expected.length}, first difference at ${at}: got ${actual[at]}, expected ${expected[at]}`);
+  };
+  const sortOf = (sort) => (sort ? `&sort=${sort}` : '');
+  /** Every page (1-based, `size`) of a report; `check` sees each reply. */
+  const readAll = async (path, sort, size, { token = fm, check = () => {} } = {}) => {
+    const rows = [];
+    for (let page = 1; ; page++) {
+      const r = await api('GET', `${path}&page=${page}&size=${size}${sortOf(sort)}`, token);
+      check(r);
+      rows.push(...r.rows);
+      if (page * size >= r.totalCount) return rows;
+    }
+  };
+  const csvOf = async (path, sort, page, size) => {
+    const res = await fetch(`${API_URL}${path}&format=csv&page=${page}&size=${size}${sortOf(sort)}`, { headers: { Authorization: `Bearer ${fm}` } });
+    ok(res.status === 200, `csv ${path} ${sort} -> ${res.status}`);
+    return parseCsv((await res.text()).replaceAll('\r', '').trimEnd());
+  };
+  let box;
+  const statementAt = (a, b) => `${Rp}/account-statement?accountId=${box}&from=${a}&to=${b}`;
+  const registerAt = `${Rp}/register?fundId=${fund}`;
+
+  await s.proof(10, 'Sort data: an account with several movements on one day, posted in another order than their dates; documents in four states, with and without an account, a category, a review flag', async () => {
+    // A box of its own: the reconciliation of `cash` above locks its days up to -3.
+    box = await createAccount(fm, { nameAr: `KPROOF-F8 خزينة ترتيب 10 ${f.tag}`, fundId: fund, opening: 1000, date: dayOffset(-20) });
+    const second = await createAccount(fm, { nameAr: `KPROOF-F8 خزينة ترتيب 9 ${f.tag}`, fundId: fund, opening: 0, date: dayOffset(-20) });
+    const inOut = (fn, amount, day) => approved(() => fn(acc, { accountId: box, amount, date: dayOffset(day) }));
+    await transfer(genCash, box, 20, dayOffset(-4));
+    await inOut(income, 300, -7);
+    await inOut(expense, 100, -7);
+    await inOut(income, 300, -7);
+    await inOut(income, 40, -9);
+    await inOut(expense, 50, -7);
+    await transfer(box, second, 60, dayOffset(-4));
+    await transfer(kitCash, box, 30, dayOffset(-4));
+    await inOut(expense, 10, 0);
+
+    const draft = (amount, day) => expense(acc, { accountId: second, amount, date: dayOffset(day) });
+    await draft(7, -6);
+    for (const amount of [8, 300]) await api('POST', `/api/finance/transactions/${await draft(amount, -5)}/cancel`, acc, { reason: 'KPROOF F8' }, [204]);
+    // NOAPP left no way to reject a document; the ones rejected before it are still listed. Two are staged as they look.
+    for (const [amount, hours] of [[9, 5], [11, 30]]) {
+      sql(`update fin."FinancialTransactions" set "Status" = 4, "SubmittedBy" = "CreatedBy", "SubmittedAtUtc" = now() - interval '${hours + 1} hours',
+        "RejectedBy" = "CreatedBy", "RejectedAtUtc" = now() - interval '${hours} hours', "RejectReason" = 'KPROOF F8' where "Id" = '${await draft(amount, -2)}'`);
+    }
+
+    // The system's own documents: a vendor receipt into a warehouse of this fund is a draft with no account; one paid and then
+    // cancelled in the store needs review.
+    const wh = (await api('POST', '/api/inventory/warehouses', admin, { code: `KP8-${f.tag}`, nameAr: `KPROOF-F8 مخزن ${f.tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF F8', fundId: fund })).id;
+    const product = await f.product('F8');
+    const [open, paid] = [await f.receipt(wh, [[product, 2, 6]]), await f.receipt(wh, [[product, 3, 5]])];
+    const documentOf = (receipt) => waitFor(() => sql1(`select "Id" from fin."FinancialTransactions" where "SourceReceiptId" = '${receipt}'`), 'the draft of the receipt');
+    await documentOf(open);
+    const doc = await documentOf(paid);
+    await api('PUT', `/api/finance/transactions/${doc}`, acc, {
+      date: dayOffset(-4), amount: 15, accountId: box, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, sourceSupplierId: null, sourceText: null,
+      payeeSupplierId: null, payeeFamilyId: null, payeeText: 'KPROOF', reference: null, notes: null, fromAccountId: null, toAccountId: null }, [204]);
+    await submit(acc, doc);
+    await f.cancelEntry(paid);
+    await waitFor(() => sql1(`select "NeedsReview" from fin."FinancialTransactions" where "Id" = '${doc}'`) === 't', 'the review flag');
+    assertConsistent('fin8 sort data');
+  });
+
+  await s.proof(11, 'Account statement: no sort = oldest first; newest first is the same rows reversed, each with the same balance after it, on every page; opening and closing keep their meaning', async () => {
+    const row = (r) => `${r.ledgerEntryId} ${r.amount} ${r.running}`;
+    for (const [a, b] of [[from, to], [dayOffset(-7), dayOffset(-4)]]) {
+      const psql = JSON.parse(sql(`select json_agg(json_build_array("Id", "Amount", running, "Date") order by "Date", "PostedAtUtc", "Id")
+        from (select *, sum("Amount") over (order by "Date", "PostedAtUtc", "Id") running from fin."MoneyLedger" where "AccountId" = '${box}') x where "Date" between '${a}' and '${b}'`));
+      const expected = psql.map(([id, amount, running]) => `${id} ${amount} ${running}`);
+      const perDay = Math.max(...Object.values(psql.reduce((days, [, , , d]) => ({ ...days, [d]: (days[d] ?? 0) + 1 }), {})));
+      ok(expected.length >= 8 && perDay >= 4, `${expected.length} movements, ${perDay} on one day`);
+      const opening = num(sql1(`select sum("Amount") from fin."MoneyLedger" where "AccountId" = '${box}' and "Date" < '${a}'`));
+      const closing = num(sql1(`select sum("Amount") from fin."MoneyLedger" where "AccountId" = '${box}' and "Date" <= '${b}'`));
+      const check = (r) => { eq(r.opening, opening, 'opening'); eq(r.closing, closing, 'closing'); eq(r.totalCount, expected.length, 'total'); };
+      for (const size of [1, 3, 200]) {
+        const [plain, oldest, newest] = await Promise.all([null, 'date', '-date'].map((sort) => readAll(statementAt(a, b), sort, size, { token: acc, check })));
+        same(plain.map(row), expected, `no sort, pages of ${size}`);
+        same(oldest.map(row), expected, `sort=date, pages of ${size}`);
+        same(newest.map(row), [...expected].reverse(), `sort=-date, pages of ${size}`);
+        eq(newest[0].running, closing, 'the newest row shows the closing balance');
+        eq(newest.at(-1).running - newest.at(-1).amount, opening, 'the oldest row starts from the opening balance');
+      }
+      log(`  ${a} to ${b}: opening ${opening}, ${expected.length} movements (${perDay} on one day), closing ${closing}`);
+    }
+  });
+
+  const names = (table) => JSON.parse(sql1(`select json_object_agg("NameAr", n) from (select "NameAr", row_number() over (order by "NameAr") n from (select distinct "NameAr" from fin."${table}") d) x`));
+  const yes = (v) => (v ? 'نعم' : '—');
+  const at = (iso) => (iso ? instant(iso) : null);
+  const typeAr = { Income: 'إيراد', Expense: 'مصروف', Transfer: 'تحويل', Adjustment: 'تسوية', Reversal: 'عكس' };
+  const statusAr = { Draft: 'مسودة', PendingApproval: 'بانتظار الاعتماد', Approved: 'معتمد', Rejected: 'مرفوض', Cancelled: 'ملغي' };
+  const registerKeys = ['name', 'status', 'date', 'amount', 'fund', 'account', 'category', 'system', 'review', 'created', 'submitted', 'approved', 'rejected', 'cancelled'];
+
+  await s.proof(12, 'Register: no sort = date then number, newest first; every column title both ways over several pages: no row lost or repeated, a missing value last, equal rows in the default order', async () => {
+    // a name is ordered in SQL, by its column's own collation
+    const [funds, accounts, categories] = ['Funds', 'FinancialAccounts', 'TransactionCategories'].map(names);
+    const valueOf = {
+      name: (r) => typeAr[r.type], status: (r) => statusAr[r.status], date: (r) => r.date, amount: (r) => r.amount,
+      fund: (r) => funds[r.fundNameAr], account: (r) => accounts[r.accountNameAr], category: (r) => categories[r.categoryNameAr],
+      system: (r) => yes(r.isSystemGenerated), review: (r) => yes(r.needsReview), created: (r) => at(r.createdAtUtc),
+      submitted: (r) => at(r.submittedAtUtc), approved: (r) => at(r.approvedAtUtc), rejected: (r) => at(r.rejectedAtUtc), cancelled: (r) => at(r.cancelledAtUtc),
+    };
+    eq(Object.keys(valueOf).join(), registerKeys.join(), 'every column title is proved');
+    const gaps = ['account', 'category', 'system', 'review', 'submitted', 'approved', 'rejected', 'cancelled'];
+    const ids = (rows) => rows.map((r) => r.id);
+    const all = await readAll(registerAt, null, 200);
+    same(ids(all), JSON.parse(sql1(`select json_agg("Id" order by "Date" desc, "Number" desc) from fin."FinancialTransactions" where "FundId" = '${fund}' or "ToFundId" = '${fund}'`)), 'no sort');
+    ok(all.length >= 20, `${all.length} documents`);
+    const size = Math.ceil(all.length / 3);
+    same(ids(await readAll(registerAt, null, size)), ids(all), `no sort, pages of ${size}`);
+    for (const key of registerKeys) {
+      const values = all.map(valueOf[key]);
+      ok(new Set(values).size > 1, `${key}: one value in every row proves nothing`);
+      if (gaps.includes(key)) ok(values.some(missing) && !values.every(missing), `${key}: needs rows with and without a value`);
+      const [up, down] = await Promise.all([key, `-${key}`].map((sort) => readAll(registerAt, sort, size)));
+      same(ids(up), ids(sorted(all, valueOf[key], false)), `sort=${key}`);
+      same(ids(down), ids(sorted(all, valueOf[key], true)), `sort=-${key}`);
+    }
+    for (const key of ['amount', 'date', 'fund']) ok(new Set(all.map(valueOf[key])).size < all.length, `${key}: two equal values prove the tie`);
+    log(`  ${all.length} documents, pages of ${size}, ${registerKeys.length} keys both ways`);
+  });
+
+  await s.proof(13, 'The CSV follows the sort, on its second page too; the statement\'s balances and first line stay', async () => {
+    const line = (r) => `${r.number} ${r.amount} ${r.running}`;
+    for (const sort of [null, 'date', '-date']) {
+      const list = (await readAll(statementAt(from, to), sort, 200)).map(line);
+      const rows = async (page, size) => {
+        const [head, , ...lines] = await csvOf(statementAt(from, to), sort, page, size);
+        eq(num(head[8]), 1000, 'the opening balance in the first line');
+        return lines.map((l) => `${l[2]} ${num(l[6])} ${num(l[7])}`);
+      };
+      same(await rows(1, 5000), list, `statement csv sort=${sort}`);
+      same(await rows(2, 3), list.slice(3, 6), `statement csv sort=${sort}, page 2`);
+    }
+    for (const sort of [null, 'name', '-account', '-rejected', 'amount']) {
+      const list = (await readAll(registerAt, sort, 200)).map((r) => r.number);
+      const rows = async (page, size) => (await csvOf(registerAt, sort, page, size)).slice(1).map((l) => l[0]);
+      same(await rows(1, 5000), list, `register csv sort=${sort}`);
+      same(await rows(2, 5), list.slice(5, 10), `register csv sort=${sort}, page 2`);
+    }
+  });
+
+  await s.proof(14, 'An unknown or empty key is 400 and the Arabic message lists the keys; the statement refuses every title but the date; a sort never widens the fund scope', async () => {
+    for (const [path, keys, more] of [[statementAt(from, to), ['date'], ['running', 'debit', 'name']], [registerAt, registerKeys, ['number', 'Name']]]) {
+      for (const sort of ['bogus', '', '-', `--${keys[0]}`, ...more]) {
+        const res = await request('GET', `${path}&sort=${sort}`, { token: fm });
+        eq(res.status, 400, `${path} sort=«${sort}»`);
+        const text = JSON.stringify(res.data);
+        ok(text.includes('الترتيب المتاح') && keys.every((k) => text.includes(k)), `the message lists the keys: ${text}`);
+      }
+    }
+    const t = await userToken(admin, fin.users.kitchenaccountant);
+    await expectError('GET', `${statementAt(from, to)}&sort=-date`, t, undefined, 404, 'Finance.AccountNotFound');
+    const day = dayOffset(-4);
+    const psql = JSON.parse(sql1(`select json_agg("Id" order by "Id") from fin."FinancialTransactions" where "Date" = '${day}' and ("FundId" = '${KIT}' or "ToFundId" = '${KIT}')`));
+    for (const sort of ['fund', '-account', '-approved']) {
+      const rows = await readAll(`${Rp}/register?from=${day}&to=${day}`, sort, 200, { token: t });
+      same(rows.map((r) => r.id).sort(), psql, `the Kitchen fund's documents only, sort=${sort}`);
+    }
+    assertConsistent('end of the fin8 sorts');
   });
 
   void inc;

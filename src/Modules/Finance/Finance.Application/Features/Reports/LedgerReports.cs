@@ -1,6 +1,7 @@
 using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Pagination;
 using Finance.Contracts;
 using Finance.Contracts.Reports;
 using Finance.Domain.Accounts;
@@ -118,15 +119,17 @@ internal sealed class GetAccountStatementValidator : AbstractValidator<GetAccoun
         RuleFor(q => q.Page).InclusiveBetween(1, 100_000).WithMessage("رقم الصفحة غير صالح.");
         RuleFor(q => q).Must(q => q.PageSize >= 1 && q.PageSize <= (q.Export ? 5000 : 200))
             .WithName("PageSize").WithMessage("حجم الصفحة يجب أن يكون بين 1 و200 (حتى 5000 عند التصدير).");
+        // The date only: a running balance means nothing in another order.
+        this.ApplySortRules(q => q.Sort, ["date"]);
     }
 }
 
 /// <summary>
 /// Finance.Reports.View - the account statement: every ledger row of one account in the period, oldest first
-/// (date, posting time, id), with its running balance, document number, category and counter-party. The running balance of
-/// a page starts from the opening plus every earlier row of the period (one aggregate), so a later page needs no earlier
-/// page. The last row's running balance equals <c>Closing</c> (Σ ledger ≤ To), proved against psql. Counter-party names come
-/// from one batch per directory.
+/// (date, posting time, id) or, with <c>sort=-date</c>, exactly reversed, with the balance after it, its document number,
+/// category and counter-party. A page needs no other page: oldest first it starts from the opening plus every row skipped
+/// (one aggregate), newest first from the closing minus every row skipped. The newest row's running balance equals
+/// <c>Closing</c> (Σ ledger ≤ To), proved against psql. Counter-party names come from one batch per directory.
 /// </summary>
 internal sealed class GetAccountStatementHandler(
     FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
@@ -143,11 +146,12 @@ internal sealed class GetAccountStatementHandler(
         IQueryable<MoneyLedgerEntry> ledger = db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext).Where(e => e.AccountId == account.Id);
         decimal opening = await ledger.Where(e => e.Date < query.From).SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
         decimal closing = await ledger.Where(e => e.Date <= query.To).SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
-        IOrderedQueryable<MoneyLedgerEntry> period = ledger.Where(e => e.Date >= query.From && e.Date <= query.To)
-            .OrderBy(e => e.Date).ThenBy(e => e.PostedAtUtc).ThenBy(e => e.Id);
+        bool newestFirst = ReportSort.Parse(query.Sort) is { Descending: true };
+        IQueryable<MoneyLedgerEntry> period = ledger.Where(e => e.Date >= query.From && e.Date <= query.To)
+            .OrderBySort(e => e.Date, newestFirst).ThenBySort(e => e.PostedAtUtc, newestFirst).ThenBySort(e => e.Id, newestFirst);
         int total = await period.CountAsync(ct);
         int skip = (query.Page - 1) * query.PageSize;
-        decimal before = skip == 0 ? 0m : await period.Take(skip).SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
+        decimal skipped = skip == 0 ? 0m : await period.Take(skip).SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
 
         var rows = await period.Skip(skip).Take(query.PageSize)
             .GroupJoin(db.FinancialTransactions, e => e.TransactionId, t => t.Id, (e, tt) => new { e, tt })
@@ -178,11 +182,14 @@ internal sealed class GetAccountStatementHandler(
         Dictionary<Guid, string> accountNames = otherIds.Length == 0 ? [] : await db.FinancialAccounts.AsNoTracking()
             .Where(a => otherIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.NameAr, ct);
 
-        decimal running = opening + before;
+        // `Running` is always the balance after the row: oldest first the row is added before it is shown, newest first it is
+        // taken off after.
+        decimal balance = newestFirst ? closing - skipped : opening + skipped;
         List<AccountStatementRow> result = [];
         foreach (var r in rows)
         {
-            running += r.Amount;
+            decimal running = newestFirst ? balance : balance + r.Amount;
+            balance = newestFirst ? balance - r.Amount : running;
             string? counterparty = r.Supplier is Guid s ? supplierNames.GetValueOrDefault(s)
                 : r.Beneficiary is Guid b ? beneficiaryNames.GetValueOrDefault(b)
                 : r.Other is Guid o ? accountNames.GetValueOrDefault(o)
