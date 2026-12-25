@@ -446,7 +446,7 @@
     <value>المورّد غير موجود أو غير نشط.</value>
   </data>
   <data name="Meal.SponsorNotFound" xml:space="preserve">
-    <value>الراعي غير موجود أو غير نشط.</value>
+    <value>الكفيل غير موجود أو غير نشط.</value>
   </data>
   <data name="Production.NotAwaitingPurchase" xml:space="preserve">
     <value>أمر الإنتاج هذا ليس بانتظار الشراء.</value>
@@ -3197,7 +3197,7 @@
     <value>الصرف لكفيل يتم من أمر صرف الكفالة فقط.</value>
   </data>
   <data name="MealDistribution.SponsorRequired" xml:space="preserve">
-    <value>اختر الكفيل أو المتبرع لكل بند في توزيع لكفلاء.</value>
+    <value>اختر كفيلًا لكل بند في توزيع لكفلاء.</value>
   </data>
   <data name="MealDistribution.SponsorNotAllowed" xml:space="preserve">
     <value>لا يُختار كفيل إلا في توزيع لكفلاء.</value>
@@ -3209,7 +3209,7 @@
     <value>هذا الكفيل غير نشط.</value>
   </data>
   <data name="MealDistribution.SponsorIsVendor" xml:space="preserve">
-    <value>لا تُوزَّع الوجبات على مورد؛ اختر كفيلًا أو متبرعًا.</value>
+    <value>لا تُوزَّع الوجبات على مورد؛ اختر كفيلًا.</value>
   </data>
   <data name="Delete.HasDependents" xml:space="preserve">
     <value>لا يمكن حذف {0} لأنه مستخدم في: {1}. احذف أولًا: {2}.</value>

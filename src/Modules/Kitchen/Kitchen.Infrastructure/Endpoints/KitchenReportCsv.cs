@@ -45,7 +45,7 @@ internal static class KitchenReportCsv
 
     private static readonly Dictionary<string, string> ExtraReason = new()
     {
-        ["SponsorTaste"] = "ذوق الراعي",
+        ["SponsorTaste"] = "ذوق الكفيل",
         ["MoreBeneficiaries"] = "زيادة المستفيدين",
         ["RecipeShortfall"] = "نقص في الوصفة",
         ["Packaging"] = "تغليف",
