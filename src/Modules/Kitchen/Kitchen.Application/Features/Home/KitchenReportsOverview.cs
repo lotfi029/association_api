@@ -35,11 +35,16 @@ internal sealed class GetKitchenReportsOverviewValidator : AbstractValidator<Get
 /// <summary>KDR (2026-12-11): «تقارير المطبخ». The shared figures (KPIs, lines by status, ready meals, recipients, the per-period sums)
 /// come from the home handler, so the two pages never disagree; this handler adds the notes, late lines, cost parts, lines over their
 /// estimate, materials, purchases and meals. Cost per meal has ONE definition: meal batches by production date through
-/// <see cref="LineOtherCosts.BatchUnitCost"/> (review fix 3). Set-based: a fixed number of queries whatever the period.</summary>
+/// <see cref="LineOtherCosts.BatchUnitCost"/> (review fix 3). The value of wasted meals, the value of the store now and the sponsors
+/// are read through the handlers of the meal-waste, store-stock and production period reports, so they are those reports' own
+/// figures. Set-based: a fixed number of queries whatever the period (the store: two per kitchen warehouse).</summary>
 internal sealed class GetKitchenReportsOverviewHandler(
     IQueryHandler<GetKitchenHomeQuery, KitchenHome> homeHandler, KitchenDbContext db,
     ICurrentUser currentUser, TimeProvider time, IProductDirectory products, IUnitCostEstimator estimator,
-    IPurchaseOrderDirectory purchaseOrders)
+    IPurchaseOrderDirectory purchaseOrders,
+    IQueryHandler<GetMealWasteReportQuery, IReadOnlyList<MealWasteReportRow>> mealWasteReport,
+    IQueryHandler<GetStoreStockReportQuery, IReadOnlyList<StoreStockReportRow>> storeStockReport,
+    IQueryHandler<GetProductionPeriodReportQuery, ProductionPeriodReport> productionReport)
     : IQueryHandler<GetKitchenReportsOverviewQuery, KitchenReportsOverview>
 {
     private const int MaxRows = 10;
@@ -74,13 +79,44 @@ internal sealed class GetKitchenReportsOverviewHandler(
             .Where(l => l.PlannedDate >= from && l.PlannedDate <= to && l.Status != ProductionLineStatus.Cancelled)
             .Select(l => l.Id).ToListAsync(ct);
         KitchenReportCost? costSection = cost ? await CostAsync(home, lines, periodLineIds, ct) : null;
-        KitchenReportMaterials materials = await MaterialsAsync(lines, fromUtc, toUtc, cost, ct);
+
+        // The money of these two is all the overview takes from them, so a caller who may not see it costs no read.
+        decimal? wastedValue = null, storeValue = null;
+        if (cost)
+        {
+            Result<IReadOnlyList<MealWasteReportRow>> waste = await mealWasteReport.HandleAsync(new GetMealWasteReportQuery(null, null, null, from, to), ct);
+            if (waste.IsFailure)
+            {
+                return waste.Error;
+            }
+
+            Result<IReadOnlyList<StoreStockReportRow>> store = await storeStockReport.HandleAsync(new GetStoreStockReportQuery(null, null, null, null, null), ct);
+            if (store.IsFailure)
+            {
+                return store.Error;
+            }
+
+            wastedValue = waste.Value!.Sum(r => r.Value ?? 0);
+            storeValue = store.Value!.Sum(r => r.Value ?? 0);
+        }
+
+        // The report hides its own money without Costing.View; the counts and names stay.
+        Result<ProductionPeriodReport> byPeriod = await productionReport.HandleAsync(new GetProductionPeriodReportQuery(from, to, null, null), ct);
+        if (byPeriod.IsFailure)
+        {
+            return byPeriod.Error;
+        }
+
+        List<KitchenReportSponsor> sponsors = [.. byPeriod.Value!.Sponsors.Select(s => new KitchenReportSponsor(
+            s.SupplierId, s.SupplierNameAr, s.Lines, s.Produced, s.Cost))];
+
+        KitchenReportMaterials materials = await MaterialsAsync(lines, fromUtc, toUtc, cost, storeValue, ct);
         KitchenReportPurchases purchases = await PurchasesAsync(fromUtc, toUtc, now, cost, ct);
-        KitchenReportMeals meals = await MealsAsync(home, fromUtc, toUtc, from, to, now, ct);
+        KitchenReportMeals meals = await MealsAsync(home, fromUtc, toUtc, from, to, now, wastedValue, ct);
 
         List<KitchenReportNote> notes = Notes(production, meals, purchases, costSection);
         return new KitchenReportsOverview(from, to, home.GroupBy, prevFrom, prevTo, home, notes, periods, production, costSection,
-            materials, purchases, meals);
+            materials, purchases, meals, sponsors);
     }
 
     /// <summary>Review fix 5: a row is partial when the period starts or ends inside its unit.</summary>
@@ -165,7 +201,7 @@ internal sealed class GetKitchenReportsOverviewHandler(
     private static bool IsLabour(string name) =>
         name.Contains("عمال", StringComparison.Ordinal) || name.Contains("أجور", StringComparison.Ordinal) || name.Contains("اجور", StringComparison.Ordinal);
 
-    private async Task<KitchenReportMaterials> MaterialsAsync(IQueryable<ProductionLine> lines, DateTime fromUtc, DateTime toUtc, bool cost, CancellationToken ct)
+    private async Task<KitchenReportMaterials> MaterialsAsync(IQueryable<ProductionLine> lines, DateTime fromUtc, DateTime toUtc, bool cost, decimal? storeValue, CancellationToken ct)
     {
         IQueryable<LineMaterialMovement> moves = db.LineMaterialMovements.AsNoTracking()
             .Where(m => m.AtUtc >= fromUtc && m.AtUtc < toUtc && lines.Any(l => l.Id == m.LineId));
@@ -203,7 +239,8 @@ internal sealed class GetKitchenReportsOverviewHandler(
             returns.Count, ReportFilters.Money(cost, decimal.Round(returns.Sum(r => r.Value), 2)),
             leftovers.Select(x => x.LineId).Distinct().Count(),
             [.. shownLeft.Select(x => new KitchenReportLeftover(x.LineId, lineNumbers.GetValueOrDefault(x.LineId, "—"), x.ItemId,
-                names.GetValueOrDefault(x.ItemId)?.NameAr, names.GetValueOrDefault(x.ItemId)?.UnitNameAr, decimal.Round(x.Qty, 3)))]);
+                names.GetValueOrDefault(x.ItemId)?.NameAr, names.GetValueOrDefault(x.ItemId)?.UnitNameAr, decimal.Round(x.Qty, 3)))],
+            storeValue);
     }
 
     private async Task<KitchenReportPurchases> PurchasesAsync(DateTime fromUtc, DateTime toUtc, DateTime now, bool cost, CancellationToken ct)
@@ -212,16 +249,16 @@ internal sealed class GetKitchenReportsOverviewHandler(
         List<PurchaseOrderRef> shown = [.. open.OrderBy(p => p.Status == "Draft" ? 0 : 1).ThenBy(p => p.CreatedAtUtc).Take(MaxRows)];
         List<Guid> ids = [.. shown.Select(p => p.Id)];
 
-        Dictionary<Guid, string> lineByPo = [];
+        Dictionary<Guid, (Guid Id, string Number)> lineByPo = [];
         if (ids.Count > 0)
         {
             var lineOf = await (
                     from r in db.MaterialRequests.AsNoTracking()
                     join l in db.ProductionLines.AsNoTracking() on r.LineId equals l.Id
                     where r.PurchaseOrderId != null && ids.Contains(r.PurchaseOrderId.Value)
-                    select new { Po = r.PurchaseOrderId!.Value, l.Number })
+                    select new { Po = r.PurchaseOrderId!.Value, l.Id, l.Number })
                 .ToListAsync(ct);
-            lineByPo = lineOf.GroupBy(x => x.Po).ToDictionary(g => g.Key, g => g.Select(x => x.Number).OrderBy(n => n, StringComparer.Ordinal).First());
+            lineByPo = lineOf.GroupBy(x => x.Po).ToDictionary(g => g.Key, g => g.OrderBy(x => x.Number, StringComparer.Ordinal).Select(x => (x.Id, x.Number)).First());
         }
 
         Dictionary<Guid, decimal> remaining = [];
@@ -239,15 +276,19 @@ internal sealed class GetKitchenReportsOverviewHandler(
 
         return new KitchenReportPurchases(
             open.Count, open.Count(p => p.Status == "Draft"),
-            [.. shown.Select(p => new KitchenReportPurchaseOrder(
-                p.Id, p.Number, p.Status, KitchenLabels.PurchaseStatus(p.Status),
-                Math.Max(0, (int)(now - (p.CreatedAtUtc ?? now)).TotalDays), lineByPo.GetValueOrDefault(p.Id),
-                cost && remaining.TryGetValue(p.Id, out decimal v) ? v : null))],
+            [.. shown.Select(p =>
+            {
+                (Guid Id, string Number)? line = lineByPo.TryGetValue(p.Id, out (Guid Id, string Number) l) ? l : null;
+                return new KitchenReportPurchaseOrder(
+                    p.Id, p.Number, p.Status, KitchenLabels.PurchaseStatus(p.Status),
+                    Math.Max(0, (int)(now - (p.CreatedAtUtc ?? now)).TotalDays), line?.Number,
+                    cost && remaining.TryGetValue(p.Id, out decimal v) ? v : null, line?.Id);
+            })],
             ReportFilters.Money(cost, decimal.Round(received.Sum(m => Math.Abs(m.Value)), 2)),
             received.Select(m => m.SourceId).Distinct().Count());
     }
 
-    private async Task<KitchenReportMeals> MealsAsync(KitchenHome home, DateTime fromUtc, DateTime toUtc, DateOnly from, DateOnly to, DateTime now, CancellationToken ct)
+    private async Task<KitchenReportMeals> MealsAsync(KitchenHome home, DateTime fromUtc, DateTime toUtc, DateOnly from, DateOnly to, DateTime now, decimal? wastedValue, CancellationToken ct)
     {
         int delivered = await db.MealDistributions.AsNoTracking()
             .CountAsync(d => d.Status == MealDistributionStatus.Delivered && d.ActualDate >= from && d.ActualDate <= to, ct);
@@ -268,7 +309,8 @@ internal sealed class GetKitchenReportsOverviewHandler(
             (int)Math.Abs(ledger.Where(x => x.Key == MealTransactionType.Wasted).Sum(x => x.Qty)),
             (int)Math.Abs(ledger.Where(x => x.Key == MealTransactionType.MovedToWarehouse).Sum(x => x.Qty)),
             ready.ServingsOnHand, ready.ServingsExpiring, ready.ExpiredServings,
-            [.. batches.Select(b => new KitchenReportBatch(b.Id, b.Number, meals.GetValueOrDefault(b.MealId), b.RemainingQty, b.UseByUtc, b.UseByUtc <= now))]);
+            [.. batches.Select(b => new KitchenReportBatch(b.Id, b.Number, meals.GetValueOrDefault(b.MealId), b.RemainingQty, b.UseByUtc, b.UseByUtc <= now, b.MealId))],
+            wastedValue);
     }
 
     /// <summary>At most 5, Urgent first. Review fix 6: expired meals not written off are an urgent note.</summary>

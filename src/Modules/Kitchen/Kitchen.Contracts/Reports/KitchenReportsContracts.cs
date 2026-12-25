@@ -8,7 +8,8 @@ namespace Kitchen.Contracts.Reports;
 public sealed record GetKitchenReportsOverviewQuery(DateOnly? From, DateOnly? To, string? GroupBy) : IQuery<KitchenReportsOverview>;
 
 /// <summary>KDR: the reports page. <see cref="Home"/> carries the KPIs, lines by status, ready meals and recipients; the rest are the
-/// report's own sections. Money is null without Kitchen.Costing.View (<see cref="Cost"/> entirely).</summary>
+/// report's own sections. Money is null without Kitchen.Costing.View (<see cref="Cost"/> entirely). <see cref="Sponsors"/> = each
+/// sponsor's lines planned in the period.</summary>
 public sealed record KitchenReportsOverview(
     DateOnly From, DateOnly To, string GroupBy, DateOnly PreviousFrom, DateOnly PreviousTo,
     KitchenHome Home,
@@ -18,7 +19,8 @@ public sealed record KitchenReportsOverview(
     KitchenReportCost? Cost,
     KitchenReportMaterials Materials,
     KitchenReportPurchases Purchases,
-    KitchenReportMeals Meals);
+    KitchenReportMeals Meals,
+    IReadOnlyList<KitchenReportSponsor> Sponsors);
 
 /// <summary>A note for the period: <c>Severity</c> = <c>Urgent</c> | <c>Follow</c> | <c>Info</c>; <c>Section</c> = the page section it
 /// points at (<c>lines</c>, <c>meals</c>, <c>purchases</c>, <c>costs</c>).</summary>
@@ -50,10 +52,13 @@ public sealed record KitchenReportCostPart(string Part, string LabelAr, decimal 
 public sealed record KitchenReportOverEstimate(
     Guid LineId, string Number, string? DisplayNameAr, decimal Estimated, decimal Actual, decimal OverPercent, bool Partial);
 
+/// <summary>The period's materials. <see cref="StoreValueNow"/> is NOT a figure of the period: it is the value of the stock in every
+/// kitchen warehouse («مخازن المطبخ») at the moment of the read, whatever the dates - the sum of the values of
+/// <c>GET /api/kitchen/reports/store-stock</c>. Null without Kitchen.Costing.View.</summary>
 public sealed record KitchenReportMaterials(
     IReadOnlyList<KitchenReportItem> TopConsumed, decimal? ConsumedValue,
     decimal WastedQty, decimal? WastedValue, int WriteOffs, decimal? WriteOffValue, int Returns, decimal? ReturnValue,
-    int LeftoverLines, IReadOnlyList<KitchenReportLeftover> Leftovers);
+    int LeftoverLines, IReadOnlyList<KitchenReportLeftover> Leftovers, decimal? StoreValueNow);
 
 public sealed record KitchenReportItem(Guid ItemId, string? NameAr, string? UnitNameAr, decimal Qty, decimal? Value, int Lines);
 
@@ -63,12 +68,22 @@ public sealed record KitchenReportLeftover(Guid LineId, string Number, Guid Item
 public sealed record KitchenReportPurchases(
     int Open, int Drafts, IReadOnlyList<KitchenReportPurchaseOrder> Orders, decimal? ReceivedValue, int ReceivedOrders);
 
+/// <summary><see cref="LineId"/> is the line <see cref="LineNumber"/> names (the first by number when the order serves several); both
+/// are null for an order typed by hand.</summary>
 public sealed record KitchenReportPurchaseOrder(
-    Guid Id, string Number, string Status, string StatusAr, int DaysOpen, string? LineNumber, decimal? RemainingValue);
+    Guid Id, string Number, string Status, string StatusAr, int DaysOpen, string? LineNumber, decimal? RemainingValue, Guid? LineId);
 
+/// <summary><see cref="WastedValue"/> = the money value of the meals wasted in the period, the sum of the values of
+/// <c>GET /api/kitchen/reports/meal-waste</c> for the same dates; null without Kitchen.Costing.View.</summary>
 public sealed record KitchenReportMeals(
     int Delivered, int OpenDistributions, int Wasted, int MovedToWarehouse, int OnHand, int Expiring, int ExpiredNotWrittenOff,
-    IReadOnlyList<KitchenReportBatch> Batches);
+    IReadOnlyList<KitchenReportBatch> Batches, decimal? WastedValue);
 
 /// <summary>A meal batch that expires within 24 hours or has expired with servings left.</summary>
-public sealed record KitchenReportBatch(Guid BatchId, string Number, string? MealNameAr, int Remaining, DateTime UseByUtc, bool Expired);
+public sealed record KitchenReportBatch(
+    Guid BatchId, string Number, string? MealNameAr, int Remaining, DateTime UseByUtc, bool Expired, Guid MealId);
+
+/// <summary>One sponsor's lines in the period, the sponsor's row of <c>GET /api/kitchen/reports/production</c> for the same dates: the
+/// lines PLANNED in the period (a cancelled one only if it had produced), the meals those lines produced and their full cost
+/// (materials + other costs). Lines with no sponsor are not here. <see cref="Cost"/> is null without Kitchen.Costing.View.</summary>
+public sealed record KitchenReportSponsor(Guid SupplierId, string? SupplierNameAr, int Lines, int Produced, decimal? Cost);
