@@ -4,6 +4,7 @@ namespace Inventory.Contracts.Reports;
 
 // INV3 P5: the stock reports (plan §P5). Quantities are in each item's stock unit, values in money. Every report is
 // warehouse-scoped; ?format=csv needs Inventory.Reports.Export (checked at the endpoint, before the query).
+// Sort (the web's column key, "-" before it for descending) orders every row and the export; none = the report's own order.
 
 public sealed record StockLedgerRow(
     Guid Id, DateOnly PostingDate, string VoucherType, string VoucherTypeAr, Guid VoucherId, string VoucherNo, Guid ItemId, string ItemCode,
@@ -15,7 +16,8 @@ public sealed record StockLedgerRow(
 public sealed record StockLedgerReport(decimal? OpeningQty, decimal? OpeningValue, int TotalCount, IReadOnlyList<StockLedgerRow> Rows);
 
 public sealed record GetStockLedgerQuery(
-    Guid? ItemId, Guid? TemplateId, Guid? WarehouseId, string? VoucherType, DateOnly? From, DateOnly? To, int? Page, int? PageSize, bool Export = false)
+    Guid? ItemId, Guid? TemplateId, Guid? WarehouseId, string? VoucherType, DateOnly? From, DateOnly? To, int? Page, int? PageSize, bool Export = false,
+    string? Sort = null)
     : IQuery<StockLedgerReport>;
 
 /// <summary>One group of the balance report. <see cref="Id"/>/<see cref="Code"/> name the item, template, group or warehouse.
@@ -34,24 +36,25 @@ public sealed record StockBalanceReport(DateOnly AsOf, string GroupBy, decimal T
 /// template's id takes in its variants.</summary>
 public sealed record GetStockBalanceQuery(
     Guid? WarehouseId, Guid? GroupId, bool BelowMinimum, string? GroupBy, DateOnly? AsOf, int? Page, int? PageSize, bool Export = false,
-    IReadOnlyList<Guid>? ItemIds = null)
+    IReadOnlyList<Guid>? ItemIds = null, string? Sort = null)
     : IQuery<StockBalanceReport>;
 
 public sealed record LowStockRow(Guid ItemId, string ItemCode, string ItemNameAr, Guid WarehouseId, string WarehouseNameAr, decimal Qty, decimal MinQty, decimal Shortfall);
 
-public sealed record GetLowStockQuery(Guid? WarehouseId, int? Page, int? PageSize, bool Export = false) : IQuery<IReadOnlyList<LowStockRow>>;
+public sealed record GetLowStockQuery(Guid? WarehouseId, int? Page, int? PageSize, bool Export = false, string? Sort = null) : IQuery<IReadOnlyList<LowStockRow>>;
 
 /// <summary>Issues to a family net of their returns, in the posting-date range: documents, quantity and value issued minus
 /// returned.</summary>
 public sealed record IssuesByFamilyRow(Guid FamilyId, string? FamilyNumber, string? FamilyNameAr, int Documents, decimal Qty, decimal Value);
 
-public sealed record GetIssuesByFamilyQuery(Guid? FamilyId, DateOnly? From, DateOnly? To, int? Page, int? PageSize, bool Export = false)
+public sealed record GetIssuesByFamilyQuery(Guid? FamilyId, DateOnly? From, DateOnly? To, int? Page, int? PageSize, bool Export = false, string? Sort = null)
     : IQuery<IReadOnlyList<IssuesByFamilyRow>>;
 
 /// <summary>Receipts from a supplier or donor net of their returns. <see cref="Kind"/> is Purchase or Donation.</summary>
 public sealed record ReceiptsBySupplierRow(Guid SupplierId, string? SupplierNameAr, string Kind, string KindAr, int Documents, decimal Qty, decimal Value);
 
-public sealed record GetReceiptsBySupplierQuery(Guid? SupplierId, string? Kind, DateOnly? From, DateOnly? To, int? Page, int? PageSize, bool Export = false)
+public sealed record GetReceiptsBySupplierQuery(
+    Guid? SupplierId, string? Kind, DateOnly? From, DateOnly? To, int? Page, int? PageSize, bool Export = false, string? Sort = null)
     : IQuery<IReadOnlyList<ReceiptsBySupplierRow>>;
 
 /// <summary>The inventory dashboard (plan §P5): stock value in the main warehouses and in kitchen stores, item × warehouse

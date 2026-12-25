@@ -36,6 +36,53 @@ internal static class ReportPaging
     }
 }
 
+/// <summary>What each column title of the web's registry sorts by: the value it shows, "—" being none.</summary>
+internal static class StockReportSorts
+{
+    private const string BelowMinimum = "تحت الحد";
+
+    /// <summary>The ledger sorts by its date only: each row carries the balance after it.</summary>
+    public static readonly string[] Ledger = ["date"];
+
+    public static readonly SortColumns<StockBalanceRow> Balance = new()
+    {
+        ["name"] = r => r.NameAr,
+        ["qty"] = r => r.Qty,
+        ["unit"] = r => r.StockUomNameAr,
+        ["rate"] = r => r.Rate,
+        ["value"] = r => r.Value,
+        ["min"] = r => r.MinQty,
+        ["below"] = r => r.BelowMinimum ? BelowMinimum : null,
+    };
+
+    public static readonly SortColumns<LowStockRow> LowStock = new()
+    {
+        ["item"] = r => r.ItemNameAr,
+        ["warehouse"] = r => r.WarehouseNameAr,
+        ["qty"] = r => r.Qty,
+        ["min"] = r => r.MinQty,
+        ["shortfall"] = r => r.Shortfall,
+        ["state"] = r => r.Qty <= 0 ? "نفد" : BelowMinimum,
+    };
+
+    public static readonly SortColumns<IssuesByFamilyRow> Issues = new()
+    {
+        ["family"] = r => r.FamilyNameAr,
+        ["documents"] = r => r.Documents,
+        ["qty"] = r => r.Qty,
+        ["value"] = r => r.Value,
+    };
+
+    public static readonly SortColumns<ReceiptsBySupplierRow> Receipts = new()
+    {
+        ["supplier"] = r => r.SupplierNameAr,
+        ["kind"] = r => r.KindAr,
+        ["documents"] = r => r.Documents,
+        ["qty"] = r => r.Qty,
+        ["value"] = r => r.Value,
+    };
+}
+
 internal sealed class GetStockLedgerValidator : AbstractValidator<GetStockLedgerQuery>
 {
     public GetStockLedgerValidator()
@@ -43,6 +90,7 @@ internal sealed class GetStockLedgerValidator : AbstractValidator<GetStockLedger
         this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
         this.ApplyDateRangeRules(q => q.From, q => q.To);
         RuleFor(q => q.VoucherType).Must(v => v is null || EnumInput.TryParseDefined<VoucherType>(v, out _)).WithMessage("نوع الحركة غير صالح.");
+        this.ApplySortRules(q => q.Sort, StockReportSorts.Ledger);
     }
 }
 
@@ -95,7 +143,10 @@ internal sealed class GetStockLedgerHandler(InventoryDbContext db, IWarehouseCon
 
         int total = await rows.CountAsync(ct);
         (int skip, int take) = ReportPaging.Of(q.Page, q.PageSize, q.Export);
-        List<StockLedgerEntry> page = await rows.OrderBy(e => e.PostingDate).ThenBy(e => e.CreatedAtUtc).ThenBy(e => e.Id).Skip(skip).Take(take).ToListAsync(ct);
+        IOrderedQueryable<StockLedgerEntry> ordered = ReportSort.Parse(q.Sort) is { Descending: true }
+            ? rows.OrderByDescending(e => e.PostingDate).ThenByDescending(e => e.CreatedAtUtc).ThenByDescending(e => e.Id)
+            : rows.OrderBy(e => e.PostingDate).ThenBy(e => e.CreatedAtUtc).ThenBy(e => e.Id);
+        List<StockLedgerEntry> page = await ordered.Skip(skip).Take(take).ToListAsync(ct);
         Guid[] itemIds = [.. page.Select(e => e.ItemId).Distinct()];
         Guid[] whIds = [.. page.Select(e => e.WarehouseId).Distinct()];
         var items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => new { i.Code, i.NameAr }, ct);
@@ -117,6 +168,7 @@ internal sealed class GetStockBalanceValidator : AbstractValidator<GetStockBalan
         RuleFor(q => q.GroupBy).Must(g => g is null || GroupBys.Contains(g, StringComparer.OrdinalIgnoreCase)).WithMessage("التجميع: item أو template أو group أو warehouse.");
         RuleFor(q => q.AsOf).Must(d => d is null || d.Value.Year is >= 2000 and <= 2100).WithMessage("التاريخ خارج النطاق.");
         RuleFor(q => q.ItemIds).Must(ids => ids is null || ids.Count <= 200).WithMessage("حد الأصناف في الطلب 200.");
+        this.ApplySortRules(q => q.Sort, StockReportSorts.Balance.Keys);
     }
 }
 
@@ -217,14 +269,18 @@ internal sealed class GetStockBalanceHandler(InventoryDbContext db, IWarehouseCo
                 qty != 0 ? MovingAverage.Round(value / qty, MovingAverage.RateScale) : null, min, groupBy == "item" && g.Any(Below),
                 unit, unit is { } u ? unitNames.GetValueOrDefault(u) : null);
         }).OrderBy(r => r.Code ?? r.NameAr).ThenBy(r => r.StockUomNameAr, StringComparer.Ordinal).ThenBy(r => r.Id)];
-        PagedList<StockBalanceRow> page = ReportPaging.Page(rows, q.Page, q.PageSize, q.Export);
+        PagedList<StockBalanceRow> page = ReportPaging.Page(rows.Sort(StockReportSorts.Balance, q.Sort), q.Page, q.PageSize, q.Export);
         return new StockBalanceReport(asOf, groupBy, rows.Sum(r => r.Value), rows.Count, page);
     }
 }
 
 internal sealed class GetLowStockValidator : AbstractValidator<GetLowStockQuery>
 {
-    public GetLowStockValidator() => this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
+    public GetLowStockValidator()
+    {
+        this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
+        this.ApplySortRules(q => q.Sort, StockReportSorts.LowStock.Keys);
+    }
 }
 
 /// <summary>Every (item, warehouse) with a reorder level whose balance is below its minimum, in the caller's warehouses.</summary>
@@ -233,7 +289,7 @@ internal sealed class GetLowStockHandler(InventoryDbContext db, IWarehouseContex
     public async Task<Result<IReadOnlyList<LowStockRow>>> HandleAsync(GetLowStockQuery q, CancellationToken ct = default)
     {
         List<LowStockRow> rows = await LowStock.RowsAsync(db, warehouses, q.WarehouseId, ct);
-        return ReportPaging.Page(rows, q.Page, q.PageSize, q.Export);
+        return ReportPaging.Page(rows.Sort(StockReportSorts.LowStock, q.Sort), q.Page, q.PageSize, q.Export);
     }
 }
 
@@ -266,6 +322,7 @@ internal sealed class GetIssuesByFamilyValidator : AbstractValidator<GetIssuesBy
     {
         this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
         this.ApplyDateRangeRules(q => q.From, q => q.To);
+        this.ApplySortRules(q => q.Sort, StockReportSorts.Issues.Keys);
     }
 }
 
@@ -305,7 +362,7 @@ internal sealed class GetIssuesByFamilyHandler(InventoryDbContext db, IWarehouse
         List<IssuesByFamilyRow> rows = [.. sums.GroupBy(s => s.FamilyId).Select(g => new IssuesByFamilyRow(
                 g.Key, names.GetValueOrDefault(g.Key)?.Number, names.GetValueOrDefault(g.Key)?.FullNameAr, g.Count(x => !x.IsReturn), -g.Sum(x => x.Qty), -g.Sum(x => x.Value)))
             .OrderByDescending(r => r.Value).ThenBy(r => r.FamilyNumber).ThenBy(r => r.FamilyId)];
-        return ReportPaging.Page(rows, q.Page, q.PageSize, q.Export);
+        return ReportPaging.Page(rows.Sort(StockReportSorts.Issues, q.Sort), q.Page, q.PageSize, q.Export);
     }
 }
 
@@ -316,6 +373,7 @@ internal sealed class GetReceiptsBySupplierValidator : AbstractValidator<GetRece
         this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
         this.ApplyDateRangeRules(q => q.From, q => q.To);
         RuleFor(q => q.Kind).Must(k => k is null || EnumInput.TryParseDefined<ReceiptKind>(k, out _)).WithMessage("النوع: Purchase أو Donation.");
+        this.ApplySortRules(q => q.Sort, StockReportSorts.Receipts.Keys);
     }
 }
 
@@ -359,8 +417,8 @@ internal sealed class GetReceiptsBySupplierHandler(InventoryDbContext db, IWareh
         List<ReceiptsBySupplierRow> rows = [.. sums.GroupBy(s => (s.SupplierId, Kind: s.Kind ?? ReceiptKind.Purchase)).Select(g => new ReceiptsBySupplierRow(
                 g.Key.SupplierId, names.GetValueOrDefault(g.Key.SupplierId), g.Key.Kind.ToString(), g.Key.Kind == ReceiptKind.Donation ? "تبرع" : "شراء",
                 g.Count(x => !x.IsReturn), g.Sum(x => x.Qty), g.Sum(x => x.Value)))
-            .OrderByDescending(r => r.Value).ThenBy(r => r.SupplierNameAr).ThenBy(r => r.SupplierId)];
-        return ReportPaging.Page(rows, q.Page, q.PageSize, q.Export);
+            .OrderByDescending(r => r.Value).ThenBy(r => r.SupplierNameAr).ThenBy(r => r.SupplierId).ThenBy(r => r.Kind, StringComparer.Ordinal)];
+        return ReportPaging.Page(rows.Sort(StockReportSorts.Receipts, q.Sort), q.Page, q.PageSize, q.Export);
     }
 }
 

@@ -25,6 +25,9 @@ namespace Inventory.Application.Features.Lendings;
 
 internal sealed class GetLendingsValidator : AbstractValidator<GetLendingsQuery>
 {
+    public const string SortByFamily = "family";
+    private static readonly string[] SortKeys = [SortByFamily, "lentOn", "period", "expected", "end", "days", "units", "status"];
+
     public GetLendingsValidator()
     {
         RuleFor(q => q.Status).Must(s => EnumInput.TryParseDefined<LendingStatus>(s, out _)).When(q => q.Status is not null).WithMessage("حالة الإعارة غير صالحة.");
@@ -33,6 +36,7 @@ internal sealed class GetLendingsValidator : AbstractValidator<GetLendingsQuery>
         RuleFor(q => q).Must(q => q.From is null || q.To is null || q.From <= q.To).WithMessage("تاريخ البداية بعد تاريخ النهاية.");
         RuleFor(q => q.Search).MaximumLength(100);
         LendingPaging.Rules(this, q => q.Page, q => q.PageSize);
+        this.ApplySortRules(q => q.Sort, SortKeys);
     }
 }
 
@@ -76,9 +80,11 @@ internal static class LendingRows
 }
 
 /// <summary>Inventory.Lending.View - GET /api/inventory/lendings (RP2 shape): status, period type, due, the §2.7 pair, household,
-/// product, lent-on range, search (number / receiver). Newest first.</summary>
+/// product, lent-on range, search (number / receiver). Newest first, or by a column of the report. The family name is another
+/// module's and the row carries only its id: a caller without <c>Inventory.Beneficiaries.View</c> may not read it, so that sort
+/// gives them the default order.</summary>
 internal sealed class GetLendingsHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider, ICurrentUser currentUser)
+    InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider, ICurrentUser currentUser, IFamilyDirectory families)
     : IQueryHandler<GetLendingsQuery, IReadOnlyList<LendingSummary>>
 {
     public async Task<Result<IReadOnlyList<LendingSummary>>> HandleAsync(GetLendingsQuery q, CancellationToken ct = default)
@@ -138,15 +144,46 @@ internal sealed class GetLendingsHandler(
             lendings = lendings.Where(l => EF.Functions.ILike(l.Number, pattern, LikePattern.EscapeChar) || EF.Functions.ILike(l.ReceiverName, pattern, LikePattern.EscapeChar));
         }
 
-        lendings = lendings.OrderByDescending(l => l.Number).ThenBy(l => l.Id);
-        int total = await lendings.CountAsync(ct);
-        if (q.Page is { } page)
+        bool health = LendingPurpose.CanSeeHealth(currentUser);
+        var sort = ReportSort.Parse(q.Sort);
+        if (sort is { Key: GetLendingsValidator.SortByFamily } && currentUser.HasPermission(BeneficiariesPermissions.Beneficiaries.View))
         {
-            int size = q.PageSize ?? OptionalPaging.DefaultPageSize;
-            lendings = lendings.Skip(page * size).Take(size);
+            var keys = await lendings.OrderByDescending(l => l.Number).ThenBy(l => l.Id).Select(l => new { l.Id, l.FamilyId }).ToListAsync(ct);
+            var names = (await families.GetAsync([.. keys.Select(k => k.FamilyId).Distinct()], ct)).ToDictionary(f => f.Id, f => f.FullNameAr);
+            var page = keys.SortBy(k => names.GetValueOrDefault(k.FamilyId), sort.Descending).ToPagedList(q.Page, q.PageSize);
+            Guid[] ids = [.. page.Select(k => k.Id)];
+            List<LendingSummary> loaded = await LendingRows.ToSummariesAsync(db, lendings.Where(l => ids.Contains(l.Id)), today, due, health, ct);
+            return Result.Success<IReadOnlyList<LendingSummary>>(new PagedList<LendingSummary>([.. ids.Join(loaded, id => id, r => r.Id, (_, r) => r)], page.TotalCount));
         }
 
-        List<LendingSummary> rows = await LendingRows.ToSummariesAsync(db, lendings, today, due, LendingPurpose.CanSeeHealth(currentUser), ct);
+        bool down = sort is { Descending: true };
+        IOrderedQueryable<LendingEntity>? sorted = sort?.Key switch
+        {
+            "lentOn" => lendings.OrderBySort(l => l.LentOn, down),
+            "period" => lendings.OrderBySort(ReportSorting.WordOrder<LendingEntity, LendingPeriodType>(l => l.PeriodType, LendingLabels.Ar), down),
+            "expected" => lendings.OrderBySort(l => l.ExpectedReturnDate, down),
+            "end" => lendings.OrderBySort(l => l.ActualEndDate, down),
+            // LendingDue.DaysOut, in SQL
+            "days" => lendings.OrderBySort(l => l.Status == LendingStatus.Draft || l.Status == LendingStatus.Cancelled
+                ? (int?)null : (l.ActualEndDate ?? today).DayNumber - l.LentOn.DayNumber, down),
+            // «open من all», counted as LendingRows counts them
+            "units" => lendings.OrderBySort(l => db.LendingItems.Count(i => i.LendingId == l.Id && i.HandedOverAtUtc != null && i.ClosedAtUtc == null), down)
+                .ThenBySort(l => db.LendingItems.Count(i => i.LendingId == l.Id && i.Outcome != LendingItemOutcome.Cancelled), down),
+            // «الحالة · متأخرة»: LendingDue.IsOverdue, in SQL
+            "status" => lendings.OrderBySort(ReportSorting.WordOrder<LendingEntity, LendingStatus>(l => l.Status, LendingLabels.Ar), down)
+                .ThenBySort(l => (l.Status == LendingStatus.Active || l.Status == LendingStatus.PartiallyReturned)
+                    && l.PeriodType == LendingPeriodType.Fixed && l.ExpectedReturnDate != null && l.ExpectedReturnDate < today, down),
+            _ => null,
+        };
+        lendings = (sorted?.ThenByDescending(l => l.Number) ?? lendings.OrderByDescending(l => l.Number)).ThenBy(l => l.Id);
+        int total = await lendings.CountAsync(ct);
+        if (q.Page is { } number)
+        {
+            int size = q.PageSize ?? OptionalPaging.DefaultPageSize;
+            lendings = lendings.Skip(number * size).Take(size);
+        }
+
+        List<LendingSummary> rows = await LendingRows.ToSummariesAsync(db, lendings, today, due, health, ct);
         return Result.Success<IReadOnlyList<LendingSummary>>(new PagedList<LendingSummary>(rows, total));
     }
 }

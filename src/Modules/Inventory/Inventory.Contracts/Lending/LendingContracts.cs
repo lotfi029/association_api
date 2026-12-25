@@ -80,10 +80,11 @@ public sealed record LendingDetail(
     IReadOnlyList<LendingItemDetail> Items, IReadOnlyList<PeriodChangeItem> PeriodChanges, IReadOnlyList<LendingReturnSummary> Returns,
     IReadOnlyList<LendingAttachmentItem> Attachments, IReadOnlyList<Needs.DocumentNeedChip>? Needs = null);
 
-/// <summary><see cref="Due"/>: <c>overdue</c> | <c>dueSoon</c> | <c>openFollowUp</c>. From/To bound <c>LentOn</c>.</summary>
+/// <summary><see cref="Due"/>: <c>overdue</c> | <c>dueSoon</c> | <c>openFollowUp</c>. From/To bound <c>LentOn</c>.
+/// <see cref="Sort"/>: the report's column key, <c>-</c> before it for descending; none = newest first.</summary>
 public sealed record GetLendingsQuery(
     string? Status, string? PeriodType, string? Due, Guid? WarehouseId, Guid? SupplierId, Guid? FamilyId, Guid? ProductId,
-    DateOnly? From, DateOnly? To, string? Search, int? Page, int? PageSize) : IQuery<IReadOnlyList<LendingSummary>>;
+    DateOnly? From, DateOnly? To, string? Search, int? Page, int? PageSize, string? Sort = null) : IQuery<IReadOnlyList<LendingSummary>>;
 
 public sealed record GetLendingQuery(Guid Id) : IQuery<LendingDetail>;
 
@@ -196,7 +197,8 @@ public sealed record RetirementSummary(
 public sealed record RetirementDetail(RetirementSummary Request, string? Details, string? DecisionNote, IReadOnlyList<RetirementLineDetail> Lines);
 
 public sealed record GetRetirementRequestsQuery(
-    string? Status, string? Reason, Guid? WarehouseId, DateOnly? From, DateOnly? To, int? Page, int? PageSize) : IQuery<IReadOnlyList<RetirementSummary>>;
+    string? Status, string? Reason, Guid? WarehouseId, DateOnly? From, DateOnly? To, int? Page, int? PageSize, string? Sort = null)
+    : IQuery<IReadOnlyList<RetirementSummary>>;
 
 public sealed record GetRetirementRequestQuery(Guid Id) : IQuery<RetirementDetail>;
 

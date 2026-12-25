@@ -351,15 +351,19 @@ internal sealed class CancelRetirementHandler(
 
 internal sealed class GetRetirementRequestsValidator : AbstractValidator<GetRetirementRequestsQuery>
 {
+    private static readonly string[] SortKeys = ["warehouse", "reason", "disposal", "lines", "value", "requested", "status"];
+
     public GetRetirementRequestsValidator()
     {
         RuleFor(q => q.Status).Must(s => EnumInput.TryParseDefined<RetirementStatus>(s, out _)).When(q => q.Status is not null).WithMessage("حالة الطلب غير صالحة.");
         RuleFor(q => q.Reason).Must(s => EnumInput.TryParseDefined<RetirementReason>(s, out _)).When(q => q.Reason is not null).WithMessage("السبب غير صالح.");
         LendingPaging.Rules(this, q => q.Page, q => q.PageSize);
+        this.ApplySortRules(q => q.Sort, SortKeys);
     }
 }
 
-/// <summary>Inventory.Lending.View or Retirement.Request - «طلبات التكهين» (and RP5 with status=Approved).</summary>
+/// <summary>Inventory.Lending.View or Retirement.Request - «طلبات التكهين» (and RP5 with status=Approved). Newest first, or by a
+/// column of the report.</summary>
 internal sealed class GetRetirementRequestsHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser)
     : IQueryHandler<GetRetirementRequestsQuery, IReadOnlyList<RetirementSummary>>
 {
@@ -395,7 +399,21 @@ internal sealed class GetRetirementRequestsHandler(InventoryDbContext db, IWareh
             requests = byDecision ? requests.Where(r => r.DecidedAtUtc < end) : requests.Where(r => r.RequestedAtUtc < end);
         }
 
-        requests = requests.OrderByDescending(r => r.Number).ThenBy(r => r.Id);
+        var sort = ReportSort.Parse(q.Sort);
+        bool down = sort is { Descending: true };
+        IOrderedQueryable<RetirementRequest>? sorted = sort?.Key switch
+        {
+            "warehouse" => requests.OrderBySort(r => db.Warehouses.Where(x => x.Id == r.WarehouseId).Select(x => x.NameAr).FirstOrDefault(), down),
+            "reason" => requests.OrderBySort(ReportSorting.WordOrder<RetirementRequest, RetirementReason>(r => r.Reason, LendingLabels.Ar), down),
+            "disposal" => requests.OrderBySort(ReportSorting.WordOrder<RetirementRequest, DisposalMethod>(r => r.DisposalMethod, LendingLabels.Ar), down),
+            // counted and summed as RetirementReads does
+            "lines" => requests.OrderBySort(r => db.RetirementRequestItems.Count(i => i.RequestId == r.Id), down),
+            "value" => requests.OrderBySort(r => db.RetirementRequestItems.Where(i => i.RequestId == r.Id).Sum(i => (decimal?)(i.UnitValueSnapshot * (i.Quantity ?? 1))), down),
+            "requested" => requests.OrderBySort(r => r.RequestedAtUtc, down),
+            "status" => requests.OrderBySort(ReportSorting.WordOrder<RetirementRequest, RetirementStatus>(r => r.Status, LendingLabels.Ar), down),
+            _ => null,
+        };
+        requests = (sorted?.ThenByDescending(r => r.Number) ?? requests.OrderByDescending(r => r.Number)).ThenBy(r => r.Id);
         int total = await requests.CountAsync(ct);
         if (q.Page is { } page)
         {
