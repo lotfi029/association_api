@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Hr.Contracts.Auth;
 using Hr.Domain.Enums;
@@ -32,12 +33,26 @@ internal sealed class RefreshTokenValidator : AbstractValidator<RefreshTokenComm
 /// reset it, because neither wrote to <c>RefreshTokens</c> and this handler compared no stamp.
 /// </para>
 /// <para>
-/// <b>Reuse detection.</b> A refresh token that resolves to an ALREADY-REVOKED row (not merely
-/// expired) means either a client retried a stale token, or - the case that matters - a token was
-/// stolen and both the thief and the legitimate holder are racing to use it. Since a legitimate
-/// client always discards a token the instant it rotates it, presenting an already-revoked one is
-/// itself the signal: this revokes every other still-active token for the employee too, not just
-/// the presented one, forcing every session to re-authenticate.
+/// <b>Lost answer.</b> A browser that never received the answer sends the replaced token again. For
+/// <see cref="AuthSessionOptions.RefreshRetrySeconds"/>, and only while the replacement is unused,
+/// that gets a new sibling token in the same session. The old token and its replacement are not
+/// written, so the window never restarts; the first sibling to be used revokes the others.
+/// </para>
+/// <para>
+/// <b>Reuse detection.</b> Any other ALREADY-REVOKED token (not merely expired) is treated as
+/// stolen: this revokes every still-active token for the employee, forcing every session to
+/// re-authenticate. The exception is a token that was still active when this request arrived and was
+/// revoked while it waited for the lock: it lost a race, so it is refused and nothing else is
+/// revoked. A sibling dropped because another one was used is reuse even then.
+/// </para>
+/// <para>
+/// <b>Accepted cost.</b> Someone who replays a stolen token once inside the window and then stops
+/// leaves no alarm and holds one 15-minute access token.
+/// </para>
+/// <para>
+/// <b>One at a time.</b> Refresh and logout take <see cref="RefreshTokenLock"/> for the employee
+/// before the first tracked read. Password change, reset and access revocation do not, so the
+/// concurrency catches stay.
 /// </para>
 /// <para>
 /// <b>Why the revoke-chain write goes through a fresh DI scope, not <c>db</c>.</b>
@@ -73,40 +88,52 @@ internal sealed class RefreshTokenHandler(
     TimeProvider timeProvider,
     IServiceScopeFactory scopeFactory) : ICommandHandler<RefreshTokenCommand, AuthTokenResponse>
 {
+    private const int ReuseRevokeAttempts = 3;
+
     public async Task<Result<AuthTokenResponse>> HandleAsync(RefreshTokenCommand command, CancellationToken ct = default)
     {
         string hash = RefreshTokenIssuer.Hash(command.RefreshToken);
-        Domain.Identity.RefreshToken? token = await db.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
+        var presented = await db.RefreshTokens
+            .Where(t => t.TokenHash == hash)
+            .Select(t => new { t.EmployeeId, WasActive = t.RevokedAt == null })
+            .FirstOrDefaultAsync(ct);
+        if (presented is null)
+        {
+            return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidRefreshToken);
+        }
 
+        await AdvisoryLock.AcquireXactAsync(db, [RefreshTokenLock.KeyFor(presented.EmployeeId)], ct);
+
+        // Both after the lock: the wait must count against the window, and an earlier tracked read
+        // would hide what the previous holder wrote.
         DateTimeOffset now = timeProvider.GetUtcNow();
-
+        Domain.Identity.RefreshToken? token = await db.RefreshTokens.FirstOrDefaultAsync(t => t.TokenHash == hash, ct);
         if (token is null)
         {
             return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidRefreshToken);
         }
 
+        DateTimeOffset expiresAt = token.ExpiresAt;
         if (token.IsRevoked)
         {
-            // Reuse of an already-rotated token - revoke every other active token for this
-            // employee, through an isolated scope so the write survives this handler's own
-            // Result.Failure (see this class's own remarks).
-            using IServiceScope scope = scopeFactory.CreateScope();
-            HrDbContext isolatedDb = scope.ServiceProvider.GetRequiredService<HrDbContext>();
-            List<Domain.Identity.RefreshToken> allActive = await isolatedDb.RefreshTokens
-                .Where(t => t.EmployeeId == token.EmployeeId && t.RevokedAt == null)
-                .ToListAsync(ct);
-            foreach (Domain.Identity.RefreshToken active in allActive)
+            DateTimeOffset? unusedReplacementExpiresAt = await FindUnusedReplacementExpiryAsync(token, now, ct);
+            if (unusedReplacementExpiresAt is null)
             {
-                active.Revoke(now);
+                if (!presented.WasActive || await IsDroppedSiblingAsync(token, ct))
+                {
+                    await RevokeAllActiveAsync(token.EmployeeId, now);
+                }
+
+                return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidRefreshToken);
             }
 
-            await isolatedDb.SaveChangesAsync(ct);
-            return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidRefreshToken);
+            // A retry lives as long as the token whose answer was lost.
+            expiresAt = unusedReplacementExpiresAt.Value;
         }
 
         // SEC-3: the token's expiry is the earlier of the idle limit and the session's end (one work
         // day) - either way the session is over and the client signs in again.
-        if (token.ExpiresAt <= now)
+        if (expiresAt <= now)
         {
             return Result.Failure<AuthTokenResponse>(AuthErrors.SessionExpired);
         }
@@ -152,7 +179,20 @@ internal sealed class RefreshTokenHandler(
             employee.Id, now, sessionOptions.Value, employee.SecurityStamp ?? string.Empty,
             token.SessionId, token.SessionStartedAt);
         db.RefreshTokens.Add(newToken);
-        token.Revoke(now, newToken.Id);
+
+        // A retry only adds a sibling. A first use replaces the token and drops its unused siblings.
+        if (!token.IsRevoked)
+        {
+            List<Domain.Identity.RefreshToken> siblings = await db.RefreshTokens
+                .Where(t => t.SessionId == token.SessionId && t.Id != token.Id && t.RevokedAt == null)
+                .ToListAsync(ct);
+            foreach (Domain.Identity.RefreshToken sibling in siblings)
+            {
+                sibling.Revoke(now);
+            }
+
+            token.Revoke(now, newToken.Id);
+        }
 
         try
         {
@@ -160,12 +200,11 @@ internal sealed class RefreshTokenHandler(
         }
         catch (DbUpdateConcurrencyException)
         {
-            // INV-FIX-7/R9: two concurrent refreshes presenting the SAME still-valid token both
-            // read it un-revoked, and both try to revoke it and mint their own rotated token - the
-            // xmin concurrency token (FIX-2) catches the loser here. The loser must not surface as
-            // a bare 409/500: the client's own refresh interceptor treats 401 as "sign in again",
-            // the correct action for a token that just lost a race to rotate (its own presented
-            // token is now revoked by the winner, so it genuinely is invalid from here on).
+            // INV-FIX-7/R9: a password change, reset or access revocation (they do not take the
+            // employee lock) revoked one of these rows after it was read - the xmin concurrency
+            // token (FIX-2) catches it here. It must not surface as a bare 409/500: the client's own
+            // refresh interceptor treats 401 as "sign in again", the correct action for a token that
+            // is now revoked.
             return Result.Failure<AuthTokenResponse>(AuthErrors.InvalidRefreshToken);
         }
 
@@ -173,4 +212,67 @@ internal sealed class RefreshTokenHandler(
             accessToken, accessExpiresAt, rawRefreshToken, newToken.ExpiresAt,
             RefreshTokenIssuer.SessionEnd(token.SessionStartedAt, sessionOptions.Value), employee.MustChangePassword));
     }
+
+    /// <summary>The expiry of the token that replaced <paramref name="token"/> when presenting it again
+    /// is a retry (inside the window, replacement never used), otherwise null.</summary>
+    private async Task<DateTimeOffset?> FindUnusedReplacementExpiryAsync(
+        Domain.Identity.RefreshToken token, DateTimeOffset now, CancellationToken ct)
+    {
+        if (!token.CanBeRetried(now, TimeSpan.FromSeconds(sessionOptions.Value.RefreshRetrySeconds)))
+        {
+            return null;
+        }
+
+        return await db.RefreshTokens
+            .Where(t => t.Id == token.ReplacedByTokenId && t.RevokedAt == null)
+            .Select(t => (DateTimeOffset?)t.ExpiresAt)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    /// <summary>Revoked with no replacement while its session goes on: another sibling was used. A logout
+    /// or a password change leaves nothing active in the session.</summary>
+    private async Task<bool> IsDroppedSiblingAsync(Domain.Identity.RefreshToken token, CancellationToken ct) =>
+        token.ReplacedByTokenId is null
+        && await db.RefreshTokens.AnyAsync(t => t.SessionId == token.SessionId && t.RevokedAt == null, ct);
+
+    /// <summary>Reuse: revokes every active token of the employee through an isolated scope, so the write
+    /// survives this handler's own <c>Result.Failure</c> (see this class's own remarks). It takes no
+    /// CancellationToken on purpose - a caller that disconnects must not cancel it. The last failed
+    /// attempt throws: a revocation that did not happen must not look like one that did.</summary>
+    private async Task RevokeAllActiveAsync(Guid employeeId, DateTimeOffset now)
+    {
+        using IServiceScope scope = scopeFactory.CreateScope();
+        HrDbContext isolatedDb = scope.ServiceProvider.GetRequiredService<HrDbContext>();
+
+        for (int attempt = 1; ; attempt++)
+        {
+            List<Domain.Identity.RefreshToken> allActive = await isolatedDb.RefreshTokens
+                .Where(t => t.EmployeeId == employeeId && t.RevokedAt == null)
+                .ToListAsync(CancellationToken.None);
+            foreach (Domain.Identity.RefreshToken active in allActive)
+            {
+                active.Revoke(now);
+            }
+
+            try
+            {
+                await isolatedDb.SaveChangesAsync(CancellationToken.None);
+                return;
+            }
+            catch (DbUpdateConcurrencyException) when (attempt < ReuseRevokeAttempts)
+            {
+                // A password change, reset or access revocation got to one of these rows first.
+                isolatedDb.ChangeTracker.Clear();
+            }
+        }
+    }
+}
+
+/// <summary>"Refresh or end this employee's sessions" - an <see cref="AdvisoryLockKey"/> under its own tag,
+/// taken by refresh and logout.</summary>
+internal static class RefreshTokenLock
+{
+    private const long NamespaceTag = 0x5254; // "RT"
+
+    public static long KeyFor(Guid employeeId) => AdvisoryLockKey.For(NamespaceTag, employeeId);
 }

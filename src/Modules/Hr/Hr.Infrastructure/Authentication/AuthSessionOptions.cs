@@ -23,6 +23,11 @@ internal sealed class AuthSessionOptions
     [Range(16, 240)]
     public int IdleMinutes { get; init; } = 30;
 
+    /// <summary>A replaced refresh token is accepted again for this many seconds while its replacement
+    /// is unused, so a browser that never received the answer can ask again. 0 = off.</summary>
+    [Range(0, 60)]
+    public int RefreshRetrySeconds { get; init; } = 30;
+
     /// <summary>Failed sign-ins from one IP address in <see cref="IpFailureWindowMinutes"/> that
     /// block further sign-ins from it for the same number of minutes.</summary>
     [Range(5, 1000)]

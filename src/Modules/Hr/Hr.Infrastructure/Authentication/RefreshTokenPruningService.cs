@@ -22,8 +22,9 @@ namespace Hr.Infrastructure.Authentication;
 /// A3) - pruning it the moment it is revoked would silently disable that detection for any replay
 /// attempted before the token's original expiry. <c>ExpiresAt &lt;= now</c> alone already captures
 /// both "naturally expired, never used again" and "revoked and its original window has since
-/// passed too" - a revoked row is never treated as reusable regardless of this loop's cadence
-/// (<c>RefreshTokenHandler</c> checks <c>IsRevoked</c> before it ever checks <c>ExpiresAt</c>).
+/// passed too" - a revoked row past <c>RefreshTokenHandler</c>'s short retry window is never treated
+/// as reusable regardless of this loop's cadence (the handler checks <c>IsRevoked</c> before it ever
+/// checks <c>ExpiresAt</c>).
 /// </para>
 /// </summary>
 internal sealed class RefreshTokenPruningService(
