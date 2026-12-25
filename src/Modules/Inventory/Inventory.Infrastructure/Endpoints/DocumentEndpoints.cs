@@ -146,8 +146,8 @@ internal sealed class DocumentEndpoints : IEndpoint
             IQueryHandler<GetDocumentsQuery, IReadOnlyList<DocumentSummary>> handler, HttpContext http, CancellationToken ct,
             string? docType = null, string? status = null, Guid? warehouseId = null, DateOnly? from = null, DateOnly? to = null, string? search = null,
             Guid? supplierId = null, Guid? familyId = null, bool? isReturn = null, int? page = null, int? pageSize = null,
-            Guid? purchaseOrderId = null, string? receiptKind = null) =>
-            (await handler.HandleAsync(new GetDocumentsQuery(docType, status, warehouseId, from, to, search, supplierId, familyId, isReturn, page, pageSize, purchaseOrderId, receiptKind), ct))
+            Guid? purchaseOrderId = null, string? receiptKind = null, bool? createdByMe = null) =>
+            (await handler.HandleAsync(new GetDocumentsQuery(docType, status, warehouseId, from, to, search, supplierId, familyId, isReturn, page, pageSize, purchaseOrderId, receiptKind, createdByMe), ct))
                 .Match(list => ListResults.Ok(list, http), r => r.ToProblem()))
             .RequireAnyPermission(InventoryPermissions.StockEntries.View, InventoryPermissions.StockCounts.View, InventoryPermissions.OpeningBalances.View)
             .WithTags("Inventory.Documents");

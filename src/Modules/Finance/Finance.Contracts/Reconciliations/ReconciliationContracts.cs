@@ -2,11 +2,12 @@ using BuildingBlocks.Messaging;
 
 namespace Finance.Contracts.Reconciliations;
 
-/// <summary>F7 (plan §2 "Reconciliation", FR-38..40). A cash count or a bank statement check of one account as of a date.</summary>
+/// <summary>F7 (plan §2 "Reconciliation", FR-38..40). A cash count or a bank statement check of one account as of a date.
+/// OP-120: <see cref="CreatedBy"/> is the employee who prepared it.</summary>
 public sealed record ReconciliationSummary(
     Guid Id, string Number, Guid AccountId, string AccountNumber, string AccountNameAr, Guid FundId, string Kind, DateOnly AsOfDate,
     string Status, decimal? SystemBalance, decimal? CountedBalance, decimal? StatementBalance, decimal? Difference,
-    Guid? AdjustmentTransactionId, DateTime CreatedAtUtc);
+    Guid? AdjustmentTransactionId, DateTime CreatedAtUtc, Guid? CreatedBy = null);
 
 public sealed record ReconciliationPage(IReadOnlyList<ReconciliationSummary> Items, int TotalCount, int Page, int PageSize);
 
@@ -49,7 +50,7 @@ public sealed record ReconciliationApproved(Guid Id, decimal Difference, Guid? A
 
 public sealed record CancelReconciliationCommand(Guid Id, string? Reason) : ICommand;
 
-public sealed record GetReconciliationsQuery(Guid? AccountId, string? Status, int Page, int PageSize) : IQuery<ReconciliationPage>;
+public sealed record GetReconciliationsQuery(Guid? AccountId, string? Status, int Page, int PageSize, bool? CreatedByMe = null) : IQuery<ReconciliationPage>;
 
 public sealed record GetReconciliationQuery(Guid Id) : IQuery<ReconciliationDetail>;
 

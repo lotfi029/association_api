@@ -42,7 +42,8 @@ internal sealed class GetDocumentsHandler(InventoryDbContext db, IWarehouseConte
 {
     public async Task<Result<IReadOnlyList<DocumentSummary>>> HandleAsync(GetDocumentsQuery query, CancellationToken ct = default)
     {
-        IQueryable<StockDocument> docs = db.StockDocuments.AsNoTracking().ApplyWarehouseScope(warehouses).Where(d => d.IsActive);
+        IQueryable<StockDocument> docs = db.StockDocuments.AsNoTracking().ApplyWarehouseScope(warehouses).Where(d => d.IsActive)
+            .WhereCreatedByMe(query.CreatedByMe, user, d => d.CreatedByEmployeeId);
         if (DocTypes.TryParse(query.DocType, out DocType type))
         {
             docs = docs.Where(d => d.DocType == type);

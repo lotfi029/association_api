@@ -2,6 +2,7 @@
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Pagination;
+using BuildingBlocks.Persistence;
 using BuildingBlocks.Validation;
 using FluentValidation;
 using Inventory.Application.Features.Products;
@@ -72,6 +73,7 @@ internal sealed class GetPurchaseOrdersHandler(
         IQueryable<PurchaseOrder> orders = KitchenPurchaseOrderAccess.KitchenSees(currentUser) // KL-A3 / PO-6S: the kitchen also sees what it raised and its warehouses' orders
             ? scoped.Union(db.PurchaseOrders.Where(p => p.Source != PurchaseOrderSource.Manual || kitchenIds.Contains(p.WarehouseId)))
             : scoped;
+        orders = orders.WhereCreatedByMe(query.CreatedByMe, currentUser, p => p.CreatedByEmployeeId); // after the union, so it narrows both sides
         if (query.Kitchen is { } kitchen)
         {
             orders = kitchen
@@ -117,6 +119,7 @@ internal sealed class GetPurchaseOrdersHandler(
                 p.Status,
                 p.FundId,
                 p.CreatedAtUtc,
+                p.CreatedByEmployeeId,
                 WarehouseNameAr = db.Warehouses.Where(w => w.Id == p.WarehouseId).Select(w => w.NameAr).FirstOrDefault(),
                 ToKitchen = kitchenIds.Contains(p.WarehouseId) || db.Warehouses.Any(w => w.Id == p.WarehouseId && w.IsKitchenStore),
                 WarehouseFundId = db.Warehouses.Where(w => w.Id == p.WarehouseId).Select(w => w.FundId).FirstOrDefault(),
@@ -132,7 +135,7 @@ internal sealed class GetPurchaseOrdersHandler(
             .. rows.Select(r => new PurchaseOrderSummary(
                 r.Id, r.Number, r.WarehouseId, r.WarehouseNameAr, r.FundId ?? r.WarehouseFundId, r.SupplierId,
                 r.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, r.Source.ToString(), r.Status.ToString(),
-                r.LineCount, r.Ordered, r.Received, r.CreatedAtUtc, r.ToKitchen)),
+                r.LineCount, r.Ordered, r.Received, r.CreatedAtUtc, r.ToKitchen, r.CreatedByEmployeeId)),
         ];
 
         return Result.Success<IReadOnlyList<PurchaseOrderSummary>>(new PagedList<PurchaseOrderSummary>(items, rows.TotalCount));

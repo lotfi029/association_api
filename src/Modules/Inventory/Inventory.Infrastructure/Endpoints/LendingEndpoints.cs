@@ -42,10 +42,11 @@ internal sealed class LendingEndpoints : IEndpoint
         lendings.MapGet("/", async (
             IQueryHandler<GetLendingsQuery, IReadOnlyList<LendingSummary>> handler, HttpContext http, CancellationToken ct,
             string? status = null, string? periodType = null, string? due = null, Guid? warehouseId = null, Guid? supplierId = null,
-            Guid? familyId = null, Guid? productId = null, DateOnly? from = null, DateOnly? to = null, string? search = null, int? page = null, int? pageSize = null) =>
+            Guid? familyId = null, Guid? productId = null, DateOnly? from = null, DateOnly? to = null, string? search = null, int? page = null, int? pageSize = null,
+            bool? createdByMe = null) =>
         {
             Result<IReadOnlyList<LendingSummary>> result = await handler.HandleAsync(
-                new GetLendingsQuery(status, periodType, due, warehouseId, supplierId, familyId, productId, from, to, search, page, pageSize), ct);
+                new GetLendingsQuery(status, periodType, due, warehouseId, supplierId, familyId, productId, from, to, search, page, pageSize, createdByMe), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Lending.View);
 

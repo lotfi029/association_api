@@ -259,9 +259,11 @@ internal static class LineFilters
     }
 
     public static IQueryable<ProductionLine> Apply(
-        KitchenDbContext db, GetProductionLinesQuery query, bool withStatus)
+        KitchenDbContext db, ICurrentUser currentUser, GetProductionLinesQuery query, bool withStatus)
     {
-        IQueryable<ProductionLine> lines = db.ProductionLines;
+        IQueryable<ProductionLineStatusHistory> first = ProductionReads.FirstStatusRows(db);
+        IQueryable<ProductionLine> lines = db.ProductionLines.WhereCreatedByMe(query.CreatedByMe, currentUser,
+            l => first.Where(h => h.LineId == l.Id).OrderBy(h => h.AtUtc).ThenBy(h => h.Id).Select(h => h.EmployeeId).FirstOrDefault());
         (Guid? f, Guid? w, Guid? m, DateOnly? from, DateOnly? to) = (query.FundId, query.WarehouseId, query.MealId, query.From, query.To);
         lines = lines.Where(l => (f == null || l.FundId == f) && (w == null || l.WarehouseId == w) && (m == null || l.MealId == m)
             && (from == null || l.PlannedDate >= from) && (to == null || l.PlannedDate <= to));
@@ -293,7 +295,7 @@ internal sealed class GetProductionLinesHandler(
 
     public async Task<Result<IReadOnlyList<ProductionLineSummary>>> HandleAsync(GetProductionLinesQuery query, CancellationToken ct = default)
     {
-        IQueryable<ProductionLine> lines = LineFilters.Apply(db, query, withStatus: true);
+        IQueryable<ProductionLine> lines = LineFilters.Apply(db, currentUser, query, withStatus: true);
         int total = await lines.CountAsync(ct);
         IQueryable<ProductionLine> ordered = lines.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number).ThenBy(l => l.Id);
         List<Guid> ids = query.Page is { } page
@@ -308,12 +310,12 @@ internal sealed class GetProductionLinesHandler(
 }
 
 /// <summary>K-R0: the status counts of the lines list (every filter but the status).</summary>
-internal sealed class GetProductionLineFacetsHandler(KitchenDbContext db)
+internal sealed class GetProductionLineFacetsHandler(KitchenDbContext db, ICurrentUser currentUser)
     : IQueryHandler<GetProductionLineFacetsQuery, ProductionLineFacets>
 {
     public async Task<Result<ProductionLineFacets>> HandleAsync(GetProductionLineFacetsQuery query, CancellationToken ct = default)
     {
-        IQueryable<ProductionLine> lines = LineFilters.Apply(db, query.Filter, withStatus: false);
+        IQueryable<ProductionLine> lines = LineFilters.Apply(db, currentUser, query.Filter, withStatus: false);
         var counts = await lines.GroupBy(l => l.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
         IReadOnlyDictionary<string, int> status = counts.GroupBy(c => LineStatusView.Display(c.Key))
             .ToDictionary(g => g.Key.ToString(), g => g.Sum(c => c.Count));

@@ -54,7 +54,8 @@ public sealed record DocumentCreated(Guid Id, string Number, string Status);
 /// (Purchase | Donation) narrow the list too.</summary>
 public sealed record GetDocumentsQuery(
     string? DocType, string? Status, Guid? WarehouseId, DateOnly? From, DateOnly? To, string? Search, Guid? SupplierId, Guid? FamilyId,
-    bool? IsReturn, int? Page = null, int? PageSize = null, Guid? PurchaseOrderId = null, string? ReceiptKind = null) : IQuery<IReadOnlyList<DocumentSummary>>;
+    bool? IsReturn, int? Page = null, int? PageSize = null, Guid? PurchaseOrderId = null, string? ReceiptKind = null,
+    bool? CreatedByMe = null) : IQuery<IReadOnlyList<DocumentSummary>>;
 
 /// <summary>INV3-W AF-4: one of a family's stock issues (or a return of one), org-wide - the «التوزيعات» tab. Quantity and value
 /// are in the stock unit at the posting's valuation (negative for an issue, positive for a return).</summary>

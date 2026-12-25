@@ -52,10 +52,11 @@ public sealed record MealAllocationItem(Guid BatchId, string? BatchNumber, int Q
 public sealed record MealDistributionSummary(
     Guid Id, string Number, string Mode, string? RecipientNote,
     DateOnly PlannedDate, DateOnly? ActualDate, string Status, string? ReceiverName, string? ShortfallReason, string? CancelReason, DateTime? DispatchedAtUtc,
-    int Requested, int Dispatched, int? Delivered, IReadOnlyList<MealDistributionLineItem> Lines, string? ProofFileName);
+    int Requested, int Dispatched, int? Delivered, IReadOnlyList<MealDistributionLineItem> Lines, string? ProofFileName,
+    Guid? CreatedByEmployeeId = null, DateTime? CreatedAtUtc = null);
 
 /// <summary>MSP: <c>SupplierId</c> = the distributions with a line for that sponsor.</summary>
-public sealed record GetMealDistributionsQuery(string? Status, string? Mode, Guid? SupplierId = null) : IQuery<IReadOnlyList<MealDistributionSummary>>;
+public sealed record GetMealDistributionsQuery(string? Status, string? Mode, Guid? SupplierId = null, bool? CreatedByMe = null) : IQuery<IReadOnlyList<MealDistributionSummary>>;
 
 public sealed record GetMealDistributionQuery(Guid Id) : IQuery<MealDistributionSummary>;
 

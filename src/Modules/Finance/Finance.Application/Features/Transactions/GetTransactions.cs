@@ -49,7 +49,7 @@ internal sealed class GetTransactionsValidator : AbstractValidator<GetTransactio
 /// PTY phase 5: <c>partyType</c> + <c>partyId</c> keep the documents that name that party - a posted party row, a planned
 /// line, a family payee or a sponsor source - filtered on the raw rows; each row carries its <c>party</c> (TransactionParties).
 internal sealed class GetTransactionsHandler(
-    FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory families) : IQueryHandler<GetTransactionsQuery, TransactionPage>
+    FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory families, ICurrentUser currentUser) : IQueryHandler<GetTransactionsQuery, TransactionPage>
 {
     public async Task<Result<TransactionPage>> HandleAsync(GetTransactionsQuery query, CancellationToken ct = default)
     {
@@ -58,6 +58,7 @@ internal sealed class GetTransactionsHandler(
         string? pattern = LikePattern.Contains(query.Search);
 
         IQueryable<FinancialTransaction> q = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
+            .WhereCreatedByMe(query.CreatedByMe, currentUser, x => x.CreatedBy)
             .Where(x => type == null || x.Type == type)
             .Where(x => status == null || x.Status == status)
             .Where(x => query.FundId == null || x.FundId == query.FundId || x.ToFundId == query.FundId)

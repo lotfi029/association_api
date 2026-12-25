@@ -130,6 +130,11 @@ internal static class ProductionReads
         })];
     }
 
+    /// <summary>OP-120: the rows that say who created a line - its first status change, from nothing. The line itself stores no
+    /// creator. The rows' <c>CreatedByEmployeeId</c> and the list's <c>createdByMe</c> filter both read this.</summary>
+    public static IQueryable<ProductionLineStatusHistory> FirstStatusRows(KitchenDbContext db) =>
+        db.ProductionLineStatusHistory.Where(h => h.FromStatus == null);
+
     public static async Task<List<ProductionLineSummary>> LinesAsync(
         KitchenDbContext db, IQueryable<ProductionLine> lines, CancellationToken ct)
     {
@@ -138,10 +143,14 @@ internal static class ProductionReads
         List<Guid> versions = [.. rows.Select(l => l.RecipeVersionId).Distinct()];
         Dictionary<Guid, string> mealNames = await db.Meals.AsNoTracking().Where(m => meals.Contains(m.Id)).ToDictionaryAsync(m => m.Id, m => m.NameAr, ct);
         Dictionary<Guid, string> codes = await db.RecipeVersions.AsNoTracking().Where(v => versions.Contains(v.Id)).ToDictionaryAsync(v => v.Id, v => v.Code, ct);
+        List<Guid> ids = [.. rows.Select(l => l.Id)];
+        var creators = (await FirstStatusRows(db).Where(h => ids.Contains(h.LineId))
+                .OrderBy(h => h.AtUtc).ThenBy(h => h.Id).Select(h => new { h.LineId, h.EmployeeId }).ToListAsync(ct))
+            .GroupBy(h => h.LineId).ToDictionary(g => g.Key, g => g.First().EmployeeId);
         return [.. rows.Select(l => new ProductionLineSummary(
             l.Id, l.Number, l.MealId, mealNames.GetValueOrDefault(l.MealId), l.SponsorSupplierId, l.RecipeVersionId, codes.GetValueOrDefault(l.RecipeVersionId),
             l.PlannedServings, l.ProducedServings, l.OpenServings, l.PlannedDate, LineStatusView.Display(l.Status).ToString(), l.ClosedReason, l.EstCost, l.EstPerServing, l.EstReadyDate,
             l.ApprovedAtUtc, l.RunCount, l.NameAr, l.Status.ToString(),
-            LineStatusView.IsShort(l.Status, l.ProducedServings, l.PlannedServings), l.FundId, null, l.WarehouseId, null, null, l.Notes))];
+            LineStatusView.IsShort(l.Status, l.ProducedServings, l.PlannedServings), l.FundId, null, l.WarehouseId, null, creators.GetValueOrDefault(l.Id), l.Notes))];
     }
 }

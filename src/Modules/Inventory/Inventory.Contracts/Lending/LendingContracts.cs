@@ -72,7 +72,8 @@ public sealed record LendingSummary(
     Guid Id, string Number, Guid FamilyId, Guid? BeneficiaryId, Guid WarehouseId, string Purpose,
     string PeriodType, string PeriodTypeAr, DateOnly LentOn, DateOnly? ExpectedReturnDate, DateOnly? ActualEndDate, string Status,
     string StatusAr, int UnitCount, int OpenUnitCount, bool IsOverdue, bool IsDueSoon, bool IsOpenFollowUp, int? DaysOut,
-    bool IsHistorical, string ReceiverName, string? ReceiverPhone, DateTime? HandedOverAtUtc, bool IsOpening = false);
+    bool IsHistorical, string ReceiverName, string? ReceiverPhone, DateTime? HandedOverAtUtc, bool IsOpening = false,
+    Guid? CreatedByEmployeeId = null, DateTime? CreatedAtUtc = null);
 
 public sealed record LendingDetail(
     LendingSummary Lending, string? ReceiverNationalId, Guid? PledgeAttachmentId, Guid CreatedByEmployeeId,
@@ -83,7 +84,7 @@ public sealed record LendingDetail(
 /// <summary><see cref="Due"/>: <c>overdue</c> | <c>dueSoon</c> | <c>openFollowUp</c>. From/To bound <c>LentOn</c>.</summary>
 public sealed record GetLendingsQuery(
     string? Status, string? PeriodType, string? Due, Guid? WarehouseId, Guid? SupplierId, Guid? FamilyId, Guid? ProductId,
-    DateOnly? From, DateOnly? To, string? Search, int? Page, int? PageSize) : IQuery<IReadOnlyList<LendingSummary>>;
+    DateOnly? From, DateOnly? To, string? Search, int? Page, int? PageSize, bool? CreatedByMe = null) : IQuery<IReadOnlyList<LendingSummary>>;
 
 public sealed record GetLendingQuery(Guid Id) : IQuery<LendingDetail>;
 

@@ -1,6 +1,7 @@
 using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using BuildingBlocks.Persistence;
 using FluentValidation;
 using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
@@ -77,7 +78,7 @@ internal static class MealOutReads
                     l.Id, l.MealId, mealNames.GetValueOrDefault(l.MealId), l.FamilyId, l.RequestedQty, l.DispatchedQty, l.DeliveredQty, l.OverrideBatchId,
                     [.. allocations.Where(a => a.LineId == l.Id).OrderBy(a => fefo.GetValueOrDefault(a.MealBatchId).UseByUtc).ThenBy(a => fefo.GetValueOrDefault(a.MealBatchId).Number, StringComparer.Ordinal).Select(a => new MealAllocationItem(a.MealBatchId, batches.GetValueOrDefault(a.MealBatchId), a.Qty))],
                     l.SupplierId, l.SupplierId is { } sid ? supplierNames.GetValueOrDefault(sid) : null))],
-                d.ProofFileId is null ? null : d.ProofFileName);
+                d.ProofFileId is null ? null : d.ProofFileName, d.EmployeeId, d.CreatedAtUtc);
         })];
     }
 
@@ -437,12 +438,12 @@ internal sealed class GetMealDistributionsValidator : AbstractValidator<GetMealD
     }
 }
 
-internal sealed class GetMealDistributionsHandler(KitchenDbContext db, ISupplierDirectory suppliers)
+internal sealed class GetMealDistributionsHandler(KitchenDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser)
     : IQueryHandler<GetMealDistributionsQuery, IReadOnlyList<MealDistributionSummary>>
 {
     public async Task<Result<IReadOnlyList<MealDistributionSummary>>> HandleAsync(GetMealDistributionsQuery query, CancellationToken ct = default)
     {
-        IQueryable<MealDistribution> rows = db.MealDistributions;
+        IQueryable<MealDistribution> rows = db.MealDistributions.WhereCreatedByMe(query.CreatedByMe, currentUser, d => d.EmployeeId);
         if (EnumInput.TryParseDefined(query.Status, out MealDistributionStatus status))
         {
             rows = rows.Where(d => d.Status == status);

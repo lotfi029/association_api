@@ -77,9 +77,9 @@ internal sealed class LoanEndpoints : IEndpoint
         // ---------------- L4: reads, collections, contacts, dashboard, fund summary ----------------
         loans.MapGet("/", async (HttpContext http, ICurrentUser user, IQueryHandler<GetLoansQuery, IReadOnlyList<LoanListItem>> handler, CancellationToken ct,
                 Guid? centerId = null, Guid? villageId = null, Guid? projectId = null, Guid? productId = null, Guid? borrowerId = null, string? status = null,
-                string? lifecycle = null, string? search = null, int? page = null, int? pageSize = null, string? format = null) =>
+                string? lifecycle = null, string? search = null, int? page = null, int? pageSize = null, string? format = null, bool? createdByMe = null) =>
             await FinanceReportEndpoints.Respond(user, format,
-                export => handler.HandleAsync(new GetLoansQuery(centerId, villageId, projectId, productId, borrowerId, status, lifecycle, search, page, pageSize, export), ct),
+                export => handler.HandleAsync(new GetLoansQuery(centerId, villageId, projectId, productId, borrowerId, status, lifecycle, search, page, pageSize, export, createdByMe), ct),
                 LoanCsv.List, _ => "loans.csv", list => ListResults.WriteTotal(list, http)))
             .RequirePermission(FinancePermissions.Loans.View);
 
