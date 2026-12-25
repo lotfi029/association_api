@@ -13,9 +13,17 @@ public interface IPurchaseOrderDirectory
     /// production - into a warehouse of «مخازن المطبخ», or raised by a production line (<c>ExternalRefType</c> starting "Kitchen") -
     /// whoever made them.</summary>
     Task<IReadOnlyList<PurchaseOrderRef>> ListOpenForKitchenAsync(CancellationToken ct = default);
+
+    /// <summary>What the started purchase orders (InProgress, PartiallyReceived) into one warehouse have not received yet, per item
+    /// in its stock unit, whoever made the order. Each order line counts what it still owes, never below zero; an item with
+    /// nothing left to arrive is not listed. Drafts are left out: nobody has ordered them yet.</summary>
+    Task<IReadOnlyList<PurchaseOrderItemOnTheWay>> ListOnTheWayAsync(Guid warehouseId, CancellationToken ct = default);
 }
 
 public sealed record PurchaseOrderItemTotal(Guid PurchaseOrderId, Guid ItemId, decimal Ordered, decimal Received);
+
+/// <summary><see cref="Quantity"/> is above zero, in the item's stock unit.</summary>
+public sealed record PurchaseOrderItemOnTheWay(Guid ItemId, decimal Quantity);
 
 /// <summary>KXF-4 (N3): the ONE list of open purchase-order statuses (<see cref="PurchaseOrderRef.Status"/> names) -
 /// still to be received, so something is still coming. Received, ClosedShort and Cancelled are not open. Kitchen reads it

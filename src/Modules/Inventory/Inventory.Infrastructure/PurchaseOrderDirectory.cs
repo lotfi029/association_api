@@ -1,6 +1,7 @@
 using Inventory.Contracts;
 using Inventory.Domain.Documents;
 using Inventory.Domain.Enums;
+using Inventory.Domain.Purchasing;
 using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -68,6 +69,22 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db, IKitchenWare
             .ToListAsync(ct);
         return [.. orders.Select(p => new PurchaseOrderRef(
             p.Id, p.Number, p.Status.ToString(), p.WarehouseId, p.SupplierId, p.SentAtUtc, null, p.CreatedAtUtc))];
+    }
+#pragma warning restore AMS0002
+
+#pragma warning disable AMS0002 // one warehouse the Kitchen caller resolved from «مخازن المطبخ» (the kitchen has no warehouse scope); items and quantities only
+    public async Task<IReadOnlyList<PurchaseOrderItemOnTheWay>> ListOnTheWayAsync(Guid warehouseId, CancellationToken ct = default)
+    {
+        var rows = await db.PurchaseOrders.AsNoTracking()
+            .Where(p => p.WarehouseId == warehouseId
+                && (p.Status == PurchaseOrderStatus.InProgress || p.Status == PurchaseOrderStatus.PartiallyReceived))
+            .Join(db.PurchaseOrderLines, p => p.Id, l => l.PurchaseOrderId,
+                (p, l) => new { l.ProductId, l.Quantity, l.ReceivedQuantity, l.ConversionFactor })
+            .ToListAsync(ct);
+        return [.. rows.GroupBy(r => r.ProductId)
+            .Select(g => new PurchaseOrderItemOnTheWay(
+                g.Key, g.Sum(r => PurchaseOrderLine.RemainingStockQty(r.Quantity, r.ReceivedQuantity, r.ConversionFactor))))
+            .Where(i => i.Quantity > 0)];
     }
 #pragma warning restore AMS0002
 }

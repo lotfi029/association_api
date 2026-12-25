@@ -2,7 +2,7 @@
 //   node scripts/kproof/kv2/run.mjs kla6
 // Every stock and permission figure is read back from psql, never from the API's own echo.
 import { EXPECTED_CATALOG, suite } from '../proofs/lib.mjs';
-import { roleOnlyUser } from '../inv3/inv3lib.mjs';
+import { group, plainItem, roleOnlyUser, unit } from '../inv3/inv3lib.mjs';
 import { request, userToken, waitFor } from '../proofs/lib.mjs';
 import { addDays, api, eq, ok, sql1, v3 } from './kv2lib.mjs';
 import { pnkWorld } from './pnk.mjs';
@@ -151,6 +151,148 @@ export default async function kla6(admin) {
     for (const id of [mine, other]) await api('PUT', `/api/inventory/purchase-orders/${id}/cancel`, admin, { reason: 'KPROOF KLA6.8' });
     eq(await decision(mine), undefined, 'home: gone once cancelled');
     eq((await purchases()).open, before.open, 'reports: gone once cancelled');
+  });
+
+  // «في الطريق» of the store (ticket 96). `owed` is what the purchase order's own read still waits for, in the stock unit.
+  const kitchenWarehouse = async (nameAr) => {
+    const id = await w.warehouse(nameAr);
+    await api('POST', '/api/kitchen/warehouses', admin, { warehouseId: id, makeDefault: false });
+    return id;
+  };
+  const storeRow = async (warehouseId, itemId, token = admin) =>
+    (await api('GET', `/api/kitchen/store?warehouseId=${warehouseId}`, token)).items.find((x) => x.itemId === itemId);
+  const po = (id) => api('GET', `/api/inventory/purchase-orders/${id}`, admin);
+  const owed = async (id, itemId) => (await po(id)).lines.filter((l) => l.productId === itemId)
+    .reduce((sum, l) => sum + Math.max(0, Number(l.quantity) - Number(l.receivedQuantity)) * Number(l.conversionFactor), 0);
+  const send = (id) => api('PUT', `/api/inventory/purchase-orders/${id}/send`, admin, {});
+  const typed = async (warehouseId, rows) => {
+    const { id } = await api('POST', '/api/inventory/purchase-orders', admin, { warehouseId, supplierId: null, notes: 'KPROOF KLA6 في الطريق' });
+    const lines = [];
+    for (const [productId, quantity, uomId = null] of rows) {
+      lines.push((await api('POST', `/api/inventory/purchase-orders/${id}/lines`, admin, { productId, quantity, uomId, notes: null })).id);
+    }
+    return { id, lines };
+  };
+  const receive = (id, rows) => api('POST', `/api/kitchen/purchase-orders/${id}/receive`, admin, {
+    lines: rows.map(([purchaseOrderLineId, qty]) => ({ purchaseOrderLineId, qty, rate: 30, updatePrice: false })), notes: 'KPROOF KLA6',
+  });
+  const balance = (itemId, wh) => Number(sql1(`select coalesce((select "ActualQty" from inv."StockBalances" where "ItemId"='${itemId}' and "WarehouseId"='${wh}'), 0)`));
+
+  await s.proof('KLA6.9', 'store «في الطريق»: what started orders still owe the warehouse, raised by a line or typed by hand; not a draft, not another warehouse\'s; a receipt moves it to the balance', async () => {
+    const here = await kitchenWarehouse(`KPROOF KLA6 في الطريق ${w.t}`);
+    const there = await kitchenWarehouse(`KPROOF KLA6 في الطريق آخر ${w.t}`);
+    const line = lineId(await newLine(admin, m.lentilSoup.id, 100, { fundId: w.general, warehouseId: here }));
+    await api('POST', `/api/kitchen/production-lines/${line}/activate`, admin, {});
+    const { purchaseOrderId: raised } = await api('POST', `/api/kitchen/production-lines/${line}/purchase-order`, admin, {});
+    await waitFor(async () => (await request('GET', `/api/inventory/purchase-orders/${raised}`, { token: admin })).status === 200, 'the order raised from the line', 30000);
+    eq((await po(raised)).status, 'Draft', 'the raised order is a draft');
+    eq(await storeRow(here, i.lentils), undefined, 'a raised draft brings nothing');
+
+    await send(raised);
+    const first = await storeRow(here, i.lentils);
+    ok(first, 'an item that is only on the way is listed');
+    eq(balance(i.lentils, here), 0, 'it has no balance');
+    eq(first.qty, 0, 'the row says no balance');
+    eq(first.inTransit, 8, '100 servings × 0.08');
+    eq(first.inTransit, await owed(raised, i.lentils), 'the raised order: the order\'s own remaining');
+    const cook = await storeRow(here, i.lentils, await userToken(admin, await roleOnlyUser(admin, 'Cook', 'cook')));
+    eq(cook.inTransit, 8, 'the Cook sees the quantity');
+    ok(cook.rate === null && cook.value === null, 'the Cook sees no money');
+
+    const hand = await typed(here, [[i.lentils, 5]]);
+    eq((await storeRow(here, i.lentils)).inTransit, 8, 'a typed draft adds nothing');
+    const level = async () => (await api('GET', `/api/inventory/items/${i.lentils}/stock-levels`, admin)).find((x) => x.warehouseId === here);
+    eq((await level()).onOrder, 13, 'the item\'s own levels still count drafts');
+    await send(hand.id);
+    const both = (await storeRow(here, i.lentils)).inTransit;
+    eq(both, 13, 'the typed order is added');
+    eq(both, (await owed(raised, i.lentils)) + (await owed(hand.id, i.lentils)), 'both orders\' own remaining');
+    eq(both, (await level()).onOrder, 'no draft left: the same figure as the item\'s levels');
+
+    const other = await typed(there, [[i.lentils, 7]]);
+    await send(other.id);
+    eq((await storeRow(here, i.lentils)).inTransit, 13, 'another warehouse\'s order adds nothing here');
+    eq((await storeRow(there, i.lentils)).inTransit, 7, 'it is on the way there');
+
+    await receive(hand.id, [[hand.lines[0], 2]]);
+    eq((await po(hand.id)).status, 'PartiallyReceived', 'partly received');
+    const partial = await storeRow(here, i.lentils);
+    eq(partial.inTransit, 11, 'a partial receipt lowers it');
+    eq(partial.inTransit, (await owed(raised, i.lentils)) + (await owed(hand.id, i.lentils)), 'still the orders\' own remaining');
+    eq(partial.qty, 2, 'the balance rose');
+    eq(balance(i.lentils, here), 2, 'in the stock too');
+
+    await receive(hand.id, [[hand.lines[0], 3]]);
+    await receive(raised, (await po(raised)).lines.map((l) => [l.id, Number(l.quantity)]));
+    for (const id of [hand.id, raised]) eq((await po(id)).status, 'Received', 'received in full');
+    const full = await storeRow(here, i.lentils);
+    eq(full.inTransit, 0, 'nothing is on the way');
+    eq(full.qty, 13, 'everything is in the balance');
+    eq(balance(i.lentils, here), 13, 'in the stock too');
+    eq((await storeRow(there, i.lentils)).inTransit, 7, 'the other warehouse still waits');
+  });
+
+  await s.proof('KLA6.10', 'store «في الطريق» is in the stock unit; an over-received row never hides what another row still owes; an order closed short or cancelled brings nothing', async () => {
+    const here = await kitchenWarehouse(`KPROOF KLA6 وحدات ${w.t}`);
+    const kg = await unit(admin, 'كيلو', 'kg', true);
+    const sack = await unit(admin, 'KPROOF-شوال KLA6', 'sack', true);
+    const sugar = await plainItem(admin, `KPROOF KLA6 سكر ${w.t}`, await group(admin, 'مواد غذائية'), kg);
+    await api('POST', `/api/inventory/items/${sugar}/uoms`, admin, { uomId: sack, factor: 25 });
+    const { id, lines: [sacks, kilos] } = await typed(here, [[sugar, 2, sack], [sugar, 10]]);
+    await send(id);
+    const started = (await storeRow(here, sugar)).inTransit;
+    eq(started, 60, '2 sacks × 25 + 10 kg');
+    eq(started, await owed(id, sugar), 'the order\'s own remaining');
+
+    // Only Inventory's receipt may exceed the order (Receipts.OverReceive); the kitchen's never does.
+    const receipt = await api('POST', '/api/inventory/purchase-receipts', admin, {
+      header: v3.header({ targetWarehouseId: here, receiptKind: 'Purchase', supplierId: (await po(id)).supplierId, purchaseOrderId: id }),
+      lines: [v3.line(sugar, 14, { rate: 2, purchaseOrderLineId: kilos })],
+    });
+    await api('POST', `/api/inventory/purchase-receipts/${receipt.id}/submit`, admin, {});
+    eq((await po(id)).lines.find((l) => l.id === kilos).receivedQuantity, 14, '14 received of 10');
+    const over = await storeRow(here, sugar);
+    eq(over.inTransit, 50, 'the 2 sacks, not less the 4 kg too many');
+    eq(over.inTransit, await owed(id, sugar), 'still the order\'s own remaining');
+    eq(over.qty, 14, 'the balance');
+
+    await receive(id, [[sacks, 1]]);
+    const partial = await storeRow(here, sugar);
+    eq(partial.inTransit, 25, 'one sack left, in kg');
+    eq(partial.qty, 39, 'the balance rose by a sack');
+    await api('POST', `/api/inventory/purchase-orders/${id}/close-short`, admin, { reason: 'KPROOF KLA6.10' });
+    const closed = await storeRow(here, sugar);
+    eq(closed.inTransit, 0, 'closed with what arrived: nothing more comes');
+    eq(closed.qty, 39, 'the balance stays');
+
+    const dropped = await typed(here, [[sugar, 3]]);
+    await send(dropped.id);
+    eq((await storeRow(here, sugar)).inTransit, 3, 'a new order');
+    await api('PUT', `/api/inventory/purchase-orders/${dropped.id}/cancel`, admin, { reason: 'KPROOF KLA6.10' });
+    eq((await storeRow(here, sugar)).inTransit, 0, 'cancelled');
+  });
+
+  await s.proof('KLA6.11', 'store «في الطريق»: a transfer on its way still counts, once, next to an order (the dev line transfer: nothing else makes one now)', async () => {
+    const here = await kitchenWarehouse(`KPROOF KLA6 تحويل ${w.t}`);
+    await api('PUT', `/api/inventory/warehouses/${here}/require-receiving`, admin, { requireReceiving: true });
+    const line = lineId(await newLine(admin, m.lentilSoup.id, 100, { fundId: w.general, warehouseId: here }));
+    await api('POST', `/api/kitchen/production-lines/${line}/activate`, admin, {});
+    const { transferDocumentId: transfer } = await api('POST', '/api/kitchen/dev/line-transfer', admin, { lineId: line, sourceWarehouseId: w.main });
+    eq(await storeRow(here, i.lentils), undefined, 'a transfer not sent yet is not on the way');
+    await api('POST', `/api/inventory/stock-transfers/${transfer}/dispatch`, admin, {});
+    eq((await storeRow(here, i.lentils)).inTransit, 8, 'the transfer');
+    const order = await typed(here, [[i.lentils, 5]]);
+    await send(order.id);
+    eq((await storeRow(here, i.lentils)).inTransit, 13, 'the transfer and the order, each once');
+    await api('POST', `/api/kitchen/transfers/${transfer}/receive`, admin, { lines: null, shortfallReason: null });
+    const arrived = await storeRow(here, i.lentils);
+    eq(arrived.inTransit, 5, 'the order is left');
+    eq(arrived.qty, 8, 'the transfer is in the balance');
+    await receive(order.id, [[order.lines[0], 5]]);
+    const done = await storeRow(here, i.lentils);
+    eq(done.inTransit, 0, 'nothing is on the way');
+    eq(done.qty, 13, 'both are in the balance');
+    eq(balance(i.lentils, here), 13, 'in the stock too');
   });
   return s.results;
 }

@@ -194,6 +194,13 @@ internal sealed class PurchaseOrderLine : Entity
 
     public decimal Quantity { get; private set; }
     public decimal ReceivedQuantity { get; private set; }
+
+    /// <summary>What a line still brings in, in the item's stock unit; an over-received line brings nothing (never below zero,
+    /// so it can't hide what another line of the same item still owes). The one calculation behind the item's «on order»
+    /// and the kitchen store's «في الطريق».</summary>
+    public static decimal RemainingStockQty(decimal quantity, decimal receivedQuantity, decimal conversionFactor) =>
+        Math.Max(0, quantity - receivedQuantity) * conversionFactor;
+
     public string? Notes { get; private set; }
 
     /// <summary>SE-A3 (E4, N4): the estimated unit cost when the line was created (read-only information -
