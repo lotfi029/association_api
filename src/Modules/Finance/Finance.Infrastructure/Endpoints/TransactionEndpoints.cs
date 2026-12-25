@@ -17,7 +17,7 @@ using SharedKernel;
 namespace Finance.Infrastructure.Endpoints;
 
 /// <summary>Plan §3 "Transactions": the register, one document, create income/expense/transfer, edit a draft, the workflow
-/// (submit, approve, reject, cancel, reverse), the attachment, the history and my approvals queue. Every route carries
+/// (submit, approve, reject, cancel, reverse, review), the attachment, the history and my approvals queue. Every route carries
 /// <c>.RequirePermission(...)</c> (AMS0001); scope (404) and state (409) are the handlers'.</summary>
 internal sealed class TransactionEndpoints : IEndpoint
 {
@@ -109,6 +109,11 @@ internal sealed class TransactionEndpoints : IEndpoint
         finance.MapPost("/transactions/{id:guid}/reverse", async (Guid id, ReasonRequest request, ICommandHandler<ReverseTransactionCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new ReverseTransactionCommand(id, request.Reason ?? string.Empty), ct))
                 .Match(reversalId => Results.Created($"/api/finance/transactions/{reversalId}", new { id = reversalId }), r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Transactions.Reverse);
+
+        // «تمت المراجعة»: a loan collection's review stays on POST /api/finance/loans/collections/{transactionId}/review.
+        finance.MapPost("/transactions/{id:guid}/review", async (Guid id, ICommandHandler<ReviewTransactionCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new ReviewTransactionCommand(id), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.Reverse);
 
         finance.MapPut("/transactions/{id:guid}/attachment", async (

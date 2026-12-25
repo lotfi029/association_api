@@ -610,6 +610,12 @@
   <data name="Finance.CannotReverseReversal" xml:space="preserve">
     <value>A reversal cannot be reversed.</value>
   </data>
+  <data name="Finance.ReviewLoanCollection" xml:space="preserve">
+    <value>A loan collection is reviewed from the loans page.</value>
+  </data>
+  <data name="Finance.ReviewNotPosted" xml:space="preserve">
+    <value>Only a posted transaction can be marked as reviewed. Post or cancel the draft instead.</value>
+  </data>
   <data name="Finance.SameAccount" xml:space="preserve">
     <value>A transfer needs two different accounts.</value>
   </data>
