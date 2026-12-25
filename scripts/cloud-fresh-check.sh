@@ -3,7 +3,7 @@
 #
 # CLOUD-0A fresh-database bring-up (K1/K10 method): create ams_modular_fresh, apply the six
 # idempotent migration scripts, boot a second API instance on :5281 with the connection-string env
-# override, check /health = 200 and catalog = 167, then stop it and drop ams_modular_fresh.
+# override, check /health = 200 and the catalog count in deploy/migrate/expect.env, then stop it and drop ams_modular_fresh.
 # Touches nothing in ams_modular. Needs scripts/cloud-setup.sh to have run (SDK, build, env).
 set -euo pipefail
 
@@ -14,6 +14,7 @@ require_secret_vars
 use_dotnet_path
 load_ams_env
 
+EXPECT_CATALOG="$(grep -oP '^EXPECT_CATALOG=\K[0-9]+' deploy/migrate/expect.env)" || die "no EXPECT_CATALOG in deploy/migrate/expect.env"
 FRESH_DB=ams_modular_fresh
 FRESH_URL=http://localhost:5281
 FRESH_LOG="$HOME/ams-api-fresh.log"
@@ -52,7 +53,7 @@ AMS_API_URL="$FRESH_URL" node --input-type=module -e "
     const token = await loginAdmin();
     const catalog = await call('GET', '/api/permissions/catalog', { token });
     log('fresh catalog count = ' + catalog.length);
-    if (catalog.length !== 167) fail('fresh catalog count ' + catalog.length + ' != 167');
+    if (catalog.length !== $EXPECT_CATALOG) fail('fresh catalog count ' + catalog.length + ' != $EXPECT_CATALOG');
   });
 "
 role_sets() {
