@@ -73,7 +73,12 @@ internal sealed class MoveMealsToWarehouseHandler(
     KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<MoveMealsToWarehouseCommand, MealStockMove>
 {
-    public async Task<Result<MealStockMove>> HandleAsync(MoveMealsToWarehouseCommand command, CancellationToken ct = default)
+    public Task<Result<MealStockMove>> HandleAsync(MoveMealsToWarehouseCommand command, CancellationToken ct = default) =>
+        KitchenRequestOnce.RunAsync(
+            db, currentUser, time, KitchenSteps.MealsToWarehouse, command.RequestKey, command with { RequestKey = null }, () => SaveAsync(command, ct),
+            a => CostVisibility.Redact(a, CostVisibility.Visible(currentUser)), ct);
+
+    private async Task<Result<MealStockMove>> SaveAsync(MoveMealsToWarehouseCommand command, CancellationToken ct)
     {
         await KitchenReadinessLock.AcquireAsync(db, ct);
         ProductionLine? line = await db.ProductionLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
@@ -131,8 +136,7 @@ internal sealed class MoveMealsToWarehouseHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        bool cost = CostVisibility.Visible(currentUser);
-        return new MealStockMove(line.Id, itemId, command.WarehouseId, command.Quantity, doc.Value!.DocumentId, doc.Value.Number, cost ? rate : null);
+        return new MealStockMove(line.Id, itemId, command.WarehouseId, command.Quantity, doc.Value!.DocumentId, doc.Value.Number, rate);
     }
 }
 
@@ -142,7 +146,12 @@ internal sealed class ReturnMealsToKitchenHandler(
     KitchenDbContext db, IKitchenStockPosting stock, ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<ReturnMealsToKitchenCommand, MealStockMove>
 {
-    public async Task<Result<MealStockMove>> HandleAsync(ReturnMealsToKitchenCommand command, CancellationToken ct = default)
+    public Task<Result<MealStockMove>> HandleAsync(ReturnMealsToKitchenCommand command, CancellationToken ct = default) =>
+        KitchenRequestOnce.RunAsync(
+            db, currentUser, time, KitchenSteps.MealsFromWarehouse, command.RequestKey, command with { RequestKey = null }, () => SaveAsync(command, ct),
+            a => CostVisibility.Redact(a, CostVisibility.Visible(currentUser)), ct);
+
+    private async Task<Result<MealStockMove>> SaveAsync(ReturnMealsToKitchenCommand command, CancellationToken ct)
     {
         await KitchenReadinessLock.AcquireAsync(db, ct);
         ProductionLine? line = await db.ProductionLines.AsNoTracking().FirstOrDefaultAsync(l => l.Id == command.LineId, ct);

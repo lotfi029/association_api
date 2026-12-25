@@ -10,6 +10,7 @@ using Kitchen.Domain.Requests;
 using Kitchen.Domain.Returns;
 using Kitchen.Domain.Settings;
 using Kitchen.Domain.WriteOffs;
+using Kitchen.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 
 namespace Kitchen.Infrastructure;
@@ -60,6 +61,9 @@ internal sealed class KitchenDbContext(DbContextOptions<KitchenDbContext> option
 
     // KV2 (D8): the delete audit trail.
     public DbSet<DeletionLog> DeletionLog => Set<DeletionLog>();
+
+    // The requests already done, by their Idempotency-Key (KitchenRequestOnce only; never read by a feature).
+    public DbSet<HandledRequest> HandledRequests => Set<HandledRequest>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

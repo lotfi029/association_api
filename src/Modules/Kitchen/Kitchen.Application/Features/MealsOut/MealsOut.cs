@@ -487,7 +487,12 @@ internal sealed class CreateMealWasteValidator : AbstractValidator<CreateMealWas
 internal sealed class CreateMealWasteHandler(KitchenDbContext db, ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<CreateMealWasteCommand, Guid>
 {
-    public async Task<Result<Guid>> HandleAsync(CreateMealWasteCommand command, CancellationToken ct = default)
+    public Task<Result<Guid>> HandleAsync(CreateMealWasteCommand command, CancellationToken ct = default) =>
+        KitchenRequestOnce.RunAsync(
+            db, currentUser, time, KitchenSteps.MealWaste, command.RequestKey, command with { RequestKey = null }, () => SaveAsync(command, ct),
+            null, ct);
+
+    private async Task<Result<Guid>> SaveAsync(CreateMealWasteCommand command, CancellationToken ct)
     {
         if (command.MealBatchId is null == command.LineId is null)
         {

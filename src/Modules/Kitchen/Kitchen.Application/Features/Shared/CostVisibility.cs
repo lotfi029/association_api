@@ -47,6 +47,10 @@ internal static class CostVisibility
 
     public static ReceivedTransferItem Redact(ReceivedTransferItem i, bool visible) => visible ? i : i with { Rate = null, TransitLossValue = null };
 
+    public static ReceiveTransferResult Redact(ReceiveTransferResult r, bool visible) => visible ? r : r with { Lines = [.. r.Lines.Select(l => Redact(l, false))] };
+
+    public static MealStockMove Redact(MealStockMove m, bool visible) => visible ? m : m with { UnitCost = null };
+
     public static KitchenTransferItem Redact(KitchenTransferItem t, bool visible) => visible ? t : t with { Lines = [.. t.Lines.Select(l => Redact(l, false))] };
 
     public static ProductionExtraPreview Redact(ProductionExtraPreview p, bool visible) => visible ? p : p with

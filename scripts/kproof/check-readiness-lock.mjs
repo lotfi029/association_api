@@ -13,7 +13,9 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(fileURLToPath(new URL('.', import.meta.url)), '..', '..');
-const KITCHEN = join(ROOT, 'src', 'Modules', 'Kitchen');
+// --kitchen-root=<dir> checks another tree (the positive control: kv2 kro).
+const kitchenArg = process.argv.find((a) => a.startsWith('--kitchen-root='));
+const KITCHEN = kitchenArg ? kitchenArg.slice('--kitchen-root='.length) : join(ROOT, 'src', 'Modules', 'Kitchen');
 
 // The helpers that implement the rule themselves (they take the lock, or run only inside a caller that has it).
 // KV2-K2: the KV2 helpers - LineReadiness (line status from its materials), the
@@ -65,6 +67,50 @@ for (const file of walk(KITCHEN)) {
   else if (lock > write) failures.push(`${rel}: a write or refresh comes before ${LOCK}`);
   else checked.push(rel);
 }
+
+// ---------------- The request key comes before every other lock ----------------
+// Rule: each step below runs through KitchenRequestOnce.RunAsync( as the first thing its HandleAsync does, so the key's lock is
+// taken before the readiness lock and every row lock; a step that takes the readiness lock takes it before its first write and
+// before it reads its line. Checked per handler class, because a file may hold two. The helper itself: the key's lock, then the
+// stored row, then the step, then the new row.
+const ONCE = 'KitchenRequestOnce.RunAsync(';
+const ONCE_STEPS = [
+  ['LinePurchaseOrder.cs', 'CreateLinePurchaseOrderHandler', true],
+  ['ReceiveKitchenPurchase.cs', 'ReceiveKitchenPurchaseHandler', true],
+  ['ConfirmKitchenReturn.cs', 'CreateKitchenReturnHandler', true],
+  ['MealsOut.cs', 'CreateMealWasteHandler', false],
+  ['CreateProductionExtra.cs', 'CreateProductionExtraHandler', true],
+  ['LineOtherCostHandlers.cs', 'AddLineOtherCostHandler', false],
+  ['MealsToWarehouse.cs', 'MoveMealsToWarehouseHandler', true],
+  ['MealsToWarehouse.cs', 'ReturnMealsToKitchenHandler', true],
+];
+const ONCE_HELPER = 'KitchenRequestOnce.cs';
+const ONCE_HELPER_ORDER = ['AdvisoryLock.AcquireXactAsync(', 'db.HandledRequests.AsNoTracking()', 'done = await act()', 'db.HandledRequests.Add('];
+const onceChecked = [];
+{
+  const sources = new Map([...walk(KITCHEN)].map((f) => [f.split(/[\\/]/).pop(), code(readFileSync(f, 'utf8'))]));
+  for (const [file, handler, takesLock] of ONCE_STEPS) {
+    const src = sources.get(file) ?? '';
+    const at = src.indexOf(`class ${handler}(`);
+    const next = src.indexOf(' class ', at + 6);
+    const text = at < 0 ? '' : src.slice(at, next < 0 ? undefined : next);
+    const handle = text.indexOf('HandleAsync(');
+    const guard = text.indexOf(ONCE);
+    const lock = text.indexOf(LOCK);
+    if (handle < 0) failures.push(`${file}: ${handler} not found`);
+    else if (guard < handle) failures.push(`${file} ${handler}: no ${ONCE}`);
+    else if (/\bawait\b|\bdb\./.test(text.slice(handle, guard))) failures.push(`${file} ${handler}: something runs before ${ONCE}`);
+    else if (takesLock && lock < guard) failures.push(`${file} ${handler}: no ${LOCK} inside the step`);
+    else if (takesLock && lock > first(text, [...WRITES, ...TRIGGERS, 'db.ProductionLines'])) failures.push(`${file} ${handler}: a write, a refresh or the line's read comes before ${LOCK}`);
+    else onceChecked.push(`${file} ${handler}`);
+  }
+  const helper = sources.get(ONCE_HELPER) ?? '';
+  const order = ONCE_HELPER_ORDER.map((n) => helper.indexOf(n));
+  if (order.some((v, i) => v < 0 || (i > 0 && v < order[i - 1]))) failures.push(`${ONCE_HELPER}: not in the order ${ONCE_HELPER_ORDER.join(' → ')}`);
+  const calls = [...sources].reduce((t, [, src]) => t + src.split(ONCE).length - 1, 0);
+  if (calls !== ONCE_STEPS.length) failures.push(`${ONCE} is called ${calls} times, expected the ${ONCE_STEPS.length} steps listed here`);
+}
+for (const c of onceChecked) console.log(`  request key first: ${c}`);
 
 // ---------------- KXF-3 (L4): the extra lock comes after the readiness lock, in EVERY Kitchen file ----------------
 // R1: every extra write takes kitchen row → KitchenReadinessLock → ExtraLock (FOR UPDATE + status re-read). Every call to
@@ -240,4 +286,4 @@ if (failures.length > 0) {
   console.error(`check-readiness-lock: ${failures.length} violation(s)`);
   process.exit(1);
 }
-console.log(`check-readiness-lock: ${checked.length} handlers take the readiness lock first; ${extraChecked.length} files take the extra lock after it; ${financeChecked.length} finance lock-order checks pass; ${needsChecked.length} need-press files take the need keys first (Inventory + Finance)`);
+console.log(`check-readiness-lock: ${checked.length} handlers take the readiness lock first; ${onceChecked.length} steps take the request key before it; ${extraChecked.length} files take the extra lock after it; ${financeChecked.length} finance lock-order checks pass; ${needsChecked.length} need-press files take the need keys first (Inventory + Finance)`);

@@ -85,15 +85,15 @@ internal sealed class ProductionEndpoints : IEndpoint
             (await handler.HandleAsync(new GetLineMaterialsQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
         // D8: a purchase order for what approved lines still lack - to a warehouse or to the kitchen.
-        k.MapPost("/production-lines/purchase-order", async (CreateLinePurchaseOrderRequest r,
+        k.MapPost("/production-lines/purchase-order", async (CreateLinePurchaseOrderRequest r, HttpRequest http,
             ICommandHandler<CreateLinePurchaseOrderCommand, RequestPurchaseResult> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new CreateLinePurchaseOrderCommand(r.LineIds ?? [], r.DestinationWarehouseId, r.FundId, r.SupplierId, r.PurchaseOrderId,
-                r.RequestedDeliveryDate, r.Items, r.Notes, r.SendForApproval), ct)).Match(Results.Ok, p => p.ToProblem()))
+            (await RequestKeyHeader.SendAsync(http, key => handler.HandleAsync(new CreateLinePurchaseOrderCommand(r.LineIds ?? [], r.DestinationWarehouseId, r.FundId,
+                r.SupplierId, r.PurchaseOrderId, r.RequestedDeliveryDate, r.Items, r.Notes, r.SendForApproval, key), ct))).Match(Results.Ok, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.MaterialRequests.Submit);
-        k.MapPost("/production-lines/{id:guid}/purchase-order", async (Guid id, CreateLinePurchaseOrderRequest r,
+        k.MapPost("/production-lines/{id:guid}/purchase-order", async (Guid id, CreateLinePurchaseOrderRequest r, HttpRequest http,
             ICommandHandler<CreateLinePurchaseOrderCommand, RequestPurchaseResult> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new CreateLinePurchaseOrderCommand([id], r.DestinationWarehouseId, r.FundId, r.SupplierId, r.PurchaseOrderId,
-                r.RequestedDeliveryDate, r.Items, r.Notes, r.SendForApproval), ct)).Match(Results.Ok, p => p.ToProblem()))
+            (await RequestKeyHeader.SendAsync(http, key => handler.HandleAsync(new CreateLinePurchaseOrderCommand([id], r.DestinationWarehouseId, r.FundId,
+                r.SupplierId, r.PurchaseOrderId, r.RequestedDeliveryDate, r.Items, r.Notes, r.SendForApproval, key), ct))).Match(Results.Ok, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.MaterialRequests.Submit);
 
         // KOC: the other costs of one production line (labour, gas, ...), paid from the line's fund.
@@ -101,9 +101,9 @@ internal sealed class ProductionEndpoints : IEndpoint
             CancellationToken ct) =>
             (await handler.HandleAsync(new GetLineOtherCostsQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
-        k.MapPost("/production-lines/{id:guid}/other-costs", async (Guid id, LineOtherCostRequest r, ICommandHandler<AddLineOtherCostCommand, Guid> handler,
-            CancellationToken ct) =>
-            (await handler.HandleAsync(new AddLineOtherCostCommand(id, r.NameAr, r.UnitAmount, r.Quantity, r.Note), ct))
+        k.MapPost("/production-lines/{id:guid}/other-costs", async (Guid id, LineOtherCostRequest r, HttpRequest http,
+            ICommandHandler<AddLineOtherCostCommand, Guid> handler, CancellationToken ct) =>
+            (await RequestKeyHeader.SendAsync(http, key => handler.HandleAsync(new AddLineOtherCostCommand(id, r.NameAr, r.UnitAmount, r.Quantity, r.Note, key), ct)))
                 .Match(cid => Results.Created($"/api/kitchen/production-lines/{id}/other-costs/{cid}", new { id = cid }), p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Costing.Manage);
         k.MapPut("/production-lines/{id:guid}/other-costs/{costId:guid}", async (Guid id, Guid costId, LineOtherCostRequest r,
@@ -187,7 +187,8 @@ internal sealed class ProductionEndpoints : IEndpoint
                 body = await http.ReadFromJsonAsync<ReceivePurchaseRequest>(json, ct);
             }
 
-            return (await handler.HandleAsync(new ReceiveKitchenPurchaseCommand(id, body?.Lines ?? [], body?.Notes, content, fileName, tooLarge), ct))
+            return (await RequestKeyHeader.SendAsync(
+                    http, key => handler.HandleAsync(new ReceiveKitchenPurchaseCommand(id, body?.Lines ?? [], body?.Notes, content, fileName, tooLarge, key), ct)))
                 .Match(Results.Ok, p => p.ToProblem());
         }).RequirePermission(KitchenPermissions.Purchases.Receive).DisableAntiforgery();
         k.MapGet("/store", async (Guid? warehouseId, IQueryHandler<GetKitchenStoreQuery, KitchenStoreView> handler, CancellationToken ct) =>
@@ -209,8 +210,10 @@ internal sealed class ProductionEndpoints : IEndpoint
         k.MapGet("/extras/{id:guid}", async (Guid id, IQueryHandler<GetProductionExtraQuery, ProductionExtraSummary> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetProductionExtraQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Extras.View);
-        k.MapPost("/extras", async (CreateProductionExtraCommand command, ICommandHandler<CreateProductionExtraCommand, ProductionExtraCreated> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(command, ct)).Match(x => Results.Created($"/api/kitchen/extras/{x.Id}", x), r => r.ToProblem()))
+        k.MapPost("/extras", async (CreateProductionExtraCommand command, HttpRequest http,
+            ICommandHandler<CreateProductionExtraCommand, ProductionExtraCreated> handler, CancellationToken ct) =>
+            (await RequestKeyHeader.SendAsync(http, key => handler.HandleAsync(command with { RequestKey = key }, ct)))
+                .Match(x => Results.Created($"/api/kitchen/extras/{x.Id}", x), r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Extras.Create);
         k.MapPut("/extras/{id:guid}", async (Guid id, EditProductionExtraRequest r, ICommandHandler<EditProductionExtraCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new EditProductionExtraCommand(id, r.Quantity, r.Kind, r.ReasonCategory, r.ReasonText, r.Charge), ct))

@@ -3271,6 +3271,12 @@
   <data name="MealWaste.LineNotFound" xml:space="preserve">
     <value>Production line was not found.</value>
   </data>
+  <data name="Kitchen.RequestAlreadySaved" xml:space="preserve">
+    <value>This request was saved before and was not repeated. Check the records, then send a new request if you want one.</value>
+  </data>
+  <data name="Kitchen.RequestKeyInvalid" xml:space="preserve">
+    <value>The Idempotency-Key header must be a UUID. Close the window, open it again and retry.</value>
+  </data>
   <data name="MealWaste.MoveInsufficient" xml:space="preserve">
     <value>The production line does not have that many in-date servings to move.</value>
   </data>

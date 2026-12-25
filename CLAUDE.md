@@ -175,7 +175,8 @@ family's statement (received, loans; outside the invariant).
 - **Kitchen:**
   - A production line stands alone with its own fund and warehouse.
   - Warehouses are picked from «مخازن المطبخ».
-  - Every handler that changes a line's materials takes `KitchenReadinessLock` first (`check-readiness-lock.mjs`).
+  - Every handler that changes a line's materials takes `KitchenReadinessLock` first (`check-readiness-lock.mjs`). Only the key
+    of a repeated request (`KitchenRequestOnce`) is locked before it.
   - Every kitchen delete goes through `KitchenDeletePlanner` + `KitchenDeleteEngine`.
 
 ## Test data and proofs

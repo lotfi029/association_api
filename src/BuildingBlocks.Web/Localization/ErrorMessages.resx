@@ -3283,6 +3283,12 @@
   <data name="MealWaste.LineNotFound" xml:space="preserve">
     <value>بند الإنتاج غير موجود.</value>
   </data>
+  <data name="Kitchen.RequestAlreadySaved" xml:space="preserve">
+    <value>حُفظ هذا الطلب من قبل، ولم يتكرر. راجع السجل، ثم أعد الطلب إذا أردت طلبًا جديدًا.</value>
+  </data>
+  <data name="Kitchen.RequestKeyInvalid" xml:space="preserve">
+    <value>رقم تكرار الطلب غير صالح. أغلق النافذة وافتحها من جديد، ثم أعد المحاولة.</value>
+  </data>
   <data name="MealWaste.MoveInsufficient" xml:space="preserve">
     <value>لا يوجد لدى بند الإنتاج هذا العدد من الحصص الصالحة للنقل.</value>
   </data>
