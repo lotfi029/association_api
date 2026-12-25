@@ -124,5 +124,33 @@ export default async function kla6(admin) {
     await api('PUT', `/api/inventory/purchase-orders/${po.id}/send`, cook, {});
     eq((await api('GET', `/api/inventory/purchase-orders/${po.id}`, cook)).status, 'InProgress', 'the Cook started it');
   });
+
+  await s.proof('KLA6.8', 'an order typed by hand for a listed warehouse is on the kitchen home and in the kitchen reports: to start, then to receive, gone once cancelled; another warehouse\'s is not', async () => {
+    const km = await userToken(admin, await roleOnlyUser(admin, 'KitchenManager', 'kitchenmanager'));
+    const outside = await w.warehouse(`KPROOF KLA6 غير المطبخ ${w.t}`);
+    const order = async (warehouseId) => {
+      const { id } = await api('POST', '/api/inventory/purchase-orders', admin, { warehouseId, supplierId: null, notes: 'KPROOF KLA6.8' });
+      await api('POST', `/api/inventory/purchase-orders/${id}/lines`, admin, { productId: i.rice, quantity: 4, uomId: null, notes: null });
+      return id;
+    };
+    const decision = async (id) => (await api('GET', '/api/kitchen/decisions', km)).items.find((x) => x.entityId === id);
+    const purchases = async () => (await api('GET', `/api/kitchen/reports/overview?from=${addDays(-7)}&to=${addDays(0)}`, km)).purchases;
+    const before = await purchases();
+    const other = await order(outside);
+    eq((await purchases()).open, before.open, 'reports: the other warehouse\'s order is not counted');
+    const mine = await order(w.main);
+    const drafted = await purchases();
+    eq(drafted.open, before.open + 1, 'reports: open');
+    eq(drafted.drafts, before.drafts + 1, 'reports: drafts');
+    eq((await decision(mine))?.kind, 'PoAwaitingSend', 'home: the draft waits to be started');
+    for (const id of [mine, other]) await api('PUT', `/api/inventory/purchase-orders/${id}/send`, admin, {});
+    const sent = await decision(mine);
+    eq(sent?.kind, 'PoReadyToReceive', 'home: the started order waits to be received');
+    ok(sent.actions.includes('receive'), 'home: the receive action');
+    eq(await decision(other), undefined, 'home: the other warehouse\'s order is not there');
+    for (const id of [mine, other]) await api('PUT', `/api/inventory/purchase-orders/${id}/cancel`, admin, { reason: 'KPROOF KLA6.8' });
+    eq(await decision(mine), undefined, 'home: gone once cancelled');
+    eq((await purchases()).open, before.open, 'reports: gone once cancelled');
+  });
   return s.results;
 }
