@@ -12,7 +12,7 @@ using SharedKernel;
 namespace Hr.Infrastructure.Endpoints;
 
 /// <summary>
-/// H4 - 10 operations, not the plan's placeholder count of 8 (see PROGRESS.md's H4 entry for the
+/// H4 - 10 operations (11 with RR's restore-defaults), not the plan's placeholder count of 8 (see PROGRESS.md's H4 entry for the
 /// correction, same pattern as H1's 41-not-34 permission count). <c>/api/roles/*</c> is the
 /// roles-administration surface (Identity.Roles.*); <c>/api/employees/{employeeId}/roles</c> is
 /// the employee-detail role-assignment surface (HR.Employees.AssignRoles) - matching Association's
@@ -72,6 +72,14 @@ internal sealed class RoleEndpoints : IEndpoint
             Result result = await handler.HandleAsync(new SetRolePermissionsCommand(roleId, request.Permissions), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(IdentityPermissions.Roles.Update);
+
+        // RR: back to the default definition (RoleCatalog); 404 for a role that has none.
+        roles.MapPost("/{roleId:guid}/restore-defaults", async (
+            Guid roleId, ICommandHandler<RestoreRoleDefaultsCommand> handler, CancellationToken ct) =>
+        {
+            Result result = await handler.HandleAsync(new RestoreRoleDefaultsCommand(roleId), ct);
+            return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(IdentityPermissions.Roles.AssignPermissions);
 
         RouteGroupBuilder employeeRoles = app.MapGroup("/api/employees/{employeeId:guid}/roles").WithTags("Roles");
 

@@ -3,13 +3,13 @@ using Finance.Contracts;
 
 namespace Finance.Infrastructure.Access;
 
-/// <summary>Declares the 27 Finance permissions (APPROVALS-REMOVED: no Approve permission; RAP 2026-12: no Assets or Payroll
+/// <summary>Declares the 28 Finance permissions (APPROVALS-REMOVED: no Approve permission; RAP 2026-12: no Assets or Payroll
 /// group, -6) (plan §4 + rev. 2 §4), <c>Module: "Finance"</c> throughout. Every non-View action is <c>ImpliedBy</c> its
 /// group's View. Dangerous: <see cref="FinancePermissions.Funds.AllFunds"/>, and rev. 2's
 /// <see cref="FinancePermissions.Loans.WriteOff"/> and <see cref="FinancePermissions.Entries.Free"/>.</summary>
 internal sealed class FinancePermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 27;
+    public int ExpectedCount => 28; // RR: + Settings.Manage
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -49,6 +49,8 @@ internal sealed class FinancePermissionSource : IPermissionSource
         Def(FinancePermissions.Entries.Free, "Entries", "Free", "الإعفاء والتسوية الحرة", isDangerous: true, impliedBy: FinancePermissions.Entries.View),
 
         Def(FinancePermissions.PartyAccounts.Move, "PartyAccounts", "Move", "نقل بين جيوب الكفيل", isDangerous: true, impliedBy: FinancePermissions.Transactions.View),
+
+        Def(FinancePermissions.Settings.Manage, "Settings", "Manage", "إدارة إعدادات الحسابات"),
     ];
 
     private static PermissionDefinition Def(

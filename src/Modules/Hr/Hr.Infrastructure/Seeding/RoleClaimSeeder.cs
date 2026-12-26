@@ -1,18 +1,14 @@
 using BuildingBlocks;
 using BuildingBlocks.Access;
-using Hr.Contracts;
 using Hr.Domain.Identity;
+using Hr.Infrastructure.Access;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hr.Infrastructure.Seeding;
 
 /// <summary>
-/// Default permission claims per system role (FR-ROL-001). Ported from Association's own
-/// `RoleClaimSeeder.cs` default-claims table, trimmed to what this module's registry actually
-/// declares - Association's HR/Manager/Employee lists also reference Attendance, Dashboard,
-/// Reports and Notification permissions, none of which exist here (out of scope since B1); those
-/// entries are simply absent rather than substituted with something invented.
+/// Default permission claims per system role (FR-ROL-001), read from <see cref="RoleCatalog"/> (RR).
 /// <para>
 /// <b>Additive, never removes existing claims outright - but re-asserts every default on every
 /// boot, including ones an admin has since revoked via <c>SetRolePermissionsCommand</c> (H4).</b>
@@ -25,18 +21,19 @@ namespace Hr.Infrastructure.Seeding;
 /// sense that an EXISTING claim is never touched; a REMOVED one is indistinguishable from a
 /// missing one and gets re-added the next time this runs). An admin who wants a default
 /// permission permanently off a system role needs a durable per-employee override (H5), not a
-/// role-level revocation of something this seeder still lists as a default - or this seeder's own
-/// default table needs editing, the same way any other seeded default is changed.
+/// role-level revocation of something this seeder still lists as a default - or <see cref="RoleCatalog"/>
+/// needs editing, the same way any other seeded default is changed.
 /// </para>
 /// </summary>
 internal static class RoleClaimSeeder
 {
     public static async Task SeedAsync(HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, CancellationToken ct)
     {
-        await SeedRoleAsync(db, roleManager, registry.All.Select(p => p.Permission), SystemRoleNames.Admin, registry, ct);
-        await SeedRoleAsync(db, roleManager, registry.All.Where(p => p.Module == "HR").Select(p => p.Permission), SystemRoleNames.HR, registry, ct);
-        await SeedRoleAsync(db, roleManager, ManagerPermissions(), SystemRoleNames.Manager, registry, ct);
-        await SeedRoleAsync(db, roleManager, EmployeePermissions(), SystemRoleNames.Employee, registry, ct);
+        RoleCatalog.EnsureKnown(registry);
+        foreach (DefaultRole role in RoleCatalog.All.Where(r => r.IsSystem))
+        {
+            await SeedRoleAsync(db, roleManager, RoleCatalog.PermissionsOf(role, registry), role.Name, registry, ct);
+        }
 
         // Correction, INV-FIX-1/B2/D4: Storekeeper/InventoryManager's own claim seeding moved to
         // InventoryRoleSeeder, which seeds once (a persistent marker) rather than re-asserting
@@ -46,20 +43,6 @@ internal static class RoleClaimSeeder
 
         await db.SaveChangesAsync(ct);
     }
-
-    /// <summary>Permissions this repo's registry has that Association's Manager list also
-    /// names, plus every Employee-role permission (Association's own
-    /// <c>ManagerRolePermissions</c> spreads in <c>EmployeeRolePermissions()</c> verbatim, not a
-    /// generic "every Employee-entity permission" rule).</summary>
-    private static IEnumerable<string> ManagerPermissions() =>
-    [
-        HrPermissions.Employees.View,
-        .. EmployeePermissions(),
-    ];
-
-    /// <summary>HR-REDESIGN (2026-11): empty - every default the Employee role had was a leave
-    /// permission, removed with the leave feature. The role itself stays (a system role).</summary>
-    private static IEnumerable<string> EmployeePermissions() => [];
 
     /// <summary>Internal, not private, since INV-FIX-1's <c>InventoryRoleSeeder</c> reuses this
     /// exact logic (including the <paramref name="registry"/> existence check below) for
