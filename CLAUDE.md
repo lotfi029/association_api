@@ -8,7 +8,7 @@ This file lists only the rules that are still in force. The full history (every 
   (README, api, database, web), `operations/` (development, proofs, the Hostinger runbook). Party accounts are in
   `modules/finance/party-accounts/`. Never add a Markdown document to this repo; write it there.
 
-Modular monolith on .NET 10 and PostgreSQL, API only. The front end is the sibling repo `association_web`. The UI is
+Modular monolith on .NET and PostgreSQL, API only. The front end is the sibling repo `association_web`. The UI is
 Arabic only. Owner preference: a plan is approved before it is built, and API and web are released together.
 
 ## Modules and schemas
@@ -88,8 +88,8 @@ are public.
   one action. Removed approve/reject routes answer 410 `Approval.RouteGone`.
 - **Removing a permission.** Add a one-time `Seed.*` marker step that deletes the name from role claims, user claims and
   overrides. The FIX-5 rule: role lists that are already frozen are never edited for existing databases.
-- **Permission counts** live in four places that must agree: `scripts/kproof/proofs/lib.mjs`, `scripts/cloud-verify.sh`,
-  `scripts/cloud-fresh-check.sh` and `deploy/migrate/expect.env`. The current catalog is **166**.
+- **Permission counts.** When the catalog changes, set the new count in `deploy/migrate/expect.env`,
+  `scripts/cloud-verify.sh` and `scripts/kproof/proofs/lib.mjs`. CI fails when the three differ.
 - **Arabic first.**
   - `Error.Code` is a resx key. Every fixed-text code goes in both `ErrorMessages.resx` (ar) and `.en.resx`; check
     with `node scripts/kproof/check-resx.mjs`.
@@ -175,7 +175,8 @@ family's statement (received, loans; outside the invariant).
 - **Kitchen:**
   - A production line stands alone with its own fund and warehouse.
   - Warehouses are picked from «مخازن المطبخ».
-  - Every handler that changes a line's materials takes `KitchenReadinessLock` first (`check-readiness-lock.mjs`).
+  - Every handler that changes a line's materials takes `KitchenReadinessLock` first (`check-readiness-lock.mjs`). Only the key
+    of a repeated request (`KitchenRequestOnce`) is locked before it.
   - Every kitchen delete goes through `KitchenDeletePlanner` + `KitchenDeleteEngine`.
 
 ## Test data and proofs
@@ -193,6 +194,8 @@ family's statement (received, loans; outside the invariant).
 
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
 - Format: `bash scripts/format-check.sh` (it runs dotnet format on a CRLF copy, then the domain-throws and nameEn gates)
+- Unit tests: `dotnet test Ams.Modular.slnx`
 - Resx: `node scripts/kproof/check-resx.mjs`
+- Lock order: `node scripts/kproof/check-readiness-lock.mjs`
 - Database: `docker compose up -d` (dev Postgres on 127.0.0.1:5544)
 - Production deploy and migrations: `association_docs/operations/deploy-hostinger.md`, `deploy/migrate/`

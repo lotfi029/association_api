@@ -4,7 +4,8 @@ namespace BuildingBlocks.Documents;
 
 /// <summary>LH (official letterhead): the organisation printed on every export. The right side of the letterhead is
 /// Arabic (ministry, name, «المشهرة برقم … لسنة …» in Arabic-Indic digits), the centre the logo, the left side the same
-/// three lines in English. The values are edited in «الإعدادات ← بيانات الجمعية والترويسة» (stored by Hr) and read through
+/// three lines in English. The logo is fixed (OP-122, <see cref="DocumentAssets.RowadLetterhead"/>), so it isn't part of
+/// the branding. The values are edited in «الإعدادات ← بيانات الجمعية والترويسة» (stored by Hr) and read through
 /// <see cref="IOrganizationBrandingSource"/>; <see cref="From"/> gives the defaults when nothing has been saved.
 /// <para>The English fields are named <c>*Latin</c>, never <c>*En</c>: the English-name gate (BS change #10) forbids an English
 /// name column in data. These lines are the owner's explicit letterhead text, not a translated name.</para></summary>
@@ -16,9 +17,7 @@ public sealed record OrganizationBranding(
     string? RegistrationNo,
     string? RegistrationYear,
     string? Address,
-    string? Phone,
-    byte[]? LogoBytes = null,
-    string? LogoContentType = null)
+    string? Phone)
 {
     public const string DefaultNameAr = "جمعية رواد للأعمال الخيرية";
     public const string DefaultNameLatin = "Rowad for Charitable Works";
@@ -46,11 +45,6 @@ public sealed record OrganizationBranding(
     }
 
     public static string? Clean(string? v) => string.IsNullOrWhiteSpace(v) ? null : v.Trim();
-
-    /// <summary>The logo printed in the letterhead centre: the uploaded one, else the default navy Rowad letterhead logo.</summary>
-    public byte[] Logo => LogoBytes ?? DocumentAssets.RowadLetterhead;
-
-    public bool LogoIsJpeg => LogoBytes is not null && LogoContentType == "image/jpeg";
 
     /// <summary>The right side, top to bottom: ministry, name, «المشهرة برقم ٢١٥٧ لسنة ٢٠١٤» (Arabic-Indic digits, as on
     /// paper - only here; every other figure in the app keeps 0-9).</summary>

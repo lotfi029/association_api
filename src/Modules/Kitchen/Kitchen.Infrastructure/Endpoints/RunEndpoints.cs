@@ -49,8 +49,10 @@ internal sealed class RunEndpoints : IEndpoint
         k.MapGet("/returns", async (IQueryHandler<GetKitchenReturnsQuery, IReadOnlyList<KitchenReturnSummary>> handler, CancellationToken ct, Guid? lineId = null) =>
             (await handler.HandleAsync(new GetKitchenReturnsQuery(lineId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.MaterialReturns.View);
-        k.MapPost("/returns", async (CreateKitchenReturnCommand command, ICommandHandler<CreateKitchenReturnCommand, KitchenReturnSummary> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(command, ct)).Match(x => Results.Created($"/api/kitchen/returns/{x.Id}", x), r => r.ToProblem()))
+        k.MapPost("/returns", async (CreateKitchenReturnCommand command, HttpRequest http,
+            ICommandHandler<CreateKitchenReturnCommand, KitchenReturnSummary> handler, CancellationToken ct) =>
+            (await RequestKeyHeader.SendAsync(http, key => handler.HandleAsync(command with { RequestKey = key }, ct)))
+                .Match(x => Results.Created($"/api/kitchen/returns/{x.Id}", x), r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.MaterialReturns.Confirm);
 
         k.MapGet("/write-offs", async (IQueryHandler<GetMaterialWriteOffsQuery, IReadOnlyList<MaterialWriteOffSummary>> handler, CancellationToken ct,

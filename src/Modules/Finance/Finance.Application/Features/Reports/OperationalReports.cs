@@ -12,6 +12,7 @@ using Finance.Domain.Funds;
 using Finance.Domain.Transactions;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
+using Finance.Infrastructure.Endpoints;
 using FluentValidation;
 using Hr.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -97,6 +98,11 @@ internal sealed class GetKitchenReportHandler(
 
 internal sealed class GetRegisterValidator : AbstractValidator<GetRegisterQuery>
 {
+    private static readonly string[] SortKeys =
+    [
+        "name", "status", "date", "amount", "fund", "account", "category", "system", "review", "created", "submitted", "approved", "rejected", "cancelled",
+    ];
+
     public GetRegisterValidator()
     {
         RuleFor(q => q.Type).Must(t => t is null || EnumInput.TryParseDefined(t, out TransactionType _)).WithMessage("نوع الحركة غير معروف.");
@@ -105,11 +111,14 @@ internal sealed class GetRegisterValidator : AbstractValidator<GetRegisterQuery>
         RuleFor(q => q.Page).InclusiveBetween(1, 100_000).WithMessage("رقم الصفحة غير صالح.");
         RuleFor(q => q).Must(q => q.PageSize >= 1 && q.PageSize <= (q.Export ? 5000 : 200))
             .WithName("PageSize").WithMessage("حجم الصفحة يجب أن يكون بين 1 و200 (حتى 5000 عند التصدير).");
+        this.ApplySortRules(q => q.Sort, SortKeys);
     }
 }
 
-/// <summary>Finance.Reports.View - the register (plan §5): every document in any status, in scope, newest first, with the
-/// names of who created, submitted, approved, rejected or cancelled it (one employee-directory batch per page).</summary>
+/// <summary>Finance.Reports.View - the register (plan §5): every document in any status, in scope, newest first or by a
+/// column title, with the names of who created, submitted, approved, rejected or cancelled it (one employee-directory batch
+/// per page). Those five columns sort by their time (the owner's decision): the names are HR's, not in this database
+/// query.</summary>
 internal sealed class GetRegisterHandler(FinanceDbContext db, IFundContext fundContext, IEmployeeDirectory employees) : IQueryHandler<GetRegisterQuery, RegisterPage>
 {
     public async Task<Result<RegisterPage>> HandleAsync(GetRegisterQuery query, CancellationToken ct = default)
@@ -123,8 +132,32 @@ internal sealed class GetRegisterHandler(FinanceDbContext db, IFundContext fundC
             .Where(t => query.AccountId == null || t.AccountId == query.AccountId || t.FromAccountId == query.AccountId || t.ToAccountId == query.AccountId)
             .Where(t => query.CategoryId == null || t.CategoryId == query.CategoryId);
         int total = await docs.CountAsync(ct);
-        var page = await docs
-            .OrderByDescending(t => t.Date).ThenByDescending(t => t.Number)
+        var sort = ReportSort.Parse(query.Sort);
+        bool down = sort is { Descending: true };
+        IOrderedQueryable<FinancialTransaction>? sorted = sort?.Key switch
+        {
+            "name" => docs.OrderByWord<FinancialTransaction, TransactionType>(t => t.Type, Word, down),
+            "status" => docs.OrderByWord<FinancialTransaction, TransactionStatus>(t => t.Status, Word, down),
+            "date" => docs.OrderBySort(t => t.Date, down),
+            "amount" => docs.OrderBySort(t => t.Amount, down),
+            "fund" => await docs.OrderByNameAsync(
+                t => t.FundId, db.Funds.Where(f => docs.Select(t => t.FundId).Contains(f.Id)).Select(f => new SortName(f.Id, f.NameAr)), down, ct),
+            "account" => await docs.OrderByNameAsync(
+                t => t.AccountId ?? t.FromAccountId,
+                db.FinancialAccounts.Where(a => docs.Select(t => t.AccountId ?? t.FromAccountId).Contains(a.Id)).Select(a => new SortName(a.Id, a.NameAr)), down, ct),
+            "category" => await docs.OrderByNameAsync(
+                t => t.CategoryId, db.TransactionCategories.Where(c => docs.Select(t => t.CategoryId).Contains(c.Id)).Select(c => new SortName(c.Id, c.NameAr)), down, ct),
+            // «نعم» or «—»: the one value comes first and the missing one last, in both directions.
+            "system" => docs.OrderByDescending(t => t.IsSystemGenerated),
+            "review" => docs.OrderByDescending(t => t.NeedsReview),
+            "created" => docs.OrderBySort(t => t.CreatedAtUtc, down),
+            "submitted" => docs.OrderBySort(t => t.SubmittedAtUtc, down),
+            "approved" => docs.OrderBySort(t => t.ApprovedAtUtc, down),
+            "rejected" => docs.OrderBySort(t => t.RejectedAtUtc, down),
+            "cancelled" => docs.OrderBySort(t => t.CancelledAtUtc, down),
+            _ => null,
+        };
+        var page = await (sorted?.ThenByDescending(t => t.Date) ?? docs.OrderByDescending(t => t.Date)).ThenByDescending(t => t.Number)
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize)
             .Select(t => new
             {
@@ -147,6 +180,10 @@ internal sealed class GetRegisterHandler(FinanceDbContext db, IFundContext fundC
                 Name(x.t.ApprovedBy), x.t.ApprovedAtUtc, Name(x.t.RejectedBy), x.t.RejectedAtUtc, Name(x.t.CancelledBy), x.t.CancelledAtUtc))],
             total, query.Page, query.PageSize));
     }
+
+    /// <summary>The word the CSV and the web show for a type or a status.</summary>
+    private static string Word<TEnum>(TEnum value)
+        where TEnum : struct, Enum => FinanceEnumLabels.Ar<TEnum>(value.ToString())!;
 }
 
 /// <summary>Finance.Dashboard.View - plan §5: balances per fund (cash vs bank, the live <c>Balance</c>), pending approvals,

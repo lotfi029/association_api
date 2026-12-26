@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using BuildingBlocks.Messaging;
 
 namespace Kitchen.Contracts.MealsOut;
@@ -61,17 +62,21 @@ public sealed record GetMealDistributionsQuery(string? Status, string? Mode, Gui
 public sealed record GetMealDistributionQuery(Guid Id) : IQuery<MealDistributionSummary>;
 
 /// <summary>MB-7: meal waste (<c>KMX_</c>) of one batch, or of a production line's batches FEFO (D10): Expired / Spoiled /
-/// Leftover / Other. Exactly one of <c>MealBatchId</c> and <c>LineId</c>.</summary>
-public sealed record CreateMealWasteCommand(Guid? MealBatchId, int Quantity, string Reason, string? Notes, Guid? LineId = null) : ICommand<Guid>;
+/// Leftover / Other. Exactly one of <c>MealBatchId</c> and <c>LineId</c>.
+/// <c>RequestKey</c>: the <c>Idempotency-Key</c> header, never the body - a repeat is done once.</summary>
+public sealed record CreateMealWasteCommand(Guid? MealBatchId, int Quantity, string Reason, string? Notes, Guid? LineId = null,
+    [property: JsonIgnore] Guid? RequestKey = null)
+    : ICommand<Guid>;
 
 /// <summary>D10 «نقل إلى مخزن»: servings of a line's meals become a meal-named stock item in a warehouse, valued at the line's
-/// cost per serving (one V3 adjustment in).</summary>
-public sealed record MoveMealsToWarehouseCommand(Guid LineId, int Quantity, Guid WarehouseId, string? Notes) : ICommand<MealStockMove>;
+/// cost per serving (one V3 adjustment in). <c>RequestKey</c>: the <c>Idempotency-Key</c> header - a repeat moves once.</summary>
+public sealed record MoveMealsToWarehouseCommand(Guid LineId, int Quantity, Guid WarehouseId, string? Notes, Guid? RequestKey = null) : ICommand<MealStockMove>;
 
 public sealed record MoveMealsToWarehouseRequest(int Quantity, Guid WarehouseId, string? Notes);
 
-/// <summary>D10 «إرجاع للمطبخ»: servings that were moved to a warehouse come back to the line's batch (one V3 adjustment out).</summary>
-public sealed record ReturnMealsToKitchenCommand(Guid LineId, int Quantity, Guid WarehouseId, string? Notes) : ICommand<MealStockMove>;
+/// <summary>D10 «إرجاع للمطبخ»: servings that were moved to a warehouse come back to the line's batch (one V3 adjustment out).
+/// <c>RequestKey</c>: the <c>Idempotency-Key</c> header - a repeat moves once.</summary>
+public sealed record ReturnMealsToKitchenCommand(Guid LineId, int Quantity, Guid WarehouseId, string? Notes, Guid? RequestKey = null) : ICommand<MealStockMove>;
 
 public sealed record MealStockMove(Guid LineId, Guid ItemId, Guid WarehouseId, int Quantity, Guid DocumentId, string DocumentNumber, decimal? UnitCost);
 

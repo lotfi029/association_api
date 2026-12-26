@@ -446,7 +446,7 @@
     <value>المورّد غير موجود أو غير نشط.</value>
   </data>
   <data name="Meal.SponsorNotFound" xml:space="preserve">
-    <value>الراعي غير موجود أو غير نشط.</value>
+    <value>الكفيل غير موجود أو غير نشط.</value>
   </data>
   <data name="Production.NotAwaitingPurchase" xml:space="preserve">
     <value>أمر الإنتاج هذا ليس بانتظار الشراء.</value>
@@ -621,6 +621,12 @@
   </data>
   <data name="Finance.CannotReverseReversal" xml:space="preserve">
     <value>لا يمكن عكس حركة عكس.</value>
+  </data>
+  <data name="Finance.ReviewLoanCollection" xml:space="preserve">
+    <value>مراجعة تحصيل القرض تتم من صفحة القروض.</value>
+  </data>
+  <data name="Finance.ReviewNotPosted" xml:space="preserve">
+    <value>المراجعة للحركات المرحَّلة فقط. رحِّل المسودة أو ألغِها.</value>
   </data>
   <data name="Finance.SameAccount" xml:space="preserve">
     <value>التحويل يحتاج حسابين مختلفين.</value>
@@ -2665,8 +2671,8 @@
   <data name="Organization.SignInLineTooLong" xml:space="preserve">
     <value>السطر الواحد في نص صفحة الدخول لا يزيد على {0} حرفًا.</value>
   </data>
-  <data name="Organization.LogoInvalid" xml:space="preserve">
-    <value>الشعار صورة PNG أو JPEG لا يزيد حجمها عن 1 ميجابايت.</value>
+  <data name="Organization.RouteGone" xml:space="preserve">
+    <value>شعار الجمعية ثابت ولم يعد رفعه أو تغييره متاحًا؛ حدّث الصفحة.</value>
   </data>
   <data name="Delete.TokenRequired" xml:space="preserve">
     <value>راجع معاينة الحذف أولًا - رمز المعاينة مطلوب لإتمام الحذف.</value>
@@ -3191,7 +3197,7 @@
     <value>الصرف لكفيل يتم من أمر صرف الكفالة فقط.</value>
   </data>
   <data name="MealDistribution.SponsorRequired" xml:space="preserve">
-    <value>اختر الكفيل أو المتبرع لكل بند في توزيع لكفلاء.</value>
+    <value>اختر كفيلًا لكل بند في توزيع لكفلاء.</value>
   </data>
   <data name="MealDistribution.SponsorNotAllowed" xml:space="preserve">
     <value>لا يُختار كفيل إلا في توزيع لكفلاء.</value>
@@ -3203,7 +3209,7 @@
     <value>هذا الكفيل غير نشط.</value>
   </data>
   <data name="MealDistribution.SponsorIsVendor" xml:space="preserve">
-    <value>لا تُوزَّع الوجبات على مورد؛ اختر كفيلًا أو متبرعًا.</value>
+    <value>لا تُوزَّع الوجبات على مورد؛ اختر كفيلًا.</value>
   </data>
   <data name="Delete.HasDependents" xml:space="preserve">
     <value>لا يمكن حذف {0} لأنه مستخدم في: {1}. احذف أولًا: {2}.</value>
@@ -3276,6 +3282,12 @@
   </data>
   <data name="MealWaste.LineNotFound" xml:space="preserve">
     <value>بند الإنتاج غير موجود.</value>
+  </data>
+  <data name="Kitchen.RequestAlreadySaved" xml:space="preserve">
+    <value>حُفظ هذا الطلب من قبل، ولم يتكرر. راجع السجل، ثم أعد الطلب إذا أردت طلبًا جديدًا.</value>
+  </data>
+  <data name="Kitchen.RequestKeyInvalid" xml:space="preserve">
+    <value>رقم تكرار الطلب غير صالح. أغلق النافذة وافتحها من جديد، ثم أعد المحاولة.</value>
   </data>
   <data name="MealWaste.MoveInsufficient" xml:space="preserve">
     <value>لا يوجد لدى بند الإنتاج هذا العدد من الحصص الصالحة للنقل.</value>

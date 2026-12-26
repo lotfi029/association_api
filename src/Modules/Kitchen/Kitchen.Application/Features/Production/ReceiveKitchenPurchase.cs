@@ -35,14 +35,19 @@ internal sealed class ReceiveKitchenPurchaseValidator : AbstractValidator<Receiv
 /// quantity and the real price per line, and the supplier's invoice as an optional attachment, created and submitted through
 /// the Inventory contract in the kitchen command's transaction. Inventory's own rules run unchanged (the PO must be Sent or
 /// PartiallyReceived, lines on the order, no over-receive); the PO's <c>PurchaseOrderReceived</c> event then attributes the
-/// goods to the kitchen lines and refreshes readiness after commit (the inbox handler); the readiness lock is still taken first, as for every kitchen-stock write.
-/// Order: the PO resolves to its kitchen (404 when not a kitchen warehouse's) → kitchen write scope (404 / 409) → file size → readiness lock → post.
+/// goods to the kitchen lines and refreshes readiness after commit (the inbox handler); the readiness lock is still taken before the first write, as for every kitchen-stock write.
+/// Order: the request key → the PO resolves to its kitchen (404 when not a kitchen warehouse's) → kitchen write scope (404 / 409) → file size → readiness lock → post.
 /// </summary>
 internal sealed class ReceiveKitchenPurchaseHandler(
-    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser)
+    KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<ReceiveKitchenPurchaseCommand, ReceiveTransferResult>
 {
-    public async Task<Result<ReceiveTransferResult>> HandleAsync(ReceiveKitchenPurchaseCommand command, CancellationToken ct = default)
+    public Task<Result<ReceiveTransferResult>> HandleAsync(ReceiveKitchenPurchaseCommand command, CancellationToken ct = default) =>
+        KitchenRequestOnce.RunAsync(
+            db, currentUser, time, KitchenSteps.PurchaseReceipt, command.RequestKey, command with { RequestKey = null }, () => SaveAsync(command, ct),
+            a => CostVisibility.Redact(a, CostVisibility.Visible(currentUser)), ct);
+
+    private async Task<Result<ReceiveTransferResult>> SaveAsync(ReceiveKitchenPurchaseCommand command, CancellationToken ct)
     {
         PurchaseOrderRef? po = (await purchaseOrders.GetAsync([command.PurchaseOrderId], ct)).FirstOrDefault();
         // KL-A6: the kitchen receives only a PO bound for one of its warehouses («مخازن المطبخ»); any other PO is received in Inventory.
@@ -72,7 +77,6 @@ internal sealed class ReceiveKitchenPurchaseHandler(
         }
 
         await db.SaveChangesAsync(ct);
-        bool money = CostVisibility.Visible(currentUser);
-        return new ReceiveTransferResult(received.Value!.DocumentId, received.Value.Number, [.. received.Value.Lines.Select(TransferLines.Item).Select(i => CostVisibility.Redact(i, money))]);
+        return new ReceiveTransferResult(received.Value!.DocumentId, received.Value.Number, [.. received.Value.Lines.Select(TransferLines.Item)]);
     }
 }

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using BuildingBlocks.Messaging;
 
 namespace Kitchen.Contracts.Production;
@@ -118,10 +119,11 @@ public sealed record GetSupplyPlanQuery(Guid LineId, Guid? SourceWarehouseId) : 
 /// destination. One purchase-only material request per line links it to the PO. 409 <c>Supply.NothingToBuy</c>.
 /// KL-A3: <c>Items</c>, when sent, replace the computed buys (quantity in any of the item's units, an optional unit price in that unit,
 /// the line it is for - default the first chosen line); <c>Notes</c> go on the PO; <c>SendForApproval</c> sends it to finance at once
-/// (otherwise the draft stays with the kitchen). A PO's creation date is never taken from the caller.</summary>
+/// (otherwise the draft stays with the kitchen). A PO's creation date is never taken from the caller.
+/// <c>RequestKey</c>: the <c>Idempotency-Key</c> header, never the body - a repeat is done once.</summary>
 public sealed record CreateLinePurchaseOrderCommand(
     IReadOnlyList<Guid> LineIds, Guid? DestinationWarehouseId, Guid? FundId, Guid? SupplierId, Guid? PurchaseOrderId, DateOnly? RequestedDeliveryDate,
-    IReadOnlyList<LinePurchaseItem>? Items = null, string? Notes = null, bool SendForApproval = false)
+    IReadOnlyList<LinePurchaseItem>? Items = null, string? Notes = null, bool SendForApproval = false, Guid? RequestKey = null)
     : ICommand<RequestPurchaseResult>;
 
 public sealed record LinePurchaseItem(Guid ItemId, decimal Quantity, Guid? UomId = null, decimal? UnitPrice = null, Guid? LineId = null);
@@ -160,9 +162,11 @@ public sealed record ReceiveKitchenTransferCommand(Guid DocumentId, IReadOnlyLis
 public sealed record ReceiveTransferLine(Guid DocumentLineId, decimal ReceivedQty);
 
 /// <summary>KD-4: the kitchen receives a sent purchase order into its store - the quantity (in the PO line's unit) and the real
-/// price per that unit per PO line; the file (PDF / JPG / PNG ≤ 10 MB) is the supplier's invoice or delivery note.</summary>
+/// price per that unit per PO line; the file (PDF / JPG / PNG ≤ 10 MB) is the supplier's invoice or delivery note.
+/// <c>RequestKey</c>: the <c>Idempotency-Key</c> header, never the body - a repeat is done once.</summary>
 public sealed record ReceiveKitchenPurchaseCommand(
-    Guid PurchaseOrderId, IReadOnlyList<ReceivePurchaseLine> Lines, string? Notes, byte[]? FileContent, string? FileName, bool FileTooLarge)
+    Guid PurchaseOrderId, IReadOnlyList<ReceivePurchaseLine> Lines, string? Notes, byte[]? FileContent, string? FileName, bool FileTooLarge,
+    Guid? RequestKey = null)
     : ICommand<ReceiveTransferResult>;
 
 /// <summary>KPW: <see cref="UpdatePrice"/> = «تحديث سعر الصنف؟» - the received price becomes the item's price for the PO's supplier.</summary>
@@ -213,9 +217,12 @@ public sealed record ProductionExtraPreview(
     Guid LineId, Guid ItemId, decimal Quantity, decimal? UnitValue, decimal? Value, decimal? EstCost, decimal? EstPerServing, decimal? NewPerServing);
 
 /// <summary>Plan A1: an extra goes on the line at once (no approval). Kind / reason / charge are optional: the kind defaults to
-/// RecipeIncrease when the item is already in the recipe, else OutsideRecipe; the reason to Other; the charge to Production.</summary>
+/// RecipeIncrease when the item is already in the recipe, else OutsideRecipe; the reason to Other; the charge to Production.
+/// <c>RequestKey</c>: the <c>Idempotency-Key</c> header, never the body - a repeat is done once.</summary>
 public sealed record CreateProductionExtraCommand(
-    Guid LineId, Guid ItemId, decimal Quantity, string? Kind, string? ReasonCategory, string? ReasonText, string? Charge) : ICommand<ProductionExtraCreated>;
+    Guid LineId, Guid ItemId, decimal Quantity, string? Kind, string? ReasonCategory, string? ReasonText, string? Charge,
+    [property: JsonIgnore] Guid? RequestKey = null)
+    : ICommand<ProductionExtraCreated>;
 
 public sealed record ProductionExtraCreated(Guid Id, string Number, string Status);
 
@@ -291,7 +298,9 @@ public sealed record LineOtherCost(
 
 public sealed record GetLineOtherCostsQuery(Guid LineId) : IQuery<IReadOnlyList<LineOtherCost>>;
 
-public sealed record AddLineOtherCostCommand(Guid LineId, string NameAr, decimal UnitAmount, decimal Quantity, string? Note) : ICommand<Guid>;
+/// <summary><c>RequestKey</c>: the <c>Idempotency-Key</c> header - a repeat adds the cost once.</summary>
+public sealed record AddLineOtherCostCommand(Guid LineId, string NameAr, decimal UnitAmount, decimal Quantity, string? Note, Guid? RequestKey = null)
+    : ICommand<Guid>;
 
 public sealed record UpdateLineOtherCostCommand(Guid LineId, Guid CostId, string NameAr, decimal UnitAmount, decimal Quantity, string? Note) : ICommand;
 

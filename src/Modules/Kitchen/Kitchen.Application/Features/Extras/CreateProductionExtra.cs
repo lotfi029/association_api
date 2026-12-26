@@ -46,21 +46,26 @@ internal static class ExtraInputRules
 /// <summary>Plan A1 (2026-12-05): an extra goes on its line at once - no request, no approval (EX-1, EX-4). <c>KXR_</c>, valued at the
 /// store's V3 rate; it becomes an extra ingredient row of the line, the missing quantity is taken from the line's warehouse and
 /// readiness runs. Allowed while the line is approved and has not produced (Q3: InProduction included).
-/// Lock order: kitchen row → readiness lock → writes.</summary>
+/// Lock order: the request key → readiness lock → the line and the writes.</summary>
 internal sealed class CreateProductionExtraHandler(
     KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders,
     ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<CreateProductionExtraCommand, ProductionExtraCreated>
 {
-    public async Task<Result<ProductionExtraCreated>> HandleAsync(CreateProductionExtraCommand command, CancellationToken ct = default)
+    public Task<Result<ProductionExtraCreated>> HandleAsync(CreateProductionExtraCommand command, CancellationToken ct = default) =>
+        KitchenRequestOnce.RunAsync(
+            db, currentUser, time, KitchenSteps.ProductionExtra, command.RequestKey, command with { RequestKey = null }, () => SaveAsync(command, ct),
+            null, ct);
+
+    private async Task<Result<ProductionExtraCreated>> SaveAsync(CreateProductionExtraCommand command, CancellationToken ct)
     {
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         ProductionLine? line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
         if (line is null)
         {
             return LineErrors.NotFound;
         }
 
-        await KitchenReadinessLock.AcquireAsync(db, ct);
         if (!line.IsApproved)
         {
             return line.IsOpen ? LineErrors.NotApproved : LineErrors.NotOpen;

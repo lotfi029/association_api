@@ -83,7 +83,7 @@ internal static class TokenSessionRevalidation
         // employee row for the stamp check above, so using the live value costs nothing extra and
         // is strictly more correct (an admin-issued reset takes effect on the very next request,
         // not the next login).
-        if (state.MustChangePassword && !IsChangePasswordRoute(context.HttpContext))
+        if (state.MustChangePassword && !IsOpenWhileChangeIsForced(context.HttpContext.Request))
         {
             context.Fail(new TokenRevalidationFailedException("must_change_password"));
         }
@@ -130,10 +130,13 @@ internal static class TokenSessionRevalidation
         // untouched rather than risk echoing a raw framework exception message back to the client.
     }
 
-    /// <summary>A4's one carve-out: a MustChangePassword-restricted token may reach exactly this
-    /// route. Matched on the raw request path - authentication runs before endpoint routing has
-    /// resolved anything else usable here.</summary>
-    private static bool IsChangePasswordRoute(HttpContext httpContext) =>
-        HttpMethods.IsPost(httpContext.Request.Method)
-        && httpContext.Request.Path.Equals("/api/auth/change-password", StringComparison.OrdinalIgnoreCase);
+    /// <summary>A4's carve-outs: a MustChangePassword-restricted token may reach exactly these two
+    /// routes - the change itself, and the rules the new password must meet. Method and full path
+    /// must both match, never a prefix. Matched on the raw request path - authentication runs
+    /// before endpoint routing has resolved anything else usable here.</summary>
+    private static bool IsOpenWhileChangeIsForced(HttpRequest request) =>
+        HttpMethods.IsPost(request.Method)
+            && request.Path.Equals("/api/auth/change-password", StringComparison.OrdinalIgnoreCase)
+        || HttpMethods.IsGet(request.Method)
+            && request.Path.Equals("/api/auth/password-rules", StringComparison.OrdinalIgnoreCase);
 }

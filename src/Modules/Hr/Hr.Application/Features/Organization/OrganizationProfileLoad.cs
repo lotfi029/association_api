@@ -9,7 +9,7 @@ using SharedKernel;
 
 namespace Hr.Application.Features.Organization;
 
-/// <summary>LH / OP-80: the one profile row, loaded for a write that changes only part of it (the logo, the sign-in text).
+/// <summary>LH / OP-80: the one profile row, loaded for a write that changes only part of it (the sign-in text).
 /// When that write is the first save, the row is staged with the current (default) letterhead values; the caller saves.</summary>
 internal static class OrganizationProfileLoad
 {

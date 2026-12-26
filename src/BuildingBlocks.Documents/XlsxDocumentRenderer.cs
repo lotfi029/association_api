@@ -254,22 +254,22 @@ public static partial class XlsxDocumentRenderer
 
             // The printed header's logo (VML) and the on-screen watermark (sheet background).
             VmlDrawingPart vml = sheetPart.AddNewPart<VmlDrawingPart>();
-            ImagePart headerLogo = vml.AddImagePart(branding.LogoIsJpeg ? ImagePartType.Jpeg : ImagePartType.Png);
-            using (var logo = new MemoryStream(branding.Logo))
+            ImagePart headerLogo = vml.AddImagePart(ImagePartType.Png);
+            using (var logo = new MemoryStream(DocumentAssets.RowadLetterhead))
             {
                 headerLogo.FeedData(logo);
             }
 
             using (Stream vmlStream = vml.GetStream(FileMode.Create))
             {
-                byte[] bytes = Encoding.UTF8.GetBytes(HeaderVml(vml.GetIdOfPart(headerLogo), ImageInfo.Fit(branding.Logo, 40, 40)));
+                byte[] bytes = Encoding.UTF8.GetBytes(HeaderVml(vml.GetIdOfPart(headerLogo), ImageInfo.Fit(DocumentAssets.RowadLetterhead, 40, 40)));
                 vmlStream.Write(bytes);
             }
 
             worksheet.Append(new LegacyDrawingHeaderFooter { Id = sheetPart.GetIdOfPart(vml) });
-            // WM: the watermark is the organisation's own logo, faded (any logo, default or uploaded). A sheet background
-            // shows on screen only - Excel never prints it; the printed page carries the logo in the header.
-            if (LogoWatermark.SheetPng(branding.Logo) is { } faded)
+            // WM: the watermark is the organisation's own logo, faded. A sheet background shows on screen only - Excel
+            // never prints it; the printed page carries the logo in the header.
+            if (LogoWatermark.SheetPng(DocumentAssets.RowadLetterhead) is { } faded)
             {
                 ImagePart background = sheetPart.AddImagePart(ImagePartType.Png);
                 using (var fadedStream = new MemoryStream(faded))

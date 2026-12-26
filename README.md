@@ -1,6 +1,6 @@
 # association_api
 
-The backend of AMS (Association Management System): a .NET 10 modular monolith on PostgreSQL. The web client is
+The backend of AMS (Association Management System): a .NET modular monolith on PostgreSQL. The web client is
 `lotfi029/association_web`.
 
 **All documentation lives in [`lotfi029/association_docs`](https://github.com/lotfi029/association_docs)**: the

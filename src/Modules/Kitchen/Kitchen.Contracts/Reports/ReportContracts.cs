@@ -6,6 +6,8 @@ namespace Kitchen.Contracts.Reports;
 // stored snapshot). Row reports page optionally (RV6: no page = the whole list, the total in X-Total-Count). RP-1 is
 // /api/kitchen/seasons/{id}/planning, RP-2 /api/kitchen/operational-plans, RP-11 /api/kitchen/schedule, RP-12 the line card and
 // RP-16 /api/kitchen/deletion-log - those routes exist already and are not duplicated here.
+// Sort (the web's column key, "-" before it for descending) orders every row and the export; none = the report's own order, and so
+// does a money column without Kitchen.Costing.View.
 
 /// <summary>The common filter (production rework, D15): the line's fund and warehouse, meal, and a date range on the report's own
 /// date.</summary>
@@ -26,7 +28,7 @@ public sealed record ProductionCostRow(
     decimal? EstCost, decimal? EstPerServing, decimal? ActualCost, decimal? ActualPerServing, decimal? WasteCost, decimal? ExtrasCost, decimal? OverheadExtras,
     decimal? Variance, decimal? MaterialsCost = null, decimal? OtherCost = null);
 
-public sealed record GetProductionCostReportQuery(Guid? FundId, Guid? WarehouseId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
+public sealed record GetProductionCostReportQuery(Guid? FundId, Guid? WarehouseId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null, string? Sort = null)
     : IQuery<IReadOnlyList<ProductionCostRow>>, IKitchenReportQuery;
 
 /// <summary>RP-6: per line and material - received, from shared, returned, net issued, consumed, wasted, released, retained.</summary>
@@ -34,7 +36,7 @@ public sealed record MaterialsReconciliationRow(
     Guid LineId, string LineNumber, Guid MealId, string? MealNameAr, Guid ItemId, string? ItemNameAr, decimal Planned, decimal Received,
     decimal FromShared, decimal Returned, decimal NetIssued, decimal Consumed, decimal Wasted, decimal Released, decimal Retained);
 
-public sealed record GetMaterialsReportQuery(Guid? FundId, Guid? WarehouseId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
+public sealed record GetMaterialsReportQuery(Guid? FundId, Guid? WarehouseId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null, string? Sort = null)
     : IQuery<IReadOnlyList<MaterialsReconciliationRow>>, IKitchenReportQuery;
 
 /// <summary>RP-7: planned vs actual dates, run hours, servings per hour, delay in days (first run after the planned date).</summary>
@@ -42,7 +44,7 @@ public sealed record ProductionTimeRow(
     Guid LineId, string Number, Guid MealId, string? MealNameAr, string Status, DateOnly PlannedDate, DateOnly? EstReadyDate, DateTime? FirstRunAtUtc,
     DateTime? LastRunAtUtc, int RunCount, decimal Hours, int ProducedServings, decimal? ServingsPerHour, int? DelayDays);
 
-public sealed record GetProductionTimeReportQuery(Guid? FundId, Guid? WarehouseId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
+public sealed record GetProductionTimeReportQuery(Guid? FundId, Guid? WarehouseId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null, string? Sort = null)
     : IQuery<IReadOnlyList<ProductionTimeRow>>, IKitchenReportQuery;
 
 /// <summary>RP-8: per meal - produced, distributed, wasted, remaining (MB-8 holds per row); then the split by mode and by sponsor.</summary>
@@ -75,7 +77,7 @@ public sealed record GetExpiryReportQuery(Guid? FundId, Guid? WarehouseId, Guid?
 public sealed record CostPerServingRow(
     Guid MealId, string? MealNameAr, int Lines, int Servings, decimal? Min, decimal? Average, decimal? Max, decimal? Estimate, decimal? Variance);
 
-public sealed record GetCostPerServingReportQuery(Guid? FundId, Guid? WarehouseId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
+public sealed record GetCostPerServingReportQuery(Guid? FundId, Guid? WarehouseId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null, string? Sort = null)
     : IQuery<IReadOnlyList<CostPerServingRow>>, IKitchenReportQuery;
 
 /// <summary>V5: the kitchen's transfers - sent, received and the transit loss at the dispatch rate («فاقد نقل»).</summary>
@@ -83,7 +85,7 @@ public sealed record TransferReportRow(
     Guid DocumentId, string Number, string Status, Guid? LineId, string? LineNumber, Guid ItemId, string? ItemNameAr, decimal Sent, decimal Received,
     decimal TransitLoss, decimal? TransitLossValue, string? ShortfallReason, DateTime? ReceivedAtUtc);
 
-public sealed record GetTransfersReportQuery(Guid? FundId, Guid? WarehouseId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null)
+public sealed record GetTransfersReportQuery(Guid? FundId, Guid? WarehouseId, Guid? MealId, DateOnly? From, DateOnly? To, int? Page = null, int? PageSize = null, string? Sort = null)
     : IQuery<IReadOnlyList<TransferReportRow>>, IKitchenReportQuery;
 
 /// <summary>D15: the production report for a date range (replaces the season report) - production, distribution, waste, the

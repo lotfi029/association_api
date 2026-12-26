@@ -27,6 +27,8 @@ internal sealed class OrganizationProfileConfiguration : IEntityTypeConfiguratio
     }
 }
 
+/// <summary>OP-122: the table has no reader or writer left; it stays mapped so that no migration drops the saved pictures
+/// (see <see cref="OrganizationLogo"/>).</summary>
 internal sealed class OrganizationLogoConfiguration : IEntityTypeConfiguration<OrganizationLogo>
 {
     public void Configure(EntityTypeBuilder<OrganizationLogo> builder)

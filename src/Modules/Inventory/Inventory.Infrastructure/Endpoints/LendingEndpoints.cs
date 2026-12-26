@@ -43,10 +43,10 @@ internal sealed class LendingEndpoints : IEndpoint
             IQueryHandler<GetLendingsQuery, IReadOnlyList<LendingSummary>> handler, HttpContext http, CancellationToken ct,
             string? status = null, string? periodType = null, string? due = null, Guid? warehouseId = null, Guid? supplierId = null,
             Guid? familyId = null, Guid? productId = null, DateOnly? from = null, DateOnly? to = null, string? search = null, int? page = null, int? pageSize = null,
-            bool? createdByMe = null) =>
+            string? sort = null, bool? createdByMe = null) =>
         {
             Result<IReadOnlyList<LendingSummary>> result = await handler.HandleAsync(
-                new GetLendingsQuery(status, periodType, due, warehouseId, supplierId, familyId, productId, from, to, search, page, pageSize, createdByMe), ct);
+                new GetLendingsQuery(status, periodType, due, warehouseId, supplierId, familyId, productId, from, to, search, page, pageSize, sort, createdByMe), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Lending.View);
 
@@ -223,9 +223,10 @@ internal sealed class LendingEndpoints : IEndpoint
     {
         requests.MapGet("/", async (
             IQueryHandler<GetRetirementRequestsQuery, IReadOnlyList<RetirementSummary>> handler, HttpContext http, CancellationToken ct,
-            string? status = null, string? reason = null, Guid? warehouseId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null) =>
+            string? status = null, string? reason = null, Guid? warehouseId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
+            string? sort = null) =>
         {
-            Result<IReadOnlyList<RetirementSummary>> result = await handler.HandleAsync(new GetRetirementRequestsQuery(status, reason, warehouseId, from, to, page, pageSize), ct);
+            Result<IReadOnlyList<RetirementSummary>> result = await handler.HandleAsync(new GetRetirementRequestsQuery(status, reason, warehouseId, from, to, page, pageSize, sort), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.Lending.View, InventoryPermissions.Retirement.Request);
 

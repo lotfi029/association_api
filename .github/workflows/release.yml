@@ -44,8 +44,17 @@ jobs:
       - name: Build (-warnaserror)
         run: dotnet build Ams.Modular.slnx -warnaserror
 
+      - name: Unit tests
+        run: dotnet test Ams.Modular.slnx --no-build
+
       - name: Format (dotnet format --verify-no-changes on a CRLF copy)
         run: bash scripts/format-check.sh
+
+      - name: Error texts (every error code has its Arabic and English text)
+        run: node scripts/kproof/check-resx.mjs
+
+      - name: Lock order (kitchen readiness, finance, needs)
+        run: node scripts/kproof/check-readiness-lock.mjs
 
       - name: Deploy consistency
         run: |
@@ -63,6 +72,11 @@ jobs:
             [ -n "$deploy_value" ] && [ "$deploy_value" = "$verify_value" ] \
               || { echo "deploy/migrate/expect.env ${pair%%:*}=$deploy_value != cloud-verify.sh ${pair##*:}=$verify_value"; exit 1; }
           done
+          # the proofs' own copy of the catalog count (cloud-fresh-check.sh reads expect.env itself)
+          deploy_value="$(grep -oP '^EXPECT_CATALOG=\K[0-9]+$' deploy/migrate/expect.env)"
+          proof_value="$(grep -oP '^export const EXPECTED_CATALOG = \K[0-9]+' scripts/kproof/proofs/lib.mjs)" || true
+          [ "$deploy_value" = "$proof_value" ] \
+            || { echo "deploy/migrate/expect.env EXPECT_CATALOG=$deploy_value != proofs/lib.mjs EXPECTED_CATALOG=$proof_value"; exit 1; }
           # the dotnet-ef tool manifest pins the EF Core version the app builds against
           ef_pkg="$(grep -oP 'Include="Microsoft.EntityFrameworkCore.Design" Version="\K[^"]+' Directory.Packages.props)"
           ef_tool="$(jq -r '.tools["dotnet-ef"].version' dotnet-tools.json)"

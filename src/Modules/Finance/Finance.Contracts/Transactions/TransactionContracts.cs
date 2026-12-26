@@ -80,6 +80,9 @@ public sealed record CancelTransactionCommand(Guid Id, string? Reason) : IComman
 /// <summary>D-FIN-13: creates the Reversal (Draft, dated today; posted by submit - NOAPP) and returns its id.</summary>
 public sealed record ReverseTransactionCommand(Guid Id, string Reason) : ICommand<Guid>;
 
+/// <summary>«تمت المراجعة»: clears the review flag of a posted document. Not for a loan collection (the loans route).</summary>
+public sealed record ReviewTransactionCommand(Guid Id) : ICommand;
+
 /// <summary>One line of a document's trail (FR-51): a status change (<see cref="Kind"/> <c>Status</c>) or an audit row of
 /// the document itself (<c>Audit</c>, from <c>shared.audit_logs</c>).</summary>
 public sealed record TransactionHistoryItem(

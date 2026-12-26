@@ -35,6 +35,7 @@ internal sealed class HrDbContext(DbContextOptions<HrDbContext> options)
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<Department> Departments => Set<Department>();
     public DbSet<OrganizationProfile> OrganizationProfiles => Set<OrganizationProfile>();
+    // OP-122: unused and kept, so that no migration drops the saved pictures (see OrganizationLogo).
     public DbSet<OrganizationLogo> OrganizationLogos => Set<OrganizationLogo>();
     public DbSet<EmployeePreferences> EmployeePreferences => Set<EmployeePreferences>();
 

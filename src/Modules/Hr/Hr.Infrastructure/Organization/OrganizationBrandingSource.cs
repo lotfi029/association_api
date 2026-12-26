@@ -41,7 +41,7 @@ internal sealed class OrganizationBrandingCache(TimeProvider timeProvider)
     }
 }
 
-/// <summary>LH: <see cref="IOrganizationBrandingSource"/> - the saved letterhead row (and its logo), else the defaults from
+/// <summary>LH: <see cref="IOrganizationBrandingSource"/> - the saved letterhead row, else the defaults from
 /// <see cref="OrganizationBranding.From"/>. Read per request through the cache.</summary>
 internal sealed class OrganizationBrandingSource(HrDbContext db, IConfiguration configuration, OrganizationBrandingCache cache)
     : IOrganizationBrandingSource
@@ -67,13 +67,8 @@ internal sealed class OrganizationBrandingSource(HrDbContext db, IConfiguration 
             return OrganizationBranding.From(configuration);
         }
 
-        OrganizationLogo? logo = profile.LogoId is { } logoId
-            ? await db.OrganizationLogos.AsNoTracking().FirstOrDefaultAsync(l => l.Id == logoId, ct)
-            : null;
-
         return new OrganizationBranding(
             profile.NameAr, profile.NameLatin, profile.MinistryAr, profile.MinistryLatin,
-            profile.RegistrationNo, profile.RegistrationYear, profile.Address, profile.Phone,
-            logo?.Content, logo?.ContentType);
+            profile.RegistrationNo, profile.RegistrationYear, profile.Address, profile.Phone);
     }
 }

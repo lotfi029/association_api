@@ -57,7 +57,7 @@ public static class PdfLayout
         page.PageColor(PdfTheme.Paper);
         page.DefaultTextStyle(x => x.FontFamily(DocumentFonts.Arabic, DocumentFonts.Latin).FontSize(8.5f).FontColor(PdfTheme.Ink).LineHeight(1.25f));
 
-        page.Foreground().Element(c => Watermark(c, branding));
+        page.Foreground().Element(Watermark);
 
         page.Header().PaddingBottom(6).Column(col =>
         {
@@ -98,7 +98,7 @@ public static class PdfLayout
             {
                 compact.Item().Row(row =>
                 {
-                    row.ConstantItem(8, Unit.Millimetre).Height(8, Unit.Millimetre).AlignMiddle().AlignCenter().Image(branding.Logo).FitArea();
+                    row.ConstantItem(8, Unit.Millimetre).Height(8, Unit.Millimetre).AlignMiddle().AlignCenter().Image(DocumentAssets.RowadLetterhead).FitArea();
                     row.ConstantItem(2, Unit.Millimetre);
                     row.RelativeItem().AlignMiddle().Text(branding.Name).FontSize(10).Bold().FontColor(PdfTheme.Navy);
                     row.AutoItem().AlignMiddle().Text(info.Reference is null ? info.Title : $"{info.Title} · {info.Reference}")
@@ -132,7 +132,7 @@ public static class PdfLayout
         container.Row(row =>
         {
             row.RelativeItem().AlignMiddle().Element(c => SideBlock(c, branding.ArabicLines, branding.NameAr, rtl: true));
-            row.ConstantItem(30, Unit.Millimetre).Height(24, Unit.Millimetre).AlignCenter().AlignMiddle().Image(branding.Logo).FitArea();
+            row.ConstantItem(30, Unit.Millimetre).Height(24, Unit.Millimetre).AlignCenter().AlignMiddle().Image(DocumentAssets.RowadLetterhead).FitArea();
             row.RelativeItem().AlignMiddle().Element(c => SideBlock(c, branding.LatinLines, branding.NameLatin, rtl: false));
         });
 
@@ -160,9 +160,9 @@ public static class PdfLayout
     /// <summary>WM (owner pick A): the organisation's logo, centred on the page, large (up to 120 × 160 mm) and faded to navy
     /// at 7 % (<see cref="LogoWatermark"/>). Drawn in the foreground so table fills don't hide it; the faded PNG is
     /// transparent, so the text under it stays crisp. A logo that can't be faded leaves the page without a watermark.</summary>
-    private static void Watermark(IContainer container, OrganizationBranding branding)
+    private static void Watermark(IContainer container)
     {
-        if (LogoWatermark.Png(branding.Logo) is not { } faded)
+        if (LogoWatermark.Png(DocumentAssets.RowadLetterhead) is not { } faded)
         {
             return;
         }

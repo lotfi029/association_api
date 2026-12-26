@@ -24,8 +24,19 @@ public sealed record RevokeTokenCommand(string RefreshToken) : ICommand;
 /// admin path that can target another employee - gated by HR.Employees.ResetPassword.)</summary>
 public sealed record ChangePasswordCommand(Guid EmployeeId, string CurrentPassword, string NewPassword) : ICommand;
 
+/// <summary>The rules a new password must meet, as <see cref="ChangePasswordCommand"/> enforces them -
+/// for the change-password page, so any signed-in person reads them, also one who must change their
+/// password. The password's maximum age and who edited the rules stay in the settings read
+/// (<c>Hr.Contracts.Settings.PasswordPolicy</c>, Settings.View). <see cref="HistoryCount"/> 0 = no
+/// reuse check.</summary>
+public sealed record PasswordRules(
+    int MinLength, bool RequireUppercase, bool RequireLowercase, bool RequireDigit, bool RequireSymbol, int HistoryCount);
+
+public sealed record GetPasswordRulesQuery : IQuery<PasswordRules>;
+
 /// <param name="MustChangePassword">FIX-3 (post-review F3). While this is <see langword="true"/>,
-/// every route except <c>POST /api/auth/change-password</c> answers 401 with
+/// every route except <c>POST /api/auth/change-password</c> and
+/// <c>GET /api/auth/password-rules</c> answers 401 with
 /// <c>error_description="must_change_password"</c> (see <c>TokenSessionRevalidation</c>) - and
 /// that 401 is not itself a signal to refresh: a refresh call will succeed and return an equally
 /// restricted token (see <c>RefreshTokenHandler</c>'s own remarks for why refresh deliberately

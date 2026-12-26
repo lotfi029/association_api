@@ -39,8 +39,8 @@ internal sealed class FinanceReportEndpoints : IEndpoint
 
         reports.MapGet("/account-statement", async (
             ICurrentUser user, IQueryHandler<GetAccountStatementQuery, AccountStatement> handler, CancellationToken ct,
-            Guid accountId, DateOnly from, DateOnly to, int page = 1, int size = 20, string? format = null) =>
-            await Respond(user, format, export => handler.HandleAsync(new GetAccountStatementQuery(accountId, from, to, page, size, export), ct),
+            Guid accountId, DateOnly from, DateOnly to, int page = 1, int size = 20, string? sort = null, string? format = null) =>
+            await Respond(user, format, export => handler.HandleAsync(new GetAccountStatementQuery(accountId, from, to, page, size, export, sort), ct),
                 FinanceReportCsv.AccountStatement, r => $"account-statement-{r.Number}-{r.From:yyyyMMdd}-{r.To:yyyyMMdd}.csv"))
             .RequirePermission(FinancePermissions.Reports.View);
 
@@ -82,9 +82,9 @@ internal sealed class FinanceReportEndpoints : IEndpoint
         reports.MapGet("/register", async (
             ICurrentUser user, IQueryHandler<GetRegisterQuery, RegisterPage> handler, CancellationToken ct,
             DateOnly? from = null, DateOnly? to = null, string? type = null, string? status = null, Guid? fundId = null, Guid? accountId = null,
-            Guid? categoryId = null, int page = 1, int size = 20, string? format = null) =>
+            Guid? categoryId = null, int page = 1, int size = 20, string? sort = null, string? format = null) =>
             await Respond(user, format, export => handler.HandleAsync(new GetRegisterQuery(
-                    from, to, type, status, fundId, accountId, categoryId, page, size, export), ct),
+                    from, to, type, status, fundId, accountId, categoryId, page, size, export, sort), ct),
                 FinanceReportCsv.Register, _ => "register.csv"))
             .RequirePermission(FinancePermissions.Reports.View);
 

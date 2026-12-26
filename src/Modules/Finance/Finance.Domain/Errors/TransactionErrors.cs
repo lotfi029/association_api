@@ -43,6 +43,14 @@ internal static class TransactionErrors
 
     public static readonly Error CannotReverseReversal = Error.Conflict("Finance.CannotReverseReversal", "A reversal cannot be reversed.");
 
+    /// <summary>A loan collection's review stays with the loans route and <c>Finance.Loans.Manage</c>.</summary>
+    public static readonly Error ReviewLoanCollection = Error.Conflict(
+        "Finance.ReviewLoanCollection", "A loan collection is reviewed from the loans page.");
+
+    /// <summary>Only a posted document is marked as reviewed; a draft is finished or cancelled.</summary>
+    public static readonly Error ReviewNotPosted = Error.Conflict(
+        "Finance.ReviewNotPosted", "Only a posted transaction can be marked as reviewed. Post or cancel the draft instead.");
+
     /// <summary>D-FIN-14: a transfer between an account and itself.</summary>
     public static readonly Error SameAccount = Error.BadRequest("Finance.SameAccount", "A transfer needs two different accounts.");
 
