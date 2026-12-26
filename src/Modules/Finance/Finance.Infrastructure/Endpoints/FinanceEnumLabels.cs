@@ -7,7 +7,7 @@ namespace Finance.Infrastructure.Endpoints;
 
 /// <summary>
 /// CSV-1. The one Arabic label table for the Finance enum values a file shows a person (<see cref="FinanceReportCsv"/>):
-/// transaction type and status, account type, payment method, sponsorship status, reconciliation kind and status,
+/// transaction type, status and source, account type, payment method, sponsorship status, reconciliation kind and status,
 /// overpayment policy, and the ledger entry type and category direction the statements write. The report contracts carry
 /// the enum names (JSON keeps them); a CSV cell maps them here. Unknown or empty names pass through unchanged.
 /// Twin of association_web <c>src/app/util/enum-labels.ts</c> (the words are copied from it verbatim) and of Kitchen's
@@ -29,6 +29,13 @@ internal static class FinanceEnumLabels
         [TransactionStatus.Approved] = "مُرحّل",
         [TransactionStatus.Rejected] = "مرفوض",
         [TransactionStatus.Cancelled] = "ملغي",
+        // transactionSource
+        [TransactionSource.Inventory] = "المخزن",
+        [TransactionSource.Kitchen] = "المطبخ",
+        [TransactionSource.Needs] = "احتياجات الأسر",
+        [TransactionSource.Sponsorships] = "الكفالات",
+        [TransactionSource.Loans] = "القرض الحسن",
+        [TransactionSource.Manual] = "إدخال يدوي",
         // accountType
         [AccountType.Cash] = "خزينة نقدية",
         [AccountType.Bank] = "حساب بنكي",

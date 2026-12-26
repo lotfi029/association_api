@@ -4,14 +4,14 @@
 // the status, the code and the psql read-back. Users: kproof.financemanager (setup, approvals, Loans.Setup, Entries.Free,
 // AllFunds), kproof.accountant (collections, no approve permission), kproof.loansofficer (403s), the admin (a second approver).
 // Every money proof ends with fin_balance_check.sql AND fin_loan_check.sql (0 rows).
-// R2-FIX-2 (F-1, F-2, F-3, F-4, F-5): proof 8 now answers Loan.ReverseWriteOffFirst; proofs 18-22 are the R2-FIX-2 ones.
+// R2-FIX-2 (F-1, F-2, F-3, F-4, F-5): proof 8 (Loan.ReverseWriteOffFirst) is lwo1 6 now; proofs 18-22 are the R2-FIX-2 ones.
 import { api, dayOffset, eq, log, ok, request, sql, sql1, suite, today, REPO } from './lib.mjs';
 import { apiLogCount, approve, assertLoanConsistent, balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, reverse, setSetting, submit } from './finlib.mjs';
 import { compute, LOANS, row, TABLE_3_2, TABLE_COLUMNS } from './loanmath.mjs';
-import { borrower, collect, loanAccount, LOAN, loanRow, payout, product, registerLoan, setup } from './loanlib.mjs';
+import { borrower, collect, loanAccount, LOAN, loanRow, payout, product, registerLoan, setup, waitingWriteOff } from './loanlib.mjs';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { psqlText } from '../../lib/psql.mjs';
 
 const L = '/api/finance/loans';
 const ledgerCount = () => Number(sql1('select count(*) from fin."MoneyLedger"'));
@@ -44,16 +44,8 @@ export default async function fin15(f) {
   const position = async (asOf) => api('GET', `/api/finance/reports/position?asOf=${asOf}`, fm);
   const summary = async () => api('GET', `${L}/fund-summary`, fm);
   const loanFundRow = (p) => p.funds.find((x) => x.fundId === FUND.loan()) ?? { loans: 0, openingLoans: 0, net: 0 };
-  async function requestWriteOff(token, loanId, expected = [201]) {
-    const form = new FormData();
-    form.append('reason', 'KPROOF إعفاء');
-    const res = await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}/api/finance/loans/${loanId}/write-off`, {
-      method: 'POST', headers: { authorization: `Bearer ${token}`, accept: 'application/json' }, body: form });
-    const data = JSON.parse((await res.text()) || 'null');
-    log(`  POST ${L}/${loanId}/write-off -> ${res.status} ${data?.title ?? ''}`);
-    if (!expected.includes(res.status)) throw new Error(`write-off request -> ${res.status} ${data?.title ?? ''} ${data?.detail ?? ''}`);
-    return data.id;
-  }
+  /** An entry left Pending from the approvals: no route makes one any more (association_docs#140, lwo1). */
+  const requestWriteOff = async (loanId) => waitingWriteOff(f, loanId, { createdBy: fin.users.financemanager.id, status: 2, reason: 'KPROOF إعفاء' });
 
   await s.proof(0, 'Setup: center/village/project, the §3.2 T1 product (12,000 · 10 % · 12), a funded loan-fund account', async () => {
     ctx.base = await setup(f, fm, 'F15');
@@ -140,7 +132,7 @@ export default async function fin15(f) {
   await s.proof(3, 'I-1c + B5: an opening loan with a pending write-off → PUT 409 and cancel 409 (Loan.OpeningLocked); write-off cancelled → PUT re-lays; cancel → 0 installments, 0 allocations, Cancelled', async () => {
     const b = await newBorrower('قائم 3');
     const loan = await openingLoan({ borrowerId: b, collected: 1800 });
-    const wo = await requestWriteOff(fm, loan);
+    const wo = await requestWriteOff(loan);
     eq(sql1(`select "Status" from fin."SimpleEntries" where "Id"='${wo}'`), '2', 'the write-off is Pending');
     const body = { projectId: ctx.base.project, registrationDate: '2026-03-15', executionDateOverride: '2026-03-15', guarantor: null, notes: 'KPROOF edit', collectedToDate: 2700, asOfDate: day };
     await expectError('PUT', `${L}/${loan}/opening`, fm, body, 409, 'Loan.OpeningLocked');
@@ -257,19 +249,6 @@ export default async function fin15(f) {
     assertLoanConsistent('fin15 7');
   });
 
-  await s.proof(8, 'S5 + R2-FIX-2 F-3: reversing a collection of a WRITTEN-OFF loan → 409 Loan.ReverseWriteOffFirst (reverse the write-off first)', async () => {
-    const b = await newBorrower('معفى');
-    const loan = await openingLoan({ borrowerId: b, collected: 3600 });
-    const c = await collect(acc, fm, loan, ctx.account, 900);
-    const wo = await requestWriteOff(fm, loan);
-    await api('POST', `/api/finance/entries/${wo}/approve`, admin, undefined, [204]);
-    eq(loanRow(loan).status, LOAN.WrittenOff, 'WrittenOff');
-    const body = await expectError('POST', `/api/finance/transactions/${c}/reverse`, fm, { reason: 'KPROOF' }, 409, 'Loan.ReverseWriteOffFirst');
-    ok(body.detail.includes('اعكس الإعفاء أولًا'), 'the Arabic text names the order');
-    eq(sql1(`select count(*) from fin."FinancialTransactions" where "ReversesTransactionId"='${c}'`), '0', 'psql: no reversal saved');
-    assertLoanConsistent('fin15 8');
-  });
-
   // ---------------- I-3 entry places ----------------
   await s.proof(9, 'I-3: E4 with ToPlace Assets → 400 Entry.SystemPlaceNotAllowed (ar «قرض قائم» / en «existing loan»); E6 with FromPlace Loans → 400; dev rows listed (ids only)', async () => {
     const rows = sql(`select "Id" from fin."SimpleEntries" where ("FromPlace" in (5, 6) or "ToPlace" in (5, 6)) and "LoanId" is null`);
@@ -366,7 +345,7 @@ export default async function fin15(f) {
     ctx.reviewDoc = await collect(acc, fm, reviewedLoan, ctx.account, 1200);
     const concurrentLoan = await registerLoan(acc, { borrowerId: ctx.b1, productId: ctx.t1, projectId: ctx.base.project });
     ctx.writeOffLoan = await openingLoan({ borrowerId: await newBorrower('إعفاء معلق'), collected: 1800 });
-    ctx.writeOff = await requestWriteOff(fm, ctx.writeOffLoan);
+    ctx.writeOff = await requestWriteOff(ctx.writeOffLoan);
     const w = await api('GET', `${L}/pending`, fm);
     log(`fin15 13: FM sections payouts ${w.payouts?.length}, collections ${w.collections?.length}, reviewed ${w.reviewed?.length}, concurrentLoans ${w.concurrentLoans?.length}, writeOffs ${w.writeOffs?.length}; count ${w.count}`);
     for (const k of ['payouts', 'collections', 'reviewed', 'concurrentLoans', 'writeOffs']) ok(Array.isArray(w[k]), `${k} present`);
@@ -453,8 +432,8 @@ export default async function fin15(f) {
 
   // ---------------- I-6 ----------------
   await s.proof(17, 'I-6: the read-only residue SELECT runs; its output quoted', async () => {
-    const out = execFileSync('psql', ['-h', 'localhost', '-p', '5544', '-U', 'postgres', '-d', process.env.AMS_KPROOF_DB || 'ams_modular', '-At', '-F', ' | ',
-      '-v', 'ON_ERROR_STOP=1', '-f', join(REPO, 'scripts', 'kproof', 'sql', 'dev-r2-residue.sql')], { encoding: 'utf8' });
+    const residue = readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'dev-r2-residue.sql'), 'utf8');
+    const out = psqlText(['-U', 'postgres', '-d', process.env.AMS_KPROOF_DB || 'ams_modular', '-At', '-F', ' | ', '-v', 'ON_ERROR_STOP=1', '-f', '-'], residue);
     log(`fin15 17: dev-r2-residue.sql →\n${out.trim() || '(0 rows)'}`);
   });
 

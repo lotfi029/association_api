@@ -38,9 +38,9 @@ internal static class FinanceSeeder
         [
             (TransactionCategory.SystemCodes.Sponsorships, "كفالات", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
             (TransactionCategory.SystemCodes.SponsorshipPayouts, "صرف كفالات", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
-            (TransactionCategory.SystemCodes.KitchenPurchases, "مشتريات المطبخ", CategoryDirection.Expense, CategoryAppliesTo.Kitchen, true, CategoryKind.Normal),
-            (TransactionCategory.SystemCodes.KitchenOperating, "تكاليف تشغيل المطبخ", CategoryDirection.Expense, CategoryAppliesTo.Kitchen, true, CategoryKind.Normal),
-            (TransactionCategory.SystemCodes.StorePurchases, "مشتريات المخزن", CategoryDirection.Expense, CategoryAppliesTo.General, true, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.KitchenPurchases, "مشتريات المطبخ", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.KitchenOperating, "تكاليف تشغيل المطبخ", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.StorePurchases, "مشتريات المخزن", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
             (TransactionCategory.SystemCodes.PurchaseReturns, "مرتجع مشتريات", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
             (TransactionCategory.SystemCodes.ReconciliationGain, "تسوية فرق", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
             (TransactionCategory.SystemCodes.ReconciliationLoss, "تسوية فرق", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),

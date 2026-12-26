@@ -42,6 +42,10 @@ internal sealed class FinancialTransaction : Entity, IAuditable
 
     public string Number { get; private set; } = null!;
     public TransactionType Type { get; private set; }
+
+    /// <summary>«المصدر»: the module the document came from. Set by the factory, never edited.</summary>
+    public TransactionSource Source { get; private set; }
+
     public DateOnly Date { get; private set; }
     public decimal Amount { get; private set; }
 
@@ -124,13 +128,14 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         AccountId == accountId || FromAccountId == accountId || ToAccountId == accountId;
 
     // ---------------- factories ----------------
+    // Base requires a TransactionSource, so a new way to make a document can't forget its «المصدر».
 
     public static Result<FinancialTransaction> NewIncome(
         string number, DateOnly date, decimal amount, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
         PaymentMethod? paymentMethod, Guid? sourceSupplierId, string? sourceText, string? reference, string? notes,
-        Guid createdBy, Guid? loanId = null, Guid? settlesEntryId = null)
+        Guid createdBy, TransactionSource source, Guid? loanId = null, Guid? settlesEntryId = null)
     {
-        Result<FinancialTransaction> created = Base(number, TransactionType.Income, date, amount, fundId, fundKind, createdBy);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Income, source, date, amount, fundId, fundKind, createdBy);
         if (created.IsFailure)
         {
             return created;
@@ -152,10 +157,10 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     public static Result<FinancialTransaction> NewExpense(
         string number, DateOnly date, decimal amount, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
         PaymentMethod? paymentMethod, Guid? payeeSupplierId, Guid? payeeFamilyId, string? payeeText, string? reference,
-        string? notes, Guid createdBy,
+        string? notes, Guid createdBy, TransactionSource source,
         Guid? loanId = null, Guid? settlesEntryId = null, Guid? payrollPostingId = null)
     {
-        Result<FinancialTransaction> created = Base(number, TransactionType.Expense, date, amount, fundId, fundKind, createdBy);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Expense, source, date, amount, fundId, fundKind, createdBy);
         if (created.IsFailure)
         {
             return created;
@@ -178,13 +183,14 @@ internal sealed class FinancialTransaction : Entity, IAuditable
 
     /// <summary>D-FIN-20 / O5: the Draft expense the vendor-receipt event creates. No account yet (the accountant picks
     /// it before submitting); the category may be missing, in which case <see cref="NeedsReview"/> says why (R9).
-    /// <paramref name="amount"/> may be 0 («بلا سعر») - submit refuses it until an amount is set.</summary>
+    /// <paramref name="amount"/> may be 0 («بلا سعر») - submit refuses it until an amount is set.
+    /// <paramref name="forKitchen"/> (its purchase order or its warehouse is the kitchen's) decides the «المصدر».</summary>
     public static Result<FinancialTransaction> NewSystemExpenseDraft(
         string number, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? categoryId, Guid payeeSupplierId,
-        Guid sourceReceiptId, Guid? sourcePurchaseOrderId, string reference, string? notes,
+        Guid sourceReceiptId, Guid? sourcePurchaseOrderId, bool forKitchen, string reference, string? notes,
         string? needsReviewReason)
     {
-        Result<FinancialTransaction> created = Base(number, TransactionType.Expense, date, amount, fundId, fundKind, createdBy: null);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Expense, ReceiptSource(forKitchen), date, amount, fundId, fundKind, createdBy: null);
         if (created.IsFailure)
         {
             return created;
@@ -209,12 +215,13 @@ internal sealed class FinancialTransaction : Entity, IAuditable
 
     /// <summary>PO-6S (G1): the Draft income a confirmed purchase return creates - the vendor owes the association the
     /// returned goods' value. <c>SourceReceiptId</c> is the return document's id (unique, like a receipt's), so the same
-    /// cancel rule finds it. No account yet; <paramref name="amount"/> may be 0 («بلا سعر»).</summary>
+    /// cancel rule finds it. No account yet; <paramref name="amount"/> may be 0 («بلا سعر»). <paramref name="forKitchen"/> as on
+    /// the receipt.</summary>
     public static Result<FinancialTransaction> NewSystemPurchaseReturnDraft(
         string number, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? categoryId, Guid sourceSupplierId,
-        Guid sourceReturnId, Guid? sourcePurchaseOrderId, string reference, string? notes, string? needsReviewReason)
+        Guid sourceReturnId, Guid? sourcePurchaseOrderId, bool forKitchen, string reference, string? notes, string? needsReviewReason)
     {
-        Result<FinancialTransaction> created = Base(number, TransactionType.Income, date, amount, fundId, fundKind, createdBy: null);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Income, ReceiptSource(forKitchen), date, amount, fundId, fundKind, createdBy: null);
         if (created.IsFailure)
         {
             return created;
@@ -254,7 +261,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
             return DomainErrors.ValueOutOfRange;
         }
 
-        Result<FinancialTransaction> created = Base(number, TransactionType.Expense, date, amount, fundId, fundKind, createdBy: null, id: id);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Expense, TransactionSource.Kitchen, date, amount, fundId, fundKind, createdBy: null, id: id);
         if (created.IsFailure)
         {
             return created;
@@ -301,7 +308,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
             return DomainErrors.ValueOutOfRange;
         }
 
-        Result<FinancialTransaction> created = Base(number, type, date, amount, fundId, fundKind, createdBy: null);
+        Result<FinancialTransaction> created = Base(number, type, TransactionSource.Sponsorships, date, amount, fundId, fundKind, createdBy: null);
         if (created.IsFailure)
         {
             return created;
@@ -410,7 +417,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
             return DomainErrors.ValueInvalid;
         }
 
-        Result<FinancialTransaction> created = Base(number, TransactionType.Transfer, date, amount, fundId, fundKind, createdBy);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Transfer, TransactionSource.Manual, date, amount, fundId, fundKind, createdBy);
         if (created.IsFailure)
         {
             return created;
@@ -438,7 +445,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
             return DomainErrors.ValueOutOfRange;
         }
 
-        Result<FinancialTransaction> created = Base(number, TransactionType.Adjustment, date, amount, fundId, fundKind, createdBy);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Adjustment, TransactionSource.Manual, date, amount, fundId, fundKind, createdBy);
         if (created.IsFailure)
         {
             return created;
@@ -457,7 +464,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     }
 
     /// <summary>D-FIN-13: the reversal of an Approved document - created Draft (NOAPP), dated
-    /// <paramref name="date"/> (today, R11), mirroring the original's accounts, amount, category and dimensions. Its
+    /// <paramref name="date"/> (today, R11), mirroring the original's accounts, amount, category, source and dimensions. Its
     /// approval posts the exact opposite ledger rows.</summary>
     public static Result<FinancialTransaction> NewReversal(
         string number, FinancialTransaction original, DateOnly date, string reason, Guid createdBy, DateTime nowUtc)
@@ -472,7 +479,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
             return TransactionErrors.CannotReverseReversal;
         }
 
-        Result<FinancialTransaction> created = Base(number, TransactionType.Reversal, date, original.Amount, original.FundId, original.FundKind, createdBy);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Reversal, original.Source, date, original.Amount, original.FundId, original.FundKind, createdBy);
         if (created.IsFailure)
         {
             return created;
@@ -497,8 +504,10 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         return t.Created(TransactionStatus.Draft, createdBy);
     }
 
+    private static TransactionSource ReceiptSource(bool forKitchen) => forKitchen ? TransactionSource.Kitchen : TransactionSource.Inventory;
+
     private static Result<FinancialTransaction> Base(
-        string number, TransactionType type, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? createdBy,
+        string number, TransactionType type, TransactionSource source, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? createdBy,
         Guid? id = null)
     {
         if (DomainErrors.Blank(number))
@@ -520,6 +529,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         {
             Number = number,
             Type = type,
+            Source = source,
             Date = date,
             Amount = amount,
             FundId = fundId,

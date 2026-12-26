@@ -46,6 +46,15 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(global::Finance.Contracts.FinancePermissions.Transactions.View);
 
+        // association_docs#138: does the fund cover what remains to receive? Read like the order itself; it takes no amount from
+        // the request, or a caller without the figures could find the balance by trying amounts.
+        orders.MapGet("/{id:guid}/fund-check", async (
+            Guid id, IQueryHandler<GetPurchaseOrderFundCheckQuery, PurchaseOrderFundCheck?> handler, CancellationToken ct) =>
+        {
+            Result<PurchaseOrderFundCheck?> result = await handler.HandleAsync(new GetPurchaseOrderFundCheckQuery(id), ct);
+            return result.Match(check => check is null ? Results.NoContent() : Results.Ok(check), r => r.ToProblem());
+        }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, KitchenPermissions.Purchases.Receive, KitchenPermissions.MaterialRequests.Submit, KitchenPermissions.Purchases.Manage);
+
         orders.MapPost("/", async (
             CreatePurchaseOrderCommand command, ICommandHandler<CreatePurchaseOrderCommand, Guid> handler, CancellationToken ct) =>
         {

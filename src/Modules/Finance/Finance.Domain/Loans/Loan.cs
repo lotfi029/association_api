@@ -11,8 +11,8 @@ namespace Finance.Domain.Loans;
 /// Money: the borrower receives <see cref="Amount"/> (the payout Expense) and repays <see cref="NetDue"/>; the
 /// <see cref="DiscountAmount"/> is a grant of the loan fund, never collected and never written off (D-R2-1).
 /// <see cref="CollectedAmount"/> is maintained only by a collection's approval and reversal (the sum of the live
-/// <see cref="LoanAllocation"/> rows - <c>fin_loan_check.sql</c>); <see cref="WrittenOffAmount"/> only by an approved E5
-/// write-off entry. Database CHECKs keep <c>CollectedAmount + WrittenOffAmount ≤ NetDue</c>.
+/// <see cref="LoanAllocation"/> rows - <c>fin_loan_check.sql</c>); <see cref="WrittenOffAmount"/> only by a
+/// <see cref="LoanWriteOff"/> and its reversal. Database CHECKs keep <c>CollectedAmount + WrittenOffAmount ≤ NetDue</c>.
 /// </para>
 /// <para>Only the lifecycle <see cref="Status"/> is stored; the sheet columns and statuses are computed on read by
 /// <see cref="LoanMath"/> (D-R2-11).</para>
@@ -327,7 +327,7 @@ internal sealed class Loan : Entity, IAuditable
         return Result.Success();
     }
 
-    /// <summary>An approved E5 write-off entry: the remaining balance is forgiven (D-R2-3).</summary>
+    /// <summary>A write-off: the remaining balance is forgiven (D-R2-3).</summary>
     public Result WriteOff(decimal amount)
     {
         if (Status != LoanStatus.Active || amount <= 0 || amount != Remaining)
@@ -341,7 +341,7 @@ internal sealed class Loan : Entity, IAuditable
         return Result.Success();
     }
 
-    /// <summary>The write-off entry was reversed: Active again (or Paid when nothing remains).</summary>
+    /// <summary>The write-off was reversed: Active again (or Paid when nothing remains).</summary>
     public Result UndoWriteOff()
     {
         if (Status != LoanStatus.WrittenOff)

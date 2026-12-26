@@ -46,7 +46,7 @@ internal static class EntryLock
 /// <item>E4 Opening: Opening → WeOwe / OwedToUs / Assets / Loans, or WeOwe → Opening, dated on or before
 /// <c>Finance.Entries.OpeningBalancesUntil</c>;</item>
 /// <item>E5 Forgive: an approved OwedToUs entry (its party, its fund, enough still open) → «إعفاءات وديون معدومة»; a loan's
-/// write-off is created by the loan route only;</item>
+/// write-off is not an entry any more (association_docs#140), one that waits from before is only posted or cancelled;</item>
 /// <item>E6 Free: any two places but the same place with the same category; E7 is payroll's only.</item>
 /// </list>
 /// A category on an ExpenseType / IncomeType place must be active, of that direction and fit the fund, and never reserved

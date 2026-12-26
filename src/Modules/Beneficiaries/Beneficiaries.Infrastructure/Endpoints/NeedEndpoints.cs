@@ -129,6 +129,14 @@ internal sealed class NeedEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequireAnyPermission(BeneficiariesPermissions.Beneficiaries.View, BeneficiariesPermissions.Needs.ViewMoney);
 
+        // association_docs#138: does the fund cover the need's amount? Read like the need itself; it takes no amount from the
+        // request, or a caller without the figures could find the balance by trying amounts.
+        needs.MapGet("/{id:guid}/fund-check", async (Guid id, IQueryHandler<GetNeedFundCheckQuery, RecordFundCheck?> handler, CancellationToken ct) =>
+        {
+            Result<RecordFundCheck?> result = await handler.HandleAsync(new GetNeedFundCheckQuery(id), ct);
+            return result.Match(check => check is null ? Results.NoContent() : Results.Ok(check), r => r.ToProblem());
+        }).RequireAnyPermission(BeneficiariesPermissions.Beneficiaries.View, BeneficiariesPermissions.Needs.ViewMoney);
+
         needs.MapPut("/{id:guid}", async (Guid id, NeedInput request, ICommandHandler<UpdateNeedCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new UpdateNeedCommand(id, request), ct);

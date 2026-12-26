@@ -45,7 +45,16 @@ const EMPLOYEE_NAME_AR = {
   nwfaidread: 'قارئ المساعدات', nwfaidstore: 'أمين مخزن المساعدات', nwfaidnone: 'بلا أسر', nwflendread: 'قارئ العهد', spnaidstore: 'أمين مخزن الكفالات', spnaidsps: 'قارئ الكفالات',
   fama6view: 'عارض الكفالات',
   op80forced: 'مطالب بتغيير كلمة المرور',
+  fmo1sps: 'قارئ مال الأسر',
   op120first: 'صاحب المسودات الأول', op120second: 'صاحب المسودات الثاني', op120scoped: 'محاسب صندوق المسودات',
+  lwo1ask: 'طالب الإعفاء',
+  lpd1post: 'مرحل الحركات',
+  acw1scoped: 'مدير صندوق واحد',
+  fbl1scoped: 'مدير رصيد صندوق واحد',
+  fdp1scoped: 'مدير مستندات صندوق واحد',
+  sum1scoped: 'مدير ملخص صندوق واحد', sum1reader: 'قارئ التقارير بلا قروض', sum1none: 'بلا صلاحيات الملخص',
+  fck1scoped: 'مدير صندوق آخر', fck1kitchen: 'مستلم مشتريات المطبخ', fck1sponsor: 'مسؤول كفالات الصندوق', fck1clerk: 'كاتب صرف بلا ترحيل',
+  rvp1half: 'عاكس بلا صلاحية ترحيل',
 };
 
 /** A fresh employee; `departmentId` defaults to any active department. Returns { id, userName, email }. */

@@ -4,7 +4,7 @@
 //   node scripts/kproof/kv2/run.mjs rvw
 // The race (the kitchen appends to a draft PO that someone starts before Inventory adds the lines) is made deterministic with a
 // psql session that holds the PO row (the inbox handler locks it first) and starts the PO before it lets go.
-import { spawn } from 'node:child_process';
+import { psqlSpawn } from '../../lib/psql.mjs';
 import { suite } from '../proofs/lib.mjs';
 import { addDays, api, eq, ok, sql1 } from './kv2lib.mjs';
 import { pnkWorld } from './pnk.mjs';
@@ -21,7 +21,7 @@ const DB = process.env.AMS_KPROOF_DB ?? 'ams_modular';
 function holdAndStart(poId, ms) {
   const q = `begin; select "Id" from inv."PurchaseOrders" where "Id"='${poId}' for update; select pg_sleep(${ms / 1000});
     update inv."PurchaseOrders" set "Status"=2 where "Id"='${poId}'; commit;`;
-  const p = spawn('psql', ['-h', 'localhost', '-p', '5544', '-U', 'postgres', '-d', DB, '-v', 'ON_ERROR_STOP=1', '-c', q], { env: process.env, stdio: 'ignore' });
+  const p = psqlSpawn(['-U', 'postgres', '-d', DB, '-v', 'ON_ERROR_STOP=1', '-c', q], { stdio: 'ignore' });
   return new Promise((resolve, reject) => p.on('exit', (c) => (c === 0 ? resolve() : reject(new Error(`psql exit ${c}`)))));
 }
 

@@ -11,7 +11,6 @@ using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Options;
 using SharedKernel;
@@ -19,8 +18,8 @@ using SharedKernel;
 namespace Finance.Infrastructure.Endpoints;
 
 /// <summary>Rev. 2 L5: simple entries under <c>/api/finance/entries</c>. Reads need <c>Finance.Entries.View</c>; writing
-/// a draft <c>Entries.Create</c> or <c>Entries.Free</c> (the handler requires Free for E5/E6, 403); «ترحيل» (submit) posts a draft in one step (NOAPP); a loan's write-off is posted by
-/// <c>Loans.Manage</c>. The loan write-off request (<c>Finance.Loans.WriteOff</c>) is <c>POST /api/finance/loans/{id}/write-off</c>.</summary>
+/// a draft <c>Entries.Create</c> or <c>Entries.Free</c> (the handler requires Free for E5/E6, 403); «ترحيل» (submit) posts a draft in one step (NOAPP); a loan's write-off entry from
+/// before association_docs#140 is posted by <c>Loans.Manage</c>. A loan is written off on the loan: <c>POST /api/finance/loans/{id}/write-off</c>.</summary>
 internal sealed class EntryEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
@@ -92,28 +91,6 @@ internal sealed class EntryEndpoints : IEndpoint
             Result<EntryAttachmentFile> result = await handler.HandleAsync(new GetEntryAttachmentQuery(id), ct);
             return result.Match(f => Results.File(f.FullPath, f.ContentType, f.FileName), r => r.ToProblem());
         }).RequirePermission(FinancePermissions.Entries.View);
-
-        // §3.3: the loan write-off request - a reason and an optional attachment (multipart form).
-        app.MapPost("/api/finance/loans/{id:guid}/write-off", async (
-                Guid id, [FromForm] string reason, IFormFile? file, IOptions<FileStorageOptions> fileOptions,
-                ICommandHandler<RequestLoanWriteOffCommand, Guid> handler, CancellationToken ct) =>
-            {
-                byte[]? content = null;
-                if (file is not null)
-                {
-                    content = await BoundedStreamReader.ReadAsync(file.OpenReadStream(), fileOptions.Value.MaxUploadBytes, ct);
-                    if (content is null)
-                    {
-                        return Result.Failure(TransactionErrors.AttachmentTooLarge).ToProblem();
-                    }
-                }
-
-                return (await handler.HandleAsync(new RequestLoanWriteOffCommand(id, reason, content, file?.FileName), ct))
-                    .Match(eid => Results.Created($"/api/finance/entries/{eid}", new { id = eid }), r => r.ToProblem());
-            })
-            .WithTags("Finance.Loans")
-            .RequirePermission(FinancePermissions.Loans.WriteOff)
-            .DisableAntiforgery();
     }
 
     private sealed record ReasonRequest(string Reason);

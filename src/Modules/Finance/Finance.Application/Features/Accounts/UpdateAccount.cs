@@ -46,8 +46,9 @@ internal sealed class UpdateAccountHandler(
     {
         // RV5 (FIN-F2/F5): the account row first (FOR UPDATE), read after - so the "is it referenced / moved /
         // reconciled" checks below and the change itself are serialised with approvals and postings on this account
-        // (they lock it the same way). An out-of-scope id is locked for nothing and still answers 404.
-        await MoneyLedgerEngine.LockAccountsAsync(db, [command.Id], ct);
+        // (they lock the same row) and with documents being saved on it. An out-of-scope id is locked for nothing and still
+        // answers 404.
+        await MoneyLedgerEngine.LockAccountForEditAsync(db, command.Id, ct);
         FinancialAccount? account = await db.FinancialAccounts.ApplyFundScope(fundContext).FirstOrDefaultAsync(a => a.Id == command.Id, ct);
         if (account is null)
         {
@@ -110,6 +111,12 @@ internal sealed class UpdateAccountHandler(
             return Result.Failure(FinanceErrors.OpeningBalanceLocked);
         }
 
+        // A stopped fund is at zero and may still have active accounts (SetFundActive): no opening money is posted into it.
+        if (delta != 0 && !await db.Funds.AnyAsync(f => f.Id == account.FundId && f.IsActive, ct))
+        {
+            return Result.Failure(FinanceErrors.FundInactive);
+        }
+
         // RV5 (FIN-F2): an opening-balance or opening-date change posts into the account's opening period - refused once
         // any reconciliation of the account is approved (D-FIN-18: an approved reconciliation stays true). Before, a
         // count approved with no adjustment left hasMovements false, and the edit silently rewrote the counted period.
@@ -142,7 +149,7 @@ internal sealed class UpdateAccountHandler(
         if (delta != 0)
         {
             Result posted = await MoneyLedgerEngine.PostAsync(
-                db, [new Posting(account.Id, delta, LedgerEntryType.Opening, null, command.OpeningDate, null)],
+                db, [new Posting(account.Id, account.FundId, delta, LedgerEntryType.Opening, null, command.OpeningDate, null)],
                 Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, ct);
             if (posted.IsFailure)
             {

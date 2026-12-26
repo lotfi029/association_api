@@ -38,6 +38,7 @@ internal sealed class BeneficiariesModule : IModule
         services.AddScoped<IFamilyRestructureBlockerProbe, Spn.SpnRestructureBlockerProbe>();
         services.AddScoped<IFamilySponsorshipReader, Spn.SpnFamilySponsorshipReader>();
         services.AddScoped<ISponsorPocketDirectory, Spn.SpnSponsorPocketDirectory>(); // PTY phase 4: pocket moves
+        services.AddScoped<ISponsorOrderLineDirectory, Spn.SpnOrderLineDirectory>(); // a family's money in Finance: the health rule
         services.AddScoped<Suppliers.Contracts.ISupplierUsageProbe, Spn.SpnSupplierUsageProbe>();
         services.AddScoped<Attachments.AttachmentUploadState>(); // BS-A8 (L-A)
         services.AddScoped<IGlobalSearchSource, Discovery.FamilySearchSource>(); // DA-2 (association_web design v2)

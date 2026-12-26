@@ -6,6 +6,7 @@ using BuildingBlocks.Validation;
 using Finance.Application.Features.Accounts;
 using Finance.Contracts;
 using Finance.Contracts.Reports;
+using Finance.Domain.Accounts;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using Finance.Domain.Funds;
@@ -13,6 +14,7 @@ using Finance.Domain.Transactions;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Endpoints;
+using Finance.Infrastructure.Ledger;
 using FluentValidation;
 using Hr.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -84,7 +86,7 @@ internal sealed class GetKitchenReportHandler(
         var drafts = await docs.Where(t => t.IsSystemGenerated && (t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval))
             .GroupBy(_ => 1).Select(g => new { Count = g.Count(), Amount = g.Sum(t => t.Amount) }).FirstOrDefaultAsync(ct);
         int review = await docs.CountAsync(t => t.NeedsReview && t.Status != TransactionStatus.Rejected && t.Status != TransactionStatus.Cancelled, ct);
-        decimal balance = await ledger.Where(e => e.Date <= query.To).SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
+        decimal balance = (await FundBalances.TotalsAsync(ledger.Where(e => e.Date <= query.To), ct)).GetValueOrDefault(fund.Id);
 
         Dictionary<Guid, string> categories = await LedgerMath.CategoryNamesAsync(db, ct);
 
@@ -107,6 +109,7 @@ internal sealed class GetRegisterValidator : AbstractValidator<GetRegisterQuery>
     {
         RuleFor(q => q.Type).Must(t => t is null || EnumInput.TryParseDefined(t, out TransactionType _)).WithMessage("نوع الحركة غير معروف.");
         RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out TransactionStatus _)).WithMessage("حالة الحركة غير معروفة.");
+        RuleFor(q => q.Source).Must(s => s is null || EnumInput.TryParseDefined(s, out TransactionSource _)).WithMessage("مصدر الحركة غير معروف.");
         RuleFor(q => q).Must(q => q.From is null || q.To is null || q.From <= q.To).WithName("To").WithMessage("تاريخ النهاية يجب ألا يسبق تاريخ البداية.");
         RuleFor(q => q.Page).InclusiveBetween(1, 100_000).WithMessage("رقم الصفحة غير صالح.");
         RuleFor(q => q).Must(q => q.PageSize >= 1 && q.PageSize <= (q.Export ? 5000 : 200))
@@ -125,9 +128,10 @@ internal sealed class GetRegisterHandler(FinanceDbContext db, IFundContext fundC
     {
         TransactionType? type = query.Type is not null && EnumInput.TryParseDefined(query.Type, out TransactionType tt) ? tt : null;
         TransactionStatus? status = query.Status is not null && EnumInput.TryParseDefined(query.Status, out TransactionStatus ts) ? ts : null;
+        TransactionSource? source = query.Source is not null && EnumInput.TryParseDefined(query.Source, out TransactionSource ms) ? ms : null;
         IQueryable<FinancialTransaction> docs = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
             .Where(t => (query.From == null || t.Date >= query.From) && (query.To == null || t.Date <= query.To))
-            .Where(t => (type == null || t.Type == type) && (status == null || t.Status == status))
+            .Where(t => (type == null || t.Type == type) && (status == null || t.Status == status) && (source == null || t.Source == source))
             .Where(t => query.FundId == null || t.FundId == query.FundId || t.ToFundId == query.FundId)
             .Where(t => query.AccountId == null || t.AccountId == query.AccountId || t.FromAccountId == query.AccountId || t.ToAccountId == query.AccountId)
             .Where(t => query.CategoryId == null || t.CategoryId == query.CategoryId);
@@ -177,7 +181,8 @@ internal sealed class GetRegisterHandler(FinanceDbContext db, IFundContext fundC
             [.. page.Select(x => new RegisterRow(
                 x.t.Id, x.t.Number, x.t.Type.ToString(), x.t.Status.ToString(), x.t.Date, x.t.Amount, x.Fund ?? string.Empty, x.Account, x.Category,
                 x.t.IsSystemGenerated, x.t.NeedsReview, Name(x.t.CreatedBy), x.t.CreatedAtUtc, Name(x.t.SubmittedBy), x.t.SubmittedAtUtc,
-                Name(x.t.ApprovedBy), x.t.ApprovedAtUtc, Name(x.t.RejectedBy), x.t.RejectedAtUtc, Name(x.t.CancelledBy), x.t.CancelledAtUtc))],
+                Name(x.t.ApprovedBy), x.t.ApprovedAtUtc, Name(x.t.RejectedBy), x.t.RejectedAtUtc, Name(x.t.CancelledBy), x.t.CancelledAtUtc,
+                x.t.Source.ToString()))],
             total, query.Page, query.PageSize));
     }
 
@@ -186,7 +191,7 @@ internal sealed class GetRegisterHandler(FinanceDbContext db, IFundContext fundC
         where TEnum : struct, Enum => FinanceEnumLabels.Ar<TEnum>(value.ToString())!;
 }
 
-/// <summary>Finance.Dashboard.View - plan §5: balances per fund (cash vs bank, the live <c>Balance</c>), pending approvals,
+/// <summary>Finance.Dashboard.View - plan §5: balances per fund (cash vs bank, <see cref="FundBalances"/>), pending approvals,
 /// system drafts still awaiting an account, documents needing
 /// review, and active accounts not reconciled for more than 30 days (last approved as-of date, else the opening date).</summary>
 internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider)
@@ -195,33 +200,16 @@ internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundConte
     public async Task<Result<FinanceDashboard>> HandleAsync(GetFinanceDashboardQuery query, CancellationToken ct = default)
     {
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        var accounts = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
-            .Select(a => new
-            {
-                a.Id,
-                a.Number,
-                a.NameAr,
-                a.Type,
-                a.IsActive,
-                a.FundId,
-                a.Balance,
-                a.OpeningDate,
-            })
-            .OrderBy(a => a.Type).ThenBy(a => a.Number)
-            .ToListAsync(ct);
+        List<FundAccountPart> parts = await FundBalances.PartsAsync(
+            db, db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext), db.FinancialAccounts.ApplyFundScope(fundContext), ct);
+        List<FundBalance> byFund = await LedgerMath.ByFundAsync(db, parts, ct);
+
+        // The accounts that belong to a fund in scope, once each: the part of its own fund is always there. An account that only
+        // holds money of a fund in scope is not this caller's to reconcile.
+        List<FinancialAccount> accounts = [.. parts.Where(p => p.FundId == p.Account.FundId).Select(p => p.Account)];
         // FRD-A3: the one «last reconciled» rule, shared with the accounts list and window.
-        Dictionary<Guid, DateOnly> reconciled = await AccountFigures.LastReconciledAsync(db, fundContext, [.. accounts.Select(a => a.Id)], ct);
+        Dictionary<Guid, DateOnly> reconciled = await AccountFigures.LastReconciledAsync(db, [.. accounts.Select(a => a.Id)], ct);
         DateOnly? LastReconciled(Guid id) => reconciled.TryGetValue(id, out DateOnly asOf) ? asOf : null;
-        Guid[] fundIds = [.. accounts.Select(a => a.FundId).Distinct()];
-        List<Fund> funds = await db.Funds.AsNoTracking().Where(f => fundIds.Contains(f.Id)).OrderBy(f => f.Kind).ThenBy(f => f.Code).ToListAsync(ct);
-        List<FundBalance> byFund = [.. funds.Select(f =>
-        {
-            var own = accounts.Where(a => a.FundId == f.Id).ToList();
-            decimal cash = own.Where(a => a.Type == AccountType.Cash).Sum(a => a.Balance);
-            decimal bank = own.Where(a => a.Type == AccountType.Bank).Sum(a => a.Balance);
-            return new FundBalance(f.Id, f.NameAr, f.Kind.ToString(), cash, bank, cash + bank,
-                [.. own.Select(a => new AccountBalance(a.Id, a.Number, a.NameAr, a.Type.ToString(), a.IsActive, a.Balance))]);
-        })];
 
         IQueryable<FinancialTransaction> docs = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext);
         var counts = await docs

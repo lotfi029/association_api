@@ -92,7 +92,7 @@ internal sealed class CreateIncomeHandler(
         Result<FinancialTransaction> incomeResult = FinancialTransaction.NewIncome(
             number, command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, categoryId, method,
             sourceSupplier, sourceText, command.Reference, command.Notes,
-            Guid.Parse(currentUser.UserId!), settlesEntryId: target?.EntryId).AddTo(db.FinancialTransactions);
+            Guid.Parse(currentUser.UserId!), TransactionSource.Manual, settlesEntryId: target?.EntryId).AddTo(db.FinancialTransactions);
         if (incomeResult.IsFailure)
         {
             return incomeResult.Error;
@@ -187,7 +187,7 @@ internal sealed class CreateExpenseHandler(
         Result<FinancialTransaction> expenseResult = FinancialTransaction.NewExpense(
             number, command.Date, command.Amount, command.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, categoryId, method,
             payeeSupplier, payeeBeneficiary, payeeText, command.Reference, command.Notes,
-            Guid.Parse(currentUser.UserId!),
+            Guid.Parse(currentUser.UserId!), TransactionSource.Manual,
             settlesEntryId: target?.EntryId).AddTo(db.FinancialTransactions);
         if (expenseResult.IsFailure)
         {

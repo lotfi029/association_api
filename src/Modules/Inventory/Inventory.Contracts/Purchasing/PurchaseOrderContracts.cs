@@ -58,8 +58,9 @@ public sealed record ClosePurchaseOrderShortCommand(Guid Id, string? Reason) : I
 /// <summary>PO-6S (G2/G3): the order's money - <see cref="Estimated"/> = Σ ordered × estimate, <see cref="RemainingEstimated"/>
 /// = what is still to arrive × estimate (null figures = no estimate), <see cref="ReceivedValue"/> / <see cref="ReturnedValue"/>
 /// from the submitted receipts and their returns, the Finance documents made from it, and the paying fund's balance.
-/// <see cref="ExceedsBalance"/> = the remaining estimate is above the fund's balance net of its waiting expenses (a warning only).
-/// Read with <c>Finance.Transactions.View</c>.</summary>
+/// <see cref="FundPendingExpenses"/> = the money that already waits to leave the fund (Finance's <c>FundCheck.Waiting</c>).
+/// <see cref="ExceedsBalance"/> = the remaining estimate is above the fund's balance net of that (a warning only).
+/// Read with <c>Finance.Transactions.View</c>; the fund's two figures are null for a caller whose funds don't include it.</summary>
 public sealed record PurchaseOrderMoney(
     Guid PurchaseOrderId, decimal? Estimated, decimal? RemainingEstimated, int UnpricedLines, decimal ReceivedValue, decimal ReturnedValue,
     Guid? FundId, string? FundNameAr, decimal? FundBalance, decimal? FundPendingExpenses, bool ExceedsBalance,
@@ -69,3 +70,13 @@ public sealed record PurchaseOrderMoneyDocumentItem(
     Guid Id, string Number, string Type, string Status, decimal Amount, bool NeedsReview, bool Reversed, Guid? SourceReceiptId, DateOnly Date);
 
 public sealed record GetPurchaseOrderMoneyQuery(Guid Id) : IQuery<PurchaseOrderMoney>;
+
+/// <summary>association_docs#138: does the order's fund cover what remains to receive? A warning only. <see cref="Amount"/> is the
+/// order's own remaining estimate, null for a caller who may not see the order's money. <see cref="Balance"/>, <see cref="Waiting"/>
+/// and <see cref="Missing"/> are Finance's: null (never 0) for a caller who may not see the fund's money, who gets only
+/// <see cref="Enough"/>.</summary>
+public sealed record PurchaseOrderFundCheck(
+    Guid FundId, string FundNameAr, bool IsActive, decimal? Amount, decimal? Balance, decimal? Waiting, decimal? Missing, bool Enough);
+
+/// <summary><c>GET /api/inventory/purchase-orders/{id}/fund-check</c>: null (204) without a fund, a price or anything left to receive.</summary>
+public sealed record GetPurchaseOrderFundCheckQuery(Guid Id) : IQuery<PurchaseOrderFundCheck?>;

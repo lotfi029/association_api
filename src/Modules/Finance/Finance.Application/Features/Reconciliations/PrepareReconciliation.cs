@@ -87,16 +87,17 @@ internal sealed class CreateReconciliationHandler(FinanceDbContext db, IFundCont
             return Result.Failure<Guid>(ReconciliationErrors.AsOfInFuture);
         }
 
-        DateOnly? last = await db.Reconciliations.ApplyFundScope(fundContext)
-            .Where(r => r.AccountId == account.Id && r.Status == ReconciliationStatus.Approved)
+        // The account is in scope; its checks are read whole, whatever fund they were made under.
+        DateOnly? last = await WholeAccount.Reconciliations(db, [account.Id])
+            .Where(r => r.Status == ReconciliationStatus.Approved)
             .MaxAsync(r => (DateOnly?)r.AsOfDate, ct);
         if (last is DateOnly lastDate && command.AsOfDate <= lastDate)
         {
             return Result.Failure<Guid>(ReconciliationErrors.BeforeLastReconciled);
         }
 
-        if (await db.Reconciliations.ApplyFundScope(fundContext).AnyAsync(r => r.AccountId == account.Id
-                && (r.Status == ReconciliationStatus.Draft || r.Status == ReconciliationStatus.PendingApproval), ct))
+        if (await WholeAccount.Reconciliations(db, [account.Id])
+                .AnyAsync(r => r.Status == ReconciliationStatus.Draft || r.Status == ReconciliationStatus.PendingApproval, ct))
         {
             return Result.Failure<Guid>(ReconciliationErrors.OpenExists);
         }
@@ -229,14 +230,14 @@ internal sealed class SetClearedItemsHandler(FinanceDbContext db, IFundContext f
         }
 
         Guid[] ids = [.. command.LedgerEntryIds.Distinct()];
-        int candidates = await db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext)
-            .CountAsync(e => ids.Contains(e.Id) && e.AccountId == r!.AccountId && e.Date <= r.AsOfDate && e.EntryType != LedgerEntryType.Opening, ct);
+        int candidates = await WholeAccount.Ledger(db, r!.AccountId)
+            .CountAsync(e => ids.Contains(e.Id) && e.Date <= r.AsOfDate && e.EntryType != LedgerEntryType.Opening, ct);
         if (candidates != ids.Length)
         {
             return Result.Failure(ReconciliationErrors.ItemNotCandidate);
         }
 
-        if (await ReconciliationSnapshot.ClearedElsewhere(db, r!.Id).AnyAsync(id => ids.Contains(id), ct))
+        if (await ReconciliationSnapshot.ClearedElsewhere(db, r.Id).AnyAsync(id => ids.Contains(id), ct))
         {
             return Result.Failure(ReconciliationErrors.ItemAlreadyCleared);
         }

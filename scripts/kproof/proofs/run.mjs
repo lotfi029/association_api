@@ -57,6 +57,8 @@ import spn6 from './spn6.mjs';
 import spn7 from './spn7.mjs';
 import pty from './pty.mjs';
 import rap from './rap.mjs';
+import lwo1 from './lwo1.mjs';
+import lpd1 from './lpd1.mjs';
 import frd from './frd.mjs';
 import nwf from './nwf.mjs';
 import op71 from './op71.mjs';
@@ -64,6 +66,17 @@ import op80 from './op80.mjs';
 import op120 from './op120.mjs';
 import op122 from './op122.mjs';
 import rr from './rr.mjs';
+import pfd1 from './pfd1.mjs';
+import acw1 from './acw1.mjs';
+import fbl1 from './fbl1.mjs';
+import fdp1 from './fdp1.mjs';
+import sum1 from './sum1.mjs';
+import fck1 from './fck1.mjs';
+import src1 from './src1.mjs';
+import reg1 from './reg1.mjs';
+import rvp1 from './rvp1.mjs';
+import cat1 from './cat1.mjs';
+import fmo1 from './fmo1.mjs';
 import { refreshTokens } from './rvlib.mjs';
 
 // KV2-K0 (E5): runners whose PURPOSE is a kitchen feature KV2 removes. They called the old production-plan / production-order
@@ -97,7 +110,7 @@ export const RETIRED = {
   kxf6: 'extras follow-ups on orders: /api/kitchen/extras/*',
 };
 
-const RUNNERS = { fin1, fin2, fin3, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin15, wa, csv1, rv1, rv2, rv3, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5, spn6, spn7, pty, rap, frd, nwf, op71, op80, op120, op122, rr };
+const RUNNERS = { fin1, fin2, fin3, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin15, wa, csv1, rv1, rv2, rv3, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5, spn6, spn7, pty, rap, lwo1, lpd1, frd, nwf, op71, op80, op120, op122, rr, pfd1, acw1, fbl1, fdp1, sum1, fck1, src1, reg1, rvp1, cat1, fmo1 };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (RETIRED[n]) throw new Error(`runner ${n} is retired (KV2): ${RETIRED[n]}`);

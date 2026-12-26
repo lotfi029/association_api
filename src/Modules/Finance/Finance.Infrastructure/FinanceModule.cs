@@ -36,6 +36,7 @@ internal sealed class FinanceModule : IModule
         services.AddScoped<global::Finance.Contracts.Funds.IExpenseCategoryDirectory, ExpenseCategoryDirectory>(); // NWF
         services.AddScoped<global::Finance.Contracts.Parties.IPartyBalanceReader, Parties.PartyBalanceReader>(); // PTY phase 2
         services.AddScoped<global::Finance.Contracts.Funds.IPurchaseOrderMoneyReader, PurchaseOrderMoneyReader>(); // PO-6S
+        services.AddScoped<global::Finance.Contracts.Funds.IFundCheckReader, FundCheckReader>(); // association_docs#138
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyUsageProbe, Beneficiaries.FinanceFamilyUsageProbe>(); // BS-A4
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyAidReader, Beneficiaries.FinanceFamilyAidReader>();
         services.AddScoped<global::Beneficiaries.Contracts.Needs.INeedUsageProbe, Beneficiaries.FinanceNeedUsageProbe>(); // NWF N3
@@ -70,6 +71,9 @@ internal sealed class FinanceModule : IModule
         await LoanFundAccountSeeder.SeedAsync(db, clock, loggers?.CreateLogger(typeof(LoanFundAccountSeeder).FullName!) ?? NullLogger.Instance, ct);
         ILogger logger = services.GetService<ILoggerFactory>()?.CreateLogger(typeof(LoanRepackSeeder).FullName!) ?? NullLogger.Instance;
         await LoanRepackSeeder.SeedAsync(db, services.GetService<TimeProvider>() ?? TimeProvider.System, logger, ct);
+        await LoanWriteOffCopy.RunAsync(db, loggers?.CreateLogger(typeof(LoanWriteOffCopy).FullName!) ?? NullLogger.Instance, ct);
+        await TransactionFamilyFill.RunAsync(db, loggers?.CreateLogger(typeof(TransactionFamilyFill).FullName!) ?? NullLogger.Instance, ct);
         await PartyAccountsSeeder.SeedAsync(db, clock, loggers?.CreateLogger(typeof(PartyAccountsSeeder).FullName!) ?? NullLogger.Instance, ct);
+        await TransactionSourceFill.RunAsync(db, loggers?.CreateLogger(typeof(TransactionSourceFill).FullName!) ?? NullLogger.Instance, ct);
     }
 }

@@ -1,6 +1,8 @@
 using Beneficiaries.Contracts;
+using Beneficiaries.Contracts.Needs;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using Finance.Application.Features.Families;
 using Finance.Application.Features.Parties;
 using Finance.Contracts;
 using Finance.Contracts.Parties;
@@ -80,42 +82,32 @@ internal sealed class GetFamilyReceivedReportValidator : AbstractValidator<GetFa
 }
 
 /// <summary>
-/// «ما صُرف للأسر»: per family, what it received in the period (default this month to today) - its posted Received rows, less
-/// the reversals of them (a family Reversal row whose reversed document is not a loan document) - grouped by the sponsorship
-/// and the payer of each document: the non-family party rows of the same document (one sponsor, the association, or Mixed).
+/// «ما صُرف للأسر»: per family, what it received in the period (default this month to today), from the read its page uses
+/// (<see cref="FamilyPaymentReader"/>), so both give the same total: posted documents dated in the period, without loans and
+/// without a reversed document, whenever it was reversed. Grouped by the sponsorship and the payer of each document: its
+/// non-family party lines (one sponsor, the association, or Mixed); a document with none is the association's.
 /// </summary>
 internal sealed class GetFamilyReceivedReportHandler(
     FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IFamilyDirectory families,
-    ISponsorPocketDirectory sponsorships) : IQueryHandler<GetFamilyReceivedReportQuery, FamilyReceivedReport>
+    ISponsorPocketDirectory sponsorships, INeedDirectory needs, ISponsorOrderLineDirectory orderLines, ICurrentUser currentUser)
+    : IQueryHandler<GetFamilyReceivedReportQuery, FamilyReceivedReport>
 {
     public async Task<Result<FamilyReceivedReport>> HandleAsync(GetFamilyReceivedReportQuery query, CancellationToken ct = default)
     {
         DateOnly to = query.To ?? OrganizationCalendar.Today(timeProvider);
         DateOnly from = query.From ?? new DateOnly(to.Year, to.Month, 1);
 
-        var received = await db.PartyLedger.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(e => e.Date >= from && e.Date <= to && e.TransactionId != null
-                && (e.Kind == PartyLedgerKind.Received || e.Kind == PartyLedgerKind.Reversal))
-            .Join(db.PartyAccounts.AsNoTracking().Where(a => a.PartyType == PartyType.Family && (query.FamilyId == null || a.PartyId == query.FamilyId)),
-                e => e.PartyAccountId, a => a.Id, (e, a) => new { e.TransactionId, e.Kind, e.Direction, e.Amount, FamilyId = a.PartyId!.Value })
-            .Join(db.FinancialTransactions.AsNoTracking(), x => x.TransactionId, d => d.Id, (x, d) => new { x, d.ReversesTransactionId })
-            .ToListAsync(ct);
-
-        // A family Reversal row counts only when the document it reverses is not a loan document (loan rows are Loan/LoanRepaid).
-        Guid[] reversed = [.. received.Where(r => r.x.Kind == PartyLedgerKind.Reversal).Select(r => r.ReversesTransactionId).OfType<Guid>().Distinct()];
-        HashSet<Guid> loanDocs = reversed.Length == 0 ? []
-            : [.. await db.FinancialTransactions.AsNoTracking().Where(d => reversed.Contains(d.Id) && d.LoanId != null).Select(d => d.Id).ToListAsync(ct)];
-        var rows = received
-            .Where(r => r.x.Kind == PartyLedgerKind.Received || r.ReversesTransactionId is Guid o && !loanDocs.Contains(o))
-            .Select(r => new { TransactionId = r.x.TransactionId!.Value, r.x.FamilyId, Signed = r.x.Direction == PartyDirection.In ? r.x.Amount : -r.x.Amount })
-            .ToList();
+        // Finance.Reports.View gates the route and shows amounts, so the read is always fund-scoped.
+        IReadOnlyList<Guid>? household = query.FamilyId is Guid family ? await families.GetHouseholdIdsAsync(family, ct) : null;
+        List<FamilyPaymentRow> rows = [.. (await new FamilyPaymentReader(db, families, needs, orderLines, currentUser)
+                .ReadAsync(PartyMoneyView.FundScopedWithAmounts(fundContext), household, from, to, countedOnly: true, ct))
+            .Where(r => !r.IsLoan)];
 
         Guid[] txIds = [.. rows.Select(r => r.TransactionId).Distinct()];
         var payers = txIds.Length == 0 ? []
-            : await db.PartyLedger.AsNoTracking().ApplyFundScope(fundContext)
-                .Where(e => e.TransactionId != null && txIds.Contains(e.TransactionId.Value))
-                .Join(db.PartyAccounts.AsNoTracking().Where(a => a.PartyType != PartyType.Family), e => e.PartyAccountId, a => a.Id,
-                    (e, a) => new { TransactionId = e.TransactionId!.Value, a.PartyType, a.PartyId, e.SponsorshipId })
+            : await db.TransactionPartyLines.AsNoTracking()
+                .Where(l => txIds.Contains(l.TransactionId) && l.PartyType != PartyType.Family)
+                .Select(l => new { l.TransactionId, l.PartyType, l.PartyId, l.SponsorshipId })
                 .Distinct()
                 .ToListAsync(ct);
 
@@ -143,13 +135,12 @@ internal sealed class GetFamilyReceivedReportHandler(
         }
 
         List<FamilyReceivedLine> lines = [.. rows
-            .Select(r => (r.FamilyId, Payer: Payer(r.TransactionId), r.Signed))
+            .Select(r => (r.FamilyId, Payer: Payer(r.TransactionId), r.Amount))
             .GroupBy(x => (x.FamilyId, x.Payer))
             .Select(g => new FamilyReceivedLine(
                 g.Key.FamilyId, familyNumbers.GetValueOrDefault(g.Key.FamilyId) ?? string.Empty, PartyNames.Of(names, PartyType.Family, g.Key.FamilyId),
                 g.Key.Payer.Sponsorship, g.Key.Payer.Sponsorship is Guid s ? numbers.GetValueOrDefault(s) : null,
-                g.Key.Payer.PayerType, g.Key.Payer.PayerNameAr, g.Sum(x => x.Signed)))
-            .Where(l => l.Amount != 0)
+                g.Key.Payer.PayerType, g.Key.Payer.PayerNameAr, g.Sum(x => x.Amount)))
             .OrderBy(l => l.FamilyNameAr, StringComparer.Ordinal).ThenBy(l => l.FamilyId)
             .ThenBy(l => l.SponsorshipNumber, StringComparer.Ordinal).ThenBy(l => l.PayerNameAr, StringComparer.Ordinal)];
         return Result.Success(new FamilyReceivedReport(from, to, query.FamilyId, lines, lines.Sum(l => l.Amount)));

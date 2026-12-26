@@ -40,11 +40,16 @@ REVOKE UPDATE, DELETE ON ben."FamilyExports" FROM ams_app;
 -- NWF: the pre-NWF medical ids, recorded once and kept.
 REVOKE UPDATE, DELETE ON ben."LegacySensitiveIds" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."ContactLog" FROM ams_app;
+-- association_docs#140: a loan's write-offs and their reversals.
+REVOKE UPDATE, DELETE ON fin."LoanWriteOffs" FROM ams_app;
+REVOKE UPDATE, DELETE ON fin."LoanWriteOffReversals" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."MoneyLedger" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."PartyLedger" FROM ams_app;
 REVOKE UPDATE, DELETE ON fin."TransactionStatusHistory" FROM ams_app;
 -- NWF N3: which needs an expense paid for (history).
 REVOKE UPDATE, DELETE ON fin."TransactionNeeds" FROM ams_app;
+-- The families a sponsorship order's expense paid (history).
+REVOKE UPDATE, DELETE ON fin."TransactionFamilies" FROM ams_app;
 -- SPN: the sponsorship engine history («سجل»).
 REVOKE UPDATE, DELETE ON spn."Events" FROM ams_app;
 -- INV3-P3: inv."StockLedgerEntries" replaces the dropped inv."StockTransactions".

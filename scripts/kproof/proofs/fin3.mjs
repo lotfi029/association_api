@@ -123,7 +123,9 @@ export default async function fin3(f) {
     await expectError('PUT', `/api/finance/transactions/${i}`, acc, body, 409, 'Finance.NotEditable');
     await expectError('POST', '/api/finance/incomes', acc, incomeBody(a, 'DONATIONS', { date: dayOffset(1) }), 400, 'Finance.FutureDate');
     await expectError('POST', '/api/finance/incomes', acc, incomeBody(a, 'GENERAL-EXP'), 409, 'Finance.CategoryMismatch');
-    await expectError('POST', '/api/finance/expenses', acc, expenseBody(a, 'KITCHEN-PURCH'), 409, 'Finance.CategoryMismatch');
+    // Ticket 137: KITCHEN-PURCH fits any fund, so the mismatch is a category the user made for the Kitchen fund.
+    await api('POST', '/api/finance/categories', fm, { code: `F3K${f.tag}`, nameAr: `KPROOF-F3 للمطبخ ${f.tag}`, direction: 'Expense', appliesTo: 'Kitchen', parentId: null }, [201]);
+    await expectError('POST', '/api/finance/expenses', acc, expenseBody(a, `F3K${f.tag}`), 409, 'Finance.CategoryMismatch');
     await expectError('POST', '/api/finance/incomes', acc, incomeBody(a, 'SPONSOR'), 409, 'Finance.CategoryReserved');
     await expectError('POST', '/api/finance/incomes', acc, incomeBody(a, 'DONATIONS', { paymentMethod: 'Cheque' }), 409, 'Finance.PaymentMethodMismatch');
     await expectError('POST', '/api/finance/incomes', acc, incomeBody(a, 'DONATIONS', { kitchenId: f.ids.kitchen }), 400, 'Finance.KitchenOnlyOnKitchenFund');

@@ -7,6 +7,7 @@ using Finance.Domain.Entries;
 using Finance.Domain.Enums;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
+using Finance.Infrastructure.Ledger;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -43,9 +44,8 @@ internal sealed class GetPositionHandler(FinanceDbContext db, IFundContext fundC
             .Select(f => new { f.Id, f.NameAr, f.Kind, f.IsActive }).ToListAsync(ct);
 
         // Cash.
-        Dictionary<Guid, decimal> cash = await db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(l => l.Date <= asOf).GroupBy(l => l.FundId).Select(g => new { g.Key, Sum = g.Sum(l => l.Amount) })
-            .ToDictionaryAsync(g => g.Key, g => g.Sum, ct);
+        Dictionary<Guid, decimal> cash = await FundBalances.TotalsAsync(
+            db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext).Where(l => l.Date <= asOf), ct);
 
         // Loans - only funds that hold loans (the loan fund).
         List<Guid> loanFunds = await db.Loans.AsNoTracking().ApplyFundScope(fundContext).Select(l => l.FundId).Distinct().ToListAsync(ct);

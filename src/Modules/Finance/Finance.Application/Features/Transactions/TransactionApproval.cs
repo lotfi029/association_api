@@ -199,9 +199,10 @@ internal static class TransactionApproval
 
         // D-FIN-18: an approved reconciliation of any touched account at a date on or after this document's date locks it.
         // A reversal is dated today (R11, C6 above), so reversing an old document is never blocked by an old reconciliation.
+        // The accounts are in scope (above); a check locks its dates for everyone, whatever fund it was made under.
         DateOnly date = doc.Date;
-        if (await db.Reconciliations.ApplyFundScope(fundContext).AnyAsync(r =>
-                accountIds.Contains(r.AccountId) && r.Status == ReconciliationStatus.Approved && r.AsOfDate >= date, ct))
+        if (await WholeAccount.Reconciliations(db, accountIds)
+                .AnyAsync(r => r.Status == ReconciliationStatus.Approved && r.AsOfDate >= date, ct))
         {
             return Result.Failure<FinancialTransaction>(TransactionErrors.PeriodReconciled);
         }
@@ -212,7 +213,7 @@ internal static class TransactionApproval
             return Result.Failure<FinancialTransaction>(posted.Error);
         }
 
-        PartyLedgerWriter.Stage(db, partyPlan.Value!, postings, states.ToDictionary(s => s.Id, s => s.FundId), doc, approverId, nowUtc);
+        PartyLedgerWriter.Stage(db, partyPlan.Value!, postings, doc, approverId, nowUtc);
 
         Result approveResult = doc.Approve(approverId, nowUtc);
         if (approveResult.IsFailure)

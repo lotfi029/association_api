@@ -106,9 +106,9 @@
 //  70  «/preview» on the four presses: the plan equals what the press then makes, writes nothing, counts stock and money across
 //      its own documents, gives each refusal's reason; a chosen warehouse or account is used, a bad or forbidden one refused
 // 07's "reopen refused on a duplicate open line" is not a step: D29 removed expense uniqueness, so there is nothing to refuse.
-import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { api, DB, eq, fail, familyBody, familyHead, freshNationalId, log, MODE, ok, sql, sql1, suite, userToken, waitFor, PG_CONTAINER } from './lib.mjs';
+import { psqlSpawn } from '../../lib/psql.mjs';
+import { api, DB, eq, fail, familyBody, familyHead, freshNationalId, log, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
 import { assertBalanced, balanceOf, categoryId, createAccount, expectError, financeFixture, FUND, grantPermission, reverse, sqlScript, submit, txn } from './finlib.mjs';
 import { assertParty } from './pty.mjs';
 import { attempt, newUser, refreshTokens } from './rvlib.mjs';
@@ -643,9 +643,7 @@ export default async function nwf(f) {
         while i < 900 and not exists (${waiters(key)} and not granted having count(*) > 0) loop perform pg_sleep(0.2); i := i + 1; end loop;
       end $w$; commit;`;
     const args = ['-U', 'postgres', '-d', DB, '-v', 'ON_ERROR_STOP=1', '-Atc', q];
-    const holder = MODE === 'LOCAL'
-      ? spawn('docker', ['exec', PG_CONTAINER, 'psql', ...args])
-      : spawn('psql', ['-h', 'localhost', '-p', '5544', ...args], { env: process.env });
+    const holder = psqlSpawn(args);
     const done = new Promise((resolve) => holder.on('exit', resolve));
     await waitFor(() => sql1(`${waiters(key)} and granted`) !== '0', 'the holder has the family key', 20000);
     return { done }; // wrapped: an async function returning the promise itself would wait for the holder to exit
@@ -1570,7 +1568,10 @@ export default async function nwf(f) {
       return;
     }
     // Each command is logged as "[hh:mm:ss INF] Executed DbCommand (..ms)" followed by its SQL; the outbox poller's
-    // commands are left out (background, not the request).
+    // commands are left out (background, not the request). A test stack (scripts/kproof/stack) has no such Serilog line, only
+    // the console provider's "<time>info: <category>[id]" and the command below it; where both are written, only Serilog's count.
+    const SERILOG = { command: /\[\d\d:\d\d:\d\d INF\] Executed DbCommand \(/, next: /\[\d\d:\d\d:\d\d / };
+    const CONSOLE = { command: /^(?:[\dT:.-]+Z)?info: Microsoft\.EntityFrameworkCore\.Database\.Command\[\d+\]\r?\n\s+Executed DbCommand \(/m, next: /^(?:[\dT:.-]+Z)?[a-z]{4}: /m };
     const statements = async (path) => {
       let best = Infinity;
       for (let i = 0; i < 3; i++) {
@@ -1578,7 +1579,8 @@ export default async function nwf(f) {
         eq((await board(path)).status, 200, path);
         await new Promise((res) => setTimeout(res, 400));
         const chunk = readFileSync(LOGF).subarray(start).toString('utf8');
-        const n = chunk.split(/\[\d\d:\d\d:\d\d INF\] Executed DbCommand \(/).slice(1).filter((c) => !/outbox_messages|inbox_messages/.test(c.split(/\[\d\d:\d\d:\d\d /)[0])).length;
+        const form = SERILOG.command.test(chunk) ? SERILOG : CONSOLE;
+        const n = chunk.split(form.command).slice(1).filter((c) => !/outbox_messages|inbox_messages/.test(c.split(form.next)[0])).length;
         best = Math.min(best, n);
       }
       return best;

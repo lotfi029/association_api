@@ -67,7 +67,7 @@ internal static class FundScopeExtensions
         scoped ? query.ApplyFundScope(fundContext) : query;
 
     // ---------------- rev. 2 ----------------
-    // Loans, entries, assets and payroll lines carry their own FundId. The child sets (installments, allocations, contacts,
+    // Loans, entries, assets and payroll lines carry their own FundId. The child sets (installments, allocations, write-offs, contacts,
     // depreciation rows) and a payroll posting (its funds are its lines' funds) are scoped through their parent: each
     // overload calls the parent's ApplyFundScope itself, so AMS0002 sees a gate in the same method and needs no pragma.
     public static IQueryable<Loan> ApplyFundScope(this IQueryable<Loan> query, IFundContext fundContext) =>
@@ -78,6 +78,9 @@ internal static class FundScopeExtensions
 
     public static IQueryable<LoanAllocation> ApplyFundScope(this IQueryable<LoanAllocation> query, FinanceDbContext db, IFundContext fundContext) =>
         fundContext.HasAllFunds ? query : query.Where(a => db.Loans.ApplyFundScope(fundContext).Any(l => l.Id == a.LoanId));
+
+    public static IQueryable<LoanWriteOff> ApplyFundScope(this IQueryable<LoanWriteOff> query, FinanceDbContext db, IFundContext fundContext) =>
+        fundContext.HasAllFunds ? query : query.Where(w => db.Loans.ApplyFundScope(fundContext).Any(l => l.Id == w.LoanId));
 
     public static IQueryable<ContactLog> ApplyFundScope(this IQueryable<ContactLog> query, FinanceDbContext db, IFundContext fundContext) =>
         fundContext.HasAllFunds ? query : query.Where(c => c.LoanId != null && db.Loans.ApplyFundScope(fundContext).Any(l => l.Id == c.LoanId));

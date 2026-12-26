@@ -4,7 +4,7 @@ namespace Finance.Contracts.Events;
 
 /// <summary>
 /// KOC. Raised by Kitchen when a «تكلفة أخرى» is added to a production request (or sent again after its expense was
-/// rejected, cancelled or reversed). Finance's handler records a system Draft expense on the Kitchen fund under
+/// rejected, cancelled or reversed). Finance's handler records a system Draft expense on the line's fund (else the Kitchen fund) under
 /// «تكاليف تشغيل المطبخ», with <see cref="ExpenseId"/> as its id - a replay finds it and does nothing. The finance manager
 /// picks the account and submits; the approval checks the balance.
 /// <para>

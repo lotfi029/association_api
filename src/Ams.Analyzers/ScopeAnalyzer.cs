@@ -119,7 +119,7 @@ public sealed class ScopeAnalyzer : DiagnosticAnalyzer
         // asset / posting. Checked for a simple-name collision before adding (grep over src/): none. RAP (2026-12):
         // FixedAsset, AssetDepreciation and PayrollPostingLine left with fixed assets and payroll (nothing reads them);
         // PayrollPosting stays watched - the position report still reads it, inside a gated method.
-        "Loan", "LoanInstallment", "LoanAllocation", "ContactLog", "SimpleEntry",
+        "Loan", "LoanInstallment", "LoanAllocation", "LoanWriteOff", "ContactLog", "SimpleEntry",
         "PayrollPosting",
         // SE-1's program sets ("SupportProgram", "ProgramSponsor", "ProgramEnrollment", "ProgramOrder") were removed with
         // the old engine (SPN-REMOVE); the new spn engine is org-wide by owner decision and adds no watched set.

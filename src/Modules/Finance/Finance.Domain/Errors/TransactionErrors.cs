@@ -8,6 +8,10 @@ internal static class TransactionErrors
 {
     public static readonly Error NotFound = Error.NotFound("Finance.TransactionNotFound", "The transaction was not found.");
 
+    /// <summary>The register's search matched more names than one search takes: refused, never answered with a part of the rows.</summary>
+    public static readonly Error SearchTooBroad = Error.BadRequest(
+        "Finance.SearchTooBroad", "The search text matches too many names. Type more letters.");
+
     /// <summary>R2: re-checked after the document lock - the document is not in the status this action needs.</summary>
     public static readonly Error InvalidTransition = Error.Conflict(
         "Finance.InvalidTransition", "The transaction is not in a status that allows this action.");
@@ -42,6 +46,10 @@ internal static class TransactionErrors
     public static readonly Error AlreadyReversed = Error.Conflict("Finance.AlreadyReversed", "The transaction is already reversed or has a reversal in progress.");
 
     public static readonly Error CannotReverseReversal = Error.Conflict("Finance.CannotReverseReversal", "A reversal cannot be reversed.");
+
+    /// <summary>«عكس» in one step also posts, so Finance.Transactions.Reverse alone is not enough.</summary>
+    public static readonly Error SubmitRequired = Error.Forbidden(
+        "Finance.SubmitRequired", "Reversing and posting in one step needs the permission to post transactions.");
 
     /// <summary>A loan collection's review stays with the loans route and <c>Finance.Loans.Manage</c>.</summary>
     public static readonly Error ReviewLoanCollection = Error.Conflict(

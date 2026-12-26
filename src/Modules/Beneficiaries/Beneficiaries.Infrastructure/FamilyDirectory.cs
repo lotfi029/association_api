@@ -46,6 +46,16 @@ internal sealed class FamilyDirectory(BeneficiariesDbContext db) : IFamilyDirect
             .Select(b => new FamilyListRef(b.Id, b.FamilyNumber, b.NameAr, b.IsActive))
             .ToListAsync(ct);
 
+    public async Task<IReadOnlyList<Guid>> SearchIdsByNameAsync(string? search, int take, CancellationToken ct = default) =>
+        LikePattern.Contains(search) is not string pattern
+            ? []
+            : await db.Families.AsNoTracking()
+                .Where(b => EF.Functions.ILike(b.NameAr, pattern, LikePattern.EscapeChar))
+                .OrderBy(b => b.Id)
+                .Take(take)
+                .Select(b => b.Id)
+                .ToListAsync(ct);
+
     /// <summary>FAM-A2: any status, never filtered; no health data leaves.</summary>
     public Task<IReadOnlyList<BeneficiaryRef>> GetBeneficiariesByIdAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
         ToMemberRefsAsync(db.Beneficiaries.AsNoTracking().Where(m => ids.Contains(m.Id)), ct);
@@ -83,6 +93,34 @@ internal sealed class FamilyDirectory(BeneficiariesDbContext db) : IFamilyDirect
 
         return current;
     }
+
+    public async Task<IReadOnlyDictionary<Guid, Guid>> ResolveSurvivingFamiliesAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default)
+    {
+        if (familyIds.Count == 0)
+        {
+            return new Dictionary<Guid, Guid>();
+        }
+
+        Dictionary<Guid, Guid> merged = await db.Families.AsNoTracking().Where(b => b.MergedIntoId != null)
+            .Select(b => new { b.Id, Into = b.MergedIntoId!.Value })
+            .ToDictionaryAsync(b => b.Id, b => b.Into, ct);
+        Dictionary<Guid, Guid> survivors = [];
+        foreach (Guid id in familyIds)
+        {
+            Guid current = id;
+            for (int hop = 0; hop < 16 && merged.TryGetValue(current, out Guid into); hop++)
+            {
+                current = into;
+            }
+
+            survivors[id] = current;
+        }
+
+        return survivors;
+    }
+
+    public async Task<IReadOnlyList<Guid>> GetHouseholdIdsAsync(Guid familyId, CancellationToken ct = default) =>
+        await FamilyHousehold.IdsAsync(db, await ResolveSurvivingFamilyAsync(familyId, ct), ct) ?? [];
 
     public async Task<IReadOnlyDictionary<Guid, PriorityRef>> GetPrioritiesAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default)
     {
