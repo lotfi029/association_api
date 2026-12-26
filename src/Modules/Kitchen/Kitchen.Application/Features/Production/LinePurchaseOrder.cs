@@ -32,7 +32,7 @@ namespace Kitchen.Application.Features.Production;
 /// <item>KL-A3: the caller may send its own items (any unit, optional price), notes, and send the PO to finance at once; else it
 /// stays a kitchen draft (editable on the PO screens) until «إرسال للاعتماد».</item>
 /// </list>
-/// Lock order: the readiness lock first, then the writes.
+/// Lock order: the request key, the readiness lock, then the writes.
 /// </summary>
 internal sealed class CreateLinePurchaseOrderValidator : AbstractValidator<CreateLinePurchaseOrderCommand>
 {
@@ -48,7 +48,12 @@ internal sealed class CreateLinePurchaseOrderHandler(
     ISupplierDirectory suppliers, IUnitCostEstimator estimator, ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<CreateLinePurchaseOrderCommand, RequestPurchaseResult>
 {
-    public async Task<Result<RequestPurchaseResult>> HandleAsync(CreateLinePurchaseOrderCommand command, CancellationToken ct = default)
+    public Task<Result<RequestPurchaseResult>> HandleAsync(CreateLinePurchaseOrderCommand command, CancellationToken ct = default) =>
+        KitchenRequestOnce.RunAsync(
+            db, currentUser, time, KitchenSteps.LinePurchaseOrder, command.RequestKey, command with { RequestKey = null }, () => SaveAsync(command, ct),
+            null, ct);
+
+    private async Task<Result<RequestPurchaseResult>> SaveAsync(CreateLinePurchaseOrderCommand command, CancellationToken ct)
     {
         await KitchenReadinessLock.AcquireAsync(db, ct);
         if (command.LineIds.Count == 0)

@@ -163,7 +163,12 @@ internal sealed class GetLineOtherCostsHandler(KitchenDbContext db, IKitchenFund
 internal sealed class AddLineOtherCostHandler(KitchenDbContext db, ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<AddLineOtherCostCommand, Guid>
 {
-    public async Task<Result<Guid>> HandleAsync(AddLineOtherCostCommand command, CancellationToken ct = default)
+    public Task<Result<Guid>> HandleAsync(AddLineOtherCostCommand command, CancellationToken ct = default) =>
+        KitchenRequestOnce.RunAsync(
+            db, currentUser, time, KitchenSteps.LineOtherCost, command.RequestKey, command with { RequestKey = null }, () => SaveAsync(command, ct),
+            null, ct);
+
+    private async Task<Result<Guid>> SaveAsync(AddLineOtherCostCommand command, CancellationToken ct)
     {
         Result<ProductionLine> loaded = await OtherCostRules.LineAsync(db, command.LineId, ct);
         if (loaded.IsFailure)

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using BuildingBlocks.Messaging;
 
 namespace Kitchen.Contracts.Production;
@@ -34,9 +35,11 @@ public sealed record GetProductionRunQuery(Guid Id) : IQuery<ProductionRunSummar
 public sealed record MaterialQtyInput(Guid ItemId, decimal Qty);
 
 /// <summary>KM-2: a return to a main warehouse by V3 transfer - (a) with a line: from that line's retained stock only (KM-3);
-/// (b) general: from the store's shared stock only. Created and confirmed in one step.</summary>
+/// (b) general: from the store's shared stock only. Created and confirmed in one step.
+/// <c>RequestKey</c>: the <c>Idempotency-Key</c> header, never the body - a repeat is done once.</summary>
 public sealed record CreateKitchenReturnCommand(
-    Guid? LineId, Guid TargetWarehouseId, string? Reason, IReadOnlyList<MaterialQtyInput> Lines) : ICommand<KitchenReturnSummary>;
+    Guid? LineId, Guid TargetWarehouseId, string? Reason, IReadOnlyList<MaterialQtyInput> Lines,
+    [property: JsonIgnore] Guid? RequestKey = null) : ICommand<KitchenReturnSummary>;
 
 public sealed record KitchenReturnSummary(
     Guid Id, string Number, Guid? LineId, string? LineNumber, Guid TargetWarehouseId, string? Reason, string Status,

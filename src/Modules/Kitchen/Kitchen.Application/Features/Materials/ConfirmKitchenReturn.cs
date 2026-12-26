@@ -35,15 +35,19 @@ internal sealed class CreateKitchenReturnValidator : AbstractValidator<CreateKit
 /// KV2-K7 (BRD KM-2, KM-3, D6): a return to a main warehouse by V3 transfer, created and confirmed in one step (<c>KRT_</c>).
 /// (a) with a line: no more than the line retains (409 <c>Return.ExceedsLineBalance</c>) - <c>Returned</c> movements lower the line's
 /// net issued, never its cost (R6); (b) general: no more than the store's shared stock (409 <c>Return.ExceedsShared</c>).
-/// Lock order: kitchen row → readiness lock → the contract's writes.
+/// Lock order: the request key → readiness lock → the contract's writes.
 /// </summary>
 internal sealed class CreateKitchenReturnHandler(
     KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
     TimeProvider time) : ICommandHandler<CreateKitchenReturnCommand, KitchenReturnSummary>
 {
-    public async Task<Result<KitchenReturnSummary>> HandleAsync(CreateKitchenReturnCommand command, CancellationToken ct = default)
-    {
+    public Task<Result<KitchenReturnSummary>> HandleAsync(CreateKitchenReturnCommand command, CancellationToken ct = default) =>
+        KitchenRequestOnce.RunAsync(
+            db, currentUser, time, KitchenSteps.KitchenReturn, command.RequestKey, command with { RequestKey = null }, () => SaveAsync(command, ct),
+            a => CostVisibility.Redact(a, CostVisibility.Visible(currentUser)), ct);
 
+    private async Task<Result<KitchenReturnSummary>> SaveAsync(CreateKitchenReturnCommand command, CancellationToken ct)
+    {
         await KitchenReadinessLock.AcquireAsync(db, ct);
         ProductionLine? line = null;
         if (command.LineId is { } lineId)
@@ -90,6 +94,6 @@ internal sealed class CreateKitchenReturnHandler(
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
-        return CostVisibility.Redact((await MaterialReads.ReturnsAsync(db, stock, db.KitchenReturns.Where(r => r.Id == ret.Value!.Id), ct))[0], CostVisibility.Visible(currentUser));
+        return (await MaterialReads.ReturnsAsync(db, stock, db.KitchenReturns.Where(r => r.Id == ret.Value!.Id), ct))[0];
     }
 }
