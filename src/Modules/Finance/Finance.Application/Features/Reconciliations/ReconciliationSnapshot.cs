@@ -1,4 +1,3 @@
-using Finance.Contracts;
 using Finance.Domain.Enums;
 using Finance.Domain.Reconciliations;
 using Finance.Infrastructure;
@@ -22,17 +21,17 @@ internal sealed record ReconciliationFigures(decimal SystemBalance, decimal Outs
 /// <item><b>Difference</b>: cash = counted − system; bank = statement − (system − outstanding in + outstanding out). Null
 /// until the count or the statement balance is entered.</item>
 /// </list>
-/// Reads the ledger through <c>ApplyFundScope</c>; the caller has already scope-checked the reconciliation.
+/// Every movement on the account counts, whatever its fund and whoever asks (<see cref="WholeAccount"/>); the caller has
+/// already scope-checked the reconciliation.
 /// </summary>
 internal static class ReconciliationSnapshot
 {
     public static IQueryable<Guid> ClearedElsewhere(FinanceDbContext db, Guid reconciliationId) =>
         db.ReconciliationItems.Where(i => i.ReconciliationId != reconciliationId).Select(i => i.LedgerEntryId);
 
-    public static async Task<ReconciliationFigures> ComputeAsync(FinanceDbContext db, IFundContext fundContext, Reconciliation r, CancellationToken ct)
+    public static async Task<ReconciliationFigures> ComputeAsync(FinanceDbContext db, Reconciliation r, CancellationToken ct)
     {
-        IQueryable<Domain.Transactions.MoneyLedgerEntry> rows = db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(e => e.AccountId == r.AccountId && e.Date <= r.AsOfDate);
+        IQueryable<Domain.Transactions.MoneyLedgerEntry> rows = WholeAccount.Ledger(db, r.AccountId).Where(e => e.Date <= r.AsOfDate);
         decimal system = await rows.SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
 
         if (r.Kind == ReconciliationKind.CashCount)

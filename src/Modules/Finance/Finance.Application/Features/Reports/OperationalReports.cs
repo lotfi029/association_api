@@ -210,7 +210,7 @@ internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundConte
             .OrderBy(a => a.Type).ThenBy(a => a.Number)
             .ToListAsync(ct);
         // FRD-A3: the one «last reconciled» rule, shared with the accounts list and window.
-        Dictionary<Guid, DateOnly> reconciled = await AccountFigures.LastReconciledAsync(db, fundContext, [.. accounts.Select(a => a.Id)], ct);
+        Dictionary<Guid, DateOnly> reconciled = await AccountFigures.LastReconciledAsync(db, [.. accounts.Select(a => a.Id)], ct);
         DateOnly? LastReconciled(Guid id) => reconciled.TryGetValue(id, out DateOnly asOf) ? asOf : null;
         Guid[] fundIds = [.. accounts.Select(a => a.FundId).Distinct()];
         List<Fund> funds = await db.Funds.AsNoTracking().Where(f => fundIds.Contains(f.Id)).OrderBy(f => f.Kind).ThenBy(f => f.Code).ToListAsync(ct);
