@@ -14,7 +14,7 @@ internal sealed class FinanceFamilyRestructureBlockerProbe(FinanceDbContext db) 
     [
         new(FamilyRestructureBlockerCodes.OpenLoan, "المالية", "قروض مفتوحة", await db.Loans.CountAsync(
             l => l.Status <= LoanStatus.Active && db.Borrowers.Any(b => b.Id == l.BorrowerId && b.FamilyId == familyId), ct)),
-        new("pendingPayee", "المالية", "مصروفات للمستفيد لم تُعتمد", await db.FinancialTransactions.CountAsync(
+        new("pendingPayee", "المالية", "مستندات صرف للمستفيد لم تُرحّل", await db.FinancialTransactions.CountAsync(
             t => t.PayeeFamilyId == familyId && (t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval), ct)),
     ];
 #pragma warning restore AMS0002

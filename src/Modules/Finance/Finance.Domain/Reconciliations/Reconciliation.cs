@@ -5,7 +5,7 @@ using SharedKernel;
 namespace Finance.Domain.Reconciliations;
 
 /// <summary>
-/// Plan §1, table 11 - «التسويات والجرد». A cash count (<see cref="ReconciliationKind.CashCount"/>, counted per
+/// Plan §1, table 11 - «الجرد والمطابقة». A cash count (<see cref="ReconciliationKind.CashCount"/>, counted per
 /// denomination in <see cref="CashCountLine"/>) or a bank statement check (<see cref="ReconciliationKind.BankStatement"/>,
 /// cleared ledger rows in <see cref="ReconciliationItem"/>) of one account as of <see cref="AsOfDate"/>.
 /// <para>

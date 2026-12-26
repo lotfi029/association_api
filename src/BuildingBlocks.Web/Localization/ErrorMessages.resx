@@ -611,10 +611,10 @@
     <value>لا يمكن تعديل الحركة إلا وهي مسودة.</value>
   </data>
   <data name="Finance.SelfApproval" xml:space="preserve">
-    <value>لا يمكن لمنشئ الحركة اعتمادها بنفسه.</value>
+    <value>لا يمكن لمنشئ الحركة ترحيلها بنفسه.</value>
   </data>
   <data name="Finance.PeriodReconciled" xml:space="preserve">
-    <value>تاريخ الحركة يقع في فترة تمت تسويتها لهذا الحساب.</value>
+    <value>تاريخ الحركة يقع في فترة تم جردها أو مطابقتها لهذا الحساب.</value>
   </data>
   <data name="Finance.AlreadyReversed" xml:space="preserve">
     <value>تم عكس هذه الحركة بالفعل أو يوجد طلب عكس لها قيد المعالجة.</value>
@@ -623,10 +623,10 @@
     <value>لا يمكن عكس حركة عكس.</value>
   </data>
   <data name="Finance.ReviewLoanCollection" xml:space="preserve">
-    <value>مراجعة تحصيل القرض تتم من صفحة القروض.</value>
+    <value>مراجعة تحصيل القرض تتم من صفحة «القرض الحسن».</value>
   </data>
   <data name="Finance.ReviewNotPosted" xml:space="preserve">
-    <value>المراجعة للحركات المرحَّلة فقط. رحِّل المسودة أو ألغِها.</value>
+    <value>المراجعة للحركات المُرحّلة فقط. رحِّل المسودة أو ألغِها.</value>
   </data>
   <data name="Finance.SameAccount" xml:space="preserve">
     <value>التحويل يحتاج حسابين مختلفين.</value>
@@ -635,22 +635,22 @@
     <value>السبب مطلوب.</value>
   </data>
   <data name="Finance.NotCreator" xml:space="preserve">
-    <value>لا يمكن تعديل هذه الحركة أو إلغاؤها إلا بواسطة منشئها أو من له صلاحية الاعتماد.</value>
+    <value>لا يمكن تعديل هذه الحركة أو إلغاؤها إلا بواسطة منشئها أو من له صلاحية الترحيل.</value>
   </data>
   <data name="Finance.AccountRequired" xml:space="preserve">
-    <value>اختر الحساب قبل تقديم الحركة.</value>
+    <value>اختر الحساب قبل ترحيل الحركة.</value>
   </data>
   <data name="Finance.CategoryRequired" xml:space="preserve">
-    <value>اختر البند قبل تقديم الحركة.</value>
+    <value>اختر البند قبل ترحيل الحركة.</value>
   </data>
   <data name="Finance.AmountRequired" xml:space="preserve">
-    <value>حدد المبلغ قبل تقديم الحركة.</value>
+    <value>حدد المبلغ قبل ترحيل الحركة.</value>
   </data>
   <data name="Finance.CategoryMismatch" xml:space="preserve">
     <value>البند لا يتوافق مع نوع الحركة أو مع الصندوق.</value>
   </data>
   <data name="Finance.CategoryReserved" xml:space="preserve">
-    <value>هذا البند مخصص لدفعات الكفالات أو لفروق التسويات فقط.</value>
+    <value>هذا البند مخصص لدفعات الكفالات أو لتسويات الفروق فقط.</value>
   </data>
   <data name="Finance.PaymentMethodMismatch" xml:space="preserve">
     <value>طريقة الدفع لا تتوافق مع نوع الحساب (النقدي يحتاج خزينة، والتحويل والشيك والبطاقة تحتاج حسابًا بنكيًا).</value>
@@ -707,7 +707,7 @@
     <value>حالة الكفالة لا تسمح بهذا الإجراء.</value>
   </data>
   <data name="Sponsorship.HasPendingPayments" xml:space="preserve">
-    <value>توجد دفعة للكفالة بانتظار الاعتماد.</value>
+    <value>توجد دفعة للكفالة بانتظار الترحيل.</value>
   </data>
   <data name="Sponsorship.HasUnpaid" xml:space="preserve">
     <value>للكفالة أقساط غير مدفوعة؛ أكّد التنازل عنها لإنهائها.</value>
@@ -722,52 +722,52 @@
     <value>تاريخ السريان يجب أن يقع داخل فترة الكفالة.</value>
   </data>
   <data name="Reconciliation.NotFound" xml:space="preserve">
-    <value>التسوية غير موجودة.</value>
+    <value>لم يتم العثور على الجرد أو المطابقة.</value>
   </data>
   <data name="Reconciliation.InvalidTransition" xml:space="preserve">
-    <value>حالة التسوية لا تسمح بهذا الإجراء.</value>
+    <value>حالة الجرد أو المطابقة لا تسمح بهذا الإجراء.</value>
   </data>
   <data name="Reconciliation.KindInvalid" xml:space="preserve">
-    <value>نوع التسوية يجب أن يكون جرد نقدية أو كشف حساب بنكي.</value>
+    <value>النوع يجب أن يكون جرد خزينة أو مطابقة بنك.</value>
   </data>
   <data name="Reconciliation.KindMismatch" xml:space="preserve">
-    <value>جرد النقدية للخزائن النقدية، ومطابقة الكشف للحسابات البنكية.</value>
+    <value>جرد الخزينة للخزائن النقدية، ومطابقة البنك للحسابات البنكية.</value>
   </data>
   <data name="Reconciliation.WrongKind" xml:space="preserve">
-    <value>هذه الخطوة لا تنطبق على هذا النوع من التسويات.</value>
+    <value>هذه الخطوة لا تنطبق على هذا النوع من الجرد أو المطابقة.</value>
   </data>
   <data name="Reconciliation.AsOfInFuture" xml:space="preserve">
-    <value>تاريخ التسوية لا يمكن أن يكون بعد اليوم.</value>
+    <value>تاريخ الجرد أو المطابقة لا يمكن أن يكون بعد اليوم.</value>
   </data>
   <data name="Reconciliation.BeforeLastReconciled" xml:space="preserve">
-    <value>تاريخ التسوية يجب أن يكون بعد آخر تسوية معتمدة للحساب.</value>
+    <value>يجب أن يكون التاريخ بعد آخر جرد أو مطابقة تم ترحيلها للحساب.</value>
   </data>
   <data name="Reconciliation.OpenExists" xml:space="preserve">
-    <value>للحساب تسوية مفتوحة بالفعل.</value>
+    <value>للحساب جرد أو مطابقة لم يكتمل ترحيلها بعد.</value>
   </data>
   <data name="Reconciliation.DenominationUnknown" xml:space="preserve">
     <value>إحدى الفئات غير موجودة في قائمة الفئات المعتمدة.</value>
   </data>
   <data name="Reconciliation.ItemAlreadyCleared" xml:space="preserve">
-    <value>إحدى الحركات سُوّيت بالفعل في تسوية أخرى.</value>
+    <value>إحدى الحركات تمت مطابقتها بالفعل في مطابقة أخرى.</value>
   </data>
   <data name="Reconciliation.ItemNotCandidate" xml:space="preserve">
-    <value>إحدى الحركات ليست من حركات هذا الحساب حتى تاريخ التسوية.</value>
+    <value>إحدى الحركات ليست من حركات هذا الحساب حتى تاريخ المطابقة.</value>
   </data>
   <data name="Reconciliation.CountRequired" xml:space="preserve">
-    <value>أدخل جرد النقدية قبل التقديم.</value>
+    <value>أدخل جرد الخزينة قبل الترحيل.</value>
   </data>
   <data name="Reconciliation.StatementRequired" xml:space="preserve">
-    <value>أدخل رصيد كشف الحساب قبل التقديم.</value>
+    <value>أدخل رصيد كشف الحساب قبل الترحيل.</value>
   </data>
   <data name="Reconciliation.ReasonRequired" xml:space="preserve">
     <value>السبب مطلوب عندما يوجد فرق.</value>
   </data>
   <data name="Reconciliation.SelfApproval" xml:space="preserve">
-    <value>لا يجوز لمُعدّ التسوية اعتمادها.</value>
+    <value>من أعدّ الجرد أو المطابقة لا يجوز له الترحيل.</value>
   </data>
   <data name="Reconciliation.SnapshotChanged" xml:space="preserve">
-    <value>تغيّرت حركات الحساب منذ التقديم؛ أعد التسوية إلى المسودة وقدّمها من جديد.</value>
+    <value>تغيّرت حركات الحساب منذ التقديم؛ أعد الجرد أو المطابقة إلى المسودة ثم رحّل من جديد.</value>
   </data>
   <data name="Finance.ReportFormatInvalid" xml:space="preserve">
     <value>صيغة التقرير يجب أن تكون json أو csv.</value>
@@ -809,7 +809,7 @@
     <value>الخطة بلا بنود؛ أضف بندًا واحدًا على الأقل قبل اعتمادها.</value>
   </data>
   <data name="Finance.AccountFundChanged" xml:space="preserve">
-    <value>صندوق الحساب لم يعد يطابق صندوق هذا المستند؛ عدّل المستند وقدّمه من جديد.</value>
+    <value>صندوق الحساب لم يعد يطابق صندوق هذا المستند؛ عدّل المستند ورحّله من جديد.</value>
   </data>
   <data name="Auth.PasswordTooShort" xml:space="preserve">
     <value>يجب ألا يقل عدد أحرف كلمة المرور عن {0}.</value>
@@ -1076,7 +1076,7 @@
     <value>بدون نوع تمويل — لا يوجد قرض نشط للمستفيد.</value>
   </data>
   <data name="Loan.NotPaidOut" xml:space="preserve">
-    <value>لم يُعتمد صرف القرض بعد.</value>
+    <value>لم يُرحّل صرف القرض بعد.</value>
   </data>
   <data name="Loan.Overpaid" xml:space="preserve">
     <value>زيادة عن عدد الأقساط — المتبقي على المستفيد {0} فقط</value>
@@ -1091,7 +1091,7 @@
     <value>للقرض تحصيلات قائمة — اعكسها أولًا قبل عكس الصرف.</value>
   </data>
   <data name="Loan.HasPendingCollections" xml:space="preserve">
-    <value>للقرض تحصيلات تنتظر الاعتماد.</value>
+    <value>للقرض تحصيلات بانتظار الترحيل.</value>
   </data>
   <data name="Loan.WriteOffStale" xml:space="preserve">
     <value>تغير المتبقي على القرض منذ طلب الإعفاء — أعد الطلب.</value>
@@ -1121,7 +1121,7 @@
     <value>التسوية ليست في حالة تسمح بهذا الإجراء.</value>
   </data>
   <data name="Entry.SelfApproval" xml:space="preserve">
-    <value>لا يمكن أن يعتمد التسوية من أنشأها.</value>
+    <value>لا يمكن أن يُرحّل التسوية من أنشأها.</value>
   </data>
   <data name="Entry.OpeningClosed" xml:space="preserve">
     <value>أرصدة البداية مقفلة لهذا التاريخ.</value>
@@ -1142,16 +1142,16 @@
     <value>المبلغ أكبر مما تبقى من العملية الأصلية لتصحيح نوعه.</value>
   </data>
   <data name="Entry.AttachmentRequired" xml:space="preserve">
-    <value>هذه التسوية تحتاج مرفقًا قبل تقديمها.</value>
+    <value>هذه التسوية تحتاج مرفقًا قبل ترحيلها.</value>
   </data>
   <data name="Entry.NotPermitted" xml:space="preserve">
     <value>لا تملك صلاحية هذا النوع من التسويات.</value>
   </data>
   <data name="Entry.RelatedInvalid" xml:space="preserve">
-    <value>العملية المطلوب تصحيح نوعها يجب أن تكون إيرادًا أو مصروفًا معتمدًا.</value>
+    <value>العملية المطلوب تصحيح نوعها يجب أن تكون حركة قبض أو صرف مُرحّلة.</value>
   </data>
   <data name="Entry.SourceInvalid" xml:space="preserve">
-    <value>الإعفاء يكون من مبلغ مستحق لنا معتمد.</value>
+    <value>الإعفاء يكون من مبلغ مستحق لنا مُرحّل.</value>
   </data>
   <data name="Entry.SettlementInvalid" xml:space="preserve">
     <value>هذه العملية لا يمكن أن تسدد هذا البند.</value>
@@ -2846,7 +2846,7 @@
     <value>السطر غير المستلَم يحتاج ملاحظة.</value>
   </data>
   <data name="Program.NotPaidYet" xml:space="preserve">
-    <value>صرف هذا السطر لم يُعتمد، أو إذن صرفه المخزني لم يُرسل بعد.</value>
+    <value>صرف هذا السطر لم يُرحّل، أو إذن صرفه المخزني لم يُرسل بعد.</value>
   </data>
   <data name="Program.ProofNotFound" xml:space="preserve">
     <value>لا يوجد ملف إثبات لهذا السطر.</value>
@@ -3131,16 +3131,16 @@
     <value>الطلب ملغى، ولا تُضاف إليه تكاليف.</value>
   </data>
   <data name="ProductionRequest.OtherCostPaymentRecording" xml:space="preserve">
-    <value>مصروف هذه التكلفة لم يُسجَّل في صندوق المطبخ بعد. حاول بعد لحظات.</value>
+    <value>مستند صرف هذه التكلفة لم يُسجَّل في صندوق المطبخ بعد. حاول بعد لحظات.</value>
   </data>
   <data name="ProductionRequest.OtherCostPaymentPending" xml:space="preserve">
-    <value>مصروف هذه التكلفة بانتظار الاعتماد، فلا يمكن تعديلها. يمكنك حذفها فقط.</value>
+    <value>مستند صرف هذه التكلفة بانتظار الترحيل، فلا يمكن تعديلها. يمكنك حذفها فقط.</value>
   </data>
   <data name="ProductionRequest.OtherCostPaid" xml:space="preserve">
     <value>صُرفت هذه التكلفة من صندوق المطبخ، فلا يمكن تعديلها أو حذفها.</value>
   </data>
   <data name="Finance.KitchenCostLocked" xml:space="preserve">
-    <value>هذا المصروف لتكلفة من المطبخ: المبلغ والمطبخ والموسم والصندوق تُعدَّل من بند الإنتاج فقط.</value>
+    <value>مستند الصرف هذا لتكلفة من المطبخ: المبلغ والمطبخ والموسم والصندوق تُعدَّل من بند الإنتاج فقط.</value>
   </data>
   <data name="Line.NotReady" xml:space="preserve">
     <value>لا يبدأ الإنتاج إلا لبند جاهز للإنتاج.</value>
@@ -3227,10 +3227,10 @@
     <value>بند الإنتاج ملغى، ولا تُضاف إليه تكاليف.</value>
   </data>
   <data name="Line.OtherCostPaymentRecording" xml:space="preserve">
-    <value>مصروف هذه التكلفة لم يُسجَّل في صندوق البند بعد. حاول بعد لحظات.</value>
+    <value>مستند صرف هذه التكلفة لم يُسجَّل في صندوق البند بعد. حاول بعد لحظات.</value>
   </data>
   <data name="Line.OtherCostPaymentPending" xml:space="preserve">
-    <value>مصروف هذه التكلفة بانتظار الاعتماد، فلا يمكن تعديلها. يمكنك حذفها فقط.</value>
+    <value>مستند صرف هذه التكلفة بانتظار الترحيل، فلا يمكن تعديلها. يمكنك حذفها فقط.</value>
   </data>
   <data name="Line.OtherCostPaid" xml:space="preserve">
     <value>صُرفت هذه التكلفة من صندوق البند، فلا يمكن تعديلها أو حذفها.</value>
@@ -3389,7 +3389,7 @@
     <value>ليست لديك صلاحية دفع الباقي من مال الجمعية.</value>
   </data>
   <data name="Spn.PostNotPermitted" xml:space="preserve">
-    <value>ترحيل المستند المالي فورًا يحتاج صلاحية ترحيل المعاملات.</value>
+    <value>ترحيل المستند المالي فورًا يحتاج صلاحية «ترحيل المستندات».</value>
   </data>
   <data name="Finance.SponsorshipNeedsReview" xml:space="preserve">
     <value>مستند الكفالة يحتاج مراجعة في المالية قبل ترحيله.</value>

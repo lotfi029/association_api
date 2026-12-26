@@ -38,7 +38,7 @@ internal sealed class CreateReconciliationValidator : AbstractValidator<CreateRe
     public CreateReconciliationValidator()
     {
         RuleFor(c => c.AccountId).NotEmpty().WithMessage("الحساب مطلوب.");
-        RuleFor(c => c.Kind).NotEmpty().WithMessage("نوع التسوية مطلوب.");
+        RuleFor(c => c.Kind).NotEmpty().WithMessage("اختر النوع: جرد خزينة أو مطابقة بنك.");
         RuleFor(c => c.Notes).MaximumLength(1000).WithMessage("الملاحظات طويلة جدًا.");
     }
 }
@@ -207,7 +207,7 @@ internal sealed class SetStatementBalanceHandler(FinanceDbContext db, IFundConte
 internal sealed class SetClearedItemsValidator : AbstractValidator<SetClearedItemsCommand>
 {
     public SetClearedItemsValidator() =>
-        RuleFor(c => c.LedgerEntryIds).NotNull().WithMessage("قائمة الحركات المُسوّاة مطلوبة.")
+        RuleFor(c => c.LedgerEntryIds).NotNull().WithMessage("قائمة الحركات المُطابَقة مطلوبة.")
             .Must(l => l is null || l.Count <= 5000).WithMessage("عدد الحركات كبير جدًا.");
 }
 

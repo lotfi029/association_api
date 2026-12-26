@@ -93,21 +93,24 @@ internal sealed class KitchenOtherCostChangedHandler(FinanceDbContext db) : IInt
         }
         else if (newFund is not null)
         {
-            if (doc.NeedsReviewReason?.Contains(FundMovedReason, StringComparison.Ordinal) != true)
+            if (doc.NeedsReviewReason?.Contains(FundMoved, StringComparison.Ordinal) != true)
             {
                 doc.FlagNeedsReview(FundMovedReason).ThrowIfFailed();
             }
         }
         else
         {
-            doc.FlagNeedsReview("عُدّلت التكلفة في المطبخ بعد إرسال المصروف - راجِع المبلغ").ThrowIfFailed();
+            doc.FlagNeedsReview("عُدّلت التكلفة في المطبخ بعد إرسال مستند الصرف - راجِع المبلغ").ThrowIfFailed();
         }
 
         await db.SaveChangesAsync(ct);
     }
 #pragma warning restore AMS0002
 
-    private const string FundMovedReason = "نُقل بند الإنتاج إلى صندوق آخر بعد إرسال المصروف - راجِع الصندوق";
+    /// <summary>The part of <see cref="FundMovedReason"/> that never changed: a document flagged before its wording did is
+    /// still recognised, so it is not flagged twice.</summary>
+    private const string FundMoved = "نُقل بند الإنتاج إلى صندوق آخر";
+    private const string FundMovedReason = FundMoved + " بعد إرسال مستند الصرف - راجِع الصندوق";
 }
 
 /// <summary>KOC: the kitchen removed a cost (or deleted its request). A Draft or Pending expense is cancelled by the system
@@ -116,7 +119,7 @@ internal sealed class KitchenOtherCostChangedHandler(FinanceDbContext db) : IInt
 internal sealed class KitchenOtherCostRemovedHandler(FinanceDbContext db, TimeProvider timeProvider) : IIntegrationEventHandler<KitchenOtherCostRemoved>
 {
     public const string CancelReason = "أُزيلت التكلفة من بند الإنتاج";
-    private const string ApprovedReason = "أُزيلت التكلفة من بند الإنتاج بعد اعتماد المصروف - راجِع وعكِس إن لزم";
+    private const string ApprovedReason = "أُزيلت التكلفة من بند الإنتاج بعد ترحيل الصرف - راجِع وعكِس إن لزم";
 
 #pragma warning disable AMS0002 // system-authored reaction to a Kitchen event - see KitchenOtherCostRecordedHandler
     public async Task HandleAsync(KitchenOtherCostRemoved @event, CancellationToken ct)

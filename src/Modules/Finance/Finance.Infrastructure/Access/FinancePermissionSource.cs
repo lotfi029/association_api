@@ -28,10 +28,10 @@ internal sealed class FinancePermissionSource : IPermissionSource
         Def(FinancePermissions.Transactions.Create, "Transactions", "Create", "تسجيل حركة مالية", impliedBy: FinancePermissions.Transactions.View),
         Def(FinancePermissions.Transactions.Submit, "Transactions", "Submit", "ترحيل المستندات", impliedBy: FinancePermissions.Transactions.View),
         Def(FinancePermissions.Transactions.Cancel, "Transactions", "Cancel", "إلغاء الحركة", impliedBy: FinancePermissions.Transactions.View),
-        Def(FinancePermissions.Transactions.Reverse, "Transactions", "Reverse", "عكس حركة معتمدة", impliedBy: FinancePermissions.Transactions.View),
+        Def(FinancePermissions.Transactions.Reverse, "Transactions", "Reverse", "عكس حركة مُرحّلة", impliedBy: FinancePermissions.Transactions.View),
 
-        Def(FinancePermissions.Reconciliation.View, "Reconciliation", "View", "عرض التسويات والجرد"),
-        Def(FinancePermissions.Reconciliation.Prepare, "Reconciliation", "Prepare", "إعداد التسويات وترحيلها", impliedBy: FinancePermissions.Reconciliation.View),
+        Def(FinancePermissions.Reconciliation.View, "Reconciliation", "View", "عرض الجرد والمطابقة"),
+        Def(FinancePermissions.Reconciliation.Prepare, "Reconciliation", "Prepare", "إعداد الجرد والمطابقة وترحيلهما", impliedBy: FinancePermissions.Reconciliation.View),
 
         Def(FinancePermissions.Reports.View, "Reports", "View", "عرض التقارير المالية"),
         Def(FinancePermissions.Reports.Export, "Reports", "Export", "تصدير التقارير المالية", impliedBy: FinancePermissions.Reports.View),
