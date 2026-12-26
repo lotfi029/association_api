@@ -22,7 +22,7 @@ internal sealed class GetReconciliationsValidator : AbstractValidator<GetReconci
     {
         RuleFor(q => q.Page).GreaterThanOrEqualTo(1);
         RuleFor(q => q.PageSize).InclusiveBetween(1, 200);
-        RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out ReconciliationStatus _)).WithMessage("حالة التسوية غير معروفة.");
+        RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out ReconciliationStatus _)).WithMessage("حالة الجرد أو المطابقة غير معروفة.");
     }
 }
 

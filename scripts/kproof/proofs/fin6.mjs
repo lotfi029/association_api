@@ -141,7 +141,7 @@ export default async function fin6(f) {
     const flagged = await waitFor(() => sql1(`select "Status" || ' | ' || "NeedsReview" || ' | ' || "NeedsReviewReason" from fin."FinancialTransactions"
       where "Id" = '${d3}' and "NeedsReview"`), 'approved flagged');
     log(`  approved: ${flagged}`);
-    ok(flagged.startsWith('3 | true | أُلغي إيصال الاستلام بعد اعتماد المصروف'), 'still Approved, flagged NeedsReview');
+    ok(flagged.startsWith('3 | true | أُلغي إيصال الاستلام بعد ترحيل الصرف'), 'still Approved, flagged NeedsReview');
     eq(sql1(`select "Balance" from fin."FinancialAccounts" where "Id" = '${cash}'`), before, 'balance untouched');
     assertConsistent('after the cancel paths');
   });

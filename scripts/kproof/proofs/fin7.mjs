@@ -1,5 +1,5 @@
 // FINANCE F7 (docs/FINANCE-EXEC-PLAN.md §6): reconciliation (FR-38..40, D-FIN-18, O3, O7, O8, N3, N4, S1). A cash count
-// with no difference (no adjustment) and with one (reason required; the approval posts a «فروق تسوية» adjustment and the
+// with no difference (no adjustment) and with one (reason required; the approval posts a «تسوية فرق» adjustment and the
 // balance equals the count); self-approval under both settings; a stale snapshot (409, return to draft, re-submit); a bank
 // reconciliation with cleared items and outstanding rows; clearing a row twice (409) and again after a cancel; the period
 // lock (a transaction dated on or before the date 409, its reversal dated today allowed, plus the adjustment reversal
@@ -39,7 +39,7 @@ export default async function fin7(f) {
 
   let adjustmentId;
   let cashB;
-  await s.proof(1, 'Cash count: difference 0 → Approved with no adjustment; difference −20 without a reason → 400, with one → adjustment «فروق تسوية», Balance = counted', async () => {
+  await s.proof(1, 'Cash count: difference 0 → Approved with no adjustment; difference −20 without a reason → 400, with one → adjustment «تسوية فرق», Balance = counted', async () => {
     const cashA = await cashBox(500);
     const r1 = await create(acc, cashA, 'CashCount', dayOffset(-1));
     await count(r1, [[200, 2], [50, 2]]);
