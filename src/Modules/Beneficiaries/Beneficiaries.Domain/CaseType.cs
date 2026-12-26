@@ -3,7 +3,7 @@ using SharedKernel;
 
 namespace Beneficiaries.Domain;
 
-/// <summary>FR-BEN-001-adjacent lookup, gated behind <c>Settings.View</c>/<c>Settings.Update</c>
+/// <summary>FR-BEN-001-adjacent lookup, gated behind <c>Beneficiaries.Settings.Manage</c>
 /// like HR's job titles and contract types - no dedicated permission group.</summary>
 internal sealed class CaseType : Entity, IAuditable
 {

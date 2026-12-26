@@ -13,7 +13,7 @@ namespace Beneficiaries.Infrastructure.Access;
 /// </summary>
 internal sealed class BeneficiariesPermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 19; // + Needs.ViewMoney. NWF: + Needs.Delete. APPROVALS-REMOVED: − the 3 Spn Approve permissions. FC A4: + Export; SPN: + 9 sponsorship-engine permissions
+    public int ExpectedCount => 20; // RR: + Settings.Manage. + Needs.ViewMoney. NWF: + Needs.Delete. APPROVALS-REMOVED: − the 3 Spn Approve permissions. FC A4: + Export; SPN: + 9 sponsorship-engine permissions
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -21,6 +21,8 @@ internal sealed class BeneficiariesPermissionSource : IPermissionSource
         .. DeclareAttachments(),
         .. DeclareFamilies(),
         .. DeclareSponsorships(),
+        // RR: BeneficiariesManager (Hr's RoleCatalog); whoever held Settings.Update got it once (Seed.RolesRedesignV1).
+        Spn(BeneficiariesPermissions.Settings.Manage, "Settings", "Manage", "إدارة القوائم الأساسية للمستفيدين", impliedBy: BeneficiariesPermissions.Beneficiaries.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareBeneficiaries() =>

@@ -1,11 +1,11 @@
-using Hr.Contracts;
 using Hr.Domain.Identity;
+using Hr.Infrastructure.Access;
 using Microsoft.AspNetCore.Identity;
 
 namespace Hr.Infrastructure.Seeding;
 
 /// <summary>
-/// The 4 system roles (FR-ROL-001). <see cref="RoleManager{TRole}.CreateAsync"/> is itself
+/// The 4 system roles (FR-ROL-001), as <see cref="RoleCatalog"/> defines them (RR). <see cref="RoleManager{TRole}.CreateAsync"/> is itself
 /// idempotency-safe to call repeatedly only if guarded by an existence check first (it would
 /// otherwise violate the unique index on <c>NormalizedName</c> and return a failed
 /// <see cref="IdentityResult"/>, not throw) - checked explicitly here rather than relying on that.
@@ -25,19 +25,11 @@ internal static class RoleSeeder
 {
     public static async Task SeedAsync(RoleManager<AppRole> roleManager, CancellationToken ct)
     {
-        (string Name, string NameAr, string Description)[] systemRoles =
-        [
-            (SystemRoleNames.Admin, "مدير النظام", "كل الصلاحيات"),
-            (SystemRoleNames.HR, "الموارد البشرية", "إدارة شؤون الموظفين"),
-            (SystemRoleNames.Manager, "مدير إدارة", "صلاحيات على موظفي إدارته"),
-            (SystemRoleNames.Employee, "موظف", "الخدمة الذاتية"),
-        ];
-
-        foreach ((string name, string nameAr, string description) in systemRoles)
+        foreach (DefaultRole role in RoleCatalog.All.Where(r => r.IsSystem))
         {
-            if (!await roleManager.RoleExistsAsync(name))
+            if (!await roleManager.RoleExistsAsync(role.Name))
             {
-                await roleManager.CreateAsync(AppRole.CreateSystem(name, description, nameAr));
+                await roleManager.CreateAsync(AppRole.CreateSystem(role.Name, role.Description, role.NameAr));
             }
         }
 

@@ -99,4 +99,10 @@ public static class FinancePermissions
         /// Dangerous.</summary>
         public const string Move = "Finance.PartyAccounts.Move";
     }
+
+    /// <summary>RR (RR-D2): read and change <c>fin.Settings</c>. Split from the app-wide <c>Settings.*</c>.</summary>
+    public static class Settings
+    {
+        public const string Manage = "Finance.Settings.Manage";
+    }
 }

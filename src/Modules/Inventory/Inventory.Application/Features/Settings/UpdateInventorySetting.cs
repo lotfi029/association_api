@@ -22,7 +22,7 @@ internal sealed class UpdateInventorySettingValidator : AbstractValidator<Update
     }
 }
 
-/// <summary>Settings.Update. FR §20: every change audited (the module's own ChangeTracker-diff
+/// <summary>Inventory.Settings.Manage. FR §20: every change audited (the module's own ChangeTracker-diff
 /// interceptor already covers this, H4's precedent - no extra event needed). Each key validates
 /// against its own expected shape before the write, since <see cref="Setting.Value"/> is a plain
 /// string with no type system of its own.

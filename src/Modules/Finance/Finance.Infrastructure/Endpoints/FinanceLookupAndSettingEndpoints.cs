@@ -13,8 +13,8 @@ using SharedKernel;
 namespace Finance.Infrastructure.Endpoints;
 
 /// <summary>
-/// Plan §3: the Finance pickers under <c>/api/finance/lookups</c>, gated <c>Finance.Transactions.View</c>. And O9: <c>fin.Settings</c> under the borrowed <c>Settings.View</c>/<c>Settings.Update</c>, the
-/// <c>InventorySettingsEndpoints</c> precedent.
+/// Plan §3: the Finance pickers under <c>/api/finance/lookups</c>, gated <c>Finance.Transactions.View</c>. And O9: <c>fin.Settings</c> under
+/// <c>Finance.Settings.Manage</c> (RR: split from the app-wide <c>Settings.*</c>).
 /// </summary>
 internal sealed class FinanceLookupAndSettingEndpoints : IEndpoint
 {
@@ -61,11 +61,11 @@ internal sealed class FinanceLookupAndSettingEndpoints : IEndpoint
 
         settings.MapGet("/", async (IQueryHandler<GetFinanceSettingsQuery, IReadOnlyList<FinanceSettingItem>> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetFinanceSettingsQuery(), ct)).Match(Results.Ok, r => r.ToProblem()))
-            .RequirePermission(BorrowedSettingsPermissions.View);
+            .RequirePermission(FinancePermissions.Settings.Manage);
 
         settings.MapPut("/{key}", async (string key, SettingRequest request, ICommandHandler<UpdateFinanceSettingCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new UpdateFinanceSettingCommand(key, request.Value), ct)).Match(Results.NoContent, r => r.ToProblem()))
-            .RequirePermission(BorrowedSettingsPermissions.Update);
+            .RequirePermission(FinancePermissions.Settings.Manage);
     }
 
     private sealed record SettingRequest(string Value);
