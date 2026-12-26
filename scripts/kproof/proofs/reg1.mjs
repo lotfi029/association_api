@@ -3,7 +3,7 @@
 //
 //   0  setup: accounts of three funds, a vendor, a sponsor, a family with one member, a borrower and one document of every kind
 //   1  a name: supplier, sponsor (his income and its posted reversal), family, free payee, free source, borrower - exactly their
-//      documents, and the row shows the name found
+//      documents, and the row shows the name found; a reversal, Draft or posted, is found and named by its original's party
 //   2  the number, the reference and the statement, as before
 //   3  an amount in every writing: 1500 / 1,500 / 1500.00 / Arabic-Indic digits, with their separators; a near amount and a badly
 //      grouped number find nothing
@@ -91,7 +91,7 @@ export default async function reg1(f) {
     while (sql1(`select count(*) from fin."FinancialTransactions" where "Amount" in (${ctx.amount}, ${ctx.amount}.25)`) !== '0');
 
     doc.vendor = await expense(admin, { accountId: ctx.cash, amount: ctx.amount, payeeSupplierId: ctx.vendor, payeeText: name.behind, notes: note });
-    doc.vendorKitchen = await expense(admin, { accountId: ctx.kitchenCash, amount: 11, payeeSupplierId: ctx.vendor, payeeText: null, notes: note });
+    doc.vendorKitchen = await expense(admin, { accountId: ctx.kitchenCash, amount: 11, payeeSupplierId: ctx.vendor, payeeText: name.behind, notes: note });
     doc.sponsor = await income(admin, { accountId: ctx.cash, amount: 12, category: 'DONATIONS', sourceSupplierId: ctx.sponsor, sourceText: null, notes: note });
     doc.family = await expense(admin, { accountId: ctx.cash, amount: 13, payeeFamilyId: ctx.family, payeeText: null, notes: note });
     doc.payee = await expense(fm, { accountId: ctx.cash, amount: Number(`${ctx.amount}.25`), payeeText: name.payee, notes: note });
@@ -106,7 +106,12 @@ export default async function reg1(f) {
     await submit(admin, doc.sponsor);
     doc.sponsorReversal = await reverse(admin, doc.sponsor, note);
     await submit(admin, doc.sponsorReversal);
-    await submit(admin, doc.family);
+    // Reversals that carry no party of their own: a supplier's, a free payee's and a free source's posted, a family's left a Draft.
+    for (const what of ['vendorKitchen', 'payee', 'source', 'family']) {
+      await submit(admin, doc[what]);
+      doc[`${what}Reversal`] = await reverse(admin, doc[what], note);
+      if (what !== 'family') await submit(admin, doc[`${what}Reversal`]);
+    }
 
     const account = await loanAccount(f, admin, { label: 'خزينة REG1', fund: 2000 });
     const at = await setup(f, admin, 'REG1');
@@ -121,17 +126,20 @@ export default async function reg1(f) {
   await s.proof(1, 'a name finds exactly its documents, and the row shows that name', async () => {
     const shown = (r) => [r.counterpartyNameAr, r.party?.nameAr, r.borrowerName].filter(Boolean).join(' | ');
     for (const [what, text, expected] of [
-      ['a supplier', name.vendor, [doc.vendor, doc.vendorKitchen]],
+      ['a supplier', name.vendor, [doc.vendor, doc.vendorKitchen, doc.vendorKitchenReversal]],
       ['a sponsor (the reversal through its party rows)', name.sponsor, [doc.sponsor, doc.sponsorReversal]],
-      ['a family', name.family, [doc.family]],
-      ['a free payee', name.payee, [doc.payee]],
-      ['a free source', name.source, [doc.source]],
+      ['a family', name.family, [doc.family, doc.familyReversal]],
+      ['a free payee', name.payee, [doc.payee, doc.payeeReversal]],
+      ['a free source', name.source, [doc.source, doc.sourceReversal]],
       ['a borrower', `مقترض REG1 ${tag}`, [doc.payout, doc.collection]],
     ]) {
       const rows = await only(text, expected, what);
       for (const r of rows) ok(shown(r).includes(text), `${what}: ${r.number} shows it (${shown(r)})`);
+      for (const r of rows.filter((x) => x.type === 'Reversal')) {
+        eq(r.counterpartyNameAr, rows.find((x) => x.id === r.reversesTransactionId).counterpartyNameAr, `${what}: ${r.number} names its original's other party`);
+      }
     }
-    await only(`  ${name.vendor}  `, [doc.vendor, doc.vendorKitchen], 'spaces around the text');
+    await only(`  ${name.vendor}  `, [doc.vendor, doc.vendorKitchen, doc.vendorKitchenReversal], 'spaces around the text');
   });
 
   await s.proof(2, 'the number, the reference and the statement are still found', async () => {
@@ -159,7 +167,7 @@ export default async function reg1(f) {
     for (const text of [grouped, `${plain}.00`, `${grouped}.00`, arabic(grouped), arabic(`${plain}.00`), arabic(plain[0]) + '٬' + arabic(plain.slice(1)) + '٫' + arabic('00')]) {
       await only(text, [doc.vendor], 'the amount');
     }
-    for (const text of [`${plain}.25`, `${grouped}.25`, arabic(`${plain}.25`)]) await only(text, [doc.payee], 'the amount with piastres');
+    for (const text of [`${plain}.25`, `${grouped}.25`, arabic(`${plain}.25`)]) await only(text, [doc.payee, doc.payeeReversal], 'the amount with piastres');
     await only(`${plain}.26`, [], 'a near amount');
     await only(`${plain.slice(0, 2)},${plain.slice(2)}`, [], 'a badly grouped number');
   });
@@ -172,7 +180,8 @@ export default async function reg1(f) {
   });
 
   await s.proof(5, 'fund scope: a kitchen-fund-only accountant finds nothing of another fund', async () => {
-    await only(name.vendor, [doc.vendorKitchen], 'the supplier: the kitchen document only', ka);
+    const kitchen = await only(name.vendor, [doc.vendorKitchen, doc.vendorKitchenReversal], 'the supplier: the kitchen document and its reversal only', ka);
+    ok(kitchen.every((r) => r.counterpartyNameAr.includes(name.vendor)), 'both rows name the supplier');
     const { number } = await txn(admin, doc.vendor);
     for (const [what, text] of [
       ['a sponsor', name.sponsor], ['a family', name.family], ['a free payee', name.payee], ['a free source', name.source],
@@ -184,7 +193,9 @@ export default async function reg1(f) {
   });
 
   await s.proof(6, 'what the row does not show is not found, a health-hidden need included', async () => {
-    eq(sql1(`select "PayeeText" from fin."FinancialTransactions" where "Id" = '${doc.vendor}'`), name.behind, 'the free text is stored behind the supplier');
+    for (const id of [doc.vendor, doc.vendorKitchen]) { // the second is reversed: its reversal hides the text too
+      eq(sql1(`select "PayeeText" from fin."FinancialTransactions" where "Id" = '${id}'`), name.behind, 'the free text is stored behind the supplier');
+    }
     for (const [what, text] of [
       ['a text behind the supplier', name.behind], ['a member of the family', name.member], ['the family\'s phone', ctx.familyPhone],
       ['a national id', ctx.memberNid], ['a supplier\'s phone', ctx.supplierPhone]]) {
@@ -205,8 +216,8 @@ export default async function reg1(f) {
     ok(chips.length === 1 && chips[0].hidden && chips[0].number === null, `the need is hidden from the accountant (${JSON.stringify(chips)})`);
     for (const token of [accountant, admin]) {
       ok(!(await find({ search: needNumber }, token)).rows.some((x) => x.id === doc.need), 'the hidden need\'s number does not find its expense');
-      const rows = await only(name.family, [doc.family, doc.need], 'the family, as both rows name it', token);
-      ok(rows.every((x) => x.counterpartyNameAr.includes(name.family)), 'both rows show the family');
+      const rows = await only(name.family, [doc.family, doc.familyReversal, doc.need], 'the family, as every row names it', token);
+      ok(rows.every((x) => x.counterpartyNameAr.includes(name.family)), 'every row shows the family');
     }
     assertParty('reg1 6');
   });

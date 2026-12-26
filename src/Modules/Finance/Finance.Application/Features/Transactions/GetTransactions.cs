@@ -248,8 +248,13 @@ internal static class TransactionMap
         Dictionary<Guid, string> funds = await db.Funds.AsNoTracking().ApplyFundScope(fundContext).Where(f => fundIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.NameAr, ct);
         Dictionary<Guid, string> categories = await db.TransactionCategories.AsNoTracking().Where(c => categoryIds.Contains(c.Id)).ToDictionaryAsync(c => c.Id, c => c.NameAr, ct);
         Dictionary<Guid, LoanLink> loans = await LoanLinksAsync(db, fundContext, page.Select(t => t.LoanId), ct);
-        Guid[] supplierIds = [.. page.SelectMany(t => new[] { t.SourceSupplierId, t.PayeeSupplierId }).OfType<Guid>().Distinct()];
-        Guid[] familyIds = [.. page.Select(t => t.PayeeFamilyId).OfType<Guid>().Distinct()];
+        // A reversal carries no other party of its own: its original names it, read in the caller's scope like the row itself.
+        Guid[] originalIds = [.. page.Where(t => t.Type == TransactionType.Reversal).Select(t => t.ReversesTransactionId).OfType<Guid>().Distinct()];
+        Dictionary<Guid, FinancialTransaction> originals = originalIds.Length == 0 ? []
+            : await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext).Where(t => originalIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
+        FinancialTransaction[] naming = [.. page, .. originals.Values];
+        Guid[] supplierIds = [.. naming.SelectMany(t => new[] { t.SourceSupplierId, t.PayeeSupplierId }).OfType<Guid>().Distinct()];
+        Guid[] familyIds = [.. naming.Select(t => t.PayeeFamilyId).OfType<Guid>().Distinct()];
         Dictionary<Guid, string> supplierNames = suppliers is null || supplierIds.Length == 0 ? []
             : (await suppliers.GetAsync(supplierIds, ct)).ToDictionary(x => x.Id, x => x.NameAr);
         Dictionary<Guid, string> familyNames = families is null || familyIds.Length == 0 ? []
@@ -257,11 +262,13 @@ internal static class TransactionMap
         static string? Name(Dictionary<Guid, string> map, Guid? id) => id is Guid g && map.TryGetValue(g, out string? n) ? n : null;
 
         // The register's search (TransactionSearch) matches these same names: change both together.
-        // FRD-A1: income → its source; expense → its supplier, else its family, else the free text; other types → null.
+        // FRD-A1: income → its source; expense → its supplier, else its family, else the free text; reversal → its original's;
+        // other types → null.
         string? Counterparty(FinancialTransaction t) => t.Type switch
         {
             TransactionType.Income => Name(supplierNames, t.SourceSupplierId) ?? t.SourceText,
             TransactionType.Expense => Name(supplierNames, t.PayeeSupplierId) ?? Name(familyNames, t.PayeeFamilyId) ?? t.PayeeText,
+            TransactionType.Reversal => t.ReversesTransactionId is Guid o && originals.TryGetValue(o, out FinancialTransaction? original) ? Counterparty(original) : null,
             _ => null,
         };
 

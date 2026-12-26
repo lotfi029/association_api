@@ -19,7 +19,7 @@ namespace Finance.Application.Features.Transactions;
 /// The register's one search box: the number, the reference, the statement, the other party's name, or an amount.
 /// <para>
 /// A name is found only where the row shows it to this caller, so a hit never tells more than the row does: the counterparty of
-/// <see cref="TransactionMap"/> (an income's source, an expense's payee), the party of <see cref="TransactionParties"/> (the same
+/// <see cref="TransactionMap"/> (an income's source, an expense's payee, a reversal's original's), the party of <see cref="TransactionParties"/> (the same
 /// choice, from the same fund-scoped rows), and the borrower of a loan in scope. A supplier's or a family's name is looked up in its
 /// own directory first and matched here by id, so the filter stays on the raw rows and the total, the page and a count agree.
 /// </para>
@@ -58,21 +58,27 @@ internal static partial class TransactionSearch
                 (e, a) => new { e.TransactionId, a.PartyType, a.PartyId });
         IQueryable<TransactionPartyLine> planned = db.TransactionPartyLines.AsNoTracking().Where(l => l.PartyType != PartyType.Association);
 
+        // The documents whose counterparty has the name: the free text only when no supplier or family stands before it.
+        IQueryable<Guid> named = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(x => x.Type == TransactionType.Income
+                    && (x.SourceSupplierId != null && supplierIds.Contains(x.SourceSupplierId.Value)
+                        || x.SourceSupplierId == null && x.SourceText != null && EF.Functions.ILike(x.SourceText, pattern, LikePattern.EscapeChar))
+                || x.Type == TransactionType.Expense
+                    && (x.PayeeSupplierId != null && supplierIds.Contains(x.PayeeSupplierId.Value)
+                        || x.PayeeSupplierId == null && x.PayeeFamilyId != null && familyIds.Contains(x.PayeeFamilyId.Value)
+                        || x.PayeeSupplierId == null && x.PayeeFamilyId == null && x.PayeeText != null
+                            && EF.Functions.ILike(x.PayeeText, pattern, LikePattern.EscapeChar)))
+            .Select(x => x.Id);
+
         return Result.Success(documents.Where(x =>
             EF.Functions.ILike(x.Number, pattern, LikePattern.EscapeChar)
             || x.Reference != null && EF.Functions.ILike(x.Reference, pattern, LikePattern.EscapeChar)
             || x.Notes != null && EF.Functions.ILike(x.Notes, pattern, LikePattern.EscapeChar)
             || amount != null && x.Amount == amount
 
-            // The row's counterparty: the free text only when no supplier or family stands before it.
-            || x.Type == TransactionType.Income
-                && (x.SourceSupplierId != null && supplierIds.Contains(x.SourceSupplierId.Value)
-                    || x.SourceSupplierId == null && x.SourceText != null && EF.Functions.ILike(x.SourceText, pattern, LikePattern.EscapeChar))
-            || x.Type == TransactionType.Expense
-                && (x.PayeeSupplierId != null && supplierIds.Contains(x.PayeeSupplierId.Value)
-                    || x.PayeeSupplierId == null && x.PayeeFamilyId != null && familyIds.Contains(x.PayeeFamilyId.Value)
-                    || x.PayeeSupplierId == null && x.PayeeFamilyId == null && x.PayeeText != null
-                        && EF.Functions.ILike(x.PayeeText, pattern, LikePattern.EscapeChar))
+            // The row's counterparty: its own, or for a reversal its original's.
+            || named.Contains(x.Id)
+            || x.Type == TransactionType.Reversal && x.ReversesTransactionId != null && named.Contains(x.ReversesTransactionId.Value)
             || x.LoanId != null && loans.Contains(x.LoanId.Value)
 
             // The row's one party: a posted row in scope, else a planned line, else the family payee; a sponsor before a family.
