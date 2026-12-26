@@ -70,7 +70,7 @@ internal static class NeedEnums
 
 // ─── the tree ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/// <summary>The tree (Settings: <c>Settings.View</c>; picker: <c>Inventory.Beneficiaries.View</c>). A sensitive root and its
+/// <summary>The tree (Settings: <c>Beneficiaries.Settings.Manage</c>; picker: <c>Inventory.Beneficiaries.View</c>). A sensitive root and its
 /// branch are absent without <c>Members.Health</c> (F4 - medical roots are health data, even in Settings).</summary>
 internal sealed class GetNeedTreeHandler(BeneficiariesDbContext db, ICurrentUser currentUser) : IQueryHandler<GetNeedTreeQuery, IReadOnlyList<NeedCategoryNode>>
 {
@@ -160,7 +160,7 @@ internal static class NeedCategoryRules
     }
 }
 
-/// <summary>Settings.Update. A root (no parent) or a child under a level-1/2 node (≤ 3 levels, H1).</summary>
+/// <summary>Beneficiaries.Settings.Manage. A root (no parent) or a child under a level-1/2 node (≤ 3 levels, H1).</summary>
 internal sealed class CreateNeedCategoryHandler(BeneficiariesDbContext db, ICurrentUser currentUser) : ICommandHandler<CreateNeedCategoryCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateNeedCategoryCommand command, CancellationToken ct = default)
@@ -207,7 +207,7 @@ internal sealed class CreateNeedCategoryHandler(BeneficiariesDbContext db, ICurr
     }
 }
 
-/// <summary>Settings.Update. The parent never changes (no move across roots once used, schema §8).</summary>
+/// <summary>Beneficiaries.Settings.Manage. The parent never changes (no move across roots once used, schema §8).</summary>
 internal sealed class UpdateNeedCategoryHandler(BeneficiariesDbContext db, ICurrentUser currentUser) : ICommandHandler<UpdateNeedCategoryCommand>
 {
     private static bool SameStatuses(string? a, string? b)

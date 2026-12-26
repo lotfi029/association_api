@@ -14,7 +14,7 @@ internal sealed class CreateCaseTypeValidator : AbstractValidator<CreateCaseType
     public CreateCaseTypeValidator() => RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
 }
 
-/// <summary>Settings.Update. FR-BEN-001's own fixed initial set (Food Aid, Medical, Housing,
+/// <summary>Beneficiaries.Settings.Manage. FR-BEN-001's own fixed initial set (Food Aid, Medical, Housing,
 /// Education, Emergency, Other) is seeded data, not a hardcoded enum - a further case type is one
 /// row through this endpoint.</summary>
 internal sealed class CreateCaseTypeHandler(BeneficiariesDbContext db) : ICommandHandler<CreateCaseTypeCommand, Guid>
