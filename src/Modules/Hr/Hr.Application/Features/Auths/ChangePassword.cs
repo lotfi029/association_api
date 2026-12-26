@@ -2,6 +2,7 @@ using System.Globalization;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
 using FluentValidation;
+using Hr.Application.Features.Settings;
 using Hr.Contracts.Auth;
 using Hr.Domain;
 using Hr.Domain.Errors;
@@ -54,7 +55,7 @@ internal sealed class ChangePasswordHandler(
             return Result.Failure(AuthErrors.CurrentPasswordIncorrect);
         }
 
-        PasswordPolicy policy = await ReadPolicyAsync(ct);
+        PasswordPolicy policy = await PasswordPolicy.ReadAsync(db, ct);
         Error? policyError = policy.Validate(command.NewPassword);
         if (policyError is not null)
         {
@@ -106,42 +107,32 @@ internal sealed class ChangePasswordHandler(
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }
+}
+#pragma warning restore AMS0002
 
-    private async Task<PasswordPolicy> ReadPolicyAsync(CancellationToken ct)
+/// <summary>FR-ACT-005's configurable rules, resolved once per change from live <see cref="Setting"/>
+/// rows (<see cref="ReadAsync"/>) - never captured at startup, so an admin's change (H7) takes effect
+/// on the very next password set.</summary>
+internal sealed record PasswordPolicy(
+    int MinLength, bool RequireUppercase, bool RequireLowercase, bool RequireDigit, bool RequireSymbol, int HistoryCount)
+{
+    /// <summary>The one read behind both the enforcement (<see cref="ChangePasswordHandler"/>) and the rules
+    /// the page states (<see cref="GetPasswordRulesHandler"/>), so the two can never disagree.</summary>
+    public static async Task<PasswordPolicy> ReadAsync(HrDbContext db, CancellationToken ct)
     {
-        Dictionary<string, string> settings = await db.Settings
+        Dictionary<string, string> settings = await db.Settings.AsNoTracking()
             .Where(s => s.Key.StartsWith("Security.Password"))
             .ToDictionaryAsync(s => s.Key, s => s.Value, ct);
 
         return new PasswordPolicy(
-            MinLength: ReadInt(settings, SettingKeys.SecurityPasswordMinLength, 8),
-            RequireUppercase: ReadBool(settings, SettingKeys.SecurityPasswordRequireUppercase, false),
-            RequireLowercase: ReadBool(settings, SettingKeys.SecurityPasswordRequireLowercase, false),
-            RequireDigit: ReadBool(settings, SettingKeys.SecurityPasswordRequireDigit, false),
-            RequireSymbol: ReadBool(settings, SettingKeys.SecurityPasswordRequireSymbol, false),
-            HistoryCount: ReadInt(settings, SettingKeys.SecurityPasswordHistoryCount, 5));
+            MinLength: PasswordPolicyKeys.Int(settings, SettingKeys.SecurityPasswordMinLength, 8),
+            RequireUppercase: PasswordPolicyKeys.Bool(settings, SettingKeys.SecurityPasswordRequireUppercase, false),
+            RequireLowercase: PasswordPolicyKeys.Bool(settings, SettingKeys.SecurityPasswordRequireLowercase, false),
+            RequireDigit: PasswordPolicyKeys.Bool(settings, SettingKeys.SecurityPasswordRequireDigit, false),
+            RequireSymbol: PasswordPolicyKeys.Bool(settings, SettingKeys.SecurityPasswordRequireSymbol, false),
+            HistoryCount: PasswordPolicyKeys.Int(settings, SettingKeys.SecurityPasswordHistoryCount, 5));
     }
 
-    /// <summary>FIX-9 review response: <c>CultureInfo.InvariantCulture</c> - see
-    /// <c>GetPasswordPolicyHandler.ReadInt</c>'s identical fix; both read the same
-    /// <c>Security.Password*</c> settings and must parse them the same way.</summary>
-    private static int ReadInt(Dictionary<string, string> settings, string key, int fallback) =>
-        settings.TryGetValue(key, out string? raw)
-            && int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int value)
-                ? value
-                : fallback;
-
-    private static bool ReadBool(Dictionary<string, string> settings, string key, bool fallback) =>
-        settings.TryGetValue(key, out string? raw) && bool.TryParse(raw, out bool value) ? value : fallback;
-}
-#pragma warning restore AMS0002
-
-/// <summary>FR-ACT-005's five configurable rules, resolved once per change from live
-/// <see cref="Setting"/> rows (see <see cref="ChangePasswordHandler.ReadPolicyAsync"/>) - never
-/// captured at startup, so an admin's change (H7) takes effect on the very next password set.</summary>
-internal sealed record PasswordPolicy(
-    int MinLength, bool RequireUppercase, bool RequireLowercase, bool RequireDigit, bool RequireSymbol, int HistoryCount)
-{
     public Error? Validate(string password)
     {
         if (password.Length < MinLength)

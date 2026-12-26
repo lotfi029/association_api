@@ -387,7 +387,8 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
     /// Same method now serves <c>Login</c>'s natural-expiry branch (W3): rather than refusing an
     /// expired sign-in outright, it marks the password for a forced change and lets the sign-in
     /// through with a token A2's per-request hook then restricts to
-    /// <c>/api/auth/change-password</c> - a naturally expired password is recoverable the same
+    /// <c>/api/auth/change-password</c> and the read of the password rules
+    /// (<c>/api/auth/password-rules</c>) - a naturally expired password is recoverable the same
     /// way an admin-issued temporary one is, instead of bricking the account.</summary>
     public void MarkPasswordReset(DateTimeOffset now)
     {
