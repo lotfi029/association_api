@@ -3,7 +3,7 @@
 // accountant: no Manage; kitchenaccountant: Accountant minus AllFunds, Kitchen fund only; cook: no Finance permission).
 // Money proofs end with fin_balance_check.sql. Accounts are KPROOF rows named after the run's fixture tag; nothing is deleted.
 import { api, dayOffset, eq, log, ok, sql, sql1, suite, today } from './lib.mjs';
-import { assertBalanced, createAccount, expectError, financeFixture, FUND } from './finlib.mjs';
+import { assertBalanced, createAccount, expectError, expense, financeFixture, FUND, submit } from './finlib.mjs';
 
 export default async function fin2(f) {
   const s = suite('fin2');
@@ -48,13 +48,14 @@ export default async function fin2(f) {
     eq((await api('GET', `/api/finance/accounts/${generalCash}`, acc)).id, generalCash, 'AllFunds accountant sees it');
   });
 
-  await s.proof(3, 'A system fund cannot be deactivated (409 Finance.SystemFund); nor a fund with active accounts', async () => {
+  // association_docs#152 (choice 8): a fund stops at zero, whatever its accounts are; before, it stopped once they were all inactive.
+  await s.proof(3, 'A system fund cannot be deactivated (409 Finance.SystemFund); nor a fund that is not at zero; at zero it stops', async () => {
     await expectError('POST', `/api/finance/funds/${GEN}/status`, fm, { isActive: false }, 409, 'Finance.SystemFund');
     await expectError('POST', `/api/finance/funds/${KIT}/status`, fm, { isActive: false }, 409, 'Finance.SystemFund');
     const zakat = (await api('POST', '/api/finance/funds', fm, { code: `Z${tag}`.slice(0, 20), nameAr: `KPROOF-زكاة ${tag}`, notes: null }, [201])).id;
-    const zakatCash = await createAccount(fm, { nameAr: `KPROOF-خزينة الزكاة ${tag}`, fundId: zakat });
+    const zakatCash = await createAccount(fm, { nameAr: `KPROOF-خزينة الزكاة ${tag}`, fundId: zakat, opening: 40 });
     await expectError('POST', `/api/finance/funds/${zakat}/status`, fm, { isActive: false }, 409, 'Finance.FundNotEmpty');
-    await api('POST', `/api/finance/accounts/${zakatCash}/status`, fm, { isActive: false }, [204]);
+    await submit(fm, await expense(fm, { accountId: zakatCash, amount: 40 }));
     await api('POST', `/api/finance/funds/${zakat}/status`, fm, { isActive: false }, [204]);
     await expectError('POST', '/api/finance/funds', fm, { code: `Z${tag}`.slice(0, 20), nameAr: 'KPROOF-مكرر', notes: null }, 409, 'Finance.FundCodeTaken');
   });

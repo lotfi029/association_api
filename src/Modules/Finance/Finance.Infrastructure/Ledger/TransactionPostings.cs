@@ -58,6 +58,17 @@ internal static class TransactionPostings
         _ => false,
     };
 
+    /// <summary><see cref="For"/>'s rule by fund, for a sum over many documents: which way a document of this type moves its
+    /// <c>FundId</c> and its <c>ToFundId</c> (+1 in, -1 out, 0 not at all). A reversal is the opposite of its original's type.</summary>
+    public static (int Fund, int ToFund) FundSigns(TransactionType type, short? adjustmentSign) => type switch
+    {
+        TransactionType.Income => (1, 0),
+        TransactionType.Expense => (-1, 0),
+        TransactionType.Transfer => (-1, 1),
+        TransactionType.Adjustment => (adjustmentSign == 1 ? 1 : -1, 0),
+        _ => throw new InvalidOperationException($"Unknown transaction type {type}."),
+    };
+
     /// <summary>How much <paramref name="t"/> takes out of <paramref name="accountId"/> when approved (0 when it only puts
     /// money in, or does not touch it).</summary>
     public static decimal OutflowFrom(FinancialTransaction t, FinancialTransaction? original, Guid accountId) =>

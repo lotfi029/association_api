@@ -34,6 +34,13 @@ internal sealed class FundAccountCategoryEndpoints : IEndpoint
             (await handler.HandleAsync(new GetFundQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Funds.View);
 
+        funds.MapGet("/{id:guid}/documents", async (
+            Guid id, HttpContext http, IQueryHandler<GetFundDocumentsQuery, IReadOnlyList<FundDocumentRow>> handler, CancellationToken ct,
+            DateOnly? from = null, DateOnly? to = null, string? search = null, int? page = null, int? size = null) =>
+            (await handler.HandleAsync(new GetFundDocumentsQuery(id, from, to, search, page, size), ct))
+                .Match(list => ListResults.Ok(list, http), r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Transactions.View);
+
         funds.MapPost("/", async (CreateFundCommand command, ICommandHandler<CreateFundCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/finance/funds/{id}", new { id }), r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Funds.Manage);

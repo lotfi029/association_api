@@ -48,6 +48,7 @@ const EMPLOYEE_NAME_AR = {
   op120first: 'صاحب المسودات الأول', op120second: 'صاحب المسودات الثاني', op120scoped: 'محاسب صندوق المسودات',
   acw1scoped: 'مدير صندوق واحد',
   fbl1scoped: 'مدير رصيد صندوق واحد',
+  fdp1scoped: 'مدير مستندات صندوق واحد',
 };
 
 /** A fresh employee; `departmentId` defaults to any active department. Returns { id, userName, email }. */

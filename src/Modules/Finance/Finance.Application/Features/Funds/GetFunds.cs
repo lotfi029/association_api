@@ -13,7 +13,8 @@ using SharedKernel;
 namespace Finance.Application.Features.Funds;
 
 /// <summary>Finance.Funds.View. The funds in scope (D-FIN-19), each with its balance - the sum of its own movements,
-/// split into cash and bank (<see cref="FundBalances"/>). Three set-based queries, never one per fund.</summary>
+/// split into cash and bank (<see cref="FundBalances"/>) - and what waits to post on it (<see cref="FundWaiting"/>). Four
+/// set-based queries, never one per fund.</summary>
 internal sealed class GetFundsHandler(FinanceDbContext db, IFundContext fundContext) : IQueryHandler<GetFundsQuery, IReadOnlyList<FundSummary>>
 {
     public async Task<Result<IReadOnlyList<FundSummary>>> HandleAsync(GetFundsQuery query, CancellationToken ct = default)
@@ -42,8 +43,9 @@ internal sealed class GetFundHandler(FinanceDbContext db, IFundContext fundConte
     }
 }
 
-/// <summary>The funds with their balance, cash and bank apart (<see cref="FundBalances"/>). <c>AccountCount</c> is the accounts
-/// that belong to the fund today, not every account its money is on.</summary>
+/// <summary>The funds with their balance, cash and bank apart (<see cref="FundBalances"/>), and what waits to post on them
+/// (<see cref="FundWaiting"/>). <c>AccountCount</c> is the accounts that belong to the fund today, not every account its money
+/// is on.</summary>
 internal static class FundSummaries
 {
     public static async Task<IReadOnlyList<FundSummary>> OfAsync(
@@ -54,13 +56,18 @@ internal static class FundSummaries
             db,
             db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext).Where(e => ids.Contains(e.FundId)),
             db.FinancialAccounts.ApplyFundScope(fundContext).Where(a => ids.Contains(a.FundId)), ct);
+        Dictionary<Guid, FundWaitingSum> waiting = await FundWaiting.SumsAsync(
+            db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext), ids, ct);
 
         return [.. funds.Select(f =>
         {
             decimal cash = parts.Where(p => p.FundId == f.Id && p.Account.Type == AccountType.Cash).Sum(p => p.Amount);
             decimal bank = parts.Where(p => p.FundId == f.Id && p.Account.Type == AccountType.Bank).Sum(p => p.Amount);
             int count = parts.Count(p => p.FundId == f.Id && p.Account.FundId == f.Id);
-            return new FundSummary(f.Id, f.Code, f.NameAr, f.Kind.ToString(), f.IsSystem, f.IsActive, f.Notes, cash + bank, cash, bank, count);
+            FundWaitingSum? waits = waiting.GetValueOrDefault(f.Id);
+            return new FundSummary(
+                f.Id, f.Code, f.NameAr, f.Kind.ToString(), f.IsSystem, f.IsActive, f.Notes, cash + bank, cash, bank, count,
+                waits?.In ?? 0m, waits?.Out ?? 0m, waits?.Count ?? 0);
         })];
     }
 }

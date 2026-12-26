@@ -533,7 +533,7 @@
     <value>لا يمكن إيقاف صندوق أساسي من صناديق النظام.</value>
   </data>
   <data name="Finance.FundNotEmpty" xml:space="preserve">
-    <value>الصندوق به حسابات نشطة؛ أوقفها أولًا.</value>
+    <value>لا يمكن إيقاف الصندوق إلا ورصيده صفر وليس عليه مستند ينتظر الترحيل.</value>
   </data>
   <data name="Finance.FundInactive" xml:space="preserve">
     <value>الصندوق غير نشط.</value>

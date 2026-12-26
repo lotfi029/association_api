@@ -521,7 +521,7 @@
     <value>A system fund cannot be deactivated.</value>
   </data>
   <data name="Finance.FundNotEmpty" xml:space="preserve">
-    <value>The fund still has active accounts; deactivate them first.</value>
+    <value>A fund stops only when its balance is zero and no document waits to post on it.</value>
   </data>
   <data name="Finance.FundInactive" xml:space="preserve">
     <value>The fund is inactive.</value>
