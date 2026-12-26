@@ -1,15 +1,17 @@
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using BuildingBlocks.Messaging;
 using Hr.Contracts.Roles;
 using Hr.Domain.Errors;
 using Hr.Infrastructure;
+using Hr.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Hr.Application.Features.Roles;
 
 /// <summary>Identity.Roles.View. No validator - a missing/empty id resolves to NotFound naturally.</summary>
-internal sealed class GetRoleHandler(HrDbContext db) : IQueryHandler<GetRoleQuery, RoleDetail>
+internal sealed class GetRoleHandler(HrDbContext db, IPermissionRegistry registry) : IQueryHandler<GetRoleQuery, RoleDetail>
 {
     public async Task<Result<RoleDetail>> HandleAsync(GetRoleQuery query, CancellationToken ct = default)
     {
@@ -28,6 +30,9 @@ internal sealed class GetRoleHandler(HrDbContext db) : IQueryHandler<GetRoleQuer
             .OrderBy(p => p)
             .ToListAsync(ct);
 
-        return Result.Success(new RoleDetail(role.Id, role.Name!, role.NameAr, role.Description, role.IsSystemRole, permissions));
+        DefaultRole? definition = RoleCatalog.Find(role.Name);
+        return Result.Success(new RoleDetail(
+            role.Id, role.Name!, role.NameAr, role.Description, role.IsSystemRole, permissions,
+            definition?.Area, definition is not null, RoleSummaries.MatchesDefault(definition, permissions, registry)));
     }
 }

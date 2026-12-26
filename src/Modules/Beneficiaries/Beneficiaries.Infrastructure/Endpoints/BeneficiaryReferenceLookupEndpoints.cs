@@ -13,7 +13,7 @@ namespace Beneficiaries.Infrastructure.Endpoints;
 /// <summary>B1.2-2: read-only, role-safe reference lookups for the beneficiary-registration
 /// screen, gated <c>Inventory.Families.View</c> - deliberately a separate file from
 /// <c>BeneficiaryLookupEndpoints.cs</c>, which despite its name is the Social Status/Case Type
-/// admin CRUD surface (gated <c>Settings.View</c>/<c>Settings.Update</c>), left untouched here.
+/// admin CRUD surface (gated <c>Beneficiaries.Settings.Manage</c>), left untouched here.
 /// Reuses the same queries/handlers as that CRUD surface, projecting to a narrower response
 /// shape.</summary>
 internal sealed class BeneficiaryReferenceLookupEndpoints : IEndpoint

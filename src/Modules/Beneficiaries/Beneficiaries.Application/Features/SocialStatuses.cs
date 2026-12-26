@@ -14,7 +14,7 @@ internal sealed class CreateSocialStatusValidator : AbstractValidator<CreateSoci
     public CreateSocialStatusValidator() => RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
 }
 
-/// <summary>Settings.Update. FR-BEN-001's own fixed initial set (Widowed, Divorced, Married,
+/// <summary>Beneficiaries.Settings.Manage. FR-BEN-001's own fixed initial set (Widowed, Divorced, Married,
 /// Single, Orphan, Other) is seeded data, not a hardcoded enum - a further status is one row
 /// through this endpoint.</summary>
 internal sealed class CreateSocialStatusHandler(BeneficiariesDbContext db) : ICommandHandler<CreateSocialStatusCommand, Guid>

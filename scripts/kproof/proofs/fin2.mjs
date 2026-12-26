@@ -106,8 +106,8 @@ export default async function fin2(f) {
     ok(kitchenOnly.some((c) => c.code === 'STORE-PURCH'), 'the General category is offered');
   });
 
-  await s.proof(9, 'Settings: borrowed Settings.View/Update (FinanceManager 403); invalid values 400; a valid change round-trips', async () => {
-    await expectError('GET', '/api/finance/settings', fm, undefined, 403);
+  await s.proof(9, 'Settings: Finance.Settings.Manage (the accountant 403); invalid values 400; a valid change round-trips', async () => {
+    await expectError('GET', '/api/finance/settings', acc, undefined, 403);
     await expectError('PUT', '/api/finance/settings/Finance.SponsorshipGraceDays', admin, { value: '-1' }, 400, 'Finance.SettingInvalid');
     await expectError('PUT', '/api/finance/settings/Finance.SponsorshipOverpaymentPolicy', admin, { value: 'Reject' }, 404, 'Finance.SettingNotFound'); // BS-A5: removed
     await expectError('PUT', '/api/finance/settings/Finance.AttachmentAllowedExtensions', admin, { value: '.exe' }, 400, 'Finance.SettingInvalid');

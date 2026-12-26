@@ -29,7 +29,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
 {
     /// <summary>INV2-S6: the old document permissions (Receipts, Distributions, Returns, Transfers, Adjustments, KitchenIssues,
     /// KitchenReturns - 29) are gone; StockEntries/StockCounts (S2) replace them.</summary>
-    public int ExpectedCount => 42; // APPROVALS-REMOVED: − Retirement.Approve, Adjustments.Approve, PurchaseOrders.FinanceApprove. KL-A6: − Warehouses.AssignKeeper/OperateAll, − Stock.ViewAllWarehouses (keepers removed). KD-3: + PurchaseOrders.FinanceApprove. // INV3 P6: - Batches.View/OverrideAllocation (obsolete). INV3 P3: + OpeningBalances.* (4), Adjustments.Approve, Receipts.OverReceive. P2: + ItemAttributes.* (INV2-S6: 40)
+    public int ExpectedCount => 43; // RR: + Settings.Manage. APPROVALS-REMOVED: − Retirement.Approve, Adjustments.Approve, PurchaseOrders.FinanceApprove. KL-A6: − Warehouses.AssignKeeper/OperateAll, − Stock.ViewAllWarehouses (keepers removed). KD-3: + PurchaseOrders.FinanceApprove. // INV3 P6: - Batches.View/OverrideAllocation (obsolete). INV3 P3: + OpeningBalances.* (4), Adjustments.Approve, Receipts.OverReceive. P2: + ItemAttributes.* (INV2-S6: 40)
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -44,6 +44,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         .. DeclareTransactions(),
         .. DeclareReports(),
         .. DeclareDashboard(),
+        .. DeclareSettings(),
         .. DeclarePurchaseOrders(),
         .. DeclareLending(),
     ];
@@ -150,6 +151,11 @@ internal sealed class InventoryPermissionSource : IPermissionSource
     private static IReadOnlyList<PermissionDefinition> DeclareDashboard() =>
     [
         Def(InventoryPermissions.Dashboard.View, "Dashboard", "View", "عرض لوحة معلومات المخزون"),
+    ];
+
+    private static IReadOnlyList<PermissionDefinition> DeclareSettings() =>
+    [
+        Def(InventoryPermissions.Settings.Manage, "Settings", "Manage", "إدارة إعدادات المخزون"),
     ];
 
     private static PermissionDefinition Def(

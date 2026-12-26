@@ -7,8 +7,7 @@ using SharedKernel;
 
 namespace Inventory.Application.Features.Settings;
 
-/// <summary>Settings.View (borrowed, matching every other small Inventory lookup - FR §20's own
-/// wording, "permissions Settings.View/Settings.Update").</summary>
+/// <summary>Inventory.Settings.Manage (RR).</summary>
 internal sealed class GetInventorySettingsHandler(InventoryDbContext db) : IQueryHandler<GetInventorySettingsQuery, IReadOnlyList<InventorySettingItem>>
 {
     public async Task<Result<IReadOnlyList<InventorySettingItem>>> HandleAsync(GetInventorySettingsQuery query, CancellationToken ct = default)

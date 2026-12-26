@@ -54,8 +54,8 @@ internal sealed class HrPermissionSource : IPermissionSource
 
         Def(IdentityPermissions.Audit.View, "Identity", "Audit", "View", "عرض سجل التغييرات"),
 
-        Def(SettingsPermissions.View, "Settings", "Settings", "View", "عرض الإعدادات"),
-        Def(SettingsPermissions.Update, "Settings", "Settings", "Update", "تعديل الإعدادات", isDangerous: true, impliedBy: SettingsPermissions.View),
+        Def(SettingsPermissions.View, "Settings", "Settings", "View", "عرض إعدادات الجمعية والأمان"),
+        Def(SettingsPermissions.Update, "Settings", "Settings", "Update", "تعديل إعدادات الجمعية والأمان", isDangerous: true, impliedBy: SettingsPermissions.View),
     ];
 
     private static PermissionDefinition Def(

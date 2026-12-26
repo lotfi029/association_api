@@ -13,7 +13,7 @@ using SharedKernel;
 
 namespace Finance.Application.Features.Settings;
 
-/// <summary>Settings.View (borrowed, O9). Every <c>fin.Settings</c> row.</summary>
+/// <summary>Finance.Settings.Manage (O9, RR). Every <c>fin.Settings</c> row.</summary>
 internal sealed class GetFinanceSettingsHandler(FinanceDbContext db) : IQueryHandler<GetFinanceSettingsQuery, IReadOnlyList<FinanceSettingItem>>
 {
     public async Task<Result<IReadOnlyList<FinanceSettingItem>>> HandleAsync(GetFinanceSettingsQuery query, CancellationToken ct = default)
@@ -34,7 +34,7 @@ internal sealed class UpdateFinanceSettingValidator : AbstractValidator<UpdateFi
 }
 
 /// <summary>
-/// Settings.Update (borrowed, O9). Each key is validated against its own shape and stored in its invariant form (the
+/// Finance.Settings.Manage (O9, RR). Each key is validated against its own shape and stored in its invariant form (the
 /// INV-FIX-0/I2 rule: a request runs under <c>ar</c>, a stored value must never depend on it). The audit interceptor
 /// records every change (<c>Setting</c> is <c>IAuditable</c>).
 /// </summary>

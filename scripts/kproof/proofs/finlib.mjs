@@ -96,7 +96,7 @@ export const txn = (token, id) => api('GET', `/api/finance/transactions/${id}`, 
 export const balanceOf = (accountId) => Number(sql1(`select "Balance" from fin."FinancialAccounts" where "Id" = '${accountId}'`));
 export const ledgerRows = (transactionId) => Number(sql1(`select count(*) from fin."MoneyLedger" where "TransactionId" = '${transactionId}'`));
 
-/** Sets a fin.Settings value as the admin (borrowed Settings.Update). */
+/** Sets a fin.Settings value as the admin (Finance.Settings.Manage). */
 export const setSetting = (admin, key, value) => api('PUT', `/api/finance/settings/${key}`, admin, { value }, [204]);
 
 /** Two requests at the same time; returns both { status, data } (never throws on a non-2xx). */
