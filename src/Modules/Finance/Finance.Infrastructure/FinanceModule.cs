@@ -71,5 +71,6 @@ internal sealed class FinanceModule : IModule
         ILogger logger = services.GetService<ILoggerFactory>()?.CreateLogger(typeof(LoanRepackSeeder).FullName!) ?? NullLogger.Instance;
         await LoanRepackSeeder.SeedAsync(db, services.GetService<TimeProvider>() ?? TimeProvider.System, logger, ct);
         await PartyAccountsSeeder.SeedAsync(db, clock, loggers?.CreateLogger(typeof(PartyAccountsSeeder).FullName!) ?? NullLogger.Instance, ct);
+        await TransactionSourceFill.RunAsync(db, loggers?.CreateLogger(typeof(TransactionSourceFill).FullName!) ?? NullLogger.Instance, ct);
     }
 }
