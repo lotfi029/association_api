@@ -265,7 +265,7 @@ internal static class TransactionApproval
             }
             else if (original?.Type == TransactionType.Expense)
             {
-                LoanLedger.CancelPayout(db, loan);
+                LoanLedger.CancelPayout(loan);
             }
             else if (original is not null)
             {

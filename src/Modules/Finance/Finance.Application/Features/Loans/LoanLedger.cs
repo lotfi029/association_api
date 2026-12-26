@@ -203,7 +203,7 @@ internal static class LoanLedger
 
     /// <summary>
     /// R2-FIX-1 (I-1): removes an opening loan's schedule and opening allocations (before a re-lay on edit, or on cancel).
-    /// A recorded BR-007 exception like <see cref="CancelPayout"/>: no money and no document ever touched these rows
+    /// A recorded BR-007 exception: no money and no document ever touched these rows
     /// (<see cref="OpeningLockedAsync"/> is false); the loan row, its audit log and its cancel reason keep the history.
     /// </summary>
     public static async Task ClearOpeningAsync(FinanceDbContext db, IFundContext fundContext, LoanState state, CancellationToken ct)
@@ -281,16 +281,11 @@ internal static class LoanLedger
     }
 
     /// <summary>
-    /// §3.1: the payout was reversed with no live collection - the schedule is removed and the loan is Cancelled «عكس الصرف».
-    /// A recorded BR-007 exception: the installment rows are deleted (no money ever touched them; the payout document,
-    /// its reversal and the audit log keep the history), like a Draft receipt line or an override reset.
+    /// §3.1: the payout was reversed with no live collection - the loan is Cancelled «عكس الصرف». Its installments stay, all
+    /// unpaid: the allocations of a collection that was itself reversed still reference them (FK Restrict). The loan reads
+    /// show no schedule for a Cancelled loan (<see cref="LoanReadModel"/>).
     /// </summary>
-    public static void CancelPayout(FinanceDbContext db, LoanState state)
-    {
-        db.RemoveRange(state.Installments);
-        state.Installments.Clear();
-        state.Loan.PayoutReversed("عكس الصرف").ThrowIfFailed();
-    }
+    public static void CancelPayout(LoanState state) => state.Loan.PayoutReversed("عكس الصرف").ThrowIfFailed();
 
     /// <summary>The payout document was rejected or cancelled: the loan goes back to Draft and can be paid out again.</summary>
     public static async Task ReturnPayoutAsync(FinanceDbContext db, IFundContext fundContext, FinancialTransaction doc, CancellationToken ct)
