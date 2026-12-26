@@ -29,7 +29,7 @@ export async function expectError(method, path, token, body, status, code) {
   return r.data;
 }
 
-/** fin_balance_check.sql: every account's Balance = Σ its ledger rows, every ledger row's fund = its account's fund. */
+/** fin_balance_check.sql: every account's Balance = Σ its ledger rows (a ledger row's fund = its document's: pfd1). */
 export function balanceProblems() {
   return sqlScript(readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'fin_balance_check.sql'), 'utf8'));
 }

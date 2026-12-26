@@ -29,7 +29,7 @@ internal sealed class SubmitReconciliationValidator : AbstractValidator<SubmitRe
 /// <list type="number">
 /// <item>the reconciliation row <c>FOR UPDATE</c> (R2), then read in scope (404);</item>
 /// <item>status Draft - or PendingApproval left from before the approval step was removed (409 otherwise);</item>
-/// <item>the account <c>FOR UPDATE</c> (<see cref="MoneyLedgerEngine.LockAccountsAsync"/>) - always, even with no
+/// <item>the account's row lock (<see cref="MoneyLedgerEngine.LockAccountsAsync"/>) - always, even with no
 /// difference, so a transaction posting on the same account is serialised against this one (S1);</item>
 /// <item>a Draft: a cash count needs its count, a bank reconciliation its statement balance (409); the snapshot
 /// (<see cref="ReconciliationSnapshot"/>) taken under the lock; a non-zero difference needs a reason (400
