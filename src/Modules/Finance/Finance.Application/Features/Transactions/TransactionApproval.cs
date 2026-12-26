@@ -212,7 +212,7 @@ internal static class TransactionApproval
             return Result.Failure<FinancialTransaction>(posted.Error);
         }
 
-        PartyLedgerWriter.Stage(db, partyPlan.Value!, postings, states.ToDictionary(s => s.Id, s => s.FundId), doc, approverId, nowUtc);
+        PartyLedgerWriter.Stage(db, partyPlan.Value!, postings, doc, approverId, nowUtc);
 
         Result approveResult = doc.Approve(approverId, nowUtc);
         if (approveResult.IsFailure)

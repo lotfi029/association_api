@@ -304,8 +304,8 @@ internal static class PartyLedgerWriter
 
     /// <summary>Stages the plan's rows plus, per fund, the association's share of what the cash moved.</summary>
     public static void Stage(
-        FinanceDbContext db, PartyPlan plan, IReadOnlyList<Posting> postings, IReadOnlyDictionary<Guid, Guid> fundOfAccount,
-        FinancialTransaction doc, Guid postedBy, DateTime nowUtc)
+        FinanceDbContext db, PartyPlan plan, IReadOnlyList<Posting> postings, FinancialTransaction doc, Guid postedBy,
+        DateTime nowUtc)
     {
         foreach (PartyRow row in plan.Rows)
         {
@@ -313,7 +313,7 @@ internal static class PartyLedgerWriter
                 row.OrderId, row.ForAccountId, doc.PartyMoveId, postedBy, nowUtc);
         }
 
-        foreach (IGrouping<Guid, Posting> fund in postings.GroupBy(p => fundOfAccount[p.AccountId]))
+        foreach (IGrouping<Guid, Posting> fund in postings.GroupBy(p => p.FundId))
         {
             decimal remainder = fund.Sum(p => p.Amount)
                 - plan.Rows.Where(r => r.CountsInFund && r.FundId == fund.Key).Sum(r => r.Signed);
