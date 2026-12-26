@@ -29,7 +29,7 @@ internal sealed class CreatePriorityValidator : AbstractValidator<CreatePriority
     public CreatePriorityValidator() => PriorityInput.Rules(this, c => c.NameAr, c => c.Rank, c => c.ColorToken);
 }
 
-/// <summary>Settings.Update. A rank already used by another priority (active or not) → 409 <c>Priority.RankTaken</c>
+/// <summary>Beneficiaries.Settings.Manage. A rank already used by another priority (active or not) → 409 <c>Priority.RankTaken</c>
 /// (the unique index backs it).</summary>
 internal sealed class CreatePriorityHandler(BeneficiariesDbContext db) : ICommandHandler<CreatePriorityCommand, Guid>
 {
@@ -62,7 +62,7 @@ internal sealed class UpdatePriorityValidator : AbstractValidator<UpdatePriority
     }
 }
 
-/// <summary>Settings.Update. Rename, re-rank, re-colour, deactivate or reactivate - never delete (BR-007). A deactivated
+/// <summary>Beneficiaries.Settings.Manage. Rename, re-rank, re-colour, deactivate or reactivate - never delete (BR-007). A deactivated
 /// priority stays on the beneficiaries that hold it; it is only refused as a NEW choice.</summary>
 internal sealed class UpdatePriorityHandler(BeneficiariesDbContext db) : ICommandHandler<UpdatePriorityCommand>
 {

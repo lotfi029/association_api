@@ -20,6 +20,10 @@
     },
     {
       "role": "InventoryManager",
+      "alsoRoles": [
+        "BeneficiariesManager",
+        "SponsorshipOfficer"
+      ],
       "userName": "kproof.inventorymanager",
       "email": "kproof.inventorymanager@local",
       "nationalId": "29001010199031",
@@ -97,6 +101,38 @@
       "nationalId": "29001010199121",
       "firstNameAr": "KPROOF",
       "lastNameAr": "مسؤول القروض"
+    },
+    {
+      "role": "Auditor",
+      "userName": "kproof.auditor",
+      "email": "kproof.auditor@local",
+      "nationalId": "29001010199131",
+      "firstNameAr": "KPROOF",
+      "lastNameAr": "مراجع داخلي"
+    },
+    {
+      "role": "BeneficiaryOfficer",
+      "userName": "kproof.beneficiaryofficer",
+      "email": "kproof.beneficiaryofficer@local",
+      "nationalId": "29001010199141",
+      "firstNameAr": "KPROOF",
+      "lastNameAr": "باحث اجتماعي"
+    },
+    {
+      "role": "BeneficiariesManager",
+      "userName": "kproof.beneficiariesmanager",
+      "email": "kproof.beneficiariesmanager@local",
+      "nationalId": "29001010199151",
+      "firstNameAr": "KPROOF",
+      "lastNameAr": "مدير شؤون المستفيدين"
+    },
+    {
+      "role": "SponsorshipOfficer",
+      "userName": "kproof.sponsorshipofficer",
+      "email": "kproof.sponsorshipofficer@local",
+      "nationalId": "29001010199161",
+      "firstNameAr": "KPROOF",
+      "lastNameAr": "مسؤول الكفالات"
     }
   ]
 }

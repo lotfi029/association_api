@@ -398,7 +398,7 @@ export default async function bs(f) {
     }
   });
 
-  await s.proof('A3.5', `Catalog ${EXPECTED_CATALOG} with the two attachment permissions; Seed.BeneficiaryAttachmentsV1 present; every role holding Beneficiaries.View holds Attachments.View, every role holding .Update holds .Manage`, async () => {
+  await s.proof('A3.5', `Catalog ${EXPECTED_CATALOG} with the two attachment permissions; Seed.BeneficiaryAttachmentsV1 present; every role holding Beneficiaries.View holds Attachments.View (RR: but the Auditor and the SponsorshipOfficer), every role holding .Update holds .Manage`, async () => {
     const catalog = await api('GET', '/api/permissions/catalog', admin);
     const att = catalog.filter((p) => p.permission.startsWith('Inventory.Beneficiaries.Attachments.')).map((p) => `${p.permission}:${p.labelAr}`);
     log(`bs A3.5: catalog ${catalog.length}; ${att.join(' ; ')}; marker: ${sql1(`select "Description" from hr.settings where "Key"='Seed.BeneficiaryAttachmentsV1'`)}`);
@@ -406,6 +406,8 @@ export default async function bs(f) {
     eq(att.length, 2, 'two attachment permissions');
     const missing = sql1(`select count(*) from hr."AspNetRoleClaims" h
       where h."ClaimType"='permissions' and h."ClaimValue" in ('Inventory.Beneficiaries.View','Inventory.Beneficiaries.Update')
+        -- RR: these two read families without their personal attachments, on purpose (RoleCatalog)
+        and h."RoleId" not in (select "Id" from hr."AspNetRoles" where "Name" in ('Auditor','SponsorshipOfficer'))
         and not exists (select 1 from hr."AspNetRoleClaims" g where g."RoleId"=h."RoleId" and g."ClaimType"='permissions'
           and g."ClaimValue" = case h."ClaimValue" when 'Inventory.Beneficiaries.View' then 'Inventory.Beneficiaries.Attachments.View'
                                                    else 'Inventory.Beneficiaries.Attachments.Manage' end)`);
