@@ -39,7 +39,12 @@ public sealed record TransactionDetail(
     Guid? ApprovedBy, string? ApprovedByNameAr, DateTime? ApprovedAtUtc, Guid? RejectedBy, DateTime? RejectedAtUtc, string? RejectReason,
     Guid? CancelledBy, DateTime? CancelledAtUtc, string? CancelReason, string Source,
     Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? SettlesEntryId = null, Guid? PayrollPostingId = null,
-    string? LockedBy = null, IReadOnlyList<TransactionPartyLineItem>? PartyLines = null, IReadOnlyList<TransactionNeedChip>? Needs = null);
+    string? LockedBy = null, IReadOnlyList<TransactionPartyLineItem>? PartyLines = null, IReadOnlyList<TransactionNeedChip>? Needs = null,
+    ReverseBlock? ReverseBlocked = null);
+
+/// <summary>Why a posted document can't be reversed now: the code and the sentence «عكس» itself would answer. Null on a document
+/// that can be reversed, and on one that is not posted.</summary>
+public sealed record ReverseBlock(string Code, string Message);
 
 /// <summary>NWF N3 (05 chips): a need this expense pays for. A health-sensitive need read without Members.Health has
 /// <see cref="Hidden"/> true and no number («احتياج محجوب»).</summary>
@@ -78,8 +83,9 @@ public sealed record SubmitTransactionCommand(Guid Id) : ICommand;
 
 public sealed record CancelTransactionCommand(Guid Id, string? Reason) : ICommand;
 
-/// <summary>D-FIN-13: creates the Reversal (Draft, dated today; posted by submit - NOAPP) and returns its id.</summary>
-public sealed record ReverseTransactionCommand(Guid Id, string Reason) : ICommand<Guid>;
+/// <summary>D-FIN-13: creates the Reversal (Draft, dated today; posted by submit - NOAPP) and returns its id. With
+/// <see cref="Post"/> (needs Finance.Transactions.Submit too) it is posted in the same transaction, or nothing changes.</summary>
+public sealed record ReverseTransactionCommand(Guid Id, string Reason, bool Post = false) : ICommand<Guid>;
 
 /// <summary>«تمت المراجعة»: clears the review flag of a posted document. Not for a loan collection (the loans route).</summary>
 public sealed record ReviewTransactionCommand(Guid Id) : ICommand;

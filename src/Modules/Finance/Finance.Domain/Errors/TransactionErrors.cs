@@ -43,6 +43,10 @@ internal static class TransactionErrors
 
     public static readonly Error CannotReverseReversal = Error.Conflict("Finance.CannotReverseReversal", "A reversal cannot be reversed.");
 
+    /// <summary>«عكس» in one step also posts, so Finance.Transactions.Reverse alone is not enough.</summary>
+    public static readonly Error SubmitRequired = Error.Forbidden(
+        "Finance.SubmitRequired", "Reversing and posting in one step needs the permission to post transactions.");
+
     /// <summary>A loan collection's review stays with the loans route and <c>Finance.Loans.Manage</c>.</summary>
     public static readonly Error ReviewLoanCollection = Error.Conflict(
         "Finance.ReviewLoanCollection", "A loan collection is reviewed from the loans page.");

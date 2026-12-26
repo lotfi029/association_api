@@ -622,6 +622,9 @@
   <data name="Finance.CannotReverseReversal" xml:space="preserve">
     <value>لا يمكن عكس حركة عكس.</value>
   </data>
+  <data name="Finance.SubmitRequired" xml:space="preserve">
+    <value>عكس الحركة وترحيل العكس في خطوة واحدة يتطلب صلاحية الترحيل.</value>
+  </data>
   <data name="Finance.ReviewLoanCollection" xml:space="preserve">
     <value>مراجعة تحصيل القرض تتم من صفحة «القرض الحسن».</value>
   </data>

@@ -107,8 +107,9 @@ internal sealed class TransactionEndpoints : IEndpoint
             (await handler.HandleAsync(new CancelTransactionCommand(id, request.Reason), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.Cancel);
 
-        finance.MapPost("/transactions/{id:guid}/reverse", async (Guid id, ReasonRequest request, ICommandHandler<ReverseTransactionCommand, Guid> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new ReverseTransactionCommand(id, request.Reason ?? string.Empty), ct))
+        // `post`: true makes and posts the reversal in one step (the handler asks for Transactions.Submit too); without it, a Draft.
+        finance.MapPost("/transactions/{id:guid}/reverse", async (Guid id, ReverseRequest request, ICommandHandler<ReverseTransactionCommand, Guid> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new ReverseTransactionCommand(id, request.Reason ?? string.Empty, request.Post ?? false), ct))
                 .Match(reversalId => Results.Created($"/api/finance/transactions/{reversalId}", new { id = reversalId }), r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.Reverse);
 
@@ -142,6 +143,8 @@ internal sealed class TransactionEndpoints : IEndpoint
     }
 
     private sealed record ReasonRequest(string? Reason);
+
+    private sealed record ReverseRequest(string? Reason, bool? Post = null);
 
     private sealed record UpdateRequest(
         DateOnly Date, decimal Amount, Guid? AccountId, Guid? CategoryId, string? PaymentMethod, Guid? SourceSupplierId, string? SourceText,

@@ -10,9 +10,13 @@ using SharedKernel;
 namespace Finance.Application.Features.Transactions;
 
 /// <summary>
-/// Rev. 2: what a reversal request is refused for at once (the approval re-checks the loan rules under the locks, so these
-/// are early answers, not the guarantee):
+/// What a reversal request is refused for at once. Read only, takes no lock: <see cref="ReversalDraft"/> asks it under the
+/// original's row lock, and the document's read (<c>reverseBlocked</c>) asks it without one, so both give the same reason. The
+/// approval re-checks the loan rules under the locks, so those are early answers, not the guarantee:
 /// <list type="bullet">
+/// <item>either fund of the document is out of the caller's scope - 404;</item>
+/// <item>D-FIN-13: a reversal - 409 <c>Finance.CannotReverseReversal</c>; a document that is not posted - 409
+/// <c>Finance.InvalidTransition</c>; one already reversed or with a live reversal - 409 <c>Finance.AlreadyReversed</c>;</item>
 /// <item>D-8: a loan payout with live collections - 409 <c>Loan.HasCollections</c> (reverse the collections first);</item>
 /// <item>R2-FIX-1 (I-4): a loan payout with pending collections - 409 <c>Loan.HasPendingCollections</c>;</item>
 /// <item>D-7: a collection of a written-off loan - 409 <c>Loan.NotActive</c> (reverse the write-off first).</item>
@@ -22,6 +26,29 @@ internal static class ReversalRules
 {
     public static async Task<Result> CheckAsync(FinanceDbContext db, IFundContext fundContext, FinancialTransaction original, CancellationToken ct)
     {
+        if (!fundContext.CanAccess(original.FundId) || original.ToFundId is Guid toFund && !fundContext.CanAccess(toFund))
+        {
+            return Result.Failure(TransactionErrors.NotFound);
+        }
+
+        if (original.Type == TransactionType.Reversal)
+        {
+            return Result.Failure(TransactionErrors.CannotReverseReversal);
+        }
+
+        if (original.Status != TransactionStatus.Approved)
+        {
+            return Result.Failure(TransactionErrors.InvalidTransition);
+        }
+
+        bool liveReversal = original.ReversedByTransactionId is not null
+            || await db.FinancialTransactions.AnyAsync(t => t.ReversesTransactionId == original.Id
+                && t.Status != TransactionStatus.Rejected && t.Status != TransactionStatus.Cancelled, ct);
+        if (liveReversal)
+        {
+            return Result.Failure(TransactionErrors.AlreadyReversed);
+        }
+
         // RAP (2026-12): the R5 asset-purchase check (409 Asset.PurchaseLinked) left with fixed assets - an expense that
         // once carried an asset reverses like any other.
         if (original.LoanId is Guid loanId)

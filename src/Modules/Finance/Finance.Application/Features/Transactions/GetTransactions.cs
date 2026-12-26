@@ -4,6 +4,7 @@ using BuildingBlocks;
 using BuildingBlocks.Auditing;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
+using BuildingBlocks.Web.Results;
 using Finance.Application.Features.Parties;
 using Finance.Contracts;
 using Finance.Contracts.Parties;
@@ -152,7 +153,21 @@ internal sealed class GetTransactionHandler(
             // INT: the module that owns this document's amount and fund («Sponsorship» / «KitchenCost»), null when Finance does.
             t.IsSponsorshipDocument ? "Sponsorship" : t.IsKitchenCost ? "KitchenCost" : null,
             await TransactionParties.LinesAsync(db, fundContext, beneficiaries, suppliers, t.Id, ct),
-            await NeedChipsAsync(t.Id, ct)));
+            await NeedChipsAsync(t.Id, ct),
+            await ReverseBlockedAsync(t, ct)));
+    }
+
+    /// <summary>Why «عكس» would refuse this posted document now, from the command's own rules (<see cref="ReversalRules"/>). Null
+    /// when they allow it, and on a document that is not posted.</summary>
+    private async Task<ReverseBlock?> ReverseBlockedAsync(FinancialTransaction t, CancellationToken ct)
+    {
+        if (t.Status != TransactionStatus.Approved)
+        {
+            return null;
+        }
+
+        Result allowed = await ReversalRules.CheckAsync(db, fundContext, t, ct);
+        return allowed.IsFailure ? new ReverseBlock(allowed.Error.Code, allowed.Error.LocalizedMessage()) : null;
     }
 
     /// <summary>NWF N3 (05): the needs this expense pays for, as chips. A need the caller can't read (health-sensitive without

@@ -610,6 +610,9 @@
   <data name="Finance.CannotReverseReversal" xml:space="preserve">
     <value>A reversal cannot be reversed.</value>
   </data>
+  <data name="Finance.SubmitRequired" xml:space="preserve">
+    <value>Reversing and posting in one step needs the permission to post transactions.</value>
+  </data>
   <data name="Finance.ReviewLoanCollection" xml:space="preserve">
     <value>A loan collection is reviewed from the loans page.</value>
   </data>
