@@ -100,7 +100,7 @@ internal static class MoneyLedgerEngine
         foreach (Posting p in postings)
         {
             db.MoneyLedger.Add(MoneyLedgerEntry.Record(
-                p.AccountId, fundOf[p.AccountId], p.TransactionId, Math.Abs(p.Amount), p.EntryType, p.Date, p.CategoryId, nowUtc, postedBy).ValueOrThrow());
+                p.AccountId, fundOf[p.AccountId], p.TransactionId, p.Amount, p.EntryType, p.Date, p.CategoryId, nowUtc, postedBy).ValueOrThrow());
         }
 
         return Result.Success();
