@@ -17,7 +17,8 @@
 //  12  a merged family: both ids answer as the survivor, and the report names the survivor
 //  13  the report total = the page total for each family, the same period and caller; the CSV shape is unchanged
 //  14  paging, X-Total-Count, an unknown family (404), a reversed period (400)
-//  15  the migration's backfill fills an order that lost its rows, and a second run adds nothing (rolled back)
+//  15  the fill the migration and every start run (fin.fill_transaction_families): an order recorded without rows gets them,
+//      reversed or cancelled too while its lines are live; a second run adds nothing; no sponsorship table is no error (rolled back)
 // Every money proof ends with fin_balance_check.sql and fin_party_check.sql (0 rows each).
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -308,23 +309,54 @@ export default async function fmo1(f) {
     await expectError('GET', `/api/finance/families/${A}/payments?from=${today()}&to=${lastMonth}`, fm, undefined, 400);
   });
 
-  await s.proof('15', 'the backfill fills an order that lost its rows; a second run adds nothing', async () => {
-    const dir = join(REPO, 'src', 'Modules', 'Finance', 'Finance.Infrastructure', 'Persistence', 'Migrations');
-    const file = readdirSync(dir).find((n) => /^\d+_TransactionFamilies\.cs$/.test(n)) ?? fail('no TransactionFamilies migration');
-    const block = /DO \$backfill\$[\s\S]*?\$backfill\$;/.exec(readFileSync(join(dir, file), 'utf8'))?.[0] ?? fail('no backfill block');
-    const mine = `select coalesce(string_agg("FamilyId" || ':' || "Amount", ',' order by "Amount"), '-') from fin."TransactionFamilies" where "TransactionId" = '${orderDoc}';`;
-    const total = 'select count(*) from fin."TransactionFamilies";';
-    // One transaction, always rolled back: the owner lifts the row trigger only inside it.
-    const out = sqlScript(`begin; set local lock_timeout = '10s'; set local client_min_messages = error;
-      alter table fin."TransactionFamilies" disable trigger trg_transaction_families_immutable;
-      ${total} delete from fin."TransactionFamilies" where "TransactionId" = '${orderDoc}'; ${mine}
-      ${block} ${mine} ${total} ${block} ${total} rollback;`).split('\n');
-    const rows = familyRows(orderDoc);
-    eq(`${out[1]} ${out[2]}`, `- ${rows}`, 'emptied, then filled with the same families and amounts');
-    // Another order without rows may be filled too, so the counts are compared with each other, not with the start.
-    ok(Number(out[3]) >= Number(out[0]), 'nothing was lost');
-    eq(out[4], out[3], 'the second run adds nothing');
-    eq(rows, `${A}:30.00,${C}:50.00,${A}:100.00,${B}:150.00`, 'the rollback left the rows as they were');
+  await s.proof('15', 'the fill gives an order recorded without rows its families; a second run adds nothing', async () => {
+    const infra = join(REPO, 'src', 'Modules', 'Finance', 'Finance.Infrastructure');
+    const source = (...path) => readFileSync(join(infra, ...path), 'utf8');
+    const file = readdirSync(join(infra, 'Persistence', 'Migrations')).find((n) => /^\d+_TransactionFamilies\.cs$/.test(n)) ?? fail('no TransactionFamilies migration');
+    ok(source('Persistence', 'Migrations', file).includes('PERFORM fin.fill_transaction_families()'), 'the migration runs the function');
+    ok(source('FinanceModule.cs').includes('await TransactionFamilyFill.RunAsync(')
+      && source('Seeding', 'TransactionFamilyFill.cs').includes('SELECT fin.fill_transaction_families()'), 'every start runs the same function');
+
+    // What the previous version leaves: copies of the order of proof 5 and of its document, without family rows.
+    const uuid = () => sql1('select gen_random_uuid()');
+    const cases = [
+      { name: 'posted', status: 3, reversed: false, live: true },
+      { name: 'reversed', status: 3, reversed: true, live: true },
+      { name: 'cancelled', status: 5, reversed: false, live: true },
+      { name: 'released', status: 5, reversed: false, live: false }, // its order was cancelled too, which releases the lines
+    ].map((c, n) => ({ ...c, n, orderId: uuid(), doc: uuid() }));
+    const copyOf = (c) => `
+      insert into spn."Orders" select (jsonb_populate_record(o, jsonb_build_object('Id', '${c.orderId}', 'Number', 'KPF${c.n}${f.tag}'))).*
+        from spn."Orders" o where o."Id" = '${order}';
+      insert into spn."OrderLines" select (jsonb_populate_record(l, jsonb_build_object('Id', gen_random_uuid(), 'OrderId', '${c.orderId}',
+          'IsLiveLine', ${c.live}, 'DueDate', l."DueDate" + ${3650 + c.n}))).*
+        from spn."OrderLines" l where l."OrderId" = '${order}';
+      insert into fin."FinancialTransactions" select (jsonb_populate_record(t, jsonb_build_object('Id', '${c.doc}', 'Number', 'KPF${c.n}${f.tag}',
+          'Status', ${c.status}, 'SourceSponsorshipDocumentId', '${c.orderId}', 'ReversedByTransactionId', ${c.reversed ? `'${orderDoc}'` : 'null'}))).*
+        from fin."FinancialTransactions" t where t."Id" = '${orderDoc}';`;
+    const rowsOf = (name, doc) => `select '${name} ' || coalesce(string_agg("FamilyId" || ':' || "Amount", ',' order by "Amount"), '-')
+      from fin."TransactionFamilies" where "TransactionId" = '${doc}';`;
+    const total = (label) => `select '${label} ' || count(*) from fin."TransactionFamilies";`;
+    const fill = (label) => `select '${label} ' || fin.fill_transaction_families();`;
+    // One transaction, always rolled back; no trigger is switched off. The first call clears what other runs may have left.
+    const out = sqlScript(`begin; set local lock_timeout = '10s';
+      ${fill('earlier')} ${total('start')}
+      ${cases.map(copyOf).join('')}
+      ${fill('first')} ${cases.map((c) => rowsOf(c.name, c.doc)).join(' ')} ${rowsOf('original', orderDoc)} ${total('filled')}
+      ${fill('second')} ${total('end')}
+      alter table spn."OrderLines" rename to "OrderLinesAway"; ${fill('noTable')}
+      rollback;`).split('\n');
+    log(`fmo1 15:\n${out.join('\n')}`);
+    const value = (key) => out.find((l) => l.startsWith(`${key} `))?.slice(key.length + 1) ?? fail(`no line «${key}»`);
+    const rows = `${A}:30.00,${C}:50.00,${A}:100.00,${B}:150.00`;
+    eq(value('first'), '12', 'the count it returns: four rows for each of the three orders with live lines');
+    for (const name of ['posted', 'reversed', 'cancelled']) eq(value(name), rows, `${name}: the same families and amounts`);
+    eq(value('released'), '-', 'an order with released lines names no family');
+    eq(value('original'), rows, 'a document that has its rows is skipped');
+    eq(Number(value('filled')) - Number(value('start')), 12, 'only those rows were added');
+    eq(`${value('second')} ${value('end')}`, `0 ${value('filled')}`, 'the second run adds nothing');
+    eq(value('noTable'), '0', 'without the sponsorship table it adds nothing and does not fail');
+    eq(sql1(`select count(*) from fin."FinancialTransactions" where "Id" in (${cases.map((c) => `'${c.doc}'`).join()})`), '0', 'rolled back');
     assertParty('fmo1 15');
   });
 

@@ -32,6 +32,10 @@ internal sealed record PartyMoneyView(bool Money, IFundContext FundContext)
     public static PartyMoneyView For(ICurrentUser user, IFundContext fundContext) =>
         new(user.HasPermission(FinancePermissions.Transactions.View), fundContext);
 
+    /// <summary>Fund-scoped with amounts: for a read whose route already requires a permission that shows amounts
+    /// (<c>Finance.Reports.View</c>).</summary>
+    public static PartyMoneyView FundScopedWithAmounts(IFundContext fundContext) => new(true, fundContext);
+
     public decimal? Amount(decimal value) => Money ? value : null;
 
     /// <summary>The party ledger this caller may sum: fund-scoped for a money reader, org-wide (amounts redacted) otherwise.</summary>

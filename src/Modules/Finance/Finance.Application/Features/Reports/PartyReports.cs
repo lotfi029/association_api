@@ -100,7 +100,7 @@ internal sealed class GetFamilyReceivedReportHandler(
         // Finance.Reports.View gates the route and shows amounts, so the read is always fund-scoped.
         IReadOnlyList<Guid>? household = query.FamilyId is Guid family ? await families.GetHouseholdIdsAsync(family, ct) : null;
         List<FamilyPaymentRow> rows = [.. (await new FamilyPaymentReader(db, families, needs, orderLines, currentUser)
-                .ReadAsync(new PartyMoneyView(true, fundContext), household, from, to, countedOnly: true, ct))
+                .ReadAsync(PartyMoneyView.FundScopedWithAmounts(fundContext), household, from, to, countedOnly: true, ct))
             .Where(r => !r.IsLoan)];
 
         Guid[] txIds = [.. rows.Select(r => r.TransactionId).Distinct()];
