@@ -33,7 +33,7 @@ internal sealed class GrantOverrideValidator : AbstractValidator<GrantOverrideCo
 /// <see cref="UserPermissionOverride.Grant"/>/<see cref="UserPermissionOverride.ChangeGrant"/>
 /// (H1) - an override cannot be created already lapsed. SEC-2/B1: now scope-checked via
 /// <c>ScopeGuard</c> - the G5 check above makes the self-in-scope case (R1) moot here.
-/// Then <c>PrivilegeGuard</c>: never on a more-privileged person.
+/// Then <c>PrivilegeGuard</c>: never on a more-privileged person, and never over a denial that takes away more than the actor holds.
 /// </summary>
 internal sealed class GrantOverrideHandler(
     HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider,
@@ -76,6 +76,12 @@ internal sealed class GrantOverrideHandler(
 
         UserPermissionOverride? existing = await db.UserPermissionOverrides
             .FirstOrDefaultAsync(o => o.UserId == command.EmployeeId && o.Permission == command.Permission, ct);
+
+        Result mayLift = PrivilegeGuard.EnsureMayLiftDenial(currentUser, registry, existing, now);
+        if (mayLift.IsFailure)
+        {
+            return mayLift;
+        }
 
         Result result;
         if (existing is null)

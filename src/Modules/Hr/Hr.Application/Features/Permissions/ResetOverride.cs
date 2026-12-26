@@ -38,7 +38,8 @@ internal sealed class ResetOverrideValidator : AbstractValidator<ResetOverrideCo
 /// real gap rather than port it - see PROGRESS.md's H5 entry.
 /// </para>
 /// <para>SEC-2/B1: now scope-checked via <c>ScopeGuard</c> - the G5 check above makes the
-/// self-in-scope case (R1) moot here. Then <c>PrivilegeGuard</c>: never on a more-privileged person.</para>
+/// self-in-scope case (R1) moot here. Then <c>PrivilegeGuard</c>: never on a more-privileged person, and
+/// never a denial that takes away more than the actor holds.</para>
 /// </summary>
 internal sealed class ResetOverrideHandler(
     HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider,
@@ -70,6 +71,12 @@ internal sealed class ResetOverrideHandler(
         if (existing is null)
         {
             return Result.Failure(PermissionErrors.NoOverride);
+        }
+
+        Result mayLift = PrivilegeGuard.EnsureMayLiftDenial(currentUser, registry, existing, timeProvider.GetUtcNow());
+        if (mayLift.IsFailure)
+        {
+            return mayLift;
         }
 
         if (existing.IsGranted

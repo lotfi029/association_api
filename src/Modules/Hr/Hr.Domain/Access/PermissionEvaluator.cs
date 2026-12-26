@@ -82,6 +82,11 @@ internal static class PermissionEvaluator
 
     /// <summary>Every permission whose own implication chain reaches a denied one, plus the
     /// denials themselves. Transitive: if C implies B and B implies A, denying A denies B and C.</summary>
+    /// <summary>Everything a denial of <paramref name="permission"/> takes away: itself, and whatever
+    /// needs it by implication. Lifting the denial may hand all of it back.</summary>
+    public static IReadOnlySet<string> RemovedByDenialOf(string permission, IPermissionRegistry registry) =>
+        ExpandDenials(new HashSet<string>([permission], StringComparer.Ordinal), registry);
+
     private static HashSet<string> ExpandDenials(HashSet<string> denied, IPermissionRegistry registry)
     {
         if (denied.Count == 0)

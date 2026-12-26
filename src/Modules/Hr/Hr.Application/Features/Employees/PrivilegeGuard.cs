@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Access;
 using Hr.Contracts;
+using Hr.Domain.Access;
 using Hr.Domain.Errors;
 using Hr.Domain.Identity;
 using Hr.Infrastructure;
@@ -63,5 +64,32 @@ internal static class PrivilegeGuard
         return held.All(currentUser.HasPermission)
             ? Result.Success()
             : Result.Failure(EmployeeErrors.CannotManageMorePrivileged);
+    }
+
+    /// <summary>G6 on a denial: ending one hands the permission back, so the actor must hold everything it takes away.
+    /// <see cref="EnsureTargetWithinActorAsync"/> can't see this - a denied permission is not among the target's effective ones.
+    /// A denial is lifted by cancelling it, by granting over it, or by denying again with an earlier end. One that has already
+    /// ended gives nothing back and is not guarded.</summary>
+    /// <param name="existing">The override as it stands, before the change.</param>
+    /// <param name="deniedAgain">The change keeps it a denial, until <paramref name="newExpiresAt"/> (null: for good).</param>
+    public static Result EnsureMayLiftDenial(
+        ICurrentUser currentUser, IPermissionRegistry registry, UserPermissionOverride? existing, DateTimeOffset now,
+        bool deniedAgain = false, DateTimeOffset? newExpiresAt = null)
+    {
+        if (existing is null || existing.IsGranted || !existing.IsLive(now)
+            || currentUser.HasPermission(IdentityPermissions.Roles.AssignPermissions))
+        {
+            return Result.Success();
+        }
+
+        bool endsNoSooner = newExpiresAt is null || existing.ExpiresAt is { } currentEnd && newExpiresAt >= currentEnd;
+        if (deniedAgain && endsNoSooner)
+        {
+            return Result.Success();
+        }
+
+        return PermissionEvaluator.RemovedByDenialOf(existing.Permission, registry).All(currentUser.HasPermission)
+            ? Result.Success()
+            : Result.Failure(PermissionErrors.CannotLiftDenialYouLack);
     }
 }
