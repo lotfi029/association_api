@@ -442,7 +442,7 @@ export default async function bs(f) {
       return request('POST', `/api/meal-distributions/${d}/lines`, { token: f.tokens.km, body: { mealId: meal, qty: 1, familyId: ben } });
     },
   };
-  const kindOf = { sponsorship: 'كفالات', expensePayee: 'مصروفات للمستفيد', borrower: 'مقترضون', distribution: 'توزيعات', return: 'مرتجعات', mealLine: 'وجبات موزعة' };
+  const kindOf = { sponsorship: 'كفالات', expensePayee: 'مستندات صرف للمستفيد', borrower: 'مقترضون', distribution: 'توزيعات', return: 'مرتجعات', mealLine: 'وجبات موزعة' };
 
   await s.proof('A4.1', 'Refusals before any probe: an unknown id 404, an active beneficiary 409 Beneficiary.Active, InventoryManager (no Delete) 403', async () => {
     const t = await caseType('حذف نشط');

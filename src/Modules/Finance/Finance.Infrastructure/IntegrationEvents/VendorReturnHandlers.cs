@@ -75,7 +75,7 @@ internal sealed class VendorReturnConfirmedHandler(FinanceDbContext db) : IInteg
 internal sealed class VendorReturnCancelledHandler(FinanceDbContext db, TimeProvider timeProvider) : IIntegrationEventHandler<VendorReturnCancelled>
 {
     public const string CancelReason = "أُلغي مرتجع المشتريات";
-    private const string ApprovedReason = "أُلغي مرتجع المشتريات بعد ترحيل الإيراد - راجِع وعكِس إن لزم";
+    private const string ApprovedReason = "أُلغي مرتجع المشتريات بعد ترحيل القبض - راجِع وعكِس إن لزم";
 
 #pragma warning disable AMS0002 // system-authored reaction to an Inventory event - see class doc comment
     public async Task HandleAsync(VendorReturnCancelled @event, CancellationToken ct)

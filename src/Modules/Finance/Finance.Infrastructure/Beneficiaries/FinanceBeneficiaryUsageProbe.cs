@@ -20,7 +20,7 @@ internal sealed class FinanceFamilyUsageProbe(FinanceDbContext db) : IFamilyUsag
             .FirstOrDefaultAsync(ct);
         return
         [
-            new("المالية", "مصروفات للمستفيد", await db.FinancialTransactions.CountAsync(t => t.PayeeFamilyId == beneficiaryId, ct),
+            new("المالية", "مستندات صرف للمستفيد", await db.FinancialTransactions.CountAsync(t => t.PayeeFamilyId == beneficiaryId, ct),
                 await db.FinancialTransactions.CountAsync(
                     t => t.PayeeFamilyId == beneficiaryId && (t.Status == TransactionStatus.Cancelled || t.Status == TransactionStatus.Rejected), ct)),
             new("المالية", "مقترضون", await db.Borrowers.CountAsync(b => b.FamilyId == beneficiaryId, ct)),

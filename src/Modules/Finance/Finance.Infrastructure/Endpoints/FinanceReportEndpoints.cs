@@ -167,8 +167,8 @@ internal static class FinanceReportCsv
         Row("تحويلات صادرة", r.TransfersOut);
         Row("منها بين الصناديق - وارد", r.InterFundIn);
         Row("منها بين الصناديق - صادر", r.InterFundOut);
-        Row("تسويات بالزيادة", r.AdjustmentsIn);
-        Row("تسويات بالنقص", r.AdjustmentsOut);
+        Row("تسويات الفروق (زيادة)", r.AdjustmentsIn);
+        Row("تسويات الفروق (عجز)", r.AdjustmentsOut);
         Row("عكس وارد", r.ReversalsIn);
         Row("عكس صادر", r.ReversalsOut);
         Row("الرصيد الختامي", r.Closing);
@@ -267,7 +267,7 @@ internal static class FinanceReportCsv
         var sb = new StringBuilder();
         void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
         Row("الرقم", "النوع", "الحالة", "التاريخ", "المبلغ", "الصندوق", "الحساب", "البند", "آلي", "يحتاج مراجعة",
-            "أنشأه", "في", "قدّمه", "في", "اعتمده", "في", "رفضه", "في", "ألغاه", "في");
+            "أنشأه", "في", "قدّمه", "في", "رحّله", "في", "رفضه", "في", "ألغاه", "في");
         foreach (RegisterRow x in r.Rows)
         {
             Row(x.Number, FinanceEnumLabels.Ar<TransactionType>(x.Type), FinanceEnumLabels.Ar<TransactionStatus>(x.Status), x.Date, x.Amount, x.FundNameAr, x.AccountNameAr, x.CategoryNameAr, x.IsSystemGenerated, x.NeedsReview,

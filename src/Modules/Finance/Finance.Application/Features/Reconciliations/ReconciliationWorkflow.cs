@@ -24,7 +24,7 @@ internal sealed class SubmitReconciliationValidator : AbstractValidator<SubmitRe
 }
 
 /// <summary>
-/// Finance.Reconciliation.Prepare - <c>POST /{id}/submit</c>, «ترحيل التسوية» (NOAPP: no second approver). The order
+/// Finance.Reconciliation.Prepare - <c>POST /{id}/submit</c>, «ترحيل الجرد أو المطابقة» (NOAPP: no second approver). The order
 /// (S1/S2, N3):
 /// <list type="number">
 /// <item>the reconciliation row <c>FOR UPDATE</c> (R2), then read in scope (404);</item>
@@ -35,7 +35,7 @@ internal sealed class SubmitReconciliationValidator : AbstractValidator<SubmitRe
 /// (<see cref="ReconciliationSnapshot"/>) taken under the lock; a non-zero difference needs a reason (400
 /// <c>ReasonRequired</c>). A waiting one: the figures re-computed; moved since its submit → 409 <c>SnapshotChanged</c>
 /// (O7 - «إعادة إلى المسودة», then submit again);</item>
-/// <item>a non-zero difference: an Adjustment (system, «فروق تسوية» in or out, dated the as-of date, created by the
+/// <item>a non-zero difference: an Adjustment (system, «تسوية فرق» in or out, dated the as-of date, created by the
 /// preparer) posted through <see cref="TransactionApproval"/> as a document this command owns (N3: no document lock; the
 /// account lock, the period lock and the conditional update all apply - a negative adjustment on a short account is 409
 /// <c>InsufficientBalance</c>);</item>

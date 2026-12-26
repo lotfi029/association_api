@@ -306,8 +306,8 @@ export default async function fin8(f) {
 
   const yes = (v) => (v ? 'نعم' : '—');
   const at = (iso) => (iso ? instant(iso) : null);
-  const typeAr = { Income: 'إيراد', Expense: 'مصروف', Transfer: 'تحويل', Adjustment: 'تسوية', Reversal: 'عكس' };
-  const statusAr = { Draft: 'مسودة', PendingApproval: 'بانتظار الاعتماد', Approved: 'معتمد', Rejected: 'مرفوض', Cancelled: 'ملغي' };
+  const typeAr = { Income: 'قبض', Expense: 'صرف', Transfer: 'تحويل', Adjustment: 'تسوية فرق', Reversal: 'عكس' };
+  const statusAr = { Draft: 'مسودة', PendingApproval: 'بانتظار الترحيل', Approved: 'مُرحّل', Rejected: 'مرفوض', Cancelled: 'ملغي' };
   const registerKeys = ['name', 'status', 'date', 'amount', 'fund', 'account', 'category', 'system', 'review', 'created', 'submitted', 'approved', 'rejected', 'cancelled'];
 
   await s.proof(12, 'Register: no sort = date then number, newest first; every column title both ways over several pages: no row lost or repeated, a missing value last, equal rows in the default order', async () => {

@@ -18,15 +18,15 @@ internal static class FinanceEnumLabels
     private static readonly FrozenDictionary<Enum, string> Labels = new Dictionary<Enum, string>
     {
         // transactionType
-        [TransactionType.Income] = "إيراد",
-        [TransactionType.Expense] = "مصروف",
+        [TransactionType.Income] = "قبض",
+        [TransactionType.Expense] = "صرف",
         [TransactionType.Transfer] = "تحويل",
-        [TransactionType.Adjustment] = "تسوية",
+        [TransactionType.Adjustment] = "تسوية فرق",
         [TransactionType.Reversal] = "عكس",
         // transactionStatus
         [TransactionStatus.Draft] = "مسودة",
-        [TransactionStatus.PendingApproval] = "بانتظار الاعتماد",
-        [TransactionStatus.Approved] = "معتمد",
+        [TransactionStatus.PendingApproval] = "بانتظار الترحيل",
+        [TransactionStatus.Approved] = "مُرحّل",
         [TransactionStatus.Rejected] = "مرفوض",
         [TransactionStatus.Cancelled] = "ملغي",
         // accountType
@@ -39,21 +39,21 @@ internal static class FinanceEnumLabels
         [PaymentMethod.Card] = "بطاقة",
         [PaymentMethod.MobileWallet] = "محفظة / إنستاباي",
         // reconciliationKind
-        [ReconciliationKind.CashCount] = "جرد نقدية",
-        [ReconciliationKind.BankStatement] = "كشف حساب بنكي",
+        [ReconciliationKind.CashCount] = "جرد خزينة",
+        [ReconciliationKind.BankStatement] = "مطابقة بنك",
         // reconciliationStatus
         [ReconciliationStatus.Draft] = "مسودة",
-        [ReconciliationStatus.PendingApproval] = "بانتظار الاعتماد",
-        [ReconciliationStatus.Approved] = "معتمدة",
-        [ReconciliationStatus.Cancelled] = "ملغاة",
+        [ReconciliationStatus.PendingApproval] = "بانتظار الترحيل",
+        [ReconciliationStatus.Approved] = "مُرحّل",
+        [ReconciliationStatus.Cancelled] = "ملغي",
         // ledgerEntryType
         [LedgerEntryType.Opening] = "رصيد افتتاحي",
-        [LedgerEntryType.Income] = "إيراد",
-        [LedgerEntryType.Expense] = "مصروف",
+        [LedgerEntryType.Income] = "قبض",
+        [LedgerEntryType.Expense] = "صرف",
         [LedgerEntryType.TransferOut] = "تحويل صادر",
         [LedgerEntryType.TransferIn] = "تحويل وارد",
-        [LedgerEntryType.AdjustmentIn] = "تسوية بالزيادة",
-        [LedgerEntryType.AdjustmentOut] = "تسوية بالعجز",
+        [LedgerEntryType.AdjustmentIn] = "تسوية فرق (زيادة)",
+        [LedgerEntryType.AdjustmentOut] = "تسوية فرق (عجز)",
         [LedgerEntryType.ReversalIn] = "عكس (وارد)",
         [LedgerEntryType.ReversalOut] = "عكس (صادر)",
         // categoryDirection
@@ -79,7 +79,7 @@ internal static class FinanceEnumLabels
         // loanStatus (stored lifecycle)
         [LoanStatus.Draft] = "مسودة",
         [LoanStatus.AwaitingApproval] = "بانتظار موافقة المدير",
-        [LoanStatus.PayoutPending] = "بانتظار اعتماد الصرف",
+        [LoanStatus.PayoutPending] = "بانتظار ترحيل الصرف",
         [LoanStatus.Active] = "نشط",
         [LoanStatus.Paid] = "مسدد",
         [LoanStatus.WrittenOff] = "معفى",
@@ -119,8 +119,8 @@ internal static class FinanceEnumLabels
         [EntryPlace.Loans] = "قروض لدى المستفيدين",
         [EntryPlace.Opening] = "أرصدة البداية",
         [EntryStatus.Draft] = "مسودة",
-        [EntryStatus.Pending] = "بانتظار الاعتماد",
-        [EntryStatus.Approved] = "معتمدة",
+        [EntryStatus.Pending] = "بانتظار الترحيل",
+        [EntryStatus.Approved] = "مُرحّلة",
         [EntryStatus.Rejected] = "مرفوضة",
         [EntryStatus.Cancelled] = "ملغاة",
         [EntryStatus.Reversed] = "معكوسة",
@@ -147,7 +147,7 @@ internal static class FinanceEnumLabels
         [PartyDirection.Out] = "صادر",
         // PTY close-out B: an SPN document's state in Finance - twin of web enum-labels `financeState` (05-web «Labels»).
         [SponsorshipDocumentState.Waiting] = "بانتظار الترحيل",
-        [SponsorshipDocumentState.Posted] = "مرحّل",
+        [SponsorshipDocumentState.Posted] = "مُرحّل",
         [SponsorshipDocumentState.Rejected] = "مرفوض في المالية",
         [SponsorshipDocumentState.Cancelled] = "أُلغي في المالية",
         [SponsorshipDocumentState.Reversed] = "معكوس",

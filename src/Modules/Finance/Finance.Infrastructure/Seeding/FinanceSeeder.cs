@@ -42,8 +42,8 @@ internal static class FinanceSeeder
             (TransactionCategory.SystemCodes.KitchenOperating, "تكاليف تشغيل المطبخ", CategoryDirection.Expense, CategoryAppliesTo.Kitchen, true, CategoryKind.Normal),
             (TransactionCategory.SystemCodes.StorePurchases, "مشتريات المخزن", CategoryDirection.Expense, CategoryAppliesTo.General, true, CategoryKind.Normal),
             (TransactionCategory.SystemCodes.PurchaseReturns, "مرتجع مشتريات", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
-            (TransactionCategory.SystemCodes.ReconciliationGain, "فروق تسوية", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
-            (TransactionCategory.SystemCodes.ReconciliationLoss, "فروق تسوية", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.ReconciliationGain, "تسوية فرق", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.ReconciliationLoss, "تسوية فرق", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
             ("DONATIONS", "تبرعات نقدية", CategoryDirection.Income, CategoryAppliesTo.AnyFund, false, CategoryKind.Normal),
             ("GENERAL-EXP", "مصروفات عامة", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, false, CategoryKind.Normal),
 

@@ -160,7 +160,7 @@ export default async function fin9(f) {
     const flagged = await waitFor(() => { const x = reasonOf(id); return x.includes('أُلغي إيصال الاستلام') ? x : null; }, 'approved draft flagged');
     log(`  after the receipt cancel: ${flagged}`);
     const reason = flagged.split(' | ')[1];
-    eq(reason, 'بنود بلا سعر في إيصال الاستلام: 1؛ أُلغي إيصال الاستلام بعد اعتماد المصروف - راجِع وعكِس إن لزم', 'both reasons, joined with «؛ »');
+    eq(reason, 'بنود بلا سعر في إيصال الاستلام: 1؛ أُلغي إيصال الاستلام بعد ترحيل الصرف - راجِع وعكِس إن لزم', 'both reasons, joined with «؛ »');
     const eventId = cancelRow.split(' | ')[0];
     sql(`update shared.outbox_messages set processed_utc = null where id = '${eventId}'`);
     await processed(r, 'Cancelled');

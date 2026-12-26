@@ -60,7 +60,7 @@ internal sealed class TransactionCategoryConfiguration : IEntityTypeConfiguratio
         builder.Property(c => c.AppliesTo).HasConversion<byte>();
         builder.Property(c => c.Kind).HasConversion<byte>().HasDefaultValue(Finance.Domain.Enums.CategoryKind.Normal);
 
-        // «فروق تسوية» exists twice, once per direction - so the name is unique per direction, not globally.
+        // «تسوية فرق» exists twice, once per direction - so the name is unique per direction, not globally.
         builder.HasIndex(c => new { c.Direction, c.NameAr }).IsUnique();
 
         builder.HasOne<TransactionCategory>().WithMany().HasForeignKey(c => c.ParentId).OnDelete(DeleteBehavior.Restrict);

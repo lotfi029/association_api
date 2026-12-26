@@ -30,7 +30,7 @@ internal sealed record ResolvedAccount(Guid Id, Guid FundId, FundKind FundKind, 
 internal static class TransactionRules
 {
     /// <summary>System categories that only the system uses: «كفالات» (payments go through the sponsorship), the two
-    /// «فروق تسوية» (reconciliation adjustments) and (rev. 2, D-21) «إعفاءات وديون معدومة» (entries only).</summary>
+    /// «تسوية فرق» (reconciliation adjustments) and (rev. 2, D-21) «إعفاءات وديون معدومة» (entries only).</summary>
     public static readonly string[] ReservedCodes =
     [
         TransactionCategory.SystemCodes.Sponsorships,

@@ -137,8 +137,8 @@ export default async function csv1(f) {
     const expRow = body.find((r) => r[0] === numberOf(exp));
     log(`  income row: ${incRow.join(' | ')}`);
     log(`  expense row: ${expRow.join(' | ')}`);
-    eq(`${incRow[1]} ${incRow[2]}`, 'إيراد معتمد', 'income type and status in Arabic');
-    eq(`${expRow[1]} ${expRow[2]}`, 'مصروف مسودة', 'expense type and status in Arabic');
+    eq(`${incRow[1]} ${incRow[2]}`, 'قبض مُرحّل', 'income type and status in Arabic');
+    eq(`${expRow[1]} ${expRow[2]}`, 'صرف مسودة', 'expense type and status in Arabic');
     eq(incRow[3], dmy(dayOffset(-2)), 'income date');
     const local = sql1(`select to_char("CreatedAtUtc" at time zone 'Africa/Cairo', 'DD/MM/YYYY HH24:MI') || '|' ||
       to_char("ApprovedAtUtc" at time zone 'Africa/Cairo', 'DD/MM/YYYY HH24:MI') from fin."FinancialTransactions" where "Id" = '${inc}'`);

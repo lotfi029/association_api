@@ -125,5 +125,5 @@ internal sealed class VendorReceiptCancelledHandler(FinanceDbContext db, TimePro
     }
 #pragma warning restore AMS0002
 
-    private const string ApprovedReason = "أُلغي إيصال الاستلام بعد اعتماد المصروف - راجِع وعكِس إن لزم";
+    private const string ApprovedReason = "أُلغي إيصال الاستلام بعد ترحيل الصرف - راجِع وعكِس إن لزم";
 }

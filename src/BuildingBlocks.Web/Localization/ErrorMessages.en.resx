@@ -599,7 +599,7 @@
     <value>Only a draft can be edited.</value>
   </data>
   <data name="Finance.SelfApproval" xml:space="preserve">
-    <value>The creator cannot approve their own transaction.</value>
+    <value>The creator cannot post their own transaction.</value>
   </data>
   <data name="Finance.PeriodReconciled" xml:space="preserve">
     <value>The date falls in a reconciled period of this account.</value>
@@ -623,7 +623,7 @@
     <value>A reason is required.</value>
   </data>
   <data name="Finance.NotCreator" xml:space="preserve">
-    <value>Only the creator (or an approver) can change or cancel this transaction.</value>
+    <value>Only the creator (or someone who may post) can change or cancel this transaction.</value>
   </data>
   <data name="Finance.AccountRequired" xml:space="preserve">
     <value>Choose the account before submitting.</value>
@@ -728,7 +728,7 @@
     <value>The as-of date cannot be later than today.</value>
   </data>
   <data name="Reconciliation.BeforeLastReconciled" xml:space="preserve">
-    <value>The as-of date must be after the account's last approved reconciliation.</value>
+    <value>The as-of date must be after the account's last posted reconciliation.</value>
   </data>
   <data name="Reconciliation.OpenExists" xml:space="preserve">
     <value>The account already has an open reconciliation.</value>
@@ -752,7 +752,7 @@
     <value>A reason is required when the difference is not zero.</value>
   </data>
   <data name="Reconciliation.SelfApproval" xml:space="preserve">
-    <value>The person who prepared the reconciliation cannot approve it.</value>
+    <value>The person who prepared the reconciliation cannot post it.</value>
   </data>
   <data name="Reconciliation.SnapshotChanged" xml:space="preserve">
     <value>The account's movements changed since submit; return it to draft and submit it again.</value>
@@ -1064,7 +1064,7 @@
     <value>The borrower has no active loan.</value>
   </data>
   <data name="Loan.NotPaidOut" xml:space="preserve">
-    <value>The loan's payout is not approved yet.</value>
+    <value>The loan's payout is not posted yet.</value>
   </data>
   <data name="Loan.Overpaid" xml:space="preserve">
     <value>More than the remaining installments — only {0} remains.</value>
@@ -1079,7 +1079,7 @@
     <value>The loan has collections; reverse them before reversing the payout.</value>
   </data>
   <data name="Loan.HasPendingCollections" xml:space="preserve">
-    <value>The loan has collections waiting for approval.</value>
+    <value>The loan has collections waiting to be posted.</value>
   </data>
   <data name="Loan.WriteOffStale" xml:space="preserve">
     <value>The remaining balance changed since the write-off was requested; request it again.</value>
@@ -1109,7 +1109,7 @@
     <value>The entry is not in a status that allows this action.</value>
   </data>
   <data name="Entry.SelfApproval" xml:space="preserve">
-    <value>The person who created the entry cannot approve it.</value>
+    <value>The person who created the entry cannot post it.</value>
   </data>
   <data name="Entry.OpeningClosed" xml:space="preserve">
     <value>Opening balances are closed for this date.</value>
@@ -1136,10 +1136,10 @@
     <value>You do not hold permission for this kind of entry.</value>
   </data>
   <data name="Entry.RelatedInvalid" xml:space="preserve">
-    <value>The document to retype must be an approved income or expense.</value>
+    <value>The document to retype must be a posted income or expense.</value>
   </data>
   <data name="Entry.SourceInvalid" xml:space="preserve">
-    <value>The amount to forgive must come from an approved amount owed to us.</value>
+    <value>The amount to forgive must come from a posted amount owed to us.</value>
   </data>
   <data name="Entry.SettlementInvalid" xml:space="preserve">
     <value>The document cannot settle this entry.</value>
@@ -3122,7 +3122,7 @@
     <value>The cost's expense is still being recorded in the Kitchen fund - try again in a moment.</value>
   </data>
   <data name="ProductionRequest.OtherCostPaymentPending" xml:space="preserve">
-    <value>The cost's expense is waiting for approval - it can only be removed.</value>
+    <value>The cost's expense is waiting to be posted - it can only be removed.</value>
   </data>
   <data name="ProductionRequest.OtherCostPaid" xml:space="preserve">
     <value>The cost was paid from the Kitchen fund - it can't be changed or removed.</value>
@@ -3218,7 +3218,7 @@
     <value>The cost's expense is still being recorded in the line's fund - try again in a moment.</value>
   </data>
   <data name="Line.OtherCostPaymentPending" xml:space="preserve">
-    <value>The cost's expense is waiting for approval - it can only be removed.</value>
+    <value>The cost's expense is waiting to be posted - it can only be removed.</value>
   </data>
   <data name="Line.OtherCostPaid" xml:space="preserve">
     <value>The cost was paid from the line's fund - it can't be changed or removed.</value>

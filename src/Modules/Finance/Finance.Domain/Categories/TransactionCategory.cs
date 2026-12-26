@@ -146,10 +146,10 @@ internal sealed class TransactionCategory : Entity, IAuditable
         /// <summary>«مشتريات المخزن» - expense, General fund (O5).</summary>
         public const string StorePurchases = "STORE-PURCH";
 
-        /// <summary>«فروق تسوية» - the income side of a reconciliation adjustment.</summary>
+        /// <summary>«تسوية فرق» - the income side of a reconciliation adjustment.</summary>
         public const string ReconciliationGain = "RECON-IN";
 
-        /// <summary>«فروق تسوية» - the expense side of a reconciliation adjustment.</summary>
+        /// <summary>«تسوية فرق» - the expense side of a reconciliation adjustment.</summary>
         public const string ReconciliationLoss = "RECON-OUT";
 
         /// <summary>Rev. 2: «صرف قرض حسن» - expense, loan fund, Kind LoanPayout.</summary>
