@@ -275,8 +275,8 @@ internal static class LoanLedger
 
     /// <summary>
     /// R2-FIX-1 (I-1): removes an opening loan's schedule and opening allocations (before a re-lay on edit, or on cancel).
-    /// A recorded BR-007 exception: no money and no document ever touched these rows
-    /// (<see cref="OpeningLockedAsync"/> is false); the loan row, its audit log and its cancel reason keep the history.
+    /// A recorded BR-007 exception: no money and no document ever touched these rows (<see cref="OpeningLockedAsync"/> is
+    /// false, and it counts reversed allocations too); the loan row, its audit log and its cancel reason keep the history.
     /// </summary>
     public static async Task ClearOpeningAsync(FinanceDbContext db, IFundContext fundContext, LoanState state, CancellationToken ct)
     {
@@ -353,9 +353,10 @@ internal static class LoanLedger
     }
 
     /// <summary>
-    /// §3.1: the payout was reversed with no live collection - the loan is Cancelled «عكس الصرف». Its installments stay, all
-    /// unpaid: the allocations of a collection that was itself reversed still reference them (FK Restrict). The loan reads
-    /// show no schedule for a Cancelled loan (<see cref="LoanReadModel"/>).
+    /// §3.1: the payout was reversed with no live collection - the loan is Cancelled «عكس الصرف». Nothing is deleted
+    /// (BR-007): the schedule stays with nothing paid on it, because a collection that was posted and then reversed keeps
+    /// its reversed allocations pointing at these installments. The reads show no schedule for a Cancelled loan
+    /// (<see cref="LoanReadModel"/>).
     /// </summary>
     public static void CancelPayout(LoanState state) => state.Loan.PayoutReversed("عكس الصرف").ThrowIfFailed();
 

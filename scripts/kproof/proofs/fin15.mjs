@@ -6,7 +6,7 @@
 // Every money proof ends with fin_balance_check.sql AND fin_loan_check.sql (0 rows).
 // R2-FIX-2 (F-1, F-2, F-3, F-4, F-5): proof 8 (Loan.ReverseWriteOffFirst) is lwo1 6 now; proofs 18-22 are the R2-FIX-2 ones.
 import { api, dayOffset, eq, log, ok, request, sql, sql1, suite, today, REPO } from './lib.mjs';
-import { apiLogCount, approve, assertLoanConsistent, categoryId, createAccount, expectError, expense, financeFixture, FUND, reverse, setSetting, submit } from './finlib.mjs';
+import { apiLogCount, approve, assertLoanConsistent, balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, reverse, setSetting, submit } from './finlib.mjs';
 import { compute, LOANS, row, TABLE_3_2, TABLE_COLUMNS } from './loanmath.mjs';
 import { borrower, collect, loanAccount, LOAN, loanRow, payout, product, registerLoan, setup, waitingWriteOff } from './loanlib.mjs';
 import { join } from 'node:path';
@@ -487,6 +487,52 @@ export default async function fin15(f) {
     const lines = text.split('\n').filter((l) => l.includes('Loan re-pack:'));
     log(`fin15 22: ${path} →\n${lines.join('\n') || '(no re-pack line)'}`);
     ok(lines.length > 0, 'the seeder logged its pass');
+  });
+
+  // ---------------- LPR (2026-12): the payout reversal keeps the schedule ----------------
+  await s.proof(23, 'LPR: payout + 2 collections → reverse the payout 409 Loan.HasCollections; reverse both collections → the payout reversal posts, Cancelled, the 12 installments and every allocation row kept; the reads show no schedule; the same with no collection at all', async () => {
+    const paid = (loan) => sql1(`select coalesce(sum("PaidAmount"), 0)::numeric(18,2) from fin."LoanInstallments" where "LoanId"='${loan}'`);
+    const allocationRows = (loan) => sql(`select "Id" || ' ' || "InstallmentId" || ' ' || "Amount" || ' ' || "ReversedByTransactionId"
+      from fin."LoanAllocations" where "LoanId"='${loan}' order by "Id"`);
+    const cancelled = async (loan, payments) => {
+      const r = loanRow(loan);
+      log(`fin15 23: status ${r.status}, collected ${r.collected}; psql installments ${installments(loan)} (paid ${paid(loan)}), allocations ${allocations(loan)}, live ${allocations(loan, 'not "IsReversed"')}`);
+      eq(r.status, LOAN.Cancelled, 'Cancelled');
+      eq(r.collected, 0, 'collected 0');
+      eq(installments(loan), 12, 'the 12 installments are kept');
+      eq(paid(loan), '0.00', 'nothing paid on them');
+      eq(allocations(loan, 'not "IsReversed"'), 0, 'no live allocation');
+      const d = await api('GET', `${L}/${loan}`, fm);
+      eq(d.schedule.length, 0, 'a cancelled loan shows no schedule');
+      eq(d.payments.filter((p) => p.reversed).length, payments, 'its payments are listed, reversed');
+      eq(d.loan.figures.displayStatus, 'Cancelled', 'displayStatus');
+      const pv = await api('GET', `${L}/${loan}/collections/preview?amount=900&date=${day}`, acc);
+      eq(pv.check, 'Loan.NotActive', 'preview check');
+      eq(pv.coverage.length, 0, 'preview covers nothing');
+    };
+    const start = balanceOf(ctx.account);
+
+    const loan = await registerLoan(acc, { borrowerId: await newBorrower('عكس بعد التحصيل'), productId: ctx.t1, projectId: ctx.base.project });
+    const po = await payout(acc, fm, loan, ctx.account);
+    const c1 = await collect(acc, fm, loan, ctx.account, 900);
+    const c2 = await collect(acc, fm, loan, ctx.account, 900);
+    await expectError('POST', `/api/finance/transactions/${po}/reverse`, fm, { reason: 'KPROOF' }, 409, 'Loan.HasCollections');
+    await submit(fm, await reverse(fm, c1)); // C2 is re-packed onto installment 1, so it leaves reversed rows on both
+    await submit(fm, await reverse(fm, c2));
+    const before = allocationRows(loan);
+    eq(before.split('\n').length, 3, 'reversed allocation rows: C1, C2, C2 re-packed');
+    await submit(fm, await reverse(fm, po));
+    await cancelled(loan, 2);
+    eq(allocationRows(loan), before, 'the payout reversal changed no allocation row');
+    eq(balanceOf(ctx.account), start, 'the account is back to its balance before the loan');
+    assertLoanConsistent('fin15 23 (collections reversed)');
+
+    const loan2 = await registerLoan(acc, { borrowerId: await newBorrower('عكس بلا تحصيل'), productId: ctx.t1, projectId: ctx.base.project });
+    const po2 = await payout(acc, fm, loan2, ctx.account);
+    await submit(fm, await reverse(fm, po2));
+    await cancelled(loan2, 0);
+    eq(balanceOf(ctx.account), start, 'the account is back again');
+    assertLoanConsistent('fin15 23 (no collection)');
   });
 
   return s.results;
