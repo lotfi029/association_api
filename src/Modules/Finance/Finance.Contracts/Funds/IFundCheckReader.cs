@@ -20,7 +20,9 @@ public interface IFundCheckReader
 /// expenses are for goods already received, the amount is for the rest).</summary>
 public sealed record FundCheckRequest(Guid FundId, decimal Amount, Guid? SourceId = null);
 
-/// <summary><c>Waiting</c>: the Draft and pending expenses of the fund and its transfers to another fund. <c>Missing</c> =
+/// <summary><c>Waiting</c>: what the Draft and pending documents will take out of the fund when they are posted - expenses,
+/// transfers to another fund, adjustments that take money out, and reversals of money that came in (an income, an adjustment, a
+/// transfer from another fund). Money that waits to come in is never set against it. <c>Missing</c> =
 /// max(0, amount − (balance − waiting)); <c>Enough</c> = nothing is missing. The three figures are null for a caller who may not see
 /// them.</summary>
 public sealed record FundCheck(

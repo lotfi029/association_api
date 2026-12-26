@@ -24,13 +24,23 @@ internal sealed class FundCheckReader(FinanceDbContext db, IFundContext fundCont
             .Select(f => new { f.Id, f.NameAr, f.IsActive }).ToDictionaryAsync(f => f.Id, ct);
         Dictionary<Guid, decimal> balances = await FundBalances.TotalsAsync(db.MoneyLedger.AsNoTracking().Where(e => ids.Contains(e.FundId)), ct);
 
-        // Money that waits to leave the fund. A transfer inside the fund moves nothing out of it.
-        IQueryable<FinancialTransaction> waiting = db.FinancialTransactions.AsNoTracking()
-            .Where(t => ids.Contains(t.FundId) && t.IsActive
-                && (t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval)
-                && (t.Type == TransactionType.Expense
-                    || t.Type == TransactionType.Transfer && t.ToFundId != null && t.ToFundId != t.FundId));
-        Dictionary<Guid, decimal> outgoing = await waiting.GroupBy(t => t.FundId)
+        // Money that waits to leave the fund, by what TransactionPostings will post: a reversal does the opposite of its original.
+        // A transfer inside the fund moves nothing out of it.
+        IQueryable<FinancialTransaction> documents = db.FinancialTransactions.AsNoTracking();
+        IQueryable<FinancialTransaction> drafts = documents
+            .Where(t => t.IsActive && (t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval));
+        IQueryable<FinancialTransaction> waiting = drafts.Where(t => ids.Contains(t.FundId)
+            && (t.Type == TransactionType.Expense
+                || t.Type == TransactionType.Adjustment && t.AdjustmentSign == -1
+                || t.Type == TransactionType.Transfer && t.ToFundId != null && t.ToFundId != t.FundId
+                || t.Type == TransactionType.Reversal && documents.Any(o => o.Id == t.ReversesTransactionId
+                    && (o.Type == TransactionType.Income || o.Type == TransactionType.Adjustment && o.AdjustmentSign == 1))));
+        // The reversal of a transfer takes the money back out of the fund that received it.
+        IQueryable<FinancialTransaction> takenBack = drafts.Where(t => t.Type == TransactionType.Reversal
+            && t.ToFundId != null && t.ToFundId != t.FundId && ids.Contains(t.ToFundId.Value));
+        Dictionary<Guid, decimal> outgoing = await waiting.Select(t => new { t.FundId, t.Amount })
+            .Concat(takenBack.Select(t => new { FundId = t.ToFundId!.Value, t.Amount }))
+            .GroupBy(t => t.FundId)
             .Select(g => new { FundId = g.Key, Amount = g.Sum(t => t.Amount) })
             .ToDictionaryAsync(g => g.FundId, g => g.Amount, ct);
         Dictionary<(Guid Source, Guid Fund), decimal> own = await OwnAsync(
@@ -55,9 +65,11 @@ internal sealed class FundCheckReader(FinanceDbContext db, IFundContext fundCont
 
         return checks;
     }
+#pragma warning restore AMS0002
 
     /// <summary>What the waiting documents already hold for each source: a sponsorship order's whole document, but only the need's
     /// own part of an expense made for several needs.</summary>
+#pragma warning disable AMS0002 // org-wide by design, as the sum it is taken from: only the named sources' own parts, never returned as a figure.
     private async Task<Dictionary<(Guid Source, Guid Fund), decimal>> OwnAsync(
         IQueryable<FinancialTransaction> waiting, Guid[] sources, CancellationToken ct)
     {

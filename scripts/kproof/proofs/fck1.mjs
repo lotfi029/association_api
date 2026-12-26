@@ -12,7 +12,8 @@
 //   8  a partly received order: only what remains is checked, and the received part's waiting expense stays counted, once
 //   9  404 out of the caller's reach (a hidden health need, a stock need for a money-only reader, an unknown id); 403 without the permission
 //   10 204 when there is nothing to check
-//   11 the money checks
+//   11 a Draft reversal waits too when it takes money out: of an income, and of a transfer out of the fund that received it
+//   12 the money checks
 // Not proved here: a goods order of a sponsorship and a record without a fund (both 204).
 //
 // The sponsor's first payment is posted in fund A (400 of its 1000); the second stays a Draft income on purpose: the engine then lets
@@ -21,7 +22,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, eq, fail, log, REPO, sql1, suite, today, userToken, waitFor } from './lib.mjs';
 import {
-  assertBalanced, categoryId, createAccount, expectError, expense, financeFixture, grantPermission, income, postSpnPayment, setFundAccess, sqlScript, submit,
+  assertBalanced, categoryId, createAccount, expectError, expense, financeFixture, grantPermission, income, postSpnPayment, reverse, setFundAccess,
+  sqlScript, submit,
 } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
 
@@ -296,7 +298,42 @@ export default async function fck1(f) {
     eq((await api('GET', ctx.path.spnLarge, admin)).order.status, 'Cancelled', 'the record itself still opens');
   });
 
-  await s.proof(11, 'Money checks: every balance = its movements, and the party ledger agrees with the money ledger', async () => {
+  await s.proof(11, 'A Draft reversal of an income of 1000 waits as 1000, so a need of 500 does not fit; of a transfer, it waits on the receiving fund only', async () => {
+    // Funds of their own, so no figure of fund A moves.
+    const fundWithNeed = async (letter) => {
+      const fundId = (await api('POST', '/api/finance/funds', fm,
+        { code: `FCK${letter}${tag}`.slice(0, 20), nameAr: `KPROOF-صندوق FCK1 ${letter} ${tag}`, notes: null }, [201])).id;
+      const cash = await createAccount(fm, { nameAr: `KPROOF-FCK1 خزينة ${letter} ${tag}`, fundId });
+      return { cash, path: `${NEEDS}/${await moneyNeed(500, { accountId: cash })}` };
+    };
+    const is = async (fund, expected, what) => {
+      const r = await check(fund.path);
+      eq([r.amount, r.balance, r.waiting, r.missing, r.enough].join(' '), expected, `${what}: amount balance waiting missing enough`);
+    };
+    const c = await fundWithNeed('C');
+    const d = await fundWithNeed('D');
+
+    const gift = await income(fm, { accountId: c.cash, amount: 1000 });
+    await submit(fm, gift);
+    await is(c, '500 1000 0 0 true', 'the income is posted');
+    const giftBack = await reverse(fm, gift);
+    await is(c, '500 1000 1000 500 false', 'its reversal waits');
+    await api('POST', `/api/finance/transactions/${giftBack}/cancel`, fm, { reason: note }, [204]);
+    await is(c, '500 1000 0 0 true', 'the reversal is cancelled');
+
+    const { id: moved } = await transfer(c.cash, d.cash, 600);
+    await submit(fm, moved);
+    await reverse(fm, moved);
+    await is(d, '500 600 600 500 false', 'the receiving fund: the reversal takes the 600 back');
+    await is(c, '500 400 0 100 false', 'the sending fund: money that comes back is not counted');
+
+    const spent = await expense(fm, { accountId: c.cash, amount: 100 });
+    await submit(fm, spent);
+    await reverse(fm, spent);
+    await is(c, '500 300 0 200 false', 'the reversal of an expense brings money in: not counted');
+  });
+
+  await s.proof(12, 'Money checks: every balance = its movements, and the party ledger agrees with the money ledger', async () => {
     assertBalanced('end of fck1');
     eq(sqlScript(readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'fin_party_check.sql'), 'utf8')), '', 'fin_party_check.sql');
   });

@@ -58,7 +58,7 @@ public sealed record ClosePurchaseOrderShortCommand(Guid Id, string? Reason) : I
 /// <summary>PO-6S (G2/G3): the order's money - <see cref="Estimated"/> = Σ ordered × estimate, <see cref="RemainingEstimated"/>
 /// = what is still to arrive × estimate (null figures = no estimate), <see cref="ReceivedValue"/> / <see cref="ReturnedValue"/>
 /// from the submitted receipts and their returns, the Finance documents made from it, and the paying fund's balance.
-/// <see cref="FundPendingExpenses"/> = the money that already waits to leave the fund (expenses, and transfers to another fund).
+/// <see cref="FundPendingExpenses"/> = the money that already waits to leave the fund (Finance's <c>FundCheck.Waiting</c>).
 /// <see cref="ExceedsBalance"/> = the remaining estimate is above the fund's balance net of that (a warning only).
 /// Read with <c>Finance.Transactions.View</c>; the fund's two figures are null for a caller whose funds don't include it.</summary>
 public sealed record PurchaseOrderMoney(
