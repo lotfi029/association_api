@@ -58,7 +58,9 @@ internal static class LoanReadModel
 
         return [.. rows.Select(r =>
         {
-            IReadOnlyList<LoanScheduleRow> schedule = [.. installments[r.l.Id]];
+            // A reversed payout keeps its installment rows (LoanLedger.CancelPayout), but a Cancelled loan owes nothing: it
+            // reads with no schedule, so no installment of it is ever «متأخر».
+            IReadOnlyList<LoanScheduleRow> schedule = r.l.Status == LoanStatus.Cancelled ? [] : [.. installments[r.l.Id]];
             LoanFigures figures = LoanMath.Compute(
                 new LoanTermsInput(r.l.NetDue, r.l.InstallmentCount, r.l.InstallmentAmount, r.l.LastInstallmentAmount, r.l.ExecutionDate,
                     r.l.Status, r.l.CollectedAmount, r.l.WrittenOffAmount),
