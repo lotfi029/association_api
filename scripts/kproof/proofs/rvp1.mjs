@@ -6,7 +6,8 @@
 //   1  one step: an income, an expense, a transfer and a count difference - posted, dated today, the balances back
 //   2  a starting balance is no document (its ledger row names none), so it has nothing to reverse
 //   3  a second reversal and a reversal of a reversal are refused, with and without `post`, by the reason `reverseBlocked` gives
-//   4  a loan payout is refused while a collection stands; then the collection and the payout, each in one step
+//   4  a loan payout is refused while a collection stands; then the collection and the payout, each in one step; the same for a
+//      loan that never had a collection
 //   5  a collection of a written-off loan is refused
 //   6  refused at the posting (the income was spent; the account is closed): no Draft, nothing marked, and it works later
 //   7  without Transactions.Submit `post` is 403 and makes nothing; without `post` (or with false) a Draft as before, which `post`
@@ -138,17 +139,30 @@ export default async function rvp1(f) {
       const loan = await registerLoan(admin, { borrowerId: (await borrower(f, admin, { ...at, name })).id, productId, projectId: at.project });
       return { loan, paid: await payout(admin, admin, loan, ctx.loanCash) };
     };
-    // Two loans: a payout whose loan ever had a collection cannot be reversed today, even after that collection was.
+    // Two loans: the reversed collection of the first leaves allocations that still name its installments.
     const { loan, paid } = await ctx.newLoan('مقترض RVP1');
     const { loan: unpaid, paid: paidOut } = await ctx.newLoan('مقترض RVP1 بلا سداد');
+    const allocations = () => sql1(`select count(*) || ' ' || count(*) filter (where a."IsReversed") || ' ' || count(i."Id")
+      from fin."LoanAllocations" a left join fin."LoanInstallments" i on i."Id" = a."InstallmentId" where a."LoanId" = '${loan}'`);
+    const cancelled = async (id, what) => {
+      eq(loanRow(id).status, LOAN.Cancelled, `${what}: the loan is cancelled`);
+      eq(sql1(`select count(*) || ' ' || sum("PaidAmount")::int from fin."LoanInstallments" where "LoanId" = '${id}'`), '10 0',
+        `${what}: its installments stay, unpaid`);
+      eq((await api('GET', `/api/finance/loans/${id}`, admin)).schedule.length, 0, `${what}: the read shows no schedule`);
+    };
     const collected = await collect(admin, admin, loan, ctx.loanCash, 100);
     await refused(paid, 'Loan.HasCollections', 'a payout with a collection');
     eq(loanRow(loan).status, LOAN.Active, 'the loan did not change');
     await reversed(collected, 'collection');
     eq(loanRow(loan).collected, 0, 'nothing is collected any more');
-    await reversed(paidOut, 'payout');
-    eq(loanRow(unpaid).status, LOAN.Cancelled, 'the loan is cancelled');
-    eq(balanceOf(ctx.loanCash), 2000, 'only the first loan is still out');
+    eq(allocations(), '1 1 1', 'its one allocation is reversed');
+    await reversed(paid, 'payout after its collection was reversed');
+    await cancelled(loan, 'the collected loan');
+    eq(allocations(), '1 1 1', 'the allocation is kept, with its installment');
+    eq(balanceOf(ctx.loanCash), 2000, 'only the second loan is still out');
+    await reversed(paidOut, 'payout with no collection');
+    await cancelled(unpaid, 'the loan with no collection');
+    eq(balanceOf(ctx.loanCash), 3000, 'all the money is back');
     assertLoanConsistent('rvp1 4');
     assertParty('rvp1 4');
   });
