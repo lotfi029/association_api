@@ -154,6 +154,24 @@ internal sealed class SpnSupplierUsageProbe(BeneficiariesDbContext db) : Supplie
 #pragma warning restore AMS0002
 }
 
+/// <summary><see cref="ISponsorOrderLineDirectory"/>: the rule of <c>SpnReads.HiddenNeedIdsAsync</c>, asked by order line. Ids
+/// only.</summary>
+internal sealed class SpnOrderLineDirectory(BeneficiariesDbContext db) : ISponsorOrderLineDirectory
+{
+    public async Task<IReadOnlyCollection<Guid>> GetSensitiveAsync(IReadOnlyCollection<Guid> orderLineIds, CancellationToken ct = default)
+    {
+        if (orderLineIds.Count == 0)
+        {
+            return [];
+        }
+
+        Guid[] ids = [.. orderLineIds];
+        return await db.OrderLines.AsNoTracking()
+            .Where(l => ids.Contains(l.Id) && SensitiveNeeds.LegacyIds(db).Contains(l.NeedId))
+            .Select(l => l.Id).ToListAsync(ct);
+    }
+}
+
 /// <summary>PTY phase 4: <see cref="ISponsorPocketDirectory"/> - the sponsorships a sponsor belongs to, for Finance's pocket
 /// moves. Org-wide by design; ids, numbers and names only.</summary>
 internal sealed class SpnSponsorPocketDirectory(BeneficiariesDbContext db) : ISponsorPocketDirectory

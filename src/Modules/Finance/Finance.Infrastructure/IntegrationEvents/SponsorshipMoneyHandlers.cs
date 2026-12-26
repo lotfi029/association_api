@@ -99,6 +99,19 @@ internal static class SponsorshipMoney
                 null, null, null, null).ValueOrThrow());
         }
 
+        // The families an order pays, each with its own amount: always, whatever the charges, the fund or the cap. An event
+        // that names one family but no lines gives it the whole amount.
+        if (type == TransactionType.Expense)
+        {
+            IEnumerable<(Guid FamilyId, decimal Amount, Guid? OrderLineId)> paid = payees is { Count: > 0 }
+                ? payees.Where(p => p.Amount > 0).Select(p => (p.FamilyId, p.Amount, (Guid?)p.OrderLineId))
+                : familyId is Guid only ? [(only, recorded, null)] : [];
+            foreach ((Guid family, decimal share, Guid? orderLineId) in paid)
+            {
+                db.TransactionFamilies.Add(TransactionFamily.Create(doc.Id, family, share, orderLineId).ValueOrThrow());
+            }
+        }
+
         // PTY phase 2: an executed order names who paid each line - the sponsors' pockets (Spending) and, phase 3, the
         // association (ChargedForOther) - and which family received it (the family's statement). Lines are written only when
         // they describe this very document: the sponsorship's own fund and the whole amount (no fallback, no cap); otherwise

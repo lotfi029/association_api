@@ -1,3 +1,4 @@
+using BuildingBlocks.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Suppliers.Contracts;
 
@@ -51,6 +52,16 @@ internal sealed class SupplierDirectory(SuppliersDbContext db) : ISupplierDirect
 
     public async Task<IReadOnlyList<Guid>> GetAllowedTypeIdsAsync(string feature, CancellationToken ct = default) =>
         await SupplierTypeRules.AllowedIds(db, feature).ToListAsync(ct);
+
+    public async Task<IReadOnlyList<Guid>> SearchIdsByNameAsync(string? search, int take, CancellationToken ct = default) =>
+        LikePattern.Contains(search) is not string pattern
+            ? []
+            : await db.Suppliers.AsNoTracking()
+                .Where(s => EF.Functions.ILike(s.NameAr, pattern, LikePattern.EscapeChar))
+                .OrderBy(s => s.Id)
+                .Take(take)
+                .Select(s => s.Id)
+                .ToListAsync(ct);
 }
 
 /// <summary>PNK D13: the one place a type filter word becomes type ids. Donor = the Sponsorship rule, Vendor = the purchase

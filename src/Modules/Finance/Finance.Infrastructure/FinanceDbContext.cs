@@ -27,6 +27,7 @@ internal sealed class FinanceDbContext(DbContextOptions<FinanceDbContext> option
     public DbSet<FinancialTransaction> FinancialTransactions => Set<FinancialTransaction>();
     public DbSet<TransactionStatusHistory> TransactionStatusHistory => Set<TransactionStatusHistory>();
     public DbSet<TransactionNeed> TransactionNeeds => Set<TransactionNeed>();
+    public DbSet<TransactionFamily> TransactionFamilies => Set<TransactionFamily>();
     public DbSet<MoneyLedgerEntry> MoneyLedger => Set<MoneyLedgerEntry>();
     public DbSet<Reconciliation> Reconciliations => Set<Reconciliation>();
     public DbSet<CashCountLine> CashCountLines => Set<CashCountLine>();
@@ -42,6 +43,8 @@ internal sealed class FinanceDbContext(DbContextOptions<FinanceDbContext> option
     public DbSet<Loan> Loans => Set<Loan>();
     public DbSet<LoanInstallment> LoanInstallments => Set<LoanInstallment>();
     public DbSet<LoanAllocation> LoanAllocations => Set<LoanAllocation>();
+    public DbSet<LoanWriteOff> LoanWriteOffs => Set<LoanWriteOff>();
+    public DbSet<LoanWriteOffReversal> LoanWriteOffReversals => Set<LoanWriteOffReversal>();
     public DbSet<ContactLog> ContactLog => Set<ContactLog>();
     public DbSet<SimpleEntry> SimpleEntries => Set<SimpleEntry>();
     public DbSet<AssetCategory> AssetCategories => Set<AssetCategory>();

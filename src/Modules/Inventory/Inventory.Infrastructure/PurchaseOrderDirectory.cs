@@ -70,6 +70,19 @@ internal sealed class PurchaseOrderDirectory(InventoryDbContext db, IKitchenWare
         return [.. orders.Select(p => new PurchaseOrderRef(
             p.Id, p.Number, p.Status.ToString(), p.WarehouseId, p.SupplierId, p.SentAtUtc, null, p.CreatedAtUtc))];
     }
+
+    /// <summary>Finance's «المصدر»: the rule of <see cref="ListOpenForKitchenAsync"/> for one receipt or return, in any status.
+    /// The ids come from an Inventory event; only yes or no leaves this method.</summary>
+    public async Task<bool> IsForKitchenAsync(Guid? purchaseOrderId, Guid warehouseId, CancellationToken ct = default)
+    {
+        IReadOnlyList<Guid> kitchenIds = await kitchenWarehouses.GetIdsAsync(ct);
+        return kitchenIds.Contains(warehouseId)
+            || await db.Warehouses.AsNoTracking().AnyAsync(w => w.Id == warehouseId && w.IsKitchenStore, ct)
+            || purchaseOrderId is { } orderId && await db.PurchaseOrders.AsNoTracking().AnyAsync(
+                p => p.Id == orderId
+                    && (kitchenIds.Contains(p.WarehouseId) || db.Warehouses.Any(w => w.Id == p.WarehouseId && w.IsKitchenStore)
+                        || p.ExternalRefType != null && p.ExternalRefType.StartsWith("Kitchen")), ct);
+    }
 #pragma warning restore AMS0002
 
 #pragma warning disable AMS0002 // one warehouse the Kitchen caller resolved from «مخازن المطبخ» (the kitchen has no warehouse scope); items and quantities only

@@ -1,12 +1,13 @@
-// FINANCE rev. 2 L5 (docs/FINANCE-R2-PLAN.md §3.3, §3.4; review R8): simple entries, open amounts and their settlements,
-// and a loan's write-off. The money proofs run in a tagged Other fund made here (the General fund holds an approved
-// reconciliation, which the date-rule proof uses on purpose; it makes one, 30 days back, on a database that has none).
+// FINANCE rev. 2 L5 (docs/FINANCE-R2-PLAN.md §3.3, §3.4; review R8): simple entries, open amounts and their settlements.
+// A loan's write-off left the entries (association_docs#140): its proofs (7, 8, 9, 12 here) are in lwo1.
+// The money proofs run in a tagged Other fund made here (the General fund holds an approved reconciliation, which the
+// date-rule proof uses on purpose; it makes one, 30 days back, on a database that has none).
 // Users: kproof.financemanager (Entries.Free, approvals), kproof.accountant (Entries.Create, no Free), the admin as a
 // second approver. Every proof ends with fin_balance_check.sql AND fin_loan_check.sql, and no entry action ever writes
 // MoneyLedger (proof 11).
 import { api, dayOffset, eq, log, ok, sql1, suite, today } from './lib.mjs';
 import { approve, assertLoanConsistent, categoryId, createAccount, expectError, financeFixture, FUND, reverse, setSetting, submit } from './finlib.mjs';
-import { borrower, collect, loanAccount, LOAN, loanRow, product, registerLoan, setup } from './loanlib.mjs';
+import { borrower, collect, loanAccount, product, registerLoan, setup } from './loanlib.mjs';
 
 const ledgerCount = () => Number(sql1(`select count(*) from fin."MoneyLedger"`));
 
@@ -94,7 +95,6 @@ export default async function fin12(f) {
     await approve(fm, po.transactionId);
     const col = await collect(acc, fm, loan, ctx.loanAccount, 833.33);
     await expectError('POST', '/api/finance/entries', acc, entry({ template: 'Retype', amount: 100, relatedTransactionId: col, toCategoryId: categoryId('DONATIONS') }), 409, 'Finance.SystemCategory');
-    ctx.loan = { id: loan, setup: st, product: p, borrower: b };
   });
 
   await s.proof(13, 'R8: POST /expenses with LOAN-PAYOUT and no LoanId → 409 Finance.SystemCategory; POST /incomes with SETTLE-COLLECT and no SettlesEntryId → 409', async () => {
@@ -123,7 +123,7 @@ export default async function fin12(f) {
     await expectError('POST', '/api/finance/entries', acc, entry({ template: 'Free', amount: 100, fromPlace: 'Assets', toPlace: 'Opening', reason: 'KPROOF' }), 403, 'Entry.NotPermitted');
   });
 
-  await s.proof(6, 'Self-approve with RequireDifferentApprover on → 409 Entry.SelfApproval; a loan write-off self-approved with the setting OFF → still 409 (A3)', async () => {
+  await s.proof(6, 'Self-approve with RequireDifferentApprover on → 409 Entry.SelfApproval', async () => {
     const was = sql1(`select "Value" from fin."Settings" where "Key"='Finance.RequireDifferentApprover'`);
     await setSetting(admin, 'Finance.RequireDifferentApprover', 'true');
     try {
@@ -135,81 +135,7 @@ export default async function fin12(f) {
       await setSetting(admin, 'Finance.RequireDifferentApprover', 'false');
     }
 
-    const wo = await requestWriteOff(fm, ctx.loan.id);
-    await expectError('POST', `/api/finance/entries/${wo}/approve`, fm, undefined, 409, 'Entry.SelfApproval');
-    await api('POST', `/api/finance/entries/${wo}/cancel`, fm, undefined, [204]);
     if (was !== 'false') await setSetting(admin, 'Finance.RequireDifferentApprover', was);
-  });
-
-  async function requestWriteOff(token, loanId, expected = [201]) {
-    const form = new FormData();
-    form.append('reason', 'KPROOF وفاة المستفيد');
-    const res = await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}/api/finance/loans/${loanId}/write-off`, {
-      method: 'POST', headers: { authorization: `Bearer ${token}`, accept: 'application/json' }, body: form });
-    const text = await res.text();
-    let data;
-    try { data = JSON.parse(text); } catch { data = text; }
-    log(`  POST /api/finance/loans/${loanId}/write-off -> ${res.status} ${data?.title ?? ''}`);
-    if (!expected.includes(res.status)) {
-      if (expected.length) throw new Error(`write-off request -> ${res.status} ${data?.title ?? ''} ${data?.detail ?? ''}`);
-      return { status: res.status, data };
-    }
-    return data.id;
-  }
-
-  await s.proof(7, 'Write-off with a pending collection → 409 Loan.HasPendingCollections', async () => {
-    const pending = (await api('POST', `/api/finance/loans/${ctx.loan.id}/collections`, acc, { date: day, amount: 833.33, accountId: ctx.loanAccount, method: null, notes: null }, [201])).transactionId;
-    try {
-      // The finance manager holds Loans.WriteOff; the accountant does not (403, its own check below).
-      const denied = await requestWriteOff(acc, ctx.loan.id, []);
-      eq(denied.status, 403, 'the accountant (no Loans.WriteOff) is refused at the route');
-      const r = await requestWriteOff(fm, ctx.loan.id, []);
-      log(`fin12 7: write-off with a pending collection → ${r.status} ${r.data?.title} «${r.data?.detail}»`);
-      eq(r.status, 409, 'status');
-      eq(r.data.title, 'Loan.HasPendingCollections', 'code');
-    } finally {
-      await api('POST', `/api/finance/transactions/${pending}/cancel`, fm, { reason: 'KPROOF' }, [204]);
-    }
-  });
-
-  await s.proof(9, 'A collection approved between the request and the approval → 409 Loan.WriteOffStale', async () => {
-    const wo = await requestWriteOff(fm, ctx.loan.id);
-    await collect(acc, fm, ctx.loan.id, ctx.loanAccount, 100);
-    await expectError('POST', `/api/finance/entries/${wo}/approve`, admin, undefined, 409, 'Loan.WriteOffStale');
-    await api('POST', `/api/finance/entries/${wo}/cancel`, fm, undefined, [204]);
-  });
-
-  await s.proof(8, 'Write-off approved → the loan WrittenOff, T 0, and what borrowers owe drops by exactly T', async () => {
-    const before = (await api('GET', '/api/finance/loans/fund-summary', fm)).outstandingWithBorrowers;
-    const t = Number(sql1(`select "NetDue" - "CollectedAmount" - "WrittenOffAmount" from fin."Loans" where "Id"='${ctx.loan.id}'`));
-    const wo = await requestWriteOff(fm, ctx.loan.id);
-    eq(Number(sql1(`select "Amount" from fin."SimpleEntries" where "Id"='${wo}'`)), t, 'the entry is for T');
-    await api('POST', `/api/finance/entries/${wo}/approve`, admin, undefined, [204]);
-    const row = loanRow(ctx.loan.id);
-    const after = (await api('GET', '/api/finance/loans/fund-summary', fm)).outstandingWithBorrowers;
-    const d = await api('GET', `/api/finance/loans/${ctx.loan.id}`, fm);
-    log(`fin12 8: T ${t}; loan status ${row.status}, figures.remaining ${d.loan.figures.remaining}, display ${d.loan.figures.displayStatus}; outstanding ${before} → ${after}`);
-    eq(row.status, LOAN.WrittenOff, 'WrittenOff');
-    eq(d.loan.figures.remaining, 0, 'T = 0');
-    eq(d.loan.figures.displayStatus, 'WrittenOff', 'معفى');
-    eq(Math.round((before - after) * 100) / 100, t, 'outstanding drops by T');
-    assertLoanConsistent('fin12 8');
-    ctx.writeOff = wo;
-    ctx.writeOffT = t;
-  });
-
-  await s.proof(12, 'Reversing the write-off → the loan Active again, T restored, what borrowers owe back up by T', async () => {
-    const before = (await api('GET', '/api/finance/loans/fund-summary', fm)).outstandingWithBorrowers;
-    const mirror = (await api('POST', `/api/finance/entries/${ctx.writeOff}/reverse`, fm, { reason: 'KPROOF' }, [201])).id;
-    await api('POST', `/api/finance/entries/${mirror}/approve`, admin, undefined, [204]);
-    const row = loanRow(ctx.loan.id);
-    const after = (await api('GET', '/api/finance/loans/fund-summary', fm)).outstandingWithBorrowers;
-    const written = Number(sql1(`select "WrittenOffAmount" from fin."Loans" where "Id"='${ctx.loan.id}'`));
-    log(`fin12 12: loan status ${row.status}, WrittenOffAmount ${written}; outstanding ${before} → ${after}`);
-    eq(row.status, LOAN.Active, 'Active again');
-    eq(written, 0, 'WrittenOffAmount back to 0');
-    eq(Math.round((after - before) * 100) / 100, ctx.writeOffT, 'outstanding back up by T');
-    assertLoanConsistent('fin12 12');
   });
 
   await s.proof(10, 'An entry dated on/before the fund\'s latest approved reconciliation → 409 Finance.PeriodReconciled', async () => {

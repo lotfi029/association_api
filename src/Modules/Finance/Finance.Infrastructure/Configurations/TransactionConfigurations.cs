@@ -53,6 +53,7 @@ internal sealed class FinancialTransactionConfiguration : IEntityTypeConfigurati
         builder.HasIndex(t => t.Number).IsUnique();
         builder.Property(t => t.Type).HasConversion<byte>();
         builder.Property(t => t.Status).HasConversion<byte>();
+        builder.Property(t => t.Source).HasConversion<byte>();
         builder.Property(t => t.FundKind).HasConversion<byte>();
         builder.Property(t => t.PaymentMethod).HasConversion<byte?>();
         builder.Property(t => t.Amount).HasPrecision(18, 2);
@@ -139,6 +140,22 @@ internal sealed class TransactionNeedConfiguration : IEntityTypeConfiguration<Tr
         builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(n => n.TransactionId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(n => new { n.NeedId, n.TransactionId }).IsUnique();
         builder.HasIndex(n => n.TransactionId);
+    }
+}
+
+/// <summary><c>fin.TransactionFamilies</c> - the families of a sponsorship order's expense. Insert-only, no <c>xmin</c>: the
+/// REVOKE and the triggers are raw SQL in <c>TransactionFamilies</c>, the <c>TransactionNeeds</c> shape.</summary>
+internal sealed class TransactionFamilyConfiguration : IEntityTypeConfiguration<TransactionFamily>
+{
+    public void Configure(EntityTypeBuilder<TransactionFamily> builder)
+    {
+        builder.ToTable("TransactionFamilies", t => t.HasCheckConstraint("CK_TransactionFamilies_Amount", "\"Amount\" > 0"));
+        builder.HasKey(f => f.Id);
+        builder.Property(f => f.Id).ValueGeneratedNever();
+        builder.Property(f => f.Amount).HasPrecision(18, 2);
+        builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(f => f.TransactionId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(f => new { f.FamilyId, f.TransactionId });
+        builder.HasIndex(f => f.TransactionId);
     }
 }
 

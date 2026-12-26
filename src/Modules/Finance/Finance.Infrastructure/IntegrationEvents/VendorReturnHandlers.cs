@@ -6,6 +6,7 @@ using Finance.Domain.Categories;
 using Finance.Domain.Enums;
 using Finance.Domain.Funds;
 using Finance.Domain.Transactions;
+using Inventory.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Finance.Infrastructure.IntegrationEvents;
@@ -14,10 +15,10 @@ namespace Finance.Infrastructure.IntegrationEvents;
 /// PO-6S (G1): a vendor's purchase return was submitted in Inventory - record a Draft income «مرتجع مشتريات» (the vendor
 /// owes the returned goods' value) on the PO's or warehouse's fund, else the General fund. The receipt handler's rules:
 /// never throws for a business reason (flags <c>NeedsReview</c> instead), idempotent on <c>SourceReceiptId</c> = the return
-/// document's id. No account - the accountant picks it and posts when the money (or credit) arrives.
+/// document's id, kitchen or store by the purchase order or warehouse. No account - the accountant picks it and posts when the money (or credit) arrives.
 /// <para><b>AMS0002-exempt, per-method</b>: a system-authored reaction to an Inventory event. Listed in CLAUDE.md.</para>
 /// </summary>
-internal sealed class VendorReturnConfirmedHandler(FinanceDbContext db) : IIntegrationEventHandler<VendorReturnConfirmed>
+internal sealed class VendorReturnConfirmedHandler(FinanceDbContext db, IPurchaseOrderDirectory purchaseOrders) : IIntegrationEventHandler<VendorReturnConfirmed>
 {
 #pragma warning disable AMS0002 // system-authored reaction to an Inventory event - see class doc comment
     public async Task HandleAsync(VendorReturnConfirmed @event, CancellationToken ct)
@@ -59,11 +60,12 @@ internal sealed class VendorReturnConfirmedHandler(FinanceDbContext db) : IInteg
             reasons.Add($"قيمة المرتجع {@event.ValuedTotal.ToString("0.00", CultureInfo.InvariantCulture)} تتجاوز الحد الأقصى للحركة");
         }
 
+        bool forKitchen = await purchaseOrders.IsForKitchenAsync(@event.PurchaseOrderId, @event.WarehouseId, ct);
         string number = await DocumentNumbering.NextAsync(db, "inc", "INC", ct);
         decimal amount = Math.Clamp(@event.ValuedTotal, 0m, FinancialTransaction.MaxAmount);
         db.FinancialTransactions.Add(FinancialTransaction.NewSystemPurchaseReturnDraft(
             number, @event.ReturnDate, amount, fund.Id, fund.Kind, category?.IsActive == true ? category.Id : null, @event.SupplierId,
-            @event.ReturnId, @event.PurchaseOrderId, @event.ReturnNumber, $"مرتجع مشتريات {@event.ReturnNumber}",
+            @event.ReturnId, @event.PurchaseOrderId, forKitchen, @event.ReturnNumber, $"مرتجع مشتريات {@event.ReturnNumber}",
             reasons.Count == 0 ? null : string.Join("؛ ", reasons)).ValueOrThrow());
         await db.SaveChangesAsync(ct);
     }

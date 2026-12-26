@@ -111,6 +111,12 @@ internal sealed class UpdateAccountHandler(
             return Result.Failure(FinanceErrors.OpeningBalanceLocked);
         }
 
+        // A stopped fund is at zero and may still have active accounts (SetFundActive): no opening money is posted into it.
+        if (delta != 0 && !await db.Funds.AnyAsync(f => f.Id == account.FundId && f.IsActive, ct))
+        {
+            return Result.Failure(FinanceErrors.FundInactive);
+        }
+
         // RV5 (FIN-F2): an opening-balance or opening-date change posts into the account's opening period - refused once
         // any reconciliation of the account is approved (D-FIN-18: an approved reconciliation stays true). Before, a
         // count approved with no adjustment left hasMovements false, and the edit silently rewrote the counted period.

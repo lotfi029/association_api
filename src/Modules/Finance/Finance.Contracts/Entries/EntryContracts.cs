@@ -63,7 +63,3 @@ public sealed record RemoveEntryAttachmentCommand(Guid Id) : ICommand;
 public sealed record EntryAttachmentFile(string FileName, string ContentType, string FullPath);
 
 public sealed record GetEntryAttachmentQuery(Guid Id) : IQuery<EntryAttachmentFile>;
-
-/// <summary>§3.3 / D-R2-3: the write-off of a loan's remaining balance - an E5 entry created Pending, approved by another
-/// person (always - A3). The optional attachment travels with the request (D-4).</summary>
-public sealed record RequestLoanWriteOffCommand(Guid LoanId, string Reason, byte[]? Attachment, string? AttachmentFileName) : ICommand<Guid>;

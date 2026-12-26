@@ -521,7 +521,7 @@
     <value>A system fund cannot be deactivated.</value>
   </data>
   <data name="Finance.FundNotEmpty" xml:space="preserve">
-    <value>The fund still has active accounts; deactivate them first.</value>
+    <value>A fund stops only when its balance is zero and no document waits to post on it.</value>
   </data>
   <data name="Finance.FundInactive" xml:space="preserve">
     <value>The fund is inactive.</value>
@@ -595,6 +595,9 @@
   <data name="Finance.InvalidTransition" xml:space="preserve">
     <value>The transaction is not in a status that allows this action.</value>
   </data>
+  <data name="Finance.SearchTooBroad" xml:space="preserve">
+    <value>The search text matches too many names. Type more letters.</value>
+  </data>
   <data name="Finance.NotEditable" xml:space="preserve">
     <value>Only a draft can be edited.</value>
   </data>
@@ -609,6 +612,9 @@
   </data>
   <data name="Finance.CannotReverseReversal" xml:space="preserve">
     <value>A reversal cannot be reversed.</value>
+  </data>
+  <data name="Finance.SubmitRequired" xml:space="preserve">
+    <value>Reversing and posting in one step needs the permission to post transactions.</value>
   </data>
   <data name="Finance.ReviewLoanCollection" xml:space="preserve">
     <value>A loan collection is reviewed from the loans page.</value>
@@ -1084,6 +1090,12 @@
   <data name="Loan.WriteOffStale" xml:space="preserve">
     <value>The remaining balance changed since the write-off was requested; request it again.</value>
   </data>
+  <data name="Loan.WriteOffNotFound" xml:space="preserve">
+    <value>The write-off was not found.</value>
+  </data>
+  <data name="Loan.WriteOffDraftWaiting" xml:space="preserve">
+    <value>A write-off entry of this loan is still waiting; post it or cancel it first.</value>
+  </data>
   <data name="Loan.OpeningLocked" xml:space="preserve">
     <value>The existing loan has collections or a write-off; its opening figures can no longer be changed or the loan cancelled.</value>
   </data>
@@ -1119,6 +1131,9 @@
   </data>
   <data name="Entry.HasSettlements" xml:space="preserve">
     <value>The entry has settlements; reverse them first.</value>
+  </data>
+  <data name="Entry.WriteOffOnLoan" xml:space="preserve">
+    <value>This entry wrote off a loan; reverse the write-off on the loan itself.</value>
   </data>
   <data name="Entry.InvalidPlaces" xml:space="preserve">
     <value>These places cannot be used together for this template.</value>

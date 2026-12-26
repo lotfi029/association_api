@@ -41,8 +41,8 @@ internal sealed class GetAccountsHandler(FinanceDbContext db, IFundContext fundC
             .ToListAsync(ct);
 
         Guid[] ids = [.. rows.Select(x => x.a.Id)];
-        Dictionary<Guid, DateOnly> reconciled = await AccountFigures.LastReconciledAsync(db, fundContext, ids, ct);
-        Dictionary<Guid, (decimal In, decimal Out)> pending = await AccountFigures.PendingAsync(db, fundContext, ids, ct);
+        Dictionary<Guid, DateOnly> reconciled = await AccountFigures.LastReconciledAsync(db, ids, ct);
+        Dictionary<Guid, (decimal In, decimal Out)> pending = await AccountFigures.PendingAsync(db, ids, ct);
         return Result.Success<IReadOnlyList<AccountSummary>>([.. rows.Select(x =>
         {
             (decimal pendingIn, decimal pendingOut) = pending.GetValueOrDefault(x.a.Id);
@@ -75,8 +75,8 @@ internal sealed class GetAccountHandler(FinanceDbContext db, IFundContext fundCo
         }
 
         FinancialAccount a = row.a;
-        Dictionary<Guid, DateOnly> reconciled = await AccountFigures.LastReconciledAsync(db, fundContext, [a.Id], ct);
-        (decimal pendingIn, decimal pendingOut) = (await AccountFigures.PendingAsync(db, fundContext, [a.Id], ct)).GetValueOrDefault(a.Id);
+        Dictionary<Guid, DateOnly> reconciled = await AccountFigures.LastReconciledAsync(db, [a.Id], ct);
+        (decimal pendingIn, decimal pendingOut) = (await AccountFigures.PendingAsync(db, [a.Id], ct)).GetValueOrDefault(a.Id);
         return Result.Success(new AccountDetail(
             a.Id, a.Number, a.NameAr, a.Type.ToString(), a.FundId, row.NameAr, a.BankName, a.BankBranch, a.AccountNumber, a.Iban,
             a.CustodianEmployeeId, custodian, a.OpeningBalance, a.OpeningDate, a.Balance, a.Notes, a.IsActive, hasMovements, a.CreatedAtUtc,

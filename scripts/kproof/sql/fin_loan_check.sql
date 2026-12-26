@@ -11,6 +11,9 @@
 --   opening:     (I-1) an opening loan with a payout document, or an opening allocation (no document) on a loan that is
 --                not an opening loan. Opening allocations count toward PaidAmount and CollectedAmount like any live row;
 --                an opening loan has no payout, so the payout check skips it.
+--   association_docs#140:
+--   writeoff:    a loan whose WrittenOffAmount differs from its live (not reversed) write-off record, or that is WrittenOff
+--                without one, or has one and is not WrittenOff.
 -- Read-only. Run after every loan proof:
 --   docker exec -i ams-modular-postgres psql -U postgres -d ams_modular -At -v ON_ERROR_STOP=1 < scripts/kproof/sql/fin_loan_check.sql
 SELECT 'installment' AS problem, l."Number" || ' #' || i."SeqNo" AS item, i."PaidAmount" AS stored, COALESCE(SUM(a."Amount"), 0) AS computed
@@ -60,4 +63,11 @@ SELECT 'opening', l."Number", l."Status", COUNT(*)
 FROM fin."LoanAllocations" a
 JOIN fin."Loans" l ON l."Id" = a."LoanId"
 WHERE a."IsOpening" AND NOT l."IsOpeningBalance"
-GROUP BY l."Id", l."Number", l."Status";
+GROUP BY l."Id", l."Number", l."Status"
+UNION ALL
+SELECT 'writeoff', l."Number", l."WrittenOffAmount", COALESCE(SUM(w."Amount"), 0)
+FROM fin."Loans" l
+LEFT JOIN fin."LoanWriteOffs" w ON w."LoanId" = l."Id"
+  AND NOT EXISTS (SELECT 1 FROM fin."LoanWriteOffReversals" r WHERE r."WriteOffId" = w."Id")
+GROUP BY l."Id", l."Number", l."WrittenOffAmount", l."Status"
+HAVING l."WrittenOffAmount" <> COALESCE(SUM(w."Amount"), 0) OR (l."Status" = 6) <> (COUNT(w."Id") > 0);

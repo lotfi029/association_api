@@ -76,7 +76,7 @@ internal sealed class SubmitReconciliationHandler(FinanceDbContext db, IFundCont
                 return Result.Failure<ReconciliationApproved>(ReconciliationErrors.StatementRequired);
             }
 
-            figures = await ReconciliationSnapshot.ComputeAsync(db, fundContext, r, ct);
+            figures = await ReconciliationSnapshot.ComputeAsync(db, r, ct);
             string? reason = string.IsNullOrWhiteSpace(command.Reason) ? null : command.Reason.Trim();
             if (figures.Difference != 0m && reason is null)
             {
@@ -97,7 +97,7 @@ internal sealed class SubmitReconciliationHandler(FinanceDbContext db, IFundCont
         }
         else
         {
-            figures = await ReconciliationSnapshot.ComputeAsync(db, fundContext, r, ct);
+            figures = await ReconciliationSnapshot.ComputeAsync(db, r, ct);
             if (figures.SystemBalance != r.SystemBalance || figures.OutstandingIn != r.OutstandingIn || figures.OutstandingOut != r.OutstandingOut
                 || figures.Difference != r.Difference)
             {

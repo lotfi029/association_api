@@ -8,6 +8,7 @@ using Finance.Contracts.Reconciliations;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using Finance.Domain.Reconciliations;
+using Finance.Domain.Transactions;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using FluentValidation;
@@ -71,7 +72,7 @@ internal sealed class GetReconciliationHandler(FinanceDbContext db, IFundContext
         string? adjustmentNumber = r.AdjustmentTransactionId is Guid adj
             ? await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext).Where(t => t.Id == adj).Select(t => t.Number).FirstOrDefaultAsync(ct)
             : null;
-        ReconciliationFigures preview = await ReconciliationSnapshot.ComputeAsync(db, fundContext, r, ct);
+        ReconciliationFigures preview = await ReconciliationSnapshot.ComputeAsync(db, r, ct);
 
         return Result.Success(new ReconciliationDetail(
             r.Id, r.Number, r.AccountId, account.Number, account.NameAr, account.Type.ToString(), r.FundId, r.Kind.ToString(), r.AsOfDate,
@@ -84,8 +85,9 @@ internal sealed class GetReconciliationHandler(FinanceDbContext db, IFundContext
 }
 
 /// <summary>Finance.Reconciliation.View - <c>GET /{id}/candidates</c>: a bank reconciliation's candidate ledger rows (see
-/// <see cref="ReconciliationSnapshot"/>), oldest first, each flagged when this reconciliation has cleared it. A cash count has
-/// none (409 <c>WrongKind</c>).</summary>
+/// <see cref="ReconciliationSnapshot"/>), oldest first, each flagged when this reconciliation has cleared it. They are
+/// every fund's movements on the account; one whose document the caller may not see has no number and no link
+/// (<c>OtherFund</c>). A cash count has none (409 <c>WrongKind</c>).</summary>
 internal sealed class GetReconciliationCandidatesHandler(FinanceDbContext db, IFundContext fundContext)
     : IQueryHandler<GetReconciliationCandidatesQuery, IReadOnlyList<ReconciliationCandidate>>
 {
@@ -104,8 +106,9 @@ internal sealed class GetReconciliationCandidatesHandler(FinanceDbContext db, IF
 
         IQueryable<Guid> elsewhere = ReconciliationSnapshot.ClearedElsewhere(db, r.Id);
         IQueryable<Guid> mine = db.ReconciliationItems.Where(i => i.ReconciliationId == r.Id).Select(i => i.LedgerEntryId);
-        var rows = await db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(e => e.AccountId == r.AccountId && e.Date <= r.AsOfDate && e.EntryType != LedgerEntryType.Opening && !elsewhere.Contains(e.Id))
+        IQueryable<FinancialTransaction> documents = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext);
+        var rows = await WholeAccount.Ledger(db, r.AccountId)
+            .Where(e => e.Date <= r.AsOfDate && e.EntryType != LedgerEntryType.Opening && !elsewhere.Contains(e.Id))
             .OrderBy(e => e.Date).ThenBy(e => e.PostedAtUtc).ThenBy(e => e.Id)
             .Select(e => new
             {
@@ -114,12 +117,13 @@ internal sealed class GetReconciliationCandidatesHandler(FinanceDbContext db, IF
                 e.Amount,
                 e.EntryType,
                 e.TransactionId,
-                Number = db.FinancialTransactions.Where(t => t.Id == e.TransactionId).Select(t => t.Number).FirstOrDefault(),
+                Number = documents.Where(t => t.Id == e.TransactionId).Select(t => t.Number).FirstOrDefault(),
                 Cleared = mine.Contains(e.Id),
             })
             .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6 (FIN-F6): no silent 2000 cap - the whole list unpaged, a page when asked
         return Result.Success<IReadOnlyList<ReconciliationCandidate>>(
-            new PagedList<ReconciliationCandidate>([.. rows.Select(x => new ReconciliationCandidate(x.Id, x.Date, x.Amount, x.EntryType.ToString(), x.TransactionId, x.Number, x.Cleared))], rows.TotalCount));
+            new PagedList<ReconciliationCandidate>([.. rows.Select(x => new ReconciliationCandidate(
+                x.Id, x.Date, x.Amount, x.EntryType.ToString(), x.Number is null ? null : x.TransactionId, x.Number, x.Cleared, x.Number is null))], rows.TotalCount));
     }
 }
 

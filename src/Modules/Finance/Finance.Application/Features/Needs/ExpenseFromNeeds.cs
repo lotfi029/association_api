@@ -220,7 +220,7 @@ internal sealed class NeedExpenseUnitHandler(
         string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
         Result<FinancialTransaction> created = FinancialTransaction.NewExpense(
             number, today, ready.Sum(n => n.Amount!.Value), unit.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, unit.CategoryId,
-            null, null, unit.FamilyId, null, Clip(string.Join("، ", numbers), 100), Notes(numbers), caller).AddTo(db.FinancialTransactions);
+            null, null, unit.FamilyId, null, Clip(string.Join("، ", numbers), 100), Notes(numbers), caller, TransactionSource.Needs).AddTo(db.FinancialTransactions);
         if (created.IsFailure)
         {
             return Result.Failure<NeedExpenseResult>(created.Error);

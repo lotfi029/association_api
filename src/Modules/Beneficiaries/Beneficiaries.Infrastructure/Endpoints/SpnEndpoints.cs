@@ -356,6 +356,12 @@ internal sealed class SpnEndpoints : IEndpoint
         spn.MapGet("/orders/{id:guid}", async (Guid id, IQueryHandler<GetSpnOrderQuery, SpnOrderDetail> h, CancellationToken ct) =>
             Ok(await h.HandleAsync(new GetSpnOrderQuery(id), ct)))
             .RequirePermission(View);
+
+        // association_docs#138: does the fund cover the order's total? It takes no amount from the request (see NeedEndpoints).
+        spn.MapGet("/orders/{id:guid}/fund-check", async (Guid id, IQueryHandler<GetSpnOrderFundCheckQuery, RecordFundCheck?> h, CancellationToken ct) =>
+            (await h.HandleAsync(new GetSpnOrderFundCheckQuery(id), ct))
+                .Match(check => check is null ? Results.NoContent() : Results.Ok(check), r => r.ToProblem()))
+            .RequirePermission(View);
     }
     /// <summary>Phase 6: the dashboard and the reports. Each report answers JSON, or a file with <c>?format=csv|xlsx|pdf|docx</c>
     /// (the file needs Sponsorships.Export, checked by the export handler before any read).</summary>

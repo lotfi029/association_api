@@ -185,14 +185,19 @@ export default async function frd(f) {
     assertParty('scope');
   });
 
-  await s.proof(6, '(A4) the loans dashboard: a late row names its centre and village', async () => {
+  await s.proof(6, '(A4) the loans dashboard: a late row names its centre and village; a loan not yet activated is not late', async () => {
     const st = await setup(f, fm, 'FRD');
     const p = await product(f, fm, { name: 'FRD منتج', amount: 6000, rate: 0.1, months: 6 });
     const b = (await borrower(f, fm, { center: st.center, village: st.village, name: 'مقترض FRD' })).id;
     const loan = (await api('POST', '/api/finance/loans/opening', fm, {
       borrowerId: b, newBorrower: null, productId: p, projectId: st.project, registrationDate: '2026-03-15', executionDateOverride: '2026-03-15',
       guarantor: null, notes: 'KPROOF FRD', collectedToDate: 0, asOfDate: today() }, [201])).id;
-    const d = await api('GET', `/api/finance/loans/dashboard?centerId=${st.center}`, fm);
+    const dashboard = () => api('GET', `/api/finance/loans/dashboard?centerId=${st.center}`, fm);
+    const before = await dashboard();
+    eq([before.month.lateBorrowers, before.topLate.length, before.byCenter[0].late].join(' | '), '0 | 0 | 0', 'not activated yet: not late');
+    await api('POST', `/api/finance/loans/${loan}/activate`, fm, {});
+    const d = await dashboard();
+    eq([d.month.lateBorrowers, d.topLate.length, d.byCenter[0].late].join(' | '), '1 | 1 | 1', 'activated: late');
     const row = d.topLate.find((x) => x.loanId === loan) ?? fail('the loan is not in topLate');
     eq(row.centerNameAr, `KPROOF-مركز FRD ${tag}`, 'centre');
     eq(row.villageNameAr, `KPROOF-قرية FRD ${tag}`, 'village');

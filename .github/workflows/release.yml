@@ -160,9 +160,9 @@ jobs:
           - group: web
             runners: sec3
             web: true
-          # funds, accounts, documents, reports, loans, entries
+            runners: fin1 fin2 fin3 fin6 fin8 fin10 fin12 fin15 wa csv1 ld1 rap lwo1 lpd1 fbl1 fdp1 acw1 sum1 fck1
+          # funds, accounts, documents, reports, loans, entries; fbl1: a fund's balance on every page; fck1: the same balance in the other modules' windows; acw1: one account with movements of two funds
           - group: finance
-            runners: fin1 fin2 fin3 fin6 fin8 fin10 fin12 fin15 wa csv1 ld1 rap
           # sponsorships and party accounts; pfd1: every kind of posting, and two people on one account at once
           - group: parties
             runners: spn2 spn3 spn4 spn5 spn6 spn7 pty frd pfd1

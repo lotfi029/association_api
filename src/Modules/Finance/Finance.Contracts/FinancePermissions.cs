@@ -73,7 +73,7 @@ public static class FinancePermissions
         /// <summary>Collections and contact log.</summary>
         public const string Collect = "Finance.Loans.Collect";
 
-        /// <summary>Request a write-off of the remaining balance (D-R2-3).</summary>
+        /// <summary>Write off the remaining balance (D-R2-3), together with <see cref="Manage"/>.</summary>
         public const string WriteOff = "Finance.Loans.WriteOff";
 
         /// <summary>Centers, villages, projects, products, loan settings.</summary>

@@ -1,6 +1,7 @@
 using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using Finance.Application.Features.Loans;
 using Finance.Contracts;
 using Finance.Contracts.Transactions;
 using Finance.Domain.Enums;
@@ -65,6 +66,13 @@ internal sealed class UpdateTransactionHandler(
         {
             case TransactionType.Income or TransactionType.Expense:
                 {
+                    // association_docs#154: a loan's waiting payout - the account (in its fund), date and texts may change, never the rest.
+                    Result loanKept = await LoanDocuments.CheckEditAsync(db, fundContext, doc, command, ct);
+                    if (loanKept.IsFailure)
+                    {
+                        return loanKept;
+                    }
+
                     Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
                         db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries), doc.Type,
                         command.Date, command.AccountId, command.CategoryId, method,

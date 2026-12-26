@@ -15,7 +15,7 @@ internal static class FinanceErrors
     public static readonly Error SystemFund = Error.Conflict("Finance.SystemFund", "A system fund cannot be deactivated.");
 
     public static readonly Error FundNotEmpty = Error.Conflict(
-        "Finance.FundNotEmpty", "The fund still has active accounts; deactivate them first.");
+        "Finance.FundNotEmpty", "A fund stops only when its balance is zero and no document waits to post on it.");
 
     public static readonly Error FundInactive = Error.Conflict("Finance.FundInactive", "The fund is inactive.");
 
