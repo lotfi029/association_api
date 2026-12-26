@@ -2,6 +2,7 @@ using BuildingBlocks;
 using BuildingBlocks.Access;
 using BuildingBlocks.Messaging;
 using FluentValidation;
+using Hr.Application.Features.Employees;
 using Hr.Contracts;
 using Hr.Contracts.Permissions;
 using Hr.Domain.Errors;
@@ -32,9 +33,11 @@ internal sealed class GrantOverrideValidator : AbstractValidator<GrantOverrideCo
 /// <see cref="UserPermissionOverride.Grant"/>/<see cref="UserPermissionOverride.ChangeGrant"/>
 /// (H1) - an override cannot be created already lapsed. SEC-2/B1: now scope-checked via
 /// <c>ScopeGuard</c> - the G5 check above makes the self-in-scope case (R1) moot here.
+/// Then <c>PrivilegeGuard</c>: never on a more-privileged person.
 /// </summary>
 internal sealed class GrantOverrideHandler(
-    HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
+    HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider,
+    IEffectivePermissionService permissions)
     : ICommandHandler<GrantOverrideCommand>
 {
     public async Task<Result> HandleAsync(GrantOverrideCommand command, CancellationToken ct = default)
@@ -49,6 +52,12 @@ internal sealed class GrantOverrideHandler(
         if (scoped.IsFailure)
         {
             return scoped;
+        }
+
+        Result withinActor = await PrivilegeGuard.EnsureTargetWithinActorAsync(permissions, currentUser, command.EmployeeId, ct);
+        if (withinActor.IsFailure)
+        {
+            return withinActor;
         }
 
         if (!registry.Exists(command.Permission))

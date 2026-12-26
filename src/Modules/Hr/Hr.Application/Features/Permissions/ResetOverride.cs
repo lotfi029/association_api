@@ -38,11 +38,11 @@ internal sealed class ResetOverrideValidator : AbstractValidator<ResetOverrideCo
 /// real gap rather than port it - see PROGRESS.md's H5 entry.
 /// </para>
 /// <para>SEC-2/B1: now scope-checked via <c>ScopeGuard</c> - the G5 check above makes the
-/// self-in-scope case (R1) moot here.</para>
+/// self-in-scope case (R1) moot here. Then <c>PrivilegeGuard</c>: never on a more-privileged person.</para>
 /// </summary>
 internal sealed class ResetOverrideHandler(
     HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider,
-    IPermissionRegistry registry, UserManager<Employee> userManager)
+    IPermissionRegistry registry, UserManager<Employee> userManager, IEffectivePermissionService permissions)
     : ICommandHandler<ResetOverrideCommand>
 {
     public async Task<Result> HandleAsync(ResetOverrideCommand command, CancellationToken ct = default)
@@ -57,6 +57,12 @@ internal sealed class ResetOverrideHandler(
         if (scoped.IsFailure)
         {
             return scoped;
+        }
+
+        Result withinActor = await PrivilegeGuard.EnsureTargetWithinActorAsync(permissions, currentUser, command.EmployeeId, ct);
+        if (withinActor.IsFailure)
+        {
+            return withinActor;
         }
 
         UserPermissionOverride? existing = await db.UserPermissionOverrides

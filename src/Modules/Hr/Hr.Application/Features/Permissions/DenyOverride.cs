@@ -28,14 +28,15 @@ internal sealed class DenyOverrideValidator : AbstractValidator<DenyOverrideComm
 
 /// <summary>
 /// HR.Employees.AssignPermissions. G5: an actor cannot deny their own override. Not G6 - denying
-/// beyond your own permissions is not an escalation. G1/G8: denying
+/// beyond your own permissions is not an escalation, but taking anything from a more-privileged
+/// person is refused (<c>PrivilegeGuard</c>, after the scope check). G1/G8: denying
 /// <c>Identity.Roles.AssignPermissions</c> for this employee must not leave zero other enabled
 /// employees holding it (through a role, or a permanent override). SEC-2/B1: now scope-checked
 /// via <c>ScopeGuard</c> - the G5 check above makes the self-in-scope case (R1) moot here.
 /// </summary>
 internal sealed class DenyOverrideHandler(
     HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider,
-    UserManager<Employee> userManager)
+    UserManager<Employee> userManager, IEffectivePermissionService permissions)
     : ICommandHandler<DenyOverrideCommand>
 {
     public async Task<Result> HandleAsync(DenyOverrideCommand command, CancellationToken ct = default)
@@ -50,6 +51,12 @@ internal sealed class DenyOverrideHandler(
         if (scoped.IsFailure)
         {
             return scoped;
+        }
+
+        Result withinActor = await PrivilegeGuard.EnsureTargetWithinActorAsync(permissions, currentUser, command.EmployeeId, ct);
+        if (withinActor.IsFailure)
+        {
+            return withinActor;
         }
 
         if (!registry.Exists(command.Permission))

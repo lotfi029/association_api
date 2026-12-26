@@ -12,7 +12,8 @@ namespace Hr.Application.Features.Employees;
 
 /// <summary>
 /// RV1 (HR-H1/H2): the G6 rule ("can't hand out more than you hold") extended from role-permission
-/// edits and override grants (H4/H5) to role membership and credentials. An actor holding
+/// edits and override grants (H4/H5) to role membership and credentials, and then to the status,
+/// sign-in, lock and permission overrides of a person. An actor holding
 /// <c>Identity.Roles.AssignPermissions</c> passes every check, the same escape hatch G6 already has.
 /// Every caller has already passed its own route permission and its scope check (404) - these run
 /// after, as the state check (403).
@@ -45,9 +46,11 @@ internal static class PrivilegeGuard
             : Result.Failure(RoleErrors.CannotGrantBeyondOwnPermissions);
     }
 
-    /// <summary>Resetting the password of, granting access to, or changing the roles of
-    /// <paramref name="employeeId"/>: the target's effective permissions must all be held by the
-    /// actor (N8 - any more-privileged target, not only Admin).</summary>
+    /// <summary>Every command that acts on another person's account: password, access (granting,
+    /// revoking, unlocking), employment status, roles and permission overrides. The effective
+    /// permissions of <paramref name="employeeId"/> must all be held by the actor (N8 - any
+    /// more-privileged target, not only Admin). They come from roles and overrides alone, so a
+    /// suspended person or one without access is judged the same way. Reads are not guarded.</summary>
     public static async Task<Result> EnsureTargetWithinActorAsync(
         IEffectivePermissionService permissions, ICurrentUser currentUser, Guid employeeId, CancellationToken ct)
     {

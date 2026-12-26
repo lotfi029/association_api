@@ -26,6 +26,7 @@ internal sealed class RevokeEmployeeAccessValidator : AbstractValidator<RevokeEm
 /// (<see cref="AccessRails.WouldRemainHeldWithoutEmployeeAsync"/>) - cannot revoke the last enabled
 /// holder of <c>Identity.Roles.AssignPermissions</c>, matching the source's own guard exactly.
 /// SEC-2/B1: now scope-checked via <c>ScopeGuard</c>, like every other employee-targeted command.
+/// Then <c>PrivilegeGuard</c>: never on a more-privileged person.
 /// SEC-2/R1: also blocks acting on one's own id outright - not a G5 self-modification check (this
 /// is not an escalation), a plain self-lockout guard: R1's fix to <c>ScopeGuard</c> makes a
 /// caller's own id always pass the scope check, so nothing else would stop an admin revoking their
@@ -38,7 +39,8 @@ internal sealed class RevokeEmployeeAccessValidator : AbstractValidator<RevokeEm
 /// </summary>
 internal sealed class RevokeEmployeeAccessHandler(
     HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext,
-    IDomainEventQueue eventQueue, TimeProvider timeProvider, IPermissionRegistry registry)
+    IDomainEventQueue eventQueue, TimeProvider timeProvider, IPermissionRegistry registry,
+    IEffectivePermissionService permissions)
     : ICommandHandler<RevokeEmployeeAccessCommand>
 {
     public async Task<Result> HandleAsync(RevokeEmployeeAccessCommand command, CancellationToken ct = default)
@@ -59,6 +61,12 @@ internal sealed class RevokeEmployeeAccessHandler(
         if (employee is null)
         {
             return Result.Failure(EmployeeErrors.NotFound);
+        }
+
+        Result withinActor = await PrivilegeGuard.EnsureTargetWithinActorAsync(permissions, currentUser, command.EmployeeId, ct);
+        if (withinActor.IsFailure)
+        {
+            return withinActor;
         }
 
         bool stillHeld = await AccessRails.WouldRemainHeldWithoutEmployeeAsync(
