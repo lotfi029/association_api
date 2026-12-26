@@ -20,14 +20,14 @@ public sealed record UpdateCaseTypeCommand(Guid Id, string NameAr, bool IsActive
 
 /// <summary>B1.2-2: role-safe echoes of <see cref="SocialStatusSummary"/>/<see cref="CaseTypeSummary"/>
 /// for a beneficiary-registration screen gated <c>Inventory.Families.View</c>, which should not
-/// need <c>Settings.View</c> the way the admin CRUD lookups above do. Reuse
+/// need <c>Beneficiaries.Settings.Manage</c> the way the admin CRUD lookups above do. Reuse
 /// <see cref="GetSocialStatusesQuery"/>/<see cref="GetCaseTypesQuery"/> - no separate query or
 /// handler exists for either narrower shape.</summary>
 public sealed record SocialStatusLookupItem(Guid Id, string NameAr, bool IsActive);
 
 public sealed record CaseTypeLookupItem(Guid Id, string NameAr, bool IsActive);
 
-/// <summary>BS-A2 (change #7): the admin-managed priority list (<c>Settings.View</c>/<c>Settings.Update</c>, like case types).
+/// <summary>BS-A2 (change #7): the admin-managed priority list (<c>Beneficiaries.Settings.Manage</c>, like case types).
 /// <see cref="PrioritySummary.Rank"/> is unique (1 = most urgent); <see cref="PrioritySummary.ColorToken"/> is a design-token
 /// name. Deactivate through <c>IsActive</c> on update, never delete.</summary>
 public sealed record PrioritySummary(Guid Id, string NameAr, int Rank, string ColorToken, bool IsActive);

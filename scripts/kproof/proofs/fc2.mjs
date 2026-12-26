@@ -4,7 +4,7 @@
 // 2.1  FamilyCaseDataV1: the 14 new tables, the family totals columns; F9 seeds by their fixed ids (27 governorates each
 //      with its national-id code, 7 income / 6 expense / 8 document types, 100 need-category nodes, 6 roots).
 // 2.2  Lookups: a centre under a governorate, a village under the centre; a duplicate name 409; deactivate; the picker lists
-//      active rows only; a caller without Settings.Update gets 403.
+//      active rows only; a caller without Beneficiaries.Settings.Manage gets 403.
 // 2.3  Address: register with governorate/centre/village (names on the read); a village of another centre 400; the
 //      canonical create without a governorate 400 (D6); the FAM alias create needs none and its PUT keeps the address.
 // 2.4  Money: incomes + expenses -> net and per person (the sample family: 3000 / 3500 / -500 / -100); MonthlyIncome =
@@ -45,7 +45,7 @@ export default async function fc2(f) {
     eq(sql1(`select count(*) from ben."Families" f where f."MembersCount" <> (select count(*) from ben."Beneficiaries" b where b."FamilyId"=f."Id" and b."Status"=1)`), '0', 'MembersCount backfilled = active people on every family');
   });
 
-  await s.proof('2.2', 'Lookups: centre/village chain, duplicate 409, deactivate, picker active only, 403 without Settings.Update', async () => {
+  await s.proof('2.2', 'Lookups: centre/village chain, duplicate 409, deactivate, picker active only, 403 without Beneficiaries.Settings.Manage', async () => {
     const giza = gov('21');
     const c = (await api('POST', '/api/centers', admin, { nameAr: `KPROOF-FC2 مركز ${f.tag}`, parentId: giza, sortOrder: 5 }, [201])).id;
     await expectError('POST', '/api/centers', admin, { nameAr: `KPROOF-FC2 مركز ${f.tag}`, parentId: giza }, 409, 'CaseLookup.NameTaken');
@@ -70,7 +70,7 @@ export default async function fc2(f) {
     eq(sql1(`select "IsActive" from ben."Villages" where "Id"='${v2}'`), 'f', 'deactivated, not deleted');
     const plain = await newUser(admin, 'FC2-NOSET', []);
     const r = await request('POST', '/api/income-types', { token: plain.token, body: { nameAr: 'x' } });
-    eq(r.status, 403, 'POST /api/income-types without Settings.Update');
+    eq(r.status, 403, 'POST /api/income-types without Beneficiaries.Settings.Manage');
     f.fc2 = { center: c, village: v, giza };
   });
 

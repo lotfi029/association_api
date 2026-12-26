@@ -15,15 +15,15 @@ export default async function fin1(f) {
 
   // RAP (2026-12): rewritten from the lib.mjs counts (catalog 165, Finance 27 after RAP -6) and un-retired. Every non-View
   // action is implied by its own View, except PTY's PartyAccounts.Move (implied by Transactions.View).
-  await s.proof(1, `Catalog ${EXPECTED_CATALOG}: 27 Finance permissions (RAP: no Assets / Payroll), every non-View implied by its View (PTY: Move by Transactions.View), 4 dangerous`, async () => {
+  await s.proof(1, `Catalog ${EXPECTED_CATALOG}: 28 Finance permissions (RAP: no Assets / Payroll), every non-View implied by its View (PTY: Move by Transactions.View), 4 dangerous`, async () => {
     const catalog = await api('GET', '/api/permissions/catalog', admin);
     eq(catalog.length, EXPECTED_CATALOG, 'catalog'); // KX: + Kitchen.Extras.*; BS: lib.mjs EXPECTED_CATALOG
     const fin = catalog.filter((p) => p.module === 'Finance');
-    eq(fin.length, 27, 'Finance permissions');
+    eq(fin.length, 28, 'Finance permissions'); // RR: + Settings.Manage
     eq(fin.filter((p) => /^Finance\.(Assets|Payroll)\./.test(p.permission)).length, 0, 'no Assets / Payroll permission (RAP)');
     for (const p of fin) {
       const view = p.permission === 'Finance.PartyAccounts.Move' ? 'Finance.Transactions.View' : `Finance.${p.entity}.View`;
-      if (p.action === 'View') eq(p.impliedBy, null, `${p.permission} impliedBy`);
+      if (p.action === 'View' || p.permission === 'Finance.Settings.Manage') eq(p.impliedBy, null, `${p.permission} impliedBy`);
       else eq(p.impliedBy, view, `${p.permission} impliedBy`);
     }
     eq(fin.filter((p) => p.isDangerous).map((p) => p.permission).sort().join(','),
@@ -43,7 +43,7 @@ export default async function fin1(f) {
       ok(!accountant.includes(forbidden), `Accountant must not hold ${forbidden}`);
     }
     ok(accountant.includes('Finance.Funds.AllFunds'), 'Accountant holds AllFunds');
-    eq(sql1(`select count(*) from hr."AspNetRoleClaims" c join hr."AspNetRoles" r on r."Id" = c."RoleId" where c."ClaimValue" like 'Finance.%' and r."Name" not in ('Admin', 'FinanceManager', 'Accountant', 'LoansOfficer')`), '0', 'no Finance claim on another role');
+    eq(sql1(`select count(*) from hr."AspNetRoleClaims" c join hr."AspNetRoles" r on r."Id" = c."RoleId" where c."ClaimValue" like 'Finance.%' and r."Name" not in ('Admin', 'FinanceManager', 'Accountant', 'LoansOfficer', 'Auditor')`), '0', 'no Finance claim on another role');
     eq(sql1(`select count(*) from hr.settings where "Key" in ('Seed.FinanceRolesV1', 'Seed.FinanceRolesV2')`), '2', 'markers');
     const officer = sql(`select c."ClaimValue" from hr."AspNetRoleClaims" c join hr."AspNetRoles" r on r."Id" = c."RoleId" where r."Name" = 'LoansOfficer' order by 1`).split('\n');
     eq(officer.join(','), 'Finance.Loans.Collect,Finance.Loans.Manage,Finance.Loans.View', 'LoansOfficer claims');

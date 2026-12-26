@@ -4,8 +4,8 @@ using SharedKernel;
 namespace Finance.Domain.Settings;
 
 /// <summary>O9: Finance's own key-value settings, <c>fin.Settings</c> - a copy of <c>Inventory.Domain.Settings.Setting</c>
-/// (string key as the primary key, <see cref="IAuditable"/>, an <c>xmin</c> concurrency token), edited through the borrowed
-/// <c>Settings.View</c>/<c>Settings.Update</c> permissions like Inventory's. Every key exists from <c>FinanceSeeder</c>; a
+/// (string key as the primary key, <see cref="IAuditable"/>, an <c>xmin</c> concurrency token), edited through
+/// <c>Finance.Settings.Manage</c> (RR). Every key exists from <c>FinanceSeeder</c>; a
 /// handler never creates one.</summary>
 internal sealed class Setting : IAuditable
 {

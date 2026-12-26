@@ -12,7 +12,8 @@ using SharedKernel;
 namespace Hr.Infrastructure.Endpoints;
 
 /// <summary>
-/// H5 - 9 operations, every one gated on <c>HR.Employees.AssignPermissions</c>, matching the
+/// H5 - 9 operations, every one gated on <c>HR.Employees.AssignPermissions</c> (RR: the catalog also on
+/// <c>Identity.Roles.View</c>), matching the
 /// source exactly (not <c>Identity.Roles.AssignPermissions</c>, which gates nothing directly -
 /// see CLAUDE.md's H4 correction). Two routes are genuinely new relative to Association (no
 /// dispatched query existed for either in the WPF source, since its UI read the in-process
@@ -30,7 +31,7 @@ internal sealed class PermissionEndpoints : IEndpoint
         {
             Result<IReadOnlyList<PermissionCatalogEntry>> result = await handler.HandleAsync(new GetPermissionCatalogQuery(), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(HrPermissions.Employees.AssignPermissions);
+        }).RequireAnyPermission(HrPermissions.Employees.AssignPermissions, IdentityPermissions.Roles.View); // RR: who reads the roles (the Auditor) reads the permissions' names
 
         permissions.MapGet("/employee-picker", async (
             IQueryHandler<GetEmployeePermissionPickerQuery, IReadOnlyList<EmployeePickerEntry>> handler, CancellationToken ct) =>

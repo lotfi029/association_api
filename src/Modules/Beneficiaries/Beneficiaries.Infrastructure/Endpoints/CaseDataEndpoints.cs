@@ -12,7 +12,7 @@ namespace Beneficiaries.Infrastructure.Endpoints;
 
 /// <summary>FC A2 (plan §4): the case-study routes.
 /// <list type="bullet">
-/// <item>Settings (the lookup permission, <c>Settings.View</c>/<c>Settings.Update</c>): <c>/api/governorates</c>,
+/// <item>Settings (<c>Beneficiaries.Settings.Manage</c>, RR): <c>/api/governorates</c>,
 /// <c>/api/centers?governorateId=</c>, <c>/api/villages?centerId=</c>, <c>/api/income-types</c>, <c>/api/expense-types</c>,
 /// <c>/api/document-types</c> - list, create, update (rename / reorder / deactivate; never delete).</item>
 /// <item>Pickers (<c>Inventory.Beneficiaries.View</c>): <c>/api/families/lookups/{kind}?parentId=</c>, active rows only.</item>
@@ -39,21 +39,21 @@ internal sealed class CaseDataEndpoints : IEndpoint
                 Guid? parent = parentParam.Length > 0 && Guid.TryParse(http.Request.Query[parentParam], out Guid p) ? p : null;
                 Result<IReadOnlyList<CaseLookupItem>> result = await handler.HandleAsync(new GetCaseLookupsQuery(kind, parent, includeInactive), ct);
                 return result.Match(Results.Ok, r => r.ToProblem());
-            }).RequirePermission(BorrowedSettingsPermissions.View);
+            }).RequirePermission(BeneficiariesPermissions.Settings.Manage);
 
             group.MapPost("/", async (
                 CaseLookupRequest request, ICommandHandler<CreateCaseLookupCommand, Guid> handler, CancellationToken ct) =>
             {
                 Result<Guid> result = await handler.HandleAsync(new CreateCaseLookupCommand(kind, request.NameAr, request.SortOrder, request.ParentId, request.Code, request.NeedCategoryId), ct);
                 return result.Match(id => Results.Created($"{route}/{id}", new { id }), r => r.ToProblem());
-            }).RequirePermission(BorrowedSettingsPermissions.Update);
+            }).RequirePermission(BeneficiariesPermissions.Settings.Manage);
 
             group.MapPut("/{id:guid}", async (
                 Guid id, CaseLookupRequest request, ICommandHandler<UpdateCaseLookupCommand> handler, CancellationToken ct) =>
             {
                 Result result = await handler.HandleAsync(new UpdateCaseLookupCommand(kind, id, request.NameAr, request.SortOrder, request.Code, request.IsActive ?? true, request.NeedCategoryId), ct);
                 return result.Match(Results.NoContent, r => r.ToProblem());
-            }).RequirePermission(BorrowedSettingsPermissions.Update);
+            }).RequirePermission(BeneficiariesPermissions.Settings.Manage);
         }
 
         RouteGroupBuilder families = app.MapGroup("/api/families").WithTags("Families");
