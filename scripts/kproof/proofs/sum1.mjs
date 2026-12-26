@@ -410,7 +410,7 @@ export default async function sum1(f) {
     }
     // As fbl1 8: Serilog's line where it is written, else the console provider's (a test stack); the outbox poller is left out.
     const SERILOG = { command: /\[\d\d:\d\d:\d\d INF\] Executed DbCommand \(/, next: /\[\d\d:\d\d:\d\d / };
-    const CONSOLE = { command: /^info: Microsoft\.EntityFrameworkCore\.Database\.Command\[\d+\]\r?\n\s+Executed DbCommand \(/m, next: /^[a-z]{4}: /m };
+    const CONSOLE = { command: /^(?:[\dT:.-]+Z)?info: Microsoft\.EntityFrameworkCore\.Database\.Command\[\d+\]\r?\n\s+Executed DbCommand \(/m, next: /^(?:[\dT:.-]+Z)?[a-z]{4}: /m };
     const route = `${Rp}/summary?from=${LAST[0]}&to=${THIS[1]}`;
     const statements = async () => {
       let best = Infinity;
