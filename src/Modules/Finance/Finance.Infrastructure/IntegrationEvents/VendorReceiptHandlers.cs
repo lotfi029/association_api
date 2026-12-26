@@ -13,13 +13,13 @@ namespace Finance.Infrastructure.IntegrationEvents;
 
 /// <summary>
 /// F6 (D-FIN-20, O5, R9): a vendor receipt was confirmed in Inventory - record a Draft expense for it, on the receiving
-/// warehouse's fund (KPW; else the General fund). A Kitchen-kind fund books it under «مشتريات المطبخ», any other under
-/// «مشتريات المخزن». PNK D14: no kitchen or season dimension (the event's <c>KitchenId</c> is always null now). No account is picked - the
+/// warehouse's fund (KPW; else the General fund). A purchase of the kitchen goes under «مشتريات المطبخ», any other under
+/// «مشتريات المخزن», whatever the fund (both fit any fund). PNK D14: no kitchen or season dimension (the event's <c>KitchenId</c> is always null now). No account is picked - the
 /// accountant chooses it before submitting. The amount is the valued total (0 «بلا سعر» when no line is valued; submit
 /// refuses it until an amount is set).
 /// <para>
-/// «المصدر» (kitchen or store) is asked of Inventory (<see cref="IPurchaseOrderDirectory.IsForKitchenAsync"/>) by the purchase
-/// order and the warehouse, which the event has always carried, never read from the fund. So an event already in the outbox
+/// «المصدر» and the category (kitchen or store) are one answer, asked of Inventory (<see cref="IPurchaseOrderDirectory.IsForKitchenAsync"/>) by the purchase
+/// order and the warehouse, which the event has always carried, and never read from the fund. So an event already in the outbox
 /// needs no new property and gets the same answer as a new one. A <c>KitchenId</c>, which only an event from before PNK can
 /// carry, also means the kitchen.
 /// </para>
@@ -44,10 +44,9 @@ internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db, IPurcha
             return;
         }
 
-        // KPW: the receiving warehouse's own fund when it names one; otherwise the system fund by kind.
+        // KPW: the receiving warehouse's own fund when it names one; otherwise the system General fund.
         Fund? fund = @event.FundId is Guid fundId ? await db.Funds.FirstOrDefaultAsync(f => f.Id == fundId, ct) : null;
-        FundKind kind = fund?.Kind ?? FundKind.General;
-        fund ??= await db.Funds.Where(f => f.IsSystem && f.Kind == kind).OrderBy(f => f.CreatedAtUtc).FirstOrDefaultAsync(ct);
+        fund ??= await db.Funds.Where(f => f.IsSystem && f.Kind == FundKind.General).OrderBy(f => f.CreatedAtUtc).FirstOrDefaultAsync(ct);
         if (fund is null)
         {
             // Both system funds are seeded on every boot (FinanceSeeder); nothing to record against without one.
@@ -60,7 +59,8 @@ internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db, IPurcha
             reasons.Add("الصندوق غير نشط");
         }
 
-        string code = kind == FundKind.Kitchen ? TransactionCategory.SystemCodes.KitchenPurchases : TransactionCategory.SystemCodes.StorePurchases;
+        bool forKitchen = @event.KitchenId is not null || await purchaseOrders.IsForKitchenAsync(@event.PurchaseOrderId, @event.WarehouseId, ct);
+        string code = forKitchen ? TransactionCategory.SystemCodes.KitchenPurchases : TransactionCategory.SystemCodes.StorePurchases;
         TransactionCategory? category = await db.TransactionCategories.FirstOrDefaultAsync(c => c.Code == code, ct);
         if (category is null || !category.IsActive)
         {
@@ -80,7 +80,6 @@ internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db, IPurcha
             reasons.Add($"قيمة الإيصال {@event.ValuedTotal.ToString("0.00", CultureInfo.InvariantCulture)} تتجاوز الحد الأقصى للحركة");
         }
 
-        bool forKitchen = @event.KitchenId is not null || await purchaseOrders.IsForKitchenAsync(@event.PurchaseOrderId, @event.WarehouseId, ct);
         string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
         decimal amount = Math.Clamp(@event.ValuedTotal, 0m, FinancialTransaction.MaxAmount);
         db.FinancialTransactions.Add(FinancialTransaction.NewSystemExpenseDraft(

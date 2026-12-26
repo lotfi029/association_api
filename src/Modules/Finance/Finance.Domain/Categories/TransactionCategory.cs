@@ -134,16 +134,16 @@ internal sealed class TransactionCategory : Entity, IAuditable
         /// <summary>INT-1: «صرف كفالات» - expense, any fund: a sponsorship's executed cash order.</summary>
         public const string SponsorshipPayouts = "SPONSOR-OUT";
 
-        /// <summary>«مشتريات المطبخ» - expense, Kitchen fund (D-FIN-20).</summary>
+        /// <summary>«مشتريات المطبخ» - expense, any fund: a purchase of the kitchen (D-FIN-20).</summary>
         public const string KitchenPurchases = "KITCHEN-PURCH";
 
-        /// <summary>«تكاليف تشغيل المطبخ» - expense, Kitchen fund: a production request's «تكاليف أخرى» (KOC).</summary>
+        /// <summary>«تكاليف تشغيل المطبخ» - expense, any fund: a production line's «تكاليف أخرى» (KOC).</summary>
         public const string KitchenOperating = "KITCHEN-OTHER";
 
         /// <summary>PO-6S: «مرتجع مشتريات» - income, any fund: a confirmed purchase return (the vendor owes its value).</summary>
         public const string PurchaseReturns = "PURCH-RETURN";
 
-        /// <summary>«مشتريات المخزن» - expense, General fund (O5).</summary>
+        /// <summary>«مشتريات المخزن» - expense, any fund: every other purchase (O5).</summary>
         public const string StorePurchases = "STORE-PURCH";
 
         /// <summary>«تسوية فرق» - the income side of a reconciliation adjustment.</summary>

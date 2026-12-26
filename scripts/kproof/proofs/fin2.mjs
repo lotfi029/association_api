@@ -101,9 +101,14 @@ export default async function fin2(f) {
     await expectError('POST', '/api/finance/categories', fm, { code: `X${tag}`, nameAr: `KPROOF-عكس ${tag}`, direction: 'Income', appliesTo: 'AnyFund', parentId: parent }, 409, 'Finance.CategoryParentInvalid');
     await expectError('POST', '/api/finance/categories', fm, { code: `P${tag}`, nameAr: `KPROOF-مكرر ${tag}`, direction: 'Expense', appliesTo: 'AnyFund', parentId: null }, 409, 'Finance.CategoryCodeTaken');
     await expectError('GET', '/api/finance/categories?direction=Sideways', fm, undefined, 400, 'Finance.CategoryDirectionInvalid');
-    const kitchenOnly = await api('GET', `/api/finance/lookups/categories?direction=Expense&fundId=${GEN}`, fm);
-    ok(!kitchenOnly.some((c) => c.code === 'KITCHEN-PURCH'), 'a Kitchen-only category is not offered on the General fund');
-    ok(kitchenOnly.some((c) => c.code === 'STORE-PURCH'), 'the General category is offered');
+    // Ticket 137: the purchase categories fit any fund, so the Kitchen-only one is a category the user made for that fund.
+    const kitchenOnly = `K${tag}`;
+    await api('POST', '/api/finance/categories', fm, { code: kitchenOnly, nameAr: `KPROOF-للمطبخ ${tag}`, direction: 'Expense', appliesTo: 'Kitchen', parentId: null }, [201]);
+    const offered = async (fundId) => (await api('GET', `/api/finance/lookups/categories?direction=Expense&fundId=${fundId}`, fm)).map((c) => c.code);
+    const onGeneral = await offered(GEN);
+    ok(!onGeneral.includes(kitchenOnly), 'a Kitchen-only category is not offered on the General fund');
+    ok((await offered(KIT)).includes(kitchenOnly), 'it is offered on the Kitchen fund');
+    ok(onGeneral.includes('STORE-PURCH') && onGeneral.includes('KITCHEN-PURCH'), 'both purchase categories are offered');
   });
 
   await s.proof(9, 'Settings: borrowed Settings.View/Update (FinanceManager 403); invalid values 400; a valid change round-trips', async () => {

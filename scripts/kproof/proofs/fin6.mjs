@@ -1,5 +1,6 @@
 // FINANCE F6 (docs/FINANCE-EXEC-PLAN.md §6): the vendor-receipt integration (O5, D-FIN-20, R8, R9). The full chain for a
-// kitchen store (Kitchen fund, «مشتريات المطبخ») and a main warehouse (General fund, «مشتريات المخزن»): confirm →
+// kitchen store (Kitchen fund, «مشتريات المطبخ») and a main warehouse (General fund, «مشتريات المخزن»; the category follows the
+// warehouse and the order, not the fund - cat1): confirm →
 // shared.outbox_messages → processed_utc → shared.inbox_messages → the Draft with SourceReceiptId. The replay (a reset outbox
 // row, then also the inbox row deleted) gives no second draft; a donor receipt raises nothing; an unvalued receipt gives a
 // Draft at 0 «بلا سعر» that submit refuses until an amount is set; a receipt cancel cancels the draft (history «أُلغي إيصال
