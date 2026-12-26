@@ -1,9 +1,10 @@
 // FINANCE rev. 2 L5 (docs/FINANCE-R2-PLAN.md §3.3, §3.4; review R8): simple entries, open amounts and their settlements,
-// and a loan's write-off. The money proofs run in a tagged Other fund made here (the dev General fund holds an approved
-// reconciliation as of today, which the date-rule proof uses on purpose). Users: kproof.financemanager (Entries.Free,
-// approvals), kproof.accountant (Entries.Create, no Free), the admin as a second approver. Every proof ends with
-// fin_balance_check.sql AND fin_loan_check.sql, and no entry action ever writes MoneyLedger (proof 11).
-import { api, eq, log, ok, sql1, suite, today } from './lib.mjs';
+// and a loan's write-off. The money proofs run in a tagged Other fund made here (the General fund holds an approved
+// reconciliation, which the date-rule proof uses on purpose; it makes one, 30 days back, on a database that has none).
+// Users: kproof.financemanager (Entries.Free, approvals), kproof.accountant (Entries.Create, no Free), the admin as a
+// second approver. Every proof ends with fin_balance_check.sql AND fin_loan_check.sql, and no entry action ever writes
+// MoneyLedger (proof 11).
+import { api, dayOffset, eq, log, ok, sql1, suite, today } from './lib.mjs';
 import { approve, assertLoanConsistent, categoryId, createAccount, expectError, financeFixture, FUND, reverse, setSetting, submit } from './finlib.mjs';
 import { borrower, collect, loanAccount, LOAN, loanRow, product, registerLoan, setup } from './loanlib.mjs';
 
@@ -212,9 +213,18 @@ export default async function fin12(f) {
   });
 
   await s.proof(10, 'An entry dated on/before the fund\'s latest approved reconciliation → 409 Finance.PeriodReconciled', async () => {
-    const locked = sql1(`select max(r."AsOfDate") from fin."Reconciliations" r join fin."Funds" f on f."Id"=r."FundId" where f."Kind"=1 and r."Status"=3`);
+    const latest = () => sql1(`select max(r."AsOfDate") from fin."Reconciliations" r join fin."Funds" f on f."Id"=r."FundId" where f."Kind"=1 and r."Status"=3`);
+    if (!latest()) {
+      // A fresh database. A reconciliation locks its whole fund, so it is dated far enough back not to stop another runner.
+      const R = '/api/finance/reconciliations';
+      const account = await createAccount(fm, { nameAr: `KPROOF-خزينة عامة F12 ${f.tag}`, fundId: FUND.general(), opening: 1000, date: dayOffset(-31) });
+      const r = (await api('POST', R, fm, { accountId: account, kind: 'CashCount', asOfDate: dayOffset(-30), notes: `KPROOF F12 ${f.tag}` })).id;
+      await api('PUT', `${R}/${r}/cash-count`, fm, { lines: [{ denomination: 200, count: 5 }] }, [204]);
+      await api('POST', `${R}/${r}/submit`, fm, { reason: null }, [200, 204]);
+    }
+    const locked = latest();
     log(`fin12 10: the General fund's latest approved reconciliation is as of ${locked || '(none)'}`);
-    ok(locked, 'the General fund has an approved reconciliation on the dev database');
+    ok(locked, 'the General fund has an approved reconciliation');
     const e = await createEntry(acc, { template: 'Bill', amount: 50, toCategoryId: ctx.newCategory, partyText: 'KPROOF', fundId: FUND.general(), date: locked <= day ? locked : day });
     await expectError('POST', `/api/finance/entries/${e}/submit`, acc, undefined, 409, 'Finance.PeriodReconciled');
     await api('POST', `/api/finance/entries/${e}/cancel`, acc, undefined, [204]);

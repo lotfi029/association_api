@@ -1568,7 +1568,10 @@ export default async function nwf(f) {
       return;
     }
     // Each command is logged as "[hh:mm:ss INF] Executed DbCommand (..ms)" followed by its SQL; the outbox poller's
-    // commands are left out (background, not the request).
+    // commands are left out (background, not the request). A test stack (scripts/kproof/stack) has no such Serilog line, only
+    // the console provider's "info: <category>[id]" and the command below it; where both are written, only Serilog's count.
+    const SERILOG = { command: /\[\d\d:\d\d:\d\d INF\] Executed DbCommand \(/, next: /\[\d\d:\d\d:\d\d / };
+    const CONSOLE = { command: /^info: Microsoft\.EntityFrameworkCore\.Database\.Command\[\d+\]\r?\n\s+Executed DbCommand \(/m, next: /^[a-z]{4}: /m };
     const statements = async (path) => {
       let best = Infinity;
       for (let i = 0; i < 3; i++) {
@@ -1576,7 +1579,8 @@ export default async function nwf(f) {
         eq((await board(path)).status, 200, path);
         await new Promise((res) => setTimeout(res, 400));
         const chunk = readFileSync(LOGF).subarray(start).toString('utf8');
-        const n = chunk.split(/\[\d\d:\d\d:\d\d INF\] Executed DbCommand \(/).slice(1).filter((c) => !/outbox_messages|inbox_messages/.test(c.split(/\[\d\d:\d\d:\d\d /)[0])).length;
+        const form = SERILOG.command.test(chunk) ? SERILOG : CONSOLE;
+        const n = chunk.split(form.command).slice(1).filter((c) => !/outbox_messages|inbox_messages/.test(c.split(form.next)[0])).length;
         best = Math.min(best, n);
       }
       return best;

@@ -188,6 +188,7 @@ family's statement (received, loans; outside the invariant).
   - **While building, run only the runner for the feature.** Run the full suite once, at the end.
   - A runner is retired by listing it in `RETIRED` or `RETIRED_PROOFS` in `run.mjs` / `lib.mjs`, with a reason.
 - Test stack, for proofs away from the dev database: `scripts/kproof/stack/stack.sh`; see `association_docs/operations/development.md`.
+  - Every pull request runs the core money proofs on it (`release.yml`, job `proofs`). Add a new money runner to one of its groups.
 - `dotnet ef` design-time factories hard-code the dev connection string. To test a migration on a scratch database,
   use `migrations script --idempotent` plus `psql`.
 
