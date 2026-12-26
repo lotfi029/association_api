@@ -1,7 +1,6 @@
 using Finance.Contracts.Funds;
 using Finance.Domain.Categories;
 using Finance.Domain.Enums;
-using Finance.Infrastructure.Ledger;
 using Microsoft.EntityFrameworkCore;
 
 namespace Finance.Infrastructure;
@@ -10,45 +9,7 @@ namespace Finance.Infrastructure;
 /// and its documents - no other fund, account or ledger row leaves Finance.</summary>
 internal sealed class KitchenFundReader(FinanceDbContext db) : IKitchenFundReader
 {
-#pragma warning disable AMS0002 // KD-6: org-wide by design - one fund's totals, read for the kitchen module (gated Kitchen.Costing.View there)
-    public async Task<KitchenFundSnapshot?> GetFundAsync(Guid fundId, DateOnly spentFrom, DateOnly spentTo, CancellationToken ct = default)
-    {
-        var fund = await db.Funds.AsNoTracking().Where(f => f.Id == fundId)
-            .Select(f => new { f.Id, f.NameAr, f.IsActive })
-            .FirstOrDefaultAsync(ct);
-        if (fund is null)
-        {
-            return null;
-        }
-
-        int accounts = await db.FinancialAccounts.AsNoTracking().CountAsync(a => a.FundId == fund.Id && a.IsActive, ct);
-        decimal balance = (await FundBalances.TotalsAsync(db.MoneyLedger.AsNoTracking().Where(e => e.FundId == fund.Id), ct)).GetValueOrDefault(fund.Id);
-
-        var pending = await db.FinancialTransactions.AsNoTracking()
-            .Where(t => t.FundId == fund.Id && t.Type == TransactionType.Expense && t.IsActive
-                && (t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval))
-            .GroupBy(t => 1)
-            .Select(g => new { Count = g.Count(), Amount = g.Sum(t => t.Amount), Review = g.Count(t => t.NeedsReview) })
-            .FirstOrDefaultAsync(ct);
-
-        var approved = await db.FinancialTransactions.AsNoTracking()
-            .Where(t => t.FundId == fund.Id && t.Type == TransactionType.Expense && t.Status == TransactionStatus.Approved
-                && t.Date >= spentFrom && t.Date <= spentTo)
-            .Select(t => new { t.Id, t.Amount })
-            .ToListAsync(ct);
-        Guid[] ids = [.. approved.Select(t => t.Id)];
-        decimal reversed = ids.Length == 0 ? 0 : await db.FinancialTransactions.AsNoTracking()
-            .Where(r => r.Type == TransactionType.Reversal && r.Status == TransactionStatus.Approved
-                && r.ReversesTransactionId != null && ids.Contains(r.ReversesTransactionId.Value))
-            .SumAsync(r => r.Amount, ct);
-        decimal spent = approved.Sum(t => t.Amount) - reversed;
-        int spentCount = approved.Count;
-
-        return new KitchenFundSnapshot(
-            fund.Id, fund.NameAr, fund.IsActive, accounts, balance,
-            pending?.Amount ?? 0, pending?.Count ?? 0, pending?.Review ?? 0, spent, spentCount);
-    }
-
+#pragma warning disable AMS0002 // KD-6: org-wide by design - one fund's spending, read for the kitchen module (gated Kitchen.Costing.View there)
     public async Task<IReadOnlyList<KitchenSpendDay>> GetSpendAsync(Guid fundId, DateOnly from, DateOnly to, CancellationToken ct = default)
     {
         string[] materials = [TransactionCategory.SystemCodes.KitchenPurchases, TransactionCategory.SystemCodes.StorePurchases];

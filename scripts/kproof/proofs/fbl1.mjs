@@ -12,8 +12,8 @@
 //   9  the money checks
 //
 // Routes: funds list, one fund, finance home, balances (all and one fund), fund statement, cash and bank movement, kitchen report,
-// position report, a purchase order's money. The kitchen's own fund route is gone (410 Kitchen.RouteGone) and nothing else calls
-// KitchenFundReader.GetFundAsync, so its figure can't be read over HTTP; it uses the same sum as the purchase order's.
+// position report, a purchase order's money. The kitchen's own fund route is gone (410 Kitchen.RouteGone). What the other modules'
+// windows show of a fund (/fund-check, from the same reader as the purchase order's money) is proved by fck1.
 //
 // The two-fund accounts are made as acw1 makes them: the account starts in fund B, fund B's documents are posted through the
 // API, one UPDATE gives the ACCOUNT to fund A, fund A's documents are posted through the API. Funds touched by such an account (of

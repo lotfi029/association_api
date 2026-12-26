@@ -36,6 +36,7 @@ internal sealed class FinanceModule : IModule
         services.AddScoped<global::Finance.Contracts.Funds.IExpenseCategoryDirectory, ExpenseCategoryDirectory>(); // NWF
         services.AddScoped<global::Finance.Contracts.Parties.IPartyBalanceReader, Parties.PartyBalanceReader>(); // PTY phase 2
         services.AddScoped<global::Finance.Contracts.Funds.IPurchaseOrderMoneyReader, PurchaseOrderMoneyReader>(); // PO-6S
+        services.AddScoped<global::Finance.Contracts.Funds.IFundCheckReader, FundCheckReader>(); // association_docs#138
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyUsageProbe, Beneficiaries.FinanceFamilyUsageProbe>(); // BS-A4
         services.AddScoped<global::Beneficiaries.Contracts.IFamilyAidReader, Beneficiaries.FinanceFamilyAidReader>();
         services.AddScoped<global::Beneficiaries.Contracts.Needs.INeedUsageProbe, Beneficiaries.FinanceNeedUsageProbe>(); // NWF N3

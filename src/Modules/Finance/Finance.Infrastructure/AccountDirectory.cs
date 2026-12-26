@@ -16,6 +16,11 @@ internal sealed class AccountDirectory(FinanceDbContext db, IFundContext fundCon
         await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext).Where(a => a.Id == accountId)
             .Select(a => new AccountRef(a.Id, a.Number, a.NameAr, a.FundId, a.IsActive)).FirstOrDefaultAsync(ct);
 
+#pragma warning disable AMS0002 // The fund of an account a record already names; only the fund's id leaves Finance, no balance.
+    public async Task<Guid?> GetFundIdAsync(Guid accountId, CancellationToken ct = default) =>
+        await db.FinancialAccounts.AsNoTracking().Where(a => a.Id == accountId).Select(a => (Guid?)a.FundId).FirstOrDefaultAsync(ct);
+#pragma warning restore AMS0002
+
 #pragma warning disable AMS0002 // The needs' default account is one org-wide choice; only its id and name leave Finance, no balance.
     public async Task<AccountRef?> GetNeedsDefaultAsync(CancellationToken ct = default)
     {

@@ -7,6 +7,10 @@ public interface IAccountDirectory
 {
     Task<AccountRef?> GetInScopeAsync(Guid accountId, CancellationToken ct = default);
 
+    /// <summary>The fund the account belongs to today, or null when there is no such account. Org-wide on purpose: for a record
+    /// that already names the account to whoever reads it; only the fund's id leaves.</summary>
+    Task<Guid?> GetFundIdAsync(Guid accountId, CancellationToken ct = default);
+
     /// <summary>The account every money need starts with (setting <c>Finance.Needs.DefaultAccountId</c>), or null when none is
     /// set or it is inactive. Org-wide on purpose: whoever records a need sees its name, never its balance.</summary>
     Task<AccountRef?> GetNeedsDefaultAsync(CancellationToken ct = default);

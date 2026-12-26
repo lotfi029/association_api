@@ -1,15 +1,11 @@
 namespace Finance.Contracts.Funds;
 
-/// <summary>KD-6 / D14: what production may read about a fund - its balance (the sum of its own movements), its expenses still
-/// waiting (Draft / PendingApproval), what it spent in a date range (approved expenses net of approved reversals), and the
-/// expenses made from given purchase receipts or production other costs. Org-wide by design: one fund's totals and document
-/// numbers; production gates it with Costing.View. No kitchen or season (D14).</summary>
+/// <summary>KD-6 / D14: what production may read about a fund - what it spent per day (approved expenses net of approved
+/// reversals), and the expenses made from given purchase receipts or production other costs. Org-wide by design: one fund's
+/// spending and document numbers; production gates it with Costing.View. No kitchen or season (D14). The fund's balance is
+/// <see cref="IFundCheckReader"/>'s.</summary>
 public interface IKitchenFundReader
 {
-    /// <summary>The snapshot of <paramref name="fundId"/>; the spent figures cover [<paramref name="spentFrom"/>,
-    /// <paramref name="spentTo"/>]. Null when the fund doesn't exist.</summary>
-    Task<KitchenFundSnapshot?> GetFundAsync(Guid fundId, DateOnly spentFrom, DateOnly spentTo, CancellationToken ct = default);
-
     /// <summary>KH (B2): a fund's approved spending per day in [<paramref name="from"/>, <paramref name="to"/>], net of approved
     /// reversals (a reversal counts negative on its own date, under its original's kind). Kind: <c>Materials</c> (a purchase
     /// receipt's expense, or the kitchen / store purchase category), <c>OtherCost</c> (a production «تكلفة أخرى»,
@@ -30,12 +26,6 @@ public sealed record KitchenCostExpenseRef(
 
 /// <summary>KH: one (day, kind, kitchen cost) sum of the kitchen's spending.</summary>
 public sealed record KitchenSpendDay(DateOnly Date, string Kind, Guid? SourceKitchenCostId, decimal Amount);
-
-/// <summary><c>AccountCount</c>: the active accounts that belong to the fund. <c>Balance</c>: the sum of the fund's own
-/// movements, whatever account they are on.</summary>
-public sealed record KitchenFundSnapshot(
-    Guid FundId, string FundNameAr, bool IsActive, int AccountCount, decimal Balance,
-    decimal PendingExpenses, int PendingCount, int NeedsReviewCount, decimal Spent, int SpentCount);
 
 /// <summary>An expense made from a purchase receipt (<see cref="SourceReceiptId"/>). Status is the
 /// Finance status name (Draft, PendingApproval, Approved, Rejected, Cancelled); <see cref="Reversed"/> = an approved reversal exists.</summary>
