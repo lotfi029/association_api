@@ -30,6 +30,13 @@ internal sealed class FinanceReportEndpoints : IEndpoint
     {
         RouteGroupBuilder reports = app.MapGroup("/api/finance/reports").WithTags("Finance.Reports");
 
+        reports.MapGet("/summary", async (
+            ICurrentUser user, IQueryHandler<GetSummaryReportQuery, SummaryReport> handler, CancellationToken ct,
+            DateOnly from, DateOnly to, Guid? fundId = null, string? format = null) =>
+            await Respond(user, format, _ => handler.HandleAsync(new GetSummaryReportQuery(from, to, fundId), ct), FinanceReportCsv.Summary,
+                r => $"summary-{r.From:yyyyMMdd}-{r.To:yyyyMMdd}.csv"))
+            .RequirePermission(FinancePermissions.Reports.View);
+
         reports.MapGet("/fund-statement", async (
             ICurrentUser user, IQueryHandler<GetFundStatementQuery, FundStatement> handler, CancellationToken ct,
             Guid fundId, DateOnly from, DateOnly to, string? format = null) =>
@@ -153,6 +160,39 @@ internal sealed class FinanceReportEndpoints : IEndpoint
 /// <see cref="CsvFormat"/> (BS-A6: <c>dd/MM/yyyy</c> dates, local <c>dd/MM/yyyy HH:mm</c>, «نعم»/«لا»).</summary>
 internal static class FinanceReportCsv
 {
+    public static string Summary(SummaryReport r)
+    {
+        var sb = new StringBuilder();
+        void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
+        Row("من", r.From, "إلى", r.To);
+        Row("الصندوق", "أول الفترة", "دخل", "مصروف", "الصافي", "تحويلات وقروض وفروق", "آخر الفترة");
+        foreach (SummaryFund f in r.Funds)
+        {
+            Row(f.FundNameAr, f.Opening, f.Income, f.Expense, f.Net, f.Other, f.Closing);
+        }
+
+        Row("الإجمالي", r.Total.Opening, r.Total.Income, r.Total.Expense, r.Total.Net, r.Total.Other, r.Total.Closing);
+        Row();
+        Row("الحساب", "الاسم", "النوع", "أول الفترة", "آخر الفترة");
+        foreach (SummaryAccount a in r.Accounts)
+        {
+            Row(a.Number, a.NameAr, FinanceEnumLabels.Ar<AccountType>(a.Type), a.Opening, a.Closing);
+        }
+
+        Row("إجمالي الخزائن", null, null, r.CashOpening, r.CashClosing);
+        Row("إجمالي البنك", null, null, r.BankOpening, r.BankClosing);
+        if (r.Loans is SummaryLoans loans)
+        {
+            Row();
+            Row("القرض الحسن", "المبلغ");
+            Row("المطلوب في الفترة", loans.Required);
+            Row("المحصَّل في الفترة", loans.Collected);
+            Row("الفرق", loans.Difference);
+        }
+
+        return sb.ToString();
+    }
+
     public static string FundStatement(FundStatement r)
     {
         var sb = new StringBuilder();

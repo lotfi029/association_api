@@ -78,6 +78,31 @@ public sealed record IncomeExpenseReport(
 
 public sealed record GetIncomeExpenseQuery(DateOnly From, DateOnly To, Guid? FundId, Guid? AccountId, Guid? CategoryId) : IQuery<IncomeExpenseReport>;
 
+/// <summary>One fund of «ملخص الحسابات» over the period: <c>Opening</c> + <c>Net</c> + <c>Other</c> = <c>Closing</c>.
+/// <c>Net</c> = <c>Income</c> − <c>Expense</c>; <c>Other</c> is every other movement: transfers, loans, count differences,
+/// starting balances, and a reversed document and its reversal, each on its own date.</summary>
+public sealed record SummaryFund(
+    Guid FundId, string FundNameAr, decimal Opening, decimal Income, decimal Expense, decimal Net, decimal Other, decimal Closing);
+
+public sealed record SummaryTotal(decimal Opening, decimal Income, decimal Expense, decimal Net, decimal Other, decimal Closing);
+
+/// <summary>One account of the summary: <c>Opening</c> and <c>Closing</c> are the part of the funds shown, NOT the account's own
+/// balance.</summary>
+public sealed record SummaryAccount(Guid AccountId, string Number, string NameAr, string Type, decimal Opening, decimal Closing);
+
+/// <summary><c>Required</c>: the installments due in the period; <c>Collected</c>: the collections dated in it and not reversed;
+/// <c>Difference</c> = Required − Collected, below zero when more was collected.</summary>
+public sealed record SummaryLoans(decimal Required, decimal Collected, decimal Difference);
+
+/// <summary>«ملخص الحسابات». Opening is the balance before <c>From</c>, closing the balance at the end of <c>To</c> - never
+/// today's. The accounts add up to <c>Total</c>. <c>Loans</c> is null when the caller may not see the loan fund's figures, or asked
+/// for another fund.</summary>
+public sealed record SummaryReport(
+    DateOnly From, DateOnly To, IReadOnlyList<SummaryFund> Funds, SummaryTotal Total, IReadOnlyList<SummaryAccount> Accounts,
+    decimal CashOpening, decimal CashClosing, decimal BankOpening, decimal BankClosing, SummaryLoans? Loans);
+
+public sealed record GetSummaryReportQuery(DateOnly From, DateOnly To, Guid? FundId) : IQuery<SummaryReport>;
+
 /// <summary>Production fund report (FR-27; PNK D14): one fund's funding received (inter-fund transfers in), expenses by
 /// category, the automatic drafts still open and those needing review, and the fund's balance at To. <c>Expense</c> equals
 /// the fund statement's Expense. No fund named = the system Kitchen fund.</summary>
