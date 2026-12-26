@@ -349,7 +349,7 @@ internal sealed class UpdateCaseLookupValidator : AbstractValidator<UpdateCaseLo
     }
 }
 
-/// <summary>Settings.Update (the lookup permission). A centre needs its governorate, a village its centre; names are unique
+/// <summary>Beneficiaries.Settings.Manage. A centre needs its governorate, a village its centre; names are unique
 /// per list (per parent for centres and villages) - checked first (409), the unique index is the backstop.</summary>
 internal sealed class CreateCaseLookupHandler(BeneficiariesDbContext db) : ICommandHandler<CreateCaseLookupCommand, Guid>
 {

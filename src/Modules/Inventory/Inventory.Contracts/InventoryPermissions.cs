@@ -147,6 +147,12 @@ public static class InventoryPermissions
         public const string Export = "Inventory.Reports.Export";
     }
 
+    /// <summary>RR (RR-D2): read and change <c>inv.Settings</c>. Split from the app-wide <c>Settings.*</c>.</summary>
+    public static class Settings
+    {
+        public const string Manage = "Inventory.Settings.Manage";
+    }
+
     public static class Dashboard
     {
         public const string View = "Inventory.Dashboard.View";

@@ -18,8 +18,8 @@ namespace Beneficiaries.Infrastructure.Endpoints;
 
 /// <summary>FC A3 (plan §4), rebuilt by NWF (04 "Beneficiaries"): the needs.
 /// <list type="bullet">
-/// <item>Tree: <c>GET /api/need-categories/tree</c> (Settings.View, with inactive), <c>POST /api/need-categories</c>,
-/// <c>PUT /{id}</c>, <c>POST /{id}/active</c> (Settings.Update); the picker <c>GET /api/families/lookups/need-tree</c>
+/// <item>Tree: <c>GET /api/need-categories/tree</c> (Settings.Manage, RR, with inactive), <c>POST /api/need-categories</c>,
+/// <c>PUT /{id}</c>, <c>POST /{id}/active</c> (Settings.Manage); the picker <c>GET /api/families/lookups/need-tree</c>
 /// (Beneficiaries.View, active only).</item>
 /// <item>Needs: <c>GET /api/families/{id}/needs?beneficiaryId&amp;status</c>, <c>GET /api/needs/{id}</c> (View);
 /// <c>POST /api/families/{id}/needs</c>, <c>PUT /api/needs/{id}</c>, <c>POST /api/needs/{id}/cancel</c> (Update);
@@ -42,25 +42,25 @@ internal sealed class NeedEndpoints : IEndpoint
         {
             Result<IReadOnlyList<NeedCategoryNode>> result = await handler.HandleAsync(new GetNeedTreeQuery(true), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(BorrowedSettingsPermissions.View);
+        }).RequirePermission(BeneficiariesPermissions.Settings.Manage);
 
         tree.MapPost("/", async (NeedCategoryRequest request, ICommandHandler<CreateNeedCategoryCommand, Guid> handler, CancellationToken ct) =>
         {
             Result<Guid> result = await handler.HandleAsync(new CreateNeedCategoryCommand(request), ct);
             return result.Match(id => Results.Created($"/api/need-categories/{id}", new { id }), r => r.ToProblem());
-        }).RequirePermission(BorrowedSettingsPermissions.Update);
+        }).RequirePermission(BeneficiariesPermissions.Settings.Manage);
 
         tree.MapPut("/{id:guid}", async (Guid id, NeedCategoryRequest request, ICommandHandler<UpdateNeedCategoryCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new UpdateNeedCategoryCommand(id, request), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(BorrowedSettingsPermissions.Update);
+        }).RequirePermission(BeneficiariesPermissions.Settings.Manage);
 
         tree.MapPost("/{id:guid}/active", async (Guid id, NeedCategoryActiveRequest request, ICommandHandler<SetNeedCategoryActiveCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new SetNeedCategoryActiveCommand(id, request.IsActive), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(BorrowedSettingsPermissions.Update);
+        }).RequirePermission(BeneficiariesPermissions.Settings.Manage);
 
         RouteGroupBuilder families = app.MapGroup("/api/families").WithTags("Families");
         families.MapGet("/lookups/need-tree", async (IQueryHandler<GetNeedTreeQuery, IReadOnlyList<NeedCategoryNode>> handler, CancellationToken ct) =>

@@ -14,7 +14,7 @@ internal sealed class CreateIncomeStatusValidator : AbstractValidator<CreateInco
     public CreateIncomeStatusValidator() => RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
 }
 
-/// <summary>Settings.Update. FAM-A2 (plan §2.3): seeded by FamiliesV1; a further value is one row through this endpoint.
+/// <summary>Beneficiaries.Settings.Manage. FAM-A2 (plan §2.3): seeded by FamiliesV1; a further value is one row through this endpoint.
 /// Deactivated, never deleted.</summary>
 internal sealed class CreateIncomeStatusHandler(BeneficiariesDbContext db) : ICommandHandler<CreateIncomeStatusCommand, Guid>
 {

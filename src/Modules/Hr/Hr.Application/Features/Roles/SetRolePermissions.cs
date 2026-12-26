@@ -26,8 +26,8 @@ internal sealed class SetRolePermissionsValidator : AbstractValidator<SetRolePer
 
 /// <summary>
 /// Gated on <c>Identity.Roles.Update</c>, not <c>Identity.Roles.AssignPermissions</c> - that
-/// permission is never a route gate anywhere in this module; it is an internal capability check
-/// only (the G1/G3/G8 "does someone still hold it" existence test, and the G5/G6 escape hatch
+/// permission gates one route only, <see cref="RestoreRoleDefaultsCommand"/> (RR); here it is an internal capability check
+/// (the G1/G3/G8 "does someone still hold it" existence test, and the G5/G6 escape hatch
 /// below). Replaces the role's whole permission set - the caller sends the complete list, not a
 /// delta.
 /// <para>

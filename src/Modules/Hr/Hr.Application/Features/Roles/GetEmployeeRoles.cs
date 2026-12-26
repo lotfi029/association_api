@@ -1,4 +1,5 @@
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using BuildingBlocks.Messaging;
 using Hr.Contracts;
 using Hr.Contracts.Roles;
@@ -20,7 +21,7 @@ namespace Hr.Application.Features.Roles;
 /// closed by SEC-2/B2's broadened rule (b), which keys off the query's own <c>EmployeeId</c>
 /// member instead. R1 lets a caller read their own roles this way without needing a separate
 /// carve-out.</summary>
-internal sealed class GetEmployeeRolesHandler(HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext)
+internal sealed class GetEmployeeRolesHandler(HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext, IPermissionRegistry registry)
     : IQueryHandler<GetEmployeeRolesQuery, IReadOnlyList<RoleSummary>>
 {
     public async Task<Result<IReadOnlyList<RoleSummary>>> HandleAsync(GetEmployeeRolesQuery query, CancellationToken ct = default)
@@ -40,12 +41,7 @@ internal sealed class GetEmployeeRolesHandler(HrDbContext db, UserManager<Employ
 
         IList<string> roleNames = await userManager.GetRolesAsync(employee);
 
-        List<RoleSummary> roles = await db.Roles
-            .Where(r => r.Name != null && roleNames.Contains(r.Name))
-            .OrderBy(r => r.Name)
-            .Select(r => new RoleSummary(r.Id, r.Name!, r.NameAr, r.Description, r.IsSystemRole))
-            .ToListAsync(ct);
-
-        return Result.Success<IReadOnlyList<RoleSummary>>(roles);
+        return Result.Success(await RoleSummaries.LoadAsync(
+            db, db.Roles.Where(r => r.Name != null && roleNames.Contains(r.Name)), registry, ct));
     }
 }

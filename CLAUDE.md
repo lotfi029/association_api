@@ -90,6 +90,9 @@ are public.
   overrides. The FIX-5 rule: role lists that are already frozen are never edited for existing databases.
 - **Permission counts.** When the catalog changes, set the new count in `deploy/migrate/expect.env`,
   `scripts/cloud-verify.sh` and `scripts/kproof/proofs/lib.mjs`. CI fails when the three differ.
+- **Default roles (RR).** `RoleCatalog.cs` is the one table of the 15 default roles. To change one, edit it there and add a
+  one-time `Seed.*` step for existing databases. Each module gates its own lists and settings with
+  `<Module>.Settings.Manage`; `Settings.*` is the letterhead and the password policy only.
 - **Arabic first.**
   - `Error.Code` is a resx key. Every fixed-text code goes in both `ErrorMessages.resx` (ar) and `.en.resx`; check
     with `node scripts/kproof/check-resx.mjs`.
