@@ -21,8 +21,10 @@ internal sealed class GetEmployeeValidator : AbstractValidator<GetEmployeeQuery>
 /// writing this, not the separate-probe-then-fetch shape <c>ScopeGuard</c> exists for). An
 /// out-of-scope id resolves to <see cref="EmployeeErrors.NotFound"/> here for free, from
 /// <c>ApplyScope</c> narrowing the row out of the query entirely - no separate guard call needed
-/// for a read.</summary>
-internal sealed class GetEmployeeHandler(HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext)
+/// for a read. <c>MayManage</c> is the answer of the guard the write routes run, so the screen and the refusal
+/// can't disagree.</summary>
+internal sealed class GetEmployeeHandler(
+    HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, IEffectivePermissionService permissions)
     : IQueryHandler<GetEmployeeQuery, EmployeeDetail>
 {
     public async Task<Result<EmployeeDetail>> HandleAsync(GetEmployeeQuery query, CancellationToken ct = default)
@@ -34,11 +36,15 @@ internal sealed class GetEmployeeHandler(HrDbContext db, ICurrentUser currentUse
                 e.Id, e.EmployeeNumber, e.FirstNameAr, e.LastNameAr, e.NationalId,
                 e.Email, e.PhoneNumber, e.DepartmentId, e.Department.NameAr,
                 e.HireDate, e.DateOfBirth, e.TerminationDate,
-                e.EmploymentStatus.ToString(), e.HasSystemAccess, e.MustChangePassword, e.Notes, e.LockoutEnd, e.Address))
+                e.EmploymentStatus.ToString(), e.HasSystemAccess, e.MustChangePassword, e.Notes, e.LockoutEnd, e.Address, false))
             .FirstOrDefaultAsync(ct);
 
-        return employee is null
-            ? Result.Failure<EmployeeDetail>(EmployeeErrors.NotFound)
-            : Result.Success(employee);
+        if (employee is null)
+        {
+            return Result.Failure<EmployeeDetail>(EmployeeErrors.NotFound);
+        }
+
+        Result withinActor = await PrivilegeGuard.EnsureTargetWithinActorAsync(permissions, currentUser, employee.Id, ct);
+        return Result.Success(employee with { MayManage = withinActor.IsSuccess });
     }
 }
