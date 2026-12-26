@@ -403,7 +403,8 @@ internal sealed class GetRetirementRequestsHandler(InventoryDbContext db, IWareh
         bool down = sort is { Descending: true };
         IOrderedQueryable<RetirementRequest>? sorted = sort?.Key switch
         {
-            "warehouse" => requests.OrderBySort(r => db.Warehouses.Where(x => x.Id == r.WarehouseId).Select(x => x.NameAr).FirstOrDefault(), down),
+            "warehouse" => await requests.OrderByNameAsync(
+                r => r.WarehouseId, db.Warehouses.Where(w => requests.Select(r => r.WarehouseId).Contains(w.Id)).Select(w => new SortName(w.Id, w.NameAr)), down, ct),
             "reason" => requests.OrderBySort(ReportSorting.WordOrder<RetirementRequest, RetirementReason>(r => r.Reason, LendingLabels.Ar), down),
             "disposal" => requests.OrderBySort(ReportSorting.WordOrder<RetirementRequest, DisposalMethod>(r => r.DisposalMethod, LendingLabels.Ar), down),
             // counted and summed as RetirementReads does

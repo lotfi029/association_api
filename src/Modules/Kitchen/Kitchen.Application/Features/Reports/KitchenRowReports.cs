@@ -108,7 +108,8 @@ internal sealed class GetMealWasteReportHandler(KitchenDbContext db, ICurrentUse
 
         var sorted = sort?.Key switch
         {
-            "meal" => query.OrderBySort(x => db.Meals.Where(m => m.Id == x.b.MealId).Select(m => m.NameAr).FirstOrDefault(), down),
+            "meal" => await query.OrderByNameAsync(
+                x => x.b.MealId, db.Meals.Where(m => query.Select(x => x.b.MealId).Contains(m.Id)).Select(m => new SortName(m.Id, m.NameAr)), down, ct),
             "date" => query.OrderBySort(x => x.w.CreatedAtUtc, down),
             "batch" => query.OrderBySort(x => x.b.Number, down),
             "line" => query.OrderBySort(x => db.ProductionLines.Where(l => l.Id == x.w.ProductionLineId).Select(l => l.Number).FirstOrDefault(), down),
@@ -350,7 +351,8 @@ internal sealed class GetExtraReportHandler(KitchenDbContext db, IKitchenStockPo
         {
             "date" => query.OrderBySort(e => e.RequestedAtUtc, down),
             "line" => query.OrderBySort(e => db.ProductionLines.Where(l => l.Id == e.ProductionLineId).Select(l => l.Number).FirstOrDefault(), down),
-            "meal" => query.OrderBySort(e => db.Meals.Where(m => m.Id == e.MealId).Select(m => m.NameAr).FirstOrDefault(), down),
+            "meal" => await query.OrderByNameAsync(
+                e => e.MealId, db.Meals.Where(m => query.Select(e => e.MealId).Contains(m.Id)).Select(m => new SortName(m.Id, m.NameAr)), down, ct),
             "kind" => query.OrderByWord(e => e.Kind, KitchenReportCsv.Word<ExtraKind>(KitchenReportCsv.ExtraKind), down),
             "qty" => query.OrderBySort(e => e.Quantity, down),
             "reason" => query.OrderByWord(e => e.ReasonCategory, KitchenReportCsv.Word<ExtraReason>(KitchenReportCsv.ExtraReason), down),
