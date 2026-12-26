@@ -45,7 +45,7 @@ internal sealed class GetTransactionsValidator : AbstractValidator<GetTransactio
 /// <summary>
 /// Finance.Transactions.View - the register (plan §3): every status (FR-48), fund-scoped (a transfer from either side),
 /// newest first, paged. Filters by type, status, source, fund (either side of a transfer), account (any side), category,
-/// date range, needs-review, needs-action (FRD-A2) and a number/reference/statement search. Names come from one join per page, never one query
+/// date range, needs-review, needs-action (FRD-A2) and a search (<see cref="TransactionSearch"/>). Names come from one join per page, never one query
 /// per row.
 /// </summary>
 /// PTY phase 5: <c>partyType</c> + <c>partyId</c> keep the documents that name that party - a posted party row, a planned
@@ -58,7 +58,6 @@ internal sealed class GetTransactionsHandler(
         TransactionType? type = query.Type is not null && EnumInput.TryParseDefined(query.Type, out TransactionType t) ? t : null;
         TransactionStatus? status = query.Status is not null && EnumInput.TryParseDefined(query.Status, out TransactionStatus s) ? s : null;
         TransactionSource? source = query.Source is not null && EnumInput.TryParseDefined(query.Source, out TransactionSource ms) ? ms : null;
-        string? pattern = LikePattern.Contains(query.Search);
 
         IQueryable<FinancialTransaction> q = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
             .WhereCreatedByMe(query.CreatedByMe, currentUser, x => x.CreatedBy)
@@ -70,10 +69,7 @@ internal sealed class GetTransactionsHandler(
             .Where(x => query.CategoryId == null || x.CategoryId == query.CategoryId)
             .Where(x => query.From == null || x.Date >= query.From)
             .Where(x => query.To == null || x.Date <= query.To)
-            .Where(x => query.NeedsReview == null || x.NeedsReview == query.NeedsReview)
-            .Where(x => pattern == null || EF.Functions.ILike(x.Number, pattern, LikePattern.EscapeChar)
-                || x.Reference != null && EF.Functions.ILike(x.Reference, pattern, LikePattern.EscapeChar)
-                || x.Notes != null && EF.Functions.ILike(x.Notes, pattern, LikePattern.EscapeChar));
+            .Where(x => query.NeedsReview == null || x.NeedsReview == query.NeedsReview);
         if (query.NeedsAction == true)
         {
             // FRD-A2 «تحتاج إجراء»: still waiting (a Draft, or a PendingApproval left from before NOAPP, which can still be
@@ -92,6 +88,13 @@ internal sealed class GetTransactionsHandler(
                 || partyType == PartyType.Sponsor && x.SourceSupplierId == partyId);
         }
 
+        Result<IQueryable<FinancialTransaction>> searched = await TransactionSearch.ApplyAsync(db, fundContext, suppliers, families, q, query.Search, ct);
+        if (searched.IsFailure)
+        {
+            return Result.Failure<TransactionPage>(searched.Error);
+        }
+
+        q = searched.Value!;
         int total = await q.CountAsync(ct);
         List<FinancialTransaction> page = await q.OrderByDescending(x => x.Date).ThenByDescending(x => x.CreatedAtUtc).ThenBy(x => x.Id)
             .Skip((query.Page - 1) * query.PageSize).Take(query.PageSize).ToListAsync(ct);
@@ -239,7 +242,7 @@ internal static class TransactionMap
         ISupplierDirectory? suppliers, IFamilyDirectory? families, CancellationToken ct)
     {
         Guid[] accountIds = [.. page.SelectMany(t => new[] { t.AccountId, t.FromAccountId, t.ToAccountId }).OfType<Guid>().Distinct()];
-        Guid[] fundIds = [.. page.Select(t => t.FundId).Distinct()];
+        Guid[] fundIds = [.. page.Select(t => t.FundId).Concat(page.Where(t => t.IsInterFund).Select(t => t.ToFundId).OfType<Guid>()).Distinct()];
         Guid[] categoryIds = [.. page.Select(t => t.CategoryId).OfType<Guid>().Distinct()];
         Dictionary<Guid, string> accounts = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext).Where(a => accountIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.NameAr, ct);
         Dictionary<Guid, string> funds = await db.Funds.AsNoTracking().ApplyFundScope(fundContext).Where(f => fundIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.NameAr, ct);
@@ -253,6 +256,7 @@ internal static class TransactionMap
             : (await families.GetAsync(familyIds, ct)).ToDictionary(x => x.Id, x => x.FullNameAr);
         static string? Name(Dictionary<Guid, string> map, Guid? id) => id is Guid g && map.TryGetValue(g, out string? n) ? n : null;
 
+        // The register's search (TransactionSearch) matches these same names: change both together.
         // FRD-A1: income → its source; expense → its supplier, else its family, else the free text; other types → null.
         string? Counterparty(FinancialTransaction t) => t.Type switch
         {
@@ -269,7 +273,8 @@ internal static class TransactionMap
             t.IsSystemGenerated, t.NeedsReview, t.ReversesTransactionId, t.ReversedByTransactionId,
             t.CreatedBy, t.CreatedAtUtc, t.ApprovedBy, t.ApprovedAtUtc, t.Source.ToString(),
             t.LoanId, Link(loans, t.LoanId)?.Number, Link(loans, t.LoanId)?.BorrowerName, t.SettlesEntryId, t.PayrollPostingId,
-            Party: null, CounterpartyNameAr: Counterparty(t), Notes: t.Notes))];
+            Party: null, CounterpartyNameAr: Counterparty(t), Notes: t.Notes,
+            ToFundNameAr: t.IsInterFund ? Name(funds, t.ToFundId) : null))];
     }
 
     /// <summary>R2-FIX-1 (A-1): the loan number and borrower of the documents' loans - one query, none when no document
@@ -292,7 +297,8 @@ internal static class TransactionMap
 internal static class TransactionParties
 {
     /// <summary>The sponsor (preferred) or family each document names: its posted party rows, else its planned lines, else its
-    /// family payee or a sponsor-capable source. The association alone gives no party.</summary>
+    /// family payee or a sponsor-capable source. The association alone gives no party. The register's search
+    /// (<see cref="TransactionSearch"/>) follows the same choice: change both together.</summary>
     public static async Task<Dictionary<Guid, TransactionParty>> ForAsync(
         FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory families,
         IReadOnlyList<FinancialTransaction> page, CancellationToken ct)

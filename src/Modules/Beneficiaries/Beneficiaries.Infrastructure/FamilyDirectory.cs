@@ -46,6 +46,16 @@ internal sealed class FamilyDirectory(BeneficiariesDbContext db) : IFamilyDirect
             .Select(b => new FamilyListRef(b.Id, b.FamilyNumber, b.NameAr, b.IsActive))
             .ToListAsync(ct);
 
+    public async Task<IReadOnlyList<Guid>> SearchIdsByNameAsync(string? search, int take, CancellationToken ct = default) =>
+        LikePattern.Contains(search) is not string pattern
+            ? []
+            : await db.Families.AsNoTracking()
+                .Where(b => EF.Functions.ILike(b.NameAr, pattern, LikePattern.EscapeChar))
+                .OrderBy(b => b.Id)
+                .Take(take)
+                .Select(b => b.Id)
+                .ToListAsync(ct);
+
     /// <summary>FAM-A2: any status, never filtered; no health data leaves.</summary>
     public Task<IReadOnlyList<BeneficiaryRef>> GetBeneficiariesByIdAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default) =>
         ToMemberRefsAsync(db.Beneficiaries.AsNoTracking().Where(m => ids.Contains(m.Id)), ct);

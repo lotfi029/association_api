@@ -595,6 +595,9 @@
   <data name="Finance.InvalidTransition" xml:space="preserve">
     <value>The transaction is not in a status that allows this action.</value>
   </data>
+  <data name="Finance.SearchTooBroad" xml:space="preserve">
+    <value>The search text matches too many names. Type more letters.</value>
+  </data>
   <data name="Finance.NotEditable" xml:space="preserve">
     <value>Only a draft can be edited.</value>
   </data>

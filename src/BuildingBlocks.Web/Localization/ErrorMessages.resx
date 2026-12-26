@@ -607,6 +607,9 @@
   <data name="Finance.InvalidTransition" xml:space="preserve">
     <value>حالة الحركة لا تسمح بهذا الإجراء.</value>
   </data>
+  <data name="Finance.SearchTooBroad" xml:space="preserve">
+    <value>نص البحث يطابق أسماءً كثيرة جدًا. اكتب حروفًا أكثر.</value>
+  </data>
   <data name="Finance.NotEditable" xml:space="preserve">
     <value>لا يمكن تعديل الحركة إلا وهي مسودة.</value>
   </data>

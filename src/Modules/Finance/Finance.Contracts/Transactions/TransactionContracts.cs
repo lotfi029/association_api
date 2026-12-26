@@ -8,7 +8,9 @@ namespace Finance.Contracts.Transactions;
 /// R2-FIX-1 (A-1): the links a document carries - <see cref="LoanId"/> (a loan payout, collection or their reversal) with the
 /// loan's <see cref="LoanNumber"/> and <see cref="BorrowerName"/>, <see cref="SettlesEntryId"/> (a settlement) and
 /// <see cref="PayrollPostingId"/> (a payroll payment); null when not set. <see cref="Source"/> «المصدر» is always set:
-/// Inventory / Kitchen / Needs / Sponsorships / Loans / Manual; a reversal has its original's.</summary>
+/// Inventory / Kitchen / Needs / Sponsorships / Loans / Manual; a reversal has its original's. <see cref="ToFundNameAr"/> is the
+/// other fund of a transfer between funds (and of its reversal); null on any other document, and when that fund is outside the
+/// caller's scope.</summary>
 public sealed record TransactionSummary(
     Guid Id, string Number, string Type, string Status, DateOnly Date, decimal Amount,
     Guid FundId, string FundNameAr, Guid? ToFundId, bool IsInterFund,
@@ -17,7 +19,8 @@ public sealed record TransactionSummary(
     bool IsSystemGenerated, bool NeedsReview, Guid? ReversesTransactionId, Guid? ReversedByTransactionId,
     Guid? CreatedBy, DateTime CreatedAtUtc, Guid? ApprovedBy, DateTime? ApprovedAtUtc, string Source,
     Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? SettlesEntryId = null, Guid? PayrollPostingId = null,
-    TransactionParty? Party = null, string? CounterpartyNameAr = null, string? Notes = null);
+    TransactionParty? Party = null, string? CounterpartyNameAr = null, string? Notes = null,
+    string? ToFundNameAr = null);
 
 public sealed record TransactionPage(IReadOnlyList<TransactionSummary> Items, int TotalCount, int Page, int PageSize);
 
@@ -51,7 +54,8 @@ public sealed record ReverseBlock(string Code, string Message);
 public sealed record TransactionNeedChip(Guid? Id, string? Number, bool Hidden);
 
 /// <summary>Filters (plan §3): all optional; <see cref="Type"/>/<see cref="Status"/>/<see cref="Source"/> by name (an unknown one is a 400).
-/// <see cref="From"/>/<see cref="To"/> bound the document date, inclusive.</summary>
+/// <see cref="From"/>/<see cref="To"/> bound the document date, inclusive. <see cref="Search"/> matches the number, the reference, the
+/// statement, the other party's name as the row shows it, or, when it is a number, exactly that amount.</summary>
 public sealed record GetTransactionsQuery(
     string? Type, string? Status, Guid? FundId, Guid? AccountId, Guid? CategoryId,
     DateOnly? From, DateOnly? To, bool? NeedsReview, string? Search, int Page, int PageSize,

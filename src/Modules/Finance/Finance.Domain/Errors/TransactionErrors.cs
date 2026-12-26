@@ -8,6 +8,10 @@ internal static class TransactionErrors
 {
     public static readonly Error NotFound = Error.NotFound("Finance.TransactionNotFound", "The transaction was not found.");
 
+    /// <summary>The register's search matched more names than one search takes: refused, never answered with a part of the rows.</summary>
+    public static readonly Error SearchTooBroad = Error.BadRequest(
+        "Finance.SearchTooBroad", "The search text matches too many names. Type more letters.");
+
     /// <summary>R2: re-checked after the document lock - the document is not in the status this action needs.</summary>
     public static readonly Error InvalidTransition = Error.Conflict(
         "Finance.InvalidTransition", "The transaction is not in a status that allows this action.");
