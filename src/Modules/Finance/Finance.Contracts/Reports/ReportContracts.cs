@@ -10,7 +10,9 @@ public sealed record CategoryAmount(Guid? CategoryId, string? CategoryNameAr, de
 
 /// <summary>Fund statement. Identity: Opening + NewAccountOpenings + Income − Expense + TransfersIn − TransfersOut
 /// + AdjustmentsIn − AdjustmentsOut + ReversalsIn − ReversalsOut = Closing = Σ ledger ≤ To. Every amount is positive; the
-/// direction is in the name. Inter-fund transfers are the subset of the transfers whose document is inter-fund.</summary>
+/// direction is in the name. Inter-fund transfers are the subset of the transfers whose document is inter-fund. Every figure is
+/// the fund's own movements; <c>Accounts</c> is the FUND'S PART of each account it has a movement on or owns, so its lines add
+/// up to Opening and Closing.</summary>
 public sealed record FundStatement(
     Guid FundId, string FundNameAr, string FundKind, DateOnly From, DateOnly To, decimal Opening, decimal NewAccountOpenings,
     decimal Income, decimal Expense, decimal TransfersIn, decimal TransfersOut, decimal InterFundIn, decimal InterFundOut,
@@ -18,7 +20,10 @@ public sealed record FundStatement(
     IReadOnlyList<CategoryAmount> IncomeByCategory, IReadOnlyList<CategoryAmount> ExpenseByCategory,
     IReadOnlyList<AccountMovement> Accounts);
 
-/// <summary>One account's movement over a period: opening (Σ ledger before From), in, out, closing (Σ ledger ≤ To).</summary>
+/// <summary>One account's movement over a period: opening (Σ ledger before From), in, out, closing (Σ ledger ≤ To). In a report on
+/// one fund (the fund statement, a movement report with a fund) every figure is that FUND'S PART of the account and
+/// <c>FundId</c> is that fund. In a movement report without a fund they are the ACCOUNT'S OWN - all funds, equal to its
+/// statement - and <c>FundId</c> is the fund it belongs to.</summary>
 public sealed record AccountMovement(
     Guid AccountId, string Number, string NameAr, string Type, Guid FundId, decimal Opening, decimal In, decimal Out, decimal Closing, int Rows);
 
@@ -40,16 +45,22 @@ public sealed record AccountStatement(
 public sealed record GetAccountStatementQuery(
     Guid AccountId, DateOnly From, DateOnly To, int Page, int PageSize, bool Export, string? Sort = null) : IQuery<AccountStatement>;
 
+/// <summary>An account inside a <see cref="FundBalance"/>. <c>Balance</c> is that FUND'S PART of it, not the account's own balance
+/// (<c>AccountSummary.Balance</c>): an account two funds use is listed under each, and the parts add up to its balance. A part
+/// may be below zero.</summary>
 public sealed record AccountBalance(Guid AccountId, string Number, string NameAr, string Type, bool IsActive, decimal Balance);
 
+/// <summary>A fund's balance: the sum of its own movements, cash and bank by the type of the account each one is on.
+/// <c>Accounts</c>: those it has a movement on, and those that belong to it today; their lines add up to <c>Total</c>.</summary>
 public sealed record FundBalance(Guid FundId, string FundNameAr, string FundKind, decimal Cash, decimal Bank, decimal Total, IReadOnlyList<AccountBalance> Accounts);
 
-/// <summary>Balances as of a date (Σ ledger ≤ AsOf per account), grouped by fund and type.</summary>
+/// <summary>Balances as of a date (Σ ledger ≤ AsOf per fund and account), grouped by fund and type.</summary>
 public sealed record BalancesReport(DateOnly AsOf, decimal CashTotal, decimal BankTotal, decimal Total, IReadOnlyList<FundBalance> Funds);
 
 public sealed record GetBalancesQuery(DateOnly? AsOf, Guid? FundId) : IQuery<BalancesReport>;
 
-/// <summary>Cash movement / bank movement: the account movement restricted to one account type (FR-43/44).</summary>
+/// <summary>Cash movement / bank movement: the account movement restricted to one account type (FR-43/44). Without a fund each line
+/// is the account's own; with one it is that fund's part, and the totals are the fund's cash or bank.</summary>
 public sealed record MovementReport(string AccountType, DateOnly From, DateOnly To, decimal Opening, decimal In, decimal Out, decimal Closing, IReadOnlyList<AccountMovement> Accounts);
 
 public sealed record GetMovementReportQuery(string AccountType, DateOnly From, DateOnly To, Guid? FundId) : IQuery<MovementReport>;

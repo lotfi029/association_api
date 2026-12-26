@@ -7,7 +7,7 @@ public interface IPurchaseOrderMoneyReader
 {
     Task<IReadOnlyList<PurchaseOrderMoneyDocument>> GetDocumentsAsync(Guid purchaseOrderId, CancellationToken ct = default);
 
-    /// <summary>The fund's name, the balance of its active accounts and its expenses still waiting (Draft / PendingApproval).
+    /// <summary>The fund's name, its balance (the sum of its own movements) and its expenses still waiting (Draft / PendingApproval).
     /// Null when the fund doesn't exist.</summary>
     Task<PurchaseOrderFundBalance?> GetFundBalanceAsync(Guid fundId, CancellationToken ct = default);
 }

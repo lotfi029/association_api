@@ -1,6 +1,6 @@
 namespace Finance.Contracts.Funds;
 
-/// <summary>KD-6 / D14: what production may read about a fund - the balance of its active accounts, its expenses still
+/// <summary>KD-6 / D14: what production may read about a fund - its balance (the sum of its own movements), its expenses still
 /// waiting (Draft / PendingApproval), what it spent in a date range (approved expenses net of approved reversals), and the
 /// expenses made from given purchase receipts or production other costs. Org-wide by design: one fund's totals and document
 /// numbers; production gates it with Costing.View. No kitchen or season (D14).</summary>
@@ -31,6 +31,8 @@ public sealed record KitchenCostExpenseRef(
 /// <summary>KH: one (day, kind, kitchen cost) sum of the kitchen's spending.</summary>
 public sealed record KitchenSpendDay(DateOnly Date, string Kind, Guid? SourceKitchenCostId, decimal Amount);
 
+/// <summary><c>AccountCount</c>: the active accounts that belong to the fund. <c>Balance</c>: the sum of the fund's own
+/// movements, whatever account they are on.</summary>
 public sealed record KitchenFundSnapshot(
     Guid FundId, string FundNameAr, bool IsActive, int AccountCount, decimal Balance,
     decimal PendingExpenses, int PendingCount, int NeedsReviewCount, decimal Spent, int SpentCount);

@@ -2,7 +2,8 @@ using BuildingBlocks.Messaging;
 
 namespace Finance.Contracts.Funds;
 
-/// <summary>A fund with its balance (D-FIN-9: the sum of its accounts' balances), split into cash and bank.</summary>
+/// <summary>A fund with its balance: the sum of its own movements, split into cash and bank by the type of the account each one
+/// is on. One of the two may be below zero while the total is not. <c>AccountCount</c>: the accounts that belong to it today.</summary>
 public sealed record FundSummary(
     Guid Id, string Code, string NameAr, string Kind, bool IsSystem, bool IsActive, string? Notes,
     decimal Balance, decimal CashBalance, decimal BankBalance, int AccountCount);

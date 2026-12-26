@@ -258,10 +258,16 @@ export default async function acw1(f) {
     const newest = await asLimited('GET', statement(dayOffset(-10), '&sort=-date'));
     eq(newest.rows.map((x) => x.running).join(), '880,900,1200', 'newest first');
 
+    // Without a fund the report gives the account's own figures; with one, that fund's part of it (association_docs#134).
+    const movement = async (call, fund = '') => {
+      const m = (await call('GET', `${Rp}/cash-movement?from=${dayOffset(-10)}&to=${today()}${fund}`)).accounts.find((a) => a.accountId === ctx.cash);
+      return `${m.opening} ${m.in} ${m.out} ${m.closing} ${m.rows}`;
+    };
     for (const [who, call] of [['limited', asLimited], ['all funds', asAll]]) {
-      const m = (await call('GET', `${Rp}/cash-movement?from=${dayOffset(-10)}&to=${today()}&fundId=${ctx.A}`)).accounts.find((a) => a.accountId === ctx.cash);
-      eq(`${m.opening} ${m.in} ${m.out} ${m.closing} ${m.rows}`, '1000 200 320 880 3', `${who}: the cash movement report`);
+      eq(await movement(call), '1000 200 320 880 3', `${who}: the cash movement report`);
+      eq(await movement(call, `&fundId=${ctx.A}`), '0 200 20 180 2', `${who}: the report of fund A, its part`);
     }
+    eq(await movement(asAll, `&fundId=${ctx.B}`), '1000 0 300 700 1', 'the report of fund B, the rest');
   });
 
   await s.proof(7, 'The account\'s window and list: balance, last check and what waits are the same for both users', async () => {

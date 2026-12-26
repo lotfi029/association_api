@@ -1,6 +1,7 @@
 using Finance.Contracts.Funds;
 using Finance.Domain.Categories;
 using Finance.Domain.Enums;
+using Finance.Infrastructure.Ledger;
 using Microsoft.EntityFrameworkCore;
 
 namespace Finance.Infrastructure;
@@ -20,11 +21,8 @@ internal sealed class KitchenFundReader(FinanceDbContext db) : IKitchenFundReade
             return null;
         }
 
-        var accounts = await db.FinancialAccounts.AsNoTracking()
-            .Where(a => a.FundId == fund.Id && a.IsActive)
-            .GroupBy(a => 1)
-            .Select(g => new { Count = g.Count(), Balance = g.Sum(a => a.Balance) })
-            .FirstOrDefaultAsync(ct);
+        int accounts = await db.FinancialAccounts.AsNoTracking().CountAsync(a => a.FundId == fund.Id && a.IsActive, ct);
+        decimal balance = (await FundBalances.TotalsAsync(db.MoneyLedger.AsNoTracking().Where(e => e.FundId == fund.Id), ct)).GetValueOrDefault(fund.Id);
 
         var pending = await db.FinancialTransactions.AsNoTracking()
             .Where(t => t.FundId == fund.Id && t.Type == TransactionType.Expense && t.IsActive
@@ -47,7 +45,7 @@ internal sealed class KitchenFundReader(FinanceDbContext db) : IKitchenFundReade
         int spentCount = approved.Count;
 
         return new KitchenFundSnapshot(
-            fund.Id, fund.NameAr, fund.IsActive, accounts?.Count ?? 0, accounts?.Balance ?? 0,
+            fund.Id, fund.NameAr, fund.IsActive, accounts, balance,
             pending?.Amount ?? 0, pending?.Count ?? 0, pending?.Review ?? 0, spent, spentCount);
     }
 

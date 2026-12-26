@@ -1,5 +1,6 @@
 using Finance.Contracts.Funds;
 using Finance.Domain.Enums;
+using Finance.Infrastructure.Ledger;
 using Microsoft.EntityFrameworkCore;
 
 namespace Finance.Infrastructure;
@@ -30,7 +31,7 @@ internal sealed class PurchaseOrderMoneyReader(FinanceDbContext db) : IPurchaseO
             return null;
         }
 
-        decimal balance = await db.FinancialAccounts.AsNoTracking().Where(a => a.FundId == fundId && a.IsActive).SumAsync(a => (decimal?)a.Balance, ct) ?? 0;
+        decimal balance = (await FundBalances.TotalsAsync(db.MoneyLedger.AsNoTracking().Where(e => e.FundId == fundId), ct)).GetValueOrDefault(fundId);
         decimal pending = await db.FinancialTransactions.AsNoTracking()
             .Where(t => t.FundId == fundId && t.Type == TransactionType.Expense && t.IsActive
                 && (t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval))
