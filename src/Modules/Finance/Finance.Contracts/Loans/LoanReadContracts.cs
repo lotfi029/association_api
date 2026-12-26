@@ -24,7 +24,8 @@ public sealed record LoanListItem(
     decimal Amount, decimal DiscountRate, decimal DiscountAmount, decimal NetDue, int InstallmentCount, decimal InstallmentAmount,
     decimal LastInstallmentAmount, DateOnly RegistrationDate, DateOnly? ExecutionDateOverride, DateOnly ExecutionDate, string Status,
     bool IsConcurrent, decimal WrittenOffAmount, string? GuarantorName, string? GuarantorNationalId, string? GuarantorPhone,
-    Guid? PayoutTransactionId, LoanFiguresDto Figures, bool IsOpeningBalance = false, DateOnly? OpeningAsOfDate = null);
+    Guid? PayoutTransactionId, LoanFiguresDto Figures, bool IsOpeningBalance = false, DateOnly? OpeningAsOfDate = null,
+    Guid? CreatedBy = null, DateTime? CreatedAtUtc = null);
 
 /// <summary>
 /// SR-5.8 list. <see cref="Status"/> filters by the computed sheet status (applied after computing); <see cref="Lifecycle"/>
@@ -33,7 +34,7 @@ public sealed record LoanListItem(
 /// </summary>
 public sealed record GetLoansQuery(
     Guid? CenterId, Guid? VillageId, Guid? ProjectId, Guid? ProductId, Guid? BorrowerId, string? Status, string? Lifecycle, string? Search,
-    int? Page, int? PageSize, bool Export = false) : IQuery<IReadOnlyList<LoanListItem>>;
+    int? Page, int? PageSize, bool Export = false, bool? CreatedByMe = null) : IQuery<IReadOnlyList<LoanListItem>>;
 
 /// <summary>One installment of the schedule with its state on read: <c>Paid</c>, <c>Partial</c>, <c>Late</c> (due before
 /// today − grace and not paid), <c>Due</c> (due this month) or <c>Upcoming</c>.</summary>

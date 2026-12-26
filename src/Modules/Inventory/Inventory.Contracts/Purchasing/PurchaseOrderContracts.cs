@@ -9,10 +9,12 @@ public sealed record PurchaseOrderLineDetail(
     Guid? UomId = null, decimal? ConversionFactor = null);
 
 /// <summary>D8: <see cref="FundId"/> pays for the order's receipts (the destination's fund when null);
-/// <see cref="ToKitchen"/> = delivered to a kitchen warehouse («مخازن المطبخ») or the retired kitchen store.</summary>
+/// <see cref="ToKitchen"/> = delivered to a kitchen warehouse («مخازن المطبخ») or the retired kitchen store.
+/// OP-120: <see cref="CreatedByEmployeeId"/> is null on an order the system raised from the kitchen.</summary>
 public sealed record PurchaseOrderSummary(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? FundId, Guid? SupplierId, string? SupplierNameAr,
-    string Source, string Status, int LineCount, decimal OrderedQuantity, decimal ReceivedQuantity, DateTime CreatedAtUtc, bool ToKitchen = false);
+    string Source, string Status, int LineCount, decimal OrderedQuantity, decimal ReceivedQuantity, DateTime CreatedAtUtc, bool ToKitchen = false,
+    Guid? CreatedByEmployeeId = null);
 
 /// <summary>A production purchase carries <see cref="KitchenLineId"/> (null when it serves several lines); <see cref="FundId"/> pays (D8).</summary>
 public sealed record PurchaseOrderDetail(
@@ -27,7 +29,7 @@ public sealed record PurchaseOrderDetail(
 /// warehouse («مخازن المطبخ»), false = the others.</summary>
 public sealed record GetPurchaseOrdersQuery(
     string? Status, Guid? WarehouseId, string? Kind, Guid? SupplierId, string? Source, int? Page = null, int? PageSize = null,
-    bool? Kitchen = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
+    bool? Kitchen = null, bool? CreatedByMe = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
 
 public sealed record GetPurchaseOrderQuery(Guid Id) : IQuery<PurchaseOrderDetail>;
 

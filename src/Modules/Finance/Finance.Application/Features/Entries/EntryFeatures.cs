@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
+using BuildingBlocks.Persistence;
 using BuildingBlocks.Validation;
 using BuildingBlocks.Web.Files;
 using Finance.Application.Features.Loans;
@@ -453,13 +454,15 @@ internal sealed class GetEntriesValidator : AbstractValidator<GetEntriesQuery>
 
 /// <summary>Finance.Entries.View: the register, in the caller's funds, newest first. FRD-A5: <c>open=true</c> keeps the open
 /// entries of both sides (<see cref="OpenEntries.Any"/>, the rule of <c>GET /entries/open</c>).</summary>
-internal sealed class GetEntriesHandler(FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers) : IQueryHandler<GetEntriesQuery, IReadOnlyList<EntryItem>>
+internal sealed class GetEntriesHandler(FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, ICurrentUser currentUser)
+    : IQueryHandler<GetEntriesQuery, IReadOnlyList<EntryItem>>
 {
     public async Task<Result<IReadOnlyList<EntryItem>>> HandleAsync(GetEntriesQuery query, CancellationToken ct = default)
     {
         EntryTemplate? template = query.Template is not null && EnumInput.TryParseDefined(query.Template, out EntryTemplate t) ? t : null;
         EntryStatus? status = query.Status is not null && EnumInput.TryParseDefined(query.Status, out EntryStatus s) ? s : null;
         IQueryable<SimpleEntry> entries = db.SimpleEntries.AsNoTracking().ApplyFundScope(fundContext)
+            .WhereCreatedByMe(query.CreatedByMe, currentUser, e => e.CreatedBy)
             .Where(e => template == null || e.Template == template)
             .Where(e => status == null || e.Status == status)
             .Where(e => query.FundId == null || e.FundId == query.FundId)

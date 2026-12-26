@@ -68,7 +68,8 @@ internal static class LoanReadModel
                 r.l.ProjectId, r.Project, r.l.ProductId, r.Product, r.l.Amount, r.l.DiscountRate, r.l.DiscountAmount, r.l.NetDue,
                 r.l.InstallmentCount, r.l.InstallmentAmount, r.l.LastInstallmentAmount, r.l.RegistrationDate, r.l.ExecutionDateOverride,
                 r.l.ExecutionDate, r.l.Status.ToString(), r.l.IsConcurrent, r.l.WrittenOffAmount, r.l.GuarantorName, r.l.GuarantorNationalId,
-                r.l.GuarantorPhone, r.l.PayoutTransactionId, ToDto(figures), r.l.IsOpeningBalance, r.l.OpeningAsOfDate);
+                r.l.GuarantorPhone, r.l.PayoutTransactionId, ToDto(figures), r.l.IsOpeningBalance, r.l.OpeningAsOfDate,
+                r.l.CreatedBy, r.l.CreatedAtUtc);
             return new LoanRead(item, r.l, schedule, figures);
         })];
     }
@@ -96,13 +97,15 @@ internal sealed class GetLoansValidator : AbstractValidator<GetLoansQuery>
 
 /// <summary>Finance.Loans.View. SR-5.8: every sheet column, filtered by center, village, project, product, borrower and
 /// stored status in SQL, then by the computed sheet status, then paged (0-based) in memory.</summary>
-internal sealed class GetLoansHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider) : IQueryHandler<GetLoansQuery, IReadOnlyList<LoanListItem>>
+internal sealed class GetLoansHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ICurrentUser currentUser)
+    : IQueryHandler<GetLoansQuery, IReadOnlyList<LoanListItem>>
 {
     public async Task<Result<IReadOnlyList<LoanListItem>>> HandleAsync(GetLoansQuery query, CancellationToken ct = default)
     {
         LoanStatus? lifecycle = query.Lifecycle is not null && EnumInput.TryParseDefined(query.Lifecycle, out LoanStatus ls) ? ls : null;
         string? pattern = LikePattern.Contains(query.Search);
         IQueryable<Loan> loans = db.Loans.ApplyFundScope(fundContext)
+            .WhereCreatedByMe(query.CreatedByMe, currentUser, l => l.CreatedBy)
             .Where(l => query.ProjectId == null || l.ProjectId == query.ProjectId)
             .Where(l => query.ProductId == null || l.ProductId == query.ProductId)
             .Where(l => query.BorrowerId == null || l.BorrowerId == query.BorrowerId)

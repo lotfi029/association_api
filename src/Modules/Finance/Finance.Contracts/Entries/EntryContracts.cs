@@ -43,7 +43,8 @@ public sealed record EntryItem(
 
 /// <summary>The register (`format=csv` for the export). Paged (0-based) when <see cref="Page"/> is given.</summary>
 public sealed record GetEntriesQuery(
-    string? Template, string? Status, Guid? FundId, DateOnly? From, DateOnly? To, int? Page, int? PageSize, bool? Open = null, bool Export = false)
+    string? Template, string? Status, Guid? FundId, DateOnly? From, DateOnly? To, int? Page, int? PageSize, bool? Open = null, bool Export = false,
+    bool? CreatedByMe = null)
     : IQuery<IReadOnlyList<EntryItem>>;
 
 public sealed record GetEntryQuery(Guid Id) : IQuery<EntryItem>;

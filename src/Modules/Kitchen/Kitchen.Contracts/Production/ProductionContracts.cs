@@ -40,6 +40,8 @@ public sealed record LineReasonRequest(string? Reason);
 /// warehouse (first approved, first served); the rest is to buy. Returns the line's supply plan.</summary>
 public sealed record ApproveProductionLineCommand(Guid Id) : ICommand<LineSupplyPlan>;
 
+/// <summary>OP-120: <see cref="CreatedByEmployeeId"/> is the employee of the line's first status-history row; null when that row names
+/// nobody.</summary>
 public sealed record ProductionLineSummary(
     Guid Id, string Number, Guid MealId, string? MealNameAr,
     Guid? SponsorSupplierId, Guid RecipeVersionId, string? RecipeVersionCode, int PlannedServings, int ProducedServings, int OpenServings,
@@ -72,7 +74,7 @@ public sealed record GetProductionLineQuery(Guid Id) : IQuery<ProductionLineDeta
 /// <c>Search</c> matches the line number or the meal name. <c>EstCost</c>/<c>EstPerServing</c> null without Kitchen.Costing.View.</summary>
 public sealed record GetProductionLinesQuery(
     Guid? FundId, Guid? WarehouseId, Guid? MealId, string? Status, DateOnly? From, DateOnly? To,
-    int? Page = null, int? PageSize = null, string? Search = null) : IQuery<IReadOnlyList<ProductionLineSummary>>;
+    int? Page = null, int? PageSize = null, string? Search = null, bool? CreatedByMe = null) : IQuery<IReadOnlyList<ProductionLineSummary>>;
 
 /// <summary>K-R0: the status chips' counts for the lines list - the list's own filters except its status (RD2 rule).</summary>
 public sealed record GetProductionLineFacetsQuery(GetProductionLinesQuery Filter) : IQuery<ProductionLineFacets>;

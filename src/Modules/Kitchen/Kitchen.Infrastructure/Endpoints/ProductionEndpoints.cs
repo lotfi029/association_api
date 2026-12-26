@@ -30,8 +30,8 @@ internal sealed class ProductionEndpoints : IEndpoint
         // D3: production lines - the production document.
         k.MapGet("/production-lines", async (IQueryHandler<GetProductionLinesQuery, IReadOnlyList<ProductionLineSummary>> handler, HttpContext http, CancellationToken ct,
             Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, string? status = null, DateOnly? from = null,
-            DateOnly? to = null, int? page = null, int? pageSize = null, string? search = null) =>
-            (await handler.HandleAsync(new GetProductionLinesQuery(fundId, warehouseId, mealId, status, from, to, page, pageSize, search), ct))
+            DateOnly? to = null, int? page = null, int? pageSize = null, string? search = null, bool? createdByMe = null) =>
+            (await handler.HandleAsync(new GetProductionLinesQuery(fundId, warehouseId, mealId, status, from, to, page, pageSize, search, createdByMe), ct))
                 .Match(l => ListResults.Ok(l, http), e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
         k.MapPost("/production-lines", async (CreateProductionLineCommand command, ICommandHandler<CreateProductionLineCommand, Guid> handler, CancellationToken ct) =>
@@ -45,8 +45,8 @@ internal sealed class ProductionEndpoints : IEndpoint
             .RequirePermission(KitchenPermissions.Production.View);
         k.MapGet("/production-lines/facets", async (IQueryHandler<GetProductionLineFacetsQuery, ProductionLineFacets> handler, CancellationToken ct,
             Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, string? status = null, DateOnly? from = null,
-            DateOnly? to = null, string? search = null) =>
-            (await handler.HandleAsync(new GetProductionLineFacetsQuery(new GetProductionLinesQuery(fundId, warehouseId, mealId, status, from, to, null, null, search)), ct))
+            DateOnly? to = null, string? search = null, bool? createdByMe = null) =>
+            (await handler.HandleAsync(new GetProductionLineFacetsQuery(new GetProductionLinesQuery(fundId, warehouseId, mealId, status, from, to, null, null, search, createdByMe)), ct))
                 .Match(Results.Ok, e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
         k.MapGet("/board", async (IQueryHandler<GetKitchenBoardQuery, KitchenBoard> handler, CancellationToken ct, DateOnly? date = null, string? search = null) =>

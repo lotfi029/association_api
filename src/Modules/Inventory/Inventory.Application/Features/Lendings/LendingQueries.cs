@@ -66,6 +66,8 @@ internal static class LendingRows
             l.ReceiverName,
             l.ReceiverPhone,
             l.HandedOverAtUtc,
+            l.CreatedByEmployeeId,
+            l.CreatedAtUtc,
             Units = db.LendingItems.Count(i => i.LendingId == l.Id && i.Outcome != LendingItemOutcome.Cancelled),
             Open = db.LendingItems.Count(i => i.LendingId == l.Id && i.HandedOverAtUtc != null && i.ClosedAtUtc == null),
         }).ToListAsync(ct);
@@ -75,7 +77,8 @@ internal static class LendingRows
             LendingDue.IsOverdue(l.Status, l.PeriodType, l.ExpectedReturnDate, today),
             LendingDue.IsDueSoon(l.Status, l.PeriodType, l.ExpectedReturnDate, today, due),
             LendingDue.IsOpenFollowUp(l.Status, l.PeriodType, l.LentOn, today, due),
-            LendingDue.DaysOut(l.Status, l.LentOn, l.ActualEndDate, today), l.IsHistorical, l.ReceiverName, l.ReceiverPhone, l.HandedOverAtUtc, l.IsOpening))];
+            LendingDue.DaysOut(l.Status, l.LentOn, l.ActualEndDate, today), l.IsHistorical, l.ReceiverName, l.ReceiverPhone, l.HandedOverAtUtc, l.IsOpening,
+            l.CreatedByEmployeeId, l.CreatedAtUtc))];
     }
 }
 
@@ -91,7 +94,8 @@ internal sealed class GetLendingsHandler(
     {
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         LendingDueSettings due = await LendingDue.SettingsAsync(db, ct);
-        IQueryable<LendingEntity> lendings = db.Lendings.ApplyWarehouseScope(warehouseContext);
+        IQueryable<LendingEntity> lendings = db.Lendings.ApplyWarehouseScope(warehouseContext)
+            .WhereCreatedByMe(q.CreatedByMe, currentUser, l => l.CreatedByEmployeeId);
         if (q.Status is not null && EnumInput.TryParseDefined(q.Status, out LendingStatus status))
         {
             lendings = lendings.Where(l => l.Status == status);

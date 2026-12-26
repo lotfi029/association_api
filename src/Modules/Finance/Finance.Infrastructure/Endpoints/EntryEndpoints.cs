@@ -30,9 +30,9 @@ internal sealed class EntryEndpoints : IEndpoint
 
         g.MapGet("/", async (HttpContext http, ICurrentUser user, IQueryHandler<GetEntriesQuery, IReadOnlyList<EntryItem>> handler, CancellationToken ct,
                 string? template = null, string? status = null, Guid? fundId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
-                string? format = null, bool? open = null) =>
+                string? format = null, bool? open = null, bool? createdByMe = null) =>
             await FinanceReportEndpoints.Respond(user, format,
-                export => handler.HandleAsync(new GetEntriesQuery(template, status, fundId, from, to, page, pageSize, open, export), ct),
+                export => handler.HandleAsync(new GetEntriesQuery(template, status, fundId, from, to, page, pageSize, open, export, createdByMe), ct),
                 EntryCsv.List, _ => "entries.csv", list => ListResults.WriteTotal(list, http)))
             .RequirePermission(FinancePermissions.Entries.View);
 

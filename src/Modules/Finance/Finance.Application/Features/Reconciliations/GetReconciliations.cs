@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
+using BuildingBlocks.Persistence;
 using BuildingBlocks.Validation;
 using Finance.Contracts;
 using Finance.Contracts.Reconciliations;
@@ -27,12 +28,13 @@ internal sealed class GetReconciliationsValidator : AbstractValidator<GetReconci
 
 /// <summary>Finance.Reconciliation.View - <c>GET /api/finance/reconciliations?accountId&amp;status&amp;page&amp;size</c>, in fund
 /// scope, newest as-of date first.</summary>
-internal sealed class GetReconciliationsHandler(FinanceDbContext db, IFundContext fundContext) : IQueryHandler<GetReconciliationsQuery, ReconciliationPage>
+internal sealed class GetReconciliationsHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser) : IQueryHandler<GetReconciliationsQuery, ReconciliationPage>
 {
     public async Task<Result<ReconciliationPage>> HandleAsync(GetReconciliationsQuery query, CancellationToken ct = default)
     {
         ReconciliationStatus? status = query.Status is null ? null : EnumInput.TryParseDefined(query.Status, out ReconciliationStatus s) ? s : null;
         IQueryable<Reconciliation> rows = db.Reconciliations.AsNoTracking().ApplyFundScope(fundContext)
+            .WhereCreatedByMe(query.CreatedByMe, currentUser, r => r.PreparedBy)
             .Where(r => query.AccountId == null || r.AccountId == query.AccountId)
             .Where(r => status == null || r.Status == status);
         int total = await rows.CountAsync(ct);
@@ -44,7 +46,8 @@ internal sealed class GetReconciliationsHandler(FinanceDbContext db, IFundContex
         return Result.Success(new ReconciliationPage(
             [.. page.Select(x => new ReconciliationSummary(
                 x.r.Id, x.r.Number, x.r.AccountId, x.Number, x.NameAr, x.r.FundId, x.r.Kind.ToString(), x.r.AsOfDate, x.r.Status.ToString(),
-                x.r.SystemBalance, x.r.CountedBalance, x.r.StatementBalance, x.r.Difference, x.r.AdjustmentTransactionId, x.r.CreatedAtUtc))],
+                x.r.SystemBalance, x.r.CountedBalance, x.r.StatementBalance, x.r.Difference, x.r.AdjustmentTransactionId, x.r.CreatedAtUtc,
+                x.r.PreparedBy))],
             total, query.Page, query.PageSize));
     }
 }
