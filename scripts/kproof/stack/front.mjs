@@ -18,8 +18,9 @@ function nextAddress() {
 }
 
 function serve(port, keepsGiven) {
+  // As long as the API's own (Kestrel, 130 s): a proof that works for more than Node's 5 s between two requests finds it open.
   http
-    .createServer((req, res) => {
+    .createServer({ keepAliveTimeout: 130_000 }, (req, res) => {
       const headers = { ...req.headers };
       delete headers.connection;
       headers['x-forwarded-for'] = (keepsGiven && req.headers['x-forwarded-for']) || nextAddress();

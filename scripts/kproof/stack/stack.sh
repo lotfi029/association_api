@@ -104,6 +104,8 @@ compose() {
     # shellcheck disable=SC1090
     . "$ENV_FILE"
     STACK_CA="$(node_path "${AMS_EXTRA_CA:-$DIR/no-ca}")"
+    # The builds read files outside the current folder (the web checkout, no-ca); some buildx versions stop to ask about that.
+    export BUILDX_BAKE_ENTITLEMENTS_FS=0
     set +a
     docker compose -p "ams-stack-$NAME" -f "$(node_path "$HERE/compose.yml")" "${profile[@]}" "$@"
   )
