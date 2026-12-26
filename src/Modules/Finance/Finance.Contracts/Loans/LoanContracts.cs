@@ -49,6 +49,17 @@ public sealed record ApproveConcurrentLoanCommand(Guid Id) : ICommand;
 /// <summary>D-R2-5: Draft, AwaitingApproval or PayoutPending → Cancelled (a pending payout document is cancelled too).</summary>
 public sealed record CancelLoanCommand(Guid Id, string Reason) : ICommand;
 
+/// <summary>§3.3 «طلب إعفاء» (association_docs#140): writes off all that remains of the loan at once, dated today, with a
+/// reason and an optional file (D-4). Needs <c>Loans.WriteOff</c> and <c>Loans.Manage</c>. Returns the write-off's id.</summary>
+public sealed record WriteOffLoanCommand(Guid LoanId, string Reason, byte[]? Attachment, string? AttachmentFileName) : ICommand<Guid>;
+
+/// <summary>Takes a write-off back at once, dated today: the loan is what it was before it.</summary>
+public sealed record ReverseLoanWriteOffCommand(Guid LoanId, Guid WriteOffId, string Reason) : ICommand;
+
+public sealed record LoanWriteOffAttachmentFile(string FileName, string ContentType, string FullPath);
+
+public sealed record GetLoanWriteOffAttachmentQuery(Guid LoanId, Guid WriteOffId) : IQuery<LoanWriteOffAttachmentFile>;
+
 /// <summary>§3.1 Payout: an Expense created PendingApproval on a loan-fund account; the loan moves to PayoutPending.</summary>
 public sealed record RequestLoanPayoutCommand(Guid Id, Guid AccountId, DateOnly? Date, string? PaymentMethod, string? Reference)
     : ICommand<LoanDocumentResult>;

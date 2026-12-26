@@ -51,13 +51,22 @@ public sealed record LoanPaymentItem(
 public sealed record LoanContactItem(
     Guid Id, string Reason, string Outcome, DateOnly? FollowUpOn, string? Note, Guid ContactedBy, string ContactedByName, DateTime ContactedAtUtc);
 
+/// <summary>association_docs#140 «إعفاء»: one write-off of the loan. The file is at
+/// <c>GET /loans/{id}/write-offs/{writeOffId}/attachment</c>. <see cref="Reversal"/> is null while it stands.</summary>
+public sealed record LoanWriteOffItem(
+    Guid Id, DateOnly Date, decimal Amount, string Reason, bool HasAttachment, string? AttachmentFileName, Guid WrittenOffBy,
+    string WrittenOffByName, DateTime WrittenOffAtUtc, LoanWriteOffReversalItem? Reversal);
+
+public sealed record LoanWriteOffReversalItem(DateOnly Date, string Reason, Guid ReversedBy, string ReversedByName, DateTime ReversedAtUtc);
+
 /// <summary>SR-5.15 account statement / loan detail: the sheet row, the full schedule, the payments and the contacts.
 /// R2-FIX-1 (I-1, S3): an opening loan carries <see cref="OpeningCollected"/> (Σ its live opening allocations) and
 /// <see cref="OpeningAsOfDate"/>, and the statement's first line <see cref="OpeningLine"/> «محصّل قبل البدء — 3600 حتى
-/// 2026-10-05»; 0 / null / null otherwise. Opening + the approved, not reversed payments = the collected total.</summary>
+/// 2026-10-05»; 0 / null / null otherwise. Opening + the approved, not reversed payments = the collected total.
+/// <see cref="WriteOffs"/>: every write-off of the loan, newest first; empty when there is none.</summary>
 public sealed record LoanDetail(
     LoanListItem Loan, string? PayoutNumber, string? CancelReason, string? Notes, IReadOnlyList<LoanInstallmentItem> Schedule,
-    IReadOnlyList<LoanPaymentItem> Payments, IReadOnlyList<LoanContactItem> Contacts,
+    IReadOnlyList<LoanPaymentItem> Payments, IReadOnlyList<LoanContactItem> Contacts, IReadOnlyList<LoanWriteOffItem> WriteOffs,
     decimal OpeningCollected = 0, DateOnly? OpeningAsOfDate = null, string? OpeningLine = null);
 
 public sealed record GetLoanQuery(Guid Id) : IQuery<LoanDetail>;

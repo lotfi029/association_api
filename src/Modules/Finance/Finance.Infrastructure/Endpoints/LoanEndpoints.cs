@@ -3,13 +3,17 @@ using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Csv;
+using BuildingBlocks.Web.Files;
 using BuildingBlocks.Web.Results;
 using Finance.Contracts;
 using Finance.Contracts.Loans;
 using Finance.Domain.Enums;
+using Finance.Domain.Errors;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Options;
 using SharedKernel;
 
 namespace Finance.Infrastructure.Endpoints;
@@ -47,6 +51,42 @@ internal sealed class LoanEndpoints : IEndpoint
             (await handler.HandleAsync(new RequestLoanPayoutCommand(id, request.AccountId, request.Date, request.Method, request.Reference), ct))
                 .Match(r => Results.Created($"/api/finance/transactions/{r.TransactionId}", r), r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Loans.Manage);
+
+        // ---------------- association_docs#140: «إعفاء» in one step ----------------
+        // It took two permissions before: WriteOff asked, Manage posted. One step needs both, so nobody gains it.
+        loans.MapPost("/{id:guid}/write-off", async (
+                Guid id, [FromForm] string reason, IFormFile? file, IOptions<FileStorageOptions> fileOptions,
+                ICommandHandler<WriteOffLoanCommand, Guid> handler, CancellationToken ct) =>
+            {
+                byte[]? content = null;
+                if (file is not null)
+                {
+                    content = await BoundedStreamReader.ReadAsync(file.OpenReadStream(), fileOptions.Value.MaxUploadBytes, ct);
+                    if (content is null)
+                    {
+                        return Result.Failure(TransactionErrors.AttachmentTooLarge).ToProblem();
+                    }
+                }
+
+                return (await handler.HandleAsync(new WriteOffLoanCommand(id, reason, content, file?.FileName), ct))
+                    .Match(writeOffId => Results.Created($"/api/finance/loans/{id}", new { id = writeOffId }), r => r.ToProblem());
+            })
+            .RequirePermission(FinancePermissions.Loans.WriteOff)
+            .RequirePermission(FinancePermissions.Loans.Manage)
+            .DisableAntiforgery();
+
+        // The reversal keeps exactly who could do it before: an entry writer asked, Manage posted.
+        loans.MapPost("/{id:guid}/write-offs/{writeOffId:guid}/reverse", async (
+                Guid id, Guid writeOffId, ReasonRequest request, ICommandHandler<ReverseLoanWriteOffCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new ReverseLoanWriteOffCommand(id, writeOffId, request.Reason), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Loans.Manage)
+            .RequireAnyPermission(FinancePermissions.Entries.Create, FinancePermissions.Entries.Free);
+
+        loans.MapGet("/{id:guid}/write-offs/{writeOffId:guid}/attachment", async (
+                Guid id, Guid writeOffId, IQueryHandler<GetLoanWriteOffAttachmentQuery, LoanWriteOffAttachmentFile> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetLoanWriteOffAttachmentQuery(id, writeOffId), ct))
+                .Match(f => Results.File(f.FullPath, f.ContentType, f.FileName), r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Loans.View);
 
         // ---------------- R2-FIX-1 (I-1): opening loans «قرض قائم» (Loans.Setup) ----------------
         loans.MapPost("/opening", async (RegisterOpeningLoanCommand command, ICommandHandler<RegisterOpeningLoanCommand, Guid> handler, CancellationToken ct) =>

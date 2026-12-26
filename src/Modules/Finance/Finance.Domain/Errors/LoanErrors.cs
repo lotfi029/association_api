@@ -93,6 +93,13 @@ internal static class LoanErrors
     public static readonly Error WriteOffStale = Error.Conflict(
         "Loan.WriteOffStale", "The remaining balance changed since the write-off was requested; request it again.");
 
+    /// <summary>association_docs#140: no such write-off on this loan.</summary>
+    public static readonly Error WriteOffNotFound = Error.NotFound("Loan.WriteOffNotFound", "The write-off was not found.");
+
+    /// <summary>association_docs#140: a write-off entry from before the one-step write-off still waits on this loan.</summary>
+    public static readonly Error WriteOffDraftWaiting = Error.Conflict(
+        "Loan.WriteOffDraftWaiting", "A write-off entry of this loan is still waiting; post it or cancel it first.");
+
     public static readonly Error NotCollection = Error.Conflict("Loan.NotCollection", "The document is not a loan collection.");
 
     /// <summary>R2-FIX-1 (I-1, B5): an opening loan's opening figures cannot be edited, nor the loan cancelled, once a

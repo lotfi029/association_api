@@ -23,6 +23,10 @@ internal static class EntryErrors
     /// <summary>An entry with settlements cannot be reversed - reverse the settlements first.</summary>
     public static readonly Error HasSettlements = Error.Conflict("Entry.HasSettlements", "The entry has settlements; reverse them first.");
 
+    /// <summary>association_docs#140: a loan's write-off is reversed on the loan, in one step - never by a mirror entry.</summary>
+    public static readonly Error WriteOffOnLoan = Error.Conflict(
+        "Entry.WriteOffOnLoan", "This entry wrote off a loan; reverse the write-off on the loan itself.");
+
     public static readonly Error InvalidPlaces = Error.BadRequest("Entry.InvalidPlaces", "These places cannot be used together for this template.");
 
     /// <summary>R2-FIX-1 (I-3): E4/E6 refuse a user-chosen <c>Assets</c> or <c>Loans</c> place - no register reads them.

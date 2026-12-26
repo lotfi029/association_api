@@ -42,6 +42,8 @@ internal sealed class FinanceDbContext(DbContextOptions<FinanceDbContext> option
     public DbSet<Loan> Loans => Set<Loan>();
     public DbSet<LoanInstallment> LoanInstallments => Set<LoanInstallment>();
     public DbSet<LoanAllocation> LoanAllocations => Set<LoanAllocation>();
+    public DbSet<LoanWriteOff> LoanWriteOffs => Set<LoanWriteOff>();
+    public DbSet<LoanWriteOffReversal> LoanWriteOffReversals => Set<LoanWriteOffReversal>();
     public DbSet<ContactLog> ContactLog => Set<ContactLog>();
     public DbSet<SimpleEntry> SimpleEntries => Set<SimpleEntry>();
     public DbSet<AssetCategory> AssetCategories => Set<AssetCategory>();

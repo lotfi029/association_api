@@ -16,7 +16,7 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226101130_RenameReconciliationDifferenceCategories";
+    public override string LastMigrationId => "20261226145218_LoanWriteOffs";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -1388,6 +1388,93 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("LoanVillages", "fin");
             });
 
+        modelBuilder.Entity("Finance.Domain.Loans.LoanWriteOff", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<decimal>("Amount")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("numeric(18,2)");
+
+                b.Property<string>("AttachmentContentType")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("AttachmentFileName")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)");
+
+                b.Property<string>("AttachmentPath")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date");
+
+                b.Property<Guid>("LoanId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<Guid?>("SourceEntryId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("WrittenOffAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("WrittenOffBy")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("LoanId");
+
+                b.HasIndex(new[] { "SourceEntryId" }, "UX_LoanWriteOffs_SourceEntryId")
+                    .IsUnique()
+                    .HasFilter("\"SourceEntryId\" IS NOT NULL");
+
+                b.ToTable("LoanWriteOffs", "fin", t =>
+                    {
+                        t.HasCheckConstraint("CK_LoanWriteOffs_Amount", "\"Amount\" > 0");
+
+                        t.HasCheckConstraint("CK_LoanWriteOffs_File", "num_nonnulls(\"AttachmentPath\", \"AttachmentFileName\", \"AttachmentContentType\") IN (0, 3)");
+                    });
+            });
+
+        modelBuilder.Entity("Finance.Domain.Loans.LoanWriteOffReversal", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<DateTime>("ReversedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("ReversedBy")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("WriteOffId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex(new[] { "WriteOffId" }, "UX_LoanWriteOffReversals_WriteOffId")
+                    .IsUnique();
+
+                b.ToTable("LoanWriteOffReversals", "fin");
+            });
+
         modelBuilder.Entity("Finance.Domain.Parties.PartyAccount", b =>
             {
                 b.Property<Guid>("Id")
@@ -2565,6 +2652,29 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Finance.Domain.Loans.LoanCenter", null)
                     .WithMany()
                     .HasForeignKey("CenterId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Finance.Domain.Loans.LoanWriteOff", b =>
+            {
+                b.HasOne("Finance.Domain.Loans.Loan", null)
+                    .WithMany()
+                    .HasForeignKey("LoanId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Finance.Domain.Entries.SimpleEntry", null)
+                    .WithMany()
+                    .HasForeignKey("SourceEntryId")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("Finance.Domain.Loans.LoanWriteOffReversal", b =>
+            {
+                b.HasOne("Finance.Domain.Loans.LoanWriteOff", null)
+                    .WithMany()
+                    .HasForeignKey("WriteOffId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });

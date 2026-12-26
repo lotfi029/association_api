@@ -25,8 +25,9 @@ using Suppliers.Contracts;
 namespace Finance.Application.Features.Entries;
 
 // Rev. 2 L5 - simple entries «التسويات البسيطة» (§3.4, SR-6). An entry never writes MoneyLedger: approving it only changes
-// its own status and open amount (and, for a loan's write-off, the loan). Fund scope is 404; there is no approver -
-// «ترحيل» finishes a draft in one step (NOAPP).
+// its own status and open amount. Fund scope is 404; there is no approver - «ترحيل» finishes a draft in one step (NOAPP).
+// A loan is written off on the loan (association_docs#140, LoanWriteOffs.cs); an entry that asked for one before that and still
+// waits is finished or cancelled here.
 
 internal static class EntryInputRules
 {
@@ -146,7 +147,10 @@ internal static class EntryWorkflow
     public static async Task<Result> RecheckAsync(
         FinanceDbContext db, IFundContext fundContext, ICurrentUser user, TimeProvider timeProvider, SimpleEntry entry, CancellationToken ct, bool approving = false)
     {
-        Result date = await EntryRules.DateRuleAsync(db, fundContext, timeProvider, entry.FundId, entry.Date, ct);
+        // A loan's write-off goes by the loan's own dates (LoanLedger.LastMovementAsync, under the loan's lock).
+        Result date = entry.LoanId is null
+            ? await EntryRules.DateRuleAsync(db, fundContext, timeProvider, entry.FundId, entry.Date, ct)
+            : entry.Date > OrganizationCalendar.Today(timeProvider) ? Result.Failure(FinanceErrors.FutureDate) : Result.Success();
         if (date.IsFailure || entry.ReversalOfId is not null || entry.IsSystemGenerated)
         {
             return date;
@@ -167,8 +171,8 @@ internal static class EntryWorkflow
 /// locked together, by id). A loan's write-off is posted by <c>Finance.Loans.Manage</c>; any other entry by its writers.
 /// Then by kind:
 /// <list type="bullet">
-/// <item>a loan's write-off (§3.3): no pending collection, T unchanged since the request (409 <c>Loan.WriteOffStale</c>),
-/// then the loan is WrittenOff;</item>
+/// <item>a loan's write-off (§3.3) asked for before association_docs#140: no pending collection, T unchanged and no movement
+/// dated later (409 <c>Loan.WriteOffStale</c>), then the loan is WrittenOff and gets its record, like one written off on the loan;</item>
 /// <item>an E5 on an OwedToUs entry: the forgiven part leaves the source's open amount;</item>
 /// <item>a mirror: the original becomes Reversed (409 <c>Entry.HasSettlements</c> while it has settlements) and a loan's
 /// write-off or a forgiven source is restored;</item>
@@ -255,7 +259,10 @@ internal sealed class SubmitEntryHandler(FinanceDbContext db, IFundContext fundC
                     return Result.Failure(LoanErrors.InvalidTransition);
                 }
 
-                Result undoWriteOffResult = loan.Loan.UndoWriteOff();
+                Guid writeOffId = await db.LoanWriteOffs.AsNoTracking().ApplyFundScope(db, fundContext)
+                    .Where(w => w.SourceEntryId == original.Id).Select(w => w.Id).FirstOrDefaultAsync(ct);
+                Result undoWriteOffResult = await LoanLedger.ReverseWriteOffAsync(
+                    db, fundContext, loan, writeOffId, entry.Date, entry.Reason ?? entry.Description, approver, now, ct);
                 if (undoWriteOffResult.IsFailure)
                 {
                     return undoWriteOffResult.Error;
@@ -293,12 +300,17 @@ internal sealed class SubmitEntryHandler(FinanceDbContext db, IFundContext fundC
                 return Result.Failure(LoanErrors.HasPendingCollections);
             }
 
-            if (loan.Loan.Status != LoanStatus.Active || loan.Loan.Remaining != entry.Amount)
+            if (loan.Loan.Status != LoanStatus.Active || loan.Loan.Remaining != entry.Amount
+                || entry.Date < await LoanLedger.LastMovementAsync(db, fundContext, loan.Loan, ct))
             {
                 return Result.Failure(LoanErrors.WriteOffStale);
             }
 
-            Result writeOffResult = loan.Loan.WriteOff(entry.Amount);
+            LoanWriteOffFile? file = entry.AttachmentPath is null
+                ? null
+                : new LoanWriteOffFile(entry.AttachmentPath, entry.AttachmentFileName ?? "attachment", entry.AttachmentContentType ?? "application/octet-stream");
+            Result<LoanWriteOff> writeOffResult = LoanLedger.ApplyWriteOff(
+                db, loan, entry.Date, entry.Reason ?? entry.Description, file, approver, now, entry.Id);
             if (writeOffResult.IsFailure)
             {
                 return writeOffResult.Error;
@@ -393,7 +405,13 @@ internal sealed class ReverseEntryHandler(FinanceDbContext db, IFundContext fund
             return Result.Failure<Guid>(EntryErrors.InvalidTransition);
         }
 
-        if (entry.Template is EntryTemplate.Forgive or EntryTemplate.Free && entry.LoanId is null && !currentUser.HasPermission(FinancePermissions.Entries.Free))
+        // association_docs#140: no new write-off entry, mirrors included - the loan's own reversal is one step.
+        if (entry.LoanId is not null)
+        {
+            return Result.Failure<Guid>(EntryErrors.WriteOffOnLoan);
+        }
+
+        if (entry.Template is EntryTemplate.Forgive or EntryTemplate.Free && !currentUser.HasPermission(FinancePermissions.Entries.Free))
         {
             return Result.Failure<Guid>(EntryErrors.NotPermitted);
         }
@@ -661,89 +679,5 @@ internal sealed class GetEntryAttachmentHandler(FinanceDbContext db, IFundContex
             ? Result.Failure<EntryAttachmentFile>(EntryErrors.NotFound)
             : Result.Success(new EntryAttachmentFile(entry.AttachmentFileName ?? "attachment", entry.AttachmentContentType ?? "application/octet-stream",
                 fileStorage.ResolveFullPath(entry.AttachmentPath)));
-    }
-}
-
-// ---------------- §3.3: a loan's write-off ----------------
-
-internal sealed class RequestLoanWriteOffValidator : AbstractValidator<RequestLoanWriteOffCommand>
-{
-    public RequestLoanWriteOffValidator() => RuleFor(c => c.Reason).NotEmpty().WithMessage("سبب الإعفاء مطلوب.").MaximumLength(500);
-}
-
-/// <summary>
-/// Finance.Loans.WriteOff. §3.3: the loan must be Active with something remaining and no pending collection (409
-/// <c>Loan.HasPendingCollections</c>). An E5 entry is created Draft: Loans → «إعفاءات وديون معدومة», amount = T, the
-/// loan fund; «ترحيل» by <c>Loans.Manage</c> posts it (NOAPP). The attachment is optional (D-4).
-/// </summary>
-internal sealed class RequestLoanWriteOffHandler(
-    FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider, IFileStorage fileStorage)
-    : ICommandHandler<RequestLoanWriteOffCommand, Guid>
-{
-    public async Task<Result<Guid>> HandleAsync(RequestLoanWriteOffCommand command, CancellationToken ct = default)
-    {
-        Loan? loan = await db.Loans.AsNoTracking().ApplyFundScope(fundContext).FirstOrDefaultAsync(l => l.Id == command.LoanId, ct);
-        if (loan is null)
-        {
-            return Result.Failure<Guid>(LoanErrors.NotFound);
-        }
-
-        if (loan.Status != LoanStatus.Active || loan.Remaining <= 0)
-        {
-            return Result.Failure<Guid>(LoanErrors.NotActive);
-        }
-
-        if (await LoanLedger.PendingCollectionsAsync(db, fundContext, loan.Id, null, ct) > 0)
-        {
-            return Result.Failure<Guid>(LoanErrors.HasPendingCollections);
-        }
-
-        if (await db.SimpleEntries.ApplyFundScope(fundContext).AnyAsync(e => e.LoanId == loan.Id && (e.Status == EntryStatus.Draft || e.Status == EntryStatus.Pending) && e.ReversalOfId == null, ct))
-        {
-            return Result.Failure<Guid>(EntryErrors.InvalidTransition);
-        }
-
-        DateOnly today = OrganizationCalendar.Today(timeProvider);
-        Result date = await EntryRules.DateRuleAsync(db, fundContext, timeProvider, loan.FundId, today, ct);
-        if (date.IsFailure)
-        {
-            return Result.Failure<Guid>(date.Error);
-        }
-
-        string borrower = await db.Borrowers.Where(b => b.Id == loan.BorrowerId).Select(b => b.FullName + " - " + b.NationalId).FirstAsync(ct);
-        string number = await DocumentNumbering.NextAsync(db, "stl", "STL", ct);
-        var creator = Guid.Parse(currentUser.UserId!);
-        Result<SimpleEntry> entryResult = SimpleEntry.Create(
-            number, EntryTemplate.Forgive, today, loan.Remaining, EntryPlace.Loans, EntryPlace.ExpenseType, null,
-            await EntryRules.WriteOffCategoryAsync(db, ct), null, borrower, loan.FundId, null, null, loan.Id, $"إعفاء من المتبقي على {loan.Number}",
-            command.Reason.Trim(), loan.Number, creator);
-        if (entryResult.IsFailure)
-        {
-            return entryResult.Error;
-        }
-
-        SimpleEntry entry = entryResult.Value!;
-        if (command.Attachment is { Length: > 0 } content)
-        {
-            string extension = Path.GetExtension(command.AttachmentFileName ?? string.Empty).ToLowerInvariant();
-            Result valid = await AttachmentRules.ValidateAsync(db, extension, content, ct);
-            if (valid.IsFailure)
-            {
-                return Result.Failure<Guid>(valid.Error);
-            }
-
-            PendingFileWrite pending = await fileStorage.WriteTempAsync("Finance", "Entry", entry.Id, extension, content, ct);
-            Result setAttachmentResult = entry.SetAttachment(pending.RelativePath, Path.GetFileName(command.AttachmentFileName!), FileSignatures.ContentTypeFor(extension));
-            if (setAttachmentResult.IsFailure)
-            {
-                return setAttachmentResult.Error;
-            }
-
-            fileStorage.Commit(pending);
-        }
-
-        db.SimpleEntries.Add(entry);
-        await db.SaveChangesAsync(ct);
-        return Result.Success(entry.Id);
     }
 }

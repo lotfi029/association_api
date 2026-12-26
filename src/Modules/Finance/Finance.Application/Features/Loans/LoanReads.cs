@@ -127,7 +127,7 @@ internal sealed class GetLoansHandler(FinanceDbContext db, IFundContext fundCont
 }
 
 /// <summary>Finance.Loans.View. SR-5.15: the loan's sheet row, the full schedule with each installment's state, the
-/// payments in collection order with their check, and the contacts.</summary>
+/// payments in collection order with their check, the contacts and the write-offs.</summary>
 internal sealed class GetLoanHandler(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, IEmployeeDirectory employees)
     : IQueryHandler<GetLoanQuery, LoanDetail>
 {
@@ -175,6 +175,7 @@ internal sealed class GetLoanHandler(FinanceDbContext db, IFundContext fundConte
         })];
 
         IReadOnlyList<LoanContactItem> contacts = await LoanContactReads.ListAsync(db, fundContext, employees, query.Id, ct);
+        IReadOnlyList<LoanWriteOffItem> writeOffs = await LoanWriteOffReads.ListAsync(db, fundContext, employees, query.Id, ct);
         string? payoutNumber = r.Loan.PayoutTransactionId is Guid pid
             ? await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext).Where(t => t.Id == pid).Select(t => t.Number).FirstOrDefaultAsync(ct)
             : null;
@@ -182,7 +183,7 @@ internal sealed class GetLoanHandler(FinanceDbContext db, IFundContext fundConte
             ? $"محصّل قبل البدء — {openingCollected.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)} حتى {asOf.ToString("dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture)}"
             : null;
         return Result.Success(new LoanDetail(
-            r.Item, payoutNumber, r.Loan.CancelReason, r.Loan.Notes, schedule, payments, contacts,
+            r.Item, payoutNumber, r.Loan.CancelReason, r.Loan.Notes, schedule, payments, contacts, writeOffs,
             r.Loan.IsOpeningBalance ? openingCollected : 0m, r.Loan.OpeningAsOfDate, openingLine));
     }
 }

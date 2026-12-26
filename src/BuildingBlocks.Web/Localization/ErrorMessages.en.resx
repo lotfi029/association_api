@@ -1084,6 +1084,12 @@
   <data name="Loan.WriteOffStale" xml:space="preserve">
     <value>The remaining balance changed since the write-off was requested; request it again.</value>
   </data>
+  <data name="Loan.WriteOffNotFound" xml:space="preserve">
+    <value>The write-off was not found.</value>
+  </data>
+  <data name="Loan.WriteOffDraftWaiting" xml:space="preserve">
+    <value>A write-off entry of this loan is still waiting; post it or cancel it first.</value>
+  </data>
   <data name="Loan.OpeningLocked" xml:space="preserve">
     <value>The existing loan has collections or a write-off; its opening figures can no longer be changed or the loan cancelled.</value>
   </data>
@@ -1119,6 +1125,9 @@
   </data>
   <data name="Entry.HasSettlements" xml:space="preserve">
     <value>The entry has settlements; reverse them first.</value>
+  </data>
+  <data name="Entry.WriteOffOnLoan" xml:space="preserve">
+    <value>This entry wrote off a loan; reverse the write-off on the loan itself.</value>
   </data>
   <data name="Entry.InvalidPlaces" xml:space="preserve">
     <value>These places cannot be used together for this template.</value>

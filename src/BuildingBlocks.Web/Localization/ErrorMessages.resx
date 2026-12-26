@@ -1096,6 +1096,12 @@
   <data name="Loan.WriteOffStale" xml:space="preserve">
     <value>تغير المتبقي على القرض منذ طلب الإعفاء — أعد الطلب.</value>
   </data>
+  <data name="Loan.WriteOffNotFound" xml:space="preserve">
+    <value>لم يُعثر على الإعفاء.</value>
+  </data>
+  <data name="Loan.WriteOffDraftWaiting" xml:space="preserve">
+    <value>يوجد إعفاء ينتظر لهذا القرض في «التسويات البسيطة» — رحّله أو ألغِه أولًا.</value>
+  </data>
   <data name="Loan.OpeningLocked" xml:space="preserve">
     <value>على القرض القائم تحصيلات أو إعفاء — لم يعد ممكنًا تعديل أرقامه الافتتاحية أو إلغاؤه.</value>
   </data>
@@ -1131,6 +1137,9 @@
   </data>
   <data name="Entry.HasSettlements" xml:space="preserve">
     <value>على التسوية سدادات قائمة — اعكسها أولًا.</value>
+  </data>
+  <data name="Entry.WriteOffOnLoan" xml:space="preserve">
+    <value>هذه التسوية إعفاء قرض — يُعكس الإعفاء من القرض نفسه.</value>
   </data>
   <data name="Entry.InvalidPlaces" xml:space="preserve">
     <value>لا يمكن استخدام هاتين الخانتين معًا في هذا النوع من التسويات.</value>

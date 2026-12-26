@@ -1,5 +1,6 @@
 using BuildingBlocks;
 using Finance.Domain.Contacts;
+using Finance.Domain.Entries;
 using Finance.Domain.Funds;
 using Finance.Domain.Loans;
 using Finance.Domain.Transactions;
@@ -175,6 +176,44 @@ internal sealed class LoanAllocationConfiguration : IEntityTypeConfiguration<Loa
         builder.HasOne<LoanInstallment>().WithMany().HasForeignKey(a => a.InstallmentId).OnDelete(DeleteBehavior.Restrict);
         builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(a => a.ReversedByTransactionId).OnDelete(DeleteBehavior.Restrict);
         builder.Property<uint>("xmin").IsRowVersion();
+    }
+}
+
+/// <summary>Insert-only, like the contact log. The migration also adds the trigger that keeps at most one live write-off for a
+/// loan: "live" is "has no reversal row", which a unique index can't say.</summary>
+internal sealed class LoanWriteOffConfiguration : IEntityTypeConfiguration<LoanWriteOff>
+{
+    public void Configure(EntityTypeBuilder<LoanWriteOff> builder)
+    {
+        builder.ToTable("LoanWriteOffs", t =>
+        {
+            t.HasCheckConstraint("CK_LoanWriteOffs_Amount", "\"Amount\" > 0");
+            t.HasCheckConstraint("CK_LoanWriteOffs_File", "num_nonnulls(\"AttachmentPath\", \"AttachmentFileName\", \"AttachmentContentType\") IN (0, 3)");
+        });
+        builder.HasKey(w => w.Id);
+        builder.Property(w => w.Id).ValueGeneratedNever();
+        builder.Property(w => w.Amount).HasPrecision(18, 2);
+        builder.Property(w => w.Reason).HasMaxLength(500).IsRequired();
+        builder.Property(w => w.AttachmentPath).HasMaxLength(500);
+        builder.Property(w => w.AttachmentFileName).HasMaxLength(255);
+        builder.Property(w => w.AttachmentContentType).HasMaxLength(100);
+        builder.HasOne<Loan>().WithMany().HasForeignKey(w => w.LoanId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasOne<SimpleEntry>().WithMany().HasForeignKey(w => w.SourceEntryId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(w => w.LoanId);
+        builder.HasIndex(w => w.SourceEntryId, "UX_LoanWriteOffs_SourceEntryId").IsUnique().HasFilter("\"SourceEntryId\" IS NOT NULL");
+    }
+}
+
+internal sealed class LoanWriteOffReversalConfiguration : IEntityTypeConfiguration<LoanWriteOffReversal>
+{
+    public void Configure(EntityTypeBuilder<LoanWriteOffReversal> builder)
+    {
+        builder.ToTable("LoanWriteOffReversals");
+        builder.HasKey(r => r.Id);
+        builder.Property(r => r.Id).ValueGeneratedNever();
+        builder.Property(r => r.Reason).HasMaxLength(500).IsRequired();
+        builder.HasOne<LoanWriteOff>().WithMany().HasForeignKey(r => r.WriteOffId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(r => r.WriteOffId, "UX_LoanWriteOffReversals_WriteOffId").IsUnique();
     }
 }
 

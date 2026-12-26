@@ -46,6 +46,7 @@ const EMPLOYEE_NAME_AR = {
   fama6view: 'عارض الكفالات',
   op80forced: 'مطالب بتغيير كلمة المرور',
   op120first: 'صاحب المسودات الأول', op120second: 'صاحب المسودات الثاني', op120scoped: 'محاسب صندوق المسودات',
+  lwo1ask: 'طالب الإعفاء',
 };
 
 /** A fresh employee; `departmentId` defaults to any active department. Returns { id, userName, email }. */
