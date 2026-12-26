@@ -293,7 +293,7 @@ async function sorting(s, admin, { w, newLine, day }) {
   const pageOf = (rows) => Math.min(200, Math.max(2, Math.ceil(rows.length / 3)));
   const both = (key) => [key, `-${key}`];
 
-  /** Filled by KRP.11: what the rows do not say themselves - the instants, and the order of the columns that SQL sorts by. */
+  /** Filled by KRP.11: what the rows do not say themselves - the instants, and the order of the numbers that SQL sorts by. */
   const from = {};
 
   await s.proof('KRP.11', 'sort data: lines, transfers, waste, write-offs, returns and extras whose values differ, tie and are missing', async () => {
@@ -340,8 +340,10 @@ async function sorting(s, admin, { w, newLine, day }) {
     const c = await approved(m.lentilSoup.id, 12, 0);
     await extra(c, i.rice, 1, 'OutsideRecipe', 'Packaging', 'KitchenOverhead');
     const batchC = await produce(c, 12, 0);
-    const batchD = await produce(await approved(ten, 8, 2), 8, 2);
-    await produce(await approved(nine, 6, 0), 6, 0);
+    const d = await approved(ten, 8, 2), e = await approved(nine, 6, 0);
+    await extra(d, i.lentils, 1, 'OutsideRecipe', 'Packaging', 'KitchenOverhead');
+    await extra(e, i.rice, 1, 'OutsideRecipe', 'Packaging', 'KitchenOverhead');
+    const batchD = await produce(d, 8, 2), batchE = await produce(e, 6, 0);
     await newLine(5, { mealId: m.riceChicken.id, warehouseId: stocked, plannedDate: addDays(2) }); // a draft: no estimate, no run
     const open = await approved(m.lentilSoup.id, 9, 1);
     sql1(`update kit."ProductionLines" set "EstReadyDate" = "PlannedDate" + 1 where "Id"='${open}' returning 1`);
@@ -351,7 +353,7 @@ async function sorting(s, admin, { w, newLine, day }) {
     await api('POST', `/api/kitchen/extras/${await extra(open, i.chicken, 1, 'OutsideRecipe', 'Packaging', 'Production')}/cancel`, admin, { reason: 'KPROOF KRP' });
     await extra(await approved(m.riceChicken.id, 4, 3, w.empty), i.rice, 3, 'RecipeIncrease', 'Other', 'Production'); // an empty warehouse: no rate, so no value
 
-    for (const [batch, quantity, reason] of [[batchA, 2, 'Expired'], [batchB, 3, 'Spoiled'], [batchC, 1, 'Leftover'], [batchA, 1, 'Other'], [batchD, 2, 'Spoiled']]) {
+    for (const [batch, quantity, reason] of [[batchA, 2, 'Expired'], [batchB, 3, 'Spoiled'], [batchC, 1, 'Leftover'], [batchA, 1, 'Other'], [batchE, 1, 'Leftover'], [batchD, 2, 'Spoiled']]) {
       await api('POST', '/api/kitchen/meal-waste', admin, { mealBatchId: batch, quantity, reason, notes: 'KPROOF KRP' });
     }
 
@@ -393,12 +395,11 @@ async function sorting(s, admin, { w, newLine, day }) {
     await writeOff(short, 'Damaged', 'confirm', [[i.rice, 0.5]]);
 
     const at = (table, column) => map(`select json_object_agg("Id", (extract(epoch from "${column}") * 1000000)::bigint) from kit."${table}"`);
-    const rank = (table, key, column) => map(`select json_object_agg(k, n) from (select "${key}" k, dense_rank() over (order by "${column}") n from kit."${table}" where "${column}" is not null) x`);
+    const rank = (table, column) => map(`select json_object_agg(k, n) from (select "${column}" k, dense_rank() over (order by "${column}") n from kit."${table}" where "${column}" is not null) x`);
     const sent = 'select "TransferDocumentId" from kit."MaterialRequests"';
     Object.assign(from, {
       wasteAt: at('MealWaste', 'CreatedAtUtc'), writeOffAt: at('MaterialWriteOffs', 'CreatedAtUtc'), returnAt: at('KitchenReturns', 'CreatedAtUtc'), extraAt: at('ProductionExtras', 'RequestedAtUtc'),
-      meal: rank('Meals', 'Id', 'NameAr'), line: rank('ProductionLines', 'Number', 'Number'), batch: rank('MealBatches', 'Number', 'Number'),
-      returnDoc: rank('KitchenReturns', 'TransferDocumentNumber', 'TransferDocumentNumber'),
+      line: rank('ProductionLines', 'Number'), batch: rank('MealBatches', 'Number'), returnDoc: rank('KitchenReturns', 'TransferDocumentNumber'),
       planned: map('select json_object_agg("Id", "PlannedDate") from kit."ProductionLines"'),
       transfer: map(`select json_object_agg("Id", n) from (select "Id", row_number() over (order by "SubmittedAtUtc" desc nulls last, "Number" collate "C") n from inv."StockDocuments" where "Id" in (${sent})) x`),
       transferLine: map(`select json_object_agg("DocumentId" || '/' || "ItemId", "LineNo") from inv."StockDocumentItems" where "DocumentId" in (${sent})`),
@@ -460,7 +461,7 @@ async function sorting(s, admin, { w, newLine, day }) {
     {
       name: 'meal-waste', query: now, id: (r) => r.wasteId, before: newest(from.wasteAt, 'wasteId'), gaps: [],
       keys: {
-        meal: (r) => from.meal[r.mealId], date: (r) => from.wasteAt[r.wasteId], batch: (r) => from.batch[r.batchNumber], line: (r) => from.line[r.lineNumber], qty: (r) => r.quantity,
+        meal: (r) => r.mealNameAr, date: (r) => from.wasteAt[r.wasteId], batch: (r) => from.batch[r.batchNumber], line: (r) => from.line[r.lineNumber], qty: (r) => r.quantity,
         reason: (r) => word('waste', r.reason),
       },
       money: { value: 'value' },
@@ -494,7 +495,7 @@ async function sorting(s, admin, { w, newLine, day }) {
     {
       name: 'extras', query: now, id: (r) => r.extraId, before: newest(from.extraAt, 'extraId'), gaps: ['value'],
       keys: {
-        item: (r) => r.itemNameAr, date: (r) => from.extraAt[r.extraId], line: (r) => from.line[r.lineNumber], meal: (r) => from.meal[r.mealId], kind: (r) => word('kind', r.kind),
+        item: (r) => r.itemNameAr, date: (r) => from.extraAt[r.extraId], line: (r) => from.line[r.lineNumber], meal: (r) => r.mealNameAr, kind: (r) => word('kind', r.kind),
         qty: (r) => r.quantity, reason: (r) => word('extra', r.reason), charge: (r) => word('charge', r.charge), status: (r) => word('extraStatus', r.status),
       },
       money: { value: 'estimatedValue' },
@@ -519,6 +520,13 @@ async function sorting(s, admin, { w, newLine, day }) {
         if (r.gaps.includes(key)) ok(values.some(missing) && !values.every(missing), `${r.name} ${key}: needs rows with and without a value`);
         await Promise.all(both(key).map(async (sort) =>
           same((await readAll(r.path, sort, size)).map(r.id), sorted(all, valueOf, sort !== key).map(r.id), `${r.name} sort=${sort}`)));
+      }
+      // These two are ordered in SQL, by the place of the meal's name: «فول 9» before «فول 10».
+      if (['meal-waste', 'extras'].includes(r.name)) {
+        const beans = [9, 10].map((n) => `KPROOF فول ${n} ${t}`);
+        for (const [sort, expected] of [['meal', beans], ['-meal', [...beans].reverse()]]) {
+          same((await readAll(r.path, sort, size)).map((x) => x.mealNameAr).filter((x) => beans.includes(x)), expected, `${r.name} sort=${sort}: 9 and 10`);
+        }
       }
       log(`  ${r.name}: ${all.length} rows, pages of ${size}, ${Object.keys(r.keys).length} keys both ways`);
     }

@@ -304,7 +304,6 @@ export default async function fin8(f) {
     }
   });
 
-  const names = (table) => JSON.parse(sql1(`select json_object_agg("NameAr", n) from (select "NameAr", row_number() over (order by "NameAr") n from (select distinct "NameAr" from fin."${table}") d) x`));
   const yes = (v) => (v ? 'نعم' : '—');
   const at = (iso) => (iso ? instant(iso) : null);
   const typeAr = { Income: 'إيراد', Expense: 'مصروف', Transfer: 'تحويل', Adjustment: 'تسوية', Reversal: 'عكس' };
@@ -312,11 +311,9 @@ export default async function fin8(f) {
   const registerKeys = ['name', 'status', 'date', 'amount', 'fund', 'account', 'category', 'system', 'review', 'created', 'submitted', 'approved', 'rejected', 'cancelled'];
 
   await s.proof(12, 'Register: no sort = date then number, newest first; every column title both ways over several pages: no row lost or repeated, a missing value last, equal rows in the default order', async () => {
-    // a name is ordered in SQL, by its column's own collation
-    const [funds, accounts, categories] = ['Funds', 'FinancialAccounts', 'TransactionCategories'].map(names);
     const valueOf = {
       name: (r) => typeAr[r.type], status: (r) => statusAr[r.status], date: (r) => r.date, amount: (r) => r.amount,
-      fund: (r) => funds[r.fundNameAr], account: (r) => accounts[r.accountNameAr], category: (r) => categories[r.categoryNameAr],
+      fund: (r) => r.fundNameAr, account: (r) => r.accountNameAr, category: (r) => r.categoryNameAr,
       system: (r) => yes(r.isSystemGenerated), review: (r) => yes(r.needsReview), created: (r) => at(r.createdAtUtc),
       submitted: (r) => at(r.submittedAtUtc), approved: (r) => at(r.approvedAtUtc), rejected: (r) => at(r.rejectedAtUtc), cancelled: (r) => at(r.cancelledAtUtc),
     };
@@ -337,6 +334,10 @@ export default async function fin8(f) {
       same(ids(down), ids(sorted(all, valueOf[key], true)), `sort=-${key}`);
     }
     for (const key of ['amount', 'date', 'fund']) ok(new Set(all.map(valueOf[key])).size < all.length, `${key}: two equal values prove the tie`);
+    // the two boxes of the sort data: the name that ends in 9 before the one that ends in 10
+    const boxes = async (sort) => [...new Set((await readAll(registerAt, sort, size)).map((r) => / خزينة ترتيب (\d+) /.exec(r.accountNameAr)?.[1]).filter(Boolean))].join();
+    eq(await boxes('account'), '9,10', 'sort=account: 9 before 10');
+    eq(await boxes('-account'), '10,9', 'sort=-account: 10 before 9');
     log(`  ${all.length} documents, pages of ${size}, ${registerKeys.length} keys both ways`);
   });
 

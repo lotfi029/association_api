@@ -140,9 +140,13 @@ internal sealed class GetRegisterHandler(FinanceDbContext db, IFundContext fundC
             "status" => docs.OrderByWord<FinancialTransaction, TransactionStatus>(t => t.Status, Word, down),
             "date" => docs.OrderBySort(t => t.Date, down),
             "amount" => docs.OrderBySort(t => t.Amount, down),
-            "fund" => docs.OrderBySort(t => db.Funds.Where(f => f.Id == t.FundId).Select(f => f.NameAr).FirstOrDefault(), down),
-            "account" => docs.OrderBySort(t => db.FinancialAccounts.Where(a => a.Id == (t.AccountId ?? t.FromAccountId)).Select(a => a.NameAr).FirstOrDefault(), down),
-            "category" => docs.OrderBySort(t => db.TransactionCategories.Where(c => c.Id == t.CategoryId).Select(c => c.NameAr).FirstOrDefault(), down),
+            "fund" => await docs.OrderByNameAsync(
+                t => t.FundId, db.Funds.Where(f => docs.Select(t => t.FundId).Contains(f.Id)).Select(f => new SortName(f.Id, f.NameAr)), down, ct),
+            "account" => await docs.OrderByNameAsync(
+                t => t.AccountId ?? t.FromAccountId,
+                db.FinancialAccounts.Where(a => docs.Select(t => t.AccountId ?? t.FromAccountId).Contains(a.Id)).Select(a => new SortName(a.Id, a.NameAr)), down, ct),
+            "category" => await docs.OrderByNameAsync(
+                t => t.CategoryId, db.TransactionCategories.Where(c => docs.Select(t => t.CategoryId).Contains(c.Id)).Select(c => new SortName(c.Id, c.NameAr)), down, ct),
             // «نعم» or «—»: the one value comes first and the missing one last, in both directions.
             "system" => docs.OrderByDescending(t => t.IsSystemGenerated),
             "review" => docs.OrderByDescending(t => t.NeedsReview),
