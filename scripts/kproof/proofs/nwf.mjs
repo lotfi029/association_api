@@ -1569,9 +1569,9 @@ export default async function nwf(f) {
     }
     // Each command is logged as "[hh:mm:ss INF] Executed DbCommand (..ms)" followed by its SQL; the outbox poller's
     // commands are left out (background, not the request). A test stack (scripts/kproof/stack) has no such Serilog line, only
-    // the console provider's "info: <category>[id]" and the command below it; where both are written, only Serilog's count.
+    // the console provider's "<time>info: <category>[id]" and the command below it; where both are written, only Serilog's count.
     const SERILOG = { command: /\[\d\d:\d\d:\d\d INF\] Executed DbCommand \(/, next: /\[\d\d:\d\d:\d\d / };
-    const CONSOLE = { command: /^info: Microsoft\.EntityFrameworkCore\.Database\.Command\[\d+\]\r?\n\s+Executed DbCommand \(/m, next: /^[a-z]{4}: /m };
+    const CONSOLE = { command: /^(?:[\dT:.-]+Z)?info: Microsoft\.EntityFrameworkCore\.Database\.Command\[\d+\]\r?\n\s+Executed DbCommand \(/m, next: /^(?:[\dT:.-]+Z)?[a-z]{4}: /m };
     const statements = async (path) => {
       let best = Infinity;
       for (let i = 0; i < 3; i++) {
