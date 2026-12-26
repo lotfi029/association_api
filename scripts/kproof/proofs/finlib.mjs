@@ -16,7 +16,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, DB, fail, log, MODE, REPO, request, sql1, today, userToken, waitFor } from './lib.mjs';
+import { api, DB, fail, log, MODE, REPO, request, sql1, today, userToken, waitFor, PG_CONTAINER } from './lib.mjs';
 
 /** Calls the API and fails unless it answers `status` with the error code `code` (ProblemDetails `title`). Returns the body. */
 export async function expectError(method, path, token, body, status, code) {
@@ -96,7 +96,7 @@ export const txn = (token, id) => api('GET', `/api/finance/transactions/${id}`, 
 export const balanceOf = (accountId) => Number(sql1(`select "Balance" from fin."FinancialAccounts" where "Id" = '${accountId}'`));
 export const ledgerRows = (transactionId) => Number(sql1(`select count(*) from fin."MoneyLedger" where "TransactionId" = '${transactionId}'`));
 
-/** Sets a fin.Settings value as the admin (borrowed Settings.Update). */
+/** Sets a fin.Settings value as the admin (Finance.Settings.Manage). */
 export const setSetting = (admin, key, value) => api('PUT', `/api/finance/settings/${key}`, admin, { value }, [204]);
 
 /** Two requests at the same time; returns both { status, data } (never throws on a non-2xx). */
@@ -120,7 +120,7 @@ const def = (userName) => USERS.users.find((u) => u.userName === userName) ?? fa
 export function sqlScript(text) {
   const args = ['-U', 'postgres', '-d', DB, '-At', '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'];
   const out = MODE === 'LOCAL'
-    ? execFileSync('docker', ['exec', '-i', 'ams-modular-postgres', 'psql', ...args], { encoding: 'utf8', input: text })
+    ? execFileSync('docker', ['exec', '-i', PG_CONTAINER, 'psql', ...args], { encoding: 'utf8', input: text })
     : execFileSync('psql', ['-h', 'localhost', '-p', '5544', ...args], { encoding: 'utf8', input: text, env: process.env });
   return out.trim();
 }

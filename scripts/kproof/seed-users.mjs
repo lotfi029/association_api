@@ -20,8 +20,8 @@ run(async () => {
   const roles = await call('GET', '/api/roles', { token: admin });
 
   for (const user of cfg.users) {
-    const role = roles.find((r) => r.name === user.role);
-    if (!role) fail(`role ${user.role} not found`);
+    // RR: the older proofs use kproof.inventorymanager for the beneficiary and sponsorship work too, as its holders got on release.
+    const wanted = [user.role, ...(user.alsoRoles ?? [])].map((name) => roles.find((r) => r.name === name) ?? fail(`role ${name} not found`));
 
     let employee = await findEmployee(admin, user);
     if (employee) {
@@ -46,11 +46,13 @@ run(async () => {
     await ensureUserLogin(admin, employee.id, user.userName, { grant: !employee.hasSystemAccess });
 
     const held = await call('GET', `/api/employees/${employee.id}/roles`, { token: admin });
-    if (held.some((r) => r.id === role.id)) {
-      log(`exists  role ${user.role} on ${user.userName}`);
-    } else {
-      await call('POST', `/api/employees/${employee.id}/roles/${role.id}`, { token: admin });
-      log(`granted role ${user.role} to ${user.userName}`);
+    for (const role of wanted) {
+      if (held.some((r) => r.id === role.id)) {
+        log(`exists  role ${role.name} on ${user.userName}`);
+      } else {
+        await call('POST', `/api/employees/${employee.id}/roles/${role.id}`, { token: admin });
+        log(`granted role ${role.name} to ${user.userName}`);
+      }
     }
   }
 

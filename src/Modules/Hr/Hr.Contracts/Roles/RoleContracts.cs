@@ -2,7 +2,10 @@ using BuildingBlocks.Messaging;
 
 namespace Hr.Contracts.Roles;
 
-public sealed record RoleSummary(Guid Id, string Name, string? NameAr, string? Description, bool IsSystemRole);
+/// <summary>RR: <paramref name="IsDefault"/> - one of the 15 default roles. <paramref name="Area"/> (a <see cref="RoleAreas"/>
+/// value) and <paramref name="MatchesDefault"/> (it still holds exactly its default permissions) are null for any other role.</summary>
+public sealed record RoleSummary(
+    Guid Id, string Name, string? NameAr, string? Description, bool IsSystemRole, string? Area, bool IsDefault, bool? MatchesDefault);
 
 public sealed record RoleDetail(
     Guid Id,
@@ -10,7 +13,10 @@ public sealed record RoleDetail(
     string? NameAr,
     string? Description,
     bool IsSystemRole,
-    IReadOnlyList<string> Permissions);
+    IReadOnlyList<string> Permissions,
+    string? Area,
+    bool IsDefault,
+    bool? MatchesDefault);
 
 /// <summary>Employment status is spelled out as a string, not the domain enum - <c>Hr.Domain</c>
 /// is internal and this contract is public.</summary>
@@ -43,6 +49,9 @@ public sealed record UpdateRoleCommand(Guid RoleId, string Name, string? NameAr,
 public sealed record DeleteRoleCommand(Guid RoleId) : ICommand;
 
 public sealed record SetRolePermissionsCommand(Guid RoleId, IReadOnlyList<string> Permissions) : ICommand;
+
+/// <summary>RR: puts a default role's permissions back to its definition. 404 for a role that is not a default one.</summary>
+public sealed record RestoreRoleDefaultsCommand(Guid RoleId) : ICommand;
 
 public sealed record AssignRoleCommand(Guid EmployeeId, Guid RoleId) : ICommand;
 

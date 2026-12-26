@@ -108,7 +108,7 @@
 // 07's "reopen refused on a duplicate open line" is not a step: D29 removed expense uniqueness, so there is nothing to refuse.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { api, DB, eq, fail, familyBody, familyHead, freshNationalId, log, MODE, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
+import { api, DB, eq, fail, familyBody, familyHead, freshNationalId, log, MODE, ok, sql, sql1, suite, userToken, waitFor, PG_CONTAINER } from './lib.mjs';
 import { assertBalanced, balanceOf, categoryId, createAccount, expectError, financeFixture, FUND, grantPermission, reverse, sqlScript, submit, txn } from './finlib.mjs';
 import { assertParty } from './pty.mjs';
 import { attempt, newUser, refreshTokens } from './rvlib.mjs';
@@ -644,7 +644,7 @@ export default async function nwf(f) {
       end $w$; commit;`;
     const args = ['-U', 'postgres', '-d', DB, '-v', 'ON_ERROR_STOP=1', '-Atc', q];
     const holder = MODE === 'LOCAL'
-      ? spawn('docker', ['exec', 'ams-modular-postgres', 'psql', ...args])
+      ? spawn('docker', ['exec', PG_CONTAINER, 'psql', ...args])
       : spawn('psql', ['-h', 'localhost', '-p', '5544', ...args], { env: process.env });
     const done = new Promise((resolve) => holder.on('exit', resolve));
     await waitFor(() => sql1(`${waiters(key)} and granted`) !== '0', 'the holder has the family key', 20000);

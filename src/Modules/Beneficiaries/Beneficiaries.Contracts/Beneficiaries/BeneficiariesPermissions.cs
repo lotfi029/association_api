@@ -68,6 +68,14 @@ public static class BeneficiariesPermissions
         public const string Settings = "Beneficiaries.Sponsorships.Settings";
     }
 
+    /// <summary>RR (RR-D2): the beneficiary lists under «إعدادات الوحدة» - address, case types, priorities, member and income
+    /// lists, the needs tree, document types. Split from the app-wide <c>Settings.View</c>/<c>Settings.Update</c>, so whoever
+    /// manages the lists can't change the letterhead or the password policy.</summary>
+    public static class Settings
+    {
+        public const string Manage = "Beneficiaries.Settings.Manage";
+    }
+
     public static class SponsorPayments
     {
         public const string Record = "Beneficiaries.SponsorPayments.Record";
