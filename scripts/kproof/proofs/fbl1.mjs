@@ -312,7 +312,7 @@ export default async function fbl1(f) {
     }
     // As nwf 65: Serilog's line where it is written, else the console provider's (a test stack); the outbox poller is left out.
     const SERILOG = { command: /\[\d\d:\d\d:\d\d INF\] Executed DbCommand \(/, next: /\[\d\d:\d\d:\d\d / };
-    const CONSOLE = { command: /^info: Microsoft\.EntityFrameworkCore\.Database\.Command\[\d+\]\r?\n\s+Executed DbCommand \(/m, next: /^[a-z]{4}: /m };
+    const CONSOLE = { command: /^(?:[\dT:.-]+Z)?info: Microsoft\.EntityFrameworkCore\.Database\.Command\[\d+\]\r?\n\s+Executed DbCommand \(/m, next: /^(?:[\dT:.-]+Z)?[a-z]{4}: /m };
     const statements = async (route) => {
       let best = Infinity;
       for (let i = 0; i < 3; i += 1) {
