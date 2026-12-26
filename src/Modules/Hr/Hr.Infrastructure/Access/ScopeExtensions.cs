@@ -30,10 +30,14 @@ namespace Hr.Infrastructure.Access;
 /// </summary>
 internal static class ScopeExtensions
 {
+    /// <summary>The first branch of <see cref="ApplyScope"/>: the caller sees everyone.</summary>
+    public static bool IsOrgWide(ICurrentUser currentUser, IEmployeeContext employeeContext, string viewAllPermission) =>
+        currentUser.HasPermission(viewAllPermission) && !employeeContext.IsScopeLimitedFor(viewAllPermission);
+
     public static IQueryable<Employee> ApplyScope(
         this IQueryable<Employee> query, ICurrentUser currentUser, IEmployeeContext employeeContext, string viewAllPermission)
     {
-        if (currentUser.HasPermission(viewAllPermission) && !employeeContext.IsScopeLimitedFor(viewAllPermission))
+        if (IsOrgWide(currentUser, employeeContext, viewAllPermission))
         {
             return query;
         }

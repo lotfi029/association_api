@@ -2,13 +2,17 @@ using BuildingBlocks.Messaging;
 
 namespace Hr.Contracts.Employees;
 
+/// <summary><paramref name="RoleNamesAr"/> - the Arabic names of the roles the person holds, in name order; empty when they
+/// hold none, null when the caller may not read a person's roles (neither <c>HR.Employees.AssignRoles</c> nor
+/// <c>Identity.Roles.View</c>).</summary>
 public sealed record EmployeeListItem(
     Guid Id,
     string EmployeeNumber,
     string FullNameAr,
     string DepartmentNameAr,
     string EmploymentStatus,
-    bool HasSystemAccess);
+    bool HasSystemAccess,
+    IReadOnlyList<string>? RoleNamesAr);
 
 public sealed record EmployeeListPage(IReadOnlyList<EmployeeListItem> Items, int TotalCount);
 
