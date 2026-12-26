@@ -20,8 +20,8 @@ namespace Finance.Infrastructure.Endpoints;
 
 /// <summary>Rev. 2 L3+: the loan lifecycle under <c>/api/finance/loans</c>. Register, edit, cancel and the payout request
 /// need <c>Finance.Loans.Manage</c>; «تفعيل» Manage or Setup; the opening loans (R2-FIX-1) <c>Finance.Loans.Setup</c>.
-/// Approvals were removed (2026-12-10): the payout and a collection post at once; <c>/approve</c> and the pending reads
-/// answer 410. Fund scope (404) and the loan's state (409) are the handlers' job.</summary>
+/// Approvals were removed (2026-12-10): the payout (unless asked for as a Draft, association_docs#154) and a collection post
+/// at once; <c>/approve</c> and the pending reads answer 410. Fund scope (404) and the loan's state (409) are the handlers' job.</summary>
 internal sealed class LoanEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
@@ -48,7 +48,13 @@ internal sealed class LoanEndpoints : IEndpoint
             .RequirePermission(FinancePermissions.Loans.Manage);
 
         loans.MapPost("/{id:guid}/payout", async (Guid id, PayoutRequest request, ICommandHandler<RequestLoanPayoutCommand, LoanDocumentResult> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new RequestLoanPayoutCommand(id, request.AccountId, request.Date, request.Method, request.Reference), ct))
+            (await handler.HandleAsync(new RequestLoanPayoutCommand(id, request.AccountId, request.Date, request.Method, request.Reference, request.AsDraft), ct))
+                .Match(r => Results.Created($"/api/finance/transactions/{r.TransactionId}", r), r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Loans.Manage);
+
+        // association_docs#154: posts the payout that waits as a Draft - for who may pay out, not only a Transactions.Submit holder.
+        loans.MapPost("/{id:guid}/payout/post", async (Guid id, ICommandHandler<PostLoanPayoutCommand, LoanDocumentResult> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new PostLoanPayoutCommand(id), ct))
                 .Match(r => Results.Created($"/api/finance/transactions/{r.TransactionId}", r), r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Loans.Manage);
 
@@ -181,7 +187,7 @@ internal sealed class LoanEndpoints : IEndpoint
         Guid ProjectId, DateOnly RegistrationDate, DateOnly? ExecutionDateOverride, GuarantorInput? Guarantor, string? Notes,
         decimal CollectedToDate, DateOnly AsOfDate);
 
-    private sealed record PayoutRequest(Guid AccountId, DateOnly? Date, string? Method, string? Reference);
+    private sealed record PayoutRequest(Guid AccountId, DateOnly? Date, string? Method, string? Reference, bool AsDraft = false);
 }
 
 /// <summary>The loan sheet as CSV (SR-5.8): every column, Arabic headers, enum values through <see cref="FinanceEnumLabels"/>,

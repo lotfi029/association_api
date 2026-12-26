@@ -63,11 +63,14 @@ public sealed record LoanWriteOffReversalItem(DateOnly Date, string Reason, Guid
 /// R2-FIX-1 (I-1, S3): an opening loan carries <see cref="OpeningCollected"/> (Σ its live opening allocations) and
 /// <see cref="OpeningAsOfDate"/>, and the statement's first line <see cref="OpeningLine"/> «محصّل قبل البدء — 3600 حتى
 /// 2026-10-05»; 0 / null / null otherwise. Opening + the approved, not reversed payments = the collected total.
-/// <see cref="WriteOffs"/>: every write-off of the loan, newest first; empty when there is none.</summary>
+/// <see cref="WriteOffs"/>: every write-off of the loan, newest first; empty when there is none.
+/// association_docs#154: <see cref="PayoutNumber"/>, <see cref="PayoutAccountId"/>, <see cref="PayoutAccountNameAr"/> and
+/// <see cref="PayoutDate"/> are the payout document's, waiting (the loan is PayoutPending) or posted; null when there is none.</summary>
 public sealed record LoanDetail(
     LoanListItem Loan, string? PayoutNumber, string? CancelReason, string? Notes, IReadOnlyList<LoanInstallmentItem> Schedule,
     IReadOnlyList<LoanPaymentItem> Payments, IReadOnlyList<LoanContactItem> Contacts, IReadOnlyList<LoanWriteOffItem> WriteOffs,
-    decimal OpeningCollected = 0, DateOnly? OpeningAsOfDate = null, string? OpeningLine = null);
+    decimal OpeningCollected = 0, DateOnly? OpeningAsOfDate = null, string? OpeningLine = null,
+    Guid? PayoutAccountId = null, string? PayoutAccountNameAr = null, DateOnly? PayoutDate = null);
 
 public sealed record GetLoanQuery(Guid Id) : IQuery<LoanDetail>;
 
