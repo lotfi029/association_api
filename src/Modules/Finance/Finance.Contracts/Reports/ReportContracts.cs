@@ -24,7 +24,8 @@ public sealed record AccountMovement(
 
 public sealed record GetFundStatementQuery(Guid FundId, DateOnly From, DateOnly To) : IQuery<FundStatement>;
 
-/// <summary>One ledger row with its running balance. The last row's <c>Running</c> = the statement's closing = Σ ledger ≤ To.</summary>
+/// <summary>One ledger row with the balance after it, the same in either order. The newest row's <c>Running</c> = the
+/// statement's closing = Σ ledger ≤ To.</summary>
 public sealed record AccountStatementRow(
     Guid LedgerEntryId, DateOnly Date, string EntryType, decimal Amount, decimal Running, Guid? TransactionId, string? Number,
     string? TransactionType, string? CategoryNameAr, string? CounterpartyAr, string? Reference);
@@ -33,7 +34,9 @@ public sealed record AccountStatement(
     Guid AccountId, string Number, string NameAr, string Type, Guid FundId, DateOnly From, DateOnly To, decimal Opening, decimal Closing,
     IReadOnlyList<AccountStatementRow> Rows, int TotalCount, int Page, int PageSize);
 
-public sealed record GetAccountStatementQuery(Guid AccountId, DateOnly From, DateOnly To, int Page, int PageSize, bool Export) : IQuery<AccountStatement>;
+/// <summary><c>Sort</c>: <c>date</c> (the default, oldest first) or <c>-date</c>.</summary>
+public sealed record GetAccountStatementQuery(
+    Guid AccountId, DateOnly From, DateOnly To, int Page, int PageSize, bool Export, string? Sort = null) : IQuery<AccountStatement>;
 
 public sealed record AccountBalance(Guid AccountId, string Number, string NameAr, string Type, bool IsActive, decimal Balance);
 
@@ -86,7 +89,7 @@ public sealed record RegisterPage(IReadOnlyList<RegisterRow> Rows, int TotalCoun
 
 public sealed record GetRegisterQuery(
     DateOnly? From, DateOnly? To, string? Type, string? Status, Guid? FundId, Guid? AccountId, Guid? CategoryId,
-    int Page, int PageSize, bool Export) : IQuery<RegisterPage>;
+    int Page, int PageSize, bool Export, string? Sort = null) : IQuery<RegisterPage>;
 
 public sealed record StaleAccount(Guid AccountId, string Number, string NameAr, string Type, DateOnly? LastReconciled);
 
