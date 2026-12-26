@@ -16,7 +16,7 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226101130_RenameReconciliationDifferenceCategories";
+    public override string LastMigrationId => "20261226133349_TransactionFamilies";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2291,6 +2291,36 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     });
             });
 
+        modelBuilder.Entity("Finance.Domain.Transactions.TransactionFamily", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<decimal>("Amount")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("numeric(18,2)");
+
+                b.Property<Guid>("FamilyId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid?>("OrderLineId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("TransactionId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TransactionId");
+
+                b.HasIndex("FamilyId", "TransactionId");
+
+                b.ToTable("TransactionFamilies", "fin", t =>
+                    {
+                        t.HasCheckConstraint("CK_TransactionFamilies_Amount", "\"Amount\" > 0");
+                    });
+            });
+
         modelBuilder.Entity("Finance.Domain.Transactions.TransactionNeed", b =>
             {
                 b.Property<Guid>("Id")
@@ -2784,6 +2814,15 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("TransactionId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("Finance.Domain.Transactions.TransactionFamily", b =>
+            {
+                b.HasOne("Finance.Domain.Transactions.FinancialTransaction", null)
+                    .WithMany()
+                    .HasForeignKey("TransactionId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Finance.Domain.Transactions.TransactionNeed", b =>

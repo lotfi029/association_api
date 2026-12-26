@@ -84,6 +84,34 @@ internal sealed class FamilyDirectory(BeneficiariesDbContext db) : IFamilyDirect
         return current;
     }
 
+    public async Task<IReadOnlyDictionary<Guid, Guid>> ResolveSurvivingFamiliesAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default)
+    {
+        if (familyIds.Count == 0)
+        {
+            return new Dictionary<Guid, Guid>();
+        }
+
+        Dictionary<Guid, Guid> merged = await db.Families.AsNoTracking().Where(b => b.MergedIntoId != null)
+            .Select(b => new { b.Id, Into = b.MergedIntoId!.Value })
+            .ToDictionaryAsync(b => b.Id, b => b.Into, ct);
+        Dictionary<Guid, Guid> survivors = [];
+        foreach (Guid id in familyIds)
+        {
+            Guid current = id;
+            for (int hop = 0; hop < 16 && merged.TryGetValue(current, out Guid into); hop++)
+            {
+                current = into;
+            }
+
+            survivors[id] = current;
+        }
+
+        return survivors;
+    }
+
+    public async Task<IReadOnlyList<Guid>> GetHouseholdIdsAsync(Guid familyId, CancellationToken ct = default) =>
+        await FamilyHousehold.IdsAsync(db, await ResolveSurvivingFamilyAsync(familyId, ct), ct) ?? [];
+
     public async Task<IReadOnlyDictionary<Guid, PriorityRef>> GetPrioritiesAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default)
     {
         if (familyIds.Count == 0)

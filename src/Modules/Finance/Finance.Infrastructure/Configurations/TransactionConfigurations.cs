@@ -142,6 +142,22 @@ internal sealed class TransactionNeedConfiguration : IEntityTypeConfiguration<Tr
     }
 }
 
+/// <summary><c>fin.TransactionFamilies</c> - the families of a sponsorship order's expense. Insert-only, no <c>xmin</c>: the
+/// REVOKE and the triggers are raw SQL in <c>TransactionFamilies</c>, the <c>TransactionNeeds</c> shape.</summary>
+internal sealed class TransactionFamilyConfiguration : IEntityTypeConfiguration<TransactionFamily>
+{
+    public void Configure(EntityTypeBuilder<TransactionFamily> builder)
+    {
+        builder.ToTable("TransactionFamilies", t => t.HasCheckConstraint("CK_TransactionFamilies_Amount", "\"Amount\" > 0"));
+        builder.HasKey(f => f.Id);
+        builder.Property(f => f.Id).ValueGeneratedNever();
+        builder.Property(f => f.Amount).HasPrecision(18, 2);
+        builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(f => f.TransactionId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(f => new { f.FamilyId, f.TransactionId });
+        builder.HasIndex(f => f.TransactionId);
+    }
+}
+
 /// <summary>The insert-only money ledger, <c>fin.MoneyLedger</c> - no <c>xmin</c> (nothing ever updates a row). REVOKE +
 /// row trigger + statement-level no-truncate trigger are raw SQL in <c>InitialFin</c>, the <c>InitialKit</c> shape.</summary>
 internal sealed class MoneyLedgerEntryConfiguration : IEntityTypeConfiguration<MoneyLedgerEntry>

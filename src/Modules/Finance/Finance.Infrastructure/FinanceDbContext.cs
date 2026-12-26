@@ -27,6 +27,7 @@ internal sealed class FinanceDbContext(DbContextOptions<FinanceDbContext> option
     public DbSet<FinancialTransaction> FinancialTransactions => Set<FinancialTransaction>();
     public DbSet<TransactionStatusHistory> TransactionStatusHistory => Set<TransactionStatusHistory>();
     public DbSet<TransactionNeed> TransactionNeeds => Set<TransactionNeed>();
+    public DbSet<TransactionFamily> TransactionFamilies => Set<TransactionFamily>();
     public DbSet<MoneyLedgerEntry> MoneyLedger => Set<MoneyLedgerEntry>();
     public DbSet<Reconciliation> Reconciliations => Set<Reconciliation>();
     public DbSet<CashCountLine> CashCountLines => Set<CashCountLine>();

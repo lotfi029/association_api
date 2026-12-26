@@ -87,8 +87,9 @@ public sealed record PartyBalanceLine(
     Guid AccountId, string Number, Guid? PartyId, string NameAr, Guid FundId, string FundNameAr, Guid? SponsorshipId, string? SponsorshipNumber,
     decimal Balance);
 
-/// <summary>«ما صُرف للأسر»: what each family received (posted Received rows less their reversals) in the period, by
-/// sponsorship and payer. <see cref="FamilyId"/> narrows to one family.</summary>
+/// <summary>«ما صُرف للأسر»: what each family received (posted documents, not reversed, without loans) in the period, by
+/// sponsorship and payer. <see cref="FamilyId"/> narrows to one family. The total of a family = <c>FamilyPayments.Received</c>
+/// of its page for the same period and caller.</summary>
 public sealed record GetFamilyReceivedReportQuery(DateOnly? From, DateOnly? To, Guid? FamilyId) : IQuery<FamilyReceivedReport>;
 
 public sealed record FamilyReceivedReport(DateOnly From, DateOnly To, Guid? FamilyId, IReadOnlyList<FamilyReceivedLine> Lines, decimal Total);
