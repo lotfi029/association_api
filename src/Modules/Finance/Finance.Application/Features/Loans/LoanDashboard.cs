@@ -47,7 +47,7 @@ internal sealed class GetLoanDashboardHandler(FinanceDbContext db, IFundContext 
                 && t.Status != TransactionStatus.Rejected && t.Status != TransactionStatus.Cancelled, ct);
         var month = new LoanMonthKpis(
             all.Where(r => r.Figures.AmountThisMonth > 0).Select(r => r.Loan.BorrowerId).Distinct().Count(), required, paidThisMonth,
-            Rate(paidThisMonth, paidThisMonth + required), all.Where(r => r.Figures.Late > 0).Select(r => r.Loan.BorrowerId).Distinct().Count(), reviews);
+            Rate(paidThisMonth, paidThisMonth + required), all.Where(IsLate).Select(r => r.Loan.BorrowerId).Distinct().Count(), reviews);
 
         List<LoanRequiredRow> requiredRows = [.. all.Where(r => r.Figures.RequiredThisMonth > 0 && r.Figures.AmountThisMonth > 0)
             .OrderByDescending(r => r.Figures.AmountThisMonth).ThenBy(r => r.Item.Number)
@@ -75,10 +75,14 @@ internal sealed class GetLoanDashboardHandler(FinanceDbContext db, IFundContext 
             Group(out_, all, r => (r.Item.ProjectId, r.Item.ProjectNameAr)),
             all.GroupBy(r => r.Figures.DisplayStatus.ToString()).ToDictionary(g => g.Key, g => g.Count()),
             last12,
-            [.. all.Where(r => r.Figures.Late > 0).OrderByDescending(r => r.Figures.Late).ThenByDescending(r => r.Figures.Remaining).ThenBy(r => r.Item.Number)
+            [.. all.Where(IsLate).OrderByDescending(r => r.Figures.Late).ThenByDescending(r => r.Figures.Remaining).ThenBy(r => r.Item.Number)
                 .Take(10).Select(r => new LoanLateRow(r.Loan.Id, r.Item.Number, r.Item.BorrowerName, r.Item.Phone, r.Figures.Late, r.Figures.Remaining, r.Figures.FirstUnpaid,
                     r.Item.CenterNameAr, r.Item.VillageNameAr))]));
     }
+
+    /// <summary>Late is an active loan's only, as in the loans list: nothing can be collected on an opening loan not yet activated
+    /// or on a written-off one, although their schedules hold unpaid installments.</summary>
+    private static bool IsLate(LoanRead r) => r.Loan.Status == LoanStatus.Active && r.Figures.Late > 0;
 
     private static decimal Rate(decimal part, decimal whole) => whole == 0 ? 0 : Math.Round(part / whole, 4, MidpointRounding.AwayFromZero);
 
@@ -90,7 +94,7 @@ internal sealed class GetLoanDashboardHandler(FinanceDbContext db, IFundContext 
             decimal netDue = outs.Sum(r => r.Loan.NetDue);
             decimal collected = outs.Sum(r => r.Loan.CollectedAmount);
             return new LoanGroupRow(g.Key.Id, g.Key.Name, outs.Count, outs.Sum(r => r.Loan.Amount), netDue, collected, outs.Sum(r => r.Figures.Remaining),
-                Rate(collected, netDue), g.Sum(r => r.Figures.AmountThisMonth), g.Count(r => r.Figures.Late > 0));
+                Rate(collected, netDue), g.Sum(r => r.Figures.AmountThisMonth), g.Count(IsLate));
         }).OrderBy(r => r.NameAr).ThenBy(r => r.Id)];
 }
 
