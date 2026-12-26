@@ -11,8 +11,8 @@ using SharedKernel;
 
 namespace Inventory.Infrastructure.Endpoints;
 
-/// <summary>FR §20: the seven settings under the same borrowed <c>Settings.View</c>/
-/// <c>Settings.Update</c> gate every other small Inventory lookup already uses.</summary>
+/// <summary>FR §20: the seven settings, read and changed with <c>Inventory.Settings.Manage</c> (RR: split from the
+/// app-wide <c>Settings.*</c>).</summary>
 internal sealed class InventorySettingsEndpoints : IEndpoint
 {
     public void MapEndpoint(IEndpointRouteBuilder app)
@@ -24,14 +24,14 @@ internal sealed class InventorySettingsEndpoints : IEndpoint
         {
             Result<IReadOnlyList<InventorySettingItem>> result = await handler.HandleAsync(new GetInventorySettingsQuery(), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
-        }).RequirePermission(BorrowedSettingsPermissions.View);
+        }).RequirePermission(InventoryPermissions.Settings.Manage);
 
         settings.MapPut("/{key}", async (
             string key, UpdateSettingRequest request, ICommandHandler<UpdateInventorySettingCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(new UpdateInventorySettingCommand(key, request.Value), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
-        }).RequirePermission(BorrowedSettingsPermissions.Update);
+        }).RequirePermission(InventoryPermissions.Settings.Manage);
     }
 
     private sealed record UpdateSettingRequest(string Value);

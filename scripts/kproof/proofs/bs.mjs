@@ -29,7 +29,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { api, DB, eq, EXPECTED_CATALOG, familyHead, log, MODE, ok, REPO, request, roleUser, sql, sql1, suite, today, userToken, familyBody, familyUpdateBody, legacyFamily } from './lib.mjs';
+import { api, DB, eq, EXPECTED_CATALOG, familyHead, log, MODE, ok, REPO, request, roleUser, sql, sql1, suite, today, userToken, familyBody, familyUpdateBody, legacyFamily, PG_CONTAINER } from './lib.mjs';
 import { apiLogCount, approve, categoryId, createAccount, expectError, FUND, reverse } from './finlib.mjs';
 import { setup as loanSetup } from './loanlib.mjs';
 
@@ -398,7 +398,7 @@ export default async function bs(f) {
     }
   });
 
-  await s.proof('A3.5', `Catalog ${EXPECTED_CATALOG} with the two attachment permissions; Seed.BeneficiaryAttachmentsV1 present; every role holding Beneficiaries.View holds Attachments.View, every role holding .Update holds .Manage`, async () => {
+  await s.proof('A3.5', `Catalog ${EXPECTED_CATALOG} with the two attachment permissions; Seed.BeneficiaryAttachmentsV1 present; every role holding Beneficiaries.View holds Attachments.View (RR: but the Auditor and the SponsorshipOfficer), every role holding .Update holds .Manage`, async () => {
     const catalog = await api('GET', '/api/permissions/catalog', admin);
     const att = catalog.filter((p) => p.permission.startsWith('Inventory.Beneficiaries.Attachments.')).map((p) => `${p.permission}:${p.labelAr}`);
     log(`bs A3.5: catalog ${catalog.length}; ${att.join(' ; ')}; marker: ${sql1(`select "Description" from hr.settings where "Key"='Seed.BeneficiaryAttachmentsV1'`)}`);
@@ -406,6 +406,8 @@ export default async function bs(f) {
     eq(att.length, 2, 'two attachment permissions');
     const missing = sql1(`select count(*) from hr."AspNetRoleClaims" h
       where h."ClaimType"='permissions' and h."ClaimValue" in ('Inventory.Beneficiaries.View','Inventory.Beneficiaries.Update')
+        -- RR: these two read families without their personal attachments, on purpose (RoleCatalog)
+        and h."RoleId" not in (select "Id" from hr."AspNetRoles" where "Name" in ('Auditor','SponsorshipOfficer'))
         and not exists (select 1 from hr."AspNetRoleClaims" g where g."RoleId"=h."RoleId" and g."ClaimType"='permissions'
           and g."ClaimValue" = case h."ClaimValue" when 'Inventory.Beneficiaries.View' then 'Inventory.Beneficiaries.Attachments.View'
                                                    else 'Inventory.Beneficiaries.Attachments.Manage' end)`);
@@ -543,7 +545,7 @@ export default async function bs(f) {
     const key = (0x424Cn << 48n) | BigInt(`0x${hex}`);
     const args = ['-U', 'postgres', '-d', DB, '-Atc', `begin; select pg_advisory_xact_lock(${key}); select pg_sleep(3); commit;`];
     const holder = MODE === 'LOCAL'
-      ? spawn('docker', ['exec', 'ams-modular-postgres', 'psql', ...args])
+      ? spawn('docker', ['exec', PG_CONTAINER, 'psql', ...args])
       : spawn('psql', ['-h', 'localhost', '-p', '5544', ...args], { env: process.env });
     const held = new Promise((resolve) => holder.on('exit', resolve));
     for (let i = 0; i < 40 && sql1(`select count(*) from pg_locks where locktype='advisory' and granted and ((classid::bigint << 32) | objid::bigint) = ${key}`) === '0'; i += 1) {
@@ -815,7 +817,7 @@ export default async function bs(f) {
     const key = (0x424Cn << 48n) | BigInt(`0x${hex}`);
     const args = ['-U', 'postgres', '-d', DB, '-Atc', `begin; select pg_advisory_xact_lock(${key}); select pg_sleep(3); commit;`];
     const holder = MODE === 'LOCAL'
-      ? spawn('docker', ['exec', 'ams-modular-postgres', 'psql', ...args])
+      ? spawn('docker', ['exec', PG_CONTAINER, 'psql', ...args])
       : spawn('psql', ['-h', 'localhost', '-p', '5544', ...args], { env: process.env });
     const held = new Promise((resolve) => holder.on('exit', resolve));
     for (let i = 0; i < 40 && sql1(`select count(*) from pg_locks where locktype='advisory' and granted and ((classid::bigint << 32) | objid::bigint) = ${key}`) === '0'; i += 1) {

@@ -6,7 +6,7 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { DB, eq, fail, kproofPassword, MODE, ok, roleUser, sleep, sql, sql1, suite, tempPassword, userToken, waitFor } from './lib.mjs';
+import { DB, eq, fail, kproofPassword, MODE, ok, roleUser, sleep, sql, sql1, suite, tempPassword, userToken, waitFor, PG_CONTAINER } from './lib.mjs';
 
 const COOKIE = 'ams_rt';
 
@@ -50,7 +50,7 @@ async function holdRow(cookie) {
   const args = ['-U', 'postgres', '-d', DB, '-At', '-v', 'ON_ERROR_STOP=1'];
   const stdio = ['pipe', 'pipe', 'ignore'];
   const psql = MODE === 'LOCAL'
-    ? spawn('docker', ['exec', '-i', 'ams-modular-postgres', 'psql', ...args], { stdio })
+    ? spawn('docker', ['exec', '-i', PG_CONTAINER, 'psql', ...args], { stdio })
     : spawn('psql', ['-h', 'localhost', '-p', '5544', ...args], { stdio, env: process.env });
   let out = '';
   let ended = false;
