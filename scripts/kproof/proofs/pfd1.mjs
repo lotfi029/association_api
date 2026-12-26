@@ -220,16 +220,20 @@ export default async function pfd1(f) {
   };
 
   await s.proof(6, 'a loan payout and a collection, and the reversal of each', async () => {
-    const loan = await newLoan(await product(f, fm, { name: 'PFD 1000', amount: 1000, rate: 0, months: 2 }), 'مستفيد PFD');
+    // Two loans: a payout whose loan ever had a collection cannot be reversed today, even after that collection was.
+    const productId = await product(f, fm, { name: 'PFD 1000', amount: 1000, rate: 0, months: 2 });
+    const loan = await newLoan(productId, 'مستفيد PFD');
+    const unpaid = await newLoan(productId, 'مستفيد PFD بلا سداد');
     let docs;
-    await step('payout 1000, collection 500', async () => {
+    await step('two payouts of 1000, a collection of 500', async () => {
       docs = [
         [await payout(acc, fm, loan, ctx.loanCash), [[ctx.loanCash, LOANS, -1000]]],
         [await collect(acc, fm, loan, ctx.loanCash, 500), [[ctx.loanCash, LOANS, 500]]],
+        [await payout(acc, fm, unpaid, ctx.loanCash), [[ctx.loanCash, LOANS, -1000]]],
       ];
       return docs;
     });
-    await undo('their reversals, the collection first', [docs[1], docs[0]]);
+    await undo('the reversals of the collection and of the other payout', [docs[1], docs[2]]);
     assertLoanConsistent('pfd1 6');
   });
 
