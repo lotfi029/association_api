@@ -32,6 +32,7 @@ internal sealed class GetTransactionsValidator : AbstractValidator<GetTransactio
         RuleFor(q => q.PageSize).InclusiveBetween(1, 200);
         RuleFor(q => q.Type).Must(t => t is null || EnumInput.TryParseDefined(t, out TransactionType _)).WithMessage("نوع الحركة غير معروف.");
         RuleFor(q => q.Status).Must(s => s is null || EnumInput.TryParseDefined(s, out TransactionStatus _)).WithMessage("حالة الحركة غير معروفة.");
+        RuleFor(q => q.Source).Must(s => s is null || EnumInput.TryParseDefined(s, out TransactionSource _)).WithMessage("مصدر الحركة غير معروف.");
         RuleFor(q => q).Must(q => q.From is null || q.To is null || q.From <= q.To).WithMessage("تاريخ البداية يجب أن يكون قبل تاريخ النهاية.");
         RuleFor(q => q.PartyType).Must(t => t is null || PartyTypes.TryParse(t, out _)).WithMessage("نوع الطرف غير معروف.");
         RuleFor(q => q).Must(q => q.PartyType is null && q.PartyId is null
@@ -42,7 +43,7 @@ internal sealed class GetTransactionsValidator : AbstractValidator<GetTransactio
 
 /// <summary>
 /// Finance.Transactions.View - the register (plan §3): every status (FR-48), fund-scoped (a transfer from either side),
-/// newest first, paged. Filters by type, status, fund (either side of a transfer), account (any side), category,
+/// newest first, paged. Filters by type, status, source, fund (either side of a transfer), account (any side), category,
 /// date range, needs-review, needs-action (FRD-A2) and a number/reference/statement search. Names come from one join per page, never one query
 /// per row.
 /// </summary>
@@ -55,12 +56,14 @@ internal sealed class GetTransactionsHandler(
     {
         TransactionType? type = query.Type is not null && EnumInput.TryParseDefined(query.Type, out TransactionType t) ? t : null;
         TransactionStatus? status = query.Status is not null && EnumInput.TryParseDefined(query.Status, out TransactionStatus s) ? s : null;
+        TransactionSource? source = query.Source is not null && EnumInput.TryParseDefined(query.Source, out TransactionSource ms) ? ms : null;
         string? pattern = LikePattern.Contains(query.Search);
 
         IQueryable<FinancialTransaction> q = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
             .WhereCreatedByMe(query.CreatedByMe, currentUser, x => x.CreatedBy)
             .Where(x => type == null || x.Type == type)
             .Where(x => status == null || x.Status == status)
+            .Where(x => source == null || x.Source == source)
             .Where(x => query.FundId == null || x.FundId == query.FundId || x.ToFundId == query.FundId)
             .Where(x => query.AccountId == null || x.AccountId == query.AccountId || x.FromAccountId == query.AccountId || x.ToAccountId == query.AccountId)
             .Where(x => query.CategoryId == null || x.CategoryId == query.CategoryId)
@@ -144,7 +147,7 @@ internal sealed class GetTransactionHandler(
             t.IsSystemGenerated, t.NeedsReview, t.NeedsReviewReason, t.AttachmentPath is not null, t.AttachmentFileName,
             t.CreatedBy, Name(people, t.CreatedBy), t.CreatedAtUtc, t.SubmittedBy, t.SubmittedAtUtc,
             t.ApprovedBy, Name(people, t.ApprovedBy), t.ApprovedAtUtc, t.RejectedBy, t.RejectedAtUtc, t.RejectReason,
-            t.CancelledBy, t.CancelledAtUtc, t.CancelReason,
+            t.CancelledBy, t.CancelledAtUtc, t.CancelReason, t.Source.ToString(),
             t.LoanId, loan?.Number, loan?.BorrowerName, t.SettlesEntryId, t.PayrollPostingId,
             // INT: the module that owns this document's amount and fund («Sponsorship» / «KitchenCost»), null when Finance does.
             t.IsSponsorshipDocument ? "Sponsorship" : t.IsKitchenCost ? "KitchenCost" : null,
@@ -249,7 +252,7 @@ internal static class TransactionMap
             t.AccountId, Name(accounts, t.AccountId), t.FromAccountId, Name(accounts, t.FromAccountId), t.ToAccountId, Name(accounts, t.ToAccountId),
             t.CategoryId, Name(categories, t.CategoryId),
             t.IsSystemGenerated, t.NeedsReview, t.ReversesTransactionId, t.ReversedByTransactionId,
-            t.CreatedBy, t.CreatedAtUtc, t.ApprovedBy, t.ApprovedAtUtc,
+            t.CreatedBy, t.CreatedAtUtc, t.ApprovedBy, t.ApprovedAtUtc, t.Source.ToString(),
             t.LoanId, Link(loans, t.LoanId)?.Number, Link(loans, t.LoanId)?.BorrowerName, t.SettlesEntryId, t.PayrollPostingId,
             Party: null, CounterpartyNameAr: Counterparty(t), Notes: t.Notes))];
     }

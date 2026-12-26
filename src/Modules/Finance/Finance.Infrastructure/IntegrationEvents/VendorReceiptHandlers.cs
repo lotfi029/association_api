@@ -6,6 +6,7 @@ using Finance.Domain.Categories;
 using Finance.Domain.Enums;
 using Finance.Domain.Funds;
 using Finance.Domain.Transactions;
+using Inventory.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Finance.Infrastructure.IntegrationEvents;
@@ -17,6 +18,12 @@ namespace Finance.Infrastructure.IntegrationEvents;
 /// accountant chooses it before submitting. The amount is the valued total (0 «بلا سعر» when no line is valued; submit
 /// refuses it until an amount is set).
 /// <para>
+/// «المصدر» (kitchen or store) is asked of Inventory (<see cref="IPurchaseOrderDirectory.IsForKitchenAsync"/>) by the purchase
+/// order and the warehouse, which the event has always carried, never read from the fund. So an event already in the outbox
+/// needs no new property and gets the same answer as a new one. A <c>KitchenId</c>, which only an event from before PNK can
+/// carry, also means the kitchen.
+/// </para>
+/// <para>
 /// <b>Never throws for a business reason</b> (the outbox retries a thrown handler forever, K0): a missing or inactive
 /// category, an inactive fund, or unvalued lines still record the draft, with
 /// <c>NeedsReview</c> and the reasons. <b>Idempotent twice over</b>: the inbox dedupes the event id, and a draft already
@@ -27,7 +34,7 @@ namespace Finance.Infrastructure.IntegrationEvents;
 /// <para><b>AMS0002-exempt, per-method</b>: a system-authored reaction to an Inventory event - there is no caller to scope
 /// by (the Kitchen <c>PurchaseOrderReceivedHandler</c> precedent). Listed in CLAUDE.md.</para>
 /// </summary>
-internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db) : IIntegrationEventHandler<VendorReceiptConfirmed>
+internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db, IPurchaseOrderDirectory purchaseOrders) : IIntegrationEventHandler<VendorReceiptConfirmed>
 {
 #pragma warning disable AMS0002 // system-authored reaction to an Inventory event - see class doc comment
     public async Task HandleAsync(VendorReceiptConfirmed @event, CancellationToken ct)
@@ -73,11 +80,12 @@ internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db) : IInte
             reasons.Add($"قيمة الإيصال {@event.ValuedTotal.ToString("0.00", CultureInfo.InvariantCulture)} تتجاوز الحد الأقصى للحركة");
         }
 
+        bool forKitchen = @event.KitchenId is not null || await purchaseOrders.IsForKitchenAsync(@event.PurchaseOrderId, @event.WarehouseId, ct);
         string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
         decimal amount = Math.Clamp(@event.ValuedTotal, 0m, FinancialTransaction.MaxAmount);
         db.FinancialTransactions.Add(FinancialTransaction.NewSystemExpenseDraft(
             number, @event.ReceiptDate, amount, fund.Id, fund.Kind, category?.IsActive == true ? category.Id : null, @event.SupplierId,
-            @event.ReceiptId, @event.PurchaseOrderId,
+            @event.ReceiptId, @event.PurchaseOrderId, forKitchen,
             @event.ReceiptNumber, $"إيصال استلام {@event.ReceiptNumber}", reasons.Count == 0 ? null : string.Join("؛ ", reasons)).ValueOrThrow());
         await db.SaveChangesAsync(ct);
     }

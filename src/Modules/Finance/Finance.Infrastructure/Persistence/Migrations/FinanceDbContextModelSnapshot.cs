@@ -16,7 +16,7 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226101130_RenameReconciliationDifferenceCategories";
+    public override string LastMigrationId => "20261226131301_SRCTransactionSource";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2135,6 +2135,9 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid?>("SettlesEntryId")
                     .HasColumnType("uuid");
+
+                b.Property<byte>("Source")
+                    .HasColumnType("smallint");
 
                 b.Property<Guid?>("SourceKitchenCostId")
                     .HasColumnType("uuid");

@@ -78,18 +78,18 @@ public sealed record KitchenReport(
 
 public sealed record GetKitchenReportQuery(DateOnly From, DateOnly To, Guid? FundId) : IQuery<KitchenReport>;
 
-/// <summary>The register: every document in any status, with who did what and when.</summary>
+/// <summary>The register: every document in any status, with its source («المصدر») and who did what and when.</summary>
 public sealed record RegisterRow(
     Guid Id, string Number, string Type, string Status, DateOnly Date, decimal Amount, string FundNameAr, string? AccountNameAr,
     string? CategoryNameAr, bool IsSystemGenerated, bool NeedsReview,
     string? CreatedByAr, DateTime CreatedAtUtc, string? SubmittedByAr, DateTime? SubmittedAtUtc, string? ApprovedByAr, DateTime? ApprovedAtUtc,
-    string? RejectedByAr, DateTime? RejectedAtUtc, string? CancelledByAr, DateTime? CancelledAtUtc);
+    string? RejectedByAr, DateTime? RejectedAtUtc, string? CancelledByAr, DateTime? CancelledAtUtc, string Source);
 
 public sealed record RegisterPage(IReadOnlyList<RegisterRow> Rows, int TotalCount, int Page, int PageSize);
 
 public sealed record GetRegisterQuery(
     DateOnly? From, DateOnly? To, string? Type, string? Status, Guid? FundId, Guid? AccountId, Guid? CategoryId,
-    int Page, int PageSize, bool Export, string? Sort = null) : IQuery<RegisterPage>;
+    int Page, int PageSize, bool Export, string? Sort = null, string? Source = null) : IQuery<RegisterPage>;
 
 public sealed record StaleAccount(Guid AccountId, string Number, string NameAr, string Type, DateOnly? LastReconciled);
 

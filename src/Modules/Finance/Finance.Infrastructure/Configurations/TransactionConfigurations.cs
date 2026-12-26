@@ -53,6 +53,7 @@ internal sealed class FinancialTransactionConfiguration : IEntityTypeConfigurati
         builder.HasIndex(t => t.Number).IsUnique();
         builder.Property(t => t.Type).HasConversion<byte>();
         builder.Property(t => t.Status).HasConversion<byte>();
+        builder.Property(t => t.Source).HasConversion<byte>();
         builder.Property(t => t.FundKind).HasConversion<byte>();
         builder.Property(t => t.PaymentMethod).HasConversion<byte?>();
         builder.Property(t => t.Amount).HasPrecision(18, 2);

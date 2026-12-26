@@ -82,9 +82,9 @@ internal sealed class FinanceReportEndpoints : IEndpoint
         reports.MapGet("/register", async (
             ICurrentUser user, IQueryHandler<GetRegisterQuery, RegisterPage> handler, CancellationToken ct,
             DateOnly? from = null, DateOnly? to = null, string? type = null, string? status = null, Guid? fundId = null, Guid? accountId = null,
-            Guid? categoryId = null, int page = 1, int size = 20, string? sort = null, string? format = null) =>
+            Guid? categoryId = null, int page = 1, int size = 20, string? sort = null, string? format = null, string? source = null) =>
             await Respond(user, format, export => handler.HandleAsync(new GetRegisterQuery(
-                    from, to, type, status, fundId, accountId, categoryId, page, size, export, sort), ct),
+                    from, to, type, status, fundId, accountId, categoryId, page, size, export, sort, source), ct),
                 FinanceReportCsv.Register, _ => "register.csv"))
             .RequirePermission(FinancePermissions.Reports.View);
 
@@ -266,11 +266,11 @@ internal static class FinanceReportCsv
     {
         var sb = new StringBuilder();
         void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
-        Row("الرقم", "النوع", "الحالة", "التاريخ", "المبلغ", "الصندوق", "الحساب", "البند", "آلي", "يحتاج مراجعة",
+        Row("الرقم", "النوع", "الحالة", "التاريخ", "المبلغ", "الصندوق", "الحساب", "البند", "آلي", "يحتاج مراجعة", "المصدر",
             "أنشأه", "في", "قدّمه", "في", "رحّله", "في", "رفضه", "في", "ألغاه", "في");
         foreach (RegisterRow x in r.Rows)
         {
-            Row(x.Number, FinanceEnumLabels.Ar<TransactionType>(x.Type), FinanceEnumLabels.Ar<TransactionStatus>(x.Status), x.Date, x.Amount, x.FundNameAr, x.AccountNameAr, x.CategoryNameAr, x.IsSystemGenerated, x.NeedsReview,
+            Row(x.Number, FinanceEnumLabels.Ar<TransactionType>(x.Type), FinanceEnumLabels.Ar<TransactionStatus>(x.Status), x.Date, x.Amount, x.FundNameAr, x.AccountNameAr, x.CategoryNameAr, x.IsSystemGenerated, x.NeedsReview, FinanceEnumLabels.Ar<TransactionSource>(x.Source),
                 x.CreatedByAr, x.CreatedAtUtc, x.SubmittedByAr, x.SubmittedAtUtc, x.ApprovedByAr, x.ApprovedAtUtc, x.RejectedByAr, x.RejectedAtUtc,
                 x.CancelledByAr, x.CancelledAtUtc);
         }

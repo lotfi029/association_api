@@ -7,14 +7,15 @@ namespace Finance.Contracts.Transactions;
 /// Adjustment / Reversal; <see cref="Status"/> Draft / PendingApproval / Approved / Rejected / Cancelled.
 /// R2-FIX-1 (A-1): the links a document carries - <see cref="LoanId"/> (a loan payout, collection or their reversal) with the
 /// loan's <see cref="LoanNumber"/> and <see cref="BorrowerName"/>, <see cref="SettlesEntryId"/> (a settlement) and
-/// <see cref="PayrollPostingId"/> (a payroll payment); null when not set.</summary>
+/// <see cref="PayrollPostingId"/> (a payroll payment); null when not set. <see cref="Source"/> «المصدر» is always set:
+/// Inventory / Kitchen / Needs / Sponsorships / Loans / Manual; a reversal has its original's.</summary>
 public sealed record TransactionSummary(
     Guid Id, string Number, string Type, string Status, DateOnly Date, decimal Amount,
     Guid FundId, string FundNameAr, Guid? ToFundId, bool IsInterFund,
     Guid? AccountId, string? AccountNameAr, Guid? FromAccountId, string? FromAccountNameAr, Guid? ToAccountId, string? ToAccountNameAr,
     Guid? CategoryId, string? CategoryNameAr,
     bool IsSystemGenerated, bool NeedsReview, Guid? ReversesTransactionId, Guid? ReversedByTransactionId,
-    Guid? CreatedBy, DateTime CreatedAtUtc, Guid? ApprovedBy, DateTime? ApprovedAtUtc,
+    Guid? CreatedBy, DateTime CreatedAtUtc, Guid? ApprovedBy, DateTime? ApprovedAtUtc, string Source,
     Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? SettlesEntryId = null, Guid? PayrollPostingId = null,
     TransactionParty? Party = null, string? CounterpartyNameAr = null, string? Notes = null);
 
@@ -22,7 +23,7 @@ public sealed record TransactionPage(IReadOnlyList<TransactionSummary> Items, in
 
 /// <summary>Every field of one document, with the names the screens show (resolved in batch through the other modules'
 /// Contracts). <see cref="HasAttachment"/> - download at <c>GET /transactions/{id}/attachment</c>. R2-FIX-1 (A-1): the
-/// loan / settlement / payroll links as on <see cref="TransactionSummary"/>.</summary>
+/// loan / settlement / payroll links, and <see cref="Source"/>, as on <see cref="TransactionSummary"/>.</summary>
 public sealed record TransactionDetail(
     Guid Id, string Number, string Type, string Status, DateOnly Date, decimal Amount,
     Guid FundId, string FundNameAr, string FundKind, Guid? ToFundId, string? ToFundNameAr, bool IsInterFund,
@@ -36,7 +37,7 @@ public sealed record TransactionDetail(
     bool IsSystemGenerated, bool NeedsReview, string? NeedsReviewReason, bool HasAttachment, string? AttachmentFileName,
     Guid? CreatedBy, string? CreatedByNameAr, DateTime CreatedAtUtc, Guid? SubmittedBy, DateTime? SubmittedAtUtc,
     Guid? ApprovedBy, string? ApprovedByNameAr, DateTime? ApprovedAtUtc, Guid? RejectedBy, DateTime? RejectedAtUtc, string? RejectReason,
-    Guid? CancelledBy, DateTime? CancelledAtUtc, string? CancelReason,
+    Guid? CancelledBy, DateTime? CancelledAtUtc, string? CancelReason, string Source,
     Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? SettlesEntryId = null, Guid? PayrollPostingId = null,
     string? LockedBy = null, IReadOnlyList<TransactionPartyLineItem>? PartyLines = null, IReadOnlyList<TransactionNeedChip>? Needs = null);
 
@@ -44,12 +45,12 @@ public sealed record TransactionDetail(
 /// <see cref="Hidden"/> true and no number («احتياج محجوب»).</summary>
 public sealed record TransactionNeedChip(Guid? Id, string? Number, bool Hidden);
 
-/// <summary>Filters (plan §3): all optional; <see cref="Type"/>/<see cref="Status"/> by name (an unknown one is a 400).
+/// <summary>Filters (plan §3): all optional; <see cref="Type"/>/<see cref="Status"/>/<see cref="Source"/> by name (an unknown one is a 400).
 /// <see cref="From"/>/<see cref="To"/> bound the document date, inclusive.</summary>
 public sealed record GetTransactionsQuery(
     string? Type, string? Status, Guid? FundId, Guid? AccountId, Guid? CategoryId,
     DateOnly? From, DateOnly? To, bool? NeedsReview, string? Search, int Page, int PageSize,
-    string? PartyType = null, Guid? PartyId = null, bool? NeedsAction = null, bool? CreatedByMe = null) : IQuery<TransactionPage>;
+    string? PartyType = null, Guid? PartyId = null, bool? NeedsAction = null, bool? CreatedByMe = null, string? Source = null) : IQuery<TransactionPage>;
 
 public sealed record GetTransactionQuery(Guid Id) : IQuery<TransactionDetail>;
 
