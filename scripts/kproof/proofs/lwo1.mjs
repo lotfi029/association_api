@@ -238,9 +238,10 @@ ROLLBACK;
   await s.proof(5, 'The reversal needs a reason, is dated today and gives back exactly the loan it was; then it is collected and written off again', async () => {
     await expectError('POST', reversePath(ctx.loan, ctx.writeOff), fm, { reason: '' }, 400);
     await expectError('POST', reversePath(ctx.spare, ctx.writeOff), fm, { reason: 'KPROOF' }, 404, 'Loan.WriteOffNotFound'); // another loan's
+    const forgiven = await outstanding(); // other loans were paid out since proof 1
     await api('POST', reversePath(ctx.loan, ctx.writeOff), acc, { reason: 'KPROOF سُجّل بالخطأ' }, [204]); // Manage and Entries.Create, as before
     eq(image(ctx.loan), ctx.before, 'every column of the loan, its installments and its allocations');
-    eq(await outstanding(), ctx.owed, '«ما نملكه وما علينا» is back');
+    eq(cents(await outstanding() - forgiven), 950, '«ما نملكه وما علينا» is back');
     const w = (await detail(ctx.loan)).writeOffs[0];
     eq(`${w.reversal?.date} ${w.reversal?.reason} ${w.reversal?.reversedBy}`, `${today()} KPROOF سُجّل بالخطأ ${fin.users.accountant.id}`, 'the reversal on the loan page');
     ok(w.reversal.reversedByName, 'the name of who took it back');
