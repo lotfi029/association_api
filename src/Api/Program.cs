@@ -63,7 +63,7 @@ app.Use((context, next) =>
     {
         context.Response.OnStarting(() =>
         {
-            // A route that chose its own policy (the letterhead logo's no-cache revalidation) keeps it.
+            // A route that chose its own policy (the exports set theirs with Pragma) keeps it.
             if (!context.Response.Headers.ContainsKey(Microsoft.Net.Http.Headers.HeaderNames.CacheControl))
             {
                 context.Response.Headers.CacheControl = "no-store";

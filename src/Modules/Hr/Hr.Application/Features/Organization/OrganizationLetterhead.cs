@@ -1,10 +1,7 @@
-using BuildingBlocks;
 using BuildingBlocks.Documents;
 using BuildingBlocks.Messaging;
-using BuildingBlocks.Web.Files;
 using FluentValidation;
 using Hr.Contracts.Organization;
-using Hr.Domain.Errors;
 using Hr.Domain.Organization;
 using Hr.Infrastructure;
 using Hr.Infrastructure.Organization;
@@ -27,12 +24,12 @@ internal sealed class GetOrganizationLetterheadHandler(HrDbContext db, IConfigur
             var d = OrganizationBranding.From(configuration);
             return new OrganizationLetterhead(
                 d.NameAr, d.NameLatin, d.MinistryAr, d.MinistryLatin, d.RegistrationNo, d.RegistrationYear, d.Address, d.Phone,
-                false, null, false, null, null, null);
+                false, null, null, null);
         }
 
         return new OrganizationLetterhead(
             p.NameAr, p.NameLatin, p.MinistryAr, p.MinistryLatin, p.RegistrationNo, p.RegistrationYear, p.Address, p.Phone,
-            p.LogoId is not null, p.LogoId, true, p.UpdatedAtUtc ?? p.CreatedAtUtc,
+            true, p.UpdatedAtUtc ?? p.CreatedAtUtc,
             p.SignInLine1, p.SignInLine2);
     }
 }
@@ -60,7 +57,8 @@ internal sealed class UpdateOrganizationLetterheadValidator : AbstractValidator<
     }
 }
 
-/// <summary>LH: saves the letterhead (Settings.Update). The row is created on the first save; the logo is kept.</summary>
+/// <summary>LH: saves the letterhead (Settings.Update). The row is created on the first save; a <c>LogoId</c> saved
+/// before OP-122 is never touched.</summary>
 internal sealed class UpdateOrganizationLetterheadHandler(HrDbContext db, OrganizationBrandingCache cache)
     : ICommandHandler<UpdateOrganizationLetterheadCommand>
 {
@@ -90,82 +88,5 @@ internal sealed class UpdateOrganizationLetterheadHandler(HrDbContext db, Organi
         await db.SaveChangesAsync(ct);
         cache.Invalidate();
         return Result.Success();
-    }
-}
-
-/// <summary>LH: uploads a new logo (PNG or JPEG, ≤ 1 MB, checked by its bytes). The earlier logo row stays (BR-007).</summary>
-internal sealed class UploadOrganizationLogoHandler(
-    HrDbContext db, IConfiguration configuration, ICurrentUser currentUser, TimeProvider timeProvider, OrganizationBrandingCache cache)
-    : ICommandHandler<UploadOrganizationLogoCommand, Guid>
-{
-    public const long MaxBytes = 1024 * 1024;
-    private static readonly string[] Allowed = [".png", ".jpg", ".jpeg"];
-
-    public async Task<Result<Guid>> HandleAsync(UploadOrganizationLogoCommand command, CancellationToken ct = default)
-    {
-        string fileName = Path.GetFileName(command.FileName ?? string.Empty);
-        string extension = Path.GetExtension(fileName).ToLowerInvariant();
-        if (command.Content is not { Length: > 0 } content || content.LongLength > MaxBytes
-            || !Allowed.Contains(extension) || !FileSignatures.Matches(extension, content) || ImageInfo.Size(content) is null)
-        {
-            return OrganizationErrors.LogoInvalid;
-        }
-
-        if (fileName.Length > 255)
-        {
-            fileName = fileName[^255..];
-        }
-
-        Result<OrganizationLogo> logo = OrganizationLogo.Create(
-            content, FileSignatures.ContentTypeFor(extension), fileName,
-            Guid.TryParse(currentUser.UserId, out Guid by) ? by : Guid.Empty, timeProvider.GetUtcNow().UtcDateTime);
-        if (logo.IsFailure)
-        {
-            return logo.Error;
-        }
-
-        db.OrganizationLogos.Add(logo.Value!);
-
-        Result<OrganizationProfile> profile = await OrganizationProfileLoad.ForWriteAsync(db, configuration, ct);
-        if (profile.IsFailure)
-        {
-            return profile.Error;
-        }
-
-        // EF inserts the logo row before the profile that points at it (the FK is mapped).
-        profile.Value!.SetLogo(logo.Value!.Id);
-        await db.SaveChangesAsync(ct);
-        cache.Invalidate();
-        return logo.Value!.Id;
-    }
-}
-
-/// <summary>LH: back to the default Rowad logo. The uploaded rows stay (BR-007).</summary>
-internal sealed class ResetOrganizationLogoHandler(HrDbContext db, OrganizationBrandingCache cache) : ICommandHandler<ResetOrganizationLogoCommand>
-{
-    public async Task<Result> HandleAsync(ResetOrganizationLogoCommand command, CancellationToken ct = default)
-    {
-        OrganizationProfile? profile = await db.OrganizationProfiles.FirstOrDefaultAsync(p => p.Id == OrganizationProfile.SingletonId, ct);
-        if (profile?.LogoId is null)
-        {
-            return Result.Success();
-        }
-
-        profile.SetLogo(null);
-        await db.SaveChangesAsync(ct);
-        cache.Invalidate();
-        return Result.Success();
-    }
-}
-
-/// <summary>LH: the logo the letterhead prints (uploaded, else default) - the settings preview and the web's printed pages.</summary>
-internal sealed class GetOrganizationLogoHandler(IOrganizationBrandingSource source) : IQueryHandler<GetOrganizationLogoQuery, OrganizationLogoFile>
-{
-    public async Task<Result<OrganizationLogoFile>> HandleAsync(GetOrganizationLogoQuery query, CancellationToken ct = default)
-    {
-        OrganizationBranding b = await source.GetAsync(ct);
-        return b.LogoBytes is { } bytes
-            ? new OrganizationLogoFile(bytes, b.LogoContentType ?? "image/png", b.LogoIsJpeg ? "logo.jpg" : "logo.png")
-            : new OrganizationLogoFile(DocumentAssets.RowadLetterhead, "image/png", "logo.png");
     }
 }
