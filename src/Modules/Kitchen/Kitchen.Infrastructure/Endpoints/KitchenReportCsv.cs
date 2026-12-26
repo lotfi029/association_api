@@ -15,7 +15,7 @@ internal sealed record KitchenCsvColumn<T>(string Header, Func<T, object?> Cell)
 /// </summary>
 internal static class KitchenReportCsv
 {
-    private static readonly Dictionary<string, string> TransferStatus = new()
+    public static readonly Dictionary<string, string> TransferStatus = new()
     {
         ["Draft"] = "مسودة",
         ["Submitted"] = "مُستلم",
@@ -23,9 +23,9 @@ internal static class KitchenReportCsv
         ["Cancelled"] = "ملغى",
     };
 
-    private static readonly Dictionary<string, string> DocumentStatus = new() { ["Draft"] = "مسودة", ["Confirmed"] = "مؤكد", ["Cancelled"] = "ملغى" };
+    public static readonly Dictionary<string, string> DocumentStatus = new() { ["Draft"] = "مسودة", ["Confirmed"] = "مؤكد", ["Cancelled"] = "ملغى" };
 
-    private static readonly Dictionary<string, string> WasteReason = new()
+    public static readonly Dictionary<string, string> WasteReason = new()
     {
         ["Expired"] = "منتهي الصلاحية",
         ["Spoiled"] = "فاسد",
@@ -33,7 +33,7 @@ internal static class KitchenReportCsv
         ["Other"] = "غير ذلك",
     };
 
-    private static readonly Dictionary<string, string> WriteOffReason = new()
+    public static readonly Dictionary<string, string> WriteOffReason = new()
     {
         ["Expired"] = "منتهي الصلاحية",
         ["Spoiled"] = "فاسد",
@@ -41,9 +41,9 @@ internal static class KitchenReportCsv
         ["Other"] = "غير ذلك",
     };
 
-    private static readonly Dictionary<string, string> ExtraKind = new() { ["OutsideRecipe"] = "خارج الوصفة", ["RecipeIncrease"] = "زيادة على الوصفة" };
+    public static readonly Dictionary<string, string> ExtraKind = new() { ["OutsideRecipe"] = "خارج الوصفة", ["RecipeIncrease"] = "زيادة على الوصفة" };
 
-    private static readonly Dictionary<string, string> ExtraReason = new()
+    public static readonly Dictionary<string, string> ExtraReason = new()
     {
         ["SponsorTaste"] = "ذوق الكفيل",
         ["MoreBeneficiaries"] = "زيادة المستفيدين",
@@ -52,16 +52,20 @@ internal static class KitchenReportCsv
         ["Other"] = "أخرى",
     };
 
-    private static readonly Dictionary<string, string> ExtraCharge = new() { ["Production"] = "على تكلفة الوجبة", ["KitchenOverhead"] = "مصروفات المطبخ العامة" };
+    public static readonly Dictionary<string, string> ExtraCharge = new() { ["Production"] = "على تكلفة الوجبة", ["KitchenOverhead"] = "مصروفات المطبخ العامة" };
 
-    private static readonly Dictionary<string, string> ExtraStatus = new()
+    public static readonly Dictionary<string, string> ExtraStatus = new()
     {
         // Plan A1: extras need no approval - an extra is on its line (Approved) or removed (Cancelled). Twin of web enum-labels.
         ["Approved"] = "مضافة",
         ["Cancelled"] = "ملغاة",
     };
 
-    private static string? Ar(Dictionary<string, string> table, string? value) => value is null ? null : table.GetValueOrDefault(value, value);
+    public static string? Ar(Dictionary<string, string> table, string? value) => value is null ? null : table.GetValueOrDefault(value, value);
+
+    /// <summary>The word of an enum value, as the column shows it: what the report sorts by.</summary>
+    public static Func<TEnum, string> Word<TEnum>(Dictionary<string, string> table)
+        where TEnum : struct, Enum => value => table.GetValueOrDefault(value.ToString(), value.ToString());
 
     public static string Write<T>(IReadOnlyList<T> rows, IReadOnlyList<KitchenCsvColumn<T>> columns)
     {

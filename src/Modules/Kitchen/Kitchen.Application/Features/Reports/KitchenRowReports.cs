@@ -6,23 +6,41 @@ using Inventory.Contracts.Kitchen;
 using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.Reports;
+using Kitchen.Domain.Enums;
+using Kitchen.Domain.Production;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
+using Kitchen.Infrastructure.Endpoints;
 using Kitchen.Infrastructure.Lines;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Kitchen.Application.Features.Reports;
 
-internal sealed class GetMealWasteReportValidator : KitchenReportValidator<GetMealWasteReportQuery>;
+internal sealed class GetMealWasteReportValidator : KitchenReportValidator<GetMealWasteReportQuery>
+{
+    public GetMealWasteReportValidator() => this.ApplySortRules(q => q.Sort, KitchenReportSorts.MealWaste);
+}
 
-internal sealed class GetWriteOffReportValidator : KitchenReportValidator<GetWriteOffReportQuery>;
+internal sealed class GetWriteOffReportValidator : KitchenReportValidator<GetWriteOffReportQuery>
+{
+    public GetWriteOffReportValidator() => this.ApplySortRules(q => q.Sort, KitchenReportSorts.WriteOffs);
+}
 
-internal sealed class GetReturnReportValidator : KitchenReportValidator<GetReturnReportQuery>;
+internal sealed class GetReturnReportValidator : KitchenReportValidator<GetReturnReportQuery>
+{
+    public GetReturnReportValidator() => this.ApplySortRules(q => q.Sort, KitchenReportSorts.Returns);
+}
 
-internal sealed class GetStoreStockReportValidator : KitchenReportValidator<GetStoreStockReportQuery>;
+internal sealed class GetStoreStockReportValidator : KitchenReportValidator<GetStoreStockReportQuery>
+{
+    public GetStoreStockReportValidator() => this.ApplySortRules(q => q.Sort, KitchenReportSorts.StoreStock.Keys);
+}
 
-internal sealed class GetExtraReportValidator : KitchenReportValidator<GetExtraReportQuery>;
+internal sealed class GetExtraReportValidator : KitchenReportValidator<GetExtraReportQuery>
+{
+    public GetExtraReportValidator() => this.ApplySortRules(q => q.Sort, KitchenReportSorts.Extras);
+}
 
 /// <summary>FIX-K3: the shared pieces of the five row reports - the organisation-local date window as UTC bounds, and the names
 /// (lines, meals, items) read once per page, never per row.</summary>
@@ -43,7 +61,19 @@ internal static class RowReportNames
         Guid[] list = [.. ids.Distinct()];
         return list.Length == 0 ? [] : (await stock.GetItemsAsync(list, ct)).ToDictionary(i => i.ItemId, i => i.NameAr);
     }
+
+    /// <summary>The page of row ids by the item's name, which only Inventory knows: <paramref name="rows"/> is every matching row,
+    /// in the report's own order.</summary>
+    public static async Task<PagedList<Guid>> PageByItemAsync(
+        IKitchenStockPosting stock, IQueryable<ItemKey> rows, bool descending, IKitchenReportQuery q, CancellationToken ct)
+    {
+        List<ItemKey> keys = await rows.ToListAsync(ct);
+        Dictionary<Guid, string> names = await ItemsAsync(stock, keys.Select(k => k.ItemId), ct);
+        return keys.SortBy(k => names.GetValueOrDefault(k.ItemId), descending).Select(k => k.RowId).ToList().ToPagedList(q.Page, q.PageSize);
+    }
 }
+
+internal sealed record ItemKey(Guid RowId, Guid ItemId);
 
 /// <summary>FIX-K3 «هالك الوجبات» - Kitchen.Reports.View. Set-based: one paged join (waste × batch, both kitchen-scoped), then one
 /// read each for lines and meals. The value is servings × the batch's unit cost, null without Costing.View.</summary>
@@ -60,11 +90,50 @@ internal sealed class GetMealWasteReportHandler(KitchenDbContext db, ICurrentUse
             join b in db.MealBatches.AsNoTracking() on w.MealBatchId equals b.Id
             where (!narrow || onLines.Contains(b.ProductionLineId)) && (meal == null || b.MealId == meal)
                 && (fromUtc == null || w.CreatedAtUtc >= fromUtc) && (toUtc == null || w.CreatedAtUtc < toUtc)
-            orderby w.CreatedAtUtc descending, w.Id
-            select new { w.Id, w.Number, w.CreatedAtUtc, b.MealId, Batch = b.Number, LineId = w.ProductionLineId, w.Quantity, w.Reason, b.UnitCost, BatchLine = b.ProductionLineId, w.Notes };
-        var page = await query.ToPagedListAsync(q.Page, q.PageSize, ct);
-
+            select new { w, b };
         bool money = CostVisibility.Visible(currentUser);
+        ReportSort? sort = KitchenReportSorts.Of(q.Sort, money);
+        bool down = sort is { Descending: true };
+        PagedList<Guid>? picked = null;
+        if (sort is { Key: KitchenReportSorts.Value })
+        {
+            // The value takes the line's other costs: worked out for every matching row, then the page is loaded by id.
+            var keys = await query.OrderByDescending(x => x.w.CreatedAtUtc).ThenBy(x => x.w.Id)
+                .Select(x => new { x.w.Id, x.w.Quantity, x.b.UnitCost, BatchLine = x.b.ProductionLineId }).ToListAsync(ct);
+            Dictionary<Guid, decimal> per = await Production.LineOtherCosts.PerProducedServingAsync(db, [.. keys.Select(k => k.BatchLine)], ct);
+            picked = keys.SortBy(k => Value(k.UnitCost, per.GetValueOrDefault(k.BatchLine), k.Quantity), down).Select(k => k.Id).ToList().ToPagedList(q.Page, q.PageSize);
+            Guid[] ids = [.. picked];
+            query = query.Where(x => ids.Contains(x.w.Id));
+        }
+
+        var sorted = sort?.Key switch
+        {
+            "meal" => await query.OrderByNameAsync(
+                x => x.b.MealId, db.Meals.Where(m => query.Select(x => x.b.MealId).Contains(m.Id)).Select(m => new SortName(m.Id, m.NameAr)), down, ct),
+            "date" => query.OrderBySort(x => x.w.CreatedAtUtc, down),
+            "batch" => query.OrderBySort(x => x.b.Number, down),
+            "line" => query.OrderBySort(x => db.ProductionLines.Where(l => l.Id == x.w.ProductionLineId).Select(l => l.Number).FirstOrDefault(), down),
+            "qty" => query.OrderBySort(x => x.w.Quantity, down),
+            "reason" => query.OrderByWord(x => x.w.Reason, KitchenReportCsv.Word<MealWasteReason>(KitchenReportCsv.WasteReason), down),
+            _ => null,
+        };
+        var ordered = (sorted?.ThenByDescending(x => x.w.CreatedAtUtc) ?? query.OrderByDescending(x => x.w.CreatedAtUtc)).ThenBy(x => x.w.Id)
+            .Select(x => new
+            {
+                x.w.Id,
+                x.w.Number,
+                x.w.CreatedAtUtc,
+                x.b.MealId,
+                Batch = x.b.Number,
+                LineId = x.w.ProductionLineId,
+                x.w.Quantity,
+                x.w.Reason,
+                x.b.UnitCost,
+                BatchLine = x.b.ProductionLineId,
+                x.w.Notes,
+            });
+        var page = picked is null ? await ordered.ToPagedListAsync(q.Page, q.PageSize, ct) : picked.InOrder(await ordered.ToListAsync(ct), x => x.Id);
+
         Dictionary<Guid, string> lines = await RowReportNames.LinesAsync(db, page.Select(x => x.LineId), ct);
         Dictionary<Guid, string> meals = await ReportFilters.MealNamesAsync(db, page.Select(x => x.MealId), ct);
         // Owner (2026-12-03): a wasted meal is valued at its full cost - materials + the line's other costs per serving.
@@ -72,9 +141,12 @@ internal sealed class GetMealWasteReportHandler(KitchenDbContext db, ICurrentUse
         List<MealWasteReportRow> rows = [.. page.Select(x => new MealWasteReportRow(
             x.Id, x.Number, ReportFilters.LocalDate(x.CreatedAtUtc), x.MealId, meals.GetValueOrDefault(x.MealId),
             x.Batch, x.LineId is Guid l ? lines.GetValueOrDefault(l) : null, x.Quantity, x.Reason.ToString(),
-            ReportFilters.Money(money, Production.LineOtherCosts.BatchUnitCost(x.UnitCost, otherPer.GetValueOrDefault(x.BatchLine)) is decimal c ? decimal.Round(c * x.Quantity, 2) : null), x.Notes))];
+            ReportFilters.Money(money, Value(x.UnitCost, otherPer.GetValueOrDefault(x.BatchLine), x.Quantity)), x.Notes))];
         return Result.Success<IReadOnlyList<MealWasteReportRow>>(new PagedList<MealWasteReportRow>(rows, page.TotalCount));
     }
+
+    private static decimal? Value(decimal? unitCost, decimal otherPerServing, int quantity) =>
+        Production.LineOtherCosts.BatchUnitCost(unitCost, otherPerServing) is { } cost ? decimal.Round(cost * quantity, 2) : null;
 }
 
 /// <summary>FIX-K3 «شطب المواد» - Kitchen.Reports.View. One paged join (write-off × line rows, the header kitchen-scoped); the meal
@@ -94,11 +166,46 @@ internal sealed class GetWriteOffReportHandler(KitchenDbContext db, IKitchenStoc
             where (!narrow || w.LineId != null && onLines.Contains(w.LineId.Value))
                 && (meal == null || w.LineId != null && mealLines.Contains(w.LineId.Value))
                 && (fromUtc == null || w.CreatedAtUtc >= fromUtc) && (toUtc == null || w.CreatedAtUtc < toUtc)
-            orderby w.CreatedAtUtc descending, w.Id, l.Id
-            select new { w.Id, w.Number, w.CreatedAtUtc, w.LineId, w.Reason, w.Status, l.ItemId, l.Qty, l.Value, w.SaDocumentNumber };
-        var page = await query.ToPagedListAsync(q.Page, q.PageSize, ct);
-
+            select new { w, l };
         bool money = CostVisibility.Visible(currentUser);
+        ReportSort? sort = KitchenReportSorts.Of(q.Sort, money);
+        bool down = sort is { Descending: true };
+        PagedList<Guid>? picked = null;
+        if (sort is { Key: KitchenReportSorts.Item })
+        {
+            picked = await RowReportNames.PageByItemAsync(
+                stock, query.OrderByDescending(x => x.w.CreatedAtUtc).ThenBy(x => x.w.Id).ThenBy(x => x.l.Id).Select(x => new ItemKey(x.l.Id, x.l.ItemId)), down, q, ct);
+            Guid[] ids = [.. picked];
+            query = query.Where(x => ids.Contains(x.l.Id));
+        }
+
+        var sorted = sort?.Key switch
+        {
+            "date" => query.OrderBySort(x => x.w.CreatedAtUtc, down),
+            "line" => query.OrderBySort(x => db.ProductionLines.Where(p => p.Id == x.w.LineId).Select(p => p.Number).FirstOrDefault(), down),
+            "reason" => query.OrderByWord(x => x.w.Reason, KitchenReportCsv.Word<MaterialWriteOffReason>(KitchenReportCsv.WriteOffReason), down),
+            "status" => query.OrderByWord(x => x.w.Status, KitchenReportCsv.Word<DocumentStatus>(KitchenReportCsv.DocumentStatus), down),
+            "qty" => query.OrderBySort(x => x.l.Qty, down),
+            KitchenReportSorts.Value => query.OrderBySort(x => x.l.Value, down),
+            _ => null,
+        };
+        var ordered = (sorted?.ThenByDescending(x => x.w.CreatedAtUtc) ?? query.OrderByDescending(x => x.w.CreatedAtUtc)).ThenBy(x => x.w.Id).ThenBy(x => x.l.Id)
+            .Select(x => new
+            {
+                RowId = x.l.Id,
+                x.w.Id,
+                x.w.Number,
+                x.w.CreatedAtUtc,
+                x.w.LineId,
+                x.w.Reason,
+                x.w.Status,
+                x.l.ItemId,
+                x.l.Qty,
+                x.l.Value,
+                x.w.SaDocumentNumber,
+            });
+        var page = picked is null ? await ordered.ToPagedListAsync(q.Page, q.PageSize, ct) : picked.InOrder(await ordered.ToListAsync(ct), x => x.RowId);
+
         Dictionary<Guid, string> lines = await RowReportNames.LinesAsync(db, page.Select(x => x.LineId), ct);
         Dictionary<Guid, string> items = await RowReportNames.ItemsAsync(stock, page.Select(x => x.ItemId), ct);
         List<WriteOffReportRow> rows = [.. page.Select(x => new WriteOffReportRow(
@@ -126,11 +233,46 @@ internal sealed class GetReturnReportHandler(KitchenDbContext db, IKitchenStockP
             where (!narrow || r.LineId != null && onLines.Contains(r.LineId.Value))
                 && (meal == null || r.LineId != null && mealLines.Contains(r.LineId.Value))
                 && (fromUtc == null || r.CreatedAtUtc >= fromUtc) && (toUtc == null || r.CreatedAtUtc < toUtc)
-            orderby r.CreatedAtUtc descending, r.Id, l.Id
-            select new { r.Id, r.Number, r.CreatedAtUtc, r.LineId, r.Status, l.ItemId, l.Qty, l.Value, r.Reason, r.TransferDocumentNumber };
-        var page = await query.ToPagedListAsync(q.Page, q.PageSize, ct);
-
+            select new { r, l };
         bool money = CostVisibility.Visible(currentUser);
+        ReportSort? sort = KitchenReportSorts.Of(q.Sort, money);
+        bool down = sort is { Descending: true };
+        PagedList<Guid>? picked = null;
+        if (sort is { Key: KitchenReportSorts.Item })
+        {
+            picked = await RowReportNames.PageByItemAsync(
+                stock, query.OrderByDescending(x => x.r.CreatedAtUtc).ThenBy(x => x.r.Id).ThenBy(x => x.l.Id).Select(x => new ItemKey(x.l.Id, x.l.ItemId)), down, q, ct);
+            Guid[] ids = [.. picked];
+            query = query.Where(x => ids.Contains(x.l.Id));
+        }
+
+        var sorted = sort?.Key switch
+        {
+            "date" => query.OrderBySort(x => x.r.CreatedAtUtc, down),
+            "line" => query.OrderBySort(x => db.ProductionLines.Where(p => p.Id == x.r.LineId).Select(p => p.Number).FirstOrDefault(), down),
+            "status" => query.OrderByWord(x => x.r.Status, KitchenReportCsv.Word<DocumentStatus>(KitchenReportCsv.DocumentStatus), down),
+            "qty" => query.OrderBySort(x => x.l.Qty, down),
+            KitchenReportSorts.Value => query.OrderBySort(x => x.l.Value, down),
+            "doc" => query.OrderBySort(x => x.r.TransferDocumentNumber, down),
+            _ => null,
+        };
+        var ordered = (sorted?.ThenByDescending(x => x.r.CreatedAtUtc) ?? query.OrderByDescending(x => x.r.CreatedAtUtc)).ThenBy(x => x.r.Id).ThenBy(x => x.l.Id)
+            .Select(x => new
+            {
+                RowId = x.l.Id,
+                x.r.Id,
+                x.r.Number,
+                x.r.CreatedAtUtc,
+                x.r.LineId,
+                x.r.Status,
+                x.l.ItemId,
+                x.l.Qty,
+                x.l.Value,
+                x.r.Reason,
+                x.r.TransferDocumentNumber,
+            });
+        var page = picked is null ? await ordered.ToPagedListAsync(q.Page, q.PageSize, ct) : picked.InOrder(await ordered.ToListAsync(ct), x => x.RowId);
+
         Dictionary<Guid, string> lines = await RowReportNames.LinesAsync(db, page.Select(x => x.LineId), ct);
         Dictionary<Guid, string> items = await RowReportNames.ItemsAsync(stock, page.Select(x => x.ItemId), ct);
         List<ReturnReportRow> rows = [.. page.Select(x => new ReturnReportRow(
@@ -154,7 +296,7 @@ internal sealed class GetStoreStockReportHandler(
         List<(string? StoreName, KitchenStoreBalance? Balance, Guid ItemId, decimal Attributed)> raw = [];
         // KL-A6: one row set per kitchen warehouse («مخازن المطبخ»), or the one the filter names.
         List<Guid> listed = await db.KitchenWarehouses.AsNoTracking()
-            .Where(w => q.WarehouseId == null || w.WarehouseId == q.WarehouseId).OrderBy(w => w.SortOrder).Select(w => w.WarehouseId).ToListAsync(ct);
+            .Where(w => q.WarehouseId == null || w.WarehouseId == q.WarehouseId).OrderBy(w => w.SortOrder).ThenBy(w => w.WarehouseId).Select(w => w.WarehouseId).ToListAsync(ct);
         Dictionary<Guid, string> names = listed.Count == 0 ? []
             : (await warehouses.GetAllAsync("All", ct)).Where(w => listed.Contains(w.Id)).ToDictionary(w => w.Id, w => w.NameAr);
         foreach (Guid warehouseId in listed)
@@ -169,13 +311,14 @@ internal sealed class GetStoreStockReportHandler(
         }
 
         Dictionary<Guid, string> items = await RowReportNames.ItemsAsync(stock, raw.Select(r => r.ItemId), ct);
+        // An item held by several stores keeps the stores' own order (the sort is stable), so every row has one place.
         List<StoreStockReportRow> rows = [.. raw
             .Select(r => new StoreStockReportRow(
                 r.StoreName, r.ItemId, items.GetValueOrDefault(r.ItemId), r.Balance?.Qty ?? 0, ReportFilters.Money(money, r.Balance?.Rate ?? 0),
                 ReportFilters.Money(money, r.Balance?.Value ?? 0), r.Attributed, Math.Max(0, (r.Balance?.Qty ?? 0) - r.Attributed)))
             .Where(r => r.Qty != 0 || r.Attributed != 0)
             .OrderBy(r => r.ItemNameAr, StringComparer.Ordinal).ThenBy(r => r.ItemId)];
-        return Result.Success<IReadOnlyList<StoreStockReportRow>>(rows.ToPagedList(q.Page, q.PageSize));
+        return Result.Success<IReadOnlyList<StoreStockReportRow>>(rows.Sort(KitchenReportSorts.StoreStock, q.Sort).ToPagedList(q.Page, q.PageSize));
     }
 }
 
@@ -189,10 +332,36 @@ internal sealed class GetExtraReportHandler(KitchenDbContext db, IKitchenStockPo
         (DateTime? fromUtc, DateTime? toUtc) = RowReportNames.Window(q);
         Guid? meal = q.MealId;
         (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.FundId, q.WarehouseId);
-        var page = await db.ProductionExtras.AsNoTracking()
+        IQueryable<ProductionExtra> query = db.ProductionExtras.AsNoTracking()
             .Where(e => (!narrow || onLines.Contains(e.ProductionLineId)) && (meal == null || e.MealId == meal)
-                && (fromUtc == null || e.RequestedAtUtc >= fromUtc) && (toUtc == null || e.RequestedAtUtc < toUtc))
-            .OrderByDescending(e => e.RequestedAtUtc).ThenBy(e => e.Id)
+                && (fromUtc == null || e.RequestedAtUtc >= fromUtc) && (toUtc == null || e.RequestedAtUtc < toUtc));
+        bool money = CostVisibility.Visible(currentUser);
+        ReportSort? sort = KitchenReportSorts.Of(q.Sort, money);
+        bool down = sort is { Descending: true };
+        PagedList<Guid>? picked = null;
+        if (sort is { Key: KitchenReportSorts.Item })
+        {
+            picked = await RowReportNames.PageByItemAsync(
+                stock, query.OrderByDescending(e => e.RequestedAtUtc).ThenBy(e => e.Id).Select(e => new ItemKey(e.Id, e.ProductId)), down, q, ct);
+            Guid[] ids = [.. picked];
+            query = query.Where(e => ids.Contains(e.Id));
+        }
+
+        IOrderedQueryable<ProductionExtra>? sorted = sort?.Key switch
+        {
+            "date" => query.OrderBySort(e => e.RequestedAtUtc, down),
+            "line" => query.OrderBySort(e => db.ProductionLines.Where(l => l.Id == e.ProductionLineId).Select(l => l.Number).FirstOrDefault(), down),
+            "meal" => await query.OrderByNameAsync(
+                e => e.MealId, db.Meals.Where(m => query.Select(e => e.MealId).Contains(m.Id)).Select(m => new SortName(m.Id, m.NameAr)), down, ct),
+            "kind" => query.OrderByWord(e => e.Kind, KitchenReportCsv.Word<ExtraKind>(KitchenReportCsv.ExtraKind), down),
+            "qty" => query.OrderBySort(e => e.Quantity, down),
+            "reason" => query.OrderByWord(e => e.ReasonCategory, KitchenReportCsv.Word<ExtraReason>(KitchenReportCsv.ExtraReason), down),
+            "charge" => query.OrderByWord(e => e.Charge, KitchenReportCsv.Word<ExtraCharge>(KitchenReportCsv.ExtraCharge), down),
+            "status" => query.OrderByWord(e => e.Status, KitchenReportCsv.Word<ExtraStatus>(KitchenReportCsv.ExtraStatus), down),
+            KitchenReportSorts.Value => query.OrderBySort(e => e.EstimatedValue, down),
+            _ => null,
+        };
+        var ordered = (sorted?.ThenByDescending(e => e.RequestedAtUtc) ?? query.OrderByDescending(e => e.RequestedAtUtc)).ThenBy(e => e.Id)
             .Select(e => new
             {
                 e.Id,
@@ -207,10 +376,9 @@ internal sealed class GetExtraReportHandler(KitchenDbContext db, IKitchenStockPo
                 e.Charge,
                 e.Status,
                 e.EstimatedValue,
-            })
-            .ToPagedListAsync(q.Page, q.PageSize, ct);
+            });
+        var page = picked is null ? await ordered.ToPagedListAsync(q.Page, q.PageSize, ct) : picked.InOrder(await ordered.ToListAsync(ct), x => x.Id);
 
-        bool money = CostVisibility.Visible(currentUser);
         Dictionary<Guid, string> lines = await RowReportNames.LinesAsync(db, page.Select(x => (Guid?)x.ProductionLineId), ct);
         Dictionary<Guid, string> meals = await ReportFilters.MealNamesAsync(db, page.Select(x => x.MealId), ct);
         Dictionary<Guid, string> items = await RowReportNames.ItemsAsync(stock, page.Select(x => x.ProductId), ct);
