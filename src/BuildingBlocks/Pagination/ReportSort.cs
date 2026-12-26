@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using System.Text;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 
 namespace BuildingBlocks.Pagination;
 
@@ -26,6 +27,9 @@ public sealed record ReportSort(string Key, bool Descending)
 /// shows. The same object gives the validator its keys.</summary>
 public sealed class SortColumns<T>() : Dictionary<string, Func<T, IComparable?>>(StringComparer.Ordinal);
 
+/// <summary>A record's id and its Arabic name, all that <see cref="ReportSorting.OrderByNameAsync"/> reads of it.</summary>
+public sealed record SortName(Guid Id, string? Name);
+
 public static class ReportSorting
 {
     /// <summary>400 for a key that is unknown or empty, naming the allowed ones.</summary>
@@ -48,9 +52,10 @@ public static class ReportSorting
         return [.. (descending ? known.ThenByDescending(x => x.Value, Values) : known.ThenBy(x => x.Value, Values)).Select(x => x.Row)];
     }
 
-    /// <summary>In SQL: by <paramref name="key"/>, a text column by its own collation. Postgres puts nulls first when
-    /// descending, so a key that can be null is ordered by "is null" before its value. The caller adds the report's own
-    /// order after it (<c>ThenBy</c> …), down to the unique key.</summary>
+    /// <summary>In SQL: by <paramref name="key"/>. A document's number compares by its column's collation; a name goes through
+    /// <see cref="OrderByNameAsync"/>, which puts 9 before 10. Postgres puts nulls first when descending, so a key that can be
+    /// null is ordered by "is null" before its value. The caller adds the report's own order after it (<c>ThenBy</c> …), down to
+    /// the unique key.</summary>
     public static IOrderedQueryable<T> OrderBySort<T, TKey>(this IQueryable<T> query, Expression<Func<T, TKey>> key, bool descending)
     {
         if (default(TKey) is not null)
@@ -83,6 +88,32 @@ public static class ReportSorting
 
         return Expression.Lambda<Func<T, int?>>(place, column.Parameters);
     }
+
+    /// <summary>In SQL: by the Arabic word of an enum column (<see cref="WordOrder"/>), for a query whose row is a join.</summary>
+    public static IOrderedQueryable<T> OrderByWord<T, TEnum>(
+        this IQueryable<T> query, Expression<Func<T, TEnum?>> column, Func<TEnum, string> word, bool descending)
+        where TEnum : struct, Enum => query.OrderBySort(WordOrder(column, word), descending);
+
+    /// <summary>In SQL: by the name of the record that <paramref name="id"/> points at, for a short list of records.
+    /// <paramref name="names"/> is read once and put in order by <see cref="SortText.Key"/>, and the query orders by the place
+    /// found there: equal keys share one; no id, no record and no name have none.</summary>
+    public static async Task<IOrderedQueryable<T>> OrderByNameAsync<T>(
+        this IQueryable<T> query, Expression<Func<T, Guid?>> id, IQueryable<SortName> names, bool descending, CancellationToken ct)
+    {
+        List<SortName> read = await names.AsNoTracking().ToListAsync(ct);
+        var ordered = read.GroupBy(n => SortText.Key(n.Name)).Where(g => g.Key is not null).OrderBy(g => g.Key, StringComparer.Ordinal)
+            .SelectMany((g, place) => g.Select(n => (n.Id, Place: place))).ToList();
+        // Captured, so EF sends the two arrays as parameters. An id that is not there reads outside the array: null.
+        Guid?[] ids = [.. ordered.Select(x => (Guid?)x.Id)];
+        int?[] places = [.. ordered.Select(x => (int?)x.Place)];
+        Expression<Func<Guid?, int?>> placeOf = x => places[Array.IndexOf(ids, x)];
+        Expression body = ReplacingExpressionVisitor.Replace(placeOf.Parameters[0], id.Body, placeOf.Body);
+        return query.OrderBySort(Expression.Lambda<Func<T, int?>>(body, id.Parameters), descending);
+    }
+
+    /// <summary>A page whose ids were sorted in memory: the loaded <paramref name="rows"/> in the order of those ids.</summary>
+    public static PagedList<T> InOrder<T>(this PagedList<Guid> ids, IEnumerable<T> rows, Func<T, Guid> idOf) =>
+        new([.. ids.Join(rows, id => id, idOf, (_, row) => row)], ids.TotalCount);
 
     private static readonly Comparer<IComparable?> Values = Comparer<IComparable?>.Create((a, b) =>
         a is string x && b is string y ? string.CompareOrdinal(x, y) : Comparer<IComparable>.Default.Compare(a, b));

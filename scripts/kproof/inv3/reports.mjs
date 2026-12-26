@@ -144,21 +144,21 @@ export default async function reports(admin) {
   return s.results;
 }
 
-// ---------------------------------------------------------------- issue 119: the seven paged reports sort by a column title
+// ---------------------------------------------------------------- issue 119: the seven paged reports sort by a column title (kv2/krp.mjs uses the exported helpers for the kitchen's ten)
 
 /** The API's one rule for sorted text (BuildingBlocks SortText), said again here so the proof does not lean on it: no
  * tashkeel or tatweel, one alef, ؤ and ئ as ء, ى as ي, ة as ت, no case, single spaces, a number by its value; then ordinal. */
 const textKey = (v) => String(v).replace(/[\u0640\u064B-\u065F\u0670]/g, '').replace(/[أإآٱ]/g, 'ا').replace(/[ؤئ]/g, 'ء').replace(/ى/g, 'ي').replace(/ة/g, 'ت')
   .toLowerCase().replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 0x660)).replace(/\d+/g, (d) => d.replace(/^0+(?=\d)/, '').padStart(20, '0'))
   .trim().replace(/\s+/g, ' ');
-const missing = (v) => v === null || v === undefined || v === '' || v === '—';
+export const missing = (v) => v === null || v === undefined || v === '' || v === '—';
 const compare = (a, b) => (typeof a === 'number' ? a - b : textKey(a) < textKey(b) ? -1 : textKey(a) > textKey(b) ? 1 : 0);
 /** The order a sort must give: a missing value last either way, equal rows as the default order has them. */
-const sorted = (rows, valueOf, descending) => rows.map((row) => ({ row, v: valueOf(row) })).sort((a, b) =>
+export const sorted = (rows, valueOf, descending) => rows.map((row) => ({ row, v: valueOf(row) })).sort((a, b) =>
   (missing(a.v) || missing(b.v) ? Number(missing(a.v)) - Number(missing(b.v)) : (descending ? -1 : 1) * compare(a.v, b.v))).map((x) => x.row);
 /** An instant as text that orders by time, whatever number of decimals it was written with. */
-const instant = (iso) => { const [at, part = ''] = iso.replace('Z', '').split('.'); return `${at}.${part.padEnd(7, '0')}`; };
-const parseCsv = (text) => text.replace(/^\uFEFF/, '').split('\n').map((l) =>
+export const instant = (iso) => { const [at, part = ''] = iso.replace('Z', '').split('.'); return `${at}.${part.padEnd(7, '0')}`; };
+export const parseCsv = (text) => text.replace(/^\uFEFF/, '').split('\n').map((l) =>
   [...`,${l}`.matchAll(/,(?:"((?:[^"]|"")*)"|([^,]*))/g)].map((m) => (m[1] === undefined ? m[2] : m[1].replaceAll('""', '"'))));
 
 async function sorting(s, admin, { g, piece, day, submit }) {
@@ -186,7 +186,7 @@ async function sorting(s, admin, { g, piece, day, submit }) {
   };
 
   const wh = {}, items = [];
-  let lentAt, warehouseRank, familyName;
+  let lentAt, warehouseName, familyName;
 
   await s.proof('P5.9', 'sort data: items, warehouses, issues, receipts, lendings and retirement requests whose values differ, tie and are missing', async () => {
     const kilo = await unit(admin, 'كيلو', 'kg', true);
@@ -248,8 +248,7 @@ async function sorting(s, admin, { g, piece, day, submit }) {
     await api('PUT', `/api/inventory/retirement-requests/${await retire('B', 'Expired', 'Scrap', [[1, 1]])}/approve`, approver, { note: 'KPROOF', disposalMethod: null });
     await retire('A', 'Unusable', null, [[2, 1]]);
 
-    // the warehouse of a request is ordered in SQL, by the name column's own collation
-    warehouseRank = JSON.parse(sql1('select json_object_agg("Id", n) from (select "Id", dense_rank() over (order by "NameAr") n from inv."Warehouses") x'));
+    warehouseName = JSON.parse(sql1('select json_object_agg("Id", "NameAr") from inv."Warehouses"'));
     familyName = JSON.parse(sql1('select json_object_agg("Id", "NameAr") from ben."Families"'));
   });
 
@@ -285,7 +284,7 @@ async function sorting(s, admin, { g, piece, day, submit }) {
     {
       name: 'retirement-requests', path: `/api/inventory/retirement-requests?${today}`, id: (r) => r.id, gaps: ['disposal'], before: (a, b) => a.number > b.number,
       keys: {
-        warehouse: (r) => warehouseRank[r.warehouseId], reason: (r) => r.reasonAr, disposal: (r) => r.disposalMethodAr, lines: (r) => r.lines, value: (r) => r.totalValue,
+        warehouse: (r) => warehouseName[r.warehouseId], reason: (r) => r.reasonAr, disposal: (r) => r.disposalMethodAr, lines: (r) => r.lines, value: (r) => r.totalValue,
         requested: (r) => instant(r.requestedAtUtc), status: (r) => r.statusAr,
       },
     },
@@ -311,10 +310,15 @@ async function sorting(s, admin, { g, piece, day, submit }) {
     }
   });
 
-  await s.proof('P5.11', 'Arabic text: hamza and ta marbuta fold, a number sorts by its value (2 before 10)', async () => {
+  await s.proof('P5.11', 'Arabic text: hamza and ta marbuta fold, a number sorts by its value (2 before 10), in memory and in SQL', async () => {
     const names = (await readAll(`/api/inventory/reports/stock-balance?warehouseId=${wh.A}`, 'name', 2)).map((r) => r.nameAr.replace(`KPROOF ${t} `, ''));
     log(`  ${names.join(' < ')}`);
     eq(names.join('|'), 'إبرة|أرز|اسمنت|صنف 2|صنف 10', 'names');
+    // the requests are ordered in SQL, by the place of the name: each warehouse's rows together, 9 before 10
+    const warehouses = async (sort) => (await readAll(`/api/inventory/retirement-requests?from=${day(0)}&to=${day(0)}`, sort, 2)).map((r) => r.warehouseId)
+      .filter((id) => id === wh.A || id === wh.B).map((id) => (id === wh.A ? 10 : 9)).join();
+    eq(await warehouses('warehouse'), '9,9,10,10,10', 'retirement requests by warehouse');
+    eq(await warehouses('-warehouse'), '10,10,10,9,9', 'retirement requests by warehouse, descending');
   });
 
   await s.proof('P5.12', 'stock-ledger sorts by date only: newest first is the same rows reversed, each with the same balance after it; the CSV puts the opening row last', async () => {
