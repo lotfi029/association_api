@@ -17,11 +17,16 @@
 //  11  a kitchen-fund-only accountant sees only that fund's documents under every source
 //  12  the stored source agrees with the links of every document in the database (receipts by proofs 2 and 3 only: a
 //      warehouse can join or leave «مخازن المطبخ» later)
+//  13  what the previous API version leaves at 6 is filled by the function the migration and every start run; a manual one stays
+//  14  the migration's WARNING counts the store receipts it can't be sure of: no Inventory row, or a warehouse once on the list
 // Every money proof ends with the balance and party checks (0 rows each).
-// Not proved here: the migration's fill of old documents (it runs once, before the API starts); 12 checks its result.
+// Not proved here: the first migration's fill of old documents (it runs once, before the API starts; 12 checks its result), and
+// that the API calls the function at its start.
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { api, eq, fail, familyBody, familyHead, log, ok, request, sql, sql1, suite, today, dayOffset, waitFor } from './lib.mjs';
-import { categoryId, createAccount, expense, financeFixture, FUND, income, reverse, submit, txn } from './finlib.mjs';
+import { api, eq, fail, familyBody, familyHead, log, ok, REPO, request, sql, sql1, suite, today, dayOffset, waitFor } from './lib.mjs';
+import { categoryId, createAccount, expense, financeFixture, FUND, income, reverse, sqlScript, submit, txn } from './finlib.mjs';
 import { parseCsv } from './csv1.mjs';
 import { borrower, collect, loanAccount, payout, product, registerLoan, setup } from './loanlib.mjs';
 import { assertParty } from './pty.mjs';
@@ -38,6 +43,7 @@ const SOURCES = {
   Loans: { value: 5, ar: 'القرض الحسن' },
   Manual: { value: 6, ar: 'إدخال يدوي' },
 };
+const MIGRATIONS = join(REPO, 'src/Modules/Finance/Finance.Infrastructure/Persistence/Migrations');
 const APPLIANCES = '0f1c0205-0000-7000-8000-000003000000'; // a need category root that is not health data (nwf)
 const sorted = (ids) => [...ids].sort().join(' ');
 
@@ -308,6 +314,50 @@ export default async function src1(f) {
         else t."Source" = 6 end`);
     log(`  by source: ${sql(`select "Source" || ': ' || count(*) from fin."FinancialTransactions" group by "Source" order by "Source"`).split('\n').join(', ')}`);
     eq(wrong, '0', 'documents whose source disagrees with their links');
+  });
+
+  await s.proof(13, 'linked documents left at 6 by the previous version, and their reversals, are filled; manual ones stay and a second run changes nothing (rolled back)', async () => {
+    const linked = all().filter((d) => d.source !== 'Manual');
+    const list = (docs) => docs.map((d) => `'${d.id}'`).join(', ');
+    const out = sqlScript(`
+BEGIN;
+DO $$ BEGIN PERFORM fin.fill_transaction_sources(); END $$;
+UPDATE fin."FinancialTransactions" SET "Source" = 6 WHERE "Id" IN (${list(linked)});
+SELECT 'filled ' || fin.fill_transaction_sources();
+SELECT 'again ' || fin.fill_transaction_sources();
+SELECT "Id" || ' ' || "Source" FROM fin."FinancialTransactions" WHERE "Id" IN (${list(all())});
+ROLLBACK;
+`);
+    const got = Object.fromEntries(out.split('\n').map((l) => l.trim().split(' ')));
+    eq(got.filled, linked.length, 'every linked document, and nothing else');
+    eq(got.again, 0, 'a second run');
+    for (const d of all()) eq(got[d.id], SOURCES[d.source].value, `${d.source} ${d.what}`);
+  });
+
+  await s.proof(14, 'the migration\'s WARNING counts store receipts with no Inventory row, and those of a warehouse taken off the kitchen list (rolled back)', async () => {
+    const file = readdirSync(MIGRATIONS).find((n) => /^\d{14}_SRCFillSources\.cs$/.test(n)) ?? fail('the SRCFillSources migration is missing');
+    const block = readFileSync(join(MIGRATIONS, file), 'utf8').match(/DO \$unsure\$[\s\S]*?END \$unsure\$;/)?.[0] ?? fail('the counting block is not in the migration');
+    ok(block.includes('RAISE WARNING'), 'it warns');
+    // The migration's own block, raising an error instead: psql's error text reaches this script, a warning doesn't.
+    const counts = (before) => {
+      try {
+        sqlScript(`BEGIN;\n${before}\n${block.replace('RAISE WARNING', 'RAISE EXCEPTION')}\nROLLBACK;`);
+        return [0, 0]; // nothing to warn about
+      } catch (e) {
+        const m = /may be kitchen: (\d+) with no Inventory row, (\d+) whose warehouse/.exec(e.message);
+        if (!m) throw e;
+        return [Number(m[1]), Number(m[2])];
+      }
+    };
+    const [noRow, wasKitchen] = counts('');
+    log(`  now: ${noRow} with no Inventory row, ${wasKitchen} of a warehouse taken off the list`);
+    const after = counts(`
+UPDATE fin."FinancialTransactions" SET "SourceReceiptId" = gen_random_uuid() WHERE "Id" = '${made.Inventory.receipt}';
+UPDATE fin."FinancialTransactions" SET "Source" = 1 WHERE "Id" IN ('${made.Kitchen.receipt}', '${made.Kitchen.return}');
+DELETE FROM kit."KitchenWarehouses" WHERE "WarehouseId" = '${ctx.kitchen}';`);
+    eq(after[0] - noRow, 1, 'the receipt whose Inventory row is gone');
+    eq(after[1] - wasKitchen, 2, 'the receipt and the return of the warehouse taken off the list');
+    eq(stored(made.Kitchen.receipt), SOURCES.Kitchen.value, 'rolled back');
   });
 
   return s.results;
