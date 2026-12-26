@@ -201,7 +201,7 @@ export default async function fdp1(f) {
     }
   });
 
-  await s.proof(6, 'The row: names of the accounts and of the other fund, category, party, source; a purchase receipt has no source here', async () => {
+  await s.proof(6, 'The row: names of the accounts and of the other fund, category, party, source', async () => {
     const onA = new Map((await documents(ctx.A)).rows.map((x) => [x.id, x]));
     const onB = new Map((await documents(ctx.B)).rows.map((x) => [x.id, x]));
     const inc = onA.get(ctx.income);
@@ -218,7 +218,7 @@ export default async function fdp1(f) {
     const reversal = [...ctx.reversals].find(([, e]) => e[0] === 'reversal of transfer A to B')[0];
     eq(`${onB.get(reversal).type} ${onB.get(reversal).otherFundNameAr}`, `Reversal ${nameOf('A')}`, 'its reversal names the other fund too');
     const receipt = onA.get(ctx.noAmount);
-    eq(`${receipt.status} ${receipt.amount} ${receipt.effect ?? null} ${receipt.source ?? null} ${receipt.needsReview}`, 'Cancelled 0 null null false', 'the receipt\'s draft, cancelled');
+    eq(`${receipt.status} ${receipt.amount} ${receipt.effect ?? null} ${receipt.source} ${receipt.needsReview}`, 'Cancelled 0 null Inventory false', 'the receipt\'s draft, cancelled');
   });
 
   await s.proof(7, 'Paging, the total, newest first, the dates and the search', async () => {
@@ -243,11 +243,27 @@ export default async function fdp1(f) {
     eq(dated.rows.map((x) => x.id).join(), ctx.expense, 'one day');
     eq(dated.total, 1, 'one day: the total');
     const { number } = all.rows.find((x) => x.id === ctx.between);
+    /** The ids the documents list finds on fund A for one text. */
+    const pages = async (text) => {
+      const found = [];
+      for (let page = 1; ; page += 1) {
+        const p = await api('GET', `/api/finance/transactions?fundId=${ctx.A}&search=${encodeURIComponent(text)}&page=${page}&pageSize=100`, fm);
+        found.push(...p.items.map((x) => x.id));
+        if (p.items.length < 100) return found;
+      }
+    };
     for (const [what, text, id] of [['number', number, ctx.between], ['notes', `بحث ${tag}`, ctx.income]]) {
       const found = await documents(ctx.A, `?search=${encodeURIComponent(text)}&page=0&size=20`);
       // A reversal carries its original's number as its reference, so it is found with it.
       ok(found.rows.some((x) => x.id === id) && found.rows.every((x) => x.id === id || ctx.reversals.has(x.id)), `search by ${what}`);
       eq(found.total, found.rows.length, `search by ${what}: the total`);
+    }
+    // The same search as the documents list: the amount, and the other party's name.
+    for (const text of ['100', 'KPROOF']) {
+      const listed = new Set(await pages(text));
+      const found = await documents(ctx.A, `?search=${encodeURIComponent(text)}`);
+      ok(found.rows.some((x) => x.id === ctx.income), `«${text}» finds the income`);
+      eq(found.rows.map((x) => x.id).sort().join(), all.rows.map((x) => x.id).filter((id) => listed.has(id)).sort().join(), `«${text}»: the same as the documents list`);
     }
     eq((await documents(ctx.A, '?search=%25')).total, 0, 'a % is a letter, not a wildcard');
   });

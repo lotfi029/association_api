@@ -290,14 +290,13 @@ export default async function sum1(f) {
     assertLoanConsistent('sum1 7');
   });
 
-  /** The write-off, asked for and posted. */
+  /** The write-off: one step. */
   const writeOff = async (loan) => {
     const form = new FormData();
     form.append('reason', 'KPROOF إعفاء');
     const res = await fetch(`${API_URL}${L}/${loan}/write-off`, { method: 'POST', headers: { Authorization: `Bearer ${fm}` }, body: form });
     const text = await res.text();
-    eq(res.status, 201, `write-off request (${text.slice(0, 200)})`);
-    await api('POST', `/api/finance/entries/${JSON.parse(text).id}/submit`, fm, undefined, [204]);
+    eq(res.status, 201, `write-off (${text.slice(0, 200)})`);
     eq(loanRow(loan).status, LOAN.WrittenOff, 'written off');
   };
 

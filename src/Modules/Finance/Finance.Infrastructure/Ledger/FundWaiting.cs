@@ -9,8 +9,8 @@ internal sealed record FundWaitingSum(decimal In, decimal Out, int Count);
 
 /// <summary>
 /// The documents that wait to post on a fund - Draft, or a PendingApproval left from before NOAPP - in one place: the funds list
-/// shows them, and a fund with one of them can't be stopped. <b>The caller gives gated documents</b> (<c>ApplyFundScope</c>); one
-/// is on a fund when either of its sides is.
+/// shows them, a fund with one of them can't be stopped, and the fund check takes what they pay out off the balance.
+/// <b>The caller gives gated documents</b> (<c>ApplyFundScope</c>), or says why not; one is on a fund when either of its sides is.
 /// </summary>
 internal static class FundWaiting
 {

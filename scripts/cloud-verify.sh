@@ -5,7 +5,7 @@
 # first failure; if it fails, fix the environment before writing any feature code.
 #   1. setup -> seed-users -> kproof-data, TWICE (the second pass must succeed as a no-op)
 #   2. every kproof.<role>@local logs in (200); GET /api/permissions/catalog = EXPECTED_CATALOG below (170)
-#   3. role-claim counts; \dt kit.* = 30 tables, inv.* = 31, fin.* = 32 (the EXPECTED_* constants below)
+#   3. role-claim counts; \dt kit.* = 30 tables, inv.* = 31, fin.* = 34 (the EXPECTED_* constants below)
 #   4. scripts/cloud-fresh-check.sh (scratch database bring-up, then dropped)
 #   5. scripts/format-check.sh (the format gate on a CRLF copy of the tree, untracked files included)
 set -euo pipefail

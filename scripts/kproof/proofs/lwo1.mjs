@@ -161,8 +161,8 @@ export default async function lwo1(f) {
     // No route leaves a collection pending any more (NOAPP); one from before may still be there.
     const pending = sql1('select gen_random_uuid()');
     sqlScript(`INSERT INTO fin."FinancialTransactions"("Id","Number","Type","Date","Amount","AccountId","FundId","FundKind","IsInterFund","CategoryId","LoanId","Status",
-        "IsSystemGenerated","NeedsReview","IsActive","CreatedAtUtc","CreatedBy")
-      VALUES ('${pending}', 'KPW-P-${f.tag}', 1, '${today()}', 100, '${ctx.account}', '${loanFund}', 4, false, '${categoryId('LOAN-REPAY')}', '${loan}', 2, false, false, true, now(), '${fmId}');`);
+        "IsSystemGenerated","NeedsReview","IsActive","CreatedAtUtc","CreatedBy","Source")
+      VALUES ('${pending}', 'KPW-P-${f.tag}', 1, '${today()}', 100, '${ctx.account}', '${loanFund}', 4, false, '${categoryId('LOAN-REPAY')}', '${loan}', 2, false, false, true, now(), '${fmId}', 5);`);
     try {
       await refused(fm, loan, 409, 'Loan.HasPendingCollections');
     } finally {

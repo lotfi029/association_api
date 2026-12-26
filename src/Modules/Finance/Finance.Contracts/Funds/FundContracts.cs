@@ -14,13 +14,13 @@ public sealed record FundSummary(
 
 /// <summary>One document of a fund (<c>GET /funds/{id}/documents</c>). <c>Effect</c>: what the document did to THIS fund, the sum of
 /// the fund's own movements of it - minus on the giving side of a transfer between funds and plus on the other, 0 for a transfer
-/// inside the fund; null while it is not posted. A transfer's <c>AccountNameAr</c> is the account it takes from. <c>Source</c>:
-/// Kitchen / Needs / Sponsorships / Loans / Manual, a reversal's is its original's; null for a vendor receipt or purchase return.
+/// inside the fund; null while it is not posted. A transfer's <c>AccountNameAr</c> is the account it takes from. <c>Source</c>: as on
+/// <c>TransactionSummary</c>; a reversal's is its original's.
 /// <c>OtherFundNameAr</c>: the other fund of a transfer between funds, null when the caller may not see it.</summary>
 public sealed record FundDocumentRow(
     Guid Id, string Number, string Type, string Status, DateOnly Date, decimal Amount, decimal? Effect,
     string? AccountNameAr, string? ToAccountNameAr, string? CategoryNameAr, string? CounterpartyAr, string? Notes,
-    string? Source, bool NeedsReview, string? OtherFundNameAr);
+    string Source, bool NeedsReview, string? OtherFundNameAr);
 
 public sealed record FundAccessItem(Guid EmployeeId, string EmployeeNumber, string FullNameAr, bool IsActive, Guid GrantedBy, DateTime GrantedAtUtc);
 
@@ -29,7 +29,8 @@ public sealed record GetFundsQuery(bool IncludeInactive) : IQuery<IReadOnlyList<
 public sealed record GetFundQuery(Guid Id) : IQuery<FundSummary>;
 
 /// <summary>Every document whose money belongs to the fund (either side of a transfer), in any status, newest first. Optional
-/// 0-based paging: no <see cref="Page"/> = the whole list. <see cref="From"/>/<see cref="To"/> bound the document date, inclusive.</summary>
+/// 0-based paging: no <see cref="Page"/> = the whole list. <see cref="From"/>/<see cref="To"/> bound the document date, inclusive.
+/// <see cref="Search"/> finds what the documents list's search finds.</summary>
 public sealed record GetFundDocumentsQuery(Guid FundId, DateOnly? From, DateOnly? To, string? Search, int? Page, int? PageSize)
     : IQuery<IReadOnlyList<FundDocumentRow>>;
 
