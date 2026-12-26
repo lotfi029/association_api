@@ -3,6 +3,7 @@
 #                                        tagged <sha> + latest
 #                                        then deploy that sha to the VPS (job `deploy`)
 #   pull_request into master:           gates, then build both images with push: false (nothing published)
+#                                        beside it, job `proofs`: one API proof and one browser proof on a test stack
 # The VPS only pulls (association_docs operations/deploy-hostinger.md). GHCR auth is the workflow's own GITHUB_TOKEN; the deploy job's
 # SSH secrets are in the `production` environment.
 name: release
@@ -139,6 +140,79 @@ jobs:
             echo "- \`${{ env.MIGRATE_IMAGE }}:${{ github.sha }}\`"
             echo "Deploy on the VPS: \`./deploy.sh ${{ github.sha }} <web-sha>\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # association_docs#117: the proofs go stale when nobody runs them. A pull request runs the API proof sec3 and the browser proof
+  # sign-in on a stack of its own (scripts/kproof/stack), with the web's master. No secret is needed, and `deploy` does not wait for it.
+  proofs:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    env:
+      STACK: scripts/kproof/stack/stack.sh
+      WEB: association_web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out the web
+        uses: actions/checkout@v4
+        with:
+          repository: lotfi029/association_web
+          path: ${{ env.WEB }}
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: ${{ env.WEB }}/e2e/cloud/package-lock.json
+
+      - name: Browser for the web's proofs
+        working-directory: ${{ env.WEB }}/e2e/cloud
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps --only-shell chromium
+
+      - name: Start the stack
+        run: bash "$STACK" up --name ci --web "$WEB"
+
+      - name: Seed the stack
+        id: seed
+        run: bash "$STACK" seed --name ci
+
+      - name: API proof sec3
+        run: bash "$STACK" prove --name ci sec3
+
+      # Also when sec3 failed: one run then tells about both.
+      - name: Browser proof sign-in
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
+        run: bash "$STACK" walk --name ci "$WEB" sign-in
+
+      - name: Save the containers' logs
+        if: failure()
+        run: bash "$STACK" logs --name ci
+
+      # Only out/: the stack's secrets are in the folder above it.
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proof-logs
+          path: ~/.ams-stacks/ci/out
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Remove the stack
+        if: always()
+        run: bash "$STACK" down --name ci
 
   # Auto-deploy: after the images are pushed from master, run deploy.sh on the VPS for this sha (web keeps its tag).
   # The CI key can only run /opt/ams/ci-deploy.sh (forced command), which takes the shared lock with the web repo.

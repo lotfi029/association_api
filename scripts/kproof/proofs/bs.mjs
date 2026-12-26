@@ -25,11 +25,11 @@
 //        back adds 1, and 20 shifts raced against payment approvals give zero 40P01.
 //   A6   Dates in server text: every one of the 16 text/csv endpoints has no ISO date (yyyy-MM-dd) and shows its dates as
 //        dd/MM/yyyy (stamps dd/MM/yyyy HH:mm); JSON keeps ISO.
-import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { api, DB, eq, EXPECTED_CATALOG, familyHead, log, MODE, ok, REPO, request, roleUser, sql, sql1, suite, today, userToken, familyBody, familyUpdateBody, legacyFamily } from './lib.mjs';
+import { psqlSpawn } from '../../lib/psql.mjs';
+import { api, DB, eq, EXPECTED_CATALOG, familyHead, log, ok, REPO, request, roleUser, sql, sql1, suite, today, userToken, familyBody, familyUpdateBody, legacyFamily } from './lib.mjs';
 import { apiLogCount, approve, categoryId, createAccount, expectError, FUND, reverse } from './finlib.mjs';
 import { setup as loanSetup } from './loanlib.mjs';
 
@@ -542,9 +542,7 @@ export default async function bs(f) {
     const hex = ben.replace(/-/g, '').slice(20);
     const key = (0x424Cn << 48n) | BigInt(`0x${hex}`);
     const args = ['-U', 'postgres', '-d', DB, '-Atc', `begin; select pg_advisory_xact_lock(${key}); select pg_sleep(3); commit;`];
-    const holder = MODE === 'LOCAL'
-      ? spawn('docker', ['exec', 'ams-modular-postgres', 'psql', ...args])
-      : spawn('psql', ['-h', 'localhost', '-p', '5544', ...args], { env: process.env });
+    const holder = psqlSpawn(args);
     const held = new Promise((resolve) => holder.on('exit', resolve));
     for (let i = 0; i < 40 && sql1(`select count(*) from pg_locks where locktype='advisory' and granted and ((classid::bigint << 32) | objid::bigint) = ${key}`) === '0'; i += 1) {
       await new Promise((r) => setTimeout(r, 100));
@@ -814,9 +812,7 @@ export default async function bs(f) {
     const hex = ben.replace(/-/g, '').slice(20);
     const key = (0x424Cn << 48n) | BigInt(`0x${hex}`);
     const args = ['-U', 'postgres', '-d', DB, '-Atc', `begin; select pg_advisory_xact_lock(${key}); select pg_sleep(3); commit;`];
-    const holder = MODE === 'LOCAL'
-      ? spawn('docker', ['exec', 'ams-modular-postgres', 'psql', ...args])
-      : spawn('psql', ['-h', 'localhost', '-p', '5544', ...args], { env: process.env });
+    const holder = psqlSpawn(args);
     const held = new Promise((resolve) => holder.on('exit', resolve));
     for (let i = 0; i < 40 && sql1(`select count(*) from pg_locks where locktype='advisory' and granted and ((classid::bigint << 32) | objid::bigint) = ${key}`) === '0'; i += 1) {
       await wait(100);

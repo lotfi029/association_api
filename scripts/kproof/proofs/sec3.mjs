@@ -3,10 +3,10 @@
 // API answers are never cached. KPROOF data only; the throttle proofs use their own X-Forwarded-For address (a request
 // from loopback is a trusted proxy), so the rest of the suite's logins are never blocked.
 
-import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { DB, eq, fail, kproofPassword, MODE, ok, roleUser, sleep, sql, sql1, suite, tempPassword, userToken, waitFor } from './lib.mjs';
+import { psqlSpawn } from '../../lib/psql.mjs';
+import { DB, eq, fail, kproofPassword, ok, roleUser, sleep, sql, sql1, suite, tempPassword, userToken, waitFor } from './lib.mjs';
 
 const COOKIE = 'ams_rt';
 
@@ -48,10 +48,7 @@ const pastWindow = (cookie) => updateRow(cookie, `"RevokedAt" = "RevokedAt" - in
 /** A psql session of its own (sql() blocks Node) that holds a row lock on the cookie's row until release(). */
 async function holdRow(cookie) {
   const args = ['-U', 'postgres', '-d', DB, '-At', '-v', 'ON_ERROR_STOP=1'];
-  const stdio = ['pipe', 'pipe', 'ignore'];
-  const psql = MODE === 'LOCAL'
-    ? spawn('docker', ['exec', '-i', 'ams-modular-postgres', 'psql', ...args], { stdio })
-    : spawn('psql', ['-h', 'localhost', '-p', '5544', ...args], { stdio, env: process.env });
+  const psql = psqlSpawn(args, { stdin: true, stdio: ['pipe', 'pipe', 'ignore'] });
   let out = '';
   let ended = false;
   const exited = new Promise((resolve) => { psql.on('exit', resolve); psql.on('error', resolve); }).then(() => { ended = true; });

@@ -10,8 +10,8 @@ import { apiLogCount, approve, assertLoanConsistent, categoryId, createAccount, 
 import { compute, LOANS, row, TABLE_3_2, TABLE_COLUMNS } from './loanmath.mjs';
 import { borrower, collect, loanAccount, LOAN, loanRow, payout, product, registerLoan, setup } from './loanlib.mjs';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { psqlText } from '../../lib/psql.mjs';
 
 const L = '/api/finance/loans';
 const ledgerCount = () => Number(sql1('select count(*) from fin."MoneyLedger"'));
@@ -453,8 +453,8 @@ export default async function fin15(f) {
 
   // ---------------- I-6 ----------------
   await s.proof(17, 'I-6: the read-only residue SELECT runs; its output quoted', async () => {
-    const out = execFileSync('psql', ['-h', 'localhost', '-p', '5544', '-U', 'postgres', '-d', process.env.AMS_KPROOF_DB || 'ams_modular', '-At', '-F', ' | ',
-      '-v', 'ON_ERROR_STOP=1', '-f', join(REPO, 'scripts', 'kproof', 'sql', 'dev-r2-residue.sql')], { encoding: 'utf8' });
+    const residue = readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'dev-r2-residue.sql'), 'utf8');
+    const out = psqlText(['-U', 'postgres', '-d', process.env.AMS_KPROOF_DB || 'ams_modular', '-At', '-F', ' | ', '-v', 'ON_ERROR_STOP=1', '-f', '-'], residue);
     log(`fin15 17: dev-r2-residue.sql →\n${out.trim() || '(0 rows)'}`);
   });
 

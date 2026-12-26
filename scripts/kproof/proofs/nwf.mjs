@@ -106,9 +106,9 @@
 //  70  «/preview» on the four presses: the plan equals what the press then makes, writes nothing, counts stock and money across
 //      its own documents, gives each refusal's reason; a chosen warehouse or account is used, a bad or forbidden one refused
 // 07's "reopen refused on a duplicate open line" is not a step: D29 removed expense uniqueness, so there is nothing to refuse.
-import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { api, DB, eq, fail, familyBody, familyHead, freshNationalId, log, MODE, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
+import { psqlSpawn } from '../../lib/psql.mjs';
+import { api, DB, eq, fail, familyBody, familyHead, freshNationalId, log, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
 import { assertBalanced, balanceOf, categoryId, createAccount, expectError, financeFixture, FUND, grantPermission, reverse, sqlScript, submit, txn } from './finlib.mjs';
 import { assertParty } from './pty.mjs';
 import { attempt, newUser, refreshTokens } from './rvlib.mjs';
@@ -643,9 +643,7 @@ export default async function nwf(f) {
         while i < 900 and not exists (${waiters(key)} and not granted having count(*) > 0) loop perform pg_sleep(0.2); i := i + 1; end loop;
       end $w$; commit;`;
     const args = ['-U', 'postgres', '-d', DB, '-v', 'ON_ERROR_STOP=1', '-Atc', q];
-    const holder = MODE === 'LOCAL'
-      ? spawn('docker', ['exec', 'ams-modular-postgres', 'psql', ...args])
-      : spawn('psql', ['-h', 'localhost', '-p', '5544', ...args], { env: process.env });
+    const holder = psqlSpawn(args);
     const done = new Promise((resolve) => holder.on('exit', resolve));
     await waitFor(() => sql1(`${waiters(key)} and granted`) !== '0', 'the holder has the family key', 20000);
     return { done }; // wrapped: an async function returning the promise itself would wait for the holder to exit

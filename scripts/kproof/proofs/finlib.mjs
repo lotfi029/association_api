@@ -13,10 +13,10 @@
 // BEFORE that user's first login in a run (financeFixture), and a proof that changes permissions or fund access logs in
 // again - a permission change only reaches the JWT on the next login.
 
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, DB, fail, log, MODE, REPO, request, sql1, today, userToken, waitFor } from './lib.mjs';
+import { psqlText } from '../../lib/psql.mjs';
+import { api, DB, fail, log, REPO, request, sql1, today, userToken, waitFor } from './lib.mjs';
 
 /** Calls the API and fails unless it answers `status` with the error code `code` (ProblemDetails `title`). Returns the body. */
 export async function expectError(method, path, token, body, status, code) {
@@ -118,11 +118,7 @@ const def = (userName) => USERS.users.find((u) => u.userName === userName) ?? fa
 
 /** Runs a multi-statement SQL script (psql -f -, quiet, unaligned). Used for proofs that must roll back what they try. */
 export function sqlScript(text) {
-  const args = ['-U', 'postgres', '-d', DB, '-At', '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'];
-  const out = MODE === 'LOCAL'
-    ? execFileSync('docker', ['exec', '-i', 'ams-modular-postgres', 'psql', ...args], { encoding: 'utf8', input: text })
-    : execFileSync('psql', ['-h', 'localhost', '-p', '5544', ...args], { encoding: 'utf8', input: text, env: process.env });
-  return out.trim();
+  return psqlText(['-U', 'postgres', '-d', DB, '-At', '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'], text).trim();
 }
 
 /** The one department / job title / contract type a new kproof employee needs (users.json departmentCode, else any active). */

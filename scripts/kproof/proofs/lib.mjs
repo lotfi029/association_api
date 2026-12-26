@@ -8,7 +8,8 @@
 //     CLOUD: admin@local and the kproof users with AMS_TEST_PASSWORD (the CLOUD-0A rule, ../../lib/ams-client.mjs).
 // - Target: the API at AMS_API_URL (default http://localhost:5280, ../../lib/ams-client.mjs) and the database named by
 //   AMS_KPROOF_DB (default ams_modular) - in the ams-modular-postgres container (LOCAL) or on localhost:5544 (CLOUD). Point
-//   both at a copy to run the suite anywhere but the dev database; never at production.
+//   both at a copy to run the suite anywhere but the dev database; never at production. AMS_PG_CONTAINER / AMS_PG_PORT name
+//   another container or port (../../lib/psql.mjs).
 // - Every run builds its own fixture under a fresh KPROOF tag (kitchen, store, main warehouse, suppliers, season, staff,
 //   beneficiary), so runs never depend on each other or on older KPROOF data. KPROOF data only; nothing is deleted.
 // - Arabic comes from these JS literals (UTF-8), never a shell argument.
@@ -19,6 +20,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as ams from '../../lib/ams-client.mjs';
+import { PG_CONTAINER, PG_CONTAINER_SET, psqlText } from '../../lib/psql.mjs';
 
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 export const { request, log, tempPassword, login } = ams;
@@ -27,7 +29,7 @@ export const { request, log, tempPassword, login } = ams;
 function hasDevContainer() {
   try {
     const names = execFileSync('docker', ['ps', '-a', '--format', '{{.Names}}'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    return names.split(/\r?\n/).includes('ams-modular-postgres');
+    return names.split(/\r?\n/).includes(PG_CONTAINER);
   } catch { return false; /* no docker */ }
 }
 // FIX-4 (m8): exactly plan §1 - LOCAL = Windows + the ams-modular-postgres container; CLOUD = Linux + scripts/cloud-common.sh
@@ -35,7 +37,10 @@ function hasDevContainer() {
 // WA (web chain): on Linux the container no longer blocks CLOUD - scripts/cloud-setup.sh itself starts Postgres through
 // `docker compose` (container `ams-modular-postgres`) whenever Docker can run, and CLOUD's psql goes through
 // localhost:5544 either way, so "Linux + cloud-common.sh" is the whole test.
+// association_docs#117: a container named by AMS_PG_CONTAINER (a test stack, scripts/kproof/stack) is CLOUD on any platform:
+// its credentials come from the environment, not from this machine's user-secrets.
 function detectMode() {
+  if (PG_CONTAINER_SET) return 'CLOUD';
   if (process.platform === 'linux' && existsSync(join(REPO, 'scripts', 'cloud-common.sh'))) return 'CLOUD';
   const container = hasDevContainer();
   if (process.platform === 'win32' && container) return 'LOCAL';
@@ -68,11 +73,7 @@ if (process.env.AMS_KPROOF_CONFIRM !== DB) {
 
 // ---------------- sql ----------------
 export function sql(q) {
-  const args = ['-U', 'postgres', '-d', DB, '-At', '-F', ' | ', '-v', 'ON_ERROR_STOP=1', '-c', q];
-  const out = MODE === 'LOCAL'
-    ? execFileSync('docker', ['exec', 'ams-modular-postgres', 'psql', ...args], { encoding: 'utf8' })
-    : execFileSync('psql', ['-h', 'localhost', '-p', '5544', ...args], { encoding: 'utf8', env: process.env });
-  return out.trim();
+  return psqlText(['-U', 'postgres', '-d', DB, '-At', '-F', ' | ', '-v', 'ON_ERROR_STOP=1', '-c', q]).trim();
 }
 export const sql1 = (q) => sql(q).split('\n')[0];
 
