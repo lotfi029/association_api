@@ -16,14 +16,14 @@ namespace Beneficiaries.Application.Features.Spn;
 internal static class SpnPostAccounts
 {
     public static async Task<IReadOnlyList<SpnPostAccount>> ForAsync(
-        ISponsorshipPosting posting, ICurrentUser currentUser, Guid fundId, CancellationToken ct)
+        ISponsorshipPosting posting, ICurrentUser currentUser, CancellationToken ct)
     {
         if (!currentUser.HasPermission(FinancePermissions.Transactions.Submit))
         {
             return [];
         }
 
-        IReadOnlyList<SponsorshipPostAccount> accounts = await posting.GetAccountsAsync(fundId, ct);
+        IReadOnlyList<SponsorshipPostAccount> accounts = await posting.GetAccountsAsync(ct);
         return [.. accounts.Select(a => new SpnPostAccount(a.Id, a.Number, a.NameAr, a.Balance, a.Available))];
     }
 }
@@ -49,7 +49,7 @@ internal sealed class GetSpnOrderExecuteCheckHandler(
 
         List<OrderLine> live = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id && l.IsLiveLine).ToListAsync(ct);
         SpnChargePlan plan = await SpnCharges.PlanAsync(db, partyBalances, order, live, ct, withAssociation: true);
-        IReadOnlyList<SpnPostAccount> accounts = await SpnPostAccounts.ForAsync(posting, currentUser, order.FundId, ct);
+        IReadOnlyList<SpnPostAccount> accounts = await SpnPostAccounts.ForAsync(posting, currentUser, ct);
         return new SpnExecuteCheck(order.Total, plan.Available, plan.Shortfall, plan.AssociationAvailable, canCharge, canPost, accounts);
     }
 }
@@ -60,14 +60,12 @@ internal sealed class GetSpnPaymentPostOptionsHandler(
 {
     public async Task<Result<SpnPostOptions>> HandleAsync(GetSpnPaymentPostOptionsQuery query, CancellationToken ct)
     {
-        Guid? fundId = await db.SponsorPayments.AsNoTracking().Where(p => p.Id == query.Id)
-            .Select(p => (Guid?)p.FundId).FirstOrDefaultAsync(ct);
-        if (fundId is null)
+        if (!await db.SponsorPayments.AsNoTracking().AnyAsync(p => p.Id == query.Id, ct))
         {
             return SponsorErrors.PaymentNotFound;
         }
 
-        IReadOnlyList<SpnPostAccount> accounts = await SpnPostAccounts.ForAsync(posting, currentUser, fundId.Value, ct);
+        IReadOnlyList<SpnPostAccount> accounts = await SpnPostAccounts.ForAsync(posting, currentUser, ct);
         return new SpnPostOptions(currentUser.HasPermission(FinancePermissions.Transactions.Submit), accounts);
     }
 }

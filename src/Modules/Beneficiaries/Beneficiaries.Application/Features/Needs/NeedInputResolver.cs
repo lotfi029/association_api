@@ -152,7 +152,7 @@ internal sealed class NeedInputResolver(BeneficiariesDbContext db, ICurrentUser 
         // Only a caller who may choose accounts can empty the account (and only when no default is set).
         bool keep = input.AccountId is not null || !mayChoose;
         Guid? accountId = account.Value?.Id ?? (keep ? current?.AccountId : null);
-        Guid? fundId = account.Value?.FundId ?? (accountId is not null ? current?.FundId : null);
+        Guid? fundId = accountId is null ? null : await sources.Accounts.GetNeedsFundIdAsync(ct);
         return (NeedKind.Finance, null, new NeedMoneyFields(value, accountId, fundId, category));
     }
 

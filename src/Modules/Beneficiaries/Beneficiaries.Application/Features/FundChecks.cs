@@ -42,19 +42,13 @@ internal sealed class GetNeedFundCheckHandler(BeneficiariesDbContext db, ICurren
             return CaseDataErrors.NeedNotFound;
         }
 
-        if (need.Kind != NeedKind.Finance || !need.IsDraft || need.Amount is not (> 0 and decimal amount)
-            || await FundAsync(need.AccountId, ct) is not Guid fundId)
+        if (need.Kind != NeedKind.Finance || !need.IsDraft || need.Amount is not (> 0 and decimal amount))
         {
             return RecordFundChecks.None;
         }
 
-        return await RecordFundChecks.ReadAsync(funds, fundId, need.Id, amount, NeedView.CanSeeMoney(currentUser), ct);
+        return await RecordFundChecks.ReadAsync(funds, await accounts.GetNeedsFundIdAsync(ct), need.Id, amount, NeedView.CanSeeMoney(currentUser), ct);
     }
-
-    /// <summary>The press pays from the account's fund of today, never the fund stored on the need; a need without an account gets
-    /// the default account for needs.</summary>
-    private async Task<Guid?> FundAsync(Guid? accountId, CancellationToken ct) =>
-        accountId is Guid id ? await accounts.GetFundIdAsync(id, ct) : (await accounts.GetNeedsDefaultAsync(ct))?.FundId;
 }
 
 /// <summary>A sponsorship's cash order, before it is executed and while its expense waits in Finance. The total is shown to whoever

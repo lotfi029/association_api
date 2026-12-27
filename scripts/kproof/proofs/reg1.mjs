@@ -18,7 +18,7 @@
 // The runner ends with the balance and party checks (0 rows each).
 // Not proved here: Finance.SearchTooBroad (it needs more than 20,000 names).
 import { api, dayOffset, eq, familyBody, familyHead, freshNationalId, log, ok, sql, sql1, suite, today } from './lib.mjs';
-import { categoryId, createAccount, expense, financeFixture, FUND, income, reverse, submit, txn } from './finlib.mjs';
+import { categoryId, createAccount, expense, financeFixture, FUND, income, reverse, submit, txn, fundOf, feedNeeds, fundTransfer } from './finlib.mjs';
 import { borrower, collect, loanAccount, payout, product, registerLoan, setup } from './loanlib.mjs';
 import { assertParty } from './pty.mjs';
 
@@ -98,9 +98,9 @@ export default async function reg1(f) {
     doc.source = await income(fm, { accountId: ctx.cash, amount: 14, sourceText: name.source, date: dayOffset(-3), notes: note });
     ctx.reference = `مرجع-REG1-${tag}`;
     const transfer = async (fromAccountId, toAccountId, amount, reference = null) => (await api('POST', '/api/finance/transfers', admin, {
-      date: today(), amount, fromAccountId, toAccountId, paymentMethod: null, reference, notes: note }, [201])).id;
-    doc.toKitchen = await transfer(ctx.cash, ctx.kitchenCash, 15, ctx.reference);
-    doc.fromKitchen = await transfer(ctx.kitchenCash, ctx.cash, 16);
+      date: today(), amount, fundId: fundOf(fromAccountId), fromAccountId, toAccountId, paymentMethod: null, reference, notes: note }, [201])).id;
+    doc.toKitchen = await fundTransfer(admin, { fundId: GEN, toFundId: KIT, accountId: ctx.cash, amount: 15, reference: ctx.reference, notes: note });
+    doc.fromKitchen = await fundTransfer(admin, { fundId: KIT, toFundId: GEN, accountId: ctx.kitchenCash, amount: 16, notes: note });
     doc.inside = await transfer(ctx.cash, ctx.cash2, 17);
 
     await submit(admin, doc.sponsor);
@@ -208,6 +208,7 @@ export default async function reg1(f) {
       beneficiaryId: sql1(`select "Id" from ben."Beneficiaries" where "FamilyId" = '${ctx.family}'`), categoryId: category, kind: 'Finance', itemId: null,
       quantity: null, warehouseId: null, receiverName: null, receiverNationalId: null, receiverPhone: null, periodType: null, amount: 18,
       accountId: ctx.cash, expenseCategoryId: categoryId('NEED-AID'), description: null, priority: null, neededBy: null, notes: null }, [201])).id;
+    await feedNeeds(admin);
     const r = await api('POST', '/api/finance/expenses/from-needs', admin, { needIds: [need] }, [200]);
     eq(r.made.length, 1, `one expense (refused: ${JSON.stringify(r.refused)})`);
     doc.need = r.made[0].id;

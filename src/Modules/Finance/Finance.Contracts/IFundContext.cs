@@ -15,4 +15,7 @@ public interface IFundContext
 
     /// <summary>True when <paramref name="fundId"/> is in scope (all funds, or an access row).</summary>
     bool CanAccess(Guid fundId);
+
+    /// <summary>The one decision about who sees a fund's money: <c>Finance.Transactions.View</c>, and the fund in scope.</summary>
+    bool CanSeeMoney(Guid fundId);
 }

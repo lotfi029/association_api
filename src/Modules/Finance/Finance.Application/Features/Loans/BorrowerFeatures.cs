@@ -230,15 +230,14 @@ internal static class BorrowerReads
 
 // ---------------- the loans officer's lookups ----------------
 
-/// <summary>Active accounts of the active loan fund, in the caller's scope - the loans officer never needs
-/// <c>Accounts.View</c> (plan §4). An officer with no FundAccess to the loan fund gets an empty list.</summary>
+/// <summary>Every active account, the main box first - the loans officer never needs <c>Accounts.View</c> (plan §4). An officer with no
+/// FundAccess to the loan fund gets an empty list.</summary>
 internal sealed class GetLoanAccountLookupHandler(FinanceDbContext db, IFundContext fundContext)
     : IQueryHandler<GetLoanAccountLookupQuery, IReadOnlyList<LoanAccountLookupItem>>
 {
     public async Task<Result<IReadOnlyList<LoanAccountLookupItem>>> HandleAsync(GetLoanAccountLookupQuery query, CancellationToken ct = default) =>
         Result.Success<IReadOnlyList<LoanAccountLookupItem>>(await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(a => a.IsActive)
-            .Join(db.Funds.Where(f => f.Kind == FundKind.Loan && f.IsActive), a => a.FundId, f => f.Id, (a, f) => a)
+            .Where(a => a.IsActive && db.Funds.ApplyFundScope(fundContext).Any(f => f.Kind == FundKind.Loan && f.IsActive))
             .OrderByDescending(a => a.IsMain).ThenBy(a => a.Number)
             .Select(a => new LoanAccountLookupItem(a.Id, a.Number, a.NameAr, a.Type.ToString(), a.IsMain))
             .ToListAsync(ct));

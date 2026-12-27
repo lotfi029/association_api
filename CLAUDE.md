@@ -118,9 +118,22 @@ are public.
 - **Invariant, per fund:** Σ MoneyLedger = Σ signed non-family PartyLedger. `fin_party_check.sql` must return 0 rows.
 - **Global lock order:** document → loan / entry → party pocket keys → accounts → funds, accounts and funds each locked by Id. A pocket
   move takes the pocket keys (sorted, both funds), then the accounts. `check-readiness-lock.mjs` enforces the order.
-- **The fund check.** `PostAsync` locks the funds a posting lowers and sums their `MoneyLedger`; below zero → 409
-  `Finance.FundShort`, unless the posting is a count / bank difference. `Fund.AllowNegative` is stored only: the check does
-  not read it before association_docs#157. No other file locks a `fin."Funds"` row for a posting.
+- **Accounts and funds are independent (#216).** A document names its fund; any active account carries it, and
+  `FinancialAccount.FundId` is only whose the starting balance was. A fund's money is the sum of its `MoneyLedger` rows
+  (`FundBalances`), never of accounts. Never compare a document's fund with its account's.
+  - A caller with any fund sees every account with its full balance; other funds' money on it is «صناديق أخرى», their
+    documents unnamed (`WholeAccount`). A count or bank check needs all funds (`Reconciliation.NeedsAllFunds`).
+  - `IsMain` marks one cash box for the association.
+- **The fund check.** `FundCover.DecideAsync` runs after the account locks, and locks the funds it touches last; `PostAsync`
+  sums them again. Short → 409 `Finance.FundShort`, whose extensions carry the figures and what this caller may do.
+  - The same request with a `FundConsent` takes the rest from the general fund (`LinkedTransfers`, one posting) or goes
+    below zero (`Fund.AllowNegative`, or any reversal). The server works the amount out again; more missing than the
+    consent says → it asks again.
+  - The offer covers this payment only: missing = amount − max(balance, 0). A count / bank difference is never asked about.
+  - No other file locks a `fin."Funds"` row for a posting.
+- **«تحويل بين الصناديق»** (`TransactionType.FundTransfer`, #217): two rows on one account that cancel out (`FundOut` /
+  `FundIn`). Never income or expense, never a line of a statement or a bank check. One made by a payment
+  (`PartOfTransactionId`) is reversed with it, never alone. `fin_balance_check.sql` checks both rows.
 - One active fund at most serves a module (`Fund.ServesModule`; `UX_Funds_ServesModule`).
 - One approval path: `TransactionApproval.ApproveAsync`. A Finance document becomes ledger rows in one place:
   `TransactionPostings`.
@@ -147,7 +160,8 @@ family's statement (received, loans; outside the invariant).
   that `PartyLedgerWriter` never locks or posts accounts.
 - **ADR-PTY-1.** `Finance.Contracts.Parties.ISponsorshipPosting` is the second written exception to "cross-module writes are
   events", after ADR-KV2-1: SPN posts its own payment / order document at once, on its own transaction, when the caller
-  holds `Finance.Transactions.Submit` and picks an account. Without an account the outbox makes a Draft.
+  holds `Finance.Transactions.Submit` and picks an account. Without an account the outbox makes a Draft. Amended by #157: an
+  order's execute may carry a `FundConsent`; a short fund answers `ShortFundAnswer`, the twin of Finance's 409.
 - **New money vs undo (rule 10).** In `PlanAsync`, for new money only (not a reversal, not a move's own transfer, not a
   loan collection):
   - a family resolves to its merge survivor first;

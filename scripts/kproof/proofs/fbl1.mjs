@@ -24,7 +24,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
 import { api, dayOffset, eq, log, ok, REPO, sleep, sql, sql1, suite, today, userToken } from './lib.mjs';
-import { assertBalanced, balanceOf, createAccount, expectError, expense, financeFixture, FUND, income, setFundAccess, sqlScript, submit } from './finlib.mjs';
+import { assertBalanced, balanceOf, createAccount, expectError, expense, financeFixture, FUND, income, setFundAccess, sqlScript, submit, fundOf } from './finlib.mjs';
 import { parseCsv } from './csv1.mjs';
 import { newUser } from './rvlib.mjs';
 
@@ -57,8 +57,8 @@ export default async function fbl1(f) {
   const to = today();
 
   const posted = async (id) => { await submit(fm, id); return id; };
-  const take = async (accountId, amount, day) => posted(await income(fm, { accountId, amount, date: dayOffset(day) }));
-  const spend = async (accountId, amount, day) => posted(await expense(fm, { accountId, amount, date: dayOffset(day) }));
+  const take = async (accountId, amount, day, fundId) => posted(await income(fm, { accountId, fundId, amount, date: dayOffset(day) }));
+  const spend = async (accountId, amount, day, fundId) => posted(await expense(fm, { accountId, fundId, amount, date: dayOffset(day) }));
   const account = (name, fundId, opening = 0, type = 'Cash') => createAccount(fm, {
     nameAr: `KPROOF-FBL1 ${name} ${tag}`, type, fundId, opening, date: dayOffset(-20), accountNumber: `FBL1-${tag}` });
   const limitedTo = async (fund) => {
@@ -138,7 +138,7 @@ export default async function fbl1(f) {
     ctx.cashB = await account('خزينة ب', ctx.B, 50);
     await take(ctx.cashA, 30, -10);
     await posted((await api('POST', '/api/finance/transfers', fm, {
-      date: dayOffset(-9), amount: 130, fromAccountId: ctx.cashA, toAccountId: ctx.bankA, paymentMethod: null, reference: null, notes: 'KPROOF' }, [201])).id);
+      date: dayOffset(-9), amount: 130, fundId: fundOf(ctx.cashA), fromAccountId: ctx.cashA, toAccountId: ctx.bankA, paymentMethod: null, reference: null, notes: 'KPROOF' }, [201])).id);
 
     for (const [letter, fundId] of [['A', ctx.A], ['B', ctx.B]]) {
       const warehouseId = (await api('POST', '/api/inventory/warehouses', admin, {
@@ -167,9 +167,9 @@ export default async function fbl1(f) {
       const { routes, absent } = await routesOf(fund, fm, lists);
       if (ctx.orders.has(fund)) routes.push(await orderRoute(fund));
       figures += agree(row.nameAr, routes, expected);
-      const known = before.has(fund) || now.has(fund);
-      ok(absent.every((x) => x === !known), `${row.nameAr}: on the home and in the balances exactly when it has an account or a movement`);
-      eq(row.accountCount, Number(sql1(`select count(*) from fin."FinancialAccounts" where "FundId" = '${fund}'`)), `${row.nameAr}: its number of accounts`);
+      const known = now.has(fund);
+      ok(absent.every((x) => x === !known), `${row.nameAr}: on the home and in the balances exactly when it has a movement`);
+      eq(row.accountCount, Number(sql1(`select count(*) from (select 1 from fin."MoneyLedger" where "FundId" = '${fund}' group by "AccountId" having sum("Amount") <> 0) x`)), `${row.nameAr}: its number of accounts`);
     }
     const sumOf = (key) => total([...before.values()], (x) => x[key]);
     for (const [name, r] of [['finance home', lists.home], ['balances', lists.balances]]) {
@@ -226,10 +226,9 @@ export default async function fbl1(f) {
     await spend(ctx.sharedCash, 300, -6);
     await take(ctx.sharedBank, 400, -14);
     await take(ctx.box, 100, -14);
-    sql(`update fin."FinancialAccounts" set "FundId" = '${ctx.A}' where "Id" in ('${ctx.sharedCash}', '${ctx.sharedBank}', '${ctx.box}')`);
-    await take(ctx.sharedCash, 200, -8);
-    await take(ctx.sharedBank, 60, -8);
-    await spend(ctx.box, 100, -8);
+    await take(ctx.sharedCash, 200, -8, ctx.A);
+    await take(ctx.sharedBank, 60, -8, ctx.A);
+    await spend(ctx.box, 100, -8, ctx.A);
     eq([ctx.sharedCash, ctx.sharedBank, ctx.box].map(balanceOf).join(), '900,460,0', 'the accounts\' own balances');
     // A: 900 + 200 - 100 cash, 630 + 60 bank. B: 50 + 700 + 100 cash, 400 bank. The old way would give A 1800 / 1090 and B 50 / 0.
     await exact({ cash: 1000, bank: 690 }, { cash: 850, bank: 400 });

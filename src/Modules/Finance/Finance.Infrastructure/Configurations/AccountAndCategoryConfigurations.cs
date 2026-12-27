@@ -39,7 +39,7 @@ internal sealed class FinancialAccountConfiguration : IEntityTypeConfiguration<F
 
         builder.HasOne<Fund>().WithMany().HasForeignKey(a => a.FundId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(a => a.FundId);
-        builder.HasIndex(a => a.FundId, "UX_FinancialAccounts_Main").IsUnique().HasFilter("\"IsMain\"");
+        builder.HasIndex(a => a.IsMain, "UX_FinancialAccounts_Main").IsUnique().HasFilter("\"IsMain\"");
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

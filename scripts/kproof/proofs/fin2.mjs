@@ -32,18 +32,20 @@ export default async function fin2(f) {
     assertBalanced('fin2 1');
   });
 
-  await s.proof(2, 'Fund scope: the kitchen-only accountant gets 404 on a General account by id and sees 0 General rows', async () => {
-    await expectError('GET', `/api/finance/accounts/${generalCash}`, kacc, undefined, 404, 'Finance.AccountNotFound');
+  await s.proof(2, 'Fund scope: the kitchen-only accountant sees every account with its full balance, the other funds\' money without their names, and no other fund', async () => {
+    const seen = await api('GET', `/api/finance/accounts/${generalCash}`, kacc);
+    eq(`${seen.balance} ${seen.fundNameAr} ${JSON.stringify(seen.funds)}`, '1500.75 صناديق أخرى [{"fundId":null,"nameAr":"صناديق أخرى","amount":1500.75}]', 'the whole balance, of others');
     const list = await api('GET', '/api/finance/accounts', kacc);
-    eq(list.filter((a) => a.fundId === GEN).length, 0, 'General rows seen by the kitchen accountant');
+    ok(list.some((a) => a.id === generalCash), 'the list has it too');
+    ok(!JSON.stringify(list).includes('صندوق الخير العام'), 'no other fund is named');
     ok(list.some((a) => a.id === kitchenCash), 'sees the Kitchen account');
     eq((await api('GET', `/api/finance/accounts?fundId=${GEN}`, kacc)).length, 0, 'General filter');
     const funds = await api('GET', '/api/finance/funds', kacc);
     eq(funds.map((x) => x.code).join(','), 'KIT', 'funds in scope');
     await expectError('GET', `/api/finance/funds/${GEN}`, kacc, undefined, 404, 'Finance.FundNotFound');
-    const lookup = await api('GET', '/api/finance/lookups/accounts', kacc);
-    ok(lookup.length > 0 && lookup.every((a) => a.fundId === KIT), 'lookup: Kitchen accounts only');
-    log(`fin2 2: kitchen accountant sees ${list.length} accounts (all Kitchen), funds ${funds.map((x) => x.code)}`);
+    const lookup = await api('GET', `/api/finance/lookups/accounts?search=${encodeURIComponent(f.tag)}`, kacc);
+    ok(lookup.length > 0 && lookup.some((a) => a.id === generalCash), 'lookup: every active account');
+    log(`fin2 2: kitchen accountant sees ${list.length} accounts, funds ${funds.map((x) => x.code)}`);
     // Control: the unscoped accountant (AllFunds) sees the General account.
     eq((await api('GET', `/api/finance/accounts/${generalCash}`, acc)).id, generalCash, 'AllFunds accountant sees it');
   });

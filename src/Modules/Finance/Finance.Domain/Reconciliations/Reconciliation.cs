@@ -12,8 +12,8 @@ namespace Finance.Domain.Reconciliations;
 /// Submit snapshots <see cref="SystemBalance"/> (the ledger sum on or before <see cref="AsOfDate"/>) and computes
 /// <see cref="Difference"/>. Approve re-computes the snapshot under the account lock (O7: moved → 409, re-submit), posts a
 /// non-zero difference as an Adjustment, and locks the period (D-FIN-18). At most one open (Draft or PendingApproval)
-/// reconciliation per account - a partial unique index. <see cref="FundId"/> is a copy of the account's fund, for fund
-/// scope.
+/// reconciliation per account - a partial unique index. <see cref="FundId"/> takes a difference unless another is
+/// picked: the general fund.
 /// </para>
 /// </summary>
 internal sealed class Reconciliation : Entity, IAuditable

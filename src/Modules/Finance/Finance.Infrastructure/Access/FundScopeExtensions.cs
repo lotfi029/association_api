@@ -16,6 +16,10 @@ namespace Finance.Infrastructure.Access;
 /// - and a caller with neither sees nothing (no self fallback). A transfer is visible when either side's fund is in scope
 /// (plan §4); approving one needs both, which <c>TransactionApproval</c> checks separately.
 /// <para>
+/// An account holds money of any fund, so it belongs to none: whoever works in at least one fund sees every account with its full
+/// balance, and only their own funds' documents on it. A count or a bank check is of the whole account, so it is all funds' work.
+/// </para>
+/// <para>
 /// AMS0002 watches <c>FinancialAccount</c>, <c>FinancialTransaction</c>, <c>MoneyLedgerEntry</c>, <c>Sponsorship</c> and
 /// <c>Reconciliation</c>: a method that reads one of them must call <c>ApplyFundScope</c> or
 /// <c>FundScopeGuard.EnsureFundInScopeAsync</c>. Child tables (installments, allocations, history, cash-count lines, cleared
@@ -28,7 +32,7 @@ internal static class FundScopeExtensions
         fundContext.HasAllFunds ? query : query.Where(f => fundContext.AccessibleFundIds.Contains(f.Id));
 
     public static IQueryable<FinancialAccount> ApplyFundScope(this IQueryable<FinancialAccount> query, IFundContext fundContext) =>
-        fundContext.HasAllFunds ? query : query.Where(a => fundContext.AccessibleFundIds.Contains(a.FundId));
+        fundContext.HasAllFunds || fundContext.AccessibleFundIds.Count > 0 ? query : query.Where(_ => false);
 
     public static IQueryable<FinancialTransaction> ApplyFundScope(this IQueryable<FinancialTransaction> query, IFundContext fundContext) =>
         fundContext.HasAllFunds
@@ -40,7 +44,7 @@ internal static class FundScopeExtensions
         fundContext.HasAllFunds ? query : query.Where(e => fundContext.AccessibleFundIds.Contains(e.FundId));
 
     public static IQueryable<Reconciliation> ApplyFundScope(this IQueryable<Reconciliation> query, IFundContext fundContext) =>
-        fundContext.HasAllFunds ? query : query.Where(r => fundContext.AccessibleFundIds.Contains(r.FundId));
+        fundContext.HasAllFunds ? query : query.Where(_ => false);
 
     // ---------------- party accounts ----------------
     // A party ledger row carries its own fund. A party account has none: it is visible with AllFunds, when its free fund is

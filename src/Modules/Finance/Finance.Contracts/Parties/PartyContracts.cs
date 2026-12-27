@@ -7,8 +7,8 @@ namespace Finance.Contracts.Parties;
 public sealed record SetPocketLimitCommand(Guid PartyAccountId, Guid FundId, Guid SponsorshipId, decimal? SpendLimit) : ICommand;
 
 /// <summary>PTY phase 4 - «نقل بين الجيوب»: move a sponsor's money from one of his pockets to another (a null sponsorship =
-/// the free pocket «رصيد حر»). Same fund = two party rows; across funds = one transfer between the two funds' accounts
-/// (given, else each fund's first active account) whose party rows are the move. No reason is asked (owner decision).</summary>
+/// the free pocket «رصيد حر»). Same fund = two party rows; across funds = one transfer between the two funds, on the accounts
+/// given whose party rows are the move. No reason is asked (owner decision).</summary>
 public sealed record MovePocketCommand(
     Guid PartyAccountId, Guid FromFundId, Guid? FromSponsorshipId, Guid ToFundId, Guid? ToSponsorshipId, decimal Amount,
     DateOnly? Date, Guid? FromAccountId, Guid? ToAccountId) : ICommand<PocketMoveResult>;

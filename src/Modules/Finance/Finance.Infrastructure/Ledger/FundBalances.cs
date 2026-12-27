@@ -33,37 +33,25 @@ internal static class FundBalances
         (await SumsAsync(ledger, ct)).GroupBy(s => s.FundId).ToDictionary(g => g.Key, g => g.Sum(s => s.Amount));
 
     /// <summary>Each fund's part of each account, by account type then number: the accounts <paramref name="ledger"/> has a
-    /// movement on, and <paramref name="owned"/> - the accounts that belong to a fund today (gated by the caller), at 0 when
-    /// their fund has no movement on them. So an account two funds use is there once for each. Two commands.</summary>
-#pragma warning disable AMS0002 // the accounts under movements the caller already scope-checked, plus the gated `owned`: a fund's money may lie on another fund's account
+    /// movement on. An account two funds use is there once for each. Two commands.</summary>
+#pragma warning disable AMS0002 // the accounts under movements the caller already scope-checked
     public static async Task<List<FundAccountPart>> PartsAsync(
-        FinanceDbContext db, IQueryable<MoneyLedgerEntry> ledger, IQueryable<FinancialAccount> owned, CancellationToken ct)
+        FinanceDbContext db, IQueryable<MoneyLedgerEntry> ledger, CancellationToken ct)
     {
         List<FundAccountSum> sums = await SumsAsync(ledger, ct);
         Guid[] ids = [.. sums.Select(s => s.AccountId).Distinct()];
-        var accounts = await db.FinancialAccounts.AsNoTracking()
-            .Select(a => new { Account = a, Owned = owned.Any(o => o.Id == a.Id) })
-            .Where(x => x.Owned || ids.Contains(x.Account.Id))
-            .OrderBy(x => x.Account.Type).ThenBy(x => x.Account.Number)
-            .ToListAsync(ct);
+        List<FinancialAccount> accounts = await db.FinancialAccounts.AsNoTracking().Where(a => ids.Contains(a.Id))
+            .OrderBy(a => a.Type).ThenBy(a => a.Number).ToListAsync(ct);
 
         ILookup<Guid, FundAccountSum> byAccount = sums.ToLookup(s => s.AccountId);
-        return [.. accounts.SelectMany(x =>
-        {
-            IEnumerable<FundAccountPart> parts = byAccount[x.Account.Id].Select(s => new FundAccountPart(s.FundId, x.Account, s.Amount));
-            return x.Owned && !byAccount[x.Account.Id].Any(s => s.FundId == x.Account.FundId)
-                ? parts.Prepend(new FundAccountPart(x.Account.FundId, x.Account, 0m))
-                : parts;
-        })];
+        return [.. accounts.SelectMany(a => byAccount[a.Id].Select(s => new FundAccountPart(s.FundId, a, s.Amount)))];
     }
 #pragma warning restore AMS0002
 
     /// <summary>The accounts a report on ONE fund lists: those <paramref name="ledger"/> (that fund's gated movements) has a
-    /// movement on, and those that belong to it today (<paramref name="owned"/>, gated).</summary>
+    /// movement on.</summary>
 #pragma warning disable AMS0002 // as PartsAsync: named only because the caller's own fund has money on them
-    public static IQueryable<FinancialAccount> AccountsOf(
-        FinanceDbContext db, IQueryable<MoneyLedgerEntry> ledger, IQueryable<FinancialAccount> owned) =>
-        db.FinancialAccounts.AsNoTracking()
-            .Where(a => owned.Any(o => o.Id == a.Id) || ledger.Select(e => e.AccountId).Contains(a.Id));
+    public static IQueryable<FinancialAccount> AccountsOf(FinanceDbContext db, IQueryable<MoneyLedgerEntry> ledger) =>
+        db.FinancialAccounts.AsNoTracking().Where(a => ledger.Select(e => e.AccountId).Contains(a.Id));
 #pragma warning restore AMS0002
 }

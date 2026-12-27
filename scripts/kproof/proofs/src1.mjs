@@ -26,7 +26,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
 import { api, eq, fail, familyBody, familyHead, log, ok, REPO, request, sql, sql1, suite, today, dayOffset, waitFor } from './lib.mjs';
-import { categoryId, createAccount, expense, financeFixture, FUND, income, reverse, sqlScript, submit, txn } from './finlib.mjs';
+import { categoryId, createAccount, expense, financeFixture, FUND, income, reverse, sqlScript, submit, txn, fundOf, feedNeeds } from './finlib.mjs';
 import { parseCsv } from './csv1.mjs';
 import { borrower, collect, loanAccount, payout, product, registerLoan, setup } from './loanlib.mjs';
 import { assertParty } from './pty.mjs';
@@ -116,7 +116,7 @@ export default async function src1(f) {
     is('Manual', 'income', await income(admin, { accountId: ctx.cash, amount: 40, notes: note }));
     is('Manual', 'expense', await expense(admin, { accountId: ctx.cash, amount: 15, notes: note }));
     is('Manual', 'transfer', (await api('POST', '/api/finance/transfers', admin, {
-      date: today(), amount: 25, fromAccountId: ctx.cash, toAccountId: ctx.kitchenCash, paymentMethod: null, reference: null, notes: note }, [201])).id);
+      date: today(), amount: 25, fundId: fundOf(ctx.cash), fromAccountId: ctx.cash, toAccountId: ctx.kitchenCash, paymentMethod: null, reference: null, notes: note }, [201])).id);
     await submit(admin, made.Manual.income);
     // A count that finds 100 of 120: the reconciliation posts its own difference. The account is used for nothing else.
     const counted = await createAccount(fm, { nameAr: `KPROOF-SRC1 جرد ${tag}`, fundId: GEN, opening: 120, date: dayOffset(-2) });
@@ -182,6 +182,7 @@ export default async function src1(f) {
       beneficiaryId: null, categoryId: category, kind: 'Finance', itemId: null, quantity: null, warehouseId: null, receiverName: null,
       receiverNationalId: null, receiverPhone: null, periodType: null, amount: 30, accountId: ctx.cash, expenseCategoryId: categoryId('NEED-AID'),
       description: null, priority: null, neededBy: null, notes: null }, [201])).id;
+    await feedNeeds(admin);
     const r = await api('POST', '/api/finance/expenses/from-needs', admin, { needIds: [need] }, [200]);
     eq(r.made.length, 1, `one expense (refused: ${JSON.stringify(r.refused)})`);
     is('Needs', 'need expense', r.made[0].id);

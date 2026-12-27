@@ -60,21 +60,50 @@ ${problems}`);
 /** The id of a category by its immutable code (SPONSOR, DONATIONS, GENERAL-EXP, KITCHEN-PURCH, …). */
 export const categoryId = (code) => sql1(`select "Id" from fin."TransactionCategories" where "Code" = '${code}'`);
 
+/** The fund an account was opened for. An account serves every fund (association_docs#157), so a document names its own: the
+ * runners give it the one its account was made for. */
+export const fundOf = (accountId) => (accountId ? sql1(`select "FundId" from fin."FinancialAccounts" where "Id" = '${accountId}'`) || null : null);
+
+/** «تحويل بين الصناديق»: a Draft that moves money from one fund to another on one account; returns its id. */
+export const fundTransfer = async (token, { fundId, toFundId, accountId, amount, date = today(), reference = null, notes = 'KPROOF', expected = [201] }) =>
+  (await api('POST', '/api/finance/fund-transfers', token, { date, amount, fundId, toFundId, accountId, reference, notes }, expected))?.id;
+
+/** Makes a fund the one that serves a module, taking it from the fund that does now; returns how to give it back. */
+export async function serveModule(token, fundId, module) {
+  const number = { Inventory: 1, Kitchen: 2, Needs: 3, Sponsorships: 4, Loans: 5 }[module];
+  const now = sql1(`select "Id" from fin."Funds" where "ServesModule" = ${number} and "IsActive"`);
+  const serve = (id, to) => api('PUT', `/api/finance/funds/${id}/module`, token, { module: to }, [204]);
+  if (now) await serve(now, null);
+  await serve(fundId, module);
+  return async () => {
+    await serve(fundId, null);
+    if (now) await serve(now, module);
+  };
+}
+
+/** Money for the fund the needs are paid from, in a box of its own. */
+export async function feedNeeds(token, amount = 1000) {
+  const fundId = sql1('select "Id" from fin."Funds" where "ServesModule" = 3 and "IsActive"') || FUND.general();
+  const accountId = await createAccount(token, { nameAr: `KPROOF-مال الاحتياجات ${Date.now().toString(36)}`, fundId: null });
+  await submit(token, await income(token, { accountId, fundId, amount }));
+  return fundId;
+}
+
 /** Draft income / expense through the API; returns the id. FRD-A6: the counterparty and statement fields are optional; their
  * defaults keep the body every other runner sends (no supplier / family, «KPROOF» text and notes). */
-export async function income(token, { accountId, amount, date = today(), category = 'DONATIONS', method = null, kitchenId = null, seasonId = null, expected = [201],
+export async function income(token, { accountId, fundId = fundOf(accountId), amount, date = today(), category = 'DONATIONS', method = null, kitchenId = null, seasonId = null, expected = [201],
   sourceSupplierId = null, sourceText = 'KPROOF', notes = 'KPROOF' }) {
   const r = await api('POST', '/api/finance/incomes', token, {
-    date, amount, accountId, categoryId: categoryId(category), paymentMethod: method, sourceSupplierId, sourceText,
+    date, amount, accountId, fundId, categoryId: categoryId(category), paymentMethod: method, sourceSupplierId, sourceText,
     reference: null, notes, kitchenId, seasonId,
   }, expected);
   return r?.id;
 }
 
-export async function expense(token, { accountId, amount, date = today(), category = 'GENERAL-EXP', method = null, kitchenId = null, seasonId = null, expected = [201],
+export async function expense(token, { accountId, fundId = fundOf(accountId), amount, date = today(), category = 'GENERAL-EXP', method = null, kitchenId = null, seasonId = null, expected = [201],
   payeeSupplierId = null, payeeFamilyId = null, payeeText = 'KPROOF', notes = 'KPROOF' }) {
   const r = await api('POST', '/api/finance/expenses', token, {
-    date, amount, accountId, categoryId: categoryId(category), paymentMethod: method, payeeSupplierId, payeeFamilyId,
+    date, amount, accountId, fundId, categoryId: categoryId(category), paymentMethod: method, payeeSupplierId, payeeFamilyId,
     payeeText, reference: null, notes, kitchenId, seasonId, productionOrderId: null,
   }, expected);
   return r?.id;

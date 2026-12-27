@@ -28,7 +28,6 @@ namespace Finance.Application.Features.Loans;
 /// <c>Loan.CollectionBeforeOpening</c>; the approval re-checks it through <see cref="BeforeOpening"/>);</item>
 /// <item>the amount is positive and not above the remaining balance less the pending collections (409 <c>Loan.Overpaid</c>,
 /// the remaining in <c>detail</c>);</item>
-/// <item>the account is in the loan fund (409 <c>Loan.AccountNotInLoanFund</c>, at create);</item>
 /// <item>|amount − the scheduled installment| &gt; 0.50 → a warning, saved with NeedsReview «المبلغ يختلف عن القسط».</item>
 /// </list>
 /// </summary>

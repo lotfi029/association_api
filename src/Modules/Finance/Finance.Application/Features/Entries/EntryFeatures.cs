@@ -149,7 +149,7 @@ internal static class EntryWorkflow
     {
         // A loan's write-off goes by the loan's own dates (LoanLedger.LastMovementAsync, under the loan's lock).
         Result date = entry.LoanId is null
-            ? await EntryRules.DateRuleAsync(db, fundContext, timeProvider, entry.FundId, entry.Date, ct)
+            ? await EntryRules.DateRuleAsync(db, timeProvider, entry.FundId, entry.Date, ct)
             : entry.Date > OrganizationCalendar.Today(timeProvider) ? Result.Failure(FinanceErrors.FutureDate) : Result.Success();
         if (date.IsFailure || entry.ReversalOfId is not null || entry.IsSystemGenerated)
         {

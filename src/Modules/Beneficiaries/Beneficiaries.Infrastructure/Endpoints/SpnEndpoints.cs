@@ -322,7 +322,7 @@ internal sealed class SpnEndpoints : IEndpoint
         spn.MapPost("/orders/{id:guid}/execute", async (
                 Guid id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SpnExecuteRequest? r,
                 ICommandHandler<ExecuteSpnOrderCommand> h, CancellationToken ct) =>
-            NoContent(await h.HandleAsync(new ExecuteSpnOrderCommand(id, r?.Choice, r?.Reason, r?.AccountId), ct)))
+            NoContent(await h.HandleAsync(new ExecuteSpnOrderCommand(id, r?.Choice, r?.Reason, r?.AccountId, r?.Consent), ct)))
             .RequirePermission(prepare);
 
         spn.MapPost("/orders/{id:guid}/cancel", async (Guid id, SpnReasonRequest r, ICommandHandler<CancelSpnOrderCommand> h, CancellationToken ct) =>

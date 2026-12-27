@@ -22,7 +22,7 @@
 // is the same predicate as Draft in both A2 and A3.
 import { api, dayOffset, eq, fail, log, ok, sql1, suite, today, waitFor } from './lib.mjs';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, income, ledgerRows, reverse, submit, txn } from './finlib.mjs';
+import { balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, income, ledgerRows, reverse, submit, txn, fundOf, fundTransfer } from './finlib.mjs';
 import { assertParty } from './pty.mjs';
 import { borrower, collect, loanAccount, payout, product, registerLoan, setup } from './loanlib.mjs';
 
@@ -87,7 +87,7 @@ export default async function frd(f) {
     ctx.toFamily = await expense(fm, { accountId: ctx.A, amount: 30, payeeFamilyId: ctx.family, payeeText: null, notes: `KPROOF FRD ${tag}` });
     ctx.toText = await expense(fm, { accountId: ctx.A, amount: 20, payeeText: `KPROOF-مورد نصي ${tag}`, notes: `KPROOF FRD ${tag}` });
     ctx.transfer = (await api('POST', '/api/finance/transfers', fm, {
-      date: today(), amount: 100, fromAccountId: ctx.A, toAccountId: ctx.B, paymentMethod: null, reference: null, notes: `KPROOF FRD ${tag}` }, [201])).id;
+      date: today(), amount: 100, fundId: fundOf(ctx.A), fromAccountId: ctx.A, toAccountId: ctx.B, paymentMethod: null, reference: null, notes: `KPROOF FRD ${tag}` }, [201])).id;
     const rows = await ours();
     const row = (id) => rows.find((r) => r.id === id) ?? fail(`${id} is not in the register`);
     eq(row(ctx.inc).counterpartyNameAr, ctx.donorName, 'income from a supplier: the supplier');
@@ -157,27 +157,25 @@ export default async function frd(f) {
     assertParty('pending');
   });
 
-  await s.proof(5, '(A3, scope) a kitchen-fund-only accountant: kitchen accounts with their pending sums only; 404 on another fund\'s; no other fund\'s names', async () => {
+  await s.proof(5, '(A3, scope) a kitchen-fund-only accountant: the accounts with their pending sums; the kitchen\'s documents only; no other fund\'s names', async () => {
     const t = (await api('POST', '/api/finance/transfers', fm, {
-      date: today(), amount: 50, fromAccountId: ctx.K1, toAccountId: ctx.K2, paymentMethod: null, reference: null, notes: `KPROOF FRD ${tag}` }, [201])).id;
-    // An inter-fund draft from this run's fund into K2: the kitchen accountant sees what comes in, never A's name or sums.
-    const inter = (await api('POST', '/api/finance/transfers', fm, {
-      date: today(), amount: 40, fromAccountId: ctx.A, toAccountId: ctx.K2, paymentMethod: null, reference: null, notes: `KPROOF FRD ${tag}` }, [201])).id;
+      date: today(), amount: 50, fundId: fundOf(ctx.K1), fromAccountId: ctx.K1, toAccountId: ctx.K2, paymentMethod: null, reference: null, notes: `KPROOF FRD ${tag}` }, [201])).id;
+    // A draft from this run's fund to the kitchen's: they see that it comes, never the other fund's name; no box waits on it.
+    const inter = await fundTransfer(fm, { fundId: ctx.fund, toFundId: FUND.kitchen(), accountId: ctx.A, amount: 40, notes: `KPROOF FRD ${tag}` });
     const kitchen = FUND.kitchen();
     const accounts = await api('GET', A, ka);
-    ok(accounts.length > 0 && accounts.every((x) => x.fundId === kitchen), 'only kitchen-fund accounts');
+    ok(accounts.length > 0, 'the accounts');
     const k1 = accounts.find((x) => x.id === ctx.K1) ?? fail('K1 missing'); const k2 = accounts.find((x) => x.id === ctx.K2) ?? fail('K2 missing');
-    same([k1.pendingIn, k1.pendingOut, k2.pendingIn, k2.pendingOut], [0, 50, 90, 0], 'K1 out 50; K2 in 50 + 40 from the other fund');
-    eq((await account(ctx.K2, ka)).pendingIn, 90, 'K2 window, same');
+    same([k1.pendingIn, k1.pendingOut, k2.pendingIn, k2.pendingOut], [0, 50, 50, 0], 'K1 out 50; K2 in 50');
+    eq((await account(ctx.K2, ka)).pendingIn, 50, 'K2 window, same');
     eq((await account(ctx.K1, ka)).pendingOut, 50, 'K1 window, same');
-    const r = await fetch(`${API_URL}${A}/${ctx.A}`, { headers: { authorization: `Bearer ${ka}` } });
-    eq(r.status, 404, 'another fund\'s account by id: 404');
+    eq((await account(ctx.A, ka)).funds.find((x) => x.fundId === null)?.nameAr, 'صناديق أخرى', 'another fund\'s money on a box: not named');
     const seen = await ours(ka);
     ok(seen.every((x) => x.fundId === kitchen || x.toFundId === kitchen), 'only kitchen documents in the register');
     ok(!seen.some((x) => x.counterpartyNameAr === ctx.donorName || x.counterpartyNameAr === ctx.familyName), 'no other fund\'s counterparty names');
-    ok(seen.some((x) => x.id === inter), 'the inter-fund draft into K2 is in the register');
+    ok(seen.some((x) => x.id === inter), 'the draft from the other fund is in the register');
     const shown = JSON.stringify([accounts, seen, await account(ctx.K2, ka)]);
-    ok(!shown.includes(ctx.Aname) && !accounts.some((x) => x.id === ctx.A), 'A: neither its name nor its sums');
+    ok(!shown.includes(sql1(`select "NameAr" from fin."Funds" where "Id" = '${ctx.fund}'`)), 'the other fund\'s name');
     await submit(fm, t);
     await submit(fm, inter);
     eq((await account(ctx.K1, ka)).pendingOut, 0, 'posted: cleared');
@@ -266,9 +264,8 @@ export default async function frd(f) {
     // The loans officer holds Loans.Manage, not Transactions.Reverse; the kitchen accountant holds Reverse on the kitchen fund only.
     await expectError('POST', `${T}/${id}/review`, fin.tokens.loansofficer, undefined, 403);
     await expectError('POST', `${T}/${id}/review`, ka, undefined, 404, 'Finance.TransactionNotFound');
-    // A transfer needs both funds, as reverse does: the kitchen accountant reads this one from its K2 side.
-    const inter = (await api('POST', '/api/finance/transfers', fm, {
-      date: today(), amount: 10, fromAccountId: ctx.A, toAccountId: ctx.K2, paymentMethod: null, reference: null, notes: `KPROOF FRD ${tag}` }, [201])).id;
+    // A transfer needs both funds, as reverse does: the kitchen accountant reads this one from its own side.
+    const inter = await fundTransfer(fm, { fundId: ctx.fund, toFundId: FUND.kitchen(), accountId: ctx.A, amount: 10, notes: `KPROOF FRD ${tag}` });
     await submit(fm, inter);
     eq((await txn(ka, inter)).id, inter, 'the kitchen accountant reads the transfer');
     await expectError('POST', `${T}/${inter}/review`, ka, undefined, 404, 'Finance.TransactionNotFound');

@@ -149,7 +149,7 @@ public sealed record LoanDonorRow(Guid? SupplierId, string Name, decimal Amount,
 /// الحسن»), collections, payouts, other income, other expenses (R10: «مصروفات أخرى من صندوق القرض» - AnyFund categories
 /// paid from the loan fund), transfers and adjustments, reversals, closing cash. Opening + every line = closing. Plus
 /// what is outstanding with borrowers, the grants (Σ discount of the loans paid out in the range), write-offs and the
-/// top donors. <see cref="AccountId"/> narrows the cash lines to one loan-fund account.
+/// top donors. <see cref="AccountId"/> narrows the cash lines to one account.
 /// R2-FIX-1 (B2) <see cref="OpeningLoans"/> «قروض قائمة عند البدء»: what the opening loans owed at go-live (an opening
 /// source of the fund, no cash out), as of <see cref="To"/>; it is part of <see cref="OutstandingWithBorrowers"/>.
 /// </summary>
@@ -163,9 +163,9 @@ public sealed record GetLoanFundSummaryQuery(DateOnly? From, DateOnly? To, Guid?
 /// <summary>
 /// LOAN-DELIVERY (review §2.1): the facts the web needs before it opens the loan screens. <see cref="LoanFundId"/> is null
 /// when the loan fund is missing or inactive (then <see cref="InScope"/> is false too). <see cref="InScope"/> is the fund
-/// scope rule (AllFunds, or a FundAccess row on the loan fund). The account figures are over the loan fund's active
-/// accounts - 0 / null / null when not in scope; an available amount is balance − pending outflow (the submit-time
-/// reservation), and <see cref="LargestAccountAvailable"/> is what a single payout can draw. The setup counts are not
+/// scope rule (AllFunds, or a FundAccess row on the loan fund). <see cref="AvailableBalance"/> is the loan fund's
+/// money; <see cref="LargestAccountAvailable"/> the most one active account can pay out (balance − pending outflow, the submit-time
+/// reservation). They are null, and the accounts 0, when not in scope. The setup counts are not
 /// fund-scoped (their lists aren't).
 /// </summary>
 public sealed record LoanReadiness(

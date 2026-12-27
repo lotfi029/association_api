@@ -142,7 +142,7 @@ internal static class LoanBalances
 /// Finance.Loans.View. The loan fund over a range (ledger-based, ties to the fund's cash): opening + donations + collections
 /// + other income − payouts − other expenses + transfers/adjustments + reversals = closing. R10: AnyFund expenses paid from
 /// the loan fund appear on their own line, «مصروفات أخرى من صندوق القرض». <c>AccountId</c> narrows the cash lines to one
-/// loan-fund account. Grants = Σ discount of the loans whose payout was approved in the range (D-R2-1).
+/// account. Grants = Σ discount of the loans whose payout was approved in the range (D-R2-1).
 /// </summary>
 internal sealed class GetLoanFundSummaryValidator : FluentValidation.AbstractValidator<GetLoanFundSummaryQuery>
 {
@@ -189,7 +189,8 @@ internal sealed class GetLoanFundSummaryHandler(FinanceDbContext db, IFundContex
             || t == LedgerEntryType.Income && c != TransactionCategory.SystemCodes.LoanDonations && c != TransactionCategory.SystemCodes.LoanRepayment);
         decimal payouts = -Sum((t, c) => t == LedgerEntryType.Expense && c == TransactionCategory.SystemCodes.LoanPayout);
         decimal otherExpenses = -Sum((t, c) => t == LedgerEntryType.Expense && c != TransactionCategory.SystemCodes.LoanPayout);
-        decimal movements = Sum((t, _) => t is LedgerEntryType.TransferIn or LedgerEntryType.TransferOut or LedgerEntryType.AdjustmentIn or LedgerEntryType.AdjustmentOut);
+        decimal movements = Sum((t, _) => t is LedgerEntryType.TransferIn or LedgerEntryType.TransferOut
+            or LedgerEntryType.FundIn or LedgerEntryType.FundOut or LedgerEntryType.AdjustmentIn or LedgerEntryType.AdjustmentOut);
         decimal reversals = Sum((t, _) => t is LedgerEntryType.ReversalIn or LedgerEntryType.ReversalOut);
         decimal closing = opening + lines.Sum(l => l.Sum);
 

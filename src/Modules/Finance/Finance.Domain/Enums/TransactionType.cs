@@ -8,4 +8,7 @@ internal enum TransactionType : byte
     Transfer = 3,
     Adjustment = 4,
     Reversal = 5,
+
+    /// <summary>«تحويل بين الصناديق»: money of one fund becomes another's, inside one account. Never income or expense.</summary>
+    FundTransfer = 6,
 }

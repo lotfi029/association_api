@@ -4,6 +4,7 @@ using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using Finance.Application.Features.Transactions;
 using Finance.Contracts;
+using Finance.Contracts.Transactions;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using Finance.Domain.Transactions;
@@ -100,7 +101,8 @@ internal sealed class UndoNeedExpenseHandler(
         if (posts)
         {
             await TransactionLock.LockAsync(db, waiting.Id, ct);
-            Result posted = await TransactionSubmit.SubmitAndPostAsync(db, fundContext, time, suppliers, families, waiting, caller, ct);
+            Result posted = await TransactionSubmit.SubmitAndPostAsync(db, fundContext, time, suppliers, families, waiting, caller,
+                new FundConsentBudget(command.Consent is { } c ? new FundConsent(c.Missing, c.FromGeneral, c.GeneralBelowZero) : null), ct);
             if (posted.IsFailure)
             {
                 return posted.Error;

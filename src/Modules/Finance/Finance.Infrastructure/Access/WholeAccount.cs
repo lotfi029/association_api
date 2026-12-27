@@ -1,3 +1,4 @@
+using Finance.Domain.Enums;
 using Finance.Domain.Reconciliations;
 using Finance.Domain.Transactions;
 using Microsoft.EntityFrameworkCore;
@@ -19,9 +20,16 @@ internal static class WholeAccount
     /// <summary>What a caller reads in place of the party of a movement whose document they may not see.</summary>
     public const string OtherFundMovement = "حركة من صندوق آخر";
 
+#pragma warning disable AMS0002 // the movements of accounts the caller already scope-checked - see the class comment
+    /// <summary>The movements of accounts. A transfer between two funds is not one: its two rows cancel out inside the account, so
+    /// it is neither money in or out of it nor a line of its bank check.</summary>
+    public static IQueryable<MoneyLedgerEntry> Ledger(FinanceDbContext db) =>
+        db.MoneyLedger.AsNoTracking().Where(e => e.EntryType != LedgerEntryType.FundOut && e.EntryType != LedgerEntryType.FundIn);
+#pragma warning restore AMS0002
+
 #pragma warning disable AMS0002 // every movement on ONE account the caller already scope-checked - see the class comment
-    public static IQueryable<MoneyLedgerEntry> Ledger(FinanceDbContext db, Guid accountId) =>
-        db.MoneyLedger.AsNoTracking().Where(e => e.AccountId == accountId);
+    /// <summary>One account's movements.</summary>
+    public static IQueryable<MoneyLedgerEntry> Ledger(FinanceDbContext db, Guid accountId) => Ledger(db).Where(e => e.AccountId == accountId);
 #pragma warning restore AMS0002
 
 #pragma warning disable AMS0002 // every check of accounts the caller already scope-checked - see the class comment

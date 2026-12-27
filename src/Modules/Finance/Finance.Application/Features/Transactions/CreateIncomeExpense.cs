@@ -73,7 +73,7 @@ internal sealed class CreateIncomeHandler(
     {
         PaymentMethod? method = TransactionInput.Method(command.PaymentMethod);
         Result<SettlementTarget?> settles = await SettlementRules.ForDraftAsync(
-            db, fundContext, TransactionType.Income, command.SettlesEntryId, command.AccountId, command.Amount, ct);
+            db, fundContext, TransactionType.Income, command.SettlesEntryId, command.Amount, ct);
         if (settles.IsFailure)
         {
             return Result.Failure<Guid>(settles.Error);
@@ -85,14 +85,14 @@ internal sealed class CreateIncomeHandler(
         string? sourceText = target is null ? command.SourceText : target.PartyText;
         Result<DocumentPlace> checkd = await TransactionRules.CheckDraftAsync(
             db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries), TransactionType.Income,
-            command.Date, command.AccountId, target?.FundId, categoryId, method, sourceSupplier, null, null,
+            command.Date, command.AccountId, target?.FundId ?? command.FundId, categoryId, method, sourceSupplier, null, null,
             allowReservedCategory: target is not null, ct);
         if (checkd.IsFailure)
         {
             return Result.Failure<Guid>(checkd.Error);
         }
 
-        // The new document's fund is the account's, or where it waits for one - checked explicitly, the gate every money write names (AMS0002).
+        // The new document's fund - checked explicitly, the gate every money write names (AMS0002).
         Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, checkd.Value!.FundId, ct);
         if (scope.IsFailure)
         {
@@ -138,7 +138,7 @@ internal sealed class CreateExpenseHandler(
     {
         PaymentMethod? method = TransactionInput.Method(command.PaymentMethod);
         Result<SettlementTarget?> settles = await SettlementRules.ForDraftAsync(
-            db, fundContext, TransactionType.Expense, command.SettlesEntryId, command.AccountId, command.Amount, ct);
+            db, fundContext, TransactionType.Expense, command.SettlesEntryId, command.Amount, ct);
         if (settles.IsFailure)
         {
             return Result.Failure<Guid>(settles.Error);
@@ -151,14 +151,14 @@ internal sealed class CreateExpenseHandler(
         string? payeeText = target is null ? command.PayeeText : target.PartyText;
         Result<DocumentPlace> checkd = await TransactionRules.CheckDraftAsync(
             db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries), TransactionType.Expense,
-            command.Date, command.AccountId, target?.FundId, categoryId, method, null, payeeSupplier, payeeBeneficiary,
+            command.Date, command.AccountId, target?.FundId ?? command.FundId, categoryId, method, null, payeeSupplier, payeeBeneficiary,
             allowReservedCategory: target is not null, ct);
         if (checkd.IsFailure)
         {
             return Result.Failure<Guid>(checkd.Error);
         }
 
-        // The new document's fund is the account's, or where it waits for one - checked explicitly, the gate every money write names (AMS0002).
+        // The new document's fund - checked explicitly, the gate every money write names (AMS0002).
         Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, checkd.Value!.FundId, ct);
         if (scope.IsFailure)
         {

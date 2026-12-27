@@ -15,7 +15,7 @@
 // The shared boxes are made as acw1 makes them: the box starts in fund B, B's income is posted on it through the API, then one
 // UPDATE gives the ACCOUNT to fund A.
 import { api, dayOffset, eq, ok, request, sql, sql1, suite, today, userToken } from './lib.mjs';
-import { assertBalanced, balanceOf, createAccount, expectError, expense, financeFixture, income, ledgerRows, setFundAccess, submit } from './finlib.mjs';
+import { assertBalanced, balanceOf, createAccount, expectError, expense, financeFixture, income, ledgerRows, setFundAccess, submit, fundOf } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
 
 const F = '/api/finance/funds';
@@ -121,7 +121,7 @@ export default async function ffl1(f) {
     const id = await expense(fm, { accountId: ctx.x, amount: 100.01 });
     await expectError('POST', `${T}/${id}/submit`, fm, undefined, 409, 'Finance.FundShort');
     await api('PUT', `${F}/${ctx.a}/allow-negative`, admin, { allowNegative: true }, [204]);
-    await expectError('POST', `${T}/${id}/submit`, fm, undefined, 409, 'Finance.FundShort'); // stored only, until association_docs#157
+    await expectError('POST', `${T}/${id}/submit`, fm, undefined, 409, 'Finance.FundShort'); // allowed, but someone has to confirm it (sfd1)
     await api('PUT', `${F}/${ctx.a}/allow-negative`, admin, { allowNegative: false }, [204]);
     eq(`${(await api('GET', `${T}/${id}`, fm)).status} ${ledgerRows(id)} ${balanceOf(ctx.x)} ${total(ctx.a)}`, 'Draft 0 560 100', 'nothing moved');
     await submit(fm, await expense(fm, { accountId: ctx.x, amount: 100 }));
@@ -162,14 +162,13 @@ export default async function ffl1(f) {
     const { id } = await api('POST', R, fm, { accountId: ctx.y, kind: 'CashCount', asOfDate: today(), notes: null }, [201]);
     // The box holds B's money too: everything but 1 is gone, so A, which takes the difference, goes below zero.
     await api('PUT', `${R}/${id}/cash-count`, fm, { lines: [{ denomination: 1, count: 1 }] }, [200, 204]);
-    await expectError('POST', `${R}/${id}/submit`, fm, { reason: 'KPROOF FFL', fundId: ctx.b }, 409, 'Finance.AccountFundChanged');
     await expectError('POST', `${R}/${id}/submit`, fm, { reason: 'KPROOF FFL', fundId: '00000000-0000-7000-8000-000000000001' }, 404, 'Finance.FundNotFound');
     const gone = balanceOf(ctx.y) - 1;
     const had = total(ctx.a);
     await api('POST', `${R}/${id}/submit`, fm, { reason: 'KPROOF FFL', fundId: ctx.a }, [200]);
     eq(total(ctx.a), had - gone, 'below zero');
     const third = await createAccount(fm, { nameAr: `KPROOF-FFL د ${tag}`, fundId: ctx.a, date: dayOffset(-20) }); // box y is closed by the count
-    const inside = await api('POST', '/api/finance/transfers', fm, { date: today(), amount: 5, fromAccountId: ctx.x, toAccountId: third, paymentMethod: null, reference: null, notes: 'KPROOF FFL' }, [201]);
+    const inside = await api('POST', '/api/finance/transfers', fm, { date: today(), amount: 5, fundId: fundOf(ctx.x), fromAccountId: ctx.x, toAccountId: third, paymentMethod: null, reference: null, notes: 'KPROOF FFL' }, [201]);
     await submit(fm, inside.id);
     eq(total(ctx.a), had - gone, 'a transfer inside a fund below zero leaves it as it was, and passes');
     await take(ctx.x, 5);

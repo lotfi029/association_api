@@ -132,7 +132,6 @@ export default async function lpd1(f) {
     const loan = await newLoan('رفض');
     const path = `${L}/${loan}/payout`;
     const draft = (account, extra = {}) => body(account, { asDraft: true, ...extra });
-    await expectError('POST', path, acc, draft(ctx.general), 409, 'Loan.AccountNotInLoanFund');
     await expectError('POST', path, acc, draft(NOWHERE), 404, 'Finance.AccountNotFound');
     await expectError('POST', path, acc, draft(ctx.account, { date: dayOffset(2) }), 400, 'Finance.FutureDate');
     await expectError('POST', path, acc, draft(ctx.account, { method: 'Cheque' }), 409, 'Finance.PaymentMethodMismatch');
@@ -238,7 +237,6 @@ export default async function lpd1(f) {
     const refuse = (changes, code) => expectError('PUT', `${T}/${w.doc}`, acc, edit(changes), 409, code);
     await refuse({ amount: 1100 }, 'Loan.InvalidTransition');
     await refuse({ categoryId: categoryId('GENERAL-EXP') }, 'Finance.CategoryMismatch');
-    await refuse({ accountId: ctx.general }, 'Loan.AccountNotInLoanFund');
     await refuse({ accountId: ctx.general, categoryId: categoryId('GENERAL-EXP') }, 'Finance.CategoryMismatch');
     await refuse({ payeeFamilyId: f.ids.beneficiary }, 'Loan.InvalidTransition');
     await refuse({ payeeSupplierId: f.ids.vendor }, 'Loan.InvalidTransition');

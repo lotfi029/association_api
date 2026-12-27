@@ -3,7 +3,7 @@ using BuildingBlocks.Messaging;
 namespace Finance.Contracts.Funds;
 
 /// <summary>A fund with its balance: the sum of its own movements, split into cash and bank by the type of the account each one
-/// is on. One of the two may be below zero while the total is not. <c>AccountCount</c>: the accounts that belong to it today.
+/// is on. One of the two may be below zero while the total is not. <c>AccountCount</c>: the accounts its money is on.
 /// <para><c>WaitingIn</c> / <c>WaitingOut</c>: what its documents that still wait to post (Draft, PendingApproval) would bring in
 /// and take out; a transfer between two funds waits out on one and in on the other. <c>WaitingCount</c> counts them all, also a
 /// transfer inside the fund and a document with no amount yet, which move nothing.</para>

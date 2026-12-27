@@ -16,7 +16,7 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227103514_FundSettings";
+    public override string LastMigrationId => "20261227112602_SharedAccounts";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -268,7 +268,7 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Number")
                     .IsUnique();
 
-                b.HasIndex(new[] { "FundId" }, "UX_FinancialAccounts_Main")
+                b.HasIndex(new[] { "IsMain" }, "UX_FinancialAccounts_Main")
                     .IsUnique()
                     .HasFilter("\"IsMain\"");
 
@@ -2145,6 +2145,9 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(500)
                     .HasColumnType("character varying(500)");
 
+                b.Property<Guid?>("BelowZeroConfirmedBy")
+                    .HasColumnType("uuid");
+
                 b.Property<string>("CancelReason")
                     .HasMaxLength(500)
                     .HasColumnType("character varying(500)");
@@ -2203,6 +2206,9 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     .IsRequired()
                     .HasMaxLength(20)
                     .HasColumnType("character varying(20)");
+
+                b.Property<Guid?>("PartOfTransactionId")
+                    .HasColumnType("uuid");
 
                 b.Property<Guid?>("PartyMoveId")
                     .HasColumnType("uuid");
@@ -2336,6 +2342,10 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex(new[] { "SourceKitchenCostId" }, "IX_FinancialTransactions_SourceKitchenCostId")
                     .HasFilter("\"SourceKitchenCostId\" IS NOT NULL");
 
+                b.HasIndex(new[] { "PartOfTransactionId" }, "UX_FinancialTransactions_PartOfTransactionId")
+                    .IsUnique()
+                    .HasFilter("\"PartOfTransactionId\" IS NOT NULL AND \"Status\" NOT IN (4, 5)");
+
                 b.HasIndex(new[] { "ReversesTransactionId" }, "UX_FinancialTransactions_ReversesTransactionId")
                     .IsUnique()
                     .HasFilter("\"ReversesTransactionId\" IS NOT NULL AND \"Status\" NOT IN (4, 5)");
@@ -2350,13 +2360,15 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("FinancialTransactions", "fin", t =>
                     {
-                        t.HasCheckConstraint("CK_FinancialTransactions_Amount", "\"Amount\" <= 100000000 AND (\"Amount\" > 0 OR (\"Amount\" = 0 AND \"Type\" IN (1, 2, 3) AND \"Status\" IN (1, 5)))");
+                        t.HasCheckConstraint("CK_FinancialTransactions_Amount", "\"Amount\" <= 100000000 AND (\"Amount\" > 0 OR (\"Amount\" = 0 AND \"Type\" IN (1, 2, 3, 6) AND \"Status\" IN (1, 5)))");
 
                         t.HasCheckConstraint("CK_FinancialTransactions_OneLink", "num_nonnulls(\"LoanId\", \"SettlesEntryId\") <= 1");
 
-                        t.HasCheckConstraint("CK_FinancialTransactions_Shape", "(\"Type\" IN (1, 2) AND \"FromAccountId\" IS NULL AND \"ToAccountId\" IS NULL AND ((\"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL) OR \"Status\" IN (1, 5))) OR (\"Type\" = 3 AND ((\"FromAccountId\" IS NOT NULL AND \"ToAccountId\" IS NOT NULL AND \"ToFundId\" IS NOT NULL) OR \"Status\" IN (1, 5)) AND (\"FromAccountId\" IS NULL OR \"ToAccountId\" IS NULL OR \"FromAccountId\" <> \"ToAccountId\") AND (\"ToAccountId\" IS NULL) = (\"ToFundId\" IS NULL) AND \"AccountId\" IS NULL AND \"CategoryId\" IS NULL) OR (\"Type\" = 4 AND \"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL AND \"AdjustmentSign\" IN (-1, 1)) OR (\"Type\" = 5 AND \"ReversesTransactionId\" IS NOT NULL)");
+                        t.HasCheckConstraint("CK_FinancialTransactions_PartOf", "\"PartOfTransactionId\" IS NULL OR (\"Type\" IN (5, 6) AND \"IsInterFund\" AND \"PartOfTransactionId\" <> \"Id\")");
 
-                        t.HasCheckConstraint("CK_FinancialTransactions_ToFund", "\"Type\" IN (3, 5) OR (\"ToFundId\" IS NULL AND NOT \"IsInterFund\")");
+                        t.HasCheckConstraint("CK_FinancialTransactions_Shape", "(\"Type\" IN (1, 2) AND \"FromAccountId\" IS NULL AND \"ToAccountId\" IS NULL AND ((\"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL) OR \"Status\" IN (1, 5))) OR (\"Type\" = 3 AND ((\"FromAccountId\" IS NOT NULL AND \"ToAccountId\" IS NOT NULL AND \"ToFundId\" IS NOT NULL) OR \"Status\" IN (1, 5)) AND (\"FromAccountId\" IS NULL OR \"ToAccountId\" IS NULL OR \"FromAccountId\" <> \"ToAccountId\") AND (\"ToAccountId\" IS NULL) = (\"ToFundId\" IS NULL) AND \"AccountId\" IS NULL AND \"CategoryId\" IS NULL) OR (\"Type\" = 4 AND \"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL AND \"AdjustmentSign\" IN (-1, 1)) OR (\"Type\" = 5 AND \"ReversesTransactionId\" IS NOT NULL) OR (\"Type\" = 6 AND (\"AccountId\" IS NOT NULL OR \"Status\" IN (1, 5)) AND \"FromAccountId\" IS NULL AND \"ToAccountId\" IS NULL AND \"CategoryId\" IS NULL AND \"ToFundId\" IS NOT NULL AND \"ToFundId\" <> \"FundId\" AND \"IsInterFund\")");
+
+                        t.HasCheckConstraint("CK_FinancialTransactions_ToFund", "\"Type\" IN (3, 5, 6) OR (\"ToFundId\" IS NULL AND NOT \"IsInterFund\")");
                     });
             });
 
@@ -2904,6 +2916,11 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Finance.Domain.Loans.Loan", null)
                     .WithMany()
                     .HasForeignKey("LoanId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
+                b.HasOne("Finance.Domain.Transactions.FinancialTransaction", null)
+                    .WithMany()
+                    .HasForeignKey("PartOfTransactionId")
                     .OnDelete(DeleteBehavior.Restrict);
 
                 b.HasOne("Finance.Domain.Payroll.PayrollPosting", null)

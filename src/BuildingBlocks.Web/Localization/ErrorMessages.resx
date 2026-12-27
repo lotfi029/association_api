@@ -563,7 +563,7 @@
     <value>مستند التسوية يبقى في صندوق المستحق الذي يسدده.</value>
   </data>
   <data name="Finance.FundFixedTransfer" xml:space="preserve">
-    <value>صندوقا التحويل يتبعان حسابيه: غيّر الحساب نفسه.</value>
+    <value>للتحويل بين الصناديق صندوقان: عدّل المستند نفسه لتغييرهما.</value>
   </data>
   <data name="Finance.FundFixedCorrection" xml:space="preserve">
     <value>العكس وفرق الجرد يبقيان في صندوقهما.</value>
@@ -573,6 +573,18 @@
   </data>
   <data name="Finance.FundInactive" xml:space="preserve">
     <value>الصندوق غير نشط.</value>
+  </data>
+  <data name="Finance.ReverseNeedsGeneralFund" xml:space="preserve">
+    <value>دفع صندوق الخير العام جزءًا من هذا المستند، فيعكسه من يعمل على صندوق الخير العام.</value>
+  </data>
+  <data name="Finance.FundTransferLinked" xml:space="preserve">
+    <value>هذا التحويل يكمل صرفًا، ويُعكس معه ولا يُعكس وحده.</value>
+  </data>
+  <data name="Finance.SameFund" xml:space="preserve">
+    <value>اختر صندوقين مختلفين.</value>
+  </data>
+  <data name="Finance.FundRequired" xml:space="preserve">
+    <value>اختر الصندوق أولًا.</value>
   </data>
   <data name="Finance.EmployeeNotFound" xml:space="preserve">
     <value>أحد الموظفين في القائمة غير موجود.</value>
@@ -587,7 +599,7 @@
     <value>رصيد الحساب لا يكفي لهذه الحركة.</value>
   </data>
   <data name="Finance.MainBoxCashOnly" xml:space="preserve">
-    <value>الخزينة الرئيسية للصندوق خزينة نقدية مفعّلة.</value>
+    <value>الخزينة الرئيسية خزينة نقدية مفعّلة.</value>
   </data>
   <data name="Finance.AccountNeedsDefault" xml:space="preserve">
     <value>هذا الحساب هو الحساب الافتراضي للاحتياجات؛ اختر حسابًا افتراضيًا آخر في إعدادات الحسابات أولًا.</value>
@@ -596,7 +608,7 @@
     <value>الحساب به رصيد أو مستندات مفتوحة؛ لا يمكن إيقافه.</value>
   </data>
   <data name="Finance.AccountFundLocked" xml:space="preserve">
-    <value>للحساب حركات أو مستندات بالفعل؛ لا يمكن تغيير صندوقه.</value>
+    <value>للحساب حركات بالفعل؛ لا يمكن تغيير صندوق رصيده الافتتاحي.</value>
   </data>
   <data name="Finance.OpeningBalanceLocked" xml:space="preserve">
     <value>للحساب حركات بالفعل؛ لا يمكن تغيير رصيده الافتتاحي.</value>
@@ -760,14 +772,14 @@
   <data name="Sponsorship.TooManyInstallments" xml:space="preserve">
     <value>الجدول سيزيد عن 600 قسط.</value>
   </data>
-  <data name="Sponsorship.AccountFundMismatch" xml:space="preserve">
-    <value>حساب الدفعة يجب أن يتبع صندوق الكفالة.</value>
-  </data>
   <data name="Sponsorship.EffectiveDateInvalid" xml:space="preserve">
     <value>تاريخ السريان يجب أن يقع داخل فترة الكفالة.</value>
   </data>
   <data name="Reconciliation.NotFound" xml:space="preserve">
     <value>لم يتم العثور على الجرد أو المطابقة.</value>
+  </data>
+  <data name="Reconciliation.NeedsAllFunds" xml:space="preserve">
+    <value>الحساب يجمع مال كل الصناديق، فجرده أو مطابقته يحتاج إلى صلاحية كل الصناديق.</value>
   </data>
   <data name="Reconciliation.InvalidTransition" xml:space="preserve">
     <value>حالة الجرد أو المطابقة لا تسمح بهذا الإجراء.</value>
@@ -852,9 +864,6 @@
   </data>
   <data name="Plan.NoLines" xml:space="preserve">
     <value>الخطة بلا بنود؛ أضف بندًا واحدًا على الأقل قبل اعتمادها.</value>
-  </data>
-  <data name="Finance.AccountFundChanged" xml:space="preserve">
-    <value>صندوق الحساب لم يعد يطابق صندوق هذا المستند؛ عدّل المستند ورحّله من جديد.</value>
   </data>
   <data name="Auth.PasswordTooShort" xml:space="preserve">
     <value>يجب ألا يقل عدد أحرف كلمة المرور عن {0}.</value>
@@ -1110,9 +1119,6 @@
   </data>
   <data name="Loan.NotPayable" xml:space="preserve">
     <value>القرض ليس في حالة تسمح بالصرف.</value>
-  </data>
-  <data name="Loan.AccountNotInLoanFund" xml:space="preserve">
-    <value>الحساب ليس من حسابات صندوق القرض الحسن.</value>
   </data>
   <data name="Loan.InvalidTransition" xml:space="preserve">
     <value>القرض ليس في حالة تسمح بهذا الإجراء.</value>
@@ -2878,9 +2884,6 @@
   <data name="Program.EnrollmentNotActive" xml:space="preserve">
     <value>تسجيل المستفيد غير نشط.</value>
   </data>
-  <data name="Program.AccountFundMismatch" xml:space="preserve">
-    <value>الحساب تابع لصندوق غير صندوق البرنامج.</value>
-  </data>
   <data name="Program.SponsorNotOnProgram" xml:space="preserve">
     <value>هذا الكافل ليس له التزام في البرنامج.</value>
   </data>
@@ -3194,7 +3197,7 @@
     <value>صُرفت هذه التكلفة من صندوق المطبخ، فلا يمكن تعديلها أو حذفها.</value>
   </data>
   <data name="Finance.KitchenCostLocked" xml:space="preserve">
-    <value>مستند الصرف هذا لتكلفة من المطبخ: المبلغ والمطبخ والموسم والصندوق تُعدَّل من بند الإنتاج فقط.</value>
+    <value>مستند الصرف هذا لتكلفة من المطبخ: المبلغ يُعدَّل من بند الإنتاج فقط.</value>
   </data>
   <data name="Line.NotReady" xml:space="preserve">
     <value>لا يبدأ الإنتاج إلا لبند جاهز للإنتاج.</value>
@@ -3447,9 +3450,6 @@
   </data>
   <data name="Finance.SponsorshipNeedsReview" xml:space="preserve">
     <value>مستند الكفالة يحتاج مراجعة في المالية قبل ترحيله.</value>
-  </data>
-  <data name="Finance.SponsorshipAccountFund" xml:space="preserve">
-    <value>الحساب المختار ليس في صندوق الكفالة.</value>
   </data>
   <data name="Party.MoveOtherParty" xml:space="preserve">
     <value>النقل يكون بين جيوب الكفيل نفسه فقط.</value>

@@ -22,7 +22,7 @@
 // (src/Api/GlobalExceptionHandler.cs), so that answer is counted beside the 5xx ones. The deadlock count is the whole
 // database's: run it with nothing else working on the same database.
 import { adminToken, api, dayOffset, eq, fail, familyBody, familyHead, log, ok, request, sleep, sql, sql1, suite, today } from './lib.mjs';
-import { assertLoanConsistent, categoryId, createAccount, expense, financeFixture, FUND, income, reverse, submit } from './finlib.mjs';
+import { assertLoanConsistent, categoryId, createAccount, expense, financeFixture, FUND, income, reverse, submit, fundOf, feedNeeds, fundTransfer } from './finlib.mjs';
 import { borrower, collect, LOAN, loanRow, payout, product, registerLoan, setup } from './loanlib.mjs';
 import { assertParty } from './pty.mjs';
 
@@ -45,6 +45,8 @@ const fundProblems = () => sql(`select l."Id", l."EntryType", coalesce(t."Number
   where l."FundId" is distinct from case
     when t."Id" is null then a."FundId"
     when t."Type" = 5 and o."Type" = 3 and l."AccountId" = o."ToAccountId" then o."ToFundId"
+    when t."Type" = 5 and o."Type" = 6 and l."Amount" < 0 then o."ToFundId"
+    when t."Type" = 6 and l."Amount" > 0 then t."ToFundId"
     when t."Type" = 5 then o."FundId"
     when t."Type" = 3 and l."AccountId" = t."ToAccountId" then t."ToFundId"
     else t."FundId" end
@@ -175,7 +177,7 @@ export default async function pfd1(f) {
   });
 
   const transfer = async (fromAccountId, toAccountId, amount) => posted((await api('POST', '/api/finance/transfers', fm, {
-    date: today(), amount, fromAccountId, toAccountId, paymentMethod: null, reference: null, notes: `KPROOF PFD ${tag}` }, [201])).id);
+    date: today(), amount, fundId: fundOf(fromAccountId), fromAccountId, toAccountId, paymentMethod: null, reference: null, notes: `KPROOF PFD ${tag}` }, [201])).id);
 
   await s.proof(3, 'a transfer inside one fund, and its reversal: the fund total does not move', async () => {
     let docs;
@@ -189,7 +191,7 @@ export default async function pfd1(f) {
   await s.proof(4, 'a transfer between two funds, and its reversal: each side in its own fund', async () => {
     let docs;
     await step('transfer 200 between the funds', async () => {
-      docs = [[await transfer(ctx.a1, ctx.b1, 200), [[ctx.a1, ctx.F1, -200], [ctx.b1, ctx.F2, 200]]]];
+      docs = [[await posted(await fundTransfer(fm, { fundId: ctx.F1, toFundId: ctx.F2, accountId: ctx.a1, amount: 200 })), [[ctx.a1, ctx.F1, -200], [ctx.a1, ctx.F2, 200]]]];
       return docs;
     });
     await undo('its reversal', docs);
@@ -200,7 +202,7 @@ export default async function pfd1(f) {
     const count = async (accountId, lines) => {
       const r = (await api('POST', R, fm, { accountId, kind: 'CashCount', asOfDate: dayOffset(-1), notes: `KPROOF PFD ${tag}` }, [201])).id;
       await api('PUT', `${R}/${r}/cash-count`, fm, { lines: lines.map(([denomination, n]) => ({ denomination, count: n })) }, [204]);
-      await api('POST', `${R}/${r}/submit`, fm, { reason: 'KPROOF: فرق جرد' }, [200, 204]);
+      await api('POST', `${R}/${r}/submit`, fm, { reason: 'KPROOF: فرق جرد', fundId: fundOf(accountId) }, [200, 204]);
       return sql1(`select "Id" from fin."FinancialTransactions" where "AccountId" = '${accountId}' and "Type" = 4`) || fail('no adjustment');
     };
     let docs;
@@ -247,12 +249,13 @@ export default async function pfd1(f) {
     notes: null }, [201])).id;
 
   await s.proof(7, 'a needs payment, and its reversal', async () => {
+    const fund = await feedNeeds(fm);
     const need = await moneyNeed(f.ids.beneficiary, 40);
     let docs;
     await step('needs payment 40', async () => {
       const r = await api('POST', SPEND, admin, { needIds: [need] }, [200]);
       eq(`${r.made.length} ${r.made[0]?.status}`, '1 Approved', `one posted expense (refused: ${r.refused.map((x) => x.code).join() || 'none'})`);
-      docs = [[r.made[0].id, [[ctx.cash, GEN, -40]]]];
+      docs = [[r.made[0].id, [[ctx.cash, fund, -40]]]];
       return docs;
     });
     await undo('its reversal', docs);

@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using Finance.Contracts.Transactions;
 
 namespace Finance.Contracts.Loans;
 
@@ -60,15 +61,16 @@ public sealed record LoanWriteOffAttachmentFile(string FileName, string ContentT
 
 public sealed record GetLoanWriteOffAttachmentQuery(Guid LoanId, Guid WriteOffId) : IQuery<LoanWriteOffAttachmentFile>;
 
-/// <summary>§3.1 Payout: an Expense on a loan-fund account, posted at once - the loan is Active. association_docs#154: with
+/// <summary>§3.1 Payout: an Expense from the loan fund on any active account, posted at once - the loan is Active. association_docs#154: with
 /// <see cref="AsDraft"/> the Expense waits as a Draft (nothing is posted, the balance is not checked) and the loan is
 /// PayoutPending until it is posted (<see cref="PostLoanPayoutCommand"/>, or the transactions list) or discarded.</summary>
-public sealed record RequestLoanPayoutCommand(Guid Id, Guid? AccountId, DateOnly? Date, string? PaymentMethod, string? Reference, bool AsDraft = false)
+public sealed record RequestLoanPayoutCommand(Guid Id, Guid? AccountId, DateOnly? Date, string? PaymentMethod, string? Reference, bool AsDraft = false,
+    FundConsent? Consent = null)
     : ICommand<LoanDocumentResult>;
 
 /// <summary>association_docs#154: posts the payout document a PayoutPending loan waits for - the loan is Active.
 /// <c>AccountId</c> pays it: needed when the payout has no account yet, and replaces the one it has.</summary>
-public sealed record PostLoanPayoutCommand(Guid Id, Guid? AccountId = null) : ICommand<LoanDocumentResult>;
+public sealed record PostLoanPayoutCommand(Guid Id, Guid? AccountId = null, FundConsent? Consent = null) : ICommand<LoanDocumentResult>;
 
 /// <summary>The money document of a loan action (a payout Expense or a collection Income).</summary>
 public sealed record LoanDocumentResult(Guid TransactionId, string Number);

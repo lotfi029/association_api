@@ -7,6 +7,7 @@ using BuildingBlocks.Web.Files;
 using BuildingBlocks.Web.Results;
 using Finance.Contracts;
 using Finance.Contracts.Loans;
+using Finance.Contracts.Transactions;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using Microsoft.AspNetCore.Builder;
@@ -48,13 +49,13 @@ internal sealed class LoanEndpoints : IEndpoint
             .RequirePermission(FinancePermissions.Loans.Manage);
 
         loans.MapPost("/{id:guid}/payout", async (Guid id, PayoutRequest request, ICommandHandler<RequestLoanPayoutCommand, LoanDocumentResult> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new RequestLoanPayoutCommand(id, request.AccountId, request.Date, request.Method, request.Reference, request.AsDraft), ct))
+            (await handler.HandleAsync(new RequestLoanPayoutCommand(id, request.AccountId, request.Date, request.Method, request.Reference, request.AsDraft, request.Consent), ct))
                 .Match(r => Results.Created($"/api/finance/transactions/{r.TransactionId}", r), r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Loans.Manage);
 
         // association_docs#154: posts the payout that waits as a Draft - for who may pay out, not only a Transactions.Submit holder.
         loans.MapPost("/{id:guid}/payout/post", async (Guid id, PostPayoutRequest? request, ICommandHandler<PostLoanPayoutCommand, LoanDocumentResult> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new PostLoanPayoutCommand(id, request?.AccountId), ct))
+            (await handler.HandleAsync(new PostLoanPayoutCommand(id, request?.AccountId, request?.Consent), ct))
                 .Match(r => Results.Created($"/api/finance/transactions/{r.TransactionId}", r), r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Loans.Manage);
 
@@ -187,9 +188,9 @@ internal sealed class LoanEndpoints : IEndpoint
         Guid ProjectId, DateOnly RegistrationDate, DateOnly? ExecutionDateOverride, GuarantorInput? Guarantor, string? Notes,
         decimal CollectedToDate, DateOnly AsOfDate);
 
-    private sealed record PostPayoutRequest(Guid? AccountId);
+    private sealed record PostPayoutRequest(Guid? AccountId, FundConsent? Consent = null);
 
-    private sealed record PayoutRequest(Guid? AccountId, DateOnly? Date, string? Method, string? Reference, bool AsDraft = false);
+    private sealed record PayoutRequest(Guid? AccountId, DateOnly? Date, string? Method, string? Reference, bool AsDraft = false, FundConsent? Consent = null);
 }
 
 /// <summary>The loan sheet as CSV (SR-5.8): every column, Arabic headers, enum values through <see cref="FinanceEnumLabels"/>,

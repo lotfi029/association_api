@@ -19,8 +19,7 @@ internal static class TransactionErrors
     /// <summary>FR-49: only a Draft can be edited or have its attachment changed.</summary>
     public static readonly Error NotEditable = Error.Conflict("Finance.NotEditable", "Only a draft can be edited.");
 
-    /// <summary>KOC: an expense paying a kitchen «تكلفة أخرى» keeps the kitchen's amount, kitchen and season and stays on the
-    /// Kitchen fund - the amount is changed in the kitchen.</summary>
+    /// <summary>INT-1: a sponsorship's payment or cash order keeps the amount the sponsorship set.</summary>
     public static readonly Error SponsorshipDocumentLocked = Error.Conflict(
         "Finance.SponsorshipDocumentLocked", "This document records a sponsorship payment or order: its amount and fund come from the sponsorship.");
 
@@ -29,12 +28,9 @@ internal static class TransactionErrors
     public static readonly Error SponsorshipNeedsReview = Error.Conflict(
         "Finance.SponsorshipNeedsReview", "This sponsorship document needs review in Finance before it can be posted.");
 
-    /// <summary>PTY decision 14: the account picked to post a sponsorship document belongs to another fund.</summary>
-    public static readonly Error SponsorshipAccountFund = Error.Conflict(
-        "Finance.SponsorshipAccountFund", "The account picked is not in the sponsorship's fund.");
-
+    /// <summary>KOC: an expense paying a kitchen «تكلفة أخرى» keeps the kitchen's amount: it is changed in the kitchen.</summary>
     public static readonly Error KitchenCostLocked = Error.Conflict(
-        "Finance.KitchenCostLocked", "This expense pays a kitchen cost: its amount, kitchen and season come from the kitchen, and it stays on the Kitchen fund.");
+        "Finance.KitchenCostLocked", "This expense pays a kitchen cost: its amount is changed in the kitchen.");
 
     /// <summary>O3: only when <c>Finance.RequireDifferentApprover</c> is true.</summary>
     public static readonly Error SelfApproval = Error.Conflict("Finance.SelfApproval", "The creator cannot approve their own transaction.");
@@ -62,6 +58,17 @@ internal static class TransactionErrors
     /// <summary>D-FIN-14: a transfer between an account and itself.</summary>
     public static readonly Error SameAccount = Error.BadRequest("Finance.SameAccount", "A transfer needs two different accounts.");
 
+    /// <summary>A «تحويل بين الصناديق» from a fund to itself.</summary>
+    public static readonly Error SameFund = Error.BadRequest("Finance.SameFund", "A transfer between funds needs two different funds.");
+
+    /// <summary>The general fund's part of a payment goes back with the payment, never alone.</summary>
+    public static readonly Error FundTransferLinked = Error.Conflict(
+        "Finance.FundTransferLinked", "This transfer completes a payment and is reversed together with it.");
+
+    /// <summary>The payment took its rest from the general fund, so undoing it moves that fund's money too.</summary>
+    public static readonly Error ReverseNeedsGeneralFund = Error.Forbidden(
+        "Finance.ReverseNeedsGeneralFund", "The general fund paid part of this document. Someone who works in the general fund can reverse it.");
+
     /// <summary>A system-generated draft is cancelled by a non-creator only with a reason (plan §2 Cancel).</summary>
     public static readonly Error ReasonRequired = Error.BadRequest("Finance.ReasonRequired", "A reason is required.");
 
@@ -75,13 +82,15 @@ internal static class TransactionErrors
 
     public static readonly Error FundFixedSettlement = Error.Conflict("Finance.FundFixedSettlement", "A settlement stays on the fund of the open amount it settles.");
 
-    public static readonly Error FundFixedTransfer = Error.Conflict("Finance.FundFixedTransfer", "A transfer's funds follow its two accounts.");
+    public static readonly Error FundFixedTransfer = Error.Conflict("Finance.FundFixedTransfer", "A transfer between funds keeps its two funds; edit it to change them.");
 
     public static readonly Error FundFixedCorrection = Error.Conflict("Finance.FundFixedCorrection", "A reversal or a count difference stays on its own fund.");
 
     public static readonly Error FundUnchanged = Error.Conflict("Finance.FundUnchanged", "The document is already on this fund.");
 
     public static readonly Error AccountRequired = Error.Conflict("Finance.AccountRequired", "Choose the account first.");
+
+    public static readonly Error FundRequired = Error.Conflict("Finance.FundRequired", "Choose the fund first.");
 
     public static readonly Error CategoryRequired = Error.Conflict("Finance.CategoryRequired", "Choose the category before submitting.");
 

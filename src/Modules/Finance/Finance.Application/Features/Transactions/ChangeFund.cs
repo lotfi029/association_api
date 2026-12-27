@@ -35,7 +35,7 @@ internal sealed class ChangeTransactionsFundValidator : AbstractValidator<Change
 /// then each document is its own case: a Draft in scope that the caller may change (<see cref="UpdateTransactionHandler"/>'s rule, or a
 /// holder of Funds.Manage) and that does not keep its fund (<see cref="FinancialTransaction.KeepsFundBecause"/>) is moved, any other
 /// is left with its reason. A Draft moves no money, so no account and no party is locked; the documents are, in the order of their ids.
-/// One that posts at the same moment is either posted first, and refused here, or moved first, and refused there: it has no account.
+/// One that posts at the same moment is either posted first, and refused here, or moved first, and posted on its new fund.
 /// </summary>
 internal sealed class ChangeTransactionsFundHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser)
     : ICommandHandler<ChangeTransactionsFundCommand, ChangeFundResult>

@@ -19,10 +19,10 @@ namespace Finance.Application.Features.Transactions;
 internal sealed record TransactionRefs(
     ISupplierDirectory Suppliers, IFamilyDirectory Beneficiaries);
 
-/// <summary>An account in scope with what the rules need to know about it and its fund.</summary>
-internal sealed record ResolvedAccount(Guid Id, Guid FundId, FundKind FundKind, AccountType Type, bool IsActive, bool FundIsActive);
+/// <summary>An account with what the rules need to know about it. It carries documents of any fund.</summary>
+internal sealed record ResolvedAccount(Guid Id, AccountType Type, bool IsActive);
 
-/// <summary>The fund a document stands on: its account's, or the one a Draft with no account waits on.</summary>
+/// <summary>The fund a document stands on: the one it names, or the general fund while a Draft names none.</summary>
 internal sealed record DocumentPlace(Guid FundId, FundKind FundKind);
 
 /// <summary>
@@ -57,52 +57,40 @@ internal static class TransactionRules
     {
         ResolvedAccount? account = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
             .Where(a => a.Id == accountId)
-            .Join(db.Funds, a => a.FundId, f => f.Id, (a, f) => new ResolvedAccount(a.Id, a.FundId, f.Kind, a.Type, a.IsActive, f.IsActive))
+            .Select(a => new ResolvedAccount(a.Id, a.Type, a.IsActive))
             .FirstOrDefaultAsync(ct);
         return account is null ? Result.Failure<ResolvedAccount>(FinanceErrors.AccountNotFound) : Result.Success(account);
     }
 
-    /// <summary>Everything an income or an expense must satisfy, in the response order: date (400) → account (404/409) →
+    /// <summary>Everything an income or an expense must satisfy, in the response order: date (400) → account (404/409) → fund (404/409) →
     /// category (404/409) → payment method (409) → source/payee (404).</summary>
-    public static async Task<Result<ResolvedAccount>> CheckIncomeOrExpenseAsync(
+    public static Task<Result<DocumentPlace>> CheckIncomeOrExpenseAsync(
         FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, TransactionRefs refs,
-        TransactionType type, DateOnly date, Guid? accountId, Guid? categoryId, PaymentMethod? method,
+        TransactionType type, DateOnly date, Guid? accountId, Guid fundId, Guid? categoryId, PaymentMethod? method,
         Guid? sourceSupplierId, Guid? payeeSupplierId, Guid? payeeFamilyId,
-        bool allowReservedCategory, CancellationToken ct)
-    {
-        Result<ResolvedAccount?> checkd = await CheckGivenAsync(
-            db, fundContext, timeProvider, refs, type, date, accountId, categoryId, method, sourceSupplierId, payeeSupplierId, payeeFamilyId,
+        bool allowReservedCategory, CancellationToken ct) =>
+        CheckGivenAsync(
+            db, fundContext, timeProvider, refs, type, date, accountId, fundId, categoryId, method, sourceSupplierId, payeeSupplierId, payeeFamilyId,
             allowReservedCategory, complete: true, ct);
-        return checkd.IsFailure ? Result.Failure<ResolvedAccount>(checkd.Error) : Result.Success(checkd.Value!);
-    }
 
     /// <summary>
     /// «حفظ كمسودة»: the same rules on what the Draft already has - a missing account or category is no error, submit asks for it.
-    /// Its fund is the account's; with no account it waits on <paramref name="waitingFundId"/> (<see cref="WaitingFundAsync"/>), and
-    /// what depends on the account (the category's fund kind, the payment method) is checked once there is one.
+    /// With no <paramref name="fundId"/> it waits on the general fund (<see cref="PlaceAsync"/>); the payment method is checked once there
+    /// is an account.
     /// </summary>
-    public static async Task<Result<DocumentPlace>> CheckDraftAsync(
+    public static Task<Result<DocumentPlace>> CheckDraftAsync(
         FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, TransactionRefs refs,
-        TransactionType type, DateOnly date, Guid? accountId, Guid? waitingFundId, Guid? categoryId, PaymentMethod? method,
+        TransactionType type, DateOnly date, Guid? accountId, Guid? fundId, Guid? categoryId, PaymentMethod? method,
         Guid? sourceSupplierId, Guid? payeeSupplierId, Guid? payeeFamilyId,
-        bool allowReservedCategory, CancellationToken ct)
-    {
-        Result<ResolvedAccount?> checkd = await CheckGivenAsync(
-            db, fundContext, timeProvider, refs, type, date, accountId, categoryId, method, sourceSupplierId, payeeSupplierId, payeeFamilyId,
+        bool allowReservedCategory, CancellationToken ct) =>
+        CheckGivenAsync(
+            db, fundContext, timeProvider, refs, type, date, accountId, fundId, categoryId, method, sourceSupplierId, payeeSupplierId, payeeFamilyId,
             allowReservedCategory, complete: false, ct);
-        if (checkd.IsFailure)
-        {
-            return Result.Failure<DocumentPlace>(checkd.Error);
-        }
 
-        return checkd.Value is ResolvedAccount account
-            ? Result.Success(new DocumentPlace(account.FundId, account.FundKind))
-            : await WaitingFundAsync(db, fundContext, waitingFundId, ct);
-    }
-
-    /// <summary>Where a Draft with no account waits: <paramref name="fundId"/> (its present fund, its entry's or its loan's), else the
-    /// general fund. A caller who may not use that fund must choose the account first (409 <c>Finance.AccountRequired</c>).</summary>
-    public static async Task<Result<DocumentPlace>> WaitingFundAsync(FinanceDbContext db, IFundContext fundContext, Guid? fundId, CancellationToken ct)
+    /// <summary>The fund a document stands on, active and in scope (404): <paramref name="fundId"/>, else the general fund, where a
+    /// Draft waits until somebody picks one. A caller who may not use the general fund must pick theirs (409
+    /// <c>Finance.FundRequired</c>).</summary>
+    public static async Task<Result<DocumentPlace>> PlaceAsync(FinanceDbContext db, IFundContext fundContext, Guid? fundId, CancellationToken ct)
     {
         var fund = await db.Funds.AsNoTracking().ApplyFundScope(fundContext)
             .Where(f => fundId == null ? f.IsSystem && f.Kind == FundKind.General : f.Id == fundId)
@@ -110,7 +98,7 @@ internal static class TransactionRules
             .Select(f => new { f.Id, f.Kind, f.IsActive }).FirstOrDefaultAsync(ct);
         if (fund is null)
         {
-            return Result.Failure<DocumentPlace>(TransactionErrors.AccountRequired);
+            return Result.Failure<DocumentPlace>(fundId is null ? TransactionErrors.FundRequired : FinanceErrors.FundNotFound);
         }
 
         return fund.IsActive
@@ -118,15 +106,15 @@ internal static class TransactionRules
             : Result.Failure<DocumentPlace>(FinanceErrors.FundInactive);
     }
 
-    private static async Task<Result<ResolvedAccount?>> CheckGivenAsync(
+    private static async Task<Result<DocumentPlace>> CheckGivenAsync(
         FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, TransactionRefs refs,
-        TransactionType type, DateOnly date, Guid? accountId, Guid? categoryId, PaymentMethod? method,
+        TransactionType type, DateOnly date, Guid? accountId, Guid? fundId, Guid? categoryId, PaymentMethod? method,
         Guid? sourceSupplierId, Guid? payeeSupplierId, Guid? payeeFamilyId,
         bool allowReservedCategory, bool complete, CancellationToken ct)
     {
         if (date > OrganizationCalendar.Today(timeProvider))
         {
-            return Result.Failure<ResolvedAccount?>(FinanceErrors.FutureDate);
+            return Result.Failure<DocumentPlace>(FinanceErrors.FutureDate);
         }
 
         ResolvedAccount? account = null;
@@ -135,36 +123,37 @@ internal static class TransactionRules
             Result<ResolvedAccount> resolved = await ResolveAccountAsync(db, fundContext, accId, ct);
             if (resolved.IsFailure)
             {
-                return Result.Failure<ResolvedAccount?>(resolved.Error);
+                return Result.Failure<DocumentPlace>(resolved.Error);
             }
 
             account = resolved.Value!;
             if (!account.IsActive)
             {
-                return Result.Failure<ResolvedAccount?>(FinanceErrors.AccountInactive);
-            }
-
-            if (!account.FundIsActive)
-            {
-                return Result.Failure<ResolvedAccount?>(FinanceErrors.FundInactive);
+                return Result.Failure<DocumentPlace>(FinanceErrors.AccountInactive);
             }
         }
         else if (complete)
         {
-            return Result.Failure<ResolvedAccount?>(TransactionErrors.AccountRequired);
+            return Result.Failure<DocumentPlace>(TransactionErrors.AccountRequired);
+        }
+
+        Result<DocumentPlace> place = await PlaceAsync(db, fundContext, fundId, ct);
+        if (place.IsFailure)
+        {
+            return place;
         }
 
         if (categoryId is Guid catId)
         {
-            Result category = await CheckCategoryAsync(db, type, catId, account?.FundKind, allowReservedCategory, ct);
+            Result category = await CheckCategoryAsync(db, type, catId, place.Value!.FundKind, allowReservedCategory, ct);
             if (category.IsFailure)
             {
-                return Result.Failure<ResolvedAccount?>(category.Error);
+                return Result.Failure<DocumentPlace>(category.Error);
             }
         }
         else if (complete)
         {
-            return Result.Failure<ResolvedAccount?>(TransactionErrors.CategoryRequired);
+            return Result.Failure<DocumentPlace>(TransactionErrors.CategoryRequired);
         }
 
         if (account is not null)
@@ -172,14 +161,14 @@ internal static class TransactionRules
             Result methodCheck = CheckPaymentMethod(method, account.Type);
             if (methodCheck.IsFailure)
             {
-                return Result.Failure<ResolvedAccount?>(methodCheck.Error);
+                return Result.Failure<DocumentPlace>(methodCheck.Error);
             }
         }
 
         Guid[] suppliers = [.. new[] { sourceSupplierId, payeeSupplierId }.OfType<Guid>()];
         if (suppliers.Length > 0 && (await refs.Suppliers.GetAsync(suppliers, ct)).Count != suppliers.Distinct().Count())
         {
-            return Result.Failure<ResolvedAccount?>(TransactionErrors.SupplierNotFound);
+            return Result.Failure<DocumentPlace>(TransactionErrors.SupplierNotFound);
         }
 
         // BS-A4: a payee beneficiary goes through the link guard - it exists (404), it is active (409
@@ -189,17 +178,17 @@ internal static class TransactionRules
             switch (await FamilyLinkGuard.CheckAsync(db, refs.Beneficiaries, beneficiary, ct))
             {
                 case FamilyLinkState.NotFound:
-                    return Result.Failure<ResolvedAccount?>(TransactionErrors.BeneficiaryNotFound);
+                    return Result.Failure<DocumentPlace>(TransactionErrors.BeneficiaryNotFound);
                 case FamilyLinkState.Inactive:
-                    return Result.Failure<ResolvedAccount?>(TransactionErrors.BeneficiaryInactive);
+                    return Result.Failure<DocumentPlace>(TransactionErrors.BeneficiaryInactive);
             }
         }
 
-        return Result.Success(account);
+        return place;
     }
 
     private static async Task<Result> CheckCategoryAsync(
-        FinanceDbContext db, TransactionType type, Guid categoryId, FundKind? fundKind, bool allowReserved, CancellationToken ct)
+        FinanceDbContext db, TransactionType type, Guid categoryId, FundKind fundKind, bool allowReserved, CancellationToken ct)
     {
         TransactionCategory? category = await db.TransactionCategories.AsNoTracking().FirstOrDefaultAsync(c => c.Id == categoryId, ct);
         if (category is null)
@@ -208,7 +197,7 @@ internal static class TransactionRules
         }
 
         CategoryDirection expected = type == TransactionType.Income ? CategoryDirection.Income : CategoryDirection.Expense;
-        if (!category.IsActive || category.Direction != expected || fundKind is FundKind kind && !CategoryRules.Fits(category.AppliesTo, kind))
+        if (!category.IsActive || category.Direction != expected || !CategoryRules.Fits(category.AppliesTo, fundKind))
         {
             return Result.Failure(TransactionErrors.CategoryMismatch);
         }

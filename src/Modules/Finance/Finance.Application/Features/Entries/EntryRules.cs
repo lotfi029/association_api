@@ -259,20 +259,22 @@ internal static class EntryRules
         return Result.Success(r);
     }
 
-    /// <summary>D-R2-14: no future date, and after the latest approved reconciliation of any account of the fund (409
-    /// <c>Finance.PeriodReconciled</c>) - an entry has no account, so the fund's latest reconciliation locks it.</summary>
-    public static async Task<Result> DateRuleAsync(FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, Guid fundId, DateOnly date, CancellationToken ct)
+    /// <summary>D-R2-14: no future date, and after the latest approved reconciliation of any account that holds the fund's money (409
+    /// <c>Finance.PeriodReconciled</c>) - an entry has no account, so the latest of those locks it.</summary>
+#pragma warning disable AMS0002 // the caller's fund is checked by its own handler; the date lock holds whoever made the count
+    public static async Task<Result> DateRuleAsync(FinanceDbContext db, TimeProvider timeProvider, Guid fundId, DateOnly date, CancellationToken ct)
     {
         if (date > OrganizationCalendar.Today(timeProvider))
         {
             return Result.Failure(FinanceErrors.FutureDate);
         }
 
-        DateOnly? locked = await db.Reconciliations.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(r => r.FundId == fundId && r.Status == ReconciliationStatus.Approved)
+        DateOnly? locked = await db.Reconciliations.AsNoTracking()
+            .Where(r => r.Status == ReconciliationStatus.Approved && db.MoneyLedger.Any(e => e.AccountId == r.AccountId && e.FundId == fundId))
             .MaxAsync(r => (DateOnly?)r.AsOfDate, ct);
         return locked is DateOnly d && date <= d ? Result.Failure(TransactionErrors.PeriodReconciled) : Result.Success();
     }
+#pragma warning restore AMS0002
 
     /// <summary>E4, E5 (not a loan's write-off, D-4) and E6 need an attachment before submit.</summary>
     public static bool NeedsAttachment(SimpleEntry e) =>

@@ -553,8 +553,7 @@ internal sealed class CancelLoanHandler(FinanceDbContext db, IFundContext fundCo
 
 /// <summary>
 /// Finance.Loans.Manage. §3.1 Payout: the loan must be Draft (AwaitingApproval → 409 <c>Loan.NeedsManagerApproval</c>,
-/// anything else 409 <c>Loan.NotPayable</c>); the account must be an active loan-fund account in scope (409
-/// <c>Loan.AccountNotInLoanFund</c>). An Expense of the full amount (D-R2-1) is created - category «صرف
+/// anything else 409 <c>Loan.NotPayable</c>); any active account pays it, from the loan fund. An Expense of the full amount (D-R2-1) is created - category «صرف
 /// قرض حسن», payee = the borrower's name and national ID - after every v1 money rule and the submit balance reservation, and
 /// posted at once. association_docs#154: with <c>AsDraft</c> it stays a Draft, without the reservation (its posting checks the
 /// balance), and the loan waits in PayoutPending; its account may wait too, until the payout is posted.
@@ -601,7 +600,7 @@ internal sealed class RequestLoanPayoutHandler(
 
         // Approvals removed (2026-12-10): the payout posts at once - the loan is PayoutPending with this document, so
         // TransactionApproval's loan check passes and the loan becomes Active in the same transaction.
-        Result posted = await LoanDocuments.PostAsync(db, fundContext, currentUser, timeProvider, created.Value!.TransactionId, beneficiaries, ct);
+        Result posted = await LoanDocuments.PostAsync(db, fundContext, currentUser, timeProvider, created.Value!.TransactionId, beneficiaries, ct, command.Consent);
         return posted.IsFailure ? Result.Failure<LoanDocumentResult>(posted.Error) : created;
     }
 }
@@ -641,7 +640,7 @@ internal sealed class PostLoanPayoutHandler(
         FinancialTransaction doc = await db.FinancialTransactions.ApplyFundScope(fundContext).FirstAsync(t => t.Id == payoutId, ct);
         if (command.AccountId is Guid accountId)
         {
-            Result account = await LoanDocuments.CheckAccountAsync(db, fundContext, accountId, doc.FundId, ct);
+            Result account = await TransactionRules.ResolveAccountAsync(db, fundContext, accountId, ct);
             Result assigned = account.IsFailure ? account : doc.AssignAccount(accountId);
             if (assigned.IsFailure)
             {
@@ -650,7 +649,7 @@ internal sealed class PostLoanPayoutHandler(
         }
 
         Result posted = await TransactionSubmit.SubmitAndPostAsync(
-            db, fundContext, timeProvider, suppliers, beneficiaries, doc, Guid.Parse(currentUser.UserId!), ct);
+            db, fundContext, timeProvider, suppliers, beneficiaries, doc, Guid.Parse(currentUser.UserId!), new FundConsentBudget(command.Consent), ct);
         if (posted.IsFailure)
         {
             return Result.Failure<LoanDocumentResult>(posted.Error);
@@ -662,7 +661,7 @@ internal sealed class PostLoanPayoutHandler(
 }
 
 /// <summary>The loan's money documents - a payout Expense or a collection Income - created (then posted by the caller) after every v1
-/// money rule (TransactionRules with the system category allowed), the account in the loan's fund, and (an Expense) the
+/// money rule (TransactionRules with the system category allowed), from the loan's fund on any active account, and (an Expense) the
 /// submit balance reservation. The creator is the recorder. A Draft payout (association_docs#154) is neither submitted nor
 /// checked against the balance here: its posting does both.</summary>
 internal static class LoanDocuments
@@ -677,18 +676,12 @@ internal static class LoanDocuments
             return Result.Failure<LoanDocumentResult>(TransactionErrors.AccountRequired);
         }
 
-        Result account = await CheckAccountAsync(db, fundContext, accountId, loan.FundId, ct);
-        if (account.IsFailure)
-        {
-            return Result.Failure<LoanDocumentResult>(account.Error);
-        }
-
         string code = type == TransactionType.Expense ? TransactionCategory.SystemCodes.LoanPayout : TransactionCategory.SystemCodes.LoanRepayment;
         Guid categoryId = await db.TransactionCategories.Where(c => c.Code == code).Select(c => c.Id).FirstAsync(ct);
         DateOnly day = date ?? OrganizationCalendar.Today(timeProvider);
         PaymentMethod? method = TransactionInput.Method(paymentMethod);
         Result<DocumentPlace> checkd = await TransactionRules.CheckDraftAsync(
-            db, fundContext, timeProvider, refs, type, day, accountId, waitingFundId: loan.FundId, categoryId, method, null, null, null,
+            db, fundContext, timeProvider, refs, type, day, accountId, loan.FundId, categoryId, method, null, null, null,
             allowReservedCategory: true, ct);
         if (checkd.IsFailure)
         {
@@ -767,10 +760,9 @@ internal static class LoanDocuments
     }
 
     /// <summary>association_docs#154: an edit of a loan's Draft document keeps what the loan set. Another amount or party → 409
-    /// <c>Loan.InvalidTransition</c>, another category → 409 <c>Finance.CategoryMismatch</c>, an account of another fund → 409
-    /// <c>Loan.AccountNotInLoanFund</c>. Any other document passes.</summary>
-    public static async Task<Result> CheckEditAsync(
-        FinanceDbContext db, IFundContext fundContext, FinancialTransaction doc, UpdateTransactionCommand command, CancellationToken ct)
+    /// <c>Loan.InvalidTransition</c>, another category → 409 <c>Finance.CategoryMismatch</c>. Any other document passes; the
+    /// fund is <c>KeepsFundBecause</c>'s rule.</summary>
+    public static Result CheckEdit(FinancialTransaction doc, UpdateTransactionCommand command)
     {
         if (doc.LoanId is null)
         {
@@ -783,37 +775,14 @@ internal static class LoanDocuments
             return Result.Failure(LoanErrors.InvalidTransition);
         }
 
-        if (command.CategoryId != doc.CategoryId)
-        {
-            return Result.Failure(TransactionErrors.CategoryMismatch);
-        }
-
-        return await CheckAccountAsync(db, fundContext, command.AccountId, doc.FundId, ct);
-    }
-
-    /// <summary>A loan's money moves in its own fund only: another fund's account → 409 <c>Loan.AccountNotInLoanFund</c>. A Draft payout
-    /// may have no account yet.</summary>
-    public static async Task<Result> CheckAccountAsync(FinanceDbContext db, IFundContext fundContext, Guid? accountId, Guid loanFundId, CancellationToken ct)
-    {
-        if (accountId is not Guid id)
-        {
-            return Result.Success();
-        }
-
-        Result<ResolvedAccount> account = await TransactionRules.ResolveAccountAsync(db, fundContext, id, ct);
-        if (account.IsFailure)
-        {
-            return account;
-        }
-
-        return account.Value!.FundId == loanFundId ? Result.Success() : Result.Failure(LoanErrors.AccountNotInLoanFund);
+        return command.CategoryId == doc.CategoryId ? Result.Success() : Result.Failure(TransactionErrors.CategoryMismatch);
     }
 
     /// <summary>Posts a loan document the caller just created and saved (approvals removed, 2026-12-10): the one posting path,
     /// <c>TransactionApproval</c>, with the owned document (no second document lock), then save.</summary>
     public static async Task<Result> PostAsync(
         FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider, Guid transactionId,
-        IFamilyDirectory families, CancellationToken ct)
+        IFamilyDirectory families, CancellationToken ct, FundConsent? consent = null)
     {
         FinancialTransaction doc = db.FinancialTransactions.Local.First(t => t.Id == transactionId);
         Result inScope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, doc.FundId, ct);
@@ -823,7 +792,8 @@ internal static class LoanDocuments
         }
 
         Result<FinancialTransaction> posted = await TransactionApproval.ApproveAsync(
-            db, fundContext, doc.Id, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, ct, ownedDocument: doc, families: families);
+            db, fundContext, doc.Id, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, ct, ownedDocument: doc, families: families,
+            consent: new FundConsentBudget(consent));
         if (posted.IsFailure)
         {
             return posted;

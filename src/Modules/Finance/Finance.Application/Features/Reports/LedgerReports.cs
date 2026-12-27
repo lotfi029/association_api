@@ -38,7 +38,6 @@ internal static class LedgerMath
                 a.Number,
                 a.NameAr,
                 a.Type,
-                a.FundId,
                 Opening = ledger.Where(e => e.AccountId == a.Id && e.Date < from).Sum(e => (decimal?)e.Amount) ?? 0m,
                 In = ledger.Where(e => e.AccountId == a.Id && e.Date >= from && e.Date <= to && e.Amount > 0).Sum(e => (decimal?)e.Amount) ?? 0m,
                 Out = ledger.Where(e => e.AccountId == a.Id && e.Date >= from && e.Date <= to && e.Amount < 0).Sum(e => (decimal?)e.Amount) ?? 0m,
@@ -47,24 +46,23 @@ internal static class LedgerMath
             })
             .OrderBy(x => x.Type).ThenBy(x => x.Number)
             .ToListAsync(ct);
-        return [.. rows.Select(x => new AccountMovement(x.Id, x.Number, x.NameAr, x.Type.ToString(), x.FundId, x.Opening, x.In, -x.Out, x.Closing, x.Rows))];
+        return [.. rows.Select(x => new AccountMovement(x.Id, x.Number, x.NameAr, x.Type.ToString(), null, x.Opening, x.In, -x.Out, x.Closing, x.Rows))];
     }
 
     /// <summary><see cref="MovementsAsync"/> of ONE fund: per account, that fund's part of it - so the lines add up to the
-    /// fund's figures - over the accounts it has a movement on or owns today (<see cref="FundBalances.AccountsOf"/>). Each line's
+    /// fund's figures - over the accounts it has a movement on (<see cref="FundBalances.AccountsOf"/>). Each line's
     /// <c>FundId</c> is the fund asked for. A fund outside the caller's scope gives no line.</summary>
     public static async Task<List<AccountMovement>> FundMovementsAsync(
         FinanceDbContext db, IFundContext fundContext, Guid fundId, AccountType? type, DateOnly from, DateOnly to, CancellationToken ct)
     {
         IQueryable<MoneyLedgerEntry> ledger = db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext).Where(e => e.FundId == fundId);
-        IQueryable<FinancialAccount> owned = db.FinancialAccounts.ApplyFundScope(fundContext).Where(a => a.FundId == fundId);
         List<AccountMovement> rows = await MovementsAsync(
-            ledger, FundBalances.AccountsOf(db, ledger, owned).Where(a => type == null || a.Type == type), from, to, ct);
+            ledger, FundBalances.AccountsOf(db, ledger).Where(a => type == null || a.Type == type), from, to, ct);
         return [.. rows.Select(r => r with { FundId = fundId })];
     }
 
-    /// <summary>Every fund of <paramref name="parts"/> with its balance: cash, bank and its part of each account. A fund that
-    /// owns no account and has no movement is not listed.</summary>
+    /// <summary>Every fund of <paramref name="parts"/> with its balance: cash, bank and its part of each account. A fund
+    /// without a movement is not listed.</summary>
     public static async Task<List<FundBalance>> ByFundAsync(FinanceDbContext db, IReadOnlyList<FundAccountPart> parts, CancellationToken ct)
     {
         Guid[] fundIds = [.. parts.Select(p => p.FundId).Distinct()];
@@ -129,9 +127,9 @@ internal sealed class GetFundStatementHandler(FinanceDbContext db, IFundContext 
         return Result.Success(new FundStatement(
             fund.Id, fund.NameAr, fund.Kind.ToString(), query.From, query.To, opening, Sum(LedgerEntryType.Opening),
             Sum(LedgerEntryType.Income), -Sum(LedgerEntryType.Expense),
-            Sum(LedgerEntryType.TransferIn), -Sum(LedgerEntryType.TransferOut),
-            groups.Where(g => g.EntryType == LedgerEntryType.TransferIn && g.InterFund).Sum(g => g.Sum),
-            -groups.Where(g => g.EntryType == LedgerEntryType.TransferOut && g.InterFund).Sum(g => g.Sum),
+            Sum(LedgerEntryType.TransferIn) + Sum(LedgerEntryType.FundIn), -Sum(LedgerEntryType.TransferOut) - Sum(LedgerEntryType.FundOut),
+            groups.Where(g => g.EntryType == LedgerEntryType.FundIn || g.EntryType == LedgerEntryType.TransferIn && g.InterFund).Sum(g => g.Sum),
+            -groups.Where(g => g.EntryType == LedgerEntryType.FundOut || g.EntryType == LedgerEntryType.TransferOut && g.InterFund).Sum(g => g.Sum),
             Sum(LedgerEntryType.AdjustmentIn), -Sum(LedgerEntryType.AdjustmentOut),
             Sum(LedgerEntryType.ReversalIn), -Sum(LedgerEntryType.ReversalOut),
             closing, ByCategory(LedgerEntryType.Income, 1), ByCategory(LedgerEntryType.Expense, -1), accounts));
@@ -219,9 +217,9 @@ internal sealed class GetAccountStatementHandler(
         var openings = rows.Where(r => r.EntryType == LedgerEntryType.Opening && fundContext.CanAccess(r.FundId)).ToList();
         Dictionary<Guid, string> enteredBy = openings.Count == 0
             ? [] : (await employees.GetAsync([.. openings.Select(r => r.PostedBy).Distinct()], ct)).ToDictionary(e => e.Id, e => e.FullNameAr);
-        Guid[] openingFunds = [.. openings.Select(r => r.FundId).Distinct()];
-        Dictionary<Guid, string> fundNames = openings.Count == 0 ? [] : await db.Funds.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(f => openingFunds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.NameAr, ct);
+        Guid[] rowFunds = [.. rows.Select(r => r.FundId).Distinct()];
+        Dictionary<Guid, string> fundNames = await db.Funds.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(f => rowFunds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.NameAr, ct);
 
         // `Running` is always the balance after the row: oldest first the row is added before it is shown, newest first it is
         // taken off after.
@@ -248,11 +246,11 @@ internal sealed class GetAccountStatementHandler(
                 r.CategoryId is Guid c ? categories.GetValueOrDefault(c) : null, counterparty, r.Reference,
                 EnteredByNameAr: r.EntryType == LedgerEntryType.Opening ? enteredBy.GetValueOrDefault(r.PostedBy) : null,
                 EnteredAtUtc: r.EntryType == LedgerEntryType.Opening ? r.PostedAtUtc : null,
-                FundNameAr: r.EntryType == LedgerEntryType.Opening ? fundNames.GetValueOrDefault(r.FundId) : null));
+                FundNameAr: fundNames.GetValueOrDefault(r.FundId)));
         }
 
         return Result.Success(new AccountStatement(
-            account.Id, account.Number, account.NameAr, account.Type.ToString(), account.FundId, query.From, query.To, opening, closing,
+            account.Id, account.Number, account.NameAr, account.Type.ToString(), query.From, query.To, opening, closing,
             result, total, query.Page, query.PageSize));
     }
 }
@@ -272,8 +270,7 @@ internal sealed class GetBalancesHandler(FinanceDbContext db, IFundContext fundC
         DateOnly asOf = query.AsOf ?? OrganizationCalendar.Today(timeProvider);
         List<FundAccountPart> parts = await FundBalances.PartsAsync(
             db,
-            db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext).Where(e => e.Date <= asOf && (query.FundId == null || e.FundId == query.FundId)),
-            db.FinancialAccounts.ApplyFundScope(fundContext).Where(a => query.FundId == null || a.FundId == query.FundId), ct);
+            db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext).Where(e => e.Date <= asOf && (query.FundId == null || e.FundId == query.FundId)), ct);
         List<FundBalance> byFund = await LedgerMath.ByFundAsync(db, parts, ct);
         decimal cashTotal = byFund.Sum(f => f.Cash);
         decimal bankTotal = byFund.Sum(f => f.Bank);
@@ -302,7 +299,7 @@ internal sealed class GetMovementReportHandler(FinanceDbContext db, IFundContext
 #pragma warning disable AMS0002 // without a fund: every movement of the accounts gated just below, so each line equals that account's statement
         List<AccountMovement> accounts = query.FundId is Guid fundId
             ? await LedgerMath.FundMovementsAsync(db, fundContext, fundId, type, query.From, query.To, ct)
-            : await LedgerMath.MovementsAsync(db.MoneyLedger.AsNoTracking(),
+            : await LedgerMath.MovementsAsync(WholeAccount.Ledger(db),
                 db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext).Where(a => a.Type == type), query.From, query.To, ct);
 #pragma warning restore AMS0002
         return Result.Success(new MovementReport(

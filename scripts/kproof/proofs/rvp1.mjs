@@ -21,7 +21,7 @@ import { API_URL } from '../../lib/ams-client.mjs';
 import { api, eq, familyBody, familyHead, ok, request, sql1, suite, today, dayOffset, userToken, waitFor } from './lib.mjs';
 import {
   assertLoanConsistent, balanceOf, categoryId, concurrently, createAccount, expectError, expense, financeFixture, FUND, grantPermission, income,
-  ledgerRows, reverse, submit, txn,
+  ledgerRows, reverse, submit, txn, fundOf, feedNeeds, fundTransfer,
 } from './finlib.mjs';
 import { borrower, collect, LOAN, loanAccount, loanRow, payout, product, registerLoan, setup } from './loanlib.mjs';
 import { assertParty } from './pty.mjs';
@@ -79,7 +79,7 @@ export default async function rvp1(f) {
   };
   const transfer = async (amount) => {
     const { id } = await api('POST', '/api/finance/transfers', admin, {
-      date: today(), amount, fromAccountId: ctx.cash, toAccountId: ctx.kitchenCash, paymentMethod: null, reference: null, notes: note }, [201]);
+      date: today(), amount, fundId: GEN, fromAccountId: ctx.cash, toAccountId: ctx.kitchenCash, paymentMethod: null, reference: null, notes: note }, [201]);
     await submit(admin, id);
     return id;
   };
@@ -255,6 +255,7 @@ export default async function rvp1(f) {
       beneficiaryId: null, categoryId: category, kind: 'Finance', itemId: null, quantity: null, warehouseId: null, receiverName: null,
       receiverNationalId: null, receiverPhone: null, periodType: null, amount: 30, accountId: purse, expenseCategoryId: categoryId('NEED-AID'),
       description: null, priority: null, neededBy: null, notes: null }, [201])).id;
+    await feedNeeds(admin);
     const press = await api('POST', '/api/finance/expenses/from-needs', admin, { needIds: [need] }, [200]);
     eq(press.made.length, 1, `one expense (refused: ${JSON.stringify(press.refused)})`);
     const paid = press.made[0].id;
@@ -286,7 +287,8 @@ export default async function rvp1(f) {
   });
 
   await s.proof(11, 'a transfer seen from one fund only: the read and the command refuse alike and name nothing', async () => {
-    const id = await transfer(5);
+    const id = await fundTransfer(admin, { fundId: GEN, toFundId: FUND.kitchen(), accountId: ctx.cash, amount: 5, notes: note });
+    await submit(admin, id);
     const block = await blockOf(id, ka);
     eq(Object.keys(block ?? {}).sort().join(' '), 'code message', 'a code and a sentence only');
     eq(block.code, 'Finance.TransactionNotFound', 'the read');

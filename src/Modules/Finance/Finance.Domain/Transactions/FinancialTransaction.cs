@@ -18,12 +18,14 @@ internal sealed record TransactionStatusChanged(
 /// The shape per <see cref="Type"/> is enforced twice: by these factories, and by the database CHECK
 /// <c>CK_FinancialTransactions_Shape</c>. Income/expense carry <see cref="AccountId"/> + <see cref="CategoryId"/>; both may
 /// be null on a Draft (a vendor-receipt draft, D-FIN-20, or «حفظ كمسودة») or once it is Cancelled, and never after. A transfer
-/// carries <see cref="FromAccountId"/> ≠ <see cref="ToAccountId"/>, each optional in the same way, and no category. A reversal carries
-/// <see cref="ReversesTransactionId"/> and mirrors the original's accounts.
+/// carries <see cref="FromAccountId"/> ≠ <see cref="ToAccountId"/>, each optional in the same way, and no category. A fund transfer
+/// carries one <see cref="AccountId"/> and <see cref="FundId"/> ≠ <see cref="ToFundId"/>. A reversal carries
+/// <see cref="ReversesTransactionId"/> and mirrors the original's accounts and funds.
 /// </para>
 /// <para>
-/// <see cref="FundId"/> is a copy of the account's fund, or the fund a Draft with no account waits on (a transfer: the source fund, with <see cref="ToFundId"/> the
-/// destination); <see cref="FundKind"/> is a copy of that fund's kind. PNK D14: the kitchen and season dimension is gone
+/// <see cref="FundId"/> is the document's own fund: any active account can carry it. <see cref="ToFundId"/> is where the money of a
+/// transfer arrives: the same fund, except on a fund transfer, a sponsor's move and a transfer posted before accounts served every
+/// fund. <see cref="FundKind"/> is a copy of <see cref="FundId"/>'s kind. PNK D14: the kitchen and season dimension is gone
 /// (the old <c>KitchenId</c>/<c>SeasonId</c> columns stay in the table, unmapped - BR-007).
 /// </para>
 /// </summary>
@@ -98,6 +100,13 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     public Guid? ReconciliationId { get; private set; }
     public Guid? ReversesTransactionId { get; private set; }
     public Guid? ReversedByTransactionId { get; private set; }
+
+    /// <summary>The document this one was posted together with, and is undone with, never alone: the payment a fund transfer
+    /// completed, or that payment's reversal.</summary>
+    public Guid? PartOfTransactionId { get; private set; }
+
+    /// <summary>Who confirmed that this document may take a fund below zero; null when it did not.</summary>
+    public Guid? BelowZeroConfirmedBy { get; private set; }
 
     public TransactionStatus Status { get; private set; }
     public bool IsSystemGenerated { get; private set; }
@@ -363,7 +372,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     }
 
     /// <summary>INT-2: the production line moved to another fund while this kitchen cost's expense is still a Draft - the
-    /// expense follows it; the account (of the old fund) is cleared for the accountant to pick again.</summary>
+    /// expense follows it.</summary>
     public Result MoveKitchenCostDraftToFund(Guid fundId, FundKind fundKind)
     {
         Result draft = EnsureDraft();
@@ -381,26 +390,25 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         {
             FundId = fundId;
             FundKind = fundKind;
-            AccountId = null;
         }
 
         return Result.Success();
     }
 
     /// <summary>Why this document keeps the fund it has, or null: a loan's, a sponsorship's and a settlement's fund is their
-    /// record's, a transfer's follows its two accounts, a correction's is the fund it corrects.</summary>
+    /// record's, a transfer between two funds is about those two, a correction's is the fund it corrects.</summary>
     public Error? KeepsFundBecause => this switch
     {
         { LoanId: not null } => TransactionErrors.FundFixedLoan,
         { IsSponsorshipDocument: true } => TransactionErrors.FundFixedSponsorship,
         { SettlesEntryId: not null } => TransactionErrors.FundFixedSettlement,
-        { Type: TransactionType.Transfer } => TransactionErrors.FundFixedTransfer,
-        { Type: not (TransactionType.Income or TransactionType.Expense) } => TransactionErrors.FundFixedCorrection,
+        { IsInterFund: true, Type: not TransactionType.Reversal } => TransactionErrors.FundFixedTransfer,
+        { Type: not (TransactionType.Income or TransactionType.Expense or TransactionType.Transfer) } => TransactionErrors.FundFixedCorrection,
         _ => null,
     };
 
-    /// <summary>Moves a Draft to another fund: its account is the old fund's, so it is chosen again; the category goes too when it
-    /// does not fit the new fund (<paramref name="keepCategory"/>, the caller's check). What the old fund's stop flagged is over.</summary>
+    /// <summary>Moves a Draft to another fund. Its account stays; the category goes when it does not fit the new fund
+    /// (<paramref name="keepCategory"/>, the caller's check). What the old fund's stop flagged is over.</summary>
     public Result ChangeFund(Guid fundId, FundKind fundKind, bool keepCategory)
     {
         if (Status != TransactionStatus.Draft)
@@ -420,7 +428,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
 
         FundId = fundId;
         FundKind = fundKind;
-        AccountId = null;
+        ToFundId = ToFundId is null ? null : fundId;
         CategoryId = keepCategory ? CategoryId : null;
         DropReviewReason(FundInactiveReason);
         return Result.Success();
@@ -471,6 +479,50 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.Reference = reference;
         t.Notes = notes;
         return t.Created(TransactionStatus.Draft, createdBy);
+    }
+
+    /// <summary>«تحويل بين الصناديق»: <paramref name="fundId"/> gives and <paramref name="toFundId"/> takes, inside one account
+    /// (optional on a Draft). <paramref name="source"/> is the completed document's when it completes one.</summary>
+    public static Result<FinancialTransaction> NewFundTransfer(
+        string number, DateOnly date, decimal amount, Guid? accountId, Guid fundId, FundKind fundKind, Guid toFundId,
+        string? reference, string? notes, Guid createdBy, TransactionSource source)
+    {
+        if (fundId == toFundId)
+        {
+            return TransactionErrors.SameFund;
+        }
+
+        Result<FinancialTransaction> created = Base(number, TransactionType.FundTransfer, source, date, amount, fundId, fundKind, createdBy);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        FinancialTransaction t = created.Value!;
+        t.AccountId = accountId;
+        t.ToFundId = toFundId;
+        t.IsInterFund = true;
+        t.Reference = reference;
+        t.Notes = notes;
+        return t.Created(TransactionStatus.Draft, createdBy);
+    }
+
+    /// <summary>Ties this Draft to the document it is posted with: a payment's rest from the general fund, or the undoing of one.</summary>
+    public Result JoinTo(Guid transactionId)
+    {
+        Result draft = EnsureDraft();
+        if (draft.IsFailure)
+        {
+            return draft.Error;
+        }
+
+        if (transactionId == Guid.Empty || transactionId == Id || !IsInterFund)
+        {
+            return DomainErrors.ValueInvalid;
+        }
+
+        PartOfTransactionId = transactionId;
+        return Result.Success();
     }
 
     /// <summary>Known only once both sides are: with no paying account yet, the document's fund is only where it waits.</summary>
@@ -659,6 +711,37 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         return Result.Success();
     }
 
+    public Result UpdateFundTransferDraft(
+        DateOnly date, decimal amount, Guid? accountId, Guid fundId, FundKind fundKind, Guid toFundId, string? reference, string? notes)
+    {
+        Result draft = EnsureDraft();
+        if (draft.IsFailure)
+        {
+            return draft.Error;
+        }
+
+        if (Type != TransactionType.FundTransfer)
+        {
+            return TransactionErrors.NotEditable;
+        }
+
+        if (fundId == toFundId)
+        {
+            return TransactionErrors.SameFund;
+        }
+
+        Date = date;
+        Amount = amount;
+        AccountId = accountId;
+        FundId = fundId;
+        FundKind = fundKind;
+        ToFundId = toFundId;
+        Reference = reference;
+        Notes = notes;
+
+        return Result.Success();
+    }
+
     public Result SetAttachment(string path, string fileName, string contentType)
     {
         Result ensureDraftResult2 = EnsureDraft();
@@ -702,7 +785,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
             return DomainErrors.IdRequired;
         }
 
-        if (Type != TransactionType.Transfer)
+        if (Type is not (TransactionType.Transfer or TransactionType.FundTransfer))
         {
             return DomainErrors.ValueInvalid;
         }
@@ -792,6 +875,19 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         CancelledAtUtc = nowUtc;
         CancelReason = reason;
         AddDomainEvent(new TransactionStatusChanged(Id, from, TransactionStatus.Cancelled, employeeId, reason));
+
+        return Result.Success();
+    }
+
+    /// <summary>Records who accepted that this posting takes a fund below zero. Called by the approval only.</summary>
+    public Result ConfirmBelowZero(Guid employeeId)
+    {
+        if (Status is not (TransactionStatus.PendingApproval or TransactionStatus.Approved))
+        {
+            return TransactionErrors.InvalidTransition;
+        }
+
+        BelowZeroConfirmedBy = employeeId;
 
         return Result.Success();
     }

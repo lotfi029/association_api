@@ -28,7 +28,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { API_URL } from '../../lib/ams-client.mjs';
 import { api, eq, fail, log, ok, sleep, sql, sql1, suite, today, userToken } from './lib.mjs';
-import { assertLoanConsistent, balanceOf, createAccount, expectError, expense, financeFixture, FUND, grantPermission, income, reverse, setFundAccess, submit } from './finlib.mjs';
+import { assertLoanConsistent, balanceOf, createAccount, expectError, expense, financeFixture, FUND, grantPermission, income, reverse, setFundAccess, submit, fundOf, fundTransfer } from './finlib.mjs';
 import { borrower, collect, LOAN, loanRow, payout, product, registerLoan, setup } from './loanlib.mjs';
 import { parseCsv } from './csv1.mjs';
 import { assertParty } from './pty.mjs';
@@ -96,11 +96,11 @@ export default async function sum1(f) {
   };
 
   const posted = async (id) => { await submit(fm, id); return id; };
-  const take = async (accountId, amount, date) => posted(await income(fm, { accountId, amount, date }));
+  const take = async (accountId, amount, date, fundId) => posted(await income(fm, { accountId, fundId, amount, date }));
   const spend = async (accountId, amount, date) => posted(await expense(fm, { accountId, amount, date }));
   const undo = async (id) => submit(fm, await reverse(fm, id));
   const transfer = async (fromAccountId, toAccountId, amount, date) => posted((await api('POST', '/api/finance/transfers', fm,
-    { date, amount, fromAccountId, toAccountId, paymentMethod: null, reference: null, notes: 'KPROOF' }, [201])).id);
+    { date, amount, fundId: fundOf(fromAccountId), fromAccountId, toAccountId, paymentMethod: null, reference: null, notes: 'KPROOF' }, [201])).id);
   const account = (name, fundId, opening, date, type = 'Cash') => createAccount(fm,
     { nameAr: `KPROOF-SUM1 ${name} ${tag}`, type, fundId, opening, date, accountNumber: `SUM1-${tag}` });
 
@@ -118,14 +118,14 @@ export default async function sum1(f) {
     await take(ctx.bankA, 50, at(-1, 6));
     await spend(ctx.cashA, 120, at(-1, 8));
     await take(ctx.cashB, 40, at(-1, 9));
-    await transfer(ctx.cashA, ctx.cashB, 90, at(-1, 10));
+    await posted(await fundTransfer(fm, { fundId: ctx.A, toFundId: ctx.B, accountId: ctx.cashA, amount: 90, date: at(-1, 10) }));
     await transfer(ctx.cashA, ctx.bankA, 25, at(-1, 10));
     const R = '/api/finance/reconciliations';
     const count = (await api('POST', R, fm, { accountId: ctx.countA, kind: 'CashCount', asOfDate: at(-1, 12), notes: `KPROOF SUM1 ${tag}` }, [201])).id;
     const lines = [[200, 2], [50, 1], [20, 1], [10, 1]].map(([denomination, n]) => ({ denomination, count: n }));
     await api('PUT', `${R}/${count}/cash-count`, fm, { lines }, [204]);
-    await api('POST', `${R}/${count}/submit`, fm, { reason: 'KPROOF: فرق جرد' }, [200, 204]);
-    eq([ctx.cashA, ctx.bankA, ctx.countA, ctx.cashB, ctx.newB].map(balanceOf).join(), '1065,575,480,330,70', 'the balances');
+    await api('POST', `${R}/${count}/submit`, fm, { reason: 'KPROOF: فرق جرد', fundId: ctx.A }, [200, 204]);
+    eq([ctx.cashA, ctx.bankA, ctx.countA, ctx.cashB, ctx.newB].map(balanceOf).join(), '1155,575,480,240,70', 'the balances');
   });
 
   await s.proof(1, 'Last month: only the documents of income and expense count; transfers, the count difference and the new balance are in «other»', async () => {
@@ -134,7 +134,7 @@ export default async function sum1(f) {
     eq([ctx.cashA, ctx.bankA, ctx.countA, ctx.cashB].map((id) => lineOf(a, id)).join(', '), '1000 1065, 500 575, 500 480, absent', 'A: its accounts');
     eq(`${a.cashOpening} ${a.cashClosing} ${a.bankOpening} ${a.bankClosing}`, '1500 1545 500 575', 'A: cash and bank');
     const b = await exact(LAST, ctx.B, '200 40 0 40 160 400', 'B last month');
-    eq([ctx.cashB, ctx.newB].map((id) => lineOf(b, id)).join(', '), '200 330, 0 70', 'B: its accounts');
+    eq([ctx.cashA, ctx.cashB, ctx.newB].map((id) => lineOf(b, id)).join(', '), '0 90, 200 240, 0 70', 'B: its accounts');
     await exact(monthOf(-2), ctx.A, '0 0 0 0 2000 2000', 'A two months ago (starting balances)');
     await exact(THIS, ctx.A, '2120 0 0 0 0 2120', 'A this month');
   });
@@ -201,11 +201,9 @@ export default async function sum1(f) {
   });
 
   await s.proof(6, 'An account with movements of A and B is one line; a stopped account counts only in periods it had moved by', async () => {
-    // As fbl1 and acw1 make it: B's document through the API, one UPDATE gives the ACCOUNT to A, A's document through the API.
     ctx.shared = await account('خزينة مشتركة', ctx.B, 0, today());
-    await take(ctx.shared, 30, today());
-    sql(`update fin."FinancialAccounts" set "FundId" = '${ctx.A}' where "Id" = '${ctx.shared}'`);
-    await take(ctx.shared, 10, today());
+    await take(ctx.shared, 30, today(), ctx.B);
+    await take(ctx.shared, 10, today(), ctx.A);
     const lines = [];
     for (const fund of [null, ctx.A, ctx.B]) lines.push(lineOf(await summary(fm, THIS, fund), ctx.shared));
     eq(lines.join(', '), '0 40, 0 10, 0 30', 'all funds, A, B');
@@ -218,7 +216,7 @@ export default async function sum1(f) {
     await spend(moved, 5, today());
     const seen = async (period) => [moved, never].map((id) => lineOf(r[period], id)).join(', ');
     const r = { last: await summary(fm, LAST, ctx.B), now: await summary(fm, THIS, ctx.B) };
-    eq(`${await seen('last')} / ${await seen('now')}`, '0 0, 0 0 / 0 0, 0 0', 'while active: listed at 0');
+    eq(`${await seen('last')} / ${await seen('now')}`, 'absent, absent / 0 0, absent', 'an account the fund has no movement on is not its account');
     for (const id of [moved, never]) await api('POST', `/api/finance/accounts/${id}/status`, fm, { isActive: false }, [204]);
     Object.assign(r, { last: await summary(fm, LAST, ctx.B), now: await summary(fm, THIS, ctx.B) });
     eq(`${await seen('last')} / ${await seen('now')}`, 'absent, absent / 0 0, absent', 'stopped: only the one that moved, only from then on');

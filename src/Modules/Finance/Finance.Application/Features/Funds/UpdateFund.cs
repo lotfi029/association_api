@@ -47,7 +47,7 @@ internal sealed class UpdateFundHandler(FinanceDbContext db, IFundContext fundCo
 /// <c>Finance.SystemFund</c>); any other stops only at zero (409 <c>Finance.FundNotEmpty</c>): the sum of its own movements, bank
 /// and cash together (<see cref="FundBalances"/>). With documents waiting on it (<see cref="FundWaiting"/>) it stops once the
 /// caller confirms (409 <c>Finance.FundHasWaiting</c> with how many): they stay Drafts and post after it runs again.
-/// Its accounts may stay active: a stopped fund refuses every posting on them.</summary>
+/// The accounts stay as they are; a stopped fund refuses every posting from it.</summary>
 internal sealed class SetFundActiveHandler(FinanceDbContext db, IFundContext fundContext) : ICommandHandler<SetFundActiveCommand>
 {
     public async Task<Result> HandleAsync(SetFundActiveCommand command, CancellationToken ct = default)
@@ -57,6 +57,8 @@ internal sealed class SetFundActiveHandler(FinanceDbContext db, IFundContext fun
             await FundModules.LockAsync(db, ct);
         }
 
+        // A posting locks the fund last, then checks that it runs: one at the same moment is either in the sum below or refused.
+        await MoneyLedgerEngine.LockFundsAsync(db, [command.Id], ct);
         Fund? fund = await db.Funds.ApplyFundScope(fundContext).FirstOrDefaultAsync(f => f.Id == command.Id, ct);
         if (fund is null)
         {
@@ -81,13 +83,6 @@ internal sealed class SetFundActiveHandler(FinanceDbContext db, IFundContext fun
                 return Result.Failure(FinanceErrors.SystemFund);
             }
 
-            // The fund's accounts, and any other its money is on, are locked first: a posting locks them too, then checks that the
-            // fund is active. So one that runs at the same moment is either in the sum below or refused.
-            List<Guid> accountIds = await db.FinancialAccounts.ApplyFundScope(fundContext)
-                .Where(a => a.FundId == fund.Id).Select(a => a.Id)
-                .Union(db.MoneyLedger.ApplyFundScope(fundContext).Where(e => e.FundId == fund.Id).Select(e => e.AccountId))
-                .ToListAsync(ct);
-            await MoneyLedgerEngine.LockAccountsAsync(db, accountIds, ct);
             Dictionary<Guid, decimal> balance = await FundBalances.TotalsAsync(
                 db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext).Where(e => e.FundId == fund.Id), ct);
             if (balance.GetValueOrDefault(fund.Id) != 0m)

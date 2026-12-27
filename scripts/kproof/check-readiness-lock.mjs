@@ -215,6 +215,14 @@ for (const file of walk(FINANCE)) {
     if (/\bawait\b|\bdb\./.test(before)) failures.push(`${rel}: something runs before ${EDIT_LOCK}`);
     else financeChecked.push(`${rel} (edit lock first)`);
   }
+  // association_docs#157: a caller that locks the funds locks no account or document after it, posting aside (it takes its own again).
+  for (const body of src.split('HandleAsync(')) {
+    const funds = body.indexOf('MoneyLedgerEngine.LockFundsAsync(');
+    if (funds < 0) continue;
+    const next = body.slice(funds).search(/MoneyLedgerEngine\.(LockAccountsAsync|LockAccountForEditAsync|LockMainBoxAsync)\(|TransactionLock\.LockAsync\(|MainBox\.LockAsync\(/);
+    if (next >= 0) failures.push(`${rel}: locks an account or a document after the funds - the funds are the last lock`);
+    else financeChecked.push(`${rel} (funds last)`);
+  }
   if (name === 'LoanLedger.cs') continue;
   if (name === 'PartyLedgerWriter.cs') {
     // PTY: the writer takes party keys only - it runs BEFORE the account lock (APPROVAL_ORDER), so it must never lock or post

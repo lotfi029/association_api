@@ -49,7 +49,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, eq, fail, familyBody, familyHead, log, ok, REPO, sql1, suite, today, userToken, waitFor } from './lib.mjs';
-import { apiLogCount, assertBalanced, categoryId, concurrently, createAccount, employeeRefs, expectError, financeFixture, FUND, grantPermission, income, postSpnPayment, reverse, sqlScript, submit } from './finlib.mjs';
+import { apiLogCount, assertBalanced, categoryId, concurrently, createAccount, employeeRefs, expectError, financeFixture, FUND, grantPermission, income, postSpnPayment, reverse, sqlScript, submit, fundOf } from './finlib.mjs';
 
 export function assertParty(label) {
   assertBalanced(label);
@@ -134,7 +134,7 @@ export default async function pty(f) {
 
   await s.proof('4', 'an income from a donor opens his account and records a Donation', async () => {
     const r = await api('POST', '/api/finance/incomes', fm, {
-      date: today(), amount: 300, accountId: cash, categoryId: categoryId('DONATIONS'), paymentMethod: null, sourceSupplierId: f.ids.donor,
+      date: today(), amount: 300, accountId: cash, fundId: fundOf(cash), categoryId: categoryId('DONATIONS'), paymentMethod: null, sourceSupplierId: f.ids.donor,
       sourceText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null }, [201]);
     await submit(fm, r.id);
     eq(rows(r.id), '1:2:1:300.00:-', 'sponsor Donation In 300, free pocket');
@@ -152,7 +152,7 @@ export default async function pty(f) {
 
   await s.proof('6', 'an expense paid to a family: association Spending, family Received', async () => {
     const r = await api('POST', '/api/finance/expenses', fm, {
-      date: today(), amount: 120, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null,
+      date: today(), amount: 120, accountId: cash, fundId: fundOf(cash), categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null,
       payeeFamilyId: f.ids.beneficiary, payeeText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null,
       productionOrderId: null }, [201]);
     await submit(fm, r.id);
@@ -545,7 +545,7 @@ export default async function pty(f) {
     await expectError('POST', `/api/finance/party-accounts/${p1}/moves`, fm, { fromFundId: GEN, fromSponsorshipId: s1.sp, toFundId: GEN,
       toSponsorshipId: null, amount: 1, date: null, fromAccountId: null, toAccountId: null }, 409, 'Party.AccountClosed');
     const gift = (await api('POST', '/api/finance/incomes', fm, {
-      date: today(), amount: 25, accountId: cash, categoryId: categoryId('DONATIONS'), paymentMethod: null, sourceSupplierId: s1.supplier,
+      date: today(), amount: 25, accountId: cash, fundId: fundOf(cash), categoryId: categoryId('DONATIONS'), paymentMethod: null, sourceSupplierId: s1.supplier,
       sourceText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null }, [201])).id;
     await expectError('POST', `/api/finance/transactions/${gift}/submit`, fm, undefined, 409, 'Party.AccountClosed');
     eq(txStatus(gift), '1', 'the donation stays a Draft');
@@ -579,7 +579,7 @@ export default async function pty(f) {
     const fam = (await api('POST', '/api/families', admin, familyBody({ fullNameAr: `KPROOF-أسرة حذف PTY ${f.tag}`, socialStatusId: social,
       caseTypeIds: [caseType], head: familyHead(`KPROOF-أسرة حذف PTY ${f.tag}`) }))).id;
     const e = (await api('POST', '/api/finance/expenses', fm, {
-      date: today(), amount: 30, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null,
+      date: today(), amount: 30, accountId: cash, fundId: fundOf(cash), categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null,
       payeeFamilyId: fam, payeeText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null, productionOrderId: null }, [201])).id;
     await submit(fm, e);
     const number = sql1(`select "Number" from fin."PartyAccounts" where "PartyType" = 2 and "PartyId" = '${fam}'`) || fail('no family party account');
@@ -612,7 +612,7 @@ export default async function pty(f) {
     const a = await mk('دمج مصدر');
     const b = await mk('دمج هدف');
     const e = (await api('POST', '/api/finance/expenses', fm, {
-      date: today(), amount: 40, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null,
+      date: today(), amount: 40, accountId: cash, fundId: fundOf(cash), categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null,
       payeeFamilyId: a.id, payeeText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null, productionOrderId: null }, [201])).id;
     await submit(fm, e);
     const accountA = sql1(`select "Id" from fin."PartyAccounts" where "PartyType" = 2 and "PartyId" = '${a.id}'`) || fail('no account for A');
@@ -622,7 +622,7 @@ export default async function pty(f) {
     eq(sql1(`select coalesce("MergedIntoId"::text, '-') from ben."Families" where "Id" = '${a.id}'`), b.id, 'A is merged into B');
     eq(sql1(`select count(*) from fin."PartyLedger" where "PartyAccountId" = '${accountA}'`), before, 'A keeps its party rows (BR-007)');
     await expectError('POST', '/api/finance/expenses', fm, {
-      date: today(), amount: 5, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null,
+      date: today(), amount: 5, accountId: cash, fundId: fundOf(cash), categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null,
       payeeFamilyId: a.id, payeeText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null, productionOrderId: null },
       409, 'Finance.BeneficiaryInactive');
     eq(sql1(`select count(*) from fin."PartyAccounts" where "PartyType" = 2 and "PartyId" = '${b.id}'`), '0', 'nothing was attributed to B either');
@@ -637,7 +637,7 @@ export default async function pty(f) {
     p3 = partyOf(s3.supplier);
     // Prepared while active: a donation Draft, a payment (confirmed after), and an order (executed after).
     draftBefore = (await api('POST', '/api/finance/incomes', fm, {
-      date: today(), amount: 15, accountId: cash, categoryId: categoryId('DONATIONS'), paymentMethod: null, sourceSupplierId: s3.supplier,
+      date: today(), amount: 15, accountId: cash, fundId: fundOf(cash), categoryId: categoryId('DONATIONS'), paymentMethod: null, sourceSupplierId: s3.supplier,
       sourceText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null }, [201])).id;
     const list = await api('GET', `/api/spn/due?sponsorshipId=${s3.sp}`, admin);
     const row = list.rows.find((r) => r.needId === s3.need) ?? fail('no due row');
@@ -766,7 +766,7 @@ export default async function pty(f) {
     const formula = (await api('POST', '/api/suppliers', admin, { nameAr: `=KPROOF-كافل CSV PTY ${f.tag}`, supplierType: 'DonorIndividual',
       phone: null, email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF pty p5' }, [201])).id;
     const gift = (await api('POST', '/api/finance/incomes', fm, {
-      date: today(), amount: 12, accountId: cash, categoryId: categoryId('DONATIONS'), paymentMethod: null, sourceSupplierId: formula,
+      date: today(), amount: 12, accountId: cash, fundId: fundOf(cash), categoryId: categoryId('DONATIONS'), paymentMethod: null, sourceSupplierId: formula,
       sourceText: null, reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null }, [201])).id;
     await submit(fm, gift);
     const acct = partyOf(formula);

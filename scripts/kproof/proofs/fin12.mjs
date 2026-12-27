@@ -6,7 +6,7 @@
 // second approver. Every proof ends with fin_balance_check.sql AND fin_loan_check.sql, and no entry action ever writes
 // MoneyLedger (proof 11).
 import { api, dayOffset, eq, log, ok, sql1, suite, today } from './lib.mjs';
-import { approve, assertLoanConsistent, categoryId, createAccount, expectError, financeFixture, FUND, reverse, setSetting, submit } from './finlib.mjs';
+import { approve, assertLoanConsistent, categoryId, createAccount, expectError, financeFixture, FUND, reverse, setSetting, submit, fundOf } from './finlib.mjs';
 import { borrower, collect, loanAccount, product, registerLoan, setup } from './loanlib.mjs';
 
 const ledgerCount = () => Number(sql1(`select count(*) from fin."MoneyLedger"`));
@@ -30,7 +30,7 @@ export default async function fin12(f) {
   const openOf = (id) => Number(sql1(`select coalesce("OpenAmount", -1) from fin."SimpleEntries" where "Id"='${id}'`));
   const settle = async (entryId, amount, expected = [201]) => {
     const r = await api('POST', '/api/finance/expenses', acc, {
-      date: day, amount, accountId: ctx.cash, categoryId: '00000000-0000-0000-0000-000000000000', paymentMethod: null, payeeSupplierId: null,
+      date: day, amount, accountId: ctx.cash, fundId: fundOf(ctx.cash), categoryId: '00000000-0000-0000-0000-000000000000', paymentMethod: null, payeeSupplierId: null,
       payeeFamilyId: null, payeeText: null, reference: null, notes: 'KPROOF settle', kitchenId: null, seasonId: null, productionOrderId: null, settlesEntryId: entryId,
     }, expected);
     return r?.id;
@@ -58,7 +58,7 @@ export default async function fin12(f) {
     await approve(fm, s1);
     eq(openOf(e1), 1250, 'open after settling 2,000');
     await expectError('POST', '/api/finance/expenses', acc, {
-      date: day, amount: 1500, accountId: ctx.cash, categoryId: '00000000-0000-0000-0000-000000000000', paymentMethod: null, payeeSupplierId: null,
+      date: day, amount: 1500, accountId: ctx.cash, fundId: fundOf(ctx.cash), categoryId: '00000000-0000-0000-0000-000000000000', paymentMethod: null, payeeSupplierId: null,
       payeeFamilyId: null, payeeText: null, reference: null, notes: null, kitchenId: null, seasonId: null, productionOrderId: null, settlesEntryId: e1,
     }, 409, 'Entry.OverSettled');
     ctx.e1 = e1;
@@ -77,7 +77,7 @@ export default async function fin12(f) {
 
   await s.proof(3, 'E3: more than the original → 409 Entry.RetypeExceedsOriginal; on a loan collection (Kind 2) → 409 Finance.SystemCategory (R8; the sponsorship-income case went with SPN-REMOVE)', async () => {
     const exp = (await api('POST', '/api/finance/expenses', acc, {
-      date: day, amount: 1000, accountId: ctx.cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: null,
+      date: day, amount: 1000, accountId: ctx.cash, fundId: fundOf(ctx.cash), categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: null,
       payeeText: 'KPROOF', reference: null, notes: null, kitchenId: null, seasonId: null, productionOrderId: null,
     }, [201])).id;
     await submit(acc, exp);
@@ -99,11 +99,11 @@ export default async function fin12(f) {
 
   await s.proof(13, 'R8: POST /expenses with LOAN-PAYOUT and no LoanId → 409 Finance.SystemCategory; POST /incomes with SETTLE-COLLECT and no SettlesEntryId → 409', async () => {
     await expectError('POST', '/api/finance/expenses', acc, {
-      date: day, amount: 100, accountId: ctx.loanAccount, categoryId: categoryId('LOAN-PAYOUT'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: null,
+      date: day, amount: 100, accountId: ctx.loanAccount, fundId: fundOf(ctx.loanAccount), categoryId: categoryId('LOAN-PAYOUT'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: null,
       payeeText: 'KPROOF', reference: null, notes: null, kitchenId: null, seasonId: null, productionOrderId: null,
     }, 409, 'Finance.SystemCategory');
     await expectError('POST', '/api/finance/incomes', acc, {
-      date: day, amount: 100, accountId: ctx.cash, categoryId: categoryId('SETTLE-COLLECT'), paymentMethod: null, sourceSupplierId: null, sourceText: 'KPROOF',
+      date: day, amount: 100, accountId: ctx.cash, fundId: fundOf(ctx.cash), categoryId: categoryId('SETTLE-COLLECT'), paymentMethod: null, sourceSupplierId: null, sourceText: 'KPROOF',
       reference: null, notes: null, kitchenId: null, seasonId: null,
     }, 409, 'Finance.SystemCategory');
   });
@@ -139,9 +139,10 @@ export default async function fin12(f) {
   });
 
   await s.proof(10, 'An entry dated on/before the fund\'s latest approved reconciliation → 409 Finance.PeriodReconciled', async () => {
-    const latest = () => sql1(`select max(r."AsOfDate") from fin."Reconciliations" r join fin."Funds" f on f."Id"=r."FundId" where f."Kind"=1 and r."Status"=3`);
+    const latest = () => sql1(`select max(r."AsOfDate") from fin."Reconciliations" r where r."Status"=3
+      and exists (select 1 from fin."MoneyLedger" l where l."AccountId"=r."AccountId" and l."FundId"='${FUND.general()}')`);
     if (!latest()) {
-      // A fresh database. A reconciliation locks its whole fund, so it is dated far enough back not to stop another runner.
+      // A fresh database. A reconciliation locks every fund with movements on its account, so it is dated far enough back not to stop another runner.
       const R = '/api/finance/reconciliations';
       const account = await createAccount(fm, { nameAr: `KPROOF-خزينة عامة F12 ${f.tag}`, fundId: FUND.general(), opening: 1000, date: dayOffset(-31) });
       const r = (await api('POST', R, fm, { accountId: account, kind: 'CashCount', asOfDate: dayOffset(-30), notes: `KPROOF F12 ${f.tag}` })).id;

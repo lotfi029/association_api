@@ -30,7 +30,7 @@ import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
 import { psqlSpawn } from '../../lib/psql.mjs';
 import { api, DB, eq, EXPECTED_CATALOG, familyHead, log, ok, REPO, request, roleUser, sql, sql1, suite, today, userToken, familyBody, familyUpdateBody, legacyFamily } from './lib.mjs';
-import { apiLogCount, approve, categoryId, createAccount, expectError, FUND, reverse } from './finlib.mjs';
+import { apiLogCount, approve, categoryId, createAccount, expectError, FUND, reverse, fundOf } from './finlib.mjs';
 import { setup as loanSetup } from './loanlib.mjs';
 
 const BEN_TABLES = ['Beneficiaries', 'CaseTypes', 'SocialStatuses'];
@@ -432,7 +432,7 @@ export default async function bs(f) {
       sponsorSupplierId: f.ids.donor, familyId: ben, fundId: null, categoryId: null, amount: 100, preset: 'Monthly', intervalUnit: null,
       intervalCount: null, startDate: today(), endDate: today(), purpose: `KPROOF-BS ${f.tag}`, notes: null }, [201]),
     expensePayee: async (ben, expected = [201]) => request('POST', '/api/finance/expenses', { token: admin, body: {
-      date: today(), amount: 10, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: ben,
+      date: today(), amount: 10, accountId: cash, fundId: fundOf(cash), categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: ben,
       payeeText: null, reference: null, notes: 'KPROOF-BS', kitchenId: null, seasonId: null, productionOrderId: null } }),
     borrower: async (ben) => request('POST', '/api/finance/borrowers', { token: admin, body: {
       fullName: `KPROOF-BS مقترض ${f.tag}-${nid}`, nationalId: nationalId(), phone: null, centerId: loanPlaces.center, villageId: loanPlaces.village, familyId: ben, notes: null } }),
@@ -694,7 +694,7 @@ export default async function bs(f) {
     const sid = await sponsorship({ amount: 250 });
     const ben = sql1(`select "FamilyId" from fin."Sponsorships" where "Id" = '${sid}'`);
     const exp = (await api('POST', '/api/finance/expenses', admin, {
-      date: today(), amount: 40, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: ben,
+      date: today(), amount: 40, accountId: cash, fundId: fundOf(cash), categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: ben,
       payeeText: null, reference: null, notes: 'KPROOF-BS', kitchenId: null, seasonId: null, productionOrderId: null }, [201])).id;
     await api('POST', `/api/finance/transactions/${exp}/submit`, admin, undefined, [204]);
     await approve(admin, exp, [200]);
