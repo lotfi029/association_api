@@ -212,11 +212,11 @@ internal sealed class DisbursementOrder : Entity, IAuditable
         return Result.Success();
     }
 
-    /// <param name="moneyIsOut">False for an executed cash order whose Finance document was cancelled, rejected or reversed: nothing is
+    /// <param name="moneyIsOut">False for an executed or completed cash order whose Finance document was cancelled, rejected or reversed: nothing is
     /// paid, so the order can still be cancelled and its rows become due again.</param>
     public Result Cancel(string reason, bool moneyIsOut = true)
     {
-        if (Status is not (OrderStatus.Prepared or OrderStatus.Approved) && !(Status == OrderStatus.Executed && !moneyIsOut))
+        if (Status is not (OrderStatus.Prepared or OrderStatus.Approved) && !(Status is OrderStatus.Executed or OrderStatus.Completed && !moneyIsOut))
         {
             return SponsorErrors.OrderCannotCancel;
         }

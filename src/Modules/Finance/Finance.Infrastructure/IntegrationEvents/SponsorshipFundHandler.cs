@@ -13,7 +13,8 @@ internal sealed class SponsorshipFundHandler(FinanceDbContext db, ILogger<Sponso
     public async Task HandleAsync(SponsorshipFundRequested @event, CancellationToken ct)
     {
         Fund fund = await SponsorshipPockets.EnsureAsync(db, @event.FundId, @event.Code, @event.NameAr, ct);
-        Result named = fund.IsPocket && fund.NameAr != @event.NameAr ? fund.Update(@event.NameAr, fund.Notes) : Result.Success();
+        string name = SponsorshipPockets.NameFor(@event.NameAr);
+        Result named = fund.IsPocket && fund.NameAr != name ? fund.Update(name, fund.Notes) : Result.Success();
         if (named.IsFailure)
         {
             logger.LogWarning("Sponsorship pocket {Code}: {Error}", fund.Code, named.Error.Code);

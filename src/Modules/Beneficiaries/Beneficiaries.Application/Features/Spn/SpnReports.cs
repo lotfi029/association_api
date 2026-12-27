@@ -95,7 +95,7 @@ internal static class SpnReportRules
 // ---------- dashboard ----------
 
 internal sealed class GetSpnDashboardHandler(
-    BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, TimeProvider timeProvider)
+    BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, TimeProvider timeProvider, IPartyBalanceReader partyBalances)
     : IQueryHandler<GetSpnDashboardQuery, SpnDashboard>
 {
     public async Task<Result<SpnDashboard>> HandleAsync(GetSpnDashboardQuery query, CancellationToken ct)
@@ -117,7 +117,7 @@ internal sealed class GetSpnDashboardHandler(
         SponsorEngineSettings settings = await SpnRules.SettingsAsync(db, ct);
         List<SpnDue> dues = await SpnDues.LoadAsync(db, ids, horizon, ct);
         List<SponsorshipMember> members = await db.SponsorshipMembers.AsNoTracking().Where(m => ids.Contains(m.SponsorshipId)).ToListAsync(ct);
-        List<SpnMemberMoney> money = await SpnMoneyReads.MembersAsync(db, suppliers, members, dues, today, settings.GraceDays, ct);
+        List<SpnMemberMoney> money = await SpnMoneyReads.MembersAsync(db, partyBalances, suppliers, members, dues, today, settings.GraceDays, ct);
         var sponsorshipOf = members.ToDictionary(m => m.Id, m => m.SponsorshipId);
         var assignments = await db.NeedAssignments.AsNoTracking()
             .Where(a => ids.Contains(a.SponsorshipId) && a.Status == AssignmentStatus.Active)
@@ -189,14 +189,16 @@ internal sealed class GetSpnSponsorshipReportHandler(
         SponsorEngineSettings settings = await SpnRules.SettingsAsync(db, ct);
         List<SpnDue> dues = await SpnDues.LoadAsync(db, [s.Id], SpnReportRules.Max(to, today), ct);
         List<SpnDue> inRange = [.. dues.Where(d => d.Day >= from && d.Day <= to)];
-        decimal collected = await db.SponsorPayments.AsNoTracking()
-            .Where(p => p.SponsorshipId == s.Id && p.Status == SponsorPaymentStatus.Approved && p.PaidOn >= from && p.PaidOn <= to)
+        IQueryable<SponsorPayment> payments = db.SponsorPayments.AsNoTracking().Where(p => p.SponsorshipId == s.Id);
+        Guid[] undone = await SpnFinanceStates.UndonePaymentsAsync(partyBalances, payments, ct);
+        decimal collected = await payments
+            .Where(p => !undone.Contains(p.Id) && p.Status == SponsorPaymentStatus.Approved && p.PaidOn >= from && p.PaidOn <= to)
             .SumAsync(p => p.Amount, ct);
         List<(OrderLine Line, OrderKind Kind, Guid FundId)> spent = await SpnReportRules.SpentAsync(db, partyBalances, from, to, s.Id, null, null, ct);
 
         List<SponsorshipMember> members = await db.SponsorshipMembers.AsNoTracking().Where(m => m.SponsorshipId == s.Id)
             .OrderBy(m => m.Status).ThenBy(m => m.StartDate).ThenBy(m => m.Id).ToListAsync(ct);
-        List<SpnMemberMoney> money = await SpnMoneyReads.MembersAsync(db, suppliers, members, dues, today, settings.GraceDays, ct);
+        List<SpnMemberMoney> money = await SpnMoneyReads.MembersAsync(db, partyBalances, suppliers, members, dues, today, settings.GraceDays, ct);
 
         Dictionary<Guid, SponsorNeed> needs = await SpnReportRules.NeedsAsync(
             db, inRange.Select(d => d.NeedId).Concat(spent.Select(x => (Guid?)x.Line.NeedId)), ct);
@@ -228,7 +230,7 @@ internal sealed class GetSpnSponsorshipReportHandler(
 // ---------- one sponsor (a supplier) ----------
 
 internal sealed class GetSpnSponsorReportHandler(
-    BeneficiariesDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider)
+    BeneficiariesDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider, IPartyBalanceReader partyBalances)
     : IQueryHandler<GetSpnSponsorReportQuery, SpnSponsorReport>
 {
     public async Task<Result<SpnSponsorReport>> HandleAsync(GetSpnSponsorReportQuery query, CancellationToken ct)
@@ -253,6 +255,9 @@ internal sealed class GetSpnSponsorReportHandler(
         List<SpnDue> all = await SpnDues.LoadAsync(db, spsIds, SpnReportRules.Max(to, today), ct);
         Guid[] memberIds = [.. members.Select(m => m.Id)];
         List<SponsorPayment> payments = await db.SponsorPayments.AsNoTracking().Where(p => memberIds.Contains(p.MemberId)).ToListAsync(ct);
+        Guid[] undone = await SpnFinanceStates.UndonePaymentsAsync(
+            partyBalances, db.SponsorPayments.AsNoTracking().Where(p => memberIds.Contains(p.MemberId)), ct);
+        bool Paid(SponsorPayment p) => p.Status == SponsorPaymentStatus.Approved && !undone.Contains(p.Id);
         Dictionary<Guid, string> spsNumbers = await db.Sponsorships.AsNoTracking().Where(s => spsIds.Contains(s.Id))
             .ToDictionaryAsync(s => s.Id, s => s.Number, ct);
 
@@ -262,7 +267,7 @@ internal sealed class GetSpnSponsorReportHandler(
         foreach (SponsorshipMember member in members)
         {
             List<SpnDue> own = [.. all.Where(d => d.MemberId == member.Id)];
-            decimal approved = payments.Where(p => p.MemberId == member.Id && p.Status == SponsorPaymentStatus.Approved).Sum(p => p.Amount);
+            decimal approved = payments.Where(p => p.MemberId == member.Id && Paid(p)).Sum(p => p.Amount);
             SpnCoverage cover = SpnCover.Apply(own, approved, today, settings.GraceDays);
             late += cover.Late;
             advance += cover.Advance;
@@ -285,7 +290,7 @@ internal sealed class GetSpnSponsorReportHandler(
             .Distinct().Order()];
         List<SpnSponsorMonth> monthRows = [.. months.Select(m => new SpnSponsorMonth(
             m, rows.Where(r => SpnReportRules.Month(r.Due.Day) == m).Sum(r => r.Due.Amount),
-            inRange.Where(p => p.Status == SponsorPaymentStatus.Approved && SpnReportRules.Month(p.PaidOn) == m).Sum(p => p.Amount),
+            inRange.Where(p => Paid(p) && SpnReportRules.Month(p.PaidOn) == m).Sum(p => p.Amount),
             rows.Where(r => r.IsLate && SpnReportRules.Month(r.Due.Day) == m).Sum(r => r.Due.Amount - r.Covered)))];
 
         int n = 0;
@@ -304,7 +309,7 @@ internal sealed class GetSpnSponsorReportHandler(
 
         return new SpnSponsorReport(
             query.SupplierId, name, from, to, query.HideNames, rows.Sum(r => r.Due.Amount),
-            inRange.Where(p => p.Status == SponsorPaymentStatus.Approved).Sum(p => p.Amount), late, advance, monthRows, familyRows,
+            inRange.Where(Paid).Sum(p => p.Amount), late, advance, monthRows, familyRows,
             [.. rows.Select(r => new SpnStatementDue(
                 r.Due.Day, r.Due.NeedId, r.Due.NeedNumber, SpnReportRules.Title(r.Due, hidden), r.Due.Amount, r.Covered, r.IsLate))],
             [.. inRange.Select(p => new SpnStatementPayment(p.Id, p.Number, p.PaidOn, p.Amount, p.Status.ToString(), p.Reference))]);
@@ -424,10 +429,12 @@ internal sealed class GetSpnOverallReportHandler(
         SponsorEngineSettings settings = await SpnRules.SettingsAsync(db, ct);
         List<SpnDue> dues = await SpnDues.LoadAsync(db, ids, SpnReportRules.Max(SpnReportRules.Max(to, today), forecastEnd), ct);
         List<SponsorshipMember> members = await db.SponsorshipMembers.AsNoTracking().Where(m => ids.Contains(m.SponsorshipId)).ToListAsync(ct);
-        List<SpnMemberMoney> money = await SpnMoneyReads.MembersAsync(db, suppliers, members, dues, today, settings.GraceDays, ct);
+        List<SpnMemberMoney> money = await SpnMoneyReads.MembersAsync(db, partyBalances, suppliers, members, dues, today, settings.GraceDays, ct);
         var sponsorshipOf = members.ToDictionary(m => m.Id, m => m.SponsorshipId);
+        Guid[] undone = await SpnFinanceStates.UndonePaymentsAsync(
+            partyBalances, db.SponsorPayments.AsNoTracking().Where(p => p.PaidOn >= from && p.PaidOn <= to && (fund == null || p.FundId == fund)), ct);
         var payments = await db.SponsorPayments.AsNoTracking()
-            .Where(p => p.Status == SponsorPaymentStatus.Approved && p.PaidOn >= from && p.PaidOn <= to && (fund == null || p.FundId == fund))
+            .Where(p => !undone.Contains(p.Id) && p.Status == SponsorPaymentStatus.Approved && p.PaidOn >= from && p.PaidOn <= to && (fund == null || p.FundId == fund))
             .Select(p => new { p.SponsorshipId, p.SupplierId, p.FundId, p.Amount }).ToListAsync(ct);
         List<(OrderLine Line, OrderKind Kind, Guid FundId)> spent = await SpnReportRules.SpentAsync(db, partyBalances, from, to, null, null, fund, ct);
         int assigned = await db.NeedAssignments.AsNoTracking().Where(a => ids.Contains(a.SponsorshipId) && a.Status == AssignmentStatus.Active)

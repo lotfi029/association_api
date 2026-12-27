@@ -38,8 +38,10 @@ internal static class SpnDisbursement
 
         List<SpnDue> dues = await SpnDues.LoadAsync(db, fundOf.Keys, to, ct);
         Guid[] memberIds = [.. dues.Where(d => d.MemberId is not null).Select(d => d.MemberId!.Value).Distinct()];
-        Dictionary<Guid, decimal> paid = await db.SponsorPayments.AsNoTracking()
-            .Where(p => memberIds.Contains(p.MemberId) && p.Status == SponsorPaymentStatus.Approved)
+        IQueryable<SponsorPayment> payments = db.SponsorPayments.AsNoTracking().Where(p => memberIds.Contains(p.MemberId));
+        Guid[] undone = await SpnFinanceStates.UndonePaymentsAsync(partyBalances, payments, ct);
+        Dictionary<Guid, decimal> paid = await payments
+            .Where(p => !undone.Contains(p.Id) && p.Status == SponsorPaymentStatus.Approved)
             .GroupBy(p => p.MemberId).Select(g => new { g.Key, Sum = g.Sum(p => p.Amount) }).ToDictionaryAsync(x => x.Key, x => x.Sum, ct);
 
         // Coverage per due, by reference: a member's dues in date order against his approved payments.

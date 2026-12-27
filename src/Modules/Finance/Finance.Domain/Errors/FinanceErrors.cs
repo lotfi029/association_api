@@ -56,8 +56,10 @@ internal static class FinanceErrors
         "Finance.PocketReasonRequired", "Say why the money leaves the program's pocket.");
 
     public static Error PocketHasWaiting(int waiting) =>
-        Error.Conflict("Finance.PocketHasWaiting", "Documents wait to post on the program's pocket ({0}). Post or cancel them first.")
-            with { Args = [waiting.ToString(CultureInfo.InvariantCulture)] };
+        Error.Conflict("Finance.PocketHasWaiting", "Documents wait to post on the program's pocket ({0}). Post or cancel them first.") with
+        {
+            Args = [waiting.ToString(CultureInfo.InvariantCulture)],
+        };
 
     public static readonly Error PocketTargetRequired = Error.BadRequest(
         "Finance.PocketTargetRequired", "The pocket still holds money. Choose the fund it goes to and say why.");

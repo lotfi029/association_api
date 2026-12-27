@@ -243,7 +243,7 @@ internal sealed class CancelSpnOrderHandler(
             return SponsorErrors.OrderNotFound;
         }
 
-        bool moneyIsOut = !(order.Kind == OrderKind.Cash && order.Status == OrderStatus.Executed
+        bool moneyIsOut = !(order.Kind == OrderKind.Cash && order.Status is OrderStatus.Executed or OrderStatus.Completed
             && SpnFinanceStates.IsUndone(await SpnFinanceStates.ReadAsync(partyBalances, [order.Id], ct), order.Id));
         Result cancelled = order.Cancel(command.Reason, moneyIsOut);
         if (cancelled.IsFailure)

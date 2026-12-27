@@ -15,6 +15,7 @@
 //  11  closing with money on two accounts: a target and a reason, the permission; one transfer for each account; every total stays;
 //      the closed pocket refuses a posting and a reversal
 //  12  closing an empty program asks for nothing
+//  14  a completed order whose document is reversed can be cancelled and is due again; a program's long name still makes its pocket
 //  13  closing while a payment posts: the money is moved or the payment is refused, never left in a stopped pocket
 // Every money proof ends with fin_balance_check.sql and fin_party_check.sql (0 rows each).
 import { api, eq, fail, familyBody, familyHead, ok, request, sql1, suite, today, waitFor } from './lib.mjs';
@@ -24,6 +25,7 @@ import {
 import { assertParty } from './pty.mjs';
 import { newUser } from './rvlib.mjs';
 
+const BASE = process.env.AMS_API_URL ?? 'http://localhost:5280';
 const T = '/api/finance/transactions';
 const FUNDS = '/api/finance/funds';
 const SPS = '/api/spn/sponsorships';
@@ -51,8 +53,8 @@ export default async function pkt1(f) {
     head: familyHead(`KPROOF-أسرة ${label} ${tag}`), socialStatusId: social, caseTypeIds: [caseType] }), [201])).id;
 
   /** An active program with one sponsor who pays everything. */
-  const program = async (label) => {
-    const name = `KPROOF-برنامج ${label} ${tag}`;
+  const program = async (label, more = '') => {
+    const name = `KPROOF-برنامج ${label} ${tag}${more}`;
     const sponsor = await supplier(label);
     const id = (await api('POST', SPS, admin, {
       type: 'Direct', sponsorship: { nameAr: name, targetFamilies: null, startDate: today(), endDate: null, notes: null },
@@ -266,8 +268,30 @@ export default async function pkt1(f) {
     await waitFor(async () => (await read(sponsors[1], fm)).startsWith('60 25'), 'the waiting receipt');
     eq(await read(sponsors[0], fm), `100 0 ${p.name}:true:100:150`, 'the first, without the reversed receipt');
     eq(await read(sponsors[1], fm), `60 25 ${p.name}:true:60:150`, 'the second');
+    const own = await api('GET', `${SPS}/${p.id}/money`, admin);
+    eq(`${own.received} ${own.spent} ${own.fund.balance} ${own.members.find((m) => m.supplierId === sponsors[0]).paid}`, '185 150 35 100', 'the program\'s own figures leave the reversed receipt out too');
     eq(await read(sponsors[0], ctx.officer), `  ${p.name}:true:null:null`, 'the officer: null, never 0');
     assertParty('pkt1 9');
+  });
+
+  await s.proof(14, 'a completed order whose document is reversed can be cancelled, and its family is due again; a long name', async () => {
+    const p = await program('طويل', ' طويل'.repeat(30));
+    eq(sql1(`select length("NameAr") <= 150 from fin."Funds" where "Id" = '${p.pocket}'`), 't', 'the pocket is made with the name cut');
+    await paid(p, 50);
+    const o = await order(p, [[ctx.families[1], 50]]);
+    eq(answer(await pay(o, { accountId: ctx.box })), '204', 'paid');
+    const line = (await api('GET', `${ORDERS}/${o}`, admin)).lines[0].id;
+    const form = new FormData();
+    form.set('delivered', 'false');
+    form.set('note', 'KPROOF لم يحضر');
+    const said = await fetch(`${BASE}${ORDERS}/${o}/lines/${line}/confirm`, { method: 'POST', headers: { Authorization: `Bearer ${admin}` }, body: form });
+    eq(`${said.status} ${await state(o)}`, '204 Completed Posted', 'the last line completes it');
+    await expectError('POST', `${ORDERS}/${o}/cancel`, admin, { reason: 'KPROOF' }, 409, 'Spn.OrderCannotCancel');
+    await submit(fm, await reverse(fm, docOf(o)));
+    eq(`${await state(o)} ${total(p.pocket)}`, 'Completed Reversed 50', 'the money is back');
+    await api('POST', `${ORDERS}/${o}/cancel`, admin, { reason: 'KPROOF' }, [204]);
+    ok((await api('GET', `/api/spn/due?sponsorshipId=${p.id}`, admin)).rows.some((r) => r.familyId === ctx.families[1]), 'due again');
+    assertParty('pkt1 14');
   });
 
   await s.proof(10, 'what waits stops the closing', async () => {

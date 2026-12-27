@@ -15,6 +15,10 @@ internal static class SponsorshipPockets
     public const string ParentNameAr = "صندوق الكفالات";
 
     private const long NamespaceTag = 0x4650; // "FP"
+    private const int NameMax = 150; // fin.Funds.NameAr; a program's name may be longer
+
+    /// <summary>The program's name as its pocket holds it. A pocket is never left unmade for a long name.</summary>
+    public static string NameFor(string programNameAr) => programNameAr.Length <= NameMax ? programNameAr : programNameAr[..NameMax].TrimEnd();
 
     /// <summary>The program's fund, tracked; made when it isn't there yet (a payment may arrive before the request for the pocket).
     /// Stages only - the caller saves.</summary>
@@ -29,7 +33,7 @@ internal static class SponsorshipPockets
         // The request and a payment may both be first: one makes it, the other waits here and then finds it.
         await AdvisoryLock.AcquireXactAsync(db, [AdvisoryLockKey.For(NamespaceTag, id)], ct);
         return await db.Funds.FirstOrDefaultAsync(f => f.Id == id, ct)
-            ?? Fund.CreatePocket(id, await FreeCodeAsync(db, code.Trim().ToUpperInvariant(), ct), nameAr, (await ParentAsync(db, ct)).Id)
+            ?? Fund.CreatePocket(id, await FreeCodeAsync(db, code.Trim().ToUpperInvariant(), ct), NameFor(nameAr), (await ParentAsync(db, ct)).Id)
                 .AddTo(db.Funds).ValueOrThrow();
     }
 
