@@ -16,7 +16,7 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261222215917_NwfExpenseTypeCategory";
+    public override string LastMigrationId => "20261227170455_ProgramPockets";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2456,7 +2456,8 @@ partial class BeneficiariesDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.HasIndex("FundId")
-                    .HasDatabaseName("IX_Sponsorships_FundId");
+                    .IsUnique()
+                    .HasDatabaseName("UX_Sponsorships_FundId");
 
                 b.HasIndex("Number")
                     .IsUnique()

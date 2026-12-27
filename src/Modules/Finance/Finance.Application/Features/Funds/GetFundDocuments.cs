@@ -27,7 +27,8 @@ internal sealed class GetFundDocumentsValidator : AbstractValidator<GetFundDocum
 }
 
 /// <summary>
-/// Finance.Transactions.View. The documents of one fund in scope (else 404), with what each did to THIS fund. A document is the
+/// Finance.Transactions.View. The documents of one fund in scope (else 404) and of the pockets inside it, with what each did to THIS
+/// fund. A document is the
 /// fund's when either of its sides is, so all of them are in the caller's scope; the names come from the register's own map, and an
 /// account or a fund outside the scope is not named.
 /// <para>
@@ -46,8 +47,9 @@ internal sealed class GetFundDocumentsHandler(
             return Result.Failure<IReadOnlyList<FundDocumentRow>>(scope.Error);
         }
 
+        Guid[] own = await FundPockets.WithAsync(db, query.FundId, ct);
         IQueryable<FinancialTransaction> documents = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(x => x.FundId == query.FundId || x.ToFundId == query.FundId)
+            .Where(x => own.Contains(x.FundId) || x.ToFundId != null && own.Contains(x.ToFundId.Value))
             .Where(x => query.From == null || x.Date >= query.From)
             .Where(x => query.To == null || x.Date <= query.To);
         Result<IQueryable<FinancialTransaction>> searched =
@@ -63,14 +65,14 @@ internal sealed class GetFundDocumentsHandler(
 
         Guid[] ids = [.. page.Select(t => t.Id)];
         Dictionary<Guid, decimal> effects = await db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(e => e.FundId == query.FundId && e.TransactionId != null && ids.Contains(e.TransactionId.Value))
+            .Where(e => own.Contains(e.FundId) && e.TransactionId != null && ids.Contains(e.TransactionId.Value))
             .GroupBy(e => e.TransactionId!.Value)
             .Select(g => new { Id = g.Key, Amount = g.Sum(e => e.Amount) })
             .ToDictionaryAsync(x => x.Id, x => x.Amount, ct);
 
-        Guid[] otherFundIds = [.. page.Select(t => OtherFund(t, query.FundId)).OfType<Guid>().Distinct()];
-        Dictionary<Guid, string> otherFunds = await db.Funds.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(f => otherFundIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.NameAr, ct);
+        Guid[] namedIds = [.. page.SelectMany(t => new[] { OwnFund(t, own), OtherFund(t, own) }).OfType<Guid>().Distinct()];
+        Dictionary<Guid, string> names = await db.Funds.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(f => namedIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.NameAr, ct);
 
         IReadOnlyList<TransactionSummary> rows = await TransactionMap.SummariesAsync(db, fundContext, page, suppliers, families, ct);
         return Result.Success<IReadOnlyList<FundDocumentRow>>(new PagedList<FundDocumentRow>([.. page.Zip(rows, (t, r) => new FundDocumentRow(
@@ -78,10 +80,14 @@ internal sealed class GetFundDocumentsHandler(
             t.Status == TransactionStatus.Approved ? effects.GetValueOrDefault(t.Id) : null,
             r.AccountNameAr ?? r.FromAccountNameAr, r.ToAccountNameAr, r.CategoryNameAr, r.CounterpartyNameAr, t.Notes,
             r.Source, t.NeedsReview,
-            OtherFund(t, query.FundId) is Guid other ? otherFunds.GetValueOrDefault(other) : null))], page.TotalCount));
+            OtherFund(t, own) is Guid other ? names.GetValueOrDefault(other) : null,
+            OwnFund(t, own) != query.FundId ? names.GetValueOrDefault(OwnFund(t, own)) : null))], page.TotalCount));
     }
 
     /// <summary>The other side of a transfer between two funds, or of the reversal of one; null for everything else.</summary>
-    private static Guid? OtherFund(FinancialTransaction t, Guid fundId) =>
-        t.ToFundId is not Guid to || to == t.FundId ? null : to == fundId ? t.FundId : to;
+    private static Guid? OtherFund(FinancialTransaction t, Guid[] own) =>
+        t.ToFundId is not Guid to || to == t.FundId ? null : own.Contains(t.FundId) ? to : t.FundId;
+
+    /// <summary>The side of the document that is this fund's or its pocket's.</summary>
+    private static Guid OwnFund(FinancialTransaction t, Guid[] own) => own.Contains(t.FundId) ? t.FundId : t.ToFundId!.Value;
 }

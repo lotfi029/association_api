@@ -40,6 +40,10 @@ public interface IPartyBalanceReader
     Task<IReadOnlyDictionary<(Guid AccountId, Guid SponsorshipId), decimal>> GetSpendLimitsAsync(
         Guid fundId, IReadOnlyCollection<Guid> accountIds, CancellationToken ct);
 
+    /// <summary>What each program's pocket can still pay: its posted balance, with the program's own payments and orders that wait to be
+    /// posted counted as if they were (association_docs#222). For deciding only: never shown.</summary>
+    Task<IReadOnlyDictionary<Guid, decimal>> GetProgramMoneyAsync(IReadOnlyCollection<Guid> fundIds, CancellationToken ct);
+
     /// <summary>The state of the Finance document made from each sponsorship document id (payment or order).</summary>
     Task<IReadOnlyDictionary<Guid, SponsorshipDocumentState>> GetDocumentStatesAsync(
         IReadOnlyCollection<Guid> sourceIds, CancellationToken ct);

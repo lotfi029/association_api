@@ -81,6 +81,9 @@ internal static partial class TransactionSearch
             || x.Type == TransactionType.Reversal && x.ReversesTransactionId != null && named.Contains(x.ReversesTransactionId.Value)
             || x.LoanId != null && loans.Contains(x.LoanId.Value)
 
+            // One of the families an order paid: the row says there are others, and the document's page names them all.
+            || db.TransactionFamilies.Any(f => f.TransactionId == x.Id && familyIds.Contains(f.FamilyId))
+
             // The row's one party: a posted row in scope, else a planned line, else the family payee; a sponsor before a family.
             // (A sponsor who is an income's source is already its counterparty.)
             || anyParty && partyIds.Contains(posted.Where(p => p.TransactionId == x.Id)

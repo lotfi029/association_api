@@ -72,6 +72,20 @@ internal sealed class PartyBalanceReader(FinanceDbContext db) : IPartyBalanceRea
         return rows.ToDictionary(r => (r.PartyAccountId, r.SponsorshipId), r => r.SpendLimit);
     }
 
+    public async Task<IReadOnlyDictionary<Guid, decimal>> GetProgramMoneyAsync(IReadOnlyCollection<Guid> fundIds, CancellationToken ct)
+    {
+        Guid[] ids = [.. fundIds.Distinct()];
+        Dictionary<Guid, decimal> posted = await db.MoneyLedger.AsNoTracking().Where(e => ids.Contains(e.FundId))
+            .GroupBy(e => e.FundId).Select(g => new { g.Key, Sum = g.Sum(e => e.Amount) }).ToDictionaryAsync(x => x.Key, x => x.Sum, ct);
+        Dictionary<Guid, decimal> waiting = await db.FinancialTransactions.AsNoTracking()
+            .Where(t => ids.Contains(t.FundId) && t.SourceSponsorshipDocumentId != null
+                && (t.Status == TransactionStatus.Draft || t.Status == TransactionStatus.PendingApproval))
+            .GroupBy(t => t.FundId)
+            .Select(g => new { g.Key, Sum = g.Sum(t => t.Type == TransactionType.Income ? t.Amount : -t.Amount) })
+            .ToDictionaryAsync(x => x.Key, x => x.Sum, ct);
+        return ids.ToDictionary(id => id, id => posted.GetValueOrDefault(id) + waiting.GetValueOrDefault(id));
+    }
+
     public async Task<IReadOnlyDictionary<Guid, SponsorshipDocumentState>> GetDocumentStatesAsync(
         IReadOnlyCollection<Guid> sourceIds, CancellationToken ct)
     {

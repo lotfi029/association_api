@@ -1,6 +1,7 @@
 ﻿using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
+using Finance.Application.Features.Transactions;
 using Finance.Contracts;
 using Finance.Contracts.Accounts;
 using Finance.Domain.Accounts;
@@ -46,6 +47,7 @@ internal sealed class CreateAccountHandler(
         if (command.FundId is not null || command.OpeningBalance > 0)
         {
             Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, openingFund, ct);
+            scope = scope.IsFailure ? scope : await PocketRules.CheckOpeningAsync(db, fundContext, openingFund, ct);
             if (scope.IsFailure)
             {
                 return Result.Failure<Guid>(scope.Error);

@@ -32,6 +32,11 @@ internal sealed class UpdateFundHandler(FinanceDbContext db, IFundContext fundCo
             return Result.Failure(FinanceErrors.FundNotFound);
         }
 
+        if (fund.IsPocket)
+        {
+            return Result.Failure(FinanceErrors.PocketSettings);
+        }
+
         Result updateResult = fund.Update(command.NameAr.Trim(), command.Notes);
         if (updateResult.IsFailure)
         {
@@ -47,7 +52,8 @@ internal sealed class UpdateFundHandler(FinanceDbContext db, IFundContext fundCo
 /// <c>Finance.SystemFund</c>); any other stops only at zero (409 <c>Finance.FundNotEmpty</c>): the sum of its own movements, bank
 /// and cash together (<see cref="FundBalances"/>). With documents waiting on it (<see cref="FundWaiting"/>) it stops once the
 /// caller confirms (409 <c>Finance.FundHasWaiting</c> with how many): they stay Drafts and post after it runs again.
-/// The accounts stay as they are; a stopped fund refuses every posting from it.</summary>
+/// The accounts stay as they are; a stopped fund refuses every posting from it. A program's pocket stops with its program
+/// (409 <c>Finance.PocketSettings</c>), and the fund that holds the pockets not before them (409 <c>Finance.FundHasPockets</c>).</summary>
 internal sealed class SetFundActiveHandler(FinanceDbContext db, IFundContext fundContext) : ICommandHandler<SetFundActiveCommand>
 {
     public async Task<Result> HandleAsync(SetFundActiveCommand command, CancellationToken ct = default)
@@ -63,6 +69,11 @@ internal sealed class SetFundActiveHandler(FinanceDbContext db, IFundContext fun
         if (fund is null)
         {
             return Result.Failure(FinanceErrors.FundNotFound);
+        }
+
+        if (fund.IsPocket)
+        {
+            return Result.Failure(FinanceErrors.PocketSettings);
         }
 
         if (command.IsActive)
@@ -81,6 +92,11 @@ internal sealed class SetFundActiveHandler(FinanceDbContext db, IFundContext fun
             if (fund.NeverStops)
             {
                 return Result.Failure(FinanceErrors.SystemFund);
+            }
+
+            if (await db.Funds.ApplyFundScope(fundContext).AnyAsync(f => f.ParentFundId == fund.Id && f.IsActive, ct))
+            {
+                return Result.Failure(FinanceErrors.FundHasPockets);
             }
 
             Dictionary<Guid, decimal> balance = await FundBalances.TotalsAsync(

@@ -160,6 +160,9 @@ internal sealed class FinanceReportEndpoints : IEndpoint
 /// <see cref="CsvFormat"/> (BS-A6: <c>dd/MM/yyyy</c> dates, local <c>dd/MM/yyyy HH:mm</c>, «نعم»/«لا»).</summary>
 internal static class FinanceReportCsv
 {
+    /// <summary>A pocket's money is already in its fund's row, so its own row says that it is a part of it.</summary>
+    public static string FundName(string nameAr, Guid? parentFundId) => parentFundId is null ? nameAr : $"منه جيب: {nameAr}";
+
     public static string Summary(SummaryReport r)
     {
         var sb = new StringBuilder();
@@ -168,7 +171,7 @@ internal static class FinanceReportCsv
         Row("الصندوق", "أول الفترة", "دخل", "مصروف", "الصافي", "تحويلات وقروض وفروق", "آخر الفترة");
         foreach (SummaryFund f in r.Funds)
         {
-            Row(f.FundNameAr, f.Opening, f.Income, f.Expense, f.Net, f.Other, f.Closing);
+            Row(FundName(f.FundNameAr, f.ParentFundId), f.Opening, f.Income, f.Expense, f.Net, f.Other, f.Closing);
         }
 
         Row("الإجمالي", r.Total.Opening, r.Total.Income, r.Total.Expense, r.Total.Net, r.Total.Other, r.Total.Closing);
@@ -254,10 +257,10 @@ internal static class FinanceReportCsv
         {
             foreach (AccountBalance a in f.Accounts)
             {
-                Row(f.FundNameAr, a.Number, a.NameAr, FinanceEnumLabels.Ar<AccountType>(a.Type), a.IsActive, a.Balance);
+                Row(FundName(f.FundNameAr, f.ParentFundId), a.Number, a.NameAr, FinanceEnumLabels.Ar<AccountType>(a.Type), a.IsActive, a.Balance);
             }
 
-            Row(f.FundNameAr, "إجمالي", null, null, null, f.Total);
+            Row(FundName(f.FundNameAr, f.ParentFundId), "إجمالي", null, null, null, f.Total);
         }
 
         return sb.ToString();

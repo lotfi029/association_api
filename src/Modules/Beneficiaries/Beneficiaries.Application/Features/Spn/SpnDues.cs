@@ -1,6 +1,7 @@
 using Beneficiaries.Domain.Sponsorships;
 using Beneficiaries.Infrastructure;
 using BuildingBlocks;
+using Finance.Contracts.Parties;
 using Microsoft.EntityFrameworkCore;
 
 namespace Beneficiaries.Application.Features.Spn;
@@ -228,22 +229,29 @@ internal static class SpnFunds
         return (NamespaceTag << 48) | tail;
     }
 
-    /// <summary>Received = approved payments; Pending = payments waiting; Spent = executed / completed CASH orders. A cash line
-    /// confirmed «لم يُستلم» stays spent: the money left the fund when the order was executed, and what happened to it is a
-    /// matter for the delivery note, not a refund (the engine writes no money back).</summary>
-    public static async Task<Dictionary<Guid, (decimal Received, decimal Pending, decimal Spent)>> FiguresAsync(
-        BeneficiariesDbContext db, IReadOnlyCollection<Guid> fundIds, CancellationToken ct)
+    /// <summary>A cash line confirmed «لم يُستلم» stays spent: the money left the pocket, and what happened to it is a matter for the
+    /// delivery note, not a refund (the engine writes no money back).</summary>
+    public static async Task<Dictionary<Guid, SpnFundFigures>> FiguresAsync(
+        BeneficiariesDbContext db, IPartyBalanceReader partyBalances, IReadOnlyCollection<Guid> fundIds, CancellationToken ct)
     {
         Guid[] ids = [.. fundIds.Distinct()];
-        var payments = await db.SponsorPayments.AsNoTracking()
-            .Where(p => ids.Contains(p.FundId) && (p.Status == SponsorPaymentStatus.Approved || p.Status == SponsorPaymentStatus.Pending))
+        IQueryable<SponsorPayment> ofFunds = db.SponsorPayments.AsNoTracking().Where(p => ids.Contains(p.FundId));
+        Guid[] undone = await SpnFinanceStates.UndonePaymentsAsync(partyBalances, ofFunds, ct);
+        var payments = await ofFunds
+            .Where(p => !undone.Contains(p.Id) && (p.Status == SponsorPaymentStatus.Approved || p.Status == SponsorPaymentStatus.Pending))
             .GroupBy(p => new { p.FundId, p.Status }).Select(g => new { g.Key.FundId, g.Key.Status, Sum = g.Sum(p => p.Amount) }).ToListAsync(ct);
         var orders = await db.DisbursementOrders.AsNoTracking()
             .Where(o => ids.Contains(o.FundId) && o.Kind == OrderKind.Cash && (o.Status == OrderStatus.Executed || o.Status == OrderStatus.Completed))
-            .GroupBy(o => o.FundId).Select(g => new { FundId = g.Key, Sum = g.Sum(o => o.Total) }).ToListAsync(ct);
-        return ids.ToDictionary(id => id, id => (
+            .Select(o => new { o.Id, o.FundId, o.Total }).ToListAsync(ct);
+        IReadOnlyDictionary<Guid, SponsorshipDocumentState> states = await SpnFinanceStates.ReadAsync(partyBalances, orders.Select(o => o.Id), ct);
+        return ids.ToDictionary(id => id, id => new SpnFundFigures(
             payments.Where(p => p.FundId == id && p.Status == SponsorPaymentStatus.Approved).Sum(p => p.Sum),
             payments.Where(p => p.FundId == id && p.Status == SponsorPaymentStatus.Pending).Sum(p => p.Sum),
-            orders.Where(o => o.FundId == id).Sum(o => o.Sum)));
+            orders.Where(o => o.FundId == id && SpnFinanceStates.IsPaid(states, o.Id)).Sum(o => o.Total),
+            orders.Where(o => o.FundId == id && SpnFinanceStates.IsWaiting(states, o.Id)).Sum(o => o.Total)));
     }
 }
+
+/// <summary>Received = confirmed payments whose document wasn't undone in Finance; Pending = payments not confirmed; Spent = cash orders whose money is posted in Finance;
+/// Waiting = cash orders executed and not posted yet.</summary>
+internal readonly record struct SpnFundFigures(decimal Received, decimal Pending, decimal Spent, decimal Waiting);

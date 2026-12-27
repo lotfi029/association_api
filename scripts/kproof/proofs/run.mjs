@@ -83,6 +83,7 @@ import cfd1 from './cfd1.mjs';
 import mcb1 from './mcb1.mjs';
 import sfd1 from './sfd1.mjs';
 import mfd1 from './mfd1.mjs';
+import pkt1 from './pkt1.mjs';
 import { refreshTokens } from './rvlib.mjs';
 
 // KV2-K0 (E5): runners whose PURPOSE is a kitchen feature KV2 removes. They called the old production-plan / production-order
@@ -116,7 +117,7 @@ export const RETIRED = {
   kxf6: 'extras follow-ups on orders: /api/kitchen/extras/*',
 };
 
-const RUNNERS = { fin1, fin2, fin3, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin15, wa, csv1, rv1, rv2, rv3, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5, spn6, spn7, pty, rap, lwo1, lpd1, frd, nwf, op71, op80, op120, op122, rr, pfd1, acw1, fbl1, fdp1, sum1, fck1, src1, reg1, rvp1, cat1, fmo1, dft1, cfd1, mcb1, sfd1, ffl1, mfd1 };
+const RUNNERS = { fin1, fin2, fin3, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin15, wa, csv1, rv1, rv2, rv3, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5, spn6, spn7, pty, rap, lwo1, lpd1, frd, nwf, op71, op80, op120, op122, rr, pfd1, acw1, fbl1, fdp1, sum1, fck1, src1, reg1, rvp1, cat1, fmo1, dft1, cfd1, mcb1, sfd1, ffl1, mfd1, pkt1 };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (RETIRED[n]) throw new Error(`runner ${n} is retired (KV2): ${RETIRED[n]}`);

@@ -34,13 +34,13 @@ internal static class LinkedTransfers
 #pragma warning restore AMS0002
 
 #pragma warning disable AMS0002 // writes the general fund's transfer: FundCover decided that the caller may use that fund
-    /// <summary>Brings <paramref name="decision"/>'s rest from the general fund to <paramref name="payment"/>'s.</summary>
+    /// <summary>Brings <paramref name="decision"/>'s rest from the general fund, on <paramref name="payment"/>'s account.</summary>
     public static async Task<Result<LinkedTransfer?>> TakeRestAsync(
         FinanceDbContext db, FinancialTransaction payment, FundDecision decision, Guid caller, DateTime nowUtc, CancellationToken ct)
     {
         string number = await DocumentNumbering.NextAsync(db, "ftr", "FTR", ct);
         Result<FinancialTransaction> made = FinancialTransaction.NewFundTransfer(
-            number, payment.Date, decision.Rest, payment.AccountId, decision.General!.Id, decision.General.Kind, payment.FundId,
+            number, payment.Date, decision.Rest, payment.AccountId, decision.General!.Id, decision.General.Kind, decision.ToFundId,
             payment.Number, $"الباقي على {payment.Number}", caller, payment.Source).AddTo(db.FinancialTransactions);
         return made.IsFailure
             ? made.Error

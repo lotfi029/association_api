@@ -4,6 +4,7 @@ using BuildingBlocks.Persistence;
 using Finance.Application.Features.Transactions;
 using Finance.Contracts;
 using Finance.Contracts.Reconciliations;
+using Finance.Contracts.Transactions;
 using Finance.Domain.Categories;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
@@ -136,7 +137,7 @@ internal sealed class SubmitReconciliationHandler(FinanceDbContext db, IFundCont
             db.FinancialTransactions.Add(adjustment);
 
             Result<FinancialTransaction> approved = await TransactionApproval.ApproveAsync(
-                db, fundContext, adjustment.Id, approver, nowUtc, ct, ownedDocument: adjustment);
+                db, fundContext, adjustment.Id, approver, nowUtc, ct, ownedDocument: adjustment, consent: new FundConsentBudget(command.Consent));
             if (approved.IsFailure)
             {
                 return Result.Failure<ReconciliationApproved>(approved.Error);

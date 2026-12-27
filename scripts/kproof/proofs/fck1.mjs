@@ -1,7 +1,8 @@
 // FCK1 (association_docs#138): before a module sends money to Finance, its own window shows what the fund has, what already waits
 // to leave it and what is missing. A warning only: nothing is refused. Four records, each on its own route + /fund-check: a store
 // purchase order, a kitchen purchase order (the same route), a family's money need, a sponsorship's cash order. Proofs:
-//   0  setup: fund A with 1000, fund B; of each record one that fits and one that is large, all paid by fund A
+//   0  setup: fund A with 1000, fund B; of each record one that fits and one that is large, all paid by fund A, but the sponsorship's:
+//      its orders are paid by its own pocket (association_docs#221), which has 400
 //   1  nothing waits: balance 1000, waiting 0, the exact missing amount of each record
 //   2  waiting = the Draft expenses and the transfers to another fund; not an income, not a transfer inside the fund
 //   3  no route takes an amount, a fund or a source from the request: the answer stays the saved record's
@@ -18,15 +19,15 @@
 //   13 (4 and 5) the sponsorship's window and report: the fund's own balance beside what is left of the collected, null as above
 // Not proved here: a goods order of a sponsorship and a record without a fund (both 204).
 //
-// The sponsor's first payment is posted in fund A (400 of its 1000); the second stays a Draft income on purpose: the engine then lets
-// the large order be prepared, and Finance has an income still waiting, which is not money that leaves the fund.
+// The sponsor's first payment is posted in the pocket (400); the second stays a Draft income on purpose: Finance then has an income
+// still waiting, which is not money that leaves the fund.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { psqlSpawn } from '../../lib/psql.mjs';
 import { api, DB, eq, fail, log, REPO, sql1, suite, today, userToken, waitFor } from './lib.mjs';
 import {
   assertBalanced, categoryId, createAccount, expectError, expense, financeFixture, grantPermission, income, postSpnPayment, reverse, setFundAccess,
-  sqlScript, submit, fundOf, fundTransfer, serveModule,
+  pocketOf, sqlScript, submit, fundOf, fundTransfer, serveModule,
 } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
 
@@ -63,7 +64,7 @@ export default async function fck1(f) {
     const got = [r.amount, r.balance, r.waiting, r.missing, r.enough].join(' ');
     log(`  ${name}: ${got}`);
     eq(got, expected, `${name}: amount balance waiting missing enough`);
-    eq(`${r.fundId} ${r.fundNameAr} ${r.isActive}`, `${ctx.A} ${ctx.nameA} true`, `${name}: the fund`);
+    eq(`${r.fundId} ${r.fundNameAr} ${r.isActive}`, name.startsWith('spn') ? `${ctx.P} ${ctx.nameP} true` : `${ctx.A} ${ctx.nameA} true`, `${name}: the fund`);
   };
   /** No figure of the fund: the three are null, and the only number the answer may hold is the record's own amount. */
   const hidden = async (name, token, { enough, amount }) => {
@@ -104,7 +105,7 @@ export default async function fck1(f) {
     ctx.nameA = `KPROOF-صندوق FCK1 A ${tag}`;
     await serve('Needs');
     const account = (name, fundId, opening = 0) => createAccount(fm, { nameAr: `KPROOF-FCK1 ${name} ${tag}`, fundId, opening });
-    ctx.cash = await account('خزينة أ', ctx.A, 600);
+    ctx.cash = await account('خزينة أ', ctx.A, 1000);
     ctx.cash2 = await account('خزينة أ الثانية', ctx.A);
     ctx.cashB = await account('خزينة ب', ctx.B);
 
@@ -119,14 +120,16 @@ export default async function fck1(f) {
     const kitchen = await warehouse('مطبخ');
     await api('POST', '/api/kitchen/warehouses', admin, { warehouseId: kitchen, makeDefault: false });
 
-    // A sponsorship paid by fund A: 400 a month, three months due; the sponsor paid 400 (posted) and 800 (a Draft income).
+    // A sponsorship with its own pocket: 400 a month, three months due; the sponsor paid 400 (posted) and 800 (a Draft income).
     const start = sql1(`select ((now() at time zone 'Africa/Cairo')::date - interval '2 month')::date`);
     const monthly = sql1(`select "Id" from spn."DurationTypes" where "Unit" = 3 and "Every" = 1 and "IsActive" limit 1`) || fail('no monthly duration type');
     const sp = (await api('POST', '/api/spn/sponsorships', admin, {
       type: 'Direct',
-      sponsorship: { nameAr: `KPROOF-كفالة FCK1 ${tag}`, fundId: ctx.A, createFund: false, targetFamilies: null, startDate: start, endDate: null, notes: null },
+      sponsorship: { nameAr: `KPROOF-كفالة FCK1 ${tag}`, targetFamilies: null, startDate: start, endDate: null, notes: null },
       sponsor: { supplierId: f.ids.donor, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
     }, [201])).id;
+    ctx.P = await pocketOf(sp);
+    ctx.nameP = `KPROOF-كفالة FCK1 ${tag}`;
     const spnNeed = (await api('POST', `/api/spn/families/${f.ids.beneficiary}/needs`, admin, {
       need: { beneficiaryId: null, titleAr: `KPROOF مصروف FCK1 ${tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly, dueDate: start,
         endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null },
@@ -169,13 +172,13 @@ export default async function fck1(f) {
     await figures('kitchenLarge', '900 1000 0 0 true');
     await figures('need', '200 1000 0 0 true');
     await figures('needLarge', '1200 1000 0 200 false');
-    await figures('spn', '400 1000 0 0 true');
-    await figures('spnLarge', '800 1000 0 0 true');
+    await figures('spn', '400 400 0 0 true');
+    await figures('spnLarge', '800 400 0 400 false');
   });
 
   const WAITING = {
     store: '500 1000 350 0 true', storeLarge: '1500 1000 350 850 false', kitchen: '300 1000 350 0 true', kitchenLarge: '900 1000 350 250 false',
-    need: '200 1000 350 0 true', needLarge: '1200 1000 350 550 false', spn: '400 1000 350 0 true', spnLarge: '800 1000 350 150 false',
+    need: '200 1000 350 0 true', needLarge: '1200 1000 350 550 false', spn: '400 400 0 0 true', spnLarge: '800 400 0 400 false',
   };
   await s.proof(2, 'A Draft expense of 300 and a transfer of 50 to fund B wait: 350; an income and a transfer inside the fund are not counted', async () => {
     await expense(fm, { accountId: ctx.cash, amount: 300 });
@@ -212,14 +215,14 @@ export default async function fck1(f) {
     ctx.officer = await person('fck1sponsor', ['SponsorshipOfficer'], []);
     await hidden('spn', ctx.officer.token, { enough: true, amount: 400 });
     await hidden('spnLarge', ctx.officer.token, { enough: false, amount: 800 });
-    // Collected 1200 (400 of it posted), nothing spent; the fund itself holds 1000.
+    // Collected 1200 (400 of it posted), nothing spent; the pocket itself holds the 400.
     ctx.sponsorship = (await api('GET', ctx.path.spn, admin)).order.sponsorshipId;
     ctx.fundOf = async (token) => {
       const m = (await api('GET', `/api/spn/sponsorships/${ctx.sponsorship}/money`, token)).fund;
       const r = await api('GET', `/api/spn/reports/sponsorships/${ctx.sponsorship}`, token);
       return `${m.balance} ${m.realBalance} / ${r.fundBalance} ${r.realBalance}`;
     };
-    eq(await ctx.fundOf(admin), '1200 1000 / 1200 1000', 'the sponsorship, every permission');
+    eq(await ctx.fundOf(admin), '1200 400 / 1200 400', 'the sponsorship, every permission');
     eq(await ctx.fundOf(ctx.officer.token), '1200 null / 1200 null', 'the sponsorship officer: null, never 0');
   });
 
@@ -248,7 +251,8 @@ export default async function fck1(f) {
 
     // The fund access is read on each request, so the same sign-in has it at once.
     await setFundAccess(admin, ctx.A, ctx.limited.id, true);
-    for (const [name, expected] of Object.entries(WAITING)) await figures(name, expected, ctx.limited.token);
+    for (const [name, expected] of Object.entries(WAITING).filter(([n]) => !n.startsWith('spn'))) await figures(name, expected, ctx.limited.token);
+    await hidden('spn', ctx.limited.token, { enough: true, amount: 400 });
     eq(await money('storeLarge', ctx.limited.token), `${ctx.nameA} 1000 350 true`, 'the order\'s money with fund A');
     await setFundAccess(admin, ctx.A, ctx.limited.id, false);
   });
@@ -291,16 +295,16 @@ export default async function fck1(f) {
   });
 
   await s.proof(7, 'An executed order\'s Draft expense of 400: the order leaves it out, every other record counts it; posted, there is nothing to check', async () => {
-    await api('POST', `${ctx.path.spn}/execute`, ctx.officer.token, { choice: 'Own', reason: null, accountId: null }, [204]);
+    await api('POST', `${ctx.path.spn}/execute`, ctx.officer.token, { accountId: null, consent: null }, [204]);
     // Before the outbox delivers the expense and after: the order's own money is counted once, so the answer is the same.
-    await figures('spn', '400 700 350 50 false');
+    await figures('spn', '400 400 0 0 true');
     await waitFor(() => sql1(`select 1 from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${ctx.id.spn}' and "Status" = 1`), 'the order\'s Draft expense');
-    await figures('spn', '400 700 350 50 false');
-    await figures('spnLarge', '800 700 750 850 false');
-    await figures('store', '500 700 750 550 false');
+    await figures('spn', '400 400 0 0 true');
+    await figures('spnLarge', '800 400 400 800 false');
+    await figures('store', '500 700 350 150 false');
     await postSpnPayment(fm, ctx.id.spn, ctx.cash);
     await nothing(ctx.path.spn, 'an order whose expense is posted');
-    await figures('spnLarge', '800 300 350 850 false');
+    await figures('spnLarge', '800 0 0 800 false');
   });
 
   await s.proof(8, 'A store order of 50 with 20 received: 30 remain (300); the received part waits as an expense of 200 and is counted once', async () => {
@@ -308,8 +312,8 @@ export default async function fck1(f) {
     await serve('Inventory');
     await f.receipt(ctx.store, [[ctx.item, 20, 10]], { purchaseOrderId: ctx.id.store });
     await waitFor(() => sql1(`select 1 from fin."FinancialTransactions" where "SourcePurchaseOrderId" = '${ctx.id.store}' and "Status" = 1`), 'the receipt\'s Draft expense');
-    await figures('store', '300 300 550 550 false');
-    await figures('kitchen', '300 300 550 550 false');
+    await figures('store', '300 700 550 150 false');
+    await figures('kitchen', '300 700 550 150 false');
   });
 
   await s.proof(9, '404 for what the caller can\'t reach, as the record\'s own read; 403 without its permission', async () => {

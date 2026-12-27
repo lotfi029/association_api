@@ -94,7 +94,8 @@ public sealed record GetFamilyReceivedReportQuery(DateOnly? From, DateOnly? To, 
 
 public sealed record FamilyReceivedReport(DateOnly From, DateOnly To, Guid? FamilyId, IReadOnlyList<FamilyReceivedLine> Lines, decimal Total);
 
-/// <summary>One family × sponsorship × payer. <see cref="PayerType"/> Sponsor / Association / Mixed.</summary>
+/// <summary>One family × sponsorship × payer. <see cref="PayerType"/> Program / Sponsor / Association / Mixed. The money of a program is all its
+/// sponsors', so a program pays, never one of them; <see cref="SponsorshipNumber"/> is then its pocket's code.</summary>
 public sealed record FamilyReceivedLine(
     Guid FamilyId, string FamilyNumber, string FamilyNameAr, Guid? SponsorshipId, string? SponsorshipNumber, string PayerType,
     string PayerNameAr, decimal Amount);

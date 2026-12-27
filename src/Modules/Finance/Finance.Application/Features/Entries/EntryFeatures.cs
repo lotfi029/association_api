@@ -479,11 +479,12 @@ internal sealed class GetEntriesHandler(FinanceDbContext db, IFundContext fundCo
     {
         EntryTemplate? template = query.Template is not null && EnumInput.TryParseDefined(query.Template, out EntryTemplate t) ? t : null;
         EntryStatus? status = query.Status is not null && EnumInput.TryParseDefined(query.Status, out EntryStatus s) ? s : null;
+        Guid[]? funds = await FundPockets.WithAsync(db, query.FundId, ct);
         IQueryable<SimpleEntry> entries = db.SimpleEntries.AsNoTracking().ApplyFundScope(fundContext)
             .WhereCreatedByMe(query.CreatedByMe, currentUser, e => e.CreatedBy)
             .Where(e => template == null || e.Template == template)
             .Where(e => status == null || e.Status == status)
-            .Where(e => query.FundId == null || e.FundId == query.FundId)
+            .Where(e => funds == null || funds.Contains(e.FundId))
             .Where(e => query.From == null || e.Date >= query.From)
             .Where(e => query.To == null || e.Date <= query.To);
         if (query.Open == true)
@@ -520,9 +521,10 @@ internal sealed class GetOpenAmountsHandler(FinanceDbContext db, IFundContext fu
     public async Task<Result<IReadOnlyList<OpenAmountItem>>> HandleAsync(GetOpenAmountsQuery query, CancellationToken ct = default)
     {
         bool weOwe = query.Side == "weOwe";
+        Guid[]? funds = await FundPockets.WithAsync(db, query.FundId, ct);
         List<SimpleEntry> rows = await db.SimpleEntries.AsNoTracking().ApplyFundScope(fundContext)
             .Where(weOwe ? OpenEntries.WeOwe : OpenEntries.OwedToUs)
-            .Where(e => query.FundId == null || e.FundId == query.FundId)
+            .Where(e => funds == null || funds.Contains(e.FundId))
             .OrderBy(e => e.Date).ThenBy(e => e.Number)
             .ToListAsync(ct);
         IReadOnlyList<EntryItem> items = await EntryReads.MapAsync(db, suppliers, rows, ct);

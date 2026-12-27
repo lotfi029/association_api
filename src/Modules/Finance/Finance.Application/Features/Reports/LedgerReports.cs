@@ -49,31 +49,41 @@ internal static class LedgerMath
         return [.. rows.Select(x => new AccountMovement(x.Id, x.Number, x.NameAr, x.Type.ToString(), null, x.Opening, x.In, -x.Out, x.Closing, x.Rows))];
     }
 
-    /// <summary><see cref="MovementsAsync"/> of ONE fund: per account, that fund's part of it - so the lines add up to the
+    /// <summary><see cref="MovementsAsync"/> of ONE fund with the pockets inside it: per account, that fund's part of it - so the lines add up to the
     /// fund's figures - over the accounts it has a movement on (<see cref="FundBalances.AccountsOf"/>). Each line's
     /// <c>FundId</c> is the fund asked for. A fund outside the caller's scope gives no line.</summary>
     public static async Task<List<AccountMovement>> FundMovementsAsync(
         FinanceDbContext db, IFundContext fundContext, Guid fundId, AccountType? type, DateOnly from, DateOnly to, CancellationToken ct)
     {
-        IQueryable<MoneyLedgerEntry> ledger = db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext).Where(e => e.FundId == fundId);
+        Guid[] own = await FundPockets.WithAsync(db, fundId, ct);
+        IQueryable<MoneyLedgerEntry> ledger = db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext).Where(e => own.Contains(e.FundId));
         List<AccountMovement> rows = await MovementsAsync(
             ledger, FundBalances.AccountsOf(db, ledger).Where(a => type == null || a.Type == type), from, to, ct);
         return [.. rows.Select(r => r with { FundId = fundId })];
     }
 
-    /// <summary>Every fund of <paramref name="parts"/> with its balance: cash, bank and its part of each account. A fund
-    /// without a movement is not listed.</summary>
-    public static async Task<List<FundBalance>> ByFundAsync(FinanceDbContext db, IReadOnlyList<FundAccountPart> parts, CancellationToken ct)
+    /// <summary>The funds with those ids, and the fund a pocket among them is inside - except in a report on one pocket.</summary>
+    public static IQueryable<Fund> FundsOf(FinanceDbContext db, Guid[] fundIds, Guid? asked) =>
+        db.Funds.AsNoTracking().Where(f => fundIds.Contains(f.Id)
+            || (asked == null || asked == f.Id) && db.Funds.Any(p => p.ParentFundId == f.Id && fundIds.Contains(p.Id)));
+
+    /// <summary>Every fund of <paramref name="parts"/> with its balance: cash, bank and its part of each account (<see cref="FundTree"/>). A
+    /// fund without a movement is not listed. <paramref name="asked"/>: the one fund the report is on.</summary>
+    public static async Task<List<FundBalance>> ByFundAsync(
+        FinanceDbContext db, IReadOnlyList<FundAccountPart> parts, Guid? asked, CancellationToken ct)
     {
         Guid[] fundIds = [.. parts.Select(p => p.FundId).Distinct()];
-        List<Fund> funds = await db.Funds.AsNoTracking().Where(f => fundIds.Contains(f.Id)).OrderBy(f => f.Kind).ThenBy(f => f.Code).ToListAsync(ct);
+        List<FundLine> funds = await FundTree.ListAsync(FundsOf(db, fundIds, asked).OrderBy(f => f.Kind).ThenBy(f => f.Code), ct);
         return [.. funds.Select(f =>
         {
-            var own = parts.Where(p => p.FundId == f.Id).ToList();
+            // GroupBy keeps the order (account type, then number).
+            var own = parts.Where(p => f.With.Contains(p.FundId)).GroupBy(p => p.Account.Id)
+                .Select(g => (g.First().Account, Amount: g.Sum(p => p.Amount))).OrderBy(p => p.Account.Type).ThenBy(p => p.Account.Number, StringComparer.Ordinal).ToList();
             decimal cash = own.Where(p => p.Account.Type == AccountType.Cash).Sum(p => p.Amount);
             decimal bank = own.Where(p => p.Account.Type == AccountType.Bank).Sum(p => p.Amount);
             return new FundBalance(f.Id, f.NameAr, f.Kind.ToString(), cash, bank, cash + bank,
-                [.. own.Select(p => new AccountBalance(p.Account.Id, p.Account.Number, p.Account.NameAr, p.Account.Type.ToString(), p.Account.IsActive, p.Amount))]);
+                [.. own.Select(p => new AccountBalance(p.Account.Id, p.Account.Number, p.Account.NameAr, p.Account.Type.ToString(), p.Account.IsActive, p.Amount))],
+                f.ParentId);
         })];
     }
 
@@ -105,9 +115,10 @@ internal sealed class GetFundStatementHandler(FinanceDbContext db, IFundContext 
 
         List<AccountMovement> accounts = await LedgerMath.FundMovementsAsync(db, fundContext, fund.Id, null, query.From, query.To, ct);
 
+        Guid[] own = await FundPockets.WithAsync(db, fund.Id, ct);
         var groups = await (
                 from e in db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext)
-                where e.FundId == fund.Id && e.Date >= query.From && e.Date <= query.To
+                where own.Contains(e.FundId) && e.Date >= query.From && e.Date <= query.To
                 join t in db.FinancialTransactions on e.TransactionId equals t.Id into tt
                 from t in tt.DefaultIfEmpty()
                 group e by new { e.EntryType, e.CategoryId, InterFund = t != null && t.IsInterFund } into g
@@ -268,12 +279,13 @@ internal sealed class GetBalancesHandler(FinanceDbContext db, IFundContext fundC
     public async Task<Result<BalancesReport>> HandleAsync(GetBalancesQuery query, CancellationToken ct = default)
     {
         DateOnly asOf = query.AsOf ?? OrganizationCalendar.Today(timeProvider);
+        Guid[]? funds = await FundPockets.WithAsync(db, query.FundId, ct);
         List<FundAccountPart> parts = await FundBalances.PartsAsync(
             db,
-            db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext).Where(e => e.Date <= asOf && (query.FundId == null || e.FundId == query.FundId)), ct);
-        List<FundBalance> byFund = await LedgerMath.ByFundAsync(db, parts, ct);
-        decimal cashTotal = byFund.Sum(f => f.Cash);
-        decimal bankTotal = byFund.Sum(f => f.Bank);
+            db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext).Where(e => e.Date <= asOf && (funds == null || funds.Contains(e.FundId))), ct);
+        List<FundBalance> byFund = await LedgerMath.ByFundAsync(db, parts, query.FundId, ct);
+        decimal cashTotal = byFund.Where(f => f.ParentFundId is null).Sum(f => f.Cash);
+        decimal bankTotal = byFund.Where(f => f.ParentFundId is null).Sum(f => f.Bank);
         return Result.Success(new BalancesReport(asOf, cashTotal, bankTotal, cashTotal + bankTotal, byFund));
     }
 }
@@ -328,10 +340,11 @@ internal sealed class GetIncomeExpenseHandler(FinanceDbContext db, IFundContext 
 {
     public async Task<Result<IncomeExpenseReport>> HandleAsync(GetIncomeExpenseQuery query, CancellationToken ct = default)
     {
+        Guid[]? asked = await FundPockets.WithAsync(db, query.FundId, ct);
         var groups = await (
                 from e in db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext)
                 where e.Date >= query.From && e.Date <= query.To
-                    && (query.FundId == null || e.FundId == query.FundId)
+                    && (asked == null || asked.Contains(e.FundId))
                     && (query.AccountId == null || e.AccountId == query.AccountId)
                     && (query.CategoryId == null || e.CategoryId == query.CategoryId)
                 join t in db.FinancialTransactions on e.TransactionId equals t.Id
@@ -346,7 +359,7 @@ internal sealed class GetIncomeExpenseHandler(FinanceDbContext db, IFundContext 
         Dictionary<Guid, string> categories = await LedgerMath.CategoryNamesAsync(db, ct);
         Guid[] fundIds = [.. groups.Select(g => g.FundId).Distinct()];
         Guid[] accountIds = [.. groups.Select(g => g.AccountId).Distinct()];
-        Dictionary<Guid, string> fundNames = await db.Funds.AsNoTracking().Where(f => fundIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.NameAr, ct);
+        List<FundLine> funds = await FundTree.ListAsync(LedgerMath.FundsOf(db, fundIds, query.FundId).OrderBy(f => f.NameAr).ThenBy(f => f.Id), ct);
         Dictionary<Guid, string> accountNames = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
             .Where(a => accountIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.NameAr, ct);
 
@@ -371,15 +384,22 @@ internal sealed class GetIncomeExpenseHandler(FinanceDbContext db, IFundContext 
                 g.Where(x => x.Reversal).Sum(x => g.Key.Income ? -x.Sum : x.Sum)))
             .OrderBy(r => r.Month).ThenBy(r => r.Direction).ThenBy(r => r.CategoryNameAr)];
 
-        IReadOnlyList<IncomeExpenseGroup> By(Func<Guid, string> name, bool fund) => [.. classified
-            .Where(x => !x.Reversal)
-            .GroupBy(x => fund ? x.FundId : x.AccountId)
-            .Select(g => new IncomeExpenseGroup(g.Key, name(g.Key), g.Where(x => x.Income).Sum(x => x.Sum), -g.Where(x => !x.Income).Sum(x => x.Sum)))
+        IncomeExpenseGroup Group(Guid id, string nameAr, Guid? parentId, Func<Guid, Guid, bool> isIn)
+        {
+            var own = classified.Where(x => !x.Reversal && isIn(x.FundId, x.AccountId)).ToList();
+            return new IncomeExpenseGroup(id, nameAr, own.Where(x => x.Income).Sum(x => x.Sum), -own.Where(x => !x.Income).Sum(x => x.Sum), parentId);
+        }
+
+        HashSet<Guid> grossFunds = [.. classified.Where(x => !x.Reversal).Select(x => x.FundId)];
+        IReadOnlyList<IncomeExpenseGroup> byFund = [.. funds.Where(f => f.With.Any(grossFunds.Contains))
+            .Select(f => Group(f.Id, f.NameAr, f.ParentId, (fund, _) => f.With.Contains(fund)))];
+        IReadOnlyList<IncomeExpenseGroup> byAccount = [.. classified.Where(x => !x.Reversal).Select(x => x.AccountId).Distinct()
+            .Select(id => Group(id, accountNames.GetValueOrDefault(id, string.Empty), null, (_, account) => account == id))
             .OrderBy(x => x.NameAr)];
 
         return Result.Success(new IncomeExpenseReport(
             query.From, query.To, rows.Where(r => r.Direction == "Income").Sum(r => r.Amount), rows.Where(r => r.Direction == "Expense").Sum(r => r.Amount),
             rows.Where(r => r.Direction == "Income").Sum(r => r.Reversed), rows.Where(r => r.Direction == "Expense").Sum(r => r.Reversed),
-            rows, By(id => fundNames.GetValueOrDefault(id, string.Empty), true), By(id => accountNames.GetValueOrDefault(id, string.Empty), false)));
+            rows, byFund, byAccount));
     }
 }

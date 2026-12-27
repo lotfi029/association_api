@@ -538,6 +538,27 @@
   <data name="Finance.FundHasWaiting" xml:space="preserve">
     <value>Documents wait to post on this fund ({0}). They stay drafts until it runs again. Confirm to stop it, or move them to another fund first.</value>
   </data>
+  <data name="Finance.PocketSettings" xml:space="preserve">
+    <value>This is the pocket of a sponsorship program. It has no settings: it opens and closes with its program.</value>
+  </data>
+  <data name="Finance.FundHasPockets" xml:space="preserve">
+    <value>The fund holds the pockets of sponsorship programs. Close the programs first.</value>
+  </data>
+  <data name="Finance.PocketNeedsSponsor" xml:space="preserve">
+    <value>Name the sponsor: their payment goes into the program's pocket.</value>
+  </data>
+  <data name="Finance.PocketNotPermitted" xml:space="preserve">
+    <value>You do not have permission to take money out of a program's pocket.</value>
+  </data>
+  <data name="Finance.PocketReasonRequired" xml:space="preserve">
+    <value>Say why the money leaves the program's pocket.</value>
+  </data>
+  <data name="Finance.PocketHasWaiting" xml:space="preserve">
+    <value>The program has documents waiting to be posted ({0}). Post or cancel them first.</value>
+  </data>
+  <data name="Finance.PocketTargetRequired" xml:space="preserve">
+    <value>The program's pocket still holds money. Choose the fund it goes to and say why.</value>
+  </data>
   <data name="Finance.FundFixedLoan" xml:space="preserve">
     <value>A loan's document stays on the loan fund.</value>
   </data>
@@ -3076,6 +3097,12 @@
   <data name="Spn.OrderNotExecuted" xml:space="preserve">
     <value>Delivery is confirmed after the order is executed.</value>
   </data>
+  <data name="Spn.PaymentsWaiting" xml:space="preserve">
+    <value>The program has payments that are not finished. Confirm or cancel them first.</value>
+  </data>
+  <data name="Spn.OrderNotPosted" xml:space="preserve">
+    <value>This order is not paid yet. Delivery is confirmed after it is posted in the accounts.</value>
+  </data>
   <data name="Spn.OrderCannotCancel" xml:space="preserve">
     <value>An executed order cannot be cancelled.</value>
   </data>
@@ -3093,12 +3120,6 @@
   </data>
   <data name="Spn.DueTaken" xml:space="preserve">
     <value>A picked row is already on another order.</value>
-  </data>
-  <data name="Spn.LineHeld" xml:space="preserve">
-    <value>Some rows are held: their sponsor has not paid and the pool cannot cover them.</value>
-  </data>
-  <data name="Spn.FundInsufficient" xml:space="preserve">
-    <value>The fund balance does not cover the order total.</value>
   </data>
   <data name="Spn.LineNotFound" xml:space="preserve">
     <value>The order line was not found.</value>
@@ -3403,26 +3424,11 @@
   <data name="Party.PocketInsufficient" xml:space="preserve">
     <value>The pocket does not hold this much.</value>
   </data>
-  <data name="Party.AssociationInsufficient" xml:space="preserve">
-    <value>The association's money in this fund is not enough to pay the rest.</value>
-  </data>
   <data name="Party.MoveSamePocket" xml:space="preserve">
     <value>Choose two different pockets.</value>
   </data>
   <data name="Party.SponsorIsVendor" xml:space="preserve">
     <value>A vendor has no party account.</value>
-  </data>
-  <data name="Spn.ChargeReasonRequired" xml:space="preserve">
-    <value>A reason is required when the association pays the rest of the order.</value>
-  </data>
-  <data name="Spn.PocketsInsufficient" xml:space="preserve">
-    <value>The sponsors' money does not cover the order: {0} short ({1} available).</value>
-  </data>
-  <data name="Spn.ChargeChoiceInvalid" xml:space="preserve">
-    <value>The payment choice is not valid.</value>
-  </data>
-  <data name="Spn.ChargeAssociationNotPermitted" xml:space="preserve">
-    <value>You may not have the association pay the rest.</value>
   </data>
   <data name="Spn.PostNotPermitted" xml:space="preserve">
     <value>Posting the money document at once needs the post-transactions permission.</value>

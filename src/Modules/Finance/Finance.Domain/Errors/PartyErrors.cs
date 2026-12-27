@@ -20,9 +20,6 @@ internal static class PartyErrors
     public static readonly Error PocketInsufficient = Error.Conflict(
         "Party.PocketInsufficient", "The pocket does not hold this much.");
 
-    public static readonly Error AssociationInsufficient = Error.Conflict(
-        "Party.AssociationInsufficient", "The association's money in this fund is not enough to pay the rest.");
-
     public static readonly Error MoveSamePocket = Error.BadRequest("Party.MoveSamePocket", "Choose two different pockets.");
 
     public static readonly Error MoveOtherParty = Error.BadRequest(

@@ -49,7 +49,7 @@ internal sealed class GetTransactionsValidator : AbstractValidator<GetTransactio
 /// per row.
 /// </summary>
 /// PTY phase 5: <c>partyType</c> + <c>partyId</c> keep the documents that name that party - a posted party row, a planned
-/// line, a family payee or a sponsor source - filtered on the raw rows; each row carries its <c>party</c> (TransactionParties).
+/// line, a family payee, one of an order's families or a sponsor source - filtered on the raw rows; each row carries its <c>party</c> (TransactionParties).
 internal sealed class GetTransactionsHandler(
     FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory families, ICurrentUser currentUser) : IQueryHandler<GetTransactionsQuery, TransactionPage>
 {
@@ -59,12 +59,13 @@ internal sealed class GetTransactionsHandler(
         TransactionStatus? status = query.Status is not null && EnumInput.TryParseDefined(query.Status, out TransactionStatus s) ? s : null;
         TransactionSource? source = query.Source is not null && EnumInput.TryParseDefined(query.Source, out TransactionSource ms) ? ms : null;
 
+        Guid[]? funds = await FundPockets.WithAsync(db, query.FundId, ct);
         IQueryable<FinancialTransaction> q = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
             .WhereCreatedByMe(query.CreatedByMe, currentUser, x => x.CreatedBy)
             .Where(x => type == null || x.Type == type)
             .Where(x => status == null || x.Status == status)
             .Where(x => source == null || x.Source == source)
-            .Where(x => query.FundId == null || x.FundId == query.FundId || x.ToFundId == query.FundId)
+            .Where(x => funds == null || funds.Contains(x.FundId) || x.ToFundId != null && funds.Contains(x.ToFundId.Value))
             .Where(x => query.AccountId == null || x.AccountId == query.AccountId || x.FromAccountId == query.AccountId || x.ToAccountId == query.AccountId)
             .Where(x => query.CategoryId == null || x.CategoryId == query.CategoryId)
             .Where(x => query.SupplierId == null || x.PayeeSupplierId == query.SupplierId || x.SourceSupplierId == query.SupplierId)
@@ -85,7 +86,7 @@ internal sealed class GetTransactionsHandler(
             q = q.Where(x => db.PartyLedger.Any(e => e.TransactionId == x.Id
                         && db.PartyAccounts.Any(a => a.Id == e.PartyAccountId && a.PartyType == partyType && a.PartyId == partyId))
                 || db.TransactionPartyLines.Any(l => l.TransactionId == x.Id && l.PartyType == partyType && l.PartyId == partyId)
-                || partyType == PartyType.Family && x.PayeeFamilyId == partyId
+                || partyType == PartyType.Family && (x.PayeeFamilyId == partyId || db.TransactionFamilies.Any(f => f.TransactionId == x.Id && f.FamilyId == partyId))
                 || partyType == PartyType.Sponsor && x.SourceSupplierId == partyId);
         }
 
@@ -319,7 +320,8 @@ internal static class TransactionMap
 internal static class TransactionParties
 {
     /// <summary>The sponsor (preferred) or family each document names: its posted party rows, else its planned lines, else its
-    /// family payee or a sponsor-capable source. The association alone gives no party. The register's search
+    /// family payee or a sponsor-capable source. The association alone gives no party. An order for many families names one of them and
+    /// says there are more («وأسر أخرى»); the document's page lists them all. The register's search
     /// (<see cref="TransactionSearch"/>) follows the same choice: change both together.</summary>
     public static async Task<Dictionary<Guid, TransactionParty>> ForAsync(
         FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory families,
@@ -345,6 +347,7 @@ internal static class TransactionParties
             : [.. (await suppliers.GetAsync(sources, ct)).Where(s => s.Allows(SupplierFeatures.Sponsorship)).Select(s => s.Id)];
 
         Dictionary<Guid, (PartyType Type, Guid? Id)> chosen = [];
+        HashSet<Guid> manyFamilies = [];
         foreach (FinancialTransaction t in page)
         {
             var named = posted.Where(p => p.TransactionId == t.Id).Select(p => (p.PartyType, p.PartyId)).ToList();
@@ -366,11 +369,17 @@ internal static class TransactionParties
             if (named.Count > 0)
             {
                 chosen[t.Id] = named.OrderBy(n => n.PartyType == PartyType.Sponsor ? 0 : 1).ThenBy(n => n.PartyId).First();
+                if (chosen[t.Id].Type == PartyType.Family && named.Distinct().Count() > 1)
+                {
+                    manyFamilies.Add(t.Id);
+                }
             }
         }
 
         Dictionary<(PartyType Type, Guid? Id), string> names = await PartyNames.ResolveAsync(suppliers, families, chosen.Values, ct);
-        return chosen.ToDictionary(c => c.Key, c => new TransactionParty(c.Value.Type.ToString(), c.Value.Id, PartyNames.Of(names, c.Value.Type, c.Value.Id)));
+        return chosen.ToDictionary(c => c.Key, c => new TransactionParty(
+            c.Value.Type.ToString(), c.Value.Id,
+            PartyNames.Of(names, c.Value.Type, c.Value.Id) + (manyFamilies.Contains(c.Key) ? " وأسر أخرى" : string.Empty)));
     }
 
     /// <summary>One document's party lines: the posted rows when it has any, else its planned lines (a Draft).</summary>

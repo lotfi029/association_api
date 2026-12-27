@@ -10,7 +10,7 @@
 //   6  a sponsor of another sponsorship can't be paid here (404 Spn.MemberNotFound)
 import { pathToFileURL } from 'node:url';
 import { adminToken, api, eq, fail, familyBody, familyHead, ok, sql1, suite, userToken } from './lib.mjs';
-import { expectError } from './finlib.mjs';
+import { expectError, pocketOf } from './finlib.mjs';
 import { secondApprover } from './spn1.mjs';
 
 export default async function spn2(f) {
@@ -20,7 +20,6 @@ export default async function spn2(f) {
   const today = sql1(`select (now() at time zone 'Africa/Cairo')::date`);
   const tomorrow = sql1(`select (now() at time zone 'Africa/Cairo')::date + 1`);
   const start = sql1(`select ((now() at time zone 'Africa/Cairo')::date - interval '2 month')::date`);
-  const fundId = sql1(`select "Id" from fin."Funds" where "Kind" = 1`);
   const monthly = sql1(`select "Id" from spn."DurationTypes" where "Unit" = 3 and "Every" = 1 and "IsActive" limit 1`) || fail('no monthly duration type');
   const other = await userToken(admin, await secondApprover(admin, tag));
 
@@ -39,7 +38,7 @@ export default async function spn2(f) {
     const supplierId = await sponsor(label);
     const id = (await api('POST', '/api/spn/sponsorships', admin, {
       type: 'Direct',
-      sponsorship: { nameAr: `KPROOF-كفالة ${label} ${tag}`, fundId, createFund: false, targetFamilies: null, startDate: start, endDate: null, notes: null },
+      sponsorship: { nameAr: `KPROOF-كفالة ${label} ${tag}`, targetFamilies: null, startDate: start, endDate: null, notes: null },
       sponsor: { supplierId, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
     }, [201])).id;
     const needId = (await api('POST', `/api/spn/families/${familyId}/needs`, admin, {
@@ -56,7 +55,7 @@ export default async function spn2(f) {
   const pay = (sp, amount, paidOn = today, token = admin, codes = [201]) =>
     api('POST', `/api/spn/sponsorships/${sp.id}/payments`, token, { memberId: sp.memberId, amount, paidOn, reference: `KPROOF ${tag}`, notes: null }, codes);
   const money = (sp) => api('GET', `/api/spn/sponsorships/${sp.id}/money`, admin);
-  const fundMoney = () => api('GET', `/api/spn/funds/${fundId}/money`, admin);
+  const fundMoney = async () => api('GET', `/api/spn/funds/${await pocketOf(sp.id)}/money`, admin);
 
   let sp;
   try {

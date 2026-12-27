@@ -84,8 +84,8 @@ internal sealed class GetFamilyReceivedReportValidator : AbstractValidator<GetFa
 /// <summary>
 /// «ما صُرف للأسر»: per family, what it received in the period (default this month to today), from the read its page uses
 /// (<see cref="FamilyPaymentReader"/>), so both give the same total: posted documents dated in the period, without loans and
-/// without a reversed document, whenever it was reversed. Grouped by the sponsorship and the payer of each document: its
-/// non-family party lines (one sponsor, the association, or Mixed); a document with none is the association's.
+/// without a reversed document, whenever it was reversed. Grouped by the payer of each document: the program whose pocket
+/// paid, else its non-family party lines (one sponsor, the association, or Mixed); a document with neither is the association's.
 /// </summary>
 internal sealed class GetFamilyReceivedReportHandler(
     FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers, IFamilyDirectory families,
@@ -120,26 +120,36 @@ internal sealed class GetFamilyReceivedReportHandler(
         Dictionary<Guid, string> numbers = sponsorshipIds.Length == 0 ? []
             : (await sponsorships.GetAsync(sponsorshipIds, ct)).DistinctBy(r => r.SponsorshipId).ToDictionary(r => r.SponsorshipId, r => r.Number);
 
-        (Guid? Sponsorship, string PayerType, string PayerNameAr) Payer(Guid tx)
+        Guid[] fundIds = [.. rows.Select(r => r.FundId).Distinct()];
+        var programs = await db.Funds.AsNoTracking().ApplyFundScope(fundContext).Where(f => fundIds.Contains(f.Id) && f.ParentFundId != null)
+            .Select(f => new { f.Id, f.Code, f.NameAr }).ToDictionaryAsync(f => f.Id, ct);
+
+        (Guid? Sponsorship, string? Number, string PayerType, string PayerNameAr) Payer(Guid tx, Guid fundId)
         {
+            if (programs.TryGetValue(fundId, out var program))
+            {
+                return (null, program.Code, "Program", program.NameAr);
+            }
+
             var mine = payers.Where(p => p.TransactionId == tx).ToList();
             Guid?[] sps = [.. mine.Select(p => p.SponsorshipId).Where(s => s is not null).Distinct()];
             var parties = mine.Select(p => (p.PartyType, p.PartyId)).Distinct().ToList();
             Guid? sponsorship = sps.Length == 1 ? sps[0] : null;
+            string? number = sponsorship is Guid one ? numbers.GetValueOrDefault(one) : null;
             return parties.Count switch
             {
-                0 => (sponsorship, PartyType.Association.ToString(), PartyTypes.AssociationNameAr),
-                1 => (sponsorship, parties[0].PartyType.ToString(), PartyNames.Of(names, parties[0].PartyType, parties[0].PartyId)),
-                _ => (sponsorship, "Mixed", string.Join("، ", parties.Select(p => PartyNames.Of(names, p.PartyType, p.PartyId)).Distinct(StringComparer.Ordinal))),
+                0 => (sponsorship, number, PartyType.Association.ToString(), PartyTypes.AssociationNameAr),
+                1 => (sponsorship, number, parties[0].PartyType.ToString(), PartyNames.Of(names, parties[0].PartyType, parties[0].PartyId)),
+                _ => (sponsorship, number, "Mixed", string.Join("، ", parties.Select(p => PartyNames.Of(names, p.PartyType, p.PartyId)).Distinct(StringComparer.Ordinal))),
             };
         }
 
         List<FamilyReceivedLine> lines = [.. rows
-            .Select(r => (r.FamilyId, Payer: Payer(r.TransactionId), r.Amount))
+            .Select(r => (r.FamilyId, Payer: Payer(r.TransactionId, r.FundId), r.Amount))
             .GroupBy(x => (x.FamilyId, x.Payer))
             .Select(g => new FamilyReceivedLine(
                 g.Key.FamilyId, familyNumbers.GetValueOrDefault(g.Key.FamilyId) ?? string.Empty, PartyNames.Of(names, PartyType.Family, g.Key.FamilyId),
-                g.Key.Payer.Sponsorship, g.Key.Payer.Sponsorship is Guid s ? numbers.GetValueOrDefault(s) : null,
+                g.Key.Payer.Sponsorship, g.Key.Payer.Number,
                 g.Key.Payer.PayerType, g.Key.Payer.PayerNameAr, g.Sum(x => x.Amount)))
             .OrderBy(l => l.FamilyNameAr, StringComparer.Ordinal).ThenBy(l => l.FamilyId)
             .ThenBy(l => l.SponsorshipNumber, StringComparer.Ordinal).ThenBy(l => l.PayerNameAr, StringComparer.Ordinal)];

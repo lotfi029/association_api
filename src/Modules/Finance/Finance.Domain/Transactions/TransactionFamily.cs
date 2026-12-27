@@ -23,7 +23,10 @@ internal sealed class TransactionFamily
     public decimal Amount { get; private set; }
     public Guid? OrderLineId { get; private set; }
 
-    public static Result<TransactionFamily> Create(Guid transactionId, Guid familyId, decimal amount, Guid? orderLineId)
+    /// <summary>The family's name on the day it was paid; null on a row written before names were kept.</summary>
+    public string? NameAr { get; private set; }
+
+    public static Result<TransactionFamily> Create(Guid transactionId, Guid familyId, decimal amount, Guid? orderLineId, string? nameAr)
     {
         if (transactionId == Guid.Empty || familyId == Guid.Empty)
         {
@@ -42,6 +45,7 @@ internal sealed class TransactionFamily
             FamilyId = familyId,
             Amount = amount,
             OrderLineId = orderLineId,
+            NameAr = nameAr,
         };
     }
 }

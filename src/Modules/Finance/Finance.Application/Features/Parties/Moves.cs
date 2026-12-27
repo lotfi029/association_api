@@ -61,6 +61,13 @@ internal sealed class MovePocketHandler(
             }
         }
 
+        // A program's money leaves its pocket with a reason, and a move carries none: a transfer between funds does.
+        if (c.FromFundId != c.ToFundId
+            && await db.Funds.ApplyFundScope(fundContext).AnyAsync(f => f.Id == c.FromFundId && f.ParentFundId != null, ct))
+        {
+            return FinanceErrors.PocketReasonRequired;
+        }
+
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         DateOnly date = c.Date ?? today;
         if (date > today)

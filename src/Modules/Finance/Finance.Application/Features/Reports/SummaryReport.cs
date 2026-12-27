@@ -45,18 +45,19 @@ internal sealed class GetSummaryReportHandler(FinanceDbContext db, IFundContext 
             return Result.Failure<SummaryReport>(FinanceErrors.FundNotFound);
         }
 
+        Guid[]? own = await FundPockets.WithAsync(db, query.FundId, ct);
         IQueryable<MoneyLedgerEntry> ledger = db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(e => query.FundId == null || e.FundId == query.FundId);
+            .Where(e => own == null || own.Contains(e.FundId));
         List<FundAccountSum> opening = await FundBalances.SumsAsync(ledger.Where(e => e.Date < query.From), ct);
         List<FundAccountPart> closing = await FundBalances.PartsAsync(db, ledger.Where(e => e.Date <= query.To), ct);
 
         // The active funds, and a stopped one that had a movement by the end of the period.
         Guid[] moved = [.. closing.Select(p => p.FundId).Distinct()];
-        var funds = await db.Funds.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(f => query.FundId == null ? f.IsActive || moved.Contains(f.Id) : f.Id == query.FundId)
-            .OrderBy(f => f.Kind).ThenBy(f => f.Code)
-            .Select(f => new { f.Id, f.NameAr, f.Kind })
-            .ToListAsync(ct);
+        List<FundLine> funds = await FundTree.ListAsync(
+            db.Funds.AsNoTracking().ApplyFundScope(fundContext)
+                .Where(f => f.Id == query.FundId
+                    || (own == null || own.Contains(f.Id)) && (f.IsActive || moved.Contains(f.Id) || db.Funds.Any(p => p.ParentFundId == f.Id && moved.Contains(p.Id))))
+                .OrderBy(f => f.Kind).ThenBy(f => f.Code), ct);
 
         var flows = await (
                 from e in ledger
@@ -70,16 +71,17 @@ internal sealed class GetSummaryReportHandler(FinanceDbContext db, IFundContext 
 
         List<SummaryFund> rows = [.. funds.Select(f =>
         {
-            decimal before = opening.Where(s => s.FundId == f.Id).Sum(s => s.Amount);
-            decimal after = closing.Where(p => p.FundId == f.Id).Sum(p => p.Amount);
-            decimal income = flows.Where(x => x.FundId == f.Id && x.EntryType == LedgerEntryType.Income).Sum(x => x.Sum);
-            decimal expense = -flows.Where(x => x.FundId == f.Id && x.EntryType == LedgerEntryType.Expense).Sum(x => x.Sum);
+            decimal before = opening.Where(s => f.With.Contains(s.FundId)).Sum(s => s.Amount);
+            decimal after = closing.Where(p => f.With.Contains(p.FundId)).Sum(p => p.Amount);
+            decimal income = flows.Where(x => f.With.Contains(x.FundId) && x.EntryType == LedgerEntryType.Income).Sum(x => x.Sum);
+            decimal expense = -flows.Where(x => f.With.Contains(x.FundId) && x.EntryType == LedgerEntryType.Expense).Sum(x => x.Sum);
             decimal net = income - expense;
-            return new SummaryFund(f.Id, f.NameAr, before, income, expense, net, after - before - net, after);
+            return new SummaryFund(f.Id, f.NameAr, before, income, expense, net, after - before - net, after, f.ParentId);
         })];
+        List<SummaryFund> whole = [.. rows.Where(r => r.ParentFundId is null)];
         var total = new SummaryTotal(
-            rows.Sum(r => r.Opening), rows.Sum(r => r.Income), rows.Sum(r => r.Expense), rows.Sum(r => r.Net), rows.Sum(r => r.Other),
-            rows.Sum(r => r.Closing));
+            whole.Sum(r => r.Opening), whole.Sum(r => r.Income), whole.Sum(r => r.Expense), whole.Sum(r => r.Net), whole.Sum(r => r.Other),
+            whole.Sum(r => r.Closing));
 
         // An account two of the funds use is one line: their parts together. GroupBy keeps the order (type, then number).
         var openingByAccount = opening.GroupBy(s => s.AccountId).ToDictionary(g => g.Key, g => g.Sum(s => s.Amount));

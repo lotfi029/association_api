@@ -38,6 +38,32 @@ internal static class FinanceErrors
     public static readonly Error FundModuleTakenHidden = Error.Conflict(
         "Finance.FundModuleTakenHidden", "Another fund already serves this module.");
 
+    /// <summary>A pocket is its program's: its name, its access and whether it runs are never set by hand.</summary>
+    public static readonly Error PocketSettings = Error.Conflict(
+        "Finance.PocketSettings", "This is the pocket of a sponsorship program. It has no settings: it opens and closes with its program.");
+
+    /// <summary>The fund that holds the programs' pockets keeps running and keeps serving the sponsorships.</summary>
+    public static readonly Error FundHasPockets = Error.Conflict(
+        "Finance.FundHasPockets", "The fund holds the pockets of sponsorship programs. Close the programs first.");
+
+    public static readonly Error PocketNeedsSponsor = Error.BadRequest(
+        "Finance.PocketNeedsSponsor", "Money that enters a program's pocket names its sponsor.");
+
+    public static readonly Error PocketNotPermitted = Error.Forbidden(
+        "Finance.PocketNotPermitted", "Taking money out of a program's pocket by hand needs Finance.Funds.AllowNegative.");
+
+    public static readonly Error PocketReasonRequired = Error.BadRequest(
+        "Finance.PocketReasonRequired", "Say why the money leaves the program's pocket.");
+
+    public static Error PocketHasWaiting(int waiting) =>
+        Error.Conflict("Finance.PocketHasWaiting", "Documents wait to post on the program's pocket ({0}). Post or cancel them first.") with
+        {
+            Args = [waiting.ToString(CultureInfo.InvariantCulture)],
+        };
+
+    public static readonly Error PocketTargetRequired = Error.BadRequest(
+        "Finance.PocketTargetRequired", "The pocket still holds money. Choose the fund it goes to and say why.");
+
     /// <summary>«يسمح بالسالب» is <c>Finance.Funds.AllowNegative</c>'s, also while a fund is created.</summary>
     public static readonly Error AllowNegativeRequired = Error.Forbidden(
         "Finance.AllowNegativeRequired", "You may not change whether a fund goes below zero.");

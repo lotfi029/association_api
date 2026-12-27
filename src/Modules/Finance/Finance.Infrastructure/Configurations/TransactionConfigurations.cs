@@ -167,6 +167,7 @@ internal sealed class TransactionFamilyConfiguration : IEntityTypeConfiguration<
         builder.HasKey(f => f.Id);
         builder.Property(f => f.Id).ValueGeneratedNever();
         builder.Property(f => f.Amount).HasPrecision(18, 2);
+        builder.Property(f => f.NameAr).HasMaxLength(200);
         builder.HasOne<FinancialTransaction>().WithMany().HasForeignKey(f => f.TransactionId).OnDelete(DeleteBehavior.Restrict);
         builder.HasIndex(f => new { f.FamilyId, f.TransactionId });
         builder.HasIndex(f => f.TransactionId);

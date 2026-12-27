@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using Finance.Contracts.Transactions;
 
 namespace Finance.Contracts.Reconciliations;
 
@@ -44,7 +45,7 @@ public sealed record SetClearedItemsCommand(Guid Id, IReadOnlyList<Guid> LedgerE
 
 /// <summary><see cref="FundId"/>: the fund that takes the difference; null = the reconciliation's own <c>FundId</c>, the
 /// general fund.</summary>
-public sealed record SubmitReconciliationCommand(Guid Id, string? Reason, Guid? FundId = null) : ICommand<ReconciliationApproved>;
+public sealed record SubmitReconciliationCommand(Guid Id, string? Reason, Guid? FundId = null, FundConsent? Consent = null) : ICommand<ReconciliationApproved>;
 
 public sealed record ReturnReconciliationToDraftCommand(Guid Id) : ICommand;
 

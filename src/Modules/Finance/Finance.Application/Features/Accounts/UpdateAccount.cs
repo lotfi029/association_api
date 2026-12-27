@@ -1,5 +1,6 @@
 ﻿using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using Finance.Application.Features.Transactions;
 using Finance.Contracts;
 using Finance.Contracts.Accounts;
 using Finance.Contracts.Funds;
@@ -70,6 +71,7 @@ internal sealed class UpdateAccountHandler(
             }
 
             Result known = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, openingFund, ct);
+            known = known.IsFailure ? known : await PocketRules.CheckOpeningAsync(db, fundContext, openingFund, ct);
             if (known.IsFailure)
             {
                 return known;
