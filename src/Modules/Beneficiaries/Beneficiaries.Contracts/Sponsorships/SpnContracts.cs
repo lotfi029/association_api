@@ -231,8 +231,10 @@ public sealed record GetSpnPaymentsQuery(
     : IQuery<IReadOnlyList<SpnPaymentItem>>;
 
 /// <summary>A fund's money across every sponsorship linked to it: approved payments in, executed orders out.
-/// Balance = Received − Spent; Pending payments don't count yet.</summary>
-public sealed record SpnFundMoney(Guid FundId, string? FundNameAr, decimal Received, decimal Spent, decimal Pending, decimal Balance);
+/// Balance = Received − Spent, «المتبقي من المحصّل»; Pending payments don't count yet. <see cref="RealBalance"/> is what the fund
+/// itself holds in Finance: null for a caller who may not see it (<c>IFundCheckReader</c> decides), never 0.</summary>
+public sealed record SpnFundMoney(
+    Guid FundId, string? FundNameAr, decimal Received, decimal Spent, decimal Pending, decimal Balance, decimal? RealBalance = null);
 
 /// <summary>One sponsor's figures as of today. Required = his dues up to today; Late = the uncovered dues past their date plus
 /// grace (his payments cover the oldest dues first); Advance = what he paid beyond today's dues.</summary>
@@ -273,7 +275,9 @@ public sealed record SpnDueRow(
     string Kind, decimal Amount, decimal? Quantity, Guid? ItemId, Guid? WarehouseId, Guid? MemberId, string? MemberNameAr, string Funding,
     bool IsCashAlternative, SpnRecipient Recipient);
 
-public sealed record SpnDueList(DateOnly To, int Total, decimal CashTotal, decimal HeldTotal, IReadOnlyList<SpnDueRow> Rows);
+/// <summary><see cref="Total"/> counts the rows; <see cref="DueTotal"/> is their money, cash and goods, held or not.</summary>
+public sealed record SpnDueList(
+    DateOnly To, int Total, decimal CashTotal, decimal HeldTotal, IReadOnlyList<SpnDueRow> Rows, decimal DueTotal = 0);
 
 public sealed record GetSpnDueQuery(Guid? SponsorshipId, Guid? FundId, DateOnly? From, DateOnly? To, string? Kind) : IQuery<SpnDueList>;
 
@@ -341,11 +345,12 @@ public sealed record SpnReportNeedRow(
     decimal SpentCash, decimal GoodsQuantity, decimal GoodsValue, SpnRecipient Recipient);
 
 /// <summary>A sponsorship over a range. Required = the dues in the range; Collected = approved payments dated in the range;
-/// Spent = executed orders in the range; Deficit = max(0, Required − Collected).</summary>
+/// Spent = executed orders in the range; Deficit = max(0, Required − Collected). FundBalance = «المتبقي من المحصّل», as in
+/// <see cref="SpnFundMoney"/>, and RealBalance the fund's own balance, null for whoever may not see it.</summary>
 public sealed record SpnSponsorshipReport(
     DateOnly From, DateOnly To, Guid SponsorshipId, string Number, string NameAr, string Type, string Status, Guid FundId, string? FundNameAr,
     decimal Required, decimal Collected, decimal SpentCash, decimal SpentGoodsValue, decimal FundBalance, decimal Deficit,
-    IReadOnlyList<SpnReportMember> Members, IReadOnlyList<SpnReportNeedRow> Needs);
+    IReadOnlyList<SpnReportMember> Members, IReadOnlyList<SpnReportNeedRow> Needs, decimal? RealBalance = null);
 
 public sealed record GetSpnSponsorshipReportQuery(Guid SponsorshipId, DateOnly? From, DateOnly? To) : IQuery<SpnSponsorshipReport>;
 

@@ -38,7 +38,7 @@ internal sealed class VendorReturnConfirmedHandler(FinanceDbContext db, IPurchas
         List<string> reasons = [];
         if (!fund.IsActive)
         {
-            reasons.Add("الصندوق غير نشط");
+            reasons.Add(FinancialTransaction.FundInactiveReason);
         }
 
         TransactionCategory? category = await db.TransactionCategories

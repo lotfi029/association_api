@@ -55,26 +55,29 @@ public sealed record TransactionNeedChip(Guid? Id, string? Number, bool Hidden);
 
 /// <summary>Filters (plan §3): all optional; <see cref="Type"/>/<see cref="Status"/>/<see cref="Source"/> by name (an unknown one is a 400).
 /// <see cref="From"/>/<see cref="To"/> bound the document date, inclusive. <see cref="Search"/> matches the number, the reference, the
-/// statement, the other party's name as the row shows it, or, when it is a number, exactly that amount.</summary>
+/// statement, the other party's name as the row shows it, or, when it is a number, exactly that amount. <see cref="SupplierId"/>
+/// keeps the documents that pay this supplier or come from them.</summary>
 public sealed record GetTransactionsQuery(
     string? Type, string? Status, Guid? FundId, Guid? AccountId, Guid? CategoryId,
     DateOnly? From, DateOnly? To, bool? NeedsReview, string? Search, int Page, int PageSize,
-    string? PartyType = null, Guid? PartyId = null, bool? NeedsAction = null, bool? CreatedByMe = null, string? Source = null) : IQuery<TransactionPage>;
+    string? PartyType = null, Guid? PartyId = null, bool? NeedsAction = null, bool? CreatedByMe = null, string? Source = null,
+    Guid? SupplierId = null) : IQuery<TransactionPage>;
 
 public sealed record GetTransactionQuery(Guid Id) : IQuery<TransactionDetail>;
 
 public sealed record CreateIncomeCommand(
-    DateOnly Date, decimal Amount, Guid AccountId, Guid CategoryId, string? PaymentMethod, Guid? SourceSupplierId, string? SourceText,
+    DateOnly Date, decimal Amount, Guid? AccountId, Guid? CategoryId, string? PaymentMethod, Guid? SourceSupplierId, string? SourceText,
     string? Reference, string? Notes, Guid? SettlesEntryId = null) : ICommand<Guid>;
 
 /// <summary>Rev. 2: with <c>SettlesEntryId</c> the expense pays an approved WeOwe entry - its category is forced to «سداد
 /// مستحقات» and its payee to the entry's party (<see cref="CategoryId"/> is then ignored).</summary>
 public sealed record CreateExpenseCommand(
-    DateOnly Date, decimal Amount, Guid AccountId, Guid CategoryId, string? PaymentMethod, Guid? PayeeSupplierId, Guid? PayeeFamilyId,
+    DateOnly Date, decimal Amount, Guid? AccountId, Guid? CategoryId, string? PaymentMethod, Guid? PayeeSupplierId, Guid? PayeeFamilyId,
     string? PayeeText, string? Reference, string? Notes, Guid? SettlesEntryId = null) : ICommand<Guid>;
 
+/// <summary>Like an income or an expense, a transfer is made as a Draft: the amount (0) and either account may wait.</summary>
 public sealed record CreateTransferCommand(
-    DateOnly Date, decimal Amount, Guid FromAccountId, Guid ToAccountId, string? PaymentMethod, string? Reference, string? Notes) : ICommand<Guid>;
+    DateOnly Date, decimal Amount, Guid? FromAccountId, Guid? ToAccountId, string? PaymentMethod, string? Reference, string? Notes) : ICommand<Guid>;
 
 /// <summary>Edits a Draft (FR-49). Income/expense use the account/category/source/payee fields; a transfer uses
 /// <see cref="FromAccountId"/>/<see cref="ToAccountId"/>. Fields that do not apply to the document's type are ignored.</summary>
@@ -109,3 +112,15 @@ public sealed record RemoveTransactionAttachmentCommand(Guid Id) : ICommand;
 public sealed record TransactionAttachmentFile(string FileName, string ContentType, string FullPath);
 
 public sealed record GetTransactionAttachmentQuery(Guid Id) : IQuery<TransactionAttachmentFile>;
+
+/// <summary>
+/// Moves waiting documents to a running fund: the ones of <see cref="TransactionIds"/>, or everything that waits on
+/// <see cref="FromFundId"/> (one of the two). Their account is chosen again on the new fund. A document that must keep its fund is
+/// left as it is and answered with the reason; the rest are moved.
+/// </summary>
+public sealed record ChangeTransactionsFundCommand(Guid FundId, IReadOnlyList<Guid>? TransactionIds, Guid? FromFundId) : ICommand<ChangeFundResult>;
+
+public sealed record ChangeFundResult(int Moved, IReadOnlyList<ChangeFundSkip> Skipped);
+
+/// <summary><see cref="Number"/>: null when the caller has no such document in scope.</summary>
+public sealed record ChangeFundSkip(Guid Id, string? Number, string Code, string Detail);

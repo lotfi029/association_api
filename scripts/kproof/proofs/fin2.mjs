@@ -49,9 +49,9 @@ export default async function fin2(f) {
   });
 
   // association_docs#152 (choice 8): a fund stops at zero, whatever its accounts are; before, it stopped once they were all inactive.
-  await s.proof(3, 'A system fund cannot be deactivated (409 Finance.SystemFund); nor a fund that is not at zero; at zero it stops', async () => {
+  await s.proof(3, 'The general fund never stops (409 Finance.SystemFund); nor a fund that is not at zero, the kitchen\'s too; at zero it stops', async () => {
     await expectError('POST', `/api/finance/funds/${GEN}/status`, fm, { isActive: false }, 409, 'Finance.SystemFund');
-    await expectError('POST', `/api/finance/funds/${KIT}/status`, fm, { isActive: false }, 409, 'Finance.SystemFund');
+    await expectError('POST', `/api/finance/funds/${KIT}/status`, fm, { isActive: false }, 409, 'Finance.FundNotEmpty');
     const zakat = (await api('POST', '/api/finance/funds', fm, { code: `Z${tag}`.slice(0, 20), nameAr: `KPROOF-زكاة ${tag}`, notes: null }, [201])).id;
     const zakatCash = await createAccount(fm, { nameAr: `KPROOF-خزينة الزكاة ${tag}`, fundId: zakat, opening: 40 });
     await expectError('POST', `/api/finance/funds/${zakat}/status`, fm, { isActive: false }, 409, 'Finance.FundNotEmpty');

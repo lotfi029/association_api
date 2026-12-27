@@ -239,8 +239,8 @@ internal sealed class GetLoanAccountLookupHandler(FinanceDbContext db, IFundCont
         Result.Success<IReadOnlyList<LoanAccountLookupItem>>(await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
             .Where(a => a.IsActive)
             .Join(db.Funds.Where(f => f.Kind == FundKind.Loan && f.IsActive), a => a.FundId, f => f.Id, (a, f) => a)
-            .OrderBy(a => a.Number)
-            .Select(a => new LoanAccountLookupItem(a.Id, a.Number, a.NameAr, a.Type.ToString()))
+            .OrderByDescending(a => a.IsMain).ThenBy(a => a.Number)
+            .Select(a => new LoanAccountLookupItem(a.Id, a.Number, a.NameAr, a.Type.ToString(), a.IsMain))
             .ToListAsync(ct));
 }
 

@@ -7,20 +7,23 @@
 //   3  no route takes an amount, a fund or a source from the request: the answer stays the saved record's
 //   4  a user of each module without Finance.Transactions.View: no figure of the fund anywhere, only enough / not enough
 //   5  a finance user limited to fund B: the same, and on the order's /money; with fund A added they see every figure
-//   6  a need's own waiting expense is not counted twice; the other need in the same expense stays counted
+//   6  a need's own waiting expense is not counted twice; the other need in the same expense stays counted; the check reads one
+//      moment: an expense that appears or goes while it reads is counted in both sums or in neither
 //   7  a sponsorship order's own waiting expense is not counted twice; once posted there is nothing to check
 //   8  a partly received order: only what remains is checked, and the received part's waiting expense stays counted, once
 //   9  404 out of the caller's reach (a hidden health need, a stock need for a money-only reader, an unknown id); 403 without the permission
 //   10 204 when there is nothing to check
 //   11 a Draft reversal waits too when it takes money out: of an income, and of a transfer out of the fund that received it
 //   12 the money checks
+//   13 (4 and 5) the sponsorship's window and report: the fund's own balance beside what is left of the collected, null as above
 // Not proved here: a goods order of a sponsorship and a record without a fund (both 204).
 //
 // The sponsor's first payment is posted in fund A (400 of its 1000); the second stays a Draft income on purpose: the engine then lets
 // the large order be prepared, and Finance has an income still waiting, which is not money that leaves the fund.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, eq, fail, log, REPO, sql1, suite, today, userToken, waitFor } from './lib.mjs';
+import { psqlSpawn } from '../../lib/psql.mjs';
+import { api, DB, eq, fail, log, REPO, sql1, suite, today, userToken, waitFor } from './lib.mjs';
 import {
   assertBalanced, categoryId, createAccount, expectError, expense, financeFixture, grantPermission, income, postSpnPayment, reverse, setFundAccess,
   sqlScript, submit,
@@ -199,6 +202,15 @@ export default async function fck1(f) {
     ctx.officer = await person('fck1sponsor', ['SponsorshipOfficer'], []);
     await hidden('spn', ctx.officer.token, { enough: true, amount: 400 });
     await hidden('spnLarge', ctx.officer.token, { enough: false, amount: 800 });
+    // Collected 1200 (400 of it posted), nothing spent; the fund itself holds 1000.
+    ctx.sponsorship = (await api('GET', ctx.path.spn, admin)).order.sponsorshipId;
+    ctx.fundOf = async (token) => {
+      const m = (await api('GET', `/api/spn/sponsorships/${ctx.sponsorship}/money`, token)).fund;
+      const r = await api('GET', `/api/spn/reports/sponsorships/${ctx.sponsorship}`, token);
+      return `${m.balance} ${m.realBalance} / ${r.fundBalance} ${r.realBalance}`;
+    };
+    eq(await ctx.fundOf(admin), '1200 1000 / 1200 1000', 'the sponsorship, every permission');
+    eq(await ctx.fundOf(ctx.officer.token), '1200 null / 1200 null', 'the sponsorship officer: null, never 0');
   });
 
   await s.proof(5, 'A finance user limited to fund B: no figure of fund A, also on the order\'s /money; with access to fund A, every figure', async () => {
@@ -221,6 +233,8 @@ export default async function fck1(f) {
     eq(await money('storeLarge', ctx.limited.token), `${ctx.nameA} null null true`, 'the order\'s money, limited to fund B');
     eq(await money('store', ctx.limited.token), `${ctx.nameA} null null false`, 'the order that fits, limited to fund B');
 
+    eq(await ctx.fundOf(ctx.limited.token), '1200 null / 1200 null', 'the sponsorship, limited to fund B');
+
     // The fund access is read on each request, so the same sign-in has it at once.
     await setFundAccess(admin, ctx.A, ctx.limited.id, true);
     for (const [name, expected] of Object.entries(WAITING)) await figures(name, expected, ctx.limited.token);
@@ -239,6 +253,25 @@ export default async function fck1(f) {
     await figures('needLarge', '1200 1000 650 850 false');
     await figures('need', '200 1000 450 0 true');
     await figures('second', '100 1000 550 0 true');
+
+    // One moment: the check has read what waits and is held before it reads the needs' own parts; meanwhile the expense goes.
+    const flag = (on) => `update fin."FinancialTransactions" set "IsActive" = ${on} where "Id" = '${r.made[0].id}'`;
+    const held = `select count(*) from pg_locks where relation = 'fin."TransactionNeeds"'::regclass and`;
+    const holder = psqlSpawn(['-U', 'postgres', '-d', DB, '-v', 'ON_ERROR_STOP=1', '-Atc', `begin; lock table fin."TransactionNeeds" in access exclusive mode;
+      do $w$ begin
+        for i in 1..200 loop exit when (${held} not granted) > 0; perform pg_sleep(0.05); end loop;
+        if (${held} not granted) = 0 then raise exception 'the check never waited'; end if;
+        ${flag(false)};
+      end $w$; commit;`]);
+    const done = new Promise((resolve) => holder.on('exit', resolve));
+    await waitFor(() => sql1(`${held} granted and mode = 'AccessExclusiveLock'`) !== '0', 'the holder has the table', 20000);
+    try {
+      await figures('need', '200 1000 450 0 true');
+    } finally {
+      eq(await done, 0, 'the holder');
+      sql1(flag(true));
+    }
+    await figures('need', '200 1000 450 0 true');
     await submit(fm, r.made[0].id);
     await waitFor(() => sql1(`select count(*) from ben."Needs" where "Id" in ('${ctx.id.need}', '${second}') and "Status" = 2`) === '2', 'both needs completed');
     await nothing(ctx.path.need, 'a need whose expense is posted');

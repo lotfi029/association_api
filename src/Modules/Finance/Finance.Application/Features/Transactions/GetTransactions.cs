@@ -44,7 +44,7 @@ internal sealed class GetTransactionsValidator : AbstractValidator<GetTransactio
 
 /// <summary>
 /// Finance.Transactions.View - the register (plan §3): every status (FR-48), fund-scoped (a transfer from either side),
-/// newest first, paged. Filters by type, status, source, fund (either side of a transfer), account (any side), category,
+/// newest first, paged. Filters by type, status, source, fund (either side of a transfer), account (any side), category, supplier,
 /// date range, needs-review, needs-action (FRD-A2) and a search (<see cref="TransactionSearch"/>). Names come from one join per page, never one query
 /// per row.
 /// </summary>
@@ -67,6 +67,7 @@ internal sealed class GetTransactionsHandler(
             .Where(x => query.FundId == null || x.FundId == query.FundId || x.ToFundId == query.FundId)
             .Where(x => query.AccountId == null || x.AccountId == query.AccountId || x.FromAccountId == query.AccountId || x.ToAccountId == query.AccountId)
             .Where(x => query.CategoryId == null || x.CategoryId == query.CategoryId)
+            .Where(x => query.SupplierId == null || x.PayeeSupplierId == query.SupplierId || x.SourceSupplierId == query.SupplierId)
             .Where(x => query.From == null || x.Date >= query.From)
             .Where(x => query.To == null || x.Date <= query.To)
             .Where(x => query.NeedsReview == null || x.NeedsReview == query.NeedsReview);

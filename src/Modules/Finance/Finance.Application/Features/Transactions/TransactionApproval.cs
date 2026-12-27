@@ -32,6 +32,13 @@ internal static class TransactionLock
         db.Database
             .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM fin.\"FinancialTransactions\" WHERE \"Id\" = {transactionId} FOR UPDATE")
             .ToListAsync(ct);
+
+    /// <summary>Several documents in one statement, always in the order of their ids, so two presses over the same rows never
+    /// wait for each other in a circle.</summary>
+    public static Task LockAsync(FinanceDbContext db, Guid[] transactionIds, CancellationToken ct) =>
+        db.Database
+            .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM fin.\"FinancialTransactions\" WHERE \"Id\" = ANY({transactionIds}) ORDER BY \"Id\" FOR UPDATE")
+            .ToListAsync(ct);
 }
 
 /// <summary>

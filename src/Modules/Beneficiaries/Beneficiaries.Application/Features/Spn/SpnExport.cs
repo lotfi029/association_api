@@ -160,7 +160,9 @@ internal static class SpnDocs
         [("الكفالة", $"{r.Number} — {r.NameAr}"), ("النوع", SpnLabels.Of(r.Type)), ("الحالة", SpnLabels.Of(r.Status)),
          ("الصندوق", r.FundNameAr), ("من", r.From), ("إلى", r.To)],
         [("المطلوب", r.Required, false), ("المحصّل", r.Collected, false), ("المصروف نقدًا", r.SpentCash, false),
-         ("قيمة المصروف عينًا", r.SpentGoodsValue, false), ("رصيد الصندوق", r.FundBalance, r.FundBalance < 0), ("العجز", r.Deficit, r.Deficit > 0)],
+         ("قيمة المصروف عينًا", r.SpentGoodsValue, false), ("المتبقي من المحصّل", r.FundBalance, r.FundBalance < 0),
+         .. r.RealBalance is decimal real ? [("رصيد الصندوق", real, real < 0)] : Array.Empty<(string, decimal, bool)>(),
+         ("العجز", r.Deficit, r.Deficit > 0)],
         [
             new("الكفلاء",
                 [new("الكفيل", 2.2f), new("المساهمة", 1f), new("الحالة", 0.9f), new("المطلوب", 1.1f, SpnCell.Money),

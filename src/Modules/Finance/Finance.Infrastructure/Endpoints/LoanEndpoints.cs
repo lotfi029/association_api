@@ -53,8 +53,8 @@ internal sealed class LoanEndpoints : IEndpoint
             .RequirePermission(FinancePermissions.Loans.Manage);
 
         // association_docs#154: posts the payout that waits as a Draft - for who may pay out, not only a Transactions.Submit holder.
-        loans.MapPost("/{id:guid}/payout/post", async (Guid id, ICommandHandler<PostLoanPayoutCommand, LoanDocumentResult> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new PostLoanPayoutCommand(id), ct))
+        loans.MapPost("/{id:guid}/payout/post", async (Guid id, PostPayoutRequest? request, ICommandHandler<PostLoanPayoutCommand, LoanDocumentResult> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new PostLoanPayoutCommand(id, request?.AccountId), ct))
                 .Match(r => Results.Created($"/api/finance/transactions/{r.TransactionId}", r), r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Loans.Manage);
 
@@ -187,7 +187,9 @@ internal sealed class LoanEndpoints : IEndpoint
         Guid ProjectId, DateOnly RegistrationDate, DateOnly? ExecutionDateOverride, GuarantorInput? Guarantor, string? Notes,
         decimal CollectedToDate, DateOnly AsOfDate);
 
-    private sealed record PayoutRequest(Guid AccountId, DateOnly? Date, string? Method, string? Reference, bool AsDraft = false);
+    private sealed record PostPayoutRequest(Guid? AccountId);
+
+    private sealed record PayoutRequest(Guid? AccountId, DateOnly? Date, string? Method, string? Reference, bool AsDraft = false);
 }
 
 /// <summary>The loan sheet as CSV (SR-5.8): every column, Arabic headers, enum values through <see cref="FinanceEnumLabels"/>,

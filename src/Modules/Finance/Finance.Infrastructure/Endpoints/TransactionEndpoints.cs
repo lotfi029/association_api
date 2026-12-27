@@ -42,8 +42,8 @@ internal sealed class TransactionEndpoints : IEndpoint
             string? type = null, string? status = null, Guid? fundId = null, Guid? accountId = null, Guid? categoryId = null,
             DateOnly? from = null, DateOnly? to = null, bool? needsReview = null,
             string? search = null, int page = 1, int size = 20, string? partyType = null, Guid? partyId = null, bool? needsAction = null,
-            bool? createdByMe = null, string? source = null) =>
-            (await handler.HandleAsync(new GetTransactionsQuery(type, status, fundId, accountId, categoryId, from, to, needsReview, search, page, size, partyType, partyId, needsAction, createdByMe, source), ct))
+            bool? createdByMe = null, string? source = null, Guid? supplierId = null) =>
+            (await handler.HandleAsync(new GetTransactionsQuery(type, status, fundId, accountId, categoryId, from, to, needsReview, search, page, size, partyType, partyId, needsAction, createdByMe, source, supplierId), ct))
                 .Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.View);
 
@@ -99,6 +99,12 @@ internal sealed class TransactionEndpoints : IEndpoint
         finance.MapPost("/transactions/{id:guid}/submit", async (Guid id, ICommandHandler<SubmitTransactionCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new SubmitTransactionCommand(id), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.Submit);
+
+        // One document, several, or all that wait on a fund. The handler decides per document who may move it.
+        finance.MapPost("/transactions/change-fund", async (
+            ChangeTransactionsFundCommand command, ICommandHandler<ChangeTransactionsFundCommand, ChangeFundResult> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(command, ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequireAnyPermission(FinancePermissions.Transactions.Create, FinancePermissions.Funds.Manage);
 
         ApprovalGone.Map(finance, "/transactions/{id:guid}/approve", "POST /api/finance/transactions/{id}/submit");
         ApprovalGone.Map(finance, "/transactions/{id:guid}/reject", "POST /api/finance/transactions/{id}/cancel");

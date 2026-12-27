@@ -20,7 +20,7 @@ internal sealed class UpdateTransactionValidator : AbstractValidator<UpdateTrans
 {
     public UpdateTransactionValidator()
     {
-        TransactionInput.Amount(this, c => c.Amount);
+        TransactionInput.DraftAmount(this, c => c.Amount);
         TransactionInput.Texts(this, c => c.PaymentMethod, c => c.Reference, c => c.Notes);
         RuleFor(c => c.SourceText).MaximumLength(200);
         RuleFor(c => c.PayeeText).MaximumLength(200);
@@ -33,7 +33,8 @@ internal sealed class UpdateTransactionValidator : AbstractValidator<UpdateTrans
 /// Finance.Transactions.Create. Edits a Draft (FR-49: 409 <c>Finance.NotEditable</c> once submitted). The creator edits their
 /// own draft; any Create holder may complete a system-generated draft (D-FIN-20: the accountant picks the paying account of
 /// a vendor-receipt draft) - anyone else gets 403 <c>Finance.NotCreator</c>. The same rules as create run again
-/// (<see cref="TransactionRules"/>), with the document's own fund re-derived from the chosen account. A transfer's edit is
+/// (<see cref="TransactionRules.CheckDraftAsync"/>), with the document's own fund re-derived from the chosen account; with none it
+/// keeps its fund, and what is still missing is asked for by submit. A transfer's edit is
 /// <see cref="TransferRules"/> (F4).
 /// </summary>
 internal sealed class UpdateTransactionHandler(
@@ -73,9 +74,9 @@ internal sealed class UpdateTransactionHandler(
                         return loanKept;
                     }
 
-                    Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
+                    Result<DocumentPlace> checkd = await TransactionRules.CheckDraftAsync(
                         db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries), doc.Type,
-                        command.Date, command.AccountId, command.CategoryId, method,
+                        command.Date, command.AccountId, waitingFundId: doc.FundId, command.CategoryId, method,
                         doc.Type == TransactionType.Income ? command.SourceSupplierId : null,
                         doc.Type == TransactionType.Expense ? command.PayeeSupplierId : null,
                         doc.Type == TransactionType.Expense ? command.PayeeFamilyId : null,
@@ -125,16 +126,16 @@ internal sealed class UpdateTransactionHandler(
 
             case TransactionType.Transfer:
                 {
-                    Result<TransferAccounts> checkd = await TransferRules.CheckAsync(
-                        db, fundContext, timeProvider, command.Date, command.FromAccountId, command.ToAccountId, method, ct);
+                    Result<TransferPlace> checkd = await TransferRules.CheckDraftAsync(
+                        db, fundContext, timeProvider, command.Date, command.FromAccountId, command.ToAccountId, waitingFundId: doc.FundId, method, ct);
                     if (checkd.IsFailure)
                     {
                         return checkd;
                     }
 
-                    TransferAccounts t = checkd.Value!;
+                    TransferPlace t = checkd.Value!;
                     Result updateTransferDraftResult = doc.UpdateTransferDraft(
-                        command.Date, command.Amount, t.From.Id, t.From.FundId, t.From.FundKind, t.To.Id, t.To.FundId, method, command.Reference, command.Notes);
+                        command.Date, command.Amount, t.FromAccountId, t.FundId, t.FundKind, t.ToAccountId, t.ToFundId, method, command.Reference, command.Notes);
                     if (updateTransferDraftResult.IsFailure)
                     {
                         return updateTransferDraftResult.Error;

@@ -1,3 +1,4 @@
+using System.Data;
 using BuildingBlocks;
 using Finance.Contracts;
 using Finance.Contracts.Funds;
@@ -5,6 +6,7 @@ using Finance.Domain.Enums;
 using Finance.Domain.Transactions;
 using Finance.Infrastructure.Ledger;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace Finance.Infrastructure;
 
@@ -18,6 +20,12 @@ internal sealed class FundCheckReader(FinanceDbContext db, IFundContext fundCont
         {
             return [];
         }
+
+        // One moment for every sum below: an expense that the outbox makes, or someone posts, between two of them would be taken
+        // off as the record's own without being in what waits (or the reverse). A caller's own transaction keeps its isolation.
+        await using IDbContextTransaction? snapshot = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct)
+            : null;
 
         Guid[] ids = [.. requests.Select(r => r.FundId).Distinct()];
         var funds = await db.Funds.AsNoTracking().Where(f => ids.Contains(f.Id))
