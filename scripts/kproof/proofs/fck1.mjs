@@ -7,7 +7,8 @@
 //   3  no route takes an amount, a fund or a source from the request: the answer stays the saved record's
 //   4  a user of each module without Finance.Transactions.View: no figure of the fund anywhere, only enough / not enough
 //   5  a finance user limited to fund B: the same, and on the order's /money; with fund A added they see every figure
-//   6  a need's own waiting expense is not counted twice; the other need in the same expense stays counted
+//   6  a need's own waiting expense is not counted twice; the other need in the same expense stays counted; the check reads one
+//      moment: an expense that appears or goes while it reads is counted in both sums or in neither
 //   7  a sponsorship order's own waiting expense is not counted twice; once posted there is nothing to check
 //   8  a partly received order: only what remains is checked, and the received part's waiting expense stays counted, once
 //   9  404 out of the caller's reach (a hidden health need, a stock need for a money-only reader, an unknown id); 403 without the permission
@@ -21,7 +22,8 @@
 // the large order be prepared, and Finance has an income still waiting, which is not money that leaves the fund.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, eq, fail, log, REPO, sql1, suite, today, userToken, waitFor } from './lib.mjs';
+import { psqlSpawn } from '../../lib/psql.mjs';
+import { api, DB, eq, fail, log, REPO, sql1, suite, today, userToken, waitFor } from './lib.mjs';
 import {
   assertBalanced, categoryId, createAccount, expectError, expense, financeFixture, grantPermission, income, postSpnPayment, reverse, setFundAccess,
   sqlScript, submit,
@@ -251,6 +253,25 @@ export default async function fck1(f) {
     await figures('needLarge', '1200 1000 650 850 false');
     await figures('need', '200 1000 450 0 true');
     await figures('second', '100 1000 550 0 true');
+
+    // One moment: the check has read what waits and is held before it reads the needs' own parts; meanwhile the expense goes.
+    const flag = (on) => `update fin."FinancialTransactions" set "IsActive" = ${on} where "Id" = '${r.made[0].id}'`;
+    const held = `select count(*) from pg_locks where relation = 'fin."TransactionNeeds"'::regclass and`;
+    const holder = psqlSpawn(['-U', 'postgres', '-d', DB, '-v', 'ON_ERROR_STOP=1', '-Atc', `begin; lock table fin."TransactionNeeds" in access exclusive mode;
+      do $w$ begin
+        for i in 1..200 loop exit when (${held} not granted) > 0; perform pg_sleep(0.05); end loop;
+        if (${held} not granted) = 0 then raise exception 'the check never waited'; end if;
+        ${flag(false)};
+      end $w$; commit;`]);
+    const done = new Promise((resolve) => holder.on('exit', resolve));
+    await waitFor(() => sql1(`${held} granted and mode = 'AccessExclusiveLock'`) !== '0', 'the holder has the table', 20000);
+    try {
+      await figures('need', '200 1000 450 0 true');
+    } finally {
+      eq(await done, 0, 'the holder');
+      sql1(flag(true));
+    }
+    await figures('need', '200 1000 450 0 true');
     await submit(fm, r.made[0].id);
     await waitFor(() => sql1(`select count(*) from ben."Needs" where "Id" in ('${ctx.id.need}', '${second}') and "Status" = 2`) === '2', 'both needs completed');
     await nothing(ctx.path.need, 'a need whose expense is posted');
