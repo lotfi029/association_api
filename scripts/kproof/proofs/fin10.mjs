@@ -7,8 +7,9 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { api, eq, log, ok, REPO, sql, sql1, suite, today } from './lib.mjs';
-import { approve, assertLoanConsistent, createAccount, expectError, financeFixture, FUND, setFundAccess, setSetting } from './finlib.mjs';
-import { borrower, LOAN, loanAccount, loanRow, product, registerLoan, setup } from './loanlib.mjs';
+import { apiLogCount, approve, assertLoanConsistent, createAccount, expectError, financeFixture, FUND, setFundAccess, setSetting } from './finlib.mjs';
+import { borrower, LOAN, loanAccount, loanRow, nationalId, product, registerLoan, setup } from './loanlib.mjs';
+import { attempt } from './rvlib.mjs';
 
 export default async function fin10(f) {
   const s = suite('fin10');
@@ -184,6 +185,74 @@ export default async function fin10(f) {
 
   await s.proof(15, 'A product used by a loan → update 409 Loan.ProductLocked', async () => {
     await expectError('PUT', `/api/finance/loans/products/${ctx.product10}`, fm, { nameAr: `KPROOF-نوع 10000 ${f.tag}`, amount: 11000, discountRate: 0, months: 12, notes: null }, 409, 'Loan.ProductLocked');
+  });
+
+  // ---------------- the first loans of a type, at once ----------------
+  // The first loan locks its product. A registration takes the product row before it reads it, so registrations at the same
+  // moment on a new product all succeed, and an edit of the product at that moment can't leave a loan with other terms.
+  const L = '/api/finance/loans';
+  const body = (place, productId, who) => ({
+    borrowerId: null, newBorrower: null, productId, projectId: place.project, registrationDate: today(), executionDateOverride: null, guarantor: null, notes: 'KPROOF', ...who });
+  const inline = (place, name) => ({ newBorrower: {
+    fullName: `KPROOF-${name} ${f.tag}`, nationalId: nationalId(f), phone: null, centerId: place.center, villageId: place.village, familyId: null, notes: null } });
+  /** The loans of a product: how many, how many numbers, and how many whose copied terms are not the product's. */
+  const loansOf = (productId) => sql1(`select count(*) || ' ' || count(distinct l."Number") || ' ' || count(*) filter (where
+      (l."Amount", l."DiscountRate", l."NetDue", l."InstallmentCount", l."InstallmentAmount", l."LastInstallmentAmount")
+      is distinct from (p."Amount", p."DiscountRate", p."NetDue", p."Months", p."Installment", p."LastInstallment"))
+    from fin."Loans" l join fin."LoanProducts" p on p."Id" = l."ProductId" where p."Id" = '${productId}'`);
+  const isLocked = (productId) => sql1(`select "IsLocked" from fin."LoanProducts" where "Id" = '${productId}'`);
+
+  await s.proof(16, 'Six first loans at once on a new product (registered borrowers, new ones, opening loans) → 201 each, the product locked; loan check 0 rows', async () => {
+    const place = await setup(f, fm, 'G16');
+    const deadlocks = apiLogCount('40P01');
+    for (let round = 1; round <= 5; round += 1) {
+      const id = await product(f, fm, { name: `نوع معًا ${round}`, amount: 1200, rate: 0, months: 12 });
+      const known = [];
+      for (let i = 0; i < 4; i += 1) known.push({ borrowerId: (await borrower(f, fm, { ...place, name: `معًا ${round}-${i}` })).id });
+      const openingFigures = { collectedToDate: 100, asOfDate: today() };
+      const answers = await Promise.all([
+        attempt('POST', L, acc, body(place, id, known[0])),
+        attempt('POST', L, acc, body(place, id, known[1])),
+        attempt('POST', L, fm, body(place, id, inline(place, `جديد ${round}-1`))),
+        attempt('POST', L, fm, body(place, id, inline(place, `جديد ${round}-2`))),
+        attempt('POST', `${L}/opening`, fm, { ...body(place, id, known[2]), ...openingFigures }),
+        attempt('POST', `${L}/opening`, fm, { ...body(place, id, known[3]), ...openingFigures }),
+      ]);
+      eq(answers.map((r) => r.status).join(' '), '201 201 201 201 201 201', `round ${round}: every registration`);
+      eq(isLocked(id), 't', `round ${round}: the product is locked`);
+      eq(loansOf(id), '6 6 0', `round ${round}: loans, numbers, loans with other terms`);
+      await expectError('PUT', `${L}/products/${id}`, fm, { nameAr: `KPROOF-نوع معًا ${round} ${f.tag}`, amount: 2400, discountRate: 0, months: 6, notes: null }, 409, 'Loan.ProductLocked');
+    }
+    eq(apiLogCount('40P01') - deadlocks, 0, 'no 40P01 in the API log');
+    assertLoanConsistent('fin10 16');
+  });
+
+  await s.proof(17, 'First loans and an edit of the product at once → the loans 201; the edit 204 or 409 Loan.ProductLocked; every loan has the terms its product ends with', async () => {
+    const place = await setup(f, fm, 'G17');
+    const deadlocks = apiLogCount('40P01');
+    const outcomes = [];
+    for (let round = 1; round <= 9; round += 1) {
+      const name = `نوع تعديل ${round}`;
+      const id = await product(f, fm, { name, amount: 1200, rate: 0, months: 12 });
+      const calls = [];
+      for (let i = 0; i < 3; i += 1) {
+        const who = { borrowerId: (await borrower(f, fm, { ...place, name: `تعديل ${round}-${i}` })).id };
+        calls.push(() => attempt('POST', L, acc, body(place, id, who)));
+      }
+      const at = round % 4; // the edit is sent first, between the loans, or last
+      calls.splice(at, 0, () => attempt('PUT', `${L}/products/${id}`, fm, { nameAr: `KPROOF-${name} ${f.tag}`, amount: 2400, discountRate: 0.1, months: 6, notes: null }));
+      const answers = await Promise.all(calls.map((call) => call()));
+      const [edit] = answers.splice(at, 1);
+      eq(answers.map((r) => r.status).join(' '), '201 201 201', `round ${round}: every registration`);
+      ok(edit.status === 204 || edit.status === 409 && edit.code === 'Loan.ProductLocked', `round ${round}: the edit: ${edit.status} ${edit.code}`);
+      eq(sql1(`select "Months" from fin."LoanProducts" where "Id" = '${id}'`), edit.status === 204 ? '6' : '12', `round ${round}: the product's terms follow the edit's answer`);
+      eq(isLocked(id), 't', `round ${round}: the product is locked`);
+      eq(loansOf(id), '3 3 0', `round ${round}: loans, numbers, loans with other terms`);
+      outcomes.push(edit.status);
+    }
+    log(`fin10 17: the edits answered ${outcomes.join(' ')}`);
+    eq(apiLogCount('40P01') - deadlocks, 0, 'no 40P01 in the API log');
+    assertLoanConsistent('fin10 17');
   });
 
   return s.results;

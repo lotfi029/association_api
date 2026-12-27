@@ -120,7 +120,8 @@ are public.
   `TransactionPostings`.
 - Never change a tracked `FinancialAccount` after the engine has run in the same handler.
 - A reversal is the only way to undo approved money. It is dated today.
-- Loans: `LoanLedger` is the only writer of loan state. `fin_loan_check.sql` must return 0 rows.
+- Loans: `LoanLedger` is the only writer of loan state. `fin_loan_check.sql` must return 0 rows. A registration and a product
+  edit take `LoanProductLock` before they read the product (the first loan locks its terms).
 - Party accounts: see `## PTY` below; the spec and decisions are in `association_docs/modules/finance/party-accounts/`.
 - **Needs (NWF).** A from-needs press takes the family keys, then `NeedLocks.Keys`, then the module's own locks
   (`check-readiness-lock.mjs` checks it). It re-reads every needId under those locks; a hidden or out-of-scope need is
