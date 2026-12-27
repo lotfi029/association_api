@@ -11,6 +11,8 @@ This file lists only the rules that are still in force. The full history (every 
 Modular monolith on .NET and PostgreSQL, API only. The front end is the sibling repo `association_web`. The UI is
 Arabic only. Owner preference: a plan is approved before it is built, and API and web are released together.
 
+Base every pull request on `master`. When the work depends on an open pull request, wait until that one is merged.
+
 ## Modules and schemas
 
 | Module | Schema | Notes |
