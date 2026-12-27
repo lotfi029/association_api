@@ -200,6 +200,8 @@ family's statement (received, loans; outside the invariant).
 
 ## Commands
 
+- **Before you push:** `node scripts/check.mjs` (Git Bash on Windows): every check that CI runs before the images. Its list is that
+  file; CI has no other. The single ones, while you build:
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
 - Format: `bash scripts/format-check.sh` (it runs dotnet format on a CRLF copy, then the domain-throws and nameEn gates)
 - Unit tests: `dotnet test Ams.Modular.slnx`

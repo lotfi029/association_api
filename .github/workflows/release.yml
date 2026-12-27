@@ -42,49 +42,9 @@ jobs:
           global-json-file: global.json
 
       # ---- gates ----
-      - name: Build (-warnaserror)
-        run: dotnet build Ams.Modular.slnx -warnaserror
-
-      - name: Unit tests
-        run: dotnet test Ams.Modular.slnx --no-build
-
-      - name: Format (dotnet format --verify-no-changes on a CRLF copy)
-        run: bash scripts/format-check.sh
-
-      - name: Error texts (every error code has its Arabic and English text)
-        run: node scripts/kproof/check-resx.mjs
-
-      - name: Lock order (kitchen readiness, finance, needs)
-        run: node scripts/kproof/check-readiness-lock.mjs
-
-      - name: Deploy consistency
-        run: |
-          set -euo pipefail
-          # D1: 99-grants.sql's insert-only ledgers = the migrations' REVOKE ... FROM PUBLIC tables
-          bash deploy/migrate/check-ledgers.sh
-          # the migrate image ships copies of the money checks; the kproof originals are the source of truth
-          for f in fin_balance_check fin_sponsorship_check fin_loan_check fin_party_check; do
-            diff -u "scripts/kproof/sql/$f.sql" "deploy/migrate/checks/$f.sql"
-          done
-          # DEPLOY-FIX-1: the counts checks.sh reads from the image = the counts cloud-verify.sh proves
-          for pair in EXPECT_CATALOG:EXPECTED_CATALOG EXPECT_FIN_TABLES:EXPECTED_FIN_TABLES; do
-            deploy_value="$(grep -oP "^${pair%%:*}=\K[0-9]+$" deploy/migrate/expect.env)"
-            verify_value="$(grep -oP "^${pair##*:}=\K[0-9]+" scripts/cloud-verify.sh)"
-            [ -n "$deploy_value" ] && [ "$deploy_value" = "$verify_value" ] \
-              || { echo "deploy/migrate/expect.env ${pair%%:*}=$deploy_value != cloud-verify.sh ${pair##*:}=$verify_value"; exit 1; }
-          done
-          # the proofs' own copy of the catalog count (cloud-fresh-check.sh reads expect.env itself)
-          deploy_value="$(grep -oP '^EXPECT_CATALOG=\K[0-9]+$' deploy/migrate/expect.env)"
-          proof_value="$(grep -oP '^export const EXPECTED_CATALOG = \K[0-9]+' scripts/kproof/proofs/lib.mjs)" || true
-          [ "$deploy_value" = "$proof_value" ] \
-            || { echo "deploy/migrate/expect.env EXPECT_CATALOG=$deploy_value != proofs/lib.mjs EXPECTED_CATALOG=$proof_value"; exit 1; }
-          # the dotnet-ef tool manifest pins the EF Core version the app builds against
-          ef_pkg="$(grep -oP 'Include="Microsoft.EntityFrameworkCore.Design" Version="\K[^"]+' Directory.Packages.props)"
-          ef_tool="$(jq -r '.tools["dotnet-ef"].version' dotnet-tools.json)"
-          [ "$ef_pkg" = "$ef_tool" ] || { echo "dotnet-tools.json dotnet-ef $ef_tool != Directory.Packages.props $ef_pkg"; exit 1; }
-
-      - name: Secret scan
-        run: bash deploy/secret-scan.sh
+      # The list of checks is in scripts/check.mjs; add or remove one there. Its build is the one the next steps use.
+      - name: Checks (build, unit tests, format, consistency)
+        run: node scripts/check.mjs
 
       # ---- migration scripts ----
       - name: Generate the 7 idempotent migration scripts
