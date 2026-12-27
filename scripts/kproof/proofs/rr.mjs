@@ -9,6 +9,8 @@
 //      Admin keeps AssignPermissions
 //   5  HR reads the roles and gives HR, Manager and Employee only (RR-D4)
 //   6  the Auditor holds no permission that changes data, and no health, attachment or family export permission (RR-D3)
+//   7  the role reads count members and permissions, the implied ones included; a member carries the department, and mayOpen says
+//      whether the reader may open the person (association_docs#183)
 // One user per role (kproof.rr.<role>@local) is made once and kept, so a run costs one login each (10 a minute per address).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -216,6 +218,40 @@ export default async function rr(f) {
     for (const [method, path] of [['POST', '/api/families'], ['POST', '/api/finance/funds'], ['POST', '/api/inventory/warehouses'], ['POST', '/api/kitchen/meals'], ['POST', '/api/employees'], ['POST', '/api/suppliers']]) {
       const { status } = await request(method, path, { token: tokens.Auditor ?? fail('no auditor token'), body: {} });
       eq(status, 403, `${method} ${path}`);
+    }
+  });
+
+  await s.proof(7, 'The role reads count members and permissions (implied included); a member carries the department and mayOpen', async () => {
+    const list = Object.fromEntries((await api('GET', '/api/roles', admin)).map((r) => [r.name, r]));
+    // Worked by hand: the approved board shows 33 for the finance manager; Admin holds the whole catalog; managing the
+    // families' attachments implies seeing them, which implies seeing the families.
+    eq(list.FinanceManager.permissionCount, 33, 'FinanceManager: permissions');
+    eq(list.Admin.permissionCount, EXPECTED_CATALOG, 'Admin: permissions');
+    const chain = await lastingRole(admin, 'KPROOF_RR_CHAIN', ['Inventory.Beneficiaries.Attachments.Manage']);
+    const counted = (await api('GET', '/api/roles', admin)).find((r) => r.id === chain);
+    eq(`${counted.permissionCount} ${counted.memberCount}`, '3 0', 'a two-step chain, and a role nobody holds');
+    const one = await api('GET', `/api/roles/${chain}`, admin);
+    eq(one.permissions.join(), 'Inventory.Beneficiaries.Attachments.Manage', 'permissions stays what was given');
+    eq(one.effectivePermissions.join(), 'Inventory.Beneficiaries.Attachments.Manage,Inventory.Beneficiaries.Attachments.View,Inventory.Beneficiaries.View', 'effectivePermissions');
+
+    const reads = await lastingRole(admin, 'KPROOF_RR_READS', ['Identity.Roles.View']);
+    const plain = await lastingUser(admin, 'reads', 'KPROOF_RR_READS');
+    const manager = await lastingUser(admin, 'readsmanager', 'Manager');
+    await api('POST', `/api/employees/${manager.id}/roles/${reads}`, admin);
+    const members = async (token) => (await api('GET', `/api/roles/${reads}/members`, token)).toSorted((a, b) => a.employeeId.localeCompare(b.employeeId));
+    const opens = async (token) => (await members(token)).filter((m) => m.mayOpen).map((m) => m.employeeId).join();
+    const all = await members(admin);
+    eq(all.map((m) => m.employeeId).join(), [plain.id, manager.id].toSorted().join(), 'the members');
+    eq((await api('GET', '/api/roles', admin)).find((r) => r.id === reads).memberCount, 2, 'memberCount');
+    const file = await api('GET', `/api/employees/${plain.id}`, admin);
+    ok(file.departmentNameAr, 'the person has a department');
+    eq(all.find((m) => m.employeeId === plain.id).departmentNameAr, file.departmentNameAr, 'departmentNameAr');
+    eq(await opens(admin), all.map((m) => m.employeeId).join(), 'Admin may open both');
+    // mayOpen says what GET /api/employees/{id} answers.
+    for (const [who, user, want] of [['a reader of roles only', plain, ''], ['a manager of no department', manager, manager.id]]) {
+      const token = await userToken(admin, user);
+      eq(await opens(token), want, `${who}: may open`);
+      for (const m of all) eq((await request('GET', `/api/employees/${m.employeeId}`, { token })).status === 200, m.employeeId === want, `${who}: the file agrees`);
     }
   });
 

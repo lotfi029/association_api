@@ -131,7 +131,7 @@ internal static class PermissionEvaluator
     /// every future chain staying one level deep.
     /// </para>
     /// </summary>
-    private static HashSet<string> ExpandImplications(HashSet<string> granted, IPermissionRegistry registry)
+    public static HashSet<string> ExpandImplications(IEnumerable<string> granted, IPermissionRegistry registry)
     {
         var expanded = new HashSet<string>(granted, StringComparer.Ordinal);
 

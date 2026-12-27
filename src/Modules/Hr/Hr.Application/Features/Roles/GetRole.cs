@@ -2,6 +2,7 @@ using BuildingBlocks;
 using BuildingBlocks.Access;
 using BuildingBlocks.Messaging;
 using Hr.Contracts.Roles;
+using Hr.Domain.Access;
 using Hr.Domain.Errors;
 using Hr.Infrastructure;
 using Hr.Infrastructure.Access;
@@ -33,6 +34,7 @@ internal sealed class GetRoleHandler(HrDbContext db, IPermissionRegistry registr
         DefaultRole? definition = RoleCatalog.Find(role.Name);
         return Result.Success(new RoleDetail(
             role.Id, role.Name!, role.NameAr, role.Description, role.IsSystemRole, permissions,
-            definition?.Area, definition is not null, RoleSummaries.MatchesDefault(definition, permissions, registry)));
+            definition?.Area, definition is not null, RoleSummaries.MatchesDefault(definition, permissions, registry),
+            [.. PermissionEvaluator.ExpandImplications(permissions, registry).Order(StringComparer.Ordinal)]));
     }
 }
