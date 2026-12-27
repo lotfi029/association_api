@@ -14,6 +14,7 @@
 //   10 204 when there is nothing to check
 //   11 a Draft reversal waits too when it takes money out: of an income, and of a transfer out of the fund that received it
 //   12 the money checks
+//   13 (4 and 5) the sponsorship's window and report: the fund's own balance beside what is left of the collected, null as above
 // Not proved here: a goods order of a sponsorship and a record without a fund (both 204).
 //
 // The sponsor's first payment is posted in fund A (400 of its 1000); the second stays a Draft income on purpose: the engine then lets
@@ -199,6 +200,15 @@ export default async function fck1(f) {
     ctx.officer = await person('fck1sponsor', ['SponsorshipOfficer'], []);
     await hidden('spn', ctx.officer.token, { enough: true, amount: 400 });
     await hidden('spnLarge', ctx.officer.token, { enough: false, amount: 800 });
+    // Collected 1200 (400 of it posted), nothing spent; the fund itself holds 1000.
+    ctx.sponsorship = (await api('GET', ctx.path.spn, admin)).order.sponsorshipId;
+    ctx.fundOf = async (token) => {
+      const m = (await api('GET', `/api/spn/sponsorships/${ctx.sponsorship}/money`, token)).fund;
+      const r = await api('GET', `/api/spn/reports/sponsorships/${ctx.sponsorship}`, token);
+      return `${m.balance} ${m.realBalance} / ${r.fundBalance} ${r.realBalance}`;
+    };
+    eq(await ctx.fundOf(admin), '1200 1000 / 1200 1000', 'the sponsorship, every permission');
+    eq(await ctx.fundOf(ctx.officer.token), '1200 null / 1200 null', 'the sponsorship officer: null, never 0');
   });
 
   await s.proof(5, 'A finance user limited to fund B: no figure of fund A, also on the order\'s /money; with access to fund A, every figure', async () => {
@@ -220,6 +230,8 @@ export default async function fck1(f) {
     eq(await money('store', admin), `${ctx.nameA} 1000 350 false`, 'the order that fits');
     eq(await money('storeLarge', ctx.limited.token), `${ctx.nameA} null null true`, 'the order\'s money, limited to fund B');
     eq(await money('store', ctx.limited.token), `${ctx.nameA} null null false`, 'the order that fits, limited to fund B');
+
+    eq(await ctx.fundOf(ctx.limited.token), '1200 null / 1200 null', 'the sponsorship, limited to fund B');
 
     // The fund access is read on each request, so the same sign-in has it at once.
     await setFundAccess(admin, ctx.A, ctx.limited.id, true);

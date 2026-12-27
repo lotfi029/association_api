@@ -55,11 +55,13 @@ public sealed record TransactionNeedChip(Guid? Id, string? Number, bool Hidden);
 
 /// <summary>Filters (plan §3): all optional; <see cref="Type"/>/<see cref="Status"/>/<see cref="Source"/> by name (an unknown one is a 400).
 /// <see cref="From"/>/<see cref="To"/> bound the document date, inclusive. <see cref="Search"/> matches the number, the reference, the
-/// statement, the other party's name as the row shows it, or, when it is a number, exactly that amount.</summary>
+/// statement, the other party's name as the row shows it, or, when it is a number, exactly that amount. <see cref="SupplierId"/>
+/// keeps the documents that pay this supplier or come from them.</summary>
 public sealed record GetTransactionsQuery(
     string? Type, string? Status, Guid? FundId, Guid? AccountId, Guid? CategoryId,
     DateOnly? From, DateOnly? To, bool? NeedsReview, string? Search, int Page, int PageSize,
-    string? PartyType = null, Guid? PartyId = null, bool? NeedsAction = null, bool? CreatedByMe = null, string? Source = null) : IQuery<TransactionPage>;
+    string? PartyType = null, Guid? PartyId = null, bool? NeedsAction = null, bool? CreatedByMe = null, string? Source = null,
+    Guid? SupplierId = null) : IQuery<TransactionPage>;
 
 public sealed record GetTransactionQuery(Guid Id) : IQuery<TransactionDetail>;
 

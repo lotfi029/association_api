@@ -559,6 +559,9 @@
   <data name="Finance.InsufficientBalance" xml:space="preserve">
     <value>The account's balance is not enough for this movement.</value>
   </data>
+  <data name="Finance.MainBoxCashOnly" xml:space="preserve">
+    <value>Only an active cash box can be the fund's main one.</value>
+  </data>
   <data name="Finance.AccountNeedsDefault" xml:space="preserve">
     <value>The account is the default account for needs - choose another default in the finance settings first.</value>
   </data>

@@ -16,7 +16,7 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227044334_DraftsMayWait";
+    public override string LastMigrationId => "20261227060231_MainCashBox";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -224,6 +224,9 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsActive")
                     .HasColumnType("boolean");
 
+                b.Property<bool>("IsMain")
+                    .HasColumnType("boolean");
+
                 b.Property<string>("NameAr")
                     .IsRequired()
                     .HasMaxLength(150)
@@ -265,11 +268,17 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Number")
                     .IsUnique();
 
+                b.HasIndex(new[] { "FundId" }, "UX_FinancialAccounts_Main")
+                    .IsUnique()
+                    .HasFilter("\"IsMain\"");
+
                 b.ToTable("FinancialAccounts", "fin", t =>
                     {
                         t.HasCheckConstraint("CK_FinancialAccounts_Balance", "\"Balance\" >= 0");
 
                         t.HasCheckConstraint("CK_FinancialAccounts_BankFields", "\"Type\" <> 2 OR (\"BankName\" IS NOT NULL AND \"AccountNumber\" IS NOT NULL)");
+
+                        t.HasCheckConstraint("CK_FinancialAccounts_Main", "NOT \"IsMain\" OR (\"Type\" = 1 AND \"IsActive\")");
 
                         t.HasCheckConstraint("CK_FinancialAccounts_OpeningBalance", "\"OpeningBalance\" >= 0");
                     });

@@ -43,6 +43,10 @@ internal static class FinanceErrors
     public static readonly Error AccountNeedsDefault = Error.Conflict(
         "Finance.AccountNeedsDefault", "The account is the default account for needs - choose another default in the finance settings first.");
 
+    /// <summary>The main box of a fund is where its installments are collected: an active cash box.</summary>
+    public static readonly Error MainBoxCashOnly = Error.Conflict(
+        "Finance.MainBoxCashOnly", "Only an active cash box can be the fund's main one.");
+
     public static readonly Error AccountNotEmpty = Error.Conflict(
         "Finance.AccountNotEmpty", "The account still has a balance or open documents; it cannot be deactivated.");
 

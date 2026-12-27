@@ -48,7 +48,7 @@ internal sealed class GetAccountsHandler(FinanceDbContext db, IFundContext fundC
             (decimal pendingIn, decimal pendingOut) = pending.GetValueOrDefault(x.a.Id);
             return new AccountSummary(
                 x.a.Id, x.a.Number, x.a.NameAr, x.a.Type.ToString(), x.a.FundId, x.NameAr, x.a.BankName, x.a.AccountNumber, x.a.Balance, x.a.IsActive,
-                reconciled.TryGetValue(x.a.Id, out DateOnly asOf) ? asOf : null, pendingIn, pendingOut);
+                reconciled.TryGetValue(x.a.Id, out DateOnly asOf) ? asOf : null, pendingIn, pendingOut, x.a.IsMain);
         })]);
     }
 }
@@ -80,6 +80,6 @@ internal sealed class GetAccountHandler(FinanceDbContext db, IFundContext fundCo
         return Result.Success(new AccountDetail(
             a.Id, a.Number, a.NameAr, a.Type.ToString(), a.FundId, row.NameAr, a.BankName, a.BankBranch, a.AccountNumber, a.Iban,
             a.CustodianEmployeeId, custodian, a.OpeningBalance, a.OpeningDate, a.Balance, a.Notes, a.IsActive, hasMovements, a.CreatedAtUtc,
-            reconciled.TryGetValue(a.Id, out DateOnly asOf) ? asOf : null, pendingIn, pendingOut));
+            reconciled.TryGetValue(a.Id, out DateOnly asOf) ? asOf : null, pendingIn, pendingOut, a.IsMain));
     }
 }

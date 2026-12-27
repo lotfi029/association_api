@@ -124,7 +124,7 @@ internal sealed class GetSpnDueHandler(
         List<SpnDueRow> mapped = await SpnOrderReads.DueRowsAsync(db, suppliers, currentUser, shown, ct);
         return new SpnDueList(
             to, total, rows.Where(r => r.Kind == OrderKind.Cash && !r.IsHeld).Sum(r => r.Due.Amount),
-            rows.Where(r => r.IsHeld).Sum(r => r.Due.Amount), mapped);
+            rows.Where(r => r.IsHeld).Sum(r => r.Due.Amount), mapped, rows.Sum(r => r.Due.Amount));
     }
 }
 

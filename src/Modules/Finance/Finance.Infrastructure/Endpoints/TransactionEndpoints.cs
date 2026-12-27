@@ -42,8 +42,8 @@ internal sealed class TransactionEndpoints : IEndpoint
             string? type = null, string? status = null, Guid? fundId = null, Guid? accountId = null, Guid? categoryId = null,
             DateOnly? from = null, DateOnly? to = null, bool? needsReview = null,
             string? search = null, int page = 1, int size = 20, string? partyType = null, Guid? partyId = null, bool? needsAction = null,
-            bool? createdByMe = null, string? source = null) =>
-            (await handler.HandleAsync(new GetTransactionsQuery(type, status, fundId, accountId, categoryId, from, to, needsReview, search, page, size, partyType, partyId, needsAction, createdByMe, source), ct))
+            bool? createdByMe = null, string? source = null, Guid? supplierId = null) =>
+            (await handler.HandleAsync(new GetTransactionsQuery(type, status, fundId, accountId, categoryId, from, to, needsReview, search, page, size, partyType, partyId, needsAction, createdByMe, source, supplierId), ct))
                 .Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.View);
 

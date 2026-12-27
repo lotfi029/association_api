@@ -13,6 +13,7 @@ using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Ledger;
 using FluentValidation;
+using Hr.Contracts;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 using Suppliers.Contracts;
@@ -162,7 +163,7 @@ internal sealed class GetAccountStatementValidator : AbstractValidator<GetAccoun
 /// whose document the caller may not see is not named (<see cref="WholeAccount.OtherFundMovement"/>).
 /// </summary>
 internal sealed class GetAccountStatementHandler(
-    FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
+    FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries, IEmployeeDirectory employees)
     : IQueryHandler<GetAccountStatementQuery, AccountStatement>
 {
     public async Task<Result<AccountStatement>> HandleAsync(GetAccountStatementQuery query, CancellationToken ct = default)
@@ -194,6 +195,8 @@ internal sealed class GetAccountStatementHandler(
                 x.e.FundId,
                 x.e.TransactionId,
                 x.e.CategoryId,
+                x.e.PostedBy,
+                x.e.PostedAtUtc,
                 Number = t == null ? null : t.Number,
                 Type = t == null ? (TransactionType?)null : t.Type,
                 Reference = t == null ? null : t.Reference,
@@ -212,6 +215,13 @@ internal sealed class GetAccountStatementHandler(
         Dictionary<Guid, string> beneficiaryNames = beneficiaryIds.Length == 0 ? [] : (await beneficiaries.GetAsync(beneficiaryIds, ct)).ToDictionary(b => b.Id, b => b.FullNameAr);
         Dictionary<Guid, string> accountNames = otherIds.Length == 0 ? [] : await db.FinancialAccounts.AsNoTracking()
             .Where(a => otherIds.Contains(a.Id)).ToDictionaryAsync(a => a.Id, a => a.NameAr, ct);
+
+        var openings = rows.Where(r => r.EntryType == LedgerEntryType.Opening && fundContext.CanAccess(r.FundId)).ToList();
+        Dictionary<Guid, string> enteredBy = openings.Count == 0
+            ? [] : (await employees.GetAsync([.. openings.Select(r => r.PostedBy).Distinct()], ct)).ToDictionary(e => e.Id, e => e.FullNameAr);
+        Guid[] openingFunds = [.. openings.Select(r => r.FundId).Distinct()];
+        Dictionary<Guid, string> fundNames = openings.Count == 0 ? [] : await db.Funds.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(f => openingFunds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.NameAr, ct);
 
         // `Running` is always the balance after the row: oldest first the row is added before it is shown, newest first it is
         // taken off after.
@@ -235,7 +245,10 @@ internal sealed class GetAccountStatementHandler(
                 : r.Text;
             result.Add(new AccountStatementRow(
                 r.Id, r.Date, r.EntryType.ToString(), r.Amount, running, r.TransactionId, r.Number, r.Type?.ToString(),
-                r.CategoryId is Guid c ? categories.GetValueOrDefault(c) : null, counterparty, r.Reference));
+                r.CategoryId is Guid c ? categories.GetValueOrDefault(c) : null, counterparty, r.Reference,
+                EnteredByNameAr: r.EntryType == LedgerEntryType.Opening ? enteredBy.GetValueOrDefault(r.PostedBy) : null,
+                EnteredAtUtc: r.EntryType == LedgerEntryType.Opening ? r.PostedAtUtc : null,
+                FundNameAr: r.EntryType == LedgerEntryType.Opening ? fundNames.GetValueOrDefault(r.FundId) : null));
         }
 
         return Result.Success(new AccountStatement(

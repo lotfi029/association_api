@@ -18,6 +18,7 @@ internal sealed class FinancialAccountConfiguration : IEntityTypeConfiguration<F
             t.HasCheckConstraint("CK_FinancialAccounts_Balance", "\"Balance\" >= 0");
             t.HasCheckConstraint("CK_FinancialAccounts_OpeningBalance", "\"OpeningBalance\" >= 0");
             t.HasCheckConstraint("CK_FinancialAccounts_BankFields", "\"Type\" <> 2 OR (\"BankName\" IS NOT NULL AND \"AccountNumber\" IS NOT NULL)");
+            t.HasCheckConstraint("CK_FinancialAccounts_Main", "NOT \"IsMain\" OR (\"Type\" = 1 AND \"IsActive\")");
         });
         builder.ConfigureEntityConventions();
 
@@ -37,6 +38,8 @@ internal sealed class FinancialAccountConfiguration : IEntityTypeConfiguration<F
         builder.Property(a => a.Balance).Metadata.SetAfterSaveBehavior(PropertySaveBehavior.Ignore);
 
         builder.HasOne<Fund>().WithMany().HasForeignKey(a => a.FundId).OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(a => a.FundId);
+        builder.HasIndex(a => a.FundId, "UX_FinancialAccounts_Main").IsUnique().HasFilter("\"IsMain\"");
 
         builder.Property<uint>("xmin").IsRowVersion();
     }

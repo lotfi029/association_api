@@ -34,7 +34,7 @@ internal sealed class CreateAccountValidator : AbstractValidator<CreateAccountCo
 /// Finance.Accounts.Manage. A new cash box or bank account in a fund in scope (404 otherwise) that is active (409
 /// <c>Finance.FundInactive</c>). With an opening balance, the account is saved first and then one <c>Opening</c> ledger row
 /// is posted through <see cref="MoneyLedgerEngine"/> - both inside the command's one transaction (R1): a failed post rolls
-/// the account back too. The account is not touched after the post (R6).
+/// the account back too. The account is not touched after the post (R6). A fund's only cash box is its main one (<see cref="MainBox"/>).
 /// </summary>
 internal sealed class CreateAccountHandler(
     FinanceDbContext db, IFundContext fundContext, IEmployeeDirectory employees, ICurrentUser currentUser, TimeProvider timeProvider)
@@ -65,6 +65,7 @@ internal sealed class CreateAccountHandler(
             return Result.Failure<Guid>(FinanceErrors.CustodianNotFound);
         }
 
+        await MainBox.LockAsync(db, command.FundId, ct);
         string number = await DocumentNumbering.NextAsync(db, "fac", "FAC", ct);
         Result<FinancialAccount> accountResult = FinancialAccount.Create(
             number, command.NameAr.Trim(), type, command.FundId, command.BankName, command.BankBranch, command.AccountNumber,
@@ -75,6 +76,12 @@ internal sealed class CreateAccountHandler(
         }
 
         FinancialAccount account = accountResult.Value!;
+        Result main = await MainBox.MarkIfOnlyAsync(db, fundContext, account, ct);
+        if (main.IsFailure)
+        {
+            return Result.Failure<Guid>(main.Error);
+        }
+
         await db.SaveChangesAsync(ct);
 
         if (command.OpeningBalance > 0)

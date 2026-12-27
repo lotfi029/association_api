@@ -87,6 +87,10 @@ internal sealed class FundAccountCategoryEndpoints : IEndpoint
         accounts.MapPost("/{id:guid}/status", async (Guid id, StatusRequest request, ICommandHandler<SetAccountActiveCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new SetAccountActiveCommand(id, request.IsActive), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Accounts.Manage);
+
+        accounts.MapPost("/{id:guid}/main", async (Guid id, MainAccountRequest request, ICommandHandler<SetMainAccountCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new SetMainAccountCommand(id, request.IsMain), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Accounts.Manage);
     }
 
     private static void MapCategories(RouteGroupBuilder categories)
@@ -113,6 +117,8 @@ internal sealed class FundAccountCategoryEndpoints : IEndpoint
     private sealed record FundRequest(string NameAr, string? Notes);
 
     private sealed record StatusRequest(bool IsActive);
+
+    private sealed record MainAccountRequest(bool IsMain);
 
     private sealed record FundStatusRequest(bool IsActive, bool? ConfirmWaiting = null);
 
