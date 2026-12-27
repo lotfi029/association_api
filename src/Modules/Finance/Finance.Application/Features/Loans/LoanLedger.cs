@@ -192,21 +192,14 @@ internal static class LoanLedger
     /// <summary>
     /// R2-FIX-1 (I-1, B5): an opening loan's figures are locked once a document touches it - a collection in any live state
     /// (Draft, PendingApproval, Approved, reversed or not: any non-opening allocation row, live or reversed, or a
-    /// not-rejected/cancelled Income) or a write-off: a live record, or an old entry that still waits. Read after <see cref="LockAsync"/>.
+    /// not-rejected/cancelled Income) or a live write-off. Read after <see cref="LockAsync"/>.
     /// </summary>
     public static async Task<bool> OpeningLockedAsync(FinanceDbContext db, IFundContext fundContext, Guid loanId, CancellationToken ct) =>
         await db.LoanAllocations.AsNoTracking().ApplyFundScope(db, fundContext).AnyAsync(a => a.LoanId == loanId && !a.IsOpening, ct)
         || await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext).AnyAsync(t => t.LoanId == loanId && t.Type == TransactionType.Income
             && t.Status != TransactionStatus.Rejected && t.Status != TransactionStatus.Cancelled, ct)
         || await db.LoanWriteOffs.AsNoTracking().ApplyFundScope(db, fundContext)
-            .AnyAsync(w => w.LoanId == loanId && !db.LoanWriteOffReversals.Any(r => r.WriteOffId == w.Id), ct)
-        || await WriteOffDraftWaitingAsync(db, fundContext, loanId, ct);
-
-    /// <summary>association_docs#140: a write-off entry (E5 on the loan) from before the one-step write-off that nobody has
-    /// posted or cancelled yet. None is created any more.</summary>
-    public static Task<bool> WriteOffDraftWaitingAsync(FinanceDbContext db, IFundContext fundContext, Guid loanId, CancellationToken ct) =>
-        db.SimpleEntries.AsNoTracking().ApplyFundScope(fundContext).AnyAsync(e => e.LoanId == loanId && e.Template == EntryTemplate.Forgive
-            && e.ReversalOfId == null && (e.Status == EntryStatus.Draft || e.Status == EntryStatus.Pending), ct);
+            .AnyAsync(w => w.LoanId == loanId && !db.LoanWriteOffReversals.Any(r => r.WriteOffId == w.Id), ct);
 
     /// <summary>The latest day anything standing happened to the loan: an opening loan's as-of date, its payout, its live
     /// collections. A write-off dated before it would make the figures of the days between wrong. These are the loan's own

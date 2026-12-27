@@ -21,13 +21,12 @@
 //
 // The sponsor's first payment is posted in the pocket (400); the second stays a Draft income on purpose: Finance then has an income
 // still waiting, which is not money that leaves the fund.
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { psqlSpawn } from '../../lib/psql.mjs';
-import { api, DB, eq, fail, log, REPO, sql1, suite, today, userToken, waitFor } from './lib.mjs';
+import { api, DB, eq, fail, log, sql1, suite, today, userToken, waitFor } from './lib.mjs';
 import {
   assertBalanced, categoryId, createAccount, expectError, expense, financeFixture, grantPermission, income, postSpnPayment, reverse, setFundAccess,
-  pocketOf, sqlScript, submit, fundOf, fundTransfer, serveModule,
+  pocketOf, submit, fundOf, fundTransfer, serveModule,
 } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
 
@@ -389,9 +388,8 @@ export default async function fck1(f) {
     await ctx.giveBack();
   });
 
-  await s.proof(12, 'Money checks: every balance = its movements, and the party ledger agrees with the money ledger', async () => {
+  await s.proof(12, 'Money checks: every balance = its movements', async () => {
     assertBalanced('end of fck1');
-    eq(sqlScript(readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'fin_party_check.sql'), 'utf8')), '', 'fin_party_check.sql');
   });
 
   return s.results;

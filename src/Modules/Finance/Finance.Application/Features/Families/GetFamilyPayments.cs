@@ -42,7 +42,7 @@ internal sealed class FamilyPaymentReader(
     /// <param name="household">The surviving family first, then the families merged into it; null = every family.</param>
     /// <param name="countedOnly">Only posted documents that are not reversed.</param>
     public async Task<List<FamilyPaymentRow>> ReadAsync(
-        PartyMoneyView view, IReadOnlyList<Guid>? household, DateOnly? from, DateOnly? to, bool countedOnly, CancellationToken ct)
+        MoneyView view, IReadOnlyList<Guid>? household, DateOnly? from, DateOnly? to, bool countedOnly, CancellationToken ct)
     {
         IQueryable<FinancialTransaction> docs = db.FinancialTransactions.AsNoTracking().ApplyFundScope(view.FundContext, view.Money)
             .Where(t => t.Type == TransactionType.Expense)
@@ -132,7 +132,7 @@ internal sealed class GetFamilyPaymentsHandler(
             return Result.Failure<FamilyPayments>(TransactionErrors.BeneficiaryNotFound);
         }
 
-        var view = PartyMoneyView.For(currentUser, fundContext);
+        var view = MoneyView.For(currentUser, fundContext);
         List<FamilyPaymentRow> rows = await new FamilyPaymentReader(db, families, needs, orderLines, currentUser)
             .ReadAsync(view, household, null, null, countedOnly: false, ct);
         List<FamilyPaymentRow> period = [.. rows

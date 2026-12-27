@@ -83,26 +83,6 @@ public static class FinancePermissions
         public const string Setup = "Finance.Loans.Setup";
     }
 
-    /// <summary>Rev. 2: simple entries «تسويات بسيطة».</summary>
-    public static class Entries
-    {
-        public const string View = "Finance.Entries.View";
-
-        /// <summary>Templates E1-E4.</summary>
-        public const string Create = "Finance.Entries.Create";
-
-        /// <summary>E5 forgive and E6 free entry.</summary>
-        public const string Free = "Finance.Entries.Free";
-    }
-
-    /// <summary>PTY: sponsor and family accounts «حسابات الأطراف».</summary>
-    public static class PartyAccounts
-    {
-        /// <summary>Move money between one sponsor's pockets, set a pocket's spending cap, change the free fund, close.
-        /// Dangerous.</summary>
-        public const string Move = "Finance.PartyAccounts.Move";
-    }
-
     /// <summary>RR (RR-D2): read and change <c>fin.Settings</c>. Split from the app-wide <c>Settings.*</c>.</summary>
     public static class Settings
     {

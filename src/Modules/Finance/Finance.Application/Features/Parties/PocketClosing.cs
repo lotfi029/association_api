@@ -6,12 +6,10 @@ using Finance.Contracts.Parties;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using Finance.Domain.Funds;
-using Finance.Domain.Parties;
 using Finance.Domain.Transactions;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Ledger;
-using Finance.Infrastructure.Parties;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -111,7 +109,7 @@ internal static class PocketClosing
             return TransactionErrors.PeriodReconciled;
         }
 
-        List<(FinancialTransaction Document, IReadOnlyList<Posting> Postings)> transfers = [];
+        List<Posting> postings = [];
         foreach (FundAccountSum part in parts.OrderBy(p => p.AccountId))
         {
             // A pocket may be below zero on one account while its total isn't: that part comes back to it.
@@ -129,24 +127,11 @@ internal static class PocketClosing
                 return posted;
             }
 
-            transfers.Add((made.Value!, TransactionPostings.For(made.Value!, null)));
+            postings.AddRange(TransactionPostings.For(made.Value!, null));
         }
 
         // One post for all of them: only what the two funds are left with counts, not a step on the way there.
-        Result result = await MoneyLedgerEngine.PostAsync(db, [.. transfers.SelectMany(t => t.Postings)], employeeId, nowUtc, ct);
-        if (result.IsFailure)
-        {
-            return result;
-        }
-
-        PartyAccountRef association = await PartyAccounts.EnsureAsync(
-            db, PartyType.Association, null, await PartyAccounts.GeneralFundIdAsync(db, ct), nowUtc, ct);
-        foreach ((FinancialTransaction document, IReadOnlyList<Posting> postings) in transfers)
-        {
-            PartyLedgerWriter.Stage(db, new PartyPlan([], association.Id), postings, document, employeeId, nowUtc);
-        }
-
-        return Result.Success();
+        return await MoneyLedgerEngine.PostAsync(db, postings, employeeId, nowUtc, ct);
     }
 #pragma warning restore AMS0002
 }

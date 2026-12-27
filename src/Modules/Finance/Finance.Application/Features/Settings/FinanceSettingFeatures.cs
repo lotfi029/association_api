@@ -60,7 +60,6 @@ internal sealed class UpdateFinanceSettingHandler(FinanceDbContext db, IAccountD
             FinanceSettingKeys.AttachmentAllowedExtensions => Extensions(command.Value),
             FinanceSettingKeys.LoansDaysToExecution => Int(command.Value, 0, 365),
             FinanceSettingKeys.LoansLateGraceDays => Int(command.Value, 0, 365),
-            FinanceSettingKeys.EntriesOpeningBalancesUntil => OptionalDate(command.Value),
             FinanceSettingKeys.NeedsDefaultAccountId => await DefaultAccountAsync(command.Value, ct),
             _ => null,
         };
@@ -90,14 +89,6 @@ internal sealed class UpdateFinanceSettingHandler(FinanceDbContext db, IAccountD
         int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int n) && n >= min && n <= max
             ? n.ToString(CultureInfo.InvariantCulture)
             : null;
-
-    /// <summary>Rev. 2 (D-2): "(none)" or a <c>yyyy-MM-dd</c> date.</summary>
-    private static string? OptionalDate(string raw) =>
-        raw.Trim() == FinanceSettingKeys.NoDate
-            ? FinanceSettingKeys.NoDate
-            : DateOnly.TryParseExact(raw.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly d)
-                ? d.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
-                : null;
 
     /// <summary>1-20 distinct positive denominations, at most 2 decimals, largest first.</summary>
     private static string? Denominations(string raw)

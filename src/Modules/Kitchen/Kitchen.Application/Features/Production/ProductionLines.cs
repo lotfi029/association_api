@@ -309,7 +309,7 @@ internal sealed class GetProductionLineFacetsHandler(KitchenDbContext db, ICurre
 /// <summary>A line with its ingredients' §12.3 balance, its material requests, movements and status history.</summary>
 internal sealed class GetProductionLineHandler(
     KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
-    IWarehouseDirectory warehouses, IFundDirectory funds)
+    IWarehouseDirectory warehouses)
     : IQueryHandler<GetProductionLineQuery, ProductionLineDetail>
 {
     public async Task<Result<ProductionLineDetail>> HandleAsync(GetProductionLineQuery query, CancellationToken ct = default)
@@ -322,8 +322,7 @@ internal sealed class GetProductionLineHandler(
 
         rows = await ProductionReads.NamedAsync(rows, warehouses, ct);
 
-        FundRef? fund = await funds.GetForPurchasesAsync(forKitchen: true, ct);
-        ProductionLineSummary line = rows[0] with { FundId = fund?.Id, FundNameAr = fund?.NameAr };
+        ProductionLineSummary line = rows[0];
         List<ProductionLineIngredient> ingredients = await LineMaterials.IngredientsAsync(db, [query.Id], ct);
         var balances = (await LineMaterials.BalancesAsync(db, [query.Id], ct)).ToDictionary(b => b.ItemId);
         var pending = (await LineMaterials.PendingAsync(db, stock, purchaseOrders, [query.Id], ct)).ToDictionary(p => p.ItemId);

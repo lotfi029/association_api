@@ -17,7 +17,7 @@ namespace Beneficiaries.Infrastructure.Endpoints;
 /// <summary>SPN (the sponsorship engine) - setup, lookups, needs and sponsorships under <c>/api/spn</c>.
 /// <list type="bullet">
 /// <item>Setup: <c>duration-types</c>, <c>settings</c> (Sponsorships.Settings to change, View to read).</item>
-/// <item>Lookups: <c>lookups/{funds|sponsors|items|warehouses|inventory-rate}</c> (View).</item>
+/// <item>Lookups: <c>lookups/{sponsors|items|warehouses|inventory-rate}</c> (View).</item>
 /// <item>Needs: list / get / pending (View); create, edit, «تفعيل» (submit), return to draft, end, propose / apply /
 /// withdraw a cost (Manage). APPROVALS-REMOVED: approve and decide answer 410.</item>
 /// <item>Sponsorships: list / get (View); every write (Manage) - create, edit, activate|suspend|resume, close, members,
@@ -100,10 +100,6 @@ internal sealed class SpnEndpoints : IEndpoint
     private static void MapLookups(RouteGroupBuilder spn)
     {
         RouteGroupBuilder lookups = spn.MapGroup("/lookups");
-        lookups.MapGet("/funds", async (IQueryHandler<GetSpnFundsQuery, IReadOnlyList<SpnFundItem>> h, CancellationToken ct, bool activeOnly = true) =>
-            Ok(await h.HandleAsync(new GetSpnFundsQuery(activeOnly), ct)))
-            .RequirePermission(View);
-
         lookups.MapGet("/sponsors", async (IQueryHandler<GetSpnSponsorsQuery, IReadOnlyList<SpnSponsorItem>> h, CancellationToken ct,
             string? search = null, Guid[]? ids = null, bool activeOnly = true) =>
             Ok(await h.HandleAsync(new GetSpnSponsorsQuery(search, ids, activeOnly), ct)))

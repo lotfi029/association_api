@@ -31,14 +31,14 @@ internal static class PositionCsv
     {
         var lines = new List<string>
         {
-            CsvFormat.Row("الصندوق", "النوع", "النقدية", "القروض لدى المستفيدين", "مستحقات لنا", "مستحقات علينا", "الصافي", "منها قروض قائمة عند البدء"),
+            CsvFormat.Row("الصندوق", "النوع", "النقدية", "القروض لدى المستفيدين", "الصافي", "منها قروض قائمة عند البدء"),
         };
         foreach (PositionFundRow f in r.Funds)
         {
-            lines.Add(CsvFormat.Row(FinanceReportCsv.FundName(f.FundNameAr, f.ParentFundId), FinanceEnumLabels.Ar<FundKind>(f.FundKind), f.Cash, f.Loans, f.OwedToUs, f.WeOwe, f.Net, f.OpeningLoans));
+            lines.Add(CsvFormat.Row(FinanceReportCsv.FundName(f.FundNameAr, f.ParentFundId), FinanceEnumLabels.Ar<FundKind>(f.FundKind), f.Cash, f.Loans, f.Net, f.OpeningLoans));
         }
 
-        lines.Add(CsvFormat.Row($"الإجمالي في {CsvFormat.Date(r.AsOf)}", null, r.Cash, r.Loans, r.OwedToUs, r.WeOwe, r.Net, r.OpeningLoans));
+        lines.Add(CsvFormat.Row($"الإجمالي في {CsvFormat.Date(r.AsOf)}", null, r.Cash, r.Loans, r.Net, r.OpeningLoans));
         return string.Join(Environment.NewLine, lines) + Environment.NewLine;
     }
 }

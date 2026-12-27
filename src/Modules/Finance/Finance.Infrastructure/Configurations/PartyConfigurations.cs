@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 namespace Finance.Infrastructure.Configurations;
 
 /// <summary>PTY - <c>fin.PartyAccounts</c>. One row per (type, party); the Association is the one row with a null party
-/// (<c>UX_PartyAccounts_Party</c> is NULLS NOT DISTINCT). Opened by <c>PartyAccounts.EnsureAsync</c> with
+/// (<c>UX_PartyAccounts_Party</c> is NULLS NOT DISTINCT). It was opened with
 /// <c>INSERT … ON CONFLICT DO NOTHING</c>.</summary>
 internal sealed class PartyAccountConfiguration : IEntityTypeConfiguration<PartyAccount>
 {

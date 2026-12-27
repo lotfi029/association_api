@@ -391,7 +391,7 @@ internal sealed class ChangeSpnSponsorshipHandler(BeneficiariesDbContext db, ICu
 /// <summary>«إغلاق البرنامج»: the program ends and its pocket stops in one transaction, with what is left moved to the fund the user
 /// chose (association_docs#221). An empty pocket asks nothing.</summary>
 internal sealed class CloseSpnSponsorshipHandler(
-    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, ISponsorshipPosting posting, IPartyBalanceReader partyBalances)
+    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, ISponsorshipPosting posting, ISponsorshipMoneyReader sponsorshipMoney)
     : ICommandHandler<CloseSpnSponsorshipCommand>
 {
     public async Task<Result> HandleAsync(CloseSpnSponsorshipCommand command, CancellationToken ct)
@@ -410,7 +410,7 @@ internal sealed class CloseSpnSponsorshipHandler(
 
         Guid employee = SpnRules.Employee(currentUser);
         string reason = string.IsNullOrWhiteSpace(command.Reason) ? "أُغلق البرنامج" : command.Reason;
-        Result closed = await SpnLifecycle.CloseAsync(db, partyBalances, sponsorship, command.On, reason, employee, timeProvider, ct);
+        Result closed = await SpnLifecycle.CloseAsync(db, sponsorshipMoney, sponsorship, command.On, reason, employee, timeProvider, ct);
         if (closed.IsFailure)
         {
             return closed;

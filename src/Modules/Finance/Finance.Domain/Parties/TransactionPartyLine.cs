@@ -1,13 +1,9 @@
-using Finance.Domain.Errors;
-using SharedKernel;
-
 namespace Finance.Domain.Parties;
 
 /// <summary>
-/// PTY - the planned attribution of a system Draft, table <c>fin.TransactionPartyLines</c>. Written when the SPN inbox
-/// handlers record a Draft, copied into <c>fin.PartyLedger</c> by <c>PartyLedgerWriter</c> when the document posts. The party
-/// is named by (<see cref="PartyType"/>, <see cref="PartyId"/>) so its account can be opened at posting. Feeds «بانتظار
-/// الترحيل» on statements.
+/// Table <c>fin.TransactionPartyLines</c>: the parties a system Draft planned to name.
+/// Retired with the party accounts (association_docs#225) - properties only, kept so the table stays mapped (BR-007). The app no longer writes it; the
+/// EF configuration is unchanged.
 /// </summary>
 internal sealed class TransactionPartyLine
 {
@@ -28,38 +24,4 @@ internal sealed class TransactionPartyLine
     public Guid? ForPartyId { get; private set; }
     public Guid? OrderId { get; private set; }
     public Guid? OrderLineId { get; private set; }
-
-    public static Result<TransactionPartyLine> Create(
-        Guid transactionId, PartyType partyType, Guid? partyId, Guid fundId, Guid? sponsorshipId, PartyDirection direction,
-        decimal amount, PartyLedgerKind kind, PartyType? forPartyType, Guid? forPartyId, Guid? orderId, Guid? orderLineId)
-    {
-        bool isAssociation = partyType == PartyType.Association;
-        bool hasParty = partyId is not null;
-        if (transactionId == Guid.Empty || fundId == Guid.Empty || isAssociation == hasParty)
-        {
-            return DomainErrors.IdRequired;
-        }
-
-        if (amount <= 0 || !Enum.IsDefined(partyType) || !Enum.IsDefined(direction) || !Enum.IsDefined(kind))
-        {
-            return DomainErrors.ValueOutOfRange;
-        }
-
-        return new TransactionPartyLine
-        {
-            Id = Guid.CreateVersion7(),
-            TransactionId = transactionId,
-            PartyType = partyType,
-            PartyId = partyId,
-            FundId = fundId,
-            SponsorshipId = sponsorshipId,
-            Direction = direction,
-            Amount = amount,
-            Kind = kind,
-            ForPartyType = forPartyType,
-            ForPartyId = forPartyId,
-            OrderId = orderId,
-            OrderLineId = orderLineId,
-        };
-    }
 }

@@ -77,11 +77,10 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     /// <summary>Rev. 2: a loan payout (Expense) or collection (Income), and the reversal of one.</summary>
     public Guid? LoanId { get; private set; }
 
-    /// <summary>PTY: the pocket move a cross-fund transfer belongs to - its party rows are the move's, never the
-    /// Association's.</summary>
+    /// <summary>History only: the move between a sponsor's pockets an old transfer was made for.</summary>
     public Guid? PartyMoveId { get; private set; }
 
-    /// <summary>Rev. 2: the WeOwe / OwedToUs simple entry this expense pays or this income collects.</summary>
+    /// <summary>History only: the simple entry an old expense paid or an old income collected.</summary>
     public Guid? SettlesEntryId { get; private set; }
 
     /// <summary>Rev. 2: the payroll posting whose net pay this expense is.</summary>
@@ -142,7 +141,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     public static Result<FinancialTransaction> NewIncome(
         string number, DateOnly date, decimal amount, Guid? accountId, Guid fundId, FundKind fundKind, Guid? categoryId,
         PaymentMethod? paymentMethod, Guid? sourceSupplierId, string? sourceText, string? reference, string? notes,
-        Guid createdBy, TransactionSource source, Guid? loanId = null, Guid? settlesEntryId = null)
+        Guid createdBy, TransactionSource source, Guid? loanId = null)
     {
         Result<FinancialTransaction> created = Base(number, TransactionType.Income, source, date, amount, fundId, fundKind, createdBy);
         if (created.IsFailure)
@@ -159,7 +158,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.Reference = reference;
         t.Notes = notes;
         t.LoanId = loanId;
-        t.SettlesEntryId = settlesEntryId;
         return t.Created(TransactionStatus.Draft, createdBy);
     }
 
@@ -167,7 +165,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         string number, DateOnly date, decimal amount, Guid? accountId, Guid fundId, FundKind fundKind, Guid? categoryId,
         PaymentMethod? paymentMethod, Guid? payeeSupplierId, Guid? payeeFamilyId, string? payeeText, string? reference,
         string? notes, Guid createdBy, TransactionSource source,
-        Guid? loanId = null, Guid? settlesEntryId = null, Guid? payrollPostingId = null)
+        Guid? loanId = null)
     {
         Result<FinancialTransaction> created = Base(number, TransactionType.Expense, source, date, amount, fundId, fundKind, createdBy);
         if (created.IsFailure)
@@ -185,8 +183,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.Reference = reference;
         t.Notes = notes;
         t.LoanId = loanId;
-        t.SettlesEntryId = settlesEntryId;
-        t.PayrollPostingId = payrollPostingId;
         return t.Created(TransactionStatus.Draft, createdBy);
     }
 
@@ -750,29 +746,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         AttachmentFileName = null;
         AttachmentContentType = null;
 
-        return Result.Success();
-    }
-
-    /// <summary>PTY phase 4: marks a Draft transfer as one pocket move (its party rows carry the move id).</summary>
-    public Result SetPartyMove(Guid moveId)
-    {
-        if (moveId == Guid.Empty)
-        {
-            return DomainErrors.IdRequired;
-        }
-
-        if (Type is not (TransactionType.Transfer or TransactionType.FundTransfer))
-        {
-            return DomainErrors.ValueInvalid;
-        }
-
-        Result draft = EnsureDraft();
-        if (draft.IsFailure)
-        {
-            return draft;
-        }
-
-        PartyMoveId = moveId;
         return Result.Success();
     }
 

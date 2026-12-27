@@ -147,15 +147,6 @@ internal sealed class UpdateSpnSettingsHandler(BeneficiariesDbContext db, TimePr
 
 // ---------- lookups (names only) ----------
 
-internal sealed class GetSpnFundsHandler(IFundDirectory funds) : IQueryHandler<GetSpnFundsQuery, IReadOnlyList<SpnFundItem>>
-{
-    public async Task<Result<IReadOnlyList<SpnFundItem>>> HandleAsync(GetSpnFundsQuery query, CancellationToken ct)
-    {
-        IReadOnlyList<FundRef> rows = await funds.ListAsync(query.ActiveOnly, ct);
-        return rows.OrderBy(f => f.NameAr).ThenBy(f => f.Id).Select(f => new SpnFundItem(f.Id, f.Code, f.NameAr, f.IsActive)).ToList();
-    }
-}
-
 internal sealed class GetSpnSponsorsValidator : AbstractValidator<GetSpnSponsorsQuery>
 {
     public GetSpnSponsorsValidator()

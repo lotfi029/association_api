@@ -29,7 +29,6 @@ internal sealed class SimpleEntryConfiguration : IEntityTypeConfiguration<Simple
             t.HasCheckConstraint("CK_SimpleEntries_Status", "\"Status\" BETWEEN 1 AND 6");
         });
         builder.ConfigureEntityConventions();
-        builder.Ignore(e => e.CarriesOpenAmount);
 
         builder.Property(e => e.Number).HasMaxLength(20).IsRequired();
         builder.HasIndex(e => e.Number).IsUnique();

@@ -4,7 +4,6 @@ using Beneficiaries.Contracts.Needs;
 using BuildingBlocks;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Persistence;
-using Finance.Application.Features.Entries;
 using Finance.Application.Features.Loans;
 using Finance.Contracts;
 using Finance.Contracts.Transactions;
@@ -15,7 +14,6 @@ using Finance.Domain.Transactions;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Ledger;
-using Finance.Infrastructure.Parties;
 using Finance.Infrastructure.Settings;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -53,11 +51,11 @@ internal static class TransactionLock
 /// <item>(rev. 2) the loan row and its installments of a payout, a collection or the reversal of one - plan §6's order:
 /// document → loan → loan installments → accounts; the checks (payout pending, overpay re-check,
 /// no live collection on a payout reversal) run before anything is posted;</item>
+/// <item><see cref="PartyRules"/>: no new money for a stopped sponsor or family - 409 <c>Party.Inactive</c>;</item>
 /// <item><see cref="MoneyLedgerEngine.LockAccountsAsync"/>;</item>
 /// <item>active accounts - 409 (S1: after the account lock);</item>
 /// <item>(FIN-FIX-1 C6) a reversal is re-dated to today and its postings rebuilt;</item>
 /// <item>period lock - 409 <c>Finance.PeriodReconciled</c> (S1: after the account lock);</item>
-/// <item>(PTY) <see cref="PartyLedgerWriter.PlanAsync"/> - before the account lock; its rows are staged right after the post;</item>
 /// <item><see cref="FundCover.DecideAsync"/> - locks the document's funds, the last lock: active - 409 <c>Finance.FundInactive</c> - and
 /// enough, or the rest from the general fund, or a confirmed below zero - 409 <c>Finance.FundShort</c>;</item>
 /// <item>the transfer that brings the rest, or the reversal of the one the original came with, joins this document
@@ -138,34 +136,10 @@ internal static class TransactionApproval
             loanPlan = checkedLoan.Value;
         }
 
-        // Rev. 2 (§3.4 Settlement): a settling document, or the reversal of one, locks its entry here - after the document
-        // (and the loan branch, exclusive), before the accounts - and re-checks what is still open.
-        Guid? settledEntryId = doc.Type is TransactionType.Income or TransactionType.Expense ? doc.SettlesEntryId
-            : doc.Type == TransactionType.Reversal ? original?.SettlesEntryId
-            : null;
-        Domain.Entries.SimpleEntry? settled = null;
-        if (settledEntryId is Guid sid2)
+        Result party = await PartyRules.CheckAsync(db, doc, suppliers, families, ct);
+        if (party.IsFailure)
         {
-            await EntryLock.LockAsync(db, [sid2], ct);
-            settled = await db.SimpleEntries.ApplyFundScope(fundContext).FirstOrDefaultAsync(e => e.Id == sid2, ct);
-            if (settled is null)
-            {
-                return Result.Failure<FinancialTransaction>(TransactionErrors.NotFound);
-            }
-
-            if (doc.Type != TransactionType.Reversal
-                && (settled.Status != Domain.Enums.EntryStatus.Approved || settled.OpenAmount is not decimal open || doc.Amount > open))
-            {
-                return Result.Failure<FinancialTransaction>(EntryErrors.OverSettled);
-            }
-        }
-
-        // PTY: the party rows are planned (accounts opened, giving pockets locked and checked) after the document, loan and
-        // entry locks and before the account locks - document → loan / entry → party pockets → accounts.
-        Result<PartyPlan> partyPlan = await PartyLedgerWriter.PlanAsync(db, doc, original, suppliers, nowUtc, ct, families);
-        if (partyPlan.IsFailure)
-        {
-            return Result.Failure<FinancialTransaction>(partyPlan.Error);
+            return party.Error;
         }
 
         IReadOnlyList<Posting> postings = TransactionPostings.For(doc, original);
@@ -241,12 +215,6 @@ internal static class TransactionApproval
             return Result.Failure<FinancialTransaction>(posted.Error);
         }
 
-        PartyLedgerWriter.Stage(db, partyPlan.Value!, postings, doc, approverId, nowUtc);
-        if (linked.Value is { } transfer)
-        {
-            PartyLedgerWriter.Stage(db, new PartyPlan([], partyPlan.Value!.AssociationAccountId), transfer.Postings, transfer.Document, approverId, nowUtc);
-        }
-
         if (decision.GeneralBelowZero || decision.BelowZero && doc.Type != TransactionType.Adjustment)
         {
             Result confirmed = doc.ConfirmBelowZero(approverId);
@@ -272,28 +240,6 @@ internal static class TransactionApproval
         }
 
         await StageNeedEventsAsync(db, doc, original, nowUtc, ct);
-
-        if (settled is not null)
-        {
-            if (doc.Type == TransactionType.Reversal)
-            {
-                Result unsettleResult = settled.Unsettle(doc.Amount);
-                if (unsettleResult.IsFailure)
-                {
-                    return unsettleResult.Error;
-                }
-
-            }
-            else
-            {
-                Result settleResult = settled.Settle(doc.Amount);
-                if (settleResult.IsFailure)
-                {
-                    return settleResult.Error;
-                }
-
-            }
-        }
 
         if (loan is not null)
         {

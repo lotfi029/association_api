@@ -91,7 +91,7 @@ internal sealed class UpdateTransactionHandler(
                         return Result.Failure(kept);
                     }
 
-                    // Rev. 2: a settlement keeps its settlement category.
+                    // An old settlement keeps its settlement category.
                     if (doc.SettlesEntryId is not null && command.CategoryId != doc.CategoryId)
                     {
                         return Result.Failure(TransactionErrors.CategoryMismatch);

@@ -117,14 +117,6 @@ internal static class TransactionSubmit
                 return checkd;
             }
 
-            if (doc.SettlesEntryId is Guid entryId)
-            {
-                Result<SettlementTarget> settles = await SettlementRules.CheckAsync(db, fundContext, doc.Type, entryId, doc.FundId, doc.Amount, doc.Id, ct);
-                if (settles.IsFailure)
-                {
-                    return settles;
-                }
-            }
         }
 
         if (doc.Type is TransactionType.Expense or TransactionType.Transfer)

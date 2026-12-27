@@ -10,7 +10,6 @@ using Finance.Domain.Errors;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Ledger;
-using Finance.Infrastructure.Parties;
 using FluentValidation;
 using Hr.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -43,7 +42,7 @@ internal sealed class CreateAccountHandler(
 {
     public async Task<Result<Guid>> HandleAsync(CreateAccountCommand command, CancellationToken ct = default)
     {
-        Guid openingFund = command.FundId ?? await PartyAccounts.GeneralFundIdAsync(db, ct);
+        Guid openingFund = command.FundId ?? await ModuleFund.GeneralIdAsync(db, ct);
         if (command.FundId is not null || command.OpeningBalance > 0)
         {
             Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, openingFund, ct);
@@ -102,8 +101,6 @@ internal sealed class CreateAccountHandler(
                 return Result.Failure<Guid>(posted.Error);
             }
 
-            await PartyLedgerWriter.StageOpeningAsync(
-                db, account.FundId, command.OpeningBalance, command.OpeningDate, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, ct);
             await db.SaveChangesAsync(ct);
         }
 

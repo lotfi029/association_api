@@ -42,7 +42,7 @@ internal static class FundCover
         FundConsentBudget consent, CancellationToken ct)
     {
         var moved = postings.GroupBy(p => p.FundId).ToDictionary(g => g.Key, g => g.Sum(p => p.Amount));
-        Guid generalId = await Infrastructure.Parties.PartyAccounts.GeneralFundIdAsync(db, ct);
+        Guid generalId = await ModuleFund.GeneralIdAsync(db, ct);
         Guid[] ids = [.. moved.Keys.Append(generalId).Distinct()];
         await MoneyLedgerEngine.LockFundsAsync(db, consent.FromGeneral ? ids : [.. moved.Keys], ct);
 
@@ -87,7 +87,7 @@ internal static class FundCover
     public static async Task<Result> CheckTotalAsync(
         FinanceDbContext db, IFundContext fundContext, Guid fundId, decimal total, FundConsentBudget consent, CancellationToken ct)
     {
-        Guid generalId = await Infrastructure.Parties.PartyAccounts.GeneralFundIdAsync(db, ct);
+        Guid generalId = await ModuleFund.GeneralIdAsync(db, ct);
         Guid[] ids = [fundId, generalId];
         Dictionary<Guid, Fund> funds = await db.Funds.AsNoTracking().Where(f => ids.Contains(f.Id)).ToDictionaryAsync(f => f.Id, ct);
         Dictionary<Guid, decimal> has = await FundBalances.TotalsAsync(db.MoneyLedger.AsNoTracking().Where(e => ids.Contains(e.FundId)), ct);

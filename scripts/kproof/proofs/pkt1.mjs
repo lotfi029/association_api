@@ -17,12 +17,11 @@
 //  12  closing an empty program asks for nothing
 //  14  a completed order whose document is reversed can be cancelled and is due again; a program's long name still makes its pocket
 //  13  closing while a payment posts: the money is moved or the payment is refused, never left in a stopped pocket
-// Every money proof ends with fin_balance_check.sql and fin_party_check.sql (0 rows each).
+// Every money proof ends with fin_balance_check.sql (0 rows).
 import { api, eq, fail, familyBody, familyHead, ok, request, sql1, suite, today, waitFor } from './lib.mjs';
-import {
-  apiLogCount, categoryId, concurrently, createAccount, expectError, financeFixture, FUND, income, pocketOf, postSpnPayment, reverse, submit, txn,
+import { 
+  assertBalanced, apiLogCount, categoryId, concurrently, createAccount, expectError, financeFixture, FUND, income, pocketOf, postSpnPayment, reverse, submit, txn,
 } from './finlib.mjs';
-import { assertParty } from './pty.mjs';
 import { newUser } from './rvlib.mjs';
 
 const BASE = process.env.AMS_API_URL ?? 'http://localhost:5280';
@@ -142,7 +141,7 @@ export default async function pkt1(f) {
     eq(answer(await post(late)), '409 Party.Inactive', 'a stopped sponsor');
     for (const id of [nameless, late]) await api('POST', `${T}/${id}/cancel`, fm, { reason: 'KPROOF' }, [204]);
     eq(total(a.pocket), 40, 'only the named one is in the pocket');
-    assertParty('pkt1 2');
+    assertBalanced('pkt1 2');
   });
 
   await s.proof(3, 'money out by hand needs the permission and a reason', async () => {
@@ -159,7 +158,7 @@ export default async function pkt1(f) {
     eq(`${answer(short)} ${short.data?.canTakeRest} ${short.data?.canGoBelowZero}`, '409 Finance.FundShort false false', 'a transfer never takes more than the pocket has');
     await api('POST', `${T}/${move}/cancel`, fm, { reason: 'KPROOF' }, [204]);
     eq(total(a.pocket), 25, 'the pocket');
-    assertParty('pkt1 3');
+    assertBalanced('pkt1 3');
   });
 
   await s.proof(4, 'an order executed with an account is paid at once', async () => {
@@ -172,7 +171,7 @@ export default async function pkt1(f) {
     eq(`${await state(o)} ${total(b.pocket)}`, 'Executed Posted 100', 'paid, from the pocket');
     await new Promise((r) => { setTimeout(r, 3000); }); // the outbox delivers the order's event: nothing more to do
     eq(sql1(`select count(*) from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${o}'`), '1', 'one document');
-    assertParty('pkt1 4');
+    assertBalanced('pkt1 4');
   });
 
   await s.proof(5, 'a short pocket: declined, nothing happens; accepted, the general fund\'s part comes with it', async () => {
@@ -189,7 +188,7 @@ export default async function pkt1(f) {
     eq(answer(await pay(o, { accountId: ctx.box, consent: { missing: 60, fromGeneral: true } })), '204', 'accepted');
     eq(`${await state(o)} ${total(b.pocket)} ${before - total(GEN)}`, 'Executed Posted 0 60', 'paid, the pocket is empty, 60 from the general fund');
     eq((await txn(fm, docOf(o))).linked.map((l) => l.amount).join(), '60', 'one linked transfer');
-    assertParty('pkt1 5');
+    assertBalanced('pkt1 5');
   });
 
   await s.proof(6, 'without the permission to post: a Draft, unpaid until it is posted, and the question comes then', async () => {
@@ -208,7 +207,7 @@ export default async function pkt1(f) {
     eq(answer(await post(doc)), '409 Finance.FundShort', 'whoever posts it is asked');
     eq(answer(await post(doc, fm, { consent: { missing: 80, fromGeneral: true } })), '204', 'and answers');
     eq(await state(o), 'Executed Posted', 'paid now');
-    assertParty('pkt1 6');
+    assertBalanced('pkt1 6');
   });
 
   await s.proof(7, 'two people paying at once can\'t spend the pocket twice', async () => {
@@ -222,7 +221,7 @@ export default async function pkt1(f) {
     if (deadlocks !== null) eq(apiLogCount('40P01'), deadlocks, 'no deadlock');
     const left = (await state(one)).startsWith('Prepared') ? one : two;
     await api('POST', `${ORDERS}/${left}/cancel`, admin, { reason: 'KPROOF' }, [204]);
-    assertParty('pkt1 7');
+    assertBalanced('pkt1 7');
   });
 
   await s.proof(8, 'one order for two families: each has its share, and the documents list finds it by either', async () => {
@@ -241,7 +240,7 @@ export default async function pkt1(f) {
     ok(bySponsor.items.length >= 3 && bySponsor.items.every((i) => i.type === 'Income'), 'found by the sponsor: their receipts');
     const spent = await api('GET', `/api/finance/reports/family-received?familyId=${families[0]}`, fm);
     ok(spent.lines.some((l) => l.payerType === 'Program' && l.payerNameAr === b.name && l.amount >= 120), `the program is the payer: ${JSON.stringify(spent.lines)}`);
-    assertParty('pkt1 8');
+    assertBalanced('pkt1 8');
   });
 
   await s.proof(9, 'a sponsor\'s page: what each paid in, and the program\'s spending, which they share', async () => {
@@ -271,7 +270,7 @@ export default async function pkt1(f) {
     const own = await api('GET', `${SPS}/${p.id}/money`, admin);
     eq(`${own.received} ${own.spent} ${own.fund.balance} ${own.members.find((m) => m.supplierId === sponsors[0]).paid}`, '185 150 35 100', 'the program\'s own figures leave the reversed receipt out too');
     eq(await read(sponsors[0], ctx.officer), `  ${p.name}:true:null:null`, 'the officer: null, never 0');
-    assertParty('pkt1 9');
+    assertBalanced('pkt1 9');
   });
 
   await s.proof(14, 'a completed order whose document is reversed can be cancelled, and its family is due again; a long name', async () => {
@@ -291,7 +290,7 @@ export default async function pkt1(f) {
     eq(`${await state(o)} ${total(p.pocket)}`, 'Completed Reversed 50', 'the money is back');
     await api('POST', `${ORDERS}/${o}/cancel`, admin, { reason: 'KPROOF' }, [204]);
     ok((await api('GET', `/api/spn/due?sponsorshipId=${p.id}`, admin)).rows.some((r) => r.familyId === ctx.families[1]), 'due again');
-    assertParty('pkt1 14');
+    assertBalanced('pkt1 14');
   });
 
   await s.proof(10, 'what waits stops the closing', async () => {
@@ -326,7 +325,7 @@ export default async function pkt1(f) {
     eq(sql1(`select f."IsActive" || ' ' || s."Status" from spn."Sponsorships" s join fin."Funds" f on f."Id" = s."FundId" where s."Id" = '${p.id}'`), 'false 4', 'both are closed');
     const undo = await request('POST', `${T}/${docOf(first)}/reverse`, { token: fm, body: { reason: 'KPROOF' } });
     eq(undo.status === 201 ? answer(await post(undo.data.id)) : answer(undo), '409 Finance.FundInactive', 'its documents are not reversed any more');
-    assertParty('pkt1 11');
+    assertBalanced('pkt1 11');
   });
 
   await s.proof(12, 'closing an empty program asks for nothing', async () => {
@@ -351,7 +350,7 @@ export default async function pkt1(f) {
     }
     if (deadlocks !== null) eq(apiLogCount('40P01'), deadlocks, 'no deadlock');
     ok(seen.length === 6, seen.join(', '));
-    assertParty('pkt1 13');
+    assertBalanced('pkt1 13');
   });
 
   return s.results;

@@ -59,9 +59,9 @@
 //  39  201 ids → 400 (Arabic), duplicates / empty → 400; kitchen stores and inactive warehouses are never used (O3)
 //  40  a death keeps a need with a live Draft; a move is refused (Family.HasOpenNeedDocuments), a merge too; /needs/supply = psql
 // N3 (Finance makes expenses from needs; 07's N3 list, renumbered 41-52; every money step ends with fin_balance_check.sql
-// and fin_party_check.sql at 0 rows):
+// at 0 rows):
 //  41  «تنفيذ» money need: the expense is created and posted in one call, payee the family, dated today, reference the
-//      need number; the need is Completed; the family's party statement shows the money (Received)
+//      need number; the need is Completed; the family's page shows the money
 //  42  one expense per (family, account, category): two needs share one, a third with another category gets its own
 //  43  the account short of money: Finance.InsufficientBalance, nothing is created, the needs stay Draft
 //  44  without Finance.Transactions.Submit: a Draft («بانتظار الإكمال»), a second press refused, a Submit user posts it → Completed
@@ -109,8 +109,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { psqlSpawn } from '../../lib/psql.mjs';
 import { api, DB, eq, fail, familyBody, familyHead, freshNationalId, log, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
-import { assertBalanced, balanceOf, categoryId, createAccount, expectError, feedNeeds, financeFixture, FUND, grantPermission, reverse, sqlScript, submit, txn } from './finlib.mjs';
-import { assertParty } from './pty.mjs';
+import { assertBalanced, balanceOf, categoryId, createAccount, expectError, feedNeeds, financeFixture, FUND, grantPermission, reverse, submit, txn } from './finlib.mjs';
 import { attempt, newUser, refreshTokens } from './rvlib.mjs';
 import { download, pdfText } from './ex1.mjs';
 
@@ -1084,10 +1083,10 @@ export default async function nwf(f) {
     eq(sql1(`select "NeedId" || ' ' || "Amount"::int from fin."TransactionNeeds" where "TransactionId"='${doc.id}'`), `${need.id} 120`, 'one TransactionNeeds row');
     await becomes(need.id, 2, 'the need Completed by NeedDocumentCompleted');
     eq(status(need.id), `2 | ${doc.number} | ∅`, 'Completed by the expense');
-    eq(sql1(`select e."Kind" || ' ' || e."Direction" || ' ' || e."Amount"::int from fin."PartyLedger" e join fin."PartyAccounts" a on a."Id"=e."PartyAccountId"
-      where a."PartyType"=2 and a."PartyId"='${n3.id}' and e."TransactionId"='${doc.id}'`), '5 1 120', 'the family statement: Received 120 (in)');
+    const given = (await api('GET', `/api/finance/families/${n3.id}/payments`, admin)).items.find((i) => i.transactionId === doc.id);
+    eq(`${given?.source} ${given?.amount} ${given?.counted}`, 'Need 120 true', 'the family\'s page: received 120');
     ok(sql1(`select count(*) from shared.audit_logs where entity_name='TransactionNeed'`) !== '0', 'TransactionNeeds rows are audited');
-    assertParty('nwf 41');
+    assertBalanced('nwf 41');
   });
 
   await s.proof('42', 'one expense per (family, account, category): two needs share one, another category gets its own', async () => {
@@ -1100,7 +1099,7 @@ export default async function nwf(f) {
     eq(`${shared.needIds.length} ${shared.needIds.includes(b.id)}`, '2 true', 'a and b share one expense');
     eq(sql1(`select "Amount"::int from fin."FinancialTransactions" where "Id"='${shared.id}'`), '25', 'its amount is the sum');
     eq(sql1(`select "Reference" from fin."FinancialTransactions" where "Id"='${shared.id}'`), [number(a.id), number(b.id)].sort().join('، '), 'the reference lists both needs');
-    assertParty('nwf 42');
+    assertBalanced('nwf 42');
   });
 
   await s.proof('43', 'the account short of money: Finance.InsufficientBalance, nothing is created, the needs stay Draft', async () => {
@@ -1110,7 +1109,7 @@ export default async function nwf(f) {
     eq(sql1(`select count(*) from fin."TransactionNeeds" where "NeedId"='${need.id}'`), '0', 'no link row (the unit rolled back)');
     eq(sql1(`select count(*) from fin."FinancialTransactions" where "AccountId"='${poor}' and "Type"=2`), '0', 'no expense on the account');
     eq(`${needStatus(need.id)} ${balanceOf(poor)}`, '1 10', 'still Draft, the money untouched');
-    assertParty('nwf 43');
+    assertBalanced('nwf 43');
   });
 
   await s.proof('44', 'without Finance.Transactions.Submit: a Draft («بانتظار الإكمال»), a second press refused, a Submit user posts it → Completed', async () => {
@@ -1127,7 +1126,7 @@ export default async function nwf(f) {
     const noView = await caller('nwffinnoview', ['Finance.Transactions.Create', 'Finance.Funds.AllFunds']);
     await expectError('POST', '/api/finance/expenses/from-needs', noView, { needIds: [need.id] }, 403, 'Need.ViewRequired');
     await expectError('POST', '/api/finance/expenses/from-needs', sk, { needIds: [need.id] }, 403, null);
-    assertParty('nwf 44');
+    assertBalanced('nwf 44');
   });
 
   await s.proof('45', 'an account outside the caller\'s funds: Finance.AccountNotFound, nothing created', async () => {
@@ -1150,7 +1149,7 @@ export default async function nwf(f) {
     await becomes(need.id, 4, 'Reversed by NeedDocumentReversed');
     eq(status(need.id).split(' | ')[0], '4', '«معكوس»');
     eq(balanceOf(cash), before + 40, 'the money came back');
-    assertParty('nwf 46');
+    assertBalanced('nwf 46');
   });
 
   await s.proof('47', 'cancelling a Draft expense frees the need: a new press works', async () => {
@@ -1162,7 +1161,7 @@ export default async function nwf(f) {
     eq(`${again.made.length} ${again.made[0]?.status}`, '1 Approved', 'a new expense is made and posted');
     await becomes(need.id, 2, 'Completed by the second expense');
     eq(txOf(need.id).split('\n').length, 2, 'both expenses keep their link (insert-only)');
-    assertParty('nwf 47');
+    assertBalanced('nwf 47');
   });
 
   await s.proof('48', 'three identical presses at once: one expense, the others refused, zero 40P01', async () => {
@@ -1177,7 +1176,7 @@ export default async function nwf(f) {
       && b.data.refused.every((x) => ['Need.HasLiveDocument', 'Need.NotDraft'].includes(x.code))), 'the others refused both needs');
     eq(sql1(`select count(distinct "TransactionId") from fin."TransactionNeeds" where "NeedId" in ('${needs.join("','")}')`), '1', 'one expense in the database');
     eq(deadlocks() - d0, 0, 'zero deadlocks (40P01)');
-    assertParty('nwf 48');
+    assertBalanced('nwf 48');
   });
 
   await s.proof('49', 'a health-hidden need is Need.NotFound with no number, like an unknown id; with Health the notes skip its number', async () => {
@@ -1197,7 +1196,7 @@ export default async function nwf(f) {
     ok(!t.includes(number(med.id)) && t.includes(number(plain.id)), `reference and notes name the plain need only (${t})`);
     const chips = (await txn(blind, both.made[0].id)).needs;
     eq(chips.map((c) => `${c.number ?? '∅'}:${c.hidden}`).sort().join(' '), [`${number(plain.id)}:false`, '∅:true'].sort().join(' '), 'without Health: one hidden chip («احتياج محجوب»), no number');
-    assertParty('nwf 49');
+    assertBalanced('nwf 49');
   });
 
   await s.proof('69', 'Finance staff: the Accountant reads and executes money needs only - no stock need, no medical need, no attachment, no family file', async () => {
@@ -1240,7 +1239,7 @@ export default async function nwf(f) {
     eq(`${needStatus(stock.id)} ${needStatus(med.id)}`, '1 1', 'the other two untouched');
     eq((await txn(acc, r.made[0].id)).needs.map((c) => `${c.number}:${c.hidden}`).join(), `${number(cashNeed.id)}:false`, 'the expense names its need');
     eq((await api('GET', `/api/needs?familyId=${fam.id}`, fin.financemanager)).length, 1, 'the FinanceManager reads it too');
-    assertParty('nwf 69');
+    assertBalanced('nwf 69');
   });
 
   await s.proof('50', 'input bars: 201 ids → 400 (Arabic); no account / category → Need.Incomplete; an Inventory need → Need.KindMismatch', async () => {

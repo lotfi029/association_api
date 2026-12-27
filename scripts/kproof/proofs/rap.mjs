@@ -4,16 +4,14 @@
 // paths are unchanged. The five tables keep their rows (BR-007): this runner reads them, never writes them. Proofs:
 //   0  the 23 removed routes answer 404 (not 403) to the admin and to the accountant
 //   1  catalog = EXPECTED_CATALOG with no Assets / Payroll name; no role claim, user claim or override holds one
-//   2  the position report (JSON, today and a past as-of) has no assets key and Net = cash + loans + owed to us − we owe;
+//   2  the position report (JSON, today and a past as-of) has no assets key and Net = cash + loans;
 //      its CSV has no «الأصول» column
 //   3  an expense that once carried an active asset reverses (the R5 check is gone) - when this database has one
 //   4  a manual expense on «الرواتب والأجور» (PAYROLL) is created and posted like any other expense
 //   5  an old payroll-made document still reads with its payrollPostingId; Finance.Assets.MinValue is hidden and PUT → 404
-//   6  fin_party_check.sql, fin_balance_check.sql and fin_loan_check.sql → 0 rows
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { api, eq, EXPECTED_CATALOG, log, ok, REPO, request, sql, sql1, suite, today } from './lib.mjs';
-import { approve, assertLoanConsistent, createAccount, expectError, expense, financeFixture, reverse, sqlScript, submit } from './finlib.mjs';
+//   6  fin_balance_check.sql and fin_loan_check.sql → 0 rows
+import { api, eq, EXPECTED_CATALOG, log, ok, request, sql, sql1, suite, today } from './lib.mjs';
+import { approve, assertLoanConsistent, createAccount, expectError, expense, financeFixture, reverse, submit } from './finlib.mjs';
 
 const RAP_NAMES = `('Finance.Assets.View','Finance.Assets.Manage','Finance.Assets.Dispose','Finance.Assets.Depreciate','Finance.Payroll.View','Finance.Payroll.Post')`;
 const ID = '00000000-0000-7000-8000-000000000001';
@@ -29,8 +27,6 @@ const REMOVED = [
   ['PUT', `/api/finance/payroll/${ID}/lines`], ['POST', `/api/finance/payroll/${ID}/no-payroll`], ['POST', `/api/finance/payroll/${ID}/post`],
   ['POST', `/api/finance/payroll/${ID}/reverse`],
 ];
-
-const check = (file) => sqlScript(readFileSync(join(REPO, 'scripts', 'kproof', 'sql', file), 'utf8'));
 
 export default async function rap(f) {
   const s = suite('rap');
@@ -68,13 +64,13 @@ export default async function rap(f) {
     log(`rap 1: marker ${marker}`);
   });
 
-  await s.proof(2, 'Position report: no assets key (today and a past as-of), Net = cash + loans + owed to us − we owe; CSV without «الأصول»', async () => {
+  await s.proof(2, 'Position report: no assets key (today and a past as-of), Net = cash + loans; CSV without «الأصول»', async () => {
     for (const q of ['', `?asOf=${today().slice(0, 4)}-01-31`]) {
       const p = await api('GET', `/api/finance/reports/position${q}`, fm);
       ok(!('assets' in p), `no top-level assets key${q}`);
       ok(p.funds.every((r) => !('assets' in r)), `no per-fund assets key${q}`);
-      for (const r of p.funds) eq(Math.round((r.cash + r.loans + r.owedToUs - r.weOwe - r.net) * 100), 0, `${r.fundNameAr} net${q}`);
-      eq(Math.round((p.cash + p.loans + p.owedToUs - p.weOwe - p.net) * 100), 0, `total net${q}`);
+      for (const r of p.funds) eq(Math.round((r.cash + r.loans - r.net) * 100), 0, `${r.fundNameAr} net${q}`);
+      eq(Math.round((p.cash + p.loans - p.net) * 100), 0, `total net${q}`);
       log(`rap 2: position${q} - ${p.funds.length} funds, net ${p.net}, keys ${Object.keys(p).join(',')}`);
     }
     const r = await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}/api/finance/reports/position?format=csv`, { headers: { authorization: `Bearer ${fm}` } });
@@ -82,7 +78,7 @@ export default async function rap(f) {
     log(`rap 2: CSV ${r.status} «${header}»`);
     eq(r.status, 200, 'CSV status');
     ok(!header.includes('الأصول'), 'no «الأصول» column');
-    eq(header.split(',').length, 8, 'eight columns');
+    eq(header.split(',').length, 6, 'six columns');
   });
 
   await s.proof(3, 'An expense that once carried an active asset reverses (R5 Asset.PurchaseLinked is gone); the asset row is untouched', async () => {
@@ -122,8 +118,6 @@ export default async function rap(f) {
       const doc = await api('GET', `/api/finance/transactions/${old}`, fm);
       log(`rap 5: ${doc.number} ${doc.status} payrollPostingId ${doc.payrollPostingId}`);
       ok(doc.payrollPostingId, 'the read keeps payrollPostingId (the web shows «من ترحيل الرواتب»)');
-      const entry = sql1(`select "Id" from fin."SimpleEntries" where "PayrollPostingId" is not null order by "CreatedAtUtc" limit 1`);
-      if (entry) ok((await api('GET', `/api/finance/entries/${entry}`, fm)).payrollPostingId, 'an old owed entry keeps payrollPostingId');
     } else {
       log('rap 5: this database has no payroll-made document (a fresh database)');
     }
@@ -132,10 +126,7 @@ export default async function rap(f) {
     await expectError('PUT', '/api/finance/settings/Finance.Assets.MinValue', admin, { value: '1000' }, 404, 'Finance.SettingNotFound');
   });
 
-  await s.proof(6, 'fin_party_check.sql, fin_balance_check.sql and fin_loan_check.sql → 0 rows', async () => {
-    const party = check('fin_party_check.sql');
-    log(`rap 6: fin_party_check.sql -> ${party ? party.split('\n').length : 0} rows`);
-    eq(party, '', 'fin_party_check.sql');
+  await s.proof(6, 'fin_balance_check.sql and fin_loan_check.sql → 0 rows', async () => {
     assertLoanConsistent('rap 6');
   });
 

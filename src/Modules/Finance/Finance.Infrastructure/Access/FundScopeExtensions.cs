@@ -46,27 +46,8 @@ internal static class FundScopeExtensions
     public static IQueryable<Reconciliation> ApplyFundScope(this IQueryable<Reconciliation> query, IFundContext fundContext) =>
         fundContext.HasAllFunds ? query : query.Where(_ => false);
 
-    // ---------------- party accounts ----------------
-    // A party ledger row carries its own fund. A party account has none: it is visible with AllFunds, when its free fund is
-    // in scope, or when it has a row in a fund in scope (balances are then read per fund in scope).
-    public static IQueryable<PartyLedgerEntry> ApplyFundScope(this IQueryable<PartyLedgerEntry> query, IFundContext fundContext) =>
-        fundContext.HasAllFunds ? query : query.Where(e => fundContext.AccessibleFundIds.Contains(e.FundId));
-
-    public static IQueryable<PartyAccount> ApplyFundScope(this IQueryable<PartyAccount> query, FinanceDbContext db, IFundContext fundContext) =>
-        fundContext.HasAllFunds
-            ? query
-            : query.Where(a => fundContext.AccessibleFundIds.Contains(a.FreeFundId)
-                || db.PartyLedger.ApplyFundScope(fundContext).Any(e => e.PartyAccountId == a.Id));
-
-    // PTY phase 5 (P5 rule B): a party read by a caller WITHOUT Finance.Transactions.View (Beneficiaries.Sponsorships.View
-    // only) has no fund access rows and sees no amount - it is org-wide with every amount redacted, never "everyone at zero".
-    // `scoped` carries that one per-request decision (PartyMoneyView.Money); true = the ordinary fund scope above.
-    public static IQueryable<PartyLedgerEntry> ApplyFundScope(this IQueryable<PartyLedgerEntry> query, IFundContext fundContext, bool scoped) =>
-        scoped ? query.ApplyFundScope(fundContext) : query;
-
-    public static IQueryable<PartyAccount> ApplyFundScope(this IQueryable<PartyAccount> query, FinanceDbContext db, IFundContext fundContext, bool scoped) =>
-        scoped ? query.ApplyFundScope(db, fundContext) : query;
-
+    /// <summary>A read of one family's or one sponsor's money: org-wide with every amount hidden for a caller without
+    /// Finance.Transactions.View, who has no fund access rows. <paramref name="scoped"/> is only ever <c>MoneyView.Money</c>.</summary>
     public static IQueryable<FinancialTransaction> ApplyFundScope(this IQueryable<FinancialTransaction> query, IFundContext fundContext, bool scoped) =>
         scoped ? query.ApplyFundScope(fundContext) : query;
 
@@ -89,9 +70,4 @@ internal static class FundScopeExtensions
     public static IQueryable<ContactLog> ApplyFundScope(this IQueryable<ContactLog> query, FinanceDbContext db, IFundContext fundContext) =>
         fundContext.HasAllFunds ? query : query.Where(c => c.LoanId != null && db.Loans.ApplyFundScope(fundContext).Any(l => l.Id == c.LoanId));
 
-    public static IQueryable<SimpleEntry> ApplyFundScope(this IQueryable<SimpleEntry> query, IFundContext fundContext) =>
-        fundContext.HasAllFunds ? query : query.Where(e => fundContext.AccessibleFundIds.Contains(e.FundId));
-
-    // RAP (2026-12): the FixedAsset, AssetDepreciation, PayrollPostingLine and PayrollPosting gates left with their only
-    // callers (fixed assets and payroll). The position report's PayrollPostings read sits inside a gated entry query.
 }

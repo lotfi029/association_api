@@ -1,12 +1,11 @@
 ﻿using BuildingBlocks.Messaging;
-using Finance.Contracts.Parties;
 
 namespace Finance.Contracts.Transactions;
 
 /// <summary>One row of the register (plan §3 <c>GET /transactions</c>). <see cref="Type"/> Income / Expense / Transfer /
 /// Adjustment / Reversal / FundTransfer; <see cref="Status"/> Draft / PendingApproval / Approved / Rejected / Cancelled.
 /// R2-FIX-1 (A-1): the links a document carries - <see cref="LoanId"/> (a loan payout, collection or their reversal) with the
-/// loan's <see cref="LoanNumber"/> and <see cref="BorrowerName"/>, <see cref="SettlesEntryId"/> (a settlement) and
+/// loan's <see cref="LoanNumber"/> and <see cref="BorrowerName"/>, and
 /// <see cref="PayrollPostingId"/> (a payroll payment); null when not set. <see cref="Source"/> «المصدر» is always set:
 /// Inventory / Kitchen / Needs / Sponsorships / Loans / Manual; a reversal has its original's. <see cref="ToFundNameAr"/> is the
 /// other fund of a transfer between funds (and of its reversal); null on any other document, and when that fund is outside the
@@ -18,7 +17,7 @@ public sealed record TransactionSummary(
     Guid? CategoryId, string? CategoryNameAr,
     bool IsSystemGenerated, bool NeedsReview, Guid? ReversesTransactionId, Guid? ReversedByTransactionId,
     Guid? CreatedBy, DateTime CreatedAtUtc, Guid? ApprovedBy, DateTime? ApprovedAtUtc, string Source,
-    Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? SettlesEntryId = null, Guid? PayrollPostingId = null,
+    Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? PayrollPostingId = null,
     TransactionParty? Party = null, string? CounterpartyNameAr = null, string? Notes = null,
     string? ToFundNameAr = null);
 
@@ -26,7 +25,8 @@ public sealed record TransactionPage(IReadOnlyList<TransactionSummary> Items, in
 
 /// <summary>Every field of one document, with the names the screens show (resolved in batch through the other modules'
 /// Contracts). <see cref="HasAttachment"/> - download at <c>GET /transactions/{id}/attachment</c>. R2-FIX-1 (A-1): the
-/// loan / settlement / payroll links, and <see cref="Source"/>, as on <see cref="TransactionSummary"/>.</summary>
+/// loan and payroll links, and <see cref="Source"/>, as on <see cref="TransactionSummary"/>. <see cref="Families"/>: the families an
+/// order pays, each with its amount; null on any other document.</summary>
 public sealed record TransactionDetail(
     Guid Id, string Number, string Type, string Status, DateOnly Date, decimal Amount,
     Guid FundId, string FundNameAr, string FundKind, Guid? ToFundId, string? ToFundNameAr, bool IsInterFund,
@@ -41,10 +41,17 @@ public sealed record TransactionDetail(
     Guid? CreatedBy, string? CreatedByNameAr, DateTime CreatedAtUtc, Guid? SubmittedBy, DateTime? SubmittedAtUtc,
     Guid? ApprovedBy, string? ApprovedByNameAr, DateTime? ApprovedAtUtc, Guid? RejectedBy, DateTime? RejectedAtUtc, string? RejectReason,
     Guid? CancelledBy, DateTime? CancelledAtUtc, string? CancelReason, string Source,
-    Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? SettlesEntryId = null, Guid? PayrollPostingId = null,
-    string? LockedBy = null, IReadOnlyList<TransactionPartyLineItem>? PartyLines = null, IReadOnlyList<TransactionNeedChip>? Needs = null,
+    Guid? LoanId = null, string? LoanNumber = null, string? BorrowerName = null, Guid? PayrollPostingId = null,
+    string? LockedBy = null, IReadOnlyList<TransactionFamilyItem>? Families = null, IReadOnlyList<TransactionNeedChip>? Needs = null,
     ReverseBlock? ReverseBlocked = null,
     IReadOnlyList<LinkedDocument>? Linked = null, Guid? BelowZeroConfirmedBy = null, string? BelowZeroConfirmedByNameAr = null);
+
+/// <summary>The sponsor or the family a document is about, as its own fields name them; null when it names neither. An order for many
+/// families names one of them and says there are others.</summary>
+public sealed record TransactionParty(string Type, Guid? Id, string NameAr);
+
+/// <summary>One family an order pays.</summary>
+public sealed record TransactionFamilyItem(Guid FamilyId, string NameAr, decimal Amount);
 
 /// <summary>association_docs#157: the other document of a payment and the transfer that completed it. <see cref="IsWhole"/>: this is the
 /// payment, the document shown is its part. <see cref="FundNameAr"/>: the fund it takes from; null outside the caller's scope.</summary>
@@ -70,17 +77,15 @@ public sealed record GetTransactionsQuery(
 
 public sealed record GetTransactionQuery(Guid Id) : IQuery<TransactionDetail>;
 
-/// <summary><see cref="FundId"/>: whose money it is; with none the Draft waits on the general fund. Any active account carries it. A
-/// settlement takes its entry's fund instead.</summary>
+/// <summary><see cref="FundId"/>: whose money it is; with none the Draft waits on the general fund. Any active account carries it.</summary>
 public sealed record CreateIncomeCommand(
     DateOnly Date, decimal Amount, Guid? AccountId, Guid? CategoryId, string? PaymentMethod, Guid? SourceSupplierId, string? SourceText,
-    string? Reference, string? Notes, Guid? SettlesEntryId = null, Guid? FundId = null) : ICommand<Guid>;
+    string? Reference, string? Notes, Guid? FundId = null) : ICommand<Guid>;
 
-/// <summary>Rev. 2: with <c>SettlesEntryId</c> the expense pays an approved WeOwe entry - its category is forced to «سداد
-/// مستحقات» and its payee to the entry's party (<see cref="CategoryId"/> is then ignored).</summary>
+/// <summary>As <see cref="CreateIncomeCommand"/>, paid to a supplier, a family or a name.</summary>
 public sealed record CreateExpenseCommand(
     DateOnly Date, decimal Amount, Guid? AccountId, Guid? CategoryId, string? PaymentMethod, Guid? PayeeSupplierId, Guid? PayeeFamilyId,
-    string? PayeeText, string? Reference, string? Notes, Guid? SettlesEntryId = null, Guid? FundId = null) : ICommand<Guid>;
+    string? PayeeText, string? Reference, string? Notes, Guid? FundId = null) : ICommand<Guid>;
 
 /// <summary>Like an income or an expense, a transfer is made as a Draft: the amount (0) and either account may wait. The
 /// money stays <see cref="FundId"/>'s.</summary>

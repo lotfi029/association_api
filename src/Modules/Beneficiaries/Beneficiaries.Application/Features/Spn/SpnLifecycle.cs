@@ -114,7 +114,7 @@ internal static class SpnLifecycle
 
     /// <summary>Closes a sponsorship: every live member and assignment ends on the same day. The caller locked the sponsorship.</summary>
     public static async Task<Result> CloseAsync(
-        BeneficiariesDbContext db, IPartyBalanceReader partyBalances, Sponsorship sponsorship, DateOnly on, string reason, Guid employeeId,
+        BeneficiariesDbContext db, ISponsorshipMoneyReader sponsorshipMoney, Sponsorship sponsorship, DateOnly on, string reason, Guid employeeId,
         TimeProvider timeProvider, CancellationToken ct)
     {
         bool openOrders = await db.DisbursementOrders.AnyAsync(
@@ -129,7 +129,7 @@ internal static class SpnLifecycle
         var payments = await db.SponsorPayments.AsNoTracking()
             .Where(p => p.SponsorshipId == sponsorship.Id && (p.Status == SponsorPaymentStatus.Pending || p.Status == SponsorPaymentStatus.Approved))
             .Select(p => new { p.Id, p.Status }).ToListAsync(ct);
-        IReadOnlyDictionary<Guid, SponsorshipDocumentState> states = await SpnFinanceStates.ReadAsync(partyBalances, payments.Select(p => p.Id), ct);
+        IReadOnlyDictionary<Guid, SponsorshipDocumentState> states = await SpnFinanceStates.ReadAsync(sponsorshipMoney, payments.Select(p => p.Id), ct);
         if (payments.Any(p => p.Status == SponsorPaymentStatus.Pending || states.GetValueOrDefault(p.Id) == SponsorshipDocumentState.None))
         {
             return SponsorErrors.PaymentsWaiting;

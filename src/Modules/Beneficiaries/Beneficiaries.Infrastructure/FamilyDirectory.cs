@@ -40,12 +40,6 @@ internal sealed class FamilyDirectory(BeneficiariesDbContext db) : IFamilyDirect
             .ToListAsync(ct), ct);
     }
 
-    public async Task<IReadOnlyList<FamilyListRef>> ListAllAsync(CancellationToken ct = default) =>
-        await db.Families.AsNoTracking()
-            .OrderBy(b => b.Id)
-            .Select(b => new FamilyListRef(b.Id, b.FamilyNumber, b.NameAr, b.IsActive))
-            .ToListAsync(ct);
-
     public async Task<IReadOnlyList<Guid>> SearchIdsByNameAsync(string? search, int take, CancellationToken ct = default) =>
         LikePattern.Contains(search) is not string pattern
             ? []

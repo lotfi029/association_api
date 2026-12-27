@@ -9,13 +9,12 @@
 //   5  a write-off, and its reversal, are refused once today is inside a checked period of the loans' fund, and work after it
 //   6  ?supplierId= keeps the documents that pay the supplier or come from them, with the other filters; a scoped user gets no more
 //   7  the starting balance's row says who entered it, when, and in which fund; other rows say nothing of it
-// Every step that posts ends with the balance, loan and party checks at 0 rows.
+// Every step that posts ends with the balance and loan checks at 0 rows.
 //
 // Proof 5 needs an approved count dated today, which would stop every later write-off of the day in this database: it is moved back
 // to its account's first day with SQL at the end.
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, dayOffset, eq, ok, REPO, sql1, suite, today, userToken } from './lib.mjs';
+import { api, dayOffset, eq, ok, sql1, suite, today, userToken } from './lib.mjs';
 import {
   apiLogCount, assertLoanConsistent, createAccount, expectError, expense, financeFixture, FUND, income, setFundAccess, sqlScript, submit, fundOf,
 } from './finlib.mjs';
@@ -27,7 +26,6 @@ const A = '/api/finance/accounts';
 const L = '/api/finance/loans';
 const R = '/api/finance/reconciliations';
 const T = '/api/finance/transactions';
-const PARTY_CHECK = readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'fin_party_check.sql'), 'utf8');
 
 export default async function mcb1(f) {
   const s = suite('mcb1');
@@ -40,7 +38,6 @@ export default async function mcb1(f) {
 
   const checks = (label) => {
     assertLoanConsistent(label);
-    eq(sqlScript(PARTY_CHECK), '', `${label}: fin_party_check.sql`);
   };
   const box = (label, fundId, more = {}) => createAccount(fm, { nameAr: `KPROOF-MCB ${label} ${tag}`, fundId, date: dayOffset(-10), ...more });
   const isMain = async (id) => (await api('GET', `${A}/${id}`, fm)).isMain;

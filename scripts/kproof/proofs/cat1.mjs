@@ -12,13 +12,12 @@
 //   7  a category the user made for the Kitchen fund keeps its setting: accepted there, refused and not offered elsewhere
 //   8  the data migration on rows as they were before it, rolled back: only the three change, a second run changes nothing,
 //      and Down puts them back
-// Every money proof ends with the balance and party checks (0 rows each).
+// Every money proof ends with the balance check (0 rows).
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, dayOffset, eq, fail, log, ok, REPO, sql1, suite, today, waitFor } from './lib.mjs';
-import { balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, serveModule, sqlScript, submit, txn, fundOf } from './finlib.mjs';
+import { assertBalanced, balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, serveModule, sqlScript, submit, txn, fundOf } from './finlib.mjs';
 import { loanAccount } from './loanlib.mjs';
-import { assertParty } from './pty.mjs';
 
 const T = '/api/finance/transactions';
 const THREE = ['KITCHEN-OTHER', 'KITCHEN-PURCH', 'STORE-PURCH'];
@@ -91,7 +90,7 @@ export default async function cat1(f) {
     ctx.store = await warehouse('مخزن', false);
     ctx.kitchen = await warehouse('مخزن مطبخ', true);
     ctx.item = await f.product('CAT1');
-    assertParty('cat1 0');
+    assertBalanced('cat1 0');
   });
 
   await s.proof(1, 'a purchase into a store on the user fund: a STORE-PURCH draft, posted without changing its category', async () => {
@@ -100,7 +99,7 @@ export default async function cat1(f) {
     await back();
     await isDraft(id, 'STORE-PURCH', ctx.fund, 'the store receipt');
     await post(id, ctx.cash, 'STORE-PURCH', 'the store receipt');
-    assertParty('cat1 1');
+    assertBalanced('cat1 1');
   });
 
   await s.proof(2, 'a purchase into a kitchen warehouse on the user fund: a KITCHEN-PURCH draft, posted without changing its category', async () => {
@@ -108,7 +107,7 @@ export default async function cat1(f) {
     const id = await receiptDraft(ctx.kitchen, 3, 'the kitchen receipt');
     await isDraft(id, 'KITCHEN-PURCH', ctx.fund, 'the kitchen receipt');
     await post(id, ctx.cash, 'KITCHEN-PURCH', 'the kitchen receipt');
-    assertParty('cat1 2');
+    assertBalanced('cat1 2');
   });
 
   await s.proof(3, 'a «تكلفة أخرى» of a production line on the user fund: a KITCHEN-OTHER draft, posted without changing its category', async () => {
@@ -128,7 +127,7 @@ export default async function cat1(f) {
     await ctx.giveBack();
     await isDraft(id, 'KITCHEN-OTHER', ctx.fund, 'the kitchen cost');
     await post(id, ctx.cash, 'KITCHEN-OTHER', 'the kitchen cost');
-    assertParty('cat1 3');
+    assertBalanced('cat1 3');
   });
 
   await s.proof(4, 'the fund does not decide: a store receipt on the Kitchen fund gets STORE-PURCH, a kitchen receipt on the General fund KITCHEN-PURCH', async () => {
@@ -142,7 +141,7 @@ export default async function cat1(f) {
     await post(store, ctx.kitchenCash, 'STORE-PURCH', 'the store receipt on the Kitchen fund');
     await isDraft(kitchen, 'KITCHEN-PURCH', GEN, 'the kitchen receipt on the General fund');
     await post(kitchen, ctx.generalCash, 'KITCHEN-PURCH', 'the kitchen receipt on the General fund');
-    assertParty('cat1 4');
+    assertBalanced('cat1 4');
   });
 
   await s.proof(5, 'a loan category: 409 on the user fund and on the General fund, still posted on the loan fund', async () => {
@@ -153,7 +152,7 @@ export default async function cat1(f) {
     }
     const loanCash = await loanAccount(f, fm, { label: 'خزينة CAT1', fund: 100 }); // a posted LOAN-DONATIONS income
     eq(balanceOf(loanCash), 100, 'the loan donation is on the loan fund');
-    assertParty('cat1 5');
+    assertBalanced('cat1 5');
   });
 
   await s.proof(6, 'the category picker of the user fund offers the three and no loan category', async () => {
@@ -177,7 +176,7 @@ export default async function cat1(f) {
     await submit(fm, await expense(fm, { accountId: ctx.kitchenCash, amount: 5, category: ctx.userCode, notes: note }));
     ok(!(await lookup(ctx.fund)).some((c) => c.id === id), 'not offered on the user fund');
     ok((await lookup(KIT)).some((c) => c.id === id), 'offered on the Kitchen fund');
-    assertParty('cat1 7');
+    assertBalanced('cat1 7');
   });
 
   await s.proof(8, 'the data migration on the old rows (rolled back): the three change, no other category does, a second run writes nothing, Down restores', async () => {

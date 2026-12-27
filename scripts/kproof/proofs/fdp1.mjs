@@ -17,11 +17,10 @@
 // UPDATE, as it would have been, and posts it through the API afterwards. A document with no amount yet («بلا سعر») is an old one
 // too, since a purchase receipt needs its prices now: the Draft of a receipt into a warehouse of fund A, its amount set to 0 the
 // same way.
-import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { api, dayOffset, eq, fail, log, ok, REPO, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
-import { assertBalanced, createAccount, expectError, expense, financeFixture, FUND, income, reverse, setFundAccess, sqlScript, submit, fundOf, fundTransfer, serveModule } from './finlib.mjs';
+import { api, dayOffset, eq, fail, log, ok, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
+import { assertBalanced, createAccount, expectError, expense, financeFixture, FUND, income, reverse, setFundAccess, submit, fundOf, fundTransfer, serveModule } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
 
 const R = '/api/finance/reconciliations';
@@ -322,9 +321,8 @@ export default async function fdp1(f) {
     eq((await one(C)).isActive, true, 'and it starts again');
   });
 
-  await s.proof(10, 'Money checks: every balance = its movements, and the party ledger agrees with the money ledger', async () => {
+  await s.proof(10, 'Money checks: every balance = its movements', async () => {
     assertBalanced('end of fdp1');
-    eq(sqlScript(readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'fin_party_check.sql'), 'utf8')), '', 'fin_party_check.sql');
   });
 
   return s.results;

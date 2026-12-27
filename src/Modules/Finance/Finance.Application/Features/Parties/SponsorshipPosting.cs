@@ -11,7 +11,6 @@ using Finance.Domain.Transactions;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.IntegrationEvents;
-using Finance.Infrastructure.Parties;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -24,7 +23,7 @@ namespace Finance.Application.Features.Parties;
 /// PTY decision 14: <see cref="ISponsorshipPosting"/>. A Finance context on the caller's connection and transaction runs the
 /// same steps as «ترحيل» (<c>SubmitTransactionHandler</c>): the system draft (<see cref="SponsorshipMoney"/>, the outbox
 /// handler's writer), the account, the income/expense rules, the balance check, <c>Submit</c> and
-/// <see cref="TransactionApproval"/> (party ledger included). Nothing new decides money here.
+/// <see cref="TransactionApproval"/>. Nothing new decides money here.
 /// <para>
 /// The status trail: the command decorator dispatches domain events only for its own (Beneficiaries) context, so the
 /// <see cref="TransactionStatusChanged"/> events raised here are written to <c>fin.TransactionStatusHistory</c> by this
@@ -125,14 +124,13 @@ internal sealed class SponsorshipPosting(
             return Result.Failure<Guid>(assigned.Error!);
         }
 
-        // The posting reads the draft's party lines from the database: they and the account are saved first.
+        // The posting reads the draft's families from the database: they and the account are saved first.
         await db.SaveChangesAsync(ct);
 
-        // PTY rule 10: a party that may not take new money (inactive sponsor or family, closed account) leaves the document a
-        // Draft with the picked account - the confirm or execute still succeeds (the cash really arrived / the order stands)
-        // and its finance state stays Waiting. Approving here would fail and roll back the caller's whole command; the
-        // refusal surfaces when someone submits the Draft (409 Party.Inactive / Party.AccountClosed).
-        Result partyState = await PartyLedgerWriter.CheckPlannedLinesAsync(db, doc.Id, suppliers, families, ct);
+        // A stopped sponsor or family leaves the document a Draft with the picked account - the confirm or execute still succeeds
+        // (the cash really arrived / the order stands) and its finance state stays Waiting. Approving here would fail and roll
+        // back the caller's whole command; the refusal surfaces when someone submits the Draft (409 Party.Inactive).
+        Result partyState = await PartyRules.CheckAsync(db, doc, suppliers, families, ct);
         if (partyState.IsFailure)
         {
             return Result.Success(doc.Id);

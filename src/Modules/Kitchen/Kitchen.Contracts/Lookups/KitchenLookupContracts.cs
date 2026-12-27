@@ -9,8 +9,6 @@ namespace Kitchen.Contracts.Lookups;
 /// <summary>KW2: <see cref="StockUomId"/> and <see cref="IsTemplate"/> appended (a recipe ingredient's unit picker; a template is never stocked).</summary>
 public sealed record ProductLookupItem(Guid Id, string Sku, string NameAr, string UnitNameAr, bool AllowsFractions, bool IsActive, Guid? StockUomId = null, bool IsTemplate = false);
 
-/// <summary>A fund an old browser tab still lists, read through Finance's fund directory.</summary>
-public sealed record FundLookupItem(Guid Id, string Code, string NameAr, bool IsActive);
 
 public sealed record WarehouseLookupItem(Guid Id, string Code, string NameAr, bool IsActive);
 

@@ -10,7 +10,6 @@ using Finance.Domain.Errors;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Ledger;
-using Finance.Infrastructure.Parties;
 using FluentValidation;
 using Hr.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -159,8 +158,6 @@ internal sealed class UpdateAccountHandler(
                 return posted;
             }
 
-            await PartyLedgerWriter.StageOpeningAsync(
-                db, account.FundId, delta, command.OpeningDate, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, ct);
             await db.SaveChangesAsync(ct);
         }
 

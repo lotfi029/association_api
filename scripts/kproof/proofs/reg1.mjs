@@ -15,12 +15,11 @@
 //   8  every filter together with a search = the search's rows that pass the filter
 //   9  the whole register, for the admin and for the scoped accountant: a search = the rows whose shown texts hold it
 //  10  toFundNameAr: the other fund of a transfer between funds, null inside one fund and when it is out of scope
-// The runner ends with the balance and party checks (0 rows each).
+// The runner ends with the balance check (0 rows).
 // Not proved here: Finance.SearchTooBroad (it needs more than 20,000 names).
 import { api, dayOffset, eq, familyBody, familyHead, freshNationalId, log, ok, sql, sql1, suite, today } from './lib.mjs';
-import { categoryId, createAccount, expense, financeFixture, FUND, income, reverse, submit, txn, fundOf, feedNeeds, fundTransfer } from './finlib.mjs';
+import { assertBalanced, categoryId, createAccount, expense, financeFixture, FUND, income, reverse, submit, txn, fundOf, feedNeeds, fundTransfer } from './finlib.mjs';
 import { borrower, collect, loanAccount, payout, product, registerLoan, setup } from './loanlib.mjs';
-import { assertParty } from './pty.mjs';
 
 const T = '/api/finance/transactions';
 const MEDICAL = '0f1c0205-0000-7000-8000-000001000000'; // the need category root that is health data (nwf)
@@ -120,7 +119,7 @@ export default async function reg1(f) {
     const loan = await registerLoan(admin, { borrowerId: b.id, productId, projectId: at.project });
     doc.payout = await payout(admin, admin, loan, account);
     doc.collection = await collect(admin, admin, loan, account, 100);
-    assertParty('reg1 0');
+    assertBalanced('reg1 0');
   });
 
   await s.proof(1, 'a name finds exactly its documents, and the row shows that name', async () => {
@@ -220,7 +219,7 @@ export default async function reg1(f) {
       const rows = await only(name.family, [doc.family, doc.familyReversal, doc.need], 'the family, as every row names it', token);
       ok(rows.every((x) => x.counterpartyNameAr.includes(name.family)), 'every row shows the family');
     }
-    assertParty('reg1 6');
+    assertBalanced('reg1 6');
   });
 
   await s.proof(7, 'paging: a search\'s pages hold every row once and share one total', async () => {
@@ -292,7 +291,7 @@ export default async function reg1(f) {
     eq((await row(doc.vendor, admin)).toFundNameAr, null, 'an expense');
     eq((await row(doc.toKitchen, ka)).toFundNameAr, fundName(KIT), 'the scoped accountant: their own fund');
     eq((await row(doc.fromKitchen, ka)).toFundNameAr, null, 'the scoped accountant: a fund they can\'t see');
-    assertParty('reg1 end');
+    assertBalanced('reg1 end');
   });
 
   return s.results;

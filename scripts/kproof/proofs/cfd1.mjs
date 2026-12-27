@@ -11,10 +11,9 @@
 //   6  who: the creator, a holder of Funds.Manage for any Draft, never outside the caller's funds; and the press itself is checked
 //   7  a move and a post of the same Draft at once: posted on the fund it has, never half; two presses in opposite order never deadlock
 //   8  a kitchen cost's Draft that was moved stays there when the cost is edited
-// Every step that posts ends with the balance, loan and party checks at 0 rows.
-import { readFileSync } from 'node:fs';
+// Every step that posts ends with the balance and loan checks at 0 rows.
 import { join } from 'node:path';
-import { api, dayOffset, eq, fail, ok, REPO, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
+import { api, dayOffset, eq, fail, ok, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
 import {
   apiLogCount, assertLoanConsistent, balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, income, ledgerRows,
   reverse, sqlScript, submit, txn, fundOf as firstFund, fundTransfer,
@@ -24,7 +23,6 @@ import { attempt, newUser } from './rvlib.mjs';
 
 const T = '/api/finance/transactions';
 const MOVE = `${T}/change-fund`;
-const PARTY_CHECK = readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'fin_party_check.sql'), 'utf8');
 
 export default async function cfd1(f) {
   const s = suite('cfd1');
@@ -38,7 +36,6 @@ export default async function cfd1(f) {
 
   const checks = (label) => {
     assertLoanConsistent(label);
-    eq(sqlScript(PARTY_CHECK), '', `${label}: fin_party_check.sql`);
   };
   const status = (fund, isActive, more = {}) => ['POST', `/api/finance/funds/${fund}/status`, fm, { isActive, ...more }];
   const fundOf = async (id) => (await api('GET', `/api/finance/funds/${id}`, fm));
@@ -150,10 +147,13 @@ export default async function cfd1(f) {
     const loan = await registerLoan(fm, { borrowerId: (await borrower(f, fm, { center: ctx.base.center, village: ctx.base.village, name: 'CFD 4' })).id, productId: ctx.base.product, projectId: ctx.base.project });
     const payout = (await api('POST', `/api/finance/loans/${loan}/payout`, fm, { accountId: ctx.base.cash, date: null, method: null, reference: null, asDraft: true }, [201])).transactionId;
     const inside = await fundTransfer(fm, { fundId: ctx.B, toFundId: ctx.C, accountId: ctx.cashB, amount: 1 });
-    const entry = (await api('POST', '/api/finance/entries', fm, { template: 'OwedToUs', date: today(), amount: 40, fundId: ctx.B, fromPlace: null, toPlace: null, fromCategoryId: categoryId('DONATIONS'),
-      toCategoryId: null, partySupplierId: null, partyText: `KPROOF CFD ${tag}`, relatedTransactionId: null, sourceEntryId: null, description: 'KPROOF', reason: null, reference: null }, [201])).id;
-    await api('POST', `/api/finance/entries/${entry}/submit`, fm, undefined, [204]);
-    const settles = (await api('POST', '/api/finance/incomes', fm, { date: today(), amount: 40, accountId: ctx.cashB, fundId: ctx.B, categoryId: null, paymentMethod: null, sourceSupplierId: null, sourceText: null, reference: null, notes: 'KPROOF', settlesEntryId: entry }, [201])).id;
+    // A Draft that settles an open amount, from before the simple entries were removed: no route makes one any more.
+    const settles = await income(fm, { accountId: ctx.cashB, amount: 40 });
+    const entry = sql1('select gen_random_uuid()');
+    sqlScript(`insert into fin."SimpleEntries"("Id","Number","Template","Date","Amount","OpenAmount","FromPlace","ToPlace","FromCategoryId","PartyText","FundId","Description","Status",
+        "IsSystemGenerated","IsActive","CreatedAtUtc")
+      values ('${entry}', 'KPC${tag}', 2, '${today()}', 40, 40, 2, 4, '${categoryId('DONATIONS')}', 'KPROOF CFD', '${ctx.B}', 'KPROOF', 3, false, true, now());
+      update fin."FinancialTransactions" set "SettlesEntryId" = '${entry}' where "Id" = '${settles}';`);
     const sponsorship = await income(acc, { accountId: ctx.cashB, amount: 6 });
     // As the sponsorships' own handler makes it; the way there is not this proof's.
     sqlScript(`update fin."FinancialTransactions" set "SourceSponsorshipDocumentId" = gen_random_uuid(), "IsSystemGenerated" = true, "Source" = 4 where "Id" = '${sponsorship}';`);

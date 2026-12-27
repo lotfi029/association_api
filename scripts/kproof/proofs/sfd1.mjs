@@ -17,14 +17,13 @@
 //  14  a store Draft changes its fund before it is posted
 //  16  an opening balance and stopping its fund at once: exactly one passes
 //  15  a transfer between two funds from before the switch, one side in each fund, is still undone whole
-// Every money proof ends with fin_balance_check.sql, fin_loan_check.sql and fin_party_check.sql (0 rows each).
+// Every money proof ends with fin_balance_check.sql and fin_loan_check.sql (0 rows each).
 import { api, dayOffset, eq, fail, familyBody, familyHead, ok, request, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
 import {
   apiLogCount, assertLoanConsistent, balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, fundTransfer, income, pocketOf, reverse, serveModule,
   setFundAccess, submit, txn,
 } from './finlib.mjs';
 import { borrower, LOAN, loanRow, product, registerLoan, setup } from './loanlib.mjs';
-import { assertParty } from './pty.mjs';
 import { newUser } from './rvlib.mjs';
 
 const T = '/api/finance/transactions';
@@ -43,7 +42,6 @@ export default async function sfd1(f) {
   const total = (fund) => Number(sql1(`select coalesce(sum("Amount"), 0) from fin."MoneyLedger" where "FundId" = '${fund}'`));
   const checks = (label) => {
     assertLoanConsistent(label);
-    assertParty(label);
   };
   const post = (id, consent = null, token = fm) => request('POST', `${T}/${id}/submit`, { token, body: consent ? { consent } : undefined });
   const posted = async (id, consent = null, token = fm) => {

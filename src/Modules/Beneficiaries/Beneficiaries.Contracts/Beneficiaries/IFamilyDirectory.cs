@@ -49,19 +49,12 @@ public interface IFamilyDirectory
     /// <summary>SE-2: each family's priority (name, rank, colour), read live - a family with none is left out. One query.</summary>
     Task<IReadOnlyDictionary<Guid, PriorityRef>> GetPrioritiesAsync(IReadOnlyCollection<Guid> familyIds, CancellationToken ct = default);
 
-    /// <summary>PTY P5: every family (any status) as a lean row, for Finance's party accounts list - a family with no party
-    /// account still shows (at zero). One query; no members, no health data. Org-wide (the caller gates the route).</summary>
-    Task<IReadOnlyList<FamilyListRef>> ListAllAsync(CancellationToken ct = default);
-
     /// <summary>The ids of the families (any status) whose own name contains <paramref name="search"/>, for another module's list
     /// search. Unlike <see cref="SearchAsync"/> it never looks at a member, a phone or a national id: the caller's rows show the
     /// family's name only, so a match on anything else would tell more than they do. At most <paramref name="take"/>: a caller asks
     /// for one more than it accepts, so a cut answer is never mistaken for a whole one. An empty text gives no id.</summary>
     Task<IReadOnlyList<Guid>> SearchIdsByNameAsync(string? search, int take, CancellationToken ct = default);
 }
-
-/// <summary>PTY P5: a family as the party accounts list shows it.</summary>
-public sealed record FamilyListRef(Guid Id, string Number, string FullNameAr, bool IsActive);
 
 /// <summary>BS-A2: <see cref="CaseTypeIds"/> replaces the single <c>CaseTypeId</c> (no consumer read it).</summary>
 /// <summary>FC A1: <see cref="IsActive"/> is false only for an Inactive family (refused for new links); <see cref="IsSuspended"/>

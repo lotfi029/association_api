@@ -151,6 +151,8 @@ internal sealed class HrModule : IModule
             db, timeProvider, services.GetRequiredService<ILoggerFactory>().CreateLogger("Hr.Seeding.ApprovalsCleanup"), ct);
         await AssetsPayrollCleanupSeeder.SeedAsync(
             db, timeProvider, services.GetRequiredService<ILoggerFactory>().CreateLogger("Hr.Seeding.AssetsPayrollCleanup"), ct);
+        await EntriesPartiesCleanupSeeder.SeedAsync(
+            db, timeProvider, services.GetRequiredService<ILoggerFactory>().CreateLogger("Hr.Seeding.EntriesPartiesCleanup"), ct);
         // RR: after every older role step - it sets the default roles to RoleCatalog, whatever those steps left.
         await RolesRedesignSeeder.SeedAsync(
             db, roleManager, registry, timeProvider, services.GetRequiredService<ILoggerFactory>().CreateLogger("Hr.Seeding.RolesRedesign"), ct);

@@ -82,12 +82,11 @@ internal sealed class LoanEndpoints : IEndpoint
             .RequirePermission(FinancePermissions.Loans.Manage)
             .DisableAntiforgery();
 
-        // The reversal keeps exactly who could do it before: an entry writer asked, Manage posted.
         loans.MapPost("/{id:guid}/write-offs/{writeOffId:guid}/reverse", async (
                 Guid id, Guid writeOffId, ReasonRequest request, ICommandHandler<ReverseLoanWriteOffCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new ReverseLoanWriteOffCommand(id, writeOffId, request.Reason), ct)).Match(Results.NoContent, r => r.ToProblem()))
-            .RequirePermission(FinancePermissions.Loans.Manage)
-            .RequireAnyPermission(FinancePermissions.Entries.Create, FinancePermissions.Entries.Free);
+            .RequirePermission(FinancePermissions.Loans.WriteOff)
+            .RequirePermission(FinancePermissions.Loans.Manage);
 
         loans.MapGet("/{id:guid}/write-offs/{writeOffId:guid}/attachment", async (
                 Guid id, Guid writeOffId, IQueryHandler<GetLoanWriteOffAttachmentQuery, LoanWriteOffAttachmentFile> handler, CancellationToken ct) =>

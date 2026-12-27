@@ -79,7 +79,9 @@ internal sealed class GetKitchenReportHandler(
                 select new { e.Amount, o.Type, o.IsInterFund })
             .ToListAsync(ct);
         decimal expenseReversed = reversals.Where(x => x.Type == TransactionType.Expense).Sum(x => x.Amount);
-        decimal fundingReversed = -reversals.Where(x => x.Type is TransactionType.Transfer or TransactionType.FundTransfer && x.IsInterFund).Sum(x => x.Amount);
+        // Only the money that went back out: a transfer out of this fund that was reversed came back in, and was never its funding.
+        decimal fundingReversed = -reversals
+            .Where(x => x.Type is TransactionType.Transfer or TransactionType.FundTransfer && x.IsInterFund && x.Amount < 0).Sum(x => x.Amount);
 
         IQueryable<FinancialTransaction> docs = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
             .Where(t => t.FundId == fund.Id);

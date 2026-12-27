@@ -5,8 +5,7 @@ namespace Finance.Domain.Payroll;
 
 /// <summary>
 /// Rev. 2 table 14 - «ترحيل الرواتب»: one month's salary sheet by department totals (no employee column).
-/// <c>FinancialTransactions.PayrollPostingId</c> and <c>SimpleEntries.PayrollPostingId</c> point here (ON DELETE RESTRICT);
-/// the position report still reads <see cref="ReversedAtUtc"/> for old owed entries.
+/// <c>FinancialTransactions.PayrollPostingId</c> and <c>SimpleEntries.PayrollPostingId</c> point here (ON DELETE RESTRICT).
 /// RAP (2026-12): retired with payroll posting - properties only, kept so the table stays mapped (BR-007) and old
 /// audit rows still name the type. The app no longer reads or writes it; the EF configuration is unchanged.
 /// </summary>

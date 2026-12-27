@@ -1156,9 +1156,6 @@
   <data name="Loan.WriteOffNotFound" xml:space="preserve">
     <value>The write-off was not found.</value>
   </data>
-  <data name="Loan.WriteOffDraftWaiting" xml:space="preserve">
-    <value>A write-off entry of this loan is still waiting; post it or cancel it first.</value>
-  </data>
   <data name="Loan.OpeningLocked" xml:space="preserve">
     <value>The existing loan has collections or a write-off; its opening figures can no longer be changed or the loan cancelled.</value>
   </data>
@@ -1168,59 +1165,8 @@
   <data name="Loan.OpeningDateInvalid" xml:space="preserve">
     <value>The as-of date cannot be before the loan's execution date.</value>
   </data>
-  <data name="Entry.SystemPlaceNotAllowed" xml:space="preserve">
-    <value>Assets and Loans cannot be chosen as an entry place; enter an existing loan instead.</value>
-  </data>
   <data name="Loan.NotCollection" xml:space="preserve">
     <value>The document is not a loan collection.</value>
-  </data>
-  <data name="Entry.NotFound" xml:space="preserve">
-    <value>The entry was not found.</value>
-  </data>
-  <data name="Entry.NotEditable" xml:space="preserve">
-    <value>Only a Draft entry can be changed.</value>
-  </data>
-  <data name="Entry.InvalidTransition" xml:space="preserve">
-    <value>The entry is not in a status that allows this action.</value>
-  </data>
-  <data name="Entry.SelfApproval" xml:space="preserve">
-    <value>The person who created the entry cannot post it.</value>
-  </data>
-  <data name="Entry.OpeningClosed" xml:space="preserve">
-    <value>Opening balances are closed for this date.</value>
-  </data>
-  <data name="Entry.OverSettled" xml:space="preserve">
-    <value>The amount is more than what is still open on the entry.</value>
-  </data>
-  <data name="Entry.HasSettlements" xml:space="preserve">
-    <value>The entry has settlements; reverse them first.</value>
-  </data>
-  <data name="Entry.WriteOffOnLoan" xml:space="preserve">
-    <value>This entry wrote off a loan; reverse the write-off on the loan itself.</value>
-  </data>
-  <data name="Entry.InvalidPlaces" xml:space="preserve">
-    <value>These places cannot be used together for this template.</value>
-  </data>
-  <data name="Entry.CategoryMismatch" xml:space="preserve">
-    <value>The category does not fit the place, the direction or the fund.</value>
-  </data>
-  <data name="Entry.RetypeExceedsOriginal" xml:space="preserve">
-    <value>The amount is more than what is left of the original document to retype.</value>
-  </data>
-  <data name="Entry.AttachmentRequired" xml:space="preserve">
-    <value>This entry needs an attachment before it is submitted.</value>
-  </data>
-  <data name="Entry.NotPermitted" xml:space="preserve">
-    <value>You do not hold permission for this kind of entry.</value>
-  </data>
-  <data name="Entry.RelatedInvalid" xml:space="preserve">
-    <value>The document to retype must be a posted income or expense.</value>
-  </data>
-  <data name="Entry.SourceInvalid" xml:space="preserve">
-    <value>The amount to forgive must come from a posted amount owed to us.</value>
-  </data>
-  <data name="Entry.SettlementInvalid" xml:space="preserve">
-    <value>The document cannot settle this entry.</value>
   </data>
   <data name="Extra.NotFound" xml:space="preserve">
     <value>The extra material request was not found.</value>
@@ -3406,50 +3352,14 @@
   <data name="Finance.SponsorshipDocumentLocked" xml:space="preserve">
     <value>This document records a sponsorship payment or order - its amount and fund come from the sponsorship and are not changed here.</value>
   </data>
-  <data name="Party.NotFound" xml:space="preserve">
-    <value>The party account was not found.</value>
-  </data>
-  <data name="Party.NotSponsor" xml:space="preserve">
-    <value>Only a sponsor account has pockets to manage.</value>
-  </data>
-  <data name="Party.AccountClosed" xml:space="preserve">
-    <value>The party account is closed.</value>
-  </data>
-  <data name="Party.AssociationCannotClose" xml:space="preserve">
-    <value>The association's account cannot be closed.</value>
-  </data>
-  <data name="Party.NotZero" xml:space="preserve">
-    <value>The party account can be closed only at a zero balance.</value>
-  </data>
-  <data name="Party.PocketInsufficient" xml:space="preserve">
-    <value>The pocket does not hold this much.</value>
-  </data>
-  <data name="Party.MoveSamePocket" xml:space="preserve">
-    <value>Choose two different pockets.</value>
-  </data>
-  <data name="Party.SponsorIsVendor" xml:space="preserve">
-    <value>A vendor has no party account.</value>
-  </data>
   <data name="Spn.PostNotPermitted" xml:space="preserve">
     <value>Posting the money document at once needs the post-transactions permission.</value>
   </data>
   <data name="Finance.SponsorshipNeedsReview" xml:space="preserve">
     <value>The sponsorship document needs review in Finance before it is posted.</value>
   </data>
-  <data name="Party.MoveOtherParty" xml:space="preserve">
-    <value>A move stays inside one sponsor's own pockets.</value>
-  </data>
-  <data name="Party.MoveFundMismatch" xml:space="preserve">
-    <value>The sponsorship's pocket is in another fund.</value>
-  </data>
   <data name="Party.Inactive" xml:space="preserve">
     <value>The party is inactive; no new movement is allowed.</value>
-  </data>
-  <data name="Party.FreeFundNotEmpty" xml:space="preserve">
-    <value>The free pocket's fund changes only while the free pocket is zero.</value>
-  </data>
-  <data name="Party.HasMovement" xml:space="preserve">
-    <value>The party has movement in its party account.</value>
   </data>
   <!-- NWF: one need = one item (04-api "Errors"); the NeedLine.* codes are gone. -->
   <data name="Need.Moved" xml:space="preserve">
