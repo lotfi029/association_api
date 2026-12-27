@@ -134,24 +134,27 @@ internal sealed class MovePocketHandler(
     private async Task<Result<FinancialTransaction>> PostCrossFundAsync(
         MovePocketCommand c, PartyAccount account, DateOnly date, Guid moveId, Guid employeeId, DateTime nowUtc, CancellationToken ct)
     {
-        Guid? fromAccount = c.FromAccountId ?? await PartyMoveRules.FirstAccountAsync(db, fundContext, c.FromFundId, ct);
-        Guid? toAccount = c.ToAccountId ?? await PartyMoveRules.FirstAccountAsync(db, fundContext, c.ToFundId, ct);
-        Result<TransferAccounts> checkd = await TransferRules.CheckAsync(
-            db, fundContext, timeProvider, date, fromAccount, toAccount, null, ct);
-        if (checkd.IsFailure)
+        // The money changes its fund where it is; two accounts only when the user moves the cash too.
+        Guid? fromAccount = c.FromAccountId ?? c.ToAccountId ?? await PartyMoveRules.AccountOfAsync(db, fundContext, c.FromFundId, ct);
+        Guid? toAccount = c.ToAccountId ?? fromAccount;
+        bool inPlace = fromAccount == toAccount;
+        Result<DocumentPlace> to = await TransactionRules.PlaceAsync(db, fundContext, c.ToFundId, ct);
+        if (to.IsFailure)
         {
-            return checkd.Error;
+            return to.Error;
         }
 
-        TransferAccounts t = checkd.Value!;
-        if (t.From.FundId != c.FromFundId || t.To.FundId != c.ToFundId)
+        Result<DocumentPlace> from = inPlace
+            ? await FundTransferRules.CheckAsync(db, fundContext, timeProvider, date, fromAccount, c.FromFundId, c.ToFundId, complete: true, ct)
+            : await TransferRules.CheckAsync(db, fundContext, timeProvider, date, fromAccount, toAccount, c.FromFundId, complete: true, ct);
+        if (from.IsFailure)
         {
-            return PartyErrors.MoveFundMismatch;
+            return from.Error;
         }
 
         // The handler checked both funds before the pocket keys; named again here because this method writes the
         // transfer (AMS0002 checks per method - the F3 rule).
-        foreach (Guid fundId in new[] { t.From.FundId, t.To.FundId })
+        foreach (Guid fundId in new[] { c.FromFundId, c.ToFundId })
         {
             Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, fundId, ct);
             if (scope.IsFailure)
@@ -160,10 +163,15 @@ internal sealed class MovePocketHandler(
             }
         }
 
-        string number = await DocumentNumbering.NextAsync(db, "trf", "TRF", ct);
-        Result<FinancialTransaction> created = FinancialTransaction.NewTransfer(
-            number, date, c.Amount, t.From.Id, t.From.FundId, t.From.FundKind, t.To.Id, t.To.FundId, null,
-            null, "نقل بين جيوب الكفيل", employeeId).AddTo(db.FinancialTransactions);
+        const string Notes = "نقل بين جيوب الكفيل";
+        FundKind kind = from.Value!.FundKind;
+        Result<FinancialTransaction> created = (inPlace
+            ? FinancialTransaction.NewFundTransfer(
+                await DocumentNumbering.NextAsync(db, "ftr", "FTR", ct), date, c.Amount, fromAccount, c.FromFundId, kind, c.ToFundId, null, Notes,
+                employeeId, TransactionSource.Manual)
+            : FinancialTransaction.NewTransfer(
+                await DocumentNumbering.NextAsync(db, "trf", "TRF", ct), date, c.Amount, fromAccount, c.FromFundId, kind, toAccount, c.ToFundId, null,
+                null, Notes, employeeId)).AddTo(db.FinancialTransactions);
         if (created.IsFailure)
         {
             return created.Error;
@@ -368,11 +376,12 @@ internal static class PartyMoveRules
         return Result.Success();
     }
 
-    /// <summary>The fund's first active account (by number) in the caller's scope - the default side of a cross-fund move.</summary>
-    public static Task<Guid?> FirstAccountAsync(FinanceDbContext db, IFundContext fundContext, Guid fundId, CancellationToken ct) =>
+    /// <summary>The active account with the most of the fund's money, where a cross-fund move happens when nobody names one.</summary>
+    public static Task<Guid?> AccountOfAsync(FinanceDbContext db, IFundContext fundContext, Guid fundId, CancellationToken ct) =>
         db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(a => a.FundId == fundId && a.IsActive)
-            .OrderBy(a => a.Number)
+            .Where(a => a.IsActive)
+            .OrderByDescending(a => db.MoneyLedger.ApplyFundScope(fundContext).Where(e => e.AccountId == a.Id && e.FundId == fundId).Sum(e => e.Amount))
+            .ThenByDescending(a => a.IsMain).ThenBy(a => a.Number)
             .Select(a => (Guid?)a.Id)
             .FirstOrDefaultAsync(ct);
 }

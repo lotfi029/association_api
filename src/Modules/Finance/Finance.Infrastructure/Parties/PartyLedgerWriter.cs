@@ -23,8 +23,10 @@ internal sealed record PartyRow(
     public bool CountsInFund => PartyType != PartyType.Family;
 }
 
-/// <summary>The specific party rows of one document, and the association account that takes the rest.</summary>
-internal sealed record PartyPlan(IReadOnlyList<PartyRow> Rows, Guid AssociationAccountId);
+/// <summary>The specific party rows of one document, and the association account that takes the rest.
+/// <paramref name="AssociationMissing"/>: what the association's own pockets lack for the lines charged to them (0 = nothing); the
+/// approval may complete it from the general fund.</summary>
+internal sealed record PartyPlan(IReadOnlyList<PartyRow> Rows, Guid AssociationAccountId, decimal AssociationMissing = 0m);
 
 /// <summary>
 /// PTY - the only writer of <c>fin.PartyLedger</c>. Two steps around the money engine, so the lock order stays
@@ -34,8 +36,8 @@ internal sealed record PartyPlan(IReadOnlyList<PartyRow> Rows, Guid AssociationA
 /// (a reversal = the exact opposite of its original's sponsor, family and "charged for" association rows; else the
 /// document's <c>TransactionPartyLines</c>; else the loan rule; else a sponsor's income = Donation into his pocket in the
 /// fund; else a family payee = Received), opens every account it names, takes the pocket key (tag 0x5050) of every
-/// non-family pocket it takes money out of and refuses with <c>Party.PocketInsufficient</c> when the posted balance plus
-/// the new rows would go below zero.</item>
+/// non-family pocket it takes money out of and refuses with <c>Party.PocketInsufficient</c> when a sponsor's posted balance plus
+/// the new rows would go below zero. The association's shortage is answered as a figure: the fund check decides.</item>
 /// <item><see cref="Stage"/> (after <c>PostAsync</c>): per fund, whatever the cash moved that no sponsor row explains
 /// belongs to the association (Q3: general money is the association's); stages every row.</item>
 /// </list>
@@ -166,6 +168,7 @@ internal static class PartyLedgerWriter
             .Select(r => (r.AccountId, r.FundId, r.SponsorshipId))
             .Distinct()
             .ToList();
+        decimal associationMissing = 0m;
         if (outPockets.Count > 0)
         {
             await AdvisoryLock.AcquireXactAsync(db, outPockets.Select(p => PartyLocks.PocketKey(p.AccountId, p.FundId)), ct);
@@ -177,14 +180,21 @@ internal static class PartyLedgerWriter
                 decimal planned = rows
                     .Where(r => r.AccountId == accountId && r.FundId == fundId && r.SponsorshipId == sponsorshipId)
                     .Sum(r => r.Signed);
-                if (posted + planned < 0)
+                if (posted + planned >= 0)
+                {
+                    continue;
+                }
+
+                if (accountId != association.Id)
                 {
                     return Result.Failure<PartyPlan>(PartyErrors.PocketInsufficient);
                 }
+
+                associationMissing += -planned - Math.Max(posted, 0m);
             }
         }
 
-        return Result.Success(new PartyPlan(rows, association.Id));
+        return Result.Success(new PartyPlan(rows, association.Id, associationMissing));
     }
 
     /// <summary>Rule 10, read only (opens no account): would posting this document's planned party lines be refused for a

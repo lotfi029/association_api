@@ -12,8 +12,7 @@ namespace Finance.Domain.Transactions;
 /// <para>
 /// <see cref="TransactionId"/> is null only on an <see cref="LedgerEntryType.Opening"/> row (an opening balance has no
 /// document; the audit trail and this row record it) - a CHECK enforces it. <see cref="FundId"/> is the document's
-/// fund (a transfer: each side its own; an opening: its account's). It still equals the account's fund (D-FIN-9: that cannot
-/// change once the account has ledger rows) - the approval refuses a document of another one.
+/// fund; an opening's is its account's, and each row of a transfer between funds has its own.
 /// </para>
 /// </summary>
 internal sealed class MoneyLedgerEntry

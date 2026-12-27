@@ -4,6 +4,7 @@ using Finance.Application.Features.Transactions;
 using Finance.Contracts;
 using Finance.Contracts.Events;
 using Finance.Contracts.Parties;
+using Finance.Contracts.Transactions;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using Finance.Domain.Transactions;
@@ -36,17 +37,17 @@ internal sealed class SponsorshipPosting(
 {
     public Task<Result<Guid>> PostPaymentAsync(
         DbContext caller, SponsorPaymentConfirmed payment, Guid accountId, Guid employeeId, CancellationToken ct) =>
-        PostAsync(caller, db => SponsorshipMoney.ForPaymentAsync(db, payment, ct), accountId, employeeId, ct);
+        PostAsync(caller, db => SponsorshipMoney.ForPaymentAsync(db, payment, ct), accountId, employeeId, null, ct);
 
     public Task<Result<Guid>> PostOrderAsync(
-        DbContext caller, SponsorOrderExecuted order, Guid accountId, Guid employeeId, CancellationToken ct) =>
-        PostAsync(caller, db => SponsorshipMoney.ForOrderAsync(db, order, ct), accountId, employeeId, ct);
+        DbContext caller, SponsorOrderExecuted order, Guid accountId, Guid employeeId, FundConsent? consent, CancellationToken ct) =>
+        PostAsync(caller, db => SponsorshipMoney.ForOrderAsync(db, order, ct), accountId, employeeId, consent, ct);
 
-    public async Task<IReadOnlyList<SponsorshipPostAccount>> GetAccountsAsync(Guid fundId, CancellationToken ct)
+    public async Task<IReadOnlyList<SponsorshipPostAccount>> GetAccountsAsync(CancellationToken ct)
     {
         var accounts = await scoped.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(a => a.FundId == fundId && a.IsActive)
-            .OrderBy(a => a.Number)
+            .Where(a => a.IsActive)
+            .OrderByDescending(a => a.IsMain).ThenBy(a => a.Number)
             .Select(a => new { a.Id, a.Number, a.NameAr, a.Balance })
             .ToListAsync(ct);
         List<SponsorshipPostAccount> rows = [];
@@ -60,7 +61,8 @@ internal sealed class SponsorshipPosting(
     }
 
     private async Task<Result<Guid>> PostAsync(
-        DbContext caller, Func<FinanceDbContext, Task<FinancialTransaction?>> draft, Guid accountId, Guid employeeId, CancellationToken ct)
+        DbContext caller, Func<FinanceDbContext, Task<FinancialTransaction?>> draft, Guid accountId, Guid employeeId, FundConsent? consent,
+        CancellationToken ct)
     {
         await using FinanceDbContext db = Open(caller);
         FinancialTransaction? doc = await draft(db);
@@ -100,11 +102,6 @@ internal sealed class SponsorshipPosting(
             return Result.Failure<Guid>(account.Error!);
         }
 
-        if (account.Value!.FundId != doc.FundId)
-        {
-            return Result.Failure<Guid>(TransactionErrors.SponsorshipAccountFund);
-        }
-
         Result assigned = doc.AssignAccount(accountId);
         if (assigned.IsFailure)
         {
@@ -124,9 +121,9 @@ internal sealed class SponsorshipPosting(
             return Result.Success(doc.Id);
         }
 
-        Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
+        Result<DocumentPlace> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
             db, fundContext, timeProvider, new TransactionRefs(suppliers, families), doc.Type,
-            doc.Date, doc.AccountId, doc.CategoryId, doc.PaymentMethod, doc.SourceSupplierId, doc.PayeeSupplierId, doc.PayeeFamilyId,
+            doc.Date, doc.AccountId, doc.FundId, doc.CategoryId, doc.PaymentMethod, doc.SourceSupplierId, doc.PayeeSupplierId, doc.PayeeFamilyId,
             allowReservedCategory: true, ct);
         if (checkd.IsFailure)
         {
@@ -152,7 +149,8 @@ internal sealed class SponsorshipPosting(
         }
 
         Result<FinancialTransaction> posted = await TransactionApproval.ApproveAsync(
-            db, fundContext, doc.Id, employeeId, nowUtc, ct, ownedDocument: doc, suppliers: suppliers, families: families);
+            db, fundContext, doc.Id, employeeId, nowUtc, ct, ownedDocument: doc, suppliers: suppliers, families: families,
+            consent: new FundConsentBudget(consent));
         if (posted.IsFailure)
         {
             return Result.Failure<Guid>(posted.Error!);

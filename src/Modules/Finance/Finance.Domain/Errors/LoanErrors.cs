@@ -54,7 +54,6 @@ internal static class LoanErrors
 
     public static readonly Error NotPayable = Error.Conflict("Loan.NotPayable", "The loan is not in a status that allows a payout.");
 
-    public static readonly Error AccountNotInLoanFund = Error.Conflict("Loan.AccountNotInLoanFund", "The account is not an account of the loan fund.");
 
     public static readonly Error InvalidTransition = Error.Conflict("Loan.InvalidTransition", "The loan is not in a status that allows this action.");
 

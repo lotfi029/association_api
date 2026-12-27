@@ -62,21 +62,16 @@ internal static class FinanceErrors
     public static readonly Error AccountNeedsDefault = Error.Conflict(
         "Finance.AccountNeedsDefault", "The account is the default account for needs - choose another default in the finance settings first.");
 
-    /// <summary>The main box of a fund is where its installments are collected: an active cash box.</summary>
+    /// <summary>The association's main box is where collections start: an active cash box.</summary>
     public static readonly Error MainBoxCashOnly = Error.Conflict(
-        "Finance.MainBoxCashOnly", "Only an active cash box can be the fund's main one.");
+        "Finance.MainBoxCashOnly", "Only an active cash box can be the main one.");
 
     public static readonly Error AccountNotEmpty = Error.Conflict(
         "Finance.AccountNotEmpty", "The account still has a balance or open documents; it cannot be deactivated.");
 
-    /// <summary>D-FIN-9: an account's fund cannot change once anything references the account.</summary>
+    /// <summary>Whose an account's starting balance was can't change once the account has a movement.</summary>
     public static readonly Error AccountFundLocked = Error.Conflict(
-        "Finance.AccountFundLocked", "The account already has movements or documents; its fund cannot change.");
-
-    /// <summary>RV5 (FIN-F5): the document carries a fund its account no longer belongs to (the fund changed while it
-    /// was a draft) - correct it and submit again.</summary>
-    public static readonly Error AccountFundChanged = Error.Conflict(
-        "Finance.AccountFundChanged", "The account's fund no longer matches this document's fund; edit the document and submit it again.");
+        "Finance.AccountFundLocked", "The account already has movements; the fund of its starting balance cannot change.");
 
     public static readonly Error OpeningBalanceLocked = Error.Conflict(
         "Finance.OpeningBalanceLocked", "The account already has movements; its opening balance cannot change.");

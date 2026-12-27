@@ -5,11 +5,11 @@
 //   0  setup: three funds with an account each
 //   1  stopping with documents waiting: 409 with how many; confirmed, it stops, and nothing on it posts until it runs again
 //   2  the kitchen's and the loans' funds stop too, at zero; a collection is refused meanwhile, and the loans' pages still read
-//   3  one document moved: its account goes, its category only when it does not fit, everything else stays; it posts on the new fund
+//   3  one document moved: its category goes only when it does not fit, everything else stays; it posts on the new fund
 //   4  several: what must keep its fund, is posted, or is not there is left with its reason, and the rest move
 //   5  all that wait on a stopped fund move in one press; the reason the stop left on a system Draft goes with it
 //   6  who: the creator, a holder of Funds.Manage for any Draft, never outside the caller's funds; and the press itself is checked
-//   7  a move and a post of the same Draft at once: one of the two, never half; two presses in opposite order never deadlock
+//   7  a move and a post of the same Draft at once: posted on the fund it has, never half; two presses in opposite order never deadlock
 //   8  a kitchen cost's Draft that was moved stays there when the cost is edited, and follows the line when the line itself moves
 // Every step that posts ends with the balance, loan and party checks at 0 rows.
 import { readFileSync } from 'node:fs';
@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { api, dayOffset, eq, fail, ok, REPO, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
 import {
   apiLogCount, assertLoanConsistent, balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, income, ledgerRows,
-  reverse, sqlScript, submit, txn,
+  reverse, sqlScript, submit, txn, fundOf as firstFund, fundTransfer,
 } from './finlib.mjs';
 import { borrower, loanAccount, product, registerLoan, setup } from './loanlib.mjs';
 import { attempt, newUser } from './rvlib.mjs';
@@ -48,7 +48,7 @@ export default async function cfd1(f) {
   const newFund = async (letter) => (await api('POST', '/api/finance/funds', fm, { code: `CF${letter}${tag}`.slice(0, 20), nameAr: `KPROOF-صندوق CFD ${letter} ${tag}`, notes: null }, [201])).id;
   const cashOf = (label, fundId, opening = 0) => createAccount(fm, { nameAr: `KPROOF-خزينة CFD ${label} ${tag}`, fundId, opening, date: dayOffset(-20) });
   const transfer = async (fromAccountId, toAccountId, amount, token = fm) => (await api('POST', '/api/finance/transfers', token, {
-    date: today(), amount, fromAccountId, toAccountId, paymentMethod: null, reference: null, notes: 'KPROOF' }, [201])).id;
+    date: today(), amount, fundId: firstFund(fromAccountId), fromAccountId, toAccountId, paymentMethod: null, reference: null, notes: 'KPROOF' }, [201])).id;
 
   await s.proof(0, 'Setup: three funds with an account each, and one of the general fund', async () => {
     for (const x of ['A', 'B', 'C']) ctx[x] = await newFund(x);
@@ -59,7 +59,7 @@ export default async function cfd1(f) {
   });
 
   await s.proof(1, 'Stopping with documents waiting: 409 with how many; confirmed it stops, and they post only after it runs again', async () => {
-    const docs = [await income(acc, { accountId: ctx.cashA, amount: 5 }), await bill(ctx.cashA, 3), await transfer(ctx.cashB, ctx.cashA, 7)];
+    const docs = [await income(acc, { accountId: ctx.cashA, amount: 5 }), await bill(ctx.cashA, 3), await fundTransfer(fm, { fundId: ctx.B, toFundId: ctx.A, accountId: ctx.cashA, amount: 7 })];
     const refused = await attempt(...status(ctx.A, false));
     const body = refused.data ?? {};
     eq(`${refused.status} ${body.title} ${body.waiting}`, '409 Finance.FundHasWaiting 3', 'how many wait');
@@ -72,12 +72,13 @@ export default async function cfd1(f) {
       await expectError('POST', `${T}/${id}/submit`, fm, undefined, 409, 'Finance.FundInactive');
       eq(ledgerRows(id), 0, 'nothing posted');
     }
-    await expectError('POST', '/api/finance/incomes', acc, { date: today(), amount: 1, accountId: ctx.cashA, categoryId: null, paymentMethod: null, sourceSupplierId: null, sourceText: null, reference: null, notes: null }, 409, 'Finance.FundInactive');
+    await expectError('POST', '/api/finance/incomes', acc, { date: today(), amount: 1, accountId: ctx.cashA, fundId: ctx.A, categoryId: null, paymentMethod: null, sourceSupplierId: null, sourceText: null, reference: null, notes: null }, 409, 'Finance.FundInactive');
     await api(...status(ctx.A, true), [204]);
     for (const id of [docs[0], docs[2]]) await submit(fm, id);
     await expectError(...status(ctx.A, false, { confirmWaiting: true }), 409, 'Finance.FundNotEmpty'); // the confirmation covers the documents alone
     await submit(fm, docs[1]);
-    eq(balanceOf(ctx.cashA), 9, '5 + 7 - 3');
+    eq(balanceOf(ctx.cashA), 2, '5 - 3: a transfer between funds moves no cash');
+    eq((await fundOf(ctx.A)).balance, 9, '5 + 7 - 3');
     checks('cfd1 1');
   });
 
@@ -106,7 +107,7 @@ export default async function cfd1(f) {
       } finally {
         await api(...status(fund, true), [204]);
       }
-      for (const [from, to, amount] of back) await submit(fm, await transfer(to, from, amount));
+      if (back) await submit(fm, await fundTransfer(fm, { fundId: ctx.B, toFundId: fund, accountId: ctx.cashB, amount: back }));
     }
     checks('cfd1 2');
   });
@@ -114,36 +115,24 @@ export default async function cfd1(f) {
   async function expectErrorIfHeld(name, fund) {
     if ((await fundOf(fund)).balance !== 0) await expectError(...status(fund, false, { confirmWaiting: true }), 409, 'Finance.FundNotEmpty');
   }
-  /** Moves the fund's money to B until the fund is at zero. Returns what was moved. */
+  /** Moves what the fund has to B. Returns how much. */
   async function drain(fund) {
-    const moved = [];
-    let left = Number((await fundOf(fund)).balance);
-    const accounts = sql(`select "Id" || ' ' || "Balance" from fin."FinancialAccounts" where "FundId" = '${fund}' and "IsActive" and "Balance" > 0 order by "Balance" desc`)
-      .split('\n').filter(Boolean).map((l) => l.split(' '));
-    for (const [id, balance] of accounts) {
-      const amount = Math.min(left, Number(balance));
-      if (left <= 0) break;
-      const doc = await transfer(id, ctx.cashB, Math.round(amount * 100) / 100);
-      const posted = await attempt('POST', `${T}/${doc}/submit`, fm);
-      if (posted.status !== 204) { await api('POST', `${T}/${doc}/cancel`, fm, { reason: 'KPROOF' }, [204]); continue; }
-      moved.push([id, ctx.cashB, Math.round(amount * 100) / 100]);
-      left = Math.round((left - amount) * 100) / 100;
-    }
-    if (left !== 0) fail(`the fund still holds ${left}`);
-    return moved;
+    const amount = Number((await fundOf(fund)).balance);
+    if (amount > 0) await submit(fm, await fundTransfer(fm, { fundId: fund, toFundId: ctx.B, accountId: ctx.cashB, amount }));
+    return amount;
   }
 
-  await s.proof(3, 'One document moved: the account goes, the category only when it does not fit, the rest stays; it posts on the new fund', async () => {
-    const id = (await api('POST', '/api/finance/expenses', acc, { date: today(), amount: 30, accountId: ctx.cashB, categoryId: categoryId('GENERAL-EXP'), paymentMethod: 'Cash',
+  await s.proof(3, 'One document moved: the category goes only when it does not fit, the rest stays; it posts on the new fund', async () => {
+    const id = (await api('POST', '/api/finance/expenses', acc, { date: today(), amount: 30, accountId: ctx.cashB, fundId: ctx.B, categoryId: categoryId('GENERAL-EXP'), paymentMethod: 'Cash',
       payeeSupplierId: null, payeeFamilyId: null, payeeText: 'KPROOF مورد', reference: 'R-1', notes: 'KPROOF' }, [201])).id;
     const before = await txn(fm, id);
     const r = await move(ctx.C, [id], acc);
     eq(`${r.moved} ${r.skipped.length}`, '1 0', 'moved');
     const after = await txn(fm, id);
     eq(`${after.status} ${after.fundId} ${after.accountId} ${after.categoryId} ${after.amount} ${after.payeeText} ${after.reference} ${after.date} ${after.createdBy}`,
-      `Draft ${ctx.C} null ${before.categoryId} 30 KPROOF مورد R-1 ${before.date} ${before.createdBy}`, 'only the fund and the account changed');
+      `Draft ${ctx.C} ${ctx.cashB} ${before.categoryId} 30 KPROOF مورد R-1 ${before.date} ${before.createdBy}`, 'only the fund changed');
     ok((await api('GET', `${T}/${id}/history`, fm)).length >= 2, 'the move is in its history');
-    await expectError('POST', `${T}/${id}/submit`, fm, undefined, 409, 'Finance.AccountRequired');
+    await expectError('POST', `${T}/${id}/submit`, fm, undefined, 409, 'Finance.FundShort');
     const source = ctx.cashC;
     await submit(fm, await income(fm, { accountId: source, amount: 50 }));
     await api('PUT', `${T}/${id}`, acc, { date: after.date, amount: 30, accountId: source, categoryId: after.categoryId, paymentMethod: 'Cash', payeeText: 'KPROOF مورد', reference: 'R-1', notes: after.notes }, [204]);
@@ -157,14 +146,14 @@ export default async function cfd1(f) {
   });
 
   await s.proof(4, 'Several: each that must keep its fund, is posted, cancelled, already there or unknown is left with its reason; the rest move', async () => {
-    const plain = [await bill(ctx.cashB, 1), await bill(ctx.cashB, 2), await income(acc, { accountId: ctx.cashB, amount: 3 })];
+    const plain = [await bill(ctx.cashB, 1), await transfer(ctx.cashB, ctx.cashC, 2), await income(acc, { accountId: ctx.cashB, amount: 3 })];
     const loan = await registerLoan(fm, { borrowerId: (await borrower(f, fm, { center: ctx.base.center, village: ctx.base.village, name: 'CFD 4' })).id, productId: ctx.base.product, projectId: ctx.base.project });
     const payout = (await api('POST', `/api/finance/loans/${loan}/payout`, fm, { accountId: ctx.base.cash, date: null, method: null, reference: null, asDraft: true }, [201])).transactionId;
-    const inside = await transfer(ctx.cashB, ctx.cashC, 1);
+    const inside = await fundTransfer(fm, { fundId: ctx.B, toFundId: ctx.C, accountId: ctx.cashB, amount: 1 });
     const entry = (await api('POST', '/api/finance/entries', fm, { template: 'OwedToUs', date: today(), amount: 40, fundId: ctx.B, fromPlace: null, toPlace: null, fromCategoryId: categoryId('DONATIONS'),
       toCategoryId: null, partySupplierId: null, partyText: `KPROOF CFD ${tag}`, relatedTransactionId: null, sourceEntryId: null, description: 'KPROOF', reason: null, reference: null }, [201])).id;
     await api('POST', `/api/finance/entries/${entry}/submit`, fm, undefined, [204]);
-    const settles = (await api('POST', '/api/finance/incomes', fm, { date: today(), amount: 40, accountId: ctx.cashB, categoryId: null, paymentMethod: null, sourceSupplierId: null, sourceText: null, reference: null, notes: 'KPROOF', settlesEntryId: entry }, [201])).id;
+    const settles = (await api('POST', '/api/finance/incomes', fm, { date: today(), amount: 40, accountId: ctx.cashB, fundId: ctx.B, categoryId: null, paymentMethod: null, sourceSupplierId: null, sourceText: null, reference: null, notes: 'KPROOF', settlesEntryId: entry }, [201])).id;
     const sponsorship = await income(acc, { accountId: ctx.cashB, amount: 6 });
     // As the sponsorships' own handler makes it; the way there is not this proof's.
     sqlScript(`update fin."FinancialTransactions" set "SourceSponsorshipDocumentId" = gen_random_uuid(), "IsSystemGenerated" = true, "Source" = 4 where "Id" = '${sponsorship}';`);
@@ -195,7 +184,7 @@ export default async function cfd1(f) {
     const D = await newFund('D');
     const cash = await cashOf('د', D);
     const ids = [await income(acc, { accountId: cash, amount: 1 }), await income(fm, { accountId: cash, amount: 2 }), await income(fm, { accountId: cash, amount: 3 })];
-    const other = await transfer(ctx.cashB, cash, 1);
+    const other = await fundTransfer(fm, { fundId: ctx.B, toFundId: D, accountId: ctx.cashB, amount: 1 });
     sqlScript(`update fin."FinancialTransactions" set "NeedsReview" = true, "NeedsReviewReason" = 'الصندوق غير نشط' where "Id" = '${ids[0]}';
       update fin."FinancialTransactions" set "NeedsReview" = true, "NeedsReviewReason" = 'سبب آخر؛ الصندوق غير نشط' where "Id" = '${ids[1]}';`);
     await api(...status(D, false, { confirmWaiting: true }), [204]);
@@ -237,21 +226,18 @@ export default async function cfd1(f) {
     eq((await txn(fm, mine)).fundId, ctx.B, 'every refusal left it where it was');
   });
 
-  await s.proof(7, 'A move and a post at once: one of the two; two presses over the same Drafts in opposite order never deadlock', async () => {
+  await s.proof(7, 'A move and a post at once: posted whole on one fund; two presses over the same Drafts in opposite order never deadlock', async () => {
     const deadlocks = apiLogCount('40P01');
     const seen = { moved: 0, posted: 0 };
     for (let round = 0; round < 8; round++) {
       const id = await income(fm, { accountId: ctx.cashB, amount: 1 });
       const [m, p] = await Promise.all([attempt('POST', MOVE, fm, { fundId: ctx.C, transactionIds: [id] }), attempt('POST', `${T}/${id}/submit`, fm)]);
       const d = await txn(fm, id);
-      if (p.status === 204) {
-        eq(`${d.status} ${d.fundId} ${d.accountId} ${ledgerRows(id)}`, `Approved ${ctx.B} ${ctx.cashB} 1`, 'posted where it was');
-        eq(m.data.moved, 0, 'and not moved');
-        seen.posted++;
-      } else {
-        eq(`${p.status} ${p.code} ${d.status} ${d.fundId} ${d.accountId} ${ledgerRows(id)}`, `409 Finance.AccountRequired Draft ${ctx.C} null 0`, 'moved, and not posted');
-        seen.moved++;
-      }
+      eq(p.status, 204, 'the post goes through either way: any account serves any fund');
+      const moved = m.data.moved === 1;
+      eq(`${d.status} ${d.fundId} ${sql1(`select string_agg("FundId"::text, ' ') from fin."MoneyLedger" where "TransactionId" = '${id}'`)}`,
+        moved ? `Approved ${ctx.C} ${ctx.C}` : `Approved ${ctx.B} ${ctx.B}`, 'posted on the fund it has');
+      seen[moved ? 'moved' : 'posted'] += 1;
     }
     const ids = [];
     for (let i = 0; i < 12; i++) ids.push(await income(fm, { accountId: ctx.cashB, amount: 1 }));

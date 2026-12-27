@@ -81,7 +81,7 @@ export default async function fin10(f) {
     }
   });
 
-  await s.proof(8, 'Loans officer: account lookup shows only loan-fund accounts it has FundAccess to; /api/finance/accounts → 403', async () => {
+  await s.proof(8, 'Loans officer: account lookup shows the active accounts once it has FundAccess to the loan fund; /api/finance/accounts → 403', async () => {
     const officer = fin.users.loansofficer;
     ctx.account = await loanAccount(f, fm, { label: 'خزينة L10', fund: 200000 });
     await setFundAccess(admin, FUND.loan(), officer.id, false);
@@ -90,10 +90,9 @@ export default async function fin10(f) {
     await setFundAccess(admin, FUND.loan(), officer.id, true);
     const list = await api('GET', '/api/finance/loans/lookups/accounts', fin.tokens.loansofficer);
     ok(list.some((a) => a.id === ctx.account), 'the loan-fund account is offered');
-    const funds = new Set(list.map((a) => sql1(`select "FundId" from fin."FinancialAccounts" where "Id"='${a.id}'`)));
-    eq([...funds].join(','), FUND.loan(), 'every offered account is a loan-fund account');
+    eq(list.length, Number(sql1('select count(*) from fin."FinancialAccounts" where "IsActive"')), 'every active account');
     await expectError('GET', '/api/finance/accounts', fin.tokens.loansofficer, undefined, 403);
-    log(`fin10 8: ${list.length} loan-fund account(s) offered`);
+    log(`fin10 8: ${list.length} account(s) offered`);
   });
 
   // ---------------- L3: the lifecycle ----------------
@@ -154,9 +153,9 @@ export default async function fin10(f) {
     }
   });
 
-  await s.proof(11, 'Payout from a General-fund account → 409 Loan.AccountNotInLoanFund', async () => {
+  await s.proof(11, 'Payout from an account without the cash → 409 Finance.InsufficientBalance, whatever its first fund', async () => {
     const general = await createAccount(fm, { nameAr: `KPROOF-خزينة عامة L10 ${f.tag}`, fundId: FUND.general(), opening: 0 });
-    await expectError('POST', `/api/finance/loans/${ctx.loanB}/payout`, acc, { accountId: general, date: null, method: null, reference: null }, 409, 'Loan.AccountNotInLoanFund');
+    await expectError('POST', `/api/finance/loans/${ctx.loanB}/payout`, acc, { accountId: general, date: null, method: null, reference: null }, 409, 'Finance.InsufficientBalance');
     eq(loanRow(ctx.loanB).status, LOAN.Draft, 'still Draft');
   });
 

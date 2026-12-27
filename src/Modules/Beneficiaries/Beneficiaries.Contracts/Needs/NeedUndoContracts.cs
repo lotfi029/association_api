@@ -20,7 +20,7 @@ public sealed record NeedUndoResult(
 public sealed record UndoNeedIssuesCommand(Guid NeedId, string Reason, bool Preview = false) : ICommand<NeedUndoResult>;
 
 /// <summary>POST /api/finance/expenses/undo-need: reverses the need's expense and posts the reversal, all or nothing.</summary>
-public sealed record UndoNeedExpenseCommand(Guid NeedId, string Reason, bool Preview = false) : ICommand<NeedUndoResult>;
+public sealed record UndoNeedExpenseCommand(Guid NeedId, string Reason, bool Preview = false, ShortFundAnswer? Consent = null) : ICommand<NeedUndoResult>;
 
 public static class NeedUndoNeeds
 {

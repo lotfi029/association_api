@@ -132,7 +132,7 @@ internal sealed class GetTransactionHandler(
 
         var supplierNames = (await suppliers.GetAsync([.. new[] { t.SourceSupplierId, t.PayeeSupplierId }.OfType<Guid>()], ct)).ToDictionary(x => x.Id, x => x.NameAr);
         string? beneficiary = t.PayeeFamilyId is Guid b ? (await beneficiaries.GetAsync([b], ct)).FirstOrDefault()?.FullNameAr : null;
-        var people = (await employees.GetAsync([.. new[] { t.CreatedBy, t.ApprovedBy }.OfType<Guid>()], ct)).ToDictionary(e => e.Id, e => e.FullNameAr);
+        var people = (await employees.GetAsync([.. new[] { t.CreatedBy, t.ApprovedBy, t.BelowZeroConfirmedBy }.OfType<Guid>()], ct)).ToDictionary(e => e.Id, e => e.FullNameAr);
         Dictionary<Guid, LoanLink> loans = await TransactionMap.LoanLinksAsync(db, fundContext, [t.LoanId], ct);
         LoanLink? loan = TransactionMap.Link(loans, t.LoanId);
 
@@ -158,7 +158,21 @@ internal sealed class GetTransactionHandler(
             t.IsSponsorshipDocument ? "Sponsorship" : t.IsKitchenCost ? "KitchenCost" : null,
             await TransactionParties.LinesAsync(db, fundContext, beneficiaries, suppliers, t.Id, ct),
             await NeedChipsAsync(t.Id, ct),
-            await ReverseBlockedAsync(t, ct)));
+            await ReverseBlockedAsync(t, ct),
+            await LinksAsync(t, ct), t.BelowZeroConfirmedBy, Name(people, t.BelowZeroConfirmedBy)));
+    }
+
+    /// <summary>association_docs#157: the document this one is part of, or the transfer that brought its fund the rest (on a reversal:
+    /// that transfer's own reversal). Whoever sees one of the pair sees the other: they share a fund.</summary>
+    private async Task<IReadOnlyList<LinkedDocument>> LinksAsync(FinancialTransaction t, CancellationToken ct)
+    {
+        List<FinancialTransaction> linked = await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(x => x.PartOfTransactionId == t.Id || x.Id == t.PartOfTransactionId).ToListAsync(ct);
+        Guid[] fundIds = [.. linked.Select(x => x.FundId).Distinct()];
+        Dictionary<Guid, string> names = await db.Funds.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(f => fundIds.Contains(f.Id)).ToDictionaryAsync(f => f.Id, f => f.NameAr, ct);
+        return [.. linked.Select(x => new LinkedDocument(
+            x.Id, x.Number, x.Type.ToString(), x.Amount, names.GetValueOrDefault(x.FundId), x.Id == t.PartOfTransactionId))];
     }
 
     /// <summary>Why «عكس» would refuse this posted document now, from the command's own rules (<see cref="ReversalRules"/>). Null

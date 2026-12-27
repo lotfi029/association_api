@@ -4,6 +4,7 @@ using Finance.Domain.Categories;
 using Finance.Domain.Enums;
 using Finance.Domain.Settings;
 using Finance.Infrastructure.Access;
+using Finance.Infrastructure.Parties;
 using Finance.Infrastructure.Settings;
 using Microsoft.EntityFrameworkCore;
 
@@ -14,12 +15,9 @@ internal sealed class AccountDirectory(FinanceDbContext db, IFundContext fundCon
 {
     public async Task<AccountRef?> GetInScopeAsync(Guid accountId, CancellationToken ct = default) =>
         await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext).Where(a => a.Id == accountId)
-            .Select(a => new AccountRef(a.Id, a.Number, a.NameAr, a.FundId, a.IsActive)).FirstOrDefaultAsync(ct);
+            .Select(a => new AccountRef(a.Id, a.Number, a.NameAr, a.IsActive)).FirstOrDefaultAsync(ct);
 
-#pragma warning disable AMS0002 // The fund of an account a record already names; only the fund's id leaves Finance, no balance.
-    public async Task<Guid?> GetFundIdAsync(Guid accountId, CancellationToken ct = default) =>
-        await db.FinancialAccounts.AsNoTracking().Where(a => a.Id == accountId).Select(a => (Guid?)a.FundId).FirstOrDefaultAsync(ct);
-#pragma warning restore AMS0002
+    public Task<Guid> GetNeedsFundIdAsync(CancellationToken ct = default) => NeedsFund.IdAsync(db, ct);
 
 #pragma warning disable AMS0002 // The needs' default account is one org-wide choice; only its id and name leave Finance, no balance.
     public async Task<AccountRef?> GetNeedsDefaultAsync(CancellationToken ct = default)
@@ -27,10 +25,19 @@ internal sealed class AccountDirectory(FinanceDbContext db, IFundContext fundCon
         string raw = await FinanceSettingsReader.GetStringAsync(db, FinanceSettingKeys.NeedsDefaultAccountId, FinanceSettingKeys.NoDate, ct);
         return Guid.TryParse(raw, out Guid id)
             ? await db.FinancialAccounts.AsNoTracking().Where(a => a.Id == id && a.IsActive)
-                .Select(a => new AccountRef(a.Id, a.Number, a.NameAr, a.FundId, a.IsActive)).FirstOrDefaultAsync(ct)
+                .Select(a => new AccountRef(a.Id, a.Number, a.NameAr, a.IsActive)).FirstOrDefaultAsync(ct)
             : null;
     }
 #pragma warning restore AMS0002
+}
+
+/// <summary>association_docs#216: the fund a family's money need is paid from - the active one that serves needs, else the general fund.
+/// Never the need's stored fund.</summary>
+internal static class NeedsFund
+{
+    public static async Task<Guid> IdAsync(FinanceDbContext db, CancellationToken ct) =>
+        await db.Funds.AsNoTracking().Where(f => f.IsActive && f.ServesModule == FundModule.Needs).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(ct)
+        ?? await PartyAccounts.GeneralFundIdAsync(db, ct);
 }
 
 /// <summary>NWF: <see cref="IExpenseCategoryDirectory"/> - ordinary expense categories only (Kind Normal: the loan and

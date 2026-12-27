@@ -36,7 +36,8 @@ internal static class AccountFigures
     /// PendingApproval left from before NOAPP (it can still be posted). Direction comes from
     /// <see cref="TransactionPostings.For"/>: a positive leg is in, a negative leg is out, so transfers, adjustments and
     /// reversals need no second rule (a reversal carries its original's accounts, <c>NewReversal</c>, so the three account
-    /// columns find it too). A document whose accounts are not all set yet is skipped.</summary>
+    /// columns find it too). A document whose accounts are not all set yet is skipped, and so is a transfer between
+    /// funds: it changes no account's balance.</summary>
     public static async Task<Dictionary<Guid, (decimal In, decimal Out)>> PendingAsync(
         FinanceDbContext db, IReadOnlyCollection<Guid> accountIds, CancellationToken ct)
     {
@@ -66,7 +67,8 @@ internal static class AccountFigures
                 continue;
             }
 
-            foreach (Posting p in TransactionPostings.For(t, original).Where(p => wanted.Contains(p.AccountId)))
+            foreach (Posting p in TransactionPostings.For(t, original).Where(p => wanted.Contains(p.AccountId)
+                && p.EntryType is not (LedgerEntryType.FundOut or LedgerEntryType.FundIn)))
             {
                 (decimal inSum, decimal outSum) = sums.GetValueOrDefault(p.AccountId);
                 sums[p.AccountId] = p.Amount >= 0 ? (inSum + p.Amount, outSum) : (inSum, outSum - p.Amount);

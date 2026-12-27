@@ -551,7 +551,7 @@
     <value>A settlement stays on the fund of the open amount it settles.</value>
   </data>
   <data name="Finance.FundFixedTransfer" xml:space="preserve">
-    <value>A transfer's funds follow its two accounts: change the account itself.</value>
+    <value>A transfer between funds keeps its two funds; edit it to change them.</value>
   </data>
   <data name="Finance.FundFixedCorrection" xml:space="preserve">
     <value>A reversal or a count difference stays on its own fund.</value>
@@ -561,6 +561,18 @@
   </data>
   <data name="Finance.FundInactive" xml:space="preserve">
     <value>The fund is inactive.</value>
+  </data>
+  <data name="Finance.ReverseNeedsGeneralFund" xml:space="preserve">
+    <value>The general fund paid part of this document. Someone who works in the general fund can reverse it.</value>
+  </data>
+  <data name="Finance.FundTransferLinked" xml:space="preserve">
+    <value>This transfer completes a payment and is reversed together with it.</value>
+  </data>
+  <data name="Finance.SameFund" xml:space="preserve">
+    <value>A transfer between funds needs two different funds.</value>
+  </data>
+  <data name="Finance.FundRequired" xml:space="preserve">
+    <value>Choose the fund first.</value>
   </data>
   <data name="Finance.EmployeeNotFound" xml:space="preserve">
     <value>An employee in the list was not found.</value>
@@ -575,7 +587,7 @@
     <value>The account's balance is not enough for this movement.</value>
   </data>
   <data name="Finance.MainBoxCashOnly" xml:space="preserve">
-    <value>Only an active cash box can be the fund's main one.</value>
+    <value>Only an active cash box can be the main one.</value>
   </data>
   <data name="Finance.AccountNeedsDefault" xml:space="preserve">
     <value>The account is the default account for needs - choose another default in the finance settings first.</value>
@@ -584,7 +596,7 @@
     <value>The account still has a balance or open documents; it cannot be deactivated.</value>
   </data>
   <data name="Finance.AccountFundLocked" xml:space="preserve">
-    <value>The account already has movements or documents; its fund cannot change.</value>
+    <value>The account already has movements; the fund of its starting balance cannot change.</value>
   </data>
   <data name="Finance.OpeningBalanceLocked" xml:space="preserve">
     <value>The account already has movements; its opening balance cannot change.</value>
@@ -748,14 +760,14 @@
   <data name="Sponsorship.TooManyInstallments" xml:space="preserve">
     <value>The schedule would have more than 600 installments.</value>
   </data>
-  <data name="Sponsorship.AccountFundMismatch" xml:space="preserve">
-    <value>The payment account must belong to the sponsorship's fund.</value>
-  </data>
   <data name="Sponsorship.EffectiveDateInvalid" xml:space="preserve">
     <value>The effective date must be within the sponsorship's dates.</value>
   </data>
   <data name="Reconciliation.NotFound" xml:space="preserve">
     <value>The reconciliation was not found.</value>
+  </data>
+  <data name="Reconciliation.NeedsAllFunds" xml:space="preserve">
+    <value>Counting a box or checking a bank account needs access to all the funds.</value>
   </data>
   <data name="Reconciliation.InvalidTransition" xml:space="preserve">
     <value>The reconciliation is not in a state that allows this action.</value>
@@ -840,9 +852,6 @@
   </data>
   <data name="Plan.NoLines" xml:space="preserve">
     <value>The plan has no lines; add at least one before approving it.</value>
-  </data>
-  <data name="Finance.AccountFundChanged" xml:space="preserve">
-    <value>The account's fund no longer matches this document's fund; edit the document and submit it again.</value>
   </data>
   <data name="Auth.PasswordTooShort" xml:space="preserve">
     <value>Password must be at least {0} characters.</value>
@@ -1098,9 +1107,6 @@
   </data>
   <data name="Loan.NotPayable" xml:space="preserve">
     <value>The loan is not in a status that allows a payout.</value>
-  </data>
-  <data name="Loan.AccountNotInLoanFund" xml:space="preserve">
-    <value>The account is not an account of the loan fund.</value>
   </data>
   <data name="Loan.InvalidTransition" xml:space="preserve">
     <value>The loan is not in a status that allows this action.</value>
@@ -2866,9 +2872,6 @@
   <data name="Program.EnrollmentNotActive" xml:space="preserve">
     <value>The enrollment is not active.</value>
   </data>
-  <data name="Program.AccountFundMismatch" xml:space="preserve">
-    <value>The account belongs to another fund than the program's.</value>
-  </data>
   <data name="Program.SponsorNotOnProgram" xml:space="preserve">
     <value>The sponsor has no commitment on this program.</value>
   </data>
@@ -3182,7 +3185,7 @@
     <value>The cost was paid from the Kitchen fund - it can't be changed or removed.</value>
   </data>
   <data name="Finance.KitchenCostLocked" xml:space="preserve">
-    <value>This expense pays a kitchen cost - its amount, kitchen, season and fund are changed from the production line only.</value>
+    <value>This expense pays a kitchen cost: its amount is changed in the kitchen.</value>
   </data>
   <data name="Line.NotReady" xml:space="preserve">
     <value>Only a line ready for production can start production.</value>
@@ -3435,9 +3438,6 @@
   </data>
   <data name="Finance.SponsorshipNeedsReview" xml:space="preserve">
     <value>The sponsorship document needs review in Finance before it is posted.</value>
-  </data>
-  <data name="Finance.SponsorshipAccountFund" xml:space="preserve">
-    <value>The chosen account is not in the sponsorship's fund.</value>
   </data>
   <data name="Party.MoveOtherParty" xml:space="preserve">
     <value>A move stays inside one sponsor's own pockets.</value>

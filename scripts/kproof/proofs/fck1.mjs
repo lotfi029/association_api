@@ -26,7 +26,7 @@ import { psqlSpawn } from '../../lib/psql.mjs';
 import { api, DB, eq, fail, log, REPO, sql1, suite, today, userToken, waitFor } from './lib.mjs';
 import {
   assertBalanced, categoryId, createAccount, expectError, expense, financeFixture, grantPermission, income, postSpnPayment, reverse, setFundAccess,
-  sqlScript, submit,
+  sqlScript, submit, fundOf, fundTransfer, serveModule,
 } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
 
@@ -79,7 +79,7 @@ export default async function fck1(f) {
     priority: null, neededBy: null, notes: null, ...o }, [201])).id;
   const moneyNeed = (amount, o = {}) => need({ amount, accountId: ctx.cash, expenseCategoryId: categoryId('NEED-AID'), ...o });
   const transfer = (fromAccountId, toAccountId, amount) => api('POST', '/api/finance/transfers', fm, {
-    date: today(), amount, fromAccountId, toAccountId, paymentMethod: null, reference: null, notes: note }, [201]);
+    date: today(), amount, fundId: fundOf(fromAccountId), fromAccountId, toAccountId, paymentMethod: null, reference: null, notes: note }, [201]);
   /** A fresh person with these roles and permissions; a permission reaches the token on a new sign-in. */
   const person = async (label, roles, permissions) => {
     const u = await newUser(admin, label, roles);
@@ -93,6 +93,7 @@ export default async function fck1(f) {
     ctx.A = await fund('A');
     ctx.B = await fund('B');
     ctx.nameA = `KPROOF-صندوق FCK1 A ${tag}`;
+    ctx.giveBack = await serveModule(admin, ctx.A, 'Needs'); // a need is paid by the fund that serves the needs
     const account = (name, fundId, opening = 0) => createAccount(fm, { nameAr: `KPROOF-FCK1 ${name} ${tag}`, fundId, opening });
     ctx.cash = await account('خزينة أ', ctx.A, 600);
     ctx.cash2 = await account('خزينة أ الثانية', ctx.A);
@@ -170,7 +171,7 @@ export default async function fck1(f) {
   await s.proof(2, 'A Draft expense of 300 and a transfer of 50 to fund B wait: 350; an income and a transfer inside the fund are not counted', async () => {
     await expense(fm, { accountId: ctx.cash, amount: 300 });
     await figures('store', '500 1000 300 0 true');
-    await transfer(ctx.cash, ctx.cashB, 50);
+    await fundTransfer(fm, { fundId: ctx.A, toFundId: ctx.B, accountId: ctx.cash, amount: 50 });
     await transfer(ctx.cash, ctx.cash2, 70);
     await income(fm, { accountId: ctx.cash, amount: 90 });
     for (const [name, expected] of Object.entries(WAITING)) await figures(name, expected);
@@ -337,9 +338,11 @@ export default async function fck1(f) {
       const fundId = (await api('POST', '/api/finance/funds', fm,
         { code: `FCK${letter}${tag}`.slice(0, 20), nameAr: `KPROOF-صندوق FCK1 ${letter} ${tag}`, notes: null }, [201])).id;
       const cash = await createAccount(fm, { nameAr: `KPROOF-FCK1 خزينة ${letter} ${tag}`, fundId });
-      return { cash, path: `${NEEDS}/${await moneyNeed(500, { accountId: cash })}` };
+      return { fundId, cash, path: `${NEEDS}/${await moneyNeed(500, { accountId: cash })}` };
     };
+    const giveBack = [];
     const is = async (fund, expected, what) => {
+      giveBack.push(await serveModule(admin, fund.fundId, 'Needs'));
       const r = await check(fund.path);
       eq([r.amount, r.balance, r.waiting, r.missing, r.enough].join(' '), expected, `${what}: amount balance waiting missing enough`);
     };
@@ -354,7 +357,7 @@ export default async function fck1(f) {
     await api('POST', `/api/finance/transactions/${giftBack}/cancel`, fm, { reason: note }, [204]);
     await is(c, '500 1000 0 0 true', 'the reversal is cancelled');
 
-    const { id: moved } = await transfer(c.cash, d.cash, 600);
+    const moved = await fundTransfer(fm, { fundId: c.fundId, toFundId: d.fundId, accountId: c.cash, amount: 600 });
     await submit(fm, moved);
     await reverse(fm, moved);
     await is(d, '500 600 600 500 false', 'the receiving fund: the reversal takes the 600 back');
@@ -364,6 +367,8 @@ export default async function fck1(f) {
     await submit(fm, spent);
     await reverse(fm, spent);
     await is(c, '500 300 0 200 false', 'the reversal of an expense brings money in: not counted');
+    for (const back of giveBack.reverse()) await back();
+    await ctx.giveBack();
   });
 
   await s.proof(12, 'Money checks: every balance = its movements, and the party ledger agrees with the money ledger', async () => {

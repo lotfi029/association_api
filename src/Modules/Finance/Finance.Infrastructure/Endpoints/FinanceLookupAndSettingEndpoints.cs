@@ -24,8 +24,8 @@ internal sealed class FinanceLookupAndSettingEndpoints : IEndpoint
 
         lookups.MapGet("/accounts", async (
             IQueryHandler<GetAccountLookupQuery, IReadOnlyList<AccountLookupItem>> handler, CancellationToken ct,
-            Guid? fundId = null, string? type = null, string? search = null) =>
-            (await handler.HandleAsync(new GetAccountLookupQuery(fundId, type, search), ct)).Match(Results.Ok, r => r.ToProblem()))
+            string? type = null, string? search = null) =>
+            (await handler.HandleAsync(new GetAccountLookupQuery(type, search), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.View);
 
         lookups.MapGet("/categories", async (

@@ -61,7 +61,7 @@ internal sealed class ReverseTransactionHandler(
         if (command.Post)
         {
             await TransactionLock.LockAsync(db, reversal.Id, ct);
-            Result posted = await TransactionSubmit.SubmitAndPostAsync(db, fundContext, timeProvider, suppliers, families, reversal, caller, ct);
+            Result posted = await TransactionSubmit.SubmitAndPostAsync(db, fundContext, timeProvider, suppliers, families, reversal, caller, new FundConsentBudget(command.Consent), ct);
             if (posted.IsFailure)
             {
                 return posted.Error;

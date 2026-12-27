@@ -13,6 +13,7 @@ using Finance.Contracts;
 using Finance.Contracts.Events;
 using Finance.Contracts.Funds;
 using Finance.Contracts.Parties;
+using Finance.Contracts.Transactions;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Events;
@@ -353,8 +354,11 @@ internal sealed class ExecuteSpnOrderHandler(
                     return SponsorErrors.PocketsInsufficient(plan.Shortfall, plan.Available);
                 }
 
-                // PTY phase 3 (decision 12): only the association's money in this same fund may pay the rest.
-                if (plan.AssociationAccountId is null || plan.Shortfall > plan.AssociationAvailable)
+                // PTY phase 3 (decision 12): the association's money in this same fund pays the rest. Posted at once, a fund that
+                // lacks it is Finance's question (association_docs#157: the general fund may add it) - unless orders waiting to be
+                // posted hold some of the money: Finance can't see that, and theirs would be spent.
+                if (plan.AssociationAccountId is null
+                    || plan.Shortfall > plan.AssociationAvailable && (command.AccountId is null || plan.AssociationHeld > 0))
                 {
                     return SponsorErrors.AssociationInsufficient(plan.Shortfall, plan.AssociationAvailable);
                 }
@@ -364,7 +368,7 @@ internal sealed class ExecuteSpnOrderHandler(
                 choice = OrderChargeChoice.Own;
             }
 
-            balance = plan.Available + (choice == OrderChargeChoice.AssociationPaysRest ? plan.AssociationAvailable : 0);
+            balance = plan.Available + (choice == OrderChargeChoice.AssociationPaysRest ? Math.Max(plan.AssociationAvailable, plan.Shortfall) : 0);
         }
         else
         {
@@ -447,8 +451,9 @@ internal sealed class ExecuteSpnOrderHandler(
             };
             if (command.AccountId is { } accountId)
             {
-                // Decision 14: posted in this same transaction - a refusal (short account, wrong fund) fails the whole execute.
-                Result<Guid> posted = await posting.PostOrderAsync(db, executedEvent, accountId, employee, ct);
+                // Decision 14: posted in this same transaction - a refusal (short account or fund) fails the whole execute.
+                Result<Guid> posted = await posting.PostOrderAsync(db, executedEvent, accountId, employee,
+                    command.Consent is { } c ? new FundConsent(c.Missing, c.FromGeneral, c.GeneralBelowZero) : null, ct);
                 if (posted.IsFailure)
                 {
                     return posted.Error;

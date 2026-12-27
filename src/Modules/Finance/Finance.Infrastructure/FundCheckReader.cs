@@ -1,5 +1,4 @@
 using System.Data;
-using BuildingBlocks;
 using Finance.Contracts;
 using Finance.Contracts.Funds;
 using Finance.Domain.Enums;
@@ -11,9 +10,9 @@ using Microsoft.EntityFrameworkCore.Storage;
 namespace Finance.Infrastructure;
 
 /// <summary>association_docs#138: see <see cref="IFundCheckReader"/>. The balance is the shared sum (<see cref="FundBalances"/>).</summary>
-internal sealed class FundCheckReader(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser) : IFundCheckReader
+internal sealed class FundCheckReader(FinanceDbContext db, IFundContext fundContext) : IFundCheckReader
 {
-#pragma warning disable AMS0002 // org-wide by design: «enough» is told to whoever may read the record. The figures leave only for a fund in the caller's scope (MaySeeFigures).
+#pragma warning disable AMS0002 // org-wide by design: «enough» is told to whoever may read the record. The figures leave only for a fund in the caller's scope (CanSeeMoney).
     public async Task<IReadOnlyList<FundCheck>> CheckAsync(IReadOnlyCollection<FundCheckRequest> requests, CancellationToken ct = default)
     {
         if (requests.Count == 0)
@@ -51,7 +50,7 @@ internal sealed class FundCheckReader(FinanceDbContext db, IFundContext fundCont
             decimal waits = (waiting.GetValueOrDefault(fund.Id)?.Out ?? 0)
                 - (request.SourceId is Guid source ? own.GetValueOrDefault((source, fund.Id)) : 0);
             decimal missing = Math.Max(0, request.Amount - (balance - waits));
-            bool figures = MaySeeFigures(fund.Id);
+            bool figures = fundContext.CanSeeMoney(fund.Id);
             checks.Add(new FundCheck(
                 fund.Id, fund.NameAr, fund.IsActive, figures ? balance : null, figures ? waits : null, figures ? missing : null, missing == 0));
         }
@@ -78,8 +77,4 @@ internal sealed class FundCheckReader(FinanceDbContext db, IFundContext fundCont
         return orders.Concat(needs).GroupBy(x => (x.Source, x.FundId)).ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
     }
 #pragma warning restore AMS0002
-
-    /// <summary>The one decision about who sees a fund's money from another module.</summary>
-    private bool MaySeeFigures(Guid fundId) =>
-        currentUser.HasPermission(FinancePermissions.Transactions.View) && fundContext.CanAccess(fundId);
 }

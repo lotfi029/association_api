@@ -24,7 +24,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
 import { api, dayOffset, eq, fail, familyBody, familyHead, log, ok, REPO, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
-import { categoryId, createAccount, expectError, expense, financeFixture, FUND, grantPermission, postSpnPayment, reverse, sqlScript, submit } from './finlib.mjs';
+import { categoryId, createAccount, expectError, expense, feedNeeds, financeFixture, FUND, grantPermission, postSpnPayment, reverse, sqlScript, submit } from './finlib.mjs';
 import { loanAccount, nationalId, payout, product, registerLoan, setup } from './loanlib.mjs';
 import { assertParty } from './pty.mjs';
 import { newUser } from './rvlib.mjs';
@@ -75,6 +75,7 @@ export default async function fmo1(f) {
       beneficiaryId, kind: 'Finance', categoryId: leaf(root), itemId: null, quantity: null, warehouseId: null, receiverName: null,
       receiverNationalId: null, receiverPhone: null, periodType: null, amount, accountId: cash, expenseCategoryId: categoryId('NEED-AID'),
       description: null, priority: null, neededBy: null, notes: null }, [201])).id;
+    await feedNeeds(fm);
     const made = (await api('POST', '/api/finance/expenses/from-needs', admin, { needIds: [need] }, [200])).made;
     eq(`${made.length} ${made[0]?.status}`, '1 Approved', 'one posted expense for the need');
     return made[0].id;

@@ -22,7 +22,6 @@ internal sealed class UpdateAccountValidator : AbstractValidator<UpdateAccountCo
     public UpdateAccountValidator()
     {
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
-        RuleFor(c => c.FundId).NotEmpty();
         AccountRules.Common(this, c => c.BankName, c => c.BankBranch, c => c.AccountNumber, c => c.Iban, c => c.OpeningBalance, c => c.Notes);
     }
 }
@@ -30,8 +29,8 @@ internal sealed class UpdateAccountValidator : AbstractValidator<UpdateAccountCo
 /// <summary>
 /// Finance.Accounts.Manage. Edits the account's own fields; the type never changes.
 /// <list type="bullet">
-/// <item><b>Fund (D-FIN-9):</b> changes only while nothing references the account - no ledger row, no document, no
-/// reconciliation (409 <c>Finance.AccountFundLocked</c>); the new fund must be in scope and active.</item>
+/// <item><b>Fund:</b> whose money the starting balance is. It changes only while the account has no ledger row (409
+/// <c>Finance.AccountFundLocked</c>); it must be in scope, and active, when there is a starting balance to post.</item>
 /// <item><b>Opening balance (plan F2):</b> changes only while the account has no ledger row but its Opening ones (409
 /// <c>Finance.OpeningBalanceLocked</c>); the difference is posted as a delta <c>Opening</c> row through the engine. The
 /// opening date changes only while the account has no ledger row at all.</item>
@@ -63,28 +62,20 @@ internal sealed class UpdateAccountHandler(
         bool hasLedger = await db.MoneyLedger.AnyAsync(l => l.AccountId == account.Id, ct);
         bool hasMovements = await db.MoneyLedger.AnyAsync(l => l.AccountId == account.Id && l.EntryType != LedgerEntryType.Opening, ct);
 
-        if (command.FundId != account.FundId)
+        if (command.FundId is Guid openingFund && openingFund != account.FundId)
         {
-            bool referenced = hasLedger
-                || await db.FinancialTransactions.AnyAsync(t => t.AccountId == account.Id || t.FromAccountId == account.Id || t.ToAccountId == account.Id, ct)
-                || await db.Reconciliations.AnyAsync(r => r.AccountId == account.Id, ct);
-            if (referenced)
+            if (hasLedger)
             {
                 return Result.Failure(FinanceErrors.AccountFundLocked);
             }
 
-            Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, command.FundId, ct);
-            if (scope.IsFailure)
+            Result known = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, openingFund, ct);
+            if (known.IsFailure)
             {
-                return scope;
+                return known;
             }
 
-            if (!await db.Funds.AnyAsync(f => f.Id == command.FundId && f.IsActive, ct))
-            {
-                return Result.Failure(FinanceErrors.FundInactive);
-            }
-
-            Result changeFundResult = account.ChangeFund(command.FundId);
+            Result changeFundResult = account.ChangeFund(openingFund);
             if (changeFundResult.IsFailure)
             {
                 return changeFundResult.Error;
@@ -111,10 +102,20 @@ internal sealed class UpdateAccountHandler(
             return Result.Failure(FinanceErrors.OpeningBalanceLocked);
         }
 
-        // A stopped fund is at zero and may still have active accounts (SetFundActive): no opening money is posted into it.
-        if (delta != 0 && !await db.Funds.AnyAsync(f => f.Id == account.FundId && f.IsActive, ct))
+        if (delta != 0)
         {
-            return Result.Failure(FinanceErrors.FundInactive);
+            Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, account.FundId, ct);
+            if (scope.IsFailure)
+            {
+                return scope;
+            }
+
+            // Locked after the account, last: stopping the fund at the same moment either finds this money or is seen here.
+            await MoneyLedgerEngine.LockFundsAsync(db, [account.FundId], ct);
+            if (!await db.Funds.AnyAsync(f => f.Id == account.FundId && f.IsActive, ct))
+            {
+                return Result.Failure(FinanceErrors.FundInactive);
+            }
         }
 
         // RV5 (FIN-F2): an opening-balance or opening-date change posts into the account's opening period - refused once
@@ -167,8 +168,8 @@ internal sealed class UpdateAccountHandler(
 
 /// <summary>
 /// Finance.Accounts.Manage (plan route <c>POST /accounts/{id}/status</c>). Deactivating needs a zero balance and no open
-/// document or reconciliation on the account (409 <c>Finance.AccountNotEmpty</c>, plan §2); activating needs an active fund. A stopped box
-/// is no longer the main one; the fund's only active box becomes it.
+/// document or reconciliation on the account (409 <c>Finance.AccountNotEmpty</c>, plan §2). A stopped box
+/// is no longer the main one; the only active box becomes it.
 /// </summary>
 internal sealed class SetAccountActiveHandler(FinanceDbContext db, IFundContext fundContext, IAccountDirectory accounts) : ICommandHandler<SetAccountActiveCommand>
 {
@@ -182,12 +183,7 @@ internal sealed class SetAccountActiveHandler(FinanceDbContext db, IFundContext 
 
         if (command.IsActive)
         {
-            if (!await db.Funds.AnyAsync(f => f.Id == account.FundId && f.IsActive, ct))
-            {
-                return Result.Failure(FinanceErrors.FundInactive);
-            }
-
-            await MainBox.LockAsync(db, account.FundId, ct);
+            await MainBox.LockAsync(db, ct);
             account.Activate();
             Result main = await MainBox.MarkIfOnlyAsync(db, fundContext, account, ct);
             if (main.IsFailure)

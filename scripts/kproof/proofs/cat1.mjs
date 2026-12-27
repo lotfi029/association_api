@@ -16,7 +16,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, dayOffset, eq, fail, log, ok, REPO, sql1, suite, today, waitFor } from './lib.mjs';
-import { balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, sqlScript, submit, txn } from './finlib.mjs';
+import { balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, sqlScript, submit, txn, fundOf } from './finlib.mjs';
 import { loanAccount } from './loanlib.mjs';
 import { assertParty } from './pty.mjs';
 
@@ -69,10 +69,10 @@ export default async function cat1(f) {
   };
   const lookup = (fundId) => api('GET', `/api/finance/lookups/categories?fundId=${fundId}`, fm);
   const incomeBody = (accountId, code) => ({
-    date: today(), amount: 5, accountId, categoryId: categoryId(code), paymentMethod: null, sourceSupplierId: null, sourceText: 'KPROOF',
+    date: today(), amount: 5, accountId, fundId: fundOf(accountId), categoryId: categoryId(code), paymentMethod: null, sourceSupplierId: null, sourceText: 'KPROOF',
     reference: null, notes: note, kitchenId: null, seasonId: null });
   const expenseBody = (accountId, code) => ({
-    date: today(), amount: 5, accountId, categoryId: categoryId(code), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: null,
+    date: today(), amount: 5, accountId, fundId: fundOf(accountId), categoryId: categoryId(code), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: null,
     payeeText: 'KPROOF', reference: null, notes: note, kitchenId: null, seasonId: null });
 
   await s.proof(0, 'setup: a fund opened by the user, three cash accounts, and a store and a kitchen warehouse on funds of every kind', async () => {

@@ -16,6 +16,8 @@ internal sealed class FundContext(FinanceDbContext db, ICurrentUser currentUser)
 
     public bool CanAccess(Guid fundId) => HasAllFunds || AccessibleFundIds.Contains(fundId);
 
+    public bool CanSeeMoney(Guid fundId) => currentUser.HasPermission(FinancePermissions.Transactions.View) && CanAccess(fundId);
+
     private List<Guid> Load()
     {
         if (!Guid.TryParse(currentUser.UserId, out Guid employeeId))

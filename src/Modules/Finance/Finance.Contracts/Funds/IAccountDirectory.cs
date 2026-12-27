@@ -7,16 +7,16 @@ public interface IAccountDirectory
 {
     Task<AccountRef?> GetInScopeAsync(Guid accountId, CancellationToken ct = default);
 
-    /// <summary>The fund the account belongs to today, or null when there is no such account. Org-wide on purpose: for a record
-    /// that already names the account to whoever reads it; only the fund's id leaves.</summary>
-    Task<Guid?> GetFundIdAsync(Guid accountId, CancellationToken ct = default);
+    /// <summary>The fund every money need is paid from: the active one that serves needs, else the general fund. Org-wide on purpose:
+    /// only its id leaves.</summary>
+    Task<Guid> GetNeedsFundIdAsync(CancellationToken ct = default);
 
     /// <summary>The account every money need starts with (setting <c>Finance.Needs.DefaultAccountId</c>), or null when none is
     /// set or it is inactive. Org-wide on purpose: whoever records a need sees its name, never its balance.</summary>
     Task<AccountRef?> GetNeedsDefaultAsync(CancellationToken ct = default);
 }
 
-public sealed record AccountRef(Guid Id, string Number, string NameAr, Guid FundId, bool IsActive);
+public sealed record AccountRef(Guid Id, string Number, string NameAr, bool IsActive);
 
 /// <summary>NWF: an expense category («بند المصروف») by id - org-wide, names only (categories carry no money). Null when it
 /// doesn't exist or isn't an ordinary expense category.</summary>

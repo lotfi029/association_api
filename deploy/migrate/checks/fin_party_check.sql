@@ -3,7 +3,8 @@
 --              outside the invariant - a family account is a statement only);
 --   document:  a party row that names a transaction which is not Approved (only posted money counts);
 --   account:   a party row whose account does not exist;
---   pocket:    a sponsor or association pocket (account, fund, sponsorship) whose balance is below zero.
+--   pocket:    a sponsor's pocket (account, fund, sponsorship) whose balance is below zero. The association's share of a fund
+--              may be: a fund may go below zero when someone confirms it (association_docs#157).
 -- Read-only. Run after every money proof:
 --   docker exec -i ams-modular-postgres psql -U postgres -d ams_modular -At -v ON_ERROR_STOP=1 < scripts/kproof/sql/fin_party_check.sql
 WITH cash AS (

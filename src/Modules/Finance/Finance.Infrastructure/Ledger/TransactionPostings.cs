@@ -5,7 +5,7 @@ namespace Finance.Infrastructure.Ledger;
 
 /// <summary>
 /// The one place a money document turns into signed account movements (plan §2): income +, expense −, transfer − on the
-/// source and + on the destination, adjustment by its sign, and a reversal the exact opposite of its original (D-FIN-13),
+/// source and + on the destination, a fund transfer the same on one account, adjustment by its sign, and a reversal the exact opposite of its original (D-FIN-13),
 /// dated and numbered as the reversal itself. Each posting names the document's fund: the destination of a transfer its
 /// <c>ToFundId</c>, a reversal the funds of its original's postings. Used by the approval (the postings), by the submit
 /// reservation (the pending outflows of an account) and by the reports - never re-derived elsewhere.
@@ -22,9 +22,11 @@ internal static class TransactionPostings
                 throw new ArgumentException("A reversal needs its original.", nameof(original));
             }
 
+            (LedgerEntryType @in, LedgerEntryType @out) = original.Type == TransactionType.FundTransfer
+                ? (LedgerEntryType.FundIn, LedgerEntryType.FundOut)
+                : (LedgerEntryType.ReversalIn, LedgerEntryType.ReversalOut);
             return [.. For(original, null).Select(p => new Posting(
-                p.AccountId, p.FundId, -p.Amount, p.Amount > 0 ? LedgerEntryType.ReversalOut : LedgerEntryType.ReversalIn,
-                t.Id, t.Date, t.CategoryId))];
+                p.AccountId, p.FundId, -p.Amount, p.Amount > 0 ? @out : @in, t.Id, t.Date, t.CategoryId))];
         }
 
         Posting P(Guid? accountId, Guid? fundId, decimal amount, LedgerEntryType type) => new(
@@ -41,6 +43,11 @@ internal static class TransactionPostings
                 P(t.FromAccountId, t.FundId, -t.Amount, LedgerEntryType.TransferOut),
                 P(t.ToAccountId, t.ToFundId, t.Amount, LedgerEntryType.TransferIn),
             ],
+            TransactionType.FundTransfer =>
+            [
+                P(t.AccountId, t.FundId, -t.Amount, LedgerEntryType.FundOut),
+                P(t.AccountId, t.ToFundId, t.Amount, LedgerEntryType.FundIn),
+            ],
             TransactionType.Adjustment => t.AdjustmentSign == 1
                 ? [P(t.AccountId, t.FundId, t.Amount, LedgerEntryType.AdjustmentIn)]
                 : [P(t.AccountId, t.FundId, -t.Amount, LedgerEntryType.AdjustmentOut)],
@@ -53,7 +60,7 @@ internal static class TransactionPostings
     public static bool HasAccounts(FinancialTransaction t, FinancialTransaction? original) => t.Type switch
     {
         TransactionType.Reversal => original is not null && original.Id == t.ReversesTransactionId && HasAccounts(original, null),
-        TransactionType.Income or TransactionType.Expense or TransactionType.Adjustment => t.AccountId is not null,
+        TransactionType.Income or TransactionType.Expense or TransactionType.Adjustment or TransactionType.FundTransfer => t.AccountId is not null,
         TransactionType.Transfer => t.FromAccountId is not null && t.ToAccountId is not null,
         _ => false,
     };
@@ -64,13 +71,13 @@ internal static class TransactionPostings
     {
         TransactionType.Income => (1, 0),
         TransactionType.Expense => (-1, 0),
-        TransactionType.Transfer => (-1, 1),
+        TransactionType.Transfer or TransactionType.FundTransfer => (-1, 1),
         TransactionType.Adjustment => (adjustmentSign == 1 ? 1 : -1, 0),
         _ => throw new InvalidOperationException($"Unknown transaction type {type}."),
     };
 
     /// <summary>How much <paramref name="t"/> takes out of <paramref name="accountId"/> when approved (0 when it only puts
-    /// money in, or does not touch it).</summary>
+    /// money in, does not touch it, or moves it from one fund to another inside it).</summary>
     public static decimal OutflowFrom(FinancialTransaction t, FinancialTransaction? original, Guid accountId) =>
-        -For(t, original).Where(p => p.AccountId == accountId && p.Amount < 0).Sum(p => p.Amount);
+        -Math.Min(0m, For(t, original).Where(p => p.AccountId == accountId).Sum(p => p.Amount));
 }

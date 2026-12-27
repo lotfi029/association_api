@@ -23,6 +23,7 @@ internal static class FinanceEnumLabels
         [TransactionType.Transfer] = "تحويل",
         [TransactionType.Adjustment] = "تسوية فرق",
         [TransactionType.Reversal] = "عكس",
+        [TransactionType.FundTransfer] = "تحويل بين الصناديق",
         // transactionStatus
         [TransactionStatus.Draft] = "مسودة",
         [TransactionStatus.PendingApproval] = "بانتظار الترحيل",
@@ -63,6 +64,8 @@ internal static class FinanceEnumLabels
         [LedgerEntryType.AdjustmentOut] = "تسوية فرق (عجز)",
         [LedgerEntryType.ReversalIn] = "عكس (وارد)",
         [LedgerEntryType.ReversalOut] = "عكس (صادر)",
+        [LedgerEntryType.FundOut] = "تحويل إلى صندوق آخر",
+        [LedgerEntryType.FundIn] = "تحويل من صندوق آخر",
         // categoryDirection
         [CategoryDirection.Income] = "إيراد",
         [CategoryDirection.Expense] = "مصروف",

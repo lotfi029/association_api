@@ -8,7 +8,7 @@
 // Non-admin users: kproof.accountant, kproof.financemanager, kproof.cook. The Inventory before/after diff is a separate
 // capture (PROGRESS F6), not a suite proof.
 import { api, dayOffset, eq, log, ok, request, sql, sql1, suite, today, waitFor } from './lib.mjs';
-import { approve, assertConsistent, categoryId, createAccount, expectError, expense, financeFixture, FUND, submit } from './finlib.mjs';
+import { approve, assertConsistent, categoryId, createAccount, expectError, expense, financeFixture, FUND, submit, fundOf } from './finlib.mjs';
 
 export default async function fin6(f) {
   const s = suite('fin6');
@@ -149,12 +149,12 @@ export default async function fin6(f) {
 
   await s.proof(7, 'Kitchen dimension on user documents: kitchen on a General expense → 400; a season of another kitchen → 409', async () => {
     await expectError('POST', '/api/finance/expenses', acc, {
-      date: today(), amount: 5, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null,
+      date: today(), amount: 5, accountId: cash, fundId: fundOf(cash), categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null,
       payeeFamilyId: null, payeeText: 'KPROOF', reference: null, notes: null, kitchenId: f.ids.kitchen, seasonId: null }, 400, 'Finance.KitchenOnlyOnKitchenFund');
     const k2 = (await api('POST', '/api/kitchens', admin, { nameAr: `KPROOF-مطبخ آخر ${f.tag}`, location: null })).id;
     const s2 = (await api('POST', '/api/kitchen/seasons', admin, { kitchenId: k2, nameAr: `KPROOF-موسم آخر ${f.tag}`, startDate: today(), endDate: dayOffset(30) })).id;
     await expectError('POST', '/api/finance/expenses', acc, {
-      date: today(), amount: 5, accountId: kitchenCash, categoryId: categoryId('KITCHEN-PURCH'), paymentMethod: null, payeeSupplierId: null,
+      date: today(), amount: 5, accountId: kitchenCash, fundId: fundOf(kitchenCash), categoryId: categoryId('KITCHEN-PURCH'), paymentMethod: null, payeeSupplierId: null,
       payeeFamilyId: null, payeeText: 'KPROOF', reference: null, notes: null, kitchenId: f.ids.kitchen, seasonId: s2 }, 409, 'Finance.SeasonNotOfKitchen');
   });
 

@@ -141,7 +141,7 @@ internal sealed class FundAccountCategoryEndpoints : IEndpoint
     private sealed record FundAccessRequest(IReadOnlyList<Guid>? EmployeeIds);
 
     private sealed record AccountRequest(
-        string NameAr, Guid FundId, string? BankName, string? BankBranch, string? AccountNumber, string? Iban,
+        string NameAr, Guid? FundId, string? BankName, string? BankBranch, string? AccountNumber, string? Iban,
         Guid? CustodianEmployeeId, decimal OpeningBalance, DateOnly OpeningDate, string? Notes);
 
     private sealed record CategoryRequest(string NameAr, string AppliesTo, Guid? ParentId);

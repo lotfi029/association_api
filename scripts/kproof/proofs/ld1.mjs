@@ -9,7 +9,7 @@
 // it, proof 5 restarts the API and reads the seed again; the deactivate case runs on a fresh database only (C-5).
 import { spawnSync } from 'node:child_process';
 import { api, DB, eq, fail, log, ok, REPO, sleep, sql1, suite, today, userToken } from './lib.mjs';
-import { apiLogCount, approve, assertBalanced, assertLoanConsistent, categoryId, expectError, financeFixture, FUND, setFundAccess, submit } from './finlib.mjs';
+import { apiLogCount, approve, assertBalanced, assertLoanConsistent, categoryId, expectError, financeFixture, FUND, setFundAccess, submit, fundOf } from './finlib.mjs';
 import { borrower, LOAN, loanRow, product, registerLoan, setup } from './loanlib.mjs';
 import { newUser } from './rvlib.mjs';
 
@@ -132,7 +132,7 @@ export default async function ld1(f) {
     const base = await readiness(admin);
     const balance0 = Number(sql1(`select "Balance" from fin."FinancialAccounts" where "Id"='${ctx.account}'`));
     const id = (await api('POST', '/api/finance/incomes', admin, {
-      date: today(), amount: 50000, accountId: ctx.account, categoryId: categoryId('LOAN-DONATIONS'), paymentMethod: null, sourceSupplierId: null,
+      date: today(), amount: 50000, accountId: ctx.account, fundId: fundOf(ctx.account), categoryId: categoryId('LOAN-DONATIONS'), paymentMethod: null, sourceSupplierId: null,
       sourceText: 'KPROOF-LD donor', reference: null, notes: `KPROOF-LD ${f.tag}`, kitchenId: null, seasonId: null,
     }, [201])).id;
     await submit(admin, id);

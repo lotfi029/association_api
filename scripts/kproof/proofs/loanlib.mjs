@@ -2,7 +2,7 @@
 // finlib.mjs only - the same run mode, target guard and credentials-in-memory rule. Every name is tagged with the run's
 // fixture tag, so reruns on the dev database never collide (centers, products and national IDs are unique).
 import { api, sql1, today } from './lib.mjs';
-import { categoryId, createAccount, FUND, approve, sqlScript, submit } from './finlib.mjs';
+import { categoryId, createAccount, FUND, approve, sqlScript, submit, fundOf } from './finlib.mjs';
 
 /** A 14-digit national ID unique to this run: 2 + 13 digits from the tag's time and a counter. */
 let nidCounter = 0;
@@ -37,7 +37,7 @@ export async function loanAccount(f, fm, { label = 'خزينة', fund = 0, date 
   const account = await createAccount(fm, { nameAr: `KPROOF-${label} القرض ${f.tag}`, fundId: FUND.loan(), opening: 0, date });
   if (fund > 0) {
     const id = (await api('POST', '/api/finance/incomes', fm, {
-      date, amount: fund, accountId: account, categoryId: categoryId('LOAN-DONATIONS'), paymentMethod: null, sourceSupplierId: null,
+      date, amount: fund, accountId: account, fundId: fundOf(account), categoryId: categoryId('LOAN-DONATIONS'), paymentMethod: null, sourceSupplierId: null,
       sourceText: 'KPROOF donor', reference: null, notes: 'KPROOF loan fund', kitchenId: null, seasonId: null,
     }, [201])).id;
     await submit(fm, id);

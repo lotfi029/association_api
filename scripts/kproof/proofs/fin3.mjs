@@ -5,7 +5,7 @@
 import { api, dayOffset, eq, log, ok, request, sql, sql1, suite, today } from './lib.mjs';
 import {
   approve, assertBalanced, balanceOf, categoryId, concurrently, createAccount, expectError, expense, financeFixture, FUND, income,
-  ledgerRows, reverse, setSetting, submit, txn,
+  ledgerRows, reverse, setSetting, submit, txn, fundOf,
 } from './finlib.mjs';
 
 const statusOf = (id) => sql1(`select "Status" from fin."FinancialTransactions" where "Id" = '${id}'`);
@@ -242,12 +242,12 @@ export default async function fin3(f) {
   return s.results;
 
   function incomeBody(accountId, category, extra = {}) {
-    return { date: today(), amount: 1, accountId, categoryId: categoryId(category), paymentMethod: null, sourceSupplierId: null,
+    return { date: today(), amount: 1, accountId, fundId: fundOf(accountId), categoryId: categoryId(category), paymentMethod: null, sourceSupplierId: null,
       sourceText: null, reference: null, notes: null, kitchenId: null, seasonId: null, ...extra };
   }
 
   function expenseBody(accountId, category, extra = {}) {
-    return { date: today(), amount: 1, accountId, categoryId: categoryId(category), paymentMethod: null, payeeSupplierId: null,
+    return { date: today(), amount: 1, accountId, fundId: fundOf(accountId), categoryId: categoryId(category), paymentMethod: null, payeeSupplierId: null,
       payeeFamilyId: null, payeeText: null, reference: null, notes: null, kitchenId: null, seasonId: null, productionOrderId: null, ...extra };
   }
 

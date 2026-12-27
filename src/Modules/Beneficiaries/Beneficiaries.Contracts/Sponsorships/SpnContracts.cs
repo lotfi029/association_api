@@ -81,7 +81,7 @@ public sealed record ReturnSpnNeedCommand(Guid Id, string Reason) : ICommand;
 public sealed record SpnReasonRequest(string Reason);
 
 /// <summary>PTY: the optional body of «تنفيذ» - the charge choice, its reason, and an account to post the expense at once.</summary>
-public sealed record SpnExecuteRequest(string? Choice, string? Reason, Guid? AccountId);
+public sealed record SpnExecuteRequest(string? Choice, string? Reason, Guid? AccountId, ShortFundAnswer? Consent = null);
 
 /// <summary>PTY decision 14: the optional body of «تأكيد» a payment - an account to post the income at once.</summary>
 public sealed record SpnPostRequest(Guid? AccountId);
@@ -287,8 +287,10 @@ public sealed record CreateSpnOrderCommand(Guid SponsorshipId, string Kind, IRea
 
 /// <summary>PTY phase 3: <paramref name="Choice"/> "Own" (default) or "AssociationPaysRest" (decision 12: the association's money
 /// in the same fund pays what the sponsors' money can't, with a reason); <paramref name="AccountId"/> (decision 14) posts the cash
-/// expense at once from that account when the caller holds Finance.Transactions.Submit.</summary>
-public sealed record ExecuteSpnOrderCommand(Guid Id, string? Choice = null, string? Reason = null, Guid? AccountId = null) : ICommand;
+/// expense at once from that account when the caller holds Finance.Transactions.Submit; <paramref name="Consent"/>
+/// (association_docs#157) then answers a short fund.</summary>
+public sealed record ExecuteSpnOrderCommand(
+    Guid Id, string? Choice = null, string? Reason = null, Guid? AccountId = null, ShortFundAnswer? Consent = null) : ICommand;
 
 public sealed record CancelSpnOrderCommand(Guid Id, string Reason) : ICommand;
 

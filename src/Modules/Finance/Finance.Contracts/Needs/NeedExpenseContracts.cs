@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using Finance.Contracts.Transactions;
 
 namespace Finance.Contracts.Needs;
 
@@ -17,6 +18,10 @@ public sealed record NeedExpenseResult(IReadOnlyList<NeedExpenseDocument> Made, 
 {
     /// <summary>A preview's answer (else null): the expenses the press would make; <see cref="Made"/> is then empty.</summary>
     public IReadOnlyList<NeedExpensePlan>? Planned { get; init; }
+
+    /// <summary>A preview's warning: the needs' fund lacks money for the total. The same fields as the 409 <c>Finance.FundShort</c>
+    /// the press then answers; null when nothing is short.</summary>
+    public IReadOnlyDictionary<string, object?>? FundShort { get; init; }
 }
 
 /// <summary>One expense a press would make. <see cref="Finishes"/>: it would be posted, not left a Draft. <see cref="Before"/> /
@@ -33,13 +38,14 @@ public sealed class NeedExpensePreview
 
 /// <summary>POST /api/finance/expenses/from-needs: one expense per (family, account, expense category).</summary>
 public sealed record ExpenseFromNeedsCommand(
-    IReadOnlyList<Guid> NeedIds, IReadOnlyDictionary<Guid, Guid>? Accounts = null, bool Preview = false) : ICommand<NeedExpenseResult>;
+    IReadOnlyList<Guid> NeedIds, IReadOnlyDictionary<Guid, Guid>? Accounts = null, bool Preview = false,
+    FundConsent? Consent = null) : ICommand<NeedExpenseResult>;
 
 /// <summary>One expense's unit of work, run in its own scope and transaction (a failure rolls back that unit only).
 /// <see cref="Accounts"/>: the confirmation's choice per need, used in place of the need's own account. With
-/// <see cref="Preview"/> the unit stops before it writes anything. Never mapped to a route.</summary>
+/// <see cref="Consent"/> the units share one answer about the short fund. With <see cref="Preview"/> the unit stops before it writes anything. Never mapped to a route.</summary>
 public sealed record NeedExpenseUnitCommand(Guid FamilyId, Guid AccountId, Guid CategoryId, IReadOnlyList<Guid> NeedIds,
-    IReadOnlyDictionary<Guid, Guid>? Accounts = null, NeedExpensePreview? Preview = null)
+    IReadOnlyDictionary<Guid, Guid>? Accounts = null, NeedExpensePreview? Preview = null, FundConsentBudget? Consent = null)
     : ICommand<NeedExpenseResult>;
 
 /// <summary>NWF N3: one expense made from a need. <see cref="State"/>: <c>Draft</c> (also a pre-NOAPP pending one) |

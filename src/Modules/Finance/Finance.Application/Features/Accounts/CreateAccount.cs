@@ -23,7 +23,7 @@ internal sealed class CreateAccountValidator : AbstractValidator<CreateAccountCo
     {
         RuleFor(c => c.NameAr).NotEmpty().MaximumLength(150);
         RuleFor(c => c.Type).Must(t => EnumInput.TryParseDefined(t, out AccountType _)).WithMessage("نوع الحساب يجب أن يكون نقدي (Cash) أو بنكي (Bank).");
-        RuleFor(c => c.FundId).NotEmpty();
+        RuleFor(c => c.FundId).NotEmpty().When(c => c.OpeningBalance > 0).WithMessage("اختر الصندوق الذي يخصه الرصيد الافتتاحي.");
         AccountRules.Common(this, c => c.BankName, c => c.BankBranch, c => c.AccountNumber, c => c.Iban, c => c.OpeningBalance, c => c.Notes);
         RuleFor(c => c.BankName).NotEmpty().When(c => c.Type == nameof(AccountType.Bank)).WithMessage("اسم البنك مطلوب للحساب البنكي.");
         RuleFor(c => c.AccountNumber).NotEmpty().When(c => c.Type == nameof(AccountType.Bank)).WithMessage("رقم الحساب مطلوب للحساب البنكي.");
@@ -31,10 +31,10 @@ internal sealed class CreateAccountValidator : AbstractValidator<CreateAccountCo
 }
 
 /// <summary>
-/// Finance.Accounts.Manage. A new cash box or bank account in a fund in scope (404 otherwise) that is active (409
-/// <c>Finance.FundInactive</c>). With an opening balance, the account is saved first and then one <c>Opening</c> ledger row
+/// Finance.Accounts.Manage. A new cash box or bank account; it carries money of any fund. A starting balance belongs to one fund,
+/// in scope (404 otherwise) and active (409 <c>Finance.FundInactive</c>). With an opening balance, the account is saved first and then one <c>Opening</c> ledger row
 /// is posted through <see cref="MoneyLedgerEngine"/> - both inside the command's one transaction (R1): a failed post rolls
-/// the account back too. The account is not touched after the post (R6). A fund's only cash box is its main one (<see cref="MainBox"/>).
+/// the account back too. The account is not touched after the post (R6). The only active cash box is the main one (<see cref="MainBox"/>).
 /// </summary>
 internal sealed class CreateAccountHandler(
     FinanceDbContext db, IFundContext fundContext, IEmployeeDirectory employees, ICurrentUser currentUser, TimeProvider timeProvider)
@@ -42,15 +42,14 @@ internal sealed class CreateAccountHandler(
 {
     public async Task<Result<Guid>> HandleAsync(CreateAccountCommand command, CancellationToken ct = default)
     {
-        Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, command.FundId, ct);
-        if (scope.IsFailure)
+        Guid openingFund = command.FundId ?? await PartyAccounts.GeneralFundIdAsync(db, ct);
+        if (command.FundId is not null || command.OpeningBalance > 0)
         {
-            return Result.Failure<Guid>(scope.Error);
-        }
-
-        if (!await db.Funds.AnyAsync(f => f.Id == command.FundId && f.IsActive, ct))
-        {
-            return Result.Failure<Guid>(FinanceErrors.FundInactive);
+            Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, openingFund, ct);
+            if (scope.IsFailure)
+            {
+                return Result.Failure<Guid>(scope.Error);
+            }
         }
 
         if (command.OpeningDate > OrganizationCalendar.Today(timeProvider))
@@ -65,10 +64,10 @@ internal sealed class CreateAccountHandler(
             return Result.Failure<Guid>(FinanceErrors.CustodianNotFound);
         }
 
-        await MainBox.LockAsync(db, command.FundId, ct);
+        await MainBox.LockAsync(db, ct);
         string number = await DocumentNumbering.NextAsync(db, "fac", "FAC", ct);
         Result<FinancialAccount> accountResult = FinancialAccount.Create(
-            number, command.NameAr.Trim(), type, command.FundId, command.BankName, command.BankBranch, command.AccountNumber,
+            number, command.NameAr.Trim(), type, openingFund, command.BankName, command.BankBranch, command.AccountNumber,
             command.Iban, custodian, command.OpeningBalance, command.OpeningDate, command.Notes).AddTo(db.FinancialAccounts);
         if (accountResult.IsFailure)
         {
@@ -86,6 +85,13 @@ internal sealed class CreateAccountHandler(
 
         if (command.OpeningBalance > 0)
         {
+            // The fund is the last lock: stopping it at the same moment either finds this money or comes first and is seen here.
+            await MoneyLedgerEngine.LockFundsAsync(db, [openingFund], ct);
+            if (!await db.Funds.AnyAsync(f => f.Id == openingFund && f.IsActive, ct))
+            {
+                return Result.Failure<Guid>(FinanceErrors.FundInactive);
+            }
+
             Result posted = await MoneyLedgerEngine.PostAsync(
                 db, [new Posting(account.Id, account.FundId, command.OpeningBalance, LedgerEntryType.Opening, null, command.OpeningDate, null)],
                 Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, ct);

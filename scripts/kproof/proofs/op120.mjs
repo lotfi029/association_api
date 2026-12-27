@@ -18,7 +18,7 @@
 // Not proved: a token whose id is not a GUID (the API issues none) - the code answers an empty list.
 import { API_URL } from '../../lib/ams-client.mjs';
 import { api, dayOffset, eq, fail, log, ok, sql, sql1, suite, today, userToken } from './lib.mjs';
-import { categoryId, createAccount, FUND, setFundAccess } from './finlib.mjs';
+import { categoryId, createAccount, FUND, setFundAccess, fundOf } from './finlib.mjs';
 import { borrower, product, registerLoan, setup } from './loanlib.mjs';
 import { newUser } from './rvlib.mjs';
 
@@ -59,7 +59,7 @@ export default async function op120(f) {
   const make = {
     document: (token) => f.receipt(f.ids.main, [[ctx.item, 1, 5]], { token, confirm: false }),
     transaction: async (token) => idOf(await api('POST', '/api/finance/incomes', token, {
-      date: today(), amount: 10, accountId: ctx.account, categoryId: categoryId('DONATIONS'), paymentMethod: null, sourceSupplierId: null,
+      date: today(), amount: 10, accountId: ctx.account, fundId: fundOf(ctx.account), categoryId: categoryId('DONATIONS'), paymentMethod: null, sourceSupplierId: null,
       sourceText: 'KPROOF', reference: null, notes: note,
     }, [201])),
     entry: async (token) => idOf(await api('POST', ENTRIES, token, {
@@ -247,7 +247,8 @@ export default async function op120(f) {
     c.token = await userToken(admin, c); // the denied permission leaves the token on a new sign-in
     const funds = [ctx.fund, FUND.loan()];
     for (const fund of funds) await setFundAccess(admin, fund, c.id, true);
-    const kinds = ['transaction', 'entry', 'loan', 'reconciliation'];
+    // A count holds the money of every fund, so a person of some funds makes none (association_docs#216).
+    const kinds = ['transaction', 'entry', 'loan'];
     const own = {};
     for (const kind of kinds) own[kind] = await make[kind](c.token);
     for (const kind of kinds) sameIds((await mine(KINDS[kind], {}, c)).rows, [own[kind]], `${kind}: with access`);

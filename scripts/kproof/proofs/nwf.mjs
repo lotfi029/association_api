@@ -109,7 +109,7 @@
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { psqlSpawn } from '../../lib/psql.mjs';
 import { api, DB, eq, fail, familyBody, familyHead, freshNationalId, log, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
-import { assertBalanced, balanceOf, categoryId, createAccount, expectError, financeFixture, FUND, grantPermission, reverse, sqlScript, submit, txn } from './finlib.mjs';
+import { assertBalanced, balanceOf, categoryId, createAccount, expectError, feedNeeds, financeFixture, FUND, grantPermission, reverse, sqlScript, submit, txn } from './finlib.mjs';
 import { assertParty } from './pty.mjs';
 import { attempt, newUser, refreshTokens } from './rvlib.mjs';
 import { download, pdfText } from './ex1.mjs';
@@ -1063,6 +1063,7 @@ export default async function nwf(f) {
   eq(sql1(`select "NameAr" || ' | ' || "Kind" || ' | ' || "AppliesTo" from fin."TransactionCategories" where "Id"='${needAid}'`), 'مساعدات احتياجات الأسر | 0 | 0', 'a Normal, any-fund expense category');
   const cash = await createAccount(admin, { nameAr: `KPROOF-NWF صندوق ${tag}`, fundId: FUND.general(), opening: 5000 });
   const poor = await createAccount(admin, { nameAr: `KPROOF-NWF صندوق فارغ ${tag}`, fundId: FUND.general(), opening: 10 });
+  await feedNeeds(admin, 10000); // a need is paid from the fund that serves the needs, and it opens empty
   const moneyNeed = (fam, amount, o = {}) => create(fam, { categoryId: leaf.appliances, kind: 'Finance', amount, accountId: cash, expenseCategoryId: needAid, ...o });
   const n3 = await makeFamily('صرف', [['ابنة', 'Daughter', 'Female']]);
   const number = (id) => sql1(`select "Number" from ben."Needs" where "Id"='${id}'`);

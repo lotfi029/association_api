@@ -63,7 +63,7 @@ internal sealed class WriteOffLoanHandler(
         }
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        Result open = await EntryRules.DateRuleAsync(db, fundContext, timeProvider, loan.FundId, today, ct);
+        Result open = await EntryRules.DateRuleAsync(db, timeProvider, loan.FundId, today, ct);
         if (open.IsFailure)
         {
             return Result.Failure<Guid>(open.Error);
@@ -152,7 +152,7 @@ internal sealed class ReverseLoanWriteOffHandler(FinanceDbContext db, IFundConte
         }
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        Result open = await EntryRules.DateRuleAsync(db, fundContext, timeProvider, state.Loan.FundId, today, ct);
+        Result open = await EntryRules.DateRuleAsync(db, timeProvider, state.Loan.FundId, today, ct);
         if (open.IsFailure)
         {
             return open;

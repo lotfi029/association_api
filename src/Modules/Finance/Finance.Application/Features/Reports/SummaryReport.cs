@@ -47,12 +47,10 @@ internal sealed class GetSummaryReportHandler(FinanceDbContext db, IFundContext 
 
         IQueryable<MoneyLedgerEntry> ledger = db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext)
             .Where(e => query.FundId == null || e.FundId == query.FundId);
-        IQueryable<FinancialAccount> active = db.FinancialAccounts.ApplyFundScope(fundContext)
-            .Where(a => a.IsActive && (query.FundId == null || a.FundId == query.FundId));
         List<FundAccountSum> opening = await FundBalances.SumsAsync(ledger.Where(e => e.Date < query.From), ct);
-        List<FundAccountPart> closing = await FundBalances.PartsAsync(db, ledger.Where(e => e.Date <= query.To), active, ct);
+        List<FundAccountPart> closing = await FundBalances.PartsAsync(db, ledger.Where(e => e.Date <= query.To), ct);
 
-        // As the accounts: the active funds, and a stopped one that had a movement by the end of the period.
+        // The active funds, and a stopped one that had a movement by the end of the period.
         Guid[] moved = [.. closing.Select(p => p.FundId).Distinct()];
         var funds = await db.Funds.AsNoTracking().ApplyFundScope(fundContext)
             .Where(f => query.FundId == null ? f.IsActive || moved.Contains(f.Id) : f.Id == query.FundId)

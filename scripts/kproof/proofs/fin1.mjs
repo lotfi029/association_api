@@ -49,10 +49,10 @@ export default async function fin1(f) {
     eq(officer.join(','), 'Finance.Loans.Collect,Finance.Loans.Manage,Finance.Loans.View', 'LoansOfficer claims');
   });
 
-  await s.proof(3, 'Schema: 34 fin tables (association_docs#140: + LoanWriteOffs, LoanWriteOffReversals), 12 document sequences (rev. 2: +15 tables, ln/stl/fa/prl)', async () => {
+  await s.proof(3, 'Schema: 34 fin tables (association_docs#140: + LoanWriteOffs, LoanWriteOffReversals), 13 document sequences (rev. 2: +15 tables, ln/stl/fa/prl)', async () => {
     eq(sql1(`select count(*) from pg_tables where schemaname = 'fin'`), '34', 'fin tables');
     const seqs = sql(`select sequence_name from information_schema.sequences where sequence_schema = 'fin' order by 1`);
-    eq(seqs.split('\n').join(','), 'adj_number_seq,exp_number_seq,fa_number_seq,fac_number_seq,inc_number_seq,ln_number_seq,prl_number_seq,rec_number_seq,rev_number_seq,spn_number_seq,stl_number_seq,trf_number_seq', 'sequences');
+    eq(seqs.split('\n').join(','), 'adj_number_seq,exp_number_seq,fa_number_seq,fac_number_seq,ftr_number_seq,inc_number_seq,ln_number_seq,prl_number_seq,rec_number_seq,rev_number_seq,spn_number_seq,stl_number_seq,trf_number_seq', 'sequences');
   });
 
   await s.proof(4, 'Insert-only ledger and status trail: UPDATE, DELETE and TRUNCATE each raise; Balance -1 fails the CHECK (all rolled back)', async () => {

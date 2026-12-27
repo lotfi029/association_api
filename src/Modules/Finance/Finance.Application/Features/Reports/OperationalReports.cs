@@ -55,9 +55,9 @@ internal sealed class GetKitchenReportHandler(
         IQueryable<MoneyLedgerEntry> ledger = db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext).Where(e => e.FundId == fund.Id);
         decimal funding = await (
                 from e in ledger
-                where e.EntryType == LedgerEntryType.TransferIn && e.Date >= query.From && e.Date <= query.To
+                where (e.EntryType == LedgerEntryType.TransferIn || e.EntryType == LedgerEntryType.FundIn) && e.Date >= query.From && e.Date <= query.To
                 join t in db.FinancialTransactions on e.TransactionId equals t.Id
-                where t.IsInterFund
+                where t.IsInterFund && t.Type != TransactionType.Reversal
                 select e.Amount)
             .SumAsync(a => (decimal?)a, ct) ?? 0m;
 
@@ -73,13 +73,14 @@ internal sealed class GetKitchenReportHandler(
         // showed a reversed 5,000 expense as spent and nothing said it had been undone.
         var reversals = await (
                 from e in ledger
-                where (e.EntryType == LedgerEntryType.ReversalIn || e.EntryType == LedgerEntryType.ReversalOut) && e.Date >= query.From && e.Date <= query.To
+                where e.Date >= query.From && e.Date <= query.To
                 join r in db.FinancialTransactions on e.TransactionId equals r.Id
+                where r.Type == TransactionType.Reversal
                 join o in db.FinancialTransactions on r.ReversesTransactionId equals o.Id
                 select new { e.Amount, o.Type, o.IsInterFund })
             .ToListAsync(ct);
         decimal expenseReversed = reversals.Where(x => x.Type == TransactionType.Expense).Sum(x => x.Amount);
-        decimal fundingReversed = -reversals.Where(x => x.Type == TransactionType.Transfer && x.IsInterFund).Sum(x => x.Amount);
+        decimal fundingReversed = -reversals.Where(x => x.Type is TransactionType.Transfer or TransactionType.FundTransfer && x.IsInterFund).Sum(x => x.Amount);
 
         IQueryable<FinancialTransaction> docs = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
             .Where(t => t.FundId == fund.Id);
@@ -201,12 +202,13 @@ internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundConte
     {
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         List<FundAccountPart> parts = await FundBalances.PartsAsync(
-            db, db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext), db.FinancialAccounts.ApplyFundScope(fundContext), ct);
+            db, db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext), ct);
         List<FundBalance> byFund = await LedgerMath.ByFundAsync(db, parts, ct);
 
-        // The accounts that belong to a fund in scope, once each: the part of its own fund is always there. An account that only
-        // holds money of a fund in scope is not this caller's to reconcile.
-        List<FinancialAccount> accounts = [.. parts.Where(p => p.FundId == p.Account.FundId).Select(p => p.Account)];
+        // An account holds every fund's money, so only a caller with all the funds checks it (CreateReconciliationHandler).
+        List<FinancialAccount> accounts = fundContext.HasAllFunds
+            ? await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext).Where(a => a.IsActive).OrderBy(a => a.Type).ThenBy(a => a.Number).ToListAsync(ct)
+            : [];
         // FRD-A3: the one «last reconciled» rule, shared with the accounts list and window.
         Dictionary<Guid, DateOnly> reconciled = await AccountFigures.LastReconciledAsync(db, [.. accounts.Select(a => a.Id)], ct);
         DateOnly? LastReconciled(Guid id) => reconciled.TryGetValue(id, out DateOnly asOf) ? asOf : null;
@@ -230,7 +232,7 @@ internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundConte
             byFund, byFund.Sum(f => f.Cash), byFund.Sum(f => f.Bank), counts?.Pending ?? 0, counts?.PendingAmount ?? 0m,
             counts?.Drafts ?? 0, counts?.DraftsAmount ?? 0m,
             counts?.Review ?? 0,
-            [.. accounts.Where(a => a.IsActive && (LastReconciled(a.Id) ?? a.OpeningDate) < staleBefore)
+            [.. accounts.Where(a => (LastReconciled(a.Id) ?? a.OpeningDate) < staleBefore)
                 .Select(a => new StaleAccount(a.Id, a.Number, a.NameAr, a.Type.ToString(), LastReconciled(a.Id)))]));
     }
 }

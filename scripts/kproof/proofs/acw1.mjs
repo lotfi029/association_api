@@ -1,25 +1,16 @@
 // ACW1 (association_docs#135): a bank check, a cash count, the date lock and an account's statement use EVERY movement on the
 // account, whoever is looking; the documents of other funds are not named to a user limited to some funds. Proofs:
 //   0  setup: funds A and B, a cash box and a bank with movements of both
-//   1  an open count made under the other fund still blocks a second one (409 OpenExists)
-//   2  cash count: the system balance is the whole account's, for both users; the difference and its adjustment
+//   1  a count needs all the funds (403 NeedsAllFunds); an open one blocks a second one (409 OpenExists)
+//   2  cash count: the system balance is the whole account's; the difference stands on the fund that was picked
 //   3  the date lock: a check of the other fund locks its dates for both users
-//   4  bank check: the candidates hold the other fund's movement, unnamed; it can be ticked; difference 0
+//   4  bank check: the movements of both funds are its candidates; difference 0
 //   5  statement: rows, running balance and totals equal for both users; the other fund's rows are not named
 //   6  the same statement as CSV, by page, newest first; the cash movement report agrees with it
 //   7  the account's own figures: balance, last check, what waits
-//   8  no access to the account: 404 everywhere, also for someone who sees the other fund's movements on it
+//   8  a user with no fund at all: 404 everywhere; a user of a fund never opens a count (404)
 //   9  NO answer the limited user got in this run holds an id, a number or a name of the other fund's documents
 //  10  the money checks
-//
-// The shared account. The API can't make one: an account has one fund (D-FIN-9). So the account starts in fund B, fund B's
-// documents are posted on it through the API, then one UPDATE gives the ACCOUNT to fund A (rv5 5 does the same) and fund A's
-// documents are posted through the API. Every ledger row, party row and balance is written by the API; the insert-only tables
-// are not touched by hand. No opening balance: an opening row has no document, so its fund can only be its account's.
-//
-// The 'fund' leg of fin_balance_check.sql (removed by association_docs#133) calls such an account a problem, and its rows can
-// never be deleted. While the leg is there this runner refuses to start, so it can't spoil a database for the next runner. On a
-// stack that is thrown away afterwards: ACW1_FUND_LEG_OK=1.
 //
 // Users: kproof.financemanager (all funds) and two fresh finance managers without Finance.Funds.AllFunds, one per fund.
 import { readFileSync } from 'node:fs';
@@ -39,10 +30,6 @@ export default async function acw1(f) {
   const s = suite('acw1');
   const { admin } = f.tokens;
   const { tag } = f;
-  if (/'fund' AS problem/.test(checkSql('fin_balance_check')) && process.env.ACW1_FUND_LEG_OK !== '1') {
-    fail('fin_balance_check.sql still has its fund leg (association_docs#133); acw1 would leave rows it reports for good. On a throwaway stack: ACW1_FUND_LEG_OK=1');
-  }
-
   const fm = (await financeFixture(f)).tokens.financemanager;
   const ctx = {};
   const secrets = new Map(); // what -> text the limited user must never read
@@ -82,7 +69,7 @@ export default async function acw1(f) {
       ? { sourceSupplierId: null, sourceText: party, categoryId: ctx.incomeCategory }
       : { payeeSupplierId: null, payeeFamilyId: null, payeeText: party, productionOrderId: null, categoryId: ctx.expenseCategory };
     const { id } = await api('POST', `/api/finance/${kind}s`, fm,
-      { date, amount, accountId, paymentMethod: null, reference, notes, kitchenId: null, seasonId: null, ...body }, [201]);
+      { date, amount, accountId, fundId: ctx.B, paymentMethod: null, reference, notes, kitchenId: null, seasonId: null, ...body }, [201]);
     if (!draft) await submit(fm, id);
     secrets.set(`${label} id`, id);
     secrets.set(`${label} number`, numberOf(id));
@@ -92,14 +79,14 @@ export default async function acw1(f) {
     return id;
   };
   const ownIncome = async (accountId, amount, date) => (await asLimited('POST', '/api/finance/incomes', {
-    date, amount, accountId, categoryId: ctx.ownCategory, paymentMethod: null, sourceSupplierId: null, sourceText: `KPROOF-ACW1 متبرع ${tag}`,
+    date, amount, accountId, fundId: ctx.A, categoryId: ctx.ownCategory, paymentMethod: null, sourceSupplierId: null, sourceText: `KPROOF-ACW1 متبرع ${tag}`,
     reference: null, notes: 'KPROOF', kitchenId: null, seasonId: null }, [201])).id;
   const post = (id, expected = [204], code = null) => asLimited('POST', `/api/finance/transactions/${id}/submit`, undefined, expected, code);
   const limitedTo = async (fund) => {
     const u = await newUser(admin, 'acw1scoped', ['FinanceManager']);
     await api('POST', `/api/employees/${u.id}/permissions/deny`, admin,
       { permission: 'Finance.Funds.AllFunds', reason: `KPROOF ACW1 ${tag}`, expiresAt: null }, [200, 204]);
-    await setFundAccess(admin, fund, u.id, true);
+    if (fund) await setFundAccess(admin, fund, u.id, true);
     return { ...u, token: await userToken(admin, u) }; // the denied permission leaves the token on a new sign-in
   };
 
@@ -128,7 +115,7 @@ export default async function acw1(f) {
     }
     await otherFundDoc('expense', ctx.cash, 40, dayOffset(-2), 'cashDraft', { draft: true });
 
-    // Fund B's own checks, made while the accounts are its: the bank's is posted (dates up to -9 locked), the box's stays open.
+    // The bank's check is posted (dates up to -9 locked), the box's stays open.
     ctx.bankCheck = (await asAll('POST', R, { accountId: ctx.bank, kind: 'BankStatement', asOfDate: dayOffset(-9), notes: null }, [201])).id;
     const rows = await asAll('GET', `${R}/${ctx.bankCheck}/candidates`);
     await asAll('PUT', `${R}/${ctx.bankCheck}/cleared-items`, { ledgerEntryIds: rows.map((c) => c.ledgerEntryId) }, [204]);
@@ -140,9 +127,8 @@ export default async function acw1(f) {
       secrets.set(`${name} number`, sql1(`select "Number" from fin."Reconciliations" where "Id" = '${id}'`));
     }
 
-    sql(`update fin."FinancialAccounts" set "FundId" = '${ctx.A}' where "Id" in ('${ctx.cash}', '${ctx.bank}')`);
     ctx.limited = await limitedTo(ctx.A);
-    ctx.other = await limitedTo(ctx.B);
+    ctx.none = await limitedTo(null);
     for (const account of [ctx.cash, ctx.bank]) await post(await ownIncome(account, 200, dayOffset(-8)));
     for (const account of [ctx.cash, ctx.bank]) {
       eq(balanceOf(account), 900, 'balance: 1000 - 300 of fund B, 200 of fund A');
@@ -150,71 +136,58 @@ export default async function acw1(f) {
     }
   });
 
-  await s.proof(1, 'An open count made under the other fund: a second one is 409 OpenExists for both users', async () => {
+  await s.proof(1, 'A count needs all the funds: 403 for a limited user; an open one: a second is 409 OpenExists', async () => {
     const body = { accountId: ctx.cash, kind: 'CashCount', asOfDate: dayOffset(-1), notes: null };
-    await asLimited('POST', R, body, [409], 'Reconciliation.OpenExists');
+    await asLimited('POST', R, body, [403], 'Reconciliation.NeedsAllFunds');
+    await asLimited('POST', `${R}/${ctx.openCount}/cancel`, { reason: 'KPROOF' }, [404], 'Reconciliation.NotFound');
     await asAll('POST', R, body, [409], 'Reconciliation.OpenExists');
     await asAll('POST', `${R}/${ctx.openCount}/cancel`, { reason: 'KPROOF' }, [204]);
   });
 
-  await s.proof(2, 'Cash count: system balance 900 for both users (the limited one\'s own fund is 200); 880 counted → −20, one adjustment of 20', async () => {
-    const id = (await asLimited('POST', R, { accountId: ctx.cash, kind: 'CashCount', asOfDate: dayOffset(-1), notes: null }, [201])).id;
+  await s.proof(2, 'Cash count: system balance 900, the whole account; 880 counted → −20, one adjustment of 20 on the fund that was picked', async () => {
+    const id = (await asAll('POST', R, { accountId: ctx.cash, kind: 'CashCount', asOfDate: dayOffset(-1), notes: null }, [201])).id;
     ctx.count = id;
     const lines = [[200, 4], [50, 1], [20, 1], [10, 1]].map(([denomination, count]) => ({ denomination, count }));
-    await asLimited('PUT', `${R}/${id}/cash-count`, { lines }, [204]);
-    for (const [who, call] of [['limited', asLimited], ['all funds', asAll]]) {
-      const d = await call('GET', `${R}/${id}`);
-      log(`  ${who}: system ${d.previewSystemBalance}, counted ${d.countedBalance}, difference ${d.previewDifference}`);
-      eq(d.previewSystemBalance, 900, `${who}: system balance`);
-      eq(d.previewDifference, -20, `${who}: difference`);
-    }
-    const done = await asLimited('POST', `${R}/${id}/submit`, { reason: 'KPROOF: نقص عشرين جنيهًا' });
+    await asAll('PUT', `${R}/${id}/cash-count`, { lines }, [204]);
+    const d = await asAll('GET', `${R}/${id}`);
+    eq(`${d.previewSystemBalance} ${d.countedBalance} ${d.previewDifference}`, '900 880 -20', 'system, counted, difference');
+    const done = await asAll('POST', `${R}/${id}/submit`, { reason: 'KPROOF: نقص عشرين جنيهًا', fundId: ctx.A });
     eq(done.difference, -20, 'posted difference');
     eq(sql1(`select "Amount" || ' ' || "AdjustmentSign" || ' ' || "FundId" from fin."FinancialTransactions" where "Id" = '${done.adjustmentTransactionId}'`),
       `20.00 -1 ${ctx.A}`, 'the adjustment: amount, sign, fund');
     eq(balanceOf(ctx.cash), 880, 'balance = counted');
-    eq((await asLimited('GET', `${R}/${id}`)).systemBalance, 900, 'the stored system balance');
+    eq((await asAll('GET', `${R}/${id}`)).systemBalance, 900, 'the stored system balance');
   });
 
-  await s.proof(3, 'Date lock: the other fund\'s check of −9 refuses a posting of −10 and a new check of −9, for both users', async () => {
+  await s.proof(3, 'Date lock: the other fund\'s check of −9 refuses a posting of −10 for both users, and a new check of −9', async () => {
     const mine = await ownIncome(ctx.bank, 10, dayOffset(-10));
     await post(mine, [409], 'Finance.PeriodReconciled');
     await asAll('POST', `/api/finance/transactions/${mine}/submit`, undefined, [409], 'Finance.PeriodReconciled');
     const body = { accountId: ctx.bank, kind: 'BankStatement', asOfDate: dayOffset(-9), notes: null };
-    await asLimited('POST', R, body, [409], 'Reconciliation.BeforeLastReconciled');
     await asAll('POST', R, body, [409], 'Reconciliation.BeforeLastReconciled');
     eq(balanceOf(ctx.bank), 900, 'nothing was posted');
-    // The limited user's own count of -1 locks the box for both.
+    // The count of -1 locks the box for both.
     const late = await ownIncome(ctx.cash, 10, dayOffset(-3));
     await post(late, [409], 'Finance.PeriodReconciled');
     await asAll('POST', `/api/finance/transactions/${late}/submit`, undefined, [409], 'Finance.PeriodReconciled');
     for (const id of [mine, late]) await asLimited('POST', `/api/finance/transactions/${id}/cancel`, { reason: 'KPROOF' }, [200, 204]);
   });
 
-  await s.proof(4, 'Bank check: the other fund\'s movement is a candidate without number or link, and can be ticked; difference 0', async () => {
+  await s.proof(4, 'Bank check: the movements of both funds are its candidates; difference 0; its date is the last check for both users', async () => {
     const lastOf = async (call) => (await call('GET', `/api/finance/accounts/${ctx.bank}`)).lastReconciledOn;
     eq(await lastOf(asLimited), dayOffset(-9), 'limited: the last check is the other fund\'s');
     eq(await lastOf(asAll), dayOffset(-9), 'all funds: the same');
 
-    const id = (await asLimited('POST', R, { accountId: ctx.bank, kind: 'BankStatement', asOfDate: dayOffset(-1), notes: null }, [201])).id;
+    const id = (await asAll('POST', R, { accountId: ctx.bank, kind: 'BankStatement', asOfDate: dayOffset(-1), notes: null }, [201])).id;
     ctx.check = id;
-    const seen = await asLimited('GET', `${R}/${id}/candidates`);
-    const all = await asAll('GET', `${R}/${id}/candidates`);
-    log(`  limited: ${seen.map((c) => `${c.date} ${c.amount} ${c.transactionNumber}`).join(' ; ')}`);
-    eq(seen.map((c) => c.ledgerEntryId).join(), all.map((c) => c.ledgerEntryId).join(), 'the same candidates');
-    eq(seen.map((c) => c.amount).join(), '200,-300', 'the amounts (the other fund\'s 1000 was cleared by its own check)');
-    const [own, other] = seen;
-    ok(own.transactionNumber && own.transactionId && own.otherFund === false, 'the user\'s own movement is named');
-    ok(other.transactionNumber === null && other.transactionId === null && other.otherFund === true, 'the other fund\'s is not');
-    ok(all.every((c) => c.transactionNumber && c.transactionId && c.otherFund === false), 'all funds: both named');
-
-    for (const call of [asLimited, asAll]) {
-      const d = await call('GET', `${R}/${id}`);
-      eq(`${d.previewSystemBalance} ${d.previewOutstandingIn} ${d.previewOutstandingOut}`, '900 200 300', 'system balance, outstanding in and out');
-    }
-    await asLimited('PUT', `${R}/${id}/cleared-items`, { ledgerEntryIds: seen.map((c) => c.ledgerEntryId) }, [204]);
-    await asLimited('PUT', `${R}/${id}/statement-balance`, { statementBalance: 900 }, [204]);
-    const done = await asLimited('POST', `${R}/${id}/submit`, { reason: null });
+    const rows = await asAll('GET', `${R}/${id}/candidates`);
+    eq(rows.map((c) => c.amount).join(), '200,-300', 'the movements of both funds (the 1000 was cleared by the check before)');
+    ok(rows.every((c) => c.transactionNumber && c.transactionId && c.otherFund === false), 'both named');
+    const d = await asAll('GET', `${R}/${id}`);
+    eq(`${d.previewSystemBalance} ${d.previewOutstandingIn} ${d.previewOutstandingOut}`, '900 200 300', 'system balance, outstanding in and out');
+    await asAll('PUT', `${R}/${id}/cleared-items`, { ledgerEntryIds: rows.map((c) => c.ledgerEntryId) }, [204]);
+    await asAll('PUT', `${R}/${id}/statement-balance`, { statementBalance: 900 }, [204]);
+    const done = await asAll('POST', `${R}/${id}/submit`, { reason: null });
     ok(done.difference === 0 && done.adjustmentTransactionId === null, 'no difference, no adjustment');
     eq(await lastOf(asAll), dayOffset(-1), 'the new last check');
   });
@@ -278,24 +251,26 @@ export default async function acw1(f) {
     }
   });
 
-  await s.proof(8, 'Without access to the account\'s fund: 404 on the account, its statement, its CSV, its checks and a new check', async () => {
-    const refused = async (method, path, code, body) => {
-      const r = await request(method, path, { token: ctx.other.token, body });
+  await s.proof(8, 'A user with no fund: 404 on the account, its statement, its CSV and a new check; a limited user opens no count', async () => {
+    const refused = async (user, method, path, code, body) => {
+      const r = await request(method, path, { token: user.token, body });
       eq(`${r.status} ${r.data?.title}`, `404 ${code}`, `${method} ${path}`);
     };
-    await refused('GET', `/api/finance/accounts/${ctx.cash}`, 'Finance.AccountNotFound');
-    await refused('GET', statement(dayOffset(-10)), 'Finance.AccountNotFound');
-    await refused('GET', statement(dayOffset(-10), '&format=csv'), 'Finance.AccountNotFound');
-    await refused('POST', R, 'Finance.AccountNotFound', { accountId: ctx.cash, kind: 'CashCount', asOfDate: today(), notes: null });
-    await refused('GET', `${R}/${ctx.count}`, 'Reconciliation.NotFound');
-    await refused('GET', `${R}/${ctx.check}/candidates`, 'Reconciliation.NotFound');
+    await refused(ctx.none, 'GET', `/api/finance/accounts/${ctx.cash}`, 'Finance.AccountNotFound');
+    await refused(ctx.none, 'GET', statement(dayOffset(-10)), 'Finance.AccountNotFound');
+    await refused(ctx.none, 'GET', statement(dayOffset(-10), '&format=csv'), 'Finance.AccountNotFound');
+    await refused(ctx.none, 'POST', R, 'Finance.AccountNotFound', { accountId: ctx.cash, kind: 'CashCount', asOfDate: today(), notes: null });
+    for (const user of [ctx.none, ctx.limited]) {
+      await refused(user, 'GET', `${R}/${ctx.count}`, 'Reconciliation.NotFound');
+      await refused(user, 'GET', `${R}/${ctx.check}/candidates`, 'Reconciliation.NotFound');
+    }
   });
 
   await s.proof(9, 'No answer to the limited user holds an id, number, party, reference, note, category or fund of the other fund\'s documents', async () => {
     await asLimited('GET', `${R}?accountId=${ctx.cash}`);
     await asLimited('GET', `${R}?accountId=${ctx.bank}`);
     ok(secrets.size >= 35 && [...secrets.values()].every((v) => v && v.length > 5), `the searched texts are real (${secrets.size})`);
-    ok(answers.length >= 30, `the answers were kept (${answers.length})`);
+    ok(answers.length >= 20, `the answers were kept (${answers.length})`);
     const found = [];
     for (const [path, text] of answers) {
       for (const [what, secret] of secrets) if (text?.includes(secret)) found.push(`${path}: ${what}`);
@@ -305,12 +280,7 @@ export default async function acw1(f) {
   });
 
   await s.proof(10, 'Money checks: every balance = its movements, and the party ledger agrees with the money ledger', async () => {
-    // The 'fund' leg, while it exists, reports this run's two accounts (see the header): only those rows are set aside.
-    const numbers = sql(`select "Number" from fin."FinancialAccounts" where "Id" in ('${ctx.cash}', '${ctx.bank}')`).split('\n').map((n) => n.trim());
-    const problems = balanceProblems().split('\n').filter(Boolean);
-    const left = problems.filter((p) => !numbers.some((n) => p.startsWith(`fund|${n}|`)));
-    if (left.length < problems.length) log(`  the 'fund' leg reports ${problems.length - left.length} rows of this run's shared accounts (until association_docs#133)`);
-    eq(left.join('\n'), '', 'fin_balance_check.sql');
+    eq(balanceProblems(), '', 'fin_balance_check.sql');
     eq(sqlScript(checkSql('fin_party_check')), '', 'fin_party_check.sql');
   });
 

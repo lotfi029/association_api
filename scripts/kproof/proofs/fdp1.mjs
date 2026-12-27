@@ -21,7 +21,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
 import { api, dayOffset, eq, fail, log, ok, REPO, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
-import { assertBalanced, createAccount, expectError, expense, financeFixture, FUND, income, reverse, setFundAccess, sqlScript, submit } from './finlib.mjs';
+import { assertBalanced, createAccount, expectError, expense, financeFixture, FUND, income, reverse, setFundAccess, sqlScript, submit, fundOf, fundTransfer } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
 
 const R = '/api/finance/reconciliations';
@@ -53,14 +53,15 @@ export default async function fdp1(f) {
   const take = (accountId, amount, day = -5, notes = 'KPROOF') => income(fm, { accountId, amount, date: dayOffset(day), notes });
   const spend = (accountId, amount, day = -5) => expense(fm, { accountId, amount, date: dayOffset(day) });
   const transfer = async (fromAccountId, toAccountId, amount, day = -5) => (await api('POST', '/api/finance/transfers', fm, {
-    date: dayOffset(day), amount, fromAccountId, toAccountId, paymentMethod: null, reference: null, notes: 'KPROOF' }, [201])).id;
+    date: dayOffset(day), amount, fundId: fundOf(fromAccountId), fromAccountId, toAccountId, paymentMethod: null, reference: null, notes: 'KPROOF' }, [201])).id;
+  const between = (fundId, toFundId, accountId, amount, day = -5) => fundTransfer(fm, { fundId, toFundId, accountId, amount, date: dayOffset(day) });
   const cancel = (id) => api('POST', `/api/finance/transactions/${id}/cancel`, fm, { reason: 'KPROOF' }, [204]);
 
   /** A cash count that differs: posts a «تسوية فرق» at once. Returns the adjustment's id. */
   const difference = async (accountId, lines) => {
     const r = (await api('POST', R, fm, { accountId, kind: 'CashCount', asOfDate: dayOffset(-10), notes: `KPROOF ${tag}` }, [201])).id;
     await api('PUT', `${R}/${r}/cash-count`, fm, { lines: lines.map(([denomination, count]) => ({ denomination, count })) }, [204]);
-    await api('POST', `${R}/${r}/submit`, fm, { reason: 'KPROOF: فرق جرد' }, [200, 204]);
+    await api('POST', `${R}/${r}/submit`, fm, { reason: 'KPROOF: فرق جرد', fundId: fundOf(accountId) }, [200, 204]);
     return sql1(`select "Id" from fin."FinancialTransactions" where "AccountId" = '${accountId}' and "Type" = 4`) || fail('no adjustment');
   };
 
@@ -100,7 +101,7 @@ export default async function fdp1(f) {
     ctx.income = await post('income', await take(ctx.cashA, 100, -5, `KPROOF بحث ${tag}`), 100);
     ctx.expense = await post('expense', await spend(ctx.cashA, 30, -4), -30);
     ctx.inside = await post('transfer inside A', await transfer(ctx.cashA, ctx.bankA, 20), 0);
-    ctx.between = await post('transfer A to B', await transfer(ctx.cashA, ctx.cashB, 70), -70, 70);
+    ctx.between = await post('transfer A to B', await between(ctx.A, ctx.B, ctx.cashA, 70), -70, 70);
     ctx.short = await difference(ctx.shortA, [[200, 2], [50, 1], [20, 1], [10, 1]]);
     posted.set(ctx.short, ['count 20 short', -20]);
     ctx.over = await difference(ctx.overA, [[200, 2], [100, 1], [20, 2]]);
@@ -128,8 +129,8 @@ export default async function fdp1(f) {
     const inc = await add('income 40', await take(ctx.cashA, 40), null, undefined, '40 0 1', '0 0 0');
     await add('expense 15', await spend(ctx.cashA, 15), null, undefined, '40 15 2', '0 0 0');
     await add('transfer inside A 25', await transfer(ctx.cashA, ctx.bankA, 25), null, undefined, '40 15 3', '0 0 0');
-    await add('transfer A to B 60', await transfer(ctx.cashA, ctx.cashB, 60), null, null, '40 75 4', '60 0 1');
-    await add('transfer B to A 5', await transfer(ctx.cashB, ctx.cashA, 5), null, null, '45 75 5', '60 5 2');
+    await add('transfer A to B 60', await between(ctx.A, ctx.B, ctx.cashA, 60), null, null, '40 75 4', '60 0 1');
+    await add('transfer B to A 5', await between(ctx.B, ctx.A, ctx.cashB, 5), null, null, '45 75 5', '60 5 2');
 
     const warehouse = (await api('POST', '/api/inventory/warehouses', admin, {
       code: null, nameAr: `KPROOF-مخزن FDP1 ${tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001',
@@ -209,9 +210,8 @@ export default async function fdp1(f) {
     eq(`${inc.number} ${inc.type} ${inc.status} ${inc.date} ${inc.amount}`, `${detail.number} Income Approved ${detail.date} 100`, 'the document');
     eq(`${inc.accountNameAr} | ${inc.toAccountNameAr ?? null} | ${inc.categoryNameAr} | ${inc.counterpartyAr} | ${inc.notes} | ${inc.source} | ${inc.needsReview} | ${inc.otherFundNameAr ?? null}`,
       `KPROOF-FDP1 خزينة أ ${tag} | null | ${detail.categoryNameAr} | KPROOF | KPROOF بحث ${tag} | Manual | false | null`, 'its names');
-    const accounts = `KPROOF-FDP1 خزينة أ ${tag} > KPROOF-FDP1 خزينة ب ${tag}`;
     for (const [side, row, other] of [['A', onA.get(ctx.between), 'B'], ['B', onB.get(ctx.between), 'A']]) {
-      eq(`${row.accountNameAr} > ${row.toAccountNameAr}`, accounts, `the transfer seen from ${side}: from and to`);
+      eq(`${row.accountNameAr} > ${row.toAccountNameAr}`, `KPROOF-FDP1 خزينة أ ${tag} > null`, `the transfer seen from ${side}: the account the money is on`);
       eq(row.otherFundNameAr, nameOf(other), `the transfer seen from ${side}: the other fund`);
     }
     eq(onA.get(ctx.inside).otherFundNameAr ?? null, null, 'a transfer inside the fund has no other fund');
@@ -269,7 +269,7 @@ export default async function fdp1(f) {
   });
 
   await s.proof(8, 'Limited to A: fund B is 404 and is not named, the same figures; no permission 403', async () => {
-    const draft = await transfer(ctx.cashA, ctx.cashB, 10); // a waiting transfer to the fund they may not see
+    const draft = await between(ctx.A, ctx.B, ctx.cashA, 10); // a waiting transfer to the fund they may not see
     const mine = await documents(ctx.A, '', ctx.limited);
     const all = await documents(ctx.A);
     eq(mine.total, all.total, 'every document of A');
@@ -278,7 +278,7 @@ export default async function fdp1(f) {
     const row = mine.rows.find((x) => x.id === ctx.between);
     eq(`${row.otherFundNameAr ?? null} ${row.toAccountNameAr ?? null} ${row.effect}`, 'null null -70', 'the transfer to B: the fund and its account are not named');
     const text = JSON.stringify(mine.rows);
-    ok(!text.includes(ctx.B) && !text.includes(nameOf('B')) && !text.includes('خزينة ب'), 'B is nowhere in the answer');
+    ok(!text.includes(ctx.B) && !text.includes(nameOf('B')), 'B is nowhere in the answer');
     eq(waits(await one(ctx.A, ctx.limited)), '0 10 1', 'what waits on A');
     eq((await api('GET', '/api/finance/funds', ctx.limited)).map((x) => `${x.id} ${waits(x)}`).join(), `${ctx.A} 0 10 1`, 'their list: A only');
     await cancel(draft);
@@ -300,7 +300,7 @@ export default async function fdp1(f) {
     await submit(fm, out);
     eq((await one(C)).balance, 0, 'C is at zero');
 
-    for (const [what, draft] of [['an income', await take(cashC, 5)], ['a transfer inside', await transfer(cashC, emptyC, 5)], ['a transfer from B', await transfer(ctx.cashB, cashC, 5)]]) {
+    for (const [what, draft] of [['an income', await take(cashC, 5)], ['a transfer inside', await transfer(cashC, emptyC, 5)], ['a transfer from B', await between(ctx.B, C, ctx.cashB, 5)]]) {
       eq((await one(C)).waitingCount >= 1, true, `${what} waits`);
       await expectError(...status(C, false), 409, 'Finance.FundHasWaiting'); // confirmed in cfd1
       await cancel(draft);
@@ -308,7 +308,7 @@ export default async function fdp1(f) {
     eq((await one(C)).waitingCount, 0, 'nothing waits');
     await api(...status(C, false), [204]);
     const stopped = await one(C);
-    eq(`${stopped.isActive} ${stopped.accountCount}`, 'false 2', 'C is stopped');
+    eq(`${stopped.isActive} ${stopped.accountCount}`, 'false 0', 'C is stopped, its money on no account');
     eq(sql1(`select count(*) from fin."FinancialAccounts" where "FundId" = '${C}' and "IsActive"`), '2', 'its accounts were not touched');
 
     await take(cashC, 5).then(() => fail('an income was made on a stopped fund'), (e) => ok(/Finance\.FundInactive|-> 409/.test(e.message), e.message));

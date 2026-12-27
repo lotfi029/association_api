@@ -3,6 +3,7 @@ using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
 using Finance.Contracts;
 using Finance.Contracts.Lookups;
+using Finance.Domain.Accounts;
 using Finance.Domain.Categories;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
@@ -13,7 +14,7 @@ using SharedKernel;
 
 namespace Finance.Application.Features.Lookups;
 
-/// <summary>The account picker: active accounts of active funds in scope (D-FIN-19), optionally one fund / one type /
+/// <summary>The account picker: every active account, the main box first, to whoever works in at least one fund (D-FIN-19), optionally one type /
 /// a search on the number or the name (<c>LikePattern</c>, the B1 escaping helper). At most 50 rows.</summary>
 internal sealed class GetAccountLookupHandler(FinanceDbContext db, IFundContext fundContext) : IQueryHandler<GetAccountLookupQuery, IReadOnlyList<AccountLookupItem>>
 {
@@ -31,20 +32,18 @@ internal sealed class GetAccountLookupHandler(FinanceDbContext db, IFundContext 
         }
 
         string? pattern = LikePattern.Contains(query.Search);
-        var rows = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
+        List<FinancialAccount> rows = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
             .Where(a => a.IsActive)
-            .Where(a => query.FundId == null || a.FundId == query.FundId)
             .Where(a => type == null || a.Type == type)
             .Where(a => pattern == null
                 || EF.Functions.ILike(a.Number, pattern, LikePattern.EscapeChar)
                 || EF.Functions.ILike(a.NameAr, pattern, LikePattern.EscapeChar))
-            .Join(db.Funds.Where(f => f.IsActive), a => a.FundId, f => f.Id, (a, f) => new { a, f.NameAr, f.Kind })
-            .OrderBy(x => x.Kind).ThenBy(x => x.a.Number)
+            .OrderByDescending(a => a.IsMain).ThenBy(a => a.Type).ThenBy(a => a.Number)
             .Take(50)
             .ToListAsync(ct);
 
-        return Result.Success<IReadOnlyList<AccountLookupItem>>([.. rows.Select(x => new AccountLookupItem(
-            x.a.Id, x.a.Number, x.a.NameAr, x.a.Type.ToString(), x.a.FundId, x.NameAr, x.Kind.ToString(), x.a.Balance))]);
+        return Result.Success<IReadOnlyList<AccountLookupItem>>([.. rows.Select(a => new AccountLookupItem(
+            a.Id, a.Number, a.NameAr, a.Type.ToString(), a.Balance, a.IsMain))]);
     }
 }
 

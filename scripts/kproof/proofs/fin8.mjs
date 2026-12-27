@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { instant, missing, parseCsv, sorted } from '../inv3/reports.mjs';
 import { api, dayOffset, eq, log, ok, request, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
-import { approve, assertConsistent, categoryId, createAccount, expectError, expense, financeFixture, FUND, income, reverse, submit } from './finlib.mjs';
+import { approve, assertConsistent, categoryId, createAccount, expectError, expense, financeFixture, FUND, income, reverse, submit, fundOf, fundTransfer } from './finlib.mjs';
 
 export default async function fin8(f) {
   const s = suite('fin8');
@@ -25,7 +25,7 @@ export default async function fin8(f) {
   const num = (x) => Number(x);
   const approved = async (fn) => { const id = await fn(); await submit(acc, id); await approve(fm, id); return id; };
   const transfer = async (fromAccountId, toAccountId, amount, date) => approved(async () =>
-    (await api('POST', '/api/finance/transfers', acc, { date, amount, fromAccountId, toAccountId, paymentMethod: null, reference: null, notes: 'KPROOF F8' })).id);
+    (await api('POST', '/api/finance/transfers', acc, { date, amount, fundId: fundOf(fromAccountId), fromAccountId, toAccountId, paymentMethod: null, reference: null, notes: 'KPROOF F8' })).id);
   const commands = async (fn) => {
     const path = process.env.AMS_API_LOG;
     const countNow = () => readFileSync(path, 'utf8').split('Executed DbCommand').length - 1;
@@ -42,21 +42,21 @@ export default async function fin8(f) {
   const genCash = await createAccount(fm, { nameAr: `KPROOF-F8 خزينة عامة ${f.tag}`, fundId: GEN, opening: 0, date: dayOffset(-20) });
   const inc = await approved(() => income(acc, { accountId: cash, amount: 300, date: dayOffset(-10) }));
   const exp = await approved(async () => (await api('POST', '/api/finance/expenses', acc, {
-    date: dayOffset(-8), amount: 100, accountId: cash, categoryId: sql1(`select "Id" from fin."TransactionCategories" where "Code" = 'GENERAL-EXP'`),
+    date: dayOffset(-8), amount: 100, accountId: cash, fundId: fundOf(cash), categoryId: sql1(`select "Id" from fin."TransactionCategories" where "Code" = 'GENERAL-EXP'`),
     paymentMethod: null, payeeSupplierId: null, payeeFamilyId: null, payeeText: '=HYPERLINK("http://x","y")', reference: '-5', notes: null,
     kitchenId: null, seasonId: null, productionOrderId: null }, [201])).id);
   await transfer(cash, bank, 200, dayOffset(-6));
-  await transfer(cash, genCash, 50, dayOffset(-5));
+  await approved(() => fundTransfer(acc, { fundId: fund, toFundId: GEN, accountId: cash, amount: 50, date: dayOffset(-5) }));
   const rec = (await api('POST', '/api/finance/reconciliations', acc, { accountId: cash, kind: 'CashCount', asOfDate: dayOffset(-3), notes: null })).id;
-  await api('PUT', `/api/finance/reconciliations/${rec}/cash-count`, acc, { lines: [{ denomination: 200, count: 4 }, { denomination: 100, count: 1 }, { denomination: 50, count: 1 }, { denomination: 10, count: 1 }] });
-  await api('POST', `/api/finance/reconciliations/${rec}/submit`, acc, { reason: 'KPROOF F8: زيادة عشرة' });
+  await api('PUT', `/api/finance/reconciliations/${rec}/cash-count`, acc, { lines: [{ denomination: 200, count: 4 }, { denomination: 100, count: 1 }, { denomination: 50, count: 2 }, { denomination: 10, count: 1 }] });
+  await api('POST', `/api/finance/reconciliations/${rec}/submit`, acc, { reason: 'KPROOF F8: زيادة عشرة', fundId: fund });
   // NOAPP: submit already posted the reconciliation (no approve step).
-  // cash at -3: 1000 + 300 − 100 − 200 − 50 = 950; counted 800 + 100 + 50 + 10 = 960 → +10.
+  // cash at -3: 1000 + 300 − 100 − 200 = 1000 (the 50 changed its fund, not its box); counted 800 + 100 + 100 + 10 = 1010 → +10.
   const kitCash = await createAccount(fm, { nameAr: `KPROOF-F8 خزينة المطبخ ${f.tag}`, fundId: KIT, opening: 200, date: dayOffset(-20) });
   await approved(() => expense(acc, { accountId: kitCash, amount: 40, date: dayOffset(-4), category: 'KITCHEN-PURCH', kitchenId: f.ids.kitchen, seasonId: f.ids.season }));
   const revExp = await reverse(acc, exp);
   await approve(fm, revExp);
-  log(`  fund ${fund}: cash opening 1000 (-20), bank opening 500 (-12), income 300 (-10), expense 100 (-8), cash→bank 200 (-6), cash→General 50 (-5), count +10 (-3), expense reversed (today)`);
+  log(`  fund ${fund}: cash opening 1000 (-20), bank opening 500 (-12), income 300 (-10), expense 100 (-8), cash→bank 200 (-6), 50 to the general fund, in the box (-5), count +10 (-3), expense reversed (today)`);
 
   let statement;
   await s.proof(1, 'Fund statement identity: opening + openings + income − expense + tin − tout + adj ± + rev ± = closing = Σ ledger ≤ to (psql), on exact numbers', async () => {
@@ -203,7 +203,8 @@ export default async function fin8(f) {
   await s.proof(9, 'Fund scope on reports: the kitchen-only accountant gets 404 on a General fund statement and sees only the Kitchen fund in balances and the register', async () => {
     const t = await userToken(admin, fin.users.kitchenaccountant);
     await expectError('GET', `${Rp}/fund-statement?fundId=${GEN}&from=${from}&to=${to}`, t, undefined, 404, 'Finance.FundNotFound');
-    await expectError('GET', `${Rp}/account-statement?accountId=${cash}&from=${from}&to=${to}`, t, undefined, 404, 'Finance.AccountNotFound');
+    const theirs = await api('GET', `${Rp}/account-statement?accountId=${cash}&from=${from}&to=${to}`, t);
+    ok(theirs.rows.length > 0 && theirs.rows.every((x) => x.otherFund && x.number === null), 'an account of others: its movements, unnamed');
     const b = await api('GET', `${Rp}/balances`, t);
     eq(b.funds.map((x) => x.fundId).join(','), KIT, 'only the Kitchen fund');
     const reg = await api('GET', `${Rp}/register?size=1`, t);
@@ -245,7 +246,7 @@ export default async function fin8(f) {
     box = await createAccount(fm, { nameAr: `KPROOF-F8 خزينة ترتيب 10 ${f.tag}`, fundId: fund, opening: 1000, date: dayOffset(-20) });
     const second = await createAccount(fm, { nameAr: `KPROOF-F8 خزينة ترتيب 9 ${f.tag}`, fundId: fund, opening: 0, date: dayOffset(-20) });
     const inOut = (fn, amount, day) => approved(() => fn(acc, { accountId: box, amount, date: dayOffset(day) }));
-    await transfer(genCash, box, 20, dayOffset(-4));
+    await transfer(kitCash, box, 20, dayOffset(-4));
     await inOut(income, 300, -7);
     await inOut(expense, 100, -7);
     await inOut(income, 300, -7);
@@ -253,10 +254,11 @@ export default async function fin8(f) {
     await inOut(expense, 50, -7);
     await transfer(box, second, 60, dayOffset(-4));
     await transfer(kitCash, box, 30, dayOffset(-4));
+    await approved(() => fundTransfer(acc, { fundId: KIT, toFundId: fund, accountId: kitCash, amount: 10, date: dayOffset(-4) }));
     await inOut(expense, 10, 0);
 
     const draft = (amount, day) => expense(acc, { accountId: second, amount, date: dayOffset(day) });
-    await draft(7, -6);
+    for (const amount of [7, 6, 5]) await draft(amount, -6);
     for (const amount of [8, 300]) await api('POST', `/api/finance/transactions/${await draft(amount, -5)}/cancel`, acc, { reason: 'KPROOF F8' }, [204]);
     // NOAPP left no way to reject a document; the ones rejected before it are still listed. Two are staged as they look.
     for (const [amount, hours] of [[9, 5], [11, 30]]) {
@@ -306,7 +308,7 @@ export default async function fin8(f) {
 
   const yes = (v) => (v ? 'نعم' : '—');
   const at = (iso) => (iso ? instant(iso) : null);
-  const typeAr = { Income: 'قبض', Expense: 'صرف', Transfer: 'تحويل', Adjustment: 'تسوية فرق', Reversal: 'عكس' };
+  const typeAr = { Income: 'قبض', Expense: 'صرف', Transfer: 'تحويل', Adjustment: 'تسوية فرق', Reversal: 'عكس', FundTransfer: 'تحويل بين الصناديق' };
   const statusAr = { Draft: 'مسودة', PendingApproval: 'بانتظار الترحيل', Approved: 'مُرحّل', Rejected: 'مرفوض', Cancelled: 'ملغي' };
   const registerKeys = ['name', 'status', 'date', 'amount', 'fund', 'account', 'category', 'system', 'review', 'created', 'submitted', 'approved', 'rejected', 'cancelled'];
 
@@ -371,7 +373,8 @@ export default async function fin8(f) {
       }
     }
     const t = await userToken(admin, fin.users.kitchenaccountant);
-    await expectError('GET', `${statementAt(from, to)}&sort=-date`, t, undefined, 404, 'Finance.AccountNotFound');
+    const others = (await api('GET', `${statementAt(from, to)}&sort=-date`, t)).rows.filter((x) => x.otherFund);
+    ok(others.length > 0 && others.every((x) => x.number === null), 'the statement names no other fund\'s document');
     const day = dayOffset(-4);
     const psql = JSON.parse(sql1(`select json_agg("Id" order by "Id") from fin."FinancialTransactions" where "Date" = '${day}' and ("FundId" = '${KIT}' or "ToFundId" = '${KIT}')`));
     for (const sort of ['fund', '-account', '-approved']) {

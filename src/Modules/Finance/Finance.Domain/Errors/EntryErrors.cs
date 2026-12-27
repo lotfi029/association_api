@@ -50,6 +50,6 @@ internal static class EntryErrors
     public static readonly Error SourceInvalid = Error.Conflict("Entry.SourceInvalid", "The amount to forgive must come from an approved amount owed to us.");
 
     /// <summary>A settling document: the entry must be approved, of the right side (an expense pays WeOwe, an income
-    /// collects OwedToUs) and of the account's fund.</summary>
+    /// collects OwedToUs) and of the document's fund.</summary>
     public static readonly Error SettlementInvalid = Error.Conflict("Entry.SettlementInvalid", "The document cannot settle this entry.");
 }

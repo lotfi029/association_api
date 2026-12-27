@@ -8,7 +8,7 @@ using SharedKernel;
 namespace Finance.Infrastructure.Ledger;
 
 /// <summary>One signed movement of one account: positive into it, negative out of it. <paramref name="FundId"/> is the fund
-/// whose money moves - the document's (a transfer: each side its own), given by the caller, never read from the account.</summary>
+/// whose money moves - the document's (a transfer: each side its own); an account holds money of any fund.</summary>
 internal sealed record Posting(
     Guid AccountId, Guid FundId, decimal Amount, LedgerEntryType EntryType, Guid? TransactionId, DateOnly Date, Guid? CategoryId);
 
@@ -28,9 +28,8 @@ internal sealed record Posting(
 /// conditional <c>UPDATE … SET "Balance" = "Balance" + d WHERE … AND "Balance" + d &gt;= 0 AND "IsActive"</c> per account:
 /// the negative deltas first, then the positive ones (R1). On 0 rows it re-reads the account and returns
 /// <c>Finance.AccountInactive</c> or <c>Finance.InsufficientBalance</c> (R5) before staging anything; otherwise it stages
-/// one ledger row per posting, in the posting's own fund, saved by the caller's own <c>SaveChangesAsync</c>. While an account
-/// belongs to one fund (D-FIN-9), a posting in another one is refused (<c>Finance.AccountFundChanged</c>): the callers check it
-/// first; this is the backstop, on the row the engine reads anyway.</item>
+/// one ledger row per posting, in the posting's own fund, saved by the caller's own <c>SaveChangesAsync</c>. An account whose
+/// postings cancel out (a transfer between two funds) is not updated: the caller checked that it is active.</item>
 /// <item><b>The fund check</b>, after the accounts are locked and the balances changed: the funds this posting takes money from are
 /// locked, sorted by id (<c>FOR NO KEY UPDATE</c>, for the same reason as the accounts), and their movements added up with the
 /// new ones. Below zero is <c>Finance.FundShort</c>. A fund the posting raises, or leaves as it was, is neither locked nor
@@ -66,7 +65,7 @@ internal static class MoneyLedgerEngine
     }
 #pragma warning restore AMS0002
 
-    /// <summary><c>FOR UPDATE</c> on one account whose fund may change (<c>UpdateAccount</c>). It also waits for every document
+    /// <summary><c>FOR UPDATE</c> on one account whose starting balance may change (<c>UpdateAccount</c>). It also waits for every document
     /// being saved on the account (their foreign keys' share), so "nothing references it" stays true until the edit commits.
     /// Always the first lock of its transaction: it holds nothing a posting waits for, so the two can't deadlock.</summary>
     public static Task LockAccountForEditAsync(FinanceDbContext db, Guid accountId, CancellationToken ct) =>
@@ -74,18 +73,19 @@ internal static class MoneyLedgerEngine
             .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM fin.\"FinancialAccounts\" WHERE \"Id\" = {accountId} FOR UPDATE")
             .ToListAsync(ct);
 
-    /// <summary>For <c>SetMainAccount</c>, which holds the fund's main-box key: the box to mark and the one marked now, in the order
+    /// <summary>For <c>SetMainAccount</c>, which holds the main-box key: the box to mark and the one marked now, in the order
     /// and with the lock a posting takes.</summary>
-    public static Task LockMainBoxAsync(FinanceDbContext db, Guid fundId, Guid accountId, CancellationToken ct) =>
+    public static Task LockMainBoxAsync(FinanceDbContext db, Guid accountId, CancellationToken ct) =>
         db.Database
             .SqlQuery<Guid>($"""
                 SELECT "Id" AS "Value" FROM fin."FinancialAccounts"
-                WHERE "Id" = {accountId} OR ("FundId" = {fundId} AND "IsMain") ORDER BY "Id" FOR NO KEY UPDATE
+                WHERE "Id" = {accountId} OR "IsMain" ORDER BY "Id" FOR NO KEY UPDATE
                 """)
             .ToListAsync(ct);
 
 #pragma warning disable AMS0002 // engine primitive - every caller already fund-scope-checked the accounts it posts to; see the class comment
-    /// <param name="mayGoBelowZero">A count or bank difference: the money is already missing, so its fund takes it whatever it has.</param>
+    /// <param name="mayGoBelowZero">A count or bank difference (the money is already missing, so its fund takes it whatever it has),
+    /// or a posting whose user confirmed it.</param>
     public static async Task<Result> PostAsync(
         FinanceDbContext db, IReadOnlyList<Posting> postings, Guid postedBy, DateTime nowUtc, CancellationToken ct, bool mayGoBelowZero = false)
     {
@@ -108,17 +108,9 @@ internal static class MoneyLedgerEngine
 
         await LockAccountsAsync(db, accountIds, ct);
 
-        Dictionary<Guid, Guid> fundOf = await db.FinancialAccounts.AsNoTracking()
-            .Where(a => accountIds.Contains(a.Id))
-            .ToDictionaryAsync(a => a.Id, a => a.FundId, ct);
-        if (fundOf.Count != accountIds.Length)
+        if (await db.FinancialAccounts.CountAsync(a => accountIds.Contains(a.Id), ct) != accountIds.Length)
         {
             return Result.Failure(FinanceErrors.AccountNotFound);
-        }
-
-        if (postings.Any(p => p.FundId != fundOf[p.AccountId]))
-        {
-            return Result.Failure(FinanceErrors.AccountFundChanged);
         }
 
         foreach ((Guid accountId, decimal delta) in deltas.Where(d => d.Delta < 0).Concat(deltas.Where(d => d.Delta > 0)))
@@ -169,7 +161,7 @@ internal static class MoneyLedgerEngine
 #pragma warning restore AMS0002
 
     /// <summary>After every account lock of the transaction, and never before one.</summary>
-    private static Task LockFundsAsync(FinanceDbContext db, Guid[] fundIds, CancellationToken ct) =>
+    public static Task LockFundsAsync(FinanceDbContext db, Guid[] fundIds, CancellationToken ct) =>
         db.Database
             .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM fin.\"Funds\" WHERE \"Id\" = ANY({fundIds}) ORDER BY \"Id\" FOR NO KEY UPDATE")
             .ToListAsync(ct);

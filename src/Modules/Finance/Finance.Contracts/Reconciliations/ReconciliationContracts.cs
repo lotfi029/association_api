@@ -42,8 +42,8 @@ public sealed record SetStatementBalanceCommand(Guid Id, decimal StatementBalanc
 
 public sealed record SetClearedItemsCommand(Guid Id, IReadOnlyList<Guid> LedgerEntryIds) : ICommand;
 
-/// <summary><see cref="FundId"/>: the fund that takes the difference; null = the account's own, which is also the only one accepted
-/// while an account belongs to one fund (409 <c>Finance.AccountFundChanged</c>).</summary>
+/// <summary><see cref="FundId"/>: the fund that takes the difference; null = the reconciliation's own <c>FundId</c>, the
+/// general fund.</summary>
 public sealed record SubmitReconciliationCommand(Guid Id, string? Reason, Guid? FundId = null) : ICommand<ReconciliationApproved>;
 
 public sealed record ReturnReconciliationToDraftCommand(Guid Id) : ICommand;

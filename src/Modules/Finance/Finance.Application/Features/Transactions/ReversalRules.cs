@@ -15,6 +15,8 @@ namespace Finance.Application.Features.Transactions;
 /// approval re-checks the loan rules under the locks, so those are early answers, not the guarantee:
 /// <list type="bullet">
 /// <item>either fund of the document is out of the caller's scope - 404;</item>
+/// <item>a payment the general fund completed, to a caller without that fund - 403 <c>Finance.ReverseNeedsGeneralFund</c>; the transfer
+/// that completed it - 409 <c>Finance.FundTransferLinked</c>: it goes back with the payment;</item>
 /// <item>D-FIN-13: a reversal - 409 <c>Finance.CannotReverseReversal</c>; a document that is not posted - 409
 /// <c>Finance.InvalidTransition</c>; one already reversed or with a live reversal - 409 <c>Finance.AlreadyReversed</c>;</item>
 /// <item>D-8: a loan payout with live collections - 409 <c>Loan.HasCollections</c> (reverse the collections first);</item>
@@ -31,6 +33,11 @@ internal static class ReversalRules
             return Result.Failure(TransactionErrors.NotFound);
         }
 
+        if (await LinkedTransfers.FundOfAsync(db, original.Id, ct) is Guid restFund && !fundContext.CanAccess(restFund))
+        {
+            return Result.Failure(TransactionErrors.ReverseNeedsGeneralFund);
+        }
+
         if (original.Type == TransactionType.Reversal)
         {
             return Result.Failure(TransactionErrors.CannotReverseReversal);
@@ -39,6 +46,11 @@ internal static class ReversalRules
         if (original.Status != TransactionStatus.Approved)
         {
             return Result.Failure(TransactionErrors.InvalidTransition);
+        }
+
+        if (original.PartOfTransactionId is not null)
+        {
+            return Result.Failure(TransactionErrors.FundTransferLinked);
         }
 
         bool liveReversal = original.ReversedByTransactionId is not null
