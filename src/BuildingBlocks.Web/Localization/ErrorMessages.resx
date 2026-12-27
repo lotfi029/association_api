@@ -530,10 +530,31 @@
     <value>يوجد صندوق آخر بنفس الكود.</value>
   </data>
   <data name="Finance.SystemFund" xml:space="preserve">
-    <value>لا يمكن إيقاف صندوق أساسي من صناديق النظام.</value>
+    <value>صندوق الخير العام لا يُوقف أبدًا.</value>
   </data>
   <data name="Finance.FundNotEmpty" xml:space="preserve">
-    <value>لا يمكن إيقاف الصندوق إلا ورصيده صفر وليس عليه مستند ينتظر الترحيل.</value>
+    <value>لا يمكن إيقاف الصندوق إلا ورصيده صفر.</value>
+  </data>
+  <data name="Finance.FundHasWaiting" xml:space="preserve">
+    <value>على هذا الصندوق مستندات تنتظر الترحيل، وعددها {0}. تبقى مسودات ولا تُرحَّل حتى يعمل الصندوق من جديد. أكّد الإيقاف، أو انقلها إلى صندوق آخر أولًا.</value>
+  </data>
+  <data name="Finance.FundFixedLoan" xml:space="preserve">
+    <value>مستند القرض الحسن يبقى في صندوق القرض الحسن.</value>
+  </data>
+  <data name="Finance.FundFixedSponsorship" xml:space="preserve">
+    <value>مستند الكفالة يبقى في صندوق الكفالة نفسها.</value>
+  </data>
+  <data name="Finance.FundFixedSettlement" xml:space="preserve">
+    <value>مستند التسوية يبقى في صندوق المستحق الذي يسدده.</value>
+  </data>
+  <data name="Finance.FundFixedTransfer" xml:space="preserve">
+    <value>صندوقا التحويل يتبعان حسابيه: غيّر الحساب نفسه.</value>
+  </data>
+  <data name="Finance.FundFixedCorrection" xml:space="preserve">
+    <value>العكس وفرق الجرد يبقيان في صندوقهما.</value>
+  </data>
+  <data name="Finance.FundUnchanged" xml:space="preserve">
+    <value>المستند موجود في هذا الصندوق بالفعل.</value>
   </data>
   <data name="Finance.FundInactive" xml:space="preserve">
     <value>الصندوق غير نشط.</value>

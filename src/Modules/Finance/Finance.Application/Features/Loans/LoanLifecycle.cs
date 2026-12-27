@@ -89,10 +89,11 @@ internal sealed class RequestLoanPayoutValidator : AbstractValidator<RequestLoan
 /// <summary>Shared registration checks: the loan fund, the active product and project, the execution date.</summary>
 internal static class LoanRules
 {
-    /// <summary>D-R2-8: the one active loan fund (409 <c>Loan.FundMissing</c> if none).</summary>
-    public static async Task<Result<Guid>> LoanFundAsync(FinanceDbContext db, CancellationToken ct)
+    /// <summary>D-R2-8: the one active loan fund (409 <c>Loan.FundMissing</c> if none). <paramref name="stoppedToo"/>: a report reads a
+    /// stopped one as well.</summary>
+    public static async Task<Result<Guid>> LoanFundAsync(FinanceDbContext db, CancellationToken ct, bool stoppedToo = false)
     {
-        Guid? fund = await db.Funds.Where(f => f.Kind == FundKind.Loan && f.IsActive).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(ct);
+        Guid? fund = await db.Funds.Where(f => f.Kind == FundKind.Loan && (f.IsActive || stoppedToo)).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(ct);
         return fund is Guid id ? Result.Success(id) : Result.Failure<Guid>(LoanErrors.FundMissing);
     }
 

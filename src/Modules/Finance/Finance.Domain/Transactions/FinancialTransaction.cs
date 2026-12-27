@@ -387,6 +387,45 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         return Result.Success();
     }
 
+    /// <summary>Why this document keeps the fund it has, or null: a loan's, a sponsorship's and a settlement's fund is their
+    /// record's, a transfer's follows its two accounts, a correction's is the fund it corrects.</summary>
+    public Error? KeepsFundBecause => this switch
+    {
+        { LoanId: not null } => TransactionErrors.FundFixedLoan,
+        { IsSponsorshipDocument: true } => TransactionErrors.FundFixedSponsorship,
+        { SettlesEntryId: not null } => TransactionErrors.FundFixedSettlement,
+        { Type: TransactionType.Transfer } => TransactionErrors.FundFixedTransfer,
+        { Type: not (TransactionType.Income or TransactionType.Expense) } => TransactionErrors.FundFixedCorrection,
+        _ => null,
+    };
+
+    /// <summary>Moves a Draft to another fund: its account is the old fund's, so it is chosen again; the category goes too when it
+    /// does not fit the new fund (<paramref name="keepCategory"/>, the caller's check). What the old fund's stop flagged is over.</summary>
+    public Result ChangeFund(Guid fundId, FundKind fundKind, bool keepCategory)
+    {
+        if (Status != TransactionStatus.Draft)
+        {
+            return TransactionErrors.NotEditable;
+        }
+
+        if (KeepsFundBecause is Error kept)
+        {
+            return kept;
+        }
+
+        if (FundId == fundId)
+        {
+            return TransactionErrors.FundUnchanged;
+        }
+
+        FundId = fundId;
+        FundKind = fundKind;
+        AccountId = null;
+        CategoryId = keepCategory ? CategoryId : null;
+        DropReviewReason(FundInactiveReason);
+        return Result.Success();
+    }
+
     /// <summary>KOC: the kitchen changed its cost while the expense is still a Draft - amount and texts follow it.</summary>
     public Result UpdateKitchenCostDraft(decimal amount, string payeeText, string reference, string? notes)
     {
@@ -811,15 +850,31 @@ internal sealed class FinancialTransaction : Entity, IAuditable
                 return Result.Success();
             }
 
-            const string separator = "؛ ";
-            int room = MaxNeedsReviewReasonLength - separator.Length - reason.Length;
-            NeedsReviewReason = room > 0 ? existing[..Math.Min(existing.Length, room)] + separator + reason : reason[..Math.Min(reason.Length, MaxNeedsReviewReasonLength)];
+            int room = MaxNeedsReviewReasonLength - ReasonSeparator.Length - reason.Length;
+            NeedsReviewReason = room > 0 ? existing[..Math.Min(existing.Length, room)] + ReasonSeparator + reason : reason[..Math.Min(reason.Length, MaxNeedsReviewReasonLength)];
             return Result.Success();
         }
 
         NeedsReviewReason = reason[..Math.Min(reason.Length, MaxNeedsReviewReasonLength)];
 
         return Result.Success();
+    }
+
+    /// <summary>The reason a system Draft carries when it was made on a stopped fund.</summary>
+    public const string FundInactiveReason = "الصندوق غير نشط";
+
+    private const string ReasonSeparator = "؛ ";
+
+    private void DropReviewReason(string reason)
+    {
+        if (NeedsReviewReason?.Split(ReasonSeparator) is not { } reasons || !reasons.Contains(reason))
+        {
+            return;
+        }
+
+        string rest = string.Join(ReasonSeparator, reasons.Where(r => r != reason));
+        NeedsReviewReason = rest.Length > 0 ? rest : null;
+        NeedsReview = rest.Length > 0;
     }
 
     public void ClearNeedsReview()

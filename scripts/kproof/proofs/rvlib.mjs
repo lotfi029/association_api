@@ -55,6 +55,7 @@ const EMPLOYEE_NAME_AR = {
   sum1scoped: 'مدير ملخص صندوق واحد', sum1reader: 'قارئ التقارير بلا قروض', sum1none: 'بلا صلاحيات الملخص',
   fck1scoped: 'مدير صندوق آخر', fck1kitchen: 'مستلم مشتريات المطبخ', fck1sponsor: 'مسؤول كفالات الصندوق', fck1clerk: 'كاتب صرف بلا ترحيل',
   rvp1half: 'عاكس بلا صلاحية ترحيل',
+  cfd1none: 'بلا صلاحية نقل المستندات',
 };
 
 /** A fresh employee; `departmentId` defaults to any active department. Returns { id, userName, email }. */

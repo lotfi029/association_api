@@ -1,3 +1,4 @@
+using System.Globalization;
 using SharedKernel;
 
 namespace Finance.Domain.Errors;
@@ -11,11 +12,20 @@ internal static class FinanceErrors
 
     public static readonly Error FundCodeTaken = Error.Conflict("Finance.FundCodeTaken", "Another fund already uses this code.");
 
-    /// <summary>D-FIN-7: the General and Kitchen funds are never deactivated.</summary>
-    public static readonly Error SystemFund = Error.Conflict("Finance.SystemFund", "A system fund cannot be deactivated.");
+    /// <summary>The general fund is never stopped; every other fund may be, the kitchen's and the loans' too.</summary>
+    public static readonly Error SystemFund = Error.Conflict("Finance.SystemFund", "The general fund is never stopped.");
 
     public static readonly Error FundNotEmpty = Error.Conflict(
-        "Finance.FundNotEmpty", "A fund stops only when its balance is zero and no document waits to post on it.");
+        "Finance.FundNotEmpty", "A fund stops only when its balance is zero.");
+
+    /// <summary>Documents wait to post on the fund: it stops only once the caller confirms. {0} and the <c>waiting</c> extension: how many.</summary>
+    public static Error FundHasWaiting(int waiting) =>
+        Error.Conflict("Finance.FundHasWaiting", "Documents wait to post on this fund ({0}). They stay drafts until it runs again. Confirm to stop it.")
+        with
+        {
+            Args = [waiting.ToString(CultureInfo.InvariantCulture)],
+            Extensions = new Dictionary<string, object?> { ["waiting"] = waiting },
+        };
 
     public static readonly Error FundInactive = Error.Conflict("Finance.FundInactive", "The fund is inactive.");
 

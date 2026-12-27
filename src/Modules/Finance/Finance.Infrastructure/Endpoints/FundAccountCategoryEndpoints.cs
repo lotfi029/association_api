@@ -49,8 +49,8 @@ internal sealed class FundAccountCategoryEndpoints : IEndpoint
             (await handler.HandleAsync(new UpdateFundCommand(id, request.NameAr, request.Notes), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Funds.Manage);
 
-        funds.MapPost("/{id:guid}/status", async (Guid id, StatusRequest request, ICommandHandler<SetFundActiveCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new SetFundActiveCommand(id, request.IsActive), ct)).Match(Results.NoContent, r => r.ToProblem()))
+        funds.MapPost("/{id:guid}/status", async (Guid id, FundStatusRequest request, ICommandHandler<SetFundActiveCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new SetFundActiveCommand(id, request.IsActive, request.ConfirmWaiting ?? false), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Funds.Manage);
 
         funds.MapGet("/{id:guid}/access", async (Guid id, IQueryHandler<GetFundAccessQuery, IReadOnlyList<FundAccessItem>> handler, CancellationToken ct) =>
@@ -113,6 +113,8 @@ internal sealed class FundAccountCategoryEndpoints : IEndpoint
     private sealed record FundRequest(string NameAr, string? Notes);
 
     private sealed record StatusRequest(bool IsActive);
+
+    private sealed record FundStatusRequest(bool IsActive, bool? ConfirmWaiting = null);
 
     private sealed record FundAccessRequest(IReadOnlyList<Guid>? EmployeeIds);
 

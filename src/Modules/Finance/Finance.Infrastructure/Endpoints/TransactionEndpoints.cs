@@ -100,6 +100,12 @@ internal sealed class TransactionEndpoints : IEndpoint
             (await handler.HandleAsync(new SubmitTransactionCommand(id), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.Submit);
 
+        // One document, several, or all that wait on a fund. The handler decides per document who may move it.
+        finance.MapPost("/transactions/change-fund", async (
+            ChangeTransactionsFundCommand command, ICommandHandler<ChangeTransactionsFundCommand, ChangeFundResult> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(command, ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequireAnyPermission(FinancePermissions.Transactions.Create, FinancePermissions.Funds.Manage);
+
         ApprovalGone.Map(finance, "/transactions/{id:guid}/approve", "POST /api/finance/transactions/{id}/submit");
         ApprovalGone.Map(finance, "/transactions/{id:guid}/reject", "POST /api/finance/transactions/{id}/cancel");
 

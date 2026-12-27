@@ -518,10 +518,31 @@
     <value>Another fund already uses this code.</value>
   </data>
   <data name="Finance.SystemFund" xml:space="preserve">
-    <value>A system fund cannot be deactivated.</value>
+    <value>The general fund is never stopped.</value>
   </data>
   <data name="Finance.FundNotEmpty" xml:space="preserve">
-    <value>A fund stops only when its balance is zero and no document waits to post on it.</value>
+    <value>A fund stops only when its balance is zero.</value>
+  </data>
+  <data name="Finance.FundHasWaiting" xml:space="preserve">
+    <value>Documents wait to post on this fund ({0}). They stay drafts until it runs again. Confirm to stop it, or move them to another fund first.</value>
+  </data>
+  <data name="Finance.FundFixedLoan" xml:space="preserve">
+    <value>A loan's document stays on the loan fund.</value>
+  </data>
+  <data name="Finance.FundFixedSponsorship" xml:space="preserve">
+    <value>A sponsorship's document stays on the sponsorship's fund.</value>
+  </data>
+  <data name="Finance.FundFixedSettlement" xml:space="preserve">
+    <value>A settlement stays on the fund of the open amount it settles.</value>
+  </data>
+  <data name="Finance.FundFixedTransfer" xml:space="preserve">
+    <value>A transfer's funds follow its two accounts: change the account itself.</value>
+  </data>
+  <data name="Finance.FundFixedCorrection" xml:space="preserve">
+    <value>A reversal or a count difference stays on its own fund.</value>
+  </data>
+  <data name="Finance.FundUnchanged" xml:space="preserve">
+    <value>The document is already on this fund.</value>
   </data>
   <data name="Finance.FundInactive" xml:space="preserve">
     <value>The fund is inactive.</value>

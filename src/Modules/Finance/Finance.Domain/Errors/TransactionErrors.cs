@@ -68,6 +68,19 @@ internal static class TransactionErrors
     public static readonly Error NotCreator = Error.Forbidden(
         "Finance.NotCreator", "Only the creator (or an approver) can change or cancel this transaction.");
 
+    // ---------------- changing the fund of a waiting document ----------------
+    public static readonly Error FundFixedLoan = Error.Conflict("Finance.FundFixedLoan", "A loan's document stays on the loan fund.");
+
+    public static readonly Error FundFixedSponsorship = Error.Conflict("Finance.FundFixedSponsorship", "A sponsorship's document stays on the sponsorship's fund.");
+
+    public static readonly Error FundFixedSettlement = Error.Conflict("Finance.FundFixedSettlement", "A settlement stays on the fund of the open amount it settles.");
+
+    public static readonly Error FundFixedTransfer = Error.Conflict("Finance.FundFixedTransfer", "A transfer's funds follow its two accounts.");
+
+    public static readonly Error FundFixedCorrection = Error.Conflict("Finance.FundFixedCorrection", "A reversal or a count difference stays on its own fund.");
+
+    public static readonly Error FundUnchanged = Error.Conflict("Finance.FundUnchanged", "The document is already on this fund.");
+
     public static readonly Error AccountRequired = Error.Conflict("Finance.AccountRequired", "Choose the account first.");
 
     public static readonly Error CategoryRequired = Error.Conflict("Finance.CategoryRequired", "Choose the category before submitting.");

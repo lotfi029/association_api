@@ -110,3 +110,15 @@ public sealed record RemoveTransactionAttachmentCommand(Guid Id) : ICommand;
 public sealed record TransactionAttachmentFile(string FileName, string ContentType, string FullPath);
 
 public sealed record GetTransactionAttachmentQuery(Guid Id) : IQuery<TransactionAttachmentFile>;
+
+/// <summary>
+/// Moves waiting documents to a running fund: the ones of <see cref="TransactionIds"/>, or everything that waits on
+/// <see cref="FromFundId"/> (one of the two). Their account is chosen again on the new fund. A document that must keep its fund is
+/// left as it is and answered with the reason; the rest are moved.
+/// </summary>
+public sealed record ChangeTransactionsFundCommand(Guid FundId, IReadOnlyList<Guid>? TransactionIds, Guid? FromFundId) : ICommand<ChangeFundResult>;
+
+public sealed record ChangeFundResult(int Moved, IReadOnlyList<ChangeFundSkip> Skipped);
+
+/// <summary><see cref="Number"/>: null when the caller has no such document in scope.</summary>
+public sealed record ChangeFundSkip(Guid Id, string? Number, string Code, string Detail);
