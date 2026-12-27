@@ -18,21 +18,22 @@ internal sealed class FinancialTransactionConfiguration : IEntityTypeConfigurati
     {
         builder.ToTable("FinancialTransactions", t =>
         {
-            // D-FIN-6: > 0 and ≤ 100,000,000; a system Draft may sit at 0 («بلا سعر», D-FIN-20) until an amount is set
-            // (or it is cancelled) - submit refuses 0.
+            // D-FIN-6: > 0 and ≤ 100,000,000; a Draft may sit at 0 («بلا سعر», D-FIN-20, or «حفظ كمسودة» before the amount is
+            // known) until an amount is set (or it is cancelled) - submit refuses 0.
             t.HasCheckConstraint(
                 "CK_FinancialTransactions_Amount",
-                "\"Amount\" <= 100000000 AND (\"Amount\" > 0 OR (\"Amount\" = 0 AND \"IsSystemGenerated\" AND \"Status\" IN (1, 5)))");
+                "\"Amount\" <= 100000000 AND (\"Amount\" > 0 OR (\"Amount\" = 0 AND \"Type\" IN (1, 2, 3) AND \"Status\" IN (1, 5)))");
 
-            // Plan §1: the shape per Type. Income/expense: account + category, both optional only on a system Draft
-            // (or once it is Cancelled). Transfer: two different accounts, a destination fund, no category.
+            // Plan §1: the shape per Type. Income/expense: account + category, both optional on a Draft (or once it is
+            // Cancelled). Transfer: two different accounts and a destination fund, optional in the same way; no category.
             // Adjustment: account + category + sign. Reversal: the original it reverses.
             t.HasCheckConstraint(
                 "CK_FinancialTransactions_Shape",
                 "(\"Type\" IN (1, 2) AND \"FromAccountId\" IS NULL AND \"ToAccountId\" IS NULL AND "
-                + "((\"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL) OR (\"IsSystemGenerated\" AND \"Status\" IN (1, 5)))) "
-                + "OR (\"Type\" = 3 AND \"FromAccountId\" IS NOT NULL AND \"ToAccountId\" IS NOT NULL AND \"FromAccountId\" <> \"ToAccountId\" "
-                + "AND \"ToFundId\" IS NOT NULL AND \"AccountId\" IS NULL AND \"CategoryId\" IS NULL) "
+                + "((\"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL) OR \"Status\" IN (1, 5))) "
+                + "OR (\"Type\" = 3 AND ((\"FromAccountId\" IS NOT NULL AND \"ToAccountId\" IS NOT NULL AND \"ToFundId\" IS NOT NULL) OR \"Status\" IN (1, 5)) "
+                + "AND (\"FromAccountId\" IS NULL OR \"ToAccountId\" IS NULL OR \"FromAccountId\" <> \"ToAccountId\") "
+                + "AND (\"ToAccountId\" IS NULL) = (\"ToFundId\" IS NULL) AND \"AccountId\" IS NULL AND \"CategoryId\" IS NULL) "
                 + "OR (\"Type\" = 4 AND \"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL AND \"AdjustmentSign\" IN (-1, 1)) "
                 + "OR (\"Type\" = 5 AND \"ReversesTransactionId\" IS NOT NULL)");
 

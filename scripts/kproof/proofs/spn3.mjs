@@ -130,6 +130,7 @@ export default async function spn3(f) {
     eq(rowOf(list, bPool).funding, 'Pool', 'the pool need is paid from the fund');
     eq(rowOf(list, bHeld).funding, 'Held', 'the fund has 50 left, so 100 is held');
     eq(Number(list.heldTotal), 100, 'held total'); eq(Number(list.cashTotal), 1250, 'cash total (held rows left out)');
+    eq(`${list.total} ${Number(list.dueTotal)}`, '6 1350', 'total counts the rows; dueTotal is their money');
     eq((await due(`sponsorshipId=${b}`)).rows.length, 3, 'filtered to one sponsorship');
   });
 

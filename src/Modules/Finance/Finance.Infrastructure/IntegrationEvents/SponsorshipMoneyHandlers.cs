@@ -53,7 +53,7 @@ internal static class SponsorshipMoney
 
         if (!fund.IsActive)
         {
-            reasons.Add("الصندوق غير نشط");
+            reasons.Add(FinancialTransaction.FundInactiveReason);
         }
 
         string code = type == TransactionType.Income ? TransactionCategory.SystemCodes.Sponsorships : TransactionCategory.SystemCodes.SponsorshipPayouts;

@@ -288,7 +288,7 @@ export default async function fdp1(f) {
     await expectError('GET', `/api/finance/funds/${ctx.A}/documents`, cook, undefined, 403);
   });
 
-  await s.proof(9, 'Stopping: never a system fund; another only at zero with nothing waiting, whatever its accounts; then nothing posts on it', async () => {
+  await s.proof(9, 'Stopping: never the general fund; another only at zero, whatever its accounts, and with documents waiting only once confirmed; then nothing posts on it', async () => {
     await expectError(...status(FUND.general(), false), 409, 'Finance.SystemFund');
     await expectError(...status(ctx.A, false), 409, 'Finance.FundNotEmpty');
 
@@ -302,7 +302,7 @@ export default async function fdp1(f) {
 
     for (const [what, draft] of [['an income', await take(cashC, 5)], ['a transfer inside', await transfer(cashC, emptyC, 5)], ['a transfer from B', await transfer(ctx.cashB, cashC, 5)]]) {
       eq((await one(C)).waitingCount >= 1, true, `${what} waits`);
-      await expectError(...status(C, false), 409, 'Finance.FundNotEmpty');
+      await expectError(...status(C, false), 409, 'Finance.FundHasWaiting'); // confirmed in cfd1
       await cancel(draft);
     }
     eq((await one(C)).waitingCount, 0, 'nothing waits');

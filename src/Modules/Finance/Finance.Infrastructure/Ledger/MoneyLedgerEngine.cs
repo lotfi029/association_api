@@ -69,6 +69,16 @@ internal static class MoneyLedgerEngine
             .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM fin.\"FinancialAccounts\" WHERE \"Id\" = {accountId} FOR UPDATE")
             .ToListAsync(ct);
 
+    /// <summary>For <c>SetMainAccount</c>, which holds the fund's main-box key: the box to mark and the one marked now, in the order
+    /// and with the lock a posting takes.</summary>
+    public static Task LockMainBoxAsync(FinanceDbContext db, Guid fundId, Guid accountId, CancellationToken ct) =>
+        db.Database
+            .SqlQuery<Guid>($"""
+                SELECT "Id" AS "Value" FROM fin."FinancialAccounts"
+                WHERE "Id" = {accountId} OR ("FundId" = {fundId} AND "IsMain") ORDER BY "Id" FOR NO KEY UPDATE
+                """)
+            .ToListAsync(ct);
+
 #pragma warning disable AMS0002 // engine primitive - every caller already fund-scope-checked the accounts it posts to; see the class comment
     public static async Task<Result> PostAsync(
         FinanceDbContext db, IReadOnlyList<Posting> postings, Guid postedBy, DateTime nowUtc, CancellationToken ct)

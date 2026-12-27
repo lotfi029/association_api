@@ -167,7 +167,8 @@ internal sealed class UpdateAccountHandler(
 
 /// <summary>
 /// Finance.Accounts.Manage (plan route <c>POST /accounts/{id}/status</c>). Deactivating needs a zero balance and no open
-/// document or reconciliation on the account (409 <c>Finance.AccountNotEmpty</c>, plan §2); activating needs an active fund.
+/// document or reconciliation on the account (409 <c>Finance.AccountNotEmpty</c>, plan §2); activating needs an active fund. A stopped box
+/// is no longer the main one; the fund's only active box becomes it.
 /// </summary>
 internal sealed class SetAccountActiveHandler(FinanceDbContext db, IFundContext fundContext, IAccountDirectory accounts) : ICommandHandler<SetAccountActiveCommand>
 {
@@ -186,8 +187,13 @@ internal sealed class SetAccountActiveHandler(FinanceDbContext db, IFundContext 
                 return Result.Failure(FinanceErrors.FundInactive);
             }
 
+            await MainBox.LockAsync(db, account.FundId, ct);
             account.Activate();
-
+            Result main = await MainBox.MarkIfOnlyAsync(db, fundContext, account, ct);
+            if (main.IsFailure)
+            {
+                return main;
+            }
         }
         else
         {

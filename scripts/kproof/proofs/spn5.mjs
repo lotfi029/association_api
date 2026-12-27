@@ -81,6 +81,8 @@ export default async function spn5(f) {
     const r = await api('GET', `/api/spn/reports/sponsorships/${a}?${range}`, admin);
     eq(Number(r.required), 900, 'required'); eq(Number(r.collected), 300, 'collected'); eq(Number(r.spentCash), 300, 'spent');
     eq(Number(r.deficit), 600, 'deficit');
+    // Collected 300 and spent 300 leave nothing; the fund itself still holds the 300, because the expense waits as a Draft.
+    eq(`${Number(r.fundBalance)} ${Number(r.realBalance)}`, '0 300', 'left of the collected, and the fund\'s own balance');
     const nRow = r.needs.find((n) => n.needId === needId) ?? fail('no need row');
     eq(Number(nRow.due), 900, 'need due'); eq(Number(nRow.spentCash), 300, 'need spent');
     const m = r.members[0];
@@ -127,6 +129,8 @@ export default async function spn5(f) {
     eq(csv.body.subarray(0, 3).toString('hex'), 'efbbbf', 'csv BOM');
     ok(csv.body.toString('utf8').includes(number), 'csv names the sponsorship');
     ok(/attachment/.test(csv.disposition ?? ''), 'attachment');
+    const text = csv.body.toString('utf8');
+    ok(text.includes('رصيد الصندوق') && text.includes('المتبقي من المحصّل'), 'csv: the fund\'s balance and what is left of the collected');
     const pdf = await file(`/api/spn/reports/overall?${range}&fundId=${fund}&format=pdf`);
     eq(pdf.status, 200, 'pdf 200'); eq(pdf.body.subarray(0, 4).toString(), '%PDF', 'pdf magic');
     const docx = await file(`/api/spn/reports/families/${famId}?${range}&format=docx`);

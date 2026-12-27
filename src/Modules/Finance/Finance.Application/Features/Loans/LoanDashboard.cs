@@ -156,7 +156,7 @@ internal sealed class GetLoanFundSummaryHandler(FinanceDbContext db, IFundContex
 {
     public async Task<Result<LoanFundSummary>> HandleAsync(GetLoanFundSummaryQuery query, CancellationToken ct = default)
     {
-        Result<Guid> fund = await LoanRules.LoanFundAsync(db, ct);
+        Result<Guid> fund = await LoanRules.LoanFundAsync(db, ct, stoppedToo: true);
         if (fund.IsFailure)
         {
             return Result.Failure<LoanFundSummary>(fund.Error);

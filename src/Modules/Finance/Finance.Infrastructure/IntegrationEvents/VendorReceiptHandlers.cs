@@ -56,7 +56,7 @@ internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db, IPurcha
         List<string> reasons = [];
         if (!fund.IsActive)
         {
-            reasons.Add("الصندوق غير نشط");
+            reasons.Add(FinancialTransaction.FundInactiveReason);
         }
 
         bool forKitchen = @event.KitchenId is not null || await purchaseOrders.IsForKitchenAsync(@event.PurchaseOrderId, @event.WarehouseId, ct);

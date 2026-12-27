@@ -38,7 +38,8 @@ public sealed record CreateFundCommand(string Code, string NameAr, string? Notes
 
 public sealed record UpdateFundCommand(Guid Id, string NameAr, string? Notes) : ICommand;
 
-public sealed record SetFundActiveCommand(Guid Id, bool IsActive) : ICommand;
+/// <summary><see cref="ConfirmWaiting"/>: the caller was told that documents wait on the fund and stops it all the same.</summary>
+public sealed record SetFundActiveCommand(Guid Id, bool IsActive, bool ConfirmWaiting = false) : ICommand;
 
 public sealed record GetFundAccessQuery(Guid FundId) : IQuery<IReadOnlyList<FundAccessItem>>;
 

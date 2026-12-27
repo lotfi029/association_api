@@ -11,7 +11,7 @@ using SharedKernel;
 namespace Finance.Application.Features.Transactions;
 
 /// <summary>What a settling document takes from the entry it settles: the forced category and the party.</summary>
-internal sealed record SettlementTarget(Guid EntryId, Guid CategoryId, Guid? PartySupplierId, string? PartyText);
+internal sealed record SettlementTarget(Guid EntryId, Guid FundId, Guid CategoryId, Guid? PartySupplierId, string? PartyText);
 
 /// <summary>
 /// Rev. 2 §3.4 "Settlement": an Expense with <c>SettlesEntryId</c> pays what we owe, an Income collects what is owed to us.
@@ -22,6 +22,31 @@ internal sealed record SettlementTarget(Guid EntryId, Guid CategoryId, Guid? Par
 /// </summary>
 internal static class SettlementRules
 {
+    /// <summary>The entry a new Draft settles, or null when it settles none. With no account yet the document waits on the entry's fund.</summary>
+    public static async Task<Result<SettlementTarget?>> ForDraftAsync(
+        FinanceDbContext db, IFundContext fundContext, TransactionType type, Guid? entryId, Guid? accountId, decimal amount, CancellationToken ct)
+    {
+        if (entryId is not Guid id)
+        {
+            return Result.Success<SettlementTarget?>(null);
+        }
+
+        Guid? accountFund = null;
+        if (accountId is Guid given)
+        {
+            Result<ResolvedAccount> account = await TransactionRules.ResolveAccountAsync(db, fundContext, given, ct);
+            if (account.IsFailure)
+            {
+                return Result.Failure<SettlementTarget?>(account.Error);
+            }
+
+            accountFund = account.Value!.FundId;
+        }
+
+        Result<SettlementTarget> target = await CheckAsync(db, fundContext, type, id, accountFund, amount, null, ct);
+        return target.IsFailure ? Result.Failure<SettlementTarget?>(target.Error) : Result.Success<SettlementTarget?>(target.Value);
+    }
+
     public static async Task<Result<SettlementTarget>> CheckAsync(
         FinanceDbContext db, IFundContext fundContext, TransactionType type, Guid entryId, Guid? accountFundId, decimal amount, Guid? excludeDocId, CancellationToken ct)
     {
@@ -48,6 +73,6 @@ internal static class SettlementRules
 
         string code = type == TransactionType.Expense ? TransactionCategory.SystemCodes.SettlePay : TransactionCategory.SystemCodes.SettleCollect;
         Guid categoryId = await db.TransactionCategories.Where(c => c.Code == code).Select(c => c.Id).FirstAsync(ct);
-        return Result.Success(new SettlementTarget(entry.Id, categoryId, entry.PartySupplierId, entry.PartyText));
+        return Result.Success(new SettlementTarget(entry.Id, entry.FundId, categoryId, entry.PartySupplierId, entry.PartyText));
     }
 }

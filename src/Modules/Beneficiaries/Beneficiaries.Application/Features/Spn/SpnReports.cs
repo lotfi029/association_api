@@ -163,7 +163,7 @@ internal sealed class GetSpnDashboardHandler(
 // ---------- one sponsorship ----------
 
 internal sealed class GetSpnSponsorshipReportHandler(
-    BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, ICurrentUser currentUser,
+    BeneficiariesDbContext db, IFundDirectory funds, IFundCheckReader fundChecks, ISupplierDirectory suppliers, ICurrentUser currentUser,
     TimeProvider timeProvider) : IQueryHandler<GetSpnSponsorshipReportQuery, SpnSponsorshipReport>
 {
     public async Task<Result<SpnSponsorshipReport>> HandleAsync(GetSpnSponsorshipReportQuery query, CancellationToken ct)
@@ -217,7 +217,7 @@ internal sealed class GetSpnSponsorshipReportHandler(
             spent.Where(x => x.Kind == OrderKind.Cash).Sum(x => x.Line.Amount), spent.Where(x => x.Kind == OrderKind.Goods).Sum(x => x.Line.Amount),
             received - fundSpent, Math.Max(0, required - collected),
             [.. money.Select(m => new SpnReportMember(m.MemberId, m.SupplierNameAr, m.Share, m.Status, m.Required, m.Paid, m.Late, m.Advance, m.Paid - m.Required))],
-            needRows);
+            needRows, await SpnFundMoneyReads.RealBalanceAsync(fundChecks, s.FundId, ct));
     }
 }
 

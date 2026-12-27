@@ -129,7 +129,7 @@ export default async function fin3(f) {
     await expectError('POST', '/api/finance/incomes', acc, incomeBody(a, 'SPONSOR'), 409, 'Finance.CategoryReserved');
     await expectError('POST', '/api/finance/incomes', acc, incomeBody(a, 'DONATIONS', { paymentMethod: 'Cheque' }), 409, 'Finance.PaymentMethodMismatch');
     await expectError('POST', '/api/finance/incomes', acc, incomeBody(a, 'DONATIONS', { kitchenId: f.ids.kitchen }), 400, 'Finance.KitchenOnlyOnKitchenFund');
-    await expectError('POST', '/api/finance/incomes', acc, { ...incomeBody(a, 'DONATIONS'), amount: 0 }, 400);
+    await expectError('POST', '/api/finance/incomes', acc, { ...incomeBody(a, 'DONATIONS'), amount: -1 }, 400); // 0 is a Draft that waits for its amount (dft1)
   });
 
   await s.proof(7, 'Permissions and scope: the Cook 403; the kitchen-only accountant 404 on a General expense; a non-creator 403 NotCreator', async () => {

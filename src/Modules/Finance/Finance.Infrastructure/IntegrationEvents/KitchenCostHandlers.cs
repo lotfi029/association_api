@@ -40,7 +40,7 @@ internal sealed class KitchenOtherCostRecordedHandler(FinanceDbContext db) : IIn
         List<string> reasons = [];
         if (!fund.IsActive)
         {
-            reasons.Add("الصندوق غير نشط");
+            reasons.Add(FinancialTransaction.FundInactiveReason);
         }
 
         TransactionCategory? category = await db.TransactionCategories

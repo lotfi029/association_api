@@ -251,8 +251,9 @@ internal sealed class UpdateLineOtherCostHandler(
 
         if (state == OtherCostRules.PaymentState.Draft)
         {
+            // No fund: the line's did not change here, and Finance may have moved the Draft to another one.
             db.Outbox().Enqueue(new KitchenOtherCostChanged(
-                Guid.CreateVersion7(), time.GetUtcNow(), cost.Id, cost.ExpenseId, line.Number, cost.NameAr, cost.Total, cost.Note, line.FundId));
+                Guid.CreateVersion7(), time.GetUtcNow(), cost.Id, cost.ExpenseId, line.Number, cost.NameAr, cost.Total, cost.Note, FundId: null));
         }
         else
         {

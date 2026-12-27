@@ -6,7 +6,7 @@ namespace Finance.Domain.Funds;
 
 /// <summary>
 /// Plan §1, table 1 - «الصناديق». D-FIN-7: two system funds (General «صندوق الخير العام», Kitchen «صندوق المطبخ»),
-/// seeded by <c>FinanceSeeder</c>, <see cref="IsSystem"/> and never deactivated; every other fund is created with
+/// seeded by <c>FinanceSeeder</c> and <see cref="IsSystem"/>; the general one never stops (<see cref="NeverStops"/>); every other fund is created with
 /// <see cref="FundKind.Other"/> (e.g. a zakat fund). D-FIN-9: a fund's balance is the sum of its accounts' balances -
 /// there is no balance column here.
 /// </summary>
@@ -110,10 +110,13 @@ internal sealed class Fund : Entity, IAuditable
         return Result.Success();
     }
 
-    /// <summary>The caller refuses a system fund first (409 <c>Finance.SystemFund</c>); this only guards the contract.</summary>
+    /// <summary>«صندوق الخير العام»: the one fund that never stops - a Draft with no account waits on it.</summary>
+    public bool NeverStops => Kind == FundKind.General;
+
+    /// <summary>The caller refuses the general fund first (409 <c>Finance.SystemFund</c>); this only guards the contract.</summary>
     public Result Deactivate()
     {
-        if (IsSystem)
+        if (NeverStops)
         {
             return FinanceErrors.SystemFund;
         }

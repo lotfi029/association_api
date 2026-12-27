@@ -63,6 +63,9 @@ internal sealed class FinancialAccount : Entity, IAuditable
 
     public string? Notes { get; private set; }
 
+    /// <summary>«الخزينة الرئيسية»: the cash box collections start on, at most one per fund (a unique index).</summary>
+    public bool IsMain { get; private set; }
+
     public static Result<FinancialAccount> Create(
         string number, string nameAr, AccountType type, Guid fundId, string? bankName, string? bankBranch,
         string? accountNumber, string? iban, Guid? custodianEmployeeId, decimal openingBalance, DateOnly openingDate, string? notes)
@@ -120,6 +123,7 @@ internal sealed class FinancialAccount : Entity, IAuditable
         }
 
         FundId = fundId;
+        IsMain = false;
 
         return Result.Success();
     }
@@ -138,7 +142,25 @@ internal sealed class FinancialAccount : Entity, IAuditable
         return Result.Success();
     }
 
-    public void Deactivate() => SetActive(false);
+    public Result MarkMain()
+    {
+        if (Type != AccountType.Cash || !IsActive)
+        {
+            return FinanceErrors.MainBoxCashOnly;
+        }
+
+        IsMain = true;
+
+        return Result.Success();
+    }
+
+    public void UnmarkMain() => IsMain = false;
+
+    public void Deactivate()
+    {
+        SetActive(false);
+        IsMain = false;
+    }
 
     public void Activate() => SetActive(true);
 }

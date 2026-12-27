@@ -31,11 +31,12 @@ public sealed record GetFundStatementQuery(Guid FundId, DateOnly From, DateOnly 
 
 /// <summary>One ledger row with the balance after it, the same in either order. The newest row's <c>Running</c> = the
 /// statement's closing = Σ ledger ≤ To. <c>OtherFund</c>: the movement's document is outside the caller's funds - the row
-/// keeps its date, kind and amounts, <c>CounterpartyAr</c> says «حركة من صندوق آخر» and the rest is null.</summary>
+/// keeps its date, kind and amounts, <c>CounterpartyAr</c> says «حركة من صندوق آخر» and the rest is null. An opening balance has no document to open, so its row says who entered it (<c>EnteredByNameAr</c>), when
+/// (<c>EnteredAtUtc</c>) and in which fund (<c>FundNameAr</c>); null on every other row.</summary>
 public sealed record AccountStatementRow(
     Guid LedgerEntryId, DateOnly Date, string EntryType, decimal Amount, decimal Running, Guid? TransactionId, string? Number,
     string? TransactionType, string? CategoryNameAr, string? CounterpartyAr, string? Reference,
-    bool OtherFund = false);
+    bool OtherFund = false, string? EnteredByNameAr = null, DateTime? EnteredAtUtc = null, string? FundNameAr = null);
 
 public sealed record AccountStatement(
     Guid AccountId, string Number, string NameAr, string Type, Guid FundId, DateOnly From, DateOnly To, decimal Opening, decimal Closing,

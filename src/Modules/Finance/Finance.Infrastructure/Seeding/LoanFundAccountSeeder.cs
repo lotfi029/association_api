@@ -49,6 +49,7 @@ internal static class LoanFundAccountSeeder
         FinancialAccount account = FinancialAccount.Create(
             number, AccountNameAr, AccountType.Cash, loanFundId, null, null, null, null, null, 0m,
             OrganizationCalendar.Today(timeProvider), SeededNoteAr).ValueOrThrow();
+        account.MarkMain().ThrowIfFailed(); // the only cash box of the fund
         db.FinancialAccounts.Add(account);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
