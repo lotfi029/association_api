@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux cloud container only. Not for local Windows (there, run `dotnet format Ams.Modular.slnx --verify-no-changes`).
+# Works on Linux and on Windows (Git Bash). Part of `node scripts/check.mjs`.
 #
 # R2-FIX-2 (E-4): the format gate on a CRLF copy of the tree. `.editorconfig` asks for CRLF in C#, and a Linux checkout
 # can hold LF files (a clone made before .gitattributes, or files a tool just wrote), so `dotnet format` on the checkout
@@ -17,10 +17,6 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 cd "$REPO_ROOT"
-# BS-A1b: the Arabic-only guard runs with the format gate (CI calls this script).
-bash "$REPO_ROOT/scripts/check-nameen.sh"
-bash "$REPO_ROOT/scripts/check-domain-throws.sh"
-
 git ls-files -z --cached --others --exclude-standard \
   | while IFS= read -r -d '' f; do [ -f "$f" ] && printf '%s\0' "$f"; done \
   | tar --null -T - -cf - | tar -xf - -C "$work"

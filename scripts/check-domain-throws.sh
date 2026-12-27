@@ -2,7 +2,7 @@
 # FC-FIX-2 (Part A): a module's *.Domain project never throws - every failure, argument guards included, is a
 # SharedKernel Result. Fails on `throw`, `Throw*(` guard helpers (ArgumentException.ThrowIfNullOrWhiteSpace, ...) in
 # src/Modules/<Module>/<Module>.Domain/**. The default module list is every module converted so far (FC-FIX-2c
-# Beneficiaries; DR the rest). Run by scripts/format-check.sh, so CI and the local format gate both enforce it.
+# Beneficiaries; DR the rest). Part of scripts/check.mjs, which CI runs too.
 #
 #   DOMAIN_THROWS_BREAK=1  plants one throw in a temporary file under the first listed domain (removed on exit) - the
 #                          guard's positive control.

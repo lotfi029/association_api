@@ -7,7 +7,8 @@
 #   2. every kproof.<role>@local logs in (200); GET /api/permissions/catalog = EXPECTED_CATALOG below (170)
 #   3. role-claim counts; \dt kit.* = 30 tables, inv.* = 31, fin.* = 34 (the EXPECTED_* constants below)
 #   4. scripts/cloud-fresh-check.sh (scratch database bring-up, then dropped)
-#   5. scripts/format-check.sh (the format gate on a CRLF copy of the tree, untracked files included)
+#   5. the nameEn and domain-throws gates, then scripts/format-check.sh (the format gate on a CRLF copy of the tree, untracked
+#      files included)
 set -euo pipefail
 
 # shellcheck source=scripts/cloud-common.sh
@@ -71,6 +72,8 @@ log "=== fresh-database bring-up"
 bash scripts/cloud-fresh-check.sh
 
 log "=== format (R2-FIX-2 E-4: dotnet format --verify-no-changes on a CRLF copy)"
+bash scripts/check-nameen.sh || die "an English-name member is back (Arabic-only data)"
+bash scripts/check-domain-throws.sh || die "a domain project throws"
 bash scripts/format-check.sh || die "format check failed - run 'dotnet format Ams.Modular.slnx' on a CRLF checkout"
 
 log "postgres server_version: $(psql_db "$PG_DB" -tAc 'SHOW server_version') ($(cat "$HOME/.ams-pg-mode" 2>/dev/null || echo unknown))"

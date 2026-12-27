@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # BS-A1b (REMOVE-NAMEEN-PLAN §4, NE-A3): Arabic-only data. Fails when an English-name member - NameEn, FullNameEn,
 # FirstNameEn, LastNameEn or the permission LabelEn - appears in src/** outside Migrations/ (migration history keeps the
-# dropped columns on purpose). Run by scripts/format-check.sh, so CI and the local format gate both enforce it.
+# dropped columns on purpose). Part of scripts/check.mjs, which CI runs too.
 #
 #   NAMEEN_CHECK_BREAK=1  plants one hit in a temporary file under src/ (removed on exit) - the guard's positive control.
 set -euo pipefail
