@@ -33,20 +33,19 @@ internal sealed class GetKitchenReportValidator : AbstractValidator<GetKitchenRe
 }
 
 /// <summary>
-/// Finance.Reports.View - the kitchen report (FR-27) over the Kitchen system fund (404 outside scope). Funding received =
+/// Finance.Reports.View - the kitchen report (FR-27) over the fund that serves the kitchen (404 outside scope). Funding received =
 /// the fund's inter-fund transfers in; expenses by category, kitchen and season (one grouped read of the period's Expense
 /// rows joined to their documents for the season); the automatic drafts still Draft/Pending and the documents needing
-/// review; the fund's balance at To. With no kitchen/season filter, the expense total equals the Kitchen-fund statement's.
+/// review; the fund's balance at To. With no kitchen/season filter, the expense total equals that fund's statement.
 /// </summary>
 internal sealed class GetKitchenReportHandler(
     FinanceDbContext db, IFundContext fundContext) : IQueryHandler<GetKitchenReportQuery, KitchenReport>
 {
     public async Task<Result<KitchenReport>> HandleAsync(GetKitchenReportQuery query, CancellationToken ct = default)
     {
-        // PNK D14: the named fund (a production line's fund), else the system Kitchen fund.
-        Fund? fund = query.FundId is { } fundId
-            ? await db.Funds.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fundId, ct)
-            : await db.Funds.AsNoTracking().FirstOrDefaultAsync(f => f.IsSystem && f.Kind == FundKind.Kitchen, ct);
+        // The named fund, else the one the kitchen's documents land on.
+        Guid fundId = query.FundId ?? await ModuleFund.IdAsync(db, FundModule.Kitchen, ct);
+        Fund? fund = await db.Funds.AsNoTracking().FirstOrDefaultAsync(f => f.Id == fundId, ct);
         if (fund is null || (await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, fund.Id, ct)).IsFailure)
         {
             return Result.Failure<KitchenReport>(FinanceErrors.FundNotFound);

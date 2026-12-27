@@ -3,6 +3,7 @@ using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Persistence;
 using BuildingBlocks.Validation;
+using Finance.Contracts.Funds;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
@@ -308,7 +309,7 @@ internal sealed class GetProductionLineFacetsHandler(KitchenDbContext db, ICurre
 /// <summary>A line with its ingredients' §12.3 balance, its material requests, movements and status history.</summary>
 internal sealed class GetProductionLineHandler(
     KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
-    IWarehouseDirectory warehouses)
+    IWarehouseDirectory warehouses, IFundDirectory funds)
     : IQueryHandler<GetProductionLineQuery, ProductionLineDetail>
 {
     public async Task<Result<ProductionLineDetail>> HandleAsync(GetProductionLineQuery query, CancellationToken ct = default)
@@ -321,7 +322,8 @@ internal sealed class GetProductionLineHandler(
 
         rows = await ProductionReads.NamedAsync(rows, warehouses, ct);
 
-        ProductionLineSummary line = rows[0];
+        FundRef? fund = await funds.GetForPurchasesAsync(forKitchen: true, ct);
+        ProductionLineSummary line = rows[0] with { FundId = fund?.Id, FundNameAr = fund?.NameAr };
         List<ProductionLineIngredient> ingredients = await LineMaterials.IngredientsAsync(db, [query.Id], ct);
         var balances = (await LineMaterials.BalancesAsync(db, [query.Id], ct)).ToDictionary(b => b.ItemId);
         var pending = (await LineMaterials.PendingAsync(db, stock, purchaseOrders, [query.Id], ct)).ToDictionary(p => p.ItemId);

@@ -7,11 +7,12 @@
 //   3  the kitchen: its order and receipt, and a line's other cost, on K; a fund sent by an older page is ignored everywhere
 //   4  no fund serves them: the same documents land on the general fund, and the order says so
 //   5  an old event that still names a fund doesn't decide either
-//   6  the money checks
+//   6  a return whose receipt has no document still gets its Draft, on the serving fund; one line's read names the kitchen's fund for older pages
+//   7  the money checks
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, dayOffset, eq, REPO, sql, sql1, suite, waitFor } from './lib.mjs';
-import { assertBalanced, financeFixture, FUND, serveModule, sqlScript } from './finlib.mjs';
+import { assertBalanced, financeFixture, FUND, moduleFund, serveModule, sqlScript } from './finlib.mjs';
 
 const POS = '/api/inventory/purchase-orders';
 const RECEIPTS = '/api/inventory/purchase-receipts';
@@ -125,7 +126,14 @@ export default async function mfd1(f) {
     eq(fundOfDoc(again), fundOfDoc(doc), 'the fund that serves the store');
   });
 
-  await s.proof(6, 'Money checks', async () => {
+  await s.proof(6, 'A return whose receipt has no document in Finance lands on the fund that serves the store; an older page still reads a fund on a line', async () => {
+    const receipt = await f.receipt(ctx.store, [[ctx.item, 2, 10]]);
+    sql(`update fin."FinancialTransactions" set "SourceReceiptId" = null, "Source" = 6 where "Id" = '${await docOf(receipt, 'the receipt\'s Draft')}'`);
+    eq(fundOfDoc(await giveBack(receipt)), moduleFund('Inventory'), 'the return');
+    eq((await api('GET', `${LINES}/${ctx.line}`, admin)).line.fundId, moduleFund('Kitchen'), 'the line');
+  });
+
+  await s.proof(7, 'Money checks', async () => {
     assertBalanced('end of mfd1');
     eq(sqlScript(readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'fin_party_check.sql'), 'utf8')), '', 'fin_party_check.sql');
   });

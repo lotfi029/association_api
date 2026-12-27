@@ -46,7 +46,7 @@ internal static class VendorReceiptEvents
         }
     }
 
-#pragma warning disable AMS0002 // PO-6S G1: same shape as ConfirmedAsync - the caller passed the return's warehouse guard; the only watched read is its own PO
+#pragma warning disable AMS0002 // PO-6S G1: the caller passed the return's warehouse guard; the only watched read is its own PO
     /// <summary>PO-6S G1: a submitted vendor purchase return. Total = Σ the lines' posted amounts (a line with no amount is unvalued).</summary>
     public static async Task ReturnConfirmedAsync(
         InventoryDbContext db, ISupplierDirectory suppliers, Guid returnId, string returnNumber, DateOnly returnDate, Guid supplierId,

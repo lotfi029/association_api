@@ -78,11 +78,13 @@ export default async function pnk(admin) {
   });
 
   let l1;
-  await s.proof('PNK.3', 'approval needs a fund and a warehouse; then the line draws on its own warehouse - no stock moves (KL-A6)', async () => {
+  await s.proof('PNK.3', 'approval needs a warehouse and no fund; then the line draws on its own warehouse - no stock moves (KL-A6)', async () => {
     l1 = lineId(await newLine(admin, m.lentilSoup.id, 10));
+    const plan = { servings: 10, plannedDate: addDays(1), recipeVersionId: null, setSources: true };
+    await api('PUT', `/api/kitchen/production-lines/${l1}`, admin, { ...plan, warehouseId: null });
     await api('POST', `/api/kitchen/production-lines/${l1}/activate`, admin, {}, [409]);
     const before = qty(i.lentils, w.main);
-    await api('PUT', `/api/kitchen/production-lines/${l1}`, admin, { servings: 10, plannedDate: addDays(1), recipeVersionId: null, fundId: w.general, warehouseId: w.main, setSources: true });
+    await api('PUT', `/api/kitchen/production-lines/${l1}`, admin, { ...plan, warehouseId: w.main });
     await api('POST', `/api/kitchen/production-lines/${l1}/activate`, admin, {});
     eq(moved(l1, i.lentils, RECEIVED), 0, 'nothing is moved at approval');
     eq(qty(i.lentils, w.main), before, 'the warehouse balance is unchanged');
@@ -91,7 +93,7 @@ export default async function pnk(admin) {
 
   let l2;
   await s.proof('PNK.4', 'a PO from the line lands in the line\'s warehouse; the line takes its need and the surplus stays shared there', async () => {
-    l2 = lineId(await newLine(admin, m.riceChicken.id, 20, { fundId: w.general, warehouseId: w.empty }));
+    l2 = lineId(await newLine(admin, m.riceChicken.id, 20, { warehouseId: w.empty }));
     await api('POST', `/api/kitchen/production-lines/${l2}/activate`, admin, {});
     ok((await status(admin, l2)) !== 'Ready', 'nothing to give from an empty warehouse');
     const po = await api('POST', `/api/kitchen/production-lines/${l2}/purchase-order`, admin, {});

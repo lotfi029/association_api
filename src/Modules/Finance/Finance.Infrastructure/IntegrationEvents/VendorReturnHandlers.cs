@@ -31,7 +31,7 @@ internal sealed class VendorReturnConfirmedHandler(FinanceDbContext db, IPurchas
         bool forKitchen = await purchaseOrders.IsForKitchenAsync(@event.PurchaseOrderId, @event.WarehouseId, ct);
         // The money goes back to the fund that paid for the goods, even if another one serves the module by now.
         Guid? paidBy = @event.OriginalReceiptId is Guid receiptId
-            ? await db.FinancialTransactions.Where(t => t.SourceReceiptId == receiptId).Select(t => t.FundId).FirstOrDefaultAsync(ct)
+            ? await db.FinancialTransactions.Where(t => t.SourceReceiptId == receiptId).Select(t => (Guid?)t.FundId).FirstOrDefaultAsync(ct)
             : null;
         Guid fundId = paidBy ?? await ModuleFund.IdAsync(db, forKitchen ? FundModule.Kitchen : FundModule.Inventory, ct);
         Fund fund = await db.Funds.FirstAsync(f => f.Id == fundId, ct);
