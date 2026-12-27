@@ -15,11 +15,11 @@ export default async function fin1(f) {
 
   // RAP (2026-12): rewritten from the lib.mjs counts (catalog 165, Finance 27 after RAP -6) and un-retired. Every non-View
   // action is implied by its own View, except PTY's PartyAccounts.Move (implied by Transactions.View).
-  await s.proof(1, `Catalog ${EXPECTED_CATALOG}: 28 Finance permissions (RAP: no Assets / Payroll), every non-View implied by its View (PTY: Move by Transactions.View), 4 dangerous`, async () => {
+  await s.proof(1, `Catalog ${EXPECTED_CATALOG}: 29 Finance permissions (RAP: no Assets / Payroll), every non-View implied by its View (PTY: Move by Transactions.View), 5 dangerous`, async () => {
     const catalog = await api('GET', '/api/permissions/catalog', admin);
     eq(catalog.length, EXPECTED_CATALOG, 'catalog'); // KX: + Kitchen.Extras.*; BS: lib.mjs EXPECTED_CATALOG
     const fin = catalog.filter((p) => p.module === 'Finance');
-    eq(fin.length, 28, 'Finance permissions'); // RR: + Settings.Manage
+    eq(fin.length, 29, 'Finance permissions'); // RR: + Settings.Manage; docs#213: + Funds.AllowNegative
     eq(fin.filter((p) => /^Finance\.(Assets|Payroll)\./.test(p.permission)).length, 0, 'no Assets / Payroll permission (RAP)');
     for (const p of fin) {
       const view = p.permission === 'Finance.PartyAccounts.Move' ? 'Finance.Transactions.View' : `Finance.${p.entity}.View`;
@@ -27,7 +27,7 @@ export default async function fin1(f) {
       else eq(p.impliedBy, view, `${p.permission} impliedBy`);
     }
     eq(fin.filter((p) => p.isDangerous).map((p) => p.permission).sort().join(','),
-      'Finance.Entries.Free,Finance.Funds.AllFunds,Finance.Loans.WriteOff,Finance.PartyAccounts.Move', 'dangerous');
+      'Finance.Entries.Free,Finance.Funds.AllFunds,Finance.Funds.AllowNegative,Finance.Loans.WriteOff,Finance.PartyAccounts.Move', 'dangerous');
     log(`fin1 1: catalog ${catalog.length}, Finance ${fin.length}`);
   });
 

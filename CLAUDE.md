@@ -116,8 +116,12 @@ are public.
 - `MoneyLedgerEngine.PostAsync` is the only writer of `Balance` and of `MoneyLedger`.
 - `PartyLedgerWriter` is the only writer of `PartyLedger`.
 - **Invariant, per fund:** Σ MoneyLedger = Σ signed non-family PartyLedger. `fin_party_check.sql` must return 0 rows.
-- **Global lock order:** document → loan / entry → party pocket keys → accounts, with accounts locked by Id. A pocket
+- **Global lock order:** document → loan / entry → party pocket keys → accounts → funds, accounts and funds each locked by Id. A pocket
   move takes the pocket keys (sorted, both funds), then the accounts. `check-readiness-lock.mjs` enforces the order.
+- **The fund check.** `PostAsync` locks the funds a posting lowers and sums their `MoneyLedger`; below zero → 409
+  `Finance.FundShort`, unless the fund's `AllowNegative` is on or the posting is a count / bank difference. No other file
+  locks a `fin."Funds"` row for a posting.
+- One active fund at most serves a module (`Fund.ServesModule`; `UX_Funds_ServesModule`).
 - One approval path: `TransactionApproval.ApproveAsync`. A Finance document becomes ledger rows in one place:
   `TransactionPostings`.
 - Never change a tracked `FinancialAccount` after the engine has run in the same handler.
