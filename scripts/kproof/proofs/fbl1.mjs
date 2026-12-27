@@ -1,6 +1,6 @@
 // FBL1 (association_docs#134): a fund's balance is the sum of its OWN movements, bank and cash by the type of the account each
 // one is on. Before, it was the sum of its accounts' balances. Proofs:
-//   0  setup: funds A and B, each account with movements of its own fund only; a purchase order paid by each fund
+//   0  setup: funds A and B, each account with movements of its own fund only; a store order paid by A and a kitchen order paid by B
 //   1  EVERY fund of the database, on every route: the figure = the OLD way (sum of its accounts' balances, per type), in SQL
 //   2  a user limited to fund A: the same funds and figures as before, fund B is 404 or empty
 //   3  balances on a past date = the statement's opening the day after
@@ -24,7 +24,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
 import { api, dayOffset, eq, log, ok, REPO, sleep, sql, sql1, suite, today, userToken } from './lib.mjs';
-import { assertBalanced, balanceOf, createAccount, expectError, expense, financeFixture, FUND, income, setFundAccess, sqlScript, submit, fundOf } from './finlib.mjs';
+import { assertBalanced, balanceOf, createAccount, expectError, expense, financeFixture, FUND, income, serveModule, setFundAccess, sqlScript, submit, fundOf } from './finlib.mjs';
 import { parseCsv } from './csv1.mjs';
 import { newUser } from './rvlib.mjs';
 
@@ -52,7 +52,7 @@ export default async function fbl1(f) {
   const { admin } = f.tokens;
   const { tag } = f;
   const fm = (await financeFixture(f)).tokens.financemanager;
-  const ctx = { orders: new Map() };
+  const ctx = { orders: new Map(), giveBack: [] };
   const from = dayOffset(-30);
   const to = today();
 
@@ -128,7 +128,7 @@ export default async function fbl1(f) {
     }
   };
 
-  await s.proof(0, 'setup: funds A and B with their own accounts, a purchase order paid by each', async () => {
+  await s.proof(0, 'setup: funds A and B with their own accounts, a purchase order paid by each (A serves the store, B the kitchen)', async () => {
     const fund = async (letter) => (await api('POST', '/api/finance/funds', fm,
       { code: `FBL${letter}${tag}`.slice(0, 20), nameAr: `KPROOF-صندوق FBL1 ${letter} ${tag}`, notes: null }, [201])).id;
     ctx.A = await fund('A');
@@ -140,10 +140,12 @@ export default async function fbl1(f) {
     await posted((await api('POST', '/api/finance/transfers', fm, {
       date: dayOffset(-9), amount: 130, fundId: fundOf(ctx.cashA), fromAccountId: ctx.cashA, toAccountId: ctx.bankA, paymentMethod: null, reference: null, notes: 'KPROOF' }, [201])).id);
 
-    for (const [letter, fundId] of [['A', ctx.A], ['B', ctx.B]]) {
+    for (const [letter, fundId, module] of [['A', ctx.A, 'Inventory'], ['B', ctx.B, 'Kitchen']]) {
       const warehouseId = (await api('POST', '/api/inventory/warehouses', admin, {
         code: null, nameAr: `KPROOF-مخزن FBL1 ${letter} ${tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001',
-        address: null, notes: 'KPROOF', fundId })).id;
+        address: null, notes: 'KPROOF' })).id;
+      if (module === 'Kitchen') await api('POST', '/api/kitchen/warehouses', admin, { warehouseId, makeDefault: false });
+      ctx.giveBack.push(await serveModule(admin, fundId, module));
       const order = (await api('POST', '/api/inventory/purchase-orders', admin, { warehouseId, supplierId: f.ids.vendor, notes: 'KPROOF FBL1' })).id;
       eq((await api('GET', `/api/inventory/purchase-orders/${order}/money`, admin)).fundId, fundId, `the order of ${letter} is paid by its fund`);
       ctx.orders.set(fundId, order);
@@ -346,6 +348,7 @@ export default async function fbl1(f) {
   await s.proof(9, 'Money checks: every balance = its movements, and the party ledger agrees with the money ledger', async () => {
     assertBalanced('end of fbl1');
     eq(sqlScript(readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'fin_party_check.sql'), 'utf8')), '', 'fin_party_check.sql');
+    for (const back of ctx.giveBack) await back();
   });
 
   return s.results;

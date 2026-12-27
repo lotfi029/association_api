@@ -25,17 +25,17 @@ internal static class ReportFilters
 {
     public static IQueryable<ProductionLine> Lines(KitchenDbContext db, IKitchenReportQuery q)
     {
-        (Guid? fund, Guid? warehouse, Guid? meal, DateOnly? from, DateOnly? to) = (q.FundId, q.WarehouseId, q.MealId, q.From, q.To);
+        (Guid? warehouse, Guid? meal, DateOnly? from, DateOnly? to) = (q.WarehouseId, q.MealId, q.From, q.To);
         return db.ProductionLines.AsNoTracking()
-            .Where(l => (fund == null || l.FundId == fund) && (warehouse == null || l.WarehouseId == warehouse) && (meal == null || l.MealId == meal)
+            .Where(l => (warehouse == null || l.WarehouseId == warehouse) && (meal == null || l.MealId == meal)
                 && (from == null || l.PlannedDate >= from) && (to == null || l.PlannedDate <= to));
     }
 
-    /// <summary>D15: the ids of the lines on a fund and / or warehouse. <c>Narrow</c> is false when neither is given - then nothing is
+    /// <summary>D15: the ids of the lines on a warehouse. <c>Narrow</c> is false when none is given - then nothing is
     /// narrowed and rows with no line stay.</summary>
-    public static (bool Narrow, IQueryable<Guid> Ids) LineIds(KitchenDbContext db, Guid? fund, Guid? warehouse) =>
-        (fund is not null || warehouse is not null,
-            db.ProductionLines.Where(l => (fund == null || l.FundId == fund) && (warehouse == null || l.WarehouseId == warehouse)).Select(l => l.Id));
+    public static (bool Narrow, IQueryable<Guid> Ids) LineIds(KitchenDbContext db, Guid? warehouse) =>
+        (warehouse is not null,
+            db.ProductionLines.Where(l => warehouse == null || l.WarehouseId == warehouse).Select(l => l.Id));
 
     public static async Task<Dictionary<Guid, string>> MealNamesAsync(KitchenDbContext db, IEnumerable<Guid> ids, CancellationToken ct)
     {
@@ -259,7 +259,7 @@ internal sealed class GetTransfersReportHandler(KitchenDbContext db, IKitchenSto
     public async Task<Result<IReadOnlyList<TransferReportRow>>> HandleAsync(GetTransfersReportQuery q, CancellationToken ct = default)
     {
         (Guid? meal, DateOnly? from, DateOnly? to) = (q.MealId, q.From, q.To);
-        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.FundId, q.WarehouseId);
+        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.WarehouseId);
         var requests = await db.MaterialRequests.AsNoTracking()
             .Where(r => r.TransferDocumentId != null && (from == null || r.NeededBy >= from) && (to == null || r.NeededBy <= to)
                 && (meal == null || db.ProductionLines.Any(l => l.Id == r.LineId && l.MealId == meal))
@@ -315,7 +315,7 @@ internal sealed class GetDistributionReportHandler(KitchenDbContext db, ISupplie
     public async Task<Result<DistributionReport>> HandleAsync(GetDistributionReportQuery q, CancellationToken ct = default)
     {
         (Guid? meal, DateOnly? from, DateOnly? to) = (q.MealId, q.From, q.To);
-        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.FundId, q.WarehouseId);
+        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.WarehouseId);
         DateTime? fromUtc = from is { } f ? OrganizationCalendar.LocalDayStartUtc(f) : null;
         DateTime? toUtc = to is { } t ? OrganizationCalendar.LocalDayStartUtc(t.AddDays(1)) : null;
         var batches = await db.MealBatches.AsNoTracking()
@@ -365,7 +365,7 @@ internal sealed class GetExpiryReportHandler(KitchenDbContext db, ICurrentUser c
     public async Task<Result<ExpiryReport>> HandleAsync(GetExpiryReportQuery q, CancellationToken ct = default)
     {
         Guid? meal = q.MealId;
-        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.FundId, q.WarehouseId);
+        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.WarehouseId);
         int hours = q.WithinHours ?? 24;
         DateTime now = timeProvider.GetUtcNow().UtcDateTime;
         DateTime until = now.AddHours(hours);

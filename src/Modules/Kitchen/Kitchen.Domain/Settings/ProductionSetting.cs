@@ -3,8 +3,8 @@ using SharedKernel;
 namespace Kitchen.Domain.Settings;
 
 /// <summary>
-/// PNK D4 (owner, 2026-12-04): the production settings - one row (fixed id). The default fund and warehouse a new
-/// production line starts with; the line's create window offers them only when they are set.
+/// PNK D4 (owner, 2026-12-04): the production settings - one row (fixed id). <see cref="DefaultFundId"/> and
+/// <see cref="DefaultWarehouseId"/> are history: Finance picks the fund, and the default warehouse is the default row of «مخازن المطبخ».
 /// </summary>
 internal sealed class ProductionSetting : Entity, IAuditable
 {
@@ -33,12 +33,6 @@ internal sealed class ProductionSetting : Entity, IAuditable
     public string[]? StoreRetirementFailureArgs { get; private set; }
 
     public static ProductionSetting New() => new(SingletonId);
-
-    public void Set(Guid? defaultFundId, Guid? defaultWarehouseId)
-    {
-        DefaultFundId = defaultFundId;
-        DefaultWarehouseId = defaultWarehouseId;
-    }
 
     public void RecordStoreRetirement(DateTime atUtc, Error? failure)
     {

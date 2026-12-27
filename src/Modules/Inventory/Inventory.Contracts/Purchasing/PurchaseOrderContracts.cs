@@ -8,15 +8,15 @@ public sealed record PurchaseOrderLineDetail(
     Guid Id, Guid ProductId, string? ProductNameAr, decimal Quantity, decimal ReceivedQuantity, string? Notes, decimal? EstimatedUnitCost = null,
     Guid? UomId = null, decimal? ConversionFactor = null);
 
-/// <summary>D8: <see cref="FundId"/> pays for the order's receipts (the destination's fund when null);
-/// <see cref="ToKitchen"/> = delivered to a kitchen warehouse («مخازن المطبخ») or the retired kitchen store.
+/// <summary><see cref="ToKitchen"/> = delivered to a kitchen warehouse («مخازن المطبخ») or the retired kitchen store.
 /// OP-120: <see cref="CreatedByEmployeeId"/> is null on an order the system raised from the kitchen.</summary>
 public sealed record PurchaseOrderSummary(
-    Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? FundId, Guid? SupplierId, string? SupplierNameAr,
+    Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? SupplierId, string? SupplierNameAr,
     string Source, string Status, int LineCount, decimal OrderedQuantity, decimal ReceivedQuantity, DateTime CreatedAtUtc, bool ToKitchen = false,
     Guid? CreatedByEmployeeId = null);
 
-/// <summary>A production purchase carries <see cref="KitchenLineId"/> (null when it serves several lines); <see cref="FundId"/> pays (D8).</summary>
+/// <summary>A production purchase carries <see cref="KitchenLineId"/> (null when it serves several lines); <see cref="FundId"/> is the fund
+/// that serves the kitchen or the store today: the one its receipts are paid from.</summary>
 public sealed record PurchaseOrderDetail(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? FundId, Guid? SupplierId, string? SupplierNameAr,
     string Source, string Status, string? Notes, string? CancelReason, DateTime CreatedAtUtc, DateTime? SentAtUtc,

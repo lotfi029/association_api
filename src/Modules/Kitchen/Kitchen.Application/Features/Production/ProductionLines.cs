@@ -1,11 +1,8 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
-using BuildingBlocks.Outbox;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Persistence;
 using BuildingBlocks.Validation;
-using Finance.Contracts.Events;
-using Finance.Contracts.Funds;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Kitchen;
@@ -15,7 +12,6 @@ using Kitchen.Contracts.Production;
 using Kitchen.Domain.Enums;
 using Kitchen.Domain.Errors;
 using Kitchen.Domain.Lines;
-using Kitchen.Domain.Settings;
 using Kitchen.Infrastructure;
 using Kitchen.Infrastructure.Access;
 using Kitchen.Infrastructure.Lines;
@@ -36,24 +32,22 @@ internal sealed class CreateProductionLineValidator : AbstractValidator<CreatePr
     }
 }
 
-/// <summary>D3/D4: a standalone Draft line. Its fund and warehouse are the given ones, else the production settings' defaults.</summary>
+/// <summary>D3/D4: a standalone Draft line. Its warehouse is the given one, else the default of «مخازن المطبخ».</summary>
 internal sealed class CreateProductionLineHandler(
-    KitchenDbContext db, ISupplierDirectory suppliers, IFundDirectory funds, IWarehouseDirectory warehouses)
+    KitchenDbContext db, ISupplierDirectory suppliers, IWarehouseDirectory warehouses)
     : ICommandHandler<CreateProductionLineCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateProductionLineCommand command, CancellationToken ct = default)
     {
-        ProductionSetting? settings = await db.ProductionSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Id == ProductionSetting.SingletonId, ct);
-        Guid? fundId = command.FundId ?? settings?.DefaultFundId;
         Guid? warehouseId = command.WarehouseId
             ?? await db.KitchenWarehouses.AsNoTracking().Where(k => k.IsDefault).Select(k => (Guid?)k.WarehouseId).FirstOrDefaultAsync(ct);
-        Result sources = await LineSources.CheckAsync(db, funds, warehouses, fundId, warehouseId, ct);
+        Result sources = await LineSources.CheckAsync(db, warehouses, warehouseId, ct);
         if (sources.IsFailure)
         {
             return sources.Error;
         }
 
-        Result<ProductionLine> line = await ProductionRules.NewLineAsync(db, suppliers, command, fundId, warehouseId, ct);
+        Result<ProductionLine> line = await ProductionRules.NewLineAsync(db, suppliers, command, warehouseId, ct);
         if (line.IsFailure)
         {
             return line.Error;
@@ -75,7 +69,7 @@ internal sealed class UpdateProductionLineValidator : AbstractValidator<UpdatePr
 
 /// <summary>A Draft line: servings, date and recipe version.</summary>
 internal sealed class UpdateProductionLineHandler(
-    KitchenDbContext db, IFundDirectory funds, IWarehouseDirectory warehouses, TimeProvider time)
+    KitchenDbContext db, IWarehouseDirectory warehouses)
     : ICommandHandler<UpdateProductionLineCommand>
 {
     public async Task<Result> HandleAsync(UpdateProductionLineCommand command, CancellationToken ct = default)
@@ -97,30 +91,18 @@ internal sealed class UpdateProductionLineHandler(
         {
             // KL-A6: an unchanged warehouse is not re-checked against the list (a line keeps one that was removed later).
             Result sources = await LineSources.CheckAsync(
-                db, funds, warehouses, command.FundId, command.WarehouseId == line.WarehouseId ? null : command.WarehouseId, ct);
+                db, warehouses, command.WarehouseId == line.WarehouseId ? null : command.WarehouseId, ct);
             if (sources.IsFailure)
             {
                 return sources;
             }
 
-            Guid? oldFundId = line.FundId;
-            Result set = line.SetFundAndWarehouse(command.FundId, command.WarehouseId);
+            Result set = line.SetWarehouse(command.WarehouseId);
             if (set.IsFailure)
             {
                 return set;
             }
 
-            // INT-2: the line's other costs are paid from its fund - their expenses follow a new fund (Finance moves a
-            // Draft and flags a submitted one).
-            if (line.FundId is Guid newFundId && newFundId != oldFundId)
-            {
-                List<Kitchen.Domain.Lines.LineOtherCost> costs = await db.LineOtherCosts.Where(c => c.LineId == line.Id && c.RemovedAtUtc == null).ToListAsync(ct);
-                foreach (Kitchen.Domain.Lines.LineOtherCost cost in costs)
-                {
-                    db.Outbox().Enqueue(new KitchenOtherCostChanged(
-                        Guid.CreateVersion7(), time.GetUtcNow(), cost.Id, cost.ExpenseId, line.Number, cost.NameAr, cost.Total, cost.Note, newFundId));
-                }
-            }
         }
 
         if (command.SetNotes && line.SetNotes(command.Notes) is { IsFailure: true } notes)
@@ -264,8 +246,8 @@ internal static class LineFilters
         IQueryable<ProductionLineStatusHistory> first = ProductionReads.FirstStatusRows(db);
         IQueryable<ProductionLine> lines = db.ProductionLines.WhereCreatedByMe(query.CreatedByMe, currentUser,
             l => first.Where(h => h.LineId == l.Id).OrderBy(h => h.AtUtc).ThenBy(h => h.Id).Select(h => h.EmployeeId).FirstOrDefault());
-        (Guid? f, Guid? w, Guid? m, DateOnly? from, DateOnly? to) = (query.FundId, query.WarehouseId, query.MealId, query.From, query.To);
-        lines = lines.Where(l => (f == null || l.FundId == f) && (w == null || l.WarehouseId == w) && (m == null || l.MealId == m)
+        (Guid? w, Guid? m, DateOnly? from, DateOnly? to) = (query.WarehouseId, query.MealId, query.From, query.To);
+        lines = lines.Where(l => (w == null || l.WarehouseId == w) && (m == null || l.MealId == m)
             && (from == null || l.PlannedDate >= from) && (to == null || l.PlannedDate <= to));
         if (withStatus && TryStatuses(query.Status, out List<ProductionLineStatus> statuses) && statuses.Count > 0)
         {
@@ -288,7 +270,7 @@ internal static class LineFilters
 /// <summary>KW2: the lines list for the «بنود الإنتاج» page - one scoped query, then the shared name lookups. With a page
 /// (K-R0) it answers that page; without one, the newest 500 (X-Total-Count says how many match).</summary>
 internal sealed class GetProductionLinesHandler(
-    KitchenDbContext db, ICurrentUser currentUser, IFundDirectory funds, IWarehouseDirectory warehouses)
+    KitchenDbContext db, ICurrentUser currentUser, IWarehouseDirectory warehouses)
     : IQueryHandler<GetProductionLinesQuery, IReadOnlyList<ProductionLineSummary>>
 {
     private const int Max = 500;
@@ -302,7 +284,7 @@ internal sealed class GetProductionLinesHandler(
             ? await ordered.Skip(page * (query.PageSize ?? OptionalPaging.DefaultPageSize)).Take(query.PageSize ?? OptionalPaging.DefaultPageSize).Select(l => l.Id).ToListAsync(ct)
             : await ordered.Take(Max).Select(l => l.Id).ToListAsync(ct);
         List<ProductionLineSummary> rows = await ProductionReads.NamedAsync(
-            await ProductionReads.LinesAsync(db, db.ProductionLines.Where(l => ids.Contains(l.Id)), ct), funds, warehouses, ct);
+            await ProductionReads.LinesAsync(db, db.ProductionLines.Where(l => ids.Contains(l.Id)), ct), warehouses, ct);
         bool money = CostVisibility.Visible(currentUser);
         return new PagedList<ProductionLineSummary>(
             [.. rows.OrderByDescending(l => l.PlannedDate).ThenByDescending(l => l.Number, StringComparer.Ordinal).ThenBy(l => l.Id).Select(l => CostVisibility.Redact(l, money))], total);
@@ -326,7 +308,7 @@ internal sealed class GetProductionLineFacetsHandler(KitchenDbContext db, ICurre
 /// <summary>A line with its ingredients' §12.3 balance, its material requests, movements and status history.</summary>
 internal sealed class GetProductionLineHandler(
     KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
-    IFundDirectory funds, IWarehouseDirectory warehouses)
+    IWarehouseDirectory warehouses)
     : IQueryHandler<GetProductionLineQuery, ProductionLineDetail>
 {
     public async Task<Result<ProductionLineDetail>> HandleAsync(GetProductionLineQuery query, CancellationToken ct = default)
@@ -337,7 +319,7 @@ internal sealed class GetProductionLineHandler(
             return LineErrors.NotFound;
         }
 
-        rows = await ProductionReads.NamedAsync(rows, funds, warehouses, ct);
+        rows = await ProductionReads.NamedAsync(rows, warehouses, ct);
 
         ProductionLineSummary line = rows[0];
         List<ProductionLineIngredient> ingredients = await LineMaterials.IngredientsAsync(db, [query.Id], ct);

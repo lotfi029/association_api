@@ -8,11 +8,9 @@ public interface IFundDirectory
 
     Task<IReadOnlyList<FundRef>> GetAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
 
-    /// <summary>KPW: the two system funds a warehouse defaults to - the general fund (a main warehouse) and the Kitchen fund
-    /// (a kitchen store). Null when not seeded yet.</summary>
-    Task<SystemFundIds> GetSystemFundsAsync(CancellationToken ct = default);
+    /// <summary>The fund that pays for a purchase: the active one that serves the kitchen or the store, else the general fund. The same
+    /// answer Finance gives when it records the receipt's expense. Its name only, for any caller.</summary>
+    Task<FundRef?> GetForPurchasesAsync(bool forKitchen, CancellationToken ct = default);
 }
-
-public sealed record SystemFundIds(Guid? General, Guid? Kitchen);
 
 public sealed record FundRef(Guid Id, string Code, string NameAr, bool IsActive);

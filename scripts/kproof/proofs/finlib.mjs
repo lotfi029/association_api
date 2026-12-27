@@ -68,10 +68,15 @@ export const fundOf = (accountId) => (accountId ? sql1(`select "FundId" from fin
 export const fundTransfer = async (token, { fundId, toFundId, accountId, amount, date = today(), reference = null, notes = 'KPROOF', expected = [201] }) =>
   (await api('POST', '/api/finance/fund-transfers', token, { date, amount, fundId, toFundId, accountId, reference, notes }, expected))?.id;
 
-/** Makes a fund the one that serves a module, taking it from the fund that does now; returns how to give it back. */
+/** Makes a fund the one that serves a module, taking it from the fund that does now; `module` null = it serves none. Returns how to give it back. */
 export async function serveModule(token, fundId, module) {
-  const number = { Inventory: 1, Kitchen: 2, Needs: 3, Sponsorships: 4, Loans: 5 }[module];
-  const now = sql1(`select "Id" from fin."Funds" where "ServesModule" = ${number} and "IsActive"`);
+  if (!module) { // the fund gives up what it serves for a while
+    const serves = Object.keys(MODULE).find((m) => MODULE[m] === Number(sql1(`select "ServesModule" from fin."Funds" where "Id" = '${fundId}'`)));
+    if (!serves) return async () => {};
+    await api('PUT', `/api/finance/funds/${fundId}/module`, token, { module: null }, [204]);
+    return () => api('PUT', `/api/finance/funds/${fundId}/module`, token, { module: serves }, [204]);
+  }
+  const now = sql1(`select "Id" from fin."Funds" where "ServesModule" = ${MODULE[module]} and "IsActive"`);
   const serve = (id, to) => api('PUT', `/api/finance/funds/${id}/module`, token, { module: to }, [204]);
   if (now) await serve(now, null);
   await serve(fundId, module);
@@ -81,13 +86,19 @@ export async function serveModule(token, fundId, module) {
   };
 }
 
-/** Money for the fund the needs are paid from, in a box of its own. */
-export async function feedNeeds(token, amount = 1000) {
-  const fundId = sql1('select "Id" from fin."Funds" where "ServesModule" = 3 and "IsActive"') || FUND.general();
-  const accountId = await createAccount(token, { nameAr: `KPROOF-مال الاحتياجات ${Date.now().toString(36)}`, fundId: null });
+const MODULE = { Inventory: 1, Kitchen: 2, Needs: 3, Sponsorships: 4, Loans: 5 };
+
+/** The fund a module's documents land on: the one that serves it, else the general fund. */
+export const moduleFund = (module) => sql1(`select "Id" from fin."Funds" where "ServesModule" = ${MODULE[module]} and "IsActive"`) || FUND.general();
+
+/** Money for the fund that serves a module, in a box of its own; returns the fund. */
+export async function feedModule(token, module, amount = 1000) {
+  const fundId = moduleFund(module);
+  const accountId = await createAccount(token, { nameAr: `KPROOF-مال ${module} ${Date.now().toString(36)}`, fundId: null });
   await submit(token, await income(token, { accountId, fundId, amount }));
   return fundId;
 }
+export const feedNeeds = (token, amount) => feedModule(token, 'Needs', amount);
 
 /** Draft income / expense through the API; returns the id. FRD-A6: the counterparty and statement fields are optional; their
  * defaults keep the body every other runner sends (no supplier / family, «KPROOF» text and notes). */

@@ -371,30 +371,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         return Result.Success();
     }
 
-    /// <summary>INT-2: the production line moved to another fund while this kitchen cost's expense is still a Draft - the
-    /// expense follows it.</summary>
-    public Result MoveKitchenCostDraftToFund(Guid fundId, FundKind fundKind)
-    {
-        Result draft = EnsureDraft();
-        if (draft.IsFailure)
-        {
-            return draft.Error;
-        }
-
-        if (!IsKitchenCost || fundId == Guid.Empty)
-        {
-            return DomainErrors.ValueInvalid;
-        }
-
-        if (FundId != fundId)
-        {
-            FundId = fundId;
-            FundKind = fundKind;
-        }
-
-        return Result.Success();
-    }
-
     /// <summary>Why this document keeps the fund it has, or null: a loan's, a sponsorship's and a settlement's fund is their
     /// record's, a transfer between two funds is about those two, a correction's is the fund it corrects.</summary>
     public Error? KeepsFundBecause => this switch

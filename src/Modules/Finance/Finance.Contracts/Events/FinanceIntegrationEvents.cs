@@ -17,8 +17,7 @@ namespace Finance.Contracts.Events;
 /// assembly-qualified name and resolves it outside any per-message try/catch (K0). Only adding a nullable property is safe.
 /// </para>
 /// </summary>
-/// <remarks>KPW: <see cref="FundId"/> (appended, nullable) is the receiving warehouse's fund; when set, the draft is on that
-/// fund. Null (an older event, or a warehouse with no fund yet) means the General fund. <see cref="KitchenId"/> is always null
+/// <remarks><see cref="FundId"/> is no longer sent or read: Finance picks the fund that serves the kitchen or the store. <see cref="KitchenId"/> is always null
 /// since PNK; an older event that has it is a purchase of the kitchen.</remarks>
 public sealed record VendorReceiptConfirmed(
     Guid EventId, DateTimeOffset OccurredAtUtc,

@@ -1,5 +1,5 @@
 // FINANCE F6 (docs/FINANCE-EXEC-PLAN.md §6): the vendor-receipt integration (O5, D-FIN-20, R8, R9). The full chain for a
-// kitchen store (Kitchen fund, «مشتريات المطبخ») and a main warehouse (General fund, «مشتريات المخزن»; the category follows the
+// kitchen store (the kitchen's fund, «مشتريات المطبخ») and a main warehouse (the store's fund, «مشتريات المخزن»; the category follows the
 // warehouse and the order, not the fund - cat1): confirm →
 // shared.outbox_messages → processed_utc → shared.inbox_messages → the Draft with SourceReceiptId. The replay (a reset outbox
 // row, then also the inbox row deleted) gives no second draft; a donor receipt raises nothing; an unvalued receipt gives a
@@ -8,7 +8,7 @@
 // Non-admin users: kproof.accountant, kproof.financemanager, kproof.cook. The Inventory before/after diff is a separate
 // capture (PROGRESS F6), not a suite proof.
 import { api, dayOffset, eq, log, ok, request, sql, sql1, suite, today, waitFor } from './lib.mjs';
-import { approve, assertConsistent, categoryId, createAccount, expectError, expense, financeFixture, FUND, submit, fundOf } from './finlib.mjs';
+import { approve, assertConsistent, categoryId, createAccount, expectError, expense, financeFixture, FUND, submit, fundOf, moduleFund } from './finlib.mjs';
 
 export default async function fin6(f) {
   const s = suite('fin6');
@@ -58,13 +58,13 @@ export default async function fin6(f) {
   });
 
   let mainReceipt;
-  await s.proof(2, 'Main warehouse: vendor receipt → General-fund Draft «مشتريات المخزن», no kitchen dimension', async () => {
+  await s.proof(2, 'Main warehouse: vendor receipt → a Draft of the fund that serves the store «مشتريات المخزن», no kitchen dimension', async () => {
     const p = await f.product('F6-c');
     mainReceipt = await f.receipt(f.ids.main, [[p, 4, 12.25]]);
     await processed(mainReceipt);
     const d = await waitFor(() => draftRow(mainReceipt), 'draft');
     log(`  draft ${d}`);
-    ok(d.includes(' | 1 | 49.00 | fund 1 | STORE-PURCH | kitchen - | season -'), 'General fund, STORE-PURCH, 4×12.25 = 49.00, no kitchen/season');
+    ok(d.includes(` | 1 | 49.00 | fund ${sql1(`select "Kind" from fin."Funds" where "Id" = '${moduleFund('Inventory')}'`)} | STORE-PURCH | kitchen - | season -`), 'the store\'s fund, STORE-PURCH, 4×12.25 = 49.00, no kitchen/season');
   });
 
   await s.proof(3, 'Replay: processed_utc reset gives no second draft; reset again with the inbox row deleted gives none either (SourceReceiptId check)', async () => {

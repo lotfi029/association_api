@@ -10,7 +10,7 @@
 //   5  all that wait on a stopped fund move in one press; the reason the stop left on a system Draft goes with it
 //   6  who: the creator, a holder of Funds.Manage for any Draft, never outside the caller's funds; and the press itself is checked
 //   7  a move and a post of the same Draft at once: posted on the fund it has, never half; two presses in opposite order never deadlock
-//   8  a kitchen cost's Draft that was moved stays there when the cost is edited, and follows the line when the line itself moves
+//   8  a kitchen cost's Draft that was moved stays there when the cost is edited
 // Every step that posts ends with the balance, loan and party checks at 0 rows.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -249,9 +249,9 @@ export default async function cfd1(f) {
     checks('cfd1 7');
   });
 
-  await s.proof(8, 'A kitchen cost: its Draft moves; editing the cost keeps the chosen fund; moving the production line takes the Draft along', async () => {
+  await s.proof(8, 'A kitchen cost: its Draft moves; editing the cost keeps the chosen fund', async () => {
     const made = await api('POST', '/api/inventory/warehouses', admin, { code: null, nameAr: `KPROOF-CFD مخزن مطبخ ${tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001',
-      address: null, notes: 'KPROOF', fundId: ctx.B });
+      address: null, notes: 'KPROOF' });
     const warehouse = made.id ?? made;
     await api('POST', '/api/kitchen/warehouses', admin, { warehouseId: warehouse, makeDefault: false });
     const meal = (await api('POST', '/api/kitchen/meals', admin, { nameAr: `KPROOF-CFD وجبة ${tag}`, categoryId: null, unitLabel: 'وجبة', shelfLife: 6, shelfLifeUnit: 'Hours', description: 'KPROOF' })).id;
@@ -259,7 +259,7 @@ export default async function cfd1(f) {
     await api('POST', `/api/kitchen/recipe-versions/${version}/ingredients`, admin, { itemId: await f.product('CFD'), uomId: null, qty: 0.1, notes: null });
     await api('POST', `/api/kitchen/recipe-versions/${version}/activate`, admin, {});
     const line = await api('POST', '/api/kitchen/production-lines', admin, { mealId: meal, servings: 5, plannedDate: dayOffset(1), recipeVersionId: null, sponsorSupplierId: null,
-      fundId: ctx.B, warehouseId: warehouse, nameAr: null, notes: 'KPROOF' }, [201]);
+      warehouseId: warehouse, nameAr: null, notes: 'KPROOF' }, [201]);
     const costs = `/api/kitchen/production-lines/${line.id}/other-costs`;
     const cost = (await api('POST', costs, admin, { nameAr: 'عمالة', unitAmount: 12, quantity: 1, note: 'KPROOF' }, [201])).id;
     const id = await waitFor(() => sql1(`select "Id" from fin."FinancialTransactions" where "SourceKitchenCostId" = '${cost}'`), 'the finance draft of the kitchen cost');
@@ -268,8 +268,6 @@ export default async function cfd1(f) {
     await api('PUT', `${costs}/${cost}`, admin, { nameAr: 'عمالة', unitAmount: 20, quantity: 1, note: 'KPROOF' }, [200, 204]);
     await waitFor(() => at().startsWith('20.00'), 'the new amount');
     eq(at(), `20.00 ${ctx.C}`, 'the cost changed, the chosen fund stayed');
-    await api('PUT', `/api/kitchen/production-lines/${line.id}`, admin, { servings: 5, plannedDate: dayOffset(1), recipeVersionId: null, fundId: general, warehouseId: warehouse, setSources: true }, [200, 204]);
-    await waitFor(() => at().endsWith(general), 'the line\'s new fund');
   });
 
   return s.results;

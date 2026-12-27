@@ -77,7 +77,7 @@ internal sealed class ExpenseFromNeedsHandler(
         var fund = Result.Success();
         if (posts && plan!.Planned!.Sum(p => p.Amount) is > 0 and decimal total)
         {
-            fund = await FundCover.CheckTotalAsync(db, fundContext, await NeedsFund.IdAsync(db, ct), total, consent, ct);
+            fund = await FundCover.CheckTotalAsync(db, fundContext, await ModuleFund.IdAsync(db, FundModule.Needs, ct), total, consent, ct);
         }
 
         if (command.Preview)
@@ -194,7 +194,7 @@ internal sealed class NeedExpenseUnitHandler(
         DateOnly today = OrganizationCalendar.Today(time);
         Result<DocumentPlace> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
             db, fundContext, time, new TransactionRefs(suppliers, families), TransactionType.Expense,
-            today, unit.AccountId, await NeedsFund.IdAsync(db, ct), unit.CategoryId, null, null, null, unit.FamilyId, allowReservedCategory: false, ct);
+            today, unit.AccountId, await ModuleFund.IdAsync(db, FundModule.Needs, ct), unit.CategoryId, null, null, null, unit.FamilyId, allowReservedCategory: false, ct);
         if (checkd.IsFailure)
         {
             return Result.Failure<NeedExpenseResult>(checkd.Error);

@@ -62,7 +62,7 @@ internal sealed class KitchenGoneEndpoints : IEndpoint
         ("/api/kitchen/production-lines/{id}/close-short", "/api/kitchen/production-lines/{id}/finish"),
         ("/api/kitchen/lookups/production-meals", "/api/kitchen/production-lines"),
         // PNK (owner, 2026-12-04): kitchens, seasons and production requests were removed - a production line stands alone and
-        // picks its own fund and warehouse; reports take a date range (D15).
+        // picks its own warehouse; reports take a date range (D15).
         ("/api/kitchens", "/api/kitchen/production-lines"),
         ("/api/kitchens/{**rest}", "/api/kitchen/production-lines"),
         ("/api/kitchen/seasons", "/api/kitchen/reports/production"),

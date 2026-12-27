@@ -3,10 +3,10 @@
 // Each run makes its own KPROOF data. "The user fund" is a fund opened through the API (kind Other).
 //
 //   0  setup: the user fund, a cash account on it and on the General and Kitchen funds, four warehouses and an item
-//   1  a vendor receipt into a store on the user fund: a STORE-PURCH draft, not flagged, posted with the category it came with
-//   2  the same into a warehouse of «مخازن المطبخ» on the user fund: KITCHEN-PURCH
+//   1  the user fund serves the store: a vendor receipt into it: a STORE-PURCH draft, not flagged, posted with the category it came with
+//   2  the user fund serves the kitchen: the same into a warehouse of «مخازن المطبخ»: KITCHEN-PURCH
 //   3  a «تكلفة أخرى» of a production line on the user fund: KITCHEN-OTHER
-//   4  a store on the Kitchen fund still gets STORE-PURCH, and a kitchen warehouse on the General fund KITCHEN-PURCH
+//   4  the fund does not decide: with the Kitchen fund serving the store, STORE-PURCH; with none serving the kitchen, KITCHEN-PURCH
 //   5  a loan category is refused on the user fund and on the General fund, and still posts on the loan fund
 //   6  the picker: the user fund is offered the three and no loan category
 //   7  a category the user made for the Kitchen fund keeps its setting: accepted there, refused and not offered elsewhere
@@ -16,7 +16,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, dayOffset, eq, fail, log, ok, REPO, sql1, suite, today, waitFor } from './lib.mjs';
-import { balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, sqlScript, submit, txn, fundOf } from './finlib.mjs';
+import { balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, serveModule, sqlScript, submit, txn, fundOf } from './finlib.mjs';
 import { loanAccount } from './loanlib.mjs';
 import { assertParty } from './pty.mjs';
 
@@ -81,29 +81,30 @@ export default async function cat1(f) {
     ctx.cash = await createAccount(fm, { nameAr: `KPROOF-CAT1 خزينة ${tag}`, fundId: ctx.fund, opening: 1000 });
     ctx.generalCash = await createAccount(fm, { nameAr: `KPROOF-CAT1 خزينة العام ${tag}`, fundId: GEN, opening: 1000 });
     ctx.kitchenCash = await createAccount(fm, { nameAr: `KPROOF-CAT1 خزينة المطبخ ${tag}`, fundId: KIT, opening: 1000 });
-    const warehouse = async (nameAr, fundId, kitchen) => {
+    const warehouse = async (nameAr, kitchen) => {
       const r = await api('POST', '/api/inventory/warehouses', admin, {
-        code: null, nameAr: `KPROOF-CAT1 ${nameAr} ${tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: note, fundId });
+        code: null, nameAr: `KPROOF-CAT1 ${nameAr} ${tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: note });
       const id = r.id ?? r;
       if (kitchen) await api('POST', '/api/kitchen/warehouses', admin, { warehouseId: id, makeDefault: false });
       return id;
     };
-    ctx.store = await warehouse('مخزن', ctx.fund, false);
-    ctx.kitchen = await warehouse('مخزن مطبخ', ctx.fund, true);
-    ctx.storeOnKitchenFund = await warehouse('مخزن على صندوق المطبخ', KIT, false);
-    ctx.kitchenOnGeneralFund = await warehouse('مخزن مطبخ على العام', GEN, true);
+    ctx.store = await warehouse('مخزن', false);
+    ctx.kitchen = await warehouse('مخزن مطبخ', true);
     ctx.item = await f.product('CAT1');
     assertParty('cat1 0');
   });
 
   await s.proof(1, 'a purchase into a store on the user fund: a STORE-PURCH draft, posted without changing its category', async () => {
+    const back = await serveModule(admin, ctx.fund, 'Inventory');
     const id = await receiptDraft(ctx.store, 4, 'the store receipt');
+    await back();
     await isDraft(id, 'STORE-PURCH', ctx.fund, 'the store receipt');
     await post(id, ctx.cash, 'STORE-PURCH', 'the store receipt');
     assertParty('cat1 1');
   });
 
   await s.proof(2, 'a purchase into a kitchen warehouse on the user fund: a KITCHEN-PURCH draft, posted without changing its category', async () => {
+    ctx.giveBack = await serveModule(admin, ctx.fund, 'Kitchen'); // for proof 3 too
     const id = await receiptDraft(ctx.kitchen, 3, 'the kitchen receipt');
     await isDraft(id, 'KITCHEN-PURCH', ctx.fund, 'the kitchen receipt');
     await post(id, ctx.cash, 'KITCHEN-PURCH', 'the kitchen receipt');
@@ -118,22 +119,27 @@ export default async function cat1(f) {
     await api('POST', `/api/kitchen/recipe-versions/${version}/ingredients`, admin, { itemId: ctx.item, uomId: null, qty: 0.1, notes: null });
     await api('POST', `/api/kitchen/recipe-versions/${version}/activate`, admin, {});
     const line = await api('POST', '/api/kitchen/production-lines', admin, {
-      mealId: meal, servings: 5, plannedDate: dayOffset(1), recipeVersionId: null, sponsorSupplierId: null, fundId: ctx.fund, warehouseId: ctx.kitchen,
+      mealId: meal, servings: 5, plannedDate: dayOffset(1), recipeVersionId: null, sponsorSupplierId: null, warehouseId: ctx.kitchen,
       nameAr: null, notes: note }, [201]);
     const cost = (await api('POST', `/api/kitchen/production-lines/${line.id}/other-costs`, admin, {
       nameAr: 'عمالة', unitAmount: 12, quantity: 1, note }, [201])).id;
     const id = await waitFor(
       () => sql1(`select "Id" from fin."FinancialTransactions" where "SourceKitchenCostId" = '${cost}'`), 'the finance draft of the kitchen cost');
+    await ctx.giveBack();
     await isDraft(id, 'KITCHEN-OTHER', ctx.fund, 'the kitchen cost');
     await post(id, ctx.cash, 'KITCHEN-OTHER', 'the kitchen cost');
     assertParty('cat1 3');
   });
 
-  await s.proof(4, 'the fund does not decide: a store on the Kitchen fund gets STORE-PURCH, a kitchen warehouse on the General fund KITCHEN-PURCH', async () => {
-    const store = await receiptDraft(ctx.storeOnKitchenFund, 2, 'the store receipt on the Kitchen fund');
+  await s.proof(4, 'the fund does not decide: a store receipt on the Kitchen fund gets STORE-PURCH, a kitchen receipt on the General fund KITCHEN-PURCH', async () => {
+    const kitchenBack = await serveModule(admin, KIT, null); // no fund serves the kitchen now: the General fund pays
+    const storeBack = await serveModule(admin, KIT, 'Inventory');
+    const store = await receiptDraft(ctx.store, 2, 'the store receipt on the Kitchen fund');
+    const kitchen = await receiptDraft(ctx.kitchen, 2, 'the kitchen receipt on the General fund');
+    await storeBack();
+    await kitchenBack();
     await isDraft(store, 'STORE-PURCH', KIT, 'the store receipt on the Kitchen fund');
     await post(store, ctx.kitchenCash, 'STORE-PURCH', 'the store receipt on the Kitchen fund');
-    const kitchen = await receiptDraft(ctx.kitchenOnGeneralFund, 2, 'the kitchen receipt on the General fund');
     await isDraft(kitchen, 'KITCHEN-PURCH', GEN, 'the kitchen receipt on the General fund');
     await post(kitchen, ctx.generalCash, 'KITCHEN-PURCH', 'the kitchen receipt on the General fund');
     assertParty('cat1 4');

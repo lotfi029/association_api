@@ -21,7 +21,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
 import { api, dayOffset, eq, fail, log, ok, REPO, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
-import { assertBalanced, createAccount, expectError, expense, financeFixture, FUND, income, reverse, setFundAccess, sqlScript, submit, fundOf, fundTransfer } from './finlib.mjs';
+import { assertBalanced, createAccount, expectError, expense, financeFixture, FUND, income, reverse, setFundAccess, sqlScript, submit, fundOf, fundTransfer, serveModule } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
 
 const R = '/api/finance/reconciliations';
@@ -134,9 +134,11 @@ export default async function fdp1(f) {
 
     const warehouse = (await api('POST', '/api/inventory/warehouses', admin, {
       code: null, nameAr: `KPROOF-مخزن FDP1 ${tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001',
-      address: null, notes: 'KPROOF', fundId: ctx.A })).id;
+      address: null, notes: 'KPROOF' })).id;
+    const back = await serveModule(admin, ctx.A, 'Inventory');
     const receipt = await f.receipt(warehouse, [[await f.product('FDP1'), 7]]);
     ctx.noAmount = await waitFor(() => sql1(`select "Id" from fin."FinancialTransactions" where "SourceReceiptId" = '${receipt}'`), 'the draft of the receipt');
+    await back();
     await checkWaiting('a purchase receipt of 7', '45 82 6', '60 5 2');
     sql(`update fin."FinancialTransactions" set "Amount" = 0 where "Id" = '${ctx.noAmount}'`);
     await add('no amount yet', ctx.noAmount, null, undefined, '45 75 6', '60 5 2');

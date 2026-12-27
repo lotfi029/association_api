@@ -7,7 +7,7 @@ namespace Inventory.Contracts.Warehouses;
 /// replace the removed kitchen link; <see cref="OutsideMainStock"/> is the category's flag.</summary>
 public sealed record WarehouseSummary(
     Guid Id, string Code, string NameAr, string WarehouseType, string? Address, string? Notes, bool IsActive,
-    bool IsKitchenStore, bool RequireReceiving, Guid? FundId, string? FundNameAr,
+    bool IsKitchenStore, bool RequireReceiving,
     Guid CategoryId, string? CategoryNameAr, bool OutsideMainStock);
 
 /// <summary>KS-A1 (S2): <paramref name="Kind"/> Main (default) | Kitchen | All; <paramref name="CategoryId"/> narrows to one
@@ -30,13 +30,13 @@ public sealed record MyWarehouseScope(bool HasAll, bool CanOperateAll, IReadOnly
 public sealed record GetMyWarehouseScopeQuery(string? Kind = null) : IQuery<MyWarehouseScope>;
 
 /// <summary>D12: <paramref name="CategoryId"/> is required. J (D-6, R7): <paramref name="Code"/> is obsolete - optional and
-/// ignored; the server generates <c>WH-0001</c>. No fund = the General fund.</summary>
+/// ignored; the server generates <c>WH-0001</c>.</summary>
 public sealed record CreateWarehouseCommand(
-    string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid CategoryId, Guid? FundId = null) : ICommand<Guid>;
+    string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid CategoryId) : ICommand<Guid>;
 
 /// <summary>D12: <paramref name="CategoryId"/> is required; an inactive category the warehouse already has stays allowed.
 /// J (R7): <c>Code</c> is obsolete - optional and ignored; a warehouse's code never changes.</summary>
 public sealed record UpdateWarehouseCommand(
-    Guid Id, string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid CategoryId, Guid? FundId = null) : ICommand;
+    Guid Id, string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid CategoryId) : ICommand;
 
 public sealed record SetWarehouseActiveCommand(Guid Id, bool IsActive) : ICommand;

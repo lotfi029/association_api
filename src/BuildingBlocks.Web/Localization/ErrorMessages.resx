@@ -406,9 +406,6 @@
   <data name="Warehouse.KitchenNotFound" xml:space="preserve">
     <value>المطبخ غير موجود أو غير نشط.</value>
   </data>
-  <data name="Warehouse.FundInvalid" xml:space="preserve">
-    <value>الصندوق غير موجود أو غير مفعّل.</value>
-  </data>
   <data name="Warehouse.ManagedFromOtherModule" xml:space="preserve">
     <value>يُدار مخزن المطبخ هذا من {0}؛ لا يمكن تنفيذ هذه العملية من هنا.</value>
   </data>
@@ -3271,9 +3268,6 @@
   <data name="Delete.HasDependents" xml:space="preserve">
     <value>لا يمكن حذف {0} لأنه مستخدم في: {1}. احذف أولًا: {2}.</value>
   </data>
-  <data name="Line.FundInvalid" xml:space="preserve">
-    <value>الصندوق المختار غير موجود أو غير نشط.</value>
-  </data>
   <data name="Line.WarehouseInvalid" xml:space="preserve">
     <value>المخزن المختار غير موجود أو غير نشط.</value>
   </data>
@@ -3284,22 +3278,19 @@
     <value>بند الإنتاج ملغى، ولا تُضاف إليه تكاليف.</value>
   </data>
   <data name="Line.OtherCostPaymentRecording" xml:space="preserve">
-    <value>مستند صرف هذه التكلفة لم يُسجَّل في صندوق البند بعد. حاول بعد لحظات.</value>
+    <value>مستند صرف هذه التكلفة لم يُسجَّل في المالية بعد. حاول بعد لحظات.</value>
   </data>
   <data name="Line.OtherCostPaymentPending" xml:space="preserve">
     <value>مستند صرف هذه التكلفة بانتظار الترحيل، فلا يمكن تعديلها. يمكنك حذفها فقط.</value>
   </data>
   <data name="Line.OtherCostPaid" xml:space="preserve">
-    <value>صُرفت هذه التكلفة من صندوق البند، فلا يمكن تعديلها أو حذفها.</value>
-  </data>
-  <data name="Line.OtherCostNoFund" xml:space="preserve">
-    <value>اختر صندوق بند الإنتاج قبل إضافة تكلفة.</value>
+    <value>صُرفت هذه التكلفة، فلا يمكن تعديلها أو حذفها.</value>
   </data>
   <data name="Line.SourcesRequired" xml:space="preserve">
-    <value>اختر الصندوق والمخزن للبند قبل اعتماده.</value>
+    <value>اختر مخزن البند قبل اعتماده.</value>
   </data>
   <data name="Line.SourcesLocked" xml:space="preserve">
-    <value>لا يمكن تغيير الصندوق والمخزن بعد بدء الإنتاج.</value>
+    <value>لا يمكن تغيير المخزن بعد بدء الإنتاج.</value>
   </data>
   <data name="WarehouseCategory.NameTaken" xml:space="preserve">
     <value>توجد فئة مخازن أخرى بهذا الاسم.</value>

@@ -52,8 +52,8 @@ internal sealed class LookupEndpoints : IEndpoint
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequireAnyPermission(KitchenPermissions.Production.View, KitchenPermissions.Meals.View, KitchenPermissions.Stock.View, KitchenPermissions.Settings.View);
 
-        // PNK: a production line picks its own fund; kitchen roles hold no Finance view, so the active
-        // funds (names only, no balances) are re-exposed here under the same gate as the warehouses.
+        // No page asks for a fund any more: Finance picks the one that serves the kitchen. Kept for browser tabs opened before
+        // that change, whose windows won't save without a choice (it is ignored). Remove it with the next clean-up.
         lookups.MapGet("/funds", async (IFundDirectory funds, CancellationToken ct) =>
         {
             IReadOnlyList<FundRef> rows = await funds.ListAsync(activeOnly: true, ct);

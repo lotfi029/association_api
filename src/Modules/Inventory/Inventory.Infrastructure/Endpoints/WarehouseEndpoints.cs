@@ -48,7 +48,7 @@ internal sealed class WarehouseEndpoints : IEndpoint
             Guid id, UpdateWarehouseRequest request, ICommandHandler<UpdateWarehouseCommand> handler, CancellationToken ct) =>
         {
             Result result = await handler.HandleAsync(
-                new UpdateWarehouseCommand(id, request.Code, request.NameAr, request.WarehouseType, request.Address, request.Notes, request.CategoryId, request.FundId), ct);
+                new UpdateWarehouseCommand(id, request.Code, request.NameAr, request.WarehouseType, request.Address, request.Notes, request.CategoryId), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Warehouses.Update);
 
@@ -77,7 +77,7 @@ internal sealed class WarehouseEndpoints : IEndpoint
         statusCode: StatusCodes.Status410Gone);
 
     private sealed record UpdateWarehouseRequest(
-        string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid CategoryId, Guid? FundId = null);
+        string? Code, string NameAr, string WarehouseType, string? Address, string? Notes, Guid CategoryId);
 
     private sealed record SetActiveRequest(bool IsActive);
 }

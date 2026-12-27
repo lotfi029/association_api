@@ -73,7 +73,7 @@ internal sealed class KitchenStockPosting(
     public async Task<KitchenStoreInfo?> GetStoreAsync(CancellationToken ct = default) =>
         await ReadDb.Warehouses.AsNoTracking()
             .Where(w => w.IsKitchenStore)
-            .Select(w => new KitchenStoreInfo(w.Id, w.Code, w.NameAr, w.IsActive, w.RequireReceiving, w.FundId))
+            .Select(w => new KitchenStoreInfo(w.Id, w.Code, w.NameAr, w.IsActive, w.RequireReceiving))
             .FirstOrDefaultAsync(ct);
 #pragma warning restore AMS0002
 

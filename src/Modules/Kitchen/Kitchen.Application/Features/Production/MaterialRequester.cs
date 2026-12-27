@@ -75,7 +75,7 @@ internal static class MaterialRequester
         db.Outbox().Enqueue(new KitchenPurchaseRequested(
             Guid.CreateVersion7(), time.GetUtcNow(), poId, Guid.Empty, warehouseId, "KitchenLine", null, null, line.MealId, line.PlannedServings,
             [.. buy.Select(i => new KitchenPurchaseRequestedLine(i.ItemId, i.Purchase, i.Rate > 0 ? i.Rate : null))],
-            line.Id, line.Number, null, delivery, FundId: line.FundId));
+            line.Id, line.Number, null, delivery));
         if (line.EstReadyDate is null || line.EstReadyDate < delivery)
         {
             line.SetEstReadyDate(delivery);

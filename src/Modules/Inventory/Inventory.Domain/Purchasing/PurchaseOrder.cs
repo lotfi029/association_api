@@ -45,11 +45,8 @@ internal sealed class PurchaseOrder : Entity, IAuditable
     public Guid? ExternalRefId { get; private set; }
     public string? ExternalRefNumber { get; private set; }
 
-    /// <summary>D8: the fund that pays for this order's receipts. Defaults from the destination warehouse's fund and can
-    /// be changed while Draft; null on an order made before the change (the warehouse's fund applies).</summary>
+    /// <summary>The fund this order was once paid from. History only: Finance picks the fund by the module.</summary>
     public Guid? FundId { get; private set; }
-
-    public void SetFund(Guid? fundId) => FundId = fundId;
 
     /// <summary>KV2-K6 (SU-4): the date the kitchen asked the goods for (a kitchen line's purchase); null otherwise.</summary>
     public DateOnly? RequestedDeliveryDate { get; private set; }

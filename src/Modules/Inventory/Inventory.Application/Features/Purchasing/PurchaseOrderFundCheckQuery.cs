@@ -37,12 +37,13 @@ internal sealed record PurchaseOrderEstimate(decimal? Total, decimal? Remaining,
 /// already, which the remaining amount doesn't hold.</summary>
 internal sealed class GetPurchaseOrderFundCheckHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers, ICurrentUser currentUser,
-    IKitchenWarehouseReader kitchenWarehouses, IFundCheckReader funds, Beneficiaries.Contracts.Needs.INeedDirectory needs)
+    IKitchenWarehouseReader kitchenWarehouses, IFundCheckReader funds, Beneficiaries.Contracts.Needs.INeedDirectory needs,
+    IPurchaseOrderDirectory directory, IFundDirectory fundDirectory)
     : IQueryHandler<GetPurchaseOrderFundCheckQuery, PurchaseOrderFundCheck?>
 {
     public async Task<Result<PurchaseOrderFundCheck?>> HandleAsync(GetPurchaseOrderFundCheckQuery query, CancellationToken ct = default)
     {
-        Result<PurchaseOrderDetail> detail = await new GetPurchaseOrderHandler(db, warehouseContext, suppliers, currentUser, kitchenWarehouses, needs)
+        Result<PurchaseOrderDetail> detail = await new GetPurchaseOrderHandler(db, warehouseContext, suppliers, currentUser, kitchenWarehouses, needs, directory, fundDirectory)
             .HandleAsync(new GetPurchaseOrderQuery(query.Id), ct);
         if (detail.IsFailure)
         {

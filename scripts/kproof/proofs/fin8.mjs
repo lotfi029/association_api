@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { instant, missing, parseCsv, sorted } from '../inv3/reports.mjs';
 import { api, dayOffset, eq, log, ok, request, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
-import { approve, assertConsistent, categoryId, createAccount, expectError, expense, financeFixture, FUND, income, reverse, submit, fundOf, fundTransfer } from './finlib.mjs';
+import { approve, assertConsistent, categoryId, createAccount, expectError, expense, financeFixture, FUND, income, reverse, submit, fundOf, fundTransfer, serveModule } from './finlib.mjs';
 
 export default async function fin8(f) {
   const s = suite('fin8');
@@ -266,14 +266,16 @@ export default async function fin8(f) {
         "RejectedBy" = "CreatedBy", "RejectedAtUtc" = now() - interval '${hours} hours', "RejectReason" = 'KPROOF F8' where "Id" = '${await draft(amount, -2)}'`);
     }
 
-    // The system's own documents: a vendor receipt into a warehouse of this fund is a draft with no account; one paid and then
+    // The system's own documents: a vendor receipt while this fund serves the store is a draft with no account; one paid and then
     // cancelled in the store needs review.
-    const wh = (await api('POST', '/api/inventory/warehouses', admin, { code: `KP8-${f.tag}`, nameAr: `KPROOF-F8 مخزن ${f.tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF F8', fundId: fund })).id;
+    const wh = (await api('POST', '/api/inventory/warehouses', admin, { code: `KP8-${f.tag}`, nameAr: `KPROOF-F8 مخزن ${f.tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF F8' })).id;
+    const back = await serveModule(admin, fund, 'Inventory');
     const product = await f.product('F8');
     const [open, paid] = [await f.receipt(wh, [[product, 2, 6]]), await f.receipt(wh, [[product, 3, 5]])];
     const documentOf = (receipt) => waitFor(() => sql1(`select "Id" from fin."FinancialTransactions" where "SourceReceiptId" = '${receipt}'`), 'the draft of the receipt');
     await documentOf(open);
     const doc = await documentOf(paid);
+    await back();
     await api('PUT', `/api/finance/transactions/${doc}`, acc, {
       date: dayOffset(-4), amount: 15, accountId: box, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, sourceSupplierId: null, sourceText: null,
       payeeSupplierId: null, payeeFamilyId: null, payeeText: 'KPROOF', reference: null, notes: null, fromAccountId: null, toAccountId: null }, [204]);
