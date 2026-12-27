@@ -176,6 +176,8 @@ internal sealed record LoanRegistration(Guid FundId, LoanProduct Product, Guid B
             return Result.Failure<LoanRegistration>(scope.Error);
         }
 
+        // Before the read: a second first loan waits here, then finds the product locked and the terms no edit can change.
+        await LoanProductLock.LockAsync(db, command.ProductId, ct);
         LoanProduct? product = await db.LoanProducts.FirstOrDefaultAsync(p => p.Id == command.ProductId, ct);
         if (product is null)
         {

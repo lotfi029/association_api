@@ -3,10 +3,22 @@ using BuildingBlocks.Messaging;
 namespace Hr.Contracts.Roles;
 
 /// <summary>RR: <paramref name="IsDefault"/> - one of the 15 default roles. <paramref name="Area"/> (a <see cref="RoleAreas"/>
-/// value) and <paramref name="MatchesDefault"/> (it still holds exactly its default permissions) are null for any other role.</summary>
+/// value) and <paramref name="MatchesDefault"/> (it still holds exactly its default permissions) are null for any other role.
+/// <paramref name="PermissionCount"/> counts what the role can do: its permissions and those they imply.</summary>
 public sealed record RoleSummary(
-    Guid Id, string Name, string? NameAr, string? Description, bool IsSystemRole, string? Area, bool IsDefault, bool? MatchesDefault);
+    Guid Id,
+    string Name,
+    string? NameAr,
+    string? Description,
+    bool IsSystemRole,
+    string? Area,
+    bool IsDefault,
+    bool? MatchesDefault,
+    int MemberCount,
+    int PermissionCount);
 
+/// <summary><paramref name="Permissions"/> is what the role was given; <paramref name="EffectivePermissions"/> adds the ones
+/// those imply.</summary>
 public sealed record RoleDetail(
     Guid Id,
     string Name,
@@ -16,17 +28,21 @@ public sealed record RoleDetail(
     IReadOnlyList<string> Permissions,
     string? Area,
     bool IsDefault,
-    bool? MatchesDefault);
+    bool? MatchesDefault,
+    IReadOnlyList<string> EffectivePermissions);
 
 /// <summary>Employment status is spelled out as a string, not the domain enum - <c>Hr.Domain</c>
-/// is internal and this contract is public.</summary>
+/// is internal and this contract is public. <paramref name="MayOpen"/>: the reader may open the person's file
+/// (<c>GET /api/employees/{id}</c> answers them) - a role's members are org-wide, a person's file is not.</summary>
 public sealed record RoleMember(
     Guid EmployeeId,
     string EmployeeNumber,
     string FirstNameAr,
     string LastNameAr,
     string EmploymentStatus,
-    bool HasSystemAccess);
+    bool HasSystemAccess,
+    string DepartmentNameAr,
+    bool MayOpen);
 
 public sealed record GetRolesQuery : IQuery<IReadOnlyList<RoleSummary>>;
 

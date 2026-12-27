@@ -2,7 +2,7 @@
 #   push to master / workflow_dispatch: gates, then build AND push ghcr.io/lotfi029/ams-api and ams-migrate
 #                                        tagged <sha> + latest
 #                                        then deploy that sha to the VPS (job `deploy`)
-#   pull_request into master:           gates, then build both images with push: false (nothing published)
+#   pull_request, whatever its base:    gates, then build both images with push: false (nothing published)
 #                                        beside it, job `proofs`: the API proofs that guard money, the money checks and one
 #                                        browser proof, on test stacks; `proofs-ok` is their one result
 # The VPS only pulls (association_docs operations/deploy-hostinger.md). GHCR auth is the workflow's own GITHUB_TOKEN; the deploy job's
@@ -13,7 +13,6 @@ on:
   push:
     branches: [master]
   pull_request:
-    branches: [master]
   workflow_dispatch:
 
 permissions:

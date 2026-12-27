@@ -1,6 +1,7 @@
 using BuildingBlocks;
 using BuildingBlocks.Access;
 using Hr.Contracts.Roles;
+using Hr.Domain.Access;
 using Hr.Domain.Identity;
 using Hr.Infrastructure;
 using Hr.Infrastructure.Access;
@@ -21,13 +22,19 @@ internal static class RoleSummaries
                 .Select(c => new { c.RoleId, c.ClaimValue })
                 .ToListAsync(ct))
             .ToLookup(c => c.RoleId, c => c.ClaimValue!);
+        Dictionary<Guid, int> members = await db.UserRoles
+            .Where(m => ids.Contains(m.RoleId))
+            .GroupBy(m => m.RoleId)
+            .Select(g => new { RoleId = g.Key, Count = g.Count() })
+            .ToDictionaryAsync(m => m.RoleId, m => m.Count, ct);
 
         return [.. rows.Select(r =>
         {
             DefaultRole? definition = RoleCatalog.Find(r.Name);
             return new RoleSummary(
                 r.Id, r.Name!, r.NameAr, r.Description, r.IsSystemRole,
-                definition?.Area, definition is not null, MatchesDefault(definition, held[r.Id], registry));
+                definition?.Area, definition is not null, MatchesDefault(definition, held[r.Id], registry),
+                members.GetValueOrDefault(r.Id), PermissionEvaluator.ExpandImplications(held[r.Id], registry).Count);
         })];
     }
 

@@ -395,6 +395,18 @@ internal static class LoanProductReads
     }
 }
 
+/// <summary>The row lock of a funding type (the "reader after lock" rule): taken before the first read of the product by whoever
+/// registers a loan on it, edits it or changes its state. The first loan sets <see cref="LoanProduct.IsLocked"/>, so without it
+/// two first loans at once both send that update and the second fails; and an edit could slip between a loan's copy of the terms
+/// and the lock. Never taken after a loan, party or account lock.</summary>
+internal static class LoanProductLock
+{
+    public static Task LockAsync(FinanceDbContext db, Guid productId, CancellationToken ct) =>
+        db.Database
+            .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM fin.\"LoanProducts\" WHERE \"Id\" = {productId} FOR UPDATE")
+            .ToListAsync(ct);
+}
+
 internal sealed class CreateLoanProductHandler(FinanceDbContext db) : ICommandHandler<CreateLoanProductCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateLoanProductCommand command, CancellationToken ct = default)
@@ -423,6 +435,7 @@ internal sealed class UpdateLoanProductHandler(FinanceDbContext db) : ICommandHa
 {
     public async Task<Result> HandleAsync(UpdateLoanProductCommand command, CancellationToken ct = default)
     {
+        await LoanProductLock.LockAsync(db, command.Id, ct);
         LoanProduct? product = await db.LoanProducts.FirstOrDefaultAsync(p => p.Id == command.Id, ct);
         if (product is null)
         {
@@ -455,6 +468,7 @@ internal sealed class SetLoanProductActiveHandler(FinanceDbContext db) : IComman
 {
     public async Task<Result> HandleAsync(SetLoanProductActiveCommand command, CancellationToken ct = default)
     {
+        await LoanProductLock.LockAsync(db, command.Id, ct);
         LoanProduct? product = await db.LoanProducts.FirstOrDefaultAsync(p => p.Id == command.Id, ct);
         if (product is null)
         {
