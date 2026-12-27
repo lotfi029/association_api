@@ -21,7 +21,9 @@ internal sealed class SponsorshipMoneyReader(FinanceDbContext db) : ISponsorship
             .ToDictionaryAsync(x => x.Key, x => x.Sum, ct);
         return ids.ToDictionary(id => id, id => posted.GetValueOrDefault(id) + waiting.GetValueOrDefault(id));
     }
+#pragma warning restore AMS0002
 
+#pragma warning disable AMS0002 // org-wide reads for the sponsorship engine (ids and amounts only, no fund scope by design)
     public async Task<IReadOnlyDictionary<Guid, SponsorshipDocumentState>> GetDocumentStatesAsync(
         IReadOnlyCollection<Guid> sourceIds, CancellationToken ct)
     {

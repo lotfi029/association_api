@@ -71,7 +71,7 @@ export default async function fcu1(f) {
     }
     eq(wrong.join('\n'), '', `${GONE.length} routes`);
     eq((await fetch(`${API_URL}${ENTRIES}`)).status, 401, 'not signed in');
-    eq((await request('GET', '/api/spn/lookups/funds', { token: admin })).status, 404, 'the sponsorships\' old fund list');
+    eq((await request('GET', '/api/spn/lookups/funds', { token: admin })).status, 410, 'the sponsorships\' old fund list');
   });
 
   await s.proof(1, 'the five permissions are gone everywhere, once', async () => {

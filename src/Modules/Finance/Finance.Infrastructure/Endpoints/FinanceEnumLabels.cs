@@ -113,7 +113,6 @@ internal static class FinanceEnumLabels
         [ContactOutcome.Refuses] = "يرفض",
         [ContactOutcome.WillRenew] = "سيجدد",
         [ContactOutcome.WillStop] = "سيتوقف",
-        // entryTemplate / entryPlace / entryStatus
         // RAP (2026-12): assetSource / assetStatus / disposalType / payrollStatus left with fixed assets and payroll. The
         // CategoryKind values above stay - old rows still show them.
         // PTY close-out B: an SPN document's state in Finance - twin of web enum-labels `financeState` (05-web «Labels»).

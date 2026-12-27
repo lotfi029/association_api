@@ -100,6 +100,13 @@ internal sealed class SpnEndpoints : IEndpoint
     private static void MapLookups(RouteGroupBuilder spn)
     {
         RouteGroupBuilder lookups = spn.MapGroup("/lookups");
+        // association_docs#221: a program has a pocket of its own, so nobody picks its fund.
+        lookups.Map("/funds", () => Results.Problem(
+                statusCode: StatusCodes.Status410Gone, title: "Spn.RouteGone", detail: "هذا المسار أُزيل. لكل برنامج جيبه.",
+                extensions: new Dictionary<string, object?> { ["replacedBy"] = "GET /api/spn/sponsorships/{id}" }))
+            .RequireAuthorization()
+            .ExcludeFromDescription();
+
         lookups.MapGet("/sponsors", async (IQueryHandler<GetSpnSponsorsQuery, IReadOnlyList<SpnSponsorItem>> h, CancellationToken ct,
             string? search = null, Guid[]? ids = null, bool activeOnly = true) =>
             Ok(await h.HandleAsync(new GetSpnSponsorsQuery(search, ids, activeOnly), ct)))

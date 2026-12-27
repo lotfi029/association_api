@@ -5,7 +5,7 @@ namespace Finance.Contracts;
 /// <c>FinancePermissionSource.ExpectedCount</c>. Referenced by symbol, never as a bare string (the seeded Accountant list
 /// in <c>Hr.Infrastructure.Seeding.FinanceRoleSeeder</c> is the one documented exception, since Hr cannot reference
 /// <c>Finance.Contracts</c>). Every non-View action is <c>ImpliedBy</c> its group's View. Dangerous: <see cref="Funds.AllFunds"/>
-/// (it bypasses fund scope, D-FIN-19) and, rev. 2, <see cref="Loans.WriteOff"/> and <see cref="Entries.Free"/>.
+/// (it bypasses fund scope, D-FIN-19) and <see cref="Loans.WriteOff"/>.
 /// RAP (2026-12): the Assets and Payroll groups (6) left with fixed assets and payroll posting.
 /// </summary>
 public static class FinancePermissions

@@ -215,13 +215,13 @@ internal static class LoanLedger
 
     /// <summary>
     /// The write-off itself, under <see cref="LockAsync"/>: everything that remains is forgiven, the loan is WrittenOff, and
-    /// the record keeps the amount, date, reason, file and who. The one writer of <c>fin.LoanWriteOffs</c>, for the one-step
-    /// write-off and for an entry from before it alike. Cash, accounts and party accounts are not touched.
+    /// the record keeps the amount, date, reason, file and who. The one writer of <c>fin.LoanWriteOffs</c>. Cash and
+    /// accounts are not touched.
     /// </summary>
     public static Result<LoanWriteOff> ApplyWriteOff(
-        FinanceDbContext db, LoanState state, DateOnly date, string reason, LoanWriteOffFile? file, Guid by, DateTime nowUtc, Guid? sourceEntryId = null)
+        FinanceDbContext db, LoanState state, DateOnly date, string reason, LoanWriteOffFile? file, Guid by, DateTime nowUtc)
     {
-        Result<LoanWriteOff> record = LoanWriteOff.Create(state.Loan.Id, state.Loan.Remaining, date, reason, file, by, nowUtc, sourceEntryId);
+        Result<LoanWriteOff> record = LoanWriteOff.Create(state.Loan.Id, state.Loan.Remaining, date, reason, file, by, nowUtc);
         if (record.IsFailure)
         {
             return record;

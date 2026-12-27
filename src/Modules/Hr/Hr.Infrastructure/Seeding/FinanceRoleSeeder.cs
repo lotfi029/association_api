@@ -42,9 +42,9 @@ internal static class FinanceRoleSeeder
     }
 
     /// <summary>
-    /// PTY (sponsor and family accounts), marker <c>Seed.FinanceRolesV7</c>, once: FinanceManager gets
-    /// <c>Finance.PartyAccounts.Move</c> and <c>Beneficiaries.SponsorOrders.ChargeAssociation</c> (both dangerous; Admin gets
-    /// them through the registry). A renamed or deleted role is skipped. (V6 was already taken by KD-3, so the party grants
+    /// PTY (sponsor and family accounts), marker <c>Seed.FinanceRolesV7</c>, once: gave FinanceManager
+    /// <c>Finance.PartyAccounts.Move</c> and <c>Beneficiaries.SponsorOrders.ChargeAssociation</c> on databases
+    /// from before both were removed. (V6 was already taken by KD-3, so the party grants
     /// are V7.)
     /// </summary>
     private static async Task SeedV7Async(HrDbContext db, TimeProvider timeProvider, CancellationToken ct)
