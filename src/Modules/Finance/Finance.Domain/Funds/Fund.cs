@@ -7,8 +7,8 @@ namespace Finance.Domain.Funds;
 /// <summary>
 /// Plan §1, table 1 - «الصناديق». D-FIN-7: two system funds (General «صندوق الخير العام», Kitchen «صندوق المطبخ»),
 /// seeded by <c>FinanceSeeder</c> and <see cref="IsSystem"/>; the general one never stops (<see cref="NeverStops"/>); every other fund is created with
-/// <see cref="FundKind.Other"/> (e.g. a zakat fund). D-FIN-9: a fund's balance is the sum of its accounts' balances -
-/// there is no balance column here.
+/// <see cref="FundKind.Other"/> (e.g. a zakat fund). A fund's balance is the sum of its own movements - there is no balance
+/// column here.
 /// </summary>
 internal sealed class Fund : Entity, IAuditable
 {
@@ -30,6 +30,16 @@ internal sealed class Fund : Entity, IAuditable
     public FundKind Kind { get; private set; }
     public bool IsSystem { get; private set; }
     public string? Notes { get; private set; }
+
+    /// <summary>«يسمح بالسالب»: with a confirm, a posting may take the fund below zero. Off for every new fund. The account it is
+    /// paid from never goes below zero.</summary>
+    public bool AllowNegative { get; private set; }
+
+    /// <summary>The module it serves; at most one ACTIVE fund serves each (<c>UX_Funds_ServesModule</c>).</summary>
+    public FundModule? ServesModule { get; private set; }
+
+    /// <summary>The fund this one is a pocket of. Nothing writes it before the program pockets (association_docs#158).</summary>
+    public Guid? ParentFundId { get; private set; }
 
     /// <summary>A user-created fund - always <see cref="FundKind.Other"/>, never a system fund.</summary>
     public static Result<Fund> Create(string code, string nameAr, string? notes)
@@ -93,7 +103,15 @@ internal sealed class Fund : Entity, IAuditable
             return DomainErrors.NameRequired;
         }
 
-        return new Fund(code, nameAr, kind, isSystem: true, notes: null);
+        return new Fund(code, nameAr, kind, isSystem: true, notes: null)
+        {
+            ServesModule = kind switch
+            {
+                FundKind.Kitchen => FundModule.Kitchen,
+                FundKind.Loan => FundModule.Loans,
+                _ => null,
+            },
+        };
     }
 
     /// <summary>The code is immutable; names and notes can change on any fund, system ones included.</summary>
@@ -109,6 +127,11 @@ internal sealed class Fund : Entity, IAuditable
 
         return Result.Success();
     }
+
+    public void SetAllowNegative(bool allow) => AllowNegative = allow;
+
+    /// <summary>The caller checked, under the modules' key, that no other active fund serves it.</summary>
+    public void Serve(FundModule? module) => ServesModule = module;
 
     /// <summary>«صندوق الخير العام»: the one fund that never stops - a Draft with no account waits on it.</summary>
     public bool NeverStops => Kind == FundKind.General;

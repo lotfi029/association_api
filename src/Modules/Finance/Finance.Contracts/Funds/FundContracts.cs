@@ -6,11 +6,13 @@ namespace Finance.Contracts.Funds;
 /// is on. One of the two may be below zero while the total is not. <c>AccountCount</c>: the accounts that belong to it today.
 /// <para><c>WaitingIn</c> / <c>WaitingOut</c>: what its documents that still wait to post (Draft, PendingApproval) would bring in
 /// and take out; a transfer between two funds waits out on one and in on the other. <c>WaitingCount</c> counts them all, also a
-/// transfer inside the fund and a document with no amount yet, which move nothing.</para></summary>
+/// transfer inside the fund and a document with no amount yet, which move nothing.</para>
+/// <para><c>AllowNegative</c>: «يسمح بالسالب». <c>ServesModule</c>: Inventory, Kitchen, Needs, Sponsorships, Loans or null.</para></summary>
 public sealed record FundSummary(
     Guid Id, string Code, string NameAr, string Kind, bool IsSystem, bool IsActive, string? Notes,
     decimal Balance, decimal CashBalance, decimal BankBalance, int AccountCount,
-    decimal WaitingIn = 0, decimal WaitingOut = 0, int WaitingCount = 0);
+    decimal WaitingIn = 0, decimal WaitingOut = 0, int WaitingCount = 0,
+    bool AllowNegative = false, string? ServesModule = null, Guid? ParentFundId = null);
 
 /// <summary>One document of a fund (<c>GET /funds/{id}/documents</c>). <c>Effect</c>: what the document did to THIS fund, the sum of
 /// the fund's own movements of it - minus on the giving side of a transfer between funds and plus on the other, 0 for a transfer
@@ -34,12 +36,26 @@ public sealed record GetFundQuery(Guid Id) : IQuery<FundSummary>;
 public sealed record GetFundDocumentsQuery(Guid FundId, DateOnly? From, DateOnly? To, string? Search, int? Page, int? PageSize)
     : IQuery<IReadOnlyList<FundDocumentRow>>;
 
-public sealed record CreateFundCommand(string Code, string NameAr, string? Notes) : ICommand<Guid>;
+/// <summary><see cref="AllowNegative"/> also needs Finance.Funds.AllowNegative (403 <c>Finance.AllowNegativeRequired</c>).</summary>
+public sealed record CreateFundCommand(string Code, string NameAr, string? Notes, string? ServesModule = null, bool AllowNegative = false) : ICommand<Guid>;
 
 public sealed record UpdateFundCommand(Guid Id, string NameAr, string? Notes) : ICommand;
 
 /// <summary><see cref="ConfirmWaiting"/>: the caller was told that documents wait on the fund and stops it all the same.</summary>
 public sealed record SetFundActiveCommand(Guid Id, bool IsActive, bool ConfirmWaiting = false) : ICommand;
+
+public sealed record SetFundAllowNegativeCommand(Guid Id, bool AllowNegative) : ICommand;
+
+/// <summary><see cref="Module"/>: Inventory, Kitchen, Needs, Sponsorships, Loans, or null for none. One active fund at most serves a
+/// module (409 <c>Finance.FundModuleTaken</c>).</summary>
+public sealed record SetFundModuleCommand(Guid Id, string? Module) : ICommand;
+
+/// <summary>One change of a fund. <c>Field</c>: Created, NameAr, IsActive, AllowNegative or ServesModule; <c>From</c> / <c>To</c> as text
+/// (true / false, a module's name, or null).</summary>
+public sealed record FundChange(DateTime AtUtc, string Field, string? From, string? To, Guid? ByEmployeeId, string? ByNameAr);
+
+/// <summary>The fund's changes, newest first.</summary>
+public sealed record GetFundChangesQuery(Guid FundId) : IQuery<IReadOnlyList<FundChange>>;
 
 public sealed record GetFundAccessQuery(Guid FundId) : IQuery<IReadOnlyList<FundAccessItem>>;
 

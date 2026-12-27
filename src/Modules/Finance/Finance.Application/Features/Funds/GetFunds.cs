@@ -67,7 +67,8 @@ internal static class FundSummaries
             FundWaitingSum? waits = waiting.GetValueOrDefault(f.Id);
             return new FundSummary(
                 f.Id, f.Code, f.NameAr, f.Kind.ToString(), f.IsSystem, f.IsActive, f.Notes, cash + bank, cash, bank, count,
-                waits?.In ?? 0m, waits?.Out ?? 0m, waits?.Count ?? 0);
+                waits?.In ?? 0m, waits?.Out ?? 0m, waits?.Count ?? 0,
+                f.AllowNegative, f.ServesModule?.ToString(), f.ParentFundId);
         })];
     }
 }

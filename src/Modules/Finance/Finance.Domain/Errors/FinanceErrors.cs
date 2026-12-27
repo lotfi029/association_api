@@ -27,6 +27,25 @@ internal static class FinanceErrors
             Extensions = new Dictionary<string, object?> { ["waiting"] = waiting },
         };
 
+    public static readonly Error FundModuleInvalid = Error.BadRequest(
+        "Finance.FundModuleInvalid", "The module is Inventory, Kitchen, Needs, Sponsorships or Loans.");
+
+    /// <summary>One active fund at most serves a module. {0}: the fund that serves it now.</summary>
+    public static Error FundModuleTaken(string fundNameAr) =>
+        Error.Conflict("Finance.FundModuleTaken", "«{0}» already serves this module. Take it off that fund first.") with { Args = [fundNameAr] };
+
+    /// <summary>As <see cref="FundModuleTaken"/>, to a caller whose funds don't include the other one.</summary>
+    public static readonly Error FundModuleTakenHidden = Error.Conflict(
+        "Finance.FundModuleTakenHidden", "Another fund already serves this module.");
+
+    /// <summary>«يسمح بالسالب» is <c>Finance.Funds.AllowNegative</c>'s, also while a fund is created.</summary>
+    public static readonly Error AllowNegativeRequired = Error.Forbidden(
+        "Finance.AllowNegativeRequired", "You may not change whether a fund goes below zero.");
+
+    /// <summary>The posting would take the fund below zero (the fund check in <c>MoneyLedgerEngine</c>).</summary>
+    public static readonly Error FundShort = Error.Conflict(
+        "Finance.FundShort", "The fund does not have enough for this movement.");
+
     public static readonly Error FundInactive = Error.Conflict("Finance.FundInactive", "The fund is inactive.");
 
     public static readonly Error EmployeeNotFound = Error.NotFound("Finance.EmployeeNotFound", "An employee in the list was not found.");

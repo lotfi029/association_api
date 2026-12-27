@@ -307,7 +307,10 @@ internal static class FinanceRoleSeeder
 
     /// <summary>Plan §4: every Finance permission - 23 at F1, 39 since rev. 2 (a fresh database gets all 39 here).</summary>
     private static IEnumerable<string> FinanceManagerPermissions(IPermissionRegistry registry) =>
-        registry.All.Where(p => p.Module == "Finance").Select(p => p.Permission);
+        registry.All.Where(p => p.Module == "Finance" && p.Permission != AdminOnlyPermission).Select(p => p.Permission);
+
+    /// <summary>association_docs#213: which funds may go below zero is Admin's alone, on a new database as on an existing one.</summary>
+    private const string AdminOnlyPermission = "Finance.Funds.AllowNegative";
 
     /// <summary>
     /// Plan §4: all 8 Views, plus <c>Funds.AllFunds</c>, <c>Transactions.Create/Submit/Cancel/Reverse</c>,

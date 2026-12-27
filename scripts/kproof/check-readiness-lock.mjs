@@ -184,6 +184,7 @@ const ACCOUNT_LOCKS = [
 ];
 const EDIT_LOCK = 'MoneyLedgerEngine.LockAccountForEditAsync(';
 const RAW_ACCOUNT_LOCK = /FinancialAccounts\\?"[^;]*\bFOR (?:NO KEY UPDATE|UPDATE|KEY SHARE|SHARE)\b/;
+const RAW_FUND_LOCK = /\bFunds\\?"[^;]*\bFOR (?:NO KEY UPDATE|UPDATE|KEY SHARE|SHARE)\b/;
 const financeChecked = [];
 for (const file of walk(FINANCE)) {
   const name = file.split(/[\\/]/).pop();
@@ -196,8 +197,17 @@ for (const file of walk(FINANCE)) {
       if (!body.includes(`FinancialAccounts\\"`) || !body.includes(lock)) failures.push(`${rel}: ${method} does not lock the account rows with «${lock}»`);
       else financeChecked.push(`${rel} (${method})`);
     }
+    // association_docs#214: the funds are the last lock - inside the engine, in id order, after the accounts of the same posting.
+    const post = src.slice(src.indexOf('Task<Result> PostAsync('), src.indexOf('Task<Result> CheckFundsAsync('));
+    const accountsAt = post.indexOf('await LockAccountsAsync(');
+    const fundsAt = post.indexOf('await CheckFundsAsync(');
+    const fundLock = src.slice(src.indexOf('Task LockFundsAsync('));
+    if (accountsAt < 0 || fundsAt < accountsAt) failures.push(`${rel}: PostAsync does not check the funds after it locks the accounts`);
+    else if (!fundLock.includes('fin.\\"Funds\\"') || !fundLock.includes('ORDER BY \\"Id\\" FOR NO KEY UPDATE"')) failures.push(`${rel}: LockFundsAsync does not lock the fund rows in id order`);
+    else financeChecked.push(`${rel} (accounts, then funds)`);
     continue;
   }
+  if (RAW_FUND_LOCK.test(src)) failures.push(`${rel}: locks a fund row itself - only MoneyLedgerEngine does`);
   if (RAW_ACCOUNT_LOCK.test(src)) failures.push(`${rel}: locks an account row itself - only MoneyLedgerEngine does`);
   const edit = src.indexOf(EDIT_LOCK);
   if (edit >= 0) {

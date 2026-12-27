@@ -16,7 +16,7 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227060231_MainCashBox";
+    public override string LastMigrationId => "20261227103514_FundSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -794,6 +794,11 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
+                b.Property<bool>("AllowNegative")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false);
+
                 b.Property<string>("Code")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -821,6 +826,12 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(500)
                     .HasColumnType("character varying(500)");
 
+                b.Property<Guid?>("ParentFundId")
+                    .HasColumnType("uuid");
+
+                b.Property<byte?>("ServesModule")
+                    .HasColumnType("smallint");
+
                 b.Property<DateTime?>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -835,6 +846,12 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Code")
                     .IsUnique();
 
+                b.HasIndex("ParentFundId");
+
+                b.HasIndex(new[] { "ServesModule" }, "UX_Funds_ServesModule")
+                    .IsUnique()
+                    .HasFilter("\"ServesModule\" IS NOT NULL AND \"IsActive\"");
+
                 b.HasIndex(new[] { "Kind" }, "UX_Funds_SystemKind")
                     .IsUnique()
                     .HasFilter("\"Kind\" IN (1, 2, 4)");
@@ -842,6 +859,10 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Funds", "fin", t =>
                     {
                         t.HasCheckConstraint("CK_Funds_Kind", "\"Kind\" BETWEEN 1 AND 4");
+
+                        t.HasCheckConstraint("CK_Funds_Parent", "\"ParentFundId\" <> \"Id\"");
+
+                        t.HasCheckConstraint("CK_Funds_ServesModule", "\"ServesModule\" BETWEEN 1 AND 5");
                     });
             });
 
@@ -2596,6 +2617,14 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Finance.Domain.Categories.TransactionCategory", null)
                     .WithMany()
                     .HasForeignKey("ToCategoryId")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("Finance.Domain.Funds.Fund", b =>
+            {
+                b.HasOne("Finance.Domain.Funds.Fund", null)
+                    .WithMany()
+                    .HasForeignKey("ParentFundId")
                     .OnDelete(DeleteBehavior.Restrict);
             });
 

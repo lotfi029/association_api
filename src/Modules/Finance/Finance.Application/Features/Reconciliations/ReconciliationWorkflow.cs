@@ -116,10 +116,16 @@ internal sealed class SubmitReconciliationHandler(FinanceDbContext db, IFundCont
         {
             string code = difference > 0 ? TransactionCategory.SystemCodes.ReconciliationGain : TransactionCategory.SystemCodes.ReconciliationLoss;
             Guid categoryId = await db.TransactionCategories.Where(c => c.Code == code).Select(c => c.Id).FirstAsync(ct);
-            FundKind fundKind = await db.Funds.Where(f => f.Id == r.FundId).Select(f => f.Kind).FirstAsync(ct);
+            Guid fundId = command.FundId ?? r.FundId;
+            FundKind? fundKind = await db.Funds.ApplyFundScope(fundContext).Where(f => f.Id == fundId).Select(f => (FundKind?)f.Kind).FirstOrDefaultAsync(ct);
+            if (fundKind is null)
+            {
+                return Result.Failure<ReconciliationApproved>(FinanceErrors.FundNotFound);
+            }
+
             string number = await DocumentNumbering.NextAsync(db, "adj", "ADJ", ct);
             Result<FinancialTransaction> created = FinancialTransaction.NewAdjustment(
-                number, r.AsOfDate, Math.Abs(difference), difference > 0 ? (short)1 : (short)-1, r.AccountId, r.FundId, fundKind, categoryId,
+                number, r.AsOfDate, Math.Abs(difference), difference > 0 ? (short)1 : (short)-1, r.AccountId, fundId, fundKind.Value, categoryId,
                 r.Id, $"{r.Number}: {r.Reason}", r.SubmittedBy ?? r.PreparedBy, nowUtc);
             if (created.IsFailure)
             {
