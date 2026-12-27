@@ -13,7 +13,7 @@ namespace Finance.Infrastructure.IntegrationEvents;
 
 /// <summary>
 /// PO-6S (G1): a vendor's purchase return was submitted in Inventory - record a Draft income «مرتجع مشتريات» (the vendor
-/// owes the returned goods' value) on the PO's or warehouse's fund, else the General fund. The receipt handler's rules:
+/// owes the returned goods' value) on the fund its receipt was paid from, else the one that serves the kitchen or the store. The receipt handler's rules:
 /// never throws for a business reason (flags <c>NeedsReview</c> instead), idempotent on <c>SourceReceiptId</c> = the return
 /// document's id, kitchen or store by the purchase order or warehouse. No account - the accountant picks it and posts when the money (or credit) arrives.
 /// <para><b>AMS0002-exempt, per-method</b>: a system-authored reaction to an Inventory event. Listed in CLAUDE.md.</para>
@@ -28,12 +28,13 @@ internal sealed class VendorReturnConfirmedHandler(FinanceDbContext db, IPurchas
             return;
         }
 
-        Fund? fund = @event.FundId is Guid fundId ? await db.Funds.FirstOrDefaultAsync(f => f.Id == fundId, ct) : null;
-        fund ??= await db.Funds.Where(f => f.IsSystem && f.Kind == FundKind.General).OrderBy(f => f.CreatedAtUtc).FirstOrDefaultAsync(ct);
-        if (fund is null)
-        {
-            return;
-        }
+        bool forKitchen = await purchaseOrders.IsForKitchenAsync(@event.PurchaseOrderId, @event.WarehouseId, ct);
+        // The money goes back to the fund that paid for the goods, even if another one serves the module by now.
+        Guid? paidBy = @event.OriginalReceiptId is Guid receiptId
+            ? await db.FinancialTransactions.Where(t => t.SourceReceiptId == receiptId).Select(t => (Guid?)t.FundId).FirstOrDefaultAsync(ct)
+            : null;
+        Guid fundId = paidBy ?? await ModuleFund.IdAsync(db, forKitchen ? FundModule.Kitchen : FundModule.Inventory, ct);
+        Fund fund = await db.Funds.FirstAsync(f => f.Id == fundId, ct);
 
         List<string> reasons = [];
         if (!fund.IsActive)
@@ -60,7 +61,6 @@ internal sealed class VendorReturnConfirmedHandler(FinanceDbContext db, IPurchas
             reasons.Add($"قيمة المرتجع {@event.ValuedTotal.ToString("0.00", CultureInfo.InvariantCulture)} تتجاوز الحد الأقصى للحركة");
         }
 
-        bool forKitchen = await purchaseOrders.IsForKitchenAsync(@event.PurchaseOrderId, @event.WarehouseId, ct);
         string number = await DocumentNumbering.NextAsync(db, "inc", "INC", ct);
         decimal amount = Math.Clamp(@event.ValuedTotal, 0m, FinancialTransaction.MaxAmount);
         db.FinancialTransactions.Add(FinancialTransaction.NewSystemPurchaseReturnDraft(

@@ -4,7 +4,7 @@ namespace Finance.Contracts.Events;
 
 /// <summary>
 /// KOC. Raised by Kitchen when a «تكلفة أخرى» is added to a production request (or sent again after its expense was
-/// rejected, cancelled or reversed). Finance's handler records a system Draft expense on the line's fund (else the Kitchen fund) under
+/// rejected, cancelled or reversed). Finance's handler records a system Draft expense on the fund that serves the kitchen under
 /// «تكاليف تشغيل المطبخ», with <see cref="ExpenseId"/> as its id - a replay finds it and does nothing. The finance manager
 /// picks the account and submits; the approval checks the balance.
 /// <para>
@@ -20,8 +20,7 @@ public sealed record KitchenOtherCostRecorded(
     decimal Amount, DateOnly Date, string? Notes, Guid? FundId = null) : IIntegrationEvent;
 
 /// <summary>KOC. The kitchen changed a cost whose expense is still a Draft: Finance updates its amount and texts; any other
-/// state is flagged <c>NeedsReview</c>. INT-2: <see cref="FundId"/> is set only when the line moved to another
-/// fund - a Draft moves to it, a submitted expense is flagged; null leaves the document on the fund it has. Same shipping rule.</summary>
+/// state is flagged <c>NeedsReview</c>. <see cref="FundId"/> is no longer sent or read. Same shipping rule.</summary>
 public sealed record KitchenOtherCostChanged(
     Guid EventId, DateTimeOffset OccurredAtUtc,
     Guid CostId, Guid ExpenseId, string RequestNumber, string CostNameAr, decimal Amount, string? Notes, Guid? FundId = null) : IIntegrationEvent;

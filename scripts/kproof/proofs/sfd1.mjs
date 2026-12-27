@@ -20,7 +20,7 @@
 // Every money proof ends with fin_balance_check.sql, fin_loan_check.sql and fin_party_check.sql (0 rows each).
 import { api, dayOffset, eq, fail, familyBody, familyHead, ok, request, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
 import {
-  apiLogCount, assertLoanConsistent, balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, fundTransfer, income, reverse,
+  apiLogCount, assertLoanConsistent, balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, fundTransfer, income, reverse, serveModule,
   setFundAccess, submit, txn,
 } from './finlib.mjs';
 import { borrower, LOAN, loanRow, product, registerLoan, setup } from './loanlib.mjs';
@@ -395,14 +395,16 @@ export default async function sfd1(f) {
   await s.proof(14, 'A Draft made by the store: the accountant changes its fund, then posts it', async () => {
     const item = await f.product('SFD');
     const warehouse = (await api('POST', '/api/inventory/warehouses', admin, {
-      code: null, nameAr: `KPROOF-مخزن SFD ${tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF', fundId: ctx.A })).id;
+      code: null, nameAr: `KPROOF-مخزن SFD ${tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF' })).id;
     const { id: order } = await api('POST', '/api/inventory/purchase-orders', admin, { warehouseId: warehouse, supplierId: f.ids.vendor, notes: 'KPROOF' }, [201]);
     await api('POST', `/api/inventory/purchase-orders/${order}/lines`, admin, { productId: item, quantity: 2, notes: null, uomId: null }, [201]);
     await api('PUT', `/api/inventory/purchase-orders/${order}/send`, admin, undefined, [204]);
+    const back = await serveModule(admin, ctx.A, 'Inventory');
     await f.receipt(warehouse, [[item, 2, 10]], { purchaseOrderId: order });
     const id = await waitFor(() => sql1(`select "Id" from fin."FinancialTransactions" where "SourcePurchaseOrderId" = '${order}'`), 'the receipt\'s Draft');
+    await back();
     const d = await txn(fm, id);
-    eq(`${d.fundId} ${d.amount} ${d.accountId}`, `${ctx.A} 20 null`, 'on the warehouse\'s fund');
+    eq(`${d.fundId} ${d.amount} ${d.accountId}`, `${ctx.A} 20 null`, 'on the fund that serves the store');
     await api('PUT', `${T}/${id}`, fm, {
       date: d.date, amount: d.amount, accountId: ctx.box, fundId: ctx.B, categoryId: d.categoryId, paymentMethod: null, sourceSupplierId: null, sourceText: null,
       payeeSupplierId: d.payeeSupplierId, payeeFamilyId: null, payeeText: d.payeeText, reference: d.reference, notes: d.notes, fromAccountId: null, toAccountId: null }, [204]);

@@ -10,7 +10,7 @@ namespace Kitchen.Contracts;
 /// </summary>
 public static class KitchenPermissions
 {
-    /// <summary>Production without kitchens (2026-12-04): the production settings - the default fund and warehouse a new line
+    /// <summary>Production without kitchens (2026-12-04): the production settings - the default warehouse a new line
     /// starts with. Replaces the removed <c>Kitchen.Kitchens.*</c> and <c>Kitchen.Seasons.*</c>.</summary>
     public static class Settings
     {

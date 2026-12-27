@@ -83,6 +83,5 @@ internal sealed class InventoryModule : IModule
     {
         InventoryDbContext db = services.GetRequiredService<InventoryDbContext>();
         await InventorySettingsSeeder.SeedAsync(db, ct);
-        await WarehouseFundSeeder.SeedAsync(db, services.GetRequiredService<Finance.Contracts.Funds.IFundDirectory>(), ct);
     }
 }

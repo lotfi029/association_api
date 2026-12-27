@@ -72,7 +72,6 @@ internal sealed class KitchenPurchaseRequestedHandler(InventoryDbContext db, Tim
                     PurchaseOrder.KitchenLineRefType, @event.ProductionLineId, @event.ProductionLineNumber,
                     @event.Notes ?? (@event.ProductionLineNumber is null ? "شراء مطبخ" : $"شراء مطبخ لبند {@event.ProductionLineNumber}"), @event.RequestedByEmployeeId))
             .ValueOrThrow();
-        order.SetFund(@event.FundId); // D8: the fund chosen on the line's PO
         order.SetRequestedDeliveryDate(@event.RequestedDeliveryDate);
         db.PurchaseOrders.Add(order);
         foreach (KitchenPurchaseRequestedLine l in lines)

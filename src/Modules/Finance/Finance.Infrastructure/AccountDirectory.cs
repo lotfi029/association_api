@@ -17,7 +17,7 @@ internal sealed class AccountDirectory(FinanceDbContext db, IFundContext fundCon
         await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext).Where(a => a.Id == accountId)
             .Select(a => new AccountRef(a.Id, a.Number, a.NameAr, a.IsActive)).FirstOrDefaultAsync(ct);
 
-    public Task<Guid> GetNeedsFundIdAsync(CancellationToken ct = default) => NeedsFund.IdAsync(db, ct);
+    public Task<Guid> GetNeedsFundIdAsync(CancellationToken ct = default) => ModuleFund.IdAsync(db, FundModule.Needs, ct);
 
 #pragma warning disable AMS0002 // The needs' default account is one org-wide choice; only its id and name leave Finance, no balance.
     public async Task<AccountRef?> GetNeedsDefaultAsync(CancellationToken ct = default)
@@ -31,12 +31,12 @@ internal sealed class AccountDirectory(FinanceDbContext db, IFundContext fundCon
 #pragma warning restore AMS0002
 }
 
-/// <summary>association_docs#216: the fund a family's money need is paid from - the active one that serves needs, else the general fund.
-/// Never the need's stored fund.</summary>
-internal static class NeedsFund
+/// <summary>The fund a module's documents land on: the active one that serves it, else the general fund. The only place that decides it -
+/// never a fund a warehouse, an order, a production line or a need still stores.</summary>
+internal static class ModuleFund
 {
-    public static async Task<Guid> IdAsync(FinanceDbContext db, CancellationToken ct) =>
-        await db.Funds.AsNoTracking().Where(f => f.IsActive && f.ServesModule == FundModule.Needs).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(ct)
+    public static async Task<Guid> IdAsync(FinanceDbContext db, FundModule module, CancellationToken ct) =>
+        await db.Funds.AsNoTracking().Where(f => f.IsActive && f.ServesModule == module).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(ct)
         ?? await PartyAccounts.GeneralFundIdAsync(db, ct);
 }
 

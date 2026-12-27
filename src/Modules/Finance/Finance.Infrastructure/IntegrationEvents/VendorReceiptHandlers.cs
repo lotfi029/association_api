@@ -12,8 +12,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Finance.Infrastructure.IntegrationEvents;
 
 /// <summary>
-/// F6 (D-FIN-20, O5, R9): a vendor receipt was confirmed in Inventory - record a Draft expense for it, on the receiving
-/// warehouse's fund (KPW; else the General fund). A purchase of the kitchen goes under «مشتريات المطبخ», any other under
+/// F6 (D-FIN-20, O5, R9): a vendor receipt was confirmed in Inventory - record a Draft expense for it, on the
+/// fund that serves the kitchen or the store (<see cref="ModuleFund"/>). A purchase of the kitchen goes under «مشتريات المطبخ», any other under
 /// «مشتريات المخزن», whatever the fund (both fit any fund). PNK D14: no kitchen or season dimension (the event's <c>KitchenId</c> is always null now). No account is picked - the
 /// accountant chooses it before submitting. The amount is the valued total (0 «بلا سعر» when no line is valued; submit
 /// refuses it until an amount is set).
@@ -25,7 +25,7 @@ namespace Finance.Infrastructure.IntegrationEvents;
 /// </para>
 /// <para>
 /// <b>Never throws for a business reason</b> (the outbox retries a thrown handler forever, K0): a missing or inactive
-/// category, an inactive fund, or unvalued lines still record the draft, with
+/// category or unvalued lines still record the draft, with
 /// <c>NeedsReview</c> and the reasons. <b>Idempotent twice over</b>: the inbox dedupes the event id, and a draft already
 /// carrying this <c>SourceReceiptId</c> makes a replay (a reset outbox row with the inbox row deleted) a no-op; the partial
 /// unique index <c>UX_FinancialTransactions_SourceReceiptId</c> is the backstop. Stages and saves inside
@@ -44,22 +44,11 @@ internal sealed class VendorReceiptConfirmedHandler(FinanceDbContext db, IPurcha
             return;
         }
 
-        // KPW: the receiving warehouse's own fund when it names one; otherwise the system General fund.
-        Fund? fund = @event.FundId is Guid fundId ? await db.Funds.FirstOrDefaultAsync(f => f.Id == fundId, ct) : null;
-        fund ??= await db.Funds.Where(f => f.IsSystem && f.Kind == FundKind.General).OrderBy(f => f.CreatedAtUtc).FirstOrDefaultAsync(ct);
-        if (fund is null)
-        {
-            // Both system funds are seeded on every boot (FinanceSeeder); nothing to record against without one.
-            return;
-        }
+        bool forKitchen = @event.KitchenId is not null || await purchaseOrders.IsForKitchenAsync(@event.PurchaseOrderId, @event.WarehouseId, ct);
+        Guid fundId = await ModuleFund.IdAsync(db, forKitchen ? FundModule.Kitchen : FundModule.Inventory, ct);
+        Fund fund = await db.Funds.FirstAsync(f => f.Id == fundId, ct);
 
         List<string> reasons = [];
-        if (!fund.IsActive)
-        {
-            reasons.Add(FinancialTransaction.FundInactiveReason);
-        }
-
-        bool forKitchen = @event.KitchenId is not null || await purchaseOrders.IsForKitchenAsync(@event.PurchaseOrderId, @event.WarehouseId, ct);
         string code = forKitchen ? TransactionCategory.SystemCodes.KitchenPurchases : TransactionCategory.SystemCodes.StorePurchases;
         TransactionCategory? category = await db.TransactionCategories.FirstOrDefaultAsync(c => c.Code == code, ct);
         if (category is null || !category.IsActive)

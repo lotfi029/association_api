@@ -26,7 +26,6 @@ namespace Kitchen.Application.Features.Production;
 /// <list type="bullet">
 /// <item>KL-A6 destination: the lines' own warehouse (one of «مخازن المطبخ», Q11). The chosen lines must share it, and a given
 /// destination must be it (409 <c>Supply.PurchaseWarehouseMismatch</c>): received goods are attributed to the line in its warehouse.</item>
-/// <item>Fund: the given one, else the first line's fund.</item>
 /// <item>Supplier: the given one, else «الجمعية» (<see cref="SystemSuppliers.Association"/>). Finance approves the PO.</item>
 /// <item>One purchase-only material request (<c>KMR_</c>, Submitted, source = the destination) per line links it to the PO.</item>
 /// <item>KL-A3: the caller may send its own items (any unit, optional price), notes, and send the PO to finance at once; else it
@@ -82,8 +81,6 @@ internal sealed class CreateLinePurchaseOrderHandler(
         {
             return SupplyErrors.PurchaseWarehouseMismatch;
         }
-
-        Guid? fundId = command.FundId ?? lines[0].FundId;
 
         List<(ProductionLine Line, Guid ItemId, decimal Qty)> buys = [];
         Dictionary<Guid, decimal> givenPrices = [];
@@ -228,7 +225,7 @@ internal sealed class CreateLinePurchaseOrderHandler(
             [.. itemIds.Select(i => new KitchenPurchaseRequestedLine(i, buys.Where(b => b.ItemId == i).Sum(b => b.Qty),
                 givenPrices.TryGetValue(i, out decimal given) ? given : prices.GetValueOrDefault(i).Price is > 0 and var p ? p : null))],
             single?.Id, single?.Number, null, delivery, null, null, supplierId, append ? true : null,
-            Guid.TryParse(currentUser.UserId, out Guid me) ? me : null, fundId,
+            Guid.TryParse(currentUser.UserId, out Guid me) ? me : null, null,
             notes, command.SendForApproval ? true : null));
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
@@ -236,7 +233,7 @@ internal sealed class CreateLinePurchaseOrderHandler(
 
         return new RequestPurchaseResult(poId, append, delivery,
             [.. buys.GroupBy(b => (b.Line.Id, b.Line.Number, b.ItemId)).Select(g => new RequestPurchaseLine(g.Key.Id, g.Key.Number, g.Key.ItemId, g.Sum(b => b.Qty)))],
-            destination, fundId);
+            destination);
     }
 
     /// <summary>The default notes of an order for several lines: their numbers (the first 20, so it fits the 500 characters).</summary>

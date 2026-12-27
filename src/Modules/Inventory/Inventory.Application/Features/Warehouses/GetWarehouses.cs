@@ -1,5 +1,4 @@
 using BuildingBlocks.Messaging;
-using Finance.Contracts.Funds;
 using FluentValidation;
 using Inventory.Contracts.Warehouses;
 using Inventory.Domain.Enums;
@@ -18,7 +17,7 @@ internal sealed class GetWarehousesValidator : AbstractValidator<GetWarehousesQu
 /// <summary>Inventory.Warehouses.View - the warehouse master list, not warehouse-scoped (N2). <c>kind</c> Main (default) |
 /// Kitchen | All and an optional <c>categoryId</c> (D12). Main leaves out the kitchen store and the warehouses of an
 /// "outside main stock" category unless that category is named.</summary>
-internal sealed class GetWarehousesHandler(InventoryDbContext db, IFundDirectory funds) : IQueryHandler<GetWarehousesQuery, IReadOnlyList<WarehouseSummary>>
+internal sealed class GetWarehousesHandler(InventoryDbContext db) : IQueryHandler<GetWarehousesQuery, IReadOnlyList<WarehouseSummary>>
 {
     public async Task<Result<IReadOnlyList<WarehouseSummary>>> HandleAsync(GetWarehousesQuery query, CancellationToken ct = default)
     {
@@ -52,23 +51,17 @@ internal sealed class GetWarehousesHandler(InventoryDbContext db, IFundDirectory
                 x.w.IsActive,
                 x.w.IsKitchenStore,
                 x.w.RequireReceiving,
-                x.w.FundId,
                 x.w.CategoryId,
                 CategoryNameAr = c == null ? null : c.NameAr,
                 OutsideMainStock = c != null && c.OutsideMainStock,
             })
             .ToListAsync(ct);
 
-        Guid[] fundIds = [.. rows.Where(r => r.FundId is not null).Select(r => r.FundId!.Value).Distinct()];
-        Dictionary<Guid, string> fundNames = fundIds.Length == 0
-            ? []
-            : (await funds.GetAsync(fundIds, ct)).ToDictionary(f => f.Id, f => f.NameAr);
-
         List<WarehouseSummary> summaries =
         [
             .. rows.Select(r => new WarehouseSummary(
                 r.Id, r.Code, r.NameAr, r.WarehouseType, r.Address, r.Notes, r.IsActive,
-                r.IsKitchenStore, r.RequireReceiving, r.FundId, r.FundId is { } f ? fundNames.GetValueOrDefault(f) : null,
+                r.IsKitchenStore, r.RequireReceiving,
                 r.CategoryId, r.CategoryNameAr, r.OutsideMainStock)),
         ];
 

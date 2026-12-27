@@ -1,8 +1,7 @@
 // SRC1 («المصدر», ticket 136): every finance document says which module it came from, and the lists filter by it.
 // Each run makes its own KPROOF data: one document of every source, through the module that really makes it.
 //
-//   0  setup: a General and a Kitchen cash account; a store warehouse on the KITCHEN fund and a warehouse of «مخازن المطبخ» on
-//      the GENERAL fund, so a source read from the fund would come out wrong in both
+//   0  setup: a General and a Kitchen cash account; a store warehouse and a warehouse of «مخازن المطبخ»
 //   1  Manual: an income, an expense, a transfer and a count difference
 //   2  Inventory: a vendor receipt into the store and its purchase return
 //   3  Kitchen: a «تكلفة أخرى», a vendor receipt into the kitchen warehouse and its return, and a receipt into the store against
@@ -26,7 +25,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
 import { api, eq, fail, familyBody, familyHead, log, ok, REPO, request, sql, sql1, suite, today, dayOffset, waitFor } from './lib.mjs';
-import { categoryId, createAccount, expense, financeFixture, FUND, income, reverse, sqlScript, submit, txn, fundOf, feedNeeds } from './finlib.mjs';
+import { categoryId, createAccount, expense, financeFixture, FUND, income, reverse, sqlScript, submit, txn, fundOf, feedModule, feedNeeds, moduleFund } from './finlib.mjs';
 import { parseCsv } from './csv1.mjs';
 import { borrower, collect, loanAccount, payout, product, registerLoan, setup } from './loanlib.mjs';
 import { assertParty } from './pty.mjs';
@@ -98,18 +97,19 @@ export default async function src1(f) {
   const idsOf = (source, from, where = 'true') => sql(`select "Id" from fin."FinancialTransactions"
     where "Source" = ${SOURCES[source].value} and "Date" between '${from}' and '${today()}' and (${where})`).split('\n').filter(Boolean);
 
-  await s.proof(0, 'setup: two cash accounts, a store on the Kitchen fund and a kitchen warehouse on the General fund', async () => {
+  await s.proof(0, 'setup: two cash accounts, a store and a kitchen warehouse, money for the funds that pay their purchases', async () => {
     ctx.cash = await createAccount(fm, { nameAr: `KPROOF-SRC1 خزينة ${tag}`, fundId: GEN, opening: 5000 });
     ctx.kitchenCash = await createAccount(fm, { nameAr: `KPROOF-SRC1 خزينة المطبخ ${tag}`, fundId: KIT, opening: 5000 });
-    const warehouse = async (nameAr, fundId) => {
+    const warehouse = async (nameAr) => {
       const r = await api('POST', '/api/inventory/warehouses', admin, {
-        code: null, nameAr: `${nameAr} ${tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: note, fundId });
+        code: null, nameAr: `${nameAr} ${tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: note });
       return r.id ?? r;
     };
-    ctx.store = await warehouse('KPROOF-SRC1 مخزن', KIT);
-    ctx.kitchen = await warehouse('KPROOF-SRC1 مخزن مطبخ', GEN);
+    ctx.store = await warehouse('KPROOF-SRC1 مخزن');
+    ctx.kitchen = await warehouse('KPROOF-SRC1 مخزن مطبخ');
     await api('POST', '/api/kitchen/warehouses', admin, { warehouseId: ctx.kitchen, makeDefault: false });
     ctx.item = await f.product('SRC1');
+    for (const module of ['Inventory', 'Kitchen']) await feedModule(admin, module);
   });
 
   await s.proof(1, 'Manual: income, expense, transfer and a count difference', async () => {
@@ -128,12 +128,12 @@ export default async function src1(f) {
     assertParty('src1 1');
   });
 
-  await s.proof(2, 'Inventory: a store receipt and its return, although the store is on the Kitchen fund', async () => {
+  await s.proof(2, 'Inventory: a store receipt and its return', async () => {
     const receipt = await f.receipt(ctx.store, [[ctx.item, 4, 10]]);
     is('Inventory', 'receipt', await receiptDoc(receipt, 'the store receipt'));
     is('Inventory', 'return', await receiptDoc(await giveBack(receipt), 'the store return'));
     for (const id of Object.values(made.Inventory)) {
-      eq(sql1(`select "FundId" from fin."FinancialTransactions" where "Id" = '${id}'`), KIT, 'the document is on the Kitchen fund: the fund did not decide');
+      eq(sql1(`select "FundId" from fin."FinancialTransactions" where "Id" = '${id}'`), moduleFund('Inventory'), 'on the fund that serves the store');
     }
     await post(made.Inventory.receipt, ctx.kitchenCash);
     assertParty('src1 2');
@@ -143,7 +143,7 @@ export default async function src1(f) {
     const receipt = await f.receipt(ctx.kitchen, [[ctx.item, 3, 10]]);
     is('Kitchen', 'receipt', await receiptDoc(receipt, 'the kitchen receipt'));
     is('Kitchen', 'return', await receiptDoc(await giveBack(receipt), 'the kitchen return'));
-    eq(sql1(`select "FundId" from fin."FinancialTransactions" where "Id" = '${made.Kitchen.receipt}'`), GEN, 'on the General fund: the fund did not decide');
+    eq(sql1(`select "FundId" from fin."FinancialTransactions" where "Id" = '${made.Kitchen.receipt}'`), moduleFund('Kitchen'), 'on the fund that serves the kitchen');
 
     // The kitchen orders only into its own warehouses, where the warehouse alone would answer. So the order's own part is
     // proved on a store order given the reference a kitchen order carries (an order for several lines names no line).
@@ -162,7 +162,7 @@ export default async function src1(f) {
     await api('POST', `/api/kitchen/recipe-versions/${version}/ingredients`, admin, { itemId: ctx.item, uomId: null, qty: 0.1, notes: null });
     await api('POST', `/api/kitchen/recipe-versions/${version}/activate`, admin, {});
     const line = await api('POST', '/api/kitchen/production-lines', admin, {
-      mealId: meal, servings: 5, plannedDate: dayOffset(1), recipeVersionId: null, sponsorSupplierId: null, fundId: GEN, warehouseId: ctx.kitchen,
+      mealId: meal, servings: 5, plannedDate: dayOffset(1), recipeVersionId: null, sponsorSupplierId: null, warehouseId: ctx.kitchen,
       nameAr: null, notes: note }, [201]);
     const cost = (await api('POST', `/api/kitchen/production-lines/${line.id}/other-costs`, admin, {
       nameAr: 'عمالة', unitAmount: 12, quantity: 1, note }, [201])).id;
@@ -298,9 +298,9 @@ export default async function src1(f) {
       eq(sorted((await readAll(REGISTER, 'rows', { source, from: today() }, ka)).rows.map((r) => r.id)), expected, `${source}: the report`);
     }
     const seen = async (source, id) => (await readAll(T, 'items', { source, from: today() }, ka)).rows.some((r) => r.id === id);
-    ok(await seen('Inventory', made.Inventory.receipt), 'the store receipt is on the Kitchen fund: seen');
-    ok(!(await seen('Kitchen', made.Kitchen.receipt)), 'the kitchen receipt is on the General fund: not seen');
-    eq((await request('GET', `${T}/${made.Kitchen.receipt}`, { token: ka })).status, 404, 'nor opened');
+    ok(await seen('Kitchen', made.Kitchen.receipt), 'the kitchen receipt is on the Kitchen fund: seen');
+    ok(!(await seen('Inventory', made.Inventory.receipt)), 'the store receipt is on the store\'s fund: not seen');
+    eq((await request('GET', `${T}/${made.Inventory.receipt}`, { token: ka })).status, 404, 'nor opened');
   });
 
   await s.proof(12, 'every document in the database: the source agrees with its links; a reversal with its original', async () => {

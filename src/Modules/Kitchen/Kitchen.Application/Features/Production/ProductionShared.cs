@@ -39,9 +39,9 @@ internal static class ProductionRules
         return current is { } c ? c : LineErrors.NoRecipe;
     }
 
-    /// <summary>D3: stages one Draft line (meal active, recipe, sponsor, fund, warehouse).</summary>
+    /// <summary>D3: stages one Draft line (meal active, recipe, sponsor, warehouse).</summary>
     public static async Task<Result<ProductionLine>> NewLineAsync(
-        KitchenDbContext db, ISupplierDirectory suppliers, CreateProductionLineCommand input, Guid? fundId, Guid? warehouseId, CancellationToken ct)
+        KitchenDbContext db, ISupplierDirectory suppliers, CreateProductionLineCommand input, Guid? warehouseId, CancellationToken ct)
     {
         Result<Meal> meal = await PlanningRules.ActiveMealAsync(db, input.MealId, ct);
         if (meal.IsFailure)
@@ -62,7 +62,7 @@ internal static class ProductionRules
 
         string number = await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct);
         Result<ProductionLine> line = ProductionLine.Create(
-            number, input.MealId, input.SponsorSupplierId, recipe.Value, input.Servings, input.PlannedDate, fundId, warehouseId, input.NameAr);
+            number, input.MealId, input.SponsorSupplierId, recipe.Value, input.Servings, input.PlannedDate, warehouseId, input.NameAr);
         if (line.IsSuccess && line.Value!.SetNotes(input.Notes) is { IsFailure: true } notes)
         {
             return notes.Error;
@@ -79,13 +79,11 @@ internal static class ProductionRules
     public static Guid? Employee(ICurrentUser user) => Guid.TryParse(user.UserId, out Guid id) ? id : null;
 }
 
-/// <summary>D3 / KL-A6: a line's fund must exist and be active; its warehouse must be active and on «مخازن المطبخ». A null side
-/// is allowed (a Draft may leave it empty).</summary>
+/// <summary>D3 / KL-A6: a line's warehouse must be active and on «مخازن المطبخ». Null is allowed (a Draft may leave it empty).</summary>
 internal static class LineSources
 {
     public static async Task<Result> CheckAsync(
-        KitchenDbContext db, Finance.Contracts.Funds.IFundDirectory funds, Inventory.Contracts.IWarehouseDirectory warehouses, Guid? fundId,
-        Guid? warehouseId, CancellationToken ct)
+        KitchenDbContext db, Inventory.Contracts.IWarehouseDirectory warehouses, Guid? warehouseId, CancellationToken ct)
     {
         if (warehouseId is not null)
         {
@@ -95,11 +93,6 @@ internal static class LineSources
         if (warehouseId is { } listed && !await db.KitchenWarehouses.AnyAsync(k => k.WarehouseId == listed, ct))
         {
             return KitchenWarehouseErrors.NotOnList;
-        }
-
-        if (fundId is { } f && !(await funds.GetAsync([f], ct)).Any(x => x.Id == f && x.IsActive))
-        {
-            return LineErrors.FundInvalid;
         }
 
         if (warehouseId is { } w && !(await warehouses.GetAllAsync("All", ct)).Any(x => x.Id == w && x.IsActive))
@@ -114,18 +107,15 @@ internal static class LineSources
 /// <summary>KV2-K6: the line rows of the reads (meal and recipe names in a fixed number of queries).</summary>
 internal static class ProductionReads
 {
-    /// <summary>Fills the fund and warehouse names of the given rows (two reads whatever the row count).</summary>
+    /// <summary>Fills the warehouse names of the given rows (one read whatever the row count).</summary>
     public static async Task<List<ProductionLineSummary>> NamedAsync(
-        IReadOnlyList<ProductionLineSummary> rows, Finance.Contracts.Funds.IFundDirectory funds, Inventory.Contracts.IWarehouseDirectory warehouses, CancellationToken ct)
+        IReadOnlyList<ProductionLineSummary> rows, Inventory.Contracts.IWarehouseDirectory warehouses, CancellationToken ct)
     {
-        List<Guid> fundIds = [.. rows.Where(r => r.FundId is not null).Select(r => r.FundId!.Value).Distinct()];
-        Dictionary<Guid, string> fundNames = fundIds.Count == 0 ? [] : (await funds.GetAsync(fundIds, ct)).ToDictionary(f => f.Id, f => f.NameAr);
         Dictionary<Guid, string> warehouseNames = rows.Any(r => r.WarehouseId is not null)
             ? (await warehouses.GetAllAsync("All", ct)).ToDictionary(w => w.Id, w => w.NameAr)
             : [];
         return [.. rows.Select(r => r with
         {
-            FundNameAr = r.FundId is { } f ? fundNames.GetValueOrDefault(f) : null,
             WarehouseNameAr = r.WarehouseId is { } w ? warehouseNames.GetValueOrDefault(w) : null,
         })];
     }
@@ -151,6 +141,6 @@ internal static class ProductionReads
             l.Id, l.Number, l.MealId, mealNames.GetValueOrDefault(l.MealId), l.SponsorSupplierId, l.RecipeVersionId, codes.GetValueOrDefault(l.RecipeVersionId),
             l.PlannedServings, l.ProducedServings, l.OpenServings, l.PlannedDate, LineStatusView.Display(l.Status).ToString(), l.ClosedReason, l.EstCost, l.EstPerServing, l.EstReadyDate,
             l.ApprovedAtUtc, l.RunCount, l.NameAr, l.Status.ToString(),
-            LineStatusView.IsShort(l.Status, l.ProducedServings, l.PlannedServings), l.FundId, null, l.WarehouseId, null, creators.GetValueOrDefault(l.Id), l.Notes))];
+            LineStatusView.IsShort(l.Status, l.ProducedServings, l.PlannedServings), l.WarehouseId, null, creators.GetValueOrDefault(l.Id), l.Notes))];
     }
 }

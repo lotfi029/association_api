@@ -22,7 +22,7 @@
 // is the same predicate as Draft in both A2 and A3.
 import { api, dayOffset, eq, fail, log, ok, sql1, suite, today, waitFor } from './lib.mjs';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, income, ledgerRows, reverse, submit, txn, fundOf, fundTransfer } from './finlib.mjs';
+import { balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, income, ledgerRows, reverse, submit, txn, fundOf, fundTransfer, feedModule } from './finlib.mjs';
 import { assertParty } from './pty.mjs';
 import { borrower, collect, loanAccount, payout, product, registerLoan, setup } from './loanlib.mjs';
 
@@ -231,7 +231,7 @@ export default async function frd(f) {
 
   const review = (token, id, expected = [204]) => api('POST', `${T}/${id}/review`, token, undefined, expected);
   const inNeedsAction = async (id) => (await list(`needsAction=true&search=${encodeURIComponent(tag)}&size=200`)).items.some((r) => r.id === id);
-  /** A vendor receipt into the main warehouse (no fund of its own: the general fund) and the Draft expense its event makes. */
+  /** A vendor receipt into the main warehouse (paid by the fund that serves the store) and the Draft expense its event makes. */
   const receiptExpense = async (label) => {
     const receipt = await f.receipt(f.ids.main, [[await f.product(label), 2, 15]]);
     const id = await waitFor(() => sql1(`select "Id" from fin."FinancialTransactions" where "SourceReceiptId" = '${receipt}'`), 'the receipt\'s Draft expense');
@@ -252,6 +252,7 @@ export default async function frd(f) {
 
   await s.proof(8, 'review: a posted expense flagged by its receipt\'s cancel: Draft 409, no permission 403, another fund 404; 204 twice, out of needsAction, money unchanged, named in the history', async () => {
     ctx.G = await createAccount(fm, { nameAr: `KPROOF-خزينة عامة FRD ${tag}`, fundId: FUND.general(), opening: 1000 });
+    await feedModule(fm, 'Inventory');
     const doc = await receiptExpense('FRD8');
     const { id } = doc;
     await expectError('POST', `${T}/${id}/review`, fm, undefined, 409, 'Finance.ReviewNotPosted');

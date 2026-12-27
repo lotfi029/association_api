@@ -394,9 +394,6 @@
   <data name="Warehouse.KitchenNotFound" xml:space="preserve">
     <value>Kitchen was not found or is inactive.</value>
   </data>
-  <data name="Warehouse.FundInvalid" xml:space="preserve">
-    <value>The fund was not found or is inactive.</value>
-  </data>
   <data name="Warehouse.ManagedFromOtherModule" xml:space="preserve">
     <value>This kitchen store is managed from {0}; this action is not allowed here.</value>
   </data>
@@ -3259,9 +3256,6 @@
   <data name="Delete.HasDependents" xml:space="preserve">
     <value>Can't delete {0}: {1} depend on it. Delete first: {2}.</value>
   </data>
-  <data name="Line.FundInvalid" xml:space="preserve">
-    <value>The chosen fund doesn't exist or is inactive.</value>
-  </data>
   <data name="Line.WarehouseInvalid" xml:space="preserve">
     <value>The chosen warehouse doesn't exist or is inactive.</value>
   </data>
@@ -3272,22 +3266,19 @@
     <value>The production line is cancelled - it takes no other costs.</value>
   </data>
   <data name="Line.OtherCostPaymentRecording" xml:space="preserve">
-    <value>The cost's expense is still being recorded in the line's fund - try again in a moment.</value>
+    <value>The cost's expense is still being recorded in Finance - try again in a moment.</value>
   </data>
   <data name="Line.OtherCostPaymentPending" xml:space="preserve">
     <value>The cost's expense is waiting to be posted - it can only be removed.</value>
   </data>
   <data name="Line.OtherCostPaid" xml:space="preserve">
-    <value>The cost was paid from the line's fund - it can't be changed or removed.</value>
-  </data>
-  <data name="Line.OtherCostNoFund" xml:space="preserve">
-    <value>Choose the production line's fund before adding a cost.</value>
+    <value>The cost was paid - it can't be changed or removed.</value>
   </data>
   <data name="Line.SourcesRequired" xml:space="preserve">
-    <value>Choose the line's fund and warehouse before approving it.</value>
+    <value>Choose the line's warehouse before approving it.</value>
   </data>
   <data name="Line.SourcesLocked" xml:space="preserve">
-    <value>The fund and the warehouse are fixed once production starts.</value>
+    <value>The warehouse is fixed once production starts.</value>
   </data>
   <data name="WarehouseCategory.NameTaken" xml:space="preserve">
     <value>Another warehouse category already has this name.</value>

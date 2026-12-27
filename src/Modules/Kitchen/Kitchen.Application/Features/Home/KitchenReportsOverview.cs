@@ -84,13 +84,13 @@ internal sealed class GetKitchenReportsOverviewHandler(
         decimal? wastedValue = null, storeValue = null;
         if (cost)
         {
-            Result<IReadOnlyList<MealWasteReportRow>> waste = await mealWasteReport.HandleAsync(new GetMealWasteReportQuery(null, null, null, from, to), ct);
+            Result<IReadOnlyList<MealWasteReportRow>> waste = await mealWasteReport.HandleAsync(new GetMealWasteReportQuery(null, null, from, to), ct);
             if (waste.IsFailure)
             {
                 return waste.Error;
             }
 
-            Result<IReadOnlyList<StoreStockReportRow>> store = await storeStockReport.HandleAsync(new GetStoreStockReportQuery(null, null, null, null, null), ct);
+            Result<IReadOnlyList<StoreStockReportRow>> store = await storeStockReport.HandleAsync(new GetStoreStockReportQuery(null, null, null, null), ct);
             if (store.IsFailure)
             {
                 return store.Error;
@@ -101,7 +101,7 @@ internal sealed class GetKitchenReportsOverviewHandler(
         }
 
         // The report hides its own money without Costing.View; the counts and names stay.
-        Result<ProductionPeriodReport> byPeriod = await productionReport.HandleAsync(new GetProductionPeriodReportQuery(from, to, null, null), ct);
+        Result<ProductionPeriodReport> byPeriod = await productionReport.HandleAsync(new GetProductionPeriodReportQuery(from, to, null), ct);
         if (byPeriod.IsFailure)
         {
             return byPeriod.Error;

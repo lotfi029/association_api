@@ -3,10 +3,10 @@
 //   INT.1  a confirmed sponsor payment becomes ONE Draft income in Finance (category SPONSOR, the sponsorship's fund, no
 //          account); its amount can't be changed in Finance (409 Finance.SponsorshipDocumentLocked)
 //   INT.2  an executed cash disbursement order becomes ONE Draft expense (category SPONSOR-OUT) paid to the family
-//   INT.3  a production line moved to another fund moves its other costs' Draft expenses with it
+//   INT.3  a line's other cost is a Draft expense on the kitchen's fund, whatever fund an older page sends with the line
 import { suite } from '../proofs/lib.mjs';
 import { familyBody, familyHead } from '../proofs/lib.mjs';
-import { createAccount, expectError, FUND } from '../proofs/finlib.mjs';
+import { createAccount, expectError, FUND, moduleFund } from '../proofs/finlib.mjs';
 import { addDays, api, eq, ok, sql1 } from './kv2lib.mjs';
 import { pnkWorld } from './pnk.mjs';
 
@@ -81,7 +81,7 @@ export default async function int(admin) {
     eq(doc(`t."Id" = '${id}'`), `2|1|${total}|${general}|SPONSOR-OUT|-|${familyId}|true`, 'Draft expense to the family');
   });
 
-  await s.proof('INT.3', 'a production line moved to another fund takes its other costs\' Draft expenses with it', async () => {
+  await s.proof('INT.3', 'a line\'s other cost is a Draft expense on the kitchen\'s fund, whatever fund an older page sends with the line', async () => {
     const w = await pnkWorld(admin);
     const line = await api('POST', '/api/kitchen/production-lines', admin, {
       mealId: w.meals.riceChicken.id, servings: 20, plannedDate: addDays(1), recipeVersionId: null, sponsorSupplierId: null,
@@ -90,13 +90,9 @@ export default async function int(admin) {
     const costId = cost.id ?? cost;
     const expenseId = sql1(`select "ExpenseId" from kit."LineOtherCosts" where "Id" = '${costId}'`);
     await waitFor(`select "Id" from fin."FinancialTransactions" where "Id" = '${expenseId}'`, 'the cost expense');
-    eq(sql1(`select "FundId" from fin."FinancialTransactions" where "Id" = '${expenseId}'`), general, 'starts on the line fund');
-    const kitchen = FUND.kitchen();
-    await api('PUT', `/api/kitchen/production-lines/${line}`, admin, { servings: 20, plannedDate: addDays(1), recipeVersionId: null, fundId: kitchen, warehouseId: w.main, setSources: true }, [204]);
-    await waitFor(`select "Id" from fin."FinancialTransactions" where "Id" = '${expenseId}' and "FundId" = '${kitchen}'`, 'the expense on the new fund');
+    eq(sql1(`select "FundId" from fin."FinancialTransactions" where "Id" = '${expenseId}'`), moduleFund('Kitchen'), 'the fund that serves the kitchen');
     eq(sql1(`select "Status" || '|' || "Amount"::numeric(18,2) || '|' || coalesce("AccountId"::text, '-') from fin."FinancialTransactions" where "Id" = '${expenseId}'`),
-      '1|100.00|-', 'still a Draft, same amount, account cleared');
-    ok(true, 'moved');
+      '1|100.00|-', 'a Draft with no account yet');
   });
 
   return s.results;

@@ -20,8 +20,8 @@ using CostView = Kitchen.Contracts.Production.LineOtherCost;
 namespace Kitchen.Application.Features.Production;
 
 /// <summary>
-/// PNK (owner, 2026-12-04): «تكاليف أخرى» of a production line, paid from the line's own fund. Adding one enqueues
-/// <see cref="KitchenOtherCostRecorded"/> (with the line's <c>FundId</c>) and Finance records a Draft expense with the cost's
+/// PNK (owner, 2026-12-04): «تكاليف أخرى» of a production line, paid from the fund that serves the kitchen. Adding one enqueues
+/// <see cref="KitchenOtherCostRecorded"/> and Finance records a Draft expense with the cost's
 /// pre-assigned <c>ExpenseId</c>. What an edit or a remove may do depends on that expense (<see cref="StateOf"/>): a Draft follows
 /// the cost, a Pending one is only cancelled, a paid one locks the cost, a rejected / cancelled / reversed one is sent again.
 /// </summary>
@@ -72,7 +72,7 @@ internal static class OtherCostRules
 
     public static KitchenOtherCostRecorded Recorded(CostRow cost, ProductionLine line, TimeProvider time) =>
         new(Guid.CreateVersion7(), time.GetUtcNow(), cost.Id, cost.ExpenseId, Guid.Empty, null, line.Id, line.Number,
-            cost.NameAr, cost.Total, OrganizationCalendar.Today(time), cost.Note, line.FundId);
+            cost.NameAr, cost.Total, OrganizationCalendar.Today(time), cost.Note);
 
     public static Guid? By(ICurrentUser currentUser) => Guid.TryParse(currentUser.UserId, out Guid e) ? e : null;
 }
@@ -158,8 +158,8 @@ internal sealed class GetLineOtherCostsHandler(KitchenDbContext db, IKitchenFund
     }
 }
 
-/// <summary><c>POST /api/kitchen/production-lines/{id}/other-costs</c> (Costing.Manage) - adds a cost and asks the line's fund for
-/// its Draft expense. Allowed while the line is not cancelled (labour is often known after production); the line needs a fund.</summary>
+/// <summary><c>POST /api/kitchen/production-lines/{id}/other-costs</c> (Costing.Manage) - adds a cost and asks Finance for its
+/// Draft expense. Allowed while the line is not cancelled (labour is often known after production).</summary>
 internal sealed class AddLineOtherCostHandler(KitchenDbContext db, ICurrentUser currentUser, TimeProvider time)
     : ICommandHandler<AddLineOtherCostCommand, Guid>
 {
@@ -180,11 +180,6 @@ internal sealed class AddLineOtherCostHandler(KitchenDbContext db, ICurrentUser 
         if (line.Status == ProductionLineStatus.Cancelled)
         {
             return LineErrors.OtherCostLineCancelled;
-        }
-
-        if (line.FundId is null)
-        {
-            return LineErrors.OtherCostNoFund;
         }
 
         Result<CostRow> created = CostRow.Create(
@@ -239,8 +234,6 @@ internal sealed class UpdateLineOtherCostHandler(
                 return LineErrors.OtherCostPaymentPending;
             case OtherCostRules.PaymentState.Paid:
                 return LineErrors.OtherCostPaid;
-            case OtherCostRules.PaymentState.Dead when line.FundId is null:
-                return LineErrors.OtherCostNoFund;
         }
 
         Result set = cost.Set(command.NameAr, command.UnitAmount, command.Quantity, command.Note, OtherCostRules.By(currentUser), time.GetUtcNow().UtcDateTime);
@@ -251,9 +244,8 @@ internal sealed class UpdateLineOtherCostHandler(
 
         if (state == OtherCostRules.PaymentState.Draft)
         {
-            // No fund: the line's did not change here, and Finance may have moved the Draft to another one.
             db.Outbox().Enqueue(new KitchenOtherCostChanged(
-                Guid.CreateVersion7(), time.GetUtcNow(), cost.Id, cost.ExpenseId, line.Number, cost.NameAr, cost.Total, cost.Note, FundId: null));
+                Guid.CreateVersion7(), time.GetUtcNow(), cost.Id, cost.ExpenseId, line.Number, cost.NameAr, cost.Total, cost.Note));
         }
         else
         {

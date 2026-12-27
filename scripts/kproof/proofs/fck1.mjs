@@ -46,8 +46,17 @@ export default async function fck1(f) {
   const note = `KPROOF FCK1 ${tag}`;
 
   // ---------- helpers ----------
-  const check = (path, token = admin, query = '') => api('GET', `${path}/fund-check${query}`, token, undefined, [200]);
-  const nothing = async (path, what) => eq(await api('GET', `${path}/fund-check`, admin, undefined, [204]), null, `${what}: 204, no body`);
+  /** Fund A pays for every record here, but a fund serves one module: it is given the record's module before the record is read. */
+  const serve = async (module) => {
+    if (ctx.serves === module) return;
+    await ctx.giveBack?.();
+    ctx.giveBack = await serveModule(admin, ctx.A, module);
+    ctx.serves = module;
+  };
+  const payFor = (path) => (path.startsWith(NEEDS) ? serve('Needs')
+    : path.startsWith(POS) ? serve([ctx.path.kitchen, ctx.path.kitchenLarge].includes(path) ? 'Kitchen' : 'Inventory') : undefined);
+  const check = async (path, token = admin, query = '') => (await payFor(path), api('GET', `${path}/fund-check${query}`, token, undefined, [200]));
+  const nothing = async (path, what) => (await payFor(path), eq(await api('GET', `${path}/fund-check`, admin, undefined, [204]), null, `${what}: 204, no body`));
   /** «amount balance waiting missing enough» of a record, compared as one text. */
   const figures = async (name, expected, token = admin) => {
     const r = await check(ctx.path[name], token);
@@ -93,7 +102,7 @@ export default async function fck1(f) {
     ctx.A = await fund('A');
     ctx.B = await fund('B');
     ctx.nameA = `KPROOF-صندوق FCK1 A ${tag}`;
-    ctx.giveBack = await serveModule(admin, ctx.A, 'Needs'); // a need is paid by the fund that serves the needs
+    await serve('Needs');
     const account = (name, fundId, opening = 0) => createAccount(fm, { nameAr: `KPROOF-FCK1 ${name} ${tag}`, fundId, opening });
     ctx.cash = await account('خزينة أ', ctx.A, 600);
     ctx.cash2 = await account('خزينة أ الثانية', ctx.A);
@@ -105,7 +114,7 @@ export default async function fck1(f) {
     await f.receipt(f.ids.main, [[ctx.item, 1, 10]]);
     const warehouse = async (name) => (await api('POST', '/api/inventory/warehouses', admin, {
       code: null, nameAr: `KPROOF-مخزن FCK1 ${name} ${tag}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001',
-      address: null, notes: 'KPROOF', fundId: ctx.A })).id;
+      address: null, notes: 'KPROOF' })).id;
     ctx.store = await warehouse('عام');
     const kitchen = await warehouse('مطبخ');
     await api('POST', '/api/kitchen/warehouses', admin, { warehouseId: kitchen, makeDefault: false });
@@ -226,6 +235,7 @@ export default async function fck1(f) {
       await hidden(name, ctx.limited.token, { enough: enough === 'true', amount: Number(amount) });
     }
     const money = async (name, token) => {
+      await payFor(ctx.path[name]);
       const m = await api('GET', `${ctx.path[name]}/money`, token);
       return `${m.fundNameAr} ${m.fundBalance} ${m.fundPendingExpenses} ${m.exceedsBalance}`;
     };
@@ -248,6 +258,7 @@ export default async function fck1(f) {
     ctx.path.second = `${NEEDS}/${second}`;
     const clerk = await person('fck1clerk', [],
       ['Finance.Transactions.Create', 'Finance.Transactions.View', 'Finance.Funds.AllFunds', 'Inventory.Beneficiaries.View']);
+    await serve('Needs');
     const r = await api('POST', '/api/finance/expenses/from-needs', clerk.token, { needIds: [ctx.id.need, second] }, [200]);
     eq(`${r.made.length} ${r.made[0]?.status}`, '1 Draft', `one Draft expense (refused: ${r.refused.map((x) => x.code).join() || 'none'})`);
     await figures('store', '500 1000 650 150 false');
@@ -294,6 +305,7 @@ export default async function fck1(f) {
 
   await s.proof(8, 'A store order of 50 with 20 received: 30 remain (300); the received part waits as an expense of 200 and is counted once', async () => {
     await api('PUT', `${ctx.path.store}/send`, admin, undefined, [204]);
+    await serve('Inventory');
     await f.receipt(ctx.store, [[ctx.item, 20, 10]], { purchaseOrderId: ctx.id.store });
     await waitFor(() => sql1(`select 1 from fin."FinancialTransactions" where "SourcePurchaseOrderId" = '${ctx.id.store}' and "Status" = 1`), 'the receipt\'s Draft expense');
     await figures('store', '300 300 550 550 false');
@@ -323,6 +335,7 @@ export default async function fck1(f) {
     await nothing(ctx.stock, 'a stock need');
     await api('PUT', `${ctx.path.storeLarge}/cancel`, admin, { reason: note }, [204]);
     await nothing(ctx.path.storeLarge, 'a cancelled purchase order');
+    await serve('Inventory');
     await f.receipt(ctx.store, [[ctx.item, 30, 10]], { purchaseOrderId: ctx.id.store });
     await nothing(ctx.path.store, 'an order received in full');
     await api('POST', `${ctx.path.needLarge}/cancel`, admin, { reason: note }, [204]);
@@ -333,7 +346,8 @@ export default async function fck1(f) {
   });
 
   await s.proof(11, 'A Draft reversal of an income of 1000 waits as 1000, so a need of 500 does not fit; of a transfer, it waits on the receiving fund only', async () => {
-    // Funds of their own, so no figure of fund A moves.
+    // Funds of their own, so no figure of fund A moves. They take the needs from fund A in turn.
+    await serve('Needs');
     const fundWithNeed = async (letter) => {
       const fundId = (await api('POST', '/api/finance/funds', fm,
         { code: `FCK${letter}${tag}`.slice(0, 20), nameAr: `KPROOF-صندوق FCK1 ${letter} ${tag}`, notes: null }, [201])).id;

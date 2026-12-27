@@ -1,6 +1,5 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
-using Finance.Contracts.Funds;
 using FluentValidation;
 using Inventory.Contracts.Warehouses;
 using Inventory.Domain.Enums;
@@ -28,7 +27,7 @@ internal sealed class UpdateWarehouseValidator : AbstractValidator<UpdateWarehou
 
 /// <summary>Inventory.Warehouses.Update. Org-wide administration - not warehouse-scoped, same
 /// reasoning as <see cref="CreateWarehouseHandler"/>.</summary>
-internal sealed class UpdateWarehouseHandler(InventoryDbContext db, IFundDirectory funds) : ICommandHandler<UpdateWarehouseCommand>
+internal sealed class UpdateWarehouseHandler(InventoryDbContext db) : ICommandHandler<UpdateWarehouseCommand>
 {
     public async Task<Result> HandleAsync(UpdateWarehouseCommand command, CancellationToken ct = default)
     {
@@ -45,7 +44,7 @@ internal sealed class UpdateWarehouseHandler(InventoryDbContext db, IFundDirecto
             return Result.Failure(Error.Unexpected($"'{command.WarehouseType}' is not a valid WarehouseType despite validation."));
         }
 
-        Result category = await WarehouseFunds.CheckCategoryAsync(db, command.CategoryId, warehouse.CategoryId, ct);
+        Result category = await WarehouseCategoryCheck.RunAsync(db, command.CategoryId, warehouse.CategoryId, ct);
         if (category.IsFailure)
         {
             return category;
@@ -57,14 +56,7 @@ internal sealed class UpdateWarehouseHandler(InventoryDbContext db, IFundDirecto
             return updateResult.Error;
         }
 
-        Result<Guid?> fund = await WarehouseFunds.ResolveAsync(funds, command.FundId, warehouse.FundId, ct);
-        if (fund.IsFailure)
-        {
-            return fund.Error;
-        }
-
         warehouse.SetCategory(command.CategoryId);
-        warehouse.SetFund(fund.Value);
         await db.SaveChangesAsync(ct);
         return Result.Success();
     }

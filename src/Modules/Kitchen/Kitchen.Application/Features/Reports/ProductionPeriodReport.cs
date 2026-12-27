@@ -24,7 +24,7 @@ internal sealed class GetProductionPeriodReportValidator : AbstractValidator<Get
 
 /// <summary>
 /// PNK D15: the production report for a date range (replaces the season report) - the lines planned in the range, optionally on one
-/// fund, warehouse or sponsor: production, meals out, the materials reconciliation and the sponsors. Money is hidden without
+/// warehouse or sponsor: production, meals out, the materials reconciliation and the sponsors. Money is hidden without
 /// Kitchen.Costing.View. A fixed number of queries whatever the row count.
 /// </summary>
 internal sealed class GetProductionPeriodReportHandler(
@@ -33,9 +33,9 @@ internal sealed class GetProductionPeriodReportHandler(
 {
     public async Task<Result<ProductionPeriodReport>> HandleAsync(GetProductionPeriodReportQuery q, CancellationToken ct = default)
     {
-        (DateOnly from, DateOnly to, Guid? fund, Guid? warehouse, Guid? sponsor) = (q.From, q.To, q.FundId, q.WarehouseId, q.SponsorSupplierId);
+        (DateOnly from, DateOnly to, Guid? warehouse, Guid? sponsor) = (q.From, q.To, q.WarehouseId, q.SponsorSupplierId);
         List<ProductionLine> lines = await db.ProductionLines.AsNoTracking()
-            .Where(l => l.PlannedDate >= from && l.PlannedDate <= to && (fund == null || l.FundId == fund) && (warehouse == null || l.WarehouseId == warehouse)
+            .Where(l => l.PlannedDate >= from && l.PlannedDate <= to && (warehouse == null || l.WarehouseId == warehouse)
                 && (sponsor == null || l.SponsorSupplierId == sponsor) && (l.Status != ProductionLineStatus.Cancelled || l.RunCount > 0))
             .ToListAsync(ct);
         List<Guid> lineIds = [.. lines.Select(l => l.Id)];
@@ -98,7 +98,7 @@ internal sealed class GetProductionPeriodReportHandler(
             .OrderBy(s => s.SupplierNameAr, StringComparer.Ordinal).ThenBy(s => s.SupplierId)];
 
         return new ProductionPeriodReport(
-            from, to, fund, warehouse,
+            from, to, warehouse,
             new ProductionPeriodProduction(
                 lines.Count, runs, lines.Where(l => l.Status != ProductionLineStatus.Cancelled).Sum(l => l.PlannedServings), produced, Money(cost),
                 visible ? LineMoneyReader.PerServing(cost, produced) : null, Money(money.Values.Sum(m => m.Waste)), Money(transitLoss),

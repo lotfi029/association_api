@@ -20,7 +20,7 @@ namespace Kitchen.Application.Features.Production;
 /// <summary>
 /// PWK D5/D6: approve one Draft line (the line-create permission; the creator may approve).
 /// <list type="bullet">
-/// <item>The line needs a fund and a warehouse (409 <c>Line.SourcesRequired</c>).</item>
+/// <item>The line needs a warehouse (409 <c>Line.SourcesRequired</c>).</item>
 /// <item>Its ingredients are copied from the recipe version in stock units and the version is frozen (RC-4).</item>
 /// <item>The estimated cost is frozen at the line warehouse's rate, else the estimate (<see cref="LineMaterialsPlanner.PricesAsync"/>).</item>
 /// <item>KL-A6 (Q10): no stock moves at approval. The line draws on its own warehouse's shared stock (first approved, first
@@ -48,7 +48,7 @@ internal sealed class ApproveProductionLineHandler(
             return LineErrors.NotDraft;
         }
 
-        if (line.FundId is null || line.WarehouseId is null)
+        if (line.WarehouseId is null)
         {
             return LineErrors.SourcesRequired;
         }
