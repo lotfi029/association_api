@@ -6,7 +6,7 @@
 #   stack.sh seed                               the kproof users and the KPROOF base data
 #   stack.sh prove <runner...>                  API proofs: sec3, pty, … (proofs/), kro, krp, … (kv2/), docs, … (inv3/)
 #   stack.sh walk  <web checkout> <proof...>    browser proofs of e2e/cloud, one after another; "phone --only /finance" = with arguments
-#   stack.sh checks                             the four money checks; fails when one returns a row
+#   stack.sh checks                             the four money checks, and the fin table and sequence counts of deploy/migrate/expect.env
 #   stack.sh logs  [service]                    prints one service's log; without a name, saves all of them
 #   stack.sh down                               removes this stack: containers, volumes, network, images, secrets, output
 #
@@ -317,7 +317,7 @@ walk() {
 
 checks() {
   load
-  local db c rows failed=0
+  local db c rows view want got failed=0
   db="$(container db)"
   for c in "${CHECKS[@]}"; do
     if ! rows="$(docker exec -i "$db" psql -X -U postgres -d "$DB_NAME" -At -v ON_ERROR_STOP=1 < "$STACK_API/scripts/kproof/sql/$c.sql")"; then
@@ -328,7 +328,14 @@ checks() {
       log "ok   $c: 0 rows"
     fi
   done
-  [ "$failed" = 0 ] || die "a money check failed"
+  # The server compares these after every deploy (deploy/checks.sh): a migration that adds one must change expect.env too.
+  for c in TABLES:pg_tables SEQUENCES:pg_sequences; do
+    view="${c#*:}" c="EXPECT_FIN_${c%%:*}"
+    want="$(sed -n "s/^$c=\([0-9]*\).*/\1/p" "$STACK_API/deploy/migrate/expect.env")"
+    got="$(docker exec "$db" psql -X -U postgres -d "$DB_NAME" -Atc "SELECT count(*) FROM $view WHERE schemaname = 'fin'")"
+    if [ -n "$want" ] && [ "$got" = "$want" ]; then log "ok   $c: $got"; else failed=1; log "FAIL $c: the database has $got, expect.env says ${want:-nothing}"; fi
+  done
+  [ "$failed" = 0 ] || die "a check failed"
 }
 
 logs() {
