@@ -223,9 +223,9 @@ export default async function rr(f) {
 
   await s.proof(7, 'The role reads count members and permissions (implied included); a member carries the department and mayOpen', async () => {
     const list = Object.fromEntries((await api('GET', '/api/roles', admin)).map((r) => [r.name, r]));
-    // Worked by hand: the approved board shows 33 for the finance manager; Admin holds the whole catalog; managing the
+    // Worked by hand: the finance manager holds 27 (docs modules/hr/roles.md); Admin holds the whole catalog; managing the
     // families' attachments implies seeing them, which implies seeing the families.
-    eq(list.FinanceManager.permissionCount, 33, 'FinanceManager: permissions');
+    eq(list.FinanceManager.permissionCount, 27, 'FinanceManager: permissions');
     eq(list.Admin.permissionCount, EXPECTED_CATALOG, 'Admin: permissions');
     const chain = await lastingRole(admin, 'KPROOF_RR_CHAIN', ['Inventory.Beneficiaries.Attachments.Manage']);
     const counted = (await api('GET', '/api/roles', admin)).find((r) => r.id === chain);

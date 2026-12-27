@@ -113,7 +113,7 @@ export default async function rvl(f) {
     const a = await register('نقل-1', 1);
     const b = await register('نقل-4', 4);
     // the Inventory lending probe is the one that reads "LendingItems" during a move: count its queries in the API log
-    const probeReads = () => apiLogCount('"LendingItems"');
+    const probeReads = () => apiLogCount('LendingItems'); // no quotes: a JSON log escapes them
     let c0 = probeReads();
     await move(a.id, a.sons, { existingFamilyId: dest.id, newFamily: null });
     const one = probeReads() - c0;
