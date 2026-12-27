@@ -14,6 +14,7 @@ import { api, dayOffset, eq, REPO, sql, sql1, suite, waitFor } from './lib.mjs';
 import { assertBalanced, financeFixture, FUND, serveModule, sqlScript } from './finlib.mjs';
 
 const POS = '/api/inventory/purchase-orders';
+const RECEIPTS = '/api/inventory/purchase-receipts';
 const LINES = '/api/kitchen/production-lines';
 
 export default async function mfd1(f) {
@@ -37,8 +38,8 @@ export default async function mfd1(f) {
     return { said: [...new Set(said)].join(), receipt, doc: await docOf(receipt, 'the receipt\'s Draft') };
   };
   const giveBack = async (receipt) => {
-    const { id } = await api('POST', `/api/inventory/stock-entries/${receipt}/return`, admin, {});
-    await api('POST', `/api/inventory/stock-entries/${id}/submit`, admin, {});
+    const { id } = await api('POST', `${RECEIPTS}/${receipt}/return`, admin, {});
+    await api('POST', `${RECEIPTS}/${id}/submit`, admin, {});
     return docOf(id, 'the return\'s Draft');
   };
   const cost = async (line) => {
@@ -75,21 +76,24 @@ export default async function mfd1(f) {
 
   await s.proof(2, 'Another fund takes the store over: the waiting Draft stays, the next is on the new fund, a return goes back to the fund that paid', async () => {
     const back = await serveModule(admin, ctx.N, 'Inventory');
-    eq(fundOfDoc(ctx.first.doc), ctx.S, 'the Draft that waits');
-    const next = await buy(ctx.store);
-    eq(`${next.said} ${fundOfDoc(next.doc)}`, `${ctx.N} ${ctx.N}`, 'the next order and its Draft');
-    eq(fundOfDoc(await giveBack(ctx.first.receipt)), ctx.S, 'the return of the first receipt');
-    await back();
+    try {
+      eq(fundOfDoc(ctx.first.doc), ctx.S, 'the Draft that waits');
+      const next = await buy(ctx.store);
+      eq(`${next.said} ${fundOfDoc(next.doc)}`, `${ctx.N} ${ctx.N}`, 'the next order and its Draft');
+      eq(fundOfDoc(await giveBack(ctx.first.receipt)), ctx.S, 'the return of the first receipt');
+    } finally {
+      await back();
+    }
   });
 
-  await s.proof(3, 'The kitchen: an order, a line approved without a fund, its purchase and its other cost are on the kitchen\'s fund', async () => {
+  await s.proof(3, 'The kitchen: an order, a line started without a fund, its purchase and its other cost are on the kitchen\'s fund', async () => {
     const order = await buy(ctx.kitchen);
     eq(`${order.said} ${fundOfDoc(order.doc)}`, `${ctx.K} ${ctx.K}`, 'the order and its Draft');
     const { id } = await api('POST', LINES, admin, { mealId: ctx.meal, servings: 50, plannedDate: dayOffset(1), recipeVersionId: null, sponsorSupplierId: null,
       fundId: ctx.N, warehouseId: ctx.kitchen, nameAr: null, notes: note }, [201]);
     ctx.line = id;
     eq(sql1(`select "FundId" from kit."ProductionLines" where "Id" = '${id}'`), '', 'the line keeps no fund');
-    await api('POST', `${LINES}/${id}/approve`, admin, undefined, [200, 204]);
+    await api('POST', `${LINES}/${id}/activate`, admin, {});
     const { purchaseOrderId } = await api('POST', `${LINES}/${id}/purchase-order`, admin, { fundId: ctx.N, notes: note }, [200, 201]);
     await waitFor(() => sql1(`select "Id" from inv."PurchaseOrders" where "Id" = '${purchaseOrderId}'`), 'the line\'s purchase order');
     eq((await api('GET', `${POS}/${purchaseOrderId}`, admin)).fundId, ctx.K, 'the line\'s purchase order');
@@ -98,12 +102,15 @@ export default async function mfd1(f) {
 
   await s.proof(4, 'No fund serves the store or the kitchen: the general fund pays, and the order says so', async () => {
     for (const x of [ctx.S, ctx.K]) ctx.back.push(await serveModule(admin, x, null));
-    for (const warehouse of [ctx.store, ctx.kitchen]) {
-      const order = await buy(warehouse);
-      eq(`${order.said} ${fundOfDoc(order.doc)}`, `${GEN} ${GEN}`, 'the order and its Draft');
+    try {
+      for (const warehouse of [ctx.store, ctx.kitchen]) {
+        const order = await buy(warehouse);
+        eq(`${order.said} ${fundOfDoc(order.doc)}`, `${GEN} ${GEN}`, 'the order and its Draft');
+      }
+      eq(fundOfDoc(await cost(ctx.line)), GEN, 'the other cost');
+    } finally {
+      for (const back of ctx.back.reverse()) await back();
     }
-    eq(fundOfDoc(await cost(ctx.line)), GEN, 'the other cost');
-    for (const back of ctx.back.reverse()) await back();
   });
 
   await s.proof(5, 'An event written before the change still names a fund: it is read, and the serving fund pays', async () => {
