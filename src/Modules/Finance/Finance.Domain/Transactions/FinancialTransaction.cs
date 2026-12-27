@@ -17,12 +17,12 @@ internal sealed record TransactionStatusChanged(
 /// <para>
 /// The shape per <see cref="Type"/> is enforced twice: by these factories, and by the database CHECK
 /// <c>CK_FinancialTransactions_Shape</c>. Income/expense carry <see cref="AccountId"/> + <see cref="CategoryId"/>; both may
-/// be null only on a system-generated Draft (the vendor-receipt draft, D-FIN-20) or once it is Cancelled. A transfer
-/// carries <see cref="FromAccountId"/> ≠ <see cref="ToAccountId"/> and no category. A reversal carries
+/// be null on a Draft (a vendor-receipt draft, D-FIN-20, or «حفظ كمسودة») or once it is Cancelled, and never after. A transfer
+/// carries <see cref="FromAccountId"/> ≠ <see cref="ToAccountId"/>, each optional in the same way, and no category. A reversal carries
 /// <see cref="ReversesTransactionId"/> and mirrors the original's accounts.
 /// </para>
 /// <para>
-/// <see cref="FundId"/> is a copy of the account's fund (a transfer: the source fund, with <see cref="ToFundId"/> the
+/// <see cref="FundId"/> is a copy of the account's fund, or the fund a Draft with no account waits on (a transfer: the source fund, with <see cref="ToFundId"/> the
 /// destination); <see cref="FundKind"/> is a copy of that fund's kind. PNK D14: the kitchen and season dimension is gone
 /// (the old <c>KitchenId</c>/<c>SeasonId</c> columns stay in the table, unmapped - BR-007).
 /// </para>
@@ -131,7 +131,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     // Base requires a TransactionSource, so a new way to make a document can't forget its «المصدر».
 
     public static Result<FinancialTransaction> NewIncome(
-        string number, DateOnly date, decimal amount, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
+        string number, DateOnly date, decimal amount, Guid? accountId, Guid fundId, FundKind fundKind, Guid? categoryId,
         PaymentMethod? paymentMethod, Guid? sourceSupplierId, string? sourceText, string? reference, string? notes,
         Guid createdBy, TransactionSource source, Guid? loanId = null, Guid? settlesEntryId = null)
     {
@@ -155,7 +155,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     }
 
     public static Result<FinancialTransaction> NewExpense(
-        string number, DateOnly date, decimal amount, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
+        string number, DateOnly date, decimal amount, Guid? accountId, Guid fundId, FundKind fundKind, Guid? categoryId,
         PaymentMethod? paymentMethod, Guid? payeeSupplierId, Guid? payeeFamilyId, string? payeeText, string? reference,
         string? notes, Guid createdBy, TransactionSource source,
         Guid? loanId = null, Guid? settlesEntryId = null, Guid? payrollPostingId = null)
@@ -409,10 +409,10 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     }
 
     public static Result<FinancialTransaction> NewTransfer(
-        string number, DateOnly date, decimal amount, Guid fromAccountId, Guid fundId, FundKind fundKind, Guid toAccountId,
-        Guid toFundId, PaymentMethod? paymentMethod, string? reference, string? notes, Guid createdBy)
+        string number, DateOnly date, decimal amount, Guid? fromAccountId, Guid fundId, FundKind fundKind, Guid? toAccountId,
+        Guid? toFundId, PaymentMethod? paymentMethod, string? reference, string? notes, Guid createdBy)
     {
-        if (fromAccountId == toAccountId)
+        if (fromAccountId is not null && fromAccountId == toAccountId)
         {
             return DomainErrors.ValueInvalid;
         }
@@ -427,12 +427,16 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.FromAccountId = fromAccountId;
         t.ToAccountId = toAccountId;
         t.ToFundId = toFundId;
-        t.IsInterFund = toFundId != fundId;
+        t.IsInterFund = InterFund(fromAccountId, fundId, toFundId);
         t.PaymentMethod = paymentMethod;
         t.Reference = reference;
         t.Notes = notes;
         return t.Created(TransactionStatus.Draft, createdBy);
     }
+
+    /// <summary>Known only once both sides are: with no paying account yet, the document's fund is only where it waits.</summary>
+    private static bool InterFund(Guid? fromAccountId, Guid fundId, Guid? toFundId) =>
+        fromAccountId is not null && toFundId is Guid to && to != fundId;
 
     /// <summary>F7: the reconciliation adjustment - system-generated, created PendingApproval and approved through
     /// <c>TransactionApproval</c> in the same database transaction as the reconciliation approval (N3).</summary>
@@ -582,7 +586,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     }
 
     public Result UpdateTransferDraft(
-        DateOnly date, decimal amount, Guid fromAccountId, Guid fundId, FundKind fundKind, Guid toAccountId, Guid toFundId,
+        DateOnly date, decimal amount, Guid? fromAccountId, Guid fundId, FundKind fundKind, Guid? toAccountId, Guid? toFundId,
         PaymentMethod? paymentMethod, string? reference, string? notes)
     {
         Result ensureDraftResult3 = EnsureDraft();
@@ -596,7 +600,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
             return TransactionErrors.NotEditable;
         }
 
-        if (fromAccountId == toAccountId)
+        if (fromAccountId is not null && fromAccountId == toAccountId)
         {
             return DomainErrors.ValueInvalid;
         }
@@ -608,7 +612,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         FundKind = fundKind;
         ToAccountId = toAccountId;
         ToFundId = toFundId;
-        IsInterFund = toFundId != fundId;
+        IsInterFund = InterFund(fromAccountId, fundId, toFundId);
         PaymentMethod = paymentMethod;
         Reference = reference;
         Notes = notes;

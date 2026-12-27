@@ -64,17 +64,18 @@ public sealed record GetTransactionsQuery(
 public sealed record GetTransactionQuery(Guid Id) : IQuery<TransactionDetail>;
 
 public sealed record CreateIncomeCommand(
-    DateOnly Date, decimal Amount, Guid AccountId, Guid CategoryId, string? PaymentMethod, Guid? SourceSupplierId, string? SourceText,
+    DateOnly Date, decimal Amount, Guid? AccountId, Guid? CategoryId, string? PaymentMethod, Guid? SourceSupplierId, string? SourceText,
     string? Reference, string? Notes, Guid? SettlesEntryId = null) : ICommand<Guid>;
 
 /// <summary>Rev. 2: with <c>SettlesEntryId</c> the expense pays an approved WeOwe entry - its category is forced to «سداد
 /// مستحقات» and its payee to the entry's party (<see cref="CategoryId"/> is then ignored).</summary>
 public sealed record CreateExpenseCommand(
-    DateOnly Date, decimal Amount, Guid AccountId, Guid CategoryId, string? PaymentMethod, Guid? PayeeSupplierId, Guid? PayeeFamilyId,
+    DateOnly Date, decimal Amount, Guid? AccountId, Guid? CategoryId, string? PaymentMethod, Guid? PayeeSupplierId, Guid? PayeeFamilyId,
     string? PayeeText, string? Reference, string? Notes, Guid? SettlesEntryId = null) : ICommand<Guid>;
 
+/// <summary>Like an income or an expense, a transfer is made as a Draft: the amount (0) and either account may wait.</summary>
 public sealed record CreateTransferCommand(
-    DateOnly Date, decimal Amount, Guid FromAccountId, Guid ToAccountId, string? PaymentMethod, string? Reference, string? Notes) : ICommand<Guid>;
+    DateOnly Date, decimal Amount, Guid? FromAccountId, Guid? ToAccountId, string? PaymentMethod, string? Reference, string? Notes) : ICommand<Guid>;
 
 /// <summary>Edits a Draft (FR-49). Income/expense use the account/category/source/payee fields; a transfer uses
 /// <see cref="FromAccountId"/>/<see cref="ToAccountId"/>. Fields that do not apply to the document's type are ignored.</summary>

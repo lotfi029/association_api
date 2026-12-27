@@ -644,7 +644,7 @@
     <value>لا يمكن تعديل هذه الحركة أو إلغاؤها إلا بواسطة منشئها أو من له صلاحية الترحيل.</value>
   </data>
   <data name="Finance.AccountRequired" xml:space="preserve">
-    <value>اختر الحساب قبل ترحيل الحركة.</value>
+    <value>اختر الحساب أولًا.</value>
   </data>
   <data name="Finance.CategoryRequired" xml:space="preserve">
     <value>اختر البند قبل ترحيل الحركة.</value>

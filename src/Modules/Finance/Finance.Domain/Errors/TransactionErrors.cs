@@ -68,7 +68,7 @@ internal static class TransactionErrors
     public static readonly Error NotCreator = Error.Forbidden(
         "Finance.NotCreator", "Only the creator (or an approver) can change or cancel this transaction.");
 
-    public static readonly Error AccountRequired = Error.Conflict("Finance.AccountRequired", "Choose the account before submitting.");
+    public static readonly Error AccountRequired = Error.Conflict("Finance.AccountRequired", "Choose the account first.");
 
     public static readonly Error CategoryRequired = Error.Conflict("Finance.CategoryRequired", "Choose the category before submitting.");
 

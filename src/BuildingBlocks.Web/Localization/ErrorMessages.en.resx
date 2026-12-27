@@ -632,7 +632,7 @@
     <value>Only the creator (or someone who may post) can change or cancel this transaction.</value>
   </data>
   <data name="Finance.AccountRequired" xml:space="preserve">
-    <value>Choose the account before submitting.</value>
+    <value>Choose the account first.</value>
   </data>
   <data name="Finance.CategoryRequired" xml:space="preserve">
     <value>Choose the category before submitting.</value>
