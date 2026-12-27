@@ -305,7 +305,7 @@ internal static class FinanceRoleSeeder
         }
     }
 
-    /// <summary>Plan §4: every Finance permission - 23 at F1, 39 since rev. 2 (a fresh database gets all 39 here).</summary>
+    /// <summary>Plan §4: every Finance permission but the Admin-only one (a fresh database gets them here).</summary>
     private static IEnumerable<string> FinanceManagerPermissions(IPermissionRegistry registry) =>
         registry.All.Where(p => p.Module == "Finance" && p.Permission != AdminOnlyPermission).Select(p => p.Permission);
 

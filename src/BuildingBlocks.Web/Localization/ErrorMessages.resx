@@ -533,13 +533,13 @@
     <value>صندوق الخير العام لا يُوقف أبدًا.</value>
   </data>
   <data name="Finance.FundModuleInvalid" xml:space="preserve">
-    <value>القسم غير صحيح: اختر المخزن أو المطبخ أو احتياجات الأسر أو الكفالات أو القروض.</value>
+    <value>الوحدة غير صحيحة: اختر المخزن أو المطبخ أو احتياجات الأسر أو الكفالات أو القرض الحسن.</value>
   </data>
   <data name="Finance.FundModuleTaken" xml:space="preserve">
-    <value>«{0}» يخدم هذا القسم الآن. ارفع القسم عنه أولًا.</value>
+    <value>«{0}» يخدم هذه الوحدة الآن. ارفعها عنه أولًا.</value>
   </data>
   <data name="Finance.FundModuleTakenHidden" xml:space="preserve">
-    <value>صندوق آخر يخدم هذا القسم الآن.</value>
+    <value>صندوق آخر يخدم هذه الوحدة الآن.</value>
   </data>
   <data name="Finance.AllowNegativeRequired" xml:space="preserve">
     <value>لا تملك صلاحية تغيير «يسمح بالسالب».</value>

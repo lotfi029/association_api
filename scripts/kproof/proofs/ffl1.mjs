@@ -15,7 +15,7 @@
 // The shared boxes are made as acw1 makes them: the box starts in fund B, B's income is posted on it through the API, then one
 // UPDATE gives the ACCOUNT to fund A.
 import { api, dayOffset, eq, ok, request, sql, sql1, suite, today, userToken } from './lib.mjs';
-import { assertBalanced, balanceOf, createAccount, expectError, expense, financeFixture, income, ledgerRows, submit } from './finlib.mjs';
+import { assertBalanced, balanceOf, createAccount, expectError, expense, financeFixture, income, ledgerRows, setFundAccess, submit } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
 
 const F = '/api/finance/funds';
@@ -64,12 +64,15 @@ export default async function ffl1(f) {
     await api('PUT', `${F}/${ctx.a}/allow-negative`, admin, { allowNegative: false }, [204]);
     ctx.c = await fund('C', { allowNegative: true }, admin);
     eq((await read(ctx.c)).allowNegative, true, 'created with it');
+    eq((await api('GET', `${F}/${ctx.c}/changes`, fm)).map((r) => `${r.field} ${r.to}`).join(), 'AllowNegative true,Created null', 'a setting chosen at the start is in the list');
     eq(sql1(`select count(*) from fin."Funds" where "IsSystem" and "AllowNegative"`), '0', 'no system fund');
   });
 
   await s.proof(2, 'One active fund at most serves a module', async () => {
     eq(sql(`select "Kind", "ServesModule" from fin."Funds" where "IsSystem" order by 1`), '1 | \n2 | 2\n4 | 5', 'the system funds');
-    await expectError('PUT', `${F}/${ctx.a}/module`, fm, { module: 'Kitchen' }, 409, 'Finance.FundModuleTaken');
+    const taken = await request('PUT', `${F}/${ctx.a}/module`, { token: fm, body: { module: 'Kitchen' } });
+    const kitchen = sql1(`select "NameAr" from fin."Funds" where "Kind" = 2`);
+    ok(taken.status === 409 && taken.data.title === 'Finance.FundModuleTaken' && taken.data.detail.includes(kitchen), `refused with the first one's name: ${taken.data.detail}`);
     await expectError('PUT', `${F}/${ctx.a}/module`, fm, { module: 'Nothing' }, 400, 'Finance.FundModuleInvalid');
     // A database other runs used may have one already.
     for (const id of sql(`select "Id" from fin."Funds" where "ServesModule" = 1`).split('\n').filter(Boolean)) await serve(id, null);
@@ -97,9 +100,13 @@ export default async function ffl1(f) {
     eq(rows.at(-1).field, 'Created', 'the first');
     ok(rows.every((r) => r.byEmployeeId && r.byNameAr && r.atUtc), 'who and when');
     const u = await newUser(admin, 'fbl1scoped', ['FinanceManager']);
+    await setFundAccess(admin, ctx.b, u.id);
     await api('POST', `/api/employees/${u.id}/permissions/deny`, admin, { permission: 'Finance.Funds.AllFunds', reason: `KPROOF FFL1 ${tag}`, expiresAt: null }, [200, 204]);
     const limited = await userToken(admin, u);
     eq((await request('GET', `${F}/${ctx.a}/changes`, { token: limited })).status, 404, 'a fund out of scope');
+    const hidden = await request('PUT', `${F}/${ctx.b}/module`, { token: limited, body: { module: 'Inventory' } });
+    eq(`${hidden.status} ${hidden.data.title}`, '409 Finance.FundModuleTakenHidden', 'taken by a fund they may not see');
+    ok(!JSON.stringify(hidden.data).includes(`FFL A ${tag}`), 'and it is not named');
   });
 
   await s.proof(4, '«مشتريات المخزن» fits the fund that serves the store', async () => {
@@ -113,6 +120,9 @@ export default async function ffl1(f) {
   await s.proof(5, 'More than the fund has → 409 Finance.FundShort, though the box holds enough', async () => {
     const id = await expense(fm, { accountId: ctx.x, amount: 100.01 });
     await expectError('POST', `${T}/${id}/submit`, fm, undefined, 409, 'Finance.FundShort');
+    await api('PUT', `${F}/${ctx.a}/allow-negative`, admin, { allowNegative: true }, [204]);
+    await expectError('POST', `${T}/${id}/submit`, fm, undefined, 409, 'Finance.FundShort'); // stored only, until association_docs#157
+    await api('PUT', `${F}/${ctx.a}/allow-negative`, admin, { allowNegative: false }, [204]);
     eq(`${(await api('GET', `${T}/${id}`, fm)).status} ${ledgerRows(id)} ${balanceOf(ctx.x)} ${total(ctx.a)}`, 'Draft 0 560 100', 'nothing moved');
     await submit(fm, await expense(fm, { accountId: ctx.x, amount: 100 }));
     eq(`${total(ctx.a)} ${total(ctx.b)}`, '0 1000', 'the whole fund, and no other');
@@ -158,6 +168,9 @@ export default async function ffl1(f) {
     const had = total(ctx.a);
     await api('POST', `${R}/${id}/submit`, fm, { reason: 'KPROOF FFL', fundId: ctx.a }, [200]);
     eq(total(ctx.a), had - gone, 'below zero');
+    const inside = await api('POST', '/api/finance/transfers', fm, { date: today(), amount: 5, fromAccountId: ctx.x, toAccountId: ctx.y, paymentMethod: null, reference: null, notes: 'KPROOF FFL' }, [201]);
+    await submit(fm, inside.id);
+    eq(total(ctx.a), had - gone, 'a transfer inside a fund below zero leaves it as it was, and passes');
     await take(ctx.x, 5);
     eq(total(ctx.a), had - gone + 5, 'a fund below zero takes money in');
     await take(ctx.x, gone); // leaves the database as the checks want it: no fund below zero

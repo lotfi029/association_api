@@ -31,8 +31,8 @@ internal sealed class Fund : Entity, IAuditable
     public bool IsSystem { get; private set; }
     public string? Notes { get; private set; }
 
-    /// <summary>«يسمح بالسالب»: with a confirm, a posting may take the fund below zero. Off for every new fund. The account it is
-    /// paid from never goes below zero.</summary>
+    /// <summary>«يسمح بالسالب»: with a confirm, a posting may take the fund below zero. Off for every new fund. Only stored until
+    /// that confirm exists (association_docs#157): the fund check does not read it yet.</summary>
     public bool AllowNegative { get; private set; }
 
     /// <summary>The module it serves; at most one ACTIVE fund serves each (<c>UX_Funds_ServesModule</c>).</summary>

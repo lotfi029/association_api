@@ -69,7 +69,7 @@ internal sealed class SetFundModuleHandler(FinanceDbContext db, IFundContext fun
 /// <summary>"One active fund at most serves a module", in one place.</summary>
 internal static class FundModules
 {
-    private const long NamespaceTag = 0x464E; // "FN"
+    private const long NamespaceTag = 0x4653; // "FS"
 
     /// <summary>One key for every module: taken before the fund is read, so two funds can't both find a module free.</summary>
     public static Task LockAsync(FinanceDbContext db, CancellationToken ct) =>
@@ -126,12 +126,16 @@ internal sealed class GetFundChangesHandler(FinanceDbContext db, IFundContext fu
             Guid? who = Guid.TryParse(a.UserId, out Guid g) ? g : null;
             string? name = who is Guid w ? names.GetValueOrDefault(w) : null;
             DateTime at = a.Timestamp.UtcDateTime;
+            Dictionary<string, JsonElement> old = Read(a.OldValues), now = Read(a.NewValues);
             if (a.Action == AuditAction.Create)
             {
-                return [new FundChange(at, "Created", null, null, who, name)];
+                // A setting chosen while the fund was made is a line of its own, above the first one.
+                return new[] { nameof(Fund.AllowNegative), nameof(Fund.ServesModule) }
+                    .Select(field => new FundChange(at, field, null, Text(field, now.GetValueOrDefault(field)), who, name))
+                    .Where(c => c.To is not (null or "false"))
+                    .Append(new FundChange(at, "Created", null, null, who, name));
             }
 
-            Dictionary<string, JsonElement> old = Read(a.OldValues), now = Read(a.NewValues);
             return Fields.Where(now.ContainsKey)
                 .Select(field => new FundChange(at, field, Text(field, old.GetValueOrDefault(field)), Text(field, now[field]), who, name));
         })]);
