@@ -200,10 +200,9 @@ family's statement (received, loans; outside the invariant).
 
 ## Commands
 
-- **Before you push:** `node scripts/check.mjs` (Git Bash on Windows): every check that CI runs before the images. Its list is that
-  file; CI has no other. The single ones, while you build:
+- **Before you push:** `node scripts/check.mjs` (Git Bash on Windows) runs every check of the `release` job. Single ones:
 - Build: `dotnet build Ams.Modular.slnx -warnaserror`
-- Format: `bash scripts/format-check.sh` (it runs dotnet format on a CRLF copy, then the domain-throws and nameEn gates)
+- Format: `bash scripts/format-check.sh` (dotnet format on a CRLF copy); `scripts/check-domain-throws.sh`, `scripts/check-nameen.sh`
 - Unit tests: `dotnet test Ams.Modular.slnx`
 - Resx: `node scripts/kproof/check-resx.mjs`
 - Lock order: `node scripts/kproof/check-readiness-lock.mjs`

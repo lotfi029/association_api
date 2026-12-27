@@ -38,12 +38,16 @@ test('after a failure the others still run, and the end names every one that fai
 
 test('the light checks run side by side, the heavy ones one after another', () => {
   const log = join(work, 'log.txt');
-  const stamp = (name) => fake(name, `const fs = require('fs'); const log = ${JSON.stringify(log)}; fs.appendFileSync(log, '+${name} '); setTimeout(() => fs.appendFileSync(log, '-${name} '), 1500)`);
-  const { status, out } = run({ light: [stamp('a'), stamp('b')], heavy: [stamp('c'), stamp('d')] });
+  writeFileSync(log, '');
+  const files = `const fs = require('fs'); const log = ${JSON.stringify(log)};`;
+  // Each light one passes only once it sees that the other has started.
+  const meets = (name, other) =>
+    fake(name, `${files} fs.appendFileSync(log, '+${name} '); const end = Date.now() + 20000;
+      (function look() { if (fs.readFileSync(log, 'utf8').includes('+${other}')) return; if (Date.now() > end) process.exit(1); setTimeout(look, 50); })()`);
+  const stamp = (name) => fake(name, `${files} fs.appendFileSync(log, '+${name} '); setTimeout(() => fs.appendFileSync(log, '-${name} '), 200)`);
+  const { status, out } = run({ light: [meets('a', 'b'), meets('b', 'a')], heavy: [stamp('c'), stamp('d')] });
   assert.equal(status, 0, out);
-  const events = readFileSync(log, 'utf8').trim().split(' ');
-  assert.deepEqual(events.slice(0, 2).sort(), ['+a', '+b']);
-  assert.deepEqual(events.slice(4), ['+c', '-c', '+d', '-d']);
+  assert.match(readFileSync(log, 'utf8'), /\+c -c \+d -d $/);
 });
 
 test('a check that needs a failed one does not run, and counts as failed', () => {

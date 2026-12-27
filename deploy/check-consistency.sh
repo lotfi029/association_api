@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The values that stand in two places are equal in both, so a deploy checks what the proofs proved. Run by scripts/check.mjs
-# (CI and the local command). Reports every mismatch, then exits 1.
+# (CI and the local command). Makes every comparison, whatever fails, and exits 1 if any did.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 

@@ -58,6 +58,8 @@ export async function runChecks({ light, heavy, ciOnly = [] }) {
     return;
   }
 
+  // Named first: a check that hangs is one of these that never prints its own part.
+  if (light.length > 0) console.log(`Side by side: ${light.map((c) => c.name).join(', ')}`);
   const results = await Promise.all(light.map(runLight));
   for (const check of heavy) {
     const missing = results.find((r) => r.name === check.needs && r.state !== 'ok');

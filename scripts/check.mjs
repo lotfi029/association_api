@@ -10,13 +10,14 @@ await runChecks({
     { name: 'error texts', run: ['node', 'scripts/kproof/check-resx.mjs'] },
     { name: 'lock order', run: ['node', 'scripts/kproof/check-readiness-lock.mjs'] },
     { name: 'deploy consistency', run: ['bash', 'deploy/check-consistency.sh'] },
+    { name: 'English names', run: ['bash', 'scripts/check-nameen.sh'] },
+    { name: 'domain throws', run: ['bash', 'scripts/check-domain-throws.sh'] },
     { name: 'secrets', run: ['bash', 'deploy/secret-scan.sh'] },
     { name: 'this command', run: ['node', '--test', 'scripts/lib/run-checks.test.mjs'] },
   ],
   heavy: [
     { name: 'build', run: ['dotnet', 'build', 'Ams.Modular.slnx', '-warnaserror'] },
     { name: 'unit tests', run: ['dotnet', 'test', 'Ams.Modular.slnx', '--no-build'], needs: 'build' },
-    // With the domain-throws and nameEn gates.
     { name: 'format', run: ['bash', 'scripts/format-check.sh'] },
   ],
   ciOnly: ['the migration scripts', 'the production images', 'the proofs on test stacks (job `proofs`)'],
