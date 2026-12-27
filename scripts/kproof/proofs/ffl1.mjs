@@ -168,7 +168,8 @@ export default async function ffl1(f) {
     const had = total(ctx.a);
     await api('POST', `${R}/${id}/submit`, fm, { reason: 'KPROOF FFL', fundId: ctx.a }, [200]);
     eq(total(ctx.a), had - gone, 'below zero');
-    const inside = await api('POST', '/api/finance/transfers', fm, { date: today(), amount: 5, fromAccountId: ctx.x, toAccountId: ctx.y, paymentMethod: null, reference: null, notes: 'KPROOF FFL' }, [201]);
+    const third = await createAccount(fm, { nameAr: `KPROOF-FFL د ${tag}`, fundId: ctx.a, date: dayOffset(-20) }); // box y is closed by the count
+    const inside = await api('POST', '/api/finance/transfers', fm, { date: today(), amount: 5, fromAccountId: ctx.x, toAccountId: third, paymentMethod: null, reference: null, notes: 'KPROOF FFL' }, [201]);
     await submit(fm, inside.id);
     eq(total(ctx.a), had - gone, 'a transfer inside a fund below zero leaves it as it was, and passes');
     await take(ctx.x, 5);
