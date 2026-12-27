@@ -164,6 +164,7 @@ const RANK = [
   ['SponsorshipLedger.LockAsync(', 2],
   ['SponsorLock.AcquireAsync(', 2], // RVF (H3): the per-sponsor key - after the document (and sponsorship row), before accounts
   ['EntryLock.LockAsync(', 3],
+  ['LoanProductLock.LockAsync(', 3.5], // the loan product's row - before any loan, party key or account
   ['LoanLedger.LockAsync(', 4],
   ['LoanLedger.ReturnPayoutAsync(', 4],
   ['PartyLocks.AccountKey(', 4.5], // PTY: party keys - after the loan / entry, before the accounts
