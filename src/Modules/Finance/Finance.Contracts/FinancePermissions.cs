@@ -1,7 +1,7 @@
 namespace Finance.Contracts;
 
 /// <summary>
-/// The Finance module's permission constants (plan §4) - 39 (23 + rev. 2's 16), matched exactly by
+/// The Finance module's permission constants (plan §4) - matched exactly by
 /// <c>FinancePermissionSource.ExpectedCount</c>. Referenced by symbol, never as a bare string (the seeded Accountant list
 /// in <c>Hr.Infrastructure.Seeding.FinanceRoleSeeder</c> is the one documented exception, since Hr cannot reference
 /// <c>Finance.Contracts</c>). Every non-View action is <c>ImpliedBy</c> its group's View. Dangerous: <see cref="Funds.AllFunds"/>
@@ -18,6 +18,9 @@ public static class FinancePermissions
 
         /// <summary>D-FIN-19: see and operate every fund, with no <c>FundAccess</c> row. Out-of-scope is 404, never 403.</summary>
         public const string AllFunds = "Finance.Funds.AllFunds";
+
+        /// <summary>«يسمح بالسالب»: decide which funds may go below zero. Admin alone holds it at first.</summary>
+        public const string AllowNegative = "Finance.Funds.AllowNegative";
     }
 
     public static class Accounts

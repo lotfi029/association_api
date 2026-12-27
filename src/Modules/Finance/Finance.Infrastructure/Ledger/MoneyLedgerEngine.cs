@@ -31,6 +31,11 @@ internal sealed record Posting(
 /// one ledger row per posting, in the posting's own fund, saved by the caller's own <c>SaveChangesAsync</c>. While an account
 /// belongs to one fund (D-FIN-9), a posting in another one is refused (<c>Finance.AccountFundChanged</c>): the callers check it
 /// first; this is the backstop, on the row the engine reads anyway.</item>
+/// <item><b>The fund check</b>, after the accounts are locked and the balances changed: the funds this posting takes money from are
+/// locked, sorted by id (<c>FOR NO KEY UPDATE</c>, for the same reason as the accounts), and their movements added up with the
+/// new ones. Below zero is <c>Finance.FundShort</c>. A fund the posting raises, or leaves as it was, is neither locked nor
+/// checked: a fund already below zero can always be fed. Funds are the LAST lock of the global order; the row is read again
+/// after the wait, so the sum has every committed movement.</item>
 /// </list>
 /// <para>
 /// <b>No transaction of its own (S3).</b> Every command runs inside <c>DomainEventDispatchDecorator</c>'s transaction, which
@@ -80,8 +85,9 @@ internal static class MoneyLedgerEngine
             .ToListAsync(ct);
 
 #pragma warning disable AMS0002 // engine primitive - every caller already fund-scope-checked the accounts it posts to; see the class comment
+    /// <param name="mayGoBelowZero">A count or bank difference: the money is already missing, so its fund takes it whatever it has.</param>
     public static async Task<Result> PostAsync(
-        FinanceDbContext db, IReadOnlyList<Posting> postings, Guid postedBy, DateTime nowUtc, CancellationToken ct)
+        FinanceDbContext db, IReadOnlyList<Posting> postings, Guid postedBy, DateTime nowUtc, CancellationToken ct, bool mayGoBelowZero = false)
     {
         if (postings.Count == 0)
         {
@@ -127,6 +133,15 @@ internal static class MoneyLedgerEngine
             }
         }
 
+        if (!mayGoBelowZero)
+        {
+            Result funds = await CheckFundsAsync(db, postings, ct);
+            if (funds.IsFailure)
+            {
+                return funds;
+            }
+        }
+
         foreach (Posting p in postings)
         {
             db.MoneyLedger.Add(MoneyLedgerEntry.Record(
@@ -135,5 +150,27 @@ internal static class MoneyLedgerEngine
 
         return Result.Success();
     }
+
+    private static async Task<Result> CheckFundsAsync(FinanceDbContext db, IReadOnlyList<Posting> postings, CancellationToken ct)
+    {
+        var lowered = postings.GroupBy(p => p.FundId)
+            .Select(g => (FundId: g.Key, Delta: g.Sum(p => p.Amount)))
+            .Where(f => f.Delta < 0).ToDictionary(f => f.FundId, f => f.Delta);
+        if (lowered.Count == 0)
+        {
+            return Result.Success();
+        }
+
+        Guid[] ids = [.. lowered.Keys];
+        await LockFundsAsync(db, ids, ct);
+        Dictionary<Guid, decimal> has = await FundBalances.TotalsAsync(db.MoneyLedger.AsNoTracking().Where(e => ids.Contains(e.FundId)), ct);
+        return lowered.Any(f => has.GetValueOrDefault(f.Key) + f.Value < 0) ? Result.Failure(FinanceErrors.FundShort) : Result.Success();
+    }
 #pragma warning restore AMS0002
+
+    /// <summary>After every account lock of the transaction, and never before one.</summary>
+    private static Task LockFundsAsync(FinanceDbContext db, Guid[] fundIds, CancellationToken ct) =>
+        db.Database
+            .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM fin.\"Funds\" WHERE \"Id\" = ANY({fundIds}) ORDER BY \"Id\" FOR NO KEY UPDATE")
+            .ToListAsync(ct);
 }

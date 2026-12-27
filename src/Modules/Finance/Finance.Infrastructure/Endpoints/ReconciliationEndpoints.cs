@@ -51,8 +51,8 @@ internal sealed class ReconciliationEndpoints : IEndpoint
             (await handler.HandleAsync(new SetClearedItemsCommand(id, request.LedgerEntryIds), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Reconciliation.Prepare);
 
-        group.MapPost("/{id:guid}/submit", async (Guid id, OptionalReasonRequest? request, ICommandHandler<SubmitReconciliationCommand, ReconciliationApproved> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new SubmitReconciliationCommand(id, request?.Reason), ct)).Match(Results.Ok, r => r.ToProblem()))
+        group.MapPost("/{id:guid}/submit", async (Guid id, SubmitRequest? request, ICommandHandler<SubmitReconciliationCommand, ReconciliationApproved> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new SubmitReconciliationCommand(id, request?.Reason, request?.FundId), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Reconciliation.Prepare);
 
         group.MapPost("/{id:guid}/return-to-draft", async (Guid id, ICommandHandler<ReturnReconciliationToDraftCommand> handler, CancellationToken ct) =>
@@ -73,4 +73,6 @@ internal sealed class ReconciliationEndpoints : IEndpoint
     private sealed record ClearedItemsRequest(IReadOnlyList<Guid> LedgerEntryIds);
 
     private sealed record OptionalReasonRequest(string? Reason);
+
+    private sealed record SubmitRequest(string? Reason, Guid? FundId = null);
 }

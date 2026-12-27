@@ -52,6 +52,11 @@ internal sealed class SetFundActiveHandler(FinanceDbContext db, IFundContext fun
 {
     public async Task<Result> HandleAsync(SetFundActiveCommand command, CancellationToken ct = default)
     {
+        if (command.IsActive)
+        {
+            await FundModules.LockAsync(db, ct);
+        }
+
         Fund? fund = await db.Funds.ApplyFundScope(fundContext).FirstOrDefaultAsync(f => f.Id == command.Id, ct);
         if (fund is null)
         {
@@ -60,6 +65,12 @@ internal sealed class SetFundActiveHandler(FinanceDbContext db, IFundContext fun
 
         if (command.IsActive)
         {
+            Result free = await FundModules.CheckFreeAsync(db, fundContext, fund.ServesModule, fund.Id, ct);
+            if (free.IsFailure)
+            {
+                return free;
+            }
+
             fund.Activate();
 
         }

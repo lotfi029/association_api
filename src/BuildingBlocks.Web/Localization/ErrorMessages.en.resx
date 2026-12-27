@@ -520,6 +520,21 @@
   <data name="Finance.SystemFund" xml:space="preserve">
     <value>The general fund is never stopped.</value>
   </data>
+  <data name="Finance.FundModuleInvalid" xml:space="preserve">
+    <value>The module is Inventory, Kitchen, Needs, Sponsorships or Loans.</value>
+  </data>
+  <data name="Finance.FundModuleTaken" xml:space="preserve">
+    <value>«{0}» already serves this module. Take it off that fund first.</value>
+  </data>
+  <data name="Finance.FundModuleTakenHidden" xml:space="preserve">
+    <value>Another fund already serves this module.</value>
+  </data>
+  <data name="Finance.AllowNegativeRequired" xml:space="preserve">
+    <value>You may not change whether a fund goes below zero.</value>
+  </data>
+  <data name="Finance.FundShort" xml:space="preserve">
+    <value>The fund does not have enough for this movement.</value>
+  </data>
   <data name="Finance.FundNotEmpty" xml:space="preserve">
     <value>A fund stops only when its balance is zero.</value>
   </data>

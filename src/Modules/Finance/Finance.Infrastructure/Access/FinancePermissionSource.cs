@@ -3,13 +3,13 @@ using Finance.Contracts;
 
 namespace Finance.Infrastructure.Access;
 
-/// <summary>Declares the 28 Finance permissions (APPROVALS-REMOVED: no Approve permission; RAP 2026-12: no Assets or Payroll
+/// <summary>Declares the 29 Finance permissions (APPROVALS-REMOVED: no Approve permission; RAP 2026-12: no Assets or Payroll
 /// group, -6) (plan §4 + rev. 2 §4), <c>Module: "Finance"</c> throughout. Every non-View action is <c>ImpliedBy</c> its
-/// group's View. Dangerous: <see cref="FinancePermissions.Funds.AllFunds"/>, and rev. 2's
+/// group's View. Dangerous: <see cref="FinancePermissions.Funds.AllFunds"/>, <see cref="FinancePermissions.Funds.AllowNegative"/>, and rev. 2's
 /// <see cref="FinancePermissions.Loans.WriteOff"/> and <see cref="FinancePermissions.Entries.Free"/>.</summary>
 internal sealed class FinancePermissionSource : IPermissionSource
 {
-    public int ExpectedCount => 28; // RR: + Settings.Manage
+    public int ExpectedCount => 29; // association_docs#213: + Funds.AllowNegative
 
     public IReadOnlyList<PermissionDefinition> Declare() =>
     [
@@ -17,6 +17,7 @@ internal sealed class FinancePermissionSource : IPermissionSource
         Def(FinancePermissions.Funds.Manage, "Funds", "Manage", "إدارة الصناديق", impliedBy: FinancePermissions.Funds.View),
         Def(FinancePermissions.Funds.AssignAccess, "Funds", "AssignAccess", "تحديد صلاحية الوصول للصناديق", impliedBy: FinancePermissions.Funds.View),
         Def(FinancePermissions.Funds.AllFunds, "Funds", "AllFunds", "الوصول إلى جميع الصناديق", isDangerous: true, impliedBy: FinancePermissions.Funds.View),
+        Def(FinancePermissions.Funds.AllowNegative, "Funds", "AllowNegative", "تحديد الصناديق التي يسمح لها بالسالب", isDangerous: true, impliedBy: FinancePermissions.Funds.View),
 
         Def(FinancePermissions.Accounts.View, "Accounts", "View", "عرض الخزائن والحسابات البنكية"),
         Def(FinancePermissions.Accounts.Manage, "Accounts", "Manage", "إدارة الخزائن والحسابات البنكية", impliedBy: FinancePermissions.Accounts.View),

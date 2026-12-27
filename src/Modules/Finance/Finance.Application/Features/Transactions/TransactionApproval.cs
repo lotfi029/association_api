@@ -214,7 +214,8 @@ internal static class TransactionApproval
             return Result.Failure<FinancialTransaction>(TransactionErrors.PeriodReconciled);
         }
 
-        Result posted = await MoneyLedgerEngine.PostAsync(db, postings, approverId, nowUtc, ct);
+        Result posted = await MoneyLedgerEngine.PostAsync(
+            db, postings, approverId, nowUtc, ct, mayGoBelowZero: doc.Type == TransactionType.Adjustment);
         if (posted.IsFailure)
         {
             return Result.Failure<FinancialTransaction>(posted.Error);

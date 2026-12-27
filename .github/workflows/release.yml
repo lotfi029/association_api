@@ -119,9 +119,9 @@ jobs:
           - group: web
             runners: sec3
             web: true
-          # funds, accounts, documents, reports, loans, entries; fbl1: a fund's balance on every page; src1, cat1: where a document came from; fmo1: money given to families; rvp1: one-step reversal; reg1: the documents list; fck1: the same balance in the other modules' windows; acw1: one account with movements of two funds; dft1: a draft saved before it is complete; cfd1: a fund stopped with documents waiting, and their move to another; mcb1: a fund's main cash box, a write-off in a checked period, a supplier's documents
+          # funds, accounts, documents, reports, loans, entries; fbl1: a fund's balance on every page; src1, cat1: where a document came from; fmo1: money given to families; rvp1: one-step reversal; reg1: the documents list; fck1: the same balance in the other modules' windows; acw1: one account with movements of two funds; dft1: a draft saved before it is complete; cfd1: a fund stopped with documents waiting, and their move to another; mcb1: a fund's main cash box, a write-off in a checked period, a supplier's documents; ffl1: a fund's settings, and a payment above what its fund has
           - group: finance
-            runners: fin1 fin2 fin3 fin6 fin8 fin10 fin12 fin15 wa csv1 ld1 rap lwo1 lpd1 fbl1 fdp1 acw1 sum1 fck1 src1 cat1 fmo1 rvp1 reg1 dft1 cfd1 mcb1
+            runners: fin1 fin2 fin3 fin6 fin8 fin10 fin12 fin15 wa csv1 ld1 rap lwo1 lpd1 fbl1 fdp1 acw1 sum1 fck1 src1 cat1 fmo1 rvp1 reg1 dft1 cfd1 mcb1 ffl1
           # sponsorships and party accounts; pfd1: every kind of posting, and two people on one account at once
           - group: parties
             runners: spn2 spn3 spn4 spn5 spn6 spn7 pty frd pfd1

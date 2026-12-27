@@ -532,6 +532,21 @@
   <data name="Finance.SystemFund" xml:space="preserve">
     <value>صندوق الخير العام لا يُوقف أبدًا.</value>
   </data>
+  <data name="Finance.FundModuleInvalid" xml:space="preserve">
+    <value>الوحدة غير صحيحة: اختر المخزن أو المطبخ أو احتياجات الأسر أو الكفالات أو القرض الحسن.</value>
+  </data>
+  <data name="Finance.FundModuleTaken" xml:space="preserve">
+    <value>«{0}» يخدم هذه الوحدة الآن. ارفعها عنه أولًا.</value>
+  </data>
+  <data name="Finance.FundModuleTakenHidden" xml:space="preserve">
+    <value>صندوق آخر يخدم هذه الوحدة الآن.</value>
+  </data>
+  <data name="Finance.AllowNegativeRequired" xml:space="preserve">
+    <value>لا تملك صلاحية تغيير «يسمح بالسالب».</value>
+  </data>
+  <data name="Finance.FundShort" xml:space="preserve">
+    <value>رصيد الصندوق لا يكفي لهذه الحركة.</value>
+  </data>
   <data name="Finance.FundNotEmpty" xml:space="preserve">
     <value>لا يمكن إيقاف الصندوق إلا ورصيده صفر.</value>
   </data>

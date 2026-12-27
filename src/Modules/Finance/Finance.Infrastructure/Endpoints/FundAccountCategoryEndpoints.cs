@@ -53,6 +53,18 @@ internal sealed class FundAccountCategoryEndpoints : IEndpoint
             (await handler.HandleAsync(new SetFundActiveCommand(id, request.IsActive, request.ConfirmWaiting ?? false), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Funds.Manage);
 
+        funds.MapPut("/{id:guid}/allow-negative", async (Guid id, AllowNegativeRequest request, ICommandHandler<SetFundAllowNegativeCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new SetFundAllowNegativeCommand(id, request.AllowNegative), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Funds.AllowNegative);
+
+        funds.MapPut("/{id:guid}/module", async (Guid id, FundModuleRequest request, ICommandHandler<SetFundModuleCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new SetFundModuleCommand(id, request.Module), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Funds.Manage);
+
+        funds.MapGet("/{id:guid}/changes", async (Guid id, IQueryHandler<GetFundChangesQuery, IReadOnlyList<FundChange>> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetFundChangesQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Funds.View);
+
         funds.MapGet("/{id:guid}/access", async (Guid id, IQueryHandler<GetFundAccessQuery, IReadOnlyList<FundAccessItem>> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetFundAccessQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Funds.AssignAccess);
@@ -121,6 +133,10 @@ internal sealed class FundAccountCategoryEndpoints : IEndpoint
     private sealed record MainAccountRequest(bool IsMain);
 
     private sealed record FundStatusRequest(bool IsActive, bool? ConfirmWaiting = null);
+
+    private sealed record AllowNegativeRequest(bool AllowNegative);
+
+    private sealed record FundModuleRequest(string? Module);
 
     private sealed record FundAccessRequest(IReadOnlyList<Guid>? EmployeeIds);
 
