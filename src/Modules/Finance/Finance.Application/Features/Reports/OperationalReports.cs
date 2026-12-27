@@ -129,10 +129,11 @@ internal sealed class GetRegisterHandler(FinanceDbContext db, IFundContext fundC
         TransactionType? type = query.Type is not null && EnumInput.TryParseDefined(query.Type, out TransactionType tt) ? tt : null;
         TransactionStatus? status = query.Status is not null && EnumInput.TryParseDefined(query.Status, out TransactionStatus ts) ? ts : null;
         TransactionSource? source = query.Source is not null && EnumInput.TryParseDefined(query.Source, out TransactionSource ms) ? ms : null;
+        Guid[]? funds = await FundPockets.WithAsync(db, query.FundId, ct);
         IQueryable<FinancialTransaction> docs = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
             .Where(t => (query.From == null || t.Date >= query.From) && (query.To == null || t.Date <= query.To))
             .Where(t => (type == null || t.Type == type) && (status == null || t.Status == status) && (source == null || t.Source == source))
-            .Where(t => query.FundId == null || t.FundId == query.FundId || t.ToFundId == query.FundId)
+            .Where(t => funds == null || funds.Contains(t.FundId) || t.ToFundId != null && funds.Contains(t.ToFundId.Value))
             .Where(t => query.AccountId == null || t.AccountId == query.AccountId || t.FromAccountId == query.AccountId || t.ToAccountId == query.AccountId)
             .Where(t => query.CategoryId == null || t.CategoryId == query.CategoryId);
         int total = await docs.CountAsync(ct);
@@ -202,7 +203,7 @@ internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundConte
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         List<FundAccountPart> parts = await FundBalances.PartsAsync(
             db, db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext), ct);
-        List<FundBalance> byFund = await LedgerMath.ByFundAsync(db, parts, ct);
+        List<FundBalance> byFund = await LedgerMath.ByFundAsync(db, parts, null, ct);
 
         // An account holds every fund's money, so only a caller with all the funds checks it (CreateReconciliationHandler).
         List<FinancialAccount> accounts = fundContext.HasAllFunds
@@ -228,7 +229,7 @@ internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundConte
         DateOnly staleBefore = today.AddDays(-30);
 
         return Result.Success(new FinanceDashboard(
-            byFund, byFund.Sum(f => f.Cash), byFund.Sum(f => f.Bank), counts?.Pending ?? 0, counts?.PendingAmount ?? 0m,
+            byFund, byFund.Where(f => f.ParentFundId is null).Sum(f => f.Cash), byFund.Where(f => f.ParentFundId is null).Sum(f => f.Bank), counts?.Pending ?? 0, counts?.PendingAmount ?? 0m,
             counts?.Drafts ?? 0, counts?.DraftsAmount ?? 0m,
             counts?.Review ?? 0,
             [.. accounts.Where(a => (LastReconciled(a.Id) ?? a.OpeningDate) < staleBefore)

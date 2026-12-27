@@ -80,13 +80,16 @@ public sealed record ReturnSpnNeedCommand(Guid Id, string Reason) : ICommand;
 
 public sealed record SpnReasonRequest(string Reason);
 
-/// <summary>PTY: the optional body of «تنفيذ» - the charge choice, its reason, and an account to post the expense at once.</summary>
-public sealed record SpnExecuteRequest(string? Choice, string? Reason, Guid? AccountId, ShortFundAnswer? Consent = null);
+/// <summary>The optional body of «تنفيذ»: an account to post the expense at once, and the answer to a short pocket.</summary>
+public sealed record SpnExecuteRequest(Guid? AccountId, ShortFundAnswer? Consent = null);
 
 /// <summary>PTY decision 14: the optional body of «تأكيد» a payment - an account to post the income at once.</summary>
 public sealed record SpnPostRequest(Guid? AccountId);
 
 public sealed record SpnEndRequest(DateOnly On, string Reason);
+
+/// <summary>The body of «إغلاق البرنامج». <see cref="ToFundId"/> and <see cref="Reason"/> are asked only when the pocket holds money.</summary>
+public sealed record SpnCloseRequest(DateOnly On, string? Reason = null, Guid? ToFundId = null);
 
 public sealed record EndSpnNeedCommand(Guid Id, DateOnly On, string Reason) : ICommand;
 
@@ -131,10 +134,9 @@ public sealed record GetSpnPendingQuery : IQuery<IReadOnlyList<SpnPendingItem>>;
 
 // ---------- sponsorships, sponsors and assignments ----------
 
-/// <summary><see cref="CreateFund"/> creates a fund for this sponsorship (its code is the sponsorship's number); otherwise
-/// <see cref="FundId"/> must name an active fund.</summary>
+/// <summary>No fund: every program gets a pocket of its own (association_docs#221).</summary>
 public sealed record SpnSponsorshipInput(
-    string NameAr, Guid? FundId, bool CreateFund, int? TargetFamilies, DateOnly StartDate, DateOnly? EndDate, string? Notes);
+    string NameAr, int? TargetFamilies, DateOnly StartDate, DateOnly? EndDate, string? Notes);
 
 public sealed record SpnMemberInput(
     Guid SupplierId, string Share, string PaysIn, Guid? DurationTypeId, decimal? Amount, DateOnly StartDate, DateOnly? EndDate, string? Notes);
@@ -144,15 +146,24 @@ public sealed record CreateSpnSponsorshipCommand(string Type, SpnSponsorshipInpu
 
 public sealed record SpnSponsorshipRequest(string Type, SpnSponsorshipInput Sponsorship, SpnMemberInput? Sponsor);
 
-public sealed record SpnSponsorshipUpdateRequest(string NameAr, Guid FundId, int? TargetFamilies, DateOnly StartDate, DateOnly? EndDate, string? Notes);
+public sealed record SpnSponsorshipUpdateRequest(string NameAr, int? TargetFamilies, DateOnly StartDate, DateOnly? EndDate, string? Notes);
 
 public sealed record UpdateSpnSponsorshipCommand(
-    Guid Id, string NameAr, Guid FundId, int? TargetFamilies, DateOnly StartDate, DateOnly? EndDate, string? Notes) : ICommand;
+    Guid Id, string NameAr, int? TargetFamilies, DateOnly StartDate, DateOnly? EndDate, string? Notes) : ICommand;
 
 /// <summary>Action = activate | suspend | resume.</summary>
 public sealed record ChangeSpnSponsorshipCommand(Guid Id, string Action) : ICommand;
 
-public sealed record CloseSpnSponsorshipCommand(Guid Id, DateOnly On, string Reason) : ICommand;
+public sealed record CloseSpnSponsorshipCommand(Guid Id, DateOnly On, string? Reason, Guid? ToFundId) : ICommand;
+
+public sealed record GetSpnCloseCheckQuery(Guid Id) : IQuery<SpnCloseCheck>;
+
+/// <summary>What closing the program would meet. <see cref="Waiting"/>: documents that wait to be posted on its pocket (it can't close).
+/// <see cref="CanMove"/>: the caller may move the money left. The figures are null, and the parts empty, for a caller who may not see
+/// them.</summary>
+public sealed record SpnCloseCheck(bool HasMoney, int Waiting, bool CanMove, decimal? Balance, IReadOnlyList<SpnCloseCheckPart> Parts);
+
+public sealed record SpnCloseCheckPart(string AccountNameAr, decimal Amount);
 
 public sealed record AddSpnMemberCommand(Guid SponsorshipId, SpnMemberInput Member) : ICommand<Guid>;
 
@@ -231,10 +242,12 @@ public sealed record GetSpnPaymentsQuery(
     : IQuery<IReadOnlyList<SpnPaymentItem>>;
 
 /// <summary>A fund's money across every sponsorship linked to it: approved payments in, executed orders out.
-/// Balance = Received − Spent, «المتبقي من المحصّل»; Pending payments don't count yet. <see cref="RealBalance"/> is what the fund
+/// Balance = Received − Spent, «المتبقي من المحصّل»; Pending payments don't count yet, nor do the orders in <see cref="Waiting"/>
+/// («بانتظار الترحيل»: executed, their money not posted). <see cref="RealBalance"/> is what the fund
 /// itself holds in Finance: null for a caller who may not see it (<c>IFundCheckReader</c> decides), never 0.</summary>
 public sealed record SpnFundMoney(
-    Guid FundId, string? FundNameAr, decimal Received, decimal Spent, decimal Pending, decimal Balance, decimal? RealBalance = null);
+    Guid FundId, string? FundNameAr, decimal Received, decimal Spent, decimal Pending, decimal Balance, decimal? RealBalance = null,
+    decimal Waiting = 0);
 
 /// <summary>One sponsor's figures as of today. Required = his dues up to today; Late = the uncovered dues past their date plus
 /// grace (his payments cover the oldest dues first); Advance = what he paid beyond today's dues.</summary>
@@ -243,10 +256,10 @@ public sealed record SpnMemberMoney(
     decimal Late, int LateCount, decimal Advance, DateOnly? NextDue, decimal? NextAmount);
 
 /// <summary>A sponsorship's money: its own payments and spending, its fund, and each sponsor. <see cref="PoolDue"/> = the dues no
-/// sponsor is responsible for (a batch's pool) up to today.</summary>
+/// sponsor is responsible for (a batch's pool) up to today. <see cref="Waiting"/>: its orders whose money isn't posted.</summary>
 public sealed record SpnSponsorshipMoney(
     Guid SponsorshipId, DateOnly AsOf, decimal Received, decimal Spent, decimal Pending, decimal PoolDue, SpnFundMoney Fund,
-    IReadOnlyList<SpnMemberMoney> Members);
+    IReadOnlyList<SpnMemberMoney> Members, decimal Waiting = 0);
 
 public sealed record GetSpnSponsorshipMoneyQuery(Guid SponsorshipId) : IQuery<SpnSponsorshipMoney>;
 
@@ -267,7 +280,8 @@ public sealed record GetSpnMemberStatementQuery(Guid MemberId, DateOnly? From, D
 // ---------- disbursement (phase 5) ----------
 
 /// <summary>One due row ready to disburse. <see cref="Funding"/>: Member (the sponsor's payments cover it), Pool (no
-/// responsible sponsor, the fund covers it), Advance (a late sponsor - the fund advances it), Held (the fund can't cover it).
+/// responsible sponsor, the fund covers it), Advance (a late sponsor - the fund advances it), Held (the pocket can't cover it: it may still be ordered, and
+/// the rest is asked for when the order is paid).
 /// <see cref="Kind"/> Cash / Goods (a goods need paid in cash by its sponsor is Cash - the cash alternative).</summary>
 public sealed record SpnDueRow(
     Guid SponsorshipId, string SponsorshipNumber, string SponsorshipNameAr, Guid FundId, Guid AssignmentId, Guid NeedId, string? NeedNumber,
@@ -285,12 +299,10 @@ public sealed record SpnDuePick(Guid AssignmentId, DateOnly Day);
 
 public sealed record CreateSpnOrderCommand(Guid SponsorshipId, string Kind, IReadOnlyList<SpnDuePick> Rows, string? Notes) : ICommand<Guid>;
 
-/// <summary>PTY phase 3: <paramref name="Choice"/> "Own" (default) or "AssociationPaysRest" (decision 12: the association's money
-/// in the same fund pays what the sponsors' money can't, with a reason); <paramref name="AccountId"/> (decision 14) posts the cash
-/// expense at once from that account when the caller holds Finance.Transactions.Submit; <paramref name="Consent"/>
-/// (association_docs#157) then answers a short fund.</summary>
-public sealed record ExecuteSpnOrderCommand(
-    Guid Id, string? Choice = null, string? Reason = null, Guid? AccountId = null, ShortFundAnswer? Consent = null) : ICommand;
+/// <summary>«تنفيذ». <paramref name="AccountId"/> posts the cash at once from that account, for a caller who holds
+/// Finance.Transactions.Submit; without it the money waits as a Draft for someone who does (association_docs#222).
+/// <paramref name="Consent"/> answers a pocket that doesn't cover the order.</summary>
+public sealed record ExecuteSpnOrderCommand(Guid Id, Guid? AccountId = null, ShortFundAnswer? Consent = null) : ICommand;
 
 public sealed record CancelSpnOrderCommand(Guid Id, string Reason) : ICommand;
 
@@ -451,14 +463,9 @@ public sealed record GetSpnSponsorQuery(Guid SupplierId) : IQuery<SpnSponsorList
 /// Contracts project references another's). <see cref="Available"/> = balance − what waiting expenses already hold.</summary>
 public sealed record SpnPostAccount(Guid Id, string Number, string NameAr, decimal Balance, decimal Available);
 
-/// <summary>PTY phase 3: what the execute window needs before the user executes a cash order. A goods order answers zeros.
-/// <see cref="SponsorsAvailable"/> = what the paying sponsors' pockets can give (caps applied); <see cref="Shortfall"/> =
-/// what no sponsor can pay; <see cref="AssociationAvailable"/> = the association's usable money in the order's fund
-/// (decision 12: the only money that may pay the rest, when the user chooses it). <see cref="Accounts"/> is empty unless
-/// <see cref="CanPost"/>.</summary>
-public sealed record SpnExecuteCheck(
-    decimal Total, decimal SponsorsAvailable, decimal Shortfall, decimal AssociationAvailable,
-    bool CanChargeAssociation, bool CanPost, IReadOnlyList<SpnPostAccount> Accounts);
+/// <summary>What «تنفيذ» needs. <see cref="Accounts"/> is empty unless <see cref="CanPost"/>; whether the pocket covers the order is
+/// <c>fund-check</c>'s question.</summary>
+public sealed record SpnExecuteCheck(decimal Total, bool CanPost, IReadOnlyList<SpnPostAccount> Accounts);
 
 public sealed record GetSpnOrderExecuteCheckQuery(Guid Id) : IQuery<SpnExecuteCheck>;
 

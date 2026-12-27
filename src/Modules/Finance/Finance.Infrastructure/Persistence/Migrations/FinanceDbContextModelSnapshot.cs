@@ -16,7 +16,7 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261227112602_SharedAccounts";
+    public override string LastMigrationId => "20261227170450_ProgramPayees";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -2434,6 +2434,10 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid>("FamilyId")
                     .HasColumnType("uuid");
+
+                b.Property<string>("NameAr")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
 
                 b.Property<Guid?>("OrderLineId")
                     .HasColumnType("uuid");

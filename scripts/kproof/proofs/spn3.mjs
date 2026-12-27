@@ -1,14 +1,14 @@
 // SPN phase 5 (the sponsorship engine): the due list, disbursement orders, execution against the fund, delivery.
-// Each run makes its own KPROOF data in a fund of its own (created with the sponsorship). Standalone: `node spn3.mjs`.
+// Each run makes its own KPROOF data; every program has its own pocket. Standalone: `node spn3.mjs`.
 //
-//   1  the due list decides funding per fund in due order: Member (the sponsor's payments), Advance (a late sponsor - the
-//      fund advances it), Pool (no responsible sponsor), Held (the fund can't cover it)
-//   2  an order: a held row is 409 Spn.LineHeld, mixed kinds 400, a row of another sponsorship 404 Spn.DueNotFound;
-//      a taken row leaves the due list and can't be picked again (409 Spn.DueTaken)
-//   3  executing takes the money from the sponsor's pockets (PTY P2): with only 300 posted a 900 order is 409
-//      Spn.PocketsInsufficient; once 900 is posted it executes, charges the sponsor and spends the fund
-//   4  a line whose responsible sponsor has paid nothing is refused (409 Spn.PocketsInsufficient); cancel releases the rows;
-//      a pool line is paid by the Fixed sponsor's pocket
+//   1  the due list decides funding per program in due order: Member (the sponsor's payments), Advance (a late sponsor - the
+//      pocket advances it), Pool (no responsible sponsor), Held (the pocket can't cover it)
+//   2  an order: a held row may be ordered (the rest is offered from the general fund when it is paid), mixed kinds 400, a row of
+//      another sponsorship 404 Spn.DueNotFound; a taken row leaves the due list and can't be picked again (409 Spn.DueTaken)
+//   3  executing with an account pays at once from the program's pocket: with 300 posted a 900 order is 409 Finance.FundShort and
+//      stays Prepared; once 900 is posted it is paid and the pocket is empty
+//   4  an order without an account waits in Finance («بانتظار الترحيل»): not paid, its delivery can't be confirmed (409
+//      Spn.OrderNotPosted), its rows aren't offered again; cancelled there, it is cancelled here and the rows are back
 //   5  delivery: delivered needs a proof file (400 Spn.ProofRequired), not received needs a note; the order completes when
 //      every line is confirmed; the proof can be downloaded
 //   6  goods: executing asks Inventory for one stock issue; delivery waits for it (409 Spn.IssueNotSubmitted); after the
@@ -18,7 +18,7 @@
 //      health sees the payment or the goods; goods amended to another family are its distribution, for who holds health only
 import { pathToFileURL } from 'node:url';
 import { adminToken, api, eq, fail, familyBody, familyHead, log, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
-import { createAccount, expectError, financeFixture, grantPermission, postSpnPayment } from './finlib.mjs';
+import { createAccount, expectError, financeFixture, FUND, grantPermission, pocketOf, postSpnPayment } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
 import { secondApprover } from './spn1.mjs';
 import { group, plainItem, unit } from '../inv3/inv3lib.mjs';
@@ -80,19 +80,18 @@ export default async function spn3(f) {
     return { status: r.status, data: text ? JSON.parse(text) : null };
   };
 
-  // Fixture: sponsorship A (Direct, its own new fund F), started two months ago, a cash need of 300 a month; its sponsor pays 300.
-  // Sponsorship B (Batch, fund F): a Fixed sponsor paying 1000 (money in the fund only), a responsible sponsor who pays nothing
-  // (need 200 - Advance), a pool need 150 (Pool) and a pool need 100 (Held: the fund is left with 50).
+  // Fixture: sponsorship A (Direct), started two months ago, a cash need of 300 a month; its sponsor pays 300.
+  // Sponsorship B (Batch): a Fixed sponsor paying 400, a responsible sponsor who pays nothing (need 200 - Advance), a pool need 150
+  // (Pool) and a pool need 100 (Held: the pocket is left with 50).
   const famA = await family(1); const famB = await family(2);
   const a = (await api('POST', '/api/spn/sponsorships', admin, {
     type: 'Direct',
-    sponsorship: { nameAr: `KPROOF-كفالة صرف ${tag}`, fundId: null, createFund: true, targetFamilies: null, startDate: start, endDate: null, notes: null },
+    sponsorship: { nameAr: `KPROOF-كفالة صرف ${tag}`, targetFamilies: null, startDate: start, endDate: null, notes: null },
     sponsor: { supplierId: await sponsor('مباشر'), share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
   }, [201])).id;
   const aDetail = await api('GET', `/api/spn/sponsorships/${a}`, admin);
-  const fund = aDetail.sponsorship?.fundId ?? aDetail.fundId ?? fail('no fund on the sponsorship');
-  await waitFor(() => sql1(`select 1 from fin."Funds" where "Id"='${fund}' and "IsActive"`), 'the new fund');
-  cash = await createAccount(fm, { nameAr: `KPROOF-SPO خزينة ${tag}`, fundId: fund, opening: 0 });
+  const fund = await pocketOf(a);
+  cash = await createAccount(fm, { nameAr: `KPROOF-SPO خزينة ${tag}`, fundId: FUND.general(), opening: 5000 });
   const aMember = aDetail.members[0].id;
   const aNeed = await need(famA, 'مصروف أ', 300, start);
   await api('POST', `/api/spn/sponsorships/${a}/activate`, admin, undefined, [204]);
@@ -101,10 +100,10 @@ export default async function spn3(f) {
 
   const b = (await api('POST', '/api/spn/sponsorships', admin, {
     type: 'Batch',
-    sponsorship: { nameAr: `KPROOF-دفعة صرف ${tag}`, fundId: fund, createFund: false, targetFamilies: 5, startDate: today, endDate: null, notes: null },
+    sponsorship: { nameAr: `KPROOF-دفعة صرف ${tag}`, targetFamilies: 5, startDate: today, endDate: null, notes: null },
     sponsor: null,
   }, [201])).id;
-  const fixedM = await member(b, 'ثابت', 'Fixed', { durationTypeId: monthly, amount: 1000 });
+  const fixedM = await member(b, 'ثابت', 'Fixed', { durationTypeId: monthly, amount: 400 });
   const respM = await member(b, 'مسؤول', 'Responsible');
   await api('POST', `/api/spn/sponsorships/${b}/activate`, admin, undefined, [204]);
   const bResp = await need(famB, 'مسؤول ب', 200, today);
@@ -113,75 +112,82 @@ export default async function spn3(f) {
   await api('POST', `/api/spn/sponsorships/${b}/assignments`, admin, { needId: bResp, memberId: respM, fromDate: today }, [201]);
   await api('POST', `/api/spn/sponsorships/${b}/assignments`, admin, { needId: bPool, memberId: null, fromDate: today }, [201]);
   await api('POST', `/api/spn/sponsorships/${b}/assignments`, admin, { needId: bHeld, memberId: null, fromDate: today }, [201]);
-  await pay(b, fixedM, 1000);
-  log(`  fixture: fund ${fund}, A ${a}, B ${b}`);
+  await pay(b, fixedM, 400);
+  const fundB = await pocketOf(b);
+  log(`  fixture: A ${a}, B ${b}`);
 
   const rowOf = (list, needId, day = null) => list.rows.find((r) => r.needId === needId && (!day || r.day === day));
   let x; let y; let goods;
 
-  await s.proof('1', 'the due list: Member, Advance, Pool and Held, decided per fund in due order', async () => {
-    const list = await due(`fundId=${fund}`);
+  await s.proof('1', 'the due list: Member, Advance, Pool and Held, decided per program in due order', async () => {
+    const list = await due(`fundId=${fundB}`);
+    const own = await due(`fundId=${fund}`);
     const funding = list.rows.map((r) => `${r.titleAr.split(' ')[1]}:${r.funding}:${r.amount}:${r.day}`).join(', ');
     log(`  ${funding}`);
-    eq(list.rows.length, 6, 'six rows'); eq(list.to, today, 'up to today');
-    const aRows = list.rows.filter((r) => r.needId === aNeed);
-    eq(aRows.map((r) => r.funding).join(','), 'Member,Advance,Advance', 'A: paid, then advanced');
+    eq(list.rows.length, 3, 'three rows, none of the other program'); eq(list.to, today, 'up to today');
+    eq(own.rows.map((r) => r.funding).join(','), 'Member,Held,Held', 'A: paid, and then its own pocket has nothing left');
     eq(rowOf(list, bResp).funding, 'Advance', 'a late responsible sponsor is advanced');
-    eq(rowOf(list, bPool).funding, 'Pool', 'the pool need is paid from the fund');
-    eq(rowOf(list, bHeld).funding, 'Held', 'the fund has 50 left, so 100 is held');
-    eq(Number(list.heldTotal), 100, 'held total'); eq(Number(list.cashTotal), 1250, 'cash total (held rows left out)');
-    eq(`${list.total} ${Number(list.dueTotal)}`, '6 1350', 'total counts the rows; dueTotal is their money');
+    eq(rowOf(list, bPool).funding, 'Pool', 'the pool need is paid from the pocket');
+    eq(rowOf(list, bHeld).funding, 'Held', 'the pocket has 50 left, so 100 is held');
+    eq(Number(list.heldTotal), 100, 'held total'); eq(Number(list.cashTotal), 350, 'cash total (held rows left out)');
+    eq(`${list.total} ${Number(list.dueTotal)}`, '3 450', 'total counts the rows; dueTotal is their money');
     eq((await due(`sponsorshipId=${b}`)).rows.length, 3, 'filtered to one sponsorship');
   });
 
-  await s.proof('2', 'an order: held, mixed and foreign rows are refused; a taken row leaves the list', async () => {
-    const list = await due(`fundId=${fund}`);
-    await expectError('POST', '/api/spn/orders', admin, { sponsorshipId: b, kind: 'Cash', rows: [{ assignmentId: rowOf(list, bHeld).assignmentId, day: today }], notes: null }, 409, 'Spn.LineHeld');
+  await s.proof('2', 'an order: mixed and foreign rows are refused, a held one is not; a taken row leaves the list', async () => {
+    const list = await due(`fundId=${fundB}`);
+    const own = await due(`fundId=${fund}`);
     await expectError('POST', '/api/spn/orders', admin, { sponsorshipId: b, kind: 'Goods', rows: [{ assignmentId: rowOf(list, bPool).assignmentId, day: today }], notes: null }, 400, 'Spn.OrderMixedKinds');
-    await expectError('POST', '/api/spn/orders', admin, { sponsorshipId: b, kind: 'Cash', rows: [{ assignmentId: rowOf(list, aNeed).assignmentId, day: start }], notes: null }, 404, 'Spn.DueNotFound');
+    await expectError('POST', '/api/spn/orders', admin, { sponsorshipId: b, kind: 'Cash', rows: [{ assignmentId: rowOf(own, aNeed).assignmentId, day: start }], notes: null }, 404, 'Spn.DueNotFound');
     await expectError('POST', '/api/spn/orders', admin, { sponsorshipId: b, kind: 'Cash', rows: [], notes: null }, 400);
-    x = (await order(a, 'Cash', list.rows.filter((r) => r.needId === aNeed))).id;
+    x = (await order(a, 'Cash', own.rows)).id;
     const d = await detail(x);
     ok(/^SPO_\d{6}$/.test(d.order.number), `number ${d.order.number}`);
     eq(d.order.status, 'Prepared', 'Prepared'); eq(Number(d.order.total), 900, 'total 900'); eq(d.lines.length, 3, 'three lines');
-    eq(d.lines.map((l) => l.fundedBy).join(','), 'Member,Advance,Advance', 'funding frozen on the lines');
-    const after = await due(`fundId=${fund}`);
-    eq(after.rows.filter((r) => r.needId === aNeed).length, 0, 'taken rows leave the due list');
-    eq(rowOf(after, bHeld).funding, 'Pool', 'without A the fund covers the last row (no reservation)');
-    await expectError('POST', '/api/spn/orders', admin, { sponsorshipId: a, kind: 'Cash', rows: [{ assignmentId: rowOf(list, aNeed).assignmentId, day: start }], notes: null }, 409, 'Spn.DueTaken');
-    y = (await order(b, 'Cash', [rowOf(after, bHeld)])).id;
+    eq(d.lines.map((l) => l.fundedBy).join(','), 'Member,Advance,Advance', 'funding frozen on the lines, the held ones as what they are once paid');
+    eq((await due(`fundId=${fund}`)).rows.length, 0, 'taken rows leave the due list');
+    await expectError('POST', '/api/spn/orders', admin, { sponsorshipId: a, kind: 'Cash', rows: [{ assignmentId: rowOf(own, aNeed).assignmentId, day: start }], notes: null }, 409, 'Spn.DueTaken');
+    y = (await order(b, 'Cash', [rowOf(list, bHeld)])).id;
   });
 
-  await s.proof('3', 'execute takes the money from the sponsor\'s pockets', async () => {
+  await s.proof('3', 'execute pays from the program\'s pocket', async () => {
     ok((await api('GET', `/api/spn/orders?sponsorshipId=${a}`, other))[0].canExecute, 'another can execute');
-    const short = await expectError('POST', `/api/spn/orders/${x}/execute`, other, undefined, 409, 'Spn.PocketsInsufficient');
-    log(`  ${short?.detail ?? ''}`);
+    const short = await expectError('POST', `/api/spn/orders/${x}/execute`, other, { accountId: cash, consent: null }, 409, 'Finance.FundShort');
+    eq(`${short.missing} ${short.canGoBelowZero}`, '600 false', 'what is missing; a pocket never goes below zero');
     eq((await detail(x)).order.status, 'Prepared', 'still Prepared');
     await pay(a, aMember, 600);
     const before = await api('GET', `/api/spn/funds/${fund}/money`, admin);
-    await api('POST', `/api/spn/orders/${x}/execute`, other, undefined, [204]);
+    await api('POST', `/api/spn/orders/${x}/execute`, other, { accountId: cash, consent: null }, [204]);
     const fundAfter = await api('GET', `/api/spn/funds/${fund}/money`, admin);
     eq(Number(before.balance) - Number(fundAfter.balance), 900, 'the fund spent 900');
     const d = await detail(x);
-    eq(d.order.status, 'Executed', 'Executed'); eq(Number(d.fundBalanceAtExecution), 900, 'the sponsor\'s usable money at execution');
-    eq(sql1(`select count(*) || ':' || sum("Amount")::numeric(18,2) from spn."OrderCharges" where "OrderId"='${x}' and "SponsorshipId"='${a}'`),
-      '3:900.00', 'three charges on the sponsor\'s pocket of A');
+    eq(d.order.status, 'Executed', 'Executed'); eq(d.order.financeState, 'Posted', 'and paid');
+    eq(sql1(`select count(*) from spn."OrderCharges" where "OrderId"='${x}'`), '0', 'the program pays, no sponsor is charged');
   });
 
-  await s.proof('4', 'an unpaid responsible sponsor is refused; cancel releases the rows; the pool is paid by the Fixed sponsor', async () => {
-    const open = await due(`fundId=${fund}`);
+  await s.proof('4', 'without an account the order waits in Finance: not paid, not offered again; cancelled there, cancelled here', async () => {
+    const open = await due(`fundId=${fundB}`);
     const z = (await order(b, 'Cash', [rowOf(open, bResp), rowOf(open, bPool)])).id;
-    await expectError('POST', `/api/spn/orders/${z}/execute`, other, undefined, 409, 'Spn.PocketsInsufficient');
-    eq((await detail(z)).order.status, 'Prepared', 'still Prepared');
     await expectError('POST', `/api/spn/orders/${z}/cancel`, admin, { reason: '' }, 400);
-    await api('POST', `/api/spn/orders/${z}/cancel`, admin, { reason: 'KPROOF الكفيل لم يدفع' }, [204]);
-    eq((await detail(z)).order.status, 'Cancelled', 'Cancelled');
     await expectError('POST', `/api/spn/orders/${x}/cancel`, admin, { reason: 'KPROOF' }, 409, 'Spn.OrderCannotCancel');
-    const list = await due(`fundId=${fund}`);
+    const before = await api('GET', `/api/spn/funds/${fundB}/money`, admin);
+    await api('POST', `/api/spn/orders/${z}/execute`, other, undefined, [204]);
+    const expense = await waitFor(() => sql1(`select "Id" from fin."FinancialTransactions" where "SourceSponsorshipDocumentId"='${z}' and "Status"=1`), 'the Draft expense');
+    const waiting = await detail(z);
+    eq(`${waiting.order.status} ${waiting.order.financeState}`, 'Executed Waiting', 'waits for posting');
+    const money = await api('GET', `/api/spn/funds/${fundB}/money`, admin);
+    eq(`${Number(before.balance) - Number(money.balance)} ${Number(money.waiting)}`, '0 350', 'nothing spent yet, 350 waits');
+    const early = await confirm(z, waiting.lines[0].id, true, null, { bytes: PNG, name: 'early.png' });
+    eq(`${early.status} ${early.data?.title}`, '409 Spn.OrderNotPosted', 'no delivery before the money');
+    eq((await due(`fundId=${fundB}`)).rows.length, 0, 'its families are not offered again');
+    await expectError('POST', `/api/spn/orders/${z}/cancel`, admin, { reason: 'KPROOF' }, 409, 'Spn.OrderCannotCancel');
+    await api('POST', `/api/finance/transactions/${expense}/cancel`, fm, { reason: 'KPROOF لم يُصرف' }, [204]);
+    await api('POST', `/api/spn/orders/${z}/cancel`, admin, { reason: 'KPROOF أُلغي في المالية' }, [204]);
+    eq((await detail(z)).order.status, 'Cancelled', 'Cancelled');
+    const list = await due(`fundId=${fundB}`);
     ok(rowOf(list, bResp) && rowOf(list, bPool), 'the released rows are back');
-    await api('POST', `/api/spn/orders/${y}/execute`, other, undefined, [204]);
-    eq(sql1(`select count(*) || ':' || sum("Amount")::numeric(18,2) from spn."OrderCharges" where "OrderId"='${y}'`), '1:100.00',
-      'the pool line charged to the Fixed sponsor');
+    await api('POST', `/api/spn/orders/${y}/execute`, other, { accountId: cash, consent: null }, [204]);
+    eq((await detail(y)).order.financeState, 'Posted', 'the held row is paid: the pocket has the money now');
   });
 
   await s.proof('5', 'delivery: a proof or a note per line; the order completes; the proof downloads', async () => {
@@ -218,7 +224,7 @@ export default async function spn3(f) {
     const famC = await family(3);
     const c = (await api('POST', '/api/spn/sponsorships', admin, {
       type: 'Direct',
-      sponsorship: { nameAr: `KPROOF-كفالة عينية ${tag}`, fundId: fund, createFund: false, targetFamilies: null, startDate: today, endDate: null, notes: null },
+      sponsorship: { nameAr: `KPROOF-كفالة عينية ${tag}`, targetFamilies: null, startDate: today, endDate: null, notes: null },
       sponsor: { supplierId: await sponsor('عيني'), share: 'Full', paysIn: 'Goods', durationTypeId: null, amount: null, startDate: today, endDate: null, notes: null },
     }, [201])).id;
     const gNeed = await need(famC, 'أرز', null, today, { itemId: item, warehouseId: wh, qty: 4 });

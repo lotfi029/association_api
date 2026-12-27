@@ -1,6 +1,7 @@
 using Beneficiaries.Domain.Sponsorships;
 using Beneficiaries.Infrastructure;
 using BuildingBlocks;
+using Finance.Contracts.Parties;
 using Microsoft.EntityFrameworkCore;
 
 namespace Beneficiaries.Application.Features.Spn;
@@ -17,14 +18,14 @@ internal sealed record SpnDueFunded(SpnDue Due, Guid FundId, OrderKind Kind, Fun
 /// <c>to</c> (never after today - no preparation lead time); not on a live order line.
 /// <para>Funding, per fund, in due order (day, need number): a row whose payer's approved payments cover it in full (FIFO,
 /// <see cref="SpnCover"/>) is Member; otherwise the fund advances it - Advance on a late sponsor, Pool with no responsible
-/// sponsor - while the fund's running balance (received − spent, no reservation) covers it in full, else it is Held. Every
+/// sponsor - while what the pocket can still pay (<see cref="IPartyBalanceReader.GetProgramMoneyAsync"/>) covers it in full, else it is Held. Every
 /// cash row consumes the running balance; a goods row never does and is never held (Inventory checks the quantity).</para></summary>
 internal static class SpnDisbursement
 {
     public const int MaxRows = 10_000;
 
     public static async Task<List<SpnDueFunded>> LoadAsync(
-        BeneficiariesDbContext db, IReadOnlyCollection<Guid> fundIds, DateOnly to, DateOnly today, int graceDays, CancellationToken ct)
+        BeneficiariesDbContext db, IPartyBalanceReader partyBalances, IReadOnlyCollection<Guid> fundIds, DateOnly to, DateOnly today, int graceDays, CancellationToken ct)
     {
         Guid[] funds = [.. fundIds.Distinct()];
         Dictionary<Guid, Guid> fundOf = await db.Sponsorships.AsNoTracking()
@@ -58,8 +59,7 @@ internal static class SpnDisbursement
             .Where(l => l.IsLiveLine && assignmentIds.Contains(l.AssignmentId))
             .Select(l => new { l.AssignmentId, l.DueDate }).ToListAsync(ct)).Select(x => (x.AssignmentId, x.DueDate))];
 
-        var running = (await SpnFunds.FiguresAsync(db, funds, ct))
-            .ToDictionary(f => f.Key, f => f.Value.Received - f.Value.Spent);
+        var running = new Dictionary<Guid, decimal>(await partyBalances.GetProgramMoneyAsync(funds, ct));
         List<SpnDueFunded> rows = [];
         foreach (SpnDue due in dues)
         {
@@ -76,7 +76,7 @@ internal static class SpnDisbursement
 
             Guid fundId = fundOf[due.SponsorshipId];
             bool memberCovers = due.MemberId is not null && covered.GetValueOrDefault(due) >= due.Amount;
-            FundedBy fallback = due.MemberId is null ? FundedBy.Pool : FundedBy.Advance;
+            FundedBy fallback = Fallback(due);
             FundedBy? fundedBy;
             if (kind == OrderKind.Goods)
             {
@@ -118,6 +118,9 @@ internal static class SpnDisbursement
         byte[] hash = System.Security.Cryptography.SHA256.HashData(bytes);
         return new Guid(hash.AsSpan(0, 16));
     }
+
+    /// <summary>Who pays a row its sponsor's payments don't cover.</summary>
+    public static FundedBy Fallback(SpnDue due) => due.MemberId is null ? FundedBy.Pool : FundedBy.Advance;
 
     public const string IssueRefType = "SponsorOrder";
 

@@ -39,9 +39,8 @@ internal sealed class GetPositionHandler(FinanceDbContext db, IFundContext fundC
     public async Task<Result<PositionReport>> HandleAsync(GetPositionQuery query, CancellationToken ct = default)
     {
         DateOnly asOf = query.AsOf ?? OrganizationCalendar.Today(timeProvider);
-        var funds = await db.Funds.AsNoTracking().ApplyFundScope(fundContext)
-            .OrderBy(f => f.Kind).ThenBy(f => f.NameAr).ThenBy(f => f.Id)
-            .Select(f => new { f.Id, f.NameAr, f.Kind, f.IsActive }).ToListAsync(ct);
+        List<FundLine> funds = await FundTree.ListAsync(
+            db.Funds.AsNoTracking().ApplyFundScope(fundContext).OrderBy(f => f.Kind).ThenBy(f => f.NameAr).ThenBy(f => f.Id), ct);
 
         // Cash.
         Dictionary<Guid, decimal> cash = await FundBalances.TotalsAsync(
@@ -63,17 +62,19 @@ internal sealed class GetPositionHandler(FinanceDbContext db, IFundContext fundC
         var rows = funds
             .Select(f =>
             {
-                decimal c = cash.GetValueOrDefault(f.Id);
-                decimal l = loans.GetValueOrDefault(f.Id);
-                decimal o = owedToUs.GetValueOrDefault(f.Id);
-                decimal w = weOwe.GetValueOrDefault(f.Id);
-                return new PositionFundRow(f.Id, f.NameAr, f.Kind.ToString(), c, l, o, w, c + l + o - w, openingLoans.GetValueOrDefault(f.Id));
+                decimal c = f.With.Sum(id => cash.GetValueOrDefault(id));
+                decimal l = f.With.Sum(id => loans.GetValueOrDefault(id));
+                decimal o = f.With.Sum(id => owedToUs.GetValueOrDefault(id));
+                decimal w = f.With.Sum(id => weOwe.GetValueOrDefault(id));
+                return new PositionFundRow(f.Id, f.NameAr, f.Kind.ToString(), c, l, o, w, c + l + o - w,
+                    f.With.Sum(id => openingLoans.GetValueOrDefault(id)), f.ParentId);
             })
             .Where(r => funds.First(f => f.Id == r.FundId).IsActive || r.Cash != 0 || r.Loans != 0 || r.OwedToUs != 0 || r.WeOwe != 0)
             .ToList();
+        var whole = rows.Where(r => r.ParentFundId is null).ToList();
         return Result.Success(new PositionReport(
-            asOf, rows, rows.Sum(r => r.Cash), rows.Sum(r => r.Loans), rows.Sum(r => r.OwedToUs), rows.Sum(r => r.WeOwe),
-            rows.Sum(r => r.Net), rows.Sum(r => r.OpeningLoans)));
+            asOf, rows, whole.Sum(r => r.Cash), whole.Sum(r => r.Loans), whole.Sum(r => r.OwedToUs), whole.Sum(r => r.WeOwe),
+            whole.Sum(r => r.Net), whole.Sum(r => r.OpeningLoans)));
     }
 
     private async Task<(Dictionary<Guid, decimal> OwedToUs, Dictionary<Guid, decimal> WeOwe)> OpenAmountsAsync(DateOnly asOf, CancellationToken ct)

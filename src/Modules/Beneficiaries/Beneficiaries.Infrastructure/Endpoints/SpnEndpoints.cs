@@ -204,7 +204,7 @@ internal sealed class SpnEndpoints : IEndpoint
             .RequirePermission(Manage);
 
         spn.MapPut("/sponsorships/{id:guid}", async (Guid id, SpnSponsorshipUpdateRequest r, ICommandHandler<UpdateSpnSponsorshipCommand> h, CancellationToken ct) =>
-            NoContent(await h.HandleAsync(new UpdateSpnSponsorshipCommand(id, r.NameAr, r.FundId, r.TargetFamilies, r.StartDate, r.EndDate, r.Notes), ct)))
+            NoContent(await h.HandleAsync(new UpdateSpnSponsorshipCommand(id, r.NameAr, r.TargetFamilies, r.StartDate, r.EndDate, r.Notes), ct)))
             .RequirePermission(Manage);
 
         foreach (string action in new[] { "activate", "suspend", "resume" })
@@ -214,8 +214,12 @@ internal sealed class SpnEndpoints : IEndpoint
                 .RequirePermission(Manage);
         }
 
-        spn.MapPost("/sponsorships/{id:guid}/close", async (Guid id, SpnEndRequest r, ICommandHandler<CloseSpnSponsorshipCommand> h, CancellationToken ct) =>
-            NoContent(await h.HandleAsync(new CloseSpnSponsorshipCommand(id, r.On, r.Reason), ct)))
+        spn.MapPost("/sponsorships/{id:guid}/close", async (Guid id, SpnCloseRequest r, ICommandHandler<CloseSpnSponsorshipCommand> h, CancellationToken ct) =>
+            NoContent(await h.HandleAsync(new CloseSpnSponsorshipCommand(id, r.On, r.Reason, r.ToFundId), ct)))
+            .RequirePermission(Manage);
+
+        spn.MapGet("/sponsorships/{id:guid}/close-check", async (Guid id, IQueryHandler<GetSpnCloseCheckQuery, SpnCloseCheck> h, CancellationToken ct) =>
+            Ok(await h.HandleAsync(new GetSpnCloseCheckQuery(id), ct)))
             .RequirePermission(Manage);
 
         spn.MapPost("/sponsorships/{id:guid}/members", async (Guid id, SpnMemberInput r, ICommandHandler<AddSpnMemberCommand, Guid> h, CancellationToken ct) =>
@@ -313,7 +317,7 @@ internal sealed class SpnEndpoints : IEndpoint
 
         ApprovalGone.Map(spn, "/orders/{id:guid}/approve", "POST /api/spn/orders/{id}/execute");
 
-        // PTY phase 3: the execute window's preview - sponsors' money, the shortfall, the association, post-at-once accounts.
+        // The execute window: the total, and the accounts it may be paid from.
         spn.MapGet("/orders/{id:guid}/execute-check", async (
                 Guid id, IQueryHandler<GetSpnOrderExecuteCheckQuery, SpnExecuteCheck> h, CancellationToken ct) =>
             Ok(await h.HandleAsync(new GetSpnOrderExecuteCheckQuery(id), ct)))
@@ -322,7 +326,7 @@ internal sealed class SpnEndpoints : IEndpoint
         spn.MapPost("/orders/{id:guid}/execute", async (
                 Guid id, [FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] SpnExecuteRequest? r,
                 ICommandHandler<ExecuteSpnOrderCommand> h, CancellationToken ct) =>
-            NoContent(await h.HandleAsync(new ExecuteSpnOrderCommand(id, r?.Choice, r?.Reason, r?.AccountId, r?.Consent), ct)))
+            NoContent(await h.HandleAsync(new ExecuteSpnOrderCommand(id, r?.AccountId, r?.Consent), ct)))
             .RequirePermission(prepare);
 
         spn.MapPost("/orders/{id:guid}/cancel", async (Guid id, SpnReasonRequest r, ICommandHandler<CancelSpnOrderCommand> h, CancellationToken ct) =>

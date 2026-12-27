@@ -37,8 +37,12 @@ internal sealed class Fund : Entity, IAuditable
     /// <summary>The module it serves; at most one ACTIVE fund serves each (<c>UX_Funds_ServesModule</c>).</summary>
     public FundModule? ServesModule { get; private set; }
 
-    /// <summary>The fund this one is a pocket of. Nothing writes it before the program pockets (association_docs#158).</summary>
+    /// <summary>The fund this one is a pocket of: a sponsorship program's money, inside the fund that serves the sponsorships.</summary>
     public Guid? ParentFundId { get; private set; }
+
+    /// <summary>A pocket never goes below zero, serves no module, has no access list of its own, and stops only when its program
+    /// closes.</summary>
+    public bool IsPocket => ParentFundId is not null;
 
     /// <summary>A user-created fund - always <see cref="FundKind.Other"/>, never a system fund.</summary>
     public static Result<Fund> Create(string code, string nameAr, string? notes)
@@ -56,22 +60,17 @@ internal sealed class Fund : Entity, IAuditable
         return new Fund(code, nameAr, FundKind.Other, isSystem: false, notes);
     }
 
-    /// <summary>SPN (sponsorship engine): the fund a sponsorship asked for, created by the inbox handler with the id the
-    /// sponsorship already holds (so the engine can name it before the event is processed). Always <see cref="FundKind.Other"/>.</summary>
-    public static Result<Fund> CreateWithId(Guid id, string code, string nameAr, string? notes)
+    /// <summary>The pocket of a sponsorship program, with the id the program already holds (so the engine can name it before the
+    /// event is processed). Always <see cref="FundKind.Other"/>.</summary>
+    public static Result<Fund> CreatePocket(Guid id, string code, string nameAr, Guid parentFundId)
     {
-        if (id == Guid.Empty)
+        if (id == Guid.Empty || parentFundId == Guid.Empty || parentFundId == id)
         {
             return DomainErrors.IdRequired;
         }
 
-        Result<Fund> fund = Create(code, nameAr, notes);
-        if (fund.IsFailure)
-        {
-            return fund;
-        }
-
-        return new Fund(id, code, nameAr, notes);
+        Result<Fund> fund = Create(code, nameAr, null);
+        return fund.IsFailure ? fund : new Fund(id, code, nameAr, null) { ParentFundId = parentFundId };
     }
 
     private Fund(Guid id, string code, string nameAr, string? notes)

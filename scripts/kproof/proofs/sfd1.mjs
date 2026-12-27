@@ -20,7 +20,7 @@
 // Every money proof ends with fin_balance_check.sql, fin_loan_check.sql and fin_party_check.sql (0 rows each).
 import { api, dayOffset, eq, fail, familyBody, familyHead, ok, request, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
 import {
-  apiLogCount, assertLoanConsistent, balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, fundTransfer, income, reverse, serveModule,
+  apiLogCount, assertLoanConsistent, balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, fundTransfer, income, pocketOf, reverse, serveModule,
   setFundAccess, submit, txn,
 } from './finlib.mjs';
 import { borrower, LOAN, loanRow, product, registerLoan, setup } from './loanlib.mjs';
@@ -41,9 +41,6 @@ export default async function sfd1(f) {
   const ctx = {};
 
   const total = (fund) => Number(sql1(`select coalesce(sum("Amount"), 0) from fin."MoneyLedger" where "FundId" = '${fund}'`));
-  /** The association's own money in a fund: what the fund has less its sponsors' pockets. */
-  const own = (fund) => Number(sql1(`select coalesce(sum(case when l."Direction" = 1 then l."Amount" else -l."Amount" end), 0) from fin."PartyLedger" l
-    join fin."PartyAccounts" a on a."Id" = l."PartyAccountId" where l."FundId" = '${fund}' and a."PartyType" = 3`));
   const checks = (label) => {
     assertLoanConsistent(label);
     assertParty(label);
@@ -127,7 +124,7 @@ export default async function sfd1(f) {
 
   await s.proof(3, 'The offer: 409 with what it has, needs and misses; accepted, the transfer and the payment post together and name each other', async () => {
     const id = await pay(ctx.A, 150);
-    const ownBefore = own(GEN);
+    const ownBefore = total(GEN);
     const general = total(GEN);
     const before = balanceOf(ctx.box);
     const q = asked(await post(id));
@@ -192,11 +189,11 @@ export default async function sfd1(f) {
   });
 
   await s.proof(7, 'The general fund has too little: reason GeneralShort, nothing offered; a payment OF the general fund is not completed from itself', async () => {
-    // A sponsor's money in the general fund is his: it is not counted in what that fund can give.
-    const before = own(GEN);
+    // PKT: a program's money is in its pocket, so all the general fund holds is its own, a sponsor's gift to it too.
+    const before = total(GEN);
     await submit(fm, await income(fm, { accountId: ctx.box, fundId: GEN, amount: 40, sourceSupplierId: f.ids.donor }));
-    const general = own(GEN);
-    eq(`${general} ${total(GEN) >= general + 40}`, `${before} true`, 'the sponsor\'s 40 is not the association\'s');
+    const general = total(GEN);
+    eq(general, before + 40, 'a sponsor\'s receipt in the general fund is that fund\'s');
     await take(ctx.B, general + 2000);
     const id = await pay(ctx.A, general + 1);
     const q = asked(await post(id));
@@ -307,20 +304,6 @@ export default async function sfd1(f) {
   });
 
   /** A cash order of 200 for a new need under a sponsorship. */
-  const cashOrder = async (sponsorship, memberId, start, durationTypeId, name) => {
-    const need = (await api('POST', `/api/spn/families/${f.ids.beneficiary}/needs`, admin, {
-      need: { beneficiaryId: null, titleAr: `KPROOF مصروف ${name} ${tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId, dueDate: start,
-        endDate: null, itemId: null, warehouseId: null, priceSource: 'Manual', notes: null },
-      cost: { quantity: null, unitPrice: null, amount: 200 }, cashAlternative: null }, [201])).id;
-    await api('POST', `/api/spn/needs/${need}/submit`, admin, undefined, [200]);
-    await api('POST', `/api/spn/sponsorships/${sponsorship}/assignments`, admin, { needId: need, memberId: null, fromDate: start }, [201]);
-    // He says he paid; his income waits, so nothing of it is in the books and the association is asked.
-    const { id: payment } = await api('POST', `/api/spn/sponsorships/${sponsorship}/payments`, admin, { memberId, amount: 200, paidOn: today(), reference: 'KPROOF', notes: null }, [201]);
-    await api('POST', `/api/spn/payments/${payment}/confirm`, admin, undefined, [204]);
-    const due = (await api('GET', `/api/spn/due?sponsorshipId=${sponsorship}`, admin)).rows.find((r) => r.needId === need) ?? fail('the need is not due');
-    return (await api('POST', '/api/spn/orders', admin, { sponsorshipId: sponsorship, kind: 'Cash', rows: [{ assignmentId: due.assignmentId, day: due.day }], notes: 'KPROOF' }, [201])).id;
-  };
-
   await s.proof(12, 'A sponsorship order and a loan payout: the same question, the same answer', async () => {
     const base = await setup(f, fm, 'SFD');
     const amount = total(FUND.loan()) + 500;
@@ -341,7 +324,7 @@ export default async function sfd1(f) {
     const monthly = sql1(`select "Id" from spn."DurationTypes" where "Unit" = 3 and "Every" = 1 and "IsActive" limit 1`) || fail('no monthly duration type');
     const sp = (await api('POST', '/api/spn/sponsorships', admin, {
       type: 'Direct',
-      sponsorship: { nameAr: `KPROOF-كفالة SFD ${tag}`, fundId: ctx.C, createFund: false, targetFamilies: null, startDate: start, endDate: null, notes: null },
+      sponsorship: { nameAr: `KPROOF-كفالة SFD ${tag}`, targetFamilies: null, startDate: start, endDate: null, notes: null },
       sponsor: { supplierId: f.ids.donor, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
     }, [201])).id;
     const spnNeed = (await api('POST', `/api/spn/families/${f.ids.beneficiary}/needs`, admin, {
@@ -357,23 +340,13 @@ export default async function sfd1(f) {
     await api('POST', `/api/spn/payments/${payment}/confirm`, admin, undefined, [204]);
     const [due] = (await api('GET', `/api/spn/due?sponsorshipId=${sp}`, admin)).rows;
     const { id: order } = await api('POST', '/api/spn/orders', admin, { sponsorshipId: sp, kind: 'Cash', rows: [{ assignmentId: due.assignmentId, day: due.day }], notes: 'KPROOF' }, [201]);
-    const execute = (consent) => request('POST', `/api/spn/orders/${order}/execute`, { token: admin, body: { choice: 'AssociationPaysRest', reason: 'KPROOF', accountId: ctx.box, consent } });
-    eq(asked(await execute(null)).missing, 200, 'the sponsorship\'s fund');
+    const execute = (consent) => request('POST', `/api/spn/orders/${order}/execute`, { token: admin, body: { accountId: ctx.box, consent } });
+    eq(asked(await execute(null)).missing, 200, 'the program\'s pocket');
     const done = await execute({ missing: 200, fromGeneral: true, generalBelowZero: false });
     eq(done.status, 204, `executed ${JSON.stringify(done.data)}`);
     const doc = await waitFor(() => sql1(`select "Id" from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${order}' and "Status" = 3`), 'the order\'s expense');
-    eq(`${(await txn(fm, doc)).linked[0].amount} ${total(ctx.C)}`, '200 0', 'its part');
+    eq(`${(await txn(fm, doc)).linked[0].amount} ${total(await pocketOf(sp))}`, '200 0', 'its part');
     checks('sfd1 12 order');
-
-    // The association has 200 there, and an order waiting to be posted holds them: the next order can't spend them, account or not.
-    await take(ctx.C, 200);
-    const waiting = await cashOrder(sp, memberId, start, monthly, 'أول');
-    const next = await cashOrder(sp, memberId, start, monthly, 'ثان');
-    const run = (id, accountId) => request('POST', `/api/spn/orders/${id}/execute`, { token: admin, body: { choice: 'AssociationPaysRest', reason: 'KPROOF', accountId, consent: null } });
-    eq((await run(waiting, null)).status, 204, 'the first waits in Finance');
-    const refused = await run(next, ctx.box);
-    eq(`${refused.status} ${refused.data?.title} ${total(ctx.C)}`, '409 Party.AssociationInsufficient 200', 'held money is not spent');
-    checks('sfd1 12 held');
   });
 
   await s.proof(13, 'A count: the difference is on the fund picked, on the general one when none is, and may take it below zero', async () => {

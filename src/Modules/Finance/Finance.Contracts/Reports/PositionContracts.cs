@@ -8,7 +8,7 @@ namespace Finance.Contracts.Reports;
 /// Net.</summary>
 public sealed record PositionFundRow(
     Guid FundId, string FundNameAr, string FundKind, decimal Cash, decimal Loans, decimal OwedToUs, decimal WeOwe, decimal Net,
-    decimal OpeningLoans = 0);
+    decimal OpeningLoans = 0, Guid? ParentFundId = null);
 
 public sealed record PositionReport(
     DateOnly AsOf, IReadOnlyList<PositionFundRow> Funds, decimal Cash, decimal Loans, decimal OwedToUs, decimal WeOwe, decimal Net,

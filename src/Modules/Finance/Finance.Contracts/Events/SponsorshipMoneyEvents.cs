@@ -29,8 +29,7 @@ public sealed record SponsorOrderExecuted(
     Guid OrderId, string OrderNumber, Guid SponsorshipId, string SponsorshipNumber, Guid FundId, decimal Total, DateOnly Date,
     Guid? PayeeFamilyId, Guid? PayeeSupplierId, int LineCount) : IIntegrationEvent
 {
-    /// <summary>PTY phase 2: who paid each line (one row per pocket drawn). Null on an event raised before party accounts:
-    /// Finance then records the expense as before and the association's account carries it.</summary>
+    /// <summary>Who paid each line. No longer raised or read: the program's pocket pays the whole order (association_docs#222).</summary>
     public IReadOnlyList<SponsorOrderCharge>? Charges { get; init; }
 
     /// <summary>PTY phase 2: what each family line paid out, for the family's statement. Null on an older event.</summary>
@@ -42,4 +41,8 @@ public sealed record SponsorOrderExecuted(
 public sealed record SponsorOrderCharge(Guid OrderLineId, Guid? SupplierId, Guid? SponsorshipId, decimal Amount);
 
 /// <summary>One family line of a cash order and its amount.</summary>
-public sealed record SponsorOrderPayee(Guid OrderLineId, Guid FamilyId, decimal Amount);
+public sealed record SponsorOrderPayee(Guid OrderLineId, Guid FamilyId, decimal Amount)
+{
+    /// <summary>The family's name on the day it was paid. Null on an older event.</summary>
+    public string? FamilyNameAr { get; init; }
+}

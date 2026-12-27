@@ -103,7 +103,7 @@ export default async function fmo1(f) {
     assertParty('fmo1 4');
   });
 
-  // One sponsorship in a fund of its own (other runs' due rows can't take its money), whose sponsor paid enough; A has two lines in the order (100 + 30), B one of 150, C one of 50.
+  // One program, whose sponsor paid enough; A has two lines in the order (100 + 30), B one of 150, C one of 50.
   const monthly = sql1(`select "Id" from spn."DurationTypes" where "Unit" = 3 and "Every" = 1 and "IsActive" limit 1`) || fail('no monthly duration type');
   const spnNeed = {};
   let sp; let order; let orderDoc;
@@ -114,12 +114,10 @@ export default async function fmo1(f) {
       email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF fmo1' }, [201])).id;
     sp = (await api('POST', '/api/spn/sponsorships', admin, {
       type: 'Direct',
-      sponsorship: { nameAr: `KPROOF-كفالة FMO ${f.tag}`, fundId: null, createFund: true, targetFamilies: null, startDate: start, endDate: null, notes: null },
+      sponsorship: { nameAr: `KPROOF-كفالة FMO ${f.tag}`, targetFamilies: null, startDate: start, endDate: null, notes: null },
       sponsor: { supplierId, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
     }, [201])).id;
-    const fund = sql1(`select "FundId" from spn."Sponsorships" where "Id" = '${sp}'`);
-    await waitFor(() => sql1(`select 1 from fin."Funds" where "Id" = '${fund}' and "IsActive"`), 'the sponsorship fund');
-    const spnCash = await createAccount(fm, { nameAr: `KPROOF-FMO خزينة الكفالة ${f.tag}`, fundId: fund });
+    const spnCash = await createAccount(fm, { nameAr: `KPROOF-FMO خزينة الكفالة ${f.tag}`, fundId: FUND.general() });
     for (const [key, familyId, amount] of [['a1', A, 100], ['a2', A, 30], ['b', B, 150], ['c', C, 50]]) {
       spnNeed[key] = (await api('POST', `/api/spn/families/${familyId}/needs`, admin, {
         need: { beneficiaryId: null, titleAr: `KPROOF ${key} FMO ${f.tag}`, kind: 'Repeating', nature: 'Cash', durationTypeId: monthly,
@@ -137,7 +135,7 @@ export default async function fmo1(f) {
     eq(due.length, 4, 'four due rows');
     order = (await api('POST', '/api/spn/orders', admin, { sponsorshipId: sp, kind: 'Cash', rows: due.map((r) => ({ assignmentId: r.assignmentId, day: r.day })),
       notes: `KPROOF fmo1 ${f.tag}` }, [201])).id;
-    await api('POST', `/api/spn/orders/${order}/execute`, admin, { choice: 'Own', reason: null, accountId: spnCash }, [204]);
+    await api('POST', `/api/spn/orders/${order}/execute`, admin, { accountId: spnCash, consent: null }, [204]);
     orderDoc = await docOf(order);
     eq(familyRows(orderDoc), `${A}:30.00,${C}:50.00,${A}:100.00,${B}:150.00`, 'four stored rows');
     eq(sql1(`select "Amount" || ' ' || "Status" || ' ' || coalesce("PayeeFamilyId"::text, '-') from fin."FinancialTransactions" where "Id" = '${orderDoc}'`), '330.00 3 -', 'one posted document of 330 with no single payee');
@@ -206,10 +204,10 @@ export default async function fmo1(f) {
     const many = inject({ total: 60, lineCount: 2, payees: [{ orderLineId: line(), familyId: B, amount: 25 }, { orderLineId: line(), familyId: C, amount: 35 }] });
     const manyDoc = await docOf(many);
     eq(familyRows(manyDoc), `${B}:25.00,${C}:35.00`, 'both families are stored');
-    eq(partyLines(manyDoc), '0', 'no party line: the posting plans as it did');
+    eq(partyLines(manyDoc), '2', 'a line for each family, none for a sponsor');
     eq(row(await money(C, admin), manyDoc)?.counted, false, 'the Draft is listed, not counted');
     await postSpnPayment(fm, many, cash);
-    eq(sql1(`select string_agg(a."PartyType" || ':' || e."Direction" || ':' || e."Amount", ',') from fin."PartyLedger" e join fin."PartyAccounts" a on a."Id" = e."PartyAccountId" where e."TransactionId" = '${manyDoc}'`),
+    eq(sql1(`select string_agg(a."PartyType" || ':' || e."Direction" || ':' || e."Amount", ',') from fin."PartyLedger" e join fin."PartyAccounts" a on a."Id" = e."PartyAccountId" where e."TransactionId" = '${manyDoc}' and a."PartyType" <> 2`),
       '3:2:60.00', 'the money is the association\'s alone, as before');
     assertParty('fmo1 8 many');
 
@@ -290,8 +288,8 @@ export default async function fmo1(f) {
       eq(inAll, page.received, `${name}: the whole report`);
       eq((await report(`${period}&familyId=${id}`)).total, page.received, `${name}: the report of one family`);
     }
-    const sponsored = all.lines.find((l) => l.familyId === B && l.payerType === 'Sponsor') ?? fail('no sponsor line for B');
-    ok(sponsored.amount === 150 && sponsored.sponsorshipId === sp && sponsored.payerNameAr.includes('كافل FMO'), 'the payer and the sponsorship are named');
+    const sponsored = all.lines.find((l) => l.familyId === B && l.payerType === 'Program') ?? fail('no program line for B');
+    ok(sponsored.amount === 150 && sponsored.payerNameAr.includes('كفالة FMO'), 'the program is the payer');
     const csv = await fetch(`${API_URL}/api/finance/reports/family-received?${period}&familyId=${B}&format=csv`, { headers: { Authorization: `Bearer ${fm}` } });
     eq(csv.status, 200, 'CSV');
     const text = await csv.text();

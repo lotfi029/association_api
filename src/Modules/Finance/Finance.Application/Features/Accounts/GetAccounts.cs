@@ -33,8 +33,9 @@ internal sealed class GetAccountsHandler(FinanceDbContext db, IFundContext fundC
             type = parsed;
         }
 
+        Guid[]? funds = await FundPockets.WithAsync(db, query.FundId, ct);
         List<FinancialAccount> rows = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(a => query.FundId == null || db.MoneyLedger.ApplyFundScope(fundContext).Any(e => e.AccountId == a.Id && e.FundId == query.FundId))
+            .Where(a => funds == null || db.MoneyLedger.ApplyFundScope(fundContext).Any(e => e.AccountId == a.Id && funds.Contains(e.FundId)))
             .Where(a => type == null || a.Type == type)
             .Where(a => !query.ActiveOnly || a.IsActive)
             .OrderByDescending(a => a.IsMain).ThenBy(a => a.Type).ThenBy(a => a.Number)

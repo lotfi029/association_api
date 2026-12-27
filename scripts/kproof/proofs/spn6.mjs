@@ -44,7 +44,7 @@ export default async function spn6(f) {
   const direct = async (supplierId, label) => {
     const id = (await api('POST', '/api/spn/sponsorships', admin, {
       type: 'Direct',
-      sponsorship: { nameAr: `KPROOF-كفالة ${label} ${tag}`, fundId: null, createFund: true, targetFamilies: null, startDate: start, endDate: null, notes: null },
+      sponsorship: { nameAr: `KPROOF-كفالة ${label} ${tag}`, targetFamilies: null, startDate: start, endDate: null, notes: null },
       sponsor: { supplierId, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
     }, [201])).id;
     const d = await api('GET', `/api/spn/sponsorships/${id}`, admin);
@@ -95,7 +95,7 @@ export default async function spn6(f) {
     const r2 = await sponsor('مسؤول 2');
     const b = (await api('POST', '/api/spn/sponsorships', admin, {
       type: 'Batch',
-      sponsorship: { nameAr: `KPROOF-دفعة ${tag}`, fundId: null, createFund: true, targetFamilies: null, startDate: start, endDate: null, notes: null },
+      sponsorship: { nameAr: `KPROOF-دفعة ${tag}`, targetFamilies: null, startDate: start, endDate: null, notes: null },
       sponsor: { supplierId: r1, share: 'Responsible', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
     }, [201])).id;
     const detail = await api('GET', `/api/spn/sponsorships/${b}`, admin);

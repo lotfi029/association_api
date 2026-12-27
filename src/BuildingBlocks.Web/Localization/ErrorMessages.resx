@@ -550,6 +550,27 @@
   <data name="Finance.FundHasWaiting" xml:space="preserve">
     <value>على هذا الصندوق مستندات تنتظر الترحيل، وعددها {0}. تبقى مسودات ولا تُرحَّل حتى يعمل الصندوق من جديد. أكّد الإيقاف، أو انقلها إلى صندوق آخر أولًا.</value>
   </data>
+  <data name="Finance.PocketSettings" xml:space="preserve">
+    <value>هذا جيب برنامج كفالة، فلا إعدادات له: يُفتح ويُغلق مع برنامجه.</value>
+  </data>
+  <data name="Finance.FundHasPockets" xml:space="preserve">
+    <value>في هذا الصندوق جيوب برامج الكفالات. أغلق البرامج أولًا.</value>
+  </data>
+  <data name="Finance.PocketNeedsSponsor" xml:space="preserve">
+    <value>اكتب اسم الكفيل: دفعته تدخل جيب البرنامج.</value>
+  </data>
+  <data name="Finance.PocketNotPermitted" xml:space="preserve">
+    <value>لا تملك صلاحية إخراج مال من جيب برنامج.</value>
+  </data>
+  <data name="Finance.PocketReasonRequired" xml:space="preserve">
+    <value>اكتب السبب: المال يخرج من جيب برنامج.</value>
+  </data>
+  <data name="Finance.PocketHasWaiting" xml:space="preserve">
+    <value>للبرنامج مستندات تنتظر الترحيل، وعددها {0}. رحّلها أو ألغها أولًا.</value>
+  </data>
+  <data name="Finance.PocketTargetRequired" xml:space="preserve">
+    <value>بقي في جيب البرنامج مال. اختر الصندوق الذي يذهب إليه واكتب السبب.</value>
+  </data>
   <data name="Finance.FundFixedLoan" xml:space="preserve">
     <value>مستند القرض الحسن يبقى في صندوق القرض الحسن.</value>
   </data>
@@ -3088,6 +3109,12 @@
   <data name="Spn.OrderNotExecuted" xml:space="preserve">
     <value>يُؤكَّد التسليم بعد تنفيذ الأمر.</value>
   </data>
+  <data name="Spn.PaymentsWaiting" xml:space="preserve">
+    <value>للبرنامج دفعات لم تكتمل. أكّدها أو ألغها أولًا.</value>
+  </data>
+  <data name="Spn.OrderNotPosted" xml:space="preserve">
+    <value>لم يُصرف مبلغ هذا الأمر بعد. يُؤكَّد التسليم بعد ترحيله في الحسابات.</value>
+  </data>
   <data name="Spn.OrderCannotCancel" xml:space="preserve">
     <value>لا يُلغى أمر منفَّذ.</value>
   </data>
@@ -3105,12 +3132,6 @@
   </data>
   <data name="Spn.DueTaken" xml:space="preserve">
     <value>صف مختار موجود في أمر آخر.</value>
-  </data>
-  <data name="Spn.LineHeld" xml:space="preserve">
-    <value>بعض الصفوف موقوفة: لم يدفع كفيلها والرصيد العام لا يغطيها.</value>
-  </data>
-  <data name="Spn.FundInsufficient" xml:space="preserve">
-    <value>رصيد الصندوق لا يغطي إجمالي الأمر.</value>
   </data>
   <data name="Spn.LineNotFound" xml:space="preserve">
     <value>بند الأمر غير موجود.</value>
@@ -3415,26 +3436,11 @@
   <data name="Party.PocketInsufficient" xml:space="preserve">
     <value>الجيب لا يحتوي على هذا المبلغ.</value>
   </data>
-  <data name="Party.AssociationInsufficient" xml:space="preserve">
-    <value>مال الجمعية في هذا الصندوق لا يكفي لدفع الباقي.</value>
-  </data>
   <data name="Party.MoveSamePocket" xml:space="preserve">
     <value>اختر جيبين مختلفين.</value>
   </data>
   <data name="Party.SponsorIsVendor" xml:space="preserve">
     <value>المورد ليس له حساب طرف.</value>
-  </data>
-  <data name="Spn.ChargeReasonRequired" xml:space="preserve">
-    <value>اكتب سبب دفع الجمعية لباقي الأمر.</value>
-  </data>
-  <data name="Spn.PocketsInsufficient" xml:space="preserve">
-    <value>أموال الكفلاء في هذا الصندوق لا تغطي الأمر: ينقص {0} (المتاح {1}).</value>
-  </data>
-  <data name="Spn.ChargeChoiceInvalid" xml:space="preserve">
-    <value>اختيار الدفع غير صحيح.</value>
-  </data>
-  <data name="Spn.ChargeAssociationNotPermitted" xml:space="preserve">
-    <value>ليست لديك صلاحية دفع الباقي من مال الجمعية.</value>
   </data>
   <data name="Spn.PostNotPermitted" xml:space="preserve">
     <value>ترحيل المستند المالي فورًا يحتاج صلاحية «ترحيل المستندات».</value>

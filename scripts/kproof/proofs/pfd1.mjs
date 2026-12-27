@@ -22,7 +22,7 @@
 // (src/Api/GlobalExceptionHandler.cs), so that answer is counted beside the 5xx ones. The deadlock count is the whole
 // database's: run it with nothing else working on the same database.
 import { adminToken, api, dayOffset, eq, fail, familyBody, familyHead, log, ok, request, sleep, sql, sql1, suite, today } from './lib.mjs';
-import { assertLoanConsistent, categoryId, createAccount, expense, financeFixture, FUND, income, reverse, submit, fundOf, feedNeeds, fundTransfer } from './finlib.mjs';
+import { assertLoanConsistent, categoryId, createAccount, expense, financeFixture, FUND, income, reverse, submit, fundOf, feedNeeds, fundTransfer, pocketOf } from './finlib.mjs';
 import { borrower, collect, LOAN, loanRow, payout, product, registerLoan, setup } from './loanlib.mjs';
 import { assertParty } from './pty.mjs';
 
@@ -269,7 +269,7 @@ export default async function pfd1(f) {
       email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF pfd1' }, [201])).id;
     const sp = (await api('POST', '/api/spn/sponsorships', admin, {
       type: 'Direct',
-      sponsorship: { nameAr: `KPROOF-كفالة PFD ${tag}`, fundId: GEN, createFund: false, targetFamilies: null, startDate: start, endDate: null, notes: null },
+      sponsorship: { nameAr: `KPROOF-كفالة PFD ${tag}`, targetFamilies: null, startDate: start, endDate: null, notes: null },
       sponsor: { supplierId, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
     }, [201])).id;
     const needId = (await api('POST', `/api/spn/families/${f.ids.beneficiary}/needs`, admin, {
@@ -281,20 +281,21 @@ export default async function pfd1(f) {
     await api('POST', `/api/spn/sponsorships/${sp}/assignments`, admin, { needId, memberId: null, fromDate: start }, [201]);
     const memberId = (await api('GET', `/api/spn/sponsorships/${sp}`, admin)).members[0].id;
     const docOf = (source) => sql1(`select "Id" from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${source}'`) || fail('no Finance document');
+    const pocket = await pocketOf(sp);
     let paid;
     let spent;
     await step('sponsorship payment 200', async () => {
       const pay = (await api('POST', `/api/spn/sponsorships/${sp}/payments`, admin, { memberId, amount: 200, paidOn: start, reference: `KPROOF ${tag}`, notes: null }, [201])).id;
       await api('POST', `/api/spn/payments/${pay}/confirm`, admin, { accountId: ctx.cash }, [204]);
-      paid = [docOf(pay), [[ctx.cash, GEN, 200]]];
+      paid = [docOf(pay), [[ctx.cash, pocket, 200]]];
       return [paid];
     });
     await step('sponsorship order 200', async () => {
       const row = (await api('GET', `/api/spn/due?sponsorshipId=${sp}`, admin)).rows.find((r) => r.needId === needId) ?? fail('no due row');
       const order = (await api('POST', '/api/spn/orders', admin, { sponsorshipId: sp, kind: 'Cash', rows: [{ assignmentId: row.assignmentId, day: row.day }],
         notes: `KPROOF pfd1 ${tag}` }, [201])).id;
-      await api('POST', `/api/spn/orders/${order}/execute`, admin, { choice: 'Own', reason: null, accountId: ctx.cash }, [204]);
-      spent = [docOf(order), [[ctx.cash, GEN, -200]]];
+      await api('POST', `/api/spn/orders/${order}/execute`, admin, { accountId: ctx.cash, consent: null }, [204]);
+      spent = [docOf(order), [[ctx.cash, pocket, -200]]];
       return [spent];
     });
     await undo('their reversals, the order first', [spent, paid]);

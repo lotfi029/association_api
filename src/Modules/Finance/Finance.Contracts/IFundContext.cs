@@ -7,7 +7,7 @@ namespace Finance.Contracts;
 /// </summary>
 public interface IFundContext
 {
-    /// <summary>Funds this employee has a <c>fin.FundAccess</c> row for. Empty for an employee with none.</summary>
+    /// <summary>Funds this employee has a <c>fin.FundAccess</c> row for, with the pockets inside them. Empty for an employee with none.</summary>
     IReadOnlyCollection<Guid> AccessibleFundIds { get; }
 
     /// <summary>True when the caller holds <c>Finance.Funds.AllFunds</c> - every fund, no access rows needed.</summary>
@@ -18,4 +18,8 @@ public interface IFundContext
 
     /// <summary>The one decision about who sees a fund's money: <c>Finance.Transactions.View</c>, and the fund in scope.</summary>
     bool CanSeeMoney(Guid fundId);
+
+    /// <summary>Money leaves a program's pocket by hand (a payment, a transfer, the closing of the program) only with
+    /// <c>Finance.Funds.AllowNegative</c>.</summary>
+    bool CanTakeFromPockets { get; }
 }

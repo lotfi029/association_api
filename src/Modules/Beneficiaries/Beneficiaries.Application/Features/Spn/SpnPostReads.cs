@@ -11,8 +11,7 @@ using SharedKernel;
 
 namespace Beneficiaries.Application.Features.Spn;
 
-/// <summary>PTY phase 3 - the reads behind the execute and confirm windows. No lock (a read has no transaction, so
-/// <see cref="SpnCharges"/> takes none); execute re-plans under its locks, so these figures are a preview only.</summary>
+/// <summary>The accounts the execute and confirm windows offer, for a caller who may post.</summary>
 internal static class SpnPostAccounts
 {
     public static async Task<IReadOnlyList<SpnPostAccount>> ForAsync(
@@ -29,7 +28,7 @@ internal static class SpnPostAccounts
 }
 
 internal sealed class GetSpnOrderExecuteCheckHandler(
-    BeneficiariesDbContext db, ICurrentUser currentUser, IPartyBalanceReader partyBalances, ISponsorshipPosting posting)
+    BeneficiariesDbContext db, ICurrentUser currentUser, ISponsorshipPosting posting)
     : IQueryHandler<GetSpnOrderExecuteCheckQuery, SpnExecuteCheck>
 {
     public async Task<Result<SpnExecuteCheck>> HandleAsync(GetSpnOrderExecuteCheckQuery query, CancellationToken ct)
@@ -40,17 +39,11 @@ internal sealed class GetSpnOrderExecuteCheckHandler(
             return SponsorErrors.OrderNotFound;
         }
 
-        bool canCharge = currentUser.HasPermission(BeneficiariesPermissions.SponsorOrders.ChargeAssociation);
-        bool canPost = currentUser.HasPermission(FinancePermissions.Transactions.Submit);
-        if (order.Kind != OrderKind.Cash)
-        {
-            return new SpnExecuteCheck(order.Total, 0, 0, 0, canCharge, false, []);
-        }
-
-        List<OrderLine> live = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id && l.IsLiveLine).ToListAsync(ct);
-        SpnChargePlan plan = await SpnCharges.PlanAsync(db, partyBalances, order, live, ct, withAssociation: true);
-        IReadOnlyList<SpnPostAccount> accounts = await SpnPostAccounts.ForAsync(posting, currentUser, ct);
-        return new SpnExecuteCheck(order.Total, plan.Available, plan.Shortfall, plan.AssociationAvailable, canCharge, canPost, accounts);
+        // Goods: Inventory's issue, no money document.
+        return order.Kind == OrderKind.Cash
+            ? new SpnExecuteCheck(
+                order.Total, currentUser.HasPermission(FinancePermissions.Transactions.Submit), await SpnPostAccounts.ForAsync(posting, currentUser, ct))
+            : new SpnExecuteCheck(order.Total, false, []);
     }
 }
 

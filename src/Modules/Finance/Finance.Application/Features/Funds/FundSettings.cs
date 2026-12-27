@@ -27,6 +27,11 @@ internal sealed class SetFundAllowNegativeHandler(FinanceDbContext db, IFundCont
             return Result.Failure(FinanceErrors.FundNotFound);
         }
 
+        if (fund.IsPocket)
+        {
+            return Result.Failure(FinanceErrors.PocketSettings);
+        }
+
         fund.SetAllowNegative(command.AllowNegative);
         await db.SaveChangesAsync(ct);
         return Result.Success();
@@ -49,6 +54,17 @@ internal sealed class SetFundModuleHandler(FinanceDbContext db, IFundContext fun
         if (fund is null)
         {
             return Result.Failure(FinanceErrors.FundNotFound);
+        }
+
+        if (fund.IsPocket)
+        {
+            return Result.Failure(FinanceErrors.PocketSettings);
+        }
+
+        if (fund.ServesModule == FundModule.Sponsorships && module.Value != FundModule.Sponsorships
+            && await db.Funds.ApplyFundScope(fundContext).AnyAsync(f => f.ParentFundId == fund.Id && f.IsActive, ct))
+        {
+            return Result.Failure(FinanceErrors.FundHasPockets);
         }
 
         if (fund.IsActive)

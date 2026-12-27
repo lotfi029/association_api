@@ -93,6 +93,12 @@ internal static class TransactionApproval
             return Result.Failure<FinancialTransaction>(TransactionErrors.InvalidTransition);
         }
 
+        Result pocket = await PocketRules.CheckAsync(db, fundContext, suppliers, doc, ct);
+        if (pocket.IsFailure)
+        {
+            return pocket.Error;
+        }
+
         FinancialTransaction? original = null;
         if (doc.Type == TransactionType.Reversal)
         {
@@ -210,7 +216,7 @@ internal static class TransactionApproval
         }
 
         Result<FundDecision> funds = await FundCover.DecideAsync(
-            db, fundContext, doc, [.. postings, .. linked.Value?.Postings ?? []], partyPlan.Value!.AssociationMissing,
+            db, fundContext, doc, [.. postings, .. linked.Value?.Postings ?? []],
             consent ?? new FundConsentBudget(null), ct);
         if (funds.IsFailure)
         {

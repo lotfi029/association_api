@@ -10,6 +10,7 @@ using BuildingBlocks.Persistence;
 using BuildingBlocks.Validation;
 using Finance.Contracts.Events;
 using Finance.Contracts.Funds;
+using Finance.Contracts.Parties;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -24,7 +25,6 @@ internal sealed class SpnSponsorshipInputValidator : AbstractValidator<SpnSponso
     public SpnSponsorshipInputValidator()
     {
         RuleFor(x => x.NameAr).NotEmpty().WithMessage("الاسم مطلوب.").MaximumLength(200).WithMessage("الاسم 200 حرف على الأكثر.");
-        RuleFor(x => x.FundId).NotNull().When(x => !x.CreateFund).WithMessage("اختر صندوقًا أو أنشئ صندوقًا للكفالة.");
         RuleFor(x => x.TargetFamilies).InclusiveBetween(1, 100_000).When(x => x.TargetFamilies is not null)
             .WithMessage("عدد الأسر المستهدف من 1 إلى 100000.");
         RuleFor(x => x.EndDate).GreaterThanOrEqualTo(x => x.StartDate).When(x => x.EndDate is not null)
@@ -63,7 +63,6 @@ internal sealed class UpdateSpnSponsorshipValidator : AbstractValidator<UpdateSp
     public UpdateSpnSponsorshipValidator()
     {
         RuleFor(x => x.NameAr).NotEmpty().WithMessage("الاسم مطلوب.").MaximumLength(200).WithMessage("الاسم 200 حرف على الأكثر.");
-        RuleFor(x => x.FundId).NotEmpty().WithMessage("اختر صندوقًا.");
         RuleFor(x => x.TargetFamilies).InclusiveBetween(1, 100_000).When(x => x.TargetFamilies is not null)
             .WithMessage("عدد الأسر المستهدف من 1 إلى 100000.");
         RuleFor(x => x.EndDate).GreaterThanOrEqualTo(x => x.StartDate).When(x => x.EndDate is not null)
@@ -78,10 +77,11 @@ internal sealed class ChangeSpnSponsorshipValidator : AbstractValidator<ChangeSp
         RuleFor(x => x.Action).Must(a => a is "activate" or "suspend" or "resume").WithMessage("الإجراء تفعيل أو إيقاف أو استئناف.");
 }
 
+// The reason goes with the money: Finance asks for it when the pocket holds some (`Finance.PocketTargetRequired`).
 internal sealed class CloseSpnSponsorshipValidator : AbstractValidator<CloseSpnSponsorshipCommand>
 {
     public CloseSpnSponsorshipValidator() =>
-        RuleFor(x => x.Reason).NotEmpty().WithMessage("السبب مطلوب.").MaximumLength(500).WithMessage("السبب 500 حرف على الأكثر.");
+        RuleFor(x => x.Reason).MaximumLength(500).WithMessage("السبب 500 حرف على الأكثر.");
 }
 
 internal sealed class AddSpnMemberValidator : AbstractValidator<AddSpnMemberCommand>
@@ -239,8 +239,9 @@ internal static class SpnMembers
 
 // ---------- sponsorship commands ----------
 
+/// <summary>Every program has a pocket of its own from its first minute: the id is made here, Finance makes the fund.</summary>
 internal sealed class CreateSpnSponsorshipHandler(
-    BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider)
+    BeneficiariesDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<CreateSpnSponsorshipCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateSpnSponsorshipCommand command, CancellationToken ct)
@@ -252,26 +253,10 @@ internal sealed class CreateSpnSponsorshipHandler(
             return SponsorErrors.DirectNeedsOneSponsor;
         }
 
-        Guid fundId;
-        if (input.CreateFund)
-        {
-            fundId = Guid.CreateVersion7();
-        }
-        else
-        {
-            FundRef? fund = (await funds.GetAsync([input.FundId!.Value], ct)).FirstOrDefault();
-            if (fund is null || !fund.IsActive)
-            {
-                return SponsorErrors.FundNotFound;
-            }
-
-            fundId = fund.Id;
-        }
-
         Guid employee = SpnRules.Employee(currentUser);
         string number = await DocumentNumbering.NextAsync(db, "spn", Sponsorship.NumberSequence, Sponsorship.NumberPrefix, 6, ct);
         Result<Sponsorship> created = Sponsorship.Create(
-            number, type, input.NameAr, fundId, input.TargetFamilies, input.StartDate, input.EndDate, input.Notes, employee);
+            number, type, input.NameAr, Guid.CreateVersion7(), input.TargetFamilies, input.StartDate, input.EndDate, input.Notes, employee);
         if (created.IsFailure)
         {
             return created.Error;
@@ -279,13 +264,8 @@ internal sealed class CreateSpnSponsorshipHandler(
 
         Sponsorship sponsorship = created.Value!;
         db.Sponsorships.Add(sponsorship);
-        if (input.CreateFund)
-        {
-            db.Outbox().Enqueue(new SponsorshipFundRequested(Guid.CreateVersion7(), timeProvider.GetUtcNow(), fundId, number, sponsorship.NameAr));
-        }
-
-        SpnRules.Record(db, SpnSubject.Sponsorship, sponsorship.Id, sponsorship.Id, null, "created",
-            input.CreateFund ? "أُنشئت الكفالة وطُلب صندوق لها" : "أُنشئت الكفالة", employee, timeProvider);
+        SpnSponsorshipPocket.Request(db, sponsorship, timeProvider);
+        SpnRules.Record(db, SpnSubject.Sponsorship, sponsorship.Id, sponsorship.Id, null, "created", "أُنشئت الكفالة", employee, timeProvider);
         if (command.Sponsor is { } sponsorInput)
         {
             Result<SponsorshipMember> member = await SpnMembers.AddAsync(db, suppliers, sponsorship, sponsorInput, employee, timeProvider, ct);
@@ -300,7 +280,15 @@ internal sealed class CreateSpnSponsorshipHandler(
     }
 }
 
-internal sealed class UpdateSpnSponsorshipHandler(BeneficiariesDbContext db, IFundDirectory funds, ICurrentUser currentUser, TimeProvider timeProvider)
+/// <summary>Finance makes a program's pocket, or renames the one it has, from the same request.</summary>
+internal static class SpnSponsorshipPocket
+{
+    public static void Request(BeneficiariesDbContext db, Sponsorship sponsorship, TimeProvider timeProvider) =>
+        db.Outbox().Enqueue(new SponsorshipFundRequested(
+            Guid.CreateVersion7(), timeProvider.GetUtcNow(), sponsorship.FundId, sponsorship.Number, sponsorship.NameAr));
+}
+
+internal sealed class UpdateSpnSponsorshipHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<UpdateSpnSponsorshipCommand>
 {
     public async Task<Result> HandleAsync(UpdateSpnSponsorshipCommand command, CancellationToken ct)
@@ -310,15 +298,6 @@ internal sealed class UpdateSpnSponsorshipHandler(BeneficiariesDbContext db, IFu
         if (sponsorship is null)
         {
             return SponsorErrors.SponsorshipNotFound;
-        }
-
-        if (sponsorship.Status == SponsorshipStatus.Draft && command.FundId != sponsorship.FundId)
-        {
-            FundRef? fund = (await funds.GetAsync([command.FundId], ct)).FirstOrDefault();
-            if (fund is null || !fund.IsActive)
-            {
-                return SponsorErrors.FundNotFound;
-            }
         }
 
         if (command.TargetFamilies is { } target)
@@ -337,10 +316,16 @@ internal sealed class UpdateSpnSponsorshipHandler(BeneficiariesDbContext db, IFu
             return SponsorErrors.DateInPast;
         }
 
-        Result updated = sponsorship.Update(command.NameAr, command.FundId, command.TargetFamilies, command.StartDate, command.EndDate, command.Notes);
+        string nameBefore = sponsorship.NameAr;
+        Result updated = sponsorship.Update(command.NameAr, command.TargetFamilies, command.StartDate, command.EndDate, command.Notes);
         if (updated.IsFailure)
         {
             return updated;
+        }
+
+        if (sponsorship.NameAr != nameBefore)
+        {
+            SpnSponsorshipPocket.Request(db, sponsorship, timeProvider);
         }
 
         SpnRules.Record(db, SpnSubject.Sponsorship, sponsorship.Id, sponsorship.Id, null, "updated", "عُدّلت الكفالة",
@@ -403,7 +388,10 @@ internal sealed class ChangeSpnSponsorshipHandler(BeneficiariesDbContext db, ICu
     }
 }
 
-internal sealed class CloseSpnSponsorshipHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+/// <summary>«إغلاق البرنامج»: the program ends and its pocket stops in one transaction, with what is left moved to the fund the user
+/// chose (association_docs#221). An empty pocket asks nothing.</summary>
+internal sealed class CloseSpnSponsorshipHandler(
+    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, ISponsorshipPosting posting, IPartyBalanceReader partyBalances)
     : ICommandHandler<CloseSpnSponsorshipCommand>
 {
     public async Task<Result> HandleAsync(CloseSpnSponsorshipCommand command, CancellationToken ct)
@@ -420,14 +408,41 @@ internal sealed class CloseSpnSponsorshipHandler(BeneficiariesDbContext db, ICur
             return SponsorErrors.SponsorshipNotFound;
         }
 
-        Result closed = await SpnLifecycle.CloseAsync(db, sponsorship, command.On, command.Reason, SpnRules.Employee(currentUser), timeProvider, ct);
+        Guid employee = SpnRules.Employee(currentUser);
+        string reason = string.IsNullOrWhiteSpace(command.Reason) ? "أُغلق البرنامج" : command.Reason;
+        Result closed = await SpnLifecycle.CloseAsync(db, partyBalances, sponsorship, command.On, reason, employee, timeProvider, ct);
         if (closed.IsFailure)
         {
             return closed;
         }
 
+        // Saved first: Finance's part runs on this transaction and may refuse the whole of it.
         await db.SaveChangesAsync(ct);
+        Result pocket = await posting.ClosePocketAsync(
+            db, new PocketClose(sponsorship.FundId, sponsorship.Number, sponsorship.NameAr, command.ToFundId, command.Reason), employee, ct);
+        if (pocket.IsFailure)
+        {
+            return pocket;
+        }
+
         return Result.Success();
+    }
+}
+
+internal sealed class GetSpnCloseCheckHandler(BeneficiariesDbContext db, ISponsorshipPosting posting)
+    : IQueryHandler<GetSpnCloseCheckQuery, SpnCloseCheck>
+{
+    public async Task<Result<SpnCloseCheck>> HandleAsync(GetSpnCloseCheckQuery query, CancellationToken ct)
+    {
+        Guid? fundId = await db.Sponsorships.AsNoTracking().Where(s => s.Id == query.Id).Select(s => (Guid?)s.FundId).FirstOrDefaultAsync(ct);
+        if (fundId is null)
+        {
+            return SponsorErrors.SponsorshipNotFound;
+        }
+
+        PocketCloseCheck check = await posting.GetCloseCheckAsync(fundId.Value, ct);
+        return new SpnCloseCheck(
+            check.HasMoney, check.Waiting, check.CanMove, check.Balance, [.. check.Parts.Select(p => new SpnCloseCheckPart(p.AccountNameAr, p.Amount))]);
     }
 }
 

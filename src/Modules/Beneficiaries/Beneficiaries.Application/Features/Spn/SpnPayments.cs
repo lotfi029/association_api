@@ -68,9 +68,10 @@ internal sealed class GetSpnMemberStatementValidator : AbstractValidator<GetSpnM
 
 // ---------- commands ----------
 
-/// <summary>Records a sponsor's payment (Pending). The sponsorship must be live and the sponsor one of its members; the
-/// payment goes to the sponsorship's fund.</summary>
-internal sealed class RecordSpnPaymentHandler(BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider)
+/// <summary>Records a sponsor's payment (Pending). The sponsorship must be live and the sponsor one of its members and not
+/// stopped; the payment goes to the program's pocket.</summary>
+internal sealed class RecordSpnPaymentHandler(
+    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, ISupplierDirectory suppliers)
     : ICommandHandler<RecordSpnPaymentCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(RecordSpnPaymentCommand command, CancellationToken ct)
@@ -92,6 +93,11 @@ internal sealed class RecordSpnPaymentHandler(BeneficiariesDbContext db, ICurren
         if (member is null)
         {
             return SponsorErrors.MemberNotFound;
+        }
+
+        if ((await suppliers.GetAsync([member.SupplierId], ct)).Any(s => !s.IsActive))
+        {
+            return SponsorErrors.SponsorInactive;
         }
 
         if (command.PaidOn > OrganizationCalendar.Today(timeProvider))
@@ -301,6 +307,18 @@ internal static class SpnFinanceStates
         return ids.Length == 0 ? new Dictionary<Guid, SponsorshipDocumentState>() : await reader.GetDocumentStatesAsync(ids, ct);
     }
 
+    /// <summary>The money really left the pocket: only this counts as paid (association_docs#222).</summary>
+    public static bool IsPaid(IReadOnlyDictionary<Guid, SponsorshipDocumentState> states, Guid id) =>
+        states.GetValueOrDefault(id) == SponsorshipDocumentState.Posted;
+
+    /// <summary>«بانتظار الترحيل»: a Draft, or not delivered yet.</summary>
+    public static bool IsWaiting(IReadOnlyDictionary<Guid, SponsorshipDocumentState> states, Guid id) =>
+        states.GetValueOrDefault(id) is SponsorshipDocumentState.None or SponsorshipDocumentState.Waiting;
+
+    /// <summary>The document ended with nothing paid.</summary>
+    public static bool IsUndone(IReadOnlyDictionary<Guid, SponsorshipDocumentState> states, Guid id) =>
+        states.GetValueOrDefault(id) is SponsorshipDocumentState.Rejected or SponsorshipDocumentState.Cancelled or SponsorshipDocumentState.Reversed;
+
     /// <summary>The state's name, None (the outbox has not delivered the document yet) shown as Waiting; null when the
     /// document isn't one that goes to Finance.</summary>
     public static string? Name(IReadOnlyDictionary<Guid, SponsorshipDocumentState> states, Guid id) =>
@@ -338,7 +356,8 @@ internal static class SpnMoneyReads
 }
 
 internal sealed class GetSpnSponsorshipMoneyHandler(
-    BeneficiariesDbContext db, IFundDirectory funds, IFundCheckReader fundChecks, ISupplierDirectory suppliers, TimeProvider timeProvider)
+    BeneficiariesDbContext db, IFundDirectory funds, IFundCheckReader fundChecks, ISupplierDirectory suppliers, TimeProvider timeProvider,
+    IPartyBalanceReader partyBalances)
     : IQueryHandler<GetSpnSponsorshipMoneyQuery, SpnSponsorshipMoney>
 {
     public async Task<Result<SpnSponsorshipMoney>> HandleAsync(GetSpnSponsorshipMoneyQuery query, CancellationToken ct)
@@ -359,25 +378,23 @@ internal sealed class GetSpnSponsorshipMoneyHandler(
         var own = await db.SponsorPayments.AsNoTracking()
             .Where(p => p.SponsorshipId == sponsorship.Id && (p.Status == SponsorPaymentStatus.Approved || p.Status == SponsorPaymentStatus.Pending))
             .GroupBy(p => p.Status).Select(g => new { Status = g.Key, Sum = g.Sum(p => p.Amount) }).ToListAsync(ct);
-        decimal spent = await db.DisbursementOrders.AsNoTracking()
-            .Where(o => o.SponsorshipId == sponsorship.Id && o.Kind == OrderKind.Cash && (o.Status == OrderStatus.Executed || o.Status == OrderStatus.Completed))
-            .SumAsync(o => o.Total, ct);
-        SpnFundMoney fund = await SpnFundMoneyReads.ForAsync(db, funds, fundChecks, sponsorship.FundId, ct);
+        SpnFundMoney fund = await SpnFundMoneyReads.ForAsync(db, partyBalances, funds, fundChecks, sponsorship.FundId, ct);
         return new SpnSponsorshipMoney(
-            sponsorship.Id, today, own.Where(p => p.Status == SponsorPaymentStatus.Approved).Sum(p => p.Sum), spent,
+            sponsorship.Id, today, own.Where(p => p.Status == SponsorPaymentStatus.Approved).Sum(p => p.Sum), fund.Spent,
             own.Where(p => p.Status == SponsorPaymentStatus.Pending).Sum(p => p.Sum),
-            dues.Where(d => d.MemberId is null && d.Day <= today).Sum(d => d.Amount), fund, memberMoney);
+            dues.Where(d => d.MemberId is null && d.Day <= today).Sum(d => d.Amount), fund, memberMoney, fund.Waiting);
     }
 }
 
 internal static class SpnFundMoneyReads
 {
     public static async Task<SpnFundMoney> ForAsync(
-        BeneficiariesDbContext db, IFundDirectory funds, IFundCheckReader fundChecks, Guid fundId, CancellationToken ct)
+        BeneficiariesDbContext db, IPartyBalanceReader partyBalances, IFundDirectory funds, IFundCheckReader fundChecks, Guid fundId, CancellationToken ct)
     {
-        (decimal received, decimal pending, decimal spent) = (await SpnFunds.FiguresAsync(db, [fundId], ct))[fundId];
+        SpnFundFigures f = (await SpnFunds.FiguresAsync(db, partyBalances, [fundId], ct))[fundId];
         string? name = (await funds.GetAsync([fundId], ct)).FirstOrDefault()?.NameAr;
-        return new SpnFundMoney(fundId, name, received, spent, pending, received - spent, await RealBalanceAsync(fundChecks, fundId, ct));
+        return new SpnFundMoney(
+            fundId, name, f.Received, f.Spent, f.Pending, f.Received - f.Spent, await RealBalanceAsync(fundChecks, fundId, ct), f.Waiting);
     }
 
     /// <summary>What the fund holds in Finance; the reader leaves it null for a caller who may not see it.</summary>
@@ -385,7 +402,8 @@ internal static class SpnFundMoneyReads
         (await fundChecks.CheckAsync([new FundCheckRequest(fundId, 0)], ct)).FirstOrDefault()?.Balance;
 }
 
-internal sealed class GetSpnFundMoneyHandler(BeneficiariesDbContext db, IFundDirectory funds, IFundCheckReader fundChecks) : IQueryHandler<GetSpnFundMoneyQuery, SpnFundMoney>
+internal sealed class GetSpnFundMoneyHandler(
+    BeneficiariesDbContext db, IPartyBalanceReader partyBalances, IFundDirectory funds, IFundCheckReader fundChecks) : IQueryHandler<GetSpnFundMoneyQuery, SpnFundMoney>
 {
     public async Task<Result<SpnFundMoney>> HandleAsync(GetSpnFundMoneyQuery query, CancellationToken ct)
     {
@@ -394,7 +412,7 @@ internal sealed class GetSpnFundMoneyHandler(BeneficiariesDbContext db, IFundDir
             return SponsorErrors.FundNotFound;
         }
 
-        return await SpnFundMoneyReads.ForAsync(db, funds, fundChecks, query.FundId, ct);
+        return await SpnFundMoneyReads.ForAsync(db, partyBalances, funds, fundChecks, query.FundId, ct);
     }
 }
 

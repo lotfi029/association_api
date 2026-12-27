@@ -43,7 +43,7 @@ export default async function spn7(f) {
   const direct = async (supplierId, label, paysIn = 'Cash') => {
     const id = (await api('POST', '/api/spn/sponsorships', admin, {
       type: 'Direct',
-      sponsorship: { nameAr: `KPROOF-كفالة ${label} ${tag}`, fundId: null, createFund: true, targetFamilies: null, startDate: today, endDate: null, notes: null },
+      sponsorship: { nameAr: `KPROOF-كفالة ${label} ${tag}`, targetFamilies: null, startDate: today, endDate: null, notes: null },
       sponsor: { supplierId, share: 'Full', paysIn, durationTypeId: null, amount: null, startDate: today, endDate: null, notes: null },
     }, [201])).id;
     const d = await api('GET', `/api/spn/sponsorships/${id}`, admin);
@@ -93,7 +93,7 @@ export default async function spn7(f) {
     const r1 = await supplier('مسؤول');
     const b = (await api('POST', '/api/spn/sponsorships', admin, {
       type: 'Batch',
-      sponsorship: { nameAr: `KPROOF-دفعة ${tag}`, fundId: null, createFund: true, targetFamilies: null, startDate: today, endDate: null, notes: null },
+      sponsorship: { nameAr: `KPROOF-دفعة ${tag}`, targetFamilies: null, startDate: today, endDate: null, notes: null },
       sponsor: { supplierId: r1, share: 'Responsible', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: today, endDate: null, notes: null },
     }, [201])).id;
     const detail = await api('GET', `/api/spn/sponsorships/${b}`, admin);
@@ -109,7 +109,7 @@ export default async function spn7(f) {
     // a second batch where the recipient is already a member before the need is assigned: reassign to him is refused
     const c = (await api('POST', '/api/spn/sponsorships', admin, {
       type: 'Batch',
-      sponsorship: { nameAr: `KPROOF-دفعة 2 ${tag}`, fundId: null, createFund: true, targetFamilies: null, startDate: today, endDate: null, notes: null },
+      sponsorship: { nameAr: `KPROOF-دفعة 2 ${tag}`, targetFamilies: null, startDate: today, endDate: null, notes: null },
       sponsor: { supplierId: await supplier('مسؤول 2'), share: 'Responsible', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: today, endDate: null, notes: null },
     }, [201])).id;
     const cd = await api('GET', `/api/spn/sponsorships/${c}`, admin);

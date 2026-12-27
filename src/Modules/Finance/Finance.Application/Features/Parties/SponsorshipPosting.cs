@@ -43,6 +43,23 @@ internal sealed class SponsorshipPosting(
         DbContext caller, SponsorOrderExecuted order, Guid accountId, Guid employeeId, FundConsent? consent, CancellationToken ct) =>
         PostAsync(caller, db => SponsorshipMoney.ForOrderAsync(db, order, ct), accountId, employeeId, consent, ct);
 
+    public Task<PocketCloseCheck> GetCloseCheckAsync(Guid fundId, CancellationToken ct) => PocketClosing.CheckAsync(scoped, fundContext, fundId, ct);
+
+    public async Task<Result> ClosePocketAsync(DbContext caller, PocketClose close, Guid employeeId, CancellationToken ct)
+    {
+        await using FinanceDbContext db = Open(caller);
+        DateTime nowUtc = timeProvider.GetUtcNow().UtcDateTime;
+        Result closed = await PocketClosing.CloseAsync(db, fundContext, close, employeeId, nowUtc, ct);
+        if (closed.IsFailure)
+        {
+            return closed;
+        }
+
+        WriteStatusHistory(db, nowUtc);
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+
     public async Task<IReadOnlyList<SponsorshipPostAccount>> GetAccountsAsync(CancellationToken ct)
     {
         var accounts = await scoped.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)

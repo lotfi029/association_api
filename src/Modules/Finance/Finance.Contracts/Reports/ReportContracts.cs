@@ -53,8 +53,11 @@ public sealed record GetAccountStatementQuery(
 public sealed record AccountBalance(Guid AccountId, string Number, string NameAr, string Type, bool IsActive, decimal Balance);
 
 /// <summary>A fund's balance: the sum of its own movements, cash and bank by the type of the account each one is on.
-/// <c>Accounts</c>: those it has a movement on, and those that belong to it today; their lines add up to <c>Total</c>.</summary>
-public sealed record FundBalance(Guid FundId, string FundNameAr, string FundKind, decimal Cash, decimal Bank, decimal Total, IReadOnlyList<AccountBalance> Accounts);
+/// <c>Accounts</c>: those it has a movement on, and those that belong to it today; their lines add up to <c>Total</c>.
+/// <para>In every report by fund, a fund's line has the money of the programs' pockets inside it, and each pocket follows with its own line
+/// and <c>ParentFundId</c>: that line is a part of the fund's, so a total never adds it again.</para></summary>
+public sealed record FundBalance(Guid FundId, string FundNameAr, string FundKind, decimal Cash, decimal Bank, decimal Total, IReadOnlyList<AccountBalance> Accounts,
+    Guid? ParentFundId = null);
 
 /// <summary>Balances as of a date (Σ ledger ≤ AsOf per fund and account), grouped by fund and type.</summary>
 public sealed record BalancesReport(DateOnly AsOf, decimal CashTotal, decimal BankTotal, decimal Total, IReadOnlyList<FundBalance> Funds);
@@ -72,7 +75,7 @@ public sealed record GetMovementReportQuery(string AccountType, DateOnly From, D
 /// Totals equal the fund statement's Income/Expense.</summary>
 public sealed record IncomeExpenseRow(Guid? CategoryId, string? CategoryNameAr, string Direction, string Month, decimal Amount, decimal Reversed);
 
-public sealed record IncomeExpenseGroup(Guid Id, string NameAr, decimal Income, decimal Expense);
+public sealed record IncomeExpenseGroup(Guid Id, string NameAr, decimal Income, decimal Expense, Guid? ParentFundId = null);
 
 public sealed record IncomeExpenseReport(
     DateOnly From, DateOnly To, decimal Income, decimal Expense, decimal ReversedIncome, decimal ReversedExpense,
@@ -84,7 +87,8 @@ public sealed record GetIncomeExpenseQuery(DateOnly From, DateOnly To, Guid? Fun
 /// <c>Net</c> = <c>Income</c> − <c>Expense</c>; <c>Other</c> is every other movement: transfers, loans, count differences,
 /// starting balances, and a reversed document and its reversal, each on its own date.</summary>
 public sealed record SummaryFund(
-    Guid FundId, string FundNameAr, decimal Opening, decimal Income, decimal Expense, decimal Net, decimal Other, decimal Closing);
+    Guid FundId, string FundNameAr, decimal Opening, decimal Income, decimal Expense, decimal Net, decimal Other, decimal Closing,
+    Guid? ParentFundId = null);
 
 public sealed record SummaryTotal(decimal Opening, decimal Income, decimal Expense, decimal Net, decimal Other, decimal Closing);
 

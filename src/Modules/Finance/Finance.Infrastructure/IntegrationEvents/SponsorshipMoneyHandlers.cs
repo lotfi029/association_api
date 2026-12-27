@@ -16,8 +16,8 @@ namespace Finance.Infrastructure.IntegrationEvents;
 /// an executed cash order a Draft expense («صرف كفالات»), both on the sponsorship's fund, with no account - the accountant
 /// picks it and submits («ترحيل»); amount and fund stay as the sponsorship set them (<c>Finance.SponsorshipDocumentLocked</c>).
 /// <para>
-/// <b>Never throws for a business reason</b> (K0): a missing fund falls back to the General system fund, an inactive fund or
-/// category is recorded with <c>NeedsReview</c>. <b>Idempotent</b>: the inbox dedupes the event id, an existing
+/// <b>Never throws for a business reason</b> (K0): a pocket not made yet is made here (<see cref="SponsorshipPockets"/>), an inactive
+/// fund or category is recorded with <c>NeedsReview</c>. <b>Idempotent</b>: the inbox dedupes the event id, an existing
 /// <c>SourceSponsorshipDocumentId</c> makes a replay a no-op, and <c>UX_FinancialTransactions_SourceSponsorshipDocumentId</c>
 /// is the backstop. No backfill: payments and orders finished before this release stay out of the ledger.
 /// </para>
@@ -29,8 +29,8 @@ internal static class SponsorshipMoney
 #pragma warning disable AMS0002 // system-authored reaction to a Beneficiaries event - see class doc comment
     public static async Task<FinancialTransaction?> RecordAsync(
         FinanceDbContext db, TransactionType type, Guid sourceId, Guid fundId, decimal amount, DateOnly date,
-        Guid? supplierId, Guid? familyId, string reference, string notes, string? extraReason, CancellationToken ct,
-        Guid? sponsorshipId = null, IReadOnlyList<SponsorOrderCharge>? charges = null, IReadOnlyList<SponsorOrderPayee>? payees = null)
+        Guid? supplierId, Guid? familyId, string reference, string notes, Guid sponsorshipId, string sponsorshipNumber, CancellationToken ct,
+        IReadOnlyList<SponsorOrderPayee>? payees = null)
     {
         FinancialTransaction? existing = await db.FinancialTransactions.FirstOrDefaultAsync(t => t.SourceSponsorshipDocumentId == sourceId, ct);
         if (existing is not null)
@@ -39,18 +39,7 @@ internal static class SponsorshipMoney
         }
 
         List<string> reasons = [];
-        Fund? fund = await db.Funds.FirstOrDefaultAsync(f => f.Id == fundId, ct);
-        if (fund is null)
-        {
-            reasons.Add("صندوق الكفالة غير موجود - سُجِّل على الصندوق العام");
-            fund = await db.Funds.Where(f => f.IsSystem && f.Kind == FundKind.General).OrderBy(f => f.CreatedAtUtc).FirstOrDefaultAsync(ct);
-            if (fund is null)
-            {
-                // The General fund is seeded on every boot (FinanceSeeder); nothing to record against without one.
-                return null;
-            }
-        }
-
+        Fund fund = await SponsorshipPockets.EnsureAsync(db, fundId, sponsorshipNumber, sponsorshipNumber, ct);
         if (!fund.IsActive)
         {
             reasons.Add(FinancialTransaction.FundInactiveReason);
@@ -66,11 +55,6 @@ internal static class SponsorshipMoney
         if (amount > FinancialTransaction.MaxAmount)
         {
             reasons.Add($"المبلغ {amount.ToString("0.00", CultureInfo.InvariantCulture)} يتجاوز الحد الأقصى للحركة");
-        }
-
-        if (extraReason is not null)
-        {
-            reasons.Add(extraReason);
         }
 
         if (amount <= 0)
@@ -91,7 +75,7 @@ internal static class SponsorshipMoney
             partyText: null, reference, notes, reasons.Count == 0 ? null : string.Join("؛ ", reasons)).ValueOrThrow();
         db.FinancialTransactions.Add(doc);
 
-        // PTY: a sponsor payment goes into the sponsor's pocket for this sponsorship in this fund once it is posted.
+        // PTY (retired with association_docs#223's clean-up): a sponsor payment goes into the sponsor's pocket for this sponsorship in this fund once it is posted.
         if (type == TransactionType.Income && supplierId is { } sponsor)
         {
             db.TransactionPartyLines.Add(TransactionPartyLine.Create(
@@ -99,37 +83,22 @@ internal static class SponsorshipMoney
                 null, null, null, null).ValueOrThrow());
         }
 
-        // The families an order pays, each with its own amount: always, whatever the charges, the fund or the cap. An event
+        // The families an order pays, each with its own amount: always, whatever the cap. An event
         // that names one family but no lines gives it the whole amount.
         if (type == TransactionType.Expense)
         {
-            IEnumerable<(Guid FamilyId, decimal Amount, Guid? OrderLineId)> paid = payees is { Count: > 0 }
-                ? payees.Where(p => p.Amount > 0).Select(p => (p.FamilyId, p.Amount, (Guid?)p.OrderLineId))
-                : familyId is Guid only ? [(only, recorded, null)] : [];
-            foreach ((Guid family, decimal share, Guid? orderLineId) in paid)
+            IEnumerable<(Guid FamilyId, decimal Amount, Guid? OrderLineId, string? NameAr)> paid = payees is { Count: > 0 }
+                ? payees.Where(p => p.Amount > 0).Select(p => (p.FamilyId, p.Amount, (Guid?)p.OrderLineId, p.FamilyNameAr))
+                : familyId is Guid only ? [(only, recorded, null, null)] : [];
+            foreach ((Guid family, decimal share, Guid? orderLineId, string? nameAr) in paid)
             {
-                db.TransactionFamilies.Add(TransactionFamily.Create(doc.Id, family, share, orderLineId).ValueOrThrow());
+                db.TransactionFamilies.Add(TransactionFamily.Create(doc.Id, family, share, orderLineId, nameAr).ValueOrThrow());
             }
         }
 
-        // PTY phase 2: an executed order names who paid each line - the sponsors' pockets (Spending) and, phase 3, the
-        // association (ChargedForOther) - and which family received it (the family's statement). Lines are written only when
-        // they describe this very document: the sponsorship's own fund and the whole amount (no fallback, no cap); otherwise
-        // the posting leaves the money to the association's account, as before party accounts.
-        if (type == TransactionType.Expense && charges is { Count: > 0 } && fund.Id == fundId && recorded == amount
-            && charges.Sum(c => c.Amount) == amount)
+        // The same families on their statements. Whose money paid is the pocket itself: no sponsor is charged.
+        if (type == TransactionType.Expense && recorded == amount)
         {
-            var familyOf = (payees ?? []).ToDictionary(p => p.OrderLineId, p => p.FamilyId);
-            foreach (SponsorOrderCharge charge in charges.Where(c => c.Amount > 0))
-            {
-                Guid? forFamily = familyOf.TryGetValue(charge.OrderLineId, out Guid f) ? f : null;
-                db.TransactionPartyLines.Add(TransactionPartyLine.Create(
-                    doc.Id, charge.SupplierId is null ? PartyType.Association : PartyType.Sponsor, charge.SupplierId, fund.Id,
-                    charge.SupplierId is null ? null : charge.SponsorshipId, PartyDirection.Out, charge.Amount,
-                    charge.SupplierId is null ? PartyLedgerKind.ChargedForOther : PartyLedgerKind.Spending,
-                    forFamily is null ? null : PartyType.Family, forFamily, sourceId, charge.OrderLineId).ValueOrThrow());
-            }
-
             foreach (SponsorOrderPayee payee in (payees ?? []).Where(p => p.Amount > 0))
             {
                 db.TransactionPartyLines.Add(TransactionPartyLine.Create(
@@ -147,7 +116,7 @@ internal static class SponsorshipMoney
     public static Task<FinancialTransaction?> ForPaymentAsync(FinanceDbContext db, SponsorPaymentConfirmed e, CancellationToken ct) =>
         RecordAsync(
             db, TransactionType.Income, e.PaymentId, e.FundId, e.Amount, e.PaidOn, e.SponsorSupplierId, null,
-            e.PaymentNumber, $"دفعة كفالة {e.PaymentNumber} - {e.SponsorshipNumber}", null, ct, e.SponsorshipId);
+            e.PaymentNumber, $"دفعة كفالة {e.PaymentNumber} - {e.SponsorshipNumber}", e.SponsorshipId, e.SponsorshipNumber, ct);
 
     /// <summary>The Draft expense of an executed cash order (or the one already recorded for it).</summary>
     public static Task<FinancialTransaction?> ForOrderAsync(FinanceDbContext db, SponsorOrderExecuted e, CancellationToken ct) =>
@@ -155,7 +124,7 @@ internal static class SponsorshipMoney
             db, TransactionType.Expense, e.OrderId, e.FundId, e.Total, e.Date, e.PayeeSupplierId, e.PayeeFamilyId,
             e.OrderNumber,
             $"صرف كفالة {e.OrderNumber} - {e.SponsorshipNumber} ({e.LineCount.ToString(CultureInfo.InvariantCulture)} بند)",
-            null, ct, e.SponsorshipId, e.Charges, e.Payees);
+            e.SponsorshipId, e.SponsorshipNumber, ct, e.Payees);
 }
 
 /// <summary>INT-1: a sponsor payment was confirmed («تأكيد») - a Draft income on the sponsorship's fund. See <see cref="SponsorshipMoney"/>.</summary>

@@ -264,6 +264,10 @@ export async function scopeKitchenAccountant(admin, user) {
   }
 }
 
+/** The pocket of a program: its own fund inside the one that serves the sponsorships (association_docs#221). */
+export const pocketOf = (sponsorshipId) => waitFor(() => sql1(`select f."Id" from spn."Sponsorships" s join fin."Funds" f on f."Id" = s."FundId"
+  where s."Id" = '${sponsorshipId}'`), 'the program\'s pocket');
+
 /** PTY phase 2: a confirmed SPN payment becomes a Draft income in Finance; only posted money is in the sponsor's pocket.
  * Waits for the draft, puts it on `accountId` and posts it. Returns the document id. */
 export async function postSpnPayment(token, paymentId, accountId) {

@@ -189,18 +189,18 @@ export default async function src1(f) {
     assertParty('src1 4');
   });
 
-  await s.proof(5, 'Sponsorships: a sponsor payment; moving that money to another fund is Manual', async () => {
+  await s.proof(5, 'Sponsorships: a sponsor payment; a sponsor\'s free money moved to another fund is Manual', async () => {
     const supplierId = (await api('POST', '/api/suppliers', admin, {
       nameAr: `KPROOF-كافل SRC1 ${tag}`, supplierType: 'DonorIndividual', phone: '0105' + String(Math.floor(Math.random() * 9e6) + 1e6),
       email: null, address: null, contactPerson: null, taxNumber: null, notes: note }, [201])).id;
     const sponsorship = (await api('POST', '/api/spn/sponsorships', admin, {
       type: 'Direct',
-      sponsorship: { nameAr: `KPROOF-كفالة SRC1 ${tag}`, fundId: GEN, createFund: false, targetFamilies: null, startDate: today(), endDate: null, notes: null },
+      sponsorship: { nameAr: `KPROOF-كفالة SRC1 ${tag}`, targetFamilies: null, startDate: today(), endDate: null, notes: null },
       sponsor: { supplierId, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: today(), endDate: null, notes: null },
     }, [201])).id;
     await api('POST', `/api/spn/sponsorships/${sponsorship}/activate`, admin, undefined, [204]);
     const memberId = (await api('GET', `/api/spn/sponsorships/${sponsorship}`, admin)).members[0].id;
-    // Confirmed with an account: posted at once (ADR-PTY-1). Proof 10 reverses the second one; the move uses the first.
+    // Confirmed with an account: posted at once (ADR-PTY-1). Proof 10 reverses the second one; the first stays.
     for (const [what, amount] of [['payment', 100], ['second payment', 50]]) {
       const pay = (await api('POST', `/api/spn/sponsorships/${sponsorship}/payments`, admin,
         { memberId, amount, paidOn: today(), reference: note, notes: null }, [201])).id;
@@ -209,8 +209,13 @@ export default async function src1(f) {
         () => sql1(`select "Id" from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${pay}'`), `the finance document of the ${what}`));
     }
     const party = sql1(`select "Id" from fin."PartyAccounts" where "PartyType" = 1 and "PartyId" = '${supplierId}'`) || fail('no party account after the posted payment');
+    // A move takes only their free money: a program's money leaves its pocket by a transfer with a reason (association_docs#158).
+    const gift = (await api('POST', '/api/finance/incomes', admin, { date: today(), amount: 60, accountId: ctx.cash, fundId: GEN, categoryId: categoryId('DONATIONS'),
+      paymentMethod: null, sourceSupplierId: supplierId, sourceText: null, reference: null, notes: note, kitchenId: null, seasonId: null }, [201])).id;
+    await submit(admin, gift);
+    is('Manual', 'donation', gift);
     const move = await api('POST', `/api/finance/party-accounts/${party}/moves`, admin, {
-      fromFundId: GEN, fromSponsorshipId: sponsorship, toFundId: KIT, toSponsorshipId: null, amount: 60, date: null,
+      fromFundId: GEN, fromSponsorshipId: null, toFundId: KIT, toSponsorshipId: null, amount: 60, date: null,
       fromAccountId: ctx.cash, toAccountId: ctx.kitchenCash }, [200]);
     is('Manual', 'party move', move.transferId);
     assertParty('src1 5');
@@ -303,13 +308,14 @@ export default async function src1(f) {
     eq((await request('GET', `${T}/${made.Inventory.receipt}`, { token: ka })).status, 404, 'nor opened');
   });
 
-  await s.proof(12, 'every document in the database: the source agrees with its links; a reversal with its original', async () => {
-    const wrong = sql1(`select count(*) from fin."FinancialTransactions" t left join fin."FinancialTransactions" o on o."Id" = t."ReversesTransactionId"
+  await s.proof(12, 'every document in the database: the source agrees with its links; a reversal with its original, a transfer with the payment it completes', async () => {
+    const wrong = sql1(`select count(*) from fin."FinancialTransactions" t left join fin."FinancialTransactions" o on o."Id" = coalesce(t."ReversesTransactionId", t."PartOfTransactionId")
       where not case
         when o."Id" is not null then t."Source" = o."Source"
         when t."SourceSponsorshipDocumentId" is not null then t."Source" = 4
         when t."SourceKitchenCostId" is not null then t."Source" = 2
         when t."SourceReceiptId" is not null then t."Source" in (1, 2)
+        when t."Type" = 6 and t."Notes" like 'إغلاق البرنامج:%' then t."Source" = 4 -- the closing of a program: a transfer for each account
         when t."LoanId" is not null then t."Source" = 5
         when exists (select 1 from fin."TransactionNeeds" n where n."TransactionId" = t."Id") then t."Source" = 3
         else t."Source" = 6 end`);
