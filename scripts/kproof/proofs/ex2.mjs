@@ -3,13 +3,14 @@
 // 1  The dossier as DOCX: the OpenXML validator reports 0 errors; it holds the same strings as the PDF (family, people,
 //    organisation, NED_, money); the header carries the Rowad mark image; the section is right to left (w:bidi), the
 //    tables bidiVisual with a repeating header row; Arial.
-// 2  LibreOffice renders the DOCX (pages 1-2 to PNG); the page count is reported.
+// 2  LibreOffice renders a DOCX dossier it exports itself (pages 1-2 to PNG); the page count is reported.
 // 3  The form, filled: PDF and DOCX - the seven sections in the paper order, the members, the type-by-type budget, the
 //    «[×]» boxes from the data (housing, the household needs from open lines, the case types).
 // 4  The blank form (Inventory.Beneficiaries.View only - a Storekeeper): PDF and DOCX, no family data, dotted lines.
 // 5  Health matrix on the form: with Health the medical table names «متابعة قلب»; without, only the notice - in both formats.
-// 6  sections= on the DOCX dossier; docx/form and the blank form audited (FamilyExports rows, template form, family null
-//    for the blank one).
+// 6  sections= on the DOCX dossier; a filled DOCX form it exports itself is audited (FamilyExports row, template form).
+//
+// Proofs 1, 3, 4 and 5 are retired (lib.mjs RETIRED_PROOFS) and never run: 2 and 6 use nothing that they make.
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { api, eq, log, ok, sql1, suite, userToken, REPO } from './lib.mjs';
@@ -88,7 +89,8 @@ export default async function ex2(f) {
   });
 
   await s.proof('2', 'LibreOffice renders the DOCX dossier (pages 1-2 → PNG)', async () => {
-    const { pages } = libreOffice(`${OUT}/dossier.docx`, `${OUT}/lo-dossier`);
+    eq((await get(admin, `/api/families/${sample}/export?format=docx`, 'dossier-lo.docx')).status, 200, 'status');
+    const { pages } = libreOffice(`${OUT}/dossier-lo.docx`, `${OUT}/lo-dossier`);
     log(`ex2 2: LibreOffice → ${pages} pages`);
     ok(pages >= 3, `${pages} pages`);
   });
@@ -148,7 +150,10 @@ export default async function ex2(f) {
     const { text } = docxText(`${OUT}/dossier-2-6.docx`);
     ok(text.includes('أفراد الأسرة') && text.includes('وصف السكن') && !text.includes('سجل المستفيد') && !text.includes('الدخل والمصروفات الشهرية'), 'only sections 2 and 6');
     eq(sql1(`select "Sections" from ben."FamilyExports" where "ExportNumber"='${r.headers.get('x-export-number')}'`), '2,6', 'sections audited');
-    eq(sql1(`select count(*) from ben."FamilyExports" where "Template"='form' and "FamilyId"='${sample}'`) > '0', true, 'form exports audited');
+    const form = await get(admin, `/api/families/${sample}/export?template=form&format=docx`, 'form-audited.docx');
+    eq(form.status, 200, 'form status');
+    eq(sql1(`select "FamilyId" || '|' || "Template" || '|' || "Format" from ben."FamilyExports" where "ExportNumber"='${form.headers.get('x-export-number')}'`),
+      `${sample}|form|docx`, 'the form export audited');
   });
 
   return s.results;
