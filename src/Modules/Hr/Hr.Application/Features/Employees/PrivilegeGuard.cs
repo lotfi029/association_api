@@ -21,9 +21,9 @@ namespace Hr.Application.Features.Employees;
 /// </summary>
 internal static class PrivilegeGuard
 {
-    /// <summary>Assigning or removing <paramref name="role"/>: the Admin system role needs
-    /// <c>AssignPermissions</c> outright; any other role needs every one of its permissions to be
-    /// held by the actor.</summary>
+    /// <summary>Assigning or removing <paramref name="role"/>: a role the association added (not in
+    /// <see cref="RoleCatalog"/>), whatever it holds, and the Admin system role need <c>AssignPermissions</c>
+    /// outright; any other default role needs every one of its permissions to be held by the actor.</summary>
     public static async Task<Result> EnsureRoleWithinActorAsync(
         HrDbContext db, ICurrentUser currentUser, AppRole role, CancellationToken ct)
     {
@@ -42,6 +42,11 @@ internal static class PrivilegeGuard
         if (currentUser.HasPermission(IdentityPermissions.Roles.AssignPermissions))
         {
             return Result.Success();
+        }
+
+        if (RoleCatalog.Find(role.Name) is null)
+        {
+            return Result.Failure(RoleErrors.AddedRoleNeedsAssignPermissions);
         }
 
         if (role.IsSystemRole && string.Equals(role.Name, SystemRoleNames.Admin, StringComparison.Ordinal))

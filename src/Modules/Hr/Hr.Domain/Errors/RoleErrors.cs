@@ -35,6 +35,10 @@ internal static class RoleErrors
         "Role.CannotGrantBeyondOwnPermissions",
         "You cannot grant a role a permission you do not hold yourself.");
 
+    public static readonly Error AddedRoleNeedsAssignPermissions = Error.Forbidden(
+        "Role.AddedRoleNeedsAssignPermissions",
+        "Only someone holding Identity.Roles.AssignPermissions can give or remove a role the association added.");
+
     public static Error UnknownPermission(string permission) => Error.BadRequest(
         "Role.UnknownPermission", $"'{permission}' is not a registered permission.");
 
