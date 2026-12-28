@@ -23,8 +23,8 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { api, dayOffset, eq, log, ok, REPO, sleep, sql, sql1, suite, today, userToken } from './lib.mjs';
-import { assertBalanced, balanceOf, createAccount, expectError, expense, financeFixture, FUND, income, serveModule, setFundAccess, sqlScript, submit, fundOf } from './finlib.mjs';
+import { api, dayOffset, eq, log, ok, sleep, sql, sql1, suite, today, userToken } from './lib.mjs';
+import { assertBalanced, balanceOf, createAccount, expectError, expense, financeFixture, FUND, income, serveModule, setFundAccess, submit, fundOf } from './finlib.mjs';
 import { parseCsv } from './csv1.mjs';
 import { newUser } from './rvlib.mjs';
 
@@ -345,9 +345,8 @@ export default async function fbl1(f) {
     eq(many.join(), few.join(), 'the same number of statements');
   });
 
-  await s.proof(9, 'Money checks: every balance = its movements, and the party ledger agrees with the money ledger', async () => {
+  await s.proof(9, 'Money checks: every balance = its movements', async () => {
     assertBalanced('end of fbl1');
-    eq(sqlScript(readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'fin_party_check.sql'), 'utf8')), '', 'fin_party_check.sql');
     for (const back of ctx.giveBack) await back();
   });
 

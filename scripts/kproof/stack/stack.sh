@@ -4,7 +4,7 @@
 #
 #   stack.sh up    [--name n] [--port p] [--subnet s] [--api <checkout>] [--web <checkout>]   build and start; again = rebuild
 #   stack.sh seed                               the kproof users and the KPROOF base data
-#   stack.sh prove <runner...>                  API proofs: sec3, pty, … (proofs/), kro, krp, … (kv2/), docs, … (inv3/)
+#   stack.sh prove <runner...>                  API proofs: sec3, frd, … (proofs/), kro, krp, … (kv2/), docs, … (inv3/)
 #   stack.sh walk  <web checkout> <proof...>    browser proofs of e2e/cloud, one after another; "phone --only /finance" = with arguments
 #   stack.sh checks                             the four money checks, and the fin table and sequence counts of deploy/migrate/expect.env
 #   stack.sh logs  [service]                    prints one service's log; without a name, saves all of them
@@ -24,7 +24,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 STATE_ROOT="$HOME/.ams-stacks"
 DB_NAME=ams_modular
-CHECKS=(fin_balance_check fin_loan_check fin_party_check fin_sponsorship_check)
+CHECKS=(fin_balance_check fin_loan_check fin_sponsorship_check)
 
 # Git Bash turns arguments that start with "/" into Windows paths; every path below goes through node_path instead.
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'

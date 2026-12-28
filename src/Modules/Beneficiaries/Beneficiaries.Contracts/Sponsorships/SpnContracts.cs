@@ -28,10 +28,6 @@ public sealed record GetSpnSettingsQuery : IQuery<SpnSettings>;
 
 public sealed record UpdateSpnSettingsCommand(int MonthSwitchDay, int GraceDays, decimal ApprovalLimit) : ICommand;
 
-public sealed record SpnFundItem(Guid Id, string Code, string NameAr, bool IsActive);
-
-public sealed record GetSpnFundsQuery(bool ActiveOnly) : IQuery<IReadOnlyList<SpnFundItem>>;
-
 /// <summary>A sponsor = a supplier that is not a vendor.</summary>
 public sealed record SpnSponsorItem(Guid Id, string NameAr, string SupplierType, string? Phone, bool IsActive);
 

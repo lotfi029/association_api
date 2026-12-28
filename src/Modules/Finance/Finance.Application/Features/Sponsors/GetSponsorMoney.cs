@@ -1,6 +1,5 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
-using Finance.Application.Features.Parties;
 using Finance.Contracts;
 using Finance.Contracts.Sponsors;
 using Finance.Domain.Enums;
@@ -26,7 +25,7 @@ internal sealed class GetSponsorMoneyHandler(FinanceDbContext db, IFundContext f
             return TransactionErrors.SupplierNotFound;
         }
 
-        var view = PartyMoneyView.For(currentUser, fundContext);
+        var view = MoneyView.For(currentUser, fundContext);
         IQueryable<FinancialTransaction> docs = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext, view.Money);
         var paid = await docs
             .Where(t => t.Type == TransactionType.Income && t.SourceSupplierId == query.SupplierId && t.ReversedByTransactionId == null)

@@ -18,14 +18,14 @@ internal sealed record SpnDueFunded(SpnDue Due, Guid FundId, OrderKind Kind, Fun
 /// <c>to</c> (never after today - no preparation lead time); not on a live order line.
 /// <para>Funding, per fund, in due order (day, need number): a row whose payer's approved payments cover it in full (FIFO,
 /// <see cref="SpnCover"/>) is Member; otherwise the fund advances it - Advance on a late sponsor, Pool with no responsible
-/// sponsor - while what the pocket can still pay (<see cref="IPartyBalanceReader.GetProgramMoneyAsync"/>) covers it in full, else it is Held. Every
+/// sponsor - while what the pocket can still pay (<see cref="ISponsorshipMoneyReader.GetProgramMoneyAsync"/>) covers it in full, else it is Held. Every
 /// cash row consumes the running balance; a goods row never does and is never held (Inventory checks the quantity).</para></summary>
 internal static class SpnDisbursement
 {
     public const int MaxRows = 10_000;
 
     public static async Task<List<SpnDueFunded>> LoadAsync(
-        BeneficiariesDbContext db, IPartyBalanceReader partyBalances, IReadOnlyCollection<Guid> fundIds, DateOnly to, DateOnly today, int graceDays, CancellationToken ct)
+        BeneficiariesDbContext db, ISponsorshipMoneyReader sponsorshipMoney, IReadOnlyCollection<Guid> fundIds, DateOnly to, DateOnly today, int graceDays, CancellationToken ct)
     {
         Guid[] funds = [.. fundIds.Distinct()];
         Dictionary<Guid, Guid> fundOf = await db.Sponsorships.AsNoTracking()
@@ -39,7 +39,7 @@ internal static class SpnDisbursement
         List<SpnDue> dues = await SpnDues.LoadAsync(db, fundOf.Keys, to, ct);
         Guid[] memberIds = [.. dues.Where(d => d.MemberId is not null).Select(d => d.MemberId!.Value).Distinct()];
         IQueryable<SponsorPayment> payments = db.SponsorPayments.AsNoTracking().Where(p => memberIds.Contains(p.MemberId));
-        Guid[] undone = await SpnFinanceStates.UndonePaymentsAsync(partyBalances, payments, ct);
+        Guid[] undone = await SpnFinanceStates.UndonePaymentsAsync(sponsorshipMoney, payments, ct);
         Dictionary<Guid, decimal> paid = await payments
             .Where(p => !undone.Contains(p.Id) && p.Status == SponsorPaymentStatus.Approved)
             .GroupBy(p => p.MemberId).Select(g => new { g.Key, Sum = g.Sum(p => p.Amount) }).ToDictionaryAsync(x => x.Key, x => x.Sum, ct);
@@ -61,7 +61,7 @@ internal static class SpnDisbursement
             .Where(l => l.IsLiveLine && assignmentIds.Contains(l.AssignmentId))
             .Select(l => new { l.AssignmentId, l.DueDate }).ToListAsync(ct)).Select(x => (x.AssignmentId, x.DueDate))];
 
-        var running = new Dictionary<Guid, decimal>(await partyBalances.GetProgramMoneyAsync(funds, ct));
+        var running = new Dictionary<Guid, decimal>(await sponsorshipMoney.GetProgramMoneyAsync(funds, ct));
         List<SpnDueFunded> rows = [];
         foreach (SpnDue due in dues)
         {

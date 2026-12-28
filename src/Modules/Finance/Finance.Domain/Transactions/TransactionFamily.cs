@@ -5,8 +5,7 @@ namespace Finance.Domain.Transactions;
 
 /// <summary>
 /// Table <c>fin.TransactionFamilies</c>: one family a sponsorship order's expense pays, with its own amount - one row per order
-/// line. These are names on the document only: <c>PartyLedgerWriter</c> never reads them (it plans from
-/// <see cref="Finance.Domain.Parties.TransactionPartyLine"/>), so they change no party account. Written with the document and by
+/// line. These are names on the document only: they change no balance. Written with the document and by
 /// <c>fin.fill_transaction_families</c> (the migration and every start); insert-only (row + TRUNCATE trigger and
 /// REVOKE). <see cref="OrderLineId"/> is a bare Guid into the sponsorship engine (no cross-schema FK), null when the
 /// event named one family but not its lines.

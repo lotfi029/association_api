@@ -10,10 +10,8 @@
 //   6  the lists, the fund's page and the accounts read an incomplete Draft; it is cancelled like any other, and never comes back
 //   7  the database: an incomplete document in any other status is refused
 //   8  a loan's payout with no account waits; it is posted with one of the loan fund's accounts, by the loan's own post
-// Every step that posts ends with the balance, loan and party checks at 0 rows.
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { api, dayOffset, eq, fail, REPO, sql1, suite, today, userToken } from './lib.mjs';
+// Every step that posts ends with the balance and loan checks at 0 rows.
+import { api, dayOffset, eq, fail, sql1, suite, today, userToken } from './lib.mjs';
 import {
   assertLoanConsistent, balanceOf, categoryId, createAccount, expectError, financeFixture, FUND, ledgerRows, sqlScript, submit, txn, fundOf,
 } from './finlib.mjs';
@@ -21,7 +19,6 @@ import { borrower, loanAccount, LOAN, loanRow, product, registerLoan, setup } fr
 
 const T = '/api/finance/transactions';
 const L = '/api/finance/loans';
-const PARTY_CHECK = readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'fin_party_check.sql'), 'utf8');
 
 const EMPTY = { amount: 0, accountId: null, categoryId: null, paymentMethod: null, reference: null, notes: 'KPROOF' };
 const incomeBody = (extra = {}) => ({ date: today(), ...EMPTY, sourceSupplierId: null, sourceText: null, ...extra });
@@ -39,7 +36,6 @@ export default async function dft1(f) {
 
   const checks = (label) => {
     assertLoanConsistent(label);
-    eq(sqlScript(PARTY_CHECK), '', `${label}: fin_party_check.sql`);
   };
   const make = async (kind, body, token = acc) => (await api('POST', `/api/finance/${kind}`, token, body, [201])).id;
   const edit = (id, body, expected = [204]) => api('PUT', `${T}/${id}`, acc, body, expected);

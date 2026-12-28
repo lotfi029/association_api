@@ -27,11 +27,11 @@ internal sealed class LoanWriteOff
     public Guid WrittenOffBy { get; private set; }
     public DateTime WrittenOffAtUtc { get; private set; }
 
-    /// <summary>The simple entry (E5 «إعفاء») this was copied from, or that wrote it; null for a write-off made on the loan.</summary>
+    /// <summary>The simple entry (E5 «إعفاء») an old write-off was copied from (<c>fin.copy_loan_write_offs()</c>); null for one made on the loan.</summary>
     public Guid? SourceEntryId { get; private set; }
 
     public static Result<LoanWriteOff> Create(
-        Guid loanId, decimal amount, DateOnly date, string reason, LoanWriteOffFile? file, Guid writtenOffBy, DateTime nowUtc, Guid? sourceEntryId = null)
+        Guid loanId, decimal amount, DateOnly date, string reason, LoanWriteOffFile? file, Guid writtenOffBy, DateTime nowUtc)
     {
         if (DomainErrors.Blank(reason))
         {
@@ -55,7 +55,6 @@ internal sealed class LoanWriteOff
             AttachmentContentType = file?.ContentType,
             WrittenOffBy = writtenOffBy,
             WrittenOffAtUtc = nowUtc,
-            SourceEntryId = sourceEntryId,
         };
     }
 }

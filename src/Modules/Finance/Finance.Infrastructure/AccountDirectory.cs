@@ -4,7 +4,6 @@ using Finance.Domain.Categories;
 using Finance.Domain.Enums;
 using Finance.Domain.Settings;
 using Finance.Infrastructure.Access;
-using Finance.Infrastructure.Parties;
 using Finance.Infrastructure.Settings;
 using Microsoft.EntityFrameworkCore;
 
@@ -37,7 +36,11 @@ internal static class ModuleFund
 {
     public static async Task<Guid> IdAsync(FinanceDbContext db, FundModule module, CancellationToken ct) =>
         await db.Funds.AsNoTracking().Where(f => f.IsActive && f.ServesModule == module).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(ct)
-        ?? await PartyAccounts.GeneralFundIdAsync(db, ct);
+        ?? await GeneralIdAsync(db, ct);
+
+    /// <summary>The system General fund.</summary>
+    public static Task<Guid> GeneralIdAsync(FinanceDbContext db, CancellationToken ct) =>
+        db.Funds.AsNoTracking().Where(f => f.Kind == FundKind.General && f.IsSystem).Select(f => f.Id).FirstAsync(ct);
 }
 
 /// <summary>NWF: <see cref="IExpenseCategoryDirectory"/> - ordinary expense categories only (Kind Normal: the loan and

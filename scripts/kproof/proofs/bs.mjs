@@ -500,7 +500,7 @@ export default async function bs(f) {
     eq(snap.priorityAr, 'عالية', 'priority name');
     eq(snap.attachments[0].title, 'وثيقة الحذف', 'attachment title');
     eq(snap.attachments[0].sizeBytes, PDF.length, 'attachment size');
-    eq(snap.usages.length, 8, 'eight probe counts (LR added the lendings probe; PTY rule 10 the party account row)');
+    eq(snap.usages.length, 9, 'nine probe counts (LR: lendings; PTY: the old party account; association_docs#225: the sponsorship orders that paid it)');
     ok(snap.usages.every((u) => u.count === 0), 'every probe count is 0');
     ok(deletes.includes('Attachment:3') && deletes.includes('FamilyCaseType:3'), 'each removed row has its own Delete row'); // FC A1: the renamed entities
     const history = sql1(`select count(*) from shared.audit_logs where entity_id='${ben}' and action in (1,2)`);
@@ -1075,7 +1075,7 @@ export default async function bs(f) {
   });
 
   // ---------------- A6 ----------------
-  await s.proof('A6.1', 'R11: all 16 text/csv endpoints - no ISO yyyy-MM-dd anywhere in the body; the 15 with a date show dd/MM/yyyy (stamps dd/MM/yyyy HH:mm; the sponsorships CSV gained its dates in BS-A8/L6), the 1 without (extras) shows none; a JSON read keeps ISO', async () => {
+  await s.proof('A6.1', 'R11: all 15 text/csv endpoints - no ISO yyyy-MM-dd anywhere in the body; the 14 with a date show dd/MM/yyyy (stamps dd/MM/yyyy HH:mm; the sponsorships CSV gained its dates in BS-A8/L6), the 1 without (extras) shows none; a JSON read keeps ISO', async () => {
     const from = addDays(today(), -30);
     const to = today();
     const order = sql1(`select "Id" from kit."ProductionOrders" where "Status" = 4 order by "CreatedAtUtc" desc limit 1`)
@@ -1085,7 +1085,6 @@ export default async function bs(f) {
       [`/api/kitchen/reports/production/${order}/csv?section=timeline`, true],
       ['/api/kitchen-reports/extras?format=csv', false],
       // RAP (2026-12): the asset register CSV left with fixed assets.
-      [`${F}/entries?format=csv`, true],
       [`${F}/loans?format=csv`, true],
       [`${F}/reports/fund-statement?fundId=${GEN}&from=${from}&to=${to}&format=csv`, true],
       [`${F}/reports/account-statement?accountId=${cash}&from=${from}&to=${to}&format=csv`, true],

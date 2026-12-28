@@ -8,8 +8,7 @@
 //   5  one order for three families: each family's rows are stored and it sees its own amount, never the order's total
 //   6  a reversal: the document is listed as reversed and not counted; the reversal itself is no row
 //   7  a payment dated last month and reversed today is left out of last month too, on the page and in the report
-//   8  order events without charges, or with one payee and no lines: the families are stored, no party line is written, the money
-//      stays the association's
+//   8  order events without charges, or with one payee and no lines: the families are stored, no party line or row is written
 //   9  a reader with Beneficiaries.Sponsorships.View only: every document, every amount null; without either permission 403
 //  10  fund scope: a kitchen-only accountant sees none of these documents (General and sponsorship funds)
 //  11  health: an expense from a medical need and an order line of a hidden sponsorship need are absent without Members.Health,
@@ -19,14 +18,13 @@
 //  14  paging, X-Total-Count, an unknown family (404), a reversed period (400)
 //  15  the fill the migration and every start run (fin.fill_transaction_families): an order recorded without rows gets them,
 //      reversed or cancelled too while its lines are live; a second run adds nothing; no sponsorship table is no error (rolled back)
-// Every money proof ends with fin_balance_check.sql and fin_party_check.sql (0 rows each).
+// Every money proof ends with fin_balance_check.sql (0 rows).
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
 import { api, dayOffset, eq, fail, familyBody, familyHead, log, ok, REPO, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
-import { categoryId, createAccount, expectError, expense, feedNeeds, financeFixture, FUND, grantPermission, postSpnPayment, reverse, sqlScript, submit } from './finlib.mjs';
+import { assertBalanced, categoryId, createAccount, expectError, expense, feedNeeds, financeFixture, FUND, grantPermission, postSpnPayment, reverse, sqlScript, submit } from './finlib.mjs';
 import { loanAccount, nationalId, payout, product, registerLoan, setup } from './loanlib.mjs';
-import { assertParty } from './pty.mjs';
 import { newUser } from './rvlib.mjs';
 
 const ROOT = { medical: '0f1c0205-0000-7000-8000-000001000000', appliances: '0f1c0205-0000-7000-8000-000003000000' };
@@ -65,7 +63,7 @@ export default async function fmo1(f) {
     const r = row(page, direct) ?? fail('the payment is not listed');
     eq(`${r.source} ${r.amount} ${r.status} ${r.isReversed} ${r.counted} ${r.fundId}`, `Direct 120 Approved false true ${GEN}`, 'the row');
     eq(`${page.familyId} ${page.received} ${page.loans} ${page.lastMovementOn}`, `${A} 120 0 ${today()}`, 'the totals');
-    assertParty('fmo1 2');
+    assertBalanced('fmo1 2');
   });
 
   const leaf = (root) => sql1(`select c."Id" from ben."NeedCategories" c join ben."NeedCategories" p on p."Id" = c."ParentId"
@@ -85,7 +83,7 @@ export default async function fmo1(f) {
     const page = await money(A);
     eq(page.items.filter((i) => i.transactionId === doc).length, 1, 'counted once');
     eq(`${row(page, doc).source} ${row(page, doc).amount} ${page.received}`, 'Need 80 200', 'source, amount, total');
-    assertParty('fmo1 3');
+    assertBalanced('fmo1 3');
   });
 
   await s.proof('4', 'a loan is listed and kept apart from the aid', async () => {
@@ -100,7 +98,7 @@ export default async function fmo1(f) {
     const page = await money(A);
     eq(`${row(page, doc)?.source} ${row(page, doc)?.amount} ${row(page, doc)?.counted}`, 'Loan 1000 true', 'the payout row');
     eq(`${page.received} ${page.loans}`, '200 1000', 'the aid is unchanged, the loan has its own total');
-    assertParty('fmo1 4');
+    assertBalanced('fmo1 4');
   });
 
   // One program, whose sponsor paid enough; A has two lines in the order (100 + 30), B one of 150, C one of 50.
@@ -144,7 +142,7 @@ export default async function fmo1(f) {
       eq(page.items.filter((i) => i.transactionId === orderDoc).length, 1, 'one row per family');
       eq(`${row(page, orderDoc).source} ${row(page, orderDoc).amount} ${page.received}`, `Sponsorship ${amount} ${received}`, 'its own amount and total');
     }
-    assertParty('fmo1 5');
+    assertBalanced('fmo1 5');
   });
 
   await s.proof('1', 'fin.TransactionFamilies is insert-only', async () => {
@@ -173,7 +171,7 @@ export default async function fmo1(f) {
     eq(`${row(page, direct).isReversed} ${row(page, direct).counted} ${row(page, direct).amount} ${row(page, direct).status}`, 'true false 120 Approved', 'the row stays, marked reversed');
     ok(!row(page, reversal), 'the reversal is not a row of its own');
     eq(page.received, 210, 'the total is less by 120');
-    assertParty('fmo1 6');
+    assertBalanced('fmo1 6');
   });
 
   await s.proof('7', 'a payment reversed in a later month is left out of its own month', async () => {
@@ -186,7 +184,7 @@ export default async function fmo1(f) {
     eq(`${page.received} ${row(page, doc)?.isReversed} ${page.items.length}`, '0 true 1', 'the page');
     eq((await report(`${period}&familyId=${B}`)).total, 0, 'the report of that month');
     eq((await report(`familyId=${B}`)).total, 150, 'this month does not go down by the reversal');
-    assertParty('fmo1 7');
+    assertBalanced('fmo1 7');
   });
 
   await s.proof('8', 'an order event without charges still names its families', async () => {
@@ -204,12 +202,11 @@ export default async function fmo1(f) {
     const many = inject({ total: 60, lineCount: 2, payees: [{ orderLineId: line(), familyId: B, amount: 25 }, { orderLineId: line(), familyId: C, amount: 35 }] });
     const manyDoc = await docOf(many);
     eq(familyRows(manyDoc), `${B}:25.00,${C}:35.00`, 'both families are stored');
-    eq(partyLines(manyDoc), '2', 'a line for each family, none for a sponsor');
+    eq(partyLines(manyDoc), '0', 'no party line');
     eq(row(await money(C, admin), manyDoc)?.counted, false, 'the Draft is listed, not counted');
     await postSpnPayment(fm, many, cash);
-    eq(sql1(`select string_agg(a."PartyType" || ':' || e."Direction" || ':' || e."Amount", ',') from fin."PartyLedger" e join fin."PartyAccounts" a on a."Id" = e."PartyAccountId" where e."TransactionId" = '${manyDoc}' and a."PartyType" <> 2`),
-      '3:2:60.00', 'the money is the association\'s alone, as before');
-    assertParty('fmo1 8 many');
+    eq(sql1(`select count(*) from fin."PartyLedger" where "TransactionId" = '${manyDoc}'`), '0', 'no party row');
+    assertBalanced('fmo1 8 many');
 
     const single = inject({ total: 40, lineCount: 1, payeeFamilyId: C });
     const singleDoc = await docOf(single);
@@ -217,7 +214,7 @@ export default async function fmo1(f) {
     await postSpnPayment(fm, single, cash);
     eq((await money(B, admin)).received - before.B, 25, 'B received 25 more');
     eq((await money(C, admin)).received - before.C, 75, 'C received 35 + 40 more');
-    assertParty('fmo1 8 single');
+    assertBalanced('fmo1 8 single');
   });
 
   await s.proof('9', 'without Finance.Transactions.View every amount is null, never 0', async () => {
@@ -257,7 +254,7 @@ export default async function fmo1(f) {
     eq(row(page, orderDoc)?.amount, 100, 'the hidden line is not in the family\'s amount');
     eq(row(await money(A, admin), orderDoc)?.amount, 130, 'with Health it is');
     eq((await report(`familyId=${A}`)).total, page.received, 'the report agrees');
-    assertParty('fmo1 11');
+    assertBalanced('fmo1 11');
   });
 
   await s.proof('12', 'a merged family answers as its survivor', async () => {
@@ -356,7 +353,7 @@ export default async function fmo1(f) {
     eq(`${value('second')} ${value('end')}`, `0 ${value('filled')}`, 'the second run adds nothing');
     eq(value('noTable'), '0', 'without the sponsorship table it adds nothing and does not fail');
     eq(sql1(`select count(*) from fin."FinancialTransactions" where "Id" in (${cases.map((c) => `'${c.doc}'`).join()})`), '0', 'rolled back');
-    assertParty('fmo1 15');
+    assertBalanced('fmo1 15');
   });
 
   return s.results;

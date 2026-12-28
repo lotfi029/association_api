@@ -98,7 +98,7 @@ export default async function fin15(f) {
     eq(Math.round((a.openingLoans - b.openingLoans) * 100) / 100, 7200, 'position «قروض قائمة عند البدء» + 7,200');
     eq(Math.round((posAfter.net - ctx.posBefore.net) * 100) / 100, 7200, 'position net + 7,200');
     for (const p of [posAfter]) {
-      eq(Math.round((p.cash + p.loans + p.owedToUs - p.weOwe - p.net) * 100), 0, 'position totals tie (RAP: net = cash + loans + owedToUs − weOwe)');
+      eq(Math.round((p.cash + p.loans - p.net) * 100), 0, 'position totals tie (net = cash + loans)');
       eq(Math.round((p.funds.reduce((x, r2) => x + r2.loans, 0) - p.loans) * 100), 0, 'Σ fund loans = total loans');
     }
     eq(Math.round((sumAfter.outstandingWithBorrowers - ctx.sumBefore.outstandingWithBorrowers) * 100) / 100, 7200, 'fund summary outstanding + 7,200');
@@ -249,24 +249,12 @@ export default async function fin15(f) {
     assertLoanConsistent('fin15 7');
   });
 
-  // ---------------- I-3 entry places ----------------
-  await s.proof(9, 'I-3: E4 with ToPlace Assets → 400 Entry.SystemPlaceNotAllowed (ar «قرض قائم» / en «existing loan»); E6 with FromPlace Loans → 400; dev rows listed (ids only)', async () => {
-    const rows = sql(`select "Id" from fin."SimpleEntries" where ("FromPlace" in (5, 6) or "ToPlace" in (5, 6)) and "LoanId" is null`);
-    log(`fin15 9: psql entries with a user-chosen Assets/Loans place (not a loan write-off): ${rows ? rows.split('\n').join(', ') : 'none'} (no data changed)`);
-    const entry = (o) => ({
-      template: o.template, date: day, amount: 500, fundId: FUND.general(), fromPlace: o.from, toPlace: o.to, fromCategoryId: null, toCategoryId: null,
-      partySupplierId: null, partyText: 'KPROOF', relatedTransactionId: null, sourceEntryId: null, description: 'KPROOF', reason: 'KPROOF', reference: null,
-    });
-    const ar = await expectError('POST', '/api/finance/entries', fm, entry({ template: 'Opening', from: 'Opening', to: 'Assets' }), 400, 'Entry.SystemPlaceNotAllowed');
-    ok(String(ar.detail).includes('قرض قائم'), `ar detail names «قرض قائم» (${ar.detail})`);
-    const res = await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}/api/finance/entries`, {
-      method: 'POST', headers: { authorization: `Bearer ${fm}`, accept: 'application/json', 'accept-language': 'en', 'content-type': 'application/json; charset=utf-8' },
-      body: JSON.stringify(entry({ template: 'Opening', from: 'Opening', to: 'Loans' })) });
-    const en = await res.json();
-    log(`  POST /api/finance/entries (en) -> ${res.status} ${en.title} «${en.detail}»`);
-    eq(res.status, 400, 'en status');
-    ok(String(en.detail).includes('existing loan'), 'en detail names “existing loan” (RAP: the opening-asset hint is gone)');
-    await expectError('POST', '/api/finance/entries', fm, entry({ template: 'Free', from: 'Loans', to: 'Opening' }), 400, 'Entry.SystemPlaceNotAllowed');
+  // ---------------- I-3 left with the simple entries (association_docs#224); fin12 13 took its number ----------------
+  await s.proof(9, 'A loan\'s own category on a plain expense → 409 Finance.SystemCategory', async () => {
+    await expectError('POST', '/api/finance/expenses', acc, {
+      date: day, amount: 100, accountId: ctx.account, fundId: FUND.loan(), categoryId: categoryId('LOAN-PAYOUT'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: null,
+      payeeText: 'KPROOF', reference: null, notes: null, kitchenId: null, seasonId: null, productionOrderId: null,
+    }, 409, 'Finance.SystemCategory');
   });
 
   // ---------------- I-4 ----------------

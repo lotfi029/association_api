@@ -1168,9 +1168,6 @@
   <data name="Loan.WriteOffNotFound" xml:space="preserve">
     <value>لم يُعثر على الإعفاء.</value>
   </data>
-  <data name="Loan.WriteOffDraftWaiting" xml:space="preserve">
-    <value>يوجد إعفاء ينتظر لهذا القرض في «التسويات البسيطة» — رحّله أو ألغِه أولًا.</value>
-  </data>
   <data name="Loan.OpeningLocked" xml:space="preserve">
     <value>على القرض القائم تحصيلات أو إعفاء — لم يعد ممكنًا تعديل أرقامه الافتتاحية أو إلغاؤه.</value>
   </data>
@@ -1180,59 +1177,8 @@
   <data name="Loan.OpeningDateInvalid" xml:space="preserve">
     <value>تاريخ «حتى» لا يمكن أن يسبق تاريخ تنفيذ القرض.</value>
   </data>
-  <data name="Entry.SystemPlaceNotAllowed" xml:space="preserve">
-    <value>لا يمكن اختيار «الأصول» أو «القروض» في التسوية — للقروض استخدم «قرض قائم».</value>
-  </data>
   <data name="Loan.NotCollection" xml:space="preserve">
     <value>المستند ليس تحصيل قرض.</value>
-  </data>
-  <data name="Entry.NotFound" xml:space="preserve">
-    <value>التسوية غير موجودة.</value>
-  </data>
-  <data name="Entry.NotEditable" xml:space="preserve">
-    <value>لا تُعدَّل إلا التسوية في حالة المسودة.</value>
-  </data>
-  <data name="Entry.InvalidTransition" xml:space="preserve">
-    <value>التسوية ليست في حالة تسمح بهذا الإجراء.</value>
-  </data>
-  <data name="Entry.SelfApproval" xml:space="preserve">
-    <value>لا يمكن أن يُرحّل التسوية من أنشأها.</value>
-  </data>
-  <data name="Entry.OpeningClosed" xml:space="preserve">
-    <value>أرصدة البداية مقفلة لهذا التاريخ.</value>
-  </data>
-  <data name="Entry.OverSettled" xml:space="preserve">
-    <value>المبلغ أكبر من المتبقي المفتوح على هذا البند.</value>
-  </data>
-  <data name="Entry.HasSettlements" xml:space="preserve">
-    <value>على التسوية سدادات قائمة — اعكسها أولًا.</value>
-  </data>
-  <data name="Entry.WriteOffOnLoan" xml:space="preserve">
-    <value>هذه التسوية إعفاء قرض — يُعكس الإعفاء من القرض نفسه.</value>
-  </data>
-  <data name="Entry.InvalidPlaces" xml:space="preserve">
-    <value>لا يمكن استخدام هاتين الخانتين معًا في هذا النوع من التسويات.</value>
-  </data>
-  <data name="Entry.CategoryMismatch" xml:space="preserve">
-    <value>البند لا يناسب الخانة أو الاتجاه أو الصندوق.</value>
-  </data>
-  <data name="Entry.RetypeExceedsOriginal" xml:space="preserve">
-    <value>المبلغ أكبر مما تبقى من العملية الأصلية لتصحيح نوعه.</value>
-  </data>
-  <data name="Entry.AttachmentRequired" xml:space="preserve">
-    <value>هذه التسوية تحتاج مرفقًا قبل ترحيلها.</value>
-  </data>
-  <data name="Entry.NotPermitted" xml:space="preserve">
-    <value>لا تملك صلاحية هذا النوع من التسويات.</value>
-  </data>
-  <data name="Entry.RelatedInvalid" xml:space="preserve">
-    <value>العملية المطلوب تصحيح نوعها يجب أن تكون حركة قبض أو صرف مُرحّلة.</value>
-  </data>
-  <data name="Entry.SourceInvalid" xml:space="preserve">
-    <value>الإعفاء يكون من مبلغ مستحق لنا مُرحّل.</value>
-  </data>
-  <data name="Entry.SettlementInvalid" xml:space="preserve">
-    <value>هذه العملية لا يمكن أن تسدد هذا البند.</value>
   </data>
   <data name="Extra.NotFound" xml:space="preserve">
     <value>طلب المادة الإضافية غير موجود.</value>
@@ -3418,50 +3364,14 @@
   <data name="Finance.SponsorshipDocumentLocked" xml:space="preserve">
     <value>هذا المستند لدفعة أو صرف كفالة: المبلغ والصندوق يأتيان من الكفالة ولا يُعدَّلان هنا.</value>
   </data>
-  <data name="Party.NotFound" xml:space="preserve">
-    <value>حساب الطرف غير موجود.</value>
-  </data>
-  <data name="Party.NotSponsor" xml:space="preserve">
-    <value>الجيوب تخص حساب الكفيل فقط.</value>
-  </data>
-  <data name="Party.AccountClosed" xml:space="preserve">
-    <value>حساب الطرف مغلق.</value>
-  </data>
-  <data name="Party.AssociationCannotClose" xml:space="preserve">
-    <value>لا يمكن إغلاق حساب الجمعية.</value>
-  </data>
-  <data name="Party.NotZero" xml:space="preserve">
-    <value>لا يُغلق حساب الطرف إلا ورصيده صفر.</value>
-  </data>
-  <data name="Party.PocketInsufficient" xml:space="preserve">
-    <value>الجيب لا يحتوي على هذا المبلغ.</value>
-  </data>
-  <data name="Party.MoveSamePocket" xml:space="preserve">
-    <value>اختر جيبين مختلفين.</value>
-  </data>
-  <data name="Party.SponsorIsVendor" xml:space="preserve">
-    <value>المورد ليس له حساب طرف.</value>
-  </data>
   <data name="Spn.PostNotPermitted" xml:space="preserve">
     <value>ترحيل المستند المالي فورًا يحتاج صلاحية «ترحيل المستندات».</value>
   </data>
   <data name="Finance.SponsorshipNeedsReview" xml:space="preserve">
     <value>مستند الكفالة يحتاج مراجعة في المالية قبل ترحيله.</value>
   </data>
-  <data name="Party.MoveOtherParty" xml:space="preserve">
-    <value>النقل يكون بين جيوب الكفيل نفسه فقط.</value>
-  </data>
-  <data name="Party.MoveFundMismatch" xml:space="preserve">
-    <value>جيب هذه الكفالة في صندوق آخر.</value>
-  </data>
   <data name="Party.Inactive" xml:space="preserve">
     <value>الطرف غير نشط؛ لا تُسجَّل له حركة جديدة.</value>
-  </data>
-  <data name="Party.FreeFundNotEmpty" xml:space="preserve">
-    <value>لا يتغير صندوق الرصيد الحر إلا وهو صفر.</value>
-  </data>
-  <data name="Party.HasMovement" xml:space="preserve">
-    <value>لهذا الطرف حركة في حسابه لدى الجمعية.</value>
   </data>
   <!-- NWF: one need = one item (04-api "Errors"); the NeedLine.* codes are gone. -->
   <data name="Need.Moved" xml:space="preserve">

@@ -11,7 +11,6 @@ using Finance.Domain.Reconciliations;
 using Finance.Domain.Settings;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
-using Finance.Infrastructure.Parties;
 using Finance.Infrastructure.Settings;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
@@ -110,7 +109,7 @@ internal sealed class CreateReconciliationHandler(FinanceDbContext db, IFundCont
         }
 
         string number = await DocumentNumbering.NextAsync(db, "rec", "REC", ct);
-        Guid generalFund = await PartyAccounts.GeneralFundIdAsync(db, ct);
+        Guid generalFund = await ModuleFund.GeneralIdAsync(db, ct);
         Result<Reconciliation> reconciliationResult = Reconciliation.Create(number, account.Id, generalFund, kind, command.AsOfDate, command.Notes, Guid.Parse(currentUser.UserId!)).AddTo(db.Reconciliations);
         if (reconciliationResult.IsFailure)
         {

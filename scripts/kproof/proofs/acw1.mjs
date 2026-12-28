@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
 import { api, dayOffset, eq, fail, log, ok, REPO, request, sql, sql1, suite, today, userToken } from './lib.mjs';
-import { balanceOf, balanceProblems, createAccount, financeFixture, setFundAccess, sqlScript, submit } from './finlib.mjs';
+import { balanceOf, balanceProblems, createAccount, financeFixture, setFundAccess, submit } from './finlib.mjs';
 import { parseCsv } from './csv1.mjs';
 import { newUser } from './rvlib.mjs';
 
@@ -279,9 +279,8 @@ export default async function acw1(f) {
     log(`  ${answers.length} answers searched for ${secrets.size} texts: none found`);
   });
 
-  await s.proof(10, 'Money checks: every balance = its movements, and the party ledger agrees with the money ledger', async () => {
+  await s.proof(10, 'Money checks: every balance = its movements', async () => {
     eq(balanceProblems(), '', 'fin_balance_check.sql');
-    eq(sqlScript(checkSql('fin_party_check')), '', 'fin_party_check.sql');
   });
 
   return s.results;

@@ -1,4 +1,4 @@
-// FINANCE rev. 2 (L2 onward): helpers shared by the loan runners (fin10, fin11, fin12, fin14). Built on lib.mjs and
+// FINANCE rev. 2 (L2 onward): helpers shared by the loan runners (fin10, fin11, fin15, lwo1, …). Built on lib.mjs and
 // finlib.mjs only - the same run mode, target guard and credentials-in-memory rule. Every name is tagged with the run's
 // fixture tag, so reruns on the dev database never collide (centers, products and national IDs are unique).
 import { api, sql1, today } from './lib.mjs';

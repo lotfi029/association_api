@@ -16,15 +16,14 @@
 //   9  an expense made from a need: a refused posting leaves the need as it was; the one step moves it to «معكوس»
 //  10  reverseBlocked is null on a Draft and on a cancelled document
 //  11  a transfer seen from one fund only: the read and the command refuse alike and name nothing
-// Every money proof ends with the balance and party checks (and the loan check for 4 and 5): 0 rows each.
+// Every money proof ends with the balance check (and the loan check for 4 and 5): 0 rows each.
 import { API_URL } from '../../lib/ams-client.mjs';
 import { api, eq, familyBody, familyHead, ok, request, sql1, suite, today, dayOffset, userToken, waitFor } from './lib.mjs';
-import {
-  assertLoanConsistent, balanceOf, categoryId, concurrently, createAccount, expectError, expense, financeFixture, FUND, grantPermission, income,
+import { 
+  assertBalanced, assertLoanConsistent, balanceOf, categoryId, concurrently, createAccount, expectError, expense, financeFixture, FUND, grantPermission, income,
   ledgerRows, reverse, submit, txn, fundOf, feedNeeds, fundTransfer,
 } from './finlib.mjs';
 import { borrower, collect, LOAN, loanAccount, loanRow, payout, product, registerLoan, setup } from './loanlib.mjs';
-import { assertParty } from './pty.mjs';
 import { newUser } from './rvlib.mjs';
 
 const T = '/api/finance/transactions';
@@ -116,7 +115,7 @@ export default async function rvp1(f) {
     eq((await txn(admin, difference)).type, 'Adjustment', 'a count difference');
     await reversed(difference, 'count difference');
     eq(balanceOf(counted), 120, 'the difference is undone');
-    assertParty('rvp1 1');
+    assertBalanced('rvp1 1');
   });
 
   await s.proof(2, 'a starting balance is no document: its ledger row names none, so there is nothing to reverse', async () => {
@@ -128,7 +127,7 @@ export default async function rvp1(f) {
   await s.proof(3, 'a second reversal and a reversal of a reversal are refused, by the reason the read gives', async () => {
     await refused(ctx.income, 'Finance.AlreadyReversed', 'a reversed income');
     await refused(ctx.incomeReversal, 'Finance.CannotReverseReversal', 'a reversal');
-    assertParty('rvp1 3');
+    assertBalanced('rvp1 3');
   });
 
   await s.proof(4, 'a loan payout is refused while a collection stands; then the collection and the payout, each in one step', async () => {
@@ -164,7 +163,6 @@ export default async function rvp1(f) {
     await cancelled(unpaid, 'the loan with no collection');
     eq(balanceOf(ctx.loanCash), 3000, 'all the money is back');
     assertLoanConsistent('rvp1 4');
-    assertParty('rvp1 4');
   });
 
   await s.proof(5, 'a collection of a written-off loan is refused', async () => {
@@ -174,12 +172,9 @@ export default async function rvp1(f) {
     form.append('reason', note);
     const res = await fetch(`${API_URL}/api/finance/loans/${loan}/write-off`, { method: 'POST', headers: { Authorization: `Bearer ${admin}` }, body: form });
     eq(res.status, 201, 'the write-off');
-    // Until the one-step write-off (association_docs#140) it is a Draft entry that has to be posted.
-    if (loanRow(loan).status !== LOAN.WrittenOff) await api('POST', `/api/finance/entries/${(await res.json()).id}/submit`, admin, undefined, [204]);
     eq(loanRow(loan).status, LOAN.WrittenOff, 'written off');
     await refused(collected, 'Loan.ReverseWriteOffFirst', 'its collection');
     assertLoanConsistent('rvp1 5');
-    assertParty('rvp1 5');
   });
 
   await s.proof(6, 'refused at the posting: no Draft is left, nothing is marked, and the same call works once the cause is gone', async () => {
@@ -203,7 +198,7 @@ export default async function rvp1(f) {
     await reversed(spent, 'the expense');
     await reversed(got, 'the income, its money back');
     eq(balanceOf(purse), 0, 'the purse is empty again');
-    assertParty('rvp1 6');
+    assertBalanced('rvp1 6');
   });
 
   await s.proof(7, 'post needs Transactions.Submit (403, nothing made); without post, or with false, a Draft as before; no reason is 400', async () => {
@@ -227,7 +222,7 @@ export default async function rvp1(f) {
     eq((await txn(admin, said)).status, 'Draft', 'post: false is a Draft');
     await api('POST', `${T}/${said}/cancel`, admin, { reason: note }, [204]);
     await reversed(other, 'its cancelled Draft blocks nothing', 1);
-    assertParty('rvp1 7');
+    assertBalanced('rvp1 7');
   });
 
   await s.proof(8, 'two one-step reversals at once: one reversal, the other is refused, the money moves once', async () => {
@@ -241,7 +236,7 @@ export default async function rvp1(f) {
       eq(reversalsOf(id), 1, 'one reversal');
       eq(balanceOf(ctx.cash), before - 10, 'the money moved once');
     }
-    assertParty('rvp1 8');
+    assertBalanced('rvp1 8');
   });
 
   await s.proof(9, 'an expense from a need: a refused posting leaves the need Completed; the one step reverses it', async () => {
@@ -273,7 +268,7 @@ export default async function rvp1(f) {
     await becomes('4', 'the need is reversed');
     eq(events(), '1', 'by one event');
     eq(balanceOf(purse), 30, 'the money is back');
-    assertParty('rvp1 9');
+    assertBalanced('rvp1 9');
   });
 
   await s.proof(10, 'reverseBlocked is null on a document that is not posted', async () => {
@@ -299,7 +294,7 @@ export default async function rvp1(f) {
     await expectError('GET', `${T}/${general}`, ka, undefined, 404, 'Finance.TransactionNotFound');
     await expectError('POST', `${T}/${general}/reverse`, ka, { reason: note, post: true }, 404, 'Finance.TransactionNotFound');
     eq(reversalsOf(id) + reversalsOf(general), 0, 'nothing made');
-    assertParty('rvp1 11');
+    assertBalanced('rvp1 11');
   });
 
   return s.results;

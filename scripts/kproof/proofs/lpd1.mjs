@@ -12,20 +12,18 @@
 //   8  editing it: account in the loan fund and date yes; amount, category, fund and party no
 //   9  two posts at once give one posting; so do a post here and a post in the list
 //  10  a post and a discard (or the loan's cancel) at once end in one of the two states, never between them; no 40P01
-// Every step that changes a loan ends with the balance, loan and party checks at 0 rows.
-import { readFileSync } from 'node:fs';
+// Every step that changes a loan ends with the balance and loan checks at 0 rows.
 import { join } from 'node:path';
-import { api, dayOffset, eq, ok, REPO, sql1, suite, userToken } from './lib.mjs';
+import { api, dayOffset, eq, ok, sql1, suite, userToken } from './lib.mjs';
 import {
   apiLogCount, assertLoanConsistent, balanceOf, categoryId, concurrently, createAccount, expectError, financeFixture, FUND, grantPermission, income, ledgerRows,
-  setFundAccess, sqlScript, submit, txn,
+  setFundAccess, submit, txn,
 } from './finlib.mjs';
 import { borrower, loanAccount, LOAN, loanRow, product, registerLoan, setup } from './loanlib.mjs';
 import { attempt, newUser } from './rvlib.mjs';
 
 const L = '/api/finance/loans';
 const T = '/api/finance/transactions';
-const PARTY_CHECK = readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'fin_party_check.sql'), 'utf8');
 const NOWHERE = '00000000-0000-0000-0000-000000000001';
 
 const count = (q) => Number(sql1(`select count(*) from ${q}`));
@@ -48,7 +46,6 @@ export default async function lpd1(f) {
 
   const checks = (label) => {
     assertLoanConsistent(label);
-    eq(sqlScript(PARTY_CHECK), '', `${label}: fin_party_check.sql`);
   };
   const body = (accountId, extra = {}) => ({ accountId, date: null, method: null, reference: null, ...extra });
   const newLoan = async (name) => registerLoan(acc, {

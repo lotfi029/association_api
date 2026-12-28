@@ -232,18 +232,18 @@ internal static class SpnFunds
     /// <summary>A cash line confirmed «لم يُستلم» stays spent: the money left the pocket, and what happened to it is a matter for the
     /// delivery note, not a refund (the engine writes no money back).</summary>
     public static async Task<Dictionary<Guid, SpnFundFigures>> FiguresAsync(
-        BeneficiariesDbContext db, IPartyBalanceReader partyBalances, IReadOnlyCollection<Guid> fundIds, CancellationToken ct)
+        BeneficiariesDbContext db, ISponsorshipMoneyReader sponsorshipMoney, IReadOnlyCollection<Guid> fundIds, CancellationToken ct)
     {
         Guid[] ids = [.. fundIds.Distinct()];
         IQueryable<SponsorPayment> ofFunds = db.SponsorPayments.AsNoTracking().Where(p => ids.Contains(p.FundId));
-        Guid[] undone = await SpnFinanceStates.UndonePaymentsAsync(partyBalances, ofFunds, ct);
+        Guid[] undone = await SpnFinanceStates.UndonePaymentsAsync(sponsorshipMoney, ofFunds, ct);
         var payments = await ofFunds
             .Where(p => !undone.Contains(p.Id) && (p.Status == SponsorPaymentStatus.Approved || p.Status == SponsorPaymentStatus.Pending))
             .GroupBy(p => new { p.FundId, p.Status }).Select(g => new { g.Key.FundId, g.Key.Status, Sum = g.Sum(p => p.Amount) }).ToListAsync(ct);
         var orders = await db.DisbursementOrders.AsNoTracking()
             .Where(o => ids.Contains(o.FundId) && o.Kind == OrderKind.Cash && (o.Status == OrderStatus.Executed || o.Status == OrderStatus.Completed))
             .Select(o => new { o.Id, o.FundId, o.Total }).ToListAsync(ct);
-        IReadOnlyDictionary<Guid, SponsorshipDocumentState> states = await SpnFinanceStates.ReadAsync(partyBalances, orders.Select(o => o.Id), ct);
+        IReadOnlyDictionary<Guid, SponsorshipDocumentState> states = await SpnFinanceStates.ReadAsync(sponsorshipMoney, orders.Select(o => o.Id), ct);
         return ids.ToDictionary(id => id, id => new SpnFundFigures(
             payments.Where(p => p.FundId == id && p.Status == SponsorPaymentStatus.Approved).Sum(p => p.Sum),
             payments.Where(p => p.FundId == id && p.Status == SponsorPaymentStatus.Pending).Sum(p => p.Sum),

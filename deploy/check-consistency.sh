@@ -16,7 +16,7 @@ value() { grep -oP "$1" "$2" || true; } # $1 = pattern, $2 = file
 bash deploy/migrate/check-ledgers.sh || fail=1
 
 # the migrate image ships copies of the money checks; the kproof originals are the source of truth
-for f in fin_balance_check fin_sponsorship_check fin_loan_check fin_party_check; do
+for f in fin_balance_check fin_sponsorship_check fin_loan_check; do
   if diff -u "scripts/kproof/sql/$f.sql" "deploy/migrate/checks/$f.sql"; then echo "[check-consistency] $f.sql: the same - ok"
   else echo "[check-consistency] $f.sql: the image's copy differs. FAIL"; fail=1; fi
 done

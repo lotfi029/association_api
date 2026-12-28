@@ -1,11 +1,9 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web.Files;
-using Finance.Application.Features.Entries;
 using Finance.Application.Features.Transactions;
 using Finance.Contracts;
 using Finance.Contracts.Loans;
-using Finance.Domain.Entries;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using Finance.Domain.Loans;
@@ -29,8 +27,7 @@ internal sealed class WriteOffLoanValidator : AbstractValidator<WriteOffLoanComm
 /// <summary>
 /// Finance.Loans.WriteOff and Finance.Loans.Manage. §3.3: the loan must be Active with something remaining (409
 /// <c>Loan.NotActive</c> - a second click finds it WrittenOff), with no pending collection (409
-/// <c>Loan.HasPendingCollections</c>) and no write-off entry from before that still waits (409
-/// <c>Loan.WriteOffDraftWaiting</c>). All that remains is written off, dated today: no movement of the loan is later than
+/// <c>Loan.HasPendingCollections</c>). All that remains is written off, dated today: no movement of the loan is later than
 /// that. Today must be after the last approved check of the loan's fund (409 <c>Finance.PeriodReconciled</c>), as for every other
 /// record of a fund. The file is optional (D-4) and follows <see cref="AttachmentRules"/>.
 /// </summary>
@@ -57,13 +54,8 @@ internal sealed class WriteOffLoanHandler(
             return Result.Failure<Guid>(LoanErrors.HasPendingCollections);
         }
 
-        if (await LoanLedger.WriteOffDraftWaitingAsync(db, fundContext, loan.Id, ct))
-        {
-            return Result.Failure<Guid>(LoanErrors.WriteOffDraftWaiting);
-        }
-
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        Result open = await EntryRules.DateRuleAsync(db, timeProvider, loan.FundId, today, ct);
+        Result open = await FundPeriod.CheckAsync(db, timeProvider, loan.FundId, today, ct);
         if (open.IsFailure)
         {
             return Result.Failure<Guid>(open.Error);
@@ -123,26 +115,18 @@ internal sealed class ReverseLoanWriteOffValidator : AbstractValidator<ReverseLo
 }
 
 /// <summary>
-/// Finance.Loans.Manage, and Finance.Entries.Create or Free (who could reverse a write-off entry). Dated today; the loan is
-/// what it was before the write-off. A checked period refuses it like the write-off itself. Already reversed → 409 <c>Loan.InvalidTransition</c>. A write-off that came from an
-/// entry leaves that entry Reversed too, so «التسويات البسيطة» never shows it as standing. Lock order: the entry, then the loan.
+/// Finance.Loans.WriteOff and Finance.Loans.Manage, like the write-off. Dated today; the loan is what it was before it. A checked
+/// period refuses it like the write-off itself. Already reversed → 409 <c>Loan.InvalidTransition</c>.
 /// </summary>
 internal sealed class ReverseLoanWriteOffHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider)
     : ICommandHandler<ReverseLoanWriteOffCommand>
 {
     public async Task<Result> HandleAsync(ReverseLoanWriteOffCommand command, CancellationToken ct = default)
     {
-        // The record never changes, so it is read before the locks to know the entry.
-        var record = await db.LoanWriteOffs.AsNoTracking().ApplyFundScope(db, fundContext)
-            .Where(w => w.Id == command.WriteOffId && w.LoanId == command.LoanId).Select(w => new { w.SourceEntryId }).FirstOrDefaultAsync(ct);
-        if (record is null)
+        // The record never changes, so it is read before the lock: 404 comes before what the loan's state refuses.
+        if (!await db.LoanWriteOffs.AsNoTracking().ApplyFundScope(db, fundContext).AnyAsync(w => w.Id == command.WriteOffId && w.LoanId == command.LoanId, ct))
         {
             return Result.Failure(LoanErrors.WriteOffNotFound);
-        }
-
-        if (record.SourceEntryId is Guid lockId)
-        {
-            await EntryLock.LockAsync(db, [lockId], ct);
         }
 
         LoanState? state = await LoanLedger.LockAsync(db, fundContext, command.LoanId, ct);
@@ -152,7 +136,7 @@ internal sealed class ReverseLoanWriteOffHandler(FinanceDbContext db, IFundConte
         }
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        Result open = await EntryRules.DateRuleAsync(db, timeProvider, state.Loan.FundId, today, ct);
+        Result open = await FundPeriod.CheckAsync(db, timeProvider, state.Loan.FundId, today, ct);
         if (open.IsFailure)
         {
             return open;
@@ -164,16 +148,6 @@ internal sealed class ReverseLoanWriteOffHandler(FinanceDbContext db, IFundConte
         if (reversed.IsFailure)
         {
             return reversed;
-        }
-
-        if (record.SourceEntryId is Guid entryId)
-        {
-            SimpleEntry entry = await db.SimpleEntries.ApplyFundScope(fundContext).FirstAsync(e => e.Id == entryId, ct);
-            Result marked = entry.MarkReversed(null);
-            if (marked.IsFailure)
-            {
-                return marked;
-            }
         }
 
         await db.SaveChangesAsync(ct);

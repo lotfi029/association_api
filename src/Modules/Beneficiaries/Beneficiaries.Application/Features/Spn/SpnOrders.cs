@@ -76,7 +76,7 @@ internal sealed class GetSpnOrdersValidator : AbstractValidator<GetSpnOrdersQuer
 /// <summary>The due list (computed on read): funding is decided fund-wide (<see cref="SpnDisbursement"/>), then narrowed to the
 /// sponsorship / kind / date filters. Due on or before today only.</summary>
 internal sealed class GetSpnDueHandler(
-    BeneficiariesDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider, IPartyBalanceReader partyBalances)
+    BeneficiariesDbContext db, ISupplierDirectory suppliers, ICurrentUser currentUser, TimeProvider timeProvider, ISponsorshipMoneyReader sponsorshipMoney)
     : IQueryHandler<GetSpnDueQuery, SpnDueList>
 {
     public async Task<Result<SpnDueList>> HandleAsync(GetSpnDueQuery query, CancellationToken ct)
@@ -102,7 +102,7 @@ internal sealed class GetSpnDueHandler(
         }
 
         SponsorEngineSettings settings = await SpnRules.SettingsAsync(db, ct);
-        List<SpnDueFunded> funded = await SpnDisbursement.LoadAsync(db, partyBalances, funds, to, today, settings.GraceDays, ct);
+        List<SpnDueFunded> funded = await SpnDisbursement.LoadAsync(db, sponsorshipMoney, funds, to, today, settings.GraceDays, ct);
         IEnumerable<SpnDueFunded> picked = funded;
         if (query.SponsorshipId is { } only)
         {
@@ -136,7 +136,7 @@ internal sealed class GetSpnDueHandler(
 /// row that is no longer due, already taken, or of the other kind is refused. A held row is taken: whether the pocket pays the order is
 /// asked when it is paid.</summary>
 internal sealed class CreateSpnOrderHandler(
-    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IPartyBalanceReader partyBalances)
+    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, ISponsorshipMoneyReader sponsorshipMoney)
     : ICommandHandler<CreateSpnOrderCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateSpnOrderCommand command, CancellationToken ct)
@@ -157,7 +157,7 @@ internal sealed class CreateSpnOrderHandler(
         await AdvisoryLock.AcquireXactAsync(db, [SpnFunds.KeyFor(sponsorship.FundId)], ct);
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         SponsorEngineSettings settings = await SpnRules.SettingsAsync(db, ct);
-        List<SpnDueFunded> funded = await SpnDisbursement.LoadAsync(db, partyBalances, [sponsorship.FundId], today, today, settings.GraceDays, ct);
+        List<SpnDueFunded> funded = await SpnDisbursement.LoadAsync(db, sponsorshipMoney, [sponsorship.FundId], today, today, settings.GraceDays, ct);
         var byKey = funded.Where(r => r.Due.SponsorshipId == sponsorship.Id)
             .ToDictionary(r => (r.Due.AssignmentId!.Value, r.Due.Day));
         HashSet<(Guid, DateOnly)> taken = [.. (await db.OrderLines.AsNoTracking()
@@ -231,7 +231,7 @@ internal sealed class CreateSpnOrderHandler(
 /// <summary>Cancels an order that paid nothing: not executed yet, or executed with its Finance document cancelled, rejected or
 /// reversed. Its rows are due again.</summary>
 internal sealed class CancelSpnOrderHandler(
-    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IPartyBalanceReader partyBalances)
+    BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, ISponsorshipMoneyReader sponsorshipMoney)
     : ICommandHandler<CancelSpnOrderCommand>
 {
     public async Task<Result> HandleAsync(CancelSpnOrderCommand command, CancellationToken ct)
@@ -244,7 +244,7 @@ internal sealed class CancelSpnOrderHandler(
         }
 
         bool moneyIsOut = !(order.Kind == OrderKind.Cash && order.Status is OrderStatus.Executed or OrderStatus.Completed
-            && SpnFinanceStates.IsUndone(await SpnFinanceStates.ReadAsync(partyBalances, [order.Id], ct), order.Id));
+            && SpnFinanceStates.IsUndone(await SpnFinanceStates.ReadAsync(sponsorshipMoney, [order.Id], ct), order.Id));
         Result cancelled = order.Cancel(command.Reason, moneyIsOut);
         if (cancelled.IsFailure)
         {
@@ -372,7 +372,7 @@ internal sealed class ExecuteSpnOrderHandler(
 /// its stock issue to be submitted, a cash line for its money to be posted. The order completes when every line is confirmed.</summary>
 internal sealed class ConfirmSpnOrderLineHandler(
     BeneficiariesDbContext db, ICurrentUser currentUser, TimeProvider timeProvider, IFileStorage fileStorage, IProgramIssueReader issues,
-    IPartyBalanceReader partyBalances)
+    ISponsorshipMoneyReader sponsorshipMoney)
     : ICommandHandler<ConfirmSpnOrderLineCommand>
 {
     private static readonly string[] Allowed = [".jpg", ".jpeg", ".png", ".pdf"];
@@ -411,7 +411,7 @@ internal sealed class ConfirmSpnOrderLineHandler(
                 return SponsorErrors.IssueNotSubmitted;
             }
         }
-        else if (!SpnFinanceStates.IsPaid(await SpnFinanceStates.ReadAsync(partyBalances, [order.Id], ct), order.Id))
+        else if (!SpnFinanceStates.IsPaid(await SpnFinanceStates.ReadAsync(sponsorshipMoney, [order.Id], ct), order.Id))
         {
             return SponsorErrors.OrderNotPosted;
         }
@@ -483,7 +483,7 @@ internal sealed class ConfirmSpnOrderLineHandler(
 
 // ---------- reads ----------
 
-internal sealed class GetSpnOrdersHandler(BeneficiariesDbContext db, IFundDirectory funds, ICurrentUser currentUser, IPartyBalanceReader partyBalances)
+internal sealed class GetSpnOrdersHandler(BeneficiariesDbContext db, IFundDirectory funds, ICurrentUser currentUser, ISponsorshipMoneyReader sponsorshipMoney)
     : IQueryHandler<GetSpnOrdersQuery, IReadOnlyList<SpnOrderSummary>>
 {
     public async Task<Result<IReadOnlyList<SpnOrderSummary>>> HandleAsync(GetSpnOrdersQuery query, CancellationToken ct)
@@ -511,14 +511,14 @@ internal sealed class GetSpnOrdersHandler(BeneficiariesDbContext db, IFundDirect
 
         PagedList<DisbursementOrder> page = await rows.OrderByDescending(o => o.CreatedAtUtc).ThenByDescending(o => o.Number).ThenBy(o => o.Id)
             .ToPagedListAsync(query.Page, query.PageSize, ct);
-        List<SpnOrderSummary> items = await SpnOrderReads.SummariesAsync(db, funds, currentUser, partyBalances, page, ct);
+        List<SpnOrderSummary> items = await SpnOrderReads.SummariesAsync(db, funds, currentUser, sponsorshipMoney, page, ct);
         return new PagedList<SpnOrderSummary>(items, page.TotalCount);
     }
 }
 
 internal sealed class GetSpnOrderHandler(
     BeneficiariesDbContext db, IFundDirectory funds, ISupplierDirectory suppliers, IProductDirectory products, IWarehouseDirectory warehouses,
-    IProgramIssueReader issues, ICurrentUser currentUser, IPartyBalanceReader partyBalances)
+    IProgramIssueReader issues, ICurrentUser currentUser, ISponsorshipMoneyReader sponsorshipMoney)
     : IQueryHandler<GetSpnOrderQuery, SpnOrderDetail>
 {
     public async Task<Result<SpnOrderDetail>> HandleAsync(GetSpnOrderQuery query, CancellationToken ct)
@@ -529,7 +529,7 @@ internal sealed class GetSpnOrderHandler(
             return SponsorErrors.OrderNotFound;
         }
 
-        SpnOrderSummary summary = (await SpnOrderReads.SummariesAsync(db, funds, currentUser, partyBalances, [order], ct))[0];
+        SpnOrderSummary summary = (await SpnOrderReads.SummariesAsync(db, funds, currentUser, sponsorshipMoney, [order], ct))[0];
         List<OrderLine> lines = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id)
             .OrderBy(l => l.DueDate).ThenBy(l => l.Id).ToListAsync(ct);
         Guid[] needIds = [.. lines.Select(l => l.NeedId).Distinct()];
@@ -657,7 +657,7 @@ internal static class SpnOrderReads
     /// <summary>PTY close-out B: <c>FinanceState</c> of an executed (or completed) cash order's expense - one state read for the page;
     /// null before execution and for a goods order (no Finance document).</summary>
     public static async Task<List<SpnOrderSummary>> SummariesAsync(
-        BeneficiariesDbContext db, IFundDirectory funds, ICurrentUser currentUser, IPartyBalanceReader partyBalances,
+        BeneficiariesDbContext db, IFundDirectory funds, ICurrentUser currentUser, ISponsorshipMoneyReader sponsorshipMoney,
         IReadOnlyList<DisbursementOrder> orders, CancellationToken ct)
     {
         if (orders.Count == 0)
@@ -675,7 +675,7 @@ internal static class SpnOrderReads
         var fundNames = (await funds.GetAsync([.. orders.Select(o => o.FundId).Distinct()], ct)).ToDictionary(f => f.Id, f => f.NameAr);
         bool executor = currentUser.HasPermission(BeneficiariesPermissions.SponsorOrders.Prepare);
         IReadOnlyDictionary<Guid, SponsorshipDocumentState> states = await SpnFinanceStates.ReadAsync(
-            partyBalances,
+            sponsorshipMoney,
             orders.Where(o => o.Kind == OrderKind.Cash && o.Status is OrderStatus.Executed or OrderStatus.Completed).Select(o => o.Id),
             ct);
         return [.. orders.Select(o =>

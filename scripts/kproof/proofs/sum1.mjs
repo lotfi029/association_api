@@ -31,7 +31,6 @@ import { api, eq, fail, log, ok, sleep, sql, sql1, suite, today, userToken } fro
 import { assertLoanConsistent, balanceOf, createAccount, expectError, expense, financeFixture, FUND, grantPermission, income, reverse, setFundAccess, submit, fundOf, fundTransfer } from './finlib.mjs';
 import { borrower, collect, LOAN, loanRow, payout, product, registerLoan, setup } from './loanlib.mjs';
 import { parseCsv } from './csv1.mjs';
-import { assertParty } from './pty.mjs';
 import { newUser } from './rvlib.mjs';
 
 const Rp = '/api/finance/reports';
@@ -440,10 +439,9 @@ export default async function sum1(f) {
     eq(many, few, 'the same number of statements');
   });
 
-  await s.proof(12, 'Money checks: balances, loans and party accounts', async () => {
+  await s.proof(12, 'Money checks: balances and loans', async () => {
     eq(sql1(`select count(*) from fin."MoneyLedger" where "FundId" = '${ctx.A}'`) > 0, true, 'fund A has movements');
     assertLoanConsistent('end of sum1');
-    assertParty('end of sum1');
   });
 
   return s.results;

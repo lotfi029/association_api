@@ -117,14 +117,6 @@ internal static class TransactionSubmit
                 return checkd;
             }
 
-            if (doc.SettlesEntryId is Guid entryId)
-            {
-                Result<SettlementTarget> settles = await SettlementRules.CheckAsync(db, fundContext, doc.Type, entryId, doc.FundId, doc.Amount, doc.Id, ct);
-                if (settles.IsFailure)
-                {
-                    return settles;
-                }
-            }
         }
 
         if (doc.Type is TransactionType.Expense or TransactionType.Transfer)
@@ -152,8 +144,8 @@ internal static class TransactionSubmit
         FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries,
         FinancialTransaction doc, Guid caller, DateTime nowUtc, FundConsentBudget consent, CancellationToken ct)
     {
-        // The row is already locked (above): the owned document skips the second lock; scope, status, loan / entry
-        // locks, account lock, period lock and posting are TransactionApproval's (R2/R4/S1).
+        // The row is already locked (above): the owned document skips the second lock; scope, status, loan
+        // lock, account lock, period lock and posting are TransactionApproval's (R2/R4/S1).
         Result<FinancialTransaction> posted = await TransactionApproval.ApproveAsync(
             db, fundContext, doc.Id, caller, nowUtc, ct, ownedDocument: doc, suppliers: suppliers, families: beneficiaries, consent: consent);
         return posted.IsFailure ? posted : Result.Success();

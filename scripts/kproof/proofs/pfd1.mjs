@@ -13,7 +13,7 @@
 //   10  two loan payouts at once on one account, 40 rounds
 //   11  two needs payments at once on one account, 40 rounds
 //   12  two needs payments and an edit of the account at once, 20 rounds
-//   13  after the races: proof 9 again; the balance, loan and party checks return 0 rows
+//   13  after the races: proof 9 again; the balance and loan checks return 0 rows
 // Proofs 1-8 take a snapshot of EVERY account's balance and EVERY fund's total before and after: what the step's ledger rows say
 // moved, moved; nothing else did. Proofs 9 and 13 watch what the 'fund' leg of fin_balance_check.sql used to.
 //
@@ -22,9 +22,8 @@
 // (src/Api/GlobalExceptionHandler.cs), so that answer is counted beside the 5xx ones. The deadlock count is the whole
 // database's: run it with nothing else working on the same database.
 import { adminToken, api, dayOffset, eq, fail, familyBody, familyHead, log, ok, request, sleep, sql, sql1, suite, today } from './lib.mjs';
-import { assertLoanConsistent, categoryId, createAccount, expense, financeFixture, FUND, income, reverse, submit, fundOf, feedNeeds, fundTransfer, pocketOf } from './finlib.mjs';
+import { assertBalanced, assertLoanConsistent, categoryId, createAccount, expense, financeFixture, FUND, income, reverse, submit, fundOf, feedNeeds, fundTransfer, pocketOf } from './finlib.mjs';
 import { borrower, collect, LOAN, loanRow, payout, product, registerLoan, setup } from './loanlib.mjs';
-import { assertParty } from './pty.mjs';
 
 const ROUNDS = 40;
 const EDIT_ROUNDS = 20;
@@ -299,7 +298,7 @@ export default async function pfd1(f) {
       return [spent];
     });
     await undo('their reversals, the order first', [spent, paid]);
-    assertParty('pfd1 8');
+    assertBalanced('pfd1 8');
   });
 
   const assertFunds = (label) => {
@@ -383,7 +382,7 @@ export default async function pfd1(f) {
     const n = await race('11 two needs payments at once', ROUNDS, (i) => pairs[i].map(payment));
     eq(paidNeeds(pairs), n.good, 'the needs paid = the requests that succeeded');
     eq(balance(ctx.cash), start - n.good * 5, 'the account paid exactly those');
-    assertParty('pfd1 11');
+    assertBalanced('pfd1 11');
     allGood(n);
   });
 
@@ -400,10 +399,9 @@ export default async function pfd1(f) {
     allGood(n);
   });
 
-  await s.proof(13, 'after the races: every ledger row in its document\'s fund; the balance, loan and party checks return 0 rows', async () => {
+  await s.proof(13, 'after the races: every ledger row in its document\'s fund; the balance and loan checks return 0 rows', async () => {
     assertFunds('pfd1 13');
     assertLoanConsistent('pfd1 13');
-    assertParty('pfd1 13');
   });
 
   return s.results;

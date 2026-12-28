@@ -11,36 +11,26 @@
 //      into K2 included, never the source account's name), 404 on another fund's,
 //      and none of the other funds' documents or names
 //   6  (A4) the loans dashboard's late row carries its centre and village
-//   7  (A5) open=true returns exactly the rows of GET /entries/open for both sides; X-Total-Count agrees when paged
+//   7  went with the simple entries (association_docs#224); its number is not reused
 //   8  POST /transactions/{id}/review on a posted vendor-receipt expense flagged by the receipt's cancel: 409 while a Draft,
 //      403 without Transactions.Reverse, 404 from another fund (and from one side of a transfer), then 204 twice; it leaves
 //      needsAction, the money stays, the history names who did it, once
 //   9  a flagged loan collection → 409, still flagged; the loans route still clears it
 //  10  a flagged document that was reversed is cleared too
-// Every money proof ends with fin_balance_check.sql AND fin_party_check.sql (0 rows each).
+// Every money proof ends with fin_balance_check.sql (0 rows).
 // Not proved: a PendingApproval document. NOAPP removed every way to make one, so only pre-NOAPP data holds them; the rule
 // is the same predicate as Draft in both A2 and A3.
 import { api, dayOffset, eq, fail, log, ok, sql1, suite, today, waitFor } from './lib.mjs';
-import { API_URL } from '../../lib/ams-client.mjs';
-import { balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, income, ledgerRows, reverse, submit, txn, fundOf, fundTransfer, feedModule } from './finlib.mjs';
-import { assertParty } from './pty.mjs';
+import { assertBalanced, balanceOf, categoryId, createAccount, expectError, expense, financeFixture, FUND, income, ledgerRows, reverse, submit, txn, fundOf, fundTransfer, feedModule } from './finlib.mjs';
 import { borrower, collect, loanAccount, payout, product, registerLoan, setup } from './loanlib.mjs';
 
 const T = '/api/finance/transactions';
 const A = '/api/finance/accounts';
-const E = '/api/finance/entries';
 
 /** eq() over a list of values (numbers compared as numbers). */
 function same(actual, expected, what) {
   const norm = (v) => v.map((x) => (typeof x === 'number' || (typeof x === 'string' && x !== '' && !Number.isNaN(Number(x)) && !x.includes('-')) ? Number(x) : x));
   if (JSON.stringify(norm(actual)) !== JSON.stringify(norm(expected))) fail(`${what}: got ${JSON.stringify(actual)}, expected ${JSON.stringify(expected)}`);
-}
-
-/** GET with the X-Total-Count header (api() returns the body only). */
-async function getWithTotal(path, token) {
-  const res = await fetch(API_URL + path, { headers: { authorization: `Bearer ${token}`, accept: 'application/json' } });
-  if (res.status !== 200) fail(`GET ${path} -> ${res.status}`);
-  return { total: Number(res.headers.get('x-total-count')), body: await res.json() };
 }
 
 export default async function frd(f) {
@@ -56,7 +46,7 @@ export default async function frd(f) {
   const inList = async (id, token = fm) => (await api('GET', A, token)).find((a) => a.id === id);
 
   await s.proof(0, 'setup: a KPROOF fund with accounts A (reconciled yesterday) and B, K1 and K2 in the kitchen fund, a donor', async () => {
-    // A and B live in a fund of this run: a reconciliation locks the entries of its whole fund (EntryRules), so it must
+    // A and B live in a fund of this run: a reconciliation closes the days of its whole fund, so it must
     // never touch the shared general fund the other runners write to.
     ctx.fund = (await api('POST', '/api/finance/funds', fm, { code: `FRD${tag}`.slice(0, 20), nameAr: `KPROOF-صندوق FRD ${tag}`, notes: null }, [201])).id;
     // A opens two days ago and is reconciled as of yesterday, so today's documents can still post to it (Finance.PeriodReconciled).
@@ -121,7 +111,7 @@ export default async function frd(f) {
     ok(!(await list(`needsAction=true&search=${encodeURIComponent(tag)}&size=200`)).items.some((r) => r.id === ctx.incText), 'posted: out of the view');
     eq((await list(`needsAction=false&search=${encodeURIComponent(tag)}&size=200`)).totalCount, (await ours()).length, 'needsAction=false: as today');
     log(`frd 2: needsAction=true ${all.totalCount} (SQL ${sqlCount}); this run ${mine.totalCount}`);
-    assertParty('needs action');
+    assertBalanced('needs action');
   });
 
   await s.proof(3, '(A2) search matches the statement', async () => {
@@ -154,7 +144,7 @@ export default async function frd(f) {
     const a4 = await account(ctx.A);
     same([a4.balance, a4.pendingOut], [a3.balance - 200, 0], 'the reversal posted: cleared');
     log(`frd 4: A ${a.balance} → ${a2.balance} → ${a4.balance}; B ${b.balance} → ${b2.balance}`);
-    assertParty('pending');
+    assertBalanced('pending');
   });
 
   await s.proof(5, '(A3, scope) a kitchen-fund-only accountant: the accounts with their pending sums; the kitchen\'s documents only; no other fund\'s names', async () => {
@@ -180,7 +170,7 @@ export default async function frd(f) {
     await submit(fm, inter);
     eq((await account(ctx.K1, ka)).pendingOut, 0, 'posted: cleared');
     eq((await account(ctx.K2, ka)).pendingIn, 0, 'K2 posted: cleared');
-    assertParty('scope');
+    assertBalanced('scope');
   });
 
   await s.proof(6, '(A4) the loans dashboard: a late row names its centre and village; a loan not yet activated is not late', async () => {
@@ -201,32 +191,6 @@ export default async function frd(f) {
     eq(row.villageNameAr, `KPROOF-قرية FRD ${tag}`, 'village');
     ok(row.late > 0, 'late');
     log(`frd 6: ${row.number} late ${row.late}, «${row.centerNameAr}» / «${row.villageNameAr}»`);
-  });
-
-  await s.proof(7, '(A5) open=true = /entries/open (weOwe ∪ owedToUs); X-Total-Count agrees when paged', async () => {
-    const entry = (o) => ({
-      template: o.template, date: today(), amount: o.amount, fundId: ctx.fund, fromPlace: null, toPlace: null,
-      fromCategoryId: o.fromCategoryId ?? null, toCategoryId: o.toCategoryId ?? null, partySupplierId: null, partyText: `KPROOF FRD ${tag}`,
-      relatedTransactionId: null, sourceEntryId: null, description: `KPROOF FRD ${tag}`, reason: null, reference: null,
-    });
-    const bill = (await api('POST', E, fm, entry({ template: 'Bill', amount: 70, toCategoryId: sql1(`select "Id" from fin."TransactionCategories" where "Code" = 'GENERAL-EXP'`) }), [201])).id;
-    const owed = (await api('POST', E, fm, entry({ template: 'OwedToUs', amount: 40, fromCategoryId: sql1(`select "Id" from fin."TransactionCategories" where "Code" = 'DONATIONS'`) }), [201])).id;
-    await api('POST', `${E}/${bill}/submit`, fm, undefined, [204]);
-    await api('POST', `${E}/${owed}/submit`, fm, undefined, [204]);
-    const weOwe = await api('GET', `${E}/open?side=weOwe`, fm);
-    const owedToUs = await api('GET', `${E}/open?side=owedToUs`, fm);
-    const expected = new Set([...weOwe, ...owedToUs].map((x) => x.entryId));
-    ok(expected.has(bill) && expected.has(owed), 'both new entries are open');
-    const open = await api('GET', `${E}?open=true`, fm);
-    eq(open.length, expected.size, 'open=true: as many rows as both sides');
-    ok(open.every((x) => expected.has(x.id)), 'open=true: exactly those rows');
-    const inFund = await api('GET', `${E}?open=true&fundId=${ctx.fund}`, fm);
-    same(inFund.map((x) => x.id).sort(), [bill, owed].sort(), 'open=true in this run\'s fund: its two entries');
-    const paged = await getWithTotal(`${E}?open=true&page=0&pageSize=5`, fm);
-    eq(paged.total, expected.size, 'X-Total-Count = the open count');
-    ok(paged.body.length <= 5, 'one page');
-    log(`frd 7: open ${expected.size} (weOwe ${weOwe.length} + owedToUs ${owedToUs.length})`);
-    assertParty('open entries');
   });
 
   const review = (token, id, expected = [204]) => api('POST', `${T}/${id}/review`, token, undefined, expected);
@@ -286,7 +250,7 @@ export default async function frd(f) {
     eq(audits.length, 1, 'one history row for the review (the second call wrote nothing)');
     ok(audits[0].employeeNameAr, 'it names who did it');
     log(`frd 8: ${after.number} «${flagged.needsReviewReason}» reviewed by «${audits[0].employeeNameAr}»; G balance | ledger rows ${before}`);
-    assertParty('review');
+    assertBalanced('review');
   });
 
   await s.proof(9, 'review: a flagged loan collection → 409, still flagged; the loans route clears it', async () => {
@@ -305,7 +269,7 @@ export default async function frd(f) {
     await api('POST', `/api/finance/loans/collections/${c}/review`, fin.tokens.accountant, undefined, [204]);
     eq((await txn(fm, c)).needsReview, false, 'the loans route clears it');
     log(`frd 9: ${flagged.number} «${flagged.needsReviewReason}»`);
-    assertParty('review of a collection');
+    assertBalanced('review of a collection');
   });
 
   await s.proof(10, 'review: a flagged document that was reversed is cleared too', async () => {
@@ -321,7 +285,7 @@ export default async function frd(f) {
     ok(!await inNeedsAction(doc.id), 'out of needsAction=true');
     eq(balanceOf(ctx.G), balance, 'balance unchanged');
     log(`frd 10: ${reversed.number} reversed by ${reversed.reversedByNumber}, reviewed`);
-    assertParty('review of a reversed document');
+    assertBalanced('review of a reversed document');
   });
 
   return s.results;

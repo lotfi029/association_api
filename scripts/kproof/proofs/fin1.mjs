@@ -14,24 +14,24 @@ export default async function fin1(f) {
   const admin = f.tokens.admin;
 
   // RAP (2026-12): rewritten from the lib.mjs counts (catalog 165, Finance 27 after RAP -6) and un-retired. Every non-View
-  // action is implied by its own View, except PTY's PartyAccounts.Move (implied by Transactions.View).
-  await s.proof(1, `Catalog ${EXPECTED_CATALOG}: 29 Finance permissions (RAP: no Assets / Payroll), every non-View implied by its View (PTY: Move by Transactions.View), 5 dangerous`, async () => {
+  // action is implied by its own View.
+  await s.proof(1, `Catalog ${EXPECTED_CATALOG}: 25 Finance permissions (no Assets / Payroll / Entries / PartyAccounts), every non-View implied by its View, 3 dangerous`, async () => {
     const catalog = await api('GET', '/api/permissions/catalog', admin);
     eq(catalog.length, EXPECTED_CATALOG, 'catalog'); // KX: + Kitchen.Extras.*; BS: lib.mjs EXPECTED_CATALOG
     const fin = catalog.filter((p) => p.module === 'Finance');
-    eq(fin.length, 29, 'Finance permissions'); // RR: + Settings.Manage; docs#213: + Funds.AllowNegative
-    eq(fin.filter((p) => /^Finance\.(Assets|Payroll)\./.test(p.permission)).length, 0, 'no Assets / Payroll permission (RAP)');
+    eq(fin.length, 25, 'Finance permissions'); // RR: + Settings.Manage; docs#213: + Funds.AllowNegative
+    eq(fin.filter((p) => /^Finance\.(Assets|Payroll|Entries|PartyAccounts)\./.test(p.permission)).length, 0, 'no removed permission');
     for (const p of fin) {
-      const view = p.permission === 'Finance.PartyAccounts.Move' ? 'Finance.Transactions.View' : `Finance.${p.entity}.View`;
+      const view = `Finance.${p.entity}.View`;
       if (p.action === 'View' || p.permission === 'Finance.Settings.Manage') eq(p.impliedBy, null, `${p.permission} impliedBy`);
       else eq(p.impliedBy, view, `${p.permission} impliedBy`);
     }
     eq(fin.filter((p) => p.isDangerous).map((p) => p.permission).sort().join(','),
-      'Finance.Entries.Free,Finance.Funds.AllFunds,Finance.Funds.AllowNegative,Finance.Loans.WriteOff,Finance.PartyAccounts.Move', 'dangerous');
+      'Finance.Funds.AllFunds,Finance.Funds.AllowNegative,Finance.Loans.WriteOff', 'dangerous');
     log(`fin1 1: catalog ${catalog.length}, Finance ${fin.length}`);
   });
 
-  // RAP (2026-12): every count from lib.mjs EXPECTED_ROLE_CLAIMS (FinanceManager 32, Accountant 22) and un-retired.
+  // RAP (2026-12): every count from lib.mjs EXPECTED_ROLE_CLAIMS (FinanceManager 27, Accountant 20) and un-retired.
   await s.proof(2, `Role claims = lib.mjs: Admin ${EXPECTED_ROLE_CLAIMS.Admin}, FinanceManager ${EXPECTED_ROLE_CLAIMS.FinanceManager}, Accountant ${EXPECTED_ROLE_CLAIMS.Accountant}, LoansOfficer ${EXPECTED_ROLE_CLAIMS.LoansOfficer}; no role holds an Assets / Payroll name`, async () => {
     const roles = Object.fromEntries(sql(`select r."Name", count(c."Id") from hr."AspNetRoles" r left join hr."AspNetRoleClaims" c on c."RoleId" = r."Id" group by 1`)
       .split('\n').map((l) => l.split(' | ')));
@@ -123,7 +123,6 @@ ROLLBACK;
     eq(settings['Finance.Loans.LateGraceDays'], '5', 'loan grace');
     eq(settings['Finance.Loans.DaysToExecution'], '0', 'days to execution');
     // RAP (2026-12): Finance.Assets.MinValue is no longer seeded (an old row stays, unused).
-    eq(settings['Finance.Entries.OpeningBalancesUntil'], '(none)', 'opening balances until');
     eq(settings['Finance.RequireDifferentApprover'], 'false', 'O3 default');
     eq(settings['Finance.SponsorshipGraceDays'], '0', 'grace (BS-A9 D1a: 0 - late from the first day)');
     eq(settings['Finance.SponsorshipOverpaymentPolicy'], undefined, 'BS-A5: the overpayment policy setting is gone');

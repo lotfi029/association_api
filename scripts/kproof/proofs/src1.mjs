@@ -7,7 +7,7 @@
 //   3  Kitchen: a «تكلفة أخرى», a vendor receipt into the kitchen warehouse and its return, and a receipt into the store against
 //      an order the kitchen raised
 //   4  Needs: an expense made by «تنفيذ» of a money need
-//   5  Sponsorships: a sponsor payment; the cross-fund party move of that money is Manual
+//   5  Sponsorships: a sponsor payment; a donation and a transfer between funds are Manual
 //   6  Loans: a payout and a collection
 //   7  «الحركات المالية»: each source filter returns exactly its rows (= psql) and the total; the detail has it; lockedBy stays
 //   8  «سجل المستندات»: the same filter, and its CSV shows «المصدر» in Arabic
@@ -18,17 +18,16 @@
 //      warehouse can join or leave «مخازن المطبخ» later)
 //  13  what the previous API version leaves at 6 is filled by the function the migration and every start run; a manual one stays
 //  14  the migration's WARNING counts the store receipts it can't be sure of: no Inventory row, or a warehouse once on the list
-// Every money proof ends with the balance and party checks (0 rows each).
+// Every money proof ends with the balance check (0 rows).
 // Not proved here: the first migration's fill of old documents (it runs once, before the API starts; 12 checks its result), and
 // that the API calls the function at its start.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
 import { api, eq, fail, familyBody, familyHead, log, ok, REPO, request, sql, sql1, suite, today, dayOffset, waitFor } from './lib.mjs';
-import { categoryId, createAccount, expense, financeFixture, FUND, income, reverse, sqlScript, submit, txn, fundOf, feedModule, feedNeeds, moduleFund } from './finlib.mjs';
+import { assertBalanced, categoryId, createAccount, expense, financeFixture, FUND, fundTransfer, income, reverse, sqlScript, submit, txn, fundOf, feedModule, feedNeeds, moduleFund } from './finlib.mjs';
 import { parseCsv } from './csv1.mjs';
 import { borrower, collect, loanAccount, payout, product, registerLoan, setup } from './loanlib.mjs';
-import { assertParty } from './pty.mjs';
 
 const T = '/api/finance/transactions';
 const REGISTER = '/api/finance/reports/register';
@@ -125,7 +124,7 @@ export default async function src1(f) {
     await api('PUT', `${R}/${r}/cash-count`, fm, { lines: [{ denomination: 100, count: 1 }] }, [204]);
     await api('POST', `${R}/${r}/submit`, fm, { reason: note }, [200, 204]);
     is('Manual', 'count difference', sql1(`select "Id" from fin."FinancialTransactions" where "ReconciliationId" = '${r}'`));
-    assertParty('src1 1');
+    assertBalanced('src1 1');
   });
 
   await s.proof(2, 'Inventory: a store receipt and its return', async () => {
@@ -136,7 +135,7 @@ export default async function src1(f) {
       eq(sql1(`select "FundId" from fin."FinancialTransactions" where "Id" = '${id}'`), moduleFund('Inventory'), 'on the fund that serves the store');
     }
     await post(made.Inventory.receipt, ctx.kitchenCash);
-    assertParty('src1 2');
+    assertBalanced('src1 2');
   });
 
   await s.proof(3, 'Kitchen: another cost, a kitchen-warehouse receipt and its return, and a store receipt of an order the kitchen raised', async () => {
@@ -169,7 +168,7 @@ export default async function src1(f) {
     is('Kitchen', 'other cost', await waitFor(
       () => sql1(`select "Id" from fin."FinancialTransactions" where "SourceKitchenCostId" = '${cost}'`), 'the finance draft of the kitchen cost'));
     await post(made.Kitchen.receipt, ctx.cash);
-    assertParty('src1 3');
+    assertBalanced('src1 3');
   });
 
   await s.proof(4, 'Needs: the expense «تنفيذ» makes from a money need', async () => {
@@ -186,7 +185,7 @@ export default async function src1(f) {
     const r = await api('POST', '/api/finance/expenses/from-needs', admin, { needIds: [need] }, [200]);
     eq(r.made.length, 1, `one expense (refused: ${JSON.stringify(r.refused)})`);
     is('Needs', 'need expense', r.made[0].id);
-    assertParty('src1 4');
+    assertBalanced('src1 4');
   });
 
   await s.proof(5, 'Sponsorships: a sponsor payment; a sponsor\'s free money moved to another fund is Manual', async () => {
@@ -208,17 +207,14 @@ export default async function src1(f) {
       is('Sponsorships', what, await waitFor(
         () => sql1(`select "Id" from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${pay}'`), `the finance document of the ${what}`));
     }
-    const party = sql1(`select "Id" from fin."PartyAccounts" where "PartyType" = 1 and "PartyId" = '${supplierId}'`) || fail('no party account after the posted payment');
-    // A move takes only their free money: a program's money leaves its pocket by a transfer with a reason (association_docs#158).
     const gift = (await api('POST', '/api/finance/incomes', admin, { date: today(), amount: 60, accountId: ctx.cash, fundId: GEN, categoryId: categoryId('DONATIONS'),
       paymentMethod: null, sourceSupplierId: supplierId, sourceText: null, reference: null, notes: note, kitchenId: null, seasonId: null }, [201])).id;
     await submit(admin, gift);
     is('Manual', 'donation', gift);
-    const move = await api('POST', `/api/finance/party-accounts/${party}/moves`, admin, {
-      fromFundId: GEN, fromSponsorshipId: null, toFundId: KIT, toSponsorshipId: null, amount: 60, date: null,
-      fromAccountId: ctx.cash, toAccountId: ctx.kitchenCash }, [200]);
-    is('Manual', 'party move', move.transferId);
-    assertParty('src1 5');
+    const moved = await fundTransfer(admin, { fundId: GEN, toFundId: KIT, accountId: ctx.cash, amount: 60 });
+    await submit(admin, moved);
+    is('Manual', 'transfer between funds', moved);
+    assertBalanced('src1 5');
   });
 
   await s.proof(6, 'Loans: a payout and a collection', async () => {
@@ -229,7 +225,7 @@ export default async function src1(f) {
     const loan = await registerLoan(admin, { borrowerId: b.id, productId, projectId: at.project });
     is('Loans', 'payout', await payout(admin, admin, loan, account));
     is('Loans', 'collection', await collect(admin, admin, loan, account, 100));
-    assertParty('src1 6');
+    assertBalanced('src1 6');
   });
 
   await s.proof(7, '«الحركات المالية»: every source filter returns exactly its rows and total; the detail has it; lockedBy is as before', async () => {
@@ -292,7 +288,7 @@ export default async function src1(f) {
       await submit(admin, reversal);
       ok((await readAll(T, 'items', { source, type: 'Reversal', from: today() })).rows.some((r) => r.id === reversal), `${source}: listed under its filter`);
     }
-    assertParty('src1 10');
+    assertBalanced('src1 10');
   });
 
   await s.proof(11, 'fund scope stays: a kitchen-fund-only accountant sees only that fund\'s documents under every source', async () => {

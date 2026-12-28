@@ -1,42 +1,36 @@
 // association_docs#140: a loan is written off on the loan itself, in one step, and the write-off keeps its own record
-// (fin.LoanWriteOffs, taken back in fin.LoanWriteOffReversals). The old way - a Draft simple entry somebody else posted - is gone, but an
-// entry that waited on the day of the change is still finished or cancelled; the API makes none any more, so those are laid by psql
-// (loanlib.mjs waitingWriteOff). The proofs of the old way in fin12 (7, 8, 9, 12) and fin15 (8) moved here.
+// (fin.LoanWriteOffs, taken back in fin.LoanWriteOffReversals). The old way - a Draft simple entry somebody else posted - is gone, and
+// the simple entries with it (association_docs#224): its proofs 8 and 9 went too.
 //
 //   0  setup: products, a funded loan account, loans paid out
 //   1  one step: the record (amount, date, reason, file, who), the loan, the reports; no cash, no party row, no entry
 //   2  refusals: no reason, a wrong file, an unknown loan, a loan not paid out, a pending collection
-//   3  permissions: WriteOff alone, Manage alone, no fund; both do it. The reversal: as before, never without an entry permission
+//   3  permissions: WriteOff alone, Manage alone, no fund: refused, for the write-off and for its reversal; both do both
 //   4  the double click; the database keeps one live write-off and refuses UPDATE, DELETE and TRUNCATE
 //   5  the reversal: every column of the loan, its installments and allocations is what it was; a second round works
 //   6  a collection of a written-off loan isn't reversed before the write-off
-//   7  a waiting entry is posted (dated before a count of another account of the fund), once, with its record
-//   8  a waiting reversal entry is posted; an entry older than the loan's last movement is refused
-//   9  a waiting entry is cancelled, and locks an opening loan's figures until then
+//   7  an opening loan: written off, taken back, cancelled
 //  10  the migration's own copy, on old entries, rolled back: the figures of every day are the same before and after
 //  11  the loan money check sees a loan and its record disagree
-// Every step that changes a loan ends with the balance, loan and party checks at 0 rows.
+// Every step that changes a loan ends with the balance and loan checks at 0 rows.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, dayOffset, eq, fail, log, ok, REPO, sql1, suite, today, userToken } from './lib.mjs';
-import { assertLoanConsistent, categoryId, concurrently, createAccount, expectError, financeFixture, FUND, grantPermission, setFundAccess, sqlScript } from './finlib.mjs';
-import { borrower, collect, loanAccount, LOAN, loanRow, payout, product, registerLoan, setup, waitingWriteOff } from './loanlib.mjs';
+import { assertLoanConsistent, categoryId, concurrently, expectError, financeFixture, FUND, grantPermission, setFundAccess, sqlScript } from './finlib.mjs';
+import { borrower, collect, loanAccount, LOAN, loanRow, payout, product, registerLoan, setup } from './loanlib.mjs';
 import { newUser } from './rvlib.mjs';
 
 const API = process.env.AMS_API_URL ?? 'http://localhost:5280';
 const L = '/api/finance/loans';
-const E = '/api/finance/entries';
 const PDF = Buffer.from('%PDF-1.4\n% KPROOF write-off\n%%EOF\n', 'utf8');
 const MIGRATIONS = join(REPO, 'src/Modules/Finance/Finance.Infrastructure/Persistence/Migrations');
 const LOAN_CHECK = readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'fin_loan_check.sql'), 'utf8');
-const PARTY_CHECK = readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'fin_party_check.sql'), 'utf8');
 
 const cents = (n) => Math.round(Number(n) * 100) / 100;
 const count = (q) => Number(sql1(`select count(*) from ${q}`));
 const records = (loan) => count(`fin."LoanWriteOffs" where "LoanId" = '${loan}'`);
 const live = (loan) => count(`fin."LoanWriteOffs" w where w."LoanId" = '${loan}'
   and not exists (select 1 from fin."LoanWriteOffReversals" r where r."WriteOffId" = w."Id")`);
-const entryStatus = (id) => Number(sql1(`select "Status" from fin."SimpleEntries" where "Id" = '${id}'`));
 
 /** Every column of the loan, its installments and its allocations, but the time of the last save. */
 const image = (loan) => sql1(`select jsonb_build_object(
@@ -81,7 +75,6 @@ export default async function lwo1(f) {
 
   const checks = (label) => {
     assertLoanConsistent(label);
-    eq(sqlScript(PARTY_CHECK), '', `${label}: fin_party_check.sql`);
   };
   const outstanding = async (asOf = today()) => {
     const p = await api('GET', `/api/finance/reports/position?asOf=${asOf}`, fm);
@@ -90,7 +83,6 @@ export default async function lwo1(f) {
   const summary = () => api('GET', `${L}/fund-summary`, fm);
   const detail = (loan, token = fm) => api('GET', `${L}/${loan}`, token);
   const reversePath = (loan, id) => `${L}/${loan}/write-offs/${id}/reverse`;
-  const remaining = async (loan) => (await detail(loan)).loan.figures.remaining;
   const newBorrower = async (name) => (await borrower(f, acc, { center: ctx.base.center, village: ctx.base.village, name })).id;
   /** A loan of 1,200 in 12 months, paid out on `date`, with `collected` collected the same day. */
   const activeLoan = async (name, { date = today(), collected = 0 } = {}) => {
@@ -174,7 +166,7 @@ export default async function lwo1(f) {
     checks('lwo1 2');
   });
 
-  await s.proof(3, 'Permissions: WriteOff alone, Manage alone and no fund are refused; both write it off. Without an entry permission the reversal stays refused', async () => {
+  await s.proof(3, 'Permissions: WriteOff alone, Manage alone and no fund are refused; both write it off, and take it back', async () => {
     const loan = await activeLoan('صلاحيات');
     await refused(acc, loan, 403); // Manage, no WriteOff
     await refused(officer, loan, 403);
@@ -188,9 +180,11 @@ export default async function lwo1(f) {
     await setFundAccess(admin, loanFund, user.id, true);
     const id = await written(both, loan);
     eq(sql1(`select "WrittenOffBy" from fin."LoanWriteOffs" where "Id" = '${id}'`), user.id, 'who did it');
-    await expectError('POST', reversePath(loan, id), both, { reason: 'KPROOF' }, 403);
+    await expectError('POST', reversePath(loan, id), acc, { reason: 'KPROOF' }, 403);
     await expectError('POST', reversePath(loan, id), officer, { reason: 'KPROOF' }, 403);
     eq(live(loan), 1, 'still written off');
+    await api('POST', reversePath(loan, id), both, { reason: 'KPROOF' }, [204]);
+    eq(live(loan), 0, 'taken back');
     checks('lwo1 3');
   });
 
@@ -239,11 +233,11 @@ ROLLBACK;
     await expectError('POST', reversePath(ctx.loan, ctx.writeOff), fm, { reason: '' }, 400);
     await expectError('POST', reversePath(ctx.spare, ctx.writeOff), fm, { reason: 'KPROOF' }, 404, 'Loan.WriteOffNotFound'); // another loan's
     const forgiven = await outstanding(); // other loans were paid out since proof 1
-    await api('POST', reversePath(ctx.loan, ctx.writeOff), acc, { reason: 'KPROOF سُجّل بالخطأ' }, [204]); // Manage and Entries.Create, as before
+    await api('POST', reversePath(ctx.loan, ctx.writeOff), fm, { reason: 'KPROOF سُجّل بالخطأ' }, [204]);
     eq(image(ctx.loan), ctx.before, 'every column of the loan, its installments and its allocations');
     eq(cents(await outstanding() - forgiven), 950, '«ما نملكه وما علينا» is back');
     const w = (await detail(ctx.loan)).writeOffs[0];
-    eq(`${w.reversal?.date} ${w.reversal?.reason} ${w.reversal?.reversedBy}`, `${today()} KPROOF سُجّل بالخطأ ${fin.users.accountant.id}`, 'the reversal on the loan page');
+    eq(`${w.reversal?.date} ${w.reversal?.reason} ${w.reversal?.reversedBy}`, `${today()} KPROOF سُجّل بالخطأ ${fmId}`, 'the reversal on the loan page');
     ok(w.reversal.reversedByName, 'the name of who took it back');
     await expectError('POST', reversePath(ctx.loan, ctx.writeOff), fm, { reason: 'KPROOF' }, 409, 'Loan.InvalidTransition');
     checks('lwo1 5 reversed');
@@ -263,90 +257,18 @@ ROLLBACK;
     eq(count(`fin."FinancialTransactions" where "ReversesTransactionId" = '${c}'`), 0, 'no reversal saved');
   });
 
-  await s.proof(7, 'A waiting entry from before is posted by the old route, once, with its record - also when an account of the fund was counted after its date', async () => {
-    const day = dayOffset(-35);
-    const loan = await activeLoan('مسودة قديمة', { date: dayOffset(-40) });
-    // The loan's own dates decide: a count of another account of the fund, five days after the entry, closes nothing for it.
-    const R = '/api/finance/reconciliations';
-    const counted = await createAccount(fm, { nameAr: `KPROOF-خزينة جرد LWO ${f.tag}`, fundId: loanFund, opening: 1000, date: dayOffset(-39) });
-    const r = (await api('POST', R, fm, { accountId: counted, kind: 'CashCount', asOfDate: dayOffset(-30), notes: `KPROOF LWO ${f.tag}` })).id;
-    await api('PUT', `${R}/${r}/cash-count`, fm, { lines: [{ denomination: 200, count: 5 }] }, [204]);
-    await api('POST', `${R}/${r}/submit`, fm, { reason: null }, [200, 204]);
-
-    const entry = waitingWriteOff(f, loan, { date: day, createdBy: fmId, reason: 'KPROOF طلب قديم' });
-    await refused(fm, loan, 409, 'Loan.WriteOffDraftWaiting');
-    const owed = { dayBefore: await outstanding(dayOffset(-36)), day: await outstanding(day), now: await outstanding() };
-    await expectError('POST', `${E}/${entry}/submit`, f.tokens.cook, undefined, 403);
-    await setFundAccess(admin, loanFund, fin.users.loansofficer.id, true);
-    await api('POST', `${E}/${entry}/submit`, officer, undefined, [204]); // Loans.Manage posts it, as before
-    eq(entryStatus(entry), 3, 'the entry is posted');
-    eq(loanRow(loan).status, LOAN.WrittenOff, 'the loan is WrittenOff');
-    eq(sql1(`select "Amount" || ' ' || "Date" || ' ' || "Reason" || ' ' || "WrittenOffBy" from fin."LoanWriteOffs" where "SourceEntryId" = '${entry}'`),
-      `1200.00 ${day} KPROOF طلب قديم ${fin.users.loansofficer.id}`, 'its record');
-    eq(cents(owed.dayBefore - await outstanding(dayOffset(-36))), 0, 'the day before it: the same');
-    eq(cents(owed.day - await outstanding(day)), 1200, 'from its own date: down by T');
-    eq(cents(owed.now - await outstanding()), 1200, 'today: down by T');
-    await expectError('POST', `${E}/${entry}/submit`, fm, undefined, 409, 'Entry.InvalidTransition');
-    eq(records(loan), 1, 'one record');
-    eq(sqlScript('BEGIN; SELECT fin.copy_loan_write_offs(); ROLLBACK;'), '0', 'the copy at the next start finds nothing to add');
-
-    // Taken back on the loan, not by a new mirror entry; the old entry does not stay standing.
-    await expectError('POST', `${E}/${entry}/reverse`, fm, { reason: 'KPROOF' }, 409, 'Entry.WriteOffOnLoan');
-    await api('POST', reversePath(loan, (await detail(loan)).writeOffs[0].id), fm, { reason: 'KPROOF' }, [204]);
-    eq(entryStatus(entry), 6, 'the entry is Reversed too');
-    eq(await remaining(loan), 1200, 'the loan owes it again');
-    eq(await outstanding(), owed.now, 'what borrowers owe is back');
-    eq(sqlScript('BEGIN; SELECT fin.copy_loan_write_offs(); ROLLBACK;'), '0', 'and still nothing to copy');
-    checks('lwo1 7');
-  });
-
-  await s.proof(8, 'A waiting reversal entry is posted and gets its record; an entry whose amount or date the loan has moved past is refused (409 Loan.WriteOffStale)', async () => {
-    const loan = await activeLoan('عكس قديم');
-    const before = image(loan);
-    const entry = waitingWriteOff(f, loan, { createdBy: fmId, status: 2 }); // Pending: left from the approvals
-    await api('POST', `${E}/${entry}/submit`, fm, undefined, [204]);
-    const mirror = waitingWriteOff(f, loan, { createdBy: fmId, reason: 'KPROOF عكس قديم', reversalOf: entry });
-    await api('POST', `${E}/${mirror}/submit`, fm, undefined, [204]);
-    eq(`${entryStatus(entry)} ${entryStatus(mirror)}`, '6 3', 'the pair');
-    eq(sql1(`select r."Date" || ' ' || r."Reason" from fin."LoanWriteOffReversals" r join fin."LoanWriteOffs" w on w."Id" = r."WriteOffId" where w."SourceEntryId" = '${entry}'`),
-      `${today()} KPROOF عكس قديم`, 'the reversal record');
-    eq(image(loan), before, 'the loan is what it was');
-
-    const stale = waitingWriteOff(f, loan, { createdBy: fmId });
-    await collect(acc, fm, loan, ctx.account, 100);
-    await expectError('POST', `${E}/${stale}/submit`, fm, undefined, 409, 'Loan.WriteOffStale');
-    await api('POST', `${E}/${stale}/cancel`, fm, undefined, [204]);
-    const early = waitingWriteOff(f, loan, { createdBy: fmId, date: dayOffset(-1) }); // T fits, but the collection is of today
-    await expectError('POST', `${E}/${early}/submit`, fm, undefined, 409, 'Loan.WriteOffStale');
-    await api('POST', `${E}/${early}/cancel`, fm, undefined, [204]);
-    eq(live(loan), 0, 'not written off');
-    checks('lwo1 8');
-  });
-
-  await s.proof(9, 'A waiting entry is cancelled: no record, the loan is untouched, and it can be written off on the loan; until then it locks an opening loan', async () => {
-    const loan = await activeLoan('إلغاء قديم');
-    const before = image(loan);
-    const entry = waitingWriteOff(f, loan, { createdBy: fmId });
-    await api('POST', `${E}/${entry}/cancel`, fm, undefined, [204]);
-    eq(entryStatus(entry), 5, 'Cancelled');
-    eq(records(loan), 0, 'no record');
-    eq(image(loan), before, 'the loan is untouched');
-    await written(fm, loan);
-
+  await s.proof(7, 'An opening loan written off leaves the position, and the write-off taken back lets it be cancelled', async () => {
     const opening = (await api('POST', `${L}/opening`, fm, {
       borrowerId: await newBorrower('قائم'), newBorrower: null, productId: ctx.product, projectId: ctx.base.project, registrationDate: dayOffset(-40),
       executionDateOverride: dayOffset(-40), guarantor: null, notes: 'KPROOF', collectedToDate: 300, asOfDate: today(),
     }, [201])).id;
     await api('POST', `${L}/${opening}/activate`, fm, undefined, [204]);
-    const waiting = waitingWriteOff(f, opening, { createdBy: fmId });
-    await expectError('POST', `${L}/${opening}/cancel`, fm, { reason: 'KPROOF' }, 409, 'Loan.OpeningLocked');
-    await api('POST', `${E}/${waiting}/cancel`, fm, undefined, [204]);
     const owed = await outstanding();
     const id = await written(fm, opening);
-    eq(cents(owed - await outstanding()), 900, 'an opening loan: what remains leaves the position');
+    eq(cents(owed - await outstanding()), 900, 'what remains leaves the position');
     await api('POST', reversePath(opening, id), fm, { reason: 'KPROOF' }, [204]);
     await api('POST', `${L}/${opening}/cancel`, fm, { reason: 'KPROOF أدخل خطأ' }, [204]);
-    checks('lwo1 9');
+    checks('lwo1 7');
   });
 
   await s.proof(10, 'The migration\'s own copy on old entries (rolled back): two rounds, the file, who and when; every day\'s figure is the same; a second run adds nothing', async () => {

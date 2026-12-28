@@ -53,7 +53,7 @@ internal sealed class GetNeedFundCheckHandler(BeneficiariesDbContext db, ICurren
 
 /// <summary>A sponsorship's cash order, before it is executed and while its expense waits in Finance. The total is shown to whoever
 /// reads the order, as everywhere in the engine. (Whether the sponsors' pockets cover it is <c>execute-check</c>'s question.)</summary>
-internal sealed class GetSpnOrderFundCheckHandler(BeneficiariesDbContext db, IPartyBalanceReader partyBalances, IFundCheckReader funds)
+internal sealed class GetSpnOrderFundCheckHandler(BeneficiariesDbContext db, ISponsorshipMoneyReader sponsorshipMoney, IFundCheckReader funds)
     : IQueryHandler<GetSpnOrderFundCheckQuery, RecordFundCheck?>
 {
     public async Task<Result<RecordFundCheck?>> HandleAsync(GetSpnOrderFundCheckQuery query, CancellationToken ct = default)
@@ -71,7 +71,7 @@ internal sealed class GetSpnOrderFundCheckHandler(BeneficiariesDbContext db, IPa
 
     private async Task<bool> WaitsAsync(DisbursementOrder order, CancellationToken ct) =>
         order.IsSpent
-            ? (await partyBalances.GetDocumentStatesAsync([order.Id], ct)).GetValueOrDefault(order.Id)
+            ? (await sponsorshipMoney.GetDocumentStatesAsync([order.Id], ct)).GetValueOrDefault(order.Id)
                 is SponsorshipDocumentState.None or SponsorshipDocumentState.Waiting // None: the outbox hasn't delivered it yet
             : order.Status is OrderStatus.Prepared or OrderStatus.Approved;
 }

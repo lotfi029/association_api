@@ -51,11 +51,6 @@ public sealed record ProductionLineSummary(
 {
     /// <summary>The line's own name, else its meal's name - what every screen shows before the number.</summary>
     public string? DisplayNameAr => NameAr ?? MealNameAr;
-
-    /// <summary>The fund that serves the kitchen, on the read of one line only. A browser tab opened before the lines stopped having a
-    /// fund offers no other cost without it; it goes with <c>/api/kitchen/lookups/funds</c> in the next clean-up.</summary>
-    public Guid? FundId { get; init; }
-    public string? FundNameAr { get; init; }
 }
 
 public sealed record LineIngredientItem(

@@ -1,5 +1,5 @@
-// OP-120 («أكمل ما بدأته», the API part): the caller's own drafts of nine kinds.
-//   createdByMe=true on nine lists keeps the rows the caller created - the person comes from the token, never the request;
+// OP-120 («أكمل ما بدأته», the API part): the caller's own drafts of eight kinds.
+//   createdByMe=true on eight lists keeps the rows the caller created - the person comes from the token, never the request;
 //   absent (or false) is the list as it was. The rows of five more kinds name their creator, three more carry createdAtUtc, and
 //   a production line names the employee of its first status-history row.
 // Proofs:
@@ -11,7 +11,7 @@
 //   5  the creator and the creation time on the rows equal what is stored
 //   6  a production line: the creator is its first history row's employee; a line whose first row names nobody has none
 //   7  purchase orders: the same for a caller without the kitchen's union
-//   8  the CSV exports of entries and loans follow the filter
+//   8  the CSV export of loans follows the filter
 //   9  fund scope stays: a caller whose fund access is gone no longer finds the drafts they made there
 //   10 health stays hidden: a lending with a health purpose reads «غرض محجوب» to its own creator without Members.Health
 //   11 the status counts of the production lines (/facets) follow the filter as the list does
@@ -25,7 +25,6 @@ import { newUser } from './rvlib.mjs';
 const HIDDEN = 'غرض محجوب (بيانات صحية)';
 const DOCS = '/api/inventory/documents';
 const TXNS = '/api/finance/transactions';
-const ENTRIES = '/api/finance/entries';
 const LINES = '/api/kitchen/production-lines';
 const POS = '/api/inventory/purchase-orders';
 const LOANS = '/api/finance/loans';
@@ -62,11 +61,6 @@ export default async function op120(f) {
       date: today(), amount: 10, accountId: ctx.account, fundId: fundOf(ctx.account), categoryId: categoryId('DONATIONS'), paymentMethod: null, sourceSupplierId: null,
       sourceText: 'KPROOF', reference: null, notes: note,
     }, [201])),
-    entry: async (token) => idOf(await api('POST', ENTRIES, token, {
-      template: 'Bill', date: today(), amount: 70, fundId: ctx.fund, fromPlace: null, toPlace: null, fromCategoryId: null,
-      toCategoryId: categoryId('GENERAL-EXP'), partySupplierId: null, partyText: note, relatedTransactionId: null, sourceEntryId: null,
-      description: note, reason: null, reference: null,
-    }, [201])),
     line: async (token) => idOf(await api('POST', LINES, token, {
       mealId: ctx.meal, servings: 5, plannedDate: dayOffset(1), recipeVersionId: null, sponsorSupplierId: null, fundId: null, warehouseId: null,
       nameAr: null, notes: note,
@@ -97,8 +91,6 @@ export default async function op120(f) {
       page: ['page', 'pageSize', 0], by: 'createdByEmployeeId', time: true, table: 'inv."StockDocuments"', column: 'CreatedByEmployeeId' },
     transaction: { path: TXNS, draft: { status: 'Draft' }, other: { status: 'Approved' }, run: () => ({ accountId: ctx.account }),
       page: ['page', 'size', 1], by: 'createdBy', time: true, table: 'fin."FinancialTransactions"', column: 'CreatedBy' },
-    entry: { path: ENTRIES, draft: { status: 'Draft' }, other: { status: 'Approved' }, run: () => ({ fundId: ctx.fund }),
-      page: ['page', 'pageSize', 0], by: 'createdBy', time: false, table: 'fin."SimpleEntries"', column: 'CreatedBy' },
     line: { path: LINES, draft: { status: 'Draft' }, other: { status: 'Produced' }, run: () => ({ mealId: ctx.meal }),
       page: ['page', 'pageSize', 0], by: 'createdByEmployeeId', time: false },
     order: { path: POS, draft: { status: 'Draft' }, other: { status: 'Received' }, run: () => ({ warehouseId: f.ids.main }),
@@ -228,17 +220,15 @@ export default async function op120(f) {
     eq(total, rows.length, 'the total');
   });
 
-  await s.proof(8, 'the CSV of entries and loans follows the filter', async () => {
-    for (const kind of ['entry', 'loan']) {
-      const k = KINDS[kind];
-      const numbers = new Map((await read(k.path, k.run(), ctx.a.token)).rows.map((r) => [r.id, r.number]));
-      const url = `${k.path}?format=csv&createdByMe=true`;
-      const res = await fetch(API_URL + url, { headers: { authorization: `Bearer ${ctx.a.token}` } });
-      eq(res.status, 200, `${url} status`);
-      const text = await res.text();
-      ok(ctx.made[kind].a.every((id) => text.includes(numbers.get(id))), `${kind}: my numbers`);
-      ok(!text.includes(numbers.get(ctx.made[kind].b[0])), `${kind}: not the other person's`);
-    }
+  await s.proof(8, 'the CSV of loans follows the filter', async () => {
+    const k = KINDS.loan;
+    const numbers = new Map((await read(k.path, k.run(), ctx.a.token)).rows.map((r) => [r.id, r.number]));
+    const url = `${k.path}?format=csv&createdByMe=true`;
+    const res = await fetch(API_URL + url, { headers: { authorization: `Bearer ${ctx.a.token}` } });
+    eq(res.status, 200, `${url} status`);
+    const text = await res.text();
+    ok(ctx.made.loan.a.every((id) => text.includes(numbers.get(id))), 'my numbers');
+    ok(!text.includes(numbers.get(ctx.made.loan.b[0])), 'not the other person\'s');
   });
 
   await s.proof(9, 'fund scope stays: without access to the fund, the drafts made there are gone from createdByMe=true too', async () => {
@@ -248,7 +238,7 @@ export default async function op120(f) {
     const funds = [ctx.fund, FUND.loan()];
     for (const fund of funds) await setFundAccess(admin, fund, c.id, true);
     // A count holds the money of every fund, so a person of some funds makes none (association_docs#216).
-    const kinds = ['transaction', 'entry', 'loan'];
+    const kinds = ['transaction', 'loan'];
     const own = {};
     for (const kind of kinds) own[kind] = await make[kind](c.token);
     for (const kind of kinds) sameIds((await mine(KINDS[kind], {}, c)).rows, [own[kind]], `${kind}: with access`);

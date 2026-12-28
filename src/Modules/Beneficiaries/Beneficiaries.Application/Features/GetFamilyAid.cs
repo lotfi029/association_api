@@ -41,7 +41,7 @@ internal sealed class GetFamilyAidValidator : AbstractValidator<GetFamilyAidQuer
 /// </summary>
 internal sealed class GetFamilyAidHandler(
     BeneficiariesDbContext db, ICurrentUser currentUser, IProductDirectory products, INeedSupplyReader supply, INeedExpenseReader expenses,
-    IFamilyIssueReader issues, ILendingDirectory lendings, IPartyBalanceReader partyBalances)
+    IFamilyIssueReader issues, ILendingDirectory lendings, ISponsorshipMoneyReader sponsorshipMoney)
     : IQueryHandler<GetFamilyAidQuery, IReadOnlyList<FamilyAidItem>>
 {
     public async Task<Result<IReadOnlyList<FamilyAidItem>>> HandleAsync(GetFamilyAidQuery query, CancellationToken ct = default)
@@ -136,7 +136,7 @@ internal sealed class GetFamilyAidHandler(
                 n.TitleAr,
             }).ToListAsync(ct);
         IReadOnlyDictionary<Guid, SponsorshipDocumentState> states = await SpnFinanceStates.ReadAsync(
-            partyBalances, lines.Where(l => l.Kind == OrderKind.Cash).Select(l => l.OrderId), ct);
+            sponsorshipMoney, lines.Where(l => l.Kind == OrderKind.Cash).Select(l => l.OrderId), ct);
         lines.RemoveAll(l => l.Kind == OrderKind.Cash && !SpnFinanceStates.IsPaid(states, l.OrderId));
         HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(db, currentUser, lines.Select(l => l.NeedId), ct);
         return [.. lines.Select(l => new Payment(
