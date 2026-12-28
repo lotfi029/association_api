@@ -24,6 +24,36 @@ internal static class PermissionEvaluator
         IPermissionRegistry registry,
         string stamp)
     {
+        HashSet<string> granted = EffectiveOf(roleGrants, liveOverrides, registry);
+
+        DateTimeOffset validUntil = liveOverrides
+            .Where(o => o.ExpiresAt.HasValue)
+            .Select(o => o.ExpiresAt!.Value)
+            .DefaultIfEmpty(DateTimeOffset.MaxValue)
+            .Min();
+
+        return PermissionSet.Create(userId, granted, stamp, validUntil);
+    }
+
+    /// <summary>association_docs#179: what one role changes for one person - what giving it adds, which is also what removing
+    /// it takes away: the permissions they can use with it and not without it. <paramref name="otherGrants"/> are those of
+    /// their other roles; <paramref name="liveOverrides"/> as in <see cref="Evaluate"/>.</summary>
+    public static IReadOnlySet<string> EffectOfRole(
+        IReadOnlyCollection<string> otherGrants,
+        IReadOnlyCollection<string> roleGrants,
+        IReadOnlyCollection<(string Permission, bool IsGranted, DateTimeOffset? ExpiresAt)> liveOverrides,
+        IPermissionRegistry registry)
+    {
+        HashSet<string> effect = EffectiveOf([.. otherGrants, .. roleGrants], liveOverrides, registry);
+        effect.ExceptWith(EffectiveOf(otherGrants, liveOverrides, registry));
+        return effect;
+    }
+
+    private static HashSet<string> EffectiveOf(
+        IReadOnlyCollection<string> roleGrants,
+        IReadOnlyCollection<(string Permission, bool IsGranted, DateTimeOffset? ExpiresAt)> liveOverrides,
+        IPermissionRegistry registry)
+    {
         var denied = new HashSet<string>(
             liveOverrides.Where(o => !o.IsGranted).Select(o => o.Permission), StringComparer.Ordinal);
 
@@ -43,14 +73,7 @@ internal static class PermissionEvaluator
         // Deny always wins, including against an implication just restored by ExpandImplications
         // (FR-ROL-006).
         granted.ExceptWith(denied);
-
-        DateTimeOffset validUntil = liveOverrides
-            .Where(o => o.ExpiresAt.HasValue)
-            .Select(o => o.ExpiresAt!.Value)
-            .DefaultIfEmpty(DateTimeOffset.MaxValue)
-            .Min();
-
-        return PermissionSet.Create(userId, granted, stamp, validUntil);
+        return granted;
     }
 
     /// <summary>RV1 (HR-M2): true when denying <paramref name="denies"/> removes <paramref

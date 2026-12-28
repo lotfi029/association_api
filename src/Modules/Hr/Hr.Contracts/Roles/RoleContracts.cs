@@ -4,7 +4,10 @@ namespace Hr.Contracts.Roles;
 
 /// <summary>RR: <paramref name="IsDefault"/> - one of the 15 default roles. <paramref name="Area"/> (a <see cref="RoleAreas"/>
 /// value) and <paramref name="MatchesDefault"/> (it still holds exactly its default permissions) are null for any other role.
-/// <paramref name="PermissionCount"/> counts what the role can do: its permissions and those they imply.</summary>
+/// <paramref name="PermissionCount"/> counts what the role can do: its permissions and those they imply.
+/// <paramref name="MayGive"/>: the reader may give this role to a person and take it from one - the answer of the guard those
+/// two routes run on the role. Whether that person may be given one is <c>EmployeeDetail.MayManage</c> and
+/// <c>CanHoldRoles</c>, and nobody changes their own roles.</summary>
 public sealed record RoleSummary(
     Guid Id,
     string Name,
@@ -15,7 +18,8 @@ public sealed record RoleSummary(
     bool IsDefault,
     bool? MatchesDefault,
     int MemberCount,
-    int PermissionCount);
+    int PermissionCount,
+    bool MayGive);
 
 /// <summary><paramref name="Permissions"/> is what the role was given; <paramref name="EffectivePermissions"/> adds the ones
 /// those imply.</summary>
@@ -54,6 +58,16 @@ public sealed record GetRoleMembersQuery(Guid RoleId) : IQuery<IReadOnlyList<Rol
 /// <c>HR.Employees.AssignRoles</c>, not <c>Identity.Roles.View</c>, matching the source: this is
 /// part of the employee-detail role-assignment surface, not the roles-administration screen.</summary>
 public sealed record GetEmployeeRolesQuery(Guid EmployeeId) : IQuery<IReadOnlyList<RoleSummary>>;
+
+/// <summary>What a role changes for one person, by what they can really do now: implied permissions, their other roles and
+/// their exceptions counted. <paramref name="IsHeld"/>: <paramref name="Permissions"/> is what removing the role takes away;
+/// otherwise it is what giving the role adds. Empty: nothing changes.</summary>
+public sealed record RoleEffect(bool IsHeld, IReadOnlyList<RoleEffectPermission> Permissions);
+
+public sealed record RoleEffectPermission(string Permission, string Module, string LabelAr);
+
+/// <summary>Gated on <c>HR.Employees.AssignRoles</c>, like <see cref="GetEmployeeRolesQuery"/>.</summary>
+public sealed record GetRoleEffectQuery(Guid EmployeeId, Guid RoleId) : IQuery<RoleEffect>;
 
 /// <summary>FR-ROL-002: a created role always starts with an empty permission set - permissions
 /// are attached afterward via <see cref="SetRolePermissionsCommand"/>. Matches the source

@@ -27,6 +27,18 @@ internal static class PrivilegeGuard
     public static async Task<Result> EnsureRoleWithinActorAsync(
         HrDbContext db, ICurrentUser currentUser, AppRole role, CancellationToken ct)
     {
+        List<string> rolePermissions = await db.RoleClaims
+            .Where(rc => rc.RoleId == role.Id && rc.ClaimType == PermissionClaim.Type)
+            .Select(rc => rc.ClaimValue!)
+            .ToListAsync(ct);
+
+        return EnsureRoleWithinActor(currentUser, role, rolePermissions);
+    }
+
+    /// <summary>The same rule for a caller that already read the role's own permissions
+    /// (<paramref name="rolePermissions"/>): the roles list answers it for every role.</summary>
+    public static Result EnsureRoleWithinActor(ICurrentUser currentUser, AppRole role, IEnumerable<string> rolePermissions)
+    {
         if (currentUser.HasPermission(IdentityPermissions.Roles.AssignPermissions))
         {
             return Result.Success();
@@ -37,12 +49,7 @@ internal static class PrivilegeGuard
             return Result.Failure(RoleErrors.CannotGrantBeyondOwnPermissions);
         }
 
-        List<string> rolePermissions = await db.RoleClaims
-            .Where(rc => rc.RoleId == role.Id && rc.ClaimType == PermissionClaim.Type)
-            .Select(rc => rc.ClaimValue!)
-            .ToListAsync(ct);
-
-        return rolePermissions.TrueForAll(currentUser.HasPermission)
+        return rolePermissions.All(currentUser.HasPermission)
             ? Result.Success()
             : Result.Failure(RoleErrors.CannotGrantBeyondOwnPermissions);
     }

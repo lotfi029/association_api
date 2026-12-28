@@ -12,7 +12,7 @@ using SharedKernel;
 namespace Hr.Infrastructure.Endpoints;
 
 /// <summary>
-/// H4 - 10 operations (11 with RR's restore-defaults), not the plan's placeholder count of 8 (see PROGRESS.md's H4 entry for the
+/// H4 - 10 operations (12 with RR's restore-defaults and association_docs#179's role effect), not the plan's placeholder count of 8 (see PROGRESS.md's H4 entry for the
 /// correction, same pattern as H1's 41-not-34 permission count). <c>/api/roles/*</c> is the
 /// roles-administration surface (Identity.Roles.*); <c>/api/employees/{employeeId}/roles</c> is
 /// the employee-detail role-assignment surface (HR.Employees.AssignRoles) - matching Association's
@@ -87,6 +87,14 @@ internal sealed class RoleEndpoints : IEndpoint
             Guid employeeId, IQueryHandler<GetEmployeeRolesQuery, IReadOnlyList<RoleSummary>> handler, CancellationToken ct) =>
         {
             Result<IReadOnlyList<RoleSummary>> result = await handler.HandleAsync(new GetEmployeeRolesQuery(employeeId), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(HrPermissions.Employees.AssignRoles);
+
+        // What giving the role would add to the person, or removing it take away.
+        employeeRoles.MapGet("/{roleId:guid}/effect", async (
+            Guid employeeId, Guid roleId, IQueryHandler<GetRoleEffectQuery, RoleEffect> handler, CancellationToken ct) =>
+        {
+            Result<RoleEffect> result = await handler.HandleAsync(new GetRoleEffectQuery(employeeId, roleId), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(HrPermissions.Employees.AssignRoles);
 

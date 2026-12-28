@@ -1,17 +1,22 @@
 using System.Globalization;
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
+using Hr.Contracts;
 using Hr.Contracts.Permissions;
 using Hr.Domain;
+using Hr.Domain.Identity;
 using Hr.Infrastructure;
+using Hr.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Hr.Application.Features.Permissions;
 
-/// <summary>HR.Employees.AssignPermissions. System-wide, not scoped to a manager's own
-/// department - matches the source; there is no per-manager notion of "overrides expiring soon"
-/// anywhere in the plan.</summary>
-internal sealed class GetExpiringOverridesHandler(HrDbContext db, TimeProvider timeProvider)
+/// <summary>HR.Employees.AssignPermissions. Scoped via <c>ApplyScope</c>, by the same permission as the permission map: a row
+/// carries the person's name and the reason (association_docs#180), so a department manager gets only the people of the
+/// departments they manage. A caller with no scope limit gets everyone.</summary>
+internal sealed class GetExpiringOverridesHandler(
+    HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
     : IQueryHandler<GetExpiringOverridesQuery, IReadOnlyList<ExpiringOverride>>
 {
     private const int DefaultExpiringSoonDays = 7;
@@ -32,10 +37,14 @@ internal sealed class GetExpiringOverridesHandler(HrDbContext db, TimeProvider t
         DateTimeOffset now = timeProvider.GetUtcNow();
         DateTimeOffset horizon = now.AddDays(days);
 
+        IQueryable<Employee> visible = db.Users.ApplyScope(currentUser, employeeContext, HrPermissions.Employees.View);
+
         List<ExpiringOverride> expiring = await db.UserPermissionOverrides
             .Where(o => o.ExpiresAt != null && o.ExpiresAt > now && o.ExpiresAt <= horizon)
-            .OrderBy(o => o.ExpiresAt)
-            .Select(o => new ExpiringOverride(o.UserId, o.Permission, o.IsGranted, o.ExpiresAt!.Value))
+            .Where(o => visible.Any(e => e.Id == o.UserId))
+            .OrderBy(o => o.ExpiresAt).ThenBy(o => o.Id) // exceptions made together end together
+            .Select(o => new ExpiringOverride(
+                o.UserId, o.Permission, o.IsGranted, o.ExpiresAt!.Value, o.User.FirstNameAr + " " + o.User.LastNameAr, o.Reason))
             .ToListAsync(ct);
 
         return Result.Success<IReadOnlyList<ExpiringOverride>>(expiring);
