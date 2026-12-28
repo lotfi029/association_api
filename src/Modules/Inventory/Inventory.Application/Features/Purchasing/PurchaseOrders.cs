@@ -4,6 +4,7 @@ using BuildingBlocks.Outbox;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Persistence;
 using BuildingBlocks.Validation;
+using Finance.Contracts.Funds;
 using FluentValidation;
 using Inventory.Application.Features.Products;
 using Inventory.Contracts;
@@ -117,12 +118,10 @@ internal sealed class GetPurchaseOrdersHandler(
                 p.SupplierId,
                 p.Source,
                 p.Status,
-                p.FundId,
                 p.CreatedAtUtc,
                 p.CreatedByEmployeeId,
                 WarehouseNameAr = db.Warehouses.Where(w => w.Id == p.WarehouseId).Select(w => w.NameAr).FirstOrDefault(),
                 ToKitchen = kitchenIds.Contains(p.WarehouseId) || db.Warehouses.Any(w => w.Id == p.WarehouseId && w.IsKitchenStore),
-                WarehouseFundId = db.Warehouses.Where(w => w.Id == p.WarehouseId).Select(w => w.FundId).FirstOrDefault(),
                 LineCount = db.PurchaseOrderLines.Count(l => l.PurchaseOrderId == p.Id),
                 Ordered = db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == p.Id).Sum(l => (decimal?)l.Quantity) ?? 0,
                 Received = db.PurchaseOrderLines.Where(l => l.PurchaseOrderId == p.Id).Sum(l => (decimal?)l.ReceivedQuantity) ?? 0,
@@ -133,7 +132,7 @@ internal sealed class GetPurchaseOrdersHandler(
         List<PurchaseOrderSummary> items =
         [
             .. rows.Select(r => new PurchaseOrderSummary(
-                r.Id, r.Number, r.WarehouseId, r.WarehouseNameAr, r.FundId ?? r.WarehouseFundId, r.SupplierId,
+                r.Id, r.Number, r.WarehouseId, r.WarehouseNameAr, r.SupplierId,
                 r.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, r.Source.ToString(), r.Status.ToString(),
                 r.LineCount, r.Ordered, r.Received, r.CreatedAtUtc, r.ToKitchen, r.CreatedByEmployeeId)),
         ];
@@ -144,7 +143,7 @@ internal sealed class GetPurchaseOrdersHandler(
 
 internal sealed class GetPurchaseOrderHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers, ICurrentUser currentUser, IKitchenWarehouseReader kitchenWarehouses,
-    Beneficiaries.Contracts.Needs.INeedDirectory needs)
+    Beneficiaries.Contracts.Needs.INeedDirectory needs, IPurchaseOrderDirectory directory, IFundDirectory funds)
     : IQueryHandler<GetPurchaseOrderQuery, PurchaseOrderDetail>
 {
     public async Task<Result<PurchaseOrderDetail>> HandleAsync(GetPurchaseOrderQuery query, CancellationToken ct = default)
@@ -164,7 +163,7 @@ internal sealed class GetPurchaseOrderHandler(
             return Result.Failure<PurchaseOrderDetail>(PurchaseOrderErrors.NotFound);
         }
 
-        var warehouse = await db.Warehouses.Where(w => w.Id == order.WarehouseId).Select(w => new { w.NameAr, w.IsKitchenStore, w.FundId }).FirstAsync(ct);
+        var warehouse = await db.Warehouses.Where(w => w.Id == order.WarehouseId).Select(w => new { w.NameAr, w.IsKitchenStore }).FirstAsync(ct);
         List<PurchaseOrderLineDetail> lines = await db.PurchaseOrderLines
             .Where(l => l.PurchaseOrderId == order.Id)
             .OrderBy(l => l.CreatedAtUtc).ThenBy(l => l.Id)
@@ -174,8 +173,9 @@ internal sealed class GetPurchaseOrderHandler(
             .ToListAsync(ct);
         Dictionary<Guid, string> supplierNames = await PurchaseOrderReads.SupplierNamesAsync(suppliers, [order.SupplierId], ct);
 
+        FundRef? fund = await funds.GetForPurchasesAsync(await directory.IsForKitchenAsync(order.Id, order.WarehouseId, ct), ct);
         return Result.Success(new PurchaseOrderDetail(
-            order.Id, order.Number, order.WarehouseId, warehouse.NameAr, order.FundId ?? warehouse.FundId, order.SupplierId,
+            order.Id, order.Number, order.WarehouseId, warehouse.NameAr, fund?.Id, order.SupplierId,
             order.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, order.Source.ToString(), order.Status.ToString(),
             order.Notes, order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines, toKitchenWarehouse || warehouse.IsKitchenStore, order.KitchenLineId,
             order.KitchenLineId is null ? null : order.ExternalRefNumber, order.RequestedDeliveryDate, order.SentByEmployeeId,
@@ -236,8 +236,6 @@ internal sealed class CreatePurchaseOrderHandler(
         }
 
         PurchaseOrder order = orderResult.Value!;
-        // D8: the order pays from its destination's fund.
-        order.SetFund(await db.Warehouses.Where(w => w.Id == command.WarehouseId).Select(w => w.FundId).FirstOrDefaultAsync(ct));
         db.PurchaseOrders.Add(order);
         await db.SaveChangesAsync(ct);
         return Result.Success(order.Id);
@@ -307,12 +305,6 @@ internal sealed class UpdatePurchaseOrderHeaderHandler(
         if (command.SupplierId is { } supplierId && await PurchaseOrderReads.SupplierProblemAsync(suppliers, supplierId, ct) is { } supplierProblem)
         {
             return Result.Failure(supplierProblem);
-        }
-
-        if (command.WarehouseId != order.WarehouseId)
-        {
-            // D8: a warehouse change takes the new destination's fund.
-            order.SetFund(await db.Warehouses.Where(w => w.Id == command.WarehouseId).Select(w => w.FundId).FirstOrDefaultAsync(ct));
         }
 
         order.UpdateHeader(command.WarehouseId, command.SupplierId, command.Notes);

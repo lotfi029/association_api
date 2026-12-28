@@ -29,9 +29,9 @@ internal sealed class ProductionEndpoints : IEndpoint
 
         // D3: production lines - the production document.
         k.MapGet("/production-lines", async (IQueryHandler<GetProductionLinesQuery, IReadOnlyList<ProductionLineSummary>> handler, HttpContext http, CancellationToken ct,
-            Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, string? status = null, DateOnly? from = null,
+            Guid? warehouseId = null, Guid? mealId = null, string? status = null, DateOnly? from = null,
             DateOnly? to = null, int? page = null, int? pageSize = null, string? search = null, bool? createdByMe = null) =>
-            (await handler.HandleAsync(new GetProductionLinesQuery(fundId, warehouseId, mealId, status, from, to, page, pageSize, search, createdByMe), ct))
+            (await handler.HandleAsync(new GetProductionLinesQuery(warehouseId, mealId, status, from, to, page, pageSize, search, createdByMe), ct))
                 .Match(l => ListResults.Ok(l, http), e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
         k.MapPost("/production-lines", async (CreateProductionLineCommand command, ICommandHandler<CreateProductionLineCommand, Guid> handler, CancellationToken ct) =>
@@ -44,9 +44,9 @@ internal sealed class ProductionEndpoints : IEndpoint
             (await handler.HandleAsync(new GetLineLeftoversQuery(), ct)).Match(Results.Ok, e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
         k.MapGet("/production-lines/facets", async (IQueryHandler<GetProductionLineFacetsQuery, ProductionLineFacets> handler, CancellationToken ct,
-            Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, string? status = null, DateOnly? from = null,
+            Guid? warehouseId = null, Guid? mealId = null, string? status = null, DateOnly? from = null,
             DateOnly? to = null, string? search = null, bool? createdByMe = null) =>
-            (await handler.HandleAsync(new GetProductionLineFacetsQuery(new GetProductionLinesQuery(fundId, warehouseId, mealId, status, from, to, null, null, search, createdByMe)), ct))
+            (await handler.HandleAsync(new GetProductionLineFacetsQuery(new GetProductionLinesQuery(warehouseId, mealId, status, from, to, null, null, search, createdByMe)), ct))
                 .Match(Results.Ok, e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
         k.MapGet("/board", async (IQueryHandler<GetKitchenBoardQuery, KitchenBoard> handler, CancellationToken ct, DateOnly? date = null, string? search = null) =>
@@ -60,7 +60,7 @@ internal sealed class ProductionEndpoints : IEndpoint
             (await handler.HandleAsync(new GetProductionLineQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
         k.MapPut("/production-lines/{id:guid}", async (Guid id, UpdateProductionLineRequest r, ICommandHandler<UpdateProductionLineCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new UpdateProductionLineCommand(id, r.Servings, r.PlannedDate, r.RecipeVersionId, r.FundId, r.WarehouseId, r.SetSources, r.Notes, r.SetNotes), ct))
+            (await handler.HandleAsync(new UpdateProductionLineCommand(id, r.Servings, r.PlannedDate, r.RecipeVersionId, r.WarehouseId, r.SetSources, r.Notes, r.SetNotes), ct))
                 .Match(Results.NoContent, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Create);
         k.MapPut("/production-lines/{id:guid}/name", async (Guid id, RenameProductionLineRequest r, ICommandHandler<RenameProductionLineCommand> handler, CancellationToken ct) =>
@@ -87,16 +87,16 @@ internal sealed class ProductionEndpoints : IEndpoint
         // D8: a purchase order for what approved lines still lack - to a warehouse or to the kitchen.
         k.MapPost("/production-lines/purchase-order", async (CreateLinePurchaseOrderRequest r, HttpRequest http,
             ICommandHandler<CreateLinePurchaseOrderCommand, RequestPurchaseResult> handler, CancellationToken ct) =>
-            (await RequestKeyHeader.SendAsync(http, key => handler.HandleAsync(new CreateLinePurchaseOrderCommand(r.LineIds ?? [], r.DestinationWarehouseId, r.FundId,
+            (await RequestKeyHeader.SendAsync(http, key => handler.HandleAsync(new CreateLinePurchaseOrderCommand(r.LineIds ?? [], r.DestinationWarehouseId,
                 r.SupplierId, r.PurchaseOrderId, r.RequestedDeliveryDate, r.Items, r.Notes, r.SendForApproval, key), ct))).Match(Results.Ok, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.MaterialRequests.Submit);
         k.MapPost("/production-lines/{id:guid}/purchase-order", async (Guid id, CreateLinePurchaseOrderRequest r, HttpRequest http,
             ICommandHandler<CreateLinePurchaseOrderCommand, RequestPurchaseResult> handler, CancellationToken ct) =>
-            (await RequestKeyHeader.SendAsync(http, key => handler.HandleAsync(new CreateLinePurchaseOrderCommand([id], r.DestinationWarehouseId, r.FundId,
+            (await RequestKeyHeader.SendAsync(http, key => handler.HandleAsync(new CreateLinePurchaseOrderCommand([id], r.DestinationWarehouseId,
                 r.SupplierId, r.PurchaseOrderId, r.RequestedDeliveryDate, r.Items, r.Notes, r.SendForApproval, key), ct))).Match(Results.Ok, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.MaterialRequests.Submit);
 
-        // KOC: the other costs of one production line (labour, gas, ...), paid from the line's fund.
+        // KOC: the other costs of one production line (labour, gas, ...), paid from the fund that serves the kitchen.
         k.MapGet("/production-lines/{id:guid}/other-costs", async (Guid id, IQueryHandler<GetLineOtherCostsQuery, IReadOnlyList<LineOtherCost>> handler,
             CancellationToken ct) =>
             (await handler.HandleAsync(new GetLineOtherCostsQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
@@ -119,12 +119,12 @@ internal sealed class ProductionEndpoints : IEndpoint
             (await handler.HandleAsync(new GetOtherCostNamesQuery(search), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.View);
 
-        // D4: the production settings - the default fund and warehouse a new line starts with.
+        // D4: the production settings - the default warehouse a new line starts with.
         k.MapGet("/settings", async (IQueryHandler<GetProductionSettingsQuery, ProductionSettings> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetProductionSettingsQuery(), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(KitchenPermissions.Settings.View);
         k.MapPut("/settings", async (UpdateProductionSettingsRequest r, ICommandHandler<UpdateProductionSettingsCommand, ProductionSettings> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new UpdateProductionSettingsCommand(r.DefaultFundId, r.DefaultWarehouseId), ct)).Match(Results.Ok, p => p.ToProblem()))
+            (await handler.HandleAsync(new UpdateProductionSettingsCommand(r.DefaultWarehouseId), ct)).Match(Results.Ok, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Settings.Update);
 
         // KL-A6 «مخازن المطبخ»: the warehouses a production line may use.

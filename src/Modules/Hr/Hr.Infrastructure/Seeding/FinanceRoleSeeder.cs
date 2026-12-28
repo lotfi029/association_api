@@ -37,33 +37,26 @@ internal static class FinanceRoleSeeder
         await SeedV4Async(db, roleManager, registry, timeProvider, ct);
         await SeedV5Async(db, roleManager, registry, timeProvider, ct);
         await SeedV6Async(db, timeProvider, ct);
-        await SeedV7Async(db, roleManager, registry, timeProvider, ct);
+        await SeedV7Async(db, timeProvider, ct);
         await SeedV8Async(db, roleManager, registry, timeProvider, ct);
     }
 
     /// <summary>
-    /// PTY (sponsor and family accounts), marker <c>Seed.FinanceRolesV7</c>, once: FinanceManager gets
-    /// <c>Finance.PartyAccounts.Move</c> and <c>Beneficiaries.SponsorOrders.ChargeAssociation</c> (both dangerous; Admin gets
-    /// them through the registry). A renamed or deleted role is skipped. (V6 was already taken by KD-3, so the party grants
+    /// PTY (sponsor and family accounts), marker <c>Seed.FinanceRolesV7</c>, once: gave FinanceManager
+    /// <c>Finance.PartyAccounts.Move</c> and <c>Beneficiaries.SponsorOrders.ChargeAssociation</c> on databases
+    /// from before both were removed. (V6 was already taken by KD-3, so the party grants
     /// are V7.)
     /// </summary>
-    private static async Task SeedV7Async(
-        HrDbContext db, RoleManager<AppRole> roleManager, IPermissionRegistry registry, TimeProvider timeProvider, CancellationToken ct)
+    private static async Task SeedV7Async(HrDbContext db, TimeProvider timeProvider, CancellationToken ct)
     {
         if (await db.Settings.AnyAsync(s => s.Key == SeedMarkerV7, ct))
         {
             return;
         }
 
+        // Both permissions left with the party accounts (association_docs#225), so this step only writes its marker on a fresh
+        // database (EntriesPartiesCleanupSeeder removed the names from existing ones).
         await using IDbContextTransaction transaction = await db.Database.BeginTransactionAsync(ct);
-        if (await roleManager.FindByNameAsync(FinanceRoleNames.FinanceManager) is not null)
-        {
-            await RoleClaimSeeder.SeedRoleAsync(
-                db, roleManager,
-                ["Finance.PartyAccounts.Move", "Beneficiaries.SponsorOrders.ChargeAssociation"],
-                FinanceRoleNames.FinanceManager, registry, ct);
-        }
-
         db.Settings.Add(Setting.Seed(
             SeedMarkerV7, timeProvider.GetUtcNow().ToString("O"), MarkerCategory,
             "PTY: present means FinanceManager was granted the party-account move and the association charge once.").ValueOrThrow());
@@ -305,9 +298,12 @@ internal static class FinanceRoleSeeder
         }
     }
 
-    /// <summary>Plan §4: every Finance permission - 23 at F1, 39 since rev. 2 (a fresh database gets all 39 here).</summary>
+    /// <summary>Plan §4: every Finance permission but the Admin-only one (a fresh database gets them here).</summary>
     private static IEnumerable<string> FinanceManagerPermissions(IPermissionRegistry registry) =>
-        registry.All.Where(p => p.Module == "Finance").Select(p => p.Permission);
+        registry.All.Where(p => p.Module == "Finance" && p.Permission != AdminOnlyPermission).Select(p => p.Permission);
+
+    /// <summary>association_docs#213: which funds may go below zero is Admin's alone, on a new database as on an existing one.</summary>
+    private const string AdminOnlyPermission = "Finance.Funds.AllowNegative";
 
     /// <summary>
     /// Plan §4: all 8 Views, plus <c>Funds.AllFunds</c>, <c>Transactions.Create/Submit/Cancel/Reverse</c>,
@@ -335,7 +331,7 @@ internal static class FinanceRoleSeeder
     ];
 
     /// <summary>Rev. 2 §4: the 16 new permissions (FinanceManager's V2 grant). Bare strings, the same documented exception
-    /// as <see cref="AccountantPermissions"/>. RAP (2026-12): the 6 Assets / Payroll names left the registry, so they leave
+    /// as <see cref="AccountantPermissions"/>. RAP (2026-12): the 6 Assets / Payroll names left the registry, and the 3 simple-entry names later (association_docs#224), so they leave
     /// this list too - it only runs on a fresh database (an existing one holds <c>Seed.FinanceRolesV2</c>, and
     /// <c>Seed.AssetsPayrollCleanupV1</c> removes the names there), and <see cref="RoleClaimSeeder.SeedRoleAsync"/> throws on
     /// a name the registry does not declare.</summary>
@@ -346,9 +342,6 @@ internal static class FinanceRoleSeeder
         "Finance.Loans.Collect",
         "Finance.Loans.WriteOff",
         "Finance.Loans.Setup",
-        "Finance.Entries.View",
-        "Finance.Entries.Create",
-        "Finance.Entries.Free",
     ];
 
     /// <summary>Rev. 2 §4: Accountant 17 + 8 = 25. No approve, write-off, free entry, dispose, depreciate or post. RAP
@@ -358,8 +351,6 @@ internal static class FinanceRoleSeeder
         "Finance.Loans.View",
         "Finance.Loans.Manage",
         "Finance.Loans.Collect",
-        "Finance.Entries.View",
-        "Finance.Entries.Create",
     ];
 
     /// <summary>Rev. 2 (D-R2-17): «مسؤول القروض» - 3.</summary>

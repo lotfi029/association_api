@@ -7,15 +7,15 @@
 // CLOUD only (scripts/cloud-common.sh + load_ams_env): admin@local through ams-client.mjs; AMS_API_URL (default :5280); psql
 // on localhost:5544, database AMS_KPROOF_DB (default ams_modular). Writes: only the --setup adjustment (a KPROOF Draft); every
 // captured call is a failing request, which the command decorator rolls back.
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL, call, fail, log, loginAdmin, run } from '../lib/ams-client.mjs';
+import { psqlText } from '../lib/psql.mjs';
 
 const arg = (name) => { const i = process.argv.indexOf(name); return i < 0 ? null : (process.argv[i + 1] ?? true); };
 const db = process.env.AMS_KPROOF_DB || 'ams_modular';
 const statePath = join(process.env.KXF6_STATE_DIR || '/tmp/claude-0/kxf6', `problem-setup-${db}.json`);
-const sql1 = (q) => execFileSync('psql', ['-h', 'localhost', '-p', '5544', '-U', 'postgres', '-d', db, '-Atc', q], { encoding: 'utf8' }).trim();
+const sql1 = (q) => psqlText(['-U', 'postgres', '-d', db, '-Atc', q]).trim();
 const zero = '00000000-0000-0000-0000-000000000000';
 
 async function raw(method, path, token, body, lang) {

@@ -12,4 +12,9 @@ internal enum LedgerEntryType : byte
     AdjustmentOut = 7,
     ReversalIn = 8,
     ReversalOut = 9,
+
+    /// <summary>The giving fund's row of a «تحويل بين الصناديق» (of its reversal too). With <see cref="FundIn"/> it leaves the
+    /// account's balance as it was, so no whole-account read shows the pair.</summary>
+    FundOut = 10,
+    FundIn = 11,
 }

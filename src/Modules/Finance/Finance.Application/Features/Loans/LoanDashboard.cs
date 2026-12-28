@@ -3,7 +3,6 @@ using BuildingBlocks.Messaging;
 using Finance.Contracts;
 using Finance.Contracts.Loans;
 using Finance.Domain.Categories;
-using Finance.Domain.Entries;
 using Finance.Domain.Enums;
 using Finance.Domain.Loans;
 using Finance.Infrastructure;
@@ -47,7 +46,7 @@ internal sealed class GetLoanDashboardHandler(FinanceDbContext db, IFundContext 
                 && t.Status != TransactionStatus.Rejected && t.Status != TransactionStatus.Cancelled, ct);
         var month = new LoanMonthKpis(
             all.Where(r => r.Figures.AmountThisMonth > 0).Select(r => r.Loan.BorrowerId).Distinct().Count(), required, paidThisMonth,
-            Rate(paidThisMonth, paidThisMonth + required), all.Where(r => r.Figures.Late > 0).Select(r => r.Loan.BorrowerId).Distinct().Count(), reviews);
+            Rate(paidThisMonth, paidThisMonth + required), all.Where(IsLate).Select(r => r.Loan.BorrowerId).Distinct().Count(), reviews);
 
         List<LoanRequiredRow> requiredRows = [.. all.Where(r => r.Figures.RequiredThisMonth > 0 && r.Figures.AmountThisMonth > 0)
             .OrderByDescending(r => r.Figures.AmountThisMonth).ThenBy(r => r.Item.Number)
@@ -75,10 +74,14 @@ internal sealed class GetLoanDashboardHandler(FinanceDbContext db, IFundContext 
             Group(out_, all, r => (r.Item.ProjectId, r.Item.ProjectNameAr)),
             all.GroupBy(r => r.Figures.DisplayStatus.ToString()).ToDictionary(g => g.Key, g => g.Count()),
             last12,
-            [.. all.Where(r => r.Figures.Late > 0).OrderByDescending(r => r.Figures.Late).ThenByDescending(r => r.Figures.Remaining).ThenBy(r => r.Item.Number)
+            [.. all.Where(IsLate).OrderByDescending(r => r.Figures.Late).ThenByDescending(r => r.Figures.Remaining).ThenBy(r => r.Item.Number)
                 .Take(10).Select(r => new LoanLateRow(r.Loan.Id, r.Item.Number, r.Item.BorrowerName, r.Item.Phone, r.Figures.Late, r.Figures.Remaining, r.Figures.FirstUnpaid,
                     r.Item.CenterNameAr, r.Item.VillageNameAr))]));
     }
+
+    /// <summary>Late is an active loan's only, as in the loans list: nothing can be collected on an opening loan not yet activated
+    /// or on a written-off one, although their schedules hold unpaid installments.</summary>
+    private static bool IsLate(LoanRead r) => r.Loan.Status == LoanStatus.Active && r.Figures.Late > 0;
 
     private static decimal Rate(decimal part, decimal whole) => whole == 0 ? 0 : Math.Round(part / whole, 4, MidpointRounding.AwayFromZero);
 
@@ -90,14 +93,14 @@ internal sealed class GetLoanDashboardHandler(FinanceDbContext db, IFundContext 
             decimal netDue = outs.Sum(r => r.Loan.NetDue);
             decimal collected = outs.Sum(r => r.Loan.CollectedAmount);
             return new LoanGroupRow(g.Key.Id, g.Key.Name, outs.Count, outs.Sum(r => r.Loan.Amount), netDue, collected, outs.Sum(r => r.Figures.Remaining),
-                Rate(collected, netDue), g.Sum(r => r.Figures.AmountThisMonth), g.Count(r => r.Figures.Late > 0));
+                Rate(collected, netDue), g.Sum(r => r.Figures.AmountThisMonth), g.Count(IsLate));
         }).OrderBy(r => r.NameAr).ThenBy(r => r.Id)];
 }
 
 /// <summary>
 /// Rev. 2: what the borrowers owe as of a date (D-15) - the position report and the fund summary use this one rule:
 /// Σ NetDue of the loans whose payout is approved with a date ≤ <c>asOf</c> (and not reversed by then), less the approved
-/// collections dated ≤ <c>asOf</c> (not reversed by then), less the approved write-offs (E5 on a loan) dated ≤ <c>asOf</c>
+/// collections dated ≤ <c>asOf</c> (not reversed by then), less the write-offs (<see cref="LoanWriteOff"/>) dated ≤ <c>asOf</c>
 /// (not reversed by then). A reversal counts from its own date.
 /// <para>R2-FIX-1 (I-1, B3): plus the opening loans - no payout document, so they enter at their
 /// <c>OpeningAsOfDate</c> ≤ <c>asOf</c> with NetDue less their collected-so-far (Σ live opening allocations); their later
@@ -126,12 +129,10 @@ internal static class LoanBalances
             .Join(db.Loans.ApplyFundScope(fundContext), t => t.LoanId, l => l.Id, (t, l) => l.NetDue)
             .SumAsync(x => (decimal?)x, ct) ?? 0m;
         decimal collected = await docs.Where(t => t.Type == TransactionType.Income).SumAsync(t => (decimal?)t.Amount, ct) ?? 0m;
-        decimal writtenOff = await db.SimpleEntries.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(e => e.LoanId != null && e.Template == EntryTemplate.Forgive && e.ReversalOfId == null && e.Date <= asOf
-                && (fundId == null || e.FundId == fundId)
-                && (e.Status == EntryStatus.Approved
-                    || e.Status == EntryStatus.Reversed && !db.SimpleEntries.Any(m => m.Id == e.ReversedByEntryId && m.Date <= asOf)))
-            .SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
+        decimal writtenOff = await db.LoanWriteOffs.AsNoTracking().ApplyFundScope(db, fundContext)
+            .Where(w => w.Date <= asOf && !db.LoanWriteOffReversals.Any(r => r.WriteOffId == w.Id && r.Date <= asOf)
+                && (fundId == null || db.Loans.Any(l => l.Id == w.LoanId && l.FundId == fundId)))
+            .SumAsync(w => (decimal?)w.Amount, ct) ?? 0m;
         decimal opening = await OpeningAsync(db, fundContext, asOf, fundId, ct);
         return paidOut + opening - collected - writtenOff;
     }
@@ -141,7 +142,7 @@ internal static class LoanBalances
 /// Finance.Loans.View. The loan fund over a range (ledger-based, ties to the fund's cash): opening + donations + collections
 /// + other income − payouts − other expenses + transfers/adjustments + reversals = closing. R10: AnyFund expenses paid from
 /// the loan fund appear on their own line, «مصروفات أخرى من صندوق القرض». <c>AccountId</c> narrows the cash lines to one
-/// loan-fund account. Grants = Σ discount of the loans whose payout was approved in the range (D-R2-1).
+/// account. Grants = Σ discount of the loans whose payout was approved in the range (D-R2-1).
 /// </summary>
 internal sealed class GetLoanFundSummaryValidator : FluentValidation.AbstractValidator<GetLoanFundSummaryQuery>
 {
@@ -155,7 +156,7 @@ internal sealed class GetLoanFundSummaryHandler(FinanceDbContext db, IFundContex
 {
     public async Task<Result<LoanFundSummary>> HandleAsync(GetLoanFundSummaryQuery query, CancellationToken ct = default)
     {
-        Result<Guid> fund = await LoanRules.LoanFundAsync(db, ct);
+        Result<Guid> fund = await LoanRules.LoanFundAsync(db, ct, stoppedToo: true);
         if (fund.IsFailure)
         {
             return Result.Failure<LoanFundSummary>(fund.Error);
@@ -188,7 +189,8 @@ internal sealed class GetLoanFundSummaryHandler(FinanceDbContext db, IFundContex
             || t == LedgerEntryType.Income && c != TransactionCategory.SystemCodes.LoanDonations && c != TransactionCategory.SystemCodes.LoanRepayment);
         decimal payouts = -Sum((t, c) => t == LedgerEntryType.Expense && c == TransactionCategory.SystemCodes.LoanPayout);
         decimal otherExpenses = -Sum((t, c) => t == LedgerEntryType.Expense && c != TransactionCategory.SystemCodes.LoanPayout);
-        decimal movements = Sum((t, _) => t is LedgerEntryType.TransferIn or LedgerEntryType.TransferOut or LedgerEntryType.AdjustmentIn or LedgerEntryType.AdjustmentOut);
+        decimal movements = Sum((t, _) => t is LedgerEntryType.TransferIn or LedgerEntryType.TransferOut
+            or LedgerEntryType.FundIn or LedgerEntryType.FundOut or LedgerEntryType.AdjustmentIn or LedgerEntryType.AdjustmentOut);
         decimal reversals = Sum((t, _) => t is LedgerEntryType.ReversalIn or LedgerEntryType.ReversalOut);
         decimal closing = opening + lines.Sum(l => l.Sum);
 
@@ -197,10 +199,10 @@ internal sealed class GetLoanFundSummaryHandler(FinanceDbContext db, IFundContex
                 && t.ReversedByTransactionId == null && t.Date >= from && t.Date <= to)
             .Join(db.Loans.ApplyFundScope(fundContext), t => t.LoanId, l => l.Id, (t, l) => l.DiscountAmount)
             .SumAsync(x => (decimal?)x, ct) ?? 0m;
-        decimal writeOffs = await db.SimpleEntries.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(e => e.FundId == fundId && e.LoanId != null && e.Template == EntryTemplate.Forgive && e.ReversalOfId == null
-                && e.Status == EntryStatus.Approved && e.Date >= from && e.Date <= to)
-            .SumAsync(e => (decimal?)e.Amount, ct) ?? 0m;
+        decimal writeOffs = await db.LoanWriteOffs.AsNoTracking().ApplyFundScope(db, fundContext)
+            .Where(w => w.Date >= from && w.Date <= to && !db.LoanWriteOffReversals.Any(r => r.WriteOffId == w.Id)
+                && db.Loans.Any(l => l.Id == w.LoanId && l.FundId == fundId))
+            .SumAsync(w => (decimal?)w.Amount, ct) ?? 0m;
         decimal outstanding = await LoanBalances.OutstandingAsync(db, fundContext, to, fundId, ct);
         decimal openingLoans = await LoanBalances.OpeningAsync(db, fundContext, to, fundId, ct);
 

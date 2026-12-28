@@ -5,7 +5,7 @@
 import { api, dayOffset, eq, log, ok, request, sql, sql1, suite, today } from './lib.mjs';
 import {
   approve, assertBalanced, balanceOf, categoryId, concurrently, createAccount, expectError, expense, financeFixture, FUND, income,
-  ledgerRows, reverse, setSetting, submit, txn,
+  ledgerRows, reverse, setSetting, submit, txn, fundOf,
 } from './finlib.mjs';
 
 const statusOf = (id) => sql1(`select "Status" from fin."FinancialTransactions" where "Id" = '${id}'`);
@@ -123,11 +123,13 @@ export default async function fin3(f) {
     await expectError('PUT', `/api/finance/transactions/${i}`, acc, body, 409, 'Finance.NotEditable');
     await expectError('POST', '/api/finance/incomes', acc, incomeBody(a, 'DONATIONS', { date: dayOffset(1) }), 400, 'Finance.FutureDate');
     await expectError('POST', '/api/finance/incomes', acc, incomeBody(a, 'GENERAL-EXP'), 409, 'Finance.CategoryMismatch');
-    await expectError('POST', '/api/finance/expenses', acc, expenseBody(a, 'KITCHEN-PURCH'), 409, 'Finance.CategoryMismatch');
+    // Ticket 137: KITCHEN-PURCH fits any fund, so the mismatch is a category the user made for the Kitchen fund.
+    await api('POST', '/api/finance/categories', fm, { code: `F3K${f.tag}`, nameAr: `KPROOF-F3 للمطبخ ${f.tag}`, direction: 'Expense', appliesTo: 'Kitchen', parentId: null }, [201]);
+    await expectError('POST', '/api/finance/expenses', acc, expenseBody(a, `F3K${f.tag}`), 409, 'Finance.CategoryMismatch');
     await expectError('POST', '/api/finance/incomes', acc, incomeBody(a, 'SPONSOR'), 409, 'Finance.CategoryReserved');
     await expectError('POST', '/api/finance/incomes', acc, incomeBody(a, 'DONATIONS', { paymentMethod: 'Cheque' }), 409, 'Finance.PaymentMethodMismatch');
     await expectError('POST', '/api/finance/incomes', acc, incomeBody(a, 'DONATIONS', { kitchenId: f.ids.kitchen }), 400, 'Finance.KitchenOnlyOnKitchenFund');
-    await expectError('POST', '/api/finance/incomes', acc, { ...incomeBody(a, 'DONATIONS'), amount: 0 }, 400);
+    await expectError('POST', '/api/finance/incomes', acc, { ...incomeBody(a, 'DONATIONS'), amount: -1 }, 400); // 0 is a Draft that waits for its amount (dft1)
   });
 
   await s.proof(7, 'Permissions and scope: the Cook 403; the kitchen-only accountant 404 on a General expense; a non-creator 403 NotCreator', async () => {
@@ -240,12 +242,12 @@ export default async function fin3(f) {
   return s.results;
 
   function incomeBody(accountId, category, extra = {}) {
-    return { date: today(), amount: 1, accountId, categoryId: categoryId(category), paymentMethod: null, sourceSupplierId: null,
+    return { date: today(), amount: 1, accountId, fundId: fundOf(accountId), categoryId: categoryId(category), paymentMethod: null, sourceSupplierId: null,
       sourceText: null, reference: null, notes: null, kitchenId: null, seasonId: null, ...extra };
   }
 
   function expenseBody(accountId, category, extra = {}) {
-    return { date: today(), amount: 1, accountId, categoryId: categoryId(category), paymentMethod: null, payeeSupplierId: null,
+    return { date: today(), amount: 1, accountId, fundId: fundOf(accountId), categoryId: categoryId(category), paymentMethod: null, payeeSupplierId: null,
       payeeFamilyId: null, payeeText: null, reference: null, notes: null, kitchenId: null, seasonId: null, productionOrderId: null, ...extra };
   }
 

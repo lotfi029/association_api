@@ -6,18 +6,19 @@ using Finance.Domain.Categories;
 using Finance.Domain.Enums;
 using Finance.Domain.Funds;
 using Finance.Domain.Transactions;
+using Inventory.Contracts;
 using Microsoft.EntityFrameworkCore;
 
 namespace Finance.Infrastructure.IntegrationEvents;
 
 /// <summary>
 /// PO-6S (G1): a vendor's purchase return was submitted in Inventory - record a Draft income «مرتجع مشتريات» (the vendor
-/// owes the returned goods' value) on the PO's or warehouse's fund, else the General fund. The receipt handler's rules:
+/// owes the returned goods' value) on the fund its receipt was paid from, else the one that serves the kitchen or the store. The receipt handler's rules:
 /// never throws for a business reason (flags <c>NeedsReview</c> instead), idempotent on <c>SourceReceiptId</c> = the return
-/// document's id. No account - the accountant picks it and posts when the money (or credit) arrives.
+/// document's id, kitchen or store by the purchase order or warehouse. No account - the accountant picks it and posts when the money (or credit) arrives.
 /// <para><b>AMS0002-exempt, per-method</b>: a system-authored reaction to an Inventory event. Listed in CLAUDE.md.</para>
 /// </summary>
-internal sealed class VendorReturnConfirmedHandler(FinanceDbContext db) : IIntegrationEventHandler<VendorReturnConfirmed>
+internal sealed class VendorReturnConfirmedHandler(FinanceDbContext db, IPurchaseOrderDirectory purchaseOrders) : IIntegrationEventHandler<VendorReturnConfirmed>
 {
 #pragma warning disable AMS0002 // system-authored reaction to an Inventory event - see class doc comment
     public async Task HandleAsync(VendorReturnConfirmed @event, CancellationToken ct)
@@ -27,17 +28,18 @@ internal sealed class VendorReturnConfirmedHandler(FinanceDbContext db) : IInteg
             return;
         }
 
-        Fund? fund = @event.FundId is Guid fundId ? await db.Funds.FirstOrDefaultAsync(f => f.Id == fundId, ct) : null;
-        fund ??= await db.Funds.Where(f => f.IsSystem && f.Kind == FundKind.General).OrderBy(f => f.CreatedAtUtc).FirstOrDefaultAsync(ct);
-        if (fund is null)
-        {
-            return;
-        }
+        bool forKitchen = await purchaseOrders.IsForKitchenAsync(@event.PurchaseOrderId, @event.WarehouseId, ct);
+        // The money goes back to the fund that paid for the goods, even if another one serves the module by now.
+        Guid? paidBy = @event.OriginalReceiptId is Guid receiptId
+            ? await db.FinancialTransactions.Where(t => t.SourceReceiptId == receiptId).Select(t => (Guid?)t.FundId).FirstOrDefaultAsync(ct)
+            : null;
+        Guid fundId = paidBy ?? await ModuleFund.IdAsync(db, forKitchen ? FundModule.Kitchen : FundModule.Inventory, ct);
+        Fund fund = await db.Funds.FirstAsync(f => f.Id == fundId, ct);
 
         List<string> reasons = [];
         if (!fund.IsActive)
         {
-            reasons.Add("الصندوق غير نشط");
+            reasons.Add(FinancialTransaction.FundInactiveReason);
         }
 
         TransactionCategory? category = await db.TransactionCategories
@@ -63,7 +65,7 @@ internal sealed class VendorReturnConfirmedHandler(FinanceDbContext db) : IInteg
         decimal amount = Math.Clamp(@event.ValuedTotal, 0m, FinancialTransaction.MaxAmount);
         db.FinancialTransactions.Add(FinancialTransaction.NewSystemPurchaseReturnDraft(
             number, @event.ReturnDate, amount, fund.Id, fund.Kind, category?.IsActive == true ? category.Id : null, @event.SupplierId,
-            @event.ReturnId, @event.PurchaseOrderId, @event.ReturnNumber, $"مرتجع مشتريات {@event.ReturnNumber}",
+            @event.ReturnId, @event.PurchaseOrderId, forKitchen, @event.ReturnNumber, $"مرتجع مشتريات {@event.ReturnNumber}",
             reasons.Count == 0 ? null : string.Join("؛ ", reasons)).ValueOrThrow());
         await db.SaveChangesAsync(ct);
     }

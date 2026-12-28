@@ -25,9 +25,15 @@ internal static class ReconciliationLock
     public static Task LockAsync(FinanceDbContext db, Guid id, CancellationToken ct) =>
         db.Database.SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM fin.\"Reconciliations\" WHERE \"Id\" = {id} FOR UPDATE").ToListAsync(ct);
 
-    /// <summary>Lock, then read in scope (404 outside it).</summary>
+    /// <summary>Lock, then read in scope (404 outside it). A count takes in every fund's money on the account, so only a caller of all the
+    /// funds changes one.</summary>
     public static async Task<Reconciliation?> LockAndReadAsync(FinanceDbContext db, IFundContext fundContext, Guid id, CancellationToken ct)
     {
+        if (!fundContext.HasAllFunds)
+        {
+            return null;
+        }
+
         await LockAsync(db, id, ct);
         return await db.Reconciliations.ApplyFundScope(fundContext).FirstOrDefaultAsync(r => r.Id == id, ct);
     }
@@ -44,7 +50,8 @@ internal sealed class CreateReconciliationValidator : AbstractValidator<CreateRe
 }
 
 /// <summary>
-/// Finance.Reconciliation.Prepare - <c>POST /api/finance/reconciliations</c>. The account must be in scope (404), active,
+/// Finance.Reconciliation.Prepare - <c>POST /api/finance/reconciliations</c>. The caller works in all the funds (403
+/// <c>NeedsAllFunds</c>). The account must exist (404), be active,
 /// and of the kind's type (a cash count on a cash box, a bank statement on a bank account - 409 <c>KindMismatch</c>). The
 /// as-of date: not after today (N4, 400), and after the account's last approved reconciliation (409
 /// <c>BeforeLastReconciled</c>) - otherwise its adjustment would fall in a locked period. One open reconciliation per account
@@ -66,10 +73,9 @@ internal sealed class CreateReconciliationHandler(FinanceDbContext db, IFundCont
             return Result.Failure<Guid>(FinanceErrors.AccountNotFound);
         }
 
-        Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, account.FundId, ct);
-        if (scope.IsFailure)
+        if (!fundContext.HasAllFunds)
         {
-            return Result.Failure<Guid>(FinanceErrors.AccountNotFound);
+            return Result.Failure<Guid>(ReconciliationErrors.NeedsAllFunds);
         }
 
         if (!account.IsActive)
@@ -87,22 +93,24 @@ internal sealed class CreateReconciliationHandler(FinanceDbContext db, IFundCont
             return Result.Failure<Guid>(ReconciliationErrors.AsOfInFuture);
         }
 
-        DateOnly? last = await db.Reconciliations.ApplyFundScope(fundContext)
-            .Where(r => r.AccountId == account.Id && r.Status == ReconciliationStatus.Approved)
+        // The account is in scope; its checks are read whole, whatever fund they were made under.
+        DateOnly? last = await WholeAccount.Reconciliations(db, [account.Id])
+            .Where(r => r.Status == ReconciliationStatus.Approved)
             .MaxAsync(r => (DateOnly?)r.AsOfDate, ct);
         if (last is DateOnly lastDate && command.AsOfDate <= lastDate)
         {
             return Result.Failure<Guid>(ReconciliationErrors.BeforeLastReconciled);
         }
 
-        if (await db.Reconciliations.ApplyFundScope(fundContext).AnyAsync(r => r.AccountId == account.Id
-                && (r.Status == ReconciliationStatus.Draft || r.Status == ReconciliationStatus.PendingApproval), ct))
+        if (await WholeAccount.Reconciliations(db, [account.Id])
+                .AnyAsync(r => r.Status == ReconciliationStatus.Draft || r.Status == ReconciliationStatus.PendingApproval, ct))
         {
             return Result.Failure<Guid>(ReconciliationErrors.OpenExists);
         }
 
         string number = await DocumentNumbering.NextAsync(db, "rec", "REC", ct);
-        Result<Reconciliation> reconciliationResult = Reconciliation.Create(number, account.Id, account.FundId, kind, command.AsOfDate, command.Notes, Guid.Parse(currentUser.UserId!)).AddTo(db.Reconciliations);
+        Guid generalFund = await ModuleFund.GeneralIdAsync(db, ct);
+        Result<Reconciliation> reconciliationResult = Reconciliation.Create(number, account.Id, generalFund, kind, command.AsOfDate, command.Notes, Guid.Parse(currentUser.UserId!)).AddTo(db.Reconciliations);
         if (reconciliationResult.IsFailure)
         {
             return reconciliationResult.Error;
@@ -229,14 +237,14 @@ internal sealed class SetClearedItemsHandler(FinanceDbContext db, IFundContext f
         }
 
         Guid[] ids = [.. command.LedgerEntryIds.Distinct()];
-        int candidates = await db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext)
-            .CountAsync(e => ids.Contains(e.Id) && e.AccountId == r!.AccountId && e.Date <= r.AsOfDate && e.EntryType != LedgerEntryType.Opening, ct);
+        int candidates = await WholeAccount.Ledger(db, r!.AccountId)
+            .CountAsync(e => ids.Contains(e.Id) && e.Date <= r.AsOfDate && e.EntryType != LedgerEntryType.Opening, ct);
         if (candidates != ids.Length)
         {
             return Result.Failure(ReconciliationErrors.ItemNotCandidate);
         }
 
-        if (await ReconciliationSnapshot.ClearedElsewhere(db, r!.Id).AnyAsync(id => ids.Contains(id), ct))
+        if (await ReconciliationSnapshot.ClearedElsewhere(db, r.Id).AnyAsync(id => ids.Contains(id), ct))
         {
             return Result.Failure(ReconciliationErrors.ItemAlreadyCleared);
         }

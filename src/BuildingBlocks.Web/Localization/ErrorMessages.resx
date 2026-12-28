@@ -406,9 +406,6 @@
   <data name="Warehouse.KitchenNotFound" xml:space="preserve">
     <value>المطبخ غير موجود أو غير نشط.</value>
   </data>
-  <data name="Warehouse.FundInvalid" xml:space="preserve">
-    <value>الصندوق غير موجود أو غير مفعّل.</value>
-  </data>
   <data name="Warehouse.ManagedFromOtherModule" xml:space="preserve">
     <value>يُدار مخزن المطبخ هذا من {0}؛ لا يمكن تنفيذ هذه العملية من هنا.</value>
   </data>
@@ -530,13 +527,82 @@
     <value>يوجد صندوق آخر بنفس الكود.</value>
   </data>
   <data name="Finance.SystemFund" xml:space="preserve">
-    <value>لا يمكن إيقاف صندوق أساسي من صناديق النظام.</value>
+    <value>صندوق الخير العام لا يُوقف أبدًا.</value>
+  </data>
+  <data name="Finance.FundModuleInvalid" xml:space="preserve">
+    <value>الوحدة غير صحيحة: اختر المخزن أو المطبخ أو احتياجات الأسر أو الكفالات أو القرض الحسن.</value>
+  </data>
+  <data name="Finance.FundModuleTaken" xml:space="preserve">
+    <value>«{0}» يخدم هذه الوحدة الآن. ارفعها عنه أولًا.</value>
+  </data>
+  <data name="Finance.FundModuleTakenHidden" xml:space="preserve">
+    <value>صندوق آخر يخدم هذه الوحدة الآن.</value>
+  </data>
+  <data name="Finance.AllowNegativeRequired" xml:space="preserve">
+    <value>لا تملك صلاحية تغيير «يسمح بالسالب».</value>
+  </data>
+  <data name="Finance.FundShort" xml:space="preserve">
+    <value>رصيد الصندوق لا يكفي لهذه الحركة.</value>
   </data>
   <data name="Finance.FundNotEmpty" xml:space="preserve">
-    <value>الصندوق به حسابات نشطة؛ أوقفها أولًا.</value>
+    <value>لا يمكن إيقاف الصندوق إلا ورصيده صفر.</value>
+  </data>
+  <data name="Finance.FundHasWaiting" xml:space="preserve">
+    <value>على هذا الصندوق مستندات تنتظر الترحيل، وعددها {0}. تبقى مسودات ولا تُرحَّل حتى يعمل الصندوق من جديد. أكّد الإيقاف، أو انقلها إلى صندوق آخر أولًا.</value>
+  </data>
+  <data name="Finance.PocketSettings" xml:space="preserve">
+    <value>هذا جيب برنامج كفالة، فلا إعدادات له: يُفتح ويُغلق مع برنامجه.</value>
+  </data>
+  <data name="Finance.FundHasPockets" xml:space="preserve">
+    <value>في هذا الصندوق جيوب برامج الكفالات. أغلق البرامج أولًا.</value>
+  </data>
+  <data name="Finance.PocketNeedsSponsor" xml:space="preserve">
+    <value>اكتب اسم الكفيل: دفعته تدخل جيب البرنامج.</value>
+  </data>
+  <data name="Finance.PocketNotPermitted" xml:space="preserve">
+    <value>لا تملك صلاحية إخراج مال من جيب برنامج.</value>
+  </data>
+  <data name="Finance.PocketReasonRequired" xml:space="preserve">
+    <value>اكتب السبب: المال يخرج من جيب برنامج.</value>
+  </data>
+  <data name="Finance.PocketHasWaiting" xml:space="preserve">
+    <value>للبرنامج مستندات تنتظر الترحيل، وعددها {0}. رحّلها أو ألغها أولًا.</value>
+  </data>
+  <data name="Finance.PocketTargetRequired" xml:space="preserve">
+    <value>بقي في جيب البرنامج مال. اختر الصندوق الذي يذهب إليه واكتب السبب.</value>
+  </data>
+  <data name="Finance.FundFixedLoan" xml:space="preserve">
+    <value>مستند القرض الحسن يبقى في صندوق القرض الحسن.</value>
+  </data>
+  <data name="Finance.FundFixedSponsorship" xml:space="preserve">
+    <value>مستند الكفالة يبقى في صندوق الكفالة نفسها.</value>
+  </data>
+  <data name="Finance.FundFixedSettlement" xml:space="preserve">
+    <value>مستند التسوية يبقى في صندوق المستحق الذي يسدده.</value>
+  </data>
+  <data name="Finance.FundFixedTransfer" xml:space="preserve">
+    <value>للتحويل بين الصناديق صندوقان: عدّل المستند نفسه لتغييرهما.</value>
+  </data>
+  <data name="Finance.FundFixedCorrection" xml:space="preserve">
+    <value>العكس وفرق الجرد يبقيان في صندوقهما.</value>
+  </data>
+  <data name="Finance.FundUnchanged" xml:space="preserve">
+    <value>المستند موجود في هذا الصندوق بالفعل.</value>
   </data>
   <data name="Finance.FundInactive" xml:space="preserve">
     <value>الصندوق غير نشط.</value>
+  </data>
+  <data name="Finance.ReverseNeedsGeneralFund" xml:space="preserve">
+    <value>دفع صندوق الخير العام جزءًا من هذا المستند، فيعكسه من يعمل على صندوق الخير العام.</value>
+  </data>
+  <data name="Finance.FundTransferLinked" xml:space="preserve">
+    <value>هذا التحويل يكمل صرفًا، ويُعكس معه ولا يُعكس وحده.</value>
+  </data>
+  <data name="Finance.SameFund" xml:space="preserve">
+    <value>اختر صندوقين مختلفين.</value>
+  </data>
+  <data name="Finance.FundRequired" xml:space="preserve">
+    <value>اختر الصندوق أولًا.</value>
   </data>
   <data name="Finance.EmployeeNotFound" xml:space="preserve">
     <value>أحد الموظفين في القائمة غير موجود.</value>
@@ -550,6 +616,9 @@
   <data name="Finance.InsufficientBalance" xml:space="preserve">
     <value>رصيد الحساب لا يكفي لهذه الحركة.</value>
   </data>
+  <data name="Finance.MainBoxCashOnly" xml:space="preserve">
+    <value>الخزينة الرئيسية خزينة نقدية مفعّلة.</value>
+  </data>
   <data name="Finance.AccountNeedsDefault" xml:space="preserve">
     <value>هذا الحساب هو الحساب الافتراضي للاحتياجات؛ اختر حسابًا افتراضيًا آخر في إعدادات الحسابات أولًا.</value>
   </data>
@@ -557,7 +626,7 @@
     <value>الحساب به رصيد أو مستندات مفتوحة؛ لا يمكن إيقافه.</value>
   </data>
   <data name="Finance.AccountFundLocked" xml:space="preserve">
-    <value>للحساب حركات أو مستندات بالفعل؛ لا يمكن تغيير صندوقه.</value>
+    <value>للحساب حركات بالفعل؛ لا يمكن تغيير صندوق رصيده الافتتاحي.</value>
   </data>
   <data name="Finance.OpeningBalanceLocked" xml:space="preserve">
     <value>للحساب حركات بالفعل؛ لا يمكن تغيير رصيده الافتتاحي.</value>
@@ -607,6 +676,9 @@
   <data name="Finance.InvalidTransition" xml:space="preserve">
     <value>حالة الحركة لا تسمح بهذا الإجراء.</value>
   </data>
+  <data name="Finance.SearchTooBroad" xml:space="preserve">
+    <value>نص البحث يطابق أسماءً كثيرة جدًا. اكتب حروفًا أكثر.</value>
+  </data>
   <data name="Finance.NotEditable" xml:space="preserve">
     <value>لا يمكن تعديل الحركة إلا وهي مسودة.</value>
   </data>
@@ -621,6 +693,9 @@
   </data>
   <data name="Finance.CannotReverseReversal" xml:space="preserve">
     <value>لا يمكن عكس حركة عكس.</value>
+  </data>
+  <data name="Finance.SubmitRequired" xml:space="preserve">
+    <value>عكس الحركة وترحيل العكس في خطوة واحدة يتطلب صلاحية الترحيل.</value>
   </data>
   <data name="Finance.ReviewLoanCollection" xml:space="preserve">
     <value>مراجعة تحصيل القرض تتم من صفحة «القرض الحسن».</value>
@@ -638,7 +713,7 @@
     <value>لا يمكن تعديل هذه الحركة أو إلغاؤها إلا بواسطة منشئها أو من له صلاحية الترحيل.</value>
   </data>
   <data name="Finance.AccountRequired" xml:space="preserve">
-    <value>اختر الحساب قبل ترحيل الحركة.</value>
+    <value>اختر الحساب أولًا.</value>
   </data>
   <data name="Finance.CategoryRequired" xml:space="preserve">
     <value>اختر البند قبل ترحيل الحركة.</value>
@@ -715,14 +790,14 @@
   <data name="Sponsorship.TooManyInstallments" xml:space="preserve">
     <value>الجدول سيزيد عن 600 قسط.</value>
   </data>
-  <data name="Sponsorship.AccountFundMismatch" xml:space="preserve">
-    <value>حساب الدفعة يجب أن يتبع صندوق الكفالة.</value>
-  </data>
   <data name="Sponsorship.EffectiveDateInvalid" xml:space="preserve">
     <value>تاريخ السريان يجب أن يقع داخل فترة الكفالة.</value>
   </data>
   <data name="Reconciliation.NotFound" xml:space="preserve">
     <value>لم يتم العثور على الجرد أو المطابقة.</value>
+  </data>
+  <data name="Reconciliation.NeedsAllFunds" xml:space="preserve">
+    <value>الحساب يجمع مال كل الصناديق، فجرده أو مطابقته يحتاج إلى صلاحية كل الصناديق.</value>
   </data>
   <data name="Reconciliation.InvalidTransition" xml:space="preserve">
     <value>حالة الجرد أو المطابقة لا تسمح بهذا الإجراء.</value>
@@ -807,9 +882,6 @@
   </data>
   <data name="Plan.NoLines" xml:space="preserve">
     <value>الخطة بلا بنود؛ أضف بندًا واحدًا على الأقل قبل اعتمادها.</value>
-  </data>
-  <data name="Finance.AccountFundChanged" xml:space="preserve">
-    <value>صندوق الحساب لم يعد يطابق صندوق هذا المستند؛ عدّل المستند ورحّله من جديد.</value>
   </data>
   <data name="Auth.PasswordTooShort" xml:space="preserve">
     <value>يجب ألا يقل عدد أحرف كلمة المرور عن {0}.</value>
@@ -1069,9 +1141,6 @@
   <data name="Loan.NotPayable" xml:space="preserve">
     <value>القرض ليس في حالة تسمح بالصرف.</value>
   </data>
-  <data name="Loan.AccountNotInLoanFund" xml:space="preserve">
-    <value>الحساب ليس من حسابات صندوق القرض الحسن.</value>
-  </data>
   <data name="Loan.InvalidTransition" xml:space="preserve">
     <value>القرض ليس في حالة تسمح بهذا الإجراء.</value>
   </data>
@@ -1099,6 +1168,9 @@
   <data name="Loan.WriteOffStale" xml:space="preserve">
     <value>تغير المتبقي على القرض منذ طلب الإعفاء — أعد الطلب.</value>
   </data>
+  <data name="Loan.WriteOffNotFound" xml:space="preserve">
+    <value>لم يُعثر على الإعفاء.</value>
+  </data>
   <data name="Loan.OpeningLocked" xml:space="preserve">
     <value>على القرض القائم تحصيلات أو إعفاء — لم يعد ممكنًا تعديل أرقامه الافتتاحية أو إلغاؤه.</value>
   </data>
@@ -1108,56 +1180,8 @@
   <data name="Loan.OpeningDateInvalid" xml:space="preserve">
     <value>تاريخ «حتى» لا يمكن أن يسبق تاريخ تنفيذ القرض.</value>
   </data>
-  <data name="Entry.SystemPlaceNotAllowed" xml:space="preserve">
-    <value>لا يمكن اختيار «الأصول» أو «القروض» في التسوية — للقروض استخدم «قرض قائم».</value>
-  </data>
   <data name="Loan.NotCollection" xml:space="preserve">
     <value>المستند ليس تحصيل قرض.</value>
-  </data>
-  <data name="Entry.NotFound" xml:space="preserve">
-    <value>التسوية غير موجودة.</value>
-  </data>
-  <data name="Entry.NotEditable" xml:space="preserve">
-    <value>لا تُعدَّل إلا التسوية في حالة المسودة.</value>
-  </data>
-  <data name="Entry.InvalidTransition" xml:space="preserve">
-    <value>التسوية ليست في حالة تسمح بهذا الإجراء.</value>
-  </data>
-  <data name="Entry.SelfApproval" xml:space="preserve">
-    <value>لا يمكن أن يُرحّل التسوية من أنشأها.</value>
-  </data>
-  <data name="Entry.OpeningClosed" xml:space="preserve">
-    <value>أرصدة البداية مقفلة لهذا التاريخ.</value>
-  </data>
-  <data name="Entry.OverSettled" xml:space="preserve">
-    <value>المبلغ أكبر من المتبقي المفتوح على هذا البند.</value>
-  </data>
-  <data name="Entry.HasSettlements" xml:space="preserve">
-    <value>على التسوية سدادات قائمة — اعكسها أولًا.</value>
-  </data>
-  <data name="Entry.InvalidPlaces" xml:space="preserve">
-    <value>لا يمكن استخدام هاتين الخانتين معًا في هذا النوع من التسويات.</value>
-  </data>
-  <data name="Entry.CategoryMismatch" xml:space="preserve">
-    <value>البند لا يناسب الخانة أو الاتجاه أو الصندوق.</value>
-  </data>
-  <data name="Entry.RetypeExceedsOriginal" xml:space="preserve">
-    <value>المبلغ أكبر مما تبقى من العملية الأصلية لتصحيح نوعه.</value>
-  </data>
-  <data name="Entry.AttachmentRequired" xml:space="preserve">
-    <value>هذه التسوية تحتاج مرفقًا قبل ترحيلها.</value>
-  </data>
-  <data name="Entry.NotPermitted" xml:space="preserve">
-    <value>لا تملك صلاحية هذا النوع من التسويات.</value>
-  </data>
-  <data name="Entry.RelatedInvalid" xml:space="preserve">
-    <value>العملية المطلوب تصحيح نوعها يجب أن تكون حركة قبض أو صرف مُرحّلة.</value>
-  </data>
-  <data name="Entry.SourceInvalid" xml:space="preserve">
-    <value>الإعفاء يكون من مبلغ مستحق لنا مُرحّل.</value>
-  </data>
-  <data name="Entry.SettlementInvalid" xml:space="preserve">
-    <value>هذه العملية لا يمكن أن تسدد هذا البند.</value>
   </data>
   <data name="Extra.NotFound" xml:space="preserve">
     <value>طلب المادة الإضافية غير موجود.</value>
@@ -2827,9 +2851,6 @@
   <data name="Program.EnrollmentNotActive" xml:space="preserve">
     <value>تسجيل المستفيد غير نشط.</value>
   </data>
-  <data name="Program.AccountFundMismatch" xml:space="preserve">
-    <value>الحساب تابع لصندوق غير صندوق البرنامج.</value>
-  </data>
   <data name="Program.SponsorNotOnProgram" xml:space="preserve">
     <value>هذا الكافل ليس له التزام في البرنامج.</value>
   </data>
@@ -3037,6 +3058,12 @@
   <data name="Spn.OrderNotExecuted" xml:space="preserve">
     <value>يُؤكَّد التسليم بعد تنفيذ الأمر.</value>
   </data>
+  <data name="Spn.PaymentsWaiting" xml:space="preserve">
+    <value>للبرنامج دفعات لم تكتمل. أكّدها أو ألغها أولًا.</value>
+  </data>
+  <data name="Spn.OrderNotPosted" xml:space="preserve">
+    <value>لم يُصرف مبلغ هذا الأمر بعد. يُؤكَّد التسليم بعد ترحيله في الحسابات.</value>
+  </data>
   <data name="Spn.OrderCannotCancel" xml:space="preserve">
     <value>لا يُلغى أمر منفَّذ.</value>
   </data>
@@ -3054,12 +3081,6 @@
   </data>
   <data name="Spn.DueTaken" xml:space="preserve">
     <value>صف مختار موجود في أمر آخر.</value>
-  </data>
-  <data name="Spn.LineHeld" xml:space="preserve">
-    <value>بعض الصفوف موقوفة: لم يدفع كفيلها والرصيد العام لا يغطيها.</value>
-  </data>
-  <data name="Spn.FundInsufficient" xml:space="preserve">
-    <value>رصيد الصندوق لا يغطي إجمالي الأمر.</value>
   </data>
   <data name="Spn.LineNotFound" xml:space="preserve">
     <value>بند الأمر غير موجود.</value>
@@ -3143,7 +3164,7 @@
     <value>صُرفت هذه التكلفة من صندوق المطبخ، فلا يمكن تعديلها أو حذفها.</value>
   </data>
   <data name="Finance.KitchenCostLocked" xml:space="preserve">
-    <value>مستند الصرف هذا لتكلفة من المطبخ: المبلغ والمطبخ والموسم والصندوق تُعدَّل من بند الإنتاج فقط.</value>
+    <value>مستند الصرف هذا لتكلفة من المطبخ: المبلغ يُعدَّل من بند الإنتاج فقط.</value>
   </data>
   <data name="Line.NotReady" xml:space="preserve">
     <value>لا يبدأ الإنتاج إلا لبند جاهز للإنتاج.</value>
@@ -3217,9 +3238,6 @@
   <data name="Delete.HasDependents" xml:space="preserve">
     <value>لا يمكن حذف {0} لأنه مستخدم في: {1}. احذف أولًا: {2}.</value>
   </data>
-  <data name="Line.FundInvalid" xml:space="preserve">
-    <value>الصندوق المختار غير موجود أو غير نشط.</value>
-  </data>
   <data name="Line.WarehouseInvalid" xml:space="preserve">
     <value>المخزن المختار غير موجود أو غير نشط.</value>
   </data>
@@ -3230,22 +3248,19 @@
     <value>بند الإنتاج ملغى، ولا تُضاف إليه تكاليف.</value>
   </data>
   <data name="Line.OtherCostPaymentRecording" xml:space="preserve">
-    <value>مستند صرف هذه التكلفة لم يُسجَّل في صندوق البند بعد. حاول بعد لحظات.</value>
+    <value>مستند صرف هذه التكلفة لم يُسجَّل في المالية بعد. حاول بعد لحظات.</value>
   </data>
   <data name="Line.OtherCostPaymentPending" xml:space="preserve">
     <value>مستند صرف هذه التكلفة بانتظار الترحيل، فلا يمكن تعديلها. يمكنك حذفها فقط.</value>
   </data>
   <data name="Line.OtherCostPaid" xml:space="preserve">
-    <value>صُرفت هذه التكلفة من صندوق البند، فلا يمكن تعديلها أو حذفها.</value>
-  </data>
-  <data name="Line.OtherCostNoFund" xml:space="preserve">
-    <value>اختر صندوق بند الإنتاج قبل إضافة تكلفة.</value>
+    <value>صُرفت هذه التكلفة، فلا يمكن تعديلها أو حذفها.</value>
   </data>
   <data name="Line.SourcesRequired" xml:space="preserve">
-    <value>اختر الصندوق والمخزن للبند قبل اعتماده.</value>
+    <value>اختر مخزن البند قبل اعتماده.</value>
   </data>
   <data name="Line.SourcesLocked" xml:space="preserve">
-    <value>لا يمكن تغيير الصندوق والمخزن بعد بدء الإنتاج.</value>
+    <value>لا يمكن تغيير المخزن بعد بدء الإنتاج.</value>
   </data>
   <data name="WarehouseCategory.NameTaken" xml:space="preserve">
     <value>توجد فئة مخازن أخرى بهذا الاسم.</value>
@@ -3352,68 +3367,14 @@
   <data name="Finance.SponsorshipDocumentLocked" xml:space="preserve">
     <value>هذا المستند لدفعة أو صرف كفالة: المبلغ والصندوق يأتيان من الكفالة ولا يُعدَّلان هنا.</value>
   </data>
-  <data name="Party.NotFound" xml:space="preserve">
-    <value>حساب الطرف غير موجود.</value>
-  </data>
-  <data name="Party.NotSponsor" xml:space="preserve">
-    <value>الجيوب تخص حساب الكفيل فقط.</value>
-  </data>
-  <data name="Party.AccountClosed" xml:space="preserve">
-    <value>حساب الطرف مغلق.</value>
-  </data>
-  <data name="Party.AssociationCannotClose" xml:space="preserve">
-    <value>لا يمكن إغلاق حساب الجمعية.</value>
-  </data>
-  <data name="Party.NotZero" xml:space="preserve">
-    <value>لا يُغلق حساب الطرف إلا ورصيده صفر.</value>
-  </data>
-  <data name="Party.PocketInsufficient" xml:space="preserve">
-    <value>الجيب لا يحتوي على هذا المبلغ.</value>
-  </data>
-  <data name="Party.AssociationInsufficient" xml:space="preserve">
-    <value>مال الجمعية في هذا الصندوق لا يكفي لدفع الباقي.</value>
-  </data>
-  <data name="Party.MoveSamePocket" xml:space="preserve">
-    <value>اختر جيبين مختلفين.</value>
-  </data>
-  <data name="Party.SponsorIsVendor" xml:space="preserve">
-    <value>المورد ليس له حساب طرف.</value>
-  </data>
-  <data name="Spn.ChargeReasonRequired" xml:space="preserve">
-    <value>اكتب سبب دفع الجمعية لباقي الأمر.</value>
-  </data>
-  <data name="Spn.PocketsInsufficient" xml:space="preserve">
-    <value>أموال الكفلاء في هذا الصندوق لا تغطي الأمر: ينقص {0} (المتاح {1}).</value>
-  </data>
-  <data name="Spn.ChargeChoiceInvalid" xml:space="preserve">
-    <value>اختيار الدفع غير صحيح.</value>
-  </data>
-  <data name="Spn.ChargeAssociationNotPermitted" xml:space="preserve">
-    <value>ليست لديك صلاحية دفع الباقي من مال الجمعية.</value>
-  </data>
   <data name="Spn.PostNotPermitted" xml:space="preserve">
     <value>ترحيل المستند المالي فورًا يحتاج صلاحية «ترحيل المستندات».</value>
   </data>
   <data name="Finance.SponsorshipNeedsReview" xml:space="preserve">
     <value>مستند الكفالة يحتاج مراجعة في المالية قبل ترحيله.</value>
   </data>
-  <data name="Finance.SponsorshipAccountFund" xml:space="preserve">
-    <value>الحساب المختار ليس في صندوق الكفالة.</value>
-  </data>
-  <data name="Party.MoveOtherParty" xml:space="preserve">
-    <value>النقل يكون بين جيوب الكفيل نفسه فقط.</value>
-  </data>
-  <data name="Party.MoveFundMismatch" xml:space="preserve">
-    <value>جيب هذه الكفالة في صندوق آخر.</value>
-  </data>
   <data name="Party.Inactive" xml:space="preserve">
     <value>الطرف غير نشط؛ لا تُسجَّل له حركة جديدة.</value>
-  </data>
-  <data name="Party.FreeFundNotEmpty" xml:space="preserve">
-    <value>لا يتغير صندوق الرصيد الحر إلا وهو صفر.</value>
-  </data>
-  <data name="Party.HasMovement" xml:space="preserve">
-    <value>لهذا الطرف حركة في حسابه لدى الجمعية.</value>
   </data>
   <!-- NWF: one need = one item (04-api "Errors"); the NeedLine.* codes are gone. -->
   <data name="Need.Moved" xml:space="preserve">
@@ -3509,5 +3470,8 @@
   </data>
   <data name="Preference.InvalidId" xml:space="preserve">
     <value>معرّف العنصر المثبّت مطلوب، ولا يزيد على {0} حرفًا.</value>
+  </data>
+  <data name="Permission.CannotLiftDenialYouLack" xml:space="preserve">
+    <value>لا يمكنك إلغاء منع صلاحية لا تملكها، ولا تقديم موعد انتهائه؛ اطلب ذلك من مسؤول النظام.</value>
   </data>
 </root>

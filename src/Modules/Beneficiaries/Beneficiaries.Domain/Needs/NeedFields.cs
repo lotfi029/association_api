@@ -8,7 +8,7 @@ internal sealed record NeedReceiver(string? Name, string? NationalId, string? Ph
 internal sealed record NeedStockFields(
     Guid ItemId, decimal Quantity, bool WholeOnly, Guid? WarehouseId, NeedReceiver? Receiver, NeedLendingPeriod Period);
 
-/// <summary>NWF: a finance need's fields. <see cref="FundId"/> is copied from the account by the caller; the account and the
+/// <summary>NWF: a finance need's fields. <see cref="FundId"/> is the fund that serves needs, set by the caller; the account and the
 /// expense category may be empty («بيانات ناقصة»).</summary>
 internal sealed record NeedMoneyFields(decimal Amount, Guid? AccountId, Guid? FundId, Guid? ExpenseCategoryId);
 

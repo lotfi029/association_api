@@ -11,6 +11,7 @@ using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Validation;
 using Finance.Contracts.Needs;
+using Finance.Contracts.Parties;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Lending;
@@ -40,7 +41,7 @@ internal sealed class GetFamilyAidValidator : AbstractValidator<GetFamilyAidQuer
 /// </summary>
 internal sealed class GetFamilyAidHandler(
     BeneficiariesDbContext db, ICurrentUser currentUser, IProductDirectory products, INeedSupplyReader supply, INeedExpenseReader expenses,
-    IFamilyIssueReader issues, ILendingDirectory lendings)
+    IFamilyIssueReader issues, ILendingDirectory lendings, ISponsorshipMoneyReader sponsorshipMoney)
     : IQueryHandler<GetFamilyAidQuery, IReadOnlyList<FamilyAidItem>>
 {
     public async Task<Result<IReadOnlyList<FamilyAidItem>>> HandleAsync(GetFamilyAidQuery query, CancellationToken ct = default)
@@ -109,7 +110,7 @@ internal sealed class GetFamilyAidHandler(
                 d.IsReturn ? "Returned" : d.Status, WarehouseId: d.WarehouseId));
     }
 
-    /// <summary>The disbursement lines whose order was executed: dated by their confirmation, else by the execution.</summary>
+    /// <summary>The disbursement lines whose order was executed, a cash one only once its money is posted: dated by their confirmation, else by the execution.</summary>
     private async Task<List<Payment>> PaymentsAsync(Guid[] ids, CancellationToken ct)
     {
         var lines = await (
@@ -131,8 +132,12 @@ internal sealed class GetFamilyAidHandler(
                 l.ConfirmedAtUtc,
                 o.ExecutedAtUtc,
                 o.Number,
+                o.Kind,
                 n.TitleAr,
             }).ToListAsync(ct);
+        IReadOnlyDictionary<Guid, SponsorshipDocumentState> states = await SpnFinanceStates.ReadAsync(
+            sponsorshipMoney, lines.Where(l => l.Kind == OrderKind.Cash).Select(l => l.OrderId), ct);
+        lines.RemoveAll(l => l.Kind == OrderKind.Cash && !SpnFinanceStates.IsPaid(states, l.OrderId));
         HashSet<Guid> hidden = await SpnReads.HiddenNeedIdsAsync(db, currentUser, lines.Select(l => l.NeedId), ct);
         return [.. lines.Select(l => new Payment(
             new FamilyAidItem(

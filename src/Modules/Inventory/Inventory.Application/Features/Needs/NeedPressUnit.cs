@@ -498,7 +498,6 @@ internal sealed class NeedPressUnitHandler(
         }
 
         PurchaseOrder order = created.Value!;
-        order.SetFund(await db.Warehouses.Where(w => w.Id == warehouseId).Select(w => w.FundId).FirstOrDefaultAsync(ct)); // D8
         db.PurchaseOrders.Add(order);
         Guid[] bought = [.. buy.Select(b => b.Need.ItemId!.Value).Distinct()];
         Dictionary<Guid, Guid> stockUnits = await db.Items.AsNoTracking().Where(i => bought.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => i.StockUomId, ct);

@@ -6,7 +6,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Csv;
 using BuildingBlocks.Web.Results;
 using Finance.Contracts;
-using Finance.Contracts.Parties;
+using Finance.Contracts.Families;
 using Finance.Contracts.Reports;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
@@ -29,6 +29,13 @@ internal sealed class FinanceReportEndpoints : IEndpoint
     public void MapEndpoint(IEndpointRouteBuilder app)
     {
         RouteGroupBuilder reports = app.MapGroup("/api/finance/reports").WithTags("Finance.Reports");
+
+        reports.MapGet("/summary", async (
+            ICurrentUser user, IQueryHandler<GetSummaryReportQuery, SummaryReport> handler, CancellationToken ct,
+            DateOnly from, DateOnly to, Guid? fundId = null, string? format = null) =>
+            await Respond(user, format, _ => handler.HandleAsync(new GetSummaryReportQuery(from, to, fundId), ct), FinanceReportCsv.Summary,
+                r => $"summary-{r.From:yyyyMMdd}-{r.To:yyyyMMdd}.csv"))
+            .RequirePermission(FinancePermissions.Reports.View);
 
         reports.MapGet("/fund-statement", async (
             ICurrentUser user, IQueryHandler<GetFundStatementQuery, FundStatement> handler, CancellationToken ct,
@@ -82,32 +89,17 @@ internal sealed class FinanceReportEndpoints : IEndpoint
         reports.MapGet("/register", async (
             ICurrentUser user, IQueryHandler<GetRegisterQuery, RegisterPage> handler, CancellationToken ct,
             DateOnly? from = null, DateOnly? to = null, string? type = null, string? status = null, Guid? fundId = null, Guid? accountId = null,
-            Guid? categoryId = null, int page = 1, int size = 20, string? sort = null, string? format = null) =>
+            Guid? categoryId = null, int page = 1, int size = 20, string? sort = null, string? format = null, string? source = null) =>
             await Respond(user, format, export => handler.HandleAsync(new GetRegisterQuery(
-                    from, to, type, status, fundId, accountId, categoryId, page, size, export, sort), ct),
+                    from, to, type, status, fundId, accountId, categoryId, page, size, export, sort, source), ct),
                 FinanceReportCsv.Register, _ => "register.csv"))
-            .RequirePermission(FinancePermissions.Reports.View);
-
-        // PTY phase 5: the party reports - fund-scoped, JSON or CSV (PartyCsv).
-        reports.MapGet("/party-balances", async (
-            ICurrentUser user, IQueryHandler<GetPartyBalancesReportQuery, PartyBalancesReport> handler, CancellationToken ct,
-            DateOnly? asOf = null, string? type = null, Guid? fundId = null, string? format = null) =>
-            await Respond(user, format, _ => handler.HandleAsync(new GetPartyBalancesReportQuery(asOf, type, fundId), ct),
-                PartyCsv.Balances, r => $"party-balances-{r.AsOf:yyyyMMdd}.csv"))
             .RequirePermission(FinancePermissions.Reports.View);
 
         reports.MapGet("/family-received", async (
             ICurrentUser user, IQueryHandler<GetFamilyReceivedReportQuery, FamilyReceivedReport> handler, CancellationToken ct,
             DateOnly? from = null, DateOnly? to = null, Guid? familyId = null, string? format = null) =>
             await Respond(user, format, _ => handler.HandleAsync(new GetFamilyReceivedReportQuery(from, to, familyId), ct),
-                PartyCsv.FamilyReceived, r => $"family-received-{r.From:yyyyMMdd}-{r.To:yyyyMMdd}.csv"))
-            .RequirePermission(FinancePermissions.Reports.View);
-
-        reports.MapGet("/association-money", async (
-            ICurrentUser user, IQueryHandler<GetAssociationMoneyReportQuery, AssociationMoneyReport> handler, CancellationToken ct,
-            DateOnly? asOf = null, string? format = null) =>
-            await Respond(user, format, _ => handler.HandleAsync(new GetAssociationMoneyReportQuery(asOf), ct),
-                PartyCsv.AssociationMoney, r => $"association-money-{r.AsOf:yyyyMMdd}.csv"))
+                FamilyReceivedCsv.Write, r => $"family-received-{r.From:yyyyMMdd}-{r.To:yyyyMMdd}.csv"))
             .RequirePermission(FinancePermissions.Reports.View);
 
         app.MapGet("/api/finance/dashboard", async (IQueryHandler<GetFinanceDashboardQuery, FinanceDashboard> handler, CancellationToken ct) =>
@@ -153,6 +145,42 @@ internal sealed class FinanceReportEndpoints : IEndpoint
 /// <see cref="CsvFormat"/> (BS-A6: <c>dd/MM/yyyy</c> dates, local <c>dd/MM/yyyy HH:mm</c>, «نعم»/«لا»).</summary>
 internal static class FinanceReportCsv
 {
+    /// <summary>A pocket's money is already in its fund's row, so its own row says that it is a part of it.</summary>
+    public static string FundName(string nameAr, Guid? parentFundId) => parentFundId is null ? nameAr : $"منه جيب: {nameAr}";
+
+    public static string Summary(SummaryReport r)
+    {
+        var sb = new StringBuilder();
+        void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
+        Row("من", r.From, "إلى", r.To);
+        Row("الصندوق", "أول الفترة", "دخل", "مصروف", "الصافي", "تحويلات وقروض وفروق", "آخر الفترة");
+        foreach (SummaryFund f in r.Funds)
+        {
+            Row(FundName(f.FundNameAr, f.ParentFundId), f.Opening, f.Income, f.Expense, f.Net, f.Other, f.Closing);
+        }
+
+        Row("الإجمالي", r.Total.Opening, r.Total.Income, r.Total.Expense, r.Total.Net, r.Total.Other, r.Total.Closing);
+        Row();
+        Row("الحساب", "الاسم", "النوع", "أول الفترة", "آخر الفترة");
+        foreach (SummaryAccount a in r.Accounts)
+        {
+            Row(a.Number, a.NameAr, FinanceEnumLabels.Ar<AccountType>(a.Type), a.Opening, a.Closing);
+        }
+
+        Row("إجمالي الخزائن", null, null, r.CashOpening, r.CashClosing);
+        Row("إجمالي البنك", null, null, r.BankOpening, r.BankClosing);
+        if (r.Loans is SummaryLoans loans)
+        {
+            Row();
+            Row("القرض الحسن", "المبلغ");
+            Row("المطلوب في الفترة", loans.Required);
+            Row("المحصَّل في الفترة", loans.Collected);
+            Row("الفرق", loans.Difference);
+        }
+
+        return sb.ToString();
+    }
+
     public static string FundStatement(FundStatement r)
     {
         var sb = new StringBuilder();
@@ -214,10 +242,10 @@ internal static class FinanceReportCsv
         {
             foreach (AccountBalance a in f.Accounts)
             {
-                Row(f.FundNameAr, a.Number, a.NameAr, FinanceEnumLabels.Ar<AccountType>(a.Type), a.IsActive, a.Balance);
+                Row(FundName(f.FundNameAr, f.ParentFundId), a.Number, a.NameAr, FinanceEnumLabels.Ar<AccountType>(a.Type), a.IsActive, a.Balance);
             }
 
-            Row(f.FundNameAr, "إجمالي", null, null, null, f.Total);
+            Row(FundName(f.FundNameAr, f.ParentFundId), "إجمالي", null, null, null, f.Total);
         }
 
         return sb.ToString();
@@ -266,11 +294,11 @@ internal static class FinanceReportCsv
     {
         var sb = new StringBuilder();
         void Row(params object?[] cells) => sb.AppendLine(CsvFormat.Row(cells));
-        Row("الرقم", "النوع", "الحالة", "التاريخ", "المبلغ", "الصندوق", "الحساب", "البند", "آلي", "يحتاج مراجعة",
+        Row("الرقم", "النوع", "الحالة", "التاريخ", "المبلغ", "الصندوق", "الحساب", "البند", "آلي", "يحتاج مراجعة", "المصدر",
             "أنشأه", "في", "قدّمه", "في", "رحّله", "في", "رفضه", "في", "ألغاه", "في");
         foreach (RegisterRow x in r.Rows)
         {
-            Row(x.Number, FinanceEnumLabels.Ar<TransactionType>(x.Type), FinanceEnumLabels.Ar<TransactionStatus>(x.Status), x.Date, x.Amount, x.FundNameAr, x.AccountNameAr, x.CategoryNameAr, x.IsSystemGenerated, x.NeedsReview,
+            Row(x.Number, FinanceEnumLabels.Ar<TransactionType>(x.Type), FinanceEnumLabels.Ar<TransactionStatus>(x.Status), x.Date, x.Amount, x.FundNameAr, x.AccountNameAr, x.CategoryNameAr, x.IsSystemGenerated, x.NeedsReview, FinanceEnumLabels.Ar<TransactionSource>(x.Source),
                 x.CreatedByAr, x.CreatedAtUtc, x.SubmittedByAr, x.SubmittedAtUtc, x.ApprovedByAr, x.ApprovedAtUtc, x.RejectedByAr, x.RejectedAtUtc,
                 x.CancelledByAr, x.CancelledAtUtc);
         }

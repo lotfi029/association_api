@@ -7,7 +7,7 @@ namespace Finance.Infrastructure.Endpoints;
 
 /// <summary>
 /// CSV-1. The one Arabic label table for the Finance enum values a file shows a person (<see cref="FinanceReportCsv"/>):
-/// transaction type and status, account type, payment method, sponsorship status, reconciliation kind and status,
+/// transaction type, status and source, account type, payment method, sponsorship status, reconciliation kind and status,
 /// overpayment policy, and the ledger entry type and category direction the statements write. The report contracts carry
 /// the enum names (JSON keeps them); a CSV cell maps them here. Unknown or empty names pass through unchanged.
 /// Twin of association_web <c>src/app/util/enum-labels.ts</c> (the words are copied from it verbatim) and of Kitchen's
@@ -23,12 +23,20 @@ internal static class FinanceEnumLabels
         [TransactionType.Transfer] = "تحويل",
         [TransactionType.Adjustment] = "تسوية فرق",
         [TransactionType.Reversal] = "عكس",
+        [TransactionType.FundTransfer] = "تحويل بين الصناديق",
         // transactionStatus
         [TransactionStatus.Draft] = "مسودة",
         [TransactionStatus.PendingApproval] = "بانتظار الترحيل",
         [TransactionStatus.Approved] = "مُرحّل",
         [TransactionStatus.Rejected] = "مرفوض",
         [TransactionStatus.Cancelled] = "ملغي",
+        // transactionSource
+        [TransactionSource.Inventory] = "المخزن",
+        [TransactionSource.Kitchen] = "المطبخ",
+        [TransactionSource.Needs] = "احتياجات الأسر",
+        [TransactionSource.Sponsorships] = "الكفالات",
+        [TransactionSource.Loans] = "القرض الحسن",
+        [TransactionSource.Manual] = "إدخال يدوي",
         // accountType
         [AccountType.Cash] = "خزينة نقدية",
         [AccountType.Bank] = "حساب بنكي",
@@ -56,6 +64,8 @@ internal static class FinanceEnumLabels
         [LedgerEntryType.AdjustmentOut] = "تسوية فرق (عجز)",
         [LedgerEntryType.ReversalIn] = "عكس (وارد)",
         [LedgerEntryType.ReversalOut] = "عكس (صادر)",
+        [LedgerEntryType.FundOut] = "تحويل إلى صندوق آخر",
+        [LedgerEntryType.FundIn] = "تحويل من صندوق آخر",
         // categoryDirection
         [CategoryDirection.Income] = "إيراد",
         [CategoryDirection.Expense] = "مصروف",
@@ -103,48 +113,8 @@ internal static class FinanceEnumLabels
         [ContactOutcome.Refuses] = "يرفض",
         [ContactOutcome.WillRenew] = "سيجدد",
         [ContactOutcome.WillStop] = "سيتوقف",
-        // entryTemplate / entryPlace / entryStatus
-        [EntryTemplate.Bill] = "فاتورة لم تُدفع",
-        [EntryTemplate.OwedToUs] = "مبلغ مستحق لنا",
-        [EntryTemplate.Retype] = "تصحيح نوع عملية",
-        [EntryTemplate.Opening] = "أرصدة البداية",
-        [EntryTemplate.Forgive] = "إعفاء",
-        [EntryTemplate.Free] = "تسوية حرة",
-        [EntryTemplate.Payroll] = "مستحقات الرواتب",
-        [EntryPlace.ExpenseType] = "نوع صرف",
-        [EntryPlace.IncomeType] = "نوع وارد",
-        [EntryPlace.WeOwe] = "مستحقات علينا",
-        [EntryPlace.OwedToUs] = "مستحقات لنا",
-        [EntryPlace.Assets] = "الأصول الثابتة",
-        [EntryPlace.Loans] = "قروض لدى المستفيدين",
-        [EntryPlace.Opening] = "أرصدة البداية",
-        [EntryStatus.Draft] = "مسودة",
-        [EntryStatus.Pending] = "بانتظار الترحيل",
-        [EntryStatus.Approved] = "مُرحّلة",
-        [EntryStatus.Rejected] = "مرفوضة",
-        [EntryStatus.Cancelled] = "ملغاة",
-        [EntryStatus.Reversed] = "معكوسة",
         // RAP (2026-12): assetSource / assetStatus / disposalType / payrollStatus left with fixed assets and payroll. The
-        // CategoryKind, EntryTemplate and EntryPlace values above stay - old rows still show them.
-        // PTY P5: partyType / partyLedgerKind - the words of association_docs modules/finance/party-accounts/05-web.md «Labels», the web twins
-        // in enum-labels.ts (P6); partyStatus / partyDirection are new words, added to the web in P6 too.
-        [PartyType.Sponsor] = "كفيل",
-        [PartyType.Family] = "أسرة",
-        [PartyType.Association] = "الجمعية",
-        [PartyLedgerKind.Payment] = "دفعة كفالة",
-        [PartyLedgerKind.Donation] = "تبرع",
-        [PartyLedgerKind.GeneralIncome] = "إيراد عام",
-        [PartyLedgerKind.Spending] = "صرف",
-        [PartyLedgerKind.Received] = "استلم",
-        [PartyLedgerKind.Loan] = "قرض",
-        [PartyLedgerKind.LoanRepaid] = "سداد قرض",
-        [PartyLedgerKind.ChargedForOther] = "صرف عن غيره",
-        [PartyLedgerKind.Move] = "نقل بين الجيوب",
-        [PartyLedgerKind.Reversal] = "عكس",
-        [PartyStatus.Active] = "نشط",
-        [PartyStatus.Closed] = "مغلق",
-        [PartyDirection.In] = "وارد",
-        [PartyDirection.Out] = "صادر",
+        // CategoryKind values above stay - old rows still show them.
         // PTY close-out B: an SPN document's state in Finance - twin of web enum-labels `financeState` (05-web «Labels»).
         [SponsorshipDocumentState.Waiting] = "بانتظار الترحيل",
         [SponsorshipDocumentState.Posted] = "مُرحّل",

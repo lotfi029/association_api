@@ -7,61 +7,47 @@ using SharedKernel;
 
 namespace Finance.Application.Features.Transactions;
 
-internal sealed record TransferAccounts(ResolvedAccount From, ResolvedAccount To);
-
 /// <summary>
-/// D-FIN-14: a transfer moves money between two different accounts (Cash→Bank, Bank→Cash, Bank→Bank, Cash→Cash), in one
-/// fund or across funds (inter-fund when the funds differ). The same account twice is a 400. Both accounts must be in scope
-/// to create or edit one (the register shows it from either side; approving it needs both, <c>TransactionApproval</c>).
-/// Never income or expense (FR-21): no category, no payment-method rule.
+/// D-FIN-14: a transfer moves money between two different accounts (Cash→Bank, Bank→Cash, Bank→Bank, Cash→Cash), and
+/// the money stays the same fund's (moving it to another fund is a <see cref="TransactionType.FundTransfer"/>). The same account
+/// twice is a 400. Never income or expense (FR-21): no category, no payment-method rule.
 /// </summary>
 internal static class TransferRules
 {
-    public static async Task<Result<TransferAccounts>> CheckAsync(
+    /// <param name="complete">False for a Draft: the accounts it still waits for are asked for by submit.</param>
+    public static async Task<Result<DocumentPlace>> CheckAsync(
         FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, DateOnly date, Guid? fromAccountId, Guid? toAccountId,
-        PaymentMethod? method, CancellationToken ct)
+        Guid? fundId, bool complete, CancellationToken ct)
     {
-        _ = method;
         if (date > OrganizationCalendar.Today(timeProvider))
         {
-            return Result.Failure<TransferAccounts>(FinanceErrors.FutureDate);
+            return FinanceErrors.FutureDate;
         }
 
-        if (fromAccountId is not Guid fromId || toAccountId is not Guid toId)
+        if (complete && (fromAccountId is null || toAccountId is null))
         {
-            return Result.Failure<TransferAccounts>(TransactionErrors.AccountRequired);
+            return TransactionErrors.AccountRequired;
         }
 
-        if (fromId == toId)
+        if (fromAccountId is not null && fromAccountId == toAccountId)
         {
-            return Result.Failure<TransferAccounts>(TransactionErrors.SameAccount);
+            return TransactionErrors.SameAccount;
         }
 
-        Result<ResolvedAccount> from = await TransactionRules.ResolveAccountAsync(db, fundContext, fromId, ct);
-        if (from.IsFailure)
+        foreach (Guid id in new[] { fromAccountId, toAccountId }.OfType<Guid>())
         {
-            return Result.Failure<TransferAccounts>(from.Error);
-        }
-
-        Result<ResolvedAccount> to = await TransactionRules.ResolveAccountAsync(db, fundContext, toId, ct);
-        if (to.IsFailure)
-        {
-            return Result.Failure<TransferAccounts>(to.Error);
-        }
-
-        foreach (ResolvedAccount a in new[] { from.Value!, to.Value! })
-        {
-            if (!a.IsActive)
+            Result<ResolvedAccount> account = await TransactionRules.ResolveAccountAsync(db, fundContext, id, ct);
+            if (account.IsFailure)
             {
-                return Result.Failure<TransferAccounts>(FinanceErrors.AccountInactive);
+                return account.Error;
             }
 
-            if (!a.FundIsActive)
+            if (!account.Value!.IsActive)
             {
-                return Result.Failure<TransferAccounts>(FinanceErrors.FundInactive);
+                return FinanceErrors.AccountInactive;
             }
         }
 
-        return Result.Success(new TransferAccounts(from.Value!, to.Value!));
+        return await TransactionRules.PlaceAsync(db, fundContext, fundId, ct);
     }
 }

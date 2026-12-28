@@ -7,19 +7,19 @@ namespace Kitchen.Contracts.Production;
 // store view and the extras on lines. Quantities are in the item's V3 stock unit.
 
 /// <summary>D3: a production line is the production document - meal, recipe version (null = the meal's current one), servings,
-/// planned date, an optional sponsor, fund, warehouse and name. Fund and warehouse may stay empty while Draft.</summary>
+/// planned date, an optional sponsor, warehouse and name. The warehouse may stay empty while Draft.</summary>
 public sealed record CreateProductionLineCommand(
-    Guid MealId, int Servings, DateOnly PlannedDate, Guid? RecipeVersionId, Guid? SponsorSupplierId, Guid? FundId, Guid? WarehouseId,
+    Guid MealId, int Servings, DateOnly PlannedDate, Guid? RecipeVersionId, Guid? SponsorSupplierId, Guid? WarehouseId,
     string? NameAr = null, string? Notes = null) : ICommand<Guid>;
 
-/// <summary>D3: fund and warehouse change until the line is In production (409 <c>Line.SourcesLocked</c> after).</summary>
+/// <summary>D3: the warehouse changes until the line is In production (409 <c>Line.SourcesLocked</c> after).</summary>
 public sealed record UpdateProductionLineCommand(
-    Guid Id, int Servings, DateOnly PlannedDate, Guid? RecipeVersionId, Guid? FundId = null, Guid? WarehouseId = null, bool SetSources = false,
+    Guid Id, int Servings, DateOnly PlannedDate, Guid? RecipeVersionId, Guid? WarehouseId = null, bool SetSources = false,
     string? Notes = null, bool SetNotes = false) : ICommand;
 
-/// <summary><c>FundId</c>/<c>WarehouseId</c> are applied only when <c>SetSources</c> is true (older clients send neither).</summary>
+/// <summary><c>WarehouseId</c> is applied only when <c>SetSources</c> is true (older clients send neither).</summary>
 public sealed record UpdateProductionLineRequest(
-    int Servings, DateOnly PlannedDate, Guid? RecipeVersionId, Guid? FundId = null, Guid? WarehouseId = null, bool SetSources = false,
+    int Servings, DateOnly PlannedDate, Guid? RecipeVersionId, Guid? WarehouseId = null, bool SetSources = false,
     string? Notes = null, bool SetNotes = false);
 
 /// <summary>Owner (2026-12-02): a line's own name, in any status; null or blank shows the meal name.</summary>
@@ -35,7 +35,7 @@ public sealed record CancelProductionLineCommand(Guid Id, string? Reason) : ICom
 
 public sealed record LineReasonRequest(string? Reason);
 
-/// <summary>D5/D6: approve one Draft line - needs a fund and a warehouse (409 <c>Line.SourcesRequired</c>); the creator may
+/// <summary>D5/D6: approve one Draft line - needs a warehouse (409 <c>Line.SourcesRequired</c>); the creator may
 /// approve. Ingredients are copied from the recipe version (frozen), stock is given from the kitchen store first, then the line's
 /// warehouse (first approved, first served); the rest is to buy. Returns the line's supply plan.</summary>
 public sealed record ApproveProductionLineCommand(Guid Id) : ICommand<LineSupplyPlan>;
@@ -46,7 +46,7 @@ public sealed record ProductionLineSummary(
     Guid Id, string Number, Guid MealId, string? MealNameAr,
     Guid? SponsorSupplierId, Guid RecipeVersionId, string? RecipeVersionCode, int PlannedServings, int ProducedServings, int OpenServings,
     DateOnly PlannedDate, string Status, string? ClosedReason, decimal? EstCost, decimal? EstPerServing, DateOnly? EstReadyDate, DateTime? ApprovedAtUtc,
-    int RunCount, string? NameAr = null, string? StoredStatus = null, bool IsShort = false, Guid? FundId = null, string? FundNameAr = null,
+    int RunCount, string? NameAr = null, string? StoredStatus = null, bool IsShort = false,
     Guid? WarehouseId = null, string? WarehouseNameAr = null, Guid? CreatedByEmployeeId = null, string? Notes = null)
 {
     /// <summary>The line's own name, else its meal's name - what every screen shows before the number.</summary>
@@ -73,7 +73,7 @@ public sealed record GetProductionLineQuery(Guid Id) : IQuery<ProductionLineDeta
 /// (X-Total-Count = every match); K-R0 adds the optional 0-based page pair (RV6). <c>Status</c> is one status or a comma list;
 /// <c>Search</c> matches the line number or the meal name. <c>EstCost</c>/<c>EstPerServing</c> null without Kitchen.Costing.View.</summary>
 public sealed record GetProductionLinesQuery(
-    Guid? FundId, Guid? WarehouseId, Guid? MealId, string? Status, DateOnly? From, DateOnly? To,
+    Guid? WarehouseId, Guid? MealId, string? Status, DateOnly? From, DateOnly? To,
     int? Page = null, int? PageSize = null, string? Search = null, bool? CreatedByMe = null) : IQuery<IReadOnlyList<ProductionLineSummary>>;
 
 /// <summary>K-R0: the status chips' counts for the lines list - the list's own filters except its status (RD2 rule).</summary>
@@ -114,7 +114,7 @@ public sealed record LineSupplyPlan(Guid LineId, string LineNumber, Guid? Source
 public sealed record GetSupplyPlanQuery(Guid LineId, Guid? SourceWarehouseId) : IQuery<LineSupplyPlan>;
 
 /// <summary>D8: «أمر شراء» on approved lines - what each line still has to buy. <c>DestinationWarehouseId</c> null = the kitchen
-/// (the kitchen store); <c>FundId</c> defaults from the destination (kitchen → the first line's fund, a warehouse → its fund);
+/// (the kitchen store);
 /// <c>SupplierId</c> defaults to «الجمعية» (PO-supplier rule). <c>PurchaseOrderId</c> appends to an existing Draft PO of the same
 /// destination. One purchase-only material request per line links it to the PO. 409 <c>Supply.NothingToBuy</c>.
 /// KL-A3: <c>Items</c>, when sent, replace the computed buys (quantity in any of the item's units, an optional unit price in that unit,
@@ -122,21 +122,20 @@ public sealed record GetSupplyPlanQuery(Guid LineId, Guid? SourceWarehouseId) : 
 /// (otherwise the draft stays with the kitchen). A PO's creation date is never taken from the caller.
 /// <c>RequestKey</c>: the <c>Idempotency-Key</c> header, never the body - a repeat is done once.</summary>
 public sealed record CreateLinePurchaseOrderCommand(
-    IReadOnlyList<Guid> LineIds, Guid? DestinationWarehouseId, Guid? FundId, Guid? SupplierId, Guid? PurchaseOrderId, DateOnly? RequestedDeliveryDate,
+    IReadOnlyList<Guid> LineIds, Guid? DestinationWarehouseId, Guid? SupplierId, Guid? PurchaseOrderId, DateOnly? RequestedDeliveryDate,
     IReadOnlyList<LinePurchaseItem>? Items = null, string? Notes = null, bool SendForApproval = false, Guid? RequestKey = null)
     : ICommand<RequestPurchaseResult>;
 
 public sealed record LinePurchaseItem(Guid ItemId, decimal Quantity, Guid? UomId = null, decimal? UnitPrice = null, Guid? LineId = null);
 
 public sealed record CreateLinePurchaseOrderRequest(
-    IReadOnlyList<Guid>? LineIds = null, Guid? DestinationWarehouseId = null, Guid? FundId = null, Guid? SupplierId = null, Guid? PurchaseOrderId = null,
+    IReadOnlyList<Guid>? LineIds = null, Guid? DestinationWarehouseId = null, Guid? SupplierId = null, Guid? PurchaseOrderId = null,
     DateOnly? RequestedDeliveryDate = null, IReadOnlyList<LinePurchaseItem>? Items = null, string? Notes = null, bool SendForApproval = false);
 
 public sealed record RequestPurchaseLine(Guid LineId, string LineNumber, Guid ItemId, decimal Quantity);
 
 public sealed record RequestPurchaseResult(
-    Guid PurchaseOrderId, bool Appended, DateOnly? RequestedDeliveryDate, IReadOnlyList<RequestPurchaseLine> Lines, Guid? DestinationWarehouseId = null,
-    Guid? FundId = null);
+    Guid PurchaseOrderId, bool Appended, DateOnly? RequestedDeliveryDate, IReadOnlyList<RequestPurchaseLine> Lines, Guid? DestinationWarehouseId = null);
 
 public sealed record MaterialRequestLineItem(
     Guid ItemId, string? ItemNameAr, decimal TransferQty, decimal ReceivedQty, decimal PurchaseQty, decimal PurchaseReceivedQty,
@@ -248,14 +247,14 @@ public sealed record GetProductionExtraQuery(Guid Id) : IQuery<ProductionExtraSu
 
 // ---------------------------------------------------------------- D4: production settings
 
-/// <summary>D4 «إعدادات الإنتاج»: the default production fund and warehouse (each optional).</summary>
-public sealed record ProductionSettings(Guid? DefaultFundId, string? DefaultFundNameAr, Guid? DefaultWarehouseId, string? DefaultWarehouseNameAr);
+/// <summary>D4 «إعدادات الإنتاج»: the default production warehouse (optional).</summary>
+public sealed record ProductionSettings(Guid? DefaultWarehouseId, string? DefaultWarehouseNameAr);
 
 public sealed record GetProductionSettingsQuery : IQuery<ProductionSettings>;
 
-public sealed record UpdateProductionSettingsCommand(Guid? DefaultFundId, Guid? DefaultWarehouseId) : ICommand<ProductionSettings>;
+public sealed record UpdateProductionSettingsCommand(Guid? DefaultWarehouseId) : ICommand<ProductionSettings>;
 
-public sealed record UpdateProductionSettingsRequest(Guid? DefaultFundId, Guid? DefaultWarehouseId);
+public sealed record UpdateProductionSettingsRequest(Guid? DefaultWarehouseId);
 
 // ---------------------------------------------------------------- KL-A6: «مخازن المطبخ»
 
@@ -289,7 +288,7 @@ public sealed record GetLineMaterialsQuery(Guid LineId) : IQuery<LineMaterialsVi
 
 // ---------------------------------------------------------------- other costs (KOC, on lines only)
 
-/// <summary>KOC: a «تكلفة أخرى» of a production line, paid from the line's fund. <c>PaymentStatus</c>: Recording (the Finance
+/// <summary>KOC: a «تكلفة أخرى» of a production line, paid from the fund that serves the kitchen. <c>PaymentStatus</c>: Recording (the Finance
 /// draft is still being created), Draft, PendingApproval, Approved, Rejected, Cancelled, Reversed. Money null without
 /// <c>Kitchen.Costing.View</c>.</summary>
 public sealed record LineOtherCost(

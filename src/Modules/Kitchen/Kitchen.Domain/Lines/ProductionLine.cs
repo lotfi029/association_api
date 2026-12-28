@@ -28,8 +28,7 @@ internal sealed class ProductionLine : Entity, IAuditable
 
     /// <summary>Plan A2: optional notes (≤ 500), editable in any status.</summary>
     public string? Notes { get; private set; }
-    /// <summary>PNK (owner, 2026-12-04): the fund that pays for the line (its purchases, other costs). Optional while
-    /// Draft, required to approve, fixed from «إنتاج».</summary>
+    /// <summary>The fund this line was once paid from. History only: Finance picks the fund that serves the kitchen.</summary>
     public Guid? FundId { get; private set; }
 
     /// <summary>PNK: the main warehouse materials come from at approval and leftovers go back to by default.</summary>
@@ -61,7 +60,7 @@ internal sealed class ProductionLine : Entity, IAuditable
 
     public static Result<ProductionLine> Create(
         string number, Guid mealId, Guid? sponsorSupplierId, Guid recipeVersionId, int plannedServings, DateOnly plannedDate,
-        Guid? fundId, Guid? warehouseId, string? nameAr = null)
+        Guid? warehouseId, string? nameAr = null)
     {
         if (DomainErrors.Blank(number))
         {
@@ -83,7 +82,6 @@ internal sealed class ProductionLine : Entity, IAuditable
             Number = number,
             MealId = mealId,
             SponsorSupplierId = sponsorSupplierId,
-            FundId = fundId,
             WarehouseId = warehouseId,
             RecipeVersionId = recipeVersionId,
             PlannedServings = plannedServings,
@@ -168,8 +166,8 @@ internal sealed class ProductionLine : Entity, IAuditable
 
     public void SetSponsor(Guid? sponsorSupplierId) => SponsorSupplierId = sponsorSupplierId;
 
-    /// <summary>PNK: the fund and the warehouse are changed until «إنتاج» (D3).</summary>
-    public Result SetFundAndWarehouse(Guid? fundId, Guid? warehouseId)
+    /// <summary>PNK: the warehouse is changed until «إنتاج» (D3).</summary>
+    public Result SetWarehouse(Guid? warehouseId)
     {
         if (!IsOpen)
         {
@@ -187,7 +185,6 @@ internal sealed class ProductionLine : Entity, IAuditable
             return LineErrors.WarehouseLocked;
         }
 
-        FundId = fundId;
         WarehouseId = warehouseId;
         return Result.Success();
     }
@@ -200,7 +197,7 @@ internal sealed class ProductionLine : Entity, IAuditable
             return LineErrors.NotDraft;
         }
 
-        if (FundId is null || WarehouseId is null)
+        if (WarehouseId is null)
         {
             return LineErrors.SourcesRequired;
         }

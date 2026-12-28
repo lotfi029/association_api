@@ -41,11 +41,12 @@ internal sealed class ApplyOverrideBatchValidator : AbstractValidator<ApplyOverr
 /// <c>Identity.Roles.AssignPermissions</c> (a "Denied" item, or a "Reset" of an existing permanent
 /// grant - the same two cases <see cref="DenyOverrideHandler"/>/<see cref="ResetOverrideHandler"/>
 /// check individually). SEC-2/B1: now scope-checked via <c>ScopeGuard</c> - the G5 check above
-/// makes the self-in-scope case (R1) moot here.
+/// makes the self-in-scope case (R1) moot here. Then <c>PrivilegeGuard</c>: never on a
+/// more-privileged person, and never lifting a denial that takes away more than the actor holds; nothing of the batch is saved.
 /// </summary>
 internal sealed class ApplyOverrideBatchHandler(
     HrDbContext db, IPermissionRegistry registry, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider,
-    UserManager<Employee> userManager)
+    UserManager<Employee> userManager, IEffectivePermissionService permissions)
     : ICommandHandler<ApplyOverrideBatchCommand>
 {
     public async Task<Result> HandleAsync(ApplyOverrideBatchCommand command, CancellationToken ct = default)
@@ -60,6 +61,12 @@ internal sealed class ApplyOverrideBatchHandler(
         if (scoped.IsFailure)
         {
             return scoped;
+        }
+
+        Result withinActor = await PrivilegeGuard.EnsureTargetWithinActorAsync(permissions, currentUser, command.EmployeeId, ct);
+        if (withinActor.IsFailure)
+        {
+            return withinActor;
         }
 
         foreach (OverrideBatchItem item in command.Items)
@@ -86,6 +93,18 @@ internal sealed class ApplyOverrideBatchHandler(
             .Where(o => o.UserId == command.EmployeeId)
             .ToListAsync(ct);
         var existingByPermission = existingOverrides.ToDictionary(o => o.Permission, StringComparer.Ordinal);
+        DateTimeOffset now = timeProvider.GetUtcNow();
+
+        foreach (OverrideBatchItem item in command.Items)
+        {
+            Result mayLift = PrivilegeGuard.EnsureMayLiftDenial(
+                currentUser, registry, existingByPermission.GetValueOrDefault(item.Permission), now,
+                deniedAgain: item.State == "Denied", newExpiresAt: item.ExpiresAt);
+            if (mayLift.IsFailure)
+            {
+                return mayLift;
+            }
+        }
 
         OverrideBatchItem? assignPermissionsItem = command.Items.FirstOrDefault(
             i => string.Equals(i.Permission, IdentityPermissions.Roles.AssignPermissions, StringComparison.Ordinal));
@@ -109,7 +128,6 @@ internal sealed class ApplyOverrideBatchHandler(
             }
         }
 
-        DateTimeOffset now = timeProvider.GetUtcNow();
         var actorId = Guid.Parse(currentUser.UserId!);
 
         // RV1 (HR-M3, N6): this batch removes rights when it denies anything, or resets a live grant.

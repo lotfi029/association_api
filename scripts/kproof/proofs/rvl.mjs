@@ -11,8 +11,8 @@
 //   A7   the two unused inventory settings are not listed and can't be updated (404)
 //   A9   tracing by the untracked batch number is a 400; a number naming two batches is a 409
 //   A10  clearing a sponsor's grace days brings the default back (isDefault)
-import { spawn } from 'node:child_process';
-import { MODE, api, eq, familyHead, log, ok, sql1, suite, PG_CONTAINER } from './lib.mjs';
+import { psqlSpawn } from '../../lib/psql.mjs';
+import { api, eq, familyHead, log, ok, sql1, suite } from './lib.mjs';
 import { apiLogCount, createAccount, expectError, financeFixture } from './finlib.mjs';
 
 const DB = process.env.AMS_KPROOF_DB ?? 'ams_modular';
@@ -24,10 +24,7 @@ const sponsorKey = (id) => ((0x5350n << 48n) | BigInt(`0x${id.replace(/-/g, '').
 /** Holds a transaction-scoped advisory key in a separate psql session for `seconds`; resolves when the session ends. */
 function holdKey(key, seconds) {
   const q = `begin; select pg_advisory_xact_lock(${key}); select pg_sleep(${seconds}); commit;`;
-  const local = MODE === 'LOCAL';
-  const child = local
-    ? spawn('docker', ['exec', PG_CONTAINER, 'psql', '-U', 'postgres', '-d', DB, '-c', q], { stdio: 'ignore' })
-    : spawn('psql', ['-h', 'localhost', '-p', '5544', '-U', 'postgres', '-d', DB, '-c', q], { stdio: 'ignore', env: process.env });
+  const child = psqlSpawn(['-U', 'postgres', '-d', DB, '-c', q], { stdio: 'ignore' });
   return new Promise((resolve) => child.on('exit', resolve));
 }
 
@@ -116,7 +113,7 @@ export default async function rvl(f) {
     const a = await register('نقل-1', 1);
     const b = await register('نقل-4', 4);
     // the Inventory lending probe is the one that reads "LendingItems" during a move: count its queries in the API log
-    const probeReads = () => apiLogCount('"LendingItems"');
+    const probeReads = () => apiLogCount('LendingItems'); // no quotes: a JSON log escapes them
     let c0 = probeReads();
     await move(a.id, a.sons, { existingFamilyId: dest.id, newFamily: null });
     const one = probeReads() - c0;

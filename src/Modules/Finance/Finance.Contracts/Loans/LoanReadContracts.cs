@@ -51,14 +51,26 @@ public sealed record LoanPaymentItem(
 public sealed record LoanContactItem(
     Guid Id, string Reason, string Outcome, DateOnly? FollowUpOn, string? Note, Guid ContactedBy, string ContactedByName, DateTime ContactedAtUtc);
 
+/// <summary>association_docs#140 «إعفاء»: one write-off of the loan. The file is at
+/// <c>GET /loans/{id}/write-offs/{writeOffId}/attachment</c>. <see cref="Reversal"/> is null while it stands.</summary>
+public sealed record LoanWriteOffItem(
+    Guid Id, DateOnly Date, decimal Amount, string Reason, bool HasAttachment, string? AttachmentFileName, Guid WrittenOffBy,
+    string WrittenOffByName, DateTime WrittenOffAtUtc, LoanWriteOffReversalItem? Reversal);
+
+public sealed record LoanWriteOffReversalItem(DateOnly Date, string Reason, Guid ReversedBy, string ReversedByName, DateTime ReversedAtUtc);
+
 /// <summary>SR-5.15 account statement / loan detail: the sheet row, the full schedule, the payments and the contacts.
 /// R2-FIX-1 (I-1, S3): an opening loan carries <see cref="OpeningCollected"/> (Σ its live opening allocations) and
 /// <see cref="OpeningAsOfDate"/>, and the statement's first line <see cref="OpeningLine"/> «محصّل قبل البدء — 3600 حتى
-/// 2026-10-05»; 0 / null / null otherwise. Opening + the approved, not reversed payments = the collected total.</summary>
+/// 2026-10-05»; 0 / null / null otherwise. Opening + the approved, not reversed payments = the collected total.
+/// <see cref="WriteOffs"/>: every write-off of the loan, newest first; empty when there is none.
+/// association_docs#154: <see cref="PayoutNumber"/>, <see cref="PayoutAccountId"/>, <see cref="PayoutAccountNameAr"/> and
+/// <see cref="PayoutDate"/> are the payout document's, waiting (the loan is PayoutPending) or posted; null when there is none.</summary>
 public sealed record LoanDetail(
     LoanListItem Loan, string? PayoutNumber, string? CancelReason, string? Notes, IReadOnlyList<LoanInstallmentItem> Schedule,
-    IReadOnlyList<LoanPaymentItem> Payments, IReadOnlyList<LoanContactItem> Contacts,
-    decimal OpeningCollected = 0, DateOnly? OpeningAsOfDate = null, string? OpeningLine = null);
+    IReadOnlyList<LoanPaymentItem> Payments, IReadOnlyList<LoanContactItem> Contacts, IReadOnlyList<LoanWriteOffItem> WriteOffs,
+    decimal OpeningCollected = 0, DateOnly? OpeningAsOfDate = null, string? OpeningLine = null,
+    Guid? PayoutAccountId = null, string? PayoutAccountNameAr = null, DateOnly? PayoutDate = null);
 
 public sealed record GetLoanQuery(Guid Id) : IQuery<LoanDetail>;
 
@@ -137,7 +149,7 @@ public sealed record LoanDonorRow(Guid? SupplierId, string Name, decimal Amount,
 /// الحسن»), collections, payouts, other income, other expenses (R10: «مصروفات أخرى من صندوق القرض» - AnyFund categories
 /// paid from the loan fund), transfers and adjustments, reversals, closing cash. Opening + every line = closing. Plus
 /// what is outstanding with borrowers, the grants (Σ discount of the loans paid out in the range), write-offs and the
-/// top donors. <see cref="AccountId"/> narrows the cash lines to one loan-fund account.
+/// top donors. <see cref="AccountId"/> narrows the cash lines to one account.
 /// R2-FIX-1 (B2) <see cref="OpeningLoans"/> «قروض قائمة عند البدء»: what the opening loans owed at go-live (an opening
 /// source of the fund, no cash out), as of <see cref="To"/>; it is part of <see cref="OutstandingWithBorrowers"/>.
 /// </summary>
@@ -151,9 +163,9 @@ public sealed record GetLoanFundSummaryQuery(DateOnly? From, DateOnly? To, Guid?
 /// <summary>
 /// LOAN-DELIVERY (review §2.1): the facts the web needs before it opens the loan screens. <see cref="LoanFundId"/> is null
 /// when the loan fund is missing or inactive (then <see cref="InScope"/> is false too). <see cref="InScope"/> is the fund
-/// scope rule (AllFunds, or a FundAccess row on the loan fund). The account figures are over the loan fund's active
-/// accounts - 0 / null / null when not in scope; an available amount is balance − pending outflow (the submit-time
-/// reservation), and <see cref="LargestAccountAvailable"/> is what a single payout can draw. The setup counts are not
+/// scope rule (AllFunds, or a FundAccess row on the loan fund). <see cref="AvailableBalance"/> is the loan fund's
+/// money; <see cref="LargestAccountAvailable"/> the most one active account can pay out (balance − pending outflow, the submit-time
+/// reservation). They are null, and the accounts 0, when not in scope. The setup counts are not
 /// fund-scoped (their lists aren't).
 /// </summary>
 public sealed record LoanReadiness(

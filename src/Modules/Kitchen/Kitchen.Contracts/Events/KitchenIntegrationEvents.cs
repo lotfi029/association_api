@@ -51,7 +51,7 @@ public sealed record MaterialsReturnedFromKitchenLine(Guid WarehouseId, Guid Pro
 /// quantities. <see cref="PurchaseOrderId"/> is pre-assigned by the kitchen (stored on its orders and
 /// plan before the PO exists); Inventory creates the PO with exactly that id, idempotently.
 /// Production without kitchens: <see cref="KitchenId"/> is always <c>Guid.Empty</c>; <see cref="StoreWarehouseId"/> is the PO's
-/// destination (a warehouse, or the kitchen store) and <see cref="FundId"/> its fund. <see cref="Source"/> is <c>KitchenMealCheck</c>, <c>KitchenPlanRelease</c> or (KX) <c>KitchenExtra</c>. Never rename or move
+/// destination (a warehouse, or the kitchen store); <see cref="FundId"/> is no longer sent or read. <see cref="Source"/> is <c>KitchenMealCheck</c>, <c>KitchenPlanRelease</c> or (KX) <c>KitchenExtra</c>. Never rename or move
 /// this type (the outbox stores its assembly-qualified name - K0).
 /// <para>REVIEW-2026-12 (L1): <see cref="KitchenId"/>, <see cref="ProductionOrderId"/>, <see cref="PlanId"/>, <see cref="MealId"/>,
 /// <see cref="Servings"/> and <see cref="SeasonId"/> are left over from kitchens, plans and seasons - Inventory reads none of them.

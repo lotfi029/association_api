@@ -31,11 +31,11 @@ internal sealed class ReportEndpoints : IEndpoint
                 .Match(f => Results.File(f.Content, f.ContentType, f.FileName), e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Reports.View);
 
-        // PNK D15: the production report for a date range (replaces the season report), narrowed by fund, warehouse and sponsor.
+        // PNK D15: the production report for a date range (replaces the season report), narrowed by warehouse and sponsor.
         r.MapGet("/production", async (
             DateOnly from, DateOnly to, IQueryHandler<GetProductionPeriodReportQuery, ProductionPeriodReport> handler, CancellationToken ct,
-            Guid? fundId = null, Guid? warehouseId = null, Guid? sponsorSupplierId = null) =>
-            (await handler.HandleAsync(new GetProductionPeriodReportQuery(from, to, fundId, warehouseId, sponsorSupplierId), ct)).Match(Results.Ok, e => e.ToProblem()))
+            Guid? warehouseId = null, Guid? sponsorSupplierId = null) =>
+            (await handler.HandleAsync(new GetProductionPeriodReportQuery(from, to, warehouseId, sponsorSupplierId), ct)).Match(Results.Ok, e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Reports.View);
 
         r.MapGet("/sponsors/{supplierId:guid}", async (Guid supplierId, IQueryHandler<GetSponsorKitchenSummaryQuery, SponsorKitchenSummary> handler, CancellationToken ct) =>
@@ -43,72 +43,72 @@ internal sealed class ReportEndpoints : IEndpoint
             .RequireAnyPermission(KitchenPermissions.Production.View, KitchenPermissions.MealDistributions.View);
 
         r.MapGet("/production-cost", (IQueryHandler<GetProductionCostReportQuery, IReadOnlyList<ProductionCostRow>> h, ICurrentUser user, HttpContext http, CancellationToken ct,
-            Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
+            Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
             string? format = null, string? sort = null) =>
-            Rows(h, user, format, export => new GetProductionCostReportQuery(fundId, warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
+            Rows(h, user, format, export => new GetProductionCostReportQuery(warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
                 KitchenReportCsv.ProductionCost, "kitchen-production-cost", ct))
             .RequirePermission(KitchenPermissions.Reports.View);
         r.MapGet("/materials", (IQueryHandler<GetMaterialsReportQuery, IReadOnlyList<MaterialsReconciliationRow>> h, ICurrentUser user, HttpContext http, CancellationToken ct,
-            Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
+            Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
             string? format = null, string? sort = null) =>
-            Rows(h, user, format, export => new GetMaterialsReportQuery(fundId, warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
+            Rows(h, user, format, export => new GetMaterialsReportQuery(warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
                 KitchenReportCsv.Materials, "kitchen-materials", ct))
             .RequirePermission(KitchenPermissions.Reports.View);
         r.MapGet("/production-time", (IQueryHandler<GetProductionTimeReportQuery, IReadOnlyList<ProductionTimeRow>> h, ICurrentUser user, HttpContext http, CancellationToken ct,
-            Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
+            Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
             string? format = null, string? sort = null) =>
-            Rows(h, user, format, export => new GetProductionTimeReportQuery(fundId, warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
+            Rows(h, user, format, export => new GetProductionTimeReportQuery(warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
                 KitchenReportCsv.ProductionTime, "kitchen-production-time", ct))
             .RequirePermission(KitchenPermissions.Reports.View);
         r.MapGet("/cost-per-serving", (IQueryHandler<GetCostPerServingReportQuery, IReadOnlyList<CostPerServingRow>> h, ICurrentUser user, HttpContext http, CancellationToken ct,
-            Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
+            Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
             string? format = null, string? sort = null) =>
-            Rows(h, user, format, export => new GetCostPerServingReportQuery(fundId, warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
+            Rows(h, user, format, export => new GetCostPerServingReportQuery(warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
                 KitchenReportCsv.CostPerServing, "kitchen-cost-per-serving", ct))
             .RequirePermission(KitchenPermissions.Reports.View);
         r.MapGet("/transfers", (IQueryHandler<GetTransfersReportQuery, IReadOnlyList<TransferReportRow>> h, ICurrentUser user, HttpContext http, CancellationToken ct,
-            Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
+            Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
             string? format = null, string? sort = null) =>
-            Rows(h, user, format, export => new GetTransfersReportQuery(fundId, warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
+            Rows(h, user, format, export => new GetTransfersReportQuery(warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
                 KitchenReportCsv.Transfers, "kitchen-transfers", ct))
             .RequirePermission(KitchenPermissions.Reports.View);
         r.MapGet("/meal-waste", (IQueryHandler<GetMealWasteReportQuery, IReadOnlyList<MealWasteReportRow>> h, ICurrentUser user, HttpContext http, CancellationToken ct,
-            Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
+            Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
             string? format = null, string? sort = null) =>
-            Rows(h, user, format, export => new GetMealWasteReportQuery(fundId, warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
+            Rows(h, user, format, export => new GetMealWasteReportQuery(warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
                 KitchenReportCsv.MealWaste, "kitchen-meal-waste", ct))
             .RequirePermission(KitchenPermissions.Reports.View);
         r.MapGet("/write-offs", (IQueryHandler<GetWriteOffReportQuery, IReadOnlyList<WriteOffReportRow>> h, ICurrentUser user, HttpContext http, CancellationToken ct,
-            Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
+            Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
             string? format = null, string? sort = null) =>
-            Rows(h, user, format, export => new GetWriteOffReportQuery(fundId, warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
+            Rows(h, user, format, export => new GetWriteOffReportQuery(warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
                 KitchenReportCsv.WriteOffs, "kitchen-write-offs", ct))
             .RequirePermission(KitchenPermissions.Reports.View);
         r.MapGet("/returns", (IQueryHandler<GetReturnReportQuery, IReadOnlyList<ReturnReportRow>> h, ICurrentUser user, HttpContext http, CancellationToken ct,
-            Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
+            Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
             string? format = null, string? sort = null) =>
-            Rows(h, user, format, export => new GetReturnReportQuery(fundId, warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
+            Rows(h, user, format, export => new GetReturnReportQuery(warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
                 KitchenReportCsv.Returns, "kitchen-returns", ct))
             .RequirePermission(KitchenPermissions.Reports.View);
         r.MapGet("/store-stock", (IQueryHandler<GetStoreStockReportQuery, IReadOnlyList<StoreStockReportRow>> h, ICurrentUser user, HttpContext http, CancellationToken ct,
-            Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
+            Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
             string? format = null, string? sort = null) =>
-            Rows(h, user, format, export => new GetStoreStockReportQuery(fundId, warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
+            Rows(h, user, format, export => new GetStoreStockReportQuery(warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
                 KitchenReportCsv.StoreStock, "kitchen-store-stock", ct))
             .RequirePermission(KitchenPermissions.Reports.View);
         r.MapGet("/extras", (IQueryHandler<GetExtraReportQuery, IReadOnlyList<ExtraReportRow>> h, ICurrentUser user, HttpContext http, CancellationToken ct,
-            Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
+            Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
             string? format = null, string? sort = null) =>
-            Rows(h, user, format, export => new GetExtraReportQuery(fundId, warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
+            Rows(h, user, format, export => new GetExtraReportQuery(warehouseId, mealId, from, to, export ? null : page, export ? null : pageSize, sort), http,
                 KitchenReportCsv.Extras, "kitchen-extras", ct))
             .RequirePermission(KitchenPermissions.Reports.View);
         r.MapGet("/distribution", async (IQueryHandler<GetDistributionReportQuery, DistributionReport> h, CancellationToken ct,
-            Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null) =>
-            (await h.HandleAsync(new GetDistributionReportQuery(fundId, warehouseId, mealId, from, to), ct)).Match(Results.Ok, e => e.ToProblem()))
+            Guid? warehouseId = null, Guid? mealId = null, DateOnly? from = null, DateOnly? to = null) =>
+            (await h.HandleAsync(new GetDistributionReportQuery(warehouseId, mealId, from, to), ct)).Match(Results.Ok, e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Reports.View);
         r.MapGet("/expiry", async (IQueryHandler<GetExpiryReportQuery, ExpiryReport> h, CancellationToken ct,
-            Guid? fundId = null, Guid? warehouseId = null, Guid? mealId = null, int? withinHours = null) =>
-            (await h.HandleAsync(new GetExpiryReportQuery(fundId, warehouseId, mealId, withinHours), ct)).Match(Results.Ok, e => e.ToProblem()))
+            Guid? warehouseId = null, Guid? mealId = null, int? withinHours = null) =>
+            (await h.HandleAsync(new GetExpiryReportQuery(warehouseId, mealId, withinHours), ct)).Match(Results.Ok, e => e.ToProblem()))
             .RequirePermission(KitchenPermissions.Reports.View);
     }
 

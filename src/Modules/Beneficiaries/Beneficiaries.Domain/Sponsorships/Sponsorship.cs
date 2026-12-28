@@ -56,8 +56,8 @@ internal sealed class Sponsorship : Entity, IAuditable
         return set.IsFailure ? set.Error : sponsorship;
     }
 
-    /// <summary>Draft: everything but the type. Live: the name, target, end date and notes (the fund and start stay).</summary>
-    public Result Update(string nameAr, Guid fundId, int? targetFamilies, DateOnly startDate, DateOnly? endDate, string? notes)
+    /// <summary>Draft: everything but the type. Live: the name, target, end date and notes (the start stays). The pocket never changes.</summary>
+    public Result Update(string nameAr, int? targetFamilies, DateOnly startDate, DateOnly? endDate, string? notes)
     {
         if (Status == SponsorshipStatus.Closed)
         {
@@ -65,7 +65,7 @@ internal sealed class Sponsorship : Entity, IAuditable
         }
 
         return Status == SponsorshipStatus.Draft
-            ? Set(nameAr, fundId, targetFamilies, startDate, endDate, notes)
+            ? Set(nameAr, FundId, targetFamilies, startDate, endDate, notes)
             : Set(nameAr, FundId, targetFamilies, StartDate, endDate, notes);
     }
 

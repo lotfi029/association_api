@@ -4,6 +4,7 @@ using BuildingBlocks.Web.Authorization;
 using BuildingBlocks.Web.Results;
 using Finance.Contracts;
 using Finance.Contracts.Reconciliations;
+using Finance.Contracts.Transactions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
@@ -51,8 +52,8 @@ internal sealed class ReconciliationEndpoints : IEndpoint
             (await handler.HandleAsync(new SetClearedItemsCommand(id, request.LedgerEntryIds), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Reconciliation.Prepare);
 
-        group.MapPost("/{id:guid}/submit", async (Guid id, OptionalReasonRequest? request, ICommandHandler<SubmitReconciliationCommand, ReconciliationApproved> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new SubmitReconciliationCommand(id, request?.Reason), ct)).Match(Results.Ok, r => r.ToProblem()))
+        group.MapPost("/{id:guid}/submit", async (Guid id, SubmitRequest? request, ICommandHandler<SubmitReconciliationCommand, ReconciliationApproved> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new SubmitReconciliationCommand(id, request?.Reason, request?.FundId, request?.Consent), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Reconciliation.Prepare);
 
         group.MapPost("/{id:guid}/return-to-draft", async (Guid id, ICommandHandler<ReturnReconciliationToDraftCommand> handler, CancellationToken ct) =>
@@ -73,4 +74,6 @@ internal sealed class ReconciliationEndpoints : IEndpoint
     private sealed record ClearedItemsRequest(IReadOnlyList<Guid> LedgerEntryIds);
 
     private sealed record OptionalReasonRequest(string? Reason);
+
+    private sealed record SubmitRequest(string? Reason, Guid? FundId = null, FundConsent? Consent = null);
 }

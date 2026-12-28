@@ -4,6 +4,7 @@ using Finance.Contracts;
 using Finance.Contracts.Loans;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
+using Finance.Infrastructure.Ledger;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -11,10 +12,10 @@ namespace Finance.Application.Features.Loans;
 
 /// <summary>
 /// Finance.Loans.View. LOAN-DELIVERY (review §2.1, W-1/W-3): read-only, adds no business rule. It tells the web "no access
-/// to the loan fund" apart from "the loan fund has no account yet", and gives the money a payout could draw. The fund is
+/// to the loan fund" apart from "there is no account yet", and gives the money a payout could draw. The fund is
 /// <see cref="LoanRules.LoanFundAsync"/>'s; the scope is <see cref="FundScopeGuard.EnsureFundInScopeAsync"/>'s; the
-/// accounts are read through <c>ApplyFundScope</c>; each account's available amount is its balance minus
-/// <see cref="TransactionRules.PendingOutflowAsync"/> (the same figure the payout request checks against one account).
+/// available money is the fund's own balance; <c>LargestAccountAvailable</c> is the most one account can pay out: its balance minus
+/// <see cref="TransactionRules.PendingOutflowAsync"/>, as the payout request checks it.
 /// </summary>
 internal sealed class GetLoanReadinessHandler(FinanceDbContext db, IFundContext fundContext) : IQueryHandler<GetLoanReadinessQuery, LoanReadiness>
 {
@@ -30,17 +31,17 @@ internal sealed class GetLoanReadinessHandler(FinanceDbContext db, IFundContext 
         if (inScope)
         {
             var accounts = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
-                .Where(a => a.FundId == loanFundId!.Value && a.IsActive)
+                .Where(a => a.IsActive)
                 .OrderBy(a => a.Number)
                 .Select(a => new { a.Id, a.Balance })
                 .ToListAsync(ct);
 
-            available = 0m;
+            available = (await FundBalances.TotalsAsync(
+                db.MoneyLedger.AsNoTracking().ApplyFundScope(fundContext).Where(e => e.FundId == loanFundId!.Value), ct)).GetValueOrDefault(loanFundId!.Value);
             largest = 0m;
             foreach (var account in accounts)
             {
                 decimal free = account.Balance - await TransactionRules.PendingOutflowAsync(db, account.Id, Guid.Empty, ct);
-                available += free;
                 largest = activeAccounts == 0 ? free : Math.Max(largest.Value, free);
                 activeAccounts++;
             }

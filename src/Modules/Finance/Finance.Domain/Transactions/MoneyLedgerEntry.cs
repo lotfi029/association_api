@@ -11,8 +11,8 @@ namespace Finance.Domain.Transactions;
 /// no-truncate trigger, exactly the <c>inv</c>/<c>kit</c> ledger shape. Staged only by <c>MoneyLedgerEngine</c>.
 /// <para>
 /// <see cref="TransactionId"/> is null only on an <see cref="LedgerEntryType.Opening"/> row (an opening balance has no
-/// document; the audit trail and this row record it) - a CHECK enforces it. <see cref="FundId"/> is the account's fund
-/// at posting time (D-FIN-9 keeps them equal: an account's fund cannot change once it has ledger rows).
+/// document; the audit trail and this row record it) - a CHECK enforces it. <see cref="FundId"/> is the document's
+/// fund; an opening's is its account's, and each row of a transfer between funds has its own.
 /// </para>
 /// </summary>
 internal sealed class MoneyLedgerEntry

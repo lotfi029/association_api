@@ -1,6 +1,7 @@
 using Beneficiaries.Domain.Errors;
 using Beneficiaries.Domain.Sponsorships;
 using Beneficiaries.Infrastructure;
+using Finance.Contracts.Parties;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
@@ -113,8 +114,8 @@ internal static class SpnLifecycle
 
     /// <summary>Closes a sponsorship: every live member and assignment ends on the same day. The caller locked the sponsorship.</summary>
     public static async Task<Result> CloseAsync(
-        BeneficiariesDbContext db, Sponsorship sponsorship, DateOnly on, string reason, Guid employeeId, TimeProvider timeProvider,
-        CancellationToken ct)
+        BeneficiariesDbContext db, ISponsorshipMoneyReader sponsorshipMoney, Sponsorship sponsorship, DateOnly on, string reason, Guid employeeId,
+        TimeProvider timeProvider, CancellationToken ct)
     {
         bool openOrders = await db.DisbursementOrders.AnyAsync(
             o => o.SponsorshipId == sponsorship.Id && (o.Status == OrderStatus.Prepared || o.Status == OrderStatus.Approved || o.Status == OrderStatus.Executed),
@@ -122,6 +123,16 @@ internal static class SpnLifecycle
         if (openOrders)
         {
             return SponsorErrors.HasOpenOrders;
+        }
+
+        // Money on its way to the pocket would find it stopped. A payment that already waits in Finance is refused there, with its count.
+        var payments = await db.SponsorPayments.AsNoTracking()
+            .Where(p => p.SponsorshipId == sponsorship.Id && (p.Status == SponsorPaymentStatus.Pending || p.Status == SponsorPaymentStatus.Approved))
+            .Select(p => new { p.Id, p.Status }).ToListAsync(ct);
+        IReadOnlyDictionary<Guid, SponsorshipDocumentState> states = await SpnFinanceStates.ReadAsync(sponsorshipMoney, payments.Select(p => p.Id), ct);
+        if (payments.Any(p => p.Status == SponsorPaymentStatus.Pending || states.GetValueOrDefault(p.Id) == SponsorshipDocumentState.None))
+        {
+            return SponsorErrors.PaymentsWaiting;
         }
 
         Result closed = sponsorship.Close(on, reason);

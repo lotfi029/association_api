@@ -5,8 +5,8 @@ namespace Finance.Contracts.Events;
 /// <summary>
 /// F6 (D-FIN-3/D-FIN-20, widened by O5). Raised by Inventory's stock entry submit (INV2; was <c>ConfirmStockReceiptHandler</c>), in the same save as the
 /// stock write, when a Goods receipt from a <b>Vendor</b> is confirmed - into a kitchen store or against a kitchen-raised
-/// purchase order (<see cref="KitchenId"/> set: a Kitchen-fund draft under «مشتريات المطبخ») or into a main warehouse
-/// (<see cref="KitchenId"/> null: a General-fund draft under «مشتريات المخزن»). A donor's receipt raises nothing (in-kind value
+/// purchase order (a draft under «مشتريات المطبخ») or into any other warehouse (a draft under «مشتريات المخزن»). The category
+/// follows the warehouse and the order, never the fund. A donor's receipt raises nothing (in-kind value
 /// is not money spent). Consumed by Finance's <c>VendorReceiptConfirmedHandler</c>, which records a Draft expense.
 /// <para>
 /// Declared by the consumer (the Kitchen-events convention). IDs and primitives only. <see cref="ValuedTotal"/> is
@@ -17,8 +17,8 @@ namespace Finance.Contracts.Events;
 /// assembly-qualified name and resolves it outside any per-message try/catch (K0). Only adding a nullable property is safe.
 /// </para>
 /// </summary>
-/// <remarks>KPW: <see cref="FundId"/> (appended, nullable) is the receiving warehouse's fund; when set, the draft is on that
-/// fund. Null (an older event, or a warehouse with no fund yet) keeps the kitchen-or-general rule above.</remarks>
+/// <remarks><see cref="FundId"/> is no longer sent or read: Finance picks the fund that serves the kitchen or the store. <see cref="KitchenId"/> is always null
+/// since PNK; an older event that has it is a purchase of the kitchen.</remarks>
 public sealed record VendorReceiptConfirmed(
     Guid EventId, DateTimeOffset OccurredAtUtc,
     Guid ReceiptId, string ReceiptNumber, DateOnly ReceiptDate, Guid SupplierId, Guid WarehouseId, Guid? KitchenId,

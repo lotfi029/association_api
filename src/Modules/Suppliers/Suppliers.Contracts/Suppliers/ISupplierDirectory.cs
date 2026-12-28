@@ -26,6 +26,11 @@ public interface ISupplierDirectory
 
     /// <summary>PNK D13: the type ids a rule (<see cref="SupplierFeatures"/>) allows; empty for an unknown feature.</summary>
     Task<IReadOnlyList<Guid>> GetAllowedTypeIdsAsync(string feature, CancellationToken ct = default);
+
+    /// <summary>The ids of the suppliers (any type, active or not) whose name contains <paramref name="search"/>, for another
+    /// module's list search. The name only, never the phone or email. At most <paramref name="take"/>: a caller asks for one more
+    /// than it accepts, so a cut answer is never mistaken for a whole one. An empty text gives no id.</summary>
+    Task<IReadOnlyList<Guid>> SearchIdsByNameAsync(string? search, int take, CancellationToken ct = default);
 }
 
 /// <summary>PNK D13: <see cref="SupplierType"/> is the type's code; <see cref="AllowedFor"/> lists the

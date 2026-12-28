@@ -16,7 +16,7 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261226101130_RenameReconciliationDifferenceCategories";
+    public override string LastMigrationId => "20261227170450_ProgramPayees";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -224,6 +224,9 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.Property<bool>("IsActive")
                     .HasColumnType("boolean");
 
+                b.Property<bool>("IsMain")
+                    .HasColumnType("boolean");
+
                 b.Property<string>("NameAr")
                     .IsRequired()
                     .HasMaxLength(150)
@@ -265,11 +268,17 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Number")
                     .IsUnique();
 
+                b.HasIndex(new[] { "IsMain" }, "UX_FinancialAccounts_Main")
+                    .IsUnique()
+                    .HasFilter("\"IsMain\"");
+
                 b.ToTable("FinancialAccounts", "fin", t =>
                     {
                         t.HasCheckConstraint("CK_FinancialAccounts_Balance", "\"Balance\" >= 0");
 
                         t.HasCheckConstraint("CK_FinancialAccounts_BankFields", "\"Type\" <> 2 OR (\"BankName\" IS NOT NULL AND \"AccountNumber\" IS NOT NULL)");
+
+                        t.HasCheckConstraint("CK_FinancialAccounts_Main", "NOT \"IsMain\" OR (\"Type\" = 1 AND \"IsActive\")");
 
                         t.HasCheckConstraint("CK_FinancialAccounts_OpeningBalance", "\"OpeningBalance\" >= 0");
                     });
@@ -785,6 +794,11 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
 
+                b.Property<bool>("AllowNegative")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("boolean")
+                    .HasDefaultValue(false);
+
                 b.Property<string>("Code")
                     .IsRequired()
                     .HasMaxLength(20)
@@ -812,6 +826,12 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(500)
                     .HasColumnType("character varying(500)");
 
+                b.Property<Guid?>("ParentFundId")
+                    .HasColumnType("uuid");
+
+                b.Property<byte?>("ServesModule")
+                    .HasColumnType("smallint");
+
                 b.Property<DateTime?>("UpdatedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -826,6 +846,12 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex("Code")
                     .IsUnique();
 
+                b.HasIndex("ParentFundId");
+
+                b.HasIndex(new[] { "ServesModule" }, "UX_Funds_ServesModule")
+                    .IsUnique()
+                    .HasFilter("\"ServesModule\" IS NOT NULL AND \"IsActive\"");
+
                 b.HasIndex(new[] { "Kind" }, "UX_Funds_SystemKind")
                     .IsUnique()
                     .HasFilter("\"Kind\" IN (1, 2, 4)");
@@ -833,6 +859,10 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.ToTable("Funds", "fin", t =>
                     {
                         t.HasCheckConstraint("CK_Funds_Kind", "\"Kind\" BETWEEN 1 AND 4");
+
+                        t.HasCheckConstraint("CK_Funds_Parent", "\"ParentFundId\" <> \"Id\"");
+
+                        t.HasCheckConstraint("CK_Funds_ServesModule", "\"ServesModule\" BETWEEN 1 AND 5");
                     });
             });
 
@@ -1386,6 +1416,93 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     .IsUnique();
 
                 b.ToTable("LoanVillages", "fin");
+            });
+
+        modelBuilder.Entity("Finance.Domain.Loans.LoanWriteOff", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<decimal>("Amount")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("numeric(18,2)");
+
+                b.Property<string>("AttachmentContentType")
+                    .HasMaxLength(100)
+                    .HasColumnType("character varying(100)");
+
+                b.Property<string>("AttachmentFileName")
+                    .HasMaxLength(255)
+                    .HasColumnType("character varying(255)");
+
+                b.Property<string>("AttachmentPath")
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date");
+
+                b.Property<Guid>("LoanId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<Guid?>("SourceEntryId")
+                    .HasColumnType("uuid");
+
+                b.Property<DateTime>("WrittenOffAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("WrittenOffBy")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("LoanId");
+
+                b.HasIndex(new[] { "SourceEntryId" }, "UX_LoanWriteOffs_SourceEntryId")
+                    .IsUnique()
+                    .HasFilter("\"SourceEntryId\" IS NOT NULL");
+
+                b.ToTable("LoanWriteOffs", "fin", t =>
+                    {
+                        t.HasCheckConstraint("CK_LoanWriteOffs_Amount", "\"Amount\" > 0");
+
+                        t.HasCheckConstraint("CK_LoanWriteOffs_File", "num_nonnulls(\"AttachmentPath\", \"AttachmentFileName\", \"AttachmentContentType\") IN (0, 3)");
+                    });
+            });
+
+        modelBuilder.Entity("Finance.Domain.Loans.LoanWriteOffReversal", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<DateOnly>("Date")
+                    .HasColumnType("date");
+
+                b.Property<string>("Reason")
+                    .IsRequired()
+                    .HasMaxLength(500)
+                    .HasColumnType("character varying(500)");
+
+                b.Property<DateTime>("ReversedAtUtc")
+                    .HasColumnType("timestamp with time zone");
+
+                b.Property<Guid>("ReversedBy")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("WriteOffId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex(new[] { "WriteOffId" }, "UX_LoanWriteOffReversals_WriteOffId")
+                    .IsUnique();
+
+                b.ToTable("LoanWriteOffReversals", "fin");
             });
 
         modelBuilder.Entity("Finance.Domain.Parties.PartyAccount", b =>
@@ -2028,6 +2145,9 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(500)
                     .HasColumnType("character varying(500)");
 
+                b.Property<Guid?>("BelowZeroConfirmedBy")
+                    .HasColumnType("uuid");
+
                 b.Property<string>("CancelReason")
                     .HasMaxLength(500)
                     .HasColumnType("character varying(500)");
@@ -2087,6 +2207,9 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     .HasMaxLength(20)
                     .HasColumnType("character varying(20)");
 
+                b.Property<Guid?>("PartOfTransactionId")
+                    .HasColumnType("uuid");
+
                 b.Property<Guid?>("PartyMoveId")
                     .HasColumnType("uuid");
 
@@ -2135,6 +2258,9 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
 
                 b.Property<Guid?>("SettlesEntryId")
                     .HasColumnType("uuid");
+
+                b.Property<byte>("Source")
+                    .HasColumnType("smallint");
 
                 b.Property<Guid?>("SourceKitchenCostId")
                     .HasColumnType("uuid");
@@ -2216,6 +2342,10 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.HasIndex(new[] { "SourceKitchenCostId" }, "IX_FinancialTransactions_SourceKitchenCostId")
                     .HasFilter("\"SourceKitchenCostId\" IS NOT NULL");
 
+                b.HasIndex(new[] { "PartOfTransactionId" }, "UX_FinancialTransactions_PartOfTransactionId")
+                    .IsUnique()
+                    .HasFilter("\"PartOfTransactionId\" IS NOT NULL AND \"Status\" NOT IN (4, 5)");
+
                 b.HasIndex(new[] { "ReversesTransactionId" }, "UX_FinancialTransactions_ReversesTransactionId")
                     .IsUnique()
                     .HasFilter("\"ReversesTransactionId\" IS NOT NULL AND \"Status\" NOT IN (4, 5)");
@@ -2230,13 +2360,15 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
 
                 b.ToTable("FinancialTransactions", "fin", t =>
                     {
-                        t.HasCheckConstraint("CK_FinancialTransactions_Amount", "\"Amount\" <= 100000000 AND (\"Amount\" > 0 OR (\"Amount\" = 0 AND \"IsSystemGenerated\" AND \"Status\" IN (1, 5)))");
+                        t.HasCheckConstraint("CK_FinancialTransactions_Amount", "\"Amount\" <= 100000000 AND (\"Amount\" > 0 OR (\"Amount\" = 0 AND \"Type\" IN (1, 2, 3, 6) AND \"Status\" IN (1, 5)))");
 
                         t.HasCheckConstraint("CK_FinancialTransactions_OneLink", "num_nonnulls(\"LoanId\", \"SettlesEntryId\") <= 1");
 
-                        t.HasCheckConstraint("CK_FinancialTransactions_Shape", "(\"Type\" IN (1, 2) AND \"FromAccountId\" IS NULL AND \"ToAccountId\" IS NULL AND ((\"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL) OR (\"IsSystemGenerated\" AND \"Status\" IN (1, 5)))) OR (\"Type\" = 3 AND \"FromAccountId\" IS NOT NULL AND \"ToAccountId\" IS NOT NULL AND \"FromAccountId\" <> \"ToAccountId\" AND \"ToFundId\" IS NOT NULL AND \"AccountId\" IS NULL AND \"CategoryId\" IS NULL) OR (\"Type\" = 4 AND \"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL AND \"AdjustmentSign\" IN (-1, 1)) OR (\"Type\" = 5 AND \"ReversesTransactionId\" IS NOT NULL)");
+                        t.HasCheckConstraint("CK_FinancialTransactions_PartOf", "\"PartOfTransactionId\" IS NULL OR (\"Type\" IN (5, 6) AND \"IsInterFund\" AND \"PartOfTransactionId\" <> \"Id\")");
 
-                        t.HasCheckConstraint("CK_FinancialTransactions_ToFund", "\"Type\" IN (3, 5) OR (\"ToFundId\" IS NULL AND NOT \"IsInterFund\")");
+                        t.HasCheckConstraint("CK_FinancialTransactions_Shape", "(\"Type\" IN (1, 2) AND \"FromAccountId\" IS NULL AND \"ToAccountId\" IS NULL AND ((\"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL) OR \"Status\" IN (1, 5))) OR (\"Type\" = 3 AND ((\"FromAccountId\" IS NOT NULL AND \"ToAccountId\" IS NOT NULL AND \"ToFundId\" IS NOT NULL) OR \"Status\" IN (1, 5)) AND (\"FromAccountId\" IS NULL OR \"ToAccountId\" IS NULL OR \"FromAccountId\" <> \"ToAccountId\") AND (\"ToAccountId\" IS NULL) = (\"ToFundId\" IS NULL) AND \"AccountId\" IS NULL AND \"CategoryId\" IS NULL) OR (\"Type\" = 4 AND \"AccountId\" IS NOT NULL AND \"CategoryId\" IS NOT NULL AND \"AdjustmentSign\" IN (-1, 1)) OR (\"Type\" = 5 AND \"ReversesTransactionId\" IS NOT NULL) OR (\"Type\" = 6 AND (\"AccountId\" IS NOT NULL OR \"Status\" IN (1, 5)) AND \"FromAccountId\" IS NULL AND \"ToAccountId\" IS NULL AND \"CategoryId\" IS NULL AND \"ToFundId\" IS NOT NULL AND \"ToFundId\" <> \"FundId\" AND \"IsInterFund\")");
+
+                        t.HasCheckConstraint("CK_FinancialTransactions_ToFund", "\"Type\" IN (3, 5, 6) OR (\"ToFundId\" IS NULL AND NOT \"IsInterFund\")");
                     });
             });
 
@@ -2288,6 +2420,40 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                         t.HasCheckConstraint("CK_MoneyLedger_Amount", "\"Amount\" <> 0");
 
                         t.HasCheckConstraint("CK_MoneyLedger_Document", "\"TransactionId\" IS NOT NULL OR \"EntryType\" = 1");
+                    });
+            });
+
+        modelBuilder.Entity("Finance.Domain.Transactions.TransactionFamily", b =>
+            {
+                b.Property<Guid>("Id")
+                    .HasColumnType("uuid");
+
+                b.Property<decimal>("Amount")
+                    .HasPrecision(18, 2)
+                    .HasColumnType("numeric(18,2)");
+
+                b.Property<Guid>("FamilyId")
+                    .HasColumnType("uuid");
+
+                b.Property<string>("NameAr")
+                    .HasMaxLength(200)
+                    .HasColumnType("character varying(200)");
+
+                b.Property<Guid?>("OrderLineId")
+                    .HasColumnType("uuid");
+
+                b.Property<Guid>("TransactionId")
+                    .HasColumnType("uuid");
+
+                b.HasKey("Id");
+
+                b.HasIndex("TransactionId");
+
+                b.HasIndex("FamilyId", "TransactionId");
+
+                b.ToTable("TransactionFamilies", "fin", t =>
+                    {
+                        t.HasCheckConstraint("CK_TransactionFamilies_Amount", "\"Amount\" > 0");
                     });
             });
 
@@ -2470,6 +2636,14 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     .OnDelete(DeleteBehavior.Restrict);
             });
 
+        modelBuilder.Entity("Finance.Domain.Funds.Fund", b =>
+            {
+                b.HasOne("Finance.Domain.Funds.Fund", null)
+                    .WithMany()
+                    .HasForeignKey("ParentFundId")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
         modelBuilder.Entity("Finance.Domain.Funds.FundAccess", b =>
             {
                 b.HasOne("Finance.Domain.Funds.Fund", null)
@@ -2565,6 +2739,29 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                 b.HasOne("Finance.Domain.Loans.LoanCenter", null)
                     .WithMany()
                     .HasForeignKey("CenterId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+            });
+
+        modelBuilder.Entity("Finance.Domain.Loans.LoanWriteOff", b =>
+            {
+                b.HasOne("Finance.Domain.Loans.Loan", null)
+                    .WithMany()
+                    .HasForeignKey("LoanId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
+
+                b.HasOne("Finance.Domain.Entries.SimpleEntry", null)
+                    .WithMany()
+                    .HasForeignKey("SourceEntryId")
+                    .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("Finance.Domain.Loans.LoanWriteOffReversal", b =>
+            {
+                b.HasOne("Finance.Domain.Loans.LoanWriteOff", null)
+                    .WithMany()
+                    .HasForeignKey("WriteOffId")
                     .OnDelete(DeleteBehavior.Restrict)
                     .IsRequired();
             });
@@ -2725,6 +2922,11 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     .HasForeignKey("LoanId")
                     .OnDelete(DeleteBehavior.Restrict);
 
+                b.HasOne("Finance.Domain.Transactions.FinancialTransaction", null)
+                    .WithMany()
+                    .HasForeignKey("PartOfTransactionId")
+                    .OnDelete(DeleteBehavior.Restrict);
+
                 b.HasOne("Finance.Domain.Payroll.PayrollPosting", null)
                     .WithMany()
                     .HasForeignKey("PayrollPostingId")
@@ -2784,6 +2986,15 @@ partial class FinanceDbContextModelSnapshot : ModelSnapshot
                     .WithMany()
                     .HasForeignKey("TransactionId")
                     .OnDelete(DeleteBehavior.Restrict);
+            });
+
+        modelBuilder.Entity("Finance.Domain.Transactions.TransactionFamily", b =>
+            {
+                b.HasOne("Finance.Domain.Transactions.FinancialTransaction", null)
+                    .WithMany()
+                    .HasForeignKey("TransactionId")
+                    .OnDelete(DeleteBehavior.Restrict)
+                    .IsRequired();
             });
 
         modelBuilder.Entity("Finance.Domain.Transactions.TransactionNeed", b =>

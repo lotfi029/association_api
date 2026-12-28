@@ -7,10 +7,10 @@
 // CLOUD only (scripts/cloud-common.sh + load_ams_env): admin@local through ams-client.mjs; AMS_API_URL (default :5280);
 // psql on localhost:5544, database AMS_KPROOF_DB (default ams_modular). Read-only: GET requests only. Never prints a
 // token or a password.
-import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL, loginAdmin, log } from '../lib/ams-client.mjs';
+import { psqlText } from '../lib/psql.mjs';
 
 const arg = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : undefined; };
 const out = arg('--out');
@@ -19,8 +19,8 @@ if (!out) throw new Error('--out <dir> is required');
 const db = process.env.AMS_KPROOF_DB || 'ams_modular';
 process.env.PGPASSWORD ??= 'postgres';
 
-const ids = execFileSync('psql', ['-h', 'localhost', '-p', '5544', '-U', 'postgres', '-d', db, '-At', '-c',
-  'select "Id" from kit."ProductionOrders" where "Status" = 2 order by "Number"'], { encoding: 'utf8' })
+const ids = psqlText(['-U', 'postgres', '-d', db, '-At', '-c',
+  'select "Id" from kit."ProductionOrders" where "Status" = 2 order by "Number"'])
   .split('\n').map((s) => s.trim()).filter(Boolean);
 const only = arg('--orders');
 const orderIds = only ? ids.filter((id) => only.split(',').includes(id)) : ids;

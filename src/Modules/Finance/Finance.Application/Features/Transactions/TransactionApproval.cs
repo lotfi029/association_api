@@ -4,9 +4,9 @@ using Beneficiaries.Contracts.Needs;
 using BuildingBlocks;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Persistence;
-using Finance.Application.Features.Entries;
 using Finance.Application.Features.Loans;
 using Finance.Contracts;
+using Finance.Contracts.Transactions;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using Finance.Domain.Settings;
@@ -14,7 +14,6 @@ using Finance.Domain.Transactions;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Ledger;
-using Finance.Infrastructure.Parties;
 using Finance.Infrastructure.Settings;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
@@ -32,6 +31,13 @@ internal static class TransactionLock
         db.Database
             .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM fin.\"FinancialTransactions\" WHERE \"Id\" = {transactionId} FOR UPDATE")
             .ToListAsync(ct);
+
+    /// <summary>Several documents in one statement, always in the order of their ids, so two presses over the same rows never
+    /// wait for each other in a circle.</summary>
+    public static Task LockAsync(FinanceDbContext db, Guid[] transactionIds, CancellationToken ct) =>
+        db.Database
+            .SqlQuery<Guid>($"SELECT \"Id\" AS \"Value\" FROM fin.\"FinancialTransactions\" WHERE \"Id\" = ANY({transactionIds}) ORDER BY \"Id\" FOR UPDATE")
+            .ToListAsync(ct);
 }
 
 /// <summary>
@@ -45,11 +51,15 @@ internal static class TransactionLock
 /// <item>(rev. 2) the loan row and its installments of a payout, a collection or the reversal of one - plan §6's order:
 /// document → loan → loan installments → accounts; the checks (payout pending, overpay re-check,
 /// no live collection on a payout reversal) run before anything is posted;</item>
+/// <item><see cref="PartyRules"/>: no new money for a stopped sponsor or family - 409 <c>Party.Inactive</c>;</item>
 /// <item><see cref="MoneyLedgerEngine.LockAccountsAsync"/>;</item>
-/// <item>active account and fund - 409 (S1: after the account lock);</item>
+/// <item>active accounts - 409 (S1: after the account lock);</item>
 /// <item>(FIN-FIX-1 C6) a reversal is re-dated to today and its postings rebuilt;</item>
 /// <item>period lock - 409 <c>Finance.PeriodReconciled</c> (S1: after the account lock);</item>
-/// <item>(PTY) <see cref="PartyLedgerWriter.PlanAsync"/> - before the account lock; its rows are staged right after the post;</item>
+/// <item><see cref="FundCover.DecideAsync"/> - locks the document's funds, the last lock: active - 409 <c>Finance.FundInactive</c> - and
+/// enough, or the rest from the general fund, or a confirmed below zero - 409 <c>Finance.FundShort</c>;</item>
+/// <item>the transfer that brings the rest, or the reversal of the one the original came with, joins this document
+/// (<see cref="LinkedTransfers"/>): both post in one call;</item>
 /// <item><see cref="MoneyLedgerEngine.PostAsync"/> - 409 <c>Finance.InsufficientBalance</c>/<c>AccountInactive</c>;</item>
 /// <item>status + history, and a reversal marks its original.</item>
 /// </list>
@@ -60,7 +70,8 @@ internal static class TransactionApproval
 {
     public static async Task<Result<FinancialTransaction>> ApproveAsync(
         FinanceDbContext db, IFundContext fundContext, Guid transactionId, Guid approverId, DateTime nowUtc, CancellationToken ct,
-        FinancialTransaction? ownedDocument = null, ISupplierDirectory? suppliers = null, IFamilyDirectory? families = null)
+        FinancialTransaction? ownedDocument = null, ISupplierDirectory? suppliers = null, IFamilyDirectory? families = null,
+        FundConsentBudget? consent = null)
     {
         FinancialTransaction? doc = ownedDocument;
         if (doc is null)
@@ -78,6 +89,12 @@ internal static class TransactionApproval
         if (doc.Status != TransactionStatus.PendingApproval)
         {
             return Result.Failure<FinancialTransaction>(TransactionErrors.InvalidTransition);
+        }
+
+        Result pocket = await PocketRules.CheckAsync(db, fundContext, suppliers, doc, ct);
+        if (pocket.IsFailure)
+        {
+            return pocket.Error;
         }
 
         FinancialTransaction? original = null;
@@ -119,68 +136,26 @@ internal static class TransactionApproval
             loanPlan = checkedLoan.Value;
         }
 
-        // Rev. 2 (§3.4 Settlement): a settling document, or the reversal of one, locks its entry here - after the document
-        // (and the loan branch, exclusive), before the accounts - and re-checks what is still open.
-        Guid? settledEntryId = doc.Type is TransactionType.Income or TransactionType.Expense ? doc.SettlesEntryId
-            : doc.Type == TransactionType.Reversal ? original?.SettlesEntryId
-            : null;
-        Domain.Entries.SimpleEntry? settled = null;
-        if (settledEntryId is Guid sid2)
+        Result party = await PartyRules.CheckAsync(db, doc, suppliers, families, ct);
+        if (party.IsFailure)
         {
-            await EntryLock.LockAsync(db, [sid2], ct);
-            settled = await db.SimpleEntries.ApplyFundScope(fundContext).FirstOrDefaultAsync(e => e.Id == sid2, ct);
-            if (settled is null)
-            {
-                return Result.Failure<FinancialTransaction>(TransactionErrors.NotFound);
-            }
-
-            if (doc.Type != TransactionType.Reversal
-                && (settled.Status != Domain.Enums.EntryStatus.Approved || settled.OpenAmount is not decimal open || doc.Amount > open))
-            {
-                return Result.Failure<FinancialTransaction>(EntryErrors.OverSettled);
-            }
-        }
-
-        // PTY: the party rows are planned (accounts opened, giving pockets locked and checked) after the document, loan and
-        // entry locks and before the account locks - document → loan / entry → party pockets → accounts.
-        Result<PartyPlan> partyPlan = await PartyLedgerWriter.PlanAsync(db, doc, original, suppliers, nowUtc, ct, families);
-        if (partyPlan.IsFailure)
-        {
-            return Result.Failure<FinancialTransaction>(partyPlan.Error);
+            return party.Error;
         }
 
         IReadOnlyList<Posting> postings = TransactionPostings.For(doc, original);
         Guid[] accountIds = [.. postings.Select(p => p.AccountId).Distinct()];
         await MoneyLedgerEngine.LockAccountsAsync(db, accountIds, ct);
 
-        var states = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(a => accountIds.Contains(a.Id))
-            .Join(db.Funds, a => a.FundId, f => f.Id, (a, f) => new { a.Id, a.IsActive, a.FundId, FundActive = f.IsActive })
-            .ToListAsync(ct);
+        List<bool> states = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(a => accountIds.Contains(a.Id)).Select(a => a.IsActive).ToListAsync(ct);
         if (states.Count != accountIds.Length)
         {
             return Result.Failure<FinancialTransaction>(TransactionErrors.NotFound);
         }
 
-        if (states.Any(s => !s.IsActive))
+        if (states.Contains(false))
         {
             return Result.Failure<FinancialTransaction>(FinanceErrors.AccountInactive);
-        }
-
-        if (states.Any(s => !s.FundActive))
-        {
-            return Result.Failure<FinancialTransaction>(FinanceErrors.FundInactive);
-        }
-
-        // RV5 (FIN-F5): the document copied its fund from the account when it was drafted. An account's fund can
-        // change only while nothing references it (UpdateAccount, now under the account lock), but a draft created
-        // concurrently with that change could still carry the old fund - re-checked here, under the account lock.
-        foreach ((Guid? accountId, Guid? fundId) in new[] { (doc.AccountId, (Guid?)doc.FundId), (doc.FromAccountId, doc.FundId), (doc.ToAccountId, doc.ToFundId) })
-        {
-            if (accountId is Guid a && fundId is Guid expected && states.FirstOrDefault(s => s.Id == a) is { } state && state.FundId != expected)
-            {
-                return Result.Failure<FinancialTransaction>(FinanceErrors.AccountFundChanged);
-            }
         }
 
         // FIN-FIX-1 (C6): a reversal is dated the day it is approved - after the account lock, before the period lock - and
@@ -199,20 +174,55 @@ internal static class TransactionApproval
 
         // D-FIN-18: an approved reconciliation of any touched account at a date on or after this document's date locks it.
         // A reversal is dated today (R11, C6 above), so reversing an old document is never blocked by an old reconciliation.
+        // The accounts are in scope (above); a check locks its dates for everyone, whatever fund it was made under.
         DateOnly date = doc.Date;
-        if (await db.Reconciliations.ApplyFundScope(fundContext).AnyAsync(r =>
-                accountIds.Contains(r.AccountId) && r.Status == ReconciliationStatus.Approved && r.AsOfDate >= date, ct))
+        if (await WholeAccount.Reconciliations(db, accountIds)
+                .AnyAsync(r => r.Status == ReconciliationStatus.Approved && r.AsOfDate >= date, ct))
         {
             return Result.Failure<FinancialTransaction>(TransactionErrors.PeriodReconciled);
         }
 
-        Result posted = await MoneyLedgerEngine.PostAsync(db, postings, approverId, nowUtc, ct);
+        // The general fund's part of the original goes back with it, and counts in what the funds are left with.
+        Result<LinkedTransfer?> linked = await LinkedTransfers.ReverseAsync(db, fundContext, doc, original, approverId, nowUtc, ct);
+        if (linked.IsFailure)
+        {
+            return linked.Error;
+        }
+
+        Result<FundDecision> funds = await FundCover.DecideAsync(
+            db, fundContext, doc, [.. postings, .. linked.Value?.Postings ?? []],
+            consent ?? new FundConsentBudget(null), ct);
+        if (funds.IsFailure)
+        {
+            return funds.Error;
+        }
+
+        FundDecision decision = funds.Value!;
+        if (decision.Rest > 0)
+        {
+            linked = await LinkedTransfers.TakeRestAsync(db, doc, decision, approverId, nowUtc, ct);
+            if (linked.IsFailure)
+            {
+                return linked.Error;
+            }
+        }
+
+        Result posted = await MoneyLedgerEngine.PostAsync(
+            db, [.. postings, .. linked.Value?.Postings ?? []], approverId, nowUtc, ct,
+            mayGoBelowZero: decision.BelowZero || decision.GeneralBelowZero);
         if (posted.IsFailure)
         {
             return Result.Failure<FinancialTransaction>(posted.Error);
         }
 
-        PartyLedgerWriter.Stage(db, partyPlan.Value!, postings, states.ToDictionary(s => s.Id, s => s.FundId), doc, approverId, nowUtc);
+        if (decision.GeneralBelowZero || decision.BelowZero && doc.Type != TransactionType.Adjustment)
+        {
+            Result confirmed = doc.ConfirmBelowZero(approverId);
+            if (confirmed.IsFailure)
+            {
+                return confirmed.Error;
+            }
+        }
 
         Result approveResult = doc.Approve(approverId, nowUtc);
         if (approveResult.IsFailure)
@@ -230,28 +240,6 @@ internal static class TransactionApproval
         }
 
         await StageNeedEventsAsync(db, doc, original, nowUtc, ct);
-
-        if (settled is not null)
-        {
-            if (doc.Type == TransactionType.Reversal)
-            {
-                Result unsettleResult = settled.Unsettle(doc.Amount);
-                if (unsettleResult.IsFailure)
-                {
-                    return unsettleResult.Error;
-                }
-
-            }
-            else
-            {
-                Result settleResult = settled.Settle(doc.Amount);
-                if (settleResult.IsFailure)
-                {
-                    return settleResult.Error;
-                }
-
-            }
-        }
 
         if (loan is not null)
         {

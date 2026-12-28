@@ -1,11 +1,11 @@
 namespace Finance.Contracts;
 
 /// <summary>
-/// The Finance module's permission constants (plan §4) - 39 (23 + rev. 2's 16), matched exactly by
+/// The Finance module's permission constants (plan §4) - matched exactly by
 /// <c>FinancePermissionSource.ExpectedCount</c>. Referenced by symbol, never as a bare string (the seeded Accountant list
 /// in <c>Hr.Infrastructure.Seeding.FinanceRoleSeeder</c> is the one documented exception, since Hr cannot reference
 /// <c>Finance.Contracts</c>). Every non-View action is <c>ImpliedBy</c> its group's View. Dangerous: <see cref="Funds.AllFunds"/>
-/// (it bypasses fund scope, D-FIN-19) and, rev. 2, <see cref="Loans.WriteOff"/> and <see cref="Entries.Free"/>.
+/// (it bypasses fund scope, D-FIN-19) and <see cref="Loans.WriteOff"/>.
 /// RAP (2026-12): the Assets and Payroll groups (6) left with fixed assets and payroll posting.
 /// </summary>
 public static class FinancePermissions
@@ -18,6 +18,9 @@ public static class FinancePermissions
 
         /// <summary>D-FIN-19: see and operate every fund, with no <c>FundAccess</c> row. Out-of-scope is 404, never 403.</summary>
         public const string AllFunds = "Finance.Funds.AllFunds";
+
+        /// <summary>«يسمح بالسالب»: decide which funds may go below zero. Admin alone holds it at first.</summary>
+        public const string AllowNegative = "Finance.Funds.AllowNegative";
     }
 
     public static class Accounts
@@ -73,31 +76,11 @@ public static class FinancePermissions
         /// <summary>Collections and contact log.</summary>
         public const string Collect = "Finance.Loans.Collect";
 
-        /// <summary>Request a write-off of the remaining balance (D-R2-3).</summary>
+        /// <summary>Write off the remaining balance (D-R2-3), together with <see cref="Manage"/>.</summary>
         public const string WriteOff = "Finance.Loans.WriteOff";
 
         /// <summary>Centers, villages, projects, products, loan settings.</summary>
         public const string Setup = "Finance.Loans.Setup";
-    }
-
-    /// <summary>Rev. 2: simple entries «تسويات بسيطة».</summary>
-    public static class Entries
-    {
-        public const string View = "Finance.Entries.View";
-
-        /// <summary>Templates E1-E4.</summary>
-        public const string Create = "Finance.Entries.Create";
-
-        /// <summary>E5 forgive and E6 free entry.</summary>
-        public const string Free = "Finance.Entries.Free";
-    }
-
-    /// <summary>PTY: sponsor and family accounts «حسابات الأطراف».</summary>
-    public static class PartyAccounts
-    {
-        /// <summary>Move money between one sponsor's pockets, set a pocket's spending cap, change the free fund, close.
-        /// Dangerous.</summary>
-        public const string Move = "Finance.PartyAccounts.Move";
     }
 
     /// <summary>RR (RR-D2): read and change <c>fin.Settings</c>. Split from the app-wide <c>Settings.*</c>.</summary>

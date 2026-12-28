@@ -1,3 +1,4 @@
+using System.Globalization;
 using SharedKernel;
 
 namespace Finance.Domain.Errors;
@@ -11,11 +12,65 @@ internal static class FinanceErrors
 
     public static readonly Error FundCodeTaken = Error.Conflict("Finance.FundCodeTaken", "Another fund already uses this code.");
 
-    /// <summary>D-FIN-7: the General and Kitchen funds are never deactivated.</summary>
-    public static readonly Error SystemFund = Error.Conflict("Finance.SystemFund", "A system fund cannot be deactivated.");
+    /// <summary>The general fund is never stopped; every other fund may be, the kitchen's and the loans' too.</summary>
+    public static readonly Error SystemFund = Error.Conflict("Finance.SystemFund", "The general fund is never stopped.");
 
     public static readonly Error FundNotEmpty = Error.Conflict(
-        "Finance.FundNotEmpty", "The fund still has active accounts; deactivate them first.");
+        "Finance.FundNotEmpty", "A fund stops only when its balance is zero.");
+
+    /// <summary>Documents wait to post on the fund: it stops only once the caller confirms. {0} and the <c>waiting</c> extension: how many.</summary>
+    public static Error FundHasWaiting(int waiting) =>
+        Error.Conflict("Finance.FundHasWaiting", "Documents wait to post on this fund ({0}). They stay drafts until it runs again. Confirm to stop it.")
+        with
+        {
+            Args = [waiting.ToString(CultureInfo.InvariantCulture)],
+            Extensions = new Dictionary<string, object?> { ["waiting"] = waiting },
+        };
+
+    public static readonly Error FundModuleInvalid = Error.BadRequest(
+        "Finance.FundModuleInvalid", "The module is Inventory, Kitchen, Needs, Sponsorships or Loans.");
+
+    /// <summary>One active fund at most serves a module. {0}: the fund that serves it now.</summary>
+    public static Error FundModuleTaken(string fundNameAr) =>
+        Error.Conflict("Finance.FundModuleTaken", "«{0}» already serves this module. Take it off that fund first.") with { Args = [fundNameAr] };
+
+    /// <summary>As <see cref="FundModuleTaken"/>, to a caller whose funds don't include the other one.</summary>
+    public static readonly Error FundModuleTakenHidden = Error.Conflict(
+        "Finance.FundModuleTakenHidden", "Another fund already serves this module.");
+
+    /// <summary>A pocket is its program's: its name, its access and whether it runs are never set by hand.</summary>
+    public static readonly Error PocketSettings = Error.Conflict(
+        "Finance.PocketSettings", "This is the pocket of a sponsorship program. It has no settings: it opens and closes with its program.");
+
+    /// <summary>The fund that holds the programs' pockets keeps running and keeps serving the sponsorships.</summary>
+    public static readonly Error FundHasPockets = Error.Conflict(
+        "Finance.FundHasPockets", "The fund holds the pockets of sponsorship programs. Close the programs first.");
+
+    public static readonly Error PocketNeedsSponsor = Error.BadRequest(
+        "Finance.PocketNeedsSponsor", "Money that enters a program's pocket names its sponsor.");
+
+    public static readonly Error PocketNotPermitted = Error.Forbidden(
+        "Finance.PocketNotPermitted", "Taking money out of a program's pocket by hand needs Finance.Funds.AllowNegative.");
+
+    public static readonly Error PocketReasonRequired = Error.BadRequest(
+        "Finance.PocketReasonRequired", "Say why the money leaves the program's pocket.");
+
+    public static Error PocketHasWaiting(int waiting) =>
+        Error.Conflict("Finance.PocketHasWaiting", "Documents wait to post on the program's pocket ({0}). Post or cancel them first.") with
+        {
+            Args = [waiting.ToString(CultureInfo.InvariantCulture)],
+        };
+
+    public static readonly Error PocketTargetRequired = Error.BadRequest(
+        "Finance.PocketTargetRequired", "The pocket still holds money. Choose the fund it goes to and say why.");
+
+    /// <summary>«يسمح بالسالب» is <c>Finance.Funds.AllowNegative</c>'s, also while a fund is created.</summary>
+    public static readonly Error AllowNegativeRequired = Error.Forbidden(
+        "Finance.AllowNegativeRequired", "You may not change whether a fund goes below zero.");
+
+    /// <summary>The posting would take the fund below zero (the fund check in <c>MoneyLedgerEngine</c>).</summary>
+    public static readonly Error FundShort = Error.Conflict(
+        "Finance.FundShort", "The fund does not have enough for this movement.");
 
     public static readonly Error FundInactive = Error.Conflict("Finance.FundInactive", "The fund is inactive.");
 
@@ -33,17 +88,16 @@ internal static class FinanceErrors
     public static readonly Error AccountNeedsDefault = Error.Conflict(
         "Finance.AccountNeedsDefault", "The account is the default account for needs - choose another default in the finance settings first.");
 
+    /// <summary>The association's main box is where collections start: an active cash box.</summary>
+    public static readonly Error MainBoxCashOnly = Error.Conflict(
+        "Finance.MainBoxCashOnly", "Only an active cash box can be the main one.");
+
     public static readonly Error AccountNotEmpty = Error.Conflict(
         "Finance.AccountNotEmpty", "The account still has a balance or open documents; it cannot be deactivated.");
 
-    /// <summary>D-FIN-9: an account's fund cannot change once anything references the account.</summary>
+    /// <summary>Whose an account's starting balance was can't change once the account has a movement.</summary>
     public static readonly Error AccountFundLocked = Error.Conflict(
-        "Finance.AccountFundLocked", "The account already has movements or documents; its fund cannot change.");
-
-    /// <summary>RV5 (FIN-F5): the document carries a fund its account no longer belongs to (the fund changed while it
-    /// was a draft) - correct it and submit again.</summary>
-    public static readonly Error AccountFundChanged = Error.Conflict(
-        "Finance.AccountFundChanged", "The account's fund no longer matches this document's fund; edit the document and submit it again.");
+        "Finance.AccountFundLocked", "The account already has movements; the fund of its starting balance cannot change.");
 
     public static readonly Error OpeningBalanceLocked = Error.Conflict(
         "Finance.OpeningBalanceLocked", "The account already has movements; its opening balance cannot change.");

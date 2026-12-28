@@ -4,6 +4,7 @@ using BuildingBlocks.Persistence;
 using Finance.Application.Features.Transactions;
 using Finance.Contracts;
 using Finance.Contracts.Reconciliations;
+using Finance.Contracts.Transactions;
 using Finance.Domain.Categories;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
@@ -29,7 +30,7 @@ internal sealed class SubmitReconciliationValidator : AbstractValidator<SubmitRe
 /// <list type="number">
 /// <item>the reconciliation row <c>FOR UPDATE</c> (R2), then read in scope (404);</item>
 /// <item>status Draft - or PendingApproval left from before the approval step was removed (409 otherwise);</item>
-/// <item>the account <c>FOR UPDATE</c> (<see cref="MoneyLedgerEngine.LockAccountsAsync"/>) - always, even with no
+/// <item>the account's row lock (<see cref="MoneyLedgerEngine.LockAccountsAsync"/>) - always, even with no
 /// difference, so a transaction posting on the same account is serialised against this one (S1);</item>
 /// <item>a Draft: a cash count needs its count, a bank reconciliation its statement balance (409); the snapshot
 /// (<see cref="ReconciliationSnapshot"/>) taken under the lock; a non-zero difference needs a reason (400
@@ -76,7 +77,7 @@ internal sealed class SubmitReconciliationHandler(FinanceDbContext db, IFundCont
                 return Result.Failure<ReconciliationApproved>(ReconciliationErrors.StatementRequired);
             }
 
-            figures = await ReconciliationSnapshot.ComputeAsync(db, fundContext, r, ct);
+            figures = await ReconciliationSnapshot.ComputeAsync(db, r, ct);
             string? reason = string.IsNullOrWhiteSpace(command.Reason) ? null : command.Reason.Trim();
             if (figures.Difference != 0m && reason is null)
             {
@@ -97,7 +98,7 @@ internal sealed class SubmitReconciliationHandler(FinanceDbContext db, IFundCont
         }
         else
         {
-            figures = await ReconciliationSnapshot.ComputeAsync(db, fundContext, r, ct);
+            figures = await ReconciliationSnapshot.ComputeAsync(db, r, ct);
             if (figures.SystemBalance != r.SystemBalance || figures.OutstandingIn != r.OutstandingIn || figures.OutstandingOut != r.OutstandingOut
                 || figures.Difference != r.Difference)
             {
@@ -116,10 +117,16 @@ internal sealed class SubmitReconciliationHandler(FinanceDbContext db, IFundCont
         {
             string code = difference > 0 ? TransactionCategory.SystemCodes.ReconciliationGain : TransactionCategory.SystemCodes.ReconciliationLoss;
             Guid categoryId = await db.TransactionCategories.Where(c => c.Code == code).Select(c => c.Id).FirstAsync(ct);
-            FundKind fundKind = await db.Funds.Where(f => f.Id == r.FundId).Select(f => f.Kind).FirstAsync(ct);
+            Guid fundId = command.FundId ?? r.FundId;
+            FundKind? fundKind = await db.Funds.ApplyFundScope(fundContext).Where(f => f.Id == fundId).Select(f => (FundKind?)f.Kind).FirstOrDefaultAsync(ct);
+            if (fundKind is null)
+            {
+                return Result.Failure<ReconciliationApproved>(FinanceErrors.FundNotFound);
+            }
+
             string number = await DocumentNumbering.NextAsync(db, "adj", "ADJ", ct);
             Result<FinancialTransaction> created = FinancialTransaction.NewAdjustment(
-                number, r.AsOfDate, Math.Abs(difference), difference > 0 ? (short)1 : (short)-1, r.AccountId, r.FundId, fundKind, categoryId,
+                number, r.AsOfDate, Math.Abs(difference), difference > 0 ? (short)1 : (short)-1, r.AccountId, fundId, fundKind.Value, categoryId,
                 r.Id, $"{r.Number}: {r.Reason}", r.SubmittedBy ?? r.PreparedBy, nowUtc);
             if (created.IsFailure)
             {
@@ -130,7 +137,7 @@ internal sealed class SubmitReconciliationHandler(FinanceDbContext db, IFundCont
             db.FinancialTransactions.Add(adjustment);
 
             Result<FinancialTransaction> approved = await TransactionApproval.ApproveAsync(
-                db, fundContext, adjustment.Id, approver, nowUtc, ct, ownedDocument: adjustment);
+                db, fundContext, adjustment.Id, approver, nowUtc, ct, ownedDocument: adjustment, consent: new FundConsentBudget(command.Consent));
             if (approved.IsFailure)
             {
                 return Result.Failure<ReconciliationApproved>(approved.Error);

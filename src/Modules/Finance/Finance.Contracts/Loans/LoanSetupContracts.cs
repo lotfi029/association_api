@@ -84,8 +84,9 @@ public sealed record SetBorrowerActiveCommand(Guid Id, bool IsActive) : ICommand
 
 public sealed record LoanLookupItem(Guid Id, string NameAr, bool IsActive);
 
-/// <summary>An active loan-fund account in the caller's scope - the officer never needs <c>Accounts.View</c>.</summary>
-public sealed record LoanAccountLookupItem(Guid Id, string Number, string NameAr, string Type);
+/// <summary>An active account - the officer never needs <c>Accounts.View</c>.
+/// <paramref name="IsMain"/>: the association's main box, where the collection window starts; it comes first.</summary>
+public sealed record LoanAccountLookupItem(Guid Id, string Number, string NameAr, string Type, bool IsMain = false);
 
 public sealed record GetLoanAccountLookupQuery : IQuery<IReadOnlyList<LoanAccountLookupItem>>;
 

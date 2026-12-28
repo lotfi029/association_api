@@ -41,7 +41,7 @@ export default async function spn4(f) {
     email: null, address: null, contactPerson: null, taxNumber: null, notes: 'KPROOF spn4' }, [201])).id;
   const sps = (await api('POST', '/api/spn/sponsorships', admin, {
     type: 'Direct',
-    sponsorship: { nameAr: `KPROOF-كفالة أسرة ${tag}`, fundId: null, createFund: true, targetFamilies: null, startDate: today, endDate: null, notes: null },
+    sponsorship: { nameAr: `KPROOF-كفالة أسرة ${tag}`, targetFamilies: null, startDate: today, endDate: null, notes: null },
     sponsor: { supplierId, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: today, endDate: null, notes: null },
   }, [201])).id;
   const need = (await api('POST', `/api/spn/families/${F.id}/needs`, admin, {

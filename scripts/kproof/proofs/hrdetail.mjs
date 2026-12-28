@@ -43,7 +43,7 @@ export default async function hrdetail(f) {
   });
 
   await s.proof(3, 'It follows what the person can really do: an exception turns it off, its end turns it on', async () => {
-    const [path, permission] = [`/api/employees/${plain.id}/permissions`, 'Finance.Entries.View'];
+    const [path, permission] = [`/api/employees/${plain.id}/permissions`, 'Finance.Transactions.View'];
     eq(await mayManage(hr, plain.id), true, 'before');
     await api('POST', `${path}/grant`, admin, { permission, reason: 'KPROOF', expiresAt: null }, [200, 204]);
     eq(await mayManage(hr, plain.id), false, 'with a permission HR lacks');

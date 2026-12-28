@@ -97,7 +97,7 @@ internal sealed class SponsorshipConfiguration : IEntityTypeConfiguration<Sponso
         builder.Property(s => s.NameAr).HasMaxLength(200).IsRequired().UseCollation("ar_eg_icu");
         builder.Property(s => s.Notes).HasMaxLength(1000);
         builder.Property(s => s.CloseReason).HasMaxLength(500);
-        builder.HasIndex(s => s.FundId).HasDatabaseName("IX_Sponsorships_FundId");
+        builder.HasIndex(s => s.FundId).IsUnique().HasDatabaseName("UX_Sponsorships_FundId");
         builder.Property<uint>("xmin").IsRowVersion();
     }
 }

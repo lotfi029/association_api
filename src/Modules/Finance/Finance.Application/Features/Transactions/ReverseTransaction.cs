@@ -1,3 +1,4 @@
+using Beneficiaries.Contracts;
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
@@ -11,6 +12,7 @@ using Finance.Infrastructure.Access;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel;
+using Suppliers.Contracts;
 
 namespace Finance.Application.Features.Transactions;
 
@@ -32,19 +34,48 @@ internal sealed class ReverseTransactionValidator : AbstractValidator<ReverseTra
 /// </para>
 /// <para>The original row is locked first (R2), so two concurrent reverse requests cannot both see "no reversal yet"; the
 /// live-reversal unique index is the backstop.</para>
+/// <para>With <c>Post</c> («عكس» in one step) the caller also needs Finance.Transactions.Submit (403
+/// <c>Finance.SubmitRequired</c>), and the reversal is posted in the same transaction through <see cref="TransactionSubmit"/> -
+/// so a refused posting leaves no Draft reversal behind.</para>
 /// </summary>
-internal sealed class ReverseTransactionHandler(FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider)
+internal sealed class ReverseTransactionHandler(
+    FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
+    ISupplierDirectory suppliers, IFamilyDirectory families)
     : ICommandHandler<ReverseTransactionCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(ReverseTransactionCommand command, CancellationToken ct = default)
     {
-        Result<FinancialTransaction> reversal = await ReversalDraft.CreateAsync(db, fundContext, timeProvider, command.Id, command.Reason, Guid.Parse(currentUser.UserId!), ct);
-        return reversal.IsFailure ? Result.Failure<Guid>(reversal.Error) : Result.Success(reversal.Value!.Id);
+        if (command.Post && !currentUser.HasPermission(FinancePermissions.Transactions.Submit))
+        {
+            return TransactionErrors.SubmitRequired;
+        }
+
+        var caller = Guid.Parse(currentUser.UserId!);
+        Result<FinancialTransaction> made = await ReversalDraft.CreateAsync(db, fundContext, timeProvider, command.Id, command.Reason, caller, ct);
+        if (made.IsFailure)
+        {
+            return made.Error;
+        }
+
+        FinancialTransaction reversal = made.Value!;
+        if (command.Post)
+        {
+            await TransactionLock.LockAsync(db, reversal.Id, ct);
+            Result posted = await TransactionSubmit.SubmitAndPostAsync(db, fundContext, timeProvider, suppliers, families, reversal, caller, new FundConsentBudget(command.Consent), ct);
+            if (posted.IsFailure)
+            {
+                return posted.Error;
+            }
+
+            await db.SaveChangesAsync(ct);
+        }
+
+        return reversal.Id;
     }
 }
 
-/// <summary>The one way a Draft reversal is made: from the document's own page, and from a need («عكس»), which posts it in the
-/// same transaction.</summary>
+/// <summary>The one way a Draft reversal is made: from the document's own page and from a need («عكس»). Either may post it in
+/// the same transaction.</summary>
 internal static class ReversalDraft
 {
     public static async Task<Result<FinancialTransaction>> CreateAsync(
@@ -52,27 +83,9 @@ internal static class ReversalDraft
     {
         await TransactionLock.LockAsync(db, id, ct);
         FinancialTransaction? original = await db.FinancialTransactions.ApplyFundScope(fundContext).FirstOrDefaultAsync(t => t.Id == id, ct);
-        if (original is null || !fundContext.CanAccess(original.FundId) || original.ToFundId is Guid toFund && !fundContext.CanAccess(toFund))
+        if (original is null)
         {
             return TransactionErrors.NotFound;
-        }
-
-        if (original.Type == TransactionType.Reversal)
-        {
-            return TransactionErrors.CannotReverseReversal;
-        }
-
-        if (original.Status != TransactionStatus.Approved)
-        {
-            return TransactionErrors.InvalidTransition;
-        }
-
-        bool liveReversal = original.ReversedByTransactionId is not null
-            || await db.FinancialTransactions.AnyAsync(t => t.ReversesTransactionId == original.Id
-                && t.Status != TransactionStatus.Rejected && t.Status != TransactionStatus.Cancelled, ct);
-        if (liveReversal)
-        {
-            return TransactionErrors.AlreadyReversed;
         }
 
         Result early = await ReversalRules.CheckAsync(db, fundContext, original, ct);

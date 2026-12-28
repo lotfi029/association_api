@@ -43,12 +43,8 @@ internal sealed class Warehouse : Entity, IAuditable
 
     public void SetRequireReceiving(bool value) => RequireReceiving = value;
 
-    /// <summary>KPW: the fund that pays for this warehouse's purchase receipts (Finance's expense draft lands on it).
-    /// Nullable in the database for rows the boot fill hasn't reached; the API always sets one. A change affects only
-    /// receipts confirmed after it.</summary>
+    /// <summary>The fund this warehouse once paid from. History only: Finance picks the fund by the module.</summary>
     public Guid? FundId { get; private set; }
-
-    public void SetFund(Guid? fundId) => FundId = fundId;
 
     public static Result<Warehouse> Create(
         string code, string nameAr, WarehouseType warehouseType, string? address, string? notes)

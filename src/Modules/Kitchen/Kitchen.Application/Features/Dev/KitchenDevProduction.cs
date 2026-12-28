@@ -54,7 +54,7 @@ internal sealed class KitchenDevProductionHandler(KitchenDbContext db, ICurrentU
             DateOnly date = command.PlannedDate ?? OrganizationCalendar.Today(time);
             Result<ProductionLine> created = ProductionLine.Create(
                 await DocumentNumbering.NextAsync(db, "kpo_number_seq", "KPO", 6, ct), command.MealId, null,
-                recipe.Value, command.Servings, date, null, null, "تجهيز تجريبي");
+                recipe.Value, command.Servings, date, null, "تجهيز تجريبي");
             if (created.IsFailure)
             {
                 return created.Error;

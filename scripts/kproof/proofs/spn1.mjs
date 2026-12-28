@@ -20,7 +20,6 @@ export default async function spn1(f) {
   const tag = `SPN${Date.now().toString(36).toUpperCase()}`;
   const today = sql1(`select (now() at time zone 'Africa/Cairo')::date`);
   const tomorrow = sql1(`select (now() at time zone 'Africa/Cairo')::date + 1`);
-  const fundId = sql1(`select "Id" from fin."Funds" where "Kind" = 1`);
   const monthly = sql1(`select "Id" from spn."DurationTypes" where "Unit" = 3 and "Every" = 1 and "IsActive" limit 1`) || fail('no monthly duration type');
 
   // A second approver (Admin role) - the creator never approves his own need or price change.
@@ -102,7 +101,7 @@ export default async function spn1(f) {
       directSponsor = await sponsor('مباشر');
       direct = (await api('POST', '/api/spn/sponsorships', admin, {
         type: 'Direct',
-        sponsorship: { nameAr: `KPROOF-كفالة مباشرة ${tag}`, fundId, createFund: false, targetFamilies: null, startDate: today, endDate: null, notes: null },
+        sponsorship: { nameAr: `KPROOF-كفالة مباشرة ${tag}`, targetFamilies: null, startDate: today, endDate: null, notes: null },
         sponsor: { supplierId: directSponsor, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: today, endDate: null, notes: null },
       }, [201])).id;
       let d = await api('GET', `/api/spn/sponsorships/${direct}`, admin);
@@ -123,7 +122,7 @@ export default async function spn1(f) {
     await s.proof('5', 'batch: Fixed + Responsible, amount history, assign, reassign to the pool and back, a leaving sponsor sends his needs to the pool', async () => {
       batch = (await api('POST', '/api/spn/sponsorships', admin, {
         type: 'Batch',
-        sponsorship: { nameAr: `KPROOF-دفعة ${tag}`, fundId, createFund: false, targetFamilies: 5, startDate: today, endDate: null, notes: null },
+        sponsorship: { nameAr: `KPROOF-دفعة ${tag}`, targetFamilies: 5, startDate: today, endDate: null, notes: null },
         sponsor: null,
       }, [201])).id;
       await expectError('POST', `/api/spn/sponsorships/${batch}/activate`, admin, undefined, 409, 'Spn.BatchNeedsSponsor');
@@ -162,8 +161,8 @@ export default async function spn1(f) {
     });
 
     await s.proof('7', 'close: every live member and assignment ends; writes are refused afterwards', async () => {
-      await expectError('POST', `/api/spn/sponsorships/${direct}/close`, admin, { on: today, reason: '' }, 400);
-      await api('POST', `/api/spn/sponsorships/${direct}/close`, admin, { on: today, reason: 'KPROOF إغلاق' }, [204]);
+      // A program without money closes with no reason and no target (association_docs#221; pkt1 proves the ones with money).
+      await api('POST', `/api/spn/sponsorships/${direct}/close`, admin, { on: today, reason: null, toFundId: null }, [204]);
       const d = await api('GET', `/api/spn/sponsorships/${direct}`, admin);
       eq(d.sponsorship.status, 'Closed', 'closed');
       ok(d.members.every((m) => m.status === 'Ended'), 'every member ended');

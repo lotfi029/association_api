@@ -25,12 +25,12 @@
 //        back adds 1, and 20 shifts raced against payment approvals give zero 40P01.
 //   A6   Dates in server text: every one of the 16 text/csv endpoints has no ISO date (yyyy-MM-dd) and shows its dates as
 //        dd/MM/yyyy (stamps dd/MM/yyyy HH:mm); JSON keeps ISO.
-import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { api, DB, eq, EXPECTED_CATALOG, familyHead, log, MODE, ok, REPO, request, roleUser, sql, sql1, suite, today, userToken, familyBody, familyUpdateBody, legacyFamily, PG_CONTAINER } from './lib.mjs';
-import { apiLogCount, approve, categoryId, createAccount, expectError, FUND, reverse } from './finlib.mjs';
+import { psqlSpawn } from '../../lib/psql.mjs';
+import { api, DB, eq, EXPECTED_CATALOG, familyHead, log, ok, REPO, request, roleUser, sql, sql1, suite, today, userToken, familyBody, familyUpdateBody, legacyFamily } from './lib.mjs';
+import { apiLogCount, approve, categoryId, createAccount, expectError, FUND, reverse, fundOf } from './finlib.mjs';
 import { setup as loanSetup } from './loanlib.mjs';
 
 const BEN_TABLES = ['Beneficiaries', 'CaseTypes', 'SocialStatuses'];
@@ -432,7 +432,7 @@ export default async function bs(f) {
       sponsorSupplierId: f.ids.donor, familyId: ben, fundId: null, categoryId: null, amount: 100, preset: 'Monthly', intervalUnit: null,
       intervalCount: null, startDate: today(), endDate: today(), purpose: `KPROOF-BS ${f.tag}`, notes: null }, [201]),
     expensePayee: async (ben, expected = [201]) => request('POST', '/api/finance/expenses', { token: admin, body: {
-      date: today(), amount: 10, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: ben,
+      date: today(), amount: 10, accountId: cash, fundId: fundOf(cash), categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: ben,
       payeeText: null, reference: null, notes: 'KPROOF-BS', kitchenId: null, seasonId: null, productionOrderId: null } }),
     borrower: async (ben) => request('POST', '/api/finance/borrowers', { token: admin, body: {
       fullName: `KPROOF-BS مقترض ${f.tag}-${nid}`, nationalId: nationalId(), phone: null, centerId: loanPlaces.center, villageId: loanPlaces.village, familyId: ben, notes: null } }),
@@ -500,7 +500,7 @@ export default async function bs(f) {
     eq(snap.priorityAr, 'عالية', 'priority name');
     eq(snap.attachments[0].title, 'وثيقة الحذف', 'attachment title');
     eq(snap.attachments[0].sizeBytes, PDF.length, 'attachment size');
-    eq(snap.usages.length, 8, 'eight probe counts (LR added the lendings probe; PTY rule 10 the party account row)');
+    eq(snap.usages.length, 9, 'nine probe counts (LR: lendings; PTY: the old party account; association_docs#225: the sponsorship orders that paid it)');
     ok(snap.usages.every((u) => u.count === 0), 'every probe count is 0');
     ok(deletes.includes('Attachment:3') && deletes.includes('FamilyCaseType:3'), 'each removed row has its own Delete row'); // FC A1: the renamed entities
     const history = sql1(`select count(*) from shared.audit_logs where entity_id='${ben}' and action in (1,2)`);
@@ -544,9 +544,7 @@ export default async function bs(f) {
     const hex = ben.replace(/-/g, '').slice(20);
     const key = (0x424Cn << 48n) | BigInt(`0x${hex}`);
     const args = ['-U', 'postgres', '-d', DB, '-Atc', `begin; select pg_advisory_xact_lock(${key}); select pg_sleep(3); commit;`];
-    const holder = MODE === 'LOCAL'
-      ? spawn('docker', ['exec', PG_CONTAINER, 'psql', ...args])
-      : spawn('psql', ['-h', 'localhost', '-p', '5544', ...args], { env: process.env });
+    const holder = psqlSpawn(args);
     const held = new Promise((resolve) => holder.on('exit', resolve));
     for (let i = 0; i < 40 && sql1(`select count(*) from pg_locks where locktype='advisory' and granted and ((classid::bigint << 32) | objid::bigint) = ${key}`) === '0'; i += 1) {
       await new Promise((r) => setTimeout(r, 100));
@@ -696,7 +694,7 @@ export default async function bs(f) {
     const sid = await sponsorship({ amount: 250 });
     const ben = sql1(`select "FamilyId" from fin."Sponsorships" where "Id" = '${sid}'`);
     const exp = (await api('POST', '/api/finance/expenses', admin, {
-      date: today(), amount: 40, accountId: cash, categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: ben,
+      date: today(), amount: 40, accountId: cash, fundId: fundOf(cash), categoryId: categoryId('GENERAL-EXP'), paymentMethod: null, payeeSupplierId: null, payeeFamilyId: ben,
       payeeText: null, reference: null, notes: 'KPROOF-BS', kitchenId: null, seasonId: null, productionOrderId: null }, [201])).id;
     await api('POST', `/api/finance/transactions/${exp}/submit`, admin, undefined, [204]);
     await approve(admin, exp, [200]);
@@ -816,9 +814,7 @@ export default async function bs(f) {
     const hex = ben.replace(/-/g, '').slice(20);
     const key = (0x424Cn << 48n) | BigInt(`0x${hex}`);
     const args = ['-U', 'postgres', '-d', DB, '-Atc', `begin; select pg_advisory_xact_lock(${key}); select pg_sleep(3); commit;`];
-    const holder = MODE === 'LOCAL'
-      ? spawn('docker', ['exec', PG_CONTAINER, 'psql', ...args])
-      : spawn('psql', ['-h', 'localhost', '-p', '5544', ...args], { env: process.env });
+    const holder = psqlSpawn(args);
     const held = new Promise((resolve) => holder.on('exit', resolve));
     for (let i = 0; i < 40 && sql1(`select count(*) from pg_locks where locktype='advisory' and granted and ((classid::bigint << 32) | objid::bigint) = ${key}`) === '0'; i += 1) {
       await wait(100);
@@ -1079,7 +1075,7 @@ export default async function bs(f) {
   });
 
   // ---------------- A6 ----------------
-  await s.proof('A6.1', 'R11: all 16 text/csv endpoints - no ISO yyyy-MM-dd anywhere in the body; the 15 with a date show dd/MM/yyyy (stamps dd/MM/yyyy HH:mm; the sponsorships CSV gained its dates in BS-A8/L6), the 1 without (extras) shows none; a JSON read keeps ISO', async () => {
+  await s.proof('A6.1', 'R11: all 15 text/csv endpoints - no ISO yyyy-MM-dd anywhere in the body; the 14 with a date show dd/MM/yyyy (stamps dd/MM/yyyy HH:mm; the sponsorships CSV gained its dates in BS-A8/L6), the 1 without (extras) shows none; a JSON read keeps ISO', async () => {
     const from = addDays(today(), -30);
     const to = today();
     const order = sql1(`select "Id" from kit."ProductionOrders" where "Status" = 4 order by "CreatedAtUtc" desc limit 1`)
@@ -1089,7 +1085,6 @@ export default async function bs(f) {
       [`/api/kitchen/reports/production/${order}/csv?section=timeline`, true],
       ['/api/kitchen-reports/extras?format=csv', false],
       // RAP (2026-12): the asset register CSV left with fixed assets.
-      [`${F}/entries?format=csv`, true],
       [`${F}/loans?format=csv`, true],
       [`${F}/reports/fund-statement?fundId=${GEN}&from=${from}&to=${to}&format=csv`, true],
       [`${F}/reports/account-statement?accountId=${cash}&from=${from}&to=${to}&format=csv`, true],

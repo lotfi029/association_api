@@ -7,6 +7,10 @@ internal static class ReconciliationErrors
 {
     public static readonly Error NotFound = Error.NotFound("Reconciliation.NotFound", "The reconciliation was not found.");
 
+    /// <summary>association_docs#216: an account holds every fund's money, so whoever checks it works in all of them.</summary>
+    public static readonly Error NeedsAllFunds = Error.Forbidden(
+        "Reconciliation.NeedsAllFunds", "Counting a box or checking a bank account needs access to all the funds.");
+
     public static readonly Error InvalidTransition = Error.Conflict(
         "Reconciliation.InvalidTransition", "The reconciliation is not in a state that allows this action.");
 

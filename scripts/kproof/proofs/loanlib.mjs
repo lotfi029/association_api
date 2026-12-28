@@ -1,8 +1,8 @@
-// FINANCE rev. 2 (L2 onward): helpers shared by the loan runners (fin10, fin11, fin12, fin14). Built on lib.mjs and
+// FINANCE rev. 2 (L2 onward): helpers shared by the loan runners (fin10, fin11, fin15, lwo1, …). Built on lib.mjs and
 // finlib.mjs only - the same run mode, target guard and credentials-in-memory rule. Every name is tagged with the run's
 // fixture tag, so reruns on the dev database never collide (centers, products and national IDs are unique).
 import { api, sql1, today } from './lib.mjs';
-import { categoryId, createAccount, FUND, approve, submit } from './finlib.mjs';
+import { categoryId, createAccount, FUND, approve, sqlScript, submit, fundOf } from './finlib.mjs';
 
 /** A 14-digit national ID unique to this run: 2 + 13 digits from the tag's time and a counter. */
 let nidCounter = 0;
@@ -37,7 +37,7 @@ export async function loanAccount(f, fm, { label = 'خزينة', fund = 0, date 
   const account = await createAccount(fm, { nameAr: `KPROOF-${label} القرض ${f.tag}`, fundId: FUND.loan(), opening: 0, date });
   if (fund > 0) {
     const id = (await api('POST', '/api/finance/incomes', fm, {
-      date, amount: fund, accountId: account, categoryId: categoryId('LOAN-DONATIONS'), paymentMethod: null, sourceSupplierId: null,
+      date, amount: fund, accountId: account, fundId: fundOf(account), categoryId: categoryId('LOAN-DONATIONS'), paymentMethod: null, sourceSupplierId: null,
       sourceText: 'KPROOF donor', reference: null, notes: 'KPROOF loan fund', kitchenId: null, seasonId: null,
     }, [201])).id;
     await submit(fm, id);
@@ -70,6 +70,26 @@ export async function collect(token, fm, loanId, accountId, amount, { date = tod
   const r = await api('POST', `/api/finance/loans/${loanId}/collections`, token, { date, amount, accountId, method: null, notes: null });
   if (approveIt) await approve(fm, r.transactionId);
   return r.transactionId;
+}
+
+/**
+ * association_docs#140: a write-off entry («إعفاء» on a loan) as the API made it before the one-step write-off, still waiting: Draft (1)
+ * or Pending (2), for all that remains. `reversalOf` makes the mirror of a posted one. No route makes these any more, so
+ * psql lays them. Returns the entry's id.
+ */
+let entryCounter = 0;
+export function waitingWriteOff(f, loanId, { date = today(), reason = 'KPROOF', createdBy, status = 1, reversalOf = null }) {
+  entryCounter += 1;
+  const category = `'${categoryId('WRITE-OFF')}'`;
+  const id = sql1('select gen_random_uuid()');
+  const amount = reversalOf ? `(select "Amount" from fin."SimpleEntries" where "Id" = '${reversalOf}')` : 'l."NetDue" - l."CollectedAmount"';
+  sqlScript(`INSERT INTO fin."SimpleEntries"("Id","Number","Template","Date","Amount","FromPlace","ToPlace","FromCategoryId","ToCategoryId","PartyText","FundId","LoanId",
+      "Description","Reason","Reference","Status","ReversalOfId","IsSystemGenerated","IsActive","CreatedAtUtc","CreatedBy","SubmittedBy","SubmittedAtUtc")
+    SELECT '${id}', 'KPW${f.tag}${entryCounter}', 5, '${date}', ${amount}, ${reversalOf ? `1, 6, ${category}, NULL` : `6, 1, NULL, ${category}`}, 'KPROOF', l."FundId", l."Id",
+      'إعفاء من المتبقي على ' || l."Number", '${reason}', l."Number", ${status}, ${reversalOf ? `'${reversalOf}'` : 'NULL'}, false, true, now(), '${createdBy}',
+      ${status === 2 ? `'${createdBy}', now()` : 'NULL, NULL'}
+    FROM fin."Loans" l WHERE l."Id" = '${loanId}';`);
+  return id;
 }
 
 export const LOAN = { Draft: 1, AwaitingApproval: 2, PayoutPending: 3, Active: 4, Paid: 5, WrittenOff: 6, Cancelled: 7 };

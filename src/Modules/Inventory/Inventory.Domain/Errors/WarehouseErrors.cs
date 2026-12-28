@@ -37,9 +37,6 @@ internal static class WarehouseErrors
     /// <summary>D12: the seeded «عام» category is the default and stays active.</summary>
     public static readonly Error CategoryGeneralLocked = Error.Conflict("WarehouseCategory.GeneralLocked", "The general category can't be deactivated.");
 
-    /// <summary>KPW: a warehouse's fund must exist and be active.</summary>
-    public static readonly Error FundInvalid = Error.BadRequest("Warehouse.FundInvalid", "The fund was not found or is inactive.");
-
     /// <summary>KS-A1 (S7): a write on a kitchen store from the module the setting does not allow.
     /// The one argument is the managing module's resource key (<c>Module.Kitchen</c> /
     /// <c>Module.Inventory</c>), so the Arabic message names it.</summary>

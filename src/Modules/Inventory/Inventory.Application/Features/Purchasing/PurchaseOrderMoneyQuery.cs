@@ -15,15 +15,17 @@ using Suppliers.Contracts;
 namespace Inventory.Application.Features.Purchasing;
 
 /// <summary>PO-6S (G2/G3): the order's money section. The order is read through <see cref="GetPurchaseOrderHandler"/> (its
-/// scope and kitchen rules, 404 otherwise); the documents and the fund come from Finance's <see cref="IPurchaseOrderMoneyReader"/>.</summary>
+/// scope and kitchen rules, 404 otherwise); the documents come from Finance's <see cref="IPurchaseOrderMoneyReader"/>, the
+/// fund from its <see cref="IFundCheckReader"/> (no figure of a fund outside the caller's own).</summary>
 internal sealed class GetPurchaseOrderMoneyHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers, ICurrentUser currentUser,
-    IKitchenWarehouseReader kitchenWarehouses, IPurchaseOrderMoneyReader money, Beneficiaries.Contracts.Needs.INeedDirectory needs)
+    IKitchenWarehouseReader kitchenWarehouses, IPurchaseOrderMoneyReader money, IFundCheckReader funds,
+    Beneficiaries.Contracts.Needs.INeedDirectory needs, IPurchaseOrderDirectory directory, IFundDirectory fundDirectory)
     : IQueryHandler<GetPurchaseOrderMoneyQuery, PurchaseOrderMoney>
 {
     public async Task<Result<PurchaseOrderMoney>> HandleAsync(GetPurchaseOrderMoneyQuery query, CancellationToken ct = default)
     {
-        Result<PurchaseOrderDetail> detail = await new GetPurchaseOrderHandler(db, warehouseContext, suppliers, currentUser, kitchenWarehouses, needs)
+        Result<PurchaseOrderDetail> detail = await new GetPurchaseOrderHandler(db, warehouseContext, suppliers, currentUser, kitchenWarehouses, needs, directory, fundDirectory)
             .HandleAsync(new GetPurchaseOrderQuery(query.Id), ct);
         if (detail.IsFailure)
         {
@@ -31,13 +33,7 @@ internal sealed class GetPurchaseOrderMoneyHandler(
         }
 
         PurchaseOrderDetail order = detail.Value!;
-        int unpriced = order.Lines.Count(l => l.EstimatedUnitCost is null);
-        decimal? estimated = unpriced == order.Lines.Count && order.Lines.Count > 0 ? null
-            : Round(order.Lines.Where(l => l.EstimatedUnitCost is not null).Sum(l => l.Quantity * l.EstimatedUnitCost!.Value));
-        bool open = order.Status is nameof(PurchaseOrderStatus.Draft) or nameof(PurchaseOrderStatus.InProgress) or nameof(PurchaseOrderStatus.PartiallyReceived);
-        decimal? remaining = !open ? 0 : estimated is null ? null
-            : Round(order.Lines.Where(l => l.EstimatedUnitCost is not null)
-                .Sum(l => Math.Max(0, l.Quantity - l.ReceivedQuantity) * l.EstimatedUnitCost!.Value));
+        var estimate = PurchaseOrderEstimate.Of(order);
 
 #pragma warning disable AMS0002 // the order was read through GetPurchaseOrderHandler's warehouse scope; these are its own receipts and their returns
         List<Guid> receiptIds = await db.StockDocuments.AsNoTracking()
@@ -51,15 +47,16 @@ internal sealed class GetPurchaseOrderMoneyHandler(
             .SumAsync(l => (decimal?)l.Amount, ct) ?? 0;
 #pragma warning restore AMS0002
 
-        PurchaseOrderFundBalance? fund = order.FundId is Guid fundId ? await money.GetFundBalanceAsync(fundId, ct) : null;
-        bool exceeds = fund is not null && remaining is > 0 && remaining > fund.Balance - fund.PendingExpenses;
+        FundCheck? fund = order.FundId is Guid fundId
+            ? (await funds.CheckAsync([new FundCheckRequest(fundId, estimate.Remaining ?? 0)], ct)).FirstOrDefault()
+            : null;
+        bool exceeds = estimate.Remaining is > 0 && fund is { Enough: false };
         IReadOnlyList<PurchaseOrderMoneyDocument> documents = await money.GetDocumentsAsync(order.Id, ct);
 
         return Result.Success(new PurchaseOrderMoney(
-            order.Id, estimated, remaining, unpriced, Round(Math.Abs(received)), Round(Math.Abs(returned)),
-            fund?.FundId ?? order.FundId, fund?.FundNameAr, fund?.Balance, fund?.PendingExpenses, exceeds,
+            order.Id, estimate.Total, estimate.Remaining, estimate.UnpricedLines,
+            PurchaseOrderEstimate.Round(Math.Abs(received)), PurchaseOrderEstimate.Round(Math.Abs(returned)),
+            fund?.FundId ?? order.FundId, fund?.FundNameAr, fund?.Balance, fund?.Waiting, exceeds,
             [.. documents.Select(d => new PurchaseOrderMoneyDocumentItem(d.Id, d.Number, d.Type, d.Status, d.Amount, d.NeedsReview, d.Reversed, d.SourceReceiptId, d.Date))]));
     }
-
-    private static decimal Round(decimal value) => Math.Round(value, 2, MidpointRounding.AwayFromZero);
 }

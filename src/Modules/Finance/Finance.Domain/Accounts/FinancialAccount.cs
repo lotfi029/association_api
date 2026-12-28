@@ -5,8 +5,8 @@ using SharedKernel;
 namespace Finance.Domain.Accounts;
 
 /// <summary>
-/// Plan §1, table 3 - «الخزائن والحسابات البنكية». A cash box or a bank account; every account belongs to exactly one
-/// fund (D-FIN-9, FR-03).
+/// Plan §1, table 3 - «الخزائن والحسابات البنكية». A cash box or a bank account. It carries the money of any
+/// fund (association_docs#216): <see cref="FundId"/> only says whose its starting balance was, and decides nothing else.
 /// <para>
 /// <see cref="Balance"/> is a cache of the sum of <c>MoneyLedger</c> rows for this account, written <b>only</b> by
 /// <c>MoneyLedgerEngine</c> through a conditional raw <c>UPDATE</c> (D-FIN-10: <c>CHECK (Balance &gt;= 0)</c>, no
@@ -46,6 +46,9 @@ internal sealed class FinancialAccount : Entity, IAuditable
     public string Number { get; private set; } = null!;
     public string NameAr { get; private set; } = null!;
     public AccountType Type { get; private set; }
+
+    /// <summary>The fund the starting balance was declared for, kept as history. An account holds money of any fund: whose money is in
+    /// it is the ledger's answer, never this column's.</summary>
     public Guid FundId { get; private set; }
     public string? BankName { get; private set; }
     public string? BankBranch { get; private set; }
@@ -62,6 +65,9 @@ internal sealed class FinancialAccount : Entity, IAuditable
     public decimal Balance { get; private set; }
 
     public string? Notes { get; private set; }
+
+    /// <summary>«الخزينة الرئيسية»: the cash box payments and collections start on, at most one in the association (a unique index).</summary>
+    public bool IsMain { get; private set; }
 
     public static Result<FinancialAccount> Create(
         string number, string nameAr, AccountType type, Guid fundId, string? bankName, string? bankBranch,
@@ -111,7 +117,7 @@ internal sealed class FinancialAccount : Entity, IAuditable
         return Result.Success();
     }
 
-    /// <summary>D-FIN-9: allowed only while nothing references the account (the caller checks, 409).</summary>
+    /// <summary>Whose money the starting balance is; allowed only while the account has no movement (the caller checks, 409).</summary>
     public Result ChangeFund(Guid fundId)
     {
         if (fundId == Guid.Empty)
@@ -138,7 +144,25 @@ internal sealed class FinancialAccount : Entity, IAuditable
         return Result.Success();
     }
 
-    public void Deactivate() => SetActive(false);
+    public Result MarkMain()
+    {
+        if (Type != AccountType.Cash || !IsActive)
+        {
+            return FinanceErrors.MainBoxCashOnly;
+        }
+
+        IsMain = true;
+
+        return Result.Success();
+    }
+
+    public void UnmarkMain() => IsMain = false;
+
+    public void Deactivate()
+    {
+        SetActive(false);
+        IsMain = false;
+    }
 
     public void Activate() => SetActive(true);
 }

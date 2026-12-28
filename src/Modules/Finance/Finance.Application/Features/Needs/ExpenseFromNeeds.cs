@@ -7,6 +7,7 @@ using BuildingBlocks.Web.Results;
 using Finance.Application.Features.Transactions;
 using Finance.Contracts;
 using Finance.Contracts.Needs;
+using Finance.Contracts.Transactions;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using Finance.Domain.Transactions;
@@ -42,8 +43,12 @@ internal sealed class ExpenseFromNeedsValidator : AbstractValidator<ExpenseFromN
 /// needs are read through <see cref="INeedDirectory"/> (health-sensitive ones only with Members.Health); one the caller can't
 /// see is refused as Need.NotFound with no number. One unit per (family, account, expense category), each in its own DI
 /// scope and transaction, so a refused unit leaves the others made. This handler writes nothing.
+/// <para>Every unit pays from the needs' fund (<see cref="NeedsFund"/>). When the units would post, they are planned first, and a fund that
+/// lacks money for their total is asked about once (409 <c>Finance.FundShort</c>) before the first of them; each payment then takes its own
+/// part (association_docs#157).</para>
 /// </summary>
-internal sealed class ExpenseFromNeedsHandler(IServiceScopeFactory scopes, INeedDirectory directory, ICurrentUser user)
+internal sealed class ExpenseFromNeedsHandler(
+    IServiceScopeFactory scopes, INeedDirectory directory, ICurrentUser user, FinanceDbContext db, IFundContext fundContext)
     : ICommandHandler<ExpenseFromNeedsCommand, NeedExpenseResult>
 {
     public async Task<Result<NeedExpenseResult>> HandleAsync(ExpenseFromNeedsCommand command, CancellationToken ct = default)
@@ -61,23 +66,43 @@ internal sealed class ExpenseFromNeedsHandler(IServiceScopeFactory scopes, INeed
             visible = [.. visible.Where(n => n.Kind == NeedKindNames.Finance)]; // a stock need is "not found", with no number
         }
 
-        NeedExpensePreview? preview = command.Preview ? new() : null;
+        // A need with no account or category still gets a unit (Guid.Empty), so the unit's checks answer it (Incomplete).
+        List<NeedExpenseUnitCommand> units = [.. visible
+            .GroupBy(n => (n.FamilyId, Account: n.AccountId ?? Guid.Empty, Category: n.ExpenseCategoryId ?? Guid.Empty))
+            .OrderBy(g => g.Key.FamilyId).ThenBy(g => g.Key.Account).ThenBy(g => g.Key.Category)
+            .Select(g => new NeedExpenseUnitCommand(g.Key.FamilyId, g.Key.Account, g.Key.Category, [.. g.Select(n => n.Id)], command.Accounts))];
+        FundConsentBudget consent = new(command.Consent);
+        bool posts = user.HasPermission(FinancePermissions.Transactions.Submit);
+        NeedExpenseResult? plan = command.Preview || posts ? await RunAsync(command, visible, units, new NeedExpensePreview(), consent, ct) : null;
+        var fund = Result.Success();
+        if (posts && plan!.Planned!.Sum(p => p.Amount) is > 0 and decimal total)
+        {
+            fund = await FundCover.CheckTotalAsync(db, fundContext, await ModuleFund.IdAsync(db, FundModule.Needs, ct), total, consent, ct);
+        }
+
+        if (command.Preview)
+        {
+            return plan! with { FundShort = fund.IsFailure ? fund.Error.Extensions : null };
+        }
+
+        return fund.IsFailure ? Result.Failure<NeedExpenseResult>(fund.Error) : await RunAsync(command, visible, units, null, consent, ct);
+    }
+
+    private async Task<NeedExpenseResult> RunAsync(
+        ExpenseFromNeedsCommand command, IReadOnlyList<NeedRef> visible, List<NeedExpenseUnitCommand> units, NeedExpensePreview? preview,
+        FundConsentBudget consent, CancellationToken ct)
+    {
         List<NeedExpensePlan> planned = [];
         List<NeedExpenseDocument> made = [];
         List<NeedExpenseRefusal> refused =
             [.. command.NeedIds.Where(id => visible.All(n => n.Id != id)).Select(id => NeedExpenseUnitHandler.Refuse(id, null, NeedExpenseErrors.NotFound))];
-
-        // A need with no account or category still gets a unit (Guid.Empty), so the unit's checks answer it (Incomplete).
-        IEnumerable<NeedExpenseUnitCommand> units = visible
-            .GroupBy(n => (n.FamilyId, Account: n.AccountId ?? Guid.Empty, Category: n.ExpenseCategoryId ?? Guid.Empty))
-            .OrderBy(g => g.Key.FamilyId).ThenBy(g => g.Key.Account).ThenBy(g => g.Key.Category)
-            .Select(g => new NeedExpenseUnitCommand(g.Key.FamilyId, g.Key.Account, g.Key.Category, [.. g.Select(n => n.Id)], command.Accounts, preview));
         foreach (NeedExpenseUnitCommand unit in units)
         {
+            decimal left = consent.Left;
             await using AsyncServiceScope scope = scopes.CreateAsyncScope();
             ICommandHandler<NeedExpenseUnitCommand, NeedExpenseResult> handler =
                 scope.ServiceProvider.GetRequiredService<ICommandHandler<NeedExpenseUnitCommand, NeedExpenseResult>>();
-            Result<NeedExpenseResult> done = await handler.HandleAsync(unit, ct);
+            Result<NeedExpenseResult> done = await handler.HandleAsync(unit with { Preview = preview, Consent = consent }, ct);
             if (done.IsSuccess)
             {
                 made.AddRange(done.Value!.Made);
@@ -85,6 +110,8 @@ internal sealed class ExpenseFromNeedsHandler(IServiceScopeFactory scopes, INeed
                 planned.AddRange(done.Value.Planned ?? []);
                 continue;
             }
+
+            consent.RestoreTo(left);
 
             // The unit rolled back whole (e.g. Finance.InsufficientBalance at the post): nothing was made, its needs stay Draft.
             refused.AddRange(unit.NeedIds.Select(id => NeedExpenseUnitHandler.Refuse(id, visible.FirstOrDefault(n => n.Id == id)?.Number, done.Error)));
@@ -94,7 +121,7 @@ internal sealed class ExpenseFromNeedsHandler(IServiceScopeFactory scopes, INeed
         return new NeedExpenseResult(
             [.. made.OrderBy(d => d.Number, StringComparer.Ordinal)],
             [.. refused.OrderBy(r => order.IndexOf(r.NeedId))])
-        { Planned = command.Preview ? planned : null };
+        { Planned = preview is null ? null : planned };
     }
 }
 
@@ -158,7 +185,6 @@ internal sealed class NeedExpenseUnitHandler(
             sensitive = [.. ready.Where(n => !plain.Contains(n.Id)).Select(n => n.Id)];
         }
 
-        // The account's current fund (never the need's stored FundId); out of the caller's funds → 404, like a missing one.
         Result<ResolvedAccount> account = await TransactionRules.ResolveAccountAsync(db, fundContext, unit.AccountId, ct);
         if (account.IsFailure)
         {
@@ -166,18 +192,12 @@ internal sealed class NeedExpenseUnitHandler(
         }
 
         DateOnly today = OrganizationCalendar.Today(time);
-        Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
+        Result<DocumentPlace> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
             db, fundContext, time, new TransactionRefs(suppliers, families), TransactionType.Expense,
-            today, unit.AccountId, unit.CategoryId, null, null, null, unit.FamilyId, allowReservedCategory: false, ct);
+            today, unit.AccountId, await ModuleFund.IdAsync(db, FundModule.Needs, ct), unit.CategoryId, null, null, null, unit.FamilyId, allowReservedCategory: false, ct);
         if (checkd.IsFailure)
         {
             return Result.Failure<NeedExpenseResult>(checkd.Error);
-        }
-
-        Result scope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, checkd.Value!.FundId, ct);
-        if (scope.IsFailure)
-        {
-            return Result.Failure<NeedExpenseResult>(scope.Error);
         }
 
         // With «ترحيل» the balance must cover the expense: the needs it covers are paid, oldest first, and only the others are
@@ -220,7 +240,7 @@ internal sealed class NeedExpenseUnitHandler(
         string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
         Result<FinancialTransaction> created = FinancialTransaction.NewExpense(
             number, today, ready.Sum(n => n.Amount!.Value), unit.AccountId, checkd.Value!.FundId, checkd.Value!.FundKind, unit.CategoryId,
-            null, null, unit.FamilyId, null, Clip(string.Join("، ", numbers), 100), Notes(numbers), caller).AddTo(db.FinancialTransactions);
+            null, null, unit.FamilyId, null, Clip(string.Join("، ", numbers), 100), Notes(numbers), caller, TransactionSource.Needs).AddTo(db.FinancialTransactions);
         if (created.IsFailure)
         {
             return Result.Failure<NeedExpenseResult>(created.Error);
@@ -241,7 +261,8 @@ internal sealed class NeedExpenseUnitHandler(
         {
             // The «ترحيل» path's own lock, then the one money path (balance, submit, TransactionApproval).
             await TransactionLock.LockAsync(db, expense.Id, ct);
-            Result posted = await TransactionSubmit.SubmitAndPostAsync(db, fundContext, time, suppliers, families, expense, caller, ct);
+            Result posted = await TransactionSubmit.SubmitAndPostAsync(db, fundContext, time, suppliers, families, expense, caller,
+                unit.Consent ?? new FundConsentBudget(null), ct);
             if (posted.IsFailure)
             {
                 return Result.Failure<NeedExpenseResult>(posted.Error);

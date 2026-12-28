@@ -2,7 +2,9 @@
 #   push to master / workflow_dispatch: gates, then build AND push ghcr.io/lotfi029/ams-api and ams-migrate
 #                                        tagged <sha> + latest
 #                                        then deploy that sha to the VPS (job `deploy`)
-#   pull_request into master:           gates, then build both images with push: false (nothing published)
+#   pull_request, whatever its base:    gates, then build both images with push: false (nothing published)
+#                                        beside it, job `proofs`: the API proofs that guard money, the money checks and one
+#                                        browser proof, on test stacks; `proofs-ok` is their one result
 # The VPS only pulls (association_docs operations/deploy-hostinger.md). GHCR auth is the workflow's own GITHUB_TOKEN; the deploy job's
 # SSH secrets are in the `production` environment.
 name: release
@@ -11,7 +13,6 @@ on:
   push:
     branches: [master]
   pull_request:
-    branches: [master]
   workflow_dispatch:
 
 permissions:
@@ -41,49 +42,9 @@ jobs:
           global-json-file: global.json
 
       # ---- gates ----
-      - name: Build (-warnaserror)
-        run: dotnet build Ams.Modular.slnx -warnaserror
-
-      - name: Unit tests
-        run: dotnet test Ams.Modular.slnx --no-build
-
-      - name: Format (dotnet format --verify-no-changes on a CRLF copy)
-        run: bash scripts/format-check.sh
-
-      - name: Error texts (every error code has its Arabic and English text)
-        run: node scripts/kproof/check-resx.mjs
-
-      - name: Lock order (kitchen readiness, finance, needs)
-        run: node scripts/kproof/check-readiness-lock.mjs
-
-      - name: Deploy consistency
-        run: |
-          set -euo pipefail
-          # D1: 99-grants.sql's insert-only ledgers = the migrations' REVOKE ... FROM PUBLIC tables
-          bash deploy/migrate/check-ledgers.sh
-          # the migrate image ships copies of the money checks; the kproof originals are the source of truth
-          for f in fin_balance_check fin_sponsorship_check fin_loan_check fin_party_check; do
-            diff -u "scripts/kproof/sql/$f.sql" "deploy/migrate/checks/$f.sql"
-          done
-          # DEPLOY-FIX-1: the counts checks.sh reads from the image = the counts cloud-verify.sh proves
-          for pair in EXPECT_CATALOG:EXPECTED_CATALOG EXPECT_FIN_TABLES:EXPECTED_FIN_TABLES; do
-            deploy_value="$(grep -oP "^${pair%%:*}=\K[0-9]+$" deploy/migrate/expect.env)"
-            verify_value="$(grep -oP "^${pair##*:}=\K[0-9]+" scripts/cloud-verify.sh)"
-            [ -n "$deploy_value" ] && [ "$deploy_value" = "$verify_value" ] \
-              || { echo "deploy/migrate/expect.env ${pair%%:*}=$deploy_value != cloud-verify.sh ${pair##*:}=$verify_value"; exit 1; }
-          done
-          # the proofs' own copy of the catalog count (cloud-fresh-check.sh reads expect.env itself)
-          deploy_value="$(grep -oP '^EXPECT_CATALOG=\K[0-9]+$' deploy/migrate/expect.env)"
-          proof_value="$(grep -oP '^export const EXPECTED_CATALOG = \K[0-9]+' scripts/kproof/proofs/lib.mjs)" || true
-          [ "$deploy_value" = "$proof_value" ] \
-            || { echo "deploy/migrate/expect.env EXPECT_CATALOG=$deploy_value != proofs/lib.mjs EXPECTED_CATALOG=$proof_value"; exit 1; }
-          # the dotnet-ef tool manifest pins the EF Core version the app builds against
-          ef_pkg="$(grep -oP 'Include="Microsoft.EntityFrameworkCore.Design" Version="\K[^"]+' Directory.Packages.props)"
-          ef_tool="$(jq -r '.tools["dotnet-ef"].version' dotnet-tools.json)"
-          [ "$ef_pkg" = "$ef_tool" ] || { echo "dotnet-tools.json dotnet-ef $ef_tool != Directory.Packages.props $ef_pkg"; exit 1; }
-
-      - name: Secret scan
-        run: bash deploy/secret-scan.sh
+      # The list of checks is in scripts/check.mjs; add or remove one there. Its build is the one the next steps use.
+      - name: Checks (build, unit tests, format, consistency)
+        run: node scripts/check.mjs
 
       # ---- migration scripts ----
       - name: Generate the 7 idempotent migration scripts
@@ -139,6 +100,134 @@ jobs:
             echo "- \`${{ env.MIGRATE_IMAGE }}:${{ github.sha }}\`"
             echo "Deploy on the VPS: \`./deploy.sh ${{ github.sha }} <web-sha>\`"
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # association_docs#117, #132: the proofs go stale when nobody runs them. A pull request runs the groups below side by side, each on
+  # a machine and a stack of its own (scripts/kproof/stack), and the four money checks after each. The stacks are thrown away at the
+  # end: no secret, no production address, and `deploy` does not wait for them. Only `web` builds the web (its master).
+  # Runners stand in the order of proofs/run.mjs. One whose proofs are all retired (fin7, fin9, fin11, spn1) proves nothing: not here.
+  proofs:
+    name: proofs (${{ matrix.group }})
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - group: web
+            runners: sec3
+            web: true
+          # funds, accounts, documents, reports, loans; fbl1: a fund's balance on every page; src1, cat1: where a document came from; fmo1: money given to families; rvp1: one-step reversal; reg1: the documents list; fck1: the same balance in the other modules' windows; acw1: one account with movements of two funds; dft1: a draft saved before it is complete; cfd1: a fund stopped with documents waiting, and their move to another; mcb1: the main cash box, a write-off in a checked period, a supplier's documents; ffl1: a fund's settings, and a payment above what its fund has; sfd1: one account for every fund, money moved between funds, and the rest taken from the general fund; mfd1: each module pays from the fund that serves it; pkt1: a sponsorship program's own pocket, paying its orders, closing it; fcu1: the simple entries and party accounts are gone, the rules that stayed
+          - group: finance
+            runners: fin1 fin2 fin3 fin6 fin8 fin10 fin15 wa csv1 ld1 rap lwo1 lpd1 fbl1 fdp1 acw1 sum1 fck1 src1 cat1 fmo1 rvp1 reg1 dft1 cfd1 mcb1 ffl1 sfd1 mfd1 pkt1 fcu1
+          # sponsorships; pfd1: every kind of posting, and two people on one account at once
+          - group: parties
+            runners: spn2 spn3 spn4 spn5 spn6 spn7 frd pfd1
+          # money and stock given for a need; it reads PDFs with pdftotext
+          - group: needs
+            runners: nwf
+            packages: poppler-utils
+    env:
+      STACK: scripts/kproof/stack/stack.sh
+      WEB: association_web
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check out the web
+        if: matrix.web
+        uses: actions/checkout@v4
+        with:
+          repository: lotfi029/association_web
+          path: ${{ env.WEB }}
+          persist-credentials: false
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: ${{ matrix.web && 'npm' || '' }}
+          cache-dependency-path: ${{ env.WEB }}/e2e/cloud/package-lock.json
+
+      - name: Tools of this group's proofs
+        if: matrix.packages
+        env:
+          PACKAGES: ${{ matrix.packages }}
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends $PACKAGES
+
+      - name: Browser for the web's proofs
+        if: matrix.web
+        working-directory: ${{ env.WEB }}/e2e/cloud
+        run: |
+          npm ci --no-audit --no-fund
+          npx playwright install --with-deps --only-shell chromium
+
+      - name: Start the stack
+        env:
+          WITH_WEB: ${{ matrix.web && format('--web {0}', env.WEB) || '' }}
+        run: bash "$STACK" up --name ci $WITH_WEB
+
+      - name: Seed the stack
+        id: seed
+        run: bash "$STACK" seed --name ci
+
+      - name: API proofs
+        env:
+          RUNNERS: ${{ matrix.runners }}
+        run: bash "$STACK" prove --name ci $RUNNERS
+
+      # These two also when a proof before them failed: one run then tells about all of them.
+      - name: Browser proof sign-in
+        if: ${{ !cancelled() && matrix.web && steps.seed.outcome == 'success' }}
+        run: bash "$STACK" walk --name ci "$WEB" sign-in
+
+      - name: Money checks (balances, loans, sponsorships)
+        if: ${{ !cancelled() && steps.seed.outcome == 'success' }}
+        run: bash "$STACK" checks --name ci
+
+      - name: Save the containers' logs
+        if: failure()
+        run: bash "$STACK" logs --name ci
+
+      # Only out/: the stack's secrets are in the folder above it.
+      - name: Upload the logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: proof-logs-${{ matrix.group }}
+          path: ~/.ams-stacks/ci/out
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Remove the stack
+        if: always()
+        run: bash "$STACK" down --name ci
+
+  # The one check to require on a pull request: its name stays when a group is added, renamed or removed. `always()`, because GitHub
+  # counts a skipped job as passed: without it a failed group would skip this job. Anything but success, skipped too, fails here.
+  proofs-ok:
+    name: proofs-ok
+    if: ${{ always() && github.event_name == 'pull_request' }}
+    needs: proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Every group of proofs passed
+        env:
+          RESULT: ${{ needs.proofs.result }}
+        run: |
+          echo "proofs: $RESULT"
+          [ "$RESULT" = success ]
 
   # Auto-deploy: after the images are pushed from master, run deploy.sh on the VPS for this sha (web keeps its tag).
   # The CI key can only run /opt/ams/ci-deploy.sh (forced command), which takes the shared lock with the web repo.

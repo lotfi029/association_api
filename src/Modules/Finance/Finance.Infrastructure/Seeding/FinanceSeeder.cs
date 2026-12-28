@@ -38,9 +38,9 @@ internal static class FinanceSeeder
         [
             (TransactionCategory.SystemCodes.Sponsorships, "كفالات", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
             (TransactionCategory.SystemCodes.SponsorshipPayouts, "صرف كفالات", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
-            (TransactionCategory.SystemCodes.KitchenPurchases, "مشتريات المطبخ", CategoryDirection.Expense, CategoryAppliesTo.Kitchen, true, CategoryKind.Normal),
-            (TransactionCategory.SystemCodes.KitchenOperating, "تكاليف تشغيل المطبخ", CategoryDirection.Expense, CategoryAppliesTo.Kitchen, true, CategoryKind.Normal),
-            (TransactionCategory.SystemCodes.StorePurchases, "مشتريات المخزن", CategoryDirection.Expense, CategoryAppliesTo.General, true, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.KitchenPurchases, "مشتريات المطبخ", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.KitchenOperating, "تكاليف تشغيل المطبخ", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
+            (TransactionCategory.SystemCodes.StorePurchases, "مشتريات المخزن", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
             (TransactionCategory.SystemCodes.PurchaseReturns, "مرتجع مشتريات", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
             (TransactionCategory.SystemCodes.ReconciliationGain, "تسوية فرق", CategoryDirection.Income, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
             (TransactionCategory.SystemCodes.ReconciliationLoss, "تسوية فرق", CategoryDirection.Expense, CategoryAppliesTo.AnyFund, true, CategoryKind.Normal),
@@ -97,8 +97,6 @@ internal static class FinanceSeeder
                 "Rev. 2 (SR-5.1): days from registration to the execution date of a new loan."),
             (FinanceSettingKeys.LoansLateGraceDays, "5",
                 "Rev. 2 (SR-5.1): grace days before a loan installment counts as late (applies to every loan on read)."),
-            (FinanceSettingKeys.EntriesOpeningBalancesUntil, FinanceSettingKeys.NoDate,
-                "Rev. 2: the last date an opening-balance entry (E4) may carry; (none) refuses every E4."),
             (FinanceSettingKeys.NeedsDefaultAccountId, FinanceSettingKeys.NoDate,
                 "Needs: the account every money need starts with; (none) = the need waits for an account."),
         ];

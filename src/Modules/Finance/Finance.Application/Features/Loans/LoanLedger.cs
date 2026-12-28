@@ -32,8 +32,8 @@ internal sealed record LoanCollectionPlan(IReadOnlyList<(Guid InstallmentId, dec
 /// <b>Lock order (plan §6): document row → (sponsorship …) → the loan row → its installments (by Id) → (settled entry) →
 /// accounts.</b> <see cref="LockAsync"/> takes the loan row and then every installment row <c>FOR UPDATE</c>, and only
 /// then reads them (the "reader after lock" rule). <c>TransactionApproval</c> calls it after the document lock and before
-/// the account lock; the loan cancel takes the payout document first, then this; the write-off approval takes its entry
-/// first, then this. None takes the loan before a document, so no two paths wait on each other in reverse.
+/// the account lock; the loan cancel takes the payout document first, then this; a write-off entry from before
+/// the one-step write-off is locked first, then this. None takes the loan before a document, so no two paths wait on each other in reverse.
 /// </para>
 /// <para>The apply methods add and remove rows of a loan the caller already loaded through <see cref="LockAsync"/> (which
 /// scopes it with <c>ApplyFundScope</c>), so they write through <c>db.Add</c>/<c>db.RemoveRange</c> and never read a
@@ -192,14 +192,79 @@ internal static class LoanLedger
     /// <summary>
     /// R2-FIX-1 (I-1, B5): an opening loan's figures are locked once a document touches it - a collection in any live state
     /// (Draft, PendingApproval, Approved, reversed or not: any non-opening allocation row, live or reversed, or a
-    /// not-rejected/cancelled Income) or a write-off (E5) Draft, Pending or Approved. Read after <see cref="LockAsync"/>.
+    /// not-rejected/cancelled Income) or a live write-off. Read after <see cref="LockAsync"/>.
     /// </summary>
     public static async Task<bool> OpeningLockedAsync(FinanceDbContext db, IFundContext fundContext, Guid loanId, CancellationToken ct) =>
         await db.LoanAllocations.AsNoTracking().ApplyFundScope(db, fundContext).AnyAsync(a => a.LoanId == loanId && !a.IsOpening, ct)
         || await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext).AnyAsync(t => t.LoanId == loanId && t.Type == TransactionType.Income
             && t.Status != TransactionStatus.Rejected && t.Status != TransactionStatus.Cancelled, ct)
-        || await db.SimpleEntries.AsNoTracking().ApplyFundScope(fundContext).AnyAsync(e => e.LoanId == loanId && e.Template == EntryTemplate.Forgive && e.ReversalOfId == null
-            && (e.Status == EntryStatus.Draft || e.Status == EntryStatus.Pending || e.Status == EntryStatus.Approved), ct);
+        || await db.LoanWriteOffs.AsNoTracking().ApplyFundScope(db, fundContext)
+            .AnyAsync(w => w.LoanId == loanId && !db.LoanWriteOffReversals.Any(r => r.WriteOffId == w.Id), ct);
+
+    /// <summary>The latest day anything standing happened to the loan: an opening loan's as-of date, its payout, its live
+    /// collections. A write-off dated before it would make the figures of the days between wrong. These are the loan's own
+    /// dates: a write-off moves no cash, so no account's count or bank check closes a day for it (association_docs#140).</summary>
+    public static async Task<DateOnly?> LastMovementAsync(FinanceDbContext db, IFundContext fundContext, Loan loan, CancellationToken ct)
+    {
+        DateOnly? document = await db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext)
+            .Where(t => t.LoanId == loan.Id && (t.Type == TransactionType.Expense || t.Type == TransactionType.Income)
+                && t.Status == TransactionStatus.Approved && t.ReversedByTransactionId == null)
+            .MaxAsync(t => (DateOnly?)t.Date, ct);
+        return document is null || loan.OpeningAsOfDate > document ? loan.OpeningAsOfDate : document;
+    }
+
+    /// <summary>
+    /// The write-off itself, under <see cref="LockAsync"/>: everything that remains is forgiven, the loan is WrittenOff, and
+    /// the record keeps the amount, date, reason, file and who. The one writer of <c>fin.LoanWriteOffs</c>. Cash and
+    /// accounts are not touched.
+    /// </summary>
+    public static Result<LoanWriteOff> ApplyWriteOff(
+        FinanceDbContext db, LoanState state, DateOnly date, string reason, LoanWriteOffFile? file, Guid by, DateTime nowUtc)
+    {
+        Result<LoanWriteOff> record = LoanWriteOff.Create(state.Loan.Id, state.Loan.Remaining, date, reason, file, by, nowUtc);
+        if (record.IsFailure)
+        {
+            return record;
+        }
+
+        Result writeOff = state.Loan.WriteOff(record.Value!.Amount);
+        if (writeOff.IsFailure)
+        {
+            return writeOff.Error;
+        }
+
+        LoanWriteOff row = record.Value!;
+        db.Add(row);
+        return record;
+    }
+
+    /// <summary>Takes the loan's live write-off back, under <see cref="LockAsync"/>: the loan is what it was before it (only
+    /// its status and its written-off amount had changed), and the reversal is a record of its own.</summary>
+    public static async Task<Result> ReverseWriteOffAsync(
+        FinanceDbContext db, IFundContext fundContext, LoanState state, Guid writeOffId, DateOnly date, string reason, Guid by, DateTime nowUtc, CancellationToken ct)
+    {
+        bool live = await db.LoanWriteOffs.AsNoTracking().ApplyFundScope(db, fundContext)
+            .AnyAsync(w => w.Id == writeOffId && w.LoanId == state.Loan.Id && !db.LoanWriteOffReversals.Any(r => r.WriteOffId == w.Id), ct);
+        if (!live)
+        {
+            return LoanErrors.InvalidTransition;
+        }
+
+        Result undo = state.Loan.UndoWriteOff();
+        if (undo.IsFailure)
+        {
+            return undo;
+        }
+
+        Result<LoanWriteOffReversal> reversal = LoanWriteOffReversal.Create(writeOffId, date, reason, by, nowUtc);
+        if (reversal.IsFailure)
+        {
+            return reversal.Error;
+        }
+
+        db.LoanWriteOffReversals.Add(reversal.Value!);
+        return Result.Success();
+    }
 
     /// <summary>
     /// R2-FIX-1 (I-1): removes an opening loan's schedule and opening allocations (before a re-lay on edit, or on cancel).

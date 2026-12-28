@@ -63,6 +63,12 @@ internal sealed class SetFundAccessHandler(FinanceDbContext db, IFundContext fun
             return scope;
         }
 
+        // A pocket has no list of its own: whoever may use its fund may use it.
+        if (await db.Funds.ApplyFundScope(fundContext).AnyAsync(f => f.Id == command.FundId && f.ParentFundId != null, ct))
+        {
+            return Result.Failure(FinanceErrors.PocketSettings);
+        }
+
         HashSet<Guid> wanted = [.. command.EmployeeIds];
         IReadOnlyList<EmployeeDirectoryRef> known = await employees.GetAsync([.. wanted], ct);
         if (known.Count != wanted.Count)

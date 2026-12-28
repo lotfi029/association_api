@@ -21,7 +21,6 @@ import fin8 from './fin8.mjs';
 import fin9 from './fin9.mjs';
 import fin10 from './fin10.mjs';
 import fin11 from './fin11.mjs';
-import fin12 from './fin12.mjs';
 import fin15 from './fin15.mjs';
 import wa from './wa.mjs';
 import csv1 from './csv1.mjs';
@@ -55,8 +54,9 @@ import spn4 from './spn4.mjs';
 import spn5 from './spn5.mjs';
 import spn6 from './spn6.mjs';
 import spn7 from './spn7.mjs';
-import pty from './pty.mjs';
 import rap from './rap.mjs';
+import lwo1 from './lwo1.mjs';
+import lpd1 from './lpd1.mjs';
 import frd from './frd.mjs';
 import nwf from './nwf.mjs';
 import op71 from './op71.mjs';
@@ -67,6 +67,25 @@ import rr from './rr.mjs';
 import hrlist from './hrlist.mjs';
 import hrdetail from './hrdetail.mjs';
 import hredit from './hredit.mjs';
+import pfd1 from './pfd1.mjs';
+import acw1 from './acw1.mjs';
+import fbl1 from './fbl1.mjs';
+import fdp1 from './fdp1.mjs';
+import sum1 from './sum1.mjs';
+import fck1 from './fck1.mjs';
+import ffl1 from './ffl1.mjs';
+import src1 from './src1.mjs';
+import reg1 from './reg1.mjs';
+import rvp1 from './rvp1.mjs';
+import cat1 from './cat1.mjs';
+import fmo1 from './fmo1.mjs';
+import dft1 from './dft1.mjs';
+import cfd1 from './cfd1.mjs';
+import mcb1 from './mcb1.mjs';
+import sfd1 from './sfd1.mjs';
+import mfd1 from './mfd1.mjs';
+import pkt1 from './pkt1.mjs';
+import fcu1 from './fcu1.mjs';
 import { refreshTokens } from './rvlib.mjs';
 
 // KV2-K0 (E5): runners whose PURPOSE is a kitchen feature KV2 removes. They called the old production-plan / production-order
@@ -75,6 +94,8 @@ import { refreshTokens } from './rvlib.mjs';
 export const RETIRED = {
   // PTY close-out (E2): four runners that failed at setup in the P5 full run because the features they prove are gone.
   ds: 'INV3: reads inv."Stock" and batches (the pre-V3 stock engine); V3 has one stock engine with StockBalances and no batches - inv2/cat/the INV3 proofs cover it',
+  fin12: 'association_docs#224 (2026-12): the simple entries and their open amounts were removed (410 Finance.RouteGone); fcu1 proves the removal, fin15 9 kept the one rule that is about documents',
+  pty: 'association_docs#225 (2026-12): the party accounts, their ledger and their moves were removed (410 Finance.RouteGone); fcu1 proves the removal and the rules that stayed (stopped sponsor, merged family, deletion, supplier types), pkt1 / fmo1 the money of a program and a family',
   fin13: 'RAP 2026-12: fixed assets removed (the routes, rules and permissions are gone; the rap runner proves the removal)',
   fin14: 'RAP 2026-12: payroll removed (the routes, rules and permissions are gone; the rap runner proves the removal)',
   fin4: 'NOAPP: grants Finance.Transactions.Approve, removed with the approval engine (no approve route, 410 Approval.RouteGone); posting is the submit - fin1-fin3/fin6 prove it',
@@ -100,7 +121,7 @@ export const RETIRED = {
   kxf6: 'extras follow-ups on orders: /api/kitchen/extras/*',
 };
 
-const RUNNERS = { fin1, fin2, fin3, fin6, fin7, fin8, fin9, fin10, fin11, fin12, fin15, wa, csv1, rv1, rv2, rv3, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5, spn6, spn7, pty, rap, frd, nwf, op71, op80, op120, op122, rr, hrlist, hrdetail, hredit };
+const RUNNERS = { fin1, fin2, fin3, fin6, fin7, fin8, fin9, fin10, fin11, fin15, wa, csv1, rv1, rv2, rv3, rv5, rv6, da1, ld1, bs, fam, fc1, fc2, fc3, ex1, ex2, fcfix1, fcfix2, rd2, inv2, cat, rvf, rvl, fixid, sec3, spn1, spn2, spn3, spn4, spn5, spn6, spn7, rap, lwo1, lpd1, frd, nwf, op71, op80, op120, op122, rr, pfd1, acw1, fbl1, fdp1, sum1, fck1, src1, reg1, rvp1, cat1, fmo1, dft1, cfd1, mcb1, sfd1, ffl1, mfd1, pkt1, fcu1, hrlist, hrdetail, hredit };
 const chosen = process.argv.slice(2).filter((a) => !a.startsWith('--'));
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 for (const n of names) if (RETIRED[n]) throw new Error(`runner ${n} is retired (KV2): ${RETIRED[n]}`);

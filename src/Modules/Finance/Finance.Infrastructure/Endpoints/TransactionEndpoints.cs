@@ -1,4 +1,5 @@
-﻿using Beneficiaries.Contracts.Needs;
+﻿using Beneficiaries.Contracts;
+using Beneficiaries.Contracts.Needs;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
@@ -21,9 +22,9 @@ namespace Finance.Infrastructure.Endpoints;
 /// <c>.RequirePermission(...)</c> (AMS0001); scope (404) and state (409) are the handlers'.</summary>
 internal sealed class TransactionEndpoints : IEndpoint
 {
-    public sealed record UndoNeedRequest(Guid NeedId, string? Reason);
+    public sealed record UndoNeedRequest(Guid NeedId, string? Reason, ShortFundAnswer? Consent = null);
 
-    public sealed record NeedIdsRequest(IReadOnlyList<Guid>? NeedIds, IReadOnlyList<NeedAccountChoice>? Accounts = null)
+    public sealed record NeedIdsRequest(IReadOnlyList<Guid>? NeedIds, IReadOnlyList<NeedAccountChoice>? Accounts = null, FundConsent? Consent = null)
     {
         /// <summary>The confirmation's account per need (the last one wins); null when nothing was changed.</summary>
         public IReadOnlyDictionary<Guid, Guid>? Chosen() => Accounts is not { Count: > 0 } list
@@ -42,8 +43,8 @@ internal sealed class TransactionEndpoints : IEndpoint
             string? type = null, string? status = null, Guid? fundId = null, Guid? accountId = null, Guid? categoryId = null,
             DateOnly? from = null, DateOnly? to = null, bool? needsReview = null,
             string? search = null, int page = 1, int size = 20, string? partyType = null, Guid? partyId = null, bool? needsAction = null,
-            bool? createdByMe = null) =>
-            (await handler.HandleAsync(new GetTransactionsQuery(type, status, fundId, accountId, categoryId, from, to, needsReview, search, page, size, partyType, partyId, needsAction, createdByMe), ct))
+            bool? createdByMe = null, string? source = null, Guid? supplierId = null) =>
+            (await handler.HandleAsync(new GetTransactionsQuery(type, status, fundId, accountId, categoryId, from, to, needsReview, search, page, size, partyType, partyId, needsAction, createdByMe, source, supplierId), ct))
                 .Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.View);
 
@@ -72,7 +73,7 @@ internal sealed class TransactionEndpoints : IEndpoint
         {
             finance.MapPost("/expenses/from-needs" + (preview ? "/preview" : ""), async (
                 NeedIdsRequest request, ICommandHandler<ExpenseFromNeedsCommand, NeedExpenseResult> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new ExpenseFromNeedsCommand(request.NeedIds ?? [], request.Chosen(), preview), ct)).Match(Results.Ok, r => r.ToProblem()))
+                (await handler.HandleAsync(new ExpenseFromNeedsCommand(request.NeedIds ?? [], request.Chosen(), preview, request.Consent), ct)).Match(Results.Ok, r => r.ToProblem()))
                 .RequirePermission(FinancePermissions.Transactions.Create);
         }
 
@@ -81,7 +82,7 @@ internal sealed class TransactionEndpoints : IEndpoint
         {
             finance.MapPost("/expenses/undo-need" + (preview ? "/preview" : ""), async (
                 UndoNeedRequest request, ICommandHandler<UndoNeedExpenseCommand, NeedUndoResult> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new UndoNeedExpenseCommand(request.NeedId, request.Reason ?? string.Empty, preview), ct)).Match(Results.Ok, r => r.ToProblem()))
+                (await handler.HandleAsync(new UndoNeedExpenseCommand(request.NeedId, request.Reason ?? string.Empty, preview, request.Consent), ct)).Match(Results.Ok, r => r.ToProblem()))
                 .RequirePermission(FinancePermissions.Transactions.Reverse);
         }
 
@@ -89,16 +90,27 @@ internal sealed class TransactionEndpoints : IEndpoint
             (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/finance/transactions/{id}", new { id }), r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.Create);
 
+        // «تحويل بين الصناديق»: from one fund to another on one account; a Draft, posted like any other.
+        finance.MapPost("/fund-transfers", async (CreateFundTransferCommand command, ICommandHandler<CreateFundTransferCommand, Guid> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/finance/transactions/{id}", new { id }), r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Transactions.Create);
+
         finance.MapPut("/transactions/{id:guid}", async (Guid id, UpdateRequest r, ICommandHandler<UpdateTransactionCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new UpdateTransactionCommand(
                 id, r.Date, r.Amount, r.AccountId, r.CategoryId, r.PaymentMethod, r.SourceSupplierId, r.SourceText, r.PayeeSupplierId,
-                r.PayeeFamilyId, r.PayeeText, r.Reference, r.Notes, r.FromAccountId, r.ToAccountId), ct))
+                r.PayeeFamilyId, r.PayeeText, r.Reference, r.Notes, r.FromAccountId, r.ToAccountId, r.FundId, r.ToFundId), ct))
                 .Match(Results.NoContent, x => x.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.Create);
 
-        finance.MapPost("/transactions/{id:guid}/submit", async (Guid id, ICommandHandler<SubmitTransactionCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new SubmitTransactionCommand(id), ct)).Match(Results.NoContent, r => r.ToProblem()))
+        finance.MapPost("/transactions/{id:guid}/submit", async (Guid id, SubmitRequest? request, ICommandHandler<SubmitTransactionCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new SubmitTransactionCommand(id, request?.Consent), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.Submit);
+
+        // One document, several, or all that wait on a fund. The handler decides per document who may move it.
+        finance.MapPost("/transactions/change-fund", async (
+            ChangeTransactionsFundCommand command, ICommandHandler<ChangeTransactionsFundCommand, ChangeFundResult> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(command, ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequireAnyPermission(FinancePermissions.Transactions.Create, FinancePermissions.Funds.Manage);
 
         ApprovalGone.Map(finance, "/transactions/{id:guid}/approve", "POST /api/finance/transactions/{id}/submit");
         ApprovalGone.Map(finance, "/transactions/{id:guid}/reject", "POST /api/finance/transactions/{id}/cancel");
@@ -107,8 +119,9 @@ internal sealed class TransactionEndpoints : IEndpoint
             (await handler.HandleAsync(new CancelTransactionCommand(id, request.Reason), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.Cancel);
 
-        finance.MapPost("/transactions/{id:guid}/reverse", async (Guid id, ReasonRequest request, ICommandHandler<ReverseTransactionCommand, Guid> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new ReverseTransactionCommand(id, request.Reason ?? string.Empty), ct))
+        // `post`: true makes and posts the reversal in one step (the handler asks for Transactions.Submit too); without it, a Draft.
+        finance.MapPost("/transactions/{id:guid}/reverse", async (Guid id, ReverseRequest request, ICommandHandler<ReverseTransactionCommand, Guid> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new ReverseTransactionCommand(id, request.Reason ?? string.Empty, request.Post ?? false, request.Consent), ct))
                 .Match(reversalId => Results.Created($"/api/finance/transactions/{reversalId}", new { id = reversalId }), r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Transactions.Reverse);
 
@@ -143,8 +156,12 @@ internal sealed class TransactionEndpoints : IEndpoint
 
     private sealed record ReasonRequest(string? Reason);
 
+    private sealed record ReverseRequest(string? Reason, bool? Post = null, FundConsent? Consent = null);
+
+    private sealed record SubmitRequest(FundConsent? Consent = null);
+
     private sealed record UpdateRequest(
         DateOnly Date, decimal Amount, Guid? AccountId, Guid? CategoryId, string? PaymentMethod, Guid? SourceSupplierId, string? SourceText,
         Guid? PayeeSupplierId, Guid? PayeeFamilyId, string? PayeeText, string? Reference, string? Notes,
-        Guid? FromAccountId, Guid? ToAccountId);
+        Guid? FromAccountId, Guid? ToAccountId, Guid? FundId = null, Guid? ToFundId = null);
 }

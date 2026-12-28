@@ -34,6 +34,13 @@ internal sealed class FundAccountCategoryEndpoints : IEndpoint
             (await handler.HandleAsync(new GetFundQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Funds.View);
 
+        funds.MapGet("/{id:guid}/documents", async (
+            Guid id, HttpContext http, IQueryHandler<GetFundDocumentsQuery, IReadOnlyList<FundDocumentRow>> handler, CancellationToken ct,
+            DateOnly? from = null, DateOnly? to = null, string? search = null, int? page = null, int? size = null) =>
+            (await handler.HandleAsync(new GetFundDocumentsQuery(id, from, to, search, page, size), ct))
+                .Match(list => ListResults.Ok(list, http), r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Transactions.View);
+
         funds.MapPost("/", async (CreateFundCommand command, ICommandHandler<CreateFundCommand, Guid> handler, CancellationToken ct) =>
             (await handler.HandleAsync(command, ct)).Match(id => Results.Created($"/api/finance/funds/{id}", new { id }), r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Funds.Manage);
@@ -42,9 +49,21 @@ internal sealed class FundAccountCategoryEndpoints : IEndpoint
             (await handler.HandleAsync(new UpdateFundCommand(id, request.NameAr, request.Notes), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Funds.Manage);
 
-        funds.MapPost("/{id:guid}/status", async (Guid id, StatusRequest request, ICommandHandler<SetFundActiveCommand> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new SetFundActiveCommand(id, request.IsActive), ct)).Match(Results.NoContent, r => r.ToProblem()))
+        funds.MapPost("/{id:guid}/status", async (Guid id, FundStatusRequest request, ICommandHandler<SetFundActiveCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new SetFundActiveCommand(id, request.IsActive, request.ConfirmWaiting ?? false), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Funds.Manage);
+
+        funds.MapPut("/{id:guid}/allow-negative", async (Guid id, AllowNegativeRequest request, ICommandHandler<SetFundAllowNegativeCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new SetFundAllowNegativeCommand(id, request.AllowNegative), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Funds.AllowNegative);
+
+        funds.MapPut("/{id:guid}/module", async (Guid id, FundModuleRequest request, ICommandHandler<SetFundModuleCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new SetFundModuleCommand(id, request.Module), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Funds.Manage);
+
+        funds.MapGet("/{id:guid}/changes", async (Guid id, IQueryHandler<GetFundChangesQuery, IReadOnlyList<FundChange>> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new GetFundChangesQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Funds.View);
 
         funds.MapGet("/{id:guid}/access", async (Guid id, IQueryHandler<GetFundAccessQuery, IReadOnlyList<FundAccessItem>> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new GetFundAccessQuery(id), ct)).Match(Results.Ok, r => r.ToProblem()))
@@ -80,6 +99,10 @@ internal sealed class FundAccountCategoryEndpoints : IEndpoint
         accounts.MapPost("/{id:guid}/status", async (Guid id, StatusRequest request, ICommandHandler<SetAccountActiveCommand> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new SetAccountActiveCommand(id, request.IsActive), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(FinancePermissions.Accounts.Manage);
+
+        accounts.MapPost("/{id:guid}/main", async (Guid id, MainAccountRequest request, ICommandHandler<SetMainAccountCommand> handler, CancellationToken ct) =>
+            (await handler.HandleAsync(new SetMainAccountCommand(id, request.IsMain), ct)).Match(Results.NoContent, r => r.ToProblem()))
+            .RequirePermission(FinancePermissions.Accounts.Manage);
     }
 
     private static void MapCategories(RouteGroupBuilder categories)
@@ -107,10 +130,18 @@ internal sealed class FundAccountCategoryEndpoints : IEndpoint
 
     private sealed record StatusRequest(bool IsActive);
 
+    private sealed record MainAccountRequest(bool IsMain);
+
+    private sealed record FundStatusRequest(bool IsActive, bool? ConfirmWaiting = null);
+
+    private sealed record AllowNegativeRequest(bool AllowNegative);
+
+    private sealed record FundModuleRequest(string? Module);
+
     private sealed record FundAccessRequest(IReadOnlyList<Guid>? EmployeeIds);
 
     private sealed record AccountRequest(
-        string NameAr, Guid FundId, string? BankName, string? BankBranch, string? AccountNumber, string? Iban,
+        string NameAr, Guid? FundId, string? BankName, string? BankBranch, string? AccountNumber, string? Iban,
         Guid? CustodianEmployeeId, decimal OpeningBalance, DateOnly OpeningDate, string? Notes);
 
     private sealed record CategoryRequest(string NameAr, string AppliesTo, Guid? ParentId);

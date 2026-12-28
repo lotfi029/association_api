@@ -34,8 +34,9 @@ export async function newDepartment(admin, label) {
 /** The Arabic name each employee label carries: the label itself stays ASCII (it builds the e-mail and the English name),
  * the Arabic name fields stay Arabic — the web's Arabic-only sweeps read them on every employee, leave and Home screen. */
 const EMPLOYEE_NAME_AR = {
+  pkt1officer: 'مسؤول كفالات', sfd1a: 'محاسب صندوق أ', sfd1none: 'محاسب بلا صندوق',
   target: 'مستهدف', 'FC1-NOHEALTH': 'بلا صحة', 'FC2-NOSET': 'بلا إعدادات', 'FCFIX-NOHEALTH': 'مراجعة بلا صحة', 'FCFIX-EXPORT': 'مراجعة تصدير', 'FCFIX2-NOHEALTH': 'مراجعة ثانية بلا صحة', 'SPN6-NOHEALTH': 'كفالة بلا صحة', sk: 'أمين مخزن', owner: 'مالك', colleague: 'زميل', manager: 'مدير', othermgr: 'مدير آخر',
-  m2victim: 'متأثر', stamp: 'ختم', kind: 'نوع', race: 'تزامن', rv2event: 'حدث', rv3op: 'مشغّل',
+  m2victim: 'متأثر', rv1admin: 'مدير نظام', rv1plain: 'موظف عادي', rv1temp: 'مدير نظام مؤقت', rv1denied: 'ممنوع من صلاحيات دوره', rv1viewer: 'موارد بشرية يعرض الأدوار', stamp: 'ختم', kind: 'نوع', race: 'تزامن', rv2event: 'حدث', rv3op: 'مشغّل',
   'rv6-events': 'أحداث', 'rv6-implied': 'ضمني', 'rv6-suspended': 'موقوف', 'rv6-active': 'نشط', 'rv6-leave': 'إجازة',
   'rv6-nopass': 'بلا كلمة مرور', 'SPM-DEV': 'باحث اجتماعي تجريبي',
   'ld1-custom': 'دور مخصص',
@@ -45,7 +46,18 @@ const EMPLOYEE_NAME_AR = {
   nwfaidread: 'قارئ المساعدات', nwfaidstore: 'أمين مخزن المساعدات', nwfaidnone: 'بلا أسر', nwflendread: 'قارئ العهد', spnaidstore: 'أمين مخزن الكفالات', spnaidsps: 'قارئ الكفالات',
   fama6view: 'عارض الكفالات',
   op80forced: 'مطالب بتغيير كلمة المرور',
+  fmo1sps: 'قارئ مال الأسر',
   op120first: 'صاحب المسودات الأول', op120second: 'صاحب المسودات الثاني', op120scoped: 'محاسب صندوق المسودات',
+  lwo1ask: 'طالب الإعفاء',
+  lpd1post: 'مرحل الحركات',
+  acw1scoped: 'مدير صندوق واحد',
+  fbl1scoped: 'مدير رصيد صندوق واحد',
+  fdp1scoped: 'مدير مستندات صندوق واحد',
+  sum1scoped: 'مدير ملخص صندوق واحد', sum1reader: 'قارئ التقارير بلا قروض', sum1none: 'بلا صلاحيات الملخص',
+  fck1scoped: 'مدير صندوق آخر', fck1kitchen: 'مستلم مشتريات المطبخ', fck1sponsor: 'مسؤول كفالات الصندوق', fck1clerk: 'كاتب صرف بلا ترحيل',
+  rvp1half: 'عاكس بلا صلاحية ترحيل',
+  mcb1scoped: 'مدير خزائن صندوق واحد',
+  cfd1none: 'بلا صلاحية نقل المستندات',
 };
 
 /** A fresh employee; `departmentId` defaults to any active department. Returns { id, userName, email }. */

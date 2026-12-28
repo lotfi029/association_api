@@ -84,7 +84,7 @@ internal sealed class GetMealWasteReportHandler(KitchenDbContext db, ICurrentUse
     {
         (DateTime? fromUtc, DateTime? toUtc) = RowReportNames.Window(q);
         Guid? meal = q.MealId;
-        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.FundId, q.WarehouseId);
+        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.WarehouseId);
         var query =
             from w in db.MealWaste.AsNoTracking()
             join b in db.MealBatches.AsNoTracking() on w.MealBatchId equals b.Id
@@ -158,7 +158,7 @@ internal sealed class GetWriteOffReportHandler(KitchenDbContext db, IKitchenStoc
     {
         (DateTime? fromUtc, DateTime? toUtc) = RowReportNames.Window(q);
         Guid? meal = q.MealId;
-        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.FundId, q.WarehouseId);
+        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.WarehouseId);
         IQueryable<Guid> mealLines = db.ProductionLines.Where(l => l.MealId == meal).Select(l => l.Id);
         var query =
             from w in db.MaterialWriteOffs.AsNoTracking()
@@ -225,7 +225,7 @@ internal sealed class GetReturnReportHandler(KitchenDbContext db, IKitchenStockP
     {
         (DateTime? fromUtc, DateTime? toUtc) = RowReportNames.Window(q);
         Guid? meal = q.MealId;
-        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.FundId, q.WarehouseId);
+        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.WarehouseId);
         IQueryable<Guid> mealLines = db.ProductionLines.Where(l => l.MealId == meal).Select(l => l.Id);
         var query =
             from r in db.KitchenReturns.AsNoTracking()
@@ -331,7 +331,7 @@ internal sealed class GetExtraReportHandler(KitchenDbContext db, IKitchenStockPo
     {
         (DateTime? fromUtc, DateTime? toUtc) = RowReportNames.Window(q);
         Guid? meal = q.MealId;
-        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.FundId, q.WarehouseId);
+        (bool narrow, IQueryable<Guid> onLines) = ReportFilters.LineIds(db, q.WarehouseId);
         IQueryable<ProductionExtra> query = db.ProductionExtras.AsNoTracking()
             .Where(e => (!narrow || onLines.Contains(e.ProductionLineId)) && (meal == null || e.MealId == meal)
                 && (fromUtc == null || e.RequestedAtUtc >= fromUtc) && (toUtc == null || e.RequestedAtUtc < toUtc));

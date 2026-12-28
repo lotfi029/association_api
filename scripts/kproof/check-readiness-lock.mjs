@@ -23,7 +23,7 @@ const KITCHEN = kitchenArg ? kitchenArg.slice('--kitchen-root='.length) : join(R
 const HELPERS = new Set(['LineReadiness.cs', 'KitchenDeleteEngine.cs', 'LineMaterials.cs', 'KitchenStockPostingClient.cs']);
 // The contract's WRITE calls (stock.Post*/Create*/Receive*/Cancel*) are triggers; its reads are not.
 const TRIGGERS = ['LineReadiness.RefreshAsync(', 'KitchenDeleteEngine.ExecuteAsync(', 'stock.Post', 'stock.Create', 'stock.Receive', 'stock.Cancel'];
-const WRITES = ['SaveChangesAsync(', 'ExecuteUpdateAsync(', 'ExecuteDeleteAsync(', 'ExecuteSql', 'SqlQuery', 'FOR UPDATE', 'DocumentNumbering.NextAsync(', 'stock.Post', 'stock.Create', 'stock.Receive', 'stock.Cancel'];
+const WRITES = ['SaveChangesAsync(', 'ExecuteUpdateAsync(', 'ExecuteDeleteAsync(', 'ExecuteSql', 'SqlQuery', 'FOR UPDATE', 'FOR NO KEY UPDATE', 'DocumentNumbering.NextAsync(', 'stock.Post', 'stock.Create', 'stock.Receive', 'stock.Cancel'];
 const LOCK = 'KitchenReadinessLock.AcquireAsync(';
 // Produce does not refresh, but it takes stock row locks - it must take the readiness lock first as well.
 // RV4 (KIT-M1): the material write-off and return confirms read the reservation before decrementing kitchen stock.
@@ -150,12 +150,10 @@ for (const c of extraChecked) console.log(`  extra lock after readiness: ${c}`);
 
 // ---------------- Finance rev. 2 (plan §6): the money-approval lock order ----------------
 // Rule (RAP 2026-12: PayrollLock, rank 0, left with payroll): document row (TransactionLock) → sponsorship (SponsorshipLedger.LockAsync) →
-// sponsor key (SponsorLock.AcquireAsync, RVF) → settled entry / entry (EntryLock.LockAsync) → loan + installments (LoanLedger.LockAsync / ReturnPayoutAsync) →
-// PTY party keys (PartyLocks.AccountKey / PocketKey: the party pocket keys, sorted, both funds of a move) → accounts (LockAccountsAsync;
-// TransactionApproval.ApproveAsync ends in it). The CLAUDE.md global order: document → loan / entry → party pocket keys → accounts. In TransactionApproval.cs the text order must be document → sponsorship → loan → entry → accounts
-// (a document carries at most one of the three, CK_FinancialTransactions_OneLink), with PTY's PartyLedgerWriter.PlanAsync (which
-// takes the party keys) between the entry and the accounts; in every other Finance handler (each
-// HandleAsync segment) no lock may come after one that ranks lower. An entry approval takes the entry before the loan.
+// sponsor key (SponsorLock.AcquireAsync, RVF) → loan + installments (LoanLedger.LockAsync / ReturnPayoutAsync) →
+// accounts (LockAccountsAsync; TransactionApproval.ApproveAsync ends in it). In TransactionApproval.cs the text order must be document → sponsorship → loan → accounts
+// (a document carries at most one of the three, CK_FinancialTransactions_OneLink); in every other Finance handler (each
+// HandleAsync segment) no lock may come after one that ranks lower. (association_docs#224, #225: the entry's and the party keys' locks left with them.)
 // --finance-root=<dir> checks another tree (the positive control).
 const financeArg = process.argv.find((a) => a.startsWith('--finance-root='));
 const FINANCE = financeArg ? financeArg.slice('--finance-root='.length) : join(ROOT, 'src', 'Modules', 'Finance');
@@ -163,33 +161,67 @@ const RANK = [
   ['TransactionLock.LockAsync(', 1],
   ['SponsorshipLedger.LockAsync(', 2],
   ['SponsorLock.AcquireAsync(', 2], // RVF (H3): the per-sponsor key - after the document (and sponsorship row), before accounts
-  ['EntryLock.LockAsync(', 3],
+  ['LoanProductLock.LockAsync(', 3.5], // the loan product's row - before any loan or account
   ['LoanLedger.LockAsync(', 4],
   ['LoanLedger.ReturnPayoutAsync(', 4],
-  ['PartyLocks.AccountKey(', 4.5], // PTY: party keys - after the loan / entry, before the accounts
-  ['PartyLocks.PocketKey(', 4.5],
   ['MoneyLedgerEngine.LockAccountsAsync(', 5],
-  ['TransactionApproval.ApproveAsync(', 5], // PTY: posts (and so locks the accounts) - e.g. a cross-fund move after its pocket keys
+  ['MoneyLedgerEngine.LockAccountForEditAsync(', 5],
+  ['TransactionApproval.ApproveAsync(', 5], // posts, and so locks the accounts
 ];
-const APPROVAL_ORDER = ['TransactionLock.LockAsync(', 'SponsorshipLedger.LockAsync(', 'LoanLedger.LockAsync(', 'EntryLock.LockAsync(', 'PartyLedgerWriter.PlanAsync(', 'MoneyLedgerEngine.LockAccountsAsync('];
+const APPROVAL_ORDER = ['TransactionLock.LockAsync(', 'SponsorshipLedger.LockAsync(', 'LoanLedger.LockAsync(', 'MoneyLedgerEngine.LockAccountsAsync('];
+// association_docs#133: the strength of the account lock. Postings lock the accounts in id order FOR NO KEY UPDATE: a document saved
+// earlier in the same transaction holds FOR KEY SHARE on its account, and under FOR UPDATE two such postings waited for each other
+// (40P01). The one full FOR UPDATE is LockAccountForEditAsync, the first thing its handler awaits, so it never waits while it
+// holds something. No other Finance file locks an account row itself.
+const ACCOUNT_LOCKS = [
+  ['LockAccountsAsync', 'ORDER BY \\"Id\\" FOR NO KEY UPDATE"'],
+  ['LockAccountForEditAsync', '= {accountId} FOR UPDATE"'],
+];
+const EDIT_LOCK = 'MoneyLedgerEngine.LockAccountForEditAsync(';
+const RAW_ACCOUNT_LOCK = /FinancialAccounts\\?"[^;]*\bFOR (?:NO KEY UPDATE|UPDATE|KEY SHARE|SHARE)\b/;
+const RAW_FUND_LOCK = /\bFunds\\?"[^;]*\bFOR (?:NO KEY UPDATE|UPDATE|KEY SHARE|SHARE)\b/;
 const financeChecked = [];
 for (const file of walk(FINANCE)) {
   const name = file.split(/[\\/]/).pop();
-  if (name === 'LoanLedger.cs' || name === 'MoneyLedgerEngine.cs') continue;
   const src = code(readFileSync(file, 'utf8'));
   const rel = relative(ROOT, file).replaceAll('\\', '/');
-  if (name === 'PartyLedgerWriter.cs') {
-    // PTY: the writer takes party keys only - it runs BEFORE the account lock (APPROVAL_ORDER), so it must never lock or post
-    // accounts itself, and it must take at least one party key.
-    const party = src.indexOf('PartyLocks.');
-    const engine = src.search(/MoneyLedgerEngine\.(LockAccountsAsync|PostAsync)\(/);
-    if (party < 0 || engine >= 0) failures.push(`${rel}: the party writer must take party keys and never lock or post accounts`);
-    else financeChecked.push(`${rel} (party keys only)`);
+  if (name === 'MoneyLedgerEngine.cs') {
+    for (const [method, lock] of ACCOUNT_LOCKS) {
+      const at = src.search(new RegExp(`public static (?:async )?Task ${method}\\(`));
+      const body = at < 0 ? '' : src.slice(at, src.indexOf('.ToListAsync(', at));
+      if (!body.includes(`FinancialAccounts\\"`) || !body.includes(lock)) failures.push(`${rel}: ${method} does not lock the account rows with «${lock}»`);
+      else financeChecked.push(`${rel} (${method})`);
+    }
+    // association_docs#214: the funds are the last lock - inside the engine, in id order, after the accounts of the same posting.
+    const post = src.slice(src.indexOf('Task<Result> PostAsync('), src.indexOf('Task<Result> CheckFundsAsync('));
+    const accountsAt = post.indexOf('await LockAccountsAsync(');
+    const fundsAt = post.indexOf('await CheckFundsAsync(');
+    const fundLock = src.slice(src.indexOf('Task LockFundsAsync('));
+    if (accountsAt < 0 || fundsAt < accountsAt) failures.push(`${rel}: PostAsync does not check the funds after it locks the accounts`);
+    else if (!fundLock.includes('fin.\\"Funds\\"') || !fundLock.includes('ORDER BY \\"Id\\" FOR NO KEY UPDATE"')) failures.push(`${rel}: LockFundsAsync does not lock the fund rows in id order`);
+    else financeChecked.push(`${rel} (accounts, then funds)`);
     continue;
   }
+  if (RAW_FUND_LOCK.test(src)) failures.push(`${rel}: locks a fund row itself - only MoneyLedgerEngine does`);
+  if (RAW_ACCOUNT_LOCK.test(src)) failures.push(`${rel}: locks an account row itself - only MoneyLedgerEngine does`);
+  const edit = src.indexOf(EDIT_LOCK);
+  if (edit >= 0) {
+    const before = src.slice(src.lastIndexOf('HandleAsync(', edit), edit).replace(/await\s*$/, '');
+    if (/\bawait\b|\bdb\./.test(before)) failures.push(`${rel}: something runs before ${EDIT_LOCK}`);
+    else financeChecked.push(`${rel} (edit lock first)`);
+  }
+  // association_docs#157: a caller that locks the funds locks no account or document after it, posting aside (it takes its own again).
+  for (const body of src.split('HandleAsync(')) {
+    const funds = body.indexOf('MoneyLedgerEngine.LockFundsAsync(');
+    if (funds < 0) continue;
+    const next = body.slice(funds).search(/MoneyLedgerEngine\.(LockAccountsAsync|LockAccountForEditAsync|LockMainBoxAsync)\(|TransactionLock\.LockAsync\(|MainBox\.LockAsync\(/);
+    if (next >= 0) failures.push(`${rel}: locks an account or a document after the funds - the funds are the last lock`);
+    else financeChecked.push(`${rel} (funds last)`);
+  }
+  if (name === 'LoanLedger.cs') continue;
   if (name === 'TransactionApproval.cs') {
     const at = APPROVAL_ORDER.map((n) => src.indexOf(n)).filter((i) => i >= 0);
-    if (at.length < 4 || at.some((v, i) => i > 0 && v < at[i - 1])) failures.push(`${rel}: approval locks are not in the order ${APPROVAL_ORDER.join(' → ')}`);
+    if (at.length < 3 || at.some((v, i) => i > 0 && v < at[i - 1])) failures.push(`${rel}: approval locks are not in the order ${APPROVAL_ORDER.join(' → ')}`);
     else financeChecked.push(`${rel} (${at.length} locks in order)`);
     continue;
   }
@@ -223,7 +255,7 @@ const needsArg = process.argv.find((a) => a.startsWith('--needs-root='));
 const NEEDS = needsArg ? needsArg.slice('--needs-root='.length) : join(ROOT, 'src', 'Modules', 'Inventory', 'Inventory.Application', 'Features', 'Needs');
 const NEED_KEYS = 'NeedLocks.Keys(';
 const FAMILY_KEYS = 'FamilyLinkLock.KeyFor';
-const NEED_WRITES = ['SaveChangesAsync(', 'ExecuteUpdateAsync(', 'ExecuteDeleteAsync(', 'ExecuteSql', 'SqlQuery', 'FOR UPDATE', 'ForWriteAsync(',
+const NEED_WRITES = ['SaveChangesAsync(', 'ExecuteUpdateAsync(', 'ExecuteDeleteAsync(', 'ExecuteSql', 'SqlQuery', 'FOR UPDATE', 'FOR NO KEY UPDATE', 'ForWriteAsync(',
   'DocumentNumbering.NextAsync(', 'DocumentNumber.NextAsync(', 'PurchaseOrderLock.', 'DocumentPosting.', 'LendingHandOver.ApplyAsync('];
 const NEED_HELPERS = ['IssueAsync(', 'LendAsync(', 'BuyAsync('];
 const needsChecked = [];

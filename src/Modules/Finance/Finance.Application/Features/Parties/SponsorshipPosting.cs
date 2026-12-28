@@ -4,13 +4,13 @@ using Finance.Application.Features.Transactions;
 using Finance.Contracts;
 using Finance.Contracts.Events;
 using Finance.Contracts.Parties;
+using Finance.Contracts.Transactions;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
 using Finance.Domain.Transactions;
 using Finance.Infrastructure;
 using Finance.Infrastructure.Access;
 using Finance.Infrastructure.IntegrationEvents;
-using Finance.Infrastructure.Parties;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,7 +23,7 @@ namespace Finance.Application.Features.Parties;
 /// PTY decision 14: <see cref="ISponsorshipPosting"/>. A Finance context on the caller's connection and transaction runs the
 /// same steps as «ترحيل» (<c>SubmitTransactionHandler</c>): the system draft (<see cref="SponsorshipMoney"/>, the outbox
 /// handler's writer), the account, the income/expense rules, the balance check, <c>Submit</c> and
-/// <see cref="TransactionApproval"/> (party ledger included). Nothing new decides money here.
+/// <see cref="TransactionApproval"/>. Nothing new decides money here.
 /// <para>
 /// The status trail: the command decorator dispatches domain events only for its own (Beneficiaries) context, so the
 /// <see cref="TransactionStatusChanged"/> events raised here are written to <c>fin.TransactionStatusHistory</c> by this
@@ -36,17 +36,34 @@ internal sealed class SponsorshipPosting(
 {
     public Task<Result<Guid>> PostPaymentAsync(
         DbContext caller, SponsorPaymentConfirmed payment, Guid accountId, Guid employeeId, CancellationToken ct) =>
-        PostAsync(caller, db => SponsorshipMoney.ForPaymentAsync(db, payment, ct), accountId, employeeId, ct);
+        PostAsync(caller, db => SponsorshipMoney.ForPaymentAsync(db, payment, ct), accountId, employeeId, null, ct);
 
     public Task<Result<Guid>> PostOrderAsync(
-        DbContext caller, SponsorOrderExecuted order, Guid accountId, Guid employeeId, CancellationToken ct) =>
-        PostAsync(caller, db => SponsorshipMoney.ForOrderAsync(db, order, ct), accountId, employeeId, ct);
+        DbContext caller, SponsorOrderExecuted order, Guid accountId, Guid employeeId, FundConsent? consent, CancellationToken ct) =>
+        PostAsync(caller, db => SponsorshipMoney.ForOrderAsync(db, order, ct), accountId, employeeId, consent, ct);
 
-    public async Task<IReadOnlyList<SponsorshipPostAccount>> GetAccountsAsync(Guid fundId, CancellationToken ct)
+    public Task<PocketCloseCheck> GetCloseCheckAsync(Guid fundId, CancellationToken ct) => PocketClosing.CheckAsync(scoped, fundContext, fundId, ct);
+
+    public async Task<Result> ClosePocketAsync(DbContext caller, PocketClose close, Guid employeeId, CancellationToken ct)
+    {
+        await using FinanceDbContext db = Open(caller);
+        DateTime nowUtc = timeProvider.GetUtcNow().UtcDateTime;
+        Result closed = await PocketClosing.CloseAsync(db, fundContext, close, employeeId, nowUtc, ct);
+        if (closed.IsFailure)
+        {
+            return closed;
+        }
+
+        WriteStatusHistory(db, nowUtc);
+        await db.SaveChangesAsync(ct);
+        return Result.Success();
+    }
+
+    public async Task<IReadOnlyList<SponsorshipPostAccount>> GetAccountsAsync(CancellationToken ct)
     {
         var accounts = await scoped.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
-            .Where(a => a.FundId == fundId && a.IsActive)
-            .OrderBy(a => a.Number)
+            .Where(a => a.IsActive)
+            .OrderByDescending(a => a.IsMain).ThenBy(a => a.Number)
             .Select(a => new { a.Id, a.Number, a.NameAr, a.Balance })
             .ToListAsync(ct);
         List<SponsorshipPostAccount> rows = [];
@@ -60,7 +77,8 @@ internal sealed class SponsorshipPosting(
     }
 
     private async Task<Result<Guid>> PostAsync(
-        DbContext caller, Func<FinanceDbContext, Task<FinancialTransaction?>> draft, Guid accountId, Guid employeeId, CancellationToken ct)
+        DbContext caller, Func<FinanceDbContext, Task<FinancialTransaction?>> draft, Guid accountId, Guid employeeId, FundConsent? consent,
+        CancellationToken ct)
     {
         await using FinanceDbContext db = Open(caller);
         FinancialTransaction? doc = await draft(db);
@@ -100,33 +118,27 @@ internal sealed class SponsorshipPosting(
             return Result.Failure<Guid>(account.Error!);
         }
 
-        if (account.Value!.FundId != doc.FundId)
-        {
-            return Result.Failure<Guid>(TransactionErrors.SponsorshipAccountFund);
-        }
-
         Result assigned = doc.AssignAccount(accountId);
         if (assigned.IsFailure)
         {
             return Result.Failure<Guid>(assigned.Error!);
         }
 
-        // The posting reads the draft's party lines from the database: they and the account are saved first.
+        // The posting reads the draft's families from the database: they and the account are saved first.
         await db.SaveChangesAsync(ct);
 
-        // PTY rule 10: a party that may not take new money (inactive sponsor or family, closed account) leaves the document a
-        // Draft with the picked account - the confirm or execute still succeeds (the cash really arrived / the order stands)
-        // and its finance state stays Waiting. Approving here would fail and roll back the caller's whole command; the
-        // refusal surfaces when someone submits the Draft (409 Party.Inactive / Party.AccountClosed).
-        Result partyState = await PartyLedgerWriter.CheckPlannedLinesAsync(db, doc.Id, suppliers, families, ct);
+        // A stopped sponsor or family leaves the document a Draft with the picked account - the confirm or execute still succeeds
+        // (the cash really arrived / the order stands) and its finance state stays Waiting. Approving here would fail and roll
+        // back the caller's whole command; the refusal surfaces when someone submits the Draft (409 Party.Inactive).
+        Result partyState = await PartyRules.CheckAsync(db, doc, suppliers, families, ct);
         if (partyState.IsFailure)
         {
             return Result.Success(doc.Id);
         }
 
-        Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
+        Result<DocumentPlace> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
             db, fundContext, timeProvider, new TransactionRefs(suppliers, families), doc.Type,
-            doc.Date, doc.AccountId, doc.CategoryId, doc.PaymentMethod, doc.SourceSupplierId, doc.PayeeSupplierId, doc.PayeeFamilyId,
+            doc.Date, doc.AccountId, doc.FundId, doc.CategoryId, doc.PaymentMethod, doc.SourceSupplierId, doc.PayeeSupplierId, doc.PayeeFamilyId,
             allowReservedCategory: true, ct);
         if (checkd.IsFailure)
         {
@@ -152,7 +164,8 @@ internal sealed class SponsorshipPosting(
         }
 
         Result<FinancialTransaction> posted = await TransactionApproval.ApproveAsync(
-            db, fundContext, doc.Id, employeeId, nowUtc, ct, ownedDocument: doc, suppliers: suppliers, families: families);
+            db, fundContext, doc.Id, employeeId, nowUtc, ct, ownedDocument: doc, suppliers: suppliers, families: families,
+            consent: new FundConsentBudget(consent));
         if (posted.IsFailure)
         {
             return Result.Failure<Guid>(posted.Error!);

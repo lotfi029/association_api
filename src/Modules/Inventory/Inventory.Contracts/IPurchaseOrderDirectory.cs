@@ -14,6 +14,11 @@ public interface IPurchaseOrderDirectory
     /// whoever made them.</summary>
     Task<IReadOnlyList<PurchaseOrderRef>> ListOpenForKitchenAsync(CancellationToken ct = default);
 
+    /// <summary>Is a vendor receipt or purchase return the kitchen's? True when its order was raised by production
+    /// (<c>ExternalRefType</c> starting "Kitchen"), or when the order's or the document's own warehouse is a kitchen one
+    /// («مخازن المطبخ», or the old kitchen store); never by its fund. An unknown order leaves the warehouse to decide.</summary>
+    Task<bool> IsForKitchenAsync(Guid? purchaseOrderId, Guid warehouseId, CancellationToken ct = default);
+
     /// <summary>What the started purchase orders (InProgress, PartiallyReceived) into one warehouse have not received yet, per item
     /// in its stock unit, whoever made the order. Each order line counts what it still owes, never below zero; an item with
     /// nothing left to arrive is not listed. Drafts are left out: nobody has ordered them yet.</summary>

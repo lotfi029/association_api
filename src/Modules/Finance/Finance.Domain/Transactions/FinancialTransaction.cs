@@ -17,13 +17,15 @@ internal sealed record TransactionStatusChanged(
 /// <para>
 /// The shape per <see cref="Type"/> is enforced twice: by these factories, and by the database CHECK
 /// <c>CK_FinancialTransactions_Shape</c>. Income/expense carry <see cref="AccountId"/> + <see cref="CategoryId"/>; both may
-/// be null only on a system-generated Draft (the vendor-receipt draft, D-FIN-20) or once it is Cancelled. A transfer
-/// carries <see cref="FromAccountId"/> ≠ <see cref="ToAccountId"/> and no category. A reversal carries
-/// <see cref="ReversesTransactionId"/> and mirrors the original's accounts.
+/// be null on a Draft (a vendor-receipt draft, D-FIN-20, or «حفظ كمسودة») or once it is Cancelled, and never after. A transfer
+/// carries <see cref="FromAccountId"/> ≠ <see cref="ToAccountId"/>, each optional in the same way, and no category. A fund transfer
+/// carries one <see cref="AccountId"/> and <see cref="FundId"/> ≠ <see cref="ToFundId"/>. A reversal carries
+/// <see cref="ReversesTransactionId"/> and mirrors the original's accounts and funds.
 /// </para>
 /// <para>
-/// <see cref="FundId"/> is a copy of the account's fund (a transfer: the source fund, with <see cref="ToFundId"/> the
-/// destination); <see cref="FundKind"/> is a copy of that fund's kind. PNK D14: the kitchen and season dimension is gone
+/// <see cref="FundId"/> is the document's own fund: any active account can carry it. <see cref="ToFundId"/> is where the money of a
+/// transfer arrives: the same fund, except on a fund transfer, a sponsor's move and a transfer posted before accounts served every
+/// fund. <see cref="FundKind"/> is a copy of <see cref="FundId"/>'s kind. PNK D14: the kitchen and season dimension is gone
 /// (the old <c>KitchenId</c>/<c>SeasonId</c> columns stay in the table, unmapped - BR-007).
 /// </para>
 /// </summary>
@@ -42,6 +44,10 @@ internal sealed class FinancialTransaction : Entity, IAuditable
 
     public string Number { get; private set; } = null!;
     public TransactionType Type { get; private set; }
+
+    /// <summary>«المصدر»: the module the document came from. Set by the factory, never edited.</summary>
+    public TransactionSource Source { get; private set; }
+
     public DateOnly Date { get; private set; }
     public decimal Amount { get; private set; }
 
@@ -71,11 +77,10 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     /// <summary>Rev. 2: a loan payout (Expense) or collection (Income), and the reversal of one.</summary>
     public Guid? LoanId { get; private set; }
 
-    /// <summary>PTY: the pocket move a cross-fund transfer belongs to - its party rows are the move's, never the
-    /// Association's.</summary>
+    /// <summary>History only: the move between a sponsor's pockets an old transfer was made for.</summary>
     public Guid? PartyMoveId { get; private set; }
 
-    /// <summary>Rev. 2: the WeOwe / OwedToUs simple entry this expense pays or this income collects.</summary>
+    /// <summary>History only: the simple entry an old expense paid or an old income collected.</summary>
     public Guid? SettlesEntryId { get; private set; }
 
     /// <summary>Rev. 2: the payroll posting whose net pay this expense is.</summary>
@@ -94,6 +99,13 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     public Guid? ReconciliationId { get; private set; }
     public Guid? ReversesTransactionId { get; private set; }
     public Guid? ReversedByTransactionId { get; private set; }
+
+    /// <summary>The document this one was posted together with, and is undone with, never alone: the payment a fund transfer
+    /// completed, or that payment's reversal.</summary>
+    public Guid? PartOfTransactionId { get; private set; }
+
+    /// <summary>Who confirmed that this document may take a fund below zero; null when it did not.</summary>
+    public Guid? BelowZeroConfirmedBy { get; private set; }
 
     public TransactionStatus Status { get; private set; }
     public bool IsSystemGenerated { get; private set; }
@@ -124,13 +136,14 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         AccountId == accountId || FromAccountId == accountId || ToAccountId == accountId;
 
     // ---------------- factories ----------------
+    // Base requires a TransactionSource, so a new way to make a document can't forget its «المصدر».
 
     public static Result<FinancialTransaction> NewIncome(
-        string number, DateOnly date, decimal amount, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
+        string number, DateOnly date, decimal amount, Guid? accountId, Guid fundId, FundKind fundKind, Guid? categoryId,
         PaymentMethod? paymentMethod, Guid? sourceSupplierId, string? sourceText, string? reference, string? notes,
-        Guid createdBy, Guid? loanId = null, Guid? settlesEntryId = null)
+        Guid createdBy, TransactionSource source, Guid? loanId = null)
     {
-        Result<FinancialTransaction> created = Base(number, TransactionType.Income, date, amount, fundId, fundKind, createdBy);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Income, source, date, amount, fundId, fundKind, createdBy);
         if (created.IsFailure)
         {
             return created;
@@ -145,17 +158,16 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.Reference = reference;
         t.Notes = notes;
         t.LoanId = loanId;
-        t.SettlesEntryId = settlesEntryId;
         return t.Created(TransactionStatus.Draft, createdBy);
     }
 
     public static Result<FinancialTransaction> NewExpense(
-        string number, DateOnly date, decimal amount, Guid accountId, Guid fundId, FundKind fundKind, Guid categoryId,
+        string number, DateOnly date, decimal amount, Guid? accountId, Guid fundId, FundKind fundKind, Guid? categoryId,
         PaymentMethod? paymentMethod, Guid? payeeSupplierId, Guid? payeeFamilyId, string? payeeText, string? reference,
-        string? notes, Guid createdBy,
-        Guid? loanId = null, Guid? settlesEntryId = null, Guid? payrollPostingId = null)
+        string? notes, Guid createdBy, TransactionSource source,
+        Guid? loanId = null)
     {
-        Result<FinancialTransaction> created = Base(number, TransactionType.Expense, date, amount, fundId, fundKind, createdBy);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Expense, source, date, amount, fundId, fundKind, createdBy);
         if (created.IsFailure)
         {
             return created;
@@ -171,20 +183,19 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.Reference = reference;
         t.Notes = notes;
         t.LoanId = loanId;
-        t.SettlesEntryId = settlesEntryId;
-        t.PayrollPostingId = payrollPostingId;
         return t.Created(TransactionStatus.Draft, createdBy);
     }
 
     /// <summary>D-FIN-20 / O5: the Draft expense the vendor-receipt event creates. No account yet (the accountant picks
     /// it before submitting); the category may be missing, in which case <see cref="NeedsReview"/> says why (R9).
-    /// <paramref name="amount"/> may be 0 («بلا سعر») - submit refuses it until an amount is set.</summary>
+    /// <paramref name="amount"/> may be 0 («بلا سعر») - submit refuses it until an amount is set.
+    /// <paramref name="forKitchen"/> (its purchase order or its warehouse is the kitchen's) decides the «المصدر».</summary>
     public static Result<FinancialTransaction> NewSystemExpenseDraft(
         string number, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? categoryId, Guid payeeSupplierId,
-        Guid sourceReceiptId, Guid? sourcePurchaseOrderId, string reference, string? notes,
+        Guid sourceReceiptId, Guid? sourcePurchaseOrderId, bool forKitchen, string reference, string? notes,
         string? needsReviewReason)
     {
-        Result<FinancialTransaction> created = Base(number, TransactionType.Expense, date, amount, fundId, fundKind, createdBy: null);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Expense, ReceiptSource(forKitchen), date, amount, fundId, fundKind, createdBy: null);
         if (created.IsFailure)
         {
             return created;
@@ -209,12 +220,13 @@ internal sealed class FinancialTransaction : Entity, IAuditable
 
     /// <summary>PO-6S (G1): the Draft income a confirmed purchase return creates - the vendor owes the association the
     /// returned goods' value. <c>SourceReceiptId</c> is the return document's id (unique, like a receipt's), so the same
-    /// cancel rule finds it. No account yet; <paramref name="amount"/> may be 0 («بلا سعر»).</summary>
+    /// cancel rule finds it. No account yet; <paramref name="amount"/> may be 0 («بلا سعر»). <paramref name="forKitchen"/> as on
+    /// the receipt.</summary>
     public static Result<FinancialTransaction> NewSystemPurchaseReturnDraft(
         string number, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? categoryId, Guid sourceSupplierId,
-        Guid sourceReturnId, Guid? sourcePurchaseOrderId, string reference, string? notes, string? needsReviewReason)
+        Guid sourceReturnId, Guid? sourcePurchaseOrderId, bool forKitchen, string reference, string? notes, string? needsReviewReason)
     {
-        Result<FinancialTransaction> created = Base(number, TransactionType.Income, date, amount, fundId, fundKind, createdBy: null);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Income, ReceiptSource(forKitchen), date, amount, fundId, fundKind, createdBy: null);
         if (created.IsFailure)
         {
             return created;
@@ -254,7 +266,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
             return DomainErrors.ValueOutOfRange;
         }
 
-        Result<FinancialTransaction> created = Base(number, TransactionType.Expense, date, amount, fundId, fundKind, createdBy: null, id: id);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Expense, TransactionSource.Kitchen, date, amount, fundId, fundKind, createdBy: null, id: id);
         if (created.IsFailure)
         {
             return created;
@@ -301,7 +313,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
             return DomainErrors.ValueOutOfRange;
         }
 
-        Result<FinancialTransaction> created = Base(number, type, date, amount, fundId, fundKind, createdBy: null);
+        Result<FinancialTransaction> created = Base(number, type, TransactionSource.Sponsorships, date, amount, fundId, fundKind, createdBy: null);
         if (created.IsFailure)
         {
             return created;
@@ -355,28 +367,42 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         return Result.Success();
     }
 
-    /// <summary>INT-2: the production line moved to another fund while this kitchen cost's expense is still a Draft - the
-    /// expense follows it; the account (of the old fund) is cleared for the accountant to pick again.</summary>
-    public Result MoveKitchenCostDraftToFund(Guid fundId, FundKind fundKind)
+    /// <summary>Why this document keeps the fund it has, or null: a loan's, a sponsorship's and a settlement's fund is their
+    /// record's, a transfer between two funds is about those two, a correction's is the fund it corrects.</summary>
+    public Error? KeepsFundBecause => this switch
     {
-        Result draft = EnsureDraft();
-        if (draft.IsFailure)
+        { LoanId: not null } => TransactionErrors.FundFixedLoan,
+        { IsSponsorshipDocument: true } => TransactionErrors.FundFixedSponsorship,
+        { SettlesEntryId: not null } => TransactionErrors.FundFixedSettlement,
+        { IsInterFund: true, Type: not TransactionType.Reversal } => TransactionErrors.FundFixedTransfer,
+        { Type: not (TransactionType.Income or TransactionType.Expense or TransactionType.Transfer) } => TransactionErrors.FundFixedCorrection,
+        _ => null,
+    };
+
+    /// <summary>Moves a Draft to another fund. Its account stays; the category goes when it does not fit the new fund
+    /// (<paramref name="keepCategory"/>, the caller's check). What the old fund's stop flagged is over.</summary>
+    public Result ChangeFund(Guid fundId, FundKind fundKind, bool keepCategory)
+    {
+        if (Status != TransactionStatus.Draft)
         {
-            return draft.Error;
+            return TransactionErrors.NotEditable;
         }
 
-        if (!IsKitchenCost || fundId == Guid.Empty)
+        if (KeepsFundBecause is Error kept)
         {
-            return DomainErrors.ValueInvalid;
+            return kept;
         }
 
-        if (FundId != fundId)
+        if (FundId == fundId)
         {
-            FundId = fundId;
-            FundKind = fundKind;
-            AccountId = null;
+            return TransactionErrors.FundUnchanged;
         }
 
+        FundId = fundId;
+        FundKind = fundKind;
+        ToFundId = ToFundId is null ? null : fundId;
+        CategoryId = keepCategory ? CategoryId : null;
+        DropReviewReason(FundInactiveReason);
         return Result.Success();
     }
 
@@ -402,15 +428,15 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     }
 
     public static Result<FinancialTransaction> NewTransfer(
-        string number, DateOnly date, decimal amount, Guid fromAccountId, Guid fundId, FundKind fundKind, Guid toAccountId,
-        Guid toFundId, PaymentMethod? paymentMethod, string? reference, string? notes, Guid createdBy)
+        string number, DateOnly date, decimal amount, Guid? fromAccountId, Guid fundId, FundKind fundKind, Guid? toAccountId,
+        Guid? toFundId, PaymentMethod? paymentMethod, string? reference, string? notes, Guid createdBy)
     {
-        if (fromAccountId == toAccountId)
+        if (fromAccountId is not null && fromAccountId == toAccountId)
         {
             return DomainErrors.ValueInvalid;
         }
 
-        Result<FinancialTransaction> created = Base(number, TransactionType.Transfer, date, amount, fundId, fundKind, createdBy);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Transfer, TransactionSource.Manual, date, amount, fundId, fundKind, createdBy);
         if (created.IsFailure)
         {
             return created;
@@ -420,12 +446,60 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         t.FromAccountId = fromAccountId;
         t.ToAccountId = toAccountId;
         t.ToFundId = toFundId;
-        t.IsInterFund = toFundId != fundId;
+        t.IsInterFund = InterFund(fromAccountId, fundId, toFundId);
         t.PaymentMethod = paymentMethod;
         t.Reference = reference;
         t.Notes = notes;
         return t.Created(TransactionStatus.Draft, createdBy);
     }
+
+    /// <summary>«تحويل بين الصناديق»: <paramref name="fundId"/> gives and <paramref name="toFundId"/> takes, inside one account
+    /// (optional on a Draft). <paramref name="source"/> is the completed document's when it completes one.</summary>
+    public static Result<FinancialTransaction> NewFundTransfer(
+        string number, DateOnly date, decimal amount, Guid? accountId, Guid fundId, FundKind fundKind, Guid toFundId,
+        string? reference, string? notes, Guid createdBy, TransactionSource source)
+    {
+        if (fundId == toFundId)
+        {
+            return TransactionErrors.SameFund;
+        }
+
+        Result<FinancialTransaction> created = Base(number, TransactionType.FundTransfer, source, date, amount, fundId, fundKind, createdBy);
+        if (created.IsFailure)
+        {
+            return created;
+        }
+
+        FinancialTransaction t = created.Value!;
+        t.AccountId = accountId;
+        t.ToFundId = toFundId;
+        t.IsInterFund = true;
+        t.Reference = reference;
+        t.Notes = notes;
+        return t.Created(TransactionStatus.Draft, createdBy);
+    }
+
+    /// <summary>Ties this Draft to the document it is posted with: a payment's rest from the general fund, or the undoing of one.</summary>
+    public Result JoinTo(Guid transactionId)
+    {
+        Result draft = EnsureDraft();
+        if (draft.IsFailure)
+        {
+            return draft.Error;
+        }
+
+        if (transactionId == Guid.Empty || transactionId == Id || !IsInterFund)
+        {
+            return DomainErrors.ValueInvalid;
+        }
+
+        PartOfTransactionId = transactionId;
+        return Result.Success();
+    }
+
+    /// <summary>Known only once both sides are: with no paying account yet, the document's fund is only where it waits.</summary>
+    private static bool InterFund(Guid? fromAccountId, Guid fundId, Guid? toFundId) =>
+        fromAccountId is not null && toFundId is Guid to && to != fundId;
 
     /// <summary>F7: the reconciliation adjustment - system-generated, created PendingApproval and approved through
     /// <c>TransactionApproval</c> in the same database transaction as the reconciliation approval (N3).</summary>
@@ -438,7 +512,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
             return DomainErrors.ValueOutOfRange;
         }
 
-        Result<FinancialTransaction> created = Base(number, TransactionType.Adjustment, date, amount, fundId, fundKind, createdBy);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Adjustment, TransactionSource.Manual, date, amount, fundId, fundKind, createdBy);
         if (created.IsFailure)
         {
             return created;
@@ -457,7 +531,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     }
 
     /// <summary>D-FIN-13: the reversal of an Approved document - created Draft (NOAPP), dated
-    /// <paramref name="date"/> (today, R11), mirroring the original's accounts, amount, category and dimensions. Its
+    /// <paramref name="date"/> (today, R11), mirroring the original's accounts, amount, category, source and dimensions. Its
     /// approval posts the exact opposite ledger rows.</summary>
     public static Result<FinancialTransaction> NewReversal(
         string number, FinancialTransaction original, DateOnly date, string reason, Guid createdBy, DateTime nowUtc)
@@ -472,7 +546,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
             return TransactionErrors.CannotReverseReversal;
         }
 
-        Result<FinancialTransaction> created = Base(number, TransactionType.Reversal, date, original.Amount, original.FundId, original.FundKind, createdBy);
+        Result<FinancialTransaction> created = Base(number, TransactionType.Reversal, original.Source, date, original.Amount, original.FundId, original.FundKind, createdBy);
         if (created.IsFailure)
         {
             return created;
@@ -497,8 +571,10 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         return t.Created(TransactionStatus.Draft, createdBy);
     }
 
+    private static TransactionSource ReceiptSource(bool forKitchen) => forKitchen ? TransactionSource.Kitchen : TransactionSource.Inventory;
+
     private static Result<FinancialTransaction> Base(
-        string number, TransactionType type, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? createdBy,
+        string number, TransactionType type, TransactionSource source, DateOnly date, decimal amount, Guid fundId, FundKind fundKind, Guid? createdBy,
         Guid? id = null)
     {
         if (DomainErrors.Blank(number))
@@ -520,6 +596,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         {
             Number = number,
             Type = type,
+            Source = source,
             Date = date,
             Amount = amount,
             FundId = fundId,
@@ -572,7 +649,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
     }
 
     public Result UpdateTransferDraft(
-        DateOnly date, decimal amount, Guid fromAccountId, Guid fundId, FundKind fundKind, Guid toAccountId, Guid toFundId,
+        DateOnly date, decimal amount, Guid? fromAccountId, Guid fundId, FundKind fundKind, Guid? toAccountId, Guid? toFundId,
         PaymentMethod? paymentMethod, string? reference, string? notes)
     {
         Result ensureDraftResult3 = EnsureDraft();
@@ -586,7 +663,7 @@ internal sealed class FinancialTransaction : Entity, IAuditable
             return TransactionErrors.NotEditable;
         }
 
-        if (fromAccountId == toAccountId)
+        if (fromAccountId is not null && fromAccountId == toAccountId)
         {
             return DomainErrors.ValueInvalid;
         }
@@ -598,8 +675,39 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         FundKind = fundKind;
         ToAccountId = toAccountId;
         ToFundId = toFundId;
-        IsInterFund = toFundId != fundId;
+        IsInterFund = InterFund(fromAccountId, fundId, toFundId);
         PaymentMethod = paymentMethod;
+        Reference = reference;
+        Notes = notes;
+
+        return Result.Success();
+    }
+
+    public Result UpdateFundTransferDraft(
+        DateOnly date, decimal amount, Guid? accountId, Guid fundId, FundKind fundKind, Guid toFundId, string? reference, string? notes)
+    {
+        Result draft = EnsureDraft();
+        if (draft.IsFailure)
+        {
+            return draft.Error;
+        }
+
+        if (Type != TransactionType.FundTransfer)
+        {
+            return TransactionErrors.NotEditable;
+        }
+
+        if (fundId == toFundId)
+        {
+            return TransactionErrors.SameFund;
+        }
+
+        Date = date;
+        Amount = amount;
+        AccountId = accountId;
+        FundId = fundId;
+        FundKind = fundKind;
+        ToFundId = toFundId;
         Reference = reference;
         Notes = notes;
 
@@ -638,29 +746,6 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         AttachmentFileName = null;
         AttachmentContentType = null;
 
-        return Result.Success();
-    }
-
-    /// <summary>PTY phase 4: marks a Draft transfer as one pocket move (its party rows carry the move id).</summary>
-    public Result SetPartyMove(Guid moveId)
-    {
-        if (moveId == Guid.Empty)
-        {
-            return DomainErrors.IdRequired;
-        }
-
-        if (Type != TransactionType.Transfer)
-        {
-            return DomainErrors.ValueInvalid;
-        }
-
-        Result draft = EnsureDraft();
-        if (draft.IsFailure)
-        {
-            return draft;
-        }
-
-        PartyMoveId = moveId;
         return Result.Success();
     }
 
@@ -743,6 +828,19 @@ internal sealed class FinancialTransaction : Entity, IAuditable
         return Result.Success();
     }
 
+    /// <summary>Records who accepted that this posting takes a fund below zero. Called by the approval only.</summary>
+    public Result ConfirmBelowZero(Guid employeeId)
+    {
+        if (Status is not (TransactionStatus.PendingApproval or TransactionStatus.Approved))
+        {
+            return TransactionErrors.InvalidTransition;
+        }
+
+        BelowZeroConfirmedBy = employeeId;
+
+        return Result.Success();
+    }
+
     /// <summary>
     /// FIN-FIX-1 (C6): a reversal is dated the day it is APPROVED, not the day it was created (R11's "dated today" at the
     /// moment the money moves) - so a reconciliation approved while it waited can never leave it stuck in a period locked
@@ -797,15 +895,31 @@ internal sealed class FinancialTransaction : Entity, IAuditable
                 return Result.Success();
             }
 
-            const string separator = "؛ ";
-            int room = MaxNeedsReviewReasonLength - separator.Length - reason.Length;
-            NeedsReviewReason = room > 0 ? existing[..Math.Min(existing.Length, room)] + separator + reason : reason[..Math.Min(reason.Length, MaxNeedsReviewReasonLength)];
+            int room = MaxNeedsReviewReasonLength - ReasonSeparator.Length - reason.Length;
+            NeedsReviewReason = room > 0 ? existing[..Math.Min(existing.Length, room)] + ReasonSeparator + reason : reason[..Math.Min(reason.Length, MaxNeedsReviewReasonLength)];
             return Result.Success();
         }
 
         NeedsReviewReason = reason[..Math.Min(reason.Length, MaxNeedsReviewReasonLength)];
 
         return Result.Success();
+    }
+
+    /// <summary>The reason a system Draft carries when it was made on a stopped fund.</summary>
+    public const string FundInactiveReason = "الصندوق غير نشط";
+
+    private const string ReasonSeparator = "؛ ";
+
+    private void DropReviewReason(string reason)
+    {
+        if (NeedsReviewReason?.Split(ReasonSeparator) is not { } reasons || !reasons.Contains(reason))
+        {
+            return;
+        }
+
+        string rest = string.Join(ReasonSeparator, reasons.Where(r => r != reason));
+        NeedsReviewReason = rest.Length > 0 ? rest : null;
+        NeedsReview = rest.Length > 0;
     }
 
     public void ClearNeedsReview()

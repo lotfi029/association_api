@@ -394,9 +394,6 @@
   <data name="Warehouse.KitchenNotFound" xml:space="preserve">
     <value>Kitchen was not found or is inactive.</value>
   </data>
-  <data name="Warehouse.FundInvalid" xml:space="preserve">
-    <value>The fund was not found or is inactive.</value>
-  </data>
   <data name="Warehouse.ManagedFromOtherModule" xml:space="preserve">
     <value>This kitchen store is managed from {0}; this action is not allowed here.</value>
   </data>
@@ -518,13 +515,82 @@
     <value>Another fund already uses this code.</value>
   </data>
   <data name="Finance.SystemFund" xml:space="preserve">
-    <value>A system fund cannot be deactivated.</value>
+    <value>The general fund is never stopped.</value>
+  </data>
+  <data name="Finance.FundModuleInvalid" xml:space="preserve">
+    <value>The module is Inventory, Kitchen, Needs, Sponsorships or Loans.</value>
+  </data>
+  <data name="Finance.FundModuleTaken" xml:space="preserve">
+    <value>«{0}» already serves this module. Take it off that fund first.</value>
+  </data>
+  <data name="Finance.FundModuleTakenHidden" xml:space="preserve">
+    <value>Another fund already serves this module.</value>
+  </data>
+  <data name="Finance.AllowNegativeRequired" xml:space="preserve">
+    <value>You may not change whether a fund goes below zero.</value>
+  </data>
+  <data name="Finance.FundShort" xml:space="preserve">
+    <value>The fund does not have enough for this movement.</value>
   </data>
   <data name="Finance.FundNotEmpty" xml:space="preserve">
-    <value>The fund still has active accounts; deactivate them first.</value>
+    <value>A fund stops only when its balance is zero.</value>
+  </data>
+  <data name="Finance.FundHasWaiting" xml:space="preserve">
+    <value>Documents wait to post on this fund ({0}). They stay drafts until it runs again. Confirm to stop it, or move them to another fund first.</value>
+  </data>
+  <data name="Finance.PocketSettings" xml:space="preserve">
+    <value>This is the pocket of a sponsorship program. It has no settings: it opens and closes with its program.</value>
+  </data>
+  <data name="Finance.FundHasPockets" xml:space="preserve">
+    <value>The fund holds the pockets of sponsorship programs. Close the programs first.</value>
+  </data>
+  <data name="Finance.PocketNeedsSponsor" xml:space="preserve">
+    <value>Name the sponsor: their payment goes into the program's pocket.</value>
+  </data>
+  <data name="Finance.PocketNotPermitted" xml:space="preserve">
+    <value>You do not have permission to take money out of a program's pocket.</value>
+  </data>
+  <data name="Finance.PocketReasonRequired" xml:space="preserve">
+    <value>Say why the money leaves the program's pocket.</value>
+  </data>
+  <data name="Finance.PocketHasWaiting" xml:space="preserve">
+    <value>The program has documents waiting to be posted ({0}). Post or cancel them first.</value>
+  </data>
+  <data name="Finance.PocketTargetRequired" xml:space="preserve">
+    <value>The program's pocket still holds money. Choose the fund it goes to and say why.</value>
+  </data>
+  <data name="Finance.FundFixedLoan" xml:space="preserve">
+    <value>A loan's document stays on the loan fund.</value>
+  </data>
+  <data name="Finance.FundFixedSponsorship" xml:space="preserve">
+    <value>A sponsorship's document stays on the sponsorship's fund.</value>
+  </data>
+  <data name="Finance.FundFixedSettlement" xml:space="preserve">
+    <value>A settlement stays on the fund of the open amount it settles.</value>
+  </data>
+  <data name="Finance.FundFixedTransfer" xml:space="preserve">
+    <value>A transfer between funds keeps its two funds; edit it to change them.</value>
+  </data>
+  <data name="Finance.FundFixedCorrection" xml:space="preserve">
+    <value>A reversal or a count difference stays on its own fund.</value>
+  </data>
+  <data name="Finance.FundUnchanged" xml:space="preserve">
+    <value>The document is already on this fund.</value>
   </data>
   <data name="Finance.FundInactive" xml:space="preserve">
     <value>The fund is inactive.</value>
+  </data>
+  <data name="Finance.ReverseNeedsGeneralFund" xml:space="preserve">
+    <value>The general fund paid part of this document. Someone who works in the general fund can reverse it.</value>
+  </data>
+  <data name="Finance.FundTransferLinked" xml:space="preserve">
+    <value>This transfer completes a payment and is reversed together with it.</value>
+  </data>
+  <data name="Finance.SameFund" xml:space="preserve">
+    <value>A transfer between funds needs two different funds.</value>
+  </data>
+  <data name="Finance.FundRequired" xml:space="preserve">
+    <value>Choose the fund first.</value>
   </data>
   <data name="Finance.EmployeeNotFound" xml:space="preserve">
     <value>An employee in the list was not found.</value>
@@ -538,6 +604,9 @@
   <data name="Finance.InsufficientBalance" xml:space="preserve">
     <value>The account's balance is not enough for this movement.</value>
   </data>
+  <data name="Finance.MainBoxCashOnly" xml:space="preserve">
+    <value>Only an active cash box can be the main one.</value>
+  </data>
   <data name="Finance.AccountNeedsDefault" xml:space="preserve">
     <value>The account is the default account for needs - choose another default in the finance settings first.</value>
   </data>
@@ -545,7 +614,7 @@
     <value>The account still has a balance or open documents; it cannot be deactivated.</value>
   </data>
   <data name="Finance.AccountFundLocked" xml:space="preserve">
-    <value>The account already has movements or documents; its fund cannot change.</value>
+    <value>The account already has movements; the fund of its starting balance cannot change.</value>
   </data>
   <data name="Finance.OpeningBalanceLocked" xml:space="preserve">
     <value>The account already has movements; its opening balance cannot change.</value>
@@ -595,6 +664,9 @@
   <data name="Finance.InvalidTransition" xml:space="preserve">
     <value>The transaction is not in a status that allows this action.</value>
   </data>
+  <data name="Finance.SearchTooBroad" xml:space="preserve">
+    <value>The search text matches too many names. Type more letters.</value>
+  </data>
   <data name="Finance.NotEditable" xml:space="preserve">
     <value>Only a draft can be edited.</value>
   </data>
@@ -609,6 +681,9 @@
   </data>
   <data name="Finance.CannotReverseReversal" xml:space="preserve">
     <value>A reversal cannot be reversed.</value>
+  </data>
+  <data name="Finance.SubmitRequired" xml:space="preserve">
+    <value>Reversing and posting in one step needs the permission to post transactions.</value>
   </data>
   <data name="Finance.ReviewLoanCollection" xml:space="preserve">
     <value>A loan collection is reviewed from the loans page.</value>
@@ -626,7 +701,7 @@
     <value>Only the creator (or someone who may post) can change or cancel this transaction.</value>
   </data>
   <data name="Finance.AccountRequired" xml:space="preserve">
-    <value>Choose the account before submitting.</value>
+    <value>Choose the account first.</value>
   </data>
   <data name="Finance.CategoryRequired" xml:space="preserve">
     <value>Choose the category before submitting.</value>
@@ -703,14 +778,14 @@
   <data name="Sponsorship.TooManyInstallments" xml:space="preserve">
     <value>The schedule would have more than 600 installments.</value>
   </data>
-  <data name="Sponsorship.AccountFundMismatch" xml:space="preserve">
-    <value>The payment account must belong to the sponsorship's fund.</value>
-  </data>
   <data name="Sponsorship.EffectiveDateInvalid" xml:space="preserve">
     <value>The effective date must be within the sponsorship's dates.</value>
   </data>
   <data name="Reconciliation.NotFound" xml:space="preserve">
     <value>The reconciliation was not found.</value>
+  </data>
+  <data name="Reconciliation.NeedsAllFunds" xml:space="preserve">
+    <value>Counting a box or checking a bank account needs access to all the funds.</value>
   </data>
   <data name="Reconciliation.InvalidTransition" xml:space="preserve">
     <value>The reconciliation is not in a state that allows this action.</value>
@@ -795,9 +870,6 @@
   </data>
   <data name="Plan.NoLines" xml:space="preserve">
     <value>The plan has no lines; add at least one before approving it.</value>
-  </data>
-  <data name="Finance.AccountFundChanged" xml:space="preserve">
-    <value>The account's fund no longer matches this document's fund; edit the document and submit it again.</value>
   </data>
   <data name="Auth.PasswordTooShort" xml:space="preserve">
     <value>Password must be at least {0} characters.</value>
@@ -1057,9 +1129,6 @@
   <data name="Loan.NotPayable" xml:space="preserve">
     <value>The loan is not in a status that allows a payout.</value>
   </data>
-  <data name="Loan.AccountNotInLoanFund" xml:space="preserve">
-    <value>The account is not an account of the loan fund.</value>
-  </data>
   <data name="Loan.InvalidTransition" xml:space="preserve">
     <value>The loan is not in a status that allows this action.</value>
   </data>
@@ -1087,6 +1156,9 @@
   <data name="Loan.WriteOffStale" xml:space="preserve">
     <value>The remaining balance changed since the write-off was requested; request it again.</value>
   </data>
+  <data name="Loan.WriteOffNotFound" xml:space="preserve">
+    <value>The write-off was not found.</value>
+  </data>
   <data name="Loan.OpeningLocked" xml:space="preserve">
     <value>The existing loan has collections or a write-off; its opening figures can no longer be changed or the loan cancelled.</value>
   </data>
@@ -1096,56 +1168,8 @@
   <data name="Loan.OpeningDateInvalid" xml:space="preserve">
     <value>The as-of date cannot be before the loan's execution date.</value>
   </data>
-  <data name="Entry.SystemPlaceNotAllowed" xml:space="preserve">
-    <value>Assets and Loans cannot be chosen as an entry place; enter an existing loan instead.</value>
-  </data>
   <data name="Loan.NotCollection" xml:space="preserve">
     <value>The document is not a loan collection.</value>
-  </data>
-  <data name="Entry.NotFound" xml:space="preserve">
-    <value>The entry was not found.</value>
-  </data>
-  <data name="Entry.NotEditable" xml:space="preserve">
-    <value>Only a Draft entry can be changed.</value>
-  </data>
-  <data name="Entry.InvalidTransition" xml:space="preserve">
-    <value>The entry is not in a status that allows this action.</value>
-  </data>
-  <data name="Entry.SelfApproval" xml:space="preserve">
-    <value>The person who created the entry cannot post it.</value>
-  </data>
-  <data name="Entry.OpeningClosed" xml:space="preserve">
-    <value>Opening balances are closed for this date.</value>
-  </data>
-  <data name="Entry.OverSettled" xml:space="preserve">
-    <value>The amount is more than what is still open on the entry.</value>
-  </data>
-  <data name="Entry.HasSettlements" xml:space="preserve">
-    <value>The entry has settlements; reverse them first.</value>
-  </data>
-  <data name="Entry.InvalidPlaces" xml:space="preserve">
-    <value>These places cannot be used together for this template.</value>
-  </data>
-  <data name="Entry.CategoryMismatch" xml:space="preserve">
-    <value>The category does not fit the place, the direction or the fund.</value>
-  </data>
-  <data name="Entry.RetypeExceedsOriginal" xml:space="preserve">
-    <value>The amount is more than what is left of the original document to retype.</value>
-  </data>
-  <data name="Entry.AttachmentRequired" xml:space="preserve">
-    <value>This entry needs an attachment before it is submitted.</value>
-  </data>
-  <data name="Entry.NotPermitted" xml:space="preserve">
-    <value>You do not hold permission for this kind of entry.</value>
-  </data>
-  <data name="Entry.RelatedInvalid" xml:space="preserve">
-    <value>The document to retype must be a posted income or expense.</value>
-  </data>
-  <data name="Entry.SourceInvalid" xml:space="preserve">
-    <value>The amount to forgive must come from a posted amount owed to us.</value>
-  </data>
-  <data name="Entry.SettlementInvalid" xml:space="preserve">
-    <value>The document cannot settle this entry.</value>
   </data>
   <data name="Extra.NotFound" xml:space="preserve">
     <value>The extra material request was not found.</value>
@@ -2815,9 +2839,6 @@
   <data name="Program.EnrollmentNotActive" xml:space="preserve">
     <value>The enrollment is not active.</value>
   </data>
-  <data name="Program.AccountFundMismatch" xml:space="preserve">
-    <value>The account belongs to another fund than the program's.</value>
-  </data>
   <data name="Program.SponsorNotOnProgram" xml:space="preserve">
     <value>The sponsor has no commitment on this program.</value>
   </data>
@@ -3025,6 +3046,12 @@
   <data name="Spn.OrderNotExecuted" xml:space="preserve">
     <value>Delivery is confirmed after the order is executed.</value>
   </data>
+  <data name="Spn.PaymentsWaiting" xml:space="preserve">
+    <value>The program has payments that are not finished. Confirm or cancel them first.</value>
+  </data>
+  <data name="Spn.OrderNotPosted" xml:space="preserve">
+    <value>This order is not paid yet. Delivery is confirmed after it is posted in the accounts.</value>
+  </data>
   <data name="Spn.OrderCannotCancel" xml:space="preserve">
     <value>An executed order cannot be cancelled.</value>
   </data>
@@ -3042,12 +3069,6 @@
   </data>
   <data name="Spn.DueTaken" xml:space="preserve">
     <value>A picked row is already on another order.</value>
-  </data>
-  <data name="Spn.LineHeld" xml:space="preserve">
-    <value>Some rows are held: their sponsor has not paid and the pool cannot cover them.</value>
-  </data>
-  <data name="Spn.FundInsufficient" xml:space="preserve">
-    <value>The fund balance does not cover the order total.</value>
   </data>
   <data name="Spn.LineNotFound" xml:space="preserve">
     <value>The order line was not found.</value>
@@ -3131,7 +3152,7 @@
     <value>The cost was paid from the Kitchen fund - it can't be changed or removed.</value>
   </data>
   <data name="Finance.KitchenCostLocked" xml:space="preserve">
-    <value>This expense pays a kitchen cost - its amount, kitchen, season and fund are changed from the production line only.</value>
+    <value>This expense pays a kitchen cost: its amount is changed in the kitchen.</value>
   </data>
   <data name="Line.NotReady" xml:space="preserve">
     <value>Only a line ready for production can start production.</value>
@@ -3205,9 +3226,6 @@
   <data name="Delete.HasDependents" xml:space="preserve">
     <value>Can't delete {0}: {1} depend on it. Delete first: {2}.</value>
   </data>
-  <data name="Line.FundInvalid" xml:space="preserve">
-    <value>The chosen fund doesn't exist or is inactive.</value>
-  </data>
   <data name="Line.WarehouseInvalid" xml:space="preserve">
     <value>The chosen warehouse doesn't exist or is inactive.</value>
   </data>
@@ -3218,22 +3236,19 @@
     <value>The production line is cancelled - it takes no other costs.</value>
   </data>
   <data name="Line.OtherCostPaymentRecording" xml:space="preserve">
-    <value>The cost's expense is still being recorded in the line's fund - try again in a moment.</value>
+    <value>The cost's expense is still being recorded in Finance - try again in a moment.</value>
   </data>
   <data name="Line.OtherCostPaymentPending" xml:space="preserve">
     <value>The cost's expense is waiting to be posted - it can only be removed.</value>
   </data>
   <data name="Line.OtherCostPaid" xml:space="preserve">
-    <value>The cost was paid from the line's fund - it can't be changed or removed.</value>
-  </data>
-  <data name="Line.OtherCostNoFund" xml:space="preserve">
-    <value>Choose the production line's fund before adding a cost.</value>
+    <value>The cost was paid - it can't be changed or removed.</value>
   </data>
   <data name="Line.SourcesRequired" xml:space="preserve">
-    <value>Choose the line's fund and warehouse before approving it.</value>
+    <value>Choose the line's warehouse before approving it.</value>
   </data>
   <data name="Line.SourcesLocked" xml:space="preserve">
-    <value>The fund and the warehouse are fixed once production starts.</value>
+    <value>The warehouse is fixed once production starts.</value>
   </data>
   <data name="WarehouseCategory.NameTaken" xml:space="preserve">
     <value>Another warehouse category already has this name.</value>
@@ -3340,68 +3355,14 @@
   <data name="Finance.SponsorshipDocumentLocked" xml:space="preserve">
     <value>This document records a sponsorship payment or order - its amount and fund come from the sponsorship and are not changed here.</value>
   </data>
-  <data name="Party.NotFound" xml:space="preserve">
-    <value>The party account was not found.</value>
-  </data>
-  <data name="Party.NotSponsor" xml:space="preserve">
-    <value>Only a sponsor account has pockets to manage.</value>
-  </data>
-  <data name="Party.AccountClosed" xml:space="preserve">
-    <value>The party account is closed.</value>
-  </data>
-  <data name="Party.AssociationCannotClose" xml:space="preserve">
-    <value>The association's account cannot be closed.</value>
-  </data>
-  <data name="Party.NotZero" xml:space="preserve">
-    <value>The party account can be closed only at a zero balance.</value>
-  </data>
-  <data name="Party.PocketInsufficient" xml:space="preserve">
-    <value>The pocket does not hold this much.</value>
-  </data>
-  <data name="Party.AssociationInsufficient" xml:space="preserve">
-    <value>The association's money in this fund is not enough to pay the rest.</value>
-  </data>
-  <data name="Party.MoveSamePocket" xml:space="preserve">
-    <value>Choose two different pockets.</value>
-  </data>
-  <data name="Party.SponsorIsVendor" xml:space="preserve">
-    <value>A vendor has no party account.</value>
-  </data>
-  <data name="Spn.ChargeReasonRequired" xml:space="preserve">
-    <value>A reason is required when the association pays the rest of the order.</value>
-  </data>
-  <data name="Spn.PocketsInsufficient" xml:space="preserve">
-    <value>The sponsors' money does not cover the order: {0} short ({1} available).</value>
-  </data>
-  <data name="Spn.ChargeChoiceInvalid" xml:space="preserve">
-    <value>The payment choice is not valid.</value>
-  </data>
-  <data name="Spn.ChargeAssociationNotPermitted" xml:space="preserve">
-    <value>You may not have the association pay the rest.</value>
-  </data>
   <data name="Spn.PostNotPermitted" xml:space="preserve">
     <value>Posting the money document at once needs the post-transactions permission.</value>
   </data>
   <data name="Finance.SponsorshipNeedsReview" xml:space="preserve">
     <value>The sponsorship document needs review in Finance before it is posted.</value>
   </data>
-  <data name="Finance.SponsorshipAccountFund" xml:space="preserve">
-    <value>The chosen account is not in the sponsorship's fund.</value>
-  </data>
-  <data name="Party.MoveOtherParty" xml:space="preserve">
-    <value>A move stays inside one sponsor's own pockets.</value>
-  </data>
-  <data name="Party.MoveFundMismatch" xml:space="preserve">
-    <value>The sponsorship's pocket is in another fund.</value>
-  </data>
   <data name="Party.Inactive" xml:space="preserve">
     <value>The party is inactive; no new movement is allowed.</value>
-  </data>
-  <data name="Party.FreeFundNotEmpty" xml:space="preserve">
-    <value>The free pocket's fund changes only while the free pocket is zero.</value>
-  </data>
-  <data name="Party.HasMovement" xml:space="preserve">
-    <value>The party has movement in its party account.</value>
   </data>
   <!-- NWF: one need = one item (04-api "Errors"); the NeedLine.* codes are gone. -->
   <data name="Need.Moved" xml:space="preserve">
@@ -3497,5 +3458,8 @@
   </data>
   <data name="Preference.InvalidId" xml:space="preserve">
     <value>A pinned item's id must be 1 to {0} characters.</value>
+  </data>
+  <data name="Permission.CannotLiftDenialYouLack" xml:space="preserve">
+    <value>You cannot lift the denial of a permission you do not hold, or end it earlier; ask an administrator.</value>
   </data>
 </root>

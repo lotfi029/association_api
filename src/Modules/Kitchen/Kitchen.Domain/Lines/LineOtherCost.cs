@@ -5,7 +5,7 @@ namespace Kitchen.Domain.Lines;
 
 /// <summary>
 /// KOC / PNK (owner, 2026-12-04): «تكلفة أخرى» of a production line - labour, gas, transport... a name, a unit amount and a quantity.
-/// It adds to the line's meal cost and is paid from the line's fund: <see cref="ExpenseId"/> is the id of the Draft expense Finance records for it (pre-assigned here, so a replayed event
+/// It adds to the line's meal cost and is paid from the fund that serves the kitchen: <see cref="ExpenseId"/> is the id of the Draft expense Finance records for it (pre-assigned here, so a replayed event
 /// finds it). Removing one is a soft remove (BR-007).
 /// </summary>
 internal sealed class LineOtherCost : Entity, IAuditable

@@ -5,6 +5,7 @@ using BuildingBlocks.Persistence;
 using Finance.Application.Features.Transactions;
 using Finance.Contracts;
 using Finance.Contracts.Loans;
+using Finance.Contracts.Transactions;
 using Finance.Domain.Categories;
 using Finance.Domain.Enums;
 using Finance.Domain.Errors;
@@ -79,7 +80,7 @@ internal sealed class RequestLoanPayoutValidator : AbstractValidator<RequestLoan
 {
     public RequestLoanPayoutValidator()
     {
-        RuleFor(c => c.AccountId).NotEmpty().WithMessage("اختر الخزينة أو الحساب.");
+        RuleFor(c => c.AccountId).NotEmpty().When(c => !c.AsDraft).WithMessage("اختر الخزينة أو الحساب.");
         RuleFor(c => c.PaymentMethod).Must(TransactionInput.MethodIsValid).WithMessage("طريقة الدفع يجب أن تكون Cash أو BankTransfer أو Cheque أو Card أو MobileWallet.");
         RuleFor(c => c.Reference).MaximumLength(100);
     }
@@ -88,10 +89,11 @@ internal sealed class RequestLoanPayoutValidator : AbstractValidator<RequestLoan
 /// <summary>Shared registration checks: the loan fund, the active product and project, the execution date.</summary>
 internal static class LoanRules
 {
-    /// <summary>D-R2-8: the one active loan fund (409 <c>Loan.FundMissing</c> if none).</summary>
-    public static async Task<Result<Guid>> LoanFundAsync(FinanceDbContext db, CancellationToken ct)
+    /// <summary>D-R2-8: the one active loan fund (409 <c>Loan.FundMissing</c> if none). <paramref name="stoppedToo"/>: a report reads a
+    /// stopped one as well.</summary>
+    public static async Task<Result<Guid>> LoanFundAsync(FinanceDbContext db, CancellationToken ct, bool stoppedToo = false)
     {
-        Guid? fund = await db.Funds.Where(f => f.Kind == FundKind.Loan && f.IsActive).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(ct);
+        Guid? fund = await db.Funds.Where(f => f.Kind == FundKind.Loan && (f.IsActive || stoppedToo)).Select(f => (Guid?)f.Id).FirstOrDefaultAsync(ct);
         return fund is Guid id ? Result.Success(id) : Result.Failure<Guid>(LoanErrors.FundMissing);
     }
 
@@ -174,6 +176,8 @@ internal sealed record LoanRegistration(Guid FundId, LoanProduct Product, Guid B
             return Result.Failure<LoanRegistration>(scope.Error);
         }
 
+        // Before the read: a second first loan waits here, then finds the product locked and the terms no edit can change.
+        await LoanProductLock.LockAsync(db, command.ProductId, ct);
         LoanProduct? product = await db.LoanProducts.FirstOrDefaultAsync(p => p.Id == command.ProductId, ct);
         if (product is null)
         {
@@ -466,7 +470,7 @@ internal sealed class ApproveConcurrentLoanHandler(FinanceDbContext db, IFundCon
 
 /// <summary>
 /// Finance.Loans.Manage. D-R2-5: Draft, AwaitingApproval or PayoutPending → Cancelled. An opening loan (R2-FIX-1): Active
-/// or AwaitingApproval → Cancelled while no document touches it (409 <c>Loan.OpeningLocked</c> otherwise). A PayoutPending loan's pending
+/// or AwaitingApproval → Cancelled while no document touches it (409 <c>Loan.OpeningLocked</c> otherwise). A PayoutPending loan's waiting
 /// payout document is cancelled in the same transaction. Lock order: the payout document first, then the loan (the order
 /// of <c>TransactionApproval</c>), so a cancel and an approval of the same payout can never wait on each other in reverse.
 /// </summary>
@@ -523,7 +527,7 @@ internal sealed class CancelLoanHandler(FinanceDbContext db, IFundContext fundCo
         if (loan.PayoutTransactionId is Guid docId)
         {
             FinancialTransaction doc = await db.FinancialTransactions.FirstAsync(t => t.Id == docId, ct);
-            if (doc.Status != TransactionStatus.PendingApproval)
+            if (doc.Status is not (TransactionStatus.Draft or TransactionStatus.PendingApproval))
             {
                 return Result.Failure(LoanErrors.InvalidTransition);
             }
@@ -549,9 +553,10 @@ internal sealed class CancelLoanHandler(FinanceDbContext db, IFundContext fundCo
 
 /// <summary>
 /// Finance.Loans.Manage. §3.1 Payout: the loan must be Draft (AwaitingApproval → 409 <c>Loan.NeedsManagerApproval</c>,
-/// anything else 409 <c>Loan.NotPayable</c>); the account must be an active loan-fund account in scope (409
-/// <c>Loan.AccountNotInLoanFund</c>). An Expense of the full amount (D-R2-1) is created PendingApproval - category «صرف
-/// قرض حسن», payee = the borrower's name and national ID - after every v1 money rule and the submit balance reservation.
+/// anything else 409 <c>Loan.NotPayable</c>); any active account pays it, from the loan fund. An Expense of the full amount (D-R2-1) is created - category «صرف
+/// قرض حسن», payee = the borrower's name and national ID - after every v1 money rule and the submit balance reservation, and
+/// posted at once. association_docs#154: with <c>AsDraft</c> it stays a Draft, without the reservation (its posting checks the
+/// balance), and the loan waits in PayoutPending; its account may wait too, until the payout is posted.
 /// </summary>
 internal sealed class RequestLoanPayoutHandler(
     FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
@@ -574,7 +579,8 @@ internal sealed class RequestLoanPayoutHandler(
 
         Result<LoanDocumentResult> created = await LoanDocuments.CreateAsync(
             db, fundContext, currentUser, timeProvider, new TransactionRefs(suppliers, beneficiaries), loan,
-            TransactionType.Expense, command.Date, loan.Amount, command.AccountId, command.PaymentMethod, command.Reference, notes: null, ct);
+            TransactionType.Expense, command.Date, loan.Amount, command.AccountId, command.PaymentMethod, command.Reference, notes: null, ct,
+            asDraft: command.AsDraft);
         if (created.IsFailure)
         {
             return created;
@@ -586,41 +592,96 @@ internal sealed class RequestLoanPayoutHandler(
             return requestPayoutResult.Error;
         }
 
+        await db.SaveChangesAsync(ct);
+        if (command.AsDraft)
+        {
+            return created;
+        }
+
         // Approvals removed (2026-12-10): the payout posts at once - the loan is PayoutPending with this document, so
         // TransactionApproval's loan check passes and the loan becomes Active in the same transaction.
-        await db.SaveChangesAsync(ct);
-        Result posted = await LoanDocuments.PostAsync(db, fundContext, currentUser, timeProvider, created.Value!.TransactionId, beneficiaries, ct);
+        Result posted = await LoanDocuments.PostAsync(db, fundContext, currentUser, timeProvider, created.Value!.TransactionId, beneficiaries, ct, command.Consent);
         return posted.IsFailure ? Result.Failure<LoanDocumentResult>(posted.Error) : created;
     }
 }
 
+/// <summary>
+/// Finance.Loans.Manage. association_docs#154: posts the Draft payout a PayoutPending loan waits for, through the one «ترحيل» path
+/// (<see cref="TransactionSubmit"/>): every rule and the balance again, then the loan is Active. <c>AccountId</c> is set on it first; a
+/// payout that has none and gets none → 409 <c>Finance.AccountRequired</c>. A loan with nothing waiting →
+/// 409 <c>Loan.NotPayable</c>. Lock order: the document first, then the loan (as in <see cref="CancelLoanHandler"/>); the
+/// posting takes the party keys and the accounts. A refusal rolls back, so the loan and the Draft stay as they were.
+/// </summary>
+internal sealed class PostLoanPayoutHandler(
+    FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider,
+    ISupplierDirectory suppliers, IFamilyDirectory beneficiaries)
+    : ICommandHandler<PostLoanPayoutCommand, LoanDocumentResult>
+{
+    public async Task<Result<LoanDocumentResult>> HandleAsync(PostLoanPayoutCommand command, CancellationToken ct = default)
+    {
+        Guid? payoutId = await db.Loans.ApplyFundScope(fundContext).Where(l => l.Id == command.Id).Select(l => l.PayoutTransactionId).FirstOrDefaultAsync(ct);
+        if (payoutId is Guid documentId)
+        {
+            await TransactionLock.LockAsync(db, documentId, ct);
+        }
+
+        LoanState? state = await LoanLedger.LockAsync(db, fundContext, command.Id, ct);
+        if (state is null)
+        {
+            return Result.Failure<LoanDocumentResult>(LoanErrors.NotFound);
+        }
+
+        // Read again under the locks: posted, discarded or cancelled meanwhile, or another document waits now.
+        if (state.Loan.Status != LoanStatus.PayoutPending || payoutId is null || state.Loan.PayoutTransactionId != payoutId)
+        {
+            return Result.Failure<LoanDocumentResult>(LoanErrors.NotPayable);
+        }
+
+        FinancialTransaction doc = await db.FinancialTransactions.ApplyFundScope(fundContext).FirstAsync(t => t.Id == payoutId, ct);
+        if (command.AccountId is Guid accountId)
+        {
+            Result account = await TransactionRules.ResolveAccountAsync(db, fundContext, accountId, ct);
+            Result assigned = account.IsFailure ? account : doc.AssignAccount(accountId);
+            if (assigned.IsFailure)
+            {
+                return Result.Failure<LoanDocumentResult>(assigned.Error);
+            }
+        }
+
+        Result posted = await TransactionSubmit.SubmitAndPostAsync(
+            db, fundContext, timeProvider, suppliers, beneficiaries, doc, Guid.Parse(currentUser.UserId!), new FundConsentBudget(command.Consent), ct);
+        if (posted.IsFailure)
+        {
+            return Result.Failure<LoanDocumentResult>(posted.Error);
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Result.Success(new LoanDocumentResult(doc.Id, doc.Number));
+    }
+}
+
 /// <summary>The loan's money documents - a payout Expense or a collection Income - created (then posted by the caller) after every v1
-/// money rule (TransactionRules with the system category allowed), the account in the loan's fund, and (an Expense) the
-/// submit balance reservation. The creator is the recorder.</summary>
+/// money rule (TransactionRules with the system category allowed), from the loan's fund on any active account, and (an Expense) the
+/// submit balance reservation. The creator is the recorder. A Draft payout (association_docs#154) is neither submitted nor
+/// checked against the balance here: its posting does both.</summary>
 internal static class LoanDocuments
 {
     public static async Task<Result<LoanDocumentResult>> CreateAsync(
         FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider, TransactionRefs refs, Loan loan,
-        TransactionType type, DateOnly? date, decimal amount, Guid accountId, string? paymentMethod, string? reference, string? notes,
-        CancellationToken ct, bool needsReview = false)
+        TransactionType type, DateOnly? date, decimal amount, Guid? accountId, string? paymentMethod, string? reference, string? notes,
+        CancellationToken ct, bool needsReview = false, bool asDraft = false)
     {
-        Result<ResolvedAccount> account = await TransactionRules.ResolveAccountAsync(db, fundContext, accountId, ct);
-        if (account.IsFailure)
+        if (accountId is null && !asDraft)
         {
-            return Result.Failure<LoanDocumentResult>(account.Error);
-        }
-
-        if (account.Value!.FundId != loan.FundId)
-        {
-            return Result.Failure<LoanDocumentResult>(LoanErrors.AccountNotInLoanFund);
+            return Result.Failure<LoanDocumentResult>(TransactionErrors.AccountRequired);
         }
 
         string code = type == TransactionType.Expense ? TransactionCategory.SystemCodes.LoanPayout : TransactionCategory.SystemCodes.LoanRepayment;
         Guid categoryId = await db.TransactionCategories.Where(c => c.Code == code).Select(c => c.Id).FirstAsync(ct);
         DateOnly day = date ?? OrganizationCalendar.Today(timeProvider);
         PaymentMethod? method = TransactionInput.Method(paymentMethod);
-        Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
-            db, fundContext, timeProvider, refs, type, day, accountId, categoryId, method, null, null, null,
+        Result<DocumentPlace> checkd = await TransactionRules.CheckDraftAsync(
+            db, fundContext, timeProvider, refs, type, day, accountId, loan.FundId, categoryId, method, null, null, null,
             allowReservedCategory: true, ct);
         if (checkd.IsFailure)
         {
@@ -633,10 +694,10 @@ internal static class LoanDocuments
             return Result.Failure<LoanDocumentResult>(scope.Error);
         }
 
-        if (type == TransactionType.Expense)
+        if (type == TransactionType.Expense && !asDraft && accountId is Guid payingId)
         {
-            decimal balance = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext).Where(a => a.Id == accountId).Select(a => a.Balance).FirstAsync(ct);
-            decimal reserved = await TransactionRules.PendingOutflowAsync(db, accountId, Guid.Empty, ct);
+            decimal balance = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext).Where(a => a.Id == payingId).Select(a => a.Balance).FirstAsync(ct);
+            decimal reserved = await TransactionRules.PendingOutflowAsync(db, payingId, Guid.Empty, ct);
             if (amount > balance - reserved)
             {
                 return Result.Failure<LoanDocumentResult>(FinanceErrors.InsufficientBalance);
@@ -653,7 +714,7 @@ internal static class LoanDocuments
             string number = await DocumentNumbering.NextAsync(db, "exp", "EXP", ct);
             Result<FinancialTransaction> created = FinancialTransaction.NewExpense(
                 number, day, amount, accountId, loan.FundId, checkd.Value!.FundKind, categoryId, method, null, null, partyText,
-                reference ?? loan.Number, notes, recorder, loanId: loan.Id);
+                reference ?? loan.Number, notes, recorder, TransactionSource.Loans, loanId: loan.Id);
             if (created.IsFailure)
             {
                 return created.Error;
@@ -666,7 +727,7 @@ internal static class LoanDocuments
             string number = await DocumentNumbering.NextAsync(db, "inc", "INC", ct);
             Result<FinancialTransaction> created = FinancialTransaction.NewIncome(
                 number, day, amount, accountId, loan.FundId, checkd.Value!.FundKind, categoryId, method, null, partyText,
-                reference ?? loan.Number, notes, recorder, loanId: loan.Id);
+                reference ?? loan.Number, notes, recorder, TransactionSource.Loans, loanId: loan.Id);
             if (created.IsFailure)
             {
                 return created.Error;
@@ -685,21 +746,43 @@ internal static class LoanDocuments
 
         }
 
-        Result submitResult = doc.Submit(recorder, now);
-        if (submitResult.IsFailure)
+        if (!asDraft)
         {
-            return submitResult.Error;
+            Result submitResult = doc.Submit(recorder, now);
+            if (submitResult.IsFailure)
+            {
+                return submitResult.Error;
+            }
         }
 
         db.FinancialTransactions.Add(doc);
         return Result.Success(new LoanDocumentResult(doc.Id, doc.Number));
     }
 
+    /// <summary>association_docs#154: an edit of a loan's Draft document keeps what the loan set. Another amount or party → 409
+    /// <c>Loan.InvalidTransition</c>, another category → 409 <c>Finance.CategoryMismatch</c>. Any other document passes; the
+    /// fund is <c>KeepsFundBecause</c>'s rule.</summary>
+    public static Result CheckEdit(FinancialTransaction doc, UpdateTransactionCommand command)
+    {
+        if (doc.LoanId is null)
+        {
+            return Result.Success();
+        }
+
+        if (command.Amount != doc.Amount || command.PayeeSupplierId != doc.PayeeSupplierId || command.PayeeFamilyId != doc.PayeeFamilyId
+            || command.PayeeText?.Trim() != doc.PayeeText?.Trim())
+        {
+            return Result.Failure(LoanErrors.InvalidTransition);
+        }
+
+        return command.CategoryId == doc.CategoryId ? Result.Success() : Result.Failure(TransactionErrors.CategoryMismatch);
+    }
+
     /// <summary>Posts a loan document the caller just created and saved (approvals removed, 2026-12-10): the one posting path,
     /// <c>TransactionApproval</c>, with the owned document (no second document lock), then save.</summary>
     public static async Task<Result> PostAsync(
         FinanceDbContext db, IFundContext fundContext, ICurrentUser currentUser, TimeProvider timeProvider, Guid transactionId,
-        IFamilyDirectory families, CancellationToken ct)
+        IFamilyDirectory families, CancellationToken ct, FundConsent? consent = null)
     {
         FinancialTransaction doc = db.FinancialTransactions.Local.First(t => t.Id == transactionId);
         Result inScope = await FundScopeGuard.EnsureFundInScopeAsync(db, fundContext, doc.FundId, ct);
@@ -709,7 +792,8 @@ internal static class LoanDocuments
         }
 
         Result<FinancialTransaction> posted = await TransactionApproval.ApproveAsync(
-            db, fundContext, doc.Id, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, ct, ownedDocument: doc, families: families);
+            db, fundContext, doc.Id, Guid.Parse(currentUser.UserId!), timeProvider.GetUtcNow().UtcDateTime, ct, ownedDocument: doc, families: families,
+            consent: new FundConsentBudget(consent));
         if (posted.IsFailure)
         {
             return posted;

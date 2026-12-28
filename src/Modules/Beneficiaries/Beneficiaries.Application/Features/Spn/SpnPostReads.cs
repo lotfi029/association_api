@@ -11,25 +11,24 @@ using SharedKernel;
 
 namespace Beneficiaries.Application.Features.Spn;
 
-/// <summary>PTY phase 3 - the reads behind the execute and confirm windows. No lock (a read has no transaction, so
-/// <see cref="SpnCharges"/> takes none); execute re-plans under its locks, so these figures are a preview only.</summary>
+/// <summary>The accounts the execute and confirm windows offer, for a caller who may post.</summary>
 internal static class SpnPostAccounts
 {
     public static async Task<IReadOnlyList<SpnPostAccount>> ForAsync(
-        ISponsorshipPosting posting, ICurrentUser currentUser, Guid fundId, CancellationToken ct)
+        ISponsorshipPosting posting, ICurrentUser currentUser, CancellationToken ct)
     {
         if (!currentUser.HasPermission(FinancePermissions.Transactions.Submit))
         {
             return [];
         }
 
-        IReadOnlyList<SponsorshipPostAccount> accounts = await posting.GetAccountsAsync(fundId, ct);
+        IReadOnlyList<SponsorshipPostAccount> accounts = await posting.GetAccountsAsync(ct);
         return [.. accounts.Select(a => new SpnPostAccount(a.Id, a.Number, a.NameAr, a.Balance, a.Available))];
     }
 }
 
 internal sealed class GetSpnOrderExecuteCheckHandler(
-    BeneficiariesDbContext db, ICurrentUser currentUser, IPartyBalanceReader partyBalances, ISponsorshipPosting posting)
+    BeneficiariesDbContext db, ICurrentUser currentUser, ISponsorshipPosting posting)
     : IQueryHandler<GetSpnOrderExecuteCheckQuery, SpnExecuteCheck>
 {
     public async Task<Result<SpnExecuteCheck>> HandleAsync(GetSpnOrderExecuteCheckQuery query, CancellationToken ct)
@@ -40,17 +39,11 @@ internal sealed class GetSpnOrderExecuteCheckHandler(
             return SponsorErrors.OrderNotFound;
         }
 
-        bool canCharge = currentUser.HasPermission(BeneficiariesPermissions.SponsorOrders.ChargeAssociation);
-        bool canPost = currentUser.HasPermission(FinancePermissions.Transactions.Submit);
-        if (order.Kind != OrderKind.Cash)
-        {
-            return new SpnExecuteCheck(order.Total, 0, 0, 0, canCharge, false, []);
-        }
-
-        List<OrderLine> live = await db.OrderLines.AsNoTracking().Where(l => l.OrderId == order.Id && l.IsLiveLine).ToListAsync(ct);
-        SpnChargePlan plan = await SpnCharges.PlanAsync(db, partyBalances, order, live, ct, withAssociation: true);
-        IReadOnlyList<SpnPostAccount> accounts = await SpnPostAccounts.ForAsync(posting, currentUser, order.FundId, ct);
-        return new SpnExecuteCheck(order.Total, plan.Available, plan.Shortfall, plan.AssociationAvailable, canCharge, canPost, accounts);
+        // Goods: Inventory's issue, no money document.
+        return order.Kind == OrderKind.Cash
+            ? new SpnExecuteCheck(
+                order.Total, currentUser.HasPermission(FinancePermissions.Transactions.Submit), await SpnPostAccounts.ForAsync(posting, currentUser, ct))
+            : new SpnExecuteCheck(order.Total, false, []);
     }
 }
 
@@ -60,14 +53,12 @@ internal sealed class GetSpnPaymentPostOptionsHandler(
 {
     public async Task<Result<SpnPostOptions>> HandleAsync(GetSpnPaymentPostOptionsQuery query, CancellationToken ct)
     {
-        Guid? fundId = await db.SponsorPayments.AsNoTracking().Where(p => p.Id == query.Id)
-            .Select(p => (Guid?)p.FundId).FirstOrDefaultAsync(ct);
-        if (fundId is null)
+        if (!await db.SponsorPayments.AsNoTracking().AnyAsync(p => p.Id == query.Id, ct))
         {
             return SponsorErrors.PaymentNotFound;
         }
 
-        IReadOnlyList<SpnPostAccount> accounts = await SpnPostAccounts.ForAsync(posting, currentUser, fundId.Value, ct);
+        IReadOnlyList<SpnPostAccount> accounts = await SpnPostAccounts.ForAsync(posting, currentUser, ct);
         return new SpnPostOptions(currentUser.HasPermission(FinancePermissions.Transactions.Submit), accounts);
     }
 }

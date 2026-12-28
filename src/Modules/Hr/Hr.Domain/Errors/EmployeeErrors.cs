@@ -67,7 +67,8 @@ internal static class EmployeeErrors
 
     /// <summary>RV1 (HR-H2, N8): the G6 rule extended to credentials and roles - without
     /// <c>Identity.Roles.AssignPermissions</c>, an actor can't reset the password of, grant access
-    /// to, or change the roles of an employee holding any permission the actor lacks.</summary>
+    /// to, revoke the access of, unlock, or change the status, roles or permission overrides of an
+    /// employee holding any permission the actor lacks.</summary>
     public static readonly Error CannotManageMorePrivileged = Error.Forbidden(
         "Employee.CannotManageMorePrivileged",
         "This employee holds permissions you do not hold; ask an administrator.");

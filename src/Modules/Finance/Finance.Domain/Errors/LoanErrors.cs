@@ -54,7 +54,6 @@ internal static class LoanErrors
 
     public static readonly Error NotPayable = Error.Conflict("Loan.NotPayable", "The loan is not in a status that allows a payout.");
 
-    public static readonly Error AccountNotInLoanFund = Error.Conflict("Loan.AccountNotInLoanFund", "The account is not an account of the loan fund.");
 
     public static readonly Error InvalidTransition = Error.Conflict("Loan.InvalidTransition", "The loan is not in a status that allows this action.");
 
@@ -92,6 +91,9 @@ internal static class LoanErrors
     /// <summary>§3.3: the remaining balance changed between the write-off request and its approval.</summary>
     public static readonly Error WriteOffStale = Error.Conflict(
         "Loan.WriteOffStale", "The remaining balance changed since the write-off was requested; request it again.");
+
+    /// <summary>association_docs#140: no such write-off on this loan.</summary>
+    public static readonly Error WriteOffNotFound = Error.NotFound("Loan.WriteOffNotFound", "The write-off was not found.");
 
     public static readonly Error NotCollection = Error.Conflict("Loan.NotCollection", "The document is not a loan collection.");
 

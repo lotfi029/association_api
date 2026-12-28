@@ -5,6 +5,7 @@
 import { execFileSync } from 'node:child_process';
 import { join } from 'node:path';
 import * as ams from '../../lib/ams-client.mjs';
+import { PG_PORT } from '../../lib/psql.mjs';
 import { api, dayOffset, eq, log, ok, REPO, sql1, suite, tempPassword, today } from './lib.mjs';
 import { approve, createAccount, expectError, financeFixture, FUND, income, submit } from './finlib.mjs';
 import { freshNationalId, newDepartment, newEmployee, refreshTokens } from './rvlib.mjs';
@@ -263,8 +264,8 @@ export default async function rv6(f) {
     const health = await fetch(`${ams.API_URL}/health`);
     eq(health.status, 200, '/health anonymous');
     let port = '';
-    // The container that publishes 5544 (found by port, not by name).
-    try { port = execFileSync('docker', ['ps', '--filter', 'publish=5544', '--format', '{{.Ports}}'], { encoding: 'utf8' }).trim(); } catch { port = ''; }
+    // The container that publishes the database's port (found by port, not by name).
+    try { port = execFileSync('docker', ['ps', '--filter', `publish=${PG_PORT}`, '--format', '{{.Ports}}'], { encoding: 'utf8' }).trim(); } catch { port = ''; }
     if (port) {
       log(`  published: ${port}`);
       ok(port.split(/,\s*/).every((l) => l.startsWith('127.0.0.1:')), 'bound to 127.0.0.1 only');

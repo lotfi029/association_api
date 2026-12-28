@@ -13,10 +13,10 @@
 // BEFORE that user's first login in a run (financeFixture), and a proof that changes permissions or fund access logs in
 // again - a permission change only reaches the JWT on the next login.
 
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, DB, fail, log, MODE, REPO, request, sql1, today, userToken, waitFor, PG_CONTAINER } from './lib.mjs';
+import { psqlText } from '../../lib/psql.mjs';
+import { api, DB, fail, log, REPO, request, sql1, today, userToken, waitFor } from './lib.mjs';
 
 /** Calls the API and fails unless it answers `status` with the error code `code` (ProblemDetails `title`). Returns the body. */
 export async function expectError(method, path, token, body, status, code) {
@@ -29,7 +29,7 @@ export async function expectError(method, path, token, body, status, code) {
   return r.data;
 }
 
-/** fin_balance_check.sql: every account's Balance = Σ its ledger rows, every ledger row's fund = its account's fund. */
+/** fin_balance_check.sql: every account's Balance = Σ its ledger rows (a ledger row's fund = its document's: pfd1). */
 export function balanceProblems() {
   return sqlScript(readFileSync(join(REPO, 'scripts', 'kproof', 'sql', 'fin_balance_check.sql'), 'utf8'));
 }
@@ -60,21 +60,61 @@ ${problems}`);
 /** The id of a category by its immutable code (SPONSOR, DONATIONS, GENERAL-EXP, KITCHEN-PURCH, …). */
 export const categoryId = (code) => sql1(`select "Id" from fin."TransactionCategories" where "Code" = '${code}'`);
 
+/** The fund an account was opened for. An account serves every fund (association_docs#157), so a document names its own: the
+ * runners give it the one its account was made for. */
+export const fundOf = (accountId) => (accountId ? sql1(`select "FundId" from fin."FinancialAccounts" where "Id" = '${accountId}'`) || null : null);
+
+/** «تحويل بين الصناديق»: a Draft that moves money from one fund to another on one account; returns its id. */
+export const fundTransfer = async (token, { fundId, toFundId, accountId, amount, date = today(), reference = null, notes = 'KPROOF', expected = [201] }) =>
+  (await api('POST', '/api/finance/fund-transfers', token, { date, amount, fundId, toFundId, accountId, reference, notes }, expected))?.id;
+
+/** Makes a fund the one that serves a module, taking it from the fund that does now; `module` null = it serves none. Returns how to give it back. */
+export async function serveModule(token, fundId, module) {
+  if (!module) { // the fund gives up what it serves for a while
+    const serves = Object.keys(MODULE).find((m) => MODULE[m] === Number(sql1(`select "ServesModule" from fin."Funds" where "Id" = '${fundId}'`)));
+    if (!serves) return async () => {};
+    await api('PUT', `/api/finance/funds/${fundId}/module`, token, { module: null }, [204]);
+    return () => api('PUT', `/api/finance/funds/${fundId}/module`, token, { module: serves }, [204]);
+  }
+  const now = sql1(`select "Id" from fin."Funds" where "ServesModule" = ${MODULE[module]} and "IsActive"`);
+  const serve = (id, to) => api('PUT', `/api/finance/funds/${id}/module`, token, { module: to }, [204]);
+  if (now) await serve(now, null);
+  await serve(fundId, module);
+  return async () => {
+    await serve(fundId, null);
+    if (now) await serve(now, module);
+  };
+}
+
+const MODULE = { Inventory: 1, Kitchen: 2, Needs: 3, Sponsorships: 4, Loans: 5 };
+
+/** The fund a module's documents land on: the one that serves it, else the general fund. */
+export const moduleFund = (module) => sql1(`select "Id" from fin."Funds" where "ServesModule" = ${MODULE[module]} and "IsActive"`) || FUND.general();
+
+/** Money for the fund that serves a module, in a box of its own; returns the fund. */
+export async function feedModule(token, module, amount = 1000) {
+  const fundId = moduleFund(module);
+  const accountId = await createAccount(token, { nameAr: `KPROOF-مال ${module} ${Date.now().toString(36)}`, fundId: null });
+  await submit(token, await income(token, { accountId, fundId, amount }));
+  return fundId;
+}
+export const feedNeeds = (token, amount) => feedModule(token, 'Needs', amount);
+
 /** Draft income / expense through the API; returns the id. FRD-A6: the counterparty and statement fields are optional; their
  * defaults keep the body every other runner sends (no supplier / family, «KPROOF» text and notes). */
-export async function income(token, { accountId, amount, date = today(), category = 'DONATIONS', method = null, kitchenId = null, seasonId = null, expected = [201],
+export async function income(token, { accountId, fundId = fundOf(accountId), amount, date = today(), category = 'DONATIONS', method = null, kitchenId = null, seasonId = null, expected = [201],
   sourceSupplierId = null, sourceText = 'KPROOF', notes = 'KPROOF' }) {
   const r = await api('POST', '/api/finance/incomes', token, {
-    date, amount, accountId, categoryId: categoryId(category), paymentMethod: method, sourceSupplierId, sourceText,
+    date, amount, accountId, fundId, categoryId: categoryId(category), paymentMethod: method, sourceSupplierId, sourceText,
     reference: null, notes, kitchenId, seasonId,
   }, expected);
   return r?.id;
 }
 
-export async function expense(token, { accountId, amount, date = today(), category = 'GENERAL-EXP', method = null, kitchenId = null, seasonId = null, expected = [201],
+export async function expense(token, { accountId, fundId = fundOf(accountId), amount, date = today(), category = 'GENERAL-EXP', method = null, kitchenId = null, seasonId = null, expected = [201],
   payeeSupplierId = null, payeeFamilyId = null, payeeText = 'KPROOF', notes = 'KPROOF' }) {
   const r = await api('POST', '/api/finance/expenses', token, {
-    date, amount, accountId, categoryId: categoryId(category), paymentMethod: method, payeeSupplierId, payeeFamilyId,
+    date, amount, accountId, fundId, categoryId: categoryId(category), paymentMethod: method, payeeSupplierId, payeeFamilyId,
     payeeText, reference: null, notes, kitchenId, seasonId, productionOrderId: null,
   }, expected);
   return r?.id;
@@ -118,11 +158,7 @@ const def = (userName) => USERS.users.find((u) => u.userName === userName) ?? fa
 
 /** Runs a multi-statement SQL script (psql -f -, quiet, unaligned). Used for proofs that must roll back what they try. */
 export function sqlScript(text) {
-  const args = ['-U', 'postgres', '-d', DB, '-At', '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'];
-  const out = MODE === 'LOCAL'
-    ? execFileSync('docker', ['exec', '-i', PG_CONTAINER, 'psql', ...args], { encoding: 'utf8', input: text })
-    : execFileSync('psql', ['-h', 'localhost', '-p', '5544', ...args], { encoding: 'utf8', input: text, env: process.env });
-  return out.trim();
+  return psqlText(['-U', 'postgres', '-d', DB, '-At', '-q', '-v', 'ON_ERROR_STOP=1', '-f', '-'], text).trim();
 }
 
 /** The one department / job title / contract type a new kproof employee needs (users.json departmentCode, else any active). */
@@ -228,7 +264,11 @@ export async function scopeKitchenAccountant(admin, user) {
   }
 }
 
-/** PTY phase 2: a confirmed SPN payment becomes a Draft income in Finance; only posted money is in the sponsor's pocket.
+/** The pocket of a program: its own fund inside the one that serves the sponsorships (association_docs#221). */
+export const pocketOf = (sponsorshipId) => waitFor(() => sql1(`select f."Id" from spn."Sponsorships" s join fin."Funds" f on f."Id" = s."FundId"
+  where s."Id" = '${sponsorshipId}'`), 'the program\'s pocket');
+
+/** A confirmed SPN payment becomes a Draft income in Finance; only posted money is in the program's pocket.
  * Waits for the draft, puts it on `accountId` and posts it. Returns the document id. */
 export async function postSpnPayment(token, paymentId, accountId) {
   const doc = await waitFor(() => sql1(`select "Id" from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${paymentId}'`),

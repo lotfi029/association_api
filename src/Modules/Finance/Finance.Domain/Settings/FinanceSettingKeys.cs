@@ -12,7 +12,7 @@ internal static class FinanceSettingKeys
     public const string AssetsMinValue = "Finance.Assets.MinValue";
 
     /// <summary>Keys kept in the table but no longer used - hidden from the settings list and refused on update.</summary>
-    public static readonly string[] Unused = [RequireDifferentApprover, AssetsMinValue];
+    public static readonly string[] Unused = [RequireDifferentApprover, AssetsMinValue, EntriesOpeningBalancesUntil];
 
     /// <summary>The cash-count denominations, comma-separated, invariant culture.</summary>
     public const string CashDenominations = "Finance.CashDenominations";
@@ -30,8 +30,8 @@ internal static class FinanceSettingKeys
     /// read, so a change applies to every loan at once - as in the sheet.</summary>
     public const string LoansLateGraceDays = "Finance.Loans.LateGraceDays";
 
-    /// <summary>Rev. 2 (D-R2-18): the last date an E4 opening-balance entry may carry. <see cref="NoDate"/> (the
-    /// default) refuses every E4 (409 <c>Entry.OpeningClosed</c>).</summary>
+    /// <summary>The last date an opening-balance entry could carry. Retired with the simple entries: never read or seeded; an
+    /// existing row stays (BR-007).</summary>
     public const string EntriesOpeningBalancesUntil = "Finance.Entries.OpeningBalancesUntil";
 
     /// <summary>The account every money need starts with: an account id or <see cref="NoDate"/> (not set).</summary>

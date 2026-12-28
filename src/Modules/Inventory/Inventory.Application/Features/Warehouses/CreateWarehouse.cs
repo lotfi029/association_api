@@ -1,6 +1,5 @@
 using BuildingBlocks;
 using BuildingBlocks.Messaging;
-using Finance.Contracts.Funds;
 using FluentValidation;
 using Inventory.Contracts.Warehouses;
 using Inventory.Domain.Enums;
@@ -28,7 +27,7 @@ internal sealed class CreateWarehouseValidator : AbstractValidator<CreateWarehou
 /// <summary>Inventory.Warehouses.Create. Org-wide administration - not warehouse-scoped, matching
 /// Hr's own CreateEmployeeHandler precedent (an org-wide create is never restricted by the
 /// caller's own scope).</summary>
-internal sealed class CreateWarehouseHandler(InventoryDbContext db, IFundDirectory funds) : ICommandHandler<CreateWarehouseCommand, Guid>
+internal sealed class CreateWarehouseHandler(InventoryDbContext db) : ICommandHandler<CreateWarehouseCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateWarehouseCommand command, CancellationToken ct = default)
     {
@@ -39,16 +38,10 @@ internal sealed class CreateWarehouseHandler(InventoryDbContext db, IFundDirecto
             return Result.Failure<Guid>(Error.Unexpected($"'{command.WarehouseType}' is not a valid WarehouseType despite validation."));
         }
 
-        Result category = await WarehouseFunds.CheckCategoryAsync(db, command.CategoryId, null, ct);
+        Result category = await WarehouseCategoryCheck.RunAsync(db, command.CategoryId, null, ct);
         if (category.IsFailure)
         {
             return category.Error;
-        }
-
-        Result<Guid?> fund = await WarehouseFunds.ResolveAsync(funds, command.FundId, null, ct);
-        if (fund.IsFailure)
-        {
-            return fund.Error;
         }
 
         Result<Warehouse> warehouseResult = Warehouse.Create(await LookupCodes.WarehouseAsync(db, ct), command.NameAr, warehouseType, command.Address, command.Notes);
@@ -59,7 +52,6 @@ internal sealed class CreateWarehouseHandler(InventoryDbContext db, IFundDirecto
 
         Warehouse warehouse = warehouseResult.Value!;
         warehouse.SetCategory(command.CategoryId);
-        warehouse.SetFund(fund.Value);
 
         db.Warehouses.Add(warehouse);
         await db.SaveChangesAsync(ct);

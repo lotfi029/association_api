@@ -3,10 +3,10 @@
 //   INT.1  a confirmed sponsor payment becomes ONE Draft income in Finance (category SPONSOR, the sponsorship's fund, no
 //          account); its amount can't be changed in Finance (409 Finance.SponsorshipDocumentLocked)
 //   INT.2  an executed cash disbursement order becomes ONE Draft expense (category SPONSOR-OUT) paid to the family
-//   INT.3  a production line moved to another fund moves its other costs' Draft expenses with it
+//   INT.3  a line's other cost is a Draft expense on the kitchen's fund, whatever fund an older page sends with the line
 import { suite } from '../proofs/lib.mjs';
 import { familyBody, familyHead } from '../proofs/lib.mjs';
-import { createAccount, expectError, FUND } from '../proofs/finlib.mjs';
+import { createAccount, expectError, FUND, moduleFund, pocketOf } from '../proofs/finlib.mjs';
 import { addDays, api, eq, ok, sql1 } from './kv2lib.mjs';
 import { pnkWorld } from './pnk.mjs';
 
@@ -40,7 +40,7 @@ export default async function int(admin) {
   const familyId = (await api('POST', '/api/families', admin, familyBody({ fullNameAr: famName, head: familyHead(famName), socialStatusId: social, caseTypeIds: [caseType] }), [201])).id;
   const sp = (await api('POST', '/api/spn/sponsorships', admin, {
     type: 'Direct',
-    sponsorship: { nameAr: `KPROOF-كفالة ${tag}`, fundId: general, createFund: false, targetFamilies: null, startDate: start, endDate: null, notes: null },
+    sponsorship: { nameAr: `KPROOF-كفالة ${tag}`, targetFamilies: null, startDate: start, endDate: null, notes: null },
     sponsor: { supplierId, share: 'Full', paysIn: 'Cash', durationTypeId: null, amount: null, startDate: start, endDate: null, notes: null },
   }, [201])).id;
   const needId = (await api('POST', `/api/spn/families/${familyId}/needs`, admin, {
@@ -52,13 +52,14 @@ export default async function int(admin) {
   await api('POST', `/api/spn/sponsorships/${sp}/assignments`, admin, { needId, memberId: null, fromDate: start }, [201]);
   const memberId = (await api('GET', `/api/spn/sponsorships/${sp}`, admin)).members[0].id;
 
+  const pocket = await pocketOf(sp);
   let incomeId;
   await s.proof('INT.1', 'a confirmed sponsor payment is one Draft income in Finance; its amount is locked there', async () => {
     const pay = (await api('POST', `/api/spn/sponsorships/${sp}/payments`, admin, { memberId, amount: 1000, paidOn: today, reference: `KPROOF ${tag}`, notes: null }, [201])).id;
     eq(sql1(`select count(*) from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${pay}'`), '0', 'nothing before confirm');
     await api('POST', `/api/spn/payments/${pay}/confirm`, admin, undefined, [204]);
     incomeId = await waitFor(`select "Id" from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${pay}'`, 'the income draft');
-    eq(doc(`t."Id" = '${incomeId}'`), `1|1|1000.00|${general}|SPONSOR|-|-|true`, 'Draft income, sponsorship fund, SPONSOR, no account');
+    eq(doc(`t."Id" = '${incomeId}'`), `1|1|1000.00|${pocket}|SPONSOR|-|-|true`, 'Draft income, the program\'s pocket, SPONSOR, no account');
     eq(sql1(`select count(*) from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${pay}'`), '1', 'exactly one');
     const account = await createAccount(admin, { nameAr: `KPROOF خزينة INT ${tag}`, fundId: general });
     const d = await api('GET', `/api/finance/transactions/${incomeId}`, admin);
@@ -78,10 +79,10 @@ export default async function int(admin) {
     await api('POST', `/api/spn/orders/${orderId}/execute`, admin, undefined, [204]);
     const total = sql1(`select "Total"::numeric(18,2) from spn."Orders" where "Id" = '${orderId}'`);
     const id = await waitFor(`select "Id" from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${orderId}'`, 'the expense draft');
-    eq(doc(`t."Id" = '${id}'`), `2|1|${total}|${general}|SPONSOR-OUT|-|${familyId}|true`, 'Draft expense to the family');
+    eq(doc(`t."Id" = '${id}'`), `2|1|${total}|${pocket}|SPONSOR-OUT|-|${familyId}|true`, 'Draft expense to the family');
   });
 
-  await s.proof('INT.3', 'a production line moved to another fund takes its other costs\' Draft expenses with it', async () => {
+  await s.proof('INT.3', 'a line\'s other cost is a Draft expense on the kitchen\'s fund, whatever fund an older page sends with the line', async () => {
     const w = await pnkWorld(admin);
     const line = await api('POST', '/api/kitchen/production-lines', admin, {
       mealId: w.meals.riceChicken.id, servings: 20, plannedDate: addDays(1), recipeVersionId: null, sponsorSupplierId: null,
@@ -90,13 +91,9 @@ export default async function int(admin) {
     const costId = cost.id ?? cost;
     const expenseId = sql1(`select "ExpenseId" from kit."LineOtherCosts" where "Id" = '${costId}'`);
     await waitFor(`select "Id" from fin."FinancialTransactions" where "Id" = '${expenseId}'`, 'the cost expense');
-    eq(sql1(`select "FundId" from fin."FinancialTransactions" where "Id" = '${expenseId}'`), general, 'starts on the line fund');
-    const kitchen = FUND.kitchen();
-    await api('PUT', `/api/kitchen/production-lines/${line}`, admin, { servings: 20, plannedDate: addDays(1), recipeVersionId: null, fundId: kitchen, warehouseId: w.main, setSources: true }, [204]);
-    await waitFor(`select "Id" from fin."FinancialTransactions" where "Id" = '${expenseId}' and "FundId" = '${kitchen}'`, 'the expense on the new fund');
+    eq(sql1(`select "FundId" from fin."FinancialTransactions" where "Id" = '${expenseId}'`), moduleFund('Kitchen'), 'the fund that serves the kitchen');
     eq(sql1(`select "Status" || '|' || "Amount"::numeric(18,2) || '|' || coalesce("AccountId"::text, '-') from fin."FinancialTransactions" where "Id" = '${expenseId}'`),
-      '1|100.00|-', 'still a Draft, same amount, account cleared');
-    ok(true, 'moved');
+      '1|100.00|-', 'a Draft with no account yet');
   });
 
   return s.results;

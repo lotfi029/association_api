@@ -38,7 +38,7 @@ internal sealed class SubmitTransactionHandler(
         }
 
         Result posted = await TransactionSubmit.SubmitAndPostAsync(
-            db, fundContext, timeProvider, suppliers, beneficiaries, doc, Guid.Parse(currentUser.UserId!), ct);
+            db, fundContext, timeProvider, suppliers, beneficiaries, doc, Guid.Parse(currentUser.UserId!), new FundConsentBudget(command.Consent), ct);
         if (posted.IsFailure)
         {
             return posted;
@@ -59,13 +59,13 @@ internal static class TransactionSubmit
 {
     public static async Task<Result> SubmitAndPostAsync(
         FinanceDbContext db, IFundContext fundContext, TimeProvider timeProvider, ISupplierDirectory suppliers,
-        IFamilyDirectory beneficiaries, FinancialTransaction doc, Guid caller, CancellationToken ct)
+        IFamilyDirectory beneficiaries, FinancialTransaction doc, Guid caller, FundConsentBudget consent, CancellationToken ct)
     {
         DateTime nowUtc = timeProvider.GetUtcNow().UtcDateTime;
         if (doc.Status == TransactionStatus.PendingApproval)
         {
             // A document that waited for approval before NOAPP: its submit checks ran then; post it now.
-            return await PostAsync(db, fundContext, suppliers, beneficiaries, doc, caller, nowUtc, ct);
+            return await PostAsync(db, fundContext, suppliers, beneficiaries, doc, caller, nowUtc, consent, ct);
         }
 
         if (doc.Status != TransactionStatus.Draft)
@@ -85,46 +85,43 @@ internal static class TransactionSubmit
             // A reversal mirrors an approved document (its checks are ReversalRules' and the posting's own); an
             // adjustment is the reconciliation's. Neither has an income/expense rule set - post it.
             Result moved = doc.Submit(caller, nowUtc);
-            return moved.IsFailure ? moved : await PostAsync(db, fundContext, suppliers, beneficiaries, doc, caller, nowUtc, ct);
+            return moved.IsFailure ? moved : await PostAsync(db, fundContext, suppliers, beneficiaries, doc, caller, nowUtc, consent, ct);
         }
 
-        Guid outflowAccount;
         if (doc.Type == TransactionType.Transfer)
         {
-            Result<TransferAccounts> transfer = await TransferRules.CheckAsync(
-                db, fundContext, timeProvider, doc.Date, doc.FromAccountId, doc.ToAccountId, doc.PaymentMethod, ct);
+            Result<DocumentPlace> transfer = await TransferRules.CheckAsync(
+                db, fundContext, timeProvider, doc.Date, doc.FromAccountId, doc.ToAccountId, doc.FundId, complete: true, ct);
             if (transfer.IsFailure)
             {
                 return transfer;
             }
-
-            outflowAccount = transfer.Value!.From.Id;
+        }
+        else if (doc.Type == TransactionType.FundTransfer)
+        {
+            Result<DocumentPlace> transfer = await FundTransferRules.CheckAsync(
+                db, fundContext, timeProvider, doc.Date, doc.AccountId, doc.FundId, doc.ToFundId!.Value, complete: true, ct);
+            if (transfer.IsFailure)
+            {
+                return transfer;
+            }
         }
         else
         {
-            Result<ResolvedAccount> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
+            Result<DocumentPlace> checkd = await TransactionRules.CheckIncomeOrExpenseAsync(
                 db, fundContext, timeProvider, new TransactionRefs(suppliers, beneficiaries), doc.Type,
-                doc.Date, doc.AccountId, doc.CategoryId, doc.PaymentMethod, doc.SourceSupplierId, doc.PayeeSupplierId, doc.PayeeFamilyId,
+                doc.Date, doc.AccountId, doc.FundId, doc.CategoryId, doc.PaymentMethod, doc.SourceSupplierId, doc.PayeeSupplierId, doc.PayeeFamilyId,
                 allowReservedCategory: TransactionRules.UsesSystemPath(doc), ct);
             if (checkd.IsFailure)
             {
                 return checkd;
             }
 
-            outflowAccount = checkd.Value!.Id;
-
-            if (doc.SettlesEntryId is Guid entryId)
-            {
-                Result<SettlementTarget> settles = await SettlementRules.CheckAsync(db, fundContext, doc.Type, entryId, checkd.Value!.FundId, doc.Amount, doc.Id, ct);
-                if (settles.IsFailure)
-                {
-                    return settles;
-                }
-            }
         }
 
         if (doc.Type is TransactionType.Expense or TransactionType.Transfer)
         {
+            Guid outflowAccount = (doc.FromAccountId ?? doc.AccountId)!.Value;
             decimal balance = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
                 .Where(a => a.Id == outflowAccount).Select(a => a.Balance).FirstAsync(ct);
             decimal reserved = await TransactionRules.PendingOutflowAsync(db, outflowAccount, doc.Id, ct);
@@ -140,17 +137,17 @@ internal static class TransactionSubmit
             return submitResult.Error;
         }
 
-        return await PostAsync(db, fundContext, suppliers, beneficiaries, doc, caller, nowUtc, ct);
+        return await PostAsync(db, fundContext, suppliers, beneficiaries, doc, caller, nowUtc, consent, ct);
     }
 
     private static async Task<Result> PostAsync(
         FinanceDbContext db, IFundContext fundContext, ISupplierDirectory suppliers, IFamilyDirectory beneficiaries,
-        FinancialTransaction doc, Guid caller, DateTime nowUtc, CancellationToken ct)
+        FinancialTransaction doc, Guid caller, DateTime nowUtc, FundConsentBudget consent, CancellationToken ct)
     {
-        // The row is already locked (above): the owned document skips the second lock; scope, status, loan / entry
-        // locks, account lock, period lock and posting are TransactionApproval's (R2/R4/S1).
+        // The row is already locked (above): the owned document skips the second lock; scope, status, loan
+        // lock, account lock, period lock and posting are TransactionApproval's (R2/R4/S1).
         Result<FinancialTransaction> posted = await TransactionApproval.ApproveAsync(
-            db, fundContext, doc.Id, caller, nowUtc, ct, ownedDocument: doc, suppliers: suppliers, families: beneficiaries);
+            db, fundContext, doc.Id, caller, nowUtc, ct, ownedDocument: doc, suppliers: suppliers, families: beneficiaries, consent: consent);
         return posted.IsFailure ? posted : Result.Success();
     }
 }

@@ -1,4 +1,5 @@
 using BuildingBlocks.Messaging;
+using Finance.Contracts.Transactions;
 
 namespace Finance.Contracts.Reconciliations;
 
@@ -14,9 +15,11 @@ public sealed record ReconciliationPage(IReadOnlyList<ReconciliationSummary> Ite
 public sealed record CashCountLineItem(decimal Denomination, int Count, decimal Total);
 
 /// <summary>A bank-ledger row of the account dated on or before the as-of date. <c>Cleared</c> = cleared by THIS
-/// reconciliation; a row cleared by an earlier approved one is not a candidate at all.</summary>
+/// reconciliation; a row cleared by an earlier approved one is not a candidate at all. <c>OtherFund</c>: the movement's document is
+/// outside the caller's funds, so <c>TransactionId</c> and <c>TransactionNumber</c> are null.</summary>
 public sealed record ReconciliationCandidate(
-    Guid LedgerEntryId, DateOnly Date, decimal Amount, string EntryType, Guid? TransactionId, string? TransactionNumber, bool Cleared);
+    Guid LedgerEntryId, DateOnly Date, decimal Amount, string EntryType, Guid? TransactionId, string? TransactionNumber, bool Cleared,
+    bool OtherFund = false);
 
 /// <summary>The detail. The <c>Preview*</c> figures are computed now (a Draft's live numbers); the stored
 /// <c>SystemBalance</c>/<c>Outstanding*</c>/<c>Difference</c> are the submit snapshot (O7).</summary>
@@ -40,7 +43,9 @@ public sealed record SetStatementBalanceCommand(Guid Id, decimal StatementBalanc
 
 public sealed record SetClearedItemsCommand(Guid Id, IReadOnlyList<Guid> LedgerEntryIds) : ICommand;
 
-public sealed record SubmitReconciliationCommand(Guid Id, string? Reason) : ICommand<ReconciliationApproved>;
+/// <summary><see cref="FundId"/>: the fund that takes the difference; null = the reconciliation's own <c>FundId</c>, the
+/// general fund.</summary>
+public sealed record SubmitReconciliationCommand(Guid Id, string? Reason, Guid? FundId = null, FundConsent? Consent = null) : ICommand<ReconciliationApproved>;
 
 public sealed record ReturnReconciliationToDraftCommand(Guid Id) : ICommand;
 
