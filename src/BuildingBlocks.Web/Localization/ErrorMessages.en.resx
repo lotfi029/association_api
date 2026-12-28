@@ -1018,6 +1018,9 @@
   <data name="Role.DefaultRoleCannotBeDeleted" xml:space="preserve">
     <value>A default role cannot be deleted. Only roles the association added can be.</value>
   </data>
+  <data name="Role.DefaultRoleCodeIsFixed" xml:space="preserve">
+    <value>The code name of a default role cannot be changed. Only its Arabic name and description can be edited.</value>
+  </data>
   <data name="Role.HasMembers" xml:space="preserve">
     <value>This role still has members; reassign them before deleting it.</value>
   </data>

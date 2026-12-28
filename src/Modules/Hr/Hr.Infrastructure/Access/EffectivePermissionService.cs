@@ -16,6 +16,10 @@ internal interface IEffectivePermissionService
     /// <paramref name="employeeId"/>. Works for an employee who never had access (null stamp).</summary>
     Task<IReadOnlySet<string>> GetPermissionNamesAsync(Guid employeeId, CancellationToken ct);
 
+    /// <summary>The same names for several employees (a page of the list), in the same two reads. Every id asked for is in the
+    /// answer; someone who holds nothing has an empty set.</summary>
+    Task<IReadOnlyDictionary<Guid, IReadOnlySet<string>>> GetPermissionNamesAsync(Guid[] employeeIds, CancellationToken ct);
+
     /// <summary>What the role changes for the employee (<see cref="PermissionEvaluator.EffectOfRole"/>), whether they hold it
     /// or not. The caller must already have scope-checked <paramref name="employeeId"/>.</summary>
     Task<IReadOnlySet<string>> GetRoleEffectAsync(Guid employeeId, Guid roleId, CancellationToken ct);
@@ -60,46 +64,59 @@ internal sealed class EffectivePermissionService(HrDbContext db, IPermissionRegi
     // DbSet<Employee>), so it needs no AMS0002 pragma. The placeholder stamp only satisfies
     // PermissionSet's constructor; nothing reads it.
     public async Task<IReadOnlySet<string>> GetPermissionNamesAsync(Guid employeeId, CancellationToken ct) =>
-        (await EvaluateAsync(employeeId, "rv1-target", ct)).Permissions;
+        (await GetPermissionNamesAsync([employeeId], ct))[employeeId];
 
-    private async Task<Hr.Domain.Access.PermissionSet> EvaluateAsync(Guid employeeId, string stamp, CancellationToken ct)
+    public async Task<IReadOnlyDictionary<Guid, IReadOnlySet<string>>> GetPermissionNamesAsync(Guid[] employeeIds, CancellationToken ct)
     {
-        List<string> roleGrants = await RoleGrantsAsync(employeeId, exceptRoleId: null, ct);
-
-        // DR: authentication infrastructure with no request error path - a refusal stays an exception, as before.
-        return PermissionEvaluator.Evaluate(employeeId, roleGrants, await LiveOverridesAsync(employeeId, ct), registry, stamp).ValueOrThrow();
+        ILookup<Guid, string> roleGrants = await RoleGrantsAsync(employeeIds, exceptRoleId: null, ct);
+        ILookup<Guid, (string Permission, bool IsGranted, DateTimeOffset? ExpiresAt)> overrides = await LiveOverridesAsync(employeeIds, ct);
+        return employeeIds.ToDictionary(id => id, id => Evaluate(id, roleGrants, overrides, "rv1-target").Permissions);
     }
+
+    private async Task<Hr.Domain.Access.PermissionSet> EvaluateAsync(Guid employeeId, string stamp, CancellationToken ct) =>
+        Evaluate(
+            employeeId, await RoleGrantsAsync([employeeId], exceptRoleId: null, ct), await LiveOverridesAsync([employeeId], ct), stamp);
+
+    // DR: authentication infrastructure with no request error path - a refusal stays an exception, as before.
+    private Hr.Domain.Access.PermissionSet Evaluate(
+        Guid employeeId,
+        ILookup<Guid, string> roleGrants,
+        ILookup<Guid, (string Permission, bool IsGranted, DateTimeOffset? ExpiresAt)> overrides,
+        string stamp) =>
+        PermissionEvaluator.Evaluate(employeeId, [.. roleGrants[employeeId]], [.. overrides[employeeId]], registry, stamp).ValueOrThrow();
 
     // Reads no watched set either (see GetPermissionNamesAsync).
     public async Task<IReadOnlySet<string>> GetRoleEffectAsync(Guid employeeId, Guid roleId, CancellationToken ct)
     {
-        List<string> otherGrants = await RoleGrantsAsync(employeeId, exceptRoleId: roleId, ct);
+        ILookup<Guid, string> otherGrants = await RoleGrantsAsync([employeeId], exceptRoleId: roleId, ct);
         List<string> roleGrants = await db.RoleClaims
             .Where(rc => rc.RoleId == roleId && rc.ClaimType == PermissionClaim.Type)
             .Select(rc => rc.ClaimValue!)
             .ToListAsync(ct);
 
-        return PermissionEvaluator.EffectOfRole(otherGrants, roleGrants, await LiveOverridesAsync(employeeId, ct), registry);
+        ILookup<Guid, (string Permission, bool IsGranted, DateTimeOffset? ExpiresAt)> overrides = await LiveOverridesAsync([employeeId], ct);
+        return PermissionEvaluator.EffectOfRole([.. otherGrants[employeeId]], roleGrants, [.. overrides[employeeId]], registry);
     }
 
-    /// <summary>What the employee's roles give, without <paramref name="exceptRoleId"/> when there is one.</summary>
-    private async Task<List<string>> RoleGrantsAsync(Guid employeeId, Guid? exceptRoleId, CancellationToken ct) =>
-        await (
+    /// <summary>What each employee's roles give, without <paramref name="exceptRoleId"/> when there is one.</summary>
+    private async Task<ILookup<Guid, string>> RoleGrantsAsync(Guid[] employeeIds, Guid? exceptRoleId, CancellationToken ct) =>
+        (await (
             from ur in db.UserRoles
             join rc in db.RoleClaims on ur.RoleId equals rc.RoleId
-            where ur.UserId == employeeId && (exceptRoleId == null || ur.RoleId != exceptRoleId) && rc.ClaimType == PermissionClaim.Type
-            select rc.ClaimValue!)
+            where employeeIds.Contains(ur.UserId) && (exceptRoleId == null || ur.RoleId != exceptRoleId) && rc.ClaimType == PermissionClaim.Type
+            select new { ur.UserId, rc.ClaimValue })
             .Distinct()
-            .ToListAsync(ct);
+            .ToListAsync(ct))
+        .ToLookup(g => g.UserId, g => g.ClaimValue!);
 
-    private async Task<List<(string Permission, bool IsGranted, DateTimeOffset? ExpiresAt)>> LiveOverridesAsync(
-        Guid employeeId, CancellationToken ct)
+    private async Task<ILookup<Guid, (string Permission, bool IsGranted, DateTimeOffset? ExpiresAt)>> LiveOverridesAsync(
+        Guid[] employeeIds, CancellationToken ct)
     {
         DateTimeOffset now = timeProvider.GetUtcNow();
         var overrideRows = await db.UserPermissionOverrides
-            .Where(o => o.UserId == employeeId && (o.ExpiresAt == null || o.ExpiresAt > now))
-            .Select(o => new { o.Permission, o.IsGranted, o.ExpiresAt })
+            .Where(o => employeeIds.Contains(o.UserId) && (o.ExpiresAt == null || o.ExpiresAt > now))
+            .Select(o => new { o.UserId, o.Permission, o.IsGranted, o.ExpiresAt })
             .ToListAsync(ct);
-        return [.. overrideRows.Select(o => (o.Permission, o.IsGranted, o.ExpiresAt))];
+        return overrideRows.ToLookup(o => o.UserId, o => (o.Permission, o.IsGranted, o.ExpiresAt));
     }
 }

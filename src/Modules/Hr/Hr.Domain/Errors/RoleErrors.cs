@@ -13,6 +13,9 @@ internal static class RoleErrors
     public static readonly Error DefaultRoleCannotBeDeleted =
         Error.Conflict("Role.DefaultRoleCannotBeDeleted", "A default role cannot be deleted.");
 
+    public static readonly Error DefaultRoleCodeIsFixed =
+        Error.Conflict("Role.DefaultRoleCodeIsFixed", "The code name of a default role cannot be changed.");
+
     public static readonly Error HasMembers =
         Error.Conflict("Role.HasMembers", "This role still has members; reassign them before deleting it.");
 

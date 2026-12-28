@@ -1030,6 +1030,9 @@
   <data name="Role.DefaultRoleCannotBeDeleted" xml:space="preserve">
     <value>لا يمكن حذف دور افتراضي. يمكن حذف الأدوار التي أضافتها الجمعية فقط.</value>
   </data>
+  <data name="Role.DefaultRoleCodeIsFixed" xml:space="preserve">
+    <value>لا يمكن تغيير الاسم الرمزي لدور افتراضي. يمكن تعديل اسمه العربي ووصفه فقط.</value>
+  </data>
   <data name="Role.HasMembers" xml:space="preserve">
     <value>ما زال لهذا الدور أعضاء؛ انقلهم قبل حذفه.</value>
   </data>

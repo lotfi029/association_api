@@ -3,7 +3,9 @@
 //   2  an added role with a member is refused with the other reason, and the person keeps it
 //   3  an empty added role is deleted with its permissions; it is then 404
 //   4  HR and a department manager are refused by the route (403)
-// The roles proofs 2-4 make are KPROOF- roles of this run. Deleting an added role is what this route does (a role has no status to
+//   5  the code name of each of the 15 default roles is fixed (owner, 2026-12-28), a change of letter case included; its Arabic
+//      name and description can be changed (and are put back); an added role is renamed
+// The roles proofs 2-5 make are KPROOF- roles of this run. Deleting an added role is what this route does (a role has no status to
 // turn off), so they are the one thing here that is deleted.
 import { api, eq, EXPECTED_ROLE_CLAIMS, log, ok, sql1, suite, userToken } from './lib.mjs';
 import { expectError } from './finlib.mjs';
@@ -79,6 +81,35 @@ export default async function hrdelrole(f) {
     }
     ok((await list(admin)).some((r) => r.id === role.id), 'still there');
     await api('DELETE', `/api/roles/${role.id}`, admin, undefined, [204]);
+  });
+
+  await s.proof(5, 'The code name of a default role is fixed; its Arabic name and description are not; an added role is renamed', async () => {
+    const put = (id, body, expected = [204]) => api('PUT', `/api/roles/${id}`, admin, body, expected);
+    const now = async (id) => JSON.stringify((await list(admin)).find((r) => r.id === id));
+    const before = await list(admin);
+    for (const name of Object.keys(EXPECTED_ROLE_CLAIMS)) {
+      const role = before.find((r) => r.name === name);
+      const { id, nameAr, description } = role;
+      for (const other of [`KPROOF-${name}-${f.tag}`, name.toLowerCase()]) {
+        const refusal = await expectError('PUT', `/api/roles/${id}`, admin, { name: other, nameAr: 'KPROOF', description: 'KPROOF' }, 409, 'Role.DefaultRoleCodeIsFixed');
+        ok(ARABIC.test(refusal.detail), `${name}: the reason is Arabic: ${refusal.detail}`);
+        eq(await now(id), JSON.stringify(role), `${name}: as it was, the Arabic name and description too`);
+      }
+      try {
+        const changed = { nameAr: `KPROOF-${nameAr}`, description: 'KPROOF وصف' };
+        await put(id, { name, ...changed });
+        eq(await now(id), JSON.stringify({ ...role, ...changed }), `${name}: the Arabic name and description changed, nothing else`);
+      } finally {
+        await put(id, { name, nameAr, description });
+      }
+      eq(await now(id), JSON.stringify(role), `${name}: put back`);
+    }
+    const added = await addedRole();
+    const renamed = `${added.name}-NEW`;
+    await put(added.id, { name: renamed, nameAr: 'KPROOF-دور', description: null });
+    eq((await list(admin)).find((r) => r.id === added.id).name, renamed, 'an added role is renamed');
+    await expectError('PUT', `/api/roles/${added.id}`, admin, { name: 'Cook', nameAr: null, description: null }, 409, 'Role.DuplicateName');
+    await api('DELETE', `/api/roles/${added.id}`, admin, undefined, [204]);
   });
 
   return s.results;

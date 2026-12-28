@@ -73,10 +73,26 @@ internal static class PrivilegeGuard
         }
 
         IReadOnlySet<string> held = await permissions.GetPermissionNamesAsync(employeeId, ct);
-        return held.All(currentUser.HasPermission)
+        return IsWithinActor(currentUser, held)
             ? Result.Success()
             : Result.Failure(EmployeeErrors.CannotManageMorePrivileged);
     }
+
+    /// <summary>The same rule for a page of people, read together: those of <paramref name="employeeIds"/> whom
+    /// <see cref="EnsureTargetWithinActorAsync"/> lets the actor act on. The employees list answers <c>MayManage</c> with it.</summary>
+    public static async Task<IReadOnlySet<Guid>> TargetsWithinActorAsync(
+        IEffectivePermissionService permissions, ICurrentUser currentUser, Guid[] employeeIds, CancellationToken ct)
+    {
+        if (currentUser.HasPermission(IdentityPermissions.Roles.AssignPermissions))
+        {
+            return employeeIds.ToHashSet();
+        }
+
+        IReadOnlyDictionary<Guid, IReadOnlySet<string>> held = await permissions.GetPermissionNamesAsync(employeeIds, ct);
+        return employeeIds.Where(id => IsWithinActor(currentUser, held[id])).ToHashSet();
+    }
+
+    private static bool IsWithinActor(ICurrentUser currentUser, IReadOnlySet<string> held) => held.All(currentUser.HasPermission);
 
     /// <summary>G6 on a denial: ending one hands the permission back, so the actor must hold everything it takes away.
     /// <see cref="EnsureTargetWithinActorAsync"/> can't see this - a denied permission is not among the target's effective ones.

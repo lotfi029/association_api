@@ -35,6 +35,7 @@ internal sealed class GetRoleHandler(HrDbContext db, IPermissionRegistry registr
         return Result.Success(new RoleDetail(
             role.Id, role.Name!, role.NameAr, role.Description, role.IsSystemRole, permissions,
             definition?.Area, definition is not null, RoleSummaries.MatchesDefault(definition, permissions, registry),
-            [.. PermissionEvaluator.ExpandImplications(permissions, registry).Order(StringComparer.Ordinal)]));
+            [.. PermissionEvaluator.ExpandImplications(permissions, registry).Order(StringComparer.Ordinal)],
+            definition is null ? null : RoleCatalog.PermissionsOf(definition, registry)));
     }
 }

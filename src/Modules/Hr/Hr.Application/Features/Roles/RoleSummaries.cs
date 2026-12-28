@@ -44,6 +44,11 @@ internal static class RoleSummaries
         })];
     }
 
+    /// <summary>By what the role allows (association_docs#185): without a permission that another one it holds implies, it still
+    /// allows the same and still matches.</summary>
     public static bool? MatchesDefault(DefaultRole? definition, IEnumerable<string> held, IPermissionRegistry registry) =>
-        definition is null ? null : RoleCatalog.PermissionsOf(definition, registry).ToHashSet(StringComparer.Ordinal).SetEquals(held);
+        definition is null
+            ? null
+            : PermissionEvaluator.ExpandImplications(RoleCatalog.PermissionsOf(definition, registry), registry)
+                .SetEquals(PermissionEvaluator.ExpandImplications(held, registry));
 }

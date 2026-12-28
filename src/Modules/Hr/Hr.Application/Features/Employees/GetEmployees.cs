@@ -2,6 +2,7 @@ using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
 using FluentValidation;
+using Hr.Application.Features.Permissions;
 using Hr.Contracts;
 using Hr.Contracts.Employees;
 using Hr.Domain.Enums;
@@ -28,9 +29,12 @@ internal sealed class GetEmployeesValidator : AbstractValidator<GetEmployeesQuer
 /// catches a missing call (H8's own verification note): a manager must see only their managed
 /// departments' employees, minus themselves. Projects straight to the list DTO via
 /// <c>Select</c>, never load-then-map. The roles of the page's people come in one more read, and only for a caller who may
-/// read a person's roles elsewhere (<c>GET /api/employees/{id}/roles</c> or <c>GET /api/roles/{id}/members</c>).
+/// read a person's roles elsewhere (<see cref="PersonRoleNames"/>).
+/// <c>MayManage</c> is <see cref="PrivilegeGuard"/>'s answer for the whole page; the exceptions that end soon are those of
+/// <see cref="ExpiringSoon"/>, only for a caller who may read <c>GET /api/permissions/expiring</c> (association_docs#182).
 /// </summary>
-internal sealed class GetEmployeesHandler(HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext)
+internal sealed class GetEmployeesHandler(
+    HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, IEffectivePermissionService permissions, TimeProvider timeProvider)
     : IQueryHandler<GetEmployeesQuery, EmployeeListPage>
 {
     public async Task<Result<EmployeeListPage>> HandleAsync(GetEmployeesQuery query, CancellationToken ct = default)
@@ -81,25 +85,36 @@ internal sealed class GetEmployeesHandler(HrDbContext db, ICurrentUser currentUs
                 DepartmentNameAr = e.Department.NameAr,
                 EmploymentStatus = e.EmploymentStatus.ToString(),
                 e.HasSystemAccess,
+                e.LockoutEnd,
+                e.MustChangePassword,
             })
             .ToListAsync(ct);
+        Guid[] ids = [.. rows.Select(r => r.Id)];
+        DateTimeOffset now = timeProvider.GetUtcNow();
 
-        ILookup<Guid, string>? roles = null;
-        if (currentUser.HasPermission(HrPermissions.Employees.AssignRoles) || currentUser.HasPermission(IdentityPermissions.Roles.View))
+        ILookup<Guid, string>? roles = await PersonRoleNames.LoadAsync(db, currentUser, ids, ct);
+
+        int? noticeDays = null;
+        Dictionary<Guid, DateTimeOffset?> exceptionEnds = [];
+        if (currentUser.HasPermission(HrPermissions.Employees.AssignPermissions))
         {
-            Guid[] ids = [.. rows.Select(r => r.Id)];
-            roles = (await db.UserRoles
-                    .Where(ur => ids.Contains(ur.UserId))
-                    .Join(db.Roles, ur => ur.RoleId, r => r.Id, (ur, r) => new { ur.UserId, Name = r.NameAr ?? r.Name! })
-                    .OrderBy(r => r.Name)
-                    .ToListAsync(ct))
-                .ToLookup(r => r.UserId, r => r.Name);
+            int days = await ExpiringSoon.NoticeDaysAsync(db, ct);
+            noticeDays = days;
+            exceptionEnds = await ExpiringSoon.Of(db, now, days)
+                .Where(o => ids.Contains(o.UserId))
+                .GroupBy(o => o.UserId)
+                .Select(g => new { UserId = g.Key, EndsAt = g.Min(o => o.ExpiresAt) })
+                .ToDictionaryAsync(o => o.UserId, o => o.EndsAt, ct);
         }
+
+        IReadOnlySet<Guid> manageable = await PrivilegeGuard.TargetsWithinActorAsync(permissions, currentUser, ids, ct);
 
         List<EmployeeListItem> items = [.. rows.Select(r => new EmployeeListItem(
             r.Id, r.EmployeeNumber, r.FullNameAr, r.DepartmentNameAr, r.EmploymentStatus, r.HasSystemAccess,
-            roles is null ? null : [.. roles[r.Id]]))];
+            roles is null ? null : [.. roles[r.Id]],
+            r.HasSystemAccess && r.LockoutEnd > now ? r.LockoutEnd : null,
+            r.MustChangePassword, exceptionEnds.GetValueOrDefault(r.Id), manageable.Contains(r.Id)))];
 
-        return Result.Success(new EmployeeListPage(items, totalCount));
+        return Result.Success(new EmployeeListPage(items, totalCount, noticeDays));
     }
 }
