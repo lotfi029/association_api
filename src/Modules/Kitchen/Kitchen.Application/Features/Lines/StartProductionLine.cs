@@ -46,21 +46,25 @@ internal sealed class StartProductionLineHandler(
 
 /// <summary>KPW «إرجاع للمخزن» (owner decision 1): leftover of a finished line goes back to the line's warehouse as shared stock by hand
 /// - a <c>Released</c> movement per item, up to what the line still holds (409 <c>Line.ReturnExceedsLeft</c>). Then readiness for the
-/// kitchen, so a waiting line may become ready. Lock order: kitchen row → readiness lock → the line's movements.</summary>
+/// kitchen, so a waiting line may become ready. Lock order: the request key → readiness lock → the line's movements.</summary>
 internal sealed class ReturnLineLeftoverHandler(
     KitchenDbContext db, IKitchenStockPosting stock, IPurchaseOrderDirectory purchaseOrders, ICurrentUser currentUser,
     TimeProvider time) : ICommandHandler<ReturnLineLeftoverCommand, ProductionLineSummary>
 {
-    public async Task<Result<ProductionLineSummary>> HandleAsync(ReturnLineLeftoverCommand command, CancellationToken ct = default)
+    public Task<Result<ProductionLineSummary>> HandleAsync(ReturnLineLeftoverCommand command, CancellationToken ct = default) =>
+        KitchenRequestOnce.RunAsync(
+            db, currentUser, time, KitchenSteps.LineLeftoverReturn, command.RequestKey, command with { RequestKey = null }, () => SaveAsync(command, ct),
+            a => CostVisibility.Redact(a, CostVisibility.Visible(currentUser)), ct);
+
+    private async Task<Result<ProductionLineSummary>> SaveAsync(ReturnLineLeftoverCommand command, CancellationToken ct)
     {
+        await KitchenReadinessLock.AcquireAsync(db, ct);
         ProductionLine? line = await db.ProductionLines.FirstOrDefaultAsync(l => l.Id == command.LineId, ct);
         if (line is null)
         {
             return LineErrors.NotFound;
         }
 
-
-        await KitchenReadinessLock.AcquireAsync(db, ct);
         if (LineStatusView.Display(line.Status) != ProductionLineStatus.Produced)
         {
             return LineErrors.NotProduced;
@@ -94,6 +98,6 @@ internal sealed class ReturnLineLeftoverHandler(
         await db.SaveChangesAsync(ct);
         await LineReadiness.RefreshAsync(db, stock, purchaseOrders, ct);
         await db.SaveChangesAsync(ct);
-        return CostVisibility.Redact((await ProductionReads.LinesAsync(db, db.ProductionLines.Where(l => l.Id == line.Id), ct))[0], CostVisibility.Visible(currentUser));
+        return (await ProductionReads.LinesAsync(db, db.ProductionLines.Where(l => l.Id == line.Id), ct))[0];
     }
 }
