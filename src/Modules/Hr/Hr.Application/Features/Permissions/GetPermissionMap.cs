@@ -71,10 +71,11 @@ internal sealed class GetPermissionMapHandler(
         Dictionary<string, HashSet<string>> grantingRolesByPermission = PermissionEvaluator.BuildGrantingRolesMap(
             [.. roleClaims.Select(rc => (roleNameById[rc.RoleId], rc.ClaimValue!))], registry);
 
-        List<UserPermissionOverride> overrides = await db.UserPermissionOverrides
+        var overrides = await db.UserPermissionOverrides
             .Where(o => o.UserId == query.EmployeeId)
+            .Select(o => new { Override = o, MadeByNameAr = o.GrantedBy.FirstNameAr + " " + o.GrantedBy.LastNameAr })
             .ToListAsync(ct);
-        var overrideByPermission = overrides.ToDictionary(o => o.Permission, StringComparer.Ordinal);
+        var overrideByPermission = overrides.ToDictionary(o => o.Override.Permission, StringComparer.Ordinal);
 
         // RV6 (HR-L2): granted or not is the evaluator's answer (implications and deny expansion included), so the map
         // agrees with the token; roles and the override stay as the explanation.
@@ -86,7 +87,8 @@ internal sealed class GetPermissionMapHandler(
                 ? [.. names]
                 : [];
 
-            overrideByPermission.TryGetValue(definition.Permission, out UserPermissionOverride? over);
+            var found = overrideByPermission.GetValueOrDefault(definition.Permission);
+            UserPermissionOverride? over = found?.Override;
 
             bool isLapsed = over is not null && over.IsExpired(now);
 
@@ -97,7 +99,8 @@ internal sealed class GetPermissionMapHandler(
             bool isGranted = effective.Contains(definition.Permission);
 
             rows.Add(new PermissionSource(
-                definition.Permission, isGranted, state.ToString(), grantingRoleNames, over?.ExpiresAt, isLapsed));
+                definition.Permission, isGranted, state.ToString(), grantingRoleNames, over?.ExpiresAt, isLapsed,
+                over?.Reason, found?.MadeByNameAr));
         }
 
         return Result.Success(new PermissionMap(query.EmployeeId, rows));

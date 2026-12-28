@@ -34,8 +34,9 @@ internal sealed class GetExpiringOverridesHandler(HrDbContext db, TimeProvider t
 
         List<ExpiringOverride> expiring = await db.UserPermissionOverrides
             .Where(o => o.ExpiresAt != null && o.ExpiresAt > now && o.ExpiresAt <= horizon)
-            .OrderBy(o => o.ExpiresAt)
-            .Select(o => new ExpiringOverride(o.UserId, o.Permission, o.IsGranted, o.ExpiresAt!.Value))
+            .OrderBy(o => o.ExpiresAt).ThenBy(o => o.Id) // exceptions made together end together
+            .Select(o => new ExpiringOverride(
+                o.UserId, o.Permission, o.IsGranted, o.ExpiresAt!.Value, o.User.FirstNameAr + " " + o.User.LastNameAr, o.Reason))
             .ToListAsync(ct);
 
         return Result.Success<IReadOnlyList<ExpiringOverride>>(expiring);
