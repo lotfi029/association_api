@@ -901,6 +901,9 @@
   <data name="Employee.EmailRequiredForAccess" xml:space="preserve">
     <value>البريد الإلكتروني مطلوب قبل منح صلاحية الدخول.</value>
   </data>
+  <data name="Employee.EmailNeededForSignIn" xml:space="preserve">
+    <value>يسجّل هذا الموظف الدخول ببريده الإلكتروني، فلا يمكن تركه فارغًا. اكتب بريدًا آخر، أو ألغِ دخوله أولًا.</value>
+  </data>
   <data name="Employee.ExtensionNotAllowed" xml:space="preserve">
     <value>امتداد الملف غير مسموح لهذا الرفع.</value>
   </data>

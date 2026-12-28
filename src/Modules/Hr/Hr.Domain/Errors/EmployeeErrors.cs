@@ -53,6 +53,10 @@ internal static class EmployeeErrors
     public static readonly Error EmailRequiredForAccess = Error.BadRequest(
         "Employee.EmailRequiredForAccess", "An email address is required before granting system access.");
 
+    /// <summary>association_docs#175: the person signs in with it, so it may be replaced but not emptied.</summary>
+    public static readonly Error EmailNeededForSignIn = Error.BadRequest(
+        "Employee.EmailNeededForSignIn", "This employee signs in with their email address; it cannot be emptied while they have access.");
+
     /// <summary>B1.1-1: assigning a role to an employee whose <c>SecurityStamp</c> is still null
     /// (access was never granted - the stamp is only ever set the first time a password is set via
     /// <c>GrantEmployeeAccess</c>) used to reach <c>UserManager.AddToRoleAsync</c> and throw. Access

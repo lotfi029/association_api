@@ -154,6 +154,12 @@ internal sealed class Employee : IdentityUser<Guid>, IAuditable
             return DomainErrors.IdRequired;
         }
 
+        // association_docs#175: they sign in with it. A person who has none already is left as they are.
+        if (HasSystemAccess && !DomainErrors.Blank(Email) && DomainErrors.Blank(email))
+        {
+            return EmployeeErrors.EmailNeededForSignIn;
+        }
+
         FirstNameAr = firstNameAr;
         LastNameAr = lastNameAr;
         DepartmentId = departmentId;
