@@ -59,7 +59,7 @@ internal sealed class GetPermissionMapHandler(
             from ur in db.UserRoles
             join r in db.Roles on ur.RoleId equals r.Id
             where ur.UserId == query.EmployeeId
-            select new { r.Id, r.Name }).ToListAsync(ct);
+            select new { r.Id, r.Name, r.NameAr }).ToListAsync(ct);
         List<Guid> roleIds = [.. roles.Select(r => r.Id)];
 
         var roleClaims = await (
@@ -67,6 +67,7 @@ internal sealed class GetPermissionMapHandler(
             where rc.ClaimType == PermissionClaim.Type && roleIds.Contains(rc.RoleId)
             select new { rc.RoleId, rc.ClaimValue }).ToListAsync(ct);
         var roleNameById = roles.ToDictionary(r => r.Id, r => r.Name!);
+        var nameArByRoleName = roles.ToDictionary(r => r.Name!, r => r.NameAr ?? r.Name!, StringComparer.Ordinal);
 
         Dictionary<string, HashSet<string>> grantingRolesByPermission = PermissionEvaluator.BuildGrantingRolesMap(
             [.. roleClaims.Select(rc => (roleNameById[rc.RoleId], rc.ClaimValue!))], registry);
@@ -100,7 +101,7 @@ internal sealed class GetPermissionMapHandler(
 
             rows.Add(new PermissionSource(
                 definition.Permission, isGranted, state.ToString(), grantingRoleNames, over?.ExpiresAt, isLapsed,
-                over?.Reason, found?.MadeByNameAr));
+                over?.Reason, found?.MadeByNameAr, [.. grantingRoleNames.Select(n => nameArByRoleName[n])]));
         }
 
         return Result.Success(new PermissionMap(query.EmployeeId, rows));
