@@ -114,6 +114,7 @@ export default async function hrexcept(f) {
 
   await s.proof(5, 'Giving and denying change what the person has, cancelling puts it back; one\'s own are refused', async () => {
     const person = await newEmployee(admin, 'colleague');
+    await api('POST', `/api/employees/${person.id}/access/grant-with-generated-password`, admin); // a role needs sign-in granted once
     await giveRole(admin, person.id, 'Manager'); // the role gives HR.Employees.View
     const has = async (permission) => (await map(hr, person.id)).get(permission).isGranted;
     eq(`${await has('HR.Employees.View')} ${await has(VIEW)}`, 'true false', 'before');
@@ -131,10 +132,11 @@ export default async function hrexcept(f) {
     const outside = await newEmployee(admin, 'owner', { departmentId: other });
     const boss = await newUser(admin, 'manager', ['Manager'], { departmentId: mine });
     await setManager(admin, mine, boss.id);
+    const plain = await userToken(admin, boss); // becoming the manager ends the earlier sign-in
     const batch = { reason: 'KPROOF', items: [item('HR.Employees.View', 'Granted')] };
-    await expectError('GET', url(inside.id, 'map'), boss.token, undefined, 403);
-    await expectError('GET', '/api/permissions/expiring', boss.token, undefined, 403);
-    await expectError('POST', url(inside.id, 'batch'), boss.token, batch, 403);
+    await expectError('GET', url(inside.id, 'map'), plain, undefined, 403);
+    await expectError('GET', '/api/permissions/expiring', plain, undefined, 403);
+    await expectError('POST', url(inside.id, 'batch'), plain, batch, 403);
     await api('POST', url(boss.id, 'grant'), admin, { permission: 'HR.Employees.AssignPermissions', reason: 'KPROOF', expiresAt: null }, [204]);
     const allowed = await userToken(admin, boss); // the permissions and the managed departments are read at sign-in
     await api('POST', url(inside.id, 'batch'), allowed, batch, [204]);
