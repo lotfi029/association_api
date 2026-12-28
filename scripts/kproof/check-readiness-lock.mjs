@@ -83,6 +83,7 @@ const ONCE_STEPS = [
   ['LineOtherCostHandlers.cs', 'AddLineOtherCostHandler', false],
   ['MealsToWarehouse.cs', 'MoveMealsToWarehouseHandler', true],
   ['MealsToWarehouse.cs', 'ReturnMealsToKitchenHandler', true],
+  ['StartProductionLine.cs', 'ReturnLineLeftoverHandler', true],
 ];
 const ONCE_HELPER = 'KitchenRequestOnce.cs';
 const ONCE_HELPER_ORDER = ['AdvisoryLock.AcquireXactAsync(', 'db.HandledRequests.AsNoTracking()', 'done = await act()', 'db.HandledRequests.Add('];

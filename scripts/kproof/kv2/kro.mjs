@@ -1,4 +1,4 @@
-// KRO (kitchen request once): the Idempotency-Key header on the eight kitchen steps that move stock or money as they are saved.
+// KRO (kitchen request once): the Idempotency-Key header on the nine kitchen steps that move stock or money as they are saved.
 // The same request with the same key is done once and answered the same, one after the other or at the same moment; with no
 // header a step is done each time.
 //   node scripts/kproof/kv2/run.mjs kro
@@ -60,10 +60,10 @@ export default async function kro(admin) {
     await api('POST', `/api/kitchen/production-lines/${id}/activate`, admin, {});
     return id;
   };
-  /** A started purchase order of `quantity` rice, raised by a production line of the empty warehouse. */
-  const startedOrder = async (lineId, quantity) => {
+  /** A started purchase order of `quantity` rice (or another item, at its own price), raised by a production line. */
+  const startedOrder = async (lineId, quantity, itemId = i.rice, unitPrice = 30) => {
     const { purchaseOrderId: id } = await api('POST', `/api/kitchen/production-lines/${lineId}/purchase-order`, admin, {
-      items: [{ itemId: i.rice, quantity, uomId: null, unitPrice: 30, lineId: null }], notes: 'KPROOF KRO',
+      items: [{ itemId, quantity, uomId: null, unitPrice, lineId: null }], notes: 'KPROOF KRO',
     });
     await waitFor(() => sql1(`select count(*) from inv."PurchaseOrders" where "Id"='${id}'`) === '1', 'the order', 60000);
     await api('PUT', `/api/inventory/purchase-orders/${id}/send`, admin, {}, [200, 204]);
@@ -87,6 +87,14 @@ export default async function kro(admin) {
   await api('POST', `/api/kitchen/purchase-orders/${held.id}/receive`, admin, receipt(held, 30));
   await waitFor(() => Number(sql1(`select coalesce(sum("Qty"), 0) from kit."LineMaterialMovements" where "LineId"='${returning}' and "Kind"=1`)) === 30, 'the rice of the line', 60000);
 
+  // This line bought its 3.2 kg of lentils and was finished with half its servings, so it still holds 1.6.
+  const leaving = await line(m.lentilSoup.id, 40, w.main);
+  const lentils = await startedOrder(leaving, 3.2, i.lentils, 45);
+  await api('POST', `/api/kitchen/purchase-orders/${lentils.id}/receive`, admin, receipt(lentils, 3.2, 45));
+  await waitFor(() => Number(sql1(`select coalesce(sum("Qty"), 0) from kit."LineMaterialMovements" where "LineId"='${leaving}' and "Kind"=1`)) === 3.2, 'the lentils of the line', 60000);
+  await api('POST', `/api/kitchen/production-lines/${leaving}/start`, admin, {});
+  await api('POST', `/api/kitchen/production-lines/${leaving}/finish`, admin, { servings: 20, ingredients: null, notes: 'KPROOF KRO' });
+
   const orders = `select "PurchaseOrderId" from kit."MaterialRequests" where "LineId"='${buying}'`;
   const meal = `(select "StockItemId" from kit."Meals" where "Id"='${m.lentilSoup.id}')`;
   const lineBatches = (column) => `select coalesce(sum("${column}"), 0) from kit."MealBatches" where "ProductionLineId"='${producing}'`;
@@ -98,7 +106,8 @@ export default async function kro(admin) {
   const riceItem = `'${i.rice}'`;
   const badItem = randomUUID();
   const move = (quantity, notes = 'KPROOF KRO') => ({ quantity, warehouseId: w.main, notes });
-  // `count` reads the figures, `one` is what one record changes in them, `ids` are what the step's outbox messages name.
+  // `count` reads the figures, `one` is what one record changes in them, `ids` are what the step's outbox messages name;
+  // `sameAnswer`: the answer names the line and not the new record, so two records answer alike and only the figures tell them apart.
   const steps = {
     order: {
       path: `/api/kitchen/production-lines/${buying}/purchase-order`, status: 200, ids: [buying],
@@ -128,6 +137,18 @@ export default async function kro(admin) {
         `select coalesce(sum("Qty"), 0) from kit."LineMaterialMovements" where "LineId"='${returning}' and "Kind"=3`,
         balance(riceItem, w.empty), balance(riceItem, w.main)),
       one: [1, 1, -1, 1],
+    },
+    // The goods stay in the line's warehouse: they stop being held for the line, at 45 a kilogram.
+    leftover: {
+      path: `/api/kitchen/production-lines/${leaving}/return-leftover`, status: 200, ids: [leaving], sameAnswer: true,
+      body: { items: [{ itemId: i.lentils, qty: 0.1 }] },
+      changed: { items: [{ itemId: i.lentils, qty: 0.2 }] },
+      bad: { items: [{ itemId: i.lentils, qty: 100000 }] }, badStatus: 409,
+      count: () => numbers(
+        ...['count(*)', 'coalesce(sum("Qty"), 0)', 'coalesce(sum("Value"), 0)']
+          .map((f) => `select ${f} from kit."LineMaterialMovements" where "LineId"='${leaving}' and "Kind"=6`),
+        balance(`'${i.lentils}'`, w.main)),
+      one: [1, 0.1, 4.5, 0],
     },
     wasteOfLine: {
       path: '/api/kitchen/meal-waste', status: 201, ids: [producing],
@@ -203,12 +224,12 @@ export default async function kro(admin) {
       const answers = await Promise.all(Array.from({ length: 5 }, () => post(admin, x.path, x.body, together)));
       eq(answers[0].status, x.status, 'at the same moment');
       answers.forEach((a, k) => same(a, answers[0], `at the same moment, answer ${k + 1}`));
-      ok(answers[0].text !== first.text, 'a new key makes its own record');
+      ok(x.sameAnswer || answers[0].text !== first.text, 'a new key makes its own record');
       await is(2, 'at the same moment');
 
       const plain = [await post(admin, x.path, x.body), await post(admin, x.path, x.body, '')];
       plain.forEach((a) => eq(a.status, x.status, 'without a key'));
-      ok(plain[0].text !== plain[1].text, 'two answers without a key');
+      ok(x.sameAnswer || plain[0].text !== plain[1].text, 'two answers without a key');
       await is(4, 'without a key');
 
       const again = randomUUID();
@@ -226,7 +247,7 @@ export default async function kro(admin) {
     });
   }
 
-  await s.proof('KRO.10', 'a key that is not a UUID, or the empty UUID, is 400 on every step and nothing is done', async () => {
+  await s.proof('KRO.11', 'a key that is not a UUID, or the empty UUID, is 400 on every step and nothing is done', async () => {
     const all = Object.values(steps);
     const checks = [];
     for (const x of all) checks.push([x, await watch(x)]);
@@ -241,8 +262,8 @@ export default async function kro(admin) {
     for (const [, is] of checks) await is(0, 'an invalid key');
   });
 
-  await s.proof('KRO.11', 'a requestKey in the JSON body is ignored: without the header the step is done each time, with it the header counts', async () => {
-    for (const x of [steps.wasteOfLine, steps.extra, steps.return, steps.cost]) {
+  await s.proof('KRO.12', 'a requestKey in the JSON body is ignored: without the header the step is done each time, with it the header counts', async () => {
+    for (const x of [steps.wasteOfLine, steps.extra, steps.return, steps.cost, steps.leftover]) {
       const is = await watch(x);
       const inBody = randomUUID();
       const body = { ...x.body, requestKey: inBody };
@@ -257,7 +278,7 @@ export default async function kro(admin) {
     }
   });
 
-  await s.proof('KRO.12', 'the same request written another way (property order, 1 and 1.000) is the same request', async () => {
+  await s.proof('KRO.13', 'the same request written another way (property order, 1 and 1.000) is the same request', async () => {
     const is = await watch(steps.return);
     const key = randomUUID();
     const first = await post(admin, steps.return.path, steps.return.body, key);
@@ -270,7 +291,7 @@ export default async function kro(admin) {
   const cookUser = await roleOnlyUser(admin, 'Cook', 'krocook');
   const cook = await userToken(admin, cookUser);
 
-  await s.proof('KRO.13', 'the key of another step, or of another employee, is 409 and says nothing about the first request', async () => {
+  await s.proof('KRO.14', 'the key of another step, or of another employee, is 409 and says nothing about the first request', async () => {
     const waste = await watch(steps.wasteOfLine);
     const extra = await watch(steps.extra);
     const key = randomUUID();
@@ -289,7 +310,7 @@ export default async function kro(admin) {
     await extra(0, 'no extra');
   });
 
-  await s.proof('KRO.14', 'a receipt with an invoice, repeated: one receipt and one attachment; another file or another file name is 409', async () => {
+  await s.proof('KRO.15', 'a receipt with an invoice, repeated: one receipt and one attachment; another file or another file name is 409', async () => {
     const is = await watch(steps.receive);
     const files = () => Number(sql1(`select count(*) from inv."Attachments" where "OwnerId" in (${receipts})`));
     const before = files();
@@ -311,7 +332,7 @@ export default async function kro(admin) {
     eq(files() - before, 1, 'one attachment');
   });
 
-  await s.proof('KRO.15', 'an order for several lines, and adding to that draft, repeated: the quantities are on the order once', async () => {
+  await s.proof('KRO.16', 'an order for several lines, and adding to that draft, repeated: the quantities are on the order once', async () => {
     const warehouse = await w.warehouse(`KPROOF KRO أمر ${w.t}`);
     await api('POST', '/api/kitchen/warehouses', admin, { warehouseId: warehouse, makeDefault: false });
     const a = await line(m.riceChicken.id, 20, warehouse);
@@ -345,7 +366,7 @@ export default async function kro(admin) {
     eq(sql1(`select count(*) from kit."MaterialRequests" where "LineId" in ('${a}', '${b}')`), '4', 'one material request per line and press');
   });
 
-  await s.proof('KRO.16', 'money: hidden from a caller without Kitchen.Costing.View on the first answer and on a repeat, and stored in full', async () => {
+  await s.proof('KRO.17', 'money: hidden from a caller without Kitchen.Costing.View on the first answer and on a repeat, and stored in full', async () => {
     const full = (key, path) => sql1(`select ("Answer" #>> '${path}') is not null from kit."HandledRequests" where "Key"='${key}'`);
     // A return is not a Cook's step: a dedicated user with that one permission and no role.
     const email = 'kproof.kroreturns@local';
@@ -366,6 +387,7 @@ export default async function kro(admin) {
       { x: steps.receive, token: cook, employee: cookUser.id, read: (d) => d.lines[0].rate, path: '{lines,0,rate}' },
       { x: steps.toWarehouse, token: cook, employee: cookUser.id, read: (d) => d.unitCost, path: '{unitCost}' },
       { x: steps.return, token: returner, employee: id, read: (d) => d.lines[0].value, path: '{lines,0,value}' },
+      { x: steps.leftover, token: cook, employee: cookUser.id, read: (d) => d.estCost, path: '{estCost}' },
     ];
     for (const { x, token, employee, read, path } of cases) {
       const is = await watch(x);
@@ -389,7 +411,7 @@ export default async function kro(admin) {
     eq(sql1(`select count(*) from shared.audit_logs where entity_name like '%HandledRequest%'`), '0', 'nothing in the audit log');
   });
 
-  await s.proof('KRO.17', 'check-readiness-lock.mjs fails when a step loses its lock or its key guard (on a copy of the source)', async () => {
+  await s.proof('KRO.18', 'check-readiness-lock.mjs fails when a step loses its lock or its key guard (on a copy of the source)', async () => {
     const root = mkdtempSync(join(tmpdir(), 'kro-lock-'));
     const check = () => spawnSync(process.execPath, [join(REPO, 'scripts', 'kproof', 'check-readiness-lock.mjs'), `--kitchen-root=${root}`], { encoding: 'utf8' });
     try {
@@ -402,6 +424,7 @@ export default async function kro(admin) {
         ['Materials/ConfirmKitchenReturn.cs', 'CreateKitchenReturnHandler', true], ['MealsOut/MealsOut.cs', 'CreateMealWasteHandler', false],
         ['Extras/CreateProductionExtra.cs', 'CreateProductionExtraHandler', true], ['Production/LineOtherCostHandlers.cs', 'AddLineOtherCostHandler', false],
         ['MealsOut/MealsToWarehouse.cs', 'MoveMealsToWarehouseHandler', true], ['MealsOut/MealsToWarehouse.cs', 'ReturnMealsToKitchenHandler', true],
+        ['Lines/StartProductionLine.cs', 'ReturnLineLeftoverHandler', true],
       ];
       for (const [file, handler, locks] of handlers) {
         const path = join(features, ...file.split('/'));

@@ -32,8 +32,9 @@ internal sealed class RunEndpoints : IEndpoint
         k.MapPost("/production-lines/{id:guid}/finish", async (Guid id, FinishProductionLineRequest r, ICommandHandler<FinishProductionLineCommand, ProductionLineSummary> handler, CancellationToken ct) =>
             (await handler.HandleAsync(new FinishProductionLineCommand(id, r.Servings, r.Ingredients, r.Notes), ct)).Match(Results.Ok, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Produce);
-        k.MapPost("/production-lines/{id:guid}/return-leftover", async (Guid id, ReturnLineLeftoverRequest r, ICommandHandler<ReturnLineLeftoverCommand, ProductionLineSummary> handler, CancellationToken ct) =>
-            (await handler.HandleAsync(new ReturnLineLeftoverCommand(id, r.Items ?? []), ct)).Match(Results.Ok, p => p.ToProblem()))
+        k.MapPost("/production-lines/{id:guid}/return-leftover", async (Guid id, ReturnLineLeftoverRequest r, HttpRequest http,
+            ICommandHandler<ReturnLineLeftoverCommand, ProductionLineSummary> handler, CancellationToken ct) =>
+            (await RequestKeyHeader.SendAsync(http, key => handler.HandleAsync(new ReturnLineLeftoverCommand(id, r.Items ?? [], key), ct))).Match(Results.Ok, p => p.ToProblem()))
             .RequirePermission(KitchenPermissions.Production.Produce);
 
         k.MapGet("/production-runs", async (IQueryHandler<GetProductionRunsQuery, IReadOnlyList<ProductionRunSummary>> handler, CancellationToken ct, Guid? lineId = null) =>

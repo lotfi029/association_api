@@ -22,6 +22,7 @@ internal static class KitchenSteps
     public const string LineOtherCost = "line-other-cost";
     public const string MealsToWarehouse = "meals-to-warehouse";
     public const string MealsFromWarehouse = "meals-from-warehouse";
+    public const string LineLeftoverReturn = "line-leftover-return";
 }
 
 /// <summary>

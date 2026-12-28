@@ -79,8 +79,8 @@ public sealed record FinishProductionLineCommand(Guid LineId, int Servings, IRea
 public sealed record FinishProductionLineRequest(int Servings, IReadOnlyList<RunIngredientInput>? Ingredients, string? Notes);
 
 /// <summary>KPW: «إرجاع للمخزن» - leftover of a finished line goes back to the kitchen store's shared stock (any quantity up to
-/// what is left).</summary>
-public sealed record ReturnLineLeftoverCommand(Guid LineId, IReadOnlyList<MaterialQtyInput> Items) : ICommand<ProductionLineSummary>;
+/// what is left). <c>RequestKey</c>: the <c>Idempotency-Key</c> header - a repeat returns once.</summary>
+public sealed record ReturnLineLeftoverCommand(Guid LineId, IReadOnlyList<MaterialQtyInput> Items, Guid? RequestKey = null) : ICommand<ProductionLineSummary>;
 
 public sealed record ReturnLineLeftoverRequest(IReadOnlyList<MaterialQtyInput> Items);
 
