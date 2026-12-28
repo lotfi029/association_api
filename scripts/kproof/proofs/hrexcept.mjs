@@ -7,7 +7,8 @@
 //      its reason and author, and no longer counts
 //   4  the notice carries the person's name (= their file) and the reason (= the map); endless, ended and far ones are not in it
 //   5  giving and denying change what the map says the person has, and cancelling puts it back; nobody changes their own
-//   6  a department manager gets 403; given the permission, their own people are read and anyone else is 404
+//   6  a department manager gets 403; given the permission, their own people are read and anyone else is 404;
+//      the notice gives them their own people only, and the Admin and HR everyone
 // Refusals on a more-privileged person are rv1 6 and 10. Fresh KPROOF-RV people per run (rvlib.mjs).
 import { api, dayOffset, eq, ok, sql, sql1, suite, today, userToken } from './lib.mjs';
 import { expectError } from './finlib.mjs';
@@ -143,6 +144,14 @@ export default async function hrexcept(f) {
     eq((await map(allowed, inside.id)).get('HR.Employees.View').madeByNameAr, await myName(allowed), 'the manager is the author');
     await expectError('GET', url(outside.id, 'map'), allowed, undefined, 404, 'Employee.NotFound');
     await expectError('POST', url(outside.id, 'batch'), allowed, batch, 404, 'Employee.NotFound');
+    const soon = { reason: 'KPROOF ينتهي قريبًا', items: [item(VIEW, 'Granted', endOf(dayOffset(1)))] };
+    for (const person of [inside, outside]) await api('POST', url(person.id, 'batch'), admin, soon, [204]);
+    const noticed = async (token) => (await api('GET', '/api/permissions/expiring', token)).map((r) => r.employeeId);
+    for (const [who, token] of [['Admin', admin], ['HR', hr]]) {
+      const all = await noticed(token);
+      ok(all.includes(inside.id) && all.includes(outside.id), `${who}: the notice holds both people`);
+    }
+    eq((await noticed(allowed)).join(), inside.id, 'the manager: the notice holds only the person inside');
   });
 
   return s.results;

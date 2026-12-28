@@ -2,15 +2,16 @@
 // API then does. Proofs:
 //   1  mayGive of every role in GET /api/roles = whether POST /api/employees/{id}/roles/{roleId} is accepted (204 / 403), for the
 //      Admin, HR and a department manager who was given the right to assign roles; a plain department manager may give none
-//   2  mayGive on GET /api/employees/{id}/roles = the same role in the list, and = whether removing it is accepted; false for the
-//      Auditor, who reads the roles and gives none
+//   2  mayGive on GET /api/employees/{id}/roles = the same role in the list, and = whether removing it is accepted, for HR and
+//      a department manager who may assign roles; false for the Auditor, who reads the roles and gives none
 //   3  .../roles/{roleId}/effect = the difference between the person's permission map before and after the role is given, and
-//      between after and before when it is removed: with implied permissions, another role, an exception and a denial
+//      between after and before when it is removed: with implied permissions, another role, an exception, a denial and a denial that
+//      has ended
 //   4  the effect needs only the right to assign roles: 200 for who can't read the map; 403 without it, 404 outside a manager's
 //      departments and for an unknown role
 //   5  canHoldRoles = whether a role is accepted: false before sign-in was ever granted, true after, and after it is turned off
 // Fresh KPROOF-RV people per run (rvlib.mjs).
-import { api, eq, log, ok, suite, userToken } from './lib.mjs';
+import { api, eq, log, ok, sql, suite, userToken } from './lib.mjs';
 import { expectError } from './finlib.mjs';
 import { attempt, giveRole, newDepartment, newEmployee, newUser, roleId, setManager } from './rvlib.mjs';
 
@@ -67,16 +68,20 @@ export default async function hrroles(f) {
   });
 
   await s.proof(2, 'mayGive on a person\'s roles = the list, and = whether removing the role is accepted', async () => {
-    const listed = Object.fromEntries((await api('GET', '/api/roles', hr)).map((r) => [r.id, r.mayGive]));
     const person = await newTarget(mine);
-    for (const name of ['Employee', 'Manager', 'Cook']) await giveRole(admin, person.id, name);
-    for (const r of await api('GET', `/api/employees/${person.id}/roles`, hr)) {
-      eq(r.mayGive, listed[r.id], `${r.name}: both reads`);
-      eq(r.mayGive, r.name !== 'Cook', r.name);
+    for (const [who, token, holder] of [['HR', hr, person], ['a manager who gives roles', givingManager, await newTarget(other)]]) {
+      const listed = Object.fromEntries((await api('GET', '/api/roles', token)).map((r) => [r.id, r.mayGive]));
+      for (const name of ['Employee', 'Manager', 'Cook']) await giveRole(admin, holder.id, name);
+      const held = await api('GET', `/api/employees/${holder.id}/roles`, token);
+      eq(names(held.map((r) => r.name)), 'Cook,Employee,Manager', `${who}: the person's roles`);
+      for (const r of held) {
+        eq(r.mayGive, listed[r.id], `${who}: ${r.name}: both reads`);
+        eq(r.mayGive, r.name !== 'Cook', `${who}: ${r.name}`);
+      }
+      await expectError('DELETE', rolePath(holder.id, idOf('Cook')), token, undefined, 403, BEYOND);
+      await api('DELETE', rolePath(holder.id, idOf('Cook')), admin, undefined, [204]);
+      for (const name of ['Employee', 'Manager']) await api('DELETE', rolePath(holder.id, idOf(name)), token, undefined, [204]);
     }
-    await expectError('DELETE', rolePath(person.id, idOf('Cook')), hr, undefined, 403, BEYOND);
-    await api('DELETE', rolePath(person.id, idOf('Cook')), admin, undefined, [204]);
-    for (const name of ['Employee', 'Manager']) await api('DELETE', rolePath(person.id, idOf(name)), hr, undefined, [204]);
     const auditor = await newUser(admin, 'colleague', ['Auditor']);
     const seen = await api('GET', '/api/roles', auditor.token);
     eq(names(seen.filter((r) => r.mayGive).map((r) => r.name)), '', 'the Auditor gives none');
@@ -125,6 +130,11 @@ export default async function hrroles(f) {
     await exception(person.id, 'deny', 'Inventory.Reports.View');
     const withDenial = await check('with a denial', 'InventoryManager');
     ok(withGrant.includes('Inventory.Reports.View') && !withDenial.some((p) => p.startsWith('Inventory.Reports.')), 'the denied one and what needs it are left out');
+
+    // The denial ends. Moved into the past in the database: the API never accepts an end that has passed.
+    sql(`update hr.user_permission_overrides set "ExpiresAt"=now() - interval '1 day' where "UserId"='${person.id}' and "Permission"='Inventory.Reports.View'`);
+    const withEnded = await check('with a denial that has ended', 'InventoryManager');
+    eq(names(withEnded), names(withGrant), 'an ended denial hides nothing: the same as before it was made');
   });
 
   await s.proof(4, 'Who may read the effect: the right to assign roles, inside one\'s own scope', async () => {

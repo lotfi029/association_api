@@ -16,7 +16,7 @@ public sealed class UserPermissionOverrideTests
     private static readonly DateTimeOffset _endOfLastDay = StartOf(_lastDay.AddDays(1)).AddSeconds(-1);
 
     [Fact]
-    public void It_works_through_the_whole_last_day_in_Cairo()
+    public void Ending_at_the_last_second_of_a_Cairo_day_it_works_that_day_and_not_the_next()
     {
         UserPermissionOverride exception = Grant(_endOfLastDay);
 

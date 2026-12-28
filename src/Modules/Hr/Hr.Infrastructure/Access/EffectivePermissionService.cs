@@ -64,13 +64,7 @@ internal sealed class EffectivePermissionService(HrDbContext db, IPermissionRegi
 
     private async Task<Hr.Domain.Access.PermissionSet> EvaluateAsync(Guid employeeId, string stamp, CancellationToken ct)
     {
-        List<string> roleGrants = await (
-            from ur in db.UserRoles
-            join rc in db.RoleClaims on ur.RoleId equals rc.RoleId
-            where ur.UserId == employeeId && rc.ClaimType == PermissionClaim.Type
-            select rc.ClaimValue!)
-            .Distinct()
-            .ToListAsync(ct);
+        List<string> roleGrants = await RoleGrantsAsync(employeeId, exceptRoleId: null, ct);
 
         // DR: authentication infrastructure with no request error path - a refusal stays an exception, as before.
         return PermissionEvaluator.Evaluate(employeeId, roleGrants, await LiveOverridesAsync(employeeId, ct), registry, stamp).ValueOrThrow();
@@ -79,13 +73,7 @@ internal sealed class EffectivePermissionService(HrDbContext db, IPermissionRegi
     // Reads no watched set either (see GetPermissionNamesAsync).
     public async Task<IReadOnlySet<string>> GetRoleEffectAsync(Guid employeeId, Guid roleId, CancellationToken ct)
     {
-        List<string> otherGrants = await (
-            from ur in db.UserRoles
-            join rc in db.RoleClaims on ur.RoleId equals rc.RoleId
-            where ur.UserId == employeeId && ur.RoleId != roleId && rc.ClaimType == PermissionClaim.Type
-            select rc.ClaimValue!)
-            .Distinct()
-            .ToListAsync(ct);
+        List<string> otherGrants = await RoleGrantsAsync(employeeId, exceptRoleId: roleId, ct);
         List<string> roleGrants = await db.RoleClaims
             .Where(rc => rc.RoleId == roleId && rc.ClaimType == PermissionClaim.Type)
             .Select(rc => rc.ClaimValue!)
@@ -93,6 +81,16 @@ internal sealed class EffectivePermissionService(HrDbContext db, IPermissionRegi
 
         return PermissionEvaluator.EffectOfRole(otherGrants, roleGrants, await LiveOverridesAsync(employeeId, ct), registry);
     }
+
+    /// <summary>What the employee's roles give, without <paramref name="exceptRoleId"/> when there is one.</summary>
+    private async Task<List<string>> RoleGrantsAsync(Guid employeeId, Guid? exceptRoleId, CancellationToken ct) =>
+        await (
+            from ur in db.UserRoles
+            join rc in db.RoleClaims on ur.RoleId equals rc.RoleId
+            where ur.UserId == employeeId && (exceptRoleId == null || ur.RoleId != exceptRoleId) && rc.ClaimType == PermissionClaim.Type
+            select rc.ClaimValue!)
+            .Distinct()
+            .ToListAsync(ct);
 
     private async Task<List<(string Permission, bool IsGranted, DateTimeOffset? ExpiresAt)>> LiveOverridesAsync(
         Guid employeeId, CancellationToken ct)
