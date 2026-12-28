@@ -10,8 +10,8 @@ internal static class RoleErrors
     public static readonly Error SystemRoleCannotBeRenamed =
         Error.Conflict("Role.SystemRoleCannotBeRenamed", "A system role cannot be renamed.");
 
-    public static readonly Error SystemRoleCannotBeDeleted =
-        Error.Conflict("Role.SystemRoleCannotBeDeleted", "A system role cannot be deleted.");
+    public static readonly Error DefaultRoleCannotBeDeleted =
+        Error.Conflict("Role.DefaultRoleCannotBeDeleted", "A default role cannot be deleted.");
 
     public static readonly Error HasMembers =
         Error.Conflict("Role.HasMembers", "This role still has members; reassign them before deleting it.");

@@ -1015,8 +1015,8 @@
   <data name="Role.SystemRoleCannotBeRenamed" xml:space="preserve">
     <value>A system role cannot be renamed.</value>
   </data>
-  <data name="Role.SystemRoleCannotBeDeleted" xml:space="preserve">
-    <value>A system role cannot be deleted.</value>
+  <data name="Role.DefaultRoleCannotBeDeleted" xml:space="preserve">
+    <value>A default role cannot be deleted. Only roles the association added can be.</value>
   </data>
   <data name="Role.HasMembers" xml:space="preserve">
     <value>This role still has members; reassign them before deleting it.</value>

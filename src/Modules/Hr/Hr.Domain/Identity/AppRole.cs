@@ -42,8 +42,8 @@ internal sealed class AppRole : IdentityRole<Guid>, IAuditable
         IsSystemRole = true,
     };
 
-    /// <summary>Not gated by G2 - only <see cref="Rename"/> and <see cref="EnsureDeletable"/>
-    /// are; a system role's Arabic label and description can still be edited freely.</summary>
+    /// <summary>Not gated by G2 - only <see cref="Rename"/> is; a system role's Arabic label and
+    /// description can still be edited freely.</summary>
     public void UpdateDetails(string? nameAr, string? description)
     {
         NameAr = nameAr;
@@ -71,17 +71,6 @@ internal sealed class AppRole : IdentityRole<Guid>, IAuditable
 
         Name = name;
         NormalizedName = normalizedName;
-
-        return Result.Success();
-    }
-
-    /// <summary>G2: a system role cannot be deleted.</summary>
-    public Result EnsureDeletable()
-    {
-        if (IsSystemRole)
-        {
-            return RoleErrors.SystemRoleCannotBeDeleted;
-        }
 
         return Result.Success();
     }

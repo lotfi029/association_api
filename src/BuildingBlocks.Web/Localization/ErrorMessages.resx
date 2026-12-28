@@ -1027,8 +1027,8 @@
   <data name="Role.SystemRoleCannotBeRenamed" xml:space="preserve">
     <value>لا يمكن إعادة تسمية دور من أدوار النظام.</value>
   </data>
-  <data name="Role.SystemRoleCannotBeDeleted" xml:space="preserve">
-    <value>لا يمكن حذف دور من أدوار النظام.</value>
+  <data name="Role.DefaultRoleCannotBeDeleted" xml:space="preserve">
+    <value>لا يمكن حذف دور افتراضي. يمكن حذف الأدوار التي أضافتها الجمعية فقط.</value>
   </data>
   <data name="Role.HasMembers" xml:space="preserve">
     <value>ما زال لهذا الدور أعضاء؛ انقلهم قبل حذفه.</value>
