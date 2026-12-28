@@ -27,10 +27,12 @@ internal sealed class UnlockEmployeeValidator : AbstractValidator<UnlockEmployee
 /// the next sign-in succeed regardless. Now that lockout is real, leaving the counter at 5+ would
 /// re-trip <c>IsLockedOutAsync</c>... on the FIRST subsequent failed attempt, one strike instead
 /// of five - an unlock that does not actually restore five attempts. SEC-2/B1: now scope-checked
-/// via <c>ScopeGuard</c>. No G5 self-check - unlocking oneself is not an escalation.
+/// via <c>ScopeGuard</c>. No G5 self-check - unlocking oneself is not an escalation. Then
+/// <c>PrivilegeGuard</c>: a locked more-privileged person waits the half hour or asks an administrator.
 /// </summary>
 internal sealed class UnlockEmployeeHandler(
-    HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext)
+    HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext,
+    IEffectivePermissionService permissions)
     : ICommandHandler<UnlockEmployeeCommand>
 {
     public async Task<Result> HandleAsync(UnlockEmployeeCommand command, CancellationToken ct = default)
@@ -46,6 +48,12 @@ internal sealed class UnlockEmployeeHandler(
         if (employee is null)
         {
             return Result.Failure(EmployeeErrors.NotFound);
+        }
+
+        Result withinActor = await PrivilegeGuard.EnsureTargetWithinActorAsync(permissions, currentUser, command.EmployeeId, ct);
+        if (withinActor.IsFailure)
+        {
+            return withinActor;
         }
 
         employee.LockoutEnd = null;

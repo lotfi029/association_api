@@ -15,6 +15,11 @@ internal static class PermissionErrors
         "Permission.CannotGrantPermissionYouLack",
         "You cannot grant a permission you do not hold yourself, unless you hold Identity.Roles.AssignPermissions.");
 
+    /// <summary>Ending a denial hands the permission back, so it follows the same rule as granting one.</summary>
+    public static readonly Error CannotLiftDenialYouLack = Error.Conflict(
+        "Permission.CannotLiftDenialYouLack",
+        "You cannot lift the denial of a permission you do not hold, or end it earlier; ask an administrator.");
+
     public static readonly Error ExpiryMustBeInFuture =
         Error.BadRequest("Permission.ExpiryMustBeInFuture", "ExpiresAt must be in the future.");
 

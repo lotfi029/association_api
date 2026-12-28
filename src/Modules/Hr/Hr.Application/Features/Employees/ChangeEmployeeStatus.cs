@@ -32,7 +32,8 @@ internal sealed class ChangeEmployeeStatusValidator : AbstractValidator<ChangeEm
 /// checked against G1 (<c>AccessRails.WouldRemainHeldWithoutEmployeeAsync</c>) BEFORE the mutation
 /// - stripping system access from the last enabled holder of <c>Identity.Roles.AssignPermissions</c>
 /// would lock the organization out of ever granting it again, the same rail H4/H5's role/
-/// permission removal paths already enforce.
+/// permission removal paths already enforce. Before it, <c>PrivilegeGuard</c>: the status of a
+/// more-privileged person is not the actor's to change.
 /// <para>
 /// <b>SEC-2/R1: also blocks acting on one's own id, unconditionally.</b> Not a source-ported
 /// check - a plain self-lockout guard, the same shape and the same reason as
@@ -53,7 +54,7 @@ internal sealed class ChangeEmployeeStatusValidator : AbstractValidator<ChangeEm
 /// </summary>
 internal sealed class ChangeEmployeeStatusHandler(
     HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, IDomainEventQueue eventQueue, TimeProvider timeProvider,
-    IPermissionRegistry registry)
+    IPermissionRegistry registry, IEffectivePermissionService permissions)
     : ICommandHandler<ChangeEmployeeStatusCommand>
 {
     public async Task<Result> HandleAsync(ChangeEmployeeStatusCommand command, CancellationToken ct = default)
@@ -74,6 +75,12 @@ internal sealed class ChangeEmployeeStatusHandler(
         if (employee is null)
         {
             return Result.Failure(EmployeeErrors.NotFound);
+        }
+
+        Result withinActor = await PrivilegeGuard.EnsureTargetWithinActorAsync(permissions, currentUser, command.Id, ct);
+        if (withinActor.IsFailure)
+        {
+            return withinActor;
         }
 
         _ = EnumInput.TryParseDefined(command.NewStatus, out EmploymentStatus newStatus); // RV1 (HR-M4): the validator already rejected an undefined value

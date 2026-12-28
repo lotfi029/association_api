@@ -3468,4 +3468,7 @@
   <data name="Preference.InvalidId" xml:space="preserve">
     <value>معرّف العنصر المثبّت مطلوب، ولا يزيد على {0} حرفًا.</value>
   </data>
+  <data name="Permission.CannotLiftDenialYouLack" xml:space="preserve">
+    <value>لا يمكنك إلغاء منع صلاحية لا تملكها، ولا تقديم موعد انتهائه؛ اطلب ذلك من مسؤول النظام.</value>
+  </data>
 </root>

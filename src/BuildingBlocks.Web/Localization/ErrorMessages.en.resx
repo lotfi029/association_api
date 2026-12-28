@@ -3456,4 +3456,7 @@
   <data name="Preference.InvalidId" xml:space="preserve">
     <value>A pinned item's id must be 1 to {0} characters.</value>
   </data>
+  <data name="Permission.CannotLiftDenialYouLack" xml:space="preserve">
+    <value>You cannot lift the denial of a permission you do not hold, or end it earlier; ask an administrator.</value>
+  </data>
 </root>
