@@ -3,6 +3,7 @@ using FluentValidation;
 using Hr.Contracts.Roles;
 using Hr.Domain.Errors;
 using Hr.Domain.Identity;
+using Hr.Infrastructure;
 using Hr.Infrastructure.Access;
 using Microsoft.AspNetCore.Identity;
 using SharedKernel;
@@ -15,7 +16,7 @@ internal sealed class UpdateRoleValidator : AbstractValidator<UpdateRoleCommand>
     {
         RuleFor(c => c.RoleId).NotEmpty();
         RuleFor(c => c.Name).NotEmpty().MaximumLength(256);
-        RuleFor(c => c.NameAr).MaximumLength(100);
+        RuleFor(c => c.NameAr).NotEmpty().WithMessage("اسم الدور بالعربية مطلوب.").MaximumLength(100);
         RuleFor(c => c.Description).MaximumLength(500);
     }
 }
@@ -23,8 +24,8 @@ internal sealed class UpdateRoleValidator : AbstractValidator<UpdateRoleCommand>
 /// <summary>G2: the <c>Name</c> of each of the 15 default roles in <see cref="RoleCatalog"/> is fixed, the four system roles
 /// among them (owner, 2026-12-28): the catalog finds a role by it, so a renamed one would stop being a default role. The Arabic
 /// label and description are not (<see cref="AppRole.UpdateDetails"/>). The name is therefore only checked when the caller
-/// actually asked for a different one - an update that leaves it unchanged must succeed.</summary>
-internal sealed class UpdateRoleHandler(RoleManager<AppRole> roleManager) : ICommandHandler<UpdateRoleCommand>
+/// actually asked for a different one - an update that leaves it unchanged must succeed. The Arabic name likewise.</summary>
+internal sealed class UpdateRoleHandler(RoleManager<AppRole> roleManager, HrDbContext db) : ICommandHandler<UpdateRoleCommand>
 {
     public async Task<Result> HandleAsync(UpdateRoleCommand command, CancellationToken ct = default)
     {
@@ -53,13 +54,18 @@ internal sealed class UpdateRoleHandler(RoleManager<AppRole> roleManager) : ICom
             }
         }
 
-        role.UpdateDetails(command.NameAr, command.Description);
+        string nameAr = command.NameAr!.Trim();
+        if (!string.Equals(role.NameAr?.Trim(), nameAr, StringComparison.Ordinal) && await RoleArabicName.IsUsedAsync(db, nameAr, ct))
+        {
+            return Result.Failure(RoleErrors.DuplicateNameAr);
+        }
+
+        role.UpdateDetails(nameAr, command.Description);
 
         IdentityResult updateResult = await roleManager.UpdateAsync(role);
         if (!updateResult.Succeeded)
         {
-            string description = string.Join("; ", updateResult.Errors.Select(e => e.Description));
-            return Result.Failure(Error.BadRequest("Role.UpdateFailed", description));
+            return Result.Failure(RoleErrors.UpdateFailed);
         }
 
         return Result.Success();

@@ -7,9 +7,6 @@ internal static class RoleErrors
 {
     public static readonly Error NotFound = Error.NotFound("Role.NotFound", "Role was not found.");
 
-    public static readonly Error SystemRoleCannotBeRenamed =
-        Error.Conflict("Role.SystemRoleCannotBeRenamed", "A system role cannot be renamed.");
-
     public static readonly Error DefaultRoleCannotBeDeleted =
         Error.Conflict("Role.DefaultRoleCannotBeDeleted", "A default role cannot be deleted.");
 
@@ -47,6 +44,19 @@ internal static class RoleErrors
 
     public static readonly Error DuplicateName =
         Error.Conflict("Role.DuplicateName", "A role with this name already exists.");
+
+    public static readonly Error DuplicateNameAr =
+        Error.Conflict("Role.DuplicateNameAr", "Another role already has this Arabic name.");
+
+    public static readonly Error CreateFailed = Error.BadRequest("Role.CreateFailed", "The role could not be created.");
+
+    public static readonly Error UpdateFailed = Error.BadRequest("Role.UpdateFailed", "The role could not be saved.");
+
+    public static readonly Error DeleteFailed = Error.BadRequest("Role.DeleteFailed", "The role could not be deleted.");
+
+    public static readonly Error AssignFailed = Error.BadRequest("Role.AssignFailed", "The role could not be given.");
+
+    public static readonly Error RemoveFailed = Error.BadRequest("Role.RemoveFailed", "The role could not be removed.");
 
     public static readonly Error AlreadyMember =
         Error.Conflict("Role.AlreadyMember", "This employee already holds this role.");

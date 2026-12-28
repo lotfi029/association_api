@@ -91,7 +91,7 @@ async function lastingUser(admin, label, roleName) {
 /** A lasting role of the proof's own, holding exactly `permissions`. */
 async function lastingRole(admin, name, permissions) {
   const existing = (await api('GET', '/api/roles', admin)).find((r) => r.name === name);
-  const id = existing?.id ?? (await api('POST', '/api/roles', admin, { name, nameAr: 'KPROOF-دور تجربة', description: 'KPROOF RR' }, [201])).id;
+  const id = existing?.id ?? (await api('POST', '/api/roles', admin, { name, nameAr: `KPROOF-دور تجربة ${name}`, description: 'KPROOF RR' }, [201])).id;
   await api('PUT', `/api/roles/${id}/permissions`, admin, { permissions });
   return id;
 }

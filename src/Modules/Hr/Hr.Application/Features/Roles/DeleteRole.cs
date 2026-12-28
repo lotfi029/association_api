@@ -27,6 +27,7 @@ internal sealed class DeleteRoleHandler(RoleManager<AppRole> roleManager, HrDbCo
 {
     public async Task<Result> HandleAsync(DeleteRoleCommand command, CancellationToken ct = default)
     {
+        await RoleLock.AcquireAsync(db, command.RoleId, ct); // before the first read: the members counted below are all there are
         AppRole? role = await roleManager.FindByIdAsync(command.RoleId.ToString());
         if (role is null)
         {
@@ -47,8 +48,7 @@ internal sealed class DeleteRoleHandler(RoleManager<AppRole> roleManager, HrDbCo
         IdentityResult deleteResult = await roleManager.DeleteAsync(role);
         if (!deleteResult.Succeeded)
         {
-            string description = string.Join("; ", deleteResult.Errors.Select(e => e.Description));
-            return Result.Failure(Error.BadRequest("Role.DeleteFailed", description));
+            return Result.Failure(RoleErrors.DeleteFailed);
         }
 
         return Result.Success();

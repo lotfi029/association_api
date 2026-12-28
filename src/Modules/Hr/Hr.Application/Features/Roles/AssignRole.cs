@@ -57,6 +57,7 @@ internal sealed class AssignRoleHandler(
             return Result.Failure(EmployeeErrors.AccessNotGranted);
         }
 
+        await RoleLock.AcquireAsync(db, command.RoleId, ct); // a role being deleted is gone (404) once this returns
         AppRole? role = await roleManager.FindByIdAsync(command.RoleId.ToString());
         if (role is null)
         {
@@ -84,8 +85,7 @@ internal sealed class AssignRoleHandler(
         IdentityResult addResult = await userManager.AddToRoleAsync(employee, role.Name!);
         if (!addResult.Succeeded)
         {
-            string description = string.Join("; ", addResult.Errors.Select(e => e.Description));
-            return Result.Failure(Error.BadRequest("Role.AssignFailed", description));
+            return Result.Failure(RoleErrors.AssignFailed);
         }
 
         return Result.Success();

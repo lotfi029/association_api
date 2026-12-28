@@ -8,7 +8,8 @@
 //   5  the list stays in name order across its pages, with nobody twice and nobody missing
 // What «المطلوب الآن» needs (association_docs#182):
 //   6  lockoutEnd, mustChangePassword and mayManage on each row = GET /api/employees/{id}, for the Admin, HR and a manager; a lock
-//      that has passed, or of a person who can't sign in, is null; unlocking empties it
+//      that has passed, or of a person who can't sign in, is null; unlocking empties it. For HR an exception decides mayManage
+//      both ways: one that gives a permission HR lacks, and one that denies the only such permission of the person's role
 //   7  exceptionEndsAt = the nearest end GET /api/permissions/expiring has for the person, and null for everyone else; it follows
 //      the notice period; a manager without the permission gets null on every row and no period, with it their own people's
 //   8  roleNamesAr of GET /api/employees/{id} = the row's, for the Admin, HR, an Auditor and a manager (null for the manager)
@@ -111,6 +112,19 @@ export default async function hrlist(f) {
     const lock = (id, when) => sql(`update hr."AspNetUsers" set "LockoutEnd" = now() + interval '${when}' where "Id" = '${id}'`);
     const passed = await newEmployee(admin, 'colleague', { departmentId: other });
     await api('POST', `/api/employees/${passed.id}/access/grant-with-generated-password`, admin);
+    const LACKED = 'Finance.Transactions.View'; // HR does not hold it
+    const exception = (id, kind) => api('POST', `/api/employees/${id}/permissions/${kind}`, admin, { permission: LACKED, reason: 'KPROOF #182', expiresAt: null }, [204]);
+    const given = await newEmployee(admin, 'colleague', { departmentId: other });
+    await exception(given.id, 'grant');
+    const denied = await newEmployee(admin, 'colleague', { departmentId: other });
+    await api('POST', `/api/employees/${denied.id}/access/grant-with-generated-password`, admin);
+    const roleName = `KPROOF-HRLIST-${f.tag}`;
+    const added = await api('POST', '/api/roles', admin, { name: roleName, nameAr: `KPROOF-دور القائمة ${f.tag}`, description: 'KPROOF #182' }, [201]);
+    await api('PUT', `/api/roles/${added.id}/permissions`, admin, { permissions: [LACKED] });
+    await giveRole(admin, denied.id, roleName);
+    const before = (await list(hr, { departmentId: other })).items.find((r) => r.id === denied.id);
+    eq(before.mayManage, false, 'HR: a role with a permission HR lacks, before the denial');
+    await exception(denied.id, 'deny');
     lock(two.id, '30 minutes'); // Cook and Storekeeper, a temporary password
     lock(passed.id, '-1 minute');
     lock(none.id, '30 minutes'); // never had sign-in
@@ -129,7 +143,11 @@ export default async function hrlist(f) {
       ok(of(two.id).lockoutEnd !== null && of(two.id).mustChangePassword, `${who}: locked, with a temporary password`);
       eq(of(two.id).mayManage, who === 'Admin', `${who}: on a Cook and Storekeeper`);
       eq(`${of(none.id).lockoutEnd} ${of(none.id).mayManage}`, 'null true', `${who}: a person who can't sign in`);
-      if (who !== 'manager') eq(of(passed.id).lockoutEnd, null, `${who}: a lock that has passed`);
+      if (who !== 'manager') {
+        eq(of(passed.id).lockoutEnd, null, `${who}: a lock that has passed`);
+        eq(of(given.id).mayManage, who === 'Admin', `${who}: given a permission HR lacks by exception`);
+        eq(of(denied.id).mayManage, true, `${who}: the only permission HR lacks is denied by exception`);
+      }
     }
     await api('POST', `/api/employees/${two.id}/unlock`, admin, undefined, [200, 204]);
     eq((await list(hr, { departmentId: mine })).items.find((r) => r.id === two.id).lockoutEnd, null, 'after unlocking');

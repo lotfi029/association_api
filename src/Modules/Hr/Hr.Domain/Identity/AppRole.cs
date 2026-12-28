@@ -42,23 +42,16 @@ internal sealed class AppRole : IdentityRole<Guid>, IAuditable
         IsSystemRole = true,
     };
 
-    /// <summary>Not gated by G2 - only <see cref="Rename"/> is; a system role's Arabic label and
-    /// description can still be edited freely.</summary>
+    /// <summary>For any role, a default one too: only the code name of a default role is fixed (G2).</summary>
     public void UpdateDetails(string? nameAr, string? description)
     {
         NameAr = nameAr;
         Description = description;
     }
 
-    /// <summary>G2 (FR-ROL-009): a system role (Admin, HR, Manager, Employee) cannot be renamed;
-    /// its permission set can otherwise be edited freely.</summary>
+    /// <summary>The caller refuses a default role first (G2, FR-ROL-009): the domain does not know which roles are.</summary>
     public Result Rename(string name, string normalizedName)
     {
-        if (IsSystemRole)
-        {
-            return RoleErrors.SystemRoleCannotBeRenamed;
-        }
-
         if (DomainErrors.Blank(name))
         {
             return DomainErrors.NameRequired;

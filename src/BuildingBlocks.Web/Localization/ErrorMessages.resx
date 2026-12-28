@@ -1024,9 +1024,6 @@
   <data name="Role.NotFound" xml:space="preserve">
     <value>لم يتم العثور على الدور.</value>
   </data>
-  <data name="Role.SystemRoleCannotBeRenamed" xml:space="preserve">
-    <value>لا يمكن إعادة تسمية دور من أدوار النظام.</value>
-  </data>
   <data name="Role.DefaultRoleCannotBeDeleted" xml:space="preserve">
     <value>لا يمكن حذف دور افتراضي. يمكن حذف الأدوار التي أضافتها الجمعية فقط.</value>
   </data>
@@ -1056,6 +1053,24 @@
   </data>
   <data name="Role.DuplicateName" xml:space="preserve">
     <value>يوجد دور بهذا الاسم بالفعل.</value>
+  </data>
+  <data name="Role.DuplicateNameAr" xml:space="preserve">
+    <value>يوجد دور آخر بهذا الاسم العربي. اختر اسمًا مختلفًا.</value>
+  </data>
+  <data name="Role.CreateFailed" xml:space="preserve">
+    <value>تعذر إنشاء الدور. أعد المحاولة.</value>
+  </data>
+  <data name="Role.UpdateFailed" xml:space="preserve">
+    <value>تعذر حفظ الدور. أعد فتح الصفحة ثم حاول مرة أخرى.</value>
+  </data>
+  <data name="Role.DeleteFailed" xml:space="preserve">
+    <value>تعذر حذف الدور. أعد فتح الصفحة ثم حاول مرة أخرى.</value>
+  </data>
+  <data name="Role.AssignFailed" xml:space="preserve">
+    <value>تعذر إسناد الدور. أعد فتح الصفحة ثم حاول مرة أخرى.</value>
+  </data>
+  <data name="Role.RemoveFailed" xml:space="preserve">
+    <value>تعذرت إزالة الدور. أعد فتح الصفحة ثم حاول مرة أخرى.</value>
   </data>
   <data name="Role.AlreadyMember" xml:space="preserve">
     <value>هذا الموظف يملك هذا الدور بالفعل.</value>

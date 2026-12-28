@@ -3,6 +3,7 @@ using FluentValidation;
 using Hr.Contracts.Roles;
 using Hr.Domain.Errors;
 using Hr.Domain.Identity;
+using Hr.Infrastructure;
 using Microsoft.AspNetCore.Identity;
 using SharedKernel;
 
@@ -13,7 +14,7 @@ internal sealed class CreateRoleValidator : AbstractValidator<CreateRoleCommand>
     public CreateRoleValidator()
     {
         RuleFor(c => c.Name).NotEmpty().MaximumLength(256);
-        RuleFor(c => c.NameAr).MaximumLength(100);
+        RuleFor(c => c.NameAr).NotEmpty().WithMessage("اسم الدور بالعربية مطلوب.").MaximumLength(100);
         RuleFor(c => c.Description).MaximumLength(500);
     }
 }
@@ -21,7 +22,7 @@ internal sealed class CreateRoleValidator : AbstractValidator<CreateRoleCommand>
 /// <summary>FR-ROL-002. A created role always starts with an empty permission set - see
 /// <see cref="CreateRoleCommand"/>'s own doc comment; permissions are attached afterward via
 /// <see cref="SetRolePermissionsCommand"/>.</summary>
-internal sealed class CreateRoleHandler(RoleManager<AppRole> roleManager) : ICommandHandler<CreateRoleCommand, Guid>
+internal sealed class CreateRoleHandler(RoleManager<AppRole> roleManager, HrDbContext db) : ICommandHandler<CreateRoleCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(CreateRoleCommand command, CancellationToken ct = default)
     {
@@ -30,7 +31,13 @@ internal sealed class CreateRoleHandler(RoleManager<AppRole> roleManager) : ICom
             return Result.Failure<Guid>(RoleErrors.DuplicateName);
         }
 
-        Result<AppRole> roleResult = AppRole.CreateCustom(command.Name, command.Description, command.NameAr);
+        string nameAr = command.NameAr!.Trim();
+        if (await RoleArabicName.IsUsedAsync(db, nameAr, ct))
+        {
+            return Result.Failure<Guid>(RoleErrors.DuplicateNameAr);
+        }
+
+        Result<AppRole> roleResult = AppRole.CreateCustom(command.Name, command.Description, nameAr);
         if (roleResult.IsFailure)
         {
             return roleResult.Error;
@@ -40,8 +47,7 @@ internal sealed class CreateRoleHandler(RoleManager<AppRole> roleManager) : ICom
         IdentityResult createResult = await roleManager.CreateAsync(role);
         if (!createResult.Succeeded)
         {
-            string description = string.Join("; ", createResult.Errors.Select(e => e.Description));
-            return Result.Failure<Guid>(Error.BadRequest("Role.CreateFailed", description));
+            return Result.Failure<Guid>(RoleErrors.CreateFailed);
         }
 
         return Result.Success(role.Id);

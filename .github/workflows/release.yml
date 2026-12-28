@@ -116,9 +116,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # sign-in and access; sec3: the session; hrroles: giving and removing a person's roles; hrexcept: a person's exceptions; hrreset: a password reset, typed or chosen by the system; hrmap: the Arabic names of the roles behind a permission; hrdelrole: which roles can be deleted; hrrestore: a default role's own permissions, and restoring them
+          # sign-in and access; sec3: the session; hrlist: the employees list, each row the same as the person's file; hrroles: giving and removing a person's roles; hrexcept: a person's exceptions; hrreset: a password reset, typed or chosen by the system; hrmap: the Arabic names of the roles behind a permission; hrdelrole: which roles can be deleted, and the names a role may take; hrrestore: a default role's own permissions, and restoring them
           - group: web
-            runners: sec3 hrroles hrexcept hrreset hrmap hrdelrole hrrestore hrlist
+            runners: sec3 hrlist hrroles hrexcept hrreset hrmap hrdelrole hrrestore
             web: true
           # funds, accounts, documents, reports, loans; fbl1: a fund's balance on every page; src1, cat1: where a document came from; fmo1: money given to families; rvp1: one-step reversal; reg1: the documents list; fck1: the same balance in the other modules' windows; acw1: one account with movements of two funds; dft1: a draft saved before it is complete; cfd1: a fund stopped with documents waiting, and their move to another; mcb1: the main cash box, a write-off in a checked period, a supplier's documents; ffl1: a fund's settings, and a payment above what its fund has; sfd1: one account for every fund, money moved between funds, and the rest taken from the general fund; mfd1: each module pays from the fund that serves it; pkt1: a sponsorship program's own pocket, paying its orders, closing it; fcu1: the simple entries and party accounts are gone, the rules that stayed
           - group: finance

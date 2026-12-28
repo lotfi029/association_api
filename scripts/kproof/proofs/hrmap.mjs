@@ -2,9 +2,9 @@
 // Proofs:
 //   1  two roles, an exception and a denial: grantingRoleNamesAr = the nameAr of GET /api/roles for each of grantingRoles, in the
 //      same order, for the Admin and HR; the denied permission still names its roles, the exception names none
-//   2  a role with no Arabic name is named by its name
+//   2  a role with no Arabic name is named by its name (an old row: the API requires one now, association_docs#186)
 // Fresh KPROOF-RV people per run (rvlib.mjs); one lasting added role.
-import { api, eq, log, ok, suite } from './lib.mjs';
+import { api, eq, log, ok, sql, suite } from './lib.mjs';
 import { giveRole, newEmployee } from './rvlib.mjs';
 
 const [DENIED, GIVEN] = ['Inventory.Stock.View', 'HR.Departments.View'];
@@ -55,7 +55,7 @@ export default async function hrmap(f) {
     const shown = async () => (await map(admin, holder.id)).find((p) => p.permission === GIVEN).grantingRoleNamesAr.join();
     const setNameAr = (nameAr) => api('PUT', `/api/roles/${id}`, admin, { name: ROLE, nameAr, description }, [204]);
     try {
-      await setNameAr(null);
+      sql(`update hr."AspNetRoles" set "NameAr" = null where "Id" = '${id}'`);
       eq(await shown(), ROLE, 'without an Arabic name');
     } finally {
       await setNameAr(arabic);

@@ -16,7 +16,7 @@ internal interface IEffectivePermissionService
     /// <paramref name="employeeId"/>. Works for an employee who never had access (null stamp).</summary>
     Task<IReadOnlySet<string>> GetPermissionNamesAsync(Guid employeeId, CancellationToken ct);
 
-    /// <summary>The same names for several employees (a page of the list), in the same two reads. Every id asked for is in the
+    /// <summary>The same names for several employees (a page of the list), in the same three reads. Every id asked for is in the
     /// answer; someone who holds nothing has an empty set.</summary>
     Task<IReadOnlyDictionary<Guid, IReadOnlySet<string>>> GetPermissionNamesAsync(Guid[] employeeIds, CancellationToken ct);
 
@@ -28,8 +28,8 @@ internal interface IEffectivePermissionService
 /// <summary>
 /// The read path ACCESS-MANAGEMENT §6.2 describes, wired to this module's own
 /// <see cref="PermissionEvaluator"/> (ported unchanged in H1, including <c>ExpandDenials</c> -
-/// CLAUDE.md's note that the evaluator code, not §6.3, is the spec). Two queries and one pure
-/// call, matching the doc's own performance claim.
+/// CLAUDE.md's note that the evaluator code, not §6.3, is the spec). Three queries (memberships, the
+/// roles' permissions, overrides) and one pure call.
 /// <para>
 /// Built now (H3) because <see cref="Authentication.JwtProvider"/> needs it for the token's
 /// <c>permissions</c> claims - the full read/write <c>Permissions/</c> feature surface (9
@@ -98,16 +98,27 @@ internal sealed class EffectivePermissionService(HrDbContext db, IPermissionRegi
         return PermissionEvaluator.EffectOfRole([.. otherGrants[employeeId]], roleGrants, [.. overrides[employeeId]], registry);
     }
 
-    /// <summary>What each employee's roles give, without <paramref name="exceptRoleId"/> when there is one.</summary>
-    private async Task<ILookup<Guid, string>> RoleGrantsAsync(Guid[] employeeIds, Guid? exceptRoleId, CancellationToken ct) =>
-        (await (
-            from ur in db.UserRoles
-            join rc in db.RoleClaims on ur.RoleId equals rc.RoleId
-            where employeeIds.Contains(ur.UserId) && (exceptRoleId == null || ur.RoleId != exceptRoleId) && rc.ClaimType == PermissionClaim.Type
-            select new { ur.UserId, rc.ClaimValue })
+    /// <summary>What each employee's roles give, without <paramref name="exceptRoleId"/> when there is one. The memberships and
+    /// the roles' permissions are read apart, so a role held by a whole page of people comes back once.</summary>
+    private async Task<ILookup<Guid, string>> RoleGrantsAsync(Guid[] employeeIds, Guid? exceptRoleId, CancellationToken ct)
+    {
+        var memberships = await db.UserRoles
+            .Where(ur => employeeIds.Contains(ur.UserId) && (exceptRoleId == null || ur.RoleId != exceptRoleId))
+            .Select(ur => new { ur.UserId, ur.RoleId })
+            .ToListAsync(ct);
+
+        Guid[] roleIds = [.. memberships.Select(m => m.RoleId).Distinct()];
+        var claims = await db.RoleClaims
+            .Where(rc => roleIds.Contains(rc.RoleId) && rc.ClaimType == PermissionClaim.Type)
+            .Select(rc => new { rc.RoleId, rc.ClaimValue })
+            .ToListAsync(ct);
+
+        ILookup<Guid, string> permissionsOfRole = claims.ToLookup(c => c.RoleId, c => c.ClaimValue!);
+        return memberships
+            .SelectMany(m => permissionsOfRole[m.RoleId], (m, permission) => (m.UserId, Permission: permission))
             .Distinct()
-            .ToListAsync(ct))
-        .ToLookup(g => g.UserId, g => g.ClaimValue!);
+            .ToLookup(g => g.UserId, g => g.Permission);
+    }
 
     private async Task<ILookup<Guid, (string Permission, bool IsGranted, DateTimeOffset? ExpiresAt)>> LiveOverridesAsync(
         Guid[] employeeIds, CancellationToken ct)
