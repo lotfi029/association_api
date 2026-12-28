@@ -40,7 +40,8 @@ file static class StampBump
     public static async Task BumpStampAsync(UserManager<Employee> userManager, Guid employeeId)
     {
         Employee? employee = await userManager.FindByIdAsync(employeeId.ToString());
-        if (employee is not null)
+        // association_docs#262: a null stamp means sign-in was never granted: no token to end, and a stamp would let a role be given.
+        if (employee?.SecurityStamp is not null)
         {
             await userManager.UpdateSecurityStampAsync(employee);
         }

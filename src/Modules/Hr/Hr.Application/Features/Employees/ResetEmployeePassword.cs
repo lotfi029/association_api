@@ -68,6 +68,13 @@ internal sealed class ResetEmployeePasswordHandler(
             return withinActor;
         }
 
+        // association_docs#262: only for a person who was granted sign-in once, even if it is turned off now. Setting a first password here would
+        // also set the stamp, and a stamp lets a role be given.
+        if (employee.SecurityStamp is null)
+        {
+            return Result.Failure(EmployeeErrors.AccessNotGranted);
+        }
+
         Error? complexityError = await PasswordComplexity.ValidateAsync(db, command.NewPassword, ct);
         if (complexityError is not null)
         {

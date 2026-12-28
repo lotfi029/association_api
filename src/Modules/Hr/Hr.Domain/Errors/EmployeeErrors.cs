@@ -61,9 +61,9 @@ internal static class EmployeeErrors
     /// (access was never granted - the stamp is only ever set the first time a password is set via
     /// <c>GrantEmployeeAccess</c>) used to reach <c>UserManager.AddToRoleAsync</c> and throw. Access
     /// that was later revoked bumps the stamp rather than nulling it, so a revoked employee still
-    /// accepts roles as before.</summary>
+    /// accepts roles as before. Also a password reset for such a person (association_docs#262).</summary>
     public static readonly Error AccessNotGranted = Error.Conflict(
-        "Employee.AccessNotGranted", "This employee must be granted system access before a role can be assigned.");
+        "Employee.AccessNotGranted", "This employee must be granted system access first.");
 
     /// <summary>RV1 (HR-H2, N8): the G6 rule extended to credentials and roles - without
     /// <c>Identity.Roles.AssignPermissions</c>, an actor can't reset the password of, grant access
