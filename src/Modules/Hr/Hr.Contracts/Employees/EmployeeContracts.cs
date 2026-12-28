@@ -123,9 +123,12 @@ public sealed record GrantEmployeeAccessWithGeneratedPasswordCommand(Guid Employ
 
 public sealed record RevokeEmployeeAccessCommand(Guid EmployeeId) : ICommand;
 
-/// <summary>FR-ACT-006: the admin supplies the new password directly - no generated-password
-/// variant exists for reset in the source (only Grant has one).</summary>
+/// <summary>FR-ACT-006: the admin supplies the new password directly.</summary>
 public sealed record ResetEmployeePasswordCommand(Guid EmployeeId, string NewPassword) : ICommand;
+
+/// <summary>association_docs#178: the same reset with a password the system chooses. Returns the plaintext once, on success
+/// only; it is never stored or logged.</summary>
+public sealed record ResetEmployeePasswordWithGeneratedPasswordCommand(Guid EmployeeId) : ICommand<string>;
 
 /// <summary>FR-ACT-007: clears only Identity's own <c>LockoutEnd</c> - matches the source's
 /// literal single-property-assignment mechanism, not a token-based unlock flow.</summary>

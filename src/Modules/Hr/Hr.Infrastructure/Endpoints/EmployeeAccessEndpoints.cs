@@ -12,7 +12,7 @@ using SharedKernel;
 namespace Hr.Infrastructure.Endpoints;
 
 /// <summary>
-/// H12 - ChangeStatus, Grant (both variants), Revoke, ResetPassword, Unlock, confirmed against
+/// H12 - ChangeStatus, Grant (both variants), Revoke, ResetPassword (both variants), Unlock, confirmed against
 /// Association's real `EmployeeAccessCommands.cs`/`EmployeeAccessService.cs` via a dedicated
 /// research pass. AssignRoles/AssignPermissions are NOT here - already fully covered by H4's
 /// `/api/employees/{employeeId}/roles` and H5's `/api/employees/{employeeId}/permissions/*`.
@@ -56,6 +56,13 @@ internal sealed class EmployeeAccessEndpoints : IEndpoint
         {
             Result result = await handler.HandleAsync(new ResetEmployeePasswordCommand(id, request.NewPassword), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
+        }).RequirePermission(HrPermissions.Employees.ResetPassword);
+
+        employees.MapPost("/{id:guid}/password-reset-with-generated-password", async (
+            Guid id, ICommandHandler<ResetEmployeePasswordWithGeneratedPasswordCommand, string> handler, CancellationToken ct) =>
+        {
+            Result<string> result = await handler.HandleAsync(new ResetEmployeePasswordWithGeneratedPasswordCommand(id), ct);
+            return result.Match(password => Results.Ok(new { password }), r => r.ToProblem());
         }).RequirePermission(HrPermissions.Employees.ResetPassword);
 
         employees.MapPost("/{id:guid}/unlock", async (
