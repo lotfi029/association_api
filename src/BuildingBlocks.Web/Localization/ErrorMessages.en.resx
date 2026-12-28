@@ -961,6 +961,9 @@
   <data name="Employee.EmailRequiredForAccess" xml:space="preserve">
     <value>An email address is required before granting system access.</value>
   </data>
+  <data name="Employee.EmailNeededForSignIn" xml:space="preserve">
+    <value>This employee signs in with their email address, so it cannot be empty. Enter another one, or turn their access off first.</value>
+  </data>
   <data name="Employee.ExtensionNotAllowed" xml:space="preserve">
     <value>This file extension is not allowed for this upload.</value>
   </data>

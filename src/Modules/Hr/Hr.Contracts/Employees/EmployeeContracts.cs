@@ -2,16 +2,23 @@ using BuildingBlocks.Messaging;
 
 namespace Hr.Contracts.Employees;
 
+/// <summary><paramref name="RoleNamesAr"/> - the Arabic names of the roles the person holds, in name order; empty when they
+/// hold none, null when the caller may not read a person's roles (neither <c>HR.Employees.AssignRoles</c> nor
+/// <c>Identity.Roles.View</c>).</summary>
 public sealed record EmployeeListItem(
     Guid Id,
     string EmployeeNumber,
     string FullNameAr,
     string DepartmentNameAr,
     string EmploymentStatus,
-    bool HasSystemAccess);
+    bool HasSystemAccess,
+    IReadOnlyList<string>? RoleNamesAr);
 
 public sealed record EmployeeListPage(IReadOnlyList<EmployeeListItem> Items, int TotalCount);
 
+/// <param name="MayManage">False when the person holds a permission the reader lacks: the API then refuses the reader's
+/// changes to their sign-in and roles (403 <c>Employee.CannotManageMorePrivileged</c>), so the screen hides the buttons and
+/// says why. True is not a permission: each change still needs its own, and nobody changes their own roles.</param>
 public sealed record EmployeeDetail(
     Guid Id,
     string EmployeeNumber,
@@ -30,7 +37,8 @@ public sealed record EmployeeDetail(
     bool MustChangePassword,
     string? Notes,
     DateTimeOffset? LockoutEnd,
-    string? Address);
+    string? Address,
+    bool MayManage);
 
 /// <summary>The self-service shape <c>GetMyProfileQuery</c> returns - deliberately smaller and
 /// differently shaped than <see cref="EmployeeDetail"/> (no NationalId, no RowVersion-equivalent,

@@ -36,9 +36,9 @@ internal sealed class DepartmentEndpoints : IEndpoint
         }).RequirePermission(HrPermissions.Departments.View);
 
         departments.MapGet("/lookup", async (
-            IQueryHandler<GetDepartmentLookupQuery, IReadOnlyList<DepartmentSummary>> handler, CancellationToken ct) =>
+            IQueryHandler<GetDepartmentLookupQuery, IReadOnlyList<DepartmentLookupItem>> handler, CancellationToken ct) =>
         {
-            Result<IReadOnlyList<DepartmentSummary>> result = await handler.HandleAsync(new GetDepartmentLookupQuery(), ct);
+            Result<IReadOnlyList<DepartmentLookupItem>> result = await handler.HandleAsync(new GetDepartmentLookupQuery(), ct);
             return result.Match(Results.Ok, r => r.ToProblem());
         }).RequirePermission(HrPermissions.Employees.View);
 
