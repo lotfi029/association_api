@@ -42,6 +42,6 @@ internal sealed class GetEmployeeRolesHandler(HrDbContext db, UserManager<Employ
         IList<string> roleNames = await userManager.GetRolesAsync(employee);
 
         return Result.Success(await RoleSummaries.LoadAsync(
-            db, db.Roles.Where(r => r.Name != null && roleNames.Contains(r.Name)), registry, ct));
+            db, db.Roles.Where(r => r.Name != null && roleNames.Contains(r.Name)), registry, currentUser, ct));
     }
 }

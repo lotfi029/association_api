@@ -1,0 +1,157 @@
+// Giving and removing a person's roles (association_docs#179): what the windows know before anything is sent must equal what the
+// API then does. Proofs:
+//   1  mayGive of every role in GET /api/roles = whether POST /api/employees/{id}/roles/{roleId} is accepted (204 / 403), for the
+//      Admin, HR and a department manager who was given the right to assign roles; a plain department manager may give none
+//   2  mayGive on GET /api/employees/{id}/roles = the same role in the list, and = whether removing it is accepted; false for the
+//      Auditor, who reads the roles and gives none
+//   3  .../roles/{roleId}/effect = the difference between the person's permission map before and after the role is given, and
+//      between after and before when it is removed: with implied permissions, another role, an exception and a denial
+//   4  the effect needs only the right to assign roles: 200 for who can't read the map; 403 without it, 404 outside a manager's
+//      departments and for an unknown role
+//   5  canHoldRoles = whether a role is accepted: false before sign-in was ever granted, true after, and after it is turned off
+// Fresh KPROOF-RV people per run (rvlib.mjs).
+import { api, eq, log, ok, suite, userToken } from './lib.mjs';
+import { expectError } from './finlib.mjs';
+import { attempt, giveRole, newDepartment, newEmployee, newUser, roleId, setManager } from './rvlib.mjs';
+
+const BEYOND = 'Role.CannotGrantBeyondOwnPermissions';
+const NOBODY = '00000000-0000-7000-8000-000000000001';
+const rolePath = (person, role) => `/api/employees/${person}/roles/${role}`;
+const effect = (token, person, role) => api('GET', `${rolePath(person, role)}/effect`, token);
+const names = (list) => list.toSorted().join();
+
+export default async function hrroles(f) {
+  const s = suite('hrroles');
+  const { admin, hr } = f.tokens;
+  const roles = await api('GET', '/api/roles', admin);
+  const idOf = (name) => roles.find((r) => r.name === name).id;
+  const [mine, other] = [await newDepartment(admin, 'الفريق'), await newDepartment(admin, 'آخر')];
+
+  // A manager stays limited to their departments: the two permissions come as exceptions, not from a wider role.
+  const boss = await newUser(admin, 'manager', ['Manager'], { departmentId: mine });
+  await setManager(admin, mine, boss.id);
+  const plainManager = await userToken(admin, boss);
+  const giver = await newUser(admin, 'othermgr', ['Manager'], { departmentId: other });
+  await setManager(admin, other, giver.id);
+  const exception = (id, kind, permission) => api('POST', `/api/employees/${id}/permissions/${kind}`, admin, { permission, reason: 'KPROOF #179', expiresAt: null }, [204]);
+  for (const permission of ['HR.Employees.AssignRoles', 'Identity.Roles.View']) await exception(giver.id, 'grant', permission);
+  const givingManager = await userToken(admin, giver);
+
+  /** Someone who may be given a role: the sign-in was granted once. */
+  const newTarget = async (departmentId) => {
+    const person = await newEmployee(admin, 'target', { departmentId });
+    await api('POST', `/api/employees/${person.id}/access/grant-with-generated-password`, admin);
+    return person;
+  };
+  const target = await newTarget(mine);
+  const inOther = await newTarget(other);
+
+  await s.proof(1, 'mayGive of each role = whether giving it is accepted, for the Admin, HR and department managers', async () => {
+    const readers = [['Admin', admin, target, null], ['HR', hr, target, 'Employee,HR,Manager'], ['a manager who gives roles', givingManager, inOther, 'Employee,Manager']];
+    for (const [who, token, person, want] of readers) {
+      const list = await api('GET', '/api/roles', token);
+      eq(names(list.map((r) => r.id)), names(roles.map((r) => r.id)), `${who}: every role is listed`);
+      const wrong = [];
+      for (const r of list) {
+        const did = await attempt('POST', rolePath(person.id, r.id), token);
+        if (did.status === 204) await api('DELETE', rolePath(person.id, r.id), admin, undefined, [204]);
+        if (r.mayGive ? did.status !== 204 : did.status !== 403 || did.code !== BEYOND) wrong.push(`${r.name}: says ${r.mayGive}, the API ${did.status} ${did.code ?? ''}`);
+      }
+      const may = list.filter((r) => r.mayGive && r.isDefault).map((r) => r.name);
+      log(`hrroles 1: ${who} may give ${names(may)}; wrong ${wrong.length}`);
+      eq(wrong.join('; '), '', `${who}: roles that differ`);
+      eq(names(may), want ?? names(list.filter((r) => r.isDefault).map((r) => r.name)), `${who}: the default roles`);
+    }
+    await expectError('GET', '/api/roles', plainManager, undefined, 403);
+    for (const r of roles) eq((await attempt('POST', rolePath(target.id, r.id), plainManager)).status, 403, `a plain manager gives ${r.name}`);
+  });
+
+  await s.proof(2, 'mayGive on a person\'s roles = the list, and = whether removing the role is accepted', async () => {
+    const listed = Object.fromEntries((await api('GET', '/api/roles', hr)).map((r) => [r.id, r.mayGive]));
+    const person = await newTarget(mine);
+    for (const name of ['Employee', 'Manager', 'Cook']) await giveRole(admin, person.id, name);
+    for (const r of await api('GET', `/api/employees/${person.id}/roles`, hr)) {
+      eq(r.mayGive, listed[r.id], `${r.name}: both reads`);
+      eq(r.mayGive, r.name !== 'Cook', r.name);
+    }
+    await expectError('DELETE', rolePath(person.id, idOf('Cook')), hr, undefined, 403, BEYOND);
+    await api('DELETE', rolePath(person.id, idOf('Cook')), admin, undefined, [204]);
+    for (const name of ['Employee', 'Manager']) await api('DELETE', rolePath(person.id, idOf(name)), hr, undefined, [204]);
+    const auditor = await newUser(admin, 'colleague', ['Auditor']);
+    const seen = await api('GET', '/api/roles', auditor.token);
+    eq(names(seen.filter((r) => r.mayGive).map((r) => r.name)), '', 'the Auditor gives none');
+    eq((await attempt('POST', rolePath(person.id, idOf('Employee')), auditor.token)).status, 403, 'and is refused');
+  });
+
+  await s.proof(3, 'The effect of a role = what the person\'s permission map gains and loses', async () => {
+    const person = await newTarget(mine);
+    const map = async () => (await api('GET', `/api/employees/${person.id}/permissions/map`, admin)).permissions.filter((p) => p.isGranted).map((p) => p.permission);
+    const labels = Object.fromEntries((await api('GET', '/api/permissions/catalog', admin)).map((p) => [p.permission, p]));
+    const minus = (a, b) => a.filter((p) => !b.includes(p));
+    const check = async (label, name) => {
+      const id = idOf(name);
+      const before = await map();
+      const adds = await effect(admin, person.id, id);
+      eq(names(await map()), names(before), `${label}: asking changes nothing`);
+      await api('POST', rolePath(person.id, id), admin, undefined, [204]);
+      const after = await map();
+      const loses = await effect(admin, person.id, id);
+      await api('DELETE', rolePath(person.id, id), admin, undefined, [204]);
+      const end = await map();
+      eq(`${adds.isHeld} ${loses.isHeld}`, 'false true', `${label}: isHeld`);
+      eq(names(adds.permissions.map((p) => p.permission)), names(minus(after, before)), `${label}: what giving adds`);
+      eq(names(loses.permissions.map((p) => p.permission)), names(minus(after, end)), `${label}: what removing takes away`);
+      for (const p of adds.permissions) eq(`${p.module} ${p.labelAr}`, `${labels[p.permission].module} ${labels[p.permission].labelAr}`, `${label}: the name of ${p.permission}`);
+      log(`hrroles 3: ${label}: ${adds.permissions.length}`);
+      return adds.permissions.map((p) => p.permission);
+    };
+
+    const alone = await check('InventoryManager alone', 'InventoryManager');
+    eq(alone.length, roles.find((r) => r.name === 'InventoryManager').permissionCount, 'alone, the count of the role itself');
+    eq((await check('Employee', 'Employee')).length, 0, '«Employee» adds nothing');
+
+    await giveRole(admin, person.id, 'Storekeeper');
+    const beside = await check('InventoryManager beside Storekeeper', 'InventoryManager');
+    ok(beside.length > 0 && beside.length < alone.length, 'what the other role gives is left out');
+    ok(!beside.includes('Inventory.Stock.View'), 'one that both hold');
+
+    // Submitting a count implies seeing the counts, so that exception leaves neither for the role to add.
+    await exception(person.id, 'grant', 'Inventory.StockCounts.Submit');
+    const withGrant = await check('with an exception that gives', 'InventoryManager');
+    ok(beside.includes('Inventory.StockCounts.View'), 'added before the exception');
+    ok(!withGrant.includes('Inventory.StockCounts.Submit') && !withGrant.includes('Inventory.StockCounts.View'), 'the exception and what it implies are left out');
+
+    // Denying the view denies whatever needs it.
+    await exception(person.id, 'deny', 'Inventory.Reports.View');
+    const withDenial = await check('with a denial', 'InventoryManager');
+    ok(withGrant.includes('Inventory.Reports.View') && !withDenial.some((p) => p.startsWith('Inventory.Reports.')), 'the denied one and what needs it are left out');
+  });
+
+  await s.proof(4, 'Who may read the effect: the right to assign roles, inside one\'s own scope', async () => {
+    const cook = idOf('Cook');
+    await expectError('GET', `/api/employees/${inOther.id}/permissions/map`, givingManager, undefined, 403);
+    const read = async (token) => JSON.stringify(await effect(token, inOther.id, cook));
+    const want = await read(admin);
+    eq(await read(givingManager), want, 'a manager who can\'t read the map gets the Admin\'s answer');
+    eq(await read(hr), want, 'HR too');
+    await expectError('GET', `${rolePath(target.id, cook)}/effect`, givingManager, undefined, 404, 'Employee.NotFound');
+    await expectError('GET', `${rolePath(target.id, cook)}/effect`, plainManager, undefined, 403);
+    await expectError('GET', `${rolePath(target.id, NOBODY)}/effect`, admin, undefined, 404, 'Role.NotFound');
+    await expectError('GET', `${rolePath(NOBODY, cook)}/effect`, admin, undefined, 404, 'Employee.NotFound');
+  });
+
+  await s.proof(5, 'canHoldRoles = whether a role is accepted, before sign-in, with it and after it is turned off', async () => {
+    const employee = await roleId(admin, 'Employee');
+    const person = await newEmployee(admin, 'colleague');
+    const says = async () => (await api('GET', `/api/employees/${person.id}`, hr)).canHoldRoles;
+    eq(await says(), false, 'never had sign-in');
+    await expectError('POST', rolePath(person.id, employee), hr, undefined, 409, 'Employee.AccessNotGranted');
+    await api('POST', `/api/employees/${person.id}/access/grant-with-generated-password`, hr);
+    eq(await says(), true, 'with sign-in');
+    await api('POST', `/api/employees/${person.id}/access/revoke`, hr, undefined, [200, 204]);
+    eq(await says(), true, 'turned off');
+    await api('POST', rolePath(person.id, employee), hr, undefined, [204]);
+  });
+
+  return s.results;
+}

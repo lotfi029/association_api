@@ -15,6 +15,10 @@ internal interface IEffectivePermissionService
     /// more-privileged account" check. The caller must already have scope-checked
     /// <paramref name="employeeId"/>. Works for an employee who never had access (null stamp).</summary>
     Task<IReadOnlySet<string>> GetPermissionNamesAsync(Guid employeeId, CancellationToken ct);
+
+    /// <summary>What the role changes for the employee (<see cref="PermissionEvaluator.EffectOfRole"/>), whether they hold it
+    /// or not. The caller must already have scope-checked <paramref name="employeeId"/>.</summary>
+    Task<IReadOnlySet<string>> GetRoleEffectAsync(Guid employeeId, Guid roleId, CancellationToken ct);
 }
 
 /// <summary>
@@ -68,15 +72,36 @@ internal sealed class EffectivePermissionService(HrDbContext db, IPermissionRegi
             .Distinct()
             .ToListAsync(ct);
 
+        // DR: authentication infrastructure with no request error path - a refusal stays an exception, as before.
+        return PermissionEvaluator.Evaluate(employeeId, roleGrants, await LiveOverridesAsync(employeeId, ct), registry, stamp).ValueOrThrow();
+    }
+
+    // Reads no watched set either (see GetPermissionNamesAsync).
+    public async Task<IReadOnlySet<string>> GetRoleEffectAsync(Guid employeeId, Guid roleId, CancellationToken ct)
+    {
+        List<string> otherGrants = await (
+            from ur in db.UserRoles
+            join rc in db.RoleClaims on ur.RoleId equals rc.RoleId
+            where ur.UserId == employeeId && ur.RoleId != roleId && rc.ClaimType == PermissionClaim.Type
+            select rc.ClaimValue!)
+            .Distinct()
+            .ToListAsync(ct);
+        List<string> roleGrants = await db.RoleClaims
+            .Where(rc => rc.RoleId == roleId && rc.ClaimType == PermissionClaim.Type)
+            .Select(rc => rc.ClaimValue!)
+            .ToListAsync(ct);
+
+        return PermissionEvaluator.EffectOfRole(otherGrants, roleGrants, await LiveOverridesAsync(employeeId, ct), registry);
+    }
+
+    private async Task<List<(string Permission, bool IsGranted, DateTimeOffset? ExpiresAt)>> LiveOverridesAsync(
+        Guid employeeId, CancellationToken ct)
+    {
         DateTimeOffset now = timeProvider.GetUtcNow();
         var overrideRows = await db.UserPermissionOverrides
             .Where(o => o.UserId == employeeId && (o.ExpiresAt == null || o.ExpiresAt > now))
             .Select(o => new { o.Permission, o.IsGranted, o.ExpiresAt })
             .ToListAsync(ct);
-        List<(string Permission, bool IsGranted, DateTimeOffset? ExpiresAt)> liveOverrides =
-            [.. overrideRows.Select(o => (o.Permission, o.IsGranted, o.ExpiresAt))];
-
-        // DR: authentication infrastructure with no request error path - a refusal stays an exception, as before.
-        return PermissionEvaluator.Evaluate(employeeId, roleGrants, liveOverrides, registry, stamp).ValueOrThrow();
+        return [.. overrideRows.Select(o => (o.Permission, o.IsGranted, o.ExpiresAt))];
     }
 }
