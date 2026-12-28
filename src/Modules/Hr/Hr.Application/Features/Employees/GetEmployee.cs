@@ -22,7 +22,7 @@ internal sealed class GetEmployeeValidator : AbstractValidator<GetEmployeeQuery>
 /// out-of-scope id resolves to <see cref="EmployeeErrors.NotFound"/> here for free, from
 /// <c>ApplyScope</c> narrowing the row out of the query entirely - no separate guard call needed
 /// for a read. <c>MayManage</c> is the answer of the guard the write routes run, so the screen and the refusal
-/// can't disagree. <c>RoleNamesAr</c> is the employees list's own (<see cref="PersonRoleNames"/>).</summary>
+/// can't disagree. <c>RoleNamesAr</c> and <c>HasRole</c> are the employees list's own (<see cref="PersonRoleNames"/>).</summary>
 internal sealed class GetEmployeeHandler(
     HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, IEffectivePermissionService permissions)
     : IQueryHandler<GetEmployeeQuery, EmployeeDetail>
@@ -38,7 +38,7 @@ internal sealed class GetEmployeeHandler(
                 e.HireDate, e.DateOfBirth, e.TerminationDate,
                 e.EmploymentStatus.ToString(), e.HasSystemAccess, e.MustChangePassword, e.Notes, e.LockoutEnd, e.Address, false,
                 e.SecurityStamp != null, // CanHoldRoles: what AssignRoleHandler asks
-                null))
+                null, false))
             .FirstOrDefaultAsync(ct);
 
         if (employee is null)
@@ -47,11 +47,12 @@ internal sealed class GetEmployeeHandler(
         }
 
         Result withinActor = await PrivilegeGuard.EnsureTargetWithinActorAsync(permissions, currentUser, employee.Id, ct);
-        ILookup<Guid, string>? roles = await PersonRoleNames.LoadAsync(db, currentUser, [employee.Id], ct);
+        PersonRoleNames roles = await PersonRoleNames.LoadAsync(db, currentUser, [employee.Id], ct);
         return Result.Success(employee with
         {
             MayManage = withinActor.IsSuccess,
-            RoleNamesAr = roles is null ? null : [.. roles[employee.Id]],
+            RoleNamesAr = roles.NamesOf(employee.Id),
+            HasRole = roles.HasRole(employee.Id),
         });
     }
 }

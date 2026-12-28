@@ -12,6 +12,8 @@ namespace Hr.Contracts.Employees;
 /// <param name="ExceptionEndsAt">The nearest end among the person's exceptions in <c>GET /api/permissions/expiring</c>; null when
 /// they have none there, and for a reader without <c>HR.Employees.AssignPermissions</c>.</param>
 /// <param name="MayManage">As in <see cref="EmployeeDetail"/>.</param>
+/// <param name="HasRole">Whether the person holds at least one role. Every reader who sees the person gets it, also when
+/// <paramref name="RoleNamesAr"/> is null.</param>
 public sealed record EmployeeListItem(
     Guid Id,
     string EmployeeNumber,
@@ -23,7 +25,8 @@ public sealed record EmployeeListItem(
     DateTimeOffset? LockoutEnd,
     bool MustChangePassword,
     DateTimeOffset? ExceptionEndsAt,
-    bool MayManage);
+    bool MayManage,
+    bool HasRole);
 
 /// <param name="ExceptionNoticeDays">How many days ahead <see cref="EmployeeListItem.ExceptionEndsAt"/> looks; null for a reader
 /// without <c>HR.Employees.AssignPermissions</c>.</param>
@@ -35,6 +38,7 @@ public sealed record EmployeeListPage(IReadOnlyList<EmployeeListItem> Items, int
 /// <param name="CanHoldRoles">False before sign-in was ever granted: the API then refuses to give the person a role
 /// (<c>Employee.AccessNotGranted</c>). It stays true after the sign-in is turned off.</param>
 /// <param name="RoleNamesAr">As in <see cref="EmployeeListItem"/>.</param>
+/// <param name="HasRole">As in <see cref="EmployeeListItem"/>.</param>
 public sealed record EmployeeDetail(
     Guid Id,
     string EmployeeNumber,
@@ -56,7 +60,8 @@ public sealed record EmployeeDetail(
     string? Address,
     bool MayManage,
     bool CanHoldRoles,
-    IReadOnlyList<string>? RoleNamesAr);
+    IReadOnlyList<string>? RoleNamesAr,
+    bool HasRole);
 
 /// <summary>The self-service shape <c>GetMyProfileQuery</c> returns - deliberately smaller and
 /// differently shaped than <see cref="EmployeeDetail"/> (no NationalId, no RowVersion-equivalent,

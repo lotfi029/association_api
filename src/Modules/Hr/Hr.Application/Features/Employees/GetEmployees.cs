@@ -28,8 +28,8 @@ internal sealed class GetEmployeesValidator : AbstractValidator<GetEmployeesQuer
 /// HR.Employees.View. FR-EMP-009's filters. Scoped via <c>ApplyScope</c> - this is the check that
 /// catches a missing call (H8's own verification note): a manager must see only their managed
 /// departments' employees, minus themselves. Projects straight to the list DTO via
-/// <c>Select</c>, never load-then-map. The roles of the page's people come in one more read, and only for a caller who may
-/// read a person's roles elsewhere (<see cref="PersonRoleNames"/>).
+/// <c>Select</c>, never load-then-map. The roles of the page's people come in one more read; their
+/// names go only to a caller who may read a person's roles elsewhere (<see cref="PersonRoleNames"/>).
 /// <c>MayManage</c> is <see cref="PrivilegeGuard"/>'s answer for the whole page; the exceptions that end soon are those of
 /// <see cref="ExpiringSoon"/>, only for a caller who may read <c>GET /api/permissions/expiring</c> (association_docs#182).
 /// </summary>
@@ -92,7 +92,7 @@ internal sealed class GetEmployeesHandler(
         Guid[] ids = [.. rows.Select(r => r.Id)];
         DateTimeOffset now = timeProvider.GetUtcNow();
 
-        ILookup<Guid, string>? roles = await PersonRoleNames.LoadAsync(db, currentUser, ids, ct);
+        PersonRoleNames roles = await PersonRoleNames.LoadAsync(db, currentUser, ids, ct);
 
         int? noticeDays = null;
         Dictionary<Guid, DateTimeOffset?> exceptionEnds = [];
@@ -111,9 +111,9 @@ internal sealed class GetEmployeesHandler(
 
         List<EmployeeListItem> items = [.. rows.Select(r => new EmployeeListItem(
             r.Id, r.EmployeeNumber, r.FullNameAr, r.DepartmentNameAr, r.EmploymentStatus, r.HasSystemAccess,
-            roles is null ? null : [.. roles[r.Id]],
+            roles.NamesOf(r.Id),
             r.HasSystemAccess && r.LockoutEnd > now ? r.LockoutEnd : null,
-            r.MustChangePassword, exceptionEnds.GetValueOrDefault(r.Id), manageable.Contains(r.Id)))];
+            r.MustChangePassword, exceptionEnds.GetValueOrDefault(r.Id), manageable.Contains(r.Id), roles.HasRole(r.Id)))];
 
         return Result.Success(new EmployeeListPage(items, totalCount, noticeDays));
     }

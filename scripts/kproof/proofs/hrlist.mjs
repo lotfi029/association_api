@@ -13,6 +13,8 @@
 //   7  exceptionEndsAt = the nearest end GET /api/permissions/expiring has for the person, and null for everyone else; it follows
 //      the notice period; a manager without the permission gets null on every row and no period, with it their own people's
 //   8  roleNamesAr of GET /api/employees/{id} = the row's, for the Admin, HR, an Auditor and a manager (null for the manager)
+//   9  hasRole on the row = the person's file = whether the Admin sees roles for them, for the same four readers; the manager
+//      gets it, true and false, while roleNamesAr stays null on both
 // Fresh KPROOF-RV people and departments per run (rvlib.mjs).
 import { api, dayOffset, eq, log, ok, suite, userToken } from './lib.mjs';
 import { expectError } from './finlib.mjs';
@@ -213,10 +215,13 @@ export default async function hrlist(f) {
     }
   });
 
-  await s.proof(8, 'The role names in a person\'s file = those of their row', async () => {
+  const fourReaders = async () => {
     const auditor = await newUser(admin, 'othermgr', ['Auditor'], { departmentId: other });
-    const readers = [['Admin', admin], ['HR', hr], ['Auditor', auditor.token], ['manager', await userToken(admin, boss)]];
-    for (const [who, token] of readers) {
+    return [['Admin', admin], ['HR', hr], ['Auditor', auditor.token], ['manager', await userToken(admin, boss)]];
+  };
+
+  await s.proof(8, 'The role names in a person\'s file = those of their row', async () => {
+    for (const [who, token] of await fourReaders()) {
       const rows = await rowsOf(token);
       const wrong = (await Promise.all(rows.map(async (r) => {
         const { roleNamesAr } = await api('GET', `/api/employees/${r.id}`, token);
@@ -226,6 +231,24 @@ export default async function hrlist(f) {
       eq(wrong.join('; '), '', `${who}: people that differ`);
       const count = async (id) => (await api('GET', `/api/employees/${id}`, token)).roleNamesAr?.length ?? null;
       eq(`${await count(two.id)} ${await count(none.id)}`, who === 'manager' ? 'null null' : '2 0', `${who}: two roles, and none`);
+    }
+  });
+
+  await s.proof(9, 'hasRole of a row = the person\'s file = whether the Admin sees roles for them; no names for the manager', async () => {
+    for (const [who, token] of await fourReaders()) {
+      const rows = await rowsOf(token);
+      const wrong = (await Promise.all(rows.map(async (r) => {
+        const file = await api('GET', `/api/employees/${r.id}`, token);
+        const held = (await api('GET', `/api/employees/${r.id}/roles`, admin)).length > 0;
+        const names = [r, file].map((x) => (x.roleNamesAr === null ? null : x.roleNamesAr.length > 0));
+        const wantNames = who === 'manager' ? null : held;
+        return r.hasRole === held && file.hasRole === held && names.every((n) => n === wantNames)
+          ? null : `${r.employeeNumber}: ${r.hasRole} ${file.hasRole} ${names.join(' ')} / ${held}`;
+      }))).filter(Boolean);
+      log(`hrlist 9: ${who} ${rows.length} rows, ${rows.filter((r) => !r.hasRole).length} without a role, wrong ${wrong.length}`);
+      eq(wrong.join('; '), '', `${who}: people that differ`);
+      const of = (id) => rows.find((r) => r.id === id).hasRole;
+      eq(`${of(two.id)} ${of(none.id)}`, 'true false', `${who}: two roles, and none`);
     }
   });
 
