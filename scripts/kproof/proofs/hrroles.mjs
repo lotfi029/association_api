@@ -10,10 +10,15 @@
 //   4  the effect needs only the right to assign roles: 200 for who can't read the map; 403 without it, 404 outside a manager's
 //      departments and for an unknown role
 //   5  canHoldRoles = whether a role is accepted: false before sign-in was ever granted, true after, and after it is turned off
-//   6  a role the association added, even with no permissions, is given and removed only by who holds
+//   6-9  (association_docs#262) a person who never had sign-in stays so, and is refused every role, after: an exception of theirs
+//      ends (6), their status changes (7), they become a department manager and are replaced (8), their password is reset, which is
+//      itself refused (9)
+//   10 a person with sign-in is still signed out by a status change and by becoming or no longer being a manager; one whose sign-in
+//      was turned off still gets a new password. (An exception that ends signs out: 6)
+//   11 a role the association added, even with no permissions, is given and removed only by who holds
 //      Identity.Roles.AssignPermissions: HR and a department manager who may assign roles are refused, the Admin is not
 // Fresh KPROOF-RV people per run (rvlib.mjs); one lasting added role.
-import { api, eq, log, ok, sql, suite, userToken } from './lib.mjs';
+import { api, eq, log, ok, request, sql, sql1, suite, tempPassword, userToken, waitFor } from './lib.mjs';
 import { expectError } from './finlib.mjs';
 import { attempt, giveRole, newDepartment, newEmployee, newUser, roleId, setManager } from './rvlib.mjs';
 
@@ -171,7 +176,74 @@ export default async function hrroles(f) {
     await api('POST', rolePath(person.id, employee), hr, undefined, [204]);
   });
 
-  await s.proof(6, 'An added role with no permissions: only who may assign permissions gives and removes it', async () => {
+  // ---- association_docs#262: nothing but granting sign-in makes a person one who may hold a role ----
+  const setStatus = (id, newStatus) => api('PUT', `/api/employees/${id}/status`, admin, { newStatus, terminationDate: null }, [204]);
+  /** Fails unless the file says that they may hold no role, and the API refuses one. */
+  const mayHoldNone = async (person, when) => {
+    eq((await api('GET', `/api/employees/${person.id}`, hr)).canHoldRoles, false, `canHoldRoles ${when}`);
+    await expectError('POST', rolePath(person.id, idOf('Employee')), hr, undefined, 409, 'Employee.AccessNotGranted');
+  };
+
+  await s.proof(6, 'Never had sign-in: no role after an exception of theirs ends', async () => {
+    const person = await newEmployee(admin, 'colleague');
+    const signedIn = await newUser(admin, 'stamp');
+    for (const { id } of [person, signedIn]) await exception(id, 'grant', 'Identity.Roles.View');
+    await mayHoldNone(person, 'with an exception');
+    eq((await request('GET', '/api/me', { token: signedIn.token })).status, 200, 'the other person is signed in');
+    // Moved into the past in the database: the API never accepts an end that has passed. The job runs every minute.
+    // One run takes both people, the earlier end first: once the one with sign-in is signed out, the other has been dealt with.
+    sql(`update hr.user_permission_overrides set "ExpiresAt"=now() - (case "UserId" when '${person.id}' then 2 else 1 end) * interval '1 minute'
+      where "UserId" in ('${person.id}','${signedIn.id}')`);
+    const token = signedIn.token;
+    await waitFor(async () => (await request('GET', '/api/me', { token })).status === 401, 'the person with sign-in is signed out', 100_000);
+    eq(sql1(`select "ExpirySwept" from hr.user_permission_overrides where "UserId"='${person.id}'`), 't', 'the exception is marked as ended');
+    await mayHoldNone(person, 'after the exception ended');
+  });
+
+  await s.proof(7, 'Never had sign-in: no role after a suspension and the return to work', async () => {
+    const person = await newEmployee(admin, 'colleague');
+    await setStatus(person.id, 'Suspended');
+    await mayHoldNone(person, 'suspended');
+    await setStatus(person.id, 'Active');
+    await mayHoldNone(person, 'active again');
+  });
+
+  await s.proof(8, 'Never had sign-in: no role as a department manager, nor after being replaced', async () => {
+    const [person, next] = [await newEmployee(admin, 'manager'), await newEmployee(admin, 'othermgr')];
+    const department = await newDepartment(admin, 'مدير بلا دخول');
+    await setManager(admin, department, person.id);
+    await mayHoldNone(person, 'as the manager');
+    await setManager(admin, department, next.id);
+    await mayHoldNone(person, 'replaced');
+    await mayHoldNone(next, 'as the next manager');
+  });
+
+  await s.proof(9, 'Never had sign-in: a password reset is refused, and leaves no role possible', async () => {
+    const person = await newEmployee(admin, 'colleague');
+    const did = await attempt('POST', `/api/employees/${person.id}/password-reset`, hr, { newPassword: tempPassword() });
+    await mayHoldNone(person, 'after a reset was asked for');
+    eq(`${did.status} ${did.code}`, '409 Employee.AccessNotGranted', 'the reset');
+  });
+
+  await s.proof(10, 'With sign-in: still signed out by a status change and by managing a department; a reset still works after it is turned off', async () => {
+    const works = async (token) => (await request('GET', '/api/me', { token })).status;
+    const person = await newUser(admin, 'stamp');
+    eq(await works(person.token), 200, 'signed in');
+    const department = await newDepartment(admin, 'مدير له دخول');
+    await setManager(admin, department, person.id);
+    eq(await works(person.token), 401, 'after becoming the manager');
+    const asManager = await userToken(admin, person);
+    await setManager(admin, department, null);
+    eq(await works(asManager), 401, 'after no longer being the manager');
+    const again = await userToken(admin, person);
+    await setStatus(person.id, 'Suspended');
+    eq(await works(again), 401, 'after the suspension');
+    // The suspension turned the sign-in off; it was granted once, so nothing is refused.
+    eq((await api('GET', `/api/employees/${person.id}`, hr)).canHoldRoles, true, 'canHoldRoles');
+    await api('POST', `/api/employees/${person.id}/password-reset`, hr, { newPassword: tempPassword() }, [204]);
+  });
+
+  await s.proof(11, 'An added role with no permissions: only who may assign permissions gives and removes it', async () => {
     const added = async (path, token) => (await api('GET', path, token)).find((r) => r.id === addedId);
     const listed = await added('/api/roles', admin);
     eq(`${listed.isDefault} ${listed.permissionCount} ${listed.mayGive}`, 'false 0 true', 'added, empty, and the Admin may give it');
