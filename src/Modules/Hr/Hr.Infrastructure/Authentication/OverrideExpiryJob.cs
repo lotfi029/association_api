@@ -88,7 +88,8 @@ internal sealed class OverrideExpiryJob(
         foreach (Guid userId in lapsed.Select(o => o.UserId).Distinct())
         {
             Employee? employee = await users.FindByIdAsync(userId.ToString());
-            if (employee is null)
+            // association_docs#262: a null stamp means sign-in was never granted: no token to end, and a stamp would let a role be given.
+            if (employee?.SecurityStamp is null)
             {
                 continue;
             }

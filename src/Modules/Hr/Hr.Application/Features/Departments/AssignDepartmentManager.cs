@@ -21,7 +21,8 @@ internal sealed class AssignDepartmentManagerValidator : AbstractValidator<Assig
 /// HR.Departments.AssignManager. FR-SCP-001: bumps both the previous and the new manager's
 /// security stamp in the same call - <see cref="Hr.Contracts.IEmployeeContext.ManagedDepartmentIds"/>
 /// for either would otherwise be stale until their token naturally expires. Matches the source's
-/// own reasoning exactly.
+/// own reasoning exactly. A null stamp stays null (association_docs#262): sign-in was never granted, so there is no token to end, and a stamp
+/// would let a role be given.
 /// </summary>
 internal sealed class AssignDepartmentManagerHandler(HrDbContext db, UserManager<Employee> userManager)
     : ICommandHandler<AssignDepartmentManagerCommand>
@@ -57,7 +58,7 @@ internal sealed class AssignDepartmentManagerHandler(HrDbContext db, UserManager
         if (previousManagerId is { } previous)
         {
             Employee? previousManager = await userManager.FindByIdAsync(previous.ToString());
-            if (previousManager is not null)
+            if (previousManager?.SecurityStamp is not null)
             {
                 await userManager.UpdateSecurityStampAsync(previousManager);
             }
@@ -66,7 +67,7 @@ internal sealed class AssignDepartmentManagerHandler(HrDbContext db, UserManager
         if (command.ManagerId is { } newManagerId)
         {
             Employee? newManager = await userManager.FindByIdAsync(newManagerId.ToString());
-            if (newManager is not null)
+            if (newManager?.SecurityStamp is not null)
             {
                 await userManager.UpdateSecurityStampAsync(newManager);
             }
