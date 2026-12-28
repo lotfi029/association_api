@@ -1036,6 +1036,9 @@
   <data name="Role.CannotGrantBeyondOwnPermissions" xml:space="preserve">
     <value>You cannot grant a role a permission you do not hold yourself.</value>
   </data>
+  <data name="Role.AddedRoleNeedsAssignPermissions" xml:space="preserve">
+    <value>Only someone holding Identity.Roles.AssignPermissions can give or remove a role the association added.</value>
+  </data>
   <data name="Role.DuplicateName" xml:space="preserve">
     <value>A role with this name already exists.</value>
   </data>

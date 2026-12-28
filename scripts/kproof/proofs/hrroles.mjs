@@ -10,12 +10,16 @@
 //   4  the effect needs only the right to assign roles: 200 for who can't read the map; 403 without it, 404 outside a manager's
 //      departments and for an unknown role
 //   5  canHoldRoles = whether a role is accepted: false before sign-in was ever granted, true after, and after it is turned off
-// Fresh KPROOF-RV people per run (rvlib.mjs).
+//   6  a role the association added, even with no permissions, is given and removed only by who holds
+//      Identity.Roles.AssignPermissions: HR and a department manager who may assign roles are refused, the Admin is not
+// Fresh KPROOF-RV people per run (rvlib.mjs); one lasting added role.
 import { api, eq, log, ok, sql, suite, userToken } from './lib.mjs';
 import { expectError } from './finlib.mjs';
 import { attempt, giveRole, newDepartment, newEmployee, newUser, roleId, setManager } from './rvlib.mjs';
 
 const BEYOND = 'Role.CannotGrantBeyondOwnPermissions';
+const ADDED = 'Role.AddedRoleNeedsAssignPermissions';
+const ADDED_ROLE = 'KPROOF-HRROLES-ADDED';
 const NOBODY = '00000000-0000-7000-8000-000000000001';
 const rolePath = (person, role) => `/api/employees/${person}/roles/${role}`;
 const effect = (token, person, role) => api('GET', `${rolePath(person, role)}/effect`, token);
@@ -24,6 +28,10 @@ const names = (list) => list.toSorted().join();
 export default async function hrroles(f) {
   const s = suite('hrroles');
   const { admin, hr } = f.tokens;
+  // An added role with no permissions, made before the lists are read: nothing in it is beyond anyone.
+  const addedId = (await api('GET', '/api/roles', admin)).find((r) => r.name === ADDED_ROLE)?.id
+    ?? (await api('POST', '/api/roles', admin, { name: ADDED_ROLE, nameAr: 'KPROOF-دور مضاف', description: 'KPROOF HR' }, [201])).id;
+  await api('PUT', `/api/roles/${addedId}/permissions`, admin, { permissions: [] });
   const roles = await api('GET', '/api/roles', admin);
   const idOf = (name) => roles.find((r) => r.name === name).id;
   const [mine, other] = [await newDepartment(admin, 'الفريق'), await newDepartment(admin, 'آخر')];
@@ -56,12 +64,12 @@ export default async function hrroles(f) {
       for (const r of list) {
         const did = await attempt('POST', rolePath(person.id, r.id), token);
         if (did.status === 204) await api('DELETE', rolePath(person.id, r.id), admin, undefined, [204]);
-        if (r.mayGive ? did.status !== 204 : did.status !== 403 || did.code !== BEYOND) wrong.push(`${r.name}: says ${r.mayGive}, the API ${did.status} ${did.code ?? ''}`);
+        if (r.mayGive ? did.status !== 204 : did.status !== 403 || did.code !== (r.isDefault ? BEYOND : ADDED)) wrong.push(`${r.name}: says ${r.mayGive}, the API ${did.status} ${did.code ?? ''}`);
       }
-      const may = list.filter((r) => r.mayGive && r.isDefault).map((r) => r.name);
+      const may = list.filter((r) => r.mayGive).map((r) => r.name);
       log(`hrroles 1: ${who} may give ${names(may)}; wrong ${wrong.length}`);
       eq(wrong.join('; '), '', `${who}: roles that differ`);
-      eq(names(may), want ?? names(list.filter((r) => r.isDefault).map((r) => r.name)), `${who}: the default roles`);
+      eq(names(may), want ?? names(list.map((r) => r.name)), `${who}: exactly these roles, added ones included`);
     }
     await expectError('GET', '/api/roles', plainManager, undefined, 403);
     for (const r of roles) eq((await attempt('POST', rolePath(target.id, r.id), plainManager)).status, 403, `a plain manager gives ${r.name}`);
@@ -161,6 +169,24 @@ export default async function hrroles(f) {
     await api('POST', `/api/employees/${person.id}/access/revoke`, hr, undefined, [200, 204]);
     eq(await says(), true, 'turned off');
     await api('POST', rolePath(person.id, employee), hr, undefined, [204]);
+  });
+
+  await s.proof(6, 'An added role with no permissions: only who may assign permissions gives and removes it', async () => {
+    const added = async (path, token) => (await api('GET', path, token)).find((r) => r.id === addedId);
+    const listed = await added('/api/roles', admin);
+    eq(`${listed.isDefault} ${listed.permissionCount} ${listed.mayGive}`, 'false 0 true', 'added, empty, and the Admin may give it');
+    for (const [who, token, person] of [['HR', hr, await newTarget(mine)], ['a manager who gives roles', givingManager, await newTarget(other)]]) {
+      const held = () => added(`/api/employees/${person.id}/roles`, token);
+      eq((await added('/api/roles', token)).mayGive, false, `${who}: the list`);
+      await expectError('POST', rolePath(person.id, addedId), token, undefined, 403, ADDED);
+      ok(!(await held()), `${who}: the refused call gave nothing`);
+      await api('POST', rolePath(person.id, addedId), admin, undefined, [204]);
+      eq((await held()).mayGive, false, `${who}: the person's roles`);
+      await expectError('DELETE', rolePath(person.id, addedId), token, undefined, 403, ADDED);
+      ok(await held(), `${who}: the refused call removed nothing`);
+      await api('DELETE', rolePath(person.id, addedId), admin, undefined, [204]);
+      ok(!(await held()), `${who}: the Admin removed it`);
+    }
   });
 
   return s.results;

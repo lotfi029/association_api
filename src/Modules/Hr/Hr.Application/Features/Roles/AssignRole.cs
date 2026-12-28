@@ -64,7 +64,7 @@ internal sealed class AssignRoleHandler(
         }
 
         // RV1 (HR-H1, N8): G6 for role membership - the role must be within the actor's own
-        // permissions (Admin needs Identity.Roles.AssignPermissions outright), and so must the target.
+        // permissions (Admin and an added role need Identity.Roles.AssignPermissions outright), and so must the target.
         Result withinActor = await PrivilegeGuard.EnsureRoleWithinActorAsync(db, currentUser, role, ct);
         if (withinActor.IsSuccess)
         {

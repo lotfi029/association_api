@@ -1048,6 +1048,9 @@
   <data name="Role.CannotGrantBeyondOwnPermissions" xml:space="preserve">
     <value>لا يمكنك منح دور صلاحية لا تملكها أنت.</value>
   </data>
+  <data name="Role.AddedRoleNeedsAssignPermissions" xml:space="preserve">
+    <value>الأدوار التي أضافتها الجمعية لا يسندها أو يزيلها إلا من يملك صلاحية إسناد الصلاحيات.</value>
+  </data>
   <data name="Role.DuplicateName" xml:space="preserve">
     <value>يوجد دور بهذا الاسم بالفعل.</value>
   </data>

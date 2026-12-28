@@ -6,8 +6,9 @@ namespace Hr.Contracts.Roles;
 /// value) and <paramref name="MatchesDefault"/> (it still holds exactly its default permissions) are null for any other role.
 /// <paramref name="PermissionCount"/> counts what the role can do: its permissions and those they imply.
 /// <paramref name="MayGive"/>: the reader may give this role to a person and take it from one - the answer of the guard those
-/// two routes run on the role. Whether that person may be given one is <c>EmployeeDetail.MayManage</c> and
-/// <c>CanHoldRoles</c>, and nobody changes their own roles.</summary>
+/// two routes run on the role. Without <c>Identity.Roles.AssignPermissions</c> it is true only for a default role whose
+/// permissions the reader all holds, never for a role the association added. Whether that person may be given one is
+/// <c>EmployeeDetail.MayManage</c> and <c>CanHoldRoles</c>, and nobody changes their own roles.</summary>
 public sealed record RoleSummary(
     Guid Id,
     string Name,
