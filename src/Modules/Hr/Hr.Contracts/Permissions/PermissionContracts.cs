@@ -17,14 +17,19 @@ public sealed record PermissionCatalogEntry(
 /// it got there - together, the same fields Association's AM.11 screen combines into its six
 /// displayed states (inherited-granted, inherited-none, explicit grant, explicit grant-temporary,
 /// explicit deny, lapsed). There is no single six-member enum in the source either; the display
-/// state is derived from these fields, not stored as one.</summary>
+/// state is derived from these fields, not stored as one.
+/// <para><paramref name="Reason"/> and <paramref name="MadeByNameAr"/> (association_docs#180) are the exception's own: why
+/// it was made, and the Arabic name of who made it or last changed it. Null when there is no exception ("Inherited"); one
+/// that has ended (<paramref name="IsLapsed"/>) keeps both.</para></summary>
 public sealed record PermissionSource(
     string Permission,
     bool IsGranted,
     string OverrideState,
     IReadOnlyList<string> GrantingRoles,
     DateTimeOffset? ExpiresAt,
-    bool IsLapsed);
+    bool IsLapsed,
+    string? Reason,
+    string? MadeByNameAr);
 
 public sealed record PermissionMap(Guid EmployeeId, IReadOnlyList<PermissionSource> Permissions);
 
@@ -43,7 +48,10 @@ public sealed record PermissionExplanation(
 public sealed record EmployeePickerEntry(
     Guid EmployeeId, string EmployeeNumber, string FirstNameAr, string LastNameAr);
 
-public sealed record ExpiringOverride(Guid EmployeeId, string Permission, bool IsGranted, DateTimeOffset ExpiresAt);
+/// <summary><paramref name="EmployeeNameAr"/> is whose exception it is and <paramref name="Reason"/> why it was made
+/// (association_docs#180), so the notice needs no second read.</summary>
+public sealed record ExpiringOverride(
+    Guid EmployeeId, string Permission, bool IsGranted, DateTimeOffset ExpiresAt, string EmployeeNameAr, string? Reason);
 
 public sealed record GetPermissionCatalogQuery : IQuery<IReadOnlyList<PermissionCatalogEntry>>;
 
