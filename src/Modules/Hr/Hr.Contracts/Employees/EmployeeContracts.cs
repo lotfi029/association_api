@@ -5,6 +5,15 @@ namespace Hr.Contracts.Employees;
 /// <summary><paramref name="RoleNamesAr"/> - the Arabic names of the roles the person holds, in name order; empty when they
 /// hold none, null when the caller may not read a person's roles (neither <c>HR.Employees.AssignRoles</c> nor
 /// <c>Identity.Roles.View</c>).</summary>
+/// <param name="LockoutEnd">When the account's lock ends: only for a person who can sign in, and only while it is in the
+/// future.</param>
+/// <param name="MustChangePassword">As in <see cref="EmployeeDetail"/>. It is true for a person who was never given sign-in too,
+/// so it means a temporary password only together with <paramref name="HasSystemAccess"/>.</param>
+/// <param name="ExceptionEndsAt">The nearest end among the person's exceptions in <c>GET /api/permissions/expiring</c>; null when
+/// they have none there, and for a reader without <c>HR.Employees.AssignPermissions</c>.</param>
+/// <param name="MayManage">As in <see cref="EmployeeDetail"/>.</param>
+/// <param name="HasRole">Whether the person holds at least one role. Every reader who sees the person gets it, also when
+/// <paramref name="RoleNamesAr"/> is null.</param>
 public sealed record EmployeeListItem(
     Guid Id,
     string EmployeeNumber,
@@ -12,15 +21,24 @@ public sealed record EmployeeListItem(
     string DepartmentNameAr,
     string EmploymentStatus,
     bool HasSystemAccess,
-    IReadOnlyList<string>? RoleNamesAr);
+    IReadOnlyList<string>? RoleNamesAr,
+    DateTimeOffset? LockoutEnd,
+    bool MustChangePassword,
+    DateTimeOffset? ExceptionEndsAt,
+    bool MayManage,
+    bool HasRole);
 
-public sealed record EmployeeListPage(IReadOnlyList<EmployeeListItem> Items, int TotalCount);
+/// <param name="ExceptionNoticeDays">How many days ahead <see cref="EmployeeListItem.ExceptionEndsAt"/> looks; null for a reader
+/// without <c>HR.Employees.AssignPermissions</c>.</param>
+public sealed record EmployeeListPage(IReadOnlyList<EmployeeListItem> Items, int TotalCount, int? ExceptionNoticeDays);
 
 /// <param name="MayManage">False when the person holds a permission the reader lacks: the API then refuses the reader's
 /// changes to their sign-in and roles (403 <c>Employee.CannotManageMorePrivileged</c>), so the screen hides the buttons and
 /// says why. True is not a permission: each change still needs its own, and nobody changes their own roles.</param>
 /// <param name="CanHoldRoles">False before sign-in was ever granted: the API then refuses to give the person a role
 /// (<c>Employee.AccessNotGranted</c>). It stays true after the sign-in is turned off.</param>
+/// <param name="RoleNamesAr">As in <see cref="EmployeeListItem"/>.</param>
+/// <param name="HasRole">As in <see cref="EmployeeListItem"/>.</param>
 public sealed record EmployeeDetail(
     Guid Id,
     string EmployeeNumber,
@@ -41,7 +59,9 @@ public sealed record EmployeeDetail(
     DateTimeOffset? LockoutEnd,
     string? Address,
     bool MayManage,
-    bool CanHoldRoles);
+    bool CanHoldRoles,
+    IReadOnlyList<string>? RoleNamesAr,
+    bool HasRole);
 
 /// <summary>The self-service shape <c>GetMyProfileQuery</c> returns - deliberately smaller and
 /// differently shaped than <see cref="EmployeeDetail"/> (no NationalId, no RowVersion-equivalent,
@@ -123,9 +143,12 @@ public sealed record GrantEmployeeAccessWithGeneratedPasswordCommand(Guid Employ
 
 public sealed record RevokeEmployeeAccessCommand(Guid EmployeeId) : ICommand;
 
-/// <summary>FR-ACT-006: the admin supplies the new password directly - no generated-password
-/// variant exists for reset in the source (only Grant has one).</summary>
+/// <summary>FR-ACT-006: the admin supplies the new password directly.</summary>
 public sealed record ResetEmployeePasswordCommand(Guid EmployeeId, string NewPassword) : ICommand;
+
+/// <summary>association_docs#178: the same reset with a password the system chooses. Returns the plaintext once, on success
+/// only; it is never stored or logged.</summary>
+public sealed record ResetEmployeePasswordWithGeneratedPasswordCommand(Guid EmployeeId) : ICommand<string>;
 
 /// <summary>FR-ACT-007: clears only Identity's own <c>LockoutEnd</c> - matches the source's
 /// literal single-property-assignment mechanism, not a token-based unlock flow.</summary>

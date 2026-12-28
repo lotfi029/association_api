@@ -35,8 +35,8 @@ internal sealed class ResetEmployeePasswordValidator : AbstractValidator<ResetEm
 /// revokes every active refresh token for this employee (A3), the same as
 /// <c>ChangePasswordHandler</c>. No email is sent and nothing is returned - the
 /// admin-typed plaintext exists only in this request; force-change-on-next-login is the only
-/// communication path, matching the source exactly (no generated-password variant exists for
-/// reset, only for Grant). SEC-2/B1: now scope-checked via <c>ScopeGuard</c> - the source has no
+/// communication path. The generated-password variant is
+/// <see cref="ResetEmployeePasswordWithGeneratedPasswordHandler"/>. SEC-2/B1: now scope-checked via <c>ScopeGuard</c> - the source has no
 /// such check, but the source is a WPF desktop app with no HTTP surface to leak the whole
 /// workforce through. No G5 self-check - resetting a password one already authenticates with is
 /// not an escalation.
@@ -111,5 +111,36 @@ internal sealed class ResetEmployeePasswordHandler(
 
         await db.SaveChangesAsync(ct);
         return Result.Success();
+    }
+}
+
+internal sealed class ResetEmployeePasswordWithGeneratedPasswordValidator : AbstractValidator<ResetEmployeePasswordWithGeneratedPasswordCommand>
+{
+    public ResetEmployeePasswordWithGeneratedPasswordValidator() => RuleFor(c => c.EmployeeId).NotEmpty();
+}
+
+/// <summary>association_docs#178: HR.Employees.ResetPassword. Sends a password from <see cref="PasswordComplexity.GenerateAsync"/>
+/// through <see cref="ResetEmployeePasswordHandler"/>, so every rule of the typed reset holds here too. That handler is built
+/// here, not injected: the registered one opens its own transaction, and this command already runs in one. The plaintext is
+/// returned on success only.</summary>
+internal sealed class ResetEmployeePasswordWithGeneratedPasswordHandler(
+    HrDbContext db, UserManager<Employee> userManager, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider,
+    IEffectivePermissionService permissions)
+    : ICommandHandler<ResetEmployeePasswordWithGeneratedPasswordCommand, string>
+{
+    public async Task<Result<string>> HandleAsync(ResetEmployeePasswordWithGeneratedPasswordCommand command, CancellationToken ct = default)
+    {
+        Result scoped = await ScopeGuard.EnsureInScopeAsync(
+            db, currentUser, employeeContext, HrPermissions.Employees.View, command.EmployeeId, ct);
+        if (scoped.IsFailure)
+        {
+            return Result.Failure<string>(scoped.Error);
+        }
+
+        string password = await PasswordComplexity.GenerateAsync(db, ct);
+
+        var typedReset = new ResetEmployeePasswordHandler(db, userManager, currentUser, employeeContext, timeProvider, permissions);
+        Result reset = await typedReset.HandleAsync(new ResetEmployeePasswordCommand(command.EmployeeId, password), ct);
+        return reset.IsSuccess ? Result.Success(password) : Result.Failure<string>(reset.Error);
     }
 }

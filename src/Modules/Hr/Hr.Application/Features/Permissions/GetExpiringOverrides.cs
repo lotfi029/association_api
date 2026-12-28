@@ -12,16 +12,14 @@ using SharedKernel;
 
 namespace Hr.Application.Features.Permissions;
 
-/// <summary>HR.Employees.AssignPermissions. Scoped via <c>ApplyScope</c>, by the same permission as the permission map: a row
-/// carries the person's name and the reason (association_docs#180), so a department manager gets only the people of the
-/// departments they manage. A caller with no scope limit gets everyone.</summary>
-internal sealed class GetExpiringOverridesHandler(
-    HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
-    : IQueryHandler<GetExpiringOverridesQuery, IReadOnlyList<ExpiringOverride>>
+/// <summary>Which exceptions end soon: the one rule of the notice and of <c>ExceptionEndsAt</c> in the employees list
+/// (association_docs#182). Who may read them is the caller's check.</summary>
+internal static class ExpiringSoon
 {
-    private const int DefaultExpiringSoonDays = 7;
+    private const int DefaultDays = 7;
 
-    public async Task<Result<IReadOnlyList<ExpiringOverride>>> HandleAsync(GetExpiringOverridesQuery query, CancellationToken ct = default)
+    /// <summary>The notice period, in days.</summary>
+    public static async Task<int> NoticeDaysAsync(HrDbContext db, CancellationToken ct)
     {
         string? raw = await db.Settings
             .Where(s => s.Key == SettingKeys.PermissionsExpiringSoonDays)
@@ -30,17 +28,31 @@ internal sealed class GetExpiringOverridesHandler(
         // FIX-9 review response: CultureInfo.InvariantCulture - settings are written invariant,
         // read under a request culture that defaults to ar (B3); see GetPasswordPolicyHandler's
         // identical fix.
-        int days = int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed)
-            ? parsed
-            : DefaultExpiringSoonDays;
+        return int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int parsed) ? parsed : DefaultDays;
+    }
 
-        DateTimeOffset now = timeProvider.GetUtcNow();
+    /// <summary>The exceptions still live at <paramref name="now"/> that end within <paramref name="days"/> days.</summary>
+    public static IQueryable<UserPermissionOverride> Of(HrDbContext db, DateTimeOffset now, int days)
+    {
         DateTimeOffset horizon = now.AddDays(days);
+        return db.UserPermissionOverrides.Where(o => o.ExpiresAt != null && o.ExpiresAt > now && o.ExpiresAt <= horizon);
+    }
+}
+
+/// <summary>HR.Employees.AssignPermissions. Scoped via <c>ApplyScope</c>, by the same permission as the permission map: a row
+/// carries the person's name and the reason (association_docs#180), so a department manager gets only the people of the
+/// departments they manage. A caller with no scope limit gets everyone.</summary>
+internal sealed class GetExpiringOverridesHandler(
+    HrDbContext db, ICurrentUser currentUser, IEmployeeContext employeeContext, TimeProvider timeProvider)
+    : IQueryHandler<GetExpiringOverridesQuery, IReadOnlyList<ExpiringOverride>>
+{
+    public async Task<Result<IReadOnlyList<ExpiringOverride>>> HandleAsync(GetExpiringOverridesQuery query, CancellationToken ct = default)
+    {
+        int days = await ExpiringSoon.NoticeDaysAsync(db, ct);
 
         IQueryable<Employee> visible = db.Users.ApplyScope(currentUser, employeeContext, HrPermissions.Employees.View);
 
-        List<ExpiringOverride> expiring = await db.UserPermissionOverrides
-            .Where(o => o.ExpiresAt != null && o.ExpiresAt > now && o.ExpiresAt <= horizon)
+        List<ExpiringOverride> expiring = await ExpiringSoon.Of(db, timeProvider.GetUtcNow(), days)
             .Where(o => visible.Any(e => e.Id == o.UserId))
             .OrderBy(o => o.ExpiresAt).ThenBy(o => o.Id) // exceptions made together end together
             .Select(o => new ExpiringOverride(

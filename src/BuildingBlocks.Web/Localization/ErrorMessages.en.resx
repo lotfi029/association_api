@@ -1012,11 +1012,11 @@
   <data name="Role.NotFound" xml:space="preserve">
     <value>Role was not found.</value>
   </data>
-  <data name="Role.SystemRoleCannotBeRenamed" xml:space="preserve">
-    <value>A system role cannot be renamed.</value>
+  <data name="Role.DefaultRoleCannotBeDeleted" xml:space="preserve">
+    <value>A default role cannot be deleted. Only roles the association added can be.</value>
   </data>
-  <data name="Role.SystemRoleCannotBeDeleted" xml:space="preserve">
-    <value>A system role cannot be deleted.</value>
+  <data name="Role.DefaultRoleCodeIsFixed" xml:space="preserve">
+    <value>The code name of a default role cannot be changed. Only its Arabic name and description can be edited.</value>
   </data>
   <data name="Role.HasMembers" xml:space="preserve">
     <value>This role still has members; reassign them before deleting it.</value>
@@ -1041,6 +1041,24 @@
   </data>
   <data name="Role.DuplicateName" xml:space="preserve">
     <value>A role with this name already exists.</value>
+  </data>
+  <data name="Role.DuplicateNameAr" xml:space="preserve">
+    <value>Another role already has this Arabic name. Choose a different one.</value>
+  </data>
+  <data name="Role.CreateFailed" xml:space="preserve">
+    <value>The role could not be created. Try again.</value>
+  </data>
+  <data name="Role.UpdateFailed" xml:space="preserve">
+    <value>The role could not be saved. Reopen the page and try again.</value>
+  </data>
+  <data name="Role.DeleteFailed" xml:space="preserve">
+    <value>The role could not be deleted. Reopen the page and try again.</value>
+  </data>
+  <data name="Role.AssignFailed" xml:space="preserve">
+    <value>The role could not be given. Reopen the page and try again.</value>
+  </data>
+  <data name="Role.RemoveFailed" xml:space="preserve">
+    <value>The role could not be removed. Reopen the page and try again.</value>
   </data>
   <data name="Role.AlreadyMember" xml:space="preserve">
     <value>This employee already holds this role.</value>

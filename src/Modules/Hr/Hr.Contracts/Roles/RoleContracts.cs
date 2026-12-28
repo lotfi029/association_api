@@ -3,7 +3,8 @@ using BuildingBlocks.Messaging;
 namespace Hr.Contracts.Roles;
 
 /// <summary>RR: <paramref name="IsDefault"/> - one of the 15 default roles. <paramref name="Area"/> (a <see cref="RoleAreas"/>
-/// value) and <paramref name="MatchesDefault"/> (it still holds exactly its default permissions) are null for any other role.
+/// value) and <paramref name="MatchesDefault"/> (it still allows exactly what its default permissions allow, implied ones
+/// counted) are null for any other role.
 /// <paramref name="PermissionCount"/> counts what the role can do: its permissions and those they imply.
 /// <paramref name="MayGive"/>: the reader may give this role to a person and take it from one - the answer of the guard those
 /// two routes run on the role. Without <c>Identity.Roles.AssignPermissions</c> it is true only for a default role whose
@@ -23,7 +24,8 @@ public sealed record RoleSummary(
     bool MayGive);
 
 /// <summary><paramref name="Permissions"/> is what the role was given; <paramref name="EffectivePermissions"/> adds the ones
-/// those imply.</summary>
+/// those imply. <paramref name="DefaultPermissions"/>: for a default role, the list <see cref="RestoreRoleDefaultsCommand"/>
+/// sets, as given; null for a role the association added.</summary>
 public sealed record RoleDetail(
     Guid Id,
     string Name,
@@ -34,7 +36,8 @@ public sealed record RoleDetail(
     string? Area,
     bool IsDefault,
     bool? MatchesDefault,
-    IReadOnlyList<string> EffectivePermissions);
+    IReadOnlyList<string> EffectivePermissions,
+    IReadOnlyList<string>? DefaultPermissions);
 
 /// <summary>Employment status is spelled out as a string, not the domain enum - <c>Hr.Domain</c>
 /// is internal and this contract is public. <paramref name="MayOpen"/>: the reader may open the person's file

@@ -20,7 +20,9 @@ public sealed record PermissionCatalogEntry(
 /// state is derived from these fields, not stored as one.
 /// <para><paramref name="Reason"/> and <paramref name="MadeByNameAr"/> (association_docs#180) are the exception's own: why
 /// it was made, and the Arabic name of who made it or last changed it. Null when there is no exception ("Inherited"); one
-/// that has ended (<paramref name="IsLapsed"/>) keeps both.</para></summary>
+/// that has ended (<paramref name="IsLapsed"/>) keeps both.</para>
+/// <para><paramref name="GrantingRoleNamesAr"/> (association_docs#181) are the Arabic names of
+/// <paramref name="GrantingRoles"/>, in the same order; a role without one keeps its name.</para></summary>
 public sealed record PermissionSource(
     string Permission,
     bool IsGranted,
@@ -29,7 +31,8 @@ public sealed record PermissionSource(
     DateTimeOffset? ExpiresAt,
     bool IsLapsed,
     string? Reason,
-    string? MadeByNameAr);
+    string? MadeByNameAr,
+    IReadOnlyList<string> GrantingRoleNamesAr);
 
 public sealed record PermissionMap(Guid EmployeeId, IReadOnlyList<PermissionSource> Permissions);
 

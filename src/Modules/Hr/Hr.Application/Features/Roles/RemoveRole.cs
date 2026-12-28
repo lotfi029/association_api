@@ -94,8 +94,7 @@ internal sealed class RemoveRoleHandler(
         IdentityResult removeResult = await userManager.RemoveFromRoleAsync(employee, role.Name!);
         if (!removeResult.Succeeded)
         {
-            string description = string.Join("; ", removeResult.Errors.Select(e => e.Description));
-            return Result.Failure(Error.BadRequest("Role.RemoveFailed", description));
+            return Result.Failure(RoleErrors.RemoveFailed);
         }
 
         // RV1 (HR-M3, N6): a removed role takes rights away - end the employee's live tokens now
