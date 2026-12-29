@@ -1676,7 +1676,7 @@
     <value>هذه الإعارة ليست مسودة.</value>
   </data>
   <data name="Lending.NotActive" xml:space="preserve">
-    <value>هذه الإعارة ليست لدى المستفيد.</value>
+    <value>هذه الإعارة ليست لدى الأسرة.</value>
   </data>
   <data name="Lending.Empty" xml:space="preserve">
     <value>أضف جهازًا واحدًا على الأقل قبل التسليم.</value>

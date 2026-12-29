@@ -264,7 +264,7 @@ internal sealed class GetLendingReturnReceiptPdfHandler(
                 new DocTitle("إيصال استلام مرتجع إعارة", []),
                 new DocKeyValues([
                     ("رقم المرتجع", r.Number), ("رقم الإعارة", lending.Number),
-                    ("المستفيد", family is null ? "—" : $"{family.Number} - {family.FullNameAr}"), ("أعادها", r.ReturnedByName),
+                    ("الأسرة", family is null ? "—" : $"{family.Number} - {family.FullNameAr}"), ("أعادها", r.ReturnedByName),
                     ("من", LendingWrites.Date(lending.LentOn)), ("إلى", LendingWrites.Date(r.ReturnedOn)),
                     ("المدة", $"{r.ReturnedOn.DayNumber - lending.LentOn.DayNumber} يومًا"), ("ملاحظات", r.Notes ?? "—"),
                 ]),

@@ -54,6 +54,21 @@ internal static class LendingDue
             && l.PeriodType == LendingPeriodType.Open && l.LentOn <= before);
     }
 
+    /// <summary>#243 «المطلوب الآن»: the loans of the three filters above, in one query.</summary>
+    public static IQueryable<Domain.Lending.Lending> WhereNow(IQueryable<Domain.Lending.Lending> q, DateOnly today, LendingDueSettings s)
+    {
+        DateOnly until = today.AddDays(s.DueSoonDays);
+        DateOnly before = today.AddDays(-s.OpenFollowUpDays);
+        return q.Where(l => (l.Status == LendingStatus.Active || l.Status == LendingStatus.PartiallyReturned)
+            && (l.PeriodType == LendingPeriodType.Fixed && l.ExpectedReturnDate <= until
+                || l.PeriodType == LendingPeriodType.Open && l.LentOn <= before));
+    }
+
+    /// <summary>The most urgent first: by the date to return on, so the most late lead and those due soon follow; then the open
+    /// loans, the longest out first.</summary>
+    public static IOrderedQueryable<Domain.Lending.Lending> MostUrgentFirst(IQueryable<Domain.Lending.Lending> q) =>
+        q.OrderBy(l => l.PeriodType == LendingPeriodType.Open ? 1 : 0).ThenBy(l => l.ExpectedReturnDate).ThenBy(l => l.LentOn);
+
     /// <summary>Days with the household: actual end (or today) − lent on; null while Draft / Cancelled.</summary>
     public static int? DaysOut(LendingStatus status, DateOnly lentOn, DateOnly? actualEnd, DateOnly today) =>
         status is LendingStatus.Draft or LendingStatus.Cancelled ? null : (actualEnd ?? today).DayNumber - lentOn.DayNumber;

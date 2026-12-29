@@ -67,13 +67,19 @@ public sealed record LendingReturnSummary(Guid Id, string Number, DateOnly Retur
 public sealed record LendingAttachmentItem(Guid Id, string Kind, string OriginalName, string ContentType, long SizeBytes, DateTime UploadedAtUtc);
 
 /// <summary>D8, owner review R7: <see cref="IsOverdue"/> / <see cref="IsDueSoon"/> / <see cref="IsOpenFollowUp"/> are
-/// computed against the organisation's today (Cairo), never stored. Overdue is Fixed only.</summary>
+/// computed against the organisation's today (Cairo), never stored. Overdue is Fixed only.
+/// #243: the family's number, name and phone and the member's name are another module's: null for a caller without
+/// <c>Inventory.Beneficiaries.View</c>. <see cref="Devices"/>: what is still out, or waits in the draft; empty when all came back.</summary>
 public sealed record LendingSummary(
     Guid Id, string Number, Guid FamilyId, Guid? BeneficiaryId, Guid WarehouseId, string Purpose,
     string PeriodType, string PeriodTypeAr, DateOnly LentOn, DateOnly? ExpectedReturnDate, DateOnly? ActualEndDate, string Status,
     string StatusAr, int UnitCount, int OpenUnitCount, bool IsOverdue, bool IsDueSoon, bool IsOpenFollowUp, int? DaysOut,
     bool IsHistorical, string ReceiverName, string? ReceiverPhone, DateTime? HandedOverAtUtc, bool IsOpening = false,
-    Guid? CreatedByEmployeeId = null, DateTime? CreatedAtUtc = null);
+    Guid? CreatedByEmployeeId = null, DateTime? CreatedAtUtc = null, string? FamilyNumber = null, string? FamilyNameAr = null,
+    string? FamilyPhone = null, string? MemberNameAr = null, IReadOnlyList<LendingDevice>? Devices = null);
+
+/// <summary>#243: the devices of one item on a loan that did not come back yet.</summary>
+public sealed record LendingDevice(string NameAr, int Count);
 
 public sealed record LendingDetail(
     LendingSummary Lending, string? ReceiverNationalId, Guid? PledgeAttachmentId, Guid CreatedByEmployeeId,
@@ -81,12 +87,13 @@ public sealed record LendingDetail(
     IReadOnlyList<LendingItemDetail> Items, IReadOnlyList<PeriodChangeItem> PeriodChanges, IReadOnlyList<LendingReturnSummary> Returns,
     IReadOnlyList<LendingAttachmentItem> Attachments, IReadOnlyList<Needs.DocumentNeedChip>? Needs = null);
 
-/// <summary><see cref="Due"/>: <c>overdue</c> | <c>dueSoon</c> | <c>openFollowUp</c>. From/To bound <c>LentOn</c>.
+/// <summary><see cref="Due"/>: <c>overdue</c> | <c>dueSoon</c> | <c>openFollowUp</c> | <c>now</c> (#243: all three, the most
+/// urgent first unless sorted). <see cref="Open"/>: devices still out, or not. From/To bound <c>LentOn</c>.
 /// <see cref="Sort"/>: the report's column key, <c>-</c> before it for descending; none = newest first.</summary>
 public sealed record GetLendingsQuery(
     string? Status, string? PeriodType, string? Due, Guid? WarehouseId, Guid? SupplierId, Guid? FamilyId, Guid? ProductId,
     DateOnly? From, DateOnly? To, string? Search, int? Page, int? PageSize, string? Sort = null,
-    bool? CreatedByMe = null) : IQuery<IReadOnlyList<LendingSummary>>;
+    bool? CreatedByMe = null, bool? Open = null) : IQuery<IReadOnlyList<LendingSummary>>;
 
 public sealed record GetLendingQuery(Guid Id) : IQuery<LendingDetail>;
 
@@ -212,10 +219,12 @@ public sealed record MarkLendableUnitFoundRequest(Guid WarehouseId, string Condi
 
 // ---------------------------------------------------------------- reports (L7)
 
-/// <summary>RP1 «لوحة الإعارة» KPIs and its three follow-up lists (receiver phone - D10: staff call them).</summary>
+/// <summary>RP1 «لوحة الإعارة» KPIs and its three follow-up lists (receiver phone - D10: staff call them). The first seven count
+/// devices, and requests; #243: the last three count the loans of the three lists, all of them (a list stops at 50).</summary>
 public sealed record LendingDashboard(
     int Available, int OnLoan, int OpenEnded, int Overdue, int DueSoon, int UnderMaintenance, int PendingRetirementRequests,
-    IReadOnlyList<LendingDashboardRow> OverdueList, IReadOnlyList<LendingDashboardRow> DueSoonList, IReadOnlyList<LendingDashboardRow> OpenFollowUpList);
+    IReadOnlyList<LendingDashboardRow> OverdueList, IReadOnlyList<LendingDashboardRow> DueSoonList, IReadOnlyList<LendingDashboardRow> OpenFollowUpList,
+    int OverdueLoans = 0, int DueSoonLoans = 0, int OpenFollowUpLoans = 0);
 
 public sealed record LendingDashboardRow(
     Guid LendingId, string Number, Guid FamilyId, string? FamilyNumber, string? FamilyNameAr, string ReceiverName, string? ReceiverPhone,
