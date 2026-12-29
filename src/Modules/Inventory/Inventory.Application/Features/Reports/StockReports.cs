@@ -95,7 +95,7 @@ internal sealed class GetStockLedgerValidator : AbstractValidator<GetStockLedger
     }
 }
 
-internal sealed class GetStockLedgerHandler(InventoryDbContext db, IWarehouseContext warehouses)
+internal sealed class GetStockLedgerHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user)
     : IQueryHandler<GetStockLedgerQuery, StockLedgerReport>
 {
     public async Task<Result<StockLedgerReport>> HandleAsync(GetStockLedgerQuery q, CancellationToken ct = default)
@@ -152,10 +152,12 @@ internal sealed class GetStockLedgerHandler(InventoryDbContext db, IWarehouseCon
         Guid[] whIds = [.. page.Select(e => e.WarehouseId).Distinct()];
         var items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => new { i.Code, i.NameAr }, ct);
         Dictionary<Guid, string> whs = await db.Warehouses.AsNoTracking().Where(w => whIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.NameAr, ct);
-        return new StockLedgerReport(openingQty, openingValue, total, [.. page.Select(e => new StockLedgerRow(
+        bool prices = Documents.StockPrices.Shown(user);
+        return new StockLedgerReport(openingQty, prices ? openingValue : null, total, [.. page.Select(e => new StockLedgerRow(
             e.Id, e.PostingDate, e.VoucherType.ToString(), InventoryDocumentText.VoucherAr(e.VoucherType), e.VoucherId, e.VoucherNo, e.ItemId,
             items.GetValueOrDefault(e.ItemId)?.Code ?? "—", items.GetValueOrDefault(e.ItemId)?.NameAr ?? "—", e.WarehouseId, whs.GetValueOrDefault(e.WarehouseId, "—"),
-            e.ActualQty, e.IncomingRate, e.ValuationRate, e.StockValueDifference, e.QtyAfter, e.StockValueAfter, e.IsReversal))]);
+            e.ActualQty, prices ? e.IncomingRate : null, prices ? e.ValuationRate : null, prices ? e.StockValueDifference : null, e.QtyAfter,
+            prices ? e.StockValueAfter : null, e.IsReversal))]);
     }
 }
 
@@ -175,7 +177,7 @@ internal sealed class GetStockBalanceValidator : AbstractValidator<GetStockBalan
 
 /// <summary>The balance report: per (item, warehouse) from <c>StockBalances</c> (as of today) or Σ the ledger up to <c>asOf</c>,
 /// narrowed by warehouse, item group (with its sub-groups) and "below minimum", then grouped.</summary>
-internal sealed class GetStockBalanceHandler(InventoryDbContext db, IWarehouseContext warehouses, TimeProvider time)
+internal sealed class GetStockBalanceHandler(InventoryDbContext db, IWarehouseContext warehouses, TimeProvider time, ICurrentUser user)
     : IQueryHandler<GetStockBalanceQuery, StockBalanceReport>
 {
     public async Task<Result<StockBalanceReport>> HandleAsync(GetStockBalanceQuery q, CancellationToken ct = default)
@@ -259,6 +261,8 @@ internal sealed class GetStockBalanceHandler(InventoryDbContext db, IWarehouseCo
             };
         }
 
+        // association_docs#249: hidden before the sort, so the order says nothing about the values either.
+        bool prices = Documents.StockPrices.Shown(user);
         List<StockBalanceRow> rows = [.. keys.GroupBy(k => (Key: KeyOf(k), Unit: splitByUnit ? items[k.ItemId].StockUomId : Guid.Empty)).Select(g =>
         {
             decimal qty = g.Sum(k => k.Qty), value = g.Sum(k => k.Value);
@@ -266,12 +270,12 @@ internal sealed class GetStockBalanceHandler(InventoryDbContext db, IWarehouseCo
                 ? g.Sum(k => levels.GetValueOrDefault((k.ItemId, k.WarehouseId))) : null;
             List<Guid> units = [.. g.Select(k => items[k.ItemId].StockUomId).Distinct()];
             Guid? unit = units.Count == 1 ? units[0] : null;
-            return new StockBalanceRow(g.Key.Key.Id, g.Key.Key.Code, g.Key.Key.Name, qty, value,
-                qty != 0 ? MovingAverage.Round(value / qty, MovingAverage.RateScale) : null, min, groupBy == "item" && g.Any(Below),
+            return new StockBalanceRow(g.Key.Key.Id, g.Key.Key.Code, g.Key.Key.Name, qty, prices ? value : null,
+                prices && qty != 0 ? MovingAverage.Round(value / qty, MovingAverage.RateScale) : null, min, groupBy == "item" && g.Any(Below),
                 unit, unit is { } u ? unitNames.GetValueOrDefault(u) : null);
         }).OrderBy(r => r.Code ?? r.NameAr).ThenBy(r => r.StockUomNameAr, StringComparer.Ordinal).ThenBy(r => r.Id)];
         PagedList<StockBalanceRow> page = ReportPaging.Page(rows.Sort(StockReportSorts.Balance, q.Sort), q.Page, q.PageSize, q.Export);
-        return new StockBalanceReport(asOf, groupBy, rows.Sum(r => r.Value), rows.Count, page);
+        return new StockBalanceReport(asOf, groupBy, prices ? rows.Sum(r => r.Value) : null, rows.Count, page);
     }
 }
 
@@ -450,7 +454,7 @@ internal sealed class GetReceiptsBySupplierHandler(InventoryDbContext db, IWareh
 }
 
 /// <summary>The inventory dashboard (Dashboard.View), in the caller's warehouses (optionally one).</summary>
-internal sealed class GetInventoryDashboardHandler(InventoryDbContext db, IWarehouseContext warehouses, TimeProvider time)
+internal sealed class GetInventoryDashboardHandler(InventoryDbContext db, IWarehouseContext warehouses, TimeProvider time, ICurrentUser user)
     : IQueryHandler<GetInventoryDashboardQuery, InventoryDashboard>
 {
     public async Task<Result<InventoryDashboard>> HandleAsync(GetInventoryDashboardQuery q, CancellationToken ct = default)
@@ -473,9 +477,10 @@ internal sealed class GetInventoryDashboardHandler(InventoryDbContext db, IWareh
         List<decimal> donations = await docs.Where(d => d.DocType == DocType.PurchaseReceipt && !d.IsReturn && d.ReceiptKind == ReceiptKind.Donation
                 && d.Status == DocStatus.Submitted && d.PostingDate >= monthStart && d.PostingDate <= today)
             .Select(d => db.StockDocumentItems.Where(l => l.DocumentId == d.Id).Sum(l => (decimal?)l.Amount) ?? 0).ToListAsync(ct);
+        bool prices = Documents.StockPrices.Shown(user);
         return new InventoryDashboard(
-            values.FirstOrDefault(v => !v.Key)?.Value ?? 0, values.FirstOrDefault(v => v.Key)?.Value ?? 0, below,
+            prices ? values.FirstOrDefault(v => !v.Key)?.Value ?? 0 : null, prices ? values.FirstOrDefault(v => v.Key)?.Value ?? 0 : null, below,
             Enum.GetValues<DocType>().ToDictionary(t => t.ToString(), t => drafts.FirstOrDefault(d => d.Key == t)?.N ?? 0),
-            inTransit, donations.Count, donations.Sum());
+            inTransit, donations.Count, prices ? donations.Sum() : null);
     }
 }

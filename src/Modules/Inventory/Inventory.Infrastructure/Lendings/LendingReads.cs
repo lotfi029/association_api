@@ -82,9 +82,10 @@ internal static class UnitReads
         string? SerialNumber, LendableUnitStatus Status, UnitCondition Condition, DateOnly AcquiredOn, int TimesLent, decimal? UnitValue);
 
     /// <summary>The rows of <paramref name="units"/> (already scoped, filtered and ordered) plus each one's holder - the open
-    /// lending it is out on, read through the caller's warehouse scope.</summary>
+    /// lending it is out on, read through the caller's warehouse scope. Its value only with
+    /// <paramref name="prices"/> (association_docs#249).</summary>
     public static async Task<List<LendableUnitSummary>> ToSummariesAsync(
-        InventoryDbContext db, IQueryable<LendableUnit> units, IWarehouseContext warehouseContext, CancellationToken ct)
+        InventoryDbContext db, IQueryable<LendableUnit> units, IWarehouseContext warehouseContext, bool prices, CancellationToken ct)
     {
         List<Row> rows = await units
             .Join(db.Items, u => u.ProductId, p => p.Id, (u, p) => new Row(
@@ -95,7 +96,7 @@ internal static class UnitReads
         Dictionary<Guid, UnitHolder> holders = await HoldersAsync(db, [.. rows.Where(r => r.Status == LendableUnitStatus.OnLoan || r.WarehouseId is null).Select(r => r.Id)], warehouseContext, ct);
         return [.. rows.Select(r => new LendableUnitSummary(
             r.Id, r.UnitNumber, r.ProductId, r.ProductNameAr, r.SourceDocumentId, r.SupplierId, r.WarehouseId, r.SerialNumber, r.Status.ToString(),
-            LendingLabels.Ar(r.Status), r.Condition.ToString(), LendingLabels.Ar(r.Condition), r.AcquiredOn, r.TimesLent, r.UnitValue,
+            LendingLabels.Ar(r.Status), r.Condition.ToString(), LendingLabels.Ar(r.Condition), r.AcquiredOn, r.TimesLent, prices ? r.UnitValue : null,
             holders.GetValueOrDefault(r.Id)))];
     }
 
@@ -175,4 +176,19 @@ internal static class LostUnits
         return row is null ? null : (row.Id, row.Number, row.WarehouseId, row.FamilyId, row.LendingId, row.LendingNumber);
     }
 #pragma warning restore AMS0002
+
+    /// <summary>What «عُثر عليه» of a Retired unit undoes: its latest approved lost line, while that retirement is still the last
+    /// thing that changed its state - a unit found once is not found again. Null for a unit retired for any other reason.</summary>
+    public static async Task<(Guid RequestId, string RequestNumber, Guid WarehouseId, Guid FamilyId, Guid LendingId, string LendingNumber)?> FoundSourceAsync(
+        InventoryDbContext db, Guid unitId, CancellationToken ct)
+    {
+        if (await LastLostAsync(db, unitId, ct) is not { } source)
+        {
+            return null;
+        }
+
+        LendableUnitEvent? last = await db.LendableUnitEvents.Where(e => e.UnitId == unitId && e.EventType != UnitEventType.PeriodChanged)
+            .OrderByDescending(e => e.OccurredAtUtc).ThenByDescending(e => e.Id).FirstOrDefaultAsync(ct);
+        return last?.EventType == UnitEventType.Retired && last.DocumentId == source.RequestId ? source : null;
+    }
 }

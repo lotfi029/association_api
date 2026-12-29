@@ -137,11 +137,16 @@ internal sealed class GetDocumentsHandler(InventoryDbContext db, IWarehouseConte
         return new PagedList<DocumentSummary>(
             [.. page.Select(d => d with
             {
+                TotalValue = PricesShown(d) ? d.TotalValue : null,
                 BlockedReason = blocks.TryGetValue(d.Id, out Error? why) ? why.LocalizedMessage() : null,
                 NextAction = NextAction(d, blocks.ContainsKey(d.Id), d.TargetWarehouseId is { } target && twoStep.Contains(target)),
             })],
             page.TotalCount);
     }
+
+    // The warehouse as StockDocument.PrimaryWarehouseId: the one the goods leave, else the one they enter.
+    private bool PricesShown(DocumentSummary d) => StockPrices.ShownOn(
+        user, warehouses, Enum.Parse<DocType>(d.DocType), Enum.Parse<DocStatus>(d.Status), d.SourceWarehouseId ?? d.TargetWarehouseId);
 
     private string? NextAction(DocumentSummary d, bool blocked, bool twoStep)
     {
@@ -243,15 +248,16 @@ internal sealed class GetDocumentHandler(
             actions.Add("receive");
         }
 
+        bool prices = StockPrices.ShownOn(user, warehouses, d);
         DocumentSummary summary = new(
             d.Id, d.Number, d.DocType.ToString(), d.Status.ToString(), d.PostingDate, d.SourceWarehouseId, d.TargetWarehouseId,
             d.ReceiptKind?.ToString(), d.SupplierId, d.IssueTo?.ToString(), d.FamilyId, d.IsReturn, d.ReturnAgainstId, d.AmendedFromId,
-            lines.Count, lines.Sum(x => x.l.Amount), d.CreatedByEmployeeId, d.CreatedAtUtc, d.SubmittedAtUtc, d.Reason);
+            lines.Count, prices ? lines.Sum(x => x.l.Amount) : null, d.CreatedByEmployeeId, d.CreatedAtUtc, d.SubmittedAtUtc, d.Reason);
         return new DocumentDetail(
             summary, d.BeneficiaryId, d.PurchaseOrderId, d.Reason, d.ShortfallReason, d.ReferenceNumber, d.Notes, d.CancelReason, twoStep,
             [.. lines.Select(x => new DocumentLine(
-                x.l.Id, x.l.LineNo, x.l.ItemId, x.Code, x.NameAr, x.l.UomId, x.l.Qty, x.l.ConversionFactor, x.l.StockQty, x.StockUomId, x.l.Rate,
-                x.l.ValuationRate, x.l.Amount, x.l.SystemQty, x.l.CountedQty, x.l.CountedQty is { } c && x.l.SystemQty is { } sq ? c - sq : null,
+                x.l.Id, x.l.LineNo, x.l.ItemId, x.Code, x.NameAr, x.l.UomId, x.l.Qty, x.l.ConversionFactor, x.l.StockQty, x.StockUomId, prices ? x.l.Rate : null,
+                prices ? x.l.ValuationRate : null, prices ? x.l.Amount : null, x.l.SystemQty, x.l.CountedQty, x.l.CountedQty is { } c && x.l.SystemQty is { } sq ? c - sq : null,
                 x.l.ReceivedQty, x.l.ReceivedQty is { } r ? x.l.Qty - r : null, x.l.ReturnAgainstLineId, x.l.PurchaseOrderLineId,
                 x.l.SerialNumbers, x.l.UnitIds, x.IsLendable, x.l.Notes, x.l.UpdateSupplierPrice))],
             attachments, actions, version.ToString(System.Globalization.CultureInfo.InvariantCulture),

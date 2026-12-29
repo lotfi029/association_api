@@ -43,8 +43,8 @@ internal static class KitchenLabels
     public const string DecisionMealsExpiringDetail = "{0} وجبة من {1} في الدفعة {2} تنتهي صلاحيتها {3}. توزَّع أم تُسجَّل هالكًا؟";
     public const string DecisionLineMissingTitle = "بند ينقصه مواد";
     public const string DecisionLineMissingDetail = "البند {0} ({1}) مخطط له {2} وما زال بانتظار المواد. هل تنشئ أمر شراء؟";
-    public const string DecisionPoDraftTitle = "أمر شراء بانتظار الإرسال";
-    public const string DecisionPoDraftDetail = "أمر الشراء {0} مسودة منذ {1} يومًا ولم يبدأ تنفيذه بعد.";
+    public const string DecisionPoDraftTitle = "أمر شراء بانتظار التأكيد";
+    public const string DecisionPoDraftDetail = "أمر الشراء {0} مسودة منذ {1} يومًا ولم يُؤكَّد بعد.";
     public const string DecisionPoReceiveTitle = "أمر شراء جاهز للاستلام";
     public const string DecisionPoReceiveDetail = "أمر الشراء {0} مُرسل للمورد منذ {1}. هل وصلت البضاعة؟";
     public const string DecisionLineFinishTitle = "بند أُنتج ولم يُنهَ";
@@ -56,7 +56,7 @@ internal static class KitchenLabels
     // KDR (2026-12-11): «تقارير المطبخ» - the period notes. Latin digits, formatted with the invariant culture.
     public const string NoteLateLines = "{0} بند إنتاج تجاوز تاريخه المخطط ولم يُنهَ.";
     public const string NoteExpiredMeals = "{0} وجبة انتهت صلاحيتها ولم تُسجَّل هالكًا.";
-    public const string NoteDraftPurchases = "{0} أمر شراء مسودة منذ أكثر من {1} أيام ولم يبدأ تنفيذه.";
+    public const string NoteDraftPurchases = "{0} أمر شراء مسودة منذ أكثر من {1} أيام ولم يُؤكَّد.";
     public const string NoteCostAboveTarget = "تكلفة الوجبة في الفترة {0} ج.م، أعلى من المستهدف {1} ج.م بنسبة {2}%.";
     public const string NoteCostUp = "تكلفة الوجبة ارتفعت {0}% عن الفترة السابقة.";
     public const string NoteMealsExpiring = "{0} وجبة تنتهي صلاحيتها خلال 24 ساعة.";
@@ -64,7 +64,7 @@ internal static class KitchenLabels
 
     public static string PurchaseStatus(string status) => status switch
     {
-        "Draft" => "بانتظار الإرسال",
+        "Draft" => "بانتظار التأكيد",
         "InProgress" => "قيد التنفيذ",
         "PartiallyReceived" => "مستلم جزئيًا",
         _ => status,

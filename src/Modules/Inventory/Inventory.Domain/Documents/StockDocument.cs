@@ -602,6 +602,27 @@ internal sealed class StockDocumentItem : Entity
         return Result.Success();
     }
 
+    /// <summary>association_docs#249: a person who is not shown the prices of a draft replaces its lines. A line that comes back without
+    /// a price keeps the one its item had, per the line's own unit, so the save never wipes what the person could not see.</summary>
+    public static void KeepRates(IReadOnlyList<StockDocumentItem> replaced, IReadOnlyList<StockDocumentItem> lines)
+    {
+        List<StockDocumentItem> left = [.. replaced.Where(l => l.Rate is not null).OrderBy(l => l.LineNo)];
+        foreach (StockDocumentItem line in lines.Where(l => l.Rate is null))
+        {
+            StockDocumentItem? source = left.FirstOrDefault(l => l.ItemId == line.ItemId && l.UomId == line.UomId)
+                ?? left.FirstOrDefault(l => l.ItemId == line.ItemId);
+            if (source is null)
+            {
+                continue;
+            }
+
+            line.Rate = source.UomId == line.UomId
+                ? source.Rate
+                : Stock.MovingAverage.Round(source.Rate!.Value / source.ConversionFactor * line.ConversionFactor, Stock.MovingAverage.RateScale);
+            left.Remove(source);
+        }
+    }
+
     /// <summary>The rate and amount used at posting (per stock unit; amount = stock qty × rate).</summary>
     public void SetValuation(decimal valuationRate, decimal amount)
     {

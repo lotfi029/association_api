@@ -23,7 +23,7 @@ namespace Inventory.Application.Features.Lendings;
 /// </summary>
 internal sealed class GetLendingItemOverviewHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider, Beneficiaries.Contracts.IFamilyDirectory families,
-    ISupplierDirectory suppliers)
+    ISupplierDirectory suppliers, ICurrentUser user)
     : IQueryHandler<GetLendingItemOverviewQuery, LendingItemOverview>
 {
     public async Task<Result<LendingItemOverview>> HandleAsync(GetLendingItemOverviewQuery q, CancellationToken ct = default)
@@ -83,7 +83,8 @@ internal sealed class GetLendingItemOverviewHandler(
             .OrderByDescending(d => d.Units).ThenBy(d => d.SupplierNameAr)];
 
         return new LendingItemOverview(
-            new LendingItemHeader(item.Id, item.Code, item.NameAr, item.ItemGroupId, groupName, variant, item.DefaultLoanDays, value),
+            new LendingItemHeader(item.Id, item.Code, item.NameAr, item.ItemGroupId, groupName, variant, item.DefaultLoanDays,
+                Documents.StockPrices.Shown(user) ? value : null),
             kpis,
             [.. retirements.Select(r => new LendingItemRetirement(
                 r.Id, r.Number, r.Status.ToString(), LendingLabels.Ar(r.Status), r.Reason.ToString(), LendingLabels.Ar(r.Reason), r.Units, r.RequestedAtUtc, r.DecidedAtUtc))],

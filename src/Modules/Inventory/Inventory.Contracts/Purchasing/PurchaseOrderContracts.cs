@@ -9,11 +9,12 @@ public sealed record PurchaseOrderLineDetail(
     Guid? UomId = null, decimal? ConversionFactor = null);
 
 /// <summary><see cref="ToKitchen"/> = delivered to a kitchen warehouse («مخازن المطبخ») or the retired kitchen store.
-/// OP-120: <see cref="CreatedByEmployeeId"/> is null on an order the system raised from the kitchen.</summary>
+/// OP-120: <see cref="CreatedByEmployeeId"/> is null on an order the system raised from the kitchen.
+/// <see cref="RequestedDeliveryDate"/> = the date the goods are needed by; null = none was given.</summary>
 public sealed record PurchaseOrderSummary(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? SupplierId, string? SupplierNameAr,
     string Source, string Status, int LineCount, decimal OrderedQuantity, decimal ReceivedQuantity, DateTime CreatedAtUtc, bool ToKitchen = false,
-    Guid? CreatedByEmployeeId = null);
+    Guid? CreatedByEmployeeId = null, DateOnly? RequestedDeliveryDate = null);
 
 /// <summary>A production purchase carries <see cref="KitchenLineId"/> (null when it serves several lines); <see cref="FundId"/> is the fund
 /// that serves the kitchen or the store today: the one its receipts are paid from.</summary>
@@ -26,17 +27,25 @@ public sealed record PurchaseOrderDetail(
 
 /// <summary>Filters: status, warehouse, <c>kind</c> (Main | Kitchen | All, default All here - a PO list
 /// is not a stock list), supplier, source. PO-6S: <c>kitchen</c> true = orders the kitchen raised or delivered to a kitchen
-/// warehouse («مخازن المطبخ»), false = the others. association_docs#235: <c>itemId</c> = the orders with a line of that item or
-/// of one of its variants.</summary>
+/// warehouse («مخازن المطبخ»), false = the others. association_docs#241: <c>search</c> = part of the order's number or of its
+/// supplier's name; <c>awaitingReceipt</c> true = confirmed and not wholly received (InProgress, PartiallyReceived), false = the
+/// others; <c>from</c> / <c>to</c> = the Cairo days the order was written on, both included. association_docs#235: <c>itemId</c> = the orders
+/// with a line of that item or of one of its variants.</summary>
 public sealed record GetPurchaseOrdersQuery(
     string? Status, Guid? WarehouseId, string? Kind, Guid? SupplierId, string? Source, int? Page = null, int? PageSize = null,
-    bool? Kitchen = null, bool? CreatedByMe = null, Guid? ItemId = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
+    bool? Kitchen = null, bool? CreatedByMe = null, string? Search = null, bool? AwaitingReceipt = null,
+    DateOnly? From = null, DateOnly? To = null, Guid? ItemId = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
 
 public sealed record GetPurchaseOrderQuery(Guid Id) : IQuery<PurchaseOrderDetail>;
 
-public sealed record CreatePurchaseOrderCommand(Guid WarehouseId, Guid? SupplierId, string? Notes) : ICommand<Guid>;
+public sealed record CreatePurchaseOrderCommand(
+    Guid WarehouseId, Guid? SupplierId, string? Notes, DateOnly? RequestedDeliveryDate = null) : ICommand<Guid>;
 
-public sealed record UpdatePurchaseOrderHeaderCommand(Guid Id, Guid WarehouseId, Guid? SupplierId, string? Notes) : ICommand;
+/// <summary><see cref="RequestedDeliveryDate"/> is written only when <see cref="SetsRequestedDeliveryDate"/>: an edit that sends
+/// no date leaves the order's own (the kitchen's, on an order it raised); one that sends null clears it.</summary>
+public sealed record UpdatePurchaseOrderHeaderCommand(
+    Guid Id, Guid WarehouseId, Guid? SupplierId, string? Notes, DateOnly? RequestedDeliveryDate = null,
+    bool SetsRequestedDeliveryDate = false) : ICommand;
 
 /// <summary>INV3 (ERD §6): <see cref="UomId"/> is the line's unit (default: the item's stock unit); its factor to the stock unit is
 /// frozen on the line.</summary>
@@ -46,7 +55,7 @@ public sealed record UpdatePurchaseOrderLineCommand(Guid LineId, decimal Quantit
 
 public sealed record RemovePurchaseOrderLineCommand(Guid LineId) : ICommand;
 
-/// <summary>PO-6S: Draft → InProgress («بدء التنفيذ») in one step (PurchaseOrders.Manage, or Kitchen.Purchases.Manage on a kitchen warehouse).</summary>
+/// <summary>PO-6S: Draft → InProgress («تأكيد الأمر») in one step (PurchaseOrders.Manage, or Kitchen.Purchases.Manage on a kitchen warehouse).</summary>
 public sealed record SendPurchaseOrderCommand(Guid Id) : ICommand;
 
 /// <summary>Draft/InProgress with a reason; a PO with receipts → 409 <c>PurchaseOrder.HasReceipts</c>.</summary>

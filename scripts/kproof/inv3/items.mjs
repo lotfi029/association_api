@@ -7,6 +7,9 @@
 //   5  low-stock itemIds: only that item's rows, a template's id takes in its variants, each naming its item
 //   6  documents and purchase orders by itemId, an item's variants included; units by the item with variants
 //   7  each count of /connections is the number of rows its list shows, a cancelled document and a closed order included
+// association_docs#236, what the windows that change an item stand on:
+//   236.1  the usual loan days change after stock moved, for the variants too
+//   236.2  a reorder level of 0 is no level
 // Run: node scripts/kproof/inv3/run.mjs items
 import { api, eq, ok, suite, userToken } from '../proofs/lib.mjs';
 import { attribute, expectError, group, plainItem, roleOnlyUser, supplier, tag, unit } from './inv3lib.mjs';
@@ -162,6 +165,36 @@ export default async function items(admin) {
     eq(`${rices.PurchaseReceipt} ${rices.PurchaseOrder}`, '1 2', 'the cancelled receipt and the cancelled order count');
     eq((await api('GET', `/api/inventory/lendable-units?productId=${walker}`, admin)).length, 2, "the devices of the item's variant");
     eq(made.length, 3, 'the fixture made three variants');
+  });
+
+  // association_docs#236: the windows that change an item stand on these two facts.
+  const manager = await userToken(admin, await roleOnlyUser(admin, 'InventoryManager', 'inventorymanager'));
+  const keeper = await userToken(admin, await roleOnlyUser(admin, 'Storekeeper', 'storekeeper'));
+
+  await s.proof('236.1', 'the loan days change after stock moved, for the variants too; the lending flag does not; Storekeeper is 403', async () => {
+    const bed = (await api('POST', ITEMS, manager, {
+      code: `KI-BED-${t}`, nameAr: `KPROOF سرير ${t}`, itemGroupId: g, stockUomId: piece, attributeIds: [size.id], description: null, isLendable: true, defaultLoanDays: 30,
+    })).id;
+    const [bedLarge] = (await api('POST', `${ITEMS}/${bed}/variants`, manager, { combos: [[size.values.L]] })).ids;
+    await api('POST', '/api/inventory/lendable-units/register', admin, {
+      productId: bedLarge, warehouseId: a, count: 1, condition: 'Good', serialNumbers: null, notes: null, acquiredOn: null, unitValue: 100,
+    });
+    await api('PUT', `${ITEMS}/${bed}/lendable`, manager, { isLendable: true, defaultLoanDays: 60 }, [204]);
+    for (const id of [bed, bedLarge]) eq((await api('GET', `${ITEMS}/${id}`, manager)).item.defaultLoanDays, 60, 'the item and its variant');
+    await expectError('PUT', `${ITEMS}/${bed}/lendable`, manager, { isLendable: false, defaultLoanDays: null }, 409, 'Item.LendableLocked');
+    await expectError('PUT', `${ITEMS}/${bed}/lendable`, keeper, { isLendable: true, defaultLoanDays: 10 }, 403);
+  });
+
+  await s.proof('236.2', 'a reorder level of 0 is no level: nothing is under it; InventoryManager sets it, Storekeeper is 403', async () => {
+    const set = (minQty) => api('PUT', `${ITEMS}/${oil}/reorder-levels`, manager, { warehouseId: b, minQty }, [204]);
+    const low = async () => (await api('GET', `${LOW}?itemIds=${oil}`, manager)).length;
+    await set(5); // oil was never received there
+    eq(await low(), 1, 'under a level of 5');
+    await set(0);
+    eq(await low(), 0, 'not under 0');
+    ok(!(await api('GET', `${ITEMS}?${mine}&belowMinimum=true`, manager)).some((r) => r.id === oil), 'nor on the ready list');
+    eq((await api('GET', `${ITEMS}/${oil}/reorder-levels`, manager)).find((l) => l.warehouseId === b).minQty, 0, 'the row stays, with 0');
+    await expectError('PUT', `${ITEMS}/${oil}/reorder-levels`, keeper, { warehouseId: b, minQty: 3 }, 403);
   });
 
   return s.results;
