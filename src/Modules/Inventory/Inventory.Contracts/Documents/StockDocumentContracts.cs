@@ -58,7 +58,18 @@ public sealed record DocumentPreviewRow(
 /// both; <see cref="ProblemErrors"/> never leaves the server.</summary>
 public sealed record DocumentPreview(
     bool CanSubmit, IReadOnlyList<DocumentPreviewRow> Rows, IReadOnlyList<string> Problems, decimal? AdjustmentValue,
-    [property: System.Text.Json.Serialization.JsonIgnore] IReadOnlyList<SharedKernel.Error>? ProblemErrors = null);
+    [property: System.Text.Json.Serialization.JsonIgnore] IReadOnlyList<SharedKernel.Error>? ProblemErrors = null)
+{
+    /// <summary>association_docs#238: the lines that cannot be done, each with its own reason; <see cref="Rows"/> is then what the
+    /// other lines do.</summary>
+    public IReadOnlyList<DocumentLineProblem> LineProblems { get; init; } = [];
+}
+
+/// <summary>Why one line (by its number, from 1) cannot be done. <see cref="Available"/> (stock unit) only when the balance is short.
+/// The endpoint writes <see cref="Message"/>, as it does <see cref="DocumentPreview.Problems"/>.</summary>
+public sealed record DocumentLineProblem(
+    int LineNo, string Message, decimal? Available,
+    [property: System.Text.Json.Serialization.JsonIgnore] SharedKernel.Error? Error = null);
 
 public sealed record DocumentCreated(Guid Id, string Number, string Status);
 
@@ -87,6 +98,10 @@ public sealed record GetFamilyIssuesQuery(Guid FamilyId, int? Page = null, int? 
 public sealed record GetDocumentQuery(string? DocType, Guid Id) : IQuery<DocumentDetail>;
 
 public sealed record PreviewDocumentQuery(string DocType, Guid Id) : IQuery<DocumentPreview>;
+
+/// <summary>association_docs#238: the same answer for a document that is only typed. Nothing is written. It needs its warehouses, and not
+/// yet its supplier, its family or its reason.</summary>
+public sealed record PreviewDraftQuery(string DocType, DocumentHeaderInput Header, IReadOnlyList<DocumentLineInput>? Lines) : IQuery<DocumentPreview>;
 
 public sealed record CreateDocumentCommand(string DocType, DocumentHeaderInput Header, IReadOnlyList<DocumentLineInput>? Lines) : ICommand<DocumentCreated>;
 

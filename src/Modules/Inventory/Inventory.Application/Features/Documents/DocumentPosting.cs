@@ -20,6 +20,16 @@ namespace Inventory.Application.Features.Documents;
 /// <summary>One document to plan: its lines, in order, and the step it is at.</summary>
 internal sealed record PlanRequest(StockDocument Doc, IReadOnlyList<StockDocumentItem> Lines, PlanStage Stage, bool AllowOpeningOverHistory = false);
 
+/// <summary>A document line by line: its plan (or the first rule it breaks), what its possible lines do (no move when none
+/// is), and the lines that are not.</summary>
+internal sealed record LinePlans(Result<DocumentPlan> Whole, DocumentPlan Possible, IReadOnlyList<(Guid LineId, Error Why)> Refused);
+
+/// <summary>What the plans of some documents read, once for all of them.</summary>
+internal sealed record PlanFacts(
+    IReadOnlyDictionary<Guid, PlanItem> Items, IReadOnlyDictionary<Guid, bool> Fractions, IReadOnlySet<(Guid ItemId, Guid WarehouseId)> History,
+    IReadOnlyDictionary<Guid, Dictionary<Guid, ReturnSource>> ReturnSources, IReadOnlyDictionary<Guid, decimal> DispatchRates,
+    IReadOnlyDictionary<(Guid ItemId, Guid WarehouseId), MovingAverage.State> Balances, IReadOnlySet<Guid> TwoStepTargets);
+
 /// <summary>
 /// INV3 (plan P3): the one place a document becomes stock movement - submit, dispatch, receive and cancel. Each runs in the
 /// command's ambient transaction: plan (<see cref="StockDocumentPlanner"/>) → post (<see cref="StockPoster"/>) → lines get
@@ -38,6 +48,42 @@ internal static class DocumentPosting
     /// database a fixed number of times.</summary>
     public static async Task<IReadOnlyDictionary<Guid, Result<DocumentPlan>>> PlanManyAsync(
         InventoryDbContext db, IReadOnlyList<PlanRequest> requests, CancellationToken ct)
+    {
+        PlanFacts facts = await FactsAsync(db, requests, ct);
+        return requests.ToDictionary(r => r.Doc.Id, r => Plan(r, facts));
+    }
+
+    /// <summary>association_docs#238: the plan of one document, which of its lines break a rule by themselves, and the plan of the others.
+    /// A line that was not counted yet is no fault.</summary>
+    public static async Task<LinePlans> PlanLinesAsync(InventoryDbContext db, PlanRequest request, CancellationToken ct)
+    {
+        PlanFacts facts = await FactsAsync(db, [request], ct);
+        Result<DocumentPlan> whole = Plan(request, facts);
+        if (whole.IsSuccess)
+        {
+            return new LinePlans(whole, whole.Value!, []);
+        }
+
+        List<(Guid LineId, Error Why)> refused = [];
+        List<StockDocumentItem> others = [];
+        foreach (StockDocumentItem line in request.Lines.Where(l => request.Doc.DocType != DocType.StockAdjustment || l.CountedQty is not null))
+        {
+            Result<DocumentPlan> alone = Plan(request with { Lines = [line] }, facts);
+            if (alone.IsFailure)
+            {
+                refused.Add((line.Id, alone.Error));
+            }
+            else
+            {
+                others.Add(line);
+            }
+        }
+
+        Result<DocumentPlan> possible = Plan(request with { Lines = others }, facts);
+        return new LinePlans(whole, possible.IsSuccess ? possible.Value! : new DocumentPlan([], new Dictionary<Guid, decimal>(), 0), refused);
+    }
+
+    private static async Task<PlanFacts> FactsAsync(InventoryDbContext db, IReadOnlyList<PlanRequest> requests, CancellationToken ct)
     {
         Guid[] itemIds = [.. requests.SelectMany(r => r.Lines).Select(l => l.ItemId).Distinct()];
         Dictionary<Guid, PlanItem> items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id))
@@ -62,27 +108,24 @@ internal static class DocumentPosting
         Dictionary<(Guid ItemId, Guid WarehouseId), MovingAverage.State> balances = counted.Count > 0 ? await StockPoster.ReadAsync(db, counted, ct) : [];
 
         HashSet<Guid> twoStep = await DocumentEffect.TwoStepTargetsAsync(db, requests.Select(r => r.Doc), ct);
-        return requests.ToDictionary(r => r.Doc.Id, r => Plan(r, items, fractions, history, returnSources, dispatchRates, balances, twoStep));
+        return new PlanFacts(items, fractions, history, returnSources, dispatchRates, balances, twoStep);
     }
 
-    private static Result<DocumentPlan> Plan(
-        PlanRequest request, Dictionary<Guid, PlanItem> items, Dictionary<Guid, bool> fractions, HashSet<(Guid ItemId, Guid WarehouseId)> history,
-        IReadOnlyDictionary<Guid, Dictionary<Guid, ReturnSource>> returnSources, Dictionary<Guid, decimal> dispatchRates,
-        Dictionary<(Guid ItemId, Guid WarehouseId), MovingAverage.State> balances, HashSet<Guid> twoStepTargets)
+    private static Result<DocumentPlan> Plan(PlanRequest request, PlanFacts facts)
     {
         StockDocument doc = request.Doc;
-        bool twoStep = doc.DocType == DocType.StockTransfer && doc.TargetWarehouseId is { } target && twoStepTargets.Contains(target);
+        bool twoStep = doc.DocType == DocType.StockTransfer && doc.TargetWarehouseId is { } target && facts.TwoStepTargets.Contains(target);
         HashSet<Guid> withHistory = doc.DocType == DocType.OpeningBalance && !request.AllowOpeningOverHistory
-            ? [.. history.Where(h => h.WarehouseId == doc.TargetWarehouseId).Select(h => h.ItemId)]
+            ? [.. facts.History.Where(h => h.WarehouseId == doc.TargetWarehouseId).Select(h => h.ItemId)]
             : [];
         // APPROVALS-REMOVED (2026-12-10): no adjustment threshold, no second confirmer - the creator submits it.
         const decimal threshold = 0m;
 
         PlanContext context = new(
             doc.DocType, doc.IsReturn, doc.ReceiptKind, doc.SourceWarehouseId, doc.TargetWarehouseId, twoStep, request.Stage,
-            items, balances, withHistory, returnSources.GetValueOrDefault(doc.Id) ?? [], dispatchRates, threshold, true);
+            facts.Items, facts.Balances, withHistory, facts.ReturnSources.GetValueOrDefault(doc.Id) ?? [], facts.DispatchRates, threshold, true);
         List<PlanLine> planLines = [.. request.Lines.Select(l => new PlanLine(
-            l.Id, l.ItemId, l.Qty, fractions.GetValueOrDefault(l.UomId, true), l.ConversionFactor, l.StockQty,
+            l.Id, l.ItemId, l.Qty, facts.Fractions.GetValueOrDefault(l.UomId, true), l.ConversionFactor, l.StockQty,
             doc.DocType == DocType.StockAdjustment && doc.ExternalRefType != KitchenDocs.MealsInRef ? null : l.Rate, l.SystemQty, l.CountedQty,
             l.ReceivedQty, l.ReturnAgainstLineId, l.SerialNumbers?.Count ?? (int)l.StockQty, l.UnitIds?.Count ?? 0))];
         return StockDocumentPlanner.Plan(context, planLines);

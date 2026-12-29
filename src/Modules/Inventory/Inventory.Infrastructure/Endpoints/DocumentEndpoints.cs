@@ -58,9 +58,13 @@ internal sealed class DocumentEndpoints : IEndpoint
                 .RequirePermission(view);
 
             g.MapGet("/{id:guid}/preview", async (Guid id, IQueryHandler<PreviewDocumentQuery, DocumentPreview> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new PreviewDocumentQuery(type, id), ct)).Match(
-                    p => Results.Ok(p with { Problems = [.. (p.ProblemErrors ?? []).Select(e => e.LocalizedMessage())] }), r => r.ToProblem()))
+                (await handler.HandleAsync(new PreviewDocumentQuery(type, id), ct)).Match(p => Results.Ok(InWords(p)), r => r.ToProblem()))
                 .RequirePermission(view);
+
+            // association_docs#238: what a document that is only typed would do; the form asks as it is filled in.
+            g.MapPost("/preview", async (CreateRequest request, IQueryHandler<PreviewDraftQuery, DocumentPreview> handler, CancellationToken ct) =>
+                (await handler.HandleAsync(new PreviewDraftQuery(type, request.Header, request.Lines), ct)).Match(p => Results.Ok(InWords(p)), r => r.ToProblem()))
+                .RequirePermission(create);
 
             g.MapPost("/", async (CreateRequest request, ICommandHandler<CreateDocumentCommand, DocumentCreated> handler, CancellationToken ct) =>
                 (await handler.HandleAsync(new CreateDocumentCommand(type, request.Header, request.Lines), ct))
@@ -173,6 +177,13 @@ internal sealed class DocumentEndpoints : IEndpoint
             (await handler.HandleAsync(new SetWarehouseRequireReceivingCommand(id, request.RequireReceiving), ct)).Match(Results.NoContent, r => r.ToProblem()))
             .RequirePermission(InventoryPermissions.Warehouses.Update).WithTags("Inventory.Warehouses");
     }
+
+    /// <summary>The problems as a reader sees them: sentences, never codes.</summary>
+    private static DocumentPreview InWords(DocumentPreview p) => p with
+    {
+        Problems = [.. (p.ProblemErrors ?? []).Select(e => e.LocalizedMessage())],
+        LineProblems = [.. p.LineProblems.Select(l => l.Error is { } why ? l with { Message = why.LocalizedMessage() } : l)],
+    };
 
     private sealed record CreateRequest(DocumentHeaderInput Header, IReadOnlyList<DocumentLineInput>? Lines);
 
