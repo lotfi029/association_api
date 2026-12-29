@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
@@ -24,10 +25,10 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
         orders.MapGet("/", async (
             IQueryHandler<GetPurchaseOrdersQuery, IReadOnlyList<PurchaseOrderSummary>> handler, HttpContext http, CancellationToken ct,
             string? status = null, Guid? warehouseId = null, string? kind = null, Guid? supplierId = null, string? source = null, int? page = null, int? pageSize = null, bool? kitchen = null,
-            bool? createdByMe = null) =>
+            bool? createdByMe = null, string? search = null, bool? awaitingReceipt = null, DateOnly? from = null, DateOnly? to = null) =>
         {
             Result<IReadOnlyList<PurchaseOrderSummary>> result = await handler.HandleAsync(
-                new GetPurchaseOrdersQuery(status, warehouseId, kind, supplierId, source, page, pageSize, kitchen, createdByMe), ct);
+                new GetPurchaseOrdersQuery(status, warehouseId, kind, supplierId, source, page, pageSize, kitchen, createdByMe, search, awaitingReceipt, from, to), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, KitchenPermissions.Purchases.Receive, KitchenPermissions.MaterialRequests.Submit, KitchenPermissions.Purchases.Manage);
 
@@ -65,7 +66,8 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
         orders.MapPut("/{id:guid}", async (
             Guid id, UpdateHeaderRequest request, ICommandHandler<UpdatePurchaseOrderHeaderCommand> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new UpdatePurchaseOrderHeaderCommand(id, request.WarehouseId, request.SupplierId, request.Notes), ct);
+            Result result = await handler.HandleAsync(new UpdatePurchaseOrderHeaderCommand(
+                id, request.WarehouseId, request.SupplierId, request.Notes, request.RequestedDeliveryDate, request.SetsRequestedDeliveryDate), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.Manage, KitchenPermissions.MaterialRequests.Submit, KitchenPermissions.Purchases.Manage); // KL-A3: the kitchen edits its unsent drafts
 
@@ -120,7 +122,27 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
         }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.Manage, KitchenPermissions.Purchases.Manage); // PO-6S: the kitchen manages its warehouses' orders
     }
 
-    private sealed record UpdateHeaderRequest(Guid WarehouseId, Guid? SupplierId, string? Notes);
+    /// <summary>The JSON reader calls a setter only for a property the body has, so a body without
+    /// <see cref="RequestedDeliveryDate"/> is told from one that sends null (association_docs#241).</summary>
+    private sealed class UpdateHeaderRequest
+    {
+        public Guid WarehouseId { get; set; }
+        public Guid? SupplierId { get; set; }
+        public string? Notes { get; set; }
+
+        public DateOnly? RequestedDeliveryDate
+        {
+            get;
+            set
+            {
+                field = value;
+                SetsRequestedDeliveryDate = true;
+            }
+        }
+
+        [JsonIgnore]
+        public bool SetsRequestedDeliveryDate { get; private set; }
+    }
 
     /// <summary>INV3-W AF-9: <see cref="UomId"/> (the line unit; null = the item's stock unit) was dropped before.</summary>
     private sealed record LineRequest(Guid ProductId, decimal Quantity, string? Notes, Guid? UomId = null);
