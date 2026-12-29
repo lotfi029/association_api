@@ -118,7 +118,11 @@ export default async function docs(admin) {
       });
     const pick = sql1(`select "Id" from inv."LendableUnits" where "ItemId"='${chair}' order by "UnitNumber" limit 1`);
     const store = await wh('KP3D-B', 'KPROOF مخزن ب');
-    await submit('st', { sourceWarehouseId: main, targetWarehouseId: store }, [line(chair, 1, { unitIds: [pick] })]);
+    const st = await submit('st', { sourceWarehouseId: main, targetWarehouseId: store }, [line(chair, 1, { unitIds: [pick] })]);
+    // association_docs#240: the printed sheet of a transfer names the serial numbers of the devices it moved.
+    const serial = sql1(`select "SerialNumber" from inv."LendableUnits" where "Id"='${pick}'`);
+    eq(JSON.stringify((await api('GET', doc('st', st.id), admin)).lines[0].unitSerials), JSON.stringify([serial]), 'the serial numbers of the moved devices');
+    eq((await api('GET', doc('pr', pr.id), admin)).lines[0].unitSerials ?? null, null, 'a receipt has its own in serialNumbers');
     const moved = sql1(`select "WarehouseId" = '${store}' from inv."LendableUnits" where "Id"='${pick}'`);
     log(`  ST moved unit ${pick}: in store B = ${moved}; balances Main ${qty(chair, main)}, B ${qty(chair, store)}`);
     eq(moved, 't', 'unit moved');

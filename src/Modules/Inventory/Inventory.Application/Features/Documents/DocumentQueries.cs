@@ -264,6 +264,7 @@ internal sealed class GetDocumentHandler(
         }
 
         bool prices = StockPrices.ShownOn(user, warehouses, d);
+        Dictionary<Guid, string> serials = await SerialsAsync([.. lines.SelectMany(x => x.l.UnitIds ?? [])], ct);
         DocumentSummary summary = new(
             d.Id, d.Number, d.DocType.ToString(), d.Status.ToString(), d.PostingDate, d.SourceWarehouseId, d.TargetWarehouseId,
             d.ReceiptKind?.ToString(), d.SupplierId, d.IssueTo?.ToString(), d.FamilyId, d.IsReturn, d.ReturnAgainstId, d.AmendedFromId,
@@ -274,13 +275,23 @@ internal sealed class GetDocumentHandler(
                 x.l.Id, x.l.LineNo, x.l.ItemId, x.Code, x.NameAr, x.l.UomId, x.l.Qty, x.l.ConversionFactor, x.l.StockQty, x.StockUomId, prices ? x.l.Rate : null,
                 prices ? x.l.ValuationRate : null, prices ? x.l.Amount : null, x.l.SystemQty, x.l.CountedQty, x.l.CountedQty is { } c && x.l.SystemQty is { } sq ? c - sq : null,
                 x.l.ReceivedQty, x.l.ReceivedQty is { } r ? x.l.Qty - r : null, x.l.ReturnAgainstLineId, x.l.PurchaseOrderLineId,
-                x.l.SerialNumbers, x.l.UnitIds, x.IsLendable, x.l.Notes, x.l.UpdateSupplierPrice) { LeftToReturn = left.TryGetValue(x.l.Id, out decimal rest) ? rest : null })],
+                x.l.SerialNumbers, x.l.UnitIds, x.IsLendable, x.l.Notes, x.l.UpdateSupplierPrice)
+            {
+                LeftToReturn = left.TryGetValue(x.l.Id, out decimal rest) ? rest : null,
+                UnitSerials = x.l.UnitIds is { Count: > 0 } ids ? [.. ids.Where(serials.ContainsKey).Select(id => serials[id])] : null,
+            })],
             attachments, actions, version.ToString(System.Globalization.CultureInfo.InvariantCulture),
             await Needs.NeedChips.ForAsync(needs, user, lines.Select(x => x.l.NeedId), ct))
         {
             AmendedById = copySeen ? copyId : null,
         };
     }
+
+#pragma warning disable AMS0002 // the devices the document itself names; the caller read the document through its warehouse scope
+    private async Task<Dictionary<Guid, string>> SerialsAsync(Guid[] unitIds, CancellationToken ct) => unitIds.Length == 0
+        ? []
+        : await db.LendableUnits.AsNoTracking().Where(u => unitIds.Contains(u.Id) && u.SerialNumber != null).ToDictionaryAsync(u => u.Id, u => u.SerialNumber!, ct);
+#pragma warning restore AMS0002
 }
 
 /// <summary>

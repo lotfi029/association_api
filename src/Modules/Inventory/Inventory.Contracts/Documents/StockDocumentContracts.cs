@@ -25,6 +25,10 @@ public sealed record DocumentLine(
     decimal? Difference, decimal? ReceivedQty, decimal? Shortfall, Guid? ReturnAgainstLineId, Guid? PurchaseOrderLineId,
     IReadOnlyList<string>? SerialNumbers, IReadOnlyList<Guid>? UnitIds, bool IsLendable, string? Notes, bool UpdatePrice = false)
 {
+    /// <summary>association_docs#240: the serial numbers of the devices in <see cref="UnitIds"/>, in their order; a device with none is
+    /// left out. Null on a line that names no devices: a receipt has the numbers it was given in <see cref="SerialNumbers"/>.</summary>
+    public IReadOnlyList<string>? UnitSerials { get; init; }
+
     /// <summary>association_docs#239: what a return may still take back of this line, in the stock unit: what moved less what finished
     /// returns took back, and 0 of received devices (they leave by retirement). Null on a document that is not a finished receipt or
     /// issue.</summary>

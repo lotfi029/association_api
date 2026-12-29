@@ -9,7 +9,7 @@ namespace Inventory.Application.Features.Documents;
 /// order's money and the kitchen's keep their own rules.</summary>
 internal static class StockPrices
 {
-    public static bool Shown(ICurrentUser user) => user.HasPermission(InventoryPermissions.Reports.View);
+    public static bool Shown(ICurrentUser user) => StockPriceRule.Shown(user);
 
     /// <summary>On one document: a draft receipt or opening balance shows its prices to who may edit it too (they type them), until
     /// it is done.</summary>

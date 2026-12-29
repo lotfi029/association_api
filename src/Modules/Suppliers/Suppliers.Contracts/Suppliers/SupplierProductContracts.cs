@@ -2,6 +2,7 @@ using BuildingBlocks.Messaging;
 
 namespace Suppliers.Contracts;
 
+/// <summary><see cref="LastKnownUnitValue"/> is null for a caller without <c>Inventory.Reports.View</c> (association_docs#249).</summary>
 public sealed record SupplierProductItem(
     Guid Id, Guid SupplierId, Guid ProductId, string? SupplierSku, decimal? LastKnownUnitValue,
     bool IsPreferred, string? Notes, bool IsActive);
@@ -12,6 +13,8 @@ public sealed record GetSupplierProductsBySupplierQuery(Guid SupplierId) : IQuer
 
 public sealed record GetSupplierProductsByProductQuery(Guid ProductId) : IQuery<IReadOnlyList<SupplierProductItem>>;
 
+/// <summary>With no <see cref="LastKnownUnitValue"/>, a pair that was linked before keeps the price it had: the caller may not have
+/// been shown it.</summary>
 public sealed record LinkSupplierProductCommand(
     Guid SupplierId, Guid ProductId, string? SupplierSku, decimal? LastKnownUnitValue, string? Notes) : ICommand<Guid>;
 

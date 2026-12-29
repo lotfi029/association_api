@@ -55,8 +55,14 @@ internal sealed class LinkSupplierProductHandler(SuppliersDbContext db, IProduct
             return Result.Failure<Guid>(SupplierProductErrors.AlreadyLinked);
         }
 
+        // association_docs#249: unlinking keeps the old row, so a link made again with no price takes the last one the pair had.
+        decimal? price = command.LastKnownUnitValue ?? await db.SupplierProducts
+            .Where(sp => sp.SupplierId == command.SupplierId && sp.ProductId == command.ProductId && sp.LastKnownUnitValue != null)
+            .OrderByDescending(sp => sp.CreatedAtUtc).ThenByDescending(sp => sp.Id)
+            .Select(sp => sp.LastKnownUnitValue).FirstOrDefaultAsync(ct);
+
         Result<SupplierProduct> linkResult = SupplierProduct.Create(
-            command.SupplierId, command.ProductId, command.SupplierSku, command.LastKnownUnitValue, isPreferred: false, command.Notes);
+            command.SupplierId, command.ProductId, command.SupplierSku, price, isPreferred: false, command.Notes);
         if (linkResult.IsFailure)
         {
             return linkResult.Error;
