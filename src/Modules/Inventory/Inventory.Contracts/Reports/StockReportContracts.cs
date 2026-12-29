@@ -41,10 +41,11 @@ public sealed record GetStockBalanceQuery(
     : IQuery<StockBalanceReport>;
 
 /// <summary>association_docs#235: <see cref="TemplateId"/> appended - the item whose variant the row is about, null for the
-/// others.</summary>
+/// others. association_docs#242: <see cref="OnOrder"/> appended - what confirmed purchase orders (in progress or partly
+/// received) still bring to that warehouse, in the stock unit; a draft is not on order.</summary>
 public sealed record LowStockRow(
     Guid ItemId, string ItemCode, string ItemNameAr, Guid WarehouseId, string WarehouseNameAr, decimal Qty, decimal MinQty, decimal Shortfall,
-    Guid? TemplateId = null);
+    Guid? TemplateId = null, decimal OnOrder = 0);
 
 /// <summary>association_docs#235: <see cref="ItemIds"/> (≤ 200) narrows to those items; a template's id takes in its variants.</summary>
 public sealed record GetLowStockQuery(

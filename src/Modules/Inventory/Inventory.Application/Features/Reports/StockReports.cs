@@ -7,7 +7,9 @@ using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Reports;
 using Inventory.Domain.Documents;
+using Inventory.Domain.Enums;
 using Inventory.Domain.Items;
+using Inventory.Domain.Purchasing;
 using Inventory.Domain.Stock;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
@@ -341,8 +343,17 @@ internal static class LowStock
         Guid[] whIds = [.. below.Select(b => b.WarehouseId).Distinct()];
         var items = await db.Items.AsNoTracking().Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => new { i.Code, i.NameAr, i.VariantOfId }, ct);
         Dictionary<Guid, string> whs = await db.Warehouses.AsNoTracking().Where(w => whIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.NameAr, ct);
+        // association_docs#242: a draft is not on order yet, so it never lowers what «شراء» asks for.
+        var ordered = await db.PurchaseOrders.AsNoTracking().ApplyWarehouseScope(warehouses)
+            .Where(p => whIds.Contains(p.WarehouseId) && (p.Status == PurchaseOrderStatus.InProgress || p.Status == PurchaseOrderStatus.PartiallyReceived))
+            .Join(db.PurchaseOrderLines.Where(l => ids.Contains(l.ProductId)), p => p.Id, l => l.PurchaseOrderId,
+                (p, l) => new { p.WarehouseId, l.ProductId, l.Quantity, l.ReceivedQuantity, l.ConversionFactor })
+            .ToListAsync(ct);
+        Dictionary<(Guid, Guid), decimal> onOrder = ordered.GroupBy(l => (l.ProductId, l.WarehouseId))
+            .ToDictionary(g => g.Key, g => g.Sum(l => PurchaseOrderLine.RemainingStockQty(l.Quantity, l.ReceivedQuantity, l.ConversionFactor)));
         return [.. below.Select(b => new LowStockRow(b.ItemId, items.GetValueOrDefault(b.ItemId)?.Code ?? "—", items.GetValueOrDefault(b.ItemId)?.NameAr ?? "—",
-                b.WarehouseId, whs.GetValueOrDefault(b.WarehouseId, "—"), b.Qty, b.MinQty, b.MinQty - b.Qty, items.GetValueOrDefault(b.ItemId)?.VariantOfId))
+                b.WarehouseId, whs.GetValueOrDefault(b.WarehouseId, "—"), b.Qty, b.MinQty, b.MinQty - b.Qty, items.GetValueOrDefault(b.ItemId)?.VariantOfId,
+                onOrder.GetValueOrDefault((b.ItemId, b.WarehouseId))))
             .OrderByDescending(r => r.Shortfall).ThenBy(r => r.ItemCode).ThenBy(r => r.WarehouseId)];
     }
 }
