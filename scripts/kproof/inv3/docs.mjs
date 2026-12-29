@@ -133,9 +133,12 @@ export default async function docs(admin) {
       familyId: family, beneficiaryId: null, warehouseId: main, purpose: 'KPROOF', periodType: 'Open', lentOn: null,
       expectedReturnDate: null, receiverName: 'KPROOF', receiverNationalId: null, receiverPhone: null, isHistorical: false, notes: null, unitIds: [other],
     });
+    // The pledge setting is put back as it was: left on, it turns every later hand-over of this database into a draft
+    // (the needs proofs then fail at their lending steps).
+    const pledgeWas = (await api('GET', '/api/inventory/settings', admin)).find((x) => x.key === 'Lending.PledgeRequired').value;
     await api('PUT', '/api/inventory/settings/Lending.PledgeRequired', admin, { value: 'false' }, [200, 204]);
     try { await api('PUT', `/api/inventory/lendings/${lending.id}/handover`, admin, { lentOn: null }); }
-    finally { await api('PUT', '/api/inventory/settings/Lending.PledgeRequired', admin, { value: 'true' }, [200, 204]); }
+    finally { await api('PUT', '/api/inventory/settings/Lending.PledgeRequired', admin, { value: pledgeWas }, [200, 204]); }
     log(`  lending ${lending.number} handed over; unit status ${sql1(`select "Status" from inv."LendableUnits" where "Id"='${other}'`)} (2 = OnLoan); Main ${qty(chair, main)}`);
     eq(qty(chair, main), '1.000', 'hand-over −1');
     await expectError('POST', `${doc('pr', pr.id)}/cancel`, admin, { reason: 'KPROOF' }, 409, 'Receipt.UnitsInUse');
