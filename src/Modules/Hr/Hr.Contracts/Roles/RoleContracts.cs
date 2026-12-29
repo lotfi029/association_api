@@ -25,7 +25,9 @@ public sealed record RoleSummary(
 
 /// <summary><paramref name="Permissions"/> is what the role was given; <paramref name="EffectivePermissions"/> adds the ones
 /// those imply. <paramref name="DefaultPermissions"/>: for a default role, the list <see cref="RestoreRoleDefaultsCommand"/>
-/// sets, as given; null for a role the association added.</summary>
+/// sets, as given; null for a role the association added. <paramref name="Version"/>: an opaque text, never empty, that changes
+/// with the name, the description and the permissions. A save sends it back in <c>If-Match</c>
+/// (<see cref="SetRolePermissionsCommand"/>).</summary>
 public sealed record RoleDetail(
     Guid Id,
     string Name,
@@ -37,7 +39,8 @@ public sealed record RoleDetail(
     bool IsDefault,
     bool? MatchesDefault,
     IReadOnlyList<string> EffectivePermissions,
-    IReadOnlyList<string>? DefaultPermissions);
+    IReadOnlyList<string>? DefaultPermissions,
+    string Version);
 
 /// <summary>Employment status is spelled out as a string, not the domain enum - <c>Hr.Domain</c>
 /// is internal and this contract is public. <paramref name="MayOpen"/>: the reader may open the person's file
@@ -78,14 +81,23 @@ public sealed record GetRoleEffectQuery(Guid EmployeeId, Guid RoleId) : IQuery<R
 /// exactly, not the FR text's looser phrasing (CLAUDE.md: code wins).</summary>
 public sealed record CreateRoleCommand(string Name, string? NameAr, string? Description) : ICommand<Guid>;
 
-public sealed record UpdateRoleCommand(Guid RoleId, string Name, string? NameAr, string? Description) : ICommand;
+/// <summary><paramref name="ExpectedVersion"/> and the answer: as in <see cref="SetRolePermissionsCommand"/>.</summary>
+public sealed record UpdateRoleCommand(
+    Guid RoleId, string Name, string? NameAr, string? Description, string? ExpectedVersion = null) : ICommand<string>;
 
 public sealed record DeleteRoleCommand(Guid RoleId) : ICommand;
 
-public sealed record SetRolePermissionsCommand(Guid RoleId, IReadOnlyList<string> Permissions) : ICommand;
+/// <summary><paramref name="Permissions"/> replaces the role's whole set. <paramref name="ExpectedVersion"/>
+/// (association_docs#265): the <see cref="RoleDetail.Version"/> the save was made from. If the role changed since, 409
+/// <c>Role.Stale</c> and nothing is saved. Null: no check, the save replaces whatever is there, as it did before #265 - kept
+/// because this API can be live a little before the web that sends the version, which then always does. Answers the version after
+/// the save.</summary>
+public sealed record SetRolePermissionsCommand(
+    Guid RoleId, IReadOnlyList<string> Permissions, string? ExpectedVersion = null) : ICommand<string>;
 
-/// <summary>RR: puts a default role's permissions back to its definition. 404 for a role that is not a default one.</summary>
-public sealed record RestoreRoleDefaultsCommand(Guid RoleId) : ICommand;
+/// <summary>RR: puts a default role's permissions back to its definition. 404 for a role that is not a default one.
+/// <paramref name="ExpectedVersion"/> and the answer: as in <see cref="SetRolePermissionsCommand"/>.</summary>
+public sealed record RestoreRoleDefaultsCommand(Guid RoleId, string? ExpectedVersion = null) : ICommand<string>;
 
 public sealed record AssignRoleCommand(Guid EmployeeId, Guid RoleId) : ICommand;
 

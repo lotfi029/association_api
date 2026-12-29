@@ -48,6 +48,10 @@ internal static class RoleErrors
     public static readonly Error DuplicateNameAr =
         Error.Conflict("Role.DuplicateNameAr", "Another role already has this Arabic name.");
 
+    /// <summary>association_docs#265: the version the save names is not the role's current one.</summary>
+    public static readonly Error Stale =
+        Error.Conflict("Role.Stale", "The role was changed after it was opened, so nothing was saved.");
+
     public static readonly Error CreateFailed = Error.BadRequest("Role.CreateFailed", "The role could not be created.");
 
     public static readonly Error UpdateFailed = Error.BadRequest("Role.UpdateFailed", "The role could not be saved.");

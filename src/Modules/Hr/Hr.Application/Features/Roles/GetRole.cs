@@ -16,9 +16,10 @@ internal sealed class GetRoleHandler(HrDbContext db, IPermissionRegistry registr
 {
     public async Task<Result<RoleDetail>> HandleAsync(GetRoleQuery query, CancellationToken ct = default)
     {
+        // The version is read before the permissions: a save in between makes it an old one, never one newer than the list.
         var role = await db.Roles
             .Where(r => r.Id == query.RoleId)
-            .Select(r => new { r.Id, r.Name, r.NameAr, r.Description, r.IsSystemRole })
+            .Select(r => new { r.Id, r.Name, r.NameAr, r.Description, r.IsSystemRole, r.ConcurrencyStamp })
             .FirstOrDefaultAsync(ct);
         if (role is null)
         {
@@ -36,6 +37,7 @@ internal sealed class GetRoleHandler(HrDbContext db, IPermissionRegistry registr
             role.Id, role.Name!, role.NameAr, role.Description, role.IsSystemRole, permissions,
             definition?.Area, definition is not null, RoleSummaries.MatchesDefault(definition, permissions, registry),
             [.. PermissionEvaluator.ExpandImplications(permissions, registry).Order(StringComparer.Ordinal)],
-            definition is null ? null : RoleCatalog.PermissionsOf(definition, registry)));
+            definition is null ? null : RoleCatalog.PermissionsOf(definition, registry),
+            RoleVersion.Of(role.ConcurrencyStamp)));
     }
 }

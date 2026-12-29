@@ -36,6 +36,10 @@ internal sealed class SetRolePermissionsValidator : AbstractValidator<SetRolePer
 /// AssignPermissions) -> G3 (Admin can never lose AssignPermissions) -> G1/G8 (would this leave
 /// zero enabled holders) -> G6 (can't grant beyond your own permissions).
 /// </para>
+/// <para>
+/// association_docs#265: before all of them, a save made on an older state of the role is refused - it would undo what was
+/// changed since (<see cref="RoleVersion"/>). Returns the role's version after the save.
+/// </para>
 /// </summary>
 internal sealed class SetRolePermissionsHandler(
     HrDbContext db,
@@ -43,14 +47,20 @@ internal sealed class SetRolePermissionsHandler(
     IPermissionRegistry registry,
     ICurrentUser currentUser,
     TimeProvider timeProvider,
-    UserManager<Employee> userManager) : ICommandHandler<SetRolePermissionsCommand>
+    UserManager<Employee> userManager) : ICommandHandler<SetRolePermissionsCommand, string>
 {
-    public async Task<Result> HandleAsync(SetRolePermissionsCommand command, CancellationToken ct = default)
+    public async Task<Result<string>> HandleAsync(SetRolePermissionsCommand command, CancellationToken ct = default)
     {
+        await RoleLock.AcquireAsync(db, command.RoleId, ct); // before the first read: no other save lands after the check below
         AppRole? role = await roleManager.FindByIdAsync(command.RoleId.ToString());
         if (role is null)
         {
-            return Result.Failure(RoleErrors.NotFound);
+            return Result.Failure<string>(RoleErrors.NotFound);
+        }
+
+        if (RoleVersion.IsStale(role, command.ExpectedVersion))
+        {
+            return Result.Failure<string>(RoleErrors.Stale);
         }
 
         string[] proposed = [.. command.Permissions.Distinct()];
@@ -58,7 +68,7 @@ internal sealed class SetRolePermissionsHandler(
         {
             if (!registry.Exists(permission))
             {
-                return Result.Failure(RoleErrors.UnknownPermission(permission));
+                return Result.Failure<string>(RoleErrors.UnknownPermission(permission));
             }
         }
 
@@ -82,7 +92,7 @@ internal sealed class SetRolePermissionsHandler(
                 ur => ur.RoleId == command.RoleId && ur.UserId == actorId, ct);
             if (actorIsMember)
             {
-                return Result.Failure(RoleErrors.CannotElevateOwnRole);
+                return Result.Failure<string>(RoleErrors.CannotElevateOwnRole);
             }
         }
 
@@ -92,7 +102,7 @@ internal sealed class SetRolePermissionsHandler(
             && string.Equals(role.Name, SystemRoleNames.Admin, StringComparison.Ordinal)
             && !proposed.Contains(IdentityPermissions.Roles.AssignPermissions))
         {
-            return Result.Failure(RoleErrors.AdminMustKeepAssignPermissions);
+            return Result.Failure<string>(RoleErrors.AdminMustKeepAssignPermissions);
         }
 
         // G1/G8: if this role currently grants AssignPermissions and the new set does not, at
@@ -104,7 +114,7 @@ internal sealed class SetRolePermissionsHandler(
                 db, IdentityPermissions.Roles.AssignPermissions, registry, command.RoleId, proposed, timeProvider, ct);
             if (!stillHeld)
             {
-                return Result.Failure(RoleErrors.LastAssignPermissionsHolder);
+                return Result.Failure<string>(RoleErrors.LastAssignPermissionsHolder);
             }
         }
 
@@ -112,7 +122,7 @@ internal sealed class SetRolePermissionsHandler(
         // themselves hold.
         if (!actorCanAssignPermissions && proposed.Any(p => !currentUser.HasPermission(p)))
         {
-            return Result.Failure(RoleErrors.CannotGrantBeyondOwnPermissions);
+            return Result.Failure<string>(RoleErrors.CannotGrantBeyondOwnPermissions);
         }
 
         List<IdentityRoleClaim<Guid>> existingClaims = await db.RoleClaims
@@ -125,6 +135,10 @@ internal sealed class SetRolePermissionsHandler(
             ClaimType = PermissionClaim.Type,
             ClaimValue = p,
         }));
+        if (added.Length > 0 || removed.Length > 0)
+        {
+            RoleVersion.Renew(role);
+        }
 
         // RV1 (HR-M3, N6): the role lost permissions - end every member's live tokens now. A pure
         // addition never bumps, so editing a role never signs the organisation out for a grant. When
@@ -136,12 +150,12 @@ internal sealed class SetRolePermissionsHandler(
                 Result bumped = await SecurityStampBump.BumpAsync(userManager, member);
                 if (bumped.IsFailure)
                 {
-                    return bumped;
+                    return bumped.Error;
                 }
             }
         }
 
         await db.SaveChangesAsync(ct);
-        return Result.Success();
+        return Result.Success(RoleVersion.Of(role.ConcurrencyStamp));
     }
 }

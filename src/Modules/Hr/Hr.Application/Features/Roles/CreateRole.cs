@@ -5,6 +5,7 @@ using Hr.Domain.Errors;
 using Hr.Domain.Identity;
 using Hr.Infrastructure;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using SharedKernel;
 
 namespace Hr.Application.Features.Roles;
@@ -44,12 +45,14 @@ internal sealed class CreateRoleHandler(RoleManager<AppRole> roleManager, HrDbCo
         }
 
         AppRole role = roleResult.Value!;
-        IdentityResult createResult = await roleManager.CreateAsync(role);
-        if (!createResult.Succeeded)
+        try
         {
-            return Result.Failure<Guid>(RoleErrors.CreateFailed);
+            IdentityResult createResult = await roleManager.CreateAsync(role);
+            return createResult.Succeeded ? Result.Success(role.Id) : Result.Failure<Guid>(RoleErrors.CreateFailed);
         }
-
-        return Result.Success(role.Id);
+        catch (DbUpdateException ex) when (RoleArabicName.IsTaken(ex))
+        {
+            return Result.Failure<Guid>(RoleErrors.DuplicateNameAr);
+        }
     }
 }
