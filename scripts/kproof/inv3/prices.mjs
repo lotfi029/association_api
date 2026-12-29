@@ -229,5 +229,19 @@ export default async function prices(admin) {
     eq(read(await ofItem(flour, im), 'lastKnownUnitValue'), '-', 'a pair that never had one has none, and not 0');
   });
 
+  await s.proof('249.13', 'who is sent the price drops a wrong one by unlinking and linking again with none, and it never comes back', async () => {
+    const linker = await holder('Linker', ['View', 'Link', 'Unlink', 'SetPreferred'].map((a) => `Inventory.SupplierProducts.${a}`));
+    const honey = await plainItem(admin, `KPROOF عسل ${t}`, g, piece, `KPX-HONEY-${t}`);
+    const price = async () => read(await ofItem(honey, im), 'lastKnownUnitValue');
+    const wrong = await link(im, vendor, honey, { lastKnownUnitValue: 900 });
+    eq(await price(), '900', 'the wrong price');
+    await api('DELETE', `/api/supplier-products/${wrong.id}`, im, undefined, [204]);
+    const clean = await link(im, vendor, honey);
+    eq(await price(), '-', 'InventoryManager: linked again with no price, it has none');
+    await api('DELETE', `/api/supplier-products/${clean.id}`, linker, undefined, [204]);
+    await link(linker, vendor, honey);
+    eq(await price(), '-', 'the linker: the last link had no price, so the one before it stays dropped');
+  });
+
   return s.results;
 }

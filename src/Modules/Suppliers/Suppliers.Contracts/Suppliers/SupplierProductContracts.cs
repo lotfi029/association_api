@@ -13,8 +13,8 @@ public sealed record GetSupplierProductsBySupplierQuery(Guid SupplierId) : IQuer
 
 public sealed record GetSupplierProductsByProductQuery(Guid ProductId) : IQuery<IReadOnlyList<SupplierProductItem>>;
 
-/// <summary>With no <see cref="LastKnownUnitValue"/>, a pair that was linked before keeps the price it had: the caller may not have
-/// been shown it.</summary>
+/// <summary>With no <see cref="LastKnownUnitValue"/>, the pair keeps the price its last link had only when the caller is not shown
+/// prices; for a caller who is shown them the link has no price.</summary>
 public sealed record LinkSupplierProductCommand(
     Guid SupplierId, Guid ProductId, string? SupplierSku, decimal? LastKnownUnitValue, string? Notes) : ICommand<Guid>;
 
