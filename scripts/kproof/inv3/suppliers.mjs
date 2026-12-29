@@ -113,11 +113,11 @@ export default async function suppliers(admin) {
     eq((await api('GET', asked([dairy]), manager)).length, 1, 'only the suppliers that were asked for');
   });
 
-  await s.proof('246.5', 'the count needs Inventory.PurchaseOrders.View; asking for no supplier, or for more than 200, is 400', async () => {
+  await s.proof('246.5', 'the count needs Inventory.PurchaseOrders.View; asking for no supplier, or for more than 100, is 400', async () => {
     ok((await vendors({ search: t }, sponsorships)).length > 0, 'SponsorshipOfficer reads the suppliers');
     await expectError('GET', asked([grain]), sponsorships, undefined, 403);
     await api('GET', WAITING, manager, undefined, [400]);
-    await api('GET', asked(Array.from({ length: 201 }, () => grain)), manager, undefined, [400]);
+    await api('GET', asked(Array.from({ length: 101 }, () => grain)), manager, undefined, [400]);
   });
 
   return s.results;

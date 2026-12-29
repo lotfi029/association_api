@@ -16,7 +16,7 @@ namespace Inventory.Application.Features.Purchasing;
 internal sealed class GetOrdersAwaitingBySupplierValidator : AbstractValidator<GetOrdersAwaitingBySupplierQuery>
 {
     public GetOrdersAwaitingBySupplierValidator() =>
-        RuleFor(q => q.SupplierIds).Must(ids => ids is { Count: > 0 and <= 200 }).WithMessage("حدد من مورد واحد إلى 200 مورد.");
+        RuleFor(q => q.SupplierIds).Must(ids => ids is { Count: > 0 and <= 100 }).WithMessage("حدد من مورد واحد إلى 100 مورد.");
 }
 
 /// <summary>association_docs#246: the last column of the suppliers page, one read for the rows on screen.</summary>

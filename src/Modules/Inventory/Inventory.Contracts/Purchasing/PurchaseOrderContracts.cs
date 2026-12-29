@@ -36,7 +36,7 @@ public sealed record GetPurchaseOrdersQuery(
     bool? Kitchen = null, bool? CreatedByMe = null, string? Search = null, bool? AwaitingReceipt = null,
     DateOnly? From = null, DateOnly? To = null, Guid? ItemId = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
 
-/// <summary>association_docs#246: how many of the caller's orders wait for receipt from each of these suppliers (200 at most):
+/// <summary>association_docs#246: how many of the caller's orders wait for receipt from each of these suppliers (100 at most: the ids travel in the address, which has a length limit):
 /// as many as <see cref="GetPurchaseOrdersQuery"/> lists with <c>awaitingReceipt</c>. One with none has no row.</summary>
 public sealed record GetOrdersAwaitingBySupplierQuery(IReadOnlyList<Guid>? SupplierIds) : IQuery<IReadOnlyList<SupplierOrdersAwaiting>>;
 
