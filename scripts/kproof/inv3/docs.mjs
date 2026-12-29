@@ -59,24 +59,19 @@ export default async function docs(admin) {
   for (const p of ['Inventory.StockCounts.View', 'Inventory.StockCounts.Create', 'Inventory.StockCounts.Submit']) await grantPermission(admin, sk, p);
   const skToken = await userToken(admin, sk);
 
-  await s.proof('P3.11', 'Adjustment.NeedsApproval for a keeper without Approve (threshold 50); Adjustment.StockChanged after a move', async () => {
-    await api('PUT', '/api/inventory/settings/Inventory.AdjustmentApprovalThreshold', admin, { value: '50' }, [200, 204]);
-    try {
-      const sa = await api('POST', doc('sa'), skToken, { header: header({ targetWarehouseId: main, reason: 'KPROOF' }), lines: [] });
-      await api('POST', `${doc('sa', sa.id)}/load-lines`, skToken, { groupId: null, itemIds: [oil] });
-      await api('PUT', `${doc('sa', sa.id)}/lines`, skToken, { lines: [line(oil, 0, { countedQty: 40 })] }); // −10 × 10 = 100 > 50
-      await expectError('POST', `${doc('sa', sa.id)}/submit`, skToken, {}, 403, 'Adjustment.NeedsApproval');
-      // the admin (Approve) can; but first move stock so the snapshot is stale
-      await submit('si', { sourceWarehouseId: main, issueTo: 'Internal', reason: 'KPROOF' }, [line(oil, 1)]);
-      await expectError('POST', `${doc('sa', sa.id)}/submit`, admin, {}, 409, 'Adjustment.StockChanged');
-      await api('POST', `${doc('sa', sa.id)}/load-lines`, admin, { groupId: null, itemIds: [oil] });
-      await api('PUT', `${doc('sa', sa.id)}/lines`, admin, { lines: [line(oil, 0, { countedQty: 40 })] });
-      await api('POST', `${doc('sa', sa.id)}/submit`, admin, {});
-      log(`  admin (Approve) submitted after reload; psql oil in Main: ${qty(oil, main)}`);
-      eq(qty(oil, main), '40.000', 'oil after the adjustment');
-    } finally {
-      await api('PUT', '/api/inventory/settings/Inventory.AdjustmentApprovalThreshold', admin, { value: '0' }, [200, 204]);
-    }
+  // association_docs#250: the approval limit left with the approvals (NOAPP), and its setting answers 404 (P5.8). What stays: whoever
+  // may finish a count finishes it, whatever its value, and a balance that moved since the draft stops it.
+  await s.proof('P3.11', 'a count: Adjustment.StockChanged after a move; loaded again, its creator finishes it, with no limit on its value', async () => {
+    const sa = await api('POST', doc('sa'), skToken, { header: header({ targetWarehouseId: main, reason: 'KPROOF' }), lines: [] });
+    await api('POST', `${doc('sa', sa.id)}/load-lines`, skToken, { groupId: null, itemIds: [oil] });
+    await api('PUT', `${doc('sa', sa.id)}/lines`, skToken, { lines: [line(oil, 0, { countedQty: 40 })] }); // −10 × 10 = 100
+    await submit('si', { sourceWarehouseId: main, issueTo: 'Internal', reason: 'KPROOF' }, [line(oil, 1)]);
+    await expectError('POST', `${doc('sa', sa.id)}/submit`, skToken, {}, 409, 'Adjustment.StockChanged');
+    await api('POST', `${doc('sa', sa.id)}/load-lines`, skToken, { groupId: null, itemIds: [oil] });
+    await api('PUT', `${doc('sa', sa.id)}/lines`, skToken, { lines: [line(oil, 0, { countedQty: 40 })] });
+    await api('POST', `${doc('sa', sa.id)}/submit`, skToken, {});
+    log(`  its creator submitted after reload; psql oil in Main: ${qty(oil, main)}`);
+    eq(qty(oil, main), '40.000', 'oil after the adjustment');
   });
 
   await s.proof('P3.12', 'concurrency: two parallel SIs for the last unit - exactly one succeeds, balance never < 0', async () => {

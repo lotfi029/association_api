@@ -2,12 +2,13 @@
 // («بانتظار التأكيد»), partial periods, late lines, and money hidden from a Cook. Ticket 102: the value of wasted meals, the value
 // of the store now and each sponsor's lines are compared with the meal-waste, store-stock and production period reports. The home's
 // servings produced of the day's plan are compared with the servings whose production ended that day.
-// Issue 119 (KRP.11 - KRP.15): the ten paged kitchen reports sort by a column title.
+// Issue 119 (KRP.11 - KRP.15): the ten paged kitchen reports sort by a column title. A transfer to a line is made by a Development API
+// only (association_docs#250), so on a stack its report is left out of KRP.12 and KRP.14, and the lines that got one buy instead.
 //   node scripts/kproof/kv2/run.mjs krp
-import { suite, userToken } from '../proofs/lib.mjs';
+import { suite, userToken, waitFor } from '../proofs/lib.mjs';
 import { roleOnlyUser } from '../inv3/inv3lib.mjs';
 import { instant, missing, parseCsv, sorted } from '../inv3/reports.mjs';
-import { addDays, api, eq, log, ok, opening, sql1 } from './kv2lib.mjs';
+import { addDays, api, eq, hasDevRoutes, log, ok, opening, sql1 } from './kv2lib.mjs';
 import { pnkWorld } from './pnk.mjs';
 
 const BASE = process.env.AMS_API_URL ?? 'http://localhost:5280';
@@ -266,6 +267,7 @@ const map = (q) => JSON.parse(sql1(q) || '{}');
 
 async function sorting(s, admin, { w, newLine, day }) {
   const { items: i, meals: m, t } = w;
+  const transfers = await hasDevRoutes(admin); // only a Development API makes a transfer to a line
   const url = (path, query) => `${path}${path.includes('?') ? '&' : '?'}${query}`;
   const read = async (path, token) => {
     const r = await fetch(`${BASE}${path}`, { headers: { Authorization: `Bearer ${token}` } });
@@ -357,22 +359,37 @@ async function sorting(s, admin, { w, newLine, day }) {
       await api('POST', '/api/kitchen/meal-waste', admin, { mealBatchId: batch, quantity, reason, notes: 'KPROOF KRP' });
     }
 
+    /** Buys these for the line, and the kitchen receives them all: they stay on the line. */
+    const buy = async (lineId, rows) => {
+      await api('POST', `${line}/${lineId}/purchase-order`, admin, {
+        lineIds: null, destinationWarehouseId: null, supplierId: null, purchaseOrderId: null, requestedDeliveryDate: null, notes: 'KPROOF KRP', sendForApproval: true,
+        items: rows.map(([itemId, quantity]) => ({ itemId, quantity, uomId: null, unitPrice: 30, lineId })),
+      });
+      const order = await waitFor(async () => (await api('GET', `${line}/${lineId}`, admin)).materialRequests.find((r) => r.purchaseOrderStatus === 'InProgress')?.purchaseOrderId, 'the started order of a line', 30000);
+      const { lines } = await api('GET', `/api/inventory/purchase-orders/${order}`, admin);
+      await api('POST', `/api/kitchen/purchase-orders/${order}/receive`, admin, { lines: lines.map((l) => ({ purchaseOrderLineId: l.id, qty: l.quantity, rate: 30, updatePrice: false })), notes: 'KPROOF KRP' });
+      await waitFor(async () => (await api('GET', `${line}/${lineId}`, admin)).line.status === 'Ready', 'the line has its materials', 30000);
+    };
+
     // Transfers: one received whole, one short, one on its way, one not sent yet.
-    await api('PUT', `/api/inventory/warehouses/${fed}/require-receiving`, admin, { requireReceiving: true });
+    if (transfers) await api('PUT', `/api/inventory/warehouses/${fed}/require-receiving`, admin, { requireReceiving: true });
     const transfer = async (lineId, sent) => {
       const { transferDocumentId: id } = await api('POST', '/api/kitchen/dev/line-transfer', admin, { lineId, sourceWarehouseId: w.main });
       if (sent) await api('POST', `/api/inventory/stock-transfers/${id}/dispatch`, admin, {});
       return id;
     };
     const whole = await approved(m.lentilSoup.id, 100, 0, fed);
-    await api('POST', `/api/kitchen/transfers/${await transfer(whole, true)}/receive`, admin, { lines: null, shortfallReason: null });
+    if (transfers) await api('POST', `/api/kitchen/transfers/${await transfer(whole, true)}/receive`, admin, { lines: null, shortfallReason: null });
+    else await buy(whole, [[i.lentils, 8], [i.onion, 2], [i.oil, 1]]);
     await produce(whole, 60, 0); // the material of 40 servings stays on the line
     const short = await approved(m.riceChicken.id, 40, 1, fed);
-    const shortDoc = await transfer(short, true);
-    const documentLineId = sql1(`select "Id" from inv."StockDocumentItems" where "DocumentId"='${shortDoc}' and "ItemId"='${i.chicken}'`);
-    await api('POST', `/api/kitchen/transfers/${shortDoc}/receive`, admin, { lines: [{ documentLineId, receivedQty: 8 }], shortfallReason: 'KPROOF تلف في الطريق' });
-    await transfer(await approved(m.lentilSoup.id, 30, 2, fed), true);
-    await transfer(await approved(m.lentilSoup.id, 20, 3, fed), false);
+    if (transfers) {
+      const shortDoc = await transfer(short, true);
+      const documentLineId = sql1(`select "Id" from inv."StockDocumentItems" where "DocumentId"='${shortDoc}' and "ItemId"='${i.chicken}'`);
+      await api('POST', `/api/kitchen/transfers/${shortDoc}/receive`, admin, { lines: [{ documentLineId, receivedQty: 8 }], shortfallReason: 'KPROOF تلف في الطريق' });
+      await transfer(await approved(m.lentilSoup.id, 30, 2, fed), true);
+      await transfer(await approved(m.lentilSoup.id, 20, 3, fed), false);
+    } else await buy(short, [[i.rice, 6], [i.chicken, 10], [i.oil, 0.8], [i.onion, 1.2]]);
 
     // Returns and write-offs, of a line and of no line (then they are the default kitchen warehouse's).
     // On a fresh database that is this run's own main warehouse, stocked already; on a used one it is an earlier run's.
@@ -401,8 +418,8 @@ async function sorting(s, admin, { w, newLine, day }) {
       wasteAt: at('MealWaste', 'CreatedAtUtc'), writeOffAt: at('MaterialWriteOffs', 'CreatedAtUtc'), returnAt: at('KitchenReturns', 'CreatedAtUtc'), extraAt: at('ProductionExtras', 'RequestedAtUtc'),
       line: rank('ProductionLines', 'Number'), batch: rank('MealBatches', 'Number'), returnDoc: rank('KitchenReturns', 'TransferDocumentNumber'),
       planned: map('select json_object_agg("Id", "PlannedDate") from kit."ProductionLines"'),
-      transfer: map(`select json_object_agg("Id", n) from (select "Id", row_number() over (order by "SubmittedAtUtc" desc nulls last, "Number" collate "C") n from inv."StockDocuments" where "Id" in (${sent})) x`),
-      transferLine: map(`select json_object_agg("DocumentId" || '/' || "ItemId", "LineNo") from inv."StockDocumentItems" where "DocumentId" in (${sent})`),
+      transfer: transfers && map(`select json_object_agg("Id", n) from (select "Id", row_number() over (order by "SubmittedAtUtc" desc nulls last, "Number" collate "C") n from inv."StockDocuments" where "Id" in (${sent})) x`),
+      transferLine: transfers && map(`select json_object_agg("DocumentId" || '/' || "ItemId", "LineNo") from inv."StockDocumentItems" where "DocumentId" in (${sent})`),
     });
   });
 
@@ -501,7 +518,7 @@ async function sorting(s, admin, { w, newLine, day }) {
       money: { value: 'estimatedValue' },
       csv: ['-item', (r) => r.number, (l) => l[0]],
     },
-  ].map((r) => ({
+  ].filter((r) => transfers || r.name !== 'transfers').map((r) => ({
     ...r, path: `/api/kitchen/reports/${r.name}${r.query ? `?${r.query}` : ''}`, seen: Object.keys(r.keys)[0],
     keys: { ...r.keys, ...Object.fromEntries(Object.entries(r.money).map(([key, field]) => [key, (row) => row[field]])) },
   }));
@@ -559,7 +576,7 @@ async function sorting(s, admin, { w, newLine, day }) {
       }
       same((await readAll(r.path, `-${r.seen}`, size, cook)).map(r.id), sorted(all, r.keys[r.seen], true).map(r.id), `${r.name} sort=-${r.seen} for the Cook`);
     }
-    eq(keys, 20, 'the money keys of the ten reports');
+    eq(keys, transfers ? 20 : 19, 'the money keys of the reports');
   });
 
   await s.proof('KRP.15', 'the CSV follows the sort, and without one keeps today\'s order: the same rows in the same order as the list', async () => {

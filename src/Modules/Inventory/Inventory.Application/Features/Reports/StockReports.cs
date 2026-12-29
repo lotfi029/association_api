@@ -482,41 +482,28 @@ internal sealed class GetReceiptsBySupplierHandler(InventoryDbContext db, IWareh
 
 /// <summary>The inventory dashboard (Dashboard.View), in the caller's warehouses (optionally one). association_docs#248: each of its
 /// five figures counts by the rule of the list it opens.</summary>
-internal sealed class GetInventoryDashboardHandler(InventoryDbContext db, IWarehouseContext warehouses, TimeProvider time, ICurrentUser user)
+internal sealed class GetInventoryDashboardHandler(InventoryDbContext db, IWarehouseContext warehouses, TimeProvider time)
     : IQueryHandler<GetInventoryDashboardQuery, InventoryDashboard>
 {
     public async Task<Result<InventoryDashboard>> HandleAsync(GetInventoryDashboardQuery q, CancellationToken ct = default)
     {
-        IQueryable<StockBalance> balances = db.StockBalances.AsNoTracking().ApplyWarehouseScope(warehouses);
         IQueryable<StockDocument> docs = db.StockDocuments.AsNoTracking().ApplyWarehouseScope(warehouses).Where(d => d.IsActive);
         if (q.WarehouseId is { } w)
         {
-            balances = balances.Where(b => b.WarehouseId == w);
             docs = docs.Where(d => d.SourceWarehouseId == w || d.TargetWarehouseId == w);
         }
 
-        var values = await balances.Join(db.Warehouses, b => b.WarehouseId, wh => wh.Id, (b, wh) => new { Kitchen = wh.IsKitchenStore, b.StockValue })
-            .GroupBy(x => x.Kitchen).Select(g => new { g.Key, Value = g.Sum(x => x.StockValue) }).ToListAsync(ct);
         IQueryable<Item> items = db.Items.AsNoTracking().Where(i => i.IsActive && i.VariantOfId == null);
         int itemCount = await items.CountAsync(ct);
         int below = await LowStock.Under(db, warehouses, items, q.WarehouseId).CountAsync(ct);
         int devices = await UnitFilters.Apply(db, db.LendableUnits.AsNoTracking().ApplyWarehouseScope(db, warehouses), productId: null,
             nameof(LendableUnitStatus.OnLoan), condition: null, q.WarehouseId, supplierId: null, search: null).CountAsync(ct);
-        var drafts = await docs.Where(d => d.Status == DocStatus.Draft).GroupBy(d => d.DocType).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct);
-        int inTransit = await docs.CountAsync(d => d.Status == DocStatus.InTransit, ct);
         DateOnly today = OrganizationCalendar.Today(time);
         var monthStart = new DateOnly(today.Year, today.Month, 1);
         // The returns are in both lists, so they are in both figures.
         IQueryable<StockDocument> finished = docs.Where(d => d.Status == DocStatus.Submitted && d.PostingDate >= monthStart && d.PostingDate <= today);
         int receipts = await finished.CountAsync(d => d.DocType == DocType.PurchaseReceipt, ct);
         int issues = await finished.CountAsync(d => d.DocType == DocType.StockIssue, ct);
-        List<decimal> donations = await docs.Where(d => d.DocType == DocType.PurchaseReceipt && !d.IsReturn && d.ReceiptKind == ReceiptKind.Donation
-                && d.Status == DocStatus.Submitted && d.PostingDate >= monthStart && d.PostingDate <= today)
-            .Select(d => db.StockDocumentItems.Where(l => l.DocumentId == d.Id).Sum(l => (decimal?)l.Amount) ?? 0).ToListAsync(ct);
-        bool prices = Documents.StockPrices.Shown(user);
-        return new InventoryDashboard(
-            prices ? values.FirstOrDefault(v => !v.Key)?.Value ?? 0 : null, prices ? values.FirstOrDefault(v => v.Key)?.Value ?? 0 : null, below,
-            Enum.GetValues<DocType>().ToDictionary(t => t.ToString(), t => drafts.FirstOrDefault(d => d.Key == t)?.N ?? 0),
-            inTransit, donations.Count, prices ? donations.Sum() : null, itemCount, devices, receipts, issues);
+        return new InventoryDashboard(itemCount, below, devices, receipts, issues);
     }
 }

@@ -4,6 +4,7 @@
 //   248.3  «أجهزة لدى الأسر»: the devices the list shows as with the families, by the warehouse that lent them
 //   248.4  «استلام هذا الشهر» and «صرف هذا الشهر»: what was finished this month; no draft, no cancelled one, none of the month before
 //   248.5  InventoryManager and Auditor read them; Storekeeper is 403
+//   250.1  the answer is these five figures and nothing else: no value, no draft, no donation (association_docs#250)
 // Run: node scripts/kproof/inv3/run.mjs overview
 import { api, dayOffset, eq, ok, suite, today, userToken } from '../proofs/lib.mjs';
 import { attribute, expectError, families, group, plainItem, roleOnlyUser, supplier, tag, unit } from './inv3lib.mjs';
@@ -133,6 +134,10 @@ export default async function overview(admin) {
       eq(said(await figures(null, await userToken(admin, await roleOnlyUser(admin, role, role.toLowerCase())))), said(mine), role);
     }
     await expectError('GET', '/api/inventory/dashboard', await userToken(admin, await roleOnlyUser(admin, 'Storekeeper', 'storekeeper')), undefined, 403);
+  });
+
+  await s.proof('250.1', 'the answer is the five figures and nothing else: no screen read the values, the drafts, the transfers and the donations', async () => {
+    eq(Object.keys(await figures()).sort().join(), 'belowMinimum,devicesWithFamilies,issuesThisMonth,itemCount,receiptsThisMonth', 'its fields');
   });
 
   return s.results;

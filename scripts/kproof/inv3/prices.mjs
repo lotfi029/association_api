@@ -177,11 +177,11 @@ export default async function prices(admin) {
     eq(await order(sk, 'value'), await order(sk, '-value'), 'a sort by value tells the storekeeper nothing');
   });
 
-  await s.proof('249.9', 'the dashboard: values only with Reports.View; the counts for everyone who opens it', async () => {
+  await s.proof('249.9', 'the dashboard: the same counts for everyone who opens it, and a value for nobody (association_docs#250)', async () => {
     const boardOnly = await holder('Board', ['Inventory.Dashboard.View']);
-    const values = ['stockValue', 'kitchenStoreValue', 'donationsThisMonthValue'];
-    eq(read(await api('GET', `/api/inventory/dashboard?warehouseId=${main}`, boardOnly), ...values, 'donationsThisMonth'), '- - - 1', 'Dashboard.View alone');
-    eq(read(await api('GET', `/api/inventory/dashboard?warehouseId=${main}`, im), ...values, 'donationsThisMonth'), '1506 0 14 1', 'InventoryManager: 606 and three devices of 300');
+    const board = await api('GET', `/api/inventory/dashboard?warehouseId=${main}`, boardOnly);
+    eq(JSON.stringify(board), JSON.stringify(await api('GET', `/api/inventory/dashboard?warehouseId=${main}`, im)), 'Dashboard.View alone, and InventoryManager');
+    eq(Object.keys(board).filter((k) => /value/i.test(k)).join(), '', 'no value in it');
   });
 
   await s.proof('249.10', "a purchase order's money keeps its rule: «أمين المخزن» reads the same estimate as «مدير المخزون»", async () => {

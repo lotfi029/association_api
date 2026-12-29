@@ -133,10 +133,10 @@ internal sealed class ReportEndpoints : IEndpoint
             return sb.ToString();
         }
 
-        public static string Balance(StockBalanceReport r) => string.Join('\n', new[] { CsvFormat.Row("الكود", "الاسم", "الكمية", "القيمة", "السعر", "الحد الأدنى", "تحت الحد") }
+        public static string Balance(StockBalanceReport r) => string.Join('\n', new[] { CsvFormat.Row("الكود", "الاسم", "الكمية", "القيمة", "السعر", "حد الطلب", "تحت الحد") }
             .Concat(r.Rows.Select(x => CsvFormat.Row(x.Code, x.NameAr, x.Qty, x.Value, x.Rate, x.MinQty, x.BelowMinimum))));
 
-        public static string LowStock(IReadOnlyList<LowStockRow> rows) => string.Join('\n', new[] { CsvFormat.Row("كود الصنف", "الصنف", "المخزن", "الرصيد", "الحد الأدنى", "العجز") }
+        public static string LowStock(IReadOnlyList<LowStockRow> rows) => string.Join('\n', new[] { CsvFormat.Row("كود الصنف", "الصنف", "المخزن", "الرصيد", "حد الطلب", "العجز") }
             .Concat(rows.Select(x => CsvFormat.Row(x.ItemCode, x.ItemNameAr, x.WarehouseNameAr, x.Qty, x.MinQty, x.Shortfall))));
 
         public static string Issues(IReadOnlyList<IssuesByFamilyRow> rows) => string.Join('\n', new[] { CsvFormat.Row("رقم المستفيد", "المستفيد", "عدد أذون الصرف", "الكمية الصافية", "القيمة الصافية") }

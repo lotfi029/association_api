@@ -80,8 +80,6 @@ export default async function reports(admin) {
     const dash = await api('GET', `/api/inventory/dashboard?warehouseId=${main}`, admin);
     log(`  dashboard: ${JSON.stringify(dash)}`);
     eq(dash.belowMinimum, 1, 'dashboard below minimum');
-    eq(dash.donationsThisMonth, 1, 'one donation this month');
-    eq(dash.donationsThisMonthValue, 1100, 'donation value 50 × 22');
     // the job ticks every minute and runs when the live interval has passed - 0 makes the next tick run.
     await api('PUT', '/api/inventory/settings/Inventory.LowStockCheckIntervalMinutes', admin, { value: '0' }, [200, 204]);
     let stamp;
@@ -118,6 +116,12 @@ export default async function reports(admin) {
     const skToken = await userToken(admin, sk);
     await expectError('GET', `/api/inventory/reports/low-stock?format=csv`, skToken, undefined, 403, 'Report.ExportNotPermitted');
     await expectError('GET', `/api/inventory/reports/low-stock?format=xml`, admin, undefined, 400, 'Report.FormatInvalid');
+    // association_docs#250: one word for the level, in both files.
+    const titles = async (report) => (await (await fetch(`${API_URL}/api/inventory/reports/${report}?warehouseId=${main}&format=csv`, { headers: { Authorization: `Bearer ${admin}` } })).text()).split('\n')[0];
+    for (const report of ['low-stock', 'stock-balance']) {
+      const line = await titles(report);
+      ok(line.includes('حد الطلب') && !line.includes('الحد الأدنى'), `${report}: «حد الطلب» in «${line}»`);
+    }
   });
 
   await s.proof('P5.6', 'events: StockDocumentSubmitted per submit, GoodsDonationReceived for the donation (value 1100) - in the submit\'s own save', async () => {
@@ -132,11 +136,12 @@ export default async function reports(admin) {
   // P5.7 (IGoodsContributionReader) was proved once through a temporary route, removed before commit (B3/N2 precedent) -
   // the reader has no consumer yet. Quoted in PROGRESS ## INV3-P5.
 
-  await s.proof('P5.8', 'settings: ExpiryWarningDays is gone (not listed, update 404); thresholds are bounded', async () => {
-    const list = await api('GET', '/api/inventory/settings', admin);
-    ok(!JSON.stringify(list).includes('ExpiryWarningDays'), 'not listed');
-    await expectError('PUT', '/api/inventory/settings/Inventory.ExpiryWarningDays', admin, { value: '10' }, 404, 'Setting.NotFound');
-    await expectError('PUT', '/api/inventory/settings/Inventory.AdjustmentApprovalThreshold', admin, { value: '1000000001' }, 400, 'Setting.InvalidValue');
+  await s.proof('P5.8', 'settings: ExpiryWarningDays and the approval limit of a count are gone (not listed, update 404); an interval is bounded', async () => {
+    const list = JSON.stringify(await api('GET', '/api/inventory/settings', admin));
+    for (const gone of ['Inventory.ExpiryWarningDays', 'Inventory.AdjustmentApprovalThreshold']) {
+      ok(!list.includes(gone), `${gone} is not listed`);
+      await expectError('PUT', `/api/inventory/settings/${gone}`, admin, { value: '10' }, 404, 'Setting.NotFound');
+    }
     await expectError('PUT', '/api/inventory/settings/Inventory.LowStockCheckIntervalMinutes', admin, { value: '20000' }, 400, 'Setting.InvalidValue');
   });
 
