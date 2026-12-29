@@ -22,7 +22,11 @@ public static class SystemSuppliers
     public const string AssociationNameAr = "الجمعية";
 }
 
-public sealed record GetSuppliersQuery(bool IncludeInactive, string? SupplierType, int? Page = null, int? PageSize = null) : IQuery<IReadOnlyList<SupplierSummary>>;
+/// <summary>association_docs#246: <see cref="Search"/> = part of the name or of the phone, whatever separates the phone's digits.
+/// <see cref="Active"/> false = the stopped ones only, true = the others; it wins over <see cref="IncludeInactive"/>.</summary>
+public sealed record GetSuppliersQuery(
+    bool IncludeInactive, string? SupplierType, int? Page = null, int? PageSize = null, string? Search = null, bool? Active = null)
+    : IQuery<IReadOnlyList<SupplierSummary>>;
 
 /// <summary>FIX-3 (C8): the slim picker row - no contact or tax details.</summary>
 public sealed record SupplierLookupItem(Guid Id, string NameAr, string SupplierType, bool IsActive, Guid? SupplierTypeId = null, string? SupplierTypeNameAr = null);
