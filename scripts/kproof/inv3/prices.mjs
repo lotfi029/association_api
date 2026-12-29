@@ -1,5 +1,6 @@
 // association_docs#249: prices and values go only to a person who holds Inventory.Reports.View («مدير المخزون»); «أمين المخزن» gets them
-// empty, never 0: stock documents, their preview, a family's issues, devices, retirement requests, the stock reports and the dashboard.
+// empty, never 0: stock documents, their preview, a family's issues, devices, retirement requests, the stock reports, the dashboard and
+// the last price in the supplier catalogue.
 // A person who may edit a draft receipt or opening balance sees its prices until it is done, and a save never wipes a hidden one.
 // Run: node scripts/kproof/inv3/run.mjs prices
 import { API_URL } from '../../lib/ams-client.mjs';
@@ -190,6 +191,42 @@ export default async function prices(admin) {
     const estimate = async (token) => read((await api('GET', `/api/inventory/purchase-orders/${po}`, token)).lines[0], 'estimatedUnitCost');
     ok((await estimate(im)) !== '-', 'the item has an estimate');
     eq(await estimate(sk), await estimate(im), 'the estimate');
+  });
+
+  const link = (token, supplierId, productId, over = {}) => api('POST', '/api/supplier-products', token, {
+    supplierId, productId, supplierSku: null, lastKnownUnitValue: null, notes: 'KPROOF 249', ...over,
+  }, [201]);
+  /** The link of the vendor and an item, by either address: the supplier's items, or the item's suppliers. */
+  const ofSupplier = async (itemId, token) => (await api('GET', `/api/suppliers/${vendor}/products`, token)).find((l) => l.productId === itemId);
+  const ofItem = async (itemId, token) => (await api('GET', `/api/supplier-products/by-product/${itemId}`, token)).find((l) => l.supplierId === vendor);
+
+  await s.proof('249.11', "the last price of a supplier: a supplier's items and an item's suppliers send it to «مدير المخزون» only", async () => {
+    const tea = await plainItem(admin, `KPROOF شاي ${t}`, g, piece, `KPX-TEA-${t}`);
+    await link(im, vendor, tea, { lastKnownUnitValue: 12.5, supplierSku: 'KPX-1' });
+    for (const [where, one] of [["a supplier's items", ofSupplier], ["an item's suppliers", ofItem]]) {
+      eq(read(await one(tea, sk), 'supplierSku', 'lastKnownUnitValue'), 'KPX-1 -', `Storekeeper: ${where}`);
+      eq(read(await one(tea, im), 'supplierSku', 'lastKnownUnitValue'), 'KPX-1 12.5', `InventoryManager: ${where}`);
+    }
+  });
+
+  await s.proof('249.12', 'who may link and is not sent the price: making it the preferred one, unlinking and linking again keep the price', async () => {
+    const linker = await holder('Linker', ['View', 'Link', 'Unlink', 'SetPreferred'].map((a) => `Inventory.SupplierProducts.${a}`));
+    const sugar = await plainItem(admin, `KPROOF سكر ${t}`, g, piece, `KPX-SUGAR-${t}`);
+    const price = async () => read(await ofItem(sugar, im), 'lastKnownUnitValue');
+    const first = await link(im, vendor, sugar, { lastKnownUnitValue: 20 });
+    await api('PUT', `/api/supplier-products/${first.id}/preferred`, linker, {}, [204]);
+    eq(read(await ofItem(sugar, linker), 'isPreferred', 'lastKnownUnitValue'), 'true -', 'the linker: preferred, and no price');
+    eq(await price(), '20', 'the price once it is the preferred one');
+    await api('DELETE', `/api/supplier-products/${first.id}`, linker, undefined, [204]);
+    const second = await link(linker, vendor, sugar);
+    eq(read(await ofItem(sugar, linker), 'isPreferred', 'lastKnownUnitValue'), 'false -', 'the linker: linked again, and no price');
+    eq(await price(), '20', 'linked again with no price: the stored one stays');
+    await api('DELETE', `/api/supplier-products/${second.id}`, linker, undefined, [204]);
+    await link(linker, vendor, sugar, { lastKnownUnitValue: 22 });
+    eq(await price(), '22', 'a price that is sent takes its place');
+    const flour = await plainItem(admin, `KPROOF دقيق ${t}`, g, piece, `KPX-FLOUR-${t}`);
+    await link(linker, vendor, flour);
+    eq(read(await ofItem(flour, im), 'lastKnownUnitValue'), '-', 'a pair that never had one has none, and not 0');
   });
 
   return s.results;

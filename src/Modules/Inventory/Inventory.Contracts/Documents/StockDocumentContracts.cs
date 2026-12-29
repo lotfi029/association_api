@@ -23,7 +23,12 @@ public sealed record DocumentLine(
     Guid Id, int LineNo, Guid ItemId, string ItemCode, string ItemNameAr, Guid UomId, decimal Qty, decimal ConversionFactor,
     decimal StockQty, Guid StockUomId, decimal? Rate, decimal? ValuationRate, decimal? Amount, decimal? SystemQty, decimal? CountedQty,
     decimal? Difference, decimal? ReceivedQty, decimal? Shortfall, Guid? ReturnAgainstLineId, Guid? PurchaseOrderLineId,
-    IReadOnlyList<string>? SerialNumbers, IReadOnlyList<Guid>? UnitIds, bool IsLendable, string? Notes, bool UpdatePrice = false);
+    IReadOnlyList<string>? SerialNumbers, IReadOnlyList<Guid>? UnitIds, bool IsLendable, string? Notes, bool UpdatePrice = false)
+{
+    /// <summary>association_docs#240: the serial numbers of the devices in <see cref="UnitIds"/>, in their order; a device with none is
+    /// left out. Null on a line that names no devices: a receipt has the numbers it was given in <see cref="SerialNumbers"/>.</summary>
+    public IReadOnlyList<string>? UnitSerials { get; init; }
+}
 
 public sealed record DocumentAttachment(Guid Id, string Kind, string OriginalName, string ContentType, long SizeBytes, Guid UploadedByEmployeeId, DateTime UploadedAtUtc);
 
