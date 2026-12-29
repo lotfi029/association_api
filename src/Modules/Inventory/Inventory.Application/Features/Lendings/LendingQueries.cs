@@ -40,6 +40,42 @@ internal sealed class GetLendingsValidator : AbstractValidator<GetLendingsQuery>
     }
 }
 
+/// <summary>The families and members that loans and devices name (#243, #245): one read of each kind for all the rows, for a
+/// caller who may read them there (<c>Inventory.Beneficiaries.View</c>); no names for any other.</summary>
+internal sealed class LendingNames
+{
+    private readonly Dictionary<Guid, FamilyRef> _families = [];
+    private readonly Dictionary<Guid, string> _members = [];
+
+    public FamilyRef? Family(Guid id) => _families.GetValueOrDefault(id);
+
+    public string? Member(Guid? id) => id is { } member ? _members.GetValueOrDefault(member) : null;
+
+    public static async Task<LendingNames> ReadAsync(
+        IReadOnlyCollection<Guid> familyIds, IReadOnlyCollection<Guid?> memberIds, ICurrentUser currentUser, IFamilyDirectory families, CancellationToken ct)
+    {
+        var names = new LendingNames();
+        if (!currentUser.HasPermission(BeneficiariesPermissions.Beneficiaries.View))
+        {
+            return names;
+        }
+
+        Guid[] households = [.. familyIds.Distinct()];
+        foreach (FamilyRef family in households.Length == 0 ? [] : await families.GetAsync(households, ct))
+        {
+            names._families[family.Id] = family;
+        }
+
+        Guid[] members = [.. memberIds.OfType<Guid>().Distinct()];
+        foreach (BeneficiaryRef member in members.Length == 0 ? [] : await families.GetBeneficiariesByIdAsync(members, ct))
+        {
+            names._members[member.Id] = member.FullNameAr;
+        }
+
+        return names;
+    }
+}
+
 /// <summary>The lending rows of every list (Inventory, the household's tab) - one projection; the due flags are computed with
 /// the organisation's today passed in (owner review R7), never stored. The names come from Beneficiaries, one read for all the
 /// families and one for the members, for a caller who may read them there (#243).</summary>
@@ -74,15 +110,7 @@ internal static class LendingRows
             Units = db.LendingItems.Count(i => i.LendingId == l.Id && i.Outcome != LendingItemOutcome.Cancelled),
             Open = db.LendingItems.Count(i => i.LendingId == l.Id && i.HandedOverAtUtc != null && i.ClosedAtUtc == null),
         }).ToListAsync(ct);
-        Dictionary<Guid, FamilyRef> households = [];
-        Dictionary<Guid, string> members = [];
-        if (currentUser.HasPermission(BeneficiariesPermissions.Beneficiaries.View))
-        {
-            households = (await families.GetAsync([.. rows.Select(l => l.FamilyId).Distinct()], ct)).ToDictionary(f => f.Id);
-            Guid[] named = [.. rows.Where(l => l.BeneficiaryId is not null).Select(l => l.BeneficiaryId!.Value).Distinct()];
-            members = named.Length == 0 ? [] : (await families.GetBeneficiariesByIdAsync(named, ct)).ToDictionary(m => m.Id, m => m.FullNameAr);
-        }
-
+        LendingNames names = await LendingNames.ReadAsync([.. rows.Select(l => l.FamilyId)], [.. rows.Select(l => l.BeneficiaryId)], currentUser, families, ct);
         ILookup<Guid, LendingDevice> devices = await LendingLines.DevicesAsync(db, [.. rows.Select(l => l.Id)], ct);
         return [.. rows.Select(l => new LendingSummary(
             l.Id, l.Number, l.FamilyId, l.BeneficiaryId, l.WarehouseId, LendingPurpose.Show(l.Purpose, l.PurposeIsSensitive, health), l.PeriodType.ToString(), LendingLabels.Ar(l.PeriodType),
@@ -92,8 +120,8 @@ internal static class LendingRows
             LendingDue.IsOpenFollowUp(l.Status, l.PeriodType, l.LentOn, today, due),
             LendingDue.DaysOut(l.Status, l.LentOn, l.ActualEndDate, today), l.IsHistorical, l.ReceiverName, l.ReceiverPhone, l.HandedOverAtUtc, l.IsOpening,
             l.CreatedByEmployeeId, l.CreatedAtUtc,
-            households.GetValueOrDefault(l.FamilyId)?.Number, households.GetValueOrDefault(l.FamilyId)?.FullNameAr, households.GetValueOrDefault(l.FamilyId)?.Phone,
-            l.BeneficiaryId is { } member ? members.GetValueOrDefault(member) : null, [.. devices[l.Id]]))];
+            names.Family(l.FamilyId)?.Number, names.Family(l.FamilyId)?.FullNameAr, names.Family(l.FamilyId)?.Phone,
+            names.Member(l.BeneficiaryId), [.. devices[l.Id]]))];
     }
 }
 

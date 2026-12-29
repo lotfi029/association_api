@@ -7,6 +7,7 @@ using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Events;
 using Inventory.Contracts.Lending;
+using Inventory.Domain.Attachments;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Lending;
@@ -357,6 +358,7 @@ internal sealed class GetRetirementRequestsValidator : AbstractValidator<GetReti
     {
         RuleFor(q => q.Status).Must(s => EnumInput.TryParseDefined<RetirementStatus>(s, out _)).When(q => q.Status is not null).WithMessage("حالة الطلب غير صالحة.");
         RuleFor(q => q.Reason).Must(s => EnumInput.TryParseDefined<RetirementReason>(s, out _)).When(q => q.Reason is not null).WithMessage("السبب غير صالح.");
+        RuleFor(q => q.Search).MaximumLength(100).WithMessage("نص البحث حتى 100 حرف.");
         LendingPaging.Rules(this, q => q.Page, q => q.PageSize);
         this.ApplySortRules(q => q.Sort, SortKeys);
     }
@@ -383,6 +385,17 @@ internal sealed class GetRetirementRequestsHandler(InventoryDbContext db, IWareh
         if (q.WarehouseId is { } w)
         {
             requests = requests.Where(r => r.WarehouseId == w);
+        }
+
+        if (LikePattern.Contains(q.Search) is { } pattern)
+        {
+            requests = requests.Where(r => EF.Functions.ILike(r.Number, pattern, LikePattern.EscapeChar)
+                || db.RetirementRequestItems.Any(i => i.RequestId == r.Id
+                    && (db.Items.Any(p => p.Id == i.ProductId && EF.Functions.ILike(p.NameAr, pattern, LikePattern.EscapeChar))
+                        || db.LendableUnits.Any(u => u.Id == i.UnitId
+                            && (EF.Functions.ILike(u.UnitNumber, pattern, LikePattern.EscapeChar)
+                                || u.SerialNumber != null && EF.Functions.ILike(u.SerialNumber, pattern, LikePattern.EscapeChar)
+                                || db.Items.Any(p => p.Id == u.ProductId && EF.Functions.ILike(p.NameAr, pattern, LikePattern.EscapeChar)))))));
         }
 
         // LR-FIX-1: RP5 (status=Approved) is dated by the decision, every other list by the request.
@@ -451,7 +464,7 @@ internal sealed class GetRetirementRequestHandler(InventoryDbContext db, IWareho
                 i.Quantity,
                 i.PreviousUnitStatus,
                 i.UnitValueSnapshot,
-                Unit = db.LendableUnits.Where(u => u.Id == i.UnitId).Select(u => new { u.UnitNumber, u.ProductId }).FirstOrDefault(),
+                Unit = db.LendableUnits.Where(u => u.Id == i.UnitId).Select(u => new { u.UnitNumber, u.ProductId, u.SerialNumber, u.Status, u.Condition }).FirstOrDefault(),
             }).ToListAsync(ct);
         List<Guid> productIds = [.. lines.Select(l => l.ProductId ?? l.Unit!.ProductId).Distinct()];
         Dictionary<Guid, string> names = await db.Items.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.NameAr, ct);
@@ -461,9 +474,18 @@ internal sealed class GetRetirementRequestHandler(InventoryDbContext db, IWareho
             Guid productId = l.ProductId ?? l.Unit!.ProductId;
             return new RetirementLineDetail(
                 l.Id, l.UnitId, l.Unit?.UnitNumber, productId, names.GetValueOrDefault(productId, "—"),
-                l.Quantity ?? 1, l.PreviousUnitStatus?.ToString(), prices ? l.UnitValueSnapshot : null, l.UnitId is { } u && lost.Contains((q.Id, u)));
+                l.Quantity ?? 1, l.PreviousUnitStatus?.ToString(), prices ? l.UnitValueSnapshot : null, l.UnitId is { } u && lost.Contains((q.Id, u)),
+                l.Unit?.SerialNumber, l.Unit?.Status.ToString(), l.Unit is null ? null : LendingLabels.Ar(l.Unit.Status),
+                l.Unit?.Condition.ToString(), l.Unit is null ? null : LendingLabels.Ar(l.Unit.Condition));
         })];
-        return Result.Success(new RetirementDetail(summary, extra.Details, extra.DecisionNote, details));
+        var source = summary.SourceReturnId is { } returnId
+            ? await db.Lendings.ApplyWarehouseScope(warehouseContext).Where(l => db.LendingReturns.Any(r => r.Id == returnId && r.LendingId == l.Id))
+                .Select(l => new { l.Id, l.Number }).FirstOrDefaultAsync(ct)
+            : null;
+        List<LendingAttachmentItem> attachments = await db.Attachments
+            .Where(a => a.OwnerType == AttachmentOwnerType.RetirementRequest && a.OwnerId == q.Id && a.IsActive).OrderBy(a => a.CreatedAtUtc)
+            .Select(a => new LendingAttachmentItem(a.Id, a.Kind.ToString(), a.OriginalName, a.ContentType, a.SizeBytes, a.CreatedAtUtc)).ToListAsync(ct);
+        return Result.Success(new RetirementDetail(summary, extra.Details, extra.DecisionNote, details, source?.Id, source?.Number, attachments));
     }
 }
 
@@ -488,15 +510,34 @@ internal static class RetirementReads
             r.DecidedByEmployeeId,
             r.DecidedAtUtc,
             r.SourceReturnId,
+            r.Details,
             Lines = db.RetirementRequestItems.Count(i => i.RequestId == r.Id),
             Value = db.RetirementRequestItems.Where(i => i.RequestId == r.Id).Sum(i => (decimal?)(i.UnitValueSnapshot * (i.Quantity ?? 1))),
         }).ToListAsync(ct);
         HashSet<(Guid RequestId, Guid UnitId)> lost = await LostUnits.ForRequestsAsync(db, [.. rows.Where(r => r.SourceReturnId != null).Select(r => r.Id)], ct);
+        ILookup<Guid, RetirementItemCount> items = await ItemsAsync(db, [.. rows.Select(r => r.Id)], ct);
         return [.. rows.Select(r => new RetirementSummary(
             r.Id, r.Number, r.WarehouseId, r.Reason.ToString(), LendingLabels.Ar(r.Reason), r.DisposalMethod?.ToString(),
             r.DisposalMethod is { } dm ? LendingLabels.Ar(dm) : null, r.Status.ToString(), LendingLabels.Ar(r.Status), r.RequestedByEmployeeId,
             r.RequestedAtUtc, r.DecidedByEmployeeId, r.DecidedAtUtc, r.Lines, prices ? r.Value : null, r.SourceReturnId,
             approver && r.Status == RetirementStatus.Pending, lost.Any(x => x.RequestId == r.Id),
-            r.RequestedByEmployeeId == me))];
+            r.RequestedByEmployeeId == me, r.Details, [.. items[r.Id]]))];
     }
+
+    /// <summary>#245: what each request takes out, by item: one read for all the rows.</summary>
+#pragma warning disable AMS0002 // the ids are requests the caller already read through the warehouse scope
+    private static async Task<ILookup<Guid, RetirementItemCount>> ItemsAsync(InventoryDbContext db, IReadOnlyCollection<Guid> requestIds, CancellationToken ct)
+    {
+        var lines = await db.RetirementRequestItems.Where(i => requestIds.Contains(i.RequestId))
+            .Select(i => new
+            {
+                i.RequestId,
+                Quantity = i.Quantity ?? 1,
+                ItemId = i.ProductId ?? db.LendableUnits.Where(u => u.Id == i.UnitId).Select(u => (Guid?)u.ProductId).FirstOrDefault(),
+            })
+            .Join(db.Items, x => x.ItemId, p => (Guid?)p.Id, (x, p) => new { x.RequestId, x.Quantity, ItemId = p.Id, p.NameAr }).ToListAsync(ct);
+        return lines.GroupBy(x => new { x.RequestId, x.ItemId, x.NameAr }).OrderBy(g => g.Key.NameAr, StringComparer.Ordinal)
+            .ToLookup(g => g.Key.RequestId, g => new RetirementItemCount(g.Key.NameAr, g.Sum(x => x.Quantity)));
+    }
+#pragma warning restore AMS0002
 }

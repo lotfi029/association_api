@@ -224,9 +224,10 @@ internal sealed class LendingEndpoints : IEndpoint
         requests.MapGet("/", async (
             IQueryHandler<GetRetirementRequestsQuery, IReadOnlyList<RetirementSummary>> handler, HttpContext http, CancellationToken ct,
             string? status = null, string? reason = null, Guid? warehouseId = null, DateOnly? from = null, DateOnly? to = null, int? page = null, int? pageSize = null,
-            string? sort = null) =>
+            string? sort = null, string? search = null) =>
         {
-            Result<IReadOnlyList<RetirementSummary>> result = await handler.HandleAsync(new GetRetirementRequestsQuery(status, reason, warehouseId, from, to, page, pageSize, sort), ct);
+            Result<IReadOnlyList<RetirementSummary>> result = await handler.HandleAsync(
+                new GetRetirementRequestsQuery(status, reason, warehouseId, from, to, page, pageSize, sort, search), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.Lending.View, InventoryPermissions.Retirement.Request);
 
