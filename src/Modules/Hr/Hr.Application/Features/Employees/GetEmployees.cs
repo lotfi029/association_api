@@ -66,7 +66,8 @@ internal sealed class GetEmployeesHandler(
             scoped = scoped.Where(e => e.HasSystemAccess == hasSystemAccess);
         }
 
-        if (query.RoleId is { } roleId)
+        // association_docs#266: ignored, not refused or emptied, so the answer never says whether anyone holds the role.
+        if (query.RoleId is { } roleId && PersonRoleNames.MayRead(currentUser))
         {
             scoped = scoped.Where(e => db.UserRoles.Any(ur => ur.UserId == e.Id && ur.RoleId == roleId));
         }

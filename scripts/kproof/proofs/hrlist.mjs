@@ -15,10 +15,14 @@
 //   8  roleNamesAr of GET /api/employees/{id} = the row's, for the Admin, HR, an Auditor and a manager (null for the manager)
 //   9  hasRole on the row = the person's file = whether the Admin sees roles for them, for the same four readers; the manager
 //      gets it, true and false, while roleNamesAr stays null on both
+// Who may filter by a role (association_docs#266): the readers who get roleNamesAr, and nobody else:
+//  10  a department manager who sends roleId gets exactly the answer they get without it, whoever holds the role
+//  11  the Admin, HR and an Auditor get only the role's holders, and nobody for a role that nobody there holds
 // Fresh KPROOF-RV people and departments per run (rvlib.mjs).
+import { randomUUID } from 'node:crypto';
 import { api, dayOffset, eq, log, ok, suite, userToken } from './lib.mjs';
 import { expectError } from './finlib.mjs';
-import { giveRole, newDepartment, newEmployee, newUser, setManager, sql, sql1 } from './rvlib.mjs';
+import { giveRole, newDepartment, newEmployee, newUser, roleId, setManager, sql, sql1 } from './rvlib.mjs';
 
 const list = (token, params = {}) => api('GET', `/api/employees?${new URLSearchParams({ page: 0, pageSize: 200, ...params })}`, token);
 const lookup = (token) => api('GET', '/api/departments/lookup', token);
@@ -249,6 +253,30 @@ export default async function hrlist(f) {
       eq(wrong.join('; '), '', `${who}: people that differ`);
       const of = (id) => rows.find((r) => r.id === id).hasRole;
       eq(`${of(two.id)} ${of(none.id)}`, 'true false', `${who}: two roles, and none`);
+    }
+  });
+
+  await s.proof(10, 'A role in the filter changes nothing for a department manager, who may not read roles', async () => {
+    const token = await userToken(admin, boss);
+    const roles = [['held in the team', await roleId(admin, 'Cook')], ['held by nobody in the team', await roleId(admin, 'Auditor')], ['unknown', randomUUID()]];
+    for (const [filters, params] of [['no other filter', {}], ['a department', { departmentId: mine }], ['the second page', { page: 1, pageSize: 1 }]]) {
+      const plain = await list(token, params);
+      ok(plain.totalCount >= 2 && plain.items.length > 0, `${filters}: the manager has people to see`);
+      for (const [which, id] of roles) {
+        const sent = await list(token, { ...params, roleId: id });
+        log(`hrlist 10: ${filters}, a role ${which}: total ${sent.totalCount}, without it ${plain.totalCount}`);
+        eq(JSON.stringify(sent), JSON.stringify(plain), `${filters}, a role ${which}: the whole answer`);
+      }
+    }
+  });
+
+  await s.proof(11, 'The Admin, HR and an Auditor, who may read roles, get only the holders of the role', async () => {
+    const [held, unheld] = [await roleId(admin, 'Cook'), await roleId(admin, 'Auditor')];
+    for (const [who, token] of (await fourReaders()).filter(([reader]) => reader !== 'manager')) {
+      const holders = await list(token, { departmentId: mine, roleId: held });
+      eq(`${holders.totalCount} ${holders.items.map((r) => r.id).join()}`, `1 ${two.id}`, `${who}: the one Cook of the department`);
+      const nobody = await list(token, { departmentId: mine, roleId: unheld });
+      eq(`${nobody.totalCount} ${nobody.items.length}`, '0 0', `${who}: a role nobody in the department holds`);
     }
   });
 
