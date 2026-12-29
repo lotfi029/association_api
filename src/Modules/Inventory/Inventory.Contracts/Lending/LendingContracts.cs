@@ -4,23 +4,29 @@ namespace Inventory.Contracts.Lending;
 
 // ---------------------------------------------------------------- units (L2)
 
-/// <summary>The lending a unit is out on (null when in a warehouse).</summary>
+/// <summary>The lending a unit is out on (null when in a warehouse). #245: the names are another module's: null for a caller
+/// without <c>Inventory.Beneficiaries.View</c>, and <see cref="MemberNameAr"/> also when the loan names no member.</summary>
 public sealed record UnitHolder(
-    Guid LendingId, string LendingNumber, Guid FamilyId, Guid? BeneficiaryId, DateOnly LentOn, string PeriodType, DateOnly? ExpectedReturnDate);
+    Guid LendingId, string LendingNumber, Guid FamilyId, Guid? BeneficiaryId, DateOnly LentOn, string PeriodType, DateOnly? ExpectedReturnDate,
+    string? FamilyNumber = null, string? FamilyNameAr = null, string? MemberNameAr = null);
 
 public sealed record LendableUnitSummary(
     Guid Id, string UnitNumber, Guid ProductId, string ProductNameAr, Guid? SourceDocumentId, Guid? SupplierId, Guid? WarehouseId,
     string? SerialNumber, string Status, string StatusAr, string Condition, string ConditionAr, DateOnly AcquiredOn,
     int TimesLent, decimal? UnitValue, UnitHolder? Holder);
 
-/// <summary>INV3: the unit's source is the PR or OB line that brought it in (replaces the batch / receipt id).</summary>
+/// <summary>INV3: the unit's source is the PR or OB line that brought it in (replaces the batch / receipt id).
+/// #245: <see cref="RetirementRequestId"/> is the request it waits for (PendingRetirement only); <see cref="CanBeFound"/>: it was
+/// retired as lost, so «عُثر عليه» brings it back.</summary>
 public sealed record LendableUnitDetail(
-    LendableUnitSummary Unit, Guid? SourceDocumentId, string? SourceDocumentNumber, string? Notes);
+    LendableUnitSummary Unit, Guid? SourceDocumentId, string? SourceDocumentNumber, string? Notes,
+    Guid? RetirementRequestId = null, string? RetirementNumber = null, bool CanBeFound = false);
 
 public sealed record UnitEventItem(
     Guid Id, DateTime OccurredAtUtc, string EventType, string EventTypeAr, string? StatusBefore, string StatusAfter,
     string? ConditionBefore, string ConditionAfter, Guid? WarehouseIdBefore, Guid? WarehouseId, Guid? FamilyId,
-    Guid? BeneficiaryId, string? DocumentType, Guid? DocumentId, string? DocumentNumber, string? Note, Guid? ByEmployeeId);
+    Guid? BeneficiaryId, string? DocumentType, Guid? DocumentId, string? DocumentNumber, string? Note, Guid? ByEmployeeId,
+    string? FamilyNameAr = null);
 
 /// <summary>GET /api/inventory/lendable-units - the standard <c>warehouseId</c> + <c>supplierId</c> pair (§2.7), 0-based paging
 /// (size ≤ 200, default 20). <see cref="Status"/>/<see cref="Condition"/> are enum names; a Voided unit is never listed (R4).</summary>
@@ -37,7 +43,7 @@ public sealed record GetLendableUnitQuery(Guid Id) : IQuery<LendableUnitDetail>;
 
 public sealed record GetLendableUnitHistoryQuery(Guid Id, int? Page, int? PageSize) : IQuery<IReadOnlyList<UnitEventItem>>;
 
-/// <summary>«تسجيل وحدات» (plan §2b): INV3 creates and submits an opening balance (OB) with these serials - one Available unit
+/// <summary>«تسجيل أجهزة» (plan §2b): INV3 creates and submits an opening balance (OB) with these serials - one Available unit
 /// per piece, +Count on the ledger. <see cref="UnitValue"/> is the OB rate (default 0). <see cref="AcquiredOn"/> is the OB
 /// posting date (≤ today, default today). INV3-W AF-6: register works again for an item that already has units or stock
 /// history in the warehouse (the OB history rule is skipped for register only; a hand-made OB keeps it).</summary>
@@ -194,19 +200,30 @@ public sealed record DecideRetirementCommand(Guid Id, bool Approve, string? Note
 
 public sealed record CancelRetirementCommand(Guid Id) : ICommand;
 
+/// <summary>#245: <see cref="UnitStatus"/> and <see cref="Condition"/> are the device's as it is now; null on a quantity line.</summary>
 public sealed record RetirementLineDetail(
     Guid Id, Guid? UnitId, string? UnitNumber, Guid ProductId, string ProductNameAr, decimal Quantity,
-    string? PreviousUnitStatus, decimal? UnitValueSnapshot, bool IsLost = false);
+    string? PreviousUnitStatus, decimal? UnitValueSnapshot, bool IsLost = false, string? SerialNumber = null,
+    string? UnitStatus = null, string? UnitStatusAr = null, string? Condition = null, string? ConditionAr = null);
+
+/// <summary>#245: one item of a request and how many of it.</summary>
+public sealed record RetirementItemCount(string NameAr, decimal Quantity);
 
 public sealed record RetirementSummary(
     Guid Id, string Number, Guid WarehouseId, string Reason, string ReasonAr, string? DisposalMethod, string? DisposalMethodAr,
     string Status, string StatusAr, Guid RequestedByEmployeeId, DateTime RequestedAtUtc, Guid? DecidedByEmployeeId, DateTime? DecidedAtUtc,
-    int Lines, decimal? TotalValue, Guid? SourceReturnId, bool CanDecide, bool HasLostLines = false, bool IsMine = false);
+    int Lines, decimal? TotalValue, Guid? SourceReturnId, bool CanDecide, bool HasLostLines = false, bool IsMine = false,
+    string? Details = null, IReadOnlyList<RetirementItemCount>? Items = null);
 
-public sealed record RetirementDetail(RetirementSummary Request, string? Details, string? DecisionNote, IReadOnlyList<RetirementLineDetail> Lines);
+/// <summary>#245: <see cref="SourceLendingId"/> is the loan whose return raised the request, when the caller may see it.</summary>
+public sealed record RetirementDetail(
+    RetirementSummary Request, string? Details, string? DecisionNote, IReadOnlyList<RetirementLineDetail> Lines,
+    Guid? SourceLendingId = null, string? SourceLendingNumber = null, IReadOnlyList<LendingAttachmentItem>? Attachments = null);
 
+/// <summary><see cref="Search"/> (#245): the request's number, or the number, serial or item name of what is in it.</summary>
 public sealed record GetRetirementRequestsQuery(
-    string? Status, string? Reason, Guid? WarehouseId, DateOnly? From, DateOnly? To, int? Page, int? PageSize, string? Sort = null)
+    string? Status, string? Reason, Guid? WarehouseId, DateOnly? From, DateOnly? To, int? Page, int? PageSize, string? Sort = null,
+    string? Search = null)
     : IQuery<IReadOnlyList<RetirementSummary>>;
 
 public sealed record GetRetirementRequestQuery(Guid Id) : IQuery<RetirementDetail>;

@@ -1,6 +1,6 @@
 // INV3 P4 proofs - one lending item («كرسي متحرك») through its whole life on the V3 engine (plan P4, 12 steps). After every
 // step: /lending/reconcile is empty (D18), the lending item page's KPIs match the unit column, and the timeline shows the
-// step's event. Then the extra checks: self-approval refused, SI/SA of the item refused, the dashboard = the page.
+// step's event. Then the extra checks: SI/SA of the item refused, the dashboard = the page.
 import { api, sql1, eq, ok, suite, log, roleUser, userToken } from '../proofs/lib.mjs';
 import { expectError, families, group, plainItem, roleOnlyUser, supplier, tag, unit } from './inv3lib.mjs';
 
@@ -148,13 +148,13 @@ export default async function lending(admin) {
     await check('10', { main: 4, available: 5, retired: 0 });
   });
 
-  await s.proof('P4.11', 'retirement of 1 unit (Damaged): own approval refused, a different employee approves → balance 3, 1 Retired', async () => {
+  await s.proof('P4.11', 'retirement of 1 unit (Damaged): the requester finishes it in one step (NOAPP), and only once → balance 3, 1 Retired', async () => {
     const [u] = units(`"Status" = 1 and "WarehouseId" = '${main}'`);
     const rq = await api('POST', '/api/inventory/retirement-requests', admin, { warehouseId: main, reason: 'Damaged', details: 'KPROOF', disposalMethod: null, unitIds: [u], lines: null });
     const id = rq.id ?? rq;
     await check('11a', { main: 4, pendingRetirement: 1 });
-    await expectError('PUT', `/api/inventory/retirement-requests/${id}/approve`, admin, { note: null, disposalMethod: null }, 409, 'Retirement.SelfApproval');
-    await api('PUT', `/api/inventory/retirement-requests/${id}/approve`, imToken, { note: 'KPROOF', disposalMethod: null }, [200, 204]);
+    await api('PUT', `/api/inventory/retirement-requests/${id}/approve`, admin, { note: 'KPROOF', disposalMethod: null }, [200, 204]);
+    await expectError('PUT', `/api/inventory/retirement-requests/${id}/approve`, imToken, { note: null, disposalMethod: null }, 409, 'Retirement.NotPending');
     await check('11b', { main: 3, retired: 1 });
   });
 
@@ -270,6 +270,113 @@ export default async function lending(admin) {
     eq(open.find((r) => r.id === loans.soon).statusAr, 'لدى الأسرة', 'the state');
     const done = await api('GET', `/api/inventory/lendings/${loans.fine}`, admin);
     eq(`${done.lending.status} ${done.lending.devices.length}`, 'Returned 0', 'a finished loan has nothing out');
+  });
+
+  // ---- association_docs#245: a device and a retirement request each say everything their row, window and page show ----
+  // Devices of the same warehouse of its own; everything is read through the call, as the roles that work with them.
+  const RETIRE = '/api/inventory/retirement-requests';
+  const device = (id, token = admin) => api('GET', `/api/inventory/lendable-units/${id}`, token);
+  const retireThese = async (unitIds, extra = {}) => (await api('POST', RETIRE, admin, {
+    warehouseId: desk, reason: 'Damaged', details: 'KPROOF انكسر الإطار', disposalMethod: null, unitIds, lines: null, ...extra,
+  }, [201])).id;
+  const only = async () => userToken(admin, await roleOnlyUser(admin, `KproofLendOnly${t}`, `lend-only-${t.toLowerCase()}`));
+  let lentDevice, spare, broken;
+
+  await s.proof('DV.1', 'a device on loan names its family and member, in the list, by itself and in its history; no names without Beneficiaries.View', async () => {
+    lentDevice = (await items(loans.late)).find((i) => i.isOpen).unitId;
+    const family = sql1(`select "NameAr" from ben."Families" where "Id"='${f1}'`);
+    const person = sql1(`select "FullNameAr" from ben."Beneficiaries" where "Id"='${member}'`);
+    for (const role of ['InventoryManager', 'Storekeeper', 'Auditor']) {
+      const token = await userToken(admin, await roleOnlyUser(admin, role, `lend-${role.toLowerCase()}`));
+      const row = (await api('GET', `/api/inventory/lendable-units?productId=${bed}&status=OnLoan`, token)).find((u) => u.id === lentDevice);
+      eq(`${row.holder.familyNameAr}/${row.holder.memberNameAr}`, `${family}/${person}`, `${role}: the list`);
+      const { unit: one } = await device(lentDevice, token);
+      eq(`${one.holder.familyNameAr}/${one.holder.memberNameAr}`, `${family}/${person}`, `${role}: the device`);
+      const events = await api('GET', `/api/inventory/lendable-units/${lentDevice}/history`, token);
+      eq(events.find((e) => e.eventType === 'HandedOver').familyNameAr, family, `${role}: the history`);
+      eq(events.find((e) => e.eventType === 'HandedOver').eventTypeAr, 'تسليم للأسرة', `${role}: the receiver is the family`);
+    }
+    const out = await api('GET', `/api/inventory/lendable-units?warehouseId=${desk}&status=OnLoan`, admin);
+    ok(out.some((u) => u.id === lentDevice), 'the warehouse that lent it still lists it');
+    eq(out.length, (await api('GET', `/api/inventory/lendings/dashboard?warehouseId=${desk}`, admin)).onLoan, 'as many as the dashboard counts');
+    const token = await only();
+    const { unit: bare } = await device(lentDevice, token);
+    eq([bare.holder.familyNumber, bare.holder.familyNameAr, bare.holder.memberNameAr].map((x) => x ?? '').join('|'), '||', 'Lending.View alone: no names on the device');
+    const events = await api('GET', `/api/inventory/lendable-units/${lentDevice}/history`, token);
+    ok(events.every((e) => (e.familyNameAr ?? null) === null), 'Lending.View alone: no names in the history');
+  });
+
+  await s.proof('DV.2', 'a request row says its devices, the first of them by number, and the details; the search finds it by number and by device', async () => {
+    const free = await api('GET', `/api/inventory/lendable-units?productId=${bed}&warehouseId=${desk}&status=Available`, admin);
+    ok(free.length >= 2, `two devices in the warehouse (${free.length})`);
+    [spare, broken] = free;
+    const id = await retireThese([spare.id]);
+    for (const role of ['InventoryManager', 'Storekeeper']) {
+      const token = await userToken(admin, await roleOnlyUser(admin, role, `lend-${role.toLowerCase()}`));
+      const [row] = await api('GET', `${RETIRE}?warehouseId=${desk}&status=Pending`, token);
+      eq(row.id, id, `${role}: the request`);
+      eq(JSON.stringify(row.items), JSON.stringify([{ nameAr: `KPROOF سرير ${t}`, quantity: 1 }]), `${role}: its devices`);
+      eq(row.details, 'KPROOF انكسر الإطار', `${role}: the details`);
+      eq(row.statusAr, 'بانتظار التكهين', `${role}: the state`);
+    }
+    const found = async (q) => (await api('GET', `${RETIRE}?warehouseId=${desk}&search=${encodeURIComponent(q)}`, admin)).map((r) => r.id).join();
+    const { request } = await api('GET', `${RETIRE}/${id}`, admin);
+    eq(await found(request.number), id, 'by the number of the request');
+    eq(await found(spare.unitNumber), id, 'by the number of the device');
+    eq(await found(`سرير ${t}`), id, 'by the name of the item');
+    eq(await found('لا يوجد شيء بهذا الاسم'), '', 'nothing else');
+    await expectError('GET', `${RETIRE}?search=${'x'.repeat(101)}`, admin, undefined, 400);
+  });
+
+  await s.proof('DV.3', 'a device that waits names its request; the request says each device now, and lets it back when it is cancelled', async () => {
+    const [{ id, number }] = await api('GET', `${RETIRE}?warehouseId=${desk}&status=Pending`, admin);
+    const waiting = await device(spare.id);
+    eq(`${waiting.unit.status} ${waiting.retirementRequestId} ${waiting.retirementNumber}`, `PendingRetirement ${id} ${number}`, 'the device names the request');
+    const [line] = (await api('GET', `${RETIRE}/${id}`, admin)).lines;
+    eq(`${line.unitStatusAr} ${line.conditionAr}`, 'بانتظار التكهين جيد', 'the device, as it is now');
+    const form = new FormData();
+    form.append('file', new Blob([PNG]), 'صورة.png');
+    const up = await fetch(`${API_URL}${RETIRE}/${id}/attachments?kind=Photo`, { method: 'POST', headers: { Authorization: `Bearer ${admin}` }, body: form });
+    eq(up.status, 200, 'a photo goes up');
+    const minutes = new FormData();
+    minutes.append('file', new Blob([PNG]), 'محضر.png');
+    const paper = await fetch(`${API_URL}${RETIRE}/${id}/attachments?kind=Other`, { method: 'POST', headers: { Authorization: `Bearer ${admin}` }, body: minutes });
+    eq(paper.status, 200, 'the minutes go up');
+    const { attachments } = await api('GET', `${RETIRE}/${id}`, admin);
+    eq(attachments.map((a) => `${a.kind} ${a.originalName}`).join(), 'Photo صورة.png,Other محضر.png', 'the request lists its files');
+    await api('PUT', `${RETIRE}/${id}/cancel`, admin, undefined, [204]);
+    const back = await device(spare.id);
+    eq(`${back.unit.status} ${back.retirementRequestId ?? '-'} ${back.canBeFound}`, 'Available - false', 'back as it was, and names no request');
+  });
+
+  await s.proof('DV.4', 'a lost device: its request names the loan it came from; only once retired can it be found, and only once', async () => {
+    const [line] = (await items(loans.later)).filter((i) => i.isOpen);
+    const r = await api('POST', `/api/inventory/lendings/${loans.later}/returns`, admin, {
+      returnedOn: today(), returnedByName: 'KPROOF', warehouseId: desk, notes: null, lines: [{ lendingItemId: line.id, conditionIn: 'Damaged', outcome: 'Lost', note: 'KPROOF فُقد' }],
+    });
+    const lostRequest = r.retirementRequestId;
+    const one = await api('GET', `${RETIRE}/${lostRequest}`, admin);
+    eq(`${one.sourceLendingId} ${one.sourceLendingNumber}`, `${loans.later} ${sql1(`select "Number" from inv."Lendings" where "Id"='${loans.later}'`)}`, 'the loan it came from');
+    eq((await device(line.unitId)).canBeFound, false, 'not before it is retired');
+    await api('PUT', `${RETIRE}/${lostRequest}/approve`, imToken, { note: null, disposalMethod: null }, [204]);
+    eq((await api('GET', `${RETIRE}/${lostRequest}`, admin)).request.statusAr, 'تم التكهين', 'the state');
+    eq((await device(line.unitId)).canBeFound, true, 'retired as lost: it can be found');
+    await api('POST', `/api/inventory/lendable-units/${line.unitId}/found`, admin, { warehouseId: desk, condition: 'Good', note: 'KPROOF' }, [204]);
+    eq((await device(line.unitId)).canBeFound, false, 'found once');
+    const gone = await retireThese([broken.id]);
+    await api('PUT', `${RETIRE}/${gone}/approve`, imToken, { note: null, disposalMethod: null }, [204]);
+    eq((await device(broken.id)).canBeFound, false, 'a device retired for another reason stays retired');
+    eq((await api('GET', '/api/inventory/lending/reconcile', admin)).length, 0, 'reconcile');
+  });
+
+  await s.proof('DV.5', 'the register form refuses in the words of a device', async () => {
+    const res = await fetch(`${API_URL}/api/inventory/lendable-units/register`, {
+      method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ productId: bed, warehouseId: desk, count: 501, condition: 'Good', serialNumbers: null, notes: null, acquiredOn: null, unitValue: null }),
+    });
+    const body = await res.text();
+    eq(res.status, 400, 'refused');
+    ok(body.includes('عدد الأجهزة من 1 إلى 500.') && !body.includes('وحدات'), body.slice(0, 300));
   });
 
   return s.results;

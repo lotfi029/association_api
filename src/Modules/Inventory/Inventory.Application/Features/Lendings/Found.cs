@@ -77,16 +77,8 @@ internal sealed class MarkLendableUnitFoundHandler(
         }
 
         (Guid RequestId, string RequestNumber, Guid WarehouseId, Guid FamilyId, Guid LendingId, string LendingNumber)? lost =
-            unit.Status == LendableUnitStatus.Retired ? await LostUnits.LastLostAsync(db, command.Id, ct) : null;
+            unit.Status == LendableUnitStatus.Retired ? await LostUnits.FoundSourceAsync(db, command.Id, ct) : null;
         if (lost is not { } source)
-        {
-            return Result.Failure(LendableUnitErrors.NotLost);
-        }
-
-        // The last status-changing event must still be that retirement - a unit found once is not found again.
-        LendableUnitEvent? last = await db.LendableUnitEvents.Where(e => e.UnitId == command.Id && e.EventType != UnitEventType.PeriodChanged)
-            .OrderByDescending(e => e.OccurredAtUtc).ThenByDescending(e => e.Id).FirstOrDefaultAsync(ct);
-        if (last is null || last.EventType != UnitEventType.Retired || last.DocumentId != source.RequestId)
         {
             return Result.Failure(LendableUnitErrors.NotLost);
         }

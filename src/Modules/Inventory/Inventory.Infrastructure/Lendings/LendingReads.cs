@@ -175,4 +175,19 @@ internal static class LostUnits
         return row is null ? null : (row.Id, row.Number, row.WarehouseId, row.FamilyId, row.LendingId, row.LendingNumber);
     }
 #pragma warning restore AMS0002
+
+    /// <summary>What «عُثر عليه» of a Retired unit undoes: its latest approved lost line, while that retirement is still the last
+    /// thing that changed its state - a unit found once is not found again. Null for a unit retired for any other reason.</summary>
+    public static async Task<(Guid RequestId, string RequestNumber, Guid WarehouseId, Guid FamilyId, Guid LendingId, string LendingNumber)?> FoundSourceAsync(
+        InventoryDbContext db, Guid unitId, CancellationToken ct)
+    {
+        if (await LastLostAsync(db, unitId, ct) is not { } source)
+        {
+            return null;
+        }
+
+        LendableUnitEvent? last = await db.LendableUnitEvents.Where(e => e.UnitId == unitId && e.EventType != UnitEventType.PeriodChanged)
+            .OrderByDescending(e => e.OccurredAtUtc).ThenByDescending(e => e.Id).FirstOrDefaultAsync(ct);
+        return last?.EventType == UnitEventType.Retired && last.DocumentId == source.RequestId ? source : null;
+    }
 }
