@@ -28,7 +28,15 @@ public sealed record DocumentAttachment(Guid Id, string Kind, string OriginalNam
 public sealed record DocumentSummary(
     Guid Id, string Number, string DocType, string Status, DateOnly PostingDate, Guid? SourceWarehouseId, Guid? TargetWarehouseId,
     string? ReceiptKind, Guid? SupplierId, string? IssueTo, Guid? FamilyId, bool IsReturn, Guid? ReturnAgainstId, Guid? AmendedFromId,
-    int LineCount, decimal? TotalValue, Guid? CreatedByEmployeeId, DateTime CreatedAtUtc, DateTime? SubmittedAtUtc, string? Reason = null);
+    int LineCount, decimal? TotalValue, Guid? CreatedByEmployeeId, DateTime CreatedAtUtc, DateTime? SubmittedAtUtc, string? Reason = null)
+{
+    /// <summary>association_docs#237, on the lists only: why a draft cannot be finished, the first problem of its preview; null when it can.</summary>
+    public string? BlockedReason { get; init; }
+
+    /// <summary>association_docs#237, on the lists only: the one step this caller may take now - "submit", "dispatch", "receive", or
+    /// "edit" for a draft that cannot be finished yet; null when there is none.</summary>
+    public string? NextAction { get; init; }
+}
 
 public sealed record DocumentDetail(
     DocumentSummary Header, Guid? BeneficiaryId, Guid? PurchaseOrderId, string? Reason, string? ShortfallReason, string? ReferenceNumber,
@@ -36,7 +44,8 @@ public sealed record DocumentDetail(
     IReadOnlyList<DocumentAttachment> Attachments, IReadOnlyList<string> AllowedActions, string? Version = null,
     IReadOnlyList<Needs.DocumentNeedChip>? Needs = null);
 
-/// <summary>The prototype's "effect on stock" panel: per (item, warehouse) the quantity and value before and after.</summary>
+/// <summary>The effect on the balance: per (item, warehouse) the quantity and value before and after - what finishing the document will do,
+/// or, of a finished one, what it did.</summary>
 public sealed record DocumentPreviewRow(
     Guid ItemId, Guid WarehouseId, decimal QtyBefore, decimal QtyChange, decimal QtyAfter, decimal RateBefore, decimal RateAfter,
     decimal ValueBefore, decimal ValueChange, decimal ValueAfter);
@@ -51,11 +60,13 @@ public sealed record DocumentPreview(
 public sealed record DocumentCreated(Guid Id, string Number, string Status);
 
 /// <summary>INV3-W AF-5: <see cref="PurchaseOrderId"/> (PR receipts against one PO) and <see cref="ReceiptKind"/>
-/// (Purchase | Donation) narrow the list too.</summary>
+/// (Purchase | Donation) narrow the list too. association_docs#237: <see cref="Waiting"/> keeps what waits for an action - drafts and
+/// transfers on their way. association_docs#235: so does <see cref="ItemId"/> - the documents with a line of
+/// that item or of one of its variants.</summary>
 public sealed record GetDocumentsQuery(
     string? DocType, string? Status, Guid? WarehouseId, DateOnly? From, DateOnly? To, string? Search, Guid? SupplierId, Guid? FamilyId,
     bool? IsReturn, int? Page = null, int? PageSize = null, Guid? PurchaseOrderId = null, string? ReceiptKind = null,
-    bool? CreatedByMe = null) : IQuery<IReadOnlyList<DocumentSummary>>;
+    bool? CreatedByMe = null, bool? Waiting = null, Guid? ItemId = null) : IQuery<IReadOnlyList<DocumentSummary>>;
 
 /// <summary>INV3-W AF-4: one of a family's stock issues (or a return of one), org-wide - the «التوزيعات» tab. Quantity and value
 /// are in the stock unit at the posting's valuation (negative for an issue, positive for a return).</summary>

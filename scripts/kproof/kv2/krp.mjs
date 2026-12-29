@@ -252,7 +252,7 @@ const WORDS = {
     Draft: 'مسودة', AwaitingMaterials: 'بانتظار المواد', AwaitingPurchase: 'بانتظار الشراء', MaterialsRejected: 'رُفضت المواد', Ready: 'جاهز للإنتاج', InProduction: 'قيد الإنتاج',
     PartiallyProduced: 'أُنتج جزئيًا', ToClose: 'بانتظار الإغلاق', Produced: 'مكتمل الإنتاج', ClosedShort: 'أُغلق ناقصًا', Cancelled: 'ملغى',
   },
-  transfer: { Draft: 'مسودة', Submitted: 'مُستلم', InTransit: 'في الطريق', Cancelled: 'ملغى' },
+  transfer: { Draft: 'مسودة', Submitted: 'منفَّذ', InTransit: 'في الطريق', Cancelled: 'ملغى' },
   document: { Draft: 'مسودة', Confirmed: 'مؤكد', Cancelled: 'ملغى' },
   waste: { Expired: 'منتهي الصلاحية', Spoiled: 'فاسد', Leftover: 'فائض غير مستهلك', Other: 'غير ذلك' },
   writeOff: { Expired: 'منتهي الصلاحية', Spoiled: 'فاسد', Damaged: 'تالف', Other: 'غير ذلك' },

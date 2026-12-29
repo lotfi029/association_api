@@ -2,7 +2,7 @@
 // step: /lending/reconcile is empty (D18), the lending item page's KPIs match the unit column, and the timeline shows the
 // step's event. Then the extra checks: self-approval refused, SI/SA of the item refused, the dashboard = the page.
 import { api, sql1, eq, ok, suite, log, roleUser, userToken } from '../proofs/lib.mjs';
-import { expectError, families, group, plainItem, supplier, tag, unit } from './inv3lib.mjs';
+import { expectError, families, group, plainItem, roleOnlyUser, supplier, tag, unit } from './inv3lib.mjs';
 
 const API_URL = process.env.AMS_API_URL ?? 'http://localhost:5280';
 const R = { ob: 'opening-balances', pr: 'purchase-receipts', si: 'stock-issues', st: 'stock-transfers', sa: 'stock-adjustments' };
@@ -195,6 +195,81 @@ export default async function lending(admin) {
     eq(r.ids.length, 2, 'two unit ids');
     ok(/^OB-\d{4}-\d{4} 2$/.test(ob), 'a submitted OB');
     eq((await api('GET', '/api/inventory/lending/reconcile', admin)).length, 0, 'reconcile');
+  });
+
+  // ---- association_docs#243: «المطلوب الآن» as one list, and what its rows and a loan's page say ----
+  // Loans of a warehouse of its own, so the counts are exact. An opening loan may start, and end, before today.
+  let desk, bed, member;
+  const loans = {};
+  const opened = async (key, extra) => {
+    const r = await api('POST', '/api/inventory/lendings/opening', admin, {
+      familyId: f1, beneficiaryId: null, warehouseId: desk, productId: bed, supplierId: null, count: 1, serialNumbers: null, condition: 'Good',
+      unitValue: null, purpose: 'KPROOF', periodType: 'Fixed', lentOn: plus(-200), expectedReturnDate: null, receiverName: `KPROOF مستلم ${key}`,
+      receiverNationalId: null, receiverPhone: '01000000243', notes: null, ...extra,
+    });
+    loans[key] = r.id;
+  };
+  const lent = (token, query) => api('GET', `/api/inventory/lendings?warehouseId=${desk}&${query}`, token);
+  const names = (rows) => rows.map((r) => Object.keys(loans).find((k) => loans[k] === r.id) ?? r.id);
+  const giveBack = (id, lineId) => api('POST', `/api/inventory/lendings/${id}/returns`, admin, {
+    returnedOn: today(), returnedByName: 'KPROOF', warehouseId: desk, notes: null, lines: [{ lendingItemId: lineId, conditionIn: 'Good', outcome: 'ToStock', note: null }],
+  });
+
+  await s.proof('LN.1', '?due=now: late (the most late first), due soon, open for long, and nothing else; paged by the server', async () => {
+    desk = await wh('KP4-N', 'KPROOF مخزن المطلوب الآن');
+    bed = await plainItem(admin, `KPROOF سرير ${t}`, g, piece, `KP4-BED-${t}`);
+    await api('PUT', `/api/inventory/items/${bed}/lendable`, admin, { isLendable: true, defaultLoanDays: 30 });
+    member = sql1(`select "Id" from ben."Beneficiaries" where "FamilyId"='${f1}' and "Status"=1 order by "BeneficiaryNumber" limit 1`);
+    ok(member, 'the family has an active member');
+    await opened('long', { periodType: 'Open' });
+    await opened('soon', { expectedReturnDate: plus(3) });
+    await opened('late', { expectedReturnDate: plus(-5), count: 2, beneficiaryId: member });
+    await opened('later', { expectedReturnDate: plus(-1) });
+    await opened('fine', { expectedReturnDate: plus(60) });
+    await opened('fresh', { periodType: 'Open', lentOn: plus(-1) });
+    const rows = names(await lent(admin, 'due=now'));
+    log(`  ${rows.join(' ')}`);
+    eq(rows.join(' '), 'late later soon long', 'the order');
+    eq(names(await lent(admin, 'due=now&page=1&pageSize=3')).join(' '), 'long', 'the second page of three');
+    await expectError('GET', '/api/inventory/lendings?due=tomorrow', admin, undefined, 400);
+  });
+
+  await s.proof('LN.2', 'a row and the loan itself name the family, the member and the devices still out; no names without Beneficiaries.View', async () => {
+    const family = sql1(`select "NameAr" from ben."Families" where "Id"='${f1}'`);
+    const person = sql1(`select "FullNameAr" from ben."Beneficiaries" where "Id"='${member}'`);
+    for (const role of ['InventoryManager', 'Storekeeper', 'Auditor']) {
+      const token = await userToken(admin, await roleOnlyUser(admin, role, `lend-${role.toLowerCase()}`));
+      const [late, later] = await lent(token, 'due=now');
+      eq(late.familyNameAr, family, `${role}: the family`);
+      eq(late.memberNameAr, person, `${role}: the member`);
+      eq(late.receiverPhone, '01000000243', `${role}: the phone of the receiver`);
+      eq(JSON.stringify(late.devices), JSON.stringify([{ nameAr: `KPROOF سرير ${t}`, count: 2 }]), `${role}: the devices`);
+      eq(later.memberNameAr ?? null, null, `${role}: a loan that names no member`);
+      const { lending } = await api('GET', `/api/inventory/lendings/${loans.late}`, token);
+      eq(`${lending.familyNameAr}/${lending.memberNameAr}`, `${family}/${person}`, `${role}: the loan itself`);
+    }
+    const name = `KproofLendOnly${t}`;
+    const { id } = await api('POST', '/api/roles', admin, { name, nameAr: `KPROOF إعارة فقط ${t}`, description: 'KPROOF #243' }, [201]);
+    await api('PUT', `/api/roles/${id}/permissions`, admin, { permissions: ['Inventory.Lending.View'] });
+    const only = await userToken(admin, await roleOnlyUser(admin, name, `lend-only-${t.toLowerCase()}`));
+    const [late] = await lent(only, 'due=now');
+    eq([late.familyNumber, late.familyNameAr, late.familyPhone, late.memberNameAr].join('|'), '|||', 'Lending.View alone: no names');
+    eq(late.receiverPhone, '01000000243', 'Lending.View alone: the receiver is the loan\'s own');
+  });
+
+  await s.proof('LN.3', 'the dashboard counts the same loans; ?open=true is what the families still hold; the state says «الأسرة»', async () => {
+    const d = await api('GET', `/api/inventory/lendings/dashboard?warehouseId=${desk}`, admin);
+    eq(`${d.overdueLoans}/${d.dueSoonLoans}/${d.openFollowUpLoans}`, '2/1/1', 'late / due soon / open for long, in loans');
+    eq(`${d.overdue}/${d.onLoan}`, '3/7', 'the devices of the late loans, and all that are out');
+    await giveBack(loans.late, (await items(loans.late))[0].id);
+    await giveBack(loans.fine, (await items(loans.fine))[0].id);
+    const [late] = await lent(admin, 'due=now');
+    eq(`${late.id === loans.late} ${late.status} ${late.devices[0].count}`, 'true PartiallyReturned 1', 'one device back: still late, with one device');
+    const open = await lent(admin, 'open=true');
+    eq(names(open).sort().join(' '), 'fresh late later long soon', 'with the families');
+    eq(open.find((r) => r.id === loans.soon).statusAr, 'لدى الأسرة', 'the state');
+    const done = await api('GET', `/api/inventory/lendings/${loans.fine}`, admin);
+    eq(`${done.lending.status} ${done.lending.devices.length}`, 'Returned 0', 'a finished loan has nothing out');
   });
 
   return s.results;

@@ -11,8 +11,10 @@ import webaf from './webaf.mjs';
 import rv from './rv.mjs';
 import ua from './ua.mjs';
 import po from './po.mjs';
+import waits from './waits.mjs';
+import items from './items.mjs';
 
-const RUNNERS = { masters, engine, docs, lending, reports, webaf, rv, ua, po };
+const RUNNERS = { masters, engine, docs, lending, reports, webaf, rv, ua, po, waits, items };
 const chosen = process.argv.slice(2);
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 const admin = await adminToken();

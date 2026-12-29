@@ -169,7 +169,7 @@ internal static class LendingLabels
     public static string Ar(LendingStatus s) => s switch
     {
         LendingStatus.Draft => "مسودة",
-        LendingStatus.Active => "لدى المستفيد",
+        LendingStatus.Active => "لدى الأسرة",
         LendingStatus.PartiallyReturned => "مُعاد جزئيًا",
         LendingStatus.Returned => "مُعاد",
         LendingStatus.Cancelled => "ملغاة",

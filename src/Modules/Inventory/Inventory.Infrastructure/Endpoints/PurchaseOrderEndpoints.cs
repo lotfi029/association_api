@@ -25,10 +25,11 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
         orders.MapGet("/", async (
             IQueryHandler<GetPurchaseOrdersQuery, IReadOnlyList<PurchaseOrderSummary>> handler, HttpContext http, CancellationToken ct,
             string? status = null, Guid? warehouseId = null, string? kind = null, Guid? supplierId = null, string? source = null, int? page = null, int? pageSize = null, bool? kitchen = null,
-            bool? createdByMe = null, string? search = null, bool? awaitingReceipt = null, DateOnly? from = null, DateOnly? to = null) =>
+            bool? createdByMe = null, string? search = null, bool? awaitingReceipt = null, DateOnly? from = null, DateOnly? to = null,
+            Guid? itemId = null) =>
         {
             Result<IReadOnlyList<PurchaseOrderSummary>> result = await handler.HandleAsync(
-                new GetPurchaseOrdersQuery(status, warehouseId, kind, supplierId, source, page, pageSize, kitchen, createdByMe, search, awaitingReceipt, from, to), ct);
+                new GetPurchaseOrdersQuery(status, warehouseId, kind, supplierId, source, page, pageSize, kitchen, createdByMe, search, awaitingReceipt, from, to, itemId), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, KitchenPermissions.Purchases.Receive, KitchenPermissions.MaterialRequests.Submit, KitchenPermissions.Purchases.Manage);
 

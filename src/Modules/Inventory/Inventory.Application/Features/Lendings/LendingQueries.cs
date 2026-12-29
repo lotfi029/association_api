@@ -32,7 +32,7 @@ internal sealed class GetLendingsValidator : AbstractValidator<GetLendingsQuery>
     {
         RuleFor(q => q.Status).Must(s => EnumInput.TryParseDefined<LendingStatus>(s, out _)).When(q => q.Status is not null).WithMessage("حالة الإعارة غير صالحة.");
         RuleFor(q => q.PeriodType).Must(s => EnumInput.TryParseDefined<LendingPeriodType>(s, out _)).When(q => q.PeriodType is not null).WithMessage("نوع المدة غير صالح.");
-        RuleFor(q => q.Due).Must(d => d is "overdue" or "dueSoon" or "openFollowUp").When(q => q.Due is not null).WithMessage("قيمة الاستحقاق غير صالحة.");
+        RuleFor(q => q.Due).Must(d => d is "overdue" or "dueSoon" or "openFollowUp" or "now").When(q => q.Due is not null).WithMessage("قيمة الاستحقاق غير صالحة.");
         RuleFor(q => q).Must(q => q.From is null || q.To is null || q.From <= q.To).WithMessage("تاريخ البداية بعد تاريخ النهاية.");
         RuleFor(q => q.Search).MaximumLength(100);
         LendingPaging.Rules(this, q => q.Page, q => q.PageSize);
@@ -41,12 +41,15 @@ internal sealed class GetLendingsValidator : AbstractValidator<GetLendingsQuery>
 }
 
 /// <summary>The lending rows of every list (Inventory, the household's tab) - one projection; the due flags are computed with
-/// the organisation's today passed in (owner review R7), never stored.</summary>
+/// the organisation's today passed in (owner review R7), never stored. The names come from Beneficiaries, one read for all the
+/// families and one for the members, for a caller who may read them there (#243).</summary>
 internal static class LendingRows
 {
     public static async Task<List<LendingSummary>> ToSummariesAsync(
-        InventoryDbContext db, IQueryable<LendingEntity> lendings, DateOnly today, LendingDueSettings due, bool health, CancellationToken ct)
+        InventoryDbContext db, IQueryable<LendingEntity> lendings, DateOnly today, LendingDueSettings due, ICurrentUser currentUser,
+        IFamilyDirectory families, CancellationToken ct)
     {
+        bool health = LendingPurpose.CanSeeHealth(currentUser);
         var rows = await lendings.Select(l => new
         {
             l.Id,
@@ -71,6 +74,16 @@ internal static class LendingRows
             Units = db.LendingItems.Count(i => i.LendingId == l.Id && i.Outcome != LendingItemOutcome.Cancelled),
             Open = db.LendingItems.Count(i => i.LendingId == l.Id && i.HandedOverAtUtc != null && i.ClosedAtUtc == null),
         }).ToListAsync(ct);
+        Dictionary<Guid, FamilyRef> households = [];
+        Dictionary<Guid, string> members = [];
+        if (currentUser.HasPermission(BeneficiariesPermissions.Beneficiaries.View))
+        {
+            households = (await families.GetAsync([.. rows.Select(l => l.FamilyId).Distinct()], ct)).ToDictionary(f => f.Id);
+            Guid[] named = [.. rows.Where(l => l.BeneficiaryId is not null).Select(l => l.BeneficiaryId!.Value).Distinct()];
+            members = named.Length == 0 ? [] : (await families.GetBeneficiariesByIdAsync(named, ct)).ToDictionary(m => m.Id, m => m.FullNameAr);
+        }
+
+        ILookup<Guid, LendingDevice> devices = await LendingLines.DevicesAsync(db, [.. rows.Select(l => l.Id)], ct);
         return [.. rows.Select(l => new LendingSummary(
             l.Id, l.Number, l.FamilyId, l.BeneficiaryId, l.WarehouseId, LendingPurpose.Show(l.Purpose, l.PurposeIsSensitive, health), l.PeriodType.ToString(), LendingLabels.Ar(l.PeriodType),
             l.LentOn, l.ExpectedReturnDate, l.ActualEndDate, l.Status.ToString(), LendingLabels.Ar(l.Status), l.Units, l.Open,
@@ -78,14 +91,16 @@ internal static class LendingRows
             LendingDue.IsDueSoon(l.Status, l.PeriodType, l.ExpectedReturnDate, today, due),
             LendingDue.IsOpenFollowUp(l.Status, l.PeriodType, l.LentOn, today, due),
             LendingDue.DaysOut(l.Status, l.LentOn, l.ActualEndDate, today), l.IsHistorical, l.ReceiverName, l.ReceiverPhone, l.HandedOverAtUtc, l.IsOpening,
-            l.CreatedByEmployeeId, l.CreatedAtUtc))];
+            l.CreatedByEmployeeId, l.CreatedAtUtc,
+            households.GetValueOrDefault(l.FamilyId)?.Number, households.GetValueOrDefault(l.FamilyId)?.FullNameAr, households.GetValueOrDefault(l.FamilyId)?.Phone,
+            l.BeneficiaryId is { } member ? members.GetValueOrDefault(member) : null, [.. devices[l.Id]]))];
     }
 }
 
 /// <summary>Inventory.Lending.View - GET /api/inventory/lendings (RP2 shape): status, period type, due, the §2.7 pair, household,
 /// product, lent-on range, search (number / receiver). Newest first, or by a column of the report. The family name is another
-/// module's and the row carries only its id: a caller without <c>Inventory.Beneficiaries.View</c> may not read it, so that sort
-/// gives them the default order.</summary>
+/// module's: a caller without <c>Inventory.Beneficiaries.View</c> may not read it, so their rows have none and that sort gives
+/// them the default order.</summary>
 internal sealed class GetLendingsHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider, ICurrentUser currentUser, IFamilyDirectory families)
     : IQueryHandler<GetLendingsQuery, IReadOnlyList<LendingSummary>>
@@ -111,8 +126,14 @@ internal sealed class GetLendingsHandler(
             "overdue" => LendingDue.WhereOverdue(lendings, today),
             "dueSoon" => LendingDue.WhereDueSoon(lendings, today, due),
             "openFollowUp" => LendingDue.WhereOpenFollowUp(lendings, today, due),
+            "now" => LendingDue.WhereNow(lendings, today, due),
             _ => lendings,
         };
+        if (q.Open is { } open)
+        {
+            lendings = lendings.Where(l => (l.Status == LendingStatus.Active || l.Status == LendingStatus.PartiallyReturned) == open);
+        }
+
         if (q.WarehouseId is { } w)
         {
             lendings = lendings.Where(l => l.WarehouseId == w);
@@ -148,7 +169,6 @@ internal sealed class GetLendingsHandler(
             lendings = lendings.Where(l => EF.Functions.ILike(l.Number, pattern, LikePattern.EscapeChar) || EF.Functions.ILike(l.ReceiverName, pattern, LikePattern.EscapeChar));
         }
 
-        bool health = LendingPurpose.CanSeeHealth(currentUser);
         var sort = ReportSort.Parse(q.Sort);
         if (sort is { Key: GetLendingsValidator.SortByFamily } && currentUser.HasPermission(BeneficiariesPermissions.Beneficiaries.View))
         {
@@ -156,7 +176,7 @@ internal sealed class GetLendingsHandler(
             var names = (await families.GetAsync([.. keys.Select(k => k.FamilyId).Distinct()], ct)).ToDictionary(f => f.Id, f => f.FullNameAr);
             var page = keys.SortBy(k => names.GetValueOrDefault(k.FamilyId), sort.Descending).ToPagedList(q.Page, q.PageSize);
             Guid[] ids = [.. page.Select(k => k.Id)];
-            List<LendingSummary> loaded = await LendingRows.ToSummariesAsync(db, lendings.Where(l => ids.Contains(l.Id)), today, due, health, ct);
+            List<LendingSummary> loaded = await LendingRows.ToSummariesAsync(db, lendings.Where(l => ids.Contains(l.Id)), today, due, currentUser, families, ct);
             return Result.Success<IReadOnlyList<LendingSummary>>(new PagedList<LendingSummary>([.. ids.Join(loaded, id => id, r => r.Id, (_, r) => r)], page.TotalCount));
         }
 
@@ -177,7 +197,7 @@ internal sealed class GetLendingsHandler(
             "status" => lendings.OrderBySort(ReportSorting.WordOrder<LendingEntity, LendingStatus>(l => l.Status, LendingLabels.Ar), down)
                 .ThenBySort(l => (l.Status == LendingStatus.Active || l.Status == LendingStatus.PartiallyReturned)
                     && l.PeriodType == LendingPeriodType.Fixed && l.ExpectedReturnDate != null && l.ExpectedReturnDate < today, down),
-            _ => null,
+            _ => q.Due == "now" ? LendingDue.MostUrgentFirst(lendings) : null,
         };
         lendings = (sorted?.ThenByDescending(l => l.Number) ?? lendings.OrderByDescending(l => l.Number)).ThenBy(l => l.Id);
         int total = await lendings.CountAsync(ct);
@@ -187,14 +207,14 @@ internal sealed class GetLendingsHandler(
             lendings = lendings.Skip(number * size).Take(size);
         }
 
-        List<LendingSummary> rows = await LendingRows.ToSummariesAsync(db, lendings, today, due, health, ct);
+        List<LendingSummary> rows = await LendingRows.ToSummariesAsync(db, lendings, today, due, currentUser, families, ct);
         return Result.Success<IReadOnlyList<LendingSummary>>(new PagedList<LendingSummary>(rows, total));
     }
 }
 
 internal sealed class GetLendingHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, TimeProvider timeProvider, ICurrentUser currentUser,
-    Beneficiaries.Contracts.Needs.INeedDirectory needs)
+    Beneficiaries.Contracts.Needs.INeedDirectory needs, IFamilyDirectory families)
     : IQueryHandler<GetLendingQuery, LendingDetail>
 {
     public async Task<Result<LendingDetail>> HandleAsync(GetLendingQuery q, CancellationToken ct = default)
@@ -208,7 +228,7 @@ internal sealed class GetLendingHandler(
 
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         LendingSummary summary = (await LendingRows.ToSummariesAsync(
-            db, one, today, await LendingDue.SettingsAsync(db, ct), LendingPurpose.CanSeeHealth(currentUser), ct))[0];
+            db, one, today, await LendingDue.SettingsAsync(db, ct), currentUser, families, ct))[0];
         List<LendingItemDetail> items = await LendingLines.ReadAsync(db, [lending.Id], ct);
         List<PeriodChangeItem> changes = [.. (await db.LendingPeriodChanges.Where(c => c.LendingId == lending.Id).OrderBy(c => c.AtUtc).ToListAsync(ct))
             .Select(c => new PeriodChangeItem(c.Id, c.ChangeType.ToString(), LendingLabels.Ar(c.ChangeType), c.OldPeriodType.ToString(), c.OldDate,
@@ -269,6 +289,17 @@ internal static class LendingLines
             r.ReturnedOn, r.Outcome?.ToString(), r.Outcome is { } o ? LendingLabels.Ar(o) : null, r.ReturnId, r.ReturnNumber,
             r.ConditionIn?.ToString(), r.ConditionIn is { } ci ? LendingLabels.Ar(ci) : null, r.Status.ToString(), LendingLabels.Ar(r.Status),
             r.HandedOverAtUtc is not null && r.ClosedAtUtc is null))];
+    }
+
+    /// <summary>#243: per lending the devices that did not come back yet, counted by item, in the order of their names.</summary>
+    public static async Task<ILookup<Guid, LendingDevice>> DevicesAsync(InventoryDbContext db, IReadOnlyCollection<Guid> lendingIds, CancellationToken ct)
+    {
+        var rows = await db.LendingItems.Where(i => lendingIds.Contains(i.LendingId) && i.ClosedAtUtc == null)
+            .Join(db.LendableUnits, i => i.UnitId, u => u.Id, (i, u) => new { i.LendingId, u.ProductId })
+            .Join(db.Items, x => x.ProductId, p => p.Id, (x, p) => new { x.LendingId, x.ProductId, p.NameAr })
+            .GroupBy(x => new { x.LendingId, x.ProductId, x.NameAr })
+            .Select(g => new { g.Key.LendingId, g.Key.NameAr, Count = g.Count() }).ToListAsync(ct);
+        return rows.OrderBy(r => r.NameAr, StringComparer.Ordinal).ToLookup(r => r.LendingId, r => new LendingDevice(r.NameAr, r.Count));
     }
 #pragma warning restore AMS0002
 }
@@ -468,6 +499,7 @@ internal sealed class GetLendingPledgePdfHandler(
         }
 
         FamilyRef? family = (await families.GetAsync([l.FamilyId], ct)).FirstOrDefault();
+        BeneficiaryRef? member = l.BeneficiaryId is { } memberId ? (await families.GetBeneficiariesByIdAsync([memberId], ct)).FirstOrDefault() : null;
         List<LendingItemDetail> items = await LendingLines.ReadAsync(db, [l.Id], ct);
         string purpose = LendingPurpose.Show(l.Purpose, l.PurposeIsSensitive, LendingPurpose.CanSeeHealth(currentUser));
         string period = l.PeriodType == LendingPeriodType.Open
@@ -481,7 +513,8 @@ internal sealed class GetLendingPledgePdfHandler(
                 new DocTitle("إقرار استلام عهدة مُعارة", []),
                 new DocKeyValues([
                     ("رقم الإعارة", l.Number), ("التاريخ", LendingWrites.Date(l.LentOn)),
-                    ("المستفيد", family is null ? "—" : $"{family.Number} - {family.FullNameAr}"), ("المستلم", l.ReceiverName),
+                    ("الأسرة", family is null ? "—" : $"{family.Number} - {family.FullNameAr}"), ("الفرد", member?.FullNameAr ?? "—"),
+                    ("المستلم", l.ReceiverName),
                     ("الرقم القومي للمستلم", l.ReceiverNationalId ?? "—"), ("هاتف المستلم", l.ReceiverPhone ?? "—"),
                     ("الغرض", purpose), ("المدة", period),
                 ]),

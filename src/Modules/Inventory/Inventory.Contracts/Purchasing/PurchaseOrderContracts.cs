@@ -29,11 +29,12 @@ public sealed record PurchaseOrderDetail(
 /// is not a stock list), supplier, source. PO-6S: <c>kitchen</c> true = orders the kitchen raised or delivered to a kitchen
 /// warehouse («مخازن المطبخ»), false = the others. association_docs#241: <c>search</c> = part of the order's number or of its
 /// supplier's name; <c>awaitingReceipt</c> true = confirmed and not wholly received (InProgress, PartiallyReceived), false = the
-/// others; <c>from</c> / <c>to</c> = the Cairo days the order was written on, both included.</summary>
+/// others; <c>from</c> / <c>to</c> = the Cairo days the order was written on, both included. association_docs#235: <c>itemId</c> = the orders
+/// with a line of that item or of one of its variants.</summary>
 public sealed record GetPurchaseOrdersQuery(
     string? Status, Guid? WarehouseId, string? Kind, Guid? SupplierId, string? Source, int? Page = null, int? PageSize = null,
     bool? Kitchen = null, bool? CreatedByMe = null, string? Search = null, bool? AwaitingReceipt = null,
-    DateOnly? From = null, DateOnly? To = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
+    DateOnly? From = null, DateOnly? To = null, Guid? ItemId = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
 
 public sealed record GetPurchaseOrderQuery(Guid Id) : IQuery<PurchaseOrderDetail>;
 

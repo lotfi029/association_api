@@ -7,6 +7,7 @@ using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Reports;
 using Inventory.Domain.Documents;
+using Inventory.Domain.Items;
 using Inventory.Domain.Stock;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
@@ -279,6 +280,7 @@ internal sealed class GetLowStockValidator : AbstractValidator<GetLowStockQuery>
     public GetLowStockValidator()
     {
         this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
+        RuleFor(q => q.ItemIds).Must(ids => ids is null || ids.Count <= 200).WithMessage("حد الأصناف في الطلب 200.");
         this.ApplySortRules(q => q.Sort, StockReportSorts.LowStock.Keys);
     }
 }
@@ -288,17 +290,42 @@ internal sealed class GetLowStockHandler(InventoryDbContext db, IWarehouseContex
 {
     public async Task<Result<IReadOnlyList<LowStockRow>>> HandleAsync(GetLowStockQuery q, CancellationToken ct = default)
     {
-        List<LowStockRow> rows = await LowStock.RowsAsync(db, warehouses, q.WarehouseId, ct);
+        List<LowStockRow> rows = await LowStock.RowsAsync(db, warehouses, q.WarehouseId, ct, q.ItemIds);
         return ReportPaging.Page(rows.Sort(StockReportSorts.LowStock, q.Sort), q.Page, q.PageSize, q.Export);
     }
 }
 
 internal static class LowStock
 {
-    public static async Task<List<LowStockRow>> RowsAsync(InventoryDbContext db, IWarehouseContext warehouses, Guid? warehouseId, CancellationToken ct)
+    /// <summary>The items under their reorder level in at least one of the caller's warehouses, by the rule of
+    /// <see cref="RowsAsync"/> (no balance row = 0). An item under it in two warehouses is there twice: ask with
+    /// <c>Contains</c>.</summary>
+    public static IQueryable<Guid> ItemIds(InventoryDbContext db, IWarehouseContext warehouses)
     {
-        var levels = await db.ItemReorderLevels.AsNoTracking()
-            .Where(r => warehouseId == null || r.WarehouseId == warehouseId)
+        IQueryable<StockBalance> balances = db.StockBalances.ApplyWarehouseScope(warehouses);
+        IQueryable<ItemReorderLevel> levels = db.ItemReorderLevels;
+        if (!warehouses.HasAllWarehouses)
+        {
+            levels = levels.Where(r => warehouses.ScopedWarehouseIds.Contains(r.WarehouseId));
+        }
+
+        return levels
+            .Where(r => (balances.Where(b => b.ItemId == r.ItemId && b.WarehouseId == r.WarehouseId).Sum(b => (decimal?)b.ActualQty) ?? 0) < r.MinQty)
+            .Select(r => r.ItemId);
+    }
+
+    public static async Task<List<LowStockRow>> RowsAsync(
+        InventoryDbContext db, IWarehouseContext warehouses, Guid? warehouseId, CancellationToken ct, IReadOnlyList<Guid>? wanted = null)
+    {
+        IQueryable<ItemReorderLevel> asked = db.ItemReorderLevels.AsNoTracking().Where(r => warehouseId == null || r.WarehouseId == warehouseId);
+        if (wanted is { Count: > 0 })
+        {
+            Guid[] named = [.. wanted.Distinct()];
+            asked = asked.Where(r => named.Contains(r.ItemId)
+                || db.Items.Any(i => i.Id == r.ItemId && i.VariantOfId != null && named.Contains(i.VariantOfId.Value)));
+        }
+
+        var levels = await asked
             .Select(r => new { r.ItemId, r.WarehouseId, r.MinQty }).ToListAsync(ct);
         levels = [.. levels.Where(l => warehouses.HasAllWarehouses || warehouses.ScopedWarehouseIds.Contains(l.WarehouseId))];
         Guid[] itemIds = [.. levels.Select(l => l.ItemId).Distinct()];
@@ -308,10 +335,10 @@ internal static class LowStock
         var below = levels.Select(l => new { l.ItemId, l.WarehouseId, l.MinQty, Qty = held.GetValueOrDefault((l.ItemId, l.WarehouseId)) }).Where(x => x.Qty < x.MinQty).ToList();
         Guid[] ids = [.. below.Select(b => b.ItemId).Distinct()];
         Guid[] whIds = [.. below.Select(b => b.WarehouseId).Distinct()];
-        var items = await db.Items.AsNoTracking().Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => new { i.Code, i.NameAr }, ct);
+        var items = await db.Items.AsNoTracking().Where(i => ids.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => new { i.Code, i.NameAr, i.VariantOfId }, ct);
         Dictionary<Guid, string> whs = await db.Warehouses.AsNoTracking().Where(w => whIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.NameAr, ct);
         return [.. below.Select(b => new LowStockRow(b.ItemId, items.GetValueOrDefault(b.ItemId)?.Code ?? "—", items.GetValueOrDefault(b.ItemId)?.NameAr ?? "—",
-                b.WarehouseId, whs.GetValueOrDefault(b.WarehouseId, "—"), b.Qty, b.MinQty, b.MinQty - b.Qty))
+                b.WarehouseId, whs.GetValueOrDefault(b.WarehouseId, "—"), b.Qty, b.MinQty, b.MinQty - b.Qty, items.GetValueOrDefault(b.ItemId)?.VariantOfId))
             .OrderByDescending(r => r.Shortfall).ThenBy(r => r.ItemCode).ThenBy(r => r.WarehouseId)];
     }
 }

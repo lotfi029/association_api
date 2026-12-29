@@ -13,6 +13,10 @@ internal static class ItemErrors
     public static readonly Error UomLocked = Error.Conflict("Item.UomLocked", "Stock has moved for this item; its stock unit can no longer change.");
     public static readonly Error UomOpenWork = Error.Conflict("Item.UomOpenWork", "A draft or in-transit document, or an open purchase order, names this item; finish or cancel it before changing the stock unit.");
 
+    /// <summary>association_docs#235: asking which items run low without a permission that reads the balances.</summary>
+    public static readonly Error BelowMinimumNotPermitted = Error.Forbidden(
+        "Item.BelowMinimumNotPermitted", "You do not hold permission to see which items are below their reorder level.");
+
     public static readonly Error IsTemplate = Error.BadRequest("Item.IsTemplate", "A template is never stocked; pick one of its variants.");
 
     public static readonly Error TemplateHasActiveVariants = Error.Conflict(
