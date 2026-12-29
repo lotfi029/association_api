@@ -49,8 +49,8 @@ internal sealed class ReportEndpoints : IEndpoint
 
         r.MapGet("/low-stock", async (
             IQueryHandler<GetLowStockQuery, IReadOnlyList<LowStockRow>> handler, ICurrentUser user, HttpContext http, CancellationToken ct,
-            Guid? warehouseId = null, int? page = null, int? pageSize = null, string? format = null, string? sort = null) =>
-            await Respond(user, format, export => handler.HandleAsync(new GetLowStockQuery(warehouseId, page, pageSize, export, sort), ct), Csv.LowStock, "low-stock",
+            Guid? warehouseId = null, int? page = null, int? pageSize = null, string? format = null, string? sort = null, Guid[]? itemIds = null) =>
+            await Respond(user, format, export => handler.HandleAsync(new GetLowStockQuery(warehouseId, page, pageSize, export, sort, itemIds), ct), Csv.LowStock, "low-stock",
                 rows => ListResults.WriteTotal(rows, http)))
             // INV3-W AF-7: as the balances.
             .RequireAnyPermission(InventoryPermissions.Reports.View, InventoryPermissions.Stock.View);

@@ -90,6 +90,12 @@ internal sealed class GetDocumentsHandler(InventoryDbContext db, IWarehouseConte
             docs = docs.Where(d => d.PurchaseOrderId == purchaseOrderId);
         }
 
+        if (query.ItemId is { } itemId)
+        {
+            docs = docs.Where(d => db.StockDocumentItems.Any(l => l.DocumentId == d.Id
+                && db.Items.Any(i => i.Id == l.ItemId && (i.Id == itemId || i.VariantOfId == itemId))));
+        }
+
         if (Enum.TryParse(query.ReceiptKind, true, out ReceiptKind receiptKind))
         {
             docs = docs.Where(d => d.ReceiptKind == receiptKind);

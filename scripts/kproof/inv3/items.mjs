@@ -1,0 +1,168 @@
+// association_docs#235 proofs - the items page's reads: one row per item («kind=main») with the number of its variants, the ready
+// list under «حد الطلب», the stopped items, and the lists an item's counts open (documents, purchase orders, lending units, low stock).
+//   1  an item with variants is one row that says how many it has; its variants are found through it; by id too
+//   2  belowMinimum: an item under it in two warehouses is one row; a variant under it brings its item; one with no balance counts
+//   3  belowMinimum reads like the low-stock report: Storekeeper and InventoryManager yes, a role with Products.View only is 403
+//   4  active=false lists only the stopped items, active=true only the others, whatever includeInactive says
+//   5  low-stock itemIds: only that item's rows, a template's id takes in its variants, each naming its item
+//   6  documents and purchase orders by itemId, an item's variants included; units by the item with variants
+//   7  each count of /connections is the number of rows its list shows, a cancelled document and a closed order included
+// Run: node scripts/kproof/inv3/run.mjs items
+import { api, eq, ok, suite, userToken } from '../proofs/lib.mjs';
+import { attribute, expectError, group, plainItem, roleOnlyUser, supplier, tag, unit } from './inv3lib.mjs';
+
+const ITEMS = '/api/inventory/items';
+const LOW = '/api/inventory/reports/low-stock';
+const VIEW_ONLY = 'KPROOF_ItemsViewOnly';
+const line = (itemId, qty, extra = {}) => ({
+  itemId, uomId: null, qty, rate: null, countedQty: null, returnAgainstLineId: null, purchaseOrderLineId: null,
+  serialNumbers: null, autoNumber: false, unitIds: null, notes: null, ...extra,
+});
+const header = (h) => ({
+  postingDate: new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(new Date()), sourceWarehouseId: null,
+  targetWarehouseId: null, receiptKind: null, supplierId: null, issueTo: null, familyId: null, beneficiaryId: null,
+  purchaseOrderId: null, reason: null, referenceNumber: null, notes: 'KPROOF 235', ...h,
+});
+const ids = (rows) => rows.map((r) => r.id).sort().join();
+const sorted = (...list) => [...list].sort().join();
+
+export default async function items(admin) {
+  const s = suite('inv3-items');
+  const t = tag();
+  const piece = await unit(admin, 'قطعة', 'pc', false);
+  const g = await group(admin, `KPROOF أصناف ${t}`);
+  const wh = async (code) => (await api('POST', '/api/inventory/warehouses', admin, {
+    code: `KI-${code}-${t}`, nameAr: `KPROOF مخزن ${code} ${t}`, warehouseType: 'Main', categoryId: '0193a000-0000-7000-8000-00000000c001', address: null, notes: 'KPROOF 235',
+  })).id;
+  const [a, b] = [await wh('A'), await wh('B')];
+  const size = await attribute(admin, `KPROOF مقاس ${t}`, [['L', 'كبير'], ['S', 'صغير'], ['M', 'وسط']]);
+
+  // Rice is under its level in both warehouses, oil in none; the chair has three variants, and only «كبير» is under its level.
+  const rice = await plainItem(admin, `KPROOF أرز ${t}`, g, piece, `KI-RICE-${t}`);
+  const oil = await plainItem(admin, `KPROOF زيت ${t}`, g, piece, `KI-OIL-${t}`);
+  const chair = (await api('POST', ITEMS, admin, {
+    code: `KI-CHAIR-${t}`, nameAr: `KPROOF كرسي ${t}`, itemGroupId: g, stockUomId: piece, attributeIds: [size.id], description: null,
+  })).id;
+  const made = (await api('POST', `${ITEMS}/${chair}/variants`, admin, { combos: [[size.values.L], [size.values.S], [size.values.M]] })).ids;
+  const variants = await api('GET', `${ITEMS}?templateId=${chair}`, admin);
+  const large = variants.find((v) => v.code.endsWith('-L'));
+  const open = async (warehouse, lines) => {
+    const ob = await api('POST', '/api/inventory/opening-balances', admin, { header: header({ targetWarehouseId: warehouse }), lines });
+    await api('POST', `/api/inventory/opening-balances/${ob.id}/submit`, admin, {});
+    return ob.id;
+  };
+  await open(a, [line(rice, 5, { rate: 10 }), line(oil, 50, { rate: 20 })]);
+  const level = (item, warehouse, minQty) => api('PUT', `${ITEMS}/${item}/reorder-levels`, admin, { warehouseId: warehouse, minQty }, [204]);
+  await level(rice, a, 10);
+  await level(rice, b, 4); // nothing was ever received there: no balance row, so 0
+  await level(oil, a, 10);
+  await level(large.id, a, 2);
+
+  const mine = `groupId=${g}&kind=main`;
+
+  await s.proof('235.1', 'kind=main: an item with variants is one row that says how many it has; a variant is found through it', async () => {
+    const rows = await api('GET', `${ITEMS}?${mine}`, admin);
+    eq(ids(rows), sorted(rice, oil, chair), 'three rows, no variant among them');
+    eq(rows.find((r) => r.id === chair).variantCount, 3, 'the chair has three');
+    eq(rows.find((r) => r.id === rice).variantCount, 0, 'a plain item has none');
+    eq((await api('GET', `${ITEMS}/${chair}`, admin)).item.variantCount, 3, 'read by itself it says the same');
+    eq((await api('GET', `${ITEMS}?ids=${chair}`, admin))[0].variantCount, 3, 'and when it is resolved by its id');
+    eq(ids(await api('GET', `${ITEMS}?${mine}&search=${encodeURIComponent(large.code)}`, admin)), chair, "a variant's code finds its item");
+    eq((await api('GET', `${ITEMS}?groupId=${g}&search=${encodeURIComponent(large.code)}`, admin))[0].id, large.id, 'without kind=main it finds the variant itself, as before');
+    await expectError('GET', `${ITEMS}?kind=nothing`, admin, undefined, 400);
+  });
+
+  await s.proof('235.2', 'belowMinimum: under it in two warehouses is one row; a variant brings its item; no balance row counts as 0', async () => {
+    const rows = await api('GET', `${ITEMS}?${mine}&belowMinimum=true`, admin);
+    eq(ids(rows), sorted(rice, chair), 'rice once, the chair by its variant, and no oil');
+    eq((await api('GET', `${ITEMS}?${mine}&belowMinimum=true&page=0&pageSize=1`, admin)).length, 1, 'paged like the list');
+    eq((await api('GET', `${LOW}?itemIds=${rice}`, admin)).length, 2, 'the report has it once per warehouse');
+    // A stopped variant is nobody's shortage.
+    await api('PUT', `${ITEMS}/${large.id}/active`, admin, { isActive: false }, [204]);
+    eq(ids(await api('GET', `${ITEMS}?${mine}&belowMinimum=true`, admin)), rice, 'the chair leaves with its stopped variant');
+    await api('PUT', `${ITEMS}/${large.id}/active`, admin, { isActive: true }, [204]);
+  });
+
+  await s.proof('235.3', 'belowMinimum is read by who reads the balances: Storekeeper and InventoryManager; Products.View alone is 403', async () => {
+    for (const role of ['Storekeeper', 'InventoryManager']) {
+      const token = await userToken(admin, await roleOnlyUser(admin, role, role.toLowerCase()));
+      eq(ids(await api('GET', `${ITEMS}?${mine}&belowMinimum=true`, token)), sorted(rice, chair), role);
+      eq((await api('GET', `${ITEMS}?${mine}`, token)).find((r) => r.id === chair).variantCount, 3, `${role}: the count`);
+    }
+    const role = (await api('GET', '/api/roles', admin)).find((r) => r.name === VIEW_ONLY)
+      ?? (await api('POST', '/api/roles', admin, { name: VIEW_ONLY, nameAr: 'KPROOF-عرض الأصناف فقط', description: 'KPROOF 235' }, [201]));
+    await api('PUT', `/api/roles/${role.id}/permissions`, admin, { permissions: ['Inventory.Products.View'] });
+    const viewer = await userToken(admin, await roleOnlyUser(admin, VIEW_ONLY, 'itemsview'));
+    eq((await api('GET', `${ITEMS}?${mine}`, viewer)).length, 3, 'the list itself opens');
+    await expectError('GET', `${ITEMS}?${mine}&belowMinimum=true`, viewer, undefined, 403, 'Item.BelowMinimumNotPermitted');
+  });
+
+  await s.proof('235.4', 'active=false: only the stopped ones; active=true: only the others; it wins over includeInactive', async () => {
+    await api('PUT', `${ITEMS}/${oil}/active`, admin, { isActive: false }, [204]);
+    eq(ids(await api('GET', `${ITEMS}?${mine}&active=false`, admin)), oil, 'the stopped one');
+    eq(ids(await api('GET', `${ITEMS}?${mine}&active=true&includeInactive=true`, admin)), sorted(rice, chair), 'the active ones');
+    eq((await api('GET', `${ITEMS}?${mine}`, admin)).length, 2, 'without it, the active ones as before');
+    eq((await api('GET', `${ITEMS}?${mine}&includeInactive=true`, admin)).length, 3, 'and both with includeInactive');
+    await api('PUT', `${ITEMS}/${oil}/active`, admin, { isActive: true }, [204]);
+  });
+
+  await s.proof('235.5', 'low-stock itemIds: only that item, a template takes in its variants, and a row names its item', async () => {
+    const chairRows = await api('GET', `${LOW}?itemIds=${chair}`, admin);
+    eq(chairRows.map((r) => `${r.itemId}/${r.templateId}/${r.warehouseId}/${r.qty}/${r.minQty}`).join(), `${large.id}/${chair}/${a}/0/2`, 'the variant, under its item');
+    const both = await api('GET', `${LOW}?itemIds=${rice}&itemIds=${chair}`, admin);
+    eq(both.length, 3, 'rice twice and the variant');
+    ok(both.filter((r) => r.itemId === rice).every((r) => r.templateId === null), 'a plain item names no other');
+  });
+
+  // Rice: an opening balance, a receipt that is cancelled, and two orders of which one is cancelled. The chair's variant: an order.
+  const vendor = await supplier(admin, true);
+  const receipt = await api('POST', '/api/inventory/purchase-receipts', admin, {
+    header: header({ targetWarehouseId: a, receiptKind: 'Purchase', supplierId: vendor }), lines: [line(rice, 3, { rate: 10 })],
+  });
+  await api('POST', `/api/inventory/purchase-receipts/${receipt.id}/submit`, admin, {});
+  await api('POST', `/api/inventory/purchase-receipts/${receipt.id}/cancel`, admin, { reason: 'KPROOF 235' });
+  const order = async (item) => {
+    const id = (await api('POST', '/api/inventory/purchase-orders', admin, { warehouseId: a, supplierId: vendor, notes: 'KPROOF 235' })).id;
+    await api('POST', `/api/inventory/purchase-orders/${id}/lines`, admin, { productId: item, quantity: 2, notes: null });
+    return id;
+  };
+  const [first, second, forChair] = [await order(rice), await order(rice), await order(large.id)];
+  await api('PUT', `/api/inventory/purchase-orders/${second}/cancel`, admin, { reason: 'KPROOF 235' }, [200, 204]);
+
+  await s.proof('235.6', 'documents and purchase orders by itemId, on every route; an item with variants brings its variants\' ones', async () => {
+    const docs = await api('GET', `/api/inventory/documents?itemId=${rice}`, admin);
+    eq(docs.map((d) => d.docType).sort().join(), 'OpeningBalance,PurchaseReceipt', 'every type');
+    eq(ids(await api('GET', `/api/inventory/purchase-receipts?itemId=${rice}`, admin)), receipt.id, 'one type');
+    eq((await api('GET', `/api/inventory/documents?itemId=${chair}`, admin)).length, 0, 'none for the chair');
+    eq(ids(await api('GET', `/api/inventory/purchase-orders?kind=All&itemId=${rice}`, admin)), sorted(first, second), 'the orders of rice');
+    eq(ids(await api('GET', `/api/inventory/purchase-orders?kind=All&itemId=${chair}`, admin)), forChair, "the variant's order, asked by its item");
+    eq(ids(await api('GET', `/api/inventory/purchase-orders?kind=All&itemId=${large.id}`, admin)), forChair, 'and by itself');
+  });
+
+  await s.proof('235.7', "each count of /connections is the number of rows its list shows, for the Admin and the Storekeeper", async () => {
+    // A lending item with variants: two devices of one variant.
+    const walker = (await api('POST', ITEMS, admin, {
+      code: `KI-WALK-${t}`, nameAr: `KPROOF مشاية ${t}`, itemGroupId: g, stockUomId: piece, attributeIds: [size.id], description: null, isLendable: true, defaultLoanDays: 30,
+    })).id;
+    const [walkerLarge] = (await api('POST', `${ITEMS}/${walker}/variants`, admin, { combos: [[size.values.L]] })).ids;
+    await api('POST', '/api/inventory/lendable-units/register', admin, {
+      productId: walkerLarge, warehouseId: a, count: 2, condition: 'Good', serialNumbers: null, notes: null, acquiredOn: null, unitValue: 100,
+    });
+    const storekeeper = await userToken(admin, await roleOnlyUser(admin, 'Storekeeper', 'storekeeper'));
+    for (const [who, token] of [['Admin', admin], ['Storekeeper', storekeeper]]) {
+      for (const [name, item] of [['rice', rice], ['chair', chair], ['walker', walker]]) {
+        const counts = Object.fromEntries((await api('GET', `${ITEMS}/${item}/connections`, token)).map((c) => [c.kind, c.count]));
+        eq(counts.PurchaseReceipt, (await api('GET', `/api/inventory/purchase-receipts?itemId=${item}`, token)).length, `${who} ${name}: receipts`);
+        eq(counts.PurchaseOrder, (await api('GET', `/api/inventory/purchase-orders?kind=All&itemId=${item}`, token)).length, `${who} ${name}: orders`);
+        eq(counts.LendableUnit, (await api('GET', `/api/inventory/lendable-units?productId=${item}`, token)).length, `${who} ${name}: devices`);
+        if (token === admin) eq(counts.OpeningBalance, (await api('GET', `/api/inventory/opening-balances?itemId=${item}`, token)).length, `${name}: opening balances`);
+      }
+    }
+    const rices = Object.fromEntries((await api('GET', `${ITEMS}/${rice}/connections`, admin)).map((c) => [c.kind, c.count]));
+    eq(`${rices.PurchaseReceipt} ${rices.PurchaseOrder}`, '1 2', 'the cancelled receipt and the cancelled order count');
+    eq((await api('GET', `/api/inventory/lendable-units?productId=${walker}`, admin)).length, 2, "the devices of the item's variant");
+    eq(made.length, 3, 'the fixture made three variants');
+  });
+
+  return s.results;
+}

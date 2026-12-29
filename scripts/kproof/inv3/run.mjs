@@ -10,8 +10,9 @@ import reports from './reports.mjs';
 import webaf from './webaf.mjs';
 import rv from './rv.mjs';
 import ua from './ua.mjs';
+import items from './items.mjs';
 
-const RUNNERS = { masters, engine, docs, lending, reports, webaf, rv, ua };
+const RUNNERS = { masters, engine, docs, lending, reports, webaf, rv, ua, items };
 const chosen = process.argv.slice(2);
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 const admin = await adminToken();

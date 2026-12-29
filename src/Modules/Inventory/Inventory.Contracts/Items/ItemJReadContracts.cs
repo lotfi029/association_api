@@ -16,8 +16,9 @@ public sealed record ItemStockLevel(
 public sealed record GetItemStockLevelsQuery(Guid ItemId) : IQuery<IReadOnlyList<ItemStockLevel>>;
 
 /// <summary>J (R4, J3 «الارتباطات»): counts of what is linked to an item, inside the caller's warehouse scope. Kind codes:
-/// OpeningBalance, PurchaseReceipt, StockIssue, StockTransfer, StockAdjustment (live documents), PurchaseOrder (open),
-/// LendableUnit, Variant, ReorderLevel. The web maps the codes to Arabic.</summary>
+/// OpeningBalance, PurchaseReceipt, StockIssue, StockTransfer, StockAdjustment, PurchaseOrder, LendableUnit, Variant,
+/// ReorderLevel. The web maps the codes to Arabic. association_docs#235: a count is the number of rows its list shows for the
+/// item (<c>itemId</c> of the documents and the purchase orders, <c>productId</c> of the units), so every status counts.</summary>
 public sealed record ItemConnection(string Kind, int Count);
 
 public sealed record GetItemConnectionsQuery(Guid ItemId) : IQuery<IReadOnlyList<ItemConnection>>;
