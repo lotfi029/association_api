@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 
 const PNK = 'retired in kv2/run.mjs: kitchens, seasons and production requests were removed (410); pnk proves the stand-alone line';
 const KPW = 'retired in kv2/run.mjs: plans and production runs were removed (410)';
+const KXW = 'retired in its own file (Kitchen V2): it only says to run kmenu, kwin and the proof of the page';
 const DEV_DB = 'goes to the dev database by its port (5544), so it cannot run on a stack until it reads AMS_PG_PORT';
 
 /** API proofs (scripts/kproof/kv2). Each group of `run` is one job with a stack of its own; inside it the order of kv2/run.mjs. */
@@ -34,10 +35,11 @@ export const API = {
  *  "name argument…" gives a proof its own arguments; without any it gets a folder for its pictures, as with `stack.sh walk`. */
 export const WEB = {
   run: [
-    'kbuy', 'kh', 'kline', 'klist', 'kmb', 'kmd', 'kmenu', 'knew', 'kout', 'kpo', 'kr4', 'krc', 'krep', 'kset', 'kstore', 'kv2rv', 'kwin',
-    'kxw', 'kxw0', 'kxw1', 'kxw2', 'kxw3', 'kxw4',
+    'kbuy', 'kh', 'kline', 'klist', 'kmb', 'kmd', 'kmenu', 'knew', 'kout', 'kpo', 'kr4', 'krc', 'krep', 'kset', 'kstore', 'kwin',
   ],
   leftOut: {
+    kxw: KXW, kxw0: KXW, kxw1: KXW, kxw2: KXW, kxw3: KXW, kxw4: KXW,
+    kv2rv: 'needs AMS_KV2RV_ITEM, an item with a Draft document that somebody prepared; no night has one',
     kw2: DEV_DB,
     'kd-review': DEV_DB,
     'pnk-review': DEV_DB,
@@ -58,7 +60,11 @@ function verdict(kind, name, code, output) {
   const counts =
     kind === 'api'
       ? [...output.matchAll(/KV2 runners: (\w+): \d+\/(\d+)/g)].filter((m) => m[1] === name).map((m) => Number(m[2]))
-      : [...output.matchAll(/: (\d+) steps, \d+ failures/g)].map((m) => Number(m[1]));
+      : [
+          ...[...output.matchAll(/: (\d+) steps, \d+ failures/g)].map((m) => Number(m[1])),
+          // An older proof (kr4) ends on "kr4: all checks passed" and counts nothing: one step, so that it is not taken for none.
+          ...[...output.matchAll(/^\[[\d:]+\] (\w+): all checks passed$/gm)].filter((m) => m[1] === name).map(() => 1),
+        ];
   const steps = counts.reduce((a, b) => a + b, 0);
   let why = null;
   if (refused) why = refused[1];
