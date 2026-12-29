@@ -17,6 +17,9 @@ using Suppliers.Contracts.Events;
 
 namespace Inventory.Application.Features.Documents;
 
+/// <summary>One document to plan: its lines, in order, and the step it is at.</summary>
+internal sealed record PlanRequest(StockDocument Doc, IReadOnlyList<StockDocumentItem> Lines, PlanStage Stage, bool AllowOpeningOverHistory = false);
+
 /// <summary>
 /// INV3 (plan P3): the one place a document becomes stock movement - submit, dispatch, receive and cancel. Each runs in the
 /// command's ambient transaction: plan (<see cref="StockDocumentPlanner"/>) → post (<see cref="StockPoster"/>) → lines get
@@ -28,46 +31,75 @@ internal static class DocumentPosting
 #pragma warning disable AMS0002 // the document's own items and ledger rows; every caller loaded the document through DocumentLoad (write gate)
     public static async Task<Result<DocumentPlan>> PlanAsync(
         DocumentServices s, StockDocument doc, IReadOnlyList<StockDocumentItem> lines, PlanStage stage, CancellationToken ct,
-        bool allowOpeningOverHistory = false)
+        bool allowOpeningOverHistory = false) =>
+        (await PlanManyAsync(s.Db, [new PlanRequest(doc, lines, stage, allowOpeningOverHistory)], ct))[doc.Id];
+
+    /// <summary>The plan of each document, or the first rule it breaks. The facts are read once for all of them, so a list asks the
+    /// database a fixed number of times.</summary>
+    public static async Task<IReadOnlyDictionary<Guid, Result<DocumentPlan>>> PlanManyAsync(
+        InventoryDbContext db, IReadOnlyList<PlanRequest> requests, CancellationToken ct)
     {
-        InventoryDbContext db = s.Db;
-        Guid[] itemIds = [.. lines.Select(l => l.ItemId).Distinct()];
+        Guid[] itemIds = [.. requests.SelectMany(r => r.Lines).Select(l => l.ItemId).Distinct()];
         Dictionary<Guid, PlanItem> items = await db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id))
             .Join(db.UnitsOfMeasure, i => i.StockUomId, u => u.Id, (i, u) => new PlanItem(i.Id, i.IsTemplate, i.IsLendable, i.IsActive, u.AllowsFractions))
             .ToDictionaryAsync(i => i.ItemId, ct);
-        Guid[] uomIds = [.. lines.Select(l => l.UomId).Distinct()];
+        Guid[] uomIds = [.. requests.SelectMany(r => r.Lines).Select(l => l.UomId).Distinct()];
         Dictionary<Guid, bool> fractions = await db.UnitsOfMeasure.AsNoTracking().Where(u => uomIds.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.AllowsFractions, ct);
 
         // INV3-W AF-6: the lending register (a thin OB) adds devices to an item that already has units in the warehouse.
-        HashSet<Guid> history = doc.DocType == DocType.OpeningBalance && !allowOpeningOverHistory
-            ? [.. await db.StockLedgerEntries.Where(e => itemIds.Contains(e.ItemId) && e.WarehouseId == doc.TargetWarehouseId).Select(e => e.ItemId).Distinct().ToListAsync(ct)]
-            : [];
+        HashSet<(Guid ItemId, Guid WarehouseId)> history = await HistoryAsync(
+            db, [.. requests.Where(r => r.Doc.DocType == DocType.OpeningBalance && !r.AllowOpeningOverHistory)], ct);
+        IReadOnlyDictionary<Guid, Dictionary<Guid, ReturnSource>> returnSources = await ReturnSourcesAsync(db, [.. requests.Select(r => r.Doc).Where(d => d.IsReturn)], ct);
 
-        Dictionary<Guid, ReturnSource> returnSources = doc.IsReturn ? await ReturnSourcesAsync(db, doc, ct) : [];
-
-        Dictionary<Guid, decimal> dispatchRates = stage == PlanStage.Receive
-            ? (await db.StockLedgerEntries.Where(e => e.VoucherType == VoucherType.StockTransfer && e.VoucherId == doc.Id && e.ActualQty < 0 && !e.IsReversal && e.VoucherLineId != null)
+        Guid[] receiving = [.. requests.Where(r => r.Stage == PlanStage.Receive).Select(r => r.Doc.Id)];
+        Dictionary<Guid, decimal> dispatchRates = receiving.Length > 0
+            ? (await db.StockLedgerEntries.Where(e => e.VoucherType == VoucherType.StockTransfer && receiving.Contains(e.VoucherId) && e.ActualQty < 0 && !e.IsReversal && e.VoucherLineId != null)
                     .Select(e => new { LineId = e.VoucherLineId!.Value, e.ActualQty, e.StockValueDifference }).ToListAsync(ct))
                 .ToDictionary(e => e.LineId, e => MovingAverage.Round(e.StockValueDifference / e.ActualQty, MovingAverage.RateScale))
             : [];
 
-        Dictionary<(Guid, Guid), MovingAverage.State> balances = doc.DocType == DocType.StockAdjustment
-            ? await StockPoster.ReadAsync(db, itemIds.Select(i => (i, doc.TargetWarehouseId!.Value)), ct)
-            : [];
+        List<(Guid, Guid)> counted = [.. requests.Where(r => r.Doc.DocType == DocType.StockAdjustment).SelectMany(r => r.Lines.Select(l => (l.ItemId, r.Doc.TargetWarehouseId!.Value)))];
+        Dictionary<(Guid ItemId, Guid WarehouseId), MovingAverage.State> balances = counted.Count > 0 ? await StockPoster.ReadAsync(db, counted, ct) : [];
 
-        bool twoStep = doc.DocType == DocType.StockTransfer
-            && await db.Warehouses.AnyAsync(w => w.Id == doc.TargetWarehouseId && w.RequireReceiving, ct);
+        HashSet<Guid> twoStep = await DocumentEffect.TwoStepTargetsAsync(db, requests.Select(r => r.Doc), ct);
+        return requests.ToDictionary(r => r.Doc.Id, r => Plan(r, items, fractions, history, returnSources, dispatchRates, balances, twoStep));
+    }
+
+    private static Result<DocumentPlan> Plan(
+        PlanRequest request, Dictionary<Guid, PlanItem> items, Dictionary<Guid, bool> fractions, HashSet<(Guid ItemId, Guid WarehouseId)> history,
+        IReadOnlyDictionary<Guid, Dictionary<Guid, ReturnSource>> returnSources, Dictionary<Guid, decimal> dispatchRates,
+        Dictionary<(Guid ItemId, Guid WarehouseId), MovingAverage.State> balances, HashSet<Guid> twoStepTargets)
+    {
+        StockDocument doc = request.Doc;
+        bool twoStep = doc.DocType == DocType.StockTransfer && doc.TargetWarehouseId is { } target && twoStepTargets.Contains(target);
+        HashSet<Guid> withHistory = doc.DocType == DocType.OpeningBalance && !request.AllowOpeningOverHistory
+            ? [.. history.Where(h => h.WarehouseId == doc.TargetWarehouseId).Select(h => h.ItemId)]
+            : [];
         // APPROVALS-REMOVED (2026-12-10): no adjustment threshold, no second confirmer - the creator submits it.
         const decimal threshold = 0m;
 
         PlanContext context = new(
-            doc.DocType, doc.IsReturn, doc.ReceiptKind, doc.SourceWarehouseId, doc.TargetWarehouseId, twoStep, stage,
-            items, balances, history, returnSources, dispatchRates, threshold, true);
-        List<PlanLine> planLines = [.. lines.Select(l => new PlanLine(
+            doc.DocType, doc.IsReturn, doc.ReceiptKind, doc.SourceWarehouseId, doc.TargetWarehouseId, twoStep, request.Stage,
+            items, balances, withHistory, returnSources.GetValueOrDefault(doc.Id) ?? [], dispatchRates, threshold, true);
+        List<PlanLine> planLines = [.. request.Lines.Select(l => new PlanLine(
             l.Id, l.ItemId, l.Qty, fractions.GetValueOrDefault(l.UomId, true), l.ConversionFactor, l.StockQty,
             doc.DocType == DocType.StockAdjustment && doc.ExternalRefType != KitchenDocs.MealsInRef ? null : l.Rate, l.SystemQty, l.CountedQty,
             l.ReceivedQty, l.ReturnAgainstLineId, l.SerialNumbers?.Count ?? (int)l.StockQty, l.UnitIds?.Count ?? 0))];
         return StockDocumentPlanner.Plan(context, planLines);
+    }
+
+    /// <summary>Which items of these opening balances already moved in the warehouse they open.</summary>
+    private static async Task<HashSet<(Guid ItemId, Guid WarehouseId)>> HistoryAsync(InventoryDbContext db, IReadOnlyList<PlanRequest> openings, CancellationToken ct)
+    {
+        if (openings.Count == 0)
+        {
+            return [];
+        }
+
+        Guid[] itemIds = [.. openings.SelectMany(r => r.Lines).Select(l => l.ItemId).Distinct()];
+        Guid[] warehouseIds = [.. openings.Select(r => r.Doc.TargetWarehouseId).OfType<Guid>().Distinct()];
+        return [.. (await db.StockLedgerEntries.Where(e => itemIds.Contains(e.ItemId) && warehouseIds.Contains(e.WarehouseId))
+            .Select(e => new { e.ItemId, e.WarehouseId }).Distinct().ToListAsync(ct)).Select(e => (e.ItemId, e.WarehouseId))];
     }
 #pragma warning restore AMS0002
 
@@ -354,17 +386,25 @@ internal static class DocumentPosting
         return sameWarehouse ? Result.Success() : StockErrors.ReturnWarehouseMismatch;
     }
 
-    private static async Task<Dictionary<Guid, ReturnSource>> ReturnSourcesAsync(InventoryDbContext db, StockDocument doc, CancellationToken ct)
+    /// <summary>Per return, the lines of its original and what other submitted returns already took back from each.</summary>
+    private static async Task<IReadOnlyDictionary<Guid, Dictionary<Guid, ReturnSource>>> ReturnSourcesAsync(
+        InventoryDbContext db, IReadOnlyList<StockDocument> returns, CancellationToken ct)
     {
-        var original = await db.StockDocumentItems.AsNoTracking().Where(l => l.DocumentId == doc.ReturnAgainstId)
-            .Select(l => new { l.Id, l.ItemId, l.StockQty, l.ValuationRate }).ToListAsync(ct);
+        if (returns.Count == 0)
+        {
+            return new Dictionary<Guid, Dictionary<Guid, ReturnSource>>();
+        }
+
+        Guid[] originals = [.. returns.Select(r => r.ReturnAgainstId).OfType<Guid>().Distinct()];
+        var original = await db.StockDocumentItems.AsNoTracking().Where(l => originals.Contains(l.DocumentId))
+            .Select(l => new { l.Id, l.DocumentId, l.ItemId, l.StockQty, l.ValuationRate }).ToListAsync(ct);
         Guid[] ids = [.. original.Select(o => o.Id)];
-        var returned = await db.StockDocumentItems.AsNoTracking()
+        var returned = (await db.StockDocumentItems.AsNoTracking()
             .Where(l => l.ReturnAgainstLineId != null && ids.Contains(l.ReturnAgainstLineId.Value)
-                && db.StockDocuments.Any(d => d.Id == l.DocumentId && d.Id != doc.Id && d.IsActive && d.Status == DocStatus.Submitted))
-            .GroupBy(l => l.ReturnAgainstLineId!.Value).Select(g => new { g.Key, Qty = g.Sum(l => l.StockQty) }).ToListAsync(ct);
-        return original.ToDictionary(o => o.Id, o => new ReturnSource(
-            o.Id, o.ItemId, o.StockQty, o.ValuationRate ?? 0, returned.FirstOrDefault(r => r.Key == o.Id)?.Qty ?? 0));
+                && db.StockDocuments.Any(d => d.Id == l.DocumentId && d.IsActive && d.Status == DocStatus.Submitted))
+            .Select(l => new { LineId = l.ReturnAgainstLineId!.Value, l.DocumentId, l.StockQty }).ToListAsync(ct)).ToLookup(r => r.LineId);
+        return returns.ToDictionary(r => r.Id, r => original.Where(o => o.DocumentId == r.ReturnAgainstId).ToDictionary(o => o.Id, o => new ReturnSource(
+            o.Id, o.ItemId, o.StockQty, o.ValuationRate ?? 0, returned[o.Id].Where(x => x.DocumentId != r.Id).Sum(x => x.StockQty))));
     }
 #pragma warning restore AMS0002
 
