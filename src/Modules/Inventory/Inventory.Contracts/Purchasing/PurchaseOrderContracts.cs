@@ -26,10 +26,11 @@ public sealed record PurchaseOrderDetail(
 
 /// <summary>Filters: status, warehouse, <c>kind</c> (Main | Kitchen | All, default All here - a PO list
 /// is not a stock list), supplier, source. PO-6S: <c>kitchen</c> true = orders the kitchen raised or delivered to a kitchen
-/// warehouse («مخازن المطبخ»), false = the others.</summary>
+/// warehouse («مخازن المطبخ»), false = the others. association_docs#235: <c>itemId</c> = the orders with a line of that item or
+/// of one of its variants.</summary>
 public sealed record GetPurchaseOrdersQuery(
     string? Status, Guid? WarehouseId, string? Kind, Guid? SupplierId, string? Source, int? Page = null, int? PageSize = null,
-    bool? Kitchen = null, bool? CreatedByMe = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
+    bool? Kitchen = null, bool? CreatedByMe = null, Guid? ItemId = null) : IQuery<IReadOnlyList<PurchaseOrderSummary>>;
 
 public sealed record GetPurchaseOrderQuery(Guid Id) : IQuery<PurchaseOrderDetail>;
 

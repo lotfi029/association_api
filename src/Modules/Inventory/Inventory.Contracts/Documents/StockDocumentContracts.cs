@@ -61,11 +61,12 @@ public sealed record DocumentCreated(Guid Id, string Number, string Status);
 
 /// <summary>INV3-W AF-5: <see cref="PurchaseOrderId"/> (PR receipts against one PO) and <see cref="ReceiptKind"/>
 /// (Purchase | Donation) narrow the list too. association_docs#237: <see cref="Waiting"/> keeps what waits for an action - drafts and
-/// transfers on their way.</summary>
+/// transfers on their way. association_docs#235: so does <see cref="ItemId"/> - the documents with a line of
+/// that item or of one of its variants.</summary>
 public sealed record GetDocumentsQuery(
     string? DocType, string? Status, Guid? WarehouseId, DateOnly? From, DateOnly? To, string? Search, Guid? SupplierId, Guid? FamilyId,
     bool? IsReturn, int? Page = null, int? PageSize = null, Guid? PurchaseOrderId = null, string? ReceiptKind = null,
-    bool? CreatedByMe = null, bool? Waiting = null) : IQuery<IReadOnlyList<DocumentSummary>>;
+    bool? CreatedByMe = null, bool? Waiting = null, Guid? ItemId = null) : IQuery<IReadOnlyList<DocumentSummary>>;
 
 /// <summary>INV3-W AF-4: one of a family's stock issues (or a return of one), org-wide - the «التوزيعات» tab. Quantity and value
 /// are in the stock unit at the posting's valuation (negative for an issue, positive for a return).</summary>

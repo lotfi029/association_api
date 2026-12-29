@@ -108,6 +108,12 @@ internal sealed class GetPurchaseOrdersHandler(
             orders = orders.Where(p => p.SupplierId == supplierId);
         }
 
+        if (query.ItemId is { } itemId)
+        {
+            orders = orders.Where(p => db.PurchaseOrderLines.Any(l => l.PurchaseOrderId == p.Id
+                && db.Items.Any(i => i.Id == l.ProductId && (i.Id == itemId || i.VariantOfId == itemId))));
+        }
+
         var rows = await orders
             .OrderByDescending(p => p.Number).ThenBy(p => p.Id)
             .Select(p => new

@@ -3495,4 +3495,7 @@
   <data name="Permission.CannotLiftDenialYouLack" xml:space="preserve">
     <value>لا يمكنك إلغاء منع صلاحية لا تملكها، ولا تقديم موعد انتهائه؛ اطلب ذلك من مسؤول النظام.</value>
   </data>
+  <data name="Item.BelowMinimumNotPermitted" xml:space="preserve">
+    <value>لا تملك صلاحية عرض الأصناف تحت حد الطلب.</value>
+  </data>
 </root>

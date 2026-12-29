@@ -3483,4 +3483,7 @@
   <data name="Permission.CannotLiftDenialYouLack" xml:space="preserve">
     <value>You cannot lift the denial of a permission you do not hold, or end it earlier; ask an administrator.</value>
   </data>
+  <data name="Item.BelowMinimumNotPermitted" xml:space="preserve">
+    <value>You do not hold permission to see which items are below their reorder level.</value>
+  </data>
 </root>
