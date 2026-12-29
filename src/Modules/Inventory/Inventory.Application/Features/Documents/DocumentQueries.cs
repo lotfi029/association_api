@@ -264,11 +264,8 @@ internal sealed class GetDocumentHandler(
 /// moving average over today's balances (no lock, nothing written). Problems are the planner's first rule broken, or each
 /// shortage by name. A finished document answers with what it did (its ledger rows).
 /// </summary>
-internal sealed class PreviewDocumentHandler(
-    InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : IQueryHandler<PreviewDocumentQuery, DocumentPreview>
+internal sealed class PreviewDocumentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user) : IQueryHandler<PreviewDocumentQuery, DocumentPreview>
 {
-    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
-
     public async Task<Result<DocumentPreview>> HandleAsync(PreviewDocumentQuery query, CancellationToken ct = default)
     {
         if (!DocTypes.TryParse(query.DocType, out DocType type))
@@ -288,28 +285,57 @@ internal sealed class PreviewDocumentHandler(
         {
             // association_docs#237: a finished document shows what it did; a cancelled one gave everything back.
             IReadOnlyList<DocumentPreviewRow> did = doc.Status == DocStatus.Submitted ? await DocumentEffect.PostedAsync(db, doc, lines, ct) : [];
-            return new DocumentPreview(false, did, [], type == DocType.StockAdjustment ? did.Sum(r => Math.Abs(r.ValueChange)) : null, []);
+            return DocumentEffect.For(user, new DocumentPreview(false, did, [], type == DocType.StockAdjustment ? did.Sum(r => Math.Abs(r.ValueChange ?? 0)) : null, []));
         }
 
-        PlanStage stage = DocumentEffect.StageOf(doc, await DocumentEffect.TwoStepTargetsAsync(db, [doc], ct));
-        Result<DocumentPlan> plan = await DocumentPosting.PlanAsync(s, doc, lines, stage, ct);
-        if (plan.IsFailure)
+        return DocumentEffect.For(user, await DocumentEffect.PreviewAsync(db, doc, lines, ct));
+    }
+}
+
+internal sealed class PreviewDraftValidator : AbstractValidator<PreviewDraftQuery>
+{
+    public PreviewDraftValidator()
+    {
+        RuleFor(q => q.DocType).Must(t => DocTypes.TryParse(t, out _)).WithMessage("نوع المستند غير صحيح.");
+        DocumentInputRules.Header(this, q => q.Header);
+        DocumentInputRules.Lines(this, q => q.Lines);
+    }
+}
+
+/// <summary><c>POST /preview</c> (association_docs#238): what a document that is only typed would do. The lines are built and planned as the
+/// submit does it, over today's balances; nothing is written and no number is taken. The gate is the one of creating it.</summary>
+internal sealed class PreviewDraftHandler(
+    InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : IQueryHandler<PreviewDraftQuery, DocumentPreview>
+{
+    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
+
+    public async Task<Result<DocumentPreview>> HandleAsync(PreviewDraftQuery query, CancellationToken ct = default)
+    {
+        DocTypes.TryParse(query.DocType, out DocType type);
+        DocumentHeaderInput h = query.Header;
+        ReceiptKind? kind = Enum.TryParse(h.ReceiptKind, true, out ReceiptKind parsed) && Enum.IsDefined(parsed) ? parsed : null;
+        Result<StockDocument> doc = StockDocument.ToPlan(type, new StockDocument.Header(
+            h.PostingDate, h.SourceWarehouseId, h.TargetWarehouseId, kind, null, null, null, null, null, null, null, null));
+        if (doc.IsFailure)
         {
-            return new DocumentPreview(false, [], [plan.Error.Code], null, [plan.Error]);
+            return Result.Failure<DocumentPreview>(doc.Error);
         }
 
-        Dictionary<(Guid ItemId, Guid WarehouseId), MovingAverage.State> start =
-            await StockPoster.ReadAsync(db, plan.Value!.Moves.Select(m => (m.ItemId, m.WarehouseId)), ct);
-        (Dictionary<(Guid ItemId, Guid WarehouseId), MovingAverage.State> balances, IReadOnlyList<StockShortage> shortages) = DocumentEffect.Simulate(plan.Value, start);
-        IReadOnlyList<Error> problems = await DocumentEffect.NameAsync(db, shortages, ct);
-
-        List<DocumentPreviewRow> rows = [.. balances.Select(b =>
+        Result gate = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouses, doc.Value!.PrimaryWarehouseId, ct);
+        if (gate.IsFailure)
         {
-            MovingAverage.State a = start[b.Key];
-            MovingAverage.State z = b.Value;
-            return new DocumentPreviewRow(b.Key.ItemId, b.Key.WarehouseId, a.Qty, z.Qty - a.Qty, z.Qty, a.Rate, z.Rate, a.Value, z.Value - a.Value, z.Value);
-        })];
-        return new DocumentPreview(problems.Count == 0, rows, [.. problems.Select(e => e.Code)], type == DocType.StockAdjustment ? plan.Value.AdjustmentValue : null, problems);
+            return Result.Failure<DocumentPreview>(gate.Error);
+        }
+
+        if (type == DocType.StockTransfer && !await db.Warehouses.AnyAsync(w => w.Id == doc.Value.TargetWarehouseId, ct))
+        {
+            return Result.Failure<DocumentPreview>(WarehouseErrors.NotFound);
+        }
+
+        Result<List<StockDocumentItem>> lines = await DocumentRules.BuildLinesAsync(s, doc.Value, query.Lines ?? [], ct);
+        return lines.IsFailure
+            ? Result.Failure<DocumentPreview>(lines.Error)
+            : DocumentEffect.For(user, await DocumentEffect.PreviewAsync(db, doc.Value, lines.Value!, ct));
     }
 }
 

@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using Inventory.Contracts.Documents;
 using Inventory.Domain.Documents;
 using Inventory.Domain.Errors;
@@ -10,7 +11,7 @@ using SharedKernel;
 namespace Inventory.Application.Features.Documents;
 
 /// <summary>An out-move that asks for more than the balance holds at its turn (stock unit).</summary>
-internal sealed record StockShortage(Guid ItemId, Guid WarehouseId, decimal Available, decimal Requested);
+internal sealed record StockShortage(Guid ItemId, Guid WarehouseId, decimal Available, decimal Requested, Guid LineId);
 
 /// <summary>What a plan would do to the balances, or what a finished document did (association_docs#237). One place, so the
 /// document's preview and the reason its row shows on a list never differ.</summary>
@@ -39,7 +40,7 @@ internal static class DocumentEffect
             Result<(MovingAverage.State After, decimal ValueDifference)> o = MovingAverage.Out(before, -move.Qty, move.Rate);
             if (o.IsFailure)
             {
-                shortages.Add(new StockShortage(move.ItemId, move.WarehouseId, before.Qty, -move.Qty));
+                shortages.Add(new StockShortage(move.ItemId, move.WarehouseId, before.Qty, -move.Qty, move.LineId));
                 continue;
             }
 
@@ -65,6 +66,46 @@ internal static class DocumentEffect
         Dictionary<Guid, string> warehouses = await db.Warehouses.AsNoTracking().Where(w => warehouseIds.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.NameAr, ct);
         return [.. shortages.Select(s => StockErrors.Insufficient(
             items.GetValueOrDefault(s.ItemId, "?"), warehouses.GetValueOrDefault(s.WarehouseId, "?"), s.Available, s.Requested))];
+    }
+
+    /// <summary>association_docs#249: the effect carries the value of the whole balance, so even who may edit the draft is sent the
+    /// quantities only, unless they may see the prices of the stock. Every preview leaves through here.</summary>
+    public static DocumentPreview For(ICurrentUser user, DocumentPreview preview) => StockPrices.Shown(user)
+        ? preview
+        : preview with
+        {
+            Rows = [.. preview.Rows.Select(r => r with { RateBefore = null, RateAfter = null, ValueBefore = null, ValueChange = null, ValueAfter = null })],
+            AdjustmentValue = null,
+        };
+
+    /// <summary>What a document that is not finished will do, saved or only typed: the balances after its next step, why it cannot take that
+    /// step, and which line stands in the way (association_docs#238). The balances are what the lines that can be done do.</summary>
+    public static async Task<DocumentPreview> PreviewAsync(InventoryDbContext db, StockDocument doc, IReadOnlyList<StockDocumentItem> lines, CancellationToken ct)
+    {
+        PlanStage stage = StageOf(doc, await TwoStepTargetsAsync(db, [doc], ct));
+        LinePlans plans = await DocumentPosting.PlanLinesAsync(db, new PlanRequest(doc, lines, stage), ct);
+        var lineNo = lines.ToDictionary(l => l.Id, l => l.LineNo);
+        List<DocumentLineProblem> beside = [.. plans.Refused.Select(r => new DocumentLineProblem(lineNo[r.LineId], r.Why.Code, null, r.Why))];
+
+        Dictionary<(Guid ItemId, Guid WarehouseId), MovingAverage.State> start =
+            await StockPoster.ReadAsync(db, plans.Possible.Moves.Select(m => (m.ItemId, m.WarehouseId)), ct);
+        (Dictionary<(Guid ItemId, Guid WarehouseId), MovingAverage.State> after, IReadOnlyList<StockShortage> shortages) = Simulate(plans.Possible, start);
+        IReadOnlyList<Error> named = await NameAsync(db, shortages, ct);
+        beside.AddRange(shortages.Zip(named, (s, why) => new DocumentLineProblem(lineNo[s.LineId], why.Code, s.Available, why)));
+
+        IReadOnlyList<Error> problems = plans.Whole.IsFailure ? [plans.Whole.Error, .. named] : named;
+        List<DocumentPreviewRow> rows = [.. after.Select(b =>
+        {
+            MovingAverage.State a = start[b.Key];
+            MovingAverage.State z = b.Value;
+            return new DocumentPreviewRow(b.Key.ItemId, b.Key.WarehouseId, a.Qty, z.Qty - a.Qty, z.Qty, a.Rate, z.Rate, a.Value, z.Value - a.Value, z.Value);
+        })];
+        return new DocumentPreview(
+            problems.Count == 0, rows, [.. problems.Select(e => e.Code)],
+            doc.DocType == DocType.StockAdjustment && plans.Whole.IsSuccess ? plans.Whole.Value!.AdjustmentValue : null, problems)
+        {
+            LineProblems = [.. beside.OrderBy(p => p.LineNo)],
+        };
     }
 
     /// <summary>Why each of these drafts cannot be finished now - the first problem its preview would list; a draft that can is
