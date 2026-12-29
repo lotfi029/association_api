@@ -4,12 +4,13 @@ namespace Inventory.Contracts.Reports;
 
 // INV3 P5: the stock reports (plan §P5). Quantities are in each item's stock unit, values in money. Every report is
 // warehouse-scoped; ?format=csv needs Inventory.Reports.Export (checked at the endpoint, before the query).
+// association_docs#249: without Inventory.Reports.View every rate and value is null, in the export too; the quantities stay.
 // Sort (the web's column key, "-" before it for descending) orders every row and the export; none = the report's own order.
 
 public sealed record StockLedgerRow(
     Guid Id, DateOnly PostingDate, string VoucherType, string VoucherTypeAr, Guid VoucherId, string VoucherNo, Guid ItemId, string ItemCode,
-    string ItemNameAr, Guid WarehouseId, string WarehouseNameAr, decimal Qty, decimal IncomingRate, decimal ValuationRate, decimal ValueDifference,
-    decimal QtyAfter, decimal ValueAfter, bool IsReversal);
+    string ItemNameAr, Guid WarehouseId, string WarehouseNameAr, decimal Qty, decimal? IncomingRate, decimal? ValuationRate, decimal? ValueDifference,
+    decimal QtyAfter, decimal? ValueAfter, bool IsReversal);
 
 /// <summary><see cref="OpeningQty"/>/<see cref="OpeningValue"/>: the filtered keys' balance before <c>from</c> (null without
 /// <c>from</c>). <see cref="TotalCount"/> counts every row; <see cref="Rows"/> is the page (every row on export).</summary>
@@ -26,10 +27,10 @@ public sealed record GetStockLedgerQuery(
 /// sums items of different units (a warehouse or group total with no item filter; its quantity then mixes units, its value
 /// doesn't). A template row and any row of named items (<c>itemIds</c>) is one per unit, never a sum across units.</summary>
 public sealed record StockBalanceRow(
-    Guid Id, string? Code, string NameAr, decimal Qty, decimal Value, decimal? Rate, decimal? MinQty, bool BelowMinimum,
+    Guid Id, string? Code, string NameAr, decimal Qty, decimal? Value, decimal? Rate, decimal? MinQty, bool BelowMinimum,
     Guid? StockUomId = null, string? StockUomNameAr = null);
 
-public sealed record StockBalanceReport(DateOnly AsOf, string GroupBy, decimal TotalValue, int TotalCount, IReadOnlyList<StockBalanceRow> Rows);
+public sealed record StockBalanceReport(DateOnly AsOf, string GroupBy, decimal? TotalValue, int TotalCount, IReadOnlyList<StockBalanceRow> Rows);
 
 /// <summary><see cref="GroupBy"/>: item (default) | template | group | warehouse. <see cref="AsOf"/> before today sums the
 /// ledger; today (or none) reads the balances. INV3-W AF-10: <see cref="ItemIds"/> (≤ 200) narrows to those items; a
@@ -67,7 +68,7 @@ public sealed record GetReceiptsBySupplierQuery(
 /// <summary>The inventory dashboard (plan §P5): stock value in the main warehouses and in kitchen stores, item × warehouse
 /// keys below their minimum, drafts per document type, transfers in transit, donations received this month (count, value).</summary>
 public sealed record InventoryDashboard(
-    decimal StockValue, decimal KitchenStoreValue, int BelowMinimum, IReadOnlyDictionary<string, int> DraftsByType, int InTransit,
-    int DonationsThisMonth, decimal DonationsThisMonthValue);
+    decimal? StockValue, decimal? KitchenStoreValue, int BelowMinimum, IReadOnlyDictionary<string, int> DraftsByType, int InTransit,
+    int DonationsThisMonth, decimal? DonationsThisMonthValue);
 
 public sealed record GetInventoryDashboardQuery(Guid? WarehouseId) : IQuery<InventoryDashboard>;

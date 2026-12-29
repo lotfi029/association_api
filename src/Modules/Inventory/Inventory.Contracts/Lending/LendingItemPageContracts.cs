@@ -3,10 +3,10 @@ using BuildingBlocks.Messaging;
 namespace Inventory.Contracts.Lending;
 
 /// <summary>INV3 (plan §2b): the lending item page header. <see cref="TotalValue"/> = Σ the item's stock value in the caller's
-/// warehouses (moving average × units in stock).</summary>
+/// warehouses (moving average × units in stock); null for a caller without <c>Inventory.Reports.View</c> (association_docs#249).</summary>
 public sealed record LendingItemHeader(
     Guid ItemId, string Code, string NameAr, Guid ItemGroupId, string? ItemGroupNameAr, IReadOnlyList<string> VariantValuesAr,
-    int? DefaultLoanDays, decimal TotalValue);
+    int? DefaultLoanDays, decimal? TotalValue);
 
 /// <summary>Unit counts (Voided excluded). <see cref="Lost"/> = units reported lost on a loan and not yet retired (no
 /// warehouse, PendingRetirement). Overdue / due soon / open-ended count open loan lines, as the lending dashboard does.</summary>

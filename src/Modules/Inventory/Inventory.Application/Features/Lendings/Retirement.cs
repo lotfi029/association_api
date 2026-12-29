@@ -409,7 +409,8 @@ internal sealed class GetRetirementRequestsHandler(InventoryDbContext db, IWareh
             "disposal" => requests.OrderBySort(ReportSorting.WordOrder<RetirementRequest, DisposalMethod>(r => r.DisposalMethod, LendingLabels.Ar), down),
             // counted and summed as RetirementReads does
             "lines" => requests.OrderBySort(r => db.RetirementRequestItems.Count(i => i.RequestId == r.Id), down),
-            "value" => requests.OrderBySort(r => db.RetirementRequestItems.Where(i => i.RequestId == r.Id).Sum(i => (decimal?)(i.UnitValueSnapshot * (i.Quantity ?? 1))), down),
+            // association_docs#249: never for a caller the value is not sent to - the order would tell it
+            "value" when Documents.StockPrices.Shown(currentUser) => requests.OrderBySort(r => db.RetirementRequestItems.Where(i => i.RequestId == r.Id).Sum(i => (decimal?)(i.UnitValueSnapshot * (i.Quantity ?? 1))), down),
             "requested" => requests.OrderBySort(r => r.RequestedAtUtc, down),
             "status" => requests.OrderBySort(ReportSorting.WordOrder<RetirementRequest, RetirementStatus>(r => r.Status, LendingLabels.Ar), down),
             _ => null,
@@ -454,12 +455,13 @@ internal sealed class GetRetirementRequestHandler(InventoryDbContext db, IWareho
             }).ToListAsync(ct);
         List<Guid> productIds = [.. lines.Select(l => l.ProductId ?? l.Unit!.ProductId).Distinct()];
         Dictionary<Guid, string> names = await db.Items.Where(p => productIds.Contains(p.Id)).ToDictionaryAsync(p => p.Id, p => p.NameAr, ct);
+        bool prices = Documents.StockPrices.Shown(currentUser);
         List<RetirementLineDetail> details = [.. lines.Select(l =>
         {
             Guid productId = l.ProductId ?? l.Unit!.ProductId;
             return new RetirementLineDetail(
                 l.Id, l.UnitId, l.Unit?.UnitNumber, productId, names.GetValueOrDefault(productId, "—"),
-                l.Quantity ?? 1, l.PreviousUnitStatus?.ToString(), l.UnitValueSnapshot, l.UnitId is { } u && lost.Contains((q.Id, u)));
+                l.Quantity ?? 1, l.PreviousUnitStatus?.ToString(), prices ? l.UnitValueSnapshot : null, l.UnitId is { } u && lost.Contains((q.Id, u)));
         })];
         return Result.Success(new RetirementDetail(summary, extra.Details, extra.DecisionNote, details));
     }
@@ -472,6 +474,7 @@ internal static class RetirementReads
     {
         Guid me = Guid.TryParse(user.UserId, out Guid id) ? id : Guid.Empty;
         bool approver = user.HasPermission(InventoryPermissions.Retirement.Request); // APPROVALS-REMOVED: the requester finishes it
+        bool prices = Documents.StockPrices.Shown(user);
         var rows = await requests.Select(r => new
         {
             r.Id,
@@ -492,7 +495,7 @@ internal static class RetirementReads
         return [.. rows.Select(r => new RetirementSummary(
             r.Id, r.Number, r.WarehouseId, r.Reason.ToString(), LendingLabels.Ar(r.Reason), r.DisposalMethod?.ToString(),
             r.DisposalMethod is { } dm ? LendingLabels.Ar(dm) : null, r.Status.ToString(), LendingLabels.Ar(r.Status), r.RequestedByEmployeeId,
-            r.RequestedAtUtc, r.DecidedByEmployeeId, r.DecidedAtUtc, r.Lines, r.Value, r.SourceReturnId,
+            r.RequestedAtUtc, r.DecidedByEmployeeId, r.DecidedAtUtc, r.Lines, prices ? r.Value : null, r.SourceReturnId,
             approver && r.Status == RetirementStatus.Pending, lost.Any(x => x.RequestId == r.Id),
             r.RequestedByEmployeeId == me))];
     }
