@@ -30,6 +30,17 @@ namespace Inventory.Application.Features.Purchasing;
 
 internal static class PurchaseOrderReads
 {
+    /// <summary>The orders the caller may see: those of their warehouses. KL-A3 / PO-6S: the kitchen also sees what it raised and
+    /// its warehouses' orders.</summary>
+    public static IQueryable<PurchaseOrder> Seen(
+        InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, IReadOnlyList<Guid> kitchenIds)
+    {
+        IQueryable<PurchaseOrder> scoped = db.PurchaseOrders.ApplyWarehouseScope(warehouseContext);
+        return KitchenPurchaseOrderAccess.KitchenSees(currentUser)
+            ? scoped.Union(db.PurchaseOrders.Where(p => p.Source != PurchaseOrderSource.Manual || kitchenIds.Contains(p.WarehouseId)))
+            : scoped;
+    }
+
     public static async Task<Dictionary<Guid, string>> SupplierNamesAsync(ISupplierDirectory suppliers, IEnumerable<Guid?> ids, CancellationToken ct)
     {
         Guid[] distinct = [.. ids.Where(i => i is not null).Select(i => i!.Value).Distinct()];
@@ -71,11 +82,8 @@ internal sealed class GetPurchaseOrdersHandler(
 {
     public async Task<Result<IReadOnlyList<PurchaseOrderSummary>>> HandleAsync(GetPurchaseOrdersQuery query, CancellationToken ct = default)
     {
-        IQueryable<PurchaseOrder> scoped = db.PurchaseOrders.ApplyWarehouseScope(warehouseContext);
         IReadOnlyList<Guid> kitchenIds = await kitchenWarehouses.GetIdsAsync(ct); // every caller: the rows' ToKitchen needs it
-        IQueryable<PurchaseOrder> orders = KitchenPurchaseOrderAccess.KitchenSees(currentUser) // KL-A3 / PO-6S: the kitchen also sees what it raised and its warehouses' orders
-            ? scoped.Union(db.PurchaseOrders.Where(p => p.Source != PurchaseOrderSource.Manual || kitchenIds.Contains(p.WarehouseId)))
-            : scoped;
+        IQueryable<PurchaseOrder> orders = PurchaseOrderReads.Seen(db, warehouseContext, currentUser, kitchenIds);
         orders = orders.WhereCreatedByMe(query.CreatedByMe, currentUser, p => p.CreatedByEmployeeId); // after the union, so it narrows both sides
         if (query.Kitchen is { } kitchen)
         {

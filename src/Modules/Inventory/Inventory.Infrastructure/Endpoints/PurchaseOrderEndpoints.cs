@@ -33,6 +33,14 @@ internal sealed class PurchaseOrderEndpoints : IEndpoint
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequireAnyPermission(InventoryPermissions.PurchaseOrders.View, KitchenPermissions.Purchases.Receive, KitchenPermissions.MaterialRequests.Submit, KitchenPermissions.Purchases.Manage);
 
+        // association_docs#246: asked for by the suppliers page, whose column is only for who may read the inventory's orders.
+        orders.MapGet("/awaiting-by-supplier", async (
+            IQueryHandler<GetOrdersAwaitingBySupplierQuery, IReadOnlyList<SupplierOrdersAwaiting>> handler, CancellationToken ct, Guid[]? supplierIds = null) =>
+        {
+            Result<IReadOnlyList<SupplierOrdersAwaiting>> result = await handler.HandleAsync(new GetOrdersAwaitingBySupplierQuery(supplierIds), ct);
+            return result.Match(Results.Ok, r => r.ToProblem());
+        }).RequirePermission(InventoryPermissions.PurchaseOrders.View);
+
         orders.MapGet("/{id:guid}", async (
             Guid id, IQueryHandler<GetPurchaseOrderQuery, PurchaseOrderDetail> handler, CancellationToken ct) =>
         {
