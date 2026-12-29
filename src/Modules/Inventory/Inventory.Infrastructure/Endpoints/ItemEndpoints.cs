@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Web;
 using BuildingBlocks.Web.Authorization;
@@ -5,6 +6,7 @@ using BuildingBlocks.Web.Results;
 using Inventory.Contracts;
 using Inventory.Contracts.Items;
 using Inventory.Contracts.Ordering;
+using Inventory.Domain.Errors;
 using Kitchen.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -22,12 +24,19 @@ internal sealed class ItemEndpoints : IEndpoint
         RouteGroupBuilder items = app.MapGroup("/api/inventory/items").WithTags("Inventory.Items");
 
         items.MapGet("/", async (
-            IQueryHandler<GetItemsQuery, IReadOnlyList<ItemSummary>> handler, HttpContext http, CancellationToken ct,
+            IQueryHandler<GetItemsQuery, IReadOnlyList<ItemSummary>> handler, ICurrentUser user, HttpContext http, CancellationToken ct,
             string? search = null, Guid? groupId = null, string? kind = null, Guid? templateId = null, bool? lendable = null,
-            bool includeInactive = false, bool includeSubgroups = true, int? page = null, int? pageSize = null, Guid[]? ids = null) =>
+            bool includeInactive = false, bool includeSubgroups = true, int? page = null, int? pageSize = null, Guid[]? ids = null,
+            bool belowMinimum = false, bool? active = null) =>
         {
+            // association_docs#235: which items run low is a fact of the stock - the low-stock report's gate (AF-7).
+            if (belowMinimum && !user.HasPermission(InventoryPermissions.Stock.View) && !user.HasPermission(InventoryPermissions.Reports.View))
+            {
+                return Result.Failure(ItemErrors.BelowMinimumNotPermitted).ToProblem();
+            }
+
             Result<IReadOnlyList<ItemSummary>> result = await handler.HandleAsync(
-                new GetItemsQuery(search, groupId, kind, templateId, lendable, includeInactive, includeSubgroups, page, pageSize, ids), ct);
+                new GetItemsQuery(search, groupId, kind, templateId, lendable, includeInactive, includeSubgroups, page, pageSize, ids, belowMinimum, active), ct);
             return result.Match(list => ListResults.Ok(list, http), r => r.ToProblem());
         }).RequirePermission(InventoryPermissions.Products.View);
 

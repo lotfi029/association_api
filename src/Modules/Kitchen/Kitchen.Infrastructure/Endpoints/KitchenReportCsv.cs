@@ -18,7 +18,7 @@ internal static class KitchenReportCsv
     public static readonly Dictionary<string, string> TransferStatus = new()
     {
         ["Draft"] = "مسودة",
-        ["Submitted"] = "مُستلم",
+        ["Submitted"] = "منفَّذ",
         ["InTransit"] = "في الطريق",
         ["Cancelled"] = "ملغى",
     };

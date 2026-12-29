@@ -51,7 +51,8 @@ internal static class UnitFilters
         units = units.Where(u => u.Status != LendableUnitStatus.Voided);
         if (productId is { } p && except != "product")
         {
-            units = units.Where(u => u.ProductId == p);
+            // An item with variants takes in the units of its variants (association_docs#235).
+            units = units.Where(u => u.ProductId == p || db.Items.Any(i => i.Id == u.ProductId && i.VariantOfId == p));
         }
 
         if (except != "status" && status is not null && EnumInput.TryParseDefined(status, out LendableUnitStatus st))

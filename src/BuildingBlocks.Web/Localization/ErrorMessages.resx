@@ -2222,7 +2222,7 @@
     <value>لا يمكن تعديل المستند إلا وهو مسودة.</value>
   </data>
   <data name="Doc.NotSubmitted" xml:space="preserve">
-    <value>هذا الإجراء لمستند معتمد فقط.</value>
+    <value>هذا الإجراء لمستند منفَّذ فقط.</value>
   </data>
   <data name="Doc.NotCancelled" xml:space="preserve">
     <value>لا يُعدَّل إلا مستند ملغى.</value>
@@ -2237,7 +2237,7 @@
     <value>الصنف مكرر في بندين.</value>
   </data>
   <data name="Doc.HasReturns" xml:space="preserve">
-    <value>يوجد مرتجع معتمد على هذا المستند؛ ألغِه أولًا.</value>
+    <value>يوجد مرتجع منفَّذ على هذا المستند؛ ألغِه أولًا.</value>
   </data>
   <data name="Doc.AlreadyAmended" xml:space="preserve">
     <value>عُدِّل هذا المستند من قبل.</value>
@@ -2309,7 +2309,7 @@
     <value>الصرف للمطبخ غير متاح بعد.</value>
   </data>
   <data name="Issue.ProofRequired" xml:space="preserve">
-    <value>أرفق إثبات الاستلام قبل الاعتماد.</value>
+    <value>أرفق إثبات الاستلام قبل الصرف.</value>
   </data>
   <data name="Issue.ItemIsLendable" xml:space="preserve">
     <value>صنف الإعارة يُعار ولا يُصرف.</value>
@@ -2330,7 +2330,7 @@
     <value>أجهزة الإعارة تُنقل فقط بين مخازن لا تشترط الاستلام.</value>
   </data>
   <data name="Transfer.NotTwoStep" xml:space="preserve">
-    <value>مخزن الوجهة لا يشترط الاستلام؛ اعتمد التحويل مباشرة.</value>
+    <value>مخزن الوجهة لا يشترط الاستلام؛ نفِّذ التحويل مباشرة.</value>
   </data>
   <data name="Transfer.TwoStep" xml:space="preserve">
     <value>مخزن الوجهة يشترط الاستلام؛ أرسل التحويل.</value>
@@ -2636,7 +2636,7 @@
     <value>هذا الحذف يمس سجلات مطبخ لا تديره - يحتاج مستخدمًا يدير كل المطابخ المعنية.</value>
   </data>
   <data name="Doc.ReturnOriginalNotSubmitted" xml:space="preserve">
-    <value>المستند الأصلي لم يعد مُعتمدًا؛ لا يمكن اعتماد المرتجع.</value>
+    <value>المستند الأصلي لم يعد منفَّذًا؛ لا يمكن تنفيذ المرتجع.</value>
   </data>
   <data name="Doc.ReturnWarehouseMismatch" xml:space="preserve">
     <value>المرتجع يبقى على مخزن المستند الأصلي.</value>
@@ -2891,7 +2891,7 @@
     <value>السطر غير المستلَم يحتاج ملاحظة.</value>
   </data>
   <data name="Program.NotPaidYet" xml:space="preserve">
-    <value>صرف هذا السطر لم يُرحّل، أو إذن صرفه المخزني لم يُرسل بعد.</value>
+    <value>صرف هذا السطر لم يُرحّل، أو إذن صرفه المخزني لم يُنفَّذ بعد.</value>
   </data>
   <data name="Program.ProofNotFound" xml:space="preserve">
     <value>لا يوجد ملف إثبات لهذا السطر.</value>
@@ -3116,7 +3116,7 @@
     <value>اذكر لماذا لم يستلم المستفيد.</value>
   </data>
   <data name="Spn.IssueNotSubmitted" xml:space="preserve">
-    <value>إذن الصرف المخزني لهذا البند لم يُرسَل بعد.</value>
+    <value>إذن الصرف المخزني لهذا البند لم يُنفَّذ بعد.</value>
   </data>
   <data name="Spn.RangeInvalid" xml:space="preserve">
     <value>الفترة غير صحيحة (سنتان على الأكثر).</value>
@@ -3494,5 +3494,8 @@
   </data>
   <data name="Permission.CannotLiftDenialYouLack" xml:space="preserve">
     <value>لا يمكنك إلغاء منع صلاحية لا تملكها، ولا تقديم موعد انتهائه؛ اطلب ذلك من مسؤول النظام.</value>
+  </data>
+  <data name="Item.BelowMinimumNotPermitted" xml:space="preserve">
+    <value>لا تملك صلاحية عرض الأصناف تحت حد الطلب.</value>
   </data>
 </root>

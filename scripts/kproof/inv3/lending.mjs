@@ -61,10 +61,10 @@ export default async function lending(admin) {
     familyId, beneficiaryId: null, warehouseId: main, purpose: 'KPROOF', periodType, lentOn: null,
     expectedReturnDate: expected, receiverName: 'KPROOF', receiverNationalId: null, receiverPhone: null, isHistorical: false, notes: null, unitIds,
   });
-  const pledge = async (lendingId) => {
+  const pledge = async (lendingId, token = admin) => {
     const form = new FormData();
     form.append('file', new Blob([PNG]), 'تعهد.png');
-    const res = await fetch(`${API_URL}/api/inventory/lendings/${lendingId}/attachments?kind=Pledge`, { method: 'POST', headers: { Authorization: `Bearer ${admin}` }, body: form });
+    const res = await fetch(`${API_URL}/api/inventory/lendings/${lendingId}/attachments?kind=Pledge`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
     ok(res.status === 200, `pledge upload ${res.status}`);
   };
   const items = async (lendingId) => (await api('GET', `/api/inventory/lendings/${lendingId}`, admin)).items;
@@ -377,6 +377,82 @@ export default async function lending(admin) {
     const body = await res.text();
     eq(res.status, 400, 'refused');
     ok(body.includes('عدد الأجهزة من 1 إلى 500.') && !body.includes('وحدات'), body.slice(0, 300));
+  });
+
+  // ---- association_docs#244: the three steps of a loan, as the storekeeper who does them (no API change: what the windows rely on) ----
+  let keeper, walker, shop, lent3;
+  const PLEDGE_SETTING = '/api/inventory/settings/Lending.PledgeRequired';
+  const onShelf = () => sql1(`select coalesce((select "ActualQty"::numeric(18,0)::text from inv."StockBalances" where "ItemId"='${walker}' and "WarehouseId"='${shop}'), '0')`);
+  const loan = (id) => api('GET', `/api/inventory/lendings/${id}`, keeper);
+  const takeBack = (id, lines) => ({
+    returnedOn: today(), returnedByName: 'KPROOF', warehouseId: shop, notes: null, lines: lines.map(([lendingItemId, conditionIn, outcome]) => ({ lendingItemId, conditionIn, outcome, note: null })),
+  });
+
+  await s.proof('LS.1', 'the setting asks for the pledge: handing over is refused without it and moves nothing; with it the devices leave', async () => {
+    keeper = await userToken(admin, await roleOnlyUser(admin, 'Storekeeper', 'lend-storekeeper'));
+    shop = await wh('KP4-S', 'KPROOF مخزن خطوات الإعارة');
+    walker = await plainItem(admin, `KPROOF مشاية ${t}`, g, piece, `KP4-WALK-${t}`);
+    await api('PUT', `/api/inventory/items/${walker}/lendable`, admin, { isLendable: true, defaultLoanDays: 45 });
+    const { ids } = await api('POST', '/api/inventory/lendable-units/register', admin, {
+      productId: walker, warehouseId: shop, count: 3, condition: 'Good', serialNumbers: null, notes: null, acquiredOn: null, unitValue: 200,
+    });
+    const before = (await api('GET', '/api/inventory/settings', admin)).find((x) => x.key === 'Lending.PledgeRequired').value;
+    await api('PUT', PLEDGE_SETTING, admin, { value: 'true' });
+    try {
+      const asks = await api('GET', `/api/inventory/lendings/period-default?productIds=${walker}`, keeper);
+      eq(`${asks.days} ${asks.pledgeRequired}`, '45 true', 'the window is told the period of the item and that the pledge is needed');
+      lent3 = (await api('POST', '/api/inventory/lendings', keeper, {
+        familyId: f2, beneficiaryId: null, warehouseId: shop, purpose: 'KPROOF', periodType: 'Fixed', lentOn: today(), expectedReturnDate: plus(45), receiverName: 'KPROOF',
+        receiverNationalId: null, receiverPhone: null, isHistorical: false, notes: null, unitIds: ids,
+      })).id;
+      await expectError('PUT', `/api/inventory/lendings/${lent3}/handover`, keeper, { lentOn: today() }, 400, 'Lending.PledgeRequired');
+      eq(`${(await loan(lent3)).lending.status} ${onShelf()}`, 'Draft 3', 'still a draft, all on the shelf');
+      await pledge(lent3, keeper);
+      await api('PUT', `/api/inventory/lendings/${lent3}/handover`, keeper, { lentOn: today() });
+      eq(`${(await loan(lent3)).lending.status} ${onShelf()}`, 'Active 0', 'with the family');
+    } finally {
+      await api('PUT', PLEDGE_SETTING, admin, { value: before });
+    }
+  });
+
+  await s.proof('LS.2', 'extend: 30 days after the old date with the reason the window fills; no reason, or a date that is not later, is refused', async () => {
+    const url = `/api/inventory/lendings/${lent3}/period`;
+    await expectError('PUT', url, keeper, { changeType: 'Extend', newDate: plus(75), reason: '' }, 400);
+    await expectError('PUT', url, keeper, { changeType: 'Extend', newDate: plus(45), reason: 'تمديد الإعارة' }, 409, 'Lending.InvalidPeriodChange');
+    await api('PUT', url, keeper, { changeType: 'Extend', newDate: plus(75), reason: 'تمديد الإعارة' });
+    const { lending: l, periodChanges } = await loan(lent3);
+    eq(`${l.expectedReturnDate} ${periodChanges.length} ${periodChanges[0].reason}`, `${plus(75)} 1 تمديد الإعارة`, 'the new date and its history');
+  });
+
+  await s.proof('LS.3', 'some devices back, the rest stay out; «للتكهين» and «مفقود» open one retirement request by themselves', async () => {
+    const [a, b, c] = (await loan(lent3)).items;
+    const url = `/api/inventory/lendings/${lent3}/returns`;
+    const first = await api('POST', url, keeper, takeBack(lent3, [[a.id, 'Fair', 'ToStock']]));
+    eq(`${first.lendingStatus} ${first.retirementRequestId ?? null}`, 'PartiallyReturned null', 'one back, no request');
+    const part = await loan(lent3);
+    eq(`${part.lending.openUnitCount} ${part.items.find((i) => i.id === a.id).conditionIn} ${onShelf()}`, '2 Fair 1', 'two stay out, one on the shelf in its new condition');
+    await expectError('POST', url, keeper, takeBack(lent3, [[a.id, 'Good', 'ToStock']]), 409, 'LendingReturn.LineNotOpen');
+    const last = await api('POST', url, keeper, takeBack(lent3, [[b.id, 'Damaged', 'ToRetirement'], [c.id, 'Good', 'Lost']]));
+    ok(last.retirementRequestId && last.retirementNumber, 'the answer names the request');
+    const rq = await api('GET', `/api/inventory/retirement-requests/${last.retirementRequestId}`, keeper);
+    log(`  ${last.number} -> ${last.retirementNumber} ${rq.request.status}, ${rq.lines.length} lines`);
+    eq(`${last.lendingStatus} ${rq.request.status} ${rq.lines.length} ${rq.request.sourceReturnId === last.id}`, 'Returned Pending 2 true', 'the loan is over, one request holds both');
+    // The lost one is in no warehouse; the one to retire stands on the shelf until it is decided.
+    eq(onShelf(), '2', 'the shelf');
+    eq((await api('GET', '/api/inventory/lending/reconcile', admin)).filter((r) => r.itemId === walker).length, 0, 'the balance is its devices');
+  });
+
+  await s.proof('LS.4', '«قرض قائم» by the storekeeper moves no stock, and takes its signed pledge after it is written', async () => {
+    const rows = () => sql1(`select count(*) from inv."StockLedgerEntries" where "ItemId"='${walker}'`);
+    const before = `${rows()} ${onShelf()}`;
+    const made = await api('POST', '/api/inventory/lendings/opening', keeper, {
+      familyId: f3, beneficiaryId: null, warehouseId: shop, productId: walker, supplierId: null, count: 2, serialNumbers: [`WALK-${t}-1`, `WALK-${t}-2`], condition: 'Good', unitValue: null,
+      purpose: 'KPROOF', periodType: 'Open', lentOn: plus(-90), expectedReturnDate: null, receiverName: 'KPROOF', receiverNationalId: '29001011234567', receiverPhone: null, notes: 'KPROOF',
+    });
+    eq(`${rows()} ${onShelf()}`, before, 'no movement and no balance changed');
+    await pledge(made.id, keeper);
+    const d = await loan(made.id);
+    eq(`${d.lending.status} ${d.lending.isOpening} ${d.items.length} ${!!d.pledgeAttachmentId}`, 'Active true 2 true', 'with the family, with its paper');
   });
 
   return s.results;

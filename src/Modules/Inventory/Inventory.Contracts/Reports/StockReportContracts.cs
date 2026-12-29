@@ -39,9 +39,16 @@ public sealed record GetStockBalanceQuery(
     IReadOnlyList<Guid>? ItemIds = null, string? Sort = null)
     : IQuery<StockBalanceReport>;
 
-public sealed record LowStockRow(Guid ItemId, string ItemCode, string ItemNameAr, Guid WarehouseId, string WarehouseNameAr, decimal Qty, decimal MinQty, decimal Shortfall);
+/// <summary>association_docs#235: <see cref="TemplateId"/> appended - the item whose variant the row is about, null for the
+/// others.</summary>
+public sealed record LowStockRow(
+    Guid ItemId, string ItemCode, string ItemNameAr, Guid WarehouseId, string WarehouseNameAr, decimal Qty, decimal MinQty, decimal Shortfall,
+    Guid? TemplateId = null);
 
-public sealed record GetLowStockQuery(Guid? WarehouseId, int? Page, int? PageSize, bool Export = false, string? Sort = null) : IQuery<IReadOnlyList<LowStockRow>>;
+/// <summary>association_docs#235: <see cref="ItemIds"/> (≤ 200) narrows to those items; a template's id takes in its variants.</summary>
+public sealed record GetLowStockQuery(
+    Guid? WarehouseId, int? Page, int? PageSize, bool Export = false, string? Sort = null, IReadOnlyList<Guid>? ItemIds = null)
+    : IQuery<IReadOnlyList<LowStockRow>>;
 
 /// <summary>Issues to a family net of their returns, in the posting-date range: documents, quantity and value issued minus
 /// returned.</summary>

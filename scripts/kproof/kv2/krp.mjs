@@ -1,5 +1,5 @@
 // KRP (kitchen reports «تقارير المطبخ», 2026-12-11): GET /api/kitchen/reports/overview, the draft-PO decision
-// («بانتظار الإرسال»), partial periods, late lines, and money hidden from a Cook. Ticket 102: the value of wasted meals, the value
+// («بانتظار التأكيد»), partial periods, late lines, and money hidden from a Cook. Ticket 102: the value of wasted meals, the value
 // of the store now and each sponsor's lines are compared with the meal-waste, store-stock and production period reports. The home's
 // servings produced of the day's plan are compared with the servings whose production ended that day.
 // Issue 119 (KRP.11 - KRP.15): the ten paged kitchen reports sort by a column title.
@@ -91,7 +91,7 @@ export default async function krp(admin) {
     ok(o.notes.some((n) => n.kind === 'LateLines' && n.severity === 'Urgent'), 'LateLines note');
   });
 
-  await s.proof('KRP.3', 'fix 2: a kitchen Draft PO is «بانتظار الإرسال» in the decisions and the purchases section', async () => {
+  await s.proof('KRP.3', 'fix 2: a kitchen Draft PO is «بانتظار التأكيد» in the decisions and the purchases section', async () => {
     const dec = await get(admin, '/api/kitchen/decisions');
     eq(dec.status, 200, 'decisions');
     const row = dec.body.items.find((x) => x.key?.startsWith(`PoAwaitingSend:${poId}`));
@@ -100,7 +100,7 @@ export default async function krp(admin) {
     const o = (await get(admin, `/api/kitchen/reports/overview?${q}`)).body;
     const po = o.purchases.orders.find((x) => x.id === poId);
     ok(po, 'the draft PO is listed');
-    eq(po.statusAr, 'بانتظار الإرسال', 'status word');
+    eq(po.statusAr, 'بانتظار التأكيد', 'status word');
     ok(o.purchases.drafts >= 1, 'drafts counted');
   });
 
@@ -252,7 +252,7 @@ const WORDS = {
     Draft: 'مسودة', AwaitingMaterials: 'بانتظار المواد', AwaitingPurchase: 'بانتظار الشراء', MaterialsRejected: 'رُفضت المواد', Ready: 'جاهز للإنتاج', InProduction: 'قيد الإنتاج',
     PartiallyProduced: 'أُنتج جزئيًا', ToClose: 'بانتظار الإغلاق', Produced: 'مكتمل الإنتاج', ClosedShort: 'أُغلق ناقصًا', Cancelled: 'ملغى',
   },
-  transfer: { Draft: 'مسودة', Submitted: 'مُستلم', InTransit: 'في الطريق', Cancelled: 'ملغى' },
+  transfer: { Draft: 'مسودة', Submitted: 'منفَّذ', InTransit: 'في الطريق', Cancelled: 'ملغى' },
   document: { Draft: 'مسودة', Confirmed: 'مؤكد', Cancelled: 'ملغى' },
   waste: { Expired: 'منتهي الصلاحية', Spoiled: 'فاسد', Leftover: 'فائض غير مستهلك', Other: 'غير ذلك' },
   writeOff: { Expired: 'منتهي الصلاحية', Spoiled: 'فاسد', Damaged: 'تالف', Other: 'غير ذلك' },
