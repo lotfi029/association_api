@@ -94,6 +94,7 @@ are public.
 - **Default roles (RR).** `RoleCatalog.cs` is the one table of the 15 default roles. To change one, edit it there and add a
   one-time `Seed.*` step for existing databases. Each module gates its own lists and settings with
   `<Module>.Settings.Manage`; `Settings.*` is the letterhead and the password policy only.
+  - A one-time `Seed.*` step that changes a role's permissions renews the role's version (`AppRole.RenewVersion()`), or a roles page opened before the deploy saves over it with no `Role.Stale`.
 - **Arabic first.**
   - `Error.Code` is a resx key. Every fixed-text code goes in both `ErrorMessages.resx` (ar) and `.en.resx`; check
     with `node scripts/kproof/check-resx.mjs`.

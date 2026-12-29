@@ -85,6 +85,6 @@ internal static class RoleClaimSeeder
         }
 
         db.RoleClaims.AddRange(toAdd);
-        role.ConcurrencyStamp = Guid.NewGuid().ToString(); // a page opened before this start is now on an older state (association_docs#265)
+        role.RenewVersion(); // a page opened before this start is now on an older state (association_docs#265)
     }
 }

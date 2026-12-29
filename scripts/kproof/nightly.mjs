@@ -44,14 +44,17 @@ export const WEB = {
     'kd-review': DEV_DB,
     'pnk-review': DEV_DB,
     klib: 'a library of the other proofs, not a proof',
-    'koc-check': 'not known to be a proof that still holds: run it by hand on a stack, then move it to `run` or write the reason here',
-    'scope-kitchen-accountant': 'not known to be a proof that still holds: run it by hand on a stack, then move it to `run` or write the reason here',
+    'koc-check': 'opens `/kitchen/requests/<id>`, a page that was removed with production requests, and needs a request id',
+    'scope-kitchen-accountant': 'a setup step of the cloud container (it scopes the kitchen accountant through the API), not a proof',
   },
 };
 
 const BROWSER = 'browser';
 const nameOf = (proof) => proof.split(' ')[0];
 const lastMatch = (text, pattern) => [...text.matchAll(pattern)].at(-1);
+
+/** The result of a proof that never started: it has failed, and there is no log to open. */
+const didNotRun = (kind, name, why) => ({ kind, name, ok: false, why: `did not run: ${why}`, steps: 0, seconds: 0, skipped: [], log: null });
 
 /** What a proof's own output says it did: an exit code of 0 is no pass for a proof that ran 0 steps, or does not say how many. */
 function verdict(kind, name, code, output) {
@@ -101,7 +104,7 @@ async function run(group, file, web) {
   if (kind === BROWSER) {
     const listed = [...WEB.run.map(nameOf), ...Object.keys(WEB.leftOut)];
     for (const f of readdirSync(join(web, 'e2e', 'cloud')).filter((n) => /^k.*\.mjs$/.test(n) && !listed.includes(n.slice(0, -4)))) {
-      add({ kind, name: f.slice(0, -4), ok: false, why: 'did not run: it is in neither list of scripts/kproof/nightly.mjs', steps: 0, seconds: 0, skipped: [], log: null });
+      add(didNotRun(kind, f.slice(0, -4), 'it is in neither list of scripts/kproof/nightly.mjs'));
     }
   }
   for (const proof of proofs) {
@@ -170,7 +173,7 @@ function report(folder, summaryFile, issueFile) {
   for (const [group, names] of [...Object.entries(API.run), [BROWSER, webProofs]]) {
     for (const name of names.filter((n) => !all.some((r) => r.group === group && r.name === n))) {
       const url = groups.find((g) => g.group === group)?.url || RUN_URL;
-      all.push({ kind: group === BROWSER ? BROWSER : 'api', name, group, url, ok: false, why: `did not run: the job ${group} ended before it`, steps: 0, seconds: 0, skipped: [], log: null });
+      all.push({ ...didNotRun(group === BROWSER ? BROWSER : 'api', name, `the job ${group} ended before it`), group, url });
     }
   }
   const failed = all.filter((r) => !r.ok);

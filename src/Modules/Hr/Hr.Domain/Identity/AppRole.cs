@@ -67,4 +67,8 @@ internal sealed class AppRole : IdentityRole<Guid>, IAuditable
 
         return Result.Success();
     }
+
+    /// <summary>For whoever changes the role's permissions: a save made from the state before is then refused
+    /// (association_docs#265).</summary>
+    public void RenewVersion() => ConcurrencyStamp = Guid.NewGuid().ToString();
 }
