@@ -10,12 +10,16 @@
 // association_docs#236, what the windows that change an item stand on:
 //   236.1  the usual loan days change after stock moved, for the variants too
 //   236.2  a reorder level of 0 is no level
+// association_docs#242, what «شراء» subtracts:
+//   242.1  low stock sends what confirmed orders still bring to that warehouse, in the stock unit: never a draft, a cancelled or a closed order
+//   242.2  the drafts that hold the item in one warehouse are found by itemId, warehouseId and status
 // Run: node scripts/kproof/inv3/run.mjs items
 import { api, eq, ok, suite, userToken } from '../proofs/lib.mjs';
 import { attribute, expectError, group, plainItem, roleOnlyUser, supplier, tag, unit } from './inv3lib.mjs';
 
 const ITEMS = '/api/inventory/items';
 const LOW = '/api/inventory/reports/low-stock';
+const POS = '/api/inventory/purchase-orders';
 const VIEW_ONLY = 'KPROOF_ItemsViewOnly';
 const line = (itemId, qty, extra = {}) => ({
   itemId, uomId: null, qty, rate: null, countedQty: null, returnAgainstLineId: null, purchaseOrderLineId: null,
@@ -195,6 +199,72 @@ export default async function items(admin) {
     ok(!(await api('GET', `${ITEMS}?${mine}&belowMinimum=true`, manager)).some((r) => r.id === oil), 'nor on the ready list');
     eq((await api('GET', `${ITEMS}/${oil}/reorder-levels`, manager)).find((l) => l.warehouseId === b).minQty, 0, 'the row stays, with 0');
     await expectError('PUT', `${ITEMS}/${oil}/reorder-levels`, keeper, { warehouseId: b, minQty: 3 }, 403);
+  });
+
+  // association_docs#242: «شراء» asks for «حد الطلب» less the balance less what is on order.
+  await s.proof('242.1', 'low stock sends what is on order for each item and warehouse, in the stock unit, confirmed orders only (InventoryManager, Storekeeper)', async () => {
+    const sack = await unit(admin, 'جوال', 'sack', false);
+    const sugar = await plainItem(admin, `KPROOF سكر ${t}`, g, piece, `KI-SUGAR-${t}`);
+    await api('POST', `${ITEMS}/${sugar}/uoms`, admin, { uomId: sack, factor: 5 }, [200, 201, 204]);
+    await level(sugar, a, 100);
+    await level(sugar, b, 40);
+    const says = async (inA, inB, what) => {
+      for (const [who, token] of [['InventoryManager', manager], ['Storekeeper', keeper]]) {
+        const on = Object.fromEntries((await api('GET', `${LOW}?itemIds=${sugar}`, token)).map((r) => [r.warehouseId, Number(r.onOrder)]));
+        eq(`${on[a]} ${on[b]}`, `${inA} ${inB}`, `${who}: ${what}`);
+      }
+    };
+    const write = async (warehouseId, quantity, uomId = null) => {
+      const id = (await api('POST', POS, manager, { warehouseId, supplierId: vendor, notes: 'KPROOF 242' })).id;
+      const lineId = (await api('POST', `${POS}/${id}/lines`, manager, { productId: sugar, quantity, notes: null, uomId })).id;
+      return { id, lineId };
+    };
+    const confirm = (id) => api('PUT', `${POS}/${id}/send`, manager, {}, [204]);
+    const receive = async (order, qty, uomId = null) => {
+      const doc = await api('POST', '/api/inventory/purchase-receipts', manager, {
+        header: header({ targetWarehouseId: a, receiptKind: 'Purchase', supplierId: vendor, purchaseOrderId: order.id }),
+        lines: [line(sugar, qty, { rate: 5, uomId, purchaseOrderLineId: order.lineId })],
+      });
+      await api('POST', `/api/inventory/purchase-receipts/${doc.id}/submit`, manager, {});
+    };
+
+    await says(0, 0, 'nothing was ordered');
+    const sacks = await write(a, 4, sack);
+    await says(0, 0, 'a draft is not on order');
+    await confirm(sacks.id);
+    await says(20, 0, 'four sacks of five, in the stock unit, in their own warehouse only');
+    await receive(sacks, 1, sack);
+    await says(15, 0, 'what a partial receipt left');
+    const more = await write(a, 7);
+    await confirm(more.id);
+    await says(22, 0, 'two orders together');
+    await api('PUT', `${POS}/${more.id}/cancel`, manager, { reason: 'KPROOF 242' }, [204]);
+    await says(15, 0, 'a cancelled order brings nothing');
+    const over = await write(a, 2);
+    await confirm(over.id);
+    await receive(over, 3);
+    await says(15, 0, 'an order received beyond its quantity hides nothing of another');
+    await api('POST', `${POS}/${sacks.id}/close-short`, manager, { reason: 'KPROOF 242' }, [204]);
+    await says(0, 0, 'nor does a closed one');
+    const elsewhere = await write(b, 6);
+    await confirm(elsewhere.id);
+    await says(0, 6, 'the other warehouse');
+  });
+
+  await s.proof('242.2', 'the drafts that already hold the item are listed for one warehouse (InventoryManager, Storekeeper)', async () => {
+    const tea = await plainItem(admin, `KPROOF شاي ${t}`, g, piece, `KI-TEA-${t}`);
+    const write = async (warehouseId) => {
+      const id = (await api('POST', POS, manager, { warehouseId, supplierId: vendor, notes: 'KPROOF 242' })).id;
+      await api('POST', `${POS}/${id}/lines`, manager, { productId: tea, quantity: 2, notes: null });
+      return id;
+    };
+    const [draft, sent, other] = [await write(a), await write(a), await write(b)];
+    await api('PUT', `${POS}/${sent}/send`, manager, {}, [204]);
+    for (const [who, token] of [['InventoryManager', manager], ['Storekeeper', keeper]]) {
+      const drafts = (warehouse) => api('GET', `${POS}?kind=All&status=Draft&itemId=${tea}&warehouseId=${warehouse}`, token);
+      eq(ids(await drafts(a)), draft, `${who}: the draft, and not the confirmed order`);
+      eq(ids(await drafts(b)), other, `${who}: the other warehouse has its own`);
+    }
   });
 
   return s.results;
