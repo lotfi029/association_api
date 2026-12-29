@@ -4,23 +4,30 @@ namespace Inventory.Contracts.Lending;
 
 // ---------------------------------------------------------------- units (L2)
 
-/// <summary>The lending a unit is out on (null when in a warehouse).</summary>
+/// <summary>The lending a unit is out on (null when in a warehouse). #245: the names are another module's: null for a caller
+/// without <c>Inventory.Beneficiaries.View</c>, and <see cref="MemberNameAr"/> also when the loan names no member.</summary>
 public sealed record UnitHolder(
-    Guid LendingId, string LendingNumber, Guid FamilyId, Guid? BeneficiaryId, DateOnly LentOn, string PeriodType, DateOnly? ExpectedReturnDate);
+    Guid LendingId, string LendingNumber, Guid FamilyId, Guid? BeneficiaryId, DateOnly LentOn, string PeriodType, DateOnly? ExpectedReturnDate,
+    string? FamilyNumber = null, string? FamilyNameAr = null, string? MemberNameAr = null);
 
+/// <summary><see cref="UnitValue"/> is null for a caller without <c>Inventory.Reports.View</c> (association_docs#249).</summary>
 public sealed record LendableUnitSummary(
     Guid Id, string UnitNumber, Guid ProductId, string ProductNameAr, Guid? SourceDocumentId, Guid? SupplierId, Guid? WarehouseId,
     string? SerialNumber, string Status, string StatusAr, string Condition, string ConditionAr, DateOnly AcquiredOn,
     int TimesLent, decimal? UnitValue, UnitHolder? Holder);
 
-/// <summary>INV3: the unit's source is the PR or OB line that brought it in (replaces the batch / receipt id).</summary>
+/// <summary>INV3: the unit's source is the PR or OB line that brought it in (replaces the batch / receipt id).
+/// #245: <see cref="RetirementRequestId"/> is the request it waits for (PendingRetirement only); <see cref="CanBeFound"/>: it was
+/// retired as lost, so «عُثر عليه» brings it back.</summary>
 public sealed record LendableUnitDetail(
-    LendableUnitSummary Unit, Guid? SourceDocumentId, string? SourceDocumentNumber, string? Notes);
+    LendableUnitSummary Unit, Guid? SourceDocumentId, string? SourceDocumentNumber, string? Notes,
+    Guid? RetirementRequestId = null, string? RetirementNumber = null, bool CanBeFound = false);
 
 public sealed record UnitEventItem(
     Guid Id, DateTime OccurredAtUtc, string EventType, string EventTypeAr, string? StatusBefore, string StatusAfter,
     string? ConditionBefore, string ConditionAfter, Guid? WarehouseIdBefore, Guid? WarehouseId, Guid? FamilyId,
-    Guid? BeneficiaryId, string? DocumentType, Guid? DocumentId, string? DocumentNumber, string? Note, Guid? ByEmployeeId);
+    Guid? BeneficiaryId, string? DocumentType, Guid? DocumentId, string? DocumentNumber, string? Note, Guid? ByEmployeeId,
+    string? FamilyNameAr = null);
 
 /// <summary>GET /api/inventory/lendable-units - the standard <c>warehouseId</c> + <c>supplierId</c> pair (§2.7), 0-based paging
 /// (size ≤ 200, default 20). <see cref="Status"/>/<see cref="Condition"/> are enum names; a Voided unit is never listed (R4).</summary>
@@ -37,7 +44,7 @@ public sealed record GetLendableUnitQuery(Guid Id) : IQuery<LendableUnitDetail>;
 
 public sealed record GetLendableUnitHistoryQuery(Guid Id, int? Page, int? PageSize) : IQuery<IReadOnlyList<UnitEventItem>>;
 
-/// <summary>«تسجيل وحدات» (plan §2b): INV3 creates and submits an opening balance (OB) with these serials - one Available unit
+/// <summary>«تسجيل أجهزة» (plan §2b): INV3 creates and submits an opening balance (OB) with these serials - one Available unit
 /// per piece, +Count on the ledger. <see cref="UnitValue"/> is the OB rate (default 0). <see cref="AcquiredOn"/> is the OB
 /// posting date (≤ today, default today). INV3-W AF-6: register works again for an item that already has units or stock
 /// history in the warehouse (the OB history rule is skipped for register only; a hand-made OB keeps it).</summary>
@@ -67,13 +74,19 @@ public sealed record LendingReturnSummary(Guid Id, string Number, DateOnly Retur
 public sealed record LendingAttachmentItem(Guid Id, string Kind, string OriginalName, string ContentType, long SizeBytes, DateTime UploadedAtUtc);
 
 /// <summary>D8, owner review R7: <see cref="IsOverdue"/> / <see cref="IsDueSoon"/> / <see cref="IsOpenFollowUp"/> are
-/// computed against the organisation's today (Cairo), never stored. Overdue is Fixed only.</summary>
+/// computed against the organisation's today (Cairo), never stored. Overdue is Fixed only.
+/// #243: the family's number, name and phone and the member's name are another module's: null for a caller without
+/// <c>Inventory.Beneficiaries.View</c>. <see cref="Devices"/>: what is still out, or waits in the draft; empty when all came back.</summary>
 public sealed record LendingSummary(
     Guid Id, string Number, Guid FamilyId, Guid? BeneficiaryId, Guid WarehouseId, string Purpose,
     string PeriodType, string PeriodTypeAr, DateOnly LentOn, DateOnly? ExpectedReturnDate, DateOnly? ActualEndDate, string Status,
     string StatusAr, int UnitCount, int OpenUnitCount, bool IsOverdue, bool IsDueSoon, bool IsOpenFollowUp, int? DaysOut,
     bool IsHistorical, string ReceiverName, string? ReceiverPhone, DateTime? HandedOverAtUtc, bool IsOpening = false,
-    Guid? CreatedByEmployeeId = null, DateTime? CreatedAtUtc = null);
+    Guid? CreatedByEmployeeId = null, DateTime? CreatedAtUtc = null, string? FamilyNumber = null, string? FamilyNameAr = null,
+    string? FamilyPhone = null, string? MemberNameAr = null, IReadOnlyList<LendingDevice>? Devices = null);
+
+/// <summary>#243: the devices of one item on a loan that did not come back yet.</summary>
+public sealed record LendingDevice(string NameAr, int Count);
 
 public sealed record LendingDetail(
     LendingSummary Lending, string? ReceiverNationalId, Guid? PledgeAttachmentId, Guid CreatedByEmployeeId,
@@ -81,12 +94,13 @@ public sealed record LendingDetail(
     IReadOnlyList<LendingItemDetail> Items, IReadOnlyList<PeriodChangeItem> PeriodChanges, IReadOnlyList<LendingReturnSummary> Returns,
     IReadOnlyList<LendingAttachmentItem> Attachments, IReadOnlyList<Needs.DocumentNeedChip>? Needs = null);
 
-/// <summary><see cref="Due"/>: <c>overdue</c> | <c>dueSoon</c> | <c>openFollowUp</c>. From/To bound <c>LentOn</c>.
+/// <summary><see cref="Due"/>: <c>overdue</c> | <c>dueSoon</c> | <c>openFollowUp</c> | <c>now</c> (#243: all three, the most
+/// urgent first unless sorted). <see cref="Open"/>: devices still out, or not. From/To bound <c>LentOn</c>.
 /// <see cref="Sort"/>: the report's column key, <c>-</c> before it for descending; none = newest first.</summary>
 public sealed record GetLendingsQuery(
     string? Status, string? PeriodType, string? Due, Guid? WarehouseId, Guid? SupplierId, Guid? FamilyId, Guid? ProductId,
     DateOnly? From, DateOnly? To, string? Search, int? Page, int? PageSize, string? Sort = null,
-    bool? CreatedByMe = null) : IQuery<IReadOnlyList<LendingSummary>>;
+    bool? CreatedByMe = null, bool? Open = null) : IQuery<IReadOnlyList<LendingSummary>>;
 
 public sealed record GetLendingQuery(Guid Id) : IQuery<LendingDetail>;
 
@@ -187,19 +201,31 @@ public sealed record DecideRetirementCommand(Guid Id, bool Approve, string? Note
 
 public sealed record CancelRetirementCommand(Guid Id) : ICommand;
 
+/// <summary>The value of a request and of its lines is null for a caller without <c>Inventory.Reports.View</c> (association_docs#249).
+/// #245: <see cref="UnitStatus"/> and <see cref="Condition"/> are the device's as it is now; null on a quantity line.</summary>
 public sealed record RetirementLineDetail(
     Guid Id, Guid? UnitId, string? UnitNumber, Guid ProductId, string ProductNameAr, decimal Quantity,
-    string? PreviousUnitStatus, decimal? UnitValueSnapshot, bool IsLost = false);
+    string? PreviousUnitStatus, decimal? UnitValueSnapshot, bool IsLost = false, string? SerialNumber = null,
+    string? UnitStatus = null, string? UnitStatusAr = null, string? Condition = null, string? ConditionAr = null);
+
+/// <summary>#245: one item of a request and how many of it.</summary>
+public sealed record RetirementItemCount(string NameAr, decimal Quantity);
 
 public sealed record RetirementSummary(
     Guid Id, string Number, Guid WarehouseId, string Reason, string ReasonAr, string? DisposalMethod, string? DisposalMethodAr,
     string Status, string StatusAr, Guid RequestedByEmployeeId, DateTime RequestedAtUtc, Guid? DecidedByEmployeeId, DateTime? DecidedAtUtc,
-    int Lines, decimal? TotalValue, Guid? SourceReturnId, bool CanDecide, bool HasLostLines = false, bool IsMine = false);
+    int Lines, decimal? TotalValue, Guid? SourceReturnId, bool CanDecide, bool HasLostLines = false, bool IsMine = false,
+    string? Details = null, IReadOnlyList<RetirementItemCount>? Items = null);
 
-public sealed record RetirementDetail(RetirementSummary Request, string? Details, string? DecisionNote, IReadOnlyList<RetirementLineDetail> Lines);
+/// <summary>#245: <see cref="SourceLendingId"/> is the loan whose return raised the request, when the caller may see it.</summary>
+public sealed record RetirementDetail(
+    RetirementSummary Request, string? Details, string? DecisionNote, IReadOnlyList<RetirementLineDetail> Lines,
+    Guid? SourceLendingId = null, string? SourceLendingNumber = null, IReadOnlyList<LendingAttachmentItem>? Attachments = null);
 
+/// <summary><see cref="Search"/> (#245): the request's number, or the number, serial or item name of what is in it.</summary>
 public sealed record GetRetirementRequestsQuery(
-    string? Status, string? Reason, Guid? WarehouseId, DateOnly? From, DateOnly? To, int? Page, int? PageSize, string? Sort = null)
+    string? Status, string? Reason, Guid? WarehouseId, DateOnly? From, DateOnly? To, int? Page, int? PageSize, string? Sort = null,
+    string? Search = null)
     : IQuery<IReadOnlyList<RetirementSummary>>;
 
 public sealed record GetRetirementRequestQuery(Guid Id) : IQuery<RetirementDetail>;
@@ -212,10 +238,12 @@ public sealed record MarkLendableUnitFoundRequest(Guid WarehouseId, string Condi
 
 // ---------------------------------------------------------------- reports (L7)
 
-/// <summary>RP1 «لوحة الإعارة» KPIs and its three follow-up lists (receiver phone - D10: staff call them).</summary>
+/// <summary>RP1 «لوحة الإعارة» KPIs and its three follow-up lists (receiver phone - D10: staff call them). The first seven count
+/// devices, and requests; #243: the last three count the loans of the three lists, all of them (a list stops at 50).</summary>
 public sealed record LendingDashboard(
     int Available, int OnLoan, int OpenEnded, int Overdue, int DueSoon, int UnderMaintenance, int PendingRetirementRequests,
-    IReadOnlyList<LendingDashboardRow> OverdueList, IReadOnlyList<LendingDashboardRow> DueSoonList, IReadOnlyList<LendingDashboardRow> OpenFollowUpList);
+    IReadOnlyList<LendingDashboardRow> OverdueList, IReadOnlyList<LendingDashboardRow> DueSoonList, IReadOnlyList<LendingDashboardRow> OpenFollowUpList,
+    int OverdueLoans = 0, int DueSoonLoans = 0, int OpenFollowUpLoans = 0);
 
 public sealed record LendingDashboardRow(
     Guid LendingId, string Number, Guid FamilyId, string? FamilyNumber, string? FamilyNameAr, string ReceiverName, string? ReceiverPhone,

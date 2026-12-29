@@ -4,6 +4,7 @@ using Inventory.Contracts.Items;
 using Inventory.Domain.Documents;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Items;
+using Inventory.Domain.Lending;
 using Inventory.Domain.Purchasing;
 using Inventory.Infrastructure;
 using Inventory.Infrastructure.Access;
@@ -83,8 +84,9 @@ internal sealed class GetItemStockLevelsHandler(InventoryDbContext db, IWarehous
     }
 }
 
-/// <summary>J (R4): what is linked to an item, counted inside the caller's warehouse scope (documents by type, open purchase
-/// orders, lending units) plus its own master data (variants, minimum levels).</summary>
+/// <summary>J (R4): what is linked to an item, counted inside the caller's warehouse scope (documents by type, purchase orders,
+/// lending units) plus its own master data (variants, minimum levels). association_docs#235: each count is what the list of that
+/// kind shows for the item, because the count opens that list.</summary>
 internal sealed class GetItemConnectionsHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
     : IQueryHandler<GetItemConnectionsQuery, IReadOnlyList<ItemConnection>>
 {
@@ -97,15 +99,12 @@ internal sealed class GetItemConnectionsHandler(InventoryDbContext db, IWarehous
 
         List<Guid> itemIds = await db.Items.Where(i => i.Id == query.ItemId || i.VariantOfId == query.ItemId).Select(i => i.Id).ToListAsync(ct);
         var byType = await db.StockDocuments.ApplyWarehouseScope(warehouseContext)
-            .Where(d => d.IsActive && d.Status != DocStatus.Cancelled
-                && db.StockDocumentItems.Any(l => l.DocumentId == d.Id && itemIds.Contains(l.ItemId)))
+            .Where(d => d.IsActive && db.StockDocumentItems.Any(l => l.DocumentId == d.Id && itemIds.Contains(l.ItemId)))
             .GroupBy(d => d.DocType).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
-        int openOrders = await db.PurchaseOrders.ApplyWarehouseScope(warehouseContext)
-            .Where(p => (p.Status == Domain.Enums.PurchaseOrderStatus.Draft || p.Status == Domain.Enums.PurchaseOrderStatus.InProgress
-                    || p.Status == Domain.Enums.PurchaseOrderStatus.PartiallyReceived)
-                && db.PurchaseOrderLines.Any(l => l.PurchaseOrderId == p.Id && itemIds.Contains(l.ProductId)))
-            .CountAsync(ct);
-        int units = await db.LendableUnits.ApplyWarehouseScope(db, warehouseContext).CountAsync(u => itemIds.Contains(u.ProductId), ct);
+        int orders = await db.PurchaseOrders.ApplyWarehouseScope(warehouseContext)
+            .CountAsync(p => db.PurchaseOrderLines.Any(l => l.PurchaseOrderId == p.Id && itemIds.Contains(l.ProductId)), ct);
+        int units = await db.LendableUnits.ApplyWarehouseScope(db, warehouseContext)
+            .CountAsync(u => itemIds.Contains(u.ProductId) && u.Status != LendableUnitStatus.Voided, ct);
         int variants = itemIds.Count - 1;
         int minimums = await db.ItemReorderLevels.CountAsync(r => itemIds.Contains(r.ItemId), ct);
 
@@ -115,7 +114,7 @@ internal sealed class GetItemConnectionsHandler(InventoryDbContext db, IWarehous
             rows.Add(new ItemConnection(t.ToString(), byType.FirstOrDefault(x => x.Key == t)?.Count ?? 0));
         }
 
-        rows.Add(new ItemConnection("PurchaseOrder", openOrders));
+        rows.Add(new ItemConnection("PurchaseOrder", orders));
         rows.Add(new ItemConnection("LendableUnit", units));
         rows.Add(new ItemConnection("Variant", variants));
         rows.Add(new ItemConnection("ReorderLevel", minimums));

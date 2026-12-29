@@ -32,6 +32,15 @@ export async function opening(admin, warehouseId, rows) {
   return ob;
 }
 
+/** association_docs#250: whether the API is a Development one, with the /api/kitchen/dev routes. A stack (scripts/kproof/stack) runs as
+ *  Production, where they answer 404. An empty transfer is asked for: a route that is there refuses it, and never with that 404. */
+export async function hasDevRoutes(admin) {
+  const res = await fetch(`${process.env.AMS_API_URL ?? 'http://localhost:5280'}/api/kitchen/dev/line-transfer`, {
+    method: 'POST', headers: { Authorization: `Bearer ${admin}`, 'Content-Type': 'application/json' }, body: '{',
+  });
+  return res.status !== 404;
+}
+
 /** The dev stock route (Development only): op, kitchenId, ... */
 export const devStock = (admin, body, expected) => api('POST', '/api/kitchen/dev/stock', admin, body, expected);
 

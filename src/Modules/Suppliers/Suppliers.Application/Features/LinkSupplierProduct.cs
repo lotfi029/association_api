@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using FluentValidation;
 using Inventory.Contracts;
@@ -33,7 +34,7 @@ internal sealed class LinkSupplierProductValidator : AbstractValidator<LinkSuppl
 /// the original is <c>internal</c> to <c>Inventory.Domain</c>.
 /// </para>
 /// </summary>
-internal sealed class LinkSupplierProductHandler(SuppliersDbContext db, IProductDirectory productDirectory) : ICommandHandler<LinkSupplierProductCommand, Guid>
+internal sealed class LinkSupplierProductHandler(SuppliersDbContext db, IProductDirectory productDirectory, ICurrentUser user) : ICommandHandler<LinkSupplierProductCommand, Guid>
 {
     public async Task<Result<Guid>> HandleAsync(LinkSupplierProductCommand command, CancellationToken ct = default)
     {
@@ -55,8 +56,19 @@ internal sealed class LinkSupplierProductHandler(SuppliersDbContext db, IProduct
             return Result.Failure<Guid>(SupplierProductErrors.AlreadyLinked);
         }
 
+        // association_docs#249: a caller who is not shown the price can't know that sending none would drop it, so the pair keeps
+        // what its last link had (unlinking keeps the row). For a caller who is shown it, none means none.
+        decimal? price = command.LastKnownUnitValue;
+        if (price is null && !StockPriceRule.Shown(user))
+        {
+            price = await db.SupplierProducts
+                .Where(sp => sp.SupplierId == command.SupplierId && sp.ProductId == command.ProductId)
+                .OrderByDescending(sp => sp.CreatedAtUtc).ThenByDescending(sp => sp.Id)
+                .Select(sp => sp.LastKnownUnitValue).FirstOrDefaultAsync(ct);
+        }
+
         Result<SupplierProduct> linkResult = SupplierProduct.Create(
-            command.SupplierId, command.ProductId, command.SupplierSku, command.LastKnownUnitValue, isPreferred: false, command.Notes);
+            command.SupplierId, command.ProductId, command.SupplierSku, price, isPreferred: false, command.Notes);
         if (linkResult.IsFailure)
         {
             return linkResult.Error;

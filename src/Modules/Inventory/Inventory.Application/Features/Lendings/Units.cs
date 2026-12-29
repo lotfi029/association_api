@@ -43,6 +43,7 @@ internal sealed class GetLendableUnitsValidator : AbstractValidator<GetLendableU
 /// never listed (R4). <paramref name="except"/> leaves out one group's own filter (facet counts).</summary>
 internal static class UnitFilters
 {
+#pragma warning disable AMS0002 // narrows units the caller already read through the warehouse scope, by their own loan or request
     public static IQueryable<LendableUnit> Apply(
         InventoryDbContext db, IQueryable<LendableUnit> units, Guid? productId, string? status, string? condition, Guid? warehouseId,
         Guid? supplierId, string? search, string? except = null)
@@ -50,7 +51,8 @@ internal static class UnitFilters
         units = units.Where(u => u.Status != LendableUnitStatus.Voided);
         if (productId is { } p && except != "product")
         {
-            units = units.Where(u => u.ProductId == p);
+            // An item with variants takes in the units of its variants (association_docs#235).
+            units = units.Where(u => u.ProductId == p || db.Items.Any(i => i.Id == u.ProductId && i.VariantOfId == p));
         }
 
         if (except != "status" && status is not null && EnumInput.TryParseDefined(status, out LendableUnitStatus st))
@@ -65,7 +67,13 @@ internal static class UnitFilters
 
         if (warehouseId is { } w && except != "warehouse")
         {
-            units = units.Where(u => u.WarehouseId == w);
+            // #245: a device a family has belongs to the warehouse that lent it, and a lost one that waits to the warehouse of its
+            // request - as the dashboard and the scope count them.
+            units = units.Where(u => u.WarehouseId == w
+                || u.WarehouseId == null && u.Status == LendableUnitStatus.OnLoan && db.LendingItems.Any(i => i.UnitId == u.Id && i.HandedOverAtUtc != null
+                    && i.ClosedAtUtc == null && db.Lendings.Any(l => l.Id == i.LendingId && l.WarehouseId == w))
+                || u.WarehouseId == null && u.Status == LendableUnitStatus.PendingRetirement && db.RetirementRequestItems.Any(i => i.UnitId == u.Id
+                    && db.RetirementRequests.Any(r => r.Id == i.RequestId && r.Status == RetirementStatus.Pending && r.WarehouseId == w)));
         }
 
         if (supplierId is { } s && except != "supplier")
@@ -82,10 +90,12 @@ internal static class UnitFilters
 
         return units;
     }
+#pragma warning restore AMS0002
 }
 
 /// <summary>Inventory.Lending.View. GET /api/inventory/lendable-units.</summary>
-internal sealed class GetLendableUnitsHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+internal sealed class GetLendableUnitsHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, Beneficiaries.Contracts.IFamilyDirectory families)
     : IQueryHandler<GetLendableUnitsQuery, IReadOnlyList<LendableUnitSummary>>
 {
     public async Task<Result<IReadOnlyList<LendableUnitSummary>>> HandleAsync(GetLendableUnitsQuery q, CancellationToken ct = default)
@@ -101,8 +111,23 @@ internal sealed class GetLendableUnitsHandler(InventoryDbContext db, IWarehouseC
             units = units.Skip(page * size).Take(size);
         }
 
-        List<LendableUnitSummary> rows = await UnitReads.ToSummariesAsync(db, units, warehouseContext, ct);
+        List<LendableUnitSummary> rows = await UnitHolders.NameAsync(await UnitReads.ToSummariesAsync(db, units, warehouseContext, Documents.StockPrices.Shown(currentUser), ct), currentUser, families, ct);
         return Result.Success<IReadOnlyList<LendableUnitSummary>>(new PagedList<LendableUnitSummary>(rows, total));
+    }
+}
+
+/// <summary>#245: the names of the families that have the units, and of the members their loans name.</summary>
+internal static class UnitHolders
+{
+    public static async Task<List<LendableUnitSummary>> NameAsync(
+        List<LendableUnitSummary> units, ICurrentUser currentUser, Beneficiaries.Contracts.IFamilyDirectory families, CancellationToken ct)
+    {
+        LendingNames names = await LendingNames.ReadAsync(
+            [.. units.Where(u => u.Holder is not null).Select(u => u.Holder!.FamilyId)], [.. units.Select(u => u.Holder?.BeneficiaryId)], currentUser, families, ct);
+        return [.. units.Select(u => u.Holder is not { } h ? u : u with
+        {
+            Holder = h with { FamilyNumber = names.Family(h.FamilyId)?.Number, FamilyNameAr = names.Family(h.FamilyId)?.FullNameAr, MemberNameAr = names.Member(h.BeneficiaryId) },
+        })];
     }
 }
 
@@ -133,7 +158,8 @@ internal sealed class GetLendableUnitFacetsHandler(InventoryDbContext db, IWareh
     }
 }
 
-internal sealed class GetLendableUnitHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+internal sealed class GetLendableUnitHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, Beneficiaries.Contracts.IFamilyDirectory families)
     : IQueryHandler<GetLendableUnitQuery, LendableUnitDetail>
 {
     public async Task<Result<LendableUnitDetail>> HandleAsync(GetLendableUnitQuery q, CancellationToken ct = default)
@@ -152,8 +178,14 @@ internal sealed class GetLendableUnitHandler(InventoryDbContext db, IWarehouseCo
             return Result.Failure<LendableUnitDetail>(LendableUnitErrors.NotFound);
         }
 
-        List<LendableUnitSummary> rows = await UnitReads.ToSummariesAsync(db, unit, warehouseContext, ct);
-        return Result.Success(new LendableUnitDetail(rows[0], extra.Doc?.Id, extra.Doc?.Number, extra.Notes));
+        LendableUnitSummary row = (await UnitHolders.NameAsync(await UnitReads.ToSummariesAsync(db, unit, warehouseContext, Documents.StockPrices.Shown(currentUser), ct), currentUser, families, ct))[0];
+        var waits = row.Status == nameof(LendableUnitStatus.PendingRetirement)
+            ? await db.RetirementRequests.ApplyWarehouseScope(warehouseContext)
+                .Where(r => r.Status == RetirementStatus.Pending && db.RetirementRequestItems.Any(i => i.RequestId == r.Id && i.UnitId == q.Id))
+                .Select(r => new { r.Id, r.Number }).FirstOrDefaultAsync(ct)
+            : null;
+        bool canBeFound = row.Status == nameof(LendableUnitStatus.Retired) && await LostUnits.FoundSourceAsync(db, q.Id, ct) is not null;
+        return Result.Success(new LendableUnitDetail(row, extra.Doc?.Id, extra.Doc?.Number, extra.Notes, waits?.Id, waits?.Number, canBeFound));
     }
 }
 
@@ -163,7 +195,8 @@ internal sealed class GetLendableUnitHistoryValidator : AbstractValidator<GetLen
 }
 
 /// <summary>ERD §3 «سجل الجهاز»: every event, oldest first (paged, ≤ 200).</summary>
-internal sealed class GetLendableUnitHistoryHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+internal sealed class GetLendableUnitHistoryHandler(
+    InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, Beneficiaries.Contracts.IFamilyDirectory families)
     : IQueryHandler<GetLendableUnitHistoryQuery, IReadOnlyList<UnitEventItem>>
 {
     public async Task<Result<IReadOnlyList<UnitEventItem>>> HandleAsync(GetLendableUnitHistoryQuery q, CancellationToken ct = default)
@@ -178,7 +211,9 @@ internal sealed class GetLendableUnitHistoryHandler(InventoryDbContext db, IWare
         PagedList<LendableUnitEvent> events = await db.LendableUnitEvents.Where(e => e.UnitId == q.Id)
             .OrderBy(e => e.OccurredAtUtc).ThenBy(e => e.Id)
             .ToPagedListAsync(q.Page, q.PageSize, ct);
-        return Result.Success<IReadOnlyList<UnitEventItem>>(new PagedList<UnitEventItem>([.. events.Select(UnitEventMapping.ToItem)], events.TotalCount));
+        LendingNames names = await LendingNames.ReadAsync([.. events.Where(e => e.FamilyId is not null).Select(e => e.FamilyId!.Value)], [], currentUser, families, ct);
+        return Result.Success<IReadOnlyList<UnitEventItem>>(new PagedList<UnitEventItem>(
+            [.. events.Select(e => UnitEventMapping.ToItem(e) with { FamilyNameAr = e.FamilyId is { } f ? names.Family(f)?.FullNameAr : null })], events.TotalCount));
     }
 }
 
@@ -198,11 +233,11 @@ internal sealed class RegisterLendableUnitsValidator : AbstractValidator<Registe
     {
         RuleFor(c => c.ProductId).NotEmpty();
         RuleFor(c => c.WarehouseId).NotEmpty();
-        RuleFor(c => c.Count).InclusiveBetween(1, MaxUnits).WithMessage("عدد الوحدات من 1 إلى 500.");
+        RuleFor(c => c.Count).InclusiveBetween(1, MaxUnits).WithMessage("عدد الأجهزة من 1 إلى 500.");
         RuleFor(c => c.Condition).Must(s => EnumInput.TryParseDefined<UnitCondition>(s, out UnitCondition c) && c != UnitCondition.Damaged)
             .WithMessage("الحالة الفنية غير صالحة.");
         RuleFor(c => c.SerialNumbers).Must((c, s) => s is null || s.Count == 0 || s.Count == c.Count)
-            .WithMessage("عدد الأرقام التسلسلية يجب أن يساوي عدد الوحدات.");
+            .WithMessage("عدد الأرقام التسلسلية يجب أن يساوي عدد الأجهزة.");
         RuleForEach(c => c.SerialNumbers).Must(s => !string.IsNullOrWhiteSpace(s) && s.Trim().Length <= 100)
             .WithMessage("الرقم التسلسلي من 1 إلى 100 حرف.");
         RuleFor(c => c.Notes).MaximumLength(500);
@@ -211,7 +246,7 @@ internal sealed class RegisterLendableUnitsValidator : AbstractValidator<Registe
 }
 
 /// <summary>
-/// Inventory.Lending.Manage «تسجيل وحدات» (plan §2b): a thin call over the five documents - creates and submits an OB
+/// Inventory.Lending.Manage «تسجيل أجهزة» (plan §2b): a thin call over the five documents - creates and submits an OB
 /// (Draft → Submitted in this one transaction; the OB handlers are constructed here so they join it) whose one line carries
 /// the serials (or auto-numbers). The OB creates the units (Registered events) and writes +Count. A condition other than
 /// Good is applied afterwards through the unit writer (ConditionChanged). Returns the new unit ids (shape unchanged).
@@ -237,7 +272,7 @@ internal sealed class RegisterLendableUnitsHandler(
         bool serials = command.SerialNumbers is { Count: > 0 };
         var header = new Contracts.Documents.DocumentHeaderInput(
             command.AcquiredOn ?? OrganizationCalendar.Today(time), null, command.WarehouseId, null, null, null, null, null, null, null, null,
-            command.Notes ?? "تسجيل وحدات عهدة");
+            command.Notes ?? "تسجيل أجهزة");
         var input = new Contracts.Documents.DocumentLineInput(
             command.ProductId, null, command.Count, command.UnitValue ?? 0, null, null, null,
             serials ? [.. command.SerialNumbers!.Select(x => x.Trim())] : null, !serials, null, null);

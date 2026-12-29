@@ -133,6 +133,43 @@ internal sealed class StockDocument : Entity, IAuditable
         return set.IsFailure ? set.Error : doc;
     }
 
+    /// <summary>association_docs#238: a document that is only typed, to plan what it would do. It names what a plan reads - its warehouses
+    /// and the kind of receipt - and is never saved.</summary>
+    public static Result<StockDocument> ToPlan(DocType type, Header header)
+    {
+        Result<(Guid? Source, Guid? Target)> warehouses = WarehousesOf(type, header);
+        return warehouses.IsFailure
+            ? warehouses.Error
+            : new StockDocument
+            {
+                DocType = type,
+                Number = string.Empty,
+                Status = DocStatus.Draft,
+                PostingDate = header.PostingDate,
+                SourceWarehouseId = warehouses.Value.Source,
+                TargetWarehouseId = warehouses.Value.Target,
+                ReceiptKind = type == DocType.PurchaseReceipt ? header.ReceiptKind : null,
+            };
+    }
+
+    /// <summary>The warehouses a type names (CK_Doc_Warehouses): the one it needs and has not is refused, one it does not use is dropped.</summary>
+    private static Result<(Guid? Source, Guid? Target)> WarehousesOf(DocType type, Header h)
+    {
+        bool needsSource = type is DocType.StockIssue or DocType.StockTransfer;
+        bool needsTarget = type is DocType.OpeningBalance or DocType.PurchaseReceipt or DocType.StockTransfer or DocType.StockAdjustment;
+        if (needsSource && h.SourceWarehouseId is null || needsTarget && h.TargetWarehouseId is null)
+        {
+            return StockErrors.DocWarehouseRequired;
+        }
+
+        if (type == DocType.StockTransfer && h.SourceWarehouseId == h.TargetWarehouseId)
+        {
+            return StockErrors.TransferSameWarehouse;
+        }
+
+        return (needsSource ? h.SourceWarehouseId : null, needsTarget ? h.TargetWarehouseId : null);
+    }
+
     /// <summary>
     /// KV2 (V2, ADR-KV2-1): a document created by the kitchen contract (<c>IKitchenStockPosting</c>) only - the one path where
     /// <c>IssueTo = Kitchen</c> is allowed (the user routes keep <c>Issue.KitchenNotAvailable</c>). The header is validated as
@@ -306,16 +343,10 @@ internal sealed class StockDocument : Entity, IAuditable
             return Result.Success();
         }
 
-        bool needsSource = DocType is DocType.StockIssue or DocType.StockTransfer;
-        bool needsTarget = DocType is DocType.OpeningBalance or DocType.PurchaseReceipt or DocType.StockTransfer or DocType.StockAdjustment;
-        if (needsSource && h.SourceWarehouseId is null || needsTarget && h.TargetWarehouseId is null)
+        Result<(Guid? Source, Guid? Target)> warehouses = WarehousesOf(DocType, h);
+        if (warehouses.IsFailure)
         {
-            return StockErrors.DocWarehouseRequired;
-        }
-
-        if (DocType == DocType.StockTransfer && h.SourceWarehouseId == h.TargetWarehouseId)
-        {
-            return StockErrors.TransferSameWarehouse;
+            return warehouses.Error;
         }
 
         if (DocType == DocType.PurchaseReceipt && (h.SupplierId is null || h.ReceiptKind is null))
@@ -346,8 +377,7 @@ internal sealed class StockDocument : Entity, IAuditable
         }
 
         PostingDate = h.PostingDate;
-        SourceWarehouseId = needsSource ? h.SourceWarehouseId : null;
-        TargetWarehouseId = needsTarget ? h.TargetWarehouseId : null;
+        (SourceWarehouseId, TargetWarehouseId) = warehouses.Value;
         ReceiptKind = DocType == DocType.PurchaseReceipt ? h.ReceiptKind : null;
         SupplierId = DocType == DocType.PurchaseReceipt ? h.SupplierId : null;
         PurchaseOrderId = DocType == DocType.PurchaseReceipt ? h.PurchaseOrderId : null;
@@ -570,6 +600,27 @@ internal sealed class StockDocumentItem : Entity
         }
 
         return Result.Success();
+    }
+
+    /// <summary>association_docs#249: a person who is not shown the prices of a draft replaces its lines. A line that comes back without
+    /// a price keeps the one its item had, per the line's own unit, so the save never wipes what the person could not see.</summary>
+    public static void KeepRates(IReadOnlyList<StockDocumentItem> replaced, IReadOnlyList<StockDocumentItem> lines)
+    {
+        List<StockDocumentItem> left = [.. replaced.Where(l => l.Rate is not null).OrderBy(l => l.LineNo)];
+        foreach (StockDocumentItem line in lines.Where(l => l.Rate is null))
+        {
+            StockDocumentItem? source = left.FirstOrDefault(l => l.ItemId == line.ItemId && l.UomId == line.UomId)
+                ?? left.FirstOrDefault(l => l.ItemId == line.ItemId);
+            if (source is null)
+            {
+                continue;
+            }
+
+            line.Rate = source.UomId == line.UomId
+                ? source.Rate
+                : Stock.MovingAverage.Round(source.Rate!.Value / source.ConversionFactor * line.ConversionFactor, Stock.MovingAverage.RateScale);
+            left.Remove(source);
+        }
     }
 
     /// <summary>The rate and amount used at posting (per stock unit; amount = stock qty × rate).</summary>

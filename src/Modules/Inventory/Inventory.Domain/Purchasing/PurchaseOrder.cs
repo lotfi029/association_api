@@ -48,7 +48,8 @@ internal sealed class PurchaseOrder : Entity, IAuditable
     /// <summary>The fund this order was once paid from. History only: Finance picks the fund by the module.</summary>
     public Guid? FundId { get; private set; }
 
-    /// <summary>KV2-K6 (SU-4): the date the kitchen asked the goods for (a kitchen line's purchase); null otherwise.</summary>
+    /// <summary>The date the goods are needed by: the kitchen's (KV2-K6, a kitchen line's purchase), or typed on the order
+    /// (association_docs#241); null = none was given.</summary>
     public DateOnly? RequestedDeliveryDate { get; private set; }
 
     public void SetRequestedDeliveryDate(DateOnly? date) => RequestedDeliveryDate = date;

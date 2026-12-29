@@ -51,12 +51,17 @@ internal sealed class GetLendingDashboardHandler(
         int pending = await db.RetirementRequests.ApplyWarehouseScope(warehouseContext).CountAsync(r => r.Status == RetirementStatus.Pending
             && (q.WarehouseId == null || r.WarehouseId == q.WarehouseId), ct);
 
+        // #243: the loans of the lists, counted whole (a list stops at 50).
+        int overdueLoans = await LendingDue.WhereOverdue(lendings, today).CountAsync(ct);
+        int dueSoonLoans = await LendingDue.WhereDueSoon(lendings, today, due).CountAsync(ct);
+        int followUpLoans = await LendingDue.WhereOpenFollowUp(lendings, today, due).CountAsync(ct);
+
         List<LendingDashboardRow> overdueList = await RowsAsync(LendingDue.WhereOverdue(lendings, today).OrderBy(l => l.ExpectedReturnDate), today, ct);
         List<LendingDashboardRow> soonList = await RowsAsync(LendingDue.WhereDueSoon(lendings, today, due).OrderBy(l => l.ExpectedReturnDate), today, ct);
         List<LendingDashboardRow> followList = await RowsAsync(LendingDue.WhereOpenFollowUp(lendings, today, due).OrderBy(l => l.LentOn), today, ct);
         return Result.Success(new LendingDashboard(
             Count(LendableUnitStatus.Available), Count(LendableUnitStatus.OnLoan), openEnded, overdue, dueSoon, Count(LendableUnitStatus.UnderMaintenance),
-            pending, overdueList, soonList, followList));
+            pending, overdueList, soonList, followList, overdueLoans, dueSoonLoans, followUpLoans));
     }
 
     private async Task<List<LendingDashboardRow>> RowsAsync(IQueryable<LendingEntity> q, DateOnly today, CancellationToken ct)

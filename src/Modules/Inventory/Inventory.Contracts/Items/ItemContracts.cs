@@ -2,10 +2,11 @@ using BuildingBlocks.Messaging;
 
 namespace Inventory.Contracts.Items;
 
-/// <summary>INV3 P2: Kind is "Plain", "Template" or "Variant".</summary>
+/// <summary>INV3 P2: Kind is "Plain", "Template" or "Variant". <see cref="VariantCount"/> (association_docs#235) counts every
+/// variant of a template, stopped ones too; 0 for the others.</summary>
 public sealed record ItemSummary(
     Guid Id, string Code, string NameAr, Guid ItemGroupId, Guid StockUomId, string Kind, Guid? VariantOfId,
-    bool IsLendable, int? DefaultLoanDays, string? Description, bool IsActive);
+    bool IsLendable, int? DefaultLoanDays, string? Description, bool IsActive, int VariantCount = 0);
 
 /// <summary>INV3-UA: <see cref="IsUnit"/> appended (the template's unit attribute, U4). ITEM-ATTR: <see cref="InUse"/>
 /// appended - a variant holds a value of it, so it can't be removed from the item.</summary>
@@ -22,10 +23,15 @@ public sealed record ItemDetail(
 public sealed record ResolvableUom(Guid UomId, string NameAr, decimal Factor, string Source);
 
 /// <summary><see cref="Kind"/>: Plain, Template, Variant or Stock (Plain + Variant: what a document line can hold).
-/// INV3-W AF-2: <see cref="Ids"/> (≤ 200) resolves names - every other filter is ignored and inactive items come back too.</summary>
+/// INV3-W AF-2: <see cref="Ids"/> (≤ 200) resolves names - every other filter is ignored and inactive items come back too.
+/// association_docs#235, the items page: Kind Main (Plain + Template) is one row per item - a template stands for its variants, so the
+/// search finds it by a variant's name or code too (as Kind Template does); <see cref="Active"/> takes only the active or only the stopped ones, whatever
+/// <see cref="IncludeInactive"/> says; <see cref="BelowMinimum"/> keeps the items whose own balance, or an active variant's, is under
+/// its reorder level in at least one warehouse (needs Stock.View or Reports.View, checked at the endpoint).</summary>
 public sealed record GetItemsQuery(
     string? Search, Guid? GroupId, string? Kind, Guid? TemplateId, bool? Lendable, bool IncludeInactive,
-    bool IncludeSubgroups = true, int? Page = null, int? PageSize = null, IReadOnlyList<Guid>? Ids = null) : IQuery<IReadOnlyList<ItemSummary>>;
+    bool IncludeSubgroups = true, int? Page = null, int? PageSize = null, IReadOnlyList<Guid>? Ids = null,
+    bool BelowMinimum = false, bool? Active = null) : IQuery<IReadOnlyList<ItemSummary>>;
 
 public sealed record GetItemQuery(Guid Id) : IQuery<ItemDetail>;
 

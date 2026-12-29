@@ -5,6 +5,7 @@ using BuildingBlocks.Pagination;
 using BuildingBlocks.Persistence;
 using BuildingBlocks.Validation;
 using BuildingBlocks.Web.Files;
+using BuildingBlocks.Web.Results;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Documents;
@@ -59,6 +60,11 @@ internal sealed class GetDocumentsHandler(InventoryDbContext db, IWarehouseConte
             docs = docs.Where(d => d.Status == status);
         }
 
+        if (query.Waiting == true)
+        {
+            docs = docs.Where(d => d.Status == DocStatus.Draft || d.Status == DocStatus.InTransit);
+        }
+
         docs = docs.ApplyWarehouseFilter(query.WarehouseId);
         if (query.From is { } from)
         {
@@ -90,6 +96,12 @@ internal sealed class GetDocumentsHandler(InventoryDbContext db, IWarehouseConte
             docs = docs.Where(d => d.PurchaseOrderId == purchaseOrderId);
         }
 
+        if (query.ItemId is { } itemId)
+        {
+            docs = docs.Where(d => db.StockDocumentItems.Any(l => l.DocumentId == d.Id
+                && db.Items.Any(i => i.Id == l.ItemId && (i.Id == itemId || i.VariantOfId == itemId))));
+        }
+
         if (Enum.TryParse(query.ReceiptKind, true, out ReceiptKind receiptKind))
         {
             docs = docs.Where(d => d.ReceiptKind == receiptKind);
@@ -111,7 +123,54 @@ internal sealed class GetDocumentsHandler(InventoryDbContext db, IWarehouseConte
                 db.StockDocumentItems.Where(l => l.DocumentId == d.Id).Sum(l => l.Amount),
                 d.CreatedByEmployeeId, d.CreatedAtUtc, d.SubmittedAtUtc, d.Reason))
             .ToPagedListAsync(query.Page, query.PageSize, ct);
-        return Result.Success<IReadOnlyList<DocumentSummary>>(page);
+        return Result.Success<IReadOnlyList<DocumentSummary>>(await WithWaitsAsync(page, ct));
+    }
+
+    /// <summary>association_docs#237: what each row waits for - why a draft cannot be finished, and the caller's own next step (a word
+    /// of the document's <c>AllowedActions</c>). The reasons of a page are read together.</summary>
+    private async Task<PagedList<DocumentSummary>> WithWaitsAsync(PagedList<DocumentSummary> page, CancellationToken ct)
+    {
+        List<DocumentSummary> drafts = [.. page.Where(d => d.Status == nameof(DocStatus.Draft))];
+        IReadOnlyDictionary<Guid, Error> blocks = await DocumentEffect.BlocksAsync(db, [.. drafts.Select(d => d.Id)], ct);
+        HashSet<Guid> twoStep = await DocumentEffect.TwoStepTargetsAsync(
+            db, [.. drafts.Where(d => d.DocType == nameof(DocType.StockTransfer)).Select(d => d.TargetWarehouseId).OfType<Guid>()], ct);
+        return new PagedList<DocumentSummary>(
+            [.. page.Select(d => d with
+            {
+                TotalValue = PricesShown(d) ? d.TotalValue : null,
+                BlockedReason = blocks.TryGetValue(d.Id, out Error? why) ? why.LocalizedMessage() : null,
+                NextAction = NextAction(d, blocks.ContainsKey(d.Id), d.TargetWarehouseId is { } target && twoStep.Contains(target)),
+            })],
+            page.TotalCount);
+    }
+
+    // The warehouse as StockDocument.PrimaryWarehouseId: the one the goods leave, else the one they enter.
+    private bool PricesShown(DocumentSummary d) => StockPrices.ShownOn(
+        user, warehouses, Enum.Parse<DocType>(d.DocType), Enum.Parse<DocStatus>(d.Status), d.SourceWarehouseId ?? d.TargetWarehouseId);
+
+    private string? NextAction(DocumentSummary d, bool blocked, bool twoStep)
+    {
+        if (d.Status == nameof(DocStatus.InTransit))
+        {
+            return user.HasPermission(InventoryPermissions.StockEntries.Receive) && d.TargetWarehouseId is { } target && WarehouseScopeGuard.CanOperate(warehouses, target)
+                ? "receive"
+                : null;
+        }
+
+        // As StockDocument.PrimaryWarehouseId: the warehouse the goods leave, else the one they enter.
+        if (d.Status != nameof(DocStatus.Draft) || (d.SourceWarehouseId ?? d.TargetWarehouseId) is not { } own || !WarehouseScopeGuard.CanOperate(warehouses, own))
+        {
+            return null;
+        }
+
+        DocType type = Enum.Parse<DocType>(d.DocType);
+        DocTypes.Gate gate = DocTypes.For(type);
+        if (blocked)
+        {
+            return user.HasPermission(gate.Create) ? "edit" : null;
+        }
+
+        return !user.HasPermission(gate.Submit) ? null : type == DocType.StockTransfer && twoStep ? "dispatch" : "submit";
     }
 }
 
@@ -152,6 +211,21 @@ internal sealed class GetDocumentHandler(
         // INV3-W AF-8: the version a write names in If-Match (the row's xmin, as a string).
         uint version = await db.StockDocuments.AsNoTracking().Where(x => x.Id == d.Id).Select(x => EF.Property<uint>(x, "xmin")).FirstAsync(ct);
 
+        // association_docs#239: what is left to return of each line, and the copy that corrects a cancelled document. A step that could only
+        // be refused (nothing is left to return, a second copy) is not offered.
+        Dictionary<Guid, decimal> left = [];
+        if (d.Status == DocStatus.Submitted && !d.IsReturn && d.DocType is DocType.PurchaseReceipt or DocType.StockIssue)
+        {
+            Dictionary<Guid, decimal> returned = await DocumentPosting.ReturnedAsync(db, [.. lines.Select(x => x.l.Id)], ct);
+            left = lines.ToDictionary(x => x.l.Id, x =>
+                d.DocType == DocType.PurchaseReceipt && x.IsLendable ? 0 : Math.Max(0, x.l.StockQty - returned.GetValueOrDefault(x.l.Id)));
+        }
+
+        Guid? copyId = d.Status == DocStatus.Cancelled
+            ? await db.StockDocuments.Where(x => x.AmendedFromId == d.Id && x.IsActive).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct)
+            : null;
+        bool copySeen = copyId is not null && await db.StockDocuments.ApplyWarehouseScope(warehouses).AnyAsync(x => x.Id == copyId, ct);
+
         DocTypes.Gate gate = DocTypes.For(d.DocType);
         List<string> actions = [];
         bool writable = (await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouses, d.PrimaryWarehouseId, ct)).IsSuccess;
@@ -172,12 +246,12 @@ internal sealed class GetDocumentHandler(
                 actions.Add("cancel");
             }
 
-            if (d.Status == DocStatus.Cancelled && user.HasPermission(gate.Create))
+            if (d.Status == DocStatus.Cancelled && copyId is null && user.HasPermission(gate.Create))
             {
                 actions.Add("amend");
             }
 
-            if (d.Status == DocStatus.Submitted && !d.IsReturn && d.DocType is DocType.PurchaseReceipt or DocType.StockIssue && user.HasPermission(gate.Create))
+            if (left.Values.Any(q => q > 0) && user.HasPermission(gate.Create))
             {
                 actions.Add("return");
             }
@@ -189,32 +263,44 @@ internal sealed class GetDocumentHandler(
             actions.Add("receive");
         }
 
+        bool prices = StockPrices.ShownOn(user, warehouses, d);
+        Dictionary<Guid, string> serials = await SerialsAsync([.. lines.SelectMany(x => x.l.UnitIds ?? [])], ct);
         DocumentSummary summary = new(
             d.Id, d.Number, d.DocType.ToString(), d.Status.ToString(), d.PostingDate, d.SourceWarehouseId, d.TargetWarehouseId,
             d.ReceiptKind?.ToString(), d.SupplierId, d.IssueTo?.ToString(), d.FamilyId, d.IsReturn, d.ReturnAgainstId, d.AmendedFromId,
-            lines.Count, lines.Sum(x => x.l.Amount), d.CreatedByEmployeeId, d.CreatedAtUtc, d.SubmittedAtUtc, d.Reason);
+            lines.Count, prices ? lines.Sum(x => x.l.Amount) : null, d.CreatedByEmployeeId, d.CreatedAtUtc, d.SubmittedAtUtc, d.Reason);
         return new DocumentDetail(
             summary, d.BeneficiaryId, d.PurchaseOrderId, d.Reason, d.ShortfallReason, d.ReferenceNumber, d.Notes, d.CancelReason, twoStep,
             [.. lines.Select(x => new DocumentLine(
-                x.l.Id, x.l.LineNo, x.l.ItemId, x.Code, x.NameAr, x.l.UomId, x.l.Qty, x.l.ConversionFactor, x.l.StockQty, x.StockUomId, x.l.Rate,
-                x.l.ValuationRate, x.l.Amount, x.l.SystemQty, x.l.CountedQty, x.l.CountedQty is { } c && x.l.SystemQty is { } sq ? c - sq : null,
+                x.l.Id, x.l.LineNo, x.l.ItemId, x.Code, x.NameAr, x.l.UomId, x.l.Qty, x.l.ConversionFactor, x.l.StockQty, x.StockUomId, prices ? x.l.Rate : null,
+                prices ? x.l.ValuationRate : null, prices ? x.l.Amount : null, x.l.SystemQty, x.l.CountedQty, x.l.CountedQty is { } c && x.l.SystemQty is { } sq ? c - sq : null,
                 x.l.ReceivedQty, x.l.ReceivedQty is { } r ? x.l.Qty - r : null, x.l.ReturnAgainstLineId, x.l.PurchaseOrderLineId,
-                x.l.SerialNumbers, x.l.UnitIds, x.IsLendable, x.l.Notes, x.l.UpdateSupplierPrice))],
+                x.l.SerialNumbers, x.l.UnitIds, x.IsLendable, x.l.Notes, x.l.UpdateSupplierPrice)
+            {
+                LeftToReturn = left.TryGetValue(x.l.Id, out decimal rest) ? rest : null,
+                UnitSerials = x.l.UnitIds is { Count: > 0 } ids ? [.. ids.Where(serials.ContainsKey).Select(id => serials[id])] : null,
+            })],
             attachments, actions, version.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            await Needs.NeedChips.ForAsync(needs, user, lines.Select(x => x.l.NeedId), ct));
+            await Needs.NeedChips.ForAsync(needs, user, lines.Select(x => x.l.NeedId), ct))
+        {
+            AmendedById = copySeen ? copyId : null,
+        };
     }
+
+#pragma warning disable AMS0002 // the devices the document itself names; the caller read the document through its warehouse scope
+    private async Task<Dictionary<Guid, string>> SerialsAsync(Guid[] unitIds, CancellationToken ct) => unitIds.Length == 0
+        ? []
+        : await db.LendableUnits.AsNoTracking().Where(u => unitIds.Contains(u.Id) && u.SerialNumber != null).ToDictionaryAsync(u => u.Id, u => u.SerialNumber!, ct);
+#pragma warning restore AMS0002
 }
 
 /// <summary>
 /// <c>GET /{id}/preview</c> - the prototype's "effect on stock" panel: runs the planner on the draft and simulates the
-/// moving average over today's balances (no lock, nothing written). Problems are the planner's first rule broken, or a
-/// shortage.
+/// moving average over today's balances (no lock, nothing written). Problems are the planner's first rule broken, or each
+/// shortage by name. A finished document answers with what it did (its ledger rows).
 /// </summary>
-internal sealed class PreviewDocumentHandler(
-    InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : IQueryHandler<PreviewDocumentQuery, DocumentPreview>
+internal sealed class PreviewDocumentHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user) : IQueryHandler<PreviewDocumentQuery, DocumentPreview>
 {
-    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
-
     public async Task<Result<DocumentPreview>> HandleAsync(PreviewDocumentQuery query, CancellationToken ct = default)
     {
         if (!DocTypes.TryParse(query.DocType, out DocType type))
@@ -230,50 +316,73 @@ internal sealed class PreviewDocumentHandler(
         }
 
         List<StockDocumentItem> lines = await db.StockDocumentItems.AsNoTracking().Where(l => l.DocumentId == doc.Id).OrderBy(l => l.LineNo).ToListAsync(ct);
-        PlanStage stage = doc.Status == DocStatus.InTransit ? PlanStage.Receive
-            : type == DocType.StockTransfer && await db.Warehouses.AnyAsync(w => w.Id == doc.TargetWarehouseId && w.RequireReceiving, ct) ? PlanStage.Dispatch
-            : PlanStage.Submit;
-        Result<DocumentPlan> plan = await DocumentPosting.PlanAsync(s, doc, lines, stage, ct);
-        if (plan.IsFailure)
+        if (doc.Status is DocStatus.Submitted or DocStatus.Cancelled)
         {
-            return new DocumentPreview(false, [], [plan.Error.Code], null, [plan.Error]);
+            // association_docs#237: a finished document shows what it did; a cancelled one gave everything back.
+            IReadOnlyList<DocumentPreviewRow> did = doc.Status == DocStatus.Submitted ? await DocumentEffect.PostedAsync(db, doc, lines, ct) : [];
+            return DocumentEffect.For(user, new DocumentPreview(false, did, [], type == DocType.StockAdjustment ? did.Sum(r => Math.Abs(r.ValueChange ?? 0)) : null, []));
         }
 
-        Dictionary<(Guid ItemId, Guid WarehouseId), MovingAverage.State> balances =
-            await StockPoster.ReadAsync(db, plan.Value!.Moves.Select(m => (m.ItemId, m.WarehouseId)), ct);
-        Dictionary<(Guid, Guid), MovingAverage.State> start = new(balances);
-        List<Error> problems = [];
-        Dictionary<Guid, decimal> outRates = [];
-        foreach (PlannedMove move in plan.Value.Moves)
-        {
-            (Guid, Guid) key = (move.ItemId, move.WarehouseId);
-            MovingAverage.State before = balances[key];
-            if (move.Qty >= 0)
-            {
-                decimal rate = move.TakesOutRate && outRates.TryGetValue(move.LineId, out decimal left) ? left : move.Rate ?? before.Rate;
-                balances[key] = MovingAverage.In(before, move.Qty, rate).After;
-            }
-            else
-            {
-                Result<(MovingAverage.State After, decimal ValueDifference)> o = MovingAverage.Out(before, -move.Qty, move.Rate);
-                if (o.IsFailure)
-                {
-                    problems.Add(StockErrors.InsufficientPlain);
-                    continue;
-                }
+        return DocumentEffect.For(user, await DocumentEffect.PreviewAsync(db, doc, lines, ct));
+    }
+}
 
-                outRates[move.LineId] = move.Rate ?? before.Rate;
-                balances[key] = o.Value.After;
-            }
+internal sealed class PreviewDraftValidator : AbstractValidator<PreviewDraftQuery>
+{
+    public PreviewDraftValidator()
+    {
+        RuleFor(q => q.DocType).Must(t => DocTypes.TryParse(t, out _)).WithMessage("نوع المستند غير صحيح.");
+        DocumentInputRules.Header(this, q => q.Header);
+        DocumentInputRules.Lines(this, q => q.DocType, q => q.Lines);
+    }
+}
+
+/// <summary><c>POST /preview</c> (association_docs#238): what a document that is only typed would do. The lines are built and planned as the
+/// submit does it, over today's balances; nothing is written and no number is taken. The gate is the one of creating it.</summary>
+internal sealed class PreviewDraftHandler(
+    InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : IQueryHandler<PreviewDraftQuery, DocumentPreview>
+{
+    private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
+
+    public async Task<Result<DocumentPreview>> HandleAsync(PreviewDraftQuery query, CancellationToken ct = default)
+    {
+        DocTypes.TryParse(query.DocType, out DocType type);
+        Result<StockDocument> doc;
+        if (query.ReturnAgainstId is { } originalId)
+        {
+            // association_docs#239: the return as «إنشاء مرتجع» makes it - its warehouse is the one of its original.
+            StockDocument? original = await db.StockDocuments.AsNoTracking().ApplyWarehouseScope(warehouses)
+                .FirstOrDefaultAsync(d => d.Id == originalId && d.IsActive && d.DocType == type, ct);
+            doc = original is null ? StockErrors.DocNotFound : StockDocument.CreateReturn(original, string.Empty, null, s.Today);
+        }
+        else
+        {
+            DocumentHeaderInput h = query.Header;
+            ReceiptKind? kind = Enum.TryParse(h.ReceiptKind, true, out ReceiptKind parsed) && Enum.IsDefined(parsed) ? parsed : null;
+            doc = StockDocument.ToPlan(type, new StockDocument.Header(
+                h.PostingDate, h.SourceWarehouseId, h.TargetWarehouseId, kind, null, null, null, null, null, null, null, null));
         }
 
-        List<DocumentPreviewRow> rows = [.. balances.Select(b =>
+        if (doc.IsFailure)
         {
-            MovingAverage.State a = start[b.Key];
-            MovingAverage.State z = b.Value;
-            return new DocumentPreviewRow(b.Key.ItemId, b.Key.WarehouseId, a.Qty, z.Qty - a.Qty, z.Qty, a.Rate, z.Rate, a.Value, z.Value - a.Value, z.Value);
-        })];
-        return new DocumentPreview(problems.Count == 0, rows, [.. problems.Select(e => e.Code)], type == DocType.StockAdjustment ? plan.Value.AdjustmentValue : null, problems);
+            return Result.Failure<DocumentPreview>(doc.Error);
+        }
+
+        Result gate = await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouses, doc.Value!.PrimaryWarehouseId, ct);
+        if (gate.IsFailure)
+        {
+            return Result.Failure<DocumentPreview>(gate.Error);
+        }
+
+        if (type == DocType.StockTransfer && !await db.Warehouses.AnyAsync(w => w.Id == doc.Value.TargetWarehouseId, ct))
+        {
+            return Result.Failure<DocumentPreview>(WarehouseErrors.NotFound);
+        }
+
+        Result<List<StockDocumentItem>> lines = await DocumentRules.BuildLinesAsync(s, doc.Value, query.Lines ?? [], ct);
+        return lines.IsFailure
+            ? Result.Failure<DocumentPreview>(lines.Error)
+            : DocumentEffect.For(user, await DocumentEffect.PreviewAsync(db, doc.Value, lines.Value!, ct));
     }
 }
 

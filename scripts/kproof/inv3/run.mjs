@@ -10,8 +10,16 @@ import reports from './reports.mjs';
 import webaf from './webaf.mjs';
 import rv from './rv.mjs';
 import ua from './ua.mjs';
+import po from './po.mjs';
+import waits from './waits.mjs';
+import items from './items.mjs';
+import prices from './prices.mjs';
+import suppliers from './suppliers.mjs';
+import drafts from './drafts.mjs';
+import corrections from './corrections.mjs';
+import overview from './overview.mjs';
 
-const RUNNERS = { masters, engine, docs, lending, reports, webaf, rv, ua };
+const RUNNERS = { masters, engine, docs, lending, reports, webaf, rv, ua, po, waits, items, prices, suppliers, drafts, corrections, overview };
 const chosen = process.argv.slice(2);
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 const admin = await adminToken();

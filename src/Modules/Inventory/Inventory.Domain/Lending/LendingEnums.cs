@@ -147,7 +147,7 @@ internal static class LendingLabels
     {
         UnitEventType.Received => "استلام",
         UnitEventType.Registered => "تسجيل من الرصيد",
-        UnitEventType.HandedOver => "تسليم للمستفيد",
+        UnitEventType.HandedOver => "تسليم للأسرة",
         UnitEventType.PeriodChanged => "تعديل المدة",
         UnitEventType.Returned => "إرجاع",
         UnitEventType.ReturnedToMaintenance => "إرجاع إلى الصيانة",
@@ -169,7 +169,7 @@ internal static class LendingLabels
     public static string Ar(LendingStatus s) => s switch
     {
         LendingStatus.Draft => "مسودة",
-        LendingStatus.Active => "لدى المستفيد",
+        LendingStatus.Active => "لدى الأسرة",
         LendingStatus.PartiallyReturned => "مُعاد جزئيًا",
         LendingStatus.Returned => "مُعاد",
         LendingStatus.Cancelled => "ملغاة",
@@ -232,8 +232,8 @@ internal static class LendingLabels
 
     public static string Ar(RetirementStatus s) => s switch
     {
-        RetirementStatus.Pending => "بانتظار الاعتماد",
-        RetirementStatus.Approved => "معتمد",
+        RetirementStatus.Pending => "بانتظار التكهين",
+        RetirementStatus.Approved => "تم التكهين",
         RetirementStatus.Rejected => "مرفوض",
         RetirementStatus.Cancelled => "ملغى",
         _ => "—",

@@ -228,11 +228,15 @@ export default async function webaf(admin) {
     const scoped = await api('GET', `/api/inventory/stock-issues?familyId=${fam}&warehouseId=${wh4}`, outsider);
     eq(scoped.length, 0, 'the scoped list hides another warehouse\'s issue');
     const rows = await api('GET', `/api/inventory/families/${fam}/issues?pageSize=200`, outsider);
-    const mine = rows.filter((r) => [si.id, ret.id, draft.id].includes(r.id));
-    eq(mine.map((r) => `${r.number}:${r.isReturn}:${r.qty}:${r.value}`).sort().join(' '),
-      [`${si.number}:false:-3:-15`, `${ret.number}:true:1:5`].sort().join(' '), 'the issue (-3) and its return (+1), never the draft');
+    const ours = (list) => list.filter((r) => [si.id, ret.id, draft.id].includes(r.id));
+    const said = (list) => ours(list).map((r) => `${r.number}:${r.isReturn}:${r.qty}:${r.value ?? '-'}`).sort().join(' ');
+    const mine = ours(rows);
+    // association_docs#249: the value goes only to a person who holds Inventory.Reports.View.
+    eq(said(rows), [`${si.number}:false:-3:-`, `${ret.number}:true:1:-`].sort().join(' '), 'the issue (-3) and its return (+1), never the draft; no value');
     eq(mine.find((r) => r.id === si.id).warehouseId, wh4, 'the issue names its warehouse');
     const sk = await userToken(admin, await roleOnlyUser(admin, 'InventoryManager', 'im-af4'));
+    eq(said(await api('GET', `/api/inventory/families/${fam}/issues?pageSize=200`, sk)),
+      [`${si.number}:false:-3:-15`, `${ret.number}:true:1:5`].sort().join(' '), 'InventoryManager: with the values');
     ok((await api('GET', `/api/inventory/families/${fam}/issues?page=0&pageSize=1`, sk)).length === 1, 'page=0&pageSize=1 gives one row');
     await expectError('GET', `/api/inventory/families/${fam}/issues`, await userToken(admin, await roleOnlyUser(admin, 'FinanceManager', 'fm-af4')), undefined, 403);
   });

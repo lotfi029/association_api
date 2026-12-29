@@ -30,6 +30,17 @@ namespace Inventory.Application.Features.Purchasing;
 
 internal static class PurchaseOrderReads
 {
+    /// <summary>The orders the caller may see: those of their warehouses. KL-A3 / PO-6S: the kitchen also sees what it raised and
+    /// its warehouses' orders.</summary>
+    public static IQueryable<PurchaseOrder> Seen(
+        InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser currentUser, IReadOnlyList<Guid> kitchenIds)
+    {
+        IQueryable<PurchaseOrder> scoped = db.PurchaseOrders.ApplyWarehouseScope(warehouseContext);
+        return KitchenPurchaseOrderAccess.KitchenSees(currentUser)
+            ? scoped.Union(db.PurchaseOrders.Where(p => p.Source != PurchaseOrderSource.Manual || kitchenIds.Contains(p.WarehouseId)))
+            : scoped;
+    }
+
     public static async Task<Dictionary<Guid, string>> SupplierNamesAsync(ISupplierDirectory suppliers, IEnumerable<Guid?> ids, CancellationToken ct)
     {
         Guid[] distinct = [.. ids.Where(i => i is not null).Select(i => i!.Value).Distinct()];
@@ -60,6 +71,8 @@ internal sealed class GetPurchaseOrdersValidator : AbstractValidator<GetPurchase
         RuleFor(q => q.Source).Must(s => EnumInput.TryParseDefined<PurchaseOrderSource>(s, out _)).When(q => q.Source is not null)
             .WithMessage("مصدر أمر الشراء غير صالح.");
         RuleFor(q => q.Kind).Must(WarehouseKinds.IsValid).WithMessage(WarehouseKinds.InvalidMessage);
+        RuleFor(q => q.Search).MaximumLength(100);
+        RuleFor(q => q).Must(q => q.From is null || q.To is null || q.From <= q.To).WithMessage("بداية الفترة بعد نهايتها.");
     }
 }
 
@@ -69,11 +82,8 @@ internal sealed class GetPurchaseOrdersHandler(
 {
     public async Task<Result<IReadOnlyList<PurchaseOrderSummary>>> HandleAsync(GetPurchaseOrdersQuery query, CancellationToken ct = default)
     {
-        IQueryable<PurchaseOrder> scoped = db.PurchaseOrders.ApplyWarehouseScope(warehouseContext);
         IReadOnlyList<Guid> kitchenIds = await kitchenWarehouses.GetIdsAsync(ct); // every caller: the rows' ToKitchen needs it
-        IQueryable<PurchaseOrder> orders = KitchenPurchaseOrderAccess.KitchenSees(currentUser) // KL-A3 / PO-6S: the kitchen also sees what it raised and its warehouses' orders
-            ? scoped.Union(db.PurchaseOrders.Where(p => p.Source != PurchaseOrderSource.Manual || kitchenIds.Contains(p.WarehouseId)))
-            : scoped;
+        IQueryable<PurchaseOrder> orders = PurchaseOrderReads.Seen(db, warehouseContext, currentUser, kitchenIds);
         orders = orders.WhereCreatedByMe(query.CreatedByMe, currentUser, p => p.CreatedByEmployeeId); // after the union, so it narrows both sides
         if (query.Kitchen is { } kitchen)
         {
@@ -108,6 +118,37 @@ internal sealed class GetPurchaseOrdersHandler(
             orders = orders.Where(p => p.SupplierId == supplierId);
         }
 
+        if (query.AwaitingReceipt is { } awaiting)
+        {
+            orders = orders.Where(p => (p.Status == PurchaseOrderStatus.InProgress || p.Status == PurchaseOrderStatus.PartiallyReceived) == awaiting);
+        }
+
+        if (query.From is { } from)
+        {
+            DateTime fromUtc = OrganizationCalendar.LocalDayStartUtc(from);
+            orders = orders.Where(p => p.CreatedAtUtc >= fromUtc);
+        }
+
+        if (query.To is { } to)
+        {
+            DateTime toUtc = OrganizationCalendar.LocalDayStartUtc(to.AddDays(1));
+            orders = orders.Where(p => p.CreatedAtUtc < toUtc);
+        }
+
+        if (LikePattern.Contains(query.Search) is { } pattern)
+        {
+            // Every supplier the text names (a few hundred at most): a cut list would hide orders without saying so.
+            IReadOnlyList<Guid> named = await suppliers.SearchIdsByNameAsync(query.Search, int.MaxValue, ct);
+            orders = orders.Where(p => EF.Functions.ILike(p.Number, pattern, LikePattern.EscapeChar)
+                || p.SupplierId != null && named.Contains(p.SupplierId.Value));
+        }
+
+        if (query.ItemId is { } itemId)
+        {
+            orders = orders.Where(p => db.PurchaseOrderLines.Any(l => l.PurchaseOrderId == p.Id
+                && db.Items.Any(i => i.Id == l.ProductId && (i.Id == itemId || i.VariantOfId == itemId))));
+        }
+
         var rows = await orders
             .OrderByDescending(p => p.Number).ThenBy(p => p.Id)
             .Select(p => new
@@ -120,6 +161,7 @@ internal sealed class GetPurchaseOrdersHandler(
                 p.Status,
                 p.CreatedAtUtc,
                 p.CreatedByEmployeeId,
+                p.RequestedDeliveryDate,
                 WarehouseNameAr = db.Warehouses.Where(w => w.Id == p.WarehouseId).Select(w => w.NameAr).FirstOrDefault(),
                 ToKitchen = kitchenIds.Contains(p.WarehouseId) || db.Warehouses.Any(w => w.Id == p.WarehouseId && w.IsKitchenStore),
                 LineCount = db.PurchaseOrderLines.Count(l => l.PurchaseOrderId == p.Id),
@@ -134,7 +176,8 @@ internal sealed class GetPurchaseOrdersHandler(
             .. rows.Select(r => new PurchaseOrderSummary(
                 r.Id, r.Number, r.WarehouseId, r.WarehouseNameAr, r.SupplierId,
                 r.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, r.Source.ToString(), r.Status.ToString(),
-                r.LineCount, r.Ordered, r.Received, r.CreatedAtUtc, r.ToKitchen, r.CreatedByEmployeeId)),
+                r.LineCount, r.Ordered, r.Received, r.CreatedAtUtc, r.ToKitchen, r.CreatedByEmployeeId,
+                r.RequestedDeliveryDate)),
         ];
 
         return Result.Success<IReadOnlyList<PurchaseOrderSummary>>(new PagedList<PurchaseOrderSummary>(items, rows.TotalCount));
@@ -236,6 +279,7 @@ internal sealed class CreatePurchaseOrderHandler(
         }
 
         PurchaseOrder order = orderResult.Value!;
+        order.SetRequestedDeliveryDate(command.RequestedDeliveryDate);
         db.PurchaseOrders.Add(order);
         await db.SaveChangesAsync(ct);
         return Result.Success(order.Id);
@@ -308,6 +352,10 @@ internal sealed class UpdatePurchaseOrderHeaderHandler(
         }
 
         order.UpdateHeader(command.WarehouseId, command.SupplierId, command.Notes);
+        if (command.SetsRequestedDeliveryDate)
+        {
+            order.SetRequestedDeliveryDate(command.RequestedDeliveryDate);
+        }
 
         await db.SaveChangesAsync(ct);
         return Result.Success();
@@ -506,7 +554,7 @@ internal sealed class SendPurchaseOrderValidator : AbstractValidator<SendPurchas
 }
 
 /// <summary>
-/// PO-6S: «بدء التنفيذ» - whoever may edit the order starts it in one step: <c>PurchaseOrders.Manage</c> within the
+/// PO-6S: «تأكيد الأمر» - whoever may edit the order starts it in one step: <c>PurchaseOrders.Manage</c> within the
 /// order's warehouse, <c>Kitchen.Purchases.Manage</c> for a kitchen warehouse, or the kitchen
 /// (<c>Kitchen.MaterialRequests.Submit</c>) for a Draft it raised. Draft → InProgress. No second person is needed. With no
 /// supplier the seeded «الجمعية» is put on the order; the supplier must be active; at least one line.

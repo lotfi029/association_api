@@ -1676,7 +1676,7 @@
     <value>هذه الإعارة ليست مسودة.</value>
   </data>
   <data name="Lending.NotActive" xml:space="preserve">
-    <value>هذه الإعارة ليست لدى المستفيد.</value>
+    <value>هذه الإعارة ليست لدى الأسرة.</value>
   </data>
   <data name="Lending.Empty" xml:space="preserve">
     <value>أضف جهازًا واحدًا على الأقل قبل التسليم.</value>
@@ -1757,7 +1757,7 @@
     <value>لا يمكن لمقدّم الطلب اعتماد طلبه أو رفضه.</value>
   </data>
   <data name="Retirement.NotPending" xml:space="preserve">
-    <value>طلب التكهين ليس بانتظار الاعتماد.</value>
+    <value>طلب التكهين نُفّذ أو أُلغي من قبل.</value>
   </data>
   <data name="Retirement.DetailsRequired" xml:space="preserve">
     <value>التفاصيل مطلوبة لهذا السبب.</value>
@@ -1988,7 +1988,7 @@
     <value>رقم الدفعة هذا محجوز.</value>
   </data>
   <data name="StockEntry.SerialCountMismatch" xml:space="preserve">
-    <value>الأرقام التسلسلية يجب أن تكون رقمًا لكل وحدة، مختلفة وغير فارغة.</value>
+    <value>الأرقام التسلسلية يجب أن تكون رقمًا لكل جهاز، مختلفة وغير فارغة.</value>
   </data>
   <data name="StockEntry.SourceEntryInvalid" xml:space="preserve">
     <value>الصرف المرتبط يجب أن يكون صرفًا مرحّلًا لنفس المستفيد ومن نفس المخزن.</value>
@@ -2108,7 +2108,7 @@
     <value>المخزن موقوف - لا يدخله ولا يخرج منه شيء.</value>
   </data>
   <data name="Warehouse.HasOpenItems" xml:space="preserve">
-    <value>في المخزن رصيد أو مستندات مفتوحة أو وحدات إعارة أو إعارات - انقلها أو أغلقها أولًا.</value>
+    <value>في المخزن رصيد أو مستندات مفتوحة أو أجهزة أو إعارات - انقلها أو أغلقها أولًا.</value>
   </data>
   <data name="ContributionKind.LastRouting" xml:space="preserve">
     <value>هذا آخر نوع مساهمة فعّال يُدخل البضاعة إلى المخزون - إيصالات الاستلام تحتاجه.</value>
@@ -2117,7 +2117,7 @@
     <value>جزء من رصيد هذا الصنف في مخزن مطبخ - الإعارة من المخازن الرئيسية فقط. انقله أولًا.</value>
   </data>
   <data name="Product.LendableTooManyUnits" xml:space="preserve">
-    <value>سيُنشأ أكثر من 500 وحدة دفعة واحدة - سجّلها على أجزاء.</value>
+    <value>سيُنشأ أكثر من 500 جهاز دفعة واحدة - سجّلها على أجزاء.</value>
   </data>
   <data name="Warehouse.KeeperEmployeeNotFound" xml:space="preserve">
     <value>الموظف غير موجود أو غير نشط.</value>
@@ -2150,7 +2150,7 @@
     <value>القالب يحتاج سمة واحدة على الأقل.</value>
   </data>
   <data name="Item.LendableLocked" xml:space="preserve">
-    <value>يوجد مخزون أو وحدات لهذا الصنف؛ لا يمكن تغيير كونه صنف عهدة بعد الآن.</value>
+    <value>يوجد مخزون أو أجهزة لهذا الصنف؛ لا يمكن تغيير كونه صنف عهدة بعد الآن.</value>
   </data>
   <data name="Item.LendableNeedsWholeUnit" xml:space="preserve">
     <value>وحدة مخزون صنف العهدة يجب ألا تقبل الكسور.</value>
@@ -2222,7 +2222,7 @@
     <value>لا يمكن تعديل المستند إلا وهو مسودة.</value>
   </data>
   <data name="Doc.NotSubmitted" xml:space="preserve">
-    <value>هذا الإجراء لمستند معتمد فقط.</value>
+    <value>هذا الإجراء لمستند منفَّذ فقط.</value>
   </data>
   <data name="Doc.NotCancelled" xml:space="preserve">
     <value>لا يُعدَّل إلا مستند ملغى.</value>
@@ -2237,7 +2237,7 @@
     <value>الصنف مكرر في بندين.</value>
   </data>
   <data name="Doc.HasReturns" xml:space="preserve">
-    <value>يوجد مرتجع معتمد على هذا المستند؛ ألغِه أولًا.</value>
+    <value>يوجد مرتجع منفَّذ على هذا المستند؛ ألغِه أولًا.</value>
   </data>
   <data name="Doc.AlreadyAmended" xml:space="preserve">
     <value>عُدِّل هذا المستند من قبل.</value>
@@ -2288,10 +2288,10 @@
     <value>الكمية المستلمة أكبر من المتبقي في أمر الشراء.</value>
   </data>
   <data name="Receipt.SerialCountMismatch" xml:space="preserve">
-    <value>صنف الإعارة يحتاج رقمًا تسلسليًا لكل وحدة (أو الترقيم التلقائي).</value>
+    <value>صنف الإعارة يحتاج رقمًا تسلسليًا لكل جهاز (أو الترقيم التلقائي).</value>
   </data>
   <data name="Receipt.UnitsInUse" xml:space="preserve">
-    <value>وحدات هذا المستند نُقلت أو أُعيرت؛ لا يمكن إلغاؤه.</value>
+    <value>أجهزة هذا المستند نُقلت أو أُعيرت؛ لا يمكن إلغاؤه.</value>
   </data>
   <data name="Issue.FamilyRequired" xml:space="preserve">
     <value>الصرف لمستفيد يحتاج تحديد المستفيد.</value>
@@ -2309,7 +2309,7 @@
     <value>الصرف للمطبخ غير متاح بعد.</value>
   </data>
   <data name="Issue.ProofRequired" xml:space="preserve">
-    <value>أرفق إثبات الاستلام قبل الاعتماد.</value>
+    <value>أرفق إثبات الاستلام قبل الصرف.</value>
   </data>
   <data name="Issue.ItemIsLendable" xml:space="preserve">
     <value>صنف الإعارة يُعار ولا يُصرف.</value>
@@ -2324,13 +2324,13 @@
     <value>المستلم أكبر مما أُرسل.</value>
   </data>
   <data name="Transfer.UnitsRequired" xml:space="preserve">
-    <value>صنف الإعارة يُنقل بوحدات مختارة: وحدة لكل كمية، متاحة في مخزن المصدر.</value>
+    <value>صنف الإعارة يُنقل بأجهزة مختارة: جهاز لكل واحد من الكمية، متاح في مخزن المصدر.</value>
   </data>
   <data name="Transfer.LendingOneStepOnly" xml:space="preserve">
-    <value>وحدات الإعارة تُنقل فقط بين مخازن لا تشترط الاستلام.</value>
+    <value>أجهزة الإعارة تُنقل فقط بين مخازن لا تشترط الاستلام.</value>
   </data>
   <data name="Transfer.NotTwoStep" xml:space="preserve">
-    <value>مخزن الوجهة لا يشترط الاستلام؛ اعتمد التحويل مباشرة.</value>
+    <value>مخزن الوجهة لا يشترط الاستلام؛ نفِّذ التحويل مباشرة.</value>
   </data>
   <data name="Transfer.TwoStep" xml:space="preserve">
     <value>مخزن الوجهة يشترط الاستلام؛ أرسل التحويل.</value>
@@ -2339,7 +2339,7 @@
     <value>صنف الإعارة يُسوّى بالتكهين أو «عُثر عليه» أو برصيد افتتاحي.</value>
   </data>
   <data name="Adjustment.StockChanged" xml:space="preserve">
-    <value>تحرك الرصيد بعد تحميل البنود؛ حمّلها من جديد.</value>
+    <value>تحرك الرصيد بعد حفظ التسوية؛ افتحها وراجع الفرق ثم نفِّذها.</value>
   </data>
   <data name="Adjustment.NeedsApproval" xml:space="preserve">
     <value>قيمة هذه التسوية أعلى من حد الاعتماد.</value>
@@ -2636,7 +2636,7 @@
     <value>هذا الحذف يمس سجلات مطبخ لا تديره - يحتاج مستخدمًا يدير كل المطابخ المعنية.</value>
   </data>
   <data name="Doc.ReturnOriginalNotSubmitted" xml:space="preserve">
-    <value>المستند الأصلي لم يعد مُعتمدًا؛ لا يمكن اعتماد المرتجع.</value>
+    <value>المستند الأصلي لم يعد منفَّذًا؛ لا يمكن تنفيذ المرتجع.</value>
   </data>
   <data name="Doc.ReturnWarehouseMismatch" xml:space="preserve">
     <value>المرتجع يبقى على مخزن المستند الأصلي.</value>
@@ -2891,7 +2891,7 @@
     <value>السطر غير المستلَم يحتاج ملاحظة.</value>
   </data>
   <data name="Program.NotPaidYet" xml:space="preserve">
-    <value>صرف هذا السطر لم يُرحّل، أو إذن صرفه المخزني لم يُرسل بعد.</value>
+    <value>صرف هذا السطر لم يُرحّل، أو إذن صرفه المخزني لم يُنفَّذ بعد.</value>
   </data>
   <data name="Program.ProofNotFound" xml:space="preserve">
     <value>لا يوجد ملف إثبات لهذا السطر.</value>
@@ -3116,7 +3116,7 @@
     <value>اذكر لماذا لم يستلم المستفيد.</value>
   </data>
   <data name="Spn.IssueNotSubmitted" xml:space="preserve">
-    <value>إذن الصرف المخزني لهذا البند لم يُرسَل بعد.</value>
+    <value>إذن الصرف المخزني لهذا البند لم يُنفَّذ بعد.</value>
   </data>
   <data name="Spn.RangeInvalid" xml:space="preserve">
     <value>الفترة غير صحيحة (سنتان على الأكثر).</value>
@@ -3494,5 +3494,8 @@
   </data>
   <data name="Permission.CannotLiftDenialYouLack" xml:space="preserve">
     <value>لا يمكنك إلغاء منع صلاحية لا تملكها، ولا تقديم موعد انتهائه؛ اطلب ذلك من مسؤول النظام.</value>
+  </data>
+  <data name="Item.BelowMinimumNotPermitted" xml:space="preserve">
+    <value>لا تملك صلاحية عرض الأصناف تحت حد الطلب.</value>
   </data>
 </root>

@@ -4,7 +4,7 @@
 import { EXPECTED_CATALOG, suite } from '../proofs/lib.mjs';
 import { group, plainItem, roleOnlyUser, unit } from '../inv3/inv3lib.mjs';
 import { request, userToken, waitFor } from '../proofs/lib.mjs';
-import { addDays, api, eq, ok, sql1, v3 } from './kv2lib.mjs';
+import { addDays, api, eq, hasDevRoutes, log, ok, sql1, v3 } from './kv2lib.mjs';
 import { pnkWorld } from './pnk.mjs';
 
 const REMOVED = ['Inventory.Warehouses.AssignKeeper', 'Inventory.Warehouses.OperateAll', 'Inventory.Stock.ViewAllWarehouses'];
@@ -272,7 +272,9 @@ export default async function kla6(admin) {
     eq((await storeRow(here, sugar)).inTransit, 0, 'cancelled');
   });
 
-  await s.proof('KLA6.11', 'store «في الطريق»: a transfer on its way still counts, once, next to an order (the dev line transfer: nothing else makes one now)', async () => {
+  // association_docs#250: only the dev route makes such a transfer (a line buys what it lacks), so on a stack there is nothing to prove.
+  if (!(await hasDevRoutes(admin))) log('SKIPPED kv2-kla6 KLA6.11 - needs /api/kitchen/dev/line-transfer, which only a Development API has');
+  else await s.proof('KLA6.11', 'store «في الطريق»: a transfer on its way still counts, once, next to an order (the dev line transfer: nothing else makes one now)', async () => {
     const here = await kitchenWarehouse(`KPROOF KLA6 تحويل ${w.t}`);
     await api('PUT', `/api/inventory/warehouses/${here}/require-receiving`, admin, { requireReceiving: true });
     const line = lineId(await newLine(admin, m.lentilSoup.id, 100, { fundId: w.general, warehouseId: here }));

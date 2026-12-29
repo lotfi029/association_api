@@ -63,7 +63,7 @@ internal sealed class InventoryPermissionSource : IPermissionSource
         Def(InventoryPermissions.Products.Create, "Products", "Create", "إضافة صنف", impliedBy: InventoryPermissions.Products.View),
         Def(InventoryPermissions.Products.Update, "Products", "Update", "تعديل بيانات الصنف", impliedBy: InventoryPermissions.Products.View),
         Def(InventoryPermissions.Products.ChangeStatus, "Products", "ChangeStatus", "تغيير حالة الصنف", impliedBy: InventoryPermissions.Products.View),
-        Def(InventoryPermissions.Products.SetStockLevel, "Products", "SetStockLevel", "تحديد الحد الأدنى للمخزون", impliedBy: InventoryPermissions.Products.View),
+        Def(InventoryPermissions.Products.SetStockLevel, "Products", "SetStockLevel", "تحديد حد الطلب", impliedBy: InventoryPermissions.Products.View),
     ];
 
     private static IReadOnlyList<PermissionDefinition> DeclareCategories() =>

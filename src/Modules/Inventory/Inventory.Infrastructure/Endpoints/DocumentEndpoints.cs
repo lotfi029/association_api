@@ -48,8 +48,8 @@ internal sealed class DocumentEndpoints : IEndpoint
                 IQueryHandler<GetDocumentsQuery, IReadOnlyList<DocumentSummary>> handler, HttpContext http, CancellationToken ct,
                 string? status = null, Guid? warehouseId = null, DateOnly? from = null, DateOnly? to = null, string? search = null,
                 Guid? supplierId = null, Guid? familyId = null, bool? isReturn = null, int? page = null, int? pageSize = null,
-                Guid? purchaseOrderId = null, string? receiptKind = null) =>
-                (await handler.HandleAsync(new GetDocumentsQuery(type, status, warehouseId, from, to, search, supplierId, familyId, isReturn, page, pageSize, purchaseOrderId, receiptKind), ct))
+                Guid? purchaseOrderId = null, string? receiptKind = null, bool? waiting = null, Guid? itemId = null) =>
+                (await handler.HandleAsync(new GetDocumentsQuery(type, status, warehouseId, from, to, search, supplierId, familyId, isReturn, page, pageSize, purchaseOrderId, receiptKind, Waiting: waiting, ItemId: itemId), ct))
                     .Match(list => ListResults.Ok(list, http), r => r.ToProblem()))
                 .RequirePermission(view);
 
@@ -58,9 +58,13 @@ internal sealed class DocumentEndpoints : IEndpoint
                 .RequirePermission(view);
 
             g.MapGet("/{id:guid}/preview", async (Guid id, IQueryHandler<PreviewDocumentQuery, DocumentPreview> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new PreviewDocumentQuery(type, id), ct)).Match(
-                    p => Results.Ok(p with { Problems = [.. (p.ProblemErrors ?? []).Select(e => e.LocalizedMessage())] }), r => r.ToProblem()))
+                (await handler.HandleAsync(new PreviewDocumentQuery(type, id), ct)).Match(p => Results.Ok(InWords(p)), r => r.ToProblem()))
                 .RequirePermission(view);
+
+            // association_docs#238: what a document that is only typed would do; the form asks as it is filled in.
+            g.MapPost("/preview", async (PreviewRequest request, IQueryHandler<PreviewDraftQuery, DocumentPreview> handler, CancellationToken ct) =>
+                (await handler.HandleAsync(new PreviewDraftQuery(type, request.Header, request.Lines, request.ReturnAgainstId), ct)).Match(p => Results.Ok(InWords(p)), r => r.ToProblem()))
+                .RequirePermission(create);
 
             g.MapPost("/", async (CreateRequest request, ICommandHandler<CreateDocumentCommand, DocumentCreated> handler, CancellationToken ct) =>
                 (await handler.HandleAsync(new CreateDocumentCommand(type, request.Header, request.Lines), ct))
@@ -146,8 +150,8 @@ internal sealed class DocumentEndpoints : IEndpoint
             IQueryHandler<GetDocumentsQuery, IReadOnlyList<DocumentSummary>> handler, HttpContext http, CancellationToken ct,
             string? docType = null, string? status = null, Guid? warehouseId = null, DateOnly? from = null, DateOnly? to = null, string? search = null,
             Guid? supplierId = null, Guid? familyId = null, bool? isReturn = null, int? page = null, int? pageSize = null,
-            Guid? purchaseOrderId = null, string? receiptKind = null, bool? createdByMe = null) =>
-            (await handler.HandleAsync(new GetDocumentsQuery(docType, status, warehouseId, from, to, search, supplierId, familyId, isReturn, page, pageSize, purchaseOrderId, receiptKind, createdByMe), ct))
+            Guid? purchaseOrderId = null, string? receiptKind = null, bool? createdByMe = null, bool? waiting = null, Guid? itemId = null) =>
+            (await handler.HandleAsync(new GetDocumentsQuery(docType, status, warehouseId, from, to, search, supplierId, familyId, isReturn, page, pageSize, purchaseOrderId, receiptKind, createdByMe, waiting, itemId), ct))
                 .Match(list => ListResults.Ok(list, http), r => r.ToProblem()))
             .RequireAnyPermission(InventoryPermissions.StockEntries.View, InventoryPermissions.StockCounts.View, InventoryPermissions.OpeningBalances.View)
             .WithTags("Inventory.Documents");
@@ -174,7 +178,16 @@ internal sealed class DocumentEndpoints : IEndpoint
             .RequirePermission(InventoryPermissions.Warehouses.Update).WithTags("Inventory.Warehouses");
     }
 
+    /// <summary>The problems as a reader sees them: sentences, never codes.</summary>
+    private static DocumentPreview InWords(DocumentPreview p) => p with
+    {
+        Problems = [.. (p.ProblemErrors ?? []).Select(e => e.LocalizedMessage())],
+        LineProblems = [.. p.LineProblems.Select(l => l.Error is { } why ? l with { Message = why.LocalizedMessage() } : l)],
+    };
+
     private sealed record CreateRequest(DocumentHeaderInput Header, IReadOnlyList<DocumentLineInput>? Lines);
+
+    private sealed record PreviewRequest(DocumentHeaderInput Header, IReadOnlyList<DocumentLineInput>? Lines, Guid? ReturnAgainstId = null);
 
     private sealed record LinesRequest(IReadOnlyList<DocumentLineInput>? Lines);
 

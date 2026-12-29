@@ -59,24 +59,19 @@ export default async function docs(admin) {
   for (const p of ['Inventory.StockCounts.View', 'Inventory.StockCounts.Create', 'Inventory.StockCounts.Submit']) await grantPermission(admin, sk, p);
   const skToken = await userToken(admin, sk);
 
-  await s.proof('P3.11', 'Adjustment.NeedsApproval for a keeper without Approve (threshold 50); Adjustment.StockChanged after a move', async () => {
-    await api('PUT', '/api/inventory/settings/Inventory.AdjustmentApprovalThreshold', admin, { value: '50' }, [200, 204]);
-    try {
-      const sa = await api('POST', doc('sa'), skToken, { header: header({ targetWarehouseId: main, reason: 'KPROOF' }), lines: [] });
-      await api('POST', `${doc('sa', sa.id)}/load-lines`, skToken, { groupId: null, itemIds: [oil] });
-      await api('PUT', `${doc('sa', sa.id)}/lines`, skToken, { lines: [line(oil, 0, { countedQty: 40 })] }); // −10 × 10 = 100 > 50
-      await expectError('POST', `${doc('sa', sa.id)}/submit`, skToken, {}, 403, 'Adjustment.NeedsApproval');
-      // the admin (Approve) can; but first move stock so the snapshot is stale
-      await submit('si', { sourceWarehouseId: main, issueTo: 'Internal', reason: 'KPROOF' }, [line(oil, 1)]);
-      await expectError('POST', `${doc('sa', sa.id)}/submit`, admin, {}, 409, 'Adjustment.StockChanged');
-      await api('POST', `${doc('sa', sa.id)}/load-lines`, admin, { groupId: null, itemIds: [oil] });
-      await api('PUT', `${doc('sa', sa.id)}/lines`, admin, { lines: [line(oil, 0, { countedQty: 40 })] });
-      await api('POST', `${doc('sa', sa.id)}/submit`, admin, {});
-      log(`  admin (Approve) submitted after reload; psql oil in Main: ${qty(oil, main)}`);
-      eq(qty(oil, main), '40.000', 'oil after the adjustment');
-    } finally {
-      await api('PUT', '/api/inventory/settings/Inventory.AdjustmentApprovalThreshold', admin, { value: '0' }, [200, 204]);
-    }
+  // association_docs#250: the approval limit left with the approvals (NOAPP), and its setting answers 404 (P5.8). What stays: whoever
+  // may finish a count finishes it, whatever its value, and a balance that moved since the draft stops it.
+  await s.proof('P3.11', 'a count: Adjustment.StockChanged after a move; loaded again, its creator finishes it, with no limit on its value', async () => {
+    const sa = await api('POST', doc('sa'), skToken, { header: header({ targetWarehouseId: main, reason: 'KPROOF' }), lines: [] });
+    await api('POST', `${doc('sa', sa.id)}/load-lines`, skToken, { groupId: null, itemIds: [oil] });
+    await api('PUT', `${doc('sa', sa.id)}/lines`, skToken, { lines: [line(oil, 0, { countedQty: 40 })] }); // −10 × 10 = 100
+    await submit('si', { sourceWarehouseId: main, issueTo: 'Internal', reason: 'KPROOF' }, [line(oil, 1)]);
+    await expectError('POST', `${doc('sa', sa.id)}/submit`, skToken, {}, 409, 'Adjustment.StockChanged');
+    await api('POST', `${doc('sa', sa.id)}/load-lines`, skToken, { groupId: null, itemIds: [oil] });
+    await api('PUT', `${doc('sa', sa.id)}/lines`, skToken, { lines: [line(oil, 0, { countedQty: 40 })] });
+    await api('POST', `${doc('sa', sa.id)}/submit`, skToken, {});
+    log(`  its creator submitted after reload; psql oil in Main: ${qty(oil, main)}`);
+    eq(qty(oil, main), '40.000', 'oil after the adjustment');
   });
 
   await s.proof('P3.12', 'concurrency: two parallel SIs for the last unit - exactly one succeeds, balance never < 0', async () => {
@@ -123,7 +118,11 @@ export default async function docs(admin) {
       });
     const pick = sql1(`select "Id" from inv."LendableUnits" where "ItemId"='${chair}' order by "UnitNumber" limit 1`);
     const store = await wh('KP3D-B', 'KPROOF مخزن ب');
-    await submit('st', { sourceWarehouseId: main, targetWarehouseId: store }, [line(chair, 1, { unitIds: [pick] })]);
+    const st = await submit('st', { sourceWarehouseId: main, targetWarehouseId: store }, [line(chair, 1, { unitIds: [pick] })]);
+    // association_docs#240: the printed sheet of a transfer names the serial numbers of the devices it moved.
+    const serial = sql1(`select "SerialNumber" from inv."LendableUnits" where "Id"='${pick}'`);
+    eq(JSON.stringify((await api('GET', doc('st', st.id), admin)).lines[0].unitSerials), JSON.stringify([serial]), 'the serial numbers of the moved devices');
+    eq((await api('GET', doc('pr', pr.id), admin)).lines[0].unitSerials ?? null, null, 'a receipt has its own in serialNumbers');
     const moved = sql1(`select "WarehouseId" = '${store}' from inv."LendableUnits" where "Id"='${pick}'`);
     log(`  ST moved unit ${pick}: in store B = ${moved}; balances Main ${qty(chair, main)}, B ${qty(chair, store)}`);
     eq(moved, 't', 'unit moved');
@@ -134,9 +133,12 @@ export default async function docs(admin) {
       familyId: family, beneficiaryId: null, warehouseId: main, purpose: 'KPROOF', periodType: 'Open', lentOn: null,
       expectedReturnDate: null, receiverName: 'KPROOF', receiverNationalId: null, receiverPhone: null, isHistorical: false, notes: null, unitIds: [other],
     });
+    // The pledge setting is put back as it was: left on, it turns every later hand-over of this database into a draft
+    // (the needs proofs then fail at their lending steps).
+    const pledgeWas = (await api('GET', '/api/inventory/settings', admin)).find((x) => x.key === 'Lending.PledgeRequired').value;
     await api('PUT', '/api/inventory/settings/Lending.PledgeRequired', admin, { value: 'false' }, [200, 204]);
     try { await api('PUT', `/api/inventory/lendings/${lending.id}/handover`, admin, { lentOn: null }); }
-    finally { await api('PUT', '/api/inventory/settings/Lending.PledgeRequired', admin, { value: 'true' }, [200, 204]); }
+    finally { await api('PUT', '/api/inventory/settings/Lending.PledgeRequired', admin, { value: pledgeWas }, [200, 204]); }
     log(`  lending ${lending.number} handed over; unit status ${sql1(`select "Status" from inv."LendableUnits" where "Id"='${other}'`)} (2 = OnLoan); Main ${qty(chair, main)}`);
     eq(qty(chair, main), '1.000', 'hand-over −1');
     await expectError('POST', `${doc('pr', pr.id)}/cancel`, admin, { reason: 'KPROOF' }, 409, 'Receipt.UnitsInUse');

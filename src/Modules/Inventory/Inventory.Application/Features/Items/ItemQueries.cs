@@ -4,6 +4,8 @@ using BuildingBlocks.Persistence;
 using BuildingBlocks.Validation;
 using FluentValidation;
 using Inventory.Application.Features.Categories;
+using Inventory.Application.Features.Reports;
+using Inventory.Contracts;
 using Inventory.Contracts.Items;
 using Inventory.Domain.Errors;
 using Inventory.Domain.Items;
@@ -30,15 +32,15 @@ internal sealed class GetItemsValidator : AbstractValidator<GetItemsQuery>
 {
     public GetItemsValidator()
     {
-        RuleFor(q => q.Kind).Must(k => k is null || k.ToLowerInvariant() is "plain" or "template" or "variant" or "stock")
-            .WithMessage("النوع: plain أو template أو variant أو stock.");
+        RuleFor(q => q.Kind).Must(k => k is null || k.ToLowerInvariant() is "plain" or "template" or "variant" or "stock" or "main")
+            .WithMessage("النوع: plain أو template أو variant أو stock أو main.");
         RuleFor(q => q.Ids).Must(ids => ids is null || ids.Count <= 200).WithMessage("لا يزيد عدد المعرفات عن 200.");
         RuleFor(q => q.Search).MaximumLength(100);
         this.ApplyOptionalPagingRules(q => q.Page, q => q.PageSize);
     }
 }
 
-internal sealed class GetItemsHandler(InventoryDbContext db) : IQueryHandler<GetItemsQuery, IReadOnlyList<ItemSummary>>
+internal sealed class GetItemsHandler(InventoryDbContext db, IWarehouseContext warehouses) : IQueryHandler<GetItemsQuery, IReadOnlyList<ItemSummary>>
 {
     public async Task<Result<IReadOnlyList<ItemSummary>>> HandleAsync(GetItemsQuery query, CancellationToken ct = default)
     {
@@ -51,7 +53,11 @@ internal sealed class GetItemsHandler(InventoryDbContext db) : IQueryHandler<Get
             return Result.Success<IReadOnlyList<ItemSummary>>(await Project(items).ToPagedListAsync(null, null, ct));
         }
 
-        if (!query.IncludeInactive)
+        if (query.Active is { } active)
+        {
+            items = items.Where(i => i.IsActive == active);
+        }
+        else if (!query.IncludeInactive)
         {
             items = items.Where(i => i.IsActive);
         }
@@ -61,8 +67,13 @@ internal sealed class GetItemsHandler(InventoryDbContext db) : IQueryHandler<Get
             items = items.Where(i => groupIds.Contains(i.ItemGroupId));
         }
 
+        // A template stands for its variants in these lists, so a variant's name or code finds it.
+        bool byVariant = query.Kind?.ToLowerInvariant() is "main" or "template";
         switch (query.Kind?.ToLowerInvariant())
         {
+            case "main":
+                items = items.Where(i => i.VariantOfId == null);
+                break;
             case "plain":
                 items = items.Where(i => !i.IsTemplate && i.VariantOfId == null);
                 break;
@@ -87,21 +98,29 @@ internal sealed class GetItemsHandler(InventoryDbContext db) : IQueryHandler<Get
             items = items.Where(i => i.IsLendable == lendable);
         }
 
+        if (query.BelowMinimum)
+        {
+            items = LowStock.Under(db, warehouses, items);
+        }
+
         if (LikePattern.Contains(query.Search) is { } pattern)
         {
-            items = items.Where(i => EF.Functions.ILike(i.Code, pattern, LikePattern.EscapeChar) || EF.Functions.ILike(i.NameAr, pattern, LikePattern.EscapeChar));
+            items = items.Where(i => EF.Functions.ILike(i.Code, pattern, LikePattern.EscapeChar) || EF.Functions.ILike(i.NameAr, pattern, LikePattern.EscapeChar)
+                || byVariant && db.Items.Any(v => v.VariantOfId == i.Id
+                    && (EF.Functions.ILike(v.Code, pattern, LikePattern.EscapeChar) || EF.Functions.ILike(v.NameAr, pattern, LikePattern.EscapeChar))));
         }
 
         PagedList<ItemSummary> page = await Project(items).ToPagedListAsync(query.Page, query.PageSize, ct);
         return Result.Success<IReadOnlyList<ItemSummary>>(page);
     }
 
-    private static IQueryable<ItemSummary> Project(IQueryable<Item> items) =>
+    private IQueryable<ItemSummary> Project(IQueryable<Item> items) =>
         items.OrderBy(i => i.Code).ThenBy(i => i.Id)
             .Select(i => new ItemSummary(
                 i.Id, i.Code, i.NameAr, i.ItemGroupId, i.StockUomId,
                 i.IsTemplate ? ItemKinds.Template : i.VariantOfId == null ? ItemKinds.Plain : ItemKinds.Variant,
-                i.VariantOfId, i.IsLendable, i.DefaultLoanDays, i.Description, i.IsActive));
+                i.VariantOfId, i.IsLendable, i.DefaultLoanDays, i.Description, i.IsActive,
+                i.IsTemplate ? db.Items.Count(v => v.VariantOfId == i.Id) : 0));
 }
 
 internal sealed class GetItemHandler(InventoryDbContext db) : IQueryHandler<GetItemQuery, ItemDetail>
@@ -136,7 +155,7 @@ internal sealed class GetItemHandler(InventoryDbContext db) : IQueryHandler<GetI
 
         return new ItemDetail(
             new ItemSummary(item.Id, item.Code, item.NameAr, item.ItemGroupId, item.StockUomId, ItemKinds.Of(item.IsTemplate, item.VariantOfId),
-                item.VariantOfId, item.IsLendable, item.DefaultLoanDays, item.Description, item.IsActive),
+                item.VariantOfId, item.IsLendable, item.DefaultLoanDays, item.Description, item.IsActive, variants),
             attributes, values, uoms, variants, UomLocked: moved, LendableLocked: moved);
     }
 }
