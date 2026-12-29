@@ -5,6 +5,7 @@ using BuildingBlocks.Pagination;
 using BuildingBlocks.Persistence;
 using BuildingBlocks.Validation;
 using BuildingBlocks.Web.Files;
+using BuildingBlocks.Web.Results;
 using FluentValidation;
 using Inventory.Contracts;
 using Inventory.Contracts.Documents;
@@ -59,6 +60,11 @@ internal sealed class GetDocumentsHandler(InventoryDbContext db, IWarehouseConte
             docs = docs.Where(d => d.Status == status);
         }
 
+        if (query.Waiting == true)
+        {
+            docs = docs.Where(d => d.Status == DocStatus.Draft || d.Status == DocStatus.InTransit);
+        }
+
         docs = docs.ApplyWarehouseFilter(query.WarehouseId);
         if (query.From is { } from)
         {
@@ -111,7 +117,49 @@ internal sealed class GetDocumentsHandler(InventoryDbContext db, IWarehouseConte
                 db.StockDocumentItems.Where(l => l.DocumentId == d.Id).Sum(l => l.Amount),
                 d.CreatedByEmployeeId, d.CreatedAtUtc, d.SubmittedAtUtc, d.Reason))
             .ToPagedListAsync(query.Page, query.PageSize, ct);
-        return Result.Success<IReadOnlyList<DocumentSummary>>(page);
+        return Result.Success<IReadOnlyList<DocumentSummary>>(await WithWaitsAsync(page, ct));
+    }
+
+    /// <summary>association_docs#237: what each row waits for - why a draft cannot be finished, and the caller's own next step (a word
+    /// of the document's <c>AllowedActions</c>). The reasons of a page are read together.</summary>
+    private async Task<PagedList<DocumentSummary>> WithWaitsAsync(PagedList<DocumentSummary> page, CancellationToken ct)
+    {
+        List<DocumentSummary> drafts = [.. page.Where(d => d.Status == nameof(DocStatus.Draft))];
+        IReadOnlyDictionary<Guid, Error> blocks = await DocumentEffect.BlocksAsync(db, [.. drafts.Select(d => d.Id)], ct);
+        HashSet<Guid> twoStep = await DocumentEffect.TwoStepTargetsAsync(
+            db, [.. drafts.Where(d => d.DocType == nameof(DocType.StockTransfer)).Select(d => d.TargetWarehouseId).OfType<Guid>()], ct);
+        return new PagedList<DocumentSummary>(
+            [.. page.Select(d => d with
+            {
+                BlockedReason = blocks.TryGetValue(d.Id, out Error? why) ? why.LocalizedMessage() : null,
+                NextAction = NextAction(d, blocks.ContainsKey(d.Id), d.TargetWarehouseId is { } target && twoStep.Contains(target)),
+            })],
+            page.TotalCount);
+    }
+
+    private string? NextAction(DocumentSummary d, bool blocked, bool twoStep)
+    {
+        if (d.Status == nameof(DocStatus.InTransit))
+        {
+            return user.HasPermission(InventoryPermissions.StockEntries.Receive) && d.TargetWarehouseId is { } target && WarehouseScopeGuard.CanOperate(warehouses, target)
+                ? "receive"
+                : null;
+        }
+
+        // As StockDocument.PrimaryWarehouseId: the warehouse the goods leave, else the one they enter.
+        if (d.Status != nameof(DocStatus.Draft) || (d.SourceWarehouseId ?? d.TargetWarehouseId) is not { } own || !WarehouseScopeGuard.CanOperate(warehouses, own))
+        {
+            return null;
+        }
+
+        DocType type = Enum.Parse<DocType>(d.DocType);
+        DocTypes.Gate gate = DocTypes.For(type);
+        if (blocked)
+        {
+            return user.HasPermission(gate.Create) ? "edit" : null;
+        }
+
+        return !user.HasPermission(gate.Submit) ? null : type == DocType.StockTransfer && twoStep ? "dispatch" : "submit";
     }
 }
 
@@ -207,8 +255,8 @@ internal sealed class GetDocumentHandler(
 
 /// <summary>
 /// <c>GET /{id}/preview</c> - the prototype's "effect on stock" panel: runs the planner on the draft and simulates the
-/// moving average over today's balances (no lock, nothing written). Problems are the planner's first rule broken, or a
-/// shortage.
+/// moving average over today's balances (no lock, nothing written). Problems are the planner's first rule broken, or each
+/// shortage by name. A finished document answers with what it did (its ledger rows).
 /// </summary>
 internal sealed class PreviewDocumentHandler(
     InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : IQueryHandler<PreviewDocumentQuery, DocumentPreview>
@@ -230,42 +278,24 @@ internal sealed class PreviewDocumentHandler(
         }
 
         List<StockDocumentItem> lines = await db.StockDocumentItems.AsNoTracking().Where(l => l.DocumentId == doc.Id).OrderBy(l => l.LineNo).ToListAsync(ct);
-        PlanStage stage = doc.Status == DocStatus.InTransit ? PlanStage.Receive
-            : type == DocType.StockTransfer && await db.Warehouses.AnyAsync(w => w.Id == doc.TargetWarehouseId && w.RequireReceiving, ct) ? PlanStage.Dispatch
-            : PlanStage.Submit;
+        if (doc.Status is DocStatus.Submitted or DocStatus.Cancelled)
+        {
+            // association_docs#237: a finished document shows what it did; a cancelled one gave everything back.
+            IReadOnlyList<DocumentPreviewRow> did = doc.Status == DocStatus.Submitted ? await DocumentEffect.PostedAsync(db, doc, lines, ct) : [];
+            return new DocumentPreview(false, did, [], type == DocType.StockAdjustment ? did.Sum(r => Math.Abs(r.ValueChange)) : null, []);
+        }
+
+        PlanStage stage = DocumentEffect.StageOf(doc, await DocumentEffect.TwoStepTargetsAsync(db, [doc], ct));
         Result<DocumentPlan> plan = await DocumentPosting.PlanAsync(s, doc, lines, stage, ct);
         if (plan.IsFailure)
         {
             return new DocumentPreview(false, [], [plan.Error.Code], null, [plan.Error]);
         }
 
-        Dictionary<(Guid ItemId, Guid WarehouseId), MovingAverage.State> balances =
+        Dictionary<(Guid ItemId, Guid WarehouseId), MovingAverage.State> start =
             await StockPoster.ReadAsync(db, plan.Value!.Moves.Select(m => (m.ItemId, m.WarehouseId)), ct);
-        Dictionary<(Guid, Guid), MovingAverage.State> start = new(balances);
-        List<Error> problems = [];
-        Dictionary<Guid, decimal> outRates = [];
-        foreach (PlannedMove move in plan.Value.Moves)
-        {
-            (Guid, Guid) key = (move.ItemId, move.WarehouseId);
-            MovingAverage.State before = balances[key];
-            if (move.Qty >= 0)
-            {
-                decimal rate = move.TakesOutRate && outRates.TryGetValue(move.LineId, out decimal left) ? left : move.Rate ?? before.Rate;
-                balances[key] = MovingAverage.In(before, move.Qty, rate).After;
-            }
-            else
-            {
-                Result<(MovingAverage.State After, decimal ValueDifference)> o = MovingAverage.Out(before, -move.Qty, move.Rate);
-                if (o.IsFailure)
-                {
-                    problems.Add(StockErrors.InsufficientPlain);
-                    continue;
-                }
-
-                outRates[move.LineId] = move.Rate ?? before.Rate;
-                balances[key] = o.Value.After;
-            }
-        }
+        (Dictionary<(Guid ItemId, Guid WarehouseId), MovingAverage.State> balances, IReadOnlyList<StockShortage> shortages) = DocumentEffect.Simulate(plan.Value, start);
+        IReadOnlyList<Error> problems = await DocumentEffect.NameAsync(db, shortages, ct);
 
         List<DocumentPreviewRow> rows = [.. balances.Select(b =>
         {
