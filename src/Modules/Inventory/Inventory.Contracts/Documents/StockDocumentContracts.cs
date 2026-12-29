@@ -17,6 +17,8 @@ public sealed record DocumentLineInput(
     Guid ItemId, Guid? UomId, decimal Qty, decimal? Rate, decimal? CountedQty, Guid? ReturnAgainstLineId, Guid? PurchaseOrderLineId,
     IReadOnlyList<string>? SerialNumbers, bool AutoNumber, IReadOnlyList<Guid>? UnitIds, string? Notes, bool UpdatePrice = false);
 
+/// <summary>association_docs#249: Rate, ValuationRate and Amount (and the header's TotalValue) are null for a caller without
+/// <c>Inventory.Reports.View</c>, except on a draft receipt or opening balance the caller may edit.</summary>
 public sealed record DocumentLine(
     Guid Id, int LineNo, Guid ItemId, string ItemCode, string ItemNameAr, Guid UomId, decimal Qty, decimal ConversionFactor,
     decimal StockQty, Guid StockUomId, decimal? Rate, decimal? ValuationRate, decimal? Amount, decimal? SystemQty, decimal? CountedQty,
@@ -45,10 +47,11 @@ public sealed record DocumentDetail(
     IReadOnlyList<Needs.DocumentNeedChip>? Needs = null);
 
 /// <summary>The effect on the balance: per (item, warehouse) the quantity and value before and after - what finishing the document will do,
-/// or, of a finished one, what it did.</summary>
+/// or, of a finished one, what it did. association_docs#249: the rates and values (and the preview's AdjustmentValue) are null for a
+/// caller without <c>Inventory.Reports.View</c>.</summary>
 public sealed record DocumentPreviewRow(
-    Guid ItemId, Guid WarehouseId, decimal QtyBefore, decimal QtyChange, decimal QtyAfter, decimal RateBefore, decimal RateAfter,
-    decimal ValueBefore, decimal ValueChange, decimal ValueAfter);
+    Guid ItemId, Guid WarehouseId, decimal QtyBefore, decimal QtyChange, decimal QtyAfter, decimal? RateBefore, decimal? RateAfter,
+    decimal? ValueBefore, decimal? ValueChange, decimal? ValueAfter);
 
 /// <summary>INV3-W6: <see cref="Problems"/> is what a reader sees - the endpoint replaces it with each
 /// <see cref="ProblemErrors"/> entry's localized sentence (the same text ProblemDetails.detail would carry). The handler fills
@@ -69,10 +72,11 @@ public sealed record GetDocumentsQuery(
     bool? CreatedByMe = null, bool? Waiting = null, Guid? ItemId = null) : IQuery<IReadOnlyList<DocumentSummary>>;
 
 /// <summary>INV3-W AF-4: one of a family's stock issues (or a return of one), org-wide - the «التوزيعات» tab. Quantity and value
-/// are in the stock unit at the posting's valuation (negative for an issue, positive for a return).</summary>
+/// are in the stock unit at the posting's valuation (negative for an issue, positive for a return). association_docs#249: the value is
+/// null for a caller without <c>Inventory.Reports.View</c>.</summary>
 public sealed record FamilyIssueItem(
     Guid Id, string Number, string Status, DateOnly PostingDate, bool IsReturn, Guid? WarehouseId, Guid? BeneficiaryId, int LineCount,
-    decimal Qty, decimal Value, bool HasProof, string? Notes, Guid? CreatedByEmployeeId, DateTime? SubmittedAtUtc);
+    decimal Qty, decimal? Value, bool HasProof, string? Notes, Guid? CreatedByEmployeeId, DateTime? SubmittedAtUtc);
 
 /// <summary>INV3-W AF-4: <c>GET /api/inventory/families/{familyId}/issues</c> - submitted and cancelled issues of a family,
 /// newest first, 0-based paging with <c>X-Total-Count</c>. Drafts are left out.</summary>

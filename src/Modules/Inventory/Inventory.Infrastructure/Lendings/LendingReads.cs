@@ -82,9 +82,10 @@ internal static class UnitReads
         string? SerialNumber, LendableUnitStatus Status, UnitCondition Condition, DateOnly AcquiredOn, int TimesLent, decimal? UnitValue);
 
     /// <summary>The rows of <paramref name="units"/> (already scoped, filtered and ordered) plus each one's holder - the open
-    /// lending it is out on, read through the caller's warehouse scope.</summary>
+    /// lending it is out on, read through the caller's warehouse scope. Its value only with
+    /// <paramref name="prices"/> (association_docs#249).</summary>
     public static async Task<List<LendableUnitSummary>> ToSummariesAsync(
-        InventoryDbContext db, IQueryable<LendableUnit> units, IWarehouseContext warehouseContext, CancellationToken ct)
+        InventoryDbContext db, IQueryable<LendableUnit> units, IWarehouseContext warehouseContext, bool prices, CancellationToken ct)
     {
         List<Row> rows = await units
             .Join(db.Items, u => u.ProductId, p => p.Id, (u, p) => new Row(
@@ -95,7 +96,7 @@ internal static class UnitReads
         Dictionary<Guid, UnitHolder> holders = await HoldersAsync(db, [.. rows.Where(r => r.Status == LendableUnitStatus.OnLoan || r.WarehouseId is null).Select(r => r.Id)], warehouseContext, ct);
         return [.. rows.Select(r => new LendableUnitSummary(
             r.Id, r.UnitNumber, r.ProductId, r.ProductNameAr, r.SourceDocumentId, r.SupplierId, r.WarehouseId, r.SerialNumber, r.Status.ToString(),
-            LendingLabels.Ar(r.Status), r.Condition.ToString(), LendingLabels.Ar(r.Condition), r.AcquiredOn, r.TimesLent, r.UnitValue,
+            LendingLabels.Ar(r.Status), r.Condition.ToString(), LendingLabels.Ar(r.Condition), r.AcquiredOn, r.TimesLent, prices ? r.UnitValue : null,
             holders.GetValueOrDefault(r.Id)))];
     }
 

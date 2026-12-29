@@ -86,7 +86,7 @@ internal static class UnitFilters
 }
 
 /// <summary>Inventory.Lending.View. GET /api/inventory/lendable-units.</summary>
-internal sealed class GetLendableUnitsHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+internal sealed class GetLendableUnitsHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser user)
     : IQueryHandler<GetLendableUnitsQuery, IReadOnlyList<LendableUnitSummary>>
 {
     public async Task<Result<IReadOnlyList<LendableUnitSummary>>> HandleAsync(GetLendableUnitsQuery q, CancellationToken ct = default)
@@ -102,7 +102,7 @@ internal sealed class GetLendableUnitsHandler(InventoryDbContext db, IWarehouseC
             units = units.Skip(page * size).Take(size);
         }
 
-        List<LendableUnitSummary> rows = await UnitReads.ToSummariesAsync(db, units, warehouseContext, ct);
+        List<LendableUnitSummary> rows = await UnitReads.ToSummariesAsync(db, units, warehouseContext, Documents.StockPrices.Shown(user), ct);
         return Result.Success<IReadOnlyList<LendableUnitSummary>>(new PagedList<LendableUnitSummary>(rows, total));
     }
 }
@@ -134,7 +134,7 @@ internal sealed class GetLendableUnitFacetsHandler(InventoryDbContext db, IWareh
     }
 }
 
-internal sealed class GetLendableUnitHandler(InventoryDbContext db, IWarehouseContext warehouseContext)
+internal sealed class GetLendableUnitHandler(InventoryDbContext db, IWarehouseContext warehouseContext, ICurrentUser user)
     : IQueryHandler<GetLendableUnitQuery, LendableUnitDetail>
 {
     public async Task<Result<LendableUnitDetail>> HandleAsync(GetLendableUnitQuery q, CancellationToken ct = default)
@@ -153,7 +153,7 @@ internal sealed class GetLendableUnitHandler(InventoryDbContext db, IWarehouseCo
             return Result.Failure<LendableUnitDetail>(LendableUnitErrors.NotFound);
         }
 
-        List<LendableUnitSummary> rows = await UnitReads.ToSummariesAsync(db, unit, warehouseContext, ct);
+        List<LendableUnitSummary> rows = await UnitReads.ToSummariesAsync(db, unit, warehouseContext, Documents.StockPrices.Shown(user), ct);
         return Result.Success(new LendableUnitDetail(rows[0], extra.Doc?.Id, extra.Doc?.Number, extra.Notes));
     }
 }

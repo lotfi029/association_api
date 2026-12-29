@@ -12,8 +12,9 @@ import rv from './rv.mjs';
 import ua from './ua.mjs';
 import waits from './waits.mjs';
 import items from './items.mjs';
+import prices from './prices.mjs';
 
-const RUNNERS = { masters, engine, docs, lending, reports, webaf, rv, ua, waits, items };
+const RUNNERS = { masters, engine, docs, lending, reports, webaf, rv, ua, waits, items, prices };
 const chosen = process.argv.slice(2);
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 const admin = await adminToken();

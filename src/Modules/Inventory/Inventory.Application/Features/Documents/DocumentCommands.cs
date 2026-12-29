@@ -186,6 +186,11 @@ internal sealed class ReplaceDocumentLinesHandler(InventoryDbContext db, IWareho
             return kept;
         }
 
+        if (!StockPrices.ShownOn(s.User, s.Warehouses, doc.Value))
+        {
+            StockDocumentItem.KeepRates(replaced, lines.Value!);
+        }
+
         await s.Db.StockDocumentItems.Where(l => l.DocumentId == doc.Value.Id).ExecuteDeleteAsync(ct);
         s.Db.StockDocumentItems.AddRange(lines.Value!);
         doc.Value.MarkLinesChanged();

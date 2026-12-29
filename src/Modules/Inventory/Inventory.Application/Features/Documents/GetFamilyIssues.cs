@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Validation;
@@ -28,10 +29,11 @@ internal sealed class GetFamilyIssuesValidator : AbstractValidator<GetFamilyIssu
 /// left out. Quantity and value are the document's own non-reversal ledger rows (an issue negative, a return positive).
 /// </summary>
 #pragma warning disable AMS0002 // org-wide by design (see the class doc comment), the INV2 GetFamilyIssueHistoryHandler's own exemption
-internal sealed class GetFamilyIssuesHandler(InventoryDbContext db) : IQueryHandler<GetFamilyIssuesQuery, IReadOnlyList<FamilyIssueItem>>
+internal sealed class GetFamilyIssuesHandler(InventoryDbContext db, ICurrentUser user) : IQueryHandler<GetFamilyIssuesQuery, IReadOnlyList<FamilyIssueItem>>
 {
     public async Task<Result<IReadOnlyList<FamilyIssueItem>>> HandleAsync(GetFamilyIssuesQuery query, CancellationToken ct = default)
     {
+        bool prices = StockPrices.Shown(user);
         PagedList<FamilyIssueItem> items = await db.StockDocuments.AsNoTracking()
             .Where(d => d.IsActive && d.DocType == DocType.StockIssue && d.FamilyId == query.FamilyId && d.Status != DocStatus.Draft
                 && (d.IsReturn || d.IssueTo == IssueTo.Family))
@@ -41,7 +43,9 @@ internal sealed class GetFamilyIssuesHandler(InventoryDbContext db) : IQueryHand
                 d.BeneficiaryId,
                 db.StockDocumentItems.Count(l => l.DocumentId == d.Id),
                 db.StockLedgerEntries.Where(e => e.VoucherId == d.Id && e.VoucherType == VoucherType.StockIssue && !e.IsReversal).Sum(e => (decimal?)e.ActualQty) ?? 0,
-                db.StockLedgerEntries.Where(e => e.VoucherId == d.Id && e.VoucherType == VoucherType.StockIssue && !e.IsReversal).Sum(e => (decimal?)e.StockValueDifference) ?? 0,
+                prices
+                    ? db.StockLedgerEntries.Where(e => e.VoucherId == d.Id && e.VoucherType == VoucherType.StockIssue && !e.IsReversal).Sum(e => (decimal?)e.StockValueDifference) ?? 0
+                    : (decimal?)null,
                 db.Attachments.Any(a => a.OwnerType == AttachmentOwnerType.StockDocument && a.OwnerId == d.Id && a.Kind == AttachmentKind.Proof && a.IsActive),
                 d.Notes, d.CreatedByEmployeeId, d.SubmittedAtUtc))
             .ToPagedListAsync(query.Page, query.PageSize, ct);

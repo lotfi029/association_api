@@ -8,6 +8,7 @@ namespace Inventory.Contracts.Lending;
 public sealed record UnitHolder(
     Guid LendingId, string LendingNumber, Guid FamilyId, Guid? BeneficiaryId, DateOnly LentOn, string PeriodType, DateOnly? ExpectedReturnDate);
 
+/// <summary><see cref="UnitValue"/> is null for a caller without <c>Inventory.Reports.View</c> (association_docs#249).</summary>
 public sealed record LendableUnitSummary(
     Guid Id, string UnitNumber, Guid ProductId, string ProductNameAr, Guid? SourceDocumentId, Guid? SupplierId, Guid? WarehouseId,
     string? SerialNumber, string Status, string StatusAr, string Condition, string ConditionAr, DateOnly AcquiredOn,
@@ -194,6 +195,7 @@ public sealed record DecideRetirementCommand(Guid Id, bool Approve, string? Note
 
 public sealed record CancelRetirementCommand(Guid Id) : ICommand;
 
+/// <summary>The value of a request and of its lines is null for a caller without <c>Inventory.Reports.View</c> (association_docs#249).</summary>
 public sealed record RetirementLineDetail(
     Guid Id, Guid? UnitId, string? UnitNumber, Guid ProductId, string ProductNameAr, decimal Quantity,
     string? PreviousUnitStatus, decimal? UnitValueSnapshot, bool IsLost = false);
