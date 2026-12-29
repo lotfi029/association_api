@@ -4,11 +4,13 @@ using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Validation;
 using FluentValidation;
+using Inventory.Application.Features.Lendings;
 using Inventory.Contracts;
 using Inventory.Contracts.Reports;
 using Inventory.Domain.Documents;
 using Inventory.Domain.Enums;
 using Inventory.Domain.Items;
+using Inventory.Domain.Lending;
 using Inventory.Domain.Purchasing;
 using Inventory.Domain.Stock;
 using Inventory.Infrastructure;
@@ -306,7 +308,7 @@ internal static class LowStock
     /// <summary>The items under their reorder level in at least one of the caller's warehouses, by the rule of
     /// <see cref="RowsAsync"/> (no balance row = 0). An item under it in two warehouses is there twice: ask with
     /// <c>Contains</c>.</summary>
-    public static IQueryable<Guid> ItemIds(InventoryDbContext db, IWarehouseContext warehouses)
+    private static IQueryable<Guid> ItemIds(InventoryDbContext db, IWarehouseContext warehouses, Guid? warehouseId)
     {
         IQueryable<StockBalance> balances = db.StockBalances.ApplyWarehouseScope(warehouses);
         IQueryable<ItemReorderLevel> levels = db.ItemReorderLevels;
@@ -315,9 +317,23 @@ internal static class LowStock
             levels = levels.Where(r => warehouses.ScopedWarehouseIds.Contains(r.WarehouseId));
         }
 
+        if (warehouseId is { } one)
+        {
+            levels = levels.Where(r => r.WarehouseId == one);
+        }
+
         return levels
             .Where(r => (balances.Where(b => b.ItemId == r.ItemId && b.WarehouseId == r.WarehouseId).Sum(b => (decimal?)b.ActualQty) ?? 0) < r.MinQty)
             .Select(r => r.ItemId);
+    }
+
+    /// <summary>Of <paramref name="items"/>, those under their reorder level, themselves or by an active variant, in at least one of the
+    /// caller's warehouses (or in <paramref name="warehouseId"/>). The items list and the dashboard both ask here, so the figure is
+    /// the number of rows it opens.</summary>
+    public static IQueryable<Item> Under(InventoryDbContext db, IWarehouseContext warehouses, IQueryable<Item> items, Guid? warehouseId = null)
+    {
+        IQueryable<Guid> low = ItemIds(db, warehouses, warehouseId);
+        return items.Where(i => low.Contains(i.Id) || db.Items.Any(v => v.VariantOfId == i.Id && v.IsActive && low.Contains(v.Id)));
     }
 
     public static async Task<List<LowStockRow>> RowsAsync(
@@ -464,7 +480,8 @@ internal sealed class GetReceiptsBySupplierHandler(InventoryDbContext db, IWareh
     }
 }
 
-/// <summary>The inventory dashboard (Dashboard.View), in the caller's warehouses (optionally one).</summary>
+/// <summary>The inventory dashboard (Dashboard.View), in the caller's warehouses (optionally one). association_docs#248: each of its
+/// five figures counts by the rule of the list it opens.</summary>
 internal sealed class GetInventoryDashboardHandler(InventoryDbContext db, IWarehouseContext warehouses, TimeProvider time, ICurrentUser user)
     : IQueryHandler<GetInventoryDashboardQuery, InventoryDashboard>
 {
@@ -480,11 +497,19 @@ internal sealed class GetInventoryDashboardHandler(InventoryDbContext db, IWareh
 
         var values = await balances.Join(db.Warehouses, b => b.WarehouseId, wh => wh.Id, (b, wh) => new { Kitchen = wh.IsKitchenStore, b.StockValue })
             .GroupBy(x => x.Kitchen).Select(g => new { g.Key, Value = g.Sum(x => x.StockValue) }).ToListAsync(ct);
-        int below = (await LowStock.RowsAsync(db, warehouses, q.WarehouseId, ct)).Count;
+        IQueryable<Item> items = db.Items.AsNoTracking().Where(i => i.IsActive && i.VariantOfId == null);
+        int itemCount = await items.CountAsync(ct);
+        int below = await LowStock.Under(db, warehouses, items, q.WarehouseId).CountAsync(ct);
+        int devices = await UnitFilters.Apply(db, db.LendableUnits.AsNoTracking().ApplyWarehouseScope(db, warehouses), productId: null,
+            nameof(LendableUnitStatus.OnLoan), condition: null, q.WarehouseId, supplierId: null, search: null).CountAsync(ct);
         var drafts = await docs.Where(d => d.Status == DocStatus.Draft).GroupBy(d => d.DocType).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct);
         int inTransit = await docs.CountAsync(d => d.Status == DocStatus.InTransit, ct);
         DateOnly today = OrganizationCalendar.Today(time);
         var monthStart = new DateOnly(today.Year, today.Month, 1);
+        // The returns are in both lists, so they are in both figures.
+        IQueryable<StockDocument> finished = docs.Where(d => d.Status == DocStatus.Submitted && d.PostingDate >= monthStart && d.PostingDate <= today);
+        int receipts = await finished.CountAsync(d => d.DocType == DocType.PurchaseReceipt, ct);
+        int issues = await finished.CountAsync(d => d.DocType == DocType.StockIssue, ct);
         List<decimal> donations = await docs.Where(d => d.DocType == DocType.PurchaseReceipt && !d.IsReturn && d.ReceiptKind == ReceiptKind.Donation
                 && d.Status == DocStatus.Submitted && d.PostingDate >= monthStart && d.PostingDate <= today)
             .Select(d => db.StockDocumentItems.Where(l => l.DocumentId == d.Id).Sum(l => (decimal?)l.Amount) ?? 0).ToListAsync(ct);
@@ -492,6 +517,6 @@ internal sealed class GetInventoryDashboardHandler(InventoryDbContext db, IWareh
         return new InventoryDashboard(
             prices ? values.FirstOrDefault(v => !v.Key)?.Value ?? 0 : null, prices ? values.FirstOrDefault(v => v.Key)?.Value ?? 0 : null, below,
             Enum.GetValues<DocType>().ToDictionary(t => t.ToString(), t => drafts.FirstOrDefault(d => d.Key == t)?.N ?? 0),
-            inTransit, donations.Count, prices ? donations.Sum() : null);
+            inTransit, donations.Count, prices ? donations.Sum() : null, itemCount, devices, receipts, issues);
     }
 }

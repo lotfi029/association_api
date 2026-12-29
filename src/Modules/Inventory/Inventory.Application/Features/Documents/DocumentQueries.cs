@@ -211,6 +211,21 @@ internal sealed class GetDocumentHandler(
         // INV3-W AF-8: the version a write names in If-Match (the row's xmin, as a string).
         uint version = await db.StockDocuments.AsNoTracking().Where(x => x.Id == d.Id).Select(x => EF.Property<uint>(x, "xmin")).FirstAsync(ct);
 
+        // association_docs#239: what is left to return of each line, and the copy that corrects a cancelled document. A step that could only
+        // be refused (nothing is left to return, a second copy) is not offered.
+        Dictionary<Guid, decimal> left = [];
+        if (d.Status == DocStatus.Submitted && !d.IsReturn && d.DocType is DocType.PurchaseReceipt or DocType.StockIssue)
+        {
+            Dictionary<Guid, decimal> returned = await DocumentPosting.ReturnedAsync(db, [.. lines.Select(x => x.l.Id)], ct);
+            left = lines.ToDictionary(x => x.l.Id, x =>
+                d.DocType == DocType.PurchaseReceipt && x.IsLendable ? 0 : Math.Max(0, x.l.StockQty - returned.GetValueOrDefault(x.l.Id)));
+        }
+
+        Guid? copyId = d.Status == DocStatus.Cancelled
+            ? await db.StockDocuments.Where(x => x.AmendedFromId == d.Id && x.IsActive).Select(x => (Guid?)x.Id).FirstOrDefaultAsync(ct)
+            : null;
+        bool copySeen = copyId is not null && await db.StockDocuments.ApplyWarehouseScope(warehouses).AnyAsync(x => x.Id == copyId, ct);
+
         DocTypes.Gate gate = DocTypes.For(d.DocType);
         List<string> actions = [];
         bool writable = (await WarehouseScopeGuard.EnsureWarehouseWritableAsync(db, warehouses, d.PrimaryWarehouseId, ct)).IsSuccess;
@@ -231,12 +246,12 @@ internal sealed class GetDocumentHandler(
                 actions.Add("cancel");
             }
 
-            if (d.Status == DocStatus.Cancelled && user.HasPermission(gate.Create))
+            if (d.Status == DocStatus.Cancelled && copyId is null && user.HasPermission(gate.Create))
             {
                 actions.Add("amend");
             }
 
-            if (d.Status == DocStatus.Submitted && !d.IsReturn && d.DocType is DocType.PurchaseReceipt or DocType.StockIssue && user.HasPermission(gate.Create))
+            if (left.Values.Any(q => q > 0) && user.HasPermission(gate.Create))
             {
                 actions.Add("return");
             }
@@ -262,10 +277,14 @@ internal sealed class GetDocumentHandler(
                 x.l.ReceivedQty, x.l.ReceivedQty is { } r ? x.l.Qty - r : null, x.l.ReturnAgainstLineId, x.l.PurchaseOrderLineId,
                 x.l.SerialNumbers, x.l.UnitIds, x.IsLendable, x.l.Notes, x.l.UpdateSupplierPrice)
             {
+                LeftToReturn = left.TryGetValue(x.l.Id, out decimal rest) ? rest : null,
                 UnitSerials = x.l.UnitIds is { Count: > 0 } ids ? [.. ids.Where(serials.ContainsKey).Select(id => serials[id])] : null,
             })],
             attachments, actions, version.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            await Needs.NeedChips.ForAsync(needs, user, lines.Select(x => x.l.NeedId), ct));
+            await Needs.NeedChips.ForAsync(needs, user, lines.Select(x => x.l.NeedId), ct))
+        {
+            AmendedById = copySeen ? copyId : null,
+        };
     }
 
 #pragma warning disable AMS0002 // the devices the document itself names; the caller read the document through its warehouse scope
@@ -314,7 +333,7 @@ internal sealed class PreviewDraftValidator : AbstractValidator<PreviewDraftQuer
     {
         RuleFor(q => q.DocType).Must(t => DocTypes.TryParse(t, out _)).WithMessage("نوع المستند غير صحيح.");
         DocumentInputRules.Header(this, q => q.Header);
-        DocumentInputRules.Lines(this, q => q.Lines);
+        DocumentInputRules.Lines(this, q => q.DocType, q => q.Lines);
     }
 }
 
@@ -328,10 +347,22 @@ internal sealed class PreviewDraftHandler(
     public async Task<Result<DocumentPreview>> HandleAsync(PreviewDraftQuery query, CancellationToken ct = default)
     {
         DocTypes.TryParse(query.DocType, out DocType type);
-        DocumentHeaderInput h = query.Header;
-        ReceiptKind? kind = Enum.TryParse(h.ReceiptKind, true, out ReceiptKind parsed) && Enum.IsDefined(parsed) ? parsed : null;
-        Result<StockDocument> doc = StockDocument.ToPlan(type, new StockDocument.Header(
-            h.PostingDate, h.SourceWarehouseId, h.TargetWarehouseId, kind, null, null, null, null, null, null, null, null));
+        Result<StockDocument> doc;
+        if (query.ReturnAgainstId is { } originalId)
+        {
+            // association_docs#239: the return as «إنشاء مرتجع» makes it - its warehouse is the one of its original.
+            StockDocument? original = await db.StockDocuments.AsNoTracking().ApplyWarehouseScope(warehouses)
+                .FirstOrDefaultAsync(d => d.Id == originalId && d.IsActive && d.DocType == type, ct);
+            doc = original is null ? StockErrors.DocNotFound : StockDocument.CreateReturn(original, string.Empty, null, s.Today);
+        }
+        else
+        {
+            DocumentHeaderInput h = query.Header;
+            ReceiptKind? kind = Enum.TryParse(h.ReceiptKind, true, out ReceiptKind parsed) && Enum.IsDefined(parsed) ? parsed : null;
+            doc = StockDocument.ToPlan(type, new StockDocument.Header(
+                h.PostingDate, h.SourceWarehouseId, h.TargetWarehouseId, kind, null, null, null, null, null, null, null, null));
+        }
+
         if (doc.IsFailure)
         {
             return Result.Failure<DocumentPreview>(doc.Error);

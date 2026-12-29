@@ -28,6 +28,11 @@ public sealed record DocumentLine(
     /// <summary>association_docs#240: the serial numbers of the devices in <see cref="UnitIds"/>, in their order; a device with none is
     /// left out. Null on a line that names no devices: a receipt has the numbers it was given in <see cref="SerialNumbers"/>.</summary>
     public IReadOnlyList<string>? UnitSerials { get; init; }
+
+    /// <summary>association_docs#239: what a return may still take back of this line, in the stock unit: what moved less what finished
+    /// returns took back, and 0 of received devices (they leave by retirement). Null on a document that is not a finished receipt or
+    /// issue.</summary>
+    public decimal? LeftToReturn { get; init; }
 }
 
 public sealed record DocumentAttachment(Guid Id, string Kind, string OriginalName, string ContentType, long SizeBytes, Guid UploadedByEmployeeId, DateTime UploadedAtUtc);
@@ -49,7 +54,11 @@ public sealed record DocumentDetail(
     DocumentSummary Header, Guid? BeneficiaryId, Guid? PurchaseOrderId, string? Reason, string? ShortfallReason, string? ReferenceNumber,
     string? Notes, string? CancelReason, bool TwoStep, IReadOnlyList<DocumentLine> Lines,
     IReadOnlyList<DocumentAttachment> Attachments, IReadOnlyList<string> AllowedActions, string? Version = null,
-    IReadOnlyList<Needs.DocumentNeedChip>? Needs = null);
+    IReadOnlyList<Needs.DocumentNeedChip>? Needs = null)
+{
+    /// <summary>association_docs#239: the live copy that corrects this cancelled document; null when there is none the caller may see.</summary>
+    public Guid? AmendedById { get; init; }
+}
 
 /// <summary>The effect on the balance: per (item, warehouse) the quantity and value before and after - what finishing the document will do,
 /// or, of a finished one, what it did. association_docs#249: the rates and values (and the preview's AdjustmentValue) are null for a
@@ -68,7 +77,13 @@ public sealed record DocumentPreview(
     /// <summary>association_docs#238: the lines that cannot be done, each with its own reason; <see cref="Rows"/> is then what the
     /// other lines do.</summary>
     public IReadOnlyList<DocumentLineProblem> LineProblems { get; init; } = [];
+
+    /// <summary>association_docs#239, of a count only: what the warehouse has now of the item of each line, counted or not.</summary>
+    public IReadOnlyList<DocumentLineBalance> LineBalances { get; init; } = [];
 }
+
+/// <summary>The balance (stock unit) of one line of a count, by its number from 1.</summary>
+public sealed record DocumentLineBalance(int LineNo, decimal Qty);
 
 /// <summary>Why one line (by its number, from 1) cannot be done. <see cref="Available"/> (stock unit) only when the balance is short.
 /// The endpoint writes <see cref="Message"/>, as it does <see cref="DocumentPreview.Problems"/>.</summary>
@@ -105,8 +120,10 @@ public sealed record GetDocumentQuery(string? DocType, Guid Id) : IQuery<Documen
 public sealed record PreviewDocumentQuery(string DocType, Guid Id) : IQuery<DocumentPreview>;
 
 /// <summary>association_docs#238: the same answer for a document that is only typed. Nothing is written. It needs its warehouses, and not
-/// yet its supplier, its family or its reason.</summary>
-public sealed record PreviewDraftQuery(string DocType, DocumentHeaderInput Header, IReadOnlyList<DocumentLineInput>? Lines) : IQuery<DocumentPreview>;
+/// yet its supplier, its family or its reason. association_docs#239: with <see cref="ReturnAgainstId"/> it is a return of that receipt or
+/// issue, in the warehouse of its original.</summary>
+public sealed record PreviewDraftQuery(
+    string DocType, DocumentHeaderInput Header, IReadOnlyList<DocumentLineInput>? Lines, Guid? ReturnAgainstId = null) : IQuery<DocumentPreview>;
 
 public sealed record CreateDocumentCommand(string DocType, DocumentHeaderInput Header, IReadOnlyList<DocumentLineInput>? Lines) : ICommand<DocumentCreated>;
 

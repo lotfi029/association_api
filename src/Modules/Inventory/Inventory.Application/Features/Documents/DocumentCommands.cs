@@ -29,9 +29,16 @@ internal static class DocumentInputRules
         v.RuleFor(c => header(c).Notes).MaximumLength(2000).When(c => header(c) is not null);
     }
 
-    public static void Lines<T>(AbstractValidator<T> v, Func<T, IReadOnlyList<DocumentLineInput>?> lines)
+    /// <summary>A count may have every row that can be loaded into it (association_docs#239).</summary>
+    public const int MaxCountLines = 2000;
+
+    private const int MaxLines = 500;
+
+    public static void Lines<T>(AbstractValidator<T> v, Func<T, string> docType, Func<T, IReadOnlyList<DocumentLineInput>?> lines)
     {
-        v.RuleFor(c => lines(c)).Must(l => l is null || l.Count <= 500).WithMessage("خمسمئة سطر على الأكثر.");
+        bool IsCount(T c) => DocTypes.TryParse(docType(c), out DocType type) && type == DocType.StockAdjustment;
+        v.RuleFor(c => lines(c)).Must((c, l) => l is null || l.Count <= (IsCount(c) ? MaxCountLines : MaxLines))
+            .WithMessage(c => IsCount(c) ? "ألفا سطر على الأكثر." : "خمسمئة سطر على الأكثر.");
         v.RuleFor(c => lines(c)).Must(l => l is null || l.All(x => x.Qty is >= 0 and <= 1_000_000_000 && x.Rate is null or >= 0 and <= 1_000_000_000
                 && x.CountedQty is null or >= 0 and <= 1_000_000_000 && (x.SerialNumbers?.Count ?? 0) <= 1000 && (x.UnitIds?.Count ?? 0) <= 1000
                 && (x.Notes?.Length ?? 0) <= 500 && (x.SerialNumbers?.All(n => n.Length <= 100) ?? true)))
@@ -45,7 +52,7 @@ internal sealed class CreateDocumentValidator : AbstractValidator<CreateDocument
     {
         RuleFor(c => c.DocType).Must(t => DocTypes.TryParse(t, out _)).WithMessage("نوع المستند غير صحيح.");
         DocumentInputRules.Header(this, c => c.Header);
-        DocumentInputRules.Lines(this, c => c.Lines);
+        DocumentInputRules.Lines(this, c => c.DocType, c => c.Lines);
     }
 }
 
@@ -145,7 +152,7 @@ internal sealed class UpdateDocumentHeaderHandler(InventoryDbContext db, IWareho
 
 internal sealed class ReplaceDocumentLinesValidator : AbstractValidator<ReplaceDocumentLinesCommand>
 {
-    public ReplaceDocumentLinesValidator() => DocumentInputRules.Lines(this, c => c.Lines);
+    public ReplaceDocumentLinesValidator() => DocumentInputRules.Lines(this, c => c.DocType, c => c.Lines);
 }
 
 /// <summary><c>PUT /{id}/lines</c>: replace all lines (draft only). The header is touched (xmin), so a submit that races
@@ -461,16 +468,13 @@ internal sealed class CreateReturnHandler(InventoryDbContext db, IWarehouseConte
         s.Db.StockDocuments.Add(draft.Value!);
         List<StockDocumentItem> lines = await s.Db.StockDocumentItems.AsNoTracking().Where(l => l.DocumentId == command.Id).OrderBy(l => l.LineNo).ToListAsync(ct);
         Guid[] ids = [.. lines.Select(l => l.Id)];
-        var returned = await s.Db.StockDocumentItems.AsNoTracking()
-            .Where(l => l.ReturnAgainstLineId != null && ids.Contains(l.ReturnAgainstLineId.Value)
-                && s.Db.StockDocuments.Any(d => d.Id == l.DocumentId && d.IsActive && d.Status == DocStatus.Submitted))
-            .GroupBy(l => l.ReturnAgainstLineId!.Value).Select(g => new { g.Key, Qty = g.Sum(l => l.StockQty) }).ToListAsync(ct);
+        Dictionary<Guid, decimal> returned = await DocumentPosting.ReturnedAsync(s.Db, ids, ct);
         Guid[] itemIds = [.. lines.Select(l => l.ItemId).Distinct()];
         Dictionary<Guid, Guid> stockUoms = await s.Db.Items.AsNoTracking().Where(i => itemIds.Contains(i.Id)).ToDictionaryAsync(i => i.Id, i => i.StockUomId, ct);
         int lineNo = 0;
         foreach (StockDocumentItem line in lines)
         {
-            decimal left = line.StockQty - (returned.FirstOrDefault(r => r.Key == line.Id)?.Qty ?? 0);
+            decimal left = line.StockQty - returned.GetValueOrDefault(line.Id);
             if (left <= 0)
             {
                 continue;
@@ -495,8 +499,6 @@ internal sealed class CreateReturnHandler(InventoryDbContext db, IWarehouseConte
 /// one line each in the stock unit, with the balance as the system quantity snapshot (counted left empty).</summary>
 internal sealed class LoadAdjustmentLinesHandler(InventoryDbContext db, IWarehouseContext warehouses, ICurrentUser user, TimeProvider time, ISupplierDirectory suppliers, IFamilyDirectory families) : ICommandHandler<LoadAdjustmentLinesCommand, int>
 {
-    private const int MaxLoadedLines = 2000;
-
     private readonly DocumentServices s = new(db, warehouses, user, time, suppliers, families);
 
     public async Task<Result<int>> HandleAsync(LoadAdjustmentLinesCommand command, CancellationToken ct = default)
@@ -535,8 +537,8 @@ internal sealed class LoadAdjustmentLinesHandler(InventoryDbContext db, IWarehou
         }
 
         // KV2-RV (11): more than the cap is refused (narrow by group), never silently cut.
-        var rows = await items.OrderBy(i => i.Code).Select(i => new { i.Id, i.StockUomId }).Take(MaxLoadedLines + 1).ToListAsync(ct);
-        if (rows.Count > MaxLoadedLines)
+        var rows = await items.OrderBy(i => i.Code).Select(i => new { i.Id, i.StockUomId }).Take(DocumentInputRules.MaxCountLines + 1).ToListAsync(ct);
+        if (rows.Count > DocumentInputRules.MaxCountLines)
         {
             return Result.Failure<int>(StockErrors.AdjustmentTooManyItems);
         }

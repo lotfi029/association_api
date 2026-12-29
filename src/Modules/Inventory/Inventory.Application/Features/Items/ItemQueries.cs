@@ -100,8 +100,7 @@ internal sealed class GetItemsHandler(InventoryDbContext db, IWarehouseContext w
 
         if (query.BelowMinimum)
         {
-            IQueryable<Guid> low = LowStock.ItemIds(db, warehouses);
-            items = items.Where(i => low.Contains(i.Id) || db.Items.Any(v => v.VariantOfId == i.Id && v.IsActive && low.Contains(v.Id)));
+            items = LowStock.Under(db, warehouses, items);
         }
 
         if (LikePattern.Contains(query.Search) is { } pattern)

@@ -66,10 +66,14 @@ public sealed record GetReceiptsBySupplierQuery(
     Guid? SupplierId, string? Kind, DateOnly? From, DateOnly? To, int? Page, int? PageSize, bool Export = false, string? Sort = null)
     : IQuery<IReadOnlyList<ReceiptsBySupplierRow>>;
 
-/// <summary>The inventory dashboard (plan §P5): stock value in the main warehouses and in kitchen stores, item × warehouse
-/// keys below their minimum, drafts per document type, transfers in transit, donations received this month (count, value).</summary>
+/// <summary>The inventory dashboard (plan §P5): stock value in the main warehouses and in kitchen stores, drafts per document type,
+/// transfers in transit, donations received this month (count, value). association_docs#248, the five figures of «نظرة عامة», each the
+/// number of rows of its list: <see cref="ItemCount"/> (active items, one with variants once, whatever the warehouse),
+/// <see cref="BelowMinimum"/> (such items under their reorder level, once however many warehouses or variants),
+/// <see cref="DevicesWithFamilies"/>, and <see cref="ReceiptsThisMonth"/> / <see cref="IssuesThisMonth"/> (finished documents dated
+/// this month up to today, returns too).</summary>
 public sealed record InventoryDashboard(
     decimal? StockValue, decimal? KitchenStoreValue, int BelowMinimum, IReadOnlyDictionary<string, int> DraftsByType, int InTransit,
-    int DonationsThisMonth, decimal? DonationsThisMonthValue);
+    int DonationsThisMonth, decimal? DonationsThisMonthValue, int ItemCount, int DevicesWithFamilies, int ReceiptsThisMonth, int IssuesThisMonth);
 
 public sealed record GetInventoryDashboardQuery(Guid? WarehouseId) : IQuery<InventoryDashboard>;

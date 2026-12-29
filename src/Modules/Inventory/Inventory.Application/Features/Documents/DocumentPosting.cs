@@ -429,6 +429,14 @@ internal static class DocumentPosting
         return sameWarehouse ? Result.Success() : StockErrors.ReturnWarehouseMismatch;
     }
 
+    /// <summary>What the submitted returns took back from each of these lines (stock unit); a line nothing came back of has no entry.</summary>
+    public static async Task<Dictionary<Guid, decimal>> ReturnedAsync(InventoryDbContext db, Guid[] lineIds, CancellationToken ct) =>
+        await db.StockDocumentItems.AsNoTracking()
+            .Where(l => l.ReturnAgainstLineId != null && lineIds.Contains(l.ReturnAgainstLineId.Value)
+                && db.StockDocuments.Any(d => d.Id == l.DocumentId && d.IsActive && d.Status == DocStatus.Submitted))
+            .GroupBy(l => l.ReturnAgainstLineId!.Value).Select(g => new { g.Key, Qty = g.Sum(l => l.StockQty) })
+            .ToDictionaryAsync(g => g.Key, g => g.Qty, ct);
+
     /// <summary>Per return, the lines of its original and what other submitted returns already took back from each.</summary>
     private static async Task<IReadOnlyDictionary<Guid, Dictionary<Guid, ReturnSource>>> ReturnSourcesAsync(
         InventoryDbContext db, IReadOnlyList<StockDocument> returns, CancellationToken ct)
