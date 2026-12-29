@@ -16,8 +16,9 @@ import items from './items.mjs';
 import prices from './prices.mjs';
 import suppliers from './suppliers.mjs';
 import drafts from './drafts.mjs';
+import corrections from './corrections.mjs';
 
-const RUNNERS = { masters, engine, docs, lending, reports, webaf, rv, ua, po, waits, items, prices, suppliers, drafts };
+const RUNNERS = { masters, engine, docs, lending, reports, webaf, rv, ua, po, waits, items, prices, suppliers, drafts, corrections };
 const chosen = process.argv.slice(2);
 const names = chosen.length ? chosen : Object.keys(RUNNERS);
 const admin = await adminToken();

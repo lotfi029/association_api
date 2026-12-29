@@ -93,6 +93,12 @@ internal static class DocumentEffect
         IReadOnlyList<Error> named = await NameAsync(db, shortages, ct);
         beside.AddRange(shortages.Zip(named, (s, why) => new DocumentLineProblem(lineNo[s.LineId], why.Code, s.Available, why)));
 
+        // Read again and not taken from the lines: a saved count holds the balance of the moment it was saved.
+        Guid? countedIn = doc.DocType == DocType.StockAdjustment ? doc.TargetWarehouseId : null;
+        Dictionary<(Guid ItemId, Guid WarehouseId), MovingAverage.State> counted = countedIn is { } warehouseId
+            ? await StockPoster.ReadAsync(db, lines.Select(l => (l.ItemId, warehouseId)), ct)
+            : [];
+
         IReadOnlyList<Error> problems = plans.Whole.IsFailure ? [plans.Whole.Error, .. named] : named;
         List<DocumentPreviewRow> rows = [.. after.Select(b =>
         {
@@ -105,6 +111,7 @@ internal static class DocumentEffect
             doc.DocType == DocType.StockAdjustment && plans.Whole.IsSuccess ? plans.Whole.Value!.AdjustmentValue : null, problems)
         {
             LineProblems = [.. beside.OrderBy(p => p.LineNo)],
+            LineBalances = countedIn is { } at ? [.. lines.Select(l => new DocumentLineBalance(l.LineNo, counted.GetValueOrDefault((l.ItemId, at)).Qty))] : [],
         };
     }
 

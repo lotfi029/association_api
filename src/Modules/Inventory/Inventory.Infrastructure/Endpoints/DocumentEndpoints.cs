@@ -62,8 +62,8 @@ internal sealed class DocumentEndpoints : IEndpoint
                 .RequirePermission(view);
 
             // association_docs#238: what a document that is only typed would do; the form asks as it is filled in.
-            g.MapPost("/preview", async (CreateRequest request, IQueryHandler<PreviewDraftQuery, DocumentPreview> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new PreviewDraftQuery(type, request.Header, request.Lines), ct)).Match(p => Results.Ok(InWords(p)), r => r.ToProblem()))
+            g.MapPost("/preview", async (PreviewRequest request, IQueryHandler<PreviewDraftQuery, DocumentPreview> handler, CancellationToken ct) =>
+                (await handler.HandleAsync(new PreviewDraftQuery(type, request.Header, request.Lines, request.ReturnAgainstId), ct)).Match(p => Results.Ok(InWords(p)), r => r.ToProblem()))
                 .RequirePermission(create);
 
             g.MapPost("/", async (CreateRequest request, ICommandHandler<CreateDocumentCommand, DocumentCreated> handler, CancellationToken ct) =>
@@ -186,6 +186,8 @@ internal sealed class DocumentEndpoints : IEndpoint
     };
 
     private sealed record CreateRequest(DocumentHeaderInput Header, IReadOnlyList<DocumentLineInput>? Lines);
+
+    private sealed record PreviewRequest(DocumentHeaderInput Header, IReadOnlyList<DocumentLineInput>? Lines, Guid? ReturnAgainstId = null);
 
     private sealed record LinesRequest(IReadOnlyList<DocumentLineInput>? Lines);
 

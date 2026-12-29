@@ -2339,7 +2339,7 @@
     <value>صنف الإعارة يُسوّى بالتكهين أو «عُثر عليه» أو برصيد افتتاحي.</value>
   </data>
   <data name="Adjustment.StockChanged" xml:space="preserve">
-    <value>تحرك الرصيد بعد تحميل البنود؛ حمّلها من جديد.</value>
+    <value>تحرك الرصيد بعد حفظ التسوية؛ افتحها وراجع الفرق ثم نفِّذها.</value>
   </data>
   <data name="Adjustment.NeedsApproval" xml:space="preserve">
     <value>قيمة هذه التسوية أعلى من حد الاعتماد.</value>
