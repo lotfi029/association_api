@@ -211,6 +211,7 @@ export default async function ntfkl(f) {
     eq((await mine(noProduce.token, TO_FINISH)).length, 0, 'not one who may not produce');
     await finish(old, 10);
     await done(cook, TO_FINISH, old, 'finished');
+    await finish(recent, 10); // else it is a day old within the hour, and is one more in a later count
   });
 
   await s.proof(5, 'A finished line that still keeps materials is told at once, and is «تم» when they are all returned', async () => {
@@ -279,7 +280,8 @@ export default async function ntfkl(f) {
     /** The numbers «إعدادات الإشعارات» says to the cook. */
     const inTheirList = async () => (await api('GET', '/api/notifications/kinds', cook.token)).filter((k) => [SHORT, TO_FINISH].includes(k.kind)).map((k) => `${k.kind}: ${k.number}`).join(', ');
     eq(await inTheirList(), '21: 3, 23: 1', 'each person\'s list of kinds says them');
-    // The page shows 20 rows, the meals that expire soon first: a reader who may do nothing with those has none of them.
+    // The page shows 20 rows, the most severe and then the oldest first, and other runners leave theirs. So its reader may do nothing
+    // with meals and has none of their rows, no draft order waits too long until the end of this proof, and the short lines below are made old.
     for (const p of ['Kitchen.MealDistributions.Confirm', 'Kitchen.MealWaste.Create']) await deny(cook, p);
     const refused = async (body, token = admin) => (await attempt('PUT', SETTINGS, token, body)).status;
     eq(`${await refused({ lineShortDays: 366 })} ${await refused({ lineShortDays: 0 })} ${await refused({ lineFinishDays: 366 })} ${await refused({ lineFinishDays: 0 })}`, '400 400 400 400', 'out of bounds');
@@ -288,6 +290,7 @@ export default async function ntfkl(f) {
     await morning(SHORT, TO_FINISH);
     await (await kitchen()).newMaterial();
     const [in5, in6] = [await line('بعد 5', { day: 5 }), await line('بعد 6', { day: 6 })];
+    sql(`update kit."ProductionLines" set "ApprovedAtUtc" = "ApprovedAtUtc" - interval '30 days' where "Id" in ('${in5.id}', '${in6.id}')`);
     const [ago47, ago49] = [await line('منذ 47', { ready: true }), await line('منذ 49', { ready: true })];
     await startedAgo(ago47, 47);
     await startedAgo(ago49, 49);
@@ -295,8 +298,9 @@ export default async function ntfkl(f) {
       const { items } = await api('GET', '/api/kitchen/decisions', cook.token);
       return [in5, in6, ago47, ago49].map((l) => items.some((d) => d.entityId === l.id && d.severity === 'Warning')).join();
     };
-    eq(await onPage(), 'false,false,true,true', 'the page with 3 and 1');
     try {
+      await api('PUT', SETTINGS, admin, { draftOrderDays: 365 });
+      eq(await onPage(), 'false,false,true,true', 'the page with 3 and 1');
       const saved = await api('PUT', SETTINGS, admin, { lineShortDays: 5, lineFinishDays: 2 });
       eq(`${saved.lineShortDays} ${saved.lineFinishDays} ${saved.defaultWarehouseId}`, `5 2 ${defaultWarehouseId}`, 'saved, and the warehouse stays');
       eq(await inTheirList(), '21: 5, 23: 2', 'and says the new ones');
@@ -308,7 +312,7 @@ export default async function ntfkl(f) {
       eq(told.join(), 'true,false,false,true', 'told by the days that are set');
       eq(await onPage(), told.join(), 'as the page shows it');
     } finally {
-      await api('PUT', SETTINGS, admin, { lineShortDays: 3, lineFinishDays: 1 });
+      await api('PUT', SETTINGS, admin, { lineShortDays: 3, lineFinishDays: 1, draftOrderDays: days.draftOrderDays });
       await tidy();
       for (const l of [ago47, ago49]) await finish(l, 10);
     }
