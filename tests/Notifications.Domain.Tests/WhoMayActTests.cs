@@ -108,7 +108,7 @@ public sealed class WhoMayActTests
         told.Reassign(In(after).Who);
         Assert.Same(told, Assert.Single(changes.NewPeopleTold));
         told.NewPeopleAreTold();
-        Assert.True(reader.MayActOn().Compile()(told));
+        Assert.True(reader.MayAct()(told));
         Changes next = Comparison.Compare([told], [new Answer([Kind], [In(after)])], [old, every, reader, Person(See) with { Funds = All }], Now, [.. earlier, sent]);
         Assert.Empty(next.Sent); // nor someone who came to that fund later
         Assert.Empty(next.Reassigned);
@@ -126,7 +126,7 @@ public sealed class WhoMayActTests
         Assert.Empty(atNoon.Sent);
         Assert.Empty(atNoon.NewPeopleTold);
         told.Reassign(Assert.Single(atNoon.Reassigned).Who);
-        Assert.False(old.MayActOn().Compile()(told));
+        Assert.False(old.MayAct()(told));
 
         Changes inTheMorning = Comparison.Compare([told], [new Answer([Kind], [In(after)])], [old, reader], Now, [Holding(old, told)]);
         Assert.Equal(reader.EmployeeId, Assert.Single(inTheMorning.Sent).EmployeeId);

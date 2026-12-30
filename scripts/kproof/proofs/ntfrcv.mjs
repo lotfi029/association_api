@@ -5,10 +5,12 @@
 //   3  a receipt that is a draft, or cancelled, and an order closed short, say nothing; nor does an order that nobody made
 //   4  when its source leaves it out nothing changes for the reader, and it is deleted 90 days after it was sent
 //   5  what was received before the kind was live is told to nobody
+//   6  the number, which every open page asks for each minute, takes a bounded number of SQL commands (association_docs#304)
 // Who may act by a fund or a department is proved by the tickets whose kinds have one (302, 303); the rule itself is one expression, in
 // tests/Notifications.Domain.Tests/WhoMayActTests.cs.
 // A proof makes the matter as a user would, waits for the check and reads the list as each person. Shared helpers: ntflib.mjs.
-import { api, eq, sql, suite, waitFor } from './lib.mjs';
+import { readFileSync } from 'node:fs';
+import { api, eq, log, ok, sleep, sql, suite, waitFor } from './lib.mjs';
 import { LIST, check, list, mine, one, said, unread } from './ntflib.mjs';
 import { attempt, employeeNames, newUser } from './rvlib.mjs';
 
@@ -153,6 +155,24 @@ export default async function ntfrcv(f) {
     await receive(after, 10);
     await told(maker, 2);
     eq(said((await mine(maker.token, RECEIVED)).slice(0, 1)), `تم استلام أمر الشراء | ${line(after)}`, 'the next one alone');
+  });
+
+  await s.proof(6, 'The number, asked for by every open page each minute, takes a bounded number of SQL commands', async () => {
+    const maker = await newUser(admin, 'ntfmaker', ['Storekeeper']);
+    await receive(await order(maker), 10);
+    await told(maker, 1);
+    const sent = () => readFileSync(process.env.AMS_API_LOG, 'utf8').split('Executed DbCommand').length - 1;
+    const counts = [];
+    // The fewest of several: a check, or another person's page, adds commands of its own.
+    for (let i = 0; i < 12; i += 1) {
+      const before = sent();
+      await unread(maker.token);
+      await sleep(300);
+      counts.push(sent() - before);
+    }
+    const fewest = Math.min(...counts);
+    log(`  ${counts.join(' ')} commands`);
+    ok(fewest > 0 && fewest <= 12, `who asks, what they hold and reach, and the number (${fewest})`);
   });
 
   return s.results;

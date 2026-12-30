@@ -20,12 +20,12 @@ internal static class LineLeftovers
         var rows = await (
                 from m in db.LineMaterialMovements
                 join l in lines.Where(l => Closed.Contains(l.Status)) on m.LineId equals l.Id
-                group m by new { m.LineId, m.ItemId, m.Kind } into g
-                select new { g.Key.LineId, g.Key.ItemId, g.Key.Kind, Qty = g.Sum(m => m.Qty) })
+                group m by new { m.LineId, m.ItemId } into g
+                select new { g.Key.LineId, g.Key.ItemId, Qty = g.Sum(m => LineMaterialMovement.Adds.Contains(m.Kind) ? m.Qty : -m.Qty) })
+            // In the database: a year of closed lines holds thousands of materials, and nearly all of them come to nothing.
+            .Where(x => x.Qty > 0)
             .AsNoTracking().ToListAsync(ct);
-        return [.. rows.GroupBy(r => (r.LineId, r.ItemId))
-            .Select(g => (g.Key.LineId, g.Key.ItemId, Qty: g.Sum(r => LineMaterialMovement.SignOf(r.Kind) * r.Qty)))
-            .Where(x => x.Qty > 0)];
+        return [.. rows.Select(r => (r.LineId, r.ItemId, r.Qty))];
     }
 
     public static async Task<int> CountAsync(KitchenDbContext db, CancellationToken ct) =>

@@ -51,6 +51,8 @@ internal sealed class NotificationCheck(
         }
 
         state.Ran(now);
+        long began = timeProvider.GetTimestamp();
+        long phase = began;
 
         DateTime localNow = OrganizationCalendar.ToLocalTime(now);
         state.Open(options.Value.OpenForAll, sources.SelectMany(s => s.Kinds).Except(kinds.OnlyInform), localNow, options.Value.MorningHour);
@@ -59,13 +61,15 @@ internal sealed class NotificationCheck(
         bool IsDue(int kind) => Morning.IsDue(mornings.GetValueOrDefault(kind)?.ToldOn, localNow, options.Value.MorningHour);
         HashSet<int> started = [.. await db.KindStarts.Select(s => s.Kind).ToListAsync(ct)];
         List<Answer> answers = await AskAsync(IsDue, started, catchUp, ct);
+        Took("asking the modules", ref phase);
         DateTimeOffset reopensAfter = now - Comparison.ReopensWithin;
         List<Matter> known = await db.Matters.Where(m => m.SolvedAtUtc == null || m.SolvedAtUtc > reopensAfter).ToListAsync(ct);
+        Took("reading what was told", ref phase);
         List<EmployeeAccess> people = [.. (await access.GetAllAsync(ct)).Where(options.Value.IsOpenFor)];
         IReadOnlyDictionary<Guid, Reached> funds =
-            await ReachAsync(answers, who => who.FundId is not null || who.AllFunds, "funds", ids => reach.FundsAsync(ids, ct), people, ct);
+            await ReachAsync(answers, who => who.FundId is not null || who.AllFunds, "funds", () => reach.FundsAsync(people, ct), ct);
         IReadOnlyDictionary<Guid, Reached> departments =
-            await ReachAsync(answers, who => who.DepartmentId is not null, "departments", ids => reach.DepartmentsAsync(ids, ct), people, ct);
+            await ReachAsync(answers, who => who.DepartmentId is not null, "departments", () => reach.DepartmentsAsync(people, ct), ct);
         List<Receiver> receivers =
         [
             .. people.Select(p => new Receiver(p.EmployeeId, p.Permissions)
@@ -74,6 +78,7 @@ internal sealed class NotificationCheck(
                 Departments = departments.GetValueOrDefault(p.EmployeeId, Reached.Nothing),
             }),
         ];
+        Took("reading who may act", ref phase);
 
         Guid[] toldNow = [.. Comparison.Moving(known, answers, now).Select(m => m.Matter.Id).Union(Comparison.CatchingUp(known, answers, now).Select(m => m.Id))];
         List<Notification> earlier = toldNow.Length == 0
@@ -82,6 +87,7 @@ internal sealed class NotificationCheck(
 
         HashSet<(Guid, int)> turnedOff = [.. (await db.KindsOff.Select(k => new { k.EmployeeId, k.Kind }).ToListAsync(ct)).Select(k => (k.EmployeeId, k.Kind))];
         Changes changes = Comparison.Compare(known, answers, receivers, now, earlier, kinds.OneEach, turnedOff);
+        Took("comparing", ref phase);
         foreach (Matter matter in changes.Solved)
         {
             matter.Solve(now);
@@ -135,20 +141,29 @@ internal sealed class NotificationCheck(
         await deletion.RunAsync(state, now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
+        Took("writing", ref phase);
+        Took("the whole check", ref began);
         return null;
+    }
+
+    /// <summary>How long a part of the check took, and starts the next. Read by <c>scripts/kproof/ntf-year/measure.mjs</c>, which also counts the
+    /// SQL commands between two of these lines.</summary>
+    private void Took(string part, ref long since)
+    {
+        logger.LogDebug("Notification check: {Part} took {Milliseconds} ms", part, (int)timeProvider.GetElapsedTime(since).TotalMilliseconds);
+        since = timeProvider.GetTimestamp();
     }
 
     /// <summary>What people reach, asked only when a record is told by it. When it is not answered, the answers that need it count as
     /// failed: a record that is told to nobody now is news to nobody later.</summary>
     private async Task<IReadOnlyDictionary<Guid, Reached>> ReachAsync(
-        List<Answer> answers, Func<WhoMayAct, bool> needsIt, string what, Func<Guid[], Task<IReadOnlyDictionary<Guid, Reached>>> ask,
-        IEnumerable<EmployeeAccess> people, CancellationToken ct)
+        List<Answer> answers, Func<WhoMayAct, bool> needsIt, string what, Func<Task<IReadOnlyDictionary<Guid, Reached>>> ask, CancellationToken ct)
     {
         if (answers.Exists(a => a.Records.Any(r => needsIt(r.Who))))
         {
             try
             {
-                return await ask([.. people.Select(p => p.EmployeeId)]);
+                return await ask();
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
@@ -166,6 +181,7 @@ internal sealed class NotificationCheck(
         List<Answer> answers = [];
         foreach (IWaitingSource source in sources)
         {
+            long asked = timeProvider.GetTimestamp();
             try
             {
                 List<WaitingNow> records = [.. (await source.GetAsync(ct)).Select(ToWaitingNow)];
@@ -181,6 +197,7 @@ internal sealed class NotificationCheck(
                     Quiet: source.IsMorning ? [.. source.Kinds.Where(kind => !isDue(kind))] : null,
                     History: source.StartsWithHistory ? [.. source.Kinds.Where(kind => !started.Contains(kind))] : null,
                     CatchUp: [.. source.Kinds.Intersect(catchUp)]));
+                Took($"{source.GetType().Name} with {records.Count} records", ref asked);
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {

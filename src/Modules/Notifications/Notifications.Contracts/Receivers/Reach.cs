@@ -11,7 +11,9 @@ public sealed record Reach(bool All, IReadOnlySet<Guid> Ids)
 /// (<c>WaitingRecord.FundId</c>, <c>WaitingRecord.AllFunds</c>). An employee who is not in the answer reaches none.</summary>
 public interface IFundReach
 {
-    Task<IReadOnlyDictionary<Guid, Reach>> GetAsync(IReadOnlyCollection<Guid> employeeIds, CancellationToken ct = default);
+    /// <param name="held">The employees asked about, each with every permission they hold now: who asks has read them already.</param>
+    /// <param name="ct">Stops the read.</param>
+    Task<IReadOnlyDictionary<Guid, Reach>> GetAsync(IReadOnlyDictionary<Guid, IReadOnlySet<string>> held, CancellationToken ct = default);
 }
 
 /// <summary>Which departments each of these employees' scope holds now, by the rule of the employees page. Implemented by Hr
@@ -19,5 +21,6 @@ public interface IFundReach
 /// answer reaches none.</summary>
 public interface IDepartmentReach
 {
-    Task<IReadOnlyDictionary<Guid, Reach>> GetAsync(IReadOnlyCollection<Guid> employeeIds, CancellationToken ct = default);
+    /// <inheritdoc cref="IFundReach.GetAsync"/>
+    Task<IReadOnlyDictionary<Guid, Reach>> GetAsync(IReadOnlyDictionary<Guid, IReadOnlySet<string>> held, CancellationToken ct = default);
 }
