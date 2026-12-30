@@ -246,7 +246,11 @@ export default async function ntfkl(f) {
       [11, '11 بند إنتاج بلا مواد كافية', '11 بند إنتاج بانتظار بدء الإنتاج', '11 بند إنتاج بانتظار إنهاء الإنتاج', 'مواد متبقية من 11 بند إنتاج لم تُرجع'],
     ];
     /** They were finished one after the other, so they were told in several checks: they are told anew, all in one. */
-    const toldInOneCheck = (lines) => sql(`delete from ntf."Matters" where "RecordId" in (${lines.map((l) => `'${l.id}'`).join()})`);
+    const toldInOneCheck = (lines) => {
+      const ofLines = `"Kind" = ${LEFT} and "RecordId" in (${lines.map((l) => `'${l.id}'`).join()})`;
+      // What was told of them becomes the past of records that are gone, so that these wait for the first time.
+      sql(`update ntf."Matters" set "RecordId" = gen_random_uuid(), "SolvedAtUtc" = coalesce("SolvedAtUtc", now()) where ${ofLines}`);
+    };
     for (const [count, isShort, isReady, toFinish, left] of forms) {
       await morning(SHORT, TO_FINISH);
       await (await kitchen()).newMaterial(); // what the lines before gave back is in the shared stock, and would make some of these ready

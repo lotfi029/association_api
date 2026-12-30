@@ -197,7 +197,8 @@ export async function ntfMorning(f, s) {
     }
     await check();
     eq((await all(reader)).length, 0, 'their morning was today: nothing yet');
-    sql(`delete from ntf."Mornings" where "Kind" in (${RETURN}, ${FOLLOW_UP})`); // as on the day the kinds arrive: never told
+    // As on the day the kinds arrive: no morning of theirs is known. Nothing is deleted: the rows get numbers that no kind has.
+    sql(`update ntf."Mornings" set "Kind" = (select least(min("Kind"), 0) from ntf."Mornings") - "Kind" where "Kind" in (${RETURN}, ${FOLLOW_UP})`);
     await waitFor(async () => (await all(reader)).length > 0, 'the first morning', 30000);
     eq((await all(reader)).map((n) => n.titleAr).sort().join(' / '),
       ['إعارتان مفتوحتان بانتظار المتابعة', 'تأخر إرجاع 3 إعارات', 'موعد إرجاع إعارتين خلال 7 أيام'].sort().join(' / '), 'three, for all of them');

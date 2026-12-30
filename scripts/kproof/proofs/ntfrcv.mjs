@@ -144,14 +144,15 @@ export default async function ntfrcv(f) {
     const [before, after] = [await order(maker), await order(maker)];
     const receipt = await receive(before, 10);
     await told(maker, 1);
-    // As on the day the kind arrives: this receipt is there, and the kind was never answered.
-    sql(`delete from ntf."Notifications" where "EmployeeId" = '${maker.id}'`);
-    sql(`begin; delete from ntf."Matters" where "RecordId" = '${receipt}'; delete from ntf."KindStarts" where "Kind" = ${RECEIVED}; commit`);
+    // As on the day the kind arrives: this receipt is there, and the kind was never answered. Nothing is deleted: what was told becomes the
+    // past of a record that is gone, and the row of the kind's first answer gets a number that no kind has.
+    sql(`begin; update ntf."Matters" set "RecordId" = gen_random_uuid(), "SolvedAtUtc" = now() where "RecordId" = '${receipt}';
+      update ntf."KindStarts" set "Kind" = (select least(min("Kind"), 0) from ntf."KindStarts") - "Kind" where "Kind" = ${RECEIVED}; commit`);
     await waitFor(() => sql(`select count(*) from ntf."KindStarts" where "Kind" = ${RECEIVED}`) === '1', 'its first answer', 30000);
-    eq((await mine(maker.token, RECEIVED)).length, 0, 'the one from before');
+    eq((await mine(maker.token, RECEIVED)).length, 1, 'the one from before is not told: what they had is all there is');
     await receive(after, 10);
-    await told(maker, 1);
-    eq(said(await mine(maker.token, RECEIVED)), `تم استلام أمر الشراء | ${line(after)}`, 'the next one alone');
+    await told(maker, 2);
+    eq(said((await mine(maker.token, RECEIVED)).slice(0, 1)), `تم استلام أمر الشراء | ${line(after)}`, 'the next one alone');
   });
 
   return s.results;
