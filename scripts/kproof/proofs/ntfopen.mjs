@@ -81,10 +81,17 @@ export default async function ntfopen(f) {
     return found;
   };
   const isTold = (token, kind, record) => waitFor(async () => (await holding(token, kind, record)).length === 1, record.nameAr, 30000);
-  const ids = async (person) => (await list(person.token)).items.map((n) => n.id).sort().join();
+  /** What a person has now; the function it gives says what came after it. */
+  const from = async (token) => {
+    const had = new Set((await list(token)).items.map((n) => n.id));
+    return async () => (await list(token)).items.filter((n) => !had.has(n.id));
+  };
   const toCatchUp = () => sql1('select cardinality("CatchUpKinds") from ntf."CheckState"');
-  /** The next morning of everything: the day that the kinds were told on, and that of the opening, move one day back together. */
-  const nextMorning = () => sql(`update ntf."Mornings" set "ToldOn" = "ToldOn" - 1; update ntf."CheckState" set "CatchUpAfter" = "CatchUpAfter" - 1`);
+  /** A morning of every kind, whatever it brings: the day they were told on moves one day back, and with `opening` that of the opening too. */
+  const everyMorning = async ({ opening }) => {
+    sql(`update ntf."Mornings" set "ToldOn" = "ToldOn" - 1;${opening ? ' update ntf."CheckState" set "CatchUpAfter" = "CatchUpAfter" - 1' : ''}`);
+    await waitFor(() => sql1(`select count(*) from ntf."Mornings" where "ToldOn" < date '${dayOffset(0)}'`) === '0', 'the morning', 30000);
+  };
 
   try {
     await s.proof(1, 'While it is closed only «مدير النظام» has the bell, a list, a number and a notification by its address', async () => {
@@ -145,11 +152,13 @@ export default async function ntfopen(f) {
     await s.proof(3, 'The first morning tells everyone else what is open, one for each kind and stage, and nobody what they have', async () => {
       await api('PUT', `${LIST}/kinds/${LOW_STOCK}`, ctx.stop.token, { isOn: false }, [204]);
       const stopHad = said(await mine(ctx.stop.token, LOW_STOCK));
-      const [adminHad, keeperHad] = [await ids({ token: admin }), new Set((await list(ctx.keeper.token)).items.map((n) => n.id))];
-      nextMorning();
+      await everyMorning({ opening: false }); // what other proofs left for a morning is told before, so that what comes next is the opening's
+      eq((await holding(ctx.keeper.token, RETURN, ctx.near)).length, 0, 'a morning before it does not catch up');
+      const [cameToAdmin, cameToKeeper] = [await from(admin), await from(ctx.keeper.token)];
+      await everyMorning({ opening: true });
       await waitFor(() => toCatchUp() === '0', 'the first morning', 30000);
 
-      const came = (await list(ctx.keeper.token)).items.filter((n) => !keeperHad.has(n.id));
+      const came = await cameToKeeper();
       const lows = came.filter((n) => n.kind === LOW_STOCK);
       eq(lows.length, 1, 'one for the low items');
       ok(lows[0].titleAr.endsWith('تحت حد الطلب') && lows[0].isUnread, `its text, unread: ${lows[0].titleAr}`);
@@ -166,7 +175,7 @@ export default async function ntfopen(f) {
       eq((await mine(ctx.keeper.token, RECEIVED)).length, 0, 'a kind that only informs says nothing of what is past');
       eq(await unread(ctx.keeper.token), (await list(ctx.keeper.token, '?unread=true')).items.length, 'the number');
 
-      eq(await ids({ token: admin }), adminHad, '«مدير النظام» is told nothing again');
+      eq(said(await cameToAdmin()), '', '«مدير النظام» is told nothing again');
       eq(said(await mine(ctx.stop.token, LOW_STOCK)), stopHad, 'who turned the kind off is not told of it');
       eq((await holding(ctx.stop.token, RETURN, ctx.near)).length, 1, 'but of the others');
       eq((await list(ctx.cook.token)).items.filter((n) => [LOW_STOCK, RETURN].includes(n.kind)).length, 0, 'who may not act is not told');
@@ -176,11 +185,10 @@ export default async function ntfopen(f) {
       const late = await newUser(admin, 'ntfopenlate', ['Cook']);
       await api('POST', `/api/employees/${late.id}/permissions/grant`, admin, { permission: ORDER, reason: 'KPROOF', expiresAt: null }, [204]);
       late.token = await userToken(admin, late);
-      const had = await ids(ctx.keeper);
-      nextMorning();
-      await waitFor(() => sql1(`select count(*) from ntf."Mornings" where "ToldOn" < date '${dayOffset(0)}'`) === '0', 'the next morning', 30000);
+      const came = await from(ctx.keeper.token);
+      await everyMorning({ opening: true });
       await check();
-      eq(await ids(ctx.keeper), had, 'the storekeeper has what they had');
+      eq(said(await came()), '', 'the storekeeper is told nothing');
       eq((await mine(late.token, LOW_STOCK)).length, 0, 'the new holder: nothing old');
 
       const next = await low('بن');
