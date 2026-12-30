@@ -7,6 +7,8 @@
 #   stack.sh prove <runner...>                  API proofs: sec3, frd, … (proofs/), kro, krp, … (kv2/), docs, … (inv3/)
 #   stack.sh walk  <web checkout> <proof...>    browser proofs of e2e/cloud, one after another; "phone --only /finance" = with arguments
 #   stack.sh checks                             the four money checks, and the fin table and sequence counts of deploy/migrate/expect.env
+#   stack.sh bell  <all|admins>                 starts the API again with the notification center open for all, as after up, or for
+#                                               «مدير النظام» alone
 #   stack.sh logs  [service]                    prints one service's log; without a name, saves all of them
 #   stack.sh down                               removes this stack: containers, volumes, network, images, secrets, output
 #
@@ -339,6 +341,25 @@ checks() {
   [ "$failed" = 0 ] || die "a check failed"
 }
 
+# The API's container is made anew from its image: code that was only copied into the old one is gone, and a proof that counts lines of
+# its log cannot run after this in the same prove.
+bell() {
+  local open id
+  case "${args[*]}" in
+    all) open=true ;;
+    admins) open=false ;;
+    *) die "bell: all or admins" ;;
+  esac
+  load
+  id="$(container backend)"
+  AMS_MORNING_HOUR="$(docker exec "$id" printenv Notifications__MorningHour)"
+  export AMS_MORNING_HOUR AMS_OPEN_FOR_ALL="$open"
+  mkdir -p "$OUT"
+  logged bell.log compose up -d --no-deps --no-build backend
+  wait_http "$API_URL/health" 120 || { save_logs; die "the API does not answer on $API_URL"; }
+  log "$NAME: the notification center is open for ${args[0]}, after ${SECONDS}s"
+}
+
 logs() {
   if [ ${#args[@]} -eq 0 ]; then save_logs; return; fi
   local id
@@ -366,7 +387,7 @@ down() {
 }
 
 case "$command" in
-  up|seed|prove|walk|checks|logs|down) local_docker; "$command" ;;
+  up|seed|prove|walk|checks|bell|logs|down) local_docker; "$command" ;;
   help|-h|--help) usage ;;
   *) usage >&2; die "unknown command $command" ;;
 esac

@@ -46,17 +46,19 @@ internal sealed class NotificationCheck(
 
         if (state is null)
         {
-            state = new CheckState();
+            state = new CheckState(options.Value.OpenForAll);
             db.CheckState.Add(state);
         }
 
         state.Ran(now);
 
         DateTime localNow = OrganizationCalendar.ToLocalTime(now);
+        state.Open(options.Value.OpenForAll, sources.SelectMany(s => s.Kinds).Except(kinds.OnlyInform), localNow, options.Value.MorningHour);
+        int[] catchUp = state.CatchUpDue(localNow, options.Value.MorningHour);
         Dictionary<int, Morning> mornings = await db.Mornings.ToDictionaryAsync(m => m.Kind, ct);
         bool IsDue(int kind) => Morning.IsDue(mornings.GetValueOrDefault(kind)?.ToldOn, localNow, options.Value.MorningHour);
         HashSet<int> started = [.. await db.KindStarts.Select(s => s.Kind).ToListAsync(ct)];
-        List<Answer> answers = await AskAsync(IsDue, started, ct);
+        List<Answer> answers = await AskAsync(IsDue, started, catchUp, ct);
         DateTimeOffset reopensAfter = now - Comparison.ReopensWithin;
         List<Matter> known = await db.Matters.Where(m => m.SolvedAtUtc == null || m.SolvedAtUtc > reopensAfter).ToListAsync(ct);
         List<EmployeeAccess> people = [.. (await access.GetAllAsync(ct)).Where(options.Value.IsOpenFor)];
@@ -73,10 +75,10 @@ internal sealed class NotificationCheck(
             }),
         ];
 
-        Guid[] moving = [.. Comparison.Moving(known, answers, now).Select(m => m.Matter.Id)];
-        List<Notification> earlier = moving.Length == 0
+        Guid[] toldNow = [.. Comparison.Moving(known, answers, now).Select(m => m.Matter.Id).Union(Comparison.CatchingUp(known, answers, now).Select(m => m.Id))];
+        List<Notification> earlier = toldNow.Length == 0
             ? []
-            : await db.Notifications.Include(n => n.Matters).Where(n => n.Matters.Any(l => moving.Contains(l.MatterId))).ToListAsync(ct);
+            : await db.Notifications.Include(n => n.Matters).Where(n => n.Matters.Any(l => toldNow.Contains(l.MatterId))).ToListAsync(ct);
 
         HashSet<(Guid, int)> turnedOff = [.. (await db.KindsOff.Select(k => new { k.EmployeeId, k.Kind }).ToListAsync(ct)).Select(k => (k.EmployeeId, k.Kind))];
         Changes changes = Comparison.Compare(known, answers, receivers, now, earlier, kinds.OneEach, turnedOff);
@@ -122,6 +124,7 @@ internal sealed class NotificationCheck(
             }
         }
 
+        state.CaughtUp(answers.SelectMany(a => a.CatchUp ?? []));
         db.KindStarts.AddRange(answers.SelectMany(a => a.History ?? []).Select(kind => new KindStart(kind, now)));
 
         await deletion.RunAsync(state, now, ct);
@@ -153,7 +156,7 @@ internal sealed class NotificationCheck(
         return new Dictionary<Guid, Reached>();
     }
 
-    private async Task<List<Answer>> AskAsync(Func<int, bool> isDue, HashSet<int> started, CancellationToken ct)
+    private async Task<List<Answer>> AskAsync(Func<int, bool> isDue, HashSet<int> started, int[] catchUp, CancellationToken ct)
     {
         List<Answer> answers = [];
         foreach (IWaitingSource source in sources)
@@ -165,7 +168,8 @@ internal sealed class NotificationCheck(
                     source.Kinds,
                     [.. records.Select(ToWaitingNow)],
                     Quiet: source.IsMorning ? [.. source.Kinds.Where(kind => !isDue(kind))] : null,
-                    History: source.StartsWithHistory ? [.. source.Kinds.Where(kind => !started.Contains(kind))] : null));
+                    History: source.StartsWithHistory ? [.. source.Kinds.Where(kind => !started.Contains(kind))] : null,
+                    CatchUp: [.. source.Kinds.Intersect(catchUp)]));
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
