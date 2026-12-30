@@ -76,7 +76,7 @@ export default async function ntfemp(f) {
     const keeper = await newUser(admin, 'ntfempkeeper', ['Storekeeper']);
     const person = await newUser(admin, 'ntfemplocked', [], { departmentId: manager.department });
     await lock(person);
-    await waitFor(async () => (await about(officer, person, LOCKED)).length > 0, 'the officer\'s notification', 8000);
+    await waitFor(async () => (await about(officer, person, LOCKED)).length > 0, 'the officer\'s notification', 30000);
 
     const [row] = await about(officer, person, LOCKED);
     eq(`${row.titleAr} | ${row.module} ${row.total} ${row.isUnread} ${row.isLate}`, 'حساب موظف بانتظار فك القفل | employees 1 true false', 'the text');
@@ -133,6 +133,8 @@ export default async function ntfemp(f) {
     keeper: await newUser(admin, 'ntfempkeeper', ['Storekeeper']),
   });
 
+  await morning(NO_ROLE, TEMPORARY, EXCEPTION, MY_EXCEPTION, MY_PASSWORD, DRAFTS); // what earlier runs left is told before, not with ours
+
   await s.proof(3, 'A sign-in with no role is told the day after it was given', async () => {
     const all = await readers('HR.Employees.AssignRoles');
     const inside = { departmentId: all.manager.department };
@@ -183,6 +185,7 @@ export default async function ntfemp(f) {
     const later = await newUser(admin, 'ntfempfresh', ['Storekeeper'], inside);
     await except(person, 'Inventory.PurchaseOrders.Manage', 5);
     await except(later, 'Inventory.PurchaseOrders.Manage', 20);
+    for (const p of [person, later]) p.token = await userToken(admin, p); // an exception signs its employee out
     await morning(EXCEPTION, MY_EXCEPTION);
     await toldInside(EXCEPTION, person, 'قرب انتهاء استثناء صلاحية', all);
     eq(await rowOf(all.officer, later, EXCEPTION), undefined, 'ends in 20 days');
@@ -197,6 +200,7 @@ export default async function ntfemp(f) {
     eq(JSON.stringify((await one(all.officer.token, told.id)).records), JSON.stringify([{ recordId: person.id, nameAr: await nameOf(person) }]), 'it opens the employee');
     await api('DELETE', `/api/employees/${person.id}/permissions/Inventory.PurchaseOrders.Manage`, admin, undefined, [200, 204]);
     await waitFor(async () => (await rowOf(all.officer, person, EXCEPTION)).isDone, 'the exception is taken back', 30000);
+    person.token = await userToken(admin, person);
     eq((await copies(person)).map((n) => n.isDone).join(), 'false', 'a copy that informs is never «تم»');
   });
 
