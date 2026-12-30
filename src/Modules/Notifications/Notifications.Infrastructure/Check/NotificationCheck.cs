@@ -1,3 +1,4 @@
+using BuildingBlocks;
 using BuildingBlocks.Persistence;
 using Hr.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -47,27 +48,60 @@ internal sealed class NotificationCheck(
 
         state.Ran(now);
 
-        IReadOnlyList<Answer> answers = await AskAsync(ct);
+        DateTime localNow = OrganizationCalendar.ToLocalTime(now);
+        Dictionary<int, Morning> mornings = await db.Mornings.ToDictionaryAsync(m => m.Kind, ct);
+        bool IsDue(int kind) => Morning.IsDue(mornings.GetValueOrDefault(kind)?.ToldOn, localNow, options.Value.MorningHour);
+        IReadOnlyList<Answer> answers = await AskAsync(IsDue, ct);
         List<Matter> open = await db.Matters.Where(m => m.SolvedAtUtc == null).ToListAsync(ct);
         List<Receiver> receivers =
         [
             .. (await access.GetAllAsync(ct)).Where(options.Value.IsOpenFor).Select(p => new Receiver(p.EmployeeId, p.Permissions)),
         ];
 
-        Changes changes = Comparison.Compare(open, answers, receivers, now);
+        Guid[] moving = [.. Comparison.Moving(open, answers).Select(m => m.Matter.Id)];
+        List<Notification> earlier = moving.Length == 0
+            ? []
+            : await db.Notifications.Include(n => n.Matters).Where(n => n.Matters.Any(l => moving.Contains(l.MatterId))).ToListAsync(ct);
+
+        Changes changes = Comparison.Compare(open, answers, receivers, now, earlier);
         foreach (Matter matter in changes.Solved)
         {
             matter.Solve(now);
         }
 
+        foreach ((Matter matter, Stage stage) in changes.Moved)
+        {
+            matter.MoveTo(stage);
+        }
+
+        db.RemoveRange(changes.Left);
+        db.Notifications.RemoveRange(changes.Emptied);
+        // First, because a record with another date has its old matter solved and a new one opened, and only one may be open.
+        await db.SaveChangesAsync(ct);
+
         db.Matters.AddRange(changes.Opened);
         db.Notifications.AddRange(changes.Sent);
+
+        // Only the kinds that were answered: one that failed has its morning at the next check that succeeds.
+        var today = DateOnly.FromDateTime(localNow);
+        foreach (int kind in answers.SelectMany(a => a.Kinds).Intersect(sources.Where(s => s.IsMorning).SelectMany(s => s.Kinds)).Where(IsDue))
+        {
+            if (mornings.TryGetValue(kind, out Morning? morning))
+            {
+                morning.Told(today);
+            }
+            else
+            {
+                db.Mornings.Add(new Morning(kind, today));
+            }
+        }
+
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return null;
     }
 
-    private async Task<IReadOnlyList<Answer>> AskAsync(CancellationToken ct)
+    private async Task<IReadOnlyList<Answer>> AskAsync(Func<int, bool> isDue, CancellationToken ct)
     {
         List<Answer> answers = [];
         foreach (IWaitingSource source in sources)
@@ -75,7 +109,10 @@ internal sealed class NotificationCheck(
             try
             {
                 IReadOnlyList<WaitingRecord> records = await source.GetAsync(ct);
-                answers.Add(new Answer(source.Kinds, [.. records.Select(r => new WaitingNow(r.Kind, r.RecordId, r.NameAr, r.AnyOf))]));
+                answers.Add(new Answer(
+                    source.Kinds,
+                    [.. records.Select(r => new WaitingNow(r.Kind, r.RecordId, r.NameAr, r.AnyOf, r.Date, (Stage)r.Stage, r.Days))],
+                    Quiet: source.IsMorning ? [.. source.Kinds.Where(kind => !isDue(kind))] : null));
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {

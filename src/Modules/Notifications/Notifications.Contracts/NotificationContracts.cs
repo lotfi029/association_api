@@ -4,9 +4,11 @@ namespace Notifications.Contracts;
 
 /// <summary>A row of the list. <see cref="LineAr"/> names up to two records, or says how many remain once some are finished.
 /// <see cref="Total"/> is how many records it was sent with, <see cref="Remaining"/> how many of them still wait.
-/// <see cref="IsDone"/> («تم»): nothing waits in it any more, and it is never unread.</summary>
+/// <see cref="IsDone"/> («تم»): nothing waits in it any more, and it is never unread.
+/// <see cref="IsLate"/> («متأخر»): the day of what it was sent with has passed, and something in it still waits.</summary>
 public sealed record NotificationRow(
-    Guid Id, int Kind, string Module, string TitleAr, string LineAr, DateTimeOffset SentAtUtc, bool IsUnread, bool IsDone, int Total, int Remaining);
+    Guid Id, int Kind, string Module, string TitleAr, string LineAr, DateTimeOffset SentAtUtc, bool IsUnread, bool IsDone, int Total, int Remaining,
+    bool IsLate);
 
 /// <summary>A page of the list, and the modules the person has notifications from (whatever the filters are).</summary>
 public sealed record NotificationList(IReadOnlyList<NotificationRow> Items, IReadOnlyList<string> Modules);

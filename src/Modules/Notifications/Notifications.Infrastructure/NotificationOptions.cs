@@ -17,5 +17,9 @@ internal sealed class NotificationOptions
     [Range(1, 86400)]
     public int CheckEverySeconds { get; init; } = 900;
 
+    /// <summary>The hour in Cairo from which the kinds that follow a date are told, once a day.</summary>
+    [Range(0, 23)]
+    public int MorningHour { get; init; } = 8;
+
     public bool IsOpenFor(Hr.Contracts.EmployeeAccess person) => OpenForAll || person.IsAdmin;
 }

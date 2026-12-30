@@ -73,6 +73,8 @@ services:
       Notifications__OpenForAll: "true"
       Notifications__CheckGapSeconds: "1"
       Notifications__CheckEverySeconds: "10"
+      # The hour of the kinds that follow a date. 0: it is morning at any time a proof runs. Another hour: AMS_MORNING_HOUR=8 stack.sh up …
+      Notifications__MorningHour: ${AMS_MORNING_HOUR:-0}
     volumes:
       - uploads:/data/uploads
     depends_on:

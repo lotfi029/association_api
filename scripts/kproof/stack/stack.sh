@@ -17,6 +17,7 @@
 #
 # Secrets are random for each stack, in ~/.ams-stacks/<name>/stack.env (mode 600), and are never printed. Logs and proof output are
 # in ~/.ams-stacks/<name>/out. AMS_EXTRA_CA=<pem> builds behind a proxy that opens TLS.
+# AMS_MORNING_HOUR=<0-23> for `up` is the hour of the morning notifications; 0 without it, so that a proof has them at any time.
 # Everything stays on this machine: Docker elsewhere is refused, and there is no address to give. Never for production.
 
 set -euo pipefail

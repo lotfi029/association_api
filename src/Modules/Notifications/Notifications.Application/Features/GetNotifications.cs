@@ -61,8 +61,9 @@ internal sealed class GetNotificationsHandler(MyNotifications mine) : IQueryHand
         bool isDone = remaining == 0;
         string line = isDone || remaining == records.Count ? Names(records) : $"بقي {remaining} من {records.Count}";
         return new NotificationRow(
-            notification.Id, notification.Kind, kind.Module, kind.TitleAr(records.Count), line, notification.SentAtUtc,
-            IsUnread: notification.ReadAtUtc is null && !isDone, isDone, records.Count, remaining);
+            notification.Id, notification.Kind, kind.Module, kind.TitleAr(notification, records.Count), line, notification.SentAtUtc,
+            IsUnread: notification.ReadAtUtc is null && !isDone, isDone, records.Count, remaining,
+            IsLate: notification.Stage == Stage.Late && !isDone);
     }
 
     /// <summary>«أرز، سكر +3»</summary>

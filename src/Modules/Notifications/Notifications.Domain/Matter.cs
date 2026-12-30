@@ -8,7 +8,7 @@ internal sealed class Matter
     {
     }
 
-    public Matter(int kind, Guid recordId, string nameAr, IReadOnlyList<string> anyOf, DateTimeOffset openedAtUtc)
+    public Matter(int kind, Guid recordId, string nameAr, IReadOnlyList<string> anyOf, DateTimeOffset openedAtUtc, DateOnly? date = null, Stage stage = Stage.None)
     {
         Id = Guid.CreateVersion7();
         Kind = kind;
@@ -16,6 +16,8 @@ internal sealed class Matter
         NameAr = nameAr;
         AnyOf = [.. anyOf];
         OpenedAtUtc = openedAtUtc;
+        Date = date;
+        Stage = stage;
     }
 
     public Guid Id { get; private init; }
@@ -26,10 +28,18 @@ internal sealed class Matter
     /// <summary>Who may act on it, and so who is told and may read it: the holders of at least one of these permissions.</summary>
     public string[] AnyOf { get; private init; } = null!;
 
+    /// <summary>The day it is about, for a kind that follows one. It never changes: the same record with another date is a new matter.</summary>
+    public DateOnly? Date { get; private init; }
+
+    /// <summary>What was told of it last.</summary>
+    public Stage Stage { get; private set; }
+
     public DateTimeOffset OpenedAtUtc { get; private init; }
 
     /// <summary>«تم»: when nothing waited in it any more. Null while it is open.</summary>
     public DateTimeOffset? SolvedAtUtc { get; private set; }
+
+    public void MoveTo(Stage stage) => Stage = stage;
 
     public void Solve(DateTimeOffset atUtc) => SolvedAtUtc ??= atUtc;
 }

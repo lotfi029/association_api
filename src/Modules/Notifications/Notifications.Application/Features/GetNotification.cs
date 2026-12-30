@@ -28,6 +28,6 @@ internal sealed class GetNotificationHandler(MyNotifications mine) : IQueryHandl
             .ToListAsync(ct);
 
         KindDefinition kind = KindCatalogue.Of(notification.Kind);
-        return new NotificationDetail(notification.Id, notification.Kind, kind.Module, kind.TitleAr(total), total, waiting);
+        return new NotificationDetail(notification.Id, notification.Kind, kind.Module, kind.TitleAr(notification, total), total, waiting);
     }
 }

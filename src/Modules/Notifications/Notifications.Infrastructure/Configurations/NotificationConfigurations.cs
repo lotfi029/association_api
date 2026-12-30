@@ -40,6 +40,16 @@ internal sealed class NotificationMatterConfiguration : IEntityTypeConfiguration
     }
 }
 
+internal sealed class MorningConfiguration : IEntityTypeConfiguration<Morning>
+{
+    public void Configure(EntityTypeBuilder<Morning> builder)
+    {
+        builder.ToTable("Mornings");
+        builder.HasKey(m => m.Kind);
+        builder.Property(m => m.Kind).ValueGeneratedNever();
+    }
+}
+
 internal sealed class CheckStateConfiguration : IEntityTypeConfiguration<CheckState>
 {
     public void Configure(EntityTypeBuilder<CheckState> builder)

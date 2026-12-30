@@ -11,6 +11,7 @@ internal sealed class NotificationsDbContext(DbContextOptions<NotificationsDbCon
     public DbSet<Matter> Matters => Set<Matter>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<CheckState> CheckState => Set<CheckState>();
+    public DbSet<Morning> Mornings => Set<Morning>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

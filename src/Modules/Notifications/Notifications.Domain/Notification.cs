@@ -10,18 +10,24 @@ internal sealed class Notification
     {
     }
 
-    public Notification(Guid employeeId, int kind, IEnumerable<Matter> matters, DateTimeOffset sentAtUtc)
+    public Notification(Guid employeeId, int kind, IEnumerable<Matter> matters, DateTimeOffset sentAtUtc, Stage stage = Stage.None, int? days = null)
     {
         Id = Guid.CreateVersion7();
         EmployeeId = employeeId;
         Kind = kind;
         SentAtUtc = sentAtUtc;
+        Stage = stage;
+        Days = days;
         _matters.AddRange(matters.Select(m => new NotificationMatter(Id, m)));
     }
 
     public Guid Id { get; private init; }
     public Guid EmployeeId { get; private init; }
     public int Kind { get; private init; }
+    public Stage Stage { get; private init; }
+
+    /// <summary>The number of days its text says, as the setting was when it was sent; null when the text says none.</summary>
+    public int? Days { get; private init; }
     public DateTimeOffset SentAtUtc { get; private init; }
 
     /// <summary>When this person opened it, or marked it read. It says nothing about the matter.</summary>

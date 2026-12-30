@@ -3,7 +3,26 @@ namespace Notifications.Contracts.Waiting;
 /// <summary>One record that waits for someone now. <see cref="NameAr"/> is what the line below the text calls it: a name or a
 /// document number, never an amount, an illness or a medical item. <see cref="AnyOf"/> is who may act: the holders of at least one
 /// of these permissions.</summary>
-public sealed record WaitingRecord(int Kind, Guid RecordId, string NameAr, IReadOnlyList<string> AnyOf);
+/// <param name="Date">The day it is about, for a kind that follows one: the day a loan is to be returned. The same record with another
+/// date is told anew. Never a date that moves by itself, such as today or one worked out from a setting.</param>
+/// <param name="Stage">Where it stands to its day, for a kind that is told more than once.</param>
+/// <param name="Days">The number of days its text says («خلال 7 أيام»): the setting the record was chosen by. The same for every record of
+/// one kind and stage.</param>
+public sealed record WaitingRecord(
+    int Kind, Guid RecordId, string NameAr, IReadOnlyList<string> AnyOf, DateOnly? Date = null, WaitingStage Stage = WaitingStage.None, int? Days = null);
+
+/// <summary>Where a record stands to its day. The numbers are stored. A record that reaches a later stage of the same day is told once
+/// more: it leaves the notification of the earlier stage for a new one.</summary>
+public enum WaitingStage
+{
+    /// <summary>The kind is told once.</summary>
+    None = 0,
+    Before = 1,
+    OnTheDay = 2,
+
+    /// <summary>The day has passed: the row says «متأخر».</summary>
+    Late = 3,
+}
 
 /// <summary>
 /// "What waits now?" (ADR-NTF-1), implemented by each module for its own kinds and asked by the notification check. Consumed as a
@@ -16,6 +35,11 @@ public interface IWaitingSource
 {
     /// <summary>Every kind this source answers for, also when nothing waits in it.</summary>
     IReadOnlyList<int> Kinds { get; }
+
+    /// <summary>These kinds follow a date or a number of days: they are told once a day, in the morning
+    /// (<c>Notifications:MorningHour</c>, Cairo), and what is solved does not wait for it. The answer is what waits now, at any hour;
+    /// the check holds the news back. A module with both sorts of kinds has a source for each sort.</summary>
+    bool IsMorning => false;
 
     Task<IReadOnlyList<WaitingRecord>> GetAsync(CancellationToken ct = default);
 }
