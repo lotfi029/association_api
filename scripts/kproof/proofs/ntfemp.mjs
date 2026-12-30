@@ -1,10 +1,10 @@
-// The notification center (association_docs#292), ticket 303: employees, my password and my drafts: 34 to 39.
+// The notification center (association_docs#292), ticket 303: employees, my password and my drafts: 34 to 40.
 // A proof makes the matter as a user would, waits for the check and reads the list as each person. Shared helpers: ntflib.mjs.
 //   1  34: a locked account reaches HR, the manager of the person's department who may open it, and «مدير النظام»; nobody else
 //   2  34: «تم» when it is opened, and when the lock ends by itself; a wrong password that locks nothing tells nobody
 //   3  35: a sign-in with no role, the day after it was given and not before; «تم» when a role is given
 //   4  36: a temporary password nobody changed for 3 days; «تم» when its owner changes it, and told anew after another reset
-//   5  37: an exception that ends within the days of the employees page; the employee concerned has a copy, which informs
+//   5  37: an exception that ends within the days of the employees page; 40: the copy of the employee concerned, which only informs
 //   6  38: my own password, by the age the password policy allows; «تم» when I change it; nobody else hears of it
 //   7  34 to 37 say how many: two, five, eleven
 //   8  39: my own drafts of the eight kinds of «أكمل ما بدأته», after three days and not before; mine alone, «مدير النظام» too
@@ -17,7 +17,7 @@ import { borrower, product, registerLoan, setup } from './loanlib.mjs';
 import { check, list, mine, morning, one, said } from './ntflib.mjs';
 import { employeeNames, giveRole, newDepartment, newEmployee, newUser, setManager } from './rvlib.mjs';
 
-const [LOCKED, NO_ROLE, TEMPORARY, EXCEPTION, MY_PASSWORD, DRAFTS] = [34, 35, 36, 37, 38, 39];
+const [LOCKED, NO_ROLE, TEMPORARY, EXCEPTION, MY_PASSWORD, DRAFTS, MY_EXCEPTION] = [34, 35, 36, 37, 38, 39, 40];
 
 employeeNames({
   ntfempofficer: 'مسؤول الموظفين', ntfempmanager: 'مدير القسم', ntfempother: 'مدير قسم آخر', ntfempviewer: 'مدير يعرض فقط', ntfempkeeper: 'أمين مخزن بلا موظفين',
@@ -183,18 +183,18 @@ export default async function ntfemp(f) {
     const later = await newUser(admin, 'ntfempfresh', ['Storekeeper'], inside);
     await except(person, 'Inventory.PurchaseOrders.Manage', 5);
     await except(later, 'Inventory.PurchaseOrders.Manage', 20);
-    await morning(EXCEPTION);
+    await morning(EXCEPTION, MY_EXCEPTION);
     await toldInside(EXCEPTION, person, 'قرب انتهاء استثناء صلاحية', all);
     eq(await rowOf(all.officer, later, EXCEPTION), undefined, 'ends in 20 days');
 
     const labelAr = (await api('GET', '/api/permissions/catalog', admin)).find((p) => p.permission === 'Inventory.PurchaseOrders.Manage').labelAr;
-    const copies = async (reader) => (await list(reader.token)).items.filter((n) => n.titleAr === 'قرب انتهاء استثناء في صلاحياتك');
+    const copies = async (reader) => (await list(reader.token)).items.filter((n) => n.kind === MY_EXCEPTION);
     const [copy, ...more] = await copies(person);
-    eq(`${copy?.lineAr} | ${copy?.module} ${copy?.isUnread} ${more.length}`, `${labelAr} | me true 0`, 'their own copy');
+    eq(`${copy?.titleAr} | ${copy?.lineAr} | ${copy?.module} ${copy?.isUnread} ${more.length}`, `قرب انتهاء استثناء في صلاحياتك | ${labelAr} | me true 0`, 'their own copy');
     eq((await copies(later)).length + (await copies(all.officer)).length + (await copies(all.manager)).length, 0, 'nobody else has one');
 
     const told = await rowOf(all.officer, person, EXCEPTION);
-    eq((await one(all.officer.token, told.id)).records.length, 1, 'one exception');
+    eq(JSON.stringify((await one(all.officer.token, told.id)).records), JSON.stringify([{ recordId: person.id, nameAr: await nameOf(person) }]), 'it opens the employee');
     await api('DELETE', `/api/employees/${person.id}/permissions/Inventory.PurchaseOrders.Manage`, admin, undefined, [200, 204]);
     await waitFor(async () => (await rowOf(all.officer, person, EXCEPTION)).isDone, 'the exception is taken back', 30000);
     eq((await copies(person)).map((n) => n.isDone).join(), 'false', 'a copy that informs is never «تم»');
