@@ -29,7 +29,7 @@ internal sealed class EmployeeKindDefinitions : IKindDefinitions
         new(EmployeeKinds.OwnExceptionEnding, NotificationModules.Me, ["قرب انتهاء استثناء في صلاحياتك"]) { OnlyInforms = true },
         new(EmployeeKinds.PasswordEnding, NotificationModules.Me, (_, _, days) => $"كلمة مرورك تنتهي {DaysText.Within(days)}"),
         new(EveryoneKinds.Drafts, NotificationModules.Me, n =>
-            $"{ArabicCount.Of(n, "مسودة", "مسودتان", "مسودات", "مسودة")} لك بانتظار الإكمال"),
+            $"{ArabicCount.Of(n, "مسودة", "مسودتان", "مسودات", "مسودة")} لك بانتظار الإكمال") { RecordsDiffer = true },
     ];
 
     private static string SignIns(int n) => ArabicCount.Of(n, "حساب دخول", "حسابا دخول", "حسابات دخول", "حساب دخول");

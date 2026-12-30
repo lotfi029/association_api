@@ -37,15 +37,33 @@ internal sealed record KindDefinition(int Kind, string Module, TitleAr Title)
     public bool OneEach { get; init; }
 
     /// <summary>Who can receive the kind at all, for the list of a person's own kinds (association_docs#296): the holders of at least one of
-    /// these permissions, by their names in the catalog. Empty: no permission is asked, it reaches the person it is about (16, 30, 38, 39).
-    /// The records say who is told (<c>WaitingRecord.AnyOf</c>); the two must agree.</summary>
+    /// these permissions, by their names in the catalog. Empty: no permission is asked, it reaches the person it is about (16, 37, 38, 39).
+    /// The records say who is told; the check says so in the log when the two do not agree (<see cref="Agrees"/>).</summary>
     public IReadOnlyList<string> ReceivedBy { get; init; } = [];
 
     /// <summary>Permissions the person must hold as well, every one of them (kind 8).</summary>
     public IReadOnlyList<string> AlsoNeeds { get; init; } = [];
 
+    /// <summary>Its records do not all ask for the same: a record of 7 or 12 asks for one of <see cref="ReceivedBy"/>, and a draft (39) for
+    /// what its own page asks.</summary>
+    public bool RecordsDiffer { get; init; }
+
     public bool CanBeReceivedWith(IReadOnlySet<string> held) =>
         (ReceivedBy.Count == 0 || ReceivedBy.Any(held.Contains)) && AlsoNeeds.All(held.Contains);
+
+    /// <summary>A record of the kind asks for what <see cref="ReceivedBy"/> and <see cref="AlsoNeeds"/> say, so nobody is offered a kind that
+    /// can't reach them, and nobody is told of one that their list does not show. A record may ask for the health permission as well.</summary>
+    public bool Agrees(WhoMayAct who)
+    {
+        bool anyOf = RecordsDiffer
+            ? ReceivedBy.Count == 0 || who.AnyOf.Length > 0 && who.AnyOf.All(ReceivedBy.Contains)
+            : who.AnyOf.Order().SequenceEqual(ReceivedBy.Order());
+        IEnumerable<string> asked = who.AllFunds ? [.. who.AllOf, AllFunds] : who.AllOf;
+        return anyOf && (RecordsDiffer && ReceivedBy.Count == 0 || asked.Where(p => p != Health).Order().SequenceEqual(AlsoNeeds.Order()));
+    }
+
+    private const string AllFunds = "Finance.Funds.AllFunds";
+    private const string Health = "Inventory.Beneficiaries.Members.Health";
 }
 
 /// <summary>The kinds of one module. A module of kinds is a class of its own beside the others: <see cref="KindCatalogue"/> finds it.</summary>

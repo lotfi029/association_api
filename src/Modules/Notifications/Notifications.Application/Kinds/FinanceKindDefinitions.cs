@@ -13,9 +13,11 @@ internal sealed class FinanceKindDefinitions : IKindDefinitions
         {
             ReceivedBy = ["Finance.Loans.Collect"],
         },
-        // Empty ReceivedBy: it reaches the person who set the day.
         new(FinanceKinds.BorrowerFollowUp, NotificationModules.Finance, n =>
-            $"موعد متابعة {ArabicCount.Of(n, "مستفيد", "مستفيدين", "مستفيدين", "مستفيدًا")} اليوم"),
+            $"موعد متابعة {ArabicCount.Of(n, "مستفيد", "مستفيدين", "مستفيدين", "مستفيدًا")} اليوم")
+        {
+            ReceivedBy = ["Finance.Loans.Collect"], // and of them, who set the day
+        },
         new(FinanceKinds.AutomaticEntry, NotificationModules.Finance, n =>
             $"{ArabicCount.Of(n, "حركة تلقائية", "حركتان تلقائيتان", "حركات تلقائية", "حركة تلقائية")} بانتظار الترحيل أو المراجعة")
         {

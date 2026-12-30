@@ -11,7 +11,7 @@
 // default) in order; a failing proof is reported and the run goes on. Exit code 1 if anything failed. Prints a summary;
 // never prints a password or token.
 
-import { adminToken, api, DB, fixture, log, MODE, sql1 } from './lib.mjs';
+import { adminToken, api, DB, eq, fixture, log, MODE, sql1, suite } from './lib.mjs';
 import fin1 from './fin1.mjs';
 import fin2 from './fin2.mjs';
 import fin3 from './fin3.mjs';
@@ -104,6 +104,7 @@ import ntfkm from './ntfkm.mjs';
 import ntffin from './ntffin.mjs';
 import ntfemp from './ntfemp.mjs';
 import ntfopen from './ntfopen.mjs';
+import { apiLogCount } from './finlib.mjs';
 import { refreshTokens } from './rvlib.mjs';
 
 // KV2-K0 (E5): runners whose PURPOSE is a kitchen feature KV2 removes. They called the old production-plan / production-order
@@ -169,6 +170,12 @@ try {
       results = [{ id: 'setup', title: 'runner setup', pass: false, error: e.message }];
     }
     summary.push({ name, results });
+  }
+  // association_docs#296: every record the notification runners made was told to who «ما يصلني» offers its kind to.
+  if (names.some((n) => n.startsWith('ntf'))) {
+    const s = suite('ntfkinds');
+    await s.proof(1, 'Each kind is offered to who its records are told to', async () => eq(apiLogCount('is not who «ما يصلني» offers them to'), 0, 'the API log'));
+    summary.push({ name: 'ntfkinds', results: s.results });
   }
 } finally {
   // FIX-6 (n7b): restore only a setting that existed and changed; say truthfully what happened; a failed restore is logged,

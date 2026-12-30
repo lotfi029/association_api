@@ -16,6 +16,7 @@ internal sealed class InventoryKindDefinitions : IKindDefinitions
             $"{ArabicCount.Of(n, "تحويل", "تحويلان", "تحويلات", "تحويلًا")} في الطريق بانتظار الاستلام")
         {
             ReceivedBy = ["Inventory.StockEntries.Receive", "Kitchen.Deliveries.Receive"], // the second for a transfer to a kitchen only
+            RecordsDiffer = true,
         },
         new(InventoryKinds.LoanReturn, NotificationModules.Inventory, (n, stage, days) =>
             stage == Stage.Late ? $"تأخر إرجاع {ReturnedLoans(n)}" : $"موعد إرجاع {ReturnedLoans(n)} {DaysText.Within(days)}")

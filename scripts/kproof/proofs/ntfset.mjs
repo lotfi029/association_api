@@ -15,7 +15,7 @@ employeeNames({
   ntfsetrefused: 'أمين رُدّ طلبه', ntfsetends: 'صاحب استثناء ينتهي',
 });
 
-const [LOW_STOCK, RETURN, FOLLOW_UP] = [11, 13, 14];
+const [LOW_STOCK, RETURN, FOLLOW_UP, BORROWER] = [11, 13, 14, 30];
 const KINDS = `${LIST}/kinds`;
 const DAYS = `${LIST}/days`;
 const NOTICE = '/api/settings/exception-notice';
@@ -48,7 +48,10 @@ export default async function ntfset(f) {
   await s.proof(1, 'Each person sees only the kinds they can receive, all on at first', async () => {
     const keeper = await newUser(admin, 'ntfsetkeeper', ['Storekeeper']);
     eq(await shown(keeper.token), '11 inventory true null, 13 inventory true 7, 14 inventory true 180', 'the storekeeper, with today\'s numbers');
-    eq(await shown((await newUser(admin, 'ntfsetcook', ['Cook'])).token), '', 'a cook has none of them');
+    const cook = await newUser(admin, 'ntfsetcook', ['Cook']);
+    eq(await shown(cook.token), '', 'a cook has none of them');
+    eq(await kinds(cook.token, BORROWER), '', 'nor the day to call a borrower: only who follows the loans can set one');
+    eq(await kinds(admin, BORROWER), `${BORROWER} finance true null`, 'who may, has it');
     eq(await shown(admin), '11 inventory true null, 13 inventory true 7, 14 inventory true 180', 'مدير النظام');
 
     await api('POST', `/api/employees/${keeper.id}/permissions/deny`, admin, { permission: LEND, reason: 'KPROOF', expiresAt: null }, [204]);

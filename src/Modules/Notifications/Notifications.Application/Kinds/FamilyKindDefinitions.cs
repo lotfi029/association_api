@@ -13,6 +13,7 @@ internal sealed class FamilyKindDefinitions : IKindDefinitions
             $"{ArabicCount.Of(n, "احتياج متاح", "احتياجان متاحان", "احتياجات متاحة", "احتياجًا متاحًا")} للتسليم")
         {
             ReceivedBy = ["Inventory.StockEntries.Submit", "Inventory.Lending.Manage"],
+            RecordsDiffer = true,
         },
         new(FamilyKinds.MoneyNeedReadyToPay, NotificationModules.Families, n =>
             $"{ArabicCount.Of(n, "احتياج مالي", "احتياجان ماليان", "احتياجات مالية", "احتياجًا ماليًا")} بانتظار الصرف")

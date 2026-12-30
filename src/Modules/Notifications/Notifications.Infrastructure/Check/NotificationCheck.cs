@@ -168,10 +168,16 @@ internal sealed class NotificationCheck(
         {
             try
             {
-                IReadOnlyList<WaitingRecord> records = await source.GetAsync(ct);
+                List<WaitingNow> records = [.. (await source.GetAsync(ct)).Select(ToWaitingNow)];
+                if (records.Where(r => !kinds.Agrees(r.Kind, r.Who)).Select(r => r.Kind).Distinct().ToArray() is { Length: > 0 } differ)
+                {
+                    // Told all the same, to who may act. The proofs count this line (run.mjs).
+                    logger.LogError("Who is told of the kinds {Kinds} is not who «ما يصلني» offers them to", differ);
+                }
+
                 answers.Add(new Answer(
                     source.Kinds,
-                    [.. records.Select(ToWaitingNow)],
+                    records,
                     Quiet: source.IsMorning ? [.. source.Kinds.Where(kind => !isDue(kind))] : null,
                     History: source.StartsWithHistory ? [.. source.Kinds.Where(kind => !started.Contains(kind))] : null,
                     CatchUp: [.. source.Kinds.Intersect(catchUp)]));
