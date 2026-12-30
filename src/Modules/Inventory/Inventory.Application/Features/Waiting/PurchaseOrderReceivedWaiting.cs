@@ -20,17 +20,13 @@ internal sealed class PurchaseOrderReceivedWaiting(
     private const int InFull = 0;
     private const int InPart = 1;
 
-    /// <summary>Long enough for a check to see every receipt, however long the server was down; after it the receipt is left out, so that
-    /// its matter ends and is deleted in its time.</summary>
-    private static readonly TimeSpan AnsweredFor = TimeSpan.FromDays(30);
-
     public IReadOnlyList<int> Kinds => [InventoryKinds.PurchaseOrderReceived];
 
     public bool StartsWithHistory => true;
 
     public async Task<IReadOnlyList<WaitingRecord>> GetAsync(CancellationToken ct = default)
     {
-        DateTime since = (timeProvider.GetUtcNow() - AnsweredFor).UtcDateTime;
+        DateTime since = (timeProvider.GetUtcNow() - IWaitingSource.HappenedLately).UtcDateTime;
         IQueryable<StockDocument> receipts = db.StockDocuments.ApplyWarehouseScope(warehouses)
             .Where(d => d.DocType == DocType.PurchaseReceipt && !d.IsReturn && d.Status == DocStatus.Submitted);
         var received = await receipts.Where(d => d.SubmittedAtUtc >= since)

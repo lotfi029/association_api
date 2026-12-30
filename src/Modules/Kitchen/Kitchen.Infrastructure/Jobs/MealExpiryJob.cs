@@ -20,7 +20,8 @@ namespace Kitchen.Infrastructure.Jobs;
 internal sealed class MealExpiryJob(
     IServiceScopeFactory scopeFactory, TimeProvider timeProvider, SaveSignal saves, IConfiguration configuration, ILogger<MealExpiryJob> logger) : BackgroundService
 {
-    /// <summary>The seconds between two runs. Not set in production.</summary>
+    /// <summary>The seconds between two runs, for a test stack (scripts/kproof/stack/compose.yml). Production needs no such setting: without it
+    /// the job runs every 15 minutes.</summary>
     public const string EverySecondsKey = "Kitchen:MealExpiryEverySeconds";
 
     private readonly TimeSpan _runEvery = TimeSpan.FromSeconds(int.TryParse(configuration[EverySecondsKey], out int seconds) && seconds > 0 ? seconds : 15 * 60);

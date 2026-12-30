@@ -32,6 +32,6 @@ public sealed record GetUnreadNotificationsQuery : IQuery<UnreadNotifications>;
 
 public sealed record GetNotificationQuery(Guid Id) : IQuery<NotificationDetail>;
 
-public sealed record MarkNotificationReadCommand(Guid Id) : IQuietCommand;
+public sealed record MarkNotificationReadCommand(Guid Id) : ICommand, IQuietCommand;
 
-public sealed record MarkAllNotificationsReadCommand : IQuietCommand;
+public sealed record MarkAllNotificationsReadCommand : ICommand, IQuietCommand;

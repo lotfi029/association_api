@@ -16,7 +16,7 @@ public sealed record RefreshTokenCommand(string RefreshToken) : ICommand<AuthTok
 
 /// <summary>Logout. SEC-3: the token comes from the caller's own HttpOnly cookie, so this can only
 /// ever end the session that cookie belongs to - every token of that session is revoked.</summary>
-public sealed record RevokeTokenCommand(string RefreshToken) : IQuietCommand;
+public sealed record RevokeTokenCommand(string RefreshToken) : ICommand, IQuietCommand;
 
 /// <summary>FR-ACT-006. Self-service - <see cref="EmployeeId"/> is resolved from the
 /// authenticated caller's own claims by the endpoint, never client-supplied, so this can only

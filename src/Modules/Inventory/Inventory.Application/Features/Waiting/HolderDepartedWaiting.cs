@@ -20,16 +20,13 @@ internal sealed class HolderDepartedWaiting(
     private const int Died = 0;
     private const int Left = 1;
 
-    /// <summary>As kind 16 (<see cref="PurchaseOrderReceivedWaiting"/>): then it is left out, so that its matter ends.</summary>
-    private static readonly TimeSpan AnsweredFor = TimeSpan.FromDays(30);
-
     public IReadOnlyList<int> Kinds => [InventoryKinds.HolderDiedOrLeft];
 
     public bool StartsWithHistory => true;
 
     public async Task<IReadOnlyList<WaitingRecord>> GetAsync(CancellationToken ct = default)
     {
-        IReadOnlyList<MemberDeparture> departed = await departures.GetWithLendingAsync((timeProvider.GetUtcNow() - AnsweredFor).UtcDateTime, ct);
+        IReadOnlyList<MemberDeparture> departed = await departures.GetWithLendingAsync((timeProvider.GetUtcNow() - IWaitingSource.HappenedLately).UtcDateTime, ct);
         if (departed.Count == 0)
         {
             return [];

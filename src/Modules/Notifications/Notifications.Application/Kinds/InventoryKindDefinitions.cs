@@ -37,6 +37,8 @@ internal sealed class InventoryKindDefinitions : IKindDefinitions
         {
             ReceivedBy = ["Inventory.Retirement.Request"],
         },
+        // It only informs, who made the order. In the order of PurchaseOrderReceivedWaiting's texts.
+        new(InventoryKinds.PurchaseOrderReceived, NotificationModules.Inventory, ["تم استلام أمر الشراء", "تم استلام جزء من أمر الشراء"]) { OnlyInforms = true },
         // It only informs. In the order of HolderDepartedWaiting's texts.
         new(InventoryKinds.HolderDiedOrLeft, NotificationModules.Inventory, ["وفاة فرد لديه عهدة", "مغادرة فرد لديه عهدة"])
         {

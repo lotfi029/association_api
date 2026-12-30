@@ -11,10 +11,6 @@ namespace Kitchen.Application.Features.Waiting;
 /// once, so one check sees all of it. What a person recorded is not told: they did it.</summary>
 internal sealed class MealsWastedWaiting(KitchenDbContext db, TimeProvider time) : IWaitingSource
 {
-    /// <summary>Long enough for a check to see every run, however long the server was down; after it the record is left out, so that its
-    /// matter ends and is deleted in its time.</summary>
-    private static readonly TimeSpan AnsweredFor = TimeSpan.FromDays(30);
-
     private static readonly string[] Told = [KitchenPermissions.MealDistributions.Confirm, KitchenPermissions.MealWaste.Create];
 
     public IReadOnlyList<int> Kinds => [KitchenKinds.MealsWasted];
@@ -23,7 +19,7 @@ internal sealed class MealsWastedWaiting(KitchenDbContext db, TimeProvider time)
 
     public async Task<IReadOnlyList<WaitingRecord>> GetAsync(CancellationToken ct = default)
     {
-        DateTime since = (time.GetUtcNow() - AnsweredFor).UtcDateTime;
+        DateTime since = (time.GetUtcNow() - IWaitingSource.HappenedLately).UtcDateTime;
         var wasted = await (
             from t in db.MealTransactions.AsNoTracking()
             where t.TransactionType == MealTransactionType.Wasted && t.EmployeeId == null && t.TransactionDate >= since

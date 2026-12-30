@@ -11,7 +11,7 @@ public sealed record GetMyNotificationKindsQuery : IQuery<IReadOnlyList<MyNotifi
 
 /// <summary>For the caller alone. Off: nothing new of the kind reaches them, and what they have stays. On again: they are told of what
 /// comes from then on.</summary>
-public sealed record TurnNotificationKindCommand(int Kind, bool? IsOn) : IQuietCommand;
+public sealed record TurnNotificationKindCommand(int Kind, bool? IsOn) : ICommand, IQuietCommand;
 
 /// <summary>A number of days that the center keeps (<see cref="Days.INotificationDays"/>).</summary>
 public sealed record NotificationKindDays(int Kind, int Days);

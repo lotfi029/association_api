@@ -4,8 +4,6 @@ namespace Notifications.Contracts.Receivers;
 public sealed record Reach(bool All, IReadOnlySet<Guid> Ids)
 {
     public static readonly Reach Everything = new(true, new HashSet<Guid>());
-
-    public bool Holds(Guid id) => All || Ids.Contains(id);
 }
 
 /// <summary>Which funds each of these employees reaches now, by the rule of the finance pages. Implemented by Finance (association_docs#302)
