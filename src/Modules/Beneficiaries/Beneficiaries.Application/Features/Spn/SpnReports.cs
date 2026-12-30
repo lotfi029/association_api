@@ -149,12 +149,10 @@ internal sealed class GetSpnDashboardHandler(
 
         int pendingNeeds = await db.SponsorNeeds.CountAsync(n => n.Status == SponsorNeedStatus.PendingApproval, ct);
         int pendingCosts = await db.NeedCosts.CountAsync(c => c.Status == ChangeStatus.Proposed, ct);
-        int unassigned = await db.SponsorNeeds.CountAsync(
-            n => n.Status == SponsorNeedStatus.Approved && !db.NeedAssignments.Any(a => a.NeedId == n.Id && a.Status == AssignmentStatus.Active), ct);
+        int unassigned = await SpnWork.NeedsWithoutSponsorship(db).CountAsync(ct);
         Guid? fund = query.FundId;
-        int pendingPayments = await db.SponsorPayments.CountAsync(p => p.Status == SponsorPaymentStatus.Pending && (fund == null || p.FundId == fund), ct);
-        int openOrders = await db.DisbursementOrders.CountAsync(
-            o => (o.Status == OrderStatus.Prepared || o.Status == OrderStatus.Approved || o.Status == OrderStatus.Executed) && (fund == null || o.FundId == fund), ct);
+        int pendingPayments = await SpnWork.UnconfirmedPayments(db).CountAsync(p => fund == null || p.FundId == fund, ct);
+        int openOrders = await SpnWork.UnfinishedOrders(db).CountAsync(o => fund == null || o.FundId == fund, ct);
 
         return new SpnDashboard(
             today, filter, days, rows.Count, rows.Sum(r => r.Required), rows.Sum(r => r.Collected), rows.Sum(r => r.Late),
