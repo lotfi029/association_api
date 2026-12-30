@@ -11,7 +11,7 @@
 // A proof makes the matter as a user would, waits for the check and reads the list as each person. Shared helpers: ntflib.mjs.
 import { readFileSync } from 'node:fs';
 import { api, eq, log, ok, sleep, sql, suite, waitFor } from './lib.mjs';
-import { LIST, check, list, mine, one, said, unread } from './ntflib.mjs';
+import { LIST, betweenChecks, check, list, mine, one, said, unread } from './ntflib.mjs';
 import { attempt, employeeNames, newUser } from './rvlib.mjs';
 
 const RECEIVED = 16;
@@ -148,8 +148,8 @@ export default async function ntfrcv(f) {
     await told(maker, 1);
     // As on the day the kind arrives: this receipt is there, and the kind was never answered. Nothing is deleted: what was told becomes the
     // past of a record that is gone, and the row of the kind's first answer gets a number that no kind has.
-    sql(`begin; update ntf."Matters" set "RecordId" = gen_random_uuid(), "SolvedAtUtc" = now() where "RecordId" = '${receipt}';
-      update ntf."KindStarts" set "Kind" = (select least(min("Kind"), 0) from ntf."KindStarts") - "Kind" where "Kind" = ${RECEIVED}; commit`);
+    betweenChecks(`update ntf."Matters" set "RecordId" = gen_random_uuid(), "SolvedAtUtc" = now() where "RecordId" = '${receipt}';
+      update ntf."KindStarts" set "Kind" = (select least(min("Kind"), 0) from ntf."KindStarts") - "Kind" where "Kind" = ${RECEIVED}`);
     await waitFor(() => sql(`select count(*) from ntf."KindStarts" where "Kind" = ${RECEIVED}`) === '1', 'its first answer', 30000);
     eq((await mine(maker.token, RECEIVED)).length, 1, 'the one from before is not told: what they had is all there is');
     await receive(after, 10);

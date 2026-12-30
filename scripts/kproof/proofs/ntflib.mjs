@@ -15,6 +15,10 @@ export const one = (token, id) => api('GET', `${LIST}/${id}`, token);
 /** What a person reads: `title | line` of each, sorted. */
 export const said = (rows) => rows.map((n) => `${n.titleAr} | ${n.lineAr}`).sort().join(' / ');
 
+/** Changes rows of ntf while no check runs: one that began before would work with some rows as they were and some as they are. */
+export const betweenChecks = (statements) => sql(`begin; select pg_advisory_xact_lock(${CHECK_LOCK}); ${statements}; commit`);
+const CHECK_LOCK = 0x4e5446; // NotificationCheck
+
 /** A whole check that began after now: what was saved before this call has been seen when it returns. */
 export async function check() {
   const since = sql1('select now()');
