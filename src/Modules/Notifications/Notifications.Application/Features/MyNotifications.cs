@@ -20,20 +20,24 @@ internal sealed class MyNotifications(
         EmployeeAccess? person = await access.GetAsync(me, ct);
         if (person is null || !options.Value.IsOpenFor(person))
         {
-            return new ReadableNotifications(db, null);
+            return new ReadableNotifications(db, null, []);
         }
 
-        return new ReadableNotifications(db, new Receiver(me, person.Permissions)
+        Receiver reader = new(me, person.Permissions)
         {
-            Funds = (await reach.FundsAsync([me], ct)).GetValueOrDefault(me, Reached.Nothing),
-            Departments = (await reach.DepartmentsAsync([me], ct)).GetValueOrDefault(me, Reached.Nothing),
-        });
+            Funds = (await reach.FundsAsync([person], ct)).GetValueOrDefault(me, Reached.Nothing),
+            Departments = (await reach.DepartmentsAsync([person], ct)).GetValueOrDefault(me, Reached.Nothing),
+        };
+        Guid[] waiting = await db.Matters.Where(m => m.SolvedAtUtc == null).Where(reader.MayActOn()).Select(m => m.Id).ToArrayAsync(ct);
+        return new ReadableNotifications(db, reader, waiting);
     }
 }
 
 /// <param name="db">The module's own.</param>
 /// <param name="reader">Null for someone who has no notifications at all.</param>
-internal sealed class ReadableNotifications(NotificationsDbContext db, Receiver? reader)
+/// <param name="waiting">The matters that still wait and the reader may act on. They are few beside the 90 days of notifications that every
+/// page's number would else be looked for in, so they are read first (association_docs#304).</param>
+internal sealed class ReadableNotifications(NotificationsDbContext db, Receiver? reader, Guid[] waiting)
 {
     // A kind this version does not know (an older version runs again after a newer one) has no text to show.
     private static readonly int[] KnownKinds = [.. KindCatalogue.All.Select(k => k.Kind)];
@@ -48,15 +52,21 @@ internal sealed class ReadableNotifications(NotificationsDbContext db, Receiver?
     /// <summary>The links to the matters the reader may act on.</summary>
     public IQueryable<NotificationMatter> Links => db.Set<NotificationMatter>().Where(l => _mayActOn.Contains(l.MatterId));
 
-    public IQueryable<Notification> All => db.Notifications
-        .Where(n => n.EmployeeId == _me && KnownKinds.Contains(n.Kind) && Links.Any(l => l.NotificationId == n.Id));
+    public IQueryable<Notification> All => Mine.Where(n => Links.Any(l => l.NotificationId == n.Id));
+
+    /// <summary>The number on the bell.</summary>
+    public async Task<int> CountUnreadAsync(CancellationToken ct) => await Unread(Mine).CountAsync(ct);
+
+    private IQueryable<Notification> Mine => db.Notifications.Where(n => n.EmployeeId == _me && KnownKinds.Contains(n.Kind));
 
     /// <summary>Something in it still waits for an action: not «تم», and not one that only informs.</summary>
     public IQueryable<Notification> Waiting(IQueryable<Notification> notifications) =>
-        notifications.Where(n => !OnlyInform.Contains(n.Kind) && Links.Any(l => l.NotificationId == n.Id && l.Matter.SolvedAtUtc == null));
+        notifications.Where(n => !OnlyInform.Contains(n.Kind) && db.Set<NotificationMatter>().Any(l => l.NotificationId == n.Id && waiting.Contains(l.MatterId)));
 
     /// <summary>Not opened, and not «تم»: what is finished is never unread. One that only informs is unread until it is opened.</summary>
-    public IQueryable<Notification> Unread(IQueryable<Notification> notifications) => notifications
-        .Where(n => n.ReadAtUtc == null
-            && (OnlyInform.Contains(n.Kind) || Links.Any(l => l.NotificationId == n.Id && l.Matter.SolvedAtUtc == null)));
+    public IQueryable<Notification> Unread(IQueryable<Notification> notifications)
+    {
+        IQueryable<Notification> unread = notifications.Where(n => n.ReadAtUtc == null);
+        return Waiting(unread).Concat(unread.Where(n => OnlyInform.Contains(n.Kind) && Links.Any(l => l.NotificationId == n.Id)));
+    }
 }

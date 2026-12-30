@@ -81,6 +81,6 @@ internal sealed class GetUnreadNotificationsHandler(MyNotifications mine) : IQue
     public async Task<Result<UnreadNotifications>> HandleAsync(GetUnreadNotificationsQuery query, CancellationToken ct = default)
     {
         ReadableNotifications readable = await mine.GetAsync(ct);
-        return new UnreadNotifications(await readable.Unread(readable.All).CountAsync(ct));
+        return new UnreadNotifications(await readable.CountUnreadAsync(ct));
     }
 }

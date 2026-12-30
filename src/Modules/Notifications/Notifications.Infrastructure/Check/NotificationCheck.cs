@@ -67,9 +67,9 @@ internal sealed class NotificationCheck(
         Took("reading what was told", ref phase);
         List<EmployeeAccess> people = [.. (await access.GetAllAsync(ct)).Where(options.Value.IsOpenFor)];
         IReadOnlyDictionary<Guid, Reached> funds =
-            await ReachAsync(answers, r => r.FundId is not null || r.AllFunds, "funds", ids => reach.FundsAsync(ids, ct), people, ct);
+            await ReachAsync(answers, r => r.FundId is not null || r.AllFunds, "funds", () => reach.FundsAsync(people, ct), ct);
         IReadOnlyDictionary<Guid, Reached> departments =
-            await ReachAsync(answers, r => r.DepartmentId is not null, "departments", ids => reach.DepartmentsAsync(ids, ct), people, ct);
+            await ReachAsync(answers, r => r.DepartmentId is not null, "departments", () => reach.DepartmentsAsync(people, ct), ct);
         List<Receiver> receivers =
         [
             .. people.Select(p => new Receiver(p.EmployeeId, p.Permissions)
@@ -152,14 +152,13 @@ internal sealed class NotificationCheck(
     /// <summary>What people reach, asked only when a record is told by it. When it is not answered, the answers that need it count as
     /// failed: a record that is told to nobody now is news to nobody later.</summary>
     private async Task<IReadOnlyDictionary<Guid, Reached>> ReachAsync(
-        List<Answer> answers, Func<WaitingNow, bool> needsIt, string what, Func<Guid[], Task<IReadOnlyDictionary<Guid, Reached>>> ask,
-        IEnumerable<EmployeeAccess> people, CancellationToken ct)
+        List<Answer> answers, Func<WaitingNow, bool> needsIt, string what, Func<Task<IReadOnlyDictionary<Guid, Reached>>> ask, CancellationToken ct)
     {
         if (answers.Exists(a => a.Records.Any(needsIt)))
         {
             try
             {
-                return await ask([.. people.Select(p => p.EmployeeId)]);
+                return await ask();
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
             {
