@@ -36,10 +36,13 @@ internal static class Comparison
     /// <param name="known">What was told and still waits, and what was solved less than <see cref="ReopensWithin"/> ago.</param>
     /// <param name="earlier">The notifications that hold what is <see cref="Moving"/>, each with all it holds.</param>
     /// <param name="oneEach">The kinds whose records are never told together.</param>
+    /// <param name="turnedOff">The kinds each person turned off: nothing new of one reaches them, and what they have of it stays as it is.</param>
     public static Changes Compare(
         IReadOnlyCollection<Matter> known, IReadOnlyCollection<Answer> answers, IReadOnlyCollection<Receiver> receivers, DateTimeOffset now,
-        IReadOnlyCollection<Notification>? earlier = null, IReadOnlyCollection<int>? oneEach = null)
+        IReadOnlyCollection<Notification>? earlier = null, IReadOnlyCollection<int>? oneEach = null,
+        IReadOnlySet<(Guid EmployeeId, int Kind)>? turnedOff = null)
     {
+        earlier = [.. (earlier ?? []).Where(n => turnedOff?.Contains((n.EmployeeId, n.Kind)) != true)];
         Dictionary<(int, Guid), WaitingNow> waiting = Waiting(answers);
         HashSet<int> answered = [.. answers.SelectMany(a => a.Kinds)];
         HashSet<int> quiet = Quiet(answers);
@@ -60,7 +63,7 @@ internal static class Comparison
         // Who was told of the earlier stage is told of the later one even if they may not act now: it is there when they may again.
         HashSet<(Guid EmployeeId, Guid MatterId)> toldEarlier =
         [
-            .. (earlier ?? []).SelectMany(n => n.Matters.Where(l => movedIds.Contains(l.MatterId)), (n, l) => (n.EmployeeId, l.MatterId)),
+            .. earlier.SelectMany(n => n.Matters.Where(l => movedIds.Contains(l.MatterId)), (n, l) => (n.EmployeeId, l.MatterId)),
         ];
         IEnumerable<Receiver> others = toldEarlier.Select(t => t.EmployeeId).Except(receivers.Select(r => r.EmployeeId))
             .Select(id => new Receiver(id, new HashSet<string>()));
@@ -69,6 +72,7 @@ internal static class Comparison
             .. from receiver in opened.Count + moved.Count == 0 ? [] : receivers.Concat(others)
                let mayActOn = receiver.MayActOn().Compile()
                from news in opened.Where(m => !history.Contains(m.Kind)).Select(m => (Matter: m, m.Stage)).Concat(moved)
+                   .Where(n => turnedOff?.Contains((receiver.EmployeeId, n.Matter.Kind)) != true)
                    .Where(n => mayActOn(n.Matter) || toldEarlier.Contains((receiver.EmployeeId, n.Matter.Id)))
                    .GroupBy(n => (n.Matter.Kind, n.Stage, Alone: oneEach?.Contains(n.Matter.Kind) == true ? n.Matter.Id : (Guid?)null))
                let first = waiting[(news.Key.Kind, news.First().Matter.RecordId)]
@@ -82,8 +86,8 @@ internal static class Comparison
                 .Select(m => (m.Matter, m.Now!)),
         ];
 
-        List<Notification> emptied = [.. (earlier ?? []).Where(n => n.Matters.All(l => movedIds.Contains(l.MatterId)))];
-        List<NotificationMatter> left = [.. (earlier ?? []).Except(emptied).SelectMany(n => n.Matters).Where(l => movedIds.Contains(l.MatterId))];
+        List<Notification> emptied = [.. earlier.Where(n => n.Matters.All(l => movedIds.Contains(l.MatterId)))];
+        List<NotificationMatter> left = [.. earlier.Except(emptied).SelectMany(n => n.Matters).Where(l => movedIds.Contains(l.MatterId))];
         return new Changes(opened, reopened, solved, sent, moved, emptied, left, reassigned);
     }
 

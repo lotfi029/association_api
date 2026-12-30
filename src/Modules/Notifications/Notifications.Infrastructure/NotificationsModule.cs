@@ -1,5 +1,6 @@
 using System.Reflection;
 using BuildingBlocks;
+using BuildingBlocks.Access;
 using BuildingBlocks.Outbox;
 using BuildingBlocks.Web;
 using Microsoft.AspNetCore.Routing;
@@ -8,13 +9,14 @@ using Microsoft.Extensions.DependencyInjection;
 using Notifications.Contracts;
 using Notifications.Contracts.Days;
 using Notifications.Contracts.Waiting;
+using Notifications.Infrastructure.Access;
 using Notifications.Infrastructure.Check;
 using Notifications.Infrastructure.Days;
 using Notifications.Infrastructure.Receivers;
 
 namespace Notifications.Infrastructure;
 
-/// <summary>The notification center (association_docs#292). It declares no permission: every route is the caller's own notifications.</summary>
+/// <summary>The notification center (association_docs#292). Every route is the caller's own notifications, except the days for everyone.</summary>
 internal sealed class NotificationsModule : IModule
 {
     public string Name => "Notifications";
@@ -29,7 +31,9 @@ internal sealed class NotificationsModule : IModule
             .ValidateOnStart();
 
         services.AddScoped<INotificationBell, NotificationBell>();
-        services.AddScoped<INotificationDays, NotificationDays>();
+        services.AddSingleton<IPermissionSource, NotificationsPermissionSource>();
+        services.AddScoped<NotificationDays>();
+        services.AddScoped<INotificationDays>(sp => sp.GetRequiredService<NotificationDays>());
         services.AddScoped<PeopleReach>();
         services.AddScoped<NotificationCheck>();
         services.AddScoped<DailyDeletion>();

@@ -43,6 +43,9 @@ internal sealed record KindDefinition(int Kind, string Module, TitleAr Title)
 
     /// <summary>Permissions the person must hold as well, every one of them (kind 8).</summary>
     public IReadOnlyList<string> AlsoNeeds { get; init; } = [];
+
+    public bool CanBeReceivedWith(IReadOnlySet<string> held) =>
+        (ReceivedBy.Count == 0 || ReceivedBy.Any(held.Contains)) && AlsoNeeds.All(held.Contains);
 }
 
 /// <summary>The kinds of one module. A module of kinds is a class of its own beside the others: <see cref="KindCatalogue"/> finds it.</summary>
