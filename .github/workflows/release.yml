@@ -1,4 +1,4 @@
-# DEPLOY-API: gates, the 7 idempotent migration scripts, and the two production images.
+# DEPLOY-API: gates, the 8 idempotent migration scripts, and the two production images.
 #   push to master / workflow_dispatch: gates, then build AND push ghcr.io/lotfi029/ams-api and ams-migrate
 #                                        tagged <sha> + latest
 #                                        then deploy that sha to the VPS (job `deploy`)
@@ -47,7 +47,7 @@ jobs:
         run: node scripts/check.mjs
 
       # ---- migration scripts ----
-      - name: Generate the 7 idempotent migration scripts
+      - name: Generate the 8 idempotent migration scripts
         run: |
           dotnet tool restore
           bash deploy/migrate/build-scripts.sh
@@ -130,6 +130,9 @@ jobs:
           - group: needs
             runners: nwf
             packages: poppler-utils
+          # the notification center: who is told, the text, reading, what is finished, and the lists
+          - group: notifications
+            runners: ntf
     env:
       STACK: scripts/kproof/stack/stack.sh
       WEB: association_web

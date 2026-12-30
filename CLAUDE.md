@@ -22,6 +22,7 @@ Base every pull request on `master`. When the work depends on an open pull reque
 | `Beneficiaries` | `ben` + `spn` | Families and persons; the sponsorship engine is SPN, in schema `spn` |
 | `Kitchen` | `kit` | Production lines with no kitchens or seasons (PNK), plus kitchen warehouses |
 | `Finance` | `fin` | Funds, accounts, ledger, documents, loans, assets, payroll, party accounts |
+| `Notifications` | `ntf` | The bell «الإشعارات»: what waits, who is told, who has read it. A module says what waits in it (`IWaitingSource`) |
 
 Every module has four projects: `.Domain`, `.Contracts`, `.Application` and `.Infrastructure`. Only `.Contracts` types
 are public.

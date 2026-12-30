@@ -1,0 +1,51 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Notifications.Domain;
+
+namespace Notifications.Infrastructure.Configurations;
+
+internal sealed class MatterConfiguration : IEntityTypeConfiguration<Matter>
+{
+    public void Configure(EntityTypeBuilder<Matter> builder)
+    {
+        builder.ToTable("Matters");
+        builder.HasKey(m => m.Id);
+        builder.Property(m => m.Id).ValueGeneratedNever();
+        builder.Property(m => m.NameAr).IsRequired().UseCollation("ar_eg_icu");
+
+        // One open matter for a record; once it is solved the record can wait again.
+        builder.HasIndex(m => new { m.Kind, m.RecordId }).IsUnique().HasFilter("\"SolvedAtUtc\" IS NULL");
+    }
+}
+
+internal sealed class NotificationConfiguration : IEntityTypeConfiguration<Notification>
+{
+    public void Configure(EntityTypeBuilder<Notification> builder)
+    {
+        builder.ToTable("Notifications");
+        builder.HasKey(n => n.Id);
+        builder.Property(n => n.Id).ValueGeneratedNever();
+        builder.HasMany(n => n.Matters).WithOne().HasForeignKey(l => l.NotificationId);
+        builder.HasIndex(n => new { n.EmployeeId, n.SentAtUtc });
+    }
+}
+
+internal sealed class NotificationMatterConfiguration : IEntityTypeConfiguration<NotificationMatter>
+{
+    public void Configure(EntityTypeBuilder<NotificationMatter> builder)
+    {
+        builder.ToTable("NotificationMatters");
+        builder.HasKey(l => new { l.NotificationId, l.MatterId });
+        builder.HasOne(l => l.Matter).WithMany().HasForeignKey(l => l.MatterId);
+    }
+}
+
+internal sealed class CheckStateConfiguration : IEntityTypeConfiguration<CheckState>
+{
+    public void Configure(EntityTypeBuilder<CheckState> builder)
+    {
+        builder.ToTable("CheckState");
+        builder.HasKey(s => s.Id);
+        builder.Property(s => s.Id).ValueGeneratedNever();
+    }
+}

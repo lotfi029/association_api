@@ -3489,4 +3489,7 @@
   <data name="Item.BelowMinimumNotPermitted" xml:space="preserve">
     <value>You do not hold permission to see which items are below their reorder level.</value>
   </data>
+  <data name="Notification.NotFound" xml:space="preserve">
+    <value>The notification was not found.</value>
+  </data>
 </root>

@@ -13,7 +13,7 @@ namespace Kitchen.Infrastructure.Jobs;
 
 /// <summary>
 /// KV2-K8 (BRD MB-6, K3): expired meal batches are not distributed - this job wastes what remains of every batch whose use-by has
-/// passed (reason Expired, no employee), every 15 minutes (the <c>LowStockJob</c> shape, one-minute tick). Idempotent: a wasted
+/// passed (reason Expired, no employee), every 15 minutes (a one-minute tick). Idempotent: a wasted
 /// batch has nothing left. Driven in Development by <c>POST /api/kitchen/dev/jobs/meal-expiry?asOfUtc=</c>.
 /// </summary>
 internal sealed class MealExpiryJob(

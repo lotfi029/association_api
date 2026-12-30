@@ -14,7 +14,7 @@ namespace Hr.Infrastructure.Authentication;
 /// that no earlier run handled (<see cref="UserPermissionOverride.ExpirySwept"/> false - the column B2 kept for exactly this
 /// sweep) are marked swept, and each affected employee's security stamp is bumped through
 /// <see cref="UserManager{TUser}.UpdateSecurityStampAsync"/>, so a token minted while the override was live stops working at
-/// its next validation instead of at its own expiry. The <c>LowStockJob</c> shape: a <see cref="BackgroundService"/> gated by
+/// its next validation instead of at its own expiry. The job is a <see cref="BackgroundService"/> gated by
 /// <see cref="BackgroundLoops.Enabled"/>, a one-minute <see cref="PeriodicTimer"/>, one scope per tick, a failed tick logged
 /// and retried next minute.
 /// <para><b>The audit row:</b> marking the override swept is an Update of an <c>IAuditable</c> entity, so the

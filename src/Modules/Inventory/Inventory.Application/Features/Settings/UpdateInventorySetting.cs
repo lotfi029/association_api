@@ -59,14 +59,10 @@ internal sealed class UpdateInventorySettingHandler(InventoryDbContext db, ICurr
                 ? (Result.Success(), flag.ToString(CultureInfo.InvariantCulture))
                 : (Result.Failure(SettingErrors.InvalidValue), null),
             SettingKeys.DefaultWarehouseId => (Result.Success(), command.Value.ToLowerInvariant()), // checked above
-            // INV3 P5 (M3): every numeric setting is bounded - a money threshold to 1e9, minutes to one week.
+            // INV3 P5 (M3): every numeric setting is bounded - a money threshold to 1e9.
             SettingKeys.AdjustmentApprovalThreshold => decimal.TryParse(command.Value, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal threshold) && threshold is >= 0 and <= 1_000_000_000
                 ? (Result.Success(), threshold.ToString(CultureInfo.InvariantCulture))
                 : (Result.Failure(SettingErrors.InvalidValue), null),
-            SettingKeys.LowStockCheckIntervalMinutes =>
-                int.TryParse(command.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out int number) && number is >= 0 and <= 10080
-                    ? (Result.Success(), number.ToString(CultureInfo.InvariantCulture))
-                    : (Result.Failure(SettingErrors.InvalidValue), null),
             // KH: the kitchen home's cost target ((none) or a decimal 0..1e9).
             SettingKeys.KitchenMealCostTarget => command.Value == "(none)"
                 ? (Result.Success(), "(none)")

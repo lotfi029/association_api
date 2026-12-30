@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DEPLOY-API: generates deploy/migrate/sql/NN-<Context>.sql, the 7 idempotent EF scripts the migrate image applies.
+# DEPLOY-API: generates deploy/migrate/sql/NN-<Context>.sql, the 8 idempotent EF scripts the migrate image applies.
 # Run from any directory after `dotnet tool restore` and a build (CI does both). No database connection is needed.
 #
 # The context list and order is scripts/cloud-common.sh's MIGRATION_CONTEXTS (= ModuleDependencyOrder.SchemaOrder) -
@@ -44,4 +44,4 @@ for entry in "${MIGRATION_CONTEXTS[@]}"; do
   printf '[build-scripts] %s: %s migrations, removed %s transaction lines (START TRANSACTION;/COMMIT;)\n' \
     "$(basename "$file")" "$migrations" "$removed"
 done
-[ "$n" -eq 7 ] || { echo "[build-scripts] ERROR: expected 7 contexts, got $n" >&2; exit 1; }
+[ "$n" -eq 8 ] || { echo "[build-scripts] ERROR: expected 8 contexts, got $n" >&2; exit 1; }

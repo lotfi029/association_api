@@ -95,6 +95,7 @@ internal sealed class HrModule : IModule
         // this interface from their own *.Application projects (never from their own *.Contracts,
         // preserving the no-Contracts-references-Contracts invariant).
         services.AddScoped<IEmployeeDirectory, EmployeeDirectory>();
+        services.AddScoped<IEmployeeAccessReader, EmployeeAccessReader>(); // association_docs#292: who a notification reaches
 
         // DA-2 / DA-3 (association_web design v2): HR's part of the global search and the recent activity feed.
         services.AddScoped<IGlobalSearchSource, Discovery.HrSearchSource>();

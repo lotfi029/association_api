@@ -2,10 +2,10 @@ using BuildingBlocks.Events;
 
 namespace Inventory.Contracts.Events;
 
-/// <summary>Raised by <c>LowStockJob</c> (N9; INV3: per item and warehouse from <c>ItemReorderLevels</c> - the plan's "LowStockDetected", never renamed, K0) - like every other integration
-/// event in this module, zero consumers exist (no notification module, plan §5's own "dropped,
-/// recorded, not faked" for `WarehouseKeeperOf`); `OutboxProcessor` treats that as a successful
-/// no-op by design (H16's own precedent). IDs and primitives only in the payload (FR-INT-INV-002).</summary>
+/// <summary>Never enqueued any more: the low-stock job that raised it is gone, and the notification center reads what is low by itself
+/// (association_docs#293). Kept compiled, unchanged, so outbox rows already stored still deserialize (the outbox stores the
+/// assembly-qualified name, K0). Never rename, move or shrink it.</summary>
+[Obsolete("association_docs#293: the low-stock job is removed; never enqueued. Kept so stored outbox rows still deserialize.")]
 public sealed record StockBelowMinimum(Guid EventId, DateTimeOffset OccurredAtUtc, Guid ProductId, Guid WarehouseId, decimal Quantity, decimal MinimumQuantity) : IIntegrationEvent;
 
 /// <summary>INV3 P5: a Donation purchase receipt was submitted - the donor, the document and its value (Σ line amounts, in

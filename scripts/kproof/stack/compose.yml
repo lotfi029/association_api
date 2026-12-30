@@ -68,6 +68,11 @@ services:
       # The proofs count lines of this log (AMS_API_LOG): one plain line for each message, the SQL commands among them.
       Logging__Console__FormatterName: simple
       Serilog__MinimumLevel__Override__Microsoft.EntityFrameworkCore.Database.Command: Information
+      # The notification center is open for all here, and a proof does not wait a minute for its check. By the clock it runs seldom enough
+      # that the proofs which count SQL commands don't count its own.
+      Notifications__OpenForAll: "true"
+      Notifications__CheckGapSeconds: "1"
+      Notifications__CheckEverySeconds: "10"
     volumes:
       - uploads:/data/uploads
     depends_on:

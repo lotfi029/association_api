@@ -3501,4 +3501,7 @@
   <data name="Item.BelowMinimumNotPermitted" xml:space="preserve">
     <value>لا تملك صلاحية عرض الأصناف تحت حد الطلب.</value>
   </data>
+  <data name="Notification.NotFound" xml:space="preserve">
+    <value>الإشعار غير موجود.</value>
+  </data>
 </root>
