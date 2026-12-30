@@ -3,6 +3,7 @@
 //   1  7: stock arrives, and who delivers it is told, by the family and never by what it waits for; «تم» once it is delivered
 //   2  7: a need that is met by a loan is told to who manages lending, any other to who finishes an issue
 //   3  8: a money need is told to who pays it and may see it; both permissions are needed
+//      only who reaches the fund that pays the needs is told: another fund does not pay them
 //   4  7 and 8 are the needs of «جاهزة للتنفيذ» on the needs page, no more and no fewer
 //   5  7 and 8: «تم» when the stock is gone, a document is being prepared, or the need is cancelled or deleted
 //   6  a need under a health need: who does not hold the health permission has it nowhere, also after it is taken from them
@@ -10,7 +11,7 @@
 //   8  10: 7 days after the researcher said the research is not finished; another edit does not start the days again
 //   9  the texts of 7, 8, 9 and 10 for one, two, a few and many
 import { api, dayOffset, eq, familyBody, familyHead, ok, sql, sql1, suite, userToken, waitFor } from './lib.mjs';
-import { feedNeeds, grantPermission } from './finlib.mjs';
+import { feedNeeds, grantPermission, moduleFund, setFundAccess } from './finlib.mjs';
 import { check, mine, morning, one, said, unread } from './ntflib.mjs';
 import { attempt, employeeNames, newUser } from './rvlib.mjs';
 
@@ -18,6 +19,7 @@ employeeNames({
   ntffamkeeper: 'أمين مخزن الاحتياجات', ntffammanager: 'مدير مخزن الاحتياجات', ntffamcook: 'طاه بلا احتياجات', ntffamlender: 'مسؤول إعارة الاحتياجات',
   ntffamissuer: 'منهي صرف الاحتياجات', ntffamaccountant: 'محاسب صرف الاحتياجات', ntffamfinance: 'مدير مالي للاحتياجات', ntffampayer: 'منهي مصروفات بلا احتياجات',
   ntffamreader: 'قارئ احتياجات مالية', ntffamdrafter: 'معد إذن الاحتياجات', ntffamhealth: 'أمين مخزن بصلاحية صحية', ntffamofficer: 'باحث الاحتياجات',
+  ntffaminfund: 'محاسب صندوق الاحتياجات', ntffamoutside: 'محاسب صندوق آخر',
   ntffamhead: 'مدير شؤون الاحتياجات', ntffamblind: 'محرر أسر بلا صحة',
 });
 
@@ -144,6 +146,15 @@ export default async function ntffam(f) {
     const finance = await person('finance', ['FinanceManager']);
     const payer = await person('payer', [], ['Finance.Transactions.Submit']);
     const reader = await person('reader', [], ['Beneficiaries.Needs.ViewMoney']);
+    // Two accountants with one fund each: the fund that pays the needs, and another.
+    const elsewhere = (await api('POST', '/api/finance/funds', admin, { code: `NTFFAM${f.tag}`.slice(0, 20), nameAr: `KPROOF-صندوق لا يخدم الاحتياجات ${f.tag}`, notes: null }, [201])).id;
+    const withFund = async (label, fundId) => {
+      const user = await newUser(admin, `ntffam${label}`, ['Accountant']);
+      await api('POST', `/api/employees/${user.id}/permissions/deny`, admin, { permission: 'Finance.Funds.AllFunds', reason: 'KPROOF', expiresAt: null }, [200, 204]);
+      await setFundAccess(admin, fundId, user.id);
+      return { ...user, token: await userToken(admin, user) };
+    };
+    const [inFund, outside] = [await withFund('infund', moduleFund('Needs')), await withFund('outside', elsewhere)];
     await feedNeeds(admin, 5000);
     const household = await family('أسرة سعيد');
     const box = sql1('select "Id" from fin."FinancialAccounts" where "IsActive" order by "Balance" desc limit 1');
@@ -159,7 +170,12 @@ export default async function ntffam(f) {
     eq((await mine(reader.token, PAY)).length, 0, 'not who only sees money needs');
     eq((await mine(payer.token, PAY)).length, 0, 'not who may pay but does not see them');
 
-    await press(admin, 'finance/expenses', id);
+    eq((await told(inFund, PAY, household)).length, 1, 'who has the fund that pays the needs');
+    eq((await mine(outside.token, PAY)).length, 0, 'not who has another fund alone');
+    const { refused } = await api('POST', '/api/finance/expenses/from-needs', outside.token, { needIds: [id] });
+    eq(refused.map((r) => r.needId).join(), id, 'who could not pay it');
+
+    await press(inFund.token, 'finance/expenses', id);
     await isDone(accountant, PAY, household);
   });
 
