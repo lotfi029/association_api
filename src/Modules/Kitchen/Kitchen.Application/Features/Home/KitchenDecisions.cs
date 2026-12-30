@@ -25,8 +25,6 @@ internal sealed class GetKitchenDecisionsHandler(
     : IQueryHandler<GetKitchenDecisionsQuery, KitchenDecisions>
 {
     private const int MaxRows = 20;
-    private const int ExpiringHours = 24;
-    private const int DraftWaitDays = 3;
 
     public async Task<Result<KitchenDecisions>> HandleAsync(GetKitchenDecisionsQuery query, CancellationToken ct = default)
     {
@@ -37,7 +35,7 @@ internal sealed class GetKitchenDecisionsHandler(
 
         if (currentUser.HasPermission(KitchenPermissions.MealDistributions.Confirm) || currentUser.HasPermission(KitchenPermissions.MealWaste.Create))
         {
-            rows.AddRange(await MealsExpiringAsync(now, ct));
+            rows.AddRange(await MealsExpiringAsync(now, numbers, ct));
         }
 
         if (currentUser.HasPermission(KitchenPermissions.MaterialRequests.Submit))
@@ -49,7 +47,7 @@ internal sealed class GetKitchenDecisionsHandler(
         bool receivePos = currentUser.HasPermission(KitchenPermissions.Purchases.Receive);
         if (viewPos || receivePos)
         {
-            rows.AddRange(await PurchaseOrdersAsync(now, viewPos, receivePos, ct));
+            rows.AddRange(await PurchaseOrdersAsync(now, numbers, viewPos, receivePos, ct));
         }
 
         if (currentUser.HasPermission(KitchenPermissions.Production.Produce))
@@ -69,12 +67,11 @@ internal sealed class GetKitchenDecisionsHandler(
 
     private static string N(decimal value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
-    /// <summary>Meal batches still in date that expire within 24 hours (Danger within 6).</summary>
-    private async Task<IEnumerable<Row>> MealsExpiringAsync(DateTime now, CancellationToken ct)
+    /// <summary>Meal batches still in date and near their end (<see cref="MealsNearExpiry"/>; Danger within 6 hours).</summary>
+    private async Task<IEnumerable<Row>> MealsExpiringAsync(DateTime now, KitchenNumbers numbers, CancellationToken ct)
     {
-        DateTime until = now.AddHours(ExpiringHours);
         var batches = await db.MealBatches.AsNoTracking()
-            .Where(b => b.RemainingQty > 0 && b.UseByUtc > now && b.UseByUtc <= until)
+            .WhereNearExpiry(now, numbers)
             .Join(db.Meals, b => b.MealId, m => m.Id, (b, m) => new { b.Id, b.Number, b.RemainingQty, b.ProducedQty, b.UseByUtc, b.ProducedAtUtc, Meal = m.NameAr })
             .ToListAsync(ct);
         return batches.Select(b =>
@@ -100,23 +97,23 @@ internal sealed class GetKitchenDecisionsHandler(
     }
 
     /// <summary>The kitchen's open purchase orders (into its store or raised by it, however made): a Draft sent for approval waits for finance (shown to readers of
-    /// production, Warning after 2 days), an InProgress / PartiallyReceived one waits to be received (shown to who receives).</summary>
-    private async Task<IEnumerable<Row>> PurchaseOrdersAsync(DateTime now, bool view, bool receive, CancellationToken ct)
+    /// production, Warning once it waited too long, <see cref="KitchenOrders"/>), an InProgress / PartiallyReceived one waits to be received (shown to who receives).</summary>
+    private async Task<IEnumerable<Row>> PurchaseOrdersAsync(DateTime now, KitchenNumbers numbers, bool view, bool receive, CancellationToken ct)
     {
         IReadOnlyList<PurchaseOrderRef> open = await purchaseOrders.ListOpenForKitchenAsync(ct);
         List<Row> rows = [];
         foreach (PurchaseOrderRef po in open)
         {
             DateTime created = po.CreatedAtUtc ?? now;
-            if (view && po.Status == "Draft") // KDR fix 2 (NOAPP/PO-6S): every kitchen Draft waits for someone to start it - no finance step
+            if (view && KitchenOrders.ToConfirm(po)) // KDR fix 2 (NOAPP/PO-6S): every kitchen Draft waits for someone to start it - no finance step
             {
-                int days = Math.Max(0, (int)(now - created).TotalDays);
+                int days = KitchenOrders.DaysWaiting(po, now);
                 rows.Add(new Row(new KitchenDecision(
-                    "PoAwaitingSend", days >= DraftWaitDays ? "Warning" : "Info", KitchenLabels.DecisionPoDraftTitle,
+                    "PoAwaitingSend", KitchenOrders.WaitsTooLong(po, now, numbers) ? "Warning" : "Info", KitchenLabels.DecisionPoDraftTitle,
                     F(KitchenLabels.DecisionPoDraftDetail, po.Number, days), $"PoAwaitingSend:{po.Id}:{po.Status}", po.Id, po.Number,
                     ["openPurchaseOrder"]), created));
             }
-            else if (receive && po.Status is "InProgress" or "PartiallyReceived")
+            else if (receive && KitchenOrders.ToReceive(po))
             {
                 DateTime sent = po.SentAtUtc ?? created;
                 rows.Add(new Row(new KitchenDecision(

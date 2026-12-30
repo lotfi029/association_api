@@ -20,16 +20,6 @@ internal sealed class FundContext(FinanceDbContext db, ICurrentUser currentUser)
 
     public bool CanTakeFromPockets => currentUser.HasPermission(FinancePermissions.Funds.AllowNegative);
 
-    private List<Guid> Load()
-    {
-        if (!Guid.TryParse(currentUser.UserId, out Guid employeeId))
-        {
-            return [];
-        }
-
-        // Access to a fund covers its pockets: they have no list of their own.
-        IQueryable<Guid> granted = db.FundAccess.Where(a => a.EmployeeId == employeeId).Select(a => a.FundId);
-        return db.Funds.Where(f => granted.Contains(f.Id) || f.ParentFundId != null && granted.Contains(f.ParentFundId.Value))
-            .Select(f => f.Id).ToList();
-    }
+    private List<Guid> Load() =>
+        Guid.TryParse(currentUser.UserId, out Guid employeeId) ? [.. FundGrants.Of(db, [employeeId]).AsEnumerable().Select(g => g.FundId)] : [];
 }

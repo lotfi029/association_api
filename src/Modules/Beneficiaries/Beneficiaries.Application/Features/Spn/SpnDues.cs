@@ -176,8 +176,10 @@ internal static class SpnDues
     private static DateOnly? Min(DateOnly? a, DateOnly? b) => a is null ? b : b is null ? a : a < b ? a : b;
 }
 
-/// <summary>A sponsor's dues covered by his approved payments, oldest due first (FIFO).</summary>
-internal sealed record SpnCoverage(decimal Required, decimal Paid, decimal Late, int LateCount, decimal Advance, IReadOnlyList<decimal> Covered);
+/// <summary>A sponsor's dues covered by his approved payments, oldest due first (FIFO). <see cref="FirstUnpaid"/> is the oldest day that is
+/// not paid in full.</summary>
+internal sealed record SpnCoverage(
+    decimal Required, decimal Paid, decimal Late, int LateCount, decimal Advance, IReadOnlyList<decimal> Covered, DateOnly? FirstUnpaid);
 
 internal static class SpnCover
 {
@@ -189,6 +191,7 @@ internal static class SpnCover
         decimal required = 0;
         decimal late = 0;
         int lateCount = 0;
+        DateOnly? firstUnpaid = null;
         List<decimal> covered = new(dues.Count);
         foreach (SpnDue due in dues)
         {
@@ -200,6 +203,11 @@ internal static class SpnCover
                 required += due.Amount;
             }
 
+            if (take < due.Amount)
+            {
+                firstUnpaid ??= due.Day;
+            }
+
             if (take < due.Amount && due.Day.AddDays(graceDays) < today)
             {
                 late += due.Amount - take;
@@ -207,7 +215,7 @@ internal static class SpnCover
             }
         }
 
-        return new SpnCoverage(required, paid, late, lateCount, Math.Max(0, paid - required), covered);
+        return new SpnCoverage(required, paid, late, lateCount, Math.Max(0, paid - required), covered, firstUnpaid);
     }
 }
 

@@ -3,6 +3,7 @@ using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Persistence;
 using FluentValidation;
+using Kitchen.Application.Features.Home;
 using Kitchen.Application.Features.Shared;
 using Kitchen.Contracts;
 using Kitchen.Contracts.MealsOut;
@@ -36,6 +37,7 @@ internal static class MealOutReads
         var lineRows = await db.ProductionLines.AsNoTracking().Where(l => lines.Contains(l.Id))
             .Select(l => new { l.Id, l.Number, l.NameAr }).ToDictionaryAsync(l => l.Id, ct);
         Dictionary<Guid, decimal> otherPer = await Production.LineOtherCosts.PerProducedServingAsync(db, lines, ct);
+        KitchenNumbers numbers = await KitchenNumbers.ReadAsync(db, ct);
         return [.. rows.OrderBy(b => b.UseByUtc).ThenBy(b => b.Number).Select(b =>
         {
             int w = wasted.GetValueOrDefault(b.Id);
@@ -44,7 +46,8 @@ internal static class MealOutReads
                 b.Id, b.Number, b.MealId, mealNames.GetValueOrDefault(b.MealId), b.ProductionLineId, lineRows.GetValueOrDefault(b.ProductionLineId)?.Number,
                 b.SponsorSupplierId, b.ProducedAtUtc, b.UseByUtc, b.ProducedQty, b.ProducedQty - b.RemainingQty - w - b.InWarehouseQty, w, b.RemainingQty,
                 Production.LineOtherCosts.BatchUnitCost(b.UnitCost, o), b.StatusAt(nowUtc), decimal.Round(Math.Max(0, (decimal)(b.UseByUtc - nowUtc).TotalHours), 2),
-                b.UnitCost, o, lineRows.GetValueOrDefault(b.ProductionLineId)?.NameAr, b.InWarehouseQty);
+                b.UnitCost, o, lineRows.GetValueOrDefault(b.ProductionLineId)?.NameAr, b.InWarehouseQty,
+                b.RemainingQty > 0 && MealsNearExpiry.IsNear(b.UseByUtc, nowUtc, numbers));
         })];
     }
 

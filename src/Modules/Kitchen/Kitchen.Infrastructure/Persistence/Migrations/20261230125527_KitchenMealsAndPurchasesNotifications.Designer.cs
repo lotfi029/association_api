@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Kitchen.Infrastructure.Persistence.Migrations;
 
 [DbContext(typeof(KitchenDbContext))]
-[Migration("20261230131011_KitchenLineDays")]
-partial class _20261230131011_KitchenLineDays
+[Migration("20261230125527_KitchenMealsAndPurchasesNotifications")]
+partial class _20261230125527_KitchenMealsAndPurchasesNotifications
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -629,6 +629,9 @@ partial class _20261230131011_KitchenLineDays
 
                 b.Property<int>("ProducedServings")
                     .HasColumnType("integer");
+
+                b.Property<DateTime?>("PurchaseCutShortAtUtc")
+                    .HasColumnType("timestamp with time zone");
 
                 b.Property<Guid>("RecipeVersionId")
                     .HasColumnType("uuid");
@@ -1771,18 +1774,18 @@ partial class _20261230131011_KitchenLineDays
                 b.Property<Guid?>("DefaultWarehouseId")
                     .HasColumnType("uuid");
 
-                b.Property<bool>("IsActive")
-                    .HasColumnType("boolean");
-
-                b.Property<int>("LineFinishDays")
-                    .ValueGeneratedOnAdd()
-                    .HasColumnType("integer")
-                    .HasDefaultValue(1);
-
-                b.Property<int>("LineShortDays")
+                b.Property<int>("DraftOrderDays")
                     .ValueGeneratedOnAdd()
                     .HasColumnType("integer")
                     .HasDefaultValue(3);
+
+                b.Property<bool>("IsActive")
+                    .HasColumnType("boolean");
+
+                b.Property<int>("MealsExpiringHours")
+                    .ValueGeneratedOnAdd()
+                    .HasColumnType("integer")
+                    .HasDefaultValue(24);
 
                 b.Property<DateTime?>("StoreRetirementAttemptAtUtc")
                     .HasColumnType("timestamp with time zone");

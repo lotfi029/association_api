@@ -6,11 +6,12 @@ namespace Kitchen.Contracts.MealsOut;
 // KV2-K8 (BRD §13, §14): ready meals (one batch per run), meal distributions (Beneficiaries / Bulk «عام» / Sponsor; KLF: Destination removed; Draft → Approved
 // → Dispatched → Delivered, or Cancelled) and meal waste.
 
-/// <summary>MB-2/MB-8: produced = distributed + wasted + remaining; status Available / Expired / Depleted.</summary>
+/// <summary>MB-2/MB-8: produced = distributed + wasted + remaining; status Available / Expired / Depleted. <c>IsNearExpiry</c>: it has servings
+/// left and ends within the hours of the kitchen's setting (association_docs#301).</summary>
 public sealed record MealBatchSummary(
     Guid Id, string Number, Guid MealId, string? MealNameAr, Guid LineId, string? LineNumber,
     Guid? SponsorSupplierId, DateTime ProducedAtUtc, DateTime UseByUtc, int Produced, int Distributed, int Wasted, int Remaining, decimal? UnitCost,
-    string Status, decimal HoursLeft, decimal? MaterialsUnitCost = null, decimal? OtherUnitCost = null, string? LineNameAr = null, int InWarehouse = 0);
+    string Status, decimal HoursLeft, decimal? MaterialsUnitCost = null, decimal? OtherUnitCost = null, string? LineNameAr = null, int InWarehouse = 0, bool IsNearExpiry = false);
 
 public sealed record GetMealBatchesQuery(Guid? MealId, Guid? LineId, string? Status, int? ExpiringWithinHours) : IQuery<IReadOnlyList<MealBatchSummary>>;
 

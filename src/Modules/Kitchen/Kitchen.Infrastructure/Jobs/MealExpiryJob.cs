@@ -13,14 +13,17 @@ namespace Kitchen.Infrastructure.Jobs;
 
 /// <summary>
 /// KV2-K8 (BRD MB-6, K3): expired meal batches are not distributed - this job wastes what remains of every batch whose use-by has
-/// passed (reason Expired, no employee), every 15 minutes (a one-minute tick). Idempotent: a wasted
+/// passed (reason Expired, no employee), every 15 minutes (a one-minute tick; <see cref="EverySecondsKey"/> for a test stack that cannot
+/// wait for it). Idempotent: a wasted
 /// batch has nothing left. Driven in Development by <c>POST /api/kitchen/dev/jobs/meal-expiry?asOfUtc=</c>.
 /// </summary>
 internal sealed class MealExpiryJob(
-    IServiceScopeFactory scopeFactory, TimeProvider timeProvider, IConfiguration configuration, ILogger<MealExpiryJob> logger) : BackgroundService
+    IServiceScopeFactory scopeFactory, TimeProvider timeProvider, SaveSignal saves, IConfiguration configuration, ILogger<MealExpiryJob> logger) : BackgroundService
 {
-    private static readonly TimeSpan TickInterval = TimeSpan.FromMinutes(1);
-    private static readonly TimeSpan RunEvery = TimeSpan.FromMinutes(15);
+    /// <summary>The seconds between two runs. Not set in production.</summary>
+    public const string EverySecondsKey = "Kitchen:MealExpiryEverySeconds";
+
+    private readonly TimeSpan _runEvery = TimeSpan.FromSeconds(int.TryParse(configuration[EverySecondsKey], out int seconds) && seconds > 0 ? seconds : 15 * 60);
     private DateTimeOffset _lastRunAt = DateTimeOffset.MinValue;
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -30,13 +33,14 @@ internal sealed class MealExpiryJob(
             return;
         }
 
-        using var timer = new PeriodicTimer(TickInterval);
+        var tick = TimeSpan.FromMinutes(1);
+        using var timer = new PeriodicTimer(_runEvery < tick ? _runEvery : tick);
         while (!stoppingToken.IsCancellationRequested && await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
             {
                 DateTimeOffset now = timeProvider.GetUtcNow();
-                if (now - _lastRunAt < RunEvery)
+                if (now - _lastRunAt < _runEvery)
                 {
                     continue;
                 }
@@ -49,6 +53,7 @@ internal sealed class MealExpiryJob(
                 await tx.CommitAsync(stoppingToken);
                 if (wasted > 0)
                 {
+                    saves.Nudge(); // whoever hands meals out is told of them in one notification (association_docs#301)
                     logger.LogInformation("Meal expiry job: {Count} expired batch(es) wasted", wasted);
                 }
             }
