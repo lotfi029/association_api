@@ -14,7 +14,7 @@ namespace Notifications.Infrastructure.Persistence.Migrations;
 
 [DbContext(typeof(NotificationsDbContext))]
 [Migration("20261230202833_NotificationsNewPeople")]
-partial class _20261230202833_NotificationsNewPeople
+partial class NotificationsNewPeople
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)

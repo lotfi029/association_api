@@ -5,11 +5,10 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Notifications.Infrastructure.Persistence.Migrations;
 
 /// <inheritdoc />
-public partial class _20261230202833_NotificationsNewPeople : Migration
+public partial class NotificationsNewPeople : Migration
 {
     /// <inheritdoc />
-    protected override void Up(MigrationBuilder migrationBuilder)
-    {
+    protected override void Up(MigrationBuilder migrationBuilder) =>
         migrationBuilder.AddColumn<bool>(
             name: "HasNewPeople",
             schema: "ntf",
@@ -17,14 +16,11 @@ public partial class _20261230202833_NotificationsNewPeople : Migration
             type: "boolean",
             nullable: false,
             defaultValue: false);
-    }
 
     /// <inheritdoc />
-    protected override void Down(MigrationBuilder migrationBuilder)
-    {
+    protected override void Down(MigrationBuilder migrationBuilder) =>
         migrationBuilder.DropColumn(
             name: "HasNewPeople",
             schema: "ntf",
             table: "Matters");
-    }
 }

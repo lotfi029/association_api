@@ -11,7 +11,8 @@
 //    9  32: an account not checked reaches who may check it with every fund, and is done when it is counted
 //   10  32: its texts for 2, 5 and 11, and its days are the finance setting that the home and the accounts list follow
 //   11  two people with different funds have different numbers and records; a fund taken from a person hides its records
-//   12  the same for the loans and the automatic documents; a document moved to another fund leaves the people of the old one
+//   12  the same for the loans and the automatic documents; a document moved to another fund leaves
+//      the people of the old one and is told to those of the new one
 //
 // Several matters in one check: `atOnce` holds the check back by its own lock while they are made.
 import { api, DB, dayOffset, eq, ok, sql, sql1, suite, today, userToken, waitFor } from './lib.mjs';
@@ -424,7 +425,8 @@ export default async function ntffin(f) {
       payeeSupplierId: d.payeeSupplierId, payeeFamilyId: null, payeeText: d.payeeText, reference: d.reference, notes: d.notes, fromAccountId: null, toAccountId: null }, [204]);
     await check();
     eq((await told(inside, ENTRY, entry.number)).length, 0, 'moved to another fund: it leaves the people of the old one');
-    eq((await told({ token: fm }, ENTRY, entry.number)).length, 1, 'and stays with who has both');
+    eq((await told({ token: fm }, ENTRY, entry.number)).length, 1, 'and stays with who has both, not told again');
+    eq((await told(outside, ENTRY, entry.number)).map((n) => `${n.titleAr} ${n.isUnread}`).join(), 'حركة تلقائية بانتظار الترحيل أو المراجعة true', 'the people of the new fund are told: for them it came now');
     for (const each of [first, entry]) await cancelEntry(each);
   });
 
