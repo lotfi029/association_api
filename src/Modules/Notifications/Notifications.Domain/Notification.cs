@@ -28,6 +28,10 @@ internal sealed class Notification
 
     /// <summary>The number of days its text says, as the setting was when it was sent; null when the text says none.</summary>
     public int? Days { get; private init; }
+
+    /// <summary>Which of its kind's texts it says, for a kind that says one of several things; else 0.</summary>
+    public int Text { get; init; }
+
     public DateTimeOffset SentAtUtc { get; private init; }
 
     /// <summary>When this person opened it, or marked it read. It says nothing about the matter.</summary>
