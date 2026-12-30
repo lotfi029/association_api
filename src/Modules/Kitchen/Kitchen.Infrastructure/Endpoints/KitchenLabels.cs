@@ -58,7 +58,7 @@ internal static class KitchenLabels
     // KDR (2026-12-11): «تقارير المطبخ» - the period notes. Latin digits, formatted with the invariant culture.
     public const string NoteLateLines = "{0} بند إنتاج تجاوز تاريخه المخطط ولم يُنهَ.";
     public const string NoteExpiredMeals = "{0} وجبة انتهت صلاحيتها ولم تُسجَّل هالكًا.";
-    public const string NoteDraftPurchases = "{0} أمر شراء مسودة منذ أكثر من {1} ولم يُؤكَّد.";
+    public const string NoteDraftPurchases = "{0} أمر شراء مسودة منذ {1} أو أكثر ولم يُؤكَّد.";
     public const string NoteCostAboveTarget = "تكلفة الوجبة في الفترة {0} ج.م، أعلى من المستهدف {1} ج.م بنسبة {2}%.";
     public const string NoteCostUp = "تكلفة الوجبة ارتفعت {0}% عن الفترة السابقة.";
     public const string NoteMealsExpiring = "{0} وجبة تنتهي صلاحيتها خلال {1}.";
@@ -66,9 +66,6 @@ internal static class KitchenLabels
 
     /// <summary>«ساعة واحدة»، «ساعتين»، «6 ساعات»، «24 ساعة»: after «خلال».</summary>
     public static string Hours(int hours) => hours == 1 ? "ساعة واحدة" : ArabicCount.Of(hours, "ساعة", "ساعتين", "ساعات", "ساعة");
-
-    /// <summary>«يوم واحد»، «يومين»، «3 أيام»، «30 يومًا»: after «أكثر من».</summary>
-    public static string Days(int days) => days == 1 ? "يوم واحد" : ArabicCount.Of(days, "يوم", "يومين", "أيام", "يومًا");
 
     public static string PurchaseStatus(string status) => status switch
     {

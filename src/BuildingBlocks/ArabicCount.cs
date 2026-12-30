@@ -6,6 +6,9 @@ namespace BuildingBlocks;
 /// the noun alone.</summary>
 public static class ArabicCount
 {
+    /// <summary>«يوم واحد»، «يومين»، «7 أيام»، «30 يومًا»: after «خلال» or «منذ».</summary>
+    public static string Days(int days) => days == 1 ? "يوم واحد" : Of(days, "يوم", "يومين", "أيام", "يومًا");
+
     /// <param name="count">At least 1.</param>
     /// <param name="one">«صنف»</param>
     /// <param name="two">«صنفان»</param>

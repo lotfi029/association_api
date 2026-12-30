@@ -22,7 +22,7 @@ internal sealed class FinanceKindDefinitions : IKindDefinitions
             ReceivedBy = ["Finance.Transactions.Submit"],
         },
         new(FinanceKinds.AccountNotChecked, NotificationModules.Finance, (n, _, days) =>
-            $"{ArabicCount.Of(n, "حساب", "حسابان", "حسابات", "حسابًا")} بلا مراجعة منذ {DaysText.Of(days)}")
+            $"{ArabicCount.Of(n, "حساب", "حسابان", "حسابات", "حسابًا")} بلا مراجعة منذ {ArabicCount.Days(days)}")
         {
             ReceivedBy = ["Finance.Reconciliation.Prepare"],
             AlsoNeeds = ["Finance.Funds.AllFunds"],

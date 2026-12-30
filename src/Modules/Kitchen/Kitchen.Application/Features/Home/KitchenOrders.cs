@@ -14,7 +14,9 @@ internal static class KitchenOrders
     /// <summary>Whole days since it was made.</summary>
     public static int DaysWaiting(PurchaseOrderRef order, DateTime now) => Math.Max(0, (int)(now - (order.CreatedAtUtc ?? now)).TotalDays);
 
-    /// <summary>A draft older than the days of the setting.</summary>
+    /// <summary>A draft that has waited the days of the setting, or more: for the home, the notification and the report.</summary>
     public static bool WaitsTooLong(PurchaseOrderRef order, DateTime now, KitchenNumbers numbers) =>
-        ToConfirm(order) && DaysWaiting(order, now) >= numbers.DraftOrderDays;
+        ToConfirm(order) && WaitsTooLong(DaysWaiting(order, now), numbers);
+
+    public static bool WaitsTooLong(int daysOfDraft, KitchenNumbers numbers) => daysOfDraft >= numbers.DraftOrderDays;
 }

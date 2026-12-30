@@ -5,7 +5,7 @@
 //   3  «تم» for a batch: handed out, or deleted
 //   4  a draft order of the kitchen (25): in the morning, after its days, to who buys materials or manages the orders
 //   5  confirmed: 25 is done and 26 starts then, for who receives; received: done
-//   6  the days of 25 are a setting, and the home and the notification follow it
+//   6  the days of 25 are a setting, and the home, the notification and the report follow it
 //   7  a document of meals (27): on its planned day, to who hands out; handed out, cancelled or deleted: done
 //   8  an order cancelled in the inventory (28): the line it was for, until its materials are ordered again
 //   9  an order that came short (28), and a line that no longer needs its materials; one that came whole tells nothing
@@ -130,9 +130,12 @@ export default async function ntfkm(f) {
     })).id;
     await api('POST', '/api/kitchen/warehouses', admin, { warehouseId: kitchen, makeDefault: false });
     await f.receipt(kitchen, [[item, 5000, 10]]);
-    // The home shows the 20 most urgent questions: what runs before this one left would hide those of this one.
-    sql(`update kit."MealBatches" set "UseByUtc" = now() + interval '10 days' where "RemainingQty" > 0 and "UseByUtc" between now() and now() + interval '3 days';
-         update inv."PurchaseOrders" set "CreatedAtUtc" = now() where "Status" = ${DRAFT} and "CreatedAtUtc" < now() - interval '1 day'`);
+    // The home shows the 20 most urgent questions, the oldest first, and the report the 10 oldest orders. This runner makes its batches and
+    // its draft orders old, and nothing is deleted, so what it left when it ran before would hide what it makes now: those rows, known by
+    // the note of this runner, and no others, are made new again.
+    sql(`update kit."MealBatches" b set "UseByUtc" = now() + interval '10 days' from kit."Meals" m
+           where m."Id" = b."MealId" and m."Description" like 'KPROOF-NTFKM %' and b."RemainingQty" > 0 and b."UseByUtc" between now() and now() + interval '3 days';
+         update inv."PurchaseOrders" set "CreatedAtUtc" = now() where "Notes" like 'KPROOF-NTFKM %' and "Status" = ${DRAFT} and "CreatedAtUtc" < now() - interval '1 day'`);
     people.cook = await newUser(admin, 'ntfkmcook', ['Cook']);
     people.manager = await newUser(admin, 'ntfkmmanager', ['KitchenManager']);
     people.keeper = await newUser(admin, 'ntfkmkeeper', ['Storekeeper']);
@@ -240,15 +243,18 @@ export default async function ntfkm(f) {
     eq(await who(TO_RECEIVE, (await api('GET', `${ORDERS}/${elsewhere}`, admin)).number), '', 'an order of the store is not the kitchen\'s');
   });
 
-  await s.proof(6, 'The days of a draft order are a setting of the kitchen: the home and the notification follow it', async () => {
+  await s.proof(6, 'The days of a draft order are a setting of the kitchen: the home, the notification and the report follow it', async () => {
     const waiting = await order(5);
+    const reported = async () => (await api('GET', '/api/kitchen/reports/overview', admin)).notes.find((n) => n.kind === 'DraftPurchases')?.textAr;
     try {
       await settings({ draftOrderDays: 6 });
       await morning(TO_CONFIRM);
       eq(`${await has(people.cook, TO_CONFIRM, waiting.nameAr)} ${await warned('PoAwaitingSend', waiting.id)}`, 'false false', '5 days of 6');
+      eq(await reported(), undefined, 'nor in the report');
       await settings({ draftOrderDays: 5 });
       await morning(TO_CONFIRM);
       eq(`${await has(people.cook, TO_CONFIRM, waiting.nameAr)} ${await warned('PoAwaitingSend', waiting.id)}`, 'true true', '5 days of 5');
+      eq(await reported(), '1 أمر شراء مسودة منذ 5 أيام أو أكثر ولم يُؤكَّد.', 'the report flags it on the same day');
       eq(await number(TO_CONFIRM), 5, 'the cook\'s own list of kinds says the days');
     } finally {
       await settings({ draftOrderDays: 3 });

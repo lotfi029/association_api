@@ -328,10 +328,10 @@ internal sealed class GetKitchenReportsOverviewHandler(
             all.Add(new("ExpiredMeals", "Urgent", F(KitchenLabels.NoteExpiredMeals, meals.ExpiredNotWrittenOff), "meals"));
         }
 
-        int oldDrafts = purchases.Orders.Count(p => p.Status == "Draft" && p.DaysOpen > numbers.DraftOrderDays);
+        int oldDrafts = purchases.Orders.Count(p => p.Status == "Draft" && KitchenOrders.WaitsTooLong(p.DaysOpen, numbers));
         if (oldDrafts > 0)
         {
-            all.Add(new("DraftPurchases", "Follow", F(KitchenLabels.NoteDraftPurchases, oldDrafts, KitchenLabels.Days(numbers.DraftOrderDays)), "purchases"));
+            all.Add(new("DraftPurchases", "Follow", F(KitchenLabels.NoteDraftPurchases, oldDrafts, ArabicCount.Days(numbers.DraftOrderDays)), "purchases"));
         }
 
         if (cost?.PerMeal is { } perMeal)
