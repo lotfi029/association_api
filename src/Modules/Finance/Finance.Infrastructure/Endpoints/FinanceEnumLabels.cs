@@ -88,7 +88,7 @@ internal static class FinanceEnumLabels
         [CategoryKind.Settlement] = "سداد مستحقات",
         // loanStatus (stored lifecycle)
         [LoanStatus.Draft] = "مسودة",
-        [LoanStatus.AwaitingApproval] = "بانتظار موافقة المدير",
+        [LoanStatus.AwaitingApproval] = "بانتظار التفعيل",
         [LoanStatus.PayoutPending] = "بانتظار ترحيل الصرف",
         [LoanStatus.Active] = "نشط",
         [LoanStatus.Paid] = "مسدد",
