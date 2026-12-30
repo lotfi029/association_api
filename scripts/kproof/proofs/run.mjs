@@ -174,7 +174,7 @@ try {
   // association_docs#296: every record the notification runners made was told to who «ما يصلني» offers its kind to.
   if (names.some((n) => n.startsWith('ntf'))) {
     const s = suite('ntfkinds');
-    await s.proof(1, 'Each kind is offered to who its records are told to', async () => eq(apiLogCount('is not who «ما يصلني» offers them to'), 0, 'the API log'));
+    await s.proof(1, 'Each kind is offered to who its records are told to', async () => eq(apiLogCount('offers them to'), 0, 'the API log'));
     summary.push({ name: 'ntfkinds', results: s.results });
   }
 } finally {

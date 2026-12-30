@@ -160,7 +160,12 @@ export async function userToken(admin, user) {
 // ---------------- dates ----------------
 const cairo = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(d);
 export const today = () => cairo(new Date());
-export const dayOffset = (n) => cairo(new Date(Date.now() + n * 86400000));
+/** By the calendar: 180 times 24 hours before 23:50 in winter is after midnight of the next day in summer time. */
+export const dayOffset = (n) => {
+  const day = new Date(`${today()}T12:00:00Z`);
+  day.setUTCDate(day.getUTCDate() + n);
+  return day.toISOString().slice(0, 10);
+};
 
 // ---------------- harness ----------------
 // SPN-REMOVE (2026-12-01): proofs that drove the removed Finance sponsorships / SE programs (routes, tables and
