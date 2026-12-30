@@ -21,13 +21,13 @@ internal sealed class GetNotificationHandler(MyNotifications mine) : IQueryHandl
 
         IQueryable<NotificationMatter> links = readable.Links.Where(l => l.NotificationId == query.Id);
         int total = await links.CountAsync(ct);
-        List<NotificationRecord> waiting = await links
-            .Where(l => l.Matter.SolvedAtUtc == null)
+        KindDefinition kind = KindCatalogue.Of(notification.Kind);
+        List<NotificationRecord> records = await links
+            .Where(l => kind.OnlyInforms || l.Matter.SolvedAtUtc == null)
             .OrderBy(l => l.Matter.NameAr).ThenBy(l => l.MatterId)
-            .Select(l => new NotificationRecord(l.Matter.RecordId, l.Matter.NameAr))
+            .Select(l => new NotificationRecord(l.Matter.OpensId ?? l.Matter.RecordId, l.Matter.NameAr))
             .ToListAsync(ct);
 
-        KindDefinition kind = KindCatalogue.Of(notification.Kind);
-        return new NotificationDetail(notification.Id, notification.Kind, kind.Module, kind.TitleAr(notification, total), total, waiting);
+        return new NotificationDetail(notification.Id, notification.Kind, kind.Module, kind.TitleAr(notification, total), total, records);
     }
 }
