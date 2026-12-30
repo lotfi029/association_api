@@ -3492,4 +3492,7 @@
   <data name="Notification.NotFound" xml:space="preserve">
     <value>The notification was not found.</value>
   </data>
+  <data name="Notification.KindNotFound" xml:space="preserve">
+    <value>The notification kind was not found.</value>
+  </data>
 </root>
