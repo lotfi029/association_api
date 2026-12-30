@@ -151,9 +151,10 @@ internal sealed class LoginHandler(
         // the sign-in outright - it marks MustChangePassword instead and lets it through, the
         // same recoverable shape an admin-issued temporary password already has. Refusing it here
         // left no way back: /change-password itself requires authentication, so a password that
-        // expired on its own could brick the account short of an admin reset.
+        // expired on its own could brick the account short of an admin reset. One that must be changed already
+        // stays as it is: a temporary password that nobody used is not the person's own (association_docs#303).
         int maxAgeDays = await PasswordAge.MaxDaysAsync(db, ct);
-        if (maxAgeDays > 0 && employee.PasswordChangedAt is { } changedAt
+        if (maxAgeDays > 0 && !employee.MustChangePassword && employee.PasswordChangedAt is { } changedAt
             && (now - changedAt).TotalDays >= maxAgeDays)
         {
             employee.MarkPasswordReset(now);

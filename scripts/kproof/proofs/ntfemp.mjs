@@ -4,8 +4,9 @@
 //   2  34: «تم» when it is opened, and when the lock ends by itself; a wrong password that locks nothing tells nobody
 //   3  35: a sign-in with no role, the day after it was given and not before; «تم» when a role is given
 //   4  36: a temporary password nobody changed for 3 days; «تم» when its owner changes it, and told anew after another reset
-//   5  37: an exception that ends within the days of the employees page; 40: the copy of the employee concerned, which only informs
+//   5  37: an exception that ends within the days of the employees page, also for the manager of the department the person moves to; 40: the copy of the employee concerned, which only informs
 //   6  38: my own password, by the age the password policy allows; «تم» when I change it; nobody else hears of it
+//      a password that ended waits until it is changed, also after the sign-in that asks for another; HR is not told of it (36)
 //   7  34 to 37 say how many: two, five, eleven
 //   8  39: my own drafts of the eight kinds of «أكمل ما بدأته», after three days and not before; mine alone, «مدير النظام» too
 //   9  39: only what I may still finish
@@ -191,6 +192,20 @@ export default async function ntfemp(f) {
     await toldInside(EXCEPTION, person, 'قرب انتهاء استثناء صلاحية', all);
     eq(await rowOf(all.officer, later, EXCEPTION), undefined, 'ends in 20 days');
 
+    // Moved to the other manager's department: told there in the next morning, for it came to them then; the first manager reads it no more.
+    const moveTo = async (departmentId) => {
+      const e = await api('GET', `/api/employees/${person.id}`, admin);
+      await api('PUT', `/api/employees/${person.id}`, admin, {
+        firstNameAr: e.firstNameAr, lastNameAr: e.lastNameAr, departmentId, hireDate: e.hireDate, notes: e.notes, email: e.email, phoneNumber: e.phoneNumber, dateOfBirth: e.dateOfBirth, address: e.address,
+      }, [200, 204]);
+    };
+    await moveTo(all.other.department);
+    await check();
+    eq(`${await rowOf(all.manager, person, EXCEPTION)} ${await rowOf(all.other, person, EXCEPTION)}`, 'undefined undefined', 'moved: not the first manager\'s any more, and the other is told in the morning');
+    await morning(EXCEPTION);
+    eq((await rowOf(all.other, person, EXCEPTION))?.titleAr, 'قرب انتهاء استثناء صلاحية', 'the other manager');
+    eq((await about(all.officer, person, EXCEPTION)).length, 1, 'the officer is not told again');
+
     const labelAr = (await api('GET', '/api/permissions/catalog', admin)).find((p) => p.permission === 'Inventory.PurchaseOrders.Manage').labelAr;
     const copies = async (reader) => (await list(reader.token)).items.filter((n) => n.kind === MY_EXCEPTION);
     const [copy, ...more] = await copies(person);
@@ -218,10 +233,27 @@ export default async function ntfemp(f) {
     eq((await one(mineEnds.token, row.id)).records.map((r) => r.nameAr).join(), '', 'it names nobody');
     for (const [who, reader] of [['nine days left', notYet], ['the officer', officer]]) eq((await mine(reader.token, MY_PASSWORD)).length, 0, who);
 
+    /** They set their password that many days ago, as if it had always been. */
+    const setAgo = (days, person) => {
+      const at = `now() - interval '${days} days'`;
+      sql(`update hr.password_history set "CreatedAt" = ${at} where "UserId" = '${person.id}';
+           update hr."AspNetUsers" set "PasswordChangedAt" = ${at} where "Id" = '${person.id}';
+           update ntf."Matters" set "Date" = ((${at}) at time zone 'Africa/Cairo')::date where "RecordId" = '${person.id}' and "Kind" = ${MY_PASSWORD} and "SolvedAtUtc" is null`);
+    };
+    setAgo(age + 1, mineEnds);
+    await check();
+    eq((await mine(mineEnds.token, MY_PASSWORD)).map((n) => `${n.id === row.id} ${n.isDone}`).join(), 'true false', 'it ended, and nobody changed it: it still waits');
+    const { data } = await login(mineEnds.userName, kproofPassword());
+    eq(data.mustChangePassword, true, 'the sign-in asks for another');
+    sql(`update hr."AspNetUsers" set "PasswordChangedAt" = "PasswordChangedAt" - interval '3 days' where "Id" = '${mineEnds.id}'`); // three days since that sign-in
+    await morning(MY_PASSWORD, TEMPORARY);
+    eq((await about(officer, mineEnds, TEMPORARY)).length, 0, 'it is their own: nobody gave it to them, so HR is told nothing');
+
     const chosen = tempPassword();
-    await api('POST', '/api/auth/change-password', mineEnds.token, { currentPassword: kproofPassword(), newPassword: chosen }, [204]);
+    await api('POST', '/api/auth/change-password', data.accessToken, { currentPassword: kproofPassword(), newPassword: chosen }, [204]);
     const token = (await login(mineEnds.userName, chosen)).data.accessToken;
     await waitFor(async () => (await mine(token, MY_PASSWORD))[0]?.isDone, 'a new password', 30000);
+    eq((await mine(token, MY_PASSWORD)).map((n) => n.id).join(), row.id, 'told once, from its first morning to its end');
   });
 
   await s.proof(7, '34, 35, 36 and 37 say how many', async () => {
@@ -295,7 +327,11 @@ export default async function ntfemp(f) {
     }, [201]));
     const [young, theirs, admins] = [await order(token), await order(colleague.token), await order(admin)];
     for (const [table, id] of Object.entries(made)) madeAgo(3, table, id);
-    sql(`set session_replication_role = replica; update kit."ProductionLineStatusHistory" set "AtUtc" = "AtUtc" - interval '3 days' where "LineId" = '${line}'`); // a table that only takes rows
+    // A line's age is that of its first status row, in a table that only takes rows; no user can make a line that is days old. So it is given
+    // an earlier first row, by the same person.
+    sql(`insert into kit."ProductionLineStatusHistory" ("Id", "LineId", "FromStatus", "ToStatus", "EmployeeId", "AtUtc")
+      select gen_random_uuid(), "LineId", null, "ToStatus", "EmployeeId", "AtUtc" - interval '3 days'
+      from kit."ProductionLineStatusHistory" where "LineId" = '${line}' and "FromStatus" is null`);
     madeAgo(2, ORDERS, young);
     madeAgo(3, ORDERS, theirs, admins);
     await morning(DRAFTS);

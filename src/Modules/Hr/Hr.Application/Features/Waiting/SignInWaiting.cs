@@ -27,7 +27,7 @@ internal sealed class SignInWaiting(HrDbContext db, INotificationDays days, Time
 
         DateTimeOffset setBefore = await BeforeAsync(EmployeeKinds.TemporaryPassword, ct);
         List<NamedEmployee> temporary = await SignIns.Of(db)
-            .Where(e => e.MustChangePassword && e.PasswordChangedAt < setBefore)
+            .Where(e => e.PasswordChangedAt < setBefore).Where(SignIns.HasGivenPassword(db))
             .AsNamed().ToListAsync(ct);
 
         return

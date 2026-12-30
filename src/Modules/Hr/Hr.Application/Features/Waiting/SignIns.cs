@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Hr.Domain.Identity;
 using Hr.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -19,6 +20,15 @@ internal static class SignIns
 #pragma warning disable AMS0002 // nobody is asking: the check tells each person only of the departments they reach (WaitingRecord.DepartmentId)
     public static IQueryable<Employee> Of(HrDbContext db) => db.Users.AsNoTracking().Where(e => e.HasSystemAccess);
 #pragma warning restore AMS0002
+
+    /// <summary>They must change a password that someone else set. Whoever sets a password leaves a row of that moment; a person's own that
+    /// only grew old is stamped by the sign-in (<c>LoginHandler</c>) and leaves none.</summary>
+    public static Expression<Func<Employee, bool>> HasGivenPassword(HrDbContext db) =>
+        e => e.MustChangePassword && db.PasswordHistory.Any(h => h.UserId == e.Id && h.CreatedAt >= e.PasswordChangedAt);
+
+    /// <summary>They must change their own password, because it grew old.</summary>
+    public static Expression<Func<Employee, bool>> HasEndedPassword(HrDbContext db) =>
+        e => e.MustChangePassword && !db.PasswordHistory.Any(h => h.UserId == e.Id && h.CreatedAt >= e.PasswordChangedAt);
 
     public static IQueryable<NamedEmployee> AsNamed(this IQueryable<Employee> employees) =>
         employees.Select(e => new NamedEmployee(e.Id, e.FirstNameAr + " " + e.LastNameAr, e.DepartmentId, e.PasswordChangedAt));
