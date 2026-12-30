@@ -29,9 +29,13 @@ internal sealed class PersonRoleNames
                 .ToListAsync(ct))
             .ToLookup(r => r.UserId, r => r.Name);
 
-        return new PersonRoleNames(
-            held, currentUser.HasPermission(HrPermissions.Employees.AssignRoles) || currentUser.HasPermission(IdentityPermissions.Roles.View));
+        return new PersonRoleNames(held, MayRead(currentUser));
     }
+
+    /// <summary>Whether the caller may read which roles a person holds: the one rule for the names and for the list's filter by a
+    /// role (association_docs#266).</summary>
+    public static bool MayRead(ICurrentUser currentUser) =>
+        currentUser.HasPermission(HrPermissions.Employees.AssignRoles) || currentUser.HasPermission(IdentityPermissions.Roles.View);
 
     /// <summary>The Arabic names of the roles the person holds, in name order; null for a caller who may not read a person's
     /// roles elsewhere (<c>GET /api/employees/{id}/roles</c> or <c>GET /api/roles/{id}/members</c>).</summary>

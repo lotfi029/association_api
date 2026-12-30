@@ -14,6 +14,7 @@ await runChecks({
     { name: 'domain throws', run: ['bash', 'scripts/check-domain-throws.sh'] },
     { name: 'secrets', run: ['bash', 'deploy/secret-scan.sh'] },
     { name: 'this command', run: ['node', '--test', 'scripts/lib/run-checks.test.mjs'] },
+    { name: 'nightly proofs', run: ['node', '--test', 'scripts/kproof/nightly.test.mjs'] },
   ],
   heavy: [
     { name: 'build', run: ['dotnet', 'build', 'Ams.Modular.slnx', '-warnaserror'] },

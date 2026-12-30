@@ -1045,6 +1045,9 @@
   <data name="Role.DuplicateNameAr" xml:space="preserve">
     <value>Another role already has this Arabic name. Choose a different one.</value>
   </data>
+  <data name="Role.Stale" xml:space="preserve">
+    <value>This role was changed after you opened it, so nothing was saved. Look at it as it is now, then try again.</value>
+  </data>
   <data name="Role.CreateFailed" xml:space="preserve">
     <value>The role could not be created. Try again.</value>
   </data>

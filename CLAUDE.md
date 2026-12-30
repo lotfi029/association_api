@@ -1,7 +1,6 @@
 # association_api: working rules
 
-This file lists only the rules that are still in force. The full history (every session's corrections, B1 … KRP, about
-600 KB) is in the `lotfi029/association_docs` repo, `engineering-history/api.md`.
+This file lists only the rules that are still in force. The full history (every session's corrections, B1 … KRP) is in the `lotfi029/association_docs` repo, `engineering-history/api.md`.
 - Read a section there only when you touch that area and need the reasoning.
 - Where the history disagrees with this file, **this file wins**.
 - **All documentation lives in `lotfi029/association_docs`**: `architecture/`, `database/`, `modules/<module>/`
@@ -95,6 +94,7 @@ are public.
 - **Default roles (RR).** `RoleCatalog.cs` is the one table of the 15 default roles. To change one, edit it there and add a
   one-time `Seed.*` step for existing databases. Each module gates its own lists and settings with
   `<Module>.Settings.Manage`; `Settings.*` is the letterhead and the password policy only.
+  - A one-time `Seed.*` step that changes a role's permissions renews the role's version (`AppRole.RenewVersion()`), or a roles page opened before the deploy saves over it with no `Role.Stale`.
 - **Arabic first.**
   - `Error.Code` is a resx key. Every fixed-text code goes in both `ErrorMessages.resx` (ar) and `.en.resx`; check
     with `node scripts/kproof/check-resx.mjs`.
@@ -149,23 +149,9 @@ are public.
 
 ## Sponsors and families in Finance
 
-Whose money it is comes from the document itself: an income's sponsor, the families an order pays, the family payee, a loan's
-borrower. The party accounts that kept it before are history (`association_docs/modules/finance/party-accounts/`).
-
-- **Program pockets (#221).** Each sponsorship program has a fund of its own inside the sponsorships fund (`Fund.ParentFundId`,
-  `IsPocket`). A report's figures for a fund include its pockets.
-- **New money (`PartyRules`).** A stopped sponsor or family → 409 `Party.Inactive`, and the document stays Draft. A merged family is
-  resolved to its survivor first. A reversal and a loan's collection are never refused for this.
-- **ADR-PTY-1.** `Finance.Contracts.Parties.ISponsorshipPosting` is the second written exception to "cross-module writes are
-  events", after ADR-KV2-1: SPN posts its own payment / order document at once, on its own transaction, when the caller
-  holds `Finance.Transactions.Submit` and picks an account. Without an account the outbox makes a Draft, and so does a stopped
-  party. Closing a program moves its pocket's money the same way. Amended by #157: an order's execute may carry a `FundConsent`;
-  a short fund answers `ShortFundAnswer`, the twin of Finance's 409.
-- **Deletion and type guards** read the documents and the old rows. A family with money can't be deleted (`Beneficiary.InUse`). A
-  sponsor with money can't become a non-sponsor type (`Supplier.HasSponsorships`). A feature can't leave a supplier type whose
-  suppliers still use it (`SupplierType.RuleInUse`: the first 20 numbers in `{0}`, all in the `numbers` extension).
-- **SPN reads.** `SpnPaymentItem` / `SpnOrderSummary` carry `FinanceState` (Posted / Waiting / Rejected / Cancelled /
-  Reversed; null before confirm / execute) from one `ISponsorshipMoneyReader.GetDocumentStatesAsync` call per page.
+Before you change code that touches a sponsor's or a family's money, a program pocket, `ISponsorshipPosting` (ADR-PTY-1), the SPN
+`FinanceState`, or the delete and type guards of families, sponsors and supplier types, read "Working rules: sponsors and
+families" in `association_docs/modules/finance/README.md`.
 
 ## Inventory and Kitchen (short)
 

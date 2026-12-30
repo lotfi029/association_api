@@ -76,10 +76,15 @@ internal static class RoleClaimSeeder
             .Select(rc => rc.ClaimValue!)
             .ToHashSetAsync(ct);
 
-        IEnumerable<IdentityRoleClaim<Guid>> toAdd = desiredList
+        List<IdentityRoleClaim<Guid>> toAdd = [.. desiredList
             .Where(p => !existing.Contains(p))
-            .Select(p => new IdentityRoleClaim<Guid> { RoleId = role.Id, ClaimType = PermissionClaim.Type, ClaimValue = p });
+            .Select(p => new IdentityRoleClaim<Guid> { RoleId = role.Id, ClaimType = PermissionClaim.Type, ClaimValue = p })];
+        if (toAdd.Count == 0)
+        {
+            return;
+        }
 
         db.RoleClaims.AddRange(toAdd);
+        role.RenewVersion(); // a page opened before this start is now on an older state (association_docs#265)
     }
 }

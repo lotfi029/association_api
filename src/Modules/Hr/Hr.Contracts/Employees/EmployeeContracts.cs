@@ -78,6 +78,9 @@ public sealed record MyProfile(
     DateOnly? DateOfBirth);
 
 /// <summary>FR-EMP-009's filters. <c>Page</c> is zero-based, matching the source.</summary>
+/// <param name="RoleId">Only the holders of this role, for a reader who may read a person's roles (the one who gets
+/// <see cref="EmployeeListItem.RoleNamesAr"/>). For any other reader it is ignored: they get the same rows and total as without
+/// it, so the answer never says whether anyone holds the role (association_docs#266).</param>
 public sealed record GetEmployeesQuery(
     string? SearchText,
     Guid? DepartmentId,

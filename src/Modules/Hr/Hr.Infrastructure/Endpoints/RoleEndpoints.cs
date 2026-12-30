@@ -52,11 +52,11 @@ internal sealed class RoleEndpoints : IEndpoint
         }).RequirePermission(IdentityPermissions.Roles.Create);
 
         roles.MapPut("/{roleId:guid}", async (
-            Guid roleId, UpdateRoleRequest request, ICommandHandler<UpdateRoleCommand> handler, CancellationToken ct) =>
+            Guid roleId, UpdateRoleRequest request, HttpContext http, ICommandHandler<UpdateRoleCommand, string> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(
-                new UpdateRoleCommand(roleId, request.Name, request.NameAr, request.Description), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
+            Result<string> result = await handler.HandleAsync(
+                new UpdateRoleCommand(roleId, request.Name, request.NameAr, request.Description, ExpectedVersion(http)), ct);
+            return Saved(http, result);
         }).RequirePermission(IdentityPermissions.Roles.Update);
 
         roles.MapDelete("/{roleId:guid}", async (
@@ -67,18 +67,18 @@ internal sealed class RoleEndpoints : IEndpoint
         }).RequirePermission(IdentityPermissions.Roles.Delete);
 
         roles.MapPut("/{roleId:guid}/permissions", async (
-            Guid roleId, SetRolePermissionsRequest request, ICommandHandler<SetRolePermissionsCommand> handler, CancellationToken ct) =>
+            Guid roleId, SetRolePermissionsRequest request, HttpContext http, ICommandHandler<SetRolePermissionsCommand, string> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new SetRolePermissionsCommand(roleId, request.Permissions), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
+            Result<string> result = await handler.HandleAsync(new SetRolePermissionsCommand(roleId, request.Permissions, ExpectedVersion(http)), ct);
+            return Saved(http, result);
         }).RequirePermission(IdentityPermissions.Roles.Update);
 
         // RR: back to the default definition (RoleCatalog); 404 for a role that has none.
         roles.MapPost("/{roleId:guid}/restore-defaults", async (
-            Guid roleId, ICommandHandler<RestoreRoleDefaultsCommand> handler, CancellationToken ct) =>
+            Guid roleId, HttpContext http, ICommandHandler<RestoreRoleDefaultsCommand, string> handler, CancellationToken ct) =>
         {
-            Result result = await handler.HandleAsync(new RestoreRoleDefaultsCommand(roleId), ct);
-            return result.Match(Results.NoContent, r => r.ToProblem());
+            Result<string> result = await handler.HandleAsync(new RestoreRoleDefaultsCommand(roleId, ExpectedVersion(http)), ct);
+            return Saved(http, result);
         }).RequirePermission(IdentityPermissions.Roles.AssignPermissions);
 
         RouteGroupBuilder employeeRoles = app.MapGroup("/api/employees/{employeeId:guid}/roles").WithTags("Roles");
@@ -111,6 +111,31 @@ internal sealed class RoleEndpoints : IEndpoint
             Result result = await handler.HandleAsync(new RemoveRoleCommand(employeeId, roleId), ct);
             return result.Match(Results.NoContent, r => r.ToProblem());
         }).RequirePermission(HrPermissions.Employees.AssignRoles);
+    }
+
+    /// <summary>The <c>RoleDetail.Version</c> in <c>If-Match</c>, quoted or not (<c>"v"</c>, <c>W/"v"</c>, <c>v</c>). No header, no
+    /// check: null. Anything that is not the current version is 409 <c>Role.Stale</c>.</summary>
+    private static string? ExpectedVersion(HttpContext http)
+    {
+        string raw = http.Request.Headers.IfMatch.ToString().Trim();
+        if (raw.Length == 0)
+        {
+            return null;
+        }
+
+        return (raw.StartsWith("W/", StringComparison.Ordinal) ? raw[2..] : raw).Trim('"');
+    }
+
+    /// <summary>204, with the role's new version in <c>ETag</c> for the next save.</summary>
+    private static IResult Saved(HttpContext http, Result<string> result)
+    {
+        if (result.IsFailure)
+        {
+            return result.ToProblem();
+        }
+
+        http.Response.Headers.ETag = $"\"{result.Value}\"";
+        return Results.NoContent();
     }
 
     private sealed record UpdateRoleRequest(string Name, string? NameAr, string? Description);

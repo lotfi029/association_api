@@ -1057,6 +1057,9 @@
   <data name="Role.DuplicateNameAr" xml:space="preserve">
     <value>يوجد دور آخر بهذا الاسم العربي. اختر اسمًا مختلفًا.</value>
   </data>
+  <data name="Role.Stale" xml:space="preserve">
+    <value>تغيّر هذا الدور بعد أن فتحته، فلم يُحفظ شيء. راجعه كما هو الآن ثم أعد المحاولة.</value>
+  </data>
   <data name="Role.CreateFailed" xml:space="preserve">
     <value>تعذر إنشاء الدور. أعد المحاولة.</value>
   </data>
