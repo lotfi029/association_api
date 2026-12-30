@@ -6,6 +6,7 @@ using BuildingBlocks;
 using BuildingBlocks.Messaging;
 using BuildingBlocks.Pagination;
 using BuildingBlocks.Validation;
+using Finance.Contracts.Parties;
 using FluentValidation;
 using Kitchen.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -39,8 +40,8 @@ internal static class SpnSponsorsList
         user.HasPermission(KitchenPermissions.Meals.View) || user.HasPermission(KitchenPermissions.Production.View);
 
     public static async Task<List<SpnSponsorListItem>> LoadAsync(
-        BeneficiariesDbContext db, ISupplierDirectory suppliers, IKitchenSponsorReader kitchen, ICurrentUser user, TimeProvider timeProvider,
-        Guid? fundId, CancellationToken ct, Guid? onlyId = null)
+        BeneficiariesDbContext db, ISponsorshipMoneyReader sponsorshipMoney, ISupplierDirectory suppliers, IKitchenSponsorReader kitchen,
+        ICurrentUser user, TimeProvider timeProvider, Guid? fundId, CancellationToken ct, Guid? onlyId = null)
     {
         IReadOnlyList<SupplierDonorRef> donors = await suppliers.ListDonorsAsync(ct);
         if (onlyId is Guid only)
@@ -61,7 +62,7 @@ internal static class SpnSponsorsList
             return [.. donors.Select(d => Row(d, null, kitchenIds) with { LiveNeedsForSponsor = forHim.GetValueOrDefault(d.Id) })];
         }
 
-        Dictionary<Guid, Money> money = await MoneyAsync(db, timeProvider, fundId, onlyId, ct);
+        Dictionary<Guid, Money> money = await MoneyAsync(db, sponsorshipMoney, timeProvider, fundId, onlyId, ct);
         return [.. donors.Select(d => Row(d, money.GetValueOrDefault(d.Id) ?? Money.Zero, kitchenIds) with { LiveNeedsForSponsor = forHim.GetValueOrDefault(d.Id) })];
     }
 
@@ -73,9 +74,10 @@ internal static class SpnSponsorsList
 
     /// <summary>Per sponsor, for the current month: required = his dues inside the month; paid = the part of them his approved
     /// payments cover (oldest first); late earlier = uncovered dues before the month past their grace; advance = paid beyond
-    /// what is due by today. Draft sponsorships are left out.</summary>
+    /// what is due by today. A payment undone in Finance is not counted, as on the dashboard. Draft sponsorships are left out.</summary>
     private static async Task<Dictionary<Guid, Money>> MoneyAsync(
-        BeneficiariesDbContext db, TimeProvider timeProvider, Guid? fundId, Guid? onlyId, CancellationToken ct)
+        BeneficiariesDbContext db, ISponsorshipMoneyReader sponsorshipMoney, TimeProvider timeProvider, Guid? fundId, Guid? onlyId,
+        CancellationToken ct)
     {
         DateOnly today = OrganizationCalendar.Today(timeProvider);
         DateOnly monthStart = new(today.Year, today.Month, 1);
@@ -97,8 +99,10 @@ internal static class SpnSponsorsList
         List<SpnDue> dues = await SpnDues.LoadAsync(db, memberSps, monthEnd, ct);
         ILookup<Guid?, SpnDue> byMember = dues.ToLookup(d => d.MemberId);
         Guid[] memberIds = [.. members.Select(m => m.Id)];
-        var payments = await db.SponsorPayments.AsNoTracking()
-            .Where(p => memberIds.Contains(p.MemberId) && p.Status == SponsorPaymentStatus.Approved)
+        IQueryable<SponsorPayment> ofMembers = db.SponsorPayments.AsNoTracking().Where(p => memberIds.Contains(p.MemberId));
+        Guid[] undone = await SpnFinanceStates.UndonePaymentsAsync(sponsorshipMoney, ofMembers, ct);
+        var payments = await ofMembers
+            .Where(p => !undone.Contains(p.Id) && p.Status == SponsorPaymentStatus.Approved)
             .Select(p => new { p.MemberId, p.Amount, p.PaidOn }).ToListAsync(ct);
         ILookup<Guid, (decimal Amount, DateOnly PaidOn)> paid = payments.ToLookup(p => p.MemberId, p => (p.Amount, p.PaidOn));
 
@@ -209,12 +213,13 @@ internal sealed class GetSpnSponsorFacetsValidator : AbstractValidator<GetSpnSpo
 
 /// <summary><c>GET /api/spn/sponsors</c> - gated Suppliers.View OR Sponsorships.View.</summary>
 internal sealed class GetSpnSponsorListHandler(
-    BeneficiariesDbContext db, ISupplierDirectory suppliers, IKitchenSponsorReader kitchen, ICurrentUser user, TimeProvider timeProvider)
+    BeneficiariesDbContext db, ISponsorshipMoneyReader sponsorshipMoney, ISupplierDirectory suppliers, IKitchenSponsorReader kitchen,
+    ICurrentUser user, TimeProvider timeProvider)
     : IQueryHandler<GetSpnSponsorListQuery, IReadOnlyList<SpnSponsorListItem>>
 {
     public async Task<Result<IReadOnlyList<SpnSponsorListItem>>> HandleAsync(GetSpnSponsorListQuery query, CancellationToken ct = default)
     {
-        List<SpnSponsorListItem> all = await SpnSponsorsList.LoadAsync(db, suppliers, kitchen, user, timeProvider, query.FundId, ct);
+        List<SpnSponsorListItem> all = await SpnSponsorsList.LoadAsync(db, sponsorshipMoney, suppliers, kitchen, user, timeProvider, query.FundId, ct);
         List<SpnSponsorListItem> rows = [.. SpnSponsorsList.Sorted(all.Where(s => SpnSponsorsList.Matches(s, query)))];
         return Result.Success<IReadOnlyList<SpnSponsorListItem>>(rows.ToPagedList(query.Page, query.PageSize));
     }
@@ -222,13 +227,14 @@ internal sealed class GetSpnSponsorListHandler(
 
 /// <summary><c>GET /api/spn/sponsors/facets</c> - the same rows and the same <see cref="SpnSponsorsList.Matches"/>.</summary>
 internal sealed class GetSpnSponsorFacetsHandler(
-    BeneficiariesDbContext db, ISupplierDirectory suppliers, IKitchenSponsorReader kitchen, ICurrentUser user, TimeProvider timeProvider)
+    BeneficiariesDbContext db, ISponsorshipMoneyReader sponsorshipMoney, ISupplierDirectory suppliers, IKitchenSponsorReader kitchen,
+    ICurrentUser user, TimeProvider timeProvider)
     : IQueryHandler<GetSpnSponsorFacetsQuery, SpnSponsorFacets>
 {
     public async Task<Result<SpnSponsorFacets>> HandleAsync(GetSpnSponsorFacetsQuery request, CancellationToken ct = default)
     {
         GetSpnSponsorListQuery query = request.Filter;
-        List<SpnSponsorListItem> all = await SpnSponsorsList.LoadAsync(db, suppliers, kitchen, user, timeProvider, query.FundId, ct);
+        List<SpnSponsorListItem> all = await SpnSponsorsList.LoadAsync(db, sponsorshipMoney, suppliers, kitchen, user, timeProvider, query.FundId, ct);
         Dictionary<string, IReadOnlyDictionary<string, int>> facets = new()
         {
             [SpnSponsorsList.SupplierTypeGroup] = all.Where(s => SpnSponsorsList.Matches(s, query, SpnSponsorsList.SupplierTypeGroup))
@@ -261,12 +267,13 @@ internal sealed class GetSpnSponsorFacetsHandler(
 
 /// <summary><c>GET /api/spn/sponsors/{id}</c> - one sponsor, the list's row shape and redaction; 404 for a vendor or an unknown id.</summary>
 internal sealed class GetSpnSponsorHandler(
-    BeneficiariesDbContext db, ISupplierDirectory suppliers, IKitchenSponsorReader kitchen, ICurrentUser user, TimeProvider timeProvider)
+    BeneficiariesDbContext db, ISponsorshipMoneyReader sponsorshipMoney, ISupplierDirectory suppliers, IKitchenSponsorReader kitchen,
+    ICurrentUser user, TimeProvider timeProvider)
     : IQueryHandler<GetSpnSponsorQuery, SpnSponsorListItem>
 {
     public async Task<Result<SpnSponsorListItem>> HandleAsync(GetSpnSponsorQuery query, CancellationToken ct = default)
     {
-        List<SpnSponsorListItem> rows = await SpnSponsorsList.LoadAsync(db, suppliers, kitchen, user, timeProvider, null, ct, query.SupplierId);
+        List<SpnSponsorListItem> rows = await SpnSponsorsList.LoadAsync(db, sponsorshipMoney, suppliers, kitchen, user, timeProvider, null, ct, query.SupplierId);
         return rows.Count == 0 ? SponsorErrors.SponsorNotFound : rows[0];
     }
 }
