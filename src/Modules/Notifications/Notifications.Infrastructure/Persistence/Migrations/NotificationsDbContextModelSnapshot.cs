@@ -16,7 +16,7 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230133650_NotificationsWhoMayAct";
+    public override string LastMigrationId => "20261230141935_NotificationsSettings";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -201,6 +201,32 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
                 b.HasKey("Id");
 
                 b.ToTable("CheckState", "ntf");
+            });
+
+        modelBuilder.Entity("Notifications.Domain.KindDays", b =>
+            {
+                b.Property<int>("Kind")
+                    .HasColumnType("integer");
+
+                b.Property<int>("Days")
+                    .HasColumnType("integer");
+
+                b.HasKey("Kind");
+
+                b.ToTable("Days", "ntf");
+            });
+
+        modelBuilder.Entity("Notifications.Domain.KindOff", b =>
+            {
+                b.Property<Guid>("EmployeeId")
+                    .HasColumnType("uuid");
+
+                b.Property<int>("Kind")
+                    .HasColumnType("integer");
+
+                b.HasKey("EmployeeId", "Kind");
+
+                b.ToTable("KindsOff", "ntf");
             });
 
         modelBuilder.Entity("Notifications.Domain.KindStart", b =>
