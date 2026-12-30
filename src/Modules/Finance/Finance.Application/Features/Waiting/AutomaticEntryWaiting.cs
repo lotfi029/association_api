@@ -1,7 +1,6 @@
 using Finance.Application.Features.Transactions;
 using Finance.Contracts;
 using Finance.Infrastructure;
-using Finance.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using Notifications.Contracts.Kinds;
 using Notifications.Contracts.Waiting;
@@ -14,9 +13,10 @@ internal sealed class AutomaticEntryWaiting(FinanceDbContext db) : IWaitingSourc
 {
     public IReadOnlyList<int> Kinds => [FinanceKinds.AutomaticEntry];
 
+#pragma warning disable AMS0002 // nobody is asking: each record is told only to who reaches its fund (WaitingRecord.FundId)
     public async Task<IReadOnlyList<WaitingRecord>> GetAsync(CancellationToken ct = default)
     {
-        var documents = await db.FinancialTransactions.AsNoTracking().ApplyFundScope(EveryFund.Instance)
+        var documents = await db.FinancialTransactions.AsNoTracking()
             .Where(t => t.IsSystemGenerated).Where(TransactionWaiting.NeedsAction)
             .Select(t => new { t.Id, t.Number, t.FundId }).ToListAsync(ct);
         return
@@ -24,4 +24,5 @@ internal sealed class AutomaticEntryWaiting(FinanceDbContext db) : IWaitingSourc
             .. documents.Select(t => new WaitingRecord(FinanceKinds.AutomaticEntry, t.Id, t.Number, [FinancePermissions.Transactions.Submit]) { FundId = t.FundId }),
         ];
     }
+#pragma warning restore AMS0002
 }

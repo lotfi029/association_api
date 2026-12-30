@@ -3,7 +3,6 @@ using Finance.Contracts;
 using Finance.Domain.Contacts;
 using Finance.Domain.Enums;
 using Finance.Infrastructure;
-using Finance.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using Notifications.Contracts.Kinds;
 using Notifications.Contracts.Waiting;
@@ -20,15 +19,16 @@ internal sealed class BorrowerFollowUpWaiting(FinanceDbContext db, TimeProvider 
 
     public bool IsMorning => true;
 
+#pragma warning disable AMS0002 // nobody is asking: each record is told only to who reaches its fund (WaitingRecord.FundId)
     public async Task<IReadOnlyList<WaitingRecord>> GetAsync(CancellationToken ct = default)
     {
         DateOnly today = OrganizationCalendar.Today(timeProvider);
-        IQueryable<ContactLog> contacts = db.ContactLog.AsNoTracking().ApplyFundScope(db, EveryFund.Instance);
+        IQueryable<ContactLog> contacts = db.ContactLog.AsNoTracking();
         var due = await contacts
             .Where(c => c.FollowUpOn != null && c.FollowUpOn <= today
                 && !contacts.Any(later => later.LoanId == c.LoanId && later.ContactedAtUtc > c.ContactedAtUtc))
             .Join(
-                db.Loans.ApplyFundScope(EveryFund.Instance)
+                db.Loans
                     .Where(l => l.Status != LoanStatus.Paid && l.Status != LoanStatus.WrittenOff && l.Status != LoanStatus.Cancelled),
                 c => c.LoanId, l => l.Id, (c, l) => new { c.ContactedBy, c.FollowUpOn, l.Id, l.BorrowerId, l.FundId })
             .Join(db.Borrowers, x => x.BorrowerId, b => b.Id, (x, b) => new { x.ContactedBy, x.FollowUpOn, x.Id, x.FundId, b.FullName })
@@ -42,4 +42,5 @@ internal sealed class BorrowerFollowUpWaiting(FinanceDbContext db, TimeProvider 
             }),
         ];
     }
+#pragma warning restore AMS0002
 }

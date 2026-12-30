@@ -3,7 +3,6 @@ using Finance.Contracts;
 using Finance.Domain.Enums;
 using Finance.Domain.Loans;
 using Finance.Infrastructure;
-using Finance.Infrastructure.Access;
 using Microsoft.EntityFrameworkCore;
 using Notifications.Contracts.Days;
 using Notifications.Contracts.Kinds;
@@ -19,14 +18,15 @@ internal sealed class InstallmentWaiting(FinanceDbContext db, INotificationDays 
 
     public bool IsMorning => true;
 
+#pragma warning disable AMS0002 // nobody is asking: each record is told only to who reaches its fund (WaitingRecord.FundId)
     public async Task<IReadOnlyList<WaitingRecord>> GetAsync(CancellationToken ct = default)
     {
         (DateOnly today, int grace) = await LoanReadModel.ClockAsync(db, timeProvider, ct);
         int soonDays = await notificationDays.GetAsync(FinanceKinds.Installment, ct);
-        var loans = await db.Loans.AsNoTracking().ApplyFundScope(EveryFund.Instance).Where(l => l.Status == LoanStatus.Active)
+        var loans = await db.Loans.AsNoTracking().Where(l => l.Status == LoanStatus.Active)
             .Join(db.Borrowers, l => l.BorrowerId, b => b.Id, (l, b) => new { Loan = l, b.FullName })
             .ToListAsync(ct);
-        var installments = (await db.LoanInstallments.AsNoTracking().ApplyFundScope(db, EveryFund.Instance)
+        var installments = (await db.LoanInstallments.AsNoTracking()
                 .Where(i => db.Loans.Any(l => l.Id == i.LoanId && l.Status == LoanStatus.Active))
                 .Select(i => new { i.Id, i.LoanId, i.SeqNo, i.DueDate, i.Amount, i.PaidAmount })
                 .ToListAsync(ct))
@@ -49,4 +49,5 @@ internal sealed class InstallmentWaiting(FinanceDbContext db, INotificationDays 
                },
         ];
     }
+#pragma warning restore AMS0002
 }

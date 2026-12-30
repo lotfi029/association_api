@@ -209,7 +209,7 @@ internal sealed class GetFinanceDashboardHandler(FinanceDbContext db, IFundConte
 
         // An account holds every fund's money, so only a caller with all the funds checks it (CreateReconciliationHandler).
         IReadOnlyList<AccountNotChecked> notChecked = fundContext.HasAllFunds
-            ? await AccountChecks.NotCheckedAsync(db, fundContext, today, await AccountChecks.DaysAsync(db, ct), ct)
+            ? await AccountChecks.NotCheckedAsync(db, db.FinancialAccounts.ApplyFundScope(fundContext), today, await AccountChecks.DaysAsync(db, ct), ct)
             : [];
 
         IQueryable<FinancialTransaction> docs = db.FinancialTransactions.AsNoTracking().ApplyFundScope(fundContext);

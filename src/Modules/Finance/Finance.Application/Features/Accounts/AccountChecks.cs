@@ -1,8 +1,6 @@
-using Finance.Contracts;
 using Finance.Domain.Accounts;
 using Finance.Domain.Settings;
 using Finance.Infrastructure;
-using Finance.Infrastructure.Access;
 using Finance.Infrastructure.Settings;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,10 +17,11 @@ internal static class AccountChecks
         FinanceSettingsReader.GetIntAsync(db, FinanceSettingKeys.AccountsCheckAfterDays, 30, ct);
 
     /// <summary>The active accounts last checked more than <paramref name="days"/> ago; one never checked counts from its opening day.</summary>
+    /// <param name="ofCaller">The accounts to look at: those in the funds of whoever asks.</param>
     public static async Task<IReadOnlyList<AccountNotChecked>> NotCheckedAsync(
-        FinanceDbContext db, IFundContext fundContext, DateOnly today, int days, CancellationToken ct)
+        FinanceDbContext db, IQueryable<FinancialAccount> ofCaller, DateOnly today, int days, CancellationToken ct)
     {
-        List<FinancialAccount> accounts = await db.FinancialAccounts.AsNoTracking().ApplyFundScope(fundContext)
+        List<FinancialAccount> accounts = await ofCaller.AsNoTracking()
             .Where(a => a.IsActive).OrderBy(a => a.Type).ThenBy(a => a.Number).ToListAsync(ct);
         // FRD-A3: the one «last reconciled» rule, shared with the accounts list and window.
         Dictionary<Guid, DateOnly> reconciled = await AccountFigures.LastReconciledAsync(db, [.. accounts.Select(a => a.Id)], ct);

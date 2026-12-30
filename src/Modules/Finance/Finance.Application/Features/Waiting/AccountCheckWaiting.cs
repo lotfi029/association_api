@@ -2,7 +2,6 @@ using BuildingBlocks;
 using Finance.Application.Features.Accounts;
 using Finance.Contracts;
 using Finance.Infrastructure;
-using Finance.Infrastructure.Access;
 using Notifications.Contracts.Kinds;
 using Notifications.Contracts.Waiting;
 
@@ -16,16 +15,18 @@ internal sealed class AccountCheckWaiting(FinanceDbContext db, TimeProvider time
 
     public bool IsMorning => true;
 
+#pragma warning disable AMS0002 // nobody is asking: an account is told only to who reaches every fund (WaitingRecord.AllFunds)
     public async Task<IReadOnlyList<WaitingRecord>> GetAsync(CancellationToken ct = default)
     {
         int days = await AccountChecks.DaysAsync(db, ct);
         return
         [
-            .. (await AccountChecks.NotCheckedAsync(db, EveryFund.Instance, OrganizationCalendar.Today(timeProvider), days, ct))
+            .. (await AccountChecks.NotCheckedAsync(db, db.FinancialAccounts, OrganizationCalendar.Today(timeProvider), days, ct))
                 .Select(a => new WaitingRecord(FinanceKinds.AccountNotChecked, a.Account.Id, a.Account.NameAr, [FinancePermissions.Reconciliation.Prepare], Days: days)
                 {
                     AllFunds = true,
                 }),
         ];
     }
+#pragma warning restore AMS0002
 }
