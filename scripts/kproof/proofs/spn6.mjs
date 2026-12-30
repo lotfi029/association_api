@@ -6,9 +6,10 @@
 //   3  date guards: close / end assignment / end need before today → 400 Spn.DateInPast
 //   4  reassign: an assignment that already ran is split - the old one ends yesterday, a new one starts today
 //   5  medical need: without Members.Health the statement and the order line say «احتياج مخفي», and search skips its title
+//   6  a payment reversed in Finance: the sponsors list, one sponsor, the facets and the dashboard all say late again
 import { pathToFileURL } from 'node:url';
 import { adminToken, api, eq, fail, familyBody, familyHead, log, ok, sql1, suite, userToken, waitFor } from './lib.mjs';
-import { expectError } from './finlib.mjs';
+import { assertBalanced, createAccount, expectError, financeFixture, FUND, reverse, submit } from './finlib.mjs';
 import { newUser } from './rvlib.mjs';
 import { secondApprover } from './spn1.mjs';
 
@@ -133,6 +134,46 @@ export default async function spn6(f) {
     const search = async (token) => (await api('GET', `/api/spn/needs?search=${encodeURIComponent('سر طبي ' + tag)}`, token));
     ok((await search(admin)).some((x) => x.id === med), 'Health finds it by title');
     ok(!(await search(nh)).some((x) => x.id === med), 'without Health the title is not matched');
+  });
+
+  await s.proof('6', 'a payment reversed in Finance is not counted: the sponsors list agrees with the dashboard', async () => {
+    const fm = (await financeFixture(f)).tokens.financemanager;
+    const box = await createAccount(fm, { nameAr: `KPROOF-SP6 خزينة ${tag}`, fundId: FUND.general() });
+    const payer = await sponsor('معكوس');
+    const p = await direct(payer, 'معكوسة');
+    const once = await need(`KPROOF مرة واحدة ${tag}`, { kind: 'OneTime', durationTypeId: null });
+    await api('POST', `/api/spn/sponsorships/${p.id}/assignments`, admin, { needId: once, memberId: null, fromDate: start }, [201]);
+    const pay = async (amount) => {
+      const id = (await api('POST', `/api/spn/sponsorships/${p.id}/payments`, admin,
+        { memberId: p.memberId, amount, paidOn: today, reference: 'KPROOF', notes: null }, [201])).id;
+      await api('POST', `/api/spn/payments/${id}/confirm`, admin, { accountId: box }, [204]);
+      return id;
+    };
+    // Every read of the same money, each as "late amount, is late, advance, last payment".
+    const check = async (late, advance, last, label) => {
+      const search = encodeURIComponent(`معكوس ${tag}`);
+      const [row, ...more] = await api('GET', `/api/spn/sponsors?search=${search}`, admin);
+      eq(`${row?.id} ${more.length}`, `${payer} 0`, `${label}: the list has the sponsor alone`);
+      const one = await api('GET', `/api/spn/sponsors/${payer}`, admin);
+      const want = `${late} ${late > 0} ${advance} ${last}`;
+      for (const [r, where] of [[row, 'the list'], [one, 'one sponsor']]) {
+        eq(`${r.lateEarlierMonths} ${r.isLate} ${r.advance} ${r.lastPaymentDate}`, want, `${label}: ${where}`);
+      }
+      const { facets } = await api('GET', `/api/spn/sponsors/facets?search=${search}`, admin);
+      eq(`${facets.money.late} ${facets.money.advance}`, `${Number(late > 0)} ${Number(advance > 0)}`, `${label}: the facets`);
+      const board = (await api('GET', '/api/spn/dashboard', admin)).rows.find((r) => r.sponsorshipId === p.id) ?? fail('not on the dashboard');
+      eq(`${board.late} ${board.collected}`, `${late} ${100 - late + advance}`, `${label}: the dashboard`);
+    };
+
+    await check(100, 0, null, 'nothing paid');
+    const mistake = await pay(100);
+    await check(0, 0, today, 'paid');
+    const doc = sql1(`select "Id" from fin."FinancialTransactions" where "SourceSponsorshipDocumentId" = '${mistake}'`) || fail('no document');
+    await submit(fm, await reverse(fm, doc));
+    await check(100, 0, null, 'reversed');
+    await pay(130);
+    await check(0, 30, today, 'paid again: only the new payment counts');
+    assertBalanced('spn6 6');
   });
 
   return s.results;
