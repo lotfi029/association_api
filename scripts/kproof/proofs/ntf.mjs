@@ -180,7 +180,10 @@ export default async function ntf(f) {
     const done = await row();
     eq(`${done.remaining}/${done.total} ${done.isUnread} | ${done.lineAr}`, `0/5 false | ${rice.nameAr}، ${items[3].nameAr} +3`, 'nothing waits, and it is not unread');
     eq((await api('GET', `${LIST}/${done.id}`, reader.token)).records.length, 0, 'no record remains');
-    eq((await api('GET', `${LIST}/unread-count`, reader.token)).unread, 0, 'nor in the number');
+    // The order was the reader's own, so they are told that it was received (kind 16, association_docs#297): that is the one unread.
+    const unread = (await list(reader.token)).items.filter((n) => n.isUnread);
+    eq(unread.map((n) => n.kind).join(), '16', 'the finished one is not unread; the receipt of their own order is');
+    eq((await api('GET', `${LIST}/unread-count`, reader.token)).unread, unread.length, 'and the number says the same');
 
     await f.familyIssue(f.ids.beneficiary, [[rice.id, 50]]);
     await waitFor(async () => !(await row()).isDone, 'low again', 30000);
