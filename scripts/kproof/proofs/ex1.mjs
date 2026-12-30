@@ -24,6 +24,9 @@ const OUT = '/tmp/kproof-ex';
 export const pdfForm = (s) => s.normalize('NFKC').replace(/ل([اأإآ])/g, '$1ل');
 /** Whitespace moves at a Latin/Arabic boundary in pdftotext's output: words are compared without it. */
 export const compact = (s) => s.replace(/\s+/g, '');
+/** The section titles («3. …») that end a page, so what they name is on the next one: the line before the footer of each page. */
+const lonelyTitles = (file) => pdfText(file, ['-layout']).split('\f').map((page) => page.split('\n').map((l) => l.trim()).filter(Boolean))
+  .map((lines) => lines[lines.findLastIndex((l) => /EXP-\d{4}-\d{6}/.test(l)) - 1] ?? '').filter((l) => /^(\d\s*\.|\.\s*\d)\s*\p{L}/u.test(l));
 export const pdfText = (file, args = []) => execFileSync('pdftotext', [...args, file, '-'], { encoding: 'utf8' }).normalize('NFKC').replace(/[‎‏‪-‮⁦-⁩]/g, '');
 
 export async function download(token, path) {
@@ -72,7 +75,8 @@ export default async function ex1(f) {
     const want = [fam.nameAr, ...people.map((p) => p.fullNameAr), 'رواد للأعمال الخيرية', 'ملف المستفيد', fam.familyNumber, research.researcherName, 'صافي الدخل', 'نصيب الفرد'];
     const missing = want.filter((w) => !compact(text).includes(compact(pdfForm(w))));
     eq(missing.join(' | '), '', 'Arabic words present');
-    ok(text.includes(people.find((p) => p.isHead).nationalId), 'head national id');
+    eq(people.map((p) => p.nationalId).filter((id) => id && !text.includes(id)).join(','), '', 'every national id on one line');
+    eq(lonelyTitles(file).join(' | '), '', 'no section title alone at the end of a page');
     ok(text.includes('3,000') && text.includes('3,500') && text.includes('-500') && text.includes('-100'), 'money 3,000 / 3,500 / -500 / -100');
     const ned = needs.map((n) => n.number).filter((n) => !text.includes(n));
     eq(ned.join(','), '', 'every NED_ (admin has Health)');

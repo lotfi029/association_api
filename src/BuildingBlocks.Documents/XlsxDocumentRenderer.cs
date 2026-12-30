@@ -11,14 +11,15 @@ namespace BuildingBlocks.Documents;
 /// and the table rows - the rows of the report's own CSV (<see cref="CsvTable"/>).</summary>
 public sealed record XlsxReport(string Title, IReadOnlyList<(string Key, string Value)> Meta, IReadOnlyList<IReadOnlyList<string>> Rows);
 
-/// <summary>EXP-1 design B («ورقة العمل المنظمة»): one right-to-left sheet, no grid lines. Rows 1-2 are a navy band (LH) - the
-/// organisation's Arabic name on the right half and its English name on the left, then the ministry and registration line
-/// in both languages; a thin teal / gold stripe; the report title in teal; then the information
-/// rows (label grey, value navy bold), a blank row and the table: header in teal bold over a medium teal rule, data rows
-/// over a thin rule (numbers are real numbers), a total row in navy bold. A CSV with several parts (separated by an empty
+/// <summary>EXP-C (theme «الإطار», owner pick 2026-12-30): one right-to-left sheet, no grid lines and no filled cell, so the
+/// watermark shows through all of it. Rows 1-2 are the letterhead (LH) - the organisation's Arabic name on the right half and
+/// its English name on the left, then the ministry and registration line in both languages; a double teal line; the report
+/// title in navy; then the information rows (label grey, value navy bold), a blank row and the table: ruled, its header in navy
+/// bold over a double navy line (numbers are real numbers), a total row in navy bold under one. A CSV with several parts (separated by an empty
 /// line) gives several tables, each with its own header; a part whose first row is a single cell gets it as its title.
-/// The watermark is the organisation's own logo, faded (<see cref="LogoWatermark.SheetPng"/>), as the sheet background - on screen only, Excel never prints a background - and the printed page
-/// header is the letterhead: English lines left, the logo centre, Arabic lines right. The first table's header row is frozen, filtered and repeated on every printed page; the
+/// The watermark is the «رواد» lettering, faded (<see cref="LogoWatermark"/>): the sheet background on screen, and - Excel never
+/// prints a background - a picture in the printed page's header, which Excel draws behind the cells of every page. The rest of
+/// the printed header is the letterhead: English lines left, Arabic lines right. The first table's header row is frozen, filtered and repeated on every printed page; the
 /// footer prints «سري — للاستخدام الداخلي» and «X / Y» (two sections: Arabic text and page numbers in one section mix their order). Text is never a formula: every text cell is an inline string, and
 /// the CSV formula guard's leading apostrophe is dropped.</summary>
 public static partial class XlsxDocumentRenderer
@@ -27,7 +28,7 @@ public static partial class XlsxDocumentRenderer
     private const string ConfidentialLine = "سري — للاستخدام الداخلي";
 
     // cellXfs indexes - the order of Styles() below.
-    private const uint SBandName = 1, SStripeTeal = 3, SStripeGold = 4, SMetaKey = 5, SMetaValue = 6,
+    private const uint SBandName = 1, SLine = 3, SMetaKey = 5, SMetaValue = 6,
         SHeader = 7, SText = 8, SNumber = 9, STotalText = 10, STotalNumber = 11, SSection = 12,
         SBandLatin = 13, SBandSubAr = 14, SBandSubLatin = 15, STitle = 16;
 
@@ -55,7 +56,7 @@ public static partial class XlsxDocumentRenderer
             double[] widths = new double[columns];
             uint r = 0;
 
-            // Rows 1-2: the navy band (LH) - the Arabic name on the right half, the English name on the left half; under it
+            // Rows 1-2: the letterhead (LH) - the Arabic name on the right half, the English name on the left half; under it
             // the ministry and the registration line in the same two languages.
             int split = columns >= 4 ? columns / 2 : 1;
             void BandRow(double height, string right, string left, uint rightStyle, uint leftStyle)
@@ -115,17 +116,16 @@ public static partial class XlsxDocumentRenderer
             double Need(string name, string[] lines) =>
                 Math.Max(name.Length * 1.35, lines.Length == 0 ? 0 : lines.Max(l => l.Length) * 1.0) + 2;
 
-            // Row 2: the teal / gold stripe.
-            Row stripe = NewRow(++r, 4);
-            int gold = Math.Max(1, columns / 4);
+            // The double teal line under the letterhead.
+            Row stripe = NewRow(++r, 6);
             for (int c = 1; c <= columns; c++)
             {
-                stripe.Append(StyleCell(c, r, c > columns - gold ? SStripeGold : SStripeTeal));
+                stripe.Append(StyleCell(c, r, SLine));
             }
 
             data.Append(stripe);
 
-            // The report title, in teal under the band.
+            // The report title.
             Row titleRow = NewRow(++r, 24);
             titleRow.Append(TextCell(1, r, report.Title, STitle));
             data.Append(titleRow);
@@ -237,48 +237,47 @@ public static partial class XlsxDocumentRenderer
                 worksheet.Append(new MergeCells(merges.Select(m => new MergeCell { Reference = m })) { Count = (uint)merges.Count });
             }
 
+            bool landscape = columns > 6;
             worksheet.Append(new PageMargins { Left = 0.4, Right = 0.4, Top = 0.8, Bottom = 0.6, Header = 0.3, Footer = 0.3 });
             worksheet.Append(new PageSetup
             {
                 PaperSize = 9,
-                Orientation = columns > 6 ? OrientationValues.Landscape : OrientationValues.Portrait,
+                Orientation = landscape ? OrientationValues.Landscape : OrientationValues.Portrait,
                 FitToWidth = 1,
                 FitToHeight = 0,
             });
             worksheet.Append(new HeaderFooter
             {
                 OddHeader = new OddHeader(
-                    $"&L&\"Arial,Regular\"&8{Escape(string.Join("\n", branding.LatinLines))}&C&G&R&\"Arial,Bold\"&8{Escape(string.Join("\n", branding.ArabicLines))}"),
+                    $"&L&\"Arial,Regular\"&8{Escape(string.Join("\n", branding.LatinLines))}&C\n\n\n\n\n&G&R&\"Arial,Bold\"&8{Escape(string.Join("\n", branding.ArabicLines))}"),
                 OddFooter = new OddFooter($"&L&\"Arial,Regular\"&8&P / &N&R&\"Arial,Regular\"&8{Escape(ConfidentialLine)}"),
             });
 
-            // The printed header's logo (VML) and the on-screen watermark (sheet background).
+            // The watermark on paper: the header's picture (VML). It is as tall as the page allows, and Excel lets it run down
+            // behind the cells; the header's empty lines lower it.
             VmlDrawingPart vml = sheetPart.AddNewPart<VmlDrawingPart>();
-            ImagePart headerLogo = vml.AddImagePart(ImagePartType.Png);
-            using (var logo = new MemoryStream(DocumentAssets.RowadLetterhead))
+            ImagePart printed = vml.AddImagePart(ImagePartType.Png);
+            using (var mark = new MemoryStream(LogoWatermark.Png()))
             {
-                headerLogo.FeedData(logo);
+                printed.FeedData(mark);
             }
 
             using (Stream vmlStream = vml.GetStream(FileMode.Create))
             {
-                byte[] bytes = Encoding.UTF8.GetBytes(HeaderVml(vml.GetIdOfPart(headerLogo), ImageInfo.Fit(DocumentAssets.RowadLetterhead, 40, 40)));
+                byte[] bytes = Encoding.UTF8.GetBytes(HeaderVml(vml.GetIdOfPart(printed), ImageInfo.Fit(LogoWatermark.Png(), 340, landscape ? 380 : 505)));
                 vmlStream.Write(bytes);
             }
 
             worksheet.Append(new LegacyDrawingHeaderFooter { Id = sheetPart.GetIdOfPart(vml) });
-            // WM: the watermark is the organisation's own logo, faded. A sheet background shows on screen only - Excel
-            // never prints it; the printed page carries the logo in the header.
-            if (LogoWatermark.SheetPng(DocumentAssets.RowadLetterhead) is { } faded)
-            {
-                ImagePart background = sheetPart.AddImagePart(ImagePartType.Png);
-                using (var fadedStream = new MemoryStream(faded))
-                {
-                    background.FeedData(fadedStream);
-                }
 
-                worksheet.Append(new Picture { Id = sheetPart.GetIdOfPart(background) });
+            // The watermark on screen: the sheet's background, which Excel never prints.
+            ImagePart background = sheetPart.AddImagePart(ImagePartType.Png);
+            using (var faded = new MemoryStream(LogoWatermark.SheetPng()))
+            {
+                background.FeedData(faded);
             }
+
+            worksheet.Append(new Picture { Id = sheetPart.GetIdOfPart(background) });
             sheetPart.Worksheet = worksheet;
 
             var sheets = new Sheets(new Sheet { Name = SheetName, SheetId = 1, Id = workbookPart.GetIdOfPart(sheetPart) });
@@ -417,11 +416,12 @@ public static partial class XlsxDocumentRenderer
             return font;
         }
 
-        Fill Solid(string hex) => new(new PatternFill(new ForegroundColor { Rgb = Argb(hex) }, new BackgroundColor { Indexed = 64 }) { PatternType = PatternValues.Solid });
-
-        Border B(BorderStyleValues? top, string? topHex, BorderStyleValues? bottom, string? bottomHex)
+        Border B(
+            BorderStyleValues? top = null, string? topHex = null, BorderStyleValues? bottom = null, string? bottomHex = null, string? sideHex = null)
         {
-            var border = new Border(new LeftBorder(), new RightBorder());
+            var border = new Border();
+            border.Append(sideHex is null ? new LeftBorder() : new LeftBorder(new Color { Rgb = Argb(sideHex) }) { Style = BorderStyleValues.Thin });
+            border.Append(sideHex is null ? new RightBorder() : new RightBorder(new Color { Rgb = Argb(sideHex) }) { Style = BorderStyleValues.Thin });
             border.Append(top is { } t ? new TopBorder(new Color { Rgb = Argb(topHex!) }) { Style = t } : new TopBorder());
             border.Append(bottom is { } b ? new BottomBorder(new Color { Rgb = Argb(bottomHex!) }) { Style = b } : new BottomBorder());
             border.Append(new DiagonalBorder());
@@ -447,30 +447,31 @@ public static partial class XlsxDocumentRenderer
             return format;
         }
 
-        const string lightTeal = "#7FD3D9";
+        BorderStyleValues thin = BorderStyleValues.Thin;
+        BorderStyleValues twice = BorderStyleValues.Double;
         return new Stylesheet(
             new NumberingFormats(new NumberingFormat { NumberFormatId = 164, FormatCode = "#,##0.###;-#,##0.###;0" }) { Count = 1 },
             new Fonts(
-                F(10, PdfTheme.Ink), F(14, PdfTheme.Paper, bold: true), F(12, lightTeal, bold: true), F(10, PdfTheme.Muted),
-                F(10, PdfTheme.Navy, bold: true), F(10, PdfTheme.Teal, bold: true), F(11, PdfTheme.Teal, bold: true),
-                F(9, "#D6E6EB"), F(13, PdfTheme.Teal, bold: true))
+                F(10, PdfTheme.Ink), F(14, PdfTheme.Navy, bold: true), F(12, PdfTheme.Navy, bold: true), F(10, PdfTheme.Muted),
+                F(10, PdfTheme.Navy, bold: true), F(10, PdfTheme.Navy, bold: true), F(11, PdfTheme.Navy, bold: true),
+                F(9, PdfTheme.Muted), F(15, PdfTheme.Navy, bold: true))
             { Count = 9 },
             new Fills(
                 new Fill(new PatternFill { PatternType = PatternValues.None }),
-                new Fill(new PatternFill { PatternType = PatternValues.Gray125 }),
-                Solid(PdfTheme.Navy), Solid(PdfTheme.Teal), Solid(PdfTheme.Gold))
-            { Count = 5 },
+                new Fill(new PatternFill { PatternType = PatternValues.Gray125 }))
+            { Count = 2 },
             new Borders(
-                B(null, null, null, null), B(null, null, BorderStyleValues.Medium, PdfTheme.Teal),
-                B(null, null, BorderStyleValues.Thin, PdfTheme.Line), B(BorderStyleValues.Thin, PdfTheme.Navy, null, null))
-            { Count = 4 },
+                B(), B(thin, PdfTheme.Navy, twice, PdfTheme.Navy, PdfTheme.Rule),
+                B(thin, PdfTheme.Rule, thin, PdfTheme.Rule, PdfTheme.Rule), B(twice, PdfTheme.Navy, thin, PdfTheme.Navy, PdfTheme.Rule),
+                B(bottom: twice, bottomHex: PdfTheme.Teal))
+            { Count = 5 },
             new CellStyleFormats(new CellFormat { FontId = 0, FillId = 0, BorderId = 0, NumberFormatId = 0 }) { Count = 1 },
             new CellFormats(
                 X(0, 0, 0),
-                X(1, 2, 0, h: HorizontalAlignmentValues.Right),
-                X(2, 2, 0, h: HorizontalAlignmentValues.Left),
-                X(0, 3, 0),
-                X(0, 4, 0),
+                X(1, 0, 0, h: HorizontalAlignmentValues.Right),
+                X(2, 0, 0, h: HorizontalAlignmentValues.Left),
+                X(0, 0, 4),
+                X(0, 0, 0),
                 X(3, 0, 0, h: HorizontalAlignmentValues.Right),
                 X(4, 0, 0, h: HorizontalAlignmentValues.Right),
                 X(5, 0, 1, h: HorizontalAlignmentValues.Right, wrap: true),
@@ -479,9 +480,9 @@ public static partial class XlsxDocumentRenderer
                 X(4, 0, 3, h: HorizontalAlignmentValues.Right),
                 X(4, 0, 3, 164),
                 X(6, 0, 0, h: HorizontalAlignmentValues.Right),
-                X(1, 2, 0, h: HorizontalAlignmentValues.Left, order: 1),
-                X(7, 2, 0, h: HorizontalAlignmentValues.Right, wrap: true),
-                X(7, 2, 0, h: HorizontalAlignmentValues.Left, wrap: true, order: 1),
+                X(1, 0, 0, h: HorizontalAlignmentValues.Left, order: 1),
+                X(7, 0, 0, h: HorizontalAlignmentValues.Right, wrap: true),
+                X(7, 0, 0, h: HorizontalAlignmentValues.Left, wrap: true, order: 1),
                 X(8, 0, 0, h: HorizontalAlignmentValues.Right))
             { Count = 17 },
             new CellStyles(new CellStyle { Name = "Normal", FormatId = 0, BuiltinId = 0 }) { Count = 1 });
