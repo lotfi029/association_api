@@ -81,12 +81,12 @@ export default async function ntfrcv(f) {
 
   await s.proof(3, 'A draft, a cancelled receipt, an order closed short and an order that nobody made say nothing', async () => {
     const maker = await newUser(admin, 'ntfmaker', ['Storekeeper']);
-    const made = await order(maker);
-    await receive(made, 3, { confirm: false });
+    await receive(await order(maker), 3, { confirm: false });
     await check();
     await check();
     eq((await mine(maker.token, RECEIVED)).length, 0, 'a draft');
 
+    const made = await order(maker);
     const part = await receive(made, 4);
     await told(maker, 1);
     const [row] = await mine(maker.token, RECEIVED);
