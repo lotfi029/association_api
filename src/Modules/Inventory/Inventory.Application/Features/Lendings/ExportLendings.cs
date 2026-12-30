@@ -1,10 +1,12 @@
 using BuildingBlocks;
 using BuildingBlocks.Documents;
+using BuildingBlocks.Exports;
 using BuildingBlocks.Messaging;
 using FluentValidation;
-using Inventory.Application.Features.Exports;
+using Inventory.Contracts;
 using Inventory.Contracts.Exports;
 using Inventory.Contracts.Lending;
+using Inventory.Domain.Errors;
 using Inventory.Domain.Lending;
 using Inventory.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -30,7 +32,7 @@ internal sealed class ExportLendingsHandler(
 
     public async Task<Result<ExportFile>> HandleAsync(ExportLendingsQuery query, CancellationToken ct = default)
     {
-        var export = new SelectedExport(branding, time, user);
+        var export = new SelectedExport(branding, time, user, InventoryPermissions.Reports.Export, ReportErrors.ExportNotPermitted);
         Result<IReadOnlyList<LendingDetail>> read = await export.ReadAsync(query, one, id => new GetLendingQuery(id), ct);
         if (read.IsFailure)
         {

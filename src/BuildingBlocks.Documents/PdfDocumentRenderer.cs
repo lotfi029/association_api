@@ -113,7 +113,8 @@ public static class PdfDocumentRenderer
                 });
                 break;
             case DocColumns cols:
-                c.PaddingTop(5).Row(row =>
+                // Who signs stays with where they sign: the columns go to the next page together.
+                c.PreventPageBreak().PaddingTop(5).Row(row =>
                 {
                     for (int i = 0; i < cols.Columns.Count; i++)
                     {

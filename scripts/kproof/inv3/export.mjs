@@ -1,13 +1,8 @@
 // EXP-C: the documents chosen in a list, in one file: POST /api/inventory/{documents,purchase-orders,lendings}/export { ids, format }.
 //   node scripts/kproof/inv3/run.mjs export      (reads the files with pdftotext: poppler-utils)
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { API_URL } from '../../lib/ams-client.mjs';
-import { api, dayOffset, eq, freshNationalId, ok, sleep, suite, today, userToken } from '../proofs/lib.mjs';
-import { compact, pdfForm, pdfText } from '../proofs/ex1.mjs';
-import { zipParts } from '../proofs/ziplib.mjs';
+import { api, dayOffset, eq, freshNationalId, ok, suite, today, userToken } from '../proofs/lib.mjs';
+import { exportReader } from '../proofs/exportlib.mjs';
 import { conversion, families, group, plainItem, roleOnlyUser, tag, unit } from './inv3lib.mjs';
 
 const R = { pr: 'purchase-receipts', si: 'stock-issues', st: 'stock-transfers', sa: 'stock-adjustments' };
@@ -24,7 +19,6 @@ const NOWHERE = '0193a000-0000-7000-8000-0000000fffff';
 export default async function exported(admin) {
   const s = suite('inv3-export');
   const t = tag();
-  const out = mkdtempSync(join(tmpdir(), 'kproof-exp-'));
   const piece = await unit(admin, 'قطعة', 'pc', false);
   const carton = await unit(admin, 'كرتونة', 'ctn', false);
   await conversion(admin, carton, piece, 12);
@@ -53,46 +47,7 @@ export default async function exported(admin) {
     return d;
   };
 
-  const ask = async (list, ids, format, token = manager) => {
-    const send = () => fetch(`${API_URL}/api/inventory/${list}/export`, {
-      method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ ids, format }),
-    });
-    let res = await send();
-    if (res.status === 429) { // the exports are limited per minute, and other runners export too
-      await sleep(61_000);
-      res = await send();
-    }
-    return { status: res.status, headers: res.headers, body: Buffer.from(await res.arrayBuffer()) };
-  };
-  const refused = async (what, status, code, ...args) => {
-    const r = await ask(...args);
-    eq(r.status, status, what);
-    if (code) eq(JSON.parse(r.body.toString('utf8')).title, code, `${what}: the code`);
-  };
-  /** The pages of a PDF, as compact words. */
-  const pages = async (list, ids, token = manager) => {
-    const r = await ask(list, ids, 'pdf', token);
-    eq(r.status, 200, 'pdf');
-    eq(r.headers.get('content-type'), 'application/pdf', 'content type');
-    const file = join(out, `${Math.random().toString(36).slice(2)}.pdf`);
-    writeFileSync(file, r.body);
-    return pdfText(file).split('\f').slice(0, -1).map(compact);
-  };
-  // A name with this run's tag is looked for by its words: pdftotext reads two near cells as one line, and mixes them.
-  const has = (page, ...texts) => texts.forEach((text) => {
-    const parts = text.endsWith(` ${t}`) ? [text.slice(0, -t.length - 1), t] : [text];
-    ok(parts.every((part) => page.includes(compact(pdfForm(part)))), `«${text}» is not on the page`);
-  });
-  const hasNot = (page, ...words) => words.forEach((w) => ok(!page.includes(compact(pdfForm(w))), `«${w}» is on the page`));
-  /** The cells of the sheet, row by row. */
-  const sheet = async (list, ids) => {
-    const r = await ask(list, ids, 'xlsx');
-    eq(r.status, 200, 'xlsx');
-    const xml = zipParts(r.body).get('xl/worksheets/sheet1.xml') ?? [...zipParts(r.body)].find(([n]) => /^xl\/worksheets\/[^/]+\.xml$/.test(n))[1];
-    return [...xml.toString('utf8').matchAll(/<(?:x:)?row\b[^>]*>(.*?)<\/(?:x:)?row>/gs)]
-      .map(([, row]) => [...row.matchAll(/<(?:x:)?c\b[^>]*?(?:\/>|>(.*?)<\/(?:x:)?c>)/gs)].map(([, c]) => (c ?? '').replace(/<[^>]+>/g, '').replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '')));
-  };
-  const rowOf = (rows, number) => rows.find((r) => r.includes(number)) ?? ok(false, `no row of ${number}`);
+  const { refused, pages, has, hasNot, count, sheet, rowOf } = exportReader('/api/inventory', t, manager);
 
   const receipt = await finished('pr', { targetWarehouseId: main, receiptKind: 'Purchase', supplierId: vendor, referenceNumber: `REF${t}` }, [line(rice, 5, { uomId: carton, rate: 120 })]);
   const open = await draft('si', { sourceWarehouseId: main, issueTo: 'Family', familyId: family }, [line(rice, 7)]);
@@ -109,7 +64,6 @@ export default async function exported(admin) {
 
   await s.proof('EXP.2', 'a draft says «مسودة» and a cancelled one «ملغى» across the page, a finished one neither', async () => {
     const [d, c, f] = await pages('documents', [open.id, cancelled.id, receipt.id]);
-    const count = (page, word) => page.split(compact(pdfForm(word))).length - 1;
     eq(count(d, 'مسودة'), 2, 'the draft: its status and the stamp');
     eq(count(c, 'ملغى'), 2, 'the cancelled one: its status and the stamp');
     has(c, `KPROOF إلغاء ${t}`);
@@ -145,9 +99,9 @@ export default async function exported(admin) {
   });
 
   await s.proof('EXP.6', 'a count shows the balance, what was counted and the difference; a transfer its two warehouses', async () => {
-    const count = await draft('sa', { targetWarehouseId: main, reason: 'KPROOF جرد' }, [line(rice, 0, { countedQty: 58 })]);
+    const counted = await draft('sa', { targetWarehouseId: main, reason: 'KPROOF جرد' }, [line(rice, 0, { countedQty: 58 })]);
     const move = await draft('st', { sourceWarehouseId: main, targetWarehouseId: other }, [line(rice, 4)]);
-    const [c, m] = await pages('documents', [count.id, move.id]);
+    const [c, m] = await pages('documents', [counted.id, move.id]);
     has(c, 'تسوية مخزون', 'المعدود', 'الفرق', '58 قطعة', 'KPROOF جرد');
     has(m, 'تحويل بين المخازن', `KPROOF مخزن تصدير ${t}`, `KPROOF مخزن ثان ${t}`, '4 قطعة');
   });
