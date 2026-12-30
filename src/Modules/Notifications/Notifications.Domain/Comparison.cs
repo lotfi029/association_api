@@ -14,9 +14,12 @@ internal sealed record WaitingNow(int Kind, Guid RecordId, string NameAr, IReadO
 
 /// <summary>What one source answered for its kinds. Nothing is told now for the kinds in <see cref="Quiet"/>: it is not their morning
 /// (<see cref="Morning.IsDue"/>). What is solved does not wait. The kinds in <see cref="History"/> tell of what happened and are answered for
-/// the first time: their records are kept, so that they are not news later, and nobody is told of them.</summary>
+/// the first time: their records are kept, so that they are not news later, and nobody is told of them. The kinds in
+/// <see cref="CatchUp"/> have the first morning after the center was opened for everyone: what is
+/// open is told to each person who may act and has no notification of it.</summary>
 internal sealed record Answer(
-    IReadOnlyList<int> Kinds, IReadOnlyList<WaitingNow> Records, IReadOnlyList<int>? Quiet = null, IReadOnlyList<int>? History = null);
+    IReadOnlyList<int> Kinds, IReadOnlyList<WaitingNow> Records, IReadOnlyList<int>? Quiet = null, IReadOnlyList<int>? History = null,
+    IReadOnlyList<int>? CatchUp = null);
 
 /// <summary>What a check has to write. <paramref name="Moved"/> reached a later stage, and <paramref name="Emptied"/> are the notifications
 /// of the earlier stage that hold nothing any more: they go. <paramref name="Left"/> is what the others of that stage no longer hold.
@@ -34,7 +37,7 @@ internal static class Comparison
     public static readonly TimeSpan ReopensWithin = TimeSpan.FromHours(24);
 
     /// <param name="known">What was told and still waits, and what was solved less than <see cref="ReopensWithin"/> ago.</param>
-    /// <param name="earlier">The notifications that hold what is <see cref="Moving"/>, each with all it holds.</param>
+    /// <param name="earlier">The notifications that hold what is <see cref="Moving"/> or <see cref="CatchingUp"/>, each with all it holds.</param>
     /// <param name="oneEach">The kinds whose records are never told together.</param>
     /// <param name="turnedOff">The kinds each person turned off: nothing new of one reaches them, and what they have of it stays as it is.</param>
     public static Changes Compare(
@@ -60,18 +63,19 @@ internal static class Comparison
         HashSet<int> history = [.. answers.SelectMany(a => a.History ?? [])];
         List<(Matter Matter, Stage Stage)> moved = Moving(known, answers, now);
         HashSet<Guid> movedIds = [.. moved.Select(m => m.Matter.Id)];
+        // What moved is told to everyone who may act anyway.
+        List<Matter> caughtUp = [.. CatchingUp(known, answers, now).Where(m => !movedIds.Contains(m.Id))];
+        HashSet<(Guid EmployeeId, Guid MatterId)> has = [.. earlier.SelectMany(n => n.Matters, (n, l) => (n.EmployeeId, l.MatterId))];
         // Who was told of the earlier stage is told of the later one even if they may not act now: it is there when they may again.
-        HashSet<(Guid EmployeeId, Guid MatterId)> toldEarlier =
-        [
-            .. earlier.SelectMany(n => n.Matters.Where(l => movedIds.Contains(l.MatterId)), (n, l) => (n.EmployeeId, l.MatterId)),
-        ];
+        HashSet<(Guid EmployeeId, Guid MatterId)> toldEarlier = [.. has.Where(h => movedIds.Contains(h.MatterId))];
         IEnumerable<Receiver> others = toldEarlier.Select(t => t.EmployeeId).Except(receivers.Select(r => r.EmployeeId))
             .Select(id => new Receiver(id, new HashSet<string>()));
         List<Notification> sent =
         [
-            .. from receiver in opened.Count + moved.Count == 0 ? [] : receivers.Concat(others)
+            .. from receiver in opened.Count + moved.Count + caughtUp.Count == 0 ? [] : receivers.Concat(others)
                let mayActOn = receiver.MayActOn().Compile()
                from news in opened.Where(m => !history.Contains(m.Kind)).Select(m => (Matter: m, m.Stage)).Concat(moved)
+                   .Concat(caughtUp.Where(m => !has.Contains((receiver.EmployeeId, m.Id))).Select(m => (Matter: m, m.Stage)))
                    .Where(n => turnedOff?.Contains((receiver.EmployeeId, n.Matter.Kind)) != true)
                    .Where(n => mayActOn(n.Matter) || toldEarlier.Contains((receiver.EmployeeId, n.Matter.Id)))
                    .GroupBy(n => (n.Matter.Kind, n.Stage, Alone: oneEach?.Contains(n.Matter.Kind) == true ? n.Matter.Id : (Guid?)null))
@@ -98,13 +102,23 @@ internal static class Comparison
         HashSet<int> quiet = Quiet(answers);
         return
         [
-            .. from matter in known.Where(m => m.SolvedAtUtc is null && Waits(m, waiting)).Concat(Reopened(known, waiting, now))
+            .. from matter in StillWaiting(known, waiting, now)
                where !quiet.Contains(matter.Kind)
                let stage = waiting[(matter.Kind, matter.RecordId)].Stage
                where stage > matter.Stage
                select (matter, stage),
         ];
     }
+
+    /// <summary>What waits still, or again, of the kinds that have their first morning since the center was opened for everyone.</summary>
+    public static List<Matter> CatchingUp(IReadOnlyCollection<Matter> known, IReadOnlyCollection<Answer> answers, DateTimeOffset now)
+    {
+        HashSet<int> kinds = [.. answers.SelectMany(a => a.CatchUp ?? [])];
+        return kinds.Count == 0 ? [] : [.. StillWaiting(known, Waiting(answers), now).Where(m => kinds.Contains(m.Kind))];
+    }
+
+    private static IEnumerable<Matter> StillWaiting(IReadOnlyCollection<Matter> known, Dictionary<(int, Guid), WaitingNow> waiting, DateTimeOffset now) =>
+        known.Where(m => m.SolvedAtUtc is null && Waits(m, waiting)).Concat(Reopened(known, waiting, now));
 
     /// <summary>The last matter of a record that waits again, unless its date has changed: that is always new.</summary>
     private static List<Matter> Reopened(IReadOnlyCollection<Matter> known, Dictionary<(int, Guid), WaitingNow> waiting, DateTimeOffset now)
