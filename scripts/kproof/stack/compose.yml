@@ -75,6 +75,8 @@ services:
       Notifications__CheckEverySeconds: "10"
       # The hour of the kinds that follow a date. 0: it is morning at any time a proof runs. Another hour: AMS_MORNING_HOUR=8 stack.sh up …
       Notifications__MorningHour: ${AMS_MORNING_HOUR:-0}
+      # Expired meals are recorded as waste at once, so that a proof does not wait 15 minutes for the job.
+      Kitchen__MealExpiryEverySeconds: "10"
     volumes:
       - uploads:/data/uploads
     depends_on:

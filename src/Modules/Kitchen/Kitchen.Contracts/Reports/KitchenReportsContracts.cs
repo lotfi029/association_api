@@ -77,9 +77,9 @@ public sealed record KitchenReportPurchaseOrder(
 /// <c>GET /api/kitchen/reports/meal-waste</c> for the same dates; null without Kitchen.Costing.View.</summary>
 public sealed record KitchenReportMeals(
     int Delivered, int OpenDistributions, int Wasted, int MovedToWarehouse, int OnHand, int Expiring, int ExpiredNotWrittenOff,
-    IReadOnlyList<KitchenReportBatch> Batches, decimal? WastedValue);
+    IReadOnlyList<KitchenReportBatch> Batches, decimal? WastedValue, int ExpiringHours);
 
-/// <summary>A meal batch that expires within 24 hours or has expired with servings left.</summary>
+/// <summary>A meal batch that expires within the hours of the setting or has expired with servings left.</summary>
 public sealed record KitchenReportBatch(
     Guid BatchId, string Number, string? MealNameAr, int Remaining, DateTime UseByUtc, bool Expired, Guid MealId);
 
