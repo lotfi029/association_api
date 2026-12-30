@@ -23,7 +23,7 @@ const MANAGE = 'Notifications.Settings.Manage';
 const LEND = 'Inventory.Lending.Manage';
 
 export default async function ntfset(f) {
-  const s = suite('ntfset');
+  const s = suite('ntfset', { sameDay: true });
   const { admin, hr } = f.tokens;
   let made = 0;
 

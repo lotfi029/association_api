@@ -25,7 +25,7 @@ employeeNames({
 });
 
 export default async function ntfkl(f) {
-  const s = suite('ntfkl');
+  const s = suite('ntfkl', { sameDay: true });
   const { admin } = f.tokens;
   let made = 0;
   let store;

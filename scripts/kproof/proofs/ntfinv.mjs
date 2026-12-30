@@ -45,7 +45,7 @@ async function inOneCheck(make) {
 }
 
 export default async function ntfinv(f) {
-  const s = suite('ntfinv');
+  const s = suite('ntfinv', { sameDay: true });
   const { admin } = f.tokens;
   const ctx = {};
 

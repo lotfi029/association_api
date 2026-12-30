@@ -44,7 +44,7 @@ const plusMonths = (date, months) => {
 };
 
 export default async function ntffin(f) {
-  const s = suite('ntffin');
+  const s = suite('ntffin', { sameDay: true });
   const { admin } = f.tokens;
   const { tag } = f;
   const fin = await financeFixture(f, { loans: true });

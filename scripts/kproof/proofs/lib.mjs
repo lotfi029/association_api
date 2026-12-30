@@ -167,6 +167,14 @@ export const dayOffset = (n) => {
   return day.toISOString().slice(0, 10);
 };
 
+/** The seconds left of this day in Cairo. */
+export function secondsOfToday(now = new Date()) {
+  const [h, m, sec] = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' }).format(now).split(':').map(Number);
+  return 86400 - (h * 3600 + m * 60 + sec);
+}
+/** More than the longest proof that asks for `sameDay` takes. */
+const SAME_DAY_SECONDS = 5 * 60;
+
 // ---------------- harness ----------------
 // SPN-REMOVE (2026-12-01): proofs that drove the removed Finance sponsorships / SE programs (routes, tables and
 // permissions gone with SpnRemoveOldSponsorships). Each is skipped and logged, never counted; the new engine is proved
@@ -259,7 +267,8 @@ const RETIRED_PROOFS_NWF = {
 for (const [r, m] of Object.entries(RETIRED_PROOFS_NWF)) RETIRED_PROOFS[r] = { ...RETIRED_PROOFS[r], ...m };
 
 
-export function suite(name) {
+/** `sameDay`: a proof compares days (a morning, a date from now), so none begins shortly before midnight in Cairo: it waits for the next day. */
+export function suite(name, { sameDay = false } = {}) {
   const results = [];
   return {
     name,
@@ -267,6 +276,11 @@ export function suite(name) {
     async proof(id, title, fn) {
       const retired = RETIRED_PROOFS[name]?.[String(id)];
       if (retired) { log(`RETIRED ${name} ${id} - ${title} (${retired})`); return; }
+      const left = secondsOfToday();
+      if (sameDay && left < SAME_DAY_SECONDS) {
+        log(`${name} ${id}: waits ${left} s for midnight, so that the day does not change under it`);
+        await sleep((left + 1) * 1000);
+      }
       const started = Date.now();
       try {
         await fn();

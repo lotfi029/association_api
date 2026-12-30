@@ -25,7 +25,7 @@ const list = (token, query = '') => api('GET', `${LIST}${query}`, token);
 const mine = async (token, kind = LOW_STOCK) => (await list(token)).items.filter((n) => n.kind === kind);
 
 export default async function ntf(f) {
-  const s = suite('ntf');
+  const s = suite('ntf', { sameDay: true });
   const { admin } = f.tokens;
   let made = 0;
 

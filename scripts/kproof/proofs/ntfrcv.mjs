@@ -19,7 +19,7 @@ const RECEIVED = 16;
 employeeNames({ ntfmaker: 'صاحب أمر الشراء', ntfcolleague: 'زميل صاحب الأمر', ntfmakercook: 'طاه بلا أوامر' });
 
 export default async function ntfrcv(f) {
-  const s = suite('ntfrcv');
+  const s = suite('ntfrcv', { sameDay: true });
   const { admin } = f.tokens;
   const supplier = `KPROOF-مورد ${f.tag}`;
   let item;

@@ -27,7 +27,7 @@ function bell(to) {
 }
 
 export default async function ntfopen(f) {
-  const s = suite('ntfopen');
+  const s = suite('ntfopen', { sameDay: true });
   const { admin } = f.tokens;
   const ctx = {};
   let made = 0;

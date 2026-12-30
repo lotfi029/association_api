@@ -34,7 +34,7 @@ employeeNames({
 });
 
 export default async function ntfspn(f) {
-  const s = suite('ntfspn');
+  const s = suite('ntfspn', { sameDay: true });
   const { admin } = f.tokens;
   const start = dayOffset(-400);
   const social = (await api('POST', '/api/social-statuses', admin, { nameAr: `KPROOF-حالة الكفالات ${f.tag}` })).id;

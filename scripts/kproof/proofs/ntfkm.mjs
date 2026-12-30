@@ -30,7 +30,7 @@ employeeNames({
 });
 
 export default async function ntfkm(f) {
-  const s = suite('ntfkm');
+  const s = suite('ntfkm', { sameDay: true });
   const { admin } = f.tokens;
   const note = `KPROOF-NTFKM ${f.tag}`;
   let made = 0;

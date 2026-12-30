@@ -31,7 +31,7 @@ const ROOT = { medical: '0f1c0205-0000-7000-8000-000001000000', appliances: '0f1
 const HEALTH = 'Inventory.Beneficiaries.Members.Health';
 
 export default async function ntffam(f) {
-  const s = suite('ntffam');
+  const s = suite('ntffam', { sameDay: true });
   const { admin } = f.tokens;
   let made = 0;
 
@@ -234,17 +234,18 @@ export default async function ntffam(f) {
     await isTold(trusted, DELIVER, household);
     await isTold({ token: admin }, PAY, household);
     await morning(DATE);
-    eq((await told(officer, DATE, household)).length, 1, 'باحث اجتماعي holds the health permission');
-    eq((await told(keeper, DELIVER, household)).length, 0, 'the storekeeper, who does not');
-    eq((await told(accountant, PAY, household)).length, 0, 'the accountant, who does not');
-    eq((await told(blind, DATE, household)).length, 0, 'who edits families and does not');
+    // By the windows: a line names two records, and the needs of other runners reach their dates in the same morning.
+    eq((await waits(officer, household, DATE)).length, 1, 'باحث اجتماعي holds the health permission');
+    eq((await waits(keeper, household, DELIVER)).length, 0, 'the storekeeper, who does not');
+    eq((await waits(accountant, household, PAY)).length, 0, 'the accountant, who does not');
+    eq((await waits(blind, household, DATE)).length, 0, 'who edits families and does not');
 
     // What was already sent is hidden too, once the permission is taken away.
     const [row] = await told(trusted, DELIVER, household);
     const before = await unread(trusted.token);
     await api('POST', `/api/employees/${trusted.id}/permissions/deny`, admin, { permission: HEALTH, reason: 'KPROOF', expiresAt: null }, [200, 204]);
     const now = { ...trusted, token: await userToken(admin, trusted) };
-    eq((await told(now, DELIVER, household)).length, 0, 'gone from the list');
+    eq((await told(now, DELIVER, household)).length + (await waits(now, household, DELIVER)).length, 0, 'gone from the list');
     eq(await unread(now.token), before - 1, 'and from the number');
     eq((await attempt('GET', `/api/notifications/${row.id}`, now.token)).status, 404, 'and its window does not open');
   });

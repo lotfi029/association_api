@@ -42,7 +42,7 @@ const ids = (people) => people.map((p) => `'${p.id}'`).join(', ');
 const lock = (person) => wrongPasswords(person, 5);
 
 export default async function ntfemp(f) {
-  const s = suite('ntfemp');
+  const s = suite('ntfemp', { sameDay: true });
   const { admin } = f.tokens;
 
   /** What a person's notification says of an employee: the name as the employees page shows it. */
