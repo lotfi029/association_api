@@ -6,4 +6,10 @@ public static class InventoryKinds
 {
     /// <summary>«صنف تحت حد الطلب»; the record is the item.</summary>
     public const int LowStock = 11;
+
+    /// <summary>«موعد إرجاع إعارة»، «تأخر إرجاع إعارة»; the record is the loan.</summary>
+    public const int LoanReturn = 13;
+
+    /// <summary>«إعارة مفتوحة بانتظار المتابعة»; the record is the loan.</summary>
+    public const int OpenLoanFollowUp = 14;
 }

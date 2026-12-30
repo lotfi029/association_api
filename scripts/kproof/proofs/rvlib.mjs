@@ -59,6 +59,7 @@ const EMPLOYEE_NAME_AR = {
   mcb1scoped: 'مدير خزائن صندوق واحد',
   cfd1none: 'بلا صلاحية نقل المستندات',
   ntfpart: 'قارئ البقية', ntffilter: 'قارئ التصفية', ntflost: 'فقد الصلاحية', ntfbell: 'طاه له الجرس', ntfreader: 'قارئ الإشعارات', ntfone: 'أمين الإشعار الأول', ntfother: 'أمين الإشعار الثاني', ntfoutsider: 'طباخ بلا إشعار', ntfkeeper: 'أمين مخزن الإشعارات', ntfgiven: 'يطلب باستثناء', ntfdenied: 'ممنوع من الطلب', ntfdeniedview: 'ممنوع من عرض الأوامر', ntfcook: 'طاهي الإشعارات', ntfsuspended: 'أمين مخزن موقوف',
+  ntflend: 'أمين الإعارات', ntflendmanager: 'مدير الإعارات', ntflendcook: 'طاه بلا إعارات', ntflendlost: 'أمين فقد الإعارات',
 };
 
 /** A fresh employee; `departmentId` defaults to any active department. Returns { id, userName, email }. */

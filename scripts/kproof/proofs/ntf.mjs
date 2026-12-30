@@ -9,7 +9,9 @@
 //   5  filters and pages
 //   6  a permission lost and given back
 //   7  the flag the web shows the new bell by
+// 20-39, the morning kinds: ntf-morning.mjs
 import { api, eq, login, ok, sleep, suite, tempPassword, userToken, waitFor } from './lib.mjs';
+import { ntfMorning } from './ntf-morning.mjs';
 import { attempt, newUser } from './rvlib.mjs';
 
 const ORDER = 'Inventory.PurchaseOrders.Manage';
@@ -241,6 +243,8 @@ export default async function ntf(f) {
       eq((await api('GET', '/api/employees/me/preferences', token)).notificationsBell, true, who);
     }
   });
+
+  await ntfMorning(f, s);
 
   return s.results;
 }
