@@ -65,7 +65,8 @@ internal sealed class NotificationCheck(
             ? []
             : await db.Notifications.Include(n => n.Matters).Where(n => n.Matters.Any(l => moving.Contains(l.MatterId))).ToListAsync(ct);
 
-        Changes changes = Comparison.Compare(known, answers, receivers, now, earlier);
+        HashSet<(Guid, int)> turnedOff = [.. (await db.KindsOff.Select(k => new { k.EmployeeId, k.Kind }).ToListAsync(ct)).Select(k => (k.EmployeeId, k.Kind))];
+        Changes changes = Comparison.Compare(known, answers, receivers, now, earlier, turnedOff);
         foreach (Matter matter in changes.Solved)
         {
             matter.Solve(now);

@@ -3504,4 +3504,7 @@
   <data name="Notification.NotFound" xml:space="preserve">
     <value>الإشعار غير موجود.</value>
   </data>
+  <data name="Notification.KindNotFound" xml:space="preserve">
+    <value>هذا النوع من الإشعارات غير موجود.</value>
+  </data>
 </root>

@@ -50,6 +50,25 @@ internal sealed class MorningConfiguration : IEntityTypeConfiguration<Morning>
     }
 }
 
+internal sealed class KindOffConfiguration : IEntityTypeConfiguration<KindOff>
+{
+    public void Configure(EntityTypeBuilder<KindOff> builder)
+    {
+        builder.ToTable("KindsOff");
+        builder.HasKey(k => new { k.EmployeeId, k.Kind });
+    }
+}
+
+internal sealed class KindDaysConfiguration : IEntityTypeConfiguration<KindDays>
+{
+    public void Configure(EntityTypeBuilder<KindDays> builder)
+    {
+        builder.ToTable("Days");
+        builder.HasKey(d => d.Kind);
+        builder.Property(d => d.Kind).ValueGeneratedNever();
+    }
+}
+
 internal sealed class CheckStateConfiguration : IEntityTypeConfiguration<CheckState>
 {
     public void Configure(EntityTypeBuilder<CheckState> builder)
