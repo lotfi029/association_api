@@ -5,38 +5,58 @@ using Microsoft.Extensions.Options;
 using Notifications.Application.Kinds;
 using Notifications.Domain;
 using Notifications.Infrastructure;
+using Notifications.Infrastructure.Receivers;
 
 namespace Notifications.Application.Features;
 
 /// <summary>What the caller may read now. A notification is shown by the matters in it that the reader may act on this moment, so one who
-/// lost the permission no longer sees it, and it is back when the permission is.</summary>
+/// lost the permission, the fund or the department no longer sees it, and it is back when that is.</summary>
 internal sealed class MyNotifications(
-    NotificationsDbContext db, ICurrentUser currentUser, IEmployeeAccessReader access, IOptions<NotificationOptions> options)
+    NotificationsDbContext db, ICurrentUser currentUser, IEmployeeAccessReader access, PeopleReach reach, IOptions<NotificationOptions> options)
 {
     public async Task<ReadableNotifications> GetAsync(CancellationToken ct)
     {
         var me = Guid.Parse(currentUser.UserId!);
         EmployeeAccess? person = await access.GetAsync(me, ct);
-        string[] held = person is not null && options.Value.IsOpenFor(person) ? [.. person.Permissions] : [];
-        return new ReadableNotifications(db, me, held);
+        if (person is null || !options.Value.IsOpenFor(person))
+        {
+            return new ReadableNotifications(db, null);
+        }
+
+        return new ReadableNotifications(db, new Receiver(me, person.Permissions)
+        {
+            Funds = (await reach.FundsAsync([me], ct)).GetValueOrDefault(me, Reached.Nothing),
+            Departments = (await reach.DepartmentsAsync([me], ct)).GetValueOrDefault(me, Reached.Nothing),
+        });
     }
 }
 
-internal sealed class ReadableNotifications(NotificationsDbContext db, Guid me, string[] held)
+/// <param name="db">The module's own.</param>
+/// <param name="reader">Null for someone who has no notifications at all.</param>
+internal sealed class ReadableNotifications(NotificationsDbContext db, Receiver? reader)
 {
     // A kind this version does not know (an older version runs again after a newer one) has no text to show.
     private static readonly int[] KnownKinds = [.. KindCatalogue.All.Select(k => k.Kind)];
 
+    /// <summary>Nothing waits in these, so they are never «تم»: the end of a matter changes nothing for the reader.</summary>
+    private static readonly int[] OnlyInform = [.. KindCatalogue.All.Where(k => k.OnlyInforms).Select(k => k.Kind)];
+
+    private readonly Guid? _me = reader?.EmployeeId;
+
+    private readonly IQueryable<Guid> _mayActOn = db.Matters.Where(reader?.MayActOn() ?? (m => false)).Select(m => m.Id);
+
     /// <summary>The links to the matters the reader may act on.</summary>
-    public IQueryable<NotificationMatter> Links => db.Set<NotificationMatter>().Where(l => l.Matter.AnyOf.Any(p => held.Contains(p)));
+    public IQueryable<NotificationMatter> Links => db.Set<NotificationMatter>().Where(l => _mayActOn.Contains(l.MatterId));
 
     public IQueryable<Notification> All => db.Notifications
-        .Where(n => n.EmployeeId == me && KnownKinds.Contains(n.Kind) && Links.Any(l => l.NotificationId == n.Id));
+        .Where(n => n.EmployeeId == _me && KnownKinds.Contains(n.Kind) && Links.Any(l => l.NotificationId == n.Id));
 
-    /// <summary>Something in it still waits: not «تم».</summary>
+    /// <summary>Something in it still waits for an action: not «تم», and not one that only informs.</summary>
     public IQueryable<Notification> Waiting(IQueryable<Notification> notifications) =>
-        notifications.Where(n => Links.Any(l => l.NotificationId == n.Id && l.Matter.SolvedAtUtc == null));
+        notifications.Where(n => !OnlyInform.Contains(n.Kind) && Links.Any(l => l.NotificationId == n.Id && l.Matter.SolvedAtUtc == null));
 
-    /// <summary>Not opened, and not «تم»: what is finished is never unread.</summary>
-    public IQueryable<Notification> Unread(IQueryable<Notification> notifications) => Waiting(notifications.Where(n => n.ReadAtUtc == null));
+    /// <summary>Not opened, and not «تم»: what is finished is never unread. One that only informs is unread until it is opened.</summary>
+    public IQueryable<Notification> Unread(IQueryable<Notification> notifications) => notifications
+        .Where(n => n.ReadAtUtc == null
+            && (OnlyInform.Contains(n.Kind) || Links.Any(l => l.NotificationId == n.Id && l.Matter.SolvedAtUtc == null)));
 }
