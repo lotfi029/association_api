@@ -6,7 +6,9 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Notifications.Contracts;
+using Notifications.Contracts.Days;
 using Notifications.Infrastructure.Check;
+using Notifications.Infrastructure.Days;
 
 namespace Notifications.Infrastructure;
 
@@ -25,6 +27,7 @@ internal sealed class NotificationsModule : IModule
             .ValidateOnStart();
 
         services.AddScoped<INotificationBell, NotificationBell>();
+        services.AddScoped<INotificationDays, NotificationDays>();
         services.AddScoped<NotificationCheck>();
         services.AddScoped<DailyDeletion>();
         services.AddSingleton(typeof(IKindRules), Assembly.Load("Notifications.Application").GetType("Notifications.Application.Kinds.KindRules", throwOnError: true)!);

@@ -12,4 +12,20 @@ public static class InventoryKinds
 
     /// <summary>«إعارة مفتوحة بانتظار المتابعة»; the record is the loan.</summary>
     public const int OpenLoanFollowUp = 14;
+
+    /// <summary>«تحويل في الطريق بانتظار الاستلام»; the record is the transfer.</summary>
+    public const int TransferToReceive = 12;
+
+    /// <summary>«موعد توريد أمر شراء اليوم»، «تأخر توريد أمر شراء»; the record is the purchase order.</summary>
+    public const int PurchaseOrderDelivery = 15;
+
+    /// <summary>«تم استلام أمر الشراء»، «تم استلام جزء من أمر الشراء»; it only informs the person who made the order; the record is the
+    /// receipt.</summary>
+    public const int PurchaseOrderReceived = 16;
+
+    /// <summary>«طلب تكهين بانتظار التنفيذ»; the record is the retirement request.</summary>
+    public const int RetirementToCarryOut = 17;
+
+    /// <summary>«وفاة فرد لديه عهدة»، «مغادرة فرد لديه عهدة»; it only informs; the record is the loan.</summary>
+    public const int HolderDiedOrLeft = 18;
 }

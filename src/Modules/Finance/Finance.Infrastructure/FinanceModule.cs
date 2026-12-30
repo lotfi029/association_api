@@ -12,6 +12,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using Notifications.Contracts.Waiting;
 
 namespace Finance.Infrastructure;
 
@@ -48,6 +49,7 @@ internal sealed class FinanceModule : IModule
         services.AddScoped<IRecentActivitySource, Discovery.FinanceActivitySource>();
 
         services.AddModuleCqrs<FinanceDbContext>(Assembly.Load("Finance.Application"));
+        services.AddWaitingSources(Assembly.Load("Finance.Application")); // association_docs#292: what waits here, for the notifications
 
         // PTY phase 3 (decision 14): the second written synchronous contract after ADR-KV2-1 - SPN posts its own money
         // document at once when the caller holds Finance.Transactions.Submit.

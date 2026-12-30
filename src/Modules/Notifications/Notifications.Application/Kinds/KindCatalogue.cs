@@ -19,6 +19,14 @@ internal sealed record KindDefinition(int Kind, string Module, TitleAr Title)
 
     /// <summary>Nothing waits in it: it says that something happened. It is deleted 90 days after it was sent, not after «تم».</summary>
     public bool OnlyInforms { get; init; }
+
+    /// <summary>Who can receive the kind at all, for the list of a person's own kinds (association_docs#296): the holders of at least one of
+    /// these permissions, by their names in the catalog. Empty: no permission is asked, it reaches the person it is about (16, 30, 38, 39).
+    /// The records say who is told (<c>WaitingRecord.AnyOf</c>); the two must agree.</summary>
+    public IReadOnlyList<string> ReceivedBy { get; init; } = [];
+
+    /// <summary>Permissions the person must hold as well, every one of them (kind 8).</summary>
+    public IReadOnlyList<string> AlsoNeeds { get; init; } = [];
 }
 
 /// <summary>The kinds of one module. A module of kinds is a class of its own beside the others: <see cref="KindCatalogue"/> finds it.</summary>
@@ -30,7 +38,15 @@ internal interface IKindDefinitions
 /// <summary>The module names a row carries. The web shows a filter for each.</summary>
 internal static class NotificationModules
 {
+    public const string Sponsorships = "sponsorships";
+    public const string Families = "families";
     public const string Inventory = "inventory";
+    public const string Kitchen = "kitchen";
+    public const string Finance = "finance";
+    public const string Employees = "employees";
+
+    /// <summary>What is about the person alone: their password, their exception, their drafts.</summary>
+    public const string Me = "me";
 }
 
 internal static class KindCatalogue

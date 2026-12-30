@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Notifications.Contracts.Waiting;
 
 namespace Hr.Infrastructure;
 
@@ -101,6 +102,7 @@ internal sealed class HrModule : IModule
         services.AddScoped<IGlobalSearchSource, Discovery.HrSearchSource>();
 
         services.AddModuleCqrs<HrDbContext>(Assembly.Load("Hr.Application"));
+        services.AddWaitingSources(Assembly.Load("Hr.Application")); // association_docs#292: what waits here, for the notifications
 
         services.AddModuleIntegrationEvents<HrDbContext>(typeof(HrModule).Assembly);
 

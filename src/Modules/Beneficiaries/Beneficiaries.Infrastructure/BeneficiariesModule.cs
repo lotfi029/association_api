@@ -9,6 +9,7 @@ using BuildingBlocks.Web;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Notifications.Contracts.Waiting;
 
 namespace Beneficiaries.Infrastructure;
 
@@ -43,6 +44,7 @@ internal sealed class BeneficiariesModule : IModule
         services.AddScoped<IGlobalSearchSource, Discovery.FamilySearchSource>(); // DA-2 (association_web design v2)
 
         services.AddModuleCqrs<BeneficiariesDbContext>(Assembly.Load("Beneficiaries.Application"));
+        services.AddWaitingSources(Assembly.Load("Beneficiaries.Application")); // association_docs#292: what waits here, for the notifications
 
         // FIX-I3: this module's rows in the global audit log (renames + the Health redaction) - Application's
         // AuditEntityNames, so registered by type name (the D-8 shape).

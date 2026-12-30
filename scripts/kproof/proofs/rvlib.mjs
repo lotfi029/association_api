@@ -63,6 +63,11 @@ const EMPLOYEE_NAME_AR = {
   ntflend: 'أمين الإعارات', ntflendmanager: 'مدير الإعارات', ntflendcook: 'طاه بلا إعارات', ntflendlost: 'أمين فقد الإعارات',
 };
 
+/** Arabic names for the employee labels of one runner, so that each runner keeps its own names in its own file. */
+export function employeeNames(names) {
+  Object.assign(EMPLOYEE_NAME_AR, names);
+}
+
 /** A fresh employee; `departmentId` defaults to any active department. Returns { id, userName, email }. */
 export async function newEmployee(admin, label, { departmentId, email = true } = {}) {
   const nameAr = EMPLOYEE_NAME_AR[label] ?? fail(`rvlib: no Arabic name for the employee label «${label}» (add it to EMPLOYEE_NAME_AR)`);

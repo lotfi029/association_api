@@ -9,7 +9,28 @@ namespace Notifications.Contracts.Waiting;
 /// <param name="Days">The number of days its text says («خلال 7 أيام»): the setting the record was chosen by. The same for every record of
 /// one kind and stage.</param>
 public sealed record WaitingRecord(
-    int Kind, Guid RecordId, string NameAr, IReadOnlyList<string> AnyOf, DateOnly? Date = null, WaitingStage Stage = WaitingStage.None, int? Days = null);
+    int Kind, Guid RecordId, string NameAr, IReadOnlyList<string> AnyOf, DateOnly? Date = null, WaitingStage Stage = WaitingStage.None, int? Days = null)
+{
+    // Who may act, more narrowly (association_docs#292, "The module"). Each one that is set must hold as well as AnyOf; a person is
+    // told, and may read it, only while all of them hold.
+
+    /// <summary>Permissions the person must hold as well, every one of them: the health permission for a health need, or the second
+    /// permission of a kind that needs two.</summary>
+    public IReadOnlyList<string> AllOf { get; init; } = [];
+
+    /// <summary>Only this employee: the person who made the record, or whom it is about. <see cref="AnyOf"/> may be empty then, and no
+    /// permission is asked.</summary>
+    public Guid? OnlyEmployeeId { get; init; }
+
+    /// <summary>Only those who reach this fund (<see cref="Receivers.IFundReach"/>).</summary>
+    public Guid? FundId { get; init; }
+
+    /// <summary>Only those who reach every fund.</summary>
+    public bool AllFunds { get; init; }
+
+    /// <summary>Only those whose departments hold this one (<see cref="Receivers.IDepartmentReach"/>).</summary>
+    public Guid? DepartmentId { get; init; }
+}
 
 /// <summary>Where a record stands to its day. The numbers are stored. A record that reaches a later stage of the same day is told once
 /// more: it leaves the notification of the earlier stage for a new one.</summary>
