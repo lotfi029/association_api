@@ -290,8 +290,8 @@ public static class DocxDocumentRenderer
                 new RightBorder { Val = BorderValues.Nil }, new InsideHorizontalBorder { Val = BorderValues.Nil }, new InsideVerticalBorder { Val = BorderValues.Nil }));
         props.Append(new TableLayout { Type = TableLayoutValues.Fixed });
         props.Append(new TableCellMarginDefault(
-            new TopMargin { Width = "40", Type = TableWidthUnitValues.Dxa }, new TableCellLeftMargin { Width = 80, Type = TableWidthValues.Dxa },
-            new BottomMargin { Width = "40", Type = TableWidthUnitValues.Dxa }, new TableCellRightMargin { Width = 80, Type = TableWidthValues.Dxa }));
+            new TopMargin { Width = "40", Type = TableWidthUnitValues.Dxa }, new TableCellLeftMargin { Width = 60, Type = TableWidthValues.Dxa },
+            new BottomMargin { Width = "40", Type = TableWidthUnitValues.Dxa }, new TableCellRightMargin { Width = 60, Type = TableWidthValues.Dxa }));
         return props;
     }
 
@@ -301,7 +301,7 @@ public static class DocxDocumentRenderer
     {
         float sum = widths.Sum();
         int[] twips = [.. widths.Select(w => (int)(width * w / sum))];
-        // EXP-C: a data table is ruled inside a navy line; a key/value grid has only the line under each row; cards are navy boxes.
+        // EXP-C: a data table is ruled inside a navy line, in small type so a title of one word stays whole in a narrow column; a key/value grid has only the line under each row; cards are navy boxes.
         TableProperties tableProps = TableProps(width);
         if (keyColumns is not null)
         {
@@ -325,7 +325,7 @@ public static class DocxDocumentRenderer
             var hr = new TableRow(new TableRowProperties(new TableHeader(), new CantSplit()));
             for (int i = 0; i < twips.Length; i++)
             {
-                hr.Append(Cell(i < headers.Count ? headers[i] : "", twips[i], bold: true, color: PdfTheme.Navy, bottomRule: true));
+                hr.Append(Cell(i < headers.Count ? headers[i] : "", twips[i], bold: true, color: PdfTheme.Navy, bottomRule: true, halfPoints: 16));
             }
 
             table.Append(hr);
@@ -346,7 +346,7 @@ public static class DocxDocumentRenderer
                     bool key = keyColumns is not null && keyColumns[i];
                     string? color = cardColors is not null ? (cardColors[i] ? PdfTheme.Danger : PdfTheme.Navy) : key ? PdfTheme.Muted : null;
                     tr.Append(Cell(keyColumns is not null || value.Length > 0 ? value : ArabicFormat.Dash, twips[i],
-                        bold: cardColors is not null || keyColumns is not null && !key, color: color, center: cardColors is not null));
+                        bold: cardColors is not null || keyColumns is not null && !key, color: color, center: cardColors is not null, halfPoints: headers is null ? 18 : 17));
                 }
             }
 
@@ -358,7 +358,7 @@ public static class DocxDocumentRenderer
             var fr = new TableRow(new TableRowProperties(new CantSplit()));
             for (int i = 0; i < twips.Length; i++)
             {
-                fr.Append(Cell(i < footer.Count ? footer[i] : "", twips[i], bold: true, color: PdfTheme.Navy, topRule: true));
+                fr.Append(Cell(i < footer.Count ? footer[i] : "", twips[i], bold: true, color: PdfTheme.Navy, topRule: true, halfPoints: 17));
             }
 
             table.Append(fr);
@@ -369,7 +369,8 @@ public static class DocxDocumentRenderer
 
     /// <summary>A cell; its properties in the schema's order (tcW, gridSpan, tcBorders).</summary>
     private static TableCell Cell(
-        string text, int width, bool bold = false, string? color = null, int span = 1, bool topRule = false, bool bottomRule = false, bool center = false)
+        string text, int width, bool bold = false, string? color = null, int span = 1, bool topRule = false, bool bottomRule = false, bool center = false,
+        int halfPoints = 18)
     {
         var props = new TableCellProperties(new TableCellWidth { Width = width.ToString(CultureInfo.InvariantCulture), Type = TableWidthUnitValues.Dxa });
         if (span > 1)
@@ -387,7 +388,7 @@ public static class DocxDocumentRenderer
             props.Append(new TableCellBorders(new BottomBorder { Val = BorderValues.Double, Size = 6, Color = navy }));
         }
 
-        return new TableCell(props, Para(text, bold, color, 18, align: center ? JustificationValues.Center : null));
+        return new TableCell(props, Para(text, bold, color, halfPoints, align: center ? JustificationValues.Center : null));
     }
 
     /// <summary>A table's lines: around it (<paramref name="outer"/>, null = none, with the bottom one kept as an inner line)
