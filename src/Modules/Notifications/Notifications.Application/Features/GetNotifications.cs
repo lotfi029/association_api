@@ -57,7 +57,7 @@ internal sealed class GetNotificationsHandler(MyNotifications mine) : IQueryHand
     private static NotificationRow ToRow(Notification notification, IReadOnlyList<RecordName> records)
     {
         KindDefinition kind = KindCatalogue.Of(notification.Kind);
-        int remaining = records.Count(r => !r.IsSolved);
+        int remaining = kind.OnlyInforms ? records.Count : records.Count(r => !r.IsSolved);
         bool isDone = remaining == 0;
         string line = isDone || remaining == records.Count ? Names(records) : $"بقي {remaining} من {records.Count}";
         return new NotificationRow(
