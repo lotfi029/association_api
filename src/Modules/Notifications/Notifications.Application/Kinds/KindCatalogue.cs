@@ -2,7 +2,11 @@ namespace Notifications.Application.Kinds;
 
 /// <summary>What the center knows of a kind: the module it is shown under, and its text for a number of records
 /// (<see cref="BuildingBlocks.ArabicCount"/>).</summary>
-internal sealed record KindDefinition(int Kind, string Module, Func<int, string> TitleAr);
+internal sealed record KindDefinition(int Kind, string Module, Func<int, string> TitleAr)
+{
+    /// <summary>Nothing waits in it: it says that something happened. It is deleted 90 days after it was sent, not after «تم».</summary>
+    public bool OnlyInforms { get; init; }
+}
 
 /// <summary>The kinds of one module. A module of kinds is a class of its own beside the others: <see cref="KindCatalogue"/> finds it.</summary>
 internal interface IKindDefinitions

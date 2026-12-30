@@ -26,6 +26,8 @@ internal sealed class NotificationsModule : IModule
 
         services.AddScoped<INotificationBell, NotificationBell>();
         services.AddScoped<NotificationCheck>();
+        services.AddScoped<DailyDeletion>();
+        services.AddSingleton(typeof(IKindRules), Assembly.Load("Notifications.Application").GetType("Notifications.Application.Kinds.KindRules", throwOnError: true)!);
         services.AddHostedService<NotificationLoop>();
 
         services.AddScoped(Assembly.Load("Notifications.Application").GetType("Notifications.Application.Features.MyNotifications", throwOnError: true)!);

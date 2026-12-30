@@ -15,6 +15,7 @@ internal sealed class NotificationCheck(
     NotificationsDbContext db,
     IEnumerable<IWaitingSource> sources,
     IEmployeeAccessReader access,
+    DailyDeletion deletion,
     TimeProvider timeProvider,
     IOptions<NotificationOptions> options,
     ILogger<NotificationCheck> logger)
@@ -68,6 +69,7 @@ internal sealed class NotificationCheck(
 
         db.Matters.AddRange(changes.Opened);
         db.Notifications.AddRange(changes.Sent);
+        await deletion.RunAsync(state, now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return null;
