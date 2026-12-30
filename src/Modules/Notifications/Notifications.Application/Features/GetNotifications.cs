@@ -25,21 +25,11 @@ internal sealed class GetNotificationsHandler(MyNotifications mine) : IQueryHand
         int[] kinds = await readable.All.Select(n => n.Kind).Distinct().ToArrayAsync(ct);
         string[] modules = [.. kinds.Select(k => KindCatalogue.Of(k).Module).Distinct().Order(StringComparer.Ordinal)];
 
-        IQueryable<Notification> asked = readable.All.AsNoTracking();
+        IQueryable<Notification> asked = (await readable.AskedAsync(query.Unread, query.Waiting, ct)).AsNoTracking();
         if (query.Module is { } module)
         {
             int[] ofModule = [.. kinds.Where(k => KindCatalogue.Of(k).Module == module)];
             asked = asked.Where(n => ofModule.Contains(n.Kind));
-        }
-
-        if (query.Unread)
-        {
-            asked = readable.Unread(asked);
-        }
-
-        if (query.Waiting)
-        {
-            asked = readable.Waiting(asked);
         }
 
         PagedList<Notification> page = await asked.OrderByDescending(n => n.SentAtUtc).ThenByDescending(n => n.Id).ToPagedListAsync(query.Page, query.PageSize, ct);
@@ -81,6 +71,6 @@ internal sealed class GetUnreadNotificationsHandler(MyNotifications mine) : IQue
     public async Task<Result<UnreadNotifications>> HandleAsync(GetUnreadNotificationsQuery query, CancellationToken ct = default)
     {
         ReadableNotifications readable = await mine.GetAsync(ct);
-        return new UnreadNotifications(await readable.CountUnreadAsync(ct));
+        return new UnreadNotifications(await (await readable.AskedAsync(unread: true, waiting: false, ct)).CountAsync(ct));
     }
 }
