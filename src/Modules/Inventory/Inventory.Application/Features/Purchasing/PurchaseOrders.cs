@@ -77,7 +77,8 @@ internal sealed class GetPurchaseOrdersValidator : AbstractValidator<GetPurchase
 }
 
 internal sealed class GetPurchaseOrdersHandler(
-    InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers, ICurrentUser currentUser, IKitchenWarehouseReader kitchenWarehouses)
+    InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers, ICurrentUser currentUser, IKitchenWarehouseReader kitchenWarehouses,
+    TimeProvider timeProvider)
     : IQueryHandler<GetPurchaseOrdersQuery, IReadOnlyList<PurchaseOrderSummary>>
 {
     public async Task<Result<IReadOnlyList<PurchaseOrderSummary>>> HandleAsync(GetPurchaseOrdersQuery query, CancellationToken ct = default)
@@ -171,13 +172,14 @@ internal sealed class GetPurchaseOrdersHandler(
             .ToPagedListAsync(query.Page, query.PageSize, ct); // RV6: optional paging (review decision 5)
 
         Dictionary<Guid, string> supplierNames = await PurchaseOrderReads.SupplierNamesAsync(suppliers, rows.Select(r => r.SupplierId), ct);
+        DateOnly today = OrganizationCalendar.Today(timeProvider);
         List<PurchaseOrderSummary> items =
         [
             .. rows.Select(r => new PurchaseOrderSummary(
                 r.Id, r.Number, r.WarehouseId, r.WarehouseNameAr, r.SupplierId,
                 r.SupplierId is { } s ? supplierNames.GetValueOrDefault(s) : null, r.Source.ToString(), r.Status.ToString(),
                 r.LineCount, r.Ordered, r.Received, r.CreatedAtUtc, r.ToKitchen, r.CreatedByEmployeeId,
-                r.RequestedDeliveryDate)),
+                r.RequestedDeliveryDate, OrderDelivery.IsLate(r.Status, r.RequestedDeliveryDate, today))),
         ];
 
         return Result.Success<IReadOnlyList<PurchaseOrderSummary>>(new PagedList<PurchaseOrderSummary>(items, rows.TotalCount));
@@ -186,7 +188,7 @@ internal sealed class GetPurchaseOrdersHandler(
 
 internal sealed class GetPurchaseOrderHandler(
     InventoryDbContext db, IWarehouseContext warehouseContext, ISupplierDirectory suppliers, ICurrentUser currentUser, IKitchenWarehouseReader kitchenWarehouses,
-    Beneficiaries.Contracts.Needs.INeedDirectory needs, IPurchaseOrderDirectory directory, IFundDirectory funds)
+    Beneficiaries.Contracts.Needs.INeedDirectory needs, IPurchaseOrderDirectory directory, IFundDirectory funds, TimeProvider timeProvider)
     : IQueryHandler<GetPurchaseOrderQuery, PurchaseOrderDetail>
 {
     public async Task<Result<PurchaseOrderDetail>> HandleAsync(GetPurchaseOrderQuery query, CancellationToken ct = default)
@@ -223,7 +225,8 @@ internal sealed class GetPurchaseOrderHandler(
             order.Notes, order.CancelReason, order.CreatedAtUtc, order.SentAtUtc, lines, toKitchenWarehouse || warehouse.IsKitchenStore, order.KitchenLineId,
             order.KitchenLineId is null ? null : order.ExternalRefNumber, order.RequestedDeliveryDate, order.SentByEmployeeId,
             order.IsKitchenRaised,
-            await Needs.NeedChips.ForAsync(needs, currentUser, await NeedIdsAsync(order.Id, ct), ct)));
+            await Needs.NeedChips.ForAsync(needs, currentUser, await NeedIdsAsync(order.Id, ct), ct),
+            OrderDelivery.IsLate(order.Status, order.RequestedDeliveryDate, OrganizationCalendar.Today(timeProvider))));
     }
 
     /// <summary>NWF N3/N5: the needs the order's lines buy for (history rows), for the «لاحتياجات: n» chip.</summary>

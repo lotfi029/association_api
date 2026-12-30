@@ -10,20 +10,21 @@ public sealed record PurchaseOrderLineDetail(
 
 /// <summary><see cref="ToKitchen"/> = delivered to a kitchen warehouse («مخازن المطبخ») or the retired kitchen store.
 /// OP-120: <see cref="CreatedByEmployeeId"/> is null on an order the system raised from the kitchen.
-/// <see cref="RequestedDeliveryDate"/> = the date the goods are needed by; null = none was given.</summary>
+/// <see cref="RequestedDeliveryDate"/> = the date the goods are needed by; null = none was given. <see cref="IsLate"/> = that date has
+/// passed and the goods of a confirmed order are still to come (association_docs#297).</summary>
 public sealed record PurchaseOrderSummary(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? SupplierId, string? SupplierNameAr,
     string Source, string Status, int LineCount, decimal OrderedQuantity, decimal ReceivedQuantity, DateTime CreatedAtUtc, bool ToKitchen = false,
-    Guid? CreatedByEmployeeId = null, DateOnly? RequestedDeliveryDate = null);
+    Guid? CreatedByEmployeeId = null, DateOnly? RequestedDeliveryDate = null, bool IsLate = false);
 
 /// <summary>A production purchase carries <see cref="KitchenLineId"/> (null when it serves several lines); <see cref="FundId"/> is the fund
-/// that serves the kitchen or the store today: the one its receipts are paid from.</summary>
+/// that serves the kitchen or the store today: the one its receipts are paid from. <see cref="IsLate"/>: as in the list.</summary>
 public sealed record PurchaseOrderDetail(
     Guid Id, string Number, Guid WarehouseId, string? WarehouseNameAr, Guid? FundId, Guid? SupplierId, string? SupplierNameAr,
     string Source, string Status, string? Notes, string? CancelReason, DateTime CreatedAtUtc, DateTime? SentAtUtc,
     IReadOnlyList<PurchaseOrderLineDetail> Lines, bool ToKitchen = false, Guid? KitchenLineId = null, string? KitchenLineNumber = null,
     DateOnly? RequestedDeliveryDate = null, Guid? SentByEmployeeId = null, bool KitchenRaised = false,
-    IReadOnlyList<Needs.DocumentNeedChip>? Needs = null);
+    IReadOnlyList<Needs.DocumentNeedChip>? Needs = null, bool IsLate = false);
 
 /// <summary>Filters: status, warehouse, <c>kind</c> (Main | Kitchen | All, default All here - a PO list
 /// is not a stock list), supplier, source. PO-6S: <c>kitchen</c> true = orders the kitchen raised or delivered to a kitchen
