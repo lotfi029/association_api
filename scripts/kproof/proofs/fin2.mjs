@@ -123,7 +123,7 @@ export default async function fin2(f) {
     await api('PUT', '/api/finance/settings/Finance.CashDenominations', admin, { value: '0.25, 200,100,50,20,10,5,1,0.5' }, [204]);
     eq(sql1(`select "Value" from fin."Settings" where "Key" = 'Finance.CashDenominations'`), '200,100,50,20,10,5,1,0.5,0.25', 'normalized, largest first');
     const all = await api('GET', '/api/finance/settings', admin);
-    eq(all.length, 10, 'settings (rev. 2: +4 loan, asset and entry keys; BS-A5: −1 overpayment policy; +1 days without a check of an account)');
+    eq(all.length, 9, 'settings (rev. 2: +4 loan, asset and entry keys; BS-A5: −1 overpayment policy)');
   });
 
   await s.proof(10, 'Fund access: the Kitchen fund lists the kitchen accountant; an unknown employee → 404', async () => {
