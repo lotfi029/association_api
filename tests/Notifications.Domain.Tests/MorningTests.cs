@@ -129,9 +129,70 @@ public sealed class MorningTests
         Assert.Empty(changes.Solved);
     }
 
+    [Fact]
+    public void A_changed_date_is_new_also_within_24_hours()
+    {
+        WaitingNow loan = Loan("أسرة أحمد") with { Date = new DateOnly(2027, 1, 2) };
+        Matter told = Solved(loan);
+
+        Changes changes = Comparison.Compare([told], [new Answer([Return], [loan with { Date = new DateOnly(2027, 1, 5) }])], [Person(Keeper, Lend)], Now);
+
+        Assert.Empty(changes.Reopened);
+        Assert.Equal(new DateOnly(2027, 1, 5), Assert.Single(changes.Opened).Date);
+        Assert.Single(changes.Sent);
+    }
+
+    [Fact]
+    public void A_date_that_was_told_after_another_does_not_bring_the_other_back()
+    {
+        WaitingNow loan = Loan("أسرة أحمد") with { Date = new DateOnly(2027, 1, 2) };
+        Matter first = Solved(loan, hoursAgo: 5);
+        Matter second = Solved(loan with { Date = new DateOnly(2027, 1, 5) }, hoursAgo: 1);
+
+        Changes changes = Comparison.Compare([first, second], [new Answer([Return], [loan])], [Person(Keeper, Lend)], Now);
+
+        Assert.Empty(changes.Reopened);
+        Assert.Single(changes.Opened);
+    }
+
+    [Fact]
+    public void The_same_date_back_within_24_hours_reopens_before_the_morning_and_nobody_is_told()
+    {
+        WaitingNow loan = Loan("أسرة أحمد") with { Date = new DateOnly(2027, 1, 2), Stage = Stage.Before };
+        Matter returned = Solved(loan);
+
+        Changes changes = Comparison.Compare([returned], [new Answer([Return], [loan], Quiet: [Return])], [Person(Keeper, Lend)], Now);
+
+        Assert.Same(returned, Assert.Single(changes.Reopened));
+        Assert.Empty(changes.Opened);
+        Assert.Empty(changes.Sent);
+    }
+
+    [Fact]
+    public void One_that_comes_back_late_reopens_and_moves_to_a_late_notification()
+    {
+        WaitingNow loan = Loan("أسرة أحمد") with { Stage = Stage.Before };
+        Matter returned = Solved(loan);
+        Notification earlier = new(Keeper, Return, [returned], Now.AddDays(-3), Stage.Before);
+
+        Changes changes = Comparison.Compare([returned], [new Answer([Return], [loan with { Stage = Stage.Late }])], [Person(Keeper, Lend)], Now, [earlier]);
+
+        Assert.Same(returned, Assert.Single(changes.Reopened));
+        Assert.Equal((returned, Stage.Late), Assert.Single(changes.Moved));
+        Assert.Equal(Stage.Late, Assert.Single(changes.Sent).Stage);
+        Assert.Same(earlier, Assert.Single(changes.Emptied));
+    }
+
     private static WaitingNow Loan(string nameAr) => new(Return, Guid.NewGuid(), nameAr, [Lend]);
 
     private static Matter Told(WaitingNow record) => new(record.Kind, record.RecordId, record.NameAr, record.AnyOf, Now.AddDays(-3), record.Date, record.Stage);
+
+    private static Matter Solved(WaitingNow record, int hoursAgo = 2)
+    {
+        Matter matter = Told(record);
+        matter.Solve(Now.AddHours(-hoursAgo));
+        return matter;
+    }
 
     private static Receiver Person(Guid id, params string[] permissions) => new(id, permissions.ToHashSet());
 }

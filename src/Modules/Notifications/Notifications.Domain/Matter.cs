@@ -42,4 +42,7 @@ internal sealed class Matter
     public void MoveTo(Stage stage) => Stage = stage;
 
     public void Solve(DateTimeOffset atUtc) => SolvedAtUtc ??= atUtc;
+
+    /// <summary>It waits again soon after «تم» (<see cref="Comparison.ReopensWithin"/>).</summary>
+    public void Reopen() => SolvedAtUtc = null;
 }

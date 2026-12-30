@@ -16,7 +16,7 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261230112503_NotificationsMorning";
+    public override string LastMigrationId => "20261230121537_NotificationsMorning";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -191,6 +191,9 @@ partial class NotificationsDbContextModelSnapshot : ModelSnapshot
             {
                 b.Property<int>("Id")
                     .HasColumnType("integer");
+
+                b.Property<DateOnly?>("LastDeletionOn")
+                    .HasColumnType("date");
 
                 b.Property<DateTimeOffset>("LastRunAtUtc")
                     .HasColumnType("timestamp with time zone");

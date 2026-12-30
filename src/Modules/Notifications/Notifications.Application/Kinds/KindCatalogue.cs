@@ -16,6 +16,9 @@ internal sealed record KindDefinition(int Kind, string Module, TitleAr Title)
     }
 
     public string TitleAr(Notification notification, int count) => Title(count, notification.Stage, notification.Days ?? 0);
+
+    /// <summary>Nothing waits in it: it says that something happened. It is deleted 90 days after it was sent, not after «تم».</summary>
+    public bool OnlyInforms { get; init; }
 }
 
 /// <summary>The kinds of one module. A module of kinds is a class of its own beside the others: <see cref="KindCatalogue"/> finds it.</summary>

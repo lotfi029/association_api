@@ -5,12 +5,14 @@
 //      denied it (or what it needs), not one without it, not one who is suspended
 //   2  several items in one check are one notification, with the right text
 //   3  the unread number, opening one, and marking read, for that person only
-//   4  part of it finished, all of it finished, and low again
+//   4  part of it finished, all of it finished, and low again soon after
 //   5  filters and pages
 //   6  a permission lost and given back
 //   7  the flag the web shows the new bell by
 // 20-39, the morning kinds: ntf-morning.mjs
+// 40 on: what happens after «تم» (ntf-after.mjs)
 import { api, eq, login, ok, sleep, suite, tempPassword, userToken, waitFor } from './lib.mjs';
+import ntfAfter from './ntf-after.mjs';
 import { ntfMorning } from './ntf-morning.mjs';
 import { attempt, newUser } from './rvlib.mjs';
 
@@ -181,9 +183,8 @@ export default async function ntf(f) {
     eq((await api('GET', `${LIST}/unread-count`, reader.token)).unread, 0, 'nor in the number');
 
     await f.familyIssue(f.ids.beneficiary, [[rice.id, 50]]);
-    await waitFor(async () => (await mine(reader.token)).length === 2, 'low again', 30000);
-    eq(`${(await row()).lineAr} ${(await row()).total}`, `${rice.nameAr} 1`, 'a new one, about it alone');
-    eq((await mine(reader.token))[1].isDone, true, 'and the old one stays finished');
+    await waitFor(async () => !(await row()).isDone, 'low again', 30000);
+    eq((await mine(reader.token)).map((n) => `${n.id} ${n.lineAr}`).join(), `${done.id} بقي 1 من 5`, 'soon after «تم»: the same one waits again');
   });
 
   await s.proof(5, 'The filters, the modules and the pages', async () => {
@@ -245,6 +246,7 @@ export default async function ntf(f) {
   });
 
   await ntfMorning(f, s);
+  await ntfAfter(f, s, { stocked, stock, fall, exception, mine });
 
   return s.results;
 }

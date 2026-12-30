@@ -16,6 +16,7 @@ internal sealed class NotificationCheck(
     NotificationsDbContext db,
     IEnumerable<IWaitingSource> sources,
     IEmployeeAccessReader access,
+    DailyDeletion deletion,
     TimeProvider timeProvider,
     IOptions<NotificationOptions> options,
     ILogger<NotificationCheck> logger)
@@ -52,18 +53,19 @@ internal sealed class NotificationCheck(
         Dictionary<int, Morning> mornings = await db.Mornings.ToDictionaryAsync(m => m.Kind, ct);
         bool IsDue(int kind) => Morning.IsDue(mornings.GetValueOrDefault(kind)?.ToldOn, localNow, options.Value.MorningHour);
         IReadOnlyList<Answer> answers = await AskAsync(IsDue, ct);
-        List<Matter> open = await db.Matters.Where(m => m.SolvedAtUtc == null).ToListAsync(ct);
+        DateTimeOffset reopensAfter = now - Comparison.ReopensWithin;
+        List<Matter> known = await db.Matters.Where(m => m.SolvedAtUtc == null || m.SolvedAtUtc > reopensAfter).ToListAsync(ct);
         List<Receiver> receivers =
         [
             .. (await access.GetAllAsync(ct)).Where(options.Value.IsOpenFor).Select(p => new Receiver(p.EmployeeId, p.Permissions)),
         ];
 
-        Guid[] moving = [.. Comparison.Moving(open, answers).Select(m => m.Matter.Id)];
+        Guid[] moving = [.. Comparison.Moving(known, answers, now).Select(m => m.Matter.Id)];
         List<Notification> earlier = moving.Length == 0
             ? []
             : await db.Notifications.Include(n => n.Matters).Where(n => n.Matters.Any(l => moving.Contains(l.MatterId))).ToListAsync(ct);
 
-        Changes changes = Comparison.Compare(open, answers, receivers, now, earlier);
+        Changes changes = Comparison.Compare(known, answers, receivers, now, earlier);
         foreach (Matter matter in changes.Solved)
         {
             matter.Solve(now);
@@ -78,6 +80,11 @@ internal sealed class NotificationCheck(
         db.Notifications.RemoveRange(changes.Emptied);
         // First, because a record with another date has its old matter solved and a new one opened, and only one may be open.
         await db.SaveChangesAsync(ct);
+
+        foreach (Matter matter in changes.Reopened)
+        {
+            matter.Reopen();
+        }
 
         db.Matters.AddRange(changes.Opened);
         db.Notifications.AddRange(changes.Sent);
@@ -96,6 +103,7 @@ internal sealed class NotificationCheck(
             }
         }
 
+        await deletion.RunAsync(state, now, ct);
         await db.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
         return null;

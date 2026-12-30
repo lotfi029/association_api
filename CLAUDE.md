@@ -86,6 +86,8 @@ are public.
   - NWF (D13, Q5): a family's **need** may be deleted (`Inventory.Beneficiaries.Needs.Delete`, Admin only) when nothing
     in another module points at it (`INeedUsageProbe`, `Need.InUse`). This exception covers needs only; delete rules
     elsewhere are unchanged.
+  - NTF (association_docs#282): a **notification** is deleted 90 days after it ends (`Retention`), with the `ntf` matters nothing holds any
+    more. This exception covers notifications only; the records they are about stay.
 - **No approval engine anywhere (NOAPP).** Every record starts as Draft, and whoever holds the permission finishes it in
   one action. Removed approve/reject routes answer 410 `Approval.RouteGone`.
 - **Removing a permission.** Add a one-time `Seed.*` marker step that deletes the name from role claims, user claims and

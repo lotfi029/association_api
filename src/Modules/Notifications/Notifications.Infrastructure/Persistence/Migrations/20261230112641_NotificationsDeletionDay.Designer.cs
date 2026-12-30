@@ -12,8 +12,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Notifications.Infrastructure.Persistence.Migrations;
 
 [DbContext(typeof(NotificationsDbContext))]
-[Migration("20261230112503_NotificationsMorning")]
-partial class _20261230112503_NotificationsMorning
+[Migration("20261230112641_NotificationsDeletionDay")]
+partial class NotificationsDeletionDay
 {
     /// <inheritdoc />
     protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -190,6 +190,9 @@ partial class _20261230112503_NotificationsMorning
                 b.Property<int>("Id")
                     .HasColumnType("integer");
 
+                b.Property<DateOnly?>("LastDeletionOn")
+                    .HasColumnType("date");
+
                 b.Property<DateTimeOffset>("LastRunAtUtc")
                     .HasColumnType("timestamp with time zone");
 
@@ -206,9 +209,6 @@ partial class _20261230112503_NotificationsMorning
                 b.PrimitiveCollection<string[]>("AnyOf")
                     .IsRequired()
                     .HasColumnType("text[]");
-
-                b.Property<DateOnly?>("Date")
-                    .HasColumnType("date");
 
                 b.Property<int>("Kind")
                     .HasColumnType("integer");
@@ -227,9 +227,6 @@ partial class _20261230112503_NotificationsMorning
                 b.Property<DateTimeOffset?>("SolvedAtUtc")
                     .HasColumnType("timestamp with time zone");
 
-                b.Property<int>("Stage")
-                    .HasColumnType("integer");
-
                 b.HasKey("Id");
 
                 b.HasIndex("Kind", "RecordId")
@@ -239,26 +236,10 @@ partial class _20261230112503_NotificationsMorning
                 b.ToTable("Matters", "ntf");
             });
 
-        modelBuilder.Entity("Notifications.Domain.Morning", b =>
-            {
-                b.Property<int>("Kind")
-                    .HasColumnType("integer");
-
-                b.Property<DateOnly>("ToldOn")
-                    .HasColumnType("date");
-
-                b.HasKey("Kind");
-
-                b.ToTable("Mornings", "ntf");
-            });
-
         modelBuilder.Entity("Notifications.Domain.Notification", b =>
             {
                 b.Property<Guid>("Id")
                     .HasColumnType("uuid");
-
-                b.Property<int?>("Days")
-                    .HasColumnType("integer");
 
                 b.Property<Guid>("EmployeeId")
                     .HasColumnType("uuid");
@@ -271,9 +252,6 @@ partial class _20261230112503_NotificationsMorning
 
                 b.Property<DateTimeOffset>("SentAtUtc")
                     .HasColumnType("timestamp with time zone");
-
-                b.Property<int>("Stage")
-                    .HasColumnType("integer");
 
                 b.HasKey("Id");
 
