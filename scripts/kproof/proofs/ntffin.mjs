@@ -18,7 +18,7 @@ import { api, DB, dayOffset, eq, ok, sql, sql1, suite, today, userToken, waitFor
 import { psqlSpawn } from '../../lib/psql.mjs';
 import { assertBalanced, assertLoanConsistent, createAccount, expectError, expense, financeFixture, FUND, fundTransfer, income, setFundAccess, setSetting, submit, txn } from './finlib.mjs';
 import { borrower, collect, product, setup } from './loanlib.mjs';
-import { check, mine, morning, one, unread } from './ntflib.mjs';
+import { LIST, check, mine, morning, one, unread } from './ntflib.mjs';
 import { employeeNames, newUser } from './rvlib.mjs';
 
 employeeNames({
@@ -369,6 +369,7 @@ export default async function ntffin(f) {
       const shown = await home();
       eq(`${shown.includes(eleven.id)} ${shown.includes(ten.id)}`, 'true false', 'the home');
       eq((await api('GET', '/api/finance/accounts', admin)).find((a) => a.id === ten.id).checkAfterDays, 10, 'the accounts list');
+      eq((await api('GET', `${LIST}/kinds`, reader.token)).find((k) => k.kind === UNCHECKED).number, 10, 'what the person reads in «ما يصلني»');
     } finally {
       await setSetting(admin, DAYS, '30');
     }
