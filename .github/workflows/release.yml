@@ -135,7 +135,7 @@ jobs:
             runners: ntf ntfset ntfrcv
           # the kinds of each module: who is told, the text, the record it opens, and «تم»
           - group: notification-kinds
-            runners: ntfinv ntffin
+            runners: ntfinv ntffin ntfkm ntfspn
     env:
       STACK: scripts/kproof/stack/stack.sh
       WEB: association_web
