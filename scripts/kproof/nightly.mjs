@@ -2,10 +2,10 @@
 // out with its reason. This is the one place for both; nightly.test.mjs fails when a kv2 runner is in neither list, and the night
 // itself fails for a k*.mjs of the web that is in neither.
 //
-//   node scripts/kproof/nightly.mjs run <group> <results.json> [web checkout]   the proofs of one group, one after another, on the
-//                                                                               stack $STACK_NAME (default "nightly"), through $STACK
-//   node scripts/kproof/nightly.mjs plan [proof to break]                       the groups, one job each, for the workflow
-//   node scripts/kproof/nightly.mjs break <proof> <api checkout> [web checkout] makes that one proof fail, in these checkouts only
+//   node scripts/kproof/nightly.mjs run <results.json> <web checkout>           every proof, one after another, on the stack
+//                                                                               $STACK_NAME (default "nightly"), through $STACK
+//   node scripts/kproof/nightly.mjs plan [proof to break]                       shows the order; refuses a proof that does not run
+//   node scripts/kproof/nightly.mjs break <proof> <api checkout> <web checkout> makes that one proof fail, in these checkouts only
 //   node scripts/kproof/nightly.mjs report <results folder> <summary.md> <issue.md>
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -18,12 +18,13 @@ const KPW = 'retired in kv2/run.mjs: plans and production runs were removed (410
 const KXW = 'retired in its own file (Kitchen V2): it only says to run kmenu, kwin and the proof of the page';
 const DEV_DB = 'goes to the dev database by its port (5544), so it cannot run on a stack until it reads AMS_PG_PORT';
 
-/** API proofs (scripts/kproof/kv2). Each group of `run` is one job with a stack of its own; inside it the order of kv2/run.mjs. */
+// The browser proofs read what the API proofs made (an active kitchen warehouse, records of the last seven days), so every proof runs
+// on ONE stack, the API proofs first. Alone on a fresh stack, 11 of the 16 browser proofs fail (association_docs#273). When an API
+// proof fails, the browser proofs still run and are reported as they are: look at the failed API proof first.
+
+/** API proofs (scripts/kproof/kv2), in the order of kv2/run.mjs. */
 export const API = {
-  run: {
-    'api-1': ['pnk', 'kl', 'kla6', 'mcs', 'klf'],
-    'api-2': ['int', 'krp', 'rvw', 'kro'],
-  },
+  run: ['pnk', 'kl', 'kla6', 'mcs', 'klf', 'int', 'krp', 'rvw', 'kro'],
   leftOut: {
     k3: PNK, k4: PNK, k5: KPW, k6: PNK, k7: KPW, k8: KPW, k9: KPW, k10: KPW, kfix: KPW,
     kz: PNK, rv: PNK, kw: PNK, kr: PNK, kd: PNK, kn: PNK, koc: PNK, kpw: PNK, kh: PNK, msp: PNK,
@@ -31,7 +32,7 @@ export const API = {
   },
 };
 
-/** Browser proofs (association_web, e2e/cloud): one job, one stack, one after another, because some change shared settings.
+/** Browser proofs (association_web, e2e/cloud), after those of API: one after another, because some change shared settings.
  *  "name argument…" gives a proof its own arguments; without any it gets a folder for its pictures, as with `stack.sh walk`. */
 export const WEB = {
   run: [
@@ -51,6 +52,7 @@ export const WEB = {
 
 const BROWSER = 'browser';
 const nameOf = (proof) => proof.split(' ')[0];
+const webProofs = WEB.run.map(nameOf);
 const lastMatch = (text, pattern) => [...text.matchAll(pattern)].at(-1);
 
 /** The result of a proof that never started: it has failed, and there is no log to open. */
@@ -90,24 +92,21 @@ function shown(command, args) {
   });
 }
 
-async function run(group, file, web) {
-  const kind = group === BROWSER ? BROWSER : 'api';
-  const proofs = kind === BROWSER ? WEB.run : API.run[group];
-  if (!proofs || !file || (kind === BROWSER && !web)) throw new Error('run <group> <results.json> [web checkout]');
+async function run(file, web) {
+  if (!file || !web) throw new Error('run <results.json> <web checkout>');
   const stackName = process.env.STACK_NAME || 'nightly';
   const results = [];
   // Written after each proof: a job that is stopped still tells what it had done.
   const add = (result) => {
     results.push(result);
-    writeFileSync(file, JSON.stringify({ group, url: process.env.JOB_URL || null, results }, null, 2));
+    writeFileSync(file, JSON.stringify({ url: process.env.JOB_URL || null, results }, null, 2));
   };
-  if (kind === BROWSER) {
-    const listed = [...WEB.run.map(nameOf), ...Object.keys(WEB.leftOut)];
-    for (const f of readdirSync(join(web, 'e2e', 'cloud')).filter((n) => /^k.*\.mjs$/.test(n) && !listed.includes(n.slice(0, -4)))) {
-      add(didNotRun(kind, f.slice(0, -4), 'it is in neither list of scripts/kproof/nightly.mjs'));
-    }
+  const listed = [...webProofs, ...Object.keys(WEB.leftOut)];
+  for (const f of readdirSync(join(web, 'e2e', 'cloud')).filter((n) => /^k.*\.mjs$/.test(n) && !listed.includes(n.slice(0, -4)))) {
+    add(didNotRun(BROWSER, f.slice(0, -4), 'it is in neither list of scripts/kproof/nightly.mjs'));
   }
-  for (const proof of proofs) {
+  // The API proofs first: the browser proofs read what they made. A failed one stops nothing.
+  for (const [kind, proof] of [...API.run.map((p) => ['api', p]), ...WEB.run.map((p) => [BROWSER, p])]) {
     const name = nameOf(proof);
     let args = ['prove', '--name', stackName, `kv2:${name}`];
     if (kind === BROWSER) {
@@ -131,27 +130,24 @@ async function run(group, file, web) {
   process.exitCode = failed.length ? 1 : 0;
 }
 
-const apiProofs = Object.values(API.run).flat();
-const webProofs = WEB.run.map(nameOf);
-
 function plan(broken) {
-  if (broken && !apiProofs.includes(broken) && !webProofs.includes(broken)) {
-    throw new Error(`the proof to break, ${JSON.stringify(broken)}, does not run at night; these do: ${[...apiProofs, ...webProofs].join(' ')}`);
+  if (broken && !API.run.includes(broken) && !webProofs.includes(broken)) {
+    throw new Error(`the proof to break, ${JSON.stringify(broken)}, does not run at night; these do: ${[...API.run, ...webProofs].join(' ')}`);
   }
-  console.log(`groups=${JSON.stringify([...Object.keys(API.run), BROWSER])}`);
+  console.log(`One job, in this order: ${[...API.run, ...webProofs].join(' ')}`);
 }
 
 /** To show that a failure is reported: changes a checkout on a machine that is thrown away, and nothing that is pushed. */
 function breakProof(name, api, web) {
   plan(name);
-  if (apiProofs.includes(name)) {
+  if (API.run.includes(name)) {
     const file = join(api, 'scripts', 'kproof', 'kv2', 'run.mjs');
     const source = readFileSync(file, 'utf8');
     const call = 'await RUNNERS[n](admin)';
     if (source.split(call).length !== 2) throw new Error(`${file}: no single "${call}" to break`);
     writeFileSync(file, source.replace(call, `n === '${name}' ? [{ id: 'BREAK', pass: false, error: 'broken on purpose' }] : ${call}`));
   } else {
-    if (!web) return console.log(`${name} is a browser proof: nothing to break in this job`);
+    if (!web) throw new Error('break <proof> <api checkout> <web checkout>');
     const file = join(web, 'e2e', 'cloud', `${name}.mjs`);
     // It does its work first, so there are pictures to open. Only when it is the one started: another proof may import it.
     const line = `if (process.argv[1]?.endsWith('/${name}.mjs')) process.on('exit', () => { console.log('broken on purpose'); process.exitCode = 1; });\n`;
@@ -167,19 +163,20 @@ const duration = (s) => (s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s 
 function report(folder, summaryFile, issueFile) {
   const { RUN_URL, STARTED, API_SHA, WEB_SHA, BREAK } = process.env;
   const files = existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.json')) : [];
-  const groups = files.map((f) => JSON.parse(readFileSync(join(folder, f), 'utf8')));
-  const all = groups.flatMap((g) => g.results.map((r) => ({ ...r, group: g.group, url: g.url || RUN_URL })));
+  // One job, one file; none when the job never started.
+  const night = files.length ? JSON.parse(readFileSync(join(folder, files[0]), 'utf8')) : { results: [] };
+  const url = night.url || RUN_URL;
+  const all = [...night.results];
   // A job that stopped early, or never started, says nothing about the proofs it did not reach.
-  for (const [group, names] of [...Object.entries(API.run), [BROWSER, webProofs]]) {
-    for (const name of names.filter((n) => !all.some((r) => r.group === group && r.name === n))) {
-      const url = groups.find((g) => g.group === group)?.url || RUN_URL;
-      all.push({ ...didNotRun(group === BROWSER ? BROWSER : 'api', name, `the job ${group} ended before it`), group, url });
+  for (const [kind, names] of [['api', API.run], [BROWSER, webProofs]]) {
+    for (const name of names.filter((n) => !all.some((r) => r.kind === kind && r.name === n))) {
+      all.push(didNotRun(kind, name, 'the job of the proofs ended before it'));
     }
   }
   const failed = all.filter((r) => !r.ok);
   const failures = failed.map((r) => {
-    const where = r.log ? `, in it \`${r.log}\` of the artifact \`proof-logs-${r.group}\`` : '';
-    return `- \`${r.name}\` (${r.kind}): ${plain(r.why)} ([log](${r.url})${where})`;
+    const where = r.log ? `, in it \`${r.log}\` of the artifact \`proof-logs\`` : '';
+    return `- \`${r.name}\` (${r.kind}): ${plain(r.why)} ([log](${url})${where})`;
   });
   const facts = [
     `[The run](${RUN_URL}), [its logs and pictures](${RUN_URL}#artifacts): ${STARTED ? duration(Math.floor(Date.now() / 1000) - Number(STARTED)) : 'an unknown time'} from start to report.`,

@@ -1,7 +1,7 @@
 # The kitchen's API and browser proofs, every night, on `master` of both code repos (association_docs#167).
 #   What runs, and what is left out with its reason: scripts/kproof/nightly.mjs, the one place for both.
-#   Every group is a job with a machine and a throwaway stack of its own (scripts/kproof/stack), as in release.yml. The browser proofs
-#   are one group: some change shared settings, so they run one after another on one stack.
+#   One job on one throwaway stack (scripts/kproof/stack): the API proofs first, then the browser proofs, which read the data that the
+#   API proofs made (association_docs#273). One after another, because some change shared settings.
 #   A failure opens the issue "Nightly kitchen proofs failed" in this repo, or adds to the open one; the next good night closes it.
 # No production secret, no environment, no image pushed, nothing deployed. GitHub runs the schedule from the default branch only.
 name: nightly
@@ -30,7 +30,7 @@ env:
   RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
 jobs:
-  # One commit of each repo for the whole night, and the groups. A name in `break` that does not run at night stops here.
+  # One commit of each repo for the whole night, and the order of the proofs. A name in `break` that does not run at night stops here.
   plan:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -38,7 +38,6 @@ jobs:
       started: ${{ steps.start.outputs.started }}
       api: ${{ steps.commits.outputs.api }}
       web: ${{ steps.commits.outputs.web }}
-      groups: ${{ steps.groups.outputs.groups }}
     steps:
       - name: The time it started
         id: start
@@ -63,27 +62,22 @@ jobs:
         with:
           node-version: "24"
 
-      - name: The groups of proofs
-        id: groups
+      - name: The order of the proofs
         env:
           BREAK: ${{ inputs.break }}
-        run: node scripts/kproof/nightly.mjs plan "$BREAK" >> "$GITHUB_OUTPUT"
+        run: node scripts/kproof/nightly.mjs plan "$BREAK"
 
   proofs:
-    name: proofs (${{ matrix.group }})
+    name: proofs
     needs: plan
     runs-on: ubuntu-24.04
-    timeout-minutes: ${{ matrix.group == 'browser' && 330 || 120 }}
-    strategy:
-      fail-fast: false
-      matrix:
-        group: ${{ fromJSON(needs.plan.outputs.groups) }}
+    # The 25 proofs took 13.5 minutes on one stack (2026-12-30). The rest is room for GitHub's slower machines, the image builds, and
+    # a proof or two that hang until they are stopped (15 minutes for a browser proof, 30 for an API proof).
+    timeout-minutes: 90
     env:
       STACK: scripts/kproof/stack/stack.sh
       STACK_NAME: nightly
-      GROUP: ${{ matrix.group }}
-      # Empty in a group of API proofs: they need no web.
-      WEB: ${{ matrix.group == 'browser' && 'association_web' || '' }}
+      WEB: association_web
     steps:
       - uses: actions/checkout@v4
         with:
@@ -91,7 +85,6 @@ jobs:
           persist-credentials: false
 
       - name: Check out the web
-        if: env.WEB
         uses: actions/checkout@v4
         with:
           repository: lotfi029/association_web
@@ -106,18 +99,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
-          cache: ${{ env.WEB && 'npm' || '' }}
+          cache: npm
           cache-dependency-path: ${{ env.WEB }}/e2e/cloud/package-lock.json
 
       - name: Browser for the web's proofs
-        if: env.WEB
         working-directory: ${{ env.WEB }}/e2e/cloud
         run: |
           npm ci --no-audit --no-fund
           npx playwright install --with-deps --only-shell chromium
 
       - name: Start the stack
-        run: bash "$STACK" up --name "$STACK_NAME" ${WEB:+--web "$WEB"}
+        run: bash "$STACK" up --name "$STACK_NAME" --web "$WEB"
 
       - name: Seed the stack
         run: bash "$STACK" seed --name "$STACK_NAME"
@@ -129,19 +121,19 @@ jobs:
           BREAK: ${{ inputs.break }}
         run: node scripts/kproof/nightly.mjs break "$BREAK" . "$WEB"
 
-      # One step, and yet every proof of the group runs whatever failed before it; the step fails at the end. A proof that ran 0 steps,
+      # One step, and yet every proof runs whatever failed before it; the step fails at the end. A proof that ran 0 steps,
       # or does not say how many it ran, has failed.
       - name: The proofs, one after another
         env:
           JOB_URL: ${{ job.check_run_id && format('{0}/job/{1}', env.RUN_URL, job.check_run_id) || env.RUN_URL }}
-        run: node scripts/kproof/nightly.mjs run "$GROUP" "nightly-$GROUP.json" "$WEB"
+        run: node scripts/kproof/nightly.mjs run nightly-result.json "$WEB"
 
       - name: Hand the results to the report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: nightly-result-${{ matrix.group }}
-          path: nightly-${{ matrix.group }}.json
+          name: nightly-result
+          path: nightly-result.json
           if-no-files-found: warn
           retention-days: 7
 
@@ -151,14 +143,14 @@ jobs:
         run: |
           bash "$STACK" logs --name "$STACK_NAME" || true
           # Some pictures (the sweeps over the screen widths) go to the web's own out/ and not to the folder the proof is given.
-          if [ -n "$WEB" ] && [ -d "$WEB/e2e/cloud/out" ]; then cp -r "$WEB/e2e/cloud/out" ~/.ams-stacks/"$STACK_NAME"/out/sweeps; fi
+          if [ -d "$WEB/e2e/cloud/out" ]; then cp -r "$WEB/e2e/cloud/out" ~/.ams-stacks/"$STACK_NAME"/out/sweeps; fi
 
       # Only out/: the stack's secrets are in the folder above it.
       - name: Upload the logs and pictures
         if: ${{ !success() }}
         uses: actions/upload-artifact@v4
         with:
-          name: proof-logs-${{ matrix.group }}
+          name: proof-logs
           path: ~/.ams-stacks/nightly/out
           include-hidden-files: true
           if-no-files-found: warn
@@ -190,12 +182,11 @@ jobs:
           node-version: "24"
 
       # Without any result the report still has to go out: every proof is then named as not run.
-      - name: The results of every group
+      - name: The results of the proofs
         continue-on-error: true
         uses: actions/download-artifact@v4
         with:
-          pattern: nightly-result-*
-          merge-multiple: true
+          name: nightly-result
           path: nightly-results
 
       - name: Write the report
